@@ -86,7 +86,13 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
    - Add shader compilation to CMake with bgfx.cmake's shaderc helpers, embedding binaries per backend.
 2. **Slug text pipeline** (details below). *CPU and GPU sides implemented 2026-12-13.*
 3. **ECS render system:** flecs components (`Transform2D`, `Sprite`/`Box`, `Text`) feed a system that builds a sorted draw list each frame. Rendering stays decoupled from the ECS. *First version implemented 2026-12-13; see "Step 2.3 notes (ECS)" below.*
-4. **Platform expansion:** macOS (needs Objective-C++ for the NSWindow handle), native Wayland (needs a `wl_egl_window` for bgfx), Windows, ARM, Emscripten/WebGL2. Add native CI runners for Mac and Windows; nix handles Linux. Tracy likely needs to be compiled out on the web.
+4. **Images:** textured quads next to boxes and text (owner, 2026-12-13). In progress.
+5. **UI building blocks**, proposed 2026-12-13 and agreed by the owner, in this order:
+   1. *Layout:* text measurement, plus automatic sizing and placement (rows, columns, padding, alignment), so UI is no longer positioned by hand.
+   2. *Keyboard input and focus:* key and character events from GLFW, a focused entity, the basis for text fields.
+   3. *Scrolling and clipping:* containers whose content is larger than they are (scissor or stencil per container).
+   Smaller follow-ups: hit areas for text, event-based pointer input (no missed sub-frame clicks), HarfBuzz shaping and kerning.
+6. **Platform expansion:** macOS (needs Objective-C++ for the NSWindow handle), native Wayland (needs a `wl_egl_window` for bgfx), Windows, ARM, Emscripten/WebGL2. Add native CI runners for Mac and Windows; nix handles Linux. Tracy likely needs to be compiled out on the web.
 
 ### Step 2.1 notes (box batcher)
 
