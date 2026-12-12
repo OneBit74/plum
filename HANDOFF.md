@@ -97,9 +97,15 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 
 ### Slug text notes
 
-- Lengyel dedicated the Slug patent to the public domain in March 2026 and published reference shaders on GitHub. The README says free use, with credit required if distributing software that uses them. Check the repo's license file for the exact attribution wording.
+- Lengyel dedicated the Slug patent to the public domain in March 2026 and published reference shaders at https://github.com/EricLengyel/Slug (checked at commit e8c5f6d, 2026-12-07). License: MIT or Apache-2.0 (the pixel shader file says MIT); the README adds that distributed software using the code must give credit. Copy kept in `licenses/Slug-LICENSE-MIT.txt`; credit line: "Slug shader code Copyright 2017 by Eric Lengyel."
 - No glyph atlas: each glyph is a quad; the pixel shader computes coverage from quadratic Bezier outlines.
 - CPU builds two textures per font: a **curve texture** (4 x 16-bit float channels: x1, y1, x2, y2) and a **band texture** (lets each pixel test only nearby curves). Multiple fonts can share one texture pair; all text of a font batches together.
+- **CPU side implemented 2026-12-12** in `engine/text` (`engine_text`, FreeType, no bgfx):
+  - `FontFace` (pImpl, FreeType hidden): metrics and outlines in em space, y up, unhinted (`FT_LOAD_NO_SCALE`). CFF cubics become quadratics within 1/4096 em (`appendCubicAsQuadratics`).
+  - `buildSlugFontData(face, codepoints)` packs both textures exactly as the reference shaders read them: curve texture RGBA16F, band texture RG16UI, both 4096 wide. Coordinates are rounded to half precision before band assignment and sorting. Each contour and each glyph's band block stays in one row, because the shaders read `x + 1` / `x + i` without wrapping. Band counts per direction: fewest bands (max 16) that reach the smallest maximum curves-per-band. Adjacent identical band lists are shared.
+  - `SlugGlyph` carries what the vertex data needs: band location, band max, band transform, em bounds, advance.
+  - `tests/slug_reference.hpp` is a line-for-line C++ port of the reference pixel shader; tests render glyphs from the packed textures with it (solid stem, empty counter, antialiased edge, TTF vs OTF agreement). Use it as the reference when porting the shader to bgfx.
+  - Printable ASCII of Inter: 1 curve row (32 KiB) + 3 band rows (48 KiB).
 - Outlines: **FreeType** (decided by the owner 2026-12-12, for its wider format support: TTF and OTF/CFF). Decompose outlines with `FT_Outline_Decompose`; convert CFF cubics to quadratics. FreeType is in nixpkgs (`freetype`); add it to the flake when Step 2.3 starts. Shaping (HarfBuzz, which pairs with FreeType) comes later.
 - The reference shaders are HLSL SM5 and use integer ops (`asuint`, bit shifts) and integer texture fetches. In bgfx these must work on every backend, so **treat WebGL2 as the web baseline (drop WebGL1)**, and check the pinned bgfx version's integer sampler support; use `#if BGFX_SHADER_LANGUAGE_*` branches where needed.
 - For the orthographic 2D case, the reference's perspective-based dilation (inverse Jacobian) simplifies to scaling by pixel size.

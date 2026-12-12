@@ -1,0 +1,272 @@
+#include "engine/text/slug_font_data.hpp"
+
+#include <algorithm>
+#include <array>
+#include <limits>
+#include <stdexcept>
+
+#include <glm/gtc/packing.hpp>
+
+namespace engine {
+namespace {
+
+constexpr std::uint32_t kWidth = SlugFontData::kTextureWidth;
+
+// Rounds to what the RGBA16F texture will hold, so all decisions below (band membership,
+// sorting, straight-line tests) see exactly the values the shader sees.
+glm::vec2 quantize(glm::vec2 p) {
+  return {glm::unpackHalf1x16(glm::packHalf1x16(p.x)), glm::unpackHalf1x16(glm::packHalf1x16(p.y))};
+}
+
+struct TexelLoc {
+  std::uint32_t x{};
+  std::uint32_t y{};
+};
+
+// Hands out runs of texels that never cross a row: the shaders read x + 1 (curves) and
+// x + i (band lists) without wrapping.
+class RowAllocator {
+ public:
+  RowAllocator(std::vector<std::uint16_t>& texels, std::uint32_t channels, std::uint32_t& rows)
+      : texels_(texels), channels_(channels), rows_(rows) {}
+
+  TexelLoc allocate(std::uint32_t count) {
+    if (count > kWidth) {
+      throw std::runtime_error("glyph data does not fit in one texture row");
+    }
+    if (rows_ == 0 || cursor_ + count > kWidth) {
+      texels_.resize(texels_.size() + (std::size_t{kWidth} * channels_), 0);
+      ++rows_;
+      cursor_ = 0;
+    }
+    const TexelLoc loc{cursor_, rows_ - 1};
+    cursor_ += count;
+    return loc;
+  }
+
+  std::uint16_t* texel(std::uint32_t x, std::uint32_t y) {
+    return &texels_[((std::size_t{y} * kWidth) + x) * channels_];
+  }
+
+ private:
+  std::vector<std::uint16_t>& texels_;
+  std::uint32_t channels_;
+  std::uint32_t& rows_;
+  std::uint32_t cursor_{0};
+};
+
+struct PlacedCurve {
+  QuadCurve curve;
+  TexelLoc loc;
+};
+
+float minOf(float a, float b, float c) { return std::min({a, b, c}); }
+float maxOf(float a, float b, float c) { return std::max({a, b, c}); }
+
+// Axis 1 = horizontal bands (split along y, curves sorted by max x); axis 0 = vertical.
+using Band = std::vector<const PlacedCurve*>;
+
+std::vector<Band> assignBands(const std::vector<PlacedCurve>& curves, int axis, int bandCount,
+                              float lo, float hi) {
+  std::vector<Band> bands(static_cast<std::size_t>(bandCount));
+  const float height = (hi - lo) / static_cast<float>(bandCount);
+  const int other = 1 - axis;
+
+  for (const PlacedCurve& placed : curves) {
+    const QuadCurve& c = placed.curve;
+    // A straight line along the band direction never crosses a ray parallel to it.
+    if (c.p0[axis] == c.p1[axis] && c.p1[axis] == c.p2[axis]) {
+      continue;
+    }
+    const float cMin = minOf(c.p0[axis], c.p1[axis], c.p2[axis]);
+    const float cMax = maxOf(c.p0[axis], c.p1[axis], c.p2[axis]);
+    for (int b = 0; b < bandCount; ++b) {
+      const float bandLo = lo + (height * static_cast<float>(b)) - kSlugBandEpsilon;
+      const float bandHi = lo + (height * static_cast<float>(b + 1)) + kSlugBandEpsilon;
+      if (cMax >= bandLo && cMin <= bandHi) {
+        bands[static_cast<std::size_t>(b)].push_back(&placed);
+      }
+    }
+  }
+
+  // Descending by the max coordinate along the ray, so the shader can stop early.
+  for (Band& band : bands) {
+    std::ranges::stable_sort(band, [other](const PlacedCurve* a, const PlacedCurve* b) {
+      const QuadCurve& ca = a->curve;
+      const QuadCurve& cb = b->curve;
+      return maxOf(ca.p0[other], ca.p1[other], ca.p2[other]) >
+             maxOf(cb.p0[other], cb.p1[other], cb.p2[other]);
+    });
+  }
+  return bands;
+}
+
+// Fewest bands that reach the smallest possible "most curves in one band": that bounds
+// the per-pixel loop length, which is what costs shader time.
+std::vector<Band> chooseBands(const std::vector<PlacedCurve>& curves, int axis, float lo,
+                              float hi) {
+  std::vector<Band> best;
+  std::size_t bestMax = std::numeric_limits<std::size_t>::max();
+  for (int count = 1; count <= kMaxSlugBands; ++count) {
+    std::vector<Band> bands = assignBands(curves, axis, count, lo, hi);
+    std::size_t largest = 0;
+    for (const Band& band : bands) {
+      largest = std::max(largest, band.size());
+    }
+    if (largest < bestMax) {
+      bestMax = largest;
+      best = std::move(bands);
+    }
+  }
+  return best;
+}
+
+class Builder {
+ public:
+  explicit Builder(SlugFontData& data)
+      : curves_(data.curveTexels, 4, data.curveRows),
+        bands_(data.bandTexels, 2, data.bandRows) {}
+
+  SlugGlyph build(const GlyphOutline& outline) {
+    SlugGlyph glyph{.advance = outline.advance};
+    const std::vector<PlacedCurve> placed = placeCurves(outline);
+    if (placed.empty()) {
+      return glyph;
+    }
+
+    glm::vec2 lo{std::numeric_limits<float>::max()};
+    glm::vec2 hi{std::numeric_limits<float>::lowest()};
+    for (const PlacedCurve& p : placed) {
+      for (const glm::vec2& point : {p.curve.p0, p.curve.p1, p.curve.p2}) {
+        lo = glm::min(lo, point);
+        hi = glm::max(hi, point);
+      }
+    }
+    glyph.bounds = {lo.x, lo.y, hi.x, hi.y};
+    glyph.empty = false;
+
+    const std::vector<Band> horizontal = chooseBands(placed, 1, lo.y, hi.y);
+    const std::vector<Band> vertical = chooseBands(placed, 0, lo.x, hi.x);
+    glyph.bandMaxX = static_cast<std::uint8_t>(vertical.size() - 1);
+    glyph.bandMaxY = static_cast<std::uint8_t>(horizontal.size() - 1);
+    glyph.bandTransform = {bandScale(vertical.size(), lo.x, hi.x),
+                           bandScale(horizontal.size(), lo.y, hi.y), 0.0F, 0.0F};
+    glyph.bandTransform.z = -lo.x * glyph.bandTransform.x;
+    glyph.bandTransform.w = -lo.y * glyph.bandTransform.y;
+
+    writeBands(glyph, horizontal, vertical);
+    return glyph;
+  }
+
+ private:
+  static float bandScale(std::size_t count, float lo, float hi) {
+    return hi > lo ? static_cast<float>(count) / (hi - lo) : 0.0F;
+  }
+
+  // Writes each contour as consecutive texels: texel k = (p0, p1) of curve k, and the
+  // texel after the last curve holds its p2. Curve k's p2 is the next texel's p0.
+  std::vector<PlacedCurve> placeCurves(const GlyphOutline& outline) {
+    std::vector<PlacedCurve> placed;
+    for (const std::vector<QuadCurve>& contour : outline.contours) {
+      std::vector<QuadCurve> quantized;
+      for (const QuadCurve& c : contour) {
+        const QuadCurve q{quantize(c.p0), quantize(c.p1), quantize(c.p2)};
+        if (q.p0 != q.p2 || q.p0 != q.p1) {
+          quantized.push_back(q);
+        }
+      }
+      if (quantized.empty()) {
+        continue;
+      }
+
+      const auto count = static_cast<std::uint32_t>(quantized.size());
+      const TexelLoc start = curves_.allocate(count + 1);
+      for (std::uint32_t k = 0; k < count; ++k) {
+        const QuadCurve& c = quantized[k];
+        writeCurveTexel(start.x + k, start.y, c.p0, c.p1);
+        placed.push_back({c, {start.x + k, start.y}});
+      }
+      writeCurveTexel(start.x + count, start.y, quantized.back().p2, glm::vec2{0.0F});
+    }
+    return placed;
+  }
+
+  void writeCurveTexel(std::uint32_t x, std::uint32_t y, glm::vec2 a, glm::vec2 b) {
+    std::uint16_t* texel = curves_.texel(x, y);
+    texel[0] = glm::packHalf1x16(a.x);
+    texel[1] = glm::packHalf1x16(a.y);
+    texel[2] = glm::packHalf1x16(b.x);
+    texel[3] = glm::packHalf1x16(b.y);
+  }
+
+  // Layout per glyph, all in one row: horizontal band headers, vertical band headers,
+  // then the curve-location lists. A header is (curve count, list offset from the glyph).
+  // Adjacent bands with identical lists share one copy.
+  void writeBands(SlugGlyph& glyph, const std::vector<Band>& horizontal,
+                  const std::vector<Band>& vertical) {
+    std::vector<const Band*> all;
+    for (const Band& band : horizontal) {
+      all.push_back(&band);
+    }
+    for (const Band& band : vertical) {
+      all.push_back(&band);
+    }
+
+    std::vector<std::uint32_t> offsets(all.size());
+    auto total = static_cast<std::uint32_t>(all.size());
+    for (std::size_t i = 0; i < all.size(); ++i) {
+      const bool sameAsPrevious = i > 0 && i != horizontal.size() && *all[i] == *all[i - 1];
+      if (sameAsPrevious) {
+        offsets[i] = offsets[i - 1];
+      } else {
+        offsets[i] = total;
+        total += static_cast<std::uint32_t>(all[i]->size());
+      }
+    }
+
+    const TexelLoc loc = bands_.allocate(total);
+    glyph.bandLocX = static_cast<std::uint16_t>(loc.x);
+    glyph.bandLocY = static_cast<std::uint16_t>(loc.y);
+    for (std::size_t i = 0; i < all.size(); ++i) {
+      std::uint16_t* header = bands_.texel(loc.x + static_cast<std::uint32_t>(i), loc.y);
+      header[0] = static_cast<std::uint16_t>(all[i]->size());
+      header[1] = static_cast<std::uint16_t>(offsets[i]);
+      for (std::size_t j = 0; j < all[i]->size(); ++j) {
+        std::uint16_t* entry =
+            bands_.texel(loc.x + offsets[i] + static_cast<std::uint32_t>(j), loc.y);
+        entry[0] = static_cast<std::uint16_t>((*all[i])[j]->loc.x);
+        entry[1] = static_cast<std::uint16_t>((*all[i])[j]->loc.y);
+      }
+    }
+  }
+
+  RowAllocator curves_;
+  RowAllocator bands_;
+};
+
+}  // namespace
+
+const SlugGlyph* SlugFontData::find(char32_t codepoint) const {
+  const auto index = glyphIndices.find(codepoint);
+  if (index == glyphIndices.end()) {
+    return nullptr;
+  }
+  const auto glyph = glyphs.find(index->second);
+  return glyph == glyphs.end() ? nullptr : &glyph->second;
+}
+
+SlugFontData buildSlugFontData(const FontFace& face, std::span<const char32_t> codepoints) {
+  SlugFontData data;
+  data.metrics = face.metrics();
+  Builder builder(data);
+  for (const char32_t codepoint : codepoints) {
+    const std::uint32_t index = face.glyphIndex(codepoint);
+    data.glyphIndices[codepoint] = index;
+    if (!data.glyphs.contains(index)) {
+      data.glyphs.emplace(index, builder.build(face.loadGlyph(index)));
+    }
+  }
+  return data;
+}
+
+}  // namespace engine

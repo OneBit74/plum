@@ -1,0 +1,56 @@
+#pragma once
+
+#include <cstdint>
+#include <span>
+#include <unordered_map>
+#include <vector>
+
+#include <glm/glm.hpp>
+
+#include "engine/text/font_face.hpp"
+
+namespace engine {
+
+/// Where a glyph's data lives in the band texture and how to find its bands. Matches the
+/// per-glyph inputs of the Slug shaders (tex.zw and bnd in the reference vertex shader).
+struct SlugGlyph {
+  std::uint16_t bandLocX{};  // glyph data location in the band texture
+  std::uint16_t bandLocY{};
+  std::uint8_t bandMaxX{};   // vertical band count - 1 (bands split along x)
+  std::uint8_t bandMaxY{};   // horizontal band count - 1 (bands split along y)
+  glm::vec4 bandTransform{0.0F};  // band index = em coord * (x, y) + (z, w)
+  glm::vec4 bounds{0.0F};         // em-space (min x, min y, max x, max y) of the control points
+  float advance{};                // em
+  bool empty{true};               // no outline (e.g. space): advance only, nothing to draw
+};
+
+/// Curve and band textures for a set of glyphs of one font, ready to upload:
+///  - curve texture: RGBA16F, (x1, y1, x2, y2) control points in em space
+///  - band texture: RG16UI, per-glyph band headers and curve-location lists
+/// Both are kTextureWidth texels wide; rows grow as needed.
+struct SlugFontData {
+  static constexpr std::uint32_t kTextureWidth = 4096;  // fixed by the Slug shaders
+
+  FontMetrics metrics;
+  std::vector<std::uint16_t> curveTexels;  // 4 half floats per texel
+  std::vector<std::uint16_t> bandTexels;   // 2 uint16 per texel
+  std::uint32_t curveRows{};
+  std::uint32_t bandRows{};
+  std::unordered_map<std::uint32_t, SlugGlyph> glyphs;      // by glyph index
+  std::unordered_map<char32_t, std::uint32_t> glyphIndices;  // code point -> glyph index
+
+  /// Glyph for a code point, or nullptr if it was not built.
+  [[nodiscard]] const SlugGlyph* find(char32_t codepoint) const;
+};
+
+/// Builds Slug data for the given code points. Code points the font lacks map to .notdef.
+/// Throws std::runtime_error if a glyph is too complex for one texture row.
+[[nodiscard]] SlugFontData buildSlugFontData(const FontFace& face,
+                                             std::span<const char32_t> codepoints);
+
+/// Max bands per direction considered when choosing band counts for a glyph.
+inline constexpr int kMaxSlugBands = 16;
+/// Bands overlap by this much (em) so curves on a band edge land in both.
+inline constexpr float kSlugBandEpsilon = 1.0F / 1024.0F;
+
+}  // namespace engine

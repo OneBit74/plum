@@ -92,6 +92,7 @@
           (with pkgs; [
             glfw
             glm
+            freetype
             tracy
             gtest
             libGL
