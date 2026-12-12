@@ -1,0 +1,98 @@
+{
+  "nodes": {
+    "bgfx-cmake": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796946007,
+        "narHash": "sha256-xofRa/LHEwKbtpMHiU4SIOtRlDjHg9iz2h8wlq8yqwA=",
+        "ref": "refs/heads/master",
+        "rev": "9784f157d075413b13612c14c26d4c0893ab9f26",
+        "revCount": 625,
+        "submodules": true,
+        "type": "git",
+        "url": "https://github.com/bkaradzic/bgfx.cmake"
+      },
+      "original": {
+        "submodules": true,
+        "type": "git",
+        "url": "https://github.com/bkaradzic/bgfx.cmake"
+      }
+    },
+    "flake-utils": {
+      "inputs": {
+        "systems": "systems"
+      },
+      "locked": {
+        "lastModified": 1794427683,
+        "narHash": "sha256-o7ey9gEilsxaifqJWnBDlYSKbNWYQYtKwDyXeZU2kaU=",
+        "owner": "numtide",
+        "repo": "flake-utils",
+        "rev": "cd489559845d81f673a12885576016c65cbe9363",
+        "type": "github"
+      },
+      "original": {
+        "owner": "numtide",
+        "repo": "flake-utils",
+        "type": "github"
+      }
+    },
+    "fruit-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1674343954,
+        "narHash": "sha256-G1xlSKVUOYPEpbd/F7kTPPUUjnnb9TRYeQZyJjpbPIQ=",
+        "owner": "google",
+        "repo": "fruit",
+        "rev": "8149131119475ccaae3c1ae386fe9f2c679317f0",
+        "type": "github"
+      },
+      "original": {
+        "owner": "google",
+        "ref": "v3.7.1",
+        "repo": "fruit",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1797024251,
+        "narHash": "sha256-9VCZAHS3oQT7vzDKhjNkBHUmtvBx/83xRaDsR0+qYyc=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "5845f98838c97f955775009bea141c8e442b692c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixpkgs-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "bgfx-cmake": "bgfx-cmake",
+        "flake-utils": "flake-utils",
+        "fruit-src": "fruit-src",
+        "nixpkgs": "nixpkgs"
+      }
+    },
+    "systems": {
+      "locked": {
+        "lastModified": 1791244623,
+        "narHash": "sha256-uuanbkFk8a313Zfrxdcz8Us/yQtaxNnKJtX8v0ZPpd8=",
+        "owner": "nix-systems",
+        "repo": "default",
+        "rev": "d36eeed142f88b5a636f2e3856a53c61654cf29b",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nix-systems",
+        "repo": "default",
+        "type": "github"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}

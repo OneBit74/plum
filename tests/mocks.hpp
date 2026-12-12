@@ -1,0 +1,24 @@
+#pragma once
+
+#include <gmock/gmock.h>
+
+#include "engine/platform/window.hpp"
+#include "engine/render/renderer.hpp"
+
+namespace engine::testing_support {
+
+class MockWindow : public IWindow {
+ public:
+  MOCK_METHOD(void, pollEvents, (), (override));
+  MOCK_METHOD(bool, shouldClose, (), (const, override));
+  MOCK_METHOD(FramebufferSize, framebufferSize, (), (const, override));
+  MOCK_METHOD(NativeWindowHandle, nativeHandle, (), (const, override));
+};
+
+class MockRenderer : public IRenderer {
+ public:
+  MOCK_METHOD(void, beginFrame, (FramebufferSize), (override));
+  MOCK_METHOD(void, endFrame, (), (override));
+};
+
+}  // namespace engine::testing_support
