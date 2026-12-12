@@ -24,6 +24,6 @@ Or without a dev shell: `nix run` (builds and runs the tests, then the sandbox).
 
 ## Dependencies from outside nixpkgs
 
-Fruit and bgfx.cmake are non-flake inputs in `flake.nix`, pinned by `flake.lock`.
-Fruit is built by `nix/fruit.nix` with the same GCC 16 stdenv as the engine.
-Build it alone with `nix build .#fruit`.
+Fruit, flecs and bgfx (via bgfx.cmake, plus bx/bimg/bgfx sources) are non-flake inputs
+in `flake.nix`, pinned by `flake.lock`. `nix/*.nix` builds them with the same GCC 16
+stdenv as the engine. Build one alone with `nix build .#fruit`, `.#flecs` or `.#bgfx`.

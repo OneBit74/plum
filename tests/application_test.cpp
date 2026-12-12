@@ -13,9 +13,10 @@ using engine::testing_support::MockRenderer;
 using engine::testing_support::MockWindow;
 
 // Test composition root: same Application, mocks instead of GLFW and bgfx.
-fruit::Component<engine::Application> getTestComponent(engine::IWindow& window,
-                                                       engine::IRenderer& renderer) {
-  return fruit::createComponent().bindInstance(window).bindInstance(renderer);
+// Fruit hashes and compares component arguments, so they are pointers, not references.
+fruit::Component<engine::Application> getTestComponent(engine::IWindow* window,
+                                                       engine::IRenderer* renderer) {
+  return fruit::createComponent().bindInstance(*window).bindInstance(*renderer);
 }
 
 TEST(ApplicationTest, RendersOneFramePerIterationUntilWindowCloses) {
@@ -32,9 +33,9 @@ TEST(ApplicationTest, RendersOneFramePerIterationUntilWindowCloses) {
   EXPECT_CALL(renderer, beginFrame(size)).Times(2);
   EXPECT_CALL(renderer, endFrame()).Times(2);
 
-  engine::IWindow& windowRef = window;
-  engine::IRenderer& rendererRef = renderer;
-  fruit::Injector<engine::Application> injector(getTestComponent, windowRef, rendererRef);
+  engine::IWindow* windowPtr = &window;
+  engine::IRenderer* rendererPtr = &renderer;
+  fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
   injector.get<engine::Application*>()->run();
 }
 
@@ -44,9 +45,9 @@ TEST(ApplicationTest, DoesNotRenderWhenWindowIsAlreadyClosed) {
 
   EXPECT_CALL(window, shouldClose()).WillOnce(Return(true));
 
-  engine::IWindow& windowRef = window;
-  engine::IRenderer& rendererRef = renderer;
-  fruit::Injector<engine::Application> injector(getTestComponent, windowRef, rendererRef);
+  engine::IWindow* windowPtr = &window;
+  engine::IRenderer* rendererPtr = &renderer;
+  fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
   injector.get<engine::Application*>()->run();
 }
 

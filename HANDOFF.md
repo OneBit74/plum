@@ -15,7 +15,7 @@ A cross-platform **2D engine**. Primary rendering needs: text, boxes, custom sha
 |---|---|
 | Language | C++26 (GCC 16 first) |
 | Build / env | CMake (3.28+), nix flake |
-| Rendering | bgfx (via bgfx.cmake, includes shaderc) |
+| Rendering | bgfx (nix package built via bgfx.cmake, includes shaderc) |
 | Windowing | GLFW 3.4 |
 | Math | glm |
 | ECS | flecs (v4 API) |
@@ -24,21 +24,23 @@ A cross-platform **2D engine**. Primary rendering needs: text, boxes, custom sha
 | Tests | gtest / gmock |
 | Text rendering | **Slug algorithm** (GPU Bezier-curve text), not an MSDF atlas |
 
-Fruit is **not in nixpkgs**. `nix/fruit.nix` builds it from a pinned flake input (`github:google/fruit/v3.7.1`) using the same GCC 16 stdenv as the engine.
+Fruit, flecs and bgfx are **not in nixpkgs**. `nix/fruit.nix`, `nix/flecs.nix` and `nix/bgfx.nix` build them from pinned flake inputs with the same GCC 16 stdenv as the engine. bgfx.cmake FetchContents bx/bimg/bgfx, which the nix sandbox forbids, so those three are separate flake inputs pinned to the commits the locked bgfx.cmake declares; bump all four together. The bgfx package is a release build and installs a CMake package (`bgfx::bgfx`, `bgfx::shaderc`, `bgfxToolUtils.cmake`).
 
-## Current state: scaffold exists, NEVER BUILT
+## Current state: builds and tests pass (Step 1 done, 2026-12-12)
 
-The scaffold was written in an environment with no network, nix, or toolchain. **Nothing has been compiled or run.** Expect to fix build errors first.
+Verified on NixOS x86_64 with GCC 16.2, CMake 4.5: `nix develop` + presets build warning-free, `ctest` passes (3 tests), `nix build` succeeds (runs the tests in the sandbox), and the sandbox runs its main loop without errors. The window's clear color has not been checked visually yet.
 
 Layout:
 
 ```
-flake.nix              nix flake: dev shell, package, checks; inputs: nixpkgs-unstable, bgfx-cmake, fruit-src
+flake.nix              nix flake: dev shell, package, checks; inputs: nixpkgs-unstable, bgfx-cmake, bx/bimg/bgfx-src, fruit-src, flecs-src
 nix/fruit.nix          Fruit package (FRUIT_USES_BOOST=OFF, tests off)
+nix/flecs.nix          flecs package (v4.2.0, shared)
+nix/bgfx.nix           bgfx + bx + bimg + shaderc (release, static libs, CMake package)
 CMakeLists.txt         root; options ENGINE_BUILD_SANDBOX/TESTS/ENABLE_PROFILING/WARNINGS_AS_ERRORS
 CMakePresets.json      presets: debug, release (Ninja, build/<preset>)
 cmake/EngineTargets.cmake       warnings + engine_target_defaults()
-cmake/EngineDependencies.cmake  find_package/pkg-config deps, bgfx.cmake via FetchContent
+cmake/EngineDependencies.cmake  find_package deps; Fruit located by hand (it ships no CMake/pkg-config file)
 engine/core      INTERFACE lib: profiling.hpp macros, links glm + Fruit (+ Tracy), requires cxx_std_26
 engine/platform  IWindow, WindowConfig, FramebufferSize, NativeWindowHandle; GLFW impl; Fruit component
 engine/render    IRenderer; bgfx impl (clear color only); Fruit component
@@ -56,20 +58,20 @@ Architecture decisions to preserve:
 - **Profiling goes through `ENGINE_*` macros** (`core/profiling.hpp`). They compile to nothing when Tracy is absent (needed for the web build).
 - Injection style: constructors use `INJECT(Class(Dep* dep))` with pointer parameters; components are composed in `sandbox/main.cpp`.
 
-## Step 1: get it building (do this before anything else)
+## Step 1: get it building (done)
 
-1. `git init`, `git add .` (flakes only see tracked files), then `nix flake lock` and commit `flake.lock`.
-2. `nix build .#fruit`, then `nix develop`, then `cmake --preset debug && cmake --build --preset debug && ctest --preset debug`.
-3. Run `./build/debug/sandbox/sandbox`: expect a window with a dark clear color.
+    nix develop
+    cmake --preset debug && cmake --build --preset debug && ctest --preset debug
+    ./build/debug/sandbox/sandbox    # expect a window with a dark clear color
 
-Known risks to check first:
+Findings while getting here, worth knowing for later work:
 
-- `gcc16Stdenv` may not exist in the pinned nixpkgs; the flake falls back to `gcc15Stdenv` with a warning.
-- Fruit under GCC 16 with `-std=c++26` is untested. If its own build fails on warnings-as-errors, add `-DCMAKE_CXX_FLAGS=-Wno-error` to `nix/fruit.nix`.
-- Verify the `v3.7.1` tag of google/fruit exists; otherwise pin another tag or commit.
-- Verify nixpkgs attribute names: `flecs` (must be v4; the smoke test uses the v4 `get<T>()` returning a reference), `tracy` (must install a CMake package, else profiling silently disables), `glfw` (>= 3.4), `libx11`.
-- bgfx.cmake target name `bgfx`, and whether the pinned bgfx supports `bgfx::init` fields used in `bgfx_renderer.cpp`.
-- `cmake/EngineDependencies.cmake` falls back to `GIT_TAG master` for bgfx.cmake outside nix. Pin a release tag.
+- The git repo must use SHA-1 objects: nix (libgit2) and GitHub cannot read SHA-256 repos.
+- nixpkgs has GCC 16 (`gcc16Stdenv`), glfw 3.4, glm 1.0, gtest 1.18 and Tracy 0.13 (ships a CMake package, so profiling is on). It has no flecs, Fruit or bgfx; see `nix/`.
+- Fruit 3.7.1 needs `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` under CMake 4 and installs no pkg-config/CMake files, so `EngineDependencies.cmake` finds it by hand (`Fruit::fruit`).
+- Fruit component-function arguments must be hashable and comparable: pass pointers, not references.
+- `Xlib.h` macros (`None`, `Bool`, ...) break Fruit headers. Code that includes `glfw3native.h` lives in its own translation unit (`platform/src/glfw_native.cpp`) and must never include Fruit.
+- bgfx API 175 moved window handle, size and per-surface flags into `bgfx::SwapChain` (`Init::swapChain`, `bgfx::reset(flags, &swapChain)`); `Init::resolution` and `PlatformData::nwh/ndt` are gone. Most online examples still use the old API.
 - GPU access outside NixOS may need nixGL or the host driver path (`LD_LIBRARY_PATH` already includes `/run/opengl-driver/lib`).
 
 ## Step 2: roadmap, in the owner's agreed order

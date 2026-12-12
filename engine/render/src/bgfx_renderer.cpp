@@ -25,11 +25,11 @@ class BgfxRenderer final : public IRenderer {
 
     bgfx::Init init;
     init.type = bgfx::RendererType::Count;  // pick the best backend for this platform
-    init.resolution.width = static_cast<std::uint32_t>(size_.width);
-    init.resolution.height = static_cast<std::uint32_t>(size_.height);
-    init.resolution.reset = kResetFlags;
-    init.platformData.nwh = handle.window;
-    init.platformData.ndt = handle.display;
+    init.reset = kResetFlags;
+    init.swapChain.nwh = handle.window;
+    init.swapChain.ndt = handle.display;
+    init.swapChain.width = static_cast<std::uint32_t>(size_.width);
+    init.swapChain.height = static_cast<std::uint32_t>(size_.height);
 
     if (!bgfx::init(init)) {
       throw std::runtime_error("bgfx::init failed");
@@ -46,8 +46,11 @@ class BgfxRenderer final : public IRenderer {
     ENGINE_ZONE_SCOPED;
     size = clamp(size);
     if (size != size_) {
-      bgfx::reset(static_cast<std::uint32_t>(size.width), static_cast<std::uint32_t>(size.height),
-                  kResetFlags);
+      // Fields left at their defaults keep their current value, so this only resizes.
+      bgfx::SwapChain swapChain;
+      swapChain.width = static_cast<std::uint32_t>(size.width);
+      swapChain.height = static_cast<std::uint32_t>(size.height);
+      bgfx::reset(kResetFlags, &swapChain);
       size_ = size;
     }
     bgfx::setViewRect(kMainView, 0, 0, static_cast<std::uint16_t>(size_.width),

@@ -5,17 +5,66 @@
       "locked": {
         "lastModified": 1796946007,
         "narHash": "sha256-xofRa/LHEwKbtpMHiU4SIOtRlDjHg9iz2h8wlq8yqwA=",
-        "ref": "refs/heads/master",
+        "owner": "bkaradzic",
+        "repo": "bgfx.cmake",
         "rev": "9784f157d075413b13612c14c26d4c0893ab9f26",
-        "revCount": 625,
-        "submodules": true,
-        "type": "git",
-        "url": "https://github.com/bkaradzic/bgfx.cmake"
+        "type": "github"
       },
       "original": {
-        "submodules": true,
-        "type": "git",
-        "url": "https://github.com/bkaradzic/bgfx.cmake"
+        "owner": "bkaradzic",
+        "repo": "bgfx.cmake",
+        "type": "github"
+      }
+    },
+    "bgfx-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796917466,
+        "narHash": "sha256-p2wMkjIole13wxzXMgdOM4U1HKoX9lIGG4NFQ/rX00M=",
+        "owner": "bkaradzic",
+        "repo": "bgfx",
+        "rev": "61b4c8ba29208d443000a970c15680b58a38b6e4",
+        "type": "github"
+      },
+      "original": {
+        "owner": "bkaradzic",
+        "repo": "bgfx",
+        "rev": "61b4c8ba29208d443000a970c15680b58a38b6e4",
+        "type": "github"
+      }
+    },
+    "bimg-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796773421,
+        "narHash": "sha256-VWA8ttrsGLIKimZ1qfgMlYdoJquLbq6okTXE7GrXwro=",
+        "owner": "bkaradzic",
+        "repo": "bimg",
+        "rev": "8ac8ecf85671fb4923bf8e4ca53c1af38563298a",
+        "type": "github"
+      },
+      "original": {
+        "owner": "bkaradzic",
+        "repo": "bimg",
+        "rev": "8ac8ecf85671fb4923bf8e4ca53c1af38563298a",
+        "type": "github"
+      }
+    },
+    "bx-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796880725,
+        "narHash": "sha256-r37HOWXvTVroSdaukHOWXunsFRv8gc9ArIGVXW1f/pI=",
+        "owner": "bkaradzic",
+        "repo": "bx",
+        "rev": "65b866cbbfca746c6b58ed65e4ca08d1aee90e2d",
+        "type": "github"
+      },
+      "original": {
+        "owner": "bkaradzic",
+        "repo": "bx",
+        "rev": "65b866cbbfca746c6b58ed65e4ca08d1aee90e2d",
+        "type": "github"
       }
     },
     "flake-utils": {
@@ -33,6 +82,23 @@
       "original": {
         "owner": "numtide",
         "repo": "flake-utils",
+        "type": "github"
+      }
+    },
+    "flecs-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1793770247,
+        "narHash": "sha256-yDn6+JH9NlzmdF8N6m8xNeEkAuqpqw3E7c4UuWOEhVM=",
+        "owner": "SanderMertens",
+        "repo": "flecs",
+        "rev": "6566d4b7bdc597d0b74d5e0a4104d4ae6ac49402",
+        "type": "github"
+      },
+      "original": {
+        "owner": "SanderMertens",
+        "ref": "v4.2.0",
+        "repo": "flecs",
         "type": "github"
       }
     },
@@ -72,7 +138,11 @@
     "root": {
       "inputs": {
         "bgfx-cmake": "bgfx-cmake",
+        "bgfx-src": "bgfx-src",
+        "bimg-src": "bimg-src",
+        "bx-src": "bx-src",
         "flake-utils": "flake-utils",
+        "flecs-src": "flecs-src",
         "fruit-src": "fruit-src",
         "nixpkgs": "nixpkgs"
       }
