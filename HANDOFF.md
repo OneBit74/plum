@@ -76,13 +76,15 @@ Findings while getting here, worth knowing for later work:
 
 ## Step 2: roadmap, in the owner's agreed order
 
+Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the most risk (integer shader ops across backends) and the ECS draw list should be designed with both boxes and text known.
+
 1. **2D box batcher with transparency.** *Implemented 2026-12-12; see "Step 2.1 notes" below.*
    - Submit quads via bgfx transient vertex buffers (or instancing); keep submission order where blending is on.
    - Use premultiplied alpha; one bgfx view per layer in sequential mode; sort by layer, z, material.
    - Material = shader program + blend state + uniforms; break batches only on material change.
    - Add shader compilation to CMake with bgfx.cmake's shaderc helpers, embedding binaries per backend.
-2. **ECS render system:** flecs components (`Transform2D`, `Sprite`/`Box`, `Text`) feed a system that builds a sorted draw list each frame. Rendering stays decoupled from the ECS.
-3. **Slug text pipeline** (details below).
+2. **Slug text pipeline** (details below).
+3. **ECS render system:** flecs components (`Transform2D`, `Sprite`/`Box`, `Text`) feed a system that builds a sorted draw list each frame. Rendering stays decoupled from the ECS.
 4. **Platform expansion:** macOS (needs Objective-C++ for the NSWindow handle), native Wayland (needs a `wl_egl_window` for bgfx), Windows, ARM, Emscripten/WebGL2. Add native CI runners for Mac and Windows; nix handles Linux. Tracy likely needs to be compiled out on the web.
 
 ### Step 2.1 notes (box batcher)
@@ -107,3 +109,5 @@ Findings while getting here, worth knowing for later work:
 ## Out of scope for now
 
 macOS, Windows, ARM, and web builds; HarfBuzz shaping; hinting; asset pipeline. Do not add them until Steps 1 and 2.1 to 2.3 work.
+
+Test fonts: `assets/fonts/Inter-Regular.ttf` (TrueType, quadratic) and `Inter-Regular.otf` (CFF, cubic), Inter 4.1, SIL OFL 1.1 (`assets/fonts/LICENSE.txt` must ship with them).
