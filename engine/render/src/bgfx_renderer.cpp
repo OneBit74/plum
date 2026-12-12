@@ -13,6 +13,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include "bgfx_quad_pipelines.hpp"
+#include "engine/render/affine2d.hpp"
 #include "engine/core/profiling.hpp"
 #include "engine/render/draw_list.hpp"
 #include "engine/render/renderer_component.hpp"
@@ -126,10 +127,11 @@ class BgfxRenderer final : public IRenderer {
       warnOnce("text with unknown font skipped");
       return;
     }
-    const std::vector<GlyphQuad> glyphs =
-        layoutText(*fonts_[text.font].data, decodeUtf8(text.utf8), text.position, text.size);
+    const std::vector<GlyphQuad> glyphs = layoutText(
+        *fonts_[text.font].data, decodeUtf8(text.utf8), text.position, text.size,
+        minScale(text.transform));
     drawList_.addGlyphs(glyphs, text.color, text.layer, text.z,
-                        static_cast<MaterialId>(kFirstFontMaterial + text.font));
+                        static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform);
   }
 
   void endFrame() override {

@@ -20,6 +20,7 @@
 #include <glm/gtc/type_ptr.hpp>
 
 #include "bgfx_quad_pipelines.hpp"
+#include "engine/render/affine2d.hpp"
 #include "engine/render/draw_list.hpp"
 #include "engine/text/text_layout.hpp"
 #include "glfw_native.hpp"
@@ -96,10 +97,11 @@ class GpuFixture : public ::testing::Test {
 
   // Draws the quads in white on black and returns the red channel, row 0 at the top.
   std::vector<std::uint8_t> render(const engine::SlugFontData& font,
-                                   std::span<const engine::GlyphQuad> quads) {
+                                   std::span<const engine::GlyphQuad> quads,
+                                   const glm::mat3& transform) {
     const engine::FontTextures textures = pipelines_->createFontTextures(font);
     engine::DrawList list;
-    list.addGlyphs(quads, {1.0F, 1.0F, 1.0F, 1.0F}, 0, 0.0F, 1);
+    list.addGlyphs(quads, {1.0F, 1.0F, 1.0F, 1.0F}, 0, 0.0F, 1, transform);
     list.build();
 
     const glm::mat4 projection =
@@ -148,10 +150,20 @@ class GpuFixture : public ::testing::Test {
 };
 
 // Expected coverage of a pixel from the CPU reference, using the same em coordinate the
-// GPU interpolates at the pixel center.
+// GPU interpolates at the pixel center and the pixel size fwidth() would report there.
 float expectedCoverage(const engine::SlugFontData& font,
-                       std::span<const engine::GlyphQuad> quads, glm::vec2 pixelCenter,
-                       float size) {
+                       std::span<const engine::GlyphQuad> quads, glm::vec2 screenCenter,
+                       float size, const glm::mat3& transform) {
+  const glm::mat3 inverse = glm::inverse(transform);
+  const glm::vec2 pixelCenter = engine::transformPoint(inverse, screenCenter);
+  // d(em)/d(screen) = d(em)/d(layout) * d(layout)/d(screen), with em y pointing up.
+  const glm::mat2 layoutPerScreen{inverse};
+  const glm::mat2 emPerLayout{glm::vec2{1.0F / size, 0.0F}, glm::vec2{0.0F, -1.0F / size}};
+  const glm::mat2 emPerScreen = emPerLayout * layoutPerScreen;
+  // fwidth(v) = |dv/dx| + |dv/dy|; column j of emPerScreen is d(em)/d(screen_j).
+  const glm::vec2 fwidth = glm::abs(emPerScreen[0]) + glm::abs(emPerScreen[1]);
+  const glm::vec2 pixelsPerEm = 1.0F / fwidth;
+
   float sum = 0.0F;
   for (const engine::GlyphQuad& q : quads) {
     if (pixelCenter.x < q.screenMin.x || pixelCenter.x >= q.screenMax.x ||
@@ -162,7 +174,7 @@ float expectedCoverage(const engine::SlugFontData& font,
     const glm::vec2 em{q.emMin.x + (t.x * (q.emMax.x - q.emMin.x)),
                        q.emMax.y - (t.y * (q.emMax.y - q.emMin.y))};
     // Coverage of overlapping quads composites like premultiplied white over white.
-    const float c = engine::slug_reference::render(font, *q.glyph, em, {size, size});
+    const float c = engine::slug_reference::render(font, *q.glyph, em, pixelsPerEm);
     sum = sum + c - (sum * c);
   }
   return sum;
@@ -175,11 +187,29 @@ TEST_P(TextRenderTest, GpuCoverageMatchesCpuReference) {
   constexpr std::u32string_view kText = U"Slug Ag@&8%";
   const engine::SlugFontData font = engine::buildSlugFontData(face, kText);
 
-  for (const float size : {14.0F, 40.0F, 96.0F}) {
+  struct Case {
+    float size;
+    glm::mat3 transform;
+    const char* name;
+  };
+  // Rotated text: layout at (0, 0), turned 12 degrees and moved into view. Scaled text:
+  // laid out at 2x and drawn at 0.6x and 0.8x (non-uniform), which grows the dilation.
+  const Case cases[] = {
+      {14.0F, glm::mat3{1.0F}, "upright"},
+      {40.0F, glm::mat3{1.0F}, "upright"},
+      {96.0F, glm::mat3{1.0F}, "upright"},
+      {40.0F, engine::affine2D({40.0F, 50.0F}, 0.21F), "rotated"},
+      {80.0F, engine::affine2D({8.0F, 80.0F}, -0.1F, {0.6F, 0.8F}), "scaled"},
+  };
+  for (const Case& c : cases) {
+    const float size = c.size;
+    SCOPED_TRACE(c.name);
     SCOPED_TRACE(size);
-    const glm::vec2 origin{8.0F, std::round(size * 1.1F)};
-    const std::vector<engine::GlyphQuad> quads = engine::layoutText(font, kText, origin, size);
-    const std::vector<std::uint8_t> gpu = render(font, quads);
+    const bool upright = c.transform == glm::mat3{1.0F};
+    const glm::vec2 origin = upright ? glm::vec2{8.0F, std::round(size * 1.1F)} : glm::vec2{0.0F};
+    const std::vector<engine::GlyphQuad> quads =
+        engine::layoutText(font, kText, origin, size, engine::minScale(c.transform));
+    const std::vector<std::uint8_t> gpu = render(font, quads, c.transform);
 
     int inked = 0;
     int largeErrors = 0;
@@ -188,7 +218,7 @@ TEST_P(TextRenderTest, GpuCoverageMatchesCpuReference) {
       for (std::uint32_t x = 0; x < kWidth; ++x) {
         const glm::vec2 center{static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F};
         const int expected = static_cast<int>(
-            std::lround(expectedCoverage(font, quads, center, size) * 255.0F));
+            std::lround(expectedCoverage(font, quads, center, size, c.transform) * 255.0F));
         const int actual = gpu[(std::size_t{y} * kWidth) + x];
         const int error = std::abs(actual - expected);
         inked += expected > 128 ? 1 : 0;
@@ -196,8 +226,8 @@ TEST_P(TextRenderTest, GpuCoverageMatchesCpuReference) {
         maxError = std::max(maxError, error);
       }
     }
-    std::printf("[ gpu      ] %s %4.0f px: inked %d, |error| > 8: %d, max error %d\n", GetParam(),
-                size, inked, largeErrors, maxError);
+    std::printf("[ gpu      ] %s %-8s %4.0f px: inked %d, |error| > 8: %d, max error %d\n",
+                GetParam(), c.name, size, inked, largeErrors, maxError);
     EXPECT_GT(inked, 100);
     // Float evaluation order differs a little between GPU and CPU; only isolated pixels
     // may differ by more than a few levels.

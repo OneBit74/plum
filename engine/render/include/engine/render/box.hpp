@@ -19,6 +19,7 @@ struct Box {
   std::uint8_t layer{0};     // layers draw in increasing order
   float z{0.0F};             // order within a layer, lower draws first
   MaterialId material{kSolidColorMaterial};
+  glm::mat3 transform{1.0F};  // applied after center/size/rotation (see affine2d.hpp)
 };
 
 }  // namespace engine

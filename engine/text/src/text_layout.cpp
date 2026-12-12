@@ -3,14 +3,14 @@
 namespace engine {
 
 std::vector<GlyphQuad> layoutText(const SlugFontData& font, std::u32string_view text,
-                                  glm::vec2 origin, float pixelsPerEm) {
+                                  glm::vec2 origin, float pixelsPerEm, float minScale) {
   std::vector<GlyphQuad> quads;
-  if (pixelsPerEm <= 0.0F) {
-    return quads;
+  if (pixelsPerEm <= 0.0F || minScale <= 0.0F) {
+    return quads;  // nothing visible (or a degenerate transform)
   }
   const FontMetrics& m = font.metrics;
   const float lineHeight = (m.ascender - m.descender + m.lineGap) * pixelsPerEm;
-  const float dilationEm = kGlyphDilationPixels / pixelsPerEm;
+  const float dilationEm = kGlyphDilationPixels / (pixelsPerEm * minScale);
   const SlugGlyph* notdef = font.find(U'\0');
 
   glm::vec2 pen = origin;

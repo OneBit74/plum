@@ -2,6 +2,7 @@
 
 #include <numbers>
 
+#include "engine/render/affine2d.hpp"
 #include "engine/render/draw_list.hpp"
 
 namespace {
@@ -162,6 +163,57 @@ TEST(DrawListTest, GlyphVerticesCarryCornersAndPerGlyphData) {
     EXPECT_EQ(vertex.banding, glm::vec4(1.0F, 2.0F, 3.0F, 4.0F));
     EXPECT_EQ(vertex.abgr, 0xff0000ffU);
   }
+}
+
+TEST(Affine2DTest, ScalesThenRotatesThenTranslates) {
+  const glm::mat3 m = engine::affine2D({10.0F, 20.0F}, std::numbers::pi_v<float> / 2.0F, {2.0F, 3.0F});
+  const glm::vec2 p = engine::transformPoint(m, {1.0F, 1.0F});
+  // (1, 1) -> scaled (2, 3) -> quarter turn clockwise on screen (-3, 2) -> (7, 22).
+  EXPECT_NEAR(p.x, 7.0F, 1e-5F);
+  EXPECT_NEAR(p.y, 22.0F, 1e-5F);
+}
+
+TEST(Affine2DTest, RotationAroundKeepsThePivotFixed) {
+  const glm::mat3 m = engine::rotationAround({5.0F, 5.0F}, 1.0F);
+  const glm::vec2 p = engine::transformPoint(m, {5.0F, 5.0F});
+  EXPECT_NEAR(p.x, 5.0F, 1e-5F);
+  EXPECT_NEAR(p.y, 5.0F, 1e-5F);
+}
+
+TEST(Affine2DTest, MinScaleIsTheSmallestStretch) {
+  EXPECT_NEAR(engine::minScale(glm::mat3{1.0F}), 1.0F, 1e-6F);
+  EXPECT_NEAR(engine::minScale(engine::affine2D({3.0F, 4.0F}, 0.7F, {2.0F, 0.5F})), 0.5F, 1e-5F);
+  // Shear: the linear part [[1, 1], [0, 1]] has singular values (sqrt(5) -+ 1) / 2.
+  glm::mat3 shear{1.0F};
+  shear[1][0] = 1.0F;
+  EXPECT_NEAR(engine::minScale(shear), (std::sqrt(5.0F) - 1.0F) / 2.0F, 1e-5F);
+}
+
+TEST(DrawListTest, AppliesBoxTransformAfterLocalRotation) {
+  DrawList list;
+  list.addBox(Box{.center = {1.0F, 0.0F}, .size = {2.0F, 2.0F},
+                  .transform = engine::affine2D({100.0F, 0.0F}, 0.0F, {10.0F, 10.0F})});
+  list.build();
+  // Top-left corner (0, -1) -> scaled (0, -10) -> translated (100, -10).
+  EXPECT_NEAR(list.boxVertices()[0].x, 100.0F, 1e-4F);
+  EXPECT_NEAR(list.boxVertices()[0].y, -10.0F, 1e-4F);
+}
+
+TEST(DrawListTest, TransformsGlyphCornersButKeepsTheirEmCoordinates) {
+  const engine::SlugGlyph glyph{.empty = false};
+  const engine::GlyphQuad quad{.screenMin = {0.0F, 0.0F}, .screenMax = {10.0F, 20.0F},
+                               .emMin = {0.0F, 0.0F}, .emMax = {0.5F, 1.0F}, .glyph = &glyph};
+  DrawList list;
+  list.addGlyphs({&quad, 1}, glm::vec4{1.0F}, 0, 0.0F, 1,
+                 engine::affine2D({50.0F, 50.0F}, std::numbers::pi_v<float> / 2.0F));
+  list.build();
+
+  // Top-right corner (10, 0) turns to (0, 10), then moves to (50, 60).
+  const auto v = list.glyphVertices();
+  EXPECT_NEAR(v[1].x, 50.0F, 1e-4F);
+  EXPECT_NEAR(v[1].y, 60.0F, 1e-4F);
+  EXPECT_FLOAT_EQ(v[1].emX, 0.5F);
+  EXPECT_FLOAT_EQ(v[1].emY, 1.0F);
 }
 
 TEST(DrawListTest, ClearDropsEverything) {

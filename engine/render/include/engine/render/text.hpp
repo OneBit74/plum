@@ -19,6 +19,9 @@ struct Text {
   glm::vec4 color{1.0F};      // straight (not premultiplied) RGBA in [0, 1]
   std::uint8_t layer{0};
   float z{0.0F};
+  /// Maps the laid-out text (pixels, from `position`) to the window; see affine2d.hpp.
+  /// E.g. rotationAround(position, angle) spins the text around its pen start.
+  glm::mat3 transform{1.0F};
 };
 
 }  // namespace engine

@@ -27,7 +27,10 @@ inline constexpr float kGlyphDilationPixels = 1.0F;
 /// pixels, y down). '\n' starts a new line one line height lower. Code points that were
 /// not built fall back to .notdef. Glyphs without an outline only advance the pen.
 /// No kerning or shaping yet (that comes with HarfBuzz).
+/// `minScale`: smallest scale the quads will be drawn with afterwards (see minScale() in
+/// affine2d.hpp); the dilation grows to stay at least kGlyphDilationPixels on screen.
 [[nodiscard]] std::vector<GlyphQuad> layoutText(const SlugFontData& font, std::u32string_view text,
-                                                glm::vec2 origin, float pixelsPerEm);
+                                                glm::vec2 origin, float pixelsPerEm,
+                                                float minScale = 1.0F);
 
 }  // namespace engine

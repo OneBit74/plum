@@ -9,6 +9,7 @@
 #include <fruit/fruit.h>
 
 #include "engine/app/application.hpp"
+#include "engine/render/affine2d.hpp"
 #include "engine/platform/window_component.hpp"
 #include "engine/render/renderer_component.hpp"
 #include "engine/text/slug_font_data.hpp"
@@ -61,6 +62,20 @@ void drawDemo(engine::IRenderer& renderer, engine::FontId font, float seconds) {
     renderer.drawText({.font = font, .utf8 = line, .position = {220.0F, y}, .size = size,
                        .color = {0.92F, 0.92F, 0.95F, 1.0F}, .z = 10.0F});
     y += size * 1.4F;
+  }
+
+  // Rotated text: one label spinning around its pen start, and a fan of labels at fixed
+  // angles to compare how edges look at different rotations.
+  const glm::vec2 pivot{1000.0F, 600.0F};
+  renderer.drawText({.font = font, .utf8 = "spinning", .position = pivot, .size = 28.0F,
+                     .color = {1.0F, 0.85F, 0.4F, 1.0F}, .z = 10.0F,
+                     .transform = engine::rotationAround(pivot, seconds * 0.5F)});
+  for (int i = 0; i < 5; ++i) {
+    const float angle = -0.6F + (0.3F * static_cast<float>(i));
+    const glm::vec2 start{60.0F, 360.0F};
+    renderer.drawText({.font = font, .utf8 = "rotated 20 px", .position = start, .size = 20.0F,
+                       .color = {0.92F, 0.92F, 0.95F, 1.0F}, .z = 10.0F,
+                       .transform = engine::rotationAround(start, angle)});
   }
 }
 

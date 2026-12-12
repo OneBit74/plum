@@ -5,6 +5,8 @@
 #include <cmath>
 #include <tuple>
 
+#include "engine/render/affine2d.hpp"
+
 namespace engine {
 namespace {
 
@@ -25,16 +27,19 @@ void appendBox(const Box& box, std::vector<BoxVertex>& out) {
                                           {-half.x, half.y}}};
   for (const glm::vec2& corner : corners) {
     const glm::vec2 rotated{(corner.x * c) - (corner.y * s), (corner.x * s) + (corner.y * c)};
-    const glm::vec2 position = box.center + rotated;
+    const glm::vec2 position = transformPoint(box.transform, box.center + rotated);
     out.push_back({position.x, position.y, abgr});
   }
 }
 
-void appendGlyph(const GlyphQuad& quad, std::uint32_t abgr, std::vector<GlyphVertex>& out) {
+void appendGlyph(const GlyphQuad& quad, std::uint32_t abgr, const glm::mat3& transform,
+                 std::vector<GlyphVertex>& out) {
   const SlugGlyph& g = *quad.glyph;
   const glm::vec4 glyphData{g.bandLocX, g.bandLocY, g.bandMaxX, g.bandMaxY};
+  // Em coordinates stay with their corners, so the shader sees the outline transformed.
   auto vertex = [&](float x, float y, float emX, float emY) {
-    out.push_back({x, y, emX, emY, g.bandTransform, glyphData, abgr});
+    const glm::vec2 p = transformPoint(transform, {x, y});
+    out.push_back({p.x, p.y, emX, emY, g.bandTransform, glyphData, abgr});
   };
   vertex(quad.screenMin.x, quad.screenMin.y, quad.emMin.x, quad.emMax.y);
   vertex(quad.screenMax.x, quad.screenMin.y, quad.emMax.x, quad.emMax.y);
@@ -63,11 +68,12 @@ void DrawList::addBox(const Box& box) {
 }
 
 void DrawList::addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color,
-                         std::uint8_t layer, float z, MaterialId material) {
+                         std::uint8_t layer, float z, MaterialId material,
+                         const glm::mat3& transform) {
   const std::uint32_t abgr = packPremultiplied(color);
   for (const GlyphQuad& glyph : glyphs) {
     const auto quad = static_cast<std::uint32_t>(pendingGlyphs_.size() / 4);
-    appendGlyph(glyph, abgr, pendingGlyphs_);
+    appendGlyph(glyph, abgr, transform, pendingGlyphs_);
     items_.push_back({layer, z, material, QuadKind::Glyph, quad});
   }
 }

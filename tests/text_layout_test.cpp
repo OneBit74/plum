@@ -59,6 +59,16 @@ TEST_F(TextLayoutTest, MapsEmSpaceToPixelsWithDilation) {
   EXPECT_NEAR((q.emMax.y - b.w) * kSize, engine::kGlyphDilationPixels, 1e-4F);
 }
 
+TEST_F(TextLayoutTest, DilationGrowsWhenTheTextWillBeShrunk) {
+  constexpr float kSize = 32.0F;
+  const auto normal = engine::layoutText(font, U"H", {0.0F, 0.0F}, kSize);
+  const auto shrunk = engine::layoutText(font, U"H", {0.0F, 0.0F}, kSize, /*minScale=*/0.25F);
+  const glm::vec4& b = normal[0].glyph->bounds;
+  // Drawn at a quarter size, 4 layout pixels are needed for 1 pixel on screen.
+  EXPECT_NEAR((b.x - shrunk[0].emMin.x) * kSize * 0.25F, engine::kGlyphDilationPixels, 1e-4F);
+  EXPECT_LT(shrunk[0].emMin.x, normal[0].emMin.x);
+}
+
 TEST_F(TextLayoutTest, NewlineReturnsToOriginOneLineLower) {
   constexpr float kSize = 10.0F;
   const auto quads = engine::layoutText(font, U"H\nH", {5.0F, 20.0F}, kSize);

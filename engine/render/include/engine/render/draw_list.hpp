@@ -48,8 +48,9 @@ class DrawList {
 
   void addBox(const Box& box);
   /// All glyphs share one layer, z and material (the font's), so they stay together.
+  /// `transform` maps the laid-out quads to the window (see affine2d.hpp).
   void addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color, std::uint8_t layer,
-                 float z, MaterialId material);
+                 float z, MaterialId material, const glm::mat3& transform = glm::mat3{1.0F});
   void clear();
 
   /// Stable sort by (layer, z, material), so submission order decides ties and blending
