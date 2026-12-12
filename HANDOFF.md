@@ -76,7 +76,7 @@ Findings while getting here, worth knowing for later work:
 
 ## Step 2: roadmap, in the owner's agreed order
 
-1. **2D box batcher with transparency.**
+1. **2D box batcher with transparency.** *Implemented 2026-12-12; see "Step 2.1 notes" below.*
    - Submit quads via bgfx transient vertex buffers (or instancing); keep submission order where blending is on.
    - Use premultiplied alpha; one bgfx view per layer in sequential mode; sort by layer, z, material.
    - Material = shader program + blend state + uniforms; break batches only on material change.
@@ -84,6 +84,14 @@ Findings while getting here, worth knowing for later work:
 2. **ECS render system:** flecs components (`Transform2D`, `Sprite`/`Box`, `Text`) feed a system that builds a sorted draw list each frame. Rendering stays decoupled from the ECS.
 3. **Slug text pipeline** (details below).
 4. **Platform expansion:** macOS (needs Objective-C++ for the NSWindow handle), native Wayland (needs a `wl_egl_window` for bgfx), Windows, ARM, Emscripten/WebGL2. Add native CI runners for Mac and Windows; nix handles Linux. Tracy likely needs to be compiled out on the web.
+
+### Step 2.1 notes (box batcher)
+
+- API: `engine::Box` (`render/box.hpp`): center, size, rotation (clockwise on screen), straight-alpha color, `layer` (uint8), `z`, `MaterialId`. Submit with `IRenderer::drawBox()` between `beginFrame()`/`endFrame()`; `Application::run(onFrame)` takes a per-frame callback for that.
+- `BoxBatcher` (`engine_render_batching`, no bgfx, unit-tested) stable-sorts by (layer, z, material), premultiplies and packs colors, emits 4 vertices per box, and breaks batches on layer or material change or at 16384 quads (16-bit indices).
+- bgfx backend: view 0 clears, layer N draws into view 1 + N in `ViewMode::Sequential`, pixel-space ortho projection (origin top-left, y down), transient buffers per batch, blend `ONE, INV_SRC_ALPHA`. Materials are a table of program + state indexed by `MaterialId`; only the built-in solid-color material (0) exists, and uniforms are not wired yet.
+- Shaders live in `render/shaders/`, compiled by `bgfx_compile_shaders(... AS_HEADERS)` to SPIR-V, GLSL 430 and ESSL 300, and embedded with `BGFX_EMBEDDED_SHADER`. `bgfx_renderer.cpp` sets `BGFX_PLATFORM_SUPPORTS_DXBC/WGSL` to 0 because `embedded_shader.h` otherwise expects those on Linux.
+- Verified: tests pass and the sandbox demo runs on the Vulkan backend. The OpenGL backend has not been exercised.
 
 ### Slug text notes
 

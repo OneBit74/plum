@@ -6,6 +6,8 @@
 
 namespace {
 
+using ::testing::_;
+using ::testing::InSequence;
 using ::testing::NiceMock;
 using ::testing::Return;
 using ::testing::StrictMock;
@@ -49,6 +51,25 @@ TEST(ApplicationTest, DoesNotRenderWhenWindowIsAlreadyClosed) {
   engine::IRenderer* rendererPtr = &renderer;
   fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
   injector.get<engine::Application*>()->run();
+}
+
+TEST(ApplicationTest, CallsFrameCallbackBetweenBeginAndEndFrame) {
+  NiceMock<MockWindow> window;
+  StrictMock<MockRenderer> renderer;
+
+  EXPECT_CALL(window, shouldClose()).WillOnce(Return(false)).WillOnce(Return(true));
+  {
+    InSequence order;
+    EXPECT_CALL(renderer, beginFrame(_));
+    EXPECT_CALL(renderer, drawBox(_));
+    EXPECT_CALL(renderer, endFrame());
+  }
+
+  engine::IWindow* windowPtr = &window;
+  engine::IRenderer* rendererPtr = &renderer;
+  fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
+  injector.get<engine::Application*>()->run(
+      [](engine::IRenderer& target) { target.drawBox(engine::Box{}); });
 }
 
 }  // namespace

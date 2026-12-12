@@ -18,6 +18,7 @@ class MockWindow : public IWindow {
 class MockRenderer : public IRenderer {
  public:
   MOCK_METHOD(void, beginFrame, (FramebufferSize), (override));
+  MOCK_METHOD(void, drawBox, (const Box&), (override));
   MOCK_METHOD(void, endFrame, (), (override));
 };
 
