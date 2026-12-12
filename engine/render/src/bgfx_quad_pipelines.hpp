@@ -6,6 +6,7 @@
 #include <bgfx/bgfx.h>
 
 #include "engine/render/draw_list.hpp"
+#include "engine/render/image_data.hpp"
 #include "engine/text/slug_font_data.hpp"
 
 namespace engine {
@@ -33,18 +34,26 @@ class QuadPipelines {
   [[nodiscard]] FontTextures createFontTextures(const SlugFontData& font) const;
   static void destroy(const FontTextures& textures);
 
+  /// RGBA8 texture with the image's mip chain, linear filtering, clamped edges.
+  [[nodiscard]] static bgfx::TextureHandle createImageTexture(const ImageData& image);
+
   /// Submit one batch of quads into `view`. Return false if transient buffer space ran out.
   bool submitBoxes(bgfx::ViewId view, std::span<const BoxVertex> vertices) const;
   bool submitGlyphs(bgfx::ViewId view, std::span<const GlyphVertex> vertices,
                     const FontTextures& font) const;
+  bool submitImages(bgfx::ViewId view, std::span<const ImageVertex> vertices,
+                    bgfx::TextureHandle texture) const;
 
  private:
   bgfx::VertexLayout boxLayout_;
   bgfx::VertexLayout glyphLayout_;
+  bgfx::VertexLayout imageLayout_;
   bgfx::ProgramHandle boxProgram_{BGFX_INVALID_HANDLE};
   bgfx::ProgramHandle textProgram_{BGFX_INVALID_HANDLE};
+  bgfx::ProgramHandle imageProgram_{BGFX_INVALID_HANDLE};
   bgfx::UniformHandle curvesSampler_{BGFX_INVALID_HANDLE};
   bgfx::UniformHandle bandsSampler_{BGFX_INVALID_HANDLE};
+  bgfx::UniformHandle imageSampler_{BGFX_INVALID_HANDLE};
 };
 
 }  // namespace engine

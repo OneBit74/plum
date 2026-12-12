@@ -6,6 +6,7 @@
 #include <glm/glm.hpp>
 
 #include "engine/render/box.hpp"
+#include "engine/render/image.hpp"
 #include "engine/render/text.hpp"
 
 namespace engine {
@@ -42,6 +43,20 @@ struct BoxVisual {
 /// Center of the box in the entity's local space.
 [[nodiscard]] inline glm::vec2 localCenter(const BoxVisual& box) {
   return (glm::vec2{0.5F} - box.pivot) * box.size;
+}
+
+/// An image stretched over a rectangle; `pivot` works as in BoxVisual.
+struct ImageVisual {
+  ImageId image{};
+  glm::vec2 size{0.0F};
+  glm::vec4 tint{1.0F};                  // straight alpha, multiplied with the image
+  glm::vec2 pivot{0.5F};
+  glm::vec4 uv{0.0F, 0.0F, 1.0F, 1.0F};  // source region (left, top, right, bottom)
+};
+
+/// Center of the image in the entity's local space.
+[[nodiscard]] inline glm::vec2 localCenter(const ImageVisual& image) {
+  return (glm::vec2{0.5F} - image.pivot) * image.size;
 }
 
 /// Text whose pen starts on the baseline at the entity's origin.

@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "engine/render/box.hpp"
+#include "engine/render/image.hpp"
 #include "engine/text/text_layout.hpp"
 
 namespace engine {
@@ -27,7 +28,16 @@ struct GlyphVertex {
   std::uint32_t abgr{};
 };
 
-enum class QuadKind : std::uint8_t { Box, Glyph };
+/// Matches the bgfx image layout: Position, TexCoord0 and Color0 (premultiplied tint).
+struct ImageVertex {
+  float x{};
+  float y{};
+  float u{};
+  float v{};
+  std::uint32_t abgr{};
+};
+
+enum class QuadKind : std::uint8_t { Box, Glyph, Image };
 
 /// A run of quads of one kind that shares one layer and one material. firstQuad indexes
 /// the vertex array of that kind (4 vertices per quad).
@@ -47,6 +57,8 @@ class DrawList {
   static constexpr std::uint32_t kMaxQuadsPerBatch = 65536 / 4;
 
   void addBox(const Box& box);
+  /// `material` identifies the image's texture; images with the same one batch together.
+  void addImage(const Image& image, MaterialId material);
   /// All glyphs share one layer, z and material (the font's), so they stay together.
   /// `transform` maps the laid-out quads to the window (see affine2d.hpp).
   void addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color, std::uint8_t layer,
@@ -59,6 +71,7 @@ class DrawList {
 
   [[nodiscard]] std::span<const BoxVertex> boxVertices() const { return boxVertices_; }
   [[nodiscard]] std::span<const GlyphVertex> glyphVertices() const { return glyphVertices_; }
+  [[nodiscard]] std::span<const ImageVertex> imageVertices() const { return imageVertices_; }
   [[nodiscard]] std::span<const DrawBatch> batches() const { return batches_; }
 
  private:
@@ -73,8 +86,10 @@ class DrawList {
   std::vector<Item> items_;
   std::vector<BoxVertex> pendingBoxes_;
   std::vector<GlyphVertex> pendingGlyphs_;
+  std::vector<ImageVertex> pendingImages_;
   std::vector<BoxVertex> boxVertices_;
   std::vector<GlyphVertex> glyphVertices_;
+  std::vector<ImageVertex> imageVertices_;
   std::vector<DrawBatch> batches_;
 };
 

@@ -15,7 +15,7 @@ void registerSceneComponents(flecs::world& world);
 /// Transform2D pass their parent's transform through unchanged.
 void updateWorldTransforms(flecs::entity root);
 
-/// Submits the visuals of `root`'s subtree depth-first: parents before children, siblings
+/// Submits the visuals of `root`'s subtree depth-first (per entity: box, image, text): parents before children, siblings
 /// in creation order, so with equal DrawOrder later entities draw on top. Skips Hidden
 /// subtrees. Uses the WorldTransform2D values from the last updateWorldTransforms().
 void submitDrawables(flecs::entity root, IRenderer& renderer);

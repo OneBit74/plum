@@ -216,6 +216,39 @@ TEST(DrawListTest, TransformsGlyphCornersButKeepsTheirEmCoordinates) {
   EXPECT_FLOAT_EQ(v[1].emY, 1.0F);
 }
 
+TEST(DrawListTest, ImagesCarryTexCoordsAndPremultipliedTint) {
+  DrawList list;
+  list.addImage({.image = 3, .center = {10.0F, 10.0F}, .size = {20.0F, 10.0F},
+                 .uv = {0.25F, 0.5F, 0.75F, 1.0F}, .tint = {1.0F, 1.0F, 1.0F, 0.5F}},
+                /*material=*/9);
+  list.build();
+
+  const auto v = list.imageVertices();
+  ASSERT_EQ(v.size(), 4U);
+  EXPECT_FLOAT_EQ(v[0].x, 0.0F);   // top-left
+  EXPECT_FLOAT_EQ(v[0].y, 5.0F);
+  EXPECT_FLOAT_EQ(v[0].u, 0.25F);
+  EXPECT_FLOAT_EQ(v[0].v, 0.5F);
+  EXPECT_FLOAT_EQ(v[2].x, 20.0F);  // bottom-right
+  EXPECT_FLOAT_EQ(v[2].u, 0.75F);
+  EXPECT_FLOAT_EQ(v[2].v, 1.0F);
+  EXPECT_EQ(v[0].abgr, 0x80808080U);
+  ASSERT_EQ(list.batches().size(), 1U);
+  EXPECT_EQ(list.batches()[0].kind, QuadKind::Image);
+  EXPECT_EQ(list.batches()[0].material, 9U);
+}
+
+TEST(DrawListTest, ImagesWithDifferentTexturesBreakBatches) {
+  DrawList list;
+  list.addImage({.size = {1.0F, 1.0F}}, 1);
+  list.addImage({.size = {1.0F, 1.0F}}, 1);
+  list.addImage({.size = {1.0F, 1.0F}}, 2);
+  list.build();
+  ASSERT_EQ(list.batches().size(), 2U);
+  EXPECT_EQ(list.batches()[0].quadCount, 2U);
+  EXPECT_EQ(list.batches()[1].firstQuad, 2U);
+}
+
 TEST(DrawListTest, ClearDropsEverything) {
   DrawList list;
   list.addBox(boxAt(1));

@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdint>
+#include <optional>
 #include <tuple>
 
 #include "engine/core/profiling.hpp"
@@ -21,14 +22,30 @@ struct Candidate {
   }
 };
 
-bool contains(const BoxVisual& box, const glm::mat3& world, glm::vec2 point) {
+// Local-space rectangle an Interactive entity can be hit in: its box, else its image.
+struct HitArea {
+  glm::vec2 center;
+  glm::vec2 size;
+};
+
+std::optional<HitArea> hitArea(flecs::entity entity) {
+  if (const BoxVisual* box = entity.try_get<BoxVisual>()) {
+    return HitArea{localCenter(*box), box->size};
+  }
+  if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
+    return HitArea{localCenter(*image), image->size};
+  }
+  return std::nullopt;
+}
+
+bool contains(const HitArea& area, const glm::mat3& world, glm::vec2 point) {
   // Degenerate transforms (scale 0) have no area to hit.
   if (std::abs(glm::determinant(world)) < 1e-12F) {
     return false;
   }
   const glm::vec2 local{glm::inverse(world) * glm::vec3{point, 1.0F}};
-  const glm::vec2 offset = glm::abs(local - localCenter(box));
-  const glm::vec2 half = glm::abs(box.size) * 0.5F;
+  const glm::vec2 offset = glm::abs(local - area.center);
+  const glm::vec2 half = glm::abs(area.size) * 0.5F;
   return offset.x <= half.x && offset.y <= half.y;
 }
 
@@ -42,8 +59,9 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
   const glm::mat3& world = own != nullptr ? own->matrix : parent;
   const std::uint32_t mySequence = sequence++;
 
-  const BoxVisual* box = entity.try_get<BoxVisual>();
-  if (box != nullptr && entity.has<Interactive>() && contains(*box, world, point)) {
+  const std::optional<HitArea> area =
+      entity.has<Interactive>() ? hitArea(entity) : std::nullopt;
+  if (area && contains(*area, world, point)) {
     const DrawOrder order = entity.has<DrawOrder>() ? entity.get<DrawOrder>() : DrawOrder{};
     const Candidate candidate{entity, order.layer, order.z, mySequence};
     if (!found || candidate.drawnAfter(best)) {

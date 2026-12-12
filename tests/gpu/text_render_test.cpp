@@ -9,6 +9,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
@@ -22,6 +23,7 @@
 #include "bgfx_quad_pipelines.hpp"
 #include "engine/render/affine2d.hpp"
 #include "engine/render/draw_list.hpp"
+#include "engine/render/image_data.hpp"
 #include "engine/text/text_layout.hpp"
 #include "glfw_native.hpp"
 #include "slug_reference.hpp"
@@ -95,15 +97,9 @@ class GpuFixture : public ::testing::Test {
     glfwTerminate();
   }
 
-  // Draws the quads in white on black and returns the red channel, row 0 at the top.
-  std::vector<std::uint8_t> render(const engine::SlugFontData& font,
-                                   std::span<const engine::GlyphQuad> quads,
-                                   const glm::mat3& transform) {
-    const engine::FontTextures textures = pipelines_->createFontTextures(font);
-    engine::DrawList list;
-    list.addGlyphs(quads, {1.0F, 1.0F, 1.0F, 1.0F}, 0, 0.0F, 1, transform);
-    list.build();
-
+  // Clears the target to black, lets `submit` draw into kView, and returns the pixels as
+  // RGBA8, row 0 at the top.
+  std::vector<std::uint8_t> renderRgba(const std::function<void(bgfx::ViewId)>& submit) {
     const glm::mat4 projection =
         glm::ortho(0.0F, static_cast<float>(kWidth), static_cast<float>(kHeight), 0.0F, -1.0F, 1.0F);
     bgfx::setViewFrameBuffer(kView, framebuffer_);
@@ -112,7 +108,7 @@ class GpuFixture : public ::testing::Test {
     bgfx::setViewTransform(kView, nullptr, glm::value_ptr(projection));
     bgfx::setViewMode(kView, bgfx::ViewMode::Sequential);
     bgfx::touch(kView);
-    EXPECT_TRUE(pipelines_->submitGlyphs(kView, list.glyphVertices(), textures));
+    submit(kView);
 
     // The blit runs in a later view so it sees the finished target.
     bgfx::TextureRegion source;
@@ -126,14 +122,34 @@ class GpuFixture : public ::testing::Test {
     while (frame < ready) {
       frame = bgfx::frame();
     }
+
+    if (originBottomLeft_) {
+      std::vector<std::uint8_t> flipped(rgba.size());
+      const std::size_t rowBytes = std::size_t{kWidth} * 4;
+      for (std::uint32_t y = 0; y < kHeight; ++y) {
+        std::memcpy(&flipped[y * rowBytes], &rgba[(kHeight - 1 - y) * rowBytes], rowBytes);
+      }
+      return flipped;
+    }
+    return rgba;
+  }
+
+  // Draws the quads in white on black and returns the red channel, row 0 at the top.
+  std::vector<std::uint8_t> render(const engine::SlugFontData& font,
+                                   std::span<const engine::GlyphQuad> quads,
+                                   const glm::mat3& transform) {
+    const engine::FontTextures textures = pipelines_->createFontTextures(font);
+    engine::DrawList list;
+    list.addGlyphs(quads, {1.0F, 1.0F, 1.0F, 1.0F}, 0, 0.0F, 1, transform);
+    list.build();
+    const std::vector<std::uint8_t> rgba = renderRgba([&](bgfx::ViewId view) {
+      EXPECT_TRUE(pipelines_->submitGlyphs(view, list.glyphVertices(), textures));
+    });
     engine::QuadPipelines::destroy(textures);
 
     std::vector<std::uint8_t> red(std::size_t{kWidth} * kHeight);
-    for (std::uint32_t y = 0; y < kHeight; ++y) {
-      const std::uint32_t row = originBottomLeft_ ? kHeight - 1 - y : y;
-      for (std::uint32_t x = 0; x < kWidth; ++x) {
-        red[(std::size_t{y} * kWidth) + x] = rgba[((std::size_t{row} * kWidth) + x) * 4];
-      }
+    for (std::size_t i = 0; i < red.size(); ++i) {
+      red[i] = rgba[i * 4];
     }
     return red;
   }
@@ -233,6 +249,59 @@ TEST_P(TextRenderTest, GpuCoverageMatchesCpuReference) {
     // may differ by more than a few levels.
     EXPECT_LE(largeErrors, inked / 200 + 2);
   }
+}
+
+// An image drawn 1:1 and pixel-aligned samples texel centers exactly (mip level 0), so the
+// result must equal the premultiplied pixels, times the tint.
+TEST_F(GpuFixture, ImagesRenderTheirPremultipliedPixels) {
+  constexpr std::uint32_t kSize = 16;
+  std::vector<std::uint8_t> straight(std::size_t{kSize} * kSize * 4);
+  for (std::uint32_t y = 0; y < kSize; ++y) {
+    for (std::uint32_t x = 0; x < kSize; ++x) {
+      std::uint8_t* p = &straight[(std::size_t{y} * kSize + x) * 4];
+      p[0] = static_cast<std::uint8_t>(x * 16);
+      p[1] = static_cast<std::uint8_t>(y * 16);
+      p[2] = static_cast<std::uint8_t>(((x + y) % 2) * 255);
+      p[3] = static_cast<std::uint8_t>(255 - (x * 8));
+    }
+  }
+  const engine::ImageData image = engine::makeImage(kSize, kSize, straight);
+  const bgfx::TextureHandle texture = engine::QuadPipelines::createImageTexture(image);
+
+  constexpr glm::vec2 kTopLeft{40.0F, 30.0F};
+  constexpr glm::vec2 kTintedTopLeft{120.0F, 30.0F};
+  engine::DrawList list;
+  list.addImage({.center = kTopLeft + glm::vec2{kSize / 2.0F}, .size = glm::vec2{kSize}}, 1);
+  list.addImage({.center = kTintedTopLeft + glm::vec2{kSize / 2.0F}, .size = glm::vec2{kSize},
+                 .tint = {1.0F, 1.0F, 1.0F, 0.5F}},
+                1);
+  list.build();
+  const std::vector<std::uint8_t> rgba = renderRgba([&](bgfx::ViewId view) {
+    EXPECT_TRUE(pipelines_->submitImages(view, list.imageVertices(), texture));
+  });
+  bgfx::destroy(texture);
+
+  int maxError = 0;
+  for (std::uint32_t y = 0; y < kSize; ++y) {
+    for (std::uint32_t x = 0; x < kSize; ++x) {
+      for (std::uint32_t c = 0; c < 4; ++c) {
+        const int texel = image.pixels[(std::size_t{y} * kSize + x) * 4 + c];
+        const auto plain = static_cast<std::uint32_t>(kTopLeft.y) + y;
+        const auto tinted = static_cast<std::uint32_t>(kTintedTopLeft.y) + y;
+        // Over black, a premultiplied pixel lands as is; alpha too, since dst alpha is 1.
+        const int expectedPlain = c == 3 ? 255 : texel;
+        const int expectedTinted = c == 3 ? 255 : (texel + 1) / 2;
+        const int gotPlain =
+            rgba[(std::size_t{plain} * kWidth + static_cast<std::uint32_t>(kTopLeft.x) + x) * 4 + c];
+        const int gotTinted =
+            rgba[(std::size_t{tinted} * kWidth + static_cast<std::uint32_t>(kTintedTopLeft.x) + x) * 4 + c];
+        maxError = std::max({maxError, std::abs(gotPlain - expectedPlain),
+                             std::abs(gotTinted - expectedTinted)});
+      }
+    }
+  }
+  std::printf("[ gpu      ] image 1:1 max error %d\n", maxError);
+  EXPECT_LE(maxError, 1);
 }
 
 INSTANTIATE_TEST_SUITE_P(Inter, TextRenderTest,

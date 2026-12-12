@@ -1,0 +1,26 @@
+#pragma once
+
+#include <cstdint>
+
+#include <glm/glm.hpp>
+
+namespace engine {
+
+/// An image uploaded with IRenderer::addImage.
+using ImageId = std::uint16_t;
+
+/// A textured rectangle in window pixels (origin top-left, y down). Placement works like
+/// Box; the texture is stretched over the rectangle.
+struct Image {
+  ImageId image{};
+  glm::vec2 center{0.0F};
+  glm::vec2 size{0.0F};
+  float rotation{0.0F};             // radians around the center, clockwise on screen
+  glm::vec4 uv{0.0F, 0.0F, 1.0F, 1.0F};  // source region: (left, top, right, bottom) in [0, 1]
+  glm::vec4 tint{1.0F};             // straight RGBA multiplied with the image
+  std::uint8_t layer{0};
+  float z{0.0F};
+  glm::mat3 transform{1.0F};        // applied after center/size/rotation (see affine2d.hpp)
+};
+
+}  // namespace engine

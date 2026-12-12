@@ -129,6 +129,20 @@ TEST_F(SceneTest, BoxPivotOffsetsTheBoxFromTheOrigin) {
   expectPoint(drawn.transform, drawn.center - (drawn.size * 0.5F), {100.0F, 100.0F});
 }
 
+TEST_F(SceneTest, SubmitsImagesWithPivotAndTint) {
+  child(root, {.position = {50.0F, 60.0F}})
+      .set<engine::ImageVisual>({.image = 4, .size = {32.0F, 16.0F},
+                                 .tint = {1.0F, 0.0F, 0.0F, 1.0F}, .pivot = {1.0F, 1.0F}});
+  engine::Image drawn;
+  EXPECT_CALL(renderer, drawImage(_)).WillOnce([&](const engine::Image& image) { drawn = image; });
+  engine::renderScene(root, renderer);
+
+  EXPECT_EQ(drawn.image, 4);
+  EXPECT_EQ(drawn.center, glm::vec2(-16.0F, -8.0F));  // bottom-right corner on the origin
+  EXPECT_EQ(drawn.tint, glm::vec4(1.0F, 0.0F, 0.0F, 1.0F));
+  expectPoint(drawn.transform, {0.0F, 0.0F}, {50.0F, 60.0F});
+}
+
 TEST_F(SceneTest, HiddenSkipsTheWholeSubtree) {
   const flecs::entity panel = child(root).set<BoxVisual>({.size = {7.0F, 1.0F}}).add<engine::Hidden>();
   child(panel).set<BoxVisual>({.size = {8.0F, 1.0F}});

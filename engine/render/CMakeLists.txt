@@ -1,6 +1,12 @@
 add_library(engine_render_api INTERFACE)
 target_include_directories(engine_render_api INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(engine_render_api INTERFACE engine_platform_api engine_text)
+target_link_libraries(engine_render_api INTERFACE engine_platform_api engine_text engine_image)
+
+# Image decoding (bimg, part of the bgfx package) and mipmaps; CPU only, unit-tested.
+add_library(engine_image STATIC src/image_data.cpp)
+target_include_directories(engine_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(engine_image PUBLIC engine_core PRIVATE bgfx::bimg_decode bgfx::bimg bgfx::bx)
+engine_target_defaults(engine_image)
 
 # Backend-independent CPU code (sorting, batching, vertex generation); tests link this.
 add_library(engine_render_batching STATIC src/draw_list.cpp)
@@ -11,14 +17,14 @@ engine_target_defaults(engine_render_batching)
 set(ENGINE_SHADER_OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 bgfx_compile_shaders(
   TYPE VERTEX
-  SHADERS shaders/vs_box.sc shaders/vs_text.sc
+  SHADERS shaders/vs_box.sc shaders/vs_text.sc shaders/vs_image.sc
   VARYING_DEF ${CMAKE_CURRENT_SOURCE_DIR}/shaders/varying.def.sc
   OUTPUT_DIR ${ENGINE_SHADER_OUTPUT_DIR}
   OUT_FILES_VAR ENGINE_VERTEX_SHADERS
   AS_HEADERS)
 bgfx_compile_shaders(
   TYPE FRAGMENT
-  SHADERS shaders/fs_box.sc shaders/fs_text.sc
+  SHADERS shaders/fs_box.sc shaders/fs_text.sc shaders/fs_image.sc
   VARYING_DEF ${CMAKE_CURRENT_SOURCE_DIR}/shaders/varying.def.sc
   OUTPUT_DIR ${ENGINE_SHADER_OUTPUT_DIR}
   OUT_FILES_VAR ENGINE_FRAGMENT_SHADERS

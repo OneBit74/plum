@@ -83,6 +83,16 @@ TEST_F(InteractionTest, HitsRotatedBoxesWhereTheyAreDrawn) {
   EXPECT_FALSE(pickAt({118.0F, 100.0F}).is_valid());
 }
 
+TEST_F(InteractionTest, ImagesAreHitWhenTheyHaveNoBox) {
+  const flecs::entity icon = world.entity()
+                                 .child_of(root)
+                                 .set<Transform2D>({.position = {100.0F, 100.0F}})
+                                 .set<engine::ImageVisual>({.size = {32.0F, 32.0F}})
+                                 .add<Interactive>();
+  EXPECT_EQ(pickAt({110.0F, 90.0F}), icon);
+  EXPECT_FALSE(pickAt({120.0F, 100.0F}).is_valid());
+}
+
 TEST_F(InteractionTest, PivotMovesTheBoxRelativeToTheOrigin) {
   const flecs::entity corner = button(root, {0.0F, 0.0F});
   corner.set<BoxVisual>({.size = {20.0F, 10.0F}, .pivot = {0.0F, 0.0F}});  // top-left at origin

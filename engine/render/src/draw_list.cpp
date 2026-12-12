@@ -14,21 +14,38 @@ std::uint32_t toByte(float value) {
   return static_cast<std::uint32_t>(std::lround(std::clamp(value, 0.0F, 1.0F) * 255.0F));
 }
 
-// Corner order for every quad: top-left, top-right, bottom-right, bottom-left (on screen).
-void appendBox(const Box& box, std::vector<BoxVertex>& out) {
-  const glm::vec2 half = box.size * 0.5F;
-  const float c = std::cos(box.rotation);
-  const float s = std::sin(box.rotation);
-  const std::uint32_t abgr = packPremultiplied(box.color);
-
-  const std::array<glm::vec2, 4> corners{{{-half.x, -half.y},
-                                          {half.x, -half.y},
-                                          {half.x, half.y},
-                                          {-half.x, half.y}}};
-  for (const glm::vec2& corner : corners) {
+// Corner order for every quad: top-left, top-right, bottom-right, bottom-left (on screen,
+// before rotation). Rotation turns around the center; the transform applies last.
+std::array<glm::vec2, 4> placeCorners(glm::vec2 center, glm::vec2 size, float rotation,
+                                      const glm::mat3& transform) {
+  const glm::vec2 half = size * 0.5F;
+  const float c = std::cos(rotation);
+  const float s = std::sin(rotation);
+  std::array<glm::vec2, 4> corners{{{-half.x, -half.y},
+                                    {half.x, -half.y},
+                                    {half.x, half.y},
+                                    {-half.x, half.y}}};
+  for (glm::vec2& corner : corners) {
     const glm::vec2 rotated{(corner.x * c) - (corner.y * s), (corner.x * s) + (corner.y * c)};
-    const glm::vec2 position = transformPoint(box.transform, box.center + rotated);
-    out.push_back({position.x, position.y, abgr});
+    corner = transformPoint(transform, center + rotated);
+  }
+  return corners;
+}
+
+void appendBox(const Box& box, std::vector<BoxVertex>& out) {
+  const std::uint32_t abgr = packPremultiplied(box.color);
+  for (const glm::vec2& p : placeCorners(box.center, box.size, box.rotation, box.transform)) {
+    out.push_back({p.x, p.y, abgr});
+  }
+}
+
+void appendImage(const Image& image, std::vector<ImageVertex>& out) {
+  const std::uint32_t abgr = packPremultiplied(image.tint);
+  const auto corners = placeCorners(image.center, image.size, image.rotation, image.transform);
+  const glm::vec4& uv = image.uv;
+  const std::array<glm::vec2, 4> texcoords{{{uv.x, uv.y}, {uv.z, uv.y}, {uv.z, uv.w}, {uv.x, uv.w}}};
+  for (std::size_t i = 0; i < 4; ++i) {
+    out.push_back({corners[i].x, corners[i].y, texcoords[i].x, texcoords[i].y, abgr});
   }
 }
 
@@ -67,6 +84,12 @@ void DrawList::addBox(const Box& box) {
   items_.push_back({box.layer, box.z, box.material, QuadKind::Box, quad});
 }
 
+void DrawList::addImage(const Image& image, MaterialId material) {
+  const auto quad = static_cast<std::uint32_t>(pendingImages_.size() / 4);
+  appendImage(image, pendingImages_);
+  items_.push_back({image.layer, image.z, material, QuadKind::Image, quad});
+}
+
 void DrawList::addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color,
                          std::uint8_t layer, float z, MaterialId material,
                          const glm::mat3& transform) {
@@ -82,14 +105,17 @@ void DrawList::clear() {
   items_.clear();
   pendingBoxes_.clear();
   pendingGlyphs_.clear();
+  pendingImages_.clear();
   boxVertices_.clear();
   glyphVertices_.clear();
+  imageVertices_.clear();
   batches_.clear();
 }
 
 void DrawList::build() {
   boxVertices_.clear();
   glyphVertices_.clear();
+  imageVertices_.clear();
   batches_.clear();
 
   std::ranges::stable_sort(items_, [](const Item& a, const Item& b) {
@@ -97,13 +123,20 @@ void DrawList::build() {
   });
 
   for (const Item& item : items_) {
-    const bool isBox = item.kind == QuadKind::Box;
-    const auto quad =
-        static_cast<std::uint32_t>(isBox ? boxVertices_.size() / 4 : glyphVertices_.size() / 4);
-    if (isBox) {
-      copyQuad(pendingBoxes_, item.quad, boxVertices_);
-    } else {
-      copyQuad(pendingGlyphs_, item.quad, glyphVertices_);
+    std::uint32_t quad = 0;
+    switch (item.kind) {
+      case QuadKind::Box:
+        quad = static_cast<std::uint32_t>(boxVertices_.size() / 4);
+        copyQuad(pendingBoxes_, item.quad, boxVertices_);
+        break;
+      case QuadKind::Glyph:
+        quad = static_cast<std::uint32_t>(glyphVertices_.size() / 4);
+        copyQuad(pendingGlyphs_, item.quad, glyphVertices_);
+        break;
+      case QuadKind::Image:
+        quad = static_cast<std::uint32_t>(imageVertices_.size() / 4);
+        copyQuad(pendingImages_, item.quad, imageVertices_);
+        break;
     }
 
     const bool startsBatch = batches_.empty() || batches_.back().kind != item.kind ||

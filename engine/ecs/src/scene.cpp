@@ -28,6 +28,11 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, IRenderer& ren
     renderer.drawBox({.center = localCenter(*box), .size = box->size, .color = box->color,
                       .layer = order.layer, .z = order.z, .transform = world});
   }
+  if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
+    renderer.drawImage({.image = image->image, .center = localCenter(*image), .size = image->size,
+                        .uv = image->uv, .tint = image->tint, .layer = order.layer,
+                        .z = order.z, .transform = world});
+  }
   if (const TextVisual* text = entity.try_get<TextVisual>()) {
     renderer.drawText({.font = text->font, .utf8 = text->text, .size = text->size,
                        .color = text->color, .layer = order.layer, .z = order.z,
@@ -43,6 +48,7 @@ void registerSceneComponents(flecs::world& world) {
   world.component<WorldTransform2D>();
   world.component<DrawOrder>();
   world.component<BoxVisual>();
+  world.component<ImageVisual>();
   world.component<TextVisual>();
   world.component<Hidden>();
 }

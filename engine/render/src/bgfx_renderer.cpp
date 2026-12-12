@@ -29,8 +29,12 @@ constexpr bgfx::ViewId kFirstLayerView = 1;
 constexpr std::uint32_t kResetFlags = BGFX_RESET_VSYNC;
 constexpr std::uint32_t kClearColor = 0x1e1e2eff;  // RGBA
 
-// Material 0 is the solid-color box; font N draws with material kFirstFontMaterial + N.
+// Material 0 is the solid-color box; font N draws with material kFirstFontMaterial + N and
+// image N with kFirstImageMaterial + N.
 constexpr MaterialId kFirstFontMaterial = 1;
+constexpr MaterialId kFirstImageMaterial = 0x8000;
+constexpr std::size_t kMaxImages = 0x10000 - kFirstImageMaterial;
+constexpr std::size_t kMaxFonts = kFirstImageMaterial - kFirstFontMaterial;
 
 // ENGINE_BGFX_RENDERER=vulkan|opengl picks a backend (handy for testing both).
 bgfx::RendererType::Enum rendererFromEnvironment() {
@@ -89,6 +93,9 @@ class BgfxRenderer final : public IRenderer {
     for (const Font& font : fonts_) {
       QuadPipelines::destroy(font.textures);
     }
+    for (const bgfx::TextureHandle texture : images_) {
+      bgfx::destroy(texture);
+    }
     pipelines_.reset();
     bgfx::shutdown();
   }
@@ -97,9 +104,23 @@ class BgfxRenderer final : public IRenderer {
     if (font == nullptr) {
       throw std::invalid_argument("addFont: null font");
     }
+    if (fonts_.size() == kMaxFonts) {
+      throw std::length_error("addFont: too many fonts");
+    }
     const FontTextures textures = pipelines_->createFontTextures(*font);
     fonts_.push_back({std::move(font), textures});
     return static_cast<FontId>(fonts_.size() - 1);
+  }
+
+  ImageId addImage(const ImageData& image) override {
+    if (images_.size() == kMaxImages) {
+      throw std::length_error("addImage: too many images");
+    }
+    if (image.width == 0 || image.height == 0 || image.width > 0xFFFF || image.height > 0xFFFF) {
+      throw std::invalid_argument("addImage: unsupported image size");
+    }
+    images_.push_back(QuadPipelines::createImageTexture(image));
+    return static_cast<ImageId>(images_.size() - 1);
   }
 
   void beginFrame(FramebufferSize size) override {
@@ -134,6 +155,14 @@ class BgfxRenderer final : public IRenderer {
                         static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform);
   }
 
+  void drawImage(const Image& image) override {
+    if (image.image >= images_.size()) {
+      warnOnce("image with unknown id skipped");
+      return;
+    }
+    drawList_.addImage(image, static_cast<MaterialId>(kFirstImageMaterial + image.image));
+  }
+
   void endFrame() override {
     ENGINE_ZONE_SCOPED;
     submitDrawList();
@@ -162,6 +191,7 @@ class BgfxRenderer final : public IRenderer {
     drawList_.build();
     const std::span<const BoxVertex> boxes = drawList_.boxVertices();
     const std::span<const GlyphVertex> glyphs = drawList_.glyphVertices();
+    const std::span<const ImageVertex> images = drawList_.imageVertices();
 
     int lastLayer = -1;
     for (const DrawBatch& batch : drawList_.batches()) {
@@ -172,17 +202,24 @@ class BgfxRenderer final : public IRenderer {
       }
 
       bool submitted = false;
-      if (batch.kind == QuadKind::Box) {
-        if (batch.material != kSolidColorMaterial) {
-          warnOnce("box with unknown material skipped");
-          continue;
-        }
-        submitted = pipelines_->submitBoxes(view, boxes.subspan(batch.firstQuad * 4,
-                                                                batch.quadCount * 4));
-      } else {
-        const std::size_t font = batch.material - kFirstFontMaterial;
-        submitted = pipelines_->submitGlyphs(
-            view, glyphs.subspan(batch.firstQuad * 4, batch.quadCount * 4), fonts_[font].textures);
+      const std::size_t first = std::size_t{batch.firstQuad} * 4;
+      const std::size_t count = std::size_t{batch.quadCount} * 4;
+      switch (batch.kind) {
+        case QuadKind::Box:
+          if (batch.material != kSolidColorMaterial) {
+            warnOnce("box with unknown material skipped");
+            continue;
+          }
+          submitted = pipelines_->submitBoxes(view, boxes.subspan(first, count));
+          break;
+        case QuadKind::Glyph:
+          submitted = pipelines_->submitGlyphs(view, glyphs.subspan(first, count),
+                                               fonts_[batch.material - kFirstFontMaterial].textures);
+          break;
+        case QuadKind::Image:
+          submitted = pipelines_->submitImages(view, images.subspan(first, count),
+                                               images_[batch.material - kFirstImageMaterial]);
+          break;
       }
       if (!submitted) {
         warnOnce("out of transient buffer space, quads skipped");
@@ -199,7 +236,8 @@ class BgfxRenderer final : public IRenderer {
 
   FramebufferSize size_{};
   std::optional<QuadPipelines> pipelines_;
-  std::vector<Font> fonts_;  // indexed by FontId
+  std::vector<Font> fonts_;                    // indexed by FontId
+  std::vector<bgfx::TextureHandle> images_;    // indexed by ImageId
   DrawList drawList_;
   bool warned_{false};
 };

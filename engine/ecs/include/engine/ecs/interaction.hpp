@@ -7,7 +7,8 @@
 
 namespace engine {
 
-/// Tag: the entity's BoxVisual rectangle reacts to the pointer (pick, hover, click).
+/// Tag: the entity's BoxVisual rectangle (or ImageVisual, if it has no box) reacts to the
+/// pointer (pick, hover, click).
 struct Interactive {};
 /// Tag maintained by PointerInteraction: the pointer is over this entity (topmost only).
 struct Hovered {};
@@ -24,7 +25,7 @@ struct Click {
 /// Registers the interaction tags and the Click event.
 void registerInteractionComponents(flecs::world& world);
 
-/// The topmost Interactive, visible entity below `root` whose BoxVisual contains `point`
+/// The topmost Interactive, visible entity below `root` whose hit area contains `point`
 /// (framebuffer pixels), or an invalid entity. "Topmost" follows draw order: layer, then
 /// z, then scene order. Uses WorldTransform2D from the last updateWorldTransforms().
 [[nodiscard]] flecs::entity pick(flecs::entity root, glm::vec2 point);

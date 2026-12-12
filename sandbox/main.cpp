@@ -43,7 +43,20 @@ std::shared_ptr<const engine::SlugFontData> loadFont(const std::filesystem::path
 
 // Overlapping translucent boxes on two layers, one of them rotating, to exercise
 // premultiplied blending and (layer, z) ordering, plus text at several sizes.
-void drawDemo(engine::IRenderer& renderer, engine::FontId font, float seconds) {
+void drawDemo(engine::IRenderer& renderer, engine::FontId font, engine::ImageId icon,
+              float seconds) {
+  // Images along the top: the same 128 px icon drawn smaller (the small ones read from its
+  // mipmaps), one spinning and one tinted.
+  float x = 20.0F;
+  for (const float size : {96.0F, 48.0F, 24.0F, 12.0F}) {
+    renderer.drawImage({.image = icon, .center = {x + (size * 0.5F), 60.0F}, .size = glm::vec2{size}});
+    x += size + 16.0F;
+  }
+  renderer.drawImage({.image = icon, .center = {x + 48.0F, 60.0F}, .size = glm::vec2{96.0F},
+                      .rotation = seconds});
+  renderer.drawImage({.image = icon, .center = {x + 160.0F, 60.0F}, .size = glm::vec2{96.0F},
+                      .tint = {1.0F, 0.85F, 0.3F, 0.8F}});
+
   renderer.drawBox({.center = {640.0F, 360.0F}, .size = {900.0F, 500.0F},
                     .color = {0.20F, 0.22F, 0.30F, 1.0F}});
   renderer.drawBox({.center = {480.0F, 330.0F}, .size = {320.0F, 220.0F},
@@ -107,7 +120,8 @@ void updateBadgeColors(flecs::world& world) {
 // A small card built from entities: the card's children (header bar, title, badges and
 // their labels) follow it as it sways, because their transforms are relative to it.
 // The badges are Interactive: hover and click them.
-flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId font) {
+flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId font,
+                        engine::ImageId icon) {
   using engine::BoxVisual;
   using engine::TextVisual;
   using engine::Transform2D;
@@ -122,6 +136,11 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId 
       .child_of(card)
       .set<Transform2D>({.position = {0.0F, -70.0F}})
       .set<BoxVisual>({.size = {300.0F, 40.0F}, .color = {0.36F, 0.42F, 0.95F, 1.0F}})
+      .set<engine::DrawOrder>({.layer = 2});
+  world.entity()
+      .child_of(card)
+      .set<Transform2D>({.position = {125.0F, -70.0F}})
+      .set<engine::ImageVisual>({.image = icon, .size = {28.0F, 28.0F}})
       .set<engine::DrawOrder>({.layer = 2});
   world.entity()
       .child_of(card)
@@ -168,19 +187,20 @@ int main() {
     const engine::IWindow* window = injector.get<engine::IWindow*>();
     engine::IRenderer* renderer = injector.get<engine::IRenderer*>();
     const engine::FontId font = renderer->addFont(loadFont(assetsDir() / "fonts/Inter-Regular.ttf"));
+    const engine::ImageId icon = renderer->addImage(engine::loadImage(assetsDir() / "images/icon-128.png"));
 
     flecs::world world;
     engine::registerSceneComponents(world);
     engine::registerInteractionComponents(world);
     engine::PointerInteraction interaction;
     const flecs::entity root = world.entity("scene").set<engine::Transform2D>({});
-    const flecs::entity card = buildCard(world, root, font);
+    const flecs::entity card = buildCard(world, root, font, icon);
 
     const auto start = std::chrono::steady_clock::now();
     injector.get<engine::Application*>()->run([&](engine::IRenderer& target) {
       const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
       const float seconds = elapsed.count();
-      drawDemo(target, font, seconds);
+      drawDemo(target, font, icon, seconds);
       card.set<engine::Transform2D>({.position = {1080.0F, 200.0F},
                                      .rotation = 0.12F * std::sin(seconds),
                                      .scale = glm::vec2{1.0F + (0.05F * std::sin(seconds * 1.3F))}});
