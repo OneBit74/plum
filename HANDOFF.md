@@ -28,7 +28,7 @@ Fruit, flecs and bgfx are **not in nixpkgs**. `nix/fruit.nix`, `nix/flecs.nix` a
 
 ## Current state: builds and tests pass (Step 1 done, 2026-12-12)
 
-Verified on NixOS x86_64 with GCC 16.2, CMake 4.5: `nix develop` + presets build warning-free, `ctest` passes (3 tests), `nix build` succeeds (runs the tests in the sandbox), and the sandbox runs its main loop without errors. The window's clear color has not been checked visually yet.
+Verified on NixOS x86_64 with GCC 16.2, CMake 4.5: `nix develop` + presets build warning-free, `ctest` passes (3 tests), `nix build` succeeds (runs the tests in the sandbox), and the sandbox opens a window cleared to the expected color (checked by the owner).
 
 Layout:
 
@@ -90,7 +90,7 @@ Findings while getting here, worth knowing for later work:
 - Lengyel dedicated the Slug patent to the public domain in March 2026 and published reference shaders on GitHub. The README says free use, with credit required if distributing software that uses them. Check the repo's license file for the exact attribution wording.
 - No glyph atlas: each glyph is a quad; the pixel shader computes coverage from quadratic Bezier outlines.
 - CPU builds two textures per font: a **curve texture** (4 x 16-bit float channels: x1, y1, x2, y2) and a **band texture** (lets each pixel test only nearby curves). Multiple fonts can share one texture pair; all text of a font batches together.
-- Outlines: FreeType (decompose; convert CFF cubics to quadratics) or stb_truetype (TTF only). **Open question for the owner: FreeType vs stb_truetype** (unanswered). Shaping (HarfBuzz) comes later.
+- Outlines: **FreeType** (decided by the owner 2026-12-12, for its wider format support: TTF and OTF/CFF). Decompose outlines with `FT_Outline_Decompose`; convert CFF cubics to quadratics. FreeType is in nixpkgs (`freetype`); add it to the flake when Step 2.3 starts. Shaping (HarfBuzz, which pairs with FreeType) comes later.
 - The reference shaders are HLSL SM5 and use integer ops (`asuint`, bit shifts) and integer texture fetches. In bgfx these must work on every backend, so **treat WebGL2 as the web baseline (drop WebGL1)**, and check the pinned bgfx version's integer sampler support; use `#if BGFX_SHADER_LANGUAGE_*` branches where needed.
 - For the orthographic 2D case, the reference's perspective-based dilation (inverse Jacobian) simplifies to scaling by pixel size.
 - Output premultiplied-alpha coverage so text blends like boxes.
