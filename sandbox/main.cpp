@@ -12,6 +12,7 @@
 
 #include "engine/app/application.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/interaction.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/render/affine2d.hpp"
 #include "engine/platform/window_component.hpp"
@@ -21,7 +22,7 @@
 namespace {
 
 // The composition root: the only place that knows which implementations are used.
-fruit::Component<engine::Application, engine::IRenderer> getRootComponent() {
+fruit::Component<engine::Application, engine::IRenderer, engine::IWindow> getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] {
         return engine::WindowConfig{.title = "Engine sandbox", .width = 1280, .height = 720};
@@ -83,8 +84,29 @@ void drawDemo(engine::IRenderer& renderer, engine::FontId font, float seconds) {
   }
 }
 
+// Sandbox-only component: a clickable badge counts its clicks in its label.
+struct ClickCounter {
+  int clicks{0};
+  flecs::entity label;
+  glm::vec4 baseColor{1.0F};
+};
+
+// Hover lightens a badge, pressing darkens it.
+void updateBadgeColors(flecs::world& world) {
+  world.each([](flecs::entity badge, const ClickCounter& counter, engine::BoxVisual& box) {
+    glm::vec4 color = counter.baseColor;
+    if (badge.has<engine::Pressed>()) {
+      color = glm::vec4{glm::vec3{color} * 0.7F, color.a};
+    } else if (badge.has<engine::Hovered>()) {
+      color = glm::vec4{glm::mix(glm::vec3{color}, glm::vec3{1.0F}, 0.35F), color.a};
+    }
+    box.color = color;
+  });
+}
+
 // A small card built from entities: the card's children (header bar, title, badges and
 // their labels) follow it as it sways, because their transforms are relative to it.
+// The badges are Interactive: hover and click them.
 flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId font) {
   using engine::BoxVisual;
   using engine::TextVisual;
@@ -107,19 +129,27 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId 
       .set<TextVisual>({.font = font, .text = "ECS card", .size = 20.0F})
       .set<engine::DrawOrder>({.layer = 2});
   for (int i = 0; i < 3; ++i) {
+    const glm::vec4 color{0.25F + (0.25F * static_cast<float>(i)), 0.7F, 0.6F, 0.9F};
     const flecs::entity badge =
         world.entity()
             .child_of(card)
             .set<Transform2D>({.position = {-95.0F + (95.0F * static_cast<float>(i)), 30.0F}})
-            .set<BoxVisual>({.size = {80.0F, 60.0F},
-                             .color = {0.25F + (0.25F * static_cast<float>(i)), 0.7F, 0.6F, 0.9F}})
+            .set<BoxVisual>({.size = {80.0F, 60.0F}, .color = color})
+            .set<engine::DrawOrder>({.layer = 2})
+            .add<engine::Interactive>();
+    const flecs::entity label =
+        world.entity()
+            .child_of(badge)
+            .set<Transform2D>({.position = {-32.0F, 7.0F}})
+            .set<TextVisual>({.font = font, .text = "child " + std::to_string(i + 1), .size = 16.0F,
+                              .color = {0.05F, 0.05F, 0.08F, 1.0F}})
             .set<engine::DrawOrder>({.layer = 2});
-    world.entity()
-        .child_of(badge)
-        .set<Transform2D>({.position = {-30.0F, 7.0F}})
-        .set<TextVisual>({.font = font, .text = "child " + std::to_string(i + 1), .size = 16.0F,
-                          .color = {0.05F, 0.05F, 0.08F, 1.0F}})
-        .set<engine::DrawOrder>({.layer = 2});
+    badge.set<ClickCounter>({.label = label, .baseColor = color});
+    badge.observe<engine::Click>([badge](engine::Click&) {
+      ClickCounter& counter = badge.ensure<ClickCounter>();
+      ++counter.clicks;
+      counter.label.ensure<TextVisual>().text = "clicks: " + std::to_string(counter.clicks);
+    });
   }
   return card;
 }
@@ -133,12 +163,16 @@ std::filesystem::path assetsDir() {
 
 int main() {
   try {
-    fruit::Injector<engine::Application, engine::IRenderer> injector(getRootComponent);
+    fruit::Injector<engine::Application, engine::IRenderer, engine::IWindow> injector(
+        getRootComponent);
+    const engine::IWindow* window = injector.get<engine::IWindow*>();
     engine::IRenderer* renderer = injector.get<engine::IRenderer*>();
     const engine::FontId font = renderer->addFont(loadFont(assetsDir() / "fonts/Inter-Regular.ttf"));
 
     flecs::world world;
     engine::registerSceneComponents(world);
+    engine::registerInteractionComponents(world);
+    engine::PointerInteraction interaction;
     const flecs::entity root = world.entity("scene").set<engine::Transform2D>({});
     const flecs::entity card = buildCard(world, root, font);
 
@@ -150,7 +184,10 @@ int main() {
       card.set<engine::Transform2D>({.position = {1080.0F, 200.0F},
                                      .rotation = 0.12F * std::sin(seconds),
                                      .scale = glm::vec2{1.0F + (0.05F * std::sin(seconds * 1.3F))}});
-      engine::renderScene(root, target);
+      engine::updateWorldTransforms(root);
+      interaction.update(root, window->pointer());
+      updateBadgeColors(world);
+      engine::submitDrawables(root, target);
     });
   } catch (const std::exception& error) {
     std::fprintf(stderr, "fatal: %s\n", error.what());

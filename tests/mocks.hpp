@@ -12,6 +12,7 @@ class MockWindow : public IWindow {
   MOCK_METHOD(void, pollEvents, (), (override));
   MOCK_METHOD(bool, shouldClose, (), (const, override));
   MOCK_METHOD(FramebufferSize, framebufferSize, (), (const, override));
+  MOCK_METHOD(PointerState, pointer, (), (const, override));
   MOCK_METHOD(NativeWindowHandle, nativeHandle, (), (const, override));
 };
 

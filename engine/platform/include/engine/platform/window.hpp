@@ -2,6 +2,8 @@
 
 #include <string>
 
+#include <glm/glm.hpp>
+
 namespace engine {
 
 struct WindowConfig {
@@ -17,6 +19,13 @@ struct FramebufferSize {
   friend bool operator==(const FramebufferSize&, const FramebufferSize&) = default;
 };
 
+/// Pointer (mouse) state, sampled once per frame by pollEvents().
+struct PointerState {
+  glm::vec2 position{0.0F};  // framebuffer pixels, origin top-left, y down (renderer space)
+  bool primaryDown{false};   // left mouse button
+  bool inside{false};        // cursor is over the window
+};
+
 /// Opaque handles the renderer needs to attach to a window.
 struct NativeWindowHandle {
   void* window{};   // X11 Window / HWND / NSWindow*
@@ -30,6 +39,7 @@ class IWindow {
   virtual void pollEvents() = 0;
   [[nodiscard]] virtual bool shouldClose() const = 0;
   [[nodiscard]] virtual FramebufferSize framebufferSize() const = 0;
+  [[nodiscard]] virtual PointerState pointer() const = 0;
   [[nodiscard]] virtual NativeWindowHandle nativeHandle() const = 0;
 };
 

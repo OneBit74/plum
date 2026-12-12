@@ -25,8 +25,8 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, IRenderer& ren
   const DrawOrder order = entity.has<DrawOrder>() ? entity.get<DrawOrder>() : DrawOrder{};
 
   if (const BoxVisual* box = entity.try_get<BoxVisual>()) {
-    renderer.drawBox({.size = box->size, .color = box->color, .layer = order.layer,
-                      .z = order.z, .transform = world});
+    renderer.drawBox({.center = localCenter(*box), .size = box->size, .color = box->color,
+                      .layer = order.layer, .z = order.z, .transform = world});
   }
   if (const TextVisual* text = entity.try_get<TextVisual>()) {
     renderer.drawText({.font = text->font, .utf8 = text->text, .size = text->size,

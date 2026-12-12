@@ -117,6 +117,18 @@ TEST_F(SceneTest, PassesWorldTransformAndDrawOrderToTheRenderer) {
   expectPoint(recorder.draws[0].transform, {0.0F, 0.0F}, {5.0F, 6.0F});
 }
 
+TEST_F(SceneTest, BoxPivotOffsetsTheBoxFromTheOrigin) {
+  child(root, {.position = {100.0F, 100.0F}})
+      .set<BoxVisual>({.size = {40.0F, 20.0F}, .pivot = {0.0F, 0.0F}});
+  engine::Box drawn;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& box) { drawn = box; });
+  engine::renderScene(root, renderer);
+
+  // Top-left pivot: the box's center sits half its size right of and below the origin.
+  EXPECT_EQ(drawn.center, glm::vec2(20.0F, 10.0F));
+  expectPoint(drawn.transform, drawn.center - (drawn.size * 0.5F), {100.0F, 100.0F});
+}
+
 TEST_F(SceneTest, HiddenSkipsTheWholeSubtree) {
   const flecs::entity panel = child(root).set<BoxVisual>({.size = {7.0F, 1.0F}}).add<engine::Hidden>();
   child(panel).set<BoxVisual>({.size = {8.0F, 1.0F}});

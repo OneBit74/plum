@@ -52,6 +52,27 @@ class GlfwWindow final : public IWindow {
     return size;
   }
 
+  [[nodiscard]] PointerState pointer() const override {
+    // Cursor positions are in window coordinates; on HiDPI screens the framebuffer has
+    // more pixels than the window has units, so scale into framebuffer pixels.
+    double x = 0.0;
+    double y = 0.0;
+    glfwGetCursorPos(window_, &x, &y);
+    int windowWidth = 0;
+    int windowHeight = 0;
+    glfwGetWindowSize(window_, &windowWidth, &windowHeight);
+    const FramebufferSize framebuffer = framebufferSize();
+    const glm::vec2 scale{
+        windowWidth > 0 ? static_cast<float>(framebuffer.width) / static_cast<float>(windowWidth) : 1.0F,
+        windowHeight > 0 ? static_cast<float>(framebuffer.height) / static_cast<float>(windowHeight) : 1.0F};
+
+    PointerState state;
+    state.position = glm::vec2{static_cast<float>(x), static_cast<float>(y)} * scale;
+    state.primaryDown = glfwGetMouseButton(window_, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+    state.inside = glfwGetWindowAttrib(window_, GLFW_HOVERED) == GLFW_TRUE;
+    return state;
+  }
+
   [[nodiscard]] NativeWindowHandle nativeHandle() const override {
     return detail::glfwNativeHandle(window_);
   }

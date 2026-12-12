@@ -72,7 +72,7 @@ Findings while getting here, worth knowing for later work:
 - Fruit component-function arguments must be hashable and comparable: pass pointers, not references.
 - `Xlib.h` macros (`None`, `Bool`, ...) break Fruit headers. Code that includes `glfw3native.h` lives in its own translation unit (`platform/src/glfw_native.cpp`) and must never include Fruit.
 - bgfx API 175 moved window handle, size and per-surface flags into `bgfx::SwapChain` (`Init::swapChain`, `bgfx::reset(flags, &swapChain)`); `Init::resolution` and `PlatformData::nwh/ndt` are gone. Most online examples still use the old API.
-- `glfwCreateWindow` blocks until X reports the window visible (GLFW waits for VisibilityNotify). If nothing appears and the process spins in `waitForVisibilityNotify`, the desktop is not showing new windows (seen with a locked screen); hidden windows (`GLFW_VISIBLE` false, as the GPU tests use) are not affected.
+- `glfwCreateWindow` blocks until X reports the window visible (GLFW waits for VisibilityNotify). If the process spins in `waitForVisibilityNotify`, new windows are not being shown to that client (seen from the Claude Code session); hidden windows (`GLFW_VISIBLE` false, as the GPU tests use) are not affected.
 - GPU access outside NixOS may need nixGL or the host driver path (`LD_LIBRARY_PATH` already includes `/run/opengl-driver/lib`).
 
 ## Step 2: roadmap, in the owner's agreed order
@@ -103,7 +103,11 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 - Sibling order relies on flecs `OrderedChildren`, which `registerSceneComponents` attaches to every entity with `Transform2D` (`With` trait). Without it flecs groups children by table (tested).
 - Plain recursion, not flecs systems or cascade queries: cascade sorts by depth only, which would draw a later sibling's subtree under an earlier one's grandchildren. Revisit (cached queries, dirty flags) if scenes get large.
 - Sandbox: an "ECS card" (layer 2) with a header, title and three badges with labels sways and pulses via the card's `Transform2D`.
-- Not yet: anchors/pivots other than center for boxes, hit-testing, layout (sizes from content).
+- Interaction (2026-12-13, `ecs/interaction.hpp`): `BoxVisual::pivot` (fraction of the size placed on the origin; default center). `Interactive` tag makes a box pickable; `pick(root, point)` returns the topmost one in draw order (layer, z, scene order) using the inverse world transform, so rotated/scaled boxes hit where drawn. `PointerInteraction::update(root, window.pointer())` maintains `Hovered`/`Pressed` tags and emits a flecs `Click` event (press and release on the same entity) — subscribe with `entity.observe<Click>(...)`. `IWindow::pointer()` gives cursor position in framebuffer pixels (HiDPI-scaled), primary button, inside flag.
+- Input is polled once per frame: a press and release within one frame is missed. Switch to GLFW callbacks queuing events if that matters (fast taps, touch).
+- Sandbox: the ECS card's badges highlight on hover, darken while pressed, and count clicks.
+- Not yet: hit areas for text, keyboard focus, layout (sizes from content), text measurement/alignment in the ECS.
+- Running the sandbox from the Claude Code session blocks in GLFW's `waitForVisibilityNotify` even when it runs fine for the owner; verification there relies on the GPU tests (hidden window).
 
 ### Slug text notes
 

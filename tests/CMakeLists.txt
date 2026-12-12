@@ -5,6 +5,7 @@ add_executable(engine_tests
   draw_list_test.cpp
   ecs_smoke_test.cpp
   font_face_test.cpp
+  interaction_test.cpp
   scene_test.cpp
   slug_font_data_test.cpp
   text_layout_test.cpp)

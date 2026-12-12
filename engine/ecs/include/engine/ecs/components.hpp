@@ -30,11 +30,19 @@ struct DrawOrder {
   float z{0.0F};
 };
 
-/// A filled rectangle centered on the entity's origin.
+/// A filled rectangle. `pivot` is the point of the box (as a fraction of its size) that
+/// sits on the entity's origin: (0, 0) top-left, (0.5, 0.5) center, (1, 1) bottom-right.
+/// Rotation and scale of the entity happen around that point.
 struct BoxVisual {
   glm::vec2 size{0.0F};
   glm::vec4 color{1.0F};  // straight alpha
+  glm::vec2 pivot{0.5F};
 };
+
+/// Center of the box in the entity's local space.
+[[nodiscard]] inline glm::vec2 localCenter(const BoxVisual& box) {
+  return (glm::vec2{0.5F} - box.pivot) * box.size;
+}
 
 /// Text whose pen starts on the baseline at the entity's origin.
 struct TextVisual {
