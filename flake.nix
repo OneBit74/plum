@@ -125,6 +125,9 @@
           ];
           buildInputs = deps;
 
+          # The sandbox reads its fonts from the installed copy of assets/.
+          cmakeFlags = [ "-DENGINE_SANDBOX_ASSETS_DIR=${placeholder "out"}/share/engine/assets" ];
+
           doCheck = true;
 
           postFixup = ''

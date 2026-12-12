@@ -2,17 +2,21 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <filesystem>
+#include <memory>
+#include <string>
 
 #include <fruit/fruit.h>
 
 #include "engine/app/application.hpp"
 #include "engine/platform/window_component.hpp"
 #include "engine/render/renderer_component.hpp"
+#include "engine/text/slug_font_data.hpp"
 
 namespace {
 
 // The composition root: the only place that knows which implementations are used.
-fruit::Component<engine::Application> getRootComponent() {
+fruit::Component<engine::Application, engine::IRenderer> getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] {
         return engine::WindowConfig{.title = "Engine sandbox", .width = 1280, .height = 720};
@@ -21,9 +25,19 @@ fruit::Component<engine::Application> getRootComponent() {
       .install(engine::getRendererComponent);
 }
 
+std::shared_ptr<const engine::SlugFontData> loadFont(const std::filesystem::path& path) {
+  std::u32string codepoints;
+  for (char32_t c = 0x20; c < 0x7F; ++c) {
+    codepoints.push_back(c);
+  }
+  codepoints += U"äöüßé€—…";  // a few non-ASCII extras
+  return std::make_shared<const engine::SlugFontData>(
+      engine::buildSlugFontData(engine::FontFace{path}, codepoints));
+}
+
 // Overlapping translucent boxes on two layers, one of them rotating, to exercise
-// premultiplied blending and (layer, z) ordering.
-void drawDemo(engine::IRenderer& renderer, float seconds) {
+// premultiplied blending and (layer, z) ordering, plus text at several sizes.
+void drawDemo(engine::IRenderer& renderer, engine::FontId font, float seconds) {
   renderer.drawBox({.center = {640.0F, 360.0F}, .size = {900.0F, 500.0F},
                     .color = {0.20F, 0.22F, 0.30F, 1.0F}});
   renderer.drawBox({.center = {480.0F, 330.0F}, .size = {320.0F, 220.0F},
@@ -35,17 +49,38 @@ void drawDemo(engine::IRenderer& renderer, float seconds) {
   // Submitted first but on layer 1, so it still draws on top of everything above.
   renderer.drawBox({.center = {640.0F, 360.0F}, .size = {180.0F, 180.0F}, .rotation = seconds,
                     .color = {1.0F, 1.0F, 1.0F, 0.35F}, .layer = 1});
+
+  // z = 2.5 puts the heading between the green (2) and blue (3) boxes.
+  renderer.drawText({.font = font, .utf8 = "Slug text on bgfx", .position = {220.0F, 190.0F},
+                     .size = 56.0F, .color = {1.0F, 1.0F, 1.0F, 1.0F}, .z = 2.5F});
+  float y = 470.0F;
+  for (const float size : {12.0F, 16.0F, 24.0F, 36.0F}) {
+    const std::string line = std::to_string(static_cast<int>(size)) +
+                             " px: The quick brown fox jumps over the lazy dog. \xC3\xA4\xC3\xB6"
+                             "\xC3\xBC\xC3\x9F \xE2\x82\xAC 0123456789";
+    renderer.drawText({.font = font, .utf8 = line, .position = {220.0F, y}, .size = size,
+                       .color = {0.92F, 0.92F, 0.95F, 1.0F}, .z = 10.0F});
+    y += size * 1.4F;
+  }
+}
+
+std::filesystem::path assetsDir() {
+  const char* overridden = std::getenv("ENGINE_ASSETS_DIR");
+  return overridden != nullptr ? overridden : ENGINE_SANDBOX_ASSETS_DIR;
 }
 
 }  // namespace
 
 int main() {
   try {
-    fruit::Injector<engine::Application> injector(getRootComponent);
+    fruit::Injector<engine::Application, engine::IRenderer> injector(getRootComponent);
+    engine::IRenderer* renderer = injector.get<engine::IRenderer*>();
+    const engine::FontId font = renderer->addFont(loadFont(assetsDir() / "fonts/Inter-Regular.ttf"));
+
     const auto start = std::chrono::steady_clock::now();
-    injector.get<engine::Application*>()->run([start](engine::IRenderer& renderer) {
+    injector.get<engine::Application*>()->run([start, font](engine::IRenderer& target) {
       const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
-      drawDemo(renderer, elapsed.count());
+      drawDemo(target, font, elapsed.count());
     });
   } catch (const std::exception& error) {
     std::fprintf(stderr, "fatal: %s\n", error.what());

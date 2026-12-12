@@ -7,6 +7,7 @@ option(ENGINE_BUILD_SANDBOX "Build the sandbox application" ON)
 option(ENGINE_BUILD_TESTS "Build the unit tests" ON)
 option(ENGINE_ENABLE_PROFILING "Enable Tracy profiling when Tracy is available" ON)
 option(ENGINE_WARNINGS_AS_ERRORS "Treat warnings as errors in engine targets" OFF)
+option(ENGINE_BUILD_GPU_TESTS "Build tests that need a GPU and a display" OFF)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 

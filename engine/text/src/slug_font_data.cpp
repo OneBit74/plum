@@ -259,6 +259,9 @@ SlugFontData buildSlugFontData(const FontFace& face, std::span<const char32_t> c
   SlugFontData data;
   data.metrics = face.metrics();
   Builder builder(data);
+  // .notdef (glyph 0) is always built, under code point 0, as the fallback for layout.
+  data.glyphIndices[U'\0'] = 0;
+  data.glyphs.emplace(0, builder.build(face.loadGlyph(0)));
   for (const char32_t codepoint : codepoints) {
     const std::uint32_t index = face.glyphIndex(codepoint);
     data.glyphIndices[codepoint] = index;

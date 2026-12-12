@@ -43,7 +43,8 @@ struct SlugFontData {
   [[nodiscard]] const SlugGlyph* find(char32_t codepoint) const;
 };
 
-/// Builds Slug data for the given code points. Code points the font lacks map to .notdef.
+/// Builds Slug data for the given code points, plus .notdef (glyph 0, found under code
+/// point 0). Code points the font lacks map to .notdef.
 /// Throws std::runtime_error if a glyph is too complex for one texture row.
 [[nodiscard]] SlugFontData buildSlugFontData(const FontFace& face,
                                              std::span<const char32_t> codepoints);

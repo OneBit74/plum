@@ -2,12 +2,31 @@ include(GoogleTest)
 
 add_executable(engine_tests
   application_test.cpp
-  box_batcher_test.cpp
+  draw_list_test.cpp
   ecs_smoke_test.cpp
   font_face_test.cpp
-  slug_font_data_test.cpp)
+  slug_font_data_test.cpp
+  text_layout_test.cpp)
 target_link_libraries(engine_tests PRIVATE engine_app engine_ecs engine_render_batching engine_text GTest::gtest_main GTest::gmock)
 engine_target_defaults(engine_tests)
 target_compile_definitions(engine_tests PRIVATE ENGINE_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
 
 gtest_discover_tests(engine_tests)
+
+# GPU tests render offscreen through the real bgfx pipeline and compare against the CPU
+# reference. They need a GPU and an X display, so they are opt-in (the debug preset
+# enables them; nix builds do not) and labelled "gpu".
+if(ENGINE_BUILD_GPU_TESTS)
+  add_executable(engine_gpu_tests gpu/text_render_test.cpp ${PROJECT_SOURCE_DIR}/engine/platform/src/glfw_native.cpp)
+  target_include_directories(engine_gpu_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/engine/platform/src)
+  target_link_libraries(engine_gpu_tests PRIVATE engine_render_pipelines engine_text
+    engine_platform_api glfw GTest::gtest_main)
+  target_compile_definitions(engine_gpu_tests PRIVATE ENGINE_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+  engine_target_defaults(engine_gpu_tests)
+  foreach(backend IN ITEMS vulkan opengl)
+    add_test(NAME gpu_text_render_${backend} COMMAND engine_gpu_tests)
+    set_tests_properties(gpu_text_render_${backend} PROPERTIES
+      LABELS gpu ENVIRONMENT ENGINE_BGFX_RENDERER=${backend} TIMEOUT 120)
+  endforeach()
+endif()

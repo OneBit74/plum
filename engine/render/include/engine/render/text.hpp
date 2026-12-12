@@ -1,0 +1,24 @@
+#pragma once
+
+#include <cstdint>
+#include <string_view>
+
+#include <glm/glm.hpp>
+
+namespace engine {
+
+/// A font registered with the renderer (see IRenderer::addFont).
+using FontId = std::uint16_t;
+
+/// A run of text in window pixels (origin top-left, y down).
+struct Text {
+  FontId font{};
+  std::string_view utf8;      // only read during IRenderer::drawText
+  glm::vec2 position{0.0F};   // pen start on the first baseline
+  float size{16.0F};          // pixels per em
+  glm::vec4 color{1.0F};      // straight (not premultiplied) RGBA in [0, 1]
+  std::uint8_t layer{0};
+  float z{0.0F};
+};
+
+}  // namespace engine

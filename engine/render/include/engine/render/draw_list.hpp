@@ -1,0 +1,83 @@
+#pragma once
+
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "engine/render/box.hpp"
+#include "engine/text/text_layout.hpp"
+
+namespace engine {
+
+/// Matches the bgfx box layout: Position as 2 floats, Color0 as 4 normalized bytes.
+struct BoxVertex {
+  float x{};
+  float y{};
+  std::uint32_t abgr{};  // premultiplied; bytes in memory are R, G, B, A
+};
+
+/// Matches the bgfx glyph layout. The per-glyph values are the same at all four corners.
+struct GlyphVertex {
+  float x{};
+  float y{};
+  float emX{};          // em-space sample position (TexCoord0)
+  float emY{};
+  glm::vec4 banding{};  // band scale and offset (TexCoord1)
+  glm::vec4 glyph{};    // band location x, y and band max x, y as floats (TexCoord2)
+  std::uint32_t abgr{};
+};
+
+enum class QuadKind : std::uint8_t { Box, Glyph };
+
+/// A run of quads of one kind that shares one layer and one material. firstQuad indexes
+/// the vertex array of that kind (4 vertices per quad).
+struct DrawBatch {
+  QuadKind kind{};
+  std::uint8_t layer{};
+  MaterialId material{};
+  std::uint32_t firstQuad{};
+  std::uint32_t quadCount{};
+};
+
+/// Collects boxes and glyphs for a frame and orders them for drawing. Pure CPU code, no
+/// bgfx, so the ordering and batching rules are unit-testable.
+class DrawList {
+ public:
+  /// 4 vertices per quad must stay addressable by 16-bit indices.
+  static constexpr std::uint32_t kMaxQuadsPerBatch = 65536 / 4;
+
+  void addBox(const Box& box);
+  /// All glyphs share one layer, z and material (the font's), so they stay together.
+  void addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color, std::uint8_t layer,
+                 float z, MaterialId material);
+  void clear();
+
+  /// Stable sort by (layer, z, material), so submission order decides ties and blending
+  /// stays predictable. Batches break on kind, layer or material change.
+  void build();
+
+  [[nodiscard]] std::span<const BoxVertex> boxVertices() const { return boxVertices_; }
+  [[nodiscard]] std::span<const GlyphVertex> glyphVertices() const { return glyphVertices_; }
+  [[nodiscard]] std::span<const DrawBatch> batches() const { return batches_; }
+
+ private:
+  struct Item {
+    std::uint8_t layer;
+    float z;
+    MaterialId material;
+    QuadKind kind;
+    std::uint32_t quad;  // index into the pending vertices of its kind
+  };
+
+  std::vector<Item> items_;
+  std::vector<BoxVertex> pendingBoxes_;
+  std::vector<GlyphVertex> pendingGlyphs_;
+  std::vector<BoxVertex> boxVertices_;
+  std::vector<GlyphVertex> glyphVertices_;
+  std::vector<DrawBatch> batches_;
+};
+
+/// Converts straight RGBA in [0, 1] to premultiplied, packed for the vertex abgr fields.
+[[nodiscard]] std::uint32_t packPremultiplied(const glm::vec4& color);
+
+}  // namespace engine

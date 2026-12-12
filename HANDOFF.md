@@ -72,6 +72,7 @@ Findings while getting here, worth knowing for later work:
 - Fruit component-function arguments must be hashable and comparable: pass pointers, not references.
 - `Xlib.h` macros (`None`, `Bool`, ...) break Fruit headers. Code that includes `glfw3native.h` lives in its own translation unit (`platform/src/glfw_native.cpp`) and must never include Fruit.
 - bgfx API 175 moved window handle, size and per-surface flags into `bgfx::SwapChain` (`Init::swapChain`, `bgfx::reset(flags, &swapChain)`); `Init::resolution` and `PlatformData::nwh/ndt` are gone. Most online examples still use the old API.
+- `glfwCreateWindow` blocks until X reports the window visible (GLFW waits for VisibilityNotify). If nothing appears and the process spins in `waitForVisibilityNotify`, the desktop is not showing new windows (seen with a locked screen); hidden windows (`GLFW_VISIBLE` false, as the GPU tests use) are not affected.
 - GPU access outside NixOS may need nixGL or the host driver path (`LD_LIBRARY_PATH` already includes `/run/opengl-driver/lib`).
 
 ## Step 2: roadmap, in the owner's agreed order
@@ -83,7 +84,7 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
    - Use premultiplied alpha; one bgfx view per layer in sequential mode; sort by layer, z, material.
    - Material = shader program + blend state + uniforms; break batches only on material change.
    - Add shader compilation to CMake with bgfx.cmake's shaderc helpers, embedding binaries per backend.
-2. **Slug text pipeline** (details below).
+2. **Slug text pipeline** (details below). *CPU and GPU sides implemented 2026-12-13.*
 3. **ECS render system:** flecs components (`Transform2D`, `Sprite`/`Box`, `Text`) feed a system that builds a sorted draw list each frame. Rendering stays decoupled from the ECS.
 4. **Platform expansion:** macOS (needs Objective-C++ for the NSWindow handle), native Wayland (needs a `wl_egl_window` for bgfx), Windows, ARM, Emscripten/WebGL2. Add native CI runners for Mac and Windows; nix handles Linux. Tracy likely needs to be compiled out on the web.
 
@@ -106,6 +107,14 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
   - `SlugGlyph` carries what the vertex data needs: band location, band max, band transform, em bounds, advance.
   - `tests/slug_reference.hpp` is a line-for-line C++ port of the reference pixel shader; tests render glyphs from the packed textures with it (solid stem, empty counter, antialiased edge, TTF vs OTF agreement). Use it as the reference when porting the shader to bgfx.
   - Printable ASCII of Inter: 1 curve row (32 KiB) + 3 band rows (48 KiB).
+- **GPU side implemented 2026-12-13:**
+  - API: `IRenderer::addFont(shared_ptr<const SlugFontData>)` uploads the textures and returns a `FontId`; `IRenderer::drawText(Text)` takes UTF-8, a baseline pen position and a size in px per em. Text sorts with boxes by (layer, z); each font is its own material.
+  - `layoutText` (text module) places glyph quads: advances, `\n`, .notdef fallback (always built as glyph 0), no kerning. Quads grow by 1 px (`kGlyphDilationPixels`) instead of the reference shader's Jacobian dilation, which is enough for unrotated 2D text. Rotated or scaled text would need the real dilation.
+  - `DrawList` (replaced `BoxBatcher`) sorts boxes and glyphs together; batches break on kind, layer or material.
+  - Shaders: `render/shaders/vs_text.sc`, `fs_text.sc` (port of the reference pixel shader). Per-glyph data travels as `flat` float varyings and is rounded to int. On ESSL the shader requests `highp` (shaderc defaults to mediump) and `highp usampler2D`.
+  - `render/src/bgfx_quad_pipelines.*` holds programs, layouts, font texture upload (checks RGBA16F and RG16UI support) and submission, shared by the renderer and the GPU tests.
+  - GPU tests (`tests/gpu/`, `ENGINE_BUILD_GPU_TESTS`, on in the debug preset, label `gpu`, off in nix builds): render text offscreen through the real pipeline, read it back, compare each pixel with `tests/slug_reference.hpp`. Vulkan and OpenGL 4.3 (GTX 1070, driver 580): max error 1-3 of 255, one pixel at 14. `ENGINE_BGFX_RENDERER=vulkan|opengl` selects the backend in the sandbox and the GPU tests.
+  - Not verified yet: ESSL/WebGL2 on a real device (compiles only); the sandbox text demo by eye.
 - Outlines: **FreeType** (decided by the owner 2026-12-12, for its wider format support: TTF and OTF/CFF). Decompose outlines with `FT_Outline_Decompose`; convert CFF cubics to quadratics. FreeType is in nixpkgs (`freetype`); add it to the flake when Step 2.3 starts. Shaping (HarfBuzz, which pairs with FreeType) comes later.
 - The reference shaders are HLSL SM5 and use integer ops (`asuint`, bit shifts) and integer texture fetches. In bgfx these must work on every backend, so **treat WebGL2 as the web baseline (drop WebGL1)**, and check the pinned bgfx version's integer sampler support; use `#if BGFX_SHADER_LANGUAGE_*` branches where needed.
 - For the orthographic 2D case, the reference's perspective-based dilation (inverse Jacobian) simplifies to scaling by pixel size.
