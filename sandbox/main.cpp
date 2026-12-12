@@ -1,4 +1,5 @@
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -6,9 +7,12 @@
 #include <memory>
 #include <string>
 
+#include <flecs.h>
 #include <fruit/fruit.h>
 
 #include "engine/app/application.hpp"
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/scene.hpp"
 #include "engine/render/affine2d.hpp"
 #include "engine/platform/window_component.hpp"
 #include "engine/render/renderer_component.hpp"
@@ -79,6 +83,47 @@ void drawDemo(engine::IRenderer& renderer, engine::FontId font, float seconds) {
   }
 }
 
+// A small card built from entities: the card's children (header bar, title, badges and
+// their labels) follow it as it sways, because their transforms are relative to it.
+flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId font) {
+  using engine::BoxVisual;
+  using engine::TextVisual;
+  using engine::Transform2D;
+
+  const flecs::entity card = world.entity("card")
+                                 .child_of(root)
+                                 .set<Transform2D>({.position = {1080.0F, 200.0F}})
+                                 .set<BoxVisual>({.size = {300.0F, 180.0F},
+                                                  .color = {0.13F, 0.14F, 0.19F, 0.95F}})
+                                 .set<engine::DrawOrder>({.layer = 2});
+  world.entity()
+      .child_of(card)
+      .set<Transform2D>({.position = {0.0F, -70.0F}})
+      .set<BoxVisual>({.size = {300.0F, 40.0F}, .color = {0.36F, 0.42F, 0.95F, 1.0F}})
+      .set<engine::DrawOrder>({.layer = 2});
+  world.entity()
+      .child_of(card)
+      .set<Transform2D>({.position = {-135.0F, -63.0F}})
+      .set<TextVisual>({.font = font, .text = "ECS card", .size = 20.0F})
+      .set<engine::DrawOrder>({.layer = 2});
+  for (int i = 0; i < 3; ++i) {
+    const flecs::entity badge =
+        world.entity()
+            .child_of(card)
+            .set<Transform2D>({.position = {-95.0F + (95.0F * static_cast<float>(i)), 30.0F}})
+            .set<BoxVisual>({.size = {80.0F, 60.0F},
+                             .color = {0.25F + (0.25F * static_cast<float>(i)), 0.7F, 0.6F, 0.9F}})
+            .set<engine::DrawOrder>({.layer = 2});
+    world.entity()
+        .child_of(badge)
+        .set<Transform2D>({.position = {-30.0F, 7.0F}})
+        .set<TextVisual>({.font = font, .text = "child " + std::to_string(i + 1), .size = 16.0F,
+                          .color = {0.05F, 0.05F, 0.08F, 1.0F}})
+        .set<engine::DrawOrder>({.layer = 2});
+  }
+  return card;
+}
+
 std::filesystem::path assetsDir() {
   const char* overridden = std::getenv("ENGINE_ASSETS_DIR");
   return overridden != nullptr ? overridden : ENGINE_SANDBOX_ASSETS_DIR;
@@ -92,10 +137,20 @@ int main() {
     engine::IRenderer* renderer = injector.get<engine::IRenderer*>();
     const engine::FontId font = renderer->addFont(loadFont(assetsDir() / "fonts/Inter-Regular.ttf"));
 
+    flecs::world world;
+    engine::registerSceneComponents(world);
+    const flecs::entity root = world.entity("scene").set<engine::Transform2D>({});
+    const flecs::entity card = buildCard(world, root, font);
+
     const auto start = std::chrono::steady_clock::now();
-    injector.get<engine::Application*>()->run([start, font](engine::IRenderer& target) {
+    injector.get<engine::Application*>()->run([&](engine::IRenderer& target) {
       const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
-      drawDemo(target, font, elapsed.count());
+      const float seconds = elapsed.count();
+      drawDemo(target, font, seconds);
+      card.set<engine::Transform2D>({.position = {1080.0F, 200.0F},
+                                     .rotation = 0.12F * std::sin(seconds),
+                                     .scale = glm::vec2{1.0F + (0.05F * std::sin(seconds * 1.3F))}});
+      engine::renderScene(root, target);
     });
   } catch (const std::exception& error) {
     std::fprintf(stderr, "fatal: %s\n", error.what());

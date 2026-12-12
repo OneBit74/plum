@@ -1,3 +1,6 @@
-add_library(engine_ecs INTERFACE)
-target_include_directories(engine_ecs INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(engine_ecs INTERFACE engine_core flecs::flecs)
+# Scene components and the bridge from the ECS to IRenderer. The renderer does not know
+# about the ECS; this module only uses the render API.
+add_library(engine_ecs STATIC src/scene.cpp)
+target_include_directories(engine_ecs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_link_libraries(engine_ecs PUBLIC engine_core engine_render_api flecs::flecs)
+engine_target_defaults(engine_ecs)

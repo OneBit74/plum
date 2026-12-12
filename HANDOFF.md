@@ -85,7 +85,7 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
    - Material = shader program + blend state + uniforms; break batches only on material change.
    - Add shader compilation to CMake with bgfx.cmake's shaderc helpers, embedding binaries per backend.
 2. **Slug text pipeline** (details below). *CPU and GPU sides implemented 2026-12-13.*
-3. **ECS render system:** flecs components (`Transform2D`, `Sprite`/`Box`, `Text`) feed a system that builds a sorted draw list each frame. Rendering stays decoupled from the ECS.
+3. **ECS render system:** flecs components (`Transform2D`, `Sprite`/`Box`, `Text`) feed a system that builds a sorted draw list each frame. Rendering stays decoupled from the ECS. *First version implemented 2026-12-13; see "Step 2.3 notes (ECS)" below.*
 4. **Platform expansion:** macOS (needs Objective-C++ for the NSWindow handle), native Wayland (needs a `wl_egl_window` for bgfx), Windows, ARM, Emscripten/WebGL2. Add native CI runners for Mac and Windows; nix handles Linux. Tracy likely needs to be compiled out on the web.
 
 ### Step 2.1 notes (box batcher)
@@ -95,6 +95,15 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 - bgfx backend: view 0 clears, layer N draws into view 1 + N in `ViewMode::Sequential`, pixel-space ortho projection (origin top-left, y down), transient buffers per batch, blend `ONE, INV_SRC_ALPHA`. Materials are a table of program + state indexed by `MaterialId`; only the built-in solid-color material (0) exists, and uniforms are not wired yet.
 - Shaders live in `render/shaders/`, compiled by `bgfx_compile_shaders(... AS_HEADERS)` to SPIR-V, GLSL 430 and ESSL 300, and embedded with `BGFX_EMBEDDED_SHADER`. `bgfx_renderer.cpp` sets `BGFX_PLATFORM_SUPPORTS_DXBC/WGSL` to 0 because `embedded_shader.h` otherwise expects those on Linux.
 - Verified: tests pass and the sandbox demo runs on the Vulkan backend. The OpenGL backend has not been exercised.
+
+### Step 2.3 notes (ECS)
+
+- `engine_ecs` (static lib, depends on the render API; the renderer does not know the ECS). Components in `ecs/components.hpp`: `Transform2D` (local to the `ChildOf` parent: position, rotation, scale), `WorldTransform2D` (computed `glm::mat3`), `DrawOrder` (layer, z), `BoxVisual` (centered on the origin), `TextVisual` (pen start at the origin), `Hidden` (tag, hides the subtree).
+- `ecs/scene.hpp`: `registerSceneComponents`, `updateWorldTransforms(root)`, `submitDrawables(root, renderer)`, `renderScene(root, renderer)`. One depth-first pass from a root entity: world = parent * local; entities without `Transform2D` pass the parent transform through. Draw order is scene order (parents first, siblings in creation order) refined by `DrawOrder` through the renderer's stable (layer, z) sort.
+- Sibling order relies on flecs `OrderedChildren`, which `registerSceneComponents` attaches to every entity with `Transform2D` (`With` trait). Without it flecs groups children by table (tested).
+- Plain recursion, not flecs systems or cascade queries: cascade sorts by depth only, which would draw a later sibling's subtree under an earlier one's grandchildren. Revisit (cached queries, dirty flags) if scenes get large.
+- Sandbox: an "ECS card" (layer 2) with a header, title and three badges with labels sways and pulses via the card's `Transform2D`.
+- Not yet: anchors/pivots other than center for boxes, hit-testing, layout (sizes from content).
 
 ### Slug text notes
 

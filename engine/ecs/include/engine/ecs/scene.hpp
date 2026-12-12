@@ -1,0 +1,26 @@
+#pragma once
+
+#include <flecs.h>
+
+#include "engine/render/renderer.hpp"
+
+namespace engine {
+
+/// Registers the scene components. Entities that get a Transform2D also get flecs'
+/// OrderedChildren trait, so their children keep creation order (flecs otherwise groups
+/// entities by component set), which the draw order relies on.
+void registerSceneComponents(flecs::world& world);
+
+/// Computes WorldTransform2D for `root` and every entity below it. Entities without a
+/// Transform2D pass their parent's transform through unchanged.
+void updateWorldTransforms(flecs::entity root);
+
+/// Submits the visuals of `root`'s subtree depth-first: parents before children, siblings
+/// in creation order, so with equal DrawOrder later entities draw on top. Skips Hidden
+/// subtrees. Uses the WorldTransform2D values from the last updateWorldTransforms().
+void submitDrawables(flecs::entity root, IRenderer& renderer);
+
+/// updateWorldTransforms() followed by submitDrawables().
+void renderScene(flecs::entity root, IRenderer& renderer);
+
+}  // namespace engine
