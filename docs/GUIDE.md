@@ -57,14 +57,18 @@ the real shaders and need a GPU and an X display.
 ### Web (WebAssembly + WebGL2)
 
 ```sh
-nix develop .#web --command bash -c 'cmake --preset web && cmake --build --preset web'
-python3 -m http.server -d build/web/sandbox 8080   # then open http://localhost:8080/sandbox.html
+tools/serve-web.sh            # builds, then serves http://localhost:8080/sandbox.html
+tools/serve-web.sh 9000       # another port
+tools/serve-web.sh --no-build # serve the last build
 ```
 
 The page needs WebGL2. The canvas fills the browser window and the framebuffer follows its
 size (one canvas pixel per CSS pixel for now). Assets are packed into `sandbox.data` and appear at `/assets` in the
 browser's in-memory filesystem. On the web, `Application::run` hands the loop to the browser
-and does not return; Tracy is compiled out. Uncaught errors are logged to the browser console
+and does not return; Tracy is compiled out. Clipboard: browsers forbid synchronous reads, so
+on the web `IClipboard::clipboardText()` is empty and pasting (Ctrl+V, or the browser menu)
+arrives as typed text through the page's `paste` event; copying also writes the system
+clipboard through the browser's Clipboard API (needs localhost or HTTPS). Uncaught errors are logged to the browser console
 with their stack (`sandbox/web/pre.js`).
 
 ### OpenGL ES on the desktop (the web shader path)

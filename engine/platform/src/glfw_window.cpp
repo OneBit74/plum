@@ -8,6 +8,7 @@
 #include <GLFW/glfw3.h>
 
 #if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
 #include <emscripten/html5.h>
 #endif
 
@@ -17,6 +18,32 @@
 
 namespace engine {
 namespace {
+
+#if defined(__EMSCRIPTEN__)
+// Browsers do not let pages read the clipboard synchronously, so pasting comes from the
+// page's "paste" event: its text is fed in as typed characters (see GlfwWindow). Copying
+// writes through the asynchronous Clipboard API (needs a secure context; localhost is one).
+extern "C" EMSCRIPTEN_KEEPALIVE void engine_paste_codepoint(void* window, unsigned int codepoint);
+
+EM_JS(void, engine_install_paste_listener, (void* window), {
+  document.addEventListener('paste', (event) => {
+    const text = (event.clipboardData && event.clipboardData.getData('text/plain')) || '';
+    // "\r\n" and "\r" become "\n" (written without backslashes: EM_JS bodies are C++ tokens).
+    const lf = String.fromCharCode(10);
+    const cr = String.fromCharCode(13);
+    for (const ch of text.split(cr + lf).join(lf).split(cr).join(lf)) {
+      _engine_paste_codepoint(window, ch.codePointAt(0));
+    }
+    event.preventDefault();
+  });
+});
+
+EM_JS(void, engine_write_clipboard, (const char* text), {
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(UTF8ToString(text)).catch(() => {});
+  }
+});
+#endif
 
 void onGlfwError(int code, const char* description) {
   std::fprintf(stderr, "GLFW error %d: %s\n", code, description);
@@ -59,7 +86,13 @@ class GlfwWindow final : public IWindow, public IClipboard {
       auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
       self->pendingEvents_.emplace_back(TextEvent{static_cast<char32_t>(codepoint)});
     });
+#if defined(__EMSCRIPTEN__)
+    engine_install_paste_listener(this);
+#endif
   }
+
+  // Text pasted in the browser arrives like typed text.
+  void addTypedCodepoint(char32_t codepoint) { pendingEvents_.emplace_back(TextEvent{codepoint}); }
 
   GlfwWindow(const GlfwWindow&) = delete;
   GlfwWindow& operator=(const GlfwWindow&) = delete;
@@ -85,13 +118,20 @@ class GlfwWindow final : public IWindow, public IClipboard {
   [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return events_; }
 
   [[nodiscard]] std::string clipboardText() const override {
+#if defined(__EMSCRIPTEN__)
+    return {};  // pasted text arrives as typed text instead (see the paste listener)
+#else
     const char* text = glfwGetClipboardString(window_);
     return text != nullptr ? text : "";
+#endif
   }
 
   void setClipboardText(std::string_view text) override {
     const std::string terminated{text};
     glfwSetClipboardString(window_, terminated.c_str());
+#if defined(__EMSCRIPTEN__)
+    engine_write_clipboard(terminated.c_str());
+#endif
   }
 
   [[nodiscard]] bool shouldClose() const override { return glfwWindowShouldClose(window_) != 0; }
@@ -158,6 +198,12 @@ class GlfwWindow final : public IWindow, public IClipboard {
 };
 
 }  // namespace
+
+#if defined(__EMSCRIPTEN__)
+extern "C" EMSCRIPTEN_KEEPALIVE void engine_paste_codepoint(void* window, unsigned int codepoint) {
+  static_cast<GlfwWindow*>(window)->addTypedCodepoint(static_cast<char32_t>(codepoint));
+}
+#endif
 
 fruit::Component<fruit::Required<WindowConfig>, IWindow, IClipboard> getWindowComponent() {
   // Both interfaces bind to the same GlfwWindow instance.
