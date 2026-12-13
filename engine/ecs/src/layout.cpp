@@ -65,14 +65,6 @@ class Layouter {
     if (container == nullptr) {
       return;
     }
-    const std::vector<flecs::entity> items = layoutChildren(entity);
-    if (items.empty()) {
-      return;
-    }
-    const int along = mainAxis(*container);
-    const int across = 1 - along;
-    const glm::vec2 inner = glm::max(size - paddingSize(*container), glm::vec2{0.0F});
-
     // Scroll containers: remember content and viewport, keep the offset in range, and
     // shift the children by it (whole pixels).
     glm::vec2 scrollShift{0.0F};
@@ -86,8 +78,18 @@ class Layouter {
       if (!scroll->vertical) {
         scroll->offset.y = 0.0F;
       }
+      scroll->target = glm::clamp(scroll->target, glm::vec2{0.0F}, scroll->maxOffset());
       scrollShift = snap(scroll->offset);
+      detail::placeScrollbarTracks(entity, *scroll);
     }
+
+    const std::vector<flecs::entity> items = layoutChildren(entity);
+    if (items.empty()) {
+      return;
+    }
+    const int along = mainAxis(*container);
+    const int across = 1 - along;
+    const glm::vec2 inner = glm::max(size - paddingSize(*container), glm::vec2{0.0F});
 
     // Main axis: basis sizes, then leftover space to the growing items by weight.
     std::vector<glm::vec2> sizes;

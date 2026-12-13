@@ -468,7 +468,7 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
           .set<LayoutItem>({SizeRule::fixed(190), SizeRule::fit()})
           .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 0.97F}});
   node(frame).set<LayoutItem>({}).set<engine::TextVisual>(
-      {.text = "Scroll list (wheel / Tab)", .size = 13.0F,
+      {.text = "Scroll list (wheel, bar, keys)", .size = 13.0F,
        .color = {0.65F, 0.67F, 0.75F, 1.0F}});
   const flecs::entity list = node(frame)
                                  .set<LayoutContainer>({.direction = LayoutDirection::Column,
@@ -575,7 +575,7 @@ int main() {
                                      .scale = glm::vec2{1.0F + (0.05F * std::sin(seconds * 1.3F))}});
       // Scrolling first, so new offsets show in this frame's layout.
       const engine::PointerState pointer = window->pointer();
-      scrolling.update(root, pointer, focus.focused());
+      scrolling.update(root, pointer, focus.focused(), window->inputEvents(), seconds);
       engine::updateLayout(panel, glm::vec2{0.0F}, target);
       engine::updateLayout(scrollList, glm::vec2{0.0F}, target);
       engine::updateWorldTransforms(root);

@@ -175,7 +175,8 @@ lifetime: they release GPU resources through the renderer.
 
 ```cpp
 const engine::PointerState pointerState = window->pointer();
-scrolling.update(root, pointerState, focus.focused());   // 1. wheel + scroll-into-view
+scrolling.update(root, pointerState, focus.focused(),    // 1. wheel, scrollbars, keys,
+                 window->inputEvents(), seconds);        //    auto-scroll, scroll-into-view
 engine::updateLayout(layoutRoot, available, renderer);    // 2. for each layout root
 engine::updateWorldTransforms(root);                      // 3. local -> world matrices
 pointer.update(root, pointerState);                       // 4. Hovered/Pressed, Click, drags
@@ -274,12 +275,26 @@ multi-line text wraps at the field width.
 
 | Component | Effect |
 |---|---|
-| `ScrollContainer{vertical, horizontal, wheelStep, showScrollbars, scrollbarColor}` | On a `LayoutContainer` with a fixed or grow size: children keep their full size and are shifted by `offset`; the subtree is clipped to the container. `offset` (settable), `content` and `viewport` are maintained by layout. |
+| `ScrollContainer{vertical, horizontal, wheelStep, showScrollbars, scrollbarColor, smooth}` | On a `LayoutContainer` with a fixed or grow size: children keep their full size and are shifted by `offset`; the subtree is clipped to the container. `offset` (set it to jump), `content` and `viewport` are maintained by layout; `target`/`animating` by smooth scrolling (`destination()` is where it is heading); `barActive` widens a hovered or dragged bar. |
+| `ScrollbarTrack{axis}` | Created automatically: two children of every `ScrollContainer` (0 = horizontal bar, 1 = vertical), invisible 12 px `Interactive` strips along the edges, placed by layout and `Hidden` while there is nothing to scroll. They take presses on the bar (the content below is not clicked, focus does not change). Not `LayoutItem`s, so they are not content; skip them if you walk a container's children. |
 
-The wheel scrolls the innermost container under the pointer that can still move, then
-outer ones (chaining). When focus moves into a container, the focused entity is scrolled
-into view. `visibleClip(entity)` gives the clip the scene applies to an entity, for
-overlays you draw yourself.
+What scrolls a container (all in `ScrollInteraction::update`):
+
+- **Wheel:** the innermost container under the pointer that can still move, then outer
+  ones (chaining). Shift+wheel scrolls sideways.
+- **Scrollbars:** drag the thumb (the content follows at once), or press the track beside
+  it to page towards the pointer. Hovered or dragged bars are drawn 8 px wide instead of 4.
+- **Keys** (`events`): arrows by `wheelStep`, PageUp/PageDown by 7/8 of the viewport,
+  Home/End to the ends, in the innermost container around the focused entity that can
+  move, or the one under the pointer when nothing is focused. Not while a text field has
+  focus; Ctrl/Alt combinations are left alone.
+- **Auto-scroll:** while something inside is dragged (`Dragging`) or a text field inside
+  is drag-selecting, the pointer near or past an edge scrolls, faster the further out.
+- **Focus:** when focus moves into a container, the focused entity is scrolled into view.
+
+With `seconds` (a monotonic clock) wheel, keys, paging and scroll-into-view ease towards
+their target (`smooth`, about 0.15 s); without it they jump. `visibleClip(entity)` gives
+the clip the scene applies to an entity, for overlays you draw yourself.
 
 ## Events
 
@@ -469,6 +484,8 @@ Paths are relative to `AssetConfig::root`.
   `LayoutItem`. Text fields are sized by placeholder and `rows`, not by their text.
 - **Content does not shrink.** A row whose items are wider than the row overflows.
 - **Scroll containers need a fixed or grow size**; with `fit` they just grow.
+- **Scroll containers have two extra children** (`ScrollbarTrack`); code that walks
+  children should skip them.
 - **Overlays you draw yourself** (focus rings, highlights) are not clipped by scroll
   containers unless you pass `visibleClip(entity)` as their `clip`.
 - **Input is sampled once per frame:** a press and release within one frame is missed.

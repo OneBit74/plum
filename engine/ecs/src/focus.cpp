@@ -5,6 +5,7 @@
 
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/scroll.hpp"
 
 namespace engine {
 namespace {
@@ -85,7 +86,9 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
     focus({});
   }
 
-  if (pointer != nullptr && pointer->pressedThisFrame()) {
+  // Pressing a scrollbar leaves focus where it is (it only scrolls).
+  if (pointer != nullptr && pointer->pressedThisFrame() &&
+      !(alive(pointer->pressTarget()) && pointer->pressTarget().has<ScrollbarTrack>())) {
     const flecs::entity target = pointer->pressTarget();
     focus(alive(target) && target.has<Focusable>() ? target : flecs::entity{});
   }

@@ -64,7 +64,7 @@ class DocsExamplesTest : public ::testing::Test {
   // "The frame loop", with a scripted pointer and keyboard.
   void frame(flecs::entity layoutRoot, std::vector<engine::InputEvent> events = {},
              engine::PointerState pointerState = {}) {
-    scrolling.update(root, pointerState, focus.focused());
+    scrolling.update(root, pointerState, focus.focused(), events, seconds);
     engine::updateLayout(layoutRoot, glm::vec2{0.0F}, renderer);
     engine::updateWorldTransforms(root);
     pointer.update(root, pointerState);

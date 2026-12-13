@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <limits>
 #include <memory>
 #include <vector>
 
@@ -192,6 +193,175 @@ TEST_F(ScrollTest, ScrollbarThumbShowsOnlyWhenContentOverflows) {
   frame();
   const glm::vec4 atEnd = engine::scrollbarThumb(state(), 1);
   EXPECT_NEAR(atEnd.y + atEnd.w, 98.0F, 0.01F);  // at the bottom of the track
+}
+
+// The whole frame loop (scrolling, layout, transforms, pointer, focus) with a full
+// pointer state, keys and an optional clock.
+class ScrollInteractionTest : public ScrollTest {
+ protected:
+  void step(engine::PointerState p, std::vector<engine::InputEvent> events = {},
+            float seconds = std::numeric_limits<float>::quiet_NaN()) {
+    p.inside = true;
+    scroll.update(root, p, focus.focused(), events, seconds);
+    engine::updateLayout(root, {800, 600}, renderer);
+    engine::updateWorldTransforms(root);
+    pointer.update(root, p);
+    focus.update(root, events, &pointer);
+  }
+  void hover(glm::vec2 at) { step({.position = at}); }
+  void press(glm::vec2 at) { step({.position = at, .primaryDown = true}); }
+  void hold(glm::vec2 at) { step({.position = at, .primaryDown = true}); }
+  void release(glm::vec2 at) { step({.position = at}); }
+  static engine::InputEvent key(engine::Key k) {
+    return engine::KeyEvent{k, engine::KeyAction::Press, {}};
+  }
+  flecs::entity track(int axis) {
+    flecs::entity found;
+    list.children([&](flecs::entity c) {
+      if (const auto* t = c.try_get<engine::ScrollbarTrack>(); t != nullptr && t->axis == axis) {
+        found = c;
+      }
+    });
+    return found;
+  }
+
+  engine::PointerInteraction pointer;
+};
+
+// The list is 200 x 100 at (50, 50): its vertical track is the strip x 238..250. The thumb
+// is 96 * 100 / 490 = 19.6 px long and travels 76.4 px for 390 px of content.
+
+TEST_F(ScrollInteractionTest, EachContainerGetsTracksThatShowOnlyWhenNeeded) {
+  hover({0, 0});
+  ASSERT_TRUE(track(0).is_valid());
+  ASSERT_TRUE(track(1).is_valid());
+  EXPECT_FALSE(track(1).has<engine::Hidden>());  // vertical: content overflows
+  EXPECT_TRUE(track(0).has<engine::Hidden>());   // horizontal scrolling is off
+  EXPECT_EQ(track(1).get<Transform2D>().position, glm::vec2(188, 0));
+  // Tracks are not laid out and do not count as content.
+  EXPECT_EQ(state().content, glm::vec2(200, 490));
+}
+
+TEST_F(ScrollInteractionTest, DraggingTheThumbScrollsAndDoesNotClickTheRows) {
+  int clicks = 0;
+  for (const flecs::entity row : rows) {
+    row.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  }
+  hover({245, 60});
+  press({245, 60});               // on the thumb (y 52..71.6)
+  hold({245, 60 + 38.2F});        // half its travel
+  EXPECT_NEAR(state().offset.y, 195.0F, 0.5F);
+  EXPECT_EQ(scroll.draggingBar(), list);
+  hold({245, 400});               // far below: clamped
+  EXPECT_EQ(state().offset.y, 390.0F);
+  release({245, 400});
+  EXPECT_EQ(clicks, 0);
+  EXPECT_FALSE(scroll.draggingBar().is_valid());
+  EXPECT_EQ(state().offset.y, 390.0F);
+}
+
+TEST_F(ScrollInteractionTest, PressingTheTrackPagesTowardsThePointer) {
+  hover({245, 140});
+  press({245, 140});  // below the thumb
+  EXPECT_EQ(state().offset.y, 87.5F);  // 7/8 of the viewport
+  release({245, 140});
+  press({245, 55});   // above the thumb, which has moved down
+  EXPECT_EQ(state().offset.y, 0.0F);
+  release({245, 55});
+}
+
+TEST_F(ScrollInteractionTest, PressingTheScrollbarKeepsFocus) {
+  hover({0, 0});
+  step({}, {key(engine::Key::Tab)});
+  ASSERT_EQ(focus.focused(), rows[0]);
+  press({245, 140});
+  release({245, 140});
+  EXPECT_EQ(focus.focused(), rows[0]);
+}
+
+TEST_F(ScrollInteractionTest, HoveringTheTrackWidensTheThumb) {
+  hover({0, 0});
+  EXPECT_EQ(engine::scrollbarThumb(state(), 1).z, 4.0F);
+  hover({245, 100});
+  hover({245, 100});  // the highlight follows last frame's hover
+  EXPECT_EQ(engine::scrollbarThumb(state(), 1).z, 8.0F);
+}
+
+TEST_F(ScrollInteractionTest, KeysScrollTheContainerAroundTheFocusedEntity) {
+  hover({0, 0});
+  step({}, {key(engine::Key::Tab)});
+  step({}, {key(engine::Key::Down)});
+  EXPECT_EQ(state().offset.y, 48.0F);
+  step({}, {key(engine::Key::PageDown)});
+  EXPECT_EQ(state().offset.y, 48.0F + 87.5F);
+  step({}, {key(engine::Key::End)});
+  EXPECT_EQ(state().offset.y, 390.0F);
+  step({}, {key(engine::Key::Home)});
+  EXPECT_EQ(state().offset.y, 0.0F);
+  step({}, {engine::KeyEvent{engine::Key::Down, engine::KeyAction::Release, {}}});
+  EXPECT_EQ(state().offset.y, 0.0F);  // releases do nothing
+
+  // A focused text input keeps its keys.
+  rows[0].add<engine::AcceptsText>();
+  step({}, {key(engine::Key::Down)});
+  EXPECT_EQ(state().offset.y, 0.0F);
+}
+
+TEST_F(ScrollInteractionTest, WithoutFocusKeysScrollTheContainerUnderThePointer) {
+  hover({150, 100});
+  step({.position = {150, 100}}, {key(engine::Key::PageDown)});
+  EXPECT_EQ(state().offset.y, 87.5F);
+}
+
+TEST_F(ScrollInteractionTest, SmoothScrollingEasesTowardsTheTarget) {
+  step({.position = {150, 100}}, {}, 0.0F);
+  step({.position = {150, 100}, .wheel = {0, -1}}, {}, 1.0F / 60.0F);
+  const float first = state().offset.y;
+  EXPECT_GT(first, 0.0F);
+  EXPECT_LT(first, 48.0F);
+  EXPECT_TRUE(state().animating);
+  for (int i = 2; i < 40; ++i) {
+    step({.position = {150, 100}}, {}, static_cast<float>(i) / 60.0F);
+  }
+  EXPECT_EQ(state().offset.y, 48.0F);
+  EXPECT_FALSE(state().animating);
+  // A second wheel step during an animation adds to where it is heading.
+  step({.position = {150, 100}, .wheel = {0, -1}}, {}, 41.0F / 60.0F);
+  step({.position = {150, 100}, .wheel = {0, -1}}, {}, 42.0F / 60.0F);
+  EXPECT_EQ(state().target.y, 144.0F);
+}
+
+TEST_F(ScrollInteractionTest, DraggingPastTheEdgeAutoScrolls) {
+  // A free-standing draggable inside the first row (not laid out, so the drag moves it).
+  const flecs::entity knob = world.entity()
+                                 .child_of(rows[0])
+                                 .set<Transform2D>({.position = {100, 20}})
+                                 .set<engine::BoxVisual>({.size = {20, 20}})
+                                 .set<engine::Draggable>({});
+  hover({150, 70});
+  press({150, 70});
+  EXPECT_TRUE(knob.has<engine::Pressed>());
+  hold({150, 200});  // 66 px past the auto-scroll line (16 px inside the bottom edge)
+  EXPECT_TRUE(knob.has<engine::Dragging>());
+  hold({150, 200});
+  const float first = state().offset.y;
+  EXPECT_NEAR(first, 66.0F * 12.0F / 60.0F, 0.01F);
+  hold({150, 200});
+  EXPECT_GT(state().offset.y, first);
+  release({150, 200});
+  const float stopped = state().offset.y;
+  hover({150, 200});
+  EXPECT_EQ(state().offset.y, stopped);
+}
+
+TEST_F(ScrollInteractionTest, RemovingScrollContainerRemovesItsTracks) {
+  hover({0, 0});
+  const flecs::entity vertical = track(1);
+  list.remove<ScrollContainer>();
+  EXPECT_FALSE(vertical.is_alive());
+  hover({0, 0});
+  list.destruct();  // and deleting a container with tracks is fine
+  hover({0, 0});
 }
 
 }  // namespace

@@ -1,23 +1,41 @@
 #include "engine/ecs/scroll.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
+#include <variant>
 #include <vector>
 
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/focus.hpp"
+#include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/text_field.hpp"
 #include "engine/render/affine2d.hpp"
 
 namespace engine {
 namespace {
 
 constexpr float kBarThickness = 4.0F;
+constexpr float kActiveBarThickness = 8.0F;  // hovered or dragged
 constexpr float kBarInset = 2.0F;
 constexpr float kMinThumb = 16.0F;
+constexpr float kTrackWidth = 12.0F;         // hit strip along the edge
+constexpr float kBarZ = 1000.0F;             // above the container's content
+constexpr float kSmoothRate = 18.0F;         // 1/s: about 95% of the way in 0.17 s
+constexpr float kAutoScrollEdge = 16.0F;     // starts this far inside the edge
+constexpr float kAutoScrollSpeed = 12.0F;    // px/s per px past that line
+constexpr float kAutoScrollMaxDistance = 100.0F;
+
+bool alive(flecs::entity e) { return e.id() != 0 && e.is_alive(); }
 
 bool insideRect(const ClipRect& r, glm::vec2 p) {
   return p.x >= r.min.x && p.x < r.max.x && p.y >= r.min.y && p.y < r.max.y;
+}
+
+bool axisEnabled(const ScrollContainer& scroll, int axis) {
+  return axis == 0 ? scroll.horizontal : scroll.vertical;
 }
 
 // Scroll containers under `point`, outermost first, following the same clipping as
@@ -41,26 +59,162 @@ void containersAt(flecs::entity entity, glm::vec2 point, const std::optional<Cli
   entity.children([&](flecs::entity child) { containersAt(child, point, childClip, out); });
 }
 
-// Scrolls one container so `lo`..`hi` (its local space, current offset applied) is in view.
-void reveal(ScrollContainer& scroll, glm::vec2 lo, glm::vec2 hi) {
+// Scroll containers around `entity` (itself included), innermost first.
+std::vector<flecs::entity> containersAround(flecs::entity entity) {
+  std::vector<flecs::entity> out;
+  for (flecs::entity e = entity; e.is_valid(); e = e.parent()) {
+    if (e.has<ScrollContainer>()) {
+      out.push_back(e);
+    }
+  }
+  return out;
+}
+
+// Moves the offset (or, when smoothing, the animation target) to `destination`, clamped.
+// Returns whether anything changed.
+bool scrollTo(ScrollContainer& scroll, glm::vec2 destination, bool smooth) {
+  const glm::vec2 before = scroll.destination();
+  glm::vec2 after = glm::clamp(destination, glm::vec2{0.0F}, scroll.maxOffset());
   for (int axis = 0; axis < 2; ++axis) {
-    const bool enabled = axis == 0 ? scroll.horizontal : scroll.vertical;
-    if (!enabled) {
+    if (!axisEnabled(scroll, axis)) {
+      after[axis] = before[axis];
+    }
+  }
+  if (after == before) {
+    return false;
+  }
+  if (smooth && scroll.smooth) {
+    scroll.target = after;
+    scroll.animating = true;
+  } else {
+    scroll.offset = after;
+    scroll.animating = false;
+  }
+  return true;
+}
+
+// Scrolls the innermost container of `chain` (innermost first) that can move by `delta`.
+void scrollChain(const std::vector<flecs::entity>& chain, glm::vec2 delta, bool smooth) {
+  for (const flecs::entity e : chain) {
+    ScrollContainer& scroll = e.ensure<ScrollContainer>();
+    if (scrollTo(scroll, scroll.destination() + delta, smooth)) {
+      e.modified<ScrollContainer>();
+      return;
+    }
+  }
+}
+
+// How far `lo`..`hi` (container-local, current offset applied) is from being in view.
+glm::vec2 revealDelta(const ScrollContainer& scroll, glm::vec2 lo, glm::vec2 hi) {
+  glm::vec2 delta{0.0F};
+  for (int axis = 0; axis < 2; ++axis) {
+    if (!axisEnabled(scroll, axis)) {
       continue;
     }
     if (lo[axis] < 0.0F) {
-      scroll.offset[axis] += lo[axis];
+      delta[axis] = lo[axis];
     } else if (hi[axis] > scroll.viewport[axis]) {
       // Bring the far edge in, but never push the near edge out.
-      scroll.offset[axis] += std::min(hi[axis] - scroll.viewport[axis], lo[axis]);
+      delta[axis] = std::min(hi[axis] - scroll.viewport[axis], lo[axis]);
     }
   }
-  scroll.offset = glm::clamp(scroll.offset, glm::vec2{0.0F}, scroll.maxOffset());
+  return delta;
+}
+
+glm::vec2 toLocal(flecs::entity container, glm::vec2 point) {
+  const WorldTransform2D* world = container.try_get<WorldTransform2D>();
+  if (world == nullptr || std::abs(glm::determinant(world->matrix)) < 1e-12F) {
+    return glm::vec2{-1e9F};
+  }
+  return glm::vec2{glm::inverse(world->matrix) * glm::vec3{point, 1.0F}};
+}
+
+flecs::entity trackOf(flecs::entity container, int axis) {
+  flecs::entity found;
+  container.children([&](flecs::entity child) {
+    if (const ScrollbarTrack* track = child.try_get<ScrollbarTrack>(); track != nullptr && track->axis == axis) {
+      found = child;
+    }
+  });
+  return found;
+}
+
+float pageSize(const ScrollContainer& scroll, int axis) {
+  return std::max(scroll.viewport[axis] * 0.875F, scroll.viewport[axis] - scroll.wheelStep);
+}
+
+// Thumb length and the distance it can travel, along `axis`.
+struct ThumbTravel {
+  float start;   // thumb start at offset 0
+  float travel;  // track - length
+};
+
+ThumbTravel thumbTravel(const ScrollContainer& scroll, int axis) {
+  const glm::vec4 thumb = scrollbarThumb(scroll, axis);
+  const float length = axis == 0 ? thumb.z : thumb.w;
+  return {kBarInset, scroll.viewport[axis] - (2.0F * kBarInset) - length};
 }
 
 }  // namespace
 
-void registerScrollComponents(flecs::world& world) { world.component<ScrollContainer>(); }
+void registerScrollComponents(flecs::world& world) {
+  world.component<ScrollContainer>();
+  world.component<ScrollbarTrack>();
+  // Every scroll container gets its two scrollbar tracks as children; layout places them.
+  world.observer().with<ScrollContainer>().event(flecs::OnAdd).each([](flecs::entity container) {
+    for (int axis = 0; axis < 2; ++axis) {
+      container.world()
+          .entity()
+          .child_of(container)
+          .set<ScrollbarTrack>({axis})
+          .set<Transform2D>({})
+          .set<BoxVisual>({.color = glm::vec4{0.0F}, .pivot = glm::vec2{0.0F}})
+          .add<Interactive>()
+          .add<Hidden>();
+    }
+  });
+  world.observer().with<ScrollContainer>().event(flecs::OnRemove).each([](flecs::entity container) {
+    // When the container itself is deleted, flecs deletes its children anyway.
+    container.children([](flecs::entity child) {
+      if (child.has<ScrollbarTrack>()) {
+        child.destruct();
+      }
+    });
+  });
+}
+
+namespace detail {
+
+void placeScrollbarTracks(flecs::entity container, const ScrollContainer& scroll) {
+  const DrawOrder order = container.has<DrawOrder>() ? container.get<DrawOrder>() : DrawOrder{};
+  container.children([&](flecs::entity child) {
+    const ScrollbarTrack* track = child.try_get<ScrollbarTrack>();
+    if (track == nullptr) {
+      return;
+    }
+    const glm::vec4 thumb = scrollbarThumb(scroll, track->axis);
+    const bool visible = scroll.showScrollbars && thumb.z > 0.0F && thumb.w > 0.0F;
+    if (!visible) {
+      if (!child.has<Hidden>()) {
+        child.add<Hidden>();
+      }
+      return;
+    }
+    if (child.has<Hidden>()) {
+      child.remove<Hidden>();
+    }
+    const bool vertical = track->axis == 1;
+    const glm::vec2 position = vertical ? glm::vec2{scroll.viewport.x - kTrackWidth, 0.0F}
+                                        : glm::vec2{0.0F, scroll.viewport.y - kTrackWidth};
+    const glm::vec2 size = vertical ? glm::vec2{kTrackWidth, scroll.viewport.y}
+                                    : glm::vec2{scroll.viewport.x, kTrackWidth};
+    child.set<Transform2D>({.position = position});
+    child.set<BoxVisual>({.size = size, .color = glm::vec4{0.0F}, .pivot = glm::vec2{0.0F}});
+    child.set<DrawOrder>({.layer = order.layer, .z = order.z + kBarZ});
+  });
+}
+
+}  // namespace detail
 
 std::optional<ClipRect> visibleClip(flecs::entity entity) {
   std::optional<ClipRect> clip;
@@ -76,57 +230,155 @@ std::optional<ClipRect> visibleClip(flecs::entity entity) {
 }
 
 glm::vec4 scrollbarThumb(const ScrollContainer& scroll, int axis) {
-  const bool enabled = axis == 0 ? scroll.horizontal : scroll.vertical;
-  if (!enabled || scroll.content[axis] <= scroll.viewport[axis] || scroll.viewport[axis] <= 0.0F) {
+  if (!axisEnabled(scroll, axis) || scroll.content[axis] <= scroll.viewport[axis] ||
+      scroll.viewport[axis] <= 0.0F) {
     return glm::vec4{0.0F};
   }
+  const float thickness = scroll.barActive[axis] ? kActiveBarThickness : kBarThickness;
   const float track = scroll.viewport[axis] - (2.0F * kBarInset);
   const float length = std::clamp(track * scroll.viewport[axis] / scroll.content[axis], kMinThumb, track);
   const float range = scroll.maxOffset()[axis];
   const float position = kBarInset + (range > 0.0F ? (scroll.offset[axis] / range) * (track - length) : 0.0F);
   const int across = 1 - axis;
-  glm::vec4 thumb;
   glm::vec2 origin;
   glm::vec2 size;
   origin[axis] = position;
-  origin[across] = scroll.viewport[across] - kBarInset - kBarThickness;
+  origin[across] = scroll.viewport[across] - kBarInset - thickness;
   size[axis] = length;
-  size[across] = kBarThickness;
-  thumb = {origin, size};
-  return thumb;
+  size[across] = thickness;
+  return {origin, size};
 }
 
-void ScrollInteraction::update(flecs::entity root, const PointerState& pointer,
-                               flecs::entity focused) {
+void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, flecs::entity focused,
+                               std::span<const InputEvent> events, float seconds) {
   ENGINE_ZONE_SCOPED;
+  const bool timed = !std::isnan(seconds);
+  float dt = 1.0F / 60.0F;
+  if (timed) {
+    dt = std::isnan(lastSeconds_) ? 0.0F : std::clamp(seconds - lastSeconds_, 0.0F, 0.1F);
+    lastSeconds_ = seconds;
+  }
+  const bool pressedNow = pointer.primaryDown && !wasDown_;
+  wasDown_ = pointer.primaryDown;
+
+  // Press: on a scrollbar track, grab the thumb or page towards the pointer.
+  if (pressedNow) {
+    pressTarget_ = pointer.inside ? pick(root, pointer.pressPoint()) : flecs::entity{};
+    const ScrollbarTrack* track = alive(pressTarget_) ? pressTarget_.try_get<ScrollbarTrack>() : nullptr;
+    const flecs::entity container = track != nullptr ? pressTarget_.parent() : flecs::entity{};
+    if (track != nullptr && container.has<ScrollContainer>()) {
+      ScrollContainer& scroll = container.ensure<ScrollContainer>();
+      const int axis = track->axis;
+      const float along = toLocal(container, pointer.pressPoint())[axis];
+      const glm::vec4 thumb = scrollbarThumb(scroll, axis);
+      const float start = axis == 0 ? thumb.x : thumb.y;
+      const float length = axis == 0 ? thumb.z : thumb.w;
+      if (along >= start && along <= start + length) {
+        barContainer_ = container;
+        barAxis_ = axis;
+        barGrab_ = along - start;
+        scroll.animating = false;
+      } else {
+        glm::vec2 delta{0.0F};
+        delta[axis] = (along < start ? -1.0F : 1.0F) * pageSize(scroll, axis);
+        scrollTo(scroll, scroll.destination() + delta, timed);
+      }
+      container.modified<ScrollContainer>();
+    }
+  }
+
+  // Thumb drag: the thumb follows the pointer; the offset follows the thumb at once.
+  if (!pointer.primaryDown || !alive(barContainer_) || !barContainer_.has<ScrollContainer>()) {
+    barContainer_ = flecs::entity{};
+  } else {
+    ScrollContainer& scroll = barContainer_.ensure<ScrollContainer>();
+    const ThumbTravel travel = thumbTravel(scroll, barAxis_);
+    const float along = toLocal(barContainer_, pointer.position)[barAxis_];
+    const float range = scroll.maxOffset()[barAxis_];
+    if (travel.travel > 0.0F) {
+      const float fraction = std::clamp((along - barGrab_ - travel.start) / travel.travel, 0.0F, 1.0F);
+      scroll.offset[barAxis_] = fraction * range;
+      scroll.animating = false;
+      barContainer_.modified<ScrollContainer>();
+    }
+  }
+
   // Wheel: innermost container under the pointer that can still move that way.
   if (pointer.inside && pointer.wheel != glm::vec2{0.0F}) {
     std::vector<flecs::entity> chain;
     containersAt(root, pointer.position, std::nullopt, chain);
-    for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
-      ScrollContainer& scroll = it->ensure<ScrollContainer>();
+    std::reverse(chain.begin(), chain.end());
+    for (const flecs::entity e : chain) {
+      ScrollContainer& scroll = e.ensure<ScrollContainer>();
       glm::vec2 delta = -pointer.wheel * scroll.wheelStep;
       if (!scroll.vertical && scroll.horizontal && delta.x == 0.0F) {
         delta.x = delta.y;  // a plain wheel scrolls horizontal-only containers sideways
       }
-      const glm::vec2 before = scroll.offset;
-      glm::vec2 after = before;
-      if (scroll.horizontal) {
-        after.x = std::clamp(before.x + delta.x, 0.0F, scroll.maxOffset().x);
-      }
-      if (scroll.vertical) {
-        after.y = std::clamp(before.y + delta.y, 0.0F, scroll.maxOffset().y);
-      }
-      if (after != before) {
-        scroll.offset = after;
+      if (scrollTo(scroll, scroll.destination() + delta, timed)) {
+        e.modified<ScrollContainer>();
         break;
       }
     }
   }
 
+  // Keys: the containers around the focused entity, else those under the pointer.
+  const bool focusAlive = alive(focused);
+  if (!events.empty() && !(focusAlive && focused.has<AcceptsText>())) {
+    std::vector<flecs::entity> chain;
+    if (focusAlive) {
+      chain = containersAround(focused);
+    } else if (pointer.inside) {
+      containersAt(root, pointer.position, std::nullopt, chain);
+      std::reverse(chain.begin(), chain.end());
+    }
+    for (const InputEvent& event : events) {
+      const auto* key = std::get_if<KeyEvent>(&event);
+      if (key == nullptr || key->action == KeyAction::Release || key->modifiers.control ||
+          key->modifiers.alt || chain.empty()) {
+        continue;
+      }
+      const ScrollContainer& inner = chain.front().get<ScrollContainer>();
+      const int mainAxis = inner.vertical ? 1 : 0;
+      glm::vec2 delta{0.0F};
+      switch (key->key) {
+        case Key::Up: delta.y = -inner.wheelStep; break;
+        case Key::Down: delta.y = inner.wheelStep; break;
+        case Key::Left: delta.x = -inner.wheelStep; break;
+        case Key::Right: delta.x = inner.wheelStep; break;
+        case Key::PageUp: delta[mainAxis] = -pageSize(inner, mainAxis); break;
+        case Key::PageDown: delta[mainAxis] = pageSize(inner, mainAxis); break;
+        case Key::Home: delta[mainAxis] = -1e9F; break;
+        case Key::End: delta[mainAxis] = 1e9F; break;
+        default: continue;
+      }
+      scrollChain(chain, delta, timed);
+    }
+  }
+
+  // Auto-scroll while dragging or drag-selecting inside a container past its edge.
+  if (pointer.primaryDown && !alive(barContainer_) && alive(pressTarget_)) {
+    const TextField* field = pressTarget_.try_get<TextField>();
+    if (pressTarget_.has<Dragging>() || (field != nullptr && field->dragging)) {
+      for (const flecs::entity e : containersAround(pressTarget_.parent())) {
+        ScrollContainer& scroll = e.ensure<ScrollContainer>();
+        const glm::vec2 local = toLocal(e, pointer.position);
+        glm::vec2 velocity{0.0F};
+        for (int axis = 0; axis < 2; ++axis) {
+          const float low = kAutoScrollEdge - local[axis];
+          const float high = local[axis] - (scroll.viewport[axis] - kAutoScrollEdge);
+          const float past = low > 0.0F ? -low : (high > 0.0F ? high : 0.0F);
+          velocity[axis] = std::clamp(past, -kAutoScrollMaxDistance, kAutoScrollMaxDistance) * kAutoScrollSpeed;
+        }
+        if (velocity != glm::vec2{0.0F} && scrollTo(scroll, scroll.offset + (velocity * dt), false)) {
+          e.modified<ScrollContainer>();
+          break;
+        }
+      }
+    }
+  }
+
   // Focus moved: reveal the focused entity in every scroll container around it.
-  const bool alive = focused.id() != 0 && focused.is_alive();
-  if (alive && focused != lastFocused_) {
+  if (focusAlive && focused != lastFocused_) {
     const LayoutRect* rect = focused.try_get<LayoutRect>();
     const WorldTransform2D* world = focused.try_get<WorldTransform2D>();
     if (rect != nullptr && world != nullptr) {
@@ -137,11 +389,30 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer,
         }
         const ClipRect local = transformedBounds(glm::inverse(containerWorld->matrix) * world->matrix,
                                                  glm::vec2{0.0F}, rect->size);
-        reveal(e.ensure<ScrollContainer>(), local.min, local.max);
+        ScrollContainer& scroll = e.ensure<ScrollContainer>();
+        scrollTo(scroll, scroll.offset + revealDelta(scroll, local.min, local.max), timed);
+        e.modified<ScrollContainer>();
       }
     }
   }
-  lastFocused_ = alive ? focused : flecs::entity{};
+  lastFocused_ = focusAlive ? focused : flecs::entity{};
+
+  // Smooth scrolling steps and scrollbar highlight, for every container.
+  const float blend = timed ? 1.0F - std::exp(-kSmoothRate * dt) : 1.0F;
+  root.world().each([&](flecs::entity e, ScrollContainer& scroll) {
+    if (scroll.animating) {
+      scroll.offset += (scroll.target - scroll.offset) * blend;
+      if (glm::all(glm::lessThan(glm::abs(scroll.target - scroll.offset), glm::vec2{0.5F}))) {
+        scroll.offset = scroll.target;
+        scroll.animating = false;
+      }
+    }
+    for (int axis = 0; axis < 2; ++axis) {
+      const flecs::entity track = trackOf(e, axis);
+      scroll.barActive[axis] = (alive(track) && (track.has<Hovered>() || track.has<Pressed>())) ||
+                               (barContainer_ == e && barAxis_ == axis);
+    }
+  });
 }
 
 }  // namespace engine

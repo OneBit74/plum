@@ -152,7 +152,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
 
   // Layouted entities fill their LayoutRect from the origin (their top-left corner).
   const LayoutRect* rect = entity.try_get<LayoutRect>();
-  if (const BoxVisual* box = entity.try_get<BoxVisual>()) {
+  if (const BoxVisual* box = entity.try_get<BoxVisual>(); box != nullptr && box->color.a > 0.0F) {
     const glm::vec2 size = rect != nullptr ? rect->size : box->size;
     const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*box);
     renderer.drawBox({.center = center, .size = size, .color = box->color,

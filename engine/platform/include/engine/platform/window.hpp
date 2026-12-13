@@ -32,6 +32,7 @@ struct PointerState {
   bool inside{false};        // cursor is over the window
   /// Mouse wheel / touchpad scrolling during the last pollEvents(), in wheel steps
   /// (touchpads give fractions). y > 0: scrolled up (away from the user); x > 0: right.
+  /// Shift+wheel arrives as x.
   glm::vec2 wheel{0.0F};
   /// Where the primary button went down, if it went down during the last pollEvents().
   /// `position` is sampled once per frame, so a fast press-and-move has already left the

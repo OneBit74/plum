@@ -89,7 +89,14 @@ class GlfwWindow final : public IWindow, public IClipboard {
     });
     glfwSetScrollCallback(window_, [](GLFWwindow* window, double x, double y) {
       auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
-      self->pendingWheel_ += glm::vec2{static_cast<float>(x), static_cast<float>(y)};
+      glm::vec2 wheel{static_cast<float>(x), static_cast<float>(y)};
+      // Shift+wheel scrolls sideways (macOS and some browsers already deliver x then).
+      const bool shift = glfwGetKey(window, GLFW_KEY_LEFT_SHIFT) == GLFW_PRESS ||
+                         glfwGetKey(window, GLFW_KEY_RIGHT_SHIFT) == GLFW_PRESS;
+      if (shift && wheel.x == 0.0F) {
+        wheel = {wheel.y, 0.0F};
+      }
+      self->pendingWheel_ += wheel;
     });
     // The cursor position at the moment of the press: by the next poll a fast hand has
     // already moved on. Events arrive in order, so the cursor position is current here.
