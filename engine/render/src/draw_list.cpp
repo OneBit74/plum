@@ -81,23 +81,23 @@ std::uint32_t packPremultiplied(const glm::vec4& color) {
 void DrawList::addBox(const Box& box) {
   const auto quad = static_cast<std::uint32_t>(pendingBoxes_.size() / 4);
   appendBox(box, pendingBoxes_);
-  items_.push_back({box.layer, box.z, box.material, QuadKind::Box, quad});
+  items_.push_back({box.layer, box.z, box.material, QuadKind::Box, quad, box.clip});
 }
 
 void DrawList::addImage(const Image& image, MaterialId material) {
   const auto quad = static_cast<std::uint32_t>(pendingImages_.size() / 4);
   appendImage(image, pendingImages_);
-  items_.push_back({image.layer, image.z, material, QuadKind::Image, quad});
+  items_.push_back({image.layer, image.z, material, QuadKind::Image, quad, image.clip});
 }
 
 void DrawList::addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color,
                          std::uint8_t layer, float z, MaterialId material,
-                         const glm::mat3& transform) {
+                         const glm::mat3& transform, std::optional<ClipRect> clip) {
   const std::uint32_t abgr = packPremultiplied(color);
   for (const GlyphQuad& glyph : glyphs) {
     const auto quad = static_cast<std::uint32_t>(pendingGlyphs_.size() / 4);
     appendGlyph(glyph, abgr, transform, pendingGlyphs_);
-    items_.push_back({layer, z, material, QuadKind::Glyph, quad});
+    items_.push_back({layer, z, material, QuadKind::Glyph, quad, clip});
   }
 }
 
@@ -142,10 +142,11 @@ void DrawList::build() {
     const bool startsBatch = batches_.empty() || batches_.back().kind != item.kind ||
                              batches_.back().layer != item.layer ||
                              batches_.back().material != item.material ||
+                             batches_.back().clip != item.clip ||
                              batches_.back().quadCount == kMaxQuadsPerBatch;
     if (startsBatch) {
-      batches_.push_back(
-          {.kind = item.kind, .layer = item.layer, .material = item.material, .firstQuad = quad});
+      batches_.push_back({.kind = item.kind, .layer = item.layer, .material = item.material,
+                          .clip = item.clip, .firstQuad = quad});
     }
     ++batches_.back().quadCount;
   }

@@ -124,7 +124,18 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 - `PointerInteraction` now exposes `pressedThisFrame()`/`pressTarget()` for focus-on-click.
 - `appendUtf8` / `popBackUtf8` (text module) for editing UTF-8 strings.
 - Sandbox: panel buttons and the close button are focusable (accent focus ring, Enter/Space click them); a "Name" field accepts typing with a blinking caret and Backspace.
-- Not yet: a real text field component (caret movement, selection, clipboard, IME composition), events bubbling to ancestors / a handled flag, keyboard shortcuts outside focus, Escape to clear focus, event-based pointer input.
+- Not yet: IME composition, events bubbling to ancestors / a handled flag, keyboard shortcuts outside focus, Escape to clear focus, event-based pointer input.
+
+### Text field notes (2026-12-13)
+
+- Clipping primitive: `Box`, `Text`, `Image` take an optional `clip` (`ClipRect`, window pixels, `render/clip_rect.hpp`); the renderer applies it as a bgfx scissor per batch and the `DrawList` breaks batches on clip changes. Rotated content is clipped to its screen-space bounding box. This is the start of the scrolling-and-clipping roadmap item.
+- `TextEditor` (text module, pure, tested): single-line UTF-8 text with caret and anchor on code point boundaries; insert (replaces the selection; line breaks become spaces, control characters dropped), backspace/delete by code point or word, moves by code point or word with optional extend, home/end, select all, select word at. `caretX` / `offsetAtX` convert between byte offsets and pixels with the same advances as drawing.
+- `IClipboard` (platform): UTF-8 clipboard; `GlfwWindow` implements it and `getWindowComponent()` binds `IWindow` and `IClipboard` to the same instance.
+- `TextField` (ECS, `ecs/text_field.hpp`): font, size, placeholder, padding, colors, plus editing state. Adding it adds `Interactive`, `Focusable`, `AcceptsText` (flecs `With`). Must be laid out (`LayoutItem`); fit size = text or placeholder width and one line height plus padding. Keys: arrows (Ctrl word, Shift select), Home/End, Backspace/Delete (Ctrl word), Ctrl+A/C/X/V, Enter (`TextSubmitted` event), Escape (collapse selection); every edit emits `TextChanged`. Mouse (in `updateTextFields`, after `FocusManager::update`): click places the caret, drag selects, double click selects a word. Caret blinks (solid right after activity); horizontal scroll keeps the caret visible; text, selection and caret are clipped between the horizontal paddings.
+- flecs detail: `entity.emit<E>()` without component ids only reaches entity observers, so each text field gets its own `KeyInput`/`TextInput` observers when the component is added. Observers cannot be created on the deferred stage an observer callback receives; the code rebinds the entity to `world.get_world()` first (a segfault otherwise).
+- Tests: `TextEditor` (UTF-8, words, selection, control characters), caret/x mapping, and `TextField` end to end with real focus, layout and a fake clipboard (typing, editing keys, clipboard, submit, unfocused input ignored, click/drag/double click, scrolling, fit size, clipped drawing, component removal and entity deletion).
+- Sandbox: the layout panel has "Name" and "Note" fields and a status line showing the last submitted text.
+- Not yet: multi-line editing, undo/redo, Shift+click to extend (the pointer state has no modifiers), maximum length / input filters, password masking, IME composition, macOS Cmd shortcuts.
 
 ### Layout notes
 

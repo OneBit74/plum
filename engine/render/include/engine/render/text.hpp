@@ -3,7 +3,11 @@
 #include <cstdint>
 #include <string_view>
 
+#include <optional>
+
 #include <glm/glm.hpp>
+
+#include "engine/render/clip_rect.hpp"
 
 namespace engine {
 
@@ -22,6 +26,7 @@ struct Text {
   /// Maps the laid-out text (pixels, from `position`) to the window; see affine2d.hpp.
   /// E.g. rotationAround(position, angle) spins the text around its pen start.
   glm::mat3 transform{1.0F};
+  std::optional<ClipRect> clip{};  // window-pixel scissor; none draws everywhere
 };
 
 }  // namespace engine

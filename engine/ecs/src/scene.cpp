@@ -1,10 +1,15 @@
 #include "engine/ecs/scene.hpp"
 
+#include <cmath>
 #include <cstdio>
+#include <limits>
 
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/focus.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/text_field.hpp"
+#include "engine/text/text_editor.hpp"
 #include "engine/render/affine2d.hpp"
 
 namespace engine {
@@ -40,6 +45,55 @@ void updateSubtree(flecs::entity entity, const glm::mat3& parent) {
   entity.children([&world](flecs::entity child) { updateSubtree(child, world); });
 }
 
+// Window-space bounding box of a local rectangle (exact for unrotated transforms).
+ClipRect screenBounds(const glm::mat3& world, glm::vec2 lo, glm::vec2 hi) {
+  glm::vec2 min{std::numeric_limits<float>::max()};
+  glm::vec2 max{std::numeric_limits<float>::lowest()};
+  for (const glm::vec2 corner : {lo, glm::vec2{hi.x, lo.y}, hi, glm::vec2{lo.x, hi.y}}) {
+    const glm::vec2 p = transformPoint(world, corner);
+    min = glm::min(min, p);
+    max = glm::max(max, p);
+  }
+  return {min, max};
+}
+
+// Selection, text (or placeholder) and caret of a laid-out text field, clipped to the
+// field between its horizontal paddings.
+void submitTextField(flecs::entity entity, const TextField& field, const LayoutRect& rect,
+                     const glm::mat3& world, const DrawOrder& order, IRenderer& renderer) {
+  const auto font = renderer.fontData(field.font);
+  if (font == nullptr) {
+    return;
+  }
+  const ClipRect clip = screenBounds(world, {field.padding.x, 0.0F},
+                                     {rect.size.x - field.padding.x, rect.size.y});
+  const float lineHeight = (font->metrics.ascender - font->metrics.descender) * field.size;
+  const float top = std::round((rect.size.y - lineHeight) * 0.5F);
+  const float left = field.padding.x - field.scroll;
+  const std::string& text = field.editor.text();
+  const bool focused = entity.has<Focused>();
+
+  if (focused && field.editor.hasSelection()) {
+    const float x0 = left + caretX(*font, text, field.size, field.editor.selectionStart());
+    const float x1 = left + caretX(*font, text, field.size, field.editor.selectionEnd());
+    renderer.drawBox({.center = {(x0 + x1) * 0.5F, top + (lineHeight * 0.5F)},
+                      .size = {x1 - x0, lineHeight}, .color = field.selectionColor,
+                      .layer = order.layer, .z = order.z, .transform = world, .clip = clip});
+  }
+  const bool showPlaceholder = text.empty();
+  renderer.drawText({.font = field.font, .utf8 = showPlaceholder ? field.placeholder : text,
+                     .position = {left, top + (font->metrics.ascender * field.size)},
+                     .size = field.size,
+                     .color = showPlaceholder ? field.placeholderColor : field.color,
+                     .layer = order.layer, .z = order.z, .transform = world, .clip = clip});
+  if (field.caretVisible) {
+    const float x = std::round(left + caretX(*font, text, field.size, field.editor.caret()));
+    renderer.drawBox({.center = {x + 0.75F, top + (lineHeight * 0.5F)}, .size = {1.5F, lineHeight},
+                      .color = field.caretColor, .layer = order.layer, .z = order.z,
+                      .transform = world, .clip = clip});
+  }
+}
+
 void submitSubtree(flecs::entity entity, const glm::mat3& parent, IRenderer& renderer) {
   if (entity.has<Hidden>()) {
     return;
@@ -73,6 +127,9 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, IRenderer& ren
     renderer.drawText({.font = text->font, .utf8 = text->text, .position = pen,
                        .size = text->size, .color = text->color, .layer = order.layer,
                        .z = order.z, .transform = world});
+  }
+  if (const TextField* field = entity.try_get<TextField>(); field != nullptr && rect != nullptr) {
+    submitTextField(entity, *field, *rect, world, order, renderer);
   }
   entity.children([&](flecs::entity child) { submitSubtree(child, world, renderer); });
 }

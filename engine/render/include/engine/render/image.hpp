@@ -2,7 +2,11 @@
 
 #include <cstdint>
 
+#include <optional>
+
 #include <glm/glm.hpp>
+
+#include "engine/render/clip_rect.hpp"
 
 namespace engine {
 
@@ -22,6 +26,7 @@ struct Image {
   std::uint8_t layer{0};
   float z{0.0F};
   glm::mat3 transform{1.0F};        // applied after center/size/rotation (see affine2d.hpp)
+  std::optional<ClipRect> clip{};  // window-pixel scissor; none draws everywhere
 };
 
 }  // namespace engine

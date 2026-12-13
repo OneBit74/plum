@@ -1,5 +1,7 @@
 #include <cstdio>
 #include <stdexcept>
+#include <string>
+#include <string_view>
 #include <vector>
 
 #include <GLFW/glfw3.h>
@@ -15,7 +17,7 @@ void onGlfwError(int code, const char* description) {
   std::fprintf(stderr, "GLFW error %d: %s\n", code, description);
 }
 
-class GlfwWindow final : public IWindow {
+class GlfwWindow final : public IWindow, public IClipboard {
  public:
   INJECT(GlfwWindow(WindowConfig* config)) {
     glfwSetErrorCallback(onGlfwError);
@@ -65,6 +67,16 @@ class GlfwWindow final : public IWindow {
 
   [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return events_; }
 
+  [[nodiscard]] std::string clipboardText() const override {
+    const char* text = glfwGetClipboardString(window_);
+    return text != nullptr ? text : "";
+  }
+
+  void setClipboardText(std::string_view text) override {
+    const std::string terminated{text};
+    glfwSetClipboardString(window_, terminated.c_str());
+  }
+
   [[nodiscard]] bool shouldClose() const override { return glfwWindowShouldClose(window_) != 0; }
 
   [[nodiscard]] FramebufferSize framebufferSize() const override {
@@ -105,8 +117,9 @@ class GlfwWindow final : public IWindow {
 
 }  // namespace
 
-fruit::Component<fruit::Required<WindowConfig>, IWindow> getWindowComponent() {
-  return fruit::createComponent().bind<IWindow, GlfwWindow>();
+fruit::Component<fruit::Required<WindowConfig>, IWindow, IClipboard> getWindowComponent() {
+  // Both interfaces bind to the same GlfwWindow instance.
+  return fruit::createComponent().bind<IWindow, GlfwWindow>().bind<IClipboard, GlfwWindow>();
 }
 
 }  // namespace engine

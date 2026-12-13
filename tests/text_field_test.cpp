@@ -1,0 +1,228 @@
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/focus.hpp"
+#include "engine/ecs/layout.hpp"
+#include "engine/ecs/scene.hpp"
+#include "engine/ecs/text_field.hpp"
+#include "engine/text/text_layout.hpp"
+#include "mocks.hpp"
+
+namespace {
+
+using engine::Key;
+using engine::KeyAction;
+using engine::KeyEvent;
+using engine::LayoutItem;
+using engine::SizeRule;
+using engine::TextEvent;
+using engine::TextField;
+using ::testing::_;
+using ::testing::NiceMock;
+
+class FakeClipboard : public engine::IClipboard {
+ public:
+  [[nodiscard]] std::string clipboardText() const override { return text; }
+  void setClipboardText(std::string_view value) override { text = value; }
+  std::string text;
+};
+
+KeyEvent key(Key k, bool control = false, bool shift = false) {
+  return {k, KeyAction::Press, {.shift = shift, .control = control}};
+}
+
+class TextFieldTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    engine::registerSceneComponents(world);
+    engine::registerInteractionComponents(world);
+    engine::registerFocusComponents(world);
+    engine::registerLayoutComponents(world);
+    engine::registerTextFieldComponents(world, &clipboard);
+    const std::u32string glyphs = U"abcdefghijklmnopqrstuvwxyz ,.";
+    font = std::make_shared<const engine::SlugFontData>(engine::buildSlugFontData(
+        engine::FontFace{std::filesystem::path{ENGINE_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
+        glyphs));
+    ON_CALL(renderer, fontData(_)).WillByDefault([this](engine::FontId) { return font; });
+
+    root = world.entity()
+               .set<engine::Transform2D>({.position = {100, 100}})
+               .set<engine::LayoutContainer>({});
+    field = world.entity()
+                .child_of(root)
+                .set<engine::Transform2D>({})
+                .set<LayoutItem>({SizeRule::fixed(120), SizeRule::fit()})
+                .set<TextField>({.size = 16, .placeholder = "name"});
+    field.observe<engine::TextChanged>([this] { ++changes; });
+    field.observe<engine::TextSubmitted>([this] { ++submits; });
+  }
+
+  // One frame: layout, transforms, pointer, focus (with events), text fields.
+  void frame(std::vector<engine::InputEvent> events = {}, glm::vec2 at = {0, 0}, bool down = false) {
+    engine::updateLayout(root, {500, 500}, renderer);
+    engine::updateWorldTransforms(root);
+    const engine::PointerState pointer{.position = at, .primaryDown = down, .inside = true};
+    interaction.update(root, pointer);
+    focus.update(root, events, &interaction);
+    engine::updateTextFields(world, interaction, pointer, time, renderer);
+    time += 0.1F;
+  }
+
+  void type(std::u32string_view text) {
+    std::vector<engine::InputEvent> events;
+    for (const char32_t c : text) {
+      events.emplace_back(TextEvent{c});
+    }
+    frame(events);
+  }
+
+  const TextField& state() { return field.get<TextField>(); }
+
+  flecs::world world;
+  NiceMock<engine::testing_support::MockRenderer> renderer;
+  std::shared_ptr<const engine::SlugFontData> font;
+  FakeClipboard clipboard;
+  engine::PointerInteraction interaction;
+  engine::FocusManager focus;
+  flecs::entity root;
+  flecs::entity field;
+  float time{0.0F};
+  int changes{0};
+  int submits{0};
+};
+
+TEST_F(TextFieldTest, IsFocusableAndTakesTypedText) {
+  EXPECT_TRUE(field.has<engine::Focusable>());
+  EXPECT_TRUE(field.has<engine::AcceptsText>());
+  frame({key(Key::Tab)});
+  type(U"hello");
+  EXPECT_EQ(state().text(), "hello");
+  EXPECT_EQ(changes, 5);
+}
+
+TEST_F(TextFieldTest, EditingKeysWork) {
+  frame({key(Key::Tab)});
+  type(U"hello world");
+  frame({key(Key::Backspace, /*control=*/true)});
+  EXPECT_EQ(state().text(), "hello ");
+  frame({key(Key::Home), key(Key::Delete)});
+  EXPECT_EQ(state().text(), "ello ");
+  frame({key(Key::End), key(Key::Left, false, /*shift=*/true), key(Key::Left, false, true)});
+  EXPECT_EQ(state().editor.selectedText(), "o ");
+  type(U"!");
+  EXPECT_EQ(state().text(), "ell!");
+}
+
+TEST_F(TextFieldTest, CopyCutAndPasteUseTheClipboard) {
+  frame({key(Key::Tab)});
+  type(U"abc def");
+  frame({key(Key::A, /*control=*/true), key(Key::C, true)});
+  EXPECT_EQ(clipboard.text, "abc def");
+  frame({key(Key::Left, /*control=*/true, /*shift=*/true)});
+  frame({key(Key::End), key(Key::Left, true, true), key(Key::X, true)});
+  EXPECT_EQ(clipboard.text, "def");
+  EXPECT_EQ(state().text(), "abc ");
+  clipboard.text = "x\ny";
+  frame({key(Key::V, true)});
+  EXPECT_EQ(state().text(), "abc x y");  // single line: the break became a space
+}
+
+TEST_F(TextFieldTest, EnterSubmitsWithoutClicking) {
+  int clicks = 0;
+  field.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  frame({key(Key::Tab), key(Key::Enter)});
+  EXPECT_EQ(submits, 1);
+  EXPECT_EQ(clicks, 0);
+}
+
+TEST_F(TextFieldTest, IgnoresInputWhenNotFocused) {
+  type(U"zzz");
+  EXPECT_EQ(state().text(), "");
+  EXPECT_EQ(changes, 0);
+}
+
+TEST_F(TextFieldTest, SurvivesDeletionAndComponentRemoval) {
+  frame({key(Key::Tab)});
+  field.remove<TextField>();
+  type(U"x");  // the field's observers must not re-add the component
+  EXPECT_FALSE(field.has<TextField>());
+  field.destruct();
+  type(U"y");
+  frame({key(Key::Tab)});
+  SUCCEED();
+}
+
+TEST_F(TextFieldTest, ClickPlacesTheCaretAndDragSelects) {
+  frame({key(Key::Tab)});
+  type(U"abcdef");
+  // Field origin is (100, 100); text starts after the 8 px padding.
+  const float afterB = engine::caretX(*font, "abcdef", 16, 2);
+  const float afterE = engine::caretX(*font, "abcdef", 16, 5);
+  frame({}, {108 + afterB, 110}, /*down=*/true);
+  EXPECT_EQ(state().editor.caret(), 2U);
+  EXPECT_FALSE(state().editor.hasSelection());
+  frame({}, {108 + afterE, 110}, true);  // drag
+  EXPECT_EQ(state().editor.selectedText(), "cde");
+  frame({}, {108 + afterE, 110}, false);
+  EXPECT_FALSE(state().dragging);
+}
+
+TEST_F(TextFieldTest, DoubleClickSelectsAWord) {
+  frame({key(Key::Tab)});
+  type(U"ab cd");
+  const float insideCd = engine::caretX(*font, "ab cd", 16, 4);
+  frame({}, {108 + insideCd, 110}, true);
+  frame({}, {108 + insideCd, 110}, false);
+  frame({}, {108 + insideCd, 110}, true);  // within the double click time
+  EXPECT_EQ(state().editor.selectedText(), "cd");
+}
+
+TEST_F(TextFieldTest, ScrollsToKeepTheCaretVisible) {
+  frame({key(Key::Tab)});
+  type(U"the quick brown fox jumps over the lazy dog");
+  frame();
+  const float inner = 120.0F - 16.0F;
+  const float end = engine::caretX(*font, state().text(), 16, state().text().size());
+  EXPECT_NEAR(state().scroll, end - inner + 1.0F, 0.01F);  // caret at the right edge
+  frame({key(Key::Home)});
+  EXPECT_EQ(state().scroll, 0.0F);
+}
+
+TEST_F(TextFieldTest, FitWidthGrowsWithThePlaceholderOrText) {
+  field.set<LayoutItem>({SizeRule::fit(), SizeRule::fit()});
+  frame();
+  const float placeholder = engine::measureText(*font, U"name", 16).width;
+  EXPECT_NEAR(field.get<engine::LayoutRect>().size.x, placeholder + 1.0F + 16.0F, 0.01F);
+}
+
+TEST_F(TextFieldTest, DrawsClippedTextSelectionAndCaret) {
+  std::vector<engine::Box> boxes;
+  std::vector<engine::Text> texts;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { boxes.push_back(b); });
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const engine::Text& t) { texts.push_back(t); });
+
+  frame();
+  engine::submitDrawables(root, renderer);
+  ASSERT_EQ(texts.size(), 1U);
+  EXPECT_EQ(texts[0].utf8, "name");  // placeholder while empty
+  EXPECT_TRUE(boxes.empty());        // no caret without focus
+
+  frame({key(Key::Tab)});
+  type(U"abc");
+  frame({key(Key::A, true)});
+  texts.clear();
+  engine::submitDrawables(root, renderer);
+  ASSERT_EQ(texts.size(), 1U);
+  EXPECT_EQ(texts[0].utf8, "abc");
+  ASSERT_TRUE(texts[0].clip.has_value());
+  EXPECT_FLOAT_EQ(texts[0].clip->min.x, 108.0F);  // inside the left padding
+  EXPECT_FLOAT_EQ(texts[0].clip->max.x, 212.0F);  // 100 + 120 - 8
+  ASSERT_FALSE(boxes.empty());                     // selection (and maybe the caret)
+  EXPECT_EQ(boxes[0].color, state().selectionColor);
+}
+
+}  // namespace

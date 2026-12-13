@@ -2,11 +2,12 @@
 
 #include <fruit/fruit.h>
 
+#include "engine/platform/clipboard.hpp"
 #include "engine/platform/window.hpp"
 
 namespace engine {
 
-/// Binds IWindow to the GLFW implementation. The caller must provide a WindowConfig.
-fruit::Component<fruit::Required<WindowConfig>, IWindow> getWindowComponent();
+/// Binds IWindow and IClipboard to one GLFW window. The caller must provide a WindowConfig.
+fruit::Component<fruit::Required<WindowConfig>, IWindow, IClipboard> getWindowComponent();
 
 }  // namespace engine

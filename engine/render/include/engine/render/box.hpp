@@ -2,7 +2,11 @@
 
 #include <cstdint>
 
+#include <optional>
+
 #include <glm/glm.hpp>
+
+#include "engine/render/clip_rect.hpp"
 
 namespace engine {
 
@@ -20,6 +24,7 @@ struct Box {
   float z{0.0F};             // order within a layer, lower draws first
   MaterialId material{kSolidColorMaterial};
   glm::mat3 transform{1.0F};  // applied after center/size/rotation (see affine2d.hpp)
+  std::optional<ClipRect> clip{};  // window-pixel scissor; none draws everywhere
 };
 
 }  // namespace engine

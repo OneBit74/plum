@@ -15,6 +15,8 @@ add_executable(engine_tests
   scene_test.cpp
   slot_map_test.cpp
   slug_font_data_test.cpp
+  text_editor_test.cpp
+  text_field_test.cpp
   text_layout_test.cpp)
 target_link_libraries(engine_tests PRIVATE engine_app engine_ecs engine_render_batching engine_text engine_assets GTest::gtest_main GTest::gmock)
 engine_target_defaults(engine_tests)

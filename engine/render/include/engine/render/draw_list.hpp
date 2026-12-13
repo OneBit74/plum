@@ -1,10 +1,12 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <vector>
 
 #include "engine/render/box.hpp"
+#include "engine/render/clip_rect.hpp"
 #include "engine/render/image.hpp"
 #include "engine/text/text_layout.hpp"
 
@@ -45,6 +47,7 @@ struct DrawBatch {
   QuadKind kind{};
   std::uint8_t layer{};
   MaterialId material{};
+  std::optional<ClipRect> clip{};
   std::uint32_t firstQuad{};
   std::uint32_t quadCount{};
 };
@@ -62,11 +65,12 @@ class DrawList {
   /// All glyphs share one layer, z and material (the font's), so they stay together.
   /// `transform` maps the laid-out quads to the window (see affine2d.hpp).
   void addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color, std::uint8_t layer,
-                 float z, MaterialId material, const glm::mat3& transform = glm::mat3{1.0F});
+                 float z, MaterialId material, const glm::mat3& transform = glm::mat3{1.0F},
+                 std::optional<ClipRect> clip = std::nullopt);
   void clear();
 
   /// Stable sort by (layer, z, material), so submission order decides ties and blending
-  /// stays predictable. Batches break on kind, layer or material change.
+  /// stays predictable. Batches break on kind, layer, material or clip change.
   void build();
 
   [[nodiscard]] std::span<const BoxVertex> boxVertices() const { return boxVertices_; }
@@ -81,6 +85,7 @@ class DrawList {
     MaterialId material;
     QuadKind kind;
     std::uint32_t quad;  // index into the pending vertices of its kind
+    std::optional<ClipRect> clip;
   };
 
   std::vector<Item> items_;

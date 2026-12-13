@@ -202,7 +202,8 @@ class BgfxRenderer final : public IRenderer {
         *fonts_[text.font].data, decodeUtf8(text.utf8), text.position, text.size,
         minScale(text.transform));
     drawList_.addGlyphs(glyphs, text.color, text.layer, text.z,
-                        static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform);
+                        static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform,
+                        text.clip);
   }
 
   void drawImage(const Image& image) override {
@@ -273,6 +274,20 @@ class BgfxRenderer final : public IRenderer {
     freeImageTextures_.push_back(slot.texture);
   }
 
+  // Sets the scissor for the next submit; false if nothing of the window remains.
+  bool applyScissor(const ClipRect& clip) const {
+    const glm::vec2 lo = glm::clamp(glm::floor(clip.min), glm::vec2{0.0F},
+                                    glm::vec2{static_cast<float>(size_.width), static_cast<float>(size_.height)});
+    const glm::vec2 hi = glm::clamp(glm::ceil(clip.max), lo,
+                                    glm::vec2{static_cast<float>(size_.width), static_cast<float>(size_.height)});
+    if (hi.x <= lo.x || hi.y <= lo.y) {
+      return false;
+    }
+    bgfx::setScissor(static_cast<std::uint16_t>(lo.x), static_cast<std::uint16_t>(lo.y),
+                     static_cast<std::uint16_t>(hi.x - lo.x), static_cast<std::uint16_t>(hi.y - lo.y));
+    return true;
+  }
+
   // A minimized window reports 0x0, which bgfx cannot resize to.
   static FramebufferSize clamp(FramebufferSize size) {
     return {std::max(size.width, 1), std::max(size.height, 1)};
@@ -307,6 +322,9 @@ class BgfxRenderer final : public IRenderer {
         lastLayer = batch.layer;
       }
 
+      if (batch.clip && !applyScissor(*batch.clip)) {
+        continue;  // clipped away entirely
+      }
       bool submitted = false;
       const std::size_t first = std::size_t{batch.firstQuad} * 4;
       const std::size_t count = std::size_t{batch.quadCount} * 4;

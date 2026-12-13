@@ -249,6 +249,22 @@ TEST(DrawListTest, ImagesWithDifferentTexturesBreakBatches) {
   EXPECT_EQ(list.batches()[1].firstQuad, 2U);
 }
 
+TEST(DrawListTest, ClipChangesBreakBatches) {
+  const engine::ClipRect field{{0.0F, 0.0F}, {50.0F, 20.0F}};
+  DrawList list;
+  list.addBox({.size = {1, 1}});
+  list.addBox({.size = {1, 1}, .clip = field});
+  list.addBox({.size = {1, 1}, .clip = field});
+  list.addBox({.size = {1, 1}});
+  list.build();
+  const auto batches = list.batches();
+  ASSERT_EQ(batches.size(), 3U);
+  EXPECT_FALSE(batches[0].clip.has_value());
+  EXPECT_EQ(batches[1].clip, field);
+  EXPECT_EQ(batches[1].quadCount, 2U);
+  EXPECT_FALSE(batches[2].clip.has_value());
+}
+
 TEST(DrawListTest, ClearDropsEverything) {
   DrawList list;
   list.addBox(boxAt(1));

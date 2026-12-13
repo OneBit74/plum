@@ -7,6 +7,8 @@
 
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/text_field.hpp"
+#include "engine/text/text_editor.hpp"
 #include "engine/text/text_layout.hpp"
 #include "engine/text/utf8.hpp"
 
@@ -169,6 +171,15 @@ class Layouter {
     }
     if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
       size = glm::max(size, image->size);
+    }
+    if (const TextField* field = entity.try_get<TextField>()) {
+      if (const auto font = renderer_.fontData(field->font)) {
+        const float text = caretX(*font, field->text(), field->size, field->text().size());
+        const float placeholder = measureText(*font, decodeUtf8(field->placeholder), field->size).width;
+        const float lineHeight = (font->metrics.ascender - font->metrics.descender) * field->size;
+        size = glm::max(size, glm::vec2{std::max(text, placeholder) + 1.0F, lineHeight} +
+                                  (2.0F * field->padding));
+      }
     }
     return size;
   }

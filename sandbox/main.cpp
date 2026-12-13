@@ -19,6 +19,7 @@
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/text_field.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/render/affine2d.hpp"
 #include "engine/platform/window_component.hpp"
@@ -34,7 +35,8 @@ std::filesystem::path assetsDir() {
 }
 
 // The composition root: the only place that knows which implementations are used.
-fruit::Component<engine::Application, engine::IRenderer, engine::IWindow, engine::IImageCache>
+fruit::Component<engine::Application, engine::IRenderer, engine::IWindow, engine::IClipboard,
+                 engine::IImageCache>
 getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] {
@@ -179,28 +181,6 @@ struct ClickCounter {
   flecs::entity label{};
   glm::vec4 baseColor{1.0F};
 };
-
-// Sandbox-only: the text typed into the demo field and the entity that shows it.
-struct DemoTextField {
-  std::string text{};
-  flecs::entity label{};
-};
-
-// Shows the field's text, a placeholder when empty, and a blinking caret when focused.
-void updateTextFields(flecs::world& world, float seconds) {
-  world.each([seconds](flecs::entity field, const DemoTextField& state) {
-    engine::TextVisual& shown = state.label.ensure<engine::TextVisual>();
-    const bool focused = field.has<engine::Focused>();
-    const bool caretOn = focused && std::fmod(seconds, 1.0F) < 0.55F;
-    if (state.text.empty() && !focused) {
-      shown.text = "type here";
-      shown.color = {0.45F, 0.47F, 0.55F, 1.0F};
-    } else {
-      shown.text = state.text + (caretOn ? "|" : " ");
-      shown.color = {0.92F, 0.92F, 0.95F, 1.0F};
-    }
-  });
-}
 
 // A 2 px accent ring just outside every focused laid-out entity.
 void drawFocusRings(flecs::world& world, engine::IRenderer& renderer) {
@@ -367,31 +347,30 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::
     label(row, value, 15.0F, light);
   }
 
-  // A minimal text field: click it or Tab to it, type, Backspace deletes. (A real text
-  // field with caret movement and selection is still to come.)
-  const flecs::entity nameRow = node(panel)
-                                    .set<LayoutContainer>({.direction = LayoutDirection::Row,
-                                                           .gap = 10, .align = LayoutAlign::Center})
-                                    .set<LayoutItem>({});
-  label(nameRow, "Name", 15.0F, dim);
-  const flecs::entity field = node(nameRow)
+  // Text fields: click or Tab into them; arrows, Ctrl+arrows, Shift to select, Home/End,
+  // Ctrl+A/C/X/V, double click selects a word. Long text scrolls and is clipped. Enter
+  // shows the submitted text in the status line below.
+  // Created now (the fields' observers write to it), attached below them after the loop.
+  const flecs::entity status = world.entity().set<LayoutItem>({}).set<TextVisual>(
+      {.font = font, .text = "Enter submits a field", .size = 13.0F, .color = dim});
+  for (const auto& [caption, hint] : {std::pair{"Name", "your name"},
+                                      std::pair{"Note", "something longer than the field"}}) {
+    const flecs::entity row = node(panel)
                                   .set<LayoutContainer>({.direction = LayoutDirection::Row,
-                                                         .padding = {8, 5, 8, 5}})
-                                  .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-                                  .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
-                                  .add<engine::Interactive>()
-                                  .add<engine::Focusable>()
-                                  .add<engine::AcceptsText>();
-  const flecs::entity fieldText = label(field, "", 15.0F, light);
-  field.set<DemoTextField>({.label = fieldText});
-  field.observe<engine::TextInput>([field](engine::TextInput& input) {
-    engine::appendUtf8(field.ensure<DemoTextField>().text, input.codepoint);
-  });
-  field.observe<engine::KeyInput>([field](engine::KeyInput& input) {
-    if (input.event.key == engine::Key::Backspace && input.event.action != engine::KeyAction::Release) {
-      engine::popBackUtf8(field.ensure<DemoTextField>().text);
-    }
-  });
+                                                         .gap = 10, .align = LayoutAlign::Center})
+                                  .set<LayoutItem>({});
+    label(row, caption, 15.0F, dim).set<LayoutItem>({SizeRule::fixed(40), SizeRule::fit()});
+    const flecs::entity field = node(row)
+                                    .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+                                    .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
+                                    .set<engine::TextField>({.font = font, .size = 15.0F,
+                                                             .placeholder = hint});
+    const std::string name = caption;
+    field.observe<engine::TextSubmitted>([field, status, name] {
+      status.ensure<TextVisual>().text = name + " submitted: \"" + field.get<engine::TextField>().text() + "\"";
+    });
+  }
+  status.child_of(panel).set<engine::Transform2D>({}).set<engine::DrawOrder>({.layer = kLayer});
 
   // Footer: buttons at the end; each counts its clicks in its label.
   const flecs::entity footer = node(panel)
@@ -453,7 +432,8 @@ bool debugAtlasEnabled() {
 
 int main() {
   try {
-    fruit::Injector<engine::Application, engine::IRenderer, engine::IWindow, engine::IImageCache>
+    fruit::Injector<engine::Application, engine::IRenderer, engine::IWindow, engine::IClipboard,
+                    engine::IImageCache>
         injector(getRootComponent);
     const engine::IWindow* window = injector.get<engine::IWindow*>();
     engine::IRenderer* renderer = injector.get<engine::IRenderer*>();
@@ -471,6 +451,7 @@ int main() {
     const flecs::entity root = world.entity("scene").set<engine::Transform2D>({});
     engine::registerLayoutComponents(world);
     engine::registerFocusComponents(world);
+    engine::registerTextFieldComponents(world, injector.get<engine::IClipboard*>());
     engine::FocusManager focus;
     const flecs::entity card = buildCard(world, root, font);
     const flecs::entity panel = buildLayoutPanel(world, root, font);
@@ -491,9 +472,10 @@ int main() {
                                      .scale = glm::vec2{1.0F + (0.05F * std::sin(seconds * 1.3F))}});
       engine::updateLayout(panel, glm::vec2{0.0F}, target);
       engine::updateWorldTransforms(root);
-      interaction.update(root, window->pointer());
+      const engine::PointerState pointer = window->pointer();
+      interaction.update(root, pointer);
       focus.update(root, window->inputEvents(), &interaction);
-      updateTextFields(world, seconds);
+      engine::updateTextFields(world, interaction, pointer, seconds, target);
       updateBadgeColors(world);
       engine::submitDrawables(root, target);
       drawFocusRings(world, target);
