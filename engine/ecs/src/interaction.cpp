@@ -93,6 +93,8 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
 
 bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
 
+glm::mat3 localMatrix(const Transform2D& t) { return affine2D(t.position, t.rotation, t.scale); }
+
 // World transform of the nearest ancestor that has one (identity at the top).
 glm::mat3 parentWorld(flecs::entity entity) {
   for (flecs::entity p = entity.parent(); p.id() != 0; p = p.parent()) {
@@ -161,10 +163,13 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
         dragActive_ = false;
         dragPressPointer_ = pointer.pressPoint();
         dragStartPosition_ = moved.get<Transform2D>().position;
-        dragParentWorld_ = parentWorld(moved);
-        dragToParent_ = std::abs(glm::determinant(dragParentWorld_)) < 1e-12F
-                            ? glm::mat3{0.0F}  // degenerate parent: the target cannot move
-                            : glm::inverse(dragParentWorld_);
+        const glm::mat3 targetWorld = parentWorld(moved) * localMatrix(moved.get<Transform2D>());
+        if (std::abs(glm::determinant(targetWorld)) < 1e-12F) {
+          dragHandle_ = flecs::entity{};  // degenerate (scale 0): nothing to grab
+          dragTarget_ = flecs::entity{};
+        } else {
+          dragGrabLocal_ = glm::vec2{glm::inverse(targetWorld) * glm::vec3{dragPressPointer_, 1.0F}};
+        }
       }
     }
   }
@@ -202,15 +207,25 @@ void PointerInteraction::updateDrag(const PointerState& pointer) {
     dragHandle_.add<Dragging>();
     dragHandle_.emit<DragStart>({dragTarget_, dragStartPosition_, dragPressPointer_});
   }
-  // A screen-space vector into parent space (direction only: no translation).
-  glm::vec2 delta{dragToParent_ * glm::vec3{moved, 0.0F}};
+  // Place the target so the grabbed point is under the pointer, using this frame's parent
+  // transform and the target's current rotation and scale:
+  //   parent * (position + R*S * grab) = pointer
+  const glm::mat3 parent = parentWorld(dragTarget_);
+  if (std::abs(glm::determinant(parent)) < 1e-12F) {
+    return;  // degenerate parent this frame: hold still
+  }
+  const Transform2D& current = dragTarget_.get<Transform2D>();
+  const glm::vec2 pointerInParent{glm::inverse(parent) * glm::vec3{pointer.position, 1.0F}};
+  const glm::vec2 grabOffset{affine2D(glm::vec2{0.0F}, current.rotation, current.scale) *
+                             glm::vec3{dragGrabLocal_, 1.0F}};
+  glm::vec2 position = pointerInParent - grabOffset;
   if (!draggable->horizontal) {
-    delta.x = 0.0F;
+    position.x = dragStartPosition_.x;
   }
   if (!draggable->vertical) {
-    delta.y = 0.0F;
+    position.y = dragStartPosition_.y;
   }
-  const glm::vec2 position = glm::clamp(dragStartPosition_ + delta, draggable->min, draggable->max);
+  position = glm::clamp(position, draggable->min, draggable->max);
   Transform2D& transform = dragTarget_.ensure<Transform2D>();
   if (transform.position == position) {
     return;
@@ -218,7 +233,7 @@ void PointerInteraction::updateDrag(const PointerState& pointer) {
   transform.position = position;
   dragTarget_.modified<Transform2D>();
   // Show the move in this frame: world transforms were computed before this update.
-  updateWorldTransforms(dragTarget_, dragParentWorld_);
+  updateWorldTransforms(dragTarget_, parent);
   dragHandle_.emit<DragMove>({dragTarget_, position, pointer.position});
 }
 

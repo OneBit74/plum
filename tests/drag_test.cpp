@@ -153,6 +153,44 @@ TEST_F(DragTest, FollowsThePointerUnderARotatedScaledParent) {
   frame({220, 200}, false);
 }
 
+// The grabbed point on the target in screen space, given the grab in target-local space.
+glm::vec2 onScreen(flecs::entity e, glm::vec2 local) {
+  return glm::vec2{e.get<engine::WorldTransform2D>().matrix * glm::vec3{local, 1.0F}};
+}
+
+TEST_F(DragTest, TheGrabbedPointStaysUnderThePointerWhileTheParentRotates) {
+  const flecs::entity parent = world.entity().child_of(root).set<Transform2D>({.position = {200, 200}});
+  const flecs::entity a = box(parent, {0, 0}, {40, 40}).set<Draggable>({});
+  frame({210, 205}, true);  // grabbed at local (10, 5)
+  for (int i = 1; i <= 4; ++i) {
+    // The parent rotates and scales between frames (an animation), the pointer moves on.
+    parent.set<Transform2D>({.position = {200, 200}, .rotation = 0.3F * static_cast<float>(i),
+                             .scale = glm::vec2{1.0F + (0.1F * static_cast<float>(i))}});
+    const glm::vec2 pointer{210.0F + (15.0F * static_cast<float>(i)), 205.0F - (7.0F * static_cast<float>(i))};
+    frame(pointer, true);
+    const glm::vec2 grabbed = onScreen(a, {10, 5});
+    EXPECT_NEAR(grabbed.x, pointer.x, 1e-3F) << "frame " << i;
+    EXPECT_NEAR(grabbed.y, pointer.y, 1e-3F) << "frame " << i;
+  }
+  frame({300, 300}, false);
+}
+
+TEST_F(DragTest, TheGrabbedPointStaysUnderThePointerWhileTheTargetRotates) {
+  const flecs::entity a = box(root, {100, 100}, {60, 20}).set<Draggable>({});
+  frame({120, 104}, true);  // grabbed at local (20, 4)
+  for (int i = 1; i <= 4; ++i) {
+    Transform2D& t = a.ensure<Transform2D>();
+    t.rotation = 0.4F * static_cast<float>(i);  // the target spins while dragged
+    t.scale = glm::vec2{1.0F + (0.2F * static_cast<float>(i))};
+    const glm::vec2 pointer{120.0F + (10.0F * static_cast<float>(i)), 104.0F + (6.0F * static_cast<float>(i))};
+    frame(pointer, true);
+    const glm::vec2 grabbed = onScreen(a, {20, 4});
+    EXPECT_NEAR(grabbed.x, pointer.x, 1e-3F) << "frame " << i;
+    EXPECT_NEAR(grabbed.y, pointer.y, 1e-3F) << "frame " << i;
+  }
+  frame({300, 300}, false);
+}
+
 TEST_F(DragTest, DeletingTheTargetOrRemovingDraggableEndsTheDrag) {
   const flecs::entity target = box(root, {300, 300});
   const flecs::entity handle = box(root, {50, 50}).set<Draggable>({.target = target});

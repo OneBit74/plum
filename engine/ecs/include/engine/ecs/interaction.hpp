@@ -28,7 +28,9 @@ struct Click {
 /// the target's Transform2D::position follows the pointer, converted into the target
 /// parent's space (so it tracks exactly under rotated or scaled parents). Adding it adds
 /// Interactive. Movement below `threshold` logical pixels is still a click; past it the
-/// drag starts and the release does not click.
+/// drag starts and the release does not click. The point grabbed on the target stays under
+/// the pointer, even when the parent or the target moves, rotates or scales mid-drag (axis
+/// locks and limits aside).
 /// The target must not be a laid-out child of a LayoutContainer (layout would overwrite its
 /// position every frame); a layout root or a non-LayoutItem child is fine.
 struct Draggable {
@@ -92,8 +94,9 @@ class PointerInteraction {
   bool dragActive_{false};
   glm::vec2 dragPressPointer_{0.0F};
   glm::vec2 dragStartPosition_{0.0F};
-  glm::mat3 dragParentWorld_{1.0F};
-  glm::mat3 dragToParent_{1.0F};  // inverse of dragParentWorld_
+  // The grabbed point in the target's own (local) space: kept under the pointer, so
+  // drags stay exact while the parent or the target itself moves, rotates or scales.
+  glm::vec2 dragGrabLocal_{0.0F};
 
   flecs::entity hovered_;
   flecs::entity pressTarget_;
