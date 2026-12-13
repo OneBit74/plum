@@ -46,10 +46,15 @@ struct BoxVisual {
   return (glm::vec2{0.5F} - box.pivot) * box.size;
 }
 
-/// An image stretched over a rectangle; `pivot` works as in BoxVisual. Holds a share of
-/// the image, so destroying the entity (or replacing the component) releases it.
+/// An image stretched over a rectangle; `pivot` works as in BoxVisual.
+/// Give either `path` (an asset path, loaded through the IImageCache registered with
+/// registerImageAssets() whenever the component is set; a missing file shows the cache's
+/// magenta/black placeholder) or `image` directly. The component
+/// holds a share of the image, so destroying the entity (or replacing the component)
+/// releases it. A zero `size` becomes the image's pixel size.
 struct ImageVisual {
-  ImageHandle image;
+  std::string path{};
+  ImageHandle image{};
   glm::vec2 size{0.0F};
   glm::vec4 tint{1.0F};                  // straight alpha, multiplied with the image
   glm::vec2 pivot{0.5F};

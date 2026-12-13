@@ -136,9 +136,9 @@ TEST_F(SceneTest, SubmitsImagesWithPivotAndTint) {
   engine::AssetConfig config{ENGINE_TEST_ASSETS_DIR};
   fruit::Injector<engine::IImageCache> injector(
       engine::testing_support::getTestImageCacheComponent, rendererInterface, &config);
-  const engine::ImageHandle image = injector.get<engine::IImageCache*>()->load("images/pixels-4x2.png");
+  const engine::ImageHandle handle = injector.get<engine::IImageCache*>()->load("images/pixels-4x2.png");
   child(root, {.position = {50.0F, 60.0F}})
-      .set<engine::ImageVisual>({.image = image, .size = {32.0F, 16.0F},
+      .set<engine::ImageVisual>({.image = handle, .size = {32.0F, 16.0F},
                                  .tint = {1.0F, 0.0F, 0.0F, 1.0F}, .pivot = {1.0F, 1.0F}});
   engine::Image drawn;
   EXPECT_CALL(renderer, drawImage(_)).WillOnce([&](const engine::Image& image) { drawn = image; });

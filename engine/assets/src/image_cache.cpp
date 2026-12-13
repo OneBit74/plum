@@ -1,14 +1,40 @@
 #include "engine/assets/image_cache.hpp"
 
+#include <cstdio>
+#include <stdexcept>
+#include <vector>
+
 #include "engine/core/profiling.hpp"
 
 namespace engine {
+namespace {
+
+// 16x16 magenta/black checkerboard in 4 px squares: the classic "texture missing" look.
+ImageData makeMissingImage() {
+  constexpr std::uint32_t kSize = 16;
+  std::vector<std::uint8_t> pixels(std::size_t{kSize} * kSize * 4);
+  for (std::uint32_t y = 0; y < kSize; ++y) {
+    for (std::uint32_t x = 0; x < kSize; ++x) {
+      const bool magenta = ((x / 4) + (y / 4)) % 2 == 0;
+      std::uint8_t* p = &pixels[(std::size_t{y} * kSize + x) * 4];
+      p[0] = magenta ? 255 : 0;
+      p[1] = 0;
+      p[2] = magenta ? 255 : 0;
+      p[3] = 255;
+    }
+  }
+  return makeImage(kSize, kSize, pixels);
+}
+
+}  // namespace
+
 namespace detail {
 
 // Shared between the cache and its entries, so entries can unregister themselves.
 struct ImageCacheCore {
   IRenderer* renderer{};  // reset when the cache is destroyed
   std::unordered_map<std::string, std::weak_ptr<const ImageEntry>> loaded;
+  std::weak_ptr<const ImageEntry> placeholder;
 };
 
 ImageEntry::~ImageEntry() {
@@ -45,7 +71,15 @@ class ImageCache final : public IImageCache {
         return ImageHandle{std::move(live)};
       }
     }
-    std::shared_ptr<const detail::ImageEntry> entry = upload(loadImage(file), key);
+    ImageData image;
+    try {
+      image = loadImage(file);
+    } catch (const std::runtime_error& error) {
+      std::fprintf(stderr, "image cache: %s (showing the missing-image placeholder)\n",
+                   error.what());
+      return placeholder();
+    }
+    std::shared_ptr<const detail::ImageEntry> entry = upload(image, key);
     core_->loaded[key] = entry;
     return ImageHandle{std::move(entry)};
   }
@@ -55,8 +89,20 @@ class ImageCache final : public IImageCache {
   [[nodiscard]] std::size_t loadedCount() const override { return core_->loaded.size(); }
 
  private:
-  std::shared_ptr<const detail::ImageEntry> upload(const ImageData& image, std::string key) {
+  // Shared by every failed load while any of them is alive.
+  ImageHandle placeholder() {
+    if (auto live = core_->placeholder.lock()) {
+      return ImageHandle{std::move(live)};
+    }
+    std::shared_ptr<const detail::ImageEntry> entry = upload(makeMissingImage(), {}, true);
+    core_->placeholder = entry;
+    return ImageHandle{std::move(entry)};
+  }
+
+  std::shared_ptr<const detail::ImageEntry> upload(const ImageData& image, std::string key,
+                                                   bool missing = false) {
     auto entry = std::make_shared<detail::ImageEntry>();
+    entry->missing = missing;
     entry->core = core_;
     entry->id = core_->renderer->addImage(image);
     entry->size = {image.width, image.height};

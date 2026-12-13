@@ -27,6 +27,7 @@ struct ImageEntry {
   ImageId id{};
   glm::uvec2 size{0};
   std::string key;  // cache key for loaded files; empty for added images
+  bool missing{false};  // the placeholder shown for files that could not be loaded
 
   ImageEntry() = default;
   ImageEntry(const ImageEntry&) = delete;
@@ -45,6 +46,8 @@ class ImageHandle {
   /// Size of the image in pixels.
   [[nodiscard]] glm::uvec2 size() const { return entry_ ? entry_->size : glm::uvec2{0}; }
   [[nodiscard]] explicit operator bool() const { return entry_ != nullptr; }
+  /// True for the placeholder that stands in for a file that could not be loaded.
+  [[nodiscard]] bool isMissing() const { return entry_ && entry_->missing; }
   /// Number of handles sharing this image (for tests and debugging).
   [[nodiscard]] long useCount() const { return entry_.use_count(); }
 
@@ -64,7 +67,9 @@ class IImageCache {
 
   /// Loads `path` (relative to AssetConfig::root, or absolute) or returns the handle that
   /// is already live for it; paths that normalize to the same file share one image.
-  /// Throws std::runtime_error if the file cannot be read or decoded.
+  /// If the file cannot be read or decoded, logs an error and returns the shared
+  /// placeholder (a magenta/black checkerboard, isMissing() true). Failures are not
+  /// cached: a later load() tries the file again.
   virtual ImageHandle load(const std::filesystem::path& path) = 0;
 
   /// Uploads a generated image. Not cached: every call makes a new image.

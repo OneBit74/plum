@@ -1,11 +1,34 @@
 #include "engine/ecs/scene.hpp"
 
+#include <cstdio>
+
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/render/affine2d.hpp"
 
 namespace engine {
 namespace {
+
+// World singleton: where ImageVisual paths are loaded from.
+struct ImageAssets {
+  IImageCache* cache{};
+};
+
+// OnSet of ImageVisual: turns its path into a handle and fills in a default size.
+void resolveImage(flecs::entity entity, ImageVisual& visual) {
+  if (!visual.path.empty()) {
+    const ImageAssets* assets = entity.world().try_get<ImageAssets>();
+    if (assets == nullptr || assets->cache == nullptr) {
+      std::fprintf(stderr, "ecs: no image cache registered, cannot load %s\n", visual.path.c_str());
+      visual.image = {};
+    } else {
+      visual.image = assets->cache->load(visual.path);  // placeholder if missing
+    }
+  }
+  if (visual.size == glm::vec2{0.0F} && visual.image) {
+    visual.size = glm::vec2{visual.image.size()};
+  }
+}
 
 void updateSubtree(flecs::entity entity, const glm::mat3& parent) {
   glm::mat3 world = parent;
@@ -49,8 +72,14 @@ void registerSceneComponents(flecs::world& world) {
   world.component<DrawOrder>();
   world.component<BoxVisual>();
   world.component<ImageVisual>();
+  world.component<ImageAssets>();
+  world.observer<ImageVisual>("ResolveImageVisual").event(flecs::OnSet).each(resolveImage);
   world.component<TextVisual>();
   world.component<Hidden>();
+}
+
+void registerImageAssets(flecs::world& world, IImageCache& cache) {
+  world.set<ImageAssets>({&cache});
 }
 
 void updateWorldTransforms(flecs::entity root) {

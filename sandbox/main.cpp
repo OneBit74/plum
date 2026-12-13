@@ -193,8 +193,7 @@ void updateBadgeColors(flecs::world& world) {
 // A small card built from entities: the card's children (header bar, title, badges and
 // their labels) follow it as it sways, because their transforms are relative to it.
 // The badges are Interactive: hover and click them.
-flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId font,
-                        const engine::ImageHandle& icon) {
+flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId font) {
   using engine::BoxVisual;
   using engine::TextVisual;
   using engine::Transform2D;
@@ -213,7 +212,7 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId 
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {125.0F, -70.0F}})
-      .set<engine::ImageVisual>({.image = icon, .size = {28.0F, 28.0F}})
+      .set<engine::ImageVisual>({.path = "images/icon-128.png", .size = {28.0F, 28.0F}})
       .set<engine::DrawOrder>({.layer = 2});
   world.entity()
       .child_of(card)
@@ -292,10 +291,11 @@ int main() {
 
     flecs::world world;
     engine::registerSceneComponents(world);
+    engine::registerImageAssets(world, *images);
     engine::registerInteractionComponents(world);
     engine::PointerInteraction interaction;
     const flecs::entity root = world.entity("scene").set<engine::Transform2D>({});
-    const flecs::entity card = buildCard(world, root, font, icon);
+    const flecs::entity card = buildCard(world, root, font);
 
     const bool showAtlas = debugAtlasEnabled();
     const auto start = std::chrono::steady_clock::now();

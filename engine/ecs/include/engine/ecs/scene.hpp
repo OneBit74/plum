@@ -2,6 +2,7 @@
 
 #include <flecs.h>
 
+#include "engine/assets/image_cache.hpp"
 #include "engine/render/renderer.hpp"
 
 namespace engine {
@@ -10,6 +11,11 @@ namespace engine {
 /// OrderedChildren trait, so their children keep creation order (flecs otherwise groups
 /// entities by component set), which the draw order relies on.
 void registerSceneComponents(flecs::world& world);
+
+/// Lets ImageVisual::path load images through `cache` in this world. The cache must
+/// outlive the world (or be re-registered). Without it, paths log a warning and draw
+/// nothing.
+void registerImageAssets(flecs::world& world, IImageCache& cache);
 
 /// Computes WorldTransform2D for `root` and every entity below it. Entities without a
 /// Transform2D pass their parent's transform through unchanged.
