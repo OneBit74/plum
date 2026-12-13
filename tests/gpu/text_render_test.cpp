@@ -143,13 +143,20 @@ class GpuFixture : public ::testing::Test {
                                    std::span<const engine::GlyphQuad> quads,
                                    const glm::mat3& transform) {
     const engine::FontTextures textures = pipelines_->createFontTextures(font);
+    std::vector<std::uint8_t> red = renderWith(textures, quads, transform);
+    engine::QuadPipelines::destroy(textures);
+    return red;
+  }
+
+  // The same with textures the caller keeps (and destroys).
+  std::vector<std::uint8_t> renderWith(const engine::FontTextures& textures,
+                                       std::span<const engine::GlyphQuad> quads, const glm::mat3& transform) {
     engine::DrawList list;
     list.addGlyphs(quads, {1.0F, 1.0F, 1.0F, 1.0F}, 0, 0.0F, 1, transform);
     list.build();
     const std::vector<std::uint8_t> rgba = renderRgba([&](bgfx::ViewId view) {
       EXPECT_TRUE(pipelines_->submitGlyphs(view, list.glyphVertices(), textures));
     });
-    engine::QuadPipelines::destroy(textures);
 
     std::vector<std::uint8_t> red(std::size_t{kWidth} * kHeight);
     for (std::size_t i = 0; i < red.size(); ++i) {
@@ -408,6 +415,63 @@ TEST_F(GpuFixture, AtlasReusesRemovedSlots) {
   }
   EXPECT_EQ(maxRed, 0);
   EXPECT_EQ(minBlue, 255);
+}
+
+// A font that grows keeps its textures: new rows are uploaded into the spare capacity,
+// and only when that runs out are bigger textures made. Either way the GPU must draw old
+// and new glyphs exactly like the CPU reference.
+TEST_P(TextRenderTest, GrowingFontsUpdateTheirTexturesInPlace) {
+  engine::SlugFont slugFont{engine::FontFace{kFonts / GetParam()}, U"A"};
+  engine::FontTextures textures = pipelines_->createFontTextures(slugFont.data());
+  const std::uint32_t initialCapacity = textures.curveCapacity;
+  constexpr float kSize = 36.0F;
+
+  // Lays out `text` (building its glyphs), brings the textures up to date, draws and
+  // compares. Returns whether the textures had to be recreated.
+  const auto drawAndCompare = [&](std::string_view text, std::uint32_t& uploaded) {
+    const std::vector<engine::GlyphQuad> quads = engine::layoutText(slugFont, text, {8.0F, 60.0F}, kSize);
+    uploaded = 0;
+    const std::optional<engine::FontTextures> old =
+        pipelines_->updateFontTextures(textures, slugFont.data(), &uploaded);
+    const std::vector<std::uint8_t> gpu = renderWith(textures, quads, glm::mat3{1.0F});
+    if (old) {
+      engine::QuadPipelines::destroy(*old);  // the frame that might use them is done
+    }
+    int inked = 0;
+    int largeErrors = 0;
+    for (std::uint32_t y = 0; y < kHeight; ++y) {
+      for (std::uint32_t x = 0; x < kWidth; ++x) {
+        const glm::vec2 center{static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F};
+        const int expected = static_cast<int>(
+            std::lround(expectedCoverage(slugFont.data(), quads, center, kSize, glm::mat3{1.0F}) * 255.0F));
+        const int error = std::abs(gpu[(std::size_t{y} * kWidth) + x] - expected);
+        inked += expected > 128 ? 1 : 0;
+        largeErrors += error > 8 ? 1 : 0;
+      }
+    }
+    EXPECT_GT(inked, 100) << text;
+    EXPECT_LE(largeErrors, inked / 200 + 2) << text;
+    return old.has_value();
+  };
+
+  std::uint32_t uploaded = 0;
+  // A new glyph that fits the partly filled last row: only that row is sent.
+  EXPECT_FALSE(drawAndCompare("AB", uploaded));
+  const std::uint32_t oneRowBoth = engine::SlugFontData::kTextureWidth * ((4 + 2) * 2);
+  EXPECT_EQ(uploaded, oneRowBoth);
+  // More glyphs, still within the capacity: updated in place.
+  EXPECT_FALSE(drawAndCompare("Slug Ag@&8% AB", uploaded));
+  EXPECT_EQ(textures.curveCapacity, initialCapacity);
+  // Far more glyphs than the capacity holds: new, bigger textures.
+  std::u32string many;
+  for (char32_t c = 0x20; c < 0x500; ++c) {
+    many += c;
+  }
+  slugFont.ensureGlyphs(many);
+  ASSERT_GT(slugFont.data().curveRows, initialCapacity);
+  EXPECT_TRUE(drawAndCompare("Slug \xCE\xA9\xD0\x96 Ag AB", uploaded));  // with Omega and Zhe
+  EXPECT_GE(textures.curveCapacity, slugFont.data().curveRows);
+  engine::QuadPipelines::destroy(textures);
 }
 
 INSTANTIATE_TEST_SUITE_P(Inter, TextRenderTest,

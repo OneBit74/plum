@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <span>
 
 #include <bgfx/bgfx.h>
@@ -16,9 +17,15 @@ inline constexpr std::uint64_t kPremultipliedBlendState =
     BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A |
     BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_INV_SRC_ALPHA);
 
+/// A font's curve and band textures. They have spare rows (capacity), so a font that grows
+/// only uploads its new rows; `curveRows`/`bandRows` say how many rows hold data.
 struct FontTextures {
   bgfx::TextureHandle curves = BGFX_INVALID_HANDLE;
   bgfx::TextureHandle bands = BGFX_INVALID_HANDLE;
+  std::uint32_t curveRows{};
+  std::uint32_t bandRows{};
+  std::uint32_t curveCapacity{};
+  std::uint32_t bandCapacity{};
 };
 
 /// Shader programs, vertex layouts and draw submission for box and glyph quads. Shared
@@ -30,8 +37,18 @@ class QuadPipelines {
   QuadPipelines(const QuadPipelines&) = delete;
   QuadPipelines& operator=(const QuadPipelines&) = delete;
 
-  /// Throws std::runtime_error if the GPU lacks RGBA16F or RG16UI 2D textures.
-  [[nodiscard]] FontTextures createFontTextures(const SlugFontData& font) const;
+  /// Throws std::runtime_error if the GPU lacks RGBA16F or RG16UI 2D textures, or the font
+  /// needs more rows than the GPU's largest texture. `uploadedBytes` (optional) receives
+  /// the amount of texel data sent.
+  [[nodiscard]] FontTextures createFontTextures(const SlugFontData& font,
+                                                std::uint32_t* uploadedBytes = nullptr) const;
+  /// Brings textures made for an earlier state of `font` up to date. A font only appends
+  /// (texels never move), so this uploads the rows from the last partly filled one on.
+  /// When the font outgrew the capacity, the textures are recreated (twice the rows) and
+  /// the old ones are returned: destroy them after the frame (queued work may use them).
+  [[nodiscard]] std::optional<FontTextures> updateFontTextures(FontTextures& textures,
+                                                               const SlugFontData& font,
+                                                               std::uint32_t* uploadedBytes = nullptr) const;
   static void destroy(const FontTextures& textures);
 
   /// RGBA8 texture with the image's mip chain, linear filtering, clamped edges.

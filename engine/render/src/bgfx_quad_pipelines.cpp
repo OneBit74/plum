@@ -138,30 +138,83 @@ QuadPipelines::~QuadPipelines() {
   bgfx::destroy(boxProgram_);
 }
 
-FontTextures QuadPipelines::createFontTextures(const SlugFontData& font) const {
+namespace {
+
+constexpr std::uint64_t kFontSamplerFlags = BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP;
+constexpr auto kFontWidth = static_cast<std::uint16_t>(SlugFontData::kTextureWidth);
+
+// Rows of capacity for `rows` rows of data: the next power of two, at least 4.
+std::uint32_t fontCapacity(std::uint32_t rows) {
+  std::uint32_t capacity = 4;
+  while (capacity < rows) {
+    capacity *= 2;
+  }
+  const auto largest = static_cast<std::uint32_t>(bgfx::getCaps()->limits.maxTextureSize);
+  if (rows > largest) {
+    throw std::runtime_error("font needs " + std::to_string(rows) + " texture rows, the GPU allows " +
+                             std::to_string(largest));
+  }
+  return std::min(capacity, largest);
+}
+
+// Uploads rows [first, last) of `texels` (`perTexel` uint16 per texel) into `texture`.
+std::uint32_t uploadRows(bgfx::TextureHandle texture, const std::vector<std::uint16_t>& texels,
+                         std::uint32_t perTexel, std::uint32_t first, std::uint32_t last) {
+  if (last <= first) {
+    return 0;
+  }
+  const std::size_t rowValues = std::size_t{kFontWidth} * perTexel;
+  const auto bytes = static_cast<std::uint32_t>((last - first) * rowValues * sizeof(std::uint16_t));
+  bgfx::updateTexture2D(texture, 0, 0, 0, static_cast<std::uint16_t>(first), kFontWidth,
+                        static_cast<std::uint16_t>(last - first),
+                        bgfx::copy(texels.data() + (first * rowValues), bytes));
+  return bytes;
+}
+
+}  // namespace
+
+FontTextures QuadPipelines::createFontTextures(const SlugFontData& font, std::uint32_t* uploadedBytes) const {
   requireTextureFormat(bgfx::TextureFormat::RGBA16F, "RGBA16F");
   requireTextureFormat(bgfx::TextureFormat::RG16U, "RG16UI");
 
   // Shaders read texels by integer coordinate, so sampling state does not matter.
-  constexpr std::uint64_t kFlags = BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP;
-  constexpr auto kWidth = static_cast<std::uint16_t>(SlugFontData::kTextureWidth);
-  auto upload = [](const std::vector<std::uint16_t>& texels) {
-    return bgfx::copy(texels.data(), static_cast<std::uint32_t>(texels.size() * sizeof(texels[0])));
-  };
-
+  // Created without data, which keeps them updatable (bgfx makes textures created with
+  // data immutable); rows past `*Rows` are never read.
   FontTextures textures;
-  // A font whose glyphs are all empty still needs valid (1-row) textures to bind.
-  const std::vector<std::uint16_t> emptyCurves(std::size_t{kWidth} * 4, 0);
-  const std::vector<std::uint16_t> emptyBands(std::size_t{kWidth} * 2, 0);
-  const bool hasCurves = font.curveRows > 0;
-  const bool hasBands = font.bandRows > 0;
-  textures.curves = bgfx::createTexture2D(
-      kWidth, static_cast<std::uint16_t>(hasCurves ? font.curveRows : 1), false, 1,
-      bgfx::TextureFormat::RGBA16F, kFlags, upload(hasCurves ? font.curveTexels : emptyCurves));
-  textures.bands = bgfx::createTexture2D(
-      kWidth, static_cast<std::uint16_t>(hasBands ? font.bandRows : 1), false, 1,
-      bgfx::TextureFormat::RG16U, kFlags, upload(hasBands ? font.bandTexels : emptyBands));
+  textures.curveCapacity = fontCapacity(font.curveRows);
+  textures.bandCapacity = fontCapacity(font.bandRows);
+  textures.curves = bgfx::createTexture2D(kFontWidth, static_cast<std::uint16_t>(textures.curveCapacity), false,
+                                          1, bgfx::TextureFormat::RGBA16F, kFontSamplerFlags);
+  textures.bands = bgfx::createTexture2D(kFontWidth, static_cast<std::uint16_t>(textures.bandCapacity), false, 1,
+                                         bgfx::TextureFormat::RG16U, kFontSamplerFlags);
+  std::uint32_t bytes = uploadRows(textures.curves, font.curveTexels, 4, 0, font.curveRows);
+  bytes += uploadRows(textures.bands, font.bandTexels, 2, 0, font.bandRows);
+  textures.curveRows = font.curveRows;
+  textures.bandRows = font.bandRows;
+  if (uploadedBytes != nullptr) {
+    *uploadedBytes += bytes;
+  }
   return textures;
+}
+
+std::optional<FontTextures> QuadPipelines::updateFontTextures(FontTextures& textures, const SlugFontData& font,
+                                                              std::uint32_t* uploadedBytes) const {
+  if (font.curveRows > textures.curveCapacity || font.bandRows > textures.bandCapacity) {
+    const FontTextures old = textures;
+    textures = createFontTextures(font, uploadedBytes);
+    return old;
+  }
+  // The last partly filled row may have gained texels; later rows are new.
+  std::uint32_t bytes = uploadRows(textures.curves, font.curveTexels, 4,
+                                   textures.curveRows > 0 ? textures.curveRows - 1 : 0, font.curveRows);
+  bytes += uploadRows(textures.bands, font.bandTexels, 2, textures.bandRows > 0 ? textures.bandRows - 1 : 0,
+                      font.bandRows);
+  textures.curveRows = font.curveRows;
+  textures.bandRows = font.bandRows;
+  if (uploadedBytes != nullptr) {
+    *uploadedBytes += bytes;
+  }
+  return std::nullopt;
 }
 
 void QuadPipelines::destroy(const FontTextures& textures) {

@@ -507,7 +507,8 @@ renderer.drawImage({.image = icon.id(), .center = {300, 100}, .size = {48, 48}})
 ```
 
 Each draw takes `layer`, `z`, a `transform` (`glm::mat3`, see `affine2d.hpp`:
-`affine2D`, `rotationAround`) and an optional `clip` rectangle. `stats()` reports the last
+`affine2D`, `rotationAround`) and an optional `clip` rectangle. When a font gains glyphs,
+only its new texture rows are uploaded (`stats().fontUploadBytes`). `stats()` reports the last
 frame's draw calls, quads and atlas pages.
 
 ## Assets: images and fonts

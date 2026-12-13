@@ -282,8 +282,9 @@ class BgfxRenderer final : public IRenderer {
 
   void endFrame() override {
     ENGINE_ZONE_SCOPED;
-    uploadChangedFonts();
+    const std::uint32_t fontUploads = uploadChangedFonts();
     submitDrawList();
+    stats_.fontUploadBytes = fontUploads;
     bgfx::frame();
     for (const FontTextures& textures : pendingFontReleases_) {
       QuadPipelines::destroy(textures);
@@ -309,17 +310,21 @@ class BgfxRenderer final : public IRenderer {
   }
 
  private:
-  // Fonts that grew this frame get new textures; the old ones are released after the
-  // frame (bgfx may still reference them for queued work).
-  void uploadChangedFonts() {
+  // Fonts that grew this frame upload their new rows; a font that outgrew its textures
+  // gets bigger ones, and the old ones are released after the frame (bgfx may still
+  // reference them for queued work).
+  std::uint32_t uploadChangedFonts() {
+    std::uint32_t uploaded = 0;
     for (Font& font : fonts_) {
       if (font.font == nullptr || font.font->version() == font.uploadedVersion) {
         continue;
       }
-      pendingFontReleases_.push_back(font.textures);
-      font.textures = pipelines_->createFontTextures(font.font->data());
+      if (const auto old = pipelines_->updateFontTextures(font.textures, font.font->data(), &uploaded)) {
+        pendingFontReleases_.push_back(*old);
+      }
       font.uploadedVersion = font.font->version();
     }
+    return uploaded;
   }
 
   std::size_t addImageTexture(ImageTexture texture) {

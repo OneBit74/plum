@@ -16,6 +16,7 @@ struct RenderStats {
   std::uint32_t drawCalls{};   // GPU draw submissions (one per batch)
   std::uint32_t quads{};       // boxes, glyphs and images drawn
   std::uint32_t imagePages{};  // atlas pages in use
+  std::uint32_t fontUploadBytes{};  // font texture data sent to the GPU (fonts that grew)
 };
 
 class IRenderer {
