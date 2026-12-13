@@ -235,6 +235,10 @@ void updateWorldTransforms(flecs::entity root) {
   updateSubtree(root, glm::mat3{1.0F});
 }
 
+void updateWorldTransforms(flecs::entity entity, const glm::mat3& parentWorld) {
+  updateSubtree(entity, parentWorld);
+}
+
 void submitDrawables(flecs::entity root, IRenderer& renderer) {
   ENGINE_ZONE_SCOPED;
   submitSubtree(root, glm::mat3{1.0F}, std::nullopt, renderer);

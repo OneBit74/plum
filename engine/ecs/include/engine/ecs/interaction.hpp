@@ -1,5 +1,7 @@
 #pragma once
 
+#include <limits>
+
 #include <flecs.h>
 #include <glm/glm.hpp>
 
@@ -22,7 +24,42 @@ struct Click {
   glm::vec2 position{0.0F};  // framebuffer pixels
 };
 
-/// Registers the interaction tags and the Click event.
+/// Pressing this entity and moving the pointer drags `target` (this entity when unset):
+/// the target's Transform2D::position follows the pointer, converted into the target
+/// parent's space (so it tracks exactly under rotated or scaled parents). Adding it adds
+/// Interactive. Movement below `threshold` logical pixels is still a click; past it the
+/// drag starts and the release does not click.
+/// The target must not be a laid-out child of a LayoutContainer (layout would overwrite its
+/// position every frame); a layout root or a non-LayoutItem child is fine.
+struct Draggable {
+  flecs::entity target{};   // what moves; invalid = this entity
+  bool horizontal{true};    // allowed axes
+  bool vertical{true};
+  glm::vec2 min{-std::numeric_limits<float>::infinity()};  // position limits (parent space)
+  glm::vec2 max{std::numeric_limits<float>::infinity()};
+  float threshold{3.0F};    // logical pixels the pointer moves before a drag starts
+};
+/// Tag maintained by PointerInteraction on the Draggable entity (the handle) while dragging.
+struct Dragging {};
+
+/// Events emitted on the Draggable entity (the handle). Positions are the target's
+/// Transform2D::position; `pointer` is in logical window pixels.
+struct DragStart {
+  flecs::entity target;
+  glm::vec2 position{0.0F};  // where the target was when the drag began
+  glm::vec2 pointer{0.0F};
+};
+struct DragMove {
+  flecs::entity target;
+  glm::vec2 position{0.0F};  // the new position (already written)
+  glm::vec2 pointer{0.0F};
+};
+struct DragEnd {
+  flecs::entity target;
+  glm::vec2 position{0.0F};  // final position
+};
+
+/// Registers the interaction tags, Draggable and the Click and drag events.
 void registerInteractionComponents(flecs::world& world);
 
 /// The topmost Interactive, visible entity below `root` whose hit area contains `point`
@@ -42,8 +79,22 @@ class PointerInteraction {
   /// entity when it went down over nothing interactive).
   [[nodiscard]] bool pressedThisFrame() const { return pressedThisFrame_; }
   [[nodiscard]] flecs::entity pressTarget() const { return pressTarget_; }
+  /// The Draggable entity being dragged (past its threshold), or an invalid entity.
+  [[nodiscard]] flecs::entity dragging() const { return dragActive_ ? dragHandle_ : flecs::entity{}; }
 
  private:
+  void updateDrag(const PointerState& pointer);
+  void endDrag();
+
+  // Drag candidate from the press until release; active once past the threshold.
+  flecs::entity dragHandle_;
+  flecs::entity dragTarget_;
+  bool dragActive_{false};
+  glm::vec2 dragPressPointer_{0.0F};
+  glm::vec2 dragStartPosition_{0.0F};
+  glm::mat3 dragParentWorld_{1.0F};
+  glm::mat3 dragToParent_{1.0F};  // inverse of dragParentWorld_
+
   flecs::entity hovered_;
   flecs::entity pressTarget_;
   bool pressedThisFrame_{false};

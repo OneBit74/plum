@@ -7,3 +7,10 @@ if(ENGINE_ENABLE_PROFILING)
   target_compile_definitions(engine_core INTERFACE ENGINE_PROFILING)
   target_link_libraries(engine_core INTERFACE Tracy::TracyClient)
 endif()
+
+if(EMSCRIPTEN)
+  # Emscripten's default stack is 64 KiB; the recursive scene passes, image decoding and
+  # large composition roots overflowed it (heap corruption, not a clean error, in release
+  # builds). Every program linking the engine gets 1 MiB.
+  target_link_options(engine_core INTERFACE -sSTACK_SIZE=1MB)
+endif()

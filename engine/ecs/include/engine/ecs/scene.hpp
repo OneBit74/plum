@@ -28,6 +28,9 @@ void registerFontAssets(flecs::world& world, IFontCache& cache,
 /// Computes WorldTransform2D for `root` and every entity below it. Entities without a
 /// Transform2D pass their parent's transform through unchanged.
 void updateWorldTransforms(flecs::entity root);
+/// Same for the subtree of `entity`, whose parent's world transform is `parentWorld`
+/// (e.g. after moving one entity, without recomputing the whole scene).
+void updateWorldTransforms(flecs::entity entity, const glm::mat3& parentWorld);
 
 /// Submits the visuals of `root`'s subtree depth-first (per entity: box, image, text): parents before children, siblings
 /// in creation order, so with equal DrawOrder later entities draw on top. Skips Hidden

@@ -4,6 +4,7 @@ add_executable(engine_tests
   application_test.cpp
   atlas_test.cpp
   docs_examples_test.cpp
+  drag_test.cpp
   draw_list_test.cpp
   ecs_smoke_test.cpp
   focus_test.cpp

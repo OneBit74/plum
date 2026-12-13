@@ -188,6 +188,36 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   const glm::vec2 overList{listWorld * glm::vec3{20.0F, 20.0F, 1.0F}};
   frame(panel, {}, {.position = overList, .inside = true, .wheel = {0.0F, -1.0F}});
   EXPECT_GT(list.get<engine::ScrollContainer>().offset.y, 0.0F);
+
+  // "Dragging: a movable panel and a slider"
+  const flecs::entity header = row;
+  const flecs::entity track = world.entity().child_of(panel).set<engine::Transform2D>({})
+      .set<engine::LayoutItem>({engine::SizeRule::fixed(200), engine::SizeRule::fixed(6)});
+  header.set<engine::Draggable>({.target = panel});
+  const flecs::entity knob =
+      world.entity()
+          .child_of(track)
+          .set<engine::Transform2D>({.position = {0, 3}})
+          .set<engine::BoxVisual>({.size = {14, 14}})
+          .set<engine::Draggable>({.vertical = false, .min = {0, 3}, .max = {200, 3}, .threshold = 0});
+  float volume = 0.0F;
+  knob.observe<engine::DragMove>([&volume](engine::DragMove& move) {
+    volume = move.position.x / 200.0F;  // 0..1
+  });
+  frame(panel);
+
+  auto drag = [&](flecs::entity what, glm::vec2 by) {
+    const glm::vec2 from{what.get<engine::WorldTransform2D>().matrix * glm::vec3{4.0F, 2.0F, 1.0F}};
+    frame(panel, {}, {.position = from, .primaryDown = true, .inside = true});
+    frame(panel, {}, {.position = from + by, .primaryDown = true, .inside = true});
+    frame(panel, {}, {.position = from + by, .primaryDown = false, .inside = true});
+  };
+  drag(header, {50, 30});
+  EXPECT_EQ(panel.get<engine::Transform2D>().position, glm::vec2(90, 70));
+  drag(knob, {80, 40});
+  EXPECT_FLOAT_EQ(volume, 0.4F);
+  EXPECT_EQ(knob.get<engine::Transform2D>().position, glm::vec2(80, 3));
+  EXPECT_EQ(clicks, 1);  // drags do not click
 }
 
 }  // namespace

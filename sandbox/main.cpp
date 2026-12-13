@@ -322,11 +322,12 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
           .set<LayoutItem>({SizeRule::fixed(320), SizeRule::fit()})
           .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 0.97F}});
 
-  // Header: icon, title, flexible space, close button.
+  // Header: icon, title, flexible space, close button. Dragging the header moves the panel.
   const flecs::entity header = node(panel)
                                    .set<LayoutContainer>({.direction = LayoutDirection::Row,
                                                           .gap = 8, .align = LayoutAlign::Center})
-                                   .set<LayoutItem>({});
+                                   .set<LayoutItem>({})
+                                   .set<engine::Draggable>({.target = panel});
   node(header).set<LayoutItem>({}).set<engine::ImageVisual>(
       {.path = "images/icon-128.png", .size = {22, 22}});
   label(header, "Layout panel", 19.0F, light);
@@ -394,6 +395,31 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   });
 
   status.child_of(panel).set<engine::Transform2D>({}).set<engine::DrawOrder>({.layer = kLayer});
+
+  // Slider: a knob dragged along a track (horizontal only, limited to the track). The knob
+  // is not a LayoutItem, so layout leaves its position to the drag.
+  {
+    constexpr float kTrack = 170.0F;
+    const flecs::entity row = node(panel)
+                                  .set<LayoutContainer>({.direction = LayoutDirection::Row,
+                                                         .gap = 12, .align = LayoutAlign::Center})
+                                  .set<LayoutItem>({});
+    label(row, "Volume", 16.0F, light);
+    const flecs::entity track = node(row)
+                                    .set<LayoutItem>({SizeRule::fixed(kTrack), SizeRule::fixed(6)})
+                                    .set<engine::BoxVisual>({.color = {0.25F, 0.27F, 0.34F, 1.0F}});
+    const flecs::entity value = label(row, "50 %", 16.0F, dim);
+    const flecs::entity knob =
+        node(track)
+            .set<engine::Transform2D>({.position = {kTrack * 0.5F, 3.0F}})
+            .set<engine::BoxVisual>({.size = {14, 14}, .color = {0.36F, 0.42F, 0.95F, 1.0F}})
+            .set<engine::Draggable>({.vertical = false, .min = {0.0F, 3.0F}, .max = {kTrack, 3.0F},
+                                     .threshold = 0.0F});
+    knob.observe<engine::DragMove>([value, kTrack](engine::DragMove& move) {
+      const int percent = static_cast<int>(std::lround(100.0F * move.position.x / kTrack));
+      value.ensure<TextVisual>().text = std::to_string(percent) + " %";
+    });
+  }
 
   // Footer: buttons at the end; each counts its clicks in its label.
   const flecs::entity footer = node(panel)

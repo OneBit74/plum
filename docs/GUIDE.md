@@ -178,7 +178,7 @@ const engine::PointerState pointerState = window->pointer();
 scrolling.update(root, pointerState, focus.focused());   // 1. wheel + scroll-into-view
 engine::updateLayout(layoutRoot, available, renderer);    // 2. for each layout root
 engine::updateWorldTransforms(root);                      // 3. local -> world matrices
-pointer.update(root, pointerState);                       // 4. Hovered/Pressed, Click
+pointer.update(root, pointerState);                       // 4. Hovered/Pressed, Click, drags
 focus.update(root, window->inputEvents(), &pointer);      // 5. focus, KeyInput/TextInput
 engine::updateTextFields(world, pointer, pointerState, seconds, renderer);  // 6.
 // 7. your game/UI logic: react to tags, change components
@@ -236,9 +236,15 @@ on `root`; without a `LayoutItem` the root is exactly `available`.
 | `Interactive` | tag | Can be hovered, pressed, clicked. Hit area: `LayoutRect`, else `BoxVisual`, else `ImageVisual` rectangle. |
 | `Hovered` | written by `PointerInteraction` | The pointer is over this entity (topmost only). |
 | `Pressed` | written by `PointerInteraction` | The primary button went down on it and is still down. |
+| `Draggable{target, horizontal, vertical, min, max, threshold}` | data | Pressing this entity and moving the pointer moves `target` (default: the entity itself) by writing its `Transform2D::position`. Movement is converted into the target parent's space, so it follows the pointer under rotated or scaled parents. `horizontal`/`vertical` select the axes, `min`/`max` clamp the position (parent space). Movement below `threshold` logical pixels (default 3) is still a click; past it the drag starts and the release does not click. Adds `Interactive`. The target must not be a laid-out child (layout would overwrite its position); a layout root or a non-`LayoutItem` child is fine. |
+| `Dragging` | written by `PointerInteraction` | On the `Draggable` entity while a drag is active. `pointer.dragging()` returns it. |
 
 `pick(root, point)` returns the topmost interactive entity at a point, respecting draw
 order, transforms, `Hidden` and scroll clipping.
+
+A drag updates the target's `WorldTransform2D` in the same frame (through
+`updateWorldTransforms(entity, parentWorld)`, which recomputes one subtree), so dragged
+things do not lag a frame behind the pointer.
 
 ### Keyboard focus (`ecs/focus.hpp`)
 
@@ -283,6 +289,9 @@ flecs events are emitted on one entity; subscribe on that entity with
 | Event | Emitted by | When |
 |---|---|---|
 | `Click{position}` | `PointerInteraction`, `FocusManager` | Pressed and released on the same `Interactive` entity, or Enter/Space while focused. |
+| `DragStart{target, position, pointer}` | `PointerInteraction` | On a `Draggable` entity when the pointer has moved past its threshold. `position`: the target's position before the drag. |
+| `DragMove{target, position, pointer}` | `PointerInteraction` | Each frame the target moves; `position` is the new (already written) position. |
+| `DragEnd{target, position}` | `PointerInteraction` | Release, or the target was deleted / `Draggable` removed mid-drag. |
 | `FocusGained`, `FocusLost` | `FocusManager` | Focus moves. |
 | `KeyInput{event}` | `FocusManager` | A key event while focused (not Tab). `event.key`, `.action`, `.modifiers`. |
 | `TextInput{codepoint}` | `FocusManager` | A typed character while focused (keyboard layout applied). |
@@ -341,6 +350,27 @@ world.entity().child_of(row).set<engine::Transform2D>({})
 world.entity().child_of(row).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
     .set<engine::TextVisual>({.text = "80 %"});
 // Every frame: engine::updateLayout(panel, glm::vec2{0.0F}, renderer);
+```
+
+### Dragging: a movable panel and a slider
+
+```cpp
+// Drag the panel by its header. The panel is a layout root (updateLayout(panel, ...)),
+// so layout leaves its own position alone.
+header.set<engine::Draggable>({.target = panel});
+
+// A slider knob on a 200 px track: horizontal only, clamped to the track. The knob is a
+// child of the track without LayoutItem, so layout does not place it.
+const flecs::entity knob =
+    world.entity()
+        .child_of(track)
+        .set<engine::Transform2D>({.position = {0, 3}})
+        .set<engine::BoxVisual>({.size = {14, 14}})
+        .set<engine::Draggable>({.vertical = false, .min = {0, 3}, .max = {200, 3}, .threshold = 0});
+float volume = 0.0F;
+knob.observe<engine::DragMove>([&volume](engine::DragMove& move) {
+  volume = move.position.x / 200.0F;  // 0..1
+});
 ```
 
 ### A text field
@@ -442,6 +472,11 @@ Paths are relative to `AssetConfig::root`.
 - **Overlays you draw yourself** (focus rings, highlights) are not clipped by scroll
   containers unless you pass `visibleClip(entity)` as their `clip`.
 - **Input is sampled once per frame:** a press and release within one frame is missed.
+- **Dragging a laid-out item does nothing visible:** layout puts it back every frame. Drag
+  the layout root, or a child without `LayoutItem`.
+- **Web stack size:** the engine links web programs with a 1 MiB stack
+  (`-sSTACK_SIZE=1MB` from `engine_core`); Emscripten's 64 KiB default overflowed, which in
+  release builds shows up as heap corruption (e.g. a crash in `malloc`), not a clear error.
 - **Events are entity-local** (see Events).
 
 ## Keeping this guide current

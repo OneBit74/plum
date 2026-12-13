@@ -8,6 +8,7 @@
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/render/affine2d.hpp"
 
@@ -92,6 +93,16 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
 
 bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
 
+// World transform of the nearest ancestor that has one (identity at the top).
+glm::mat3 parentWorld(flecs::entity entity) {
+  for (flecs::entity p = entity.parent(); p.id() != 0; p = p.parent()) {
+    if (const WorldTransform2D* world = p.try_get<WorldTransform2D>()) {
+      return world->matrix;
+    }
+  }
+  return glm::mat3{1.0F};
+}
+
 }  // namespace
 
 void registerInteractionComponents(flecs::world& world) {
@@ -99,6 +110,11 @@ void registerInteractionComponents(flecs::world& world) {
   world.component<Hovered>();
   world.component<Pressed>();
   world.component<Click>();
+  world.component<Draggable>().add(flecs::With, world.component<Interactive>());
+  world.component<Dragging>();
+  world.component<DragStart>();
+  world.component<DragMove>();
+  world.component<DragEnd>();
 }
 
 flecs::entity pick(flecs::entity root, glm::vec2 point) {
@@ -131,18 +147,86 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
   if (pressedNow && alive(target)) {
     pressed_ = target;
     pressed_.add<Pressed>();
+    if (const Draggable* draggable = target.try_get<Draggable>()) {
+      const flecs::entity moved = alive(draggable->target) ? draggable->target : target;
+      if (moved.has<Transform2D>()) {
+        dragHandle_ = target;
+        dragTarget_ = moved;
+        dragActive_ = false;
+        dragPressPointer_ = pointer.position;
+        dragStartPosition_ = moved.get<Transform2D>().position;
+        dragParentWorld_ = parentWorld(moved);
+        dragToParent_ = std::abs(glm::determinant(dragParentWorld_)) < 1e-12F
+                            ? glm::mat3{0.0F}  // degenerate parent: the target cannot move
+                            : glm::inverse(dragParentWorld_);
+      }
+    }
+  }
+  if (alive(dragHandle_) && pointer.primaryDown) {
+    updateDrag(pointer);
   }
   if (releasedNow) {
+    const bool dragged = dragActive_;
+    endDrag();
     if (alive(pressed_)) {
       pressed_.remove<Pressed>();
-      // A click needs press and release on the same entity; dragging off cancels it.
-      if (pressed_ == target) {
+      // A click needs press and release on the same entity; dragging off or dragging the
+      // entity cancels it.
+      if (pressed_ == target && !dragged) {
         pressed_.emit<Click>({pointer.position});
       }
     }
     pressed_ = flecs::entity{};
   }
   wasDown_ = pointer.primaryDown;
+}
+
+void PointerInteraction::updateDrag(const PointerState& pointer) {
+  const Draggable* draggable = dragHandle_.try_get<Draggable>();
+  if (draggable == nullptr || !alive(dragTarget_) || !dragTarget_.has<Transform2D>()) {
+    endDrag();  // component removed or target gone: the drag ends where it is
+    return;
+  }
+  const glm::vec2 moved = pointer.position - dragPressPointer_;
+  if (!dragActive_) {
+    if (glm::length(moved) < draggable->threshold) {
+      return;
+    }
+    dragActive_ = true;
+    dragHandle_.add<Dragging>();
+    dragHandle_.emit<DragStart>({dragTarget_, dragStartPosition_, dragPressPointer_});
+  }
+  // A screen-space vector into parent space (direction only: no translation).
+  glm::vec2 delta{dragToParent_ * glm::vec3{moved, 0.0F}};
+  if (!draggable->horizontal) {
+    delta.x = 0.0F;
+  }
+  if (!draggable->vertical) {
+    delta.y = 0.0F;
+  }
+  const glm::vec2 position = glm::clamp(dragStartPosition_ + delta, draggable->min, draggable->max);
+  Transform2D& transform = dragTarget_.ensure<Transform2D>();
+  if (transform.position == position) {
+    return;
+  }
+  transform.position = position;
+  dragTarget_.modified<Transform2D>();
+  // Show the move in this frame: world transforms were computed before this update.
+  updateWorldTransforms(dragTarget_, dragParentWorld_);
+  dragHandle_.emit<DragMove>({dragTarget_, position, pointer.position});
+}
+
+void PointerInteraction::endDrag() {
+  if (dragActive_ && alive(dragHandle_)) {
+    dragHandle_.remove<Dragging>();
+    const glm::vec2 position =
+        alive(dragTarget_) && dragTarget_.has<Transform2D>() ? dragTarget_.get<Transform2D>().position
+                                                              : dragStartPosition_;
+    dragHandle_.emit<DragEnd>({dragTarget_, position});
+  }
+  dragHandle_ = flecs::entity{};
+  dragTarget_ = flecs::entity{};
+  dragActive_ = false;
 }
 
 }  // namespace engine
