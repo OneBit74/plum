@@ -25,6 +25,7 @@ class MockRenderer : public IRenderer {
   MOCK_METHOD(void, drawText, (const Text&), (override));
   MOCK_METHOD(void, drawImage, (const Image&), (override));
   MOCK_METHOD(void, endFrame, (), (override));
+  MOCK_METHOD(RenderStats, stats, (), (const, override));
 };
 
 }  // namespace engine::testing_support

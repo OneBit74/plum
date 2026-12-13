@@ -1,3 +1,4 @@
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -6,6 +7,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <flecs.h>
 #include <fruit/fruit.h>
@@ -43,6 +45,50 @@ std::shared_ptr<const engine::SlugFontData> loadFont(const std::filesystem::path
 
 // Overlapping translucent boxes on two layers, one of them rotating, to exercise
 // premultiplied blending and (layer, z) ordering, plus text at several sizes.
+// 64 small generated icons (soft discs in different hues). They share one atlas page, so
+// the whole grid draws in a single batch.
+std::vector<engine::ImageId> makeDotIcons(engine::IRenderer& renderer) {
+  constexpr std::uint32_t kSize = 20;
+  std::vector<engine::ImageId> ids;
+  for (int i = 0; i < 64; ++i) {
+    const float hue = static_cast<float>(i) / 64.0F * 6.2832F;
+    const glm::vec3 color = 0.5F + (0.5F * glm::vec3{std::cos(hue), std::cos(hue - 2.094F),
+                                                     std::cos(hue + 2.094F)});
+    std::vector<std::uint8_t> pixels(kSize * kSize * 4);
+    for (std::uint32_t y = 0; y < kSize; ++y) {
+      for (std::uint32_t x = 0; x < kSize; ++x) {
+        const float d = glm::length(glm::vec2{x + 0.5F, y + 0.5F} - glm::vec2{kSize / 2.0F});
+        const float alpha = std::clamp((kSize / 2.0F) - d, 0.0F, 1.0F);
+        std::uint8_t* p = &pixels[(y * kSize + x) * 4];
+        p[0] = static_cast<std::uint8_t>(color.r * 255.0F);
+        p[1] = static_cast<std::uint8_t>(color.g * 255.0F);
+        p[2] = static_cast<std::uint8_t>(color.b * 255.0F);
+        p[3] = static_cast<std::uint8_t>(alpha * 255.0F);
+      }
+    }
+    ids.push_back(renderer.addImage(engine::makeImage(kSize, kSize, pixels)));
+  }
+  return ids;
+}
+
+void drawDotGrid(engine::IRenderer& renderer, const std::vector<engine::ImageId>& dots,
+                 engine::FontId font, float seconds) {
+  for (std::size_t i = 0; i < dots.size(); ++i) {
+    const float column = static_cast<float>(i % 16);
+    const float row = static_cast<float>(i / 16);
+    const float pulse = 1.0F + (0.25F * std::sin(seconds * 2.0F + column * 0.4F + row));
+    renderer.drawImage({.image = dots[i],
+                        .center = {660.0F + (column * 24.0F), 40.0F + (row * 24.0F)},
+                        .size = glm::vec2{18.0F * pulse}, .z = 20.0F});
+  }
+  const engine::RenderStats stats = renderer.stats();
+  const std::string line = "last frame: " + std::to_string(stats.drawCalls) + " draw calls, " +
+                           std::to_string(stats.quads) + " quads, " +
+                           std::to_string(stats.imagePages) + " atlas page(s)";
+  renderer.drawText({.font = font, .utf8 = line, .position = {660.0F, 150.0F}, .size = 15.0F,
+                     .color = {0.85F, 0.85F, 0.9F, 1.0F}, .z = 20.0F});
+}
+
 void drawDemo(engine::IRenderer& renderer, engine::FontId font, engine::ImageId icon,
               float seconds) {
   // Images along the top: the same 128 px icon drawn smaller (the small ones read from its
@@ -188,6 +234,7 @@ int main() {
     engine::IRenderer* renderer = injector.get<engine::IRenderer*>();
     const engine::FontId font = renderer->addFont(loadFont(assetsDir() / "fonts/Inter-Regular.ttf"));
     const engine::ImageId icon = renderer->addImage(engine::loadImage(assetsDir() / "images/icon-128.png"));
+    const std::vector<engine::ImageId> dots = makeDotIcons(*renderer);
 
     flecs::world world;
     engine::registerSceneComponents(world);
@@ -201,6 +248,7 @@ int main() {
       const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
       const float seconds = elapsed.count();
       drawDemo(target, font, icon, seconds);
+      drawDotGrid(target, dots, font, seconds);
       card.set<engine::Transform2D>({.position = {1080.0F, 200.0F},
                                      .rotation = 0.12F * std::sin(seconds),
                                      .scale = glm::vec2{1.0F + (0.05F * std::sin(seconds * 1.3F))}});

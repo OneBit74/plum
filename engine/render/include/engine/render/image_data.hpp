@@ -28,6 +28,17 @@ struct ImageData {
 [[nodiscard]] ImageData makeImage(std::uint32_t width, std::uint32_t height,
                                   std::span<const std::uint8_t> straightRgba);
 
+/// Same, for pixels that are already premultiplied.
+[[nodiscard]] ImageData makePremultipliedImage(std::uint32_t width, std::uint32_t height,
+                                               std::span<const std::uint8_t> premultipliedRgba);
+
+/// Copy of `image` surrounded by `gutter` texels that repeat its edge texels, then grown on
+/// the right and bottom to a multiple of `alignment` (also edge-repeated), with a fresh mip
+/// chain. In a texture atlas, this keeps filtering and the first log2(alignment) mip levels
+/// from mixing neighbouring images. The original sits at (gutter, gutter).
+[[nodiscard]] ImageData padImage(const ImageData& image, std::uint32_t gutter,
+                                 std::uint32_t alignment);
+
 /// Decodes PNG, JPEG, TGA, BMP and the other formats bimg understands. Throws
 /// std::runtime_error if the data is not a readable image.
 [[nodiscard]] ImageData decodeImage(std::span<const std::byte> encoded);

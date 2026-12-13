@@ -20,6 +20,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include "bgfx_image_atlas.hpp"
 #include "bgfx_quad_pipelines.hpp"
 #include "engine/render/affine2d.hpp"
 #include "engine/render/draw_list.hpp"
@@ -302,6 +303,65 @@ TEST_F(GpuFixture, ImagesRenderTheirPremultipliedPixels) {
   }
   std::printf("[ gpu      ] image 1:1 max error %d\n", maxError);
   EXPECT_LE(maxError, 1);
+}
+
+// Two images in one atlas page draw in one batch, pixel-exact at 1:1. A white image packed
+// next to a black one and drawn 8x enlarged filters halfway into the next texel at its
+// edges; thanks to the gutter that texel is white too, so nothing darkens (no bleeding).
+TEST_F(GpuFixture, AtlasImagesBatchAndDoNotBleed) {
+  auto solid = [](std::uint32_t size, std::uint8_t value) {
+    const std::vector<std::uint8_t> pixels(std::size_t{size} * size * 4, value);
+    std::vector<std::uint8_t> opaque = pixels;
+    for (std::size_t i = 3; i < opaque.size(); i += 4) {
+      opaque[i] = 255;
+    }
+    return engine::makeImage(size, size, opaque);
+  };
+  std::vector<std::uint8_t> gradient(16 * 16 * 4);
+  for (std::size_t i = 0; i < 16 * 16; ++i) {
+    gradient[i * 4] = static_cast<std::uint8_t>(i);
+    gradient[(i * 4) + 1] = static_cast<std::uint8_t>(255 - i);
+    gradient[(i * 4) + 2] = 77;
+    gradient[(i * 4) + 3] = 255;
+  }
+
+  engine::ImageAtlas atlas;
+  const engine::ImageData detailed = engine::makeImage(16, 16, gradient);
+  const auto a = atlas.insert(detailed);
+  const auto white = atlas.insert(solid(13, 255));
+  const auto black = atlas.insert(solid(13, 0));
+  ASSERT_TRUE(a && white && black);
+  ASSERT_EQ(atlas.pageCount(), 1U);
+
+  engine::DrawList list;
+  list.addImage({.center = {48.0F, 48.0F}, .size = {16.0F, 16.0F}, .uv = a->uv}, 1);
+  list.addImage({.center = {200.0F, 80.0F}, .size = {104.0F, 104.0F}, .uv = white->uv}, 1);
+  list.build();
+  ASSERT_EQ(list.batches().size(), 1U);
+  const std::vector<std::uint8_t> rgba = renderRgba([&](bgfx::ViewId view) {
+    EXPECT_TRUE(pipelines_->submitImages(view, list.imageVertices(), atlas.page(0)));
+  });
+
+  int maxError = 0;
+  for (std::uint32_t y = 0; y < 16; ++y) {
+    for (std::uint32_t x = 0; x < 16; ++x) {
+      for (std::uint32_t c = 0; c < 3; ++c) {
+        const int expected = detailed.pixels[(std::size_t{y} * 16 + x) * 4 + c];
+        const int got = rgba[(std::size_t{40 + y} * kWidth + 40 + x) * 4 + c];
+        maxError = std::max(maxError, std::abs(got - expected));
+      }
+    }
+  }
+  // Inner pixels only: the outermost ones are cut by the quad edge itself.
+  int darkest = 255;
+  for (std::uint32_t y = 29; y < 131; ++y) {
+    for (std::uint32_t x = 149; x < 251; ++x) {
+      darkest = std::min<int>(darkest, rgba[(std::size_t{y} * kWidth + x) * 4]);
+    }
+  }
+  std::printf("[ gpu      ] atlas 1:1 max error %d, enlarged darkest %d\n", maxError, darkest);
+  EXPECT_LE(maxError, 1);
+  EXPECT_GE(darkest, 250);
 }
 
 INSTANTIATE_TEST_SUITE_P(Inter, TextRenderTest,

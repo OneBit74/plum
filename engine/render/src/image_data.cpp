@@ -62,27 +62,65 @@ std::size_t ImageData::levelOffset(std::uint32_t level) const {
   return offset;
 }
 
-ImageData makeImage(std::uint32_t width, std::uint32_t height,
-                    std::span<const std::uint8_t> straightRgba) {
-  if (width == 0 || height == 0 || straightRgba.size() != std::size_t{width} * height * 4) {
-    throw std::invalid_argument("makeImage: pixel data does not match width * height * 4");
+namespace {
+
+void checkSize(std::uint32_t width, std::uint32_t height, std::size_t bytes) {
+  if (width == 0 || height == 0 || bytes != std::size_t{width} * height * 4) {
+    throw std::invalid_argument("image: pixel data does not match width * height * 4");
   }
+}
+
+// Takes premultiplied level-0 pixels and appends the mip chain.
+ImageData withMips(std::uint32_t width, std::uint32_t height, std::vector<std::uint8_t> level0) {
   ImageData image{.width = width, .height = height, .mipCount = mipCountFor(width, height),
-                  .pixels = {}};
-  image.pixels.reserve(std::size_t{width} * height * 4 * 4 / 3 + 4);
-  image.pixels.resize(straightRgba.size());
-  for (std::size_t i = 0; i < straightRgba.size(); i += 4) {
-    const std::uint32_t alpha = straightRgba[i + 3];
-    for (std::size_t c = 0; c < 3; ++c) {
-      image.pixels[i + c] = static_cast<std::uint8_t>((straightRgba[i + c] * alpha + 127) / 255);
-    }
-    image.pixels[i + 3] = static_cast<std::uint8_t>(alpha);
-  }
+                  .pixels = std::move(level0)};
+  image.pixels.reserve((image.pixels.size() * 4 / 3) + 4);
   for (std::uint32_t level = 1; level < image.mipCount; ++level) {
     appendHalfLevel(image.pixels, image.levelOffset(level - 1), image.levelWidth(level - 1),
                     image.levelHeight(level - 1));
   }
   return image;
+}
+
+}  // namespace
+
+ImageData makeImage(std::uint32_t width, std::uint32_t height,
+                    std::span<const std::uint8_t> straightRgba) {
+  checkSize(width, height, straightRgba.size());
+  std::vector<std::uint8_t> premultiplied(straightRgba.size());
+  for (std::size_t i = 0; i < straightRgba.size(); i += 4) {
+    const std::uint32_t alpha = straightRgba[i + 3];
+    for (std::size_t c = 0; c < 3; ++c) {
+      premultiplied[i + c] = static_cast<std::uint8_t>((straightRgba[i + c] * alpha + 127) / 255);
+    }
+    premultiplied[i + 3] = static_cast<std::uint8_t>(alpha);
+  }
+  return withMips(width, height, std::move(premultiplied));
+}
+
+ImageData makePremultipliedImage(std::uint32_t width, std::uint32_t height,
+                                 std::span<const std::uint8_t> premultipliedRgba) {
+  checkSize(width, height, premultipliedRgba.size());
+  return withMips(width, height, {premultipliedRgba.begin(), premultipliedRgba.end()});
+}
+
+ImageData padImage(const ImageData& image, std::uint32_t gutter, std::uint32_t alignment) {
+  if (alignment == 0) {
+    throw std::invalid_argument("padImage: alignment must be positive");
+  }
+  auto roundUp = [alignment](std::uint32_t v) { return ((v + alignment - 1) / alignment) * alignment; };
+  const std::uint32_t width = roundUp(image.width + (2 * gutter));
+  const std::uint32_t height = roundUp(image.height + (2 * gutter));
+  std::vector<std::uint8_t> pixels(std::size_t{width} * height * 4);
+  for (std::uint32_t y = 0; y < height; ++y) {
+    const std::uint32_t sy = std::min(image.height - 1, y > gutter ? y - gutter : 0U);
+    for (std::uint32_t x = 0; x < width; ++x) {
+      const std::uint32_t sx = std::min(image.width - 1, x > gutter ? x - gutter : 0U);
+      const std::size_t from = (std::size_t{sy} * image.width + sx) * 4;
+      std::copy_n(&image.pixels[from], 4, &pixels[(std::size_t{y} * width + x) * 4]);
+    }
+  }
+  return withMips(width, height, std::move(pixels));
 }
 
 ImageData decodeImage(std::span<const std::byte> encoded) {

@@ -12,6 +12,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
+#include "bgfx_image_atlas.hpp"
 #include "bgfx_quad_pipelines.hpp"
 #include "engine/render/affine2d.hpp"
 #include "engine/core/profiling.hpp"
@@ -30,10 +31,11 @@ constexpr std::uint32_t kResetFlags = BGFX_RESET_VSYNC;
 constexpr std::uint32_t kClearColor = 0x1e1e2eff;  // RGBA
 
 // Material 0 is the solid-color box; font N draws with material kFirstFontMaterial + N and
-// image N with kFirstImageMaterial + N.
+// image texture N (an atlas page or a large image's own texture) with kFirstImageMaterial + N.
 constexpr MaterialId kFirstFontMaterial = 1;
 constexpr MaterialId kFirstImageMaterial = 0x8000;
-constexpr std::size_t kMaxImages = 0x10000 - kFirstImageMaterial;
+constexpr std::size_t kMaxImageTextures = 0x10000 - kFirstImageMaterial;
+constexpr std::size_t kMaxImages = 0x10000;
 constexpr std::size_t kMaxFonts = kFirstImageMaterial - kFirstFontMaterial;
 
 // ENGINE_BGFX_RENDERER=vulkan|opengl picks a backend (handy for testing both).
@@ -52,6 +54,18 @@ bgfx::RendererType::Enum rendererFromEnvironment() {
 struct Font {
   std::shared_ptr<const SlugFontData> data;
   FontTextures textures;
+};
+
+// A texture images draw from; images on one texture batch together.
+struct ImageTexture {
+  bgfx::TextureHandle handle;
+  bool owned;  // a large image's own texture (atlas pages belong to the atlas)
+};
+
+// Where an ImageId lives: which texture, and the image's rectangle in it.
+struct ImageSlot {
+  std::size_t texture;
+  glm::vec4 uv;  // (left, top, right, bottom)
 };
 
 class BgfxRenderer final : public IRenderer {
@@ -80,6 +94,7 @@ class BgfxRenderer final : public IRenderer {
 
     try {
       pipelines_.emplace();
+      atlas_.emplace();
     } catch (...) {
       bgfx::shutdown();
       throw;
@@ -93,9 +108,12 @@ class BgfxRenderer final : public IRenderer {
     for (const Font& font : fonts_) {
       QuadPipelines::destroy(font.textures);
     }
-    for (const bgfx::TextureHandle texture : images_) {
-      bgfx::destroy(texture);
+    for (const ImageTexture& texture : imageTextures_) {
+      if (texture.owned) {
+        bgfx::destroy(texture.handle);
+      }
     }
+    atlas_.reset();
     pipelines_.reset();
     bgfx::shutdown();
   }
@@ -113,13 +131,22 @@ class BgfxRenderer final : public IRenderer {
   }
 
   ImageId addImage(const ImageData& image) override {
-    if (images_.size() == kMaxImages) {
+    if (images_.size() == kMaxImages || imageTextures_.size() == kMaxImageTextures) {
       throw std::length_error("addImage: too many images");
     }
     if (image.width == 0 || image.height == 0 || image.width > 0xFFFF || image.height > 0xFFFF) {
       throw std::invalid_argument("addImage: unsupported image size");
     }
-    images_.push_back(QuadPipelines::createImageTexture(image));
+    if (const auto placement = atlas_->insert(image)) {
+      while (atlasTextures_.size() < atlas_->pageCount()) {
+        atlasTextures_.push_back(imageTextures_.size());
+        imageTextures_.push_back({atlas_->page(atlasTextures_.size() - 1), false});
+      }
+      images_.push_back({atlasTextures_[placement->page], placement->uv});
+    } else {
+      images_.push_back({imageTextures_.size(), {0.0F, 0.0F, 1.0F, 1.0F}});
+      imageTextures_.push_back({QuadPipelines::createImageTexture(image), true});
+    }
     return static_cast<ImageId>(images_.size() - 1);
   }
 
@@ -160,7 +187,14 @@ class BgfxRenderer final : public IRenderer {
       warnOnce("image with unknown id skipped");
       return;
     }
-    drawList_.addImage(image, static_cast<MaterialId>(kFirstImageMaterial + image.image));
+    // Map the image-relative source rect into its texture (an atlas page or its own).
+    const ImageSlot& slot = images_[image.image];
+    const glm::vec2 origin{slot.uv.x, slot.uv.y};
+    const glm::vec2 extent = glm::vec2{slot.uv.z, slot.uv.w} - origin;
+    Image placed = image;
+    placed.uv = {origin + (glm::vec2{image.uv.x, image.uv.y} * extent),
+                 origin + (glm::vec2{image.uv.z, image.uv.w} * extent)};
+    drawList_.addImage(placed, static_cast<MaterialId>(kFirstImageMaterial + slot.texture));
   }
 
   void endFrame() override {
@@ -168,6 +202,8 @@ class BgfxRenderer final : public IRenderer {
     submitDrawList();
     bgfx::frame();
   }
+
+  [[nodiscard]] RenderStats stats() const override { return stats_; }
 
  private:
   // A minimized window reports 0x0, which bgfx cannot resize to.
@@ -193,6 +229,9 @@ class BgfxRenderer final : public IRenderer {
     const std::span<const GlyphVertex> glyphs = drawList_.glyphVertices();
     const std::span<const ImageVertex> images = drawList_.imageVertices();
 
+    stats_ = {.drawCalls = 0,
+              .quads = static_cast<std::uint32_t>((boxes.size() + glyphs.size() + images.size()) / 4),
+              .imagePages = static_cast<std::uint32_t>(atlas_->pageCount())};
     int lastLayer = -1;
     for (const DrawBatch& batch : drawList_.batches()) {
       const auto view = static_cast<bgfx::ViewId>(kFirstLayerView + batch.layer);
@@ -217,11 +256,14 @@ class BgfxRenderer final : public IRenderer {
                                                fonts_[batch.material - kFirstFontMaterial].textures);
           break;
         case QuadKind::Image:
-          submitted = pipelines_->submitImages(view, images.subspan(first, count),
-                                               images_[batch.material - kFirstImageMaterial]);
+          submitted = pipelines_->submitImages(
+              view, images.subspan(first, count),
+              imageTextures_[batch.material - kFirstImageMaterial].handle);
           break;
       }
-      if (!submitted) {
+      if (submitted) {
+        ++stats_.drawCalls;
+      } else {
         warnOnce("out of transient buffer space, quads skipped");
       }
     }
@@ -237,8 +279,12 @@ class BgfxRenderer final : public IRenderer {
   FramebufferSize size_{};
   std::optional<QuadPipelines> pipelines_;
   std::vector<Font> fonts_;                    // indexed by FontId
-  std::vector<bgfx::TextureHandle> images_;    // indexed by ImageId
+  std::optional<ImageAtlas> atlas_;
+  std::vector<ImageTexture> imageTextures_;  // indexed by material - kFirstImageMaterial
+  std::vector<std::size_t> atlasTextures_;   // atlas page -> imageTextures_ index
+  std::vector<ImageSlot> images_;            // indexed by ImageId
   DrawList drawList_;
+  RenderStats stats_;
   bool warned_{false};
 };
 

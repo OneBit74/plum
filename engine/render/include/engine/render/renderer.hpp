@@ -11,6 +11,13 @@
 
 namespace engine {
 
+/// Counters from the last finished frame.
+struct RenderStats {
+  std::uint32_t drawCalls{};   // GPU draw submissions (one per batch)
+  std::uint32_t quads{};       // boxes, glyphs and images drawn
+  std::uint32_t imagePages{};  // atlas pages in use
+};
+
 class IRenderer {
  public:
   virtual ~IRenderer() = default;
@@ -27,6 +34,8 @@ class IRenderer {
   virtual void drawText(const Text& text) = 0;
   virtual void drawImage(const Image& image) = 0;
   virtual void endFrame() = 0;
+
+  [[nodiscard]] virtual RenderStats stats() const = 0;
 };
 
 }  // namespace engine

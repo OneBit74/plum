@@ -3,7 +3,7 @@ target_include_directories(engine_render_api INTERFACE ${CMAKE_CURRENT_SOURCE_DI
 target_link_libraries(engine_render_api INTERFACE engine_platform_api engine_text engine_image)
 
 # Image decoding (bimg, part of the bgfx package) and mipmaps; CPU only, unit-tested.
-add_library(engine_image STATIC src/image_data.cpp)
+add_library(engine_image STATIC src/atlas_packer.cpp src/image_data.cpp)
 target_include_directories(engine_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
 target_link_libraries(engine_image PUBLIC engine_core PRIVATE bgfx::bimg_decode bgfx::bimg bgfx::bx)
 engine_target_defaults(engine_image)
@@ -32,7 +32,7 @@ bgfx_compile_shaders(
 
 # bgfx implementation of IRenderer.
 # Programs, layouts and submission shared by the renderer and the GPU tests.
-add_library(engine_render_pipelines STATIC src/bgfx_quad_pipelines.cpp
+add_library(engine_render_pipelines STATIC src/bgfx_quad_pipelines.cpp src/bgfx_image_atlas.cpp
   ${ENGINE_VERTEX_SHADERS} ${ENGINE_FRAGMENT_SHADERS})
 target_include_directories(engine_render_pipelines
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src

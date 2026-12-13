@@ -2,6 +2,7 @@ include(GoogleTest)
 
 add_executable(engine_tests
   application_test.cpp
+  atlas_test.cpp
   draw_list_test.cpp
   ecs_smoke_test.cpp
   font_face_test.cpp
@@ -23,7 +24,7 @@ if(ENGINE_BUILD_GPU_TESTS)
   add_executable(engine_gpu_tests gpu/text_render_test.cpp ${PROJECT_SOURCE_DIR}/engine/platform/src/glfw_native.cpp)
   target_include_directories(engine_gpu_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
     ${PROJECT_SOURCE_DIR}/engine/platform/src)
-  target_link_libraries(engine_gpu_tests PRIVATE engine_render_pipelines engine_text
+  target_link_libraries(engine_gpu_tests PRIVATE engine_render_pipelines engine_text engine_image
     engine_platform_api glfw GTest::gtest_main)
   target_compile_definitions(engine_gpu_tests PRIVATE ENGINE_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
   engine_target_defaults(engine_gpu_tests)
