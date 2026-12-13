@@ -99,11 +99,12 @@ int main() {
   fruit::Injector<engine::Application, engine::IRenderer, engine::IWindow, engine::IClipboard,
                   engine::IImageCache, engine::IFontCache> injector(getRootComponent);
   engine::IWindow* window = injector.get<engine::IWindow*>();
-  engine::FontHandle font = injector.get<engine::IFontCache*>()->load("fonts/Inter-Regular.ttf");
 
   flecs::world world;  // declared after the injector, so it is destroyed first
   engine::registerSceneComponents(world);
   engine::registerImageAssets(world, *injector.get<engine::IImageCache*>());
+  // Text without its own font uses the default font.
+  engine::registerFontAssets(world, *injector.get<engine::IFontCache*>(), "fonts/Inter-Regular.ttf");
   engine::registerInteractionComponents(world);
   engine::registerLayoutComponents(world);
   engine::registerFocusComponents(world);
@@ -168,7 +169,7 @@ Kinds: **data** (you set fields), **tag** (no data, presence matters), **written
 |---|---|
 | `BoxVisual{size, color, pivot}` | A filled rectangle. `pivot` is the point of the box on the entity's origin: (0,0) top-left, (0.5,0.5) center (default). |
 | `ImageVisual{path, image, size, tint, pivot, uv}` | An image. Give `path` (loaded through the image cache when the component is set) or `image` (an `ImageHandle`). Zero `size` = the image's pixel size. `uv` selects a part of the image. Holds the image alive. |
-| `TextVisual{font, text, size, color}` | Text. The pen starts on the baseline at the origin (laid out: at the top-left, first baseline below it). `font` is a `FontId` (`FontHandle::id()`). |
+| `TextVisual{fontPath, font, text, size, color}` | Text. The pen starts on the baseline at the origin (laid out: at the top-left, first baseline below it). Font: `fontPath` (loaded through the font cache when the component is set), else `font` (a `FontHandle`), else the default font from `registerFontAssets`. Holds the font alive. |
 
 One entity may have a box, an image and text at once; they draw in that order.
 
@@ -213,7 +214,7 @@ A focused `Interactive` entity without `AcceptsText` is clicked by Enter or Spac
 
 | Component | Effect |
 |---|---|
-| `TextField{font, size, placeholder, multiline, rows, padding, colors…}` | An editable field. Must be laid out (`LayoutItem`); give it a `BoxVisual` for a background. Adds `Interactive`, `Focusable`, `AcceptsText` automatically. Read the text with `get<TextField>().text()`; set it with `ensure<TextField>().editor.setText(...)`. The fields after `caretColor` are internal state. |
+| `TextField{fontPath, font, size, placeholder, multiline, rows, padding, colors…}` | An editable field. Must be laid out (`LayoutItem`); give it a `BoxVisual` for a background. Font as in `TextVisual`. Adds `Interactive`, `Focusable`, `AcceptsText` automatically. Read the text with `get<TextField>().text()`; set it with `ensure<TextField>().editor.setText(...)`. The fields after `caretColor` are internal state. |
 
 Keys: arrows (Ctrl: words, Shift: select), Home/End (multi-line: visual line, Ctrl: whole
 text), Up/Down (multi-line), Backspace/Delete (Ctrl: words), Ctrl+A/C/X/V, Escape (clear
@@ -268,7 +269,7 @@ world.entity()
     .child_of(button)
     .set<engine::Transform2D>({})
     .set<engine::LayoutItem>({})
-    .set<engine::TextVisual>({.font = font.id(), .text = "OK", .size = 16.0F});
+    .set<engine::TextVisual>({.text = "OK", .size = 16.0F});
 button.observe<engine::Click>([](engine::Click&) { /* clicked, by mouse or keyboard */ });
 ```
 
@@ -292,11 +293,11 @@ const flecs::entity row = world.entity().child_of(panel).set<engine::Transform2D
     .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row})
     .set<engine::LayoutItem>({});
 world.entity().child_of(row).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
-    .set<engine::TextVisual>({.font = font.id(), .text = "Volume"});
+    .set<engine::TextVisual>({.text = "Volume"});
 world.entity().child_of(row).set<engine::Transform2D>({})
     .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(1)});
 world.entity().child_of(row).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
-    .set<engine::TextVisual>({.font = font.id(), .text = "80 %"});
+    .set<engine::TextVisual>({.text = "80 %"});
 // Every frame: engine::updateLayout(panel, glm::vec2{0.0F}, renderer);
 ```
 
@@ -309,7 +310,7 @@ const flecs::entity name =
         .set<engine::Transform2D>({})
         .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fit()})
         .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
-        .set<engine::TextField>({.font = font.id(), .size = 15.0F, .placeholder = "your name"});
+        .set<engine::TextField>({.size = 15.0F, .placeholder = "your name"});
 name.observe<engine::TextSubmitted>([name] {
   const std::string& text = name.get<engine::TextField>().text();
   // ...
@@ -330,8 +331,18 @@ const flecs::entity list =
         .set<engine::ScrollContainer>({});
 for (int i = 0; i < 50; ++i) {
   world.entity().child_of(list).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
-      .set<engine::TextVisual>({.font = font.id(), .text = "Row " + std::to_string(i)});
+      .set<engine::TextVisual>({.text = "Row " + std::to_string(i)});
 }
+```
+
+### Fonts in the scene
+
+```cpp
+// Uses the default font from registerFontAssets():
+world.entity().child_of(parent).set<engine::Transform2D>({}).set<engine::TextVisual>({.text = "Hi"});
+// A specific font by path (loaded once, shared, released with the last entity using it):
+world.entity().child_of(parent).set<engine::Transform2D>({})
+    .set<engine::TextVisual>({.fontPath = "fonts/Inter-Regular.otf", .text = "Hi", .size = 24});
 ```
 
 ### An image by path
@@ -365,10 +376,11 @@ frame's draw calls, quads and atlas pages.
   uploads generated pixels (`makeImage(w, h, rgba)`). Small images share atlas pages and draw
   in one batch. Failures give the placeholder checkerboard.
 - **Fonts:** `IFontCache::load(path)` loads a TTF/OTF once per path and returns a
-  `FontHandle`; pass `handle.id()` to text components and draws. Fonts start with printable
-  ASCII; any other character gets its glyph built the first time text uses it (characters
-  the font lacks show as a box). A missing font gives an empty handle, and its text is not
-  drawn.
+  `FontHandle`. In the ECS, give `TextVisual`/`TextField` a `fontPath` or a handle, or rely
+  on the default font (`registerFontAssets`); for `IRenderer::drawText` pass
+  `handle.id()`. Fonts start with printable ASCII; any other character gets its glyph built
+  the first time text uses it (characters the font lacks show as a box). A missing font
+  gives an empty handle, and its text is not drawn.
 
 Paths are relative to `AssetConfig::root`.
 
@@ -378,8 +390,9 @@ Paths are relative to `AssetConfig::root`.
   entities with those components; `registerTextFieldComponents` must come before any
   `TextField` is added.
 - **Lifetimes.** Handles release GPU resources through the renderer: keep them (and the
-  flecs world) inside the injector's lifetime. Holding a `FontId` does not keep a font
-  alive; hold the `FontHandle`.
+  flecs world) inside the injector's lifetime. Components hold their fonts and images;
+  for immediate-mode `drawText`, a bare `FontId` does not keep a font alive, so hold the
+  `FontHandle`.
 - **Laid-out entities ignore their visual's size and pivot**; set sizes through
   `LayoutItem`. Text fields are sized by placeholder and `rows`, not by their text.
 - **Content does not shrink.** A row whose items are wider than the row overflows.

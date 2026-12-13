@@ -2,6 +2,7 @@
 
 #include <flecs.h>
 
+#include "engine/assets/font_cache.hpp"
 #include "engine/assets/image_cache.hpp"
 #include "engine/render/renderer.hpp"
 
@@ -16,6 +17,13 @@ void registerSceneComponents(flecs::world& world);
 /// outlive the world (or be re-registered). Without it, paths log a warning and draw
 /// nothing.
 void registerImageAssets(flecs::world& world, IImageCache& cache);
+
+/// Lets TextVisual::fontPath and TextField::fontPath load fonts through `cache` in this
+/// world, and gives text without a font or path the font at `defaultFontPath` (if not
+/// empty). The cache must outlive the world. A font that cannot be loaded leaves the
+/// handle empty, and that text is not drawn.
+void registerFontAssets(flecs::world& world, IFontCache& cache,
+                        const std::filesystem::path& defaultFontPath = {});
 
 /// Computes WorldTransform2D for `root` and every entity below it. Entities without a
 /// Transform2D pass their parent's transform through unchanged.

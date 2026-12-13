@@ -22,6 +22,27 @@ struct ImageAssets {
   IImageCache* cache{};
 };
 
+// World singleton: where text fonts come from.
+struct FontAssets {
+  IFontCache* cache{};
+  FontHandle defaultFont;
+};
+
+// Path first, then a font given directly, then the world's default.
+void resolveFont(flecs::entity entity, const std::string& path, FontHandle& font) {
+  const FontAssets* assets = entity.world().try_get<FontAssets>();
+  if (!path.empty()) {
+    if (assets == nullptr || assets->cache == nullptr) {
+      std::fprintf(stderr, "ecs: no font cache registered, cannot load %s\n", path.c_str());
+      font = {};
+    } else {
+      font = assets->cache->load(path);  // empty if the file cannot be loaded (logged)
+    }
+  } else if (!font && assets != nullptr) {
+    font = assets->defaultFont;
+  }
+}
+
 // OnSet of ImageVisual: turns its path into a handle and fills in a default size.
 void resolveImage(flecs::entity entity, ImageVisual& visual) {
   if (!visual.path.empty()) {
@@ -52,7 +73,7 @@ void updateSubtree(flecs::entity entity, const glm::mat3& parent) {
 void submitTextField(flecs::entity entity, const TextField& field, const LayoutRect& rect,
                      const glm::mat3& world, const DrawOrder& order,
                      const std::optional<ClipRect>& inherited, IRenderer& renderer) {
-  const auto slugFont = renderer.font(field.font);
+  const auto slugFont = renderer.font(field.font.id());
   if (slugFont == nullptr || field.lines.empty()) {
     return;
   }
@@ -71,7 +92,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
   const bool focused = entity.has<Focused>();
 
   if (text.empty()) {
-    renderer.drawText({.font = field.font, .utf8 = field.placeholder,
+    renderer.drawText({.font = field.font.id(), .utf8 = field.placeholder,
                        .position = {left, top + ascent}, .size = field.size,
                        .color = field.placeholderColor, .layer = order.layer, .z = order.z,
                        .transform = world, .clip = clip});
@@ -101,7 +122,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
       }
     }
     if (!content.empty()) {
-      renderer.drawText({.font = field.font, .utf8 = content, .position = {left, y + ascent},
+      renderer.drawText({.font = field.font.id(), .utf8 = content, .position = {left, y + ascent},
                          .size = field.size, .color = field.color, .layer = order.layer,
                          .z = order.z, .transform = world, .clip = clip});
     }
@@ -146,11 +167,11 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
   if (const TextVisual* text = entity.try_get<TextVisual>()) {
     glm::vec2 pen{0.0F};
     if (rect != nullptr) {
-      if (const auto font = renderer.font(text->font)) {
+      if (const auto font = renderer.font(text->font.id())) {
         pen.y = font->metrics().ascender * text->size;  // first baseline below the top
       }
     }
-    renderer.drawText({.font = text->font, .utf8 = text->text, .position = pen,
+    renderer.drawText({.font = text->font.id(), .utf8 = text->text, .position = pen,
                        .size = text->size, .color = text->color, .layer = order.layer,
                        .z = order.z, .transform = world, .clip = clip});
   }
@@ -188,8 +209,20 @@ void registerSceneComponents(flecs::world& world) {
   world.component<ImageVisual>();
   world.component<ImageAssets>();
   world.observer<ImageVisual>("ResolveImageVisual").event(flecs::OnSet).each(resolveImage);
+  world.component<FontAssets>();
+  world.observer<TextVisual>("ResolveTextFont")
+      .event(flecs::OnSet)
+      .each([](flecs::entity entity, TextVisual& text) { resolveFont(entity, text.fontPath, text.font); });
+  world.observer<TextField>("ResolveTextFieldFont")
+      .event(flecs::OnSet)
+      .each([](flecs::entity entity, TextField& field) { resolveFont(entity, field.fontPath, field.font); });
   world.component<TextVisual>();
   world.component<Hidden>();
+}
+
+void registerFontAssets(flecs::world& world, IFontCache& cache,
+                        const std::filesystem::path& defaultFontPath) {
+  world.set<FontAssets>({&cache, defaultFontPath.empty() ? FontHandle{} : cache.load(defaultFontPath)});
 }
 
 void registerImageAssets(flecs::world& world, IImageCache& cache) {

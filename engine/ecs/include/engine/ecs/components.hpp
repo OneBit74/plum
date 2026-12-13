@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include "engine/assets/font_cache.hpp"
 #include "engine/assets/image_cache.hpp"
 #include "engine/render/box.hpp"
 #include "engine/render/image.hpp"
@@ -67,9 +68,13 @@ struct ImageVisual {
 }
 
 /// Text whose pen starts on the baseline at the entity's origin.
+/// The font: `fontPath` (loaded through the IFontCache registered with
+/// registerFontAssets() whenever the component is set), else `font` given directly, else
+/// the world's default font. The component holds a share of the font.
 struct TextVisual {
-  FontId font{};
-  std::string text;      // UTF-8
+  std::string fontPath{};
+  FontHandle font{};
+  std::string text{};    // UTF-8
   float size{16.0F};     // pixels per em
   glm::vec4 color{1.0F};  // straight alpha
 };

@@ -236,7 +236,7 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
   ENGINE_ZONE_SCOPED;
   world.each([&](flecs::entity entity, TextField& field, const LayoutRect& rect,
                  const WorldTransform2D& placement) {
-    field.fontData = renderer.font(field.font);
+    field.fontData = renderer.font(field.font.id());
     if (field.fontData == nullptr) {
       return;
     }

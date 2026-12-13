@@ -51,6 +51,8 @@ class DocsExamplesTest : public ::testing::Test {
     // "Setting up an application"
     engine::registerSceneComponents(world);
     engine::registerImageAssets(world, *assets->get<engine::IImageCache*>());
+    // Text without its own font uses the default font.
+    engine::registerFontAssets(world, *assets->get<engine::IFontCache*>(), "fonts/Inter-Regular.ttf");
     engine::registerInteractionComponents(world);
     engine::registerLayoutComponents(world);
     engine::registerFocusComponents(world);
@@ -103,11 +105,11 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
       .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row})
       .set<engine::LayoutItem>({});
   world.entity().child_of(row).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
-      .set<engine::TextVisual>({.font = font.id(), .text = "Volume"});
+      .set<engine::TextVisual>({.text = "Volume"});
   world.entity().child_of(row).set<engine::Transform2D>({})
       .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(1)});
   const flecs::entity value = world.entity().child_of(row).set<engine::Transform2D>({})
-      .set<engine::LayoutItem>({}).set<engine::TextVisual>({.font = font.id(), .text = "80 %"});
+      .set<engine::LayoutItem>({}).set<engine::TextVisual>({.text = "80 %"});
 
   // "A button"
   const flecs::entity parent = panel;
@@ -125,7 +127,7 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
       .child_of(button)
       .set<engine::Transform2D>({})
       .set<engine::LayoutItem>({})
-      .set<engine::TextVisual>({.font = font.id(), .text = "OK", .size = 16.0F});
+      .set<engine::TextVisual>({.text = "OK", .size = 16.0F});
   int clicks = 0;
   button.observe<engine::Click>([&](engine::Click&) { ++clicks; });
 
@@ -136,7 +138,7 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
           .set<engine::Transform2D>({})
           .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fit()})
           .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
-          .set<engine::TextField>({.font = font.id(), .size = 15.0F, .placeholder = "your name"});
+          .set<engine::TextField>({.size = 15.0F, .placeholder = "your name"});
   std::string submitted;
   name.observe<engine::TextSubmitted>([&submitted, name] {
     submitted = name.get<engine::TextField>().text();
@@ -153,8 +155,15 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
           .set<engine::ScrollContainer>({});
   for (int i = 0; i < 50; ++i) {
     world.entity().child_of(list).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
-        .set<engine::TextVisual>({.font = font.id(), .text = "Row " + std::to_string(i)});
+        .set<engine::TextVisual>({.text = "Row " + std::to_string(i)});
   }
+
+  // "Fonts in the scene"
+  world.entity().child_of(parent).set<engine::Transform2D>({}).set<engine::TextVisual>({.text = "Hi"});
+  const flecs::entity big = world.entity().child_of(parent).set<engine::Transform2D>({})
+      .set<engine::TextVisual>({.fontPath = "fonts/Inter-Regular.otf", .text = "Hi", .size = 24});
+  EXPECT_TRUE(big.get<engine::TextVisual>().font);
+  EXPECT_NE(big.get<engine::TextVisual>().font, value.get<engine::TextVisual>().font);
 
   // "An image by path"
   const flecs::entity icon = world.entity().child_of(root).set<engine::Transform2D>({.position = {100, 100}})

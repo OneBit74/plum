@@ -226,7 +226,7 @@ void updateBadgeColors(flecs::world& world) {
 // A small card built from entities: the card's children (header bar, title, badges and
 // their labels) follow it as it sways, because their transforms are relative to it.
 // The badges are Interactive: hover and click them.
-flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId font) {
+flecs::entity buildCard(flecs::world& world, flecs::entity root) {
   using engine::BoxVisual;
   using engine::TextVisual;
   using engine::Transform2D;
@@ -252,7 +252,7 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId 
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {-110.0F, 118.0F}})
-      .set<TextVisual>({.font = font, .text = "images/does-not-exist.png", .size = 15.0F,
+      .set<TextVisual>({.text = "images/does-not-exist.png", .size = 15.0F,
                         .color = {1.0F, 0.6F, 0.9F, 1.0F}})
       .set<engine::DrawOrder>({.layer = 2});
   world.entity()
@@ -263,7 +263,7 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId 
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {-135.0F, -63.0F}})
-      .set<TextVisual>({.font = font, .text = "ECS card", .size = 20.0F})
+      .set<TextVisual>({.text = "ECS card", .size = 20.0F})
       .set<engine::DrawOrder>({.layer = 2});
   for (int i = 0; i < 3; ++i) {
     const glm::vec4 color{0.25F + (0.25F * static_cast<float>(i)), 0.7F, 0.6F, 0.9F};
@@ -278,7 +278,7 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId 
         world.entity()
             .child_of(badge)
             .set<Transform2D>({.position = {-32.0F, 7.0F}})
-            .set<TextVisual>({.font = font, .text = "child " + std::to_string(i + 1), .size = 16.0F,
+            .set<TextVisual>({.text = "child " + std::to_string(i + 1), .size = 16.0F,
                               .color = {0.05F, 0.05F, 0.08F, 1.0F}})
             .set<engine::DrawOrder>({.layer = 2});
     badge.set<ClickCounter>({.label = label, .baseColor = color});
@@ -293,7 +293,7 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId 
 
 // A dialog-like panel built only from layout rules; no child has a hand-set position.
 // Clicking OK or Cancel lengthens its label, and the footer reflows around it.
-flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::FontId font) {
+flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   using engine::LayoutAlign;
   using engine::LayoutContainer;
   using engine::LayoutDirection;
@@ -309,7 +309,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::
   };
   auto label = [&](flecs::entity parent, const std::string& text, float size, glm::vec4 color) {
     return node(parent).set<LayoutItem>({}).set<TextVisual>(
-        {.font = font, .text = text, .size = size, .color = color});
+        {.text = text, .size = size, .color = color});
   };
   const glm::vec4 light{0.92F, 0.92F, 0.95F, 1.0F};
   const glm::vec4 dim{0.65F, 0.67F, 0.75F, 1.0F};
@@ -356,7 +356,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::
   // shows the submitted text in the status line below.
   // Created now (the fields' observers write to it), attached below them after the loop.
   const flecs::entity status = world.entity().set<LayoutItem>({}).set<TextVisual>(
-      {.font = font, .text = "Enter submits a field", .size = 13.0F, .color = dim});
+      {.text = "Enter submits a field", .size = 13.0F, .color = dim});
   for (const auto& [caption, hint] : {std::pair{"Name", "your name"},
                                       std::pair{"Note", "something longer than the field"}}) {
     const flecs::entity row = node(panel)
@@ -367,7 +367,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::
     const flecs::entity field = node(row)
                                     .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
                                     .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
-                                    .set<engine::TextField>({.font = font, .size = 15.0F,
+                                    .set<engine::TextField>({.size = 15.0F,
                                                              .placeholder = hint});
     const std::string name = caption;
     field.observe<engine::TextSubmitted>([field, status, name] {
@@ -385,7 +385,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::
       node(commentsRow)
           .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
           .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
-          .set<engine::TextField>({.font = font, .size = 15.0F,
+          .set<engine::TextField>({.size = 15.0F,
                                    .placeholder = "several lines (Ctrl+Enter submits)",
                                    .multiline = true, .rows = 4});
   comments.observe<engine::TextSubmitted>([comments, status] {
@@ -423,7 +423,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::
 
 // A scrolling list of 30 rows at the bottom left: wheel over it, or Tab through its rows
 // (focus scrolls them into view). Rows highlight on hover like the badges.
-flecs::entity buildScrollList(flecs::world& world, flecs::entity root, engine::FontId font) {
+flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
   using engine::LayoutAlign;
   using engine::LayoutContainer;
   using engine::LayoutDirection;
@@ -442,7 +442,7 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root, engine::F
           .set<LayoutItem>({SizeRule::fixed(190), SizeRule::fit()})
           .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 0.97F}});
   node(frame).set<LayoutItem>({}).set<engine::TextVisual>(
-      {.font = font, .text = "Scroll list (wheel / Tab)", .size = 13.0F,
+      {.text = "Scroll list (wheel / Tab)", .size = 13.0F,
        .color = {0.65F, 0.67F, 0.75F, 1.0F}});
   const flecs::entity list = node(frame)
                                  .set<LayoutContainer>({.direction = LayoutDirection::Column,
@@ -461,7 +461,7 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root, engine::F
                                   .add<engine::Interactive>()
                                   .add<engine::Focusable>();
     const flecs::entity text = node(row).set<LayoutItem>({}).set<engine::TextVisual>(
-        {.font = font, .text = "Row " + std::to_string(i), .size = 14.0F,
+        {.text = "Row " + std::to_string(i), .size = 14.0F,
          .color = {0.92F, 0.92F, 0.95F, 1.0F}});
     row.set<ClickCounter>({.label = text, .baseColor = color});
   }
@@ -518,6 +518,8 @@ int main() {
     flecs::world world;
     engine::registerSceneComponents(world);
     engine::registerImageAssets(world, *images);
+    // Text in the scene without a font of its own uses this one.
+    engine::registerFontAssets(world, *injector.get<engine::IFontCache*>(), "fonts/Inter-Regular.ttf");
     engine::registerInteractionComponents(world);
     engine::PointerInteraction interaction;
     const flecs::entity root = world.entity("scene").set<engine::Transform2D>({});
@@ -527,9 +529,9 @@ int main() {
     engine::FocusManager focus;
     engine::registerScrollComponents(world);
     engine::ScrollInteraction scrolling;
-    const flecs::entity card = buildCard(world, root, font);
-    const flecs::entity panel = buildLayoutPanel(world, root, font);
-    const flecs::entity scrollList = buildScrollList(world, root, font);
+    const flecs::entity card = buildCard(world, root);
+    const flecs::entity panel = buildLayoutPanel(world, root);
+    const flecs::entity scrollList = buildScrollList(world, root);
 
     const bool showAtlas = debugAtlasEnabled();
     const auto start = std::chrono::steady_clock::now();

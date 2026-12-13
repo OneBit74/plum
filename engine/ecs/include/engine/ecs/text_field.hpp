@@ -7,6 +7,7 @@
 #include <flecs.h>
 #include <glm/glm.hpp>
 
+#include "engine/assets/font_cache.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/platform/clipboard.hpp"
 #include "engine/platform/window.hpp"
@@ -31,7 +32,8 @@ namespace engine {
 /// Multi-line fields wrap at their inner width (at spaces; overlong words are split) and
 /// scroll vertically; single-line fields scroll horizontally.
 struct TextField {
-  FontId font{};
+  std::string fontPath{};  // like TextVisual: path, else `font`, else the default font
+  FontHandle font{};
   float size{16.0F};  // pixels per em
   std::string placeholder{};
   bool multiline{false};
