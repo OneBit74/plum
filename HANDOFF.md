@@ -91,7 +91,7 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 4. **Images:** textured quads next to boxes and text (owner, 2026-12-13). *Implemented 2026-12-13; see "Images notes" below.*
 5. **UI building blocks**, proposed 2026-12-13 and agreed by the owner, in this order:
    1. *Layout:* text measurement, plus automatic sizing and placement (rows, columns, padding, alignment), so UI is no longer positioned by hand. *First version implemented 2026-12-13; see "Layout notes" below.*
-   2. *Keyboard input and focus:* key and character events from GLFW, a focused entity, the basis for text fields.
+   2. *Keyboard input and focus:* key and character events from GLFW, a focused entity, the basis for text fields. *Implemented 2026-12-13; see "Keyboard and focus notes" below.*
    3. *Scrolling and clipping:* containers whose content is larger than they are (scissor or stencil per container).
    Smaller follow-ups: hit areas for text, event-based pointer input (no missed sub-frame clicks), HarfBuzz shaping and kerning.
 6. **Platform expansion:** macOS (needs Objective-C++ for the NSWindow handle), native Wayland (needs a `wl_egl_window` for bgfx), Windows, ARM, Emscripten/WebGL2. Add native CI runners for Mac and Windows; nix handles Linux. Tracy likely needs to be compiled out on the web.
@@ -116,6 +116,15 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 - Sandbox: the ECS card's badges highlight on hover, darken while pressed, and count clicks.
 - Not yet: hit areas for text, keyboard focus, layout (sizes from content), text measurement/alignment in the ECS.
 - Running the sandbox from the Claude Code session blocks in GLFW's `waitForVisibilityNotify` even when it runs fine for the owner; verification there relies on the GPU tests (hidden window).
+
+### Keyboard and focus notes
+
+- Platform (`platform/input.hpp`): `IWindow::inputEvents()` returns the `InputEvent`s (`KeyEvent{Key, KeyAction press/repeat/release, KeyModifiers}` or `TextEvent{codepoint}`) collected by GLFW key/char callbacks during the last `pollEvents()`. `Key` is engine-owned (mapping in `platform/src/glfw_keys.cpp`, tested). Text entry must use `TextEvent` (layout and dead keys applied), never key codes.
+- ECS (`ecs/focus.hpp`): `Focusable` tag; `FocusManager::update(root, events, &pointerInteraction)` maintains the `Focused` tag. Tab / Shift+Tab cycle visible focusables in scene order (wrapping); a press on a focusable focuses it, a press elsewhere clears focus; deleted or hidden entities lose focus. Emits flecs events on entities: `FocusGained`, `FocusLost`, `KeyInput{KeyEvent}` (Tab is consumed), `TextInput{codepoint}`. Enter/Space presses on a focused `Interactive` entity emit `Click` (keyboard activation) unless it has `AcceptsText`.
+- `PointerInteraction` now exposes `pressedThisFrame()`/`pressTarget()` for focus-on-click.
+- `appendUtf8` / `popBackUtf8` (text module) for editing UTF-8 strings.
+- Sandbox: panel buttons and the close button are focusable (accent focus ring, Enter/Space click them); a "Name" field accepts typing with a blinking caret and Backspace.
+- Not yet: a real text field component (caret movement, selection, clipboard, IME composition), events bubbling to ancestors / a handled flag, keyboard shortcuts outside focus, Escape to clear focus, event-based pointer input.
 
 ### Layout notes
 

@@ -1,8 +1,11 @@
 #pragma once
 
+#include <span>
 #include <string>
 
 #include <glm/glm.hpp>
+
+#include "engine/platform/input.hpp"
 
 namespace engine {
 
@@ -36,7 +39,10 @@ class IWindow {
  public:
   virtual ~IWindow() = default;
 
+  /// Processes window-system events. Replaces the input events of the previous call.
   virtual void pollEvents() = 0;
+  /// Key and text events received by the last pollEvents(), in order.
+  [[nodiscard]] virtual std::span<const InputEvent> inputEvents() const = 0;
   [[nodiscard]] virtual bool shouldClose() const = 0;
   [[nodiscard]] virtual FramebufferSize framebufferSize() const = 0;
   [[nodiscard]] virtual PointerState pointer() const = 0;

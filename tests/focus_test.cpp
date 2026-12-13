@@ -1,0 +1,177 @@
+#include <gtest/gtest.h>
+
+#include <GLFW/glfw3.h>
+
+#include <string>
+#include <vector>
+
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/focus.hpp"
+#include "engine/ecs/scene.hpp"
+#include "glfw_keys.hpp"
+
+namespace {
+
+using engine::BoxVisual;
+using engine::Focusable;
+using engine::Focused;
+using engine::InputEvent;
+using engine::Key;
+using engine::KeyAction;
+using engine::KeyEvent;
+using engine::TextEvent;
+using engine::Transform2D;
+
+KeyEvent press(Key key, bool shift = false) {
+  return {key, KeyAction::Press, {.shift = shift}};
+}
+
+class FocusTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    engine::registerSceneComponents(world);
+    engine::registerInteractionComponents(world);
+    engine::registerFocusComponents(world);
+    root = world.entity().set<Transform2D>({});
+  }
+
+  flecs::entity field(glm::vec2 center, flecs::entity parent = {}) {
+    return world.entity()
+        .child_of(parent.is_valid() ? parent : root)
+        .set<Transform2D>({.position = center})
+        .set<BoxVisual>({.size = {40, 20}})
+        .add<engine::Interactive>()
+        .add<Focusable>();
+  }
+
+  void frame(std::vector<InputEvent> events, bool pressed = false, glm::vec2 at = {}) {
+    engine::updateWorldTransforms(root);
+    pointer.update(root, {.position = at, .primaryDown = pressed, .inside = true});
+    focus.update(root, events, &pointer);
+    if (pressed) {  // release, so the next press is a new one
+      pointer.update(root, {.position = at, .primaryDown = false, .inside = true});
+    }
+  }
+
+  flecs::world world;
+  flecs::entity root;
+  engine::PointerInteraction pointer;
+  engine::FocusManager focus;
+};
+
+TEST_F(FocusTest, TabCyclesThroughFocusablesInSceneOrderAndWraps) {
+  const flecs::entity a = field({50, 50});
+  world.entity().child_of(root).set<Transform2D>({}).set<BoxVisual>({.size = {5, 5}});  // not focusable
+  const flecs::entity b = field({150, 50});
+  const flecs::entity c = field({250, 50});
+
+  frame({press(Key::Tab)});
+  EXPECT_EQ(focus.focused(), a);
+  EXPECT_TRUE(a.has<Focused>());
+  frame({press(Key::Tab), press(Key::Tab)});
+  EXPECT_EQ(focus.focused(), c);
+  EXPECT_FALSE(a.has<Focused>());
+  frame({press(Key::Tab)});
+  EXPECT_EQ(focus.focused(), a);  // wrapped
+  frame({press(Key::Tab, /*shift=*/true)});
+  EXPECT_EQ(focus.focused(), c);  // backwards, wrapped
+  frame({press(Key::Tab, true)});
+  EXPECT_EQ(focus.focused(), b);
+}
+
+TEST_F(FocusTest, TabSkipsHiddenSubtrees) {
+  const flecs::entity group = world.entity().child_of(root).set<Transform2D>({}).add<engine::Hidden>();
+  field({50, 50}, group);
+  const flecs::entity visible = field({150, 50});
+  frame({press(Key::Tab)});
+  EXPECT_EQ(focus.focused(), visible);
+}
+
+TEST_F(FocusTest, ClickingFocusesAndClickingElsewhereClears) {
+  const flecs::entity a = field({50, 50});
+  frame({}, /*pressed=*/true, {50, 50});
+  EXPECT_EQ(focus.focused(), a);
+  frame({}, true, {400, 400});  // empty space
+  EXPECT_FALSE(focus.focused().is_valid());
+  EXPECT_FALSE(a.has<Focused>());
+}
+
+TEST_F(FocusTest, KeysAndTextGoOnlyToTheFocusedEntity) {
+  const flecs::entity a = field({50, 50});
+  const flecs::entity b = field({150, 50});
+  std::u32string typedA;
+  std::u32string typedB;
+  std::vector<Key> keysA;
+  a.observe<engine::TextInput>([&](engine::TextInput& t) { typedA += t.codepoint; });
+  b.observe<engine::TextInput>([&](engine::TextInput& t) { typedB += t.codepoint; });
+  a.observe<engine::KeyInput>([&](engine::KeyInput& k) { keysA.push_back(k.event.key); });
+
+  frame({TextEvent{U'x'}});  // nothing focused: dropped
+  frame({press(Key::Tab), TextEvent{U'h'}, TextEvent{U'é'}, press(Key::Left)});
+  EXPECT_EQ(typedA, U"hé");
+  EXPECT_TRUE(typedB.empty());
+  EXPECT_EQ(keysA, std::vector<Key>{Key::Left});  // Tab is used for navigation
+}
+
+TEST_F(FocusTest, EnterAndSpaceActivateFocusedButtons) {
+  const flecs::entity button = field({50, 50});
+  int clicks = 0;
+  button.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  frame({press(Key::Tab), press(Key::Enter), press(Key::Space),
+         KeyEvent{Key::Enter, KeyAction::Repeat, {}}});
+  EXPECT_EQ(clicks, 2);  // repeats do not activate
+}
+
+TEST_F(FocusTest, TextEntitiesReceiveEnterAndSpaceAsInput) {
+  const flecs::entity input = field({50, 50}).add<engine::AcceptsText>();
+  int clicks = 0;
+  std::vector<Key> keys;
+  input.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  input.observe<engine::KeyInput>([&](engine::KeyInput& k) { keys.push_back(k.event.key); });
+  frame({press(Key::Tab), press(Key::Enter), press(Key::Space)});
+  EXPECT_EQ(clicks, 0);
+  EXPECT_EQ(keys, (std::vector<Key>{Key::Enter, Key::Space}));
+}
+
+TEST_F(FocusTest, FocusChangesEmitLostAndGained) {
+  const flecs::entity a = field({50, 50});
+  const flecs::entity b = field({150, 50});
+  std::vector<std::string> log;
+  a.observe<engine::FocusGained>([&] { log.push_back("a+"); });
+  a.observe<engine::FocusLost>([&] { log.push_back("a-"); });
+  b.observe<engine::FocusGained>([&] { log.push_back("b+"); });
+  frame({press(Key::Tab), press(Key::Tab)});
+  EXPECT_EQ(log, (std::vector<std::string>{"a+", "a-", "b+"}));
+}
+
+TEST_F(FocusTest, DropsFocusWhenTheEntityIsDeletedOrHidden) {
+  const flecs::entity a = field({50, 50});
+  const flecs::entity b = field({150, 50});
+  frame({press(Key::Tab)});
+  a.destruct();
+  frame({TextEvent{U'x'}});
+  EXPECT_FALSE(focus.focused().is_valid());
+
+  focus.focus(b);
+  b.add<engine::Hidden>();
+  frame({});
+  EXPECT_FALSE(focus.focused().is_valid());
+  EXPECT_FALSE(b.has<Focused>());
+}
+
+TEST(GlfwKeysTest, MapsKeysAndModifiers) {
+  using engine::detail::keyFromGlfw;
+  EXPECT_EQ(keyFromGlfw(GLFW_KEY_A), Key::A);
+  EXPECT_EQ(keyFromGlfw(GLFW_KEY_Z), Key::Z);
+  EXPECT_EQ(keyFromGlfw(GLFW_KEY_7), Key::Num7);
+  EXPECT_EQ(keyFromGlfw(GLFW_KEY_F12), Key::F12);
+  EXPECT_EQ(keyFromGlfw(GLFW_KEY_KP_ENTER), Key::Enter);
+  EXPECT_EQ(keyFromGlfw(GLFW_KEY_BACKSPACE), Key::Backspace);
+  EXPECT_EQ(keyFromGlfw(GLFW_KEY_WORLD_1), Key::Unknown);
+  const engine::KeyModifiers mods = engine::detail::modifiersFromGlfw(GLFW_MOD_SHIFT | GLFW_MOD_CONTROL);
+  EXPECT_TRUE(mods.shift);
+  EXPECT_TRUE(mods.control);
+  EXPECT_FALSE(mods.alt);
+}
+
+}  // namespace

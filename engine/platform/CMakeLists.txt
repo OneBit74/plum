@@ -4,6 +4,6 @@ target_include_directories(engine_platform_api INTERFACE ${CMAKE_CURRENT_SOURCE_
 target_link_libraries(engine_platform_api INTERFACE engine_core)  # engine_core brings glm
 
 # GLFW implementation of IWindow.
-add_library(engine_platform STATIC src/glfw_window.cpp src/glfw_native.cpp)
+add_library(engine_platform STATIC src/glfw_window.cpp src/glfw_native.cpp src/glfw_keys.cpp)
 target_link_libraries(engine_platform PUBLIC engine_platform_api PRIVATE glfw)
 engine_target_defaults(engine_platform)

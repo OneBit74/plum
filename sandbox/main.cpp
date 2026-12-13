@@ -16,6 +16,7 @@
 #include "engine/app/application.hpp"
 #include "engine/assets/image_cache.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
@@ -23,6 +24,7 @@
 #include "engine/platform/window_component.hpp"
 #include "engine/render/renderer_component.hpp"
 #include "engine/text/slug_font_data.hpp"
+#include "engine/text/utf8.hpp"
 
 namespace {
 
@@ -178,6 +180,51 @@ struct ClickCounter {
   glm::vec4 baseColor{1.0F};
 };
 
+// Sandbox-only: the text typed into the demo field and the entity that shows it.
+struct DemoTextField {
+  std::string text{};
+  flecs::entity label{};
+};
+
+// Shows the field's text, a placeholder when empty, and a blinking caret when focused.
+void updateTextFields(flecs::world& world, float seconds) {
+  world.each([seconds](flecs::entity field, const DemoTextField& state) {
+    engine::TextVisual& shown = state.label.ensure<engine::TextVisual>();
+    const bool focused = field.has<engine::Focused>();
+    const bool caretOn = focused && std::fmod(seconds, 1.0F) < 0.55F;
+    if (state.text.empty() && !focused) {
+      shown.text = "type here";
+      shown.color = {0.45F, 0.47F, 0.55F, 1.0F};
+    } else {
+      shown.text = state.text + (caretOn ? "|" : " ");
+      shown.color = {0.92F, 0.92F, 0.95F, 1.0F};
+    }
+  });
+}
+
+// A 2 px accent ring just outside every focused laid-out entity.
+void drawFocusRings(flecs::world& world, engine::IRenderer& renderer) {
+  world.each([&](flecs::entity e, const engine::LayoutRect& rect, const engine::WorldTransform2D& placement) {
+    if (!e.has<engine::Focused>()) {
+      return;
+    }
+    const engine::DrawOrder order = e.has<engine::DrawOrder>() ? e.get<engine::DrawOrder>() : engine::DrawOrder{};
+    constexpr float kWidth = 2.0F;
+    constexpr float kGap = 2.0F;
+    const glm::vec2 lo{-kGap - kWidth};
+    const glm::vec2 hi = rect.size + glm::vec2{kGap + kWidth};
+    const glm::vec4 color{0.55F, 0.75F, 1.0F, 1.0F};
+    auto edge = [&](glm::vec2 a, glm::vec2 b) {
+      renderer.drawBox({.center = (a + b) * 0.5F, .size = glm::abs(b - a), .color = color,
+                        .layer = order.layer, .z = order.z + 100.0F, .transform = placement.matrix});
+    };
+    edge(lo, {hi.x, lo.y + kWidth});
+    edge({lo.x, hi.y - kWidth}, hi);
+    edge(lo, {lo.x + kWidth, hi.y});
+    edge({hi.x - kWidth, lo.y}, hi);
+  });
+}
+
 // Hover lightens a badge, pressing darkens it.
 void updateBadgeColors(flecs::world& world) {
   world.each([](flecs::entity badge, const ClickCounter& counter, engine::BoxVisual& box) {
@@ -303,6 +350,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::
       .set<LayoutItem>({SizeRule::fixed(22), SizeRule::fixed(22)})
       .set<engine::BoxVisual>({.color = {0.8F, 0.3F, 0.35F, 1.0F}})
       .add<engine::Interactive>()
+      .add<engine::Focusable>()
       .set<ClickCounter>({.baseColor = {0.8F, 0.3F, 0.35F, 1.0F}});
 
   // Rows: name on the left, value pushed to the right by a growing spacer.
@@ -319,6 +367,32 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::
     label(row, value, 15.0F, light);
   }
 
+  // A minimal text field: click it or Tab to it, type, Backspace deletes. (A real text
+  // field with caret movement and selection is still to come.)
+  const flecs::entity nameRow = node(panel)
+                                    .set<LayoutContainer>({.direction = LayoutDirection::Row,
+                                                           .gap = 10, .align = LayoutAlign::Center})
+                                    .set<LayoutItem>({});
+  label(nameRow, "Name", 15.0F, dim);
+  const flecs::entity field = node(nameRow)
+                                  .set<LayoutContainer>({.direction = LayoutDirection::Row,
+                                                         .padding = {8, 5, 8, 5}})
+                                  .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+                                  .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
+                                  .add<engine::Interactive>()
+                                  .add<engine::Focusable>()
+                                  .add<engine::AcceptsText>();
+  const flecs::entity fieldText = label(field, "", 15.0F, light);
+  field.set<DemoTextField>({.label = fieldText});
+  field.observe<engine::TextInput>([field](engine::TextInput& input) {
+    engine::appendUtf8(field.ensure<DemoTextField>().text, input.codepoint);
+  });
+  field.observe<engine::KeyInput>([field](engine::KeyInput& input) {
+    if (input.event.key == engine::Key::Backspace && input.event.action != engine::KeyAction::Release) {
+      engine::popBackUtf8(field.ensure<DemoTextField>().text);
+    }
+  });
+
   // Footer: buttons at the end; each counts its clicks in its label.
   const flecs::entity footer = node(panel)
                                    .set<LayoutContainer>({.direction = LayoutDirection::Row,
@@ -331,7 +405,8 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::
                                                             .padding = {14, 6, 14, 6}})
                                      .set<LayoutItem>({})
                                      .set<engine::BoxVisual>({.color = color})
-                                     .add<engine::Interactive>();
+                                     .add<engine::Interactive>()
+                                     .add<engine::Focusable>();
     const flecs::entity caption = label(button, text, 16.0F, light);
     button.set<ClickCounter>({.label = caption, .baseColor = color});
     const std::string base = text;
@@ -395,6 +470,8 @@ int main() {
     engine::PointerInteraction interaction;
     const flecs::entity root = world.entity("scene").set<engine::Transform2D>({});
     engine::registerLayoutComponents(world);
+    engine::registerFocusComponents(world);
+    engine::FocusManager focus;
     const flecs::entity card = buildCard(world, root, font);
     const flecs::entity panel = buildLayoutPanel(world, root, font);
 
@@ -415,8 +492,11 @@ int main() {
       engine::updateLayout(panel, glm::vec2{0.0F}, target);
       engine::updateWorldTransforms(root);
       interaction.update(root, window->pointer());
+      focus.update(root, window->inputEvents(), &interaction);
+      updateTextFields(world, seconds);
       updateBadgeColors(world);
       engine::submitDrawables(root, target);
+      drawFocusRings(world, target);
     });
   } catch (const std::exception& error) {
     std::fprintf(stderr, "fatal: %s\n", error.what());

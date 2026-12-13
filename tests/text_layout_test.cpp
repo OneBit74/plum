@@ -20,6 +20,32 @@ TEST(Utf8Test, ReplacesMalformedInput) {
   EXPECT_EQ(engine::decodeUtf8("\xF4\x90\x80\x80"), U"�");    // past U+10FFFF
 }
 
+TEST(Utf8Test, EncodesAndRoundTrips) {
+  std::string text;
+  for (const char32_t c : U"A\u00E9\u20AC\U0001F600") {
+    if (c != 0) {
+      engine::appendUtf8(text, c);
+    }
+  }
+  EXPECT_EQ(text, "A\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80");
+  EXPECT_EQ(engine::decodeUtf8(text), U"A\u00E9\u20AC\U0001F600");
+
+  std::string bad;
+  engine::appendUtf8(bad, 0xD800);
+  EXPECT_EQ(engine::decodeUtf8(bad), U"\uFFFD");
+}
+
+TEST(Utf8Test, PopBackRemovesWholeCodePoints) {
+  std::string text = "a\xC3\xA9\xF0\x9F\x98\x80";
+  engine::popBackUtf8(text);
+  EXPECT_EQ(text, "a\xC3\xA9");
+  engine::popBackUtf8(text);
+  EXPECT_EQ(text, "a");
+  engine::popBackUtf8(text);
+  engine::popBackUtf8(text);  // empty: no-op
+  EXPECT_EQ(text, "");
+}
+
 class TextLayoutTest : public ::testing::Test {
  protected:
   void SetUp() override {

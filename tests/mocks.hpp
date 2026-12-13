@@ -10,6 +10,7 @@ namespace engine::testing_support {
 class MockWindow : public IWindow {
  public:
   MOCK_METHOD(void, pollEvents, (), (override));
+  MOCK_METHOD(std::span<const InputEvent>, inputEvents, (), (const, override));
   MOCK_METHOD(bool, shouldClose, (), (const, override));
   MOCK_METHOD(FramebufferSize, framebufferSize, (), (const, override));
   MOCK_METHOD(PointerState, pointer, (), (const, override));

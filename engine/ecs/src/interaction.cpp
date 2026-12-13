@@ -113,6 +113,8 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
 
   const bool pressedNow = pointer.primaryDown && !wasDown_;
   const bool releasedNow = !pointer.primaryDown && wasDown_;
+  pressedThisFrame_ = pressedNow && pointer.inside;
+  pressTarget_ = pressedThisFrame_ ? target : flecs::entity{};
   if (pressedNow && alive(target)) {
     pressed_ = target;
     pressed_.add<Pressed>();

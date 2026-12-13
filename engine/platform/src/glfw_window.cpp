@@ -1,9 +1,11 @@
 #include <cstdio>
 #include <stdexcept>
+#include <vector>
 
 #include <GLFW/glfw3.h>
 
 #include "engine/platform/window_component.hpp"
+#include "glfw_keys.hpp"
 #include "glfw_native.hpp"
 
 namespace engine {
@@ -32,6 +34,20 @@ class GlfwWindow final : public IWindow {
       glfwTerminate();
       throw std::runtime_error("glfwCreateWindow failed");
     }
+    // Input arrives through callbacks during glfwPollEvents(); keep it until the next poll.
+    glfwSetWindowUserPointer(window_, this);
+    glfwSetKeyCallback(window_, [](GLFWwindow* window, int key, int, int action, int mods) {
+      auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
+      const KeyAction keyAction = action == GLFW_PRESS    ? KeyAction::Press
+                                  : action == GLFW_REPEAT ? KeyAction::Repeat
+                                                          : KeyAction::Release;
+      self->events_.emplace_back(
+          KeyEvent{detail::keyFromGlfw(key), keyAction, detail::modifiersFromGlfw(mods)});
+    });
+    glfwSetCharCallback(window_, [](GLFWwindow* window, unsigned int codepoint) {
+      auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
+      self->events_.emplace_back(TextEvent{static_cast<char32_t>(codepoint)});
+    });
   }
 
   GlfwWindow(const GlfwWindow&) = delete;
@@ -42,7 +58,12 @@ class GlfwWindow final : public IWindow {
     glfwTerminate();
   }
 
-  void pollEvents() override { glfwPollEvents(); }
+  void pollEvents() override {
+    events_.clear();
+    glfwPollEvents();
+  }
+
+  [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return events_; }
 
   [[nodiscard]] bool shouldClose() const override { return glfwWindowShouldClose(window_) != 0; }
 
@@ -79,6 +100,7 @@ class GlfwWindow final : public IWindow {
 
  private:
   GLFWwindow* window_{nullptr};
+  std::vector<InputEvent> events_;
 };
 
 }  // namespace

@@ -54,4 +54,36 @@ std::u32string decodeUtf8(std::string_view text) {
   return out;
 }
 
+void appendUtf8(std::string& out, char32_t codepoint) {
+  if ((codepoint >= 0xD800 && codepoint <= 0xDFFF) || codepoint > 0x10FFFF) {
+    codepoint = U'\uFFFD';
+  }
+  auto byte = [&](std::uint32_t value) { out.push_back(static_cast<char>(value)); };
+  if (codepoint < 0x80) {
+    byte(codepoint);
+  } else if (codepoint < 0x800) {
+    byte(0xC0U | (codepoint >> 6U));
+    byte(0x80U | (codepoint & 0x3FU));
+  } else if (codepoint < 0x10000) {
+    byte(0xE0U | (codepoint >> 12U));
+    byte(0x80U | ((codepoint >> 6U) & 0x3FU));
+    byte(0x80U | (codepoint & 0x3FU));
+  } else {
+    byte(0xF0U | (codepoint >> 18U));
+    byte(0x80U | ((codepoint >> 12U) & 0x3FU));
+    byte(0x80U | ((codepoint >> 6U) & 0x3FU));
+    byte(0x80U | (codepoint & 0x3FU));
+  }
+}
+
+void popBackUtf8(std::string& text) {
+  // Drop continuation bytes (10xxxxxx), then the lead byte.
+  while (!text.empty() && (static_cast<std::uint8_t>(text.back()) & 0xC0U) == 0x80U) {
+    text.pop_back();
+  }
+  if (!text.empty()) {
+    text.pop_back();
+  }
+}
+
 }  // namespace engine

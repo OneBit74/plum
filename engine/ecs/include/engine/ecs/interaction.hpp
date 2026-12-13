@@ -38,9 +38,15 @@ class PointerInteraction {
   void update(flecs::entity root, const PointerState& pointer);
 
   [[nodiscard]] flecs::entity hovered() const { return hovered_; }
+  /// Whether the primary button went down in the last update(), and on what (an invalid
+  /// entity when it went down over nothing interactive).
+  [[nodiscard]] bool pressedThisFrame() const { return pressedThisFrame_; }
+  [[nodiscard]] flecs::entity pressTarget() const { return pressTarget_; }
 
  private:
   flecs::entity hovered_;
+  flecs::entity pressTarget_;
+  bool pressedThisFrame_{false};
   flecs::entity pressed_;
   bool wasDown_{false};
 };
