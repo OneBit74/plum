@@ -221,13 +221,23 @@ One entity may have a box, an image and text at once; they draw in that order.
 | Component | Kind | Effect |
 |---|---|---|
 | `LayoutContainer{direction, padding, gap, align, justify}` | data | Arranges its children that have a `LayoutItem`, in creation order. `direction`: `Row`/`Column`. `padding`: left, top, right, bottom. `align` (across): `Start`, `Center`, `End`, `Stretch`. `justify` (along, when nothing grows): `Start`, `Center`, `End`, `SpaceBetween`. |
-| `LayoutItem{width, height}` | data | Takes part in the parent's layout. Each axis: `SizeRule::fit()` (content size), `fixed(px)`, `grow(weight)` (content + share of the leftover; across the direction it fills). |
-| `LayoutRect{size}` | written by `updateLayout` | The entity's rectangle; its top-left corner is the entity's origin. A box or image then fills it (their own size and pivot are ignored), text starts at the first baseline, and the whole rect is the hit area. |
+| `LayoutItem{width, height, minSize, maxSize, shrink}` | data | Takes part in the parent's layout. Each axis: `SizeRule::fit()` (content size), `fixed(px)`, `grow(weight)` (content + share of the leftover; across the direction it fills). `minSize`/`maxSize` per axis (negative min = automatic, see below); `shrink` = weight for giving up space (0: never below the fit size). |
+| `LayoutRect{size, contentMin}` | written by `updateLayout` | The entity's rectangle; its top-left corner is the entity's origin. A box or image then fills it (their own size and pivot are ignored), text starts at the first baseline, and the whole rect is the hit area. `contentMin`: the smallest size its content can take (for resize handles). |
 
 Content sizes for `fit`: text = measured text; image = `ImageVisual::size`; container =
-children + gaps + padding; text field = placeholder width and `rows` lines (never its
-content). Items never shrink below their content size (no flex-shrink yet). Positions are
-rounded to whole pixels. `updateLayout(root, available, renderer)` needs a `LayoutContainer`
+children + gaps + padding; text field = placeholder width (multi-line: at most 12 em) and
+`rows` lines (never its content). Sizes are then clamped to `minSize`..`maxSize`.
+
+When the items of a container need more room than it has, they **shrink** along its
+direction in proportion to `shrink` × size, each down to its minimum (the others give up
+more); across the direction, an item wider than the container is narrowed to it, down to
+its minimum. Growing stops at `maxSize` and the rest goes to the other growing items.
+Automatic minimums: text and images keep their size (labels never squash), text fields go
+down to one em plus padding (their text scrolls), containers need their items' minimums
+plus gaps and padding (only padding along an axis they scroll), boxes 0, and `fixed`
+sizes do not shrink unless you give them a `minSize`. Shrinking propagates: a narrowed
+container lays its own items out in the smaller space. Positions are rounded to whole
+(physical) pixels. `updateLayout(root, available, renderer)` needs a `LayoutContainer`
 on `root`; without a `LayoutItem` the root is exactly `available`.
 
 ### Pointer interaction (`ecs/interaction.hpp`)
@@ -483,7 +493,8 @@ Paths are relative to `AssetConfig::root`.
   `FontHandle`.
 - **Laid-out entities ignore their visual's size and pivot**; set sizes through
   `LayoutItem`. Text fields are sized by placeholder and `rows`, not by their text.
-- **Content does not shrink.** A row whose items are wider than the row overflows.
+- **What cannot shrink overflows.** Text and images keep their size, and `fixed` sizes
+  need a `minSize` to shrink; if the minimums do not fit, the row overflows.
 - **Scroll containers need a fixed or grow size**; with `fit` they just grow.
 - **Scroll containers have two extra children** (`ScrollbarTrack`); code that walks
   children should skip them.

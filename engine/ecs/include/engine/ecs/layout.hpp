@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -24,9 +25,20 @@ struct SizeRule {
 };
 
 /// Makes an entity take part in its parent's layout.
+///
+/// When a container's items need more room than it has, they shrink along its direction
+/// in proportion to `shrink` x their size, never below their minimum; across the direction
+/// an item wider than the container is narrowed to it (down to its minimum). Fixed sizes
+/// never shrink. Growing stops at `maxSize`; the rest goes to the other growing items.
 struct LayoutItem {
   SizeRule width{};
   SizeRule height{};
+  /// Smallest size per axis. Negative (default) = automatic: text and images keep their
+  /// content size; text fields one em plus padding wide and their fit height; containers
+  /// what their items' minimums need (only padding along an axis they scroll); boxes 0.
+  glm::vec2 minSize{-1.0F};
+  glm::vec2 maxSize{std::numeric_limits<float>::infinity()};
+  float shrink{1.0F};  // weight for giving up space; 0 = never shrink below the fit size
 };
 
 enum class LayoutDirection : std::uint8_t { Row, Column };
@@ -50,6 +62,9 @@ struct LayoutContainer {
 /// BoxVisual/ImageVisual size and pivot) and start their text at the first baseline.
 struct LayoutRect {
   glm::vec2 size{0.0F};
+  /// The smallest size the content can take (the automatic minimum, see
+  /// LayoutItem::minSize), whatever the item's own rules say; e.g. to stop a resize handle.
+  glm::vec2 contentMin{0.0F};
 };
 
 void registerLayoutComponents(flecs::world& world);

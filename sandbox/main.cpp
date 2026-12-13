@@ -184,6 +184,27 @@ struct ClickCounter {
   glm::vec4 baseColor{1.0F};
 };
 
+// A slider knob: `value` (0..1) along its parent track, whose width layout may change.
+struct Slider {
+  float value{0.5F};
+};
+
+// After layout: put each knob at its value along its track's current width, and limit
+// its drag to the track (skipped while dragged: then the drag places it).
+void placeSliderKnobs(flecs::world& world) {
+  world.each([](flecs::entity knob, Slider& slider, engine::Transform2D& transform,
+                engine::Draggable& draggable) {
+    const engine::LayoutRect* track = knob.parent().try_get<engine::LayoutRect>();
+    if (track == nullptr) {
+      return;
+    }
+    draggable.max.x = track->size.x;
+    if (!knob.has<engine::Dragging>()) {
+      transform.position.x = slider.value * track->size.x;
+    }
+  });
+}
+
 // A 2 px accent ring just outside every focused laid-out entity, clipped like the entity
 // itself (inside a scroll list it must not leave the list).
 void drawFocusRings(flecs::world& world, engine::IRenderer& renderer) {
@@ -408,7 +429,9 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
                                   .set<LayoutItem>({});
     label(row, "Volume", 16.0F, light);
     const flecs::entity track = node(row)
-                                    .set<LayoutItem>({SizeRule::fixed(kTrack), SizeRule::fixed(6)})
+                                    .set<LayoutItem>({.width = SizeRule::fixed(kTrack),
+                                                      .height = SizeRule::fixed(6),
+                                                      .minSize = {60.0F, -1.0F}})  // may shrink to 60
                                     .set<engine::BoxVisual>({.color = {0.25F, 0.27F, 0.34F, 1.0F}});
     const flecs::entity value = label(row, "50 %", 16.0F, dim);
     const flecs::entity knob =
@@ -416,10 +439,13 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
             .set<engine::Transform2D>({.position = {kTrack * 0.5F, 3.0F}})
             .set<engine::BoxVisual>({.size = {14, 14}, .color = {0.36F, 0.42F, 0.95F, 1.0F}})
             .set<engine::Draggable>({.vertical = false, .min = {0.0F, 3.0F}, .max = {kTrack, 3.0F},
-                                     .threshold = 0.0F});
-    knob.observe<engine::DragMove>([value, kTrack](engine::DragMove& move) {
-      const int percent = static_cast<int>(std::lround(100.0F * move.position.x / kTrack));
-      value.ensure<TextVisual>().text = std::to_string(percent) + " %";
+                                     .threshold = 0.0F})
+            .set<Slider>({});
+    knob.observe<engine::DragMove>([knob, track, value](engine::DragMove& move) {
+      const float width = std::max(track.get<engine::LayoutRect>().size.x, 1.0F);
+      const float fraction = std::clamp(move.position.x / width, 0.0F, 1.0F);
+      knob.ensure<Slider>().value = fraction;
+      value.ensure<TextVisual>().text = std::to_string(static_cast<int>(std::lround(100.0F * fraction))) + " %";
     });
   }
 
@@ -560,6 +586,23 @@ int main() {
     engine::ScrollInteraction scrolling;
     const flecs::entity card = buildCard(world, root);
     const flecs::entity panel = buildLayoutPanel(world, root);
+    // Resize grip: dragging it sets the panel's width; its rows and fields shrink with it
+    // (down to their minimums). It is not a LayoutItem, so it is placed by hand below.
+    constexpr float kGrip = 12.0F;
+    const flecs::entity grip =
+        world.entity()
+            .child_of(panel)
+            .set<engine::Transform2D>({})
+            .set<engine::BoxVisual>({.size = {kGrip, kGrip}, .color = {0.45F, 0.47F, 0.55F, 0.8F},
+                                     .pivot = {0.0F, 0.0F}})
+            .set<engine::DrawOrder>({.layer = 3, .z = 1.0F})
+            .set<engine::Draggable>({.threshold = 0.0F});
+    grip.observe<engine::DragMove>([panel](engine::DragMove& move) {
+      // No narrower than the panel's content allows (layout reports that minimum).
+      const float narrowest = panel.get<engine::LayoutRect>().contentMin.x;
+      const float width = std::clamp(move.position.x + kGrip, narrowest, std::max(narrowest, 640.0F));
+      panel.ensure<engine::LayoutItem>().width = engine::SizeRule::fixed(width);
+    });
     const flecs::entity scrollList = buildScrollList(world, root);
 
     const bool showAtlas = debugAtlasEnabled();
@@ -582,6 +625,10 @@ int main() {
       const engine::PointerState pointer = window->pointer();
       scrolling.update(root, pointer, focus.focused(), window->inputEvents(), seconds);
       engine::updateLayout(panel, glm::vec2{0.0F}, target);
+      placeSliderKnobs(world);
+      if (!grip.has<engine::Dragging>()) {  // while dragged it follows the pointer
+        grip.ensure<engine::Transform2D>().position = panel.get<engine::LayoutRect>().size - kGrip;
+      }
       engine::updateLayout(scrollList, glm::vec2{0.0F}, target);
       engine::updateWorldTransforms(root);
       interaction.update(root, pointer);

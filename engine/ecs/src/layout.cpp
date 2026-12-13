@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <unordered_map>
 #include <vector>
 
@@ -43,24 +44,41 @@ class Layouter {
 
   // Pass 1, bottom-up: the size each entity wants from its content (Fit and Grow
   // basis), or its fixed size.
+  // Also records the minimum and maximum size per axis.
   glm::vec2 measure(flecs::entity entity) {
     glm::vec2 content = contentSize(entity);
     content_[entity.id()] = content;
+    glm::vec2 minimum = autoMinimum_[entity.id()];
+    glm::vec2 maximum{std::numeric_limits<float>::infinity()};
     if (const LayoutItem* item = entity.try_get<LayoutItem>()) {
-      if (item->width.kind == SizeRule::Kind::Fixed) {
-        content.x = item->width.value;
+      for (int axis = 0; axis < 2; ++axis) {
+        if (item->minSize[axis] >= 0.0F) {
+          minimum[axis] = item->minSize[axis];
+        }
+        maximum[axis] = std::max(item->maxSize[axis], minimum[axis]);  // the minimum wins
+        const SizeRule rule = axis == 0 ? item->width : item->height;
+        if (rule.kind == SizeRule::Kind::Fixed) {
+          content[axis] = rule.value;
+          if (item->minSize[axis] < 0.0F) {
+            minimum[axis] = rule.value;  // fixed sizes do not shrink (unless given a minimum)
+          }
+        }
       }
-      if (item->height.kind == SizeRule::Kind::Fixed) {
-        content.y = item->height.value;
+      if (item->shrink <= 0.0F) {
+        minimum = glm::max(minimum, glm::min(content, maximum));
       }
     }
+    minimum = glm::min(minimum, maximum);
+    content = glm::clamp(content, minimum, maximum);
     preferred_[entity.id()] = content;
+    minimum_[entity.id()] = minimum;
+    maximum_[entity.id()] = maximum;
     return content;
   }
 
   // Pass 2, top-down: gives `entity` its final size and places its items inside it.
   void arrange(flecs::entity entity, glm::vec2 size) {
-    entity.set<LayoutRect>({size});
+    entity.set<LayoutRect>({size, autoMinimum_[entity.id()]});
     const LayoutContainer* container = entity.try_get<LayoutContainer>();
     if (container == nullptr) {
       return;
@@ -91,30 +109,23 @@ class Layouter {
     const int across = 1 - along;
     const glm::vec2 inner = glm::max(size - paddingSize(*container), glm::vec2{0.0F});
 
-    // Main axis: basis sizes, then leftover space to the growing items by weight.
+    // Main axis: basis sizes, then leftover space to the growing items by weight, or
+    // missing space taken from the shrinkable ones (both within their min/max).
     std::vector<glm::vec2> sizes;
-    float used = container->gap * static_cast<float>(items.size() - 1);
-    float weights = 0.0F;
     for (const flecs::entity item : items) {
       sizes.push_back(preferred_[item.id()]);
-      used += sizes.back()[along];
-      const SizeRule rule = axisRule(item, along);
-      weights += rule.kind == SizeRule::Kind::Grow ? rule.value : 0.0F;
+    }
+    resolveMainAxis(items, along, inner[along] - (container->gap * static_cast<float>(items.size() - 1)), sizes);
+    float used = container->gap * static_cast<float>(items.size() - 1);
+    for (const glm::vec2& s : sizes) {
+      used += s[along];
     }
     const float leftover = inner[along] - used;
-    if (weights > 0.0F && leftover > 0.0F) {
-      for (std::size_t i = 0; i < items.size(); ++i) {
-        const SizeRule rule = axisRule(items[i], along);
-        if (rule.kind == SizeRule::Kind::Grow) {
-          sizes[i][along] += leftover * rule.value / weights;
-        }
-      }
-    }
 
-    // Start position and spacing along the main axis (justify applies when nothing grows).
+    // Start position and spacing along the main axis (justify spends what is left).
     float position = 0.0F;
     float spacing = container->gap;
-    if (weights == 0.0F && leftover > 0.0F) {
+    if (leftover > 0.01F) {
       switch (container->justify) {
         case LayoutJustify::Start:
           break;
@@ -140,8 +151,12 @@ class Layouter {
       // Cross axis: Grow items and Stretch alignment fill; others keep their size.
       const bool fills = container->align == LayoutAlign::Stretch ||
                          axisRule(items[i], across).kind == SizeRule::Kind::Grow;
+      const glm::vec2 minimum = minimum_[items[i].id()];
+      const glm::vec2 maximum = maximum_[items[i].id()];
       if (fills) {
-        itemSize[across] = inner[across];
+        itemSize[across] = std::clamp(inner[across], minimum[across], maximum[across]);
+      } else if (itemSize[across] > inner[across]) {
+        itemSize[across] = std::max(inner[across], minimum[across]);  // narrowed to fit
       }
       float offset = 0.0F;
       const float room = inner[across] - itemSize[across];
@@ -165,6 +180,72 @@ class Layouter {
   }
 
  private:
+  // Flexible lengths along the main axis: grow into `space` by weight up to each item's
+  // maximum, or shrink by shrink x basis down to each minimum. Items that hit a limit are
+  // frozen and the rest is shared again.
+  void resolveMainAxis(const std::vector<flecs::entity>& items, int along, float space,
+                       std::vector<glm::vec2>& sizes) {
+    const std::size_t n = items.size();
+    float basis = 0.0F;
+    for (const glm::vec2& s : sizes) {
+      basis += s[along];
+    }
+    const bool growing = space > basis;
+    std::vector<float> factor(n, 0.0F);
+    for (std::size_t i = 0; i < n; ++i) {
+      const LayoutItem& item = items[i].get<LayoutItem>();
+      const SizeRule rule = axisRule(items[i], along);
+      if (growing) {
+        factor[i] = rule.kind == SizeRule::Kind::Grow ? rule.value : 0.0F;
+      } else {
+        factor[i] = std::max(item.shrink, 0.0F) * sizes[i][along];
+      }
+    }
+    std::vector<bool> frozen(n, false);
+    std::vector<float> target(n);
+    for (std::size_t i = 0; i < n; ++i) {
+      target[i] = sizes[i][along];
+      frozen[i] = factor[i] <= 0.0F;
+    }
+    for (std::size_t round = 0; round <= n; ++round) {
+      float fixedPart = 0.0F;
+      float flexBasis = 0.0F;
+      float total = 0.0F;
+      for (std::size_t i = 0; i < n; ++i) {
+        if (frozen[i]) {
+          fixedPart += target[i];
+        } else {
+          flexBasis += sizes[i][along];
+          total += factor[i];
+        }
+      }
+      if (total <= 0.0F) {
+        break;
+      }
+      const float free = space - fixedPart - flexBasis;  // > 0 grow, < 0 shrink
+      bool clamped = false;
+      for (std::size_t i = 0; i < n; ++i) {
+        if (frozen[i]) {
+          continue;
+        }
+        const float wanted = sizes[i][along] + (free * factor[i] / total);
+        const float lo = minimum_[items[i].id()][along];
+        const float hi = maximum_[items[i].id()][along];
+        target[i] = std::clamp(wanted, lo, hi);
+        if (target[i] != wanted) {
+          frozen[i] = true;
+          clamped = true;
+        }
+      }
+      if (!clamped) {
+        break;
+      }
+    }
+    for (std::size_t i = 0; i < n; ++i) {
+      sizes[i][along] = target[i];
+    }
+  }
+
   static SizeRule axisRule(flecs::entity entity, int axis) {
     const LayoutItem& item = entity.get<LayoutItem>();
     return axis == 0 ? item.width : item.height;
@@ -172,8 +253,10 @@ class Layouter {
 
   // What the entity's own content needs: its layout children (for containers), or its
   // text or image. Boxes have no content size of their own.
+  // Records the automatic minimum (see LayoutItem::minSize) in autoMinimum_.
   glm::vec2 contentSize(flecs::entity entity) {
     glm::vec2 size{0.0F};
+    glm::vec2 minimum{0.0F};
     if (const LayoutContainer* container = entity.try_get<LayoutContainer>()) {
       const int along = mainAxis(*container);
       const int across = 1 - along;
@@ -182,11 +265,26 @@ class Layouter {
         const glm::vec2 child = measure(item);
         size[along] += child[along];
         size[across] = std::max(size[across], child[across]);
+        const glm::vec2 childMin = minimum_[item.id()];
+        minimum[along] += childMin[along];
+        minimum[across] = std::max(minimum[across], childMin[across]);
       }
       if (!items.empty()) {
-        size[along] += container->gap * static_cast<float>(items.size() - 1);
+        const float gaps = container->gap * static_cast<float>(items.size() - 1);
+        size[along] += gaps;
+        minimum[along] += gaps;
       }
       size += paddingSize(*container);
+      minimum += paddingSize(*container);
+      if (const ScrollContainer* scroll = entity.try_get<ScrollContainer>()) {
+        // Along a scrolling axis the content scrolls instead of needing room.
+        if (scroll->horizontal) {
+          minimum.x = paddingSize(*container).x;
+        }
+        if (scroll->vertical) {
+          minimum.y = paddingSize(*container).y;
+        }
+      }
     }
     if (const TextVisual* text = entity.try_get<TextVisual>()) {
       if (const auto font = renderer_.font(text->font.id())) {
@@ -194,10 +292,12 @@ class Layouter {
         font->ensureGlyphs(codepoints);  // measure with the real glyphs, not .notdef
         const TextMetrics metrics = measureText(font->data(), codepoints, text->size);
         size = glm::max(size, glm::vec2{metrics.width, metrics.height});
+        minimum = glm::max(minimum, glm::vec2{metrics.width, metrics.height});
       }
     }
     if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
       size = glm::max(size, image->size);
+      minimum = glm::max(minimum, image->size);
     }
     if (const TextField* field = entity.try_get<TextField>()) {
       // Sized by the placeholder, never by the typed text: a field that follows its text
@@ -213,8 +313,11 @@ class Layouter {
         const float rows = field->multiline ? static_cast<float>(std::max(field->rows, 1)) : 1.0F;
         const float height = rows * textFieldLineHeight(*field, font->data());
         size = glm::max(size, glm::vec2{placeholder + 1.0F, height} + (2.0F * field->padding));
+        // Text fields scroll their text, so they can get as narrow as one em.
+        minimum = glm::max(minimum, glm::vec2{field->size, height} + (2.0F * field->padding));
       }
     }
+    autoMinimum_[entity.id()] = glm::min(minimum, size);
     return size;
   }
 
@@ -222,6 +325,9 @@ class Layouter {
   float scale_;
   std::unordered_map<flecs::entity_t, glm::vec2> preferred_;
   std::unordered_map<flecs::entity_t, glm::vec2> content_;  // before Fixed sizes override
+  std::unordered_map<flecs::entity_t, glm::vec2> minimum_;
+  std::unordered_map<flecs::entity_t, glm::vec2> maximum_;
+  std::unordered_map<flecs::entity_t, glm::vec2> autoMinimum_;
 };
 
 }  // namespace

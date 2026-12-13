@@ -7,6 +7,9 @@
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
+#include "engine/ecs/scroll.hpp"
+#include "engine/ecs/text_field.hpp"
+#include "engine/text/utf8.hpp"
 #include "engine/text/text_layout.hpp"
 #include "mocks.hpp"
 
@@ -236,6 +239,115 @@ TEST_F(LayoutTest, LaidOutInteractiveItemsAreHitOnTheirRect) {
 }  // namespace
 
 namespace {
+
+// --- Shrinking, min and max sizes ---
+
+TEST_F(LayoutTest, ShrinksItemsInProportionToTheirSize) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
+  row.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fixed(50)});
+  // Fixed sizes shrink only when given a minimum.
+  const flecs::entity a = item(row, {.width = SizeRule::fixed(200), .height = SizeRule::fixed(10), .minSize = {0, -1}});
+  const flecs::entity b = item(row, {.width = SizeRule::fixed(100), .height = SizeRule::fixed(10), .minSize = {0, -1}});
+  layout(row, {800, 600});
+  // 100 px missing, taken 2:1 (by size).
+  EXPECT_NEAR(size(a).x, 200.0F - (100.0F * 2.0F / 3.0F), 0.01F);
+  EXPECT_NEAR(size(b).x, 100.0F - (100.0F / 3.0F), 0.01F);
+  EXPECT_NEAR(position(b).x, 133.0F, 0.01F);  // whole pixels
+}
+
+TEST_F(LayoutTest, ShrinkingStopsAtTheMinimumAndTheOthersGiveMore) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
+  row.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fixed(50)});
+  const flecs::entity a = item(row, {.width = SizeRule::fixed(150), .height = SizeRule::fixed(10), .minSize = {120, -1}});
+  const flecs::entity b = item(row, {.width = SizeRule::fixed(150), .height = SizeRule::fixed(10), .minSize = {0, -1}});
+  layout(row, {800, 600});
+  EXPECT_FLOAT_EQ(size(a).x, 120.0F);
+  EXPECT_FLOAT_EQ(size(b).x, 80.0F);
+}
+
+TEST_F(LayoutTest, ShrinkZeroKeepsTheSize) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
+  row.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fixed(50)});
+  const flecs::entity a = item(row, {.width = SizeRule::fixed(150), .height = SizeRule::fixed(10), .minSize = {0, -1}, .shrink = 0});
+  const flecs::entity b = item(row, {.width = SizeRule::fixed(150), .height = SizeRule::fixed(10), .minSize = {0, -1}});
+  layout(row, {800, 600});
+  EXPECT_FLOAT_EQ(size(a).x, 150.0F);
+  EXPECT_FLOAT_EQ(size(b).x, 50.0F);
+}
+
+TEST_F(LayoutTest, FixedSizesAndTextDoNotShrinkByDefault) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
+  row.set<LayoutItem>({SizeRule::fixed(60), SizeRule::fixed(50)});
+  const flecs::entity a = fixed(row, 50, 10);
+  const flecs::entity text = item(row, {}).set<engine::TextVisual>({.text = "Hello", .size = 20});
+  layout(row, {800, 600});
+  EXPECT_FLOAT_EQ(size(a).x, 50.0F);
+  EXPECT_FLOAT_EQ(size(text).x,
+                  engine::measureText(font->data(), engine::decodeUtf8("Hello"), 20).width);  // overflows
+}
+
+TEST_F(LayoutTest, TextFieldsShrinkToTheirRow) {
+  // The sandbox case: a label and a growing field whose placeholder is wider than the row.
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .gap = 10});
+  row.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fit()});
+  fixed(row, 40, 10);
+  const flecs::entity field = item(row, {SizeRule::grow(), SizeRule::fit()})
+      .set<engine::TextField>({.size = 16, .placeholder = "Hello Cancel Hello Cancel Hello"});
+  layout(row, {800, 600});
+  EXPECT_FLOAT_EQ(size(field).x, 150.0F);
+  // ...but not below one em plus padding.
+  row.set<LayoutItem>({SizeRule::fixed(60), SizeRule::fit()});
+  layout(row, {800, 600});
+  EXPECT_FLOAT_EQ(size(field).x, 16.0F + 16.0F);
+  // The row reports the narrowest its content can be: label + gap + one em + padding.
+  EXPECT_FLOAT_EQ(row.get<engine::LayoutRect>().contentMin.x, 40.0F + 10.0F + 32.0F);
+}
+
+TEST_F(LayoutTest, MaxSizeCapsGrowingAndTheRestGoesToTheOthers) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
+  row.set<LayoutItem>({SizeRule::fixed(300), SizeRule::fixed(50)});
+  const flecs::entity a = item(row, {.width = SizeRule::grow(), .height = SizeRule::fixed(10), .maxSize = {50, 1e9F}});
+  const flecs::entity b = item(row, {SizeRule::grow(), SizeRule::fixed(10)});
+  layout(row, {800, 600});
+  EXPECT_FLOAT_EQ(size(a).x, 50.0F);
+  EXPECT_FLOAT_EQ(size(b).x, 250.0F);
+}
+
+TEST_F(LayoutTest, MinAndMaxClampFitAndStretch) {
+  const flecs::entity column = container({}, {.direction = LayoutDirection::Column,
+                                              .align = engine::LayoutAlign::Stretch});
+  column.set<LayoutItem>({SizeRule::fixed(300), SizeRule::fit()});
+  const flecs::entity capped = item(column, {.maxSize = {100, 1e9F}});
+  const flecs::entity raised = item(column, {.minSize = {-1, 30}});
+  layout(column, {800, 600});
+  EXPECT_FLOAT_EQ(size(capped).x, 100.0F);   // stretch stops at the maximum
+  EXPECT_FLOAT_EQ(size(raised).y, 30.0F);    // fit (0) raised to the minimum
+  EXPECT_FLOAT_EQ(size(column).y, 30.0F);
+}
+
+TEST_F(LayoutTest, WideItemsAreNarrowedAcrossAndShrinkInside) {
+  const flecs::entity column = container({}, {.direction = LayoutDirection::Column});
+  column.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fit()});
+  const flecs::entity row = container(column, {.direction = LayoutDirection::Row});
+  const flecs::entity a = item(row, {.width = SizeRule::fixed(150), .height = SizeRule::fixed(10), .minSize = {0, -1}});
+  const flecs::entity b = item(row, {.width = SizeRule::fixed(150), .height = SizeRule::fixed(10), .minSize = {0, -1}});
+  layout(column, {800, 600});
+  EXPECT_FLOAT_EQ(size(row).x, 200.0F);
+  EXPECT_FLOAT_EQ(size(a).x, 100.0F);
+  EXPECT_FLOAT_EQ(size(b).x, 100.0F);
+}
+
+TEST_F(LayoutTest, ScrollContainersShrinkAlongTheirAxisAndScrollTheRest) {
+  engine::registerScrollComponents(world);
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
+  row.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fixed(50)});
+  const flecs::entity strip = container(row, {.direction = LayoutDirection::Row});
+  strip.set<engine::ScrollContainer>({.vertical = false, .horizontal = true});
+  fixed(strip, 300, 20);
+  layout(row, {800, 600});
+  EXPECT_FLOAT_EQ(size(strip).x, 200.0F);
+  EXPECT_EQ(strip.get<engine::ScrollContainer>().maxOffset(), glm::vec2(100, 0));
+}
 
 class HiDpiLayoutTest : public ::testing::Test {
  protected:
