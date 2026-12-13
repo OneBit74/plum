@@ -81,23 +81,24 @@ std::uint32_t packPremultiplied(const glm::vec4& color) {
 void DrawList::addBox(const Box& box) {
   const auto quad = static_cast<std::uint32_t>(pendingBoxes_.size() / 4);
   appendBox(box, pendingBoxes_);
-  items_.push_back({box.layer, box.z, box.material, QuadKind::Box, quad, box.clip});
+  items_.push_back({box.layer, box.stack, box.z, box.material, QuadKind::Box, quad, box.clip});
 }
 
 void DrawList::addImage(const Image& image, MaterialId material) {
   const auto quad = static_cast<std::uint32_t>(pendingImages_.size() / 4);
   appendImage(image, pendingImages_);
-  items_.push_back({image.layer, image.z, material, QuadKind::Image, quad, image.clip});
+  items_.push_back({image.layer, image.stack, image.z, material, QuadKind::Image, quad, image.clip});
 }
 
 void DrawList::addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color,
                          std::uint8_t layer, float z, MaterialId material,
-                         const glm::mat3& transform, std::optional<ClipRect> clip) {
+                         const glm::mat3& transform, std::optional<ClipRect> clip,
+                         std::uint16_t stack) {
   const std::uint32_t abgr = packPremultiplied(color);
   for (const GlyphQuad& glyph : glyphs) {
     const auto quad = static_cast<std::uint32_t>(pendingGlyphs_.size() / 4);
     appendGlyph(glyph, abgr, transform, pendingGlyphs_);
-    items_.push_back({layer, z, material, QuadKind::Glyph, quad, clip});
+    items_.push_back({layer, stack, z, material, QuadKind::Glyph, quad, clip});
   }
 }
 
@@ -119,7 +120,7 @@ void DrawList::build() {
   batches_.clear();
 
   std::ranges::stable_sort(items_, [](const Item& a, const Item& b) {
-    return std::tie(a.layer, a.z, a.material) < std::tie(b.layer, b.z, b.material);
+    return std::tie(a.layer, a.stack, a.z, a.material) < std::tie(b.layer, b.stack, b.z, b.material);
   });
 
   for (const Item& item : items_) {

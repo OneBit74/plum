@@ -212,6 +212,7 @@ Kinds: **data** (you set fields), **tag** (no data, presence matters), **written
 | `WorldTransform2D{matrix}` | written by `updateWorldTransforms` | Parent world × local. Entities without `Transform2D` pass the parent's through. |
 | `DrawOrder{layer, z}` | data | Draw order (see Conventions). Default: layer 0, z 0. Applies to this entity's own visuals only, not to its children. |
 | `Hidden` | tag | The entity and its whole subtree are not drawn, picked, focused or laid out. |
+| `StackingContext{order, raiseOnPress}` | data | A window (panel, card, dialog): the entity and its whole subtree draw as one unit relative to other contexts on the same layer, all in front of or all behind them, by `order` (higher in front). Inside, `z` orders as usual; descendants use the context entity's layer. Its own area (LayoutRect, else BoxVisual/ImageVisual) blocks the pointer: nothing behind it can be hovered, pressed, dropped on or wheel-scrolled. New contexts open in front; pressing inside one brings it to the front (`raiseOnPress`); `bringToFront(entity)` does it in code. `stackingContextOf(entity)`, `effectiveDrawOrder(entity)` (layer, stack, z: for overlays you draw yourself, like focus rings). Nested contexts count as part of the outer one. |
 
 ### Visuals
 
@@ -262,7 +263,9 @@ on `root`; without a `LayoutItem` the root is exactly `available`.
 | `Dragging` | written by `PointerInteraction` | On the `Draggable` entity while a drag is active. `pointer.dragging()` returns it. |
 
 `pick(root, point)` returns the topmost interactive entity at a point, respecting draw
-order, transforms, `Hidden` and scroll clipping.
+order (layer, stacking context, z, scene order), transforms, `Hidden` and scroll clipping;
+a stacking context's area in front of the point blocks it. `pickTopmost` also returns
+such blocking areas.
 
 A drag updates the target's `WorldTransform2D` in the same frame (through
 `updateWorldTransforms(entity, parentWorld)`, which recomputes one subtree), so dragged
@@ -506,7 +509,8 @@ renderer.drawText({.font = font.id(), .utf8 = "Hello", .position = {150, 105}, .
 renderer.drawImage({.image = icon.id(), .center = {300, 100}, .size = {48, 48}});
 ```
 
-Each draw takes `layer`, `z`, a `transform` (`glm::mat3`, see `affine2d.hpp`:
+Each draw takes `layer`, `stack` (sorts between layer and z: everything with a lower stack
+draws first; the ECS uses it for stacking contexts), `z`, a `transform` (`glm::mat3`, see `affine2d.hpp`:
 `affine2D`, `rotationAround`) and an optional `clip` rectangle. When a font gains glyphs,
 only its new texture rows are uploaded (`stats().fontUploadBytes`). `stats()` reports the last
 frame's draw calls, quads and atlas pages.
@@ -581,7 +585,11 @@ Paths are relative to `AssetConfig::root`.
 - **Dragged laid-out items go back into their slot** when the drag ends (layout places
   them again). To move one for good, reorder it (`placeBefore`/`placeAfter`) or take it
   out of the layout.
-- **`DrawOrder` is per entity:** raising a parent's z does not raise its children.
+- **`DrawOrder` is per entity:** raising a parent's z does not raise its children. To keep
+  a panel and its children together in front of or behind other panels, make the panel a
+  `StackingContext` (z values then only matter inside it).
+- **Overlays need the window's order:** draw them with `effectiveDrawOrder(entity)` (its
+  `stack` too), or they sort as if outside any window.
 - **Component pointers do not survive structural changes:** adding or removing a
   component or tag (also inside observers you trigger) moves the entity to another flecs
   table; re-read components afterwards or copy them first.

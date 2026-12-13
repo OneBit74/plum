@@ -23,6 +23,9 @@ struct Text {
   glm::vec4 color{1.0F};      // straight (not premultiplied) RGBA in [0, 1]
   std::uint8_t layer{0};
   float z{0.0F};
+  /// Groups draws between layer and z: within a layer, everything with a lower stack draws
+  /// before anything with a higher one, whatever their z (stacking contexts, see the ECS).
+  std::uint16_t stack{0};
   /// Maps the laid-out text (pixels, from `position`) to the window; see affine2d.hpp.
   /// E.g. rotationAround(position, angle) spins the text around its pen start.
   glm::mat3 transform{1.0F};

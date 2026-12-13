@@ -43,6 +43,21 @@ void submitDrawables(flecs::entity root, IRenderer& renderer);
 void placeBefore(flecs::entity child, flecs::entity sibling);
 void placeAfter(flecs::entity child, flecs::entity sibling);
 
+/// The outermost StackingContext around `entity` (itself included), or an invalid entity.
+[[nodiscard]] flecs::entity stackingContextOf(flecs::entity entity);
+/// Puts a stacking context in front of all others (its order becomes the highest).
+void bringToFront(flecs::entity context);
+
+/// Where an entity's visuals end up in the renderer's order: its stacking context's layer
+/// and stack (or its own layer and stack 0), and its own z. For overlays drawn outside
+/// the scene pass, such as focus rings, so they stay with their entity's window.
+struct EffectiveDrawOrder {
+  std::uint8_t layer{};
+  std::uint16_t stack{};
+  float z{};
+};
+[[nodiscard]] EffectiveDrawOrder effectiveDrawOrder(flecs::entity entity);
+
 /// updateWorldTransforms() followed by submitDrawables().
 void renderScene(flecs::entity root, IRenderer& renderer);
 

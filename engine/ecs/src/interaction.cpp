@@ -10,6 +10,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "stacking.hpp"
 #include "engine/render/affine2d.hpp"
 
 namespace engine {
@@ -18,11 +19,13 @@ namespace {
 struct Candidate {
   flecs::entity entity;
   std::uint8_t layer{};
+  std::uint16_t stack{};
   float z{};
   std::uint32_t sequence{};  // depth-first scene order
+  bool accepted{};           // what the pick looks for (not just a blocking window)
 
   [[nodiscard]] bool drawnAfter(const Candidate& other) const {
-    return std::tie(layer, z, sequence) > std::tie(other.layer, other.z, other.sequence);
+    return std::tie(layer, stack, z, sequence) > std::tie(other.layer, other.stack, other.z, other.sequence);
   }
 };
 
@@ -74,10 +77,12 @@ struct PickFilter {
 // Mirrors submitDrawables(): same traversal, so sequence numbers match draw order.
 void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
                  const std::optional<ClipRect>& clip, std::uint32_t& sequence, Candidate& best,
-                 bool& found, const PickFilter& filter) {
+                 bool& found, const PickFilter& filter, detail::StackScope scope) {
   if (entity.has<Hidden>() || (filter.skip.id() != 0 && entity == filter.skip)) {
     return;
   }
+  const bool contextRoot = !scope.active && entity.has<StackingContext>();
+  scope = detail::enterScope(entity, scope);
   // Inside a scroll container only its visible part can be hit.
   const bool clippedAway = clip && !(point.x >= clip->min.x && point.x < clip->max.x &&
                                      point.y >= clip->min.y && point.y < clip->max.y);
@@ -85,11 +90,12 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
   const glm::mat3& world = own != nullptr ? own->matrix : parent;
   const std::uint32_t mySequence = sequence++;
 
-  const std::optional<HitArea> area =
-      filter.accepts(entity) ? hitArea(entity) : std::nullopt;
+  // A stacking context's own area blocks the pointer for what lies behind it.
+  const bool accepted = filter.accepts(entity);
+  const std::optional<HitArea> area = accepted || contextRoot ? hitArea(entity) : std::nullopt;
   if (area && !clippedAway && contains(*area, world, point)) {
-    const DrawOrder order = entity.has<DrawOrder>() ? entity.get<DrawOrder>() : DrawOrder{};
-    const Candidate candidate{entity, order.layer, order.z, mySequence};
+    const EffectiveDrawOrder order = detail::orderIn(entity, scope);
+    const Candidate candidate{entity, order.layer, order.stack, order.z, mySequence, accepted};
     if (!found || candidate.drawnAfter(best)) {
       best = candidate;
       found = true;
@@ -102,7 +108,7 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
     childClip = clip ? intersect(*clip, bounds) : bounds;
   }
   entity.children([&](flecs::entity child) {
-    pickSubtree(child, world, point, childClip, sequence, best, found, filter);
+    pickSubtree(child, world, point, childClip, sequence, best, found, filter, scope);
   });
 }
 
@@ -147,8 +153,8 @@ flecs::entity pickDropTarget(flecs::entity root, glm::vec2 point, std::string_vi
   Candidate best;
   bool found = false;
   pickSubtree(root, glm::mat3{1.0F}, point, std::nullopt, sequence, best, found,
-              PickFilter{.dropTargets = true, .kind = kind, .skip = skip});
-  return found ? best.entity : flecs::entity{};
+              PickFilter{.dropTargets = true, .kind = kind, .skip = skip}, {});
+  return found && best.accepted ? best.entity : flecs::entity{};
 }
 
 flecs::entity pick(flecs::entity root, glm::vec2 point) {
@@ -156,7 +162,16 @@ flecs::entity pick(flecs::entity root, glm::vec2 point) {
   std::uint32_t sequence = 0;
   Candidate best;
   bool found = false;
-  pickSubtree(root, glm::mat3{1.0F}, point, std::nullopt, sequence, best, found, PickFilter{});
+  pickSubtree(root, glm::mat3{1.0F}, point, std::nullopt, sequence, best, found, PickFilter{}, {});
+  return found && best.accepted ? best.entity : flecs::entity{};
+}
+
+flecs::entity pickTopmost(flecs::entity root, glm::vec2 point) {
+  ENGINE_ZONE_SCOPED;
+  std::uint32_t sequence = 0;
+  Candidate best;
+  bool found = false;
+  pickSubtree(root, glm::mat3{1.0F}, point, std::nullopt, sequence, best, found, PickFilter{}, {});
   return found ? best.entity : flecs::entity{};
 }
 
@@ -199,6 +214,11 @@ void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
   }
   endDrag();
   pressed_ = flecs::entity{};
+  // Pressing inside a stacking context (a window) brings it to the front.
+  const flecs::entity context = stackingContextOf(pickTopmost(root, at));
+  if (context.id() != 0 && context.get<StackingContext>().raiseOnPress) {
+    bringToFront(context);
+  }
   const flecs::entity pressedOn = pick(root, at);
   pressedThisFrame_ = true;
   pressTarget_ = pressedOn;

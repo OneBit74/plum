@@ -22,6 +22,9 @@ struct Box {
   glm::vec4 color{1.0F};     // straight (not premultiplied) RGBA in [0, 1]
   std::uint8_t layer{0};     // layers draw in increasing order
   float z{0.0F};             // order within a layer, lower draws first
+  /// Groups draws between layer and z: within a layer, everything with a lower stack draws
+  /// before anything with a higher one, whatever their z (stacking contexts, see the ECS).
+  std::uint16_t stack{0};
   MaterialId material{kSolidColorMaterial};
   glm::mat3 transform{1.0F};  // applied after center/size/rotation (see affine2d.hpp)
   std::optional<ClipRect> clip{};  // window-pixel scissor; none draws everywhere

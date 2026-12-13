@@ -229,7 +229,7 @@ class BgfxRenderer final : public IRenderer {
     if (font.fallbacks().empty()) {
       drawList_.addGlyphs(glyphs, text.color, text.layer, text.z,
                           static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform,
-                          text.clip);
+                          text.clip, text.stack);
       return;
     }
     // Fallback glyphs live in their own font's textures: one submission per font.
@@ -250,7 +250,8 @@ class BgfxRenderer final : public IRenderer {
         continue;
       }
       drawList_.addGlyphs(group, text.color, text.layer, text.z,
-                          static_cast<MaterialId>(kFirstFontMaterial + *id), text.transform, text.clip);
+                          static_cast<MaterialId>(kFirstFontMaterial + *id), text.transform, text.clip,
+                          text.stack);
     }
   }
 

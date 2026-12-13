@@ -66,11 +66,11 @@ class DrawList {
   /// `transform` maps the laid-out quads to the window (see affine2d.hpp).
   void addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color, std::uint8_t layer,
                  float z, MaterialId material, const glm::mat3& transform = glm::mat3{1.0F},
-                 std::optional<ClipRect> clip = std::nullopt);
+                 std::optional<ClipRect> clip = std::nullopt, std::uint16_t stack = 0);
   void clear();
 
-  /// Stable sort by (layer, z, material), so submission order decides ties and blending
-  /// stays predictable. Batches break on kind, layer, material or clip change.
+  /// Stable sort by (layer, stack, z, material), so submission order decides ties and
+  /// blending stays predictable. Batches break on kind, layer, material or clip change.
   void build();
 
   [[nodiscard]] std::span<const BoxVertex> boxVertices() const { return boxVertices_; }
@@ -81,6 +81,7 @@ class DrawList {
  private:
   struct Item {
     std::uint8_t layer;
+    std::uint16_t stack;
     float z;
     MaterialId material;
     QuadKind kind;

@@ -122,9 +122,15 @@ void registerInteractionComponents(flecs::world& world);
 [[nodiscard]] flecs::entity pickDropTarget(flecs::entity root, glm::vec2 point, std::string_view kind,
                                            flecs::entity skip);
 
+/// The topmost entity under `point` that is Interactive or a StackingContext's own area
+/// (which blocks what lies behind it), or an invalid entity.
+[[nodiscard]] flecs::entity pickTopmost(flecs::entity root, glm::vec2 point);
+
 /// The topmost Interactive, visible entity below `root` whose hit area contains `point`
-/// (framebuffer pixels), or an invalid entity. "Topmost" follows draw order: layer, then
-/// z, then scene order. Uses WorldTransform2D from the last updateWorldTransforms().
+/// (logical pixels), or an invalid entity. "Topmost" follows draw order: layer, stacking
+/// context, z, then scene order; a stacking context's area in front of everything else at
+/// the point blocks it (invalid entity). Uses WorldTransform2D from the last
+/// updateWorldTransforms().
 [[nodiscard]] flecs::entity pick(flecs::entity root, glm::vec2 point);
 
 /// Turns per-frame pointer samples into Hovered/Pressed tags and Click events. Keeps the

@@ -11,6 +11,7 @@
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/scene.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/render/affine2d.hpp"
 
@@ -315,6 +316,10 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     std::vector<flecs::entity> chain;
     containersAt(root, pointer.position, std::nullopt, chain);
     std::reverse(chain.begin(), chain.end());
+    // Only containers in the window (stacking context) in front at the pointer: a panel
+    // over a list keeps the wheel from scrolling the list behind it.
+    const flecs::entity front = stackingContextOf(pickTopmost(root, pointer.position));
+    std::erase_if(chain, [&](flecs::entity e) { return stackingContextOf(e) != front; });
     for (const flecs::entity e : chain) {
       ScrollContainer& scroll = e.ensure<ScrollContainer>();
       glm::vec2 delta = -pointer.wheel * scroll.wheelStep;

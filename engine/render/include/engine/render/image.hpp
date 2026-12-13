@@ -25,6 +25,9 @@ struct Image {
   glm::vec4 tint{1.0F};             // straight RGBA multiplied with the image
   std::uint8_t layer{0};
   float z{0.0F};
+  /// Groups draws between layer and z: within a layer, everything with a lower stack draws
+  /// before anything with a higher one, whatever their z (stacking contexts, see the ECS).
+  std::uint16_t stack{0};
   glm::mat3 transform{1.0F};        // applied after center/size/rotation (see affine2d.hpp)
   std::optional<ClipRect> clip{};  // window-pixel scissor; none draws everywhere
 };

@@ -1,5 +1,7 @@
 #include "engine/ecs/scene.hpp"
 
+#include "stacking.hpp"
+
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -17,6 +19,27 @@
 #include "engine/render/affine2d.hpp"
 
 namespace engine {
+namespace detail {
+
+StackScope enterScope(flecs::entity entity, StackScope scope) {
+  if (!scope.active) {
+    if (const StackingContext* context = entity.try_get<StackingContext>()) {
+      const DrawOrder own = entity.has<DrawOrder>() ? entity.get<DrawOrder>() : DrawOrder{};
+      const auto stack = static_cast<std::uint16_t>(std::min<int>(context->order + 1, 0xFFFF));
+      scope = {.active = true, .layer = own.layer, .stack = stack};
+    }
+  }
+  return scope;
+}
+
+EffectiveDrawOrder orderIn(flecs::entity entity, StackScope scope) {
+  const DrawOrder own = entity.has<DrawOrder>() ? entity.get<DrawOrder>() : DrawOrder{};
+  return scope.active ? EffectiveDrawOrder{scope.layer, scope.stack, own.z}
+                      : EffectiveDrawOrder{own.layer, 0, own.z};
+}
+
+}  // namespace detail
+
 namespace {
 
 // World singleton: where ImageVisual paths are loaded from.
@@ -73,7 +96,7 @@ void updateSubtree(flecs::entity entity, const glm::mat3& parent) {
 // Selection, text (or placeholder) and caret of a laid-out text field, line by line,
 // clipped to the field inside its padding (horizontally only for single-line fields).
 void submitTextField(flecs::entity entity, const TextField& field, const LayoutRect& rect,
-                     const glm::mat3& world, const DrawOrder& order,
+                     const glm::mat3& world, const EffectiveDrawOrder& order,
                      const std::optional<ClipRect>& inherited, IRenderer& renderer) {
   const auto slugFont = renderer.font(field.font.id());
   if (slugFont == nullptr || field.lines.empty()) {
@@ -105,14 +128,14 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
                          .position = {left + textFieldLineStart(field, hintLine),
                                       top + ascent + (static_cast<float>(i) * lineHeight)},
                          .size = field.size, .color = field.placeholderColor, .layer = order.layer,
-                         .z = order.z, .transform = world, .clip = clip, .features = field.features});
+                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip, .features = field.features});
     }
   }
   if (const glm::vec4 thumb = textFieldScrollbarThumb(field, rect.size); thumb.w > 0.0F) {
     const ClipRect bounds = transformedBounds(world, glm::vec2{0.0F}, rect.size);
     renderer.drawBox({.center = glm::vec2{thumb.x, thumb.y} + (glm::vec2{thumb.z, thumb.w} * 0.5F),
                       .size = {thumb.z, thumb.w}, .color = field.scrollbarColor,
-                      .layer = order.layer, .z = order.z,
+                      .layer = order.layer, .z = order.z, .stack = order.stack,
                       .transform = world, .clip = inherited ? intersect(*inherited, bounds) : bounds});
   }
   const std::size_t selStart = textFieldToDisplay(field, field.editor.selectionStart());
@@ -144,14 +167,14 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
         if (x1 > x0) {
           renderer.drawBox({.center = {(x0 + x1) * 0.5F, y + (textHeight * 0.5F)},
                             .size = {x1 - x0, textHeight}, .color = field.selectionColor,
-                            .layer = order.layer, .z = order.z, .transform = world, .clip = clip});
+                            .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip});
         }
       }
     }
     if (!content.empty()) {
       renderer.drawText({.font = field.font.id(), .utf8 = content, .position = {lineLeft, y + ascent},
                          .size = field.size, .color = field.color, .layer = order.layer,
-                         .z = order.z, .transform = world, .clip = clip, .features = field.features});
+                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip, .features = field.features});
     }
   }
   if (field.caretVisible) {
@@ -165,7 +188,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
                                scale) / scale;
     const float y = top + (static_cast<float>(index) * lineHeight);
     renderer.drawBox({.center = {x + 0.75F, y + (textHeight * 0.5F)}, .size = {1.5F, textHeight},
-                      .color = field.caretColor, .layer = order.layer, .z = order.z,
+                      .color = field.caretColor, .layer = order.layer, .z = order.z, .stack = order.stack,
                       .transform = world, .clip = clip});
   }
 }
@@ -173,13 +196,13 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
 // Line by line: wrapped to the rect when asked, each line aligned in the rect (or around
 // the pen when not laid out). Laid-out text starts at the first baseline below the top.
 void submitTextVisual(const TextVisual& text, const LayoutRect* rect, const glm::mat3& world,
-                      const DrawOrder& order, const std::optional<ClipRect>& clip, IRenderer& renderer) {
+                      const EffectiveDrawOrder& order, const std::optional<ClipRect>& clip, IRenderer& renderer) {
   const auto font = renderer.font(text.font.id());
   if (font == nullptr) {
     // No font data to wrap or align with: hand the text over as it is (the renderer
     // decides what to do with an unknown font).
     renderer.drawText({.font = text.font.id(), .utf8 = text.text, .position = {0.0F, 0.0F},
-                       .size = text.size, .color = text.color, .layer = order.layer, .z = order.z,
+                       .size = text.size, .color = text.color, .layer = order.layer, .z = order.z, .stack = order.stack,
                        .transform = world, .clip = clip, .features = text.features});
     return;
   }
@@ -200,19 +223,20 @@ void submitTextVisual(const TextVisual& text, const LayoutRect* rect, const glm:
     const float x = alignedLineStart(text.align, run->rtl, boxWidth, run->width * text.size);
     renderer.drawText({.font = text.font.id(), .utf8 = line,
                        .position = {x, top + (static_cast<float>(i) * lineHeight)}, .size = text.size,
-                       .color = text.color, .layer = order.layer, .z = order.z, .transform = world,
+                       .color = text.color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world,
                        .clip = clip, .features = text.features});
   }
 }
 
 void submitSubtree(flecs::entity entity, const glm::mat3& parent,
-                   const std::optional<ClipRect>& clip, IRenderer& renderer) {
+                   const std::optional<ClipRect>& clip, IRenderer& renderer, detail::StackScope scope) {
   if (entity.has<Hidden>() || (clip && clip->empty())) {
     return;
   }
   const WorldTransform2D* own = entity.try_get<WorldTransform2D>();
   const glm::mat3& world = own != nullptr ? own->matrix : parent;
-  const DrawOrder order = entity.has<DrawOrder>() ? entity.get<DrawOrder>() : DrawOrder{};
+  scope = detail::enterScope(entity, scope);
+  const EffectiveDrawOrder order = detail::orderIn(entity, scope);
 
   // Layouted entities fill their LayoutRect from the origin (their top-left corner).
   const LayoutRect* rect = entity.try_get<LayoutRect>();
@@ -220,14 +244,14 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
     const glm::vec2 size = rect != nullptr ? rect->size : box->size;
     const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*box);
     renderer.drawBox({.center = center, .size = size, .color = box->color,
-                      .layer = order.layer, .z = order.z, .transform = world, .clip = clip});
+                      .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip});
   }
   if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
     const glm::vec2 size = rect != nullptr ? rect->size : image->size;
     const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*image);
     renderer.drawImage({.image = image->image.id(), .center = center, .size = size,
                         .uv = image->uv, .tint = image->tint, .layer = order.layer,
-                        .z = order.z, .transform = world, .clip = clip});
+                        .z = order.z, .stack = order.stack, .transform = world, .clip = clip});
   }
   if (const TextVisual* text = entity.try_get<TextVisual>()) {
     submitTextVisual(*text, rect, world, order, clip, renderer);
@@ -242,14 +266,14 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
     const ClipRect bounds = transformedBounds(world, glm::vec2{0.0F}, rect->size);
     childClip = clip ? intersect(*clip, bounds) : bounds;
   }
-  entity.children([&](flecs::entity child) { submitSubtree(child, world, childClip, renderer); });
+  entity.children([&](flecs::entity child) { submitSubtree(child, world, childClip, renderer, scope); });
   if (scroll != nullptr && rect != nullptr && scroll->showScrollbars) {
     for (int axis = 0; axis < 2; ++axis) {
       const glm::vec4 thumb = scrollbarThumb(*scroll, axis);
       if (thumb.z > 0.0F && thumb.w > 0.0F) {
         renderer.drawBox({.center = glm::vec2{thumb.x, thumb.y} + (glm::vec2{thumb.z, thumb.w} * 0.5F),
                           .size = {thumb.z, thumb.w}, .color = scroll->scrollbarColor,
-                          .layer = order.layer, .z = order.z + 1000.0F, .transform = world,
+                          .layer = order.layer, .z = order.z + 1000.0F, .stack = order.stack, .transform = world,
                           .clip = childClip});
       }
     }
@@ -262,6 +286,15 @@ void registerSceneComponents(flecs::world& world) {
   world.component<Transform2D>().add(flecs::With, flecs::OrderedChildren);
   world.component<WorldTransform2D>();
   world.component<DrawOrder>();
+  world.component<StackingContext>();
+  // New windows open in front, which also gives every context its own order.
+  world.observer<StackingContext>("NewStackingContextsInFront")
+      .event(flecs::OnSet)
+      .each([](flecs::iter& it, std::size_t row, StackingContext& context) {
+        if (context.order == 0) {
+          bringToFront(it.world().get_world().entity(it.entity(row).id()));
+        }
+      });
   world.component<BoxVisual>();
   world.component<ImageVisual>();
   world.component<ImageAssets>();
@@ -323,12 +356,61 @@ void placeNextTo(flecs::entity child, flecs::entity sibling, bool after) {
 
 }  // namespace
 
+flecs::entity stackingContextOf(flecs::entity entity) {
+  flecs::entity outermost;
+  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+    if (e.has<StackingContext>()) {
+      outermost = e;
+    }
+  }
+  return outermost;
+}
+
+void bringToFront(flecs::entity context) {
+  if (context.id() == 0 || !context.is_alive() || !context.has<StackingContext>()) {
+    return;
+  }
+  flecs::world world = context.world();
+  std::vector<std::pair<std::uint16_t, flecs::entity>> contexts;
+  world.each([&](flecs::entity e, const StackingContext& c) { contexts.emplace_back(c.order, e); });
+  std::uint16_t highest = 0;
+  for (const auto& [order, e] : contexts) {
+    if (e != context) {
+      highest = std::max(highest, order);
+    }
+  }
+  if (context.get<StackingContext>().order > highest) {
+    return;  // already in front
+  }
+  if (highest >= 0xFFFE) {
+    // Out of orders: renumber all contexts 0, 1, 2... keeping their sequence.
+    std::ranges::stable_sort(contexts, {}, &std::pair<std::uint16_t, flecs::entity>::first);
+    std::uint16_t next = 0;
+    for (const auto& [order, e] : contexts) {
+      if (e != context) {
+        e.ensure<StackingContext>().order = next++;
+      }
+    }
+    highest = static_cast<std::uint16_t>(next - 1);
+  }
+  context.ensure<StackingContext>().order = static_cast<std::uint16_t>(highest + 1);
+}
+
+EffectiveDrawOrder effectiveDrawOrder(flecs::entity entity) {
+  detail::StackScope scope;
+  const flecs::entity context = stackingContextOf(entity);
+  if (context.id() != 0) {
+    scope = detail::enterScope(context, scope);
+  }
+  return detail::orderIn(entity, scope);
+}
+
 void placeBefore(flecs::entity child, flecs::entity sibling) { placeNextTo(child, sibling, false); }
 void placeAfter(flecs::entity child, flecs::entity sibling) { placeNextTo(child, sibling, true); }
 
 void submitDrawables(flecs::entity root, IRenderer& renderer) {
   ENGINE_ZONE_SCOPED;
-  submitSubtree(root, glm::mat3{1.0F}, std::nullopt, renderer);
+  submitSubtree(root, glm::mat3{1.0F}, std::nullopt, renderer, detail::StackScope{});
 }
 
 void renderScene(flecs::entity root, IRenderer& renderer) {

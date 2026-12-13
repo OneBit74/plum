@@ -249,7 +249,8 @@ void drawFocusRings(flecs::world& world, engine::IRenderer& renderer) {
     if (!e.has<engine::Focused>()) {
       return;
     }
-    const engine::DrawOrder order = e.has<engine::DrawOrder>() ? e.get<engine::DrawOrder>() : engine::DrawOrder{};
+    // The ring belongs to the focused entity's window (stacking context).
+    const engine::EffectiveDrawOrder order = engine::effectiveDrawOrder(e);
     constexpr float kWidth = 2.0F;
     constexpr float kGap = 2.0F;
     const glm::vec2 lo{-kGap - kWidth};
@@ -258,7 +259,8 @@ void drawFocusRings(flecs::world& world, engine::IRenderer& renderer) {
     const std::optional<engine::ClipRect> clip = engine::visibleClip(e);
     auto edge = [&](glm::vec2 a, glm::vec2 b) {
       renderer.drawBox({.center = (a + b) * 0.5F, .size = glm::abs(b - a), .color = color,
-                        .layer = order.layer, .z = order.z + 100.0F, .transform = placement.matrix,
+                        .layer = order.layer, .z = order.z + 100.0F, .stack = order.stack,
+                        .transform = placement.matrix,
                         .clip = clip});
     };
     edge(lo, {hi.x, lo.y + kWidth});
@@ -298,13 +300,15 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
                                  .set<Transform2D>({.position = {1080.0F, 200.0F}})
                                  .set<BoxVisual>({.size = {300.0F, 180.0F},
                                                   .color = {0.13F, 0.14F, 0.19F, 0.95F}})
-                                 .set<engine::DrawOrder>({.layer = 2});
+                                 .set<engine::DrawOrder>({.layer = 3})
+                                 // A window: drawn and hit as one unit, raised when pressed.
+                                 .set<engine::StackingContext>({});
   // The header bar drags the card (which keeps swaying while it is dragged).
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {0.0F, -70.0F}})
       .set<BoxVisual>({.size = {300.0F, 40.0F}, .color = {0.36F, 0.42F, 0.95F, 1.0F}})
-      .set<engine::DrawOrder>({.layer = 2})
+      .set<engine::DrawOrder>({.layer = 3})
       .set<engine::Draggable>({.target = card});
   // A broken asset path: shows the magenta/black missing-image placeholder (and logs an
   // error), next to a label saying so.
@@ -312,23 +316,23 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
       .child_of(card)
       .set<Transform2D>({.position = {-130.0F, 112.0F}})
       .set<engine::ImageVisual>({.path = "images/does-not-exist.png", .size = {24.0F, 24.0F}})
-      .set<engine::DrawOrder>({.layer = 2});
+      .set<engine::DrawOrder>({.layer = 3});
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {-110.0F, 118.0F}})
       .set<TextVisual>({.text = "images/does-not-exist.png", .size = 15.0F,
                         .color = {1.0F, 0.6F, 0.9F, 1.0F}})
-      .set<engine::DrawOrder>({.layer = 2});
+      .set<engine::DrawOrder>({.layer = 3});
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {125.0F, -70.0F}})
       .set<engine::ImageVisual>({.path = "images/icon-128.png", .size = {28.0F, 28.0F}})
-      .set<engine::DrawOrder>({.layer = 2});
+      .set<engine::DrawOrder>({.layer = 3});
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {-135.0F, -63.0F}})
       .set<TextVisual>({.text = "ECS card", .size = 20.0F})
-      .set<engine::DrawOrder>({.layer = 2});
+      .set<engine::DrawOrder>({.layer = 3});
   for (int i = 0; i < 3; ++i) {
     const glm::vec4 color{0.25F + (0.25F * static_cast<float>(i)), 0.7F, 0.6F, 0.9F};
     const flecs::entity badge =
@@ -336,7 +340,7 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
             .child_of(card)
             .set<Transform2D>({.position = {-95.0F + (95.0F * static_cast<float>(i)), 30.0F}})
             .set<BoxVisual>({.size = {80.0F, 60.0F}, .color = color})
-            .set<engine::DrawOrder>({.layer = 2})
+            .set<engine::DrawOrder>({.layer = 3})
             .add<engine::Interactive>();
     const flecs::entity label =
         world.entity()
@@ -344,7 +348,7 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
             .set<Transform2D>({.position = {-32.0F, 7.0F}})
             .set<TextVisual>({.text = "child " + std::to_string(i + 1), .size = 16.0F,
                               .color = {0.05F, 0.05F, 0.08F, 1.0F}})
-            .set<engine::DrawOrder>({.layer = 2});
+            .set<engine::DrawOrder>({.layer = 3});
     badge.set<ClickCounter>({.label = label, .baseColor = color});
     badge.observe<engine::Click>([badge](engine::Click&) {
       ClickCounter& counter = badge.ensure<ClickCounter>();
@@ -384,7 +388,8 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
           .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {14, 12, 14, 14},
                                  .gap = 8, .align = LayoutAlign::Stretch})
           .set<LayoutItem>({SizeRule::fixed(320), SizeRule::fit()})
-          .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 0.97F}});
+          .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 0.97F}})
+          .set<engine::StackingContext>({});  // a window: drawn and hit as one unit
 
   // Header: icon, title, flexible space, close button. Dragging the header moves the panel.
   const flecs::entity header = node(panel)
@@ -548,7 +553,8 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
                                  .gap = 6, .align = LayoutAlign::Stretch})
           .set<LayoutItem>({SizeRule::fixed(190), SizeRule::fit()})
           .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 0.97F}})
-          .set<engine::Draggable>({});  // drag it by its title or padding (rows take their presses)
+          .set<engine::Draggable>({})  // drag it by its title or padding (rows take their presses)
+          .set<engine::StackingContext>({});
   node(frame).set<LayoutItem>({}).set<engine::TextVisual>(
       {.text = "Scroll list (drag rows to reorder)", .size = 13.0F,
        .color = {0.65F, 0.67F, 0.75F, 1.0F}});

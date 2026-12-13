@@ -19,6 +19,7 @@ add_executable(engine_tests
   scene_test.cpp
   scroll_test.cpp
   slot_map_test.cpp
+  stacking_test.cpp
   slug_font_data_test.cpp
   text_editor_test.cpp
   text_field_test.cpp
