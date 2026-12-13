@@ -148,6 +148,7 @@
           packages = with pkgs; [
             gdb
             clang-tools
+            gh  # GitHub CLI: CI runs and logs (`gh run watch`, `gh run view --log-failed`)
           ];
 
           # On non-NixOS systems the GPU driver is not in the nix store; use nixGL
