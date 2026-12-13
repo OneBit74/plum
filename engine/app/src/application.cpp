@@ -11,6 +11,11 @@ namespace engine {
 void Application::runFrame(const FrameCallback& onFrame) {
   ENGINE_ZONE_SCOPED;
   window_->pollEvents();
+  // Nothing to show (minimized window, hidden page): no update, no rendering.
+  if (!window_->isVisible()) {
+    ++skippedFrames_;
+    return;
+  }
   renderer_->beginFrame(window_->framebufferSize(), window_->contentScale());
   if (onFrame) {
     onFrame(*renderer_);
@@ -38,6 +43,14 @@ void Application::run(const FrameCallback& onFrame) {
       &loop, 0, true);
 #else
   while (!window_->shouldClose()) {
+    if (!window_->isVisible()) {
+      // Paused: sleep until something happens (restoring the window is an event) instead
+      // of spinning; the timeout keeps shouldClose() and visibility checks going.
+      window_->waitEvents(kPausedWaitSeconds);
+      window_->pollEvents();
+      ++skippedFrames_;
+      continue;
+    }
     runFrame(onFrame);
   }
 #endif

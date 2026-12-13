@@ -73,4 +73,42 @@ TEST(ApplicationTest, CallsFrameCallbackBetweenBeginAndEndFrame) {
       [](engine::IRenderer& target) { target.drawBox(engine::Box{}); });
 }
 
+TEST(ApplicationTest, PausesWhileTheWindowIsNotVisible) {
+  NiceMock<MockWindow> window;
+  StrictMock<MockRenderer> renderer;
+  EXPECT_CALL(window, shouldClose())
+      .WillOnce(Return(false))
+      .WillOnce(Return(false))
+      .WillOnce(Return(false))
+      .WillOnce(Return(true));
+  // Minimized for two iterations, then restored.
+  EXPECT_CALL(window, isVisible())
+      .WillOnce(Return(false))
+      .WillOnce(Return(false))
+      .WillRepeatedly(Return(true));
+  EXPECT_CALL(window, waitEvents(engine::Application::kPausedWaitSeconds)).Times(2);
+  EXPECT_CALL(renderer, beginFrame(_, _)).Times(1);  // only the visible iteration renders
+  EXPECT_CALL(renderer, endFrame()).Times(1);
+  int frames = 0;
+
+  engine::IWindow* windowPtr = &window;
+  engine::IRenderer* rendererPtr = &renderer;
+  fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
+  engine::Application* app = injector.get<engine::Application*>();
+  app->run([&](engine::IRenderer&) { ++frames; });
+  EXPECT_EQ(frames, 1);
+  EXPECT_EQ(app->skippedFrames(), 2U);
+}
+
+TEST(ApplicationTest, ABrowserFrameIsSkippedWhileThePageIsHidden) {
+  NiceMock<MockWindow> window;
+  StrictMock<MockRenderer> renderer;  // no rendering at all
+  EXPECT_CALL(window, isVisible()).WillRepeatedly(Return(false));
+  EXPECT_CALL(window, pollEvents()).Times(1);  // events are still taken
+  engine::IWindow* windowPtr = &window;
+  engine::IRenderer* rendererPtr = &renderer;
+  fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
+  injector.get<engine::Application*>()->runFrame([](engine::IRenderer&) { FAIL() << "no frame callback"; });
+}
+
 }  // namespace

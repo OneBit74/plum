@@ -178,7 +178,11 @@ lifetime: they release GPU resources through the renderer.
 ## The frame loop
 
 `Application::run` polls window events, calls `beginFrame`, your callback, then
-`endFrame`. Inside the callback, call the systems in this order:
+`endFrame`. **While the window cannot be seen it pauses:** a minimized desktop window, or
+a hidden browser page (another tab, a minimized browser), gets no frames, and the desktop
+loop sleeps in `IWindow::waitEvents()` until something happens instead of spinning
+(`IWindow::isVisible()`, `Application::skippedFrames()`). Wall-clock time keeps running,
+so animations driven by it jump ahead after a pause. Inside the callback, call the systems in this order:
 
 ```cpp
 const engine::PointerState pointerState = window->pointer();

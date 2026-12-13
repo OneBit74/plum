@@ -39,6 +39,8 @@ EM_JS(void, engine_install_paste_listener, (void* window), {
   });
 });
 
+EM_JS(bool, engine_page_hidden, (), { return document.hidden; });
+
 EM_JS(void, engine_window_inner_size, (int* width, int* height), {
   HEAP32[width >> 2] = window.innerWidth;
   HEAP32[height >> 2] = window.innerHeight;
@@ -147,6 +149,25 @@ class GlfwWindow final : public IWindow, public IClipboard {
   }
 
   [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return events_; }
+
+  [[nodiscard]] bool isVisible() const override {
+#if defined(__EMSCRIPTEN__)
+    return !engine_page_hidden();  // another tab, a minimized browser window
+#else
+    const FramebufferSize size = framebufferSize();
+    return glfwGetWindowAttrib(window_, GLFW_ICONIFIED) == GLFW_FALSE &&
+           glfwGetWindowAttrib(window_, GLFW_VISIBLE) == GLFW_TRUE && size.width > 0 && size.height > 0;
+#endif
+  }
+
+  void waitEvents(double timeoutSeconds) override {
+#if !defined(__EMSCRIPTEN__)
+    // Callbacks fill the pending buffers; the next pollEvents() hands them over.
+    glfwWaitEventsTimeout(timeoutSeconds);
+#else
+    (void)timeoutSeconds;  // the browser drives frames (and stops them for hidden pages)
+#endif
+  }
 
   [[nodiscard]] std::string clipboardText() const override {
 #if defined(__EMSCRIPTEN__)
