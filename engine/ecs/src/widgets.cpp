@@ -7,6 +7,7 @@
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "engine/ecs/theme.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
@@ -21,6 +22,38 @@ struct SliderReady {};
 struct DropdownReady {};
 
 bool alive(flecs::entity e) { return e.id() != 0 && e.is_alive(); }
+
+// A part's box: an explicit color, or a theme role (resolved when drawing, so theme
+// changes show at once). `interactive`: state colors (hover, press...) from it.
+void styleBox(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColor role, bool interactive) {
+  Themed themed = e.has<Themed>() ? e.get<Themed>() : Themed{};
+  if (color) {
+    themed.box.reset();
+    e.ensure<BoxVisual>().color = *color;
+    if (interactive) {
+      e.set<InteractiveColors>(InteractiveColors::fromBase(*color));
+    }
+  } else {
+    themed.box = role;
+    themed.interactive = interactive;
+    if (e.has<InteractiveColors>()) {
+      e.remove<InteractiveColors>();
+    }
+  }
+  e.set<Themed>(themed);
+}
+
+// A part's text color: explicit, or a theme role.
+void styleText(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColor role) {
+  Themed themed = e.has<Themed>() ? e.get<Themed>() : Themed{};
+  if (color) {
+    themed.text.reset();
+    e.ensure<TextVisual>().color = *color;
+  } else {
+    themed.text = role;
+  }
+  e.set<Themed>(themed);
+}
 
 // --- ReorderableChildren ---
 
@@ -50,7 +83,7 @@ flecs::entity handleTarget(flecs::entity handle, const ResizeHandle& resize) {
 
 void setUpHandle(flecs::entity handle) {
   if (!handle.has<BoxVisual>()) {
-    handle.set<BoxVisual>({.color = {0.45F, 0.47F, 0.55F, 0.8F}});
+    handle.set<BoxVisual>({}).set<Themed>({.box = ThemeColor::Border});
   }
   handle.set<Draggable>({.threshold = 0.0F}).add<HandleReady>();
   handle.observe<DragMove>([handle](DragMove& move) {
@@ -107,9 +140,10 @@ void setSliderValue(flecs::entity slider, float value) {
 }
 
 void setUpSlider(flecs::entity slider) {
-  const Slider& s = slider.get<Slider>();
+  const Slider s = slider.get<Slider>();
   if (!slider.has<BoxVisual>()) {
-    slider.set<BoxVisual>({.color = s.trackColor});
+    slider.set<BoxVisual>({});
+    styleBox(slider, s.trackColor, ThemeColor::Field, false);
   }
   slider.add<Interactive>().add<SliderReady>();
   const DrawOrder order = slider.has<DrawOrder>() ? slider.get<DrawOrder>() : DrawOrder{};
@@ -119,9 +153,9 @@ void setUpSlider(flecs::entity slider) {
                                  .add<SliderKnob>()
                                  .set<Transform2D>({})
                                  .set<DrawOrder>({.layer = order.layer, .z = order.z + 1.0F})
-                                 .set<BoxVisual>({.size = glm::vec2{s.knobSize}, .color = s.knobColor})
-                                 .set<InteractiveColors>(InteractiveColors::fromBase(s.knobColor))
+                                 .set<BoxVisual>({.size = glm::vec2{s.knobSize}})
                                  .set<Draggable>({.vertical = false, .threshold = 0.0F});
+  styleBox(knob, s.knobColor, ThemeColor::Accent, true);
   knob.observe<DragMove>([slider](DragMove& move) {
     const LayoutRect* rect = slider.try_get<LayoutRect>();
     if (rect != nullptr) {
@@ -208,8 +242,8 @@ void setUpDropdown(flecs::entity dropdown) {
   if (!dropdown.has<BoxVisual>()) {
     dropdown.set<BoxVisual>({});
   }
-  if (!dropdown.has<InteractiveColors>()) {
-    dropdown.set<InteractiveColors>(InteractiveColors::fromBase(d.color));
+  if (!dropdown.has<InteractiveColors>() && !dropdown.has<Themed>()) {
+    styleBox(dropdown, d.color, ThemeColor::Raised, true);
   }
   if (!dropdown.has<LayoutContainer>()) {
     dropdown.set<LayoutContainer>({.direction = LayoutDirection::Row, .padding = {10, 5, 8, 5}, .gap = 8,
@@ -222,13 +256,15 @@ void setUpDropdown(flecs::entity dropdown) {
                                   .set<Transform2D>({})
                                   .set<DrawOrder>(order)
                                   .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-                                  .set<TextVisual>({.text = d.placeholder, .size = d.size, .color = d.textColor});
-  world.entity()
-      .child_of(dropdown)
-      .set<Transform2D>({})
-      .set<DrawOrder>(order)
-      .set<LayoutItem>({})
-      .set<TextVisual>({.text = std::string{kArrow}, .size = d.size, .color = d.textColor});
+                                  .set<TextVisual>({.text = d.placeholder, .size = d.size});
+  styleText(label, d.textColor, ThemeColor::Text);
+  const flecs::entity arrow = world.entity()
+                                  .child_of(dropdown)
+                                  .set<Transform2D>({})
+                                  .set<DrawOrder>(order)
+                                  .set<LayoutItem>({})
+                                  .set<TextVisual>({.text = std::string{kArrow}, .size = d.size});
+  styleText(arrow, d.textColor, ThemeColor::Text);
   dropdown.ensure<Dropdown>().label = label;
   dropdown.modified<Dropdown>();
   setDropdownText(dropdown);
@@ -306,11 +342,13 @@ flecs::entity createPopup(flecs::entity dropdown, const IRenderer& renderer) {
           .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {2, 2, 2, 2},
                                  .align = LayoutAlign::Stretch})
           .set<LayoutItem>({SizeRule::fixed(0.0F), SizeRule::fit()})  // height: see updatePopup
-          .set<BoxVisual>({.color = d.popupColor})
-          .set<BorderVisual>({.width = 1.0F, .color = {1.0F, 1.0F, 1.0F, 0.12F}})
+          .set<BoxVisual>({})
+          .set<BorderVisual>({.width = 1.0F})
+          .set<Themed>({.border = ThemeColor::Border})
           .set<DropdownPopup>({dropdown})
           .add<KeepsFocus>()
           .set<StackingContext>({});  // opens in front of every other window
+  styleBox(popup, d.popupColor, ThemeColor::Surface, false);
   if (scrolls) {
     popup.set<ScrollContainer>({.smooth = false});
   }
@@ -324,11 +362,12 @@ flecs::entity createPopup(flecs::entity dropdown, const IRenderer& renderer) {
                                    .padding = {8, kRowPadding, 8, kRowPadding}, .gap = 6,
                                    .align = LayoutAlign::Center})
             .set<BoxVisual>({})
-            .set<InteractiveColors>(InteractiveColors::fromBase(d.popupColor))
             .set<DropdownOption>({i})
             .add<Interactive>();
-    world.entity().child_of(row).set<Transform2D>({}).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-        .set<TextVisual>({.text = d.options[static_cast<std::size_t>(i)], .size = d.size, .color = d.textColor});
+    const flecs::entity text = world.entity().child_of(row).set<Transform2D>({})
+        .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+        .set<TextVisual>({.text = d.options[static_cast<std::size_t>(i)], .size = d.size});
+    styleText(text, d.textColor, ThemeColor::Text);
     row.observe<Click>([dropdown, i](Click& click) {
       setOpen(dropdown, false);
       choose(dropdown, i);
@@ -359,8 +398,15 @@ void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
     if (option == nullptr) {
       return;
     }
+    // The keyboard highlight: accent background with accent text, else the popup's.
     const bool highlighted = option->index == d.highlighted;
-    row.set<InteractiveColors>(InteractiveColors::fromBase(highlighted ? d.highlightColor : d.popupColor));
+    styleBox(row, highlighted ? d.highlightColor : d.popupColor,
+             highlighted ? ThemeColor::Accent : ThemeColor::Surface, true);
+    row.children([&](flecs::entity text) {
+      if (text.has<TextVisual>()) {
+        styleText(text, d.textColor, highlighted ? ThemeColor::TextOnAccent : ThemeColor::Text);
+      }
+    });
   });
   updateLayout(popup, glm::vec2{0.0F}, renderer);
   // A scrolling popup is exactly `maxVisible` rows high (measured, so any font fits).

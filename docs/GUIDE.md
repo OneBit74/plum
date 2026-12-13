@@ -231,6 +231,18 @@ Kinds: **data** (you set fields), **tag** (no data, presence matters), **written
 
 One entity may have a box, a border, an image and text at once; they draw in that order.
 
+### Theme (`ecs/theme.hpp`)
+
+| Component | Kind | Effect |
+|---|---|---|
+| `Theme{colors, textSize, smallTextSize, titleTextSize}` | world singleton | The palette: a color per `ThemeColor` role (`Window`, `Surface`, `Raised`, `Field`, `Border`, `Text`, `TextDim`, `TextOnAccent`, `Accent`, `Selection`, `Focus`, `Scrollbar`, `Danger`). `Theme::dark()` (the default when none is set), `Theme::light()`; `theme[role]`, `theme.set(role, color)`; `themeOf(world)`. |
+| `Themed{box, text, border, interactive}` | data | Takes the entity's box, text and border colors from theme roles (resolved when drawing, so `world.set<Theme>(...)` restyles everything at once). `interactive`: hover/press/drop/drag colors derived from the box role, like `InteractiveColors::fromBase`. |
+
+Engine parts use the theme unless given colors: text fields (`Text`, `TextDim`,
+`Selection`), scrollbars (`Scrollbar`), the focus ring (`Focus`), and the widgets (dropdown:
+`Raised`, `Surface`, `Accent`, `Text`; slider: `Field`, `Accent`; resize handle: `Border`).
+Their color fields are `std::optional`: set one to override the theme for that part.
+
 ### Layout (`ecs/layout.hpp`)
 
 | Component | Kind | Effect |
@@ -406,9 +418,23 @@ world.entity()
 button.observe<engine::Click>([](engine::Click&) { /* clicked, by mouse or keyboard */ });
 ```
 
-Hover and press feedback: give it
-`.set<engine::InteractiveColors>(engine::InteractiveColors::fromBase(color))` instead of a
-color in the `BoxVisual`.
+Hover and press feedback with theme colors: `.set<engine::Themed>({.box =
+engine::ThemeColor::Raised, .interactive = true})` (and `{.text = engine::ThemeColor::Text}`
+on the label); with your own color:
+`.set<engine::InteractiveColors>(engine::InteractiveColors::fromBase(color))`.
+
+### Theming
+
+```cpp
+// Panels and labels take their colors from the theme...
+panel.set<engine::Themed>({.box = engine::ThemeColor::Window, .border = engine::ThemeColor::Border});
+title.set<engine::Themed>({.text = engine::ThemeColor::Text});
+// ...so switching the theme restyles them (and the widgets) in the next frame.
+world.set<engine::Theme>(engine::Theme::light());
+engine::Theme brand = engine::Theme::dark();
+brand.set(engine::ThemeColor::Accent, {0.9F, 0.4F, 0.1F, 1.0F});
+world.set<engine::Theme>(brand);
+```
 
 ### A laid-out panel
 

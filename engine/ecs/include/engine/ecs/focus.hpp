@@ -1,5 +1,6 @@
 #pragma once
 
+#include <optional>
 #include <span>
 
 #include <flecs.h>
@@ -45,7 +46,7 @@ struct FocusRingStyle {
   bool enabled{true};
   float gap{2.0F};
   float width{2.0F};
-  glm::vec4 color{0.55F, 0.75F, 1.0F, 1.0F};
+  std::optional<glm::vec4> color{};  // unset: the theme's Focus color
   float zOffset{100.0F};
 };
 /// Tag of the focus ring entity (created by the FocusManager; one per world). Code that

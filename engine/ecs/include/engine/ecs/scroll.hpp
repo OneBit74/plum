@@ -27,7 +27,7 @@ struct ScrollContainer {
   bool horizontal{false};
   float wheelStep{48.0F};  // pixels per wheel step and per arrow key
   bool showScrollbars{true};  // also makes the bars draggable
-  glm::vec4 scrollbarColor{1.0F, 1.0F, 1.0F, 0.35F};
+  std::optional<glm::vec4> scrollbarColor{};  // unset: the theme's Scrollbar color
   bool smooth{true};  // ease towards new offsets (needs `seconds` in ScrollInteraction::update)
 
   // Maintained by updateLayout() / ScrollInteraction.

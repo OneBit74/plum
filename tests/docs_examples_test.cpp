@@ -13,6 +13,7 @@
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
+#include "engine/ecs/theme.hpp"
 #include "engine/ecs/widgets.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
@@ -311,6 +312,21 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   frame(panel, {press(engine::Key::Down), press(engine::Key::Enter)});  // Medium -> High
   EXPECT_EQ(pickedQuality, 2);
   EXPECT_FALSE(quality.get<engine::Dropdown>().open);
+
+  // "Theming"
+  const flecs::entity title = world.entity().child_of(panel).set<engine::Transform2D>({})
+      .set<engine::LayoutItem>({}).set<engine::TextVisual>({.text = "Title"});
+  panel.set<engine::Themed>({.box = engine::ThemeColor::Window, .border = engine::ThemeColor::Border});
+  title.set<engine::Themed>({.text = engine::ThemeColor::Text});
+  world.set<engine::Theme>(engine::Theme::light());
+  engine::Theme brand = engine::Theme::dark();
+  brand.set(engine::ThemeColor::Accent, {0.9F, 0.4F, 0.1F, 1.0F});
+  world.set<engine::Theme>(brand);
+  std::vector<engine::Box> drawnBoxes;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { drawnBoxes.push_back(b); });
+  frame(panel);
+  ASSERT_FALSE(drawnBoxes.empty());
+  EXPECT_EQ(drawnBoxes.front().color, brand[engine::ThemeColor::Window]);  // the panel, drawn first
 }
 
 }  // namespace

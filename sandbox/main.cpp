@@ -24,6 +24,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
+#include "engine/ecs/theme.hpp"
 #include "engine/ecs/widgets.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/render/affine2d.hpp"
@@ -232,8 +233,8 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
   const flecs::entity card = world.entity("card")
                                  .child_of(root)
                                  .set<Transform2D>({.position = {1080.0F, 200.0F}})
-                                 .set<BoxVisual>({.size = {300.0F, 180.0F},
-                                                  .color = {0.13F, 0.14F, 0.19F, 0.95F}})
+                                 .set<BoxVisual>({.size = {300.0F, 180.0F}})
+                                 .set<engine::Themed>({.box = engine::ThemeColor::Window})
                                  .set<engine::DrawOrder>({.layer = 3})
                                  // A window: drawn and hit as one unit, raised when pressed.
                                  .set<engine::StackingContext>({});
@@ -241,7 +242,8 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {0.0F, -70.0F}})
-      .set<BoxVisual>({.size = {300.0F, 40.0F}, .color = {0.36F, 0.42F, 0.95F, 1.0F}})
+      .set<BoxVisual>({.size = {300.0F, 40.0F}})
+      .set<engine::Themed>({.box = engine::ThemeColor::Accent})
       .set<engine::DrawOrder>({.layer = 3})
       .set<engine::Draggable>({.target = card});
   // A broken asset path: shows the magenta/black missing-image placeholder (and logs an
@@ -266,6 +268,7 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
       .child_of(card)
       .set<Transform2D>({.position = {-135.0F, -63.0F}})
       .set<TextVisual>({.text = "ECS card", .size = 20.0F})
+      .set<engine::Themed>({.text = engine::ThemeColor::TextOnAccent})
       .set<engine::DrawOrder>({.layer = 3});
   for (int i = 0; i < 3; ++i) {
     const glm::vec4 color{0.25F + (0.25F * static_cast<float>(i)), 0.7F, 0.6F, 0.9F};
@@ -310,12 +313,14 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
     return world.entity().child_of(parent).set<engine::Transform2D>({}).set<engine::DrawOrder>(
         {.layer = kLayer});
   };
-  auto label = [&](flecs::entity parent, const std::string& text, float size, glm::vec4 color) {
-    return node(parent).set<LayoutItem>({}).set<TextVisual>(
-        {.text = text, .size = size, .color = color});
+  // Colors come from the theme (switch it with the dropdown in the scroll list window).
+  using engine::ThemeColor;
+  auto label = [&](flecs::entity parent, const std::string& text, float size, ThemeColor role) {
+    return node(parent).set<LayoutItem>({}).set<TextVisual>({.text = text, .size = size})
+        .set<engine::Themed>({.text = role});
   };
-  const glm::vec4 light{0.92F, 0.92F, 0.95F, 1.0F};
-  const glm::vec4 dim{0.65F, 0.67F, 0.75F, 1.0F};
+  const ThemeColor light = ThemeColor::Text;
+  const ThemeColor dim = ThemeColor::TextDim;
 
   const flecs::entity panel =
       node(root)
@@ -323,7 +328,8 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
           .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {14, 12, 14, 14},
                                  .gap = 8, .align = LayoutAlign::Stretch})
           .set<LayoutItem>({SizeRule::fixed(320), SizeRule::fit()})
-          .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 0.97F}})
+          .set<engine::BoxVisual>({})
+          .set<engine::Themed>({.box = ThemeColor::Window})
           .set<engine::StackingContext>({});  // a window: drawn and hit as one unit
 
   // Header: icon, title, flexible space, close button. Dragging the header moves the panel.
@@ -348,7 +354,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   node(header)
       .set<LayoutItem>({SizeRule::fixed(22), SizeRule::fixed(22)})
       .set<engine::BoxVisual>({})
-      .set<engine::InteractiveColors>(engine::InteractiveColors::fromBase({0.8F, 0.3F, 0.35F, 1.0F}))
+      .set<engine::Themed>({.box = ThemeColor::Danger, .interactive = true})
       .add<engine::Interactive>()
       .add<engine::Focusable>();
 
@@ -358,7 +364,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   // shows the submitted text in the status line below.
   // Created now (the fields' observers write to it), attached below them after the loop.
   const flecs::entity status = world.entity().set<LayoutItem>({}).set<TextVisual>(
-      {.text = "Enter submits a field", .size = 13.0F, .color = dim});
+      {.text = "Enter submits a field", .size = 13.0F}).set<engine::Themed>({.text = dim});
   // PIN: a password field (bullets, no copy) that takes at most 6 characters.
   for (const auto& [caption, hint, secret] : {std::tuple{"Name", "your name", false},
                                               std::tuple{"Note", "something longer than the field", false},
@@ -370,7 +376,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
     label(row, caption, 15.0F, dim).set<LayoutItem>({SizeRule::fixed(40), SizeRule::fit()});
     const flecs::entity field = node(row)
                                     .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-                                    .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
+                                    .set<engine::BoxVisual>({}).set<engine::Themed>({.box = ThemeColor::Field})
                                     .set<engine::TextField>({.size = 15.0F,
                                                              .placeholder = hint,
                                                              .maxLength = secret ? 6U : 0U,
@@ -393,7 +399,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   const flecs::entity comments =
       node(commentsRow)
           .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-          .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
+          .set<engine::BoxVisual>({}).set<engine::Themed>({.box = ThemeColor::Field})
           .set<engine::TextField>({.size = 15.0F,
                                    .placeholder = "several lines (Ctrl+Enter submits)",
                                    .multiline = true, .rows = 3});
@@ -407,7 +413,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   // reflow), and layout gives it the height of its lines.
   node(panel).set<LayoutItem>({}).set<TextVisual>(
       {.text = "This paragraph wraps to the panel's width: resize the panel with its grip.",
-       .size = 14.0F, .color = dim, .wrap = true});
+       .size = 14.0F, .wrap = true}).set<engine::Themed>({.text = dim});
 
   // Slider: a knob dragged along a track (horizontal only, limited to the track). The knob
   // is not a LayoutItem, so layout leaves its position to the drag.
@@ -448,17 +454,17 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
     std::fflush(stdout);
   });
   node(footer).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)});  // pushes the buttons right
-  for (const auto& [text, color] : {std::pair{"Cancel", glm::vec4{0.3F, 0.32F, 0.4F, 1.0F}},
-                                    std::pair{"OK", glm::vec4{0.36F, 0.42F, 0.95F, 1.0F}}}) {
+  for (const auto& [text, role] : {std::pair{"Cancel", ThemeColor::Raised}, std::pair{"OK", ThemeColor::Accent}}) {
     const flecs::entity button = node(footer)
                                      .set<LayoutContainer>({.direction = LayoutDirection::Row,
                                                             .padding = {14, 6, 14, 6}})
                                      .set<LayoutItem>({})
                                      .set<engine::BoxVisual>({})
-                                     .set<engine::InteractiveColors>(engine::InteractiveColors::fromBase(color))
+                                     .set<engine::Themed>({.box = role, .interactive = true})
                                      .add<engine::Interactive>()
                                      .add<engine::Focusable>();
-    const flecs::entity caption = label(button, text, 16.0F, light);
+    const flecs::entity caption =
+        label(button, text, 16.0F, role == ThemeColor::Accent ? ThemeColor::TextOnAccent : light);
     button.set<ClickCounter>({.label = caption}).set<Anchor>({text});
     const std::string base = text;
     button.observe<engine::Click>([button, base](engine::Click&) {
@@ -487,16 +493,25 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
   };
   const flecs::entity frame =
       node(root)
-          .set<engine::Transform2D>({.position = {20.0F, 575.0F}})
+          .set<engine::Transform2D>({.position = {20.0F, 535.0F}})
           .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {8, 6, 8, 8},
                                  .gap = 6, .align = LayoutAlign::Stretch})
           .set<LayoutItem>({SizeRule::fixed(190), SizeRule::fit()})
-          .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 0.97F}})
+          .set<engine::BoxVisual>({})
+          .set<engine::Themed>({.box = engine::ThemeColor::Window})
           .set<engine::Draggable>({})  // drag it by its title or padding (rows take their presses)
           .set<engine::StackingContext>({});
   node(frame).set<LayoutItem>({}).set<engine::TextVisual>(
-      {.text = "Scroll list (drag rows to reorder)", .size = 13.0F,
-       .color = {0.65F, 0.67F, 0.75F, 1.0F}});
+      {.text = "Scroll list (drag rows to reorder)", .size = 13.0F})
+      .set<engine::Themed>({.text = engine::ThemeColor::TextDim});
+  // Theme switch: every themed color (windows, widgets, focus ring, text fields) follows.
+  const flecs::entity themeChoice =
+      node(frame)
+          .set<LayoutItem>({})
+          .set<engine::Dropdown>({.options = {"Dark theme", "Light theme"}, .selected = 0, .size = 13.0F});
+  themeChoice.observe<engine::SelectionChanged>([themeChoice](engine::SelectionChanged& changed) {
+    themeChoice.world().set<engine::Theme>(changed.index == 0 ? engine::Theme::dark() : engine::Theme::light());
+  });
   const flecs::entity list = node(frame)
                                  .set<LayoutContainer>({.direction = LayoutDirection::Column,
                                                         .gap = 2, .align = LayoutAlign::Stretch})
@@ -518,20 +533,20 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
     std::fflush(stdout);
   });
   for (int i = 1; i <= 30; ++i) {
-    const glm::vec4 color = i % 2 == 0 ? glm::vec4{0.17F, 0.18F, 0.24F, 1.0F}
-                                       : glm::vec4{0.14F, 0.15F, 0.2F, 1.0F};
     const flecs::entity row = node(list)
                                   .set<LayoutContainer>({.direction = LayoutDirection::Row,
                                                          .padding = {8, 4, 8, 4},
                                                          .align = LayoutAlign::Center})
                                   .set<LayoutItem>({})
                                   .set<engine::BoxVisual>({})
-                                  .set<engine::InteractiveColors>(engine::InteractiveColors::fromBase(color))
+                                  .set<engine::Themed>({.box = i % 2 == 0 ? engine::ThemeColor::Raised
+                                                                          : engine::ThemeColor::Surface,
+                                                        .interactive = true})
                                   .add<engine::Interactive>()
                                   .add<engine::Focusable>();
     const flecs::entity text = node(row).set<LayoutItem>({}).set<engine::TextVisual>(
-        {.text = "Row " + std::to_string(i), .size = 14.0F,
-         .color = {0.92F, 0.92F, 0.95F, 1.0F}});
+        {.text = "Row " + std::to_string(i), .size = 14.0F})
+        .set<engine::Themed>({.text = engine::ThemeColor::Text});
     row.set<ClickCounter>({.label = text});
     if (i == 1 || i == 3) {
       row.set<Anchor>({"row" + std::to_string(i)});
@@ -622,7 +637,7 @@ int main() {
       if (input.event.key == engine::Key::F5 && input.event.action == engine::KeyAction::Press) {
         panel.ensure<engine::Transform2D>().position = {930.0F, 350.0F};
         card.ensure<engine::Transform2D>().position = {1080.0F, 200.0F};
-        scrollList.ensure<engine::Transform2D>().position = {20.0F, 575.0F};
+        scrollList.ensure<engine::Transform2D>().position = {20.0F, 535.0F};
         input.handled = true;
       }
     });

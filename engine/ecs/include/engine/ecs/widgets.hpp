@@ -1,6 +1,7 @@
 #pragma once
 
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -53,8 +54,8 @@ struct Slider {
   float max{1.0F};
   float step{0.0F};
   float knobSize{14.0F};
-  glm::vec4 trackColor{0.25F, 0.27F, 0.34F, 1.0F};
-  glm::vec4 knobColor{0.36F, 0.42F, 0.95F, 1.0F};
+  std::optional<glm::vec4> trackColor{};  // unset: the theme's Field color
+  std::optional<glm::vec4> knobColor{};   // unset: the theme's Accent color
 };
 /// Tag of a slider's knob (created by updateWidgets).
 struct SliderKnob {};
@@ -78,10 +79,11 @@ struct Dropdown {
   std::string placeholder{"Select"};
   float size{15.0F};  // text size, pixels per em
   int maxVisible{6};
-  glm::vec4 color{0.17F, 0.18F, 0.24F, 1.0F};       // the closed control
-  glm::vec4 popupColor{0.12F, 0.13F, 0.17F, 1.0F};
-  glm::vec4 textColor{0.92F, 0.92F, 0.95F, 1.0F};
-  glm::vec4 highlightColor{0.36F, 0.42F, 0.95F, 1.0F};
+  // Colors; unset ones come from the theme (Raised, Surface, Text, Accent).
+  std::optional<glm::vec4> color{};  // the closed control
+  std::optional<glm::vec4> popupColor{};
+  std::optional<glm::vec4> textColor{};
+  std::optional<glm::vec4> highlightColor{};
 
   // Maintained by the widget.
   bool open{false};

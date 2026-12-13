@@ -15,6 +15,7 @@
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "engine/ecs/theme.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/text/text_editor.hpp"
 #include "engine/render/affine2d.hpp"
@@ -102,6 +103,12 @@ void updateSubtree(flecs::entity entity, const glm::mat3& parent) {
 void submitTextField(flecs::entity entity, const TextField& field, const LayoutRect& rect,
                      const glm::mat3& world, const EffectiveDrawOrder& order,
                      const std::optional<ClipRect>& inherited, IRenderer& renderer) {
+  const Theme& theme = themeOf(entity.world());
+  const struct {
+    glm::vec4 text, placeholder, selection, caret, scrollbar;
+  } colors{field.color.value_or(theme[ThemeColor::Text]), field.placeholderColor.value_or(theme[ThemeColor::TextDim]),
+           field.selectionColor.value_or(theme[ThemeColor::Selection]), field.caretColor.value_or(theme[ThemeColor::Text]),
+           field.scrollbarColor.value_or(theme[ThemeColor::Scrollbar])};
   const auto slugFont = renderer.font(field.font.id());
   if (slugFont == nullptr || field.lines.empty()) {
     return;
@@ -131,14 +138,14 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
       renderer.drawText({.font = field.font.id(), .utf8 = hintLine,
                          .position = {left + textFieldLineStart(field, hintLine),
                                       top + ascent + (static_cast<float>(i) * lineHeight)},
-                         .size = field.size, .color = field.placeholderColor, .layer = order.layer,
+                         .size = field.size, .color = colors.placeholder, .layer = order.layer,
                          .z = order.z, .stack = order.stack, .transform = world, .clip = clip, .features = field.features});
     }
   }
   if (const glm::vec4 thumb = textFieldScrollbarThumb(field, rect.size); thumb.w > 0.0F) {
     const ClipRect bounds = transformedBounds(world, glm::vec2{0.0F}, rect.size);
     renderer.drawBox({.center = glm::vec2{thumb.x, thumb.y} + (glm::vec2{thumb.z, thumb.w} * 0.5F),
-                      .size = {thumb.z, thumb.w}, .color = field.scrollbarColor,
+                      .size = {thumb.z, thumb.w}, .color = colors.scrollbar,
                       .layer = order.layer, .z = order.z, .stack = order.stack,
                       .transform = world, .clip = inherited ? intersect(*inherited, bounds) : bounds});
   }
@@ -170,14 +177,14 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
         const float x1 = lineLeft + (span.y * field.size);
         if (x1 > x0) {
           renderer.drawBox({.center = {(x0 + x1) * 0.5F, y + (textHeight * 0.5F)},
-                            .size = {x1 - x0, textHeight}, .color = field.selectionColor,
+                            .size = {x1 - x0, textHeight}, .color = colors.selection,
                             .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip});
         }
       }
     }
     if (!content.empty()) {
       renderer.drawText({.font = field.font.id(), .utf8 = content, .position = {lineLeft, y + ascent},
-                         .size = field.size, .color = field.color, .layer = order.layer,
+                         .size = field.size, .color = colors.text, .layer = order.layer,
                          .z = order.z, .stack = order.stack, .transform = world, .clip = clip, .features = field.features});
     }
   }
@@ -192,14 +199,24 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
                                scale) / scale;
     const float y = top + (static_cast<float>(index) * lineHeight);
     renderer.drawBox({.center = {x + 0.75F, y + (textHeight * 0.5F)}, .size = {1.5F, textHeight},
-                      .color = field.caretColor, .layer = order.layer, .z = order.z, .stack = order.stack,
+                      .color = colors.caret, .layer = order.layer, .z = order.z, .stack = order.stack,
                       .transform = world, .clip = clip});
   }
 }
 
 // The box color for the entity's state (InteractiveColors), else the box's own.
 glm::vec4 boxColor(flecs::entity entity, const BoxVisual& box) {
-  const InteractiveColors* colors = entity.try_get<InteractiveColors>();
+  const Themed* themed = entity.try_get<Themed>();
+  std::optional<InteractiveColors> fromTheme;
+  if (themed != nullptr && themed->box) {
+    const Theme& theme = themeOf(entity.world());
+    const glm::vec4 base = theme[*themed->box];
+    if (!themed->interactive) {
+      return base;
+    }
+    fromTheme = InteractiveColors::fromBase(base, theme[ThemeColor::Accent]);
+  }
+  const InteractiveColors* colors = fromTheme ? &*fromTheme : entity.try_get<InteractiveColors>();
   if (colors == nullptr) {
     return box.color;
   }
@@ -237,14 +254,14 @@ void submitBorder(const BorderVisual& border, glm::vec2 size, const glm::mat3& w
 
 // Line by line: wrapped to the rect when asked, each line aligned in the rect (or around
 // the pen when not laid out). Laid-out text starts at the first baseline below the top.
-void submitTextVisual(const TextVisual& text, const LayoutRect* rect, const glm::mat3& world,
+void submitTextVisual(const TextVisual& text, glm::vec4 color, const LayoutRect* rect, const glm::mat3& world,
                       const EffectiveDrawOrder& order, const std::optional<ClipRect>& clip, IRenderer& renderer) {
   const auto font = renderer.font(text.font.id());
   if (font == nullptr) {
     // No font data to wrap or align with: hand the text over as it is (the renderer
     // decides what to do with an unknown font).
     renderer.drawText({.font = text.font.id(), .utf8 = text.text, .position = {0.0F, 0.0F},
-                       .size = text.size, .color = text.color, .layer = order.layer, .z = order.z, .stack = order.stack,
+                       .size = text.size, .color = color, .layer = order.layer, .z = order.z, .stack = order.stack,
                        .transform = world, .clip = clip, .features = text.features});
     return;
   }
@@ -265,7 +282,7 @@ void submitTextVisual(const TextVisual& text, const LayoutRect* rect, const glm:
     const float x = alignedLineStart(text.align, run->rtl, boxWidth, run->width * text.size);
     renderer.drawText({.font = text.font.id(), .utf8 = line,
                        .position = {x, top + (static_cast<float>(i) * lineHeight)}, .size = text.size,
-                       .color = text.color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world,
+                       .color = color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world,
                        .clip = clip, .features = text.features});
   }
 }
@@ -291,8 +308,14 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip});
     }
   }
-  if (const BorderVisual* border = entity.try_get<BorderVisual>(); border != nullptr && border->color.a > 0.0F) {
-    submitBorder(*border, rect != nullptr ? rect->size : border->size, world, order, clip, renderer);
+  if (const BorderVisual* border = entity.try_get<BorderVisual>()) {
+    BorderVisual drawn = *border;
+    if (const Themed* themed = entity.try_get<Themed>(); themed != nullptr && themed->border) {
+      drawn.color = themeOf(entity.world())[*themed->border];
+    }
+    if (drawn.color.a > 0.0F) {
+      submitBorder(drawn, rect != nullptr ? rect->size : drawn.size, world, order, clip, renderer);
+    }
   }
   if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
     const glm::vec2 size = rect != nullptr ? rect->size : image->size;
@@ -302,7 +325,9 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip});
   }
   if (const TextVisual* text = entity.try_get<TextVisual>()) {
-    submitTextVisual(*text, rect, world, order, clip, renderer);
+    const Themed* themed = entity.try_get<Themed>();
+    const glm::vec4 color = themed != nullptr && themed->text ? themeOf(entity.world())[*themed->text] : text->color;
+    submitTextVisual(*text, color, rect, world, order, clip, renderer);
   }
   if (const TextField* field = entity.try_get<TextField>(); field != nullptr && rect != nullptr) {
     submitTextField(entity, *field, *rect, world, order, clip, renderer);
@@ -320,7 +345,8 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
       const glm::vec4 thumb = scrollbarThumb(*scroll, axis);
       if (thumb.z > 0.0F && thumb.w > 0.0F) {
         renderer.drawBox({.center = glm::vec2{thumb.x, thumb.y} + (glm::vec2{thumb.z, thumb.w} * 0.5F),
-                          .size = {thumb.z, thumb.w}, .color = scroll->scrollbarColor,
+                          .size = {thumb.z, thumb.w},
+                          .color = scroll->scrollbarColor.value_or(themeOf(entity.world())[ThemeColor::Scrollbar]),
                           .layer = order.layer, .z = order.z + 1000.0F, .stack = order.stack, .transform = world,
                           .clip = childClip});
       }
@@ -346,6 +372,7 @@ void registerSceneComponents(flecs::world& world) {
   world.component<BoxVisual>();
   world.component<BorderVisual>();
   world.component<InteractiveColors>();
+  registerThemeComponents(world);
   world.component<ImageVisual>();
   world.component<ImageAssets>();
   world.observer<ImageVisual>("ResolveImageVisual").event(flecs::OnSet).each(resolveImage);

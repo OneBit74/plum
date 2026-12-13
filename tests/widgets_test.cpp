@@ -9,6 +9,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "engine/ecs/theme.hpp"
 #include "engine/ecs/widgets.hpp"
 #include "mocks.hpp"
 
@@ -98,6 +99,66 @@ TEST_F(WidgetsTest, InteractiveColorsFollowTheState) {
   EXPECT_LT(colors.dragging.a, 1.0F);
 }
 
+// --- Theme ---
+
+TEST_F(WidgetsTest, ThemedEntitiesTakeTheirColorsFromTheTheme) {
+  const flecs::entity panel = item(root, {SizeRule::fixed(100), SizeRule::fixed(40)})
+                                  .set<BoxVisual>({.color = {1, 0, 0, 1}})  // replaced by the role
+                                  .set<engine::BorderVisual>({.width = 1})
+                                  .set<engine::Themed>({.box = engine::ThemeColor::Window,
+                                                        .border = engine::ThemeColor::Border});
+  frame();
+  engine::submitDrawables(root, renderer);
+  ASSERT_EQ(boxes.size(), 5U);  // the box and four border edges
+  const engine::Theme dark = engine::Theme::dark();
+  EXPECT_EQ(boxes[0].color, dark[engine::ThemeColor::Window]);
+  EXPECT_EQ(boxes[1].color, dark[engine::ThemeColor::Border]);
+  // Switching the theme restyles at once.
+  world.set<engine::Theme>(engine::Theme::light());
+  boxes.clear();
+  engine::submitDrawables(root, renderer);
+  EXPECT_EQ(boxes[0].color, engine::Theme::light()[engine::ThemeColor::Window]);
+  (void)panel;
+}
+
+TEST_F(WidgetsTest, InteractiveThemedBoxesFollowTheState) {
+  const flecs::entity button = item(root, {SizeRule::fixed(100), SizeRule::fixed(40)})
+                                   .set<BoxVisual>({})
+                                   .set<engine::Themed>({.box = engine::ThemeColor::Raised, .interactive = true})
+                                   .add<engine::Interactive>();
+  frame();
+  frame({.position = worldCenter(button)});
+  engine::submitDrawables(root, renderer);
+  const engine::Theme& theme = engine::themeOf(world);
+  EXPECT_EQ(boxes.at(0).color,
+            engine::InteractiveColors::fromBase(theme[engine::ThemeColor::Raised]).hovered);
+}
+
+TEST_F(WidgetsTest, WidgetsUseTheThemeUnlessGivenColors) {
+  const flecs::entity themedSlider = item(root, {SizeRule::fixed(100), SizeRule::fixed(6)}).set<engine::Slider>({});
+  const flecs::entity redSlider = item(root, {SizeRule::fixed(100), SizeRule::fixed(6)})
+                                      .set<engine::Slider>({.knobColor = glm::vec4{1, 0, 0, 1}});
+  frame();
+  auto knobOf = [](flecs::entity slider) {
+    flecs::entity knob;
+    slider.children([&](flecs::entity e) { knob = e.has<engine::SliderKnob>() ? e : knob; });
+    return knob;
+  };
+  EXPECT_EQ(knobOf(themedSlider).get<engine::Themed>().box, engine::ThemeColor::Accent);
+  EXPECT_FALSE(knobOf(redSlider).get<engine::Themed>().box.has_value());
+  EXPECT_EQ(knobOf(redSlider).get<engine::InteractiveColors>().normal, glm::vec4(1, 0, 0, 1));
+  EXPECT_EQ(themedSlider.get<engine::Themed>().box, engine::ThemeColor::Field);  // the track
+}
+
+TEST_F(WidgetsTest, TheFocusRingUsesTheThemeFocusColor) {
+  item(root, {SizeRule::fixed(100), SizeRule::fixed(40)}).add<engine::Focusable>();
+  engine::Theme custom = engine::Theme::dark();
+  custom.set(engine::ThemeColor::Focus, {0, 1, 0, 1});
+  world.set<engine::Theme>(custom);
+  frame({}, {engine::KeyEvent{engine::Key::Tab, engine::KeyAction::Press, {}}});
+  EXPECT_EQ(focus.ring().get<engine::BorderVisual>().color, glm::vec4(0, 1, 0, 1));
+}
+
 // --- Focus ring ---
 
 TEST_F(WidgetsTest, TheFocusRingIsAnEntityAroundTheFocusedOne) {
@@ -127,7 +188,7 @@ TEST_F(WidgetsTest, TheFocusRingIsAnEntityAroundTheFocusedOne) {
 
 TEST_F(WidgetsTest, TheFocusRingStyleComesFromTheWorld) {
   item(root, {SizeRule::fixed(100), SizeRule::fixed(40)}).add<engine::Focusable>();
-  world.set<engine::FocusRingStyle>({.gap = 1, .width = 3, .color = {1, 0, 0, 1}});
+  world.set<engine::FocusRingStyle>({.gap = 1, .width = 3, .color = glm::vec4{1, 0, 0, 1}});
   frame({}, {engine::KeyEvent{engine::Key::Tab, engine::KeyAction::Press, {}}});
   EXPECT_EQ(focus.ring().get<engine::BorderVisual>().width, 3.0F);
   EXPECT_EQ(focus.ring().get<Transform2D>().position, glm::vec2(-4, -4));

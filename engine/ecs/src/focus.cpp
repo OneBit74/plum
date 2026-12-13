@@ -9,6 +9,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "engine/ecs/theme.hpp"
 
 namespace engine {
 namespace {
@@ -168,7 +169,7 @@ void FocusManager::updateRing(flecs::world world) {
   const DrawOrder order = focused_.has<DrawOrder>() ? focused_.get<DrawOrder>() : DrawOrder{};
   ring_.set<Transform2D>({.position = glm::vec2{area->x, area->y} - out});
   ring_.set<BorderVisual>({.size = glm::vec2{area->z, area->w} + (2.0F * out), .width = style.width,
-                           .color = style.color});
+                           .color = style.color.value_or(themeOf(world)[ThemeColor::Focus])});
   ring_.set<DrawOrder>({.layer = order.layer, .z = order.z + style.zOffset});
   if (ring_.has<Hidden>()) {
     ring_.remove<Hidden>();

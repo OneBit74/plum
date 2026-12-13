@@ -162,6 +162,13 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 - Sandbox: card, layout panel and scroll list are contexts on layer 3. Tests (`tests/stacking_test.cpp`): new windows in front, one unit in draw order (child z 50 stays inside), layers replaced, blocking + pickTopmost, press raises and then the child is clickable, raiseOnPress off, renumbering. Verified in Chromium (card dragged over the panel comes to the front; clicking the panel brings it back).
 - Not yet: nested contexts with their own order inside a window (popups inside a panel), modal blocking (a dialog that blocks everything else), keyboard raise (focus moving into a window does not raise it).
 
+### Theme (2026-12-13, owner request)
+
+- `ecs/theme.hpp`: `ThemeColor` roles, `Theme` world singleton (`dark()` default, `light()`, `set`, `operator[]`, text sizes), `themeOf(world)`, `Themed{box, text, border, interactive}` resolved in the scene pass (box: role color, or `InteractiveColors::fromBase(role, accent)` by state; text and border colors). `registerSceneComponents` registers them.
+- Theme defaults instead of hard-coded colors: `TextField` colors, `ScrollContainer::scrollbarColor`, `FocusRingStyle::color`, `Slider` and `Dropdown` colors are now `std::optional` (unset = theme role); widget parts get `Themed` roles via `styleBox`/`styleText` (explicit colors become `BoxVisual`/`InteractiveColors`/`TextVisual` colors). Highlighted dropdown rows use `Accent` + `TextOnAccent`.
+- Sandbox: windows, labels, fields, buttons (Cancel `Raised`, OK `Accent`, close `Danger`), list rows (`Surface`/`Raised`) and the card chrome use roles; a "Dark theme / Light theme" dropdown in the scroll list window switches live (verified in Chromium). The list window moved up 40 px for the dropdown (a shorter list put the interaction test's drop target in the auto-scroll zone).
+- Tests: role resolution and live switch, interactive roles, widgets themed vs explicit colors, focus ring from the theme, the theming recipe; text field selection color now compared with the theme.
+
 ### Pausing while invisible (2026-12-13, owner request)
 
 - `IWindow::isVisible()` (GLFW: not iconified, visible, non-zero framebuffer; web: `!document.hidden` through EM_JS) and `IWindow::waitEvents(timeout)` (`glfwWaitEventsTimeout`; no-op on the web). `Application::runFrame` polls, then skips the frame when invisible; the desktop `run` loop sleeps in `waitEvents(kPausedWaitSeconds = 0.25)` while invisible. `skippedFrames()` counts. On the web `emscripten_set_main_loop_arg(..., 0, ...)` already uses requestAnimationFrame, which browsers stop for hidden tabs; the `document.hidden` check covers browsers that keep calling. `MockWindow` reports visible by default.

@@ -1,6 +1,7 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -42,11 +43,12 @@ struct TextField {
   bool multiline{false};
   int rows{1};  // visible lines used for the fit height (multi-line fields)
   glm::vec2 padding{8.0F, 5.0F};
-  glm::vec4 color{0.92F, 0.92F, 0.95F, 1.0F};
-  glm::vec4 placeholderColor{0.45F, 0.47F, 0.55F, 1.0F};
-  glm::vec4 selectionColor{0.30F, 0.45F, 0.90F, 0.55F};
-  glm::vec4 caretColor{1.0F, 1.0F, 1.0F, 1.0F};
-  glm::vec4 scrollbarColor{1.0F, 1.0F, 1.0F, 0.35F};  // multi-line fields
+  // Colors; unset ones come from the theme (Text, TextDim, Selection, Text).
+  std::optional<glm::vec4> color{};
+  std::optional<glm::vec4> placeholderColor{};
+  std::optional<glm::vec4> selectionColor{};
+  std::optional<glm::vec4> caretColor{};
+  std::optional<glm::vec4> scrollbarColor{};  // multi-line fields; unset: the theme's
   std::string features{};  // OpenType features for text and placeholder (see Text::features)
   /// Line alignment inside the field (Start: right for right-to-left lines). Lines wider
   /// than the field start at the left and scroll.

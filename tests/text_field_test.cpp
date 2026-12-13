@@ -11,6 +11,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/text_field.hpp"
+#include "engine/ecs/theme.hpp"
 #include "engine/text/text_layout.hpp"
 #include "mocks.hpp"
 
@@ -350,7 +351,7 @@ TEST_F(TextFieldTest, DrawsClippedTextSelectionAndCaret) {
   EXPECT_FLOAT_EQ(texts[0].clip->min.x, 108.0F);  // inside the left padding
   EXPECT_FLOAT_EQ(texts[0].clip->max.x, 212.0F);  // 100 + 120 - 8
   ASSERT_FALSE(boxes.empty());                     // selection (and maybe the caret)
-  EXPECT_EQ(boxes[0].color, state().selectionColor);
+  EXPECT_EQ(boxes[0].color, engine::themeOf(world)[engine::ThemeColor::Selection]);  // unset: the theme's
 }
 
 }  // namespace
