@@ -240,8 +240,8 @@ glm::vec4 scrollbarThumb(const ScrollContainer& scroll, int axis) {
   const float range = scroll.maxOffset()[axis];
   const float position = kBarInset + (range > 0.0F ? (scroll.offset[axis] / range) * (track - length) : 0.0F);
   const int across = 1 - axis;
-  glm::vec2 origin;
-  glm::vec2 size;
+  glm::vec2 origin{0.0F};
+  glm::vec2 size{0.0F};
   origin[axis] = position;
   origin[across] = scroll.viewport[across] - kBarInset - thickness;
   size[axis] = length;
