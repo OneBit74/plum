@@ -2,9 +2,14 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <GLFW/glfw3.h>
+
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/html5.h>
+#endif
 
 #include "engine/platform/window_component.hpp"
 #include "glfw_keys.hpp"
@@ -43,16 +48,16 @@ class GlfwWindow final : public IWindow, public IClipboard {
       const KeyAction keyAction = action == GLFW_PRESS    ? KeyAction::Press
                                   : action == GLFW_REPEAT ? KeyAction::Repeat
                                                           : KeyAction::Release;
-      self->events_.emplace_back(
+      self->pendingEvents_.emplace_back(
           KeyEvent{detail::keyFromGlfw(key), keyAction, detail::modifiersFromGlfw(mods)});
     });
     glfwSetScrollCallback(window_, [](GLFWwindow* window, double x, double y) {
       auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
-      self->wheel_ += glm::vec2{static_cast<float>(x), static_cast<float>(y)};
+      self->pendingWheel_ += glm::vec2{static_cast<float>(x), static_cast<float>(y)};
     });
     glfwSetCharCallback(window_, [](GLFWwindow* window, unsigned int codepoint) {
       auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
-      self->events_.emplace_back(TextEvent{static_cast<char32_t>(codepoint)});
+      self->pendingEvents_.emplace_back(TextEvent{static_cast<char32_t>(codepoint)});
     });
   }
 
@@ -64,10 +69,17 @@ class GlfwWindow final : public IWindow, public IClipboard {
     glfwTerminate();
   }
 
+  // Callbacks collect into the pending buffers; polling hands them over as this frame's
+  // input. On the desktop the callbacks run inside glfwPollEvents(); in a browser they run
+  // between frames and glfwPollEvents() does nothing, so clearing before polling (as this
+  // once did) dropped all keyboard and wheel input there.
   void pollEvents() override {
-    events_.clear();
-    wheel_ = glm::vec2{0.0F};
+#if defined(__EMSCRIPTEN__)
+    followCanvasSize();
+#endif
     glfwPollEvents();
+    events_ = std::exchange(pendingEvents_, {});
+    wheel_ = std::exchange(pendingWheel_, glm::vec2{0.0F});
   }
 
   [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return events_; }
@@ -122,7 +134,26 @@ class GlfwWindow final : public IWindow, public IClipboard {
 
  private:
   GLFWwindow* window_{nullptr};
-  std::vector<InputEvent> events_;
+#if defined(__EMSCRIPTEN__)
+  // The page lays the canvas out (CSS); keep the GLFW window, and so the framebuffer, at
+  // the size it is shown at.
+  void followCanvasSize() {
+    double cssWidth = 0.0;
+    double cssHeight = 0.0;
+    emscripten_get_element_css_size("#canvas", &cssWidth, &cssHeight);
+    const int width = static_cast<int>(cssWidth);
+    const int height = static_cast<int>(cssHeight);
+    int current[2] = {0, 0};
+    glfwGetWindowSize(window_, &current[0], &current[1]);
+    if (width > 0 && height > 0 && (width != current[0] || height != current[1])) {
+      glfwSetWindowSize(window_, width, height);
+    }
+  }
+#endif
+
+  std::vector<InputEvent> pendingEvents_;  // filled by callbacks
+  glm::vec2 pendingWheel_{0.0F};
+  std::vector<InputEvent> events_;         // the last poll's
   glm::vec2 wheel_{0.0F};
 };
 

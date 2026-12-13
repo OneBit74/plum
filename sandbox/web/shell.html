@@ -5,10 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Engine sandbox</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #1e1e2e; color: #ccc; font-family: sans-serif; }
-  body { display: flex; align-items: center; justify-content: center; }
-  /* The engine sizes the canvas (GLFW window size); no pointer lock, no page chrome. */
-  canvas { display: block; outline: none; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: #1e1e2e; color: #ccc; font-family: sans-serif; }
+  /* The canvas fills the window; the engine resizes its framebuffer to match each frame.
+     No pointer lock, no page chrome. */
+  canvas { position: fixed; inset: 0; width: 100vw; height: 100vh; display: block; outline: none; }
   #status { position: fixed; top: 8px; left: 8px; font-size: 13px; }
 </style>
 </head>

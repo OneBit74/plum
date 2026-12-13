@@ -61,7 +61,8 @@ nix develop .#web --command bash -c 'cmake --preset web && cmake --build --prese
 python3 -m http.server -d build/web/sandbox 8080   # then open http://localhost:8080/sandbox.html
 ```
 
-The page needs WebGL2. Assets are packed into `sandbox.data` and appear at `/assets` in the
+The page needs WebGL2. The canvas fills the browser window and the framebuffer follows its
+size (one canvas pixel per CSS pixel for now). Assets are packed into `sandbox.data` and appear at `/assets` in the
 browser's in-memory filesystem. On the web, `Application::run` hands the loop to the browser
 and does not return; Tracy is compiled out. Uncaught errors are logged to the browser console
 with their stack (`sandbox/web/pre.js`).
