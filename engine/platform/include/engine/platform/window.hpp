@@ -3,6 +3,8 @@
 #include <span>
 #include <string>
 
+#include <optional>
+
 #include <glm/glm.hpp>
 
 #include "engine/platform/input.hpp"
@@ -31,6 +33,13 @@ struct PointerState {
   /// Mouse wheel / touchpad scrolling during the last pollEvents(), in wheel steps
   /// (touchpads give fractions). y > 0: scrolled up (away from the user); x > 0: right.
   glm::vec2 wheel{0.0F};
+  /// Where the primary button went down, if it went down during the last pollEvents().
+  /// `position` is sampled once per frame, so a fast press-and-move has already left the
+  /// pressed spot by then; picking a press uses this instead (see pressPoint()).
+  std::optional<glm::vec2> pressPosition{};
+
+  /// The spot a press this frame should act on: pressPosition, else position.
+  [[nodiscard]] glm::vec2 pressPoint() const { return pressPosition.value_or(position); }
 };
 
 /// Opaque handles the renderer needs to attach to a window.

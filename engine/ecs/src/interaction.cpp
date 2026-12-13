@@ -143,17 +143,23 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
   const bool pressedNow = pointer.primaryDown && !wasDown_;
   const bool releasedNow = !pointer.primaryDown && wasDown_;
   pressedThisFrame_ = pressedNow && pointer.inside;
-  pressTarget_ = pressedThisFrame_ ? target : flecs::entity{};
-  if (pressedNow && alive(target)) {
-    pressed_ = target;
+  // A press acts on what was under the pointer when the button went down; the pointer may
+  // have moved on by this frame (a fast drag would otherwise miss its handle).
+  const flecs::entity pressedOn =
+      !pressedThisFrame_                       ? flecs::entity{}
+      : pointer.pressPoint() == pointer.position ? target
+                                               : pick(root, pointer.pressPoint());
+  pressTarget_ = pressedOn;
+  if (pressedNow && alive(pressedOn)) {
+    pressed_ = pressedOn;
     pressed_.add<Pressed>();
-    if (const Draggable* draggable = target.try_get<Draggable>()) {
-      const flecs::entity moved = alive(draggable->target) ? draggable->target : target;
+    if (const Draggable* draggable = pressedOn.try_get<Draggable>()) {
+      const flecs::entity moved = alive(draggable->target) ? draggable->target : pressedOn;
       if (moved.has<Transform2D>()) {
-        dragHandle_ = target;
+        dragHandle_ = pressedOn;
         dragTarget_ = moved;
         dragActive_ = false;
-        dragPressPointer_ = pointer.position;
+        dragPressPointer_ = pointer.pressPoint();
         dragStartPosition_ = moved.get<Transform2D>().position;
         dragParentWorld_ = parentWorld(moved);
         dragToParent_ = std::abs(glm::determinant(dragParentWorld_)) < 1e-12F

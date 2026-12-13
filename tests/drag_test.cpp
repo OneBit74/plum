@@ -81,6 +81,23 @@ TEST_F(DragTest, TheEntityFollowsThePointerAndDoesNotClick) {
   EXPECT_EQ(events, (std::vector<std::string>{"start", "move", "move", "end"}));
 }
 
+// The pointer is sampled once per frame: a fast hand presses the handle and is already
+// off it when the frame polls. The press must still grab the handle, and the target must
+// follow the whole movement since the press.
+TEST_F(DragTest, AFastPressAndMoveStillGrabsTheHandle) {
+  const flecs::entity a = box(root, {50, 50}).set<Draggable>({});
+  engine::updateWorldTransforms(root);
+  interaction.update(root, PointerState{.position = {120, 90}, .primaryDown = true, .inside = true,
+                                        .pressPosition = glm::vec2{52, 51}});
+  EXPECT_TRUE(a.has<engine::Pressed>());
+  EXPECT_TRUE(a.has<engine::Dragging>());
+  EXPECT_EQ(positionOf(a), glm::vec2(118, 89));
+  EXPECT_EQ(interaction.pressTarget(), a);
+  frame({130, 90}, true);
+  EXPECT_EQ(positionOf(a), glm::vec2(128, 89));
+  frame({130, 90}, false);
+}
+
 TEST_F(DragTest, MovementBelowTheThresholdStillClicks) {
   const flecs::entity a = box(root, {50, 50}).set<Draggable>({.threshold = 5.0F});
   int clicks = 0;

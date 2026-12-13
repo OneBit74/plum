@@ -91,6 +91,16 @@ class GlfwWindow final : public IWindow, public IClipboard {
       auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
       self->pendingWheel_ += glm::vec2{static_cast<float>(x), static_cast<float>(y)};
     });
+    // The cursor position at the moment of the press: by the next poll a fast hand has
+    // already moved on. Events arrive in order, so the cursor position is current here.
+    glfwSetMouseButtonCallback(window_, [](GLFWwindow* window, int button, int action, int) {
+      auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
+      if (button == GLFW_MOUSE_BUTTON_LEFT && action == GLFW_PRESS) {
+        glm::dvec2 cursor{0.0};
+        glfwGetCursorPos(window, &cursor.x, &cursor.y);
+        self->pendingPress_ = glm::vec2{cursor};
+      }
+    });
     glfwSetCharCallback(window_, [](GLFWwindow* window, unsigned int codepoint) {
       auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
       self->pendingEvents_.emplace_back(TextEvent{static_cast<char32_t>(codepoint)});
@@ -122,6 +132,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
     glfwPollEvents();
     events_ = std::exchange(pendingEvents_, {});
     wheel_ = std::exchange(pendingWheel_, glm::vec2{0.0F});
+    press_ = std::exchange(pendingPress_, std::nullopt);
   }
 
   [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return events_; }
@@ -190,6 +201,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
     state.inside = glfwGetWindowAttrib(window_, GLFW_HOVERED) == GLFW_TRUE;
 #endif
     state.wheel = wheel_;
+    if (press_) {
+      state.pressPosition = *press_ * scale;
+    }
     return state;
   }
 
@@ -217,6 +231,8 @@ class GlfwWindow final : public IWindow, public IClipboard {
   glm::vec2 pendingWheel_{0.0F};
   std::vector<InputEvent> events_;         // the last poll's
   glm::vec2 wheel_{0.0F};
+  std::optional<glm::vec2> pendingPress_;  // window coordinates
+  std::optional<glm::vec2> press_;
 };
 
 }  // namespace

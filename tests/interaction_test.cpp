@@ -159,6 +159,19 @@ TEST_F(PointerInteractionTest, ReleasingElsewhereCancelsTheClick) {
   EXPECT_FALSE(a.has<engine::Pressed>());
 }
 
+TEST_F(PointerInteractionTest, APressActsWhereTheButtonWentDown) {
+  const flecs::entity a = button(root, {50.0F, 50.0F});
+  const flecs::entity b = button(root, {150.0F, 50.0F});
+  engine::updateWorldTransforms(root);
+  // Pressed over a, the frame samples the pointer over b already.
+  interaction.update(root, PointerState{.position = {150.0F, 50.0F}, .primaryDown = true,
+                                        .inside = true, .pressPosition = glm::vec2{50.0F, 50.0F}});
+  EXPECT_TRUE(a.has<engine::Pressed>());
+  EXPECT_FALSE(b.has<engine::Pressed>());
+  EXPECT_TRUE(b.has<engine::Hovered>());  // hover follows the current position
+  EXPECT_EQ(interaction.pressTarget(), a);
+}
+
 TEST_F(PointerInteractionTest, SurvivesDeletedEntities) {
   const flecs::entity a = button(root, {50.0F, 50.0F});
   frame({50.0F, 50.0F}, true);

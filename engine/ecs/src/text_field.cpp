@@ -251,7 +251,7 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
     // Mouse: a press places the caret (a quick second press selects a word), dragging
     // extends the selection from there.
     if (interaction.pressedThisFrame() && interaction.pressTarget() == entity) {
-      const std::size_t offset = offsetAtPoint(field, rect.size, placement.matrix, pointer.position);
+      const std::size_t offset = offsetAtPoint(field, rect.size, placement.matrix, pointer.pressPoint());
       if (seconds - field.lastPressTime < kDoubleClickSeconds) {
         field.editor.selectWordAt(offset);
         field.dragging = false;
