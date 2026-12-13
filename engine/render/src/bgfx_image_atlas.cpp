@@ -34,7 +34,32 @@ std::optional<ImageAtlas::Placement> ImageAtlas::insert(const ImageData& image) 
   const glm::vec2 topLeft{static_cast<float>(slot->x + kGutter), static_cast<float>(slot->y + kGutter)};
   const glm::vec2 bottomRight = topLeft + glm::vec2{static_cast<float>(image.width),
                                                     static_cast<float>(image.height)};
-  return Placement{index, glm::vec4{topLeft / kSize, bottomRight / kSize}};
+  return Placement{index, glm::vec4{topLeft / kSize, bottomRight / kSize}, *slot};
+}
+
+bool ImageAtlas::remove(const Placement& placement) {
+  if (placement.page >= pages_.size() || !pages_[placement.page].packer.remove(placement.slot)) {
+    return false;
+  }
+  clear(pages_[placement.page], placement.slot);
+  return true;
+}
+
+void ImageAtlas::clear(const Page& page, const AtlasPacker::Rect& slot) {
+  // Same level-by-level footprint as upload(), filled with transparent black.
+  const std::uint32_t levels = static_cast<std::uint32_t>(std::bit_width(std::max(slot.width, slot.height)));
+  for (std::uint32_t level = 0; level < levels; ++level) {
+    const std::uint32_t width = std::max(1U, slot.width >> level);
+    const std::uint32_t height = std::max(1U, slot.height >> level);
+    const std::uint32_t pageLevelSize = std::max(1U, kPageSize >> level);
+    const std::uint32_t x = std::min(slot.x >> level, pageLevelSize - width);
+    const std::uint32_t y = std::min(slot.y >> level, pageLevelSize - height);
+    const bgfx::Memory* zeros = bgfx::alloc(width * height * 4);
+    std::fill_n(zeros->data, zeros->size, std::uint8_t{0});
+    bgfx::updateTexture2D(page.texture, 0, static_cast<std::uint8_t>(level),
+                          static_cast<std::uint16_t>(x), static_cast<std::uint16_t>(y),
+                          static_cast<std::uint16_t>(width), static_cast<std::uint16_t>(height), zeros);
+  }
 }
 
 std::size_t ImageAtlas::addPage() {
@@ -56,7 +81,7 @@ std::size_t ImageAtlas::addPage() {
 }
 
 void ImageAtlas::upload(const Page& page, const AtlasPacker::Rect& slot,
-                        const ImageData& padded) const {
+                        const ImageData& padded) {
   // The padded image is the slot's exact size, so each of its levels maps onto the slot
   // shifted down by the level. Below level 3 the slot is no longer texel-aligned and the
   // write is rounded down, which is where slight bleeding can come from.

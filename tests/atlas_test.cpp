@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <random>
 #include <vector>
@@ -50,6 +51,73 @@ TEST(AtlasPackerTest, FillsAPageExactlyWithEqualTiles) {
   }
   EXPECT_FALSE(packer.insert(8, 8).has_value());
   EXPECT_DOUBLE_EQ(packer.occupancy(), 1.0);
+}
+
+// Random inserts and removals: live rectangles never overlap, stay in bounds and on cells,
+// and the accounted area matches what is live.
+TEST(AtlasPackerTest, StaysConsistentUnderRandomInsertsAndRemovals) {
+  AtlasPacker packer{512, 512, 8};
+  std::mt19937 random{7};
+  std::uniform_int_distribution<std::uint32_t> size{1, 120};
+  std::vector<AtlasPacker::Rect> live;
+  for (int step = 0; step < 3000; ++step) {
+    const bool removeOne = !live.empty() && random() % 3 == 0;
+    if (removeOne) {
+      const std::size_t i = random() % live.size();
+      ASSERT_TRUE(packer.remove(live[i]));
+      ASSERT_FALSE(packer.remove(live[i]));  // not twice
+      live.erase(live.begin() + static_cast<std::ptrdiff_t>(i));
+      continue;
+    }
+    const auto rect = packer.insert(size(random), size(random));
+    if (!rect) {
+      continue;
+    }
+    ASSERT_EQ(rect->x % 8, 0U);
+    ASSERT_EQ(rect->y % 8, 0U);
+    ASSERT_LE(rect->x + rect->width, 512U);
+    ASSERT_LE(rect->y + rect->height, 512U);
+    for (const auto& other : live) {
+      ASSERT_FALSE(overlaps(*rect, other)) << "step " << step;
+    }
+    live.push_back(*rect);
+  }
+  std::uint64_t area = 0;
+  for (const auto& r : live) {
+    area += std::uint64_t{r.width} * r.height;
+  }
+  EXPECT_DOUBLE_EQ(packer.occupancy(), static_cast<double>(area) / (512.0 * 512.0));
+}
+
+TEST(AtlasPackerTest, FreeingEverythingRestoresTheWholePage) {
+  AtlasPacker packer{256, 256, 8};
+  std::mt19937 random{3};
+  std::uniform_int_distribution<std::uint32_t> size{1, 50};
+  std::vector<AtlasPacker::Rect> live;
+  while (const auto rect = packer.insert(size(random), size(random))) {
+    live.push_back(*rect);
+  }
+  ASSERT_GT(live.size(), 10U);
+  std::shuffle(live.begin(), live.end(), random);
+  for (const auto& rect : live) {
+    ASSERT_TRUE(packer.remove(rect));
+  }
+  EXPECT_EQ(packer.freeRectCount(), 1U);
+  EXPECT_DOUBLE_EQ(packer.occupancy(), 0.0);
+  EXPECT_TRUE(packer.insert(256, 256).has_value());
+}
+
+TEST(AtlasPackerTest, ReusesAFreedSlot) {
+  AtlasPacker packer{64, 64, 8};
+  std::vector<AtlasPacker::Rect> tiles;
+  for (int i = 0; i < 16; ++i) {
+    tiles.push_back(*packer.insert(16, 16));
+  }
+  ASSERT_FALSE(packer.insert(16, 16).has_value());
+  ASSERT_TRUE(packer.remove(tiles[5]));
+  const auto again = packer.insert(16, 16);
+  ASSERT_TRUE(again.has_value());
+  EXPECT_EQ(*again, tiles[5]);
 }
 
 TEST(AtlasPackerTest, RejectsWhatCannotFit) {

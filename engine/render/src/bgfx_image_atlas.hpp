@@ -25,7 +25,8 @@ class ImageAtlas {
 
   struct Placement {
     std::size_t page{};
-    glm::vec4 uv{};  // the image's (left, top, right, bottom) in page texture coordinates
+    glm::vec4 uv{};           // the image's (left, top, right, bottom) in page coordinates
+    AtlasPacker::Rect slot{};  // texels reserved on the page, gutter included
   };
 
   ImageAtlas() = default;
@@ -35,6 +36,10 @@ class ImageAtlas {
 
   /// nullopt if the image is larger than kMaxImageSize in either direction.
   std::optional<Placement> insert(const ImageData& image);
+  /// Frees the slot and clears it to transparent; it can be reused by later inserts.
+  bool remove(const Placement& placement);
+  /// Fraction of a page's area in use.
+  [[nodiscard]] double occupancy(std::size_t page) const { return pages_[page].packer.occupancy(); }
 
   [[nodiscard]] std::size_t pageCount() const { return pages_.size(); }
   [[nodiscard]] bgfx::TextureHandle page(std::size_t index) const { return pages_[index].texture; }
@@ -46,7 +51,8 @@ class ImageAtlas {
   };
 
   std::size_t addPage();
-  void upload(const Page& page, const AtlasPacker::Rect& slot, const ImageData& padded) const;
+  static void upload(const Page& page, const AtlasPacker::Rect& slot, const ImageData& padded);
+  static void clear(const Page& page, const AtlasPacker::Rect& slot);
 
   std::vector<Page> pages_;
 };

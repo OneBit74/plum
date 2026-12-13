@@ -16,6 +16,7 @@
 #include "bgfx_quad_pipelines.hpp"
 #include "engine/render/affine2d.hpp"
 #include "engine/core/profiling.hpp"
+#include "engine/core/slot_map.hpp"
 #include "engine/render/draw_list.hpp"
 #include "engine/render/renderer_component.hpp"
 #include "engine/text/text_layout.hpp"
@@ -35,7 +36,6 @@ constexpr std::uint32_t kClearColor = 0x1e1e2eff;  // RGBA
 constexpr MaterialId kFirstFontMaterial = 1;
 constexpr MaterialId kFirstImageMaterial = 0x8000;
 constexpr std::size_t kMaxImageTextures = 0x10000 - kFirstImageMaterial;
-constexpr std::size_t kMaxImages = 0x10000;
 constexpr std::size_t kMaxFonts = kFirstImageMaterial - kFirstFontMaterial;
 
 // ENGINE_BGFX_RENDERER=vulkan|opengl picks a backend (handy for testing both).
@@ -66,6 +66,7 @@ struct ImageTexture {
 struct ImageSlot {
   std::size_t texture;
   glm::vec4 uv;  // (left, top, right, bottom)
+  std::optional<ImageAtlas::Placement> placement;  // set for atlased images
 };
 
 class BgfxRenderer final : public IRenderer {
@@ -109,7 +110,7 @@ class BgfxRenderer final : public IRenderer {
       QuadPipelines::destroy(font.textures);
     }
     for (const ImageTexture& texture : imageTextures_) {
-      if (texture.owned) {
+      if (texture.owned && bgfx::isValid(texture.handle)) {
         bgfx::destroy(texture.handle);
       }
     }
@@ -131,23 +132,36 @@ class BgfxRenderer final : public IRenderer {
   }
 
   ImageId addImage(const ImageData& image) override {
-    if (images_.size() == kMaxImages || imageTextures_.size() == kMaxImageTextures) {
-      throw std::length_error("addImage: too many images");
-    }
     if (image.width == 0 || image.height == 0 || image.width > 0xFFFF || image.height > 0xFFFF) {
       throw std::invalid_argument("addImage: unsupported image size");
     }
+    ImageSlot slot;
     if (const auto placement = atlas_->insert(image)) {
       while (atlasTextures_.size() < atlas_->pageCount()) {
-        atlasTextures_.push_back(imageTextures_.size());
-        imageTextures_.push_back({atlas_->page(atlasTextures_.size() - 1), false});
+        atlasTextures_.push_back(addImageTexture({atlas_->page(atlasTextures_.size()), false}));
       }
-      images_.push_back({atlasTextures_[placement->page], placement->uv});
+      slot = {atlasTextures_[placement->page], placement->uv, placement};
     } else {
-      images_.push_back({imageTextures_.size(), {0.0F, 0.0F, 1.0F, 1.0F}});
-      imageTextures_.push_back({QuadPipelines::createImageTexture(image), true});
+      slot = {addImageTexture({QuadPipelines::createImageTexture(image), true}),
+              {0.0F, 0.0F, 1.0F, 1.0F}, std::nullopt};
     }
-    return static_cast<ImageId>(images_.size() - 1);
+    const std::optional<ImageId> id = images_.insert(slot);
+    if (!id) {
+      releaseImage(slot);
+      throw std::length_error("addImage: too many images");
+    }
+    return *id;
+  }
+
+  bool removeImage(ImageId image) override {
+    std::optional<ImageSlot> slot = images_.remove(image);
+    if (!slot) {
+      return false;
+    }
+    // Draws of this image may already be queued for this frame, so the slot or texture is
+    // released only after the frame is submitted (see endFrame()).
+    pendingReleases_.push_back(*slot);
+    return true;
   }
 
   void beginFrame(FramebufferSize size) override {
@@ -183,12 +197,13 @@ class BgfxRenderer final : public IRenderer {
   }
 
   void drawImage(const Image& image) override {
-    if (image.image >= images_.size()) {
-      warnOnce("image with unknown id skipped");
+    const ImageSlot* found = images_.find(image.image);
+    if (found == nullptr) {
+      warnOnce("image with unknown or removed id skipped");
       return;
     }
     // Map the image-relative source rect into its texture (an atlas page or its own).
-    const ImageSlot& slot = images_[image.image];
+    const ImageSlot& slot = *found;
     const glm::vec2 origin{slot.uv.x, slot.uv.y};
     const glm::vec2 extent = glm::vec2{slot.uv.z, slot.uv.w} - origin;
     Image placed = image;
@@ -201,6 +216,10 @@ class BgfxRenderer final : public IRenderer {
     ENGINE_ZONE_SCOPED;
     submitDrawList();
     bgfx::frame();
+    for (const ImageSlot& slot : pendingReleases_) {
+      releaseImage(slot);
+    }
+    pendingReleases_.clear();
   }
 
   [[nodiscard]] RenderStats stats() const override { return stats_; }
@@ -216,6 +235,35 @@ class BgfxRenderer final : public IRenderer {
   }
 
  private:
+  std::size_t addImageTexture(ImageTexture texture) {
+    if (!freeImageTextures_.empty()) {
+      const std::size_t index = freeImageTextures_.back();
+      freeImageTextures_.pop_back();
+      imageTextures_[index] = texture;
+      return index;
+    }
+    if (imageTextures_.size() == kMaxImageTextures) {
+      if (texture.owned) {
+        bgfx::destroy(texture.handle);
+      }
+      throw std::length_error("addImage: too many image textures");
+    }
+    imageTextures_.push_back(texture);
+    return imageTextures_.size() - 1;
+  }
+
+  // Frees an atlas slot (the page stays) or destroys a large image's texture.
+  void releaseImage(const ImageSlot& slot) {
+    if (slot.placement) {
+      atlas_->remove(*slot.placement);
+      return;
+    }
+    ImageTexture& texture = imageTextures_[slot.texture];
+    bgfx::destroy(texture.handle);
+    texture.handle = BGFX_INVALID_HANDLE;
+    freeImageTextures_.push_back(slot.texture);
+  }
+
   // A minimized window reports 0x0, which bgfx cannot resize to.
   static FramebufferSize clamp(FramebufferSize size) {
     return {std::max(size.width, 1), std::max(size.height, 1)};
@@ -291,8 +339,10 @@ class BgfxRenderer final : public IRenderer {
   std::vector<Font> fonts_;                    // indexed by FontId
   std::optional<ImageAtlas> atlas_;
   std::vector<ImageTexture> imageTextures_;  // indexed by material - kFirstImageMaterial
+  std::vector<std::size_t> freeImageTextures_;
   std::vector<std::size_t> atlasTextures_;   // atlas page -> imageTextures_ index
-  std::vector<ImageSlot> images_;            // indexed by ImageId
+  SlotMap<ImageSlot> images_;                // by ImageId
+  std::vector<ImageSlot> pendingReleases_;   // removed this frame, released after submit
   DrawList drawList_;
   RenderStats stats_;
   bool warned_{false};

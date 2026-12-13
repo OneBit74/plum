@@ -46,30 +46,47 @@ std::shared_ptr<const engine::SlugFontData> loadFont(const std::filesystem::path
 
 // Overlapping translucent boxes on two layers, one of them rotating, to exercise
 // premultiplied blending and (layer, z) ordering, plus text at several sizes.
+// A soft disc of `size` pixels in a hue picked by `index`.
+engine::ImageData makeDot(int index, std::uint32_t size) {
+  const float hue = static_cast<float>(index % 64) / 64.0F * 6.2832F;
+  const glm::vec3 color = 0.5F + (0.5F * glm::vec3{std::cos(hue), std::cos(hue - 2.094F),
+                                                   std::cos(hue + 2.094F)});
+  const float radius = static_cast<float>(size) / 2.0F;
+  std::vector<std::uint8_t> pixels(std::size_t{size} * size * 4);
+  for (std::uint32_t y = 0; y < size; ++y) {
+    for (std::uint32_t x = 0; x < size; ++x) {
+      const float d = glm::length(glm::vec2{x + 0.5F, y + 0.5F} - glm::vec2{radius});
+      const float alpha = std::clamp(radius - d, 0.0F, 1.0F);
+      std::uint8_t* p = &pixels[(std::size_t{y} * size + x) * 4];
+      p[0] = static_cast<std::uint8_t>(color.r * 255.0F);
+      p[1] = static_cast<std::uint8_t>(color.g * 255.0F);
+      p[2] = static_cast<std::uint8_t>(color.b * 255.0F);
+      p[3] = static_cast<std::uint8_t>(alpha * 255.0F);
+    }
+  }
+  return engine::makeImage(size, size, pixels);
+}
+
 // 64 small generated icons (soft discs in different hues). They share one atlas page, so
 // the whole grid draws in a single batch.
 std::vector<engine::ImageId> makeDotIcons(engine::IRenderer& renderer) {
-  constexpr std::uint32_t kSize = 20;
   std::vector<engine::ImageId> ids;
   for (int i = 0; i < 64; ++i) {
-    const float hue = static_cast<float>(i) / 64.0F * 6.2832F;
-    const glm::vec3 color = 0.5F + (0.5F * glm::vec3{std::cos(hue), std::cos(hue - 2.094F),
-                                                     std::cos(hue + 2.094F)});
-    std::vector<std::uint8_t> pixels(kSize * kSize * 4);
-    for (std::uint32_t y = 0; y < kSize; ++y) {
-      for (std::uint32_t x = 0; x < kSize; ++x) {
-        const float d = glm::length(glm::vec2{x + 0.5F, y + 0.5F} - glm::vec2{kSize / 2.0F});
-        const float alpha = std::clamp((kSize / 2.0F) - d, 0.0F, 1.0F);
-        std::uint8_t* p = &pixels[(y * kSize + x) * 4];
-        p[0] = static_cast<std::uint8_t>(color.r * 255.0F);
-        p[1] = static_cast<std::uint8_t>(color.g * 255.0F);
-        p[2] = static_cast<std::uint8_t>(color.b * 255.0F);
-        p[3] = static_cast<std::uint8_t>(alpha * 255.0F);
-      }
-    }
-    ids.push_back(renderer.addImage(engine::makeImage(kSize, kSize, pixels)));
+    ids.push_back(renderer.addImage(makeDot(i, 20)));
   }
   return ids;
+}
+
+// Every few frames one dot is removed and replaced by a new one of a random size (12 to
+// 60 px), so atlas slots are freed and reused continuously (watch with ENGINE_DEBUG_ATLAS=1).
+void churnDots(engine::IRenderer& renderer, std::vector<engine::ImageId>& dots, int frame) {
+  if (frame % 8 != 0) {
+    return;
+  }
+  const auto i = static_cast<std::size_t>((frame / 8) * 37 % 64);
+  const auto size = static_cast<std::uint32_t>(12 + ((frame / 8) * 13 % 49));
+  renderer.removeImage(dots[i]);
+  dots[i] = renderer.addImage(makeDot(frame / 8, size));
 }
 
 void drawDotGrid(engine::IRenderer& renderer, const std::vector<engine::ImageId>& dots,
@@ -265,7 +282,8 @@ int main() {
     engine::IRenderer* renderer = injector.get<engine::IRenderer*>();
     const engine::FontId font = renderer->addFont(loadFont(assetsDir() / "fonts/Inter-Regular.ttf"));
     const engine::ImageId icon = renderer->addImage(engine::loadImage(assetsDir() / "images/icon-128.png"));
-    const std::vector<engine::ImageId> dots = makeDotIcons(*renderer);
+    std::vector<engine::ImageId> dots = makeDotIcons(*renderer);
+    int frame = 0;
 
     flecs::world world;
     engine::registerSceneComponents(world);
@@ -280,6 +298,7 @@ int main() {
       const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
       const float seconds = elapsed.count();
       drawDemo(target, font, icon, seconds);
+      churnDots(target, dots, frame++);
       drawDotGrid(target, dots, font, seconds);
       if (showAtlas) {
         drawAtlasDebug(target, font);

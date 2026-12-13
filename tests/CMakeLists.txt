@@ -9,6 +9,7 @@ add_executable(engine_tests
   image_data_test.cpp
   interaction_test.cpp
   scene_test.cpp
+  slot_map_test.cpp
   slug_font_data_test.cpp
   text_layout_test.cpp)
 target_link_libraries(engine_tests PRIVATE engine_app engine_ecs engine_render_batching engine_text GTest::gtest_main GTest::gmock)

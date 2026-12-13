@@ -27,6 +27,9 @@ class IRenderer {
   virtual FontId addFont(std::shared_ptr<const SlugFontData> font) = 0;
   /// Uploads an image (with its mipmaps); the pixels are not kept.
   virtual ImageId addImage(const ImageData& image) = 0;
+  /// Frees an image's atlas slot or texture. Safe mid-frame: draws already queued this
+  /// frame still complete. Returns false for unknown or already removed ids.
+  virtual bool removeImage(ImageId image) = 0;
 
   virtual void beginFrame(FramebufferSize size) = 0;
   /// Queue for this frame; everything draws at endFrame() in (layer, z, material) order.

@@ -364,6 +364,47 @@ TEST_F(GpuFixture, AtlasImagesBatchAndDoNotBleed) {
   EXPECT_GE(darkest, 250);
 }
 
+// Removing an image frees its slot for the next image of the same size, which then
+// renders its own pixels there (and nothing of the old one).
+TEST_F(GpuFixture, AtlasReusesRemovedSlots) {
+  auto solid = [](glm::u8vec4 color) {
+    std::vector<std::uint8_t> pixels(24 * 24 * 4);
+    for (std::size_t i = 0; i < pixels.size(); i += 4) {
+      pixels[i] = color.r;
+      pixels[i + 1] = color.g;
+      pixels[i + 2] = color.b;
+      pixels[i + 3] = color.a;
+    }
+    return engine::makeImage(24, 24, pixels);
+  };
+  engine::ImageAtlas atlas;
+  const auto red = atlas.insert(solid({255, 0, 0, 255}));
+  ASSERT_TRUE(red && atlas.remove(*red));
+  ASSERT_FALSE(atlas.remove(*red));
+  const auto blue = atlas.insert(solid({0, 0, 255, 255}));
+  ASSERT_TRUE(blue);
+  EXPECT_EQ(blue->slot, red->slot);
+  EXPECT_DOUBLE_EQ(atlas.occupancy(0), static_cast<double>(blue->slot.width * blue->slot.height) /
+                                           (2048.0 * 2048.0));
+
+  engine::DrawList list;
+  list.addImage({.center = {60.0F, 60.0F}, .size = {24.0F, 24.0F}, .uv = blue->uv}, 1);
+  list.build();
+  const std::vector<std::uint8_t> rgba = renderRgba([&](bgfx::ViewId view) {
+    EXPECT_TRUE(pipelines_->submitImages(view, list.imageVertices(), atlas.page(0)));
+  });
+  int maxRed = 0;
+  int minBlue = 255;
+  for (std::uint32_t y = 48; y < 72; ++y) {
+    for (std::uint32_t x = 48; x < 72; ++x) {
+      maxRed = std::max<int>(maxRed, rgba[(std::size_t{y} * kWidth + x) * 4]);
+      minBlue = std::min<int>(minBlue, rgba[(std::size_t{y} * kWidth + x) * 4 + 2]);
+    }
+  }
+  EXPECT_EQ(maxRed, 0);
+  EXPECT_EQ(minBlue, 255);
+}
+
 INSTANTIATE_TEST_SUITE_P(Inter, TextRenderTest,
                          ::testing::Values("Inter-Regular.ttf", "Inter-Regular.otf"));
 

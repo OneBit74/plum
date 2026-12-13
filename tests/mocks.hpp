@@ -20,6 +20,7 @@ class MockRenderer : public IRenderer {
  public:
   MOCK_METHOD(FontId, addFont, (std::shared_ptr<const SlugFontData>), (override));
   MOCK_METHOD(ImageId, addImage, (const ImageData&), (override));
+  MOCK_METHOD(bool, removeImage, (ImageId), (override));
   MOCK_METHOD(void, beginFrame, (FramebufferSize), (override));
   MOCK_METHOD(void, drawBox, (const Box&), (override));
   MOCK_METHOD(void, drawText, (const Text&), (override));
