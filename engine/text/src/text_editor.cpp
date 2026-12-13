@@ -200,7 +200,7 @@ void TextEditor::selectWordAt(std::size_t offset) {
 }
 
 std::vector<TextLine> wrapLines(SlugFont& font, std::string_view text, float pixelsPerEm,
-                                float maxWidth) {
+                                float maxWidth, std::string_view features) {
   std::vector<TextLine> lines;
   TextLine line{};
   // Last place a soft wrap may happen on this line: after a run of spaces.
@@ -216,7 +216,8 @@ std::vector<TextLine> wrapLines(SlugFont& font, std::string_view text, float pix
     if (paragraph == nullptr) {
       paragraphStart = offset;
       const std::size_t end = text.find('\n', offset);
-      paragraph = font.shape(text.substr(offset, end == std::string_view::npos ? std::string_view::npos : end - offset));
+      paragraph = font.shape(text.substr(offset, end == std::string_view::npos ? std::string_view::npos : end - offset),
+                             features);
     }
     std::size_t next = offset + 1;
     while (next < text.size() && isContinuation(text[next])) {
@@ -271,15 +272,17 @@ std::size_t lineOf(const std::vector<TextLine>& lines, std::size_t offset) {
   return index;
 }
 
-float caretX(SlugFont& font, std::string_view text, float pixelsPerEm, std::size_t offset) {
-  return font.shape(text)->caretAt(std::min(offset, text.size())) * pixelsPerEm;
+float caretX(SlugFont& font, std::string_view text, float pixelsPerEm, std::size_t offset,
+             std::string_view features) {
+  return font.shape(text, features)->caretAt(std::min(offset, text.size())) * pixelsPerEm;
 }
 
-std::size_t offsetAtX(SlugFont& font, std::string_view text, float pixelsPerEm, float x) {
+std::size_t offsetAtX(SlugFont& font, std::string_view text, float pixelsPerEm, float x,
+                      std::string_view features) {
   if (pixelsPerEm <= 0.0F) {
     return 0;
   }
-  return font.shape(text)->offsetAt(x / pixelsPerEm);
+  return font.shape(text, features)->offsetAt(x / pixelsPerEm);
 }
 
 }  // namespace engine

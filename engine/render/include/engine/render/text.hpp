@@ -27,6 +27,9 @@ struct Text {
   /// E.g. rotationAround(position, angle) spins the text around its pen start.
   glm::mat3 transform{1.0F};
   std::optional<ClipRect> clip{};  // window-pixel scissor; none draws everywhere
+  /// OpenType features in HarfBuzz syntax, comma separated: "tnum" (tabular digits),
+  /// "-liga" (no ligatures), "ss01", "cv05=2"... Empty: the font's defaults.
+  std::string_view features{};
 };
 
 }  // namespace engine

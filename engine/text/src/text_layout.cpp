@@ -22,14 +22,15 @@ void forEachLine(std::string_view utf8, F&& line) {
 
 }  // namespace
 
-TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm) {
+TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm,
+                        std::string_view features) {
   const FontMetrics& m = font.metrics();
   TextMetrics metrics;
   metrics.lineHeight = (m.ascender - m.descender + m.lineGap) * pixelsPerEm;
   metrics.ascent = m.ascender * pixelsPerEm;
   std::size_t lines = 0;
   forEachLine(utf8, [&](std::string_view line, std::size_t) {
-    metrics.width = std::max(metrics.width, font.shape(line)->width * pixelsPerEm);
+    metrics.width = std::max(metrics.width, font.shape(line, features)->width * pixelsPerEm);
     ++lines;
   });
   metrics.height = static_cast<float>(lines) * metrics.lineHeight;
@@ -37,7 +38,7 @@ TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm
 }
 
 std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8, glm::vec2 origin,
-                                  float pixelsPerEm, float minScale) {
+                                  float pixelsPerEm, float minScale, std::string_view features) {
   std::vector<GlyphQuad> quads;
   if (pixelsPerEm <= 0.0F || minScale <= 0.0F) {
     return quads;  // nothing visible (or a degenerate transform)
@@ -47,7 +48,7 @@ std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8, glm::ve
   const float dilationEm = kGlyphDilationPixels / (pixelsPerEm * minScale);
 
   forEachLine(utf8, [&](std::string_view line, std::size_t index) {
-    const auto run = font.shape(line);
+    const auto run = font.shape(line, features);
     glm::vec2 pen{origin.x, origin.y + (static_cast<float>(index) * lineHeight)};
     for (const ShapedGlyph& shaped : run->glyphs) {
       const SlugGlyph* glyph = font.data().findGlyph(shaped.glyph);

@@ -341,12 +341,16 @@ bool SlugFont::ensureGlyphs(std::u32string_view codepoints) {
 
 bool SlugFont::ensureGlyphs(std::string_view utf8) { return ensureGlyphs(decodeUtf8(utf8)); }
 
-std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8) {
+std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::string_view features) {
   Impl& impl = *impl_;
-  if (const auto it = impl.runs.find(std::string{utf8}); it != impl.runs.end()) {
+  // Key: features, a separator that cannot occur in either, then the text.
+  std::string key{features};
+  key += '\0';
+  key += utf8;
+  if (const auto it = impl.runs.find(key); it != impl.runs.end()) {
     return it->second;
   }
-  auto run = std::make_shared<const ShapedRun>(impl.shaper.shape(utf8));
+  auto run = std::make_shared<const ShapedRun>(impl.shaper.shape(utf8, features));
   bool added = false;
   for (const ShapedGlyph& g : run->glyphs) {
     if (!impl.data.glyphs.contains(g.glyph)) {
@@ -360,7 +364,7 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8) {
   if (impl.runs.size() >= Impl::kMaxCachedRuns) {
     impl.runs.clear();
   }
-  impl.runs.emplace(std::string{utf8}, run);
+  impl.runs.emplace(std::move(key), run);
   return run;
 }
 

@@ -224,7 +224,8 @@ class BgfxRenderer final : public IRenderer {
     // Shapes the text and builds missing glyphs (re-uploaded in endFrame() if any).
     const std::vector<GlyphQuad> glyphs = layoutText(font, text.utf8, text.position,
                                                      text.size,
-                                                     minScale(text.transform) * contentScale_);
+                                                     minScale(text.transform) * contentScale_,
+                                                     text.features);
     drawList_.addGlyphs(glyphs, text.color, text.layer, text.z,
                         static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform,
                         text.clip);

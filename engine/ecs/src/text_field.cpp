@@ -36,7 +36,7 @@ std::vector<TextLine> currentLines(const TextField& field) {
     return {TextLine{0, field.text().size(), 0.0F}};
   }
   return wrapLines(*field.fontData, field.text(), field.size,
-                   field.multiline ? field.wrapWidth : 0.0F);
+                   field.multiline ? field.wrapWidth : 0.0F, field.features);
 }
 
 std::string_view lineText(const TextField& field, const TextLine& line) {
@@ -46,11 +46,11 @@ std::string_view lineText(const TextField& field, const TextLine& line) {
 // Caret x within its visual line.
 float caretXInLine(const TextField& field, const std::vector<TextLine>& lines, std::size_t offset) {
   const TextLine& line = lines[lineOf(lines, offset)];
-  return caretX(*field.fontData, lineText(field, line), field.size, offset - line.start);
+  return caretX(*field.fontData, lineText(field, line), field.size, offset - line.start, field.features);
 }
 
 std::size_t offsetInLine(const TextField& field, const TextLine& line, float x) {
-  return line.start + offsetAtX(*field.fontData, lineText(field, line), field.size, x);
+  return line.start + offsetAtX(*field.fontData, lineText(field, line), field.size, x, field.features);
 }
 
 // End of a visual line for End: before the space a soft wrap broke after, so the caret

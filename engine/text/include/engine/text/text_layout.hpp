@@ -32,7 +32,8 @@ struct TextMetrics {
 };
 
 /// Measures UTF-8 text exactly as layoutText() places it (shaped, line by line).
-[[nodiscard]] TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm);
+[[nodiscard]] TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm,
+                                      std::string_view features = {});
 
 /// Lays out UTF-8 text starting at `origin` (pen position on the first baseline, pixels,
 /// y down). Each line ('\n' starts the next, one line height lower) is shaped by
@@ -40,9 +41,10 @@ struct TextMetrics {
 /// lacks show .notdef. Builds the glyphs it needs. Glyphs without an outline only advance
 /// the pen. `minScale`: smallest scale the quads will be drawn with afterwards (see
 /// minScale() in affine2d.hpp); the dilation grows to stay at least kGlyphDilationPixels
-/// on screen.
+/// on screen. `features`: OpenType features (see SlugFont::shape).
 [[nodiscard]] std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8,
                                                 glm::vec2 origin, float pixelsPerEm,
-                                                float minScale = 1.0F);
+                                                float minScale = 1.0F,
+                                                std::string_view features = {});
 
 }  // namespace engine

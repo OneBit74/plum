@@ -79,9 +79,12 @@ class SlugFont {
   bool ensureGlyphs(std::string_view utf8);
 
   /// Shapes one line of UTF-8 text (no line breaks) with HarfBuzz and builds the glyphs it
-  /// uses (which may be glyphs no code point maps to, such as ligatures). Results are
-  /// cached per string; the shared pointer stays valid however the cache changes.
-  [[nodiscard]] std::shared_ptr<const ShapedRun> shape(std::string_view utf8);
+  /// uses (which may be glyphs no code point maps to, such as ligatures). `features`:
+  /// OpenType features, comma separated ("tnum", "-liga"); empty = the font's defaults.
+  /// Results are cached per string and features; the shared pointer stays valid however
+  /// the cache changes.
+  [[nodiscard]] std::shared_ptr<const ShapedRun> shape(std::string_view utf8,
+                                                       std::string_view features = {});
 
  private:
   struct Impl;

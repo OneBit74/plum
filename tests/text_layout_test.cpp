@@ -173,6 +173,22 @@ TEST_F(TextLayoutTest, LigaturesAreOneGlyphWithCaretsInside) {
   EXPECT_NE(run->glyphs[1].glyph, font->shape("-")->glyphs[0].glyph);
 }
 
+TEST_F(TextLayoutTest, OpenTypeFeaturesChangeTheShaping) {
+  // "-calt" turns off Inter's contextual alternates: "->" stays two glyphs.
+  EXPECT_EQ(font->shape("a->b")->glyphs.size(), 3U);
+  EXPECT_EQ(font->shape("a->b", "-calt")->glyphs.size(), 4U);
+  // "tnum": tabular digits, all as wide as each other ("1" is narrow by default).
+  const float one = font->shape("1")->width;
+  const float eight = font->shape("8")->width;
+  EXPECT_LT(one, eight);
+  EXPECT_FLOAT_EQ(font->shape("1", "tnum")->width, font->shape("8", "tnum")->width);
+  // Several features, spaces allowed; garbage is ignored.
+  EXPECT_EQ(font->shape("a->b", " tnum , -calt,%%")->glyphs.size(), 4U);
+  // Measuring and layout take the same features.
+  EXPECT_FLOAT_EQ(engine::measureText(*font, "1111", 10.0F, "tnum").width,
+                  font->shape("1111", "tnum")->width * 10.0F);
+}
+
 TEST_F(TextLayoutTest, CaretsFollowTheShapedAdvances) {
   const auto run = font->shape("AVA");
   float pen = 0.0F;

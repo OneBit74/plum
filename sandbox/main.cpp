@@ -111,8 +111,9 @@ void drawDotGrid(engine::IRenderer& renderer, const std::vector<engine::ImageHan
   const std::string line = "last frame: " + std::to_string(stats.drawCalls) + " draw calls, " +
                            std::to_string(stats.quads) + " quads, " +
                            std::to_string(stats.imagePages) + " atlas page(s)";
+  // Tabular digits ("tnum"): changing numbers keep their width, so the line does not jitter.
   renderer.drawText({.font = font, .utf8 = line, .position = {660.0F, 150.0F}, .size = 15.0F,
-                     .color = {0.85F, 0.85F, 0.9F, 1.0F}, .z = 20.0F});
+                     .color = {0.85F, 0.85F, 0.9F, 1.0F}, .z = 20.0F, .features = "tnum"});
 }
 
 void drawDemo(engine::IRenderer& renderer, engine::FontId font, engine::ImageId icon,
@@ -473,6 +474,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
                                                       .minSize = {60.0F, -1.0F}})  // may shrink to 60
                                     .set<engine::BoxVisual>({.color = {0.25F, 0.27F, 0.34F, 1.0F}});
     const flecs::entity value = label(row, "50 %", 16.0F, dim);
+    value.ensure<TextVisual>().features = "tnum";  // the row does not reflow as digits change
     const flecs::entity knob =
         node(track)
             .set<engine::Transform2D>({.position = {kTrack * 0.5F, 3.0F}})

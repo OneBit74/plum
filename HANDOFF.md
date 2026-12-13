@@ -237,7 +237,8 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 - Carets: each cluster's left edge and width from the glyphs; several characters in one cluster (ligature "->", "e" + combining accent) share its width evenly. Left-to-right only.
 - Tests: kerning (AV, To narrower than plain advances), glyphs built by shaping + cache identity, combining mark cluster and caret spread, Inter's "->" ligature with a caret inside, carets follow advances, .notdef for missing characters, plus the existing layout/editor/text-field tests moved to the new API; GPU tests render shaped text against the CPU reference (pass). Sandbox: a "shaped:" line (AVATAR, To, Wa, a->b, <->, e + U+0301 next to precomposed é). Verified natively, in the nix package and in headless Chromium.
 - Also fixed: clang `-Wbraced-scalar-init` warnings for `{BGFX_INVALID_HANDLE}` members (now `= BGFX_INVALID_HANDLE`), seen in the web build.
-- Not yet: RTL carets/bidi, OpenType feature selection (`tnum`, `ss01`...), font fallback chains, a shaping-aware hit area for text.
+- OpenType features (2026-12-13): `features` strings (comma-separated `hb_feature_from_string` syntax) on `Text`, `TextVisual`, `TextField`, passed through `shape`/`layoutText`/`measureText`/`wrapLines`/`caretX`/`offsetAtX`; the run cache key is features + NUL + text. Tests: `-calt` keeps "->" two glyphs, `tnum` equalizes digit widths, parsing tolerates spaces and garbage, layout measures with features. Sandbox: the stats line and the Volume value use `tnum`.
+- Not yet: RTL carets/bidi, font fallback chains, a shaping-aware hit area for text.
 
 ### Slug text notes
 

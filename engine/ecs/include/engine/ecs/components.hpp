@@ -77,6 +77,7 @@ struct TextVisual {
   std::string text{};    // UTF-8
   float size{16.0F};     // pixels per em
   glm::vec4 color{1.0F};  // straight alpha
+  std::string features{};  // OpenType features, e.g. "tnum" (see Text::features)
 };
 
 /// Tag: the entity and its whole subtree are not drawn.

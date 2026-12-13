@@ -96,13 +96,14 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
   if (text.empty()) {
     // Multi-line placeholders wrap like the text.
     const std::vector<TextLine> hint =
-        wrapLines(*slugFont, field.placeholder, field.size, field.multiline ? field.wrapWidth : 0.0F);
+        wrapLines(*slugFont, field.placeholder, field.size, field.multiline ? field.wrapWidth : 0.0F,
+                  field.features);
     for (std::size_t i = 0; i < hint.size(); ++i) {
       renderer.drawText({.font = field.font.id(),
                          .utf8 = std::string_view{field.placeholder}.substr(hint[i].start, hint[i].end - hint[i].start),
                          .position = {left, top + ascent + (static_cast<float>(i) * lineHeight)},
                          .size = field.size, .color = field.placeholderColor, .layer = order.layer,
-                         .z = order.z, .transform = world, .clip = clip});
+                         .z = order.z, .transform = world, .clip = clip, .features = field.features});
     }
   }
   if (const glm::vec4 thumb = textFieldScrollbarThumb(field, rect.size); thumb.w > 0.0F) {
@@ -125,8 +126,8 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
         !(selEnd == line.start && i > 0)) {
       const std::size_t from = std::max(selStart, line.start) - line.start;
       const std::size_t to = std::min(selEnd, line.end) - line.start;
-      float x0 = left + caretX(*slugFont, content, field.size, from);
-      float x1 = left + caretX(*slugFont, content, field.size, to);
+      float x0 = left + caretX(*slugFont, content, field.size, from, field.features);
+      float x1 = left + caretX(*slugFont, content, field.size, to, field.features);
       if (selEnd > line.end) {
         x1 += field.size * 0.3F;  // the selection continues past this line's end
       }
@@ -139,7 +140,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
     if (!content.empty()) {
       renderer.drawText({.font = field.font.id(), .utf8 = content, .position = {left, y + ascent},
                          .size = field.size, .color = field.color, .layer = order.layer,
-                         .z = order.z, .transform = world, .clip = clip});
+                         .z = order.z, .transform = world, .clip = clip, .features = field.features});
     }
   }
   if (field.caretVisible) {
@@ -148,7 +149,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
     const TextLine& line = field.lines[index];
     const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;
     const float x = std::round((left + caretX(*slugFont, text.substr(line.start, line.end - line.start),
-                                              field.size, caret - line.start)) * scale) / scale;
+                                              field.size, caret - line.start, field.features)) * scale) / scale;
     const float y = top + (static_cast<float>(index) * lineHeight);
     renderer.drawBox({.center = {x + 0.75F, y + (textHeight * 0.5F)}, .size = {1.5F, textHeight},
                       .color = field.caretColor, .layer = order.layer, .z = order.z,
@@ -189,7 +190,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
     }
     renderer.drawText({.font = text->font.id(), .utf8 = text->text, .position = pen,
                        .size = text->size, .color = text->color, .layer = order.layer,
-                       .z = order.z, .transform = world, .clip = clip});
+                       .z = order.z, .transform = world, .clip = clip, .features = text->features});
   }
   if (const TextField* field = entity.try_get<TextField>(); field != nullptr && rect != nullptr) {
     submitTextField(entity, *field, *rect, world, order, clip, renderer);

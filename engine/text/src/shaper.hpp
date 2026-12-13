@@ -22,7 +22,9 @@ class Shaper {
   /// Shapes one line (no line breaks) with the font's default features (kerning,
   /// standard ligatures, mark positioning). Script, language and direction are guessed
   /// from the text.
-  [[nodiscard]] ShapedRun shape(std::string_view utf8);
+  /// `features`: comma-separated HarfBuzz feature strings ("tnum", "-liga", "ss01=1");
+  /// unparsable entries are ignored.
+  [[nodiscard]] ShapedRun shape(std::string_view utf8, std::string_view features = {});
 
  private:
   hb_font_t* font_{nullptr};

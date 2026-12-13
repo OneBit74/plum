@@ -143,6 +143,17 @@ TEST_F(LayoutTest, TextItemsAreSizedByTheirMeasuredText) {
   EXPECT_FLOAT_EQ(size(row).x, m.width + 12);
 }
 
+TEST_F(LayoutTest, TextIsMeasuredWithItsFeatures) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
+  row.set<LayoutItem>({});
+  const flecs::entity plain = item(row, {}).set<engine::TextVisual>({.text = "111", .size = 20});
+  const flecs::entity tabular =
+      item(row, {}).set<engine::TextVisual>({.text = "111", .size = 20, .features = "tnum"});
+  layout(row, {500, 500});
+  EXPECT_FLOAT_EQ(size(tabular).x, engine::measureText(*font, "111", 20, "tnum").width);
+  EXPECT_GT(size(tabular).x, size(plain).x);  // tabular ones are wider than proportional ones
+}
+
 TEST_F(LayoutTest, MeasuresCharactersTheFontHasNotBuiltYet) {
   const std::uint32_t enye = engine::FontFace{kFonts / "Inter-Regular.ttf"}.glyphIndex(U'\u00F1');
   ASSERT_NE(enye, 0U);

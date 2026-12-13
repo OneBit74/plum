@@ -293,7 +293,7 @@ class Layouter {
     if (const TextVisual* text = entity.try_get<TextVisual>()) {
       if (const auto font = renderer_.font(text->font.id())) {
         // Shaped like drawing; builds the glyphs it needs (measures real glyphs, not .notdef).
-        const TextMetrics metrics = measureText(*font, text->text, text->size);
+        const TextMetrics metrics = measureText(*font, text->text, text->size, text->features);
         size = glm::max(size, glm::vec2{metrics.width, metrics.height});
         minimum = glm::max(minimum, glm::vec2{metrics.width, metrics.height});
       }
@@ -307,7 +307,7 @@ class Layouter {
       // pushes its neighbours around while typing, and since layout runs before input
       // each frame, its scroll would lag one frame behind its width (visible jitter).
       if (const auto font = renderer_.font(field->font.id())) {
-        float placeholder = measureText(*font, field->placeholder, field->size).width;
+        float placeholder = measureText(*font, field->placeholder, field->size, field->features).width;
         if (field->multiline) {
           placeholder = std::min(placeholder, 12.0F * field->size);  // it wraps
         }

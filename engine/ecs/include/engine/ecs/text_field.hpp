@@ -46,6 +46,7 @@ struct TextField {
   glm::vec4 selectionColor{0.30F, 0.45F, 0.90F, 0.55F};
   glm::vec4 caretColor{1.0F, 1.0F, 1.0F, 1.0F};
   glm::vec4 scrollbarColor{1.0F, 1.0F, 1.0F, 0.35F};  // multi-line fields
+  std::string features{};  // OpenType features for text and placeholder (see Text::features)
 
   // Editing and view state, maintained by the text field system.
   TextEditor editor{};

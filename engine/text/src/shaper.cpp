@@ -1,6 +1,7 @@
 #include "shaper.hpp"
 
 #include <stdexcept>
+#include <vector>
 
 #include <hb.h>
 
@@ -30,13 +31,29 @@ Shaper::~Shaper() {
   hb_font_destroy(font_);
 }
 
-ShapedRun Shaper::shape(std::string_view utf8) {
+ShapedRun Shaper::shape(std::string_view utf8, std::string_view features) {
   ShapedRun run;
+  std::vector<hb_feature_t> parsed;
+  while (!features.empty()) {
+    const std::size_t comma = features.find(',');
+    std::string_view item = features.substr(0, comma);
+    features = comma == std::string_view::npos ? std::string_view{} : features.substr(comma + 1);
+    while (!item.empty() && item.front() == ' ') {
+      item.remove_prefix(1);
+    }
+    while (!item.empty() && item.back() == ' ') {
+      item.remove_suffix(1);
+    }
+    hb_feature_t feature{};
+    if (!item.empty() && hb_feature_from_string(item.data(), static_cast<int>(item.size()), &feature) != 0) {
+      parsed.push_back(feature);
+    }
+  }
   hb_buffer_clear_contents(buffer_);
   hb_buffer_add_utf8(buffer_, utf8.data(), static_cast<int>(utf8.size()), 0,
                      static_cast<int>(utf8.size()));
   hb_buffer_guess_segment_properties(buffer_);
-  hb_shape(font_, buffer_, nullptr, 0);
+  hb_shape(font_, buffer_, parsed.data(), static_cast<unsigned int>(parsed.size()));
 
   unsigned int count = 0;
   const hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buffer_, &count);

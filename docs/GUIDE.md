@@ -517,8 +517,12 @@ frame's draw calls, quads and atlas pages.
   selection all use the same shaped runs, so they agree. `SlugFont::shape(line)` returns a
   `ShapedRun` (glyph ids, clusters, advances, offsets in em; `caretAt(byte)`,
   `offsetAt(x)`), cached per string. Inside a ligature the caret is spread evenly over it.
-  Not yet: right-to-left caret placement and mixed-direction (bidi) lines, OpenType feature
-  selection (e.g. tabular numbers), font fallback for characters the font lacks.
+  OpenType features: `Text::features`, `TextVisual::features` and `TextField::features`
+  take HarfBuzz feature strings, comma separated: `"tnum"` (tabular digits: numbers that
+  change keep their width), `"-liga"`/`"-calt"` (no ligatures / contextual alternates),
+  `"ss01"`, `"cv05=2"`; measuring, layout and editing use them too.
+  Not yet: right-to-left caret placement and mixed-direction (bidi) lines, font fallback
+  for characters the font lacks.
 
 Paths are relative to `AssetConfig::root`.
 
