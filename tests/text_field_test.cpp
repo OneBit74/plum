@@ -206,6 +206,16 @@ TEST_F(TextFieldTest, PasswordFieldsShowBulletsAndDoNotCopy) {
   EXPECT_EQ(state().editor.caret(), 4U);
 }
 
+TEST_F(TextFieldTest, AFilterDropsCharactersItDoesNotAccept) {
+  field.ensure<TextField>().accepts = engine::textFilters::digits;
+  frame({key(Key::Tab)});
+  type(U"a1b2");
+  EXPECT_EQ(state().text(), "12");
+  clipboard.text = "x3y";
+  frame({key(Key::V, /*control=*/true)});
+  EXPECT_EQ(state().text(), "123");
+}
+
 TEST_F(TextFieldTest, EditingKeysWork) {
   frame({key(Key::Tab)});
   type(U"hello world");

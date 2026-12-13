@@ -95,7 +95,7 @@ bool TextEditor::insert(std::string_view utf8) {
       appendUtf8(clean, multiline_ ? U'\n' : U' ');
     } else if (c == U'\t') {
       appendUtf8(clean, U' ');
-    } else if (c >= 0x20 && c != 0x7F) {
+    } else if (c >= 0x20 && c != 0x7F && (!filter_ || filter_(c))) {
       appendUtf8(clean, c);
     }
   }
@@ -361,5 +361,15 @@ std::size_t offsetAtX(SlugFont& font, std::string_view text, float pixelsPerEm, 
   }
   return font.shape(text, features)->offsetAt(x / pixelsPerEm);
 }
+
+namespace textFilters {
+
+bool digits(char32_t c) { return c >= U'0' && c <= U'9'; }
+bool decimal(char32_t c) { return digits(c) || c == U'.' || c == U',' || c == U'-' || c == U'+'; }
+bool hexDigits(char32_t c) {
+  return digits(c) || (c >= U'a' && c <= U'f') || (c >= U'A' && c <= U'F') || c == U'#';
+}
+
+}  // namespace textFilters
 
 }  // namespace engine

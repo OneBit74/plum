@@ -169,6 +169,13 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 - Sandbox: windows, labels, fields, buttons (Cancel `Raised`, OK `Accent`, close `Danger`), list rows (`Surface`/`Raised`) and the card chrome use roles; a "Dark theme / Light theme" dropdown in the scroll list window switches live (verified in Chromium). The list window moved up 40 px for the dropdown (a shorter list put the interaction test's drop target in the auto-scroll zone).
 - Tests: role resolution and live switch, interactive roles, widgets themed vs explicit colors, focus ring from the theme, the theming recipe; text field selection color now compared with the theme.
 
+### Small fixes after the color picker (2026-12-13)
+
+- Windows stay in view: `StackingContext::keepInView` (default on); `updateWidgets` shifts outermost contexts back inside `renderer.viewportSize()` using the parent's world transform and the current local one (popups are repositioned earlier in the same call); skipped while `BeingDragged` (snaps back after release); windows larger than the viewport keep their top-left corner in view.
+- Dropdown: a check-mark column (U+2713) at the selected option, type-to-search (`TextInput` letters within 1 s form a lower-cased ASCII prefix; highlight while open, select while closed; opening/closing resets it), closes when it or an ancestor is `Hidden`.
+- Input filters: `TextEditor::setFilter`, `TextField::accepts` (`std::function<bool(char32_t)>`), presets `textFilters::digits/decimal/hexDigits`; used by the sandbox PIN (digits) and the color picker's hex field.
+- Tests: keep-in-view (both edges, negative, opt-out), check mark, type-to-search open/closed/no match, hidden closes, editor and field filters (typing and paste).
+
 ### Color picker (2026-12-13, owner request)
 
 - Renderer: `Box::cornerColors` (TL, TR, BR, BL; per-vertex colors, exact for one-axis gradients). ECS: `GradientVisual{from, to, vertical, size}`. Input: `TracksPointer` tag + `PointerHeld{position, local, released}` emitted by `PointerInteraction` at the press, every held frame and at the release (press-and-drag areas; the slider still uses its knob).

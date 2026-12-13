@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,6 +38,9 @@ class TextEditor {
   /// At most this many code points (0: no limit). Inserting more truncates what is
   /// inserted; existing text is not cut.
   void setMaxLength(std::size_t codepoints) { maxLength_ = codepoints; }
+  /// Only code points `accepts` returns true for can be inserted (typed or pasted);
+  /// others are dropped. Empty: everything. See textFilters for common ones.
+  void setFilter(std::function<bool(char32_t)> accepts) { filter_ = std::move(accepts); }
   [[nodiscard]] std::size_t maxLength() const { return maxLength_; }
 
   /// Undo / redo of edits (text, caret and selection). Typing a word is one step (a space
@@ -94,10 +98,21 @@ class TextEditor {
   std::size_t anchor_{0};
   bool multiline_{false};
   std::size_t maxLength_{0};
+  std::function<bool(char32_t)> filter_;
   std::vector<Snapshot> undo_;
   std::vector<Snapshot> redo_;
   Group group_{Group::None};
 };
+
+/// Common TextEditor / TextField filters.
+namespace textFilters {
+/// 0-9.
+[[nodiscard]] bool digits(char32_t c);
+/// 0-9, a sign and a decimal separator (. or ,): number entry.
+[[nodiscard]] bool decimal(char32_t c);
+/// 0-9, a-f, A-F and #: hex colors and codes.
+[[nodiscard]] bool hexDigits(char32_t c);
+}  // namespace textFilters
 
 /// One visual line of wrapped text: bytes [start, end) of the text, without the '\n' of a
 /// hard break. After a soft wrap the next line starts at `end`; after a hard break at

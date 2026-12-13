@@ -374,6 +374,7 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
     }
     field.editor.setMultiline(field.multiline);
     field.editor.setMaxLength(field.maxLength);
+    field.editor.setFilter(field.accepts);
     updateMask(field);
     const glm::vec2 inner = glm::max(rect.size - (2.0F * field.padding), glm::vec2{1.0F});
     if (field.wrapWidth != inner.x) {

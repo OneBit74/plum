@@ -72,8 +72,10 @@ struct ValueChanged {
 /// attached to the scene's top entity so no panel or scroll list clips it, scrolling when
 /// there are more than `maxVisible` options. Choosing an option emits SelectionChanged and
 /// closes it; so do Escape and clicking or tabbing anywhere else (the dropdown keeps
-/// focus while open; presses on the popup do not take it, see KeepsFocus). Up/Down move
-/// the highlight while open and change the selection directly while closed.
+/// focus while open; presses on the popup do not take it, see KeepsFocus), and when the
+/// dropdown is hidden. Up/Down move the highlight while open and change the selection
+/// directly while closed; typing jumps to the first option starting with the typed
+/// letters (within a second of each other). The selected option has a check mark.
 struct Dropdown {
   std::vector<std::string> options{};
   int selected{-1};  // index into options; -1: none (shows the placeholder)
@@ -91,6 +93,8 @@ struct Dropdown {
   int highlighted{-1};
   flecs::entity popup{};
   flecs::entity label{};
+  std::string search{};     // type-to-search letters so far
+  double lastTyped{-1.0};   // seconds (steady clock) of the last letter
 };
 /// Emitted on a Dropdown when the user chose another option.
 struct SelectionChanged {

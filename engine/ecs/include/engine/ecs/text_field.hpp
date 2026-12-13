@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <string>
@@ -54,6 +55,9 @@ struct TextField {
   /// than the field start at the left and scroll.
   TextAlign align{TextAlign::Start};
   std::size_t maxLength{0};  // at most this many characters (code points); 0: no limit
+  /// Which characters can be typed or pasted (others are dropped); empty: all. E.g.
+  /// `engine::textFilters::digits`, or any `bool(char32_t)` callable.
+  std::function<bool(char32_t)> accepts{};
   /// Shows one bullet per character and refuses copy and cut. Single-line only (the
   /// update sets `multiline` back to false).
   bool password{false};

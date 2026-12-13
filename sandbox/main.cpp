@@ -365,10 +365,10 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   // Created now (the fields' observers write to it), attached below them after the loop.
   const flecs::entity status = world.entity().set<LayoutItem>({}).set<TextVisual>(
       {.text = "Enter submits a field", .size = 13.0F}).set<engine::Themed>({.text = dim});
-  // PIN: a password field (bullets, no copy) that takes at most 6 characters.
+  // PIN: a password field (bullets, no copy) that takes at most 6 digits.
   for (const auto& [caption, hint, secret] : {std::tuple{"Name", "your name", false},
                                               std::tuple{"Note", "something longer than the field", false},
-                                              std::tuple{"PIN", "6 characters, hidden", true}}) {
+                                              std::tuple{"PIN", "6 digits, hidden", true}}) {
     const flecs::entity row = node(panel)
                                   .set<LayoutContainer>({.direction = LayoutDirection::Row,
                                                          .gap = 10, .align = LayoutAlign::Center})
@@ -381,6 +381,9 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
                                                              .placeholder = hint,
                                                              .maxLength = secret ? 6U : 0U,
                                                              .password = secret});
+    if (secret) {
+      field.ensure<engine::TextField>().accepts = engine::textFilters::digits;
+    }
     const std::string name = caption;
     field.set<Anchor>({name + "Field"});
     field.observe<engine::TextSubmitted>([field, status, name] {

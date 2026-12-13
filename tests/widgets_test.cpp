@@ -160,6 +160,25 @@ TEST_F(WidgetsTest, TheFocusRingUsesTheThemeFocusColor) {
   EXPECT_EQ(focus.ring().get<engine::BorderVisual>().color, glm::vec4(0, 1, 0, 1));
 }
 
+// --- Windows stay in view ---
+
+TEST_F(WidgetsTest, WindowsAreShiftedBackIntoTheViewport) {
+  ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 600}));
+  const flecs::entity window = world.entity()
+                                   .set<Transform2D>({.position = {700, 550}})
+                                   .set<BoxVisual>({.size = {200, 100}, .pivot = {0, 0}})
+                                   .set<engine::StackingContext>({});
+  frame();
+  EXPECT_EQ(window.get<Transform2D>().position, glm::vec2(600, 500));  // right and bottom edges in
+  window.ensure<Transform2D>().position = {-50, -20};
+  frame();
+  EXPECT_EQ(window.get<Transform2D>().position, glm::vec2(0, 0));
+  window.ensure<engine::StackingContext>().keepInView = false;
+  window.ensure<Transform2D>().position = {-50, -20};
+  frame();
+  EXPECT_EQ(window.get<Transform2D>().position, glm::vec2(-50, -20));
+}
+
 // --- Focus ring ---
 
 TEST_F(WidgetsTest, TheFocusRingIsAnEntityAroundTheFocusedOne) {
@@ -455,6 +474,45 @@ TEST_F(DropdownTest, OpensUpwardWhenThereIsNoRoomBelow) {
   const glm::vec2 dropdownTop{dropdown.get<engine::WorldTransform2D>().matrix[2]};
   const glm::vec2 popupTop{state().popup.get<engine::WorldTransform2D>().matrix[2]};
   EXPECT_NEAR(popupTop.y, dropdownTop.y - 2.0F - popupHeight, 1e-3F);
+}
+
+TEST_F(DropdownTest, TheSelectedOptionHasACheckMark) {
+  dropdown.ensure<engine::Dropdown>().selected = 1;
+  click(worldCenter(dropdown));
+  auto markOf = [&](int index) {
+    std::string mark;
+    int child = 0;
+    option(index).children([&](flecs::entity e) {
+      if (child++ == 0) {
+        mark = e.get<engine::TextVisual>().text;
+      }
+    });
+    return mark;
+  };
+  EXPECT_EQ(markOf(1), "\xE2\x9C\x93");
+  EXPECT_EQ(markOf(0), "");
+}
+
+TEST_F(DropdownTest, TypingJumpsToAMatchingOption) {
+  key(engine::Key::Tab);
+  frame({}, {engine::TextEvent{U'h'}});  // closed: selects "High" directly
+  EXPECT_EQ(state().selected, 2);
+  key(engine::Key::Enter);
+  frame();
+  frame({}, {engine::TextEvent{U'M'}, engine::TextEvent{U'e'}});  // open: highlights "Medium"
+  EXPECT_EQ(state().highlighted, 1);
+  EXPECT_EQ(state().selected, 2);
+  frame({}, {engine::TextEvent{U'x'}});  // "mex": no match, nothing moves
+  EXPECT_EQ(state().highlighted, 1);
+}
+
+TEST_F(DropdownTest, HidingTheDropdownClosesItsList) {
+  click(worldCenter(dropdown));
+  ASSERT_TRUE(state().open);
+  list.add<engine::Hidden>();
+  frame();
+  EXPECT_FALSE(state().open);
+  EXPECT_FALSE(state().popup.is_valid());
 }
 
 TEST_F(DropdownTest, DeletingTheDropdownRemovesItsPopup) {

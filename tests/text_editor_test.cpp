@@ -249,4 +249,20 @@ TEST(TextEditorHistoryTest, MaxLengthTruncatesInsertsByCodePoints) {
   EXPECT_EQ(e.text(), "XYbc");
 }
 
+TEST(TextEditorFilterTest, OnlyAcceptedCharactersAreInserted) {
+  engine::TextEditor e;
+  e.setFilter(engine::textFilters::digits);
+  e.insert(std::string_view{"a1b2 3"});
+  EXPECT_EQ(e.text(), "123");
+  EXPECT_FALSE(e.insert(U'x'));
+  e.setFilter(engine::textFilters::hexDigits);
+  e.insert(std::string_view{"#fF-g"});
+  EXPECT_EQ(e.text(), "123#fF");
+  e.setFilter({});
+  e.insert(U'!');
+  EXPECT_EQ(e.text(), "123#fF!");
+  EXPECT_TRUE(engine::textFilters::decimal(U','));
+  EXPECT_FALSE(engine::textFilters::decimal(U'e'));
+}
+
 }  // namespace

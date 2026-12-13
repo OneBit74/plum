@@ -1,6 +1,7 @@
 #include "engine/ecs/widgets.hpp"
 
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 
 #include "engine/core/profiling.hpp"
@@ -12,6 +13,8 @@
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
+#include "engine/render/affine2d.hpp"
+#include "engine/text/utf8.hpp"
 
 namespace engine {
 namespace {
@@ -200,6 +203,21 @@ void placeKnob(flecs::entity slider, const Slider& s) {
 // --- Dropdown ---
 
 constexpr std::string_view kArrow = "\xE2\x8C\x84";  // U+2304 down arrowhead
+constexpr std::string_view kCheck = "\xE2\x9C\x93";  // U+2713 check mark
+constexpr double kSearchPause = 1.0;  // seconds after which typing starts a new search
+
+double steadySeconds() {
+  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+std::string lowerAscii(std::string text) {
+  for (char& c : text) {
+    if (c >= 'A' && c <= 'Z') {
+      c = static_cast<char>(c - 'A' + 'a');
+    }
+  }
+  return text;
+}
 constexpr float kRowPadding = 4.0F;  // above and below an option
 
 void setDropdownText(flecs::entity dropdown) {
@@ -235,6 +253,7 @@ void setOpen(flecs::entity dropdown, bool open) {
   Dropdown& d = dropdown.ensure<Dropdown>();
   d.open = open;
   d.highlighted = d.selected >= 0 ? d.selected : 0;
+  d.search.clear();  // opening or closing starts a new type-to-search
   dropdown.modified<Dropdown>();
 }
 
@@ -274,6 +293,35 @@ void setUpDropdown(flecs::entity dropdown) {
   dropdown.observe<Click>([dropdown](Click& click) {
     setOpen(dropdown, !dropdown.get<Dropdown>().open);
     click.handled = true;
+  });
+  // Type-to-search: letters typed within a second of each other form a prefix.
+  dropdown.observe<TextInput>([dropdown](TextInput& input) {
+    Dropdown& state = dropdown.ensure<Dropdown>();
+    const double now = steadySeconds();
+    if (now - state.lastTyped > kSearchPause) {
+      state.search.clear();
+    }
+    if (input.codepoint == U' ' && state.search.empty()) {
+      return;  // Space opens and picks (KeyInput)
+    }
+    state.lastTyped = now;
+    std::string letter;
+    appendUtf8(letter, input.codepoint);
+    state.search += lowerAscii(letter);
+    input.handled = true;
+    for (std::size_t i = 0; i < state.options.size(); ++i) {
+      if (lowerAscii(state.options[i]).starts_with(state.search)) {
+        if (state.open) {
+          state.highlighted = static_cast<int>(i);
+          dropdown.modified<Dropdown>();
+        } else {
+          dropdown.modified<Dropdown>();
+          choose(dropdown, static_cast<int>(i));
+        }
+        return;
+      }
+    }
+    dropdown.modified<Dropdown>();
   });
   dropdown.observe<FocusLost>([dropdown] {
     if (dropdown.get<Dropdown>().open) {
@@ -366,6 +414,11 @@ flecs::entity createPopup(flecs::entity dropdown, const IRenderer& renderer) {
             .set<BoxVisual>({})
             .set<DropdownOption>({i})
             .add<Interactive>();
+    // A check mark column (filled at the selected option), then the option's text.
+    const flecs::entity mark = world.entity().child_of(row).set<Transform2D>({})
+        .set<LayoutItem>({SizeRule::fixed(d.size), SizeRule::fit()})
+        .set<TextVisual>({.text = i == d.selected ? std::string{kCheck} : std::string{}, .size = d.size});
+    styleText(mark, d.textColor, ThemeColor::Text);
     const flecs::entity text = world.entity().child_of(row).set<Transform2D>({})
         .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
         .set<TextVisual>({.text = d.options[static_cast<std::size_t>(i)], .size = d.size});
@@ -463,6 +516,15 @@ void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
 
 void updateDropdown(flecs::entity dropdown, const IRenderer& renderer) {
   setDropdownText(dropdown);
+  // A hidden dropdown closes its list.
+  if (dropdown.get<Dropdown>().open) {
+    for (flecs::entity e = dropdown; e.id() != 0; e = e.parent()) {
+      if (e.has<Hidden>()) {
+        setOpen(dropdown, false);
+        break;
+      }
+    }
+  }
   const Dropdown& d = dropdown.get<Dropdown>();
   if (d.open && !alive(d.popup)) {
     const flecs::entity popup = createPopup(dropdown, renderer);
@@ -581,7 +643,8 @@ void setUpColorPicker(flecs::entity picker) {
                   .set<BoxVisual>({})
                   .set<Themed>({.box = ThemeColor::Field})
                   .set<TextField>({.size = 14.0F, .placeholder = p.alpha ? "#RRGGBBAA" : "#RRGGBB",
-                                   .padding = {6, 3}, .maxLength = p.alpha ? 9U : 7U});
+                                   .padding = {6, 3}, .maxLength = p.alpha ? 9U : 7U,
+                                   .accepts = textFilters::hexDigits});
   picker.modified<ColorPicker>();
   picker.add<ColorPickerReady>();
 
@@ -745,6 +808,58 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<ColorPickerReady>();
 }
 
+namespace {
+
+// Shifts outermost windows back inside the viewport (see StackingContext::keepInView).
+void keepWindowsInView(flecs::world& world, glm::vec2 viewport) {
+  if (viewport.x <= 0.0F || viewport.y <= 0.0F) {
+    return;
+  }
+  world.each([&](flecs::entity e, const StackingContext& context, Transform2D& transform) {
+    if (!context.keepInView || e.has<BeingDragged>() || stackingContextOf(e) != e) {
+      return;
+    }
+    glm::vec2 lo{0.0F};
+    glm::vec2 hi{0.0F};
+    if (const LayoutRect* rect = e.try_get<LayoutRect>()) {
+      hi = rect->size;
+    } else if (const BoxVisual* box = e.try_get<BoxVisual>()) {
+      lo = localCenter(*box) - (box->size * 0.5F);
+      hi = lo + box->size;
+    } else {
+      return;
+    }
+    // From the parent's world transform and this frame's local one (it may have moved).
+    glm::mat3 parent{1.0F};
+    for (flecs::entity p = e.parent(); p.id() != 0; p = p.parent()) {
+      if (const WorldTransform2D* w = p.try_get<WorldTransform2D>()) {
+        parent = w->matrix;
+        break;
+      }
+    }
+    const ClipRect bounds =
+        transformedBounds(parent * affine2D(transform.position, transform.rotation, transform.scale), lo, hi);
+    glm::vec2 shift{0.0F};
+    for (int axis = 0; axis < 2; ++axis) {
+      if (bounds.max[axis] - bounds.min[axis] >= viewport[axis] || bounds.min[axis] < 0.0F) {
+        shift[axis] = -bounds.min[axis];  // too big: keep its top-left corner in view
+      } else if (bounds.max[axis] > viewport[axis]) {
+        shift[axis] = viewport[axis] - bounds.max[axis];
+      }
+    }
+    if (shift == glm::vec2{0.0F}) {
+      return;
+    }
+    // The shift is in window pixels; the position is in the parent's space.
+    if (std::abs(glm::determinant(parent)) < 1e-12F) {
+      return;
+    }
+    transform.position += glm::vec2{glm::inverse(parent) * glm::vec3{shift, 0.0F}};
+  });
+}
+
+}  // namespace
+
 void updateWidgets(flecs::world& world, const IRenderer& renderer) {
   ENGINE_ZONE_SCOPED;
   // Set-up first (it adds components and observers), collected so no query is iterated
@@ -803,6 +918,7 @@ void updateWidgets(flecs::world& world, const IRenderer& renderer) {
     }
     updateDropdown(e, renderer);
   }
+  keepWindowsInView(world, renderer.viewportSize());
   // Placement from this frame's layout.
   world.each([](flecs::entity e, const ResizeHandle& resize) { placeHandle(e, resize); });
   world.each([](flecs::entity e, const Slider& slider) { placeKnob(e, slider); });

@@ -162,6 +162,9 @@ struct TextVisual {
 struct StackingContext {
   std::uint16_t order{0};
   bool raiseOnPress{true};
+  /// Outermost windows are shifted back inside the viewport when they grow or were moved
+  /// past its edge (by updateWidgets; not while being dragged).
+  bool keepInView{true};
 };
 
 /// Tag: the entity and its whole subtree are not drawn.
