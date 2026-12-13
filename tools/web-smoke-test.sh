@@ -15,7 +15,7 @@ port=$((20000 + RANDOM % 20000))
 python3 -m http.server "$port" --bind 127.0.0.1 --directory "$site" >/dev/null 2>&1 &
 server=$!
 profile="$(mktemp -d)"
-trap 'kill "$server" 2>/dev/null; rm -rf "$profile"' EXIT
+trap 'kill "$server" 2>/dev/null; wait 2>/dev/null; rm -rf "$profile" 2>/dev/null || true' EXIT
 sleep 1
 
 log="$(mktemp)"

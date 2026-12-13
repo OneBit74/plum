@@ -18,15 +18,20 @@ python3 -m http.server "$port" --bind 127.0.0.1 --directory "$site" >/dev/null 2
 server=$!
 profile="$(mktemp -d)"
 browser=""
+# Cleanup must never decide the result: Chromium may still be writing its profile while
+# it shuts down, so wait for it, and ignore what cannot be removed.
 cleanup() {
   [[ -n "$browser" ]] && kill "$browser" 2>/dev/null
   kill "$server" 2>/dev/null
   wait 2>/dev/null || true
-  rm -rf "$profile"
+  rm -rf "$profile" 2>/dev/null || true
 }
 trap cleanup EXIT
 
-nix shell --inputs-from . nixpkgs#chromium --command chromium --headless=new --no-sandbox \
+# Started directly (not through `nix shell`), so $! is Chromium itself and the kill above
+# reaches it.
+chromium="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#chromium)/bin/chromium"
+"$chromium" --headless=new --no-sandbox \
   --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist \
   --window-size=1280,720 --user-data-dir="$profile" --remote-debugging-port="$devtools" \
   about:blank >/dev/null 2>&1 &
