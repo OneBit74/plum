@@ -187,9 +187,9 @@ TEST_F(TextFieldTest, ScrollsToKeepTheCaretVisible) {
   frame();
   const float inner = 120.0F - 16.0F;
   const float end = engine::caretX(*font, state().text(), 16, state().text().size());
-  EXPECT_NEAR(state().scroll, end - inner + 1.0F, 0.01F);  // caret at the right edge
+  EXPECT_NEAR(state().scroll.x, end - inner + 1.0F, 0.01F);  // caret at the right edge
   frame({key(Key::Home)});
-  EXPECT_EQ(state().scroll, 0.0F);
+  EXPECT_EQ(state().scroll.x, 0.0F);
 }
 
 TEST_F(TextFieldTest, FitWidthComesFromThePlaceholderNotTheText) {
@@ -218,10 +218,10 @@ TEST_F(TextFieldTest, TypingIntoAFullGrowingFieldKeepsItsSizeAndScrollStable) {
     EXPECT_FLOAT_EQ(field.get<engine::LayoutRect>().size.x, 150.0F);
   }
   frame();
-  const float settled = state().scroll;
+  const float settled = state().scroll.x;
   frame();
   frame();
-  EXPECT_FLOAT_EQ(state().scroll, settled);
+  EXPECT_FLOAT_EQ(state().scroll.x, settled);
   const float end = engine::caretX(*font, state().text(), 16, state().text().size());
   EXPECT_NEAR(settled, end - (150.0F - 16.0F) + 1.0F, 0.01F);
 }
@@ -250,6 +250,122 @@ TEST_F(TextFieldTest, DrawsClippedTextSelectionAndCaret) {
   EXPECT_FLOAT_EQ(texts[0].clip->max.x, 212.0F);  // 100 + 120 - 8
   ASSERT_FALSE(boxes.empty());                     // selection (and maybe the caret)
   EXPECT_EQ(boxes[0].color, state().selectionColor);
+}
+
+}  // namespace
+
+namespace {
+
+// A 4-row multi-line field, 150 px wide, at (100, 100).
+class MultilineFieldTest : public TextFieldTest {
+ protected:
+  void SetUp() override {
+    TextFieldTest::SetUp();
+    field.set<LayoutItem>({SizeRule::fixed(150), SizeRule::fit()});
+    TextField& f = field.ensure<TextField>();
+    f.multiline = true;
+    f.rows = 4;
+    frame({key(Key::Tab)});
+  }
+  float lineHeight() { return engine::textFieldLineHeight(state(), *font); }
+};
+
+TEST_F(MultilineFieldTest, FitHeightIsRowsOfLines) {
+  EXPECT_NEAR(field.get<engine::LayoutRect>().size.y, (4.0F * lineHeight()) + 10.0F, 0.01F);
+  EXPECT_FLOAT_EQ(field.get<engine::LayoutRect>().size.x, 150.0F);
+}
+
+TEST_F(MultilineFieldTest, EnterInsertsLineBreaksAndCtrlEnterSubmits) {
+  type(U"ab");
+  frame({key(Key::Enter)});
+  type(U"cd");
+  EXPECT_EQ(state().text(), "ab\ncd");
+  EXPECT_EQ(submits, 0);
+  frame({key(Key::Enter, /*control=*/true)});
+  EXPECT_EQ(submits, 1);
+  frame();
+  EXPECT_EQ(state().lines.size(), 2U);
+}
+
+TEST_F(MultilineFieldTest, WrapsAtTheInnerWidth) {
+  type(U"the quick brown fox jumps over the lazy dog");
+  frame();
+  ASSERT_GT(state().lines.size(), 1U);
+  for (const auto& line : state().lines) {
+    std::string_view content = std::string_view{state().text()}.substr(line.start, line.end - line.start);
+    while (!content.empty() && content.back() == ' ') {
+      content.remove_suffix(1);  // trailing spaces may hang past the edge
+    }
+    EXPECT_LE(engine::caretX(*font, content, 16, content.size()), 150.0F - 16.0F);
+  }
+}
+
+TEST_F(MultilineFieldTest, UpAndDownKeepTheColumn) {
+  type(U"abcdef");
+  frame({key(Key::Enter)});
+  type(U"ab");
+  frame({key(Key::Enter)});
+  type(U"abcdef");
+  frame({key(Key::Left), key(Key::Left)});  // after "abcd" on line 3
+  EXPECT_EQ(state().editor.caret(), 14U);
+  frame({key(Key::Up)});
+  EXPECT_EQ(state().editor.caret(), 9U);   // end of the short "ab" line
+  frame({key(Key::Up)});
+  EXPECT_EQ(state().editor.caret(), 4U);   // back in the remembered column: after "abcd"
+  frame({key(Key::Up)});
+  EXPECT_EQ(state().editor.caret(), 0U);   // above the first line: text start...
+  frame({key(Key::Down, false, /*shift=*/true)});
+  EXPECT_EQ(state().editor.selectedText(), "abcdef\n");  // ...and the column resets to 0
+}
+
+TEST_F(MultilineFieldTest, HomeAndEndWorkPerVisualLine) {
+  type(U"one\ntwo");
+  frame({key(Key::Enter)});
+  type(U"three");
+  frame({key(Key::Up), key(Key::Home)});
+  EXPECT_EQ(state().editor.caret(), 4U);   // start of "two"
+  frame({key(Key::End)});
+  EXPECT_EQ(state().editor.caret(), 7U);   // end of "two"
+  frame({key(Key::Home, /*control=*/true)});
+  EXPECT_EQ(state().editor.caret(), 0U);
+  frame({key(Key::End, true)});
+  EXPECT_EQ(state().editor.caret(), state().text().size());
+}
+
+TEST_F(MultilineFieldTest, ScrollsVerticallyToKeepTheCaretLineVisible) {
+  for (int i = 0; i < 8; ++i) {
+    type(U"x");
+    frame({key(Key::Enter)});
+  }
+  frame();
+  const float inner = field.get<engine::LayoutRect>().size.y - 10.0F;
+  EXPECT_NEAR(state().scroll.y, (9.0F * lineHeight()) - inner, 0.01F);
+  frame({key(Key::Home, true)});
+  EXPECT_EQ(state().scroll.y, 0.0F);
+  EXPECT_EQ(state().scroll.x, 0.0F);
+}
+
+TEST_F(MultilineFieldTest, ClickingPicksTheLineAndColumn) {
+  type(U"abc\ndef");
+  frame();
+  const float top = engine::textFieldTextTop(state(), *font, field.get<engine::LayoutRect>().size);
+  const float afterE = engine::caretX(*font, "de", 16, 2);
+  frame({}, {108 + afterE, 100 + top + (1.5F * lineHeight())}, /*down=*/true);
+  EXPECT_EQ(state().editor.caret(), 6U);  // "abc\nde|f"
+}
+
+TEST_F(MultilineFieldTest, DrawsOneClippedTextPerLine) {
+  std::vector<engine::Text> texts;
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const engine::Text& t) { texts.push_back(t); });
+  type(U"ab\ncd");
+  frame();
+  engine::submitDrawables(root, renderer);
+  ASSERT_EQ(texts.size(), 2U);
+  EXPECT_EQ(texts[0].utf8, "ab");
+  EXPECT_EQ(texts[1].utf8, "cd");
+  EXPECT_FLOAT_EQ(texts[1].position.y - texts[0].position.y, lineHeight());
+  ASSERT_TRUE(texts[0].clip.has_value());
+  EXPECT_FLOAT_EQ(texts[0].clip->min.y, 105.0F);  // vertical padding clips too
 }
 
 }  // namespace

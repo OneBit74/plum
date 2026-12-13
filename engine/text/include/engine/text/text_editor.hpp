@@ -3,18 +3,24 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "engine/text/slug_font_data.hpp"
 
 namespace engine {
 
-/// Single-line UTF-8 text with a caret and a selection, all positions byte offsets on
-/// code point boundaries. The selection runs between `anchor` and `caret` (either order);
+/// UTF-8 text with a caret and a selection, all positions byte offsets on code point
+/// boundaries. Single-line by default; in multiline mode '\n' separates lines. The selection runs between `anchor` and `caret` (either order);
 /// it is empty when they are equal. Pure logic: no input, rendering or clipboard.
 class TextEditor {
  public:
   TextEditor() = default;
-  explicit TextEditor(std::string text) : text_(std::move(text)), caret_(text_.size()), anchor_(caret_) {}
+  explicit TextEditor(std::string text, bool multiline = false)
+      : text_(std::move(text)), caret_(text_.size()), anchor_(caret_), multiline_(multiline) {}
+
+  [[nodiscard]] bool multiline() const { return multiline_; }
+  /// Switching to single-line does not change existing text.
+  void setMultiline(bool multiline) { multiline_ = multiline; }
 
   [[nodiscard]] const std::string& text() const { return text_; }
   [[nodiscard]] std::size_t caret() const { return caret_; }
@@ -27,9 +33,9 @@ class TextEditor {
   /// Replaces the whole text; the caret goes to the end.
   void setText(std::string text);
 
-  /// Replaces the selection (or inserts at the caret). Line breaks become spaces and other
-  /// control characters are dropped, since this is a single line. Returns true if the text
-  /// changed.
+  /// Replaces the selection (or inserts at the caret). Line breaks ("\r\n", "\r", "\n")
+  /// become '\n' in multiline mode and spaces otherwise; tabs become spaces and other
+  /// control characters are dropped. Returns true if the text changed.
   bool insert(std::string_view utf8);
   bool insert(char32_t codepoint);
 
@@ -60,7 +66,26 @@ class TextEditor {
   std::string text_;
   std::size_t caret_{0};
   std::size_t anchor_{0};
+  bool multiline_{false};
 };
+
+/// One visual line of wrapped text: bytes [start, end) of the text, without the '\n' of a
+/// hard break. After a soft wrap the next line starts at `end`; after a hard break at
+/// `end + 1`.
+struct TextLine {
+  std::size_t start{};
+  std::size_t end{};
+  float width{};  // pixels
+};
+
+/// Splits text into visual lines: at '\n', and (if maxWidth > 0) wherever the next word
+/// would pass maxWidth, after the spaces before it. A word wider than maxWidth on its own
+/// is split between characters. Always returns at least one line.
+[[nodiscard]] std::vector<TextLine> wrapLines(const SlugFontData& font, std::string_view text,
+                                              float pixelsPerEm, float maxWidth);
+
+/// Index of the line showing the caret at `offset` (at a soft wrap: the next line's start).
+[[nodiscard]] std::size_t lineOf(const std::vector<TextLine>& lines, std::size_t offset);
 
 /// Horizontal pen position (pixels) of byte offset `offset` in single-line `text`, using
 /// the same advances as layoutText.

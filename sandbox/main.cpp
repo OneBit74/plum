@@ -311,7 +311,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::
 
   const flecs::entity panel =
       node(root)
-          .set<engine::Transform2D>({.position = {930.0F, 380.0F}})
+          .set<engine::Transform2D>({.position = {930.0F, 370.0F}})
           .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {14, 12, 14, 14},
                                  .gap = 10, .align = LayoutAlign::Stretch})
           .set<LayoutItem>({SizeRule::fixed(320), SizeRule::fit()})
@@ -334,8 +334,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::
       .set<ClickCounter>({.baseColor = {0.8F, 0.3F, 0.35F, 1.0F}});
 
   // Rows: name on the left, value pushed to the right by a growing spacer.
-  for (const auto& [name, value] : {std::pair{"Rows", "3"}, std::pair{"Direction", "column"},
-                                    std::pair{"Sizing", "fit / fixed / grow"}}) {
+  for (const auto& [name, value] : {std::pair{"Sizing", "fit / fixed / grow"}}) {
     const flecs::entity row = node(panel)
                                   .set<LayoutContainer>({.direction = LayoutDirection::Row,
                                                          .padding = {8, 5, 8, 5},
@@ -370,6 +369,25 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::
       status.ensure<TextVisual>().text = name + " submitted: \"" + field.get<engine::TextField>().text() + "\"";
     });
   }
+  // A multi-line field: Enter starts a new line, Ctrl+Enter submits; long lines wrap and
+  // the field scrolls vertically.
+  const flecs::entity commentsRow = node(panel)
+                                        .set<LayoutContainer>({.direction = LayoutDirection::Row,
+                                                               .gap = 10, .align = LayoutAlign::Start})
+                                        .set<LayoutItem>({});
+  label(commentsRow, "Notes", 15.0F, dim).set<LayoutItem>({SizeRule::fixed(40), SizeRule::fit()});
+  const flecs::entity comments =
+      node(commentsRow)
+          .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+          .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
+          .set<engine::TextField>({.font = font, .size = 15.0F,
+                                   .placeholder = "several lines (Ctrl+Enter submits)",
+                                   .multiline = true, .rows = 4});
+  comments.observe<engine::TextSubmitted>([comments, status] {
+    const std::size_t lines = comments.get<engine::TextField>().lines.size();
+    status.ensure<TextVisual>().text = "Notes submitted: " + std::to_string(lines) + " line(s)";
+  });
+
   status.child_of(panel).set<engine::Transform2D>({}).set<engine::DrawOrder>({.layer = kLayer});
 
   // Footer: buttons at the end; each counts its clicks in its label.

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <memory>
 #include <string>
+#include <vector>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -13,32 +15,44 @@
 
 namespace engine {
 
-/// A single-line editable text field. The entity must be laid out (LayoutItem) so it has a
-/// LayoutRect; give it a BoxVisual for a background. Its fit size comes from the
-/// placeholder (plus padding), never from the typed text, which scrolls inside instead. Adding the component also adds
-/// Interactive, Focusable and AcceptsText.
+/// An editable text field, single-line (default) or multi-line. The entity must be laid out
+/// (LayoutItem) so it has a LayoutRect; give it a BoxVisual for a background. Its fit size
+/// comes from the placeholder width and `rows` lines (plus padding), never from the typed
+/// text, which scrolls inside instead. Adding the component also adds Interactive,
+/// Focusable and AcceptsText.
 ///
-/// Keys while focused: Left/Right (Ctrl: by word, Shift: select), Home/End, Backspace /
-/// Delete (Ctrl: by word), Ctrl+A, Ctrl+C / Ctrl+X / Ctrl+V, Enter (emits TextSubmitted),
-/// Escape (clears the selection). Mouse: click places the caret, drag selects, double
-/// click selects a word. Every edit emits TextChanged on the entity.
+/// Keys while focused: Left/Right (Ctrl: by word, Shift: select), Home/End (multi-line:
+/// visual line; Ctrl: whole text), Up/Down (multi-line), Backspace / Delete (Ctrl: by
+/// word), Ctrl+A, Ctrl+C / Ctrl+X / Ctrl+V, Escape (clears the selection). Enter emits
+/// TextSubmitted in single-line fields and inserts a line break in multi-line ones, where
+/// Ctrl+Enter submits. Mouse: click places the caret, drag selects, double click selects a
+/// word. Every edit emits TextChanged on the entity.
+///
+/// Multi-line fields wrap at their inner width (at spaces; overlong words are split) and
+/// scroll vertically; single-line fields scroll horizontally.
 struct TextField {
   FontId font{};
   float size{16.0F};  // pixels per em
   std::string placeholder{};
+  bool multiline{false};
+  int rows{1};  // visible lines used for the fit height (multi-line fields)
   glm::vec2 padding{8.0F, 5.0F};
   glm::vec4 color{0.92F, 0.92F, 0.95F, 1.0F};
   glm::vec4 placeholderColor{0.45F, 0.47F, 0.55F, 1.0F};
   glm::vec4 selectionColor{0.30F, 0.45F, 0.90F, 0.55F};
   glm::vec4 caretColor{1.0F, 1.0F, 1.0F, 1.0F};
 
-  // Editing state, maintained by the text field system.
+  // Editing and view state, maintained by the text field system.
   TextEditor editor{};
-  float scroll{0.0F};          // pixels the text is shifted left to keep the caret visible
-  float lastActivity{0.0F};    // seconds of the last edit or caret move (caret blink)
+  std::vector<TextLine> lines{};       // visual lines of the last update
+  std::shared_ptr<const SlugFontData> fontData{};
+  float wrapWidth{0.0F};               // inner width multi-line text wraps at
+  glm::vec2 scroll{0.0F};              // pixels the text is shifted left / up
+  float goalX{-1.0F};                  // column kept by Up/Down; negative when unset
+  float lastActivity{0.0F};            // seconds of the last edit or caret move
   bool caretVisible{false};
   bool dragging{false};
-  float lastPressTime{-1.0F};  // for double clicks
+  float lastPressTime{-1.0F};          // for double clicks
 
   [[nodiscard]] const std::string& text() const { return editor.text(); }
 };
@@ -52,9 +66,15 @@ struct TextSubmitted {};
 /// outlive the world.
 void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard);
 
-/// Per frame, after FocusManager::update(): mouse caret placement and selection, caret
-/// blink, and horizontal scrolling to keep the caret in view.
+/// Per frame, after FocusManager::update(): wraps the text, places the caret and selection
+/// from the mouse, blinks the caret and scrolls to keep it in view.
 void updateTextFields(flecs::world& world, const PointerInteraction& interaction,
                       const PointerState& pointer, float seconds, const IRenderer& renderer);
+
+/// Distance between baselines of a field's lines, in pixels.
+[[nodiscard]] float textFieldLineHeight(const TextField& field, const SlugFontData& font);
+/// Top of the first visual line in the field's local space (after scrolling).
+[[nodiscard]] float textFieldTextTop(const TextField& field, const SlugFontData& font,
+                                     glm::vec2 rectSize);
 
 }  // namespace engine

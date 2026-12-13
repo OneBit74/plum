@@ -177,8 +177,9 @@ class Layouter {
       // each frame, its scroll would lag one frame behind its width (visible jitter).
       if (const auto font = renderer_.fontData(field->font)) {
         const float placeholder = measureText(*font, decodeUtf8(field->placeholder), field->size).width;
-        const float lineHeight = (font->metrics.ascender - font->metrics.descender) * field->size;
-        size = glm::max(size, glm::vec2{placeholder + 1.0F, lineHeight} + (2.0F * field->padding));
+        const float rows = field->multiline ? static_cast<float>(std::max(field->rows, 1)) : 1.0F;
+        const float height = rows * textFieldLineHeight(*field, *font);
+        size = glm::max(size, glm::vec2{placeholder + 1.0F, height} + (2.0F * field->padding));
       }
     }
     return size;

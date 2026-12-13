@@ -92,6 +92,17 @@ TEST(TextEditorTest, EditsAtTheEdgesDoNothing) {
   EXPECT_EQ(e.text(), "x");
 }
 
+TEST(TextEditorTest, MultilineKeepsLineBreaks) {
+  TextEditor e{"", /*multiline=*/true};
+  EXPECT_TRUE(e.insert("a\r\nb\rc\nd\te"));
+  EXPECT_EQ(e.text(), "a\nb\nc\nd e");
+  EXPECT_TRUE(e.insert(U'\n'));
+  EXPECT_EQ(e.text(), "a\nb\nc\nd e\n");
+  e.moveLeft(false, false);
+  EXPECT_TRUE(e.backspace());  // the 'e' before the newline
+  EXPECT_EQ(e.text(), "a\nb\nc\nd \n");
+}
+
 class CaretPositionTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -115,6 +126,63 @@ TEST_F(CaretPositionTest, CaretXSumsAdvancesAndOffsetAtXRoundsToTheNearestEdge) 
   EXPECT_EQ(engine::offsetAtX(font, "Wil", kSize, w * 0.4F), 0U);
   EXPECT_EQ(engine::offsetAtX(font, "Wil", kSize, w * 0.6F), 1U);
   EXPECT_EQ(engine::offsetAtX(font, "Wil", kSize, 1000.0F), 3U);
+}
+
+}  // namespace
+
+namespace {
+
+class WrapLinesTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    font = engine::buildSlugFontData(
+        engine::FontFace{std::filesystem::path{ENGINE_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
+        std::u32string_view{U"abcdefghijklmnopqrstuvwxyz "});
+  }
+  float width(std::string_view text) { return engine::caretX(font, text, 20.0F, text.size()); }
+  std::vector<std::string> split(std::string_view text, float maxWidth) {
+    std::vector<std::string> out;
+    for (const auto& line : engine::wrapLines(font, text, 20.0F, maxWidth)) {
+      out.emplace_back(text.substr(line.start, line.end - line.start));
+    }
+    return out;
+  }
+  engine::SlugFontData font;
+};
+
+TEST_F(WrapLinesTest, BreaksAtNewlinesAndKeepsEmptyLines) {
+  EXPECT_EQ(split("ab\n\ncd\n", 0.0F), (std::vector<std::string>{"ab", "", "cd", ""}));
+  EXPECT_EQ(split("", 0.0F), (std::vector<std::string>{""}));
+}
+
+TEST_F(WrapLinesTest, WrapsAfterTheSpacesBeforeAWordThatWouldNotFit) {
+  const std::string text = "the quick brown fox";
+  // Room for "the quick " but not "the quick brown".
+  const float maxWidth = width("the quick bro");
+  EXPECT_EQ(split(text, maxWidth), (std::vector<std::string>{"the quick ", "brown fox"}));
+  const auto lines = engine::wrapLines(font, text, 20.0F, maxWidth);
+  EXPECT_FLOAT_EQ(lines[0].width, width("the quick "));
+  EXPECT_EQ(lines[1].start, lines[0].end);  // soft wrap: no byte skipped
+}
+
+TEST_F(WrapLinesTest, SplitsWordsLongerThanTheLine) {
+  const auto parts = split("abcdefghij", width("abcd"));
+  ASSERT_GE(parts.size(), 2U);
+  EXPECT_EQ(parts[0], "abcd");
+  std::string joined;
+  for (const auto& p : parts) {
+    joined += p;
+  }
+  EXPECT_EQ(joined, "abcdefghij");
+}
+
+TEST_F(WrapLinesTest, LineOfPutsSoftWrapBoundariesOnTheNextLine) {
+  const std::string text = "the quick brown fox";
+  const auto lines = engine::wrapLines(font, text, 20.0F, width("the quick bro"));
+  EXPECT_EQ(engine::lineOf(lines, 0), 0U);
+  EXPECT_EQ(engine::lineOf(lines, 4), 0U);
+  EXPECT_EQ(engine::lineOf(lines, lines[1].start), 1U);
+  EXPECT_EQ(engine::lineOf(lines, text.size()), 1U);
 }
 
 }  // namespace

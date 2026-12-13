@@ -57,38 +57,70 @@ ClipRect screenBounds(const glm::mat3& world, glm::vec2 lo, glm::vec2 hi) {
   return {min, max};
 }
 
-// Selection, text (or placeholder) and caret of a laid-out text field, clipped to the
-// field between its horizontal paddings.
+// Selection, text (or placeholder) and caret of a laid-out text field, line by line,
+// clipped to the field inside its padding (horizontally only for single-line fields).
 void submitTextField(flecs::entity entity, const TextField& field, const LayoutRect& rect,
                      const glm::mat3& world, const DrawOrder& order, IRenderer& renderer) {
   const auto font = renderer.fontData(field.font);
-  if (font == nullptr) {
+  if (font == nullptr || field.lines.empty()) {
     return;
   }
-  const ClipRect clip = screenBounds(world, {field.padding.x, 0.0F},
-                                     {rect.size.x - field.padding.x, rect.size.y});
-  const float lineHeight = (font->metrics.ascender - font->metrics.descender) * field.size;
-  const float top = std::round((rect.size.y - lineHeight) * 0.5F);
-  const float left = field.padding.x - field.scroll;
-  const std::string& text = field.editor.text();
+  const glm::vec2 clipLo{field.padding.x, field.multiline ? field.padding.y : 0.0F};
+  const glm::vec2 clipHi{rect.size.x - field.padding.x,
+                         field.multiline ? rect.size.y - field.padding.y : rect.size.y};
+  const ClipRect clip = screenBounds(world, clipLo, clipHi);
+  const float lineHeight = textFieldLineHeight(field, *font);
+  const float ascent = font->metrics.ascender * field.size;
+  const float textHeight = (font->metrics.ascender - font->metrics.descender) * field.size;
+  const float top = textFieldTextTop(field, *font, rect.size);
+  const float left = field.padding.x - field.scroll.x;
+  const std::string_view text = field.editor.text();
   const bool focused = entity.has<Focused>();
 
-  if (focused && field.editor.hasSelection()) {
-    const float x0 = left + caretX(*font, text, field.size, field.editor.selectionStart());
-    const float x1 = left + caretX(*font, text, field.size, field.editor.selectionEnd());
-    renderer.drawBox({.center = {(x0 + x1) * 0.5F, top + (lineHeight * 0.5F)},
-                      .size = {x1 - x0, lineHeight}, .color = field.selectionColor,
-                      .layer = order.layer, .z = order.z, .transform = world, .clip = clip});
+  if (text.empty()) {
+    renderer.drawText({.font = field.font, .utf8 = field.placeholder,
+                       .position = {left, top + ascent}, .size = field.size,
+                       .color = field.placeholderColor, .layer = order.layer, .z = order.z,
+                       .transform = world, .clip = clip});
   }
-  const bool showPlaceholder = text.empty();
-  renderer.drawText({.font = field.font, .utf8 = showPlaceholder ? field.placeholder : text,
-                     .position = {left, top + (font->metrics.ascender * field.size)},
-                     .size = field.size,
-                     .color = showPlaceholder ? field.placeholderColor : field.color,
-                     .layer = order.layer, .z = order.z, .transform = world, .clip = clip});
+  const std::size_t selStart = field.editor.selectionStart();
+  const std::size_t selEnd = field.editor.selectionEnd();
+  for (std::size_t i = 0; i < field.lines.size(); ++i) {
+    const TextLine& line = field.lines[i];
+    const float y = top + (static_cast<float>(i) * lineHeight);
+    if (y + lineHeight < clipLo.y || y > clipHi.y) {
+      continue;  // scrolled out of view
+    }
+    const std::string_view content = text.substr(line.start, line.end - line.start);
+    if (focused && field.editor.hasSelection() && selStart <= line.end && selEnd >= line.start &&
+        !(selEnd == line.start && i > 0)) {
+      const std::size_t from = std::max(selStart, line.start) - line.start;
+      const std::size_t to = std::min(selEnd, line.end) - line.start;
+      float x0 = left + caretX(*font, content, field.size, from);
+      float x1 = left + caretX(*font, content, field.size, to);
+      if (selEnd > line.end) {
+        x1 += field.size * 0.3F;  // the selection continues past this line's end
+      }
+      if (x1 > x0) {
+        renderer.drawBox({.center = {(x0 + x1) * 0.5F, y + (textHeight * 0.5F)},
+                          .size = {x1 - x0, textHeight}, .color = field.selectionColor,
+                          .layer = order.layer, .z = order.z, .transform = world, .clip = clip});
+      }
+    }
+    if (!content.empty()) {
+      renderer.drawText({.font = field.font, .utf8 = content, .position = {left, y + ascent},
+                         .size = field.size, .color = field.color, .layer = order.layer,
+                         .z = order.z, .transform = world, .clip = clip});
+    }
+  }
   if (field.caretVisible) {
-    const float x = std::round(left + caretX(*font, text, field.size, field.editor.caret()));
-    renderer.drawBox({.center = {x + 0.75F, top + (lineHeight * 0.5F)}, .size = {1.5F, lineHeight},
+    const std::size_t caret = field.editor.caret();
+    const std::size_t index = lineOf(field.lines, caret);
+    const TextLine& line = field.lines[index];
+    const float x = std::round(left + caretX(*font, text.substr(line.start, line.end - line.start),
+                                             field.size, caret - line.start));
+    const float y = top + (static_cast<float>(index) * lineHeight);
+    renderer.drawBox({.center = {x + 0.75F, y + (textHeight * 0.5F)}, .size = {1.5F, textHeight},
                       .color = field.caretColor, .layer = order.layer, .z = order.z,
                       .transform = world, .clip = clip});
   }

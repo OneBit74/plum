@@ -51,8 +51,15 @@ bool TextEditor::eraseSelection() {
 
 bool TextEditor::insert(std::string_view utf8) {
   std::string clean;
-  for (const char32_t c : decodeUtf8(utf8)) {
-    if (c == U'\n' || c == U'\r' || c == U'\t') {
+  const std::u32string codepoints = decodeUtf8(utf8);
+  for (std::size_t i = 0; i < codepoints.size(); ++i) {
+    const char32_t c = codepoints[i];
+    if (c == U'\r' && i + 1 < codepoints.size() && codepoints[i + 1] == U'\n') {
+      continue;  // "\r\n" counts once, as its '\n'
+    }
+    if (c == U'\n' || c == U'\r') {
+      appendUtf8(clean, multiline_ ? U'\n' : U' ');
+    } else if (c == U'\t') {
       appendUtf8(clean, U' ');
     } else if (c >= 0x20 && c != 0x7F) {
       appendUtf8(clean, c);
@@ -198,6 +205,68 @@ void TextEditor::selectWordAt(std::size_t offset) {
   }
   anchor_ = start;
   caret_ = end;
+}
+
+std::vector<TextLine> wrapLines(const SlugFontData& font, std::string_view text,
+                                float pixelsPerEm, float maxWidth) {
+  std::vector<TextLine> lines;
+  TextLine line{};
+  // Last place a soft wrap may happen on this line: after a run of spaces.
+  std::size_t breakAt = 0;
+  float widthAtBreak = 0.0F;
+  bool haveBreak = false;
+
+  std::size_t offset = 0;
+  while (offset < text.size()) {
+    std::size_t next = offset + 1;
+    while (next < text.size() && isContinuation(text[next])) {
+      ++next;
+    }
+    const char32_t c = decodeUtf8(text.substr(offset, next - offset)).front();
+    if (c == U'\n') {
+      line.end = offset;
+      lines.push_back(line);
+      line = {.start = next};
+      haveBreak = false;
+      offset = next;
+      continue;
+    }
+    const float advance = advanceOf(font, c, pixelsPerEm);
+    const bool fits = maxWidth <= 0.0F || line.width + advance <= maxWidth || c == U' ';
+    if (!fits && offset > line.start) {
+      if (haveBreak) {
+        // Wrap after the last spaces; the rest of the current word moves down.
+        lines.push_back({line.start, breakAt, widthAtBreak});
+        line = {.start = breakAt, .width = line.width - widthAtBreak};
+      } else {
+        // One word wider than the line: split it here.
+        line.end = offset;
+        lines.push_back(line);
+        line = {.start = offset};
+      }
+      haveBreak = false;
+    }
+    line.width += advance;
+    offset = next;
+    if (c == U' ' && (offset >= text.size() || text[offset] != ' ')) {
+      breakAt = offset;
+      widthAtBreak = line.width;
+      haveBreak = true;
+    }
+  }
+  line.end = text.size();
+  lines.push_back(line);
+  return lines;
+}
+
+std::size_t lineOf(const std::vector<TextLine>& lines, std::size_t offset) {
+  std::size_t index = 0;
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    if (lines[i].start <= offset) {
+      index = i;
+    }
+  }
+  return index;
 }
 
 float caretX(const SlugFontData& font, std::string_view text, float pixelsPerEm,
