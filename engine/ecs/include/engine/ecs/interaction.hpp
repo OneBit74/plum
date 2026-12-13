@@ -23,8 +23,25 @@ struct Pressed {};
 /// Event emitted on an entity when the primary button is pressed and released on it.
 /// Subscribe with entity.observe<Click>([](Click& click) { ... }).
 struct Click {
-  glm::vec2 position{0.0F};  // framebuffer pixels
+  glm::vec2 position{0.0F};  // logical pixels
+  /// Set by an observer to stop the event from bubbling to the entity's ancestors.
+  bool handled{false};
 };
+
+/// Emits `event` on `entity`, then on its parent, grandparent... until an observer sets
+/// `event.handled` (observers receive the same object). Returns whether it was handled.
+/// Used for Click, KeyInput and TextInput, so a container can react to what happens
+/// inside it, like DOM event bubbling.
+template <typename E>
+bool bubble(flecs::entity entity, E& event) {
+  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+    e.emit<E>(event);
+    if (event.handled) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /// Pressing this entity and moving the pointer drags `target` (this entity when unset):
 /// the target's Transform2D::position follows the pointer, converted into the target

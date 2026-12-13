@@ -100,20 +100,25 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
         moveFocus(root, key->modifiers.shift);
         continue;
       }
+      KeyInput input{*key};
+      const bool handled = bubble(alive(focused_) ? focused_ : root, input);
       if (!alive(focused_)) {
         continue;
       }
-      focused_.emit<KeyInput>({*key});
+      if (!handled && key->key == Key::Escape && key->action == KeyAction::Press) {
+        focus({});  // Escape that nobody needed: leave the focused control
+        continue;
+      }
       const bool activates = key->action == KeyAction::Press &&
                              (key->key == Key::Enter || key->key == Key::Space) &&
                              focused_.has<Interactive>() && !focused_.has<AcceptsText>();
       if (activates && alive(focused_)) {
-        focused_.emit<Click>({});
+        Click click{};
+        bubble(focused_, click);
       }
     } else if (const auto* text = std::get_if<TextEvent>(&event)) {
-      if (alive(focused_)) {
-        focused_.emit<TextInput>({text->codepoint});
-      }
+      TextInput input{text->codepoint};
+      bubble(alive(focused_) ? focused_ : root, input);
     }
   }
 }

@@ -703,6 +703,16 @@ int main() {
       panel.ensure<engine::LayoutItem>().width = engine::SizeRule::fixed(width);
     });
     const flecs::entity scrollList = buildScrollList(world, root);
+    // A global shortcut: keys nobody focused handled reach the root. F5 puts the dragged
+    // panel, card and list back.
+    root.observe<engine::KeyInput>([panel, card, scrollList](engine::KeyInput& input) {
+      if (input.event.key == engine::Key::F5 && input.event.action == engine::KeyAction::Press) {
+        panel.ensure<engine::Transform2D>().position = {930.0F, 370.0F};
+        card.ensure<engine::Transform2D>().position = {1080.0F, 200.0F};
+        scrollList.ensure<engine::Transform2D>().position = {20.0F, 575.0F};
+        input.handled = true;
+      }
+    });
 
     const bool showAtlas = debugAtlasEnabled();
     const auto start = std::chrono::steady_clock::now();

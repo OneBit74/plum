@@ -212,6 +212,13 @@ class GlfwWindow final : public IWindow, public IClipboard {
     state.inside = glfwGetWindowAttrib(window_, GLFW_HOVERED) == GLFW_TRUE;
 #endif
     state.wheel = wheel_;
+    const auto down = [this](int a, int b) {
+      return glfwGetKey(window_, a) == GLFW_PRESS || glfwGetKey(window_, b) == GLFW_PRESS;
+    };
+    state.modifiers = {.shift = down(GLFW_KEY_LEFT_SHIFT, GLFW_KEY_RIGHT_SHIFT),
+                       .control = down(GLFW_KEY_LEFT_CONTROL, GLFW_KEY_RIGHT_CONTROL),
+                       .alt = down(GLFW_KEY_LEFT_ALT, GLFW_KEY_RIGHT_ALT),
+                       .super = down(GLFW_KEY_LEFT_SUPER, GLFW_KEY_RIGHT_SUPER)};
     if (press_) {
       state.pressPosition = *press_ * scale;
     }

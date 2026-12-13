@@ -252,7 +252,8 @@ void PointerInteraction::release(flecs::entity root, glm::vec2 at) {
   if (alive(pressed_)) {
     pressed_.remove<Pressed>();
     if (!dragged && pick(root, at) == pressed_) {
-      pressed_.emit<Click>({at});
+      Click click{at};
+      bubble(pressed_, click);
     }
   }
   pressed_ = flecs::entity{};

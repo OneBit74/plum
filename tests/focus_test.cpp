@@ -174,4 +174,66 @@ TEST(GlfwKeysTest, MapsKeysAndModifiers) {
   EXPECT_FALSE(mods.alt);
 }
 
+// --- Bubbling, global shortcuts, Escape ---
+
+TEST_F(FocusTest, KeysBubbleToAncestorsUntilHandled) {
+  const flecs::entity group = world.entity().child_of(root).set<Transform2D>({});
+  const flecs::entity a = field({50, 50}, group);
+  std::vector<std::string> seen;
+  a.observe<engine::KeyInput>([&](engine::KeyInput&) { seen.push_back("a"); });
+  group.observe<engine::KeyInput>([&](engine::KeyInput& input) {
+    seen.push_back("group");
+    input.handled = input.event.key == Key::Enter;
+  });
+  root.observe<engine::KeyInput>([&](engine::KeyInput&) { seen.push_back("root"); });
+  focus.focus(a);
+  frame({press(Key::F1)});
+  EXPECT_EQ(seen, (std::vector<std::string>{"a", "group", "root"}));
+  seen.clear();
+  frame({press(Key::Enter)});
+  EXPECT_EQ(seen, (std::vector<std::string>{"a", "group"}));  // handled: stops there
+}
+
+TEST_F(FocusTest, WithNothingFocusedKeysGoToTheRoot) {
+  int shortcuts = 0;
+  std::u32string typed;
+  root.observe<engine::KeyInput>([&](engine::KeyInput& input) {
+    shortcuts += input.event.key == Key::S && input.event.modifiers.control ? 1 : 0;
+  });
+  root.observe<engine::TextInput>([&](engine::TextInput& input) { typed += input.codepoint; });
+  frame({KeyEvent{Key::S, KeyAction::Press, {.control = true}}, TextEvent{U'x'}});
+  EXPECT_EQ(shortcuts, 1);
+  EXPECT_EQ(typed, U"x");
+}
+
+TEST_F(FocusTest, EscapeClearsFocusUnlessSomethingHandledIt) {
+  const flecs::entity a = field({50, 50});
+  int lost = 0;
+  a.observe<engine::FocusLost>([&] { ++lost; });
+  bool keep = true;
+  a.observe<engine::KeyInput>([&](engine::KeyInput& input) { input.handled = keep; });
+  focus.focus(a);
+  frame({press(Key::Escape)});
+  EXPECT_EQ(focus.focused(), a);  // the entity used it
+  keep = false;
+  frame({press(Key::Escape)});
+  EXPECT_FALSE(focus.focused().is_valid());
+  EXPECT_EQ(lost, 1);
+}
+
+TEST_F(FocusTest, ClicksBubbleToo) {
+  const flecs::entity group = world.entity().child_of(root).set<Transform2D>({});
+  const flecs::entity a = field({50, 50}, group);
+  int groupClicks = 0;
+  group.observe<engine::Click>([&](engine::Click&) { ++groupClicks; });
+  frame({}, /*pressed=*/true, {50, 50});
+  EXPECT_EQ(groupClicks, 1);
+  a.observe<engine::Click>([&](engine::Click& click) { click.handled = true; });
+  frame({}, /*pressed=*/true, {50, 50});
+  EXPECT_EQ(groupClicks, 1);  // handled by the button itself
+  focus.focus(a);
+  frame({press(Key::Enter)});  // keyboard activation bubbles the same way
+  EXPECT_EQ(groupClicks, 1);
+}
+
 }  // namespace

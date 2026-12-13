@@ -97,9 +97,12 @@ void moveVertically(TextField& field, int direction, bool extend) {
   touch(field, /*keepGoal=*/true);
 }
 
-void onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
+// Applies a key to a focused field; returns whether the field used it (unused keys bubble
+// to its ancestors: Escape without a selection, Up/Down in single-line fields, Ctrl/Alt
+// shortcuts it does not know).
+bool onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
   if (key.action == KeyAction::Release) {
-    return;
+    return false;
   }
   TextEditor& e = field.editor;
   const bool control = key.modifiers.control;
@@ -110,10 +113,11 @@ void onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
     case Key::Right: e.moveRight(control, extend); break;
     case Key::Up:
     case Key::Down:
-      if (field.multiline) {
-        moveVertically(field, key.key == Key::Up ? -1 : 1, extend);
+      if (!field.multiline) {
+        return false;
       }
-      return;
+      moveVertically(field, key.key == Key::Up ? -1 : 1, extend);
+      return true;
     case Key::Home:
     case Key::End: {
       const bool home = key.key == Key::Home;
@@ -128,7 +132,12 @@ void onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
     }
     case Key::Backspace: changed = e.backspace(control); break;
     case Key::Delete: changed = e.deleteForward(control); break;
-    case Key::Escape: e.moveTo(e.caret(), false); break;
+    case Key::Escape:
+      if (!e.hasSelection()) {
+        return false;  // nothing to cancel here: let it clear focus
+      }
+      e.moveTo(e.caret(), false);
+      break;
     case Key::Enter:
       if (field.multiline && !control) {
         changed = e.insert(U'\n');
@@ -137,22 +146,23 @@ void onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
       if (key.action == KeyAction::Press) {
         entity.emit<TextSubmitted>();
       }
-      return;
+      return true;
     case Key::A:
-      if (control) {
-        e.selectAll();
+      if (!control) {
+        return true;  // typed: arrives as TextInput
       }
+      e.selectAll();
       break;
     case Key::C:
     case Key::X:
     case Key::V: {
       if (!control) {
-        return;
+        return true;  // typed: arrives as TextInput
       }
       const TextFieldServices* services = entity.world().try_get<TextFieldServices>();
       IClipboard* clipboard = services != nullptr ? services->clipboard : nullptr;
       if (clipboard == nullptr) {
-        return;
+        return true;
       }
       if (key.key == Key::V) {
         changed = e.insert(clipboard->clipboardText());
@@ -165,12 +175,15 @@ void onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
       break;
     }
     default:
-      return;
+      // Other keys: typing (TextInput follows) is the field's; Ctrl/Alt shortcuts it does
+      // not know bubble on (e.g. Ctrl+S to a global shortcut).
+      return !(control || key.modifiers.alt);
   }
   touch(field);
   if (changed) {
     entity.emit<TextChanged>();
   }
+  return true;
 }
 
 // Byte offset under a window-space point.
@@ -265,12 +278,16 @@ void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard) {
         const flecs::entity entity = realWorld.entity(it.entity(row).id());
         entity.observe<KeyInput>([entity](KeyInput& input) {
           if (TextField* field = entity.try_get_mut<TextField>()) {
-            onKey(entity, *field, input.event);
+            input.handled = onKey(entity, *field, input.event) || input.handled;
           }
         });
         entity.observe<TextInput>([entity](TextInput& input) {
           TextField* field = entity.try_get_mut<TextField>();
-          if (field != nullptr && field->editor.insert(input.codepoint)) {
+          if (field == nullptr) {
+            return;
+          }
+          input.handled = true;  // a focused field takes all typing
+          if (field->editor.insert(input.codepoint)) {
             touch(*field);
             entity.emit<TextChanged>();
           }
@@ -342,7 +359,10 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
       // handled above: the press was on the scrollbar
     } else if (pressedHere) {
       const std::size_t offset = offsetAtPoint(field, rect.size, placement.matrix, pointer.pressPoint());
-      if (seconds - field.lastPressTime < kDoubleClickSeconds) {
+      if (pointer.modifiers.shift) {
+        field.editor.moveTo(offset, /*extend=*/true);  // Shift+click extends the selection
+        field.dragging = true;
+      } else if (seconds - field.lastPressTime < kDoubleClickSeconds) {
         field.editor.selectWordAt(offset);
         field.dragging = false;
       } else {

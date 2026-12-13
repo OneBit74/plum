@@ -50,6 +50,8 @@ struct PointerState {
   /// than a frame appears as a press and a release here while `primaryDown` is false).
   /// Empty when the state was built by hand; see buttonTransitions().
   std::vector<PointerButtonEvent> buttonEvents{};
+  /// Keyboard modifiers held when the pointer was sampled (Shift+click, Ctrl+click...).
+  KeyModifiers modifiers{};
 
   /// The spot a press this frame should act on: pressPosition, else position.
   [[nodiscard]] glm::vec2 pressPoint() const { return pressPosition.value_or(position); }

@@ -130,6 +130,41 @@ TEST_F(TextFieldTest, RightToLeftTextStartsAtTheRightEdge) {
   EXPECT_EQ(state().editor.caret(), 0U);
 }
 
+TEST_F(TextFieldTest, UnusedShortcutsAndEscapeBubbleButTypingDoesNot) {
+  std::vector<std::string> atRoot;
+  root.observe<engine::KeyInput>([&](engine::KeyInput& input) {
+    atRoot.push_back(std::to_string(static_cast<int>(input.event.key)));
+  });
+  root.observe<engine::TextInput>([&](engine::TextInput&) { atRoot.emplace_back("text"); });
+  frame({key(Key::Tab)});
+  type(U"ab");
+  frame({key(Key::Left), key(Key::A, /*control=*/true)});
+  EXPECT_TRUE(atRoot.empty());  // the field used all of it
+  frame({key(Key::S, /*control=*/true)});
+  ASSERT_EQ(atRoot.size(), 1U);  // Ctrl+S: not the field's, a global shortcut can have it
+  // Escape first collapses the selection (Ctrl+A above), then leaves the field.
+  frame({key(Key::Escape)});
+  EXPECT_TRUE(field.has<engine::Focused>());
+  frame({key(Key::Escape)});
+  EXPECT_FALSE(field.has<engine::Focused>());
+}
+
+TEST_F(TextFieldTest, ShiftClickExtendsTheSelection) {
+  frame({key(Key::Tab)});
+  type(U"abcdef");
+  frame({key(Key::Home)});
+  const float afterE = engine::caretX(*font, "abcdef", 16, 5);
+  const glm::vec2 at{108.0F + afterE, 110.0F};
+  engine::updateLayout(root, {500, 500}, renderer);
+  engine::updateWorldTransforms(root);
+  const engine::PointerState shiftDown{.position = at, .primaryDown = true, .inside = true,
+                                       .modifiers = {.shift = true}};
+  interaction.update(root, shiftDown);
+  focus.update(root, {}, &interaction);
+  engine::updateTextFields(world, interaction, shiftDown, time, renderer);
+  EXPECT_EQ(state().editor.selectedText(), "abcde");
+}
+
 TEST_F(TextFieldTest, EditingKeysWork) {
   frame({key(Key::Tab)});
   type(U"hello world");

@@ -325,20 +325,30 @@ flecs events are emitted on one entity; subscribe on that entity with
 
 | Event | Emitted by | When |
 |---|---|---|
-| `Click{position}` | `PointerInteraction`, `FocusManager` | Pressed and released on the same `Interactive` entity, or Enter/Space while focused. |
+| `Click{position, handled}` | `PointerInteraction`, `FocusManager` | Pressed and released on the same `Interactive` entity, or Enter/Space while focused. Bubbles (see below). |
 | `DragStart{target, position, pointer}` | `PointerInteraction` | On a `Draggable` entity when the pointer has moved past its threshold. `position`: the target's position before the drag. |
 | `DragMove{target, position, pointer}` | `PointerInteraction` | Each frame the target moves; `position` is the new (already written) position. |
 | `DragEnd{target, position, dropTarget}` | `PointerInteraction` | Release, or the target was deleted / `Draggable` removed mid-drag. `dropTarget`: the `DropTarget` that got the `Drop`, if any. |
 | `DragEnter{dragged, handle}`, `DragLeave{dragged, handle}` | `PointerInteraction` | On a `DropTarget` when a droppable drag moves onto / off it. `dragged` is what moves, `handle` the `Draggable`. |
 | `Drop{dragged, handle, position, local}` | `PointerInteraction` | On the `DropTarget` under the pointer at release (before `DragEnd`). `local`: in the target's space (top-left origin if laid out). |
 | `FocusGained`, `FocusLost` | `FocusManager` | Focus moves. |
-| `KeyInput{event}` | `FocusManager` | A key event while focused (not Tab). `event.key`, `.action`, `.modifiers`. |
-| `TextInput{codepoint}` | `FocusManager` | A typed character while focused (keyboard layout applied). |
+| `KeyInput{event, handled}` | `FocusManager` | A key event (not Tab) for the focused entity, bubbling up; with nothing focused it goes to the root. `event.key`, `.action`, `.modifiers`. |
+| `TextInput{codepoint, handled}` | `FocusManager` | A typed character (keyboard layout applied), routed like `KeyInput`. |
 | `TextChanged` | text field | After every edit. |
 | `TextSubmitted` | text field | Enter (single-line) or Ctrl+Enter (multi-line). |
 
 Events reach only observers registered *on that entity* (`entity.observe`); world-level
 `world.observer<T>().event<E>()` observers do not see them.
+
+**Bubbling.** `Click`, `KeyInput` and `TextInput` are emitted on their target, then on its
+parent, grandparent... until an observer sets `handled = true` (`bubble(entity, event)`
+does this for your own events). So a list can observe `Click` once for all its rows, and
+observers on the scene root receive every key nobody used: **global shortcuts**. With
+nothing focused, keys and text go straight to the root. A focused text field handles
+typing and its editing keys; Ctrl/Alt shortcuts it does not know (Ctrl+S) bubble on.
+**Escape** that nobody handled clears focus (a text field uses the first Escape to
+collapse a selection). `PointerState::modifiers` holds Shift/Ctrl/Alt/Super at the
+sample, so clicks can check them; text fields extend the selection on Shift+click.
 
 ## Recipes
 
