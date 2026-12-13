@@ -1,4 +1,5 @@
 #include <cstdio>
+#include <cstdlib>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -38,6 +39,11 @@ EM_JS(void, engine_install_paste_listener, (void* window), {
   });
 });
 
+EM_JS(void, engine_window_inner_size, (int* width, int* height), {
+  HEAP32[width >> 2] = window.innerWidth;
+  HEAP32[height >> 2] = window.innerHeight;
+});
+
 EM_JS(void, engine_write_clipboard, (const char* text), {
   if (navigator.clipboard && navigator.clipboard.writeText) {
     navigator.clipboard.writeText(UTF8ToString(text)).catch(() => {});
@@ -62,6 +68,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
       throw std::runtime_error("glfwInit failed");
     }
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);  // bgfx owns the graphics context
+    // Window sizes are logical: on HiDPI monitors (and in browsers with
+    // devicePixelRatio > 1) the window and framebuffer grow by the content scale.
+    glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
     window_ = glfwCreateWindow(config->width, config->height, config->title.c_str(), nullptr,
                                nullptr);
     if (window_ == nullptr) {
@@ -142,9 +151,23 @@ class GlfwWindow final : public IWindow, public IClipboard {
     return size;
   }
 
+  [[nodiscard]] float contentScale() const override {
+    if (const char* forced = std::getenv("ENGINE_CONTENT_SCALE")) {
+      const float scale = std::strtof(forced, nullptr);
+      if (scale > 0.0F) {
+        return scale;
+      }
+    }
+    float x = 1.0F;
+    float y = 1.0F;
+    glfwGetWindowContentScale(window_, &x, &y);
+    return x > 0.0F ? x : 1.0F;
+  }
+
   [[nodiscard]] PointerState pointer() const override {
-    // Cursor positions are in window coordinates; on HiDPI screens the framebuffer has
-    // more pixels than the window has units, so scale into framebuffer pixels.
+    // Cursor positions are in window coordinates. Window coordinates per framebuffer pixel
+    // differ by platform (macOS and browsers: logical; X11/Windows: physical), so go
+    // through physical pixels: cursor * (framebuffer / window), then / content scale.
     double x = 0.0;
     double y = 0.0;
     glfwGetCursorPos(window_, &x, &y);
@@ -152,9 +175,11 @@ class GlfwWindow final : public IWindow, public IClipboard {
     int windowHeight = 0;
     glfwGetWindowSize(window_, &windowWidth, &windowHeight);
     const FramebufferSize framebuffer = framebufferSize();
-    const glm::vec2 scale{
-        windowWidth > 0 ? static_cast<float>(framebuffer.width) / static_cast<float>(windowWidth) : 1.0F,
-        windowHeight > 0 ? static_cast<float>(framebuffer.height) / static_cast<float>(windowHeight) : 1.0F};
+    const glm::vec2 scale =
+        glm::vec2{
+            windowWidth > 0 ? static_cast<float>(framebuffer.width) / static_cast<float>(windowWidth) : 1.0F,
+            windowHeight > 0 ? static_cast<float>(framebuffer.height) / static_cast<float>(windowHeight) : 1.0F} /
+        contentScale();
 
     PointerState state;
     state.position = glm::vec2{static_cast<float>(x), static_cast<float>(y)} * scale;
@@ -175,18 +200,15 @@ class GlfwWindow final : public IWindow, public IClipboard {
  private:
   GLFWwindow* window_{nullptr};
 #if defined(__EMSCRIPTEN__)
-  // The page lays the canvas out (CSS); keep the GLFW window, and so the framebuffer, at
-  // the size it is shown at.
+  // The canvas fills the browser window. In HiDPI mode GLFW sets the canvas's CSS size
+  // itself, so follow the window's inner size (CSS pixels = logical pixels) instead.
   void followCanvasSize() {
-    double cssWidth = 0.0;
-    double cssHeight = 0.0;
-    emscripten_get_element_css_size("#canvas", &cssWidth, &cssHeight);
-    const int width = static_cast<int>(cssWidth);
-    const int height = static_cast<int>(cssHeight);
+    int size[2] = {0, 0};
+    engine_window_inner_size(&size[0], &size[1]);
     int current[2] = {0, 0};
     glfwGetWindowSize(window_, &current[0], &current[1]);
-    if (width > 0 && height > 0 && (width != current[0] || height != current[1])) {
-      glfwSetWindowSize(window_, width, height);
+    if (size[0] > 0 && size[1] > 0 && (size[0] != current[0] || size[1] != current[1])) {
+      glfwSetWindowSize(window_, size[0], size[1]);
     }
   }
 #endif

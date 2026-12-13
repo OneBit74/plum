@@ -38,7 +38,12 @@ class IRenderer {
   /// frame still complete. Returns false for unknown or already removed ids.
   virtual bool removeImage(ImageId image) = 0;
 
-  virtual void beginFrame(FramebufferSize size) = 0;
+  /// `size` is the framebuffer in physical pixels; `contentScale` is physical pixels per
+  /// logical pixel. Everything drawn (positions, sizes, text sizes, clips) is in logical
+  /// pixels; the renderer maps them to the framebuffer. Values <= 0 mean 1.
+  virtual void beginFrame(FramebufferSize size, float contentScale) = 0;
+  /// The content scale of the current frame (see beginFrame); 1 before the first frame.
+  [[nodiscard]] virtual float contentScale() const = 0;
   /// Queue for this frame; everything draws at endFrame() in (layer, z, material) order.
   virtual void drawBox(const Box& box) = 0;
   virtual void drawText(const Text& text) = 0;

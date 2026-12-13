@@ -234,3 +234,42 @@ TEST_F(LayoutTest, LaidOutInteractiveItemsAreHitOnTheirRect) {
 }
 
 }  // namespace
+
+namespace {
+
+class HiDpiLayoutTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    engine::registerSceneComponents(world);
+    engine::registerLayoutComponents(world);
+  }
+  flecs::world world;
+  NiceMock<engine::testing_support::MockRenderer> renderer;
+};
+
+// Positions are rounded to physical pixels: at a content scale of 1.5 a logical position
+// is a multiple of 1 / 1.5, not a whole number.
+TEST_F(HiDpiLayoutTest, RoundsToPhysicalPixels) {
+  ON_CALL(renderer, contentScale()).WillByDefault(::testing::Return(1.5F));
+  const flecs::entity row = world.entity().set<Transform2D>({}).set<LayoutContainer>(
+      {.direction = LayoutDirection::Row, .align = LayoutAlign::Center, .justify = LayoutJustify::Center});
+  const flecs::entity a = world.entity().child_of(row).set<Transform2D>({})
+      .set<LayoutItem>({SizeRule::fixed(33), SizeRule::fixed(11)});
+  engine::updateLayout(row, {100, 50}, renderer);
+  // 33.5 * 1.5 = 50.25 -> 50 physical -> 33.333 logical; 19.5 * 1.5 = 29.25 -> 29 -> 19.333.
+  const glm::vec2 p = a.get<Transform2D>().position;
+  EXPECT_NEAR(p.x, 50.0F / 1.5F, 1e-4F);
+  EXPECT_NEAR(p.y, 29.0F / 1.5F, 1e-4F);
+}
+
+TEST_F(HiDpiLayoutTest, ZeroScaleFromAMockMeansOne) {
+  ON_CALL(renderer, contentScale()).WillByDefault(::testing::Return(0.0F));
+  const flecs::entity row = world.entity().set<Transform2D>({}).set<LayoutContainer>(
+      {.direction = LayoutDirection::Row, .justify = LayoutJustify::Center});
+  const flecs::entity a = world.entity().child_of(row).set<Transform2D>({})
+      .set<LayoutItem>({SizeRule::fixed(33), SizeRule::fixed(11)});
+  engine::updateLayout(row, {100, 50}, renderer);
+  EXPECT_EQ(a.get<Transform2D>().position.x, 34.0F);
+}
+
+}  // namespace

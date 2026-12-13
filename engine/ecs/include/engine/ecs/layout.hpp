@@ -56,8 +56,8 @@ void registerLayoutComponents(flecs::world& world);
 
 /// Lays out the tree under `root`, which must have a LayoutContainer. The root's size
 /// comes from its LayoutItem if it has one (Grow fills `available`), otherwise it is
-/// `available`. Writes Transform2D::position (rounded to whole pixels; rotation and scale
-/// are kept) and LayoutRect for every item, and LayoutRect for the root. Text is measured
+/// `available`. Writes Transform2D::position (rounded to whole physical pixels, using the
+/// renderer's content scale; rotation and scale are kept) and LayoutRect for every item, and LayoutRect for the root. Text is measured
 /// with the fonts known to `renderer`. Call before updateWorldTransforms().
 void updateLayout(flecs::entity root, glm::vec2 available, const IRenderer& renderer);
 

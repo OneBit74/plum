@@ -33,7 +33,13 @@ std::vector<flecs::entity> layoutChildren(flecs::entity entity) {
 
 class Layouter {
  public:
-  explicit Layouter(const IRenderer& renderer) : renderer_(renderer) {}
+  explicit Layouter(const IRenderer& renderer)
+      : renderer_(renderer),
+        scale_(renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F) {}
+
+  // Rounds to whole physical pixels (logical pixels are 1 / scale of a physical one on
+  // HiDPI screens), which keeps edges and text sharp.
+  [[nodiscard]] glm::vec2 snap(glm::vec2 v) const { return glm::round(v * scale_) / scale_; }
 
   // Pass 1, bottom-up: the size each entity wants from its content (Fit and Grow
   // basis), or its fixed size.
@@ -80,7 +86,7 @@ class Layouter {
       if (!scroll->vertical) {
         scroll->offset.y = 0.0F;
       }
-      scrollShift = glm::round(scroll->offset);
+      scrollShift = snap(scroll->offset);
     }
 
     // Main axis: basis sizes, then leftover space to the growing items by weight.
@@ -146,7 +152,7 @@ class Layouter {
       glm::vec2 topLeft = origin;
       topLeft[along] += position;
       topLeft[across] += offset;
-      topLeft = glm::round(topLeft) - scrollShift;  // whole pixels keep edges and text sharp
+      topLeft = snap(topLeft) - scrollShift;
 
       Transform2D transform = items[i].has<Transform2D>() ? items[i].get<Transform2D>() : Transform2D{};
       transform.position = topLeft;
@@ -208,6 +214,7 @@ class Layouter {
   }
 
   const IRenderer& renderer_;
+  float scale_;
   std::unordered_map<flecs::entity_t, glm::vec2> preferred_;
   std::unordered_map<flecs::entity_t, glm::vec2> content_;  // before Fixed sizes override
 };

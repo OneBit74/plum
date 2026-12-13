@@ -131,8 +131,9 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
     const std::size_t caret = field.editor.caret();
     const std::size_t index = lineOf(field.lines, caret);
     const TextLine& line = field.lines[index];
-    const float x = std::round(left + caretX(*font, text.substr(line.start, line.end - line.start),
-                                             field.size, caret - line.start));
+    const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;
+    const float x = std::round((left + caretX(*font, text.substr(line.start, line.end - line.start),
+                                              field.size, caret - line.start)) * scale) / scale;
     const float y = top + (static_cast<float>(index) * lineHeight);
     renderer.drawBox({.center = {x + 0.75F, y + (textHeight * 0.5F)}, .size = {1.5F, textHeight},
                       .color = field.caretColor, .layer = order.layer, .z = order.z,

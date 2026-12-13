@@ -194,8 +194,9 @@ class BgfxRenderer final : public IRenderer {
     return true;
   }
 
-  void beginFrame(FramebufferSize size) override {
+  void beginFrame(FramebufferSize size, float contentScale) override {
     ENGINE_ZONE_SCOPED;
+    contentScale_ = contentScale > 0.0F ? contentScale : 1.0F;
     size = clamp(size);
     if (size != size_) {
       // Fields left at their defaults keep their current value, so this only resizes.
@@ -223,7 +224,8 @@ class BgfxRenderer final : public IRenderer {
     const std::u32string codepoints = decodeUtf8(text.utf8);
     font.ensureGlyphs(codepoints);  // re-uploaded in endFrame() if anything was added
     const std::vector<GlyphQuad> glyphs = layoutText(font.data(), codepoints, text.position,
-                                                     text.size, minScale(text.transform));
+                                                     text.size,
+                                                     minScale(text.transform) * contentScale_);
     drawList_.addGlyphs(glyphs, text.color, text.layer, text.z,
                         static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform,
                         text.clip);
@@ -261,6 +263,7 @@ class BgfxRenderer final : public IRenderer {
   }
 
   [[nodiscard]] RenderStats stats() const override { return stats_; }
+  [[nodiscard]] float contentScale() const override { return contentScale_; }
 
   void debugDrawAtlasPage(std::uint32_t page, glm::vec2 topLeft, float size,
                           std::uint8_t layer) override {
@@ -317,15 +320,12 @@ class BgfxRenderer final : public IRenderer {
 
   // Sets the scissor for the next submit; false if nothing of the window remains.
   bool applyScissor(const ClipRect& clip) const {
-    const glm::vec2 lo = glm::clamp(glm::floor(clip.min), glm::vec2{0.0F},
-                                    glm::vec2{static_cast<float>(size_.width), static_cast<float>(size_.height)});
-    const glm::vec2 hi = glm::clamp(glm::ceil(clip.max), lo,
-                                    glm::vec2{static_cast<float>(size_.width), static_cast<float>(size_.height)});
-    if (hi.x <= lo.x || hi.y <= lo.y) {
+    const std::optional<PhysicalScissor> scissor = physicalScissor(
+        clip, contentScale_, {static_cast<float>(size_.width), static_cast<float>(size_.height)});
+    if (!scissor) {
       return false;
     }
-    bgfx::setScissor(static_cast<std::uint16_t>(lo.x), static_cast<std::uint16_t>(lo.y),
-                     static_cast<std::uint16_t>(hi.x - lo.x), static_cast<std::uint16_t>(hi.y - lo.y));
+    bgfx::setScissor(scissor->x, scissor->y, scissor->width, scissor->height);
     return true;
   }
 
@@ -334,9 +334,10 @@ class BgfxRenderer final : public IRenderer {
     return {std::max(size.width, 1), std::max(size.height, 1)};
   }
 
+  // Draws are in logical pixels: the projection spans the framebuffer's logical size.
   void setUpLayerView(bgfx::ViewId view) const {
-    const auto width = static_cast<float>(size_.width);
-    const auto height = static_cast<float>(size_.height);
+    const float width = static_cast<float>(size_.width) / contentScale_;
+    const float height = static_cast<float>(size_.height) / contentScale_;
     const glm::mat4 projection = glm::ortho(0.0F, width, height, 0.0F, -1.0F, 1.0F);
     bgfx::setViewRect(view, 0, 0, static_cast<std::uint16_t>(size_.width),
                       static_cast<std::uint16_t>(size_.height));
@@ -403,6 +404,7 @@ class BgfxRenderer final : public IRenderer {
   }
 
   FramebufferSize size_{};
+  float contentScale_{1.0F};  // physical pixels per logical pixel
   std::optional<QuadPipelines> pipelines_;
   std::vector<Font> fonts_;                    // indexed by FontId
   std::vector<FontTextures> pendingFontReleases_;

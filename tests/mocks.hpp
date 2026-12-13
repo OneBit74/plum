@@ -13,6 +13,7 @@ class MockWindow : public IWindow {
   MOCK_METHOD(std::span<const InputEvent>, inputEvents, (), (const, override));
   MOCK_METHOD(bool, shouldClose, (), (const, override));
   MOCK_METHOD(FramebufferSize, framebufferSize, (), (const, override));
+  MOCK_METHOD(float, contentScale, (), (const, override));
   MOCK_METHOD(PointerState, pointer, (), (const, override));
   MOCK_METHOD(NativeWindowHandle, nativeHandle, (), (const, override));
 };
@@ -24,7 +25,8 @@ class MockRenderer : public IRenderer {
   MOCK_METHOD(bool, removeFont, (FontId), (override));
   MOCK_METHOD(ImageId, addImage, (const ImageData&), (override));
   MOCK_METHOD(bool, removeImage, (ImageId), (override));
-  MOCK_METHOD(void, beginFrame, (FramebufferSize), (override));
+  MOCK_METHOD(void, beginFrame, (FramebufferSize, float), (override));
+  MOCK_METHOD(float, contentScale, (), (const, override));
   MOCK_METHOD(void, drawBox, (const Box&), (override));
   MOCK_METHOD(void, drawText, (const Text&), (override));
   MOCK_METHOD(void, drawImage, (const Image&), (override));

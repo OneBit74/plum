@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdint>
+#include <optional>
+
 #include <glm/glm.hpp>
 
 namespace engine {
@@ -13,6 +16,30 @@ struct ClipRect {
   [[nodiscard]] bool empty() const { return max.x <= min.x || max.y <= min.y; }
   friend bool operator==(const ClipRect&, const ClipRect&) = default;
 };
+
+/// A scissor in physical framebuffer pixels: x, y, width, height.
+struct PhysicalScissor {
+  std::uint16_t x{};
+  std::uint16_t y{};
+  std::uint16_t width{};
+  std::uint16_t height{};
+
+  friend bool operator==(const PhysicalScissor&, const PhysicalScissor&) = default;
+};
+
+/// The physical-pixel scissor covering a logical clip at `contentScale` (pixels it touches
+/// partly are included), cut to the framebuffer; nullopt when nothing is left.
+[[nodiscard]] inline std::optional<PhysicalScissor> physicalScissor(const ClipRect& clip,
+                                                                   float contentScale,
+                                                                   glm::vec2 framebuffer) {
+  const glm::vec2 lo = glm::clamp(glm::floor(clip.min * contentScale), glm::vec2{0.0F}, framebuffer);
+  const glm::vec2 hi = glm::clamp(glm::ceil(clip.max * contentScale), lo, framebuffer);
+  if (hi.x <= lo.x || hi.y <= lo.y) {
+    return std::nullopt;
+  }
+  return PhysicalScissor{static_cast<std::uint16_t>(lo.x), static_cast<std::uint16_t>(lo.y),
+                         static_cast<std::uint16_t>(hi.x - lo.x), static_cast<std::uint16_t>(hi.y - lo.y)};
+}
 
 /// The part both rectangles cover (empty if they do not overlap).
 [[nodiscard]] inline ClipRect intersect(const ClipRect& a, const ClipRect& b) {

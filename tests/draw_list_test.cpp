@@ -277,3 +277,22 @@ TEST(DrawListTest, ClearDropsEverything) {
 }
 
 }  // namespace
+
+namespace {
+
+TEST(PhysicalScissorTest, ScalesAndCoversPartlyTouchedPixels) {
+  const engine::ClipRect clip{{10.2F, 5.0F}, {20.4F, 15.0F}};
+  EXPECT_EQ(engine::physicalScissor(clip, 1.0F, {100, 100}),
+            (engine::PhysicalScissor{10, 5, 11, 10}));  // 10..21 x 5..15
+  EXPECT_EQ(engine::physicalScissor(clip, 2.0F, {100, 100}),
+            (engine::PhysicalScissor{20, 10, 21, 20}));  // 20..41 x 10..30
+}
+
+TEST(PhysicalScissorTest, CutsToTheFramebufferAndRejectsEmpty) {
+  EXPECT_EQ(engine::physicalScissor({{-5, -5}, {10, 10}}, 2.0F, {15, 100}),
+            (engine::PhysicalScissor{0, 0, 15, 20}));
+  EXPECT_FALSE(engine::physicalScissor({{50, 50}, {60, 60}}, 1.0F, {40, 40}).has_value());
+  EXPECT_FALSE(engine::physicalScissor({{5, 5}, {5, 9}}, 1.0F, {40, 40}).has_value());
+}
+
+}  // namespace

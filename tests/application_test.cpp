@@ -32,7 +32,8 @@ TEST(ApplicationTest, RendersOneFramePerIterationUntilWindowCloses) {
       .WillOnce(Return(true));
   EXPECT_CALL(window, pollEvents()).Times(2);
   EXPECT_CALL(window, framebufferSize()).WillRepeatedly(Return(size));
-  EXPECT_CALL(renderer, beginFrame(size)).Times(2);
+  EXPECT_CALL(window, contentScale()).WillRepeatedly(Return(2.0F));
+  EXPECT_CALL(renderer, beginFrame(size, 2.0F)).Times(2);
   EXPECT_CALL(renderer, endFrame()).Times(2);
 
   engine::IWindow* windowPtr = &window;
@@ -60,7 +61,7 @@ TEST(ApplicationTest, CallsFrameCallbackBetweenBeginAndEndFrame) {
   EXPECT_CALL(window, shouldClose()).WillOnce(Return(false)).WillOnce(Return(true));
   {
     InSequence order;
-    EXPECT_CALL(renderer, beginFrame(_));
+    EXPECT_CALL(renderer, beginFrame(_, _));
     EXPECT_CALL(renderer, drawBox(_));
     EXPECT_CALL(renderer, endFrame());
   }

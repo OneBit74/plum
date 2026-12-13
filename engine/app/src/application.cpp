@@ -11,7 +11,7 @@ namespace engine {
 void Application::runFrame(const FrameCallback& onFrame) {
   ENGINE_ZONE_SCOPED;
   window_->pollEvents();
-  renderer_->beginFrame(window_->framebufferSize());
+  renderer_->beginFrame(window_->framebufferSize(), window_->contentScale());
   if (onFrame) {
     onFrame(*renderer_);
   }

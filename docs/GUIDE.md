@@ -23,8 +23,12 @@ The code examples in the "Recipes" section are compiled and run by
 
 ## Conventions
 
-- **Pixels, origin top-left, y down.** All positions and sizes are window (framebuffer)
-  pixels. On HiDPI screens the pointer position is already scaled to framebuffer pixels.
+- **Logical pixels, origin top-left, y down.** All positions, sizes, text sizes, clips and
+  pointer coordinates are logical pixels, so a UI has the same physical size on every
+  screen. On HiDPI screens one logical pixel is `contentScale` physical pixels (e.g. 2);
+  the renderer draws at the full physical resolution (Slug text stays sharp), and layout
+  rounds to physical pixels. `IWindow::contentScale()` / `IRenderer::contentScale()`
+  report the scale; `IWindow::framebufferSize()` is in physical pixels.
 - **Rotation** is in radians; positive turns clockwise on screen.
 - **Colors** are `glm::vec4` RGBA in [0, 1] with *straight* (not premultiplied) alpha. The
   renderer premultiplies internally; everything blends with premultiplied alpha.
@@ -48,6 +52,7 @@ Environment variables:
 | Variable | Effect |
 |---|---|
 | `ENGINE_BGFX_RENDERER=vulkan\|opengl\|gles` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux). Also used by the GPU tests. `gles` needs the GLES build below. |
+| `ENGINE_CONTENT_SCALE=<factor>` | Overrides the display's content scale, e.g. `2` to see the HiDPI path on an ordinary screen (the UI then appears twice as large). |
 | `ENGINE_ASSETS_DIR=<dir>` | Sandbox only: where `fonts/` and `images/` are found. |
 | `ENGINE_DEBUG_ATLAS=1` | Sandbox only: shows image atlas page 0 on a checkerboard. |
 
@@ -62,8 +67,8 @@ tools/serve-web.sh 9000       # another port
 tools/serve-web.sh --no-build # serve the last build
 ```
 
-The page needs WebGL2. The canvas fills the browser window and the framebuffer follows its
-size (one canvas pixel per CSS pixel for now). Assets are packed into `sandbox.data` and appear at `/assets` in the
+The page needs WebGL2. The canvas fills the browser window; logical pixels are CSS pixels and
+the framebuffer has `devicePixelRatio` physical pixels per CSS pixel. Assets are packed into `sandbox.data` and appear at `/assets` in the
 browser's in-memory filesystem. On the web, `Application::run` hands the loop to the browser
 and does not return; Tracy is compiled out. Clipboard: browsers forbid synchronous reads, so
 on the web `IClipboard::clipboardText()` is empty and pasting (Ctrl+V, or the browser menu)

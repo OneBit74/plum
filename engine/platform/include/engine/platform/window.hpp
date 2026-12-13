@@ -9,6 +9,7 @@
 
 namespace engine {
 
+/// Window size in logical pixels (see IWindow::contentScale()).
 struct WindowConfig {
   std::string title{"Engine"};
   int width{1280};
@@ -24,7 +25,7 @@ struct FramebufferSize {
 
 /// Pointer (mouse) state, sampled once per frame by pollEvents().
 struct PointerState {
-  glm::vec2 position{0.0F};  // framebuffer pixels, origin top-left, y down (renderer space)
+  glm::vec2 position{0.0F};  // logical pixels, origin top-left, y down (the UI's space)
   bool primaryDown{false};   // left mouse button
   bool inside{false};        // cursor is over the window
   /// Mouse wheel / touchpad scrolling during the last pollEvents(), in wheel steps
@@ -47,7 +48,12 @@ class IWindow {
   /// Key and text events received by the last pollEvents(), in order.
   [[nodiscard]] virtual std::span<const InputEvent> inputEvents() const = 0;
   [[nodiscard]] virtual bool shouldClose() const = 0;
+  /// The drawable size in physical pixels.
   [[nodiscard]] virtual FramebufferSize framebufferSize() const = 0;
+  /// Physical pixels per logical pixel: 1 on ordinary screens, e.g. 2 on HiDPI ones
+  /// (desktop: the monitor's content scale; browser: devicePixelRatio). The environment
+  /// variable ENGINE_CONTENT_SCALE overrides it (to try HiDPI layouts on any screen).
+  [[nodiscard]] virtual float contentScale() const = 0;
   [[nodiscard]] virtual PointerState pointer() const = 0;
   [[nodiscard]] virtual NativeWindowHandle nativeHandle() const = 0;
 };
