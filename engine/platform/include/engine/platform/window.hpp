@@ -27,6 +27,9 @@ struct PointerState {
   glm::vec2 position{0.0F};  // framebuffer pixels, origin top-left, y down (renderer space)
   bool primaryDown{false};   // left mouse button
   bool inside{false};        // cursor is over the window
+  /// Mouse wheel / touchpad scrolling during the last pollEvents(), in wheel steps
+  /// (touchpads give fractions). y > 0: scrolled up (away from the user); x > 0: right.
+  glm::vec2 wheel{0.0F};
 };
 
 /// Opaque handles the renderer needs to attach to a window.

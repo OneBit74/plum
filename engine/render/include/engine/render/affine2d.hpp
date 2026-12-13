@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include <glm/glm.hpp>
+
+#include "engine/render/clip_rect.hpp"
 
 namespace engine {
 
@@ -26,6 +29,19 @@ namespace engine {
 
 [[nodiscard]] inline glm::vec2 transformPoint(const glm::mat3& m, glm::vec2 p) {
   return glm::vec2{m * glm::vec3{p, 1.0F}};
+}
+
+/// Window-space bounding box of the local rectangle [lo, hi] under `m` (exact when `m`
+/// does not rotate).
+[[nodiscard]] inline ClipRect transformedBounds(const glm::mat3& m, glm::vec2 lo, glm::vec2 hi) {
+  glm::vec2 min{std::numeric_limits<float>::max()};
+  glm::vec2 max{std::numeric_limits<float>::lowest()};
+  for (const glm::vec2 corner : {lo, glm::vec2{hi.x, lo.y}, hi, glm::vec2{lo.x, hi.y}}) {
+    const glm::vec2 p = transformPoint(m, corner);
+    min = glm::min(min, p);
+    max = glm::max(max, p);
+  }
+  return {min, max};
 }
 
 /// Smallest factor by which the transform shrinks any direction (the smaller singular

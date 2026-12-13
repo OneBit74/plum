@@ -7,6 +7,7 @@
 
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/text/text_layout.hpp"
 #include "engine/text/utf8.hpp"
@@ -38,6 +39,7 @@ class Layouter {
   // basis), or its fixed size.
   glm::vec2 measure(flecs::entity entity) {
     glm::vec2 content = contentSize(entity);
+    content_[entity.id()] = content;
     if (const LayoutItem* item = entity.try_get<LayoutItem>()) {
       if (item->width.kind == SizeRule::Kind::Fixed) {
         content.x = item->width.value;
@@ -64,6 +66,22 @@ class Layouter {
     const int along = mainAxis(*container);
     const int across = 1 - along;
     const glm::vec2 inner = glm::max(size - paddingSize(*container), glm::vec2{0.0F});
+
+    // Scroll containers: remember content and viewport, keep the offset in range, and
+    // shift the children by it (whole pixels).
+    glm::vec2 scrollShift{0.0F};
+    if (ScrollContainer* scroll = entity.try_get_mut<ScrollContainer>()) {
+      scroll->content = glm::max(content_[entity.id()], size);
+      scroll->viewport = size;
+      scroll->offset = glm::clamp(scroll->offset, glm::vec2{0.0F}, scroll->maxOffset());
+      if (!scroll->horizontal) {
+        scroll->offset.x = 0.0F;
+      }
+      if (!scroll->vertical) {
+        scroll->offset.y = 0.0F;
+      }
+      scrollShift = glm::round(scroll->offset);
+    }
 
     // Main axis: basis sizes, then leftover space to the growing items by weight.
     std::vector<glm::vec2> sizes;
@@ -128,7 +146,7 @@ class Layouter {
       glm::vec2 topLeft = origin;
       topLeft[along] += position;
       topLeft[across] += offset;
-      topLeft = glm::round(topLeft);  // whole pixels keep edges and text sharp
+      topLeft = glm::round(topLeft) - scrollShift;  // whole pixels keep edges and text sharp
 
       Transform2D transform = items[i].has<Transform2D>() ? items[i].get<Transform2D>() : Transform2D{};
       transform.position = topLeft;
@@ -187,6 +205,7 @@ class Layouter {
 
   const IRenderer& renderer_;
   std::unordered_map<flecs::entity_t, glm::vec2> preferred_;
+  std::unordered_map<flecs::entity_t, glm::vec2> content_;  // before Fixed sizes override
 };
 
 }  // namespace

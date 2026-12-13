@@ -8,6 +8,8 @@
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/scroll.hpp"
+#include "engine/render/affine2d.hpp"
 
 namespace engine {
 namespace {
@@ -55,17 +57,21 @@ bool contains(const HitArea& area, const glm::mat3& world, glm::vec2 point) {
 
 // Mirrors submitDrawables(): same traversal, so sequence numbers match draw order.
 void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
-                 std::uint32_t& sequence, Candidate& best, bool& found) {
+                 const std::optional<ClipRect>& clip, std::uint32_t& sequence, Candidate& best,
+                 bool& found) {
   if (entity.has<Hidden>()) {
     return;
   }
+  // Inside a scroll container only its visible part can be hit.
+  const bool clippedAway = clip && !(point.x >= clip->min.x && point.x < clip->max.x &&
+                                     point.y >= clip->min.y && point.y < clip->max.y);
   const WorldTransform2D* own = entity.try_get<WorldTransform2D>();
   const glm::mat3& world = own != nullptr ? own->matrix : parent;
   const std::uint32_t mySequence = sequence++;
 
   const std::optional<HitArea> area =
       entity.has<Interactive>() ? hitArea(entity) : std::nullopt;
-  if (area && contains(*area, world, point)) {
+  if (area && !clippedAway && contains(*area, world, point)) {
     const DrawOrder order = entity.has<DrawOrder>() ? entity.get<DrawOrder>() : DrawOrder{};
     const Candidate candidate{entity, order.layer, order.z, mySequence};
     if (!found || candidate.drawnAfter(best)) {
@@ -73,8 +79,15 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
       found = true;
     }
   }
-  entity.children(
-      [&](flecs::entity child) { pickSubtree(child, world, point, sequence, best, found); });
+  std::optional<ClipRect> childClip = clip;
+  const LayoutRect* rect = entity.try_get<LayoutRect>();
+  if (entity.has<ScrollContainer>() && rect != nullptr) {
+    const ClipRect bounds = transformedBounds(world, glm::vec2{0.0F}, rect->size);
+    childClip = clip ? intersect(*clip, bounds) : bounds;
+  }
+  entity.children([&](flecs::entity child) {
+    pickSubtree(child, world, point, childClip, sequence, best, found);
+  });
 }
 
 bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
@@ -93,7 +106,7 @@ flecs::entity pick(flecs::entity root, glm::vec2 point) {
   std::uint32_t sequence = 0;
   Candidate best;
   bool found = false;
-  pickSubtree(root, glm::mat3{1.0F}, point, sequence, best, found);
+  pickSubtree(root, glm::mat3{1.0F}, point, std::nullopt, sequence, best, found);
   return found ? best.entity : flecs::entity{};
 }
 

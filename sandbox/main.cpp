@@ -19,6 +19,7 @@
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/render/affine2d.hpp"
@@ -416,6 +417,53 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::
   return panel;
 }
 
+// A scrolling list of 30 rows at the bottom left: wheel over it, or Tab through its rows
+// (focus scrolls them into view). Rows highlight on hover like the badges.
+flecs::entity buildScrollList(flecs::world& world, flecs::entity root, engine::FontId font) {
+  using engine::LayoutAlign;
+  using engine::LayoutContainer;
+  using engine::LayoutDirection;
+  using engine::LayoutItem;
+  using engine::SizeRule;
+  constexpr std::uint8_t kLayer = 3;
+  auto node = [&](flecs::entity parent) {
+    return world.entity().child_of(parent).set<engine::Transform2D>({}).set<engine::DrawOrder>(
+        {.layer = kLayer});
+  };
+  const flecs::entity frame =
+      node(root)
+          .set<engine::Transform2D>({.position = {20.0F, 575.0F}})
+          .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {8, 6, 8, 8},
+                                 .gap = 6, .align = LayoutAlign::Stretch})
+          .set<LayoutItem>({SizeRule::fixed(190), SizeRule::fit()})
+          .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 0.97F}});
+  node(frame).set<LayoutItem>({}).set<engine::TextVisual>(
+      {.font = font, .text = "Scroll list (wheel / Tab)", .size = 13.0F,
+       .color = {0.65F, 0.67F, 0.75F, 1.0F}});
+  const flecs::entity list = node(frame)
+                                 .set<LayoutContainer>({.direction = LayoutDirection::Column,
+                                                        .gap = 2, .align = LayoutAlign::Stretch})
+                                 .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(104)})
+                                 .set<engine::ScrollContainer>({});
+  for (int i = 1; i <= 30; ++i) {
+    const glm::vec4 color = i % 2 == 0 ? glm::vec4{0.17F, 0.18F, 0.24F, 1.0F}
+                                       : glm::vec4{0.14F, 0.15F, 0.2F, 1.0F};
+    const flecs::entity row = node(list)
+                                  .set<LayoutContainer>({.direction = LayoutDirection::Row,
+                                                         .padding = {8, 4, 8, 4},
+                                                         .align = LayoutAlign::Center})
+                                  .set<LayoutItem>({})
+                                  .set<engine::BoxVisual>({.color = color})
+                                  .add<engine::Interactive>()
+                                  .add<engine::Focusable>();
+    const flecs::entity text = node(row).set<LayoutItem>({}).set<engine::TextVisual>(
+        {.font = font, .text = "Row " + std::to_string(i), .size = 14.0F,
+         .color = {0.92F, 0.92F, 0.95F, 1.0F}});
+    row.set<ClickCounter>({.label = text, .baseColor = color});
+  }
+  return frame;
+}
+
 // ENGINE_DEBUG_ATLAS=1: shows atlas page 0 at 1/4 scale on a checkerboard (so transparent
 // space and the 8 px gutters around each image are visible), above everything else.
 void drawAtlasDebug(engine::IRenderer& renderer, engine::FontId font) {
@@ -471,8 +519,11 @@ int main() {
     engine::registerFocusComponents(world);
     engine::registerTextFieldComponents(world, injector.get<engine::IClipboard*>());
     engine::FocusManager focus;
+    engine::registerScrollComponents(world);
+    engine::ScrollInteraction scrolling;
     const flecs::entity card = buildCard(world, root, font);
     const flecs::entity panel = buildLayoutPanel(world, root, font);
+    const flecs::entity scrollList = buildScrollList(world, root, font);
 
     const bool showAtlas = debugAtlasEnabled();
     const auto start = std::chrono::steady_clock::now();
@@ -488,9 +539,12 @@ int main() {
       card.set<engine::Transform2D>({.position = {1080.0F, 200.0F},
                                      .rotation = 0.12F * std::sin(seconds),
                                      .scale = glm::vec2{1.0F + (0.05F * std::sin(seconds * 1.3F))}});
-      engine::updateLayout(panel, glm::vec2{0.0F}, target);
-      engine::updateWorldTransforms(root);
+      // Scrolling first, so new offsets show in this frame's layout.
       const engine::PointerState pointer = window->pointer();
+      scrolling.update(root, pointer, focus.focused());
+      engine::updateLayout(panel, glm::vec2{0.0F}, target);
+      engine::updateLayout(scrollList, glm::vec2{0.0F}, target);
+      engine::updateWorldTransforms(root);
       interaction.update(root, pointer);
       focus.update(root, window->inputEvents(), &interaction);
       engine::updateTextFields(world, interaction, pointer, seconds, target);

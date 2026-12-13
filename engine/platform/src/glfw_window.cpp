@@ -46,6 +46,10 @@ class GlfwWindow final : public IWindow, public IClipboard {
       self->events_.emplace_back(
           KeyEvent{detail::keyFromGlfw(key), keyAction, detail::modifiersFromGlfw(mods)});
     });
+    glfwSetScrollCallback(window_, [](GLFWwindow* window, double x, double y) {
+      auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
+      self->wheel_ += glm::vec2{static_cast<float>(x), static_cast<float>(y)};
+    });
     glfwSetCharCallback(window_, [](GLFWwindow* window, unsigned int codepoint) {
       auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
       self->events_.emplace_back(TextEvent{static_cast<char32_t>(codepoint)});
@@ -62,6 +66,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
 
   void pollEvents() override {
     events_.clear();
+    wheel_ = glm::vec2{0.0F};
     glfwPollEvents();
   }
 
@@ -103,6 +108,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
     state.position = glm::vec2{static_cast<float>(x), static_cast<float>(y)} * scale;
     state.primaryDown = glfwGetMouseButton(window_, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
     state.inside = glfwGetWindowAttrib(window_, GLFW_HOVERED) == GLFW_TRUE;
+    state.wheel = wheel_;
     return state;
   }
 
@@ -113,6 +119,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
  private:
   GLFWwindow* window_{nullptr};
   std::vector<InputEvent> events_;
+  glm::vec2 wheel_{0.0F};
 };
 
 }  // namespace

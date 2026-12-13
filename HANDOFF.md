@@ -92,7 +92,7 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 5. **UI building blocks**, proposed 2026-12-13 and agreed by the owner, in this order:
    1. *Layout:* text measurement, plus automatic sizing and placement (rows, columns, padding, alignment), so UI is no longer positioned by hand. *First version implemented 2026-12-13; see "Layout notes" below.*
    2. *Keyboard input and focus:* key and character events from GLFW, a focused entity, the basis for text fields. *Implemented 2026-12-13; see "Keyboard and focus notes" below.*
-   3. *Scrolling and clipping:* containers whose content is larger than they are (scissor or stencil per container).
+   3. *Scrolling and clipping:* containers whose content is larger than they are (scissor or stencil per container). *Implemented 2026-12-13; see "Scrolling notes" below.*
    Smaller follow-ups: hit areas for text, event-based pointer input (no missed sub-frame clicks), HarfBuzz shaping and kerning.
 6. **Platform expansion:** macOS (needs Objective-C++ for the NSWindow handle), native Wayland (needs a `wl_egl_window` for bgfx), Windows, ARM, Emscripten/WebGL2. Add native CI runners for Mac and Windows; nix handles Linux. Tracy likely needs to be compiled out on the web.
 
@@ -125,6 +125,17 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 - `appendUtf8` / `popBackUtf8` (text module) for editing UTF-8 strings.
 - Sandbox: panel buttons and the close button are focusable (accent focus ring, Enter/Space click them); a "Name" field accepts typing with a blinking caret and Backspace.
 - Not yet: IME composition, events bubbling to ancestors / a handled flag, keyboard shortcuts outside focus, Escape to clear focus, event-based pointer input.
+
+### Scrolling notes (2026-12-13)
+
+- `PointerState::wheel`: wheel/touchpad delta of the last poll (GLFW scroll callback), in steps; y > 0 scrolls up.
+- `ScrollContainer` (`ecs/scroll.hpp`) on a `LayoutContainer` with a fixed or grow size: `vertical` (default) / `horizontal`, `wheelStep`, scrollbar options; `offset`, `content`, `viewport` maintained by layout. `updateLayout` records content (measured, padding included) and viewport, clamps the offset and shifts children by the rounded offset.
+- Clipping: `submitDrawables` passes a clip down the tree; a scroll container clips its subtree to its rectangle (screen-space bounds via `transformedBounds` in `affine2d.hpp`), nested containers intersect, text fields intersect their own clip with the inherited one, and fully clipped subtrees are skipped. `pick` applies the same clips, so scrolled-out items cannot be hit.
+- Scrollbars: a 4 px thumb (`scrollbarThumb`) drawn above the content when it overflows. Not draggable yet.
+- `ScrollInteraction::update(root, pointer, focused)`, called before layout: the wheel scrolls the innermost container under the pointer that can still move that way, otherwise the next outer one (chaining); a plain wheel scrolls horizontal-only containers sideways. When focus changes, every scroll container around the focused entity scrolls just enough to show it (far edge in, never pushing the near edge out).
+- Tests: content/viewport/offset and clamping, wheel scrolling and chaining, clipping and nested clip intersection, picking through clips, scroll-into-view on focus, scrollbar thumb geometry; mutations of clip propagation and chaining are caught.
+- Sandbox: "Scroll list" with 30 focusable rows at the bottom left.
+- Not yet: draggable scrollbars, smooth/kinetic scrolling, Shift+wheel for horizontal, keyboard scrolling (PageUp/PageDown, arrows) of a focused container, scrolling while dragging a selection, exact clipping of rotated containers (they clip to their screen bounding box).
 
 ### Text field notes (2026-12-13)
 

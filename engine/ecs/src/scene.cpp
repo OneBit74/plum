@@ -2,12 +2,14 @@
 
 #include <cmath>
 #include <cstdio>
+#include <optional>
 #include <limits>
 
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/text/text_editor.hpp"
 #include "engine/render/affine2d.hpp"
@@ -45,22 +47,11 @@ void updateSubtree(flecs::entity entity, const glm::mat3& parent) {
   entity.children([&world](flecs::entity child) { updateSubtree(child, world); });
 }
 
-// Window-space bounding box of a local rectangle (exact for unrotated transforms).
-ClipRect screenBounds(const glm::mat3& world, glm::vec2 lo, glm::vec2 hi) {
-  glm::vec2 min{std::numeric_limits<float>::max()};
-  glm::vec2 max{std::numeric_limits<float>::lowest()};
-  for (const glm::vec2 corner : {lo, glm::vec2{hi.x, lo.y}, hi, glm::vec2{lo.x, hi.y}}) {
-    const glm::vec2 p = transformPoint(world, corner);
-    min = glm::min(min, p);
-    max = glm::max(max, p);
-  }
-  return {min, max};
-}
-
 // Selection, text (or placeholder) and caret of a laid-out text field, line by line,
 // clipped to the field inside its padding (horizontally only for single-line fields).
 void submitTextField(flecs::entity entity, const TextField& field, const LayoutRect& rect,
-                     const glm::mat3& world, const DrawOrder& order, IRenderer& renderer) {
+                     const glm::mat3& world, const DrawOrder& order,
+                     const std::optional<ClipRect>& inherited, IRenderer& renderer) {
   const auto font = renderer.fontData(field.font);
   if (font == nullptr || field.lines.empty()) {
     return;
@@ -68,7 +59,8 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
   const glm::vec2 clipLo{field.padding.x, field.multiline ? field.padding.y : 0.0F};
   const glm::vec2 clipHi{rect.size.x - field.padding.x,
                          field.multiline ? rect.size.y - field.padding.y : rect.size.y};
-  const ClipRect clip = screenBounds(world, clipLo, clipHi);
+  const ClipRect own = transformedBounds(world, clipLo, clipHi);
+  const ClipRect clip = inherited ? intersect(*inherited, own) : own;
   const float lineHeight = textFieldLineHeight(field, *font);
   const float ascent = font->metrics.ascender * field.size;
   const float textHeight = (font->metrics.ascender - font->metrics.descender) * field.size;
@@ -126,8 +118,9 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
   }
 }
 
-void submitSubtree(flecs::entity entity, const glm::mat3& parent, IRenderer& renderer) {
-  if (entity.has<Hidden>()) {
+void submitSubtree(flecs::entity entity, const glm::mat3& parent,
+                   const std::optional<ClipRect>& clip, IRenderer& renderer) {
+  if (entity.has<Hidden>() || (clip && clip->empty())) {
     return;
   }
   const WorldTransform2D* own = entity.try_get<WorldTransform2D>();
@@ -140,14 +133,14 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, IRenderer& ren
     const glm::vec2 size = rect != nullptr ? rect->size : box->size;
     const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*box);
     renderer.drawBox({.center = center, .size = size, .color = box->color,
-                      .layer = order.layer, .z = order.z, .transform = world});
+                      .layer = order.layer, .z = order.z, .transform = world, .clip = clip});
   }
   if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
     const glm::vec2 size = rect != nullptr ? rect->size : image->size;
     const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*image);
     renderer.drawImage({.image = image->image.id(), .center = center, .size = size,
                         .uv = image->uv, .tint = image->tint, .layer = order.layer,
-                        .z = order.z, .transform = world});
+                        .z = order.z, .transform = world, .clip = clip});
   }
   if (const TextVisual* text = entity.try_get<TextVisual>()) {
     glm::vec2 pen{0.0F};
@@ -158,12 +151,30 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, IRenderer& ren
     }
     renderer.drawText({.font = text->font, .utf8 = text->text, .position = pen,
                        .size = text->size, .color = text->color, .layer = order.layer,
-                       .z = order.z, .transform = world});
+                       .z = order.z, .transform = world, .clip = clip});
   }
   if (const TextField* field = entity.try_get<TextField>(); field != nullptr && rect != nullptr) {
-    submitTextField(entity, *field, *rect, world, order, renderer);
+    submitTextField(entity, *field, *rect, world, order, clip, renderer);
   }
-  entity.children([&](flecs::entity child) { submitSubtree(child, world, renderer); });
+  // A scroll container clips everything inside it to its rectangle, then draws its bars.
+  std::optional<ClipRect> childClip = clip;
+  const ScrollContainer* scroll = entity.try_get<ScrollContainer>();
+  if (scroll != nullptr && rect != nullptr) {
+    const ClipRect bounds = transformedBounds(world, glm::vec2{0.0F}, rect->size);
+    childClip = clip ? intersect(*clip, bounds) : bounds;
+  }
+  entity.children([&](flecs::entity child) { submitSubtree(child, world, childClip, renderer); });
+  if (scroll != nullptr && rect != nullptr && scroll->showScrollbars) {
+    for (int axis = 0; axis < 2; ++axis) {
+      const glm::vec4 thumb = scrollbarThumb(*scroll, axis);
+      if (thumb.z > 0.0F && thumb.w > 0.0F) {
+        renderer.drawBox({.center = glm::vec2{thumb.x, thumb.y} + (glm::vec2{thumb.z, thumb.w} * 0.5F),
+                          .size = {thumb.z, thumb.w}, .color = scroll->scrollbarColor,
+                          .layer = order.layer, .z = order.z + 1000.0F, .transform = world,
+                          .clip = childClip});
+      }
+    }
+  }
 }
 
 }  // namespace
@@ -191,7 +202,7 @@ void updateWorldTransforms(flecs::entity root) {
 
 void submitDrawables(flecs::entity root, IRenderer& renderer) {
   ENGINE_ZONE_SCOPED;
-  submitSubtree(root, glm::mat3{1.0F}, renderer);
+  submitSubtree(root, glm::mat3{1.0F}, std::nullopt, renderer);
 }
 
 void renderScene(flecs::entity root, IRenderer& renderer) {
