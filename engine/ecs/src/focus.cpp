@@ -15,6 +15,15 @@ namespace {
 
 bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
 
+bool keepsFocus(flecs::entity entity) {
+  for (flecs::entity e = entity; alive(e); e = e.parent()) {
+    if (e.has<KeepsFocus>() || e.has<ScrollbarTrack>()) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Visible means no Hidden on the entity or any ancestor.
 bool visible(flecs::entity entity) {
   for (flecs::entity e = entity; e.is_valid(); e = e.parent()) {
@@ -39,6 +48,7 @@ void collectFocusable(flecs::entity entity, std::vector<flecs::entity>& out) {
 }  // namespace
 
 void registerFocusComponents(flecs::world& world) {
+  world.component<KeepsFocus>();
   world.component<FocusRingStyle>();
   world.component<FocusRing>();
   world.component<Focusable>();
@@ -91,9 +101,8 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
     focus({});
   }
 
-  // Pressing a scrollbar leaves focus where it is (it only scrolls).
-  if (pointer != nullptr && pointer->pressedThisFrame() &&
-      !(alive(pointer->pressTarget()) && pointer->pressTarget().has<ScrollbarTrack>())) {
+  // Presses on KeepsFocus entities (scrollbars, popup lists) leave focus where it is.
+  if (pointer != nullptr && pointer->pressedThisFrame() && !keepsFocus(pointer->pressTopmost())) {
     const flecs::entity target = pointer->pressTarget();
     focus(alive(target) && target.has<Focusable>() ? target : flecs::entity{});
   }
@@ -117,7 +126,7 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
       const bool activates = key->action == KeyAction::Press &&
                              (key->key == Key::Enter || key->key == Key::Space) &&
                              focused_.has<Interactive>() && !focused_.has<AcceptsText>();
-      if (activates && alive(focused_)) {
+      if (activates && !handled && alive(focused_)) {  // a handler that used the key wins
         Click click{};
         bubble(focused_, click);
       }

@@ -189,7 +189,7 @@ const engine::PointerState pointerState = window->pointer();
 scrolling.update(root, pointerState, focus.focused(),    // 1. wheel, scrollbars, keys,
                  window->inputEvents(), seconds);        //    auto-scroll, scroll-into-view
 engine::updateLayout(layoutRoot, available, renderer);    // 2. for each layout root
-engine::updateWidgets(world);                             //    widgets: knobs, handles...
+engine::updateWidgets(world, renderer);                             //    widgets: knobs, handles...
 engine::updateWorldTransforms(root);                      // 3. local -> world matrices
 pointer.update(root, pointerState);                       // 4. Hovered/Pressed, Click, drags
 focus.update(root, window->inputEvents(), &pointer);      // 5. focus, KeyInput/TextInput
@@ -285,9 +285,10 @@ things do not lag a frame behind the pointer.
 | `Focusable` | tag | Can receive focus: Tab/Shift+Tab cycle in scene order, clicking focuses it. |
 | `Focused` | written by `FocusManager` | Has focus. Receives `KeyInput`/`TextInput`. |
 | `AcceptsText` | tag | Enter/Space are input for it instead of activating it as a button. |
+| `KeepsFocus` | tag | Presses on it or anything inside it leave focus where it is (scrollbars, a dropdown's popup). |
 
 A focused `Interactive` entity without `AcceptsText` is clicked by Enter or Space (a
-`Click` event). Clicking anything that is not focusable clears focus.
+`Click` event), unless a `KeyInput` observer already handled the key. Clicking anything that is not focusable clears focus.
 `FocusManager::focus(entity)` sets focus from code.
 
 **The focus ring is an entity** (tag `FocusRing`, `focus.ring()`): the `FocusManager`
@@ -337,13 +338,14 @@ the clip the scene applies to an entity, for overlays you draw yourself.
 ### Widgets (`ecs/widgets.hpp`)
 
 Sample widgets built from the components above; `registerWidgetComponents(world)` once,
-`updateWidgets(world)` every frame after layout (it sets new widgets up and places their
-parts).
+`updateWidgets(world, renderer)` every frame after layout (it sets new widgets up, places
+their parts and lays out dropdown popups).
 
 | Component | Effect |
 |---|---|
 | `Slider{value, min, max, step, knobSize, trackColor, knobColor}` | The entity is the track (give it a `LayoutItem`; it gets a `BoxVisual` if it has none). A `SliderKnob` child is created; drag it or click the track. `ValueChanged{value}` on each change. |
 | `ResizeHandle{target, horizontal, vertical, min, max, size}` | A grip at the bottom-right of `target` (default: its parent) that sets the target's `LayoutItem` to fixed sizes, between `max(min, contentMin)` and `max`. Gets a `BoxVisual` if it has none; adds `Draggable`. |
+| `Dropdown{options, selected, placeholder, size, maxVisible, colors}` | A selection. The entity is the closed control (give it a `LayoutItem`): it shows the chosen option (or `placeholder`) and an arrow, and gets a background, state colors and focus. Click, or Enter/Space, opens a popup list: a window (`StackingContext`, in front of everything) attached to the scene's top entity, so no panel or scroll list clips it; below the control, or above when there is no room below (`IRenderer::viewportSize()`); scrolling past `maxVisible` options. Choosing emits `SelectionChanged{index}`; Escape, or clicking or tabbing elsewhere, closes it. Up/Down: highlight while open, change the selection while closed. The popup carries `DropdownPopup{owner}` and its rows `DropdownOption{index}`. |
 | `ReorderableChildren{kind}` | On a container: its laid-out children (also later ones) become `Draggable` + `DropTarget` of `kind`; a drop puts the dragged one before or after the target (by half, along the container's direction) and emits `Reordered{moved}` on the container. |
 
 ## Events
@@ -476,7 +478,7 @@ row under a drag with `InteractiveColors` (its `dropTarget` color) or
 ### Widgets: a slider, a resize handle, a reorderable list
 
 ```cpp
-engine::registerWidgetComponents(world);  // once; then updateWidgets(world) every frame
+engine::registerWidgetComponents(world);  // once; then updateWidgets(world, renderer) every frame
 
 // A slider: the entity is the track (give it a size); a knob is created for it.
 const flecs::entity volumeSlider = world.entity()
@@ -492,6 +494,14 @@ world.entity().child_of(panel).set<engine::Transform2D>({}).set<engine::ResizeHa
 // A list whose rows reorder by drag and drop.
 list.set<engine::ReorderableChildren>({.kind = "row"});
 list.observe<engine::Reordered>([](engine::Reordered& r) { /* r.moved changed place */ });
+
+// A dropdown selection.
+const flecs::entity quality = world.entity()
+    .child_of(panel)
+    .set<engine::Transform2D>({})
+    .set<engine::LayoutItem>({engine::SizeRule::fixed(120), engine::SizeRule::fit()})
+    .set<engine::Dropdown>({.options = {"Low", "Medium", "High"}, .selected = 1});
+quality.observe<engine::SelectionChanged>([](engine::SelectionChanged& s) { /* s.index */ });
 ```
 
 ### A text field
@@ -560,7 +570,8 @@ renderer.drawImage({.image = icon.id(), .center = {300, 100}, .size = {48, 48}})
 
 Each draw takes `layer`, `stack` (sorts between layer and z: everything with a lower stack
 draws first; the ECS uses it for stacking contexts), `z`, a `transform` (`glm::mat3`, see `affine2d.hpp`:
-`affine2D`, `rotationAround`) and an optional `clip` rectangle. When a font gains glyphs,
+`affine2D`, `rotationAround`) and an optional `clip` rectangle. `viewportSize()` is the
+drawable area in logical pixels. When a font gains glyphs,
 only its new texture rows are uploaded (`stats().fontUploadBytes`). `stats()` reports the last
 frame's draw calls, quads and atlas pages.
 
@@ -626,8 +637,9 @@ Paths are relative to `AssetConfig::root`.
   you pass `visibleClip(entity)` as their `clip`. Better: make them child entities, like
   the focus ring, and they clip and stack with their parent.
 - **Children you did not create:** besides scrollbar tracks, `entity.observe<E>()` adds the
-  observer as a child entity, the focus ring is a child of the focused entity, and sliders
-  get a knob child. Code that walks children should look for what it needs (e.g.
+  observer as a child entity, the focus ring is a child of the focused entity, sliders
+  get a knob child, and dropdowns a label and an arrow (their open popup hangs under the
+  scene's top entity). Code that walks children should look for what it needs (e.g.
   `LayoutItem`) rather than count them.
 - **Button changes are events, the position is a sample.** `PointerState::buttonEvents`
   lists every primary-button change of the last poll with the pointer position at that

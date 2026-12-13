@@ -134,14 +134,14 @@ await send('Page.navigate', { url });
 const anchors = {};
 await step('the sandbox starts and reports its controls', async () => {
   await expectLine(/renderer: bgfx backend/, 'bgfx start', 60000);
-  for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3']) {
+  for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown']) {
     const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`, 30000);
     anchors[name] = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
   }
 });
 
 if (results.every((r) => r.startsWith('PASS'))) {
-  const { OK, panelHeader, NameField, row1, row3 } = anchors;
+  const { OK, panelHeader, NameField, row1, row3, QualityDropdown } = anchors;
   await step('a click clicks', async () => {
     await click(OK.x, OK.y);
     await expectLine(/sandbox: OK clicked 1x/, 'click');
@@ -155,6 +155,13 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await type('hi');
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: Name submitted "hi"/, 'submit');
+  });
+  await step('a dropdown opens and picks an option with the keyboard', async () => {
+    await click(QualityDropdown.x, QualityDropdown.y);  // opens it and focuses it
+    await sleep(150);
+    await key('ArrowDown', 'ArrowDown', 40, '');      // Medium -> High
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: quality High/, 'dropdown');
   });
   await step('dropping a row on another reorders the list', async () => {
     await drag([row1.x, row1.y], [row3.x, row3.y + (row3.h * 0.25)]);

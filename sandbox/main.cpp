@@ -430,11 +430,24 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
     });
   }
 
-  // Footer: buttons at the end; each counts its clicks in its label.
+  // Footer: a dropdown, then the buttons; each button counts its clicks in its label.
   const flecs::entity footer = node(panel)
                                    .set<LayoutContainer>({.direction = LayoutDirection::Row,
-                                                          .gap = 8, .justify = LayoutJustify::End})
+                                                          .gap = 8, .align = LayoutAlign::Center,
+                                                          .justify = LayoutJustify::End})
                                    .set<LayoutItem>({});
+  // The engine's dropdown widget: its list opens above (no room below in the window).
+  const flecs::entity quality =
+      node(footer)
+          .set<LayoutItem>({SizeRule::fixed(110), SizeRule::fit()})
+          .set<engine::Dropdown>({.options = {"Low", "Medium", "High", "Ultra"}, .selected = 1})
+          .set<Anchor>({"QualityDropdown"});
+  quality.observe<engine::SelectionChanged>([quality](engine::SelectionChanged& changed) {
+    std::printf("sandbox: quality %s\n",
+                quality.get<engine::Dropdown>().options[static_cast<std::size_t>(changed.index)].c_str());
+    std::fflush(stdout);
+  });
+  node(footer).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)});  // pushes the buttons right
   for (const auto& [text, color] : {std::pair{"Cancel", glm::vec4{0.3F, 0.32F, 0.4F, 1.0F}},
                                     std::pair{"OK", glm::vec4{0.36F, 0.42F, 0.95F, 1.0F}}}) {
     const flecs::entity button = node(footer)
@@ -635,7 +648,7 @@ int main() {
       scrolling.update(root, pointer, focus.focused(), window->inputEvents(), seconds);
       engine::updateLayout(panel, glm::vec2{0.0F}, target);
       engine::updateLayout(scrollList, glm::vec2{0.0F}, target);
-      engine::updateWidgets(world);  // slider knobs, resize handle, reorderable rows
+      engine::updateWidgets(world, target);  // slider knobs, resize handle, reorderable rows
       engine::updateWorldTransforms(root);
       interaction.update(root, pointer);
       focus.update(root, window->inputEvents(), &interaction);

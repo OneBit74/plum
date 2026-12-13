@@ -192,6 +192,7 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
 
   pressedThisFrame_ = false;
   pressTarget_ = flecs::entity{};
+  pressTopmost_ = flecs::entity{};
   for (const PointerButtonEvent& event : buttonTransitions(pointer, wasDown_)) {
     if (event.down) {
       if (pointer.inside) {  // presses outside the window do not reach the scene
@@ -215,7 +216,8 @@ void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
   endDrag();
   pressed_ = flecs::entity{};
   // Pressing inside a stacking context (a window) brings it to the front.
-  const flecs::entity context = stackingContextOf(pickTopmost(root, at));
+  pressTopmost_ = pickTopmost(root, at);
+  const flecs::entity context = stackingContextOf(pressTopmost_);
   if (context.id() != 0 && context.get<StackingContext>().raiseOnPress) {
     bringToFront(context);
   }

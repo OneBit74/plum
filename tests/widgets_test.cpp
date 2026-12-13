@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <string>
 #include <vector>
 
 #include "engine/ecs/components.hpp"
@@ -44,7 +45,7 @@ class WidgetsTest : public ::testing::Test {
   void frame(PointerState p = {}, std::vector<engine::InputEvent> events = {}) {
     p.inside = true;
     engine::updateLayout(root, {800, 600}, renderer);
-    engine::updateWidgets(world);
+    engine::updateWidgets(world, renderer);
     engine::updateWorldTransforms(root);
     pointer.update(root, p);
     focus.update(root, events, &pointer);
@@ -257,6 +258,150 @@ TEST_F(WidgetsTest, SliderKnobFollowsTheValueAndDraggingOrClickingChangesIt) {
   EXPECT_EQ(knob.get<Transform2D>().position, glm::vec2(20, 3));
   ASSERT_FALSE(changes.empty());
   EXPECT_EQ(changes.back(), 10.0F);
+}
+
+// --- Dropdown ---
+
+class DropdownTest : public WidgetsTest {
+ protected:
+  void SetUp() override {
+    WidgetsTest::SetUp();
+    // Inside a scroll container, to show the popup is not clipped by it.
+    list = item(root, {SizeRule::fixed(200), SizeRule::fixed(60)})
+               .set<LayoutContainer>({.direction = LayoutDirection::Column})
+               .set<engine::ScrollContainer>({});
+    dropdown = item(list, {SizeRule::fixed(150), SizeRule::fixed(24)})
+                   .set<engine::Dropdown>({.options = {"Low", "Medium", "High"}, .placeholder = "Quality"});
+    dropdown.observe<engine::SelectionChanged>([this](engine::SelectionChanged& c) { chosen.push_back(c.index); });
+    frame();
+  }
+  const engine::Dropdown& state() { return dropdown.get<engine::Dropdown>(); }
+  std::string shown() { return state().label.get<engine::TextVisual>().text; }
+  void click(glm::vec2 at) {
+    press(at);
+    release(at);
+    frame();  // the widget reacts (opens or closes the popup) in the next update
+  }
+  void key(engine::Key k) { frame({}, {engine::KeyEvent{k, engine::KeyAction::Press, {}}}); }
+  flecs::entity option(int index) {
+    flecs::entity found;
+    state().popup.children([&](flecs::entity row) {
+      const auto* o = row.try_get<engine::DropdownOption>();
+      found = o != nullptr && o->index == index ? row : found;
+    });
+    return found;
+  }
+
+  flecs::entity list;
+  flecs::entity dropdown;
+  std::vector<int> chosen;
+};
+
+TEST_F(DropdownTest, ShowsThePlaceholderUntilSomethingIsChosen) {
+  EXPECT_EQ(shown(), "Quality");
+  EXPECT_TRUE(dropdown.has<engine::Focusable>());
+  EXPECT_FALSE(state().open);
+}
+
+TEST_F(DropdownTest, AClickOpensAPopupWindowBelowItOutsideTheScrollList) {
+  click(worldCenter(dropdown));
+  ASSERT_TRUE(state().open);
+  const flecs::entity popup = state().popup;
+  ASSERT_TRUE(popup.is_alive());
+  EXPECT_EQ(popup.parent(), root);  // not inside the list, so it is not clipped by it
+  EXPECT_TRUE(popup.has<engine::StackingContext>());
+  EXPECT_TRUE(popup.has<engine::KeepsFocus>());
+  EXPECT_EQ(popup.get<engine::LayoutRect>().size.x, 150.0F);
+  const glm::vec2 dropdownBottom{dropdown.get<engine::WorldTransform2D>().matrix * glm::vec3{0, 24, 1}};
+  const glm::vec2 popupTop{popup.get<engine::WorldTransform2D>().matrix[2]};
+  EXPECT_NEAR(popupTop.x, dropdownBottom.x, 1e-3F);
+  EXPECT_NEAR(popupTop.y, dropdownBottom.y + 2.0F, 1e-3F);
+  EXPECT_TRUE(option(2).is_valid());
+}
+
+TEST_F(DropdownTest, ChoosingAnOptionSelectsItAndCloses) {
+  click(worldCenter(dropdown));
+  click(worldCenter(option(2)));
+  EXPECT_FALSE(state().open);
+  EXPECT_FALSE(state().popup.is_valid());
+  EXPECT_EQ(state().selected, 2);
+  EXPECT_EQ(shown(), "High");
+  EXPECT_EQ(chosen, (std::vector<int>{2}));
+  EXPECT_TRUE(dropdown.has<engine::Focused>());  // the click on the list kept focus
+}
+
+TEST_F(DropdownTest, KeyboardOpensMovesPicksAndCancels) {
+  key(engine::Key::Tab);
+  ASSERT_TRUE(dropdown.has<engine::Focused>());
+  key(engine::Key::Down);  // closed: changes the selection directly
+  EXPECT_EQ(state().selected, 0);
+  key(engine::Key::Enter);  // opens
+  frame();
+  EXPECT_TRUE(state().open);
+  EXPECT_EQ(state().highlighted, 0);
+  key(engine::Key::Down);
+  key(engine::Key::Down);
+  key(engine::Key::Down);  // stops at the last option
+  EXPECT_EQ(state().highlighted, 2);
+  key(engine::Key::Enter);  // picks
+  EXPECT_EQ(state().selected, 2);
+  EXPECT_FALSE(state().open);
+  key(engine::Key::Space);  // opens again
+  key(engine::Key::Escape);  // closes without a change, keeps focus
+  EXPECT_FALSE(state().open);
+  EXPECT_EQ(state().selected, 2);
+  EXPECT_TRUE(dropdown.has<engine::Focused>());
+  key(engine::Key::Escape);  // closed: Escape leaves the control
+  EXPECT_FALSE(dropdown.has<engine::Focused>());
+  EXPECT_EQ(chosen, (std::vector<int>{0, 2}));
+}
+
+TEST_F(DropdownTest, ClickingElsewhereClosesButThePopupBackgroundDoesNot) {
+  click(worldCenter(dropdown));
+  ASSERT_TRUE(state().open);
+  const glm::vec2 popupPadding{state().popup.get<engine::WorldTransform2D>().matrix * glm::vec3{1, 1, 1}};
+  click(popupPadding);  // on the list's edge, not an option
+  EXPECT_TRUE(state().open);
+  click({700, 500});  // empty space
+  EXPECT_FALSE(state().open);
+  EXPECT_TRUE(chosen.empty());
+}
+
+TEST_F(DropdownTest, LongListsScrollToTheHighlight) {
+  engine::Dropdown& d = dropdown.ensure<engine::Dropdown>();
+  d.options = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"};
+  d.maxVisible = 3;
+  key(engine::Key::Tab);
+  key(engine::Key::Enter);
+  frame();
+  ASSERT_TRUE(state().popup.has<engine::ScrollContainer>());
+  for (int i = 0; i < 8; ++i) {
+    key(engine::Key::Down);
+  }
+  frame();
+  const engine::ScrollContainer& scroll = state().popup.get<engine::ScrollContainer>();
+  EXPECT_GT(scroll.offset.y, 0.0F);
+  const float rowTop = option(8).get<Transform2D>().position.y;
+  EXPECT_GE(rowTop, 0.0F);  // the highlighted row is in view
+  EXPECT_LE(rowTop + option(8).get<engine::LayoutRect>().size.y, scroll.viewport.y + 0.01F);
+}
+
+TEST_F(DropdownTest, OpensUpwardWhenThereIsNoRoomBelow) {
+  ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 140}));
+  click(worldCenter(dropdown));
+  const float popupHeight = state().popup.get<engine::LayoutRect>().size.y;
+  const glm::vec2 dropdownTop{dropdown.get<engine::WorldTransform2D>().matrix[2]};
+  const glm::vec2 popupTop{state().popup.get<engine::WorldTransform2D>().matrix[2]};
+  EXPECT_NEAR(popupTop.y, dropdownTop.y - 2.0F - popupHeight, 1e-3F);
+}
+
+TEST_F(DropdownTest, DeletingTheDropdownRemovesItsPopup) {
+  click(worldCenter(dropdown));
+  const flecs::entity popup = state().popup;
+  ASSERT_TRUE(popup.is_alive());
+  dropdown.destruct();
+  frame();
+  EXPECT_FALSE(popup.is_alive());
 }
 
 }  // namespace

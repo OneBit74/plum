@@ -5,6 +5,8 @@
 
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/focus.hpp"
+#include "engine/ecs/scroll.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
@@ -16,6 +18,7 @@ namespace {
 struct ReorderItem {};
 struct HandleReady {};
 struct SliderReady {};
+struct DropdownReady {};
 
 bool alive(flecs::entity e) { return e.id() != 0 && e.is_alive(); }
 
@@ -158,6 +161,275 @@ void placeKnob(flecs::entity slider, const Slider& s) {
   });
 }
 
+// --- Dropdown ---
+
+constexpr std::string_view kArrow = "\xE2\x8C\x84";  // U+2304 down arrowhead
+constexpr float kRowPadding = 4.0F;  // above and below an option
+
+void setDropdownText(flecs::entity dropdown) {
+  const Dropdown& d = dropdown.get<Dropdown>();
+  if (!alive(d.label)) {
+    return;
+  }
+  const bool chosen = d.selected >= 0 && d.selected < static_cast<int>(d.options.size());
+  const std::string& text = chosen ? d.options[static_cast<std::size_t>(d.selected)] : d.placeholder;
+  if (d.label.get<TextVisual>().text != text) {
+    d.label.ensure<TextVisual>().text = text;
+    d.label.modified<TextVisual>();
+  }
+}
+
+void choose(flecs::entity dropdown, int index) {
+  Dropdown& d = dropdown.ensure<Dropdown>();
+  const int count = static_cast<int>(d.options.size());
+  if (count == 0) {
+    return;
+  }
+  index = std::clamp(index, 0, count - 1);
+  if (index == d.selected) {
+    return;
+  }
+  d.selected = index;
+  dropdown.modified<Dropdown>();
+  setDropdownText(dropdown);
+  dropdown.emit<SelectionChanged>({index});
+}
+
+void setOpen(flecs::entity dropdown, bool open) {
+  Dropdown& d = dropdown.ensure<Dropdown>();
+  d.open = open;
+  d.highlighted = d.selected >= 0 ? d.selected : 0;
+  dropdown.modified<Dropdown>();
+}
+
+void setUpDropdown(flecs::entity dropdown) {
+  const Dropdown d = dropdown.get<Dropdown>();
+  const DrawOrder order = dropdown.has<DrawOrder>() ? dropdown.get<DrawOrder>() : DrawOrder{};
+  if (!dropdown.has<BoxVisual>()) {
+    dropdown.set<BoxVisual>({});
+  }
+  if (!dropdown.has<InteractiveColors>()) {
+    dropdown.set<InteractiveColors>(InteractiveColors::fromBase(d.color));
+  }
+  if (!dropdown.has<LayoutContainer>()) {
+    dropdown.set<LayoutContainer>({.direction = LayoutDirection::Row, .padding = {10, 5, 8, 5}, .gap = 8,
+                                   .align = LayoutAlign::Center});
+  }
+  dropdown.add<Interactive>().add<Focusable>().add<DropdownReady>();
+  flecs::world world = dropdown.world();
+  const flecs::entity label = world.entity()
+                                  .child_of(dropdown)
+                                  .set<Transform2D>({})
+                                  .set<DrawOrder>(order)
+                                  .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+                                  .set<TextVisual>({.text = d.placeholder, .size = d.size, .color = d.textColor});
+  world.entity()
+      .child_of(dropdown)
+      .set<Transform2D>({})
+      .set<DrawOrder>(order)
+      .set<LayoutItem>({})
+      .set<TextVisual>({.text = std::string{kArrow}, .size = d.size, .color = d.textColor});
+  dropdown.ensure<Dropdown>().label = label;
+  dropdown.modified<Dropdown>();
+  setDropdownText(dropdown);
+
+  dropdown.observe<Click>([dropdown](Click& click) {
+    setOpen(dropdown, !dropdown.get<Dropdown>().open);
+    click.handled = true;
+  });
+  dropdown.observe<FocusLost>([dropdown] {
+    if (dropdown.get<Dropdown>().open) {
+      setOpen(dropdown, false);  // clicked or tabbed elsewhere
+    }
+  });
+  dropdown.observe<KeyInput>([dropdown](KeyInput& input) {
+    if (input.event.action == KeyAction::Release) {
+      return;
+    }
+    const Dropdown& now = dropdown.get<Dropdown>();
+    const int count = static_cast<int>(now.options.size());
+    switch (input.event.key) {
+      case Key::Escape:
+        if (!now.open) {
+          return;  // not ours: let it clear focus
+        }
+        setOpen(dropdown, false);
+        break;
+      case Key::Up:
+      case Key::Down: {
+        const int step = input.event.key == Key::Up ? -1 : 1;
+        if (now.open) {
+          Dropdown& state = dropdown.ensure<Dropdown>();
+          state.highlighted = std::clamp(state.highlighted + step, 0, std::max(count - 1, 0));
+          dropdown.modified<Dropdown>();
+        } else {
+          choose(dropdown, now.selected < 0 ? 0 : now.selected + step);
+        }
+        break;
+      }
+      case Key::Enter:
+      case Key::Space:
+        if (now.open) {
+          const int picked = now.highlighted;
+          setOpen(dropdown, false);
+          choose(dropdown, picked);
+        } else {
+          setOpen(dropdown, true);
+        }
+        break;
+      default:
+        return;
+    }
+    input.handled = true;
+  });
+}
+
+// The topmost ancestor: popups hang there, outside every panel and scroll list.
+flecs::entity topOf(flecs::entity e) {
+  while (e.parent().id() != 0) {
+    e = e.parent();
+  }
+  return e;
+}
+
+flecs::entity createPopup(flecs::entity dropdown, const IRenderer& renderer) {
+  const Dropdown& d = dropdown.get<Dropdown>();
+  flecs::world world = dropdown.world();
+  (void)renderer;
+  const int count = static_cast<int>(d.options.size());
+  const bool scrolls = count > d.maxVisible;
+  const flecs::entity popup =
+      world.entity()
+          .child_of(topOf(dropdown))
+          .set<Transform2D>({})
+          .set<DrawOrder>({.layer = effectiveDrawOrder(dropdown).layer})
+          .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {2, 2, 2, 2},
+                                 .align = LayoutAlign::Stretch})
+          .set<LayoutItem>({SizeRule::fixed(0.0F), SizeRule::fit()})  // height: see updatePopup
+          .set<BoxVisual>({.color = d.popupColor})
+          .set<BorderVisual>({.width = 1.0F, .color = {1.0F, 1.0F, 1.0F, 0.12F}})
+          .set<DropdownPopup>({dropdown})
+          .add<KeepsFocus>()
+          .set<StackingContext>({});  // opens in front of every other window
+  if (scrolls) {
+    popup.set<ScrollContainer>({.smooth = false});
+  }
+  for (int i = 0; i < count; ++i) {
+    const flecs::entity row =
+        world.entity()
+            .child_of(popup)
+            .set<Transform2D>({})
+            .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+            .set<LayoutContainer>({.direction = LayoutDirection::Row,
+                                   .padding = {8, kRowPadding, 8, kRowPadding}, .gap = 6,
+                                   .align = LayoutAlign::Center})
+            .set<BoxVisual>({})
+            .set<InteractiveColors>(InteractiveColors::fromBase(d.popupColor))
+            .set<DropdownOption>({i})
+            .add<Interactive>();
+    world.entity().child_of(row).set<Transform2D>({}).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+        .set<TextVisual>({.text = d.options[static_cast<std::size_t>(i)], .size = d.size, .color = d.textColor});
+    row.observe<Click>([dropdown, i](Click& click) {
+      setOpen(dropdown, false);
+      choose(dropdown, i);
+      click.handled = true;
+    });
+  }
+  return popup;
+}
+
+// Places an open popup under its dropdown, matches its width, lays it out and shows the
+// keyboard highlight.
+void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
+  const Dropdown& d = dropdown.get<Dropdown>();
+  const flecs::entity popup = d.popup;
+  const LayoutRect* rect = dropdown.try_get<LayoutRect>();
+  const WorldTransform2D* world = dropdown.try_get<WorldTransform2D>();
+  if (rect == nullptr || world == nullptr) {
+    return;
+  }
+  const flecs::entity top = popup.parent();
+  const WorldTransform2D* topWorld = top.try_get<WorldTransform2D>();
+  const glm::mat3 toTop = topWorld != nullptr && std::abs(glm::determinant(topWorld->matrix)) > 1e-12F
+                              ? glm::inverse(topWorld->matrix)
+                              : glm::mat3{1.0F};
+  popup.ensure<LayoutItem>().width = SizeRule::fixed(rect->size.x);
+  popup.children([&](flecs::entity row) {
+    const DropdownOption* option = row.try_get<DropdownOption>();
+    if (option == nullptr) {
+      return;
+    }
+    const bool highlighted = option->index == d.highlighted;
+    row.set<InteractiveColors>(InteractiveColors::fromBase(highlighted ? d.highlightColor : d.popupColor));
+  });
+  updateLayout(popup, glm::vec2{0.0F}, renderer);
+  // A scrolling popup is exactly `maxVisible` rows high (measured, so any font fits).
+  if (popup.has<ScrollContainer>()) {
+    float height = -1.0F;
+    popup.children([&](flecs::entity row) {
+      const DropdownOption* option = row.try_get<DropdownOption>();
+      const LayoutRect* rowRect = row.try_get<LayoutRect>();
+      if (option != nullptr && rowRect != nullptr && option->index == d.maxVisible - 1) {
+        height = row.get<Transform2D>().position.y + popup.get<ScrollContainer>().offset.y + rowRect->size.y +
+                 popup.get<LayoutContainer>().padding.w;
+      }
+    });
+    if (height > 0.0F && popup.get<LayoutItem>().height.value != height) {
+      popup.ensure<LayoutItem>().height = SizeRule::fixed(height);
+      updateLayout(popup, glm::vec2{0.0F}, renderer);
+    }
+  }
+  // Keep the highlighted option in view in a scrolling popup (laid out again when that
+  // scrolled, so it shows in this frame).
+  bool scrolled = false;
+  if (ScrollContainer* scroll = popup.try_get_mut<ScrollContainer>()) {
+    popup.children([&](flecs::entity row) {
+      const DropdownOption* option = row.try_get<DropdownOption>();
+      const LayoutRect* rowRect = row.try_get<LayoutRect>();
+      if (option == nullptr || rowRect == nullptr || option->index != d.highlighted) {
+        return;
+      }
+      const float rowTop = row.get<Transform2D>().position.y + scroll->offset.y;
+      const float bottom = rowTop + rowRect->size.y;
+      if (rowTop < scroll->offset.y) {
+        scroll->offset.y = rowTop;
+        scrolled = true;
+      } else if (bottom > scroll->offset.y + scroll->viewport.y) {
+        scroll->offset.y = bottom - scroll->viewport.y;
+        scrolled = true;
+      }
+    });
+  }
+  if (scrolled) {
+    updateLayout(popup, glm::vec2{0.0F}, renderer);
+  }
+  // Below the dropdown, or above it when it would leave the window there and fits above
+  // (as native dropdowns do).
+  const float height = popup.get<LayoutRect>().size.y;
+  const glm::vec2 below{world->matrix * glm::vec3{0.0F, rect->size.y + 2.0F, 1.0F}};
+  const glm::vec2 above{world->matrix * glm::vec3{0.0F, -2.0F - height, 1.0F}};
+  const float viewport = renderer.viewportSize().y;
+  const bool flip = viewport > 0.0F && below.y + height > viewport && above.y >= 0.0F;
+  popup.ensure<Transform2D>().position = glm::vec2{toTop * glm::vec3{flip ? above : below, 1.0F}};
+}
+
+void updateDropdown(flecs::entity dropdown, const IRenderer& renderer) {
+  setDropdownText(dropdown);
+  const Dropdown& d = dropdown.get<Dropdown>();
+  if (d.open && !alive(d.popup)) {
+    const flecs::entity popup = createPopup(dropdown, renderer);
+    dropdown.ensure<Dropdown>().popup = popup;
+    dropdown.modified<Dropdown>();
+  } else if (!d.open && alive(d.popup)) {
+    d.popup.destruct();
+    dropdown.ensure<Dropdown>().popup = flecs::entity{};
+    dropdown.modified<Dropdown>();
+  }
+  if (alive(dropdown.get<Dropdown>().popup)) {
+    updatePopup(dropdown, renderer);
+  }
+}
+
 }  // namespace
 
 void registerWidgetComponents(flecs::world& world) {
@@ -170,9 +442,14 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<ReorderItem>();
   world.component<HandleReady>();
   world.component<SliderReady>();
+  world.component<Dropdown>();
+  world.component<SelectionChanged>();
+  world.component<DropdownPopup>();
+  world.component<DropdownOption>();
+  world.component<DropdownReady>();
 }
 
-void updateWidgets(flecs::world& world) {
+void updateWidgets(flecs::world& world, const IRenderer& renderer) {
   ENGINE_ZONE_SCOPED;
   // Set-up first (it adds components and observers), collected so no query is iterated
   // while entities change tables.
@@ -204,6 +481,23 @@ void updateWidgets(flecs::world& world) {
   }
   for (const flecs::entity e : newSliders) {
     setUpSlider(e);
+  }
+  std::vector<flecs::entity> dropdowns;
+  std::vector<flecs::entity> orphans;
+  world.each([&](flecs::entity e, const Dropdown&) { dropdowns.push_back(e); });
+  world.each([&](flecs::entity e, const DropdownPopup& popup) {
+    if (!alive(popup.owner)) {
+      orphans.push_back(e);  // its dropdown was deleted
+    }
+  });
+  for (const flecs::entity e : orphans) {
+    e.destruct();
+  }
+  for (const flecs::entity e : dropdowns) {
+    if (!e.has<DropdownReady>()) {
+      setUpDropdown(e);
+    }
+    updateDropdown(e, renderer);
   }
   // Placement from this frame's layout.
   world.each([](flecs::entity e, const ResizeHandle& resize) { placeHandle(e, resize); });

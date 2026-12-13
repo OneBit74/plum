@@ -45,6 +45,9 @@ class IRenderer {
   virtual void beginFrame(FramebufferSize size, float contentScale) = 0;
   /// The content scale of the current frame (see beginFrame); 1 before the first frame.
   [[nodiscard]] virtual float contentScale() const = 0;
+  /// The current frame's drawable area in logical pixels (framebuffer / content scale);
+  /// (0, 0) before the first frame.
+  [[nodiscard]] virtual glm::vec2 viewportSize() const = 0;
   /// Queue for this frame; everything draws at endFrame() in (layer, z, material) order.
   virtual void drawBox(const Box& box) = 0;
   virtual void drawText(const Text& text) = 0;

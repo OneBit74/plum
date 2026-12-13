@@ -2,9 +2,12 @@
 
 #include <limits>
 #include <string>
+#include <vector>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
+
+#include "engine/render/renderer.hpp"
 
 namespace engine {
 
@@ -60,7 +63,46 @@ struct ValueChanged {
   float value{};
 };
 
+/// A dropdown selection. The entity is the closed control: give it a LayoutItem; it gets a
+/// row layout with the selected option (or `placeholder`) and an arrow, a background,
+/// state colors and focus (unless it has them). Clicking it (or Enter/Space while
+/// focused) opens a popup list below it: a window (StackingContext) in front of all others,
+/// attached to the scene's top entity so no panel or scroll list clips it, scrolling when
+/// there are more than `maxVisible` options. Choosing an option emits SelectionChanged and
+/// closes it; so do Escape and clicking or tabbing anywhere else (the dropdown keeps
+/// focus while open; presses on the popup do not take it, see KeepsFocus). Up/Down move
+/// the highlight while open and change the selection directly while closed.
+struct Dropdown {
+  std::vector<std::string> options{};
+  int selected{-1};  // index into options; -1: none (shows the placeholder)
+  std::string placeholder{"Select"};
+  float size{15.0F};  // text size, pixels per em
+  int maxVisible{6};
+  glm::vec4 color{0.17F, 0.18F, 0.24F, 1.0F};       // the closed control
+  glm::vec4 popupColor{0.12F, 0.13F, 0.17F, 1.0F};
+  glm::vec4 textColor{0.92F, 0.92F, 0.95F, 1.0F};
+  glm::vec4 highlightColor{0.36F, 0.42F, 0.95F, 1.0F};
+
+  // Maintained by the widget.
+  bool open{false};
+  int highlighted{-1};
+  flecs::entity popup{};
+  flecs::entity label{};
+};
+/// Emitted on a Dropdown when the user chose another option.
+struct SelectionChanged {
+  int index{-1};
+};
+/// On a dropdown's popup window (`owner` is the dropdown) and on its option rows.
+struct DropdownPopup {
+  flecs::entity owner;
+};
+struct DropdownOption {
+  int index{};
+};
+
 void registerWidgetComponents(flecs::world& world);
-void updateWidgets(flecs::world& world);
+/// `renderer` measures and lays out text (dropdown popups).
+void updateWidgets(flecs::world& world, const IRenderer& renderer);
 
 }  // namespace engine

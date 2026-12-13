@@ -299,6 +299,9 @@ class BgfxRenderer final : public IRenderer {
 
   [[nodiscard]] RenderStats stats() const override { return stats_; }
   [[nodiscard]] float contentScale() const override { return contentScale_; }
+  [[nodiscard]] glm::vec2 viewportSize() const override {
+    return glm::vec2{static_cast<float>(size_.width), static_cast<float>(size_.height)} / contentScale_;
+  }
 
   void debugDrawAtlasPage(std::uint32_t page, glm::vec2 topLeft, float size,
                           std::uint8_t layer) override {

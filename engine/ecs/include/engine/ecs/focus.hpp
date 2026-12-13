@@ -17,6 +17,9 @@ struct Focused {};
 /// Tag: the entity edits text, so Enter and Space reach it as input instead of
 /// activating it like a button.
 struct AcceptsText {};
+/// Tag: pressing this entity or anything inside it leaves focus where it is (scrollbars,
+/// a dropdown's popup list).
+struct KeepsFocus {};
 
 /// Events emitted on entities (subscribe with entity.observe<T>(...)).
 struct FocusGained {};

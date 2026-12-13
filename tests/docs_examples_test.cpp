@@ -68,7 +68,7 @@ class DocsExamplesTest : public ::testing::Test {
              engine::PointerState pointerState = {}) {
     scrolling.update(root, pointerState, focus.focused(), events, seconds);
     engine::updateLayout(layoutRoot, glm::vec2{0.0F}, renderer);
-    engine::updateWidgets(world);
+    engine::updateWidgets(world, renderer);
     engine::updateWorldTransforms(root);
     pointer.update(root, pointerState);
     focus.update(root, events, &pointer);
@@ -296,6 +296,21 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   frame(panel, {}, {.position = onTrack, .primaryDown = true, .inside = true});
   frame(panel, {}, {.position = onTrack, .primaryDown = false, .inside = true});
   EXPECT_EQ(lastValue, 75.0F);
+
+  // ... "A dropdown selection."
+  int pickedQuality = -1;
+  const flecs::entity quality = world.entity()
+      .child_of(panel)
+      .set<engine::Transform2D>({})
+      .set<engine::LayoutItem>({engine::SizeRule::fixed(120), engine::SizeRule::fit()})
+      .set<engine::Dropdown>({.options = {"Low", "Medium", "High"}, .selected = 1});
+  quality.observe<engine::SelectionChanged>([&](engine::SelectionChanged& s) { pickedQuality = s.index; });
+  frame(panel);
+  focus.focus(quality);
+  frame(panel, {press(engine::Key::Enter)});  // opens
+  frame(panel, {press(engine::Key::Down), press(engine::Key::Enter)});  // Medium -> High
+  EXPECT_EQ(pickedQuality, 2);
+  EXPECT_FALSE(quality.get<engine::Dropdown>().open);
 }
 
 }  // namespace
