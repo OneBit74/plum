@@ -270,6 +270,13 @@ TEST_F(ScrollInteractionTest, PressingTheTrackPagesTowardsThePointer) {
   release({245, 55});
 }
 
+TEST_F(ScrollInteractionTest, ATapOnTheTrackShorterThanAFramePages) {
+  hover({245, 140});
+  step({.position = {245, 140}, .buttonEvents = {{true, {245, 140}}, {false, {245, 140}}}});
+  EXPECT_EQ(state().offset.y, 87.5F);
+  EXPECT_FALSE(scroll.draggingBar().is_valid());
+}
+
 TEST_F(ScrollInteractionTest, PressingTheScrollbarKeepsFocus) {
   hover({0, 0});
   step({}, {key(engine::Key::Tab)});

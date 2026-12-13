@@ -142,63 +142,81 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
     hovered_ = target;
   }
 
-  const bool pressedNow = pointer.primaryDown && !wasDown_;
-  const bool releasedNow = !pointer.primaryDown && wasDown_;
-  pressedThisFrame_ = pressedNow && pointer.inside;
-  // A press acts on what was under the pointer when the button went down; the pointer may
-  // have moved on by this frame (a fast drag would otherwise miss its handle).
-  const flecs::entity pressedOn =
-      !pressedThisFrame_                       ? flecs::entity{}
-      : pointer.pressPoint() == pointer.position ? target
-                                               : pick(root, pointer.pressPoint());
-  pressTarget_ = pressedOn;
-  if (pressedNow && alive(pressedOn)) {
-    pressed_ = pressedOn;
-    pressed_.add<Pressed>();
-    if (const Draggable* draggable = pressedOn.try_get<Draggable>()) {
-      const flecs::entity moved = alive(draggable->target) ? draggable->target : pressedOn;
-      if (moved.has<Transform2D>()) {
-        dragHandle_ = pressedOn;
-        dragTarget_ = moved;
-        dragActive_ = false;
-        dragPressPointer_ = pointer.pressPoint();
-        dragStartPosition_ = moved.get<Transform2D>().position;
-        const glm::mat3 targetWorld = parentWorld(moved) * localMatrix(moved.get<Transform2D>());
-        if (std::abs(glm::determinant(targetWorld)) < 1e-12F) {
-          dragHandle_ = flecs::entity{};  // degenerate (scale 0): nothing to grab
-          dragTarget_ = flecs::entity{};
-        } else {
-          dragGrabLocal_ = glm::vec2{glm::inverse(targetWorld) * glm::vec3{dragPressPointer_, 1.0F}};
-        }
+  pressedThisFrame_ = false;
+  pressTarget_ = flecs::entity{};
+  for (const PointerButtonEvent& event : buttonTransitions(pointer, wasDown_)) {
+    if (event.down) {
+      if (pointer.inside) {  // presses outside the window do not reach the scene
+        press(root, event.position);
       }
+    } else {
+      release(root, event.position);
     }
   }
   if (alive(dragHandle_) && pointer.primaryDown) {
-    updateDrag(pointer);
-  }
-  if (releasedNow) {
-    const bool dragged = dragActive_;
-    endDrag();
-    if (alive(pressed_)) {
-      pressed_.remove<Pressed>();
-      // A click needs press and release on the same entity; dragging off or dragging the
-      // entity cancels it.
-      if (pressed_ == target && !dragged) {
-        pressed_.emit<Click>({pointer.position});
-      }
-    }
-    pressed_ = flecs::entity{};
+    updateDrag(pointer.position);
   }
   wasDown_ = pointer.primaryDown;
 }
 
-void PointerInteraction::updateDrag(const PointerState& pointer) {
+// A press acts on what was under the pointer when the button went down.
+void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
+  if (alive(pressed_)) {
+    pressed_.remove<Pressed>();  // a press without a release (lost event): start over
+  }
+  endDrag();
+  pressed_ = flecs::entity{};
+  const flecs::entity pressedOn = pick(root, at);
+  pressedThisFrame_ = true;
+  pressTarget_ = pressedOn;
+  if (!alive(pressedOn)) {
+    return;
+  }
+  pressed_ = pressedOn;
+  pressed_.add<Pressed>();
+  if (const Draggable* draggable = pressedOn.try_get<Draggable>()) {
+    const flecs::entity moved = alive(draggable->target) ? draggable->target : pressedOn;
+    if (moved.has<Transform2D>()) {
+      dragHandle_ = pressedOn;
+      dragTarget_ = moved;
+      dragActive_ = false;
+      dragPressPointer_ = at;
+      dragStartPosition_ = moved.get<Transform2D>().position;
+      const glm::mat3 targetWorld = parentWorld(moved) * localMatrix(moved.get<Transform2D>());
+      if (std::abs(glm::determinant(targetWorld)) < 1e-12F) {
+        dragHandle_ = flecs::entity{};  // degenerate (scale 0): nothing to grab
+        dragTarget_ = flecs::entity{};
+      } else {
+        dragGrabLocal_ = glm::vec2{glm::inverse(targetWorld) * glm::vec3{dragPressPointer_, 1.0F}};
+      }
+    }
+  }
+}
+
+// A click needs press and release on the same entity; releasing elsewhere or dragging
+// the entity cancels it. A drag in progress moves to the release point first.
+void PointerInteraction::release(flecs::entity root, glm::vec2 at) {
+  if (alive(dragHandle_)) {
+    updateDrag(at);
+  }
+  const bool dragged = dragActive_;
+  endDrag();
+  if (alive(pressed_)) {
+    pressed_.remove<Pressed>();
+    if (!dragged && pick(root, at) == pressed_) {
+      pressed_.emit<Click>({at});
+    }
+  }
+  pressed_ = flecs::entity{};
+}
+
+void PointerInteraction::updateDrag(glm::vec2 pointer) {
   const Draggable* draggable = dragHandle_.try_get<Draggable>();
   if (draggable == nullptr || !alive(dragTarget_) || !dragTarget_.has<Transform2D>()) {
     endDrag();  // component removed or target gone: the drag ends where it is
     return;
   }
-  const glm::vec2 moved = pointer.position - dragPressPointer_;
+  const glm::vec2 moved = pointer - dragPressPointer_;
   if (!dragActive_) {
     if (glm::length(moved) < draggable->threshold) {
       return;
@@ -215,7 +233,7 @@ void PointerInteraction::updateDrag(const PointerState& pointer) {
     return;  // degenerate parent this frame: hold still
   }
   const Transform2D& current = dragTarget_.get<Transform2D>();
-  const glm::vec2 pointerInParent{glm::inverse(parent) * glm::vec3{pointer.position, 1.0F}};
+  const glm::vec2 pointerInParent{glm::inverse(parent) * glm::vec3{pointer, 1.0F}};
   const glm::vec2 grabOffset{affine2D(glm::vec2{0.0F}, current.rotation, current.scale) *
                              glm::vec3{dragGrabLocal_, 1.0F}};
   glm::vec2 position = pointerInParent - grabOffset;
@@ -234,7 +252,7 @@ void PointerInteraction::updateDrag(const PointerState& pointer) {
   dragTarget_.modified<Transform2D>();
   // Show the move in this frame: world transforms were computed before this update.
   updateWorldTransforms(dragTarget_, parent);
-  dragHandle_.emit<DragMove>({dragTarget_, position, pointer.position});
+  dragHandle_.emit<DragMove>({dragTarget_, position, pointer});
 }
 
 void PointerInteraction::endDrag() {

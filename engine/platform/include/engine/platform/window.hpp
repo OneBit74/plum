@@ -4,6 +4,7 @@
 #include <string>
 
 #include <optional>
+#include <vector>
 
 #include <glm/glm.hpp>
 
@@ -25,6 +26,12 @@ struct FramebufferSize {
   friend bool operator==(const FramebufferSize&, const FramebufferSize&) = default;
 };
 
+/// A change of the primary button, with the pointer position at that moment.
+struct PointerButtonEvent {
+  bool down{false};
+  glm::vec2 position{0.0F};  // logical pixels
+};
+
 /// Pointer (mouse) state, sampled once per frame by pollEvents().
 struct PointerState {
   glm::vec2 position{0.0F};  // logical pixels, origin top-left, y down (the UI's space)
@@ -39,9 +46,31 @@ struct PointerState {
   /// pressed spot by then; picking a press uses this instead (see pressPoint()).
   std::optional<glm::vec2> pressPosition{};
 
+  /// Every primary-button change during the last pollEvents(), in order (a click shorter
+  /// than a frame appears as a press and a release here while `primaryDown` is false).
+  /// Empty when the state was built by hand; see buttonTransitions().
+  std::vector<PointerButtonEvent> buttonEvents{};
+
   /// The spot a press this frame should act on: pressPosition, else position.
   [[nodiscard]] glm::vec2 pressPoint() const { return pressPosition.value_or(position); }
 };
+
+/// The button changes to act on this frame: `buttonEvents` when there are any, otherwise
+/// the change from `wasDown` to `primaryDown` (a press at pressPoint(), or a release at
+/// `position`), so hand-built states keep working.
+[[nodiscard]] inline std::vector<PointerButtonEvent> buttonTransitions(const PointerState& pointer,
+                                                                       bool wasDown) {
+  if (!pointer.buttonEvents.empty()) {
+    return pointer.buttonEvents;
+  }
+  if (pointer.primaryDown && !wasDown) {
+    return {{true, pointer.pressPoint()}};
+  }
+  if (!pointer.primaryDown && wasDown) {
+    return {{false, pointer.position}};
+  }
+  return {};
+}
 
 /// Opaque handles the renderer needs to attach to a window.
 struct NativeWindowHandle {

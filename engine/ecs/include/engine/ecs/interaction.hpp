@@ -73,7 +73,9 @@ void registerInteractionComponents(flecs::world& world);
 /// entities it touched between frames; deleted entities are handled.
 class PointerInteraction {
  public:
-  /// Call once per frame after updateWorldTransforms(), before drawing.
+  /// Call once per frame after updateWorldTransforms(), before drawing. Button changes are
+  /// replayed in order at their own positions (PointerState::buttonEvents), so a click
+  /// shorter than a frame still clicks, and presses and releases act where they happened.
   void update(flecs::entity root, const PointerState& pointer);
 
   [[nodiscard]] flecs::entity hovered() const { return hovered_; }
@@ -85,7 +87,9 @@ class PointerInteraction {
   [[nodiscard]] flecs::entity dragging() const { return dragActive_ ? dragHandle_ : flecs::entity{}; }
 
  private:
-  void updateDrag(const PointerState& pointer);
+  void press(flecs::entity root, glm::vec2 at);
+  void release(flecs::entity root, glm::vec2 at);
+  void updateDrag(glm::vec2 pointer);
   void endDrag();
 
   // Drag candidate from the press until release; active once past the threshold.

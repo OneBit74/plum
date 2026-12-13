@@ -258,18 +258,20 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     dt = std::isnan(lastSeconds_) ? 0.0F : std::clamp(seconds - lastSeconds_, 0.0F, 0.1F);
     lastSeconds_ = seconds;
   }
-  const bool pressedNow = pointer.primaryDown && !wasDown_;
-  wasDown_ = pointer.primaryDown;
-
-  // Press: on a scrollbar track, grab the thumb or page towards the pointer.
-  if (pressedNow) {
-    pressTarget_ = pointer.inside ? pick(root, pointer.pressPoint()) : flecs::entity{};
+  // Button changes in order (a tap shorter than a frame still pages): a press on a
+  // scrollbar track grabs the thumb or pages towards the pointer; a release ends a drag.
+  for (const PointerButtonEvent& event : buttonTransitions(pointer, wasDown_)) {
+    if (!event.down) {
+      barContainer_ = flecs::entity{};
+      continue;
+    }
+    pressTarget_ = pointer.inside ? pick(root, event.position) : flecs::entity{};
     const ScrollbarTrack* track = alive(pressTarget_) ? pressTarget_.try_get<ScrollbarTrack>() : nullptr;
     const flecs::entity container = track != nullptr ? pressTarget_.parent() : flecs::entity{};
     if (track != nullptr && container.has<ScrollContainer>()) {
       ScrollContainer& scroll = container.ensure<ScrollContainer>();
       const int axis = track->axis;
-      const float along = toLocal(container, pointer.pressPoint())[axis];
+      const float along = toLocal(container, event.position)[axis];
       const glm::vec4 thumb = scrollbarThumb(scroll, axis);
       const float start = axis == 0 ? thumb.x : thumb.y;
       const float length = axis == 0 ? thumb.z : thumb.w;
@@ -286,6 +288,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
       container.modified<ScrollContainer>();
     }
   }
+  wasDown_ = pointer.primaryDown;
 
   // Thumb drag: the thumb follows the pointer; the offset follows the thumb at once.
   if (!pointer.primaryDown || !alive(barContainer_) || !barContainer_.has<ScrollContainer>()) {

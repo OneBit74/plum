@@ -444,6 +444,23 @@ TEST_F(TextFieldTest, MultilineFitWidthIsCappedAndThePlaceholderWraps) {
   EXPECT_GT(texts.size(), 1U);  // one per wrapped placeholder line
 }
 
+TEST_F(MultilineFieldTest, ATapShorterThanAFrameFocusesAndPlacesTheCaret) {
+  type(U"abc\ndef");
+  frame({key(Key::Home, /*control=*/true)});  // caret to the start
+  const float top = engine::textFieldTextTop(state(), font->data(), field.get<engine::LayoutRect>().size);
+  const glm::vec2 p{108.0F + engine::caretX(font->data(), "de", 16, 2), 100.0F + top + (1.5F * lineHeight())};
+  engine::updateLayout(root, {500, 500}, renderer);
+  engine::updateWorldTransforms(root);
+  const engine::PointerState pointer{.position = p, .inside = true, .pressPosition = p,
+                                     .buttonEvents = {{true, p}, {false, p}}};
+  interaction.update(root, pointer);
+  focus.update(root, {}, &interaction);
+  engine::updateTextFields(world, interaction, pointer, time, renderer);
+  EXPECT_TRUE(field.has<engine::Focused>());
+  EXPECT_EQ(state().editor.caret(), 6U);
+  EXPECT_FALSE(state().dragging);
+}
+
 TEST_F(MultilineFieldTest, ClickingPicksTheLineAndColumn) {
   type(U"abc\ndef");
   frame();

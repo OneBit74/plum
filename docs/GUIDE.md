@@ -500,10 +500,13 @@ Paths are relative to `AssetConfig::root`.
   children should skip them.
 - **Overlays you draw yourself** (focus rings, highlights) are not clipped by scroll
   containers unless you pass `visibleClip(entity)` as their `clip`.
-- **Input is sampled once per frame:** a press and release within one frame is missed.
-  Presses themselves act where the button went down (`PointerState::pressPosition`,
-  recorded by the button callback), so a fast press-and-drag still grabs its handle. If
-  you pick presses yourself, use `pointerState.pressPoint()`, not `position`.
+- **Button changes are events, the position is a sample.** `PointerState::buttonEvents`
+  lists every primary-button change of the last poll with the pointer position at that
+  moment; `PointerInteraction` and `ScrollInteraction` replay them in order, so a click
+  shorter than a frame still clicks and presses/releases act where they happened.
+  `position` and `primaryDown` are the state at the end of the poll. If you handle buttons
+  yourself, iterate `buttonTransitions(pointerState, wasDown)` (it also covers hand-built
+  states without events) and pick presses at the event position (or `pressPoint()`).
 - **Dragging a laid-out item does nothing visible:** layout puts it back every frame. Drag
   the layout root, or a child without `LayoutItem`.
 - **Web stack size:** the engine links web programs with a 1 MiB stack

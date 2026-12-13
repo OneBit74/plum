@@ -172,6 +172,60 @@ TEST_F(PointerInteractionTest, APressActsWhereTheButtonWentDown) {
   EXPECT_EQ(interaction.pressTarget(), a);
 }
 
+// Event-based input: the window reports each button change with its position.
+TEST_F(PointerInteractionTest, AClickShorterThanAFrameStillClicks) {
+  const flecs::entity a = button(root, {50.0F, 50.0F});
+  int clicks = 0;
+  a.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  engine::updateWorldTransforms(root);
+  interaction.update(root, PointerState{.position = {50.0F, 50.0F}, .primaryDown = false, .inside = true,
+                                        .buttonEvents = {{true, {50.0F, 50.0F}}, {false, {50.0F, 50.0F}}}});
+  EXPECT_EQ(clicks, 1);
+  EXPECT_TRUE(interaction.pressedThisFrame());
+  EXPECT_EQ(interaction.pressTarget(), a);
+  EXPECT_FALSE(a.has<engine::Pressed>());
+}
+
+TEST_F(PointerInteractionTest, TwoClicksInOneFrameClickTwice) {
+  const flecs::entity a = button(root, {50.0F, 50.0F});
+  int clicks = 0;
+  a.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  engine::updateWorldTransforms(root);
+  const glm::vec2 p{50.0F, 50.0F};
+  interaction.update(root, PointerState{.position = p, .inside = true,
+                                        .buttonEvents = {{true, p}, {false, p}, {true, p}, {false, p}}});
+  EXPECT_EQ(clicks, 2);
+}
+
+TEST_F(PointerInteractionTest, AReleaseActsWhereItHappened) {
+  const flecs::entity a = button(root, {50.0F, 50.0F});
+  const flecs::entity b = button(root, {150.0F, 50.0F});
+  int clicksA = 0;
+  int clicksB = 0;
+  a.observe<engine::Click>([&](engine::Click&) { ++clicksA; });
+  b.observe<engine::Click>([&](engine::Click&) { ++clicksB; });
+  frame({50.0F, 50.0F}, true);
+  // Released over a, then moved over b before the frame sampled the pointer.
+  interaction.update(root, PointerState{.position = {150.0F, 50.0F}, .inside = true,
+                                        .buttonEvents = {{false, {51.0F, 50.0F}}}});
+  EXPECT_EQ(clicksA, 1);
+  EXPECT_EQ(clicksB, 0);
+}
+
+TEST_F(PointerInteractionTest, ADragWithinOneFrameMovesToTheReleasePoint) {
+  const flecs::entity a = button(root, {50.0F, 50.0F}).set<engine::Draggable>({});
+  int clicks = 0;
+  int ends = 0;
+  a.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  a.observe<engine::DragEnd>([&](engine::DragEnd&) { ++ends; });
+  engine::updateWorldTransforms(root);
+  interaction.update(root, PointerState{.position = {90.0F, 70.0F}, .inside = true,
+                                        .buttonEvents = {{true, {50.0F, 50.0F}}, {false, {80.0F, 60.0F}}}});
+  EXPECT_EQ(a.get<Transform2D>().position, glm::vec2(80.0F, 60.0F));
+  EXPECT_EQ(ends, 1);
+  EXPECT_EQ(clicks, 0);
+}
+
 TEST_F(PointerInteractionTest, SurvivesDeletedEntities) {
   const flecs::entity a = button(root, {50.0F, 50.0F});
   frame({50.0F, 50.0F}, true);
