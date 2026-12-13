@@ -2,5 +2,5 @@
 # about the ECS; this module only uses the render API.
 add_library(engine_ecs STATIC src/interaction.cpp src/scene.cpp)
 target_include_directories(engine_ecs PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
-target_link_libraries(engine_ecs PUBLIC engine_core engine_render_api flecs::flecs)
+target_link_libraries(engine_ecs PUBLIC engine_core engine_render_api engine_assets flecs::flecs)
 engine_target_defaults(engine_ecs)

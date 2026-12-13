@@ -29,7 +29,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, IRenderer& ren
                       .layer = order.layer, .z = order.z, .transform = world});
   }
   if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
-    renderer.drawImage({.image = image->image, .center = localCenter(*image), .size = image->size,
+    renderer.drawImage({.image = image->image.id(), .center = localCenter(*image), .size = image->size,
                         .uv = image->uv, .tint = image->tint, .layer = order.layer,
                         .z = order.z, .transform = world});
   }

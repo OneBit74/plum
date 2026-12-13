@@ -5,6 +5,7 @@
 
 #include <glm/glm.hpp>
 
+#include "engine/assets/image_cache.hpp"
 #include "engine/render/box.hpp"
 #include "engine/render/image.hpp"
 #include "engine/render/text.hpp"
@@ -45,9 +46,10 @@ struct BoxVisual {
   return (glm::vec2{0.5F} - box.pivot) * box.size;
 }
 
-/// An image stretched over a rectangle; `pivot` works as in BoxVisual.
+/// An image stretched over a rectangle; `pivot` works as in BoxVisual. Holds a share of
+/// the image, so destroying the entity (or replacing the component) releases it.
 struct ImageVisual {
-  ImageId image{};
+  ImageHandle image;
   glm::vec2 size{0.0F};
   glm::vec4 tint{1.0F};                  // straight alpha, multiplied with the image
   glm::vec2 pivot{0.5F};

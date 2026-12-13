@@ -6,13 +6,14 @@ add_executable(engine_tests
   draw_list_test.cpp
   ecs_smoke_test.cpp
   font_face_test.cpp
+  image_cache_test.cpp
   image_data_test.cpp
   interaction_test.cpp
   scene_test.cpp
   slot_map_test.cpp
   slug_font_data_test.cpp
   text_layout_test.cpp)
-target_link_libraries(engine_tests PRIVATE engine_app engine_ecs engine_render_batching engine_text GTest::gtest_main GTest::gmock)
+target_link_libraries(engine_tests PRIVATE engine_app engine_ecs engine_render_batching engine_text engine_assets GTest::gtest_main GTest::gmock)
 engine_target_defaults(engine_tests)
 target_compile_definitions(engine_tests PRIVATE ENGINE_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
 

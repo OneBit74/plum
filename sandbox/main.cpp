@@ -14,6 +14,7 @@
 #include <fruit/fruit.h>
 
 #include "engine/app/application.hpp"
+#include "engine/assets/image_cache.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/scene.hpp"
@@ -24,14 +25,22 @@
 
 namespace {
 
+std::filesystem::path assetsDir() {
+  const char* overridden = std::getenv("ENGINE_ASSETS_DIR");
+  return overridden != nullptr ? overridden : ENGINE_SANDBOX_ASSETS_DIR;
+}
+
 // The composition root: the only place that knows which implementations are used.
-fruit::Component<engine::Application, engine::IRenderer, engine::IWindow> getRootComponent() {
+fruit::Component<engine::Application, engine::IRenderer, engine::IWindow, engine::IImageCache>
+getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] {
         return engine::WindowConfig{.title = "Engine sandbox", .width = 1280, .height = 720};
       })
+      .registerProvider([] { return engine::AssetConfig{.root = assetsDir()}; })
       .install(engine::getWindowComponent)
-      .install(engine::getRendererComponent);
+      .install(engine::getRendererComponent)
+      .install(engine::getImageCacheComponent);
 }
 
 std::shared_ptr<const engine::SlugFontData> loadFont(const std::filesystem::path& path) {
@@ -69,33 +78,33 @@ engine::ImageData makeDot(int index, std::uint32_t size) {
 
 // 64 small generated icons (soft discs in different hues). They share one atlas page, so
 // the whole grid draws in a single batch.
-std::vector<engine::ImageId> makeDotIcons(engine::IRenderer& renderer) {
-  std::vector<engine::ImageId> ids;
+std::vector<engine::ImageHandle> makeDotIcons(engine::IImageCache& images) {
+  std::vector<engine::ImageHandle> dots;
   for (int i = 0; i < 64; ++i) {
-    ids.push_back(renderer.addImage(makeDot(i, 20)));
+    dots.push_back(images.add(makeDot(i, 20)));
   }
-  return ids;
+  return dots;
 }
 
 // Every few frames one dot is removed and replaced by a new one of a random size (12 to
 // 60 px), so atlas slots are freed and reused continuously (watch with ENGINE_DEBUG_ATLAS=1).
-void churnDots(engine::IRenderer& renderer, std::vector<engine::ImageId>& dots, int frame) {
+// Replacing a handle releases the old image (its atlas slot is freed after the frame).
+void churnDots(engine::IImageCache& images, std::vector<engine::ImageHandle>& dots, int frame) {
   if (frame % 8 != 0) {
     return;
   }
   const auto i = static_cast<std::size_t>((frame / 8) * 37 % 64);
   const auto size = static_cast<std::uint32_t>(12 + ((frame / 8) * 13 % 49));
-  renderer.removeImage(dots[i]);
-  dots[i] = renderer.addImage(makeDot(frame / 8, size));
+  dots[i] = images.add(makeDot(frame / 8, size));
 }
 
-void drawDotGrid(engine::IRenderer& renderer, const std::vector<engine::ImageId>& dots,
+void drawDotGrid(engine::IRenderer& renderer, const std::vector<engine::ImageHandle>& dots,
                  engine::FontId font, float seconds) {
   for (std::size_t i = 0; i < dots.size(); ++i) {
     const float column = static_cast<float>(i % 16);
     const float row = static_cast<float>(i / 16);
     const float pulse = 1.0F + (0.25F * std::sin(seconds * 2.0F + column * 0.4F + row));
-    renderer.drawImage({.image = dots[i],
+    renderer.drawImage({.image = dots[i].id(),
                         .center = {660.0F + (column * 24.0F), 40.0F + (row * 24.0F)},
                         .size = glm::vec2{18.0F * pulse}, .z = 20.0F});
   }
@@ -185,7 +194,7 @@ void updateBadgeColors(flecs::world& world) {
 // their labels) follow it as it sways, because their transforms are relative to it.
 // The badges are Interactive: hover and click them.
 flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId font,
-                        engine::ImageId icon) {
+                        const engine::ImageHandle& icon) {
   using engine::BoxVisual;
   using engine::TextVisual;
   using engine::Transform2D;
@@ -267,22 +276,18 @@ bool debugAtlasEnabled() {
   return value != nullptr && std::string_view{value} == "1";
 }
 
-std::filesystem::path assetsDir() {
-  const char* overridden = std::getenv("ENGINE_ASSETS_DIR");
-  return overridden != nullptr ? overridden : ENGINE_SANDBOX_ASSETS_DIR;
-}
-
 }  // namespace
 
 int main() {
   try {
-    fruit::Injector<engine::Application, engine::IRenderer, engine::IWindow> injector(
-        getRootComponent);
+    fruit::Injector<engine::Application, engine::IRenderer, engine::IWindow, engine::IImageCache>
+        injector(getRootComponent);
     const engine::IWindow* window = injector.get<engine::IWindow*>();
     engine::IRenderer* renderer = injector.get<engine::IRenderer*>();
+    engine::IImageCache* images = injector.get<engine::IImageCache*>();
     const engine::FontId font = renderer->addFont(loadFont(assetsDir() / "fonts/Inter-Regular.ttf"));
-    const engine::ImageId icon = renderer->addImage(engine::loadImage(assetsDir() / "images/icon-128.png"));
-    std::vector<engine::ImageId> dots = makeDotIcons(*renderer);
+    const engine::ImageHandle icon = images->load("images/icon-128.png");
+    std::vector<engine::ImageHandle> dots = makeDotIcons(*images);
     int frame = 0;
 
     flecs::world world;
@@ -297,8 +302,8 @@ int main() {
     injector.get<engine::Application*>()->run([&](engine::IRenderer& target) {
       const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
       const float seconds = elapsed.count();
-      drawDemo(target, font, icon, seconds);
-      churnDots(target, dots, frame++);
+      drawDemo(target, font, icon.id(), seconds);
+      churnDots(*images, dots, frame++);
       drawDotGrid(target, dots, font, seconds);
       if (showAtlas) {
         drawAtlasDebug(target, font);

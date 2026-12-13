@@ -8,6 +8,7 @@
 #include "engine/ecs/scene.hpp"
 #include "engine/render/affine2d.hpp"
 #include "mocks.hpp"
+#include "test_image_cache.hpp"
 
 namespace {
 
@@ -130,14 +131,20 @@ TEST_F(SceneTest, BoxPivotOffsetsTheBoxFromTheOrigin) {
 }
 
 TEST_F(SceneTest, SubmitsImagesWithPivotAndTint) {
+  ON_CALL(renderer, addImage(_)).WillByDefault([](const engine::ImageData&) { return 4U; });
+  engine::IRenderer* rendererInterface = &renderer;
+  engine::AssetConfig config{ENGINE_TEST_ASSETS_DIR};
+  fruit::Injector<engine::IImageCache> injector(
+      engine::testing_support::getTestImageCacheComponent, rendererInterface, &config);
+  const engine::ImageHandle image = injector.get<engine::IImageCache*>()->load("images/pixels-4x2.png");
   child(root, {.position = {50.0F, 60.0F}})
-      .set<engine::ImageVisual>({.image = 4, .size = {32.0F, 16.0F},
+      .set<engine::ImageVisual>({.image = image, .size = {32.0F, 16.0F},
                                  .tint = {1.0F, 0.0F, 0.0F, 1.0F}, .pivot = {1.0F, 1.0F}});
   engine::Image drawn;
   EXPECT_CALL(renderer, drawImage(_)).WillOnce([&](const engine::Image& image) { drawn = image; });
   engine::renderScene(root, renderer);
 
-  EXPECT_EQ(drawn.image, 4);
+  EXPECT_EQ(drawn.image, 4U);
   EXPECT_EQ(drawn.center, glm::vec2(-16.0F, -8.0F));  // bottom-right corner on the origin
   EXPECT_EQ(drawn.tint, glm::vec4(1.0F, 0.0F, 0.0F, 1.0F));
   expectPoint(drawn.transform, {0.0F, 0.0F}, {50.0F, 60.0F});
