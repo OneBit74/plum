@@ -185,17 +185,18 @@ const engine::PointerState pointerState = window->pointer();
 scrolling.update(root, pointerState, focus.focused(),    // 1. wheel, scrollbars, keys,
                  window->inputEvents(), seconds);        //    auto-scroll, scroll-into-view
 engine::updateLayout(layoutRoot, available, renderer);    // 2. for each layout root
+engine::updateWidgets(world);                             //    widgets: knobs, handles...
 engine::updateWorldTransforms(root);                      // 3. local -> world matrices
 pointer.update(root, pointerState);                       // 4. Hovered/Pressed, Click, drags
 focus.update(root, window->inputEvents(), &pointer);      // 5. focus, KeyInput/TextInput
 engine::updateTextFields(world, pointer, pointerState, seconds, renderer);  // 6.
 // 7. your game/UI logic: react to tags, change components
 engine::submitDrawables(root, renderer);                  // 8. draw the scene
-// 9. overlays (use visibleClip(entity) to clip them like the scene)
+// 9. overlays you draw yourself (visibleClip(entity), effectiveDrawOrder(entity))
 ```
 
 Why this order: scrolling must change offsets *before* layout so they show in the same
-frame; picking needs this frame's transforms; focus needs this frame's press; text fields
+frame; widgets place their parts from this frame's layout; picking needs this frame's transforms; focus needs this frame's press; text fields
 need focus and keys; drawing comes last. `renderScene(root, renderer)` is steps 3 and 8 in
 one call when you need neither input nor layout.
 
@@ -220,15 +221,17 @@ Kinds: **data** (you set fields), **tag** (no data, presence matters), **written
 |---|---|
 | `BoxVisual{size, color, pivot}` | A filled rectangle. `pivot` is the point of the box on the entity's origin: (0,0) top-left, (0.5,0.5) center (default). |
 | `ImageVisual{path, image, size, tint, pivot, uv}` | An image. Give `path` (loaded through the image cache when the component is set) or `image` (an `ImageHandle`). Zero `size` = the image's pixel size. `uv` selects a part of the image. Holds the image alive. |
+| `BorderVisual{size, width, color}` | An outline: four edges `width` thick inside the `LayoutRect` (or `size` from the origin). |
+| `InteractiveColors{normal, hovered, pressed, dropTarget, dragging}` | Box colors by state for an `Interactive` entity: the scene draws the first that applies (dragged, drop target, pressed, hovered, else normal) instead of `BoxVisual::color`. `InteractiveColors::fromBase(color)` derives a set. |
 | `TextVisual{fontPath, font, text, size, color, features, align, wrap}` | Text. The pen starts on the baseline at the origin (laid out: at the top-left, first baseline below it). Font: `fontPath` (loaded through the font cache when the component is set), else `font` (a `FontHandle`), else the default font from `registerFontAssets`. Holds the font alive. `align` (`TextAlign`: `Start`, `Left`, `Center`, `Right`, `End`; Start/End follow the paragraph direction, so right-to-left text aligns right by default) places each line inside the `LayoutRect`, or around the pen when not laid out. `wrap` (laid out only) breaks lines to the rect width; layout then gives the text the height of its lines (a second measure/arrange pass) and lets it narrow to its widest word. |
 
-One entity may have a box, an image and text at once; they draw in that order.
+One entity may have a box, a border, an image and text at once; they draw in that order.
 
 ### Layout (`ecs/layout.hpp`)
 
 | Component | Kind | Effect |
 |---|---|---|
-| `LayoutContainer{direction, padding, gap, align, justify}` | data | Arranges its children that have a `LayoutItem`, in creation order. `direction`: `Row`/`Column`. `padding`: left, top, right, bottom. `align` (across): `Start`, `Center`, `End`, `Stretch`. `justify` (along, when nothing grows): `Start`, `Center`, `End`, `SpaceBetween`. |
+| `LayoutContainer{direction, padding, gap, align, justify}` | data | Arranges its children that have a `LayoutItem`, in creation order. `direction`: `Row`/`Column`. `padding`: left, top, right, bottom. `align` (across): `Start`, `Center`, `End`, `Stretch` (fills items across, except those with a `fixed` size there). `justify` (along, when nothing grows): `Start`, `Center`, `End`, `SpaceBetween`. |
 | `LayoutItem{width, height, minSize, maxSize, shrink}` | data | Takes part in the parent's layout. Each axis: `SizeRule::fit()` (content size), `fixed(px)`, `grow(weight)` (content + share of the leftover; across the direction it fills). `minSize`/`maxSize` per axis (negative min = automatic, see below); `shrink` = weight for giving up space (0: never below the fit size). |
 | `LayoutRect{size, contentMin}` | written by `updateLayout` | The entity's rectangle; its top-left corner is the entity's origin. A box or image then fills it (their own size and pivot are ignored), text starts at the first baseline, and the whole rect is the hit area. `contentMin`: the smallest size its content can take (for resize handles). |
 
@@ -283,6 +286,12 @@ A focused `Interactive` entity without `AcceptsText` is clicked by Enter or Spac
 `Click` event). Clicking anything that is not focusable clears focus.
 `FocusManager::focus(entity)` sets focus from code.
 
+**The focus ring is an entity** (tag `FocusRing`, `focus.ring()`): the `FocusManager`
+keeps it as a child of the focused entity, a `BorderVisual` just outside its rect (or box
+or image), so it moves, clips and stacks with it, and hides it when nothing is focused.
+Its look comes from the world singleton `FocusRingStyle{enabled, gap, width, color,
+zOffset}` (`world.set<engine::FocusRingStyle>({...})`); `enabled = false` turns it off.
+
 ### Text fields (`ecs/text_field.hpp`)
 
 | Component | Effect |
@@ -320,6 +329,18 @@ What scrolls a container (all in `ScrollInteraction::update`):
 With `seconds` (a monotonic clock) wheel, keys, paging and scroll-into-view ease towards
 their target (`smooth`, about 0.15 s); without it they jump. `visibleClip(entity)` gives
 the clip the scene applies to an entity, for overlays you draw yourself.
+
+### Widgets (`ecs/widgets.hpp`)
+
+Sample widgets built from the components above; `registerWidgetComponents(world)` once,
+`updateWidgets(world)` every frame after layout (it sets new widgets up and places their
+parts).
+
+| Component | Effect |
+|---|---|
+| `Slider{value, min, max, step, knobSize, trackColor, knobColor}` | The entity is the track (give it a `LayoutItem`; it gets a `BoxVisual` if it has none). A `SliderKnob` child is created; drag it or click the track. `ValueChanged{value}` on each change. |
+| `ResizeHandle{target, horizontal, vertical, min, max, size}` | A grip at the bottom-right of `target` (default: its parent) that sets the target's `LayoutItem` to fixed sizes, between `max(min, contentMin)` and `max`. Gets a `BoxVisual` if it has none; adds `Draggable`. |
+| `ReorderableChildren{kind}` | On a container: its laid-out children (also later ones) become `Draggable` + `DropTarget` of `kind`; a drop puts the dragged one before or after the target (by half, along the container's direction) and emits `Reordered{moved}` on the container. |
 
 ## Events
 
@@ -376,8 +397,9 @@ world.entity()
 button.observe<engine::Click>([](engine::Click&) { /* clicked, by mouse or keyboard */ });
 ```
 
-Hover and press feedback: check `has<engine::Hovered>()` / `has<engine::Pressed>()` each
-frame and change the `BoxVisual` color.
+Hover and press feedback: give it
+`.set<engine::InteractiveColors>(engine::InteractiveColors::fromBase(color))` instead of a
+color in the `BoxVisual`.
 
 ### A laid-out panel
 
@@ -427,6 +449,9 @@ knob.observe<engine::DragMove>([&volume](engine::DragMove& move) {
 
 ### Drag and drop: a reorderable list
 
+The widget does it all (see Widgets): `list.set<engine::ReorderableChildren>({.kind =
+"row"})`. By hand, which also shows the pieces:
+
 ```cpp
 // Every row is both draggable and a drop target for rows. Rows are laid out: while one
 // is dragged it keeps its slot; dropped on another row it moves before or after it.
@@ -440,10 +465,30 @@ row.observe<engine::Drop>([row](engine::Drop& drop) {
 });
 ```
 
-Highlight the row under a drag with `has<engine::DropHovered>()`. To draw the dragged row
-above its siblings, raise its `DrawOrder::z` (and its children's: `DrawOrder` applies to
-an entity's own visuals) in `DragStart` and lower it in `DragEnd`. Inside a scroll
-container, dragging near its edge scrolls it.
+A dragged entity and its children draw above their siblings by themselves. Highlight the
+row under a drag with `InteractiveColors` (its `dropTarget` color) or
+`has<engine::DropHovered>()`. Inside a scroll container, dragging near its edge scrolls it.
+
+### Widgets: a slider, a resize handle, a reorderable list
+
+```cpp
+engine::registerWidgetComponents(world);  // once; then updateWidgets(world) every frame
+
+// A slider: the entity is the track (give it a size); a knob is created for it.
+const flecs::entity volumeSlider = world.entity()
+    .child_of(panel)
+    .set<engine::Transform2D>({})
+    .set<engine::LayoutItem>({engine::SizeRule::fixed(160), engine::SizeRule::fixed(6)})
+    .set<engine::Slider>({.value = 50, .min = 0, .max = 100, .step = 1});
+volumeSlider.observe<engine::ValueChanged>([](engine::ValueChanged& changed) { /* changed.value */ });
+
+// A grip at the panel's bottom-right corner that resizes it (never below its content).
+world.entity().child_of(panel).set<engine::Transform2D>({}).set<engine::ResizeHandle>({});
+
+// A list whose rows reorder by drag and drop.
+list.set<engine::ReorderableChildren>({.kind = "row"});
+list.observe<engine::Reordered>([](engine::Reordered& r) { /* r.moved changed place */ });
+```
 
 ### A text field
 
@@ -573,8 +618,13 @@ Paths are relative to `AssetConfig::root`.
 - **Scroll containers need a fixed or grow size**; with `fit` they just grow.
 - **Scroll containers have two extra children** (`ScrollbarTrack`); code that walks
   children should skip them.
-- **Overlays you draw yourself** (focus rings, highlights) are not clipped by scroll
-  containers unless you pass `visibleClip(entity)` as their `clip`.
+- **Overlays you draw yourself** (highlights) are not clipped by scroll containers unless
+  you pass `visibleClip(entity)` as their `clip`. Better: make them child entities, like
+  the focus ring, and they clip and stack with their parent.
+- **Children you did not create:** besides scrollbar tracks, `entity.observe<E>()` adds the
+  observer as a child entity, the focus ring is a child of the focused entity, and sliders
+  get a knob child. Code that walks children should look for what it needs (e.g.
+  `LayoutItem`) rather than count them.
 - **Button changes are events, the position is a sample.** `PointerState::buttonEvents`
   lists every primary-button change of the last poll with the pointer position at that
   moment; `PointerInteraction` and `ScrollInteraction` replay them in order, so a click

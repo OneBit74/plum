@@ -3,6 +3,7 @@
 #include <span>
 
 #include <flecs.h>
+#include <glm/glm.hpp>
 
 #include "engine/ecs/interaction.hpp"
 #include "engine/platform/input.hpp"
@@ -33,6 +34,21 @@ struct TextInput {
   bool handled{false};
 };
 
+/// The focus ring's look (a world singleton; defaults apply when it is not set). The ring
+/// is an entity the FocusManager keeps as a child of the focused entity: an outline
+/// `gap` pixels around its LayoutRect (or box/image), `zOffset` above it. As a child it
+/// moves, clips (scroll containers) and stacks (windows) with the focused entity.
+struct FocusRingStyle {
+  bool enabled{true};
+  float gap{2.0F};
+  float width{2.0F};
+  glm::vec4 color{0.55F, 0.75F, 1.0F, 1.0F};
+  float zOffset{100.0F};
+};
+/// Tag of the focus ring entity (created by the FocusManager; one per world). Code that
+/// walks the focused entity's children sees it.
+struct FocusRing {};
+
 void registerFocusComponents(flecs::world& world);
 
 /// Keyboard focus for one scene: Tab / Shift+Tab move through Focusable, visible entities
@@ -53,11 +69,15 @@ class FocusManager {
   /// FocusLost/FocusGained.
   void focus(flecs::entity entity);
   [[nodiscard]] flecs::entity focused() const { return focused_; }
+  /// The focus ring entity (invalid before the first update).
+  [[nodiscard]] flecs::entity ring() const { return ring_; }
 
  private:
   void moveFocus(flecs::entity root, bool backwards);
+  void updateRing(flecs::world world);
 
   flecs::entity focused_;
+  flecs::entity ring_;
 };
 
 }  // namespace engine

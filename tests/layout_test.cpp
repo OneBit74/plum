@@ -111,11 +111,17 @@ TEST_F(LayoutTest, AlignPlacesItemsAcrossTheDirection) {
        {std::tuple{LayoutAlign::Start, 0.0F, 20.0F}, std::tuple{LayoutAlign::Center, 40.0F, 20.0F},
         std::tuple{LayoutAlign::End, 80.0F, 20.0F}, std::tuple{LayoutAlign::Stretch, 0.0F, 100.0F}}) {
     const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .align = align});
-    const flecs::entity a = fixed(row, 30, 20);
+    // Fit height (at least 20): Stretch fills it.
+    const flecs::entity a = item(row, {.width = SizeRule::fixed(30), .height = SizeRule::fit(), .minSize = {-1, 20}});
     layout(row, {200, 100});
     EXPECT_EQ(position(a).y, y) << static_cast<int>(align);
     EXPECT_EQ(size(a).y, height) << static_cast<int>(align);
   }
+  // A fixed size across is kept under Stretch, like a definite size in CSS.
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .align = LayoutAlign::Stretch});
+  const flecs::entity fixedItem = fixed(row, 30, 20);
+  layout(row, {200, 100});
+  EXPECT_EQ(size(fixedItem).y, 20.0F);
 }
 
 TEST_F(LayoutTest, JustifyDistributesItemsWhenNothingGrows) {

@@ -166,8 +166,10 @@ class Layouter {
     for (std::size_t i = 0; i < items.size(); ++i) {
       glm::vec2& itemSize = sizes[i];
       // Cross axis: Grow items and Stretch alignment fill; others keep their size.
-      const bool fills = container->align == LayoutAlign::Stretch ||
-                         axisRule(items[i], across).kind == SizeRule::Kind::Grow;
+      // A fixed size across is kept even under Stretch (like CSS's definite sizes).
+      const SizeRule acrossRule = axisRule(items[i], across);
+      const bool fills = (container->align == LayoutAlign::Stretch && acrossRule.kind != SizeRule::Kind::Fixed) ||
+                         acrossRule.kind == SizeRule::Kind::Grow;
       const glm::vec2 minimum = minimum_[items[i].id()];
       const glm::vec2 maximum = maximum_[items[i].id()];
       if (fills) {

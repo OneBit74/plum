@@ -14,7 +14,11 @@ struct StackScope {
   bool active{false};
   std::uint8_t layer{};
   std::uint16_t stack{};
+  float zBoost{0.0F};  // added to z inside a dragged subtree (it draws above its siblings)
 };
+
+// Inside its window, a dragged subtree draws above everything else (scrollbars too).
+inline constexpr float kDraggedZBoost = 2000.0F;
 
 // The scope below `entity`: entering its stacking context if it has one and none is active.
 [[nodiscard]] StackScope enterScope(flecs::entity entity, StackScope scope);

@@ -33,6 +33,38 @@ struct DrawOrder {
   float z{0.0F};
 };
 
+/// An outline: four edges `width` pixels wide, inside the entity's LayoutRect (or `size`
+/// from the origin when not laid out). For borders of buttons, fields, panels, and the
+/// focus ring.
+struct BorderVisual {
+  glm::vec2 size{0.0F};  // used when the entity has no LayoutRect; top-left at the origin
+  float width{1.0F};
+  glm::vec4 color{1.0F};  // straight alpha
+};
+
+/// Colors for an Interactive entity's BoxVisual by its state; the scene draws the first
+/// that applies: dragging (BeingDragged), drop target (DropHovered), pressed, hovered,
+/// otherwise `normal` (BoxVisual::color is ignored). fromBase() derives a set from one color.
+struct InteractiveColors {
+  glm::vec4 normal{1.0F};
+  glm::vec4 hovered{1.0F};
+  glm::vec4 pressed{1.0F};
+  glm::vec4 dropTarget{1.0F};
+  glm::vec4 dragging{1.0F};
+
+  /// Hover lightens, press darkens, a drop target takes an accent tint, and a dragged item
+  /// becomes a little see-through (so what it is dropped on shows).
+  [[nodiscard]] static InteractiveColors fromBase(glm::vec4 base,
+                                                  glm::vec4 accent = {0.36F, 0.42F, 0.95F, 1.0F}) {
+    const glm::vec3 rgb{base};
+    return {.normal = base,
+            .hovered = {glm::mix(rgb, glm::vec3{1.0F}, 0.35F), base.a},
+            .pressed = {rgb * 0.7F, base.a},
+            .dropTarget = {glm::mix(rgb, glm::vec3{accent}, 0.6F), base.a},
+            .dragging = {glm::mix(rgb, glm::vec3{1.0F}, 0.2F), base.a * 0.75F}};
+  }
+};
+
 /// A filled rectangle. `pivot` is the point of the box (as a fraction of its size) that
 /// sits on the entity's origin: (0, 0) top-left, (0.5, 0.5) center, (1, 1) bottom-right.
 /// Rotation and scale of the entity happen around that point.

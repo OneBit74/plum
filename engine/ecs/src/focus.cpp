@@ -1,10 +1,13 @@
 #include "engine/ecs/focus.hpp"
 
 #include <algorithm>
+#include <optional>
 #include <vector>
 
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/layout.hpp"
+#include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
 
 namespace engine {
@@ -36,6 +39,8 @@ void collectFocusable(flecs::entity entity, std::vector<flecs::entity>& out) {
 }  // namespace
 
 void registerFocusComponents(flecs::world& world) {
+  world.component<FocusRingStyle>();
+  world.component<FocusRing>();
   world.component<Focusable>();
   world.component<Focused>();
   world.component<AcceptsText>();
@@ -120,6 +125,48 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
       TextInput input{text->codepoint};
       bubble(alive(focused_) ? focused_ : root, input);
     }
+  }
+  updateRing(root.world());
+}
+
+void FocusManager::updateRing(flecs::world world) {
+  const FocusRingStyle style = world.has<FocusRingStyle>() ? world.get<FocusRingStyle>() : FocusRingStyle{};
+  // The ring is a child of the focused entity, so it is deleted with it: make a new one.
+  if (!alive(ring_)) {
+    ring_ = world.entity().add<FocusRing>().set<Transform2D>({}).set<BorderVisual>({}).add<Hidden>();
+  }
+  // Where the focused entity is drawn: its laid-out rect, else its box or image.
+  std::optional<glm::vec4> area;  // top-left x, y, width, height in its local space
+  if (alive(focused_)) {
+    if (const LayoutRect* rect = focused_.try_get<LayoutRect>()) {
+      area = glm::vec4{0.0F, 0.0F, rect->size};
+    } else if (const BoxVisual* box = focused_.try_get<BoxVisual>()) {
+      area = glm::vec4{localCenter(*box) - (box->size * 0.5F), box->size};
+    } else if (const ImageVisual* image = focused_.try_get<ImageVisual>()) {
+      area = glm::vec4{localCenter(*image) - (image->size * 0.5F), image->size};
+    }
+  }
+  if (!style.enabled || !area) {
+    if (!ring_.has<Hidden>()) {
+      ring_.add<Hidden>();
+    }
+    return;
+  }
+  if (ring_.parent() != focused_) {
+    ring_.child_of(focused_);
+  }
+  const float out = style.gap + style.width;
+  const DrawOrder order = focused_.has<DrawOrder>() ? focused_.get<DrawOrder>() : DrawOrder{};
+  ring_.set<Transform2D>({.position = glm::vec2{area->x, area->y} - out});
+  ring_.set<BorderVisual>({.size = glm::vec2{area->z, area->w} + (2.0F * out), .width = style.width,
+                           .color = style.color});
+  ring_.set<DrawOrder>({.layer = order.layer, .z = order.z + style.zOffset});
+  if (ring_.has<Hidden>()) {
+    ring_.remove<Hidden>();
+  }
+  // World transforms ran before this update: place the ring for this frame's drawing.
+  if (const WorldTransform2D* placement = focused_.try_get<WorldTransform2D>()) {
+    updateWorldTransforms(ring_, placement->matrix);
   }
 }
 

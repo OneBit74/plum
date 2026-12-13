@@ -24,6 +24,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
+#include "engine/ecs/widgets.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/render/affine2d.hpp"
 #include "engine/platform/window_component.hpp"
@@ -201,7 +202,6 @@ void drawDemo(engine::IRenderer& renderer, engine::FontId font, engine::ImageId 
 struct ClickCounter {
   int clicks{0};
   flecs::entity label{};
-  glm::vec4 baseColor{1.0F};
 };
 
 // Marks a control whose screen position the sandbox logs once after the first frame
@@ -219,72 +219,6 @@ void logAnchors(flecs::world& world) {
                 rect.size.x, rect.size.y);
   });
   std::fflush(stdout);
-}
-
-// A slider knob: `value` (0..1) along its parent track, whose width layout may change.
-struct Slider {
-  float value{0.5F};
-};
-
-// After layout: put each knob at its value along its track's current width, and limit
-// its drag to the track (skipped while dragged: then the drag places it).
-void placeSliderKnobs(flecs::world& world) {
-  world.each([](flecs::entity knob, Slider& slider, engine::Transform2D& transform,
-                engine::Draggable& draggable) {
-    const engine::LayoutRect* track = knob.parent().try_get<engine::LayoutRect>();
-    if (track == nullptr) {
-      return;
-    }
-    draggable.max.x = track->size.x;
-    if (!knob.has<engine::Dragging>()) {
-      transform.position.x = slider.value * track->size.x;
-    }
-  });
-}
-
-// A 2 px accent ring just outside every focused laid-out entity, clipped like the entity
-// itself (inside a scroll list it must not leave the list).
-void drawFocusRings(flecs::world& world, engine::IRenderer& renderer) {
-  world.each([&](flecs::entity e, const engine::LayoutRect& rect, const engine::WorldTransform2D& placement) {
-    if (!e.has<engine::Focused>()) {
-      return;
-    }
-    // The ring belongs to the focused entity's window (stacking context).
-    const engine::EffectiveDrawOrder order = engine::effectiveDrawOrder(e);
-    constexpr float kWidth = 2.0F;
-    constexpr float kGap = 2.0F;
-    const glm::vec2 lo{-kGap - kWidth};
-    const glm::vec2 hi = rect.size + glm::vec2{kGap + kWidth};
-    const glm::vec4 color{0.55F, 0.75F, 1.0F, 1.0F};
-    const std::optional<engine::ClipRect> clip = engine::visibleClip(e);
-    auto edge = [&](glm::vec2 a, glm::vec2 b) {
-      renderer.drawBox({.center = (a + b) * 0.5F, .size = glm::abs(b - a), .color = color,
-                        .layer = order.layer, .z = order.z + 100.0F, .stack = order.stack,
-                        .transform = placement.matrix,
-                        .clip = clip});
-    };
-    edge(lo, {hi.x, lo.y + kWidth});
-    edge({lo.x, hi.y - kWidth}, hi);
-    edge(lo, {lo.x + kWidth, hi.y});
-    edge({hi.x - kWidth, lo.y}, hi);
-  });
-}
-
-// Hover lightens a badge, pressing darkens it.
-void updateBadgeColors(flecs::world& world) {
-  world.each([](flecs::entity badge, const ClickCounter& counter, engine::BoxVisual& box) {
-    glm::vec4 color = counter.baseColor;
-    if (badge.has<engine::BeingDragged>()) {  // see-through, so the target row shows
-      color = glm::vec4{glm::mix(glm::vec3{color}, glm::vec3{1.0F}, 0.2F), 0.75F};
-    } else if (badge.has<engine::DropHovered>()) {  // a dragged row would land here
-      color = glm::vec4{glm::mix(glm::vec3{color}, glm::vec3{0.36F, 0.42F, 0.95F}, 0.6F), color.a};
-    } else if (badge.has<engine::Pressed>()) {
-      color = glm::vec4{glm::vec3{color} * 0.7F, color.a};
-    } else if (badge.has<engine::Hovered>()) {
-      color = glm::vec4{glm::mix(glm::vec3{color}, glm::vec3{1.0F}, 0.35F), color.a};
-    }
-    box.color = color;
-  });
 }
 
 // A small card built from entities: the card's children (header bar, title, badges and
@@ -339,7 +273,8 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
         world.entity()
             .child_of(card)
             .set<Transform2D>({.position = {-95.0F + (95.0F * static_cast<float>(i)), 30.0F}})
-            .set<BoxVisual>({.size = {80.0F, 60.0F}, .color = color})
+            .set<BoxVisual>({.size = {80.0F, 60.0F}})
+            .set<engine::InteractiveColors>(engine::InteractiveColors::fromBase(color))  // hover/press
             .set<engine::DrawOrder>({.layer = 3})
             .add<engine::Interactive>();
     const flecs::entity label =
@@ -349,7 +284,7 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
             .set<TextVisual>({.text = "child " + std::to_string(i + 1), .size = 16.0F,
                               .color = {0.05F, 0.05F, 0.08F, 1.0F}})
             .set<engine::DrawOrder>({.layer = 3});
-    badge.set<ClickCounter>({.label = label, .baseColor = color});
+    badge.set<ClickCounter>({.label = label});
     badge.observe<engine::Click>([badge](engine::Click&) {
       ClickCounter& counter = badge.ensure<ClickCounter>();
       ++counter.clicks;
@@ -412,10 +347,10 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   node(header).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)});
   node(header)
       .set<LayoutItem>({SizeRule::fixed(22), SizeRule::fixed(22)})
-      .set<engine::BoxVisual>({.color = {0.8F, 0.3F, 0.35F, 1.0F}})
+      .set<engine::BoxVisual>({})
+      .set<engine::InteractiveColors>(engine::InteractiveColors::fromBase({0.8F, 0.3F, 0.35F, 1.0F}))
       .add<engine::Interactive>()
-      .add<engine::Focusable>()
-      .set<ClickCounter>({.baseColor = {0.8F, 0.3F, 0.35F, 1.0F}});
+      .add<engine::Focusable>();
 
 
   // Text fields: click or Tab into them; arrows, Ctrl+arrows, Shift to select, Home/End,
@@ -477,31 +412,21 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   // Slider: a knob dragged along a track (horizontal only, limited to the track). The knob
   // is not a LayoutItem, so layout leaves its position to the drag.
   {
-    constexpr float kTrack = 170.0F;
     const flecs::entity row = node(panel)
                                   .set<LayoutContainer>({.direction = LayoutDirection::Row,
                                                          .gap = 12, .align = LayoutAlign::Center})
                                   .set<LayoutItem>({});
     label(row, "Volume", 16.0F, light);
-    const flecs::entity track = node(row)
-                                    .set<LayoutItem>({.width = SizeRule::fixed(kTrack),
-                                                      .height = SizeRule::fixed(6),
-                                                      .minSize = {60.0F, -1.0F}})  // may shrink to 60
-                                    .set<engine::BoxVisual>({.color = {0.25F, 0.27F, 0.34F, 1.0F}});
+    // The engine's slider widget: a track with a knob; drag the knob or click the track.
+    const flecs::entity slider = node(row)
+                                     .set<LayoutItem>({.width = SizeRule::fixed(170),
+                                                       .height = SizeRule::fixed(6),
+                                                       .minSize = {60.0F, -1.0F}})  // may shrink to 60
+                                     .set<engine::Slider>({.value = 50.0F, .min = 0.0F, .max = 100.0F, .step = 1.0F});
     const flecs::entity value = label(row, "50 %", 16.0F, dim);
     value.ensure<TextVisual>().features = "tnum";  // the row does not reflow as digits change
-    const flecs::entity knob =
-        node(track)
-            .set<engine::Transform2D>({.position = {kTrack * 0.5F, 3.0F}})
-            .set<engine::BoxVisual>({.size = {14, 14}, .color = {0.36F, 0.42F, 0.95F, 1.0F}})
-            .set<engine::Draggable>({.vertical = false, .min = {0.0F, 3.0F}, .max = {kTrack, 3.0F},
-                                     .threshold = 0.0F})
-            .set<Slider>({});
-    knob.observe<engine::DragMove>([knob, track, value](engine::DragMove& move) {
-      const float width = std::max(track.get<engine::LayoutRect>().size.x, 1.0F);
-      const float fraction = std::clamp(move.position.x / width, 0.0F, 1.0F);
-      knob.ensure<Slider>().value = fraction;
-      value.ensure<TextVisual>().text = std::to_string(static_cast<int>(std::lround(100.0F * fraction))) + " %";
+    slider.observe<engine::ValueChanged>([value](engine::ValueChanged& changed) {
+      value.ensure<TextVisual>().text = std::to_string(static_cast<int>(changed.value)) + " %";
     });
   }
 
@@ -516,11 +441,12 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
                                      .set<LayoutContainer>({.direction = LayoutDirection::Row,
                                                             .padding = {14, 6, 14, 6}})
                                      .set<LayoutItem>({})
-                                     .set<engine::BoxVisual>({.color = color})
+                                     .set<engine::BoxVisual>({})
+                                     .set<engine::InteractiveColors>(engine::InteractiveColors::fromBase(color))
                                      .add<engine::Interactive>()
                                      .add<engine::Focusable>();
     const flecs::entity caption = label(button, text, 16.0F, light);
-    button.set<ClickCounter>({.label = caption, .baseColor = color}).set<Anchor>({text});
+    button.set<ClickCounter>({.label = caption}).set<Anchor>({text});
     const std::string base = text;
     button.observe<engine::Click>([button, base](engine::Click&) {
       ClickCounter& counter = button.ensure<ClickCounter>();
@@ -562,7 +488,22 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
                                  .set<LayoutContainer>({.direction = LayoutDirection::Column,
                                                         .gap = 2, .align = LayoutAlign::Stretch})
                                  .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(104)})
-                                 .set<engine::ScrollContainer>({});
+                                 .set<engine::ScrollContainer>({})
+                                 // Rows reorder by drag and drop (the engine widget).
+                                 .set<engine::ReorderableChildren>({.kind = "row"});
+  // Logs the first rows' new order, for tools/web-interaction-test.mjs.
+  list.observe<engine::Reordered>([list](engine::Reordered&) {
+    std::string order;
+    int shown = 0;
+    list.children([&](flecs::entity r) {
+      const ClickCounter* counter = r.try_get<ClickCounter>();
+      if (counter != nullptr && shown++ < 5) {
+        order += (order.empty() ? "" : ",") + counter->label.get<engine::TextVisual>().text;
+      }
+    });
+    std::printf("sandbox: rows %s\n", order.c_str());
+    std::fflush(stdout);
+  });
   for (int i = 1; i <= 30; ++i) {
     const glm::vec4 color = i % 2 == 0 ? glm::vec4{0.17F, 0.18F, 0.24F, 1.0F}
                                        : glm::vec4{0.14F, 0.15F, 0.2F, 1.0F};
@@ -571,47 +512,17 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
                                                          .padding = {8, 4, 8, 4},
                                                          .align = LayoutAlign::Center})
                                   .set<LayoutItem>({})
-                                  .set<engine::BoxVisual>({.color = color})
+                                  .set<engine::BoxVisual>({})
+                                  .set<engine::InteractiveColors>(engine::InteractiveColors::fromBase(color))
                                   .add<engine::Interactive>()
                                   .add<engine::Focusable>();
     const flecs::entity text = node(row).set<LayoutItem>({}).set<engine::TextVisual>(
         {.text = "Row " + std::to_string(i), .size = 14.0F,
          .color = {0.92F, 0.92F, 0.95F, 1.0F}});
-    row.set<ClickCounter>({.label = text, .baseColor = color});
+    row.set<ClickCounter>({.label = text});
     if (i == 1 || i == 3) {
       row.set<Anchor>({"row" + std::to_string(i)});
     }
-    // Drag rows to reorder them: dropping on the upper half of a row puts the dragged row
-    // before it, on the lower half after it. A dragged row draws above the others.
-    row.set<engine::Draggable>({.dropKind = "row"}).set<engine::DropTarget>({.accepts = "row"});
-    // DrawOrder applies to an entity's own visuals, so raise the label with the row.
-    row.observe<engine::DragStart>([row, text](engine::DragStart&) {
-      row.ensure<engine::DrawOrder>().z = 10.0F;
-      text.ensure<engine::DrawOrder>().z = 10.0F;
-    });
-    row.observe<engine::DragEnd>([row, text](engine::DragEnd&) {
-      row.ensure<engine::DrawOrder>().z = 0.0F;
-      text.ensure<engine::DrawOrder>().z = 0.0F;
-    });
-    row.observe<engine::Drop>([row](engine::Drop& drop) {
-      const float half = row.get<engine::LayoutRect>().size.y * 0.5F;
-      if (drop.local.y < half) {
-        engine::placeBefore(drop.dragged, row);
-      } else {
-        engine::placeAfter(drop.dragged, row);
-      }
-      // The first rows' new order, for tools/web-interaction-test.mjs.
-      std::string order;
-      int shown = 0;
-      row.parent().children([&](flecs::entity r) {
-        const ClickCounter* counter = r.try_get<ClickCounter>();
-        if (counter != nullptr && shown++ < 5) {
-          order += (order.empty() ? "" : ",") + counter->label.get<engine::TextVisual>().text;
-        }
-      });
-      std::printf("sandbox: rows %s\n", order.c_str());
-      std::fflush(stdout);
-    });
   }
   return frame;
 }
@@ -622,7 +533,7 @@ void drawAtlasDebug(engine::IRenderer& renderer, engine::FontId font) {
   constexpr glm::vec2 kTopLeft{740.0F, 190.0F};
   constexpr float kSize = 512.0F;
   constexpr float kCell = 16.0F;
-  constexpr std::uint8_t kLayer = 3;
+  constexpr std::uint8_t kLayer = 4;  // above the windows on layer 3
   renderer.drawBox({.center = kTopLeft + glm::vec2{kSize * 0.5F}, .size = glm::vec2{kSize + 8.0F},
                     .color = {0.05F, 0.05F, 0.07F, 1.0F}, .layer = kLayer});
   for (int y = 0; y < static_cast<int>(kSize / kCell); ++y) {
@@ -680,26 +591,17 @@ int main() {
     engine::registerTextFieldComponents(world, injector.get<engine::IClipboard*>());
     engine::FocusManager focus;
     engine::registerScrollComponents(world);
+    engine::registerWidgetComponents(world);
     engine::ScrollInteraction scrolling;
     const flecs::entity card = buildCard(world, root);
     const flecs::entity panel = buildLayoutPanel(world, root);
-    // Resize grip: dragging it sets the panel's width; its rows and fields shrink with it
-    // (down to their minimums). It is not a LayoutItem, so it is placed by hand below.
-    constexpr float kGrip = 12.0F;
-    const flecs::entity grip =
-        world.entity()
-            .child_of(panel)
-            .set<engine::Transform2D>({})
-            .set<engine::BoxVisual>({.size = {kGrip, kGrip}, .color = {0.45F, 0.47F, 0.55F, 0.8F},
-                                     .pivot = {0.0F, 0.0F}})
-            .set<engine::DrawOrder>({.layer = 3, .z = 1.0F})
-            .set<engine::Draggable>({.threshold = 0.0F});
-    grip.observe<engine::DragMove>([panel](engine::DragMove& move) {
-      // No narrower than the panel's content allows (layout reports that minimum).
-      const float narrowest = panel.get<engine::LayoutRect>().contentMin.x;
-      const float width = std::clamp(move.position.x + kGrip, narrowest, std::max(narrowest, 640.0F));
-      panel.ensure<engine::LayoutItem>().width = engine::SizeRule::fixed(width);
-    });
+    // Resize grip (the engine widget): drag it to change the panel's width; its rows and
+    // fields shrink with it, down to what their content needs.
+    world.entity()
+        .child_of(panel)
+        .set<engine::Transform2D>({})
+        .set<engine::DrawOrder>({.layer = 3, .z = 1.0F})
+        .set<engine::ResizeHandle>({.max = {640.0F, 0.0F}});
     const flecs::entity scrollList = buildScrollList(world, root);
     // A global shortcut: keys nobody focused handled reach the root. F5 puts the dragged
     // panel, card and list back.
@@ -732,11 +634,8 @@ int main() {
       const engine::PointerState pointer = window->pointer();
       scrolling.update(root, pointer, focus.focused(), window->inputEvents(), seconds);
       engine::updateLayout(panel, glm::vec2{0.0F}, target);
-      placeSliderKnobs(world);
-      if (!grip.has<engine::Dragging>()) {  // while dragged it follows the pointer
-        grip.ensure<engine::Transform2D>().position = panel.get<engine::LayoutRect>().size - kGrip;
-      }
       engine::updateLayout(scrollList, glm::vec2{0.0F}, target);
+      engine::updateWidgets(world);  // slider knobs, resize handle, reorderable rows
       engine::updateWorldTransforms(root);
       interaction.update(root, pointer);
       focus.update(root, window->inputEvents(), &interaction);
@@ -744,9 +643,7 @@ int main() {
       if (frame == 2) {  // after the first full layout (the frame counter counts from 0)
         logAnchors(world);
       }
-      updateBadgeColors(world);
-      engine::submitDrawables(root, target);
-      drawFocusRings(world, target);
+      engine::submitDrawables(root, target);  // focus ring included (an entity)
     });
   } catch (const std::exception& error) {
     std::fprintf(stderr, "fatal: %s\n", error.what());

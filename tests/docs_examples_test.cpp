@@ -13,6 +13,7 @@
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
+#include "engine/ecs/widgets.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
@@ -58,6 +59,7 @@ class DocsExamplesTest : public ::testing::Test {
     engine::registerFocusComponents(world);
     engine::registerTextFieldComponents(world, nullptr);
     engine::registerScrollComponents(world);
+    engine::registerWidgetComponents(world);
     root = world.entity("scene").set<engine::Transform2D>({});
   }
 
@@ -66,6 +68,7 @@ class DocsExamplesTest : public ::testing::Test {
              engine::PointerState pointerState = {}) {
     scrolling.update(root, pointerState, focus.focused(), events, seconds);
     engine::updateLayout(layoutRoot, glm::vec2{0.0F}, renderer);
+    engine::updateWidgets(world);
     engine::updateWorldTransforms(root);
     pointer.update(root, pointerState);
     focus.update(root, events, &pointer);
@@ -258,6 +261,41 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   });
   EXPECT_EQ(order[0], second);
   EXPECT_EQ(order[1], first);
+
+  // "Widgets: a slider, a resize handle, a reorderable list"
+  float lastValue = -1.0F;
+  const flecs::entity volumeSlider = world.entity()
+      .child_of(panel)
+      .set<engine::Transform2D>({})
+      .set<engine::LayoutItem>({engine::SizeRule::fixed(160), engine::SizeRule::fixed(6)})
+      .set<engine::Slider>({.value = 50, .min = 0, .max = 100, .step = 1});
+  volumeSlider.observe<engine::ValueChanged>([&](engine::ValueChanged& changed) { lastValue = changed.value; });
+  const flecs::entity handle =
+      world.entity().child_of(panel).set<engine::Transform2D>({}).set<engine::ResizeHandle>({});
+  const flecs::entity widgetList = world.entity().child_of(panel).set<engine::Transform2D>({})
+      .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column})
+      .set<engine::LayoutItem>({});
+  for (int i = 0; i < 3; ++i) {
+    world.entity().child_of(widgetList).set<engine::Transform2D>({})
+        .set<engine::LayoutItem>({engine::SizeRule::fixed(50), engine::SizeRule::fixed(20)})
+        .set<engine::BoxVisual>({});
+  }
+  widgetList.set<engine::ReorderableChildren>({.kind = "row"});
+  frame(panel);
+  int knobs = 0;
+  volumeSlider.children([&](flecs::entity e) { knobs += e.has<engine::SliderKnob>() ? 1 : 0; });
+  EXPECT_EQ(knobs, 1);
+  EXPECT_EQ(handle.get<engine::Transform2D>().position, panel.get<engine::LayoutRect>().size - 12.0F);
+  widgetList.children([&](flecs::entity e) {
+    if (e.has<engine::LayoutItem>()) {
+      EXPECT_TRUE(e.has<engine::Draggable>());
+    }
+  });
+  // A click on the slider's track at 3/4 sets the value.
+  const glm::vec2 onTrack{volumeSlider.get<engine::WorldTransform2D>().matrix * glm::vec3{120.0F, 3.0F, 1.0F}};
+  frame(panel, {}, {.position = onTrack, .primaryDown = true, .inside = true});
+  frame(panel, {}, {.position = onTrack, .primaryDown = false, .inside = true});
+  EXPECT_EQ(lastValue, 75.0F);
 }
 
 }  // namespace

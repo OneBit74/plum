@@ -12,6 +12,7 @@
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
+#include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
@@ -26,16 +27,19 @@ StackScope enterScope(flecs::entity entity, StackScope scope) {
     if (const StackingContext* context = entity.try_get<StackingContext>()) {
       const DrawOrder own = entity.has<DrawOrder>() ? entity.get<DrawOrder>() : DrawOrder{};
       const auto stack = static_cast<std::uint16_t>(std::min<int>(context->order + 1, 0xFFFF));
-      scope = {.active = true, .layer = own.layer, .stack = stack};
+      scope = {.active = true, .layer = own.layer, .stack = stack, .zBoost = scope.zBoost};
     }
+  }
+  if (entity.has<BeingDragged>() && scope.zBoost == 0.0F) {
+    scope.zBoost = kDraggedZBoost;
   }
   return scope;
 }
 
 EffectiveDrawOrder orderIn(flecs::entity entity, StackScope scope) {
   const DrawOrder own = entity.has<DrawOrder>() ? entity.get<DrawOrder>() : DrawOrder{};
-  return scope.active ? EffectiveDrawOrder{scope.layer, scope.stack, own.z}
-                      : EffectiveDrawOrder{own.layer, 0, own.z};
+  return scope.active ? EffectiveDrawOrder{scope.layer, scope.stack, own.z + scope.zBoost}
+                      : EffectiveDrawOrder{own.layer, 0, own.z + scope.zBoost};
 }
 
 }  // namespace detail
@@ -193,6 +197,44 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
   }
 }
 
+// The box color for the entity's state (InteractiveColors), else the box's own.
+glm::vec4 boxColor(flecs::entity entity, const BoxVisual& box) {
+  const InteractiveColors* colors = entity.try_get<InteractiveColors>();
+  if (colors == nullptr) {
+    return box.color;
+  }
+  if (entity.has<BeingDragged>()) {
+    return colors->dragging;
+  }
+  if (entity.has<DropHovered>()) {
+    return colors->dropTarget;
+  }
+  if (entity.has<Pressed>()) {
+    return colors->pressed;
+  }
+  if (entity.has<Hovered>()) {
+    return colors->hovered;
+  }
+  return colors->normal;
+}
+
+// Four edges inside the rectangle (0, 0)..size.
+void submitBorder(const BorderVisual& border, glm::vec2 size, const glm::mat3& world,
+                  const EffectiveDrawOrder& order, const std::optional<ClipRect>& clip, IRenderer& renderer) {
+  const float w = std::min({border.width, size.x * 0.5F, size.y * 0.5F});
+  if (w <= 0.0F) {
+    return;
+  }
+  const auto edge = [&](glm::vec2 lo, glm::vec2 hi) {
+    renderer.drawBox({.center = (lo + hi) * 0.5F, .size = hi - lo, .color = border.color, .layer = order.layer,
+                      .z = order.z, .stack = order.stack, .transform = world, .clip = clip});
+  };
+  edge({0.0F, 0.0F}, {size.x, w});                    // top
+  edge({0.0F, size.y - w}, {size.x, size.y});         // bottom
+  edge({0.0F, w}, {w, size.y - w});                   // left
+  edge({size.x - w, w}, {size.x, size.y - w});        // right
+}
+
 // Line by line: wrapped to the rect when asked, each line aligned in the rect (or around
 // the pen when not laid out). Laid-out text starts at the first baseline below the top.
 void submitTextVisual(const TextVisual& text, const LayoutRect* rect, const glm::mat3& world,
@@ -240,11 +282,17 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
 
   // Layouted entities fill their LayoutRect from the origin (their top-left corner).
   const LayoutRect* rect = entity.try_get<LayoutRect>();
-  if (const BoxVisual* box = entity.try_get<BoxVisual>(); box != nullptr && box->color.a > 0.0F) {
+  if (const BoxVisual* box = entity.try_get<BoxVisual>(); box != nullptr) {
+    const glm::vec4 color = boxColor(entity, *box);
     const glm::vec2 size = rect != nullptr ? rect->size : box->size;
     const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*box);
-    renderer.drawBox({.center = center, .size = size, .color = box->color,
-                      .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip});
+    if (color.a > 0.0F) {
+      renderer.drawBox({.center = center, .size = size, .color = color, .layer = order.layer,
+                        .z = order.z, .stack = order.stack, .transform = world, .clip = clip});
+    }
+  }
+  if (const BorderVisual* border = entity.try_get<BorderVisual>(); border != nullptr && border->color.a > 0.0F) {
+    submitBorder(*border, rect != nullptr ? rect->size : border->size, world, order, clip, renderer);
   }
   if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
     const glm::vec2 size = rect != nullptr ? rect->size : image->size;
@@ -296,6 +344,8 @@ void registerSceneComponents(flecs::world& world) {
         }
       });
   world.component<BoxVisual>();
+  world.component<BorderVisual>();
+  world.component<InteractiveColors>();
   world.component<ImageVisual>();
   world.component<ImageAssets>();
   world.observer<ImageVisual>("ResolveImageVisual").event(flecs::OnSet).each(resolveImage);
