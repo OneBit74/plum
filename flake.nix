@@ -182,6 +182,7 @@
             ninja
             python3
             nodejs
+            ccache  # CI caches compiler output through it (bgfx is built here, not by nix)
           ];
           ENGINE_EMSCRIPTEN_TOOLCHAIN = "${pkgs.emscripten}/share/emscripten/cmake/Modules/Platform/Emscripten.cmake";
           ENGINE_BGFX_CMAKE_SRC = "${bgfx-cmake}";

@@ -71,6 +71,17 @@ arrives as typed text through the page's `paste` event; copying also writes the 
 clipboard through the browser's Clipboard API (needs localhost or HTTPS). Uncaught errors are logged to the browser console
 with their stack (`sandbox/web/pre.js`).
 
+`tools/web-smoke-test.sh [screenshot.png]` loads the last web build in headless Chromium
+(software WebGL2) and fails unless bgfx starts without uncaught errors.
+
+### Continuous integration
+
+`.github/workflows/ci.yml` runs on pushes to `main`, on pull requests and on demand
+(Markdown-only changes are skipped): `nix build` (builds and runs the non-GPU tests), then
+the web build and the browser smoke test, whose screenshot is uploaded as an artifact. GPU
+tests need a GPU and are run locally. The repository is private, so runs use the account's
+Actions minutes; caches (nix store, Emscripten libraries, ccache) keep runs short.
+
 ### OpenGL ES on the desktop (the web shader path)
 
 ```sh

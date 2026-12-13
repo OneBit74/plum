@@ -1,0 +1,105 @@
+# Builds and tests what local development does not exercise every day: the nix package
+# (builds + runs the non-GPU tests) and the WebAssembly build with a headless-browser
+# smoke test. GPU tests need a GPU and stay local (see docs/GUIDE.md).
+#
+# Runs on GitHub-hosted runners, so it uses the repository's Actions minutes. Caches keep
+# a typical run around 10-15 minutes: the nix store (bgfx, Fruit, flecs, toolchains),
+# Emscripten's system libraries and ccache for the web build.
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md']
+  pull_request:
+    paths-ignore: ['**.md']
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: nix build + tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nixbuild/nix-quick-install-action@v36
+
+      - name: Restore and save the Nix store
+        uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-native-${{ runner.os }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/**') }}
+          restore-prefixes-first-match: nix-native-${{ runner.os }}-
+          gc-max-store-size-linux: 6G
+          purge: true
+          purge-prefixes: nix-native-${{ runner.os }}-
+          purge-created: 0
+          purge-primary-key: never
+
+      # GC roots, so the cache keeps build dependencies (bgfx, Fruit, flecs, GCC), not only
+      # the runtime closure of the result.
+      - name: Dev shell (cached build dependencies)
+        run: nix develop --profile "$RUNNER_TEMP/dev-profile" --command true
+
+      - name: nix build (compiles and runs the tests)
+        run: nix build -L
+
+  web:
+    name: web build + browser smoke test
+    needs: native  # reuses the Nix store the native job saved (bgfx's shaderc, GCC)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nixbuild/nix-quick-install-action@v36
+
+      - name: Restore and save the Nix store
+        uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-web-${{ runner.os }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/**') }}
+          restore-prefixes-first-match: |
+            nix-web-${{ runner.os }}-
+            nix-native-${{ runner.os }}-
+          gc-max-store-size-linux: 6G
+          purge: true
+          purge-prefixes: nix-web-${{ runner.os }}-
+          purge-created: 0
+          purge-primary-key: never
+
+      - name: Emscripten system library cache and ccache
+        uses: actions/cache@v6
+        with:
+          path: |
+            build/em-cache
+            .ccache
+          key: web-${{ runner.os }}-${{ hashFiles('flake.lock') }}-${{ github.sha }}
+          restore-keys: web-${{ runner.os }}-${{ hashFiles('flake.lock') }}-
+
+      - name: Web shell and Chromium (cached)
+        run: |
+          nix develop .#web --profile "$RUNNER_TEMP/web-profile" --command true
+          nix build --inputs-from . nixpkgs#chromium --out-link "$RUNNER_TEMP/chromium"
+
+      - name: Build (WebAssembly + WebGL2)
+        run: nix develop .#web --command bash -c 'cmake --preset web && cmake --build --preset web && ccache --show-stats'
+
+      - name: Browser smoke test
+        run: nix develop .#web --command tools/web-smoke-test.sh "$RUNNER_TEMP/web-smoke-test.png"
+
+      - name: Upload the screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: web-smoke-test
+          path: ${{ runner.temp }}/web-smoke-test.png
+          if-no-files-found: ignore
