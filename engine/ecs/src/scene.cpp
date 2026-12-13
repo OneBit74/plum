@@ -126,15 +126,23 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
         !(selEnd == line.start && i > 0)) {
       const std::size_t from = std::max(selStart, line.start) - line.start;
       const std::size_t to = std::min(selEnd, line.end) - line.start;
-      float x0 = left + caretX(*slugFont, content, field.size, from, field.features);
-      float x1 = left + caretX(*slugFont, content, field.size, to, field.features);
+      // One box per visual span: a selection across a direction change has several.
+      const auto run = slugFont->shape(content, field.features);
+      std::vector<glm::vec2> spans = run->spans(from, to);
       if (selEnd > line.end) {
-        x1 += field.size * 0.3F;  // the selection continues past this line's end
+        // The selection continues past this line's end: show it at the line's end side.
+        const float end = run->caretAt(content.size());
+        const float extra = 0.3F;
+        spans.push_back(run->rtl ? glm::vec2{end - extra, end} : glm::vec2{end, end + extra});
       }
-      if (x1 > x0) {
-        renderer.drawBox({.center = {(x0 + x1) * 0.5F, y + (textHeight * 0.5F)},
-                          .size = {x1 - x0, textHeight}, .color = field.selectionColor,
-                          .layer = order.layer, .z = order.z, .transform = world, .clip = clip});
+      for (const glm::vec2 span : spans) {
+        const float x0 = left + (span.x * field.size);
+        const float x1 = left + (span.y * field.size);
+        if (x1 > x0) {
+          renderer.drawBox({.center = {(x0 + x1) * 0.5F, y + (textHeight * 0.5F)},
+                            .size = {x1 - x0, textHeight}, .color = field.selectionColor,
+                            .layer = order.layer, .z = order.z, .transform = world, .clip = clip});
+        }
       }
     }
     if (!content.empty()) {

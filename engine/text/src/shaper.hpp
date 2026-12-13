@@ -31,10 +31,19 @@ class Shaper {
   /// Shapes the bytes [offset, offset + length) of `utf8` (the rest is context) and
   /// appends the glyphs, tagged with `font`; clusters are offsets into the whole `utf8`.
   void shapeItem(std::string_view utf8, std::size_t offset, std::size_t length,
-                 std::string_view features, std::uint8_t font, std::vector<ShapedGlyph>& out);
+                 std::string_view features, std::uint8_t font, bool rtl,
+                 std::vector<ShapedGlyph>& out);
 
   /// Whether a code point is a combining mark (it belongs with the character before it).
   [[nodiscard]] static bool isMark(char32_t codepoint);
+
+  /// Bidi embedding levels for one line (the implicit part of the Unicode Bidirectional
+  /// Algorithm, UAX #9: paragraph direction from the first strong character, weak types
+  /// W1-W3 and W7 (marks, European and Arabic digits), neutrals N1/N2, implicit levels
+  /// I1/I2, trailing whitespace L1). No explicit embeddings or isolates (RLE, LRI...); the
+  /// separators of W4-W6 count as neutrals. Even levels are left to right, odd right to
+  /// left. `rtlParagraph` receives the paragraph direction.
+  [[nodiscard]] static std::vector<std::uint8_t> bidiLevels(std::u32string_view text, bool& rtlParagraph);
 
  private:
   hb_font_t* font_{nullptr};

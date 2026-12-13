@@ -4,6 +4,7 @@
 #include <memory>
 #include <tuple>
 
+#include "engine/text/text_editor.hpp"
 #include "engine/text/text_layout.hpp"
 #include "engine/text/utf8.hpp"
 
@@ -263,6 +264,71 @@ TEST_F(FallbackTest, ChangingTheChainReshapes) {
   EXPECT_EQ(font->shape(shin)->glyphs[0].font, 1U);
   font->setFallbacks({});
   EXPECT_EQ(font->shape(shin)->glyphs[0].glyph, 0U);  // .notdef again
+}
+
+// --- Bidi (right-to-left text) ---
+
+// Hebrew words, UTF-8.
+constexpr std::string_view kShalom = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D";  // 4 letters, 8 bytes
+constexpr std::string_view kOlam = "\xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D";
+
+std::vector<std::uint32_t> clustersOf(const engine::ShapedRun& run) {
+  std::vector<std::uint32_t> out;
+  for (const engine::ShapedGlyph& g : run.glyphs) {
+    out.push_back(g.cluster);
+  }
+  return out;
+}
+
+TEST_F(FallbackTest, AHebrewParagraphRunsRightToLeft) {
+  const auto run = font->shape(std::string{kShalom} + " " + std::string{kOlam});
+  EXPECT_TRUE(run->rtl);
+  // Visual order is the reverse of the logical order: the second word comes first.
+  EXPECT_EQ(clustersOf(*run), (std::vector<std::uint32_t>{15, 13, 11, 9, 8, 6, 4, 2, 0}));
+  // The first character's caret is at the right edge, the end caret at the left edge.
+  EXPECT_NEAR(run->caretAt(0), run->width, 1e-4F);
+  EXPECT_NEAR(run->caretAt(17), 0.0F, 1e-4F);
+  // Carets move right to left through the text.
+  for (std::size_t b = 0; b + 1 < run->boundaries.size(); ++b) {
+    EXPECT_GT(run->carets[b], run->carets[b + 1]);
+  }
+  // Clicking near the right edge puts the caret at the start of the text.
+  EXPECT_EQ(run->offsetAt(run->width - 0.01F), 0U);
+  EXPECT_EQ(run->offsetAt(0.01F), 17U);
+}
+
+TEST_F(FallbackTest, AHebrewWordInsideLatinTextIsReversedInPlace) {
+  const std::string text = "ab " + std::string{kShalom} + " cd";  // RTL word at bytes 3..10
+  const auto run = font->shape(text);
+  EXPECT_FALSE(run->rtl);
+  EXPECT_EQ(clustersOf(*run), (std::vector<std::uint32_t>{0, 1, 2, 9, 7, 5, 3, 11, 12, 13}));
+  // The Hebrew word's first letter has its caret at the word's right edge, right where
+  // the space after it starts.
+  EXPECT_NEAR(run->caretAt(3), run->caretAt(11), 1e-4F);
+  // Selecting from "b" into the Hebrew word covers two separate visual pieces.
+  EXPECT_EQ(run->spans(1, 5).size(), 2U);
+}
+
+TEST_F(FallbackTest, LatinInsideAHebrewParagraphAndNumbersKeepTheirOrder) {
+  const std::string text = std::string{kShalom} + " abc 123";
+  const auto run = font->shape(text);
+  EXPECT_TRUE(run->rtl);
+  // Visual: "abc 123 <shalom>": digits after a Latin word join it (rule W7), and the
+  // left-to-right unit sits to the left of the Hebrew word.
+  EXPECT_EQ(clustersOf(*run), (std::vector<std::uint32_t>{9, 10, 11, 12, 13, 14, 15, 8, 6, 4, 2, 0}));
+  // Digits right after Hebrew stay a left-to-right number inside the right-to-left text.
+  const auto number = font->shape(std::string{kShalom} + " 123");
+  EXPECT_EQ(clustersOf(*number), (std::vector<std::uint32_t>{9, 10, 11, 8, 6, 4, 2, 0}));
+}
+
+TEST_F(FallbackTest, WrappingRightToLeftTextUsesPositiveWidths) {
+  const std::string text = std::string{kShalom} + " " + std::string{kOlam};
+  const auto lines = engine::wrapLines(*font, text, 20.0F, 0.0F);
+  ASSERT_EQ(lines.size(), 1U);
+  EXPECT_NEAR(lines[0].width, font->shape(text)->width * 20.0F, 1e-3F);
+  const auto wrapped = engine::wrapLines(*font, text, 20.0F, font->shape(kShalom)->width * 25.0F);
+  ASSERT_EQ(wrapped.size(), 2U);
+  EXPECT_EQ(wrapped[1].start, kShalom.size() + 1);
 }
 
 TEST_F(TextLayoutTest, CaretsFollowTheShapedAdvances) {

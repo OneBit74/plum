@@ -174,6 +174,12 @@ void drawDemo(engine::IRenderer& renderer, engine::FontId font, engine::ImageId 
                      .utf8 = "fallback: \xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xC2\xB7 \xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7 \xC2\xB7 Latin",
                      .position = {220.0F, y + 72.0F}, .size = 22.0F,
                      .color = {0.7F, 0.85F, 1.0F, 1.0F}, .z = 10.0F});
+  // Bidi: a right-to-left paragraph (it starts with Hebrew) with a number and a Latin word
+  // inside; they keep their left-to-right order, placed right to left as units.
+  renderer.drawText({.font = font,
+                     .utf8 = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D 2026 Inter \xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7 :bidi",
+                     .position = {220.0F, y + 104.0F}, .size = 22.0F,
+                     .color = {0.85F, 0.75F, 1.0F, 1.0F}, .z = 10.0F});
 
   // Rotated text: one label spinning around its pen start, and a fan of labels at fixed
   // angles to compare how edges look at different rotations.

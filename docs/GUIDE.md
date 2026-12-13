@@ -521,7 +521,15 @@ frame's draw calls, quads and atlas pages.
   take HarfBuzz feature strings, comma separated: `"tnum"` (tabular digits: numbers that
   change keep their width), `"-liga"`/`"-calt"` (no ligatures / contextual alternates),
   `"ss01"`, `"cv05=2"`; measuring, layout and editing use them too.
-  Not yet: right-to-left caret placement and mixed-direction (bidi) lines.
+- **Right-to-left text (bidi):** each line is ordered for display by the implicit part of
+  the Unicode Bidirectional Algorithm: a line starting with Hebrew or Arabic runs right to
+  left, Latin words and numbers inside it keep their order, and right-to-left words inside
+  left-to-right text are reversed in place. Carets sit on a character's leading edge
+  (right edge in right-to-left runs), clicks pick the nearest caret, and selections across
+  direction changes are drawn as several boxes (`ShapedRun::spans`). Arrow keys move
+  logically (through the text order), as in most editors. Not supported: explicit
+  direction controls (RLE, LRI and friends), a forced paragraph direction, and
+  right-aligning right-to-left paragraphs (text starts at the left like all text).
 - **Fallback fonts:** `fontHandle.setFallbacks({hebrew, arabic})` gives a font a chain of
   fonts for characters it lacks (the handle keeps them loaded; it applies wherever the
   cached font is used, including the scene's default font). Shaping splits each line into

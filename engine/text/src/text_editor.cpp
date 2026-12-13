@@ -233,8 +233,7 @@ std::vector<TextLine> wrapLines(SlugFont& font, std::string_view text, float pix
       offset = next;
       continue;
     }
-    const float advance = (paragraph->caretAt(next - paragraphStart) - paragraph->caretAt(offset - paragraphStart)) *
-                          pixelsPerEm;
+    const float advance = paragraph->advanceAt(offset - paragraphStart) * pixelsPerEm;
     const bool fits = maxWidth <= 0.0F || line.width + advance <= maxWidth || c == ' ';
     if (!fits && offset > line.start) {
       if (haveBreak) {

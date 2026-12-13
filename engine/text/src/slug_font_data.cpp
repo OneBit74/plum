@@ -370,6 +370,7 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
     std::size_t start{};
     std::size_t end{};
     std::uint8_t font{};
+    std::uint8_t level{};  // bidi embedding level: odd = right to left
   };
   constexpr int kNeutral = -1;
   const std::u32string codepoints = decodeUtf8(utf8);
@@ -405,31 +406,61 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
       fontOf[j] = font;
     }
   }
-  std::vector<Item> items;
+  // Bidi: direction runs (right-to-left words, numbers inside them...).
+  bool rtlParagraph = false;
+  const std::vector<std::uint8_t> levels = Shaper::bidiLevels(codepoints, rtlParagraph);
+  std::vector<Item> items;  // logical order, one font and one level each
   std::size_t byte = 0;
   for (std::size_t i = 0; i < codepoints.size(); ++i) {
     const char32_t c = codepoints[i];
     const std::size_t length = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
     const auto font = static_cast<std::uint8_t>(fontOf[i]);
-    if (!items.empty() && items.back().font == font) {
+    if (!items.empty() && items.back().font == font && items.back().level == levels[i]) {
       items.back().end = byte + length;
     } else {
-      items.push_back({byte, byte + length, font});
+      items.push_back({byte, byte + length, font, levels[i]});
     }
     byte += length;
+  }
+  // L2: from the highest level down to the lowest odd one, reverse every sequence of
+  // items at that level or higher; the items are then in visual order (HarfBuzz orders
+  // the glyphs inside a right-to-left item itself).
+  std::uint8_t highest = 0;
+  std::uint8_t lowestOdd = 255;
+  for (const Item& item : items) {
+    highest = std::max(highest, item.level);
+    if ((item.level & 1U) != 0) {
+      lowestOdd = std::min(lowestOdd, item.level);
+    }
+  }
+  for (int level = highest; level >= lowestOdd && level > 0; --level) {
+    for (std::size_t i = 0; i < items.size();) {
+      if (items[i].level < level) {
+        ++i;
+        continue;
+      }
+      std::size_t end = i;
+      while (end < items.size() && items[end].level >= level) {
+        ++end;
+      }
+      std::reverse(items.begin() + static_cast<std::ptrdiff_t>(i), items.begin() + static_cast<std::ptrdiff_t>(end));
+      i = end;
+    }
   }
 
   auto run = std::make_shared<ShapedRun>();
   if (items.empty()) {
-    items.push_back({0, utf8.size(), 0});
+    items.push_back({0, utf8.size(), 0, 0});
   }
   for (const Item& item : items) {
     SlugFont& font = *chainFont(item.font);
-    font.impl_->shaper.shapeItem(utf8, item.start, item.end - item.start, features, item.font, run->glyphs);
+    font.impl_->shaper.shapeItem(utf8, item.start, item.end - item.start, features, item.font,
+                                 (item.level & 1U) != 0, run->glyphs);
   }
   for (const ShapedGlyph& g : run->glyphs) {
     chainFont(g.font)->impl_->buildGlyph(g.glyph);
   }
+  run->rtl = rtlParagraph;
   run->computeCarets(utf8);
   if (impl.runs.size() >= Impl::kMaxCachedRuns) {
     impl.runs.clear();
