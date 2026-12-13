@@ -115,6 +115,21 @@ TEST_F(TextFieldTest, TypedCharactersGetTheirGlyphsBuilt) {
   EXPECT_NE(font->data().findGlyph(enye), nullptr);
 }
 
+TEST_F(TextFieldTest, RightToLeftTextStartsAtTheRightEdge) {
+  font->setFallbacks({std::make_shared<engine::SlugFont>(
+      engine::FontFace{std::filesystem::path{ENGINE_TEST_ASSETS_DIR} / "fonts/NotoSansHebrew-Regular.ttf"})});
+  frame({key(Key::Tab)});
+  type(U"\u05E9\u05DC\u05D5\u05DD");  // shalom
+  frame();
+  const float inner = 120.0F - 16.0F;
+  const float width = font->shape(state().text())->width * 16.0F;
+  EXPECT_NEAR(engine::textFieldLineStart(state(), state().text()), inner - width, 1e-3F);
+  // A click just inside the right edge puts the caret before the first letter (offset 0).
+  frame({}, {100.0F + 8.0F + inner - 1.0F, 110.0F}, /*down=*/true);
+  frame({}, {100.0F + 8.0F + inner - 1.0F, 110.0F}, /*down=*/false);
+  EXPECT_EQ(state().editor.caret(), 0U);
+}
+
 TEST_F(TextFieldTest, EditingKeysWork) {
   frame({key(Key::Tab)});
   type(U"hello world");

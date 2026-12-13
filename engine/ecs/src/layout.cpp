@@ -77,9 +77,25 @@ class Layouter {
     return content;
   }
 
+  /// Whether the last measure saw wrapping text (whose height depends on its width).
+  [[nodiscard]] bool hasWrappingText() const { return hasWrappingText_; }
+
+  /// Prepares a second measure: wrapping text keeps the widths the last arrange gave it.
+  void remeasureWithArrangedWidths() {
+    preferred_.clear();
+    content_.clear();
+    minimum_.clear();
+    maximum_.clear();
+    autoMinimum_.clear();
+    hasWrappingText_ = false;
+  }
+
   // Pass 2, top-down: gives `entity` its final size and places its items inside it.
   void arrange(flecs::entity entity, glm::vec2 size) {
     entity.set<LayoutRect>({size, autoMinimum_[entity.id()]});
+    if (const TextVisual* text = entity.try_get<TextVisual>(); text != nullptr && text->wrap) {
+      assignedWidth_[entity.id()] = size.x;
+    }
     const LayoutContainer* container = entity.try_get<LayoutContainer>();
     if (container == nullptr) {
       return;
@@ -294,8 +310,22 @@ class Layouter {
       if (const auto font = renderer_.font(text->font.id())) {
         // Shaped like drawing; builds the glyphs it needs (measures real glyphs, not .notdef).
         const TextMetrics metrics = measureText(*font, text->text, text->size, text->features);
-        size = glm::max(size, glm::vec2{metrics.width, metrics.height});
-        minimum = glm::max(minimum, glm::vec2{metrics.width, metrics.height});
+        glm::vec2 natural{metrics.width, metrics.height};
+        glm::vec2 smallest = natural;
+        if (text->wrap) {
+          hasWrappingText_ = true;
+          // It can get as narrow as its widest word; with a width from the last arrange
+          // pass, its height is that of the wrapped lines.
+          smallest.x = widestWord(*font, *text);
+          if (const auto hint = assignedWidth_.find(entity.id()); hint != assignedWidth_.end()) {
+            const float width = std::max(hint->second, smallest.x);
+            const auto lines = wrapLines(*font, text->text, text->size, width, text->features);
+            natural = {std::min(width, metrics.width), static_cast<float>(lines.size()) * metrics.lineHeight};
+          }
+          smallest.y = natural.y;
+        }
+        size = glm::max(size, natural);
+        minimum = glm::max(minimum, smallest);
       }
     }
     if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
@@ -329,6 +359,23 @@ class Layouter {
   std::unordered_map<flecs::entity_t, glm::vec2> minimum_;
   std::unordered_map<flecs::entity_t, glm::vec2> maximum_;
   std::unordered_map<flecs::entity_t, glm::vec2> autoMinimum_;
+  std::unordered_map<flecs::entity_t, float> assignedWidth_;  // wrapping text, from arrange
+  bool hasWrappingText_{false};
+
+  // The widest space-separated word of the text (what wrapping cannot break up).
+  static float widestWord(SlugFont& font, const TextVisual& text) {
+    float widest = 0.0F;
+    std::string_view rest = text.text;
+    while (!rest.empty()) {
+      const std::size_t end = rest.find_first_of(" \n");
+      const std::string_view word = rest.substr(0, end);
+      if (!word.empty()) {
+        widest = std::max(widest, font.shape(word, text.features)->width * text.size);
+      }
+      rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
+    }
+    return widest;
+  }
 };
 
 }  // namespace
@@ -342,18 +389,27 @@ void registerLayoutComponents(flecs::world& world) {
 void updateLayout(flecs::entity root, glm::vec2 available, const IRenderer& renderer) {
   ENGINE_ZONE_SCOPED;
   Layouter layouter(renderer);
-  glm::vec2 size = layouter.measure(root);
-  if (const LayoutItem* item = root.try_get<LayoutItem>()) {
-    if (item->width.kind == SizeRule::Kind::Grow) {
-      size.x = available.x;
+  const auto pass = [&] {
+    glm::vec2 size = layouter.measure(root);
+    if (const LayoutItem* item = root.try_get<LayoutItem>()) {
+      if (item->width.kind == SizeRule::Kind::Grow) {
+        size.x = available.x;
+      }
+      if (item->height.kind == SizeRule::Kind::Grow) {
+        size.y = available.y;
+      }
+    } else {
+      size = available;
     }
-    if (item->height.kind == SizeRule::Kind::Grow) {
-      size.y = available.y;
-    }
-  } else {
-    size = available;
+    layouter.arrange(root, size);
+  };
+  pass();
+  // Wrapping text: its height follows the width the first pass gave it, so measure and
+  // arrange once more with those widths.
+  if (layouter.hasWrappingText()) {
+    layouter.remeasureWithArrangedWidths();
+    pass();
   }
-  layouter.arrange(root, size);
 }
 
 }  // namespace engine

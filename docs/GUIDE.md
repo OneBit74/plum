@@ -219,7 +219,7 @@ Kinds: **data** (you set fields), **tag** (no data, presence matters), **written
 |---|---|
 | `BoxVisual{size, color, pivot}` | A filled rectangle. `pivot` is the point of the box on the entity's origin: (0,0) top-left, (0.5,0.5) center (default). |
 | `ImageVisual{path, image, size, tint, pivot, uv}` | An image. Give `path` (loaded through the image cache when the component is set) or `image` (an `ImageHandle`). Zero `size` = the image's pixel size. `uv` selects a part of the image. Holds the image alive. |
-| `TextVisual{fontPath, font, text, size, color}` | Text. The pen starts on the baseline at the origin (laid out: at the top-left, first baseline below it). Font: `fontPath` (loaded through the font cache when the component is set), else `font` (a `FontHandle`), else the default font from `registerFontAssets`. Holds the font alive. |
+| `TextVisual{fontPath, font, text, size, color, features, align, wrap}` | Text. The pen starts on the baseline at the origin (laid out: at the top-left, first baseline below it). Font: `fontPath` (loaded through the font cache when the component is set), else `font` (a `FontHandle`), else the default font from `registerFontAssets`. Holds the font alive. `align` (`TextAlign`: `Start`, `Left`, `Center`, `Right`, `End`; Start/End follow the paragraph direction, so right-to-left text aligns right by default) places each line inside the `LayoutRect`, or around the pen when not laid out. `wrap` (laid out only) breaks lines to the rect width; layout then gives the text the height of its lines (a second measure/arrange pass) and lets it narrow to its widest word. |
 
 One entity may have a box, an image and text at once; they draw in that order.
 
@@ -242,7 +242,8 @@ its minimum. Growing stops at `maxSize` and the rest goes to the other growing i
 Automatic minimums: text and images keep their size (labels never squash), text fields go
 down to one em plus padding (their text scrolls), containers need their items' minimums
 plus gaps and padding (only padding along an axis they scroll), boxes 0, and `fixed`
-sizes do not shrink unless you give them a `minSize`. Shrinking propagates: a narrowed
+sizes do not shrink unless you give them a `minSize`; wrapping text (`TextVisual::wrap`)
+narrows down to its widest word and grows in height instead. Shrinking propagates: a narrowed
 container lays its own items out in the smaller space. Positions are rounded to whole
 (physical) pixels. `updateLayout(root, available, renderer)` needs a `LayoutContainer`
 on `root`; without a `LayoutItem` the root is exactly `available`.
@@ -283,7 +284,7 @@ A focused `Interactive` entity without `AcceptsText` is clicked by Enter or Spac
 
 | Component | Effect |
 |---|---|
-| `TextField{fontPath, font, size, placeholder, multiline, rows, padding, colors…}` | An editable field. Must be laid out (`LayoutItem`); give it a `BoxVisual` for a background. Font as in `TextVisual`. Fit size: placeholder width (multi-line: at most 12 em, and the placeholder wraps) by `rows` lines. Multi-line fields whose text is taller than the field show a scrollbar in the right padding (drag the thumb, press beside it to page) and scroll with the wheel; they follow the caret after edits and caret moves only, so scrolling away sticks. `textFieldScrollbarThumb` / `textFieldCanScroll` expose the bar. Adds `Interactive`, `Focusable`, `AcceptsText` automatically. Read the text with `get<TextField>().text()`; set it with `ensure<TextField>().editor.setText(...)`. The fields after `caretColor` are internal state. |
+| `TextField{fontPath, font, size, placeholder, multiline, rows, padding, colors…, features, align}` | An editable field. `align` places each line like `TextVisual::align` (right-to-left text starts at the right edge; lines wider than the field start at the left and scroll). Must be laid out (`LayoutItem`); give it a `BoxVisual` for a background. Font as in `TextVisual`. Fit size: placeholder width (multi-line: at most 12 em, and the placeholder wraps) by `rows` lines. Multi-line fields whose text is taller than the field show a scrollbar in the right padding (drag the thumb, press beside it to page) and scroll with the wheel; they follow the caret after edits and caret moves only, so scrolling away sticks. `textFieldScrollbarThumb` / `textFieldCanScroll` expose the bar. Adds `Interactive`, `Focusable`, `AcceptsText` automatically. Read the text with `get<TextField>().text()`; set it with `ensure<TextField>().editor.setText(...)`. The fields after `caretColor` are internal state. |
 
 Keys: arrows (Ctrl: words, Shift: select), Home/End (multi-line: visual line, Ctrl: whole
 text), Up/Down (multi-line), Backspace/Delete (Ctrl: words), Ctrl+A/C/X/V, Escape (clear

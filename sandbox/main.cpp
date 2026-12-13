@@ -470,6 +470,12 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   });
 
   status.child_of(panel).set<engine::Transform2D>({}).set<engine::DrawOrder>({.layer = kLayer});
+  // A wrapping paragraph: its lines follow the panel's width (drag the grip to see it
+  // reflow), and layout gives it the height of its lines.
+  node(panel).set<LayoutItem>({}).set<TextVisual>(
+      {.text = "This paragraph wraps to the panel's width and reflows when you resize the "
+               "panel with the grip at its bottom right corner.",
+       .size = 14.0F, .color = dim, .wrap = true});
 
   // Slider: a knob dragged along a track (horizontal only, limited to the track). The knob
   // is not a LayoutItem, so layout leaves its position to the drag.

@@ -71,6 +71,27 @@ struct ImageVisual {
 /// The font: `fontPath` (loaded through the IFontCache registered with
 /// registerFontAssets() whenever the component is set), else `font` given directly, else
 /// the world's default font. The component holds a share of the font.
+/// Horizontal text alignment. Start and End follow the paragraph's direction: Start is the
+/// left edge for left-to-right text and the right edge for right-to-left text.
+enum class TextAlign : std::uint8_t { Start, Left, Center, Right, End };
+
+/// Where a line of `lineWidth` starts inside `boxWidth` (pixels) for `align`.
+[[nodiscard]] inline float alignedLineStart(TextAlign align, bool rtl, float boxWidth, float lineWidth) {
+  switch (align) {
+    case TextAlign::Start:
+      return rtl ? boxWidth - lineWidth : 0.0F;
+    case TextAlign::End:
+      return rtl ? 0.0F : boxWidth - lineWidth;
+    case TextAlign::Left:
+      return 0.0F;
+    case TextAlign::Center:
+      return (boxWidth - lineWidth) * 0.5F;
+    case TextAlign::Right:
+      return boxWidth - lineWidth;
+  }
+  return 0.0F;
+}
+
 struct TextVisual {
   std::string fontPath{};
   FontHandle font{};
@@ -78,6 +99,12 @@ struct TextVisual {
   float size{16.0F};     // pixels per em
   glm::vec4 color{1.0F};  // straight alpha
   std::string features{};  // OpenType features, e.g. "tnum" (see Text::features)
+  /// Laid out (LayoutRect): each line aligned inside the rect; otherwise around the pen
+  /// (Center centers on it, Right/End-in-LTR end at it).
+  TextAlign align{TextAlign::Start};
+  /// Laid out only: break lines to fit the rect's width (at spaces; overlong words split).
+  /// Layout then sizes the text by its wrapped height; its minimum width is its widest word.
+  bool wrap{false};
 };
 
 /// Tag: the entity and its whole subtree are not drawn.

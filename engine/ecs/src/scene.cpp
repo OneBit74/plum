@@ -99,9 +99,11 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
         wrapLines(*slugFont, field.placeholder, field.size, field.multiline ? field.wrapWidth : 0.0F,
                   field.features);
     for (std::size_t i = 0; i < hint.size(); ++i) {
-      renderer.drawText({.font = field.font.id(),
-                         .utf8 = std::string_view{field.placeholder}.substr(hint[i].start, hint[i].end - hint[i].start),
-                         .position = {left, top + ascent + (static_cast<float>(i) * lineHeight)},
+      const std::string_view hintLine =
+          std::string_view{field.placeholder}.substr(hint[i].start, hint[i].end - hint[i].start);
+      renderer.drawText({.font = field.font.id(), .utf8 = hintLine,
+                         .position = {left + textFieldLineStart(field, hintLine),
+                                      top + ascent + (static_cast<float>(i) * lineHeight)},
                          .size = field.size, .color = field.placeholderColor, .layer = order.layer,
                          .z = order.z, .transform = world, .clip = clip, .features = field.features});
     }
@@ -122,6 +124,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
       continue;  // scrolled out of view
     }
     const std::string_view content = text.substr(line.start, line.end - line.start);
+    const float lineLeft = left + textFieldLineStart(field, content);
     if (focused && field.editor.hasSelection() && selStart <= line.end && selEnd >= line.start &&
         !(selEnd == line.start && i > 0)) {
       const std::size_t from = std::max(selStart, line.start) - line.start;
@@ -136,8 +139,8 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
         spans.push_back(run->rtl ? glm::vec2{end - extra, end} : glm::vec2{end, end + extra});
       }
       for (const glm::vec2 span : spans) {
-        const float x0 = left + (span.x * field.size);
-        const float x1 = left + (span.y * field.size);
+        const float x0 = lineLeft + (span.x * field.size);
+        const float x1 = lineLeft + (span.y * field.size);
         if (x1 > x0) {
           renderer.drawBox({.center = {(x0 + x1) * 0.5F, y + (textHeight * 0.5F)},
                             .size = {x1 - x0, textHeight}, .color = field.selectionColor,
@@ -146,7 +149,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
       }
     }
     if (!content.empty()) {
-      renderer.drawText({.font = field.font.id(), .utf8 = content, .position = {left, y + ascent},
+      renderer.drawText({.font = field.font.id(), .utf8 = content, .position = {lineLeft, y + ascent},
                          .size = field.size, .color = field.color, .layer = order.layer,
                          .z = order.z, .transform = world, .clip = clip, .features = field.features});
     }
@@ -156,12 +159,49 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
     const std::size_t index = lineOf(field.lines, caret);
     const TextLine& line = field.lines[index];
     const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;
-    const float x = std::round((left + caretX(*slugFont, text.substr(line.start, line.end - line.start),
-                                              field.size, caret - line.start, field.features)) * scale) / scale;
+    const std::string_view caretLine = text.substr(line.start, line.end - line.start);
+    const float x = std::round((left + textFieldLineStart(field, caretLine) +
+                                caretX(*slugFont, caretLine, field.size, caret - line.start, field.features)) *
+                               scale) / scale;
     const float y = top + (static_cast<float>(index) * lineHeight);
     renderer.drawBox({.center = {x + 0.75F, y + (textHeight * 0.5F)}, .size = {1.5F, textHeight},
                       .color = field.caretColor, .layer = order.layer, .z = order.z,
                       .transform = world, .clip = clip});
+  }
+}
+
+// Line by line: wrapped to the rect when asked, each line aligned in the rect (or around
+// the pen when not laid out). Laid-out text starts at the first baseline below the top.
+void submitTextVisual(const TextVisual& text, const LayoutRect* rect, const glm::mat3& world,
+                      const DrawOrder& order, const std::optional<ClipRect>& clip, IRenderer& renderer) {
+  const auto font = renderer.font(text.font.id());
+  if (font == nullptr) {
+    // No font data to wrap or align with: hand the text over as it is (the renderer
+    // decides what to do with an unknown font).
+    renderer.drawText({.font = text.font.id(), .utf8 = text.text, .position = {0.0F, 0.0F},
+                       .size = text.size, .color = text.color, .layer = order.layer, .z = order.z,
+                       .transform = world, .clip = clip, .features = text.features});
+    return;
+  }
+  const FontMetrics& m = font->metrics();
+  const float lineHeight = (m.ascender - m.descender + m.lineGap) * text.size;
+  const float boxWidth = rect != nullptr ? rect->size.x : 0.0F;
+  const float top = rect != nullptr ? m.ascender * text.size : 0.0F;
+  const std::vector<TextLine> lines =
+      wrapLines(*font, text.text, text.size, text.wrap && rect != nullptr ? boxWidth : 0.0F, text.features);
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    std::string_view line = std::string_view{text.text}.substr(lines[i].start, lines[i].end - lines[i].start);
+    // Spaces a wrap broke after do not count for alignment.
+    std::string_view visible = line;
+    while (!visible.empty() && visible.back() == ' ') {
+      visible.remove_suffix(1);
+    }
+    const auto run = font->shape(visible, text.features);
+    const float x = alignedLineStart(text.align, run->rtl, boxWidth, run->width * text.size);
+    renderer.drawText({.font = text.font.id(), .utf8 = line,
+                       .position = {x, top + (static_cast<float>(i) * lineHeight)}, .size = text.size,
+                       .color = text.color, .layer = order.layer, .z = order.z, .transform = world,
+                       .clip = clip, .features = text.features});
   }
 }
 
@@ -190,15 +230,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
                         .z = order.z, .transform = world, .clip = clip});
   }
   if (const TextVisual* text = entity.try_get<TextVisual>()) {
-    glm::vec2 pen{0.0F};
-    if (rect != nullptr) {
-      if (const auto font = renderer.font(text->font.id())) {
-        pen.y = font->metrics().ascender * text->size;  // first baseline below the top
-      }
-    }
-    renderer.drawText({.font = text->font.id(), .utf8 = text->text, .position = pen,
-                       .size = text->size, .color = text->color, .layer = order.layer,
-                       .z = order.z, .transform = world, .clip = clip, .features = text->features});
+    submitTextVisual(*text, rect, world, order, clip, renderer);
   }
   if (const TextField* field = entity.try_get<TextField>(); field != nullptr && rect != nullptr) {
     submitTextField(entity, *field, *rect, world, order, clip, renderer);

@@ -10,6 +10,7 @@
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/text/utf8.hpp"
+#include "engine/text/text_editor.hpp"
 #include "engine/text/text_layout.hpp"
 #include "mocks.hpp"
 
@@ -235,6 +236,87 @@ TEST_F(LayoutTest, LaidOutVisualsFillTheirRectFromTheTopLeft) {
   const glm::vec2 corner{box.transform * glm::vec3{box.center - (box.size * 0.5F), 1.0F}};
   EXPECT_EQ(corner, glm::vec2(10, 10));
   EXPECT_FLOAT_EQ(text.position.y, font->metrics().ascender * 20.0F);  // first baseline
+}
+
+// --- Text alignment and wrapping ---
+
+TEST_F(LayoutTest, WrappingTextTakesTheHeightOfItsLinesAndPushesTheContainer) {
+  const flecs::entity column = container({}, {.direction = LayoutDirection::Column,
+                                              .align = engine::LayoutAlign::Stretch});
+  column.set<LayoutItem>({SizeRule::fixed(120), SizeRule::fit()});
+  const flecs::entity label = item(column, {}).set<engine::TextVisual>(
+      {.text = "Hello Cancel Hello Cancel Hello", .size = 20, .wrap = true});
+  const flecs::entity below = fixed(column, 50, 10);
+  layout(column, {800, 600});
+  const float lineHeight = engine::measureText(*font, "Hello", 20).lineHeight;
+  const auto lines = engine::wrapLines(*font, "Hello Cancel Hello Cancel Hello", 20, 120);
+  ASSERT_GT(lines.size(), 1U);
+  EXPECT_FLOAT_EQ(size(label).x, 120.0F);
+  EXPECT_FLOAT_EQ(size(label).y, static_cast<float>(lines.size()) * lineHeight);
+  EXPECT_NEAR(position(below).y, size(label).y, 0.5F);  // moved down by the second pass (whole pixels)
+  EXPECT_FLOAT_EQ(size(column).y, size(label).y + 10.0F);
+  // It can shrink to its widest word, not further.
+  EXPECT_FLOAT_EQ(label.get<engine::LayoutRect>().contentMin.x,
+                  engine::measureText(*font, "Cancel", 20).width);
+}
+
+TEST_F(LayoutTest, WrappingTextInAWideRowStaysOnOneLine) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
+  const flecs::entity label = item(row, {}).set<engine::TextVisual>({.text = "Hello Cancel", .size = 20, .wrap = true});
+  layout(row, {800, 600});
+  const engine::TextMetrics m = engine::measureText(*font, "Hello Cancel", 20);
+  EXPECT_FLOAT_EQ(size(label).x, m.width);
+  EXPECT_FLOAT_EQ(size(label).y, m.height);
+}
+
+TEST_F(LayoutTest, AlignedTextIsPlacedInsideItsRect) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
+  const flecs::entity centered = item(row, {SizeRule::fixed(200), SizeRule::fit()})
+      .set<engine::TextVisual>({.text = "OK", .size = 20, .align = engine::TextAlign::Center});
+  std::vector<engine::Text> texts;
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const engine::Text& t) { texts.push_back(t); });
+  layout(row, {800, 600});
+  engine::renderScene(row, renderer);
+  ASSERT_EQ(texts.size(), 1U);
+  const float width = engine::measureText(*font, "OK", 20).width;
+  EXPECT_FLOAT_EQ(texts[0].position.x, (200.0F - width) * 0.5F);
+
+  texts.clear();
+  centered.ensure<engine::TextVisual>().align = engine::TextAlign::End;
+  engine::renderScene(row, renderer);
+  EXPECT_FLOAT_EQ(texts[0].position.x, 200.0F - width);
+}
+
+TEST_F(LayoutTest, WrappedLinesAreDrawnOneBelowTheOther) {
+  const flecs::entity column = container({}, {.direction = LayoutDirection::Column,
+                                              .align = engine::LayoutAlign::Stretch});
+  column.set<LayoutItem>({SizeRule::fixed(120), SizeRule::fit()});
+  item(column, {}).set<engine::TextVisual>(
+      {.text = "Hello Cancel Hello", .size = 20, .align = engine::TextAlign::Right, .wrap = true});
+  std::vector<engine::Text> texts;
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const engine::Text& t) { texts.push_back(t); });
+  layout(column, {800, 600});
+  engine::renderScene(column, renderer);
+  ASSERT_GE(texts.size(), 2U);
+  const float lineHeight = engine::measureText(*font, "Hello", 20).lineHeight;
+  EXPECT_FLOAT_EQ(texts[1].position.y - texts[0].position.y, lineHeight);
+  // Right aligned, trailing spaces not counted: each line ends at the right edge.
+  const std::string_view first = texts[0].utf8;
+  EXPECT_NEAR(texts[0].position.x + engine::measureText(*font, first.substr(0, first.find_last_not_of(' ') + 1), 20).width,
+              120.0F, 1e-3F);
+}
+
+TEST_F(LayoutTest, StartAlignsRightToLeftTextRight) {
+  font->setFallbacks({std::make_shared<engine::SlugFont>(engine::FontFace{kFonts / "NotoSansHebrew-Regular.ttf"})});
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
+  item(row, {SizeRule::fixed(200), SizeRule::fit()}).set<engine::TextVisual>(
+      {.text = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D", .size = 20});  // shalom; align Start
+  std::vector<engine::Text> texts;
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const engine::Text& t) { texts.push_back(t); });
+  layout(row, {800, 600});
+  engine::renderScene(row, renderer);
+  ASSERT_EQ(texts.size(), 1U);
+  EXPECT_NEAR(texts[0].position.x + (font->shape(texts[0].utf8)->width * 20.0F), 200.0F, 1e-3F);
 }
 
 TEST_F(LayoutTest, LaidOutInteractiveItemsAreHitOnTheirRect) {

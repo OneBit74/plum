@@ -8,6 +8,7 @@
 #include <glm/glm.hpp>
 
 #include "engine/assets/font_cache.hpp"
+#include "engine/ecs/components.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/platform/clipboard.hpp"
 #include "engine/platform/window.hpp"
@@ -47,6 +48,9 @@ struct TextField {
   glm::vec4 caretColor{1.0F, 1.0F, 1.0F, 1.0F};
   glm::vec4 scrollbarColor{1.0F, 1.0F, 1.0F, 0.35F};  // multi-line fields
   std::string features{};  // OpenType features for text and placeholder (see Text::features)
+  /// Line alignment inside the field (Start: right for right-to-left lines). Lines wider
+  /// than the field start at the left and scroll.
+  TextAlign align{TextAlign::Start};
 
   // Editing and view state, maintained by the text field system.
   TextEditor editor{};
@@ -87,6 +91,10 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
 [[nodiscard]] glm::vec4 textFieldScrollbarThumb(const TextField& field, glm::vec2 rectSize);
 /// Whether a multi-line field can scroll its text by `dy` (> 0: down) from where it is.
 [[nodiscard]] bool textFieldCanScroll(const TextField& field, float dy);
+
+/// Where a visual line of the field starts, in pixels from the left of the text area (its
+/// alignment; 0 for lines wider than the field). Needs the field's font (after an update).
+[[nodiscard]] float textFieldLineStart(const TextField& field, std::string_view line);
 
 /// Distance between baselines of a field's lines, in pixels.
 [[nodiscard]] float textFieldLineHeight(const TextField& field, const SlugFontData& font);

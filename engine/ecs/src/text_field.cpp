@@ -43,14 +43,18 @@ std::string_view lineText(const TextField& field, const TextLine& line) {
   return std::string_view{field.text()}.substr(line.start, line.end - line.start);
 }
 
-// Caret x within its visual line.
+// Caret x within the text area (its visual line's alignment included).
 float caretXInLine(const TextField& field, const std::vector<TextLine>& lines, std::size_t offset) {
   const TextLine& line = lines[lineOf(lines, offset)];
-  return caretX(*field.fontData, lineText(field, line), field.size, offset - line.start, field.features);
+  const std::string_view text = lineText(field, line);
+  return textFieldLineStart(field, text) +
+         caretX(*field.fontData, text, field.size, offset - line.start, field.features);
 }
 
 std::size_t offsetInLine(const TextField& field, const TextLine& line, float x) {
-  return line.start + offsetAtX(*field.fontData, lineText(field, line), field.size, x, field.features);
+  const std::string_view text = lineText(field, line);
+  return line.start + offsetAtX(*field.fontData, text, field.size, x - textFieldLineStart(field, text),
+                                field.features);
 }
 
 // End of a visual line for End: before the space a soft wrap broke after, so the caret
@@ -209,6 +213,21 @@ bool textFieldCanScroll(const TextField& field, float dy) {
     return false;
   }
   return dy > 0.0F ? field.scroll.y < field.scrollRange : (dy < 0.0F && field.scroll.y > 0.0F);
+}
+
+float textFieldLineStart(const TextField& field, std::string_view line) {
+  if (field.fontData == nullptr) {
+    return 0.0F;
+  }
+  while (!line.empty() && line.back() == ' ') {
+    line.remove_suffix(1);  // spaces a wrap broke after do not count for alignment
+  }
+  const auto run = field.fontData->shape(line, field.features);
+  const float width = run->width * field.size;
+  if (width > field.wrapWidth) {
+    return 0.0F;
+  }
+  return alignedLineStart(field.align, run->rtl, field.wrapWidth, width);
 }
 
 float textFieldLineHeight(const TextField& field, const SlugFontData& font) {
