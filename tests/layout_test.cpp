@@ -365,6 +365,26 @@ TEST_F(LayoutTest, ShrinkingStopsAtTheMinimumAndTheOthersGiveMore) {
   EXPECT_FLOAT_EQ(size(b).x, 80.0F);
 }
 
+TEST_F(LayoutTest, FixedSizesGrowWhenTheirContentNeedsMore) {
+  // A 100 px wide row whose label needs more: the row widens to the label (the content
+  // minimum), as a CSS box with min-width: auto would. Later, shorter text: back to 100.
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .padding = {5, 0, 5, 0}});
+  row.set<LayoutItem>({SizeRule::fixed(100), SizeRule::fit()});
+  const flecs::entity label = item(row, {}).set<engine::TextVisual>({.text = "Hello Cancel Hello", .size = 20});
+  layout(row, {800, 600});
+  const float text = engine::measureText(*font, "Hello Cancel Hello", 20).width;
+  ASSERT_GT(text + 10.0F, 100.0F);
+  EXPECT_FLOAT_EQ(size(row).x, text + 10.0F);
+  label.ensure<engine::TextVisual>().text = "OK";
+  layout(row, {800, 600});
+  EXPECT_FLOAT_EQ(size(row).x, 100.0F);
+  // With an explicit minimum the fixed size is kept (the content overflows).
+  row.set<LayoutItem>({.width = SizeRule::fixed(100), .height = SizeRule::fit(), .minSize = {50, -1}});
+  label.ensure<engine::TextVisual>().text = "Hello Cancel Hello";
+  layout(row, {800, 600});
+  EXPECT_FLOAT_EQ(size(row).x, 100.0F);
+}
+
 TEST_F(LayoutTest, ShrinkZeroKeepsTheSize) {
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
   row.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fixed(50)});

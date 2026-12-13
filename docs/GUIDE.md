@@ -249,8 +249,11 @@ more); across the direction, an item wider than the container is narrowed to it,
 its minimum. Growing stops at `maxSize` and the rest goes to the other growing items.
 Automatic minimums: text and images keep their size (labels never squash), text fields go
 down to one em plus padding (their text scrolls), containers need their items' minimums
-plus gaps and padding (only padding along an axis they scroll), boxes 0, and `fixed`
-sizes do not shrink unless you give them a `minSize`; wrapping text (`TextVisual::wrap`)
+plus gaps and padding (only padding along an axis they scroll), boxes 0. A `fixed` size
+does not shrink, and grows to that automatic minimum when its content needs more (like
+CSS's `min-width: auto`: a 320 px panel whose button label gets longer widens instead of
+letting the button overflow); give it a `minSize` to keep it fixed (the content then
+overflows) or to let it shrink; wrapping text (`TextVisual::wrap`)
 narrows down to its widest word and grows in height instead. Shrinking propagates: a narrowed
 container lays its own items out in the smaller space. Positions are rounded to whole
 (physical) pixels. `updateLayout(root, available, renderer)` needs a `LayoutContainer`

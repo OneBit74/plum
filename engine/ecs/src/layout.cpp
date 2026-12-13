@@ -61,7 +61,10 @@ class Layouter {
         if (rule.kind == SizeRule::Kind::Fixed) {
           content[axis] = rule.value;
           if (item->minSize[axis] < 0.0F) {
-            minimum[axis] = rule.value;  // fixed sizes do not shrink (unless given a minimum)
+            // Fixed sizes do not shrink, and grow to what the content needs when it needs
+            // more (like CSS's automatic minimum); an explicit minSize decides instead.
+            minimum[axis] = std::max(rule.value, minimum[axis]);
+            content[axis] = minimum[axis];
           }
         }
       }
