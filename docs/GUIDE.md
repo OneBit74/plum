@@ -78,12 +78,19 @@ with their stack (`sandbox/web/pre.js`).
 
 `tools/web-smoke-test.sh [screenshot.png]` loads the last web build in headless Chromium
 (software WebGL2) and fails unless bgfx starts without uncaught errors.
+`nix develop .#web --command tools/web-interaction-test.sh [screenshot.png]` drives the
+sandbox in real time over Chromium's DevTools protocol (`tools/web-interaction-test.mjs`):
+a click, a click shorter than a frame, typing and Enter in a text field, reordering list
+rows by drag and drop, and dragging the panel. It finds the controls through the
+`sandbox: anchor ...` lines the sandbox logs after its first frame and checks the
+`sandbox: ...` lines its event handlers log, so it does not depend on pixel positions.
 
 ### Continuous integration
 
 `.github/workflows/ci.yml` runs on pushes to `main`, on pull requests and on demand
 (Markdown-only changes are skipped): `nix build` (builds and runs the non-GPU tests), then
-the web build and the browser smoke test, whose screenshot is uploaded as an artifact. GPU
+the web build, the browser smoke test and the browser interaction test (screenshots are
+uploaded as an artifact). GPU
 tests need a GPU and are run locally. The repository is private, so runs use the account's
 Actions minutes; caches (nix store, Emscripten libraries, ccache) keep runs short.
 

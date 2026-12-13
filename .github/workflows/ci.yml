@@ -98,10 +98,16 @@ jobs:
       - name: Browser smoke test
         run: nix develop .#web --command tools/web-smoke-test.sh "$RUNNER_TEMP/web-smoke-test.png"
 
-      - name: Upload the screenshot
+      # Clicks (incl. one shorter than a frame), typing, drag and drop, panel drag.
+      - name: Browser interaction test
+        run: nix develop .#web --command tools/web-interaction-test.sh "$RUNNER_TEMP/web-interaction-test.png"
+
+      - name: Upload the screenshots
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: web-smoke-test
-          path: ${{ runner.temp }}/web-smoke-test.png
+          name: web-screenshots
+          path: |
+            ${{ runner.temp }}/web-smoke-test.png
+            ${{ runner.temp }}/web-interaction-test.png
           if-no-files-found: ignore

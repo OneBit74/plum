@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Interaction test of the web sandbox: serves the last web build, starts headless
+# Chromium (software WebGL2) with remote debugging, and runs
+# tools/web-interaction-test.mjs (clicks, a sub-frame tap, typing, drag and drop, panel
+# drag). Needs node (the web dev shell has it). Used by CI; works locally after a web build.
+#
+#   nix develop .#web --command tools/web-interaction-test.sh [screenshot.png]
+set -euo pipefail
+
+cd "$(dirname "$0")/.."
+screenshot="$(realpath -m "${1:-build/web/interaction-test.png}")"
+site=build/web/sandbox
+[[ -f "$site/sandbox.html" ]] || { echo "no web build in $site" >&2; exit 1; }
+
+port=$((20000 + RANDOM % 20000))
+devtools=$((port + 1))
+python3 -m http.server "$port" --bind 127.0.0.1 --directory "$site" >/dev/null 2>&1 &
+server=$!
+profile="$(mktemp -d)"
+browser=""
+cleanup() {
+  [[ -n "$browser" ]] && kill "$browser" 2>/dev/null
+  kill "$server" 2>/dev/null
+  wait 2>/dev/null || true
+  rm -rf "$profile"
+}
+trap cleanup EXIT
+
+nix shell --inputs-from . nixpkgs#chromium --command chromium --headless=new --no-sandbox \
+  --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist \
+  --window-size=1280,720 --user-data-dir="$profile" --remote-debugging-port="$devtools" \
+  about:blank >/dev/null 2>&1 &
+browser=$!
+
+timeout 300 node tools/web-interaction-test.mjs "$devtools" "http://127.0.0.1:$port/sandbox.html" "$screenshot"

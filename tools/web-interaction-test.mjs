@@ -1,0 +1,189 @@
+// Drives the web sandbox in headless Chromium in real time over the DevTools protocol and
+// checks what the engine reports on the console ("sandbox: ..." lines, see
+// sandbox/main.cpp): clicks (including one shorter than a frame), typing into a text
+// field, reordering list rows by drag and drop, and dragging the layout panel. Fails on
+// uncaught page errors. Synthetic DOM events with --virtual-time-budget do not work for
+// this: the page renders no frames between them, so frame-polled input never sees them.
+//
+//   node tools/web-interaction-test.mjs <devtools-port> <page-url> <screenshot.png>
+// (tools/web-interaction-test.sh starts the server and Chromium.)
+import fs from 'node:fs';
+
+const [port, url, screenshot] = process.argv.slice(2);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+let targets = null;
+for (let i = 0; i < 100 && !targets; ++i) {
+  try {
+    targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
+  } catch {
+    await sleep(200);
+  }
+}
+const page = targets?.find((t) => t.type === 'page');
+if (!page) {
+  console.error('FAIL: no browser page to drive');
+  process.exit(1);
+}
+const ws = new WebSocket(page.webSocketDebuggerUrl);
+await new Promise((resolve, reject) => {
+  ws.addEventListener('open', resolve);
+  ws.addEventListener('error', reject);
+});
+
+const lines = [];
+const errors = [];
+let nextId = 0;
+const pending = new Map();
+ws.addEventListener('message', (message) => {
+  const msg = JSON.parse(message.data);
+  if (msg.id && pending.has(msg.id)) {
+    pending.get(msg.id)(msg);
+    pending.delete(msg.id);
+  } else if (msg.method === 'Runtime.consoleAPICalled') {
+    const text = msg.params.args.map((a) => a.value ?? a.description ?? '').join(' ');
+    lines.push(text);
+    console.log(`console: ${text}`);
+    if (/uncaught|RuntimeError|Aborted/i.test(text)) {
+      errors.push(text);
+    }
+  } else if (msg.method === 'Runtime.exceptionThrown') {
+    const d = msg.params.exceptionDetails;
+    errors.push(d.exception?.description ?? d.text);
+    console.log(`exception: ${errors.at(-1)}`);
+  }
+});
+const send = (method, params = {}) =>
+  new Promise((resolve) => {
+    const id = ++nextId;
+    pending.set(id, resolve);
+    ws.send(JSON.stringify({ id, method, params }));
+  });
+
+// Waits until a console line matches; returns the match.
+async function expectLine(pattern, what, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    for (const line of lines) {
+      const match = line.match(pattern);
+      if (match) {
+        lines.splice(lines.indexOf(line), 1);
+        return match;
+      }
+    }
+    if (errors.length > 0 || Date.now() > deadline) {
+      throw new Error(`${what}: no console line matching ${pattern}`);
+    }
+    await sleep(50);
+  }
+}
+
+// Input. Frames are ~16 ms; the pauses let the engine see each step.
+let buttons = 0;
+const mouse = (type, x, y) =>
+  send('Input.dispatchMouseEvent', {
+    type, x, y, buttons, clickCount: 1,
+    button: type === 'mouseMoved' && buttons === 0 ? 'none' : 'left',
+  });
+async function move(x, y) { await mouse('mouseMoved', x, y); await sleep(60); }
+async function down(x, y) { buttons = 1; await mouse('mousePressed', x, y); await sleep(60); }
+async function up(x, y) { buttons = 0; await mouse('mouseReleased', x, y); await sleep(60); }
+async function click(x, y) { await move(x, y); await down(x, y); await up(x, y); }
+async function drag(from, to, steps = 6) {
+  await move(from[0], from[1]);
+  await down(from[0], from[1]);
+  for (let i = 1; i <= steps; ++i) {
+    await move(from[0] + ((to[0] - from[0]) * i) / steps, from[1] + ((to[1] - from[1]) * i) / steps);
+  }
+  await up(to[0], to[1]);
+}
+// Press and release back to back, before a frame can run in between.
+async function tap(x, y) {
+  buttons = 1;
+  mouse('mousePressed', x, y);
+  buttons = 0;
+  await mouse('mouseReleased', x, y);
+  await sleep(100);
+}
+async function key(keyName, code, vk, text) {
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: keyName, code, text, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: keyName, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
+  await sleep(40);
+}
+async function type(text) {
+  for (const ch of text) {
+    await key(ch, `Key${ch.toUpperCase()}`, ch.toUpperCase().charCodeAt(0), ch);
+  }
+}
+
+const results = [];
+async function step(name, body) {
+  try {
+    await body();
+    results.push(`PASS ${name}`);
+  } catch (error) {
+    results.push(`FAIL ${name}: ${error.message}`);
+  }
+}
+
+await send('Runtime.enable');
+await send('Page.enable');
+await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+await send('Page.navigate', { url });
+
+const anchors = {};
+await step('the sandbox starts and reports its controls', async () => {
+  await expectLine(/renderer: bgfx backend/, 'bgfx start', 60000);
+  for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3']) {
+    const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`, 30000);
+    anchors[name] = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
+  }
+});
+
+if (results.every((r) => r.startsWith('PASS'))) {
+  const { OK, panelHeader, NameField, row1, row3 } = anchors;
+  await step('a click clicks', async () => {
+    await click(OK.x, OK.y);
+    await expectLine(/sandbox: OK clicked 1x/, 'click');
+  });
+  await step('a click shorter than a frame clicks', async () => {
+    await tap(OK.x, OK.y);
+    await expectLine(/sandbox: OK clicked 2x/, 'tap');
+  });
+  await step('typing into a text field and Enter submit it', async () => {
+    await click(NameField.x, NameField.y);
+    await type('hi');
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: Name submitted "hi"/, 'submit');
+  });
+  await step('dropping a row on another reorders the list', async () => {
+    await drag([row1.x, row1.y], [row3.x, row3.y + (row3.h * 0.25)]);
+    await expectLine(/sandbox: rows Row 2,Row 3,Row 1,Row 4/, 'reorder');
+  });
+  await step('dragging the header moves the panel by the same distance', async () => {
+    await drag([panelHeader.x, panelHeader.y], [panelHeader.x - 300, panelHeader.y - 150]);
+    const from = await expectLine(/sandbox: panel from (\S+) (\S+)/, 'drag start');
+    const to = await expectLine(/sandbox: panel at (\S+) (\S+)/, 'drag end');
+    const dx = to[1] - from[1];
+    const dy = to[2] - from[2];
+    if (Math.abs(dx + 300) > 1 || Math.abs(dy + 150) > 1) {
+      throw new Error(`moved by ${dx}, ${dy} instead of -300, -150`);
+    }
+  });
+}
+
+await sleep(300);
+const shot = await send('Page.captureScreenshot', { format: 'png' });
+if (shot.result?.data) {
+  fs.writeFileSync(screenshot, Buffer.from(shot.result.data, 'base64'));
+}
+if (errors.length > 0) {
+  results.push(`FAIL no uncaught errors: ${errors[0]}`);
+}
+console.log('--- results');
+for (const r of results) {
+  console.log(r);
+}
+console.log(`--- screenshot: ${screenshot}`);
+ws.close();
+process.exit(results.every((r) => r.startsWith('PASS')) ? 0 : 1);

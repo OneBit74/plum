@@ -184,6 +184,23 @@ struct ClickCounter {
   glm::vec4 baseColor{1.0F};
 };
 
+// Marks a control whose screen position the sandbox logs once after the first frame
+// ("sandbox: anchor <name> <x> <y> <w> <h>", center and size in logical pixels), so
+// tools/web-interaction-test.mjs can find it without hard-coded coordinates.
+struct Anchor {
+  std::string name;
+};
+
+void logAnchors(flecs::world& world) {
+  world.each([](const Anchor& anchor, const engine::LayoutRect& rect,
+                const engine::WorldTransform2D& placement) {
+    const glm::vec2 center{placement.matrix * glm::vec3{rect.size * 0.5F, 1.0F}};
+    std::printf("sandbox: anchor %s %.1f %.1f %.1f %.1f\n", anchor.name.c_str(), center.x, center.y,
+                rect.size.x, rect.size.y);
+  });
+  std::fflush(stdout);
+}
+
 // A slider knob: `value` (0..1) along its parent track, whose width layout may change.
 struct Slider {
   float value{0.5F};
@@ -354,7 +371,16 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
                                    .set<LayoutContainer>({.direction = LayoutDirection::Row,
                                                           .gap = 8, .align = LayoutAlign::Center})
                                    .set<LayoutItem>({})
-                                   .set<engine::Draggable>({.target = panel});
+                                   .set<engine::Draggable>({.target = panel})
+                                   .set<Anchor>({"panelHeader"});
+  header.observe<engine::DragStart>([](engine::DragStart& start) {
+    std::printf("sandbox: panel from %.1f %.1f\n", start.position.x, start.position.y);
+    std::fflush(stdout);
+  });
+  header.observe<engine::DragEnd>([](engine::DragEnd& end) {
+    std::printf("sandbox: panel at %.1f %.1f\n", end.position.x, end.position.y);
+    std::fflush(stdout);
+  });
   node(header).set<LayoutItem>({}).set<engine::ImageVisual>(
       {.path = "images/icon-128.png", .size = {22, 22}});
   label(header, "Layout panel", 19.0F, light);
@@ -398,8 +424,11 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
                                     .set<engine::TextField>({.size = 15.0F,
                                                              .placeholder = hint});
     const std::string name = caption;
+    field.set<Anchor>({name + "Field"});
     field.observe<engine::TextSubmitted>([field, status, name] {
       status.ensure<TextVisual>().text = name + " submitted: \"" + field.get<engine::TextField>().text() + "\"";
+      std::printf("sandbox: %s submitted \"%s\"\n", name.c_str(), field.get<engine::TextField>().text().c_str());
+      std::fflush(stdout);
     });
   }
   // A multi-line field: Enter starts a new line, Ctrl+Enter submits; long lines wrap and
@@ -468,12 +497,14 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
                                      .add<engine::Interactive>()
                                      .add<engine::Focusable>();
     const flecs::entity caption = label(button, text, 16.0F, light);
-    button.set<ClickCounter>({.label = caption, .baseColor = color});
+    button.set<ClickCounter>({.label = caption, .baseColor = color}).set<Anchor>({text});
     const std::string base = text;
     button.observe<engine::Click>([button, base](engine::Click&) {
       ClickCounter& counter = button.ensure<ClickCounter>();
       ++counter.clicks;
       counter.label.ensure<TextVisual>().text = base + " (clicked " + std::to_string(counter.clicks) + "x)";
+      std::printf("sandbox: %s clicked %dx\n", base.c_str(), counter.clicks);
+      std::fflush(stdout);
     });
   }
   return panel;
@@ -523,6 +554,9 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
         {.text = "Row " + std::to_string(i), .size = 14.0F,
          .color = {0.92F, 0.92F, 0.95F, 1.0F}});
     row.set<ClickCounter>({.label = text, .baseColor = color});
+    if (i == 1 || i == 3) {
+      row.set<Anchor>({"row" + std::to_string(i)});
+    }
     // Drag rows to reorder them: dropping on the upper half of a row puts the dragged row
     // before it, on the lower half after it. A dragged row draws above the others.
     row.set<engine::Draggable>({.dropKind = "row"}).set<engine::DropTarget>({.accepts = "row"});
@@ -542,6 +576,17 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
       } else {
         engine::placeAfter(drop.dragged, row);
       }
+      // The first rows' new order, for tools/web-interaction-test.mjs.
+      std::string order;
+      int shown = 0;
+      row.parent().children([&](flecs::entity r) {
+        const ClickCounter* counter = r.try_get<ClickCounter>();
+        if (counter != nullptr && shown++ < 5) {
+          order += (order.empty() ? "" : ",") + counter->label.get<engine::TextVisual>().text;
+        }
+      });
+      std::printf("sandbox: rows %s\n", order.c_str());
+      std::fflush(stdout);
     });
   }
   return frame;
@@ -658,6 +703,9 @@ int main() {
       interaction.update(root, pointer);
       focus.update(root, window->inputEvents(), &interaction);
       engine::updateTextFields(world, interaction, pointer, seconds, target);
+      if (frame == 2) {  // after the first full layout (the frame counter counts from 0)
+        logAnchors(world);
+      }
       updateBadgeColors(world);
       engine::submitDrawables(root, target);
       drawFocusRings(world, target);
