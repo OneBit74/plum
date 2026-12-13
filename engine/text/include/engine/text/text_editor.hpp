@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -30,8 +31,23 @@ class TextEditor {
   [[nodiscard]] std::size_t selectionEnd() const { return std::max(caret_, anchor_); }
   [[nodiscard]] std::string_view selectedText() const;
 
-  /// Replaces the whole text; the caret goes to the end.
+  /// Replaces the whole text; the caret goes to the end. Clears the undo history.
   void setText(std::string text);
+
+  /// At most this many code points (0: no limit). Inserting more truncates what is
+  /// inserted; existing text is not cut.
+  void setMaxLength(std::size_t codepoints) { maxLength_ = codepoints; }
+  [[nodiscard]] std::size_t maxLength() const { return maxLength_; }
+
+  /// Undo / redo of edits (text, caret and selection). Typing a word is one step (a space
+  /// ends it), so is a run of Backspace or Delete presses; a paste or a word deletion is
+  /// a step of its own; moving the caret ends the current step. Return true if anything
+  /// changed. Keeps the last kMaxHistory steps.
+  bool undo();
+  bool redo();
+  [[nodiscard]] bool canUndo() const { return !undo_.empty(); }
+  [[nodiscard]] bool canRedo() const { return !redo_.empty(); }
+  static constexpr std::size_t kMaxHistory = 200;
 
   /// Replaces the selection (or inserts at the caret). Line breaks ("\r\n", "\r", "\n")
   /// become '\n' in multiline mode and spaces otherwise; tabs become spaces and other
@@ -63,10 +79,24 @@ class TextEditor {
   [[nodiscard]] std::size_t nextWord(std::size_t offset) const;
   bool eraseSelection();
 
+  struct Snapshot {
+    std::string text;
+    std::size_t caret{};
+    std::size_t anchor{};
+  };
+  enum class Group : std::uint8_t { None, Typing, Deleting };
+  // Records the state before an edit, unless it continues the current group.
+  void checkpoint(Group group);
+  void endGroup() { group_ = Group::None; }
+
   std::string text_;
   std::size_t caret_{0};
   std::size_t anchor_{0};
   bool multiline_{false};
+  std::size_t maxLength_{0};
+  std::vector<Snapshot> undo_;
+  std::vector<Snapshot> redo_;
+  Group group_{Group::None};
 };
 
 /// One visual line of wrapped text: bytes [start, end) of the text, without the '\n' of a

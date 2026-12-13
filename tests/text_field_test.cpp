@@ -165,6 +165,46 @@ TEST_F(TextFieldTest, ShiftClickExtendsTheSelection) {
   EXPECT_EQ(state().editor.selectedText(), "abcde");
 }
 
+TEST_F(TextFieldTest, CtrlZUndoesAndCtrlYRedoes) {
+  frame({key(Key::Tab)});
+  type(U"hi there");
+  const int before = changes;
+  frame({key(Key::Z, /*control=*/true)});
+  EXPECT_EQ(state().text(), "hi ");
+  EXPECT_EQ(changes, before + 1);
+  frame({key(Key::Y, /*control=*/true)});
+  EXPECT_EQ(state().text(), "hi there");
+  frame({key(Key::Z, true), key(Key::Z, true, /*shift=*/true)});  // Ctrl+Shift+Z redoes too
+  EXPECT_EQ(state().text(), "hi there");
+}
+
+TEST_F(TextFieldTest, MaxLengthLimitsTyping) {
+  field.ensure<TextField>().maxLength = 3;
+  frame({key(Key::Tab)});
+  type(U"abcdef");
+  EXPECT_EQ(state().text(), "abc");
+}
+
+TEST_F(TextFieldTest, PasswordFieldsShowBulletsAndDoNotCopy) {
+  field.ensure<TextField>().password = true;
+  frame({key(Key::Tab)});
+  type(U"s3cr\u00E9t");  // 6 characters, one of them 2 bytes
+  std::vector<engine::Text> texts;
+  EXPECT_CALL(renderer, drawText(_)).WillRepeatedly([&](const engine::Text& t) { texts.push_back(t); });
+  engine::submitDrawables(root, renderer);
+  ASSERT_EQ(texts.size(), 1U);
+  EXPECT_EQ(texts[0].utf8, "\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2");
+  clipboard.text = "unchanged";
+  frame({key(Key::A, true), key(Key::C, true), key(Key::X, true)});
+  EXPECT_EQ(clipboard.text, "unchanged");
+  EXPECT_EQ(state().text(), "s3cr\xC3\xA9t");  // cut refused too
+  // A click between the 4th and 5th bullet puts the caret before the e-acute (byte 4).
+  const float bullet = engine::caretX(*font, "\xE2\x80\xA2", 16, 3);
+  frame({key(Key::End)});
+  frame({}, {108.0F + (4.0F * bullet) + 0.5F, 110.0F}, /*down=*/true);
+  EXPECT_EQ(state().editor.caret(), 4U);
+}
+
 TEST_F(TextFieldTest, EditingKeysWork) {
   frame({key(Key::Tab)});
   type(U"hello world");

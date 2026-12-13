@@ -51,6 +51,10 @@ struct TextField {
   /// Line alignment inside the field (Start: right for right-to-left lines). Lines wider
   /// than the field start at the left and scroll.
   TextAlign align{TextAlign::Start};
+  std::size_t maxLength{0};  // at most this many characters (code points); 0: no limit
+  /// Shows one bullet per character and refuses copy and cut. Single-line only (the
+  /// update sets `multiline` back to false).
+  bool password{false};
 
   // Editing and view state, maintained by the text field system.
   TextEditor editor{};
@@ -64,6 +68,7 @@ struct TextField {
   bool dragging{false};
   float lastPressTime{-1.0F};          // for double clicks
   bool revealCaret{true};              // scroll to the caret on the next update
+  std::string masked{};                // password fields: the bullets drawn instead
   float scrollRange{0.0F};             // how far a multi-line field can scroll (>= 0)
   bool barActive{false};               // scrollbar hovered or dragged: drawn wider
   bool barDragging{false};
@@ -91,6 +96,13 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
 [[nodiscard]] glm::vec4 textFieldScrollbarThumb(const TextField& field, glm::vec2 rectSize);
 /// Whether a multi-line field can scroll its text by `dy` (> 0: down) from where it is.
 [[nodiscard]] bool textFieldCanScroll(const TextField& field, float dy);
+
+/// The text as drawn: the typed text, or one bullet (U+2022) per character in password
+/// fields. Lines, carets and clicks of the field work on it.
+[[nodiscard]] std::string_view textFieldDisplayText(const TextField& field);
+/// Converts a byte offset of the typed text to the displayed text, and back.
+[[nodiscard]] std::size_t textFieldToDisplay(const TextField& field, std::size_t offset);
+[[nodiscard]] std::size_t textFieldFromDisplay(const TextField& field, std::size_t offset);
 
 /// Where a visual line of the field starts, in pixels from the left of the text area (its
 /// alignment; 0 for lines wider than the field). Needs the field's font (after an update).

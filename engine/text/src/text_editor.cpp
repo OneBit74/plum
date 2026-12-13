@@ -28,6 +28,48 @@ void TextEditor::setText(std::string text) {
   text_ = std::move(text);
   caret_ = text_.size();
   anchor_ = caret_;
+  undo_.clear();
+  redo_.clear();
+  group_ = Group::None;
+}
+
+void TextEditor::checkpoint(Group group) {
+  if (group == Group::None || group != group_) {
+    undo_.push_back({text_, caret_, anchor_});
+    if (undo_.size() > kMaxHistory) {
+      undo_.erase(undo_.begin());
+    }
+  }
+  redo_.clear();
+  group_ = group;
+}
+
+bool TextEditor::undo() {
+  if (undo_.empty()) {
+    return false;
+  }
+  redo_.push_back({text_, caret_, anchor_});
+  Snapshot& s = undo_.back();
+  text_ = std::move(s.text);
+  caret_ = s.caret;
+  anchor_ = s.anchor;
+  undo_.pop_back();
+  group_ = Group::None;
+  return true;
+}
+
+bool TextEditor::redo() {
+  if (redo_.empty()) {
+    return false;
+  }
+  undo_.push_back({text_, caret_, anchor_});
+  Snapshot& s = redo_.back();
+  text_ = std::move(s.text);
+  caret_ = s.caret;
+  anchor_ = s.anchor;
+  redo_.pop_back();
+  group_ = Group::None;
+  return true;
 }
 
 bool TextEditor::eraseSelection() {
@@ -57,13 +99,32 @@ bool TextEditor::insert(std::string_view utf8) {
       appendUtf8(clean, c);
     }
   }
-  const bool erased = eraseSelection();
-  if (clean.empty()) {
-    return erased;
+  // Length limit: keep only as many code points as still fit after the selection goes.
+  if (maxLength_ > 0) {
+    const std::size_t kept = decodeUtf8(text_).size() - decodeUtf8(selectedText()).size();
+    const std::size_t room = maxLength_ > kept ? maxLength_ - kept : 0;
+    const std::u32string fitting = decodeUtf8(clean);
+    if (fitting.size() > room) {
+      clean.clear();
+      for (std::size_t i = 0; i < room; ++i) {
+        appendUtf8(clean, fitting[i]);
+      }
+    }
   }
+  if (clean.empty() && !hasSelection()) {
+    return false;
+  }
+  // One typed character continues a typing step (a space ends it after itself).
+  const std::u32string typed = decodeUtf8(clean);
+  const bool typing = typed.size() == 1 && !hasSelection();
+  checkpoint(typing ? Group::Typing : Group::None);
+  eraseSelection();
   text_.insert(caret_, clean);
   caret_ += clean.size();
   anchor_ = caret_;
+  if (!typing || typed[0] == U' ' || typed[0] == U'\n') {
+    endGroup();
+  }
   return true;
 }
 
@@ -118,12 +179,19 @@ std::size_t TextEditor::nextWord(std::size_t offset) const {
 }
 
 bool TextEditor::backspace(bool word) {
-  if (eraseSelection()) {
+  if (hasSelection()) {
+    checkpoint(Group::None);
+    eraseSelection();
+    endGroup();
     return true;
   }
   const std::size_t from = word ? previousWord(caret_) : previousBoundary(caret_);
   if (from == caret_) {
     return false;
+  }
+  checkpoint(word ? Group::None : Group::Deleting);
+  if (word) {
+    endGroup();
   }
   text_.erase(from, caret_ - from);
   caret_ = from;
@@ -132,18 +200,26 @@ bool TextEditor::backspace(bool word) {
 }
 
 bool TextEditor::deleteForward(bool word) {
-  if (eraseSelection()) {
+  if (hasSelection()) {
+    checkpoint(Group::None);
+    eraseSelection();
+    endGroup();
     return true;
   }
   const std::size_t to = word ? nextWord(caret_) : nextBoundary(caret_);
   if (to == caret_) {
     return false;
   }
+  checkpoint(word ? Group::None : Group::Deleting);
+  if (word) {
+    endGroup();
+  }
   text_.erase(caret_, to - caret_);
   return true;
 }
 
 void TextEditor::moveTo(std::size_t offset, bool extend) {
+  endGroup();  // moving the caret ends the current undo step
   offset = std::min(offset, text_.size());
   while (offset > 0 && offset < text_.size() && isContinuation(text_[offset])) {
     --offset;
@@ -174,11 +250,13 @@ void TextEditor::moveHome(bool extend) { moveTo(0, extend); }
 void TextEditor::moveEnd(bool extend) { moveTo(text_.size(), extend); }
 
 void TextEditor::selectAll() {
+  endGroup();
   anchor_ = 0;
   caret_ = text_.size();
 }
 
 void TextEditor::selectWordAt(std::size_t offset) {
+  endGroup();
   moveTo(offset, false);
   std::size_t start = caret_;
   std::size_t end = caret_;

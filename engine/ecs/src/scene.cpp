@@ -90,7 +90,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
   const float textHeight = (font->metrics.ascender - font->metrics.descender) * field.size;
   const float top = textFieldTextTop(field, *font, rect.size);
   const float left = field.padding.x - field.scroll.x;
-  const std::string_view text = field.editor.text();
+  const std::string_view text = textFieldDisplayText(field);  // bullets in password fields
   const bool focused = entity.has<Focused>();
 
   if (text.empty()) {
@@ -115,8 +115,8 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
                       .layer = order.layer, .z = order.z,
                       .transform = world, .clip = inherited ? intersect(*inherited, bounds) : bounds});
   }
-  const std::size_t selStart = field.editor.selectionStart();
-  const std::size_t selEnd = field.editor.selectionEnd();
+  const std::size_t selStart = textFieldToDisplay(field, field.editor.selectionStart());
+  const std::size_t selEnd = textFieldToDisplay(field, field.editor.selectionEnd());
   for (std::size_t i = 0; i < field.lines.size(); ++i) {
     const TextLine& line = field.lines[i];
     const float y = top + (static_cast<float>(i) * lineHeight);
@@ -155,7 +155,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
     }
   }
   if (field.caretVisible) {
-    const std::size_t caret = field.editor.caret();
+    const std::size_t caret = textFieldToDisplay(field, field.editor.caret());
     const std::size_t index = lineOf(field.lines, caret);
     const TextLine& line = field.lines[index];
     const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;

@@ -188,4 +188,65 @@ TEST_F(WrapLinesTest, LineOfPutsSoftWrapBoundariesOnTheNextLine) {
   EXPECT_EQ(engine::lineOf(lines, text.size()), 1U);
 }
 
+// --- Undo / redo and length limit ---
+
+TEST(TextEditorHistoryTest, TypingAWordIsOneStepAndASpaceEndsIt) {
+  engine::TextEditor e;
+  for (const char32_t c : std::u32string_view{U"hello world"}) {
+    e.insert(c);
+  }
+  EXPECT_TRUE(e.undo());
+  EXPECT_EQ(e.text(), "hello ");
+  EXPECT_TRUE(e.undo());
+  EXPECT_EQ(e.text(), "");
+  EXPECT_FALSE(e.undo());
+  EXPECT_TRUE(e.redo());
+  EXPECT_EQ(e.text(), "hello ");
+  EXPECT_TRUE(e.redo());
+  EXPECT_EQ(e.text(), "hello world");
+  EXPECT_EQ(e.caret(), 11U);
+  EXPECT_FALSE(e.redo());
+}
+
+TEST(TextEditorHistoryTest, DeletesPastesAndMovesMakeTheirOwnSteps) {
+  engine::TextEditor e{"abcdef"};
+  e.backspace();
+  e.backspace();  // one step
+  EXPECT_EQ(e.text(), "abcd");
+  e.insert(std::string_view{"XYZ"});  // a paste: its own step
+  e.moveLeft(false, false);
+  e.insert(U'1');  // after a move: a new typing step
+  e.insert(U'2');
+  EXPECT_EQ(e.text(), "abcdXY12Z");
+  e.undo();
+  EXPECT_EQ(e.text(), "abcdXYZ");
+  EXPECT_EQ(e.caret(), 6U);  // where it was before the step
+  e.undo();
+  EXPECT_EQ(e.text(), "abcd");
+  e.undo();
+  EXPECT_EQ(e.text(), "abcdef");
+}
+
+TEST(TextEditorHistoryTest, ANewEditDropsTheRedoStepsAndSetTextClearsHistory) {
+  engine::TextEditor e;
+  e.insert(std::string_view{"one"});
+  e.undo();
+  e.insert(std::string_view{"two"});
+  EXPECT_FALSE(e.redo());
+  e.setText("three");
+  EXPECT_FALSE(e.canUndo());
+}
+
+TEST(TextEditorHistoryTest, MaxLengthTruncatesInsertsByCodePoints) {
+  engine::TextEditor e;
+  e.setMaxLength(4);
+  e.insert(std::string_view{"a\xC3\xA9" "bcd"});  // a, e-acute, b, c, d: 5 code points
+  EXPECT_EQ(e.text(), "a\xC3\xA9" "bc");
+  EXPECT_FALSE(e.insert(U'x'));  // full
+  e.moveTo(0, false);
+  e.moveTo(3, true);              // select "a" + e-acute
+  EXPECT_TRUE(e.insert(std::string_view{"XYZ"}));  // replaces 2, fits 2
+  EXPECT_EQ(e.text(), "XYbc");
+}
+
 }  // namespace

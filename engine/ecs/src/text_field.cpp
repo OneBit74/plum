@@ -21,7 +21,10 @@ struct TextFieldServices {
 
 // Marks the field as just used: the caret stays solid for a moment. Anything but Up/Down
 // also forgets the column Up/Down keep.
+void updateMask(TextField& field);
+
 void touch(TextField& field, bool keepGoal = false) {
+  updateMask(field);
   field.lastActivity = -1.0F;
   field.revealCaret = true;
   if (!keepGoal) {
@@ -31,30 +34,51 @@ void touch(TextField& field, bool keepGoal = false) {
 
 // Visual lines for the current text (re-wrapped, since edits in this frame may have
 // changed it since the last update).
-std::vector<TextLine> currentLines(const TextField& field) {
-  if (field.fontData == nullptr) {
-    return {TextLine{0, field.text().size(), 0.0F}};
+// Password fields draw bullets: keep them in step with the text.
+void updateMask(TextField& field) {
+  if (!field.password) {
+    field.masked.clear();
+    return;
   }
-  return wrapLines(*field.fontData, field.text(), field.size,
-                   field.multiline ? field.wrapWidth : 0.0F, field.features);
+  field.masked.clear();
+  for (std::size_t i = 0; i < field.text().size(); ++i) {
+    if ((static_cast<unsigned char>(field.text()[i]) & 0xC0U) != 0x80U) {
+      field.masked += "\xE2\x80\xA2";  // U+2022 BULLET
+    }
+  }
+}
+
+// Visual lines (offsets into the displayed text) for the current text (re-wrapped, since
+// edits in this frame may have changed it since the last update).
+std::vector<TextLine> currentLines(const TextField& field) {
+  const std::string_view shown = textFieldDisplayText(field);
+  if (field.fontData == nullptr) {
+    return {TextLine{0, shown.size(), 0.0F}};
+  }
+  return wrapLines(*field.fontData, shown, field.size,
+                   field.multiline && !field.password ? field.wrapWidth : 0.0F, field.features);
 }
 
 std::string_view lineText(const TextField& field, const TextLine& line) {
-  return std::string_view{field.text()}.substr(line.start, line.end - line.start);
+  return textFieldDisplayText(field).substr(line.start, line.end - line.start);
 }
 
-// Caret x within the text area (its visual line's alignment included).
+// Caret x within the text area (its visual line's alignment included); `offset` is in
+// the typed text.
 float caretXInLine(const TextField& field, const std::vector<TextLine>& lines, std::size_t offset) {
-  const TextLine& line = lines[lineOf(lines, offset)];
+  const std::size_t shown = textFieldToDisplay(field, offset);
+  const TextLine& line = lines[lineOf(lines, shown)];
   const std::string_view text = lineText(field, line);
   return textFieldLineStart(field, text) +
-         caretX(*field.fontData, text, field.size, offset - line.start, field.features);
+         caretX(*field.fontData, text, field.size, shown - line.start, field.features);
 }
 
+// The typed-text offset nearest to `x` on a visual line.
 std::size_t offsetInLine(const TextField& field, const TextLine& line, float x) {
   const std::string_view text = lineText(field, line);
-  return line.start + offsetAtX(*field.fontData, text, field.size, x - textFieldLineStart(field, text),
-                                field.features);
+  return textFieldFromDisplay(
+      field, line.start + offsetAtX(*field.fontData, text, field.size, x - textFieldLineStart(field, text),
+                                    field.features));
 }
 
 // End of a visual line for End: before the space a soft wrap broke after, so the caret
@@ -62,10 +86,10 @@ std::size_t offsetInLine(const TextField& field, const TextLine& line, float x) 
 std::size_t visualLineEnd(const TextField& field, const std::vector<TextLine>& lines, std::size_t index) {
   const TextLine& line = lines[index];
   const bool softWrap = index + 1 < lines.size() && lines[index + 1].start == line.end;
-  if (softWrap && line.end > line.start && field.text()[line.end - 1] == ' ') {
-    return line.end - 1;
+  if (softWrap && line.end > line.start && textFieldDisplayText(field)[line.end - 1] == ' ') {
+    return textFieldFromDisplay(field, line.end - 1);
   }
-  return line.end;
+  return textFieldFromDisplay(field, line.end);
 }
 
 void moveVertically(TextField& field, int direction, bool extend) {
@@ -153,6 +177,14 @@ bool onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
       }
       e.selectAll();
       break;
+    case Key::Z:
+    case Key::Y:
+      if (!control) {
+        return true;  // typed: arrives as TextInput
+      }
+      // Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes.
+      changed = key.key == Key::Z && !extend ? e.undo() : e.redo();
+      break;
     case Key::C:
     case Key::X:
     case Key::V: {
@@ -166,7 +198,7 @@ bool onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
       }
       if (key.key == Key::V) {
         changed = e.insert(clipboard->clipboardText());
-      } else if (e.hasSelection()) {
+      } else if (e.hasSelection() && !field.password) {  // passwords are not copied out
         clipboard->setClipboardText(e.selectedText());
         if (key.key == Key::X) {
           changed = e.backspace();
@@ -226,6 +258,39 @@ bool textFieldCanScroll(const TextField& field, float dy) {
     return false;
   }
   return dy > 0.0F ? field.scroll.y < field.scrollRange : (dy < 0.0F && field.scroll.y > 0.0F);
+}
+
+std::string_view textFieldDisplayText(const TextField& field) {
+  return field.password ? std::string_view{field.masked} : std::string_view{field.text()};
+}
+
+std::size_t textFieldToDisplay(const TextField& field, std::size_t offset) {
+  if (!field.password) {
+    return offset;
+  }
+  std::size_t characters = 0;
+  const std::string& text = field.text();
+  for (std::size_t i = 0; i < std::min(offset, text.size()); ++i) {
+    characters += (static_cast<unsigned char>(text[i]) & 0xC0U) != 0x80U ? 1 : 0;
+  }
+  return characters * 3;  // a bullet is 3 bytes of UTF-8
+}
+
+std::size_t textFieldFromDisplay(const TextField& field, std::size_t offset) {
+  if (!field.password) {
+    return offset;
+  }
+  std::size_t wanted = offset / 3;
+  const std::string& text = field.text();
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    if ((static_cast<unsigned char>(text[i]) & 0xC0U) != 0x80U) {
+      if (wanted == 0) {
+        return i;
+      }
+      --wanted;
+    }
+  }
+  return text.size();
 }
 
 float textFieldLineStart(const TextField& field, std::string_view line) {
@@ -304,7 +369,12 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
     if (field.fontData == nullptr) {
       return;
     }
+    if (field.password) {
+      field.multiline = false;  // password fields are single-line
+    }
     field.editor.setMultiline(field.multiline);
+    field.editor.setMaxLength(field.maxLength);
+    updateMask(field);
     const glm::vec2 inner = glm::max(rect.size - (2.0F * field.padding), glm::vec2{1.0F});
     if (field.wrapWidth != inner.x) {
       field.revealCaret = true;  // re-wrapped: the caret may have moved to another line

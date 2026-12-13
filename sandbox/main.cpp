@@ -8,6 +8,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <tuple>
 #include <string_view>
 #include <vector>
 
@@ -379,9 +380,9 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
 
   const flecs::entity panel =
       node(root)
-          .set<engine::Transform2D>({.position = {930.0F, 370.0F}})
+          .set<engine::Transform2D>({.position = {930.0F, 350.0F}})
           .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {14, 12, 14, 14},
-                                 .gap = 10, .align = LayoutAlign::Stretch})
+                                 .gap = 8, .align = LayoutAlign::Stretch})
           .set<LayoutItem>({SizeRule::fixed(320), SizeRule::fit()})
           .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 0.97F}});
 
@@ -411,18 +412,6 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
       .add<engine::Focusable>()
       .set<ClickCounter>({.baseColor = {0.8F, 0.3F, 0.35F, 1.0F}});
 
-  // Rows: name on the left, value pushed to the right by a growing spacer.
-  for (const auto& [name, value] : {std::pair{"Sizing", "fit / fixed / grow"}}) {
-    const flecs::entity row = node(panel)
-                                  .set<LayoutContainer>({.direction = LayoutDirection::Row,
-                                                         .padding = {8, 5, 8, 5},
-                                                         .align = LayoutAlign::Center})
-                                  .set<LayoutItem>({})
-                                  .set<engine::BoxVisual>({.color = {0.17F, 0.18F, 0.24F, 1.0F}});
-    label(row, name, 15.0F, dim);
-    node(row).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)});
-    label(row, value, 15.0F, light);
-  }
 
   // Text fields: click or Tab into them; arrows, Ctrl+arrows, Shift to select, Home/End,
   // Ctrl+A/C/X/V, double click selects a word. Long text scrolls and is clipped. Enter
@@ -430,8 +419,10 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   // Created now (the fields' observers write to it), attached below them after the loop.
   const flecs::entity status = world.entity().set<LayoutItem>({}).set<TextVisual>(
       {.text = "Enter submits a field", .size = 13.0F, .color = dim});
-  for (const auto& [caption, hint] : {std::pair{"Name", "your name"},
-                                      std::pair{"Note", "something longer than the field"}}) {
+  // PIN: a password field (bullets, no copy) that takes at most 6 characters.
+  for (const auto& [caption, hint, secret] : {std::tuple{"Name", "your name", false},
+                                              std::tuple{"Note", "something longer than the field", false},
+                                              std::tuple{"PIN", "6 characters, hidden", true}}) {
     const flecs::entity row = node(panel)
                                   .set<LayoutContainer>({.direction = LayoutDirection::Row,
                                                          .gap = 10, .align = LayoutAlign::Center})
@@ -441,7 +432,9 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
                                     .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
                                     .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
                                     .set<engine::TextField>({.size = 15.0F,
-                                                             .placeholder = hint});
+                                                             .placeholder = hint,
+                                                             .maxLength = secret ? 6U : 0U,
+                                                             .password = secret});
     const std::string name = caption;
     field.set<Anchor>({name + "Field"});
     field.observe<engine::TextSubmitted>([field, status, name] {
@@ -463,7 +456,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
           .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
           .set<engine::TextField>({.size = 15.0F,
                                    .placeholder = "several lines (Ctrl+Enter submits)",
-                                   .multiline = true, .rows = 4});
+                                   .multiline = true, .rows = 3});
   comments.observe<engine::TextSubmitted>([comments, status] {
     const std::size_t lines = comments.get<engine::TextField>().lines.size();
     status.ensure<TextVisual>().text = "Notes submitted: " + std::to_string(lines) + " line(s)";
@@ -473,8 +466,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   // A wrapping paragraph: its lines follow the panel's width (drag the grip to see it
   // reflow), and layout gives it the height of its lines.
   node(panel).set<LayoutItem>({}).set<TextVisual>(
-      {.text = "This paragraph wraps to the panel's width and reflows when you resize the "
-               "panel with the grip at its bottom right corner.",
+      {.text = "This paragraph wraps to the panel's width: resize the panel with its grip.",
        .size = 14.0F, .color = dim, .wrap = true});
 
   // Slider: a knob dragged along a track (horizontal only, limited to the track). The knob
@@ -707,7 +699,7 @@ int main() {
     // panel, card and list back.
     root.observe<engine::KeyInput>([panel, card, scrollList](engine::KeyInput& input) {
       if (input.event.key == engine::Key::F5 && input.event.action == engine::KeyAction::Press) {
-        panel.ensure<engine::Transform2D>().position = {930.0F, 370.0F};
+        panel.ensure<engine::Transform2D>().position = {930.0F, 350.0F};
         card.ensure<engine::Transform2D>().position = {1080.0F, 200.0F};
         scrollList.ensure<engine::Transform2D>().position = {20.0F, 575.0F};
         input.handled = true;
