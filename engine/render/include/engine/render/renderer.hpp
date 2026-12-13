@@ -36,6 +36,11 @@ class IRenderer {
   virtual void endFrame() = 0;
 
   [[nodiscard]] virtual RenderStats stats() const = 0;
+
+  /// Debugging aid: draws a whole atlas page (see RenderStats::imagePages) as a square of
+  /// `size` pixels with its top-left corner at `topLeft`. Does nothing for unknown pages.
+  virtual void debugDrawAtlasPage(std::uint32_t page, glm::vec2 topLeft, float size,
+                                  std::uint8_t layer) = 0;
 };
 
 }  // namespace engine

@@ -7,6 +7,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <flecs.h>
@@ -219,6 +220,36 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId 
   return card;
 }
 
+// ENGINE_DEBUG_ATLAS=1: shows atlas page 0 at 1/4 scale on a checkerboard (so transparent
+// space and the 8 px gutters around each image are visible), above everything else.
+void drawAtlasDebug(engine::IRenderer& renderer, engine::FontId font) {
+  constexpr glm::vec2 kTopLeft{740.0F, 190.0F};
+  constexpr float kSize = 512.0F;
+  constexpr float kCell = 16.0F;
+  constexpr std::uint8_t kLayer = 3;
+  renderer.drawBox({.center = kTopLeft + glm::vec2{kSize * 0.5F}, .size = glm::vec2{kSize + 8.0F},
+                    .color = {0.05F, 0.05F, 0.07F, 1.0F}, .layer = kLayer});
+  for (int y = 0; y < static_cast<int>(kSize / kCell); ++y) {
+    for (int x = 0; x < static_cast<int>(kSize / kCell); ++x) {
+      const bool light = (x + y) % 2 == 0;
+      renderer.drawBox({.center = kTopLeft + (glm::vec2{x + 0.5F, y + 0.5F} * kCell),
+                        .size = glm::vec2{kCell},
+                        .color = light ? glm::vec4{0.42F, 0.42F, 0.45F, 1.0F}
+                                       : glm::vec4{0.30F, 0.30F, 0.33F, 1.0F},
+                        .layer = kLayer, .z = 0.5F});
+    }
+  }
+  renderer.debugDrawAtlasPage(0, kTopLeft, kSize, kLayer);
+  renderer.drawText({.font = font, .utf8 = "atlas page 0 (2048 px shown at 512 px)",
+                     .position = kTopLeft + glm::vec2{0.0F, -10.0F}, .size = 15.0F,
+                     .layer = kLayer, .z = 2.0F});
+}
+
+bool debugAtlasEnabled() {
+  const char* value = std::getenv("ENGINE_DEBUG_ATLAS");
+  return value != nullptr && std::string_view{value} == "1";
+}
+
 std::filesystem::path assetsDir() {
   const char* overridden = std::getenv("ENGINE_ASSETS_DIR");
   return overridden != nullptr ? overridden : ENGINE_SANDBOX_ASSETS_DIR;
@@ -243,12 +274,16 @@ int main() {
     const flecs::entity root = world.entity("scene").set<engine::Transform2D>({});
     const flecs::entity card = buildCard(world, root, font, icon);
 
+    const bool showAtlas = debugAtlasEnabled();
     const auto start = std::chrono::steady_clock::now();
     injector.get<engine::Application*>()->run([&](engine::IRenderer& target) {
       const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
       const float seconds = elapsed.count();
       drawDemo(target, font, icon, seconds);
       drawDotGrid(target, dots, font, seconds);
+      if (showAtlas) {
+        drawAtlasDebug(target, font);
+      }
       card.set<engine::Transform2D>({.position = {1080.0F, 200.0F},
                                      .rotation = 0.12F * std::sin(seconds),
                                      .scale = glm::vec2{1.0F + (0.05F * std::sin(seconds * 1.3F))}});

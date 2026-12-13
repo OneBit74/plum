@@ -205,6 +205,16 @@ class BgfxRenderer final : public IRenderer {
 
   [[nodiscard]] RenderStats stats() const override { return stats_; }
 
+  void debugDrawAtlasPage(std::uint32_t page, glm::vec2 topLeft, float size,
+                          std::uint8_t layer) override {
+    if (page >= atlasTextures_.size()) {
+      return;
+    }
+    const Image whole{.center = topLeft + glm::vec2{size * 0.5F}, .size = glm::vec2{size},
+                      .layer = layer, .z = 1.0F};
+    drawList_.addImage(whole, static_cast<MaterialId>(kFirstImageMaterial + atlasTextures_[page]));
+  }
+
  private:
   // A minimized window reports 0x0, which bgfx cannot resize to.
   static FramebufferSize clamp(FramebufferSize size) {
