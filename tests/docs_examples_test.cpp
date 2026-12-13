@@ -1,0 +1,184 @@
+// The recipes from docs/GUIDE.md, compiled and run, so the guide stays true to the API.
+// When this file has to change, update the guide in the same commit.
+
+#include <gtest/gtest.h>
+
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "engine/assets/font_cache.hpp"
+#include "engine/assets/image_cache.hpp"
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/focus.hpp"
+#include "engine/ecs/interaction.hpp"
+#include "engine/ecs/layout.hpp"
+#include "engine/ecs/scene.hpp"
+#include "engine/ecs/scroll.hpp"
+#include "engine/ecs/text_field.hpp"
+#include "mocks.hpp"
+
+namespace {
+
+using ::testing::_;
+using ::testing::NiceMock;
+
+fruit::Component<engine::IFontCache, engine::IImageCache> getAssets(engine::IRenderer* renderer,
+                                                                   engine::AssetConfig* config) {
+  return fruit::createComponent()
+      .bindInstance(*renderer)
+      .bindInstance(*config)
+      .install(engine::getFontCacheComponent)
+      .install(engine::getImageCacheComponent);
+}
+
+class DocsExamplesTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    // The mock renderer keeps the fonts it is given, like the real one.
+    ON_CALL(renderer, addFont(_)).WillByDefault([this](std::shared_ptr<engine::SlugFont> f) {
+      fonts.push_back(std::move(f));
+      return static_cast<engine::FontId>(fonts.size() - 1);
+    });
+    ON_CALL(renderer, font(_)).WillByDefault([this](engine::FontId id) {
+      return id < fonts.size() ? fonts[id] : nullptr;
+    });
+    ON_CALL(renderer, addImage(_)).WillByDefault([](const engine::ImageData&) { return 1U; });
+    assets.emplace(getAssets, rendererInterface, &config);
+    font = assets->get<engine::IFontCache*>()->load("fonts/Inter-Regular.ttf");
+
+    // "Setting up an application"
+    engine::registerSceneComponents(world);
+    engine::registerImageAssets(world, *assets->get<engine::IImageCache*>());
+    engine::registerInteractionComponents(world);
+    engine::registerLayoutComponents(world);
+    engine::registerFocusComponents(world);
+    engine::registerTextFieldComponents(world, nullptr);
+    engine::registerScrollComponents(world);
+    root = world.entity("scene").set<engine::Transform2D>({});
+  }
+
+  // "The frame loop", with a scripted pointer and keyboard.
+  void frame(flecs::entity layoutRoot, std::vector<engine::InputEvent> events = {},
+             engine::PointerState pointerState = {}) {
+    scrolling.update(root, pointerState, focus.focused());
+    engine::updateLayout(layoutRoot, glm::vec2{0.0F}, renderer);
+    engine::updateWorldTransforms(root);
+    pointer.update(root, pointerState);
+    focus.update(root, events, &pointer);
+    engine::updateTextFields(world, pointer, pointerState, seconds, renderer);
+    engine::submitDrawables(root, renderer);
+    seconds += 0.016F;
+  }
+
+  NiceMock<engine::testing_support::MockRenderer> renderer;
+  engine::IRenderer* rendererInterface = &renderer;
+  engine::AssetConfig config{ENGINE_TEST_ASSETS_DIR};
+  std::vector<std::shared_ptr<engine::SlugFont>> fonts;
+  std::optional<fruit::Injector<engine::IFontCache, engine::IImageCache>> assets;
+  engine::FontHandle font;
+  flecs::world world;
+  flecs::entity root;
+  engine::PointerInteraction pointer;
+  engine::FocusManager focus;
+  engine::ScrollInteraction scrolling;
+  float seconds{0.0F};
+};
+
+engine::KeyEvent press(engine::Key key) { return {key, engine::KeyAction::Press, {}}; }
+
+TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
+  // "A laid-out panel"
+  const flecs::entity panel =
+      world.entity()
+          .child_of(root)
+          .set<engine::Transform2D>({.position = {40, 40}})  // the panel itself is placed by hand
+          .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column,
+                                         .padding = {12, 12, 12, 12}, .gap = 8,
+                                         .align = engine::LayoutAlign::Stretch})
+          .set<engine::LayoutItem>({engine::SizeRule::fixed(300), engine::SizeRule::fit()})
+          .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 1.0F}});
+  const flecs::entity row = world.entity().child_of(panel).set<engine::Transform2D>({})
+      .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row})
+      .set<engine::LayoutItem>({});
+  world.entity().child_of(row).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
+      .set<engine::TextVisual>({.font = font.id(), .text = "Volume"});
+  world.entity().child_of(row).set<engine::Transform2D>({})
+      .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(1)});
+  const flecs::entity value = world.entity().child_of(row).set<engine::Transform2D>({})
+      .set<engine::LayoutItem>({}).set<engine::TextVisual>({.font = font.id(), .text = "80 %"});
+
+  // "A button"
+  const flecs::entity parent = panel;
+  const flecs::entity button =
+      world.entity()
+          .child_of(parent)
+          .set<engine::Transform2D>({})
+          .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row,
+                                         .padding = {14, 6, 14, 6}})
+          .set<engine::LayoutItem>({})
+          .set<engine::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}})
+          .add<engine::Interactive>()
+          .add<engine::Focusable>();
+  world.entity()
+      .child_of(button)
+      .set<engine::Transform2D>({})
+      .set<engine::LayoutItem>({})
+      .set<engine::TextVisual>({.font = font.id(), .text = "OK", .size = 16.0F});
+  int clicks = 0;
+  button.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+
+  // "A text field"
+  const flecs::entity name =
+      world.entity()
+          .child_of(panel)
+          .set<engine::Transform2D>({})
+          .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fit()})
+          .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
+          .set<engine::TextField>({.font = font.id(), .size = 15.0F, .placeholder = "your name"});
+  std::string submitted;
+  name.observe<engine::TextSubmitted>([&submitted, name] {
+    submitted = name.get<engine::TextField>().text();
+  });
+
+  // "A scrolling list"
+  const flecs::entity list =
+      world.entity()
+          .child_of(panel)
+          .set<engine::Transform2D>({})
+          .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column,
+                                         .gap = 2, .align = engine::LayoutAlign::Stretch})
+          .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(120)})
+          .set<engine::ScrollContainer>({});
+  for (int i = 0; i < 50; ++i) {
+    world.entity().child_of(list).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
+        .set<engine::TextVisual>({.font = font.id(), .text = "Row " + std::to_string(i)});
+  }
+
+  // "An image by path"
+  const flecs::entity icon = world.entity().child_of(root).set<engine::Transform2D>({.position = {100, 100}})
+      .set<engine::ImageVisual>({.path = "images/icon-128.png", .size = {32, 32}});
+
+  frame(panel);
+  // The value sits at the right end of its row (inside the 12 px padding).
+  const float valueRight = value.get<engine::Transform2D>().position.x + value.get<engine::LayoutRect>().size.x;
+  EXPECT_NEAR(valueRight, 300.0F - 24.0F, 1.0F);
+  EXPECT_TRUE(icon.get<engine::ImageVisual>().image);
+
+  // Tab focuses the button (first focusable), Enter clicks it.
+  frame(panel, {press(engine::Key::Tab), press(engine::Key::Enter)});
+  EXPECT_EQ(clicks, 1);
+  // Tab to the text field, type, submit.
+  frame(panel, {press(engine::Key::Tab), engine::TextEvent{U'A'}, engine::TextEvent{U'l'},
+                press(engine::Key::Enter)});
+  EXPECT_EQ(submitted, "Al");
+
+  // The wheel over the list scrolls it.
+  const glm::mat3 listWorld = list.get<engine::WorldTransform2D>().matrix;
+  const glm::vec2 overList{listWorld * glm::vec3{20.0F, 20.0F, 1.0F}};
+  frame(panel, {}, {.position = overList, .inside = true, .wheel = {0.0F, -1.0F}});
+  EXPECT_GT(list.get<engine::ScrollContainer>().offset.y, 0.0F);
+}
+
+}  // namespace

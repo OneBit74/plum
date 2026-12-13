@@ -1,5 +1,7 @@
 # Engine
 
+User guide (components, frame loop, recipes): [docs/GUIDE.md](docs/GUIDE.md).
+
 Cross-platform 2D engine. Stack: C++26, nix, CMake, bgfx, GLFW, glm, flecs, Tracy, Fruit, gtest.
 
 ## Build

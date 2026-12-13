@@ -1,0 +1,395 @@
+# Engine user guide
+
+How to build an application with the engine: the services, the frame loop, the ECS
+components (flecs) and what each of them does. For the project's history, decisions and
+roadmap see `HANDOFF.md`; for build details see `README.md`.
+
+The code examples in the "Recipes" section are compiled and run by
+`tests/docs_examples_test.cpp`, so they match the current API.
+
+## Contents
+
+1. [Conventions](#conventions)
+2. [Building and running](#building-and-running)
+3. [Modules and services](#modules-and-services)
+4. [Setting up an application](#setting-up-an-application)
+5. [The frame loop](#the-frame-loop)
+6. [Component reference](#component-reference)
+7. [Events](#events)
+8. [Recipes](#recipes)
+9. [Drawing without the ECS](#drawing-without-the-ecs)
+10. [Assets: images and fonts](#assets-images-and-fonts)
+11. [Pitfalls](#pitfalls)
+
+## Conventions
+
+- **Pixels, origin top-left, y down.** All positions and sizes are window (framebuffer)
+  pixels. On HiDPI screens the pointer position is already scaled to framebuffer pixels.
+- **Rotation** is in radians; positive turns clockwise on screen.
+- **Colors** are `glm::vec4` RGBA in [0, 1] with *straight* (not premultiplied) alpha. The
+  renderer premultiplies internally; everything blends with premultiplied alpha.
+- **Text size** is pixels per em (roughly the font size in pixels).
+- **Draw order:** by `layer` (0-255), then `z`, then scene order (parents before children,
+  siblings in creation order). Later draws cover earlier ones.
+- **Strings** are UTF-8 (`std::string`).
+
+## Building and running
+
+```sh
+nix develop                                  # GCC 16, CMake, all dependencies
+cmake --preset debug && cmake --build --preset debug
+ctest --preset debug                         # unit tests (+ GPU tests, label "gpu")
+./build/debug/sandbox/sandbox                # the demo application
+nix build                                    # package build, runs the non-GPU tests
+```
+
+Environment variables:
+
+| Variable | Effect |
+|---|---|
+| `ENGINE_BGFX_RENDERER=vulkan\|opengl` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux). Also used by the GPU tests. |
+| `ENGINE_ASSETS_DIR=<dir>` | Sandbox only: where `fonts/` and `images/` are found. |
+| `ENGINE_DEBUG_ATLAS=1` | Sandbox only: shows image atlas page 0 on a checkerboard. |
+
+The GPU tests (`ENGINE_BUILD_GPU_TESTS`, on in the debug preset) render offscreen through
+the real shaders and need a GPU and an X display.
+
+## Modules and services
+
+| Module (CMake target) | What it gives you |
+|---|---|
+| `engine_core` | Profiling macros (`ENGINE_ZONE_SCOPED`, Tracy), `SlotMap`. |
+| `engine_platform_api` / `engine_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`; GLFW implementation. |
+| `engine_render_api` / `engine_render` | `IRenderer`: boxes, text, images, fonts; bgfx implementation. |
+| `engine_text` | Fonts (`FontFace`, `SlugFont`), UTF-8, text layout and editing (`TextEditor`). |
+| `engine_image` | `ImageData`, image decoding, atlas packing. |
+| `engine_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets. |
+| `engine_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling. |
+| `engine_app` | `Application`: the main loop. |
+
+Services are composed with Google Fruit in one place, the *composition root* (see
+`sandbox/main.cpp`). Per-entity data lives in flecs, never in services.
+
+| Service | Fruit component | Needs |
+|---|---|---|
+| `IWindow`, `IClipboard` (same object) | `getWindowComponent()` | `WindowConfig` |
+| `IRenderer` | `getRendererComponent()` | `IWindow` |
+| `IImageCache` | `getImageCacheComponent()` | `IRenderer`, `AssetConfig` |
+| `IFontCache` | `getFontCacheComponent()` | `IRenderer`, `AssetConfig` |
+| `Application` | (injected constructor) | `IWindow`, `IRenderer` |
+
+`WindowConfig{title, width, height}` and `AssetConfig{root}` are plain structs you provide.
+
+## Setting up an application
+
+```cpp
+fruit::Component<engine::Application, engine::IRenderer, engine::IWindow, engine::IClipboard,
+                 engine::IImageCache, engine::IFontCache>
+getRootComponent() {
+  return fruit::createComponent()
+      .registerProvider([] { return engine::WindowConfig{.title = "My app", .width = 1280, .height = 720}; })
+      .registerProvider([] { return engine::AssetConfig{.root = "assets"}; })
+      .install(engine::getWindowComponent)
+      .install(engine::getRendererComponent)
+      .install(engine::getImageCacheComponent)
+      .install(engine::getFontCacheComponent);
+}
+
+int main() {
+  fruit::Injector<engine::Application, engine::IRenderer, engine::IWindow, engine::IClipboard,
+                  engine::IImageCache, engine::IFontCache> injector(getRootComponent);
+  engine::IWindow* window = injector.get<engine::IWindow*>();
+  engine::FontHandle font = injector.get<engine::IFontCache*>()->load("fonts/Inter-Regular.ttf");
+
+  flecs::world world;  // declared after the injector, so it is destroyed first
+  engine::registerSceneComponents(world);
+  engine::registerImageAssets(world, *injector.get<engine::IImageCache*>());
+  engine::registerInteractionComponents(world);
+  engine::registerLayoutComponents(world);
+  engine::registerFocusComponents(world);
+  engine::registerTextFieldComponents(world, injector.get<engine::IClipboard*>());
+  engine::registerScrollComponents(world);
+
+  const flecs::entity root = world.entity("scene").set<engine::Transform2D>({});
+  // ... build the scene under root (see Recipes) ...
+
+  engine::PointerInteraction pointer;
+  engine::FocusManager focus;
+  engine::ScrollInteraction scrolling;
+  injector.get<engine::Application*>()->run([&](engine::IRenderer& renderer) {
+    // the frame loop below
+  });
+}
+```
+
+Keep every handle (`FontHandle`, `ImageHandle`) and the flecs world inside the injector's
+lifetime: they release GPU resources through the renderer.
+
+## The frame loop
+
+`Application::run` polls window events, calls `beginFrame`, your callback, then
+`endFrame`. Inside the callback, call the systems in this order:
+
+```cpp
+const engine::PointerState pointerState = window->pointer();
+scrolling.update(root, pointerState, focus.focused());   // 1. wheel + scroll-into-view
+engine::updateLayout(layoutRoot, available, renderer);    // 2. for each layout root
+engine::updateWorldTransforms(root);                      // 3. local -> world matrices
+pointer.update(root, pointerState);                       // 4. Hovered/Pressed, Click
+focus.update(root, window->inputEvents(), &pointer);      // 5. focus, KeyInput/TextInput
+engine::updateTextFields(world, pointer, pointerState, seconds, renderer);  // 6.
+// 7. your game/UI logic: react to tags, change components
+engine::submitDrawables(root, renderer);                  // 8. draw the scene
+// 9. overlays (use visibleClip(entity) to clip them like the scene)
+```
+
+Why this order: scrolling must change offsets *before* layout so they show in the same
+frame; picking needs this frame's transforms; focus needs this frame's press; text fields
+need focus and keys; drawing comes last. `renderScene(root, renderer)` is steps 3 and 8 in
+one call when you need neither input nor layout.
+
+## Component reference
+
+Kinds: **data** (you set fields), **tag** (no data, presence matters), **written by**
+(maintained by a system; read it, do not set it).
+
+### Scene and transforms (`ecs/components.hpp`, `ecs/scene.hpp`)
+
+| Component | Kind | Effect |
+|---|---|---|
+| `Transform2D{position, rotation, scale}` | data | Placement relative to the flecs parent (`child_of`). Scale, then rotate, then translate. Layout overwrites `position` of laid-out items. Also gives the entity flecs' `OrderedChildren`, so children keep creation order. |
+| `WorldTransform2D{matrix}` | written by `updateWorldTransforms` | Parent world × local. Entities without `Transform2D` pass the parent's through. |
+| `DrawOrder{layer, z}` | data | Draw order (see Conventions). Default: layer 0, z 0. Applies to this entity's own visuals only, not to its children. |
+| `Hidden` | tag | The entity and its whole subtree are not drawn, picked, focused or laid out. |
+
+### Visuals
+
+| Component | Effect |
+|---|---|
+| `BoxVisual{size, color, pivot}` | A filled rectangle. `pivot` is the point of the box on the entity's origin: (0,0) top-left, (0.5,0.5) center (default). |
+| `ImageVisual{path, image, size, tint, pivot, uv}` | An image. Give `path` (loaded through the image cache when the component is set) or `image` (an `ImageHandle`). Zero `size` = the image's pixel size. `uv` selects a part of the image. Holds the image alive. |
+| `TextVisual{font, text, size, color}` | Text. The pen starts on the baseline at the origin (laid out: at the top-left, first baseline below it). `font` is a `FontId` (`FontHandle::id()`). |
+
+One entity may have a box, an image and text at once; they draw in that order.
+
+### Layout (`ecs/layout.hpp`)
+
+| Component | Kind | Effect |
+|---|---|---|
+| `LayoutContainer{direction, padding, gap, align, justify}` | data | Arranges its children that have a `LayoutItem`, in creation order. `direction`: `Row`/`Column`. `padding`: left, top, right, bottom. `align` (across): `Start`, `Center`, `End`, `Stretch`. `justify` (along, when nothing grows): `Start`, `Center`, `End`, `SpaceBetween`. |
+| `LayoutItem{width, height}` | data | Takes part in the parent's layout. Each axis: `SizeRule::fit()` (content size), `fixed(px)`, `grow(weight)` (content + share of the leftover; across the direction it fills). |
+| `LayoutRect{size}` | written by `updateLayout` | The entity's rectangle; its top-left corner is the entity's origin. A box or image then fills it (their own size and pivot are ignored), text starts at the first baseline, and the whole rect is the hit area. |
+
+Content sizes for `fit`: text = measured text; image = `ImageVisual::size`; container =
+children + gaps + padding; text field = placeholder width and `rows` lines (never its
+content). Items never shrink below their content size (no flex-shrink yet). Positions are
+rounded to whole pixels. `updateLayout(root, available, renderer)` needs a `LayoutContainer`
+on `root`; without a `LayoutItem` the root is exactly `available`.
+
+### Pointer interaction (`ecs/interaction.hpp`)
+
+| Component | Kind | Effect |
+|---|---|---|
+| `Interactive` | tag | Can be hovered, pressed, clicked. Hit area: `LayoutRect`, else `BoxVisual`, else `ImageVisual` rectangle. |
+| `Hovered` | written by `PointerInteraction` | The pointer is over this entity (topmost only). |
+| `Pressed` | written by `PointerInteraction` | The primary button went down on it and is still down. |
+
+`pick(root, point)` returns the topmost interactive entity at a point, respecting draw
+order, transforms, `Hidden` and scroll clipping.
+
+### Keyboard focus (`ecs/focus.hpp`)
+
+| Component | Kind | Effect |
+|---|---|---|
+| `Focusable` | tag | Can receive focus: Tab/Shift+Tab cycle in scene order, clicking focuses it. |
+| `Focused` | written by `FocusManager` | Has focus. Receives `KeyInput`/`TextInput`. |
+| `AcceptsText` | tag | Enter/Space are input for it instead of activating it as a button. |
+
+A focused `Interactive` entity without `AcceptsText` is clicked by Enter or Space (a
+`Click` event). Clicking anything that is not focusable clears focus.
+`FocusManager::focus(entity)` sets focus from code.
+
+### Text fields (`ecs/text_field.hpp`)
+
+| Component | Effect |
+|---|---|
+| `TextField{font, size, placeholder, multiline, rows, padding, colors…}` | An editable field. Must be laid out (`LayoutItem`); give it a `BoxVisual` for a background. Adds `Interactive`, `Focusable`, `AcceptsText` automatically. Read the text with `get<TextField>().text()`; set it with `ensure<TextField>().editor.setText(...)`. The fields after `caretColor` are internal state. |
+
+Keys: arrows (Ctrl: words, Shift: select), Home/End (multi-line: visual line, Ctrl: whole
+text), Up/Down (multi-line), Backspace/Delete (Ctrl: words), Ctrl+A/C/X/V, Escape (clear
+selection), Enter (single-line: submit; multi-line: new line, Ctrl+Enter: submit). Mouse:
+click places the caret, drag selects, double click selects a word. Long text scrolls inside;
+multi-line text wraps at the field width.
+
+### Scrolling (`ecs/scroll.hpp`)
+
+| Component | Effect |
+|---|---|
+| `ScrollContainer{vertical, horizontal, wheelStep, showScrollbars, scrollbarColor}` | On a `LayoutContainer` with a fixed or grow size: children keep their full size and are shifted by `offset`; the subtree is clipped to the container. `offset` (settable), `content` and `viewport` are maintained by layout. |
+
+The wheel scrolls the innermost container under the pointer that can still move, then
+outer ones (chaining). When focus moves into a container, the focused entity is scrolled
+into view. `visibleClip(entity)` gives the clip the scene applies to an entity, for
+overlays you draw yourself.
+
+## Events
+
+flecs events are emitted on one entity; subscribe on that entity with
+`entity.observe<Event>([](Event& e) { ... })` (or `[] { ... }` for empty events).
+
+| Event | Emitted by | When |
+|---|---|---|
+| `Click{position}` | `PointerInteraction`, `FocusManager` | Pressed and released on the same `Interactive` entity, or Enter/Space while focused. |
+| `FocusGained`, `FocusLost` | `FocusManager` | Focus moves. |
+| `KeyInput{event}` | `FocusManager` | A key event while focused (not Tab). `event.key`, `.action`, `.modifiers`. |
+| `TextInput{codepoint}` | `FocusManager` | A typed character while focused (keyboard layout applied). |
+| `TextChanged` | text field | After every edit. |
+| `TextSubmitted` | text field | Enter (single-line) or Ctrl+Enter (multi-line). |
+
+Events reach only observers registered *on that entity* (`entity.observe`); world-level
+`world.observer<T>().event<E>()` observers do not see them.
+
+## Recipes
+
+### A button
+
+```cpp
+const flecs::entity button =
+    world.entity()
+        .child_of(parent)
+        .set<engine::Transform2D>({})
+        .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row,
+                                       .padding = {14, 6, 14, 6}})
+        .set<engine::LayoutItem>({})
+        .set<engine::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}})
+        .add<engine::Interactive>()
+        .add<engine::Focusable>();
+world.entity()
+    .child_of(button)
+    .set<engine::Transform2D>({})
+    .set<engine::LayoutItem>({})
+    .set<engine::TextVisual>({.font = font.id(), .text = "OK", .size = 16.0F});
+button.observe<engine::Click>([](engine::Click&) { /* clicked, by mouse or keyboard */ });
+```
+
+Hover and press feedback: check `has<engine::Hovered>()` / `has<engine::Pressed>()` each
+frame and change the `BoxVisual` color.
+
+### A laid-out panel
+
+```cpp
+const flecs::entity panel =
+    world.entity()
+        .child_of(root)
+        .set<engine::Transform2D>({.position = {40, 40}})  // the panel itself is placed by hand
+        .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column,
+                                       .padding = {12, 12, 12, 12}, .gap = 8,
+                                       .align = engine::LayoutAlign::Stretch})
+        .set<engine::LayoutItem>({engine::SizeRule::fixed(300), engine::SizeRule::fit()})
+        .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 1.0F}});
+// A row: label on the left, value pushed to the right by a growing spacer.
+const flecs::entity row = world.entity().child_of(panel).set<engine::Transform2D>({})
+    .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row})
+    .set<engine::LayoutItem>({});
+world.entity().child_of(row).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
+    .set<engine::TextVisual>({.font = font.id(), .text = "Volume"});
+world.entity().child_of(row).set<engine::Transform2D>({})
+    .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(1)});
+world.entity().child_of(row).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
+    .set<engine::TextVisual>({.font = font.id(), .text = "80 %"});
+// Every frame: engine::updateLayout(panel, glm::vec2{0.0F}, renderer);
+```
+
+### A text field
+
+```cpp
+const flecs::entity name =
+    world.entity()
+        .child_of(panel)
+        .set<engine::Transform2D>({})
+        .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fit()})
+        .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
+        .set<engine::TextField>({.font = font.id(), .size = 15.0F, .placeholder = "your name"});
+name.observe<engine::TextSubmitted>([name] {
+  const std::string& text = name.get<engine::TextField>().text();
+  // ...
+});
+// Multi-line: .multiline = true, .rows = 4
+```
+
+### A scrolling list
+
+```cpp
+const flecs::entity list =
+    world.entity()
+        .child_of(panel)
+        .set<engine::Transform2D>({})
+        .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column,
+                                       .gap = 2, .align = engine::LayoutAlign::Stretch})
+        .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(120)})
+        .set<engine::ScrollContainer>({});
+for (int i = 0; i < 50; ++i) {
+  world.entity().child_of(list).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
+      .set<engine::TextVisual>({.font = font.id(), .text = "Row " + std::to_string(i)});
+}
+```
+
+### An image by path
+
+```cpp
+world.entity().child_of(parent).set<engine::Transform2D>({.position = {100, 100}})
+    .set<engine::ImageVisual>({.path = "images/icon-128.png", .size = {32, 32}});
+```
+
+A missing file shows a magenta/black checkerboard and logs an error.
+
+## Drawing without the ECS
+
+`IRenderer` can be used directly between `beginFrame` and `endFrame` (inside the
+`Application::run` callback):
+
+```cpp
+renderer.drawBox({.center = {200, 100}, .size = {120, 40}, .color = {1, 0, 0, 0.5F}});
+renderer.drawText({.font = font.id(), .utf8 = "Hello", .position = {150, 105}, .size = 20});
+renderer.drawImage({.image = icon.id(), .center = {300, 100}, .size = {48, 48}});
+```
+
+Each draw takes `layer`, `z`, a `transform` (`glm::mat3`, see `affine2d.hpp`:
+`affine2D`, `rotationAround`) and an optional `clip` rectangle. `stats()` reports the last
+frame's draw calls, quads and atlas pages.
+
+## Assets: images and fonts
+
+- **Images:** `IImageCache::load(path)` loads PNG/JPEG/TGA/BMP once per path and returns an
+  `ImageHandle` (reference-counted; the last copy frees the image). `add(ImageData)`
+  uploads generated pixels (`makeImage(w, h, rgba)`). Small images share atlas pages and draw
+  in one batch. Failures give the placeholder checkerboard.
+- **Fonts:** `IFontCache::load(path)` loads a TTF/OTF once per path and returns a
+  `FontHandle`; pass `handle.id()` to text components and draws. Fonts start with printable
+  ASCII; any other character gets its glyph built the first time text uses it (characters
+  the font lacks show as a box). A missing font gives an empty handle, and its text is not
+  drawn.
+
+Paths are relative to `AssetConfig::root`.
+
+## Pitfalls
+
+- **Register before use.** Call the `register*Components` functions before creating
+  entities with those components; `registerTextFieldComponents` must come before any
+  `TextField` is added.
+- **Lifetimes.** Handles release GPU resources through the renderer: keep them (and the
+  flecs world) inside the injector's lifetime. Holding a `FontId` does not keep a font
+  alive; hold the `FontHandle`.
+- **Laid-out entities ignore their visual's size and pivot**; set sizes through
+  `LayoutItem`. Text fields are sized by placeholder and `rows`, not by their text.
+- **Content does not shrink.** A row whose items are wider than the row overflows.
+- **Scroll containers need a fixed or grow size**; with `fit` they just grow.
+- **Overlays you draw yourself** (focus rings, highlights) are not clipped by scroll
+  containers unless you pass `visibleClip(entity)` as their `clip`.
+- **Input is sampled once per frame:** a press and release within one frame is missed.
+- **Events are entity-local** (see Events).
+
+## Keeping this guide current
+
+Every change to a public header, component, event, service or the frame loop updates this
+guide in the same commit, and the recipes stay compiled by `tests/docs_examples_test.cpp`.
