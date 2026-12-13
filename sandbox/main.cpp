@@ -209,6 +209,19 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId 
       .set<Transform2D>({.position = {0.0F, -70.0F}})
       .set<BoxVisual>({.size = {300.0F, 40.0F}, .color = {0.36F, 0.42F, 0.95F, 1.0F}})
       .set<engine::DrawOrder>({.layer = 2});
+  // A broken asset path: shows the magenta/black missing-image placeholder (and logs an
+  // error), next to a label saying so.
+  world.entity()
+      .child_of(card)
+      .set<Transform2D>({.position = {-130.0F, 112.0F}})
+      .set<engine::ImageVisual>({.path = "images/does-not-exist.png", .size = {24.0F, 24.0F}})
+      .set<engine::DrawOrder>({.layer = 2});
+  world.entity()
+      .child_of(card)
+      .set<Transform2D>({.position = {-110.0F, 118.0F}})
+      .set<TextVisual>({.font = font, .text = "images/does-not-exist.png", .size = 15.0F,
+                        .color = {1.0F, 0.6F, 0.9F, 1.0F}})
+      .set<engine::DrawOrder>({.layer = 2});
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {125.0F, -70.0F}})

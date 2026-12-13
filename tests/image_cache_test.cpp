@@ -96,6 +96,25 @@ TEST_F(ImageCacheTest, MissingFilesGetOneSharedPlaceholder) {
   EXPECT_FALSE(cache->load("images/pixels-4x2.png").isMissing());
 }
 
+TEST_F(ImageCacheTest, ImagesTheRendererRejectsGetThePlaceholder) {
+  bool reject = true;
+  ON_CALL(renderer, addImage(_)).WillByDefault([&](const engine::ImageData& image) {
+    if (reject && image.width != 16) {  // let the 16x16 placeholder through
+      throw std::invalid_argument("too large for the GPU");
+    }
+    ++added;
+    return nextId++;
+  });
+  const ImageHandle loaded = cache->load("images/pixels-4x2.png");
+  const ImageHandle generated = cache->add(tinyImage());
+  EXPECT_TRUE(loaded.isMissing());
+  EXPECT_EQ(loaded, generated);
+  EXPECT_EQ(cache->loadedCount(), 0U);
+
+  reject = false;  // not cached: the next attempt uploads the real file
+  EXPECT_FALSE(cache->load("images/pixels-4x2.png").isMissing());
+}
+
 TEST_F(ImageCacheTest, PlaceholderIsAMagentaAndBlackCheckerboard) {
   engine::ImageData uploaded;
   ON_CALL(renderer, addImage(_)).WillByDefault([&](const engine::ImageData& image) {

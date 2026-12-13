@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -132,8 +133,12 @@ class BgfxRenderer final : public IRenderer {
   }
 
   ImageId addImage(const ImageData& image) override {
-    if (image.width == 0 || image.height == 0 || image.width > 0xFFFF || image.height > 0xFFFF) {
-      throw std::invalid_argument("addImage: unsupported image size");
+    const std::uint32_t maxSize = bgfx::getCaps()->limits.maxTextureSize;
+    if (image.width == 0 || image.height == 0 || image.width > maxSize || image.height > maxSize) {
+      throw std::invalid_argument("addImage: " + std::to_string(image.width) + "x" +
+                                  std::to_string(image.height) +
+                                  " is empty or larger than the GPU's texture limit of " +
+                                  std::to_string(maxSize) + " px");
     }
     ImageSlot slot;
     if (const auto placement = atlas_->insert(image)) {

@@ -71,24 +71,34 @@ class ImageCache final : public IImageCache {
         return ImageHandle{std::move(live)};
       }
     }
-    ImageData image;
+    std::shared_ptr<const detail::ImageEntry> entry;
     try {
-      image = loadImage(file);
-    } catch (const std::runtime_error& error) {
-      std::fprintf(stderr, "image cache: %s (showing the missing-image placeholder)\n",
-                   error.what());
-      return placeholder();
+      entry = upload(loadImage(file), key);
+    } catch (const std::exception& error) {
+      return failed(error);
     }
-    std::shared_ptr<const detail::ImageEntry> entry = upload(image, key);
     core_->loaded[key] = entry;
     return ImageHandle{std::move(entry)};
   }
 
-  ImageHandle add(const ImageData& image) override { return ImageHandle{upload(image, {})}; }
+  ImageHandle add(const ImageData& image) override {
+    try {
+      return ImageHandle{upload(image, {})};
+    } catch (const std::exception& error) {
+      return failed(error);
+    }
+  }
 
   [[nodiscard]] std::size_t loadedCount() const override { return core_->loaded.size(); }
 
  private:
+  // Reading, decoding or uploading failed (the renderer throws for images it cannot take).
+  ImageHandle failed(const std::exception& error) {
+    std::fprintf(stderr, "image cache: %s (showing the missing-image placeholder)\n",
+                 error.what());
+    return placeholder();
+  }
+
   // Shared by every failed load while any of them is alive.
   ImageHandle placeholder() {
     if (auto live = core_->placeholder.lock()) {

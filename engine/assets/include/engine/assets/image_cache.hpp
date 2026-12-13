@@ -67,12 +67,14 @@ class IImageCache {
 
   /// Loads `path` (relative to AssetConfig::root, or absolute) or returns the handle that
   /// is already live for it; paths that normalize to the same file share one image.
-  /// If the file cannot be read or decoded, logs an error and returns the shared
-  /// placeholder (a magenta/black checkerboard, isMissing() true). Failures are not
-  /// cached: a later load() tries the file again.
+  /// If the file cannot be read or decoded, or the renderer rejects it (too large for the
+  /// GPU, out of image slots), logs an error and returns the shared placeholder (a
+  /// magenta/black checkerboard, isMissing() true). Failures are not cached: a later
+  /// load() tries the file again. Throws only if the placeholder itself cannot be uploaded.
   virtual ImageHandle load(const std::filesystem::path& path) = 0;
 
-  /// Uploads a generated image. Not cached: every call makes a new image.
+  /// Uploads a generated image. Not cached: every call makes a new image. If the renderer
+  /// rejects it, logs an error and returns the placeholder, like load().
   virtual ImageHandle add(const ImageData& image) = 0;
 
   /// Number of loaded files that still have handles.
