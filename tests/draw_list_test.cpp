@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <array>
+
 #include <numbers>
 
 #include "engine/render/affine2d.hpp"
@@ -293,6 +295,23 @@ TEST(PhysicalScissorTest, CutsToTheFramebufferAndRejectsEmpty) {
             (engine::PhysicalScissor{0, 0, 15, 20}));
   EXPECT_FALSE(engine::physicalScissor({{50, 50}, {60, 60}}, 1.0F, {40, 40}).has_value());
   EXPECT_FALSE(engine::physicalScissor({{5, 5}, {5, 9}}, 1.0F, {40, 40}).has_value());
+}
+
+}  // namespace
+
+namespace {
+
+TEST(DrawListTest, CornerColorsMakeGradients) {
+  engine::DrawList list;
+  list.addBox({.center = {10, 10}, .size = {20, 20},
+               .cornerColors = std::array<glm::vec4, 4>{glm::vec4{1, 0, 0, 1}, glm::vec4{0, 1, 0, 1},
+                                                        glm::vec4{0, 0, 1, 1}, glm::vec4{1, 1, 1, 1}}});
+  list.build();
+  const auto vertices = list.boxVertices();
+  ASSERT_EQ(vertices.size(), 4U);
+  EXPECT_NE(vertices[0].abgr, vertices[1].abgr);
+  EXPECT_NE(vertices[1].abgr, vertices[2].abgr);
+  EXPECT_EQ(vertices[3].abgr, 0xFFFFFFFFU);  // bottom-left: white, opaque
 }
 
 }  // namespace

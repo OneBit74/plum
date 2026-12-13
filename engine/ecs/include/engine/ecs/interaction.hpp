@@ -114,6 +114,19 @@ struct DragEnd {
   flecs::entity dropTarget{};  // the DropTarget that received a Drop, if any
 };
 
+/// Tag: while this entity is held (pressed and not released), PointerInteraction emits
+/// PointerHeld on it every frame, from the press on, so it can follow the pointer
+/// (colour fields, canvases, custom sliders). Needs Interactive (or something that makes
+/// it pickable) to be pressed.
+struct TracksPointer {};
+/// Emitted on a TracksPointer entity at the press, every frame while held, and at the
+/// release (`released`). `local`: the pointer in the entity's local space.
+struct PointerHeld {
+  glm::vec2 position{0.0F};  // logical window pixels
+  glm::vec2 local{0.0F};
+  bool released{false};
+};
+
 /// Registers the interaction tags, Draggable and the Click and drag events.
 void registerInteractionComponents(flecs::world& world);
 
@@ -171,6 +184,8 @@ class PointerInteraction {
   glm::vec2 dragGrabLocal_{0.0F};
   flecs::entity dropHover_;
   flecs::entity root_;
+  flecs::entity tracking_;  // a held TracksPointer entity
+  void emitHeld(glm::vec2 at, bool released);
 
   flecs::entity hovered_;
   flecs::entity pressTarget_;

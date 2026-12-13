@@ -169,6 +169,13 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 - Sandbox: windows, labels, fields, buttons (Cancel `Raised`, OK `Accent`, close `Danger`), list rows (`Surface`/`Raised`) and the card chrome use roles; a "Dark theme / Light theme" dropdown in the scroll list window switches live (verified in Chromium). The list window moved up 40 px for the dropdown (a shorter list put the interaction test's drop target in the auto-scroll zone).
 - Tests: role resolution and live switch, interactive roles, widgets themed vs explicit colors, focus ring from the theme, the theming recipe; text field selection color now compared with the theme.
 
+### Color picker (2026-12-13, owner request)
+
+- Renderer: `Box::cornerColors` (TL, TR, BR, BL; per-vertex colors, exact for one-axis gradients). ECS: `GradientVisual{from, to, vertical, size}`. Input: `TracksPointer` tag + `PointerHeld{position, local, released}` emitted by `PointerInteraction` at the press, every held frame and at the release (press-and-drag areas; the slider still uses its knob).
+- `ColorPicker{color, alpha, size}` (+ `ColorChanged`), helpers `hsvToRgb`, `rgbToHsv`, `colorToHex`, `colorFromHex` (`#RGB`, `#RRGGBB`, `#RRGGBBAA`). Parts (created in `updateWidgets`, laid out from the next frame): SV field = white->hue gradient + transparent->black overlay (exact SV) with a two-ring marker, hue bar = 6 gradients, alpha bar over a checkerboard, swatch, hex `TextField` (applies on valid TextChanged/TextSubmitted; follows the color unless focused). HSV is kept in the component so hue (and saturation) survive grey/black; "changed from code" = color no longer matches the stored HSV.
+- Sandbox: an "Accent color" window whose picker sets the theme accent live (the theme dropdown keeps the accent). Interaction test step: dragging in the picker logs `sandbox: accent #RRGGBB`.
+- Tests: HSV/hex helpers, picker parts, field/hue/alpha drags (with clamping), hex entry, code changes, hue through grey, gradient vertex colors, the recipe.
+
 ### Pausing while invisible (2026-12-13, owner request)
 
 - `IWindow::isVisible()` (GLFW: not iconified, visible, non-zero framebuffer; web: `!document.hidden` through EM_JS) and `IWindow::waitEvents(timeout)` (`glfwWaitEventsTimeout`; no-op on the web). `Application::runFrame` polls, then skips the frame when invisible; the desktop `run` loop sleeps in `waitEvents(kPausedWaitSeconds = 0.25)` while invisible. `skippedFrames()` counts. On the web `emscripten_set_main_loop_arg(..., 0, ...)` already uses requestAnimationFrame, which browsers stop for hidden tabs; the `document.hidden` check covers browsers that keep calling. `MockWindow` reports visible by default.

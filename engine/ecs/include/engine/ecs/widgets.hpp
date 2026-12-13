@@ -3,6 +3,7 @@
 #include <limits>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <flecs.h>
@@ -102,6 +103,35 @@ struct DropdownPopup {
 struct DropdownOption {
   int index{};
 };
+
+/// A color picker: a saturation/value field (drag in it), a hue bar, an optional alpha
+/// bar, a swatch and a hex field ("#RRGGBB" or "#RRGGBBAA"; Enter or a valid entry applies
+/// it). The entity gets a column layout (unless it has one) holding these parts; give it
+/// a LayoutItem (fit is fine). `color` is straight RGBA; set it to change the picker from
+/// code. Each change by the user emits ColorChanged. The hue survives grey and black
+/// (where RGB has none), so dragging through them does not lose it.
+struct ColorPicker {
+  glm::vec4 color{0.36F, 0.42F, 0.95F, 1.0F};
+  bool alpha{true};     // show the alpha bar and use #RRGGBBAA
+  float size{160.0F};   // width of the field and bars, height of the field
+
+  // Maintained by the widget.
+  glm::vec3 hsv{0.0F};
+  glm::vec4 shown{-1.0F};  // the color the parts show (to notice changes from code)
+  flecs::entity field{}, fieldMarker{}, hueBar{}, hueMarker{}, alphaBar{}, alphaFill{}, alphaMarker{}, swatch{}, hex{};
+};
+/// Emitted on a ColorPicker when the user changed its color.
+struct ColorChanged {
+  glm::vec4 color{};
+};
+
+/// HSV (all in [0, 1]; hue 0 = red, wrapping) to RGB and back; rgbToHsv gives hue 0 for greys.
+[[nodiscard]] glm::vec3 hsvToRgb(glm::vec3 hsv);
+[[nodiscard]] glm::vec3 rgbToHsv(glm::vec3 rgb);
+/// "#RRGGBB", or "#RRGGBBAA" with `withAlpha`.
+[[nodiscard]] std::string colorToHex(glm::vec4 color, bool withAlpha);
+/// Parses "#RGB", "#RRGGBB" or "#RRGGBBAA" (the # is optional); nullopt otherwise.
+[[nodiscard]] std::optional<glm::vec4> colorFromHex(std::string_view text);
 
 void registerWidgetComponents(flecs::world& world);
 /// `renderer` measures and lays out text (dropdown popups).

@@ -510,7 +510,10 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
           .set<LayoutItem>({})
           .set<engine::Dropdown>({.options = {"Dark theme", "Light theme"}, .selected = 0, .size = 13.0F});
   themeChoice.observe<engine::SelectionChanged>([themeChoice](engine::SelectionChanged& changed) {
-    themeChoice.world().set<engine::Theme>(changed.index == 0 ? engine::Theme::dark() : engine::Theme::light());
+    flecs::world ecs = themeChoice.world();
+    engine::Theme theme = changed.index == 0 ? engine::Theme::dark() : engine::Theme::light();
+    theme.set(engine::ThemeColor::Accent, engine::themeOf(ecs)[engine::ThemeColor::Accent]);  // keep the accent
+    ecs.set<engine::Theme>(theme);
   });
   const flecs::entity list = node(frame)
                                  .set<LayoutContainer>({.direction = LayoutDirection::Column,
@@ -553,6 +556,42 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
     }
   }
   return frame;
+}
+
+// A small window with the engine's color picker; it sets the theme's accent color, so
+// buttons, highlights, the slider knob and the card header follow while you drag.
+flecs::entity buildAccentPicker(flecs::world& world, flecs::entity root) {
+  using engine::LayoutItem;
+  using engine::SizeRule;
+  const auto node = [&](flecs::entity parent) {
+    return world.entity().child_of(parent).set<engine::Transform2D>({}).set<engine::DrawOrder>({.layer = 3});
+  };
+  const flecs::entity window =
+      node(root)
+          .set<engine::Transform2D>({.position = {470.0F, 300.0F}})
+          .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column, .padding = {10, 8, 10, 10},
+                                         .gap = 6})
+          .set<LayoutItem>({})
+          .set<engine::BoxVisual>({})
+          .set<engine::Themed>({.box = engine::ThemeColor::Window, .border = engine::ThemeColor::Border})
+          .set<engine::BorderVisual>({.width = 1})
+          .set<engine::Draggable>({})  // drag it by its padding or title
+          .set<engine::StackingContext>({});
+  node(window).set<LayoutItem>({}).set<engine::TextVisual>({.text = "Accent color", .size = 13.0F})
+      .set<engine::Themed>({.text = engine::ThemeColor::TextDim});
+  const flecs::entity picker =
+      node(window).set<LayoutItem>({}).set<engine::ColorPicker>(
+          {.color = engine::themeOf(world)[engine::ThemeColor::Accent], .alpha = false, .size = 140.0F})
+          .set<Anchor>({"AccentPicker"});
+  picker.observe<engine::ColorChanged>([picker](engine::ColorChanged& changed) {
+    flecs::world w = picker.world();
+    engine::Theme theme = engine::themeOf(w);
+    theme.set(engine::ThemeColor::Accent, changed.color);
+    w.set<engine::Theme>(theme);
+    std::printf("sandbox: accent %s\n", engine::colorToHex(changed.color, false).c_str());
+    std::fflush(stdout);
+  });
+  return window;
 }
 
 // ENGINE_DEBUG_ATLAS=1: shows atlas page 0 at 1/4 scale on a checkerboard (so transparent
@@ -631,6 +670,7 @@ int main() {
         .set<engine::DrawOrder>({.layer = 3, .z = 1.0F})
         .set<engine::ResizeHandle>({.max = {640.0F, 0.0F}});
     const flecs::entity scrollList = buildScrollList(world, root);
+    const flecs::entity accentPicker = buildAccentPicker(world, root);
     // A global shortcut: keys nobody focused handled reach the root. F5 puts the dragged
     // panel, card and list back.
     root.observe<engine::KeyInput>([panel, card, scrollList](engine::KeyInput& input) {
@@ -663,6 +703,7 @@ int main() {
       scrolling.update(root, pointer, focus.focused(), window->inputEvents(), seconds);
       engine::updateLayout(panel, glm::vec2{0.0F}, target);
       engine::updateLayout(scrollList, glm::vec2{0.0F}, target);
+      engine::updateLayout(accentPicker, glm::vec2{0.0F}, target);
       engine::updateWidgets(world, target);  // slider knobs, resize handle, reorderable rows
       engine::updateWorldTransforms(root);
       interaction.update(root, pointer);

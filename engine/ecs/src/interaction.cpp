@@ -144,6 +144,8 @@ void registerInteractionComponents(flecs::world& world) {
   world.component<DragEnter>();
   world.component<DragLeave>();
   world.component<Drop>();
+  world.component<TracksPointer>();
+  world.component<PointerHeld>();
 }
 
 flecs::entity pickDropTarget(flecs::entity root, glm::vec2 point, std::string_view kind,
@@ -205,7 +207,19 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
   if (alive(dragHandle_) && pointer.primaryDown) {
     updateDrag(pointer.position);
   }
+  if (alive(tracking_) && pointer.primaryDown && !pressedThisFrame_) {
+    emitHeld(pointer.position, false);
+  }
   wasDown_ = pointer.primaryDown;
+}
+
+void PointerInteraction::emitHeld(glm::vec2 at, bool released) {
+  const WorldTransform2D* world = tracking_.try_get<WorldTransform2D>();
+  const glm::vec2 local = world != nullptr && std::abs(glm::determinant(world->matrix)) > 1e-12F
+                              ? glm::vec2{glm::inverse(world->matrix) * glm::vec3{at, 1.0F}}
+                              : at;
+  const flecs::entity target = tracking_;
+  target.emit<PointerHeld>({at, local, released});
 }
 
 // A press acts on what was under the pointer when the button went down.
@@ -229,6 +243,10 @@ void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
   }
   pressed_ = pressedOn;
   pressed_.add<Pressed>();
+  if (pressedOn.has<TracksPointer>()) {
+    tracking_ = pressedOn;
+    emitHeld(at, false);
+  }
   if (const Draggable* draggable = pressedOn.try_get<Draggable>()) {
     const flecs::entity moved = alive(draggable->target) ? draggable->target : pressedOn;
     if (moved.has<Transform2D>()) {
@@ -251,6 +269,10 @@ void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
 // A click needs press and release on the same entity; releasing elsewhere or dragging
 // the entity cancels it. A drag in progress moves to the release point first.
 void PointerInteraction::release(flecs::entity root, glm::vec2 at) {
+  if (alive(tracking_)) {
+    emitHeld(at, true);
+  }
+  tracking_ = flecs::entity{};
   if (alive(dragHandle_)) {
     updateDrag(at);
   }

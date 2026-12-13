@@ -225,6 +225,7 @@ Kinds: **data** (you set fields), **tag** (no data, presence matters), **written
 |---|---|
 | `BoxVisual{size, color, pivot}` | A filled rectangle. `pivot` is the point of the box on the entity's origin: (0,0) top-left, (0.5,0.5) center (default). |
 | `ImageVisual{path, image, size, tint, pivot, uv}` | An image. Give `path` (loaded through the image cache when the component is set) or `image` (an `ImageHandle`). Zero `size` = the image's pixel size. `uv` selects a part of the image. Holds the image alive. |
+| `GradientVisual{from, to, vertical, size}` | A linear gradient (left to right, or top to bottom) filling the `LayoutRect` (or `size` from the origin); drawn after the box, before the border. Layer two for two-axis effects (the color picker's field is white→hue under transparent→black). |
 | `BorderVisual{size, width, color}` | An outline: four edges `width` thick inside the `LayoutRect` (or `size` from the origin). |
 | `InteractiveColors{normal, hovered, pressed, dropTarget, dragging}` | Box colors by state for an `Interactive` entity: the scene draws the first that applies (dragged, drop target, pressed, hovered, else normal) instead of `BoxVisual::color`. `InteractiveColors::fromBase(color)` derives a set. |
 | `TextVisual{fontPath, font, text, size, color, features, align, wrap}` | Text. The pen starts on the baseline at the origin (laid out: at the top-left, first baseline below it). Font: `fontPath` (loaded through the font cache when the component is set), else `font` (a `FontHandle`), else the default font from `registerFontAssets`. Holds the font alive. `align` (`TextAlign`: `Start`, `Left`, `Center`, `Right`, `End`; Start/End follow the paragraph direction, so right-to-left text aligns right by default) places each line inside the `LayoutRect`, or around the pen when not laid out. `wrap` (laid out only) breaks lines to the rect width; layout then gives the text the height of its lines (a second measure/arrange pass) and lets it narrow to its widest word. |
@@ -282,6 +283,7 @@ on `root`; without a `LayoutItem` the root is exactly `available`.
 | `BeingDragged` | written by `PointerInteraction` | On the drag's target (what moves) while dragging; layout leaves its position alone. |
 | `DropTarget{accepts}` | data | Receives drops of `Draggable`s whose `dropKind` equals `accepts` (empty: any non-empty kind). Hit like `Interactive` entities, but need not be `Interactive`; the dragged subtree is skipped. `pickDropTarget(root, point, kind, skip)` finds one. |
 | `DropHovered` | written by `PointerInteraction` | On the `DropTarget` under a droppable drag. |
+| `TracksPointer` | tag | While the entity is held, `PointerHeld{position, local, released}` is emitted on it at the press, every frame, and at the release: follow the pointer from the press on (color fields, canvases, custom sliders). |
 | `Dragging` | written by `PointerInteraction` | On the `Draggable` entity while a drag is active. `pointer.dragging()` returns it. |
 
 `pick(root, point)` returns the topmost interactive entity at a point, respecting draw
@@ -360,6 +362,7 @@ their parts and lays out dropdown popups).
 |---|---|
 | `Slider{value, min, max, step, knobSize, trackColor, knobColor}` | The entity is the track (give it a `LayoutItem`; it gets a `BoxVisual` if it has none). A `SliderKnob` child is created; drag it or click the track. `ValueChanged{value}` on each change. |
 | `ResizeHandle{target, horizontal, vertical, min, max, size}` | A grip at the bottom-right of `target` (default: its parent) that sets the target's `LayoutItem` to fixed sizes, between `max(min, contentMin)` and `max`. Gets a `BoxVisual` if it has none; adds `Draggable`. |
+| `ColorPicker{color, alpha, size}` | A saturation/value field, a hue bar, an optional alpha bar, a swatch and a hex field (`#RRGGBB` / `#RRGGBBAA`). Drag in the field and bars, or type a hex value. `ColorChanged{color}` on each change by the user; set `color` to change it from code. Keeps its hue through grey and black. Helpers: `hsvToRgb`, `rgbToHsv`, `colorToHex`, `colorFromHex`. Its parts are created after layout and laid out from the next frame. |
 | `Dropdown{options, selected, placeholder, size, maxVisible, colors}` | A selection. The entity is the closed control (give it a `LayoutItem`): it shows the chosen option (or `placeholder`) and an arrow, and gets a background, state colors and focus. Click, or Enter/Space, opens a popup list: a window (`StackingContext`, in front of everything) attached to the scene's top entity, so no panel or scroll list clips it; below the control, or above when there is no room below (`IRenderer::viewportSize()`); scrolling past `maxVisible` options. Choosing emits `SelectionChanged{index}`; Escape, or clicking or tabbing elsewhere, closes it. Up/Down: highlight while open, change the selection while closed. The popup carries `DropdownPopup{owner}` and its rows `DropdownOption{index}`. |
 | `ReorderableChildren{kind}` | On a container: its laid-out children (also later ones) become `Draggable` + `DropTarget` of `kind`; a drop puts the dragged one before or after the target (by half, along the container's direction) and emits `Reordered{moved}` on the container. |
 
@@ -524,6 +527,14 @@ world.entity().child_of(panel).set<engine::Transform2D>({}).set<engine::ResizeHa
 list.set<engine::ReorderableChildren>({.kind = "row"});
 list.observe<engine::Reordered>([](engine::Reordered& r) { /* r.moved changed place */ });
 
+// A color picker (here without alpha).
+const flecs::entity picker = world.entity()
+    .child_of(panel)
+    .set<engine::Transform2D>({})
+    .set<engine::LayoutItem>({})
+    .set<engine::ColorPicker>({.color = {0.9F, 0.4F, 0.1F, 1.0F}, .alpha = false});
+picker.observe<engine::ColorChanged>([](engine::ColorChanged& c) { /* c.color */ });
+
 // A dropdown selection.
 const flecs::entity quality = world.entity()
     .child_of(panel)
@@ -597,6 +608,7 @@ renderer.drawText({.font = font.id(), .utf8 = "Hello", .position = {150, 105}, .
 renderer.drawImage({.image = icon.id(), .center = {300, 100}, .size = {48, 48}});
 ```
 
+`Box::cornerColors` (top-left, top-right, bottom-right, bottom-left) draws gradients.
 Each draw takes `layer`, `stack` (sorts between layer and z: everything with a lower stack
 draws first; the ECS uses it for stacking contexts), `z`, a `transform` (`glm::mat3`, see `affine2d.hpp`:
 `affine2D`, `rotationAround`) and an optional `clip` rectangle. `viewportSize()` is the

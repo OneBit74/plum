@@ -9,6 +9,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "engine/ecs/text_field.hpp"
 #include "engine/ecs/theme.hpp"
 #include "engine/ecs/widgets.hpp"
 #include "mocks.hpp"
@@ -463,6 +464,111 @@ TEST_F(DropdownTest, DeletingTheDropdownRemovesItsPopup) {
   dropdown.destruct();
   frame();
   EXPECT_FALSE(popup.is_alive());
+}
+
+// --- Color helpers ---
+
+TEST(ColorTest, HsvRoundTripsAndKnownValues) {
+  EXPECT_EQ(engine::hsvToRgb({0, 1, 1}), glm::vec3(1, 0, 0));
+  EXPECT_EQ(engine::hsvToRgb({1.0F / 3.0F, 1, 1}), glm::vec3(0, 1, 0));
+  EXPECT_EQ(engine::hsvToRgb({0.5F, 0, 0.5F}), glm::vec3(0.5F));  // no saturation: grey
+  for (const glm::vec3 rgb : {glm::vec3{0.36F, 0.42F, 0.95F}, glm::vec3{0.9F, 0.4F, 0.1F}, glm::vec3{0.2F, 0.8F, 0.5F}}) {
+    const glm::vec3 back = engine::hsvToRgb(engine::rgbToHsv(rgb));
+    EXPECT_NEAR(back.r, rgb.r, 1e-5F);
+    EXPECT_NEAR(back.g, rgb.g, 1e-5F);
+    EXPECT_NEAR(back.b, rgb.b, 1e-5F);
+  }
+}
+
+TEST(ColorTest, HexFormatsAndParses) {
+  EXPECT_EQ(engine::colorToHex({1, 0.5F, 0, 1}, false), "#FF8000");
+  EXPECT_EQ(engine::colorToHex({1, 0.5F, 0, 0.5F}, true), "#FF800080");
+  EXPECT_EQ(engine::colorFromHex("#FF8000"), glm::vec4(1, 128.0F / 255.0F, 0, 1));
+  EXPECT_EQ(engine::colorFromHex("ff800080")->a, 128.0F / 255.0F);
+  EXPECT_EQ(engine::colorFromHex("#F80"), glm::vec4(1, 136.0F / 255.0F, 0, 1));
+  EXPECT_FALSE(engine::colorFromHex("#12345").has_value());
+  EXPECT_FALSE(engine::colorFromHex("#GG0000").has_value());
+}
+
+// --- ColorPicker ---
+
+class ColorPickerTest : public WidgetsTest {
+ protected:
+  void SetUp() override {
+    WidgetsTest::SetUp();
+    engine::registerTextFieldComponents(world, nullptr);
+    picker = item(root, {}).set<engine::ColorPicker>({.color = {1, 0, 0, 1}, .size = 100});
+    picker.observe<engine::ColorChanged>([this](engine::ColorChanged& c) { changes.push_back(c.color); });
+    frame();  // creates the parts (after layout)...
+    frame();  // ...which are laid out from the next frame on
+  }
+  const engine::ColorPicker& state() { return picker.get<engine::ColorPicker>(); }
+  glm::vec2 at(flecs::entity e, glm::vec2 local) {
+    return glm::vec2{e.get<engine::WorldTransform2D>().matrix * glm::vec3{local, 1.0F}};
+  }
+  void dragIn(flecs::entity e, glm::vec2 from, glm::vec2 to) {
+    press(at(e, from));
+    hold(at(e, to));
+    release(at(e, to));
+    frame();
+  }
+
+  flecs::entity picker;
+  std::vector<glm::vec4> changes;
+};
+
+TEST_F(ColorPickerTest, BuildsItsPartsFromTheColor) {
+  ASSERT_TRUE(state().field.is_alive());
+  EXPECT_TRUE(state().alphaBar.is_alive());
+  EXPECT_EQ(state().field.get<engine::LayoutRect>().size, glm::vec2(100, 100));
+  EXPECT_EQ(state().field.get<engine::GradientVisual>().to, glm::vec4(1, 0, 0, 1));  // pure hue
+  EXPECT_EQ(state().fieldMarker.get<Transform2D>().position, glm::vec2(100 - 6, 0 - 6));  // s = 1, v = 1
+  EXPECT_EQ(state().hex.get<engine::TextField>().text(), "#FF0000FF");
+  EXPECT_TRUE(changes.empty());  // building it is not a change by the user
+}
+
+TEST_F(ColorPickerTest, DraggingInTheFieldSetsSaturationAndValue) {
+  dragIn(state().field, {90, 10}, {50, 25});  // s = 0.5, v = 0.75 (the press already counts)
+  ASSERT_FALSE(changes.empty());
+  const glm::vec4 expected{engine::hsvToRgb({0, 0.5F, 0.75F}), 1};
+  EXPECT_NEAR(state().color.r, expected.r, 1e-5F);
+  EXPECT_NEAR(state().color.g, expected.g, 1e-5F);
+  EXPECT_EQ(changes.back(), state().color);
+  // Past the edge it clamps.
+  dragIn(state().field, {50, 50}, {500, -500});
+  EXPECT_EQ(state().color, glm::vec4(1, 0, 0, 1));
+}
+
+TEST_F(ColorPickerTest, HueAndAlphaBars) {
+  dragIn(state().hueBar, {10, 6}, {50, 6});  // hue 0.5: cyan
+  EXPECT_NEAR(state().color.g, 1.0F, 1e-5F);
+  EXPECT_NEAR(state().color.b, 1.0F, 1e-5F);
+  EXPECT_NEAR(state().color.r, 0.0F, 1e-5F);
+  dragIn(state().alphaBar, {50, 6}, {25, 6});
+  EXPECT_NEAR(state().color.a, 0.25F, 1e-5F);
+  EXPECT_EQ(state().swatch.get<engine::BoxVisual>().color, state().color);
+}
+
+TEST_F(ColorPickerTest, HexEntryAndCodeChangesAreApplied) {
+  state().hex.ensure<engine::TextField>().editor.setText("#00FF0080");
+  state().hex.emit<engine::TextChanged>();
+  EXPECT_EQ(state().color, glm::vec4(0, 1, 0, 128.0F / 255.0F));
+  EXPECT_EQ(changes.size(), 1U);
+  // From code: the parts follow, no ColorChanged.
+  picker.ensure<engine::ColorPicker>().color = {0, 0, 1, 1};
+  frame();
+  EXPECT_NEAR(state().hsv.x, 2.0F / 3.0F, 1e-5F);
+  EXPECT_EQ(state().hex.get<engine::TextField>().text(), "#0000FFFF");
+  EXPECT_EQ(changes.size(), 1U);
+}
+
+TEST_F(ColorPickerTest, TheHueSurvivesGrey) {
+  dragIn(state().hueBar, {10, 6}, {50, 6});        // cyan
+  dragIn(state().field, {50, 50}, {0, 50});        // no saturation: grey
+  EXPECT_NEAR(state().hsv.x, 0.5F, 1e-5F);
+  EXPECT_EQ(state().field.get<engine::GradientVisual>().to, glm::vec4(engine::hsvToRgb({0.5F, 1, 1}), 1));
+  dragIn(state().field, {0, 50}, {100, 50});       // saturated again: still cyan
+  EXPECT_NEAR(state().color.r, 0.0F, 1e-5F);
 }
 
 }  // namespace

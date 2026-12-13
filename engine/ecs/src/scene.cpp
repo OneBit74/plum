@@ -2,6 +2,7 @@
 
 #include "stacking.hpp"
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -103,7 +104,8 @@ void updateSubtree(flecs::entity entity, const glm::mat3& parent) {
 void submitTextField(flecs::entity entity, const TextField& field, const LayoutRect& rect,
                      const glm::mat3& world, const EffectiveDrawOrder& order,
                      const std::optional<ClipRect>& inherited, IRenderer& renderer) {
-  const Theme& theme = themeOf(entity.world());
+  const flecs::world ecs = entity.world();
+  const Theme& theme = themeOf(ecs);
   const struct {
     glm::vec4 text, placeholder, selection, caret, scrollbar;
   } colors{field.color.value_or(theme[ThemeColor::Text]), field.placeholderColor.value_or(theme[ThemeColor::TextDim]),
@@ -209,7 +211,8 @@ glm::vec4 boxColor(flecs::entity entity, const BoxVisual& box) {
   const Themed* themed = entity.try_get<Themed>();
   std::optional<InteractiveColors> fromTheme;
   if (themed != nullptr && themed->box) {
-    const Theme& theme = themeOf(entity.world());
+    const flecs::world ecs = entity.world();
+    const Theme& theme = themeOf(ecs);
     const glm::vec4 base = theme[*themed->box];
     if (!themed->interactive) {
       return base;
@@ -308,6 +311,16 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip});
     }
   }
+  if (const GradientVisual* gradient = entity.try_get<GradientVisual>()) {
+    const glm::vec2 size = rect != nullptr ? rect->size : gradient->size;
+    const glm::vec4 a = gradient->from;
+    const glm::vec4 b = gradient->to;
+    // Corners: top-left, top-right, bottom-right, bottom-left.
+    const std::array<glm::vec4, 4> corners =
+        gradient->vertical ? std::array<glm::vec4, 4>{a, a, b, b} : std::array<glm::vec4, 4>{a, b, b, a};
+    renderer.drawBox({.center = size * 0.5F, .size = size, .layer = order.layer, .z = order.z,
+                      .stack = order.stack, .transform = world, .clip = clip, .cornerColors = corners});
+  }
   if (const BorderVisual* border = entity.try_get<BorderVisual>()) {
     BorderVisual drawn = *border;
     if (const Themed* themed = entity.try_get<Themed>(); themed != nullptr && themed->border) {
@@ -371,6 +384,7 @@ void registerSceneComponents(flecs::world& world) {
       });
   world.component<BoxVisual>();
   world.component<BorderVisual>();
+  world.component<GradientVisual>();
   world.component<InteractiveColors>();
   registerThemeComponents(world);
   world.component<ImageVisual>();

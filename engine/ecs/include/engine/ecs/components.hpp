@@ -42,6 +42,16 @@ struct BorderVisual {
   glm::vec4 color{1.0F};  // straight alpha
 };
 
+/// A linear gradient from `from` to `to` (left to right, or top to bottom when
+/// `vertical`), filling the entity's LayoutRect (or `size` from the origin when not laid
+/// out). Drawn after the BoxVisual, before the border.
+struct GradientVisual {
+  glm::vec4 from{1.0F};
+  glm::vec4 to{0.0F, 0.0F, 0.0F, 1.0F};
+  bool vertical{false};
+  glm::vec2 size{0.0F};
+};
+
 /// Colors for an Interactive entity's BoxVisual by its state; the scene draws the first
 /// that applies: dragging (BeingDragged), drop target (DropHovered), pressed, hovered,
 /// otherwise `normal` (BoxVisual::color is ignored). fromBase() derives a set from one color.

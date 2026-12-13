@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 
 #include <optional>
@@ -28,6 +29,10 @@ struct Box {
   MaterialId material{kSolidColorMaterial};
   glm::mat3 transform{1.0F};  // applied after center/size/rotation (see affine2d.hpp)
   std::optional<ClipRect> clip{};  // window-pixel scissor; none draws everywhere
+  /// Per-corner colors (straight alpha; top-left, top-right, bottom-right, bottom-left)
+  /// instead of `color`: gradients. Interpolated across the quad's two triangles, which is
+  /// exact for gradients along one axis.
+  std::optional<std::array<glm::vec4, 4>> cornerColors{};
 };
 
 }  // namespace engine

@@ -33,9 +33,10 @@ std::array<glm::vec2, 4> placeCorners(glm::vec2 center, glm::vec2 size, float ro
 }
 
 void appendBox(const Box& box, std::vector<BoxVertex>& out) {
-  const std::uint32_t abgr = packPremultiplied(box.color);
-  for (const glm::vec2& p : placeCorners(box.center, box.size, box.rotation, box.transform)) {
-    out.push_back({p.x, p.y, abgr});
+  const auto corners = placeCorners(box.center, box.size, box.rotation, box.transform);
+  for (std::size_t i = 0; i < 4; ++i) {
+    const glm::vec4 color = box.cornerColors ? (*box.cornerColors)[i] : box.color;
+    out.push_back({corners[i].x, corners[i].y, packPremultiplied(color)});
   }
 }
 

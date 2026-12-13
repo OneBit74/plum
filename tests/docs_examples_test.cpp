@@ -298,6 +298,21 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   frame(panel, {}, {.position = onTrack, .primaryDown = false, .inside = true});
   EXPECT_EQ(lastValue, 75.0F);
 
+  // ... "A color picker (here without alpha)."
+  glm::vec4 pickedColor{0.0F};
+  const flecs::entity picker = world.entity()
+      .child_of(panel)
+      .set<engine::Transform2D>({})
+      .set<engine::LayoutItem>({})
+      .set<engine::ColorPicker>({.color = {0.9F, 0.4F, 0.1F, 1.0F}, .alpha = false});
+  picker.observe<engine::ColorChanged>([&](engine::ColorChanged& c) { pickedColor = c.color; });
+  frame(panel);
+  frame(panel);
+  EXPECT_EQ(picker.get<engine::ColorPicker>().hex.get<engine::TextField>().text(), "#E6661A");
+  picker.get<engine::ColorPicker>().hex.ensure<engine::TextField>().editor.setText("#00FF00");
+  picker.get<engine::ColorPicker>().hex.emit<engine::TextChanged>();
+  EXPECT_EQ(pickedColor, glm::vec4(0, 1, 0, 1));
+
   // ... "A dropdown selection."
   int pickedQuality = -1;
   const flecs::entity quality = world.entity()
