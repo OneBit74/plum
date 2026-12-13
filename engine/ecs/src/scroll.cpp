@@ -62,6 +62,19 @@ void reveal(ScrollContainer& scroll, glm::vec2 lo, glm::vec2 hi) {
 
 void registerScrollComponents(flecs::world& world) { world.component<ScrollContainer>(); }
 
+std::optional<ClipRect> visibleClip(flecs::entity entity) {
+  std::optional<ClipRect> clip;
+  for (flecs::entity e = entity.parent(); e.is_valid(); e = e.parent()) {
+    const LayoutRect* rect = e.try_get<LayoutRect>();
+    const WorldTransform2D* world = e.try_get<WorldTransform2D>();
+    if (e.has<ScrollContainer>() && rect != nullptr && world != nullptr) {
+      const ClipRect bounds = transformedBounds(world->matrix, glm::vec2{0.0F}, rect->size);
+      clip = clip ? intersect(*clip, bounds) : bounds;
+    }
+  }
+  return clip;
+}
+
 glm::vec4 scrollbarThumb(const ScrollContainer& scroll, int axis) {
   const bool enabled = axis == 0 ? scroll.horizontal : scroll.vertical;
   if (!enabled || scroll.content[axis] <= scroll.viewport[axis] || scroll.viewport[axis] <= 0.0F) {

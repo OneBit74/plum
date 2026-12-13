@@ -6,6 +6,7 @@
 #include <exception>
 #include <filesystem>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -183,7 +184,8 @@ struct ClickCounter {
   glm::vec4 baseColor{1.0F};
 };
 
-// A 2 px accent ring just outside every focused laid-out entity.
+// A 2 px accent ring just outside every focused laid-out entity, clipped like the entity
+// itself (inside a scroll list it must not leave the list).
 void drawFocusRings(flecs::world& world, engine::IRenderer& renderer) {
   world.each([&](flecs::entity e, const engine::LayoutRect& rect, const engine::WorldTransform2D& placement) {
     if (!e.has<engine::Focused>()) {
@@ -195,9 +197,11 @@ void drawFocusRings(flecs::world& world, engine::IRenderer& renderer) {
     const glm::vec2 lo{-kGap - kWidth};
     const glm::vec2 hi = rect.size + glm::vec2{kGap + kWidth};
     const glm::vec4 color{0.55F, 0.75F, 1.0F, 1.0F};
+    const std::optional<engine::ClipRect> clip = engine::visibleClip(e);
     auto edge = [&](glm::vec2 a, glm::vec2 b) {
       renderer.drawBox({.center = (a + b) * 0.5F, .size = glm::abs(b - a), .color = color,
-                        .layer = order.layer, .z = order.z + 100.0F, .transform = placement.matrix});
+                        .layer = order.layer, .z = order.z + 100.0F, .transform = placement.matrix,
+                        .clip = clip});
     };
     edge(lo, {hi.x, lo.y + kWidth});
     edge({lo.x, hi.y - kWidth}, hi);

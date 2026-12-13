@@ -169,6 +169,18 @@ TEST_F(ScrollTest, FocusingAnItemOutOfViewScrollsItIn) {
   EXPECT_EQ(state().offset.y, 50.0F);
 }
 
+// Overlays such as focus rings are drawn outside the scene pass and need the same clip.
+TEST_F(ScrollTest, VisibleClipMatchesWhatTheSceneUses) {
+  std::vector<engine::Box> boxes;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { boxes.push_back(b); });
+  list.ensure<ScrollContainer>().offset.y = 120;
+  frame();
+  engine::submitDrawables(root, renderer);
+  ASSERT_TRUE(engine::visibleClip(rows[3]).has_value());
+  EXPECT_EQ(*engine::visibleClip(rows[3]), *boxes[3].clip);
+  EXPECT_FALSE(engine::visibleClip(list).has_value());  // nothing scrolls around the list
+}
+
 TEST_F(ScrollTest, ScrollbarThumbShowsOnlyWhenContentOverflows) {
   frame();
   const glm::vec4 thumb = engine::scrollbarThumb(state(), 1);

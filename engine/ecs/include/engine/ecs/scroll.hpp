@@ -1,7 +1,11 @@
 #pragma once
 
+#include <optional>
+
 #include <flecs.h>
 #include <glm/glm.hpp>
+
+#include "engine/render/clip_rect.hpp"
 
 #include "engine/platform/window.hpp"
 
@@ -41,6 +45,12 @@ class ScrollInteraction {
  private:
   flecs::entity lastFocused_;
 };
+
+/// The clip that applies to `entity`'s visuals: the intersection of the rectangles of all
+/// scroll containers above it (the same clip submitDrawables uses), or nullopt if none.
+/// For overlays drawn outside the scene pass, such as focus rings. Uses the last
+/// updateWorldTransforms() and updateLayout().
+[[nodiscard]] std::optional<ClipRect> visibleClip(flecs::entity entity);
 
 /// The thumb of a container's scrollbar along `axis` (0 = x, 1 = y) in the container's
 /// local space: (left, top, width, height). Zero size when the content fits.
