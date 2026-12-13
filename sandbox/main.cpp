@@ -17,6 +17,7 @@
 #include "engine/assets/image_cache.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/interaction.hpp"
+#include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/render/affine2d.hpp"
 #include "engine/platform/window_component.hpp"
@@ -157,7 +158,7 @@ void drawDemo(engine::IRenderer& renderer, engine::FontId font, engine::ImageId 
 
   // Rotated text: one label spinning around its pen start, and a fan of labels at fixed
   // angles to compare how edges look at different rotations.
-  const glm::vec2 pivot{1000.0F, 600.0F};
+  const glm::vec2 pivot{780.0F, 650.0F};
   renderer.drawText({.font = font, .utf8 = "spinning", .position = pivot, .size = 28.0F,
                      .color = {1.0F, 0.85F, 0.4F, 1.0F}, .z = 10.0F,
                      .transform = engine::rotationAround(pivot, seconds * 0.5F)});
@@ -173,7 +174,7 @@ void drawDemo(engine::IRenderer& renderer, engine::FontId font, engine::ImageId 
 // Sandbox-only component: a clickable badge counts its clicks in its label.
 struct ClickCounter {
   int clicks{0};
-  flecs::entity label;
+  flecs::entity label{};
   glm::vec4 baseColor{1.0F};
 };
 
@@ -258,6 +259,91 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root, engine::FontId 
   return card;
 }
 
+// A dialog-like panel built only from layout rules; no child has a hand-set position.
+// Clicking OK or Cancel lengthens its label, and the footer reflows around it.
+flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root, engine::FontId font) {
+  using engine::LayoutAlign;
+  using engine::LayoutContainer;
+  using engine::LayoutDirection;
+  using engine::LayoutItem;
+  using engine::LayoutJustify;
+  using engine::SizeRule;
+  using engine::TextVisual;
+
+  constexpr std::uint8_t kLayer = 3;
+  auto node = [&](flecs::entity parent) {
+    return world.entity().child_of(parent).set<engine::Transform2D>({}).set<engine::DrawOrder>(
+        {.layer = kLayer});
+  };
+  auto label = [&](flecs::entity parent, const std::string& text, float size, glm::vec4 color) {
+    return node(parent).set<LayoutItem>({}).set<TextVisual>(
+        {.font = font, .text = text, .size = size, .color = color});
+  };
+  const glm::vec4 light{0.92F, 0.92F, 0.95F, 1.0F};
+  const glm::vec4 dim{0.65F, 0.67F, 0.75F, 1.0F};
+
+  const flecs::entity panel =
+      node(root)
+          .set<engine::Transform2D>({.position = {930.0F, 380.0F}})
+          .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {14, 12, 14, 14},
+                                 .gap = 10, .align = LayoutAlign::Stretch})
+          .set<LayoutItem>({SizeRule::fixed(320), SizeRule::fit()})
+          .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 0.97F}});
+
+  // Header: icon, title, flexible space, close button.
+  const flecs::entity header = node(panel)
+                                   .set<LayoutContainer>({.direction = LayoutDirection::Row,
+                                                          .gap = 8, .align = LayoutAlign::Center})
+                                   .set<LayoutItem>({});
+  node(header).set<LayoutItem>({}).set<engine::ImageVisual>(
+      {.path = "images/icon-128.png", .size = {22, 22}});
+  label(header, "Layout panel", 19.0F, light);
+  node(header).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)});
+  node(header)
+      .set<LayoutItem>({SizeRule::fixed(22), SizeRule::fixed(22)})
+      .set<engine::BoxVisual>({.color = {0.8F, 0.3F, 0.35F, 1.0F}})
+      .add<engine::Interactive>()
+      .set<ClickCounter>({.baseColor = {0.8F, 0.3F, 0.35F, 1.0F}});
+
+  // Rows: name on the left, value pushed to the right by a growing spacer.
+  for (const auto& [name, value] : {std::pair{"Rows", "3"}, std::pair{"Direction", "column"},
+                                    std::pair{"Sizing", "fit / fixed / grow"}}) {
+    const flecs::entity row = node(panel)
+                                  .set<LayoutContainer>({.direction = LayoutDirection::Row,
+                                                         .padding = {8, 5, 8, 5},
+                                                         .align = LayoutAlign::Center})
+                                  .set<LayoutItem>({})
+                                  .set<engine::BoxVisual>({.color = {0.17F, 0.18F, 0.24F, 1.0F}});
+    label(row, name, 15.0F, dim);
+    node(row).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)});
+    label(row, value, 15.0F, light);
+  }
+
+  // Footer: buttons at the end; each counts its clicks in its label.
+  const flecs::entity footer = node(panel)
+                                   .set<LayoutContainer>({.direction = LayoutDirection::Row,
+                                                          .gap = 8, .justify = LayoutJustify::End})
+                                   .set<LayoutItem>({});
+  for (const auto& [text, color] : {std::pair{"Cancel", glm::vec4{0.3F, 0.32F, 0.4F, 1.0F}},
+                                    std::pair{"OK", glm::vec4{0.36F, 0.42F, 0.95F, 1.0F}}}) {
+    const flecs::entity button = node(footer)
+                                     .set<LayoutContainer>({.direction = LayoutDirection::Row,
+                                                            .padding = {14, 6, 14, 6}})
+                                     .set<LayoutItem>({})
+                                     .set<engine::BoxVisual>({.color = color})
+                                     .add<engine::Interactive>();
+    const flecs::entity caption = label(button, text, 16.0F, light);
+    button.set<ClickCounter>({.label = caption, .baseColor = color});
+    const std::string base = text;
+    button.observe<engine::Click>([button, base](engine::Click&) {
+      ClickCounter& counter = button.ensure<ClickCounter>();
+      ++counter.clicks;
+      counter.label.ensure<TextVisual>().text = base + " (clicked " + std::to_string(counter.clicks) + "x)";
+    });
+  }
+  return panel;
+}
+
 // ENGINE_DEBUG_ATLAS=1: shows atlas page 0 at 1/4 scale on a checkerboard (so transparent
 // space and the 8 px gutters around each image are visible), above everything else.
 void drawAtlasDebug(engine::IRenderer& renderer, engine::FontId font) {
@@ -308,7 +394,9 @@ int main() {
     engine::registerInteractionComponents(world);
     engine::PointerInteraction interaction;
     const flecs::entity root = world.entity("scene").set<engine::Transform2D>({});
+    engine::registerLayoutComponents(world);
     const flecs::entity card = buildCard(world, root, font);
+    const flecs::entity panel = buildLayoutPanel(world, root, font);
 
     const bool showAtlas = debugAtlasEnabled();
     const auto start = std::chrono::steady_clock::now();
@@ -324,6 +412,7 @@ int main() {
       card.set<engine::Transform2D>({.position = {1080.0F, 200.0F},
                                      .rotation = 0.12F * std::sin(seconds),
                                      .scale = glm::vec2{1.0F + (0.05F * std::sin(seconds * 1.3F))}});
+      engine::updateLayout(panel, glm::vec2{0.0F}, target);
       engine::updateWorldTransforms(root);
       interaction.update(root, window->pointer());
       updateBadgeColors(world);

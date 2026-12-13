@@ -7,6 +7,7 @@
 
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/layout.hpp"
 
 namespace engine {
 namespace {
@@ -29,6 +30,9 @@ struct HitArea {
 };
 
 std::optional<HitArea> hitArea(flecs::entity entity) {
+  if (const LayoutRect* rect = entity.try_get<LayoutRect>()) {
+    return HitArea{rect->size * 0.5F, rect->size};  // layouted: the whole rectangle
+  }
   if (const BoxVisual* box = entity.try_get<BoxVisual>()) {
     return HitArea{localCenter(*box), box->size};
   }

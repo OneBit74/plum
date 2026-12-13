@@ -90,7 +90,7 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 3. **ECS render system:** flecs components (`Transform2D`, `Sprite`/`Box`, `Text`) feed a system that builds a sorted draw list each frame. Rendering stays decoupled from the ECS. *First version implemented 2026-12-13; see "Step 2.3 notes (ECS)" below.*
 4. **Images:** textured quads next to boxes and text (owner, 2026-12-13). *Implemented 2026-12-13; see "Images notes" below.*
 5. **UI building blocks**, proposed 2026-12-13 and agreed by the owner, in this order:
-   1. *Layout:* text measurement, plus automatic sizing and placement (rows, columns, padding, alignment), so UI is no longer positioned by hand.
+   1. *Layout:* text measurement, plus automatic sizing and placement (rows, columns, padding, alignment), so UI is no longer positioned by hand. *First version implemented 2026-12-13; see "Layout notes" below.*
    2. *Keyboard input and focus:* key and character events from GLFW, a focused entity, the basis for text fields.
    3. *Scrolling and clipping:* containers whose content is larger than they are (scissor or stencil per container).
    Smaller follow-ups: hit areas for text, event-based pointer input (no missed sub-frame clicks), HarfBuzz shaping and kerning.
@@ -116,6 +116,16 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 - Sandbox: the ECS card's badges highlight on hover, darken while pressed, and count clicks.
 - Not yet: hit areas for text, keyboard focus, layout (sizes from content), text measurement/alignment in the ECS.
 - Running the sandbox from the Claude Code session blocks in GLFW's `waitForVisibilityNotify` even when it runs fine for the owner; verification there relies on the GPU tests (hidden window).
+
+### Layout notes
+
+- `ecs/layout.hpp` (`engine_ecs`): flexbox-like. `LayoutContainer` (direction row/column, padding l/t/r/b, gap, align across: start/center/end/stretch, justify along: start/center/end/space-between) arranges the children that have a `LayoutItem` (per-axis `SizeRule`: `fit()` = content, `fixed(px)`, `grow(weight)` = content plus a weighted share of the leftover; across the direction a grow item fills). Other children keep their own transforms; `Hidden` items take no space.
+- `updateLayout(root, available, renderer)`: measure bottom-up (text via `measureText` with fonts from the new `IRenderer::fontData`, images by `ImageVisual::size`, containers by children + gaps + padding), then arrange top-down. Writes `Transform2D::position` (top-left relative to the parent, rounded to whole pixels; rotation/scale kept) and `LayoutRect{size}`. A root without `LayoutItem` takes `available`; with one, `grow` axes take `available`. Call before `updateWorldTransforms()`.
+- Entities with a `LayoutRect` draw boxes/images filling the rect from their origin (ignoring visual size and pivot), start text at the first baseline (ascender), and are hit-tested on the whole rect.
+- `measureText` (text module) uses the same advances, newlines and .notdef fallback as `layoutText`, so measured and drawn text agree.
+- Tests: padding/gap, fit containers, grow weights, align, justify, text and image sizing, nesting, pixel rounding, kept rotation, hidden items, drawing and picking of laid-out entities; mutations of grow weights and stretch are caught.
+- Sandbox: a "Layout panel" (layer 3, right side) built only from layout rules; OK/Cancel append their click count to the label, and the footer reflows.
+- Not yet: min/max sizes, wrapping (rows that break into lines), text alignment inside a wider rect, absolute/overlay children inside a container, percentage sizes, re-layout only when something changed (it runs fully every call).
 
 ### Images notes
 

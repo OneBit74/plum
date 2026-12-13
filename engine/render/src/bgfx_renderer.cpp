@@ -132,6 +132,10 @@ class BgfxRenderer final : public IRenderer {
     return static_cast<FontId>(fonts_.size() - 1);
   }
 
+  [[nodiscard]] std::shared_ptr<const SlugFontData> fontData(FontId font) const override {
+    return font < fonts_.size() ? fonts_[font].data : nullptr;
+  }
+
   ImageId addImage(const ImageData& image) override {
     const std::uint32_t maxSize = bgfx::getCaps()->limits.maxTextureSize;
     if (image.width == 0 || image.height == 0 || image.width > maxSize || image.height > maxSize) {

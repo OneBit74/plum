@@ -1,0 +1,64 @@
+#pragma once
+
+#include <cstdint>
+
+#include <flecs.h>
+#include <glm/glm.hpp>
+
+#include "engine/render/renderer.hpp"
+
+namespace engine {
+
+/// How a layout item sizes itself along one axis.
+struct SizeRule {
+  enum class Kind : std::uint8_t { Fit, Fixed, Grow };
+  Kind kind{Kind::Fit};
+  float value{0.0F};  // pixels for Fixed, weight for Grow
+
+  /// The content's size: measured text, the image's size, a container's children.
+  static constexpr SizeRule fit() { return {Kind::Fit, 0.0F}; }
+  static constexpr SizeRule fixed(float pixels) { return {Kind::Fixed, pixels}; }
+  /// Content size plus a share of the leftover space, in proportion to `weight`. Across
+  /// the container's direction it fills the container (like align Stretch).
+  static constexpr SizeRule grow(float weight = 1.0F) { return {Kind::Grow, weight}; }
+};
+
+/// Makes an entity take part in its parent's layout.
+struct LayoutItem {
+  SizeRule width{};
+  SizeRule height{};
+};
+
+enum class LayoutDirection : std::uint8_t { Row, Column };
+/// Placement across the direction (vertical in a row, horizontal in a column).
+enum class LayoutAlign : std::uint8_t { Start, Center, End, Stretch };
+/// Placement of the items along the direction when none of them grows.
+enum class LayoutJustify : std::uint8_t { Start, Center, End, SpaceBetween };
+
+/// Arranges the children that have a LayoutItem, in scene (creation) order, one after
+/// another. Other children keep their own Transform2D.
+struct LayoutContainer {
+  LayoutDirection direction{LayoutDirection::Column};
+  glm::vec4 padding{0.0F};  // left, top, right, bottom
+  float gap{0.0F};
+  LayoutAlign align{LayoutAlign::Start};
+  LayoutJustify justify{LayoutJustify::Start};
+};
+
+/// Written by updateLayout(): the size of the entity's rectangle, whose top-left corner is
+/// the entity's origin. Entities with one draw their box or image filling it (ignoring
+/// BoxVisual/ImageVisual size and pivot) and start their text at the first baseline.
+struct LayoutRect {
+  glm::vec2 size{0.0F};
+};
+
+void registerLayoutComponents(flecs::world& world);
+
+/// Lays out the tree under `root`, which must have a LayoutContainer. The root's size
+/// comes from its LayoutItem if it has one (Grow fills `available`), otherwise it is
+/// `available`. Writes Transform2D::position (rounded to whole pixels; rotation and scale
+/// are kept) and LayoutRect for every item, and LayoutRect for the root. Text is measured
+/// with the fonts known to `renderer`. Call before updateWorldTransforms().
+void updateLayout(flecs::entity root, glm::vec2 available, const IRenderer& renderer);
+
+}  // namespace engine

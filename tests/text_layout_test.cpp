@@ -79,6 +79,20 @@ TEST_F(TextLayoutTest, NewlineReturnsToOriginOneLineLower) {
               (m.ascender - m.descender + m.lineGap) * kSize, 1e-4F);
 }
 
+TEST_F(TextLayoutTest, MeasuresWhatLayoutPlaces) {
+  constexpr float kSize = 20.0F;
+  const engine::TextMetrics m = engine::measureText(font, U"Hi H", kSize);
+  const float expected = (font.find(U'H')->advance * 2.0F + font.find(U'i')->advance +
+                          font.find(U' ')->advance) * kSize;
+  EXPECT_FLOAT_EQ(m.width, expected);
+  EXPECT_FLOAT_EQ(m.ascent, font.metrics.ascender * kSize);
+  EXPECT_FLOAT_EQ(m.height, m.lineHeight);
+
+  const engine::TextMetrics two = engine::measureText(font, U"Hi\nH", kSize);
+  EXPECT_FLOAT_EQ(two.height, 2.0F * two.lineHeight);
+  EXPECT_FLOAT_EQ(two.width, (font.find(U'H')->advance + font.find(U'i')->advance) * kSize);
+}
+
 TEST_F(TextLayoutTest, UnbuiltCodePointsFallBackToNotdef) {
   const auto quads = engine::layoutText(font, U"€", {0.0F, 0.0F}, 16.0F);
   ASSERT_EQ(quads.size(), 1U);

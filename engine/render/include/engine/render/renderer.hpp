@@ -25,6 +25,8 @@ class IRenderer {
   /// Uploads a font's curve and band textures. The renderer keeps the data for layout.
   /// Throws std::runtime_error if the GPU lacks the texture formats Slug needs.
   virtual FontId addFont(std::shared_ptr<const SlugFontData> font) = 0;
+  /// The data a font was added with (for measuring text), or null for unknown ids.
+  [[nodiscard]] virtual std::shared_ptr<const SlugFontData> fontData(FontId font) const = 0;
   /// Uploads an image (with its mipmaps); the pixels are not kept.
   virtual ImageId addImage(const ImageData& image) = 0;
   /// Frees an image's atlas slot or texture. Safe mid-frame: draws already queued this

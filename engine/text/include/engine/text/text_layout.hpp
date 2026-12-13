@@ -23,6 +23,18 @@ struct GlyphQuad {
 /// along the projected normal; for unrotated, unscaled 2D text a fixed margin is enough.
 inline constexpr float kGlyphDilationPixels = 1.0F;
 
+/// Size of a block of text, in pixels, as layoutText() would place it.
+struct TextMetrics {
+  float width{};       // widest line's advance
+  float height{};      // lines * line height
+  float ascent{};      // first baseline below the top
+  float lineHeight{};  // (ascender - descender + line gap) * size
+};
+
+/// Measures text with the same advances, line breaks and .notdef fallback as layoutText.
+[[nodiscard]] TextMetrics measureText(const SlugFontData& font, std::u32string_view text,
+                                      float pixelsPerEm);
+
 /// Lays out text left to right starting at `origin` (pen position on the first baseline,
 /// pixels, y down). '\n' starts a new line one line height lower. Code points that were
 /// not built fall back to .notdef. Glyphs without an outline only advance the pen.

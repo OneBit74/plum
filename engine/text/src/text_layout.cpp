@@ -1,6 +1,40 @@
 #include "engine/text/text_layout.hpp"
 
+#include <algorithm>
+
 namespace engine {
+
+namespace {
+
+const SlugGlyph* glyphFor(const SlugFontData& font, char32_t c) {
+  const SlugGlyph* glyph = font.find(c);
+  return glyph != nullptr ? glyph : font.find(U'\0');
+}
+
+}  // namespace
+
+TextMetrics measureText(const SlugFontData& font, std::u32string_view text, float pixelsPerEm) {
+  const FontMetrics& m = font.metrics;
+  TextMetrics metrics;
+  metrics.lineHeight = (m.ascender - m.descender + m.lineGap) * pixelsPerEm;
+  metrics.ascent = m.ascender * pixelsPerEm;
+  float line = 0.0F;
+  int lines = 1;
+  for (const char32_t c : text) {
+    if (c == U'\n') {
+      metrics.width = std::max(metrics.width, line);
+      line = 0.0F;
+      ++lines;
+      continue;
+    }
+    if (const SlugGlyph* glyph = glyphFor(font, c)) {
+      line += glyph->advance * pixelsPerEm;
+    }
+  }
+  metrics.width = std::max(metrics.width, line);
+  metrics.height = static_cast<float>(lines) * metrics.lineHeight;
+  return metrics;
+}
 
 std::vector<GlyphQuad> layoutText(const SlugFontData& font, std::u32string_view text,
                                   glm::vec2 origin, float pixelsPerEm, float minScale) {

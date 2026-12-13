@@ -4,6 +4,7 @@
 
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/layout.hpp"
 #include "engine/render/affine2d.hpp"
 
 namespace engine {
@@ -47,19 +48,31 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, IRenderer& ren
   const glm::mat3& world = own != nullptr ? own->matrix : parent;
   const DrawOrder order = entity.has<DrawOrder>() ? entity.get<DrawOrder>() : DrawOrder{};
 
+  // Layouted entities fill their LayoutRect from the origin (their top-left corner).
+  const LayoutRect* rect = entity.try_get<LayoutRect>();
   if (const BoxVisual* box = entity.try_get<BoxVisual>()) {
-    renderer.drawBox({.center = localCenter(*box), .size = box->size, .color = box->color,
+    const glm::vec2 size = rect != nullptr ? rect->size : box->size;
+    const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*box);
+    renderer.drawBox({.center = center, .size = size, .color = box->color,
                       .layer = order.layer, .z = order.z, .transform = world});
   }
   if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
-    renderer.drawImage({.image = image->image.id(), .center = localCenter(*image), .size = image->size,
+    const glm::vec2 size = rect != nullptr ? rect->size : image->size;
+    const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*image);
+    renderer.drawImage({.image = image->image.id(), .center = center, .size = size,
                         .uv = image->uv, .tint = image->tint, .layer = order.layer,
                         .z = order.z, .transform = world});
   }
   if (const TextVisual* text = entity.try_get<TextVisual>()) {
-    renderer.drawText({.font = text->font, .utf8 = text->text, .size = text->size,
-                       .color = text->color, .layer = order.layer, .z = order.z,
-                       .transform = world});
+    glm::vec2 pen{0.0F};
+    if (rect != nullptr) {
+      if (const auto font = renderer.fontData(text->font)) {
+        pen.y = font->metrics.ascender * text->size;  // first baseline below the top
+      }
+    }
+    renderer.drawText({.font = text->font, .utf8 = text->text, .position = pen,
+                       .size = text->size, .color = text->color, .layer = order.layer,
+                       .z = order.z, .transform = world});
   }
   entity.children([&](flecs::entity child) { submitSubtree(child, world, renderer); });
 }

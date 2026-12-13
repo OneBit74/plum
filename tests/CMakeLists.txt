@@ -9,6 +9,7 @@ add_executable(engine_tests
   image_cache_test.cpp
   image_data_test.cpp
   interaction_test.cpp
+  layout_test.cpp
   scene_test.cpp
   slot_map_test.cpp
   slug_font_data_test.cpp
