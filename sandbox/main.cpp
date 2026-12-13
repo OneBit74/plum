@@ -235,7 +235,11 @@ void drawFocusRings(flecs::world& world, engine::IRenderer& renderer) {
 void updateBadgeColors(flecs::world& world) {
   world.each([](flecs::entity badge, const ClickCounter& counter, engine::BoxVisual& box) {
     glm::vec4 color = counter.baseColor;
-    if (badge.has<engine::Pressed>()) {
+    if (badge.has<engine::BeingDragged>()) {  // see-through, so the target row shows
+      color = glm::vec4{glm::mix(glm::vec3{color}, glm::vec3{1.0F}, 0.2F), 0.75F};
+    } else if (badge.has<engine::DropHovered>()) {  // a dragged row would land here
+      color = glm::vec4{glm::mix(glm::vec3{color}, glm::vec3{0.36F, 0.42F, 0.95F}, 0.6F), color.a};
+    } else if (badge.has<engine::Pressed>()) {
       color = glm::vec4{glm::vec3{color} * 0.7F, color.a};
     } else if (badge.has<engine::Hovered>()) {
       color = glm::vec4{glm::mix(glm::vec3{color}, glm::vec3{1.0F}, 0.35F), color.a};
@@ -497,7 +501,7 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
           .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 0.97F}})
           .set<engine::Draggable>({});  // drag it by its title or padding (rows take their presses)
   node(frame).set<LayoutItem>({}).set<engine::TextVisual>(
-      {.text = "Scroll list (wheel, bar, keys)", .size = 13.0F,
+      {.text = "Scroll list (drag rows to reorder)", .size = 13.0F,
        .color = {0.65F, 0.67F, 0.75F, 1.0F}});
   const flecs::entity list = node(frame)
                                  .set<LayoutContainer>({.direction = LayoutDirection::Column,
@@ -519,6 +523,26 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
         {.text = "Row " + std::to_string(i), .size = 14.0F,
          .color = {0.92F, 0.92F, 0.95F, 1.0F}});
     row.set<ClickCounter>({.label = text, .baseColor = color});
+    // Drag rows to reorder them: dropping on the upper half of a row puts the dragged row
+    // before it, on the lower half after it. A dragged row draws above the others.
+    row.set<engine::Draggable>({.dropKind = "row"}).set<engine::DropTarget>({.accepts = "row"});
+    // DrawOrder applies to an entity's own visuals, so raise the label with the row.
+    row.observe<engine::DragStart>([row, text](engine::DragStart&) {
+      row.ensure<engine::DrawOrder>().z = 10.0F;
+      text.ensure<engine::DrawOrder>().z = 10.0F;
+    });
+    row.observe<engine::DragEnd>([row, text](engine::DragEnd&) {
+      row.ensure<engine::DrawOrder>().z = 0.0F;
+      text.ensure<engine::DrawOrder>().z = 0.0F;
+    });
+    row.observe<engine::Drop>([row](engine::Drop& drop) {
+      const float half = row.get<engine::LayoutRect>().size.y * 0.5F;
+      if (drop.local.y < half) {
+        engine::placeBefore(drop.dragged, row);
+      } else {
+        engine::placeAfter(drop.dragged, row);
+      }
+    });
   }
   return frame;
 }

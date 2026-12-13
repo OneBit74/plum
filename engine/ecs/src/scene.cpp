@@ -1,8 +1,10 @@
 #include "engine/ecs/scene.hpp"
 
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <optional>
+#include <vector>
 #include <limits>
 
 #include "engine/core/profiling.hpp"
@@ -251,6 +253,37 @@ void updateWorldTransforms(flecs::entity root) {
 void updateWorldTransforms(flecs::entity entity, const glm::mat3& parentWorld) {
   updateSubtree(entity, parentWorld);
 }
+
+namespace {
+
+void placeNextTo(flecs::entity child, flecs::entity sibling, bool after) {
+  const flecs::entity parent = sibling.parent();
+  if (child == sibling || parent.id() == 0) {
+    return;
+  }
+  if (child.parent() != parent) {
+    child.child_of(parent);
+  }
+  std::vector<flecs::entity_t> order;
+  parent.children([&](flecs::entity c) {
+    if (c != child) {
+      if (c == sibling && !after) {
+        order.push_back(child.id());
+      }
+      order.push_back(c.id());
+      if (c == sibling && after) {
+        order.push_back(child.id());
+      }
+    }
+  });
+  const flecs::world world = parent.world().get_world();
+  ecs_set_child_order(world.c_ptr(), parent.id(), order.data(), static_cast<std::int32_t>(order.size()));
+}
+
+}  // namespace
+
+void placeBefore(flecs::entity child, flecs::entity sibling) { placeNextTo(child, sibling, false); }
+void placeAfter(flecs::entity child, flecs::entity sibling) { placeNextTo(child, sibling, true); }
 
 void submitDrawables(flecs::entity root, IRenderer& renderer) {
   ENGINE_ZONE_SCOPED;

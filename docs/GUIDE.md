@@ -247,7 +247,10 @@ on `root`; without a `LayoutItem` the root is exactly `available`.
 | `Interactive` | tag | Can be hovered, pressed, clicked. Hit area: `LayoutRect`, else `BoxVisual`, else `ImageVisual` rectangle. |
 | `Hovered` | written by `PointerInteraction` | The pointer is over this entity (topmost only). |
 | `Pressed` | written by `PointerInteraction` | The primary button went down on it and is still down. |
-| `Draggable{target, horizontal, vertical, min, max, threshold}` | data | Pressing this entity and moving the pointer moves `target` (default: the entity itself) by writing its `Transform2D::position`. The point grabbed on the target stays under the pointer, also under rotated or scaled parents and while the parent or the target moves, rotates or scales during the drag. `horizontal`/`vertical` select the axes, `min`/`max` clamp the position (parent space). Movement below `threshold` logical pixels (default 3) is still a click; past it the drag starts and the release does not click. Adds `Interactive`. The target must not be a laid-out child (layout would overwrite its position); a layout root or a non-`LayoutItem` child is fine. |
+| `Draggable{target, horizontal, vertical, min, max, threshold, dropKind, returnUnlessDropped}` | data | Pressing this entity and moving the pointer moves `target` (default: the entity itself) by writing its `Transform2D::position`. The point grabbed on the target stays under the pointer, also under rotated or scaled parents and while the parent or the target moves, rotates or scales during the drag. `horizontal`/`vertical` select the axes, `min`/`max` clamp the position (parent space). Movement below `threshold` logical pixels (default 3) is still a click; past it the drag starts and the release does not click. Adds `Interactive`. A laid-out target keeps its slot while dragged and goes back into it afterwards (or into its new slot if you reordered it). `dropKind` (non-empty) makes it droppable on `DropTarget`s that accept that kind; `returnUnlessDropped` puts it back at its start position when no target took it. |
+| `BeingDragged` | written by `PointerInteraction` | On the drag's target (what moves) while dragging; layout leaves its position alone. |
+| `DropTarget{accepts}` | data | Receives drops of `Draggable`s whose `dropKind` equals `accepts` (empty: any non-empty kind). Hit like `Interactive` entities, but need not be `Interactive`; the dragged subtree is skipped. `pickDropTarget(root, point, kind, skip)` finds one. |
+| `DropHovered` | written by `PointerInteraction` | On the `DropTarget` under a droppable drag. |
 | `Dragging` | written by `PointerInteraction` | On the `Draggable` entity while a drag is active. `pointer.dragging()` returns it. |
 
 `pick(root, point)` returns the topmost interactive entity at a point, respecting draw
@@ -317,7 +320,9 @@ flecs events are emitted on one entity; subscribe on that entity with
 | `Click{position}` | `PointerInteraction`, `FocusManager` | Pressed and released on the same `Interactive` entity, or Enter/Space while focused. |
 | `DragStart{target, position, pointer}` | `PointerInteraction` | On a `Draggable` entity when the pointer has moved past its threshold. `position`: the target's position before the drag. |
 | `DragMove{target, position, pointer}` | `PointerInteraction` | Each frame the target moves; `position` is the new (already written) position. |
-| `DragEnd{target, position}` | `PointerInteraction` | Release, or the target was deleted / `Draggable` removed mid-drag. |
+| `DragEnd{target, position, dropTarget}` | `PointerInteraction` | Release, or the target was deleted / `Draggable` removed mid-drag. `dropTarget`: the `DropTarget` that got the `Drop`, if any. |
+| `DragEnter{dragged, handle}`, `DragLeave{dragged, handle}` | `PointerInteraction` | On a `DropTarget` when a droppable drag moves onto / off it. `dragged` is what moves, `handle` the `Draggable`. |
+| `Drop{dragged, handle, position, local}` | `PointerInteraction` | On the `DropTarget` under the pointer at release (before `DragEnd`). `local`: in the target's space (top-left origin if laid out). |
 | `FocusGained`, `FocusLost` | `FocusManager` | Focus moves. |
 | `KeyInput{event}` | `FocusManager` | A key event while focused (not Tab). `event.key`, `.action`, `.modifiers`. |
 | `TextInput{codepoint}` | `FocusManager` | A typed character while focused (keyboard layout applied). |
@@ -398,6 +403,26 @@ knob.observe<engine::DragMove>([&volume](engine::DragMove& move) {
   volume = move.position.x / 200.0F;  // 0..1
 });
 ```
+
+### Drag and drop: a reorderable list
+
+```cpp
+// Every row is both draggable and a drop target for rows. Rows are laid out: while one
+// is dragged it keeps its slot; dropped on another row it moves before or after it.
+row.set<engine::Draggable>({.dropKind = "row"}).set<engine::DropTarget>({.accepts = "row"});
+row.observe<engine::Drop>([row](engine::Drop& drop) {
+  if (drop.local.y < row.get<engine::LayoutRect>().size.y * 0.5F) {
+    engine::placeBefore(drop.dragged, row);
+  } else {
+    engine::placeAfter(drop.dragged, row);
+  }
+});
+```
+
+Highlight the row under a drag with `has<engine::DropHovered>()`. To draw the dragged row
+above its siblings, raise its `DrawOrder::z` (and its children's: `DrawOrder` applies to
+an entity's own visuals) in `DragStart` and lower it in `DragEnd`. Inside a scroll
+container, dragging near its edge scrolls it.
 
 ### A text field
 
@@ -507,8 +532,13 @@ Paths are relative to `AssetConfig::root`.
   `position` and `primaryDown` are the state at the end of the poll. If you handle buttons
   yourself, iterate `buttonTransitions(pointerState, wasDown)` (it also covers hand-built
   states without events) and pick presses at the event position (or `pressPoint()`).
-- **Dragging a laid-out item does nothing visible:** layout puts it back every frame. Drag
-  the layout root, or a child without `LayoutItem`.
+- **Dragged laid-out items go back into their slot** when the drag ends (layout places
+  them again). To move one for good, reorder it (`placeBefore`/`placeAfter`) or take it
+  out of the layout.
+- **`DrawOrder` is per entity:** raising a parent's z does not raise its children.
+- **Component pointers do not survive structural changes:** adding or removing a
+  component or tag (also inside observers you trigger) moves the entity to another flecs
+  table; re-read components afterwards or copy them first.
 - **Web stack size:** the engine links web programs with a 1 MiB stack
   (`-sSTACK_SIZE=1MB` from `engine_core`); Emscripten's 64 KiB default overflowed, which in
   release builds shows up as heap corruption (e.g. a crash in `malloc`), not a clear error.

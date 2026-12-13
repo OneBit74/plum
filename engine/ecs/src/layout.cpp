@@ -8,6 +8,7 @@
 
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/interaction.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/text/text_layout.hpp"
@@ -171,9 +172,12 @@ class Layouter {
       topLeft[across] += offset;
       topLeft = snap(topLeft) - scrollShift;
 
-      Transform2D transform = items[i].has<Transform2D>() ? items[i].get<Transform2D>() : Transform2D{};
-      transform.position = topLeft;
-      items[i].set<Transform2D>(transform);
+      // An item being dragged keeps its slot, but the drag decides where it is drawn.
+      if (!items[i].has<BeingDragged>()) {
+        Transform2D transform = items[i].has<Transform2D>() ? items[i].get<Transform2D>() : Transform2D{};
+        transform.position = topLeft;
+        items[i].set<Transform2D>(transform);
+      }
       arrange(items[i], itemSize);
       position += itemSize[along] + spacing;
     }

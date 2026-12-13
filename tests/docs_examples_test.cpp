@@ -218,6 +218,46 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   EXPECT_FLOAT_EQ(volume, 0.4F);
   EXPECT_EQ(knob.get<engine::Transform2D>().position, glm::vec2(80, 3));
   EXPECT_EQ(clicks, 1);  // drags do not click
+
+  // "Drag and drop: a reorderable list" (rows of the scrolling list)
+  std::vector<flecs::entity> listRows;
+  list.children([&](flecs::entity e) {
+    if (e.has<engine::LayoutItem>()) {
+      listRows.push_back(e);
+    }
+  });
+  for (const flecs::entity listRow : listRows) {
+    listRow.set<engine::Draggable>({.dropKind = "row"}).set<engine::DropTarget>({.accepts = "row"});
+    listRow.observe<engine::Drop>([listRow](engine::Drop& drop) {
+      if (drop.local.y < listRow.get<engine::LayoutRect>().size.y * 0.5F) {
+        engine::placeBefore(drop.dragged, listRow);
+      } else {
+        engine::placeAfter(drop.dragged, listRow);
+      }
+    });
+  }
+  // Stop the smooth scroll the wheel started above, so the rows hold still.
+  list.ensure<engine::ScrollContainer>().offset = {0, 0};
+  list.ensure<engine::ScrollContainer>().animating = false;
+  frame(panel);
+  const flecs::entity first = listRows[0];
+  const flecs::entity second = listRows[1];
+  const glm::vec2 firstAt{first.get<engine::WorldTransform2D>().matrix * glm::vec3{5.0F, 3.0F, 1.0F}};
+  const float rowHeight = first.get<engine::LayoutRect>().size.y;
+  const glm::vec2 lowerHalfOfSecond{second.get<engine::WorldTransform2D>().matrix *
+                                    glm::vec3{5.0F, rowHeight * 0.75F, 1.0F}};
+  frame(panel, {}, {.position = firstAt, .primaryDown = true, .inside = true});
+  frame(panel, {}, {.position = lowerHalfOfSecond, .primaryDown = true, .inside = true});
+  EXPECT_TRUE(second.has<engine::DropHovered>());
+  frame(panel, {}, {.position = lowerHalfOfSecond, .primaryDown = false, .inside = true});
+  std::vector<flecs::entity> order;
+  list.children([&](flecs::entity e) {
+    if (e.has<engine::LayoutItem>()) {
+      order.push_back(e);
+    }
+  });
+  EXPECT_EQ(order[0], second);
+  EXPECT_EQ(order[1], first);
 }
 
 }  // namespace

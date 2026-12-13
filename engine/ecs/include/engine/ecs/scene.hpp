@@ -37,6 +37,12 @@ void updateWorldTransforms(flecs::entity entity, const glm::mat3& parentWorld);
 /// subtrees. Uses the WorldTransform2D values from the last updateWorldTransforms().
 void submitDrawables(flecs::entity root, IRenderer& renderer);
 
+/// Moves `child` among its siblings to just before / after `sibling` (scene order: layout
+/// order, draw order, Tab order). If `child` has another parent it is moved to
+/// `sibling`'s parent first. Takes effect immediately (not deferred).
+void placeBefore(flecs::entity child, flecs::entity sibling);
+void placeAfter(flecs::entity child, flecs::entity sibling);
+
 /// updateWorldTransforms() followed by submitDrawables().
 void renderScene(flecs::entity root, IRenderer& renderer);
 

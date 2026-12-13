@@ -1,6 +1,8 @@
 #pragma once
 
 #include <limits>
+#include <string>
+#include <string_view>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -31,8 +33,11 @@ struct Click {
 /// drag starts and the release does not click. The point grabbed on the target stays under
 /// the pointer, even when the parent or the target moves, rotates or scales mid-drag (axis
 /// locks and limits aside).
-/// The target must not be a laid-out child of a LayoutContainer (layout would overwrite its
-/// position every frame); a layout root or a non-LayoutItem child is fine.
+/// A laid-out target keeps its slot while dragged (layout leaves its position alone while
+/// it has BeingDragged) and goes back into its slot afterwards.
+///
+/// Drag and drop: with a non-empty `dropKind`, DropTargets that accept it are hovered
+/// (DropHovered, DragEnter/DragLeave) and receive a Drop on release.
 struct Draggable {
   flecs::entity target{};   // what moves; invalid = this entity
   bool horizontal{true};    // allowed axes
@@ -40,9 +45,39 @@ struct Draggable {
   glm::vec2 min{-std::numeric_limits<float>::infinity()};  // position limits (parent space)
   glm::vec2 max{std::numeric_limits<float>::infinity()};
   float threshold{3.0F};    // logical pixels the pointer moves before a drag starts
+  std::string dropKind{};   // what is dragged, for DropTarget::accepts; empty = no dropping
+  bool returnUnlessDropped{false};  // back to the start position when no target took it
 };
 /// Tag maintained by PointerInteraction on the Draggable entity (the handle) while dragging.
 struct Dragging {};
+/// Tag maintained by PointerInteraction on the drag's target (what moves) while dragging.
+struct BeingDragged {};
+
+/// Receives drops of Draggables whose `dropKind` it accepts (`accepts` empty = any
+/// non-empty kind). Hit like Interactive entities (LayoutRect, else BoxVisual, else
+/// ImageVisual), but does not need to be Interactive; the dragged subtree is skipped.
+struct DropTarget {
+  std::string accepts{};
+};
+/// Tag maintained by PointerInteraction on the DropTarget under a droppable drag.
+struct DropHovered {};
+
+/// Events emitted on a DropTarget. `dragged` is the drag's target (what moves), `handle`
+/// the Draggable entity.
+struct DragEnter {
+  flecs::entity dragged;
+  flecs::entity handle;
+};
+struct DragLeave {
+  flecs::entity dragged;
+  flecs::entity handle;
+};
+struct Drop {
+  flecs::entity dragged;
+  flecs::entity handle;
+  glm::vec2 position{0.0F};  // logical window pixels
+  glm::vec2 local{0.0F};     // in the drop target's local space (origin top-left if laid out)
+};
 
 /// Events emitted on the Draggable entity (the handle). Positions are the target's
 /// Transform2D::position; `pointer` is in logical window pixels.
@@ -59,10 +94,16 @@ struct DragMove {
 struct DragEnd {
   flecs::entity target;
   glm::vec2 position{0.0F};  // final position
+  flecs::entity dropTarget{};  // the DropTarget that received a Drop, if any
 };
 
 /// Registers the interaction tags, Draggable and the Click and drag events.
 void registerInteractionComponents(flecs::world& world);
+
+/// The topmost DropTarget accepting `kind` under `point`, outside the subtree of `skip`
+/// (the dragged entity), or an invalid entity. Same rules as pick().
+[[nodiscard]] flecs::entity pickDropTarget(flecs::entity root, glm::vec2 point, std::string_view kind,
+                                           flecs::entity skip);
 
 /// The topmost Interactive, visible entity below `root` whose hit area contains `point`
 /// (framebuffer pixels), or an invalid entity. "Topmost" follows draw order: layer, then
@@ -90,7 +131,8 @@ class PointerInteraction {
   void press(flecs::entity root, glm::vec2 at);
   void release(flecs::entity root, glm::vec2 at);
   void updateDrag(glm::vec2 pointer);
-  void endDrag();
+  void endDrag(flecs::entity dropTarget = {});
+  void setDropHover(flecs::entity target);
 
   // Drag candidate from the press until release; active once past the threshold.
   flecs::entity dragHandle_;
@@ -101,6 +143,8 @@ class PointerInteraction {
   // The grabbed point in the target's own (local) space: kept under the pointer, so
   // drags stay exact while the parent or the target itself moves, rotates or scales.
   glm::vec2 dragGrabLocal_{0.0F};
+  flecs::entity dropHover_;
+  flecs::entity root_;
 
   flecs::entity hovered_;
   flecs::entity pressTarget_;
