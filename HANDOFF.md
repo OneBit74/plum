@@ -93,8 +93,14 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
    1. *Layout:* text measurement, plus automatic sizing and placement (rows, columns, padding, alignment), so UI is no longer positioned by hand. *First version implemented 2026-12-13; see "Layout notes" below.*
    2. *Keyboard input and focus:* key and character events from GLFW, a focused entity, the basis for text fields. *Implemented 2026-12-13; see "Keyboard and focus notes" below.*
    3. *Scrolling and clipping:* containers whose content is larger than they are (scissor or stencil per container). *Implemented 2026-12-13; see "Scrolling notes" below.*
-   Smaller follow-ups: hit areas for text, event-based pointer input (no missed sub-frame clicks), HarfBuzz shaping and kerning.
-6. **Platform expansion:** macOS (needs Objective-C++ for the NSWindow handle), native Wayland (needs a `wl_egl_window` for bgfx), Windows, ARM, Emscripten/WebGL2. Add native CI runners for Mac and Windows; nix handles Linux. Tracy likely needs to be compiled out on the web.
+   Also done along the way (2026-12-13): image atlases with removal, an image cache with ref-counted handles and asset paths in the ECS, single- and multi-line text fields.
+6. **Next candidates**, proposed 2026-12-13 and added to the roadmap by the owner; order not decided yet:
+   1. *Scrolling polish:* draggable scrollbars, smooth (eased or kinetic) scrolling, Shift+wheel for horizontal scrolling, PageUp/PageDown and arrow keys for a focused scroll container, auto-scroll while drag-selecting.
+   2. *Layout extras:* min/max sizes together with shrinking (content wider than its container currently overflows), then wrapping (rows that break into lines; text wrapping inside layout needs width-constrained measuring, i.e. two passes per axis), text alignment inside a wider rect, overlay/absolute children, re-layout only when something changed (dirty flags, cached text metrics).
+   3. *Text quality:* HarfBuzz shaping and kerning (pairs with FreeType; needed for ligatures and complex scripts), hit areas for text.
+   4. *Draw-call reduction, if measurements on realistic screens call for it:* first a shared shader for boxes and atlas images (boxes sample a white atlas region with their color as tint; about an hour), then overlap-aware reordering that groups non-overlapping quads by shader (real work, much bigger effect). See the reasoning in "Images notes".
+   5. *Input polish:* event-based pointer input (no missed sub-frame clicks), events bubbling to ancestors, Escape to clear focus, global shortcuts; text field extras (undo/redo, Shift+click, length limits, password fields, IME, macOS Cmd shortcuts).
+7. **Platform expansion:** macOS (needs Objective-C++ for the NSWindow handle), native Wayland (needs a `wl_egl_window` for bgfx), Windows, ARM, Emscripten/WebGL2. Add native CI runners for Mac and Windows; nix handles Linux. Tracy likely needs to be compiled out on the web.
 
 ### Step 2.1 notes (box batcher)
 
@@ -176,7 +182,7 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 - Limits: `uv` outside [0, 1] (tiling/repeat) is not supported for atlased images. No defragmentation: a page that becomes fragmented stays so until slots merge back.
 - Sandbox: the dot grid replaces one dot every 8 frames with a new random-size one (12-60 px), so atlas slots are freed and reused continuously; visible with `ENGINE_DEBUG_ATLAS=1`.
 - `IRenderer::debugDrawAtlasPage(page, topLeft, size, layer)` draws a whole page; the sandbox shows page 0 on a checkerboard with `ENGINE_DEBUG_ATLAS=1`.
-- Boxes and images do not batch together (different shaders: flat color vs. texture). Possible next step: a white texel region in the atlas, boxes drawn as tinted images, so boxes and atlas images share one shader and batch.
+- Boxes and images do not batch together (different shaders: flat color vs. texture). A shared shader would merge them (boxes sample a white atlas region, colour as tint), cutting a box/icon/label row from about 3 draw calls to 2; text still needs its own shader. Not urgent: a few hundred draw calls are cheap on desktop, and it ties boxes to atlas page 0. The bigger lever, if ever needed, is overlap-aware reordering (group non-overlapping quads by shader), which can bring a 100-row list to about 3 draw calls. Decide after measuring a realistic screen with `IRenderer::stats()`.
 - `IRenderer::stats()` reports draw calls, quads and atlas pages of the last frame; the sandbox prints them under a grid of 64 generated icons, which should cost a single draw call.
 - GPU test: two atlased images in one batch are pixel-exact at 1:1, and an 8x enlarged white image next to a black one stays white (fails without the gutter: darkest 121).
 - Not yet: sRGB-correct filtering/blending (everything blends in gamma space, like boxes and text), nine-slice scaling.
