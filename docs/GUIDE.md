@@ -263,7 +263,7 @@ A focused `Interactive` entity without `AcceptsText` is clicked by Enter or Spac
 
 | Component | Effect |
 |---|---|
-| `TextField{fontPath, font, size, placeholder, multiline, rows, padding, colors…}` | An editable field. Must be laid out (`LayoutItem`); give it a `BoxVisual` for a background. Font as in `TextVisual`. Adds `Interactive`, `Focusable`, `AcceptsText` automatically. Read the text with `get<TextField>().text()`; set it with `ensure<TextField>().editor.setText(...)`. The fields after `caretColor` are internal state. |
+| `TextField{fontPath, font, size, placeholder, multiline, rows, padding, colors…}` | An editable field. Must be laid out (`LayoutItem`); give it a `BoxVisual` for a background. Font as in `TextVisual`. Fit size: placeholder width (multi-line: at most 12 em, and the placeholder wraps) by `rows` lines. Multi-line fields whose text is taller than the field show a scrollbar in the right padding (drag the thumb, press beside it to page) and scroll with the wheel; they follow the caret after edits and caret moves only, so scrolling away sticks. `textFieldScrollbarThumb` / `textFieldCanScroll` expose the bar. Adds `Interactive`, `Focusable`, `AcceptsText` automatically. Read the text with `get<TextField>().text()`; set it with `ensure<TextField>().editor.setText(...)`. The fields after `caretColor` are internal state. |
 
 Keys: arrows (Ctrl: words, Shift: select), Home/End (multi-line: visual line, Ctrl: whole
 text), Up/Down (multi-line), Backspace/Delete (Ctrl: words), Ctrl+A/C/X/V, Escape (clear
@@ -281,7 +281,8 @@ multi-line text wraps at the field width.
 What scrolls a container (all in `ScrollInteraction::update`):
 
 - **Wheel:** the innermost container under the pointer that can still move, then outer
-  ones (chaining). Shift+wheel scrolls sideways.
+  ones (chaining). Shift+wheel scrolls sideways. A multi-line text field under the
+  pointer that can still scroll takes the wheel first.
 - **Scrollbars:** drag the thumb (the content follows at once), or press the track beside
   it to page towards the pointer. Hovered or dragged bars are drawn 8 px wide instead of 4.
 - **Keys** (`events`): arrows by `wheelStep`, PageUp/PageDown by 7/8 of the viewport,

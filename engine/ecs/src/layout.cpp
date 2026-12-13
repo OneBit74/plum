@@ -206,7 +206,10 @@ class Layouter {
       if (const auto font = renderer_.font(field->font.id())) {
         const std::u32string placeholderText = decodeUtf8(field->placeholder);
         font->ensureGlyphs(placeholderText);
-        const float placeholder = measureText(font->data(), placeholderText, field->size).width;
+        float placeholder = measureText(font->data(), placeholderText, field->size).width;
+        if (field->multiline) {
+          placeholder = std::min(placeholder, 12.0F * field->size);  // it wraps
+        }
         const float rows = field->multiline ? static_cast<float>(std::max(field->rows, 1)) : 1.0F;
         const float height = rows * textFieldLineHeight(*field, font->data());
         size = glm::max(size, glm::vec2{placeholder + 1.0F, height} + (2.0F * field->padding));

@@ -18,8 +18,8 @@ namespace engine {
 
 /// An editable text field, single-line (default) or multi-line. The entity must be laid out
 /// (LayoutItem) so it has a LayoutRect; give it a BoxVisual for a background. Its fit size
-/// comes from the placeholder width and `rows` lines (plus padding), never from the typed
-/// text, which scrolls inside instead. Adding the component also adds Interactive,
+/// comes from the placeholder width (multi-line: at most 12 em; the placeholder wraps) and
+/// `rows` lines (plus padding), never from the typed text, which scrolls inside instead. Adding the component also adds Interactive,
 /// Focusable and AcceptsText.
 ///
 /// Keys while focused: Left/Right (Ctrl: by word, Shift: select), Home/End (multi-line:
@@ -30,7 +30,9 @@ namespace engine {
 /// word. Every edit emits TextChanged on the entity.
 ///
 /// Multi-line fields wrap at their inner width (at spaces; overlong words are split) and
-/// scroll vertically; single-line fields scroll horizontally.
+/// scroll vertically: they follow the caret after edits and caret moves, and scroll by
+/// the wheel and by a scrollbar in the right padding (drag the thumb, press beside it to
+/// page) when the text is taller than the field. Single-line fields scroll horizontally.
 struct TextField {
   std::string fontPath{};  // like TextVisual: path, else `font`, else the default font
   FontHandle font{};
@@ -43,6 +45,7 @@ struct TextField {
   glm::vec4 placeholderColor{0.45F, 0.47F, 0.55F, 1.0F};
   glm::vec4 selectionColor{0.30F, 0.45F, 0.90F, 0.55F};
   glm::vec4 caretColor{1.0F, 1.0F, 1.0F, 1.0F};
+  glm::vec4 scrollbarColor{1.0F, 1.0F, 1.0F, 0.35F};  // multi-line fields
 
   // Editing and view state, maintained by the text field system.
   TextEditor editor{};
@@ -55,6 +58,11 @@ struct TextField {
   bool caretVisible{false};
   bool dragging{false};
   float lastPressTime{-1.0F};          // for double clicks
+  bool revealCaret{true};              // scroll to the caret on the next update
+  float scrollRange{0.0F};             // how far a multi-line field can scroll (>= 0)
+  bool barActive{false};               // scrollbar hovered or dragged: drawn wider
+  bool barDragging{false};
+  float barGrab{0.0F};                 // pointer - thumb top at the press
 
   [[nodiscard]] const std::string& text() const { return editor.text(); }
 };
@@ -72,6 +80,12 @@ void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard);
 /// from the mouse, blinks the caret and scrolls to keep it in view.
 void updateTextFields(flecs::world& world, const PointerInteraction& interaction,
                       const PointerState& pointer, float seconds, const IRenderer& renderer);
+
+/// The scrollbar thumb of a multi-line field in its local space (left, top, width,
+/// height); zero size when the text fits.
+[[nodiscard]] glm::vec4 textFieldScrollbarThumb(const TextField& field, glm::vec2 rectSize);
+/// Whether a multi-line field can scroll its text by `dy` (> 0: down) from where it is.
+[[nodiscard]] bool textFieldCanScroll(const TextField& field, float dy);
 
 /// Distance between baselines of a field's lines, in pixels.
 [[nodiscard]] float textFieldLineHeight(const TextField& field, const SlugFontData& font);

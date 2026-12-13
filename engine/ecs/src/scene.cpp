@@ -92,10 +92,23 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
   const bool focused = entity.has<Focused>();
 
   if (text.empty()) {
-    renderer.drawText({.font = field.font.id(), .utf8 = field.placeholder,
-                       .position = {left, top + ascent}, .size = field.size,
-                       .color = field.placeholderColor, .layer = order.layer, .z = order.z,
-                       .transform = world, .clip = clip});
+    // Multi-line placeholders wrap like the text.
+    const std::vector<TextLine> hint =
+        wrapLines(*font, field.placeholder, field.size, field.multiline ? field.wrapWidth : 0.0F);
+    for (std::size_t i = 0; i < hint.size(); ++i) {
+      renderer.drawText({.font = field.font.id(),
+                         .utf8 = std::string_view{field.placeholder}.substr(hint[i].start, hint[i].end - hint[i].start),
+                         .position = {left, top + ascent + (static_cast<float>(i) * lineHeight)},
+                         .size = field.size, .color = field.placeholderColor, .layer = order.layer,
+                         .z = order.z, .transform = world, .clip = clip});
+    }
+  }
+  if (const glm::vec4 thumb = textFieldScrollbarThumb(field, rect.size); thumb.w > 0.0F) {
+    const ClipRect bounds = transformedBounds(world, glm::vec2{0.0F}, rect.size);
+    renderer.drawBox({.center = glm::vec2{thumb.x, thumb.y} + (glm::vec2{thumb.z, thumb.w} * 0.5F),
+                      .size = {thumb.z, thumb.w}, .color = field.scrollbarColor,
+                      .layer = order.layer, .z = order.z,
+                      .transform = world, .clip = inherited ? intersect(*inherited, bounds) : bounds});
   }
   const std::size_t selStart = field.editor.selectionStart();
   const std::size_t selEnd = field.editor.selectionEnd();

@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include <memory>
 #include <string>
 #include <vector>
@@ -350,6 +352,96 @@ TEST_F(MultilineFieldTest, ScrollsVerticallyToKeepTheCaretLineVisible) {
   frame({key(Key::Home, true)});
   EXPECT_EQ(state().scroll.y, 0.0F);
   EXPECT_EQ(state().scroll.x, 0.0F);
+}
+
+// Nine lines in a four-row field: the text overflows and the field shows a scrollbar in
+// its right padding (the field is x 100..250, its bar strip x 238..250).
+class OverflowingFieldTest : public MultilineFieldTest {
+ protected:
+  void SetUp() override {
+    MultilineFieldTest::SetUp();
+    for (int i = 0; i < 8; ++i) {
+      type(U"x");
+      frame({key(Key::Enter)});
+    }
+    frame();
+  }
+  void pointerFrame(engine::PointerState p) {
+    p.inside = true;
+    engine::updateLayout(root, {500, 500}, renderer);
+    engine::updateWorldTransforms(root);
+    interaction.update(root, p);
+    focus.update(root, {}, &interaction);
+    engine::updateTextFields(world, interaction, p, time, renderer);
+    time += 0.1F;
+  }
+  glm::vec2 size() { return field.get<engine::LayoutRect>().size; }
+  glm::vec4 thumb() { return engine::textFieldScrollbarThumb(state(), size()); }
+};
+
+TEST_F(MultilineFieldTest, NoScrollbarWhileTheTextFits) {
+  type(U"one line");
+  frame();
+  EXPECT_EQ(state().scrollRange, 0.0F);
+  EXPECT_EQ(engine::textFieldScrollbarThumb(state(), field.get<engine::LayoutRect>().size).w, 0.0F);
+}
+
+TEST_F(OverflowingFieldTest, ShowsAThumbAtTheRightThatTracksTheScroll) {
+  EXPECT_NEAR(state().scrollRange, (9.0F * lineHeight()) - (size().y - 10.0F), 0.01F);
+  EXPECT_EQ(state().scroll.y, state().scrollRange);  // the caret is on the last line
+  const glm::vec4 t = thumb();
+  EXPECT_EQ(t.x, 150.0F - 2.0F - 4.0F);
+  EXPECT_NEAR(t.y + t.w, size().y - 2.0F, 0.01F);  // at the bottom of its track
+  EXPECT_NEAR(t.w, (size().y - 4.0F) * (size().y - 10.0F) / (9.0F * lineHeight()), 0.01F);
+}
+
+TEST_F(OverflowingFieldTest, TheWheelScrollsAndTheCaretDoesNotPullItBack) {
+  const float end = state().scroll.y;
+  pointerFrame({.position = {150, 120}, .wheel = {0, 1}});  // up
+  EXPECT_NEAR(state().scroll.y, std::max(0.0F, end - (3.0F * lineHeight())), 0.01F);
+  const float scrolled = state().scroll.y;
+  pointerFrame({.position = {150, 120}});
+  EXPECT_EQ(state().scroll.y, scrolled);  // stays, although the caret is out of view
+  type(U"y");                             // typing brings the caret back
+  EXPECT_EQ(state().scroll.y, state().scrollRange);
+}
+
+TEST_F(OverflowingFieldTest, DraggingTheThumbScrollsWithoutMovingTheCaret) {
+  const std::size_t caret = state().editor.caret();
+  const glm::vec4 t = thumb();
+  const glm::vec2 onThumb{100 + 144, 100 + t.y + (t.w * 0.5F)};
+  pointerFrame({.position = onThumb});
+  EXPECT_TRUE(state().barActive);  // hovering the strip widens the bar
+  pointerFrame({.position = onThumb, .primaryDown = true});
+  pointerFrame({.position = {onThumb.x, 0}, .primaryDown = true});  // far up
+  EXPECT_EQ(state().scroll.y, 0.0F);
+  pointerFrame({.position = {onThumb.x, 0}});
+  EXPECT_EQ(state().scroll.y, 0.0F);
+  EXPECT_EQ(state().editor.caret(), caret);
+  EXPECT_FALSE(state().editor.hasSelection());
+}
+
+TEST_F(OverflowingFieldTest, PressingBesideTheThumbPages) {
+  const glm::vec2 aboveThumb{100 + 144, 100 + 3};
+  pointerFrame({.position = aboveThumb});
+  const float before = state().scroll.y;
+  pointerFrame({.position = aboveThumb, .primaryDown = true});
+  const float page = size().y - 10.0F - lineHeight();
+  EXPECT_NEAR(state().scroll.y, std::max(0.0F, before - page), 0.01F);
+}
+
+TEST_F(TextFieldTest, MultilineFitWidthIsCappedAndThePlaceholderWraps) {
+  field.set<LayoutItem>({SizeRule::fit(), SizeRule::fit()});
+  TextField& f = field.ensure<TextField>();
+  f.multiline = true;
+  f.rows = 3;
+  f.placeholder = "a very long placeholder that would make the field far too wide";
+  frame();
+  EXPECT_FLOAT_EQ(field.get<engine::LayoutRect>().size.x, (12.0F * 16.0F) + 1.0F + 16.0F);
+  std::vector<engine::Text> texts;
+  EXPECT_CALL(renderer, drawText(_)).WillRepeatedly([&](const engine::Text& t) { texts.push_back(t); });
+  engine::submitDrawables(root, renderer);
+  EXPECT_GT(texts.size(), 1U);  // one per wrapped placeholder line
 }
 
 TEST_F(MultilineFieldTest, ClickingPicksTheLineAndColumn) {

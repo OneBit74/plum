@@ -23,6 +23,7 @@ struct TextFieldServices {
 // also forgets the column Up/Down keep.
 void touch(TextField& field, bool keepGoal = false) {
   field.lastActivity = -1.0F;
+  field.revealCaret = true;
   if (!keepGoal) {
     field.goalX = -1.0F;
   }
@@ -181,7 +182,34 @@ std::size_t offsetAtPoint(const TextField& field, glm::vec2 rectSize, const glm:
   return std::min(offsetInLine(field, field.lines[index], x), visualLineEnd(field, field.lines, index));
 }
 
+constexpr float kBarInset = 2.0F;
+constexpr float kBarThickness = 4.0F;
+constexpr float kActiveBarThickness = 6.0F;
+constexpr float kBarStrip = 12.0F;  // hit strip along the right edge
+constexpr float kMinThumb = 16.0F;
+constexpr float kWheelLines = 3.0F;
+
 }  // namespace
+
+glm::vec4 textFieldScrollbarThumb(const TextField& field, glm::vec2 rectSize) {
+  const float visible = rectSize.y - (2.0F * field.padding.y);
+  if (!field.multiline || field.scrollRange <= 0.0F || visible <= 0.0F) {
+    return glm::vec4{0.0F};
+  }
+  const float content = visible + field.scrollRange;
+  const float track = rectSize.y - (2.0F * kBarInset);
+  const float length = std::clamp(track * visible / content, kMinThumb, track);
+  const float top = kBarInset + ((field.scroll.y / field.scrollRange) * (track - length));
+  const float thickness = field.barActive ? kActiveBarThickness : kBarThickness;
+  return {rectSize.x - kBarInset - thickness, top, thickness, length};
+}
+
+bool textFieldCanScroll(const TextField& field, float dy) {
+  if (!field.multiline || field.scrollRange <= 0.0F) {
+    return false;
+  }
+  return dy > 0.0F ? field.scroll.y < field.scrollRange : (dy < 0.0F && field.scroll.y > 0.0F);
+}
 
 float textFieldLineHeight(const TextField& field, const SlugFontData& font) {
   const FontMetrics& m = font.metrics;
@@ -245,12 +273,58 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
     field.fontData->ensureGlyphs(std::string_view{field.placeholder});
     field.editor.setMultiline(field.multiline);
     const glm::vec2 inner = glm::max(rect.size - (2.0F * field.padding), glm::vec2{1.0F});
+    if (field.wrapWidth != inner.x) {
+      field.revealCaret = true;  // re-wrapped: the caret may have moved to another line
+    }
     field.wrapWidth = inner.x;
     field.lines = currentLines(field);
+    const float lineHeight = textFieldLineHeight(field, field.fontData->data());
+    if (field.multiline) {
+      const float content = static_cast<float>(field.lines.size()) * lineHeight;
+      field.scrollRange = std::max(0.0F, content - inner.y);
+    }
+    const glm::vec2 local{glm::inverse(placement.matrix) * glm::vec3{pointer.position, 1.0F}};
+    const glm::vec2 pressLocal{glm::inverse(placement.matrix) * glm::vec3{pointer.pressPoint(), 1.0F}};
+    const bool hasBar = field.multiline && field.scrollRange > 0.0F;
+    const auto inStrip = [&](glm::vec2 p) {
+      return hasBar && p.x >= rect.size.x - kBarStrip && p.x <= rect.size.x && p.y >= 0.0F &&
+             p.y <= rect.size.y;
+    };
+
+    // Scrollbar: drag the thumb, or press beside it to page.
+    const bool pressedHere = interaction.pressedThisFrame() && interaction.pressTarget() == entity;
+    if (pressedHere && inStrip(pressLocal)) {
+      const glm::vec4 thumb = textFieldScrollbarThumb(field, rect.size);
+      if (pressLocal.y >= thumb.y && pressLocal.y <= thumb.y + thumb.w) {
+        field.barDragging = true;
+        field.barGrab = pressLocal.y - thumb.y;
+      } else {
+        const float page = std::max(inner.y - lineHeight, lineHeight);
+        field.scroll.y += pressLocal.y < thumb.y ? -page : page;
+      }
+      field.dragging = false;
+    } else if (field.barDragging && pointer.primaryDown) {
+      const glm::vec4 thumb = textFieldScrollbarThumb(field, rect.size);
+      const float travel = rect.size.y - (2.0F * kBarInset) - thumb.w;
+      if (travel > 0.0F) {
+        const float fraction = std::clamp((local.y - field.barGrab - kBarInset) / travel, 0.0F, 1.0F);
+        field.scroll.y = fraction * field.scrollRange;
+      }
+    }
+    if (!pointer.primaryDown) {
+      field.barDragging = false;
+    }
+    // Wheel over the field scrolls its text (ScrollInteraction leaves it to the field).
+    if (field.multiline && entity.has<Hovered>() && pointer.wheel.y != 0.0F) {
+      field.scroll.y -= pointer.wheel.y * kWheelLines * lineHeight;
+    }
+    field.barActive = field.barDragging || (entity.has<Hovered>() && inStrip(local));
 
     // Mouse: a press places the caret (a quick second press selects a word), dragging
     // extends the selection from there.
-    if (interaction.pressedThisFrame() && interaction.pressTarget() == entity) {
+    if (pressedHere && inStrip(pressLocal)) {
+      // handled above: the press was on the scrollbar
+    } else if (pressedHere) {
       const std::size_t offset = offsetAtPoint(field, rect.size, placement.matrix, pointer.pressPoint());
       if (seconds - field.lastPressTime < kDoubleClickSeconds) {
         field.editor.selectWordAt(offset);
@@ -279,19 +353,20 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
     field.caretVisible = entity.has<Focused>() &&
                          std::fmod(seconds - field.lastActivity, kBlinkPeriod) < kBlinkPeriod * 0.5F;
 
-    // Scroll so the caret stays in view, and never past the end of the text.
+    // After edits and caret moves, scroll so the caret is in view (multi-line fields can
+    // also be scrolled away from it by wheel and scrollbar); never past the end.
     const std::size_t line = lineOf(field.lines, field.editor.caret());
     if (field.multiline) {
-      const float lineHeight = textFieldLineHeight(field, field.fontData->data());
       const float caretTop = static_cast<float>(line) * lineHeight;
-      if (caretTop + lineHeight - field.scroll.y > inner.y) {
-        field.scroll.y = caretTop + lineHeight - inner.y;
+      if (field.revealCaret) {
+        if (caretTop + lineHeight - field.scroll.y > inner.y) {
+          field.scroll.y = caretTop + lineHeight - inner.y;
+        }
+        if (caretTop - field.scroll.y < 0.0F) {
+          field.scroll.y = caretTop;
+        }
       }
-      if (caretTop - field.scroll.y < 0.0F) {
-        field.scroll.y = caretTop;
-      }
-      const float content = static_cast<float>(field.lines.size()) * lineHeight;
-      field.scroll.y = std::clamp(field.scroll.y, 0.0F, std::max(0.0F, content - inner.y));
+      field.scroll.y = std::clamp(field.scroll.y, 0.0F, field.scrollRange);
       field.scroll.x = 0.0F;
     } else {
       const float caret = caretXInLine(field, field.lines, field.editor.caret());
@@ -305,6 +380,7 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
       field.scroll.x = std::clamp(field.scroll.x, 0.0F, std::max(0.0F, end - inner.x + 1.0F));
       field.scroll.y = 0.0F;
     }
+    field.revealCaret = false;
   });
 }
 

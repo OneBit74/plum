@@ -237,11 +237,13 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
                                  .set<BoxVisual>({.size = {300.0F, 180.0F},
                                                   .color = {0.13F, 0.14F, 0.19F, 0.95F}})
                                  .set<engine::DrawOrder>({.layer = 2});
+  // The header bar drags the card (which keeps swaying while it is dragged).
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {0.0F, -70.0F}})
       .set<BoxVisual>({.size = {300.0F, 40.0F}, .color = {0.36F, 0.42F, 0.95F, 1.0F}})
-      .set<engine::DrawOrder>({.layer = 2});
+      .set<engine::DrawOrder>({.layer = 2})
+      .set<engine::Draggable>({.target = card});
   // A broken asset path: shows the magenta/black missing-image placeholder (and logs an
   // error), next to a label saying so.
   world.entity()
@@ -466,7 +468,8 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
           .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {8, 6, 8, 8},
                                  .gap = 6, .align = LayoutAlign::Stretch})
           .set<LayoutItem>({SizeRule::fixed(190), SizeRule::fit()})
-          .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 0.97F}});
+          .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 0.97F}})
+          .set<engine::Draggable>({});  // drag it by its title or padding (rows take their presses)
   node(frame).set<LayoutItem>({}).set<engine::TextVisual>(
       {.text = "Scroll list (wheel, bar, keys)", .size = 13.0F,
        .color = {0.65F, 0.67F, 0.75F, 1.0F}});
@@ -570,9 +573,11 @@ int main() {
       if (showAtlas) {
         drawAtlasDebug(target, font);
       }
-      card.set<engine::Transform2D>({.position = {1080.0F, 200.0F},
-                                     .rotation = 0.12F * std::sin(seconds),
-                                     .scale = glm::vec2{1.0F + (0.05F * std::sin(seconds * 1.3F))}});
+      // Sway and pulse; the position belongs to the drag.
+      engine::Transform2D& cardTransform = card.ensure<engine::Transform2D>();
+      cardTransform.rotation = 0.12F * std::sin(seconds);
+      cardTransform.scale = glm::vec2{1.0F + (0.05F * std::sin(seconds * 1.3F))};
+      card.modified<engine::Transform2D>();
       // Scrolling first, so new offsets show in this frame's layout.
       const engine::PointerState pointer = window->pointer();
       scrolling.update(root, pointer, focus.focused(), window->inputEvents(), seconds);

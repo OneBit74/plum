@@ -304,7 +304,11 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
   }
 
   // Wheel: innermost container under the pointer that can still move that way.
-  if (pointer.inside && pointer.wheel != glm::vec2{0.0F}) {
+  const flecs::entity underPointer =
+      pointer.inside && pointer.wheel != glm::vec2{0.0F} ? pick(root, pointer.position) : flecs::entity{};
+  const TextField* fieldUnder = alive(underPointer) ? underPointer.try_get<TextField>() : nullptr;
+  const bool fieldTakesWheel = fieldUnder != nullptr && textFieldCanScroll(*fieldUnder, -pointer.wheel.y);
+  if (pointer.inside && pointer.wheel != glm::vec2{0.0F} && !fieldTakesWheel) {
     std::vector<flecs::entity> chain;
     containersAt(root, pointer.position, std::nullopt, chain);
     std::reverse(chain.begin(), chain.end());
