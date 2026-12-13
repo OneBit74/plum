@@ -44,10 +44,10 @@ class TextFieldTest : public ::testing::Test {
     engine::registerLayoutComponents(world);
     engine::registerTextFieldComponents(world, &clipboard);
     const std::u32string glyphs = U"abcdefghijklmnopqrstuvwxyz ,.";
-    font = std::make_shared<const engine::SlugFontData>(engine::buildSlugFontData(
+    font = std::make_shared<engine::SlugFont>(
         engine::FontFace{std::filesystem::path{ENGINE_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
-        glyphs));
-    ON_CALL(renderer, fontData(_)).WillByDefault([this](engine::FontId) { return font; });
+        glyphs);
+    ON_CALL(renderer, font(_)).WillByDefault([this](engine::FontId) { return font; });
 
     root = world.entity()
                .set<engine::Transform2D>({.position = {100, 100}})
@@ -84,7 +84,7 @@ class TextFieldTest : public ::testing::Test {
 
   flecs::world world;
   NiceMock<engine::testing_support::MockRenderer> renderer;
-  std::shared_ptr<const engine::SlugFontData> font;
+  std::shared_ptr<engine::SlugFont> font;
   FakeClipboard clipboard;
   engine::PointerInteraction interaction;
   engine::FocusManager focus;
@@ -102,6 +102,13 @@ TEST_F(TextFieldTest, IsFocusableAndTakesTypedText) {
   type(U"hello");
   EXPECT_EQ(state().text(), "hello");
   EXPECT_EQ(changes, 5);
+}
+
+TEST_F(TextFieldTest, TypedCharactersGetTheirGlyphsBuilt) {
+  frame({key(Key::Tab)});
+  ASSERT_EQ(font->data().find(U'\u00F1'), nullptr);
+  type(U"\u00F1");
+  EXPECT_NE(font->data().find(U'\u00F1'), nullptr);
 }
 
 TEST_F(TextFieldTest, EditingKeysWork) {
@@ -160,8 +167,8 @@ TEST_F(TextFieldTest, ClickPlacesTheCaretAndDragSelects) {
   frame({key(Key::Tab)});
   type(U"abcdef");
   // Field origin is (100, 100); text starts after the 8 px padding.
-  const float afterB = engine::caretX(*font, "abcdef", 16, 2);
-  const float afterE = engine::caretX(*font, "abcdef", 16, 5);
+  const float afterB = engine::caretX(font->data(), "abcdef", 16, 2);
+  const float afterE = engine::caretX(font->data(), "abcdef", 16, 5);
   frame({}, {108 + afterB, 110}, /*down=*/true);
   EXPECT_EQ(state().editor.caret(), 2U);
   EXPECT_FALSE(state().editor.hasSelection());
@@ -174,7 +181,7 @@ TEST_F(TextFieldTest, ClickPlacesTheCaretAndDragSelects) {
 TEST_F(TextFieldTest, DoubleClickSelectsAWord) {
   frame({key(Key::Tab)});
   type(U"ab cd");
-  const float insideCd = engine::caretX(*font, "ab cd", 16, 4);
+  const float insideCd = engine::caretX(font->data(), "ab cd", 16, 4);
   frame({}, {108 + insideCd, 110}, true);
   frame({}, {108 + insideCd, 110}, false);
   frame({}, {108 + insideCd, 110}, true);  // within the double click time
@@ -186,7 +193,7 @@ TEST_F(TextFieldTest, ScrollsToKeepTheCaretVisible) {
   type(U"the quick brown fox jumps over the lazy dog");
   frame();
   const float inner = 120.0F - 16.0F;
-  const float end = engine::caretX(*font, state().text(), 16, state().text().size());
+  const float end = engine::caretX(font->data(), state().text(), 16, state().text().size());
   EXPECT_NEAR(state().scroll.x, end - inner + 1.0F, 0.01F);  // caret at the right edge
   frame({key(Key::Home)});
   EXPECT_EQ(state().scroll.x, 0.0F);
@@ -195,7 +202,7 @@ TEST_F(TextFieldTest, ScrollsToKeepTheCaretVisible) {
 TEST_F(TextFieldTest, FitWidthComesFromThePlaceholderNotTheText) {
   field.set<LayoutItem>({SizeRule::fit(), SizeRule::fit()});
   frame({key(Key::Tab)});
-  const float placeholder = engine::measureText(*font, U"name", 16).width;
+  const float placeholder = engine::measureText(font->data(), U"name", 16).width;
   EXPECT_NEAR(field.get<engine::LayoutRect>().size.x, placeholder + 1.0F + 16.0F, 0.01F);
   type(U"much longer than the placeholder");
   frame();
@@ -222,7 +229,7 @@ TEST_F(TextFieldTest, TypingIntoAFullGrowingFieldKeepsItsSizeAndScrollStable) {
   frame();
   frame();
   EXPECT_FLOAT_EQ(state().scroll.x, settled);
-  const float end = engine::caretX(*font, state().text(), 16, state().text().size());
+  const float end = engine::caretX(font->data(), state().text(), 16, state().text().size());
   EXPECT_NEAR(settled, end - (150.0F - 16.0F) + 1.0F, 0.01F);
 }
 
@@ -267,7 +274,7 @@ class MultilineFieldTest : public TextFieldTest {
     f.rows = 4;
     frame({key(Key::Tab)});
   }
-  float lineHeight() { return engine::textFieldLineHeight(state(), *font); }
+  float lineHeight() { return engine::textFieldLineHeight(state(), font->data()); }
 };
 
 TEST_F(MultilineFieldTest, FitHeightIsRowsOfLines) {
@@ -296,7 +303,7 @@ TEST_F(MultilineFieldTest, WrapsAtTheInnerWidth) {
     while (!content.empty() && content.back() == ' ') {
       content.remove_suffix(1);  // trailing spaces may hang past the edge
     }
-    EXPECT_LE(engine::caretX(*font, content, 16, content.size()), 150.0F - 16.0F);
+    EXPECT_LE(engine::caretX(font->data(), content, 16, content.size()), 150.0F - 16.0F);
   }
 }
 
@@ -348,8 +355,8 @@ TEST_F(MultilineFieldTest, ScrollsVerticallyToKeepTheCaretLineVisible) {
 TEST_F(MultilineFieldTest, ClickingPicksTheLineAndColumn) {
   type(U"abc\ndef");
   frame();
-  const float top = engine::textFieldTextTop(state(), *font, field.get<engine::LayoutRect>().size);
-  const float afterE = engine::caretX(*font, "de", 16, 2);
+  const float top = engine::textFieldTextTop(state(), font->data(), field.get<engine::LayoutRect>().size);
+  const float afterE = engine::caretX(font->data(), "de", 16, 2);
   frame({}, {108 + afterE, 100 + top + (1.5F * lineHeight())}, /*down=*/true);
   EXPECT_EQ(state().editor.caret(), 6U);  // "abc\nde|f"
 }

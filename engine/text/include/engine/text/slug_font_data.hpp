@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <span>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -48,6 +50,35 @@ struct SlugFontData {
 /// Throws std::runtime_error if a glyph is too complex for one texture row.
 [[nodiscard]] SlugFontData buildSlugFontData(const FontFace& face,
                                              std::span<const char32_t> codepoints);
+
+/// A font whose Slug data grows on demand: ensureGlyphs() builds glyphs for code points it
+/// has not seen yet and appends them to the curve and band textures (existing texels never
+/// move, so earlier glyph data stays valid). Code points the font lacks are recorded as
+/// .notdef and not retried. version() changes whenever glyphs were added, which tells the
+/// renderer to re-upload the textures. Not thread-safe.
+class SlugFont {
+ public:
+  /// Builds .notdef plus `initial`.
+  explicit SlugFont(FontFace face, std::u32string_view initial = {});
+  ~SlugFont();
+  SlugFont(const SlugFont&) = delete;
+  SlugFont& operator=(const SlugFont&) = delete;
+
+  /// References stay valid across ensureGlyphs() (glyphs are stored by node, textures only
+  /// grow), but the texel vectors may reallocate.
+  [[nodiscard]] const SlugFontData& data() const;
+  [[nodiscard]] const FontMetrics& metrics() const { return data().metrics; }
+  [[nodiscard]] std::uint64_t version() const;
+
+  /// Adds glyphs for code points not built yet (control characters are skipped). Returns
+  /// true if anything was added. Cheap when everything is known: one lookup per character.
+  bool ensureGlyphs(std::u32string_view codepoints);
+  bool ensureGlyphs(std::string_view utf8);
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
 
 /// Max bands per direction considered when choosing band counts for a glyph.
 inline constexpr int kMaxSlugBands = 16;

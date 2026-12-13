@@ -181,8 +181,10 @@ class Layouter {
       size += paddingSize(*container);
     }
     if (const TextVisual* text = entity.try_get<TextVisual>()) {
-      if (const auto font = renderer_.fontData(text->font)) {
-        const TextMetrics metrics = measureText(*font, decodeUtf8(text->text), text->size);
+      if (const auto font = renderer_.font(text->font)) {
+        const std::u32string codepoints = decodeUtf8(text->text);
+        font->ensureGlyphs(codepoints);  // measure with the real glyphs, not .notdef
+        const TextMetrics metrics = measureText(font->data(), codepoints, text->size);
         size = glm::max(size, glm::vec2{metrics.width, metrics.height});
       }
     }
@@ -193,10 +195,12 @@ class Layouter {
       // Sized by the placeholder, never by the typed text: a field that follows its text
       // pushes its neighbours around while typing, and since layout runs before input
       // each frame, its scroll would lag one frame behind its width (visible jitter).
-      if (const auto font = renderer_.fontData(field->font)) {
-        const float placeholder = measureText(*font, decodeUtf8(field->placeholder), field->size).width;
+      if (const auto font = renderer_.font(field->font)) {
+        const std::u32string placeholderText = decodeUtf8(field->placeholder);
+        font->ensureGlyphs(placeholderText);
+        const float placeholder = measureText(font->data(), placeholderText, field->size).width;
         const float rows = field->multiline ? static_cast<float>(std::max(field->rows, 1)) : 1.0F;
-        const float height = rows * textFieldLineHeight(*field, *font);
+        const float height = rows * textFieldLineHeight(*field, font->data());
         size = glm::max(size, glm::vec2{placeholder + 1.0F, height} + (2.0F * field->padding));
       }
     }

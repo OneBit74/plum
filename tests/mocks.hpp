@@ -19,8 +19,9 @@ class MockWindow : public IWindow {
 
 class MockRenderer : public IRenderer {
  public:
-  MOCK_METHOD(FontId, addFont, (std::shared_ptr<const SlugFontData>), (override));
-  MOCK_METHOD(std::shared_ptr<const SlugFontData>, fontData, (FontId), (const, override));
+  MOCK_METHOD(FontId, addFont, (std::shared_ptr<SlugFont>), (override));
+  MOCK_METHOD(std::shared_ptr<SlugFont>, font, (FontId), (const, override));
+  MOCK_METHOD(bool, removeFont, (FontId), (override));
   MOCK_METHOD(ImageId, addImage, (const ImageData&), (override));
   MOCK_METHOD(bool, removeImage, (ImageId), (override));
   MOCK_METHOD(void, beginFrame, (FramebufferSize), (override));

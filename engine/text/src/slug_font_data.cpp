@@ -7,6 +7,8 @@
 
 #include <glm/gtc/packing.hpp>
 
+#include "engine/text/utf8.hpp"
+
 namespace engine {
 namespace {
 
@@ -255,21 +257,74 @@ const SlugGlyph* SlugFontData::find(char32_t codepoint) const {
   return glyph == glyphs.end() ? nullptr : &glyph->second;
 }
 
-SlugFontData buildSlugFontData(const FontFace& face, std::span<const char32_t> codepoints) {
-  SlugFontData data;
-  data.metrics = face.metrics();
-  Builder builder(data);
-  // .notdef (glyph 0) is always built, under code point 0, as the fallback for layout.
-  data.glyphIndices[U'\0'] = 0;
-  data.glyphs.emplace(0, builder.build(face.loadGlyph(0)));
+namespace {
+
+// Maps code points to glyphs, building glyphs not seen before. Returns true if any glyph
+// (or code point mapping) was added.
+bool addCodepoints(const FontFace& face, SlugFontData& data, Builder& builder,
+                   std::u32string_view codepoints) {
+  bool added = false;
   for (const char32_t codepoint : codepoints) {
+    if (codepoint < 0x20 || data.glyphIndices.contains(codepoint)) {
+      continue;
+    }
     const std::uint32_t index = face.glyphIndex(codepoint);
     data.glyphIndices[codepoint] = index;
     if (!data.glyphs.contains(index)) {
       data.glyphs.emplace(index, builder.build(face.loadGlyph(index)));
     }
+    added = true;
   }
+  return added;
+}
+
+void addNotdef(const FontFace& face, SlugFontData& data, Builder& builder) {
+  // .notdef (glyph 0) is always built, under code point 0, as the fallback for layout.
+  data.glyphIndices[U'\0'] = 0;
+  data.glyphs.emplace(0, builder.build(face.loadGlyph(0)));
+}
+
+}  // namespace
+
+SlugFontData buildSlugFontData(const FontFace& face, std::span<const char32_t> codepoints) {
+  SlugFontData data;
+  data.metrics = face.metrics();
+  Builder builder(data);
+  addNotdef(face, data, builder);
+  addCodepoints(face, data, builder, {codepoints.data(), codepoints.size()});
   return data;
 }
+
+// The builder keeps its texture cursors and references `data`, so both live here, behind
+// a pointer that never moves.
+struct SlugFont::Impl {
+  explicit Impl(FontFace f) : face(std::move(f)), builder(data) { data.metrics = face.metrics(); }
+
+  FontFace face;
+  SlugFontData data;
+  Builder builder;
+  std::uint64_t version{1};
+};
+
+SlugFont::SlugFont(FontFace face, std::u32string_view initial)
+    : impl_(std::make_unique<Impl>(std::move(face))) {
+  addNotdef(impl_->face, impl_->data, impl_->builder);
+  addCodepoints(impl_->face, impl_->data, impl_->builder, initial);
+}
+
+SlugFont::~SlugFont() = default;
+
+const SlugFontData& SlugFont::data() const { return impl_->data; }
+std::uint64_t SlugFont::version() const { return impl_->version; }
+
+bool SlugFont::ensureGlyphs(std::u32string_view codepoints) {
+  if (!addCodepoints(impl_->face, impl_->data, impl_->builder, codepoints)) {
+    return false;
+  }
+  ++impl_->version;
+  return true;
+}
+
+bool SlugFont::ensureGlyphs(std::string_view utf8) { return ensureGlyphs(decodeUtf8(utf8)); }
 
 }  // namespace engine

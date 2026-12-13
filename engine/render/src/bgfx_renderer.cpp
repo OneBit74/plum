@@ -53,8 +53,9 @@ bgfx::RendererType::Enum rendererFromEnvironment() {
 }
 
 struct Font {
-  std::shared_ptr<const SlugFontData> data;
+  std::shared_ptr<SlugFont> font;  // null once removed
   FontTextures textures;
+  std::uint64_t uploadedVersion{0};
 };
 
 // A texture images draw from; images on one texture batch together.
@@ -108,7 +109,12 @@ class BgfxRenderer final : public IRenderer {
 
   ~BgfxRenderer() override {
     for (const Font& font : fonts_) {
-      QuadPipelines::destroy(font.textures);
+      if (font.font != nullptr) {
+        QuadPipelines::destroy(font.textures);
+      }
+    }
+    for (const FontTextures& textures : pendingFontReleases_) {
+      QuadPipelines::destroy(textures);
     }
     for (const ImageTexture& texture : imageTextures_) {
       if (texture.owned && bgfx::isValid(texture.handle)) {
@@ -120,20 +126,31 @@ class BgfxRenderer final : public IRenderer {
     bgfx::shutdown();
   }
 
-  FontId addFont(std::shared_ptr<const SlugFontData> font) override {
+  FontId addFont(std::shared_ptr<SlugFont> font) override {
     if (font == nullptr) {
       throw std::invalid_argument("addFont: null font");
     }
     if (fonts_.size() == kMaxFonts) {
       throw std::length_error("addFont: too many fonts");
     }
-    const FontTextures textures = pipelines_->createFontTextures(*font);
-    fonts_.push_back({std::move(font), textures});
+    const FontTextures textures = pipelines_->createFontTextures(font->data());
+    const std::uint64_t version = font->version();
+    fonts_.push_back({std::move(font), textures, version});
     return static_cast<FontId>(fonts_.size() - 1);
   }
 
-  [[nodiscard]] std::shared_ptr<const SlugFontData> fontData(FontId font) const override {
-    return font < fonts_.size() ? fonts_[font].data : nullptr;
+  [[nodiscard]] std::shared_ptr<SlugFont> font(FontId font) const override {
+    return font < fonts_.size() ? fonts_[font].font : nullptr;
+  }
+
+  bool removeFont(FontId font) override {
+    if (font >= fonts_.size() || fonts_[font].font == nullptr) {
+      return false;
+    }
+    // Text already queued this frame still draws; the textures go after the frame.
+    pendingFontReleases_.push_back(fonts_[font].textures);
+    fonts_[font].font = nullptr;
+    return true;
   }
 
   ImageId addImage(const ImageData& image) override {
@@ -194,13 +211,15 @@ class BgfxRenderer final : public IRenderer {
 
   void drawText(const Text& text) override {
     ENGINE_ZONE_SCOPED;
-    if (text.font >= fonts_.size()) {
-      warnOnce("text with unknown font skipped");
+    if (text.font >= fonts_.size() || fonts_[text.font].font == nullptr) {
+      warnOnce("text with unknown or removed font skipped");
       return;
     }
-    const std::vector<GlyphQuad> glyphs = layoutText(
-        *fonts_[text.font].data, decodeUtf8(text.utf8), text.position, text.size,
-        minScale(text.transform));
+    SlugFont& font = *fonts_[text.font].font;
+    const std::u32string codepoints = decodeUtf8(text.utf8);
+    font.ensureGlyphs(codepoints);  // re-uploaded in endFrame() if anything was added
+    const std::vector<GlyphQuad> glyphs = layoutText(font.data(), codepoints, text.position,
+                                                     text.size, minScale(text.transform));
     drawList_.addGlyphs(glyphs, text.color, text.layer, text.z,
                         static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform,
                         text.clip);
@@ -224,8 +243,13 @@ class BgfxRenderer final : public IRenderer {
 
   void endFrame() override {
     ENGINE_ZONE_SCOPED;
+    uploadChangedFonts();
     submitDrawList();
     bgfx::frame();
+    for (const FontTextures& textures : pendingFontReleases_) {
+      QuadPipelines::destroy(textures);
+    }
+    pendingFontReleases_.clear();
     for (const ImageSlot& slot : pendingReleases_) {
       releaseImage(slot);
     }
@@ -245,6 +269,19 @@ class BgfxRenderer final : public IRenderer {
   }
 
  private:
+  // Fonts that grew this frame get new textures; the old ones are released after the
+  // frame (bgfx may still reference them for queued work).
+  void uploadChangedFonts() {
+    for (Font& font : fonts_) {
+      if (font.font == nullptr || font.font->version() == font.uploadedVersion) {
+        continue;
+      }
+      pendingFontReleases_.push_back(font.textures);
+      font.textures = pipelines_->createFontTextures(font.font->data());
+      font.uploadedVersion = font.font->version();
+    }
+  }
+
   std::size_t addImageTexture(ImageTexture texture) {
     if (!freeImageTextures_.empty()) {
       const std::size_t index = freeImageTextures_.back();
@@ -364,6 +401,7 @@ class BgfxRenderer final : public IRenderer {
   FramebufferSize size_{};
   std::optional<QuadPipelines> pipelines_;
   std::vector<Font> fonts_;                    // indexed by FontId
+  std::vector<FontTextures> pendingFontReleases_;
   std::optional<ImageAtlas> atlas_;
   std::vector<ImageTexture> imageTextures_;  // indexed by material - kFirstImageMaterial
   std::vector<std::size_t> freeImageTextures_;

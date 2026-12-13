@@ -38,6 +38,9 @@ struct ImageCacheCore {
 };
 
 ImageEntry::~ImageEntry() {
+  if (core == nullptr) {
+    return;  // never finished registering
+  }
   if (core->renderer != nullptr) {
     core->renderer->removeImage(id);
   }

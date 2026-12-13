@@ -30,9 +30,8 @@ class LayoutTest : public ::testing::Test {
     engine::registerSceneComponents(world);
     engine::registerLayoutComponents(world);
     const std::u32string text = U"OK Cancel Hello";
-    font = std::make_shared<const engine::SlugFontData>(
-        engine::buildSlugFontData(engine::FontFace{kFonts / "Inter-Regular.ttf"}, text));
-    ON_CALL(renderer, fontData(_)).WillByDefault([this](engine::FontId) { return font; });
+    font = std::make_shared<engine::SlugFont>(engine::FontFace{kFonts / "Inter-Regular.ttf"}, text);
+    ON_CALL(renderer, font(_)).WillByDefault([this](engine::FontId) { return font; });
   }
 
   flecs::entity container(flecs::entity parent, LayoutContainer layout,
@@ -61,7 +60,7 @@ class LayoutTest : public ::testing::Test {
 
   flecs::world world;
   NiceMock<engine::testing_support::MockRenderer> renderer;
-  std::shared_ptr<const engine::SlugFontData> font;
+  std::shared_ptr<engine::SlugFont> font;
 };
 
 TEST_F(LayoutTest, RowPlacesItemsWithPaddingAndGap) {
@@ -135,10 +134,21 @@ TEST_F(LayoutTest, TextItemsAreSizedByTheirMeasuredText) {
   const flecs::entity label = item(row, {}).set<engine::TextVisual>({.text = "Cancel", .size = 20});
   layout(row, {500, 500});
 
-  const engine::TextMetrics m = engine::measureText(*font, U"Cancel", 20);
+  const engine::TextMetrics m = engine::measureText(font->data(), U"Cancel", 20);
   EXPECT_FLOAT_EQ(size(label).x, m.width);
   EXPECT_FLOAT_EQ(size(label).y, m.height);
   EXPECT_FLOAT_EQ(size(row).x, m.width + 12);
+}
+
+TEST_F(LayoutTest, MeasuresCharactersTheFontHasNotBuiltYet) {
+  ASSERT_EQ(font->data().find(U'\u00F1'), nullptr);  // "ñ" is not in the initial set
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
+  row.set<LayoutItem>({});
+  const flecs::entity label = item(row, {}).set<engine::TextVisual>({.text = "Se\xC3\xB1or", .size = 20});
+  layout(row, {500, 500});
+  ASSERT_NE(font->data().find(U'\u00F1'), nullptr);  // built on demand
+  EXPECT_NE(font->data().find(U'\u00F1'), font->data().find(U'\0'));  // a real glyph
+  EXPECT_FLOAT_EQ(size(label).x, engine::measureText(font->data(), U"Se\u00F1or", 20).width);
 }
 
 TEST_F(LayoutTest, ImagesFitToTheirSize) {
@@ -209,7 +219,7 @@ TEST_F(LayoutTest, LaidOutVisualsFillTheirRectFromTheTopLeft) {
   EXPECT_EQ(box.center, glm::vec2(40, 15));
   const glm::vec2 corner{box.transform * glm::vec3{box.center - (box.size * 0.5F), 1.0F}};
   EXPECT_EQ(corner, glm::vec2(10, 10));
-  EXPECT_FLOAT_EQ(text.position.y, font->metrics.ascender * 20.0F);  // first baseline
+  EXPECT_FLOAT_EQ(text.position.y, font->metrics().ascender * 20.0F);  // first baseline
 }
 
 TEST_F(LayoutTest, LaidOutInteractiveItemsAreHitOnTheirRect) {

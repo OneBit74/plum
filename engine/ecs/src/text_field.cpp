@@ -34,7 +34,7 @@ std::vector<TextLine> currentLines(const TextField& field) {
   if (field.fontData == nullptr) {
     return {TextLine{0, field.text().size(), 0.0F}};
   }
-  return wrapLines(*field.fontData, field.text(), field.size,
+  return wrapLines(field.fontData->data(), field.text(), field.size,
                    field.multiline ? field.wrapWidth : 0.0F);
 }
 
@@ -45,11 +45,11 @@ std::string_view lineText(const TextField& field, const TextLine& line) {
 // Caret x within its visual line.
 float caretXInLine(const TextField& field, const std::vector<TextLine>& lines, std::size_t offset) {
   const TextLine& line = lines[lineOf(lines, offset)];
-  return caretX(*field.fontData, lineText(field, line), field.size, offset - line.start);
+  return caretX(field.fontData->data(), lineText(field, line), field.size, offset - line.start);
 }
 
 std::size_t offsetInLine(const TextField& field, const TextLine& line, float x) {
-  return line.start + offsetAtX(*field.fontData, lineText(field, line), field.size, x);
+  return line.start + offsetAtX(field.fontData->data(), lineText(field, line), field.size, x);
 }
 
 // End of a visual line for End: before the space a soft wrap broke after, so the caret
@@ -172,8 +172,8 @@ void onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
 std::size_t offsetAtPoint(const TextField& field, glm::vec2 rectSize, const glm::mat3& world,
                           glm::vec2 point) {
   const glm::vec2 local{glm::inverse(world) * glm::vec3{point, 1.0F}};
-  const float lineHeight = textFieldLineHeight(field, *field.fontData);
-  const float top = textFieldTextTop(field, *field.fontData, rectSize);
+  const float lineHeight = textFieldLineHeight(field, field.fontData->data());
+  const float top = textFieldTextTop(field, field.fontData->data(), rectSize);
   const float row = std::floor((local.y - top) / lineHeight);
   const auto index = static_cast<std::size_t>(
       std::clamp(row, 0.0F, static_cast<float>(field.lines.size() - 1)));
@@ -236,10 +236,13 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
   ENGINE_ZONE_SCOPED;
   world.each([&](flecs::entity entity, TextField& field, const LayoutRect& rect,
                  const WorldTransform2D& placement) {
-    field.fontData = renderer.fontData(field.font);
+    field.fontData = renderer.font(field.font);
     if (field.fontData == nullptr) {
       return;
     }
+    // Glyphs for typed or pasted characters the font has not built yet.
+    field.fontData->ensureGlyphs(std::string_view{field.text()});
+    field.fontData->ensureGlyphs(std::string_view{field.placeholder});
     field.editor.setMultiline(field.multiline);
     const glm::vec2 inner = glm::max(rect.size - (2.0F * field.padding), glm::vec2{1.0F});
     field.wrapWidth = inner.x;
@@ -279,7 +282,7 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
     // Scroll so the caret stays in view, and never past the end of the text.
     const std::size_t line = lineOf(field.lines, field.editor.caret());
     if (field.multiline) {
-      const float lineHeight = textFieldLineHeight(field, *field.fontData);
+      const float lineHeight = textFieldLineHeight(field, field.fontData->data());
       const float caretTop = static_cast<float>(line) * lineHeight;
       if (caretTop + lineHeight - field.scroll.y > inner.y) {
         field.scroll.y = caretTop + lineHeight - inner.y;

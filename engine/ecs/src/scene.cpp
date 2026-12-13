@@ -52,10 +52,11 @@ void updateSubtree(flecs::entity entity, const glm::mat3& parent) {
 void submitTextField(flecs::entity entity, const TextField& field, const LayoutRect& rect,
                      const glm::mat3& world, const DrawOrder& order,
                      const std::optional<ClipRect>& inherited, IRenderer& renderer) {
-  const auto font = renderer.fontData(field.font);
-  if (font == nullptr || field.lines.empty()) {
+  const auto slugFont = renderer.font(field.font);
+  if (slugFont == nullptr || field.lines.empty()) {
     return;
   }
+  const SlugFontData* font = &slugFont->data();
   const glm::vec2 clipLo{field.padding.x, field.multiline ? field.padding.y : 0.0F};
   const glm::vec2 clipHi{rect.size.x - field.padding.x,
                          field.multiline ? rect.size.y - field.padding.y : rect.size.y};
@@ -145,8 +146,8 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
   if (const TextVisual* text = entity.try_get<TextVisual>()) {
     glm::vec2 pen{0.0F};
     if (rect != nullptr) {
-      if (const auto font = renderer.fontData(text->font)) {
-        pen.y = font->metrics.ascender * text->size;  // first baseline below the top
+      if (const auto font = renderer.font(text->font)) {
+        pen.y = font->metrics().ascender * text->size;  // first baseline below the top
       }
     }
     renderer.drawText({.font = text->font, .utf8 = text->text, .position = pen,

@@ -15,6 +15,7 @@
 #include <fruit/fruit.h>
 
 #include "engine/app/application.hpp"
+#include "engine/assets/font_cache.hpp"
 #include "engine/assets/image_cache.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
@@ -38,7 +39,7 @@ std::filesystem::path assetsDir() {
 
 // The composition root: the only place that knows which implementations are used.
 fruit::Component<engine::Application, engine::IRenderer, engine::IWindow, engine::IClipboard,
-                 engine::IImageCache>
+                 engine::IImageCache, engine::IFontCache>
 getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] {
@@ -47,17 +48,8 @@ getRootComponent() {
       .registerProvider([] { return engine::AssetConfig{.root = assetsDir()}; })
       .install(engine::getWindowComponent)
       .install(engine::getRendererComponent)
-      .install(engine::getImageCacheComponent);
-}
-
-std::shared_ptr<const engine::SlugFontData> loadFont(const std::filesystem::path& path) {
-  std::u32string codepoints;
-  for (char32_t c = 0x20; c < 0x7F; ++c) {
-    codepoints.push_back(c);
-  }
-  codepoints += U"äöüßé€—…";  // a few non-ASCII extras
-  return std::make_shared<const engine::SlugFontData>(
-      engine::buildSlugFontData(engine::FontFace{path}, codepoints));
+      .install(engine::getImageCacheComponent)
+      .install(engine::getFontCacheComponent);
 }
 
 // Overlapping translucent boxes on two layers, one of them rotating, to exercise
@@ -161,6 +153,14 @@ void drawDemo(engine::IRenderer& renderer, engine::FontId font, engine::ImageId 
                        .color = {0.92F, 0.92F, 0.95F, 1.0F}, .z = 10.0F});
     y += size * 1.4F;
   }
+  // None of these characters are in the font's initial ASCII set: their glyphs are built
+  // on demand the first time this line is drawn.
+  renderer.drawText({.font = font,
+                     .utf8 = "on demand: \xCE\x95\xCE\xBB\xCE\xBB\xCE\xB7\xCE\xBD\xCE\xB9\xCE\xBA\xCE\xAC "
+                             "\xC2\xB7 \xD0\x9A\xD0\xB8\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBB\xD0\xB8\xD1\x86\xD0\xB0 "
+                             "\xC2\xB7 \xC3\x91" "and\xC3\xBA \xC2\xB7 \xC5\x81\xC3\xB3" "d\xC5\xBA \xC2\xB7 \xE2\x86\x92 \xE2\x9C\x93",
+                     .position = {220.0F, y + 8.0F}, .size = 20.0F,
+                     .color = {0.75F, 0.9F, 0.75F, 1.0F}, .z = 10.0F});
 
   // Rotated text: one label spinning around its pen start, and a fan of labels at fixed
   // angles to compare how edges look at different rotations.
@@ -503,12 +503,14 @@ bool debugAtlasEnabled() {
 int main() {
   try {
     fruit::Injector<engine::Application, engine::IRenderer, engine::IWindow, engine::IClipboard,
-                    engine::IImageCache>
+                    engine::IImageCache, engine::IFontCache>
         injector(getRootComponent);
     const engine::IWindow* window = injector.get<engine::IWindow*>();
-    engine::IRenderer* renderer = injector.get<engine::IRenderer*>();
     engine::IImageCache* images = injector.get<engine::IImageCache*>();
-    const engine::FontId font = renderer->addFont(loadFont(assetsDir() / "fonts/Inter-Regular.ttf"));
+    // The font starts with ASCII; other characters get glyphs when text first uses them.
+    const engine::FontHandle fontHandle =
+        injector.get<engine::IFontCache*>()->load("fonts/Inter-Regular.ttf");
+    const engine::FontId font = fontHandle.id();
     const engine::ImageHandle icon = images->load("images/icon-128.png");
     std::vector<engine::ImageHandle> dots = makeDotIcons(*images);
     int frame = 0;

@@ -138,3 +138,61 @@ TEST(SlugFontDataFormatsTest, TrueTypeAndCffRenderTheSameShapes) {
 }
 
 }  // namespace
+
+namespace {
+
+TEST(SlugFontTest, AddsGlyphsOnDemandAndReportsChanges) {
+  engine::SlugFont font{engine::FontFace{kFonts / "Inter-Regular.ttf"}, U"AB"};
+  const std::uint64_t start = font.version();
+  EXPECT_NE(font.data().find(U'A'), nullptr);
+  EXPECT_EQ(font.data().find(U'C'), nullptr);
+
+  EXPECT_TRUE(font.ensureGlyphs(std::u32string_view{U"CA"}));
+  EXPECT_EQ(font.version(), start + 1);
+  EXPECT_NE(font.data().find(U'C'), nullptr);
+  EXPECT_FALSE(font.ensureGlyphs(std::string_view{"ABC\n"}));  // all known; '\n' skipped
+  EXPECT_EQ(font.version(), start + 1);
+}
+
+TEST(SlugFontTest, MissingCodePointsMapToNotdefOnce) {
+  engine::SlugFont font{engine::FontFace{kFonts / "Inter-Regular.ttf"}};
+  EXPECT_TRUE(font.ensureGlyphs(std::u32string_view{U"\U0010FFFD"}));
+  EXPECT_EQ(font.data().find(U'\U0010FFFD'), font.data().find(U'\0'));
+  EXPECT_FALSE(font.ensureGlyphs(std::u32string_view{U"\U0010FFFD"}));  // not retried
+}
+
+TEST(SlugFontTest, LaterGlyphsRenderLikeABatchBuildAndEarlierDataStays) {
+  engine::SlugFont grown{engine::FontFace{kFonts / "Inter-Regular.ttf"}, U"O"};
+  const SlugGlyph before = *grown.data().find(U'O');
+  const std::vector<std::uint16_t> bandsBefore = grown.data().bandTexels;
+  grown.ensureGlyphs(std::u32string_view{U"g@&"});
+
+  // New glyphs go after existing data (possibly into the unused rest of the last row), so
+  // "O"'s band headers are where they were and unchanged.
+  const SlugGlyph& after = *grown.data().find(U'O');
+  EXPECT_EQ(after.bandLocX, before.bandLocX);
+  EXPECT_EQ(after.bandLocY, before.bandLocY);
+  const std::size_t headers = std::size_t{before.bandMaxX} + before.bandMaxY + 2;
+  const std::size_t first = ((std::size_t{before.bandLocY} * SlugFontData::kTextureWidth) + before.bandLocX) * 2;
+  EXPECT_TRUE(std::equal(bandsBefore.begin() + static_cast<std::ptrdiff_t>(first),
+                         bandsBefore.begin() + static_cast<std::ptrdiff_t>(first + (headers * 2)),
+                         grown.data().bandTexels.begin() + static_cast<std::ptrdiff_t>(first)));
+
+  const SlugFontData batch = engine::buildSlugFontData(
+      FontFace{kFonts / "Inter-Regular.ttf"}, std::u32string_view{U"Og@&"});
+  constexpr int kGrid = 32;
+  for (const char32_t c : std::u32string_view{U"Og@&"}) {
+    const glm::vec4 b = batch.find(c)->bounds;
+    int mismatches = 0;
+    for (int gy = 0; gy < kGrid; ++gy) {
+      for (int gx = 0; gx < kGrid; ++gx) {
+        const glm::vec2 p{b.x + ((b.z - b.x) * (static_cast<float>(gx) + 0.5F) / kGrid),
+                          b.y + ((b.w - b.y) * (static_cast<float>(gy) + 0.5F) / kGrid)};
+        mismatches += (coverage(batch, c, p) > 0.5F) != (coverage(grown.data(), c, p) > 0.5F) ? 1 : 0;
+      }
+    }
+    EXPECT_EQ(mismatches, 0) << static_cast<int>(c);
+  }
+}
+
+}  // namespace

@@ -1,0 +1,74 @@
+#pragma once
+
+#include <filesystem>
+#include <memory>
+#include <string>
+
+#include <fruit/fruit.h>
+
+#include "engine/assets/image_cache.hpp"  // AssetConfig
+#include "engine/render/renderer.hpp"
+
+namespace engine {
+
+/// FontId of an empty FontHandle; the renderer skips text with it.
+inline constexpr FontId kNoFont = 0xFFFF;
+
+namespace detail {
+struct FontCacheCore;
+
+// One registered font. Removes it from the renderer when the last handle lets go.
+struct FontEntry {
+  std::shared_ptr<FontCacheCore> core;
+  FontId id{kNoFont};
+  std::shared_ptr<SlugFont> font;
+  std::string key;
+
+  FontEntry() = default;
+  FontEntry(const FontEntry&) = delete;
+  FontEntry& operator=(const FontEntry&) = delete;
+  ~FontEntry();
+};
+}  // namespace detail
+
+/// Shared ownership of a font registered with the renderer; the font is removed when the
+/// last copy is destroyed. An empty handle has id() == kNoFont. Not thread-safe.
+class FontHandle {
+ public:
+  FontHandle() = default;
+
+  [[nodiscard]] FontId id() const { return entry_ ? entry_->id : kNoFont; }
+  /// The font (for measuring); null for an empty handle.
+  [[nodiscard]] const std::shared_ptr<SlugFont>& font() const;
+  [[nodiscard]] explicit operator bool() const { return entry_ != nullptr; }
+  [[nodiscard]] long useCount() const { return entry_.use_count(); }
+
+  friend bool operator==(const FontHandle& a, const FontHandle& b) { return a.entry_ == b.entry_; }
+
+ private:
+  friend class FontCache;
+  explicit FontHandle(std::shared_ptr<const detail::FontEntry> entry) : entry_(std::move(entry)) {}
+
+  std::shared_ptr<const detail::FontEntry> entry_;
+};
+
+/// Loads fonts once and shares them through FontHandles. Fonts start with printable ASCII;
+/// other characters get their glyphs on demand when text uses them.
+class IFontCache {
+ public:
+  virtual ~IFontCache() = default;
+
+  /// Loads `path` (relative to AssetConfig::root, or absolute) or returns the handle that
+  /// is already live for it. If the file cannot be loaded, logs an error and returns an
+  /// empty handle (text with it is skipped). Failures are not cached.
+  virtual FontHandle load(const std::filesystem::path& path) = 0;
+
+  /// Number of loaded fonts that still have handles.
+  [[nodiscard]] virtual std::size_t loadedCount() const = 0;
+};
+
+/// The renderer must outlive every handle released while the cache exists; handles
+/// released after the cache is gone no longer touch the renderer.
+fruit::Component<fruit::Required<IRenderer, AssetConfig>, IFontCache> getFontCacheComponent();
+
+}  // namespace engine

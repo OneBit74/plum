@@ -45,7 +45,7 @@ struct TextField {
   // Editing and view state, maintained by the text field system.
   TextEditor editor{};
   std::vector<TextLine> lines{};       // visual lines of the last update
-  std::shared_ptr<const SlugFontData> fontData{};
+  std::shared_ptr<SlugFont> fontData{};
   float wrapWidth{0.0F};               // inner width multi-line text wraps at
   glm::vec2 scroll{0.0F};              // pixels the text is shifted left / up
   float goalX{-1.0F};                  // column kept by Up/Down; negative when unset

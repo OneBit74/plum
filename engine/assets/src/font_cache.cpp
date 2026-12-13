@@ -1,0 +1,87 @@
+#include "engine/assets/font_cache.hpp"
+
+#include <cstdio>
+#include <exception>
+#include <unordered_map>
+
+#include "engine/core/profiling.hpp"
+
+namespace engine {
+namespace detail {
+
+struct FontCacheCore {
+  IRenderer* renderer{};  // reset when the cache is destroyed
+  std::unordered_map<std::string, std::weak_ptr<const FontEntry>> loaded;
+};
+
+FontEntry::~FontEntry() {
+  if (core == nullptr) {
+    return;  // never finished registering (loading failed)
+  }
+  if (core->renderer != nullptr) {
+    core->renderer->removeFont(id);
+  }
+  const auto it = core->loaded.find(key);
+  if (it != core->loaded.end() && it->second.expired()) {
+    core->loaded.erase(it);
+  }
+}
+
+}  // namespace detail
+
+const std::shared_ptr<SlugFont>& FontHandle::font() const {
+  static const std::shared_ptr<SlugFont> kNone;
+  return entry_ ? entry_->font : kNone;
+}
+
+class FontCache final : public IFontCache {
+ public:
+  INJECT(FontCache(IRenderer* renderer, AssetConfig* config))
+      : core_(std::make_shared<detail::FontCacheCore>()), root_(config->root) {
+    core_->renderer = renderer;
+  }
+
+  FontCache(const FontCache&) = delete;
+  FontCache& operator=(const FontCache&) = delete;
+  ~FontCache() override { core_->renderer = nullptr; }
+
+  FontHandle load(const std::filesystem::path& path) override {
+    ENGINE_ZONE_SCOPED;
+    const std::filesystem::path file = (path.is_absolute() ? path : root_ / path).lexically_normal();
+    const std::string key = file.string();
+    if (const auto it = core_->loaded.find(key); it != core_->loaded.end()) {
+      if (auto live = it->second.lock()) {
+        return FontHandle{std::move(live)};
+      }
+    }
+    auto entry = std::make_shared<detail::FontEntry>();
+    try {
+      std::u32string ascii;
+      for (char32_t c = 0x20; c < 0x7F; ++c) {
+        ascii.push_back(c);
+      }
+      entry->font = std::make_shared<SlugFont>(FontFace{file}, ascii);
+      entry->id = core_->renderer->addFont(entry->font);
+    } catch (const std::exception& error) {
+      std::fprintf(stderr, "font cache: %s (text with this font is not drawn)\n", error.what());
+      return {};
+    }
+    entry->core = core_;
+    entry->key = key;
+    std::shared_ptr<const detail::FontEntry> shared = std::move(entry);
+    core_->loaded[key] = shared;
+    return FontHandle{std::move(shared)};
+  }
+
+  [[nodiscard]] std::size_t loadedCount() const override { return core_->loaded.size(); }
+
+ private:
+  std::shared_ptr<detail::FontCacheCore> core_;
+  std::filesystem::path root_;
+};
+
+fruit::Component<fruit::Required<IRenderer, AssetConfig>, IFontCache> getFontCacheComponent() {
+  return fruit::createComponent().bind<IFontCache, FontCache>();
+}
+
+}  // namespace engine

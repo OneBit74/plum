@@ -7,6 +7,7 @@ add_executable(engine_tests
   ecs_smoke_test.cpp
   focus_test.cpp
   ${PROJECT_SOURCE_DIR}/engine/platform/src/glfw_keys.cpp
+  font_cache_test.cpp
   font_face_test.cpp
   image_cache_test.cpp
   image_data_test.cpp
