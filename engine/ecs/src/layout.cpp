@@ -8,7 +8,6 @@
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/text_field.hpp"
-#include "engine/text/text_editor.hpp"
 #include "engine/text/text_layout.hpp"
 #include "engine/text/utf8.hpp"
 
@@ -173,12 +172,13 @@ class Layouter {
       size = glm::max(size, image->size);
     }
     if (const TextField* field = entity.try_get<TextField>()) {
+      // Sized by the placeholder, never by the typed text: a field that follows its text
+      // pushes its neighbours around while typing, and since layout runs before input
+      // each frame, its scroll would lag one frame behind its width (visible jitter).
       if (const auto font = renderer_.fontData(field->font)) {
-        const float text = caretX(*font, field->text(), field->size, field->text().size());
         const float placeholder = measureText(*font, decodeUtf8(field->placeholder), field->size).width;
         const float lineHeight = (font->metrics.ascender - font->metrics.descender) * field->size;
-        size = glm::max(size, glm::vec2{std::max(text, placeholder) + 1.0F, lineHeight} +
-                                  (2.0F * field->padding));
+        size = glm::max(size, glm::vec2{placeholder + 1.0F, lineHeight} + (2.0F * field->padding));
       }
     }
     return size;

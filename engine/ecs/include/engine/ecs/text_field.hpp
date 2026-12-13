@@ -14,7 +14,8 @@
 namespace engine {
 
 /// A single-line editable text field. The entity must be laid out (LayoutItem) so it has a
-/// LayoutRect; give it a BoxVisual for a background. Adding the component also adds
+/// LayoutRect; give it a BoxVisual for a background. Its fit size comes from the
+/// placeholder (plus padding), never from the typed text, which scrolls inside instead. Adding the component also adds
 /// Interactive, Focusable and AcceptsText.
 ///
 /// Keys while focused: Left/Right (Ctrl: by word, Shift: select), Home/End, Backspace /

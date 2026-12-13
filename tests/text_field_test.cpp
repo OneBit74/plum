@@ -192,11 +192,38 @@ TEST_F(TextFieldTest, ScrollsToKeepTheCaretVisible) {
   EXPECT_EQ(state().scroll, 0.0F);
 }
 
-TEST_F(TextFieldTest, FitWidthGrowsWithThePlaceholderOrText) {
+TEST_F(TextFieldTest, FitWidthComesFromThePlaceholderNotTheText) {
   field.set<LayoutItem>({SizeRule::fit(), SizeRule::fit()});
-  frame();
+  frame({key(Key::Tab)});
   const float placeholder = engine::measureText(*font, U"name", 16).width;
   EXPECT_NEAR(field.get<engine::LayoutRect>().size.x, placeholder + 1.0F + 16.0F, 0.01F);
+  type(U"much longer than the placeholder");
+  frame();
+  EXPECT_NEAR(field.get<engine::LayoutRect>().size.x, placeholder + 1.0F + 16.0F, 0.01F);
+}
+
+// Typing at the end of a full, growing field used to widen the field each frame (its fit
+// width followed the text) while the scroll was computed for last frame's width, so the
+// text jittered. The field must keep its width and the scroll must settle.
+TEST_F(TextFieldTest, TypingIntoAFullGrowingFieldKeepsItsSizeAndScrollStable) {
+  const flecs::entity row = world.entity()
+                                .child_of(root)
+                                .set<engine::Transform2D>({})
+                                .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row})
+                                .set<LayoutItem>({SizeRule::fixed(150), SizeRule::fit()});
+  field.child_of(row).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
+  frame({key(Key::Tab)});
+  for (const char32_t c : std::u32string_view{U"typing well past the right edge of the field"}) {
+    type(std::u32string(1, c));
+    EXPECT_FLOAT_EQ(field.get<engine::LayoutRect>().size.x, 150.0F);
+  }
+  frame();
+  const float settled = state().scroll;
+  frame();
+  frame();
+  EXPECT_FLOAT_EQ(state().scroll, settled);
+  const float end = engine::caretX(*font, state().text(), 16, state().text().size());
+  EXPECT_NEAR(settled, end - (150.0F - 16.0F) + 1.0F, 0.01F);
 }
 
 TEST_F(TextFieldTest, DrawsClippedTextSelectionAndCaret) {
