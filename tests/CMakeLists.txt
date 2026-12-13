@@ -42,7 +42,7 @@ if(ENGINE_BUILD_GPU_TESTS)
     engine_platform_api glfw GTest::gtest_main)
   target_compile_definitions(engine_gpu_tests PRIVATE ENGINE_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
   engine_target_defaults(engine_gpu_tests)
-  foreach(backend IN ITEMS vulkan opengl)
+  foreach(backend IN LISTS ENGINE_GPU_TEST_BACKENDS)
     add_test(NAME gpu_text_render_${backend} COMMAND engine_gpu_tests)
     set_tests_properties(gpu_text_render_${backend} PROPERTIES
       LABELS gpu ENVIRONMENT ENGINE_BGFX_RENDERER=${backend} TIMEOUT 120)

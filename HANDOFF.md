@@ -101,7 +101,15 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
    4. *Fonts:* ~~fonts by path in the ECS~~ (done 2026-12-13), fallback chains (a second font for characters the first lacks), partial texture updates instead of re-uploading the whole font when it grows, a GPU test of the re-upload path.
    5. *Draw-call reduction, if measurements on realistic screens call for it:* first a shared shader for boxes and atlas images (boxes sample a white atlas region with their color as tint; about an hour), then overlap-aware reordering that groups non-overlapping quads by shader (real work, much bigger effect). See the reasoning in "Images notes".
    6. *Input polish:* event-based pointer input (no missed sub-frame clicks), events bubbling to ancestors, Escape to clear focus, global shortcuts; text field extras (undo/redo, Shift+click, length limits, password fields, IME, macOS Cmd shortcuts).
-7. **Platform expansion:** macOS (needs Objective-C++ for the NSWindow handle), native Wayland (needs a `wl_egl_window` for bgfx), Windows, ARM, Emscripten/WebGL2. Add native CI runners for Mac and Windows; nix handles Linux. Tracy likely needs to be compiled out on the web.
+7. **Web validation (2026-12-13, owner's 3-step plan):** *done; see "Web notes" below.* Next for the web: test on a real browser GPU, especially mobile (medium precision), and a CI job that builds the web preset.
+8. **Platform expansion:** macOS (needs Objective-C++ for the NSWindow handle), native Wayland (needs a `wl_egl_window` for bgfx), Windows, ARM, Emscripten/WebGL2. Add native CI runners for Mac and Windows; nix handles Linux. Tracy likely needs to be compiled out on the web.
+
+### Web notes (2026-12-13)
+
+- **Step 1, GLES on the desktop:** bgfx can contain desktop GL or GLES, not both. `nix/bgfx.nix` has a `gles` option (package `bgfx-gles`: only `BGFX_CONFIG_RENDERER_OPENGLES=30`, through EGL on Linux); `nix develop .#gles` + the `gles` preset build the engine against it and run the GPU tests with `ENGINE_GPU_TEST_BACKENDS=gles`. Result on the GTX 1070: all GPU tests pass on "OpenGL ES 3.0" with the same errors as GL/Vulkan. Caveat: removing the shader's `precision highp` changed nothing there (NVIDIA runs mediump at full precision), so the precision request is still unverified on hardware that honours mediump (mobile, some integrated GPUs).
+- **Step 2, Emscripten build:** `nix develop .#web` (Emscripten 6.0.9, clang 22) + the `web` preset. `cmake/EngineWebDependencies.cmake` builds bgfx/bx/bimg (bgfx.cmake, GLES 3.0), flecs, Fruit and FreeType from the pinned sources with the native target names; glm is header-only, GLFW is Emscripten's JS port (`-sUSE_GLFW=3`), Tracy and tests are off, exceptions on (`-fexceptions`), C++ module scanning off (no `clang-scan-deps`). Shaders are compiled by the native `shaderc` (`ENGINE_SHADERC`). Engine changes: the canvas selector `#canvas` as native handle, `inside` always true (the JS port does not track hovering), `Application::run` uses `emscripten_set_main_loop_arg` (does not return; `runFrame()` is the loop body), sandbox preloads assets at `/assets`, custom page `sandbox/web/shell.html` (Emscripten's default page locks the pointer on click), `pre.js` logs uncaught stacks, `--profiling-funcs` keeps names. Output: ~3.7 MB wasm + 1 MB data.
+- Problems found and fixed: libc++ lacks transitive includes libstdc++ has (Fruit's `wrappers.h` needs `<type_traits>`: force-included for Fruit users in the web build); Fruit 3.7.1's `NormalizedComponentStorageHolder` had no move constructor, which clang 22 rejects (`nix/fruit-holder-move.patch`, applied to the pinned source for native and web); `bgfx/embedded_shader.h` needs `bgfx::bx` linked explicitly; libc++ `std::ifstream` trapped in WebAssembly ("null function" in `basic_filebuf`, inside exception handling) so `loadImage` reads with C stdio.
+- **Step 3, browser:** headless Chromium 159 with SwiftShader (software WebGL2) runs the sandbox: bgfx reports "OpenGL ES 3.0" and the frame matches the desktop (Slug text incl. on-demand glyphs, rotated text, atlas images, placeholder, layout panel, text fields, scroll list, ECS card). Interaction in a real browser and real GPUs still to be checked by the owner.
 
 ### Step 2.1 notes (box batcher)
 
@@ -224,6 +232,6 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 
 ## Out of scope for now
 
-macOS, Windows, ARM, and web builds; HarfBuzz shaping; hinting; asset pipeline. Do not add them until Steps 1 and 2.1 to 2.3 work.
+macOS, Windows and ARM builds; hinting; asset pipeline. (The web build exists since 2026-12-13; see "Web notes".)
 
 Test fonts: `assets/fonts/Inter-Regular.ttf` (TrueType, quadratic) and `Inter-Regular.otf` (CFF, cubic), Inter 4.1, SIL OFL 1.1 (`assets/fonts/LICENSE.txt` must ship with them).

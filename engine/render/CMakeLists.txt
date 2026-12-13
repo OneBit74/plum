@@ -37,7 +37,8 @@ add_library(engine_render_pipelines STATIC src/bgfx_quad_pipelines.cpp src/bgfx_
 target_include_directories(engine_render_pipelines
   PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src
   PRIVATE ${ENGINE_SHADER_OUTPUT_DIR})
-target_link_libraries(engine_render_pipelines PUBLIC engine_render_batching bgfx::bgfx)
+# embedded_shader.h includes bx headers directly.
+target_link_libraries(engine_render_pipelines PUBLIC engine_render_batching bgfx::bgfx bgfx::bx)
 engine_target_defaults(engine_render_pipelines)
 
 add_library(engine_render STATIC src/bgfx_renderer.cpp)

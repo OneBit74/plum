@@ -1,7 +1,15 @@
+if(EMSCRIPTEN)
+  # The web build compiles its dependencies from source (see EngineWebDependencies.cmake).
+  include(EngineWebDependencies)
+  return()
+endif()
+
 find_package(glfw3 3.4 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(flecs CONFIG REQUIRED)   # engine code assumes the flecs v4 API
-find_package(GTest CONFIG REQUIRED)
+if(ENGINE_BUILD_TESTS)
+  find_package(GTest CONFIG REQUIRED)
+endif()
 find_package(Freetype REQUIRED)       # glyph outlines for the Slug text pipeline
 
 # Fruit installs neither a CMake package nor a pkg-config file, so locate it by hand.

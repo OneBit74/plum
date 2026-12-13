@@ -8,6 +8,8 @@ option(ENGINE_BUILD_TESTS "Build the unit tests" ON)
 option(ENGINE_ENABLE_PROFILING "Enable Tracy profiling when Tracy is available" ON)
 option(ENGINE_WARNINGS_AS_ERRORS "Treat warnings as errors in engine targets" OFF)
 option(ENGINE_BUILD_GPU_TESTS "Build tests that need a GPU and a display" OFF)
+set(ENGINE_GPU_TEST_BACKENDS "vulkan;opengl" CACHE STRING
+    "bgfx backends the GPU tests run on (vulkan, opengl, gles; gles needs the bgfx-gles build)")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 

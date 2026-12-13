@@ -1,7 +1,7 @@
 // Renders glyphs with the real bgfx text pipeline into an offscreen target, reads the
 // pixels back and compares them with the CPU port of the Slug shader. Needs a GPU and a
 // display (for a hidden GLFW window), so it is opt-in: ENGINE_BUILD_GPU_TESTS.
-// ENGINE_BGFX_RENDERER=vulkan|opengl selects the backend.
+// ENGINE_BGFX_RENDERER=vulkan|opengl|gles selects the backend.
 
 #include <gtest/gtest.h>
 
@@ -42,6 +42,9 @@ bgfx::RendererType::Enum rendererFromEnvironment() {
   const std::string_view name = value != nullptr ? value : "";
   if (name == "opengl") {
     return bgfx::RendererType::OpenGL;
+  }
+  if (name == "gles") {
+    return bgfx::RendererType::OpenGLES;
   }
   return bgfx::RendererType::Vulkan;
 }

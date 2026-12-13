@@ -1,0 +1,27 @@
+diff -ru a/include/fruit/impl/normalized_component_storage/normalized_component_storage_holder.h b/include/fruit/impl/normalized_component_storage/normalized_component_storage_holder.h
+--- a/include/fruit/impl/normalized_component_storage/normalized_component_storage_holder.h	2026-12-13 13:18:51.085844106 +0100
++++ b/include/fruit/impl/normalized_component_storage/normalized_component_storage_holder.h	2026-12-13 13:18:51.114964308 +0100
+@@ -55,6 +55,11 @@
+                                    const std::vector<TypeId, ArenaAllocator<TypeId>>& exposed_types,
+                                    MemoryPool& memory_pool, WithUndoableCompression);
+ 
++  // Needed by NormalizedComponent's move constructor: the deleted move assignment below
++  // suppresses the implicit move constructor. GCC never instantiated the use, clang does.
++  // Defined in the .cpp, where NormalizedComponentStorage is complete.
++  NormalizedComponentStorageHolder(NormalizedComponentStorageHolder&&) noexcept;
++
+   NormalizedComponentStorageHolder(NormalizedComponentStorage&&) = delete;
+   NormalizedComponentStorageHolder(const NormalizedComponentStorage&) = delete;
+ 
+diff -ru a/src/normalized_component_storage_holder.cpp b/src/normalized_component_storage_holder.cpp
+--- a/src/normalized_component_storage_holder.cpp	2026-12-13 13:18:51.086609132 +0100
++++ b/src/normalized_component_storage_holder.cpp	2026-12-13 13:18:51.115102892 +0100
+@@ -30,5 +30,8 @@
+ 
+ NormalizedComponentStorageHolder::~NormalizedComponentStorageHolder() noexcept {}
+ 
++NormalizedComponentStorageHolder::NormalizedComponentStorageHolder(
++    NormalizedComponentStorageHolder&&) noexcept = default;
++
+ } // namespace impl
+ } // namespace fruit

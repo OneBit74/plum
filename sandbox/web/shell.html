@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Engine sandbox</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #1e1e2e; color: #ccc; font-family: sans-serif; }
+  body { display: flex; align-items: center; justify-content: center; }
+  /* The engine sizes the canvas (GLFW window size); no pointer lock, no page chrome. */
+  canvas { display: block; outline: none; }
+  #status { position: fixed; top: 8px; left: 8px; font-size: 13px; }
+</style>
+</head>
+<body>
+<div id="status">Loading…</div>
+<canvas id="canvas" tabindex="0" oncontextmenu="event.preventDefault()"></canvas>
+<script>
+  var Module = {
+    canvas: document.getElementById('canvas'),
+    print: (text) => console.log(text),
+    printErr: (text) => console.error(text),
+    setStatus: (text) => { document.getElementById('status').textContent = text; },
+    onRuntimeInitialized: () => { document.getElementById('canvas').focus(); },
+  };
+</script>
+{{{ SCRIPT }}}
+</body>
+</html>

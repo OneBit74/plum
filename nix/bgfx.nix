@@ -21,10 +21,14 @@
   bxSrc,
   bimgSrc,
   bgfxSrc,
+  # Build the OpenGL ES 3.0 backend instead of desktop GL/Vulkan (bgfx can only have one
+  # of GL or GLES). On Linux it runs through EGL, and its shader variant (ESSL) is what
+  # WebGL2 uses, so this variant tests the web path on the desktop.
+  gles ? false,
 }:
 
 stdenv.mkDerivation {
-  pname = "bgfx";
+  pname = if gles then "bgfx-gles" else "bgfx";
   version = "unstable-${bgfxSrc.lastModifiedDate or "pinned"}";
   inherit src;
 
@@ -57,7 +61,9 @@ stdenv.mkDerivation {
     "-DBGFX_BUILD_TOOLS_BIN2C=ON"
     "-DBGFX_BUILD_TOOLS_GEOMETRY=OFF"
     "-DBGFX_BUILD_TOOLS_TEXTURE=OFF"
-  ];
+  ]
+  # Defining only the GLES renderer switches the others off (bgfx config.h).
+  ++ lib.optionals gles [ "-DCMAKE_CXX_FLAGS=-DBGFX_CONFIG_RENDERER_OPENGLES=30" ];
 
   meta = {
     description = "Cross-platform rendering library (built via bgfx.cmake, includes shaderc)";

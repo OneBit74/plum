@@ -29,6 +29,29 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "RelWithDebInfo"
       }
+    },
+    {
+      "name": "gles",
+      "inherits": "base",
+      "displayName": "Debug against bgfx built for OpenGL ES 3.0 (WebGL2 shader path); use `nix develop .#gles`",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "bgfx_DIR": "$env{ENGINE_BGFX_GLES_DIR}",
+        "ENGINE_BUILD_GPU_TESTS": "ON",
+        "ENGINE_GPU_TEST_BACKENDS": "gles"
+      }
+    },
+    {
+      "name": "web",
+      "inherits": "base",
+      "displayName": "WebAssembly + WebGL2 (Emscripten); use `nix develop .#web`",
+      "toolchainFile": "$env{ENGINE_EMSCRIPTEN_TOOLCHAIN}",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "ENGINE_BUILD_TESTS": "OFF",
+        "ENGINE_ENABLE_PROFILING": "OFF",
+        "CMAKE_CXX_SCAN_FOR_MODULES": "OFF"
+      }
     }
   ],
   "buildPresets": [
@@ -39,12 +62,27 @@
     {
       "name": "release",
       "configurePreset": "release"
+    },
+    {
+      "name": "gles",
+      "configurePreset": "gles"
+    },
+    {
+      "name": "web",
+      "configurePreset": "web"
     }
   ],
   "testPresets": [
     {
       "name": "debug",
       "configurePreset": "debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "gles",
+      "configurePreset": "gles",
       "output": {
         "outputOnFailure": true
       }

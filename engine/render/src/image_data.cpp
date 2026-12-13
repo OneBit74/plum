@@ -2,8 +2,8 @@
 
 #include <algorithm>
 #include <bit>
-#include <fstream>
-#include <iterator>
+#include <cstdio>
+#include <memory>
 #include <stdexcept>
 #include <string>
 
@@ -147,11 +147,18 @@ ImageData decodeImage(std::span<const std::byte> encoded) {
 }
 
 ImageData loadImage(const std::filesystem::path& path) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) {
+  // C stdio rather than iostreams: smaller in WebAssembly, and libc++'s basic_filebuf
+  // trapped there ("null function") when constructed inside exception handling.
+  const std::unique_ptr<std::FILE, int (*)(std::FILE*)> file{std::fopen(path.c_str(), "rb"),
+                                                             &std::fclose};
+  if (file == nullptr) {
     throw std::runtime_error("cannot open image: " + path.string());
   }
-  const std::vector<char> bytes{std::istreambuf_iterator<char>(file), {}};
+  std::vector<char> bytes;
+  char chunk[64 * 1024];
+  for (std::size_t n = 0; (n = std::fread(chunk, 1, sizeof(chunk), file.get())) > 0;) {
+    bytes.insert(bytes.end(), chunk, chunk + n);
+  }
   try {
     return decodeImage(std::as_bytes(std::span{bytes}));
   } catch (const std::runtime_error& error) {

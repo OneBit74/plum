@@ -21,7 +21,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
  public:
   INJECT(GlfwWindow(WindowConfig* config)) {
     glfwSetErrorCallback(onGlfwError);
-#if defined(__linux__)
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
     // bgfx attaches to X11 windows directly. Under Wayland this runs through XWayland.
     // TODO: native Wayland needs a wl_egl_window handed to bgfx.
     glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
@@ -107,7 +107,11 @@ class GlfwWindow final : public IWindow, public IClipboard {
     PointerState state;
     state.position = glm::vec2{static_cast<float>(x), static_cast<float>(y)} * scale;
     state.primaryDown = glfwGetMouseButton(window_, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+#if defined(__EMSCRIPTEN__)
+    state.inside = true;  // the JavaScript GLFW port does not track hovering
+#else
     state.inside = glfwGetWindowAttrib(window_, GLFW_HOVERED) == GLFW_TRUE;
+#endif
     state.wheel = wheel_;
     return state;
   }

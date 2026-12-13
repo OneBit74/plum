@@ -47,12 +47,33 @@ Environment variables:
 
 | Variable | Effect |
 |---|---|
-| `ENGINE_BGFX_RENDERER=vulkan\|opengl` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux). Also used by the GPU tests. |
+| `ENGINE_BGFX_RENDERER=vulkan\|opengl\|gles` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux). Also used by the GPU tests. `gles` needs the GLES build below. |
 | `ENGINE_ASSETS_DIR=<dir>` | Sandbox only: where `fonts/` and `images/` are found. |
 | `ENGINE_DEBUG_ATLAS=1` | Sandbox only: shows image atlas page 0 on a checkerboard. |
 
 The GPU tests (`ENGINE_BUILD_GPU_TESTS`, on in the debug preset) render offscreen through
 the real shaders and need a GPU and an X display.
+
+### Web (WebAssembly + WebGL2)
+
+```sh
+nix develop .#web --command bash -c 'cmake --preset web && cmake --build --preset web'
+python3 -m http.server -d build/web/sandbox 8080   # then open http://localhost:8080/sandbox.html
+```
+
+The page needs WebGL2. Assets are packed into `sandbox.data` and appear at `/assets` in the
+browser's in-memory filesystem. On the web, `Application::run` hands the loop to the browser
+and does not return; Tracy is compiled out. Uncaught errors are logged to the browser console
+with their stack (`sandbox/web/pre.js`).
+
+### OpenGL ES on the desktop (the web shader path)
+
+```sh
+nix develop .#gles --command bash -c 'cmake --preset gles && cmake --build --preset gles && ctest --preset gles'
+```
+
+Builds the engine against bgfx compiled for OpenGL ES 3.0 only and runs the GPU tests on it:
+the same ESSL shaders WebGL2 uses, on a native GPU.
 
 ## Modules and services
 

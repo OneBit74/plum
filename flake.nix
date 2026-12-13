@@ -70,9 +70,15 @@
         xrandr = pkgs.libxrandr or pkgs.xorg.libXrandr;
 
         # Libraries needed to compile and link.
+        # Fruit 3.7.1 plus a one-line fix clang needs (nix/fruit-holder-move.patch).
+        fruitSrc = pkgs.applyPatches {
+          name = "fruit-src";
+          src = fruit-src;
+          patches = [ ./nix/fruit-holder-move.patch ];
+        };
         fruit = pkgs.callPackage ./nix/fruit.nix {
           inherit stdenv;
-          src = fruit-src;
+          src = fruitSrc;
         };
         flecs = pkgs.callPackage ./nix/flecs.nix {
           inherit stdenv;
@@ -87,6 +93,8 @@
           bimgSrc = bimg-src;
           bgfxSrc = bgfx-src;
         };
+        # OpenGL ES 3.0 only (the WebGL2 feature level), for testing the web shader path.
+        bgfx-gles = bgfx.override { gles = true; };
 
         deps =
           (with pkgs; [
@@ -135,20 +143,7 @@
               --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs}
           '';
         };
-      in
-      {
-        packages.default = engine;
-        packages.fruit = fruit;
-        packages.flecs = flecs;
-        packages.bgfx = bgfx;
-        checks.default = engine;
-
-        apps.default = {
-          type = "app";
-          program = "${engine}/bin/sandbox";
-        };
-
-        devShells.default = pkgs.mkShell.override { inherit stdenv; } {
+        devShell = pkgs.mkShell.override { inherit stdenv; } {
           inputsFrom = [ engine ];
           packages = with pkgs; [
             gdb
@@ -159,6 +154,48 @@
           # or the host's driver directory if bgfx cannot find a GL/Vulkan device.
           shellHook = ''
             export LD_LIBRARY_PATH=${lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib:$LD_LIBRARY_PATH
+          '';
+        };
+      in
+      {
+        packages.default = engine;
+        packages.fruit = fruit;
+        packages.flecs = flecs;
+        packages.bgfx = bgfx;
+        packages.bgfx-gles = bgfx-gles;
+        checks.default = engine;
+
+        apps.default = {
+          type = "app";
+          program = "${engine}/bin/sandbox";
+        };
+
+        devShells.default = devShell;
+        # Same, plus the GLES build of bgfx for the "gles" CMake preset.
+        devShells.gles = devShell.overrideAttrs { ENGINE_BGFX_GLES_DIR = "${bgfx-gles}/lib/cmake/bgfx"; };
+        # Emscripten build (WebAssembly + WebGL2), "web" CMake preset. Dependencies build
+        # from these pinned sources; shaders are compiled by the native shaderc.
+        devShells.web = pkgs.mkShell {
+          packages = with pkgs; [
+            emscripten
+            cmake
+            ninja
+            python3
+            nodejs
+          ];
+          ENGINE_EMSCRIPTEN_TOOLCHAIN = "${pkgs.emscripten}/share/emscripten/cmake/Modules/Platform/Emscripten.cmake";
+          ENGINE_BGFX_CMAKE_SRC = "${bgfx-cmake}";
+          ENGINE_BX_SRC = "${bx-src}";
+          ENGINE_BIMG_SRC = "${bimg-src}";
+          ENGINE_BGFX_SRC = "${bgfx-src}";
+          ENGINE_FLECS_SRC = "${flecs-src}";
+          ENGINE_FRUIT_SRC = "${fruitSrc}";
+          ENGINE_FREETYPE_SRC = "${pkgs.srcOnly pkgs.freetype}";
+          ENGINE_GLM_INCLUDE = "${pkgs.glm}/include";
+          ENGINE_SHADERC = "${bgfx}/bin/shaderc";
+          # Emscripten writes its compiled system libraries into this cache.
+          shellHook = ''
+            export EM_CACHE="$PWD/build/em-cache"
           '';
         };
       }
