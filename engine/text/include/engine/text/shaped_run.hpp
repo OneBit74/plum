@@ -15,6 +15,7 @@ struct ShapedGlyph {
   std::uint32_t cluster{};  // byte offset of the first character this glyph came from
   float advance{};          // pen movement after the glyph
   glm::vec2 offset{0.0F};   // drawn at pen + offset
+  std::uint8_t font{};      // 0: the shaped font; n: its fallback n - 1 (SlugFont::chainFont)
 };
 
 /// A line of text shaped by HarfBuzz (kerning, ligatures, marks, complex scripts): glyphs

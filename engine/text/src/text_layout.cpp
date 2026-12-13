@@ -51,7 +51,8 @@ std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8, glm::ve
     const auto run = font.shape(line, features);
     glm::vec2 pen{origin.x, origin.y + (static_cast<float>(index) * lineHeight)};
     for (const ShapedGlyph& shaped : run->glyphs) {
-      const SlugGlyph* glyph = font.data().findGlyph(shaped.glyph);
+      SlugFont* source = font.chainFont(shaped.font);
+      const SlugGlyph* glyph = source != nullptr ? source->data().findGlyph(shaped.glyph) : nullptr;
       if (glyph != nullptr && !glyph->empty) {
         const glm::vec4& b = glyph->bounds;
         // The glyph's em origin sits at the pen plus its shaping offset (y up).
@@ -63,6 +64,7 @@ std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8, glm::ve
         quad.screenMin = {at.x + (quad.emMin.x * pixelsPerEm), at.y - (quad.emMax.y * pixelsPerEm)};
         quad.screenMax = {at.x + (quad.emMax.x * pixelsPerEm), at.y - (quad.emMin.y * pixelsPerEm)};
         quad.glyph = glyph;
+        quad.font = shaped.font;
         quads.push_back(quad);
       }
       pen.x += shaped.advance * pixelsPerEm;

@@ -168,6 +168,12 @@ void drawDemo(engine::IRenderer& renderer, engine::FontId font, engine::ImageId 
                      .utf8 = "shaped: AVATAR To Wa \xC2\xB7 a->b <-> \xC2\xB7 e\xCC\x81 \xC3\xA9",
                      .position = {220.0F, y + 40.0F}, .size = 22.0F,
                      .color = {0.95F, 0.8F, 0.6F, 1.0F}, .z = 10.0F});
+  // Fallback fonts: Hebrew and Arabic glyphs from Noto Sans, shaped per run (Arabic letters
+  // join), each script run right to left.
+  renderer.drawText({.font = font,
+                     .utf8 = "fallback: \xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xC2\xB7 \xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7 \xC2\xB7 Latin",
+                     .position = {220.0F, y + 72.0F}, .size = 22.0F,
+                     .color = {0.7F, 0.85F, 1.0F, 1.0F}, .z = 10.0F});
 
   // Rotated text: one label spinning around its pen start, and a fan of labels at fixed
   // angles to compare how edges look at different rotations.
@@ -643,6 +649,10 @@ int main() {
     const engine::FontHandle fontHandle =
         injector.get<engine::IFontCache*>()->load("fonts/Inter-Regular.ttf");
     const engine::FontId font = fontHandle.id();
+    // Hebrew and Arabic come from fallback fonts (Inter has neither). The handle keeps
+    // them loaded; the scene's default font is the same cached font, so it gets them too.
+    fontHandle.setFallbacks({injector.get<engine::IFontCache*>()->load("fonts/NotoSansHebrew-Regular.ttf"),
+                             injector.get<engine::IFontCache*>()->load("fonts/NotoSansArabic-Regular.ttf")});
     const engine::ImageHandle icon = images->load("images/icon-128.png");
     std::vector<engine::ImageHandle> dots = makeDotIcons(*images);
     int frame = 0;

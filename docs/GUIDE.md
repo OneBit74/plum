@@ -521,8 +521,15 @@ frame's draw calls, quads and atlas pages.
   take HarfBuzz feature strings, comma separated: `"tnum"` (tabular digits: numbers that
   change keep their width), `"-liga"`/`"-calt"` (no ligatures / contextual alternates),
   `"ss01"`, `"cv05=2"`; measuring, layout and editing use them too.
-  Not yet: right-to-left caret placement and mixed-direction (bidi) lines, font fallback
-  for characters the font lacks.
+  Not yet: right-to-left caret placement and mixed-direction (bidi) lines.
+- **Fallback fonts:** `fontHandle.setFallbacks({hebrew, arabic})` gives a font a chain of
+  fonts for characters it lacks (the handle keeps them loaded; it applies wherever the
+  cached font is used, including the scene's default font). Shaping splits each line into
+  runs by the first font that has each character (spaces join a run only between two of
+  its characters; combining marks stay with their base), and the renderer draws each run
+  from its own font. Characters no font has show the main font's box. Test fonts:
+  `assets/fonts/NotoSansHebrew-Regular.ttf`, `NotoSansArabic-Regular.ttf` (OFL, see
+  `LICENSE-Noto.txt`; made by `tools/make_test_fonts.sh`).
 
 Paths are relative to `AssetConfig::root`.
 

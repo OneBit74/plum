@@ -86,6 +86,17 @@ class SlugFont {
   [[nodiscard]] std::shared_ptr<const ShapedRun> shape(std::string_view utf8,
                                                        std::string_view features = {});
 
+  /// Fonts for characters this one lacks, tried in order (a fallback chain). Shaping
+  /// splits a line into runs by the first font that has each character (spaces stay with
+  /// the run before them, combining marks with their base) and shapes each run with its
+  /// font; ShapedGlyph::font says which. The fonts are kept alive; no cycles, please.
+  void setFallbacks(std::vector<std::shared_ptr<SlugFont>> fallbacks);
+  [[nodiscard]] const std::vector<std::shared_ptr<SlugFont>>& fallbacks() const;
+  /// Font `index` of the chain: 0 = this font, n = fallbacks()[n - 1] (null if none).
+  [[nodiscard]] SlugFont* chainFont(std::uint8_t index);
+  /// Whether this font itself has a glyph for the code point (not counting fallbacks).
+  [[nodiscard]] bool hasGlyph(char32_t codepoint) const;
+
  private:
   struct Impl;
   std::unique_ptr<Impl> impl_;

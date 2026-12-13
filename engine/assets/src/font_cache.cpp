@@ -34,6 +34,21 @@ const std::shared_ptr<SlugFont>& FontHandle::font() const {
   return entry_ ? entry_->font : kNone;
 }
 
+void FontHandle::setFallbacks(std::vector<FontHandle> fallbacks) const {
+  if (!entry_) {
+    return;
+  }
+  std::vector<std::shared_ptr<SlugFont>> fonts;
+  entry_->fallbacks.clear();
+  for (FontHandle& fallback : fallbacks) {
+    if (fallback.entry_ && fallback.entry_ != entry_) {
+      fonts.push_back(fallback.entry_->font);
+      entry_->fallbacks.push_back(std::move(fallback.entry_));
+    }
+  }
+  entry_->font->setFallbacks(std::move(fonts));
+}
+
 class FontCache final : public IFontCache {
  public:
   INJECT(FontCache(IRenderer* renderer, AssetConfig* config))

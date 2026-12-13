@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string_view>
 #include <vector>
 
@@ -17,6 +18,7 @@ struct GlyphQuad {
   glm::vec2 emMin{};      // em coords at the bottom-left corner
   glm::vec2 emMax{};      // em coords at the top-right corner
   const SlugGlyph* glyph{};
+  std::uint8_t font{};  // chain index: 0 = the laid-out font, n = its fallback n - 1
 };
 
 /// Pixels each glyph quad grows by on every side. Slug's reference vertex shader dilates

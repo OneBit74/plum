@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstdint>
 #include <span>
 #include <string_view>
+#include <vector>
 
 #include "engine/text/shaped_run.hpp"
 
@@ -25,6 +27,14 @@ class Shaper {
   /// `features`: comma-separated HarfBuzz feature strings ("tnum", "-liga", "ss01=1");
   /// unparsable entries are ignored.
   [[nodiscard]] ShapedRun shape(std::string_view utf8, std::string_view features = {});
+
+  /// Shapes the bytes [offset, offset + length) of `utf8` (the rest is context) and
+  /// appends the glyphs, tagged with `font`; clusters are offsets into the whole `utf8`.
+  void shapeItem(std::string_view utf8, std::size_t offset, std::size_t length,
+                 std::string_view features, std::uint8_t font, std::vector<ShapedGlyph>& out);
+
+  /// Whether a code point is a combining mark (it belongs with the character before it).
+  [[nodiscard]] static bool isMark(char32_t codepoint);
 
  private:
   hb_font_t* font_{nullptr};

@@ -226,9 +226,42 @@ class BgfxRenderer final : public IRenderer {
                                                      text.size,
                                                      minScale(text.transform) * contentScale_,
                                                      text.features);
-    drawList_.addGlyphs(glyphs, text.color, text.layer, text.z,
-                        static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform,
-                        text.clip);
+    if (font.fallbacks().empty()) {
+      drawList_.addGlyphs(glyphs, text.color, text.layer, text.z,
+                          static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform,
+                          text.clip);
+      return;
+    }
+    // Fallback glyphs live in their own font's textures: one submission per font.
+    std::vector<GlyphQuad> group;
+    for (std::uint8_t index = 0; index <= font.fallbacks().size(); ++index) {
+      group.clear();
+      for (const GlyphQuad& quad : glyphs) {
+        if (quad.font == index) {
+          group.push_back(quad);
+        }
+      }
+      if (group.empty()) {
+        continue;
+      }
+      const std::optional<FontId> id = index == 0 ? std::optional<FontId>{text.font} : idOf(font.chainFont(index));
+      if (!id) {
+        warnOnce("fallback font not added to the renderer; its glyphs are skipped");
+        continue;
+      }
+      drawList_.addGlyphs(group, text.color, text.layer, text.z,
+                          static_cast<MaterialId>(kFirstFontMaterial + *id), text.transform, text.clip);
+    }
+  }
+
+  // The id under which a font was added, if it still is.
+  [[nodiscard]] std::optional<FontId> idOf(const SlugFont* font) const {
+    for (std::size_t i = 0; i < fonts_.size(); ++i) {
+      if (font != nullptr && fonts_[i].font.get() == font) {
+        return static_cast<FontId>(i);
+      }
+    }
+    return std::nullopt;
   }
 
   void drawImage(const Image& image) override {

@@ -317,7 +317,18 @@ struct SlugFont::Impl {
   Builder builder;
   Shaper shaper;  // reads face's bytes, so declared after face (destroyed before it)
   std::unordered_map<std::string, std::shared_ptr<const ShapedRun>> runs;
+  std::vector<std::shared_ptr<SlugFont>> fallbacks;
   std::uint64_t version{1};
+
+  // Builds glyph `index` if it is new; returns whether it was.
+  bool buildGlyph(std::uint32_t index) {
+    if (data.glyphs.contains(index)) {
+      return false;
+    }
+    data.glyphs.emplace(index, builder.build(face.loadGlyph(index)));
+    ++version;
+    return true;
+  }
 };
 
 SlugFont::SlugFont(FontFace face, std::u32string_view initial)
@@ -350,22 +361,99 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
   if (const auto it = impl.runs.find(key); it != impl.runs.end()) {
     return it->second;
   }
-  auto run = std::make_shared<const ShapedRun>(impl.shaper.shape(utf8, features));
-  bool added = false;
-  for (const ShapedGlyph& g : run->glyphs) {
-    if (!impl.data.glyphs.contains(g.glyph)) {
-      impl.data.glyphs.emplace(g.glyph, impl.builder.build(impl.face.loadGlyph(g.glyph)));
-      added = true;
+
+  // Runs of characters by the first font of the chain that has them. Spaces join a run
+  // only between two characters of it (else they stay with this font: a space between a
+  // right-to-left word and Latin text must not move to the RTL run's far end); combining
+  // marks stay with their base.
+  struct Item {
+    std::size_t start{};
+    std::size_t end{};
+    std::uint8_t font{};
+  };
+  constexpr int kNeutral = -1;
+  const std::u32string codepoints = decodeUtf8(utf8);
+  std::vector<int> fontOf(codepoints.size(), 0);
+  for (std::size_t i = 0; i < codepoints.size(); ++i) {
+    const char32_t c = codepoints[i];
+    if (c == U' ') {
+      fontOf[i] = kNeutral;
+    } else if (Shaper::isMark(c) && i > 0 && fontOf[i - 1] >= 0 &&
+               chainFont(static_cast<std::uint8_t>(fontOf[i - 1]))->hasGlyph(c)) {
+      fontOf[i] = fontOf[i - 1];
+    } else if (!hasGlyph(c)) {
+      for (std::size_t f = 0; f < impl.fallbacks.size() && f < 254; ++f) {
+        if (impl.fallbacks[f]->hasGlyph(c)) {
+          fontOf[i] = static_cast<int>(f + 1);
+          break;
+        }
+      }
     }
   }
-  if (added) {
-    ++impl.version;
+  for (std::size_t i = 0; i < codepoints.size(); ++i) {
+    if (fontOf[i] != kNeutral) {
+      continue;
+    }
+    std::size_t next = i;
+    while (next < codepoints.size() && fontOf[next] == kNeutral) {
+      ++next;
+    }
+    const int before = i > 0 ? fontOf[i - 1] : 0;
+    const int after = next < codepoints.size() ? fontOf[next] : 0;
+    const int font = before == after ? before : 0;
+    for (std::size_t j = i; j < next; ++j) {
+      fontOf[j] = font;
+    }
   }
+  std::vector<Item> items;
+  std::size_t byte = 0;
+  for (std::size_t i = 0; i < codepoints.size(); ++i) {
+    const char32_t c = codepoints[i];
+    const std::size_t length = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    const auto font = static_cast<std::uint8_t>(fontOf[i]);
+    if (!items.empty() && items.back().font == font) {
+      items.back().end = byte + length;
+    } else {
+      items.push_back({byte, byte + length, font});
+    }
+    byte += length;
+  }
+
+  auto run = std::make_shared<ShapedRun>();
+  if (items.empty()) {
+    items.push_back({0, utf8.size(), 0});
+  }
+  for (const Item& item : items) {
+    SlugFont& font = *chainFont(item.font);
+    font.impl_->shaper.shapeItem(utf8, item.start, item.end - item.start, features, item.font, run->glyphs);
+  }
+  for (const ShapedGlyph& g : run->glyphs) {
+    chainFont(g.font)->impl_->buildGlyph(g.glyph);
+  }
+  run->computeCarets(utf8);
   if (impl.runs.size() >= Impl::kMaxCachedRuns) {
     impl.runs.clear();
   }
   impl.runs.emplace(std::move(key), run);
   return run;
 }
+
+void SlugFont::setFallbacks(std::vector<std::shared_ptr<SlugFont>> fallbacks) {
+  std::erase(fallbacks, nullptr);
+  std::erase_if(fallbacks, [this](const auto& f) { return f.get() == this; });
+  impl_->fallbacks = std::move(fallbacks);
+  impl_->runs.clear();  // runs were shaped with the old chain
+}
+
+const std::vector<std::shared_ptr<SlugFont>>& SlugFont::fallbacks() const { return impl_->fallbacks; }
+
+SlugFont* SlugFont::chainFont(std::uint8_t index) {
+  if (index == 0) {
+    return this;
+  }
+  return index <= impl_->fallbacks.size() ? impl_->fallbacks[index - 1].get() : nullptr;
+}
+
+bool SlugFont::hasGlyph(char32_t codepoint) const { return impl_->face.glyphIndex(codepoint) != 0; }
 
 }  // namespace engine

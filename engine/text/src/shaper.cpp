@@ -31,8 +31,9 @@ Shaper::~Shaper() {
   hb_font_destroy(font_);
 }
 
-ShapedRun Shaper::shape(std::string_view utf8, std::string_view features) {
-  ShapedRun run;
+namespace {
+
+std::vector<hb_feature_t> parseFeatures(std::string_view features) {
   std::vector<hb_feature_t> parsed;
   while (!features.empty()) {
     const std::size_t comma = features.find(',');
@@ -49,28 +50,52 @@ ShapedRun Shaper::shape(std::string_view utf8, std::string_view features) {
       parsed.push_back(feature);
     }
   }
+  return parsed;
+}
+
+}  // namespace
+
+ShapedRun Shaper::shape(std::string_view utf8, std::string_view features) {
+  ShapedRun run;
+  shapeItem(utf8, 0, utf8.size(), features, 0, run.glyphs);
+  run.computeCarets(utf8);
+  return run;
+}
+
+void Shaper::shapeItem(std::string_view utf8, std::size_t offset, std::size_t length,
+                       std::string_view features, std::uint8_t font, std::vector<ShapedGlyph>& out) {
+  const std::vector<hb_feature_t> parsed = parseFeatures(features);
   hb_buffer_clear_contents(buffer_);
-  hb_buffer_add_utf8(buffer_, utf8.data(), static_cast<int>(utf8.size()), 0,
-                     static_cast<int>(utf8.size()));
+  hb_buffer_add_utf8(buffer_, utf8.data(), static_cast<int>(utf8.size()), static_cast<unsigned int>(offset),
+                     static_cast<int>(length));
   hb_buffer_guess_segment_properties(buffer_);
   hb_shape(font_, buffer_, parsed.data(), static_cast<unsigned int>(parsed.size()));
 
   unsigned int count = 0;
   const hb_glyph_info_t* infos = hb_buffer_get_glyph_infos(buffer_, &count);
   const hb_glyph_position_t* positions = hb_buffer_get_glyph_positions(buffer_, &count);
-  run.glyphs.reserve(count);
   const float scale = 1.0F / unitsPerEm_;
   for (unsigned int i = 0; i < count; ++i) {
-    run.glyphs.push_back({
+    out.push_back({
         .glyph = infos[i].codepoint,  // after shaping: the glyph index
         .cluster = infos[i].cluster,
         .advance = static_cast<float>(positions[i].x_advance) * scale,
         .offset = {static_cast<float>(positions[i].x_offset) * scale,
                    static_cast<float>(positions[i].y_offset) * scale},
+        .font = font,
     });
   }
-  run.computeCarets(utf8);
-  return run;
+}
+
+bool Shaper::isMark(char32_t codepoint) {
+  switch (hb_unicode_general_category(hb_unicode_funcs_get_default(), codepoint)) {
+    case HB_UNICODE_GENERAL_CATEGORY_NON_SPACING_MARK:
+    case HB_UNICODE_GENERAL_CATEGORY_SPACING_MARK:
+    case HB_UNICODE_GENERAL_CATEGORY_ENCLOSING_MARK:
+      return true;
+    default:
+      return false;
+  }
 }
 
 }  // namespace engine

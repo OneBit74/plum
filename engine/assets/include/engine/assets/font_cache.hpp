@@ -3,6 +3,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <vector>
 
 #include <fruit/fruit.h>
 
@@ -23,6 +24,7 @@ struct FontEntry {
   FontId id{kNoFont};
   std::shared_ptr<SlugFont> font;
   std::string key;
+  mutable std::vector<std::shared_ptr<const FontEntry>> fallbacks;  // kept alive with it
 
   FontEntry() = default;
   FontEntry(const FontEntry&) = delete;
@@ -42,6 +44,11 @@ class FontHandle {
   [[nodiscard]] const std::shared_ptr<SlugFont>& font() const;
   [[nodiscard]] explicit operator bool() const { return entry_ != nullptr; }
   [[nodiscard]] long useCount() const { return entry_.use_count(); }
+
+  /// Fonts for characters this one lacks, tried in order (see SlugFont::setFallbacks).
+  /// The handles are kept with this font, so the fallbacks stay loaded as long as it is.
+  /// Applies everywhere the font is used (it is shared). No cycles, please.
+  void setFallbacks(std::vector<FontHandle> fallbacks) const;
 
   friend bool operator==(const FontHandle& a, const FontHandle& b) { return a.entry_ == b.entry_; }
 

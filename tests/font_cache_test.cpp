@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
+
 #include <optional>
 #include <vector>
 
@@ -54,6 +56,21 @@ TEST_F(FontCacheTest, LoadsAFontOnceAndSharesIt) {
   ASSERT_NE(a.font(), nullptr);
   EXPECT_NE(a.font()->data().find(U'A'), nullptr);  // starts with printable ASCII
   EXPECT_EQ(cache->loadedCount(), 1U);
+}
+
+TEST_F(FontCacheTest, FallbacksStayLoadedWithTheirFont) {
+  std::optional<FontHandle> inter = cache->load("fonts/Inter-Regular.ttf");
+  std::optional<FontHandle> hebrew = cache->load("fonts/NotoSansHebrew-Regular.ttf");
+  const engine::FontId hebrewId = hebrew->id();
+  inter->setFallbacks({*hebrew, *inter});  // a font is never its own fallback
+  ASSERT_EQ(inter->font()->fallbacks().size(), 1U);
+  EXPECT_EQ(inter->font()->fallbacks()[0], hebrew->font());
+  hebrew.reset();                          // the fallback chain still holds it
+  EXPECT_EQ(cache->loadedCount(), 2U);
+  EXPECT_TRUE(removed.empty());
+  inter.reset();                           // both go
+  EXPECT_EQ(cache->loadedCount(), 0U);
+  EXPECT_NE(std::find(removed.begin(), removed.end(), hebrewId), removed.end());
 }
 
 TEST_F(FontCacheTest, RemovesTheFontWhenTheLastHandleGoes) {

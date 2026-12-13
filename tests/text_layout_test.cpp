@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <memory>
 #include <tuple>
 
@@ -187,6 +188,81 @@ TEST_F(TextLayoutTest, OpenTypeFeaturesChangeTheShaping) {
   // Measuring and layout take the same features.
   EXPECT_FLOAT_EQ(engine::measureText(*font, "1111", 10.0F, "tnum").width,
                   font->shape("1111", "tnum")->width * 10.0F);
+}
+
+// --- Font fallback ---
+
+class FallbackTest : public TextLayoutTest {
+ protected:
+  void SetUp() override {
+    TextLayoutTest::SetUp();
+    hebrew = std::make_shared<engine::SlugFont>(engine::FontFace{kFonts / "NotoSansHebrew-Regular.ttf"});
+    arabic = std::make_shared<engine::SlugFont>(engine::FontFace{kFonts / "NotoSansArabic-Regular.ttf"});
+    font->setFallbacks({hebrew, arabic});
+  }
+  std::shared_ptr<engine::SlugFont> hebrew;
+  std::shared_ptr<engine::SlugFont> arabic;
+};
+
+TEST_F(FallbackTest, CharactersTheFontLacksComeFromTheFirstFallbackThatHasThem) {
+  // "ab " + shalom (Hebrew) + " " + salam (Arabic)
+  const std::string text = "ab \xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD8\xB3\xD9\x84\xD8\xA7\xD9\x85";
+  const auto run = font->shape(text);
+  int latin = 0;
+  int fromHebrew = 0;
+  int fromArabic = 0;
+  for (const engine::ShapedGlyph& g : run->glyphs) {
+    engine::SlugFont* source = font->chainFont(g.font);
+    ASSERT_NE(source, nullptr);
+    EXPECT_NE(source->data().findGlyph(g.glyph), nullptr);  // built in its own font
+    EXPECT_NE(g.glyph, 0U);                                  // nothing missing
+    (g.font == 0 ? latin : g.font == 1 ? fromHebrew : fromArabic) += 1;
+  }
+  EXPECT_EQ(latin, 4);       // a, b and the spaces next to them
+  EXPECT_EQ(fromHebrew, 4);  // four letters
+  EXPECT_GE(fromArabic, 1);  // joined letters (the font may use ligatures)
+  // Each script run is shaped right to left on its own: its clusters run backwards.
+  std::vector<std::uint32_t> hebrewClusters;
+  for (const engine::ShapedGlyph& g : run->glyphs) {
+    if (g.font == 1 && g.cluster < 11) {
+      hebrewClusters.push_back(g.cluster);
+    }
+  }
+  EXPECT_TRUE(std::is_sorted(hebrewClusters.rbegin(), hebrewClusters.rend()));
+}
+
+TEST_F(FallbackTest, SpacesJoinAFallbackRunOnlyBetweenItsCharacters) {
+  // shalom olam (two Hebrew words): one Hebrew run, its space included.
+  const auto inside = font->shape("\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D");
+  for (const engine::ShapedGlyph& g : inside->glyphs) {
+    EXPECT_EQ(g.font, 1U);
+  }
+}
+
+TEST_F(FallbackTest, MissingEverywhereShowsThePrimaryNotdef) {
+  const auto run = font->shape("\xF4\x8F\xBF\xBD");  // U+10FFFD: in no font
+  ASSERT_EQ(run->glyphs.size(), 1U);
+  EXPECT_EQ(run->glyphs[0].font, 0U);
+  EXPECT_EQ(run->glyphs[0].glyph, 0U);
+}
+
+TEST_F(FallbackTest, LayoutTagsQuadsWithTheirFont) {
+  const auto quads = engine::layoutText(*font, "a\xD7\xA9", {0, 0}, 20.0F);  // a + shin
+  ASSERT_EQ(quads.size(), 2U);
+  EXPECT_EQ(quads[0].font, 0U);
+  EXPECT_EQ(quads[1].font, 1U);
+  bool inHebrew = false;
+  for (const auto& [index, glyph] : hebrew->data().glyphs) {
+    inHebrew = inHebrew || &glyph == quads[1].glyph;
+  }
+  EXPECT_TRUE(inHebrew);
+}
+
+TEST_F(FallbackTest, ChangingTheChainReshapes) {
+  const std::string shin = "\xD7\xA9";
+  EXPECT_EQ(font->shape(shin)->glyphs[0].font, 1U);
+  font->setFallbacks({});
+  EXPECT_EQ(font->shape(shin)->glyphs[0].glyph, 0U);  // .notdef again
 }
 
 TEST_F(TextLayoutTest, CaretsFollowTheShapedAdvances) {
