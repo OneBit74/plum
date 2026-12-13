@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <filesystem>
 #include <memory>
+#include <span>
 
 #include "engine/text/glyph_outline.hpp"
 
@@ -31,6 +32,9 @@ class FontFace {
   FontFace& operator=(const FontFace&) = delete;
 
   [[nodiscard]] const FontMetrics& metrics() const;
+
+  /// The font file's bytes (FreeType reads from them; so does the shaper).
+  [[nodiscard]] std::span<const unsigned char> fileData() const;
 
   /// Glyph index for a Unicode code point; 0 (.notdef) if the font has no glyph for it.
   [[nodiscard]] std::uint32_t glyphIndex(char32_t codepoint) const;

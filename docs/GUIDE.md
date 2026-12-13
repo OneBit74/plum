@@ -110,7 +110,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `engine_core` | Profiling macros (`ENGINE_ZONE_SCOPED`, Tracy), `SlotMap`. |
 | `engine_platform_api` / `engine_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`; GLFW implementation. |
 | `engine_render_api` / `engine_render` | `IRenderer`: boxes, text, images, fonts; bgfx implementation. |
-| `engine_text` | Fonts (`FontFace`, `SlugFont`), UTF-8, text layout and editing (`TextEditor`). |
+| `engine_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
 | `engine_image` | `ImageData`, image decoding, atlas packing. |
 | `engine_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets. |
 | `engine_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling. |
@@ -508,9 +508,17 @@ frame's draw calls, quads and atlas pages.
 - **Fonts:** `IFontCache::load(path)` loads a TTF/OTF once per path and returns a
   `FontHandle`. In the ECS, give `TextVisual`/`TextField` a `fontPath` or a handle, or rely
   on the default font (`registerFontAssets`); for `IRenderer::drawText` pass
-  `handle.id()`. Fonts start with printable ASCII; any other character gets its glyph built
-  the first time text uses it (characters the font lacks show as a box). A missing font
-  gives an empty handle, and its text is not drawn.
+  `handle.id()`. Fonts start with printable ASCII; any other glyph is built the first time
+  text uses it (characters the font lacks show as a box). A missing font gives an empty
+  handle, and its text is not drawn.
+- **Shaping:** all text is shaped by HarfBuzz, line by line: kerning, ligatures (Inter
+  turns `->` into an arrow), combining marks placed on their base, and complex scripts the
+  font covers. Drawing, `measureText`, layout, wrapping and the text field's caret and
+  selection all use the same shaped runs, so they agree. `SlugFont::shape(line)` returns a
+  `ShapedRun` (glyph ids, clusters, advances, offsets in em; `caretAt(byte)`,
+  `offsetAt(x)`), cached per string. Inside a ligature the caret is spread evenly over it.
+  Not yet: right-to-left caret placement and mixed-direction (bidi) lines, OpenType feature
+  selection (e.g. tabular numbers), font fallback for characters the font lacks.
 
 Paths are relative to `AssetConfig::root`.
 

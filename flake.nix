@@ -101,6 +101,7 @@
             glfw
             glm
             freetype
+            harfbuzz
             tracy
             gtest
             libGL
@@ -193,6 +194,7 @@
           ENGINE_FLECS_SRC = "${flecs-src}";
           ENGINE_FRUIT_SRC = "${fruitSrc}";
           ENGINE_FREETYPE_SRC = "${pkgs.srcOnly pkgs.freetype}";
+          ENGINE_HARFBUZZ_SRC = "${pkgs.srcOnly pkgs.harfbuzz}";
           ENGINE_GLM_INCLUDE = "${pkgs.glm}/include";
           ENGINE_SHADERC = "${bgfx}/bin/shaderc";
           # Emscripten writes its compiled system libraries into this cache.

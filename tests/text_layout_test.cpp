@@ -1,5 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <memory>
+#include <tuple>
+
 #include "engine/text/text_layout.hpp"
 #include "engine/text/utf8.hpp"
 
@@ -49,28 +52,26 @@ TEST(Utf8Test, PopBackRemovesWholeCodePoints) {
 class TextLayoutTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    const engine::FontFace face{kFonts / "Inter-Regular.ttf"};
-    font = engine::buildSlugFontData(face, std::u32string_view{U"Hi Ab"});
+    font = std::make_unique<engine::SlugFont>(engine::FontFace{kFonts / "Inter-Regular.ttf"},
+                                              std::u32string_view{U"Hi Ab"});
   }
-  engine::SlugFontData font;
+  // Pen advance of `text` as shaped (kerning included), in pixels.
+  float shapedWidth(std::string_view text, float size) { return font->shape(text)->width * size; }
+  std::unique_ptr<engine::SlugFont> font;
 };
 
 TEST_F(TextLayoutTest, AdvancesThePenAndSkipsEmptyGlyphs) {
   constexpr float kSize = 20.0F;
-  const auto quads = engine::layoutText(font, U"Hi H", {100.0F, 50.0F}, kSize);
+  const auto quads = engine::layoutText(*font, "Hi H", {100.0F, 50.0F}, kSize);
   ASSERT_EQ(quads.size(), 3U);  // the space advances but draws nothing
-
-  const float hAdvance = font.find(U'H')->advance * kSize;
-  const float iAdvance = font.find(U'i')->advance * kSize;
-  const float spaceAdvance = font.find(U' ')->advance * kSize;
-  EXPECT_FLOAT_EQ(quads[2].screenMin.x - quads[0].screenMin.x,
-                  hAdvance + iAdvance + spaceAdvance);
+  // The third glyph starts where the shaped "Hi " ends (its own bounds offset aside).
+  EXPECT_NEAR(quads[2].screenMin.x - quads[0].screenMin.x, shapedWidth("Hi ", kSize), 1e-3F);
 }
 
 TEST_F(TextLayoutTest, MapsEmSpaceToPixelsWithDilation) {
   constexpr float kSize = 32.0F;
   const glm::vec2 origin{10.0F, 100.0F};
-  const auto quads = engine::layoutText(font, U"H", origin, kSize);
+  const auto quads = engine::layoutText(*font, "H", origin, kSize);
   ASSERT_EQ(quads.size(), 1U);
   const engine::GlyphQuad& q = quads[0];
 
@@ -87,8 +88,8 @@ TEST_F(TextLayoutTest, MapsEmSpaceToPixelsWithDilation) {
 
 TEST_F(TextLayoutTest, DilationGrowsWhenTheTextWillBeShrunk) {
   constexpr float kSize = 32.0F;
-  const auto normal = engine::layoutText(font, U"H", {0.0F, 0.0F}, kSize);
-  const auto shrunk = engine::layoutText(font, U"H", {0.0F, 0.0F}, kSize, /*minScale=*/0.25F);
+  const auto normal = engine::layoutText(*font, "H", {0.0F, 0.0F}, kSize);
+  const auto shrunk = engine::layoutText(*font, "H", {0.0F, 0.0F}, kSize, /*minScale=*/0.25F);
   const glm::vec4& b = normal[0].glyph->bounds;
   // Drawn at a quarter size, 4 layout pixels are needed for 1 pixel on screen.
   EXPECT_NEAR((b.x - shrunk[0].emMin.x) * kSize * 0.25F, engine::kGlyphDilationPixels, 1e-4F);
@@ -97,9 +98,9 @@ TEST_F(TextLayoutTest, DilationGrowsWhenTheTextWillBeShrunk) {
 
 TEST_F(TextLayoutTest, NewlineReturnsToOriginOneLineLower) {
   constexpr float kSize = 10.0F;
-  const auto quads = engine::layoutText(font, U"H\nH", {5.0F, 20.0F}, kSize);
+  const auto quads = engine::layoutText(*font, "H\nH", {5.0F, 20.0F}, kSize);
   ASSERT_EQ(quads.size(), 2U);
-  const engine::FontMetrics& m = font.metrics;
+  const engine::FontMetrics& m = font->metrics();
   EXPECT_FLOAT_EQ(quads[1].screenMin.x, quads[0].screenMin.x);
   EXPECT_NEAR(quads[1].screenMin.y - quads[0].screenMin.y,
               (m.ascender - m.descender + m.lineGap) * kSize, 1e-4F);
@@ -107,22 +108,79 @@ TEST_F(TextLayoutTest, NewlineReturnsToOriginOneLineLower) {
 
 TEST_F(TextLayoutTest, MeasuresWhatLayoutPlaces) {
   constexpr float kSize = 20.0F;
-  const engine::TextMetrics m = engine::measureText(font, U"Hi H", kSize);
-  const float expected = (font.find(U'H')->advance * 2.0F + font.find(U'i')->advance +
-                          font.find(U' ')->advance) * kSize;
-  EXPECT_FLOAT_EQ(m.width, expected);
-  EXPECT_FLOAT_EQ(m.ascent, font.metrics.ascender * kSize);
+  const engine::TextMetrics m = engine::measureText(*font, "Hi H", kSize);
+  EXPECT_FLOAT_EQ(m.width, shapedWidth("Hi H", kSize));
+  EXPECT_FLOAT_EQ(m.ascent, font->metrics().ascender * kSize);
   EXPECT_FLOAT_EQ(m.height, m.lineHeight);
 
-  const engine::TextMetrics two = engine::measureText(font, U"Hi\nH", kSize);
+  const engine::TextMetrics two = engine::measureText(*font, "Hi\nH", kSize);
   EXPECT_FLOAT_EQ(two.height, 2.0F * two.lineHeight);
-  EXPECT_FLOAT_EQ(two.width, (font.find(U'H')->advance + font.find(U'i')->advance) * kSize);
+  EXPECT_FLOAT_EQ(two.width, shapedWidth("Hi", kSize));
 }
 
-TEST_F(TextLayoutTest, UnbuiltCodePointsFallBackToNotdef) {
-  const auto quads = engine::layoutText(font, U"€", {0.0F, 0.0F}, 16.0F);
+TEST_F(TextLayoutTest, CharactersTheFontLacksShowNotdef) {
+  const auto quads = engine::layoutText(*font, "\xF4\x8F\xBF\xBD", {0.0F, 0.0F}, 16.0F);  // U+10FFFD
   ASSERT_EQ(quads.size(), 1U);
-  EXPECT_EQ(quads[0].glyph, font.find(U'\0'));
+  EXPECT_EQ(quads[0].glyph, font->data().findGlyph(0));
+}
+
+// --- Shaping (HarfBuzz) ---
+
+TEST_F(TextLayoutTest, KerningPullsPairsTogether) {
+  // Inter kerns "AV" (and "To"): the pair is narrower than its letters' plain advances.
+  const engine::FontFace face{kFonts / "Inter-Regular.ttf"};
+  for (const auto& [pair, a, b] : {std::tuple{"AV", U'A', U'V'}, std::tuple{"To", U'T', U'o'}}) {
+    const float plain = face.loadGlyph(face.glyphIndex(a)).advance + face.loadGlyph(face.glyphIndex(b)).advance;
+    EXPECT_LT(font->shape(pair)->width, plain - 0.01F) << pair;
+  }
+}
+
+TEST_F(TextLayoutTest, BuildsTheGlyphsShapingPicks) {
+  const std::uint64_t before = font->version();
+  const auto run = font->shape("Zebra");
+  EXPECT_GT(font->version(), before);
+  for (const engine::ShapedGlyph& g : run->glyphs) {
+    EXPECT_NE(font->data().findGlyph(g.glyph), nullptr);
+  }
+  EXPECT_EQ(font->shape("Zebra"), run);  // cached
+}
+
+TEST_F(TextLayoutTest, CombiningMarksFormOneClusterWithCaretsSpreadOverIt) {
+  // "e" + combining acute (U+0301): shaped into one glyph (the font's "é") or a base and a
+  // positioned mark, either way a single cluster for both characters.
+  const std::string text = "e\xCC\x81x";
+  const auto run = font->shape(text);
+  ASSERT_GE(run->glyphs.size(), 2U);
+  EXPECT_EQ(run->glyphs[0].cluster, 0U);
+  EXPECT_EQ(run->glyphs.back().cluster, 3U);  // "x"
+  EXPECT_EQ(run->boundaries, (std::vector<std::uint32_t>{0, 1, 3, 4}));
+  const float xStart = run->caretAt(3);
+  EXPECT_NEAR(run->caretAt(1), xStart * 0.5F, 1e-5F);  // halfway through the e-acute cluster
+  EXPECT_EQ(run->offsetAt(xStart * 0.6F), 1U);
+  EXPECT_EQ(run->offsetAt(run->width + 1.0F), 4U);
+}
+
+TEST_F(TextLayoutTest, LigaturesAreOneGlyphWithCaretsInside) {
+  // Inter's contextual alternates turn "->" into one arrow glyph.
+  const auto run = font->shape("a->b");
+  ASSERT_EQ(run->glyphs.size(), 3U);
+  EXPECT_EQ(run->glyphs[1].cluster, 1U);
+  EXPECT_EQ(run->glyphs[2].cluster, 3U);
+  const float arrowStart = run->caretAt(1);
+  const float arrowEnd = run->caretAt(3);
+  EXPECT_NEAR(run->caretAt(2), (arrowStart + arrowEnd) * 0.5F, 1e-5F);  // between - and >
+  // The arrow is a different glyph than "-" followed by ">".
+  EXPECT_NE(run->glyphs[1].glyph, font->shape("-")->glyphs[0].glyph);
+}
+
+TEST_F(TextLayoutTest, CaretsFollowTheShapedAdvances) {
+  const auto run = font->shape("AVA");
+  float pen = 0.0F;
+  for (std::size_t i = 0; i < run->glyphs.size(); ++i) {
+    EXPECT_FLOAT_EQ(run->caretAt(i), pen);  // one glyph per character here
+    pen += run->glyphs[i].advance;
+  }
+  EXPECT_FLOAT_EQ(run->caretAt(3), run->width);
 }
 
 }  // namespace

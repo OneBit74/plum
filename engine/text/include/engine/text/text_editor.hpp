@@ -80,20 +80,21 @@ struct TextLine {
 
 /// Splits text into visual lines: at '\n', and (if maxWidth > 0) wherever the next word
 /// would pass maxWidth, after the spaces before it. A word wider than maxWidth on its own
-/// is split between characters. Always returns at least one line.
-[[nodiscard]] std::vector<TextLine> wrapLines(const SlugFontData& font, std::string_view text,
+/// is split between characters. Widths come from the shaped text. Always returns at least
+/// one line.
+[[nodiscard]] std::vector<TextLine> wrapLines(SlugFont& font, std::string_view text,
                                               float pixelsPerEm, float maxWidth);
 
 /// Index of the line showing the caret at `offset` (at a soft wrap: the next line's start).
 [[nodiscard]] std::size_t lineOf(const std::vector<TextLine>& lines, std::size_t offset);
 
-/// Horizontal pen position (pixels) of byte offset `offset` in single-line `text`, using
-/// the same advances as layoutText.
-[[nodiscard]] float caretX(const SlugFontData& font, std::string_view text, float pixelsPerEm,
+/// Horizontal caret position (pixels) of byte offset `offset` in single-line `text`, from
+/// the same shaping as layoutText (inside a ligature the carets are spread over it).
+[[nodiscard]] float caretX(SlugFont& font, std::string_view text, float pixelsPerEm,
                            std::size_t offset);
 
 /// The byte offset whose caret position is closest to `x` (pixels from the text start).
-[[nodiscard]] std::size_t offsetAtX(const SlugFontData& font, std::string_view text,
+[[nodiscard]] std::size_t offsetAtX(SlugFont& font, std::string_view text,
                                     float pixelsPerEm, float x);
 
 }  // namespace engine

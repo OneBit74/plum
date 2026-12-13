@@ -137,21 +137,22 @@ TEST_F(LayoutTest, TextItemsAreSizedByTheirMeasuredText) {
   const flecs::entity label = item(row, {}).set<engine::TextVisual>({.text = "Cancel", .size = 20});
   layout(row, {500, 500});
 
-  const engine::TextMetrics m = engine::measureText(font->data(), U"Cancel", 20);
+  const engine::TextMetrics m = engine::measureText(*font, "Cancel", 20);
   EXPECT_FLOAT_EQ(size(label).x, m.width);
   EXPECT_FLOAT_EQ(size(label).y, m.height);
   EXPECT_FLOAT_EQ(size(row).x, m.width + 12);
 }
 
 TEST_F(LayoutTest, MeasuresCharactersTheFontHasNotBuiltYet) {
-  ASSERT_EQ(font->data().find(U'\u00F1'), nullptr);  // "ñ" is not in the initial set
+  const std::uint32_t enye = engine::FontFace{kFonts / "Inter-Regular.ttf"}.glyphIndex(U'\u00F1');
+  ASSERT_NE(enye, 0U);
+  ASSERT_EQ(font->data().findGlyph(enye), nullptr);  // "ñ" is not in the initial set
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
   row.set<LayoutItem>({});
-  const flecs::entity label = item(row, {}).set<engine::TextVisual>({.text = "Se\xC3\xB1or", .size = 20});
+  const flecs::entity label = item(row, {}).set<engine::TextVisual>({.text = "Se\xC3\xB1" "or", .size = 20});
   layout(row, {500, 500});
-  ASSERT_NE(font->data().find(U'\u00F1'), nullptr);  // built on demand
-  EXPECT_NE(font->data().find(U'\u00F1'), font->data().find(U'\0'));  // a real glyph
-  EXPECT_FLOAT_EQ(size(label).x, engine::measureText(font->data(), U"Se\u00F1or", 20).width);
+  EXPECT_NE(font->data().findGlyph(enye), nullptr);  // built on demand by shaping
+  EXPECT_FLOAT_EQ(size(label).x, engine::measureText(*font, "Se\xC3\xB1" "or", 20).width);
 }
 
 TEST_F(LayoutTest, ImagesFitToTheirSize) {
@@ -283,7 +284,7 @@ TEST_F(LayoutTest, FixedSizesAndTextDoNotShrinkByDefault) {
   layout(row, {800, 600});
   EXPECT_FLOAT_EQ(size(a).x, 50.0F);
   EXPECT_FLOAT_EQ(size(text).x,
-                  engine::measureText(font->data(), engine::decodeUtf8("Hello"), 20).width);  // overflows
+                  engine::measureText(*font, "Hello", 20).width);  // overflows
 }
 
 TEST_F(LayoutTest, TextFieldsShrinkToTheirRow) {

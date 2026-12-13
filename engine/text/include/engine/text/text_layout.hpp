@@ -31,17 +31,17 @@ struct TextMetrics {
   float lineHeight{};  // (ascender - descender + line gap) * size
 };
 
-/// Measures text with the same advances, line breaks and .notdef fallback as layoutText.
-[[nodiscard]] TextMetrics measureText(const SlugFontData& font, std::u32string_view text,
-                                      float pixelsPerEm);
+/// Measures UTF-8 text exactly as layoutText() places it (shaped, line by line).
+[[nodiscard]] TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm);
 
-/// Lays out text left to right starting at `origin` (pen position on the first baseline,
-/// pixels, y down). '\n' starts a new line one line height lower. Code points that were
-/// not built fall back to .notdef. Glyphs without an outline only advance the pen.
-/// No kerning or shaping yet (that comes with HarfBuzz).
-/// `minScale`: smallest scale the quads will be drawn with afterwards (see minScale() in
-/// affine2d.hpp); the dilation grows to stay at least kGlyphDilationPixels on screen.
-[[nodiscard]] std::vector<GlyphQuad> layoutText(const SlugFontData& font, std::u32string_view text,
+/// Lays out UTF-8 text starting at `origin` (pen position on the first baseline, pixels,
+/// y down). Each line ('\n' starts the next, one line height lower) is shaped by
+/// HarfBuzz: kerning, ligatures, mark positioning and complex scripts; characters the font
+/// lacks show .notdef. Builds the glyphs it needs. Glyphs without an outline only advance
+/// the pen. `minScale`: smallest scale the quads will be drawn with afterwards (see
+/// minScale() in affine2d.hpp); the dilation grows to stay at least kGlyphDilationPixels
+/// on screen.
+[[nodiscard]] std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8,
                                                 glm::vec2 origin, float pixelsPerEm,
                                                 float minScale = 1.0F);
 

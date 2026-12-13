@@ -161,6 +161,12 @@ void drawDemo(engine::IRenderer& renderer, engine::FontId font, engine::ImageId 
                              "\xC2\xB7 \xC3\x91" "and\xC3\xBA \xC2\xB7 \xC5\x81\xC3\xB3" "d\xC5\xBA \xC2\xB7 \xE2\x86\x92 \xE2\x9C\x93",
                      .position = {220.0F, y + 8.0F}, .size = 20.0F,
                      .color = {0.75F, 0.9F, 0.75F, 1.0F}, .z = 10.0F});
+  // Shaped by HarfBuzz: kerned pairs (AV, To, Wa), Inter's arrow ligatures (->, <->) and a
+  // combining accent placed on its base (e + U+0301), next to a precomposed é.
+  renderer.drawText({.font = font,
+                     .utf8 = "shaped: AVATAR To Wa \xC2\xB7 a->b <-> \xC2\xB7 e\xCC\x81 \xC3\xA9",
+                     .position = {220.0F, y + 40.0F}, .size = 22.0F,
+                     .color = {0.95F, 0.8F, 0.6F, 1.0F}, .z = 10.0F});
 
   // Rotated text: one label spinning around its pen start, and a fan of labels at fixed
   // angles to compare how edges look at different rotations.

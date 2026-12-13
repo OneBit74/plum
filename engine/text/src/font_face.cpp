@@ -1,7 +1,9 @@
 #include "engine/text/font_face.hpp"
 
+#include <cstdio>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include <ft2build.h>
 #include FT_FREETYPE_H
@@ -85,6 +87,7 @@ GlyphOutline decompose(FT_Outline& outline, float scale) {
 }  // namespace
 
 struct FontFace::Impl {
+  std::vector<unsigned char> bytes;  // the file; FreeType reads it in place (destroyed last)
   std::unique_ptr<FT_LibraryRec_, LibraryDeleter> library;
   std::unique_ptr<FT_FaceRec_, FaceDeleter> face;  // declared last: destroyed before library
   FontMetrics metrics;
@@ -97,8 +100,19 @@ FontFace::FontFace(const std::filesystem::path& path) : impl_(std::make_unique<I
   }
   impl_->library.reset(library);
 
+  // C stdio: libc++'s ifstream traps in WebAssembly builds (see loadImage).
+  if (std::FILE* file = std::fopen(path.string().c_str(), "rb")) {
+    unsigned char chunk[65536];
+    std::size_t read = 0;
+    while ((read = std::fread(chunk, 1, sizeof(chunk), file)) > 0) {
+      impl_->bytes.insert(impl_->bytes.end(), chunk, chunk + read);
+    }
+    std::fclose(file);
+  }
   FT_Face face = nullptr;
-  if (FT_New_Face(library, path.string().c_str(), 0, &face) != 0) {
+  if (impl_->bytes.empty() ||
+      FT_New_Memory_Face(library, impl_->bytes.data(), static_cast<FT_Long>(impl_->bytes.size()), 0,
+                         &face) != 0) {
     throw std::runtime_error("cannot load font: " + path.string());
   }
   impl_->face.reset(face);
@@ -123,6 +137,8 @@ FontFace::FontFace(FontFace&&) noexcept = default;
 FontFace& FontFace::operator=(FontFace&&) noexcept = default;
 
 const FontMetrics& FontFace::metrics() const { return impl_->metrics; }
+
+std::span<const unsigned char> FontFace::fileData() const { return impl_->bytes; }
 
 std::uint32_t FontFace::glyphIndex(char32_t codepoint) const {
   return FT_Get_Char_Index(impl_->face.get(), codepoint);

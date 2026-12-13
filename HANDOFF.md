@@ -97,7 +97,7 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 6. **Next candidates**, proposed 2026-12-13 and added to the roadmap by the owner; order not decided yet:
    1. *Scrolling polish:* ~~draggable scrollbars, smooth (eased) scrolling, Shift+wheel for horizontal scrolling, PageUp/PageDown and arrow keys for a focused scroll container, auto-scroll while dragging~~ (done 2026-12-13, see "Scrolling notes"); still open: kinetic (fling) scrolling for touch, key repeat acceleration.
    2. *Layout extras:* ~~min/max sizes together with shrinking~~ (done 2026-12-13, see "Layout notes"), then wrapping (rows that break into lines; text wrapping inside layout needs width-constrained measuring, i.e. two passes per axis), text alignment inside a wider rect, overlay/absolute children, re-layout only when something changed (dirty flags, cached text metrics).
-   3. *Text quality:* HarfBuzz shaping and kerning (pairs with FreeType; needed for ligatures and complex scripts) together with a shaped-run cache (key: font + string, em units, ref-counted), hit areas for text.
+   3. *Text quality:* ~~HarfBuzz shaping and kerning together with a shaped-run cache~~ (done 2026-12-13, see "Shaping notes"); still open: right-to-left carets and bidi, OpenType feature selection, hit areas for text.
    4. *Fonts:* ~~fonts by path in the ECS~~ (done 2026-12-13), fallback chains (a second font for characters the first lacks), partial texture updates instead of re-uploading the whole font when it grows, a GPU test of the re-upload path.
    5. *Draw-call reduction, if measurements on realistic screens call for it:* first a shared shader for boxes and atlas images (boxes sample a white atlas region with their color as tint; about an hour), then overlap-aware reordering that groups non-overlapping quads by shader (real work, much bigger effect). See the reasoning in "Images notes".
    6. *Input polish:* ~~event-based pointer input (no missed sub-frame clicks)~~ (done 2026-12-13), ~~drag and drop~~ (done 2026-12-13, see "Dragging notes"), events bubbling to ancestors, Escape to clear focus, global shortcuts; text field extras (undo/redo, Shift+click, length limits, password fields, IME, macOS Cmd shortcuts).
@@ -228,6 +228,17 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 - GPU test: two atlased images in one batch are pixel-exact at 1:1, and an 8x enlarged white image next to a black one stays white (fails without the gutter: darkest 121).
 - Not yet: sRGB-correct filtering/blending (everything blends in gamma space, like boxes and text), nine-slice scaling.
 
+### Shaping notes (2026-12-13)
+
+- HarfBuzz 14.5 (nixpkgs `harfbuzz`, `find_package(harfbuzz CONFIG)` -> `harfbuzz::harfbuzz`; web: the single-file `src/harfbuzz.cc` from `srcOnly harfbuzz` with `HB_NO_MT`, `ENGINE_HARFBUZZ_SRC`). Linked privately into `engine_text`; no public header includes it (`src/shaper.hpp`).
+- `FontFace` now reads the font file into memory (C stdio, like `loadImage`) and opens it with `FT_New_Memory_Face`; `fileData()` hands the same bytes to HarfBuzz (`hb_blob` read-only, scale = units per em, so positions come out in em after dividing).
+- `SlugFont::shape(line)` -> `shared_ptr<const ShapedRun>` (glyph index, cluster byte offset, advance, offset in em; boundaries + carets per character), cached per string (cleared past 4096 entries; handed-out runs stay valid) and builds the glyphs the run uses (by glyph index, so ligatures/alternates without a code point work). `SlugFontData::findGlyph(index)`.
+- API change: `layoutText`, `measureText` take `SlugFont&` + UTF-8 (lines split at `\n`, each shaped); `wrapLines` (character widths from the shaped paragraph), `caretX`, `offsetAtX` take `SlugFont&`. The renderer, layout, text fields and scene use them, so measured, drawn and edited text agree.
+- Carets: each cluster's left edge and width from the glyphs; several characters in one cluster (ligature "->", "e" + combining accent) share its width evenly. Left-to-right only.
+- Tests: kerning (AV, To narrower than plain advances), glyphs built by shaping + cache identity, combining mark cluster and caret spread, Inter's "->" ligature with a caret inside, carets follow advances, .notdef for missing characters, plus the existing layout/editor/text-field tests moved to the new API; GPU tests render shaped text against the CPU reference (pass). Sandbox: a "shaped:" line (AVATAR, To, Wa, a->b, <->, e + U+0301 next to precomposed é). Verified natively, in the nix package and in headless Chromium.
+- Also fixed: clang `-Wbraced-scalar-init` warnings for `{BGFX_INVALID_HANDLE}` members (now `= BGFX_INVALID_HANDLE`), seen in the web build.
+- Not yet: RTL carets/bidi, OpenType feature selection (`tnum`, `ss01`...), font fallback chains, a shaping-aware hit area for text.
+
 ### Slug text notes
 
 - Lengyel dedicated the Slug patent to the public domain in March 2026 and published reference shaders at https://github.com/EricLengyel/Slug (checked at commit e8c5f6d, 2026-12-07). License: MIT or Apache-2.0 (the pixel shader file says MIT); the README adds that distributed software using the code must give credit. Copy kept in `licenses/Slug-LICENSE-MIT.txt`; credit line: "Slug shader code Copyright 2017 by Eric Lengyel."
@@ -241,7 +252,7 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
   - Printable ASCII of Inter: 1 curve row (32 KiB) + 3 band rows (48 KiB).
 - **GPU side implemented 2026-12-13:**
   - API: `IRenderer::addFont(shared_ptr<const SlugFontData>)` uploads the textures and returns a `FontId`; `IRenderer::drawText(Text)` takes UTF-8, a baseline pen position and a size in px per em. Text sorts with boxes by (layer, z); each font is its own material.
-  - `layoutText` (text module) places glyph quads: advances, `\n`, .notdef fallback (always built as glyph 0), no kerning. Quads grow by 1 px (`kGlyphDilationPixels`) instead of the reference shader's Jacobian dilation, which is enough for unrotated 2D text. Rotated or scaled text would need the real dilation.
+  - `layoutText` (text module) places glyph quads: advances, `\n`, .notdef fallback (always built as glyph 0); shaped by HarfBuzz since 2026-12-13 (see "Shaping notes"). Quads grow by 1 px (`kGlyphDilationPixels`) instead of the reference shader's Jacobian dilation, which is enough for unrotated 2D text. Rotated or scaled text would need the real dilation.
   - `DrawList` (replaced `BoxBatcher`) sorts boxes and glyphs together; batches break on kind, layer or material.
   - Shaders: `render/shaders/vs_text.sc`, `fs_text.sc` (port of the reference pixel shader). Per-glyph data travels as `flat` float varyings and is rounded to int. On ESSL the shader requests `highp` (shaderc defaults to mediump) and `highp usampler2D`.
   - `render/src/bgfx_quad_pipelines.*` holds programs, layouts, font texture upload (checks RGBA16F and RG16UI support) and submission, shared by the renderer and the GPU tests.

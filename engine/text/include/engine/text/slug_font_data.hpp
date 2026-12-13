@@ -10,6 +10,7 @@
 #include <glm/glm.hpp>
 
 #include "engine/text/font_face.hpp"
+#include "engine/text/shaped_run.hpp"
 
 namespace engine {
 
@@ -43,6 +44,8 @@ struct SlugFontData {
 
   /// Glyph for a code point, or nullptr if it was not built.
   [[nodiscard]] const SlugGlyph* find(char32_t codepoint) const;
+  /// Glyph by glyph index (as shaping returns them), or nullptr if it was not built.
+  [[nodiscard]] const SlugGlyph* findGlyph(std::uint32_t glyphIndex) const;
 };
 
 /// Builds Slug data for the given code points, plus .notdef (glyph 0, found under code
@@ -74,6 +77,11 @@ class SlugFont {
   /// true if anything was added. Cheap when everything is known: one lookup per character.
   bool ensureGlyphs(std::u32string_view codepoints);
   bool ensureGlyphs(std::string_view utf8);
+
+  /// Shapes one line of UTF-8 text (no line breaks) with HarfBuzz and builds the glyphs it
+  /// uses (which may be glyphs no code point maps to, such as ligatures). Results are
+  /// cached per string; the shared pointer stays valid however the cache changes.
+  [[nodiscard]] std::shared_ptr<const ShapedRun> shape(std::string_view utf8);
 
  private:
   struct Impl;

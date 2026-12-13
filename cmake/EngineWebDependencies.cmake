@@ -57,6 +57,13 @@ set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
 add_subdirectory("$ENV{ENGINE_FREETYPE_SRC}" "${CMAKE_BINARY_DIR}/_deps/freetype" EXCLUDE_FROM_ALL SYSTEM)
 add_library(Freetype::Freetype ALIAS freetype)
 
+# HarfBuzz: its single-file build (src/harfbuzz.cc), no FreeType/GLib/ICU integration
+# (the engine hands HarfBuzz the font bytes itself). No threads in this build.
+add_library(harfbuzz STATIC "$ENV{ENGINE_HARFBUZZ_SRC}/src/harfbuzz.cc")
+target_include_directories(harfbuzz SYSTEM PUBLIC "$ENV{ENGINE_HARFBUZZ_SRC}/src")
+target_compile_definitions(harfbuzz PRIVATE HB_NO_MT)
+add_library(harfbuzz::harfbuzz ALIAS harfbuzz)
+
 # bgfx, bx, bimg: through bgfx.cmake from the pinned sources. WebGL2 = OpenGL ES 3.0.
 set(BGFX_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(BGFX_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)

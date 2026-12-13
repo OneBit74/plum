@@ -11,6 +11,7 @@ if(ENGINE_BUILD_TESTS)
   find_package(GTest CONFIG REQUIRED)
 endif()
 find_package(Freetype REQUIRED)       # glyph outlines for the Slug text pipeline
+find_package(harfbuzz CONFIG REQUIRED)  # text shaping (kerning, ligatures, complex scripts)
 
 # Fruit installs neither a CMake package nor a pkg-config file, so locate it by hand.
 find_path(FRUIT_INCLUDE_DIR fruit/fruit.h REQUIRED)

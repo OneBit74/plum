@@ -18,14 +18,6 @@ bool isWordByte(char c) {
   return b >= 0x80U || std::isalnum(b) != 0 || b == '_';
 }
 
-float advanceOf(const SlugFontData& font, char32_t c, float pixelsPerEm) {
-  const SlugGlyph* glyph = font.find(c);
-  if (glyph == nullptr) {
-    glyph = font.find(U'\0');
-  }
-  return glyph != nullptr ? glyph->advance * pixelsPerEm : 0.0F;
-}
-
 }  // namespace
 
 std::string_view TextEditor::selectedText() const {
@@ -207,32 +199,42 @@ void TextEditor::selectWordAt(std::size_t offset) {
   caret_ = end;
 }
 
-std::vector<TextLine> wrapLines(const SlugFontData& font, std::string_view text,
-                                float pixelsPerEm, float maxWidth) {
+std::vector<TextLine> wrapLines(SlugFont& font, std::string_view text, float pixelsPerEm,
+                                float maxWidth) {
   std::vector<TextLine> lines;
   TextLine line{};
   // Last place a soft wrap may happen on this line: after a run of spaces.
   std::size_t breakAt = 0;
   float widthAtBreak = 0.0F;
   bool haveBreak = false;
+  // Character widths come from the shaped paragraph (kerning and ligatures included).
+  std::shared_ptr<const ShapedRun> paragraph;
+  std::size_t paragraphStart = 0;
 
   std::size_t offset = 0;
   while (offset < text.size()) {
+    if (paragraph == nullptr) {
+      paragraphStart = offset;
+      const std::size_t end = text.find('\n', offset);
+      paragraph = font.shape(text.substr(offset, end == std::string_view::npos ? std::string_view::npos : end - offset));
+    }
     std::size_t next = offset + 1;
     while (next < text.size() && isContinuation(text[next])) {
       ++next;
     }
-    const char32_t c = decodeUtf8(text.substr(offset, next - offset)).front();
-    if (c == U'\n') {
+    const char c = text[offset];
+    if (c == '\n') {
       line.end = offset;
       lines.push_back(line);
       line = {.start = next};
       haveBreak = false;
+      paragraph = nullptr;
       offset = next;
       continue;
     }
-    const float advance = advanceOf(font, c, pixelsPerEm);
-    const bool fits = maxWidth <= 0.0F || line.width + advance <= maxWidth || c == U' ';
+    const float advance = (paragraph->caretAt(next - paragraphStart) - paragraph->caretAt(offset - paragraphStart)) *
+                          pixelsPerEm;
+    const bool fits = maxWidth <= 0.0F || line.width + advance <= maxWidth || c == ' ';
     if (!fits && offset > line.start) {
       if (haveBreak) {
         // Wrap after the last spaces; the rest of the current word moves down.
@@ -248,7 +250,7 @@ std::vector<TextLine> wrapLines(const SlugFontData& font, std::string_view text,
     }
     line.width += advance;
     offset = next;
-    if (c == U' ' && (offset >= text.size() || text[offset] != ' ')) {
+    if (c == ' ' && (offset >= text.size() || text[offset] != ' ')) {
       breakAt = offset;
       widthAtBreak = line.width;
       haveBreak = true;
@@ -269,33 +271,15 @@ std::size_t lineOf(const std::vector<TextLine>& lines, std::size_t offset) {
   return index;
 }
 
-float caretX(const SlugFontData& font, std::string_view text, float pixelsPerEm,
-             std::size_t offset) {
-  float x = 0.0F;
-  for (const char32_t c : decodeUtf8(text.substr(0, std::min(offset, text.size())))) {
-    x += advanceOf(font, c, pixelsPerEm);
-  }
-  return x;
+float caretX(SlugFont& font, std::string_view text, float pixelsPerEm, std::size_t offset) {
+  return font.shape(text)->caretAt(std::min(offset, text.size())) * pixelsPerEm;
 }
 
-std::size_t offsetAtX(const SlugFontData& font, std::string_view text, float pixelsPerEm,
-                      float x) {
-  float pen = 0.0F;
-  std::size_t offset = 0;
-  while (offset < text.size()) {
-    std::size_t next = offset + 1;
-    while (next < text.size() && isContinuation(text[next])) {
-      ++next;
-    }
-    const char32_t c = decodeUtf8(text.substr(offset, next - offset)).front();
-    const float advance = advanceOf(font, c, pixelsPerEm);
-    if (x < pen + (advance * 0.5F)) {
-      return offset;  // closer to this character's left edge
-    }
-    pen += advance;
-    offset = next;
+std::size_t offsetAtX(SlugFont& font, std::string_view text, float pixelsPerEm, float x) {
+  if (pixelsPerEm <= 0.0F) {
+    return 0;
   }
-  return text.size();
+  return font.shape(text)->offsetAt(x / pixelsPerEm);
 }
 
 }  // namespace engine

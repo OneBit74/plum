@@ -164,9 +164,9 @@ class GpuFixture : public ::testing::Test {
   GLFWwindow* window_{nullptr};
   bool initialized_{false};
   bool originBottomLeft_{false};
-  bgfx::TextureHandle target_{BGFX_INVALID_HANDLE};
-  bgfx::TextureHandle readback_{BGFX_INVALID_HANDLE};
-  bgfx::FrameBufferHandle framebuffer_{BGFX_INVALID_HANDLE};
+  bgfx::TextureHandle target_ = BGFX_INVALID_HANDLE;
+  bgfx::TextureHandle readback_ = BGFX_INVALID_HANDLE;
+  bgfx::FrameBufferHandle framebuffer_ = BGFX_INVALID_HANDLE;
 };
 
 // Expected coverage of a pixel from the CPU reference, using the same em coordinate the
@@ -203,9 +203,11 @@ float expectedCoverage(const engine::SlugFontData& font,
 class TextRenderTest : public GpuFixture, public ::testing::WithParamInterface<const char*> {};
 
 TEST_P(TextRenderTest, GpuCoverageMatchesCpuReference) {
-  const engine::FontFace face{kFonts / GetParam()};
-  constexpr std::u32string_view kText = U"Slug Ag@&8%";
-  const engine::SlugFontData font = engine::buildSlugFontData(face, kText);
+  constexpr std::string_view kText = "Slug Ag@&8%";
+  engine::SlugFont slugFont{engine::FontFace{kFonts / GetParam()}};
+  // Shaping builds the glyphs; the reference renderer and upload read the plain data.
+  const std::vector<engine::GlyphQuad> warmUp = engine::layoutText(slugFont, kText, {0, 0}, 16.0F);
+  const engine::SlugFontData& font = slugFont.data();
 
   struct Case {
     float size;
@@ -228,7 +230,7 @@ TEST_P(TextRenderTest, GpuCoverageMatchesCpuReference) {
     const bool upright = c.transform == glm::mat3{1.0F};
     const glm::vec2 origin = upright ? glm::vec2{8.0F, std::round(size * 1.1F)} : glm::vec2{0.0F};
     const std::vector<engine::GlyphQuad> quads =
-        engine::layoutText(font, kText, origin, size, engine::minScale(c.transform));
+        engine::layoutText(slugFont, kText, origin, size, engine::minScale(c.transform));
     const std::vector<std::uint8_t> gpu = render(font, quads, c.transform);
 
     int inked = 0;

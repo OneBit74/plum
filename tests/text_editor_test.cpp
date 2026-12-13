@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <memory>
+
 #include "engine/text/text_editor.hpp"
 #include "engine/text/text_layout.hpp"
 
@@ -106,26 +108,27 @@ TEST(TextEditorTest, MultilineKeepsLineBreaks) {
 class CaretPositionTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    font = engine::buildSlugFontData(
+    font = std::make_unique<engine::SlugFont>(
         engine::FontFace{std::filesystem::path{ENGINE_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
         std::u32string_view{U"Wil"});
   }
-  engine::SlugFontData font;
+  std::unique_ptr<engine::SlugFont> font;
 };
 
-TEST_F(CaretPositionTest, CaretXSumsAdvancesAndOffsetAtXRoundsToTheNearestEdge) {
+TEST_F(CaretPositionTest, CaretXFollowsShapingAndOffsetAtXRoundsToTheNearestEdge) {
   constexpr float kSize = 20.0F;
-  const float w = font.find(U'W')->advance * kSize;
-  const float i = font.find(U'i')->advance * kSize;
-  EXPECT_FLOAT_EQ(engine::caretX(font, "Wil", kSize, 0), 0.0F);
-  EXPECT_FLOAT_EQ(engine::caretX(font, "Wil", kSize, 2), w + i);
-  EXPECT_FLOAT_EQ(engine::caretX(font, "Wil", kSize, 3),
-                  engine::measureText(font, U"Wil", kSize).width);
+  const auto run = font->shape("Wil");
+  const float w = run->glyphs[0].advance * kSize;  // W as placed (kerning included)
+  const float i = run->glyphs[1].advance * kSize;
+  EXPECT_FLOAT_EQ(engine::caretX(*font, "Wil", kSize, 0), 0.0F);
+  EXPECT_FLOAT_EQ(engine::caretX(*font, "Wil", kSize, 2), w + i);
+  EXPECT_FLOAT_EQ(engine::caretX(*font, "Wil", kSize, 3),
+                  engine::measureText(*font, "Wil", kSize).width);
 
-  EXPECT_EQ(engine::offsetAtX(font, "Wil", kSize, -5.0F), 0U);
-  EXPECT_EQ(engine::offsetAtX(font, "Wil", kSize, w * 0.4F), 0U);
-  EXPECT_EQ(engine::offsetAtX(font, "Wil", kSize, w * 0.6F), 1U);
-  EXPECT_EQ(engine::offsetAtX(font, "Wil", kSize, 1000.0F), 3U);
+  EXPECT_EQ(engine::offsetAtX(*font, "Wil", kSize, -5.0F), 0U);
+  EXPECT_EQ(engine::offsetAtX(*font, "Wil", kSize, w * 0.4F), 0U);
+  EXPECT_EQ(engine::offsetAtX(*font, "Wil", kSize, w * 0.6F), 1U);
+  EXPECT_EQ(engine::offsetAtX(*font, "Wil", kSize, 1000.0F), 3U);
 }
 
 }  // namespace
@@ -135,19 +138,19 @@ namespace {
 class WrapLinesTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    font = engine::buildSlugFontData(
+    font = std::make_unique<engine::SlugFont>(
         engine::FontFace{std::filesystem::path{ENGINE_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
         std::u32string_view{U"abcdefghijklmnopqrstuvwxyz "});
   }
-  float width(std::string_view text) { return engine::caretX(font, text, 20.0F, text.size()); }
+  float width(std::string_view text) { return engine::caretX(*font, text, 20.0F, text.size()); }
   std::vector<std::string> split(std::string_view text, float maxWidth) {
     std::vector<std::string> out;
-    for (const auto& line : engine::wrapLines(font, text, 20.0F, maxWidth)) {
+    for (const auto& line : engine::wrapLines(*font, text, 20.0F, maxWidth)) {
       out.emplace_back(text.substr(line.start, line.end - line.start));
     }
     return out;
   }
-  engine::SlugFontData font;
+  std::unique_ptr<engine::SlugFont> font;
 };
 
 TEST_F(WrapLinesTest, BreaksAtNewlinesAndKeepsEmptyLines) {
@@ -160,7 +163,7 @@ TEST_F(WrapLinesTest, WrapsAfterTheSpacesBeforeAWordThatWouldNotFit) {
   // Room for "the quick " but not "the quick brown".
   const float maxWidth = width("the quick bro");
   EXPECT_EQ(split(text, maxWidth), (std::vector<std::string>{"the quick ", "brown fox"}));
-  const auto lines = engine::wrapLines(font, text, 20.0F, maxWidth);
+  const auto lines = engine::wrapLines(*font, text, 20.0F, maxWidth);
   EXPECT_FLOAT_EQ(lines[0].width, width("the quick "));
   EXPECT_EQ(lines[1].start, lines[0].end);  // soft wrap: no byte skipped
 }
@@ -178,7 +181,7 @@ TEST_F(WrapLinesTest, SplitsWordsLongerThanTheLine) {
 
 TEST_F(WrapLinesTest, LineOfPutsSoftWrapBoundariesOnTheNextLine) {
   const std::string text = "the quick brown fox";
-  const auto lines = engine::wrapLines(font, text, 20.0F, width("the quick bro"));
+  const auto lines = engine::wrapLines(*font, text, 20.0F, width("the quick bro"));
   EXPECT_EQ(engine::lineOf(lines, 0), 0U);
   EXPECT_EQ(engine::lineOf(lines, 4), 0U);
   EXPECT_EQ(engine::lineOf(lines, lines[1].start), 1U);

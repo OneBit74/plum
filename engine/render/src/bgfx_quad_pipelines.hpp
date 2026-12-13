@@ -17,8 +17,8 @@ inline constexpr std::uint64_t kPremultipliedBlendState =
     BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_INV_SRC_ALPHA);
 
 struct FontTextures {
-  bgfx::TextureHandle curves{BGFX_INVALID_HANDLE};
-  bgfx::TextureHandle bands{BGFX_INVALID_HANDLE};
+  bgfx::TextureHandle curves = BGFX_INVALID_HANDLE;
+  bgfx::TextureHandle bands = BGFX_INVALID_HANDLE;
 };
 
 /// Shader programs, vertex layouts and draw submission for box and glyph quads. Shared
@@ -48,12 +48,12 @@ class QuadPipelines {
   bgfx::VertexLayout boxLayout_;
   bgfx::VertexLayout glyphLayout_;
   bgfx::VertexLayout imageLayout_;
-  bgfx::ProgramHandle boxProgram_{BGFX_INVALID_HANDLE};
-  bgfx::ProgramHandle textProgram_{BGFX_INVALID_HANDLE};
-  bgfx::ProgramHandle imageProgram_{BGFX_INVALID_HANDLE};
-  bgfx::UniformHandle curvesSampler_{BGFX_INVALID_HANDLE};
-  bgfx::UniformHandle bandsSampler_{BGFX_INVALID_HANDLE};
-  bgfx::UniformHandle imageSampler_{BGFX_INVALID_HANDLE};
+  bgfx::ProgramHandle boxProgram_ = BGFX_INVALID_HANDLE;
+  bgfx::ProgramHandle textProgram_ = BGFX_INVALID_HANDLE;
+  bgfx::ProgramHandle imageProgram_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle curvesSampler_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle bandsSampler_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle imageSampler_ = BGFX_INVALID_HANDLE;
 };
 
 }  // namespace engine

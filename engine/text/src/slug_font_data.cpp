@@ -4,10 +4,12 @@
 #include <array>
 #include <limits>
 #include <stdexcept>
+#include <string>
 
 #include <glm/gtc/packing.hpp>
 
 #include "engine/text/utf8.hpp"
+#include "shaper.hpp"
 
 namespace engine {
 namespace {
@@ -257,6 +259,11 @@ const SlugGlyph* SlugFontData::find(char32_t codepoint) const {
   return glyph == glyphs.end() ? nullptr : &glyph->second;
 }
 
+const SlugGlyph* SlugFontData::findGlyph(std::uint32_t glyphIndex) const {
+  const auto glyph = glyphs.find(glyphIndex);
+  return glyph == glyphs.end() ? nullptr : &glyph->second;
+}
+
 namespace {
 
 // Maps code points to glyphs, building glyphs not seen before. Returns true if any glyph
@@ -298,11 +305,18 @@ SlugFontData buildSlugFontData(const FontFace& face, std::span<const char32_t> c
 // The builder keeps its texture cursors and references `data`, so both live here, behind
 // a pointer that never moves.
 struct SlugFont::Impl {
-  explicit Impl(FontFace f) : face(std::move(f)), builder(data) { data.metrics = face.metrics(); }
+  explicit Impl(FontFace f) : face(std::move(f)), builder(data), shaper(face.fileData()) {
+    data.metrics = face.metrics();
+  }
+
+  // Bounded: cleared when it grows past this many strings (handed-out runs stay valid).
+  static constexpr std::size_t kMaxCachedRuns = 4096;
 
   FontFace face;
   SlugFontData data;
   Builder builder;
+  Shaper shaper;  // reads face's bytes, so declared after face (destroyed before it)
+  std::unordered_map<std::string, std::shared_ptr<const ShapedRun>> runs;
   std::uint64_t version{1};
 };
 
@@ -326,5 +340,28 @@ bool SlugFont::ensureGlyphs(std::u32string_view codepoints) {
 }
 
 bool SlugFont::ensureGlyphs(std::string_view utf8) { return ensureGlyphs(decodeUtf8(utf8)); }
+
+std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8) {
+  Impl& impl = *impl_;
+  if (const auto it = impl.runs.find(std::string{utf8}); it != impl.runs.end()) {
+    return it->second;
+  }
+  auto run = std::make_shared<const ShapedRun>(impl.shaper.shape(utf8));
+  bool added = false;
+  for (const ShapedGlyph& g : run->glyphs) {
+    if (!impl.data.glyphs.contains(g.glyph)) {
+      impl.data.glyphs.emplace(g.glyph, impl.builder.build(impl.face.loadGlyph(g.glyph)));
+      added = true;
+    }
+  }
+  if (added) {
+    ++impl.version;
+  }
+  if (impl.runs.size() >= Impl::kMaxCachedRuns) {
+    impl.runs.clear();
+  }
+  impl.runs.emplace(std::string{utf8}, run);
+  return run;
+}
 
 }  // namespace engine

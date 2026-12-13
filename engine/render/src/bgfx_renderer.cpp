@@ -221,9 +221,8 @@ class BgfxRenderer final : public IRenderer {
       return;
     }
     SlugFont& font = *fonts_[text.font].font;
-    const std::u32string codepoints = decodeUtf8(text.utf8);
-    font.ensureGlyphs(codepoints);  // re-uploaded in endFrame() if anything was added
-    const std::vector<GlyphQuad> glyphs = layoutText(font.data(), codepoints, text.position,
+    // Shapes the text and builds missing glyphs (re-uploaded in endFrame() if any).
+    const std::vector<GlyphQuad> glyphs = layoutText(font, text.utf8, text.position,
                                                      text.size,
                                                      minScale(text.transform) * contentScale_);
     drawList_.addGlyphs(glyphs, text.color, text.layer, text.z,

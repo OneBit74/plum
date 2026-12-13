@@ -96,7 +96,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
   if (text.empty()) {
     // Multi-line placeholders wrap like the text.
     const std::vector<TextLine> hint =
-        wrapLines(*font, field.placeholder, field.size, field.multiline ? field.wrapWidth : 0.0F);
+        wrapLines(*slugFont, field.placeholder, field.size, field.multiline ? field.wrapWidth : 0.0F);
     for (std::size_t i = 0; i < hint.size(); ++i) {
       renderer.drawText({.font = field.font.id(),
                          .utf8 = std::string_view{field.placeholder}.substr(hint[i].start, hint[i].end - hint[i].start),
@@ -125,8 +125,8 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
         !(selEnd == line.start && i > 0)) {
       const std::size_t from = std::max(selStart, line.start) - line.start;
       const std::size_t to = std::min(selEnd, line.end) - line.start;
-      float x0 = left + caretX(*font, content, field.size, from);
-      float x1 = left + caretX(*font, content, field.size, to);
+      float x0 = left + caretX(*slugFont, content, field.size, from);
+      float x1 = left + caretX(*slugFont, content, field.size, to);
       if (selEnd > line.end) {
         x1 += field.size * 0.3F;  // the selection continues past this line's end
       }
@@ -147,7 +147,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
     const std::size_t index = lineOf(field.lines, caret);
     const TextLine& line = field.lines[index];
     const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;
-    const float x = std::round((left + caretX(*font, text.substr(line.start, line.end - line.start),
+    const float x = std::round((left + caretX(*slugFont, text.substr(line.start, line.end - line.start),
                                               field.size, caret - line.start)) * scale) / scale;
     const float y = top + (static_cast<float>(index) * lineHeight);
     renderer.drawBox({.center = {x + 0.75F, y + (textHeight * 0.5F)}, .size = {1.5F, textHeight},

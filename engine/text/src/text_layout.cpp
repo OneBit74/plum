@@ -3,76 +3,70 @@
 #include <algorithm>
 
 namespace engine {
-
 namespace {
 
-const SlugGlyph* glyphFor(const SlugFontData& font, char32_t c) {
-  const SlugGlyph* glyph = font.find(c);
-  return glyph != nullptr ? glyph : font.find(U'\0');
+// Calls `line(text, index)` for each line of `utf8` (split at '\n').
+template <typename F>
+void forEachLine(std::string_view utf8, F&& line) {
+  std::size_t index = 0;
+  std::size_t start = 0;
+  for (;;) {
+    const std::size_t end = utf8.find('\n', start);
+    line(utf8.substr(start, end == std::string_view::npos ? std::string_view::npos : end - start), index++);
+    if (end == std::string_view::npos) {
+      return;
+    }
+    start = end + 1;
+  }
 }
 
 }  // namespace
 
-TextMetrics measureText(const SlugFontData& font, std::u32string_view text, float pixelsPerEm) {
-  const FontMetrics& m = font.metrics;
+TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm) {
+  const FontMetrics& m = font.metrics();
   TextMetrics metrics;
   metrics.lineHeight = (m.ascender - m.descender + m.lineGap) * pixelsPerEm;
   metrics.ascent = m.ascender * pixelsPerEm;
-  float line = 0.0F;
-  int lines = 1;
-  for (const char32_t c : text) {
-    if (c == U'\n') {
-      metrics.width = std::max(metrics.width, line);
-      line = 0.0F;
-      ++lines;
-      continue;
-    }
-    if (const SlugGlyph* glyph = glyphFor(font, c)) {
-      line += glyph->advance * pixelsPerEm;
-    }
-  }
-  metrics.width = std::max(metrics.width, line);
+  std::size_t lines = 0;
+  forEachLine(utf8, [&](std::string_view line, std::size_t) {
+    metrics.width = std::max(metrics.width, font.shape(line)->width * pixelsPerEm);
+    ++lines;
+  });
   metrics.height = static_cast<float>(lines) * metrics.lineHeight;
   return metrics;
 }
 
-std::vector<GlyphQuad> layoutText(const SlugFontData& font, std::u32string_view text,
-                                  glm::vec2 origin, float pixelsPerEm, float minScale) {
+std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8, glm::vec2 origin,
+                                  float pixelsPerEm, float minScale) {
   std::vector<GlyphQuad> quads;
   if (pixelsPerEm <= 0.0F || minScale <= 0.0F) {
     return quads;  // nothing visible (or a degenerate transform)
   }
-  const FontMetrics& m = font.metrics;
+  const FontMetrics& m = font.metrics();
   const float lineHeight = (m.ascender - m.descender + m.lineGap) * pixelsPerEm;
   const float dilationEm = kGlyphDilationPixels / (pixelsPerEm * minScale);
-  const SlugGlyph* notdef = font.find(U'\0');
 
-  glm::vec2 pen = origin;
-  for (const char32_t c : text) {
-    if (c == U'\n') {
-      pen = {origin.x, pen.y + lineHeight};
-      continue;
+  forEachLine(utf8, [&](std::string_view line, std::size_t index) {
+    const auto run = font.shape(line);
+    glm::vec2 pen{origin.x, origin.y + (static_cast<float>(index) * lineHeight)};
+    for (const ShapedGlyph& shaped : run->glyphs) {
+      const SlugGlyph* glyph = font.data().findGlyph(shaped.glyph);
+      if (glyph != nullptr && !glyph->empty) {
+        const glm::vec4& b = glyph->bounds;
+        // The glyph's em origin sits at the pen plus its shaping offset (y up).
+        const glm::vec2 at{pen.x + (shaped.offset.x * pixelsPerEm), pen.y - (shaped.offset.y * pixelsPerEm)};
+        GlyphQuad quad;
+        quad.emMin = {b.x - dilationEm, b.y - dilationEm};
+        quad.emMax = {b.z + dilationEm, b.w + dilationEm};
+        // Screen y grows downwards while em y grows upwards.
+        quad.screenMin = {at.x + (quad.emMin.x * pixelsPerEm), at.y - (quad.emMax.y * pixelsPerEm)};
+        quad.screenMax = {at.x + (quad.emMax.x * pixelsPerEm), at.y - (quad.emMin.y * pixelsPerEm)};
+        quad.glyph = glyph;
+        quads.push_back(quad);
+      }
+      pen.x += shaped.advance * pixelsPerEm;
     }
-    const SlugGlyph* glyph = font.find(c);
-    if (glyph == nullptr) {
-      glyph = notdef;
-    }
-    if (glyph == nullptr) {
-      continue;
-    }
-    if (!glyph->empty) {
-      const glm::vec4& b = glyph->bounds;
-      GlyphQuad quad;
-      quad.emMin = {b.x - dilationEm, b.y - dilationEm};
-      quad.emMax = {b.z + dilationEm, b.w + dilationEm};
-      // Screen y grows downwards while em y grows upwards.
-      quad.screenMin = {pen.x + (quad.emMin.x * pixelsPerEm), pen.y - (quad.emMax.y * pixelsPerEm)};
-      quad.screenMax = {pen.x + (quad.emMax.x * pixelsPerEm), pen.y - (quad.emMin.y * pixelsPerEm)};
-      quad.glyph = glyph;
-      quads.push_back(quad);
-    }
-    pen.x += glyph->advance * pixelsPerEm;
-  }
+  });
   return quads;
 }
 
