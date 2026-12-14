@@ -5,7 +5,8 @@
 #include <string>
 
 // embedded_shader.h assumes Linux also has D3D (DXBC) and WebGPU (WGSL) shaders. We only
-// compile the profiles bgfx_compile_shaders picks by default here: SPIR-V, GLSL and ESSL.
+// compile the profiles bgfx_compile_shaders picks by default here: SPIR-V, GLSL and ESSL,
+// plus Metal on Apple platforms.
 #define BGFX_PLATFORM_SUPPORTS_DXBC 0
 #define BGFX_PLATFORM_SUPPORTS_WGSL 0
 #include <bgfx/embedded_shader.h>
@@ -29,6 +30,14 @@
 #include "spirv/fs_text.sc.bin.h"
 #include "spirv/vs_box.sc.bin.h"
 #include "spirv/vs_text.sc.bin.h"
+#if defined(__APPLE__)
+#include "metal/fs_box.sc.bin.h"
+#include "metal/fs_image.sc.bin.h"
+#include "metal/vs_image.sc.bin.h"
+#include "metal/fs_text.sc.bin.h"
+#include "metal/vs_box.sc.bin.h"
+#include "metal/vs_text.sc.bin.h"
+#endif
 
 namespace engine {
 namespace {

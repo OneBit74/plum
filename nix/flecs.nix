@@ -19,6 +19,10 @@ stdenv.mkDerivation {
     ninja
   ];
 
+  # flecs has a Bazel BUILD file; on case-insensitive file systems (macOS) the default
+  # build directory name "build" collides with it.
+  cmakeBuildDir = "cmake-build";
+
   cmakeFlags = [
     "-DFLECS_SHARED=ON"
     "-DFLECS_STATIC=OFF"

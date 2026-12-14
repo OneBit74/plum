@@ -8,10 +8,20 @@ option(ENGINE_BUILD_TESTS "Build the unit tests" ON)
 option(ENGINE_ENABLE_PROFILING "Enable Tracy profiling when Tracy is available" ON)
 option(ENGINE_WARNINGS_AS_ERRORS "Treat warnings as errors in engine targets" OFF)
 option(ENGINE_BUILD_GPU_TESTS "Build tests that need a GPU and a display" OFF)
-set(ENGINE_GPU_TEST_BACKENDS "vulkan;opengl" CACHE STRING
-    "bgfx backends the GPU tests run on (vulkan, opengl, gles; gles needs the bgfx-gles build)")
+if(APPLE)
+  set(_engine_default_gpu_backends "metal")
+else()
+  set(_engine_default_gpu_backends "vulkan;opengl")
+endif()
+set(ENGINE_GPU_TEST_BACKENDS "${_engine_default_gpu_backends}" CACHE STRING
+    "bgfx backends the GPU tests run on (vulkan, opengl, gles, metal; gles needs the bgfx-gles build)")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+if(APPLE)
+  # The engine uses no C++ modules. Under nix on macOS CMake finds the unwrapped
+  # clang-scan-deps, which lacks libc++'s include paths, so the scan step fails.
+  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+endif()
 
 include(EngineTargets)
 include(EngineDependencies)

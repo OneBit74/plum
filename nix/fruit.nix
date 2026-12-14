@@ -22,6 +22,10 @@ stdenv.mkDerivation {
     ninja
   ];
 
+  # Fruit's source has a Bazel BUILD file; on case-insensitive file systems (macOS) the
+  # default build directory name "build" collides with it.
+  cmakeBuildDir = "cmake-build";
+
   cmakeFlags = [
     # Without Boost, Fruit uses its own hash map and set implementations.
     "-DFRUIT_USES_BOOST=OFF"

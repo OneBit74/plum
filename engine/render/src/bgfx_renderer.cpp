@@ -39,7 +39,7 @@ constexpr MaterialId kFirstImageMaterial = 0x8000;
 constexpr std::size_t kMaxImageTextures = 0x10000 - kFirstImageMaterial;
 constexpr std::size_t kMaxFonts = kFirstImageMaterial - kFirstFontMaterial;
 
-// ENGINE_BGFX_RENDERER=vulkan|opengl|gles picks a backend (handy for testing them; gles
+// ENGINE_BGFX_RENDERER=vulkan|opengl|gles|metal picks a backend (handy for testing them; gles
 // needs the bgfx-gles build, see the "gles" CMake preset).
 bgfx::RendererType::Enum rendererFromEnvironment() {
   const char* value = std::getenv("ENGINE_BGFX_RENDERER");
@@ -52,6 +52,9 @@ bgfx::RendererType::Enum rendererFromEnvironment() {
   }
   if (name == "gles") {
     return bgfx::RendererType::OpenGLES;
+  }
+  if (name == "metal") {
+    return bgfx::RendererType::Metal;
   }
   return bgfx::RendererType::Count;  // pick the best backend for this platform
 }

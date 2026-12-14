@@ -20,6 +20,11 @@ add_library(Fruit::fruit UNKNOWN IMPORTED GLOBAL)
 set_target_properties(Fruit::fruit PROPERTIES
   IMPORTED_LOCATION "${FRUIT_LIBRARY}"
   INTERFACE_INCLUDE_DIRECTORIES "${FRUIT_INCLUDE_DIR}")
+if(APPLE)
+  # Fruit 3.7.1's meta/wrappers.h uses std::is_abstract without including <type_traits>;
+  # libstdc++ pulls it in indirectly, libc++ (macOS, like the web build) does not.
+  set_property(TARGET Fruit::fruit PROPERTY INTERFACE_COMPILE_OPTIONS "SHELL:-include type_traits")
+endif()
 
 # Tracy is optional: if it is missing the profiling macros compile to nothing.
 if(ENGINE_ENABLE_PROFILING)

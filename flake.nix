@@ -52,17 +52,24 @@
       fruit-src,
       flecs-src,
     }:
-    # Linux x86 first. Add "aarch64-linux", "aarch64-darwin", ... when you get there.
-    flake-utils.lib.eachSystem [ "x86_64-linux" ] (
+    # Linux x86 first; Apple Silicon macOS builds with clang (see `stdenv` below).
+    flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-darwin" ] (
       system:
       let
         pkgs = import nixpkgs { inherit system; };
         lib = pkgs.lib;
+        isLinux = pkgs.stdenv.hostPlatform.isLinux;
 
-        # GCC 16 is the target. Fall back loudly if this nixpkgs revision lacks it,
+        # GCC 16 is the target on Linux. Fall back loudly if this nixpkgs revision lacks it,
         # so the build keeps working while you wait for the package to land.
+        # macOS uses clang: GCC cannot parse Apple's Objective-C framework headers, which
+        # bgfx's Metal backend needs, and one compiler/standard library for everything
+        # avoids mixing libstdc++ and libc++.
         stdenv =
-          pkgs.gcc16Stdenv or (lib.warn "gcc16Stdenv not found in this nixpkgs, falling back to gcc15" pkgs.gcc15Stdenv);
+          if isLinux then
+            pkgs.gcc16Stdenv or (lib.warn "gcc16Stdenv not found in this nixpkgs, falling back to gcc15" pkgs.gcc15Stdenv)
+          else
+            pkgs.llvmPackages_22.stdenv;
 
         # nixpkgs is migrating the X11 libraries out of the `xorg` set.
         xlib = pkgs.libx11 or pkgs.xorg.libX11;
@@ -104,10 +111,12 @@
             harfbuzz
             tracy
             gtest
-            libGL
+          ])
+          ++ lib.optionals isLinux [
+            pkgs.libGL
             xlib
             xrandr
-          ])
+          ]
           ++ [
             fruit
             flecs
@@ -139,7 +148,7 @@
 
           doCheck = true;
 
-          postFixup = ''
+          postFixup = lib.optionalString isLinux ''
             wrapProgram $out/bin/sandbox \
               --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs}
           '';
@@ -147,14 +156,14 @@
         devShell = pkgs.mkShell.override { inherit stdenv; } {
           inputsFrom = [ engine ];
           packages = with pkgs; [
-            gdb
             clang-tools
             gh  # GitHub CLI: CI runs and logs (`gh run watch`, `gh run view --log-failed`)
-          ];
+          ]
+          ++ lib.optionals isLinux [ pkgs.gdb ];
 
           # On non-NixOS systems the GPU driver is not in the nix store; use nixGL
           # or the host's driver directory if bgfx cannot find a GL/Vulkan device.
-          shellHook = ''
+          shellHook = lib.optionalString isLinux ''
             export LD_LIBRARY_PATH=${lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib:$LD_LIBRARY_PATH
           '';
         };

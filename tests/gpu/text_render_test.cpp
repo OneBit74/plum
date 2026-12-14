@@ -1,7 +1,7 @@
 // Renders glyphs with the real bgfx text pipeline into an offscreen target, reads the
 // pixels back and compares them with the CPU port of the Slug shader. Needs a GPU and a
 // display (for a hidden GLFW window), so it is opt-in: ENGINE_BUILD_GPU_TESTS.
-// ENGINE_BGFX_RENDERER=vulkan|opengl|gles selects the backend.
+// ENGINE_BGFX_RENDERER=vulkan|opengl|gles|metal selects the backend.
 
 #include <gtest/gtest.h>
 
@@ -46,6 +46,9 @@ bgfx::RendererType::Enum rendererFromEnvironment() {
   if (name == "gles") {
     return bgfx::RendererType::OpenGLES;
   }
+  if (name == "metal") {
+    return bgfx::RendererType::Metal;
+  }
   return bgfx::RendererType::Vulkan;
 }
 
@@ -54,7 +57,9 @@ bgfx::RendererType::Enum rendererFromEnvironment() {
 class GpuFixture : public ::testing::Test {
  protected:
   void SetUp() override {
+#if defined(__linux__)
     glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
+#endif
     if (glfwInit() != GLFW_TRUE) {
       GTEST_SKIP() << "no display for GLFW";
     }

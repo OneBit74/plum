@@ -4,6 +4,11 @@
 
 #if defined(_WIN32)
 #define GLFW_EXPOSE_NATIVE_WIN32
+#elif defined(__APPLE__)
+// Plain C++ is enough: outside Objective-C, glfw3native.h declares glfwGetCocoaWindow()
+// as returning `id` (a pointer from <objc/objc.h>), and bgfx takes the NSWindow and
+// attaches its own CAMetalLayer.
+#define GLFW_EXPOSE_NATIVE_COCOA
 #elif defined(__linux__) && !defined(__EMSCRIPTEN__)
 #define GLFW_EXPOSE_NATIVE_X11
 #endif
@@ -26,8 +31,10 @@ NativeWindowHandle glfwNativeHandle(GLFWwindow* window) {
 #elif defined(__linux__)
   handle.window = reinterpret_cast<void*>(static_cast<std::uintptr_t>(glfwGetX11Window(window)));
   handle.display = glfwGetX11Display();
+#elif defined(__APPLE__)
+  handle.window = static_cast<void*>(glfwGetCocoaWindow(window));
 #else
-#error "TODO: macOS needs Objective-C++ for NSWindow"
+#error "Unsupported platform: add its native window handle here"
 #endif
   return handle;
 }

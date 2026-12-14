@@ -40,7 +40,7 @@ The code examples in the "Recipes" section are compiled and run by
 ## Building and running
 
 ```sh
-nix develop                                  # GCC 16, CMake, all dependencies
+nix develop                                  # GCC 16 (clang 22 on macOS), CMake, all dependencies
 cmake --preset debug && cmake --build --preset debug
 ctest --preset debug                         # unit tests (+ GPU tests, label "gpu")
 ./build/debug/sandbox/sandbox                # the demo application
@@ -51,13 +51,14 @@ Environment variables:
 
 | Variable | Effect |
 |---|---|
-| `ENGINE_BGFX_RENDERER=vulkan\|opengl\|gles` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux). Also used by the GPU tests. `gles` needs the GLES build below. |
+| `ENGINE_BGFX_RENDERER=vulkan\|opengl\|gles\|metal` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux, Metal on macOS). Also used by the GPU tests. `gles` needs the GLES build below. |
 | `ENGINE_CONTENT_SCALE=<factor>` | Overrides the display's content scale, e.g. `2` to see the HiDPI path on an ordinary screen (the UI then appears twice as large). |
 | `ENGINE_ASSETS_DIR=<dir>` | Sandbox only: where `fonts/` and `images/` are found. |
 | `ENGINE_DEBUG_ATLAS=1` | Sandbox only: shows image atlas page 0 on a checkerboard. |
 
 The GPU tests (`ENGINE_BUILD_GPU_TESTS`, on in the debug preset) render offscreen through
-the real shaders and need a GPU and an X display.
+the real shaders and need a GPU and a display (X11 on Linux). They run on Vulkan and OpenGL
+on Linux and on Metal on macOS (`ENGINE_GPU_TEST_BACKENDS`).
 
 ### Web (WebAssembly + WebGL2)
 

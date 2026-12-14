@@ -40,13 +40,14 @@ stdenv.mkDerivation {
 
   # bgfx is a static library whose exported targets link X11, GL and wayland-egl,
   # so every consumer needs them too.
-  propagatedBuildInputs = [
+  # (Linux only; on macOS the frameworks come from the stdenv's Apple SDK.)
+  propagatedBuildInputs = lib.optionals stdenv.hostPlatform.isLinux [
     libx11
     libGL
     wayland
   ];
   # Only needed while compiling: the Vulkan backend includes xcb/xcb.h.
-  buildInputs = [ libxcb ];
+  buildInputs = lib.optionals stdenv.hostPlatform.isLinux [ libxcb ];
 
   cmakeFlags = [
     "-DBX_DIR=${bxSrc}"
@@ -69,6 +70,6 @@ stdenv.mkDerivation {
     description = "Cross-platform rendering library (built via bgfx.cmake, includes shaderc)";
     homepage = "https://github.com/bkaradzic/bgfx";
     license = lib.licenses.bsd2;
-    platforms = lib.platforms.linux;
+    platforms = lib.platforms.linux ++ lib.platforms.darwin;
   };
 }
