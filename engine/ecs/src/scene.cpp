@@ -345,6 +345,10 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
                         .uv = image->uv, .tint = image->tint, .layer = order.layer,
                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip});
   }
+  if (const AtlasPageVisual* atlas = entity.try_get<AtlasPageVisual>()) {
+    renderer.debugDrawAtlasPage(atlas->page, glm::vec2{world * glm::vec3{0.0F, 0.0F, 1.0F}}, atlas->size,
+                                order.layer);
+  }
   if (const TextVisual* text = entity.try_get<TextVisual>()) {
     const Themed* themed = entity.try_get<Themed>();
     const glm::vec4 color = themed != nullptr && themed->text ? themeOf(entity.world())[*themed->text] : text->color;
@@ -396,6 +400,7 @@ void registerSceneComponents(flecs::world& world) {
   world.component<InteractiveColors>();
   registerThemeComponents(world);
   world.component<ImageVisual>();
+  world.component<AtlasPageVisual>();
   world.component<ImageAssets>();
   world.observer<ImageVisual>("ResolveImageVisual").event(flecs::OnSet).each(resolveImage);
   world.component<FontAssets>();

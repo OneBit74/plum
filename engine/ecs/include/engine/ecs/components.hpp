@@ -158,6 +158,15 @@ struct TextVisual {
   bool wrap{false};
 };
 
+/// Debugging aid: a whole image atlas page (see RenderStats::imagePages) drawn as a square
+/// of `size` pixels with its top-left corner at the entity's origin, through
+/// IRenderer::debugDrawAtlasPage. Only the translation of the entity's world transform
+/// applies (no rotation or scale), it draws at z 1 of its layer, and it is not clipped.
+struct AtlasPageVisual {
+  std::uint32_t page{0};
+  float size{512.0F};
+};
+
 /// A window-like group (a panel, a card, a dialog): the entity and everything inside it
 /// draw as one unit relative to other stacking contexts on the same layer, all in front of
 /// or all behind another context's content, ordered by `order` (higher in front; equal

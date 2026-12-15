@@ -55,8 +55,6 @@ getRootComponent() {
       .install(engine::getFontCacheComponent);
 }
 
-// Overlapping translucent boxes on two layers, one of them rotating, to exercise
-// premultiplied blending and (layer, z) ordering, plus text at several sizes.
 // A soft disc of `size` pixels in a hue picked by `index`.
 engine::ImageData makeDot(int index, std::uint32_t size) {
   const float hue = static_cast<float>(index % 64) / 64.0F * 6.2832F;
@@ -78,125 +76,134 @@ engine::ImageData makeDot(int index, std::uint32_t size) {
   return engine::makeImage(size, size, pixels);
 }
 
-// 64 small generated icons (soft discs in different hues). They share one atlas page, so
-// the whole grid draws in a single batch.
-std::vector<engine::ImageHandle> makeDotIcons(engine::IImageCache& images) {
-  std::vector<engine::ImageHandle> dots;
-  for (int i = 0; i < 64; ++i) {
-    dots.push_back(images.add(makeDot(i, 20)));
-  }
-  return dots;
+// The demo content outside the windows (images, overlapping boxes, text samples, the dot
+// grid), as entities under one group. The group is created before the windows and its
+// entities in drawing order, so draws with equal layer and z keep that order.
+struct Demo {
+  flecs::entity spinningIcon;
+  flecs::entity spinningBox;
+  flecs::entity spinningText;
+  std::vector<flecs::entity> dots;
+  flecs::entity stats;
+};
+
+// An entity under `parent` at `position`, drawn at `z` on `layer`.
+flecs::entity place(flecs::entity parent, glm::vec2 position, float z = 0.0F, std::uint8_t layer = 0,
+                    float rotation = 0.0F) {
+  return parent.world()
+      .entity()
+      .child_of(parent)
+      .set<engine::Transform2D>({.position = position, .rotation = rotation})
+      .set<engine::DrawOrder>({.layer = layer, .z = z});
 }
 
-// Every few frames one dot is removed and replaced by a new one of a random size (12 to
-// 60 px), so atlas slots are freed and reused continuously (watch with ENGINE_DEBUG_ATLAS=1).
-// Replacing a handle releases the old image (its atlas slot is freed after the frame).
-void churnDots(engine::IImageCache& images, std::vector<engine::ImageHandle>& dots, int frame) {
-  if (frame % 8 != 0) {
-    return;
-  }
-  const auto i = static_cast<std::size_t>((frame / 8) * 37 % 64);
-  const auto size = static_cast<std::uint32_t>(12 + ((frame / 8) * 13 % 49));
-  dots[i] = images.add(makeDot(frame / 8, size));
-}
+Demo buildDemo(flecs::entity root, const engine::ImageHandle& icon, engine::IImageCache& images) {
+  using engine::BoxVisual;
+  using engine::ImageVisual;
+  using engine::TextVisual;
+  Demo demo;
+  const flecs::entity group = place(root, {0.0F, 0.0F});
 
-void drawDotGrid(engine::IRenderer& renderer, const std::vector<engine::ImageHandle>& dots,
-                 engine::FontId font, float seconds) {
-  for (std::size_t i = 0; i < dots.size(); ++i) {
-    const float column = static_cast<float>(i % 16);
-    const float row = static_cast<float>(i / 16);
-    const float pulse = 1.0F + (0.25F * std::sin(seconds * 2.0F + column * 0.4F + row));
-    renderer.drawImage({.image = dots[i].id(),
-                        .center = {660.0F + (column * 24.0F), 40.0F + (row * 24.0F)},
-                        .size = glm::vec2{18.0F * pulse}, .z = 20.0F});
-  }
-  const engine::RenderStats stats = renderer.stats();
-  const std::string line = "last frame: " + std::to_string(stats.drawCalls) + " draw calls, " +
-                           std::to_string(stats.quads) + " quads, " +
-                           std::to_string(stats.imagePages) + " atlas page(s)";
-  // Tabular digits ("tnum"): changing numbers keep their width, so the line does not jitter.
-  renderer.drawText({.font = font, .utf8 = line, .position = {660.0F, 150.0F}, .size = 15.0F,
-                     .color = {0.85F, 0.85F, 0.9F, 1.0F}, .z = 20.0F, .features = "tnum"});
-}
-
-void drawDemo(engine::IRenderer& renderer, engine::FontId font, engine::ImageId icon,
-              float seconds) {
   // Images along the top: the same 128 px icon drawn smaller (the small ones read from its
   // mipmaps), one spinning and one tinted.
   float x = 20.0F;
   for (const float size : {96.0F, 48.0F, 24.0F, 12.0F}) {
-    renderer.drawImage({.image = icon, .center = {x + (size * 0.5F), 60.0F}, .size = glm::vec2{size}});
+    place(group, {x + (size * 0.5F), 60.0F}).set<ImageVisual>({.image = icon, .size = glm::vec2{size}});
     x += size + 16.0F;
   }
-  renderer.drawImage({.image = icon, .center = {x + 48.0F, 60.0F}, .size = glm::vec2{96.0F},
-                      .rotation = seconds});
-  renderer.drawImage({.image = icon, .center = {x + 160.0F, 60.0F}, .size = glm::vec2{96.0F},
-                      .tint = {1.0F, 0.85F, 0.3F, 0.8F}});
+  demo.spinningIcon = place(group, {x + 48.0F, 60.0F}).set<ImageVisual>({.image = icon, .size = glm::vec2{96.0F}});
+  place(group, {x + 160.0F, 60.0F})
+      .set<ImageVisual>({.image = icon, .size = glm::vec2{96.0F}, .tint = {1.0F, 0.85F, 0.3F, 0.8F}});
 
-  renderer.drawBox({.center = {640.0F, 360.0F}, .size = {900.0F, 500.0F},
-                    .color = {0.20F, 0.22F, 0.30F, 1.0F}});
-  renderer.drawBox({.center = {480.0F, 330.0F}, .size = {320.0F, 220.0F},
-                    .color = {0.95F, 0.35F, 0.35F, 0.6F}, .z = 1.0F});
-  renderer.drawBox({.center = {640.0F, 380.0F}, .size = {320.0F, 220.0F},
-                    .color = {0.35F, 0.85F, 0.45F, 0.6F}, .z = 2.0F});
-  renderer.drawBox({.center = {800.0F, 330.0F}, .size = {320.0F, 220.0F},
-                    .color = {0.35F, 0.55F, 0.95F, 0.6F}, .z = 3.0F});
-  // Submitted first but on layer 1, so it still draws on top of everything above.
-  renderer.drawBox({.center = {640.0F, 360.0F}, .size = {180.0F, 180.0F}, .rotation = seconds,
-                    .color = {1.0F, 1.0F, 1.0F, 0.35F}, .layer = 1});
+  // Overlapping translucent boxes, to exercise premultiplied blending and (layer, z) order.
+  place(group, {640.0F, 360.0F}).set<BoxVisual>({.size = {900.0F, 500.0F}, .color = {0.20F, 0.22F, 0.30F, 1.0F}});
+  place(group, {480.0F, 330.0F}, 1.0F).set<BoxVisual>({.size = {320.0F, 220.0F}, .color = {0.95F, 0.35F, 0.35F, 0.6F}});
+  place(group, {640.0F, 380.0F}, 2.0F).set<BoxVisual>({.size = {320.0F, 220.0F}, .color = {0.35F, 0.85F, 0.45F, 0.6F}});
+  place(group, {800.0F, 330.0F}, 3.0F).set<BoxVisual>({.size = {320.0F, 220.0F}, .color = {0.35F, 0.55F, 0.95F, 0.6F}});
+  // On layer 1, so it draws on top of everything above.
+  demo.spinningBox = place(group, {640.0F, 360.0F}, 0.0F, 1)
+                         .set<BoxVisual>({.size = {180.0F, 180.0F}, .color = {1.0F, 1.0F, 1.0F, 0.35F}});
 
   // z = 2.5 puts the heading between the green (2) and blue (3) boxes.
-  renderer.drawText({.font = font, .utf8 = "Slug text on bgfx", .position = {220.0F, 190.0F},
-                     .size = 56.0F, .color = {1.0F, 1.0F, 1.0F, 1.0F}, .z = 2.5F});
+  place(group, {220.0F, 190.0F}, 2.5F).set<TextVisual>({.text = "Slug text on bgfx", .size = 56.0F});
   float y = 470.0F;
   for (const float size : {12.0F, 16.0F, 24.0F, 36.0F}) {
     const std::string line = std::to_string(static_cast<int>(size)) +
                              " px: The quick brown fox jumps over the lazy dog. \xC3\xA4\xC3\xB6"
                              "\xC3\xBC\xC3\x9F \xE2\x82\xAC 0123456789";
-    renderer.drawText({.font = font, .utf8 = line, .position = {220.0F, y}, .size = size,
-                       .color = {0.92F, 0.92F, 0.95F, 1.0F}, .z = 10.0F});
+    place(group, {220.0F, y}, 10.0F).set<TextVisual>({.text = line, .size = size, .color = {0.92F, 0.92F, 0.95F, 1.0F}});
     y += size * 1.4F;
   }
   // None of these characters are in the font's initial ASCII set: their glyphs are built
   // on demand the first time this line is drawn.
-  renderer.drawText({.font = font,
-                     .utf8 = "on demand: \xCE\x95\xCE\xBB\xCE\xBB\xCE\xB7\xCE\xBD\xCE\xB9\xCE\xBA\xCE\xAC "
-                             "\xC2\xB7 \xD0\x9A\xD0\xB8\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBB\xD0\xB8\xD1\x86\xD0\xB0 "
-                             "\xC2\xB7 \xC3\x91" "and\xC3\xBA \xC2\xB7 \xC5\x81\xC3\xB3" "d\xC5\xBA \xC2\xB7 \xE2\x86\x92 \xE2\x9C\x93",
-                     .position = {220.0F, y + 8.0F}, .size = 20.0F,
-                     .color = {0.75F, 0.9F, 0.75F, 1.0F}, .z = 10.0F});
+  place(group, {220.0F, y + 8.0F}, 10.0F)
+      .set<TextVisual>({.text = "on demand: \xCE\x95\xCE\xBB\xCE\xBB\xCE\xB7\xCE\xBD\xCE\xB9\xCE\xBA\xCE\xAC "
+                                "\xC2\xB7 \xD0\x9A\xD0\xB8\xD1\x80\xD0\xB8\xD0\xBB\xD0\xBB\xD0\xB8\xD1\x86\xD0\xB0 "
+                                "\xC2\xB7 \xC3\x91" "and\xC3\xBA \xC2\xB7 \xC5\x81\xC3\xB3" "d\xC5\xBA \xC2\xB7 \xE2\x86\x92 \xE2\x9C\x93",
+                        .size = 20.0F, .color = {0.75F, 0.9F, 0.75F, 1.0F}});
   // Shaped by HarfBuzz: kerned pairs (AV, To, Wa), Inter's arrow ligatures (->, <->) and a
   // combining accent placed on its base (e + U+0301), next to a precomposed é.
-  renderer.drawText({.font = font,
-                     .utf8 = "shaped: AVATAR To Wa \xC2\xB7 a->b <-> \xC2\xB7 e\xCC\x81 \xC3\xA9",
-                     .position = {220.0F, y + 40.0F}, .size = 22.0F,
-                     .color = {0.95F, 0.8F, 0.6F, 1.0F}, .z = 10.0F});
+  place(group, {220.0F, y + 40.0F}, 10.0F)
+      .set<TextVisual>({.text = "shaped: AVATAR To Wa \xC2\xB7 a->b <-> \xC2\xB7 e\xCC\x81 \xC3\xA9", .size = 22.0F,
+                        .color = {0.95F, 0.8F, 0.6F, 1.0F}});
   // Fallback fonts: Hebrew and Arabic glyphs from Noto Sans, shaped per run (Arabic letters
   // join), each script run right to left.
-  renderer.drawText({.font = font,
-                     .utf8 = "fallback: \xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xC2\xB7 \xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7 \xC2\xB7 Latin",
-                     .position = {220.0F, y + 72.0F}, .size = 22.0F,
-                     .color = {0.7F, 0.85F, 1.0F, 1.0F}, .z = 10.0F});
+  place(group, {220.0F, y + 72.0F}, 10.0F)
+      .set<TextVisual>({.text = "fallback: \xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xC2\xB7 \xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7 \xC2\xB7 Latin",
+                        .size = 22.0F, .color = {0.7F, 0.85F, 1.0F, 1.0F}});
   // Bidi: a right-to-left paragraph (it starts with Hebrew) with a number and a Latin word
-  // inside; they keep their left-to-right order, placed right to left as units.
-  renderer.drawText({.font = font,
-                     .utf8 = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D 2026 Inter \xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7 :bidi",
-                     .position = {220.0F, y + 104.0F}, .size = 22.0F,
-                     .color = {0.85F, 0.75F, 1.0F, 1.0F}, .z = 10.0F});
+  // inside; they keep their left-to-right order, placed right to left as units. `Left`
+  // starts it at the pen (Start would end a right-to-left line there).
+  place(group, {220.0F, y + 104.0F}, 10.0F)
+      .set<TextVisual>({.text = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D 2026 Inter \xD9\x85\xD8\xB1\xD8\xAD\xD8\xA8\xD8\xA7 :bidi",
+                        .size = 22.0F, .color = {0.85F, 0.75F, 1.0F, 1.0F}, .align = engine::TextAlign::Left});
 
   // Rotated text: one label spinning around its pen start, and a fan of labels at fixed
   // angles to compare how edges look at different rotations.
-  const glm::vec2 pivot{780.0F, 650.0F};
-  renderer.drawText({.font = font, .utf8 = "spinning", .position = pivot, .size = 28.0F,
-                     .color = {1.0F, 0.85F, 0.4F, 1.0F}, .z = 10.0F,
-                     .transform = engine::rotationAround(pivot, seconds * 0.5F)});
+  demo.spinningText = place(group, {780.0F, 650.0F}, 10.0F)
+                          .set<TextVisual>({.text = "spinning", .size = 28.0F, .color = {1.0F, 0.85F, 0.4F, 1.0F}});
   for (int i = 0; i < 5; ++i) {
-    const float angle = -0.6F + (0.3F * static_cast<float>(i));
-    const glm::vec2 start{60.0F, 360.0F};
-    renderer.drawText({.font = font, .utf8 = "rotated 20 px", .position = start, .size = 20.0F,
-                       .color = {0.92F, 0.92F, 0.95F, 1.0F}, .z = 10.0F,
-                       .transform = engine::rotationAround(start, angle)});
+    place(group, {60.0F, 360.0F}, 10.0F, 0, -0.6F + (0.3F * static_cast<float>(i)))
+        .set<TextVisual>({.text = "rotated 20 px", .size = 20.0F, .color = {0.92F, 0.92F, 0.95F, 1.0F}});
   }
+
+  // 64 small generated icons (soft discs in different hues). They share one atlas page, so
+  // the whole grid draws in a single batch.
+  for (int i = 0; i < 64; ++i) {
+    const float column = static_cast<float>(i % 16);
+    const float row = static_cast<float>(i / 16);
+    demo.dots.push_back(place(group, {660.0F + (column * 24.0F), 40.0F + (row * 24.0F)}, 20.0F)
+                            .set<ImageVisual>({.image = images.add(makeDot(i, 20)), .size = glm::vec2{18.0F}}));
+  }
+  // Tabular digits ("tnum"): changing numbers keep their width, so the line does not jitter.
+  demo.stats = place(group, {660.0F, 150.0F}, 20.0F)
+                   .set<TextVisual>({.size = 15.0F, .color = {0.85F, 0.85F, 0.9F, 1.0F}, .features = "tnum"});
+  return demo;
+}
+
+// Per frame: spin, pulse the dots, and show the last frame's renderer statistics. Every
+// few frames one dot is replaced by a new one of a random size (12 to 60 px), so atlas
+// slots are freed and reused continuously (watch with ENGINE_DEBUG_ATLAS=1); replacing the
+// handle releases the old image (its atlas slot is freed after the frame).
+void animateDemo(const Demo& demo, engine::IImageCache& images, const engine::RenderStats& stats, float seconds,
+                 int frame) {
+  demo.spinningIcon.ensure<engine::Transform2D>().rotation = seconds;
+  demo.spinningBox.ensure<engine::Transform2D>().rotation = seconds;
+  demo.spinningText.ensure<engine::Transform2D>().rotation = seconds * 0.5F;
+  if (frame % 8 == 0) {
+    const auto i = static_cast<std::size_t>((frame / 8) * 37 % 64);
+    const auto size = static_cast<std::uint32_t>(12 + ((frame / 8) * 13 % 49));
+    demo.dots[i].ensure<engine::ImageVisual>().image = images.add(makeDot(frame / 8, size));
+  }
+  for (std::size_t i = 0; i < demo.dots.size(); ++i) {
+    const float column = static_cast<float>(i % 16);
+    const float row = static_cast<float>(i / 16);
+    const float pulse = 1.0F + (0.25F * std::sin(seconds * 2.0F + column * 0.4F + row));
+    demo.dots[i].ensure<engine::ImageVisual>().size = glm::vec2{18.0F * pulse};
+  }
+  demo.stats.ensure<engine::TextVisual>().text =
+      "last frame: " + std::to_string(stats.drawCalls) + " draw calls, " + std::to_string(stats.quads) + " quads, " +
+      std::to_string(stats.imagePages) + " atlas page(s)";
 }
 
 // Sandbox-only component: a clickable badge counts its clicks in its label.
@@ -604,27 +611,24 @@ flecs::entity buildAccentPicker(flecs::world& world, flecs::entity root) {
 
 // ENGINE_DEBUG_ATLAS=1: shows atlas page 0 at 1/4 scale on a checkerboard (so transparent
 // space and the 8 px gutters around each image are visible), above everything else.
-void drawAtlasDebug(engine::IRenderer& renderer, engine::FontId font) {
+void buildAtlasDebug(flecs::entity parent) {
   constexpr glm::vec2 kTopLeft{740.0F, 190.0F};
   constexpr float kSize = 512.0F;
   constexpr float kCell = 16.0F;
   constexpr std::uint8_t kLayer = 4;  // above the windows on layer 3
-  renderer.drawBox({.center = kTopLeft + glm::vec2{kSize * 0.5F}, .size = glm::vec2{kSize + 8.0F},
-                    .color = {0.05F, 0.05F, 0.07F, 1.0F}, .layer = kLayer});
+  place(parent, kTopLeft + glm::vec2{kSize * 0.5F}, 0.0F, kLayer)
+      .set<engine::BoxVisual>({.size = glm::vec2{kSize + 8.0F}, .color = {0.05F, 0.05F, 0.07F, 1.0F}});
   for (int y = 0; y < static_cast<int>(kSize / kCell); ++y) {
     for (int x = 0; x < static_cast<int>(kSize / kCell); ++x) {
       const bool light = (x + y) % 2 == 0;
-      renderer.drawBox({.center = kTopLeft + (glm::vec2{x + 0.5F, y + 0.5F} * kCell),
-                        .size = glm::vec2{kCell},
-                        .color = light ? glm::vec4{0.42F, 0.42F, 0.45F, 1.0F}
-                                       : glm::vec4{0.30F, 0.30F, 0.33F, 1.0F},
-                        .layer = kLayer, .z = 0.5F});
+      place(parent, kTopLeft + (glm::vec2{x + 0.5F, y + 0.5F} * kCell), 0.5F, kLayer)
+          .set<engine::BoxVisual>({.size = glm::vec2{kCell}, .color = light ? glm::vec4{0.42F, 0.42F, 0.45F, 1.0F}
+                                                                             : glm::vec4{0.30F, 0.30F, 0.33F, 1.0F}});
     }
   }
-  renderer.debugDrawAtlasPage(0, kTopLeft, kSize, kLayer);
-  renderer.drawText({.font = font, .utf8 = "atlas page 0 (2048 px shown at 512 px)",
-                     .position = kTopLeft + glm::vec2{0.0F, -10.0F}, .size = 15.0F,
-                     .layer = kLayer, .z = 2.0F});
+  place(parent, kTopLeft, 0.0F, kLayer).set<engine::AtlasPageVisual>({.page = 0, .size = kSize});
+  place(parent, kTopLeft + glm::vec2{0.0F, -10.0F}, 2.0F, kLayer)
+      .set<engine::TextVisual>({.text = "atlas page 0 (2048 px shown at 512 px)", .size = 15.0F});
 }
 
 bool debugAtlasEnabled() {
@@ -644,13 +648,11 @@ int main() {
     // The font starts with ASCII; other characters get glyphs when text first uses them.
     const engine::FontHandle fontHandle =
         injector.get<engine::IFontCache*>()->load("fonts/Inter-Regular.ttf");
-    const engine::FontId font = fontHandle.id();
     // Hebrew and Arabic come from fallback fonts (Inter has neither). The handle keeps
     // them loaded; the scene's default font is the same cached font, so it gets them too.
     fontHandle.setFallbacks({injector.get<engine::IFontCache*>()->load("fonts/NotoSansHebrew-Regular.ttf"),
                              injector.get<engine::IFontCache*>()->load("fonts/NotoSansArabic-Regular.ttf")});
     const engine::ImageHandle icon = images->load("images/icon-128.png");
-    std::vector<engine::ImageHandle> dots = makeDotIcons(*images);
     int frame = 0;
 
     flecs::world world;
@@ -668,6 +670,11 @@ int main() {
     engine::registerScrollComponents(world);
     engine::registerWidgetComponents(world);
     engine::ScrollInteraction scrolling;
+    // First, so its entities draw before the windows' where layer and z are equal.
+    const Demo demo = buildDemo(root, icon, *images);
+    if (debugAtlasEnabled()) {
+      buildAtlasDebug(root);
+    }
     const flecs::entity card = buildCard(world, root);
     const flecs::entity panel = buildLayoutPanel(world, root);
     // Resize grip (the engine widget): drag it to change the panel's width; its rows and
@@ -690,17 +697,11 @@ int main() {
       }
     });
 
-    const bool showAtlas = debugAtlasEnabled();
     const auto start = std::chrono::steady_clock::now();
     injector.get<engine::Application*>()->run([&](engine::IRenderer& target) {
       const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
       const float seconds = elapsed.count();
-      drawDemo(target, font, icon.id(), seconds);
-      churnDots(*images, dots, frame++);
-      drawDotGrid(target, dots, font, seconds);
-      if (showAtlas) {
-        drawAtlasDebug(target, font);
-      }
+      animateDemo(demo, *images, target.stats(), seconds, frame++);
       // Sway and pulse; the position belongs to the drag.
       engine::Transform2D& cardTransform = card.ensure<engine::Transform2D>();
       cardTransform.rotation = 0.12F * std::sin(seconds);

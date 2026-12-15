@@ -303,8 +303,8 @@ gives layer, stack and z, for overlays you draw yourself.
 
 ### Visuals
 
-One entity may have a box, a gradient, a border, an image and text at once; they draw in
-that order. Entities with a `LayoutRect` draw their box, gradient, border and image
+One entity may have a box, a gradient, a border, an image, an atlas page and text at
+once; they draw in that order. Entities with a `LayoutRect` draw their box, gradient, border and image
 filling that rect from their origin (their own `size` and `pivot` are then ignored).
 
 #### `BoxVisual`
@@ -383,6 +383,20 @@ baseline sits below the rect's top-left corner. Holds its font alive.
 | `features` | `std::string` | empty | OpenType features, comma-separated: `"tnum"` (equal-width digits), `"-calt"` (no contextual alternates), `"ss01"`... |
 | `align` | `TextAlign` | `Start` | `Start`, `Left`, `Center`, `Right`, `End`. `Start`/`End` follow the paragraph direction, so right-to-left text aligns right by default. Places each line inside the `LayoutRect`, or around the pen when not laid out. |
 | `wrap` | `bool` | `false` | Laid out only: breaks lines at the rect's width. Layout then gives the text the height of its lines and lets it narrow down to its widest word. |
+
+#### `AtlasPageVisual`
+
+**data** · `ecs/components.hpp`
+
+Debugging aid: a whole image atlas page drawn as a square, top-left corner at the entity's
+origin (through `IRenderer::debugDrawAtlasPage`). Only the translation of the entity's
+world transform applies (no rotation or scale); it draws at z 1 of its layer and is not
+clipped. The sandbox shows page 0 with `ENGINE_DEBUG_ATLAS=1`.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `page` | `uint32_t` | `0` | Atlas page index (`IRenderer::stats().imagePages` pages exist). |
+| `size` | `float` | `512` | Side of the square, in pixels (pages are 2048 texels). |
 
 #### `InteractiveColors`
 

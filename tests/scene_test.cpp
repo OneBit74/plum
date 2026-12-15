@@ -118,6 +118,15 @@ TEST_F(SceneTest, PassesWorldTransformAndDrawOrderToTheRenderer) {
   expectPoint(recorder.draws[0].transform, {0.0F, 0.0F}, {5.0F, 6.0F});
 }
 
+TEST_F(SceneTest, AtlasPagesDrawAtTheWorldPositionOfTheirEntity) {
+  const flecs::entity group = child(root, {.position = {100.0F, 50.0F}});
+  child(group, {.position = {40.0F, 10.0F}})
+      .set<engine::AtlasPageVisual>({.page = 2, .size = 256.0F})
+      .set<engine::DrawOrder>({.layer = 4});
+  EXPECT_CALL(renderer, debugDrawAtlasPage(2U, glm::vec2(140.0F, 60.0F), 256.0F, 4));
+  engine::renderScene(root, renderer);
+}
+
 TEST_F(SceneTest, BoxPivotOffsetsTheBoxFromTheOrigin) {
   child(root, {.position = {100.0F, 100.0F}})
       .set<BoxVisual>({.size = {40.0F, 20.0F}, .pivot = {0.0F, 0.0F}});
