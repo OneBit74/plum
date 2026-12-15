@@ -124,7 +124,7 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
           .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row,
                                          .padding = {14, 6, 14, 6}})
           .set<engine::LayoutItem>({})
-          .set<engine::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}})
+          .set<engine::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}, .cornerRadii = glm::vec4{6}})
           .add<engine::Interactive>()
           .add<engine::Focusable>();
   world.entity()

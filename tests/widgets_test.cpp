@@ -70,13 +70,69 @@ class WidgetsTest : public ::testing::Test {
 
 // --- Visuals ---
 
-TEST_F(WidgetsTest, BorderVisualDrawsFourEdgesInsideTheRect) {
-  item(root, {SizeRule::fixed(100), SizeRule::fixed(40)}).set<engine::BorderVisual>({.width = 3});
+TEST_F(WidgetsTest, BorderVisualDrawsAnOutlineInsideTheRect) {
+  item(root, {SizeRule::fixed(100), SizeRule::fixed(40)})
+      .set<engine::BorderVisual>({.width = 3, .color = {1, 0, 0, 1}});
   frame();
   engine::submitDrawables(root, renderer);
-  ASSERT_EQ(boxes.size(), 4U);
-  EXPECT_EQ(boxes[0].size, glm::vec2(100, 3));  // top
-  EXPECT_EQ(boxes[2].size, glm::vec2(3, 34));   // left, between top and bottom
+  ASSERT_EQ(boxes.size(), 1U);  // one quad: a transparent box with a border
+  EXPECT_EQ(boxes[0].size, glm::vec2(100, 40));
+  EXPECT_EQ(boxes[0].color.a, 0.0F);
+  EXPECT_EQ(boxes[0].borderWidth, 3.0F);
+  EXPECT_EQ(boxes[0].borderColor, glm::vec4(1, 0, 0, 1));
+}
+
+TEST_F(WidgetsTest, RoundedBoxesShareTheirCornersWithBorderAndGradient) {
+  const flecs::entity both = item(root, {SizeRule::fixed(100), SizeRule::fixed(40)})
+                                 .set<BoxVisual>({.color = {0, 0, 1, 1}, .cornerRadii = glm::vec4{8}})
+                                 .set<engine::BorderVisual>({.width = 2, .color = {1, 1, 1, 1}});
+  frame();
+  engine::submitDrawables(root, renderer);
+  ASSERT_EQ(boxes.size(), 1U);  // box and border in one quad
+  EXPECT_EQ(boxes[0].cornerRadii, glm::vec4(8));
+  EXPECT_EQ(boxes[0].color, glm::vec4(0, 0, 1, 1));
+  EXPECT_EQ(boxes[0].borderWidth, 2.0F);
+
+  // With a gradient between them they draw apart, all with the box's corners unless
+  // given their own.
+  both.set<engine::GradientVisual>({});
+  both.set<engine::BorderVisual>({.width = 2, .color = {1, 1, 1, 1}, .cornerRadii = glm::vec4{3}});
+  boxes.clear();
+  engine::submitDrawables(root, renderer);
+  ASSERT_EQ(boxes.size(), 3U);
+  EXPECT_EQ(boxes[0].borderWidth, 0.0F);
+  EXPECT_EQ(boxes[1].cornerRadii, glm::vec4(8));  // gradient
+  EXPECT_TRUE(boxes[1].cornerColors.has_value());
+  EXPECT_EQ(boxes[2].cornerRadii, glm::vec4(3));  // border
+}
+
+TEST_F(WidgetsTest, PicksLeaveTheCutOffCornersOut) {
+  const flecs::entity button = item(root, {SizeRule::fixed(100), SizeRule::fixed(40)})
+                                   .set<BoxVisual>({.cornerRadii = glm::vec4{20}})
+                                   .add<engine::Interactive>();
+  frame();
+  const glm::vec2 topLeft = worldCenter(button) - glm::vec2{50, 20};
+  EXPECT_EQ(engine::pick(root, topLeft + glm::vec2{50, 1}), button);   // top edge, middle
+  EXPECT_EQ(engine::pick(root, topLeft + glm::vec2{20, 20}), button);  // arc center
+  EXPECT_FALSE(engine::pick(root, topLeft + glm::vec2{2, 2}).is_valid());   // outside the arc
+  EXPECT_FALSE(engine::pick(root, topLeft + glm::vec2{97, 37}).is_valid());
+}
+
+TEST_F(WidgetsTest, TheFocusRingRoundsAroundRoundedCorners) {
+  const flecs::entity button = item(root, {SizeRule::fixed(100), SizeRule::fixed(40)})
+                                   .set<BoxVisual>({.cornerRadii = {6, 0, 6, 100}})
+                                   .add<engine::Focusable>();
+  frame({}, {engine::KeyEvent{engine::Key::Tab, engine::KeyAction::Press, {}}});
+  ASSERT_TRUE(button.has<engine::Focused>());
+  const engine::FocusRingStyle style{};
+  const float out = style.gap + style.width;
+  const auto& ring = focus.ring().get<engine::BorderVisual>();
+  ASSERT_TRUE(ring.cornerRadii.has_value());
+  // The 100 px corner shrinks to fit 40 px first (6 + 100 > 40 on the left: factor 40/106).
+  const float fit = 40.0F / 106.0F;
+  EXPECT_NEAR(ring.cornerRadii->x, (6.0F * fit) + out, 1e-4F);
+  EXPECT_EQ(ring.cornerRadii->y, 0.0F);  // square corners stay square
+  EXPECT_NEAR(ring.cornerRadii->w, (100.0F * fit) + out, 1e-4F);
 }
 
 TEST_F(WidgetsTest, InteractiveColorsFollowTheState) {
@@ -110,10 +166,10 @@ TEST_F(WidgetsTest, ThemedEntitiesTakeTheirColorsFromTheTheme) {
                                                         .border = engine::ThemeColor::Border});
   frame();
   engine::submitDrawables(root, renderer);
-  ASSERT_EQ(boxes.size(), 5U);  // the box and four border edges
+  ASSERT_EQ(boxes.size(), 1U);  // the box with its border
   const engine::Theme dark = engine::Theme::dark();
   EXPECT_EQ(boxes[0].color, dark[engine::ThemeColor::Window]);
-  EXPECT_EQ(boxes[1].color, dark[engine::ThemeColor::Border]);
+  EXPECT_EQ(boxes[0].borderColor, dark[engine::ThemeColor::Border]);
   // Switching the theme restyles at once.
   world.set<engine::Theme>(engine::Theme::light());
   boxes.clear();
@@ -226,14 +282,14 @@ TEST_F(WidgetsTest, TheFocusRingIsClippedByScrollContainersLikeItsEntity) {
   frame();
   boxes.clear();
   engine::submitDrawables(root, renderer);
-  int ringEdges = 0;
+  int rings = 0;
   for (const engine::Box& box : boxes) {
     if (box.z == 100.0F) {
-      ++ringEdges;
+      ++rings;
       ASSERT_TRUE(box.clip.has_value());  // inside the list's clip
     }
   }
-  EXPECT_EQ(ringEdges, 4);
+  EXPECT_EQ(rings, 1);
 }
 
 // --- Dragged subtrees draw above their siblings ---

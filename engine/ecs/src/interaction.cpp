@@ -30,17 +30,20 @@ struct Candidate {
 };
 
 // Local-space rectangle an Interactive entity can be hit in: its box, else its image.
+// Rounded boxes leave their cut-off corners out.
 struct HitArea {
   glm::vec2 center;
   glm::vec2 size;
+  CornerRadii radii{0.0F};
 };
 
 std::optional<HitArea> hitArea(flecs::entity entity) {
+  const BoxVisual* box = entity.try_get<BoxVisual>();
   if (const LayoutRect* rect = entity.try_get<LayoutRect>()) {
-    return HitArea{rect->size * 0.5F, rect->size};  // layouted: the whole rectangle
+    return HitArea{rect->size * 0.5F, rect->size, boxCornerRadii(box)};  // layouted: the whole rectangle
   }
-  if (const BoxVisual* box = entity.try_get<BoxVisual>()) {
-    return HitArea{localCenter(*box), box->size};
+  if (box != nullptr) {
+    return HitArea{localCenter(*box), box->size, box->cornerRadii};
   }
   if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
     return HitArea{localCenter(*image), image->size};
@@ -54,9 +57,15 @@ bool contains(const HitArea& area, const glm::mat3& world, glm::vec2 point) {
     return false;
   }
   const glm::vec2 local{glm::inverse(world) * glm::vec3{point, 1.0F}};
-  const glm::vec2 offset = glm::abs(local - area.center);
+  const glm::vec2 offset = local - area.center;
   const glm::vec2 half = glm::abs(area.size) * 0.5F;
-  return offset.x <= half.x && offset.y <= half.y;
+  if (std::abs(offset.x) > half.x || std::abs(offset.y) > half.y) {
+    return false;
+  }
+  if (area.radii == CornerRadii{0.0F}) {
+    return true;
+  }
+  return roundedBoxDistance(offset, half, fitCornerRadii(area.size, area.radii)) <= 0.0F;
 }
 
 // What a pick looks for: Interactive entities, or DropTargets accepting `kind`.

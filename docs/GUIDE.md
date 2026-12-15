@@ -224,10 +224,10 @@ Kinds: **data** (you set fields), **tag** (no data, presence matters), **written
 
 | Component | Effect |
 |---|---|
-| `BoxVisual{size, color, pivot}` | A filled rectangle. `pivot` is the point of the box on the entity's origin: (0,0) top-left, (0.5,0.5) center (default). |
+| `BoxVisual{size, color, pivot, cornerRadii}` | A filled rectangle. `pivot` is the point of the box on the entity's origin: (0,0) top-left, (0.5,0.5) center (default). `cornerRadii` rounds the corners: top-left, top-right, bottom-right, bottom-left (`glm::vec4{8}` for all four, `{8, 8, 0, 0}` for the top only); radii too large for the box shrink together, as in CSS, so `glm::vec4{h / 2}` makes a pill and a square with half its side a circle. Picking leaves the cut-off corners out. Edges are antialiased, also when rotated or scaled. |
 | `ImageVisual{path, image, size, tint, pivot, uv}` | An image. Give `path` (loaded through the image cache when the component is set) or `image` (an `ImageHandle`). Zero `size` = the image's pixel size. `uv` selects a part of the image. Holds the image alive. |
-| `GradientVisual{from, to, vertical, size}` | A linear gradient (left to right, or top to bottom) filling the `LayoutRect` (or `size` from the origin); drawn after the box, before the border. Layer two for two-axis effects (the color picker's field is white→hue under transparent→black). |
-| `BorderVisual{size, width, color}` | An outline: four edges `width` thick inside the `LayoutRect` (or `size` from the origin). |
+| `GradientVisual{from, to, vertical, size, cornerRadii}` | A linear gradient (left to right, or top to bottom) filling the `LayoutRect` (or `size` from the origin); drawn after the box, before the border. Corners as the entity's `BoxVisual` unless `cornerRadii` is given. Layer two for two-axis effects (the color picker's field is white→hue under transparent→black). |
+| `BorderVisual{size, width, color, cornerRadii}` | An outline `width` thick inside the `LayoutRect` (or `size` from the origin), following the entity's `BoxVisual::cornerRadii` unless `cornerRadii` is given. With a `BoxVisual` of the same rect (and no gradient) both draw as one quad. The focus ring rounds around rounded controls (their radius plus the ring's distance). |
 | `InteractiveColors{normal, hovered, pressed, dropTarget, dragging}` | Box colors by state for an `Interactive` entity: the scene draws the first that applies (dragged, drop target, pressed, hovered, else normal) instead of `BoxVisual::color`. `InteractiveColors::fromBase(color)` derives a set. |
 | `TextVisual{fontPath, font, text, size, color, features, align, wrap}` | Text. The pen starts on the baseline at the origin (laid out: at the top-left, first baseline below it). Font: `fontPath` (loaded through the font cache when the component is set), else `font` (a `FontHandle`), else the default font from `registerFontAssets`. Holds the font alive. `align` (`TextAlign`: `Start`, `Left`, `Center`, `Right`, `End`; Start/End follow the paragraph direction, so right-to-left text aligns right by default) places each line inside the `LayoutRect`, or around the pen when not laid out. `wrap` (laid out only) breaks lines to the rect width; layout then gives the text the height of its lines (a second measure/arrange pass) and lets it narrow to its widest word. |
 
@@ -424,7 +424,7 @@ const flecs::entity button =
         .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row,
                                        .padding = {14, 6, 14, 6}})
         .set<engine::LayoutItem>({})
-        .set<engine::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}})
+        .set<engine::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}, .cornerRadii = glm::vec4{6}})
         .add<engine::Interactive>()
         .add<engine::Focusable>();
 world.entity()
@@ -623,6 +623,9 @@ renderer.drawImage({.image = icon.id(), .center = {300, 100}, .size = {48, 48}})
 ```
 
 `Box::cornerColors` (top-left, top-right, bottom-right, bottom-left) draws gradients.
+`Box::cornerRadii` (same order) rounds corners; `borderWidth` + `borderColor` add a border
+inside the edge (fill alpha 0 for an outline only). `roundedBoxDistance` / `fitCornerRadii`
+(`render/box.hpp`) give the shape on the CPU, for hit tests.
 Each draw takes `layer`, `stack` (sorts between layer and z: everything with a lower stack
 draws first; the ECS uses it for stacking contexts), `z`, a `transform` (`glm::mat3`, see `affine2d.hpp`:
 `affine2D`, `rotationAround`) and an optional `clip` rectangle. `viewportSize()` is the

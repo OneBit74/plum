@@ -1,8 +1,9 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstdint>
-
 #include <optional>
 
 #include <glm/glm.hpp>
@@ -15,7 +16,13 @@ namespace engine {
 using MaterialId = std::uint16_t;
 inline constexpr MaterialId kSolidColorMaterial = 0;
 
-/// A filled rectangle in window pixels (origin top-left, y down).
+/// Corner radii in pixels, in the order top-left, top-right, bottom-right, bottom-left
+/// (on screen, before rotation), like Box::cornerColors. glm::vec4{r} rounds all four.
+using CornerRadii = glm::vec4;
+
+/// A filled rectangle in window pixels (origin top-left, y down), optionally with rounded
+/// corners and a border. Edges are antialiased (the quad is drawn one pixel larger and the
+/// shader computes coverage from the distance to the shape).
 struct Box {
   glm::vec2 center{0.0F};
   glm::vec2 size{0.0F};
@@ -33,6 +40,40 @@ struct Box {
   /// instead of `color`: gradients. Interpolated across the quad's two triangles, which is
   /// exact for gradients along one axis.
   std::optional<std::array<glm::vec4, 4>> cornerColors{};
+  /// Rounded corners (see CornerRadii). Radii that do not fit are scaled down together
+  /// as in CSS: adjacent radii never add up to more than their side.
+  CornerRadii cornerRadii{0.0F};
+  /// A border of this width inside the edge, following the corners, in `borderColor`
+  /// (straight alpha); the inside keeps `color`. Give `color` alpha 0 for an outline only.
+  float borderWidth{0.0F};
+  glm::vec4 borderColor{0.0F};
 };
+
+/// `radii` made to fit `size` (CSS rules): negative radii become 0, and when two radii on
+/// one side add up to more than the side, all four shrink by the same factor.
+[[nodiscard]] inline CornerRadii fitCornerRadii(glm::vec2 size, CornerRadii radii) {
+  radii = glm::max(radii, CornerRadii{0.0F});
+  const glm::vec2 extent = glm::abs(size);
+  float factor = 1.0F;
+  const auto limit = [&](float side, float a, float b) {
+    if (a + b > side) {
+      factor = std::min(factor, side / (a + b));
+    }
+  };
+  limit(extent.x, radii.x, radii.y);  // top
+  limit(extent.x, radii.w, radii.z);  // bottom
+  limit(extent.y, radii.x, radii.w);  // left
+  limit(extent.y, radii.y, radii.z);  // right
+  return radii * factor;
+}
+
+/// Signed distance from `p` (relative to the box center, y down) to a rounded rectangle
+/// with half size `halfSize` and corner radii `radii` (fitted): negative inside. The box
+/// shader computes the same.
+[[nodiscard]] inline float roundedBoxDistance(glm::vec2 p, glm::vec2 halfSize, CornerRadii radii) {
+  const float r = p.x > 0.0F ? (p.y > 0.0F ? radii.z : radii.y) : (p.y > 0.0F ? radii.w : radii.x);
+  const glm::vec2 q = glm::abs(p) - halfSize + r;
+  return std::min(std::max(q.x, q.y), 0.0F) + glm::length(glm::max(q, glm::vec2{0.0F})) - r;
+}
 
 }  // namespace engine

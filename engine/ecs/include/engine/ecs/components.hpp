@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 #include <string>
 
 #include <glm/glm.hpp>
@@ -33,23 +34,26 @@ struct DrawOrder {
   float z{0.0F};
 };
 
-/// An outline: four edges `width` pixels wide, inside the entity's LayoutRect (or `size`
-/// from the origin when not laid out). For borders of buttons, fields, panels, and the
-/// focus ring.
+/// An outline `width` pixels wide, inside the entity's LayoutRect (or `size` from the
+/// origin when not laid out). For borders of buttons, fields, panels, and the focus ring.
+/// Its corners follow the entity's BoxVisual::cornerRadii unless `cornerRadii` is given.
 struct BorderVisual {
   glm::vec2 size{0.0F};  // used when the entity has no LayoutRect; top-left at the origin
   float width{1.0F};
   glm::vec4 color{1.0F};  // straight alpha
+  std::optional<CornerRadii> cornerRadii{};
 };
 
 /// A linear gradient from `from` to `to` (left to right, or top to bottom when
 /// `vertical`), filling the entity's LayoutRect (or `size` from the origin when not laid
-/// out). Drawn after the BoxVisual, before the border.
+/// out). Drawn after the BoxVisual, before the border. Its corners follow the entity's
+/// BoxVisual::cornerRadii unless `cornerRadii` is given.
 struct GradientVisual {
   glm::vec4 from{1.0F};
   glm::vec4 to{0.0F, 0.0F, 0.0F, 1.0F};
   bool vertical{false};
   glm::vec2 size{0.0F};
+  std::optional<CornerRadii> cornerRadii{};
 };
 
 /// Colors for an Interactive entity's BoxVisual by its state; the scene draws the first
@@ -77,12 +81,21 @@ struct InteractiveColors {
 
 /// A filled rectangle. `pivot` is the point of the box (as a fraction of its size) that
 /// sits on the entity's origin: (0, 0) top-left, (0.5, 0.5) center, (1, 1) bottom-right.
-/// Rotation and scale of the entity happen around that point.
+/// Rotation and scale of the entity happen around that point. `cornerRadii` rounds the
+/// corners (top-left, top-right, bottom-right, bottom-left; glm::vec4{r} for all four;
+/// too large radii shrink to fit); picking leaves the cut-off corners out.
 struct BoxVisual {
   glm::vec2 size{0.0F};
   glm::vec4 color{1.0F};  // straight alpha
   glm::vec2 pivot{0.5F};
+  CornerRadii cornerRadii{0.0F};
 };
+
+/// The corner radii an entity's box, border and gradient use by default: its
+/// BoxVisual::cornerRadii, or none.
+[[nodiscard]] inline CornerRadii boxCornerRadii(const BoxVisual* box) {
+  return box != nullptr ? box->cornerRadii : CornerRadii{0.0F};
+}
 
 /// Center of the box in the entity's local space.
 [[nodiscard]] inline glm::vec2 localCenter(const BoxVisual& box) {

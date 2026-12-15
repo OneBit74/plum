@@ -10,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <functional>
+#include <numbers>
 #include <optional>
 #include <stdexcept>
 #include <string_view>
@@ -320,6 +321,87 @@ TEST_F(GpuFixture, ImagesRenderTheirPremultipliedPixels) {
   }
   std::printf("[ gpu      ] image 1:1 max error %d\n", maxError);
   EXPECT_LE(maxError, 1);
+}
+
+// Coverage the box shader should produce at a window pixel center, from the CPU distance
+// function (fill coverage, or the border's when `borderOnly`).
+float expectedBoxCoverage(const engine::Box& box, glm::vec2 pixelCenter) {
+  const glm::mat3 placement = box.transform * engine::affine2D(box.center, box.rotation);
+  const glm::vec2 p = engine::transformPoint(glm::inverse(placement), pixelCenter);
+  const float unitsPerPixel = 1.0F / std::sqrt(std::abs(glm::determinant(glm::mat2{placement})));
+  const glm::vec2 half = glm::abs(box.size) * 0.5F;
+  const glm::vec4 radii = engine::fitCornerRadii(box.size, box.cornerRadii);
+  const auto coverage = [&](float distance) { return std::clamp(0.5F - (distance / unitsPerPixel), 0.0F, 1.0F); };
+  const float outer = coverage(engine::roundedBoxDistance(p, half, radii));
+  if (box.borderWidth <= 0.0F) {
+    return outer * box.color.a;
+  }
+  const float inner = coverage(engine::roundedBoxDistance(p, half - box.borderWidth,
+                                                          glm::max(radii - box.borderWidth, glm::vec4{0.0F})));
+  return outer * glm::mix(box.borderColor.a, box.color.a, inner);
+}
+
+// Boxes in white (alpha = coverage) on black: square, rounded, rotated + scaled, border,
+// fractional position. Pixel-aligned square boxes keep hard edges.
+TEST_F(GpuFixture, RoundedBoxesMatchTheCpuDistance) {
+  const glm::vec4 white{1.0F};
+  const std::vector<engine::Box> boxes{
+      {.center = {30, 35}, .size = {40, 30}, .color = white},
+      {.center = {110, 40}, .size = {60, 40}, .color = white, .cornerRadii = glm::vec4{12}},
+      {.center = {0, 0}, .size = {50, 30}, .rotation = 0.5F, .color = white,
+       .transform = engine::affine2D({200, 60}, 0.0F, {1.5F, 1.2F}), .cornerRadii = {8, 0, 14, 4}},
+      {.center = {300, 50}, .size = {70, 50}, .color = glm::vec4{0.0F}, .cornerRadii = glm::vec4{10},
+       .borderWidth = 3.0F, .borderColor = white},
+      {.center = {380.3F, 40.6F}, .size = {20.5F, 10.25F}, .color = white, .cornerRadii = glm::vec4{3}},
+      {.center = {460, 60}, .size = {60, 60}, .color = white, .cornerRadii = glm::vec4{30}},  // a circle
+  };
+  engine::DrawList list;
+  for (const engine::Box& box : boxes) {
+    list.addBox(box);
+  }
+  list.build();
+  const std::vector<std::uint8_t> rgba =
+      renderRgba([&](bgfx::ViewId view) { EXPECT_TRUE(pipelines_->submitBoxes(view, list.boxVertices())); });
+  const auto red = [&](std::uint32_t x, std::uint32_t y) { return int{rgba[(std::size_t{y} * kWidth + x) * 4]}; };
+
+  int maxError = 0;
+  for (std::uint32_t y = 0; y < kHeight; ++y) {
+    for (std::uint32_t x = 0; x < kWidth; ++x) {
+      const glm::vec2 center{static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F};
+      float expected = 0.0F;
+      for (const engine::Box& box : boxes) {
+        expected = std::max(expected, expectedBoxCoverage(box, center));  // they do not overlap
+      }
+      maxError = std::max(maxError, std::abs(red(x, y) - static_cast<int>(std::lround(expected * 255.0F))));
+    }
+  }
+  std::printf("[ gpu      ] rounded boxes max error %d\n", maxError);
+  EXPECT_LE(maxError, 2);
+
+  // The square box: exactly its pixels, no soft edge.
+  for (std::uint32_t y = 18; y < 52; ++y) {
+    for (std::uint32_t x = 8; x < 52; ++x) {
+      const bool inside = x >= 10 && x < 50 && y >= 20 && y < 50;
+      ASSERT_EQ(red(x, y), inside ? 255 : 0) << x << ", " << y;
+    }
+  }
+  // The rounded box covers its exact area: w * h - (4 - pi) r^2.
+  float area = 0.0F;
+  for (std::uint32_t y = 15; y < 65; ++y) {
+    for (std::uint32_t x = 75; x < 145; ++x) {
+      area += static_cast<float>(red(x, y)) / 255.0F;
+    }
+  }
+  const float exact = (60.0F * 40.0F) - ((4.0F - std::numbers::pi_v<float>) * 144.0F);
+  EXPECT_NEAR(area, exact, exact * 0.002F);
+  // The circle is round: its pixel area is pi r^2 within a fraction of a pixel per row.
+  float circle = 0.0F;
+  for (std::uint32_t y = 25; y < 95; ++y) {
+    for (std::uint32_t x = 425; x < 495; ++x) {
+      circle += static_cast<float>(red(x, y)) / 255.0F;
+    }
+  }
+  EXPECT_NEAR(circle, std::numbers::pi_v<float> * 900.0F, 3.0F);
 }
 
 // Two images in one atlas page draw in one batch, pixel-exact at 1:1. A white image packed

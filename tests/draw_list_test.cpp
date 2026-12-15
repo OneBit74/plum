@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cmath>
 
 #include <numbers>
 
@@ -18,12 +19,13 @@ Box boxAt(float x, std::uint8_t layer = 0, float z = 0.0F, engine::MaterialId ma
              .material = material};
 }
 
-// The x of each quad's first vertex identifies the box (boxAt puts it at center.x - 1).
+// The x of each quad's first vertex identifies the box (boxAt puts it at center.x - 1,
+// and the quad has a 1 px antialiasing margin).
 std::vector<float> boxOrder(const DrawList& list) {
   std::vector<float> order;
   const auto vertices = list.boxVertices();
   for (std::size_t i = 0; i < vertices.size(); i += 4) {
-    order.push_back(vertices[i].x + 1.0F);
+    order.push_back(vertices[i].x + 2.0F);
   }
   return order;
 }
@@ -48,16 +50,58 @@ TEST(DrawListTest, EmitsBoxCornersClockwiseFromTopLeft) {
   list.addBox(Box{.center = {10.0F, 20.0F}, .size = {4.0F, 2.0F}});
   list.build();
 
+  // The box spans (8, 19)..(12, 21); its quad is 1 px larger on every side.
   const auto v = list.boxVertices();
   ASSERT_EQ(v.size(), 4U);
-  EXPECT_FLOAT_EQ(v[0].x, 8.0F);
-  EXPECT_FLOAT_EQ(v[0].y, 19.0F);
-  EXPECT_FLOAT_EQ(v[1].x, 12.0F);
-  EXPECT_FLOAT_EQ(v[1].y, 19.0F);
-  EXPECT_FLOAT_EQ(v[2].x, 12.0F);
-  EXPECT_FLOAT_EQ(v[2].y, 21.0F);
-  EXPECT_FLOAT_EQ(v[3].x, 8.0F);
-  EXPECT_FLOAT_EQ(v[3].y, 21.0F);
+  EXPECT_FLOAT_EQ(v[0].x, 7.0F);
+  EXPECT_FLOAT_EQ(v[0].y, 18.0F);
+  EXPECT_FLOAT_EQ(v[1].x, 13.0F);
+  EXPECT_FLOAT_EQ(v[1].y, 18.0F);
+  EXPECT_FLOAT_EQ(v[2].x, 13.0F);
+  EXPECT_FLOAT_EQ(v[2].y, 22.0F);
+  EXPECT_FLOAT_EQ(v[3].x, 7.0F);
+  EXPECT_FLOAT_EQ(v[3].y, 22.0F);
+  // The shader's box space: center at 0, the same margin, half size in `shape`.
+  EXPECT_EQ(v[0].local, glm::vec2(-3.0F, -2.0F));
+  EXPECT_EQ(v[2].local, glm::vec2(3.0F, 2.0F));
+  EXPECT_EQ(v[0].shape, glm::vec4(2.0F, 1.0F, 0.0F, 0.0F));
+}
+
+TEST(DrawListTest, BoxMarginIsOnePixelOnScreenWhateverTheScale) {
+  DrawList list;
+  list.addBox(Box{.center = {0.0F, 0.0F}, .size = {2.0F, 2.0F},
+                  .transform = engine::affine2D({0.0F, 0.0F}, 0.0F, {4.0F, 4.0F})});
+  list.build();
+  const auto v = list.boxVertices();
+  EXPECT_NEAR(v[0].x, -5.0F, 1e-5F);  // the box's edge at -4, one pixel out
+  EXPECT_NEAR(v[0].local.x, -1.25F, 1e-5F);
+}
+
+TEST(DrawListTest, CornerRadiiShrinkToFitAndBordersCarryTheirColor) {
+  DrawList list;
+  list.addBox(Box{.center = {0.0F, 0.0F}, .size = {40.0F, 20.0F}, .cornerRadii = {30.0F, 10.0F, 0.0F, -5.0F},
+                  .borderWidth = 2.0F, .borderColor = {1.0F, 0.0F, 0.0F, 0.5F}});
+  list.build();
+  const auto v = list.boxVertices();
+  // Top: 30 + 10 > 40, so all radii scale by 40 / 40 = 1; left: 30 + 0 > 20 -> 20 / 30.
+  const float factor = 20.0F / 30.0F;
+  EXPECT_NEAR(v[0].radii.x, 30.0F * factor, 1e-4F);
+  EXPECT_NEAR(v[0].radii.y, 10.0F * factor, 1e-4F);
+  EXPECT_EQ(v[0].radii.z, 0.0F);
+  EXPECT_EQ(v[0].radii.w, 0.0F);  // negative radii count as 0
+  EXPECT_EQ(v[0].shape.z, 2.0F);
+  EXPECT_EQ(v[3].borderAbgr, engine::packPremultiplied({1.0F, 0.0F, 0.0F, 0.5F}));
+}
+
+TEST(RoundedBoxDistanceTest, MeasuresToEdgesAndCorners) {
+  const glm::vec2 half{10.0F, 5.0F};
+  const glm::vec4 radii{4.0F, 0.0F, 0.0F, 0.0F};  // only the top-left corner is round
+  EXPECT_FLOAT_EQ(engine::roundedBoxDistance({0.0F, 0.0F}, half, radii), -5.0F);
+  EXPECT_FLOAT_EQ(engine::roundedBoxDistance({12.0F, 0.0F}, half, radii), 2.0F);
+  EXPECT_FLOAT_EQ(engine::roundedBoxDistance({12.0F, 7.0F}, half, radii), std::sqrt(8.0F));  // square corner
+  // Top-left: the corner point lies outside the arc by sqrt(2) * 4 - 4.
+  EXPECT_NEAR(engine::roundedBoxDistance({-10.0F, -5.0F}, half, radii), (std::sqrt(2.0F) * 4.0F) - 4.0F, 1e-5F);
+  EXPECT_LT(engine::roundedBoxDistance({-9.0F, 0.0F}, half, radii), 0.0F);
 }
 
 TEST(DrawListTest, RotatesBoxesAroundCenterClockwiseOnScreen) {
@@ -66,10 +110,11 @@ TEST(DrawListTest, RotatesBoxesAroundCenterClockwiseOnScreen) {
                   .rotation = std::numbers::pi_v<float> / 2.0F});
   list.build();
 
-  // With y down, a quarter turn moves the top-left corner (-2, -1) to the top-right (1, -2).
+  // With y down, a quarter turn moves the top-left quad corner (-3, -2) (1 px margin
+  // around the box) to the top-right (2, -3).
   const auto v = list.boxVertices();
-  EXPECT_NEAR(v[0].x, 1.0F, 1e-5F);
-  EXPECT_NEAR(v[0].y, -2.0F, 1e-5F);
+  EXPECT_NEAR(v[0].x, 2.0F, 1e-5F);
+  EXPECT_NEAR(v[0].y, -3.0F, 1e-5F);
 }
 
 TEST(DrawListTest, SortsByLayerThenZThenMaterialAndKeepsSubmissionOrderForTies) {
@@ -196,9 +241,10 @@ TEST(DrawListTest, AppliesBoxTransformAfterLocalRotation) {
   list.addBox(Box{.center = {1.0F, 0.0F}, .size = {2.0F, 2.0F},
                   .transform = engine::affine2D({100.0F, 0.0F}, 0.0F, {10.0F, 10.0F})});
   list.build();
-  // Top-left corner (0, -1) -> scaled (0, -10) -> translated (100, -10).
-  EXPECT_NEAR(list.boxVertices()[0].x, 100.0F, 1e-4F);
-  EXPECT_NEAR(list.boxVertices()[0].y, -10.0F, 1e-4F);
+  // Top-left corner (0, -1) -> scaled (0, -10) -> translated (100, -10); the quad starts
+  // one screen pixel further out.
+  EXPECT_NEAR(list.boxVertices()[0].x, 99.0F, 1e-4F);
+  EXPECT_NEAR(list.boxVertices()[0].y, -11.0F, 1e-4F);
 }
 
 TEST(DrawListTest, TransformsGlyphCornersButKeepsTheirEmCoordinates) {

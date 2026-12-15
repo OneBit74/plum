@@ -33,10 +33,19 @@ std::array<glm::vec2, 4> placeCorners(glm::vec2 center, glm::vec2 size, float ro
 }
 
 void appendBox(const Box& box, std::vector<BoxVertex>& out) {
-  const auto corners = placeCorners(box.center, box.size, box.rotation, box.transform);
+  // One window pixel of margin, in box units, so the antialiased edge has room outside.
+  const float scale = minScale(box.transform);
+  const float margin = scale > 1e-6F ? 1.0F / scale : 0.0F;
+  const glm::vec2 half = glm::abs(box.size) * 0.5F;
+  const auto corners = placeCorners(box.center, (half + margin) * 2.0F, box.rotation, box.transform);
+  const std::array<glm::vec2, 4> signs{{{-1.0F, -1.0F}, {1.0F, -1.0F}, {1.0F, 1.0F}, {-1.0F, 1.0F}}};
+  const glm::vec4 radii = fitCornerRadii(box.size, box.cornerRadii);
+  const glm::vec4 shape{half, std::max(box.borderWidth, 0.0F), 0.0F};
+  const std::uint32_t border = packPremultiplied(box.borderColor);
   for (std::size_t i = 0; i < 4; ++i) {
     const glm::vec4 color = box.cornerColors ? (*box.cornerColors)[i] : box.color;
-    out.push_back({corners[i].x, corners[i].y, packPremultiplied(color)});
+    out.push_back({.x = corners[i].x, .y = corners[i].y, .local = signs[i] * (half + margin), .radii = radii,
+                   .shape = shape, .abgr = packPremultiplied(color), .borderAbgr = border});
   }
 }
 

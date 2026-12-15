@@ -2,6 +2,7 @@
 
 #include "stacking.hpp"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstdint>
@@ -149,7 +150,8 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
     renderer.drawBox({.center = glm::vec2{thumb.x, thumb.y} + (glm::vec2{thumb.z, thumb.w} * 0.5F),
                       .size = {thumb.z, thumb.w}, .color = colors.scrollbar,
                       .layer = order.layer, .z = order.z, .stack = order.stack,
-                      .transform = world, .clip = inherited ? intersect(*inherited, bounds) : bounds});
+                      .transform = world, .clip = inherited ? intersect(*inherited, bounds) : bounds,
+                      .cornerRadii = glm::vec4{std::min(thumb.z, thumb.w) * 0.5F}});  // a pill
   }
   const std::size_t selStart = textFieldToDisplay(field, field.editor.selectionStart());
   const std::size_t selEnd = textFieldToDisplay(field, field.editor.selectionEnd());
@@ -238,21 +240,16 @@ glm::vec4 boxColor(flecs::entity entity, const BoxVisual& box) {
   return colors->normal;
 }
 
-// Four edges inside the rectangle (0, 0)..size.
-void submitBorder(const BorderVisual& border, glm::vec2 size, const glm::mat3& world,
-                  const EffectiveDrawOrder& order, const std::optional<ClipRect>& clip, IRenderer& renderer) {
-  const float w = std::min({border.width, size.x * 0.5F, size.y * 0.5F});
-  if (w <= 0.0F) {
-    return;
+// The border's color (theme role if any), or nullopt when there is nothing to draw.
+std::optional<glm::vec4> borderColor(flecs::entity entity, const BorderVisual& border) {
+  glm::vec4 color = border.color;
+  if (const Themed* themed = entity.try_get<Themed>(); themed != nullptr && themed->border) {
+    color = themeOf(entity.world())[*themed->border];
   }
-  const auto edge = [&](glm::vec2 lo, glm::vec2 hi) {
-    renderer.drawBox({.center = (lo + hi) * 0.5F, .size = hi - lo, .color = border.color, .layer = order.layer,
-                      .z = order.z, .stack = order.stack, .transform = world, .clip = clip});
-  };
-  edge({0.0F, 0.0F}, {size.x, w});                    // top
-  edge({0.0F, size.y - w}, {size.x, size.y});         // bottom
-  edge({0.0F, w}, {w, size.y - w});                   // left
-  edge({size.x - w, w}, {size.x, size.y - w});        // right
+  if (color.a <= 0.0F || border.width <= 0.0F) {
+    return std::nullopt;
+  }
+  return color;
 }
 
 // Line by line: wrapped to the rect when asked, each line aligned in the rect (or around
@@ -302,16 +299,27 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
 
   // Layouted entities fill their LayoutRect from the origin (their top-left corner).
   const LayoutRect* rect = entity.try_get<LayoutRect>();
-  if (const BoxVisual* box = entity.try_get<BoxVisual>(); box != nullptr) {
+  const BoxVisual* box = entity.try_get<BoxVisual>();
+  const GradientVisual* gradient = entity.try_get<GradientVisual>();
+  const BorderVisual* border = entity.try_get<BorderVisual>();
+  const std::optional<glm::vec4> borderTint = border != nullptr ? borderColor(entity, *border) : std::nullopt;
+  // A box with a border and nothing between them is one quad: no fill color fringe
+  // under the border's antialiased edge.
+  const bool combined = box != nullptr && borderTint && gradient == nullptr &&
+                        (rect != nullptr || (border->size == box->size && box->pivot == glm::vec2{0.0F})) &&
+                        (!border->cornerRadii || *border->cornerRadii == box->cornerRadii);
+  if (box != nullptr) {
     const glm::vec4 color = boxColor(entity, *box);
     const glm::vec2 size = rect != nullptr ? rect->size : box->size;
     const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*box);
-    if (color.a > 0.0F) {
+    if (color.a > 0.0F || combined) {
       renderer.drawBox({.center = center, .size = size, .color = color, .layer = order.layer,
-                        .z = order.z, .stack = order.stack, .transform = world, .clip = clip});
+                        .z = order.z, .stack = order.stack, .transform = world, .clip = clip,
+                        .cornerRadii = box->cornerRadii, .borderWidth = combined ? border->width : 0.0F,
+                        .borderColor = combined ? *borderTint : glm::vec4{0.0F}});
     }
   }
-  if (const GradientVisual* gradient = entity.try_get<GradientVisual>()) {
+  if (gradient != nullptr) {
     const glm::vec2 size = rect != nullptr ? rect->size : gradient->size;
     const glm::vec4 a = gradient->from;
     const glm::vec4 b = gradient->to;
@@ -319,16 +327,15 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
     const std::array<glm::vec4, 4> corners =
         gradient->vertical ? std::array<glm::vec4, 4>{a, a, b, b} : std::array<glm::vec4, 4>{a, b, b, a};
     renderer.drawBox({.center = size * 0.5F, .size = size, .layer = order.layer, .z = order.z,
-                      .stack = order.stack, .transform = world, .clip = clip, .cornerColors = corners});
+                      .stack = order.stack, .transform = world, .clip = clip, .cornerColors = corners,
+                      .cornerRadii = gradient->cornerRadii.value_or(boxCornerRadii(box))});
   }
-  if (const BorderVisual* border = entity.try_get<BorderVisual>()) {
-    BorderVisual drawn = *border;
-    if (const Themed* themed = entity.try_get<Themed>(); themed != nullptr && themed->border) {
-      drawn.color = themeOf(entity.world())[*themed->border];
-    }
-    if (drawn.color.a > 0.0F) {
-      submitBorder(drawn, rect != nullptr ? rect->size : drawn.size, world, order, clip, renderer);
-    }
+  if (borderTint && !combined) {
+    const glm::vec2 size = rect != nullptr ? rect->size : border->size;
+    renderer.drawBox({.center = size * 0.5F, .size = size, .color = glm::vec4{0.0F}, .layer = order.layer,
+                      .z = order.z, .stack = order.stack, .transform = world, .clip = clip,
+                      .cornerRadii = border->cornerRadii.value_or(boxCornerRadii(box)),
+                      .borderWidth = border->width, .borderColor = *borderTint});
   }
   if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
     const glm::vec2 size = rect != nullptr ? rect->size : image->size;
@@ -361,7 +368,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
                           .size = {thumb.z, thumb.w},
                           .color = scroll->scrollbarColor.value_or(themeOf(entity.world())[ThemeColor::Scrollbar]),
                           .layer = order.layer, .z = order.z + 1000.0F, .stack = order.stack, .transform = world,
-                          .clip = childClip});
+                          .clip = childClip, .cornerRadii = glm::vec4{std::min(thumb.z, thumb.w) * 0.5F}});
       }
     }
   }

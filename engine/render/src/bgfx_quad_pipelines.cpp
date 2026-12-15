@@ -42,7 +42,7 @@
 namespace engine {
 namespace {
 
-static_assert(sizeof(BoxVertex) == 12, "BoxVertex must match the box vertex layout");
+static_assert(sizeof(BoxVertex) == 56, "BoxVertex must match the box vertex layout");
 static_assert(sizeof(GlyphVertex) == 52, "GlyphVertex must match the glyph vertex layout");
 static_assert(sizeof(ImageVertex) == 20, "ImageVertex must match the image vertex layout");
 
@@ -104,7 +104,11 @@ bool setQuadGeometry(std::span<const Vertex> vertices, const bgfx::VertexLayout&
 QuadPipelines::QuadPipelines() {
   boxLayout_.begin()
       .add(bgfx::Attrib::Position, 2, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord1, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord2, 4, bgfx::AttribType::Float)
       .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
+      .add(bgfx::Attrib::Color1, 4, bgfx::AttribType::Uint8, true)
       .end();
   glyphLayout_.begin()
       .add(bgfx::Attrib::Position, 2, bgfx::AttribType::Float)

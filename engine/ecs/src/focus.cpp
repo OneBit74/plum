@@ -157,13 +157,18 @@ void FocusManager::updateRing(flecs::world world) {
   }
   // Where the focused entity is drawn: its laid-out rect, else its box or image.
   std::optional<glm::vec4> area;  // top-left x, y, width, height in its local space
+  CornerRadii radii{0.0F};        // of the focused entity's box, fitted to its area
   if (alive(focused_)) {
+    const BoxVisual* box = focused_.try_get<BoxVisual>();
     if (const LayoutRect* rect = focused_.try_get<LayoutRect>()) {
       area = glm::vec4{0.0F, 0.0F, rect->size};
-    } else if (const BoxVisual* box = focused_.try_get<BoxVisual>()) {
+    } else if (box != nullptr) {
       area = glm::vec4{localCenter(*box) - (box->size * 0.5F), box->size};
     } else if (const ImageVisual* image = focused_.try_get<ImageVisual>()) {
       area = glm::vec4{localCenter(*image) - (image->size * 0.5F), image->size};
+    }
+    if (area) {
+      radii = fitCornerRadii(glm::vec2{area->z, area->w}, boxCornerRadii(box));
     }
   }
   if (!style.enabled || !area) {
@@ -178,8 +183,11 @@ void FocusManager::updateRing(flecs::world world) {
   const float out = style.gap + style.width;
   const DrawOrder order = focused_.has<DrawOrder>() ? focused_.get<DrawOrder>() : DrawOrder{};
   ring_.set<Transform2D>({.position = glm::vec2{area->x, area->y} - out});
+  // Rounded corners stay parallel to the entity's: radius + distance; square ones stay square.
+  const CornerRadii ringRadii = glm::mix(CornerRadii{0.0F}, radii + out, glm::greaterThan(radii, CornerRadii{0.0F}));
   ring_.set<BorderVisual>({.size = glm::vec2{area->z, area->w} + (2.0F * out), .width = style.width,
-                           .color = style.color.value_or(themeOf(world)[ThemeColor::Focus])});
+                           .color = style.color.value_or(themeOf(world)[ThemeColor::Focus]),
+                           .cornerRadii = ringRadii});
   ring_.set<DrawOrder>({.layer = order.layer, .z = order.z + style.zOffset});
   if (ring_.has<Hidden>()) {
     ring_.remove<Hidden>();
