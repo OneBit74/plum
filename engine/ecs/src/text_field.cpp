@@ -121,41 +121,77 @@ void moveVertically(TextField& field, int direction, bool extend) {
   touch(field, /*keepGoal=*/true);
 }
 
+// Moves the caret to the start or end of its visual line (or of the whole text).
+void moveToLineEdge(TextField& field, bool home, bool wholeText, bool extend) {
+  TextEditor& e = field.editor;
+  if (!field.multiline || wholeText || field.fontData == nullptr) {
+    home ? e.moveHome(extend) : e.moveEnd(extend);
+    return;
+  }
+  const std::vector<TextLine> lines = currentLines(field);
+  const std::size_t line = lineOf(lines, e.caret());
+  e.moveTo(home ? lines[line].start : visualLineEnd(field, lines, line), extend);
+}
+
 // Applies a key to a focused field; returns whether the field used it (unused keys bubble
-// to its ancestors: Escape without a selection, Up/Down in single-line fields, Ctrl/Alt
-// shortcuts it does not know).
+// to its ancestors: Escape without a selection, Up/Down in single-line fields, command
+// shortcuts it does not know). The modifiers follow the world's ShortcutStyle: Ctrl, or
+// Cmd and Option on a Mac.
 bool onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
   if (key.action == KeyAction::Release) {
     return false;
   }
   TextEditor& e = field.editor;
-  const bool control = key.modifiers.control;
+  const ShortcutStyle style = shortcutStyleOf(entity.world());
+  const bool mac = style == ShortcutStyle::Mac;
+  const bool command = primaryModifier(key.modifiers, style);  // Ctrl, or Cmd
+  const bool word = wordModifier(key.modifiers, style);        // Ctrl, or Option
+  const bool lineJump = mac && key.modifiers.super;            // Cmd+arrows, Cmd+Backspace
   const bool extend = key.modifiers.shift;
+  // A letter key without the command modifier is typing (TextInput follows), except
+  // Ctrl+letter on a Mac, which is no text and bubbles on.
+  const bool typing = !command && !(mac && key.modifiers.control);
   bool changed = false;
   switch (key.key) {
-    case Key::Left: e.moveLeft(control, extend); break;
-    case Key::Right: e.moveRight(control, extend); break;
+    case Key::Left:
+    case Key::Right:
+      if (lineJump) {
+        moveToLineEdge(field, key.key == Key::Left, false, extend);
+      } else if (key.key == Key::Left) {
+        e.moveLeft(word, extend);
+      } else {
+        e.moveRight(word, extend);
+      }
+      break;
     case Key::Up:
     case Key::Down:
+      if (lineJump) {  // Cmd+Up/Down: start or end of the text
+        moveToLineEdge(field, key.key == Key::Up, true, extend);
+        break;
+      }
       if (!field.multiline) {
         return false;
       }
       moveVertically(field, key.key == Key::Up ? -1 : 1, extend);
       return true;
     case Key::Home:
-    case Key::End: {
-      const bool home = key.key == Key::Home;
-      if (!field.multiline || control || field.fontData == nullptr) {
-        home ? e.moveHome(extend) : e.moveEnd(extend);
+    case Key::End:
+      moveToLineEdge(field, key.key == Key::Home, mac ? key.modifiers.super : key.modifiers.control,
+                     extend);
+      break;
+    case Key::Backspace:
+    case Key::Delete: {
+      const bool backward = key.key == Key::Backspace;
+      if (lineJump) {  // Cmd+Backspace/Delete: to the line's start/end
+        if (!e.hasSelection()) {
+          moveToLineEdge(field, backward, false, true);
+        }
+        changed = e.backspace();  // erases the selection (one undo step)
       } else {
-        const std::vector<TextLine> lines = currentLines(field);
-        const std::size_t line = lineOf(lines, e.caret());
-        e.moveTo(home ? lines[line].start : visualLineEnd(field, lines, line), extend);
+        changed = backward ? e.backspace(word) : e.deleteForward(word);
       }
       break;
     }
-    case Key::Backspace: changed = e.backspace(control); break;
-    case Key::Delete: changed = e.deleteForward(control); break;
     case Key::Escape:
       if (!e.hasSelection()) {
         return false;  // nothing to cancel here: let it clear focus
@@ -163,7 +199,7 @@ bool onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
       e.moveTo(e.caret(), false);
       break;
     case Key::Enter:
-      if (field.multiline && !control) {
+      if (field.multiline && !command) {
         changed = e.insert(U'\n');
         break;
       }
@@ -172,24 +208,24 @@ bool onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
       }
       return true;
     case Key::A:
-      if (!control) {
-        return true;  // typed: arrives as TextInput
+      if (!command) {
+        return typing;
       }
       e.selectAll();
       break;
     case Key::Z:
     case Key::Y:
-      if (!control) {
-        return true;  // typed: arrives as TextInput
+      if (!command) {
+        return typing;
       }
-      // Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes.
+      // Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes (Cmd on a Mac).
       changed = key.key == Key::Z && !extend ? e.undo() : e.redo();
       break;
     case Key::C:
     case Key::X:
     case Key::V: {
-      if (!control) {
-        return true;  // typed: arrives as TextInput
+      if (!command) {
+        return typing;
       }
       const TextFieldServices* services = entity.world().try_get<TextFieldServices>();
       IClipboard* clipboard = services != nullptr ? services->clipboard : nullptr;
@@ -207,9 +243,13 @@ bool onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
       break;
     }
     default:
-      // Other keys: typing (TextInput follows) is the field's; Ctrl/Alt shortcuts it does
-      // not know bubble on (e.g. Ctrl+S to a global shortcut).
-      return !(control || key.modifiers.alt);
+      // Other keys: typing (TextInput follows) is the field's; shortcuts it does not know
+      // bubble on (e.g. Ctrl+S or Cmd+S to a global shortcut). On a Mac, Option+key types
+      // characters, so only Cmd and Ctrl combinations bubble.
+      if (mac) {
+        return !(key.modifiers.super || key.modifiers.control);
+      }
+      return !(key.modifiers.control || key.modifiers.alt);
   }
   touch(field);
   if (changed) {

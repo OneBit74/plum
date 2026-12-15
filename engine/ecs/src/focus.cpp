@@ -48,7 +48,17 @@ void collectFocusable(flecs::entity entity, std::vector<flecs::entity>& out) {
 
 }  // namespace
 
+ShortcutStyle shortcutStyleOf(const flecs::world& world) {
+  const KeyboardShortcuts* shortcuts = world.try_get<KeyboardShortcuts>();
+  return shortcuts != nullptr ? shortcuts->style : hostShortcutStyle();
+}
+
+void setShortcutStyle(flecs::world& world, ShortcutStyle style) {
+  world.set<KeyboardShortcuts>({style});
+}
+
 void registerFocusComponents(flecs::world& world) {
+  world.component<KeyboardShortcuts>();
   world.component<KeepsFocus>();
   world.component<FocusRingStyle>();
   world.component<FocusRing>();

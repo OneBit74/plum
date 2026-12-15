@@ -314,6 +314,23 @@ TEST_F(ScrollInteractionTest, KeysScrollTheContainerAroundTheFocusedEntity) {
   EXPECT_EQ(state().offset.y, 0.0F);
 }
 
+TEST_F(ScrollInteractionTest, CmdUpAndDownJumpOnAMacAndOtherCommandKeysDoNothing) {
+  const engine::KeyEvent cmdDown{engine::Key::Down, engine::KeyAction::Press, {.super = true}};
+  const engine::KeyEvent cmdUp{engine::Key::Up, engine::KeyAction::Press, {.super = true}};
+  hover({0, 0});
+  step({}, {key(engine::Key::Tab)});
+  engine::setShortcutStyle(world, engine::ShortcutStyle::Standard);
+  step({}, {cmdDown});
+  EXPECT_EQ(state().offset.y, 0.0F);  // Super+Down is nobody's scroll key there
+  engine::setShortcutStyle(world, engine::ShortcutStyle::Mac);
+  step({}, {cmdDown});
+  EXPECT_EQ(state().offset.y, 390.0F);
+  step({}, {engine::KeyEvent{engine::Key::PageUp, engine::KeyAction::Press, {.super = true}}});
+  EXPECT_EQ(state().offset.y, 390.0F);
+  step({}, {cmdUp});
+  EXPECT_EQ(state().offset.y, 0.0F);
+}
+
 TEST_F(ScrollInteractionTest, WithoutFocusKeysScrollTheContainerUnderThePointer) {
   hover({150, 100});
   step({.position = {150, 100}}, {key(engine::Key::PageDown)});

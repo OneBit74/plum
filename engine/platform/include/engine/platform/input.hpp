@@ -3,6 +3,10 @@
 #include <cstdint>
 #include <variant>
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/em_asm.h>
+#endif
+
 namespace engine {
 
 /// Physical keys the engine knows about (US layout names). Typed characters arrive
@@ -28,6 +32,42 @@ struct KeyModifiers {
 
   friend bool operator==(const KeyModifiers&, const KeyModifiers&) = default;
 };
+
+/// Which modifier keys editing shortcuts use. `Standard` (Windows, Linux): Ctrl+C/V/X/A/Z,
+/// Ctrl+arrows by word, Home/End by line. `Mac`: Cmd+C/V/X/A/Z, Cmd+Shift+Z redo,
+/// Option+arrows by word, Cmd+Left/Right to the line's start/end, Cmd+Up/Down to the
+/// text's start/end, Option+Backspace by word, Cmd+Backspace to the line start.
+enum class ShortcutStyle : std::uint8_t { Standard, Mac };
+
+/// The style of the machine the program runs on: Mac on macOS, and on the web when the
+/// browser runs on a Mac, iPhone or iPad; Standard elsewhere.
+[[nodiscard]] inline ShortcutStyle hostShortcutStyle() {
+#if defined(__APPLE__)
+  return ShortcutStyle::Mac;
+#elif defined(__EMSCRIPTEN__)
+  static const bool mac = EM_ASM_INT({
+    const nav = globalThis.navigator;
+    if (!nav) return 0;
+    const platform = (nav.userAgentData && nav.userAgentData.platform) || nav.platform || "";
+    return /mac|iphone|ipad|ipod/i.test(platform) ? 1 : 0;
+  }) != 0;
+  return mac ? ShortcutStyle::Mac : ShortcutStyle::Standard;
+#else
+  return ShortcutStyle::Standard;
+#endif
+}
+
+/// The modifier of command shortcuts (copy, paste, undo, save...): Cmd on a Mac, Ctrl
+/// elsewhere. Use it for application shortcuts: `primaryModifier(mods, style) && key == S`.
+[[nodiscard]] constexpr bool primaryModifier(const KeyModifiers& modifiers, ShortcutStyle style) {
+  return style == ShortcutStyle::Mac ? modifiers.super : modifiers.control;
+}
+
+/// The modifier that makes arrows, Backspace and Delete act on words: Option (Alt) on a
+/// Mac, Ctrl elsewhere.
+[[nodiscard]] constexpr bool wordModifier(const KeyModifiers& modifiers, ShortcutStyle style) {
+  return style == ShortcutStyle::Mac ? modifiers.alt : modifiers.control;
+}
 
 struct KeyEvent {
   Key key{Key::Unknown};

@@ -319,13 +319,22 @@ zOffset}` (`world.set<engine::FocusRingStyle>({...})`); `enabled = false` turns 
 
 | Component | Effect |
 |---|---|
-| `TextField{fontPath, font, size, placeholder, multiline, rows, padding, colors…, features, align, maxLength, password}` | An editable field. `maxLength`: at most that many characters (pastes are cut to fit). `accepts`: a `bool(char32_t)` filter for typed and pasted characters (`engine::textFilters::digits`, `decimal`, `hexDigits`, or your own). `password`: one bullet per character, no copy or cut, single-line. Ctrl+Z undoes (typing a word or a run of Backspaces is one step), Ctrl+Y or Ctrl+Shift+Z redoes; `editor.undo()`/`redo()` do the same in code. `align` places each line like `TextVisual::align` (right-to-left text starts at the right edge; lines wider than the field start at the left and scroll). Must be laid out (`LayoutItem`); give it a `BoxVisual` for a background. Font as in `TextVisual`. Fit size: placeholder width (multi-line: at most 12 em, and the placeholder wraps) by `rows` lines. Multi-line fields whose text is taller than the field show a scrollbar in the right padding (drag the thumb, press beside it to page) and scroll with the wheel; they follow the caret after edits and caret moves only, so scrolling away sticks. `textFieldScrollbarThumb` / `textFieldCanScroll` expose the bar. Adds `Interactive`, `Focusable`, `AcceptsText` automatically. Read the text with `get<TextField>().text()`; set it with `ensure<TextField>().editor.setText(...)`. The fields after `caretColor` are internal state. |
+| `TextField{fontPath, font, size, placeholder, multiline, rows, padding, colors…, features, align, maxLength, password}` | An editable field. `maxLength`: at most that many characters (pastes are cut to fit). `accepts`: a `bool(char32_t)` filter for typed and pasted characters (`engine::textFilters::digits`, `decimal`, `hexDigits`, or your own). `password`: one bullet per character, no copy or cut, single-line. Ctrl+Z (Mac: Cmd+Z) undoes (typing a word or a run of Backspaces is one step), Ctrl+Y or Ctrl+Shift+Z (Mac: Cmd+Shift+Z) redoes; `editor.undo()`/`redo()` do the same in code. `align` places each line like `TextVisual::align` (right-to-left text starts at the right edge; lines wider than the field start at the left and scroll). Must be laid out (`LayoutItem`); give it a `BoxVisual` for a background. Font as in `TextVisual`. Fit size: placeholder width (multi-line: at most 12 em, and the placeholder wraps) by `rows` lines. Multi-line fields whose text is taller than the field show a scrollbar in the right padding (drag the thumb, press beside it to page) and scroll with the wheel; they follow the caret after edits and caret moves only, so scrolling away sticks. `textFieldScrollbarThumb` / `textFieldCanScroll` expose the bar. Adds `Interactive`, `Focusable`, `AcceptsText` automatically. Read the text with `get<TextField>().text()`; set it with `ensure<TextField>().editor.setText(...)`. The fields after `caretColor` are internal state. |
 
-Keys: arrows (Ctrl: words, Shift: select), Home/End (multi-line: visual line, Ctrl: whole
-text), Up/Down (multi-line), Backspace/Delete (Ctrl: words), Ctrl+A/C/X/V, Escape (clear
-selection), Enter (single-line: submit; multi-line: new line, Ctrl+Enter: submit). Mouse:
-click places the caret, drag selects, double click selects a word. Long text scrolls inside;
-multi-line text wraps at the field width.
+Keys follow the world's **shortcut style** (`ShortcutStyle`, in `platform/input.hpp`).
+`Standard` (Windows, Linux): arrows (Ctrl: words, Shift: select), Home/End (multi-line:
+visual line, Ctrl: whole text), Up/Down (multi-line), Backspace/Delete (Ctrl: words),
+Ctrl+A/C/X/V, Escape (clear selection), Enter (single-line: submit; multi-line: new line,
+Ctrl+Enter: submit). `Mac`: Cmd replaces Ctrl for A/C/X/V/Z, Cmd+Shift+Z redoes and
+Cmd+Enter submits; Option+arrows and Option+Backspace/Delete act on words; Cmd+Left/Right go
+to the start/end of the visual line, Cmd+Up/Down to the start/end of the text (Shift
+selects), Cmd+Backspace/Delete erase to the line's start/end; Option+letters type (dead
+keys), Ctrl+letters bubble on. The style is the world singleton
+`KeyboardShortcuts{style}`; unset, `hostShortcutStyle()` applies: `Mac` on macOS and, on
+the web, in browsers on a Mac, iPhone or iPad; `Standard` elsewhere. Force one with
+`engine::setShortcutStyle(world, engine::ShortcutStyle::Standard)`, read it with
+`engine::shortcutStyleOf(world)`. Mouse: click places the caret, drag selects, double
+click selects a word. Long text scrolls inside; multi-line text wraps at the field width.
 
 ### Scrolling (`ecs/scroll.hpp`)
 
@@ -344,7 +353,8 @@ What scrolls a container (all in `ScrollInteraction::update`):
 - **Keys** (`events`): arrows by `wheelStep`, PageUp/PageDown by 7/8 of the viewport,
   Home/End to the ends, in the innermost container around the focused entity that can
   move, or the one under the pointer when nothing is focused. Not while a text field has
-  focus; Ctrl/Alt combinations are left alone.
+  focus; Ctrl/Alt/Super combinations are left alone, except Cmd+Up/Down, which jump to the
+  ends with the `Mac` shortcut style.
 - **Auto-scroll:** while something inside is dragged (`Dragging`) or a text field inside
   is drag-selecting, the pointer near or past an edge scrolls, faster the further out.
 - **Focus:** when focus moves into a container, the focused entity is scrolled into view.
@@ -384,7 +394,7 @@ flecs events are emitted on one entity; subscribe on that entity with
 | `KeyInput{event, handled}` | `FocusManager` | A key event (not Tab) for the focused entity, bubbling up; with nothing focused it goes to the root. `event.key`, `.action`, `.modifiers`. |
 | `TextInput{codepoint, handled}` | `FocusManager` | A typed character (keyboard layout applied), routed like `KeyInput`. |
 | `TextChanged` | text field | After every edit. |
-| `TextSubmitted` | text field | Enter (single-line) or Ctrl+Enter (multi-line). |
+| `TextSubmitted` | text field | Enter (single-line) or Ctrl+Enter (Mac: Cmd+Enter) (multi-line). |
 
 Events reach only observers registered *on that entity* (`entity.observe`); world-level
 `world.observer<T>().event<E>()` observers do not see them.
@@ -394,7 +404,10 @@ parent, grandparent... until an observer sets `handled = true` (`bubble(entity, 
 does this for your own events). So a list can observe `Click` once for all its rows, and
 observers on the scene root receive every key nobody used: **global shortcuts**. With
 nothing focused, keys and text go straight to the root. A focused text field handles
-typing and its editing keys; Ctrl/Alt shortcuts it does not know (Ctrl+S) bubble on.
+typing and its editing keys; shortcuts it does not know (Ctrl+S; on a Mac Cmd+S or any
+Ctrl combination) bubble on. Check application shortcuts with
+`engine::primaryModifier(input.event.modifiers, engine::shortcutStyleOf(world))`, which is
+Cmd on a Mac and Ctrl elsewhere (`wordModifier` likewise gives Option or Ctrl).
 **Escape** that nobody handled clears focus (a text field uses the first Escape to
 collapse a selection). `PointerState::modifiers` holds Shift/Ctrl/Alt/Super at the
 sample, so clicks can check them; text fields extend the selection on Shift+click.

@@ -53,6 +53,15 @@ struct FocusRingStyle {
 /// walks the focused entity's children sees it.
 struct FocusRing {};
 
+/// The editing shortcut conventions widgets follow (a world singleton): Mac (Cmd/Option)
+/// or Standard (Ctrl). Unset, the host's style applies (`hostShortcutStyle()`: Mac on macOS
+/// and in browsers on Apple devices).
+struct KeyboardShortcuts {
+  ShortcutStyle style{hostShortcutStyle()};
+};
+[[nodiscard]] ShortcutStyle shortcutStyleOf(const flecs::world& world);
+void setShortcutStyle(flecs::world& world, ShortcutStyle style);
+
 void registerFocusComponents(flecs::world& world);
 
 /// Keyboard focus for one scene: Tab / Shift+Tab move through Focusable, visible entities

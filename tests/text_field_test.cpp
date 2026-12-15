@@ -38,6 +38,12 @@ KeyEvent key(Key k, bool control = false, bool shift = false) {
   return {k, KeyAction::Press, {.shift = shift, .control = control}};
 }
 
+KeyEvent withMods(Key k, engine::KeyModifiers modifiers) { return {k, KeyAction::Press, modifiers}; }
+constexpr engine::KeyModifiers kCmd{.super = true};
+constexpr engine::KeyModifiers kCmdShift{.shift = true, .super = true};
+constexpr engine::KeyModifiers kOption{.alt = true};
+constexpr engine::KeyModifiers kOptionShift{.shift = true, .alt = true};
+
 class TextFieldTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -46,6 +52,8 @@ class TextFieldTest : public ::testing::Test {
     engine::registerFocusComponents(world);
     engine::registerLayoutComponents(world);
     engine::registerTextFieldComponents(world, &clipboard);
+    // Ctrl conventions whatever the host (the Mac ones have their own tests below).
+    engine::setShortcutStyle(world, engine::ShortcutStyle::Standard);
     const std::u32string glyphs = U"abcdefghijklmnopqrstuvwxyz ,.";
     font = std::make_shared<engine::SlugFont>(
         engine::FontFace{std::filesystem::path{ENGINE_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
@@ -368,6 +376,90 @@ TEST_F(TextFieldTest, DrawsClippedTextSelectionAndCaret) {
 
 namespace {
 
+// --- Mac conventions (Cmd and Option) ---
+
+TEST(ShortcutStyleTest, HostStyleAndModifierHelpers) {
+#if defined(__APPLE__)
+  EXPECT_EQ(engine::hostShortcutStyle(), engine::ShortcutStyle::Mac);
+#else
+  EXPECT_EQ(engine::hostShortcutStyle(), engine::ShortcutStyle::Standard);
+#endif
+  flecs::world world;
+  engine::registerFocusComponents(world);
+  EXPECT_EQ(engine::shortcutStyleOf(world), engine::hostShortcutStyle());  // unset: the host's
+  engine::setShortcutStyle(world, engine::ShortcutStyle::Mac);
+  EXPECT_EQ(engine::shortcutStyleOf(world), engine::ShortcutStyle::Mac);
+
+  using engine::ShortcutStyle;
+  EXPECT_TRUE(engine::primaryModifier(kCmd, ShortcutStyle::Mac));
+  EXPECT_FALSE(engine::primaryModifier({.control = true}, ShortcutStyle::Mac));
+  EXPECT_TRUE(engine::primaryModifier({.control = true}, ShortcutStyle::Standard));
+  EXPECT_FALSE(engine::primaryModifier(kCmd, ShortcutStyle::Standard));
+  EXPECT_TRUE(engine::wordModifier(kOption, ShortcutStyle::Mac));
+  EXPECT_TRUE(engine::wordModifier({.control = true}, ShortcutStyle::Standard));
+}
+
+class MacTextFieldTest : public TextFieldTest {
+ protected:
+  void SetUp() override {
+    TextFieldTest::SetUp();
+    engine::setShortcutStyle(world, engine::ShortcutStyle::Mac);
+    frame({key(Key::Tab)});
+  }
+};
+
+TEST_F(MacTextFieldTest, CmdDrivesClipboardSelectAllAndUndo) {
+  type(U"hello world");
+  frame({withMods(Key::A, kCmd), withMods(Key::C, kCmd)});
+  EXPECT_EQ(clipboard.text, "hello world");
+  frame({withMods(Key::X, kCmd)});
+  EXPECT_EQ(state().text(), "");
+  frame({withMods(Key::V, kCmd), withMods(Key::V, kCmd)});
+  EXPECT_EQ(state().text(), "hello worldhello world");
+  frame({withMods(Key::Z, kCmd)});
+  EXPECT_EQ(state().text(), "hello world");
+  frame({withMods(Key::Z, kCmdShift)});  // Cmd+Shift+Z redoes
+  EXPECT_EQ(state().text(), "hello worldhello world");
+  // Ctrl+A is no command on a Mac: nothing selected, and it bubbles on.
+  int atRoot = 0;
+  root.observe<engine::KeyInput>([&](engine::KeyInput&) { ++atRoot; });
+  frame({key(Key::A, /*control=*/true)});
+  EXPECT_FALSE(state().editor.hasSelection());
+  EXPECT_EQ(atRoot, 1);
+}
+
+TEST_F(MacTextFieldTest, OptionMovesAndDeletesByWordCmdByLine) {
+  type(U"one two three");
+  frame({withMods(Key::Left, kOption)});
+  EXPECT_EQ(state().editor.caret(), 8U);  // before "three"
+  frame({withMods(Key::Left, kOptionShift)});
+  EXPECT_EQ(state().editor.selectedText(), "two ");
+  frame({withMods(Key::Left, kCmd)});
+  EXPECT_EQ(state().editor.caret(), 0U);
+  frame({withMods(Key::Right, kCmdShift)});
+  EXPECT_EQ(state().editor.selectedText(), "one two three");
+  frame({withMods(Key::Right, kCmd)});
+  frame({withMods(Key::Backspace, kOption)});
+  EXPECT_EQ(state().text(), "one two ");
+  frame({withMods(Key::Left, kOption), withMods(Key::Backspace, kCmd)});
+  EXPECT_EQ(state().text(), "two ");  // Cmd+Backspace: everything before the caret on the line
+  EXPECT_EQ(state().editor.caret(), 0U);
+  frame({withMods(Key::Delete, kCmd)});
+  EXPECT_EQ(state().text(), "");
+  frame({withMods(Key::Z, kCmd)});
+  EXPECT_EQ(state().text(), "two ");
+}
+
+TEST_F(MacTextFieldTest, OptionLettersTypeAndCmdShortcutsBubble) {
+  std::vector<engine::KeyEvent> atRoot;
+  root.observe<engine::KeyInput>([&](engine::KeyInput& input) { atRoot.push_back(input.event); });
+  frame({withMods(Key::E, kOption)});  // Option+E is a dead key: text follows as TextInput
+  EXPECT_TRUE(atRoot.empty());
+  frame({withMods(Key::S, kCmd)});  // Cmd+S: a global shortcut can have it
+  ASSERT_EQ(atRoot.size(), 1U);
+  EXPECT_TRUE(engine::primaryModifier(atRoot[0].modifiers, engine::shortcutStyleOf(world)));
+}
+
 // A 4-row multi-line field, 150 px wide, at (100, 100).
 class MultilineFieldTest : public TextFieldTest {
  protected:
@@ -397,6 +489,32 @@ TEST_F(MultilineFieldTest, EnterInsertsLineBreaksAndCtrlEnterSubmits) {
   EXPECT_EQ(submits, 1);
   frame();
   EXPECT_EQ(state().lines.size(), 2U);
+}
+
+TEST_F(MultilineFieldTest, MacCmdArrowsJumpByLineAndTextAndCmdEnterSubmits) {
+  engine::setShortcutStyle(world, engine::ShortcutStyle::Mac);
+  type(U"abc");
+  frame({key(Key::Enter)});
+  type(U"def");
+  frame({key(Key::Enter)});
+  type(U"ghi");
+  frame({key(Key::Up)});
+  EXPECT_EQ(state().editor.caret(), 7U);  // end of "def"
+  frame({withMods(Key::Left, kCmd)});
+  EXPECT_EQ(state().editor.caret(), 4U);  // start of that line
+  frame({withMods(Key::Right, kCmd)});
+  EXPECT_EQ(state().editor.caret(), 7U);
+  frame({withMods(Key::Up, kCmd)});
+  EXPECT_EQ(state().editor.caret(), 0U);  // start of the text
+  frame({withMods(Key::Down, kCmdShift)});
+  EXPECT_EQ(state().editor.selectedText(), "abc\ndef\nghi");
+  frame({withMods(Key::Down, kCmd), withMods(Key::Backspace, kCmd)});
+  EXPECT_EQ(state().text(), "abc\ndef\n");  // only the last line
+  EXPECT_EQ(submits, 0);
+  frame({key(Key::Enter, /*control=*/true)});  // Ctrl+Enter is no submit on a Mac
+  EXPECT_EQ(submits, 0);
+  frame({withMods(Key::Enter, kCmd)});
+  EXPECT_EQ(submits, 1);
 }
 
 TEST_F(MultilineFieldTest, WrapsAtTheInnerWidth) {

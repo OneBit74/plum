@@ -343,16 +343,24 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
       containersAt(root, pointer.position, std::nullopt, chain);
       std::reverse(chain.begin(), chain.end());
     }
+    const bool mac = shortcutStyleOf(root.world()) == ShortcutStyle::Mac;
     for (const InputEvent& event : events) {
       const auto* key = std::get_if<KeyEvent>(&event);
       if (key == nullptr || key->action == KeyAction::Release || key->modifiers.control ||
           key->modifiers.alt || chain.empty()) {
         continue;
       }
+      Key pressed = key->key;
+      if (key->modifiers.super) {  // Cmd+Up/Down on a Mac: Home/End; other Cmd/Super keys are shortcuts
+        if (!mac || (pressed != Key::Up && pressed != Key::Down)) {
+          continue;
+        }
+        pressed = pressed == Key::Up ? Key::Home : Key::End;
+      }
       const ScrollContainer& inner = chain.front().get<ScrollContainer>();
       const int mainAxis = inner.vertical ? 1 : 0;
       glm::vec2 delta{0.0F};
-      switch (key->key) {
+      switch (pressed) {
         case Key::Up: delta.y = -inner.wheelStep; break;
         case Key::Down: delta.y = inner.wheelStep; break;
         case Key::Left: delta.x = -inner.wheelStep; break;
