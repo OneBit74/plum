@@ -1,5 +1,7 @@
 #include "engine/ecs/theme.hpp"
 
+#include "engine/ecs/components.hpp"
+
 namespace engine {
 
 Theme Theme::dark() {
@@ -41,6 +43,14 @@ Theme Theme::light() {
 const Theme& themeOf(const flecs::world& world) {
   static const Theme kDark = Theme::dark();
   return world.has<Theme>() ? world.get<Theme>() : kDark;
+}
+
+CornerRadii cornerRadiiOf(flecs::entity entity) {
+  if (const Themed* themed = entity.try_get<Themed>(); themed != nullptr && themed->radius) {
+    return CornerRadii{themeOf(entity.world()).radius(*themed->radius)};
+  }
+  const BoxVisual* box = entity.try_get<BoxVisual>();
+  return box != nullptr ? box->cornerRadii : CornerRadii{0.0F};
 }
 
 void registerThemeComponents(flecs::world& world) {

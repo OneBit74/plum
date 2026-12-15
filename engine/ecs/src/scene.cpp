@@ -303,11 +303,12 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
   const GradientVisual* gradient = entity.try_get<GradientVisual>();
   const BorderVisual* border = entity.try_get<BorderVisual>();
   const std::optional<glm::vec4> borderTint = border != nullptr ? borderColor(entity, *border) : std::nullopt;
+  const CornerRadii radii = cornerRadiiOf(entity);
   // A box with a border and nothing between them is one quad: no fill color fringe
   // under the border's antialiased edge.
   const bool combined = box != nullptr && borderTint && gradient == nullptr &&
                         (rect != nullptr || (border->size == box->size && box->pivot == glm::vec2{0.0F})) &&
-                        (!border->cornerRadii || *border->cornerRadii == box->cornerRadii);
+                        (!border->cornerRadii || *border->cornerRadii == radii);
   if (box != nullptr) {
     const glm::vec4 color = boxColor(entity, *box);
     const glm::vec2 size = rect != nullptr ? rect->size : box->size;
@@ -315,7 +316,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
     if (color.a > 0.0F || combined) {
       renderer.drawBox({.center = center, .size = size, .color = color, .layer = order.layer,
                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip,
-                        .cornerRadii = box->cornerRadii, .borderWidth = combined ? border->width : 0.0F,
+                        .cornerRadii = radii, .borderWidth = combined ? border->width : 0.0F,
                         .borderColor = combined ? *borderTint : glm::vec4{0.0F}});
     }
   }
@@ -328,13 +329,13 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
         gradient->vertical ? std::array<glm::vec4, 4>{a, a, b, b} : std::array<glm::vec4, 4>{a, b, b, a};
     renderer.drawBox({.center = size * 0.5F, .size = size, .layer = order.layer, .z = order.z,
                       .stack = order.stack, .transform = world, .clip = clip, .cornerColors = corners,
-                      .cornerRadii = gradient->cornerRadii.value_or(boxCornerRadii(box))});
+                      .cornerRadii = gradient->cornerRadii.value_or(radii)});
   }
   if (borderTint && !combined) {
     const glm::vec2 size = rect != nullptr ? rect->size : border->size;
     renderer.drawBox({.center = size * 0.5F, .size = size, .color = glm::vec4{0.0F}, .layer = order.layer,
                       .z = order.z, .stack = order.stack, .transform = world, .clip = clip,
-                      .cornerRadii = border->cornerRadii.value_or(boxCornerRadii(box)),
+                      .cornerRadii = border->cornerRadii.value_or(radii),
                       .borderWidth = border->width, .borderColor = *borderTint});
   }
   if (const ImageVisual* image = entity.try_get<ImageVisual>()) {

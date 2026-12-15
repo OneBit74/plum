@@ -319,7 +319,7 @@ rotated or scaled. Picking leaves rounded-off corners out.
 | `size` | `vec2` | `{0, 0}` | Width and height (ignored when laid out). |
 | `color` | color | white | Fill. Replaced by `InteractiveColors` or `Themed::box` when the entity has them. Alpha 0 draws no fill. |
 | `pivot` | `vec2` | `{0.5, 0.5}` | Point of the box that sits on the entity's origin, as a fraction of its size: `{0, 0}` top-left, `{0.5, 0.5}` center, `{1, 1}` bottom-right. Rotation and scale turn around it. |
-| `cornerRadii` | `CornerRadii` (`vec4`) | `{0, 0, 0, 0}` | Radii of the top-left, top-right, bottom-right and bottom-left corners. `glm::vec4{8}` rounds all four, `{8, 8, 0, 0}` only the top. Radii too large for the box shrink together, as in CSS: `glm::vec4{height / 2}` makes a pill, a square with half its side a circle. |
+| `cornerRadii` | `CornerRadii` (`vec4`) | `{0, 0, 0, 0}` | Radii of the top-left, top-right, bottom-right and bottom-left corners. `glm::vec4{8}` rounds all four, `{8, 8, 0, 0}` only the top. Radii too large for the box shrink together, as in CSS: `glm::vec4{height / 2}` makes a pill, a square with half its side a circle. Replaced by `Themed::radius` when set. |
 
 #### `GradientVisual`
 
@@ -405,7 +405,7 @@ dragged.
 
 ### Theme
 
-`ecs/theme.hpp`. Colors by role, so one switch restyles everything.
+`ecs/theme.hpp`. Colors and corner radii by role, so one switch restyles everything.
 
 #### `Theme`
 
@@ -421,6 +421,10 @@ returns the current one.
 | `textSize` | `float` | `15` | Body text, pixels per em. |
 | `smallTextSize` | `float` | `13` | Secondary text. |
 | `titleTextSize` | `float` | `19` | Window titles. |
+| `windowRadius` | `float` | `10` | Corner radius of the `Window` role; `0` for square windows. |
+| `controlRadius` | `float` | `5` | Corner radius of the `Control` role; `0` for square controls. |
+
+`theme.radius(role)` returns the radius of a `ThemeRadius` role.
 
 The `ThemeColor` roles:
 
@@ -440,12 +444,20 @@ The `ThemeColor` roles:
 | `Scrollbar` | Scrollbar thumbs. |
 | `Danger` | Destructive actions, errors. |
 
+The `ThemeRadius` roles:
+
+| Role | Radius | Used for |
+|---|---|---|
+| `Window` | `windowRadius` | Windows, panels, popups. |
+| `Control` | `controlRadius` | Buttons, fields, dropdowns, list rows. |
+| `Round` | fully round | Pills and circles: slider tracks and knobs, markers. |
+
 #### `Themed`
 
 **data** · `ecs/theme.hpp`
 
-Takes the entity's colors from theme roles. They are resolved when drawing, so
-`world.set<Theme>(...)` restyles everything at once.
+Takes the entity's colors and corner radius from theme roles. They are resolved when
+drawing, so `world.set<Theme>(...)` restyles everything at once.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -453,11 +465,22 @@ Takes the entity's colors from theme roles. They are resolved when drawing, so
 | `text` | `optional<ThemeColor>` | unset | Role for the `TextVisual` color. |
 | `border` | `optional<ThemeColor>` | unset | Role for the `BorderVisual` color. |
 | `interactive` | `bool` | `false` | Box color by state (hover, press, drop, drag), derived from the `box` role like `InteractiveColors::fromBase` with the theme's `Accent`. |
+| `radius` | `optional<ThemeRadius>` | unset | Role for all four corners, instead of `BoxVisual::cornerRadii`; the border and gradient follow unless they have their own radii. Picking and the focus ring use it too. |
+
+`cornerRadiiOf(entity)` gives the radii an entity's box is drawn with (theme role, else
+`BoxVisual::cornerRadii`).
 
 Engine parts use the theme unless given colors: text fields (`Text`, `TextDim`,
 `Selection`), scrollbars (`Scrollbar`), the focus ring (`Focus`), and the widgets (dropdown:
 `Raised`, `Surface`, `Accent`, `Text`; slider: `Field`, `Accent`; resize handle: `Border`).
 Their color fields are `optional`: set one to override the theme for that part.
+
+Widget parts are rounded by radius role: the dropdown control and its rows `Control`, its
+popup `Window`, slider tracks and knobs `Round`, the color picker's field, swatch and hex
+field `Control` and its markers `Round`. A part whose `BoxVisual` already has radii keeps
+them. The resize grip rounds only its bottom-right corner, like its target's, so it does
+not poke out of a rounded window. Text fields have no box of their own: give the
+`BoxVisual` you add a `Themed{.radius = ThemeRadius::Control}`.
 
 ### Layout
 

@@ -168,7 +168,7 @@ void FocusManager::updateRing(flecs::world world) {
       area = glm::vec4{localCenter(*image) - (image->size * 0.5F), image->size};
     }
     if (area) {
-      radii = fitCornerRadii(glm::vec2{area->z, area->w}, boxCornerRadii(box));
+      radii = fitCornerRadii(glm::vec2{area->z, area->w}, cornerRadiiOf(focused_));
     }
   }
   if (!style.enabled || !area) {

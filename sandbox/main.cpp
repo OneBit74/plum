@@ -35,10 +35,6 @@
 
 namespace {
 
-// Rounded corners: windows and the card, and the controls inside them.
-constexpr float kWindowRadius = 10.0F;
-constexpr float kControlRadius = 5.0F;
-
 std::filesystem::path assetsDir() {
   const char* overridden = std::getenv("ENGINE_ASSETS_DIR");
   return overridden != nullptr ? overridden : ENGINE_SANDBOX_ASSETS_DIR;
@@ -233,12 +229,15 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
   using engine::BoxVisual;
   using engine::TextVisual;
   using engine::Transform2D;
+  // The header rounds only its top corners, like the card (per-corner radii have no theme
+  // role, so it takes the theme's value once).
+  const float cardRadius = engine::themeOf(world).windowRadius;
 
   const flecs::entity card = world.entity("card")
                                  .child_of(root)
                                  .set<Transform2D>({.position = {1080.0F, 200.0F}})
-                                 .set<BoxVisual>({.size = {300.0F, 180.0F}, .cornerRadii = glm::vec4{kWindowRadius}})
-                                 .set<engine::Themed>({.box = engine::ThemeColor::Window})
+                                 .set<BoxVisual>({.size = {300.0F, 180.0F}})
+                                 .set<engine::Themed>({.box = engine::ThemeColor::Window, .radius = engine::ThemeRadius::Window})
                                  .set<engine::DrawOrder>({.layer = 3})
                                  // A window: drawn and hit as one unit, raised when pressed.
                                  .set<engine::StackingContext>({});
@@ -246,7 +245,7 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {0.0F, -70.0F}})
-      .set<BoxVisual>({.size = {300.0F, 40.0F}, .cornerRadii = {kWindowRadius, kWindowRadius, 0.0F, 0.0F}})
+      .set<BoxVisual>({.size = {300.0F, 40.0F}, .cornerRadii = {cardRadius, cardRadius, 0.0F, 0.0F}})
       .set<engine::Themed>({.box = engine::ThemeColor::Accent})
       .set<engine::DrawOrder>({.layer = 3})
       .set<engine::Draggable>({.target = card});
@@ -280,8 +279,9 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
         world.entity()
             .child_of(card)
             .set<Transform2D>({.position = {-95.0F + (95.0F * static_cast<float>(i)), 30.0F}})
-            .set<BoxVisual>({.size = {80.0F, 60.0F}, .cornerRadii = glm::vec4{kControlRadius}})
+            .set<BoxVisual>({.size = {80.0F, 60.0F}})
             .set<engine::InteractiveColors>(engine::InteractiveColors::fromBase(color))  // hover/press
+            .set<engine::Themed>({.radius = engine::ThemeRadius::Control})
             .set<engine::DrawOrder>({.layer = 3})
             .add<engine::Interactive>();
     const flecs::entity label =
@@ -332,8 +332,8 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
           .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {14, 12, 14, 14},
                                  .gap = 8, .align = LayoutAlign::Stretch})
           .set<LayoutItem>({SizeRule::fixed(320), SizeRule::fit()})
-          .set<engine::BoxVisual>({.cornerRadii = glm::vec4{kWindowRadius}})
-          .set<engine::Themed>({.box = ThemeColor::Window})
+          .set<engine::BoxVisual>({})
+          .set<engine::Themed>({.box = ThemeColor::Window, .radius = engine::ThemeRadius::Window})
           .set<engine::StackingContext>({});  // a window: drawn and hit as one unit
 
   // Header: icon, title, flexible space, close button. Dragging the header moves the panel.
@@ -357,8 +357,8 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   node(header).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)});
   node(header)
       .set<LayoutItem>({SizeRule::fixed(22), SizeRule::fixed(22)})
-      .set<engine::BoxVisual>({.cornerRadii = glm::vec4{11.0F}})  // a circle
-      .set<engine::Themed>({.box = ThemeColor::Danger, .interactive = true})
+      .set<engine::BoxVisual>({})
+      .set<engine::Themed>({.box = ThemeColor::Danger, .interactive = true, .radius = engine::ThemeRadius::Round})
       .add<engine::Interactive>()
       .add<engine::Focusable>();
 
@@ -380,7 +380,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
     label(row, caption, 15.0F, dim).set<LayoutItem>({SizeRule::fixed(40), SizeRule::fit()});
     const flecs::entity field = node(row)
                                     .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-                                    .set<engine::BoxVisual>({.cornerRadii = glm::vec4{kControlRadius}}).set<engine::Themed>({.box = ThemeColor::Field})
+                                    .set<engine::BoxVisual>({}).set<engine::Themed>({.box = ThemeColor::Field, .radius = engine::ThemeRadius::Control})
                                     .set<engine::TextField>({.size = 15.0F,
                                                              .placeholder = hint,
                                                              .maxLength = secret ? 6U : 0U,
@@ -406,7 +406,7 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   const flecs::entity comments =
       node(commentsRow)
           .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-          .set<engine::BoxVisual>({.cornerRadii = glm::vec4{kControlRadius}}).set<engine::Themed>({.box = ThemeColor::Field})
+          .set<engine::BoxVisual>({}).set<engine::Themed>({.box = ThemeColor::Field, .radius = engine::ThemeRadius::Control})
           .set<engine::TextField>({.size = 15.0F,
                                    .placeholder = "several lines (Ctrl+Enter submits)",
                                    .multiline = true, .rows = 3});
@@ -466,8 +466,8 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
                                      .set<LayoutContainer>({.direction = LayoutDirection::Row,
                                                             .padding = {14, 6, 14, 6}})
                                      .set<LayoutItem>({})
-                                     .set<engine::BoxVisual>({.cornerRadii = glm::vec4{kControlRadius}})
-                                     .set<engine::Themed>({.box = role, .interactive = true})
+                                     .set<engine::BoxVisual>({})
+                                     .set<engine::Themed>({.box = role, .interactive = true, .radius = engine::ThemeRadius::Control})
                                      .add<engine::Interactive>()
                                      .add<engine::Focusable>();
     const flecs::entity caption =
@@ -504,8 +504,8 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
           .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {8, 6, 8, 8},
                                  .gap = 6, .align = LayoutAlign::Stretch})
           .set<LayoutItem>({SizeRule::fixed(190), SizeRule::fit()})
-          .set<engine::BoxVisual>({.cornerRadii = glm::vec4{kWindowRadius}})
-          .set<engine::Themed>({.box = engine::ThemeColor::Window})
+          .set<engine::BoxVisual>({})
+          .set<engine::Themed>({.box = engine::ThemeColor::Window, .radius = engine::ThemeRadius::Window})
           .set<engine::Draggable>({})  // drag it by its title or padding (rows take their presses)
           .set<engine::StackingContext>({});
   node(frame).set<LayoutItem>({}).set<engine::TextVisual>(
@@ -548,10 +548,10 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
                                                          .padding = {8, 4, 8, 4},
                                                          .align = LayoutAlign::Center})
                                   .set<LayoutItem>({})
-                                  .set<engine::BoxVisual>({.cornerRadii = glm::vec4{4.0F}})
+                                  .set<engine::BoxVisual>({})
                                   .set<engine::Themed>({.box = i % 2 == 0 ? engine::ThemeColor::Raised
                                                                           : engine::ThemeColor::Surface,
-                                                        .interactive = true})
+                                                        .interactive = true, .radius = engine::ThemeRadius::Control})
                                   .add<engine::Interactive>()
                                   .add<engine::Focusable>();
     const flecs::entity text = node(row).set<LayoutItem>({}).set<engine::TextVisual>(
@@ -579,8 +579,9 @@ flecs::entity buildAccentPicker(flecs::world& world, flecs::entity root) {
           .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column, .padding = {10, 8, 10, 10},
                                          .gap = 6})
           .set<LayoutItem>({})
-          .set<engine::BoxVisual>({.cornerRadii = glm::vec4{kWindowRadius}})
-          .set<engine::Themed>({.box = engine::ThemeColor::Window, .border = engine::ThemeColor::Border})
+          .set<engine::BoxVisual>({})
+          .set<engine::Themed>({.box = engine::ThemeColor::Window, .border = engine::ThemeColor::Border,
+                                .radius = engine::ThemeRadius::Window})
           .set<engine::BorderVisual>({.width = 1})
           .set<engine::Draggable>({})  // drag it by its padding or title
           .set<engine::StackingContext>({});

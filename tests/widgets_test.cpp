@@ -118,6 +118,56 @@ TEST_F(WidgetsTest, PicksLeaveTheCutOffCornersOut) {
   EXPECT_FALSE(engine::pick(root, topLeft + glm::vec2{97, 37}).is_valid());
 }
 
+TEST_F(WidgetsTest, ThemedRadiiComeFromTheThemeAndFollowItsChanges) {
+  const flecs::entity panel = item(root, {SizeRule::fixed(100), SizeRule::fixed(40)})
+                                  .set<BoxVisual>({.color = {1, 1, 1, 1}, .cornerRadii = glm::vec4{2}})  // replaced
+                                  .set<engine::GradientVisual>({})
+                                  .set<engine::Themed>({.radius = engine::ThemeRadius::Window})
+                                  .add<engine::Interactive>();
+  const flecs::entity pill = item(root, {SizeRule::fixed(100), SizeRule::fixed(20)})
+                                 .set<BoxVisual>({.color = {1, 1, 1, 1}})
+                                 .set<engine::Themed>({.radius = engine::ThemeRadius::Round});
+  frame();
+  engine::submitDrawables(root, renderer);
+  const engine::Theme& theme = engine::themeOf(world);
+  ASSERT_EQ(boxes.size(), 3U);
+  EXPECT_EQ(boxes[0].cornerRadii, glm::vec4(theme.windowRadius));  // box
+  EXPECT_EQ(boxes[1].cornerRadii, glm::vec4(theme.windowRadius));  // its gradient
+  EXPECT_EQ(engine::fitCornerRadii(boxes[2].size, boxes[2].cornerRadii), glm::vec4(10));  // a pill: half its height
+  EXPECT_EQ(engine::cornerRadiiOf(pill), glm::vec4(theme.radius(engine::ThemeRadius::Round)));
+
+  // A theme with other radii restyles at once; picking follows it.
+  engine::Theme square = engine::Theme::dark();
+  square.windowRadius = 0.0F;
+  world.set<engine::Theme>(square);
+  boxes.clear();
+  engine::submitDrawables(root, renderer);
+  EXPECT_EQ(boxes[0].cornerRadii, glm::vec4(0));
+  const glm::vec2 corner = worldCenter(panel) - glm::vec2{49, 19};
+  EXPECT_EQ(engine::pick(root, corner), panel);
+  engine::Theme round = engine::Theme::dark();
+  round.windowRadius = 20.0F;
+  world.set<engine::Theme>(round);
+  EXPECT_FALSE(engine::pick(root, corner).is_valid());
+}
+
+TEST_F(WidgetsTest, WidgetPartsTakeTheThemesRadii) {
+  const flecs::entity slider = item(root, {SizeRule::fixed(100), SizeRule::fixed(6)}).set<engine::Slider>({});
+  const flecs::entity panel = item(root, {SizeRule::fixed(200), SizeRule::fixed(80)})
+                                  .set<BoxVisual>({})
+                                  .set<engine::Themed>({.radius = engine::ThemeRadius::Window});
+  const flecs::entity grip = world.entity().child_of(panel).set<engine::ResizeHandle>({});
+  frame();
+  frame();
+  EXPECT_EQ(slider.get<engine::Themed>().radius, engine::ThemeRadius::Round);  // a pill track
+  flecs::entity knob;
+  slider.children([&](flecs::entity c) { knob = c.has<engine::SliderKnob>() ? c : knob; });
+  ASSERT_TRUE(knob.is_valid());
+  EXPECT_EQ(knob.get<engine::Themed>().radius, engine::ThemeRadius::Round);  // a circle
+  // The grip rounds only the corner it shares with the window, like the window.
+  EXPECT_EQ(grip.get<BoxVisual>().cornerRadii, glm::vec4(0, 0, engine::themeOf(world).windowRadius, 0));
+}
+
 TEST_F(WidgetsTest, TheFocusRingRoundsAroundRoundedCorners) {
   const flecs::entity button = item(root, {SizeRule::fixed(100), SizeRule::fixed(40)})
                                    .set<BoxVisual>({.cornerRadii = {6, 0, 6, 100}})
@@ -496,12 +546,31 @@ TEST_F(DropdownTest, KeyboardOpensMovesPicksAndCancels) {
 TEST_F(DropdownTest, ClickingElsewhereClosesButThePopupBackgroundDoesNot) {
   click(worldCenter(dropdown));
   ASSERT_TRUE(state().open);
-  const glm::vec2 popupPadding{state().popup.get<engine::WorldTransform2D>().matrix * glm::vec3{1, 1, 1}};
-  click(popupPadding);  // on the list's edge, not an option
+  // The middle of the list's top padding: not an option (the very corner is rounded off).
+  const float width = state().popup.get<engine::LayoutRect>().size.x;
+  const glm::vec2 popupPadding{state().popup.get<engine::WorldTransform2D>().matrix * glm::vec3{width * 0.5F, 1, 1}};
+  click(popupPadding);
   EXPECT_TRUE(state().open);
   click({700, 500});  // empty space
   EXPECT_FALSE(state().open);
   EXPECT_TRUE(chosen.empty());
+}
+
+TEST_F(DropdownTest, ControlPopupAndRowsAreRoundedByTheThemeUnlessGivenRadii) {
+  EXPECT_EQ(state().popup.is_valid(), false);
+  EXPECT_EQ(dropdown.get<engine::Themed>().radius, engine::ThemeRadius::Control);
+  click(worldCenter(dropdown));
+  ASSERT_TRUE(state().open);
+  EXPECT_EQ(state().popup.get<engine::Themed>().radius, engine::ThemeRadius::Window);
+  EXPECT_EQ(option(0).get<engine::Themed>().radius, engine::ThemeRadius::Control);
+
+  // A dropdown whose box already has radii keeps them.
+  const flecs::entity own = item(list, {SizeRule::fixed(150), SizeRule::fixed(24)})
+                                .set<BoxVisual>({.cornerRadii = glm::vec4{2}})
+                                .set<engine::Dropdown>({.options = {"A"}});
+  frame();
+  EXPECT_FALSE(own.has<engine::Themed>() && own.get<engine::Themed>().radius.has_value());
+  EXPECT_EQ(engine::cornerRadiiOf(own), glm::vec4(2));
 }
 
 TEST_F(DropdownTest, LongListsScrollToTheHighlight) {

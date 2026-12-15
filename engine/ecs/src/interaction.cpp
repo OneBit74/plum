@@ -7,6 +7,7 @@
 
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/theme.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
@@ -40,10 +41,10 @@ struct HitArea {
 std::optional<HitArea> hitArea(flecs::entity entity) {
   const BoxVisual* box = entity.try_get<BoxVisual>();
   if (const LayoutRect* rect = entity.try_get<LayoutRect>()) {
-    return HitArea{rect->size * 0.5F, rect->size, boxCornerRadii(box)};  // layouted: the whole rectangle
+    return HitArea{rect->size * 0.5F, rect->size, cornerRadiiOf(entity)};  // layouted: the whole rectangle
   }
   if (box != nullptr) {
-    return HitArea{localCenter(*box), box->size, box->cornerRadii};
+    return HitArea{localCenter(*box), box->size, cornerRadiiOf(entity)};
   }
   if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
     return HitArea{localCenter(*image), image->size};

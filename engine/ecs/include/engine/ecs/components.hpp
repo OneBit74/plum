@@ -83,7 +83,8 @@ struct InteractiveColors {
 /// sits on the entity's origin: (0, 0) top-left, (0.5, 0.5) center, (1, 1) bottom-right.
 /// Rotation and scale of the entity happen around that point. `cornerRadii` rounds the
 /// corners (top-left, top-right, bottom-right, bottom-left; glm::vec4{r} for all four;
-/// too large radii shrink to fit); picking leaves the cut-off corners out.
+/// too large radii shrink to fit; Themed::radius replaces it with a theme radius); picking
+/// leaves the cut-off corners out.
 struct BoxVisual {
   glm::vec2 size{0.0F};
   glm::vec4 color{1.0F};  // straight alpha
@@ -91,11 +92,6 @@ struct BoxVisual {
   CornerRadii cornerRadii{0.0F};
 };
 
-/// The corner radii an entity's box, border and gradient use by default: its
-/// BoxVisual::cornerRadii, or none.
-[[nodiscard]] inline CornerRadii boxCornerRadii(const BoxVisual* box) {
-  return box != nullptr ? box->cornerRadii : CornerRadii{0.0F};
-}
 
 /// Center of the box in the entity's local space.
 [[nodiscard]] inline glm::vec2 localCenter(const BoxVisual& box) {

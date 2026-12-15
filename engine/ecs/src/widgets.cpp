@@ -48,6 +48,18 @@ void styleBox(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColor
   e.set<Themed>(themed);
 }
 
+// A part's corners: the theme's radius for `role` (resolved when drawing), unless the
+// part already has a radius role or its own BoxVisual::cornerRadii.
+void styleCorners(flecs::entity e, ThemeRadius role) {
+  Themed themed = e.has<Themed>() ? e.get<Themed>() : Themed{};
+  const BoxVisual* box = e.try_get<BoxVisual>();
+  if (themed.radius || (box != nullptr && box->cornerRadii != CornerRadii{0.0F})) {
+    return;
+  }
+  themed.radius = role;
+  e.set<Themed>(themed);
+}
+
 // A part's text color: explicit, or a theme role.
 void styleText(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColor role) {
   Themed themed = e.has<Themed>() ? e.get<Themed>() : Themed{};
@@ -118,9 +130,13 @@ void placeHandle(flecs::entity handle, const ResizeHandle& resize) {
     return;  // while dragged it follows the pointer
   }
   handle.ensure<Transform2D>().position = rect->size - resize.size;
+  // The grip sits in the target's bottom-right corner: round that corner like the target's,
+  // so the grip does not poke out of a rounded window.
+  const float corner = std::min(fitCornerRadii(rect->size, cornerRadiiOf(target)).z, resize.size);
   BoxVisual& box = handle.ensure<BoxVisual>();
   box.size = glm::vec2{resize.size};
   box.pivot = glm::vec2{0.0F};
+  box.cornerRadii = {0.0F, 0.0F, corner, 0.0F};
 }
 
 // --- Slider ---
@@ -150,6 +166,7 @@ void setUpSlider(flecs::entity slider) {
     slider.set<BoxVisual>({});
     styleBox(slider, s.trackColor, ThemeColor::Field, false);
   }
+  styleCorners(slider, ThemeRadius::Round);
   slider.add<Interactive>().add<SliderReady>();
   const DrawOrder order = slider.has<DrawOrder>() ? slider.get<DrawOrder>() : DrawOrder{};
   const flecs::entity knob = slider.world()
@@ -161,6 +178,7 @@ void setUpSlider(flecs::entity slider) {
                                  .set<BoxVisual>({.size = glm::vec2{s.knobSize}})
                                  .set<Draggable>({.vertical = false, .threshold = 0.0F});
   styleBox(knob, s.knobColor, ThemeColor::Accent, true);
+  styleCorners(knob, ThemeRadius::Round);
   knob.observe<DragMove>([slider](DragMove& move) {
     const LayoutRect* rect = slider.try_get<LayoutRect>();
     if (rect != nullptr) {
@@ -266,6 +284,7 @@ void setUpDropdown(flecs::entity dropdown) {
   if (!dropdown.has<InteractiveColors>() && !dropdown.has<Themed>()) {
     styleBox(dropdown, d.color, ThemeColor::Raised, true);
   }
+  styleCorners(dropdown, ThemeRadius::Control);
   if (!dropdown.has<LayoutContainer>()) {
     dropdown.set<LayoutContainer>({.direction = LayoutDirection::Row, .padding = {10, 5, 8, 5}, .gap = 8,
                                    .align = LayoutAlign::Center});
@@ -399,6 +418,7 @@ flecs::entity createPopup(flecs::entity dropdown, const IRenderer& renderer) {
           .add<KeepsFocus>()
           .set<StackingContext>({});  // opens in front of every other window
   styleBox(popup, d.popupColor, ThemeColor::Surface, false);
+  styleCorners(popup, ThemeRadius::Window);
   if (scrolls) {
     popup.set<ScrollContainer>({.smooth = false});
   }
@@ -457,6 +477,7 @@ void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
     const bool highlighted = option->index == d.highlighted;
     styleBox(row, highlighted ? d.highlightColor : d.popupColor,
              highlighted ? ThemeColor::Accent : ThemeColor::Surface, true);
+    styleCorners(row, ThemeRadius::Control);
     row.children([&](flecs::entity text) {
       if (text.has<TextVisual>()) {
         styleText(text, d.textColor, highlighted ? ThemeColor::TextOnAccent : ThemeColor::Text);
@@ -586,11 +607,16 @@ void setUpColorPicker(flecs::entity picker) {
                     .set<GradientVisual>({})
                     .add<Interactive>()
                     .add<TracksPointer>();
-  part(state.field, order).set<GradientVisual>({.from = {0, 0, 0, 0}, .to = {0, 0, 0, 1}, .vertical = true,
-                                                .size = glm::vec2{p.size}});
+  styleCorners(state.field, ThemeRadius::Control);
+  styleCorners(part(state.field, order).set<GradientVisual>({.from = {0, 0, 0, 0}, .to = {0, 0, 0, 1},
+                                                             .vertical = true, .size = glm::vec2{p.size}}),
+               ThemeRadius::Control);
+  // The marker: a white ring with a thin dark ring around it (round, so it reads as a point).
   state.fieldMarker = part(state.field, order).set<BorderVisual>({.size = {12, 12}, .width = 2, .color = {1, 1, 1, 1}});
-  part(state.fieldMarker, order).set<Transform2D>({.position = {-1, -1}})
-      .set<BorderVisual>({.size = {14, 14}, .width = 1, .color = {0, 0, 0, 0.6F}});
+  styleCorners(state.fieldMarker, ThemeRadius::Round);
+  styleCorners(part(state.fieldMarker, order).set<Transform2D>({.position = {-1, -1}})
+                   .set<BorderVisual>({.size = {14, 14}, .width = 1, .color = {0, 0, 0, 0.6F}}),
+               ThemeRadius::Round);
 
   // Hue: six gradients around the color wheel.
   state.hueBar = part(picker, order)
@@ -606,6 +632,7 @@ void setUpColorPicker(flecs::entity picker) {
                               .size = {p.size / 6.0F, kBarHeight}});
   }
   state.hueMarker = part(state.hueBar, order).set<BorderVisual>({.size = {6, kBarHeight + 4}, .width = 2, .color = {1, 1, 1, 1}});
+  styleCorners(state.hueMarker, ThemeRadius::Round);
 
   // Alpha: the color from transparent to opaque over a checkerboard.
   if (p.alpha) {
@@ -626,6 +653,7 @@ void setUpColorPicker(flecs::entity picker) {
     state.alphaFill = part(state.alphaBar, order).set<GradientVisual>({.size = {p.size, kBarHeight}});
     state.alphaMarker =
         part(state.alphaBar, order).set<BorderVisual>({.size = {6, kBarHeight + 4}, .width = 2, .color = {1, 1, 1, 1}});
+    styleCorners(state.alphaMarker, ThemeRadius::Round);
   }
 
   // Swatch and hex entry.
@@ -637,11 +665,11 @@ void setUpColorPicker(flecs::entity picker) {
                      .set<LayoutItem>({SizeRule::fixed(28), SizeRule::fixed(22)})
                      .set<BoxVisual>({})
                      .set<BorderVisual>({.width = 1})
-                     .set<Themed>({.border = ThemeColor::Border});
+                     .set<Themed>({.border = ThemeColor::Border, .radius = ThemeRadius::Control});
   state.hex = part(row, order)
                   .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
                   .set<BoxVisual>({})
-                  .set<Themed>({.box = ThemeColor::Field})
+                  .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control})
                   .set<TextField>({.size = 14.0F, .placeholder = p.alpha ? "#RRGGBBAA" : "#RRGGBB",
                                    .padding = {6, 3}, .maxLength = p.alpha ? 9U : 7U,
                                    .accepts = textFilters::hexDigits});
