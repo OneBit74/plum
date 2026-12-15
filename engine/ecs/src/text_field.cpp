@@ -7,6 +7,7 @@
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/theme.hpp"
 
 namespace engine {
 namespace {
@@ -382,6 +383,14 @@ void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard) {
         // created on the real world.
         const flecs::world realWorld = it.world().get_world();
         const flecs::entity entity = realWorld.entity(it.entity(row).id());
+        // A field without a box of its own gets the theme's field background (set through
+        // the observer's stage, like any change made inside an observer).
+        if (const flecs::entity staged = it.entity(row); !staged.has<BoxVisual>()) {
+          Themed themed = staged.has<Themed>() ? staged.get<Themed>() : Themed{};
+          themed.box = themed.box.value_or(ThemeColor::Field);
+          themed.radius = themed.radius.value_or(ThemeRadius::Control);
+          staged.set<BoxVisual>({}).set<Themed>(themed);
+        }
         entity.observe<KeyInput>([entity](KeyInput& input) {
           if (TextField* field = entity.try_get_mut<TextField>()) {
             input.handled = onKey(entity, *field, input.event) || input.handled;

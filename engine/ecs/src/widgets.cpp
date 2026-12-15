@@ -670,8 +670,6 @@ void setUpColorPicker(flecs::entity picker) {
                      .set<Themed>({.border = ThemeColor::Border, .radius = ThemeRadius::Control});
   state.hex = part(row, order)
                   .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-                  .set<BoxVisual>({})
-                  .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control})
                   .set<TextField>({.size = 14.0F, .placeholder = p.alpha ? "#RRGGBBAA" : "#RRGGBB",
                                    .padding = {6, 3}, .maxLength = p.alpha ? 9U : 7U,
                                    .accepts = textFilters::hexDigits});

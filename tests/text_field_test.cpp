@@ -106,6 +106,22 @@ class TextFieldTest : public ::testing::Test {
   int submits{0};
 };
 
+TEST_F(TextFieldTest, GetsAThemedBackgroundUnlessItHasABox) {
+  // The fixture's field has no box: it got the theme's field background.
+  ASSERT_TRUE(field.has<engine::BoxVisual>());
+  EXPECT_EQ(field.get<engine::Themed>().box, engine::ThemeColor::Field);
+  EXPECT_EQ(field.get<engine::Themed>().radius, engine::ThemeRadius::Control);
+  // A box (and theme roles) of its own are kept.
+  const flecs::entity own = world.entity()
+                                .child_of(root)
+                                .set<engine::BoxVisual>({.color = {1, 0, 0, 1}})
+                                .set<engine::Themed>({.text = engine::ThemeColor::Accent})
+                                .set<TextField>({});
+  EXPECT_EQ(own.get<engine::BoxVisual>().color, glm::vec4(1, 0, 0, 1));
+  EXPECT_FALSE(own.get<engine::Themed>().box.has_value());
+  EXPECT_EQ(own.get<engine::Themed>().text, engine::ThemeColor::Accent);
+}
+
 TEST_F(TextFieldTest, IsFocusableAndTakesTypedText) {
   EXPECT_TRUE(field.has<engine::Focusable>());
   EXPECT_TRUE(field.has<engine::AcceptsText>());
@@ -347,9 +363,17 @@ TEST_F(TextFieldTest, TypingIntoAFullGrowingFieldKeepsItsSizeAndScrollStable) {
 }
 
 TEST_F(TextFieldTest, DrawsClippedTextSelectionAndCaret) {
+  // Boxes besides the field's own (theme) background: selection, caret, focus ring.
   std::vector<engine::Box> boxes;
   std::vector<engine::Text> texts;
-  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { boxes.push_back(b); });
+  int backgrounds = 0;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) {
+    if (b.color == engine::themeOf(world)[engine::ThemeColor::Field]) {
+      ++backgrounds;
+    } else {
+      boxes.push_back(b);
+    }
+  });
   ON_CALL(renderer, drawText(_)).WillByDefault([&](const engine::Text& t) { texts.push_back(t); });
 
   frame();
@@ -357,6 +381,7 @@ TEST_F(TextFieldTest, DrawsClippedTextSelectionAndCaret) {
   ASSERT_EQ(texts.size(), 1U);
   EXPECT_EQ(texts[0].utf8, "name");  // placeholder while empty
   EXPECT_TRUE(boxes.empty());        // no caret without focus
+  EXPECT_EQ(backgrounds, 1);         // the field's own background
 
   frame({key(Key::Tab)});
   type(U"abc");

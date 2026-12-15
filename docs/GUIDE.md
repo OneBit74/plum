@@ -503,8 +503,8 @@ Widget parts are rounded by radius role: the dropdown control and its rows `Cont
 popup `Window`, slider tracks and knobs `Round`, the color picker's field, swatch and hex
 field `Control` and its markers `Round`. A part whose `BoxVisual` already has radii keeps
 them. The resize grip rounds only its bottom-right corner, like its target's, so it does
-not poke out of a rounded window. Text fields have no box of their own: give the
-`BoxVisual` you add a `Themed{.radius = ThemeRadius::Control}`.
+not poke out of a rounded window. A text field without a box of its own gets one in the
+`Field` color with `Control` corners.
 
 ### Layout
 
@@ -704,7 +704,9 @@ Which editing shortcuts widgets use (see [Text fields](#text-fields)).
 **data** · `ecs/text_field.hpp`
 
 An editable text, single- or multi-line. Adds `Interactive`, `Focusable` and
-`AcceptsText`. Must be laid out (`LayoutItem`); give it a `BoxVisual` for a background.
+`AcceptsText`. Must be laid out (a child of a `LayoutContainer`). Without a `BoxVisual`
+of its own it gets the theme's background: `BoxVisual` + `Themed{.box = Field, .radius =
+Control}`; give it a `BoxVisual` for another one.
 Fit size: the placeholder's width (multi-line: at most 12 em, and the placeholder wraps)
 by `rows` lines, never the typed text. Read the text with `get<TextField>().text()`; set it
 with `ensure<TextField>().editor.setText(...)`.

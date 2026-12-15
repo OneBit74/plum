@@ -20,7 +20,8 @@
 namespace engine {
 
 /// An editable text field, single-line (default) or multi-line. The entity must be laid out
-/// (LayoutItem) so it has a LayoutRect; give it a BoxVisual for a background. Its fit size
+/// so it has a LayoutRect. Without a BoxVisual of its own it gets one in the theme's Field
+/// color with Control corners (Themed); give it a BoxVisual for another background. Its fit size
 /// comes from the placeholder width (multi-line: at most 12 em; the placeholder wraps) and
 /// `rows` lines (plus padding), never from the typed text, which scrolls inside instead. Adding the component also adds Interactive,
 /// Focusable and AcceptsText.
