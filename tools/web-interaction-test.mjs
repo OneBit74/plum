@@ -134,14 +134,15 @@ await send('Page.navigate', { url });
 const anchors = {};
 await step('the sandbox starts and reports its controls', async () => {
   await expectLine(/renderer: bgfx backend/, 'bgfx start', 60000);
-  for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown', 'AccentPicker']) {
+  for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown', 'AccentPicker',
+                      'SoundCheckbox', 'VsyncToggle']) {
     const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`, 30000);
     anchors[name] = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
   }
 });
 
 if (results.every((r) => r.startsWith('PASS'))) {
-  const { OK, panelHeader, NameField, row1, row3, QualityDropdown, AccentPicker } = anchors;
+  const { OK, panelHeader, NameField, row1, row3, QualityDropdown, AccentPicker, SoundCheckbox, VsyncToggle } = anchors;
   await step('a click clicks', async () => {
     await click(OK.x, OK.y);
     await expectLine(/sandbox: OK clicked 1x/, 'click');
@@ -173,6 +174,14 @@ if (results.every((r) => r.startsWith('PASS'))) {
   await step('dropping a row on another reorders the list', async () => {
     await drag([row1.x, row1.y], [row3.x, row3.y + (row3.h * 0.25)]);
     await expectLine(/sandbox: rows Row 2,Row 3,Row 1,Row 4/, 'reorder');
+  });
+  await step('a checkbox and a toggle switch flip by click and by Space', async () => {
+    await click(SoundCheckbox.x, SoundCheckbox.y);
+    await expectLine(/sandbox: sound off/, 'checkbox');
+    await click(VsyncToggle.x, VsyncToggle.y);  // also focuses it
+    await expectLine(/sandbox: vsync on/, 'toggle click');
+    await key(' ', 'Space', 32, ' ');
+    await expectLine(/sandbox: vsync off/, 'toggle Space');
   });
   await step('dragging the header moves the panel by the same distance', async () => {
     await drag([panelHeader.x, panelHeader.y], [panelHeader.x - 300, panelHeader.y - 150]);

@@ -490,6 +490,22 @@ flecs::entity buildAccentPicker(flecs::entity root) {
   return window;
 }
 
+// Choices: a checkbox, a toggle switch and a radio group (the engine widgets). Each change is
+// reported, for tools/web-interaction-test.mjs.
+flecs::entity buildSettings(flecs::entity root) {
+  const flecs::entity window = makeWindow(root, {.position = {20.0F, 130.0F}, .layer = 3, .title = "Settings"});
+  child(window).set<Checkbox>({.checked = true, .label = "Sound"}).set<Anchor>({"SoundCheckbox"})
+      .observe<Toggled>([](Toggled& t) { report("sound %s", t.on ? "on" : "off"); });
+  child(window).set<ToggleSwitch>({.label = "Vsync"}).set<Anchor>({"VsyncToggle"})
+      .observe<Toggled>([](Toggled& t) { report("vsync %s", t.on ? "on" : "off"); });
+  child(window)
+      .set<RadioGroup>({.options = {"Low", "Mid", "High"}, .selected = 1, .direction = LayoutDirection::Row})
+      .observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
+        report("detail %s", self.get<RadioGroup>().options[static_cast<std::size_t>(changed.index)].c_str());
+      });
+  return remembered(window);
+}
+
 // ENGINE_DEBUG_ATLAS=1: shows atlas page 0 at 1/4 scale on a checkerboard (so transparent
 // space and the 8 px gutters around each image are visible), above everything else.
 void buildAtlasDebug(flecs::entity parent) {
@@ -564,6 +580,7 @@ int main() {
     child(panel).set<DrawOrder>({.z = 1.0F}).set<ResizeHandle>({.max = {640.0F, 0.0F}});
     const flecs::entity scrollList = buildScrollList(root);
     const flecs::entity accentPicker = buildAccentPicker(root);
+    const flecs::entity settings = buildSettings(root);
     // A global shortcut: keys nobody focused handled reach the root. F5 puts the dragged
     // panel, card and list back where they started (their Home).
     root.observe<KeyInput>([](flecs::entity self, KeyInput& input) {
@@ -585,6 +602,7 @@ int main() {
       updateLayout(panel, glm::vec2{0.0F}, target);
       updateLayout(scrollList, glm::vec2{0.0F}, target);
       updateLayout(accentPicker, glm::vec2{0.0F}, target);
+      updateLayout(settings, glm::vec2{0.0F}, target);
       updateWidgets(world, target);  // slider knobs, resize handle, reorderable rows
       updateWorldTransforms(root);
       interaction.update(root, pointer);

@@ -510,6 +510,113 @@ TEST_F(WidgetsTest, MakeWindowIsAWindowWithTitleBorderAndDrag) {
   EXPECT_FALSE(plain.has<engine::BorderVisual>());
 }
 
+// --- Choices: checkbox, toggle switch, radio group ---
+
+TEST_F(WidgetsTest, CheckboxTogglesByClickAndKeyAndFollowsCode) {
+  const flecs::entity box = world.entity().child_of(root).set<engine::Checkbox>({.label = "Sound"});
+  std::vector<bool> toggled;
+  box.observe<engine::Toggled>([&](engine::Toggled& t) { toggled.push_back(t.on); });
+  frame();
+  frame();  // parts are laid out from the next frame
+  std::vector<flecs::entity> children;
+  box.children([&](flecs::entity c) {
+    if (engine::isLayoutItem(c)) {  // not the observers flecs keeps as children
+      children.push_back(c);
+    }
+  });
+  ASSERT_GE(children.size(), 2U);
+  const flecs::entity indicator = children[0];
+  const flecs::entity label = children[1];
+  EXPECT_EQ(label.get<engine::TextVisual>().text, "Sound");
+  flecs::entity mark;
+  indicator.children([&](flecs::entity c) { mark = c.has<engine::TextVisual>() ? c : mark; });
+  ASSERT_TRUE(mark.is_valid());
+  EXPECT_TRUE(mark.has<engine::Hidden>());
+  EXPECT_EQ(indicator.get<engine::Themed>().box, engine::ThemeColor::Field);
+
+  press(worldCenter(box));
+  release(worldCenter(box));
+  frame();
+  EXPECT_TRUE(box.get<engine::Checkbox>().checked);
+  EXPECT_FALSE(mark.has<engine::Hidden>());
+  EXPECT_EQ(indicator.get<engine::Themed>().box, engine::ThemeColor::Accent);
+  // Keyboard: focused, Space toggles back.
+  focus.focus(box);
+  frame({}, {engine::KeyEvent{engine::Key::Space, engine::KeyAction::Press, {}}});
+  frame();
+  EXPECT_FALSE(box.get<engine::Checkbox>().checked);
+  EXPECT_EQ(toggled, (std::vector<bool>{true, false}));
+  // From code: no event, the parts follow.
+  box.ensure<engine::Checkbox>() = {.checked = true, .label = "Music"};
+  frame();
+  EXPECT_FALSE(mark.has<engine::Hidden>());
+  EXPECT_EQ(label.get<engine::TextVisual>().text, "Music");
+  EXPECT_EQ(toggled.size(), 2U);
+}
+
+TEST_F(WidgetsTest, ToggleSwitchMovesItsKnob) {
+  const flecs::entity toggle = world.entity().child_of(root).set<engine::ToggleSwitch>({.label = "Wi-Fi"});
+  bool last = false;
+  toggle.observe<engine::Toggled>([&](engine::Toggled& t) { last = t.on; });
+  frame();
+  frame();
+  flecs::entity track;
+  toggle.children([&](flecs::entity c) { track = !track.is_valid() && engine::isLayoutItem(c) ? c : track; });
+  flecs::entity knob;
+  track.children([&](flecs::entity c) { knob = c.has<BoxVisual>() ? c : knob; });
+  ASSERT_TRUE(knob.has<engine::Floating>());
+  EXPECT_EQ(knob.get<Transform2D>().position.x, 2.0F);
+  EXPECT_EQ(track.get<engine::Themed>().radius, engine::ThemeRadius::Round);
+  press(worldCenter(toggle));
+  release(worldCenter(toggle));
+  frame();
+  EXPECT_TRUE(last);
+  const float width = track.get<engine::LayoutRect>().size.x;
+  EXPECT_EQ(knob.get<Transform2D>().position.x, width - knob.get<BoxVisual>().size.x - 2.0F);
+  EXPECT_EQ(track.get<engine::Themed>().box, engine::ThemeColor::Accent);
+}
+
+TEST_F(WidgetsTest, RadioGroupChoosesOneAndRebuildsWithItsOptions) {
+  const flecs::entity group =
+      world.entity().child_of(root).set<engine::RadioGroup>({.options = {"Low", "High"}, .selected = 0});
+  std::vector<int> chosen;
+  group.observe<engine::SelectionChanged>([&](engine::SelectionChanged& c) { chosen.push_back(c.index); });
+  frame();
+  frame();
+  auto rows = [&] {
+    std::vector<flecs::entity> found;
+    group.children([&](flecs::entity c) {
+      if (c.has<engine::RadioOption>()) {
+        found.push_back(c);
+      }
+    });
+    return found;
+  };
+  auto dotShown = [](flecs::entity row) {
+    flecs::entity circle;
+    row.children([&](flecs::entity c) { circle = !circle.is_valid() && c.has<BoxVisual>() ? c : circle; });
+    flecs::entity dot;
+    circle.children([&](flecs::entity c) { dot = c.has<BoxVisual>() ? c : dot; });
+    return !dot.has<engine::Hidden>();
+  };
+  ASSERT_EQ(rows().size(), 2U);
+  EXPECT_TRUE(dotShown(rows()[0]));
+  EXPECT_FALSE(dotShown(rows()[1]));
+  EXPECT_TRUE(rows()[1].has<engine::Focusable>());
+  press(worldCenter(rows()[1]));
+  release(worldCenter(rows()[1]));
+  frame();
+  EXPECT_EQ(chosen, (std::vector<int>{1}));
+  EXPECT_EQ(group.get<engine::RadioGroup>().selected, 1);
+  EXPECT_FALSE(dotShown(rows()[0]));
+  EXPECT_TRUE(dotShown(rows()[1]));
+  // New options rebuild the rows.
+  group.ensure<engine::RadioGroup>().options = {"A", "B", "C"};
+  frame();
+  ASSERT_EQ(rows().size(), 3U);
+  EXPECT_TRUE(dotShown(rows()[1]));  // still the second
+}
+
 // --- Slider ---
 
 TEST_F(WidgetsTest, SliderKnobFollowsTheValueAndDraggingOrClickingChangesIt) {

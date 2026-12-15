@@ -99,7 +99,7 @@ struct Dropdown {
   std::string search{};     // type-to-search letters so far
   double lastTyped{-1.0};   // seconds (steady clock) of the last letter
 };
-/// Emitted on a Dropdown when the user chose another option.
+/// Emitted on a Dropdown or a RadioGroup when the user chose another option.
 struct SelectionChanged {
   int index{-1};
 };
@@ -139,6 +139,48 @@ struct ColorChanged {
 [[nodiscard]] std::string colorToHex(glm::vec4 color, bool withAlpha);
 /// Parses "#RGB", "#RRGGBB" or "#RRGGBBAA" (the # is optional); nullopt otherwise.
 [[nodiscard]] std::optional<glm::vec4> colorFromHex(std::string_view text);
+
+// --- Choices: checkbox, toggle switch, radio group ---
+
+/// Emitted on a Checkbox or ToggleSwitch when the user changed it.
+struct Toggled {
+  bool on{};
+};
+
+/// A checkbox with a label. The entity is the control (a row: a box with a check mark, then
+/// the label); it is Interactive and Focusable: a click, Enter or Space toggles it and emits
+/// Toggled. Set `checked` to change it from code. Colors and corners come from the theme
+/// (Field box with a Border outline; Accent with a white mark when checked).
+struct Checkbox {
+  bool checked{false};
+  std::string label{};
+  float size{0.0F};  // text size, pixels per em; 0: the theme's textSize
+};
+
+/// An on/off switch with a label: a pill-shaped track (theme Border off, Accent on) with a
+/// round knob, then the label. Works like Checkbox (Toggled; set `on` from code).
+struct ToggleSwitch {
+  bool on{false};
+  std::string label{};
+  float size{0.0F};  // text size, pixels per em; 0: the theme's textSize
+};
+
+/// One choice out of `options`: a row per option (a round mark, then its text), laid out
+/// along `direction` (unless the entity has its own LayoutContainer). Each row is
+/// Interactive and Focusable (Tab through them; a click, Enter or Space chooses) and has
+/// RadioOption{index}; choosing emits SelectionChanged{index} on the group. Set `selected`
+/// to change it from code; changing `options` rebuilds the rows.
+struct RadioGroup {
+  std::vector<std::string> options{};
+  int selected{-1};  // index into options; -1: none
+  LayoutDirection direction{LayoutDirection::Column};
+  float size{0.0F};  // text size, pixels per em; 0: the theme's textSize
+};
+
+/// On each row of a RadioGroup.
+struct RadioOption {
+  int index{};
+};
 
 // --- Building blocks: functions that create configured entities ---
 

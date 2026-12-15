@@ -996,6 +996,53 @@ frame.
 **State:** `hsv`, `shown` and the part entities. Helpers: `hsvToRgb`, `rgbToHsv`,
 `colorToHex`, `colorFromHex`.
 
+#### `Checkbox`
+
+**data** · `ecs/widgets.hpp`
+
+A checkbox with a label. The entity is the control: a row with a box (theme `Field` with a
+`Border` outline; `Accent` with a white check mark when checked), then the label. It is
+`Interactive` and `Focusable`: a click, Enter or Space toggles it and emits
+`Toggled{on}`. Its parts follow the component every frame, so setting `checked` or `label`
+from code shows (without an event).
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `checked` | `bool` | `false` | The state. Set it to change it from code. |
+| `label` | `std::string` | empty | The text after the box. |
+| `size` | `float` | `0` | Text size, pixels per em; the box is 1.1 em. 0: the theme's `textSize`. |
+
+#### `ToggleSwitch`
+
+**data** · `ecs/widgets.hpp`
+
+An on/off switch with a label: a pill-shaped track (theme `Border` off, `Accent` on) with a
+round knob that sits left (off) or right (on), then the label. Works like `Checkbox`:
+`Toggled{on}`, keyboard activation, state from code.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `on` | `bool` | `false` | The state. Set it to change it from code. |
+| `label` | `std::string` | empty | The text after the switch. |
+| `size` | `float` | `0` | Text size, pixels per em; the track is 1.3 em high. 0: the theme's `textSize`. |
+
+#### `RadioGroup`
+
+**data** · `ecs/widgets.hpp`
+
+One choice out of several: a row per option (a round mark, `Accent` dot when chosen, then
+its text), laid out along `direction` unless the entity has its own `LayoutContainer`. Each
+row is `Interactive` and `Focusable` with `RadioOption{index}`: Tab through the rows, a
+click, Enter or Space chooses, and the group emits `SelectionChanged{index}`. Arrow keys
+do not move the choice yet.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `options` | `std::vector<std::string>` | empty | The choices; changing them rebuilds the rows. |
+| `selected` | `int` | `-1` | Index into `options`; -1: none. Set it to change it from code. |
+| `direction` | `LayoutDirection` | `Column` | `Column` (one below the other) or `Row`. |
+| `size` | `float` | `0` | Text size, pixels per em. 0: the theme's `textSize`. |
+
 #### `ReorderableChildren`
 
 **data** · `ecs/widgets.hpp`
@@ -1028,6 +1075,8 @@ flecs events are emitted on one entity; subscribe on that entity with
 | `TextInput{codepoint, handled}` | `FocusManager` | A typed character (keyboard layout applied), routed like `KeyInput`. |
 | `TextChanged` | text field | After every edit. |
 | `TextSubmitted` | text field | Enter (single-line) or Ctrl+Enter (Mac: Cmd+Enter) (multi-line). |
+| `Toggled{on}` | `Checkbox`, `ToggleSwitch` | The user toggled it (click, Enter, Space). |
+| `SelectionChanged{index}` | `Dropdown`, `RadioGroup` | The user chose another option. |
 
 Events reach only observers registered *on that entity* (`entity.observe`); world-level
 `world.observer<T>().event<E>()` observers do not see them.
