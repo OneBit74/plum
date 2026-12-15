@@ -1,6 +1,9 @@
 #pragma once
 
+#include <cstdint>
+#include <functional>
 #include <memory>
+#include <vector>
 
 #include "engine/platform/window.hpp"
 #include "engine/render/box.hpp"
@@ -10,6 +13,14 @@
 #include "engine/text/slug_font_data.hpp"
 
 namespace engine {
+
+/// A captured frame: RGBA8 in physical pixels, rows from top to bottom (what the window
+/// showed: opaque, colors premultiplied over the clear color).
+struct Screenshot {
+  std::uint32_t width{0};
+  std::uint32_t height{0};
+  std::vector<std::uint8_t> rgba;
+};
 
 /// Counters from the last finished frame.
 struct RenderStats {
@@ -55,6 +66,11 @@ class IRenderer {
   virtual void endFrame() = 0;
 
   [[nodiscard]] virtual RenderStats stats() const = 0;
+
+  /// Captures the frame that ends with the next endFrame(); `done` runs with its pixels during
+  /// a later endFrame(), when the GPU has delivered them (for documentation images, tests).
+  /// A device loss drops the request.
+  virtual void requestScreenshot(std::function<void(const Screenshot&)> done) = 0;
 
   /// Debugging aid: draws a whole atlas page (see RenderStats::imagePages) as a square of
   /// `size` pixels with its top-left corner at `topLeft`. Does nothing for unknown pages.

@@ -5,3 +5,4 @@ result-*
 engine.tar.gz
 .git.sha256-bak/
 *.zip
+.DS_Store

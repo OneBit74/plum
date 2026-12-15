@@ -10,6 +10,9 @@
 #include <vector>
 
 #include <bgfx/bgfx.h>
+#include <cstdarg>
+#include <cstring>
+#include <functional>
 #include <glm/gtc/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
 
@@ -25,6 +28,45 @@
 
 namespace engine {
 namespace {
+
+// bgfx's callbacks: screenshots go to the renderer's pending requests; fatal errors behave
+// like bgfx's default (report, then abort unless it is a debug check).
+class Callbacks final : public bgfx::CallbackI {
+ public:
+  std::vector<std::function<void(const Screenshot&)>> waiting;  // requested, frame not done yet
+
+  void fatal(const char* filePath, std::uint16_t line, bgfx::Fatal::Enum code, const char* message) override {
+    std::fprintf(stderr, "bgfx fatal %d at %s:%u: %s\n", static_cast<int>(code), filePath, line, message);
+    if (code != bgfx::Fatal::DebugCheck) {
+      std::abort();
+    }
+  }
+  void traceVargs(const char* /*filePath*/, std::uint16_t /*line*/, const char* /*format*/,
+                  std::va_list /*args*/) override {}
+
+  void screenShot(const char* /*filePath*/, std::uint32_t width, std::uint32_t height, std::uint32_t pitch,
+                  bgfx::TextureFormat::Enum format, const void* data, std::uint32_t /*size*/, bool yflip) override {
+    if (waiting.empty()) {
+      return;
+    }
+    Screenshot shot{.width = width, .height = height, .rgba = std::vector<std::uint8_t>(std::size_t{width} * height * 4)};
+    const auto* source = static_cast<const std::uint8_t*>(data);
+    const bool bgra = format == bgfx::TextureFormat::BGRA8;
+    for (std::uint32_t y = 0; y < height; ++y) {
+      const std::uint8_t* row = source + (std::size_t{yflip ? height - 1 - y : y} * pitch);
+      std::uint8_t* out = &shot.rgba[std::size_t{y} * width * 4];
+      for (std::uint32_t x = 0; x < width; ++x) {
+        out[(x * 4) + 0] = row[(x * 4) + (bgra ? 2 : 0)];
+        out[(x * 4) + 1] = row[(x * 4) + 1];
+        out[(x * 4) + 2] = row[(x * 4) + (bgra ? 0 : 2)];
+        out[(x * 4) + 3] = 255;  // the window is opaque
+      }
+    }
+    const auto done = std::move(waiting.front());
+    waiting.erase(waiting.begin());
+    done(shot);
+  }
+};
 
 // View 0 only clears; layer N draws into view kFirstLayerView + N.
 constexpr bgfx::ViewId kClearView = 0;
@@ -88,6 +130,7 @@ class BgfxRenderer final : public IRenderer {
     const NativeWindowHandle handle = window->nativeHandle();
 
     bgfx::Init init;
+    init.callback = &callbacks_;
     init.type = rendererFromEnvironment();
     init.reset = kResetFlags;
     init.swapChain.nwh = handle.window;
@@ -289,6 +332,11 @@ class BgfxRenderer final : public IRenderer {
     const std::uint32_t fontUploads = uploadChangedFonts();
     submitDrawList();
     stats_.fontUploadBytes = fontUploads;
+    for (auto& request : screenshotRequests_) {
+      bgfx::requestScreenShot(BGFX_INVALID_HANDLE, "screenshot");  // the back buffer of this frame
+      callbacks_.waiting.push_back(std::move(request));
+    }
+    screenshotRequests_.clear();
     bgfx::frame();
     for (const FontTextures& textures : pendingFontReleases_) {
       QuadPipelines::destroy(textures);
@@ -306,6 +354,10 @@ class BgfxRenderer final : public IRenderer {
     return glm::vec2{static_cast<float>(size_.width), static_cast<float>(size_.height)} / contentScale_;
   }
 
+  void requestScreenshot(std::function<void(const Screenshot&)> done) override {
+    screenshotRequests_.push_back(std::move(done));
+  }
+
   void debugDrawAtlasPage(std::uint32_t page, glm::vec2 topLeft, float size,
                           std::uint8_t layer) override {
     if (page >= atlasTextures_.size()) {
@@ -317,6 +369,9 @@ class BgfxRenderer final : public IRenderer {
   }
 
  private:
+  // Before everything bgfx uses: bgfx::shutdown() (in the destructor) still calls it.
+  Callbacks callbacks_;
+  std::vector<std::function<void(const Screenshot&)>> screenshotRequests_;  // for this frame
   // Fonts that grew this frame upload their new rows; a font that outgrew its textures
   // gets bigger ones, and the old ones are released after the frame (bgfx may still
   // reference them for queued work).

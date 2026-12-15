@@ -5,7 +5,9 @@ components (flecs) and what each of them does. For the project's history, decisi
 roadmap see `HANDOFF.md`; for build details see `README.md`.
 
 The code examples in the "Recipes" section are compiled and run by
-`tests/docs_examples_test.cpp`, so they match the current API.
+`tests/docs_examples_test.cpp`, so they match the current API. The examples with pictures
+come from `docs/examples/guide_examples.cpp`: the pictures are rendered from exactly the
+code shown next to them (see [Keeping this guide current](#keeping-this-guide-current)).
 
 ## Contents
 
@@ -128,7 +130,8 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 | `IFontCache` | `getFontCacheComponent()` | `IRenderer`, `AssetConfig` |
 | `Application` | (injected constructor) | `IWindow`, `IRenderer` |
 
-`WindowConfig{title, width, height}` and `AssetConfig{root}` are plain structs you provide.
+`WindowConfig{title, width, height, visible}` and `AssetConfig{root}` are plain structs you
+provide (`visible = false` opens a hidden window, for rendering without showing anything).
 
 ## Setting up an application
 
@@ -316,6 +319,32 @@ gives layer, stack and z, for overlays you draw yourself.
 One entity may have a shadow, a box, a gradient, a border, an image, an atlas page and text
 at once; they draw in that order. Entities with a `LayoutRect` draw their box, gradient, border and image
 filling that rect from their origin (their own `size` and `pivot` are then ignored).
+
+<!-- guide-example: shapes -->
+```cpp
+// A layout root of its own: its LayoutItem (fit) sizes it to its content.
+const flecs::entity row = root.world().entity().child_of(root)
+    .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row, .gap = 16})
+    .set<engine::LayoutItem>({});
+const auto shape = [&] {
+  return root.world().entity().child_of(row).set<engine::LayoutItem>(
+      {engine::SizeRule::fixed(90), engine::SizeRule::fixed(60)});
+};
+const glm::vec4 blue{0.36F, 0.42F, 0.95F, 1.0F};
+shape().set<engine::BoxVisual>({.color = blue, .cornerRadii = glm::vec4{12}});               // rounded
+shape().set<engine::BoxVisual>({.color = blue, .cornerRadii = {24, 0, 24, 0}});              // two corners
+shape().set<engine::BorderVisual>({.width = 3, .color = blue, .cornerRadii = glm::vec4{8}}); // outline
+shape().set<engine::GradientVisual>({.from = blue, .to = {0.9F, 0.4F, 0.6F, 1.0F},
+                                     .cornerRadii = glm::vec4{8}});                         // gradient
+shape().set<engine::BoxVisual>({.color = blue, .cornerRadii = glm::vec4{30}});               // pill
+shape()
+    .set<engine::BoxVisual>({.color = {0.95F, 0.95F, 0.97F, 1.0F}, .cornerRadii = glm::vec4{10}})
+    .set<engine::ShadowVisual>({.offset = {0, 6}, .blur = 18,
+                                .color = glm::vec4{0, 0, 0, 0.8F}});                         // shadow
+```
+
+<img src="images/shapes.png" width="684" alt="Rounded, outlined, gradient, pill and shadowed boxes">
+<!-- /guide-example -->
 
 #### `BoxVisual`
 
@@ -516,6 +545,19 @@ Engine parts use the theme unless given colors: text fields (`Text`, `TextDim`,
 `Selection`), scrollbars (`Scrollbar`), the focus ring (`Focus`), and the widgets (dropdown:
 `Raised`, `Surface`, `Accent`, `Text`; slider: `Field`, `Accent`; resize handle: `Border`).
 Their color fields are `optional`: set one to override the theme for that part.
+
+<!-- guide-example: light-theme -->
+```cpp
+root.world().set<engine::Theme>(engine::Theme::light());
+const flecs::entity window =
+    engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 8, .title = "Light theme"});
+root.world().entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Search"});
+root.world().entity().child_of(window).set<engine::ToggleSwitch>({.on = true, .label = "Notifications"});
+engine::makeButton(window, "Apply", {.role = engine::ThemeColor::Accent});
+```
+
+<img src="images/light-theme.png" width="324" alt="Controls in the light theme">
+<!-- /guide-example -->
 
 Widget parts are rounded by radius role: the dropdown control and its rows `Control`, its
 popup `Window`, slider tracks and knobs `Round`, the color picker's field, swatch and hex
@@ -754,6 +796,24 @@ with `ensure<TextField>().editor.setText(...)`.
 fields after it (`lines`, `scroll`, `scrollRange`, ...) are internal.
 `textFieldScrollbarThumb` / `textFieldCanScroll` expose a multi-line field's scrollbar.
 
+<!-- guide-example: form -->
+```cpp
+const flecs::entity window =
+    engine::makeWindow(root, {.width = engine::SizeRule::fixed(300), .gap = 8, .title = "Profile"});
+const flecs::entity name = root.world().entity().child_of(window).set<engine::TextField>(
+    {.size = 15, .placeholder = "Name"});
+name.ensure<engine::TextField>().editor.setText("Ada Lovelace");
+root.world().entity().child_of(window).set<engine::TextField>(
+    {.size = 15, .placeholder = "Password", .password = true});
+root.world().entity().child_of(window).set<engine::TextField>(
+    {.size = 15, .placeholder = "About you (several lines)", .multiline = true, .rows = 3});
+root.world().entity().child_of(window).set<engine::Checkbox>({.checked = true, .label = "Remember me"});
+engine::makeButton(window, "Sign in", {.role = engine::ThemeColor::Accent});
+```
+
+<img src="images/form.png" width="364" alt="A form with text fields, a checkbox and a button">
+<!-- /guide-example -->
+
 #### Behavior
 
 Undo: Ctrl+Z (Mac: Cmd+Z); typing a word or a run of Backspaces is one step. Redo: Ctrl+Y
@@ -848,6 +908,26 @@ With `seconds` (a monotonic clock) wheel, keys, paging and scroll-into-view ease
 their target; without it they jump. `visibleClip(entity)` gives the clip the scene applies
 to an entity, for overlays you draw yourself.
 
+<!-- guide-example: scroll-list -->
+```cpp
+const flecs::entity window =
+    engine::makeWindow(root, {.width = engine::SizeRule::fixed(200), .title = "Files"});
+const flecs::entity list =
+    root.world().entity().child_of(window)
+        .set<engine::LayoutContainer>({.gap = 2, .align = engine::LayoutAlign::Stretch})
+        .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(140)})
+        .set<engine::ScrollContainer>({})
+        .set<engine::ReorderableChildren>({});  // rows reorder by drag and drop
+for (int i = 1; i <= 20; ++i) {
+  engine::makeButton(list, "file-" + std::to_string(i) + ".txt",
+                     {.role = i % 2 == 0 ? engine::ThemeColor::Raised : engine::ThemeColor::Surface,
+                      .textSize = 14, .padding = {8, 4, 8, 4}});
+}
+```
+
+<img src="images/scroll-list.png" width="264" alt="A scrolling list">
+<!-- /guide-example -->
+
 ### Animation
 
 `ecs/animation.hpp`. `registerAnimationComponents(world)` once,
@@ -911,6 +991,23 @@ Functions that create configured entities and return them, to set more on:
 | `draggable` | `bool` | `true` | Drag it by its title and padding (controls inside keep their presses). |
 | `border` | `bool` | `false` | A 1 px outline in the theme's `Border` color. |
 | `shadow` | `bool` | `true` | A `ShadowVisual` under the window. |
+
+<!-- guide-example: buttons -->
+```cpp
+const flecs::entity window = engine::makeWindow(root, {.title = "Buttons"});
+const flecs::entity row = root.world().entity().child_of(window).set<engine::LayoutContainer>(
+    {.direction = engine::LayoutDirection::Row, .gap = 8, .align = engine::LayoutAlign::Center});
+engine::makeButton(row, "Cancel");
+engine::makeButton(row, "Save", {.role = engine::ThemeColor::Accent});
+engine::makeButton(row, "Delete", {.role = engine::ThemeColor::Danger});
+// An icon-sized round button: no text, no padding, a fixed size.
+engine::makeButton(row, "", {.role = engine::ThemeColor::Danger, .padding = glm::vec4{0},
+                             .radius = engine::ThemeRadius::Round})
+    .set<engine::LayoutItem>({engine::SizeRule::fixed(22), engine::SizeRule::fixed(22)});
+```
+
+<img src="images/buttons.png" width="344" alt="Buttons in a window">
+<!-- /guide-example -->
 
 #### `Slider`
 
@@ -976,6 +1073,20 @@ other). The selected option has a check mark.
 **State:** `open`, `highlighted`, `popup`, `label`, `search`, `lastTyped`. The popup
 window carries `DropdownPopup{owner}` (the dropdown) and each row `DropdownOption{index}`.
 
+<!-- guide-example: slider-dropdown -->
+```cpp
+const flecs::entity window =
+    engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 10, .title = "Audio"});
+root.world().entity().child_of(window)
+    .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(6)})
+    .set<engine::Slider>({.value = 70, .min = 0, .max = 100});
+root.world().entity().child_of(window).set<engine::Dropdown>(
+    {.options = {"Speakers", "Headphones", "HDMI"}, .selected = 1, .open = true});
+```
+
+<img src="images/slider-dropdown.png" width="324" alt="A slider and an open dropdown">
+<!-- /guide-example -->
+
 #### `ColorPicker`
 
 **data** · `ecs/widgets.hpp`
@@ -995,6 +1106,15 @@ frame.
 
 **State:** `hsv`, `shown` and the part entities. Helpers: `hsvToRgb`, `rgbToHsv`,
 `colorToHex`, `colorFromHex`.
+
+<!-- guide-example: color-picker -->
+```cpp
+const flecs::entity window = engine::makeWindow(root, {.title = "Accent color"});
+root.world().entity().child_of(window).set<engine::ColorPicker>({.color = {0.36F, 0.42F, 0.95F, 1.0F}});
+```
+
+<img src="images/color-picker.png" width="244" alt="The color picker">
+<!-- /guide-example -->
 
 #### `Checkbox`
 
@@ -1042,6 +1162,21 @@ do not move the choice yet.
 | `selected` | `int` | `-1` | Index into `options`; -1: none. Set it to change it from code. |
 | `direction` | `LayoutDirection` | `Column` | `Column` (one below the other) or `Row`. |
 | `size` | `float` | `0` | Text size, pixels per em. 0: the theme's `textSize`. |
+
+<!-- guide-example: choices -->
+```cpp
+const flecs::entity window = engine::makeWindow(root, {.gap = 10, .title = "Settings"});
+const flecs::world world = root.world();
+world.entity().child_of(window).set<engine::Checkbox>({.checked = true, .label = "Sound"});
+world.entity().child_of(window).set<engine::Checkbox>({.label = "Music"});
+world.entity().child_of(window).set<engine::ToggleSwitch>({.on = true, .label = "Vsync"});
+world.entity().child_of(window).set<engine::ToggleSwitch>({.label = "Fullscreen"});
+world.entity().child_of(window).set<engine::RadioGroup>(
+    {.options = {"Low", "Medium", "High"}, .selected = 1, .direction = engine::LayoutDirection::Row});
+```
+
+<img src="images/choices.png" width="311" alt="Checkboxes, toggle switches and a radio group">
+<!-- /guide-example -->
 
 #### `ReorderableChildren`
 
@@ -1320,7 +1455,9 @@ the edges for shadows. `roundedBoxDistance` / `fitCornerRadii`
 (`render/box.hpp`) give the shape on the CPU, for hit tests.
 Each draw takes `layer`, `stack` (sorts between layer and z: everything with a lower stack
 draws first; the ECS uses it for stacking contexts), `z`, a `transform` (`glm::mat3`, see `affine2d.hpp`:
-`affine2D`, `rotationAround`) and an optional `clip` rectangle. `viewportSize()` is the
+`affine2D`, `rotationAround`) and an optional `clip` rectangle.
+`requestScreenshot(done)` captures the next frame; `done` gets its pixels (`Screenshot`:
+RGBA8, physical pixels, top row first) a frame or two later. `viewportSize()` is the
 drawable area in logical pixels. When a font gains glyphs,
 only its new texture rows are uploaded (`stats().fontUploadBytes`). `stats()` reports the last
 frame's draw calls, quads and atlas pages.
@@ -1422,6 +1559,21 @@ Paths are relative to `AssetConfig::root`.
 
 Every change to a public header, component, event, service or the frame loop updates this
 guide in the same commit, and the recipes stay compiled by `tests/docs_examples_test.cpp`.
+
+**Pictures.** Each `<!-- guide-example: name -->` block shows the code between
+`// guide:begin name` and `// guide:end` in `docs/examples/guide_examples.cpp` and its
+picture `docs/images/name.png`. After changing an example, or anything that changes how
+they look, run
+
+    ./build/debug/docs/examples/guide_images
+
+(it needs a GPU and a window system, like the sandbox; the window stays hidden): it renders
+every example, writes the pictures (cropped, compressed, at the screen's pixel density) and
+copies the code into the guide. `tests/guide_examples_test.cpp` fails when the guide's code
+and the examples differ, a picture is missing, or an example does not build and lay out.
+New example: a function in `guide_examples.cpp` with the markers, an entry in `examples()`,
+and an empty block where it belongs in the guide
+(`<!-- guide-example: name -->` + `<!-- /guide-example -->`).
 New or changed components keep the reference's format: a `####` heading with the name, a
 line with the kind and header, a short description, and a table with each field's type,
 default and meaning (engine-maintained fields under **State**).

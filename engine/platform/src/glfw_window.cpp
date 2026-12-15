@@ -73,6 +73,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
     // Window sizes are logical: on HiDPI monitors (and in browsers with
     // devicePixelRatio > 1) the window and framebuffer grow by the content scale.
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
+    glfwWindowHint(GLFW_VISIBLE, config->visible ? GLFW_TRUE : GLFW_FALSE);
     window_ = glfwCreateWindow(config->width, config->height, config->title.c_str(), nullptr,
                                nullptr);
     if (window_ == nullptr) {

@@ -13,6 +13,11 @@ recipes. The owner asked (2026-12-13) for it to be maintained in every future ta
   loop updates `docs/GUIDE.md` in the same commit.
 - The guide's recipes are compiled and run by `tests/docs_examples_test.cpp`; keep the two
   in step.
+- The guide's pictures come from `docs/examples/guide_examples.cpp`. After changing an
+  example or anything that changes how the examples look, run
+  `./build/debug/docs/examples/guide_images` (needs a GPU; the window stays hidden) and commit
+  the updated `docs/images/*.png` with the guide; `tests/guide_examples_test.cpp` checks that
+  the guide shows the examples' current code.
 
 ## Commits
 

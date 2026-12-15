@@ -8,6 +8,7 @@ add_executable(engine_tests
   drag_test.cpp
   draw_list_test.cpp
   ecs_smoke_test.cpp
+  guide_examples_test.cpp
   focus_test.cpp
   ${PROJECT_SOURCE_DIR}/engine/platform/src/glfw_keys.cpp
   font_assets_test.cpp
@@ -29,6 +30,11 @@ add_executable(engine_tests
 target_link_libraries(engine_tests PRIVATE engine_app engine_ecs engine_render_batching engine_text engine_assets GTest::gtest_main GTest::gmock)
 engine_target_defaults(engine_tests)
 target_compile_definitions(engine_tests PRIVATE ENGINE_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+# The guide's example pictures: their code and the guide must agree (guide_examples_test.cpp).
+target_link_libraries(engine_tests PRIVATE engine_guide_examples)
+target_compile_definitions(engine_tests PRIVATE
+  ENGINE_GUIDE_PATH="${PROJECT_SOURCE_DIR}/docs/GUIDE.md"
+  ENGINE_GUIDE_EXAMPLES_SOURCE="${PROJECT_SOURCE_DIR}/docs/examples/guide_examples.cpp")
 # The GLFW key mapping is tested directly; it only needs GLFW's constants.
 target_include_directories(engine_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/platform/src)
 target_link_libraries(engine_tests PRIVATE glfw)

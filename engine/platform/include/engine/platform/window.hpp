@@ -17,6 +17,7 @@ struct WindowConfig {
   std::string title{"Engine"};
   int width{1280};
   int height{720};
+  bool visible{true};  // false: a hidden window (rendering without showing anything)
 };
 
 struct FramebufferSize {

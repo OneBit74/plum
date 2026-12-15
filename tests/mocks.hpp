@@ -37,6 +37,7 @@ class MockRenderer : public IRenderer {
   MOCK_METHOD(void, endFrame, (), (override));
   MOCK_METHOD(RenderStats, stats, (), (const, override));
   MOCK_METHOD(void, debugDrawAtlasPage, (std::uint32_t, glm::vec2, float, std::uint8_t), (override));
+  MOCK_METHOD(void, requestScreenshot, (std::function<void(const Screenshot&)>), (override));
 };
 
 }  // namespace engine::testing_support

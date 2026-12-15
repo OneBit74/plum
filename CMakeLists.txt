@@ -29,6 +29,7 @@ include(EngineDependencies)
 enable_testing()
 
 add_subdirectory(engine)
+add_subdirectory(docs/examples)
 
 if(ENGINE_BUILD_SANDBOX)
   add_subdirectory(sandbox)
