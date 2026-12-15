@@ -107,15 +107,13 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
                                          .align = engine::LayoutAlign::Stretch})
           .set<engine::LayoutItem>({engine::SizeRule::fixed(300), engine::SizeRule::fit()})
           .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 1.0F}});
-  const flecs::entity row = world.entity().child_of(panel).set<engine::Transform2D>({})
-      .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row})
-      .set<engine::LayoutItem>({});
-  world.entity().child_of(row).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
+  const flecs::entity row = world.entity().child_of(panel)
+      .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row});
+  world.entity().child_of(row)
       .set<engine::TextVisual>({.text = "Volume"});
-  world.entity().child_of(row).set<engine::Transform2D>({})
+  world.entity().child_of(row)
       .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(1)});
-  const flecs::entity value = world.entity().child_of(row).set<engine::Transform2D>({})
-      .set<engine::LayoutItem>({}).set<engine::TextVisual>({.text = "80 %"});
+  const flecs::entity value = world.entity().child_of(row).set<engine::TextVisual>({.text = "80 %"});
 
   // "A button"
   const flecs::entity parent = panel;
@@ -138,7 +136,6 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   const flecs::entity name =
       world.entity()
           .child_of(panel)
-          .set<engine::Transform2D>({})
           .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fit()})
           .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
           .set<engine::TextField>({.size = 15.0F, .placeholder = "your name"});
@@ -151,19 +148,18 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   const flecs::entity list =
       world.entity()
           .child_of(panel)
-          .set<engine::Transform2D>({})
           .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column,
                                          .gap = 2, .align = engine::LayoutAlign::Stretch})
           .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(120)})
           .set<engine::ScrollContainer>({});
   for (int i = 0; i < 50; ++i) {
-    world.entity().child_of(list).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
+    world.entity().child_of(list)
         .set<engine::TextVisual>({.text = "Row " + std::to_string(i)});
   }
 
   // "Fonts in the scene"
-  world.entity().child_of(parent).set<engine::Transform2D>({}).set<engine::TextVisual>({.text = "Hi"});
-  const flecs::entity big = world.entity().child_of(parent).set<engine::Transform2D>({})
+  world.entity().child_of(parent).set<engine::TextVisual>({.text = "Hi"});
+  const flecs::entity big = world.entity().child_of(parent)
       .set<engine::TextVisual>({.fontPath = "fonts/Inter-Regular.otf", .text = "Hi", .size = 24});
   EXPECT_TRUE(big.get<engine::TextVisual>().font);
   EXPECT_NE(big.get<engine::TextVisual>().font, value.get<engine::TextVisual>().font);
@@ -198,7 +194,7 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
 
   // "Dragging: a movable panel and a slider"
   const flecs::entity header = row;
-  const flecs::entity track = world.entity().child_of(panel).set<engine::Transform2D>({})
+  const flecs::entity track = world.entity().child_of(panel)
       .set<engine::LayoutItem>({engine::SizeRule::fixed(200), engine::SizeRule::fixed(6)});
   header.set<engine::Draggable>({.target = panel});
   const flecs::entity knob =
@@ -229,10 +225,11 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   // "Drag and drop: a reorderable list" (rows of the scrolling list)
   std::vector<flecs::entity> listRows;
   list.children([&](flecs::entity e) {
-    if (e.has<engine::LayoutItem>()) {
+    if (engine::isLayoutItem(e)) {  // not the scrollbar tracks
       listRows.push_back(e);
     }
   });
+  ASSERT_GE(listRows.size(), 2U);
   for (const flecs::entity listRow : listRows) {
     listRow.set<engine::Draggable>({.dropKind = "row"}).set<engine::DropTarget>({.accepts = "row"});
     listRow.observe<engine::Drop>([listRow](engine::Drop& drop) {
@@ -259,10 +256,11 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   frame(panel, {}, {.position = lowerHalfOfSecond, .primaryDown = false, .inside = true});
   std::vector<flecs::entity> order;
   list.children([&](flecs::entity e) {
-    if (e.has<engine::LayoutItem>()) {
+    if (engine::isLayoutItem(e)) {
       order.push_back(e);
     }
   });
+  ASSERT_GE(order.size(), 2U);
   EXPECT_EQ(order[0], second);
   EXPECT_EQ(order[1], first);
 
@@ -270,17 +268,15 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   float lastValue = -1.0F;
   const flecs::entity volumeSlider = world.entity()
       .child_of(panel)
-      .set<engine::Transform2D>({})
       .set<engine::LayoutItem>({engine::SizeRule::fixed(160), engine::SizeRule::fixed(6)})
       .set<engine::Slider>({.value = 50, .min = 0, .max = 100, .step = 1});
   volumeSlider.observe<engine::ValueChanged>([&](engine::ValueChanged& changed) { lastValue = changed.value; });
   const flecs::entity handle =
-      world.entity().child_of(panel).set<engine::Transform2D>({}).set<engine::ResizeHandle>({});
-  const flecs::entity widgetList = world.entity().child_of(panel).set<engine::Transform2D>({})
-      .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column})
-      .set<engine::LayoutItem>({});
+      world.entity().child_of(panel).set<engine::ResizeHandle>({});
+  const flecs::entity widgetList = world.entity().child_of(panel)
+      .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column});
   for (int i = 0; i < 3; ++i) {
-    world.entity().child_of(widgetList).set<engine::Transform2D>({})
+    world.entity().child_of(widgetList)
         .set<engine::LayoutItem>({engine::SizeRule::fixed(50), engine::SizeRule::fixed(20)})
         .set<engine::BoxVisual>({});
   }
@@ -291,7 +287,7 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   EXPECT_EQ(knobs, 1);
   EXPECT_EQ(handle.get<engine::Transform2D>().position, panel.get<engine::LayoutRect>().size - 12.0F);
   widgetList.children([&](flecs::entity e) {
-    if (e.has<engine::LayoutItem>()) {
+    if (engine::isLayoutItem(e)) {
       EXPECT_TRUE(e.has<engine::Draggable>());
     }
   });
@@ -305,8 +301,6 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   glm::vec4 pickedColor{0.0F};
   const flecs::entity picker = world.entity()
       .child_of(panel)
-      .set<engine::Transform2D>({})
-      .set<engine::LayoutItem>({})
       .set<engine::ColorPicker>({.color = {0.9F, 0.4F, 0.1F, 1.0F}, .alpha = false});
   picker.observe<engine::ColorChanged>([&](engine::ColorChanged& c) { pickedColor = c.color; });
   frame(panel);
@@ -320,7 +314,6 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   int pickedQuality = -1;
   const flecs::entity quality = world.entity()
       .child_of(panel)
-      .set<engine::Transform2D>({})
       .set<engine::LayoutItem>({engine::SizeRule::fixed(120), engine::SizeRule::fit()})
       .set<engine::Dropdown>({.options = {"Low", "Medium", "High"}, .selected = 1});
   quality.observe<engine::SelectionChanged>([&](engine::SelectionChanged& s) { pickedQuality = s.index; });
@@ -332,8 +325,7 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   EXPECT_FALSE(quality.get<engine::Dropdown>().open);
 
   // "Theming"
-  const flecs::entity title = world.entity().child_of(panel).set<engine::Transform2D>({})
-      .set<engine::LayoutItem>({}).set<engine::TextVisual>({.text = "Title"});
+  const flecs::entity title = world.entity().child_of(panel).set<engine::TextVisual>({.text = "Title"});
   panel.set<engine::Themed>({.box = engine::ThemeColor::Window, .border = engine::ThemeColor::Border});
   title.set<engine::Themed>({.text = engine::ThemeColor::Text});
   world.set<engine::Theme>(engine::Theme::light());

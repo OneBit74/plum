@@ -1078,16 +1078,13 @@ const flecs::entity panel =
                                        .align = engine::LayoutAlign::Stretch})
         .set<engine::LayoutItem>({engine::SizeRule::fixed(300), engine::SizeRule::fit()})
         .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 1.0F}});
-// A row: label on the left, value pushed to the right by a growing spacer.
-const flecs::entity row = world.entity().child_of(panel).set<engine::Transform2D>({})
-    .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row})
-    .set<engine::LayoutItem>({});
-world.entity().child_of(row).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
-    .set<engine::TextVisual>({.text = "Volume"});
-world.entity().child_of(row).set<engine::Transform2D>({})
-    .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(1)});
-world.entity().child_of(row).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
-    .set<engine::TextVisual>({.text = "80 %"});
+// A row: label on the left, value pushed to the right by a growing spacer. Children of a
+// container are laid out by default; LayoutItem only where the sizing differs.
+const flecs::entity row =
+    world.entity().child_of(panel).set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row});
+world.entity().child_of(row).set<engine::TextVisual>({.text = "Volume"});
+world.entity().child_of(row).set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(1)});
+world.entity().child_of(row).set<engine::TextVisual>({.text = "80 %"});
 // Every frame: engine::updateLayout(panel, glm::vec2{0.0F}, renderer);
 ```
 
@@ -1098,8 +1095,8 @@ world.entity().child_of(row).set<engine::Transform2D>({}).set<engine::LayoutItem
 // so layout leaves its own position alone.
 header.set<engine::Draggable>({.target = panel});
 
-// A slider knob on a 200 px track: horizontal only, clamped to the track. The knob is a
-// child of the track without LayoutItem, so layout does not place it.
+// A slider knob on a 200 px track: horizontal only, clamped to the track. The track is no
+// container, so layout does not place the knob (inside a container, make it Floating).
 const flecs::entity knob =
     world.entity()
         .child_of(track)
@@ -1142,13 +1139,12 @@ engine::registerWidgetComponents(world);  // once; then updateWidgets(world, ren
 // A slider: the entity is the track (give it a size); a knob is created for it.
 const flecs::entity volumeSlider = world.entity()
     .child_of(panel)
-    .set<engine::Transform2D>({})
     .set<engine::LayoutItem>({engine::SizeRule::fixed(160), engine::SizeRule::fixed(6)})
     .set<engine::Slider>({.value = 50, .min = 0, .max = 100, .step = 1});
 volumeSlider.observe<engine::ValueChanged>([](engine::ValueChanged& changed) { /* changed.value */ });
 
 // A grip at the panel's bottom-right corner that resizes it (never below its content).
-world.entity().child_of(panel).set<engine::Transform2D>({}).set<engine::ResizeHandle>({});
+world.entity().child_of(panel).set<engine::ResizeHandle>({});
 
 // A list whose rows reorder by drag and drop.
 list.set<engine::ReorderableChildren>({.kind = "row"});
@@ -1157,15 +1153,12 @@ list.observe<engine::Reordered>([](engine::Reordered& r) { /* r.moved changed pl
 // A color picker (here without alpha).
 const flecs::entity picker = world.entity()
     .child_of(panel)
-    .set<engine::Transform2D>({})
-    .set<engine::LayoutItem>({})
     .set<engine::ColorPicker>({.color = {0.9F, 0.4F, 0.1F, 1.0F}, .alpha = false});
 picker.observe<engine::ColorChanged>([](engine::ColorChanged& c) { /* c.color */ });
 
 // A dropdown selection.
 const flecs::entity quality = world.entity()
     .child_of(panel)
-    .set<engine::Transform2D>({})
     .set<engine::LayoutItem>({engine::SizeRule::fixed(120), engine::SizeRule::fit()})
     .set<engine::Dropdown>({.options = {"Low", "Medium", "High"}, .selected = 1});
 quality.observe<engine::SelectionChanged>([](engine::SelectionChanged& s) { /* s.index */ });
@@ -1177,7 +1170,6 @@ quality.observe<engine::SelectionChanged>([](engine::SelectionChanged& s) { /* s
 const flecs::entity name =
     world.entity()
         .child_of(panel)
-        .set<engine::Transform2D>({})
         .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fit()})
         .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
         .set<engine::TextField>({.size = 15.0F, .placeholder = "your name"});
@@ -1194,14 +1186,12 @@ name.observe<engine::TextSubmitted>([name] {
 const flecs::entity list =
     world.entity()
         .child_of(panel)
-        .set<engine::Transform2D>({})
         .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column,
                                        .gap = 2, .align = engine::LayoutAlign::Stretch})
         .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(120)})
         .set<engine::ScrollContainer>({});
 for (int i = 0; i < 50; ++i) {
-  world.entity().child_of(list).set<engine::Transform2D>({}).set<engine::LayoutItem>({})
-      .set<engine::TextVisual>({.text = "Row " + std::to_string(i)});
+  world.entity().child_of(list).set<engine::TextVisual>({.text = "Row " + std::to_string(i)});
 }
 ```
 
@@ -1209,10 +1199,9 @@ for (int i = 0; i < 50; ++i) {
 
 ```cpp
 // Uses the default font from registerFontAssets():
-world.entity().child_of(parent).set<engine::Transform2D>({}).set<engine::TextVisual>({.text = "Hi"});
+world.entity().child_of(parent).set<engine::TextVisual>({.text = "Hi"});
 // A specific font by path (loaded once, shared, released with the last entity using it):
-world.entity().child_of(parent).set<engine::Transform2D>({})
-    .set<engine::TextVisual>({.fontPath = "fonts/Inter-Regular.otf", .text = "Hi", .size = 24});
+world.entity().child_of(parent).set<engine::TextVisual>({.fontPath = "fonts/Inter-Regular.otf", .text = "Hi", .size = 24});
 ```
 
 ### An image by path
@@ -1312,6 +1301,10 @@ Paths are relative to `AssetConfig::root`.
 - **Register before use.** Call the `register*Components` functions before creating
   entities with those components; `registerTextFieldComponents` must come before any
   `TextField` is added.
+- **Laid-out children need no `LayoutItem`.** Code that looks for a container's laid-out
+  children with `has<LayoutItem>()` misses the ones without an explicit one (and finds
+  nothing in a list built without them); use `engine::isLayoutItem(child)`, which also
+  skips `Floating` overlays such as scrollbar tracks.
 - **Lifetimes.** Handles release GPU resources through the renderer: keep them (and the
   flecs world) inside the injector's lifetime. Components hold their fonts and images;
   for immediate-mode `drawText`, a bare `FontId` does not keep a font alive, so hold the
