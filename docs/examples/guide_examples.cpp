@@ -265,11 +265,11 @@ flecs::entity recipeDragAndDrop(flecs::entity root) {
     // Every row is both draggable and a drop target for rows. Rows are laid out: while one
     // is dragged it keeps its slot; dropped on another row it moves before or after it.
     row.set<engine::Draggable>({.dropKind = "row"}).set<engine::DropTarget>({.accepts = "row"});
-    row.observe<engine::Drop>([row](engine::Drop& drop) {
-      if (drop.local.y < row.get<engine::LayoutRect>().size.y * 0.5F) {
-        engine::placeBefore(drop.dragged, row);
+    row.observe<engine::Drop>([](flecs::entity self, engine::Drop& drop) {
+      if (drop.local.y < self.get<engine::LayoutRect>().size.y * 0.5F) {
+        engine::placeBefore(drop.dragged, self);
       } else {
-        engine::placeAfter(drop.dragged, row);
+        engine::placeAfter(drop.dragged, self);
       }
     });
   }
@@ -319,8 +319,9 @@ flecs::entity recipeTextField(flecs::entity root) {
   const flecs::entity greeting = engine::makeLabel(panel, "What is your name?");
   const flecs::entity name =
       world.entity().child_of(panel).set<engine::TextField>({.size = 15.0F, .placeholder = "your name"});
-  name.observe<engine::TextSubmitted>([name, greeting] {  // Enter
-    greeting.ensure<engine::TextVisual>().text = "Hello, " + name.get<engine::TextField>().text() + "!";
+  // The observer gets the field itself as `self`; only the greeting is captured.
+  name.observe<engine::TextSubmitted>([greeting](flecs::entity self) {  // Enter
+    greeting.ensure<engine::TextVisual>().text = "Hello, " + self.get<engine::TextField>().text() + "!";
   });
   // Multi-line: .multiline = true, .rows = 4
   // guide:end
