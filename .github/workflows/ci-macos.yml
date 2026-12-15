@@ -1,0 +1,48 @@
+# macOS (Apple Silicon) check: the nix package for aarch64-darwin, which compiles the
+# engine with clang 22 against the Metal backend and runs the non-GPU tests.
+#
+# Manual only (owner's decision, 2026-12-15): the repository is private and GitHub bills
+# macOS runner minutes at 10x, so a run costs roughly 100-150 minutes with a warm cache.
+# Start it with `gh workflow run ci-macos.yml --ref <branch>` or from the Actions tab.
+name: CI (macOS)
+
+on:
+  workflow_dispatch:
+
+# cache-nix-action purges outdated caches before saving, which needs actions: write.
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: ci-macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    name: nix build + tests (macOS arm64)
+    runs-on: macos-latest  # Apple Silicon
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nixbuild/nix-quick-install-action@v36
+
+      # Own key prefix: the Linux jobs' store is useless here, and purging must not touch it.
+      - name: Restore and save the Nix store
+        uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/**') }}
+          restore-prefixes-first-match: nix-macos-${{ runner.os }}-${{ runner.arch }}-
+          gc-max-store-size-macos: 4G
+          purge: true
+          purge-prefixes: nix-macos-${{ runner.os }}-${{ runner.arch }}-
+          purge-created: 0
+          purge-primary-key: never
+
+      # GC roots, so the cache keeps build dependencies (bgfx, Fruit, flecs, clang).
+      - name: Dev shell (cached build dependencies)
+        run: nix develop --profile "$RUNNER_TEMP/dev-profile" --command true
+
+      - name: nix build (compiles and runs the tests)
+        run: nix build -L
