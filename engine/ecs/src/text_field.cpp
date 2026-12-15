@@ -366,6 +366,7 @@ void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard) {
   world.component<TextSubmitted>();
   world.component<TextFieldServices>();
   world.component<TextField>()
+      .add(flecs::With, world.component<Transform2D>())
       .add(flecs::With, world.component<Interactive>())
       .add(flecs::With, world.component<Focusable>())
       .add(flecs::With, world.component<AcceptsText>());

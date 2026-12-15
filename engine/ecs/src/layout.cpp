@@ -26,7 +26,7 @@ glm::vec2 paddingSize(const LayoutContainer& c) {
 std::vector<flecs::entity> layoutChildren(flecs::entity entity) {
   std::vector<flecs::entity> items;
   entity.children([&](flecs::entity child) {
-    if (child.has<LayoutItem>() && !child.has<Hidden>()) {
+    if (isLayoutItem(child)) {
       items.push_back(child);
     }
   });
@@ -218,7 +218,7 @@ class Layouter {
     const bool growing = space > basis;
     std::vector<float> factor(n, 0.0F);
     for (std::size_t i = 0; i < n; ++i) {
-      const LayoutItem& item = items[i].get<LayoutItem>();
+      const LayoutItem& item = layoutItemOf(items[i]);
       const SizeRule rule = axisRule(items[i], along);
       if (growing) {
         factor[i] = rule.kind == SizeRule::Kind::Grow ? rule.value : 0.0F;
@@ -272,7 +272,7 @@ class Layouter {
   }
 
   static SizeRule axisRule(flecs::entity entity, int axis) {
-    const LayoutItem& item = entity.get<LayoutItem>();
+    const LayoutItem& item = layoutItemOf(entity);
     return axis == 0 ? item.width : item.height;
   }
 
@@ -385,9 +385,25 @@ class Layouter {
 
 }  // namespace
 
+bool isLayoutItem(flecs::entity child) {
+  return (child.has<Transform2D>() || child.has<LayoutItem>()) && !child.has<Floating>() && !child.has<Hidden>();
+}
+
+const LayoutItem& layoutItemOf(flecs::entity child) {
+  static const LayoutItem kDefault{};
+  const LayoutItem* item = child.try_get<LayoutItem>();
+  return item != nullptr ? *item : kDefault;
+}
+
 void registerLayoutComponents(flecs::world& world) {
-  world.component<LayoutItem>();
-  world.component<LayoutContainer>();
+  world.component<Floating>();
+  // A child that becomes Floating after it was laid out must not keep its old rect (it
+  // would stay its hit area and its drawn size).
+  world.observer("FloatingDropsLayoutRect").with<Floating>().event(flecs::OnAdd).each([](flecs::entity e) {
+    e.remove<LayoutRect>();
+  });
+  world.component<LayoutItem>().add(flecs::With, world.component<Transform2D>());
+  world.component<LayoutContainer>().add(flecs::With, world.component<Transform2D>());
   world.component<LayoutRect>();
 }
 

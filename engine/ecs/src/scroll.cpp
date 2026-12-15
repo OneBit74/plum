@@ -168,6 +168,7 @@ void registerScrollComponents(flecs::world& world) {
           .entity()
           .child_of(container)
           .set<ScrollbarTrack>({axis})
+          .add<Floating>()
           .set<Transform2D>({})
           .set<BoxVisual>({.color = glm::vec4{0.0F}, .pivot = glm::vec2{0.0F}})
           .add<Interactive>()

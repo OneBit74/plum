@@ -160,6 +160,7 @@ int main() {
   engine::registerFocusComponents(world);
   engine::registerTextFieldComponents(world, injector.get<engine::IClipboard*>());
   engine::registerScrollComponents(world);
+  engine::registerAnimationComponents(world);
 
   const flecs::entity root = world.entity("scene").set<engine::Transform2D>({});
   // ... build the scene under root (see Recipes) ...
@@ -186,6 +187,7 @@ loop sleeps in `IWindow::waitEvents()` until something happens instead of spinni
 so animations driven by it jump ahead after a pause. Inside the callback, call the systems in this order:
 
 ```cpp
+engine::updateAnimations(world, seconds);                 // 0. Animated callbacks
 const engine::PointerState pointerState = window->pointer();
 scrolling.update(root, pointerState, focus.focused(),    // 1. wheel, scrollbars, keys,
                  window->inputEvents(), seconds);        //    auto-scroll, scroll-into-view
@@ -200,8 +202,8 @@ engine::submitDrawables(root, renderer);                  // 8. draw the scene
 // 9. overlays you draw yourself (visibleClip(entity), effectiveDrawOrder(entity))
 ```
 
-Why this order: scrolling must change offsets *before* layout so they show in the same
-frame; widgets place their parts from this frame's layout; picking needs this frame's transforms; focus needs this frame's press; text fields
+Why this order: animations change components before anything reads them; scrolling must
+change offsets *before* layout so they show in the same frame; widgets place their parts from this frame's layout; picking needs this frame's transforms; focus needs this frame's press; text fields
 need focus and keys; drawing comes last. `renderScene(root, renderer)` is steps 3 and 8 in
 one call when you need neither input nor layout.
 
@@ -214,6 +216,13 @@ a table of its fields. Kinds:
 - **tag:** has no fields; only whether the entity has it matters (`entity.add<Interactive>()`).
 - **written by X:** maintained by an engine system; read it, do not set it.
 - **world singleton:** one per world, not per entity (`world.set<Theme>(...)`).
+
+Some components bring others along (flecs `With`), so an entity needs only what it uses:
+every visual (`BoxVisual`, `TextVisual`, `ImageVisual`, `BorderVisual`, `GradientVisual`,
+`AtlasPageVisual`), `LayoutItem`, `LayoutContainer` and the widgets (`TextField`, `Slider`,
+`Dropdown`, `ColorPicker`) add a `Transform2D`; children of a `LayoutContainer` are laid
+out without a `LayoutItem` of their own (see [Layout](#layout)); and inside a
+`StackingContext` the context's layer applies, so children need no `DrawOrder` layer.
 
 How to read the field tables:
 
@@ -246,7 +255,8 @@ Components by area:
 
 Placement relative to the flecs parent (`child_of`), applied as scale, then rotation,
 then translation. Layout overwrites `position` of laid-out items. Adding it also gives the
-entity flecs' `OrderedChildren`, so its children keep their creation order.
+entity flecs' `OrderedChildren`, so its children keep their creation order. Visuals,
+layout components and widgets add it themselves; set it to place an entity by hand.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -506,8 +516,10 @@ and without a `LayoutItem` the root is exactly `available`.
 
 **data** · `ecs/layout.hpp`
 
-Arranges those children that have a `LayoutItem`, in creation order. Other children keep
-their own transforms; `Hidden` items take no space.
+Arranges its children in creation order: every child with a `Transform2D` (which visuals,
+layout components and widgets bring along), with or without a `LayoutItem`. `Floating`
+children keep their own transforms; `Hidden` ones take no space. `isLayoutItem(child)`
+tells which children take part.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -521,7 +533,9 @@ their own transforms; `Hidden` items take no space.
 
 **data** · `ecs/layout.hpp`
 
-Takes part in the parent container's layout.
+How a child is sized in its parent's layout. Children without one are laid out with the
+defaults (fit × fit, shrink 1); `layoutItemOf(child)` returns the one that applies. Add it
+to change the rules (a fixed width, growing, limits).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -530,6 +544,15 @@ Takes part in the parent container's layout.
 | `minSize` | `vec2` | `{-1, -1}` | Smallest size per axis; negative means the automatic minimum (see below). |
 | `maxSize` | `vec2` | infinity | Largest size per axis; growing stops there and the rest goes to other growing items. |
 | `shrink` | `float` | `1` | Weight for giving up space when the items do not fit; `0` never goes below the fit size. |
+
+#### `Floating`
+
+**tag** · `ecs/layout.hpp`
+
+A child of a `LayoutContainer` that layout leaves alone: it keeps its own `Transform2D`
+and takes no space (like CSS's `position: absolute`). The engine's overlays have it: the
+focus ring, scrollbar tracks, the resize grip (`ResizeHandle` brings it), slider knobs,
+dropdown popups. An entity that becomes `Floating` loses the `LayoutRect` layout gave it.
 
 #### `LayoutRect`
 
@@ -776,8 +799,8 @@ animating, else `offset`).
 
 Two children of every `ScrollContainer`: invisible 12 px `Interactive` strips along the
 edges, placed by layout and `Hidden` while there is nothing to scroll. They take presses
-on the bar (the content below is not clicked, focus does not change). They are not
-`LayoutItem`s, so they are not content; skip them if you walk a container's children.
+on the bar (the content below is not clicked, focus does not change). They are
+`Floating`, so they are not content; skip them if you walk a container's children.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -805,12 +828,68 @@ With `seconds` (a monotonic clock) wheel, keys, paging and scroll-into-view ease
 their target; without it they jump. `visibleClip(entity)` gives the clip the scene applies
 to an entity, for overlays you draw yourself.
 
+### Animation
+
+`ecs/animation.hpp`. `registerAnimationComponents(world)` once,
+`updateAnimations(world, seconds)` every frame before layout (step 0 of the frame loop).
+
+#### `Animated`
+
+**data** · `ecs/animation.hpp`
+
+Per-frame behavior of one entity, written where the entity is built: a rotation, a pulse,
+a label showing a live value. `updateAnimations` calls every `update` once per frame, in
+no particular order; a callback may change any component, its own included, or delete
+entities.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `update` | `std::function<void(flecs::entity, const AnimationTime&)>` | empty | Called with the entity and the time. |
+
+`AnimationTime{seconds, delta, frame}`: the `seconds` given to `updateAnimations`, the
+seconds since the previous call (0 on the first) and the number of earlier calls. The
+world singleton `AnimationClock` keeps the last time. Driven by wall-clock time, so
+animations jump ahead after a pause.
+
 ### Widgets
 
 `ecs/widgets.hpp`. Sample widgets built from the components above.
 `registerWidgetComponents(world)` once, `updateWidgets(world, renderer)` every frame after
 layout: it sets new widgets up (their parts, components and observers), places their parts
 and lays out dropdown popups.
+
+#### Building blocks: `makeWindow`, `makeLabel`, `makeButton`
+
+Functions that create configured entities and return them, to set more on:
+
+- `makeLabel(parent, text, size = 0, role = ThemeColor::Text)`: a `TextVisual` child in a
+  theme text color; size 0 is the theme's `textSize`.
+- `makeButton(parent, text, ButtonStyle)`: a row container around a label, themed box
+  colors that follow hover and press, rounded corners, `Interactive` and `Focusable`; it
+  emits `Click` like any interactive entity. Without text it has no label (give it a fixed
+  `LayoutItem` and zero padding for an icon button). The button gets `Button{label}`.
+- `makeWindow(parent, WindowStyle)`: a column container with the theme's `Window` color and
+  radius and its own `StackingContext`; optionally a title, a border, dragging. It is a
+  layout root: call `updateLayout` on it.
+
+| `ButtonStyle` field | Type | Default | Meaning |
+|---|---|---|---|
+| `role` | `ThemeColor` | `Raised` | Box color; `Accent` and `Danger` get `TextOnAccent` text, others `Text`. |
+| `textSize` | `float` | `0` | Label size; 0: the theme's `textSize`. |
+| `padding` | `vec4` | `{14, 6, 14, 6}` | Around the label: left, top, right, bottom. |
+| `radius` | `ThemeRadius` | `Control` | Corner role. |
+
+| `WindowStyle` field | Type | Default | Meaning |
+|---|---|---|---|
+| `position` | `vec2` | `{0, 0}` | Top-left corner in the parent's space. |
+| `width` | `SizeRule` | `fit()` | The window's width rule (its height fits the content). |
+| `padding` | `vec4` | `{10, 8, 10, 10}` | Left, top, right, bottom. |
+| `gap` | `float` | `6` | Between children. |
+| `align` | `LayoutAlign` | `Stretch` | Children across the window's width. |
+| `layer` | `uint8_t` | `0` | The window's layer; its contents draw on it. |
+| `title` | `std::string` | empty | A small dim label as the first child (theme `smallTextSize`, `TextDim`). |
+| `draggable` | `bool` | `true` | Drag it by its title and padding (controls inside keep their presses). |
+| `border` | `bool` | `false` | A 1 px outline in the theme's `Border` color. |
 
 #### `Slider`
 
@@ -949,26 +1028,27 @@ sample, so clicks can check them; text fields extend the selection on Shift+clic
 
 ### A button
 
+By hand, in your own color: a row container with a box, and a text child (both are laid
+out, and get a `Transform2D`, without saying so):
+
 ```cpp
 const flecs::entity button =
     world.entity()
         .child_of(parent)
-        .set<engine::Transform2D>({})
         .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row,
                                        .padding = {14, 6, 14, 6}})
-        .set<engine::LayoutItem>({})
         .set<engine::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}, .cornerRadii = glm::vec4{6}})
         .add<engine::Interactive>()
         .add<engine::Focusable>();
-world.entity()
-    .child_of(button)
-    .set<engine::Transform2D>({})
-    .set<engine::LayoutItem>({})
-    .set<engine::TextVisual>({.text = "OK", .size = 16.0F});
+world.entity().child_of(button).set<engine::TextVisual>({.text = "OK", .size = 16.0F});
 button.observe<engine::Click>([](engine::Click&) { /* clicked, by mouse or keyboard */ });
+
+// The same with the building block, in theme colors with hover and press feedback:
+const flecs::entity cancel = engine::makeButton(parent, "Cancel", {.textSize = 16.0F});
+cancel.observe<engine::Click>([](engine::Click&) { /* ... */ });
 ```
 
-Hover and press feedback with theme colors: `.set<engine::Themed>({.box =
+Hover and press feedback on a hand-built button: `.set<engine::Themed>({.box =
 engine::ThemeColor::Raised, .interactive = true})` (and `{.text = engine::ThemeColor::Text}`
 on the label); with your own color:
 `.set<engine::InteractiveColors>(engine::InteractiveColors::fromBase(color))`.
@@ -1143,6 +1223,25 @@ world.entity().child_of(parent).set<engine::Transform2D>({.position = {100, 100}
 ```
 
 A missing file shows a magenta/black checkerboard and logs an error.
+
+### A window with a live label
+
+```cpp
+const flecs::entity window = engine::makeWindow(
+    root, {.position = {600, 40}, .width = engine::SizeRule::fixed(220), .layer = 2, .title = "Status"});
+engine::makeLabel(window, "Everything is fine");
+// The label's update lives with it: updateAnimations() runs it every frame.
+const flecs::entity uptime = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
+uptime.set<engine::Animated>({[](flecs::entity e, const engine::AnimationTime& time) {
+  e.ensure<engine::TextVisual>().text = "up " + std::to_string(static_cast<int>(time.seconds)) + " s";
+}});
+engine::makeButton(window, "Close").observe<engine::Click>([window](engine::Click&) {
+  window.add<engine::Hidden>();
+});
+```
+
+The window is a layout root of its own: `engine::updateLayout(window, {0, 0}, renderer)`
+each frame, like the panel above.
 
 ## Drawing without the ECS
 

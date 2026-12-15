@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <limits>
 #include <optional>
 #include <string>
@@ -9,6 +10,8 @@
 #include <flecs.h>
 #include <glm/glm.hpp>
 
+#include "engine/ecs/layout.hpp"
+#include "engine/ecs/theme.hpp"
 #include "engine/render/renderer.hpp"
 
 namespace engine {
@@ -136,6 +139,49 @@ struct ColorChanged {
 [[nodiscard]] std::string colorToHex(glm::vec4 color, bool withAlpha);
 /// Parses "#RGB", "#RRGGBB" or "#RRGGBBAA" (the # is optional); nullopt otherwise.
 [[nodiscard]] std::optional<glm::vec4> colorFromHex(std::string_view text);
+
+// --- Building blocks: functions that create configured entities ---
+
+/// A text inside a layout: a child of `parent` with a TextVisual of `size` pixels per em
+/// (0: the theme's textSize) in the theme color `role`. Returns the text entity.
+flecs::entity makeLabel(flecs::entity parent, std::string text, float size = 0.0F,
+                        ThemeColor role = ThemeColor::Text);
+
+/// On a button made by makeButton(): its text entity (invalid for a button without text).
+struct Button {
+  flecs::entity label{};
+};
+
+struct ButtonStyle {
+  ThemeColor role{ThemeColor::Raised};  // box color; Accent and Danger get TextOnAccent text
+  float textSize{0.0F};                 // 0: the theme's textSize
+  glm::vec4 padding{14.0F, 6.0F, 14.0F, 6.0F};  // around the text: left, top, right, bottom
+  ThemeRadius radius{ThemeRadius::Control};
+};
+
+/// A push button: a row container around a label, with theme colors that follow hover and
+/// press, rounded corners, Interactive and Focusable. It emits Click when pressed and
+/// released on it, or on Enter/Space while focused. Without `text` it has no label (an
+/// icon or color button; give it a fixed LayoutItem). Returns the button.
+flecs::entity makeButton(flecs::entity parent, std::string text, const ButtonStyle& style = {});
+
+struct WindowStyle {
+  glm::vec2 position{0.0F};             // top-left, in the parent's space
+  SizeRule width{SizeRule::fit()};
+  glm::vec4 padding{10.0F, 8.0F, 10.0F, 10.0F};  // left, top, right, bottom
+  float gap{6.0F};                       // between the children
+  LayoutAlign align{LayoutAlign::Stretch};
+  std::uint8_t layer{0};                 // the window's layer (its contents follow it)
+  std::string title{};                   // a small dim label as the first child; none when empty
+  bool draggable{true};                  // drag it by its title and padding
+  bool border{false};                    // a 1 px outline in the theme's Border color
+};
+
+/// A window: a column layout container with the theme's Window color and radius, its own
+/// StackingContext (drawn and hit as one unit, raised when pressed, kept in view), and
+/// optionally a title and a border. Its children are laid out top to bottom; it is the
+/// root of its own layout (call updateLayout on it). Returns the window.
+flecs::entity makeWindow(flecs::entity parent, const WindowStyle& style = {});
 
 void registerWidgetComponents(flecs::world& world);
 /// `renderer` measures and lays out text (dropdown popups).

@@ -18,6 +18,7 @@
 #include "engine/app/application.hpp"
 #include "engine/assets/font_cache.hpp"
 #include "engine/assets/image_cache.hpp"
+#include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
@@ -78,15 +79,8 @@ engine::ImageData makeDot(int index, std::uint32_t size) {
 
 // The demo content outside the windows (images, overlapping boxes, text samples, the dot
 // grid), as entities under one group. The group is created before the windows and its
-// entities in drawing order, so draws with equal layer and z keep that order.
-struct Demo {
-  flecs::entity spinningIcon;
-  flecs::entity spinningBox;
-  flecs::entity spinningText;
-  std::vector<flecs::entity> dots;
-  flecs::entity stats;
-};
-
+// entities in drawing order, so draws with equal layer and z keep that order. What moves
+// gets an Animated callback where it is built.
 // An entity under `parent` at `position`, drawn at `z` on `layer`.
 flecs::entity place(flecs::entity parent, glm::vec2 position, float z = 0.0F, std::uint8_t layer = 0,
                     float rotation = 0.0F) {
@@ -97,11 +91,18 @@ flecs::entity place(flecs::entity parent, glm::vec2 position, float z = 0.0F, st
       .set<engine::DrawOrder>({.layer = layer, .z = z});
 }
 
-Demo buildDemo(flecs::entity root, const engine::ImageHandle& icon, engine::IImageCache& images) {
+// Turns the entity at `speed` radians per second.
+engine::Animated spin(float speed) {
+  return {[speed](flecs::entity e, const engine::AnimationTime& time) {
+    e.ensure<engine::Transform2D>().rotation = time.seconds * speed;
+  }};
+}
+
+void buildDemo(flecs::entity root, const engine::ImageHandle& icon, engine::IImageCache& images,
+               const engine::IRenderer& renderer) {
   using engine::BoxVisual;
   using engine::ImageVisual;
   using engine::TextVisual;
-  Demo demo;
   const flecs::entity group = place(root, {0.0F, 0.0F});
 
   // Images along the top: the same 128 px icon drawn smaller (the small ones read from its
@@ -111,7 +112,7 @@ Demo buildDemo(flecs::entity root, const engine::ImageHandle& icon, engine::IIma
     place(group, {x + (size * 0.5F), 60.0F}).set<ImageVisual>({.image = icon, .size = glm::vec2{size}});
     x += size + 16.0F;
   }
-  demo.spinningIcon = place(group, {x + 48.0F, 60.0F}).set<ImageVisual>({.image = icon, .size = glm::vec2{96.0F}});
+  place(group, {x + 48.0F, 60.0F}).set<ImageVisual>({.image = icon, .size = glm::vec2{96.0F}}).set(spin(1.0F));
   place(group, {x + 160.0F, 60.0F})
       .set<ImageVisual>({.image = icon, .size = glm::vec2{96.0F}, .tint = {1.0F, 0.85F, 0.3F, 0.8F}});
 
@@ -121,8 +122,9 @@ Demo buildDemo(flecs::entity root, const engine::ImageHandle& icon, engine::IIma
   place(group, {640.0F, 380.0F}, 2.0F).set<BoxVisual>({.size = {320.0F, 220.0F}, .color = {0.35F, 0.85F, 0.45F, 0.6F}});
   place(group, {800.0F, 330.0F}, 3.0F).set<BoxVisual>({.size = {320.0F, 220.0F}, .color = {0.35F, 0.55F, 0.95F, 0.6F}});
   // On layer 1, so it draws on top of everything above.
-  demo.spinningBox = place(group, {640.0F, 360.0F}, 0.0F, 1)
-                         .set<BoxVisual>({.size = {180.0F, 180.0F}, .color = {1.0F, 1.0F, 1.0F, 0.35F}});
+  place(group, {640.0F, 360.0F}, 0.0F, 1)
+      .set<BoxVisual>({.size = {180.0F, 180.0F}, .color = {1.0F, 1.0F, 1.0F, 0.35F}})
+      .set(spin(1.0F));
 
   // z = 2.5 puts the heading between the green (2) and blue (3) boxes.
   place(group, {220.0F, 190.0F}, 2.5F).set<TextVisual>({.text = "Slug text on bgfx", .size = 56.0F});
@@ -160,50 +162,43 @@ Demo buildDemo(flecs::entity root, const engine::ImageHandle& icon, engine::IIma
 
   // Rotated text: one label spinning around its pen start, and a fan of labels at fixed
   // angles to compare how edges look at different rotations.
-  demo.spinningText = place(group, {780.0F, 650.0F}, 10.0F)
-                          .set<TextVisual>({.text = "spinning", .size = 28.0F, .color = {1.0F, 0.85F, 0.4F, 1.0F}});
+  place(group, {780.0F, 650.0F}, 10.0F)
+      .set<TextVisual>({.text = "spinning", .size = 28.0F, .color = {1.0F, 0.85F, 0.4F, 1.0F}})
+      .set(spin(0.5F));
   for (int i = 0; i < 5; ++i) {
     place(group, {60.0F, 360.0F}, 10.0F, 0, -0.6F + (0.3F * static_cast<float>(i)))
         .set<TextVisual>({.text = "rotated 20 px", .size = 20.0F, .color = {0.92F, 0.92F, 0.95F, 1.0F}});
   }
 
   // 64 small generated icons (soft discs in different hues). They share one atlas page, so
-  // the whole grid draws in a single batch.
+  // the whole grid draws in a single batch. Each pulses; every 8 frames one of them is
+  // replaced by a new one of a random size (12 to 60 px), so atlas slots are freed and
+  // reused continuously (watch with ENGINE_DEBUG_ATLAS=1). Replacing the handle releases
+  // the old image (its atlas slot is freed after the frame).
   for (int i = 0; i < 64; ++i) {
     const float column = static_cast<float>(i % 16);
     const float row = static_cast<float>(i / 16);
-    demo.dots.push_back(place(group, {660.0F + (column * 24.0F), 40.0F + (row * 24.0F)}, 20.0F)
-                            .set<ImageVisual>({.image = images.add(makeDot(i, 20)), .size = glm::vec2{18.0F}}));
+    place(group, {660.0F + (column * 24.0F), 40.0F + (row * 24.0F)}, 20.0F)
+        .set<ImageVisual>({.image = images.add(makeDot(i, 20)), .size = glm::vec2{18.0F}})
+        .set<engine::Animated>({[&images, i, column, row](flecs::entity e, const engine::AnimationTime& time) {
+          ImageVisual& dot = e.ensure<ImageVisual>();
+          const auto step = static_cast<int>(time.frame / 8);
+          if (time.frame % 8 == 0 && step * 37 % 64 == i) {
+            dot.image = images.add(makeDot(step, static_cast<std::uint32_t>(12 + (step * 13 % 49))));
+          }
+          dot.size = glm::vec2{18.0F * (1.0F + (0.25F * std::sin(time.seconds * 2.0F + column * 0.4F + row)))};
+        }});
   }
-  // Tabular digits ("tnum"): changing numbers keep their width, so the line does not jitter.
-  demo.stats = place(group, {660.0F, 150.0F}, 20.0F)
-                   .set<TextVisual>({.size = 15.0F, .color = {0.85F, 0.85F, 0.9F, 1.0F}, .features = "tnum"});
-  return demo;
-}
-
-// Per frame: spin, pulse the dots, and show the last frame's renderer statistics. Every
-// few frames one dot is replaced by a new one of a random size (12 to 60 px), so atlas
-// slots are freed and reused continuously (watch with ENGINE_DEBUG_ATLAS=1); replacing the
-// handle releases the old image (its atlas slot is freed after the frame).
-void animateDemo(const Demo& demo, engine::IImageCache& images, const engine::RenderStats& stats, float seconds,
-                 int frame) {
-  demo.spinningIcon.ensure<engine::Transform2D>().rotation = seconds;
-  demo.spinningBox.ensure<engine::Transform2D>().rotation = seconds;
-  demo.spinningText.ensure<engine::Transform2D>().rotation = seconds * 0.5F;
-  if (frame % 8 == 0) {
-    const auto i = static_cast<std::size_t>((frame / 8) * 37 % 64);
-    const auto size = static_cast<std::uint32_t>(12 + ((frame / 8) * 13 % 49));
-    demo.dots[i].ensure<engine::ImageVisual>().image = images.add(makeDot(frame / 8, size));
-  }
-  for (std::size_t i = 0; i < demo.dots.size(); ++i) {
-    const float column = static_cast<float>(i % 16);
-    const float row = static_cast<float>(i / 16);
-    const float pulse = 1.0F + (0.25F * std::sin(seconds * 2.0F + column * 0.4F + row));
-    demo.dots[i].ensure<engine::ImageVisual>().size = glm::vec2{18.0F * pulse};
-  }
-  demo.stats.ensure<engine::TextVisual>().text =
-      "last frame: " + std::to_string(stats.drawCalls) + " draw calls, " + std::to_string(stats.quads) + " quads, " +
-      std::to_string(stats.imagePages) + " atlas page(s)";
+  // The last frame's renderer statistics. Tabular digits ("tnum"): changing numbers keep
+  // their width, so the line does not jitter.
+  place(group, {660.0F, 150.0F}, 20.0F)
+      .set<TextVisual>({.size = 15.0F, .color = {0.85F, 0.85F, 0.9F, 1.0F}, .features = "tnum"})
+      .set<engine::Animated>({[&renderer](flecs::entity e, const engine::AnimationTime&) {
+        const engine::RenderStats stats = renderer.stats();
+        e.ensure<TextVisual>().text = "last frame: " + std::to_string(stats.drawCalls) + " draw calls, " +
+                                      std::to_string(stats.quads) + " quads, " +
+                                      std::to_string(stats.imagePages) + " atlas page(s)";
+      }});
 }
 
 // Sandbox-only component: a clickable badge counts its clicks in its label.
@@ -247,39 +242,41 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
                                  .set<engine::Themed>({.box = engine::ThemeColor::Window, .radius = engine::ThemeRadius::Window})
                                  .set<engine::DrawOrder>({.layer = 3})
                                  // A window: drawn and hit as one unit, raised when pressed.
-                                 .set<engine::StackingContext>({});
+                                 .set<engine::StackingContext>({})
+                                 // Sway and pulse; the position belongs to the drag.
+                                 .set<engine::Animated>({[](flecs::entity e, const engine::AnimationTime& time) {
+                                   Transform2D& transform = e.ensure<Transform2D>();
+                                   transform.rotation = 0.12F * std::sin(time.seconds);
+                                   transform.scale = glm::vec2{1.0F + (0.05F * std::sin(time.seconds * 1.3F))};
+                                   e.modified<Transform2D>();
+                                 }});
   // The header bar drags the card (which keeps swaying while it is dragged).
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {0.0F, -70.0F}})
       .set<BoxVisual>({.size = {300.0F, 40.0F}, .cornerRadii = {cardRadius, cardRadius, 0.0F, 0.0F}})
       .set<engine::Themed>({.box = engine::ThemeColor::Accent})
-      .set<engine::DrawOrder>({.layer = 3})
       .set<engine::Draggable>({.target = card});
   // A broken asset path: shows the magenta/black missing-image placeholder (and logs an
   // error), next to a label saying so.
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {-130.0F, 112.0F}})
-      .set<engine::ImageVisual>({.path = "images/does-not-exist.png", .size = {24.0F, 24.0F}})
-      .set<engine::DrawOrder>({.layer = 3});
+      .set<engine::ImageVisual>({.path = "images/does-not-exist.png", .size = {24.0F, 24.0F}});
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {-110.0F, 118.0F}})
       .set<TextVisual>({.text = "images/does-not-exist.png", .size = 15.0F,
-                        .color = {1.0F, 0.6F, 0.9F, 1.0F}})
-      .set<engine::DrawOrder>({.layer = 3});
+                        .color = {1.0F, 0.6F, 0.9F, 1.0F}});
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {125.0F, -70.0F}})
-      .set<engine::ImageVisual>({.path = "images/icon-128.png", .size = {28.0F, 28.0F}})
-      .set<engine::DrawOrder>({.layer = 3});
+      .set<engine::ImageVisual>({.path = "images/icon-128.png", .size = {28.0F, 28.0F}});
   world.entity()
       .child_of(card)
       .set<Transform2D>({.position = {-135.0F, -63.0F}})
       .set<TextVisual>({.text = "ECS card", .size = 20.0F})
-      .set<engine::Themed>({.text = engine::ThemeColor::TextOnAccent})
-      .set<engine::DrawOrder>({.layer = 3});
+      .set<engine::Themed>({.text = engine::ThemeColor::TextOnAccent});
   for (int i = 0; i < 3; ++i) {
     const glm::vec4 color{0.25F + (0.25F * static_cast<float>(i)), 0.7F, 0.6F, 0.9F};
     const flecs::entity badge =
@@ -289,15 +286,13 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
             .set<BoxVisual>({.size = {80.0F, 60.0F}})
             .set<engine::InteractiveColors>(engine::InteractiveColors::fromBase(color))  // hover/press
             .set<engine::Themed>({.radius = engine::ThemeRadius::Control})
-            .set<engine::DrawOrder>({.layer = 3})
             .add<engine::Interactive>();
     const flecs::entity label =
         world.entity()
             .child_of(badge)
             .set<Transform2D>({.position = {-32.0F, 7.0F}})
             .set<TextVisual>({.text = "child " + std::to_string(i + 1), .size = 16.0F,
-                              .color = {0.05F, 0.05F, 0.08F, 1.0F}})
-            .set<engine::DrawOrder>({.layer = 3});
+                              .color = {0.05F, 0.05F, 0.08F, 1.0F}});
     badge.set<ClickCounter>({.label = label});
     badge.observe<engine::Click>([badge](engine::Click&) {
       ClickCounter& counter = badge.ensure<ClickCounter>();
@@ -308,46 +303,32 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
   return card;
 }
 
+// A new child entity of `parent`: inside a layout container it is laid out (once a visual
+// or layout component gives it a Transform2D).
+flecs::entity child(flecs::entity parent) { return parent.world().entity().child_of(parent); }
+
 // A dialog-like panel built only from layout rules; no child has a hand-set position.
 // Clicking OK or Cancel lengthens its label, and the footer reflows around it.
-flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
+flecs::entity buildLayoutPanel(flecs::entity root) {
   using engine::LayoutAlign;
   using engine::LayoutContainer;
   using engine::LayoutDirection;
   using engine::LayoutItem;
-  using engine::LayoutJustify;
   using engine::SizeRule;
   using engine::TextVisual;
-
-  constexpr std::uint8_t kLayer = 3;
-  auto node = [&](flecs::entity parent) {
-    return world.entity().child_of(parent).set<engine::Transform2D>({}).set<engine::DrawOrder>(
-        {.layer = kLayer});
-  };
   // Colors come from the theme (switch it with the dropdown in the scroll list window).
   using engine::ThemeColor;
-  auto label = [&](flecs::entity parent, const std::string& text, float size, ThemeColor role) {
-    return node(parent).set<LayoutItem>({}).set<TextVisual>({.text = text, .size = size})
-        .set<engine::Themed>({.text = role});
-  };
   const ThemeColor light = ThemeColor::Text;
   const ThemeColor dim = ThemeColor::TextDim;
 
   const flecs::entity panel =
-      node(root)
-          .set<engine::Transform2D>({.position = {930.0F, 350.0F}})
-          .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {14, 12, 14, 14},
-                                 .gap = 8, .align = LayoutAlign::Stretch})
-          .set<LayoutItem>({SizeRule::fixed(320), SizeRule::fit()})
-          .set<engine::BoxVisual>({})
-          .set<engine::Themed>({.box = ThemeColor::Window, .radius = engine::ThemeRadius::Window})
-          .set<engine::StackingContext>({});  // a window: drawn and hit as one unit
+      engine::makeWindow(root, {.position = {930.0F, 350.0F}, .width = SizeRule::fixed(320),
+                                .padding = {14, 12, 14, 14}, .gap = 8, .layer = 3, .draggable = false});
 
   // Header: icon, title, flexible space, close button. Dragging the header moves the panel.
-  const flecs::entity header = node(panel)
+  const flecs::entity header = child(panel)
                                    .set<LayoutContainer>({.direction = LayoutDirection::Row,
                                                           .gap = 8, .align = LayoutAlign::Center})
-                                   .set<LayoutItem>({})
                                    .set<engine::Draggable>({.target = panel})
                                    .set<Anchor>({"panelHeader"});
   header.observe<engine::DragStart>([](engine::DragStart& start) {
@@ -358,36 +339,30 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
     std::printf("sandbox: panel at %.1f %.1f\n", end.position.x, end.position.y);
     std::fflush(stdout);
   });
-  node(header).set<LayoutItem>({}).set<engine::ImageVisual>(
-      {.path = "images/icon-128.png", .size = {22, 22}});
-  label(header, "Layout panel", 19.0F, light);
-  node(header).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)});
-  node(header)
-      .set<LayoutItem>({SizeRule::fixed(22), SizeRule::fixed(22)})
-      .set<engine::BoxVisual>({})
-      .set<engine::Themed>({.box = ThemeColor::Danger, .interactive = true, .radius = engine::ThemeRadius::Round})
-      .add<engine::Interactive>()
-      .add<engine::Focusable>();
-
+  child(header).set<engine::ImageVisual>({.path = "images/icon-128.png", .size = {22, 22}});
+  engine::makeLabel(header, "Layout panel", 19.0F, light);
+  child(header).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)});
+  engine::makeButton(header, "", {.role = ThemeColor::Danger, .padding = glm::vec4{0.0F},
+                                  .radius = engine::ThemeRadius::Round})
+      .set<LayoutItem>({SizeRule::fixed(22), SizeRule::fixed(22)});
 
   // Text fields: click or Tab into them; arrows, Ctrl+arrows, Shift to select, Home/End,
   // Ctrl+A/C/X/V, double click selects a word. Long text scrolls and is clipped. Enter
   // shows the submitted text in the status line below.
   // Created now (the fields' observers write to it), attached below them after the loop.
-  const flecs::entity status = world.entity().set<LayoutItem>({}).set<TextVisual>(
+  const flecs::entity status = panel.world().entity().set<TextVisual>(
       {.text = "Enter submits a field", .size = 13.0F}).set<engine::Themed>({.text = dim});
   // PIN: a password field (bullets, no copy) that takes at most 6 digits.
   for (const auto& [caption, hint, secret] : {std::tuple{"Name", "your name", false},
                                               std::tuple{"Note", "something longer than the field", false},
                                               std::tuple{"PIN", "6 digits, hidden", true}}) {
-    const flecs::entity row = node(panel)
-                                  .set<LayoutContainer>({.direction = LayoutDirection::Row,
-                                                         .gap = 10, .align = LayoutAlign::Center})
-                                  .set<LayoutItem>({});
-    label(row, caption, 15.0F, dim).set<LayoutItem>({SizeRule::fixed(40), SizeRule::fit()});
-    const flecs::entity field = node(row)
+    const flecs::entity row =
+        child(panel).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 10, .align = LayoutAlign::Center});
+    engine::makeLabel(row, caption, 15.0F, dim).set<LayoutItem>({SizeRule::fixed(40), SizeRule::fit()});
+    const flecs::entity field = child(row)
                                     .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-                                    .set<engine::BoxVisual>({}).set<engine::Themed>({.box = ThemeColor::Field, .radius = engine::ThemeRadius::Control})
+                                    .set<engine::BoxVisual>({})
+                                    .set<engine::Themed>({.box = ThemeColor::Field, .radius = engine::ThemeRadius::Control})
                                     .set<engine::TextField>({.size = 15.0F,
                                                              .placeholder = hint,
                                                              .maxLength = secret ? 6U : 0U,
@@ -405,15 +380,14 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   }
   // A multi-line field: Enter starts a new line, Ctrl+Enter submits; long lines wrap and
   // the field scrolls vertically.
-  const flecs::entity commentsRow = node(panel)
-                                        .set<LayoutContainer>({.direction = LayoutDirection::Row,
-                                                               .gap = 10, .align = LayoutAlign::Start})
-                                        .set<LayoutItem>({});
-  label(commentsRow, "Notes", 15.0F, dim).set<LayoutItem>({SizeRule::fixed(40), SizeRule::fit()});
+  const flecs::entity commentsRow =
+      child(panel).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 10, .align = LayoutAlign::Start});
+  engine::makeLabel(commentsRow, "Notes", 15.0F, dim).set<LayoutItem>({SizeRule::fixed(40), SizeRule::fit()});
   const flecs::entity comments =
-      node(commentsRow)
+      child(commentsRow)
           .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-          .set<engine::BoxVisual>({}).set<engine::Themed>({.box = ThemeColor::Field, .radius = engine::ThemeRadius::Control})
+          .set<engine::BoxVisual>({})
+          .set<engine::Themed>({.box = ThemeColor::Field, .radius = engine::ThemeRadius::Control})
           .set<engine::TextField>({.size = 15.0F,
                                    .placeholder = "several lines (Ctrl+Enter submits)",
                                    .multiline = true, .rows = 3});
@@ -422,28 +396,23 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
     status.ensure<TextVisual>().text = "Notes submitted: " + std::to_string(lines) + " line(s)";
   });
 
-  status.child_of(panel).set<engine::Transform2D>({}).set<engine::DrawOrder>({.layer = kLayer});
+  status.child_of(panel);
   // A wrapping paragraph: its lines follow the panel's width (drag the grip to see it
   // reflow), and layout gives it the height of its lines.
-  node(panel).set<LayoutItem>({}).set<TextVisual>(
-      {.text = "This paragraph wraps to the panel's width: resize the panel with its grip.",
-       .size = 14.0F, .wrap = true}).set<engine::Themed>({.text = dim});
+  engine::makeLabel(panel, "This paragraph wraps to the panel's width: resize the panel with its grip.", 14.0F, dim)
+      .ensure<TextVisual>().wrap = true;
 
-  // Slider: a knob dragged along a track (horizontal only, limited to the track). The knob
-  // is not a LayoutItem, so layout leaves its position to the drag.
+  // The engine's slider widget: a track with a knob; drag the knob or click the track.
   {
-    const flecs::entity row = node(panel)
-                                  .set<LayoutContainer>({.direction = LayoutDirection::Row,
-                                                         .gap = 12, .align = LayoutAlign::Center})
-                                  .set<LayoutItem>({});
-    label(row, "Volume", 16.0F, light);
-    // The engine's slider widget: a track with a knob; drag the knob or click the track.
-    const flecs::entity slider = node(row)
+    const flecs::entity row =
+        child(panel).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 12, .align = LayoutAlign::Center});
+    engine::makeLabel(row, "Volume", 16.0F, light);
+    const flecs::entity slider = child(row)
                                      .set<LayoutItem>({.width = SizeRule::fixed(170),
                                                        .height = SizeRule::fixed(6),
                                                        .minSize = {60.0F, -1.0F}})  // may shrink to 60
                                      .set<engine::Slider>({.value = 50.0F, .min = 0.0F, .max = 100.0F, .step = 1.0F});
-    const flecs::entity value = label(row, "50 %", 16.0F, dim);
+    const flecs::entity value = engine::makeLabel(row, "50 %", 16.0F, dim);
     value.ensure<TextVisual>().features = "tnum";  // the row does not reflow as digits change
     slider.observe<engine::ValueChanged>([value](engine::ValueChanged& changed) {
       value.ensure<TextVisual>().text = std::to_string(static_cast<int>(changed.value)) + " %";
@@ -451,14 +420,11 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
   }
 
   // Footer: a dropdown, then the buttons; each button counts its clicks in its label.
-  const flecs::entity footer = node(panel)
-                                   .set<LayoutContainer>({.direction = LayoutDirection::Row,
-                                                          .gap = 8, .align = LayoutAlign::Center,
-                                                          .justify = LayoutJustify::End})
-                                   .set<LayoutItem>({});
+  const flecs::entity footer = child(panel).set<LayoutContainer>(
+      {.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center, .justify = engine::LayoutJustify::End});
   // The engine's dropdown widget: its list opens above (no room below in the window).
   const flecs::entity quality =
-      node(footer)
+      child(footer)
           .set<LayoutItem>({SizeRule::fixed(110), SizeRule::fit()})
           .set<engine::Dropdown>({.options = {"Low", "Medium", "High", "Ultra"}, .selected = 1})
           .set<Anchor>({"QualityDropdown"});
@@ -467,19 +433,10 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
                 quality.get<engine::Dropdown>().options[static_cast<std::size_t>(changed.index)].c_str());
     std::fflush(stdout);
   });
-  node(footer).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)});  // pushes the buttons right
+  child(footer).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)});  // pushes the buttons right
   for (const auto& [text, role] : {std::pair{"Cancel", ThemeColor::Raised}, std::pair{"OK", ThemeColor::Accent}}) {
-    const flecs::entity button = node(footer)
-                                     .set<LayoutContainer>({.direction = LayoutDirection::Row,
-                                                            .padding = {14, 6, 14, 6}})
-                                     .set<LayoutItem>({})
-                                     .set<engine::BoxVisual>({})
-                                     .set<engine::Themed>({.box = role, .interactive = true, .radius = engine::ThemeRadius::Control})
-                                     .add<engine::Interactive>()
-                                     .add<engine::Focusable>();
-    const flecs::entity caption =
-        label(button, text, 16.0F, role == ThemeColor::Accent ? ThemeColor::TextOnAccent : light);
-    button.set<ClickCounter>({.label = caption}).set<Anchor>({text});
+    const flecs::entity button = engine::makeButton(footer, text, {.role = role, .textSize = 16.0F});
+    button.set<ClickCounter>({.label = button.get<engine::Button>().label}).set<Anchor>({text});
     const std::string base = text;
     button.observe<engine::Click>([button, base](engine::Click&) {
       ClickCounter& counter = button.ensure<ClickCounter>();
@@ -493,43 +450,27 @@ flecs::entity buildLayoutPanel(flecs::world& world, flecs::entity root) {
 }
 
 // A scrolling list of 30 rows at the bottom left: wheel over it, or Tab through its rows
-// (focus scrolls them into view). Rows highlight on hover like the badges.
-flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
+// (focus scrolls them into view). Rows highlight on hover like the badges. Drag the window
+// by its title or padding (rows take their presses).
+flecs::entity buildScrollList(flecs::entity root) {
   using engine::LayoutAlign;
   using engine::LayoutContainer;
   using engine::LayoutDirection;
   using engine::LayoutItem;
   using engine::SizeRule;
-  constexpr std::uint8_t kLayer = 3;
-  auto node = [&](flecs::entity parent) {
-    return world.entity().child_of(parent).set<engine::Transform2D>({}).set<engine::DrawOrder>(
-        {.layer = kLayer});
-  };
   const flecs::entity frame =
-      node(root)
-          .set<engine::Transform2D>({.position = {20.0F, 535.0F}})
-          .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {8, 6, 8, 8},
-                                 .gap = 6, .align = LayoutAlign::Stretch})
-          .set<LayoutItem>({SizeRule::fixed(190), SizeRule::fit()})
-          .set<engine::BoxVisual>({})
-          .set<engine::Themed>({.box = engine::ThemeColor::Window, .radius = engine::ThemeRadius::Window})
-          .set<engine::Draggable>({})  // drag it by its title or padding (rows take their presses)
-          .set<engine::StackingContext>({});
-  node(frame).set<LayoutItem>({}).set<engine::TextVisual>(
-      {.text = "Scroll list (drag rows to reorder)", .size = 13.0F})
-      .set<engine::Themed>({.text = engine::ThemeColor::TextDim});
+      engine::makeWindow(root, {.position = {20.0F, 535.0F}, .width = SizeRule::fixed(190), .padding = {8, 6, 8, 8},
+                                .gap = 6, .layer = 3, .title = "Scroll list (drag rows to reorder)"});
   // Theme switch: every themed color (windows, widgets, focus ring, text fields) follows.
   const flecs::entity themeChoice =
-      node(frame)
-          .set<LayoutItem>({})
-          .set<engine::Dropdown>({.options = {"Dark theme", "Light theme"}, .selected = 0, .size = 13.0F});
+      child(frame).set<engine::Dropdown>({.options = {"Dark theme", "Light theme"}, .selected = 0, .size = 13.0F});
   themeChoice.observe<engine::SelectionChanged>([themeChoice](engine::SelectionChanged& changed) {
     flecs::world ecs = themeChoice.world();
     engine::Theme theme = changed.index == 0 ? engine::Theme::dark() : engine::Theme::light();
     theme.set(engine::ThemeColor::Accent, engine::themeOf(ecs)[engine::ThemeColor::Accent]);  // keep the accent
     ecs.set<engine::Theme>(theme);
   });
-  const flecs::entity list = node(frame)
+  const flecs::entity list = child(frame)
                                  .set<LayoutContainer>({.direction = LayoutDirection::Column,
                                                         .gap = 2, .align = LayoutAlign::Stretch})
                                  .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(104)})
@@ -550,21 +491,11 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
     std::fflush(stdout);
   });
   for (int i = 1; i <= 30; ++i) {
-    const flecs::entity row = node(list)
-                                  .set<LayoutContainer>({.direction = LayoutDirection::Row,
-                                                         .padding = {8, 4, 8, 4},
-                                                         .align = LayoutAlign::Center})
-                                  .set<LayoutItem>({})
-                                  .set<engine::BoxVisual>({})
-                                  .set<engine::Themed>({.box = i % 2 == 0 ? engine::ThemeColor::Raised
-                                                                          : engine::ThemeColor::Surface,
-                                                        .interactive = true, .radius = engine::ThemeRadius::Control})
-                                  .add<engine::Interactive>()
-                                  .add<engine::Focusable>();
-    const flecs::entity text = node(row).set<LayoutItem>({}).set<engine::TextVisual>(
-        {.text = "Row " + std::to_string(i), .size = 14.0F})
-        .set<engine::Themed>({.text = engine::ThemeColor::Text});
-    row.set<ClickCounter>({.label = text});
+    const flecs::entity row = engine::makeButton(
+        list, "Row " + std::to_string(i),
+        {.role = i % 2 == 0 ? engine::ThemeColor::Raised : engine::ThemeColor::Surface, .textSize = 14.0F,
+         .padding = {8, 4, 8, 4}});
+    row.set<ClickCounter>({.label = row.get<engine::Button>().label});
     if (i == 1 || i == 3) {
       row.set<Anchor>({"row" + std::to_string(i)});
     }
@@ -574,29 +505,14 @@ flecs::entity buildScrollList(flecs::world& world, flecs::entity root) {
 
 // A small window with the engine's color picker; it sets the theme's accent color, so
 // buttons, highlights, the slider knob and the card header follow while you drag.
-flecs::entity buildAccentPicker(flecs::world& world, flecs::entity root) {
-  using engine::LayoutItem;
-  using engine::SizeRule;
-  const auto node = [&](flecs::entity parent) {
-    return world.entity().child_of(parent).set<engine::Transform2D>({}).set<engine::DrawOrder>({.layer = 3});
-  };
+flecs::entity buildAccentPicker(flecs::entity root) {
   const flecs::entity window =
-      node(root)
-          .set<engine::Transform2D>({.position = {470.0F, 300.0F}})
-          .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column, .padding = {10, 8, 10, 10},
-                                         .gap = 6})
-          .set<LayoutItem>({})
-          .set<engine::BoxVisual>({})
-          .set<engine::Themed>({.box = engine::ThemeColor::Window, .border = engine::ThemeColor::Border,
-                                .radius = engine::ThemeRadius::Window})
-          .set<engine::BorderVisual>({.width = 1})
-          .set<engine::Draggable>({})  // drag it by its padding or title
-          .set<engine::StackingContext>({});
-  node(window).set<LayoutItem>({}).set<engine::TextVisual>({.text = "Accent color", .size = 13.0F})
-      .set<engine::Themed>({.text = engine::ThemeColor::TextDim});
+      engine::makeWindow(root, {.position = {470.0F, 300.0F}, .align = engine::LayoutAlign::Start, .layer = 3,
+                                .title = "Accent color", .border = true});
   const flecs::entity picker =
-      node(window).set<LayoutItem>({}).set<engine::ColorPicker>(
-          {.color = engine::themeOf(world)[engine::ThemeColor::Accent], .alpha = false, .size = 140.0F})
+      child(window)
+          .set<engine::ColorPicker>({.color = engine::themeOf(window.world())[engine::ThemeColor::Accent],
+                                     .alpha = false, .size = 140.0F})
           .set<Anchor>({"AccentPicker"});
   picker.observe<engine::ColorChanged>([picker](engine::ColorChanged& changed) {
     flecs::world w = picker.world();
@@ -669,23 +585,20 @@ int main() {
     engine::FocusManager focus;
     engine::registerScrollComponents(world);
     engine::registerWidgetComponents(world);
+    engine::registerAnimationComponents(world);
     engine::ScrollInteraction scrolling;
     // First, so its entities draw before the windows' where layer and z are equal.
-    const Demo demo = buildDemo(root, icon, *images);
+    buildDemo(root, icon, *images, *injector.get<engine::IRenderer*>());
     if (debugAtlasEnabled()) {
       buildAtlasDebug(root);
     }
     const flecs::entity card = buildCard(world, root);
-    const flecs::entity panel = buildLayoutPanel(world, root);
+    const flecs::entity panel = buildLayoutPanel(root);
     // Resize grip (the engine widget): drag it to change the panel's width; its rows and
     // fields shrink with it, down to what their content needs.
-    world.entity()
-        .child_of(panel)
-        .set<engine::Transform2D>({})
-        .set<engine::DrawOrder>({.layer = 3, .z = 1.0F})
-        .set<engine::ResizeHandle>({.max = {640.0F, 0.0F}});
-    const flecs::entity scrollList = buildScrollList(world, root);
-    const flecs::entity accentPicker = buildAccentPicker(world, root);
+    child(panel).set<engine::DrawOrder>({.z = 1.0F}).set<engine::ResizeHandle>({.max = {640.0F, 0.0F}});
+    const flecs::entity scrollList = buildScrollList(root);
+    const flecs::entity accentPicker = buildAccentPicker(root);
     // A global shortcut: keys nobody focused handled reach the root. F5 puts the dragged
     // panel, card and list back.
     root.observe<engine::KeyInput>([panel, card, scrollList](engine::KeyInput& input) {
@@ -701,12 +614,8 @@ int main() {
     injector.get<engine::Application*>()->run([&](engine::IRenderer& target) {
       const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
       const float seconds = elapsed.count();
-      animateDemo(demo, *images, target.stats(), seconds, frame++);
-      // Sway and pulse; the position belongs to the drag.
-      engine::Transform2D& cardTransform = card.ensure<engine::Transform2D>();
-      cardTransform.rotation = 0.12F * std::sin(seconds);
-      cardTransform.scale = glm::vec2{1.0F + (0.05F * std::sin(seconds * 1.3F))};
-      card.modified<engine::Transform2D>();
+      engine::updateAnimations(world, seconds);  // the demo's motion, the card's sway
+      ++frame;
       // Scrolling first, so new offsets show in this frame's layout.
       const engine::PointerState pointer = window->pointer();
       scrolling.update(root, pointer, focus.focused(), window->inputEvents(), seconds);

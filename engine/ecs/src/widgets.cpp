@@ -102,7 +102,7 @@ void setUpHandle(flecs::entity handle) {
   if (!handle.has<BoxVisual>()) {
     handle.set<BoxVisual>({}).set<Themed>({.box = ThemeColor::Border});
   }
-  handle.set<Draggable>({.threshold = 0.0F}).add<HandleReady>();
+  handle.set<Draggable>({.threshold = 0.0F}).add<Floating>().add<HandleReady>();
   handle.observe<DragMove>([handle](DragMove& move) {
     const ResizeHandle& resize = handle.get<ResizeHandle>();
     const flecs::entity target = handleTarget(handle, resize);
@@ -173,6 +173,7 @@ void setUpSlider(flecs::entity slider) {
                                  .entity()
                                  .child_of(slider)
                                  .add<SliderKnob>()
+                                 .add<Floating>()
                                  .set<Transform2D>({})
                                  .set<DrawOrder>({.layer = order.layer, .z = order.z + 1.0F})
                                  .set<BoxVisual>({.size = glm::vec2{s.knobSize}})
@@ -415,6 +416,7 @@ flecs::entity createPopup(flecs::entity dropdown, const IRenderer& renderer) {
           .set<BorderVisual>({.width = 1.0F})
           .set<Themed>({.border = ThemeColor::Border})
           .set<DropdownPopup>({dropdown})
+          .add<Floating>()  // the top entity may be a container
           .add<KeepsFocus>()
           .set<StackingContext>({});  // opens in front of every other window
   styleBox(popup, d.popupColor, ThemeColor::Surface, false);
@@ -816,22 +818,79 @@ std::optional<glm::vec4> colorFromHex(std::string_view text) {
   return color;
 }
 
+flecs::entity makeLabel(flecs::entity parent, std::string text, float size, ThemeColor role) {
+  flecs::world world = parent.world();
+  const float pixels = size > 0.0F ? size : themeOf(world).textSize;
+  return world.entity()
+      .child_of(parent)
+      .set<TextVisual>({.text = std::move(text), .size = pixels})
+      .set<Themed>({.text = role});
+}
+
+flecs::entity makeButton(flecs::entity parent, std::string text, const ButtonStyle& style) {
+  flecs::world world = parent.world();
+  const flecs::entity button = world.entity()
+                                   .child_of(parent)
+                                   .set<LayoutContainer>({.direction = LayoutDirection::Row, .padding = style.padding})
+                                   .set<BoxVisual>({})
+                                   .set<Themed>({.box = style.role, .interactive = true, .radius = style.radius})
+                                   .add<Interactive>()
+                                   .add<Focusable>();
+  flecs::entity label;
+  if (!text.empty()) {
+    const bool onAccent = style.role == ThemeColor::Accent || style.role == ThemeColor::Danger;
+    label = makeLabel(button, std::move(text), style.textSize, onAccent ? ThemeColor::TextOnAccent : ThemeColor::Text);
+  }
+  return button.set<Button>({label});
+}
+
+flecs::entity makeWindow(flecs::entity parent, const WindowStyle& style) {
+  flecs::world world = parent.world();
+  Themed themed{.box = ThemeColor::Window, .radius = ThemeRadius::Window};
+  if (style.border) {
+    themed.border = ThemeColor::Border;
+  }
+  const flecs::entity window = world.entity()
+                                   .child_of(parent)
+                                   .set<Transform2D>({.position = style.position})
+                                   .set<DrawOrder>({.layer = style.layer})
+                                   .set<LayoutContainer>({.direction = LayoutDirection::Column,
+                                                          .padding = style.padding,
+                                                          .gap = style.gap,
+                                                          .align = style.align})
+                                   .set<LayoutItem>({style.width, SizeRule::fit()})
+                                   .set<BoxVisual>({})
+                                   .set<Themed>(themed);
+  if (style.border) {
+    window.set<BorderVisual>({.width = 1.0F});
+  }
+  if (style.draggable) {
+    window.set<Draggable>({});  // children that take presses (buttons, fields, rows) keep them
+  }
+  window.set<StackingContext>({});
+  if (!style.title.empty()) {
+    makeLabel(window, style.title, themeOf(world).smallTextSize, ThemeColor::TextDim);
+  }
+  return window;
+}
+
 void registerWidgetComponents(flecs::world& world) {
   world.component<ReorderableChildren>();
   world.component<Reordered>();
-  world.component<ResizeHandle>();
-  world.component<Slider>();
+  world.component<ResizeHandle>().add(flecs::With, world.component<Floating>());  // never laid out
+  world.component<Button>();
+  world.component<Slider>().add(flecs::With, world.component<Transform2D>());
   world.component<SliderKnob>();
   world.component<ValueChanged>();
   world.component<ReorderItem>();
   world.component<HandleReady>();
   world.component<SliderReady>();
-  world.component<Dropdown>();
+  world.component<Dropdown>().add(flecs::With, world.component<Transform2D>());
   world.component<SelectionChanged>();
   world.component<DropdownPopup>();
   world.component<DropdownOption>();
   world.component<DropdownReady>();
-  world.component<ColorPicker>();
+  world.component<ColorPicker>().add(flecs::With, world.component<Transform2D>());
   world.component<ColorChanged>();
   world.component<ColorPickerReady>();
 }
@@ -895,7 +954,7 @@ void updateWidgets(flecs::world& world, const IRenderer& renderer) {
   std::vector<std::pair<flecs::entity, flecs::entity>> newItems;
   world.each([&](flecs::entity container, const ReorderableChildren&) {
     container.children([&](flecs::entity child) {
-      if (child.has<LayoutItem>() && !child.has<ReorderItem>()) {
+      if (isLayoutItem(child) && !child.has<ReorderItem>()) {
         newItems.emplace_back(container, child);
       }
     });

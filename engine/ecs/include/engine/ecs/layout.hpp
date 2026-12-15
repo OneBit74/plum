@@ -24,7 +24,9 @@ struct SizeRule {
   static constexpr SizeRule grow(float weight = 1.0F) { return {Kind::Grow, weight}; }
 };
 
-/// Makes an entity take part in its parent's layout.
+/// How an entity takes part in its parent's layout. Children of a LayoutContainer are laid
+/// out whether they have one or not (without one: fit x fit, shrink 1), unless they are
+/// Floating or Hidden; set it to change the sizing rules.
 ///
 /// When a container's items need more room than it has, they shrink along its direction
 /// in proportion to `shrink` x their size, never below their minimum; across the direction
@@ -47,8 +49,9 @@ enum class LayoutAlign : std::uint8_t { Start, Center, End, Stretch };
 /// Placement of the items along the direction when none of them grows.
 enum class LayoutJustify : std::uint8_t { Start, Center, End, SpaceBetween };
 
-/// Arranges the children that have a LayoutItem, in scene (creation) order, one after
-/// another. Other children keep their own Transform2D.
+/// Arranges its children in scene (creation) order, one after another: every child with a
+/// Transform2D (which visuals, LayoutItem and LayoutContainer bring along), except Floating
+/// and Hidden ones. Floating children keep their own Transform2D.
 struct LayoutContainer {
   LayoutDirection direction{LayoutDirection::Column};
   glm::vec4 padding{0.0F};  // left, top, right, bottom
@@ -67,6 +70,20 @@ struct LayoutRect {
   glm::vec2 contentMin{0.0F};
 };
 
+/// Tag: a child of a LayoutContainer that layout leaves alone (it keeps its own
+/// Transform2D and takes no space), like CSS's `position: absolute`. The engine's own
+/// overlays (focus ring, scrollbar tracks, resize grip, slider knob, dropdown popup) have it.
+struct Floating {};
+
+/// Whether `child` is laid out by its parent's LayoutContainer: it has a Transform2D or a
+/// LayoutItem, and is neither Floating nor Hidden.
+[[nodiscard]] bool isLayoutItem(flecs::entity child);
+
+/// The child's LayoutItem, or the default one (fit x fit) when it has none.
+[[nodiscard]] const LayoutItem& layoutItemOf(flecs::entity child);
+
+/// Registers the layout components. LayoutItem and LayoutContainer bring a Transform2D
+/// along (flecs With), so laid-out entities need none of their own.
 void registerLayoutComponents(flecs::world& world);
 
 /// Lays out the tree under `root`, which must have a LayoutContainer. The root's size

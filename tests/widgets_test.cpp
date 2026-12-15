@@ -419,6 +419,73 @@ TEST_F(WidgetsTest, ResizeHandleSetsTheWidthWithinItsLimits) {
   release(grip);
 }
 
+// --- Building blocks ---
+
+TEST_F(WidgetsTest, MakeLabelUsesTheThemeSizeAndRole) {
+  const flecs::entity label = engine::makeLabel(root, "Hello");
+  EXPECT_EQ(label.parent(), root);
+  EXPECT_EQ(label.get<engine::TextVisual>().size, engine::themeOf(world).textSize);
+  EXPECT_EQ(label.get<engine::Themed>().text, engine::ThemeColor::Text);
+  EXPECT_TRUE(engine::isLayoutItem(label));
+  const flecs::entity dim = engine::makeLabel(root, "small", 11.0F, engine::ThemeColor::TextDim);
+  EXPECT_EQ(dim.get<engine::TextVisual>().size, 11.0F);
+  EXPECT_EQ(dim.get<engine::Themed>().text, engine::ThemeColor::TextDim);
+}
+
+TEST_F(WidgetsTest, MakeButtonClicksAndStylesItsLabel) {
+  const flecs::entity ok = engine::makeButton(root, "OK", {.role = engine::ThemeColor::Accent, .textSize = 16.0F});
+  const flecs::entity cancel = engine::makeButton(root, "Cancel");
+  const flecs::entity icon = engine::makeButton(root, "", {.role = engine::ThemeColor::Danger,
+                                                           .padding = glm::vec4{0.0F},
+                                                           .radius = engine::ThemeRadius::Round});
+  icon.set<LayoutItem>({SizeRule::fixed(22), SizeRule::fixed(22)});
+  int clicks = 0;
+  ok.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  frame();
+  const flecs::entity okLabel = ok.get<engine::Button>().label;
+  EXPECT_EQ(okLabel.get<engine::TextVisual>().text, "OK");
+  EXPECT_EQ(okLabel.get<engine::TextVisual>().size, 16.0F);
+  EXPECT_EQ(okLabel.get<engine::Themed>().text, engine::ThemeColor::TextOnAccent);
+  EXPECT_EQ(cancel.get<engine::Button>().label.get<engine::Themed>().text, engine::ThemeColor::Text);
+  EXPECT_FALSE(icon.get<engine::Button>().label.is_valid());
+  EXPECT_EQ(icon.get<engine::LayoutRect>().size, glm::vec2(22, 22));
+  const engine::Themed& themed = ok.get<engine::Themed>();
+  EXPECT_EQ(themed.box, engine::ThemeColor::Accent);
+  EXPECT_TRUE(themed.interactive);
+  EXPECT_EQ(themed.radius, engine::ThemeRadius::Control);
+  EXPECT_TRUE(ok.has<engine::Focusable>());
+  // The label sits inside the padding.
+  EXPECT_EQ(okLabel.get<Transform2D>().position, glm::vec2(14, 6));
+  press(worldCenter(ok));
+  release(worldCenter(ok));
+  EXPECT_EQ(clicks, 1);
+}
+
+TEST_F(WidgetsTest, MakeWindowIsAWindowWithTitleBorderAndDrag) {
+  const flecs::entity window =
+      engine::makeWindow(root, {.position = {40, 30}, .width = SizeRule::fixed(200), .padding = {10, 8, 10, 10},
+                                .gap = 6, .layer = 3, .title = "Settings", .border = true});
+  const flecs::entity body = world.entity().child_of(window).set<BoxVisual>({.size = {50, 40}});
+  body.set<LayoutItem>({SizeRule::fit(), SizeRule::fixed(40)});
+  engine::updateLayout(window, {0, 0}, renderer);
+  EXPECT_TRUE(window.has<engine::StackingContext>());
+  EXPECT_TRUE(window.has<engine::Draggable>());
+  EXPECT_EQ(window.get<engine::DrawOrder>().layer, 3);
+  EXPECT_EQ(window.get<engine::Themed>().border, engine::ThemeColor::Border);
+  EXPECT_EQ(window.get<engine::BorderVisual>().width, 1.0F);
+  flecs::entity title;
+  window.children([&](flecs::entity c) { title = title.is_valid() ? title : c; });  // the first child
+  EXPECT_EQ(title.get<engine::TextVisual>().text, "Settings");
+  EXPECT_EQ(title.get<engine::TextVisual>().size, engine::themeOf(world).smallTextSize);
+  EXPECT_EQ(window.get<engine::LayoutRect>().size.x, 200.0F);
+  EXPECT_EQ(body.get<engine::LayoutRect>().size.x, 180.0F);  // stretched inside the padding
+  EXPECT_GT(body.get<Transform2D>().position.y, 8.0F);       // below the title
+
+  const flecs::entity plain = engine::makeWindow(root, {.draggable = false});
+  EXPECT_FALSE(plain.has<engine::Draggable>());
+  EXPECT_FALSE(plain.has<engine::BorderVisual>());
+}
+
 // --- Slider ---
 
 TEST_F(WidgetsTest, SliderKnobFollowsTheValueAndDraggingOrClickingChangesIt) {

@@ -10,6 +10,7 @@
 
 #include "engine/assets/font_cache.hpp"
 #include "engine/assets/image_cache.hpp"
+#include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
@@ -61,6 +62,7 @@ class DocsExamplesTest : public ::testing::Test {
     engine::registerTextFieldComponents(world, nullptr);
     engine::registerScrollComponents(world);
     engine::registerWidgetComponents(world);
+    engine::registerAnimationComponents(world);
     root = world.entity("scene").set<engine::Transform2D>({});
   }
 
@@ -120,20 +122,17 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   const flecs::entity button =
       world.entity()
           .child_of(parent)
-          .set<engine::Transform2D>({})
           .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row,
                                          .padding = {14, 6, 14, 6}})
-          .set<engine::LayoutItem>({})
           .set<engine::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}, .cornerRadii = glm::vec4{6}})
           .add<engine::Interactive>()
           .add<engine::Focusable>();
-  world.entity()
-      .child_of(button)
-      .set<engine::Transform2D>({})
-      .set<engine::LayoutItem>({})
-      .set<engine::TextVisual>({.text = "OK", .size = 16.0F});
+  world.entity().child_of(button).set<engine::TextVisual>({.text = "OK", .size = 16.0F});
   int clicks = 0;
   button.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  const flecs::entity cancel = engine::makeButton(parent, "Cancel", {.textSize = 16.0F});
+  int cancels = 0;
+  cancel.observe<engine::Click>([&](engine::Click&) { ++cancels; });
 
   // "A text field"
   const flecs::entity name =
@@ -182,6 +181,10 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   // Tab focuses the button (first focusable), Enter clicks it.
   frame(panel, {press(engine::Key::Tab), press(engine::Key::Enter)});
   EXPECT_EQ(clicks, 1);
+  // The next Tab reaches the makeButton one, which clicks the same way.
+  frame(panel, {press(engine::Key::Tab), press(engine::Key::Enter)});
+  EXPECT_EQ(cancels, 1);
+  EXPECT_EQ(cancel.get<engine::Button>().label.get<engine::TextVisual>().text, "Cancel");
   // Tab to the text field, type, submit.
   frame(panel, {press(engine::Key::Tab), engine::TextEvent{U'A'}, engine::TextEvent{U'l'},
                 press(engine::Key::Enter)});
@@ -342,6 +345,31 @@ TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
   frame(panel);
   ASSERT_FALSE(drawnBoxes.empty());
   EXPECT_EQ(drawnBoxes.front().color, brand[engine::ThemeColor::Window]);  // the panel, drawn first
+}
+
+TEST_F(DocsExamplesTest, AWindowWithALiveLabel) {
+  // "A window with a live label"
+  const flecs::entity window = engine::makeWindow(
+      root, {.position = {600, 40}, .width = engine::SizeRule::fixed(220), .layer = 2, .title = "Status"});
+  engine::makeLabel(window, "Everything is fine");
+  // The label's update lives with it: updateAnimations() runs it every frame.
+  const flecs::entity uptime = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
+  uptime.set<engine::Animated>({[](flecs::entity e, const engine::AnimationTime& time) {
+    e.ensure<engine::TextVisual>().text = "up " + std::to_string(static_cast<int>(time.seconds)) + " s";
+  }});
+  const flecs::entity close = engine::makeButton(window, "Close");
+  close.observe<engine::Click>([window](engine::Click&) { window.add<engine::Hidden>(); });
+
+  engine::updateAnimations(world, 3.5F);
+  frame(window);
+  EXPECT_EQ(uptime.get<engine::TextVisual>().text, "up 3 s");
+  EXPECT_EQ(window.get<engine::LayoutRect>().size.x, 220.0F);
+  // Clicking Close hides the window.
+  const glm::vec2 at{close.get<engine::WorldTransform2D>().matrix *
+                     glm::vec3{close.get<engine::LayoutRect>().size * 0.5F, 1.0F}};
+  frame(window, {}, {.position = at, .primaryDown = true, .inside = true});
+  frame(window, {}, {.position = at, .inside = true});
+  EXPECT_TRUE(window.has<engine::Hidden>());
 }
 
 }  // namespace

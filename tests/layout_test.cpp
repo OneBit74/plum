@@ -67,6 +67,43 @@ class LayoutTest : public ::testing::Test {
   std::shared_ptr<engine::SlugFont> font;
 };
 
+// --- What takes part in a layout ---
+
+TEST_F(LayoutTest, VisualsAndLayoutComponentsBringATransform) {
+  const flecs::entity box = world.entity().set<engine::BoxVisual>({});
+  const flecs::entity text = world.entity().set<engine::TextVisual>({});
+  const flecs::entity item = world.entity().set<LayoutItem>({});
+  const flecs::entity row = world.entity().set<LayoutContainer>({});
+  for (const flecs::entity e : {box, text, item, row}) {
+    EXPECT_TRUE(e.has<Transform2D>());
+    EXPECT_TRUE(e.has(flecs::OrderedChildren));  // Transform2D's own trait comes along too
+  }
+}
+
+TEST_F(LayoutTest, ChildrenAreItemsUnlessFloatingOrWithoutATransform) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .gap = 10});
+  const flecs::entity a = world.entity().child_of(row).set<engine::TextVisual>({.text = "OK", .size = 20});
+  const flecs::entity free = world.entity().child_of(row).set<Transform2D>({.position = {7, 8}}).add<engine::Floating>();
+  const flecs::entity b = fixed(row, 30, 10);
+  const flecs::entity plain = world.entity().child_of(row);  // no transform: not drawn, not laid out
+  layout(row, {500, 100});
+  EXPECT_TRUE(a.has<engine::LayoutRect>());
+  EXPECT_NEAR(position(b).x, size(a).x + 10.0F, 0.5F);  // the floating child took no space (positions snap to pixels)
+  EXPECT_EQ(position(free), glm::vec2(7, 8));
+  EXPECT_FALSE(free.has<engine::LayoutRect>());
+  EXPECT_FALSE(plain.has<engine::LayoutRect>());
+  EXPECT_TRUE(engine::isLayoutItem(a));
+  EXPECT_FALSE(engine::isLayoutItem(free));
+  EXPECT_FALSE(engine::isLayoutItem(plain));
+  EXPECT_EQ(engine::layoutItemOf(a).width.kind, SizeRule::Kind::Fit);  // the default rules
+
+  // Becoming Floating later drops the rect layout gave it.
+  a.add<engine::Floating>();
+  EXPECT_FALSE(a.has<engine::LayoutRect>());
+  layout(row, {500, 100});
+  EXPECT_EQ(position(b).x, 0.0F);
+}
+
 TEST_F(LayoutTest, RowPlacesItemsWithPaddingAndGap) {
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row,
                                            .padding = {10, 5, 10, 5}, .gap = 4});

@@ -394,13 +394,16 @@ void registerSceneComponents(flecs::world& world) {
           bringToFront(it.world().get_world().entity(it.entity(row).id()));
         }
       });
-  world.component<BoxVisual>();
-  world.component<BorderVisual>();
-  world.component<GradientVisual>();
+  // Visuals bring a Transform2D along (flecs With): an entity that draws something needs no
+  // empty Transform2D of its own, and inside a LayoutContainer it is laid out.
+  const flecs::entity transform = world.component<Transform2D>();
+  world.component<BoxVisual>().add(flecs::With, transform);
+  world.component<BorderVisual>().add(flecs::With, transform);
+  world.component<GradientVisual>().add(flecs::With, transform);
   world.component<InteractiveColors>();
   registerThemeComponents(world);
-  world.component<ImageVisual>();
-  world.component<AtlasPageVisual>();
+  world.component<ImageVisual>().add(flecs::With, transform);
+  world.component<AtlasPageVisual>().add(flecs::With, transform);
   world.component<ImageAssets>();
   world.observer<ImageVisual>("ResolveImageVisual").event(flecs::OnSet).each(resolveImage);
   world.component<FontAssets>();
@@ -410,7 +413,7 @@ void registerSceneComponents(flecs::world& world) {
   world.observer<TextField>("ResolveTextFieldFont")
       .event(flecs::OnSet)
       .each([](flecs::entity entity, TextField& field) { resolveFont(entity, field.fontPath, field.font); });
-  world.component<TextVisual>();
+  world.component<TextVisual>().add(flecs::With, transform);
   world.component<Hidden>();
 }
 
