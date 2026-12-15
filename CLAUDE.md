@@ -14,6 +14,13 @@ recipes. The owner asked (2026-12-13) for it to be maintained in every future ta
 - The guide's recipes are compiled and run by `tests/docs_examples_test.cpp`; keep the two
   in step.
 
+## Commits
+
+Commit without asking for permission, whenever it makes sense: after a finished,
+tested piece of work (build warning-free, tests passing), one commit per logical change,
+with the guide and HANDOFF updates that belong to it. Do not commit half-done or failing
+work. This covers local commits only; pushing still needs the owner's go-ahead.
+
 ## CI
 
 After every push, watch the CI run it starts (`.github/workflows/ci.yml`) until it
