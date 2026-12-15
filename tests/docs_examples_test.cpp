@@ -20,6 +20,7 @@
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
+#include "guide_examples.hpp"
 #include "mocks.hpp"
 
 namespace {
@@ -96,271 +97,208 @@ class DocsExamplesTest : public ::testing::Test {
 
 engine::KeyEvent press(engine::Key key) { return {key, engine::KeyAction::Press, {}}; }
 
-TEST_F(DocsExamplesTest, RecipesWorkAsDescribed) {
-  // "A laid-out panel"
-  const flecs::entity panel =
-      world.entity()
-          .child_of(root)
-          .set<engine::Transform2D>({.position = {40, 40}})  // the panel itself is placed by hand
-          .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column,
-                                         .padding = {12, 12, 12, 12}, .gap = 8,
-                                         .align = engine::LayoutAlign::Stretch})
-          .set<engine::LayoutItem>({engine::SizeRule::fixed(300), engine::SizeRule::fit()})
-          .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 1.0F}});
-  const flecs::entity row = world.entity().child_of(panel)
-      .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row});
-  world.entity().child_of(row)
-      .set<engine::TextVisual>({.text = "Volume"});
-  world.entity().child_of(row)
-      .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(1)});
-  const flecs::entity value = world.entity().child_of(row).set<engine::TextVisual>({.text = "80 %"});
-
-  // "A button"
-  const flecs::entity parent = panel;
-  const flecs::entity button =
-      world.entity()
-          .child_of(parent)
-          .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row,
-                                         .padding = {14, 6, 14, 6}})
-          .set<engine::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}, .cornerRadii = glm::vec4{6}})
-          .add<engine::Interactive>()
-          .add<engine::Focusable>();
-  world.entity().child_of(button).set<engine::TextVisual>({.text = "OK", .size = 16.0F});
-  int clicks = 0;
-  button.observe<engine::Click>([&](engine::Click&) { ++clicks; });
-  const flecs::entity cancel = engine::makeButton(parent, "Cancel", {.textSize = 16.0F});
-  int cancels = 0;
-  cancel.observe<engine::Click>([&](engine::Click&) { ++cancels; });
-
-  // "A text field"
-  const flecs::entity name =
-      world.entity()
-          .child_of(panel)
-          .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fit()})
-          .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
-          .set<engine::TextField>({.size = 15.0F, .placeholder = "your name"});
-  std::string submitted;
-  name.observe<engine::TextSubmitted>([&submitted, name] {
-    submitted = name.get<engine::TextField>().text();
-  });
-
-  // "A scrolling list"
-  const flecs::entity list =
-      world.entity()
-          .child_of(panel)
-          .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column,
-                                         .gap = 2, .align = engine::LayoutAlign::Stretch})
-          .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(120)})
-          .set<engine::ScrollContainer>({});
-  for (int i = 0; i < 50; ++i) {
-    world.entity().child_of(list)
-        .set<engine::TextVisual>({.text = "Row " + std::to_string(i)});
+// The recipes of docs/GUIDE.md are examples in docs/examples/guide_examples.cpp (the guide
+// shows their code next to a picture rendered from it). Each test builds one and checks
+// that it behaves as the guide says. Entities are found by what they are.
+class RecipeTest : public DocsExamplesTest {
+ protected:
+  flecs::entity build(const std::string& name) {
+    layoutRoot = engine::guide::example(name).build(root);
+    frame(layoutRoot);
+    frame(layoutRoot);  // widgets set their parts up and lay them out from the next frame
+    return layoutRoot;
   }
-
-  // "Fonts in the scene"
-  world.entity().child_of(parent).set<engine::TextVisual>({.text = "Hi"});
-  const flecs::entity big = world.entity().child_of(parent)
-      .set<engine::TextVisual>({.fontPath = "fonts/Inter-Regular.otf", .text = "Hi", .size = 24});
-  EXPECT_TRUE(big.get<engine::TextVisual>().font);
-  EXPECT_NE(big.get<engine::TextVisual>().font, value.get<engine::TextVisual>().font);
-
-  // "An image by path"
-  const flecs::entity icon = world.entity().child_of(root).set<engine::Transform2D>({.position = {100, 100}})
-      .set<engine::ImageVisual>({.path = "images/icon-128.png", .size = {32, 32}});
-
-  frame(panel);
-  // The value sits at the right end of its row (inside the 12 px padding).
-  const float valueRight = value.get<engine::Transform2D>().position.x + value.get<engine::LayoutRect>().size.x;
-  EXPECT_NEAR(valueRight, 300.0F - 24.0F, 1.0F);
-  EXPECT_TRUE(icon.get<engine::ImageVisual>().image);
-
-  // Tab focuses the button (first focusable), Enter clicks it.
-  frame(panel, {press(engine::Key::Tab), press(engine::Key::Enter)});
-  EXPECT_EQ(clicks, 1);
-  // The next Tab reaches the makeButton one, which clicks the same way.
-  frame(panel, {press(engine::Key::Tab), press(engine::Key::Enter)});
-  EXPECT_EQ(cancels, 1);
-  EXPECT_EQ(cancel.get<engine::Button>().label.get<engine::TextVisual>().text, "Cancel");
-  // Tab to the text field, type, submit.
-  frame(panel, {press(engine::Key::Tab), engine::TextEvent{U'A'}, engine::TextEvent{U'l'},
-                press(engine::Key::Enter)});
-  EXPECT_EQ(submitted, "Al");
-
-  // The wheel over the list scrolls it.
-  const glm::mat3 listWorld = list.get<engine::WorldTransform2D>().matrix;
-  const glm::vec2 overList{listWorld * glm::vec3{20.0F, 20.0F, 1.0F}};
-  frame(panel, {}, {.position = overList, .inside = true, .wheel = {0.0F, -1.0F}});
-  EXPECT_GT(list.get<engine::ScrollContainer>().offset.y, 0.0F);
-
-  // "Dragging: a movable panel and a slider"
-  const flecs::entity header = row;
-  const flecs::entity track = world.entity().child_of(panel)
-      .set<engine::LayoutItem>({engine::SizeRule::fixed(200), engine::SizeRule::fixed(6)});
-  header.set<engine::Draggable>({.target = panel});
-  const flecs::entity knob =
-      world.entity()
-          .child_of(track)
-          .set<engine::Transform2D>({.position = {0, 3}})
-          .set<engine::BoxVisual>({.size = {14, 14}})
-          .set<engine::Draggable>({.vertical = false, .min = {0, 3}, .max = {200, 3}, .threshold = 0});
-  float volume = 0.0F;
-  knob.observe<engine::DragMove>([&volume](engine::DragMove& move) {
-    volume = move.position.x / 200.0F;  // 0..1
-  });
-  frame(panel);
-
-  auto drag = [&](flecs::entity what, glm::vec2 by) {
-    const glm::vec2 from{what.get<engine::WorldTransform2D>().matrix * glm::vec3{4.0F, 2.0F, 1.0F}};
-    frame(panel, {}, {.position = from, .primaryDown = true, .inside = true});
-    frame(panel, {}, {.position = from + by, .primaryDown = true, .inside = true});
-    frame(panel, {}, {.position = from + by, .primaryDown = false, .inside = true});
-  };
-  drag(header, {50, 30});
-  EXPECT_EQ(panel.get<engine::Transform2D>().position, glm::vec2(90, 70));
-  drag(knob, {80, 40});
-  EXPECT_FLOAT_EQ(volume, 0.4F);
-  EXPECT_EQ(knob.get<engine::Transform2D>().position, glm::vec2(80, 3));
-  EXPECT_EQ(clicks, 1);  // drags do not click
-
-  // "Drag and drop: a reorderable list" (rows of the scrolling list)
-  std::vector<flecs::entity> listRows;
-  list.children([&](flecs::entity e) {
-    if (engine::isLayoutItem(e)) {  // not the scrollbar tracks
-      listRows.push_back(e);
-    }
-  });
-  ASSERT_GE(listRows.size(), 2U);
-  for (const flecs::entity listRow : listRows) {
-    listRow.set<engine::Draggable>({.dropKind = "row"}).set<engine::DropTarget>({.accepts = "row"});
-    listRow.observe<engine::Drop>([listRow](engine::Drop& drop) {
-      if (drop.local.y < listRow.get<engine::LayoutRect>().size.y * 0.5F) {
-        engine::placeBefore(drop.dragged, listRow);
-      } else {
-        engine::placeAfter(drop.dragged, listRow);
+  void step(std::vector<engine::InputEvent> events = {}, engine::PointerState pointer = {}) {
+    engine::updateAnimations(world, seconds);
+    frame(layoutRoot, std::move(events), pointer);
+  }
+  // The entities under `parent` (depth first) for which `test` holds.
+  template <typename Test>
+  std::vector<flecs::entity> all(flecs::entity parent, Test test) {
+    std::vector<flecs::entity> found;
+    parent.children([&](flecs::entity child) {
+      if (test(child)) {
+        found.push_back(child);
+      }
+      for (const flecs::entity e : all(child, test)) {
+        found.push_back(e);
       }
     });
+    return found;
   }
-  // Stop the smooth scroll the wheel started above, so the rows hold still.
-  list.ensure<engine::ScrollContainer>().offset = {0, 0};
-  list.ensure<engine::ScrollContainer>().animating = false;
-  frame(panel);
-  const flecs::entity first = listRows[0];
-  const flecs::entity second = listRows[1];
-  const glm::vec2 firstAt{first.get<engine::WorldTransform2D>().matrix * glm::vec3{5.0F, 3.0F, 1.0F}};
-  const float rowHeight = first.get<engine::LayoutRect>().size.y;
-  const glm::vec2 lowerHalfOfSecond{second.get<engine::WorldTransform2D>().matrix *
-                                    glm::vec3{5.0F, rowHeight * 0.75F, 1.0F}};
-  frame(panel, {}, {.position = firstAt, .primaryDown = true, .inside = true});
-  frame(panel, {}, {.position = lowerHalfOfSecond, .primaryDown = true, .inside = true});
-  EXPECT_TRUE(second.has<engine::DropHovered>());
-  frame(panel, {}, {.position = lowerHalfOfSecond, .primaryDown = false, .inside = true});
-  std::vector<flecs::entity> order;
-  list.children([&](flecs::entity e) {
-    if (engine::isLayoutItem(e)) {
-      order.push_back(e);
-    }
-  });
-  ASSERT_GE(order.size(), 2U);
-  EXPECT_EQ(order[0], second);
-  EXPECT_EQ(order[1], first);
-
-  // "Widgets: a slider, a resize handle, a reorderable list"
-  float lastValue = -1.0F;
-  const flecs::entity volumeSlider = world.entity()
-      .child_of(panel)
-      .set<engine::LayoutItem>({engine::SizeRule::fixed(160), engine::SizeRule::fixed(6)})
-      .set<engine::Slider>({.value = 50, .min = 0, .max = 100, .step = 1});
-  volumeSlider.observe<engine::ValueChanged>([&](engine::ValueChanged& changed) { lastValue = changed.value; });
-  const flecs::entity handle =
-      world.entity().child_of(panel).set<engine::ResizeHandle>({});
-  const flecs::entity widgetList = world.entity().child_of(panel)
-      .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column});
-  for (int i = 0; i < 3; ++i) {
-    world.entity().child_of(widgetList)
-        .set<engine::LayoutItem>({engine::SizeRule::fixed(50), engine::SizeRule::fixed(20)})
-        .set<engine::BoxVisual>({});
+  template <typename Test>
+  flecs::entity first(Test test) {
+    const std::vector<flecs::entity> found = all(root, test);
+    return found.empty() ? flecs::entity{} : found.front();
   }
-  widgetList.set<engine::ReorderableChildren>({.kind = "row"});
-  frame(panel);
-  int knobs = 0;
-  volumeSlider.children([&](flecs::entity e) { knobs += e.has<engine::SliderKnob>() ? 1 : 0; });
-  EXPECT_EQ(knobs, 1);
-  EXPECT_EQ(handle.get<engine::Transform2D>().position, panel.get<engine::LayoutRect>().size - 12.0F);
-  widgetList.children([&](flecs::entity e) {
-    if (engine::isLayoutItem(e)) {
-      EXPECT_TRUE(e.has<engine::Draggable>());
-    }
-  });
-  // A click on the slider's track at 3/4 sets the value.
-  const glm::vec2 onTrack{volumeSlider.get<engine::WorldTransform2D>().matrix * glm::vec3{120.0F, 3.0F, 1.0F}};
-  frame(panel, {}, {.position = onTrack, .primaryDown = true, .inside = true});
-  frame(panel, {}, {.position = onTrack, .primaryDown = false, .inside = true});
-  EXPECT_EQ(lastValue, 75.0F);
+  static glm::vec2 at(flecs::entity e, glm::vec2 local) {
+    return glm::vec2{e.get<engine::WorldTransform2D>().matrix * glm::vec3{local, 1.0F}};
+  }
+  static glm::vec2 center(flecs::entity e) { return at(e, e.get<engine::LayoutRect>().size * 0.5F); }
+  void click(glm::vec2 point) {
+    step({}, {.position = point, .primaryDown = true, .inside = true});
+    step({}, {.position = point, .inside = true});
+  }
+  void drag(glm::vec2 from, glm::vec2 to) {
+    step({}, {.position = from, .primaryDown = true, .inside = true});
+    step({}, {.position = to, .primaryDown = true, .inside = true});
+    step({}, {.position = to, .inside = true});
+  }
+  static std::string text(flecs::entity e) { return e.get<engine::TextVisual>().text; }
 
-  // ... "A color picker (here without alpha)."
-  glm::vec4 pickedColor{0.0F};
-  const flecs::entity picker = world.entity()
-      .child_of(panel)
-      .set<engine::ColorPicker>({.color = {0.9F, 0.4F, 0.1F, 1.0F}, .alpha = false});
-  picker.observe<engine::ColorChanged>([&](engine::ColorChanged& c) { pickedColor = c.color; });
-  frame(panel);
-  frame(panel);
-  EXPECT_EQ(picker.get<engine::ColorPicker>().hex.get<engine::TextField>().text(), "#E6661A");
-  picker.get<engine::ColorPicker>().hex.ensure<engine::TextField>().editor.setText("#00FF00");
-  picker.get<engine::ColorPicker>().hex.emit<engine::TextChanged>();
-  EXPECT_EQ(pickedColor, glm::vec4(0, 1, 0, 1));
+  flecs::entity layoutRoot;
+};
 
-  // ... "A dropdown selection."
-  int pickedQuality = -1;
-  const flecs::entity quality = world.entity()
-      .child_of(panel)
-      .set<engine::LayoutItem>({engine::SizeRule::fixed(120), engine::SizeRule::fit()})
-      .set<engine::Dropdown>({.options = {"Low", "Medium", "High"}, .selected = 1});
-  quality.observe<engine::SelectionChanged>([&](engine::SelectionChanged& s) { pickedQuality = s.index; });
-  frame(panel);
-  focus.focus(quality);
-  frame(panel, {press(engine::Key::Enter)});  // opens
-  frame(panel, {press(engine::Key::Down), press(engine::Key::Enter)});  // Medium -> High
-  EXPECT_EQ(pickedQuality, 2);
-  EXPECT_FALSE(quality.get<engine::Dropdown>().open);
-
-  // "Theming"
-  const flecs::entity title = world.entity().child_of(panel).set<engine::TextVisual>({.text = "Title"});
-  panel.set<engine::Themed>({.box = engine::ThemeColor::Window, .border = engine::ThemeColor::Border});
-  title.set<engine::Themed>({.text = engine::ThemeColor::Text});
-  world.set<engine::Theme>(engine::Theme::light());
-  engine::Theme brand = engine::Theme::dark();
-  brand.set(engine::ThemeColor::Accent, {0.9F, 0.4F, 0.1F, 1.0F});
-  world.set<engine::Theme>(brand);
-  std::vector<engine::Box> drawnBoxes;
-  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { drawnBoxes.push_back(b); });
-  frame(panel);
-  ASSERT_FALSE(drawnBoxes.empty());
-  EXPECT_EQ(drawnBoxes.front().color, brand[engine::ThemeColor::Window]);  // the panel, drawn first
+TEST_F(RecipeTest, AButtonClicksByMouseAndKeyboard) {
+  build("recipe-button");
+  const flecs::entity byHand = first([](flecs::entity e) { return e.has<engine::Focusable>() && !e.has<engine::Button>(); });
+  const flecs::entity cancel = first([](flecs::entity e) { return e.has<engine::Button>(); });
+  int clicks = 0;
+  int cancels = 0;
+  byHand.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  cancel.observe<engine::Click>([&](engine::Click&) { ++cancels; });
+  // Tab focuses the hand-built button (the first focusable), Enter clicks it; the next Tab
+  // reaches the makeButton one.
+  step({press(engine::Key::Tab), press(engine::Key::Enter)});
+  EXPECT_EQ(clicks, 1);
+  step({press(engine::Key::Tab), press(engine::Key::Enter)});
+  EXPECT_EQ(cancels, 1);
+  click(center(byHand));
+  EXPECT_EQ(clicks, 2);
+  EXPECT_EQ(text(cancel.get<engine::Button>().label), "Cancel");
 }
 
-TEST_F(DocsExamplesTest, AWindowWithALiveLabel) {
-  // "A window with a live label"
-  const flecs::entity window = engine::makeWindow(
-      root, {.position = {600, 40}, .width = engine::SizeRule::fixed(220), .layer = 2, .title = "Status"});
-  engine::makeLabel(window, "Everything is fine");
-  // The label's update lives with it: updateAnimations() runs it every frame.
-  const flecs::entity uptime = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
-  uptime.set<engine::Animated>({[](flecs::entity e, const engine::AnimationTime& time) {
-    e.ensure<engine::TextVisual>().text = "up " + std::to_string(static_cast<int>(time.seconds)) + " s";
-  }});
-  const flecs::entity close = engine::makeButton(window, "Close");
-  close.observe<engine::Click>([window](engine::Click&) { window.add<engine::Hidden>(); });
+TEST_F(RecipeTest, ThemingRestylesThePanel) {
+  std::vector<engine::Box> drawn;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { drawn.push_back(b); });
+  build("recipe-theming");
+  const engine::Theme& theme = engine::themeOf(world);
+  EXPECT_EQ(theme[engine::ThemeColor::Accent], glm::vec4(0.9F, 0.4F, 0.1F, 1.0F));
+  drawn.clear();
+  step();
+  ASSERT_FALSE(drawn.empty());
+  EXPECT_EQ(drawn.front().color, theme[engine::ThemeColor::Window]);  // the panel, drawn first
+  EXPECT_EQ(drawn.front().borderColor, theme[engine::ThemeColor::Border]);
+}
 
-  engine::updateAnimations(world, 3.5F);
-  frame(window);
-  EXPECT_EQ(uptime.get<engine::TextVisual>().text, "up 3 s");
+TEST_F(RecipeTest, ALaidOutPanelPushesTheValueRight) {
+  const flecs::entity panel = build("recipe-panel");
+  EXPECT_EQ(panel.get<engine::LayoutRect>().size.x, 300.0F);
+  const flecs::entity value = first([](flecs::entity e) { return e.has<engine::TextVisual>() && text(e) == "80 %"; });
+  // The value ends at the right of its row, inside the 12 px padding.
+  const float right = value.get<engine::Transform2D>().position.x + value.get<engine::LayoutRect>().size.x;
+  EXPECT_NEAR(right, 300.0F - 24.0F, 1.0F);
+}
+
+TEST_F(RecipeTest, DraggingMovesThePanelAndTheKnob) {
+  const flecs::entity panel = build("recipe-dragging");
+  const flecs::entity header = first([](flecs::entity e) { return e.has<engine::Draggable>() && e.has<engine::TextVisual>(); });
+  const glm::vec2 start = panel.get<engine::Transform2D>().position;
+  drag(at(header, {4, 4}), at(header, {4, 4}) + glm::vec2{50, 30});
+  EXPECT_EQ(panel.get<engine::Transform2D>().position, start + glm::vec2(50, 30));
+  const flecs::entity knob = first([](flecs::entity e) { return e.has<engine::Draggable>() && e.has<engine::BoxVisual>(); });
+  const flecs::entity volume = first([](flecs::entity e) { return e.has<engine::TextVisual>() && text(e).starts_with("Volume"); });
+  drag(at(knob, {0, 0}), at(knob, {0, 0}) + glm::vec2{-80, 40});  // only along the track
+  EXPECT_EQ(knob.get<engine::Transform2D>().position, glm::vec2(40, 3));
+  EXPECT_EQ(text(volume), "Volume 20 %");
+}
+
+TEST_F(RecipeTest, DragAndDropReordersTheRows) {
+  const flecs::entity list = build("recipe-drag-drop");
+  const auto rows = [&] { return all(list, [](flecs::entity e) { return e.has<engine::DropTarget>(); }); };
+  ASSERT_EQ(rows().size(), 4U);
+  const flecs::entity apples = rows()[0];
+  const flecs::entity bread = rows()[1];
+  const float height = bread.get<engine::LayoutRect>().size.y;
+  step({}, {.position = at(apples, {5, 3}), .primaryDown = true, .inside = true});
+  step({}, {.position = at(bread, {5, height * 0.75F}), .primaryDown = true, .inside = true});
+  EXPECT_TRUE(bread.has<engine::DropHovered>());
+  step({}, {.position = at(bread, {5, height * 0.75F}), .inside = true});
+  EXPECT_EQ(rows()[0], bread);  // dropped on the lower half: after it
+  EXPECT_EQ(rows()[1], apples);
+}
+
+TEST_F(RecipeTest, WidgetsWork) {
+  const flecs::entity panel = build("recipe-widgets");
+  const flecs::entity slider = first([](flecs::entity e) { return e.has<engine::Slider>(); });
+  const flecs::entity dropdown = first([](flecs::entity e) { return e.has<engine::Dropdown>(); });
+  const flecs::entity handle = first([](flecs::entity e) { return e.has<engine::ResizeHandle>(); });
+  const flecs::entity list = first([](flecs::entity e) { return e.has<engine::ReorderableChildren>(); });
+  EXPECT_EQ(all(slider, [](flecs::entity e) { return e.has<engine::SliderKnob>(); }).size(), 1U);
+  EXPECT_EQ(handle.get<engine::Transform2D>().position, panel.get<engine::LayoutRect>().size - 12.0F);
+  for (const flecs::entity row : all(list, [](flecs::entity e) { return e.has<engine::Button>(); })) {
+    EXPECT_TRUE(row.has<engine::Draggable>());
+  }
+  const flecs::entity status = first([](flecs::entity e) { return e.has<engine::TextVisual>() && text(e) == "Change something"; });
+  // A click on the slider's track at 3/4 sets the value.
+  click(at(slider, {slider.get<engine::LayoutRect>().size.x * 0.75F, 3.0F}));
+  EXPECT_EQ(slider.get<engine::Slider>().value, 75.0F);
+  EXPECT_EQ(text(status), "Volume 75");
+  // The dropdown opens and chooses with the keyboard.
+  focus.focus(dropdown);
+  step({press(engine::Key::Enter)});                           // opens
+  step({press(engine::Key::Down), press(engine::Key::Enter)});  // Medium -> High
+  EXPECT_EQ(text(status), "Quality 2");
+  EXPECT_FALSE(dropdown.get<engine::Dropdown>().open);
+}
+
+TEST_F(RecipeTest, TheColorPickerShowsAndTakesHex) {
+  build("color-picker");
+  const flecs::entity picker = first([](flecs::entity e) { return e.has<engine::ColorPicker>(); });
+  step();
+  const flecs::entity hex = picker.get<engine::ColorPicker>().hex;
+  EXPECT_EQ(hex.get<engine::TextField>().text(), engine::colorToHex(picker.get<engine::ColorPicker>().color, true));
+  hex.ensure<engine::TextField>().editor.setText("#00FF00");
+  hex.emit<engine::TextChanged>();
+  // The example makes the picked color the theme's accent.
+  EXPECT_EQ(glm::vec3(engine::themeOf(world)[engine::ThemeColor::Accent]), glm::vec3(0, 1, 0));
+}
+
+TEST_F(RecipeTest, ATextFieldGreetsOnEnter) {
+  build("recipe-text-field");
+  const flecs::entity greeting = first([](flecs::entity e) { return e.has<engine::TextVisual>() && !e.has<engine::Button>(); });
+  EXPECT_EQ(text(greeting), "What is your name?");
+  step({press(engine::Key::Tab), engine::TextEvent{U'A'}, engine::TextEvent{U'l'}, press(engine::Key::Enter)});
+  EXPECT_EQ(text(greeting), "Hello, Al!");
+}
+
+TEST_F(RecipeTest, TheListScrollsWithTheWheel) {
+  build("recipe-scrolling");
+  const flecs::entity list = first([](flecs::entity e) { return e.has<engine::ScrollContainer>(); });
+  step({}, {.position = at(list, {20, 20}), .inside = true, .wheel = {0.0F, -1.0F}});
+  EXPECT_GT(list.get<engine::ScrollContainer>().offset.y, 0.0F);
+}
+
+TEST_F(RecipeTest, FontsByPathAreLoadedAndShared) {
+  build("recipe-fonts");
+  const std::vector<flecs::entity> texts = all(root, [](flecs::entity e) {
+    const engine::TextVisual* t = e.try_get<engine::TextVisual>();
+    return t != nullptr && t->size >= 20.0F;  // not the window's title
+  });
+  ASSERT_EQ(texts.size(), 2U);
+  EXPECT_TRUE(texts[0].get<engine::TextVisual>().font);  // the default font
+  EXPECT_TRUE(texts[1].get<engine::TextVisual>().font);
+  EXPECT_NE(texts[0].get<engine::TextVisual>().font, texts[1].get<engine::TextVisual>().font);
+}
+
+TEST_F(RecipeTest, ImagesLoadByPathAndMissingOnesShowAPlaceholder) {
+  build("recipe-images");
+  const std::vector<flecs::entity> images = all(root, [](flecs::entity e) { return e.has<engine::ImageVisual>(); });
+  ASSERT_EQ(images.size(), 2U);
+  EXPECT_TRUE(images[0].get<engine::ImageVisual>().image);
+  EXPECT_FALSE(images[0].get<engine::ImageVisual>().image.isMissing());
+  EXPECT_TRUE(images[1].get<engine::ImageVisual>().image.isMissing());
+}
+
+TEST_F(RecipeTest, AWindowWithALiveLabel) {
+  const flecs::entity window = build("recipe-live-label");
+  seconds = 3.5F;
+  step();
+  const flecs::entity uptime = first([](flecs::entity e) { return e.has<engine::TextVisual>() && text(e).starts_with("up "); });
+  EXPECT_EQ(text(uptime), "up 3 s");
   EXPECT_EQ(window.get<engine::LayoutRect>().size.x, 220.0F);
   // Clicking Close hides the window.
-  const glm::vec2 at{close.get<engine::WorldTransform2D>().matrix *
-                     glm::vec3{close.get<engine::LayoutRect>().size * 0.5F, 1.0F}};
-  frame(window, {}, {.position = at, .primaryDown = true, .inside = true});
-  frame(window, {}, {.position = at, .inside = true});
+  click(center(first([](flecs::entity e) { return e.has<engine::Button>(); })));
   EXPECT_TRUE(window.has<engine::Hidden>());
 }
 

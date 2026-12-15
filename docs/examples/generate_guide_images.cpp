@@ -196,6 +196,7 @@ int render(const guide::Example& example, IWindow& window, IRenderer& renderer, 
   for (int frame = 0; frame < 30 && !shot; ++frame) {
     window.pollEvents();
     renderer.beginFrame(window.framebufferSize(), window.contentScale());
+    updateAnimations(world, 42.0F);  // a fixed time: live labels show "42 s" in every run
     updateLayout(layoutRoot, glm::vec2{0.0F}, renderer);
     updateWidgets(world, renderer);
     updateWorldTransforms(root);

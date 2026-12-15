@@ -1,24 +1,33 @@
 #include "guide_examples.hpp"
 
+#include <algorithm>
+#include <stdexcept>
 #include <string>
 
+#include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/focus.hpp"
+#include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/ecs/theme.hpp"
 #include "engine/ecs/widgets.hpp"
 
-// Only the marked parts appear in the guide; keep them self-explaining. `root` is the scene
-// root the example builds under.
+// Only the marked parts appear in the guide; keep them self-explaining. Every example may
+// use `world` and `root` (the scene root it builds under).
 
 namespace engine::guide {
 namespace {
 
+// --- Component reference ---
+
 flecs::entity buttons(flecs::entity root) {
+  flecs::world world = root.world();
   // guide:begin buttons
   const flecs::entity window = engine::makeWindow(root, {.title = "Buttons"});
-  const flecs::entity row = root.world().entity().child_of(window).set<engine::LayoutContainer>(
+  const flecs::entity row = world.entity().child_of(window).set<engine::LayoutContainer>(
       {.direction = engine::LayoutDirection::Row, .gap = 8, .align = engine::LayoutAlign::Center});
   engine::makeButton(row, "Cancel");
   engine::makeButton(row, "Save", {.role = engine::ThemeColor::Accent});
@@ -32,26 +41,26 @@ flecs::entity buttons(flecs::entity root) {
 }
 
 flecs::entity form(flecs::entity root) {
+  flecs::world world = root.world();
   // guide:begin form
   const flecs::entity window =
       engine::makeWindow(root, {.width = engine::SizeRule::fixed(300), .gap = 8, .title = "Profile"});
-  const flecs::entity name = root.world().entity().child_of(window).set<engine::TextField>(
-      {.size = 15, .placeholder = "Name"});
+  const flecs::entity name =
+      world.entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Name"});
   name.ensure<engine::TextField>().editor.setText("Ada Lovelace");
-  root.world().entity().child_of(window).set<engine::TextField>(
-      {.size = 15, .placeholder = "Password", .password = true});
-  root.world().entity().child_of(window).set<engine::TextField>(
+  world.entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Password", .password = true});
+  world.entity().child_of(window).set<engine::TextField>(
       {.size = 15, .placeholder = "About you (several lines)", .multiline = true, .rows = 3});
-  root.world().entity().child_of(window).set<engine::Checkbox>({.checked = true, .label = "Remember me"});
+  world.entity().child_of(window).set<engine::Checkbox>({.checked = true, .label = "Remember me"});
   engine::makeButton(window, "Sign in", {.role = engine::ThemeColor::Accent});
   // guide:end
   return window;
 }
 
 flecs::entity choices(flecs::entity root) {
+  flecs::world world = root.world();
   // guide:begin choices
   const flecs::entity window = engine::makeWindow(root, {.gap = 10, .title = "Settings"});
-  const flecs::world world = root.world();
   world.entity().child_of(window).set<engine::Checkbox>({.checked = true, .label = "Sound"});
   world.entity().child_of(window).set<engine::Checkbox>({.label = "Music"});
   world.entity().child_of(window).set<engine::ToggleSwitch>({.on = true, .label = "Vsync"});
@@ -63,34 +72,43 @@ flecs::entity choices(flecs::entity root) {
 }
 
 flecs::entity sliderAndDropdown(flecs::entity root) {
+  flecs::world world = root.world();
   // guide:begin slider-dropdown
   const flecs::entity window =
       engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 10, .title = "Audio"});
-  root.world().entity().child_of(window)
+  world.entity().child_of(window)
       .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(6)})
       .set<engine::Slider>({.value = 70, .min = 0, .max = 100});
-  root.world().entity().child_of(window).set<engine::Dropdown>(
+  world.entity().child_of(window).set<engine::Dropdown>(
       {.options = {"Speakers", "Headphones", "HDMI"}, .selected = 1, .open = true});
   // guide:end
   return window;
 }
 
 flecs::entity colorPicker(flecs::entity root) {
+  flecs::world world = root.world();
   // guide:begin color-picker
   const flecs::entity window = engine::makeWindow(root, {.title = "Accent color"});
-  root.world().entity().child_of(window).set<engine::ColorPicker>({.color = {0.36F, 0.42F, 0.95F, 1.0F}});
+  world.entity().child_of(window)
+      .set<engine::ColorPicker>({.color = {0.36F, 0.42F, 0.95F, 1.0F}})
+      .observe<engine::ColorChanged>([](flecs::entity self, engine::ColorChanged& changed) {
+        engine::Theme theme = engine::themeOf(self.world());  // the picked color becomes the accent
+        theme.set(engine::ThemeColor::Accent, changed.color);
+        self.world().set<engine::Theme>(theme);
+      });
   // guide:end
   return window;
 }
 
 flecs::entity shapes(flecs::entity root) {
+  flecs::world world = root.world();
   // guide:begin shapes
   // A layout root of its own: its LayoutItem (fit) sizes it to its content.
-  const flecs::entity row = root.world().entity().child_of(root)
+  const flecs::entity row = world.entity().child_of(root)
       .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row, .gap = 16})
       .set<engine::LayoutItem>({});
   const auto shape = [&] {
-    return root.world().entity().child_of(row).set<engine::LayoutItem>(
+    return world.entity().child_of(row).set<engine::LayoutItem>(
         {engine::SizeRule::fixed(90), engine::SizeRule::fixed(60)});
   };
   const glm::vec4 blue{0.36F, 0.42F, 0.95F, 1.0F};
@@ -109,23 +127,24 @@ flecs::entity shapes(flecs::entity root) {
 }
 
 flecs::entity lightTheme(flecs::entity root) {
+  flecs::world world = root.world();
   // guide:begin light-theme
-  root.world().set<engine::Theme>(engine::Theme::light());
+  world.set<engine::Theme>(engine::Theme::light());
   const flecs::entity window =
       engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 8, .title = "Light theme"});
-  root.world().entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Search"});
-  root.world().entity().child_of(window).set<engine::ToggleSwitch>({.on = true, .label = "Notifications"});
+  world.entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Search"});
+  world.entity().child_of(window).set<engine::ToggleSwitch>({.on = true, .label = "Notifications"});
   engine::makeButton(window, "Apply", {.role = engine::ThemeColor::Accent});
   // guide:end
   return window;
 }
 
 flecs::entity scrollList(flecs::entity root) {
+  flecs::world world = root.world();
   // guide:begin scroll-list
-  const flecs::entity window =
-      engine::makeWindow(root, {.width = engine::SizeRule::fixed(200), .title = "Files"});
+  const flecs::entity window = engine::makeWindow(root, {.width = engine::SizeRule::fixed(200), .title = "Files"});
   const flecs::entity list =
-      root.world().entity().child_of(window)
+      world.entity().child_of(window)
           .set<engine::LayoutContainer>({.gap = 2, .align = engine::LayoutAlign::Stretch})
           .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(140)})
           .set<engine::ScrollContainer>({})
@@ -139,10 +158,239 @@ flecs::entity scrollList(flecs::entity root) {
   return window;
 }
 
+// --- Recipes ---
+
+flecs::entity recipeButton(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-button
+  const flecs::entity parent = engine::makeWindow(root, {.align = engine::LayoutAlign::Start, .title = "Two buttons"});
+  // By hand, in your own color: a row container with a box, and a text child (both are laid
+  // out, and get a Transform2D, without saying so).
+  const flecs::entity button =
+      world.entity()
+          .child_of(parent)
+          .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row, .padding = {14, 6, 14, 6}})
+          .set<engine::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}, .cornerRadii = glm::vec4{6}})
+          .add<engine::Interactive>()
+          .add<engine::Focusable>();
+  world.entity().child_of(button).set<engine::TextVisual>({.text = "OK", .size = 16.0F});
+  button.observe<engine::Click>([](engine::Click&) { /* clicked, by mouse or keyboard */ });
+
+  // The same with the building block, in theme colors with hover and press feedback:
+  const flecs::entity cancel = engine::makeButton(parent, "Cancel", {.textSize = 16.0F});
+  cancel.observe<engine::Click>([](engine::Click&) { /* ... */ });
+  // guide:end
+  return parent;
+}
+
+flecs::entity recipeTheming(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-theming
+  // Panels and labels take their colors from the theme...
+  const flecs::entity panel =
+      world.entity()
+          .child_of(root)
+          .set<engine::LayoutContainer>({.padding = glm::vec4{12}, .gap = 8})
+          .set<engine::LayoutItem>({})
+          .set<engine::BoxVisual>({})
+          .set<engine::BorderVisual>({.width = 1})
+          .set<engine::Themed>({.box = engine::ThemeColor::Window, .border = engine::ThemeColor::Border});
+  world.entity().child_of(panel).set<engine::TextVisual>({.text = "Our brand", .size = 18})
+      .set<engine::Themed>({.text = engine::ThemeColor::Text});
+  engine::makeButton(panel, "Buy now", {.role = engine::ThemeColor::Accent});
+  // ...so a new theme restyles them (and the widgets) in the next frame.
+  engine::Theme brand = engine::Theme::dark();  // or engine::Theme::light()
+  brand.set(engine::ThemeColor::Accent, {0.9F, 0.4F, 0.1F, 1.0F});
+  world.set<engine::Theme>(brand);
+  // guide:end
+  return panel;
+}
+
+flecs::entity recipePanel(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-panel
+  const flecs::entity panel =
+      world.entity()
+          .child_of(root)
+          .set<engine::Transform2D>({.position = {40, 40}})  // the panel itself is placed by hand
+          .set<engine::LayoutContainer>({.padding = glm::vec4{12}, .gap = 8, .align = engine::LayoutAlign::Stretch})
+          .set<engine::LayoutItem>({engine::SizeRule::fixed(300), engine::SizeRule::fit()})
+          .set<engine::BoxVisual>({.color = {0.22F, 0.24F, 0.32F, 1.0F}, .cornerRadii = glm::vec4{8}});
+  // A row: label on the left, value pushed to the right by a growing spacer. Children of a
+  // container are laid out by default; LayoutItem only where the sizing differs.
+  const flecs::entity row =
+      world.entity().child_of(panel).set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row});
+  world.entity().child_of(row).set<engine::TextVisual>({.text = "Volume"});
+  world.entity().child_of(row).set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(1)});
+  world.entity().child_of(row).set<engine::TextVisual>({.text = "80 %"});
+  // Every frame: engine::updateLayout(panel, glm::vec2{0.0F}, renderer);
+  // guide:end
+  return panel;
+}
+
+flecs::entity recipeDragging(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-dragging
+  const flecs::entity panel =
+      engine::makeWindow(root, {.width = engine::SizeRule::fixed(240), .gap = 10, .draggable = false});
+  // Drag the panel by its header. The panel is a layout root (updateLayout(panel, ...)), so
+  // layout leaves its own position alone.
+  engine::makeLabel(panel, "Drag the panel by this line").set<engine::Draggable>({.target = panel});
+
+  // A slider knob on a 200 px track: horizontal only, clamped to the track. The track is no
+  // container, so layout does not place the knob (inside a container, make it Floating).
+  const flecs::entity track =
+      world.entity().child_of(panel)
+          .set<engine::LayoutItem>({engine::SizeRule::fixed(200), engine::SizeRule::fixed(6)})
+          .set<engine::BoxVisual>({.color = {0.3F, 0.32F, 0.4F, 1.0F}, .cornerRadii = glm::vec4{3}});
+  const flecs::entity volume = engine::makeLabel(panel, "Volume 60 %", 0.0F, engine::ThemeColor::TextDim);
+  world.entity().child_of(track)
+      .set<engine::Transform2D>({.position = {120, 3}})
+      .set<engine::BoxVisual>({.size = {14, 14}, .cornerRadii = glm::vec4{7}})
+      .set<engine::Draggable>({.vertical = false, .min = {0, 3}, .max = {200, 3}, .threshold = 0})
+      .observe<engine::DragMove>([volume](engine::DragMove& move) {
+        const int percent = static_cast<int>(move.position.x / 2.0F);  // 0..200 px -> 0..100 %
+        volume.ensure<engine::TextVisual>().text = "Volume " + std::to_string(percent) + " %";
+      });
+  // guide:end
+  return panel;
+}
+
+flecs::entity recipeDragAndDrop(flecs::entity root) {
+  // guide:begin recipe-drag-drop
+  const flecs::entity list =
+      engine::makeWindow(root, {.width = engine::SizeRule::fixed(180), .gap = 2, .title = "Drag a row"});
+  for (const char* item : {"Apples", "Bread", "Cheese", "Dates"}) {
+    const flecs::entity row = engine::makeButton(list, item, {.role = engine::ThemeColor::Surface});
+    // Every row is both draggable and a drop target for rows. Rows are laid out: while one
+    // is dragged it keeps its slot; dropped on another row it moves before or after it.
+    row.set<engine::Draggable>({.dropKind = "row"}).set<engine::DropTarget>({.accepts = "row"});
+    row.observe<engine::Drop>([row](engine::Drop& drop) {
+      if (drop.local.y < row.get<engine::LayoutRect>().size.y * 0.5F) {
+        engine::placeBefore(drop.dragged, row);
+      } else {
+        engine::placeAfter(drop.dragged, row);
+      }
+    });
+  }
+  // guide:end
+  return list;
+}
+
+flecs::entity recipeWidgets(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-widgets
+  const flecs::entity panel =
+      engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 10, .title = "Widgets"});
+  const flecs::entity status = engine::makeLabel(panel, "Change something", 0.0F, engine::ThemeColor::TextDim);
+  // A slider: the entity is the track (give it a size); a knob is created for it.
+  world.entity().child_of(panel)
+      .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(6)})
+      .set<engine::Slider>({.value = 50, .min = 0, .max = 100, .step = 1})
+      .observe<engine::ValueChanged>([status](engine::ValueChanged& changed) {
+        status.ensure<engine::TextVisual>().text = "Volume " + std::to_string(static_cast<int>(changed.value));
+      });
+  // A dropdown selection.
+  world.entity().child_of(panel)
+      .set<engine::Dropdown>({.options = {"Low", "Medium", "High"}, .selected = 1})
+      .observe<engine::SelectionChanged>([status](engine::SelectionChanged& chosen) {
+        status.ensure<engine::TextVisual>().text = "Quality " + std::to_string(chosen.index);
+      });
+  // A list whose rows reorder by drag and drop.
+  const flecs::entity list = world.entity().child_of(panel)
+      .set<engine::LayoutContainer>({.gap = 2, .align = engine::LayoutAlign::Stretch})
+      .set<engine::ReorderableChildren>({.kind = "row"});
+  for (const char* item : {"First", "Second", "Third"}) {
+    engine::makeButton(list, item, {.role = engine::ThemeColor::Surface});
+  }
+  list.observe<engine::Reordered>([status](engine::Reordered&) {
+    status.ensure<engine::TextVisual>().text = "Reordered";
+  });
+  // A grip at the panel's bottom-right corner that resizes it (never below its content).
+  world.entity().child_of(panel).set<engine::ResizeHandle>({});
+  // guide:end
+  return panel;
+}
+
+flecs::entity recipeTextField(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-text-field
+  const flecs::entity panel = engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 8});
+  const flecs::entity greeting = engine::makeLabel(panel, "What is your name?");
+  const flecs::entity name =
+      world.entity().child_of(panel).set<engine::TextField>({.size = 15.0F, .placeholder = "your name"});
+  name.observe<engine::TextSubmitted>([name, greeting] {  // Enter
+    greeting.ensure<engine::TextVisual>().text = "Hello, " + name.get<engine::TextField>().text() + "!";
+  });
+  // Multi-line: .multiline = true, .rows = 4
+  // guide:end
+  return panel;
+}
+
+flecs::entity recipeScrolling(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-scrolling
+  const flecs::entity panel = engine::makeWindow(root, {.width = engine::SizeRule::fixed(200), .title = "50 rows"});
+  const flecs::entity list =
+      world.entity()
+          .child_of(panel)
+          .set<engine::LayoutContainer>({.gap = 2, .align = engine::LayoutAlign::Stretch})
+          .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(120)})
+          .set<engine::ScrollContainer>({});
+  for (int i = 0; i < 50; ++i) {
+    world.entity().child_of(list).set<engine::TextVisual>({.text = "Row " + std::to_string(i)});
+  }
+  // guide:end
+  return panel;
+}
+
+flecs::entity recipeFonts(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-fonts
+  const flecs::entity panel = engine::makeWindow(root, {.title = "Fonts"});
+  // Uses the default font from registerFontAssets():
+  world.entity().child_of(panel).set<engine::TextVisual>({.text = "Inter, the default font", .size = 20});
+  // A specific font by path (loaded once, shared, released with the last entity using it):
+  world.entity().child_of(panel).set<engine::TextVisual>(
+      {.fontPath = "fonts/NotoSansHebrew-Regular.ttf", .text = "שלום", .size = 28});
+  // guide:end
+  return panel;
+}
+
+flecs::entity recipeImages(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-images
+  const flecs::entity panel = engine::makeWindow(root, {.title = "Images by path"});
+  const flecs::entity row = world.entity().child_of(panel).set<engine::LayoutContainer>(
+      {.direction = engine::LayoutDirection::Row, .gap = 12});
+  world.entity().child_of(row).set<engine::ImageVisual>({.path = "images/icon-128.png", .size = {48, 48}});
+  // A missing file shows a magenta/black checkerboard (and logs an error).
+  world.entity().child_of(row).set<engine::ImageVisual>({.path = "images/missing.png", .size = {48, 48}});
+  // guide:end
+  return panel;
+}
+
+flecs::entity recipeLiveLabel(flecs::entity root) {
+  // guide:begin recipe-live-label
+  const flecs::entity window =
+      engine::makeWindow(root, {.width = engine::SizeRule::fixed(220), .layer = 2, .title = "Status"});
+  engine::makeLabel(window, "Everything is fine");
+  // The label's update lives with it: updateAnimations() runs it every frame.
+  const flecs::entity uptime = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
+  uptime.set<engine::Animated>({[](flecs::entity e, const engine::AnimationTime& time) {
+    e.ensure<engine::TextVisual>().text = "up " + std::to_string(static_cast<int>(time.seconds)) + " s";
+  }});
+  engine::makeButton(window, "Close").observe<engine::Click>([window](engine::Click&) {
+    window.add<engine::Hidden>();
+  });
+  // guide:end
+  return window;
+}
+
 }  // namespace
 
-std::vector<Example> examples() {
-  return {
+const std::vector<Example>& examples() {
+  static const std::vector<Example> all{
       {.name = "buttons", .title = "Buttons in a window", .build = buttons},
       {.name = "form", .title = "A form with text fields, a checkbox and a button", .build = form},
       {.name = "choices", .title = "Checkboxes, toggle switches and a radio group", .build = choices},
@@ -151,7 +399,28 @@ std::vector<Example> examples() {
       {.name = "shapes", .title = "Rounded, outlined, gradient, pill and shadowed boxes", .build = shapes},
       {.name = "light-theme", .title = "Controls in the light theme", .build = lightTheme},
       {.name = "scroll-list", .title = "A scrolling list", .build = scrollList},
+      {.name = "recipe-button", .title = "A hand-built button and a makeButton one", .build = recipeButton},
+      {.name = "recipe-theming", .title = "A themed panel with a brand accent color", .build = recipeTheming},
+      {.name = "recipe-panel", .title = "A laid-out panel with a label and a value", .build = recipePanel},
+      {.name = "recipe-dragging", .title = "A panel dragged by its header and a hand-made slider", .build = recipeDragging},
+      {.name = "recipe-drag-drop", .title = "Rows reordered by drag and drop", .build = recipeDragAndDrop},
+      {.name = "recipe-widgets", .title = "A slider, a dropdown, a reorderable list and a resize grip", .build = recipeWidgets},
+      {.name = "recipe-text-field", .title = "A text field that greets on Enter", .build = recipeTextField},
+      {.name = "recipe-scrolling", .title = "A list of 50 rows in a scroll container", .build = recipeScrolling},
+      {.name = "recipe-fonts", .title = "The default font and a font by path", .build = recipeFonts},
+      {.name = "recipe-images", .title = "An image by path and the missing-image placeholder", .build = recipeImages},
+      {.name = "recipe-live-label", .title = "A window with a live label and a close button", .build = recipeLiveLabel},
   };
+  return all;
+}
+
+const Example& example(const std::string& name) {
+  const auto& all = examples();
+  const auto it = std::ranges::find(all, name, &Example::name);
+  if (it == all.end()) {
+    throw std::out_of_range("no guide example " + name);
+  }
+  return *it;
 }
 
 }  // namespace engine::guide

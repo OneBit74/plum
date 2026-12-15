@@ -1,8 +1,9 @@
 #pragma once
 
 // The examples shown with pictures in docs/GUIDE.md. Each one builds a small scene under
-// `root`; the code between "guide:begin <name>" and "guide:end" in guide_examples.cpp is
-// what the guide shows next to the picture. tools: guide_images renders the pictures and
+// `root` (the code may use `world` and `root`); the code between "guide:begin <name>" and
+// "guide:end" in guide_examples.cpp is what the guide shows next to the picture. The
+// recipes' behavior is tested in tests/docs_examples_test.cpp. tools: guide_images renders the pictures and
 // copies that code into the guide; tests/guide_examples_test.cpp checks that they agree.
 
 #include <functional>
@@ -20,6 +21,8 @@ struct Example {
   std::function<flecs::entity(flecs::entity root)> build;
 };
 
-[[nodiscard]] std::vector<Example> examples();
+[[nodiscard]] const std::vector<Example>& examples();
+/// The example called `name` (throws std::out_of_range for an unknown name).
+[[nodiscard]] const Example& example(const std::string& name);
 
 }  // namespace engine::guide

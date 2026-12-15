@@ -4,10 +4,10 @@ How to build an application with the engine: the services, the frame loop, the E
 components (flecs) and what each of them does. For the project's history, decisions and
 roadmap see `HANDOFF.md`; for build details see `README.md`.
 
-The code examples in the "Recipes" section are compiled and run by
-`tests/docs_examples_test.cpp`, so they match the current API. The examples with pictures
-come from `docs/examples/guide_examples.cpp`: the pictures are rendered from exactly the
-code shown next to them (see [Keeping this guide current](#keeping-this-guide-current)).
+The code examples with pictures, the recipes included, come from
+`docs/examples/guide_examples.cpp`: each picture is rendered from exactly the code shown
+next to it, the code is compiled, and `tests/docs_examples_test.cpp` checks that the
+recipes behave as described (see [Keeping this guide current](#keeping-this-guide-current)).
 
 ## Contents
 
@@ -323,11 +323,11 @@ filling that rect from their origin (their own `size` and `pivot` are then ignor
 <!-- guide-example: shapes -->
 ```cpp
 // A layout root of its own: its LayoutItem (fit) sizes it to its content.
-const flecs::entity row = root.world().entity().child_of(root)
+const flecs::entity row = world.entity().child_of(root)
     .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row, .gap = 16})
     .set<engine::LayoutItem>({});
 const auto shape = [&] {
-  return root.world().entity().child_of(row).set<engine::LayoutItem>(
+  return world.entity().child_of(row).set<engine::LayoutItem>(
       {engine::SizeRule::fixed(90), engine::SizeRule::fixed(60)});
 };
 const glm::vec4 blue{0.36F, 0.42F, 0.95F, 1.0F};
@@ -548,11 +548,11 @@ Their color fields are `optional`: set one to override the theme for that part.
 
 <!-- guide-example: light-theme -->
 ```cpp
-root.world().set<engine::Theme>(engine::Theme::light());
+world.set<engine::Theme>(engine::Theme::light());
 const flecs::entity window =
     engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 8, .title = "Light theme"});
-root.world().entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Search"});
-root.world().entity().child_of(window).set<engine::ToggleSwitch>({.on = true, .label = "Notifications"});
+world.entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Search"});
+world.entity().child_of(window).set<engine::ToggleSwitch>({.on = true, .label = "Notifications"});
 engine::makeButton(window, "Apply", {.role = engine::ThemeColor::Accent});
 ```
 
@@ -800,14 +800,13 @@ fields after it (`lines`, `scroll`, `scrollRange`, ...) are internal.
 ```cpp
 const flecs::entity window =
     engine::makeWindow(root, {.width = engine::SizeRule::fixed(300), .gap = 8, .title = "Profile"});
-const flecs::entity name = root.world().entity().child_of(window).set<engine::TextField>(
-    {.size = 15, .placeholder = "Name"});
+const flecs::entity name =
+    world.entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Name"});
 name.ensure<engine::TextField>().editor.setText("Ada Lovelace");
-root.world().entity().child_of(window).set<engine::TextField>(
-    {.size = 15, .placeholder = "Password", .password = true});
-root.world().entity().child_of(window).set<engine::TextField>(
+world.entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Password", .password = true});
+world.entity().child_of(window).set<engine::TextField>(
     {.size = 15, .placeholder = "About you (several lines)", .multiline = true, .rows = 3});
-root.world().entity().child_of(window).set<engine::Checkbox>({.checked = true, .label = "Remember me"});
+world.entity().child_of(window).set<engine::Checkbox>({.checked = true, .label = "Remember me"});
 engine::makeButton(window, "Sign in", {.role = engine::ThemeColor::Accent});
 ```
 
@@ -910,10 +909,9 @@ to an entity, for overlays you draw yourself.
 
 <!-- guide-example: scroll-list -->
 ```cpp
-const flecs::entity window =
-    engine::makeWindow(root, {.width = engine::SizeRule::fixed(200), .title = "Files"});
+const flecs::entity window = engine::makeWindow(root, {.width = engine::SizeRule::fixed(200), .title = "Files"});
 const flecs::entity list =
-    root.world().entity().child_of(window)
+    world.entity().child_of(window)
         .set<engine::LayoutContainer>({.gap = 2, .align = engine::LayoutAlign::Stretch})
         .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(140)})
         .set<engine::ScrollContainer>({})
@@ -995,7 +993,7 @@ Functions that create configured entities and return them, to set more on:
 <!-- guide-example: buttons -->
 ```cpp
 const flecs::entity window = engine::makeWindow(root, {.title = "Buttons"});
-const flecs::entity row = root.world().entity().child_of(window).set<engine::LayoutContainer>(
+const flecs::entity row = world.entity().child_of(window).set<engine::LayoutContainer>(
     {.direction = engine::LayoutDirection::Row, .gap = 8, .align = engine::LayoutAlign::Center});
 engine::makeButton(row, "Cancel");
 engine::makeButton(row, "Save", {.role = engine::ThemeColor::Accent});
@@ -1077,10 +1075,10 @@ window carries `DropdownPopup{owner}` (the dropdown) and each row `DropdownOptio
 ```cpp
 const flecs::entity window =
     engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 10, .title = "Audio"});
-root.world().entity().child_of(window)
+world.entity().child_of(window)
     .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(6)})
     .set<engine::Slider>({.value = 70, .min = 0, .max = 100});
-root.world().entity().child_of(window).set<engine::Dropdown>(
+world.entity().child_of(window).set<engine::Dropdown>(
     {.options = {"Speakers", "Headphones", "HDMI"}, .selected = 1, .open = true});
 ```
 
@@ -1110,7 +1108,13 @@ frame.
 <!-- guide-example: color-picker -->
 ```cpp
 const flecs::entity window = engine::makeWindow(root, {.title = "Accent color"});
-root.world().entity().child_of(window).set<engine::ColorPicker>({.color = {0.36F, 0.42F, 0.95F, 1.0F}});
+world.entity().child_of(window)
+    .set<engine::ColorPicker>({.color = {0.36F, 0.42F, 0.95F, 1.0F}})
+    .observe<engine::ColorChanged>([](flecs::entity self, engine::ColorChanged& changed) {
+      engine::Theme theme = engine::themeOf(self.world());  // the picked color becomes the accent
+      theme.set(engine::ThemeColor::Accent, changed.color);
+      self.world().set<engine::Theme>(theme);
+    });
 ```
 
 <img src="images/color-picker.png" width="244" alt="The color picker">
@@ -1166,7 +1170,6 @@ do not move the choice yet.
 <!-- guide-example: choices -->
 ```cpp
 const flecs::entity window = engine::makeWindow(root, {.gap = 10, .title = "Settings"});
-const flecs::world world = root.world();
 world.entity().child_of(window).set<engine::Checkbox>({.checked = true, .label = "Sound"});
 world.entity().child_of(window).set<engine::Checkbox>({.label = "Music"});
 world.entity().child_of(window).set<engine::ToggleSwitch>({.on = true, .label = "Vsync"});
@@ -1231,17 +1234,22 @@ sample, so clicks can check them; text fields extend the selection on Shift+clic
 
 ## Recipes
 
+Each recipe's code is what produced the picture next to it (see
+[Keeping this guide current](#keeping-this-guide-current)); `world` is the flecs world and
+`root` the scene root. `tests/docs_examples_test.cpp` runs the recipes and checks that they
+behave as described.
+
 ### A button
 
-By hand, in your own color: a row container with a box, and a text child (both are laid
-out, and get a `Transform2D`, without saying so):
-
+<!-- guide-example: recipe-button -->
 ```cpp
+const flecs::entity parent = engine::makeWindow(root, {.align = engine::LayoutAlign::Start, .title = "Two buttons"});
+// By hand, in your own color: a row container with a box, and a text child (both are laid
+// out, and get a Transform2D, without saying so).
 const flecs::entity button =
     world.entity()
         .child_of(parent)
-        .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row,
-                                       .padding = {14, 6, 14, 6}})
+        .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row, .padding = {14, 6, 14, 6}})
         .set<engine::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}, .cornerRadii = glm::vec4{6}})
         .add<engine::Interactive>()
         .add<engine::Focusable>();
@@ -1253,6 +1261,9 @@ const flecs::entity cancel = engine::makeButton(parent, "Cancel", {.textSize = 1
 cancel.observe<engine::Click>([](engine::Click&) { /* ... */ });
 ```
 
+<img src="images/recipe-button.png" width="165" alt="A hand-built button and a makeButton one">
+<!-- /guide-example -->
+
 Hover and press feedback on a hand-built button: `.set<engine::Themed>({.box =
 engine::ThemeColor::Raised, .interactive = true})` (and `{.text = engine::ThemeColor::Text}`
 on the label); with your own color:
@@ -1260,29 +1271,43 @@ on the label); with your own color:
 
 ### Theming
 
+<!-- guide-example: recipe-theming -->
 ```cpp
 // Panels and labels take their colors from the theme...
-panel.set<engine::Themed>({.box = engine::ThemeColor::Window, .border = engine::ThemeColor::Border});
-title.set<engine::Themed>({.text = engine::ThemeColor::Text});
-// ...so switching the theme restyles them (and the widgets) in the next frame.
-world.set<engine::Theme>(engine::Theme::light());
-engine::Theme brand = engine::Theme::dark();
+const flecs::entity panel =
+    world.entity()
+        .child_of(root)
+        .set<engine::LayoutContainer>({.padding = glm::vec4{12}, .gap = 8})
+        .set<engine::LayoutItem>({})
+        .set<engine::BoxVisual>({})
+        .set<engine::BorderVisual>({.width = 1})
+        .set<engine::Themed>({.box = engine::ThemeColor::Window, .border = engine::ThemeColor::Border});
+world.entity().child_of(panel).set<engine::TextVisual>({.text = "Our brand", .size = 18})
+    .set<engine::Themed>({.text = engine::ThemeColor::Text});
+engine::makeButton(panel, "Buy now", {.role = engine::ThemeColor::Accent});
+// ...so a new theme restyles them (and the widgets) in the next frame.
+engine::Theme brand = engine::Theme::dark();  // or engine::Theme::light()
 brand.set(engine::ThemeColor::Accent, {0.9F, 0.4F, 0.1F, 1.0F});
 world.set<engine::Theme>(brand);
 ```
 
+<img src="images/recipe-theming.png" width="178" alt="A themed panel with a brand accent color">
+<!-- /guide-example -->
+
+`world.set<engine::Theme>(engine::Theme::light())` switches everything themed to the light
+palette the same way.
+
 ### A laid-out panel
 
+<!-- guide-example: recipe-panel -->
 ```cpp
 const flecs::entity panel =
     world.entity()
         .child_of(root)
         .set<engine::Transform2D>({.position = {40, 40}})  // the panel itself is placed by hand
-        .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column,
-                                       .padding = {12, 12, 12, 12}, .gap = 8,
-                                       .align = engine::LayoutAlign::Stretch})
+        .set<engine::LayoutContainer>({.padding = glm::vec4{12}, .gap = 8, .align = engine::LayoutAlign::Stretch})
         .set<engine::LayoutItem>({engine::SizeRule::fixed(300), engine::SizeRule::fit()})
-        .set<engine::BoxVisual>({.color = {0.11F, 0.12F, 0.16F, 1.0F}});
+        .set<engine::BoxVisual>({.color = {0.22F, 0.24F, 0.32F, 1.0F}, .cornerRadii = glm::vec4{8}});
 // A row: label on the left, value pushed to the right by a growing spacer. Children of a
 // container are laid out by default; LayoutItem only where the sizing differs.
 const flecs::entity row =
@@ -1293,106 +1318,137 @@ world.entity().child_of(row).set<engine::TextVisual>({.text = "80 %"});
 // Every frame: engine::updateLayout(panel, glm::vec2{0.0F}, renderer);
 ```
 
+<img src="images/recipe-panel.png" width="364" alt="A laid-out panel with a label and a value">
+<!-- /guide-example -->
+
 ### Dragging: a movable panel and a slider
 
+<!-- guide-example: recipe-dragging -->
 ```cpp
-// Drag the panel by its header. The panel is a layout root (updateLayout(panel, ...)),
-// so layout leaves its own position alone.
-header.set<engine::Draggable>({.target = panel});
+const flecs::entity panel =
+    engine::makeWindow(root, {.width = engine::SizeRule::fixed(240), .gap = 10, .draggable = false});
+// Drag the panel by its header. The panel is a layout root (updateLayout(panel, ...)), so
+// layout leaves its own position alone.
+engine::makeLabel(panel, "Drag the panel by this line").set<engine::Draggable>({.target = panel});
 
 // A slider knob on a 200 px track: horizontal only, clamped to the track. The track is no
 // container, so layout does not place the knob (inside a container, make it Floating).
-const flecs::entity knob =
-    world.entity()
-        .child_of(track)
-        .set<engine::Transform2D>({.position = {0, 3}})
-        .set<engine::BoxVisual>({.size = {14, 14}})
-        .set<engine::Draggable>({.vertical = false, .min = {0, 3}, .max = {200, 3}, .threshold = 0});
-float volume = 0.0F;
-knob.observe<engine::DragMove>([&volume](engine::DragMove& move) {
-  volume = move.position.x / 200.0F;  // 0..1
-});
+const flecs::entity track =
+    world.entity().child_of(panel)
+        .set<engine::LayoutItem>({engine::SizeRule::fixed(200), engine::SizeRule::fixed(6)})
+        .set<engine::BoxVisual>({.color = {0.3F, 0.32F, 0.4F, 1.0F}, .cornerRadii = glm::vec4{3}});
+const flecs::entity volume = engine::makeLabel(panel, "Volume 60 %", 0.0F, engine::ThemeColor::TextDim);
+world.entity().child_of(track)
+    .set<engine::Transform2D>({.position = {120, 3}})
+    .set<engine::BoxVisual>({.size = {14, 14}, .cornerRadii = glm::vec4{7}})
+    .set<engine::Draggable>({.vertical = false, .min = {0, 3}, .max = {200, 3}, .threshold = 0})
+    .observe<engine::DragMove>([volume](engine::DragMove& move) {
+      const int percent = static_cast<int>(move.position.x / 2.0F);  // 0..200 px -> 0..100 %
+      volume.ensure<engine::TextVisual>().text = "Volume " + std::to_string(percent) + " %";
+    });
 ```
+
+<img src="images/recipe-dragging.png" width="304" alt="A panel dragged by its header and a hand-made slider">
+<!-- /guide-example -->
 
 ### Drag and drop: a reorderable list
 
 The widget does it all (see Widgets): `list.set<engine::ReorderableChildren>({.kind =
 "row"})`. By hand, which also shows the pieces:
 
+<!-- guide-example: recipe-drag-drop -->
 ```cpp
-// Every row is both draggable and a drop target for rows. Rows are laid out: while one
-// is dragged it keeps its slot; dropped on another row it moves before or after it.
-row.set<engine::Draggable>({.dropKind = "row"}).set<engine::DropTarget>({.accepts = "row"});
-row.observe<engine::Drop>([row](engine::Drop& drop) {
-  if (drop.local.y < row.get<engine::LayoutRect>().size.y * 0.5F) {
-    engine::placeBefore(drop.dragged, row);
-  } else {
-    engine::placeAfter(drop.dragged, row);
-  }
-});
+const flecs::entity list =
+    engine::makeWindow(root, {.width = engine::SizeRule::fixed(180), .gap = 2, .title = "Drag a row"});
+for (const char* item : {"Apples", "Bread", "Cheese", "Dates"}) {
+  const flecs::entity row = engine::makeButton(list, item, {.role = engine::ThemeColor::Surface});
+  // Every row is both draggable and a drop target for rows. Rows are laid out: while one
+  // is dragged it keeps its slot; dropped on another row it moves before or after it.
+  row.set<engine::Draggable>({.dropKind = "row"}).set<engine::DropTarget>({.accepts = "row"});
+  row.observe<engine::Drop>([row](engine::Drop& drop) {
+    if (drop.local.y < row.get<engine::LayoutRect>().size.y * 0.5F) {
+      engine::placeBefore(drop.dragged, row);
+    } else {
+      engine::placeAfter(drop.dragged, row);
+    }
+  });
+}
 ```
+
+<img src="images/recipe-drag-drop.png" width="244" alt="Rows reordered by drag and drop">
+<!-- /guide-example -->
 
 A dragged entity and its children draw above their siblings by themselves. Highlight the
 row under a drag with `InteractiveColors` (its `dropTarget` color) or
 `has<engine::DropHovered>()`. Inside a scroll container, dragging near its edge scrolls it.
 
-### Widgets: a slider, a resize handle, a reorderable list
+### Widgets: a slider, a dropdown, a reorderable list, a resize grip
 
+`engine::registerWidgetComponents(world)` once, then `updateWidgets(world, renderer)` every
+frame. The color picker and the choices (checkbox, toggle switch, radio group) have their
+own examples under [Widgets](#widgets).
+
+<!-- guide-example: recipe-widgets -->
 ```cpp
-engine::registerWidgetComponents(world);  // once; then updateWidgets(world, renderer) every frame
-
+const flecs::entity panel =
+    engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 10, .title = "Widgets"});
+const flecs::entity status = engine::makeLabel(panel, "Change something", 0.0F, engine::ThemeColor::TextDim);
 // A slider: the entity is the track (give it a size); a knob is created for it.
-const flecs::entity volumeSlider = world.entity()
-    .child_of(panel)
-    .set<engine::LayoutItem>({engine::SizeRule::fixed(160), engine::SizeRule::fixed(6)})
-    .set<engine::Slider>({.value = 50, .min = 0, .max = 100, .step = 1});
-volumeSlider.observe<engine::ValueChanged>([](engine::ValueChanged& changed) { /* changed.value */ });
-
+world.entity().child_of(panel)
+    .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(6)})
+    .set<engine::Slider>({.value = 50, .min = 0, .max = 100, .step = 1})
+    .observe<engine::ValueChanged>([status](engine::ValueChanged& changed) {
+      status.ensure<engine::TextVisual>().text = "Volume " + std::to_string(static_cast<int>(changed.value));
+    });
+// A dropdown selection.
+world.entity().child_of(panel)
+    .set<engine::Dropdown>({.options = {"Low", "Medium", "High"}, .selected = 1})
+    .observe<engine::SelectionChanged>([status](engine::SelectionChanged& chosen) {
+      status.ensure<engine::TextVisual>().text = "Quality " + std::to_string(chosen.index);
+    });
+// A list whose rows reorder by drag and drop.
+const flecs::entity list = world.entity().child_of(panel)
+    .set<engine::LayoutContainer>({.gap = 2, .align = engine::LayoutAlign::Stretch})
+    .set<engine::ReorderableChildren>({.kind = "row"});
+for (const char* item : {"First", "Second", "Third"}) {
+  engine::makeButton(list, item, {.role = engine::ThemeColor::Surface});
+}
+list.observe<engine::Reordered>([status](engine::Reordered&) {
+  status.ensure<engine::TextVisual>().text = "Reordered";
+});
 // A grip at the panel's bottom-right corner that resizes it (never below its content).
 world.entity().child_of(panel).set<engine::ResizeHandle>({});
-
-// A list whose rows reorder by drag and drop.
-list.set<engine::ReorderableChildren>({.kind = "row"});
-list.observe<engine::Reordered>([](engine::Reordered& r) { /* r.moved changed place */ });
-
-// A color picker (here without alpha).
-const flecs::entity picker = world.entity()
-    .child_of(panel)
-    .set<engine::ColorPicker>({.color = {0.9F, 0.4F, 0.1F, 1.0F}, .alpha = false});
-picker.observe<engine::ColorChanged>([](engine::ColorChanged& c) { /* c.color */ });
-
-// A dropdown selection.
-const flecs::entity quality = world.entity()
-    .child_of(panel)
-    .set<engine::LayoutItem>({engine::SizeRule::fixed(120), engine::SizeRule::fit()})
-    .set<engine::Dropdown>({.options = {"Low", "Medium", "High"}, .selected = 1});
-quality.observe<engine::SelectionChanged>([](engine::SelectionChanged& s) { /* s.index */ });
 ```
+
+<img src="images/recipe-widgets.png" width="324" alt="A slider, a dropdown, a reorderable list and a resize grip">
+<!-- /guide-example -->
 
 ### A text field
 
+<!-- guide-example: recipe-text-field -->
 ```cpp
+const flecs::entity panel = engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 8});
+const flecs::entity greeting = engine::makeLabel(panel, "What is your name?");
 const flecs::entity name =
-    world.entity()
-        .child_of(panel)
-        .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fit()})
-        .set<engine::BoxVisual>({.color = {0.07F, 0.08F, 0.1F, 1.0F}})
-        .set<engine::TextField>({.size = 15.0F, .placeholder = "your name"});
-name.observe<engine::TextSubmitted>([name] {
-  const std::string& text = name.get<engine::TextField>().text();
-  // ...
+    world.entity().child_of(panel).set<engine::TextField>({.size = 15.0F, .placeholder = "your name"});
+name.observe<engine::TextSubmitted>([name, greeting] {  // Enter
+  greeting.ensure<engine::TextVisual>().text = "Hello, " + name.get<engine::TextField>().text() + "!";
 });
 // Multi-line: .multiline = true, .rows = 4
 ```
 
+<img src="images/recipe-text-field.png" width="324" alt="A text field that greets on Enter">
+<!-- /guide-example -->
+
 ### A scrolling list
 
+<!-- guide-example: recipe-scrolling -->
 ```cpp
+const flecs::entity panel = engine::makeWindow(root, {.width = engine::SizeRule::fixed(200), .title = "50 rows"});
 const flecs::entity list =
     world.entity()
         .child_of(panel)
-        .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column,
-                                       .gap = 2, .align = engine::LayoutAlign::Stretch})
+        .set<engine::LayoutContainer>({.gap = 2, .align = engine::LayoutAlign::Stretch})
         .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(120)})
         .set<engine::ScrollContainer>({});
 for (int i = 0; i < 50; ++i) {
@@ -1400,29 +1456,45 @@ for (int i = 0; i < 50; ++i) {
 }
 ```
 
+<img src="images/recipe-scrolling.png" width="264" alt="A list of 50 rows in a scroll container">
+<!-- /guide-example -->
+
 ### Fonts in the scene
 
+<!-- guide-example: recipe-fonts -->
 ```cpp
+const flecs::entity panel = engine::makeWindow(root, {.title = "Fonts"});
 // Uses the default font from registerFontAssets():
-world.entity().child_of(parent).set<engine::TextVisual>({.text = "Hi"});
+world.entity().child_of(panel).set<engine::TextVisual>({.text = "Inter, the default font", .size = 20});
 // A specific font by path (loaded once, shared, released with the last entity using it):
-world.entity().child_of(parent).set<engine::TextVisual>({.fontPath = "fonts/Inter-Regular.otf", .text = "Hi", .size = 24});
+world.entity().child_of(panel).set<engine::TextVisual>(
+    {.fontPath = "fonts/NotoSansHebrew-Regular.ttf", .text = "שלום", .size = 28});
 ```
+
+<img src="images/recipe-fonts.png" width="282" alt="The default font and a font by path">
+<!-- /guide-example -->
 
 ### An image by path
 
+<!-- guide-example: recipe-images -->
 ```cpp
-world.entity().child_of(parent).set<engine::Transform2D>({.position = {100, 100}})
-    .set<engine::ImageVisual>({.path = "images/icon-128.png", .size = {32, 32}});
+const flecs::entity panel = engine::makeWindow(root, {.title = "Images by path"});
+const flecs::entity row = world.entity().child_of(panel).set<engine::LayoutContainer>(
+    {.direction = engine::LayoutDirection::Row, .gap = 12});
+world.entity().child_of(row).set<engine::ImageVisual>({.path = "images/icon-128.png", .size = {48, 48}});
+// A missing file shows a magenta/black checkerboard (and logs an error).
+world.entity().child_of(row).set<engine::ImageVisual>({.path = "images/missing.png", .size = {48, 48}});
 ```
 
-A missing file shows a magenta/black checkerboard and logs an error.
+<img src="images/recipe-images.png" width="192" alt="An image by path and the missing-image placeholder">
+<!-- /guide-example -->
 
 ### A window with a live label
 
+<!-- guide-example: recipe-live-label -->
 ```cpp
-const flecs::entity window = engine::makeWindow(
-    root, {.position = {600, 40}, .width = engine::SizeRule::fixed(220), .layer = 2, .title = "Status"});
+const flecs::entity window =
+    engine::makeWindow(root, {.width = engine::SizeRule::fixed(220), .layer = 2, .title = "Status"});
 engine::makeLabel(window, "Everything is fine");
 // The label's update lives with it: updateAnimations() runs it every frame.
 const flecs::entity uptime = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
@@ -1433,6 +1505,9 @@ engine::makeButton(window, "Close").observe<engine::Click>([window](engine::Clic
   window.add<engine::Hidden>();
 });
 ```
+
+<img src="images/recipe-live-label.png" width="284" alt="A window with a live label and a close button">
+<!-- /guide-example -->
 
 The window is a layout root of its own: `engine::updateLayout(window, {0, 0}, renderer)`
 each frame, like the panel above.
@@ -1558,7 +1633,9 @@ Paths are relative to `AssetConfig::root`.
 ## Keeping this guide current
 
 Every change to a public header, component, event, service or the frame loop updates this
-guide in the same commit, and the recipes stay compiled by `tests/docs_examples_test.cpp`.
+guide in the same commit. The recipes are examples like the others (below); their behavior
+is tested in `tests/docs_examples_test.cpp`, which builds them by name
+(`engine::guide::example("recipe-...")`).
 
 **Pictures.** Each `<!-- guide-example: name -->` block shows the code between
 `// guide:begin name` and `// guide:end` in `docs/examples/guide_examples.cpp` and its
