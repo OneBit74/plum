@@ -207,51 +207,303 @@ one call when you need neither input nor layout.
 
 ## Component reference
 
-Kinds: **data** (you set fields), **tag** (no data, presence matters), **written by**
-(maintained by a system; read it, do not set it).
+Each component has a heading, its **kind**, the header that declares it, what it does, and
+a table of its fields. Kinds:
 
-### Scene and transforms (`ecs/components.hpp`, `ecs/scene.hpp`)
+- **data:** you add it and set its fields (`entity.set<BoxVisual>({.size = {80, 30}})`).
+- **tag:** has no fields; only whether the entity has it matters (`entity.add<Interactive>()`).
+- **written by X:** maintained by an engine system; read it, do not set it.
+- **world singleton:** one per world, not per entity (`world.set<Theme>(...)`).
 
-| Component | Kind | Effect |
+How to read the field tables:
+
+- `vec2`, `vec4`, `bvec2`, `mat3` are the `glm::` types.
+- *color* is a `glm::vec4` RGBA in [0, 1] with straight alpha; "white" is `{1, 1, 1, 1}`.
+- Positions and sizes are logical pixels (see [Conventions](#conventions)).
+- `optional<T>` (`std::optional`) fields are unset by default; for colors, unset means "use
+  the theme".
+- Fields listed under **State** are maintained by the engine. Read them if useful, but do
+  not set them unless the row says so.
+
+Components by area:
+[scene](#scene-and-transforms) ·
+[visuals](#visuals) ·
+[theme](#theme) ·
+[layout](#layout) ·
+[pointer](#pointer-interaction) ·
+[focus](#keyboard-focus) ·
+[text fields](#text-fields) ·
+[scrolling](#scrolling) ·
+[widgets](#widgets)
+
+### Scene and transforms
+
+`registerSceneComponents(world)` registers these (and the visuals).
+
+#### `Transform2D`
+
+**data** · `ecs/components.hpp`
+
+Placement relative to the flecs parent (`child_of`), applied as scale, then rotation,
+then translation. Layout overwrites `position` of laid-out items. Adding it also gives the
+entity flecs' `OrderedChildren`, so its children keep their creation order.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `position` | `vec2` | `{0, 0}` | Offset of the entity's origin from the parent's origin. |
+| `rotation` | `float` | `0` | Radians; positive turns clockwise on screen. |
+| `scale` | `vec2` | `{1, 1}` | Scale per axis. |
+
+#### `WorldTransform2D`
+
+**written by** `updateWorldTransforms` · `ecs/components.hpp`
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `matrix` | `mat3` | identity | The parent's world matrix × this entity's local transform. Entities without `Transform2D` pass the parent's matrix through. |
+
+#### `DrawOrder`
+
+**data** · `ecs/components.hpp`
+
+Draw order of this entity's own visuals (not its children's). Without it the entity
+draws at layer 0, z 0. Ties keep scene order (parents before children, siblings in
+creation order).
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `layer` | `uint8_t` | `0` | 0-255; higher layers draw later (in front). Inside a stacking context, the context's layer is used instead. |
+| `z` | `float` | `0` | Order within a layer (and within a stacking context); lower draws first. |
+
+#### `StackingContext`
+
+**data** · `ecs/components.hpp`
+
+Makes the entity a window (panel, card, dialog): it and its whole subtree draw as one
+unit, all in front of or all behind other contexts on the same layer. Inside, `z` orders
+things as usual, and descendants use the context entity's layer. Its own area
+(`LayoutRect`, else `BoxVisual`/`ImageVisual`) blocks the pointer: nothing behind it can be
+hovered, pressed, dropped on or wheel-scrolled. Contexts inside a context count as part of
+the outer one.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `order` | `uint16_t` | `0` | Higher draws in front. Setting the component with `0` puts it in front of all existing contexts (new windows open on top); give a value to place it yourself. |
+| `raiseOnPress` | `bool` | `true` | A press anywhere inside brings it to the front. |
+| `keepInView` | `bool` | `true` | `updateWidgets` shifts an outermost window back inside the viewport when it grew or was moved past an edge (not while it is dragged). Windows larger than the viewport keep their top-left corner in view. |
+
+Helpers: `bringToFront(entity)`; `stackingContextOf(entity)`; `effectiveDrawOrder(entity)`
+gives layer, stack and z, for overlays you draw yourself.
+
+#### Tags
+
+| Tag | Header | Meaning |
 |---|---|---|
-| `Transform2D{position, rotation, scale}` | data | Placement relative to the flecs parent (`child_of`). Scale, then rotate, then translate. Layout overwrites `position` of laid-out items. Also gives the entity flecs' `OrderedChildren`, so children keep creation order. |
-| `WorldTransform2D{matrix}` | written by `updateWorldTransforms` | Parent world × local. Entities without `Transform2D` pass the parent's through. |
-| `DrawOrder{layer, z}` | data | Draw order (see Conventions). Default: layer 0, z 0. Applies to this entity's own visuals only, not to its children. |
-| `Hidden` | tag | The entity and its whole subtree are not drawn, picked, focused or laid out. |
-| `StackingContext{order, raiseOnPress, keepInView}` | data | A window (panel, card, dialog): the entity and its whole subtree draw as one unit relative to other contexts on the same layer, all in front of or all behind them, by `order` (higher in front). Inside, `z` orders as usual; descendants use the context entity's layer. Its own area (LayoutRect, else BoxVisual/ImageVisual) blocks the pointer: nothing behind it can be hovered, pressed, dropped on or wheel-scrolled. With `keepInView` (default) an outermost window that grew or was moved past the viewport's edge is shifted back inside by `updateWidgets` (not while dragged). New contexts open in front; pressing inside one brings it to the front (`raiseOnPress`); `bringToFront(entity)` does it in code. `stackingContextOf(entity)`, `effectiveDrawOrder(entity)` (layer, stack, z: for overlays you draw yourself, like focus rings). Nested contexts count as part of the outer one. |
+| `Hidden` | `ecs/components.hpp` | The entity and its whole subtree are not drawn, picked, focused or laid out. |
 
 ### Visuals
 
-| Component | Effect |
+One entity may have a box, a gradient, a border, an image and text at once; they draw in
+that order. Entities with a `LayoutRect` draw their box, gradient, border and image
+filling that rect from their origin (their own `size` and `pivot` are then ignored).
+
+#### `BoxVisual`
+
+**data** · `ecs/components.hpp`
+
+A filled rectangle, optionally with rounded corners. Edges are antialiased, also when
+rotated or scaled. Picking leaves rounded-off corners out.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `size` | `vec2` | `{0, 0}` | Width and height (ignored when laid out). |
+| `color` | color | white | Fill. Replaced by `InteractiveColors` or `Themed::box` when the entity has them. Alpha 0 draws no fill. |
+| `pivot` | `vec2` | `{0.5, 0.5}` | Point of the box that sits on the entity's origin, as a fraction of its size: `{0, 0}` top-left, `{0.5, 0.5}` center, `{1, 1}` bottom-right. Rotation and scale turn around it. |
+| `cornerRadii` | `CornerRadii` (`vec4`) | `{0, 0, 0, 0}` | Radii of the top-left, top-right, bottom-right and bottom-left corners. `glm::vec4{8}` rounds all four, `{8, 8, 0, 0}` only the top. Radii too large for the box shrink together, as in CSS: `glm::vec4{height / 2}` makes a pill, a square with half its side a circle. |
+
+#### `GradientVisual`
+
+**data** · `ecs/components.hpp`
+
+A linear gradient filling the `LayoutRect` (or `size` from the origin). Layer two for
+two-axis effects: the color picker's field is white→hue under transparent→black.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `from` | color | white | Color at the left edge (top edge when `vertical`). |
+| `to` | color | opaque black | Color at the right edge (bottom edge when `vertical`). |
+| `vertical` | `bool` | `false` | Top to bottom instead of left to right. |
+| `size` | `vec2` | `{0, 0}` | Used when not laid out; the gradient spans from the origin. |
+| `cornerRadii` | `optional<CornerRadii>` | unset | Unset: the entity's `BoxVisual::cornerRadii`. |
+
+#### `BorderVisual`
+
+**data** · `ecs/components.hpp`
+
+An outline inside the `LayoutRect` (or `size` from the origin). With a `BoxVisual` of the
+same rectangle (and no gradient between them) both draw as one quad.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `size` | `vec2` | `{0, 0}` | Used when not laid out; the border spans from the origin. |
+| `width` | `float` | `1` | Thickness, measured inward from the edge. |
+| `color` | color | white | Replaced by `Themed::border` when set. |
+| `cornerRadii` | `optional<CornerRadii>` | unset | Unset: the entity's `BoxVisual::cornerRadii`. |
+
+#### `ImageVisual`
+
+**data** · `ecs/components.hpp`
+
+An image stretched over a rectangle. The component holds a share of the image, so
+destroying the entity or replacing the component releases it.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `path` | `std::string` | empty | Asset path, loaded through the image cache (`registerImageAssets`) whenever the component is set. A missing file shows a magenta/black placeholder. |
+| `image` | `ImageHandle` | empty | The image itself; used when `path` is empty (filled in from `path` otherwise). |
+| `size` | `vec2` | `{0, 0}` | Drawn size; zero becomes the image's pixel size. Ignored when laid out. |
+| `tint` | color | white | Multiplied with the image. |
+| `pivot` | `vec2` | `{0.5, 0.5}` | As in `BoxVisual`. |
+| `uv` | `vec4` | `{0, 0, 1, 1}` | Source region: left, top, right, bottom, in [0, 1] (no tiling). |
+
+#### `TextVisual`
+
+**data** · `ecs/components.hpp`
+
+A text. The pen starts on the baseline at the entity's origin; laid out, the first
+baseline sits below the rect's top-left corner. Holds its font alive.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `fontPath` | `std::string` | empty | Font file, loaded through the font cache (`registerFontAssets`) whenever the component is set. |
+| `font` | `FontHandle` | empty | Font used when `fontPath` is empty. With neither, the default font given to `registerFontAssets`. |
+| `text` | `std::string` | empty | UTF-8; `\n` breaks lines. |
+| `size` | `float` | `16` | Pixels per em (roughly the font size in pixels). |
+| `color` | color | white | Replaced by `Themed::text` when set. |
+| `features` | `std::string` | empty | OpenType features, comma-separated: `"tnum"` (equal-width digits), `"-calt"` (no contextual alternates), `"ss01"`... |
+| `align` | `TextAlign` | `Start` | `Start`, `Left`, `Center`, `Right`, `End`. `Start`/`End` follow the paragraph direction, so right-to-left text aligns right by default. Places each line inside the `LayoutRect`, or around the pen when not laid out. |
+| `wrap` | `bool` | `false` | Laid out only: breaks lines at the rect's width. Layout then gives the text the height of its lines and lets it narrow down to its widest word. |
+
+#### `InteractiveColors`
+
+**data** · `ecs/components.hpp`
+
+Box colors by state for an `Interactive` entity, used instead of `BoxVisual::color`. The
+scene draws the first that applies, top to bottom:
+
+| Field | Type | Default | Used while |
+|---|---|---|---|
+| `dragging` | color | white | the entity is `BeingDragged`. |
+| `dropTarget` | color | white | a droppable drag hovers it (`DropHovered`). |
+| `pressed` | color | white | it is `Pressed`. |
+| `hovered` | color | white | it is `Hovered`. |
+| `normal` | color | white | none of the above. |
+
+`InteractiveColors::fromBase(base, accent)` derives a set from one color: lighter when
+hovered, darker when pressed, tinted towards `accent` as a drop target, translucent while
+dragged.
+
+### Theme
+
+`ecs/theme.hpp`. Colors by role, so one switch restyles everything.
+
+#### `Theme`
+
+**world singleton** · `ecs/theme.hpp`
+
+The palette. `Theme::dark()` (used when the world has none) and `Theme::light()` are
+complete themes; start from one of them and change roles with `set`. `themeOf(world)`
+returns the current one.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `colors` | array of color, one per `ThemeColor` | all zero (use `dark()`/`light()`) | Read with `theme[role]`, write with `theme.set(role, color)`. |
+| `textSize` | `float` | `15` | Body text, pixels per em. |
+| `smallTextSize` | `float` | `13` | Secondary text. |
+| `titleTextSize` | `float` | `19` | Window titles. |
+
+The `ThemeColor` roles:
+
+| Role | Used for |
 |---|---|
-| `BoxVisual{size, color, pivot, cornerRadii}` | A filled rectangle. `pivot` is the point of the box on the entity's origin: (0,0) top-left, (0.5,0.5) center (default). `cornerRadii` rounds the corners: top-left, top-right, bottom-right, bottom-left (`glm::vec4{8}` for all four, `{8, 8, 0, 0}` for the top only); radii too large for the box shrink together, as in CSS, so `glm::vec4{h / 2}` makes a pill and a square with half its side a circle. Picking leaves the cut-off corners out. Edges are antialiased, also when rotated or scaled. |
-| `ImageVisual{path, image, size, tint, pivot, uv}` | An image. Give `path` (loaded through the image cache when the component is set) or `image` (an `ImageHandle`). Zero `size` = the image's pixel size. `uv` selects a part of the image. Holds the image alive. |
-| `GradientVisual{from, to, vertical, size, cornerRadii}` | A linear gradient (left to right, or top to bottom) filling the `LayoutRect` (or `size` from the origin); drawn after the box, before the border. Corners as the entity's `BoxVisual` unless `cornerRadii` is given. Layer two for two-axis effects (the color picker's field is white→hue under transparent→black). |
-| `BorderVisual{size, width, color, cornerRadii}` | An outline `width` thick inside the `LayoutRect` (or `size` from the origin), following the entity's `BoxVisual::cornerRadii` unless `cornerRadii` is given. With a `BoxVisual` of the same rect (and no gradient) both draw as one quad. The focus ring rounds around rounded controls (their radius plus the ring's distance). |
-| `InteractiveColors{normal, hovered, pressed, dropTarget, dragging}` | Box colors by state for an `Interactive` entity: the scene draws the first that applies (dragged, drop target, pressed, hovered, else normal) instead of `BoxVisual::color`. `InteractiveColors::fromBase(color)` derives a set. |
-| `TextVisual{fontPath, font, text, size, color, features, align, wrap}` | Text. The pen starts on the baseline at the origin (laid out: at the top-left, first baseline below it). Font: `fontPath` (loaded through the font cache when the component is set), else `font` (a `FontHandle`), else the default font from `registerFontAssets`. Holds the font alive. `align` (`TextAlign`: `Start`, `Left`, `Center`, `Right`, `End`; Start/End follow the paragraph direction, so right-to-left text aligns right by default) places each line inside the `LayoutRect`, or around the pen when not laid out. `wrap` (laid out only) breaks lines to the rect width; layout then gives the text the height of its lines (a second measure/arrange pass) and lets it narrow to its widest word. |
+| `Window` | Window and panel backgrounds. |
+| `Surface` | Areas inside windows: list rows, popups. |
+| `Raised` | Controls: buttons, dropdowns. |
+| `Field` | Input areas: text fields, slider tracks. |
+| `Border` | Outlines, separators, grips. |
+| `Text` | Body text. |
+| `TextDim` | Secondary text, placeholders. |
+| `TextOnAccent` | Text on accent-colored backgrounds. |
+| `Accent` | Primary actions, highlights, slider knobs. |
+| `Selection` | Selected text. |
+| `Focus` | The focus ring. |
+| `Scrollbar` | Scrollbar thumbs. |
+| `Danger` | Destructive actions, errors. |
 
-One entity may have a box, a border, an image and text at once; they draw in that order.
+#### `Themed`
 
-### Theme (`ecs/theme.hpp`)
+**data** · `ecs/theme.hpp`
 
-| Component | Kind | Effect |
-|---|---|---|
-| `Theme{colors, textSize, smallTextSize, titleTextSize}` | world singleton | The palette: a color per `ThemeColor` role (`Window`, `Surface`, `Raised`, `Field`, `Border`, `Text`, `TextDim`, `TextOnAccent`, `Accent`, `Selection`, `Focus`, `Scrollbar`, `Danger`). `Theme::dark()` (the default when none is set), `Theme::light()`; `theme[role]`, `theme.set(role, color)`; `themeOf(world)`. |
-| `Themed{box, text, border, interactive}` | data | Takes the entity's box, text and border colors from theme roles (resolved when drawing, so `world.set<Theme>(...)` restyles everything at once). `interactive`: hover/press/drop/drag colors derived from the box role, like `InteractiveColors::fromBase`. |
+Takes the entity's colors from theme roles. They are resolved when drawing, so
+`world.set<Theme>(...)` restyles everything at once.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `box` | `optional<ThemeColor>` | unset | Role for the `BoxVisual` color. |
+| `text` | `optional<ThemeColor>` | unset | Role for the `TextVisual` color. |
+| `border` | `optional<ThemeColor>` | unset | Role for the `BorderVisual` color. |
+| `interactive` | `bool` | `false` | Box color by state (hover, press, drop, drag), derived from the `box` role like `InteractiveColors::fromBase` with the theme's `Accent`. |
 
 Engine parts use the theme unless given colors: text fields (`Text`, `TextDim`,
 `Selection`), scrollbars (`Scrollbar`), the focus ring (`Focus`), and the widgets (dropdown:
 `Raised`, `Surface`, `Accent`, `Text`; slider: `Field`, `Accent`; resize handle: `Border`).
-Their color fields are `std::optional`: set one to override the theme for that part.
+Their color fields are `optional`: set one to override the theme for that part.
 
-### Layout (`ecs/layout.hpp`)
+### Layout
 
-| Component | Kind | Effect |
+`ecs/layout.hpp`. Flexbox-like: containers arrange their items in a row or a column.
+`updateLayout(root, available, renderer)` runs it; it needs a `LayoutContainer` on `root`,
+and without a `LayoutItem` the root is exactly `available`.
+
+#### `LayoutContainer`
+
+**data** · `ecs/layout.hpp`
+
+Arranges those children that have a `LayoutItem`, in creation order. Other children keep
+their own transforms; `Hidden` items take no space.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `direction` | `LayoutDirection` | `Column` | `Row` (left to right) or `Column` (top to bottom). |
+| `padding` | `vec4` | `{0, 0, 0, 0}` | Space inside the edges: left, top, right, bottom. |
+| `gap` | `float` | `0` | Space between neighboring items. |
+| `align` | `LayoutAlign` | `Start` | Placement across the direction: `Start`, `Center`, `End`, or `Stretch` (items fill the container across, except those with a `fixed` size on that axis). |
+| `justify` | `LayoutJustify` | `Start` | Placement along the direction when nothing grows: `Start`, `Center`, `End`, `SpaceBetween`. |
+
+#### `LayoutItem`
+
+**data** · `ecs/layout.hpp`
+
+Takes part in the parent container's layout.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `width` | `SizeRule` | `fit()` | `SizeRule::fit()`: the content's size. `SizeRule::fixed(px)`: that size. `SizeRule::grow(weight = 1)`: the content's size plus a share of the leftover space by weight; across the direction a growing item fills the container. |
+| `height` | `SizeRule` | `fit()` | Same, for the height. |
+| `minSize` | `vec2` | `{-1, -1}` | Smallest size per axis; negative means the automatic minimum (see below). |
+| `maxSize` | `vec2` | infinity | Largest size per axis; growing stops there and the rest goes to other growing items. |
+| `shrink` | `float` | `1` | Weight for giving up space when the items do not fit; `0` never goes below the fit size. |
+
+#### `LayoutRect`
+
+**written by** `updateLayout` · `ecs/layout.hpp`
+
+| Field | Type | Meaning |
 |---|---|---|
-| `LayoutContainer{direction, padding, gap, align, justify}` | data | Arranges its children that have a `LayoutItem`, in creation order. `direction`: `Row`/`Column`. `padding`: left, top, right, bottom. `align` (across): `Start`, `Center`, `End`, `Stretch` (fills items across, except those with a `fixed` size there). `justify` (along, when nothing grows): `Start`, `Center`, `End`, `SpaceBetween`. |
-| `LayoutItem{width, height, minSize, maxSize, shrink}` | data | Takes part in the parent's layout. Each axis: `SizeRule::fit()` (content size), `fixed(px)`, `grow(weight)` (content + share of the leftover; across the direction it fills). `minSize`/`maxSize` per axis (negative min = automatic, see below); `shrink` = weight for giving up space (0: never below the fit size). |
-| `LayoutRect{size, contentMin}` | written by `updateLayout` | The entity's rectangle; its top-left corner is the entity's origin. A box or image then fills it (their own size and pivot are ignored), text starts at the first baseline, and the whole rect is the hit area. `contentMin`: the smallest size its content can take (for resize handles). |
+| `size` | `vec2` | The entity's rectangle; its top-left corner is the entity's origin. Boxes and images fill it, text starts at the first baseline below its top, and the whole rect is the hit area. |
+| `contentMin` | `vec2` | The smallest size the content can take (resize handles stop there). |
+
+#### Sizing rules
 
 Content sizes for `fit`: text = measured text; image = `ImageVisual::size`; container =
 children + gaps + padding; text field = placeholder width (multi-line: at most 12 em) and
@@ -261,31 +513,67 @@ When the items of a container need more room than it has, they **shrink** along 
 direction in proportion to `shrink` × size, each down to its minimum (the others give up
 more); across the direction, an item wider than the container is narrowed to it, down to
 its minimum. Growing stops at `maxSize` and the rest goes to the other growing items.
+
 Automatic minimums: text and images keep their size (labels never squash), text fields go
 down to one em plus padding (their text scrolls), containers need their items' minimums
 plus gaps and padding (only padding along an axis they scroll), boxes 0. A `fixed` size
 does not shrink, and grows to that automatic minimum when its content needs more (like
 CSS's `min-width: auto`: a 320 px panel whose button label gets longer widens instead of
 letting the button overflow); give it a `minSize` to keep it fixed (the content then
-overflows) or to let it shrink; wrapping text (`TextVisual::wrap`)
-narrows down to its widest word and grows in height instead. Shrinking propagates: a narrowed
-container lays its own items out in the smaller space. Positions are rounded to whole
-(physical) pixels. `updateLayout(root, available, renderer)` needs a `LayoutContainer`
-on `root`; without a `LayoutItem` the root is exactly `available`.
+overflows) or to let it shrink. Wrapping text (`TextVisual::wrap`) narrows down to its
+widest word and grows in height instead. Shrinking propagates: a narrowed container lays
+its own items out in the smaller space. Positions are rounded to whole (physical) pixels.
 
-### Pointer interaction (`ecs/interaction.hpp`)
+### Pointer interaction
 
-| Component | Kind | Effect |
+`ecs/interaction.hpp`. `PointerInteraction::update(root, pointer)` maintains the state
+tags and emits the pointer events (see [Events](#events)).
+
+#### Tags
+
+| Tag | Kind | Meaning |
 |---|---|---|
-| `Interactive` | tag | Can be hovered, pressed, clicked. Hit area: `LayoutRect`, else `BoxVisual`, else `ImageVisual` rectangle. |
-| `Hovered` | written by `PointerInteraction` | The pointer is over this entity (topmost only). |
+| `Interactive` | tag | Can be hovered, pressed and clicked. Hit area: its `LayoutRect`, else its `BoxVisual` (rounded corners respected), else its `ImageVisual` rectangle. |
+| `TracksPointer` | tag | While held, the entity gets `PointerHeld{position, local, released}` at the press, every frame and at the release: for areas that follow the pointer (color fields, canvases, custom sliders). |
+| `Hovered` | written by `PointerInteraction` | The pointer is over it (topmost entity only). |
 | `Pressed` | written by `PointerInteraction` | The primary button went down on it and is still down. |
-| `Draggable{target, horizontal, vertical, min, max, threshold, dropKind, returnUnlessDropped}` | data | Pressing this entity and moving the pointer moves `target` (default: the entity itself) by writing its `Transform2D::position`. The point grabbed on the target stays under the pointer, also under rotated or scaled parents and while the parent or the target moves, rotates or scales during the drag. `horizontal`/`vertical` select the axes, `min`/`max` clamp the position (parent space). Movement below `threshold` logical pixels (default 3) is still a click; past it the drag starts and the release does not click. Adds `Interactive`. A laid-out target keeps its slot while dragged and goes back into it afterwards (or into its new slot if you reordered it). `dropKind` (non-empty) makes it droppable on `DropTarget`s that accept that kind; `returnUnlessDropped` puts it back at its start position when no target took it. |
+| `Dragging` | written by `PointerInteraction` | On a `Draggable` while its drag is active; `pointer.dragging()` returns it. |
 | `BeingDragged` | written by `PointerInteraction` | On the drag's target (what moves) while dragging; layout leaves its position alone. |
-| `DropTarget{accepts}` | data | Receives drops of `Draggable`s whose `dropKind` equals `accepts` (empty: any non-empty kind). Hit like `Interactive` entities, but need not be `Interactive`; the dragged subtree is skipped. `pickDropTarget(root, point, kind, skip)` finds one. |
 | `DropHovered` | written by `PointerInteraction` | On the `DropTarget` under a droppable drag. |
-| `TracksPointer` | tag | While the entity is held, `PointerHeld{position, local, released}` is emitted on it at the press, every frame, and at the release: follow the pointer from the press on (color fields, canvases, custom sliders). |
-| `Dragging` | written by `PointerInteraction` | On the `Draggable` entity while a drag is active. `pointer.dragging()` returns it. |
+
+#### `Draggable`
+
+**data** · `ecs/interaction.hpp`
+
+Pressing the entity and moving the pointer moves `target` by writing its
+`Transform2D::position`. The grabbed point stays under the pointer, also under rotated or
+scaled parents and while they move. Adds `Interactive`. A laid-out target keeps its slot
+while dragged and returns to it (or to its new slot if you reordered it) afterwards.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `target` | `flecs::entity` | invalid (this entity) | What moves. |
+| `horizontal` | `bool` | `true` | Moves along x. |
+| `vertical` | `bool` | `true` | Moves along y. |
+| `min` | `vec2` | −infinity | Smallest position, in the parent's space. |
+| `max` | `vec2` | +infinity | Largest position, in the parent's space. |
+| `threshold` | `float` | `3` | Pointer movement before the drag starts; less is still a click, more suppresses the click. |
+| `dropKind` | `std::string` | empty | Non-empty: the drag can be dropped on `DropTarget`s that accept this kind. |
+| `returnUnlessDropped` | `bool` | `false` | Put the target back at its start position when no `DropTarget` took it. |
+
+#### `DropTarget`
+
+**data** · `ecs/interaction.hpp`
+
+Receives drops (see the `Drop` event). Hit like `Interactive` entities, but need not be
+`Interactive`; the dragged subtree is skipped. `pickDropTarget(root, point, kind, skip)`
+finds one.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `accepts` | `std::string` | empty | The `Draggable::dropKind` it takes; empty: any non-empty kind. |
+
+#### Picking
 
 `pick(root, point)` returns the topmost interactive entity at a point, respecting draw
 order (layer, stacking context, z, scene order), transforms, `Hidden` and scroll clipping;
@@ -296,60 +584,177 @@ A drag updates the target's `WorldTransform2D` in the same frame (through
 `updateWorldTransforms(entity, parentWorld)`, which recomputes one subtree), so dragged
 things do not lag a frame behind the pointer.
 
-### Keyboard focus (`ecs/focus.hpp`)
+### Keyboard focus
 
-| Component | Kind | Effect |
+`ecs/focus.hpp`. `FocusManager::update(root, events, &pointer)` moves focus and routes
+keys and text (see [Events](#events)).
+
+#### Tags
+
+| Tag | Kind | Meaning |
 |---|---|---|
 | `Focusable` | tag | Can receive focus: Tab/Shift+Tab cycle in scene order, clicking focuses it. |
-| `Focused` | written by `FocusManager` | Has focus. Receives `KeyInput`/`TextInput`. |
-| `AcceptsText` | tag | Enter/Space are input for it instead of activating it as a button. |
+| `AcceptsText` | tag | Enter and Space are input for it instead of activating it like a button. |
 | `KeepsFocus` | tag | Presses on it or anything inside it leave focus where it is (scrollbars, a dropdown's popup). |
+| `Focused` | written by `FocusManager` | Has focus; receives `KeyInput` and `TextInput`. |
+| `FocusRing` | written by `FocusManager` | On the focus ring entity (see below). |
 
 A focused `Interactive` entity without `AcceptsText` is clicked by Enter or Space (a
-`Click` event), unless a `KeyInput` observer already handled the key. Clicking anything that is not focusable clears focus.
-`FocusManager::focus(entity)` sets focus from code.
+`Click` event), unless a `KeyInput` observer already handled the key. Clicking anything
+that is not focusable clears focus. `FocusManager::focus(entity)` sets focus from code.
 
-**The focus ring is an entity** (tag `FocusRing`, `focus.ring()`): the `FocusManager`
-keeps it as a child of the focused entity, a `BorderVisual` just outside its rect (or box
-or image), so it moves, clips and stacks with it, and hides it when nothing is focused.
-Its look comes from the world singleton `FocusRingStyle{enabled, gap, width, color,
-zOffset}` (`world.set<engine::FocusRingStyle>({...})`); `enabled = false` turns it off.
+**The focus ring is an entity** (`focus.ring()`): the `FocusManager` keeps it as a child of
+the focused entity, a `BorderVisual` just outside its rect (or box or image), so it moves,
+clips and stacks with it, and hides it when nothing is focused. Around rounded corners it
+is rounded too (the entity's radius plus its distance).
 
-### Text fields (`ecs/text_field.hpp`)
+#### `FocusRingStyle`
 
-| Component | Effect |
-|---|---|
-| `TextField{fontPath, font, size, placeholder, multiline, rows, padding, colors…, features, align, maxLength, password}` | An editable field. `maxLength`: at most that many characters (pastes are cut to fit). `accepts`: a `bool(char32_t)` filter for typed and pasted characters (`engine::textFilters::digits`, `decimal`, `hexDigits`, or your own). `password`: one bullet per character, no copy or cut, single-line. Ctrl+Z (Mac: Cmd+Z) undoes (typing a word or a run of Backspaces is one step), Ctrl+Y or Ctrl+Shift+Z (Mac: Cmd+Shift+Z) redoes; `editor.undo()`/`redo()` do the same in code. `align` places each line like `TextVisual::align` (right-to-left text starts at the right edge; lines wider than the field start at the left and scroll). Must be laid out (`LayoutItem`); give it a `BoxVisual` for a background. Font as in `TextVisual`. Fit size: placeholder width (multi-line: at most 12 em, and the placeholder wraps) by `rows` lines. Multi-line fields whose text is taller than the field show a scrollbar in the right padding (drag the thumb, press beside it to page) and scroll with the wheel; they follow the caret after edits and caret moves only, so scrolling away sticks. `textFieldScrollbarThumb` / `textFieldCanScroll` expose the bar. Adds `Interactive`, `Focusable`, `AcceptsText` automatically. Read the text with `get<TextField>().text()`; set it with `ensure<TextField>().editor.setText(...)`. The fields after `caretColor` are internal state. |
+**world singleton** · `ecs/focus.hpp`
 
-Keys follow the world's **shortcut style** (`ShortcutStyle`, in `platform/input.hpp`).
-`Standard` (Windows, Linux): arrows (Ctrl: words, Shift: select), Home/End (multi-line:
-visual line, Ctrl: whole text), Up/Down (multi-line), Backspace/Delete (Ctrl: words),
-Ctrl+A/C/X/V, Escape (clear selection), Enter (single-line: submit; multi-line: new line,
-Ctrl+Enter: submit). `Mac`: Cmd replaces Ctrl for A/C/X/V/Z, Cmd+Shift+Z redoes and
-Cmd+Enter submits; Option+arrows and Option+Backspace/Delete act on words; Cmd+Left/Right go
-to the start/end of the visual line, Cmd+Up/Down to the start/end of the text (Shift
-selects), Cmd+Backspace/Delete erase to the line's start/end; Option+letters type (dead
-keys), Ctrl+letters bubble on. The style is the world singleton
-`KeyboardShortcuts{style}`; unset, `hostShortcutStyle()` applies: `Mac` on macOS and, on
-the web, in browsers on a Mac, iPhone or iPad; `Standard` elsewhere. Force one with
-`engine::setShortcutStyle(world, engine::ShortcutStyle::Standard)`, read it with
-`engine::shortcutStyleOf(world)`. Mouse: click places the caret, drag selects, double
-click selects a word. Long text scrolls inside; multi-line text wraps at the field width.
+The focus ring's look; defaults apply when it is not set.
 
-### Scrolling (`ecs/scroll.hpp`)
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `enabled` | `bool` | `true` | `false` turns the ring off. |
+| `gap` | `float` | `2` | Space between the entity's edge and the ring. |
+| `width` | `float` | `2` | Thickness of the ring. |
+| `color` | `optional<vec4>` | unset | Unset: the theme's `Focus` color. |
+| `zOffset` | `float` | `100` | Added to the focused entity's z, so the ring draws above it. |
 
-| Component | Effect |
-|---|---|
-| `ScrollContainer{vertical, horizontal, wheelStep, showScrollbars, scrollbarColor, smooth}` | On a `LayoutContainer` with a fixed or grow size: children keep their full size and are shifted by `offset`; the subtree is clipped to the container. `offset` (set it to jump), `content` and `viewport` are maintained by layout; `target`/`animating` by smooth scrolling (`destination()` is where it is heading); `barActive` widens a hovered or dragged bar. |
-| `ScrollbarTrack{axis}` | Created automatically: two children of every `ScrollContainer` (0 = horizontal bar, 1 = vertical), invisible 12 px `Interactive` strips along the edges, placed by layout and `Hidden` while there is nothing to scroll. They take presses on the bar (the content below is not clicked, focus does not change). Not `LayoutItem`s, so they are not content; skip them if you walk a container's children. |
+#### `KeyboardShortcuts`
 
-What scrolls a container (all in `ScrollInteraction::update`):
+**world singleton** · `ecs/focus.hpp`
+
+Which editing shortcuts widgets use (see [Text fields](#text-fields)).
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `style` | `ShortcutStyle` | `hostShortcutStyle()` | `Standard` (Ctrl) or `Mac` (Cmd and Option). The default is `Mac` on macOS and, on the web, in browsers on a Mac, iPhone or iPad. |
+
+`setShortcutStyle(world, style)` sets it, `shortcutStyleOf(world)` reads it.
+
+### Text fields
+
+`ecs/text_field.hpp`. `registerTextFieldComponents(world, clipboard)` once,
+`updateTextFields(...)` every frame after `FocusManager::update`.
+
+#### `TextField`
+
+**data** · `ecs/text_field.hpp`
+
+An editable text, single- or multi-line. Adds `Interactive`, `Focusable` and
+`AcceptsText`. Must be laid out (`LayoutItem`); give it a `BoxVisual` for a background.
+Fit size: the placeholder's width (multi-line: at most 12 em, and the placeholder wraps)
+by `rows` lines, never the typed text. Read the text with `get<TextField>().text()`; set it
+with `ensure<TextField>().editor.setText(...)`.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `fontPath` | `std::string` | empty | Font file, as in `TextVisual`. |
+| `font` | `FontHandle` | empty | Font used when `fontPath` is empty; with neither, the default font. |
+| `size` | `float` | `16` | Text size, pixels per em. |
+| `placeholder` | `std::string` | empty | Shown (dimmed) while the field is empty. |
+| `multiline` | `bool` | `false` | Enter inserts line breaks and long lines wrap at the field's width. |
+| `rows` | `int` | `1` | Lines of height the field asks for (multi-line). |
+| `padding` | `vec2` | `{8, 5}` | Space between the edges and the text: horizontal, vertical. |
+| `color` | `optional<vec4>` | unset | Text; unset: theme `Text`. |
+| `placeholderColor` | `optional<vec4>` | unset | Placeholder; unset: theme `TextDim`. |
+| `selectionColor` | `optional<vec4>` | unset | Selection background; unset: theme `Selection`. |
+| `caretColor` | `optional<vec4>` | unset | Caret; unset: theme `Text`. |
+| `scrollbarColor` | `optional<vec4>` | unset | Multi-line scrollbar thumb; unset: theme `Scrollbar`. |
+| `features` | `std::string` | empty | OpenType features for text and placeholder, as in `TextVisual`. |
+| `align` | `TextAlign` | `Start` | Line alignment inside the field, as in `TextVisual` (right-to-left text starts at the right edge). Lines wider than the field start at the left and scroll. |
+| `maxLength` | `size_t` | `0` | At most this many characters (code points); pastes are cut to fit. `0`: no limit. |
+| `accepts` | `std::function<bool(char32_t)>` | empty (all) | Filter for typed and pasted characters; others are dropped. Presets: `engine::textFilters::digits`, `decimal`, `hexDigits`. |
+| `password` | `bool` | `false` | One bullet per character; copy and cut are refused. Forces single-line. |
+
+**State:** `editor` (`TextEditor`: the text, caret, selection and undo history;
+`editor.setText(...)` replaces the text, `editor.undo()`/`redo()` work in code); the
+fields after it (`lines`, `scroll`, `scrollRange`, ...) are internal.
+`textFieldScrollbarThumb` / `textFieldCanScroll` expose a multi-line field's scrollbar.
+
+#### Behavior
+
+Undo: Ctrl+Z (Mac: Cmd+Z); typing a word or a run of Backspaces is one step. Redo: Ctrl+Y
+or Ctrl+Shift+Z (Mac: Cmd+Shift+Z). Multi-line fields whose text is taller than the field
+show a scrollbar in the right padding (drag the thumb, press beside it to page) and
+scroll with the wheel; they follow the caret after edits and caret moves only, so
+scrolling away sticks.
+
+Keys follow the world's **shortcut style** (`ShortcutStyle`, in `platform/input.hpp`; see
+[`KeyboardShortcuts`](#keyboardshortcuts)).
+
+- `Standard` (Windows, Linux): arrows (Ctrl: words, Shift: select), Home/End (multi-line:
+  visual line, Ctrl: whole text), Up/Down (multi-line), Backspace/Delete (Ctrl: words),
+  Ctrl+A/C/X/V, Escape (clear selection), Enter (single-line: submit; multi-line: new
+  line, Ctrl+Enter: submit).
+- `Mac`: Cmd replaces Ctrl for A/C/X/V/Z, Cmd+Shift+Z redoes and Cmd+Enter submits;
+  Option+arrows and Option+Backspace/Delete act on words; Cmd+Left/Right go to the
+  start/end of the visual line, Cmd+Up/Down to the start/end of the text (Shift selects),
+  Cmd+Backspace/Delete erase to the line's start/end; Option+letters type (dead keys),
+  Ctrl+letters bubble on.
+
+Mouse: click places the caret, drag selects, double click selects a word, Shift+click
+extends the selection.
+
+### Scrolling
+
+`ecs/scroll.hpp`. `ScrollInteraction::update(root, pointer, focused, events, seconds)`
+every frame before layout.
+
+#### `ScrollContainer`
+
+**data** · `ecs/scroll.hpp`
+
+On a `LayoutContainer` with a fixed or grow size: its children keep their full size and
+are shifted by `offset`; the subtree is clipped to the container.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `vertical` | `bool` | `true` | Scrolls up and down. |
+| `horizontal` | `bool` | `false` | Scrolls sideways. |
+| `wheelStep` | `float` | `48` | Pixels per wheel step and per arrow key. |
+| `showScrollbars` | `bool` | `true` | Draws the scrollbars and makes them draggable. |
+| `scrollbarColor` | `optional<vec4>` | unset | Thumb color; unset: theme `Scrollbar`. |
+| `smooth` | `bool` | `true` | Ease towards new offsets (about 0.15 s); needs `seconds` in `ScrollInteraction::update`. |
+
+**State** (written by `updateLayout` and `ScrollInteraction`):
+
+| Field | Type | Meaning |
+|---|---|---|
+| `offset` | `vec2` | How far the content is scrolled (>= 0). You may set it to jump. |
+| `content` | `vec2` | Size of the laid-out content, padding included. |
+| `viewport` | `vec2` | Size of the container. |
+| `target` | `vec2` | Where a smooth scroll is heading (valid while `animating`). |
+| `animating` | `bool` | A smooth scroll is in progress. |
+| `barActive` | `bvec2` | A bar is hovered or dragged (drawn 8 px wide instead of 4). |
+
+Methods: `maxOffset()` (content − viewport, at least 0), `destination()` (`target` while
+animating, else `offset`).
+
+#### `ScrollbarTrack`
+
+**written by** the engine (created automatically) · `ecs/scroll.hpp`
+
+Two children of every `ScrollContainer`: invisible 12 px `Interactive` strips along the
+edges, placed by layout and `Hidden` while there is nothing to scroll. They take presses
+on the bar (the content below is not clicked, focus does not change). They are not
+`LayoutItem`s, so they are not content; skip them if you walk a container's children.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `axis` | `int` | `1` | `0`: the horizontal bar, `1`: the vertical bar. |
+
+#### What scrolls a container
+
+All in `ScrollInteraction::update`:
 
 - **Wheel:** the innermost container under the pointer that can still move, then outer
   ones (chaining). Shift+wheel scrolls sideways. A multi-line text field under the
   pointer that can still scroll takes the wheel first.
 - **Scrollbars:** drag the thumb (the content follows at once), or press the track beside
-  it to page towards the pointer. Hovered or dragged bars are drawn 8 px wide instead of 4.
+  it to page towards the pointer.
 - **Keys** (`events`): arrows by `wheelStep`, PageUp/PageDown by 7/8 of the viewport,
   Home/End to the ends, in the innermost container around the focused entity that can
   move, or the one under the pointer when nothing is focused. Not while a text field has
@@ -360,22 +765,113 @@ What scrolls a container (all in `ScrollInteraction::update`):
 - **Focus:** when focus moves into a container, the focused entity is scrolled into view.
 
 With `seconds` (a monotonic clock) wheel, keys, paging and scroll-into-view ease towards
-their target (`smooth`, about 0.15 s); without it they jump. `visibleClip(entity)` gives
-the clip the scene applies to an entity, for overlays you draw yourself.
+their target; without it they jump. `visibleClip(entity)` gives the clip the scene applies
+to an entity, for overlays you draw yourself.
 
-### Widgets (`ecs/widgets.hpp`)
+### Widgets
 
-Sample widgets built from the components above; `registerWidgetComponents(world)` once,
-`updateWidgets(world, renderer)` every frame after layout (it sets new widgets up, places
-their parts and lays out dropdown popups).
+`ecs/widgets.hpp`. Sample widgets built from the components above.
+`registerWidgetComponents(world)` once, `updateWidgets(world, renderer)` every frame after
+layout: it sets new widgets up (their parts, components and observers), places their parts
+and lays out dropdown popups.
 
-| Component | Effect |
-|---|---|
-| `Slider{value, min, max, step, knobSize, trackColor, knobColor}` | The entity is the track (give it a `LayoutItem`; it gets a `BoxVisual` if it has none). A `SliderKnob` child is created; drag it or click the track. `ValueChanged{value}` on each change. |
-| `ResizeHandle{target, horizontal, vertical, min, max, size}` | A grip at the bottom-right of `target` (default: its parent) that sets the target's `LayoutItem` to fixed sizes, between `max(min, contentMin)` and `max`. Gets a `BoxVisual` if it has none; adds `Draggable`. |
-| `ColorPicker{color, alpha, size}` | A saturation/value field, a hue bar, an optional alpha bar, a swatch and a hex field (`#RRGGBB` / `#RRGGBBAA`). Drag in the field and bars, or type a hex value. `ColorChanged{color}` on each change by the user; set `color` to change it from code. Keeps its hue through grey and black. Helpers: `hsvToRgb`, `rgbToHsv`, `colorToHex`, `colorFromHex`. Its parts are created after layout and laid out from the next frame. |
-| `Dropdown{options, selected, placeholder, size, maxVisible, colors}` | A selection. The entity is the closed control (give it a `LayoutItem`): it shows the chosen option (or `placeholder`) and an arrow, and gets a background, state colors and focus. Click, or Enter/Space, opens a popup list: a window (`StackingContext`, in front of everything) attached to the scene's top entity, so no panel or scroll list clips it; below the control, or above when there is no room below (`IRenderer::viewportSize()`); scrolling past `maxVisible` options. Choosing emits `SelectionChanged{index}`; Escape, clicking or tabbing elsewhere, or hiding the dropdown closes it. Up/Down: highlight while open, change the selection while closed; typing jumps to the first option starting with the typed letters (within a second of each other). The selected option has a check mark. The popup carries `DropdownPopup{owner}` and its rows `DropdownOption{index}`. |
-| `ReorderableChildren{kind}` | On a container: its laid-out children (also later ones) become `Draggable` + `DropTarget` of `kind`; a drop puts the dragged one before or after the target (by half, along the container's direction) and emits `Reordered{moved}` on the container. |
+#### `Slider`
+
+**data** · `ecs/widgets.hpp`
+
+A horizontal slider. The entity is the track: give it a `LayoutItem` (e.g. grow × fixed 6);
+it gets a `BoxVisual` if it has none, and a knob child (tag `SliderKnob`). Drag the knob or
+click the track. Emits `ValueChanged{value}` on each change by the user.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `value` | `float` | `0.5` | Current value, kept within `min`..`max`. Set it to move the knob from code. |
+| `min` | `float` | `0` | Value at the left end. |
+| `max` | `float` | `1` | Value at the right end. |
+| `step` | `float` | `0` | Values snap to multiples of it; `0`: continuous. |
+| `knobSize` | `float` | `14` | Knob width and height. |
+| `trackColor` | `optional<vec4>` | unset | Unset: theme `Field`. |
+| `knobColor` | `optional<vec4>` | unset | Unset: theme `Accent`. |
+
+#### `ResizeHandle`
+
+**data** · `ecs/widgets.hpp`
+
+A grip at the bottom-right corner of `target` (as its child) that resizes it by dragging:
+it sets the target's `LayoutItem` to fixed sizes along the enabled axes. Gets a
+`BoxVisual` if it has none; adds `Draggable`.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `target` | `flecs::entity` | invalid (the handle's parent) | What gets resized. |
+| `horizontal` | `bool` | `true` | Resizes the width. |
+| `vertical` | `bool` | `false` | Resizes the height. |
+| `min` | `vec2` | `{0, 0}` | Smallest size; never below the target's `LayoutRect::contentMin` either. |
+| `max` | `vec2` | infinity | Largest size. |
+| `size` | `float` | `12` | Side of the square grip. |
+
+#### `Dropdown`
+
+**data** · `ecs/widgets.hpp`
+
+A selection from a list. The entity is the closed control (give it a `LayoutItem`): it
+shows the chosen option (or `placeholder`) and an arrow, and gets a background, state
+colors and focus. A click, or Enter/Space, opens a popup list: a window (`StackingContext`,
+in front of everything) attached to the scene's top entity, so no panel or scroll list
+clips it; below the control, or above it when there is no room below. Choosing emits
+`SelectionChanged{index}`. Escape, clicking or tabbing elsewhere, or hiding the dropdown
+closes it. Up/Down move the highlight while open and change the selection while closed;
+typing jumps to the first option starting with the typed letters (within a second of each
+other). The selected option has a check mark.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `options` | `std::vector<std::string>` | empty | The choices, in order. |
+| `selected` | `int` | `-1` | Index into `options`; `-1`: none (shows the placeholder). Set it to choose from code. |
+| `placeholder` | `std::string` | `"Select"` | Shown while nothing is selected. |
+| `size` | `float` | `15` | Text size, pixels per em. |
+| `maxVisible` | `int` | `6` | Rows the popup shows before it scrolls. |
+| `color` | `optional<vec4>` | unset | Closed control; unset: theme `Raised`. |
+| `popupColor` | `optional<vec4>` | unset | Popup background; unset: theme `Surface`. |
+| `textColor` | `optional<vec4>` | unset | Unset: theme `Text`. |
+| `highlightColor` | `optional<vec4>` | unset | Highlighted row; unset: theme `Accent`. |
+
+**State:** `open`, `highlighted`, `popup`, `label`, `search`, `lastTyped`. The popup
+window carries `DropdownPopup{owner}` (the dropdown) and each row `DropdownOption{index}`.
+
+#### `ColorPicker`
+
+**data** · `ecs/widgets.hpp`
+
+A saturation/value field, a hue bar, an optional alpha bar, a swatch and a hex field
+(`#RRGGBB` / `#RRGGBBAA`). Drag in the field and bars, or type a hex value (Enter or a
+valid entry applies it). Emits `ColorChanged{color}` on each change by the user. Keeps its
+hue through grey and black. The entity gets a column layout holding the parts; give it a
+`LayoutItem` (fit is fine). The parts are created after layout and laid out from the next
+frame.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `color` | color | `{0.36, 0.42, 0.95, 1}` | The chosen color. Set it to change the picker from code. |
+| `alpha` | `bool` | `true` | Shows the alpha bar and uses `#RRGGBBAA`. |
+| `size` | `float` | `160` | Width of the field and bars, height of the field. |
+
+**State:** `hsv`, `shown` and the part entities. Helpers: `hsvToRgb`, `rgbToHsv`,
+`colorToHex`, `colorFromHex`.
+
+#### `ReorderableChildren`
+
+**data** · `ecs/widgets.hpp`
+
+On a container: its laid-out children (also ones added later) become `Draggable` +
+`DropTarget` of `kind`. A drop puts the dragged child before or after the target (by
+which half of it the pointer is over, along the container's direction) and emits
+`Reordered{moved}` on the container. A dragged child keeps its slot and draws above the
+others.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `kind` | `std::string` | `"reorder"` | The drop kind its children use; give lists different kinds to keep their rows apart. |
 
 ## Events
 
@@ -726,3 +1222,6 @@ Paths are relative to `AssetConfig::root`.
 
 Every change to a public header, component, event, service or the frame loop updates this
 guide in the same commit, and the recipes stay compiled by `tests/docs_examples_test.cpp`.
+New or changed components keep the reference's format: a `####` heading with the name, a
+line with the kind and header, a short description, and a table with each field's type,
+default and meaning (engine-maintained fields under **State**).
