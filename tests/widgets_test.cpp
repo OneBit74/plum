@@ -106,6 +106,30 @@ TEST_F(WidgetsTest, RoundedBoxesShareTheirCornersWithBorderAndGradient) {
   EXPECT_EQ(boxes[2].cornerRadii, glm::vec4(3));  // border
 }
 
+TEST_F(WidgetsTest, ShadowsDrawABlurredCopyUnderTheBox) {
+  const flecs::entity panel = item(root, {SizeRule::fixed(100), SizeRule::fixed(40)})
+                                  .set<BoxVisual>({.color = {1, 1, 1, 1}, .cornerRadii = {8, 8, 0, 0}})
+                                  .set<engine::ShadowVisual>({.offset = {2, 5}, .blur = 12, .spread = 3})
+                                  .add<engine::Interactive>();
+  frame();
+  engine::submitDrawables(root, renderer);
+  ASSERT_EQ(boxes.size(), 2U);
+  const engine::Box& shadow = boxes[0];  // first: under the box
+  EXPECT_EQ(shadow.blur, 12.0F);
+  EXPECT_EQ(shadow.center, glm::vec2(50 + 2, 20 + 5));
+  EXPECT_EQ(shadow.size, glm::vec2(106, 46));                    // spread on every side
+  EXPECT_EQ(shadow.cornerRadii, glm::vec4(11, 11, 0, 0));        // rounded corners grow, square stay
+  EXPECT_EQ(shadow.color, engine::themeOf(world)[engine::ThemeColor::Shadow]);
+  EXPECT_EQ(boxes[1].blur, 0.0F);
+  // The shadow takes no presses: just outside the box (inside the shadow) picks nothing.
+  const glm::vec2 below = worldCenter(panel) + glm::vec2{0, 22};
+  EXPECT_FALSE(engine::pick(root, below).is_valid());
+
+  // A window from makeWindow and a dropdown's popup have one.
+  EXPECT_TRUE(engine::makeWindow(root).has<engine::ShadowVisual>());
+  EXPECT_FALSE(engine::makeWindow(root, {.shadow = false}).has<engine::ShadowVisual>());
+}
+
 TEST_F(WidgetsTest, PicksLeaveTheCutOffCornersOut) {
   const flecs::entity button = item(root, {SizeRule::fixed(100), SizeRule::fixed(40)})
                                    .set<BoxVisual>({.cornerRadii = glm::vec4{20}})
@@ -629,6 +653,7 @@ TEST_F(DropdownTest, ControlPopupAndRowsAreRoundedByTheThemeUnlessGivenRadii) {
   click(worldCenter(dropdown));
   ASSERT_TRUE(state().open);
   EXPECT_EQ(state().popup.get<engine::Themed>().radius, engine::ThemeRadius::Window);
+  EXPECT_TRUE(state().popup.has<engine::ShadowVisual>());
   EXPECT_EQ(option(0).get<engine::Themed>().radius, engine::ThemeRadius::Control);
 
   // A dropdown whose box already has radii keeps them.

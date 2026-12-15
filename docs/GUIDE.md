@@ -313,8 +313,8 @@ gives layer, stack and z, for overlays you draw yourself.
 
 ### Visuals
 
-One entity may have a box, a gradient, a border, an image, an atlas page and text at
-once; they draw in that order. Entities with a `LayoutRect` draw their box, gradient, border and image
+One entity may have a shadow, a box, a gradient, a border, an image, an atlas page and text
+at once; they draw in that order. Entities with a `LayoutRect` draw their box, gradient, border and image
 filling that rect from their origin (their own `size` and `pivot` are then ignored).
 
 #### `BoxVisual`
@@ -330,6 +330,23 @@ rotated or scaled. Picking leaves rounded-off corners out.
 | `color` | color | white | Fill. Replaced by `InteractiveColors` or `Themed::box` when the entity has them. Alpha 0 draws no fill. |
 | `pivot` | `vec2` | `{0.5, 0.5}` | Point of the box that sits on the entity's origin, as a fraction of its size: `{0, 0}` top-left, `{0.5, 0.5}` center, `{1, 1}` bottom-right. Rotation and scale turn around it. |
 | `cornerRadii` | `CornerRadii` (`vec4`) | `{0, 0, 0, 0}` | Radii of the top-left, top-right, bottom-right and bottom-left corners. `glm::vec4{8}` rounds all four, `{8, 8, 0, 0}` only the top. Radii too large for the box shrink together, as in CSS: `glm::vec4{height / 2}` makes a pill, a square with half its side a circle. Replaced by `Themed::radius` when set. |
+
+#### `ShadowVisual`
+
+**data** · `ecs/components.hpp`
+
+A soft shadow under the entity's box: a blurred copy of its `LayoutRect` (else `BoxVisual`)
+with the same corners, drawn before the box. Not hit by the pointer. Across straight
+edges the fade is an exact Gaussian; around corners it is approximated (the distance to the
+rounded shape is blurred, which is a little fuller outside corners than a true blur).
+`makeWindow` and dropdown popups have one.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `offset` | `vec2` | `{0, 4}` | Moves the shadow; positive y is down. |
+| `blur` | `float` | `16` | Blur radius in pixels, as in CSS `box-shadow` (Gaussian standard deviation blur / 2). |
+| `spread` | `float` | `0` | Grows (or, negative, shrinks) the shadow on every side; rounded corners grow with it. |
+| `color` | `optional<vec4>` | unset | Unset: the theme's `Shadow` color. |
 
 #### `GradientVisual`
 
@@ -467,6 +484,7 @@ The `ThemeColor` roles:
 | `Focus` | The focus ring. |
 | `Scrollbar` | Scrollbar thumbs. |
 | `Danger` | Destructive actions, errors. |
+| `Shadow` | Shadows (`ShadowVisual`) under windows and popups. |
 
 The `ThemeRadius` roles:
 
@@ -892,6 +910,7 @@ Functions that create configured entities and return them, to set more on:
 | `title` | `std::string` | empty | A small dim label as the first child (theme `smallTextSize`, `TextDim`). |
 | `draggable` | `bool` | `true` | Drag it by its title and padding (controls inside keep their presses). |
 | `border` | `bool` | `false` | A 1 px outline in the theme's `Border` color. |
+| `shadow` | `bool` | `true` | A `ShadowVisual` under the window. |
 
 #### `Slider`
 
@@ -1247,7 +1266,8 @@ renderer.drawImage({.image = icon.id(), .center = {300, 100}, .size = {48, 48}})
 
 `Box::cornerColors` (top-left, top-right, bottom-right, bottom-left) draws gradients.
 `Box::cornerRadii` (same order) rounds corners; `borderWidth` + `borderColor` add a border
-inside the edge (fill alpha 0 for an outline only). `roundedBoxDistance` / `fitCornerRadii`
+inside the edge (fill alpha 0 for an outline only); `blur` (a CSS blur radius) softens
+the edges for shadows. `roundedBoxDistance` / `fitCornerRadii`
 (`render/box.hpp`) give the shape on the CPU, for hit tests.
 Each draw takes `layer`, `stack` (sorts between layer and z: everything with a lower stack
 draws first; the ECS uses it for stacking contexts), `z`, a `transform` (`glm::mat3`, see `affine2d.hpp`:

@@ -47,6 +47,10 @@ struct Box {
   /// (straight alpha); the inside keeps `color`. Give `color` alpha 0 for an outline only.
   float borderWidth{0.0F};
   glm::vec4 borderColor{0.0F};
+  /// Blurs the edges, for shadows: the blur radius in pixels, as in CSS box-shadow (a
+  /// Gaussian of standard deviation blur / 2 across the edge, following the corners). The
+  /// quad grows by 1.5 x blur so the fade fits. Borders are not drawn on blurred boxes.
+  float blur{0.0F};
 };
 
 /// `radii` made to fit `size` (CSS rules): negative radii become 0, and when two radii on
@@ -65,6 +69,17 @@ struct Box {
   limit(extent.y, radii.x, radii.w);  // left
   limit(extent.y, radii.y, radii.z);  // right
   return radii * factor;
+}
+
+/// Coverage of a blurred edge at signed distance `d` (negative inside) for blur radius
+/// `blur`: 0.5 at the edge, a Gaussian falloff (standard deviation blur / 2) across it. Uses
+/// the same erf approximation as the box shader.
+[[nodiscard]] inline float blurredCoverage(float d, float blur) {
+  const float x = d / (blur * 0.5F * 1.41421356F);  // d / (sigma * sqrt(2))
+  // erf(x) ~ sign(x) sqrt(1 - exp(-x^2 (4/pi + a x^2) / (1 + a x^2))), a = 0.147 (max error 1.3e-4)
+  const float x2 = x * x;
+  const float e = std::sqrt(1.0F - std::exp(-x2 * (1.27323954F + (0.147F * x2)) / (1.0F + (0.147F * x2))));
+  return 0.5F - (0.5F * (x < 0.0F ? -e : e));
 }
 
 /// Signed distance from `p` (relative to the box center, y down) to a rounded rectangle

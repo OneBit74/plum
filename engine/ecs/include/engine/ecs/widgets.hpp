@@ -175,11 +175,12 @@ struct WindowStyle {
   std::string title{};                   // a small dim label as the first child; none when empty
   bool draggable{true};                  // drag it by its title and padding
   bool border{false};                    // a 1 px outline in the theme's Border color
+  bool shadow{true};                     // a ShadowVisual (theme Shadow color) under it
 };
 
 /// A window: a column layout container with the theme's Window color and radius, its own
-/// StackingContext (drawn and hit as one unit, raised when pressed, kept in view), and
-/// optionally a title and a border. Its children are laid out top to bottom; it is the
+/// StackingContext (drawn and hit as one unit, raised when pressed, kept in view), a
+/// shadow, and optionally a title and a border. Its children are laid out top to bottom; it is the
 /// root of its own layout (call updateLayout on it). Returns the window.
 flecs::entity makeWindow(flecs::entity parent, const WindowStyle& style = {});
 

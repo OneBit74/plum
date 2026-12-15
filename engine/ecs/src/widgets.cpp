@@ -416,6 +416,7 @@ flecs::entity createPopup(flecs::entity dropdown, const IRenderer& renderer) {
           .set<BorderVisual>({.width = 1.0F})
           .set<Themed>({.border = ThemeColor::Border})
           .set<DropdownPopup>({dropdown})
+          .set<ShadowVisual>({.offset = {0.0F, 3.0F}, .blur = 12.0F})
           .add<Floating>()  // the top entity may be a container
           .add<KeepsFocus>()
           .set<StackingContext>({});  // opens in front of every other window
@@ -864,6 +865,9 @@ flecs::entity makeWindow(flecs::entity parent, const WindowStyle& style) {
   }
   if (style.draggable) {
     window.set<Draggable>({});  // children that take presses (buttons, fields, rows) keep them
+  }
+  if (style.shadow) {
+    window.set<ShadowVisual>({});
   }
   window.set<StackingContext>({});
   if (!style.title.empty()) {

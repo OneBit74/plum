@@ -27,6 +27,7 @@ enum class ThemeColor : std::uint8_t {
   Focus,         // the focus ring
   Scrollbar,     // scrollbar thumbs
   Danger,        // destructive actions, errors
+  Shadow,        // shadows under windows and popups (ShadowVisual)
   Count,
 };
 

@@ -158,6 +158,16 @@ struct TextVisual {
   bool wrap{false};
 };
 
+/// A soft shadow under the entity's box: a blurred copy of its LayoutRect (else BoxVisual)
+/// with the same corners, moved by `offset`, grown by `spread` on every side, drawn before
+/// the box. Not hit by the pointer. Unset `color`: the theme's Shadow color.
+struct ShadowVisual {
+  glm::vec2 offset{0.0F, 4.0F};
+  float blur{16.0F};   // blur radius in pixels, as in CSS box-shadow
+  float spread{0.0F};  // pixels added on every side (negative shrinks)
+  std::optional<glm::vec4> color{};
+};
+
 /// Debugging aid: a whole image atlas page (see RenderStats::imagePages) drawn as a square
 /// of `size` pixels with its top-left corner at the entity's origin, through
 /// IRenderer::debugDrawAtlasPage. Only the translation of the entity's world transform

@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <optional>
+#include <utility>
 #include <vector>
 #include <limits>
 
@@ -304,6 +305,26 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
   const BorderVisual* border = entity.try_get<BorderVisual>();
   const std::optional<glm::vec4> borderTint = border != nullptr ? borderColor(entity, *border) : std::nullopt;
   const CornerRadii radii = cornerRadiiOf(entity);
+  if (const ShadowVisual* shadow = entity.try_get<ShadowVisual>()) {
+    // The box's rectangle (laid out, else its own), blurred, under everything else.
+    std::optional<std::pair<glm::vec2, glm::vec2>> area;  // center, size
+    if (rect != nullptr) {
+      area = std::pair{rect->size * 0.5F, rect->size};
+    } else if (box != nullptr) {
+      area = std::pair{localCenter(*box), box->size};
+    }
+    const glm::vec4 color = shadow->color.value_or(themeOf(entity.world())[ThemeColor::Shadow]);
+    if (area && color.a > 0.0F) {
+      const glm::vec2 size = glm::max(area->second + (2.0F * shadow->spread), glm::vec2{0.0F});
+      // Rounded corners grow with the spread (as in CSS); square ones stay square.
+      const CornerRadii fitted = fitCornerRadii(area->second, radii);
+      const CornerRadii grown = glm::mix(fitted, glm::max(fitted + shadow->spread, CornerRadii{0.0F}),
+                                         glm::greaterThan(fitted, CornerRadii{0.0F}));
+      renderer.drawBox({.center = area->first + shadow->offset, .size = size, .color = color,
+                        .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world,
+                        .clip = clip, .cornerRadii = grown, .blur = shadow->blur});
+    }
+  }
   // A box with a border and nothing between them is one quad: no fill color fringe
   // under the border's antialiased edge.
   const bool combined = box != nullptr && borderTint && gradient == nullptr &&
@@ -398,6 +419,7 @@ void registerSceneComponents(flecs::world& world) {
   // empty Transform2D of its own, and inside a LayoutContainer it is laid out.
   const flecs::entity transform = world.component<Transform2D>();
   world.component<BoxVisual>().add(flecs::With, transform);
+  world.component<ShadowVisual>();
   world.component<BorderVisual>().add(flecs::With, transform);
   world.component<GradientVisual>().add(flecs::With, transform);
   world.component<InteractiveColors>();

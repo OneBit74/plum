@@ -332,6 +332,10 @@ float expectedBoxCoverage(const engine::Box& box, glm::vec2 pixelCenter) {
   const glm::vec2 half = glm::abs(box.size) * 0.5F;
   const glm::vec4 radii = engine::fitCornerRadii(box.size, box.cornerRadii);
   const auto coverage = [&](float distance) { return std::clamp(0.5F - (distance / unitsPerPixel), 0.0F, 1.0F); };
+  if (box.blur > 0.0F) {
+    return box.color.a *
+           engine::blurredCoverage(engine::roundedBoxDistance(p, half, radii), std::max(box.blur, unitsPerPixel));
+  }
   const float outer = coverage(engine::roundedBoxDistance(p, half, radii));
   if (box.borderWidth <= 0.0F) {
     return outer * box.color.a;
@@ -402,6 +406,55 @@ TEST_F(GpuFixture, RoundedBoxesMatchTheCpuDistance) {
     }
   }
   EXPECT_NEAR(circle, std::numbers::pi_v<float> * 900.0F, 3.0F);
+}
+
+// Shadows: blurred rounded boxes match the CPU formula, the erf approximation is close to
+// std::erf, and the fade across a straight edge is the exact Gaussian.
+TEST_F(GpuFixture, BlurredBoxesMatchTheCpuFormula) {
+  for (float x = -3.0F; x <= 3.0F; x += 0.05F) {
+    const float exact = 0.5F - (0.5F * std::erf(x / 1.41421356F));  // blur 2: sigma 1
+    ASSERT_NEAR(engine::blurredCoverage(x, 2.0F), exact, 2e-4F) << x;
+  }
+  const glm::vec4 white{1.0F};
+  const std::vector<engine::Box> boxes{
+      {.center = {80, 80}, .size = {80, 60}, .color = white, .blur = 16.0F},
+      {.center = {230, 80}, .size = {90, 60}, .color = white, .cornerRadii = glm::vec4{14}, .blur = 8.0F},
+      {.center = {0, 0}, .size = {70, 50}, .rotation = 0.4F, .color = white,
+       .transform = engine::affine2D({380, 80}, 0.0F, {1.3F, 1.3F}), .cornerRadii = glm::vec4{6}, .blur = 6.0F},
+  };
+  engine::DrawList list;
+  for (const engine::Box& box : boxes) {
+    list.addBox(box);
+  }
+  list.build();
+  const std::vector<std::uint8_t> rgba =
+      renderRgba([&](bgfx::ViewId view) { EXPECT_TRUE(pipelines_->submitBoxes(view, list.boxVertices())); });
+  const auto red = [&](std::uint32_t x, std::uint32_t y) { return int{rgba[(std::size_t{y} * kWidth + x) * 4]}; };
+  int maxError = 0;
+  for (std::uint32_t y = 0; y < kHeight; ++y) {
+    for (std::uint32_t x = 0; x < kWidth; ++x) {
+      const glm::vec2 center{static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F};
+      float expected = 0.0F;
+      for (const engine::Box& box : boxes) {
+        const float c = expectedBoxCoverage(box, center);
+        expected = expected + c - (expected * c);  // their fades overlap: composite like the GPU
+      }
+      maxError = std::max(maxError, std::abs(red(x, y) - static_cast<int>(std::lround(expected * 255.0F))));
+    }
+  }
+  std::printf("[ gpu      ] blurred boxes max error %d\n", maxError);
+  EXPECT_LE(maxError, 2);
+  // Across a straight edge the fade is an exact Gaussian (sigma = blur / 2): the first box's
+  // left edge (x = 40) on its middle row, against std::erf. (Corners are an approximation:
+  // the distance to a rounded shape is blurred, which covers a little more outside them
+  // than a true Gaussian blur of the shape.)
+  int profileError = 0;
+  for (std::uint32_t x = 10; x < 70; ++x) {
+    const float d = 40.0F - (static_cast<float>(x) + 0.5F);  // positive outside
+    const float exact = 0.5F - (0.5F * std::erf(d / (8.0F * 1.41421356F)));
+    profileError = std::max(profileError, std::abs(red(x, 80) - static_cast<int>(std::lround(exact * 255.0F))));
+  }
+  EXPECT_LE(profileError, 2);
 }
 
 // Two images in one atlas page draw in one batch, pixel-exact at 1:1. A white image packed

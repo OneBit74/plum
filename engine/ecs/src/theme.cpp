@@ -19,6 +19,7 @@ Theme Theme::dark() {
   t.set(ThemeColor::Focus, {0.55F, 0.75F, 1.0F, 1.0F});
   t.set(ThemeColor::Scrollbar, {1.0F, 1.0F, 1.0F, 0.35F});
   t.set(ThemeColor::Danger, {0.80F, 0.30F, 0.35F, 1.0F});
+  t.set(ThemeColor::Shadow, {0.0F, 0.0F, 0.0F, 0.45F});
   return t;
 }
 
@@ -37,6 +38,7 @@ Theme Theme::light() {
   t.set(ThemeColor::Focus, {0.20F, 0.45F, 0.95F, 1.0F});
   t.set(ThemeColor::Scrollbar, {0.0F, 0.0F, 0.0F, 0.30F});
   t.set(ThemeColor::Danger, {0.85F, 0.25F, 0.30F, 1.0F});
+  t.set(ThemeColor::Shadow, {0.0F, 0.0F, 0.0F, 0.18F});
   return t;
 }
 

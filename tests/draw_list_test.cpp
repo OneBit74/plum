@@ -93,6 +93,18 @@ TEST(DrawListTest, CornerRadiiShrinkToFitAndBordersCarryTheirColor) {
   EXPECT_EQ(v[3].borderAbgr, engine::packPremultiplied({1.0F, 0.0F, 0.0F, 0.5F}));
 }
 
+TEST(DrawListTest, BlurredBoxesGrowTheirQuadAndDropTheBorder) {
+  DrawList list;
+  list.addBox(Box{.center = {0.0F, 0.0F}, .size = {40.0F, 20.0F}, .borderWidth = 3.0F, .blur = 10.0F});
+  list.build();
+  const auto v = list.boxVertices();
+  EXPECT_FLOAT_EQ(v[0].x, -20.0F - 1.0F - 15.0F);  // 1 px antialiasing + 1.5 x blur
+  EXPECT_EQ(v[0].shape, glm::vec4(20.0F, 10.0F, 0.0F, 10.0F));  // no border; blur in w
+  EXPECT_FLOAT_EQ(engine::blurredCoverage(0.0F, 10.0F), 0.5F);
+  EXPECT_GT(engine::blurredCoverage(-10.0F, 10.0F), 0.97F);  // two sigma inside
+  EXPECT_LT(engine::blurredCoverage(10.0F, 10.0F), 0.03F);
+}
+
 TEST(RoundedBoxDistanceTest, MeasuresToEdgesAndCorners) {
   const glm::vec2 half{10.0F, 5.0F};
   const glm::vec4 radii{4.0F, 0.0F, 0.0F, 0.0F};  // only the top-left corner is round

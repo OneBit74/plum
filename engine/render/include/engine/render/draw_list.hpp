@@ -14,13 +14,14 @@ namespace engine {
 
 /// Matches the bgfx box layout: Position, TexCoord0 (2 floats), TexCoord1 and TexCoord2
 /// (4 floats), Color0 and Color1 (4 normalized bytes). The quad is one pixel larger than
-/// the box on every side, for antialiasing; the shader draws the shape from `local`.
+/// the box on every side, for antialiasing (plus 1.5 x blur for blurred boxes); the shader
+/// draws the shape from `local`.
 struct BoxVertex {
   float x{};
   float y{};
   glm::vec2 local{};      // position relative to the box center, in box units (TexCoord0)
   glm::vec4 radii{};      // fitted corner radii (TexCoord1)
-  glm::vec4 shape{};      // half width, half height, border width, unused (TexCoord2)
+  glm::vec4 shape{};      // half width, half height, border width, blur (TexCoord2)
   std::uint32_t abgr{};   // fill, premultiplied; bytes in memory are R, G, B, A
   std::uint32_t borderAbgr{};  // border, premultiplied
 };

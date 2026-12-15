@@ -252,6 +252,7 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
                                  .child_of(root)
                                  .set<Transform2D>({.position = {1080.0F, 200.0F}})
                                  .set<BoxVisual>({.size = {300.0F, 180.0F}})
+                                 .set<ShadowVisual>({})
                                  .set<Themed>({.box = ThemeColor::Window, .radius = ThemeRadius::Window})
                                  .set<DrawOrder>({.layer = 3})
                                  // A window: drawn and hit as one unit, raised when pressed.
