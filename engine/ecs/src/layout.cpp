@@ -157,6 +157,10 @@ class Layouter {
     if (items.empty()) {
       return;
     }
+    if (!container->columns.empty()) {
+      arrangeGrid(entity, *container, items, glm::max(size - paddingSize(*container), glm::vec2{0.0F}), scrollShift);
+      return;
+    }
     const int along = mainAxis(*container);
     const int across = 1 - along;
     const glm::vec2 inner = glm::max(size - paddingSize(*container), glm::vec2{0.0F});
@@ -241,7 +245,8 @@ class Layouter {
         // definite sizes).
         const SizeRule acrossRule = axisRule(item, across);
         const bool definite = acrossRule.kind == SizeRule::Kind::Fixed || acrossRule.kind == SizeRule::Kind::Percent;
-        const bool fills = (container->align == LayoutAlign::Stretch && !definite) || acrossRule.kind == SizeRule::Kind::Grow;
+        const LayoutAlign align = layoutItemOf(item).alignSelf.value_or(container->align);
+        const bool fills = (align == LayoutAlign::Stretch && !definite) || acrossRule.kind == SizeRule::Kind::Grow;
         const glm::vec2 minimum = minimum_[item.id()];
         const glm::vec2 maximum = maximum_[item.id()];
         if (fills) {
@@ -251,9 +256,9 @@ class Layouter {
         }
         float offset = 0.0F;
         const float room = lineCross - itemSize[across];
-        if (container->align == LayoutAlign::Center) {
+        if (align == LayoutAlign::Center) {
           offset = room * 0.5F;
-        } else if (container->align == LayoutAlign::End) {
+        } else if (align == LayoutAlign::End) {
           offset = room;
         }
         if (layoutItemOf(item).pushToEnd) {
@@ -279,6 +284,180 @@ class Layouter {
   }
 
  private:
+  // What a grid's measure found per column: the widest cell and the widest cell minimum.
+  struct GridColumns {
+    std::vector<float> widths;
+    std::vector<float> minimums;
+  };
+
+  // A grid's content size: columns as wide as their widest cell (or their fixed size),
+  // rows as tall as their tallest cell, gaps between.
+  void measureGrid(flecs::entity entity, const LayoutContainer& container, const std::vector<flecs::entity>& items,
+                   glm::vec2& size, glm::vec2& minimum) {
+    const std::size_t columns = container.columns.size();
+    const std::size_t rows = (items.size() + columns - 1) / columns;
+    GridColumns grid{std::vector<float>(columns, 0.0F), std::vector<float>(columns, 0.0F)};
+    std::vector<float> heights(rows, 0.0F);
+    std::vector<float> rowMinimums(rows, 0.0F);
+    for (std::size_t i = 0; i < items.size(); ++i) {
+      const glm::vec2 child = measure(items[i]);
+      const glm::vec2 childMin = minimum_[items[i].id()];
+      const std::size_t c = i % columns;
+      const std::size_t r = i / columns;
+      grid.widths[c] = std::max(grid.widths[c], child.x);
+      grid.minimums[c] = std::max(grid.minimums[c], childMin.x);
+      heights[r] = std::max(heights[r], child.y);
+      rowMinimums[r] = std::max(rowMinimums[r], childMin.y);
+    }
+    for (std::size_t c = 0; c < columns; ++c) {
+      if (container.columns[c].kind == SizeRule::Kind::Fixed) {
+        grid.widths[c] = container.columns[c].value;
+        grid.minimums[c] = container.columns[c].value;
+      }
+    }
+    const float columnGaps = container.gap * static_cast<float>(columns - 1);
+    const float rowGaps = rows > 0 ? container.gap * static_cast<float>(rows - 1) : 0.0F;
+    size = {columnGaps, rowGaps};
+    minimum = {columnGaps, rowGaps};
+    for (std::size_t c = 0; c < columns; ++c) {
+      size.x += grid.widths[c];
+      minimum.x += grid.minimums[c];
+    }
+    for (std::size_t r = 0; r < rows; ++r) {
+      size.y += heights[r];
+      minimum.y += rowMinimums[r];
+    }
+    gridColumns_[entity.id()] = std::move(grid);
+  }
+
+  // Column widths in `width` (gaps excluded): basis by rule, then the leftover to grow
+  // columns by weight, or missing room taken from fit, grow and percent columns in
+  // proportion to their basis, each down to its minimum.
+  static std::vector<float> resolveColumns(const std::vector<SizeRule>& rules, const GridColumns& grid, float width) {
+    const std::size_t n = rules.size();
+    std::vector<float> widths(n);
+    float used = 0.0F;
+    for (std::size_t c = 0; c < n; ++c) {
+      widths[c] = rules[c].kind == SizeRule::Kind::Percent ? std::max(rules[c].value * 0.01F * width, grid.minimums[c])
+                                                           : grid.widths[c];
+      used += widths[c];
+    }
+    if (width > used) {
+      float weights = 0.0F;
+      for (const SizeRule& rule : rules) {
+        weights += rule.kind == SizeRule::Kind::Grow ? rule.value : 0.0F;
+      }
+      for (std::size_t c = 0; c < n && weights > 0.0F; ++c) {
+        if (rules[c].kind == SizeRule::Kind::Grow) {
+          widths[c] += (width - used) * rules[c].value / weights;
+        }
+      }
+      return widths;
+    }
+    std::vector<bool> frozen(n);
+    for (std::size_t c = 0; c < n; ++c) {
+      frozen[c] = rules[c].kind == SizeRule::Kind::Fixed || widths[c] <= grid.minimums[c];
+    }
+    for (std::size_t round = 0; round <= n; ++round) {
+      float total = 0.0F;
+      float sum = 0.0F;
+      for (std::size_t c = 0; c < n; ++c) {
+        sum += widths[c];
+        total += frozen[c] ? 0.0F : widths[c];
+      }
+      const float missing = sum - width;
+      if (missing <= 0.01F || total <= 0.0F) {
+        break;
+      }
+      const float factor = missing / total;
+      for (std::size_t c = 0; c < n; ++c) {
+        if (!frozen[c]) {
+          widths[c] -= widths[c] * factor;
+          if (widths[c] <= grid.minimums[c]) {
+            widths[c] = grid.minimums[c];
+            frozen[c] = true;
+          }
+        }
+      }
+    }
+    return widths;
+  }
+
+  void arrangeGrid(flecs::entity entity, const LayoutContainer& container, const std::vector<flecs::entity>& items,
+                   glm::vec2 inner, glm::vec2 scrollShift) {
+    const std::size_t columns = container.columns.size();
+    const std::size_t rows = (items.size() + columns - 1) / columns;
+    const float columnGaps = container.gap * static_cast<float>(columns - 1);
+    const std::vector<float> widths =
+        resolveColumns(container.columns, gridColumns_[entity.id()], std::max(inner.x - columnGaps, 0.0F));
+
+    // Cell sizes: widths by column; heights by rule, Stretch and Grow fill the row.
+    std::vector<glm::vec2> sizes;
+    std::vector<float> heights(rows, 0.0F);
+    for (std::size_t i = 0; i < items.size(); ++i) {
+      const flecs::entity item = items[i];
+      const float cellWidth = widths[i % columns];
+      const glm::vec2 minimum = minimum_[item.id()];
+      const glm::vec2 maximum = maximum_[item.id()];
+      glm::vec2 s = preferred_[item.id()];
+      const SizeRule width = axisRule(item, 0);
+      const SizeRule height = axisRule(item, 1);
+      const LayoutAlign align = layoutItemOf(item).alignSelf.value_or(container.align);
+      if (width.kind == SizeRule::Kind::Percent) {
+        s.x = std::clamp(width.value * 0.01F * cellWidth, minimum.x, maximum.x);
+      }
+      const bool definiteWidth = width.kind == SizeRule::Kind::Fixed || width.kind == SizeRule::Kind::Percent;
+      if (width.kind == SizeRule::Kind::Grow || (align == LayoutAlign::Stretch && !definiteWidth)) {
+        s.x = std::clamp(cellWidth, minimum.x, maximum.x);
+      } else if (s.x > cellWidth) {
+        s.x = std::max(cellWidth, minimum.x);  // narrowed to its cell
+      }
+      if (height.kind == SizeRule::Kind::Percent) {
+        s.y = std::clamp(height.value * 0.01F * inner.y, minimum.y, maximum.y);
+      }
+      sizes.push_back(s);
+      heights[i / columns] = std::max(heights[i / columns], s.y);
+    }
+
+    const glm::vec2 origin{container.padding.x, container.padding.y};
+    float y = 0.0F;
+    for (std::size_t r = 0; r < rows; ++r) {
+      float x = 0.0F;
+      for (std::size_t c = 0; c < columns && (r * columns) + c < items.size(); ++c) {
+        const std::size_t i = (r * columns) + c;
+        const flecs::entity item = items[i];
+        glm::vec2 itemSize = sizes[i];
+        const SizeRule height = axisRule(item, 1);
+        const LayoutAlign align = layoutItemOf(item).alignSelf.value_or(container.align);
+        const bool definiteHeight = height.kind == SizeRule::Kind::Fixed || height.kind == SizeRule::Kind::Percent;
+        if (height.kind == SizeRule::Kind::Grow || (align == LayoutAlign::Stretch && !definiteHeight)) {
+          itemSize.y = std::clamp(heights[r], minimum_[item.id()].y, maximum_[item.id()].y);
+        }
+        glm::vec2 offset{0.0F};
+        const glm::vec2 room{widths[c] - itemSize.x, heights[r] - itemSize.y};
+        if (container.justify == LayoutJustify::Center) {
+          offset.x = room.x * 0.5F;
+        } else if (container.justify == LayoutJustify::End) {
+          offset.x = room.x;
+        }
+        if (align == LayoutAlign::Center) {
+          offset.y = room.y * 0.5F;
+        } else if (align == LayoutAlign::End) {
+          offset.y = room.y;
+        }
+        const glm::vec2 topLeft = snap(origin + glm::vec2{x, y} + offset) - scrollShift;
+        if (!item.has<BeingDragged>()) {
+          Transform2D transform = item.has<Transform2D>() ? item.get<Transform2D>() : Transform2D{};
+          transform.position = topLeft;
+          item.set<Transform2D>(transform);
+        }
+        arrange(item, itemSize);
+        x += widths[c] + container.gap;
+      }
+      y += heights[r] + container.gap;
+    }
+  }
+
   // Flexible lengths along the main axis: grow into `space` by weight up to each item's
   // maximum, or shrink by shrink x basis down to each minimum. Items that hit a limit are
   // frozen and the rest is shared again.
@@ -361,7 +540,10 @@ class Layouter {
       const int across = 1 - along;
       const std::vector<flecs::entity> items = layoutChildren(entity);
       std::vector<glm::vec2> sizes;
-      for (const flecs::entity item : items) {
+      if (!container->columns.empty()) {
+        measureGrid(entity, *container, items, size, minimum);
+      }
+      for (const flecs::entity item : container->columns.empty() ? items : std::vector<flecs::entity>{}) {
         const glm::vec2 child = measure(item);
         sizes.push_back(child);
         size[along] += child[along];
@@ -375,14 +557,14 @@ class Layouter {
         }
         minimum[across] = std::max(minimum[across], childMin[across]);
       }
-      if (!items.empty()) {
+      if (!items.empty() && container->columns.empty()) {
         const float gaps = container->gap * static_cast<float>(items.size() - 1);
         size[along] += gaps;
         if (!container->wrap) {
           minimum[along] += gaps;
         }
       }
-      if (container->wrap) {
+      if (container->wrap && container->columns.empty()) {
         needsSecondPass_ = true;  // its size across depends on the size along
         if (const auto hint = assignedMain_.find(entity.id()); hint != assignedMain_.end() && !items.empty()) {
           // Broken into lines at the size the last arrange gave it.
@@ -476,6 +658,7 @@ class Layouter {
   std::unordered_map<flecs::entity_t, glm::vec2> autoMinimum_;
   std::unordered_map<flecs::entity_t, float> assignedWidth_;  // wrapping text, from arrange
   std::unordered_map<flecs::entity_t, float> assignedMain_;   // wrapping containers: inner size along
+  std::unordered_map<flecs::entity_t, GridColumns> gridColumns_;  // grids: from measure, for arrange
   bool needsSecondPass_{false};
 
   // The widest space-separated word of the text (what wrapping cannot break up).

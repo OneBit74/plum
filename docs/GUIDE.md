@@ -812,6 +812,7 @@ tells which children take part.
 | `align` | `LayoutAlign` | `Start` | Placement across the direction: `Start`, `Center`, `End`, or `Stretch` (items fill the container across, except those with a `fixed` size on that axis). |
 | `justify` | `LayoutJustify` | `Start` | Placement along the direction when nothing grows: `Start`, `Center`, `End`, `SpaceBetween`. Items with `pushToEnd` take precedence. |
 | `wrap` | `bool` | `false` | Items that do not fit along the direction start a new line (CSS `flex-wrap: wrap`): a row continues below, a column to the right. Lines are `gap` apart and packed at the start; `align` places items within their line (`Stretch`: to the line's size), and grow, shrink, justify and `pushToEnd` act per line. A wrapping row's height follows the width it gets (like wrapping text, through a second layout pass); it can narrow down to its widest item. |
+| `columns` | `std::vector<SizeRule>` | `{}` | Not empty: a **grid**. Children fill rows of `columns.size()` cells, left to right, top to bottom, `gap` apart both ways (`direction`, `wrap` unused). Column widths: `fit` = widest cell, `fixed`, `percent` of the inner width, `grow` = widest cell plus a share of the leftover; without room, fit, grow and percent columns shrink down to their cells' minimums. Rows are as tall as their tallest cell. In a cell, `align` (or `alignSelf`) places the item vertically, `justify` (`Start`/`Center`/`End`) horizontally; grow widths and `Stretch` fill the cell. E.g. a form: `{fit(), grow()}` with captions and fields alternating. |
 
 #### `LayoutItem`
 
@@ -829,6 +830,7 @@ to change the rules (a fixed width, growing, limits).
 | `maxSize` | `vec2` | infinity | Largest size per axis; growing stops there and the rest goes to other growing items. |
 | `shrink` | `float` | `1` | Weight for giving up space when the items do not fit; `0` never goes below the fit size. |
 | `pushToEnd` | `bool` | `false` | The space left over along the direction goes before this item, so it and the items after it sit at the end (CSS `margin-left: auto`; e.g. a header's close button, a footer's buttons). Several pushed items share the space equally. |
+| `alignSelf` | `std::optional<LayoutAlign>` | unset | This item's placement across the direction (in a grid: in its row), instead of the container's `align` (CSS `align-self`). |
 
 #### `Floating`
 
@@ -868,6 +870,46 @@ letting the button overflow); give it a `minSize` to keep it fixed (the content 
 overflows) or to let it shrink. Wrapping text (`TextVisual::wrap`) narrows down to its
 widest word and grows in height instead. Shrinking propagates: a narrowed container lays
 its own items out in the smaller space. Positions are rounded to whole (physical) pixels.
+
+A row with a button pushed to its end, a grid form, a wrapping row and percentage widths:
+
+<!-- guide-example: layout-grid-wrap -->
+```cpp
+using engine::SizeRule;
+const flecs::entity window = engine::makeWindow(root, {.width = SizeRule::fixed(300), .gap = 10});
+// A header: the close button pushed to the end.
+const flecs::entity header =
+    world.entity().child_of(window).set<engine::LayoutContainer>(
+        {.direction = engine::LayoutDirection::Row, .align = engine::LayoutAlign::Center});
+engine::makeLabel(header, "New contact");
+engine::makeButton(header, "Close").set<engine::LayoutItem>({.pushToEnd = true});
+// A form: a grid with a caption column as wide as its widest caption.
+const flecs::entity form = world.entity().child_of(window).set<engine::LayoutContainer>(
+    {.gap = 8, .align = engine::LayoutAlign::Center, .columns = {SizeRule::fit(), SizeRule::grow()}});
+for (const char* caption : {"Name", "E-mail"}) {
+  engine::makeLabel(form, caption, 0.0F, engine::ThemeColor::TextDim);
+  world.entity().child_of(form).set<engine::TextField>({.placeholder = caption}).set<engine::LayoutItem>(
+      {SizeRule::grow(), SizeRule::fit()});
+}
+// Tags that wrap into lines.
+const flecs::entity tags = world.entity().child_of(window).set<engine::LayoutContainer>(
+    {.direction = engine::LayoutDirection::Row, .gap = 6, .wrap = true});
+for (const char* tag : {"family", "work", "sports club", "neighbours", "book club", "school"}) {
+  engine::makeButton(tags, tag, {.padding = {8, 2, 8, 2}, .radius = engine::ThemeRadius::Round});
+}
+// Bars of 30 % and 70 % of the window's inner width.
+const flecs::entity bars = world.entity().child_of(window).set<engine::LayoutContainer>(
+    {.direction = engine::LayoutDirection::Row});
+for (const auto& [share, role] : {std::pair{30.0F, engine::ThemeColor::Accent}, std::pair{70.0F, engine::ThemeColor::Raised}}) {
+  world.entity().child_of(bars)
+      .set<engine::LayoutItem>({SizeRule::percent(share), SizeRule::fixed(8)})
+      .set<engine::BoxVisual>({})
+      .set<engine::Themed>({.box = role});
+}
+```
+
+<img src="images/layout-grid-wrap.png" width="364" alt="A pushed button, a grid form, wrapping tags and percentage bars">
+<!-- /guide-example -->
 
 ### Pointer interaction
 

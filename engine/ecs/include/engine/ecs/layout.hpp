@@ -2,6 +2,8 @@
 
 #include <cstdint>
 #include <limits>
+#include <optional>
+#include <vector>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -31,6 +33,12 @@ struct SizeRule {
   friend bool operator==(const SizeRule&, const SizeRule&) = default;
 };
 
+enum class LayoutDirection : std::uint8_t { Row, Column };
+/// Placement across the direction (vertical in a row, horizontal in a column).
+enum class LayoutAlign : std::uint8_t { Start, Center, End, Stretch };
+/// Placement of the items along the direction when none of them grows.
+enum class LayoutJustify : std::uint8_t { Start, Center, End, SpaceBetween };
+
 /// How an entity takes part in its parent's layout. Children of a LayoutContainer are laid
 /// out whether they have one or not (without one: fit x fit, shrink 1), unless they are
 /// Floating or Hidden; set it to change the sizing rules.
@@ -54,15 +62,12 @@ struct LayoutItem {
   /// it takes precedence over the container's justify. In a wrapping container it acts
   /// within the item's line.
   bool pushToEnd{false};
+  /// Placement across the direction for this item only (CSS `align-self`; in a grid: within
+  /// its row); unset: the container's `align`.
+  std::optional<LayoutAlign> alignSelf{};
 
   friend bool operator==(const LayoutItem&, const LayoutItem&) = default;
 };
-
-enum class LayoutDirection : std::uint8_t { Row, Column };
-/// Placement across the direction (vertical in a row, horizontal in a column).
-enum class LayoutAlign : std::uint8_t { Start, Center, End, Stretch };
-/// Placement of the items along the direction when none of them grows.
-enum class LayoutJustify : std::uint8_t { Start, Center, End, SpaceBetween };
 
 /// Arranges its children in scene (creation) order, one after another: every child with a
 /// Transform2D (which visuals, LayoutItem and LayoutContainer bring along), except Floating
@@ -79,6 +84,16 @@ struct LayoutContainer {
   /// grow, shrink and justify act per line. A wrapping row's height follows the width it
   /// gets, like wrapping text; it can get as narrow as its widest item.
   bool wrap{false};
+  /// A grid when not empty: the children fill rows of `columns.size()` cells, left to right
+  /// and top to bottom (`direction` and `wrap` are not used), `gap` apart both ways. Column
+  /// widths follow their rule: fit = the widest cell, fixed, percent of the inner width,
+  /// grow = the widest cell plus a share of the leftover by weight; without room, fit and
+  /// grow columns shrink down to their cells' minimums. Each row is as tall as its tallest
+  /// cell. Within a cell, `align` (or the item's `alignSelf`) places the item vertically
+  /// and `justify` (Start, Center, End) horizontally; items with a grow width, or under
+  /// Stretch, fill their cell's width. E.g. a form: columns {fit(), grow()} with captions
+  /// and fields as alternating children.
+  std::vector<SizeRule> columns{};
 
   friend bool operator==(const LayoutContainer&, const LayoutContainer&) = default;
 };

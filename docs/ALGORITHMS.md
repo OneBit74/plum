@@ -61,6 +61,12 @@ in the same commit (see `CLAUDE.md`).
   as one line, with its widest item's minimum as its own.
 - **Percentages** resolve in arrange against the parent's inner size (the root: against
   the available size), clamped to the item's min/max; in measure they count as fit.
+- **Grids** (`LayoutContainer::columns`): measure takes per column the widest cell and its
+  widest minimum (fixed columns: their value), per row the tallest cell; arrange resolves
+  column widths (basis by rule; leftover to grow columns by weight; missing room taken
+  from non-fixed columns in proportion to their width, freezing at their minimum, like
+  flexible lengths), then places each cell's item by `justify` horizontally and
+  `align`/`alignSelf` vertically within its row.
 - **Pushed items** (`pushToEnd`): a line's leftover space is split equally before each
   pushed item; justify only spends space when nothing is pushed.
 - **Layout reuse** (`updateLayoutIfChanged`): per root a `LayoutCache{dirty, available,

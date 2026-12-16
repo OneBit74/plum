@@ -688,4 +688,71 @@ TEST_F(LayoutTest, APercentRootIsAShareOfTheAvailableSize) {
   EXPECT_EQ(size(root), glm::vec2(200, 50));
 }
 
+// --- Grids and alignSelf ---
+
+TEST_F(LayoutTest, GridColumnsAreAsWideAsTheirWidestCellAndGrowColumnsTakeTheRest) {
+  const flecs::entity form = container({}, {.padding = {10, 10, 10, 10}, .gap = 8, .align = LayoutAlign::Center,
+                                            .columns = {SizeRule::fit(), SizeRule::grow()}});
+  const flecs::entity caption1 = fixed(form, 40, 10);
+  const flecs::entity field1 = item(form, {SizeRule::grow(), SizeRule::fixed(20)});
+  const flecs::entity caption2 = fixed(form, 60, 10);
+  const flecs::entity field2 = fixed(form, 50, 30);
+  layout(form, {300, 200});  // 280 inside: 60 + 8 + 212
+
+  EXPECT_EQ(position(caption1), glm::vec2(10, 15));  // centered in its 20 high row
+  EXPECT_EQ(position(field1), glm::vec2(78, 10));    // the second column starts after the widest caption
+  EXPECT_EQ(size(field1), glm::vec2(212, 20));        // grow fills its cell
+  EXPECT_EQ(position(caption2), glm::vec2(10, 48));  // row 2: 10 + 20 + 8, centered in 30
+  EXPECT_EQ(position(field2), glm::vec2(78, 38));
+  EXPECT_EQ(size(field2).x, 50.0F);  // a fixed width is kept
+
+  // Its fit size: the columns' widest cells and the rows' tallest.
+  form.set<LayoutItem>({});
+  layout(form, {300, 200});
+  EXPECT_EQ(size(form), glm::vec2(10 + 60 + 8 + 50 + 10, 10 + 20 + 8 + 30 + 10));
+}
+
+TEST_F(LayoutTest, GridColumnsCanBeFixedOrPercentAndCellsJustifyAndAlign) {
+  const flecs::entity grid = container({}, {.gap = 0, .align = LayoutAlign::End, .justify = LayoutJustify::Center,
+                                            .columns = {SizeRule::fixed(100), SizeRule::percent(25), SizeRule::grow()}});
+  const flecs::entity a = fixed(grid, 20, 10);
+  const flecs::entity b = fixed(grid, 20, 40);
+  const flecs::entity c = item(grid, {.width = SizeRule::fixed(20), .height = SizeRule::fixed(10),
+                                      .alignSelf = LayoutAlign::Start});
+  const flecs::entity d = fixed(grid, 20, 10);  // second row, first column
+  layout(grid, {400, 200});
+  EXPECT_EQ(position(a), glm::vec2(40, 30));   // centered in 100, at the bottom of the 40 high row
+  EXPECT_EQ(position(b), glm::vec2(140, 0));   // the 25 % column is 100 wide
+  EXPECT_EQ(position(c), glm::vec2(290, 0));   // the grow column: 200; alignSelf Start
+  EXPECT_EQ(position(d), glm::vec2(40, 40));
+}
+
+TEST_F(LayoutTest, GridColumnsShrinkToTheirMinimumWithoutRoom) {
+  const flecs::entity grid = container({}, {.gap = 10, .columns = {SizeRule::fit(), SizeRule::fit()}});
+  const flecs::entity left = item(grid, {.width = SizeRule::fit(), .height = SizeRule::fixed(10), .minSize = {20, -1}});
+  const flecs::entity wide = world.entity().child_of(grid);
+  wide.set<LayoutContainer>({}).set<LayoutItem>({.width = SizeRule::fit(), .height = SizeRule::fit(), .minSize = {30, -1}});
+  fixed(wide, 100, 10).set<LayoutItem>({.width = SizeRule::fixed(100), .height = SizeRule::fixed(10), .minSize = {0, -1}});
+  layout(grid, {90, 100});  // 80 for the columns: 20 + 100 is 40 too many
+  EXPECT_EQ(size(left).x, 20.0F);   // already at its minimum
+  EXPECT_EQ(position(wide).x, 30.0F);
+  EXPECT_EQ(size(wide).x, 60.0F);   // gives up the 40
+  layout(grid, {40, 100});
+  EXPECT_EQ(size(wide).x, 30.0F);   // never below its minimum
+}
+
+TEST_F(LayoutTest, AlignSelfOverridesTheContainersAlign) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .align = LayoutAlign::Center});
+  fixed(row, 10, 40);
+  const flecs::entity top = item(row, {.width = SizeRule::fixed(10), .height = SizeRule::fixed(10),
+                                       .alignSelf = LayoutAlign::Start});
+  const flecs::entity stretched = item(row, {.width = SizeRule::fixed(10), .height = SizeRule::fit(),
+                                             .alignSelf = LayoutAlign::Stretch});
+  const flecs::entity centered = fixed(row, 10, 10);
+  layout(row, {100, 40});
+  EXPECT_EQ(position(top).y, 0.0F);
+  EXPECT_EQ(size(stretched).y, 40.0F);
+  EXPECT_EQ(position(centered).y, 15.0F);
+}
+
 }  // namespace

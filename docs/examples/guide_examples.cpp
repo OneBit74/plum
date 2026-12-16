@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "engine/ecs/after_events.hpp"
 #include "engine/ecs/animation.hpp"
@@ -506,6 +507,44 @@ flecs::entity recipeModal(flecs::entity root) {
   return note;
 }
 
+flecs::entity layoutGridWrap(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin layout-grid-wrap
+  using engine::SizeRule;
+  const flecs::entity window = engine::makeWindow(root, {.width = SizeRule::fixed(300), .gap = 10});
+  // A header: the close button pushed to the end.
+  const flecs::entity header =
+      world.entity().child_of(window).set<engine::LayoutContainer>(
+          {.direction = engine::LayoutDirection::Row, .align = engine::LayoutAlign::Center});
+  engine::makeLabel(header, "New contact");
+  engine::makeButton(header, "Close").set<engine::LayoutItem>({.pushToEnd = true});
+  // A form: a grid with a caption column as wide as its widest caption.
+  const flecs::entity form = world.entity().child_of(window).set<engine::LayoutContainer>(
+      {.gap = 8, .align = engine::LayoutAlign::Center, .columns = {SizeRule::fit(), SizeRule::grow()}});
+  for (const char* caption : {"Name", "E-mail"}) {
+    engine::makeLabel(form, caption, 0.0F, engine::ThemeColor::TextDim);
+    world.entity().child_of(form).set<engine::TextField>({.placeholder = caption}).set<engine::LayoutItem>(
+        {SizeRule::grow(), SizeRule::fit()});
+  }
+  // Tags that wrap into lines.
+  const flecs::entity tags = world.entity().child_of(window).set<engine::LayoutContainer>(
+      {.direction = engine::LayoutDirection::Row, .gap = 6, .wrap = true});
+  for (const char* tag : {"family", "work", "sports club", "neighbours", "book club", "school"}) {
+    engine::makeButton(tags, tag, {.padding = {8, 2, 8, 2}, .radius = engine::ThemeRadius::Round});
+  }
+  // Bars of 30 % and 70 % of the window's inner width.
+  const flecs::entity bars = world.entity().child_of(window).set<engine::LayoutContainer>(
+      {.direction = engine::LayoutDirection::Row});
+  for (const auto& [share, role] : {std::pair{30.0F, engine::ThemeColor::Accent}, std::pair{70.0F, engine::ThemeColor::Raised}}) {
+    world.entity().child_of(bars)
+        .set<engine::LayoutItem>({SizeRule::percent(share), SizeRule::fixed(8)})
+        .set<engine::BoxVisual>({})
+        .set<engine::Themed>({.box = role});
+  }
+  // guide:end
+  return window;
+}
+
 }  // namespace
 
 const std::vector<Example>& examples() {
@@ -522,6 +561,7 @@ const std::vector<Example>& examples() {
       {.name = "shapes", .title = "Rounded, outlined, gradient, pill and shadowed boxes", .build = shapes},
       {.name = "light-theme", .title = "Controls in the light theme", .build = lightTheme},
       {.name = "scroll-list", .title = "A scrolling list", .build = scrollList},
+      {.name = "layout-grid-wrap", .title = "A pushed button, a grid form, wrapping tags and percentage bars", .build = layoutGridWrap},
       {.name = "recipe-button", .title = "A hand-built button and a makeButton one", .build = recipeButton},
       {.name = "recipe-theming", .title = "A themed panel with a brand accent color", .build = recipeTheming},
       {.name = "recipe-panel", .title = "A laid-out panel with a label and a value", .build = recipePanel},

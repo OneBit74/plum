@@ -63,8 +63,10 @@ flecs::entity place(flecs::entity parent, glm::vec2 position, float z = 0.0F, st
                     float rotation = 0.0F);
 // A caption and a control side by side (the control is added to the returned row).
 flecs::entity captioned(flecs::entity parent, const char* caption);
-// A caption column and a text field: one row of a form.
-flecs::entity formRow(flecs::entity panel, const char* caption, LayoutAlign align, TextField field);
+// A form: a grid of a caption column and a growing control column.
+flecs::entity makeForm(flecs::entity parent);
+// One row of a form: a caption (placed in its row by `align`) and a text field.
+flecs::entity formRow(flecs::entity form, const char* caption, LayoutAlign align, TextField field);
 
 // --- The scene ---
 

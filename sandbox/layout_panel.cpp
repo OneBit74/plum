@@ -49,12 +49,14 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
   // Created now (the fields' observers write to it), attached below them after the loop.
   const flecs::entity status = panel.world().entity().set<TextVisual>({.text = "Enter submits a field", .size = 13.0F})
                                    .set<Themed>({.text = dim});
+  // A grid: the captions form a column as wide as the widest of them.
+  const flecs::entity form = makeForm(panel);
   // PIN: a password field (bullets, no copy) that takes at most 6 digits.
   for (const auto& [caption, hint, secret] : {std::tuple{"Name", "your name", false},
                                               std::tuple{"Note", "something longer than the field", false},
                                               std::tuple{"PIN", "6 digits, hidden", true}}) {
     const flecs::entity field =
-        formRow(panel, caption, LayoutAlign::Center,
+        formRow(form, caption, LayoutAlign::Center,
                 {.size = 15.0F, .placeholder = hint, .maxLength = secret ? 6U : 0U,
                  .accepts = secret ? textFilters::digits : std::function<bool(char32_t)>{}, .password = secret});
     const std::string name = caption;
@@ -67,7 +69,7 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
   }
   // A multi-line field: Enter starts a new line, Ctrl+Enter submits; long lines wrap and
   // the field scrolls vertically.
-  formRow(panel, "Notes", LayoutAlign::Start,
+  formRow(form, "Notes", LayoutAlign::Start,
           {.size = 15.0F, .placeholder = "several lines (Ctrl+Enter submits)", .multiline = true, .rows = 3})
       .observe<TextSubmitted>([status](flecs::entity self) {
         const std::size_t lines = self.get<TextField>().lines.size();

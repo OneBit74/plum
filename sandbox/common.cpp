@@ -71,10 +71,14 @@ flecs::entity captioned(flecs::entity parent, const char* caption) {
   return row;
 }
 
-flecs::entity formRow(flecs::entity panel, const char* caption, LayoutAlign align, TextField field) {
-  const flecs::entity row = child(panel).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 10, .align = align});
-  makeLabel(row, caption, 15.0F, ThemeColor::TextDim).set<LayoutItem>({SizeRule::fixed(40), SizeRule::fit()});
-  return child(row).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()}).set<TextField>(std::move(field));
+flecs::entity makeForm(flecs::entity parent) {
+  return child(parent).set<LayoutContainer>(
+      {.gap = 8, .align = LayoutAlign::Center, .columns = {SizeRule::fit(), SizeRule::grow()}});
+}
+
+flecs::entity formRow(flecs::entity form, const char* caption, LayoutAlign align, TextField field) {
+  makeLabel(form, caption, 15.0F, ThemeColor::TextDim).set<LayoutItem>({.alignSelf = align});
+  return child(form).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()}).set<TextField>(std::move(field));
 }
 
 }  // namespace sandbox
