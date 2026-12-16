@@ -103,7 +103,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
     });
     // The cursor position at the moment of the press: by the next poll a fast hand has
     // already moved on. Events arrive in order, so the cursor position is current here.
-    glfwSetMouseButtonCallback(window_, [](GLFWwindow* window, int button, int action, int) {
+    glfwSetMouseButtonCallback(window_, [](GLFWwindow* window, int button, int action, int mods) {
       auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
       if (button == GLFW_MOUSE_BUTTON_LEFT) {
         glm::dvec2 cursor{0.0};
@@ -111,7 +111,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
         if (action == GLFW_PRESS) {
           self->pendingPress_ = glm::vec2{cursor};
         }
-        self->pendingButtons_.push_back({action == GLFW_PRESS, glm::vec2{cursor}});
+        self->pendingButtons_.push_back({action == GLFW_PRESS, glm::vec2{cursor}, detail::modifiersFromGlfw(mods)});
       } else if (button == GLFW_MOUSE_BUTTON_RIGHT && action == GLFW_PRESS) {
         glm::dvec2 cursor{0.0};
         glfwGetCursorPos(window, &cursor.x, &cursor.y);
@@ -273,7 +273,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
       state.pressPosition = *press_ * scale;
     }
     for (const PointerButtonEvent& event : buttons_) {
-      state.buttonEvents.push_back({event.down, event.position * scale});
+      state.buttonEvents.push_back({event.down, event.position * scale, event.modifiers});
     }
     for (const glm::vec2 press : secondary_) {
       state.secondaryPresses.push_back(press * scale);

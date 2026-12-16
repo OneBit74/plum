@@ -86,6 +86,62 @@ TEST_F(ContextMenuTest, ARightClickOpensItThereWithDisabledItemsDim) {
   EXPECT_EQ(ui.focus().focused(), popup());           // it takes the keyboard
 }
 
+TEST_F(ContextMenuTest, CtrlClickOpensItWithTheMacStyleAndClicksNothing) {
+  int clicks = 0;
+  row.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  const engine::KeyModifiers ctrl{.control = true};
+  auto ctrlClick = [&](glm::vec2 at) {
+    // Press and hold a frame, then release: the way a real click arrives.
+    frame({.position = at, .primaryDown = true, .buttonEvents = {{true, at, ctrl}}, .modifiers = ctrl});
+    frame({.position = at, .primaryDown = true, .modifiers = ctrl});
+    frame({.position = at, .buttonEvents = {{false, at, ctrl}}});
+  };
+  // Standard style: an ordinary click (with Ctrl held).
+  engine::setShortcutStyle(world, engine::ShortcutStyle::Standard);
+  ctrlClick({210, 205});
+  EXPECT_EQ(clicks, 1);
+  EXPECT_FALSE(popup().is_valid());
+  // Mac style: a context request at the press, no press, no click.
+  engine::setShortcutStyle(world, engine::ShortcutStyle::Mac);
+  ctrlClick({220, 206});
+  frame();
+  EXPECT_EQ(clicks, 1);
+  EXPECT_FALSE(row.has<engine::Pressed>());
+  ASSERT_TRUE(popup().is_valid());
+  EXPECT_EQ(popup().get<Transform2D>().position, glm::vec2(220, 206));
+  // A plain click still chooses an item.
+  click(centerOf(item(2)));
+  EXPECT_EQ(chosen_, std::vector<int>{2});
+}
+
+TEST(ContextClicksTest, OnlyCtrlPressesAndTheirReleasesAreTaken) {
+  engine::ContextClicks filter;
+  const engine::KeyModifiers ctrl{.control = true};
+  using engine::PointerState;
+  // A Ctrl press, then a plain click, in one frame.
+  PointerState in{.position = {5, 5},
+                  .buttonEvents = {{true, {1, 1}, ctrl}, {false, {1, 1}, {}}, {true, {3, 3}, {}}, {false, {3, 3}, {}}}};
+  PointerState out = filter.filter(in, engine::ShortcutStyle::Mac);
+  EXPECT_EQ(out.secondaryPresses, std::vector<glm::vec2>{glm::vec2(1, 1)});
+  ASSERT_EQ(out.buttonEvents.size(), 2U);
+  EXPECT_EQ(out.buttonEvents[0].position, glm::vec2(3, 3));
+  // A hand-built held Ctrl press (no events): the button counts as up until released.
+  out = filter.filter({.primaryDown = true, .modifiers = ctrl}, engine::ShortcutStyle::Mac);
+  EXPECT_FALSE(out.primaryDown);
+  EXPECT_EQ(out.secondaryPresses.size(), 1U);
+  out = filter.filter({.primaryDown = true}, engine::ShortcutStyle::Mac);
+  EXPECT_FALSE(out.primaryDown);
+  EXPECT_TRUE(out.secondaryPresses.empty());
+  out = filter.filter({}, engine::ShortcutStyle::Mac);
+  EXPECT_TRUE(out.buttonEvents.empty());
+  out = filter.filter({.primaryDown = true}, engine::ShortcutStyle::Mac);
+  EXPECT_TRUE(out.primaryDown);  // a plain press goes through
+  // Other styles: untouched.
+  out = filter.filter({.buttonEvents = {{true, {1, 1}, ctrl}}}, engine::ShortcutStyle::Standard);
+  EXPECT_TRUE(out.secondaryPresses.empty());
+  EXPECT_EQ(out.buttonEvents.size(), 1U);
+}
+
 TEST_F(ContextMenuTest, ClickingAnItemChoosesItAndClosesTheMenu) {
   rightClick({210, 205});
   frame();

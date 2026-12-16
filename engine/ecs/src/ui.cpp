@@ -68,8 +68,10 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   flecs::world world = root.world();
   updateAnimations(world, input.seconds);
   updateModals(world);  // modals onto the top layer, before anything picks
+  // Ctrl+click on a Mac is a right click: before anything sees the buttons.
+  const PointerState pointer = contextClicks_.filter(input.pointer, shortcutStyleOf(world));
   // Scrolling first, so new offsets show in this frame's layout.
-  scrolling_.update(root, input.pointer, focus_.focused(), input.events, input.seconds);
+  scrolling_.update(root, pointer, focus_.focused(), input.events, input.seconds);
   // Lay out the roots whose inputs changed; the others keep their last layout.
   const glm::vec2 viewport = renderer.viewportSize();
   detectLayoutChanges(world);
@@ -86,9 +88,9 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   }
   updateWidgets(world, renderer);  // after layout: places knobs, grips, popups
   updateWorldTransforms(root);
-  pointer_.update(root, input.pointer);
+  pointer_.update(root, pointer);
   focus_.update(root, input.events, &pointer_);
-  updateTextFields(world, pointer_, input.pointer, input.seconds, renderer);
+  updateTextFields(world, pointer_, pointer, input.seconds, renderer);
   runAfterEvents(world);  // what handlers queued with afterEvents()
   ENGINE_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
 }

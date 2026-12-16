@@ -1245,7 +1245,7 @@ it sets the target's `LayoutItem` to fixed sizes along the enabled axes. Gets a
 **data** · `ecs/widgets.hpp`
 
 A menu that opens where the user asks for one on the entity or anything inside it: a
-right click, or Shift+F10 / the Menu key while it has focus (the `ContextRequested` event,
+right click (on a Mac also Ctrl+click), or Shift+F10 / the Menu key while it has focus (the `ContextRequested` event,
 which bubbles). While open it has the keyboard: Up/Down move the highlight past disabled
 items, Home/End jump, Enter or Space choose, Escape closes. A click on an item chooses it,
 a click anywhere else closes the menu. Choosing emits `MenuChosen{index}` on the entity;
@@ -1536,7 +1536,7 @@ itself; capture only the other entities the callback changes.
 | Event | Emitted by | When |
 |---|---|---|
 | `Click{position, handled}` | `PointerInteraction`, `FocusManager` | Pressed and released on the same `Interactive` entity, or Enter/Space while focused. Bubbles (see below). |
-| `ContextRequested{position, handled}` | `PointerInteraction`, `FocusManager` | A right-button press (`PointerState::secondaryPresses`), or Shift+F10 / the Menu key on the focused entity. Bubbles from the `Interactive` entity under the pointer, else the window there, else the root (not from behind a modal). `ContextMenu` handles it. |
+| `ContextRequested{position, handled}` | `PointerInteraction`, `FocusManager` | A right-button press (`PointerState::secondaryPresses`; with the Mac shortcut style also Ctrl+click: `UiSystem` runs the pointer through `ContextClicks` first, so the press, its release and the click never reach anything else), or Shift+F10 / the Menu key on the focused entity. Bubbles from the `Interactive` entity under the pointer, else the window there, else the root (not from behind a modal). `ContextMenu` handles it. |
 | `MenuChosen{index}` | `ContextMenu` | An enabled item was chosen (click, Enter or Space). |
 | `DragStart{target, position, pointer}` | `PointerInteraction` | On a `Draggable` entity when the pointer has moved past its threshold. `position`: the target's position before the drag. |
 | `DragMove{target, position, pointer}` | `PointerInteraction` | Each frame the target moves; `position` is the new (already written) position. |

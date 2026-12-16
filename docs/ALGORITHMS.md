@@ -175,7 +175,9 @@ in the same commit (see `CLAUDE.md`).
 
 - **Pointer buttons.** GLFW callbacks record every button change with its position; the
   frame replays them in order, so a click shorter than a frame still registers. Pointer
-  motion is sampled once per frame.
+  motion is sampled once per frame. With the Mac shortcut style, `ContextClicks` turns
+  Ctrl+primary presses into right-button presses before anything else sees the buttons,
+  remembering across frames that the button is held so its release is dropped too.
 - **Drag.** The grabbed point is kept in the target's local space; each frame solves
   parent × (position + R·S·grab) = pointer for the new position, so it stays under the
   pointer while parent or target move.

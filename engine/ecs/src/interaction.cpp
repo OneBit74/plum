@@ -209,6 +209,33 @@ flecs::entity pickTopmost(flecs::entity root, glm::vec2 point) {
   return found ? best.entity : flecs::entity{};
 }
 
+PointerState ContextClicks::filter(const PointerState& pointer, ShortcutStyle style) {
+  const std::vector<PointerButtonEvent> events = buttonTransitions(pointer, rawDown_);
+  rawDown_ = pointer.primaryDown;
+  if (style != ShortcutStyle::Mac || (events.empty() && !held_)) {
+    return pointer;
+  }
+  PointerState out = pointer;
+  out.buttonEvents.clear();
+  for (const PointerButtonEvent& event : events) {
+    if (event.down && event.modifiers.control) {
+      out.secondaryPresses.push_back(event.position);
+      out.pressPosition.reset();
+      held_ = true;
+    } else if (!event.down && held_) {
+      held_ = false;  // the converted press's release
+    } else {
+      out.buttonEvents.push_back(event);
+    }
+  }
+  // While the converted press is held the button counts as up, so buttonTransitions()
+  // downstream infers no press from it.
+  if (held_) {
+    out.primaryDown = false;
+  }
+  return out;
+}
+
 void PointerInteraction::update(flecs::entity root, const PointerState& pointer) {
   ENGINE_ZONE_SCOPED_N("PointerInteraction::update");
   root_ = root;

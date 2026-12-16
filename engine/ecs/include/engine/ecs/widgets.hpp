@@ -266,8 +266,8 @@ struct MenuItem {
 };
 
 /// A menu that opens where the user asks for one on the entity or anything inside it
-/// (ContextRequested: a right click, Shift+F10 or the Menu key while focused). It takes the
-/// keyboard while open: Up/Down move the highlight (skipping disabled items), Enter or Space
+/// (ContextRequested: a right click, Ctrl+click on a Mac, Shift+F10 or the Menu key while
+/// focused). It takes the keyboard while open: Up/Down move the highlight (skipping disabled items), Enter or Space
 /// choose, Escape closes; a click on an item chooses it, a click elsewhere closes it.
 /// Choosing emits MenuChosen on this entity. Focus returns to where it was when the menu
 /// closes by choice or Escape. openContextMenu() opens it from code.

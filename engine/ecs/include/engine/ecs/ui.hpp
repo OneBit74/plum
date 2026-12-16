@@ -72,6 +72,7 @@ class UiSystem {
 
  private:
   flecs::query<const LayoutContainer> containers_;
+  ContextClicks contextClicks_;
   PointerInteraction pointer_;
   FocusManager focus_;
   ScrollInteraction scrolling_;

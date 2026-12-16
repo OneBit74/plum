@@ -36,7 +36,8 @@ struct Click {
 };
 
 /// Event: the user asked for a context menu: a secondary (right) button press on the entity
-/// (or Shift+F10 / the Menu key while it has focus). Bubbles like Click from the Interactive
+/// (with the Mac shortcut style also Ctrl+click, see ContextClicks), or Shift+F10 / the Menu
+/// key while it has focus. Bubbles like Click from the Interactive
 /// entity under the pointer, else from the window (stacking context) there, else from the
 /// root (nothing from behind a modal). `position` is where to open a menu, in window
 /// pixels. ContextMenu handles it; set `handled` to stop it.
@@ -163,6 +164,20 @@ void registerInteractionComponents(flecs::world& world);
 /// the point blocks it (invalid entity). Uses WorldTransform2D from the last
 /// updateWorldTransforms().
 [[nodiscard]] flecs::entity pick(flecs::entity root, glm::vec2 point);
+
+/// The Mac convention that Ctrl+click is a right click. With ShortcutStyle::Mac, filter()
+/// turns primary presses made with Ctrl held into secondaryPresses (context requests) and
+/// removes them, their releases and the held button from the state, so nothing else (clicks,
+/// drags, scrollbars, text fields) sees them. Other styles pass the state through. Keeps
+/// whether such a press is still held between frames; UiSystem::update() applies it first.
+class ContextClicks {
+ public:
+  [[nodiscard]] PointerState filter(const PointerState& pointer, ShortcutStyle style);
+
+ private:
+  bool rawDown_{false};  // the unfiltered button, for buttonTransitions()
+  bool held_{false};     // a Ctrl+click press is held
+};
 
 /// Turns per-frame pointer samples into Hovered/Pressed tags and Click events. Keeps the
 /// entities it touched between frames; deleted entities are handled.

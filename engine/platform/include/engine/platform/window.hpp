@@ -31,6 +31,7 @@ struct FramebufferSize {
 struct PointerButtonEvent {
   bool down{false};
   glm::vec2 position{0.0F};  // logical pixels
+  KeyModifiers modifiers{};  // held at that moment (Ctrl+click on a Mac asks for a context menu)
 };
 
 /// Pointer (mouse) state, sampled once per frame by pollEvents().
@@ -70,10 +71,10 @@ struct PointerState {
     return pointer.buttonEvents;
   }
   if (pointer.primaryDown && !wasDown) {
-    return {{true, pointer.pressPoint()}};
+    return {{true, pointer.pressPoint(), pointer.modifiers}};
   }
   if (!pointer.primaryDown && wasDown) {
-    return {{false, pointer.position}};
+    return {{false, pointer.position, pointer.modifiers}};
   }
   return {};
 }
