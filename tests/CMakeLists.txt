@@ -61,10 +61,14 @@ if(ENGINE_BUILD_GPU_TESTS)
     engine_platform_api glfw GTest::gtest_main)
   target_compile_definitions(engine_gpu_tests PRIVATE ENGINE_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
   engine_target_defaults(engine_gpu_tests)
+  # Windowed tests never run at the same time (RESOURCE_LOCK window): on macOS, glfwInit in
+  # two processes starting together sometimes never returns (AppKit's launch never
+  # completes in one of them; seen about 1 in 6 times with two in parallel, never alone).
   foreach(backend IN LISTS ENGINE_GPU_TEST_BACKENDS)
     add_test(NAME gpu_text_render_${backend} COMMAND engine_gpu_tests)
     set_tests_properties(gpu_text_render_${backend} PROPERTIES
-      LABELS gpu ENVIRONMENT ENGINE_BGFX_RENDERER=${backend} TIMEOUT 120)
+      LABELS gpu ENVIRONMENT ENGINE_BGFX_RENDERER=${backend} TIMEOUT 120
+      RESOURCE_LOCK window)
   endforeach()
 
   # Partial redraws through the real renderer (its own process: it starts bgfx itself).
@@ -75,6 +79,7 @@ if(ENGINE_BUILD_GPU_TESTS)
   foreach(backend IN LISTS ENGINE_GPU_TEST_BACKENDS)
     add_test(NAME gpu_partial_redraw_${backend} COMMAND engine_gpu_renderer_tests)
     set_tests_properties(gpu_partial_redraw_${backend} PROPERTIES
-      LABELS gpu ENVIRONMENT ENGINE_BGFX_RENDERER=${backend} TIMEOUT 120)
+      LABELS gpu ENVIRONMENT ENGINE_BGFX_RENDERER=${backend} TIMEOUT 120
+      RESOURCE_LOCK window)
   endforeach()
 endif()

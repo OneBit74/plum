@@ -44,13 +44,20 @@ How the engine works inside (data structures and algorithms): [ALGORITHMS.md](AL
 ## Building and running
 
 ```sh
-nix develop                                  # GCC 16 (clang 22 on macOS), CMake, all dependencies
+mkdir -p .nix-profiles && nix develop --profile .nix-profiles/dev  # GCC 16 (clang 22 on macOS), CMake, all dependencies
 cmake --preset debug && cmake --build --preset debug
 ctest --preset debug                         # unit tests (+ GPU tests, label "gpu")
 ./build/debug/sandbox/sandbox                # the demo application
-./build/release/bench/ui_bench [rows] [frames]  # frame-phase timings of a realistic screen (GPU)
+./build/release/bench/ui_bench [rows] [frames] [static] [ui]  # frame-phase timings of a realistic screen (GPU)
 nix build                                    # package build, runs the non-GPU tests
 ```
+
+`--profile` keeps the shell's packages from being garbage-collected (it registers a GC
+root in `.nix-profiles/`, which git ignores). A plain `nix develop` works too, but an
+automatic garbage collection (Determinate Nix runs one when the disk fills up) can then
+delete the compiler's files while a build runs: the linker warns about missing
+directories and the next `nix develop` downloads everything again. The same goes for the
+other shells (`--profile .nix-profiles/web` for `.#web`).
 
 Environment variables:
 
@@ -275,7 +282,7 @@ Inside the callback, `UiSystem` (`ecs/ui.hpp`) runs the UI frame:
 
 ```cpp
 ui.update(root, engine::uiInput(*window, seconds), renderer);  // all UI state for this frame
-// your game/UI logic: react to tags (Hovered, Focused...), read LayoutRects, change components
+// your game/UI logic: react to tags (Hovered, Focused...), read LayoutRects
 ui.draw(root, renderer);                                       // submit the scene
 // overlays you draw yourself (visibleClip(entity), effectiveDrawOrder(entity))
 ```
@@ -285,6 +292,16 @@ takes the window's pointer and the events of its last poll. `seconds` is a monot
 (animations, caret blinking, smooth scrolling). `ui.pointer()`, `ui.focus()` and
 `ui.scrolling()` give the `PointerInteraction`, `FocusManager` and `ScrollInteraction`
 it drives (e.g. `ui.focus().focus(entity)`).
+
+**When a change shows.** What you change in event handlers (`Click`, `TextSubmitted`...,
+including `afterEvents` actions), in `Animated` callbacks or before `ui.update()` is laid
+out and drawn in the same frame. What you change between `ui.update()` and `ui.draw()` is
+drawn this frame with the layout from before the change (a page you just un-hid appears
+with all its content at its origin, a longer label overflows), and fixed one frame later:
+change components that layout reads (texts, sizes, `Hidden`, `LayoutItem`...) in a
+handler or an `Animated` callback instead. Changes made in place
+(`e.ensure<TextVisual>().text = ...`) are noticed by comparison; see
+[Layout](#layout) for the rest.
 
 **Layout roots are found automatically:** every `LayoutContainer` under `root` whose
 parent is not a container (or that is `Floating`), unless `Hidden`, is laid out with the
@@ -2084,6 +2101,12 @@ Paths are relative to `AssetConfig::root`.
   `runAfterEvents(world)`). Setting components, adding tags such as `Hidden`, and changes
   through the handler's own `self` parameter are safe without it. See the recipe
   [A modal dialog](#a-modal-dialog).
+- **Changing what layout reads between `ui.update()` and `ui.draw()` shows one frame
+  late.** Do it in an event handler or an `Animated` callback (see
+  [When a change shows](#the-frame-loop)). One exception: a handler that the frame's
+  steps run without any input in that frame (`FocusGained` after `requestFocus` from
+  code) is also laid out only at the start of the next frame, because `ui.update()`
+  checks for changes after the events only when the frame had input.
 - **Register before use.** Call the `register*Components` functions before creating
   entities with those components; `registerTextFieldComponents` must come before any
   `TextField` is added.

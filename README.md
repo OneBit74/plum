@@ -6,7 +6,7 @@ Cross-platform 2D engine. Stack: C++26, nix, CMake, bgfx, GLFW, glm, flecs, Trac
 
 ## Build
 
-    nix develop
+    mkdir -p .nix-profiles && nix develop --profile .nix-profiles/dev   # a GC root for the shell
     cmake --preset debug
     cmake --build --preset debug
     ctest --preset debug
