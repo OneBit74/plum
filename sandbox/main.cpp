@@ -24,6 +24,7 @@
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/modal.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/ecs/ui.hpp"
@@ -491,19 +492,79 @@ flecs::entity buildAccentPicker(flecs::entity root) {
   return window;
 }
 
+// Reports the anchors inside `dialog` once it has been laid out (it opens after the
+// startup anchors were logged), for tools/web-interaction-test.mjs.
+void logAnchorsWhenLaidOut(flecs::entity dialog) {
+  dialog.set<Animated>({[](flecs::entity self, const AnimationTime&) {
+    bool laidOut = true;
+    std::vector<flecs::entity> anchored;
+    const auto visit = [&](auto&& recurse, flecs::entity e) -> void {
+      if (e.has<Anchor>()) {
+        anchored.push_back(e);
+        laidOut = laidOut && e.has<LayoutRect>() && e.has<WorldTransform2D>();
+      }
+      e.children([&](flecs::entity c) { recurse(recurse, c); });
+    };
+    visit(visit, self);
+    if (!laidOut) {
+      return;
+    }
+    for (const flecs::entity e : anchored) {
+      const glm::vec2 size = e.get<LayoutRect>().size;
+      const glm::vec2 center{e.get<WorldTransform2D>().matrix * glm::vec3{size * 0.5F, 1.0F}};
+      report("anchor %s %.1f %.1f %.1f %.1f", e.get<Anchor>().name.c_str(), center.x, center.y, size.x, size.y);
+    }
+    self.remove<Animated>();
+  }});
+}
+
+// A modal confirmation: nothing behind it takes input until Cancel, Reset or Escape.
+void openResetDialog(flecs::entity root, flecs::entity sound, flecs::entity vsync, flecs::entity detail) {
+  const flecs::entity dialog =
+      makeWindow(root, {.position = {480.0F, 250.0F}, .width = SizeRule::fixed(300.0F), .border = true});
+  dialog.set<Modal>({.closeOnEscape = true});
+  makeLabel(dialog, "Reset settings?", 18.0F);
+  makeLabel(dialog, "Sound, Vsync and the detail level go back to their defaults.", 14.0F, ThemeColor::TextDim)
+      .ensure<TextVisual>()
+      .wrap = true;
+  const flecs::entity buttons = child(dialog).set<LayoutContainer>(
+      {.direction = LayoutDirection::Row, .gap = 8, .justify = LayoutJustify::End});
+  makeButton(buttons, "Cancel").set<Anchor>({"ResetCancel"}).observe<Click>([dialog](Click&) {
+    report("reset cancelled");
+    dialog.destruct();
+  });
+  makeButton(buttons, "Reset", {.role = ThemeColor::Danger})
+      .set<Anchor>({"ResetConfirm"})
+      .observe<Click>([dialog, sound, vsync, detail](Click&) {
+        report("settings reset (sound was %s)", sound.get<Checkbox>().checked ? "on" : "off");
+        sound.ensure<Checkbox>().checked = true;
+        vsync.ensure<ToggleSwitch>().on = false;
+        detail.ensure<RadioGroup>().selected = 1;
+        dialog.destruct();
+      });
+  dialog.observe<CloseRequested>([](flecs::entity self, CloseRequested&) {
+    report("reset cancelled (escape)");
+    self.destruct();
+  });
+  logAnchorsWhenLaidOut(dialog);
+}
+
 // Choices: a checkbox, a toggle switch and a radio group (the engine widgets). Each change is
-// reported, for tools/web-interaction-test.mjs.
+// reported, for tools/web-interaction-test.mjs. "Reset..." asks first, in a modal dialog.
 flecs::entity buildSettings(flecs::entity root) {
   const flecs::entity window = makeWindow(root, {.position = {20.0F, 130.0F}, .layer = 3, .title = "Settings"});
-  child(window).set<Checkbox>({.checked = true, .label = "Sound"}).set<Anchor>({"SoundCheckbox"})
-      .observe<Toggled>([](Toggled& t) { report("sound %s", t.on ? "on" : "off"); });
-  child(window).set<ToggleSwitch>({.label = "Vsync"}).set<Anchor>({"VsyncToggle"})
-      .observe<Toggled>([](Toggled& t) { report("vsync %s", t.on ? "on" : "off"); });
-  child(window)
-      .set<RadioGroup>({.options = {"Low", "Mid", "High"}, .selected = 1, .direction = LayoutDirection::Row})
-      .observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
-        report("detail %s", self.get<RadioGroup>().options[static_cast<std::size_t>(changed.index)].c_str());
-      });
+  const flecs::entity sound = child(window).set<Checkbox>({.checked = true, .label = "Sound"}).set<Anchor>({"SoundCheckbox"});
+  sound.observe<Toggled>([](Toggled& t) { report("sound %s", t.on ? "on" : "off"); });
+  const flecs::entity vsync = child(window).set<ToggleSwitch>({.label = "Vsync"}).set<Anchor>({"VsyncToggle"});
+  vsync.observe<Toggled>([](Toggled& t) { report("vsync %s", t.on ? "on" : "off"); });
+  const flecs::entity detail =
+      child(window).set<RadioGroup>({.options = {"Low", "Mid", "High"}, .selected = 1, .direction = LayoutDirection::Row});
+  detail.observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
+    report("detail %s", self.get<RadioGroup>().options[static_cast<std::size_t>(changed.index)].c_str());
+  });
+  makeButton(window, "Reset\u2026")
+      .set<Anchor>({"ResetButton"})
+      .observe<Click>([root, sound, vsync, detail](Click&) { openResetDialog(root, sound, vsync, detail); });
   return remembered(window);
 }
 

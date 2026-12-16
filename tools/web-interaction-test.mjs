@@ -135,14 +135,15 @@ const anchors = {};
 await step('the sandbox starts and reports its controls', async () => {
   await expectLine(/renderer: bgfx backend/, 'bgfx start', 60000);
   for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown', 'AccentPicker',
-                      'SoundCheckbox', 'VsyncToggle']) {
+                      'SoundCheckbox', 'VsyncToggle', 'ResetButton']) {
     const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`, 30000);
     anchors[name] = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
   }
 });
 
 if (results.every((r) => r.startsWith('PASS'))) {
-  const { OK, panelHeader, NameField, row1, row3, QualityDropdown, AccentPicker, SoundCheckbox, VsyncToggle } = anchors;
+  const { OK, panelHeader, NameField, row1, row3, QualityDropdown, AccentPicker, SoundCheckbox, VsyncToggle,
+          ResetButton } = anchors;
   await step('a click clicks', async () => {
     await click(OK.x, OK.y);
     await expectLine(/sandbox: OK clicked 1x/, 'click');
@@ -182,6 +183,27 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: vsync on/, 'toggle click');
     await key(' ', 'Space', 32, ' ');
     await expectLine(/sandbox: vsync off/, 'toggle Space');
+  });
+  await step('a modal dialog blocks the window behind it until it is answered', async () => {
+    const dialogAnchor = async (name) => {
+      const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+)`), `anchor ${name}`);
+      return { x: +m[1], y: +m[2] };
+    };
+    await click(ResetButton.x, ResetButton.y);
+    await dialogAnchor('ResetCancel');
+    const confirm = await dialogAnchor('ResetConfirm');
+    // Sound is off (the checkbox step); this click behind the dialog must not reach it.
+    await click(SoundCheckbox.x, SoundCheckbox.y);
+    await click(confirm.x, confirm.y);
+    await expectLine(/sandbox: settings reset \(sound was off\)/, 'reset (a blocked click would have turned sound on)');
+    // Escape closes it only because the sandbox's dialog asks for that (Modal::closeOnEscape).
+    await click(ResetButton.x, ResetButton.y);
+    await dialogAnchor('ResetCancel');
+    await key('Escape', 'Escape', 27, '');
+    await expectLine(/sandbox: reset cancelled \(escape\)/, 'escape');
+    // Closed: the checkbox takes clicks again (reset turned sound back on).
+    await click(SoundCheckbox.x, SoundCheckbox.y);
+    await expectLine(/sandbox: sound off/, 'checkbox after the dialog');
   });
   await step('dragging the header moves the panel by the same distance', async () => {
     await drag([panelHeader.x, panelHeader.y], [panelHeader.x - 300, panelHeader.y - 150]);
