@@ -11,6 +11,7 @@
 #include <flecs.h>
 #include <glm/glm.hpp>
 
+#include "engine/ecs/interaction.hpp"
 #include "engine/ecs/theme.hpp"
 #include "engine/ecs/widgets.hpp"
 #include "engine/render/renderer.hpp"
@@ -39,6 +40,51 @@ void styleBox(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColor
 void styleCorners(flecs::entity e, ThemeRadius role);
 // A part's text color: explicit, or a theme role.
 void styleText(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColor role);
+
+// Sets the text of a label part when it differs (no change notification otherwise).
+void setLabel(flecs::entity label, const std::string& text);
+// Adds or removes Hidden.
+void setShown(flecs::entity e, bool shown);
+
+// A Click observer that marks the click handled (it does not bubble on to the widget's
+// ancestors) and calls `act(self)`.
+template <typename Act>
+void onClick(flecs::entity e, Act act) {
+  e.observe<Click>([act](flecs::entity self, Click& click) {
+    click.handled = true;
+    act(self);
+  });
+}
+
+// --- Popups (popup.cpp): dropdown lists, context menus, tooltips ---
+
+// The scene's top entity above `e`: popups hang there, outside every panel and scroll list.
+flecs::entity topOf(flecs::entity e);
+
+// A popup window for `owner`: a column under topOf(owner), on the owner's layer and in
+// front of every window (its own StackingContext), Floating, KeepsFocus (presses on it leave
+// focus where it is), in the theme's Surface color (or `color`) with a border, Window
+// corners and a shadow. Lay it out with updateLayout(popup, ...), then placePopup().
+flecs::entity makePopup(flecs::entity owner, const std::optional<glm::vec4>& color);
+
+// Moves a laid-out popup so its top-left is at `below` (window pixels), or, when it would
+// leave the viewport at the bottom and fits above, so its bottom-left is at `above`.
+void placePopup(flecs::entity popup, glm::vec2 below, glm::vec2 above, const IRenderer& renderer);
+
+// Rows of a menu (a dropdown's list, a context menu): a check-mark column, then the text.
+struct MenuRowStyle {
+  float size{15.0F};  // text size
+  std::optional<glm::vec4> textColor{};       // unset: theme Text
+  std::optional<glm::vec4> rowColor{};        // unset: theme Surface
+  std::optional<glm::vec4> highlightColor{};  // unset: theme Accent (with TextOnAccent text)
+};
+flecs::entity makeMenuRow(flecs::entity popup, const std::string& text, bool checked, const MenuRowStyle& style);
+// A row's look: highlighted (keyboard or hover target), disabled (dim, no hover colors).
+void styleMenuRow(flecs::entity row, bool highlighted, bool enabled, const MenuRowStyle& style);
+// A group caption between rows: small dim text, not interactive.
+flecs::entity makeMenuHeader(flecs::entity popup, const std::string& text, const MenuRowStyle& style);
+// Shows or hides a row's check mark.
+void setMenuRowChecked(flecs::entity row, bool checked);
 
 // The per-frame pattern every widget type follows: collect the entities with `Widget`
 // first (set-up adds components and observers, which must not happen while a query is

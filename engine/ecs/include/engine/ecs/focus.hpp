@@ -21,6 +21,18 @@ struct AcceptsText {};
 /// Tag: pressing this entity or anything inside it leaves focus where it is (scrollbars,
 /// a dropdown's popup list).
 struct KeepsFocus {};
+/// Tag: no focus ring around this entity while it has focus (a popup menu showing its own
+/// highlight).
+struct NoFocusRing {};
+
+/// World singleton: asks the FocusManager to move focus at its next update, for code that
+/// has no FocusManager at hand (widgets). An invalid target clears focus. Use
+/// requestFocus() (safe inside event handlers); the FocusManager applies it once.
+struct FocusRequest {
+  flecs::entity target{};
+  bool pending{false};
+};
+void requestFocus(flecs::world world, flecs::entity target);
 
 /// Events emitted on entities (subscribe with entity.observe<T>(...)).
 struct FocusGained {};

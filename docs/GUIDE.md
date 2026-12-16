@@ -768,6 +768,8 @@ keys and text (see [Events](#events)).
 | `Focusable` | tag | Can receive focus: Tab/Shift+Tab cycle in scene order, clicking focuses it. |
 | `AcceptsText` | tag | Enter and Space are input for it instead of activating it like a button. |
 | `KeepsFocus` | tag | Presses on it or anything inside it leave focus where it is (scrollbars, a dropdown's popup). |
+| `NoFocusRing` | tag | No focus ring while it has focus (a popup menu that shows its own highlight). |
+| `FocusRequest{target, pending}` | world singleton | Set by `requestFocus(world, entity)`: the `FocusManager` moves focus there at its next update (an invalid entity clears focus). For code without the `FocusManager`, such as widgets; safe inside event handlers. |
 | `Focused` | written by `FocusManager` | Has focus; receives `KeyInput` and `TextInput`. |
 | `FocusRing` | written by `FocusManager` | On the focus ring entity (see below). |
 

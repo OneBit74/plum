@@ -67,7 +67,19 @@ void setShortcutStyle(flecs::world& world, ShortcutStyle style) {
   world.set<KeyboardShortcuts>({style});
 }
 
+void requestFocus(flecs::world world, flecs::entity target) {
+  // The singleton exists from registration on: only its data changes (no structural
+  // change while an event is delivered).
+  FocusRequest& request = world.get_world().ensure<FocusRequest>();
+  request = {target, true};
+}
+
 void registerFocusComponents(flecs::world& world) {
+  world.component<NoFocusRing>();
+  world.component<FocusRequest>();
+  if (!world.has<FocusRequest>()) {
+    world.set<FocusRequest>({});
+  }
   world.component<KeyboardShortcuts>();
   world.component<KeepsFocus>();
   world.component<FocusRingStyle>();
@@ -120,6 +132,14 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
   // Deleted or hidden entities cannot keep focus.
   if (focused_.is_valid() && (!alive(focused_) || !visible(focused_))) {
     focus({});
+  }
+
+  // Focus asked for by code without a FocusManager (widgets: a menu taking the keyboard).
+  flecs::world world = root.world();
+  if (const FocusRequest* request = world.try_get<FocusRequest>(); request != nullptr && request->pending) {
+    const flecs::entity target = request->target;
+    world.ensure<FocusRequest>() = {};
+    focus(alive(target) && visible(target) ? target : flecs::entity{});
   }
 
   // A modal keeps focus inside it: focus moves to its first focusable when it opens (or
@@ -201,7 +221,7 @@ void FocusManager::updateRing(flecs::world world) {
       radii = fitCornerRadii(glm::vec2{area->z, area->w}, cornerRadiiOf(focused_));
     }
   }
-  if (!style.enabled || !area) {
+  if (!style.enabled || !area || focused_.has<NoFocusRing>()) {
     if (!ring_.has<Hidden>()) {
       ring_.add<Hidden>();
     }

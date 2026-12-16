@@ -237,3 +237,33 @@ TEST_F(FocusTest, ClicksBubbleToo) {
 }
 
 }  // namespace
+
+namespace {
+
+TEST_F(FocusTest, CodeWithoutAFocusManagerCanRequestFocus) {
+  const flecs::entity a = field({50, 50});
+  const flecs::entity b = field({150, 50});
+  // From inside an event handler, as widgets do.
+  a.observe<engine::Click>([b](engine::Click&) { engine::requestFocus(b.world(), b); });
+  frame({}, true, {50, 50});
+  EXPECT_EQ(focus.focused(), a);  // the press focused a; the request applies next update
+  frame({});
+  EXPECT_EQ(focus.focused(), b);
+  frame({});
+  EXPECT_EQ(focus.focused(), b);  // applied once
+  engine::requestFocus(world, flecs::entity{});
+  frame({});
+  EXPECT_FALSE(focus.focused().is_valid());
+}
+
+TEST_F(FocusTest, NoFocusRingHidesTheRing) {
+  const flecs::entity a = field({50, 50}).add<engine::NoFocusRing>();
+  focus.focus(a);
+  frame({});
+  EXPECT_TRUE(focus.ring().has<engine::Hidden>());
+  a.remove<engine::NoFocusRing>();
+  frame({});
+  EXPECT_FALSE(focus.ring().has<engine::Hidden>());
+}
+
+}  // namespace

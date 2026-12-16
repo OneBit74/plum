@@ -53,18 +53,6 @@ void setRoles(flecs::entity e, ThemeColor box, std::optional<ThemeColor> border)
   }
 }
 
-void setShown(flecs::entity e, bool shown) {
-  if (shown == e.has<Hidden>()) {
-    shown ? e.remove<Hidden>() : e.add<Hidden>();
-  }
-}
-
-void setLabel(flecs::entity label, const std::string& text) {
-  if (alive(label) && label.get<TextVisual>().text != text) {
-    label.ensure<TextVisual>().text = text;
-  }
-}
-
 // A click (or Enter/Space) flips the checkbox's or switch's state and emits Toggled.
 template <typename Choice>
 void observeToggle(flecs::entity e, bool Choice::*state) {

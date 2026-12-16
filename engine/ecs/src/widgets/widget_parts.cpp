@@ -68,6 +68,18 @@ void styleText(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColo
   }
   e.set<Themed>(themed);
 }
+void setShown(flecs::entity e, bool shown) {
+  if (shown == e.has<Hidden>()) {
+    shown ? e.remove<Hidden>() : e.add<Hidden>();
+  }
+}
+
+void setLabel(flecs::entity label, const std::string& text) {
+  if (alive(label) && label.get<TextVisual>().text != text) {
+    label.ensure<TextVisual>().text = text;
+  }
+}
+
 }  // namespace detail
 
 }  // namespace engine

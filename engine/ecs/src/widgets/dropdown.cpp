@@ -38,7 +38,6 @@ std::string lowerAscii(std::string text) {
   }
   return text;
 }
-constexpr float kRowPadding = 4.0F;  // above and below an option
 
 void setDropdownText(flecs::entity dropdown) {
   const Dropdown& d = dropdown.get<Dropdown>();
@@ -197,66 +196,25 @@ void setUpDropdown(flecs::entity dropdown) {
 
 namespace {
 
-// The topmost ancestor: popups hang there, outside every panel and scroll list.
-flecs::entity topOf(flecs::entity e) {
-  while (e.parent().id() != 0) {
-    e = e.parent();
-  }
-  return e;
+MenuRowStyle menuStyle(const Dropdown& d) {
+  return {.size = d.size, .textColor = d.textColor, .rowColor = d.popupColor, .highlightColor = d.highlightColor};
 }
 
-flecs::entity createPopup(flecs::entity dropdown, const IRenderer& renderer) {
+flecs::entity createPopup(flecs::entity dropdown) {
   const Dropdown& d = dropdown.get<Dropdown>();
-  flecs::world world = dropdown.world();
-  (void)renderer;
   const int count = static_cast<int>(d.options.size());
-  const bool scrolls = count > d.maxVisible;
-  const flecs::entity popup =
-      world.entity()
-          .child_of(topOf(dropdown))
-          .set<Transform2D>({})
-          .set<DrawOrder>({.layer = effectiveDrawOrder(dropdown).layer})
-          .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {2, 2, 2, 2},
-                                 .align = LayoutAlign::Stretch})
-          .set<LayoutItem>({SizeRule::fixed(0.0F), SizeRule::fit()})  // height: see updatePopup
-          .set<BoxVisual>({})
-          .set<BorderVisual>({.width = 1.0F})
-          .set<Themed>({.border = ThemeColor::Border})
-          .set<DropdownPopup>({dropdown})
-          .set<ShadowVisual>({.offset = {0.0F, 3.0F}, .blur = 12.0F})
-          .add<Floating>()  // the top entity may be a container
-          .add<KeepsFocus>()
-          .set<StackingContext>({});  // opens in front of every other window
-  styleBox(popup, d.popupColor, ThemeColor::Surface, false);
-  styleCorners(popup, ThemeRadius::Window);
-  if (scrolls) {
+  const flecs::entity popup = makePopup(dropdown, d.popupColor).set<DropdownPopup>({dropdown});
+  popup.ensure<LayoutItem>() = {SizeRule::fixed(0.0F), SizeRule::fit()};  // width and height: see updatePopup
+  if (count > d.maxVisible) {
     popup.set<ScrollContainer>({.smooth = false});
   }
+  const MenuRowStyle style = menuStyle(d);
   for (int i = 0; i < count; ++i) {
     const flecs::entity row =
-        world.entity()
-            .child_of(popup)
-            .set<Transform2D>({})
-            .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-            .set<LayoutContainer>({.direction = LayoutDirection::Row,
-                                   .padding = {8, kRowPadding, 8, kRowPadding}, .gap = 6,
-                                   .align = LayoutAlign::Center})
-            .set<BoxVisual>({})
-            .set<DropdownOption>({i})
-            .add<Interactive>();
-    // A check mark column (filled at the selected option), then the option's text.
-    const flecs::entity mark = world.entity().child_of(row).set<Transform2D>({})
-        .set<LayoutItem>({SizeRule::fixed(d.size), SizeRule::fit()})
-        .set<TextVisual>({.text = i == d.selected ? std::string{kCheck} : std::string{}, .size = d.size});
-    styleText(mark, d.textColor, ThemeColor::Text);
-    const flecs::entity text = world.entity().child_of(row).set<Transform2D>({})
-        .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-        .set<TextVisual>({.text = d.options[static_cast<std::size_t>(i)], .size = d.size});
-    styleText(text, d.textColor, ThemeColor::Text);
-    row.observe<Click>([dropdown, i](Click& click) {
+        makeMenuRow(popup, d.options[static_cast<std::size_t>(i)], i == d.selected, style).set<DropdownOption>({i});
+    onClick(row, [dropdown, i](flecs::entity) {
       setOpen(dropdown, false);
       choose(dropdown, i);
-      click.handled = true;
     });
   }
   return popup;
@@ -272,27 +230,12 @@ void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
   if (rect == nullptr || world == nullptr) {
     return;
   }
-  const flecs::entity top = popup.parent();
-  const WorldTransform2D* topWorld = top.try_get<WorldTransform2D>();
-  const glm::mat3 toTop = topWorld != nullptr && std::abs(glm::determinant(topWorld->matrix)) > 1e-12F
-                              ? glm::inverse(topWorld->matrix)
-                              : glm::mat3{1.0F};
   popup.ensure<LayoutItem>().width = SizeRule::fixed(rect->size.x);
+  const MenuRowStyle style = menuStyle(d);
   popup.children([&](flecs::entity row) {
-    const DropdownOption* option = row.try_get<DropdownOption>();
-    if (option == nullptr) {
-      return;
+    if (const DropdownOption* option = row.try_get<DropdownOption>()) {
+      styleMenuRow(row, option->index == d.highlighted, true, style);  // the keyboard highlight
     }
-    // The keyboard highlight: accent background with accent text, else the popup's.
-    const bool highlighted = option->index == d.highlighted;
-    styleBox(row, highlighted ? d.highlightColor : d.popupColor,
-             highlighted ? ThemeColor::Accent : ThemeColor::Surface, true);
-    styleCorners(row, ThemeRadius::Control);
-    row.children([&](flecs::entity text) {
-      if (text.has<TextVisual>()) {
-        styleText(text, d.textColor, highlighted ? ThemeColor::TextOnAccent : ThemeColor::Text);
-      }
-    });
   });
   updateLayout(popup, glm::vec2{0.0F}, renderer);
   // A scrolling popup is exactly `maxVisible` rows high (measured, so any font fits).
@@ -335,14 +278,9 @@ void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
   if (scrolled) {
     updateLayout(popup, glm::vec2{0.0F}, renderer);
   }
-  // Below the dropdown, or above it when it would leave the window there and fits above
-  // (as native dropdowns do).
-  const float height = popup.get<LayoutRect>().size.y;
-  const glm::vec2 below{world->matrix * glm::vec3{0.0F, rect->size.y + 2.0F, 1.0F}};
-  const glm::vec2 above{world->matrix * glm::vec3{0.0F, -2.0F - height, 1.0F}};
-  const float viewport = renderer.viewportSize().y;
-  const bool flip = viewport > 0.0F && below.y + height > viewport && above.y >= 0.0F;
-  popup.ensure<Transform2D>().position = glm::vec2{toTop * glm::vec3{flip ? above : below, 1.0F}};
+  // Below the dropdown, or above it when there is no room below.
+  placePopup(popup, glm::vec2{world->matrix * glm::vec3{0.0F, rect->size.y + 2.0F, 1.0F}},
+             glm::vec2{world->matrix * glm::vec3{0.0F, -2.0F, 1.0F}}, renderer);
 }
 }  // namespace
 
@@ -361,7 +299,7 @@ void updateDropdown(flecs::entity dropdown, const IRenderer& renderer) {
   }
   const Dropdown& d = dropdown.get<Dropdown>();
   if (d.open && !alive(d.popup)) {
-    const flecs::entity popup = createPopup(dropdown, renderer);
+    const flecs::entity popup = createPopup(dropdown);
     dropdown.ensure<Dropdown>().popup = popup;
     dropdown.modified<Dropdown>();
   } else if (!d.open && alive(d.popup)) {
