@@ -198,4 +198,13 @@ struct StackingContext {
 /// Tag: the entity and its whole subtree are not drawn.
 struct Hidden {};
 
+/// Clips what is below the entity (its children and their subtrees, not its own visuals)
+/// to its rectangle, like CSS `overflow: hidden`: its LayoutRect when it is laid out, else
+/// `size` from its origin. Rounded by its corner radii (Themed::radius or
+/// BoxVisual::cornerRadii) and exact when rotated, as scroll containers clip. Picking
+/// follows the same clip.
+struct ClipsChildren {
+  glm::vec2 size{0.0F};
+};
+
 }  // namespace engine

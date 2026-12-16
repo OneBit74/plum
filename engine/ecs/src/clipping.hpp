@@ -5,6 +5,11 @@
 
 #include <glm/glm.hpp>
 
+#include <flecs.h>
+
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/layout.hpp"
+#include "engine/ecs/scroll.hpp"
 #include "engine/render/affine2d.hpp"
 #include "engine/render/box.hpp"
 #include "engine/render/clip_rect.hpp"
@@ -59,6 +64,20 @@ struct SceneClip {
     clip.id = renderer.addClip({.rect = *clip.rect, .shape = inner.shape, .parent = outer.id});
   }
   return clip;
+}
+
+// The size of the rectangle (from the entity's origin) its subtree is clipped to: a scroll
+// container's or a ClipsChildren entity's LayoutRect, else ClipsChildren::size; nullopt for
+// entities that do not clip.
+[[nodiscard]] inline std::optional<glm::vec2> childClipSize(flecs::entity entity) {
+  const LayoutRect* rect = entity.try_get<LayoutRect>();
+  if (entity.has<ScrollContainer>()) {
+    return rect != nullptr ? std::optional<glm::vec2>{rect->size} : std::nullopt;
+  }
+  if (const ClipsChildren* clips = entity.try_get<ClipsChildren>()) {
+    return rect != nullptr ? rect->size : clips->size;
+  }
+  return std::nullopt;
 }
 
 }  // namespace engine::detail

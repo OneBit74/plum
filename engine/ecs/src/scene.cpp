@@ -394,12 +394,13 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
   if (const TextField* field = entity.try_get<TextField>(); field != nullptr && rect != nullptr) {
     submitTextField(entity, *field, *rect, world, order, clip, renderer);
   }
-  // A scroll container clips everything inside it to its rectangle, then draws its bars.
-  // Rotated or rounded containers clip exactly (their shape), the others to their rect.
+  // A scroll container (or ClipsChildren) clips everything inside it to its rectangle; a
+  // scroll container then draws its bars. Rotated or rounded ones clip exactly (their
+  // shape), the others to their rect.
   detail::SceneClip childClip = clip;
   const ScrollContainer* scroll = entity.try_get<ScrollContainer>();
-  if (scroll != nullptr && rect != nullptr) {
-    childClip = detail::clipInside(clip, detail::containerClip(world, glm::vec2{0.0F}, rect->size, radii), renderer);
+  if (const std::optional<glm::vec2> clipSize = detail::childClipSize(entity)) {
+    childClip = detail::clipInside(clip, detail::containerClip(world, glm::vec2{0.0F}, *clipSize, radii), renderer);
   }
   entity.children([&](flecs::entity child) { submitSubtree(child, world, childClip, renderer, scope); });
   if (scroll != nullptr && rect != nullptr && scroll->showScrollbars) {
@@ -442,6 +443,7 @@ void registerSceneComponents(flecs::world& world) {
   world.component<ShadowVisual>();
   world.component<BorderVisual>().add(flecs::With, transform);
   world.component<GradientVisual>().add(flecs::With, transform);
+  world.component<ClipsChildren>();
   world.component<InteractiveColors>();
   registerThemeComponents(world);
   world.component<ImageVisual>().add(flecs::With, transform);

@@ -29,6 +29,15 @@ flecs::entity part(flecs::entity parent, const DrawOrder& order) {
   return parent.world().entity().child_of(parent).set<Transform2D>({}).set<DrawOrder>(order);
 }
 
+// A bar's colors are built from several boxes (gradient segments, checker cells); they sit
+// in a track that clips them to the bar with the theme's control corners. The marker stays
+// outside the track (it reaches past the bar).
+flecs::entity barTrack(flecs::entity bar, const DrawOrder& order, float width) {
+  return part(bar, order)
+      .set<ClipsChildren>({.size = {width, kBarHeight}})
+      .set<Themed>({.radius = ThemeRadius::Control});
+}
+
 // The user changed the color (field, bars or hex): store it and tell observers.
 void pickerChanged(flecs::entity picker, glm::vec3 hsv, float alpha) {
   ColorPicker& p = picker.ensure<ColorPicker>();
@@ -86,13 +95,16 @@ void setUpColorPicker(flecs::entity picker) {
                      .set<LayoutItem>({SizeRule::fixed(p.size), SizeRule::fixed(kBarHeight)})
                      .add<Interactive>()
                      .add<TracksPointer>();
+  const flecs::entity hueTrack = barTrack(state.hueBar, order, p.size);
   for (int i = 0; i < 6; ++i) {
     const float from = static_cast<float>(i) / 6.0F;
     const float to = static_cast<float>(i + 1) / 6.0F;
-    part(state.hueBar, order)
+    part(hueTrack, order)
         .set<Transform2D>({.position = {from * p.size, 0.0F}})
         .set<GradientVisual>({.from = glm::vec4{hsvToRgb({from, 1, 1}), 1}, .to = glm::vec4{hsvToRgb({to, 1, 1}), 1},
-                              .size = {p.size / 6.0F, kBarHeight}});
+                              .size = {(p.size / 6.0F) + (i < 5 ? 1.0F : 0.0F), kBarHeight}});
+    // (Each segment reaches 1 px under the next: their antialiased fractional edges would
+    // otherwise let the background show through as thin seams.)
   }
   state.hueMarker = part(state.hueBar, order).set<BorderVisual>({.size = {6, kBarHeight + 4}, .width = 2, .color = {1, 1, 1, 1}});
   styleCorners(state.hueMarker, ThemeRadius::Round);
@@ -103,17 +115,18 @@ void setUpColorPicker(flecs::entity picker) {
                          .set<LayoutItem>({SizeRule::fixed(p.size), SizeRule::fixed(kBarHeight)})
                          .add<Interactive>()
                          .add<TracksPointer>();
+    const flecs::entity alphaTrack = barTrack(state.alphaBar, order, p.size);
     constexpr float kCell = 6.0F;
     for (int y = 0; y < 2; ++y) {
       for (int x = 0; x * kCell < p.size; ++x) {
         const float light = (x + y) % 2 == 0 ? 0.85F : 0.6F;
-        part(state.alphaBar, order)
+        part(alphaTrack, order)
             .set<Transform2D>({.position = {static_cast<float>(x) * kCell, static_cast<float>(y) * kCell}})
             .set<BoxVisual>({.size = {std::min(kCell, p.size - (static_cast<float>(x) * kCell)), kCell},
                              .color = {light, light, light, 1}, .pivot = {0, 0}});
       }
     }
-    state.alphaFill = part(state.alphaBar, order).set<GradientVisual>({.size = {p.size, kBarHeight}});
+    state.alphaFill = part(alphaTrack, order).set<GradientVisual>({.size = {p.size, kBarHeight}});
     state.alphaMarker =
         part(state.alphaBar, order).set<BorderVisual>({.size = {6, kBarHeight + 4}, .width = 2, .color = {1, 1, 1, 1}});
     styleCorners(state.alphaMarker, ThemeRadius::Round);

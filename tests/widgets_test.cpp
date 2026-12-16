@@ -1133,6 +1133,21 @@ TEST_F(ColorPickerTest, BuildsItsPartsFromTheColor) {
   EXPECT_TRUE(changes.empty());  // building it is not a change by the user
 }
 
+TEST_F(ColorPickerTest, BarsClipTheirColorsToRoundedEndsButNotTheirMarkers) {
+  for (const flecs::entity bar : {state().hueBar, state().alphaBar}) {
+    flecs::entity track;
+    bar.children([&](flecs::entity c) { track = c.has<engine::ClipsChildren>() ? c : track; });
+    ASSERT_TRUE(track.is_valid());
+    EXPECT_EQ(track.get<engine::ClipsChildren>().size, glm::vec2(100, 12));
+    EXPECT_EQ(track.get<engine::Themed>().radius, engine::ThemeRadius::Control);
+    int segments = 0;
+    track.children([&](flecs::entity) { ++segments; });
+    EXPECT_GE(segments, 6);  // hue segments, or checker cells and the fill
+  }
+  EXPECT_EQ(state().hueMarker.parent(), state().hueBar);  // reaches past the bar: outside the track
+  EXPECT_EQ(state().alphaMarker.parent(), state().alphaBar);
+}
+
 TEST_F(ColorPickerTest, DraggingInTheFieldSetsSaturationAndValue) {
   dragIn(state().field, {90, 10}, {50, 25});  // s = 0.5, v = 0.75 (the press already counts)
   ASSERT_FALSE(changes.empty());

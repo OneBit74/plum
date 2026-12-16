@@ -284,6 +284,55 @@ TEST_F(ScrollTest, FocusingAnItemOutOfViewScrollsItIn) {
 }
 
 // Overlays such as focus rings are drawn outside the scene pass and need the same clip.
+TEST_F(ScrollTest, ClipsChildrenClipsLikeAScrollContainerWithoutScrolling) {
+  recordClips();
+  // An unlaid-out 100 x 20 strip at (300, 300) with rounded corners and a child twice as wide.
+  const flecs::entity strip = world.entity()
+                                  .child_of(root)
+                                  .add<engine::Floating>()
+                                  .set<Transform2D>({.position = {300, 300}})
+                                  .set<engine::ClipsChildren>({.size = {100, 20}})
+                                  .set<engine::BoxVisual>({.size = {100, 20}, .pivot = {0, 0}, .cornerRadii = glm::vec4{10.0F}});
+  const flecs::entity inside = world.entity()
+                                   .child_of(strip)
+                                   .set<Transform2D>({})
+                                   .set<engine::BoxVisual>({.size = {200, 20}, .pivot = {0, 0}})
+                                   .add<engine::Interactive>();
+  std::vector<engine::Box> boxes;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { boxes.push_back(b); });
+  frame();
+  boxes.clear();
+  clips.clear();
+  engine::submitDrawables(strip, renderer);
+  ASSERT_EQ(boxes.size(), 2U);
+  EXPECT_FALSE(boxes[0].clip.has_value());  // the strip itself
+  ASSERT_TRUE(boxes[1].clip.has_value());
+  EXPECT_EQ(*boxes[1].clip, (engine::ClipRect{{300, 300}, {400, 320}}));
+  const std::optional<engine::ClipShape> shape = shapeOf(boxes[1].clipId);
+  ASSERT_TRUE(shape.has_value());  // rounded: an exact shape
+  EXPECT_EQ(shape->radii, glm::vec4{10.0F});
+  // Picking: inside the strip yes, past its end or in a cut-off corner no.
+  EXPECT_EQ(engine::pick(root, {350, 310}), inside);
+  EXPECT_FALSE(engine::pick(root, {450, 310}).is_valid());
+  EXPECT_FALSE(engine::pick(root, {301, 301}).is_valid());
+  // Overlays find it too.
+  ASSERT_TRUE(engine::visibleClip(inside).has_value());
+  EXPECT_EQ(*engine::visibleClip(inside), (engine::ClipRect{{300, 300}, {400, 320}}));
+  // Laid out, its LayoutRect counts instead of `size`.
+  const flecs::entity laidOut = world.entity()
+                                    .child_of(root)
+                                    .set<LayoutItem>({SizeRule::fixed(50), SizeRule::fixed(30)})
+                                    .set<engine::ClipsChildren>({.size = {999, 999}});
+  world.entity().child_of(laidOut).add<engine::Floating>().set<Transform2D>({}).set<engine::BoxVisual>(
+      {.size = {200, 200}, .pivot = {0, 0}});
+  frame();
+  boxes.clear();
+  engine::submitDrawables(laidOut, renderer);
+  ASSERT_EQ(boxes.size(), 1U);
+  ASSERT_TRUE(boxes[0].clip.has_value());
+  EXPECT_EQ(boxes[0].clip->max - boxes[0].clip->min, glm::vec2(50, 30));
+}
+
 TEST_F(ScrollTest, VisibleClipMatchesWhatTheSceneUses) {
   std::vector<engine::Box> boxes;
   ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { boxes.push_back(b); });

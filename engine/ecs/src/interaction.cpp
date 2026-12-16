@@ -118,9 +118,8 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
   // Inside a scroll container only its visible part can be hit: every container on the way
   // down must contain the point (rounded corners and rotated containers exactly, as drawn).
   bool childClipped = clippedAway;
-  const LayoutRect* rect = entity.try_get<LayoutRect>();
-  if (!childClipped && entity.has<ScrollContainer>() && rect != nullptr) {
-    childClipped = !detail::containerClip(world, glm::vec2{0.0F}, rect->size, cornerRadiiOf(entity)).contains(point);
+  if (const std::optional<glm::vec2> clipSize = childClipped ? std::nullopt : detail::childClipSize(entity)) {
+    childClipped = !detail::containerClip(world, glm::vec2{0.0F}, *clipSize, cornerRadiiOf(entity)).contains(point);
   }
   entity.children([&](flecs::entity child) {
     pickSubtree(child, world, point, childClipped, sequence, best, found, filter, scope);

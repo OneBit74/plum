@@ -481,6 +481,7 @@ dialog yourself if you want it. See the recipe [A modal dialog](#a-modal-dialog)
 | Tag | Header | Meaning |
 |---|---|---|
 | `Hidden` | `ecs/components.hpp` | The entity and its whole subtree are not drawn, picked, focused or laid out. |
+| `ClipsChildren{size}` | `ecs/components.hpp` | What is below the entity (not its own visuals) is clipped to its rectangle, like CSS `overflow: hidden`: its `LayoutRect` when laid out, else `size` from its origin. Rounded by its corner radii (`Themed::radius` or `BoxVisual::cornerRadii`) and exact when rotated, like a scroll container; picking and `visibleClip` follow it. The color picker's bars use it for their rounded ends. |
 
 ### Visuals
 
@@ -1364,8 +1365,8 @@ world.entity().child_of(window).set<engine::Dropdown>(
 
 **data** · `ecs/widgets.hpp`
 
-A saturation/value field, a hue bar, an optional alpha bar, a swatch and a hex field
-(`#RRGGBB` / `#RRGGBBAA`). Drag in the field and bars, or type a hex value (Enter or a
+A saturation/value field, a hue bar, an optional alpha bar (both with the theme's control
+corners), a swatch and a hex field (`#RRGGBB` / `#RRGGBBAA`). Drag in the field and bars, or type a hex value (Enter or a
 valid entry applies it). Emits `ColorChanged{color}` on each change by the user. Keeps its
 hue through grey and black. The entity gets a column layout holding the parts; give it a
 `LayoutItem` (fit is fine). The parts are created after layout and laid out from the next

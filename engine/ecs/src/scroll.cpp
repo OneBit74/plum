@@ -1,5 +1,7 @@
 #include "engine/ecs/scroll.hpp"
 
+#include "clipping.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -223,10 +225,10 @@ void placeScrollbarTracks(flecs::entity container, const ScrollContainer& scroll
 std::optional<ClipRect> visibleClip(flecs::entity entity) {
   std::optional<ClipRect> clip;
   for (flecs::entity e = entity.parent(); e.is_valid(); e = e.parent()) {
-    const LayoutRect* rect = e.try_get<LayoutRect>();
     const WorldTransform2D* world = e.try_get<WorldTransform2D>();
-    if (e.has<ScrollContainer>() && rect != nullptr && world != nullptr) {
-      const ClipRect bounds = transformedBounds(world->matrix, glm::vec2{0.0F}, rect->size);
+    const std::optional<glm::vec2> size = detail::childClipSize(e);
+    if (size && world != nullptr) {
+      const ClipRect bounds = transformedBounds(world->matrix, glm::vec2{0.0F}, *size);
       clip = clip ? intersect(*clip, bounds) : bounds;
     }
   }
