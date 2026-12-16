@@ -66,6 +66,20 @@ TEST_F(TooltipTest, AppearsBelowAfterTheDelayAndGoesWhenThePointerLeaves) {
   EXPECT_TRUE(popups().empty());
 }
 
+TEST_F(TooltipTest, FollowingThePointerItSitsBelowItAndMovesAlong) {
+  button.ensure<Tooltip>().followPointer = true;
+  frame(0.0F, over);
+  frame(0.1F, over);
+  frame(1.0F, over);
+  ASSERT_EQ(popups().size(), 1U);
+  const flecs::entity popup = popups().front();
+  EXPECT_EQ(popup.get<Transform2D>().position, glm::vec2(100, 120));  // 20 px below the pointer
+  frame(1.1F, over + glm::vec2{15, 5});
+  frame(1.2F, over + glm::vec2{15, 5});
+  EXPECT_EQ(popups().front(), popup);  // the same popup, moved
+  EXPECT_EQ(popup.get<Transform2D>().position, glm::vec2(115, 125));
+}
+
 TEST_F(TooltipTest, APressHidesItUntilThePointerComesBack) {
   frame(0.0F, over);
   frame(0.1F, over);

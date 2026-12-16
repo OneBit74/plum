@@ -308,6 +308,9 @@ struct Tooltip {
   std::string text{};
   float delay{0.6F};  // seconds
   float size{0.0F};   // text size, pixels per em; 0: the theme's smallTextSize
+  /// Shown at the pointer (below it, or above near the window's bottom) and following it
+  /// while it moves over the entity, instead of below the entity.
+  bool followPointer{false};
 };
 
 /// On the popup a Tooltip shows (one at a time).

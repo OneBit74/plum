@@ -179,6 +179,14 @@ class ContextClicks {
   bool held_{false};     // a Ctrl+click press is held
 };
 
+/// World singleton written by PointerInteraction::update(): where the pointer was, in window
+/// pixels, and whether it was over the window. Code that runs before the pointer update in
+/// a frame (widgets) reads the last frame's, consistent with the Hovered tag it sees.
+struct PointerPosition {
+  glm::vec2 position{0.0F};
+  bool inside{false};
+};
+
 /// Turns per-frame pointer samples into Hovered/Pressed tags and Click events. Keeps the
 /// entities it touched between frames; deleted entities are handled.
 class PointerInteraction {

@@ -21,6 +21,7 @@ namespace {
 
 constexpr float kMaxWidth = 280.0F;  // longer text wraps
 constexpr float kGap = 4.0F;         // between the entity and the tooltip
+constexpr float kBelowPointer = 20.0F;  // clears the arrow cursor
 
 float now(const flecs::world& world) {
   if (const AnimationClock* clock = world.try_get<AnimationClock>(); clock != nullptr && clock->started) {
@@ -109,7 +110,10 @@ void updateTooltips(flecs::world& world, const IRenderer& renderer) {
     }
   });
   updateLayout(state.popup, glm::vec2{0.0F}, renderer);
-  if (const std::optional<ClipRect> bounds = screenBounds(owner)) {
+  if (tip.followPointer) {
+    const glm::vec2 at = world.get<PointerPosition>().position;
+    placePopup(state.popup, {at.x, at.y + kBelowPointer}, {at.x, at.y - kGap}, renderer);
+  } else if (const std::optional<ClipRect> bounds = screenBounds(owner)) {
     placePopup(state.popup, {bounds->min.x, bounds->max.y + kGap}, {bounds->min.x, bounds->min.y - kGap}, renderer);
   }
 }

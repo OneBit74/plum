@@ -841,6 +841,7 @@ tags and emits the pointer events (see [Events](#events)).
 | `TracksPointer` | tag | While held, the entity gets `PointerHeld{position, local, released}` at the press, every frame and at the release: for areas that follow the pointer (color fields, canvases, custom sliders). |
 | `Hovered` | written by `PointerInteraction` | The pointer is over it (topmost entity only). |
 | `Pressed` | written by `PointerInteraction` | The primary button went down on it and is still down. |
+| `PointerPosition{position, inside}` | world singleton, written by `PointerInteraction` | Where the pointer was at the last pointer update (window pixels). Widgets run before it in a frame, so they read the last frame's, matching the `Hovered` tag. |
 | `StateFrom{source}` | data | State colors (`InteractiveColors`, `Themed{.interactive = true}`) follow `source`'s hover/press/drag state instead of the entity's own: a part that lights up while the control around it is hovered. The checkbox box, radio circle and switch track use it. |
 | `Dragging` | written by `PointerInteraction` | On a `Draggable` while its drag is active; `pointer.dragging()` returns it. |
 | `BeingDragged` | written by `PointerInteraction` | On the drag's target (what moves) while dragging; layout leaves its position alone. |
@@ -1287,6 +1288,7 @@ engine::makeButton(toolbar, "Save").set<engine::Tooltip>({.text = "Saves the fil
 | `text` | `std::string` | `""` | What it says; changes show while it is open. Empty: no tooltip. |
 | `delay` | `float` | `0.6` | Seconds of rest before it appears. |
 | `size` | `float` | `0` | Text size; `0` = the theme's `smallTextSize`. |
+| `followPointer` | `bool` | `false` | At the pointer (20 px below it, or above it near the window's bottom) and following it while it moves over the entity, instead of below the entity. |
 
 The popup carries `TooltipPopup{owner}`.
 
