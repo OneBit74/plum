@@ -1,6 +1,6 @@
 // Drives the web sandbox in headless Chromium in real time over the DevTools protocol and
 // checks what the engine reports on the console ("sandbox: ..." lines, see
-// sandbox/main.cpp): clicks (including one shorter than a frame), typing into a text
+// sandbox/sandbox.hpp): clicks (including one shorter than a frame), typing into a text
 // field, reordering list rows by drag and drop, and dragging the layout panel. Fails on
 // uncaught page errors. Synthetic DOM events with --virtual-time-budget do not work for
 // this: the page renders no frames between them, so frame-polled input never sees them.

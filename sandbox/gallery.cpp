@@ -1,0 +1,218 @@
+// The Gallery window: what the other windows do not show, on vertical, closable tabs.
+// Scrolling: a horizontal strip (Shift+wheel, its bar, Tab) with tooltips that follow the
+// pointer. Drag & drop: tasks moved between two lists and onto a trash target. Shapes:
+// gradients, an outline, a pill, a shadow and rounded clipping (ClipsChildren). Text:
+// alignment in labels and fields, a font by path, a right-to-left label. Right click the
+// window: reopen closed pages, or an About dialog that an outside click closes.
+#include "sandbox.hpp"
+
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "engine/ecs/after_events.hpp"
+#include "engine/ecs/interaction.hpp"
+#include "engine/ecs/modal.hpp"
+#include "engine/ecs/scroll.hpp"
+#include "engine/ecs/theme.hpp"
+#include "engine/ecs/widgets.hpp"
+
+namespace sandbox {
+
+namespace {
+
+constexpr float kTextSize = 14.0F;
+
+flecs::entity page(flecs::entity tabs) {
+  return child(tabs)
+      .set<LayoutContainer>({.direction = LayoutDirection::Column, .gap = 8, .align = LayoutAlign::Stretch})
+      .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
+}
+
+flecs::entity hint(flecs::entity parent, const char* text) {
+  const flecs::entity label = makeLabel(parent, text, 13.0F, ThemeColor::TextDim);
+  label.ensure<TextVisual>().wrap = true;
+  return label;
+}
+
+// A horizontal strip of cards: it scrolls sideways (Shift+wheel or a sideways swipe, its
+// bar, or Tab through the cards, which scrolls the focused one into view). The cards'
+// tooltips follow the pointer.
+void scrollingPage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  hint(p, "Shift+wheel, drag the bar or Tab through the cards; hover a card.");
+  const flecs::entity strip = child(p)
+                                  .set<LayoutContainer>({.direction = LayoutDirection::Row, .padding = {4, 4, 4, 14},
+                                                         .gap = 6, .align = LayoutAlign::Center})
+                                  .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+                                  .set<ScrollContainer>({.vertical = false, .horizontal = true})
+                                  .set<BoxVisual>({})
+                                  .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control})
+                                  .set<Anchor>({"GalleryStrip"});
+  for (int i = 1; i <= 12; ++i) {
+    const std::string name = std::to_string(i);
+    makeButton(strip, name, {.role = i % 2 == 0 ? ThemeColor::Raised : ThemeColor::Surface, .textSize = 18.0F})
+        .set<LayoutItem>({SizeRule::fixed(52), SizeRule::fixed(52)})
+        .set<Tooltip>({.text = "Card " + name + " follows the pointer", .delay = 0.3F, .followPointer = true})
+        .observe<Click>([name](Click&) { report("card %s", name.c_str()); });
+  }
+}
+
+// Two lists of tasks: drag a task onto the other list to move it, onto the trash to delete
+// it; dropped anywhere else it returns.
+void dragAndDropPage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  hint(p, "Drag tasks between the lists, or onto the trash.");
+  const flecs::entity columns = child(p).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8});
+  const auto list = [&](const char* title) {
+    const flecs::entity column = child(columns)
+                                     .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {6, 6, 6, 6},
+                                                            .gap = 4, .align = LayoutAlign::Stretch})
+                                     .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(110)})
+                                     .set<BoxVisual>({})
+                                     // The drop target's highlight while a task is over it.
+                                     .set<Themed>({.box = ThemeColor::Field, .interactive = true, .radius = ThemeRadius::Control})
+                                     .set<DropTarget>({.accepts = "task"});
+    makeLabel(column, title, 13.0F, ThemeColor::TextDim);
+    column.observe<Drop>([title](flecs::entity self, Drop& drop) {
+      if (drop.dragged.parent() == self) {
+        return;  // dropped where it was: it goes back to its place
+      }
+      report("task %s to %s", drop.dragged.get<Button>().label.get<TextVisual>().text.c_str(), title);
+      // Reparenting the dragged entity waits until the events are delivered.
+      afterEvents(self.world(), [self, task = drop.dragged] { task.child_of(self); });
+    });
+    return column;
+  };
+  const flecs::entity todo = list("To do");
+  list("Done");
+  for (const char* task : {"Write docs", "Fix bug", "Review"}) {
+    makeButton(todo, task, {.textSize = 13.0F, .padding = {8, 3, 8, 3}})
+        .set<Draggable>({.dropKind = "task", .returnUnlessDropped = true});
+  }
+  const flecs::entity trash = child(p)
+                                  .set<LayoutContainer>({.padding = {8, 6, 8, 6}, .justify = LayoutJustify::Center})
+                                  .set<BoxVisual>({})
+                                  .set<Themed>({.box = ThemeColor::Danger, .interactive = true, .radius = ThemeRadius::Control})
+                                  .set<DropTarget>({.accepts = "task"});
+  makeLabel(trash, "Trash", 13.0F, ThemeColor::TextOnAccent);
+  trash.observe<Drop>([](flecs::entity self, Drop& drop) {
+    report("task %s deleted", drop.dragged.get<Button>().label.get<TextVisual>().text.c_str());
+    afterEvents(self.world(), [task = drop.dragged] { task.destruct(); });
+  });
+}
+
+// Visuals beyond plain boxes, all from the theme or fixed colors.
+void shapesPage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  const flecs::entity row = child(p).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8,
+                                                           .align = LayoutAlign::Center});
+  const auto shape = [&](float width, float height) {
+    return child(row).set<LayoutItem>({SizeRule::fixed(width), SizeRule::fixed(height)});
+  };
+  // Gradients, across and down.
+  shape(36, 36).set<GradientVisual>({.from = {0.95F, 0.45F, 0.35F, 1}, .to = {0.95F, 0.8F, 0.3F, 1}})
+      .set<Themed>({.radius = ThemeRadius::Control});
+  shape(36, 36).set<GradientVisual>({.from = {0.35F, 0.6F, 1, 1}, .to = {0.55F, 0.3F, 0.9F, 1}, .vertical = true})
+      .set<Themed>({.radius = ThemeRadius::Control});
+  // An outline only, a pill, and a box with a shadow.
+  shape(36, 36).set<BorderVisual>({.width = 2}).set<Themed>({.border = ThemeColor::Accent, .radius = ThemeRadius::Control});
+  shape(48, 22).set<BoxVisual>({}).set<Themed>({.box = ThemeColor::Accent, .radius = ThemeRadius::Round});
+  shape(36, 36).set<BoxVisual>({}).set<ShadowVisual>({.offset = {0, 4}, .blur = 12})
+      .set<Themed>({.box = ThemeColor::Raised, .radius = ThemeRadius::Control});
+  // Rounded clipping: the icon is larger than the card and leaves it at the corners; the
+  // card clips it to its rounded shape (ClipsChildren).
+  const flecs::entity card = child(p)
+                                 .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(64)})
+                                 .set<BoxVisual>({})
+                                 .set<Themed>({.box = ThemeColor::Raised, .radius = ThemeRadius::Window})
+                                 .set<ClipsChildren>({});
+  child(card).add<Floating>().set<Transform2D>({.position = {-24.0F, -30.0F}}).set<ImageVisual>(
+      {.path = "images/icon-128.png", .size = {120, 120}, .pivot = {0, 0}});
+  child(card).add<Floating>().set<Transform2D>({.position = {104.0F, 22.0F}})
+      .set<TextVisual>({.text = "ClipsChildren", .size = 13.0F})
+      .set<Themed>({.text = ThemeColor::TextDim});
+}
+
+// Text alignment, a font by path and a right-to-left label.
+void textPage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  for (const auto& [name, align] : {std::pair{"Start", TextAlign::Start}, std::pair{"Center", TextAlign::Center},
+                                    std::pair{"End", TextAlign::End}}) {
+    const flecs::entity box = child(p)
+                                  .set<LayoutContainer>({.padding = {6, 3, 6, 3}})
+                                  .set<BoxVisual>({})
+                                  .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control});
+    makeLabel(box, name, kTextSize).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()}).ensure<TextVisual>().align = align;
+  }
+  child(p)
+      .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+      .set<TextField>({.size = kTextSize, .placeholder = "a centered field", .align = TextAlign::Center})
+      .observe<TextSubmitted>([](flecs::entity self) { report("centered \"%s\"", self.get<TextField>().text().c_str()); });
+  // The same family from its CFF (cubic) file, by path; and Hebrew from its own font: a
+  // right-to-left line, so Start is the right edge.
+  makeLabel(p, "Inter from its .otf file (fontPath)", kTextSize).ensure<TextVisual>().fontPath = "fonts/Inter-Regular.otf";
+  TextVisual& hebrew = makeLabel(p, "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D", kTextSize)
+                           .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+                           .ensure<TextVisual>();
+  hebrew.fontPath = "fonts/NotoSansHebrew-Regular.ttf";
+}
+
+// A small modal: Escape, OK or a click outside close it.
+void openAbout(flecs::entity root) {
+  const flecs::entity dialog =
+      makeWindow(root, {.position = {500.0F, 280.0F}, .width = SizeRule::fixed(260.0F), .border = true});
+  dialog.set<Modal>({.closeOnEscape = true, .closeOnOutsideClick = true});
+  makeLabel(dialog, "Gallery", 18.0F);
+  hint(dialog, "Features the other windows do not show. Click outside, press Escape or OK to close.");
+  const auto close = [](flecs::entity d) { afterEvents(d.world(), [d] { d.destruct(); }); };
+  makeButton(dialog, "OK", {.role = ThemeColor::Accent}).observe<Click>([dialog, close](Click&) {
+    report("about closed (ok)");
+    close(dialog);
+  });
+  dialog.observe<CloseRequested>([close](flecs::entity self, CloseRequested& request) {
+    report("about closed (%s)", request.reason == CloseReason::Escape ? "escape" : "outside click");
+    close(self);
+  });
+}
+
+}  // namespace
+
+flecs::entity buildGallery(flecs::entity root) {
+  const flecs::entity window = makeWindow(root, {.position = {250.0F, 100.0F}, .width = SizeRule::fixed(380.0F),
+                                                 .gap = 8, .layer = 3, .title = "Gallery"});
+  const flecs::entity tabs =
+      child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text"}, .size = kTextSize,
+                               .vertical = true, .closable = true})
+          // One height for every page, so the window keeps its size when the tab changes.
+          .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(200)});
+  // Closing is the app's decision: here it always agrees (right click to reopen).
+  tabs.observe<TabCloseRequested>([](flecs::entity self, TabCloseRequested& request) {
+    report("gallery closed %s", self.get<Tabs>().labels[static_cast<std::size_t>(request.index)].c_str());
+    closeTab(self, request.index);
+  });
+  tabs.observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
+    report("gallery %s", self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)].c_str());
+  });
+  scrollingPage(tabs);
+  dragAndDropPage(tabs);
+  shapesPage(tabs);
+  textPage(tabs);
+  window.set<ContextMenu>({.items = {{.label = "Reopen closed pages"}, {.separator = true}, {.label = "About…"}},
+                           .size = kTextSize})
+      .observe<MenuChosen>([root](flecs::entity self, MenuChosen& chosen) {
+        if (chosen.index == 0) {
+          // A fresh gallery where this one was.
+          afterEvents(root.world(), [root, self] {
+            const glm::vec2 at = self.get<Transform2D>().position;
+            self.destruct();
+            buildGallery(root).ensure<Transform2D>().position = at;
+          });
+        } else {
+          afterEvents(root.world(), [root] { openAbout(root); });
+        }
+      });
+  return remembered(window);
+}
+
+}  // namespace sandbox

@@ -20,6 +20,19 @@ recipes. The owner asked (2026-12-13) for it to be maintained in every future ta
   the updated `docs/images/*.png` with the guide; `tests/guide_examples_test.cpp` checks that
   the guide shows the examples' current code.
 
+## Sandbox
+
+The sandbox (`sandbox/`: one file per window, see `sandbox/sandbox.hpp`) demonstrates every GUI feature. The owner asked
+(2026-12-16) for it to be kept in sync in every future task:
+
+- A new or changed user-visible feature (component, widget, widget option, event-driven
+  behavior, theme role, input convention) gets a demo in the sandbox in the same commit,
+  one a person can try by hand. Its actions are reported with `report(...)` like the rest
+  (`sandbox: ...` lines), so `tools/web-interaction-test.mjs` can drive them.
+- A removed or renamed feature is removed or renamed in the sandbox too.
+- Keep the sandbox tidy: group demos by topic in windows that fit the default window size,
+  and rather add a page to a tabbed window than crowd the screen.
+
 ## Algorithms and data structures
 
 `docs/ALGORITHMS.md` describes the engine's data structures and algorithms, with the files

@@ -48,7 +48,7 @@ engine/ecs       flecs components and systems: scene, layout, input, focus, text
 engine/text      FontFace (FreeType), Slug font data, UTF-8, text layout (CPU only)
 engine/assets    IImageCache / IFontCache (Fruit services): cached loading, ref-counted handles
 engine/app       Application main loop, depends on interfaces only
-sandbox/         composition root (Fruit injector), opens a window and clears it
+sandbox/         the demo application: composition root and loop (main.cpp), one file per window, sandbox.hpp
 tests/           gmock mocks, Application loop tests, flecs/glm smoke test
 ```
 
@@ -120,6 +120,13 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
    4. ~~*Repeated widget pattern*~~ (done 2026-12-16: `forEachWidget`, popups, menu rows, `onClick`, `setShown`/`setLabel`/`hiddenInTree`, `requestFocus`; see "Widgets, second batch").
    5. *Coverage gaps:* the rounded-corner and shadow GPU tests ran on Metal only; no real browser/mobile GPU test; no Wayland, Windows or ARM build or CI; no IME (blocks CJK input).
    6. *Missing for real UIs:* ~~modal stacking contexts~~ (done 2026-12-16, see "Modal notes"), nested stacking contexts (popups inside a panel), flex-wrap, percentage sizes, a grid layout.
+
+### Sandbox in sync, split by window (2026-12-16, owner request)
+
+- Rule in CLAUDE.md ("Sandbox"): every user-visible feature gets a sandbox demo in the same commit, reported with `report(...)`.
+- `sandbox/main.cpp` (897 lines) split mechanically: `sandbox.hpp` (helpers, sandbox-only components, the build functions), `common.cpp` (report, anchors, child/place/captioned/formRow), `background.cpp` (demo content, ECS card, atlas view), `layout_panel.cpp`, `scroll_list.cpp`, `accent_picker.cpp`, `settings.cpp` (+ reset dialog), `widgets_window.cpp`, `gallery.cpp`; `main.cpp` keeps the composition root, CPU measurement and the loop. Namespace `sandbox`.
+- New "Gallery" window (250, 100), vertical closable tabs of fixed height 200 (the window keeps its size): Scrolling (a horizontal ScrollContainer of focusable cards with `followPointer` tooltips; anchor `GalleryStrip`), Drag & drop (To do / Done lists as `DropTarget{"task"}` with Themed interactive highlight, tasks `Draggable{dropKind, returnUnlessDropped}`, reparented through `afterEvents`; a Trash target deletes), Shapes (two gradients, an outline, a pill, a shadow, a `ClipsChildren` card clipping an oversized icon to its rounded corners), Text (Start/Center/End labels, a centered TextField, Inter from its .otf by `fontPath`, a Hebrew label by `fontPath` right-aligned by Start). Context menu: "Reopen closed pages" (rebuilds the window in place) and "About…" (a modal with `closeOnEscape` + `closeOnOutsideClick`). Reports: `gallery <tab>`, `gallery closed <tab>`, `card N`, `task X to <list>`, `task X deleted`, `centered "..."`, `about closed (ok|escape|outside click)`. Not yet driven by the browser test.
+- Placement (measured window rects; nothing overlaps now): Widgets moved (240, 330) -> (250, 355) and the accent picker (470, 300) -> (510, 355); before, Widgets (246 wide) overlapped the picker by 16 px. The Gallery covers part of the background heading. Checked by screenshots of each Gallery page (window-only capture: `screencapture -l <CGWindowID>`, the id from `CGWindowListCopyWindowInfo` by the title "Engine sandbox"; full-screen captures can catch other apps in front).
 
 ### Widgets, third batch (2026-12-16, owner request: the open widget points of 10.1)
 

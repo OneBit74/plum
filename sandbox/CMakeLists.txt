@@ -7,7 +7,9 @@ else()
   set(ENGINE_SANDBOX_ASSETS_DIR "${PROJECT_SOURCE_DIR}/assets" CACHE PATH "Assets directory used by the sandbox")
 endif()
 
-add_executable(sandbox main.cpp)
+add_executable(sandbox
+  main.cpp common.cpp background.cpp layout_panel.cpp scroll_list.cpp accent_picker.cpp settings.cpp
+  widgets_window.cpp gallery.cpp)
 target_link_libraries(sandbox PRIVATE engine_app engine_assets engine_ecs engine_platform engine_render engine_profile_memory)
 target_compile_definitions(sandbox PRIVATE ENGINE_SANDBOX_ASSETS_DIR="${ENGINE_SANDBOX_ASSETS_DIR}")
 engine_target_defaults(sandbox)
