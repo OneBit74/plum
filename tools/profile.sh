@@ -63,4 +63,10 @@ fi
 pid=$!
 trap 'kill "$pid" 2>/dev/null || true' EXIT
 echo "Started $binary (pid $pid); opening Tracy"
+# Tracy 0.13's GLFW backend scales by the display's content scale although macOS already
+# draws Retina windows at twice the pixels, so its UI comes out twice as large there.
+# TRACY_DPI_SCALE overrides the factor; set it yourself to choose another one.
+if [[ "$(uname)" == Darwin ]]; then
+  export TRACY_DPI_SCALE="${TRACY_DPI_SCALE:-1}"
+fi
 nix develop --command tracy -a 127.0.0.1

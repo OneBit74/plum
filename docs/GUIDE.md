@@ -115,7 +115,9 @@ tools/profile.sh --no-build         # use the last build
 ```
 
 Builds go to `build/profile` (`build/profile-memory`). Closing the profiler stops the
-program. By hand: the dev shell has the profiler GUI and the command-line capture:
+program. On macOS the script sets `TRACY_DPI_SCALE=1`: Tracy 0.13 scales its UI for
+Retina twice over (set the variable yourself for another size; Tracy's settings, the wrench
+icon, also have a UI scale). By hand: the dev shell has the profiler GUI and the command-line capture:
 
 ```sh
 ./build/release/sandbox/sandbox &   # or your program, or ./build/release/bench/ui_bench
