@@ -146,13 +146,8 @@ void setUpContextMenu(flecs::entity menu) {
 
 void updateContextMenu(flecs::entity menu, const IRenderer& renderer) {
   // A hidden owner closes its menu.
-  if (menu.get<ContextMenu>().open) {
-    for (flecs::entity e = menu; e.id() != 0; e = e.parent()) {
-      if (e.has<Hidden>()) {
-        close(menu, false);
-        break;
-      }
-    }
+  if (menu.get<ContextMenu>().open && hiddenInTree(menu)) {
+    close(menu, false);
   }
   const ContextMenu& m = menu.get<ContextMenu>();
   if (m.open && !alive(m.popup)) {

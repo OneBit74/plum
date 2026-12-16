@@ -45,6 +45,8 @@ void styleText(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColo
 void setLabel(flecs::entity label, const std::string& text);
 // Adds or removes Hidden.
 void setShown(flecs::entity e, bool shown);
+// Whether the entity or an ancestor is Hidden (popups of hidden widgets close).
+bool hiddenInTree(flecs::entity e);
 
 // A Click observer that marks the click handled (it does not bubble on to the widget's
 // ancestors) and calls `act(self)`.

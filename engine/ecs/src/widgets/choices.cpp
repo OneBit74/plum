@@ -56,12 +56,11 @@ void setRoles(flecs::entity e, ThemeColor box, std::optional<ThemeColor> border)
 // A click (or Enter/Space) flips the checkbox's or switch's state and emits Toggled.
 template <typename Choice>
 void observeToggle(flecs::entity e, bool Choice::*state) {
-  e.observe<Click>([state](flecs::entity self, Click& click) {
+  onClick(e, [state](flecs::entity self) {
     Choice& choice = self.ensure<Choice>();
     choice.*state = !(choice.*state);
     self.modified<Choice>();
     self.emit<Toggled>({choice.*state});
-    click.handled = true;
   });
 }
 }  // namespace
@@ -166,10 +165,7 @@ void buildRadioRows(flecs::entity group) {
                                   .set<Themed>({.box = ThemeColor::Accent, .radius = ThemeRadius::Round});
     const flecs::entity label = makeLabel(row, g.options[static_cast<std::size_t>(i)], size, ThemeColor::Text);
     row.set<ChoiceParts>({circle, dot, label});
-    row.observe<Click>([](flecs::entity self, Click& click) {
-      selectRadio(self.parent(), self.get<RadioOption>().index);
-      click.handled = true;
-    });
+    onClick(row, [](flecs::entity self) { selectRadio(self.parent(), self.get<RadioOption>().index); });
   }
 }
 }  // namespace

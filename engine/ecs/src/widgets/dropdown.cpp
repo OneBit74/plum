@@ -164,10 +164,7 @@ void setUpDropdown(flecs::entity dropdown) {
   dropdown.modified<Dropdown>();
   setDropdownText(dropdown);
 
-  dropdown.observe<Click>([dropdown](Click& click) {
-    setOpen(dropdown, !dropdown.get<Dropdown>().open);
-    click.handled = true;
-  });
+  onClick(dropdown, [dropdown](flecs::entity) { setOpen(dropdown, !dropdown.get<Dropdown>().open); });
   // Type-to-search: letters typed within a second of each other form a prefix.
   dropdown.observe<TextInput>([dropdown](TextInput& input) {
     Dropdown& state = dropdown.ensure<Dropdown>();
@@ -355,13 +352,8 @@ namespace detail {
 void updateDropdown(flecs::entity dropdown, const IRenderer& renderer) {
   setDropdownText(dropdown);
   // A hidden dropdown closes its list.
-  if (dropdown.get<Dropdown>().open) {
-    for (flecs::entity e = dropdown; e.id() != 0; e = e.parent()) {
-      if (e.has<Hidden>()) {
-        setOpen(dropdown, false);
-        break;
-      }
-    }
+  if (dropdown.get<Dropdown>().open && hiddenInTree(dropdown)) {
+    setOpen(dropdown, false);
   }
   const Dropdown& d = dropdown.get<Dropdown>();
   if (d.open && !alive(d.popup)) {
