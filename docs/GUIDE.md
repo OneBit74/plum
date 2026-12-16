@@ -1448,13 +1448,32 @@ first child is a bar (`TabBar`) with one tab (`Tab{index}`) per label. Its other
 shown. A page is anything laid out: a label, or a container holding the page's content (a
 bare `world.entity().child_of(tabs)` has no `Transform2D` and is not a page). A click selects a tab; Left/Right/Home/End on a focused tab select and focus
 another. Only the selected tab is a Tab stop (the others are `OutOfTabOrder`). Changes
-emit `SelectionChanged`.
+emit `SelectionChanged`. With `vertical`, the entity becomes a row: the bar is a column of
+equally wide tabs left of the pages, and Up/Down move along it too (a horizontal bar
+leaves Up/Down to an outer scroll container).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `labels` | `std::vector<std::string>` | `{}` | One tab each; changes rebuild the bar. |
 | `selected` | `int` | `0` | The shown page; set it to change it from code. |
 | `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
+| `vertical` | `bool` | `false` | The bar as a column left of the pages. Chosen when the tabs are set up. |
+
+<!-- guide-example: tabs-vertical -->
+```cpp
+const flecs::entity window = engine::makeWindow(root, {.title = "Preferences"});
+const flecs::entity tabs = world.entity().child_of(window).set<engine::Tabs>(
+    {.labels = {"General", "Appearance", "Shortcuts"}, .selected = 1, .vertical = true});
+engine::makeLabel(tabs, "General settings");
+const flecs::entity appearance = world.entity().child_of(tabs).set<engine::LayoutContainer>(
+    {.direction = engine::LayoutDirection::Column, .gap = 8});
+world.entity().child_of(appearance).set<engine::ToggleSwitch>({.on = true, .label = "Dark theme"});
+world.entity().child_of(appearance).set<engine::Checkbox>({.label = "Reduce motion"});
+engine::makeLabel(tabs, "Keyboard shortcuts");
+```
+
+<img src="images/tabs-vertical.png" width="338" alt="Vertical tabs">
+<!-- /guide-example -->
 
 #### `NumberField`
 

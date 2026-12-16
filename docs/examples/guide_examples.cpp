@@ -95,6 +95,22 @@ flecs::entity tabsNumbersProgress(flecs::entity root) {
   return window;
 }
 
+flecs::entity verticalTabs(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin tabs-vertical
+  const flecs::entity window = engine::makeWindow(root, {.title = "Preferences"});
+  const flecs::entity tabs = world.entity().child_of(window).set<engine::Tabs>(
+      {.labels = {"General", "Appearance", "Shortcuts"}, .selected = 1, .vertical = true});
+  engine::makeLabel(tabs, "General settings");
+  const flecs::entity appearance = world.entity().child_of(tabs).set<engine::LayoutContainer>(
+      {.direction = engine::LayoutDirection::Column, .gap = 8});
+  world.entity().child_of(appearance).set<engine::ToggleSwitch>({.on = true, .label = "Dark theme"});
+  world.entity().child_of(appearance).set<engine::Checkbox>({.label = "Reduce motion"});
+  engine::makeLabel(tabs, "Keyboard shortcuts");
+  // guide:end
+  return window;
+}
+
 flecs::entity sliderAndDropdown(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin slider-dropdown
@@ -454,6 +470,7 @@ const std::vector<Example>& examples() {
       {.name = "form", .title = "A form with text fields, a checkbox and a button", .build = form},
       {.name = "choices", .title = "Checkboxes, toggle switches and a radio group", .build = choices},
       {.name = "tabs-number-progress", .title = "Tabs, a number field and a progress bar", .build = tabsNumbersProgress},
+      {.name = "tabs-vertical", .title = "Vertical tabs", .build = verticalTabs},
       {.name = "slider-dropdown", .title = "A slider and an open dropdown", .build = sliderAndDropdown},
       {.name = "color-picker", .title = "The color picker", .build = colorPicker},
       {.name = "shapes", .title = "Rounded, outlined, gradient, pill and shadowed boxes", .build = shapes},

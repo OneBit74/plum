@@ -95,9 +95,22 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
       }
       const int count = static_cast<int>(tabs.get<Tabs>().labels.size());
       int target = i;
+      const bool vertical = tabs.get<Tabs>().vertical;
       switch (input.event.key) {
         case Key::Left: target = i - 1; break;
         case Key::Right: target = i + 1; break;
+        case Key::Up:
+          if (!vertical) {
+            return;  // left to an outer scroll container
+          }
+          target = i - 1;
+          break;
+        case Key::Down:
+          if (!vertical) {
+            return;
+          }
+          target = i + 1;
+          break;
         case Key::Home: target = 0; break;
         case Key::End: target = count - 1; break;
         default: return;
@@ -120,13 +133,18 @@ namespace detail {
 
 void setUpTabs(flecs::entity tabs) {
   tabs.add<TabsReady>();
+  const bool vertical = tabs.get<Tabs>().vertical;
   if (!tabs.has<LayoutContainer>()) {
-    tabs.set<LayoutContainer>({.direction = LayoutDirection::Column, .gap = 8, .align = LayoutAlign::Stretch});
+    tabs.set<LayoutContainer>(vertical ? LayoutContainer{.direction = LayoutDirection::Row, .gap = 12, .align = LayoutAlign::Start}
+                                       : LayoutContainer{.direction = LayoutDirection::Column, .gap = 8, .align = LayoutAlign::Stretch});
   }
-  const flecs::entity bar = tabs.world().entity()
-                                .child_of(tabs)
-                                .set<TabBar>({tabs})
-                                .set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 2});
+  // Vertical: a column of tabs as wide as the widest (each stretches to it).
+  const flecs::entity bar =
+      tabs.world().entity()
+          .child_of(tabs)
+          .set<TabBar>({tabs})
+          .set<LayoutContainer>(vertical ? LayoutContainer{.direction = LayoutDirection::Column, .gap = 2, .align = LayoutAlign::Stretch}
+                                         : LayoutContainer{.direction = LayoutDirection::Row, .gap = 2});
   // The bar goes first, before pages added earlier.
   flecs::entity first;
   tabs.children([&](flecs::entity c) {

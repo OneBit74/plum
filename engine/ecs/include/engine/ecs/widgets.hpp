@@ -211,6 +211,9 @@ struct Tabs {
   std::vector<std::string> labels{};
   int selected{0};
   float size{0.0F};  // text size, pixels per em; 0: the theme's textSize
+  /// The bar as a column of tabs left of the pages (the entity becomes a row; Up/Down move
+  /// along it as well as Left/Right). The layout is chosen when the tabs are set up.
+  bool vertical{false};
 };
 /// On the tab bar (the Tabs entity's first child); its tabs carry Tab.
 struct TabBar {

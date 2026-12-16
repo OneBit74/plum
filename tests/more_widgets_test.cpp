@@ -135,6 +135,46 @@ TEST_F(TabsTest, ArrowKeysSelectAndMoveFocusAlongTheBar) {
   EXPECT_EQ(changes, (std::vector<int>{1, 2}));
 }
 
+TEST_F(MoreWidgetsTest, VerticalTabsStackTheirBarLeftOfThePages) {
+  const flecs::entity tabs = world.entity().child_of(window()).set<engine::Tabs>(
+      {.labels = {"General", "Keyboard shortcuts"}, .vertical = true});
+  const flecs::entity page = world.entity().child_of(tabs).set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(40)});
+  world.entity().child_of(tabs).set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(40)});
+  frame();
+  frame();
+  flecs::entity bar;
+  tabs.children([&](flecs::entity c) { bar = c.has<engine::TabBar>() ? c : bar; });
+  std::vector<flecs::entity> tabEntities;
+  bar.children([&](flecs::entity c) {
+    if (c.has<engine::Tab>()) {
+      tabEntities.push_back(c);
+    }
+  });
+  ASSERT_EQ(tabEntities.size(), 2U);
+  // One above the other, equally wide; the page to the right of the bar, at the top.
+  EXPECT_GT(tabEntities[1].get<Transform2D>().position.y, tabEntities[0].get<Transform2D>().position.y);
+  EXPECT_EQ(tabEntities[0].get<Transform2D>().position.x, tabEntities[1].get<Transform2D>().position.x);
+  EXPECT_EQ(tabEntities[0].get<LayoutRect>().size.x, tabEntities[1].get<LayoutRect>().size.x);
+  EXPECT_GE(page.get<Transform2D>().position.x, bar.get<LayoutRect>().size.x);
+  EXPECT_EQ(page.get<Transform2D>().position.y, bar.get<Transform2D>().position.y);
+  // Down moves along the bar.
+  ui.focus().focus(tabEntities[0]);
+  press(Key::Down);
+  frame();
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 1);
+  EXPECT_EQ(ui.focus().focused(), tabEntities[1]);
+  press(Key::Up);
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 0);
+}
+
+TEST_F(TabsTest, UpAndDownAreNotTakenByAHorizontalBar) {
+  ui.focus().focus(tab(0));
+  press(Key::Down);
+  frame();
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 0);
+  EXPECT_EQ(ui.focus().focused(), tab(0));
+}
+
 TEST_F(TabsTest, OnlyTheSelectedTabIsATabStop) {
   EXPECT_FALSE(tab(0).has<engine::OutOfTabOrder>());
   EXPECT_TRUE(tab(1).has<engine::OutOfTabOrder>());
