@@ -348,7 +348,8 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
   makeLabel(header, "Layout panel", 19.0F, light);
   child(header).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)});
   makeButton(header, "", {.role = ThemeColor::Danger, .padding = glm::vec4{0.0F}, .radius = ThemeRadius::Round})
-      .set<LayoutItem>({SizeRule::fixed(22), SizeRule::fixed(22)});
+      .set<LayoutItem>({SizeRule::fixed(22), SizeRule::fixed(22)})
+      .set<Tooltip>({.text = "Hide the panel"});
 
   // Text fields: click or Tab into them; arrows, Ctrl+arrows, Shift to select, Home/End,
   // Ctrl+A/C/X/V, double click selects a word. Long text scrolls and is clipped. Enter
@@ -566,6 +567,7 @@ flecs::entity buildSettings(flecs::entity root) {
   });
   makeButton(window, "Reset\u2026")
       .set<Anchor>({"ResetButton"})
+      .set<Tooltip>({.text = "Puts Sound, Vsync and the detail level back to their defaults, after asking"})
       .observe<Click>([root, sound, vsync, detail](Click&) {
         afterEvents(root.world(), [=] { openResetDialog(root, sound, vsync, detail); });
       });

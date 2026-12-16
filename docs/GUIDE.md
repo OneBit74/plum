@@ -1098,6 +1098,28 @@ it sets the target's `LayoutItem` to fixed sizes along the enabled axes. Gets a
 | `max` | `vec2` | infinity | Largest size. |
 | `size` | `float` | `12` | Side of the square grip. |
 
+#### `Tooltip`
+
+**data** · `ecs/widgets.hpp`
+
+Text in a small popup below the entity once the pointer has rested on it, or on something
+inside it, for `delay` seconds (the innermost `Tooltip` around the hovered entity counts).
+It hides when the pointer leaves and on a press, and comes back only after the pointer
+has left and returned. Hover needs `Interactive` entities, so put it on a button, a row or
+an icon. Text longer than 280 px wraps; the time comes from the animation clock.
+
+```cpp
+engine::makeButton(toolbar, "Save").set<engine::Tooltip>({.text = "Saves the file (Ctrl+S)"});
+```
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `text` | `std::string` | `""` | What it says; changes show while it is open. Empty: no tooltip. |
+| `delay` | `float` | `0.6` | Seconds of rest before it appears. |
+| `size` | `float` | `0` | Text size; `0` = the theme's `smallTextSize`. |
+
+The popup carries `TooltipPopup{owner}`.
+
 #### `Dropdown`
 
 **data** · `ecs/widgets.hpp`

@@ -28,6 +28,7 @@ add_executable(engine_tests
   text_field_test.cpp
   text_layout_test.cpp
   modal_test.cpp
+  tooltip_test.cpp
   ui_test.cpp)
 target_link_libraries(engine_tests PRIVATE engine_app engine_ecs engine_render_batching engine_text engine_assets GTest::gtest_main GTest::gmock)
 engine_target_defaults(engine_tests)

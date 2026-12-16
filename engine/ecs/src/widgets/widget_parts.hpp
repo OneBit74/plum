@@ -121,6 +121,15 @@ void updateDropdown(flecs::entity dropdown, const IRenderer& renderer);
 void setUpColorPicker(flecs::entity picker);
 void updateColorPicker(flecs::entity picker);
 
+// tooltip.cpp: the tooltip shown now (a world singleton).
+struct TooltipState {
+  flecs::entity owner{};
+  flecs::entity popup{};
+  float since{0.0F};  // when the pointer came to the owner
+  bool suppressed{false};
+};
+void updateTooltips(flecs::world& world, const IRenderer& renderer);
+
 // choices.cpp
 void setUpCheckbox(flecs::entity e);
 void updateCheckbox(flecs::entity e);

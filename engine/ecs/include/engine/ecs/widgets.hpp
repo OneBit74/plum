@@ -182,6 +182,24 @@ struct RadioOption {
   int index{};
 };
 
+// --- Tooltip ---
+
+/// Shows `text` in a small popup below the entity once the pointer has rested on it (or on
+/// something inside it: the innermost Tooltip around the hovered entity counts) for
+/// `delay` seconds. Hides when the pointer leaves and on a press (until the pointer leaves
+/// and comes back). Hover needs Interactive entities, so put it on a button, a row or an
+/// icon that is Interactive. Time comes from the animation clock (updateAnimations()).
+struct Tooltip {
+  std::string text{};
+  float delay{0.6F};  // seconds
+  float size{0.0F};   // text size, pixels per em; 0: the theme's smallTextSize
+};
+
+/// On the popup a Tooltip shows (one at a time).
+struct TooltipPopup {
+  flecs::entity owner{};
+};
+
 // --- Building blocks: functions that create configured entities ---
 
 /// A text inside a layout: a child of `parent` with a TextVisual of `size` pixels per em

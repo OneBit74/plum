@@ -1,0 +1,113 @@
+// Tooltip: a small popup below the hovered entity after a delay.
+#include "widget_parts.hpp"
+
+#include <algorithm>
+#include <chrono>
+
+#include "engine/ecs/animation.hpp"
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/focus.hpp"
+#include "engine/ecs/interaction.hpp"
+#include "engine/ecs/layout.hpp"
+#include "engine/ecs/scene.hpp"
+#include "engine/render/affine2d.hpp"
+
+namespace engine {
+
+using namespace detail;
+
+namespace {
+
+constexpr float kMaxWidth = 280.0F;  // longer text wraps
+constexpr float kGap = 4.0F;         // between the entity and the tooltip
+
+float now(const flecs::world& world) {
+  if (const AnimationClock* clock = world.try_get<AnimationClock>(); clock != nullptr && clock->started) {
+    return clock->last.seconds;
+  }
+  return std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+// The entity's rectangle in window pixels: its LayoutRect, else its box.
+std::optional<ClipRect> screenBounds(flecs::entity e) {
+  const WorldTransform2D* world = e.try_get<WorldTransform2D>();
+  if (world == nullptr) {
+    return std::nullopt;
+  }
+  if (const LayoutRect* rect = e.try_get<LayoutRect>()) {
+    return transformedBounds(world->matrix, glm::vec2{0.0F}, rect->size);
+  }
+  if (const BoxVisual* box = e.try_get<BoxVisual>()) {
+    const glm::vec2 lo = localCenter(*box) - (box->size * 0.5F);
+    return transformedBounds(world->matrix, lo, lo + box->size);
+  }
+  return std::nullopt;
+}
+
+flecs::entity tooltipOwner(flecs::entity hovered) {
+  for (flecs::entity e = hovered; alive(e); e = e.parent()) {
+    if (e.has<Tooltip>()) {
+      return e;
+    }
+  }
+  return {};
+}
+
+}  // namespace
+
+namespace detail {
+
+void updateTooltips(flecs::world& world, const IRenderer& renderer) {
+  TooltipState& state = world.ensure<TooltipState>();
+  flecs::entity hovered;
+  world.query_builder().with<Hovered>().build().each([&](flecs::entity e) { hovered = e; });  // a tag: no data
+  const flecs::entity owner = tooltipOwner(hovered);
+  const float time = now(world);
+  if (owner != state.owner) {
+    if (alive(state.popup)) {
+      state.popup.destruct();
+    }
+    state = {.owner = owner, .since = time};
+  }
+  if (!alive(owner)) {
+    return;
+  }
+  if (owner.has<Pressed>() || hovered.has<Pressed>()) {
+    state.suppressed = true;  // a press hides it until the pointer leaves and comes back
+  }
+  if (state.suppressed) {
+    if (alive(state.popup)) {
+      state.popup.destruct();
+      state.popup = flecs::entity{};
+    }
+    return;
+  }
+  const Tooltip tip = owner.get<Tooltip>();
+  if (!alive(state.popup)) {
+    if (time - state.since < tip.delay || tip.text.empty()) {
+      return;
+    }
+    const float size = tip.size > 0.0F ? tip.size : themeOf(world).smallTextSize;
+    state.popup = makePopup(owner, std::nullopt).set<TooltipPopup>({owner}).remove<KeepsFocus>();
+    state.popup.ensure<LayoutContainer>().padding = {8, 4, 8, 5};
+    state.popup.ensure<LayoutItem>().maxSize.x = kMaxWidth;
+    styleCorners(state.popup, ThemeRadius::Control);
+    const flecs::entity label = world.entity().child_of(state.popup)
+        .set<TextVisual>({.text = tip.text, .size = size, .wrap = true});
+    styleText(label, std::nullopt, ThemeColor::Text);
+  }
+  // Follow the text (it may change while shown) and the owner.
+  state.popup.children([&](flecs::entity label) {
+    if (label.has<TextVisual>()) {
+      setLabel(label, tip.text);
+    }
+  });
+  updateLayout(state.popup, glm::vec2{0.0F}, renderer);
+  if (const std::optional<ClipRect> bounds = screenBounds(owner)) {
+    placePopup(state.popup, {bounds->min.x, bounds->max.y + kGap}, {bounds->min.x, bounds->min.y - kGap}, renderer);
+  }
+}
+
+}  // namespace detail
+
+}  // namespace engine

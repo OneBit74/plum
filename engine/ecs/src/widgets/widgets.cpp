@@ -45,6 +45,12 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<ColorPicker>().add(flecs::With, world.component<Transform2D>());
   world.component<ColorChanged>();
   world.component<ColorPickerReady>();
+  world.component<Tooltip>();
+  world.component<TooltipPopup>();
+  world.component<TooltipState>();
+  if (!world.has<TooltipState>()) {
+    world.set<TooltipState>({});
+  }
 }
 
 namespace {
@@ -133,6 +139,7 @@ void updateWidgets(flecs::world& world, const IRenderer& renderer) {
   forEachWidget<Checkbox, CheckboxReady>(world, setUpCheckbox, updateCheckbox);
   forEachWidget<ToggleSwitch, ToggleReady>(world, setUpToggle, updateToggle);
   forEachWidget<RadioGroup, RadioReady>(world, setUpRadioGroup, updateRadioGroup);
+  updateTooltips(world, renderer);
   keepWindowsInView(world, renderer.viewportSize());
   // Placement from this frame's layout.
   world.each([](flecs::entity e, const ResizeHandle& resize) { placeHandle(e, resize); });
