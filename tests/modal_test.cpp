@@ -7,7 +7,9 @@
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/modal.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "engine/ecs/animation.hpp"
 #include "engine/ecs/ui.hpp"
+#include "engine/ecs/widgets.hpp"
 #include "mocks.hpp"
 
 namespace {
@@ -188,6 +190,78 @@ TEST_F(ModalTest, TheWheelDoesNotScrollBehindIt) {
   frame();
   frame({.position = inside, .wheel = {0, -1}});
   EXPECT_GT(list.get<engine::ScrollContainer>().offset.y, 0.0F);
+}
+
+}  // namespace
+
+namespace {
+
+// Opening a dialog with buttons from a Click and closing it from its own button: both need
+// afterEvents() (flecs cannot create Click observers or delete the clicked button's window
+// while it delivers the Click). Many Click observers exist, as in a real app, so the
+// observer list would have to grow.
+TEST(AfterEventsTest, ADialogOpensFromAClickAndClosesFromItsOwnButton) {
+  flecs::world world;
+  engine::UiSystem ui{world};
+  NiceMock<engine::testing_support::MockRenderer> renderer;
+  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
+  const flecs::entity root = world.entity().set<Transform2D>({});
+  for (int i = 0; i < 200; ++i) {
+    world.entity().child_of(root).observe<engine::Click>([](engine::Click&) {});
+  }
+  const flecs::entity opener = world.entity().child_of(root)
+                                   .set<Transform2D>({.position = {100, 100}})
+                                   .set<BoxVisual>({.size = {100, 40}})
+                                   .add<engine::Interactive>();
+  flecs::entity dialog;
+  flecs::entity ok;
+  opener.observe<engine::Click>([&, root](engine::Click&) {
+    engine::afterEvents(root.world(), [&, root] {
+      dialog = world.entity().child_of(root)
+                   .set<Transform2D>({.position = {400, 300}})
+                   .set<BoxVisual>({.size = {200, 100}})
+                   .set<Modal>({});
+      ok = world.entity().child_of(dialog)
+               .set<Transform2D>({})
+               .set<BoxVisual>({.size = {80, 30}})
+               .add<engine::Interactive>();
+      for (int i = 0; i < 100; ++i) {  // grows the Click observer list
+        world.entity().child_of(dialog).observe<engine::Click>([](engine::Click&) {});
+      }
+      ok.observe<engine::Click>([&](engine::Click&) {
+        engine::afterEvents(dialog.world(), [&] { dialog.destruct(); });
+      });
+    });
+  });
+  const auto click = [&](glm::vec2 at) {
+    ui.update(root, {.pointer = {.position = at, .primaryDown = true, .inside = true}}, renderer);
+    ui.update(root, {.pointer = {.position = at, .inside = true}}, renderer);
+  };
+  click({100, 100});
+  ASSERT_TRUE(dialog.is_valid());  // opened at the end of the update that delivered the click
+  EXPECT_EQ(engine::activeModal(root), dialog);
+  ui.update(root, {}, renderer);
+  click({400, 300});
+  EXPECT_FALSE(dialog.is_alive());
+  EXPECT_FALSE(engine::activeModal(root).is_valid());
+}
+
+TEST(AfterEventsTest, RunsQueuedActionsInOrderAtTheEndOfTheUpdate) {
+  flecs::world world;
+  engine::UiSystem ui{world};
+  NiceMock<engine::testing_support::MockRenderer> renderer;
+  const flecs::entity root = world.entity().set<Transform2D>({});
+  std::vector<int> ran;
+  engine::afterEvents(world, [&] {
+    ran.push_back(1);
+    engine::afterEvents(world, [&] { ran.push_back(3); });  // queued by an action: same call
+  });
+  engine::afterEvents(world, [&] { ran.push_back(2); });
+  EXPECT_TRUE(ran.empty());
+  ui.update(root, {}, renderer);
+  EXPECT_EQ(ran, (std::vector<int>{1, 2, 3}));
+  ui.update(root, {}, renderer);
+  EXPECT_EQ(ran.size(), 3U);  // each action once
 }
 
 }  // namespace

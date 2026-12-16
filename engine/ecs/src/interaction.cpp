@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "engine/core/profiling.hpp"
+#include "engine/ecs/after_events.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/theme.hpp"
 #include "engine/ecs/layout.hpp"
@@ -172,6 +173,10 @@ void registerInteractionComponents(flecs::world& world) {
   world.component<TracksPointer>();
   world.component<PointerHeld>();
   registerModalComponents(world);
+  world.component<AfterEventsQueue>();
+  if (!world.has<AfterEventsQueue>()) {
+    world.set<AfterEventsQueue>({});
+  }
 }
 
 flecs::entity pickDropTarget(flecs::entity root, glm::vec2 point, std::string_view kind,

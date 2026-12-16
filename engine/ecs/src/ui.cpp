@@ -1,6 +1,7 @@
 #include "engine/ecs/ui.hpp"
 
 #include "engine/core/profiling.hpp"
+#include "engine/ecs/after_events.hpp"
 #include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/modal.hpp"
@@ -78,6 +79,7 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   pointer_.update(root, input.pointer);
   focus_.update(root, input.events, &pointer_);
   updateTextFields(world, pointer_, input.pointer, input.seconds, renderer);
+  runAfterEvents(world);  // what handlers queued with afterEvents()
 }
 
 void UiSystem::draw(flecs::entity root, IRenderer& renderer) {

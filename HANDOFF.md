@@ -24,7 +24,7 @@ A cross-platform **2D engine**. Primary rendering needs: text, boxes, custom sha
 | Tests | gtest / gmock |
 | Text rendering | **Slug algorithm** (GPU Bezier-curve text), not an MSDF atlas |
 
-Fruit, flecs and bgfx are **not in nixpkgs**. `nix/fruit.nix`, `nix/flecs.nix` and `nix/bgfx.nix` build them from pinned flake inputs with the same GCC 16 stdenv as the engine. bgfx.cmake FetchContents bx/bimg/bgfx, which the nix sandbox forbids, so those three are separate flake inputs pinned to the commits the locked bgfx.cmake declares; bump all four together. The bgfx package is a release build and installs a CMake package (`bgfx::bgfx`, `bgfx::shaderc`, `bgfxToolUtils.cmake`).
+Before bumping flecs, see "Event handlers and flecs" (re-check the observer limitations). Fruit, flecs and bgfx are **not in nixpkgs**. `nix/fruit.nix`, `nix/flecs.nix` and `nix/bgfx.nix` build them from pinned flake inputs with the same GCC 16 stdenv as the engine. bgfx.cmake FetchContents bx/bimg/bgfx, which the nix sandbox forbids, so those three are separate flake inputs pinned to the commits the locked bgfx.cmake declares; bump all four together. The bgfx package is a release build and installs a CMake package (`bgfx::bgfx`, `bgfx::shaderc`, `bgfxToolUtils.cmake`).
 
 ## Current state: builds and tests pass (Step 1 done, 2026-12-12)
 
@@ -120,6 +120,12 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
    4. *Repeated widget pattern:* partly done 2026-12-16: `detail::forEachWidget<Widget, Ready>(world, setUp, update)` replaces the per-type collect/set-up/update loops in `updateWidgets`. Still repeated inside the widgets: lazy parts, Click observers with `handled`, role styling; revisit while adding the next widgets (10.1).
    5. *Coverage gaps:* the rounded-corner and shadow GPU tests ran on Metal only; no real browser/mobile GPU test; no Wayland, Windows or ARM build or CI; no IME (blocks CJK input).
    6. *Missing for real UIs:* ~~modal stacking contexts~~ (done 2026-12-16, see "Modal notes"), nested stacking contexts (popups inside a panel), flex-wrap, percentage sizes, a grid layout.
+
+### Event handlers and flecs (2026-12-16)
+
+- Found with the sandbox's modal (segfault on Reset, reported by the owner): flecs 4.2 cannot (1) create an observer for an event while that event is delivered (its debug build asserts "cannot create observer from observer"; our release build crashes once the observer map grows) or (2) delete an ancestor of the entity an event is delivered on (deleting the parent frees the child's (ChildOf) table, which `flecs_emit` keeps using for the `self_up` observers). Deleting the entity itself, adding tags, setting components and anything through the callback's stage-bound `self` are fine. flecs 4.2 has no world-level defer (only stages; `ecs_readonly_begin` makes world-pointer operations assert).
+- Owner's decision: a deferred-action helper for now: `afterEvents(world, fn)` / `runAfterEvents(world)` (`ecs/after_events.hpp`, queue in the `AfterEventsQueue` singleton set by `registerInteractionComponents`), run at the end of `UiSystem::update`. Sandbox reset dialog and the modal recipe open/close through it. Tests: `AfterEventsTest` (dialog opened from a click and closed from its own button with 300 Click observers around; order and chained actions), `RecipeTest.AModalDialogClosesFromItsOwnButtons`. Considered and not taken: engine-owned UI events (`engine::on<E>`, ~130 call sites) and patching flecs (observer snapshot by id, `flecs_table_keep` in `flecs_emit`, keeping event id records alive).
+- **To do on every flecs upgrade (owner request):** check whether both cases still crash (a Click observer that creates 100 Click observers with 200 existing; a child's observer that destructs its parent); if fixed upstream, `afterEvents` becomes optional and the guide's pitfall can go.
 
 ### Modal notes (2026-12-16, owner's design)
 

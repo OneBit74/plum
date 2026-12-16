@@ -519,6 +519,8 @@ void logAnchorsWhenLaidOut(flecs::entity dialog) {
 }
 
 // A modal confirmation: nothing behind it takes input until Cancel, Reset or Escape.
+// Opened and closed through afterEvents(): it creates buttons with Click handlers, and its
+// buttons delete their own window, neither of which flecs allows while it delivers a Click.
 void openResetDialog(flecs::entity root, flecs::entity sound, flecs::entity vsync, flecs::entity detail) {
   const flecs::entity dialog =
       makeWindow(root, {.position = {480.0F, 250.0F}, .width = SizeRule::fixed(300.0F), .border = true});
@@ -531,7 +533,7 @@ void openResetDialog(flecs::entity root, flecs::entity sound, flecs::entity vsyn
       {.direction = LayoutDirection::Row, .gap = 8, .justify = LayoutJustify::End});
   makeButton(buttons, "Cancel").set<Anchor>({"ResetCancel"}).observe<Click>([dialog](Click&) {
     report("reset cancelled");
-    dialog.destruct();
+    afterEvents(dialog.world(), [dialog] { dialog.destruct(); });
   });
   makeButton(buttons, "Reset", {.role = ThemeColor::Danger})
       .set<Anchor>({"ResetConfirm"})
@@ -540,11 +542,11 @@ void openResetDialog(flecs::entity root, flecs::entity sound, flecs::entity vsyn
         sound.ensure<Checkbox>().checked = true;
         vsync.ensure<ToggleSwitch>().on = false;
         detail.ensure<RadioGroup>().selected = 1;
-        dialog.destruct();
+        afterEvents(dialog.world(), [dialog] { dialog.destruct(); });
       });
-  dialog.observe<CloseRequested>([](flecs::entity self, CloseRequested&) {
+  dialog.observe<CloseRequested>([dialog](CloseRequested&) {
     report("reset cancelled (escape)");
-    self.destruct();
+    afterEvents(dialog.world(), [dialog] { dialog.destruct(); });
   });
   logAnchorsWhenLaidOut(dialog);
 }
@@ -564,7 +566,9 @@ flecs::entity buildSettings(flecs::entity root) {
   });
   makeButton(window, "Reset\u2026")
       .set<Anchor>({"ResetButton"})
-      .observe<Click>([root, sound, vsync, detail](Click&) { openResetDialog(root, sound, vsync, detail); });
+      .observe<Click>([root, sound, vsync, detail](Click&) {
+        afterEvents(root.world(), [=] { openResetDialog(root, sound, vsync, detail); });
+      });
   return remembered(window);
 }
 

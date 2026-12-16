@@ -5,6 +5,7 @@
 
 #include <flecs.h>
 
+#include "engine/ecs/after_events.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
@@ -38,7 +39,7 @@ struct UiInput {
 ///
 /// update() runs: animations, scrolling (wheel, keys, scrollbar drags), layout of every
 /// layout root under `root`, widgets, world transforms, pointer interaction, focus and
-/// keyboard, text fields. A layout root is a LayoutContainer whose parent is not one (or
+/// keyboard, text fields, then the actions event handlers queued with afterEvents(). A layout root is a LayoutContainer whose parent is not one (or
 /// that is Floating): each window, popup and free-standing panel is laid out without being
 /// named. Each root is sized like updateLayout() does with the renderer's viewport as the
 /// available space: by its LayoutItem (fit = its content, grow = the viewport), or the

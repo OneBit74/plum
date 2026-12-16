@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "engine/ecs/after_events.hpp"
 #include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
@@ -405,17 +406,19 @@ flecs::entity recipeModal(flecs::entity root) {
   const flecs::entity buttons = world.entity().child_of(dialog).set<engine::LayoutContainer>(
       {.direction = engine::LayoutDirection::Row, .gap = 8, .justify = engine::LayoutJustify::End});
   // The close action is the application's: both buttons and Escape remove the dialog.
+  // After the events: deleting the window of the button being clicked must wait until the
+  // click has been delivered (see afterEvents).
   const auto close = [status](flecs::entity window, const char* outcome) {
     status.ensure<engine::TextVisual>().text = outcome;
-    window.destruct();
+    engine::afterEvents(window.world(), [window] { window.destruct(); });
   };
   engine::makeButton(buttons, "Keep editing").observe<engine::Click>([dialog, close](engine::Click&) {
     close(dialog, "Still editing");
   });
   engine::makeButton(buttons, "Discard", {.role = engine::ThemeColor::Danger})
       .observe<engine::Click>([dialog, close](engine::Click&) { close(dialog, "Discarded"); });
-  dialog.observe<engine::CloseRequested>([close](flecs::entity self, engine::CloseRequested&) {
-    close(self, "Still editing");
+  dialog.observe<engine::CloseRequested>([dialog, close](engine::CloseRequested&) {
+    close(dialog, "Still editing");
   });
   // guide:end
   return note;

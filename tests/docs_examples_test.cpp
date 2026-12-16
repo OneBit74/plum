@@ -316,4 +316,16 @@ TEST_F(RecipeTest, AModalDialogBlocksWhatIsBehindItUntilClosed) {
   EXPECT_TRUE(field.has<engine::Focused>());
 }
 
+TEST_F(RecipeTest, AModalDialogClosesFromItsOwnButtons) {
+  build("recipe-modal");
+  const flecs::entity status = first([](flecs::entity e) {
+    return e.has<engine::TextVisual>() && text(e) == "Unsaved changes";
+  });
+  const flecs::entity dialog = first([](flecs::entity e) { return e.has<engine::Modal>(); });
+  const flecs::entity discard = all(dialog, [](flecs::entity e) { return e.has<engine::Button>(); }).back();
+  click(center(discard));
+  EXPECT_FALSE(dialog.is_alive());
+  EXPECT_EQ(text(status), "Discarded");
+}
+
 }  // namespace

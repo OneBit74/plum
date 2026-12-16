@@ -223,6 +223,7 @@ engine::updateWorldTransforms(root);                      // 3. local -> world m
 pointer.update(root, pointerState);                       // 4. Hovered/Pressed, Click, drags
 focus.update(root, events, &pointer);                     // 5. focus, KeyInput/TextInput
 engine::updateTextFields(world, pointer, pointerState, seconds, renderer);  // 6.
+engine::runAfterEvents(world);                            // 7. actions handlers queued
 ```
 
 and `draw` is `engine::submitDrawables(root, renderer)`. Why this order: animations change
@@ -345,8 +346,9 @@ opened from inside, keep working. `updateModals(world)` (part of `UiSystem::upda
 every shown modal onto the highest layer any `DrawOrder` uses, so it is in front whatever
 layer it was built on. The modal in front wins when several are open.
 
-Closing is the application's job: destruct the modal or add `Hidden`, from its own buttons
-or from a `CloseRequested` observer. By default Escape and outside presses close nothing.
+Closing is the application's job: destruct the modal (through `afterEvents`, see
+[Pitfalls](#pitfalls)) or add `Hidden`, from its own buttons or from a `CloseRequested`
+observer. By default Escape and outside presses close nothing.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -1590,17 +1592,19 @@ engine::makeLabel(dialog, "Your edits to this note will be lost.", 0.0F, engine:
 const flecs::entity buttons = world.entity().child_of(dialog).set<engine::LayoutContainer>(
     {.direction = engine::LayoutDirection::Row, .gap = 8, .justify = engine::LayoutJustify::End});
 // The close action is the application's: both buttons and Escape remove the dialog.
+// After the events: deleting the window of the button being clicked must wait until the
+// click has been delivered (see afterEvents).
 const auto close = [status](flecs::entity window, const char* outcome) {
   status.ensure<engine::TextVisual>().text = outcome;
-  window.destruct();
+  engine::afterEvents(window.world(), [window] { window.destruct(); });
 };
 engine::makeButton(buttons, "Keep editing").observe<engine::Click>([dialog, close](engine::Click&) {
   close(dialog, "Still editing");
 });
 engine::makeButton(buttons, "Discard", {.role = engine::ThemeColor::Danger})
     .observe<engine::Click>([dialog, close](engine::Click&) { close(dialog, "Discarded"); });
-dialog.observe<engine::CloseRequested>([close](flecs::entity self, engine::CloseRequested&) {
-  close(self, "Still editing");
+dialog.observe<engine::CloseRequested>([dialog, close](engine::CloseRequested&) {
+  close(dialog, "Still editing");
 });
 ```
 
@@ -1681,6 +1685,16 @@ Paths are relative to `AssetConfig::root`.
 
 ## Pitfalls
 
+- **Opening or closing windows from event handlers: use `afterEvents`.** flecs (4.2)
+  delivers an event while it walks its lists of observers and the storage of the entity
+  the event is on. Inside a handler, do not create observers for the same event (building
+  a dialog with buttons from a button's `Click`) and do not delete an ancestor of the
+  entity the event is on (closing a window from its own button): both crash. Queue such
+  work with `engine::afterEvents(world, [=] { ... })` (`ecs/after_events.hpp`);
+  `UiSystem::update` runs the queue at its end, outside every handler (by hand:
+  `runAfterEvents(world)`). Setting components, adding tags such as `Hidden`, and changes
+  through the handler's own `self` parameter are safe without it. See the recipe
+  [A modal dialog](#a-modal-dialog).
 - **Register before use.** Call the `register*Components` functions before creating
   entities with those components; `registerTextFieldComponents` must come before any
   `TextField` is added.
