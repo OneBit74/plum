@@ -1,7 +1,7 @@
 // Measures a realistic application screen: per-phase CPU time of the frame loop, draw calls,
 // quads and shaped-run cache hits. Needs a GPU (the window stays hidden), like guide_images:
 //
-//   ./build/release/bench/ui_bench [rows] [frames] [static]
+//   ./build/release/bench/ui_bench [rows] [frames] [static] [ui]
 //
 // The screen: a sidebar of navigation buttons, a toolbar (title, dropdown, search field,
 // buttons), a scrolling list of `rows` rows (default 200; each a box with a name, a detail
@@ -18,6 +18,7 @@
 #include <cstdlib>
 #include <exception>
 #include <numeric>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -36,6 +37,7 @@
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/ecs/theme.hpp"
+#include "engine/ecs/ui.hpp"
 #include "engine/ecs/widgets.hpp"
 #include "engine/platform/window_component.hpp"
 #include "engine/render/renderer_component.hpp"
@@ -167,8 +169,8 @@ Screen buildScreen(flecs::entity root, int rows) {
   return screen;
 }
 
-enum Phase { kAnimations, kScroll, kLayout, kWidgets, kTransforms, kPointer, kFocus, kTextFields, kSubmit, kEndFrame, kPhases };
-constexpr const char* kPhaseNames[kPhases] = {"animations", "scroll",    "layout", "widgets",    "world transforms",
+enum Phase { kUi, kAnimations, kScroll, kDetect, kLayout, kWidgets, kTransforms, kPointer, kFocus, kTextFields, kSubmit, kEndFrame, kPhases };
+constexpr const char* kPhaseNames[kPhases] = {"UiSystem::update", "animations", "scroll", "layout changes", "layout", "widgets",    "world transforms",
                                               "pointer",    "focus",     "text fields", "submit (draw list)", "endFrame (vsync)"};
 
 double percentile(std::vector<double> values, double p) {
@@ -183,23 +185,33 @@ int main(int argc, char** argv) {
   try {
     const int rows = argc > 1 ? std::max(1, std::atoi(argv[1])) : 200;
     const int frames = argc > 2 ? std::max(10, std::atoi(argv[2])) : 600;
-    const bool still = argc > 3 && std::string_view{argv[3]} == "static";
+    bool still = false;
+    bool viaUi = false;  // "ui": UiSystem::update instead of the steps one by one
+    for (int i = 3; i < argc; ++i) {
+      still = still || std::string_view{argv[i]} == "static";
+      viaUi = viaUi || std::string_view{argv[i]} == "ui";
+    }
     fruit::Injector<IRenderer, IWindow, IImageCache, IFontCache> injector(getComponent);
     IWindow& window = *injector.get<IWindow*>();
     IRenderer& renderer = *injector.get<IRenderer*>();
     IFontCache& fonts = *injector.get<IFontCache*>();
 
     flecs::world world;
-    registerSceneComponents(world);
+    std::optional<UiSystem> ui;
+    if (viaUi) {
+      ui.emplace(world);  // registers everything itself
+    } else {
+      registerSceneComponents(world);
+      registerInteractionComponents(world);
+      registerLayoutComponents(world);
+      registerFocusComponents(world);
+      registerTextFieldComponents(world, nullptr);
+      registerScrollComponents(world);
+      registerWidgetComponents(world);
+      registerAnimationComponents(world);
+    }
     registerImageAssets(world, *injector.get<IImageCache*>());
     registerFontAssets(world, fonts, "fonts/Inter-Regular.ttf");
-    registerInteractionComponents(world);
-    registerLayoutComponents(world);
-    registerFocusComponents(world);
-    registerTextFieldComponents(world, nullptr);
-    registerScrollComponents(world);
-    registerWidgetComponents(world);
-    registerAnimationComponents(world);
     const FontHandle font = fonts.load("fonts/Inter-Regular.ttf");
 
     const flecs::entity root = world.entity().set<Transform2D>({});
@@ -240,11 +252,20 @@ int main(int argc, char** argv) {
         phase[p] = std::chrono::duration<double, std::milli>(now - mark).count();
         mark = now;
       };
+      if (ui) {
+        ui->update(root, {.pointer = pointer, .events = window.inputEvents(), .seconds = seconds}, renderer);
+        lap(kUi);
+        ui->draw(root, renderer);
+        lap(kSubmit);
+        renderer.endFrame();
+        lap(kEndFrame);
+      } else {
       updateAnimations(world, seconds);
       lap(kAnimations);
       scrolling.update(root, pointer, focus.focused(), window.inputEvents(), seconds);
       lap(kScroll);
-      detectLayoutChanges(world);
+      detectLayoutChanges(world);  // UiSystem::update runs it three times per frame
+      lap(kDetect);
       updateLayoutIfChanged(screen.layoutRoot, glm::vec2{0.0F}, renderer);
       lap(kLayout);
       updateWidgets(world, renderer);
@@ -261,6 +282,7 @@ int main(int argc, char** argv) {
       lap(kSubmit);
       renderer.endFrame();
       lap(kEndFrame);
+      }
 
       if (frame >= kWarmupFrames) {
         double cpu = 0.0;

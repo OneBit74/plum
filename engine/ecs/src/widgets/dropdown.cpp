@@ -87,6 +87,7 @@ void setDropdownText(flecs::entity dropdown) {
   if (d.label.get<TextVisual>().text != text) {
     d.label.ensure<TextVisual>().text = text;
     d.label.modified<TextVisual>();
+    markLayoutDirty(d.label);
   }
 }
 

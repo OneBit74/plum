@@ -73,13 +73,17 @@ class UiSystem {
   [[nodiscard]] ScrollInteraction& scrolling() { return scrolling_; }
 
  private:
-  // Lays out the roots whose inputs changed; returns how many.
-  int layOutChangedRoots(flecs::entity root, IRenderer& renderer);
-  // Layout, then widgets, repeated while the widgets change layout inputs (new parts);
-  // then world transforms. Without `always` it does nothing when no layout input changed.
+  // Lays out the roots that are marked dirty or new, after comparing every laid-out
+  // entity's layout inputs with its components when `detect` (detectLayoutChanges: the
+  // costly part). Returns how many roots it laid out.
+  int layOutChangedRoots(flecs::entity root, IRenderer& renderer, bool detect);
+  // Layout, then widgets, repeated while the widgets change layout inputs (new parts and
+  // labels mark their root, so the repeats need no detection); then world transforms.
+  // Without `always` it does nothing when no layout input changed.
   void layOutAndPlaceWidgets(flecs::entity root, IRenderer& renderer, bool always);
 
   flecs::query<const LayoutContainer> containers_;
+  bool primaryWasDown_{false};  // for telling whether this frame's input can have run handlers
   ContextClicks contextClicks_;
   PointerInteraction pointer_;
   FocusManager focus_;

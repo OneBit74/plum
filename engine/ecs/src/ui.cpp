@@ -78,12 +78,17 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   pointer_.update(root, pointer);
   focus_.update(root, input.events, &pointer_);
   updateTextFields(world, pointer_, pointer, input.seconds, renderer);
+  const bool queued = !world.get<AfterEventsQueue>().actions.empty();
   runAfterEvents(world);  // what handlers queued with afterEvents()
   // Handlers may have changed what layout reads (a tab shows another page, a click
   // changes a label, a tab is closed): lay out and place widgets again now, or this frame
   // would draw the old layout (a page never shown before: all its content at its origin)
-  // for one frame.
-  {
+  // for one frame. Only input runs such handlers: frames with pointer motion alone, or
+  // only animations, skip the check.
+  const bool buttons = !pointer.buttonEvents.empty() || pointer.primaryDown || primaryWasDown_ ||
+                       !pointer.secondaryPresses.empty();
+  primaryWasDown_ = pointer.primaryDown;
+  if (queued || buttons || !input.events.empty() || pointer.wheel != glm::vec2{0.0F}) {
     ENGINE_ZONE_SCOPED_N("Layout after events");
     layOutAndPlaceWidgets(root, renderer, false);
   }
@@ -92,7 +97,7 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
 
 void UiSystem::layOutAndPlaceWidgets(flecs::entity root, IRenderer& renderer, bool always) {
   flecs::world world = root.world();
-  int laidOut = layOutChangedRoots(root, renderer);
+  int laidOut = layOutChangedRoots(root, renderer, true);
   ENGINE_PLOT("Layout roots laid out", static_cast<std::int64_t>(laidOut));
   if (laidOut == 0 && !always) {
     return;  // nothing changed: widgets and transforms are current
@@ -102,18 +107,20 @@ void UiSystem::layOutAndPlaceWidgets(flecs::entity root, IRenderer& renderer, bo
   constexpr int kMaxRounds = 4;
   for (int round = 0; round < kMaxRounds; ++round) {
     updateWidgets(world, renderer);
-    if (layOutChangedRoots(root, renderer) == 0) {
+    if (layOutChangedRoots(root, renderer, false) == 0) {
       break;
     }
   }
   updateWorldTransforms(root);
 }
 
-int UiSystem::layOutChangedRoots(flecs::entity root, IRenderer& renderer) {
+int UiSystem::layOutChangedRoots(flecs::entity root, IRenderer& renderer, bool detect) {
   ENGINE_ZONE_SCOPED_N("Layout roots");
   flecs::world world = root.world();
   const glm::vec2 viewport = renderer.viewportSize();
-  detectLayoutChanges(world);
+  if (detect) {
+    detectLayoutChanges(world);
+  }
   const std::vector<flecs::entity> roots = collectRoots(containers_, root);
   int laidOut = 0;
   for (const flecs::entity layoutRoot : roots) {

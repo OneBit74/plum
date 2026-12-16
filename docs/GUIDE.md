@@ -344,8 +344,9 @@ pointer.update(root, pointerState);                       // 4. Hovered/Pressed,
 focus.update(root, events, &pointer);                     // 5. focus, KeyInput/TextInput
 engine::updateTextFields(world, pointer, pointerState, seconds, renderer);  // 6.
 engine::runAfterEvents(world);                            // 7. actions handlers queued
-// 8. if handlers changed what layout reads: step 2 again (layout, widgets, layout...
-//    until stable) and updateWorldTransforms, so draw() shows it in this frame
+// 8. after frames with input (keys, text, buttons, the wheel, a held button, queued
+//    actions) and if handlers changed what layout reads: step 2 again (layout,
+//    widgets, layout... until stable) and updateWorldTransforms, so draw() shows it
 ```
 
 and `draw` is `engine::submitDrawables(root, renderer)`. Why this order: animations change

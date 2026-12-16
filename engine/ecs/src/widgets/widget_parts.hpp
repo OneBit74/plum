@@ -42,7 +42,10 @@ void styleCorners(flecs::entity e, ThemeRadius role);
 // A part's text color: explicit, or a theme role.
 void styleText(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColor role);
 
-// Sets the text of a label part when it differs (no change notification otherwise).
+// Sets the text of a label part when it differs (no change notification otherwise), and
+// marks its layout root dirty. Widget updates that change another layout input in place
+// must call markLayoutDirty() too: UiSystem repeats layout after the widgets only for
+// marked roots (structural changes mark themselves), without comparing all inputs.
 void setLabel(flecs::entity label, const std::string& text);
 // Adds or removes Hidden.
 void setShown(flecs::entity e, bool shown);

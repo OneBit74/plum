@@ -77,6 +77,7 @@ void setShown(flecs::entity e, bool shown) {
 void setLabel(flecs::entity label, const std::string& text) {
   if (alive(label) && label.get<TextVisual>().text != text) {
     label.ensure<TextVisual>().text = text;
+    markLayoutDirty(label);  // UiSystem lays out again after widgets only what is marked
   }
 }
 
