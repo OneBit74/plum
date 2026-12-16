@@ -223,7 +223,7 @@ flecs::entity recipePanel(flecs::entity root) {
   world.entity().child_of(row).set<engine::TextVisual>({.text = "Volume"});
   world.entity().child_of(row).set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(1)});
   world.entity().child_of(row).set<engine::TextVisual>({.text = "80 %"});
-  // Every frame: engine::updateLayout(panel, glm::vec2{0.0F}, renderer);
+  // A layout root: UiSystem::update lays it out every frame.
   // guide:end
   return panel;
 }
@@ -233,7 +233,7 @@ flecs::entity recipeDragging(flecs::entity root) {
   // guide:begin recipe-dragging
   const flecs::entity panel =
       engine::makeWindow(root, {.width = engine::SizeRule::fixed(240), .gap = 10, .draggable = false});
-  // Drag the panel by its header. The panel is a layout root (updateLayout(panel, ...)), so
+  // Drag the panel by its header. The panel is a layout root (laid out by UiSystem), so
   // layout leaves its own position alone.
   engine::makeLabel(panel, "Drag the panel by this line").set<engine::Draggable>({.target = panel});
 

@@ -1,0 +1,86 @@
+#include "engine/ecs/ui.hpp"
+
+#include "engine/core/profiling.hpp"
+#include "engine/ecs/animation.hpp"
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/scene.hpp"
+#include "engine/ecs/text_field.hpp"
+#include "engine/ecs/widgets.hpp"
+
+namespace engine {
+namespace {
+
+// Whether `entity` is `root` or below it.
+bool within(flecs::entity entity, flecs::entity root) {
+  for (flecs::entity e = entity; e.is_valid(); e = e.parent()) {
+    if (e == root) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool isLayoutRoot(flecs::entity container) {
+  if (container.has<Hidden>()) {
+    return false;
+  }
+  const flecs::entity parent = container.parent();
+  return !parent.is_valid() || !parent.has<LayoutContainer>() || container.has<Floating>();
+}
+
+template <typename Query>
+std::vector<flecs::entity> collectRoots(const Query& containers, flecs::entity root) {
+  std::vector<flecs::entity> roots;
+  containers.each([&](flecs::entity e, const LayoutContainer&) {
+    if (isLayoutRoot(e) && within(e, root)) {
+      roots.push_back(e);
+    }
+  });
+  return roots;
+}
+
+}  // namespace
+
+UiInput uiInput(const IWindow& window, float seconds) {
+  return {.pointer = window.pointer(), .events = window.inputEvents(), .seconds = seconds};
+}
+
+std::vector<flecs::entity> layoutRoots(flecs::entity root) {
+  return collectRoots(root.world().query<const LayoutContainer>(), root);
+}
+
+UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard) {
+  registerSceneComponents(world);
+  registerInteractionComponents(world);
+  registerLayoutComponents(world);
+  registerFocusComponents(world);
+  registerTextFieldComponents(world, clipboard);
+  registerScrollComponents(world);
+  registerWidgetComponents(world);
+  registerAnimationComponents(world);
+  containers_ = world.query_builder<const LayoutContainer>().cached().build();
+}
+
+void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& renderer) {
+  ENGINE_ZONE_SCOPED;
+  flecs::world world = root.world();
+  updateAnimations(world, input.seconds);
+  // Scrolling first, so new offsets show in this frame's layout.
+  scrolling_.update(root, input.pointer, focus_.focused(), input.events, input.seconds);
+  const glm::vec2 viewport = renderer.viewportSize();
+  for (const flecs::entity layoutRoot : collectRoots(containers_, root)) {
+    updateLayout(layoutRoot, viewport, renderer);
+  }
+  updateWidgets(world, renderer);  // after layout: places knobs, grips, popups
+  updateWorldTransforms(root);
+  pointer_.update(root, input.pointer);
+  focus_.update(root, input.events, &pointer_);
+  updateTextFields(world, pointer_, input.pointer, input.seconds, renderer);
+}
+
+void UiSystem::draw(flecs::entity root, IRenderer& renderer) {
+  ENGINE_ZONE_SCOPED;
+  submitDrawables(root, renderer);
+}
+
+}  // namespace engine

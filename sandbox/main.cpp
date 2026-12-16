@@ -26,6 +26,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
+#include "engine/ecs/ui.hpp"
 #include "engine/ecs/theme.hpp"
 #include "engine/ecs/widgets.hpp"
 #include "engine/ecs/scene.hpp"
@@ -553,21 +554,12 @@ int main() {
     int frame = 0;
 
     flecs::world world;
-    registerSceneComponents(world);
+    // Every UI component, and the per-frame steps in their order (see the loop below).
+    UiSystem ui(world, injector.get<IClipboard*>());
     registerImageAssets(world, *images);
     // Text in the scene without a font of its own uses this one.
     registerFontAssets(world, *injector.get<IFontCache*>(), "fonts/Inter-Regular.ttf");
-    registerInteractionComponents(world);
-    PointerInteraction interaction;
     const flecs::entity root = world.entity("scene").set<Transform2D>({});
-    registerLayoutComponents(world);
-    registerFocusComponents(world);
-    registerTextFieldComponents(world, injector.get<IClipboard*>());
-    FocusManager focus;
-    registerScrollComponents(world);
-    registerWidgetComponents(world);
-    registerAnimationComponents(world);
-    ScrollInteraction scrolling;
     // First, so its entities draw before the windows' where layer and z are equal.
     buildDemo(root, icon, *images, *injector.get<IRenderer*>());
     if (debugAtlasEnabled()) {
@@ -578,9 +570,9 @@ int main() {
     // Resize grip (the engine widget): drag it to change the panel's width; its rows and
     // fields shrink with it, down to what their content needs.
     child(panel).set<DrawOrder>({.z = 1.0F}).set<ResizeHandle>({.max = {640.0F, 0.0F}});
-    const flecs::entity scrollList = buildScrollList(root);
-    const flecs::entity accentPicker = buildAccentPicker(root);
-    const flecs::entity settings = buildSettings(root);
+    buildScrollList(root);
+    buildAccentPicker(root);
+    buildSettings(root);
     // A global shortcut: keys nobody focused handled reach the root. F5 puts the dragged
     // panel, card and list back where they started (their Home).
     root.observe<KeyInput>([](flecs::entity self, KeyInput& input) {
@@ -594,24 +586,12 @@ int main() {
     injector.get<Application*>()->run([&](IRenderer& target) {
       const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
       const float seconds = elapsed.count();
-      updateAnimations(world, seconds);  // the demo's motion, the card's sway
       ++frame;
-      // Scrolling first, so new offsets show in this frame's layout.
-      const PointerState pointer = window->pointer();
-      scrolling.update(root, pointer, focus.focused(), window->inputEvents(), seconds);
-      updateLayout(panel, glm::vec2{0.0F}, target);
-      updateLayout(scrollList, glm::vec2{0.0F}, target);
-      updateLayout(accentPicker, glm::vec2{0.0F}, target);
-      updateLayout(settings, glm::vec2{0.0F}, target);
-      updateWidgets(world, target);  // slider knobs, resize handle, reorderable rows
-      updateWorldTransforms(root);
-      interaction.update(root, pointer);
-      focus.update(root, window->inputEvents(), &interaction);
-      updateTextFields(world, interaction, pointer, seconds, target);
+      ui.update(root, uiInput(*window, seconds), target);  // animations, layout, input, widgets
       if (frame == 2) {  // after the first full layout (the frame counter counts from 0)
         logAnchors(world);
       }
-      submitDrawables(root, target);  // focus ring included (an entity)
+      ui.draw(root, target);  // focus ring included (an entity)
     });
   } catch (const std::exception& error) {
     std::fprintf(stderr, "fatal: %s\n", error.what());

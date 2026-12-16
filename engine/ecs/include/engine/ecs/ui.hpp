@@ -1,0 +1,76 @@
+#pragma once
+
+#include <span>
+#include <vector>
+
+#include <flecs.h>
+
+#include "engine/ecs/focus.hpp"
+#include "engine/ecs/interaction.hpp"
+#include "engine/ecs/layout.hpp"
+#include "engine/ecs/scroll.hpp"
+#include "engine/platform/clipboard.hpp"
+#include "engine/platform/input.hpp"
+#include "engine/platform/window.hpp"
+#include "engine/render/renderer.hpp"
+
+namespace engine {
+
+/// What a UI frame reacts to.
+struct UiInput {
+  PointerState pointer{};
+  std::span<const InputEvent> events{};  // valid for the call (IWindow keeps them until the next poll)
+  /// A monotonic time in seconds: animations, caret blinking, smooth scrolling.
+  float seconds{0.0F};
+};
+
+/// The window's pointer and the events of its last pollEvents(), at `seconds`.
+[[nodiscard]] UiInput uiInput(const IWindow& window, float seconds);
+
+/// The whole UI frame in one place: registers every UI component and runs the per-frame
+/// steps in the order they depend on each other, so applications need not know it:
+///
+///     UiSystem ui(world, clipboard);           // once, before building entities
+///     ...
+///     ui.update(root, uiInput(window, seconds), renderer);  // each frame
+///     ui.draw(root, renderer);
+///
+/// update() runs: animations, scrolling (wheel, keys, scrollbar drags), layout of every
+/// layout root under `root`, widgets, world transforms, pointer interaction, focus and
+/// keyboard, text fields. A layout root is a LayoutContainer whose parent is not one (or
+/// that is Floating): each window, popup and free-standing panel is laid out without being
+/// named. Each root is sized like updateLayout() does with the renderer's viewport as the
+/// available space: by its LayoutItem (fit = its content, grow = the viewport), or the
+/// whole viewport without one (a screen-filling root). makeWindow() gives windows a
+/// LayoutItem, so they fit their content.
+///
+/// Fonts and images by path still need registerFontAssets() / registerImageAssets(),
+/// which take the asset caches.
+class UiSystem {
+ public:
+  /// Registers the scene, interaction, layout, focus, text field (with `clipboard`; null:
+  /// no copy and paste), scroll, widget and animation components.
+  explicit UiSystem(flecs::world& world, IClipboard* clipboard = nullptr);
+
+  /// One frame of UI state, before draw(). Code that reacts to the frame (reads layout
+  /// rects, hover, focus) goes between update() and draw().
+  void update(flecs::entity root, const UiInput& input, IRenderer& renderer);
+  /// Submits everything under `root` (between IRenderer::beginFrame and endFrame).
+  void draw(flecs::entity root, IRenderer& renderer);
+
+  [[nodiscard]] PointerInteraction& pointer() { return pointer_; }
+  [[nodiscard]] FocusManager& focus() { return focus_; }
+  [[nodiscard]] ScrollInteraction& scrolling() { return scrolling_; }
+
+ private:
+  flecs::query<const LayoutContainer> containers_;
+  PointerInteraction pointer_;
+  FocusManager focus_;
+  ScrollInteraction scrolling_;
+};
+
+/// The layout roots under `root` (or `root` itself): LayoutContainers whose parent has no
+/// LayoutContainer, or that are Floating. Hidden ones are left out.
+[[nodiscard]] std::vector<flecs::entity> layoutRoots(flecs::entity root);
+
+}  // namespace engine

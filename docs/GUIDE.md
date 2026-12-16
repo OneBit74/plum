@@ -117,7 +117,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `engine_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
 | `engine_image` | `ImageData`, image decoding, atlas packing. |
 | `engine_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets. |
-| `engine_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling. |
+| `engine_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets; `UiSystem` runs them per frame. |
 | `engine_app` | `Application`: the main loop. |
 
 Services are composed with Google Fruit in one place, the *composition root* (see
@@ -155,25 +155,22 @@ int main() {
   engine::IWindow* window = injector.get<engine::IWindow*>();
 
   flecs::world world;  // declared after the injector, so it is destroyed first
-  engine::registerSceneComponents(world);
+  // Registers every UI component (scene, input, layout, focus, text fields, scrolling,
+  // widgets, animation) and runs the frame in the right order.
+  engine::UiSystem ui(world, injector.get<engine::IClipboard*>());
   engine::registerImageAssets(world, *injector.get<engine::IImageCache*>());
   // Text without its own font uses the default font.
   engine::registerFontAssets(world, *injector.get<engine::IFontCache*>(), "fonts/Inter-Regular.ttf");
-  engine::registerInteractionComponents(world);
-  engine::registerLayoutComponents(world);
-  engine::registerFocusComponents(world);
-  engine::registerTextFieldComponents(world, injector.get<engine::IClipboard*>());
-  engine::registerScrollComponents(world);
-  engine::registerAnimationComponents(world);
 
   const flecs::entity root = world.entity("scene").set<engine::Transform2D>({});
   // ... build the scene under root (see Recipes) ...
 
-  engine::PointerInteraction pointer;
-  engine::FocusManager focus;
-  engine::ScrollInteraction scrolling;
+  const auto start = std::chrono::steady_clock::now();
   injector.get<engine::Application*>()->run([&](engine::IRenderer& renderer) {
-    // the frame loop below
+    const float seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
+    ui.update(root, engine::uiInput(*window, seconds), renderer);
+    // your logic: react to tags, change components (see the frame loop below)
+    ui.draw(root, renderer);
   });
 }
 ```
@@ -188,28 +185,51 @@ lifetime: they release GPU resources through the renderer.
 a hidden browser page (another tab, a minimized browser), gets no frames, and the desktop
 loop sleeps in `IWindow::waitEvents()` until something happens instead of spinning
 (`IWindow::isVisible()`, `Application::skippedFrames()`). Wall-clock time keeps running,
-so animations driven by it jump ahead after a pause. Inside the callback, call the systems in this order:
+so animations driven by it jump ahead after a pause.
+
+Inside the callback, `UiSystem` (`ecs/ui.hpp`) runs the UI frame:
+
+```cpp
+ui.update(root, engine::uiInput(*window, seconds), renderer);  // all UI state for this frame
+// your game/UI logic: react to tags (Hovered, Focused...), read LayoutRects, change components
+ui.draw(root, renderer);                                       // submit the scene
+// overlays you draw yourself (visibleClip(entity), effectiveDrawOrder(entity))
+```
+
+`UiInput{pointer, events, seconds}` is what the frame reacts to; `uiInput(window, seconds)`
+takes the window's pointer and the events of its last poll. `seconds` is a monotonic time
+(animations, caret blinking, smooth scrolling). `ui.pointer()`, `ui.focus()` and
+`ui.scrolling()` give the `PointerInteraction`, `FocusManager` and `ScrollInteraction`
+it drives (e.g. `ui.focus().focus(entity)`).
+
+**Layout roots are found automatically:** every `LayoutContainer` under `root` whose
+parent is not a container (or that is `Floating`), unless `Hidden`, is laid out with the
+renderer's viewport as the available space (`layoutRoots(root)` lists them). So each
+window, popup and free-standing panel is laid out without being named. A root is sized by
+its `LayoutItem` (fit = its content, grow = the viewport) or, without one, fills the
+viewport. `makeWindow` gives windows a `LayoutItem`, so they fit their content.
+
+`update` runs these steps, which you can also call yourself (as `ui_bench` does, to time
+them):
 
 ```cpp
 engine::updateAnimations(world, seconds);                 // 0. Animated callbacks
-const engine::PointerState pointerState = window->pointer();
 scrolling.update(root, pointerState, focus.focused(),    // 1. wheel, scrollbars, keys,
-                 window->inputEvents(), seconds);        //    auto-scroll, scroll-into-view
-engine::updateLayout(layoutRoot, available, renderer);    // 2. for each layout root
-engine::updateWidgets(world, renderer);                             //    widgets: knobs, handles...
+                 events, seconds);                       //    auto-scroll, scroll-into-view
+engine::updateLayout(layoutRoot, viewport, renderer);     // 2. for each layout root
+engine::updateWidgets(world, renderer);                   //    widgets: knobs, handles...
 engine::updateWorldTransforms(root);                      // 3. local -> world matrices
 pointer.update(root, pointerState);                       // 4. Hovered/Pressed, Click, drags
-focus.update(root, window->inputEvents(), &pointer);      // 5. focus, KeyInput/TextInput
+focus.update(root, events, &pointer);                     // 5. focus, KeyInput/TextInput
 engine::updateTextFields(world, pointer, pointerState, seconds, renderer);  // 6.
-// 7. your game/UI logic: react to tags, change components
-engine::submitDrawables(root, renderer);                  // 8. draw the scene
-// 9. overlays you draw yourself (visibleClip(entity), effectiveDrawOrder(entity))
 ```
 
-Why this order: animations change components before anything reads them; scrolling must
-change offsets *before* layout so they show in the same frame; widgets place their parts from this frame's layout; picking needs this frame's transforms; focus needs this frame's press; text fields
-need focus and keys; drawing comes last. `renderScene(root, renderer)` is steps 3 and 8 in
-one call when you need neither input nor layout.
+and `draw` is `engine::submitDrawables(root, renderer)`. Why this order: animations change
+components before anything reads them; scrolling must change offsets *before* layout so
+they show in the same frame; widgets place their parts from this frame's layout; picking
+needs this frame's transforms; focus needs this frame's press; text fields need focus and
+keys; drawing comes last. `renderScene(root, renderer)` is step 3 plus drawing in one call when
+you need neither input nor layout.
 
 ## Component reference
 
@@ -570,8 +590,9 @@ not poke out of a rounded window. A text field without a box of its own gets one
 ### Layout
 
 `ecs/layout.hpp`. Flexbox-like: containers arrange their items in a row or a column.
-`updateLayout(root, available, renderer)` runs it; it needs a `LayoutContainer` on `root`,
-and without a `LayoutItem` the root is exactly `available`.
+`UiSystem::update` lays out every layout root (see [The frame loop](#the-frame-loop));
+`updateLayout(root, available, renderer)` lays out one by hand. It needs a
+`LayoutContainer` on `root`, and without a `LayoutItem` the root is exactly `available`.
 
 #### `LayoutContainer`
 
@@ -757,8 +778,8 @@ Which editing shortcuts widgets use (see [Text fields](#text-fields)).
 
 ### Text fields
 
-`ecs/text_field.hpp`. `registerTextFieldComponents(world, clipboard)` once,
-`updateTextFields(...)` every frame after `FocusManager::update`.
+`ecs/text_field.hpp`. `registerTextFieldComponents(world, clipboard)` once (`UiSystem` does it),
+`updateTextFields(...)` every frame after `FocusManager::update` (part of `UiSystem::update`).
 
 #### `TextField`
 
@@ -956,7 +977,7 @@ animations jump ahead after a pause.
 
 `ecs/widgets.hpp`. Sample widgets built from the components above.
 `registerWidgetComponents(world)` once, `updateWidgets(world, renderer)` every frame after
-layout: it sets new widgets up (their parts, components and observers), places their parts
+layout (`UiSystem` does both): it sets new widgets up (their parts, components and observers), places their parts
 and lays out dropdown popups.
 
 #### Building blocks: `makeWindow`, `makeLabel`, `makeButton`
@@ -971,7 +992,7 @@ Functions that create configured entities and return them, to set more on:
   `LayoutItem` and zero padding for an icon button). The button gets `Button{label}`.
 - `makeWindow(parent, WindowStyle)`: a column container with the theme's `Window` color and
   radius and its own `StackingContext`; optionally a title, a border, dragging. It is a
-  layout root: call `updateLayout` on it.
+  layout root, laid out by `UiSystem::update` like every other.
 
 | `ButtonStyle` field | Type | Default | Meaning |
 |---|---|---|---|
@@ -1321,7 +1342,7 @@ const flecs::entity row =
 world.entity().child_of(row).set<engine::TextVisual>({.text = "Volume"});
 world.entity().child_of(row).set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(1)});
 world.entity().child_of(row).set<engine::TextVisual>({.text = "80 %"});
-// Every frame: engine::updateLayout(panel, glm::vec2{0.0F}, renderer);
+// A layout root: UiSystem::update lays it out every frame.
 ```
 
 <img src="images/recipe-panel.png" width="364" alt="A laid-out panel with a label and a value">
@@ -1333,7 +1354,7 @@ world.entity().child_of(row).set<engine::TextVisual>({.text = "80 %"});
 ```cpp
 const flecs::entity panel =
     engine::makeWindow(root, {.width = engine::SizeRule::fixed(240), .gap = 10, .draggable = false});
-// Drag the panel by its header. The panel is a layout root (updateLayout(panel, ...)), so
+// Drag the panel by its header. The panel is a layout root (laid out by UiSystem), so
 // layout leaves its own position alone.
 engine::makeLabel(panel, "Drag the panel by this line").set<engine::Draggable>({.target = panel});
 
@@ -1390,8 +1411,8 @@ row under a drag with `InteractiveColors` (its `dropTarget` color) or
 
 ### Widgets: a slider, a dropdown, a reorderable list, a resize grip
 
-`engine::registerWidgetComponents(world)` once, then `updateWidgets(world, renderer)` every
-frame. The color picker and the choices (checkbox, toggle switch, radio group) have their
+`UiSystem` registers and updates them (`registerWidgetComponents(world)` once, then
+`updateWidgets(world, renderer)` every frame, by hand). The color picker and the choices (checkbox, toggle switch, radio group) have their
 own examples under [Widgets](#widgets).
 
 <!-- guide-example: recipe-widgets -->
@@ -1516,8 +1537,8 @@ engine::makeButton(window, "Close").observe<engine::Click>([window](engine::Clic
 <img src="images/recipe-live-label.png" width="284" alt="A window with a live label and a close button">
 <!-- /guide-example -->
 
-The window is a layout root of its own: `engine::updateLayout(window, {0, 0}, renderer)`
-each frame, like the panel above.
+The window is a layout root of its own, which `UiSystem::update` lays out like the panel
+above.
 
 ## Drawing without the ECS
 

@@ -35,6 +35,7 @@
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/ecs/theme.hpp"
+#include "engine/ecs/ui.hpp"
 #include "engine/ecs/widgets.hpp"
 #include "engine/platform/window_component.hpp"
 #include "engine/render/image_data.hpp"
@@ -176,33 +177,20 @@ bool writePng(const std::filesystem::path& path, std::uint32_t width, std::uint3
 int render(const guide::Example& example, IWindow& window, IRenderer& renderer, IImageCache& images,
            IFontCache& fonts, const std::filesystem::path& file) {
   flecs::world world;
-  registerSceneComponents(world);
+  UiSystem ui(world);
   registerImageAssets(world, images);
   registerFontAssets(world, fonts, "fonts/Inter-Regular.ttf");
-  registerInteractionComponents(world);
-  registerLayoutComponents(world);
-  registerFocusComponents(world);
-  registerTextFieldComponents(world, nullptr);
-  registerScrollComponents(world);
-  registerWidgetComponents(world);
-  registerAnimationComponents(world);
   const flecs::entity root = world.entity().set<Transform2D>({.position = {kMargin, kMargin}});
-  const flecs::entity layoutRoot = example.build(root);
+  (void)example.build(root);
 
-  PointerInteraction pointer;
   std::optional<Screenshot> shot;
   // A few frames for widgets to set up and lay out their parts, then the capture, which
   // arrives a frame or two later.
   for (int frame = 0; frame < 30 && !shot; ++frame) {
     window.pollEvents();
     renderer.beginFrame(window.framebufferSize(), window.contentScale());
-    updateAnimations(world, 42.0F);  // a fixed time: live labels show "42 s" in every run
-    updateLayout(layoutRoot, glm::vec2{0.0F}, renderer);
-    updateWidgets(world, renderer);
-    updateWorldTransforms(root);
-    pointer.update(root, PointerState{});
-    updateTextFields(world, pointer, PointerState{}, 0.0F, renderer);
-    submitDrawables(root, renderer);
+    ui.update(root, {.seconds = 42.0F}, renderer);  // a fixed time: live labels show "42 s" in every run
+    ui.draw(root, renderer);
     if (frame == 4) {
       renderer.requestScreenshot([&shot](const Screenshot& s) { shot = s; });
     }
