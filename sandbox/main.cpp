@@ -593,6 +593,91 @@ flecs::entity buildSettings(flecs::entity root) {
   return remembered(window);
 }
 
+// A caption and a control side by side (the control is added to the returned row).
+flecs::entity captioned(flecs::entity parent, const char* caption) {
+  const flecs::entity row = child(parent).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8,
+                                                                 .align = LayoutAlign::Center});
+  makeLabel(row, caption, 14.0F, ThemeColor::TextDim).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
+  return row;
+}
+
+// The newer widgets on three tabs: number fields driving a progress bar, a filling and an
+// indeterminate progress bar, a dropdown with groups and a disabled option, a multi-select.
+// Changes are reported, for tools/web-interaction-test.mjs.
+flecs::entity buildWidgets(flecs::entity root) {
+  const flecs::entity window = makeWindow(root, {.position = {215.0F, 290.0F}, .width = SizeRule::fixed(250.0F),
+                                                 .gap = 8, .layer = 3, .title = "Widgets"});
+  const flecs::entity tabs =
+      child(window)
+          .set<Tabs>({.labels = {"Numbers", "Progress", "Lists"}, .size = 14.0F})
+          .set<Anchor>({"WidgetTabs"})
+          .set<Tooltip>({.text = "Click a tab, or focus one and use Left/Right"});
+  tabs.observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
+    report("tab %s", self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)].c_str());
+  });
+  const auto page = [&tabs] {
+    return child(tabs).set<LayoutContainer>(
+        {.direction = LayoutDirection::Column, .gap = 8, .align = LayoutAlign::Stretch});
+  };
+
+  // Numbers: an integer and a decimal field; the copies fill the bar.
+  const flecs::entity numbers = page();
+  const flecs::entity fill = child(numbers).set<ProgressBar>({.value = 1.0F / 20.0F});
+  child(captioned(numbers, "Copies"))
+      .set<NumberField>({.value = 1, .min = 1, .max = 20, .width = 48, .size = 14.0F})
+      .set<Anchor>({"CopiesField"})
+      .set<Tooltip>({.text = "1 to 20: type, use Up/Down, or the buttons"})
+      .observe<ValueChanged>([fill](ValueChanged& changed) {
+        fill.ensure<ProgressBar>().value = changed.value / 20.0F;
+        report("copies %.0f", static_cast<double>(changed.value));
+      });
+  const flecs::entity scaleRow = captioned(numbers, "Scale");
+  child(scaleRow)
+      .set<NumberField>({.value = 1, .min = 0.25F, .max = 4, .step = 0.25F, .decimals = 2, .width = 56, .size = 14.0F})
+      .set<Tooltip>({.text = "Steps of 0.25 between 0.25 and 4"})
+      .observe<ValueChanged>([](ValueChanged& changed) { report("scale %.2f", static_cast<double>(changed.value)); });
+  placeAfter(fill, scaleRow);  // made first (Copies drives it), shown below the fields
+
+  // Progress: one that fills and starts over, and one whose progress is unknown.
+  const flecs::entity progress = page();
+  const flecs::entity percent = makeLabel(progress, "Download 0 %", 14.0F, ThemeColor::TextDim);
+  percent.ensure<TextVisual>().features = "tnum";
+  child(progress)
+      .set<ProgressBar>({})
+      .set<Animated>({[percent](flecs::entity self, const AnimationTime& time) {
+        const float value = std::fmod(time.seconds / 6.0F, 1.0F);
+        self.ensure<ProgressBar>().value = value;
+        percent.ensure<TextVisual>().text = "Download " + std::to_string(static_cast<int>(value * 100.0F)) + " %";
+      }});
+  makeLabel(progress, "Waiting for the server", 14.0F, ThemeColor::TextDim);
+  child(progress).set<ProgressBar>({.indeterminate = true});
+
+  // Lists: groups and a disabled option; a multi-select.
+  const flecs::entity lists = page();
+  child(captioned(lists, "Format"))
+      .set<Dropdown>({.options = {"PNG", "JPEG", "WebP", "AVIF", "TIFF"}, .selected = 0, .disabled = {3},
+                      .groups = {{"Common", 0}, {"Modern", 2}, {"Archive", 4}}, .size = 14.0F})
+      .set<LayoutItem>({SizeRule::fixed(110), SizeRule::fit()})
+      .set<Tooltip>({.text = "AVIF is not supported yet"})
+      .observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
+        report("format %s", self.get<Dropdown>().options[static_cast<std::size_t>(changed.index)].c_str());
+      });
+  child(captioned(lists, "Channels"))
+      .set<Dropdown>({.options = {"Red", "Green", "Blue", "Alpha"}, .multiple = true, .chosen = {0, 1, 2},
+                      .placeholder = "None", .size = 14.0F})
+      .set<LayoutItem>({SizeRule::fixed(110), SizeRule::fit()})
+      .set<Tooltip>({.text = "Pick any number of channels"})
+      .observe<SelectionChanged>([](flecs::entity self, SelectionChanged&) {
+        std::string names;
+        const Dropdown& d = self.get<Dropdown>();
+        for (const int i : d.chosen) {
+          names += (names.empty() ? "" : ",") + d.options[static_cast<std::size_t>(i)];
+        }
+        report("channels %s", names.empty() ? "none" : names.c_str());
+      });
+  return remembered(window);
+}
+
 // ENGINE_DEBUG_ATLAS=1: shows atlas page 0 at 1/4 scale on a checkerboard (so transparent
 // space and the 8 px gutters around each image are visible), above everything else.
 void buildAtlasDebug(flecs::entity parent) {
@@ -659,6 +744,7 @@ int main() {
     buildScrollList(root);
     buildAccentPicker(root);
     buildSettings(root);
+    buildWidgets(root);
     // A global shortcut: keys nobody focused handled reach the root. F5 puts the dragged
     // panel, card and list back where they started (their Home).
     root.observe<KeyInput>([](flecs::entity self, KeyInput& input) {

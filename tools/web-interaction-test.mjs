@@ -141,7 +141,7 @@ const anchors = {};
 await step('the sandbox starts and reports its controls', async () => {
   await expectLine(/renderer: bgfx backend/, 'bgfx start', 60000);
   for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown', 'AccentPicker',
-                      'SoundCheckbox', 'VsyncToggle', 'ResetButton']) {
+                      'SoundCheckbox', 'VsyncToggle', 'ResetButton', 'CopiesField', 'WidgetTabs']) {
     const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`, 30000);
     anchors[name] = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
   }
@@ -149,7 +149,7 @@ await step('the sandbox starts and reports its controls', async () => {
 
 if (results.every((r) => r.startsWith('PASS'))) {
   const { OK, panelHeader, NameField, row1, row3, QualityDropdown, AccentPicker, SoundCheckbox, VsyncToggle,
-          ResetButton } = anchors;
+          ResetButton, CopiesField, WidgetTabs } = anchors;
   await step('a click clicks', async () => {
     await click(OK.x, OK.y);
     await expectLine(/sandbox: OK clicked 1x/, 'click');
@@ -190,6 +190,17 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('ArrowDown', 'ArrowDown', 40, '');  // Rename is disabled: back to Move to top
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: menu Move to top on Row \d+/, 'context menu');
+  });
+  await step('a number field steps by its button; tabs switch by arrow keys', async () => {
+    // The plus button is the field's rightmost part.
+    await click(CopiesField.x + (CopiesField.w / 2) - 10, CopiesField.y);
+    await expectLine(/sandbox: copies 2/, 'number field plus');
+    // The first tab sits at the top left of the Tabs entity; clicking it focuses it.
+    await click(WidgetTabs.x - (WidgetTabs.w / 2) + 30, WidgetTabs.y - (WidgetTabs.h / 2) + 14);
+    await key('ArrowRight', 'ArrowRight', 39, '');
+    await expectLine(/sandbox: tab Progress/, 'tab by arrow');
+    await key('ArrowRight', 'ArrowRight', 39, '');
+    await expectLine(/sandbox: tab Lists/, 'second tab by arrow');
   });
   await step('a checkbox and a toggle switch flip by click and by Space', async () => {
     await click(SoundCheckbox.x, SoundCheckbox.y);
