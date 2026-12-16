@@ -28,6 +28,16 @@ struct Click {
   bool handled{false};
 };
 
+/// Event: the user asked for a context menu: a secondary (right) button press on the entity
+/// (or Shift+F10 / the Menu key while it has focus). Bubbles like Click from the Interactive
+/// entity under the pointer, else from the window (stacking context) there, else from the
+/// root (nothing from behind a modal). `position` is where to open a menu, in window
+/// pixels. ContextMenu handles it; set `handled` to stop it.
+struct ContextRequested {
+  glm::vec2 position{0.0F};
+  bool handled{false};
+};
+
 /// Emits `event` on `entity`, then on its parent, grandparent... until an observer sets
 /// `event.handled` (observers receive the same object). Returns whether it was handled.
 /// Used for Click, KeyInput and TextInput, so a container can react to what happens

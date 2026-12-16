@@ -97,6 +97,12 @@ async function drag(from, to, steps = 6) {
   }
   await up(to[0], to[1]);
 }
+async function rightClick(x, y) {
+  await move(x, y);
+  await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'right', buttons: 2, clickCount: 1 });
+  await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'right', buttons: 0, clickCount: 1 });
+  await sleep(100);
+}
 // Press and release back to back, before a frame can run in between.
 async function tap(x, y) {
   buttons = 1;
@@ -175,6 +181,15 @@ if (results.every((r) => r.startsWith('PASS'))) {
   await step('dropping a row on another reorders the list', async () => {
     await drag([row1.x, row1.y], [row3.x, row3.y + (row3.h * 0.25)]);
     await expectLine(/sandbox: rows Row 2,Row 3,Row 1,Row 4/, 'reorder');
+  });
+  await step('a right click opens a context menu that the keyboard can use', async () => {
+    await rightClick(row3.x, row3.y);
+    await sleep(150);
+    await key('ArrowDown', 'ArrowDown', 40, '');  // Move to top
+    await key('ArrowDown', 'ArrowDown', 40, '');  // Move to bottom
+    await key('ArrowDown', 'ArrowDown', 40, '');  // Rename is disabled: back to Move to top
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: menu Move to top on Row \d+/, 'context menu');
   });
   await step('a checkbox and a toggle switch flip by click and by Space', async () => {
     await click(SoundCheckbox.x, SoundCheckbox.y);

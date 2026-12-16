@@ -184,6 +184,18 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
         focus({});  // Escape that nobody needed: leave the focused control
         continue;
       }
+      // Shift+F10 or the Menu key: a context menu for the focused entity, at its bottom left.
+      if (!handled && key->action == KeyAction::Press &&
+          (key->key == Key::Menu || (key->key == Key::F10 && key->modifiers.shift))) {
+        glm::vec2 at{0.0F};
+        if (const WorldTransform2D* placement = focused_.try_get<WorldTransform2D>()) {
+          const LayoutRect* rect = focused_.try_get<LayoutRect>();
+          at = glm::vec2{placement->matrix * glm::vec3{0.0F, rect != nullptr ? rect->size.y : 0.0F, 1.0F}};
+        }
+        ContextRequested request{at};
+        bubble(focused_, request, modal);
+        continue;
+      }
       const bool activates = key->action == KeyAction::Press &&
                              (key->key == Key::Enter || key->key == Key::Space) &&
                              focused_.has<Interactive>() && !focused_.has<AcceptsText>();

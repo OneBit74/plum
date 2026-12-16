@@ -471,6 +471,25 @@ flecs::entity buildScrollList(flecs::entity root) {
     if (i == 1 || i == 3) {
       row.set<Anchor>({"row" + std::to_string(i)});
     }
+    // Right click (or Shift+F10 on a focused row): a context menu; Rename is not there yet.
+    row.set<ContextMenu>({.items = {{"Move to top"}, {"Move to bottom"}, {"Rename", false}}, .size = 14.0F})
+        .observe<MenuChosen>([list](flecs::entity self, MenuChosen& chosen) {
+          const std::string name = self.get<Button>().label.get<TextVisual>().text;
+          report("menu %s on %s", self.get<ContextMenu>().items[static_cast<std::size_t>(chosen.index)].label.c_str(),
+                 name.c_str());
+          // The rows are the list's children; reorder after the events (see afterEvents).
+          afterEvents(list.world(), [list, row = flecs::entity{list.world(), self.id()}, top = chosen.index == 0] {
+            flecs::entity first;
+            flecs::entity last;
+            list.children([&](flecs::entity c) {
+              if (c.has<Button>()) {
+                first = first.is_valid() ? first : c;
+                last = c;
+              }
+            });
+            top ? placeBefore(row, first) : placeAfter(row, last);
+          });
+        });
   }
   return remembered(frame);
 }

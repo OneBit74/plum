@@ -182,6 +182,45 @@ struct RadioOption {
   int index{};
 };
 
+// --- Context menu ---
+
+struct MenuItem {
+  std::string label{};
+  bool enabled{true};  // disabled items are dim and cannot be chosen
+};
+
+/// A menu that opens where the user asks for one on the entity or anything inside it
+/// (ContextRequested: a right click, Shift+F10 or the Menu key while focused). It takes the
+/// keyboard while open: Up/Down move the highlight (skipping disabled items), Enter or Space
+/// choose, Escape closes; a click on an item chooses it, a click elsewhere closes it.
+/// Choosing emits MenuChosen on this entity. Focus returns to where it was when the menu
+/// closes by choice or Escape. openContextMenu() opens it from code.
+struct ContextMenu {
+  std::vector<MenuItem> items{};
+  float size{0.0F};  // text size, pixels per em; 0: the theme's textSize
+
+  // Maintained by the widget.
+  bool open{false};
+  glm::vec2 at{0.0F};  // where it opened, window pixels
+  int highlighted{-1};
+  flecs::entity popup{};
+  flecs::entity restoreFocus{};  // focused when it opened
+  bool restore{false};           // closing gives focus back (choice, Escape)
+};
+struct MenuChosen {
+  int index{-1};
+};
+/// On a context menu's popup and its item rows.
+struct ContextMenuPopup {
+  flecs::entity owner{};
+};
+struct ContextMenuItem {
+  int index{};
+};
+
+/// Opens the entity's ContextMenu at `at` (window pixels).
+void openContextMenu(flecs::entity menu, glm::vec2 at);
+
 // --- Tooltip ---
 
 /// Shows `text` in a small popup below the entity once the pointer has rested on it (or on

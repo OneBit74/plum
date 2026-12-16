@@ -121,6 +121,11 @@ void updateDropdown(flecs::entity dropdown, const IRenderer& renderer);
 void setUpColorPicker(flecs::entity picker);
 void updateColorPicker(flecs::entity picker);
 
+// context_menu.cpp
+struct ContextMenuReady {};
+void setUpContextMenu(flecs::entity menu);
+void updateContextMenu(flecs::entity menu, const IRenderer& renderer);
+
 // tooltip.cpp: the tooltip shown now (a world singleton).
 struct TooltipState {
   flecs::entity owner{};

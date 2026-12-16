@@ -172,6 +172,7 @@ void registerInteractionComponents(flecs::world& world) {
   world.component<Drop>();
   world.component<TracksPointer>();
   world.component<PointerHeld>();
+  world.component<ContextRequested>();
   registerModalComponents(world);
   world.component<AfterEventsQueue>();
   if (!world.has<AfterEventsQueue>()) {
@@ -233,6 +234,20 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
       }
     } else {
       release(root, event.position);
+    }
+  }
+  for (const glm::vec2 at : pointer.inside ? pointer.secondaryPresses : std::vector<glm::vec2>{}) {
+    const flecs::entity modal = activeModal(root);
+    flecs::entity asked = pick(root, at);
+    if (!alive(asked)) {
+      asked = pickTopmost(root, at);
+    }
+    if (!alive(asked) && !modal.is_valid()) {
+      asked = root;
+    }
+    if (alive(asked)) {
+      ContextRequested request{at};
+      bubble(asked, request, modal);
     }
   }
   if (alive(dragHandle_) && pointer.primaryDown) {

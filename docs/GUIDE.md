@@ -1098,6 +1098,34 @@ it sets the target's `LayoutItem` to fixed sizes along the enabled axes. Gets a
 | `max` | `vec2` | infinity | Largest size. |
 | `size` | `float` | `12` | Side of the square grip. |
 
+#### `ContextMenu`
+
+**data** · `ecs/widgets.hpp`
+
+A menu that opens where the user asks for one on the entity or anything inside it: a
+right click, or Shift+F10 / the Menu key while it has focus (the `ContextRequested` event,
+which bubbles). While open it has the keyboard: Up/Down move the highlight past disabled
+items, Home/End jump, Enter or Space choose, Escape closes. A click on an item chooses it,
+a click anywhere else closes the menu. Choosing emits `MenuChosen{index}` on the entity;
+after a choice or Escape, focus returns to where it was. `openContextMenu(entity, at)`
+opens it from code.
+
+```cpp
+row.set<engine::ContextMenu>({.items = {{"Open"}, {"Rename", false}, {"Delete"}}})
+    .observe<engine::MenuChosen>([](flecs::entity self, engine::MenuChosen& chosen) {
+      // chosen.index: 0 Open, 2 Delete (1 is disabled)
+    });
+```
+
+Handlers that open a window or delete the row's ancestors queue that work with
+`afterEvents` (see [Pitfalls](#pitfalls)).
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `items` | `std::vector<MenuItem>` | `{}` | `MenuItem{label, enabled}`; disabled items are dim and cannot be chosen. No items: no menu. |
+| `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
+| `open`, `at`, `highlighted`, `popup` | | | Maintained by the widget (`popup` carries `ContextMenuPopup{owner}`, its rows `ContextMenuItem{index}`). |
+
 #### `Tooltip`
 
 **data** · `ecs/widgets.hpp`
@@ -1284,6 +1312,8 @@ itself; capture only the other entities the callback changes.
 | Event | Emitted by | When |
 |---|---|---|
 | `Click{position, handled}` | `PointerInteraction`, `FocusManager` | Pressed and released on the same `Interactive` entity, or Enter/Space while focused. Bubbles (see below). |
+| `ContextRequested{position, handled}` | `PointerInteraction`, `FocusManager` | A right-button press (`PointerState::secondaryPresses`), or Shift+F10 / the Menu key on the focused entity. Bubbles from the `Interactive` entity under the pointer, else the window there, else the root (not from behind a modal). `ContextMenu` handles it. |
+| `MenuChosen{index}` | `ContextMenu` | An enabled item was chosen (click, Enter or Space). |
 | `DragStart{target, position, pointer}` | `PointerInteraction` | On a `Draggable` entity when the pointer has moved past its threshold. `position`: the target's position before the drag. |
 | `DragMove{target, position, pointer}` | `PointerInteraction` | Each frame the target moves; `position` is the new (already written) position. |
 | `DragEnd{target, position, dropTarget}` | `PointerInteraction` | Release, or the target was deleted / `Draggable` removed mid-drag. `dropTarget`: the `DropTarget` that got the `Drop`, if any. |

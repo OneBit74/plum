@@ -22,6 +22,7 @@ Key keyFromGlfw(int glfwKey) {
     case GLFW_KEY_BACKSPACE: return Key::Backspace;
     case GLFW_KEY_DELETE: return Key::Delete;
     case GLFW_KEY_ESCAPE: return Key::Escape;
+    case GLFW_KEY_MENU: return Key::Menu;
     case GLFW_KEY_INSERT: return Key::Insert;
     case GLFW_KEY_LEFT: return Key::Left;
     case GLFW_KEY_RIGHT: return Key::Right;

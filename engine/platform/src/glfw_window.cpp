@@ -112,6 +112,10 @@ class GlfwWindow final : public IWindow, public IClipboard {
           self->pendingPress_ = glm::vec2{cursor};
         }
         self->pendingButtons_.push_back({action == GLFW_PRESS, glm::vec2{cursor}});
+      } else if (button == GLFW_MOUSE_BUTTON_RIGHT && action == GLFW_PRESS) {
+        glm::dvec2 cursor{0.0};
+        glfwGetCursorPos(window, &cursor.x, &cursor.y);
+        self->pendingSecondary_.emplace_back(cursor);
       }
     });
     glfwSetCharCallback(window_, [](GLFWwindow* window, unsigned int codepoint) {
@@ -147,6 +151,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
     wheel_ = std::exchange(pendingWheel_, glm::vec2{0.0F});
     press_ = std::exchange(pendingPress_, std::nullopt);
     buttons_ = std::exchange(pendingButtons_, {});
+    secondary_ = std::exchange(pendingSecondary_, {});
   }
 
   [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return events_; }
@@ -247,6 +252,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
     for (const PointerButtonEvent& event : buttons_) {
       state.buttonEvents.push_back({event.down, event.position * scale});
     }
+    for (const glm::vec2 press : secondary_) {
+      state.secondaryPresses.push_back(press * scale);
+    }
     return state;
   }
 
@@ -277,6 +285,8 @@ class GlfwWindow final : public IWindow, public IClipboard {
   std::optional<glm::vec2> pendingPress_;  // window coordinates
   std::optional<glm::vec2> press_;
   std::vector<PointerButtonEvent> pendingButtons_;  // window coordinates
+  std::vector<glm::vec2> pendingSecondary_;          // right-button presses, window coordinates
+  std::vector<glm::vec2> secondary_;
   std::vector<PointerButtonEvent> buttons_;
 };
 

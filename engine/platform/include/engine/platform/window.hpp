@@ -51,6 +51,9 @@ struct PointerState {
   /// than a frame appears as a press and a release here while `primaryDown` is false).
   /// Empty when the state was built by hand; see buttonTransitions().
   std::vector<PointerButtonEvent> buttonEvents{};
+  /// Where the secondary (right) button went down during the last pollEvents(), in order
+  /// (logical pixels). Context menus open on these.
+  std::vector<glm::vec2> secondaryPresses{};
   /// Keyboard modifiers held when the pointer was sampled (Shift+click, Ctrl+click...).
   KeyModifiers modifiers{};
 
