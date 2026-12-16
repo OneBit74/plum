@@ -75,6 +75,9 @@ class UiSystem {
  private:
   // Lays out the roots whose inputs changed; returns how many.
   int layOutChangedRoots(flecs::entity root, IRenderer& renderer);
+  // Layout, then widgets, repeated while the widgets change layout inputs (new parts);
+  // then world transforms. Without `always` it does nothing when no layout input changed.
+  void layOutAndPlaceWidgets(flecs::entity root, IRenderer& renderer, bool always);
 
   flecs::query<const LayoutContainer> containers_;
   ContextClicks contextClicks_;

@@ -72,24 +72,41 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   const PointerState pointer = contextClicks_.filter(input.pointer, shortcutStyleOf(world));
   // Scrolling first, so new offsets show in this frame's layout.
   scrolling_.update(root, pointer, focus_.focused(), input.events, input.seconds);
-  // Lay out the roots whose inputs changed; the others keep their last layout.
-  [[maybe_unused]] const int laidOut = layOutChangedRoots(root, renderer);
-  ENGINE_PLOT("Layout roots laid out", static_cast<std::int64_t>(laidOut));
-  updateWidgets(world, renderer);  // after layout: places knobs, grips, popups
-  updateWorldTransforms(root);
+  // Lay out the roots whose inputs changed (the others keep their last layout), then the
+  // widgets: they place knobs, grips and popups from it.
+  layOutAndPlaceWidgets(root, renderer, true);
   pointer_.update(root, pointer);
   focus_.update(root, input.events, &pointer_);
   updateTextFields(world, pointer_, pointer, input.seconds, renderer);
   runAfterEvents(world);  // what handlers queued with afterEvents()
   // Handlers may have changed what layout reads (a tab shows another page, a click
-  // changes a label): lay those roots out again now, or this frame would draw the old
-  // layout (a page never shown before: all its content at its origin) for one frame.
-  if (layOutChangedRoots(root, renderer) > 0) {
+  // changes a label, a tab is closed): lay out and place widgets again now, or this frame
+  // would draw the old layout (a page never shown before: all its content at its origin)
+  // for one frame.
+  {
     ENGINE_ZONE_SCOPED_N("Layout after events");
-    updateWidgets(world, renderer);
-    updateWorldTransforms(root);
+    layOutAndPlaceWidgets(root, renderer, false);
   }
   ENGINE_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
+}
+
+void UiSystem::layOutAndPlaceWidgets(flecs::entity root, IRenderer& renderer, bool always) {
+  flecs::world world = root.world();
+  int laidOut = layOutChangedRoots(root, renderer);
+  ENGINE_PLOT("Layout roots laid out", static_cast<std::int64_t>(laidOut));
+  if (laidOut == 0 && !always) {
+    return;  // nothing changed: widgets and transforms are current
+  }
+  // Widgets may create parts (a rebuilt tab bar, a radio group's new rows) or change
+  // sizes, which need layout before they are drawn: repeat until layout is stable.
+  constexpr int kMaxRounds = 4;
+  for (int round = 0; round < kMaxRounds; ++round) {
+    updateWidgets(world, renderer);
+    if (layOutChangedRoots(root, renderer) == 0) {
+      break;
+    }
+  }
+  updateWorldTransforms(root);
 }
 
 int UiSystem::layOutChangedRoots(flecs::entity root, IRenderer& renderer) {

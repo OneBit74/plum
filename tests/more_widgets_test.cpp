@@ -244,6 +244,29 @@ TEST_F(EditableTabsTest, CloseButtonsAskAndCloseTabClosesWithItsPage) {
   EXPECT_FALSE(pages[0].has<engine::Hidden>());
 }
 
+TEST_F(EditableTabsTest, TheRebuiltBarIsLaidOutInTheFrameOfTheClose) {
+  make({.labels = {"A", "B", "C"}, .closable = true});
+  tabs.observe<engine::TabCloseRequested>([](flecs::entity self, engine::TabCloseRequested& request) {
+    engine::closeTab(self, request.index);
+  });
+  const glm::vec2 at = center(closeButton(tabEntities()[0]));
+  frame({.position = at, .primaryDown = true});
+  frame({.position = at});  // the release closes tab A; the bar is rebuilt with B and C
+  const std::vector<flecs::entity> now = tabEntities();
+  ASSERT_EQ(now.size(), 2U);
+  // What this frame draws is the final layout: the new tabs side by side, not at the origin.
+  std::vector<glm::mat3> drawn;
+  for (const flecs::entity tab : now) {
+    ASSERT_TRUE(tab.has<LayoutRect>());
+    drawn.push_back(tab.get<engine::WorldTransform2D>().matrix);
+  }
+  EXPECT_NE(drawn[0][2], drawn[1][2]);
+  frame();
+  for (std::size_t i = 0; i < now.size(); ++i) {
+    EXPECT_EQ(now[i].get<engine::WorldTransform2D>().matrix, drawn[i]) << "tab " << i << " moved a frame later";
+  }
+}
+
 TEST_F(EditableTabsTest, ClosingMovesTheSelectionAndFocusSensibly) {
   make({.labels = {"A", "B", "C"}, .selected = 2, .closable = true});
   engine::closeTab(tabs, 0);  // before the selected one: it keeps its page

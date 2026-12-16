@@ -338,21 +338,23 @@ scrolling.update(root, pointerState, focus.focused(),    // 1. wheel, scrollbars
                  events, seconds);                       //    auto-scroll, scroll-into-view
 engine::updateLayout(layoutRoot, viewport, renderer);     // 2. for each layout root
 engine::updateWidgets(world, renderer);                   //    widgets: knobs, handles...
+                                                          //    (2 again while widgets made new parts)
 engine::updateWorldTransforms(root);                      // 3. local -> world matrices
 pointer.update(root, pointerState);                       // 4. Hovered/Pressed, Click, drags
 focus.update(root, events, &pointer);                     // 5. focus, KeyInput/TextInput
 engine::updateTextFields(world, pointer, pointerState, seconds, renderer);  // 6.
 engine::runAfterEvents(world);                            // 7. actions handlers queued
-// 8. if handlers changed what layout reads: step 2 again for the changed roots, then
-//    updateWidgets and updateWorldTransforms, so draw() shows it in this frame
+// 8. if handlers changed what layout reads: step 2 again (layout, widgets, layout...
+//    until stable) and updateWorldTransforms, so draw() shows it in this frame
 ```
 
 and `draw` is `engine::submitDrawables(root, renderer)`. Why this order: animations change
 components before anything reads them; scrolling must change offsets *before* layout so
 they show in the same frame; widgets place their parts from this frame's layout; picking
 needs this frame's transforms; focus needs this frame's press; text fields need focus and
-keys; what the handlers of steps 4-7 changed (a tab showing another page, a new label
-text) is laid out again in step 8, or the frame would draw the old layout once (a page
+keys; widgets that create parts (a rebuilt tab bar, new radio rows) get them laid out
+before anything is drawn; what the handlers of steps 4-7 changed (a tab showing another
+page, a new label text, a closed tab) is laid out again in step 8, or the frame would draw the old layout once (a page
 never shown before would flash with all its content at its origin); drawing comes last. `renderScene(root, renderer)` is step 3 plus drawing in one call when
 you need neither input nor layout.
 

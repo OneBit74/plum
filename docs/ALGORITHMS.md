@@ -165,7 +165,9 @@ in the same commit (see `CLAUDE.md`).
   scrolling, layout (changed roots), widgets, world transforms, pointer, focus, text
   fields, queued actions; then, when handlers changed layout inputs, layout (changed
   roots), widgets and world transforms once more, so the frame never draws a stale layout.
-  The second change detection is the only cost when nothing changed.
+  Both times layout and widgets alternate until a layout pass finds nothing changed (at
+  most 4 rounds), since widgets create parts (a rebuilt tab bar) that need layout. With
+  nothing changing, the cost is three change detections per frame.
 - **Deferred work.** `afterEvents`: a FIFO of actions run after the frame's events (rerun
   until empty, at most 64 rounds), because flecs cannot create observers for an event or
   delete an ancestor of its entity while delivering it. `FocusRequest`: a singleton the
