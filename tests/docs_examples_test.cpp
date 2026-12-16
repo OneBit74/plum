@@ -17,9 +17,11 @@
 #include "engine/ecs/theme.hpp"
 #include "engine/ecs/widgets.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/modal.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
+#include "engine/ecs/ui.hpp"
 #include "guide_examples.hpp"
 #include "mocks.hpp"
 
@@ -53,31 +55,18 @@ class DocsExamplesTest : public ::testing::Test {
     font = assets->get<engine::IFontCache*>()->load("fonts/Inter-Regular.ttf");
 
     // "Setting up an application"
-    engine::registerSceneComponents(world);
+    ui.emplace(world);
     engine::registerImageAssets(world, *assets->get<engine::IImageCache*>());
     // Text without its own font uses the default font.
     engine::registerFontAssets(world, *assets->get<engine::IFontCache*>(), "fonts/Inter-Regular.ttf");
-    engine::registerInteractionComponents(world);
-    engine::registerLayoutComponents(world);
-    engine::registerFocusComponents(world);
-    engine::registerTextFieldComponents(world, nullptr);
-    engine::registerScrollComponents(world);
-    engine::registerWidgetComponents(world);
-    engine::registerAnimationComponents(world);
     root = world.entity("scene").set<engine::Transform2D>({});
   }
 
   // "The frame loop", with a scripted pointer and keyboard.
-  void frame(flecs::entity layoutRoot, std::vector<engine::InputEvent> events = {},
-             engine::PointerState pointerState = {}) {
-    scrolling.update(root, pointerState, focus.focused(), events, seconds);
-    engine::updateLayout(layoutRoot, glm::vec2{0.0F}, renderer);
-    engine::updateWidgets(world, renderer);
-    engine::updateWorldTransforms(root);
-    pointer.update(root, pointerState);
-    focus.update(root, events, &pointer);
-    engine::updateTextFields(world, pointer, pointerState, seconds, renderer);
-    engine::submitDrawables(root, renderer);
+  // (Animations run in step(), with a time the tests choose.)
+  void frame(std::vector<engine::InputEvent> events = {}, engine::PointerState pointerState = {}) {
+    ui->update(root, {.pointer = pointerState, .events = events, .seconds = seconds}, renderer);
+    ui->draw(root, renderer);
     seconds += 0.016F;
   }
 
@@ -88,10 +77,8 @@ class DocsExamplesTest : public ::testing::Test {
   std::optional<fruit::Injector<engine::IFontCache, engine::IImageCache>> assets;
   engine::FontHandle font;
   flecs::world world;
+  std::optional<engine::UiSystem> ui;
   flecs::entity root;
-  engine::PointerInteraction pointer;
-  engine::FocusManager focus;
-  engine::ScrollInteraction scrolling;
   float seconds{0.0F};
 };
 
@@ -104,13 +91,12 @@ class RecipeTest : public DocsExamplesTest {
  protected:
   flecs::entity build(const std::string& name) {
     layoutRoot = engine::guide::example(name).build(root);
-    frame(layoutRoot);
-    frame(layoutRoot);  // widgets set their parts up and lay them out from the next frame
+    frame();
+    frame();  // widgets set their parts up and lay them out from the next frame
     return layoutRoot;
   }
   void step(std::vector<engine::InputEvent> events = {}, engine::PointerState pointer = {}) {
-    engine::updateAnimations(world, seconds);
-    frame(layoutRoot, std::move(events), pointer);
+    frame(std::move(events), pointer);
   }
   // The entities under `parent` (depth first) for which `test` holds.
   template <typename Test>
@@ -235,7 +221,7 @@ TEST_F(RecipeTest, WidgetsWork) {
   EXPECT_EQ(slider.get<engine::Slider>().value, 75.0F);
   EXPECT_EQ(text(status), "Volume 75");
   // The dropdown opens and chooses with the keyboard.
-  focus.focus(dropdown);
+  ui->focus().focus(dropdown);
   step({press(engine::Key::Enter)});                           // opens
   step({press(engine::Key::Down), press(engine::Key::Enter)});  // Medium -> High
   EXPECT_EQ(text(status), "Quality 2");
@@ -300,6 +286,34 @@ TEST_F(RecipeTest, AWindowWithALiveLabel) {
   // Clicking Close hides the window.
   click(center(first([](flecs::entity e) { return e.has<engine::Button>(); })));
   EXPECT_TRUE(window.has<engine::Hidden>());
+}
+
+TEST_F(RecipeTest, AModalDialogBlocksWhatIsBehindItUntilClosed) {
+  build("recipe-modal");
+  const flecs::entity field = first([](flecs::entity e) { return e.has<engine::TextField>(); });
+  const flecs::entity status = first([](flecs::entity e) {
+    return e.has<engine::TextVisual>() && text(e) == "Unsaved changes";
+  });
+  const flecs::entity dialog = first([](flecs::entity e) { return e.has<engine::Modal>(); });
+  const std::vector<flecs::entity> buttons = all(dialog, [](flecs::entity e) { return e.has<engine::Button>(); });
+  ASSERT_EQ(buttons.size(), 2U);
+  // Focus moved into the dialog; Tab stays inside it.
+  EXPECT_EQ(ui->focus().focused(), buttons[0]);
+  step({press(engine::Key::Tab)});
+  EXPECT_EQ(ui->focus().focused(), buttons[1]);
+  step({press(engine::Key::Tab)});
+  EXPECT_EQ(ui->focus().focused(), buttons[0]);
+  // The text field behind it cannot be focused (the part the dialog does not cover either).
+  click(at(field, {4, 4}));
+  EXPECT_FALSE(field.has<engine::Focused>());
+  EXPECT_TRUE(dialog.is_alive());
+  // Escape asks to close; the recipe's close action removes the dialog.
+  step({press(engine::Key::Escape)});
+  EXPECT_FALSE(dialog.is_alive());
+  EXPECT_EQ(text(status), "Still editing");
+  step();
+  click(at(field, {4, 4}));
+  EXPECT_TRUE(field.has<engine::Focused>());
 }
 
 }  // namespace

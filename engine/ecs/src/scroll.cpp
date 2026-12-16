@@ -11,6 +11,7 @@
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/modal.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/render/affine2d.hpp"
@@ -319,8 +320,13 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     std::reverse(chain.begin(), chain.end());
     // Only containers in the window (stacking context) in front at the pointer: a panel
     // over a list keeps the wheel from scrolling the list behind it.
-    const flecs::entity front = stackingContextOf(pickTopmost(root, pointer.position));
-    std::erase_if(chain, [&](flecs::entity e) { return stackingContextOf(e) != front; });
+    // Behind a modal (pickTopmost finds nothing there) nothing scrolls.
+    const flecs::entity topmost = pickTopmost(root, pointer.position);
+    const flecs::entity front = stackingContextOf(topmost);
+    const flecs::entity modal = activeModal(root);
+    std::erase_if(chain, [&](flecs::entity e) {
+      return stackingContextOf(e) != front || (modal.is_valid() && !topmost.is_valid());
+    });
     for (const flecs::entity e : chain) {
       ScrollContainer& scroll = e.ensure<ScrollContainer>();
       glm::vec2 delta = -pointer.wheel * scroll.wheelStep;
@@ -344,6 +350,8 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
       containersAt(root, pointer.position, std::nullopt, chain);
       std::reverse(chain.begin(), chain.end());
     }
+    const flecs::entity modal = activeModal(root);
+    std::erase_if(chain, [&](flecs::entity e) { return blockedByModal(e, modal); });
     const bool mac = shortcutStyleOf(root.world()) == ShortcutStyle::Mac;
     for (const InputEvent& event : events) {
       const auto* key = std::get_if<KeyEvent>(&event);

@@ -31,13 +31,14 @@ struct Click {
 /// Emits `event` on `entity`, then on its parent, grandparent... until an observer sets
 /// `event.handled` (observers receive the same object). Returns whether it was handled.
 /// Used for Click, KeyInput and TextInput, so a container can react to what happens
-/// inside it, like DOM event bubbling.
+/// inside it, like DOM event bubbling. With a valid `last` (an ancestor, e.g. the active
+/// Modal) the event goes no further than it.
 template <typename E>
-bool bubble(flecs::entity entity, E& event) {
+bool bubble(flecs::entity entity, E& event, flecs::entity last = {}) {
   for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
     e.emit<E>(event);
-    if (event.handled) {
-      return true;
+    if (event.handled || (last.id() != 0 && e == last)) {
+      return event.handled;
     }
   }
   return false;

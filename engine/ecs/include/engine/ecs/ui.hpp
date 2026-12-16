@@ -8,6 +8,7 @@
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/modal.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/platform/clipboard.hpp"
 #include "engine/platform/input.hpp"

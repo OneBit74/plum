@@ -4,11 +4,13 @@
 #include <cstdint>
 #include <optional>
 #include <tuple>
+#include <utility>
 
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/theme.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/modal.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "stacking.hpp"
@@ -74,6 +76,8 @@ struct PickFilter {
   bool dropTargets{false};
   std::string_view kind{};
   flecs::entity skip{};  // subtree left out (the dragged entity)
+  // Nothing drawn below this (layer, stack) can be hit: the active modal's (see Modal).
+  std::optional<std::pair<std::uint8_t, std::uint16_t>> floor{};
 
   [[nodiscard]] bool accepts(flecs::entity entity) const {
     if (!dropTargets) {
@@ -106,7 +110,8 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
   if (area && !clippedAway && contains(*area, world, point)) {
     const EffectiveDrawOrder order = detail::orderIn(entity, scope);
     const Candidate candidate{entity, order.layer, order.stack, order.z, mySequence, accepted};
-    if (!found || candidate.drawnAfter(best)) {
+    const bool belowModal = filter.floor && std::pair{order.layer, order.stack} < *filter.floor;
+    if (!belowModal && (!found || candidate.drawnAfter(best))) {
       best = candidate;
       found = true;
     }
@@ -123,6 +128,16 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
 }
 
 bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
+
+// What the active modal under `root` leaves pickable: what is drawn with it or in front.
+PickFilter modalFloor(flecs::entity root, PickFilter filter) {
+  const flecs::entity modal = activeModal(root);
+  if (modal.is_valid()) {
+    const EffectiveDrawOrder order = effectiveDrawOrder(modal);
+    filter.floor = std::pair{order.layer, order.stack};
+  }
+  return filter;
+}
 
 glm::mat3 localMatrix(const Transform2D& t) { return affine2D(t.position, t.rotation, t.scale); }
 
@@ -156,6 +171,7 @@ void registerInteractionComponents(flecs::world& world) {
   world.component<Drop>();
   world.component<TracksPointer>();
   world.component<PointerHeld>();
+  registerModalComponents(world);
 }
 
 flecs::entity pickDropTarget(flecs::entity root, glm::vec2 point, std::string_view kind,
@@ -165,7 +181,7 @@ flecs::entity pickDropTarget(flecs::entity root, glm::vec2 point, std::string_vi
   Candidate best;
   bool found = false;
   pickSubtree(root, glm::mat3{1.0F}, point, std::nullopt, sequence, best, found,
-              PickFilter{.dropTargets = true, .kind = kind, .skip = skip}, {});
+              modalFloor(root, PickFilter{.dropTargets = true, .kind = kind, .skip = skip}), {});
   return found && best.accepted ? best.entity : flecs::entity{};
 }
 
@@ -174,7 +190,7 @@ flecs::entity pick(flecs::entity root, glm::vec2 point) {
   std::uint32_t sequence = 0;
   Candidate best;
   bool found = false;
-  pickSubtree(root, glm::mat3{1.0F}, point, std::nullopt, sequence, best, found, PickFilter{}, {});
+  pickSubtree(root, glm::mat3{1.0F}, point, std::nullopt, sequence, best, found, modalFloor(root, {}), {});
   return found && best.accepted ? best.entity : flecs::entity{};
 }
 
@@ -183,7 +199,7 @@ flecs::entity pickTopmost(flecs::entity root, glm::vec2 point) {
   std::uint32_t sequence = 0;
   Candidate best;
   bool found = false;
-  pickSubtree(root, glm::mat3{1.0F}, point, std::nullopt, sequence, best, found, PickFilter{}, {});
+  pickSubtree(root, glm::mat3{1.0F}, point, std::nullopt, sequence, best, found, modalFloor(root, {}), {});
   return found ? best.entity : flecs::entity{};
 }
 
@@ -241,6 +257,11 @@ void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
   pressed_ = flecs::entity{};
   // Pressing inside a stacking context (a window) brings it to the front.
   pressTopmost_ = pickTopmost(root, at);
+  // A press outside the active modal: blocked; it may ask the modal to close.
+  if (const flecs::entity modal = activeModal(root); modal.is_valid() && !alive(pressTopmost_) &&
+                                                    modal.get<Modal>().closeOnOutsideClick) {
+    modal.emit<CloseRequested>({CloseReason::OutsideClick});
+  }
   const flecs::entity context = stackingContextOf(pressTopmost_);
   if (context.id() != 0 && context.get<StackingContext>().raiseOnPress) {
     bringToFront(context);
@@ -307,7 +328,7 @@ void PointerInteraction::release(flecs::entity root, glm::vec2 at) {
     pressed_.remove<Pressed>();
     if (!dragged && pick(root, at) == pressed_) {
       Click click{at};
-      bubble(pressed_, click);
+      bubble(pressed_, click, activeModal(root));  // not past a modal
     }
   }
   pressed_ = flecs::entity{};

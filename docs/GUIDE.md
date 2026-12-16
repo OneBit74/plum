@@ -214,6 +214,7 @@ them):
 
 ```cpp
 engine::updateAnimations(world, seconds);                 // 0. Animated callbacks
+engine::updateModals(world);                              //    modals onto the top layer
 scrolling.update(root, pointerState, focus.focused(),    // 1. wheel, scrollbars, keys,
                  events, seconds);                       //    auto-scroll, scroll-into-view
 engine::updateLayout(layoutRoot, viewport, renderer);     // 2. for each layout root
@@ -328,6 +329,33 @@ the outer one.
 
 Helpers: `bringToFront(entity)`; `stackingContextOf(entity)`; `effectiveDrawOrder(entity)`
 gives layer, stack and z, for overlays you draw yourself.
+
+#### `Modal`
+
+**data** · `ecs/modal.hpp`
+
+A window that asks for a decision (adding it brings a `StackingContext`). While it is
+shown (not `Hidden`), nothing drawn below it takes input: hover, presses, clicks, the
+wheel, scroll keys and drop targets behind it are blocked, and a blocked press neither
+raises a window nor moves focus. Focus moves to its first focusable when it opens (and back
+into it if code focuses something behind it); Tab cycles inside it; keys and typed text
+bubble up to the modal but not past it, so shortcuts on the root do not fire (with nothing
+focused, keys go to the modal). Contexts drawn in front of it, such as a dropdown's popup
+opened from inside, keep working. `updateModals(world)` (part of `UiSystem::update`) moves
+every shown modal onto the highest layer any `DrawOrder` uses, so it is in front whatever
+layer it was built on. The modal in front wins when several are open.
+
+Closing is the application's job: destruct the modal or add `Hidden`, from its own buttons
+or from a `CloseRequested` observer. By default Escape and outside presses close nothing.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `closeOnEscape` | `bool` | `false` | An Escape nothing inside handled emits `CloseRequested{Escape}` on the modal. |
+| `closeOnOutsideClick` | `bool` | `false` | A press outside the modal emits `CloseRequested{OutsideClick}` on it. |
+
+Helpers: `activeModal(root)` (the modal in front, or invalid), `blockedByModal(entity,
+modal)`. Dimming what lies behind is not built in yet: draw a translucent box under the
+dialog yourself if you want it. See the recipe [A modal dialog](#a-modal-dialog).
 
 #### Tags
 
@@ -1236,6 +1264,7 @@ itself; capture only the other entities the callback changes.
 | `DragEnter{dragged, handle}`, `DragLeave{dragged, handle}` | `PointerInteraction` | On a `DropTarget` when a droppable drag moves onto / off it. `dragged` is what moves, `handle` the `Draggable`. |
 | `Drop{dragged, handle, position, local}` | `PointerInteraction` | On the `DropTarget` under the pointer at release (before `DragEnd`). `local`: in the target's space (top-left origin if laid out). |
 | `FocusGained`, `FocusLost` | `FocusManager` | Focus moves. |
+| `CloseRequested{reason}` | `FocusManager`, `PointerInteraction` | On a `Modal` whose flags allow it: Escape (`CloseReason::Escape`) or a press outside it (`CloseReason::OutsideClick`). Observe it to close the modal. |
 | `KeyInput{event, handled}` | `FocusManager` | A key event (not Tab) for the focused entity, bubbling up; with nothing focused it goes to the root. `event.key`, `.action`, `.modifiers`. |
 | `TextInput{codepoint, handled}` | `FocusManager` | A typed character (keyboard layout applied), routed like `KeyInput`. |
 | `TextChanged` | text field | After every edit. |
@@ -1539,6 +1568,47 @@ engine::makeButton(window, "Close").observe<engine::Click>([window](engine::Clic
 
 The window is a layout root of its own, which `UiSystem::update` lays out like the panel
 above.
+
+### A modal dialog
+
+A `Modal` window blocks input to everything behind it until the application closes it.
+Escape and outside clicks close nothing unless its flags say so, and then they only emit
+`CloseRequested`; the application's own close action decides.
+
+<!-- guide-example: recipe-modal -->
+```cpp
+const flecs::entity note = engine::makeWindow(root, {.width = engine::SizeRule::fixed(300), .title = "Note"});
+const flecs::entity status = engine::makeLabel(note, "Unsaved changes");
+world.entity().child_of(note).set<engine::TextField>({.placeholder = "Blocked while the dialog is open"});
+
+// A decision the user has to make: nothing behind the dialog takes input until it closes.
+const flecs::entity dialog = engine::makeWindow(
+    root, {.position = {40, 50}, .width = engine::SizeRule::fixed(280), .border = true});
+dialog.set<engine::Modal>({.closeOnEscape = true});  // Escape asks to close; outside clicks do not
+engine::makeLabel(dialog, "Discard changes?", 17.0F);
+engine::makeLabel(dialog, "Your edits to this note will be lost.", 0.0F, engine::ThemeColor::TextDim);
+const flecs::entity buttons = world.entity().child_of(dialog).set<engine::LayoutContainer>(
+    {.direction = engine::LayoutDirection::Row, .gap = 8, .justify = engine::LayoutJustify::End});
+// The close action is the application's: both buttons and Escape remove the dialog.
+const auto close = [status](flecs::entity window, const char* outcome) {
+  status.ensure<engine::TextVisual>().text = outcome;
+  window.destruct();
+};
+engine::makeButton(buttons, "Keep editing").observe<engine::Click>([dialog, close](engine::Click&) {
+  close(dialog, "Still editing");
+});
+engine::makeButton(buttons, "Discard", {.role = engine::ThemeColor::Danger})
+    .observe<engine::Click>([dialog, close](engine::Click&) { close(dialog, "Discarded"); });
+dialog.observe<engine::CloseRequested>([close](flecs::entity self, engine::CloseRequested&) {
+  close(self, "Still editing");
+});
+```
+
+<img src="images/recipe-modal.png" width="384" alt="A modal dialog over a status label">
+<!-- /guide-example -->
+
+While the dialog is open, the note's text field cannot be clicked or focused, Tab moves
+between the two buttons only, and keys do not reach shortcuts on the root.
 
 ## Drawing without the ECS
 

@@ -3,6 +3,7 @@
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/modal.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/ecs/widgets.hpp"
@@ -65,6 +66,7 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   ENGINE_ZONE_SCOPED;
   flecs::world world = root.world();
   updateAnimations(world, input.seconds);
+  updateModals(world);  // modals onto the top layer, before anything picks
   // Scrolling first, so new offsets show in this frame's layout.
   scrolling_.update(root, input.pointer, focus_.focused(), input.events, input.seconds);
   const glm::vec2 viewport = renderer.viewportSize();

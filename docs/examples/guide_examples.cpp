@@ -9,6 +9,7 @@
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/modal.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
@@ -388,6 +389,38 @@ flecs::entity recipeLiveLabel(flecs::entity root) {
   return window;
 }
 
+flecs::entity recipeModal(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-modal
+  const flecs::entity note = engine::makeWindow(root, {.width = engine::SizeRule::fixed(300), .title = "Note"});
+  const flecs::entity status = engine::makeLabel(note, "Unsaved changes");
+  world.entity().child_of(note).set<engine::TextField>({.placeholder = "Blocked while the dialog is open"});
+
+  // A decision the user has to make: nothing behind the dialog takes input until it closes.
+  const flecs::entity dialog = engine::makeWindow(
+      root, {.position = {40, 50}, .width = engine::SizeRule::fixed(280), .border = true});
+  dialog.set<engine::Modal>({.closeOnEscape = true});  // Escape asks to close; outside clicks do not
+  engine::makeLabel(dialog, "Discard changes?", 17.0F);
+  engine::makeLabel(dialog, "Your edits to this note will be lost.", 0.0F, engine::ThemeColor::TextDim);
+  const flecs::entity buttons = world.entity().child_of(dialog).set<engine::LayoutContainer>(
+      {.direction = engine::LayoutDirection::Row, .gap = 8, .justify = engine::LayoutJustify::End});
+  // The close action is the application's: both buttons and Escape remove the dialog.
+  const auto close = [status](flecs::entity window, const char* outcome) {
+    status.ensure<engine::TextVisual>().text = outcome;
+    window.destruct();
+  };
+  engine::makeButton(buttons, "Keep editing").observe<engine::Click>([dialog, close](engine::Click&) {
+    close(dialog, "Still editing");
+  });
+  engine::makeButton(buttons, "Discard", {.role = engine::ThemeColor::Danger})
+      .observe<engine::Click>([dialog, close](engine::Click&) { close(dialog, "Discarded"); });
+  dialog.observe<engine::CloseRequested>([close](flecs::entity self, engine::CloseRequested&) {
+    close(self, "Still editing");
+  });
+  // guide:end
+  return note;
+}
+
 }  // namespace
 
 const std::vector<Example>& examples() {
@@ -411,6 +444,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-fonts", .title = "The default font and a font by path", .build = recipeFonts},
       {.name = "recipe-images", .title = "An image by path and the missing-image placeholder", .build = recipeImages},
       {.name = "recipe-live-label", .title = "A window with a live label and a close button", .build = recipeLiveLabel},
+      {.name = "recipe-modal", .title = "A modal dialog over a status label", .build = recipeModal},
   };
   return all;
 }

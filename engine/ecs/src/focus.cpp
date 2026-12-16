@@ -7,6 +7,7 @@
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/modal.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/theme.hpp"
@@ -44,6 +45,15 @@ void collectFocusable(flecs::entity entity, std::vector<flecs::entity>& out) {
     out.push_back(entity);
   }
   entity.children([&](flecs::entity child) { collectFocusable(child, out); });
+}
+
+bool within(flecs::entity entity, flecs::entity ancestor) {
+  for (flecs::entity e = entity; e.is_valid(); e = e.parent()) {
+    if (e == ancestor) {
+      return true;
+    }
+  }
+  return false;
 }
 
 }  // namespace
@@ -112,8 +122,19 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
     focus({});
   }
 
-  // Presses on KeepsFocus entities (scrollbars, popup lists) leave focus where it is.
-  if (pointer != nullptr && pointer->pressedThisFrame() && !keepsFocus(pointer->pressTopmost())) {
+  // A modal keeps focus inside it: focus moves to its first focusable when it opens (or
+  // when code focused something behind it), and nothing outside can take it.
+  const flecs::entity modal = activeModal(root);
+  if (modal.is_valid() && !(alive(focused_) && within(focused_, modal))) {
+    std::vector<flecs::entity> inside;
+    collectFocusable(modal, inside);
+    focus(inside.empty() ? flecs::entity{} : inside.front());
+  }
+
+  // Presses on KeepsFocus entities (scrollbars, popup lists) leave focus where it is, and
+  // so do presses a modal blocks (nothing was hit).
+  const bool blocked = modal.is_valid() && pointer != nullptr && !alive(pointer->pressTopmost());
+  if (pointer != nullptr && pointer->pressedThisFrame() && !blocked && !keepsFocus(pointer->pressTopmost())) {
     const flecs::entity target = pointer->pressTarget();
     focus(alive(target) && target.has<Focusable>() ? target : flecs::entity{});
   }
@@ -122,11 +143,20 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
     if (const auto* key = std::get_if<KeyEvent>(&event)) {
       const bool pressed = key->action != KeyAction::Release;
       if (key->key == Key::Tab && pressed) {
-        moveFocus(root, key->modifiers.shift);
+        moveFocus(modal.is_valid() ? modal : root, key->modifiers.shift);
         continue;
       }
+      // Keys go to the focused entity and bubble up; with nothing focused they go to the
+      // modal, else the root. They never pass a modal.
       KeyInput input{*key};
-      const bool handled = bubble(alive(focused_) ? focused_ : root, input);
+      const flecs::entity top = modal.is_valid() ? modal : root;
+      const bool handled = bubble(alive(focused_) ? focused_ : top, input, modal);
+      if (!handled && modal.is_valid() && key->key == Key::Escape && key->action == KeyAction::Press) {
+        if (alive(modal) && modal.get<Modal>().closeOnEscape) {
+          modal.emit<CloseRequested>({CloseReason::Escape});
+        }
+        continue;  // focus stays inside the modal
+      }
       if (!alive(focused_)) {
         continue;
       }
@@ -139,11 +169,11 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
                              focused_.has<Interactive>() && !focused_.has<AcceptsText>();
       if (activates && !handled && alive(focused_)) {  // a handler that used the key wins
         Click click{};
-        bubble(focused_, click);
+        bubble(focused_, click, modal);
       }
     } else if (const auto* text = std::get_if<TextEvent>(&event)) {
       TextInput input{text->codepoint};
-      bubble(alive(focused_) ? focused_ : root, input);
+      bubble(alive(focused_) ? focused_ : (modal.is_valid() ? modal : root), input, modal);
     }
   }
   updateRing(root.world());
