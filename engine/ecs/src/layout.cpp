@@ -4,6 +4,7 @@
 #include <cstring>
 #include <cmath>
 #include <limits>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -168,12 +169,19 @@ class Layouter {
       assignedMain_[entity.id()] = inner[along];  // where the second measure breaks lines
     }
 
-    // Basis sizes; percentages of the inner size.
+    // The items' rules, read once (copies: arranging an item adds its LayoutRect, which
+    // can move other entities' components in memory); basis sizes, percentages of the
+    // inner size.
+    std::vector<LayoutItem> rules;
     std::vector<glm::vec2> sizes;
+    rules.reserve(items.size());
+    sizes.reserve(items.size());
     for (const flecs::entity item : items) {
+      rules.push_back(layoutItemOf(item));
       glm::vec2 s = preferred_[item.id()];
       for (int axis = 0; axis < 2; ++axis) {
-        if (const SizeRule rule = axisRule(item, axis); rule.kind == SizeRule::Kind::Percent) {
+        if (const SizeRule rule = axis == 0 ? rules.back().width : rules.back().height;
+            rule.kind == SizeRule::Kind::Percent) {
           s[axis] = std::clamp(rule.value * 0.01F * inner[axis], minimum_[item.id()][axis], maximum_[item.id()][axis]);
         }
       }
@@ -182,19 +190,26 @@ class Layouter {
 
     const glm::vec2 origin{container->padding.x, container->padding.y};
     float linePosition = 0.0F;  // across, from the first line
-    for (const Line& line : breakLines(sizes, along, inner[along], container->gap, container->wrap)) {
-      const auto first = static_cast<std::ptrdiff_t>(line.begin);
-      const auto last = static_cast<std::ptrdiff_t>(line.end);
-      const std::vector<flecs::entity> lineItems(items.begin() + first, items.begin() + last);
-      std::vector<glm::vec2> lineSizes(sizes.begin() + first, sizes.begin() + last);
-      const float gaps = container->gap * static_cast<float>(lineItems.size() - 1);
+    // One line without wrapping (no allocation: this runs for every container).
+    const Line single{0, items.size()};
+    std::vector<Line> wrapped;
+    if (container->wrap) {
+      wrapped = breakLines(sizes, along, inner[along], container->gap, true);
+    }
+    const std::span<const Line> lines = container->wrap ? std::span<const Line>{wrapped} : std::span<const Line>{&single, 1};
+    for (const Line& line : lines) {
+      const std::size_t count = line.end - line.begin;
+      const flecs::entity* lineItems = items.data() + line.begin;
+      const LayoutItem* lineRules = rules.data() + line.begin;
+      glm::vec2* lineSizes = sizes.data() + line.begin;
+      const float gaps = container->gap * static_cast<float>(count - 1);
 
       // Main axis: leftover space to the growing items by weight, or missing space taken
       // from the shrinkable ones (both within their min/max).
-      resolveMainAxis(lineItems, along, inner[along] - gaps, lineSizes);
+      resolveMainAxis(lineItems, lineRules, lineSizes, count, along, inner[along] - gaps);
       float used = gaps;
-      for (const glm::vec2& s : lineSizes) {
-        used += s[along];
+      for (std::size_t i = 0; i < count; ++i) {
+        used += lineSizes[i][along];
       }
       const float leftover = inner[along] - used;
 
@@ -202,7 +217,7 @@ class Layouter {
       float lineCross = inner[across];
       if (container->wrap) {
         lineCross = 0.0F;
-        for (std::size_t i = 0; i < lineItems.size(); ++i) {
+        for (std::size_t i = 0; i < count; ++i) {
           const float minimum = minimum_[lineItems[i].id()][across];
           lineCross = std::max(lineCross, std::min(lineSizes[i][across], std::max(inner[across], minimum)));
         }
@@ -211,8 +226,8 @@ class Layouter {
       // Start position and spacing along the main axis: pushed items take what is left,
       // else justify spends it.
       int pushed = 0;
-      for (const flecs::entity item : lineItems) {
-        pushed += layoutItemOf(item).pushToEnd ? 1 : 0;
+      for (std::size_t i = 0; i < count; ++i) {
+        pushed += lineRules[i].pushToEnd ? 1 : 0;
       }
       float position = 0.0F;
       float spacing = container->gap;
@@ -230,22 +245,23 @@ class Layouter {
             position = leftover;
             break;
           case LayoutJustify::SpaceBetween:
-            if (lineItems.size() > 1) {
-              spacing += leftover / static_cast<float>(lineItems.size() - 1);
+            if (count > 1) {
+              spacing += leftover / static_cast<float>(count - 1);
             }
             break;
         }
       }
 
-      for (std::size_t i = 0; i < lineItems.size(); ++i) {
+      for (std::size_t i = 0; i < count; ++i) {
         const flecs::entity item = lineItems[i];
+        const LayoutItem& rule = lineRules[i];
         glm::vec2& itemSize = lineSizes[i];
         // Cross axis: Grow items and Stretch alignment fill the line; others keep their
         // size. A fixed or percentage size across is kept even under Stretch (like CSS's
         // definite sizes).
-        const SizeRule acrossRule = axisRule(item, across);
+        const SizeRule acrossRule = across == 0 ? rule.width : rule.height;
         const bool definite = acrossRule.kind == SizeRule::Kind::Fixed || acrossRule.kind == SizeRule::Kind::Percent;
-        const LayoutAlign align = layoutItemOf(item).alignSelf.value_or(container->align);
+        const LayoutAlign align = rule.alignSelf.value_or(container->align);
         const bool fills = (align == LayoutAlign::Stretch && !definite) || acrossRule.kind == SizeRule::Kind::Grow;
         const glm::vec2 minimum = minimum_[item.id()];
         const glm::vec2 maximum = maximum_[item.id()];
@@ -261,7 +277,7 @@ class Layouter {
         } else if (align == LayoutAlign::End) {
           offset = room;
         }
-        if (layoutItemOf(item).pushToEnd) {
+        if (rule.pushToEnd) {
           position += pushShare;
         }
 
@@ -461,18 +477,17 @@ class Layouter {
   // Flexible lengths along the main axis: grow into `space` by weight up to each item's
   // maximum, or shrink by shrink x basis down to each minimum. Items that hit a limit are
   // frozen and the rest is shared again.
-  void resolveMainAxis(const std::vector<flecs::entity>& items, int along, float space,
-                       std::vector<glm::vec2>& sizes) {
-    const std::size_t n = items.size();
+  void resolveMainAxis(const flecs::entity* items, const LayoutItem* rules, glm::vec2* sizes, std::size_t n, int along,
+                       float space) {
     float basis = 0.0F;
-    for (const glm::vec2& s : sizes) {
-      basis += s[along];
+    for (std::size_t i = 0; i < n; ++i) {
+      basis += sizes[i][along];
     }
     const bool growing = space > basis;
     std::vector<float> factor(n, 0.0F);
     for (std::size_t i = 0; i < n; ++i) {
-      const LayoutItem& item = layoutItemOf(items[i]);
-      const SizeRule rule = axisRule(items[i], along);
+      const LayoutItem& item = rules[i];
+      const SizeRule rule = along == 0 ? item.width : item.height;
       if (growing) {
         factor[i] = rule.kind == SizeRule::Kind::Grow ? rule.value : 0.0F;
       } else {
