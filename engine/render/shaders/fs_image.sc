@@ -1,4 +1,4 @@
-$input v_color0, v_texcoord0, v_texcoord3, v_texcoord4, v_texcoord5, v_texcoord6
+$input v_color0, v_texcoord0, v_texcoord3
 
 #include <bgfx_shader.sh>
 
@@ -15,5 +15,5 @@ void main()
 {
 	// Both factors are premultiplied, so their product is too.
 	gl_FragColor = texture2D(s_image, v_texcoord0) * v_color0 *
-	               clipCoverage(v_texcoord3, v_texcoord4, v_texcoord5, v_texcoord6);
+	               clipCoverage(v_texcoord3);
 }

@@ -95,15 +95,21 @@ in the same commit (see `CLAUDE.md`).
   material, or after 16 384 quads (16-bit indices). Vertices go into bgfx's per-frame
   transient buffers; one draw call per batch. Quads entirely outside their clip are dropped
   before sorting.
-- **Clipping in the shaders.** Every vertex carries its clip (48 bytes, `VertexClip`): the
-  window rect, and optionally a shape (a rounded rectangle in a container's own
-  coordinates: the vertex's position there is computed on the CPU and interpolated, exact
-  because the map is affine). Each pixel's coverage is multiplied by
-  clamp(0.5 − d / pixel size) for the rect (d = distance outside it) and for the shape
-  (d = rounded-rectangle distance), so clip changes do not break batches (sandbox: 41 → 25
-  draw calls, `ui_bench`: 22 → 3) and rotated and rounded containers clip exactly. The scene
-  pass carries (rect, innermost rotated or rounded shape) down the tree (`clipping.hpp`);
-  picking applies the same test.
+- **Clip chains in the shaders.** Clips form a tree per frame: each `Clip` has a rect, an
+  optional shape (a rounded rectangle in a container's own coordinates) and a parent. The
+  DrawList keeps a clip table (`clipTexels()`: 5 RGBA32F texels per clip: rect cut to the
+  parents' rects, the window-to-shape map's two rows with the parent row and a shape flag,
+  half size, radii), deduplicated by a hash map over the clip's value; a one-entry cache
+  catches runs of draws with the same rect. Vertices carry only their clip's row (4
+  bytes). The fragment shader walks the chain (`clip.sh`, up to 8 levels; deeper chains
+  are cut, their rect still holding the outer rectangles) and multiplies the coverage of
+  each level: clamp(0.5 − d / pixel size) for the rect (d = distance outside it) and for
+  the shape (d = rounded-rectangle distance of the pixel mapped into shape coordinates;
+  pixel size from the window position's derivatives times the map's scale). Clip changes
+  do not break batches (sandbox 41 → 25 draw calls, `ui_bench` 22 → 3), and nested rotated
+  and rounded containers clip exactly at every level. The scene pass registers a clip for
+  each rotated or rounded scroll container, chained to the one above, and narrows a plain
+  rect for the others (`clipping.hpp`); picking tests each container on the way down.
 - **Rounded boxes and shadows.** Per-pixel signed distance to a rounded rectangle;
   coverage = clamp(0.5 − distance / pixel size), the pixel size taken from the derivative
   of the local position, so rotated boxes stay antialiased. Blur: Gaussian across the edge
@@ -122,9 +128,9 @@ in the same commit (see `CLAUDE.md`).
 `engine/render/src/damage.cpp`, `draw_list.cpp`, `bgfx_renderer.cpp`
 
 - **Footprint per quad** (after sorting): a hash (FNV-1a over 8-byte words with a
-  shift-xor) of everything that decides its pixels (vertices without their clip data,
-  kind, layer, stack, material, image id, and the clip and clip shape hashed once per
-  quad when it is added), its screen bounds within
+  shift-xor) of everything that decides its pixels (vertices without their clip row,
+  kind, layer, stack, material, image id, and the hash of the clip chain's contents, so a
+  clip landing in another row changes nothing), its screen bounds within
   its clip, and for opaque unrotated boxes without blur the area it fully hides (its rect
   minus the largest corner radius and a pixel of edge).
 - **Matching frames.** A hash map from hash to the previous frame's quad indices; the k-th
@@ -137,7 +143,7 @@ in the same commit (see `CLAUDE.md`).
   cheapest pairs until at most 8 remain. The result is disjoint, so each area is cleared
   (an opaque quad cut by the scissor) and drawn on its own: every batch whose bounds reach
   it, with scissor = area ∩ batch bounds (the shaders apply the clips). More than 60 % of
-  the window: one full redraw. Boxes under a clip shape count as hiding nothing.
+  the window: one full redraw. Boxes under a clip chain with a shape count as hiding nothing.
 - **Canvas.** The frame lives in an RGBA8 render target, copied to the window each frame
   without blending (rows flipped where render targets start at the bottom, OpenGL).
 

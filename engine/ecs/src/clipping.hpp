@@ -1,8 +1,6 @@
 #pragma once
 
-// The clip the scene pass and picking carry down the tree: an axis-aligned window
-// rectangle (the intersection of every clipping ancestor's bounds) and, where an ancestor
-// is rotated or rounded, that ancestor's exact shape (the innermost such one).
+// Clipping by scroll containers (and text fields), shared by the scene pass and picking.
 #include <optional>
 
 #include <glm/glm.hpp>
@@ -10,40 +8,55 @@
 #include "engine/render/affine2d.hpp"
 #include "engine/render/box.hpp"
 #include "engine/render/clip_rect.hpp"
+#include "engine/render/renderer.hpp"
 
 namespace engine::detail {
 
-struct SceneClip {
-  std::optional<ClipRect> rect;
+// The area an entity clips to: the rectangle lo..hi in its own coordinates, rounded by
+// `radii`. `bounds` is its window bounding box; `shape` is set when the bounding box is not
+// exact (rotated, sheared or rounded).
+struct ContainerClip {
+  ClipRect bounds;
   std::optional<ClipShape> shape;
 
-  [[nodiscard]] bool empty() const { return rect && rect->empty(); }
-
-  // Whether a window point survives the clip.
   [[nodiscard]] bool contains(glm::vec2 point) const {
-    if (rect && !(point.x >= rect->min.x && point.x < rect->max.x && point.y >= rect->min.y && point.y < rect->max.y)) {
-      return false;
-    }
-    return !shape || insideClipShape(*shape, point);
+    const bool inBounds =
+        point.x >= bounds.min.x && point.x < bounds.max.x && point.y >= bounds.min.y && point.y < bounds.max.y;
+    return inBounds && (!shape || insideClipShape(*shape, point));
   }
 };
 
-// `outer` narrowed to the rectangle lo..hi of an entity with world transform `world` and
-// corner radii `radii` (its own units). The rectangle becomes the shape when it is rotated,
-// sheared or rounded; otherwise the outer shape (if any) stays.
-[[nodiscard]] inline SceneClip clipInside(const SceneClip& outer, const glm::mat3& world, glm::vec2 lo, glm::vec2 hi,
-                                          CornerRadii radii = CornerRadii{0.0F}) {
-  const ClipRect bounds = transformedBounds(world, lo, hi);
-  SceneClip clip{.rect = outer.rect ? intersect(*outer.rect, bounds) : bounds, .shape = outer.shape};
+[[nodiscard]] inline ContainerClip containerClip(const glm::mat3& world, glm::vec2 lo, glm::vec2 hi,
+                                                 CornerRadii radii = CornerRadii{0.0F}) {
+  ContainerClip clip{.bounds = transformedBounds(world, lo, hi), .shape = std::nullopt};
   const glm::vec2 size = hi - lo;
   const CornerRadii fitted = fitCornerRadii(size, radii);
   const bool turned = world[0][1] != 0.0F || world[1][0] != 0.0F;
-  const bool rounded = fitted != CornerRadii{0.0F};
-  if ((turned || rounded) && size.x > 0.0F && size.y > 0.0F) {
+  if ((turned || fitted != CornerRadii{0.0F}) && size.x > 0.0F && size.y > 0.0F) {
     const glm::vec2 center = (lo + hi) * 0.5F;
     glm::mat3 toCenter{1.0F};
     toCenter[2] = glm::vec3{-center, 1.0F};
     clip.shape = ClipShape{.toLocal = toCenter * glm::inverse(world), .halfSize = size * 0.5F, .radii = fitted};
+  }
+  return clip;
+}
+
+// The clip the scene pass carries down the tree: the window rectangle all clipping
+// ancestors leave (for culling, and as each draw's `clip`) and the registered chain of
+// those that need more than their rectangle (rotated or rounded ones), every level exact.
+struct SceneClip {
+  std::optional<ClipRect> rect;
+  ClipId id{kNoClipId};
+
+  [[nodiscard]] bool empty() const { return rect && rect->empty(); }
+};
+
+// `outer` narrowed to `inner`: a shaped clip is registered with the renderer as a new link
+// of the chain; a plain rectangle only narrows the rect.
+[[nodiscard]] inline SceneClip clipInside(const SceneClip& outer, const ContainerClip& inner, IRenderer& renderer) {
+  SceneClip clip{.rect = outer.rect ? intersect(*outer.rect, inner.bounds) : inner.bounds, .id = outer.id};
+  if (inner.shape) {
+    clip.id = renderer.addClip({.rect = *clip.rect, .shape = inner.shape, .parent = outer.id});
   }
   return clip;
 }

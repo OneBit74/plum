@@ -277,6 +277,7 @@ class BgfxRenderer final : public IRenderer {
   }
 
   void drawBox(const Box& box) override { drawList_.addBox(box); }
+  ClipId addClip(const Clip& clip) override { return drawList_.addClip(clip); }
 
   void drawText(const Text& text) override {
     ENGINE_ZONE_SCOPED_N("Renderer::drawText");
@@ -293,7 +294,7 @@ class BgfxRenderer final : public IRenderer {
     if (font.fallbacks().empty()) {
       drawList_.addGlyphs(glyphs, text.color, text.layer, text.z,
                           static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform,
-                          text.clip, text.stack, text.clipShape);
+                          text.clip, text.stack, text.clipId);
       return;
     }
     // Fallback glyphs live in their own font's textures: one submission per font.
@@ -315,7 +316,7 @@ class BgfxRenderer final : public IRenderer {
       }
       drawList_.addGlyphs(group, text.color, text.layer, text.z,
                           static_cast<MaterialId>(kFirstFontMaterial + *id), text.transform, text.clip,
-                          text.stack, text.clipShape);
+                          text.stack, text.clipId);
     }
   }
 
@@ -353,6 +354,7 @@ class BgfxRenderer final : public IRenderer {
       drawList_.build();
       ENGINE_ZONE_VALUE(drawList_.footprints().size());  // quads
     }
+    pipelines_->updateClips(drawList_.clipTexels());
     submitFrame();
     stats_.fontUploadBytes = fontUploads;
     if (const bgfx::Stats* gpu = bgfx::getStats(); gpu != nullptr && gpu->gpuTimerFreq > 0) {

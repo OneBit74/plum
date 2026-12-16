@@ -55,6 +55,10 @@ class QuadPipelines {
   [[nodiscard]] static bgfx::TextureHandle createImageTexture(const ImageData& image);
 
   /// Submit one batch of quads into `view`. Return false if transient buffer space ran out.
+  /// Uploads the clip table (DrawList::clipTexels()) that every later submit reads; until
+  /// the first call it holds only row 0 (no clip). The texture grows as needed.
+  void updateClips(std::span<const glm::vec4> texels);
+
   bool submitBoxes(bgfx::ViewId view, std::span<const BoxVertex> vertices) const;
   bool submitGlyphs(bgfx::ViewId view, std::span<const GlyphVertex> vertices,
                     const FontTextures& font) const;
@@ -74,6 +78,11 @@ class QuadPipelines {
   bgfx::UniformHandle curvesSampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle bandsSampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle imageSampler_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle clipsSampler_ = BGFX_INVALID_HANDLE;
+  bgfx::TextureHandle clips_ = BGFX_INVALID_HANDLE;  // RGBA32F, kClipTexels x capacity
+  std::uint32_t clipCapacity_{};
+
+  void bindClips() const;
 };
 
 }  // namespace engine

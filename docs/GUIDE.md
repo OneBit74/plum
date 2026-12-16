@@ -1032,8 +1032,8 @@ container's shape: rounded corners (its `Themed::radius` or `BoxVisual::cornerRa
 container without a visible box can take a radius through `Themed{.radius = ...}`) and
 rotation or scale are clipped exactly, with antialiased edges, and picking uses the same
 shape (a row's corner cut off by the container cannot be clicked). Nested containers
-intersect their clips; when several of them are rounded or rotated, the innermost one is
-exact and the outer ones clip to their screen bounding boxes. Content scrolled out of
+clip by all of their shapes at once, every level exact (up to 8 rounded or rotated levels;
+deeper ones clip to their rectangles). Content scrolled out of
 view costs little: laid-out text outside the clip is neither shaped nor drawn, and quads
 outside their clip are dropped before sorting.
 
@@ -1899,12 +1899,25 @@ the edges for shadows. `roundedBoxDistance` / `fitCornerRadii`
 Each draw takes `layer`, `stack` (sorts between layer and z: everything with a lower stack
 draws first; the ECS uses it for stacking contexts), `z`, a `transform` (`glm::mat3`, see `affine2d.hpp`:
 `affine2D`, `rotationAround`), an optional `clip` rectangle (window pixels) and an optional
-`clipShape` (`ClipShape{toLocal, halfSize, radii}`, `render/clip_rect.hpp`: a rectangle in
-its own coordinates, rotated, scaled or rounded; `toLocal` maps window pixels to
-coordinates centered on it; it must lie inside `clip`). The shaders cut every pixel
-against both, antialiased at fractional edges (pixel-aligned edges stay hard), so draws
-with different clips still share a draw call. `insideClipShape(shape, point)`
-(`render/box.hpp`) is the same test on the CPU.
+`clipId`: a clip registered for this frame with `addClip(Clip{rect, shape, parent})`
+(`render/clip_rect.hpp`). A `Clip` keeps the pixels inside its `rect`, inside its
+`shape` if it has one (`ClipShape{toLocal, halfSize, radii}`: a rectangle in its own
+coordinates, rotated, scaled or rounded; `toLocal` maps window pixels to coordinates
+centered on it) and inside its `parent` clip, so nested clips are chains; equal clips get
+the same id, and ids are valid until the next `beginFrame()`. The shaders cut every pixel
+against the whole chain (up to 8 levels), antialiased at fractional edges (pixel-aligned
+edges stay hard), so draws with different clips still share a draw call.
+`insideClipShape(shape, point)` (`render/box.hpp`) is the shape test on the CPU.
+
+```cpp
+// A list with rounded corners inside a turned card: rows drawn in it are cut by both.
+engine::ClipShape card{.toLocal = glm::inverse(engine::affine2D({300, 200}, 0.2F, glm::vec2{1})),
+                       .halfSize = {150, 100}, .radii = glm::vec4{12}};
+const engine::ClipId cardClip = renderer.addClip(
+    {.rect = engine::transformedBounds(glm::inverse(card.toLocal), -card.halfSize, card.halfSize), .shape = card});
+const engine::ClipId listClip = renderer.addClip({.rect = {{200, 150}, {420, 260}}, .parent = cardClip});
+renderer.drawBox({.center = {300, 160}, .size = {260, 30}, .color = {1, 1, 1, 1}, .clipId = listClip});
+```
 `requestScreenshot(done)` captures the next frame; `done` gets its pixels (`Screenshot`:
 RGBA8, physical pixels, top row first) a frame or two later. `viewportSize()` is the
 drawable area in logical pixels. When a font gains glyphs,

@@ -30,8 +30,9 @@ struct Image {
   std::uint16_t stack{0};
   glm::mat3 transform{1.0F};        // applied after center/size/rotation (see affine2d.hpp)
   std::optional<ClipRect> clip{};  // window pixels drawn into; none draws everywhere
-  /// A rotated or rounded clip (see ClipShape), inside `clip`; none: `clip` alone.
-  std::optional<ClipShape> clipShape{};
+  /// A clip registered this frame (IRenderer::addClip): the draw is also cut to it and
+  /// its parents (rounded, rotated, nested clips). kNoClipId: `clip` alone.
+  ClipId clipId{kNoClipId};
 };
 
 }  // namespace engine

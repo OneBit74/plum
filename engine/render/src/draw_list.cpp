@@ -78,62 +78,10 @@ void appendGlyph(const GlyphQuad& quad, std::uint32_t abgr, const glm::mat3& tra
   vertex(quad.screenMin.x, quad.screenMax.y, quad.emMin.x, quad.emMin.y);
 }
 
-// The clip data of the quad just appended: the rect and, with a shape, each corner in the
-// shape's coordinates (affine, so interpolating them is exact).
-template <typename Vertex>
-void clipLastQuad(std::vector<Vertex>& vertices, const std::optional<ClipRect>& clip,
-                  const std::optional<ClipShape>& shape) {
-  if (!clip && !shape) {
-    return;
-  }
-  VertexClip data;
-  if (clip) {
-    data.rect = {clip->min, clip->max};
-  }
-  if (shape) {
-    data.local.z = shape->halfSize.x;
-    data.local.w = shape->halfSize.y;
-    data.radii = shape->radii;
-  }
-  for (std::size_t i = vertices.size() - 4; i < vertices.size(); ++i) {
-    Vertex& v = vertices[i];
-    v.clip = data;
-    if (shape) {
-      const glm::vec3 local = shape->toLocal * glm::vec3{v.x, v.y, 1.0F};
-      v.clip.local.x = local.x;
-      v.clip.local.y = local.y;
-    }
-  }
-}
-
-// Whether the quad just appended to `vertices` lies entirely outside `clip`; such a quad
-// would draw nothing (the scissor removes it), so it is dropped before sorting.
-template <typename Vertex>
-bool lastQuadOutside(const std::vector<Vertex>& vertices, const std::optional<ClipRect>& clip) {
-  if (!clip) {
-    return false;
-  }
-  glm::vec2 lo{vertices[vertices.size() - 4].x, vertices[vertices.size() - 4].y};
-  glm::vec2 hi = lo;
-  for (std::size_t i = vertices.size() - 3; i < vertices.size(); ++i) {
-    lo = glm::min(lo, glm::vec2{vertices[i].x, vertices[i].y});
-    hi = glm::max(hi, glm::vec2{vertices[i].x, vertices[i].y});
-  }
-  return hi.x <= clip->min.x || hi.y <= clip->min.y || lo.x >= clip->max.x || lo.y >= clip->max.y;
-}
-
-template <typename Vertex>
-bool dropIfOutside(std::vector<Vertex>& vertices, const std::optional<ClipRect>& clip) {
-  if (!lastQuadOutside(vertices, clip)) {
-    return false;
-  }
-  vertices.resize(vertices.size() - 4);
-  return true;
-}
-
 // Where an opaque, unrotated box without blur hides what is behind it: its rect without the
-// rounded corners' reach and a pixel of antialiased edge, within its clip.
-std::optional<ClipRect> opaqueArea(const Box& box) {
+// rounded corners' reach and a pixel of antialiased edge, within its clip (none when the clip
+// has a shape, which may cut into it).
+std::optional<ClipRect> opaqueArea(const Box& box, const std::optional<ClipRect>& clip, bool exactClip) {
   const auto solid = [](const glm::vec4& c) { return c.a >= 1.0F; };
   bool opaque = solid(box.color) && box.blur <= 0.0F && box.rotation == 0.0F &&
                 (box.borderWidth <= 0.0F || solid(box.borderColor)) && box.transform[0][1] == 0.0F &&
@@ -152,11 +100,11 @@ std::optional<ClipRect> opaqueArea(const Box& box) {
   const glm::vec2 lo = transformPoint(box.transform, box.center - half + glm::vec2{inset});
   const glm::vec2 hi = transformPoint(box.transform, box.center + half - glm::vec2{inset});
   ClipRect area{lo + glm::vec2{1.0F}, hi - glm::vec2{1.0F}};
-  if (box.clipShape) {
+  if (!exactClip) {
     return std::nullopt;  // rounded or rotated clips cut into the area
   }
-  if (box.clip) {
-    area = intersect(area, *box.clip);
+  if (clip) {
+    area = intersect(area, *clip);
   }
   if (area.empty()) {
     return std::nullopt;
@@ -186,20 +134,8 @@ std::uint64_t hashValue(std::uint64_t hash, const T& value) {
   return hashBytes(hash, &value, sizeof value);
 }
 
-// The clip part of a quad's pixels, hashed once per quad instead of in every vertex (the
-// per-vertex clip data follows from the positions, the rect and the shape).
-std::uint64_t clipHash(const std::optional<ClipRect>& clip, const std::optional<ClipShape>& shape) {
-  std::uint64_t hash = 0;
-  if (clip) {
-    hash = hashValue(hash + 1, *clip);
-  }
-  if (shape) {
-    hash = hashValue(hash + 2, *shape);
-  }
-  return hash;
-}
-
-// A quad's vertices without their clip data (see clipHash()).
+// A quad's vertices without their clip index (rows change with unrelated clips; the
+// clip's own hash goes into the footprint instead).
 template <typename Vertex>
 std::uint64_t hashQuad(std::uint64_t hash, const Vertex* vertices) {
   for (int i = 0; i < 4; ++i) {
@@ -225,7 +161,101 @@ void copyQuad(const std::vector<Vertex>& from, std::uint32_t quad, std::vector<V
   to.insert(to.end(), first, first + 4);
 }
 
+template <typename Vertex>
+ClipRect lastQuadBounds(const std::vector<Vertex>& vertices) {
+  return quadBounds(&vertices[vertices.size() - 4]);
+}
+
+bool outside(const ClipRect& quad, const ClipRect& clip) {
+  return quad.max.x <= clip.min.x || quad.max.y <= clip.min.y || quad.min.x >= clip.max.x || quad.min.y >= clip.max.y;
+}
+
+// The window-to-shape map as the shader reads it: two rows of (x, y, 1) coefficients.
+std::pair<glm::vec3, glm::vec3> mapRows(const glm::mat3& m) { return {{m[0][0], m[1][0], m[2][0]}, {m[0][1], m[1][1], m[2][1]}}; }
+
 }  // namespace
+
+std::optional<ClipRect> DrawList::clipBounds(ClipId clip) const {
+  if (clip == kNoClipId || clip >= clips_.size()) {
+    return std::nullopt;
+  }
+  return clips_[clip].bounds;
+}
+
+ClipId DrawList::addClip(const Clip& clip) {
+  Clip key = clip;
+  key.parent = clip.parent < clips_.size() ? clip.parent : kNoClipId;
+  const ClipId parent = key.parent;
+  const std::uint64_t keyHash = hashValue(hashValue(hashValue(0, key.rect), key.parent), key.shape.value_or(ClipShape{}));
+  if (const auto found = clipIds_.find(keyHash); found != clipIds_.end() && clips_[found->second].clip == key) {
+    return found->second;
+  }
+  ClipInfo info{.clip = key, .bounds = clip.rect};
+  std::uint64_t hash = hashValue(14695981039346656037ULL, clip.rect);
+  if (clip.shape) {
+    hash = hashValue(hash + 1, *clip.shape);
+    info.exact = false;
+  }
+  // Depth: the shaders follow at most kMaxClipDepth levels; beyond, the chain is cut (the
+  // rect, already cut to every parent's, still holds the outer levels' rectangles).
+  int depth = 1;
+  ClipId shaderParent = parent;
+  if (parent != kNoClipId) {
+    const ClipInfo& up = clips_[parent];
+    info.bounds = intersect(info.bounds, up.bounds);
+    hash = hashValue(hash, up.hash);
+    info.exact = info.exact && up.exact;
+    for (ClipId p = parent; p != kNoClipId; p = clips_[p].clip.parent) {
+      ++depth;
+    }
+    if (depth > kMaxClipDepth) {
+      shaderParent = kNoClipId;
+    }
+  }
+  info.hash = hash;
+  const auto id = static_cast<ClipId>(clips_.size());
+  clips_.push_back(info);
+  clipIds_[keyHash] = id;
+  const auto [row0, row1] = clip.shape ? mapRows(clip.shape->toLocal) : std::pair{glm::vec3{0.0F}, glm::vec3{0.0F}};
+  clipTexels_.push_back({info.bounds.min, info.bounds.max});
+  clipTexels_.push_back({row0, static_cast<float>(shaderParent)});
+  clipTexels_.push_back({row1, clip.shape ? 1.0F : 0.0F});
+  clipTexels_.push_back(clip.shape ? glm::vec4{clip.shape->halfSize, 0.0F, 0.0F} : glm::vec4{0.0F});
+  clipTexels_.push_back(clip.shape ? clip.shape->radii : glm::vec4{0.0F});
+  return id;
+}
+
+ClipId DrawList::clipFor(const std::optional<ClipRect>& rect, ClipId parent) {
+  if (parent >= clips_.size()) {
+    parent = kNoClipId;
+  }
+  if (!rect) {
+    return parent;
+  }
+  if (parent != kNoClipId && intersect(*rect, clips_[parent].bounds) == clips_[parent].bounds) {
+    return parent;  // the parent lies inside the rect: it adds nothing
+  }
+  // Runs of draws share their clip (the rows of one list): remember the last one.
+  if (lastClip_ != kNoClipId && lastClipRect_ == *rect && lastClipParent_ == parent) {
+    return lastClip_;
+  }
+  lastClip_ = addClip({.rect = *rect, .parent = parent});
+  lastClipRect_ = *rect;
+  lastClipParent_ = parent;
+  return lastClip_;
+}
+
+template <typename Vertex>
+bool DrawList::placeInClip(std::vector<Vertex>& vertices, ClipId clip) {
+  if (clip != kNoClipId && outside(lastQuadBounds(vertices), clips_[clip].bounds)) {
+    vertices.resize(vertices.size() - 4);  // it would draw nothing
+    return false;
+  }
+  for (std::size_t i = vertices.size() - 4; i < vertices.size(); ++i) {
+    vertices[i].clip = static_cast<float>(clip);
+  }
+  return true;
+}
 
 std::uint32_t packPremultiplied(const glm::vec4& color) {
   const float alpha = std::clamp(color.a, 0.0F, 1.0F);
@@ -235,44 +265,47 @@ std::uint32_t packPremultiplied(const glm::vec4& color) {
 
 void DrawList::addBox(const Box& box) {
   const auto quad = static_cast<std::uint32_t>(pendingBoxes_.size() / 4);
+  const ClipId clip = clipFor(box.clip, box.clipId);
   appendBox(box, pendingBoxes_);
-  if (dropIfOutside(pendingBoxes_, box.clip)) {
+  if (!placeInClip(pendingBoxes_, clip)) {
     return;
   }
-  clipLastQuad(pendingBoxes_, box.clip, box.clipShape);
-  items_.push_back({box.layer, box.stack, box.z, box.material, QuadKind::Box, quad, box.clip,
-                    clipHash(box.clip, box.clipShape), 0, opaqueArea(box)});
+  const bool exact = clip == kNoClipId || clips_[clip].exact;
+  items_.push_back({box.layer, box.stack, box.z, box.material, QuadKind::Box, quad, clip, 0,
+                    opaqueArea(box, clipBounds(clip), exact)});
 }
 
 void DrawList::addImage(const Image& image, MaterialId material) {
   const auto quad = static_cast<std::uint32_t>(pendingImages_.size() / 4);
+  const ClipId clip = clipFor(image.clip, image.clipId);
   appendImage(image, pendingImages_);
-  if (dropIfOutside(pendingImages_, image.clip)) {
+  if (!placeInClip(pendingImages_, clip)) {
     return;
   }
-  clipLastQuad(pendingImages_, image.clip, image.clipShape);
-  items_.push_back({image.layer, image.stack, image.z, material, QuadKind::Image, quad, image.clip,
-                    clipHash(image.clip, image.clipShape), image.image});
+  items_.push_back({image.layer, image.stack, image.z, material, QuadKind::Image, quad, clip, image.image});
 }
 
 void DrawList::addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color,
                          std::uint8_t layer, float z, MaterialId material,
                          const glm::mat3& transform, std::optional<ClipRect> clip,
-                         std::uint16_t stack, std::optional<ClipShape> clipShape) {
+                         std::uint16_t stack, ClipId clipId) {
   const std::uint32_t abgr = packPremultiplied(color);
-  const std::uint64_t clipped = clipHash(clip, clipShape);
+  const ClipId inside = glyphs.empty() ? kNoClipId : clipFor(clip, clipId);
   for (const GlyphQuad& glyph : glyphs) {
     const auto quad = static_cast<std::uint32_t>(pendingGlyphs_.size() / 4);
     appendGlyph(glyph, abgr, transform, pendingGlyphs_);
-    if (dropIfOutside(pendingGlyphs_, clip)) {
+    if (!placeInClip(pendingGlyphs_, inside)) {
       continue;
     }
-    clipLastQuad(pendingGlyphs_, clip, clipShape);
-    items_.push_back({layer, stack, z, material, QuadKind::Glyph, quad, clip, clipped});
+    items_.push_back({layer, stack, z, material, QuadKind::Glyph, quad, inside});
   }
 }
 
 void DrawList::clear() {
+  clips_.assign(1, ClipInfo{});  // row 0: no clip
+  clipTexels_.assign(kClipTexels, glm::vec4{0.0F});
+  clipIds_.clear();
+  lastClip_ = kNoClipId;
   items_.clear();
   footprints_.clear();
   pendingBoxes_.clear();
@@ -329,9 +362,10 @@ void DrawList::build() {
         bounds = quadBounds(&imageVertices_[std::size_t{quad} * 4]);
         break;
     }
-    hash = hashValue(hash, item.clipHash);
-    if (item.clip) {
-      bounds = intersect(bounds, *item.clip);
+    if (item.clip != kNoClipId) {
+      const ClipInfo& clip = clips_[item.clip];
+      hash = hashValue(hash, clip.hash);
+      bounds = intersect(bounds, clip.bounds);
     }
     footprints_.push_back({.hash = hash, .bounds = bounds, .opaque = item.opaque});
     const ClipRect quadBox = bounds;

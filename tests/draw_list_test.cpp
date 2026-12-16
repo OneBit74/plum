@@ -309,7 +309,7 @@ TEST(DrawListTest, ImagesWithDifferentTexturesBreakBatches) {
   EXPECT_EQ(list.batches()[1].firstQuad, 2U);
 }
 
-TEST(DrawListTest, ClipsTravelWithTheVerticesAndDoNotBreakBatches) {
+TEST(DrawListTest, ClipsAreTableRowsAndDoNotBreakBatches) {
   const engine::ClipRect field{{0.0F, 0.0F}, {50.0F, 20.0F}};
   DrawList list;
   list.addBox({.size = {1, 1}});
@@ -319,46 +319,85 @@ TEST(DrawListTest, ClipsTravelWithTheVerticesAndDoNotBreakBatches) {
   ASSERT_EQ(list.batches().size(), 2U);  // boxes, then the image
   EXPECT_EQ(list.batches()[0].quadCount, 2U);
   const auto boxes = list.boxVertices();
-  const engine::VertexClip none;
-  EXPECT_EQ(boxes[0].clip.rect, none.rect);
-  EXPECT_LT(boxes[0].clip.local.z, 0.0F);  // no shape
+  EXPECT_EQ(boxes[0].clip, 0.0F);  // row 0: no clip
   for (std::size_t i = 4; i < 8; ++i) {
-    EXPECT_EQ(boxes[i].clip.rect, glm::vec4(0.0F, 0.0F, 50.0F, 20.0F));
+    EXPECT_EQ(boxes[i].clip, 1.0F);
   }
-  EXPECT_EQ(list.imageVertices()[0].clip.rect, glm::vec4(0.0F, 0.0F, 50.0F, 20.0F));
+  EXPECT_EQ(list.imageVertices()[0].clip, 1.0F);  // the same rect: the same row
+  const auto texels = list.clipTexels();
+  ASSERT_EQ(texels.size(), 2 * engine::kClipTexels);
+  EXPECT_EQ(texels[engine::kClipTexels], glm::vec4(0.0F, 0.0F, 50.0F, 20.0F));  // rect
+  EXPECT_EQ(texels[engine::kClipTexels + 1].w, 0.0F);                          // no parent
+  EXPECT_EQ(texels[engine::kClipTexels + 2].w, 0.0F);                          // no shape
 }
 
-TEST(DrawListTest, ClipShapesGiveEachCornerItsShapeCoordinates) {
+TEST(DrawListTest, ClipChainsLinkTheirParentsAndCutTheirRects) {
   // A 40 x 20 clip centered at (100, 50), turned a quarter (its x runs down the window).
   engine::ClipShape shape{.halfSize = {20.0F, 10.0F}, .radii = glm::vec4{4.0F}};
   shape.toLocal = glm::inverse(engine::affine2D({100.0F, 50.0F}, std::numbers::pi_v<float> * 0.5F, glm::vec2{1.0F}));
   DrawList list;
-  list.addBox({.center = {100, 50}, .size = {10, 6}, .clip = engine::ClipRect{{90, 30}, {110, 70}}, .clipShape = shape});
+  const engine::ClipId outer = list.addClip({.rect = {{90, 30}, {110, 70}}, .shape = shape});
+  const engine::ClipId inner = list.addClip({.rect = {{95, 0}, {200, 60}}, .parent = outer});
+  EXPECT_EQ(list.addClip({.rect = {{95, 0}, {200, 60}}, .parent = outer}), inner);  // equal: shared
+  list.addBox({.center = {100, 50}, .size = {10, 6}, .clipId = inner});
+  list.addBox({.center = {150, 50}, .size = {10, 6}, .clipId = inner});  // outside the chain's bounds
   list.build();
-  const auto boxes = list.boxVertices();
-  ASSERT_EQ(boxes.size(), 4U);
-  for (const engine::BoxVertex& v : boxes) {
-    const glm::vec3 expected = shape.toLocal * glm::vec3{v.x, v.y, 1.0F};
-    EXPECT_NEAR(v.clip.local.x, expected.x, 1e-4F);
-    EXPECT_NEAR(v.clip.local.y, expected.y, 1e-4F);
-    EXPECT_EQ(v.clip.local.z, 20.0F);
-    EXPECT_EQ(v.clip.local.w, 10.0F);
-    EXPECT_EQ(v.clip.radii, glm::vec4{4.0F});
-  }
-  // Top-left corner of the quad (window x < 100, y < 50) lies at local y > 0, x < 0.
-  EXPECT_LT(boxes[0].clip.local.x, 0.0F);
-  EXPECT_GT(boxes[0].clip.local.y, 0.0F);
+  ASSERT_EQ(list.boxVertices().size(), 4U);
+  EXPECT_EQ(list.boxVertices()[0].clip, static_cast<float>(inner));
+  EXPECT_EQ(*list.clipBounds(inner), (engine::ClipRect{{95, 30}, {110, 60}}));  // cut to the parent
+  const auto row = [&](engine::ClipId id) { return list.clipTexels().subspan(std::size_t{id} * engine::kClipTexels, 5); };
+  EXPECT_EQ(row(inner)[1].w, static_cast<float>(outer));  // parent link
+  EXPECT_EQ(row(outer)[2].w, 1.0F);                       // has a shape
+  EXPECT_EQ(row(outer)[3], glm::vec4(20.0F, 10.0F, 0.0F, 0.0F));
+  EXPECT_EQ(row(outer)[4], glm::vec4{4.0F});
+  // The map rows give the shape coordinates of a window point, as the shader computes them.
+  const glm::vec2 point{103.0F, 58.0F};
+  const glm::vec3 expected = shape.toLocal * glm::vec3{point, 1.0F};
+  EXPECT_NEAR(glm::dot(glm::vec3{row(outer)[1]}, glm::vec3{point, 1.0F}), expected.x, 1e-4F);
+  EXPECT_NEAR(glm::dot(glm::vec3{row(outer)[2]}, glm::vec3{point, 1.0F}), expected.y, 1e-4F);
   EXPECT_TRUE(engine::insideClipShape(shape, {100.0F, 65.0F}));   // 15 down = local x 15
   EXPECT_FALSE(engine::insideClipShape(shape, {115.0F, 50.0F}));  // 15 right = local y -15
   EXPECT_FALSE(engine::insideClipShape(shape, {109.5F, 69.5F}));  // the rounded corner
 }
 
+TEST(DrawListTest, ChainsDeeperThanTheShaderFollowsAreCut) {
+  DrawList list;
+  engine::ClipId id = engine::kNoClipId;
+  for (int depth = 1; depth <= engine::kMaxClipDepth + 1; ++depth) {
+    id = list.addClip({.rect = {{0, 0}, {100.0F - static_cast<float>(depth), 100}}, .parent = id});
+  }
+  const auto texels = list.clipTexels();
+  EXPECT_EQ(texels[(std::size_t{id} * engine::kClipTexels) + 1].w, 0.0F);  // the 9th level: no parent
+  EXPECT_EQ(texels[std::size_t{id} * engine::kClipTexels], glm::vec4(0, 0, 100.0F - 9.0F, 100));
+  EXPECT_EQ(texels[(std::size_t{id - 1} * engine::kClipTexels) + 1].w, static_cast<float>(id - 2));
+}
+
+TEST(DrawListTest, FootprintsFollowWhatAClipDoesNotItsRow) {
+  // The same box in the same clip hashes the same, even when the clip lands in another row.
+  const auto hashOf = [](bool extraClipFirst) {
+    DrawList list;
+    if (extraClipFirst) {
+      list.addClip({.rect = {{5, 5}, {6, 6}}});
+    }
+    list.addBox({.center = {50, 50}, .size = {10, 10}, .clip = engine::ClipRect{{0, 0}, {60, 60}}});
+    list.build();
+    return list.footprints()[0].hash;
+  };
+  EXPECT_EQ(hashOf(false), hashOf(true));
+  DrawList moved;
+  moved.addBox({.center = {50, 50}, .size = {10, 10}, .clip = engine::ClipRect{{0, 0}, {52, 60}}});
+  moved.build();
+  EXPECT_NE(moved.footprints()[0].hash, hashOf(false));
+}
+
 TEST(DrawListTest, OpaqueBoxesUnderAClipShapeHideNothing) {
   DrawList list;
-  list.addBox({.center = {50, 50}, .size = {40, 40}, .color = {1, 0, 0, 1},
-               .clip = engine::ClipRect{{0, 0}, {100, 100}}, .clipShape = engine::ClipShape{.halfSize = {50, 50}}});
+  const engine::ClipId round = list.addClip({.rect = {{0, 0}, {100, 100}}, .shape = engine::ClipShape{.halfSize = {50, 50}}});
+  list.addBox({.center = {50, 50}, .size = {40, 40}, .color = {1, 0, 0, 1}, .clipId = list.addClip({.rect = {{0, 0}, {90, 90}}, .parent = round})});
+  list.addBox({.center = {50, 50}, .size = {40, 40}, .color = {1, 0, 0, 1}, .clip = engine::ClipRect{{0, 0}, {60, 60}}});
   list.build();
-  EXPECT_FALSE(list.footprints()[0].opaque.has_value());
+  EXPECT_FALSE(list.footprints()[0].opaque.has_value());  // a shape somewhere in its chain
+  EXPECT_TRUE(list.footprints()[1].opaque.has_value());
 }
 
 TEST(DrawListTest, DropsQuadsOutsideTheirClip) {

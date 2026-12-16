@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <unordered_map>
 #include <vector>
 
 #include "engine/render/box.hpp"
@@ -12,18 +13,13 @@
 
 namespace engine {
 
-/// Beyond this, a coordinate counts as unclipped (the clip rect of quads without a clip).
-inline constexpr float kNoClip = 1.0e6F;
-
-/// Clip data every vertex carries (TexCoord3, TexCoord4, TexCoord5 in all three layouts):
-/// the shaders cut against the window-pixel rect and, if there is one, the clip shape.
-struct VertexClip {
-  /// The vertex in the clip shape's coordinates (xy, interpolated) and the shape's half
-  /// size (zw); zw < 0: no shape.
-  glm::vec4 local{0.0F, 0.0F, -1.0F, -1.0F};
-  glm::vec4 rect{-kNoClip, -kNoClip, kNoClip, kNoClip};  // min x, min y, max x, max y
-  glm::vec4 radii{0.0F};                                  // the shape's corner radii
-};
+/// The clip table the shaders read (one row of kClipTexels RGBA32F texels per clip, row 0
+/// = no clip): rect (min, max; window pixels, already cut to the parents' rects); the
+/// window-to-shape map's first row and the parent's row; its second row and 1 if there is
+/// a shape; the shape's half size; its corner radii.
+inline constexpr std::uint32_t kClipTexels = 5;
+/// Levels of a chain the shaders follow; deeper chains are cut (see IRenderer::addClip).
+inline constexpr int kMaxClipDepth = 8;
 
 /// Matches the bgfx box layout: Position, TexCoord0 (2 floats), TexCoord1 and TexCoord2
 /// (4 floats), Color0 and Color1 (4 normalized bytes). The quad is one pixel larger than
@@ -37,7 +33,7 @@ struct BoxVertex {
   glm::vec4 shape{};      // half width, half height, border width, blur (TexCoord2)
   std::uint32_t abgr{};   // fill, premultiplied; bytes in memory are R, G, B, A
   std::uint32_t borderAbgr{};  // border, premultiplied
-  VertexClip clip{};
+  float clip{};                // row in the clip table (TexCoord3), 0: none
 };
 
 /// Matches the bgfx glyph layout. The per-glyph values are the same at all four corners.
@@ -49,7 +45,7 @@ struct GlyphVertex {
   glm::vec4 banding{};  // band scale and offset (TexCoord1)
   glm::vec4 glyph{};    // band location x, y and band max x, y as floats (TexCoord2)
   std::uint32_t abgr{};
-  VertexClip clip{};
+  float clip{};  // row in the clip table (TexCoord3), 0: none
 };
 
 /// Matches the bgfx image layout: Position, TexCoord0 and Color0 (premultiplied tint).
@@ -59,7 +55,7 @@ struct ImageVertex {
   float u{};
   float v{};
   std::uint32_t abgr{};
-  VertexClip clip{};
+  float clip{};  // row in the clip table (TexCoord3), 0: none
 };
 
 enum class QuadKind : std::uint8_t { Box, Glyph, Image };
@@ -100,7 +96,9 @@ class DrawList {
   void addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color, std::uint8_t layer,
                  float z, MaterialId material, const glm::mat3& transform = glm::mat3{1.0F},
                  std::optional<ClipRect> clip = std::nullopt, std::uint16_t stack = 0,
-                 std::optional<ClipShape> clipShape = std::nullopt);
+                 ClipId clipId = kNoClipId);
+  /// Registers a clip until clear(); equal clips share an id (see IRenderer::addClip).
+  ClipId addClip(const Clip& clip);
   void clear();
 
   /// Stable sort by (layer, stack, z, material), so submission order decides ties and
@@ -113,6 +111,10 @@ class DrawList {
   [[nodiscard]] std::span<const DrawBatch> batches() const { return batches_; }
   /// One per quad, in drawing order (after build()).
   [[nodiscard]] std::span<const QuadFootprint> footprints() const { return footprints_; }
+  /// The clip table for the shaders: kClipTexels texels per clip, row 0 = no clip.
+  [[nodiscard]] std::span<const glm::vec4> clipTexels() const { return clipTexels_; }
+  /// Window pixels a clip can leave visible (its rect cut to its parents'), if it clips.
+  [[nodiscard]] std::optional<ClipRect> clipBounds(ClipId clip) const;
 
  private:
   struct Item {
@@ -122,12 +124,30 @@ class DrawList {
     MaterialId material;
     QuadKind kind;
     std::uint32_t quad;  // index into the pending vertices of its kind
-    std::optional<ClipRect> clip;
-    std::uint64_t clipHash{};         // of clip and clip shape (see QuadFootprint::hash)
+    ClipId clip;
     std::uint32_t image{};            // ImageId of an image quad (its pixels can change under the same uv)
     std::optional<ClipRect> opaque{};  // see QuadFootprint
   };
 
+  // A registered clip: what the CPU needs besides its texels.
+  struct ClipInfo {
+    Clip clip;
+    ClipRect bounds;          // rect cut to the parents' bounds
+    std::uint64_t hash{};     // of its rect, shape and parents: what it does to pixels
+    bool exact{true};         // no shape in the chain: bounds is exactly what it keeps
+  };
+  // The clip a draw ends up in: its own rect (if any) inside `parent`.
+  ClipId clipFor(const std::optional<ClipRect>& rect, ClipId parent);
+  // Writes the vertex clip index of the quad just appended; false if it lies outside.
+  template <typename Vertex>
+  bool placeInClip(std::vector<Vertex>& vertices, ClipId clip);
+
+  std::vector<ClipInfo> clips_{ClipInfo{}};  // row 0: no clip
+  std::vector<glm::vec4> clipTexels_ = std::vector<glm::vec4>(kClipTexels, glm::vec4{0.0F});
+  std::unordered_map<std::uint64_t, ClipId> clipIds_;  // by content, for equal clips
+  ClipId lastClip_{kNoClipId};
+  ClipRect lastClipRect_{};
+  ClipId lastClipParent_{kNoClipId};
   std::vector<QuadFootprint> footprints_;
   std::vector<Item> items_;
   std::vector<BoxVertex> pendingBoxes_;

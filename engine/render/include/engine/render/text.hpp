@@ -30,8 +30,9 @@ struct Text {
   /// E.g. rotationAround(position, angle) spins the text around its pen start.
   glm::mat3 transform{1.0F};
   std::optional<ClipRect> clip{};  // window pixels drawn into; none draws everywhere
-  /// A rotated or rounded clip (see ClipShape), inside `clip`; none: `clip` alone.
-  std::optional<ClipShape> clipShape{};
+  /// A clip registered this frame (IRenderer::addClip): the draw is also cut to it and
+  /// its parents (rounded, rotated, nested clips). kNoClipId: `clip` alone.
+  ClipId clipId{kNoClipId};
   /// OpenType features in HarfBuzz syntax, comma separated: "tnum" (tabular digits),
   /// "-liga" (no ligatures), "ss01", "cv05=2"... Empty: the font's defaults.
   std::string_view features{};

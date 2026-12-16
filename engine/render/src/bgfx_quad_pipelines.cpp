@@ -1,10 +1,13 @@
 #include "bgfx_quad_pipelines.hpp"
 
+#include <algorithm>
 #include <array>
+#include <bit>
 
 #include <cstring>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 // embedded_shader.h assumes Linux also has D3D (DXBC) and WebGPU (WGSL) shaders. We only
 // compile the profiles bgfx_compile_shaders picks by default here: SPIR-V, GLSL and ESSL,
@@ -44,9 +47,9 @@
 namespace engine {
 namespace {
 
-static_assert(sizeof(BoxVertex) == 104, "BoxVertex must match the box vertex layout");
-static_assert(sizeof(GlyphVertex) == 100, "GlyphVertex must match the glyph vertex layout");
-static_assert(sizeof(ImageVertex) == 68, "ImageVertex must match the image vertex layout");
+static_assert(sizeof(BoxVertex) == 60, "BoxVertex must match the box vertex layout");
+static_assert(sizeof(GlyphVertex) == 56, "GlyphVertex must match the glyph vertex layout");
+static_assert(sizeof(ImageVertex) == 24, "ImageVertex must match the image vertex layout");
 
 const bgfx::EmbeddedShader kEmbeddedShaders[] = {
     BGFX_EMBEDDED_SHADER(vs_box),  BGFX_EMBEDDED_SHADER(fs_box),
@@ -111,9 +114,7 @@ QuadPipelines::QuadPipelines() {
       .add(bgfx::Attrib::TexCoord2, 4, bgfx::AttribType::Float)
       .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
       .add(bgfx::Attrib::Color1, 4, bgfx::AttribType::Uint8, true)
-      .add(bgfx::Attrib::TexCoord3, 4, bgfx::AttribType::Float)
-      .add(bgfx::Attrib::TexCoord4, 4, bgfx::AttribType::Float)
-      .add(bgfx::Attrib::TexCoord5, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord3, 1, bgfx::AttribType::Float)  // clip table row
       .end();
   glyphLayout_.begin()
       .add(bgfx::Attrib::Position, 2, bgfx::AttribType::Float)
@@ -121,17 +122,13 @@ QuadPipelines::QuadPipelines() {
       .add(bgfx::Attrib::TexCoord1, 4, bgfx::AttribType::Float)
       .add(bgfx::Attrib::TexCoord2, 4, bgfx::AttribType::Float)
       .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
-      .add(bgfx::Attrib::TexCoord3, 4, bgfx::AttribType::Float)
-      .add(bgfx::Attrib::TexCoord4, 4, bgfx::AttribType::Float)
-      .add(bgfx::Attrib::TexCoord5, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord3, 1, bgfx::AttribType::Float)  // clip table row
       .end();
   imageLayout_.begin()
       .add(bgfx::Attrib::Position, 2, bgfx::AttribType::Float)
       .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
       .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
-      .add(bgfx::Attrib::TexCoord3, 4, bgfx::AttribType::Float)
-      .add(bgfx::Attrib::TexCoord4, 4, bgfx::AttribType::Float)
-      .add(bgfx::Attrib::TexCoord5, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord3, 1, bgfx::AttribType::Float)  // clip table row
       .end();
 
   boxProgram_ = createProgram("vs_box", "fs_box");
@@ -151,9 +148,16 @@ QuadPipelines::QuadPipelines() {
   curvesSampler_ = bgfx::createUniform("s_curves", bgfx::UniformType::Sampler);
   bandsSampler_ = bgfx::createUniform("s_bands", bgfx::UniformType::Sampler);
   imageSampler_ = bgfx::createUniform("s_image", bgfx::UniformType::Sampler);
+  clipsSampler_ = bgfx::createUniform("s_clips", bgfx::UniformType::Sampler);
+  const std::vector<glm::vec4> none(kClipTexels, glm::vec4{0.0F});
+  updateClips(none);
 }
 
 QuadPipelines::~QuadPipelines() {
+  if (bgfx::isValid(clips_)) {
+    bgfx::destroy(clips_);
+  }
+  bgfx::destroy(clipsSampler_);
   bgfx::destroy(imageSampler_);
   bgfx::destroy(imageProgram_);
   bgfx::destroy(bandsSampler_);
@@ -263,8 +267,34 @@ bool QuadPipelines::submitImages(bgfx::ViewId view, std::span<const ImageVertex>
   }
   bgfx::setTexture(0, imageSampler_, texture);
   bgfx::setState(kPremultipliedBlendState);
+  bindClips();
   bgfx::submit(view, imageProgram_);
   return true;
+}
+
+void QuadPipelines::updateClips(std::span<const glm::vec4> texels) {
+  const auto limit = static_cast<std::uint32_t>(bgfx::getCaps()->limits.maxTextureSize);
+  // Rows past the texture limit are not uploaded; their draws read row 0 (no clip).
+  const std::uint32_t rows = std::min(static_cast<std::uint32_t>(texels.size() / kClipTexels), limit);
+  if (rows == 0) {
+    return;
+  }
+  if (rows > clipCapacity_ || !bgfx::isValid(clips_)) {
+    if (bgfx::isValid(clips_)) {
+      bgfx::destroy(clips_);
+    }
+    clipCapacity_ = std::min(std::max(std::bit_ceil(rows), 64U), limit);
+    // Created without data, so it stays updatable.
+    clips_ = bgfx::createTexture2D(static_cast<std::uint16_t>(kClipTexels), static_cast<std::uint16_t>(clipCapacity_),
+                                   false, 1, bgfx::TextureFormat::RGBA32F,
+                                   BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
+  }
+  bgfx::updateTexture2D(clips_, 0, 0, 0, 0, static_cast<std::uint16_t>(kClipTexels), static_cast<std::uint16_t>(rows),
+                        bgfx::copy(texels.data(), rows * kClipTexels * static_cast<std::uint32_t>(sizeof(glm::vec4))));
+}
+
+void QuadPipelines::bindClips() const {
+  bgfx::setTexture(3, clipsSampler_, clips_, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
 }
 
 bool QuadPipelines::submitBlit(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height) const {
@@ -281,6 +311,7 @@ bool QuadPipelines::submitBlit(bgfx::ViewId view, bgfx::TextureHandle texture, f
   }
   bgfx::setTexture(0, imageSampler_, texture, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
   bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);  // a copy: no blending
+  bindClips();
   bgfx::submit(view, imageProgram_);
   return true;
 }
@@ -290,6 +321,7 @@ bool QuadPipelines::submitBoxes(bgfx::ViewId view, std::span<const BoxVertex> ve
     return false;
   }
   bgfx::setState(kPremultipliedBlendState);
+  bindClips();
   bgfx::submit(view, boxProgram_);
   return true;
 }
@@ -302,6 +334,7 @@ bool QuadPipelines::submitGlyphs(bgfx::ViewId view, std::span<const GlyphVertex>
   bgfx::setTexture(0, curvesSampler_, font.curves);
   bgfx::setTexture(1, bandsSampler_, font.bands);
   bgfx::setState(kPremultipliedBlendState);
+  bindClips();
   bgfx::submit(view, textProgram_);
   return true;
 }

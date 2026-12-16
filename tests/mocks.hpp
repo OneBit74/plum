@@ -37,6 +37,7 @@ class MockRenderer : public IRenderer {
   MOCK_METHOD(float, contentScale, (), (const, override));
   MOCK_METHOD(glm::vec2, viewportSize, (), (const, override));
   MOCK_METHOD(void, drawBox, (const Box&), (override));
+  MOCK_METHOD(ClipId, addClip, (const Clip&), (override));
   MOCK_METHOD(void, drawText, (const Text&), (override));
   MOCK_METHOD(void, drawImage, (const Image&), (override));
   MOCK_METHOD(void, endFrame, (), (override));

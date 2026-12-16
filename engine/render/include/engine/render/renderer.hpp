@@ -66,6 +66,10 @@ class IRenderer {
   [[nodiscard]] virtual glm::vec2 viewportSize() const = 0;
   /// Queue for this frame; everything draws at endFrame() in (layer, z, material) order.
   virtual void drawBox(const Box& box) = 0;
+  /// Registers a clip for this frame (until the next beginFrame()); draws refer to it by
+  /// `clipId`. Equal clips get the same id. Chains deeper than 8 keep their innermost 8
+  /// levels exact; the outer ones still clip to their rectangles.
+  virtual ClipId addClip(const Clip& clip) = 0;
   virtual void drawText(const Text& text) = 0;
   virtual void drawImage(const Image& image) = 0;
   virtual void endFrame() = 0;

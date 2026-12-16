@@ -1,4 +1,4 @@
-$input v_color0, v_texcoord0, v_texcoord1, v_texcoord2, v_texcoord3, v_texcoord4, v_texcoord5, v_texcoord6
+$input v_color0, v_texcoord0, v_texcoord1, v_texcoord2, v_texcoord3
 
 // Slug glyph coverage. Port of the reference pixel shader (SlugPixelShader.hlsl) to bgfx's
 // shader language; keep it in step with the CPU port in tests/slug_reference.hpp.
@@ -175,7 +175,7 @@ float slugRender(vec2 renderCoord, vec4 bandTransform, ivec4 glyphData)
 
 void main()
 {
-	float clip = clipCoverage(v_texcoord3, v_texcoord4, v_texcoord5, v_texcoord6);
+	float clip = clipCoverage(v_texcoord3);
 	// Per-glyph integers travel as floats; round in case the rasterizer is inexact.
 	ivec4 glyphData = ivec4(v_texcoord2 + 0.5);
 	float coverage = slugRender(v_texcoord0, v_texcoord1, glyphData);

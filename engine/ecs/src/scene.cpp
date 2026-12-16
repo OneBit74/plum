@@ -124,7 +124,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
   const glm::vec2 clipLo{field.padding.x, field.multiline ? field.padding.y : 0.0F};
   const glm::vec2 clipHi{rect.size.x - field.padding.x,
                          field.multiline ? rect.size.y - field.padding.y : rect.size.y};
-  const detail::SceneClip clip = detail::clipInside(inherited, world, clipLo, clipHi);
+  const detail::SceneClip clip = detail::clipInside(inherited, detail::containerClip(world, clipLo, clipHi), renderer);
   const float lineHeight = textFieldLineHeight(field, *font);
   const float ascent = font->metrics.ascender * field.size;
   const float textHeight = (font->metrics.ascender - font->metrics.descender) * field.size;
@@ -145,15 +145,16 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
                          .position = {left + textFieldLineStart(field, hintLine),
                                       top + ascent + (static_cast<float>(i) * lineHeight)},
                          .size = field.size, .color = colors.placeholder, .layer = order.layer,
-                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipShape = clip.shape, .features = field.features});
+                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.features});
     }
   }
   if (const glm::vec4 thumb = textFieldScrollbarThumb(field, rect.size); thumb.w > 0.0F) {
-    const detail::SceneClip bounds = detail::clipInside(inherited, world, glm::vec2{0.0F}, rect.size);
+    const detail::SceneClip bounds =
+        detail::clipInside(inherited, detail::containerClip(world, glm::vec2{0.0F}, rect.size), renderer);
     renderer.drawBox({.center = glm::vec2{thumb.x, thumb.y} + (glm::vec2{thumb.z, thumb.w} * 0.5F),
                       .size = {thumb.z, thumb.w}, .color = colors.scrollbar,
                       .layer = order.layer, .z = order.z, .stack = order.stack,
-                      .transform = world, .clip = bounds.rect, .clipShape = bounds.shape,
+                      .transform = world, .clip = bounds.rect, .clipId = bounds.id,
                       .cornerRadii = glm::vec4{std::min(thumb.z, thumb.w) * 0.5F}});  // a pill
   }
   const std::size_t selStart = textFieldToDisplay(field, field.editor.selectionStart());
@@ -185,14 +186,14 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
         if (x1 > x0) {
           renderer.drawBox({.center = {(x0 + x1) * 0.5F, y + (textHeight * 0.5F)},
                             .size = {x1 - x0, textHeight}, .color = colors.selection,
-                            .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipShape = clip.shape});
+                            .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
         }
       }
     }
     if (!content.empty()) {
       renderer.drawText({.font = field.font.id(), .utf8 = content, .position = {lineLeft, y + ascent},
                          .size = field.size, .color = colors.text, .layer = order.layer,
-                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipShape = clip.shape, .features = field.features});
+                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.features});
     }
   }
   if (field.caretVisible) {
@@ -207,7 +208,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
     const float y = top + (static_cast<float>(index) * lineHeight);
     renderer.drawBox({.center = {x + 0.75F, y + (textHeight * 0.5F)}, .size = {1.5F, textHeight},
                       .color = colors.caret, .layer = order.layer, .z = order.z, .stack = order.stack,
-                      .transform = world, .clip = clip.rect, .clipShape = clip.shape});
+                      .transform = world, .clip = clip.rect, .clipId = clip.id});
   }
 }
 
@@ -265,7 +266,7 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const LayoutRect*
     // decides what to do with an unknown font).
     renderer.drawText({.font = text.font.id(), .utf8 = text.text, .position = {0.0F, 0.0F},
                        .size = text.size, .color = color, .layer = order.layer, .z = order.z, .stack = order.stack,
-                       .transform = world, .clip = clip.rect, .clipShape = clip.shape, .features = text.features});
+                       .transform = world, .clip = clip.rect, .clipId = clip.id, .features = text.features});
     return;
   }
   if (rect != nullptr && clip.rect) {
@@ -295,7 +296,7 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const LayoutRect*
     renderer.drawText({.font = text.font.id(), .utf8 = line,
                        .position = {x, top + (static_cast<float>(i) * lineHeight)}, .size = text.size,
                        .color = color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world,
-                       .clip = clip.rect, .clipShape = clip.shape, .features = text.features});
+                       .clip = clip.rect, .clipId = clip.id, .features = text.features});
   }
 }
 
@@ -333,7 +334,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
                                          glm::greaterThan(fitted, CornerRadii{0.0F}));
       renderer.drawBox({.center = area->first + shadow->offset, .size = size, .color = color,
                         .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world,
-                        .clip = clip.rect, .clipShape = clip.shape, .cornerRadii = grown, .blur = shadow->blur});
+                        .clip = clip.rect, .clipId = clip.id, .cornerRadii = grown, .blur = shadow->blur});
     }
   }
   // A box with a border and nothing between them is one quad: no fill color fringe
@@ -347,7 +348,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
     const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*box);
     if (color.a > 0.0F || combined) {
       renderer.drawBox({.center = center, .size = size, .color = color, .layer = order.layer,
-                        .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipShape = clip.shape,
+                        .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id,
                         .cornerRadii = radii, .borderWidth = combined ? border->width : 0.0F,
                         .borderColor = combined ? *borderTint : glm::vec4{0.0F}});
     }
@@ -360,13 +361,13 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
     const std::array<glm::vec4, 4> corners =
         gradient->vertical ? std::array<glm::vec4, 4>{a, a, b, b} : std::array<glm::vec4, 4>{a, b, b, a};
     renderer.drawBox({.center = size * 0.5F, .size = size, .layer = order.layer, .z = order.z,
-                      .stack = order.stack, .transform = world, .clip = clip.rect, .clipShape = clip.shape, .cornerColors = corners,
+                      .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .cornerColors = corners,
                       .cornerRadii = gradient->cornerRadii.value_or(radii)});
   }
   if (borderTint && !combined) {
     const glm::vec2 size = rect != nullptr ? rect->size : border->size;
     renderer.drawBox({.center = size * 0.5F, .size = size, .color = glm::vec4{0.0F}, .layer = order.layer,
-                      .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipShape = clip.shape,
+                      .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id,
                       .cornerRadii = border->cornerRadii.value_or(radii),
                       .borderWidth = border->width, .borderColor = *borderTint});
   }
@@ -375,7 +376,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
     const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*image);
     renderer.drawImage({.image = image->image.id(), .center = center, .size = size,
                         .uv = image->uv, .tint = image->tint, .layer = order.layer,
-                        .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipShape = clip.shape});
+                        .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
   }
   if (const AtlasPageVisual* atlas = entity.try_get<AtlasPageVisual>()) {
     renderer.debugDrawAtlasPage(atlas->page, glm::vec2{world * glm::vec3{0.0F, 0.0F, 1.0F}}, atlas->size,
@@ -394,7 +395,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
   detail::SceneClip childClip = clip;
   const ScrollContainer* scroll = entity.try_get<ScrollContainer>();
   if (scroll != nullptr && rect != nullptr) {
-    childClip = detail::clipInside(clip, world, glm::vec2{0.0F}, rect->size, radii);
+    childClip = detail::clipInside(clip, detail::containerClip(world, glm::vec2{0.0F}, rect->size, radii), renderer);
   }
   entity.children([&](flecs::entity child) { submitSubtree(child, world, childClip, renderer, scope); });
   if (scroll != nullptr && rect != nullptr && scroll->showScrollbars) {
@@ -405,7 +406,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
                           .size = {thumb.z, thumb.w},
                           .color = scroll->scrollbarColor.value_or(themeOf(entity.world())[ThemeColor::Scrollbar]),
                           .layer = order.layer, .z = order.z + 1000.0F, .stack = order.stack, .transform = world,
-                          .clip = childClip.rect, .clipShape = childClip.shape, .cornerRadii = glm::vec4{std::min(thumb.z, thumb.w) * 0.5F}});
+                          .clip = childClip.rect, .clipId = childClip.id, .cornerRadii = glm::vec4{std::min(thumb.z, thumb.w) * 0.5F}});
       }
     }
   }

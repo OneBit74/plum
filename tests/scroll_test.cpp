@@ -2,6 +2,7 @@
 
 #include <limits>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "engine/ecs/components.hpp"
@@ -52,6 +53,19 @@ class ScrollTest : public ::testing::Test {
                          .add<engine::Focusable>());
     }
   }
+
+  // Records the clips the scene registers; ids count from 1 in registration order.
+  std::vector<engine::Clip>& recordClips() {
+    ON_CALL(renderer, addClip(_)).WillByDefault([this](const engine::Clip& clip) {
+      clips.push_back(clip);
+      return static_cast<engine::ClipId>(clips.size());
+    });
+    return clips;
+  }
+  [[nodiscard]] std::optional<engine::ClipShape> shapeOf(engine::ClipId id) const {
+    return id == engine::kNoClipId ? std::nullopt : clips[id - 1].shape;
+  }
+  std::vector<engine::Clip> clips;
 
   // One frame in the order the sandbox uses: scrolling first, then layout and transforms.
   void frame(glm::vec2 wheel = {0, 0}, glm::vec2 at = {150, 100}) {
@@ -121,25 +135,27 @@ TEST_F(ScrollTest, ContentIsClippedToTheContainer) {
   for (std::size_t i = 0; i < 10; ++i) {
     ASSERT_TRUE(boxes[i].clip.has_value());
     EXPECT_EQ(*boxes[i].clip, (engine::ClipRect{{50, 50}, {250, 150}}));
-    EXPECT_FALSE(boxes[i].clipShape.has_value());  // square and upright: the rect is exact
+    EXPECT_EQ(boxes[i].clipId, engine::kNoClipId);  // square and upright: the rect is exact
   }
 }
 
 TEST_F(ScrollTest, RoundedContainersClipToTheirShape) {
   list.set<engine::BoxVisual>({.cornerRadii = glm::vec4{12.0F}});
+  recordClips();
   std::vector<engine::Box> boxes;
   ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { boxes.push_back(b); });
   frame();
   engine::submitDrawables(root, renderer);
   ASSERT_GE(boxes.size(), 11U);  // the list's own box, then the rows
-  const engine::Box& row = boxes[1];
-  ASSERT_TRUE(row.clipShape.has_value());
-  EXPECT_EQ(row.clipShape->halfSize, glm::vec2(100.0F, 50.0F));
-  EXPECT_EQ(row.clipShape->radii, glm::vec4{12.0F});
-  const glm::vec3 center = row.clipShape->toLocal * glm::vec3{150.0F, 100.0F, 1.0F};
+  const std::optional<engine::ClipShape> shape = shapeOf(boxes[1].clipId);
+  ASSERT_TRUE(shape.has_value());
+  EXPECT_EQ(shape->halfSize, glm::vec2(100.0F, 50.0F));
+  EXPECT_EQ(shape->radii, glm::vec4{12.0F});
+  const glm::vec3 center = shape->toLocal * glm::vec3{150.0F, 100.0F, 1.0F};
   EXPECT_NEAR(center.x, 0.0F, 1e-4F);
   EXPECT_NEAR(center.y, 0.0F, 1e-4F);
-  EXPECT_FALSE(boxes[0].clipShape.has_value());  // the container itself is not clipped by it
+  EXPECT_EQ(clips.size(), 1U);  // one clip for all rows
+  EXPECT_EQ(boxes[0].clipId, engine::kNoClipId);  // the container itself is not clipped by it
   // Picking follows: row 0's top-left corner is cut off by the rounded corner.
   EXPECT_EQ(engine::pick(root, {60, 60}), rows[0]);
   EXPECT_FALSE(engine::pick(root, {52, 52}).is_valid());
@@ -147,15 +163,17 @@ TEST_F(ScrollTest, RoundedContainersClipToTheirShape) {
 
 TEST_F(ScrollTest, RotatedContainersClipToTheirShape) {
   list.ensure<Transform2D>().rotation = 0.3F;
+  recordClips();
   std::vector<engine::Box> boxes;
   ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { boxes.push_back(b); });
   frame();
   engine::submitDrawables(root, renderer);
   ASSERT_GE(boxes.size(), 10U);
-  ASSERT_TRUE(boxes[0].clipShape.has_value());
+  const std::optional<engine::ClipShape> shape = shapeOf(boxes[0].clipId);
+  ASSERT_TRUE(shape.has_value());
   const glm::mat3 world = list.get<engine::WorldTransform2D>().matrix;
   // The container's corners lie on the shape's edge; its center at the shape's center.
-  const glm::vec3 corner = boxes[0].clipShape->toLocal * (world * glm::vec3{200.0F, 100.0F, 1.0F});
+  const glm::vec3 corner = shape->toLocal * (world * glm::vec3{200.0F, 100.0F, 1.0F});
   EXPECT_NEAR(corner.x, 100.0F, 1e-3F);
   EXPECT_NEAR(corner.y, 50.0F, 1e-3F);
   // The window rect is the rotated container's bounding box, which contains the shape.
@@ -190,6 +208,55 @@ TEST_F(ScrollTest, NestedContainersIntersectTheirClips) {
   ASSERT_EQ(red.size(), 1U);
   // The inner container sits at x 50..150 inside the row; the list ends at x 250.
   EXPECT_EQ(*red[0].clip, (engine::ClipRect{{50, 50}, {150, 90}}));
+}
+
+// A rounded container inside a turned one: both clip exactly, the inner one chained to the
+// outer one, and picking applies both.
+TEST_F(ScrollTest, NestedShapedContainersChainTheirClips) {
+  // The list: turned, with 30 px corners; the inner container: row 0's left 100 px, 8 px corners.
+  list.ensure<Transform2D>().rotation = 0.3F;
+  list.set<engine::BoxVisual>({.color = glm::vec4{0.0F}, .cornerRadii = glm::vec4{30.0F}});
+  const flecs::entity inner = world.entity()
+                                  .child_of(rows[0])
+                                  .set<Transform2D>({})
+                                  .set<LayoutContainer>({})
+                                  .set<ScrollContainer>({})
+                                  .set<engine::BoxVisual>({.color = glm::vec4{0.0F}, .cornerRadii = glm::vec4{8.0F}});
+  rows[0].set<LayoutContainer>({});
+  inner.set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(40)});
+  const flecs::entity dot = world.entity()
+                                .child_of(inner)
+                                .set<Transform2D>({})
+                                .set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(10)})
+                                .set<engine::BoxVisual>({.color = {1, 0, 0, 1}})
+                                .add<engine::Interactive>();
+  recordClips();
+  std::vector<engine::Box> red;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) {
+    if (b.color == glm::vec4(1, 0, 0, 1)) {
+      red.push_back(b);
+    }
+  });
+  frame();
+  ASSERT_EQ(inner.get<engine::LayoutRect>().size, glm::vec2(100.0F, 40.0F));
+  engine::submitDrawables(root, renderer);
+  ASSERT_EQ(red.size(), 1U);
+  ASSERT_NE(red[0].clipId, engine::kNoClipId);
+  const engine::Clip& innerClip = clips[red[0].clipId - 1];
+  ASSERT_TRUE(innerClip.shape.has_value());
+  EXPECT_EQ(innerClip.shape->radii, glm::vec4{8.0F});
+  ASSERT_NE(innerClip.parent, engine::kNoClipId);  // chained to the list's (turned) clip
+  EXPECT_TRUE(clips[innerClip.parent - 1].shape.has_value());
+  EXPECT_EQ(clips[innerClip.parent - 1].parent, engine::kNoClipId);
+  // Both corners count: (6, 6) is inside the inner container's 8 px corner but outside the
+  // list's 30 px one (nothing there); (98, 1) is inside the list but outside the inner
+  // container's corner (row 0 behind it, not the bar).
+  const glm::mat3 innerWorld = inner.get<engine::WorldTransform2D>().matrix;
+  const auto at = [&](float x, float y) { return glm::vec2{innerWorld * glm::vec3{x, y, 1.0F}}; };
+  EXPECT_EQ(engine::pick(root, at(20.0F, 5.0F)), dot);
+  EXPECT_FALSE(engine::pick(root, at(6.0F, 6.0F)).is_valid());
+  EXPECT_EQ(engine::pick(root, at(98.0F, 1.0F)), rows[0]);
+  EXPECT_EQ(engine::pick(root, at(90.0F, 5.0F)), dot);
 }
 
 TEST_F(ScrollTest, HiddenRowsCannotBePickedOutsideTheViewport) {

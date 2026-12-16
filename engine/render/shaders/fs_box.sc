@@ -1,4 +1,4 @@
-$input v_color0, v_color1, v_texcoord0, v_texcoord1, v_texcoord2, v_texcoord3, v_texcoord4, v_texcoord5, v_texcoord6
+$input v_color0, v_color1, v_texcoord0, v_texcoord1, v_texcoord2, v_texcoord3
 
 // Rounded boxes with an optional border, antialiased from the signed distance to the
 // shape. Keep in step with roundedBoxDistance() in render/box.hpp.
@@ -35,7 +35,7 @@ void main()
 	vec2 dy = dFdy(p);
 	float unitsPerPixel = max(sqrt(abs(dx.x * dy.y - dx.y * dy.x)), 1e-6);
 
-	float clip = clipCoverage(v_texcoord3, v_texcoord4, v_texcoord5, v_texcoord6);
+	float clip = clipCoverage(v_texcoord3);
 	float distance = roundedBoxDistance(p, halfSize, v_texcoord1);
 	float blur = v_texcoord2.w;
 	if (blur > 0.0) {

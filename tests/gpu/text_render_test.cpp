@@ -408,31 +408,52 @@ TEST_F(GpuFixture, RoundedBoxesMatchTheCpuDistance) {
   EXPECT_NEAR(circle, std::numbers::pi_v<float> * 900.0F, 3.0F);
 }
 
-// Clips are cut per pixel by the shaders: a pixel-aligned rect exactly (like a scissor), a
-// fractional edge antialiased, a rotated rounded shape as the CPU distance says. All three
-// boxes have different clips and still draw in one batch.
+// Clips are cut per pixel by the shaders from the clip table: a pixel-aligned rect exactly
+// (like a scissor), a fractional edge antialiased, a rotated rounded shape as the CPU
+// distance says, and a three-level chain (rotated, rounded, rect) as the product of its
+// levels. All boxes have different clips and still draw in one batch.
 TEST_F(GpuFixture, ClipsMatchTheCpuShape) {
   const glm::vec4 white{1.0F};
-  engine::ClipShape shape{.halfSize = {40.0F, 25.0F}, .radii = glm::vec4{10.0F}};
-  const glm::mat3 shapeWorld = engine::affine2D({200.0F, 70.0F}, 0.5F, glm::vec2{1.0F});
-  shape.toLocal = glm::inverse(shapeWorld);
-  const engine::ClipRect shapeBounds = engine::transformedBounds(shapeWorld, {-40.0F, -25.0F}, {40.0F, 25.0F});
+  engine::DrawList list;
+  const auto shapeAt = [](glm::vec2 center, float angle, glm::vec2 half, float radius) {
+    const glm::mat3 world = engine::affine2D(center, angle, glm::vec2{1.0F});
+    return std::pair{engine::ClipShape{.toLocal = glm::inverse(world), .halfSize = half, .radii = glm::vec4{radius}},
+                     engine::transformedBounds(world, -half, half)};
+  };
+  const auto [shape, shapeBounds] = shapeAt({200.0F, 70.0F}, 0.5F, {40.0F, 25.0F}, 10.0F);
+  const engine::ClipId single = list.addClip({.rect = shapeBounds, .shape = shape});
+  // The chain: a turned card, a rounded list inside it (reaching past it), a plain rect.
+  const auto [card, cardBounds] = shapeAt({420.0F, 80.0F}, -0.35F, {60.0F, 45.0F}, 6.0F);
+  const auto [listShape, listBounds] = shapeAt({450.0F, 70.0F}, 0.0F, {45.0F, 40.0F}, 16.0F);
+  const engine::ClipRect rows{{380.0F, 40.0F}, {520.0F, 95.0F}};
+  const engine::ClipId level1 = list.addClip({.rect = cardBounds, .shape = card});
+  const engine::ClipId level2 = list.addClip({.rect = listBounds, .shape = listShape, .parent = level1});
+  const engine::ClipId level3 = list.addClip({.rect = rows, .parent = level2});
   const engine::ClipRect aligned{{20.0F, 30.0F}, {70.0F, 60.0F}};
   const engine::ClipRect fractional{{280.25F, 35.0F}, {330.5F, 70.0F}};
-  const std::vector<engine::Box> boxes{
-      {.center = {60, 50}, .size = {100, 60}, .color = white, .clip = aligned},
-      {.center = {200, 70}, .size = {130, 130}, .color = white, .clip = shapeBounds, .clipShape = shape},
-      {.center = {300, 50}, .size = {80, 60}, .color = white, .clip = fractional},
-  };
-  engine::DrawList list;
-  for (const engine::Box& box : boxes) {
-    list.addBox(box);
-  }
+  list.addBox({.center = {60, 50}, .size = {100, 60}, .color = white, .clip = aligned});
+  list.addBox({.center = {200, 70}, .size = {130, 130}, .color = white, .clipId = single});
+  list.addBox({.center = {300, 50}, .size = {80, 60}, .color = white, .clip = fractional});
+  list.addBox({.center = {450, 80}, .size = {150, 150}, .color = white, .clipId = level3});
   list.build();
   ASSERT_EQ(list.batches().size(), 1U);
+  pipelines_->updateClips(list.clipTexels());
   const std::vector<std::uint8_t> rgba =
       renderRgba([&](bgfx::ViewId view) { EXPECT_TRUE(pipelines_->submitBoxes(view, list.boxVertices())); });
+  pipelines_->updateClips(std::vector<glm::vec4>(engine::kClipTexels, glm::vec4{0.0F}));  // back to no clips
   const auto red = [&](std::uint32_t x, std::uint32_t y) { return int{rgba[(std::size_t{y} * kWidth + x) * 4]}; };
+  const auto center = [](std::uint32_t x, std::uint32_t y) {
+    return glm::vec2{static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F};
+  };
+  // Coverage of one level: rect edges and shape distance, one unit per pixel (unscaled).
+  const auto rectCoverage = [](const engine::ClipRect& r, glm::vec2 p) {
+    const glm::vec2 outside = glm::max(r.min - p, p - r.max);
+    return std::clamp(0.5F - std::max(outside.x, outside.y), 0.0F, 1.0F);
+  };
+  const auto shapeCoverage = [](const engine::ClipShape& c, glm::vec2 p) {
+    const glm::vec3 local = c.toLocal * glm::vec3{p, 1.0F};
+    return std::clamp(0.5F - engine::roundedBoxDistance({local.x, local.y}, c.halfSize, c.radii), 0.0F, 1.0F);
+  };
 
   // The aligned rect: exactly its pixels.
   for (std::uint32_t y = 0; y < 120; ++y) {
@@ -441,13 +462,10 @@ TEST_F(GpuFixture, ClipsMatchTheCpuShape) {
       ASSERT_EQ(red(x, y), inside ? 255 : 0) << x << ", " << y;
     }
   }
-  // The rotated rounded shape: coverage 0.5 - distance (one unit per pixel, unscaled).
   int maxError = 0;
   for (std::uint32_t y = 0; y < 140; ++y) {
     for (std::uint32_t x = 130; x < 270; ++x) {
-      const glm::vec3 local = shape.toLocal * glm::vec3{static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F, 1.0F};
-      const float d = engine::roundedBoxDistance({local.x, local.y}, shape.halfSize, shape.radii);
-      const float expected = std::clamp(0.5F - d, 0.0F, 1.0F);
+      const float expected = shapeCoverage(shape, center(x, y));
       maxError = std::max(maxError, std::abs(red(x, y) - static_cast<int>(std::lround(expected * 255.0F))));
     }
   }
@@ -461,6 +479,22 @@ TEST_F(GpuFixture, ClipsMatchTheCpuShape) {
     ASSERT_NEAR(red(330, y), 128, 2) << y;
     ASSERT_NEAR(red(331, y), 0, 1);
   }
+  // The chain: the product of all three levels (rects included, as the shader does).
+  int chainError = 0;
+  int inked = 0;
+  for (std::uint32_t y = 0; y < kHeight; ++y) {
+    for (std::uint32_t x = 345; x < kWidth; ++x) {
+      const glm::vec2 p = center(x, y);
+      const float expected = rectCoverage(list.clipBounds(level1).value(), p) * shapeCoverage(card, p) *
+                             rectCoverage(list.clipBounds(level2).value(), p) * shapeCoverage(listShape, p) *
+                             rectCoverage(list.clipBounds(level3).value(), p);
+      chainError = std::max(chainError, std::abs(red(x, y) - static_cast<int>(std::lround(expected * 255.0F))));
+      inked += red(x, y) > 0 ? 1 : 0;
+    }
+  }
+  std::printf("[ gpu      ] nested clips max error %d (%d pixels drawn)\n", chainError, inked);
+  EXPECT_LE(chainError, 2);
+  EXPECT_GT(inked, 2000);
 }
 
 // Shadows: blurred rounded boxes match the CPU formula, the erf approximation is close to

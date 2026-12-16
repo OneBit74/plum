@@ -18,17 +18,31 @@ struct ClipRect {
   friend bool operator==(const ClipRect&, const ClipRect&) = default;
 };
 
-/// A clip in a container's own coordinates: a rectangle, possibly rotated or scaled with
-/// its container and with rounded corners. Drawing keeps only what lies inside it, in
-/// addition to the (axis-aligned) ClipRect, which must contain it. `toLocal` maps window
-/// pixels to coordinates centered on the rectangle; `radii` are fitted already
-/// (top-left, top-right, bottom-right, bottom-left, see fitCornerRadii()).
+/// A rectangle in a container's own coordinates: possibly rotated or scaled with its
+/// container and with rounded corners. `toLocal` maps window pixels to coordinates
+/// centered on the rectangle; `radii` are fitted already (top-left, top-right,
+/// bottom-right, bottom-left, see fitCornerRadii()).
 struct ClipShape {
   glm::mat3 toLocal{1.0F};
   glm::vec2 halfSize{0.0F};
   glm::vec4 radii{0.0F};
 
   friend bool operator==(const ClipShape&, const ClipShape&) = default;
+};
+
+/// A clip registered for the current frame with IRenderer::addClip(); kNoClipId: none.
+using ClipId = std::uint32_t;
+inline constexpr ClipId kNoClipId = 0;
+
+/// A clip region: what is drawn in it keeps only the pixels inside `rect` (window pixels),
+/// inside `shape` if there is one (it should lie within `rect`), and inside the parent
+/// clip, and so on up the chain. Nested containers make chains; every level is exact.
+struct Clip {
+  ClipRect rect;
+  std::optional<ClipShape> shape{};
+  ClipId parent{kNoClipId};
+
+  friend bool operator==(const Clip&, const Clip&) = default;
 };
 
 /// A scissor in physical framebuffer pixels: x, y, width, height.

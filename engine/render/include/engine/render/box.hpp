@@ -36,8 +36,9 @@ struct Box {
   MaterialId material{kSolidColorMaterial};
   glm::mat3 transform{1.0F};  // applied after center/size/rotation (see affine2d.hpp)
   std::optional<ClipRect> clip{};  // window pixels drawn into; none draws everywhere
-  /// A rotated or rounded clip (see ClipShape), inside `clip`; none: `clip` alone.
-  std::optional<ClipShape> clipShape{};
+  /// A clip registered this frame (IRenderer::addClip): the draw is also cut to it and
+  /// its parents (rounded, rotated, nested clips). kNoClipId: `clip` alone.
+  ClipId clipId{kNoClipId};
   /// Per-corner colors (straight alpha; top-left, top-right, bottom-right, bottom-left)
   /// instead of `color`: gradients. Interpolated across the quad's two triangles, which is
   /// exact for gradients along one axis.
