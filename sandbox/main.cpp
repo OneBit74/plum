@@ -488,7 +488,8 @@ flecs::entity buildScrollList(flecs::entity root) {
       row.set<Anchor>({"row" + std::to_string(i)});
     }
     // Right click (or Shift+F10 on a focused row): a context menu; Rename is not there yet.
-    row.set<ContextMenu>({.items = {{"Move to top"}, {"Move to bottom"}, {"Rename", false}}, .size = 14.0F})
+    row.set<ContextMenu>({.items = {{"Move to top"}, {"Move to bottom"}, {.separator = true}, {"Rename", false}},
+                          .size = 14.0F})
         .observe<MenuChosen>([list](flecs::entity self, MenuChosen& chosen) {
           const std::string name = self.get<Button>().label.get<TextVisual>().text;
           report("menu %s on %s", self.get<ContextMenu>().items[static_cast<std::size_t>(chosen.index)].label.c_str(),
@@ -616,6 +617,24 @@ flecs::entity buildSettings(flecs::entity root) {
       .set<Tooltip>({.text = "Puts Sound, Vsync and the detail level back to their defaults, after asking"})
       .observe<Click>([root, sound, vsync, detail](Click&) {
         afterEvents(root.world(), [=] { openResetDialog(root, sound, vsync, detail); });
+      });
+  // Right click in the window: the same settings from a menu with a submenu.
+  window
+      .set<ContextMenu>({.items = {{.label = "Sound", .submenu = {{.label = "On"}, {.label = "Off"}}},
+                                   {.label = "Detail", .submenu = {{.label = "Low"}, {.label = "Mid"}, {.label = "High"}}},
+                                   {.separator = true},
+                                   {.label = "Reset\u2026"}},
+                         .size = 14.0F})
+      .observe<MenuChosen>([root, sound, vsync, detail](MenuChosen& chosen) {
+        if (chosen.path.front() == 0) {
+          sound.ensure<Checkbox>().checked = chosen.index == 0;
+          report("sound %s (menu)", chosen.index == 0 ? "on" : "off");
+        } else if (chosen.path.front() == 1) {
+          detail.ensure<RadioGroup>().selected = chosen.index;
+          report("detail %s (menu)", detail.get<RadioGroup>().options[static_cast<std::size_t>(chosen.index)].c_str());
+        } else {
+          afterEvents(root.world(), [=] { openResetDialog(root, sound, vsync, detail); });
+        }
       });
   return remembered(window);
 }

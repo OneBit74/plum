@@ -289,14 +289,30 @@ struct ProgressBar {
 struct MenuItem {
   std::string label{};
   bool enabled{true};  // disabled items are dim and cannot be chosen
+  /// A thin line between groups of items (`label` and the rest are not used); the keyboard
+  /// and the pointer pass over it.
+  bool separator{false};
+  /// Items of a submenu: the row shows an arrow and opens them beside the menu (on hover,
+  /// a click, Right, Enter or Space) instead of being chosen.
+  std::vector<MenuItem> submenu{};
+};
+
+/// An open submenu of a ContextMenu (maintained by the widget).
+struct OpenSubmenu {
+  int item{-1};         // the item (in the menu one level up) whose submenu this is
+  int highlighted{-1};
+  flecs::entity popup{};
 };
 
 /// A menu that opens where the user asks for one on the entity or anything inside it
 /// (ContextRequested: a right click, Ctrl+click on a Mac, Shift+F10 or the Menu key while
-/// focused). It takes the keyboard while open: Up/Down move the highlight (skipping disabled items), Enter or Space
-/// choose, Escape closes; a click on an item chooses it, a click elsewhere closes it.
-/// Choosing emits MenuChosen on this entity. Focus returns to where it was when the menu
-/// closes by choice or Escape. openContextMenu() opens it from code.
+/// focused). It takes the keyboard while open: Up/Down move the highlight (skipping
+/// disabled items and separators), Enter or Space choose, Escape closes; Right (or Enter,
+/// Space) opens a highlighted submenu and Left or Escape closes the innermost one. The
+/// pointer highlights what it is over and opens submenus on hover; a click on an item
+/// chooses it, a click elsewhere closes the menu. Choosing emits MenuChosen on this entity.
+/// Focus returns to where it was when the menu closes by choice or Escape.
+/// openContextMenu() opens it from code.
 struct ContextMenu {
   std::vector<MenuItem> items{};
   float size{0.0F};  // text size, pixels per em; 0: the theme's textSize
@@ -306,19 +322,30 @@ struct ContextMenu {
   glm::vec2 at{0.0F};  // where it opened, window pixels
   int highlighted{-1};
   flecs::entity popup{};
+  std::vector<OpenSubmenu> submenus{};  // open submenus, from the top menu inward
   flecs::entity restoreFocus{};  // focused when it opened
   bool restore{false};           // closing gives focus back (choice, Escape)
+  flecs::entity lastHovered{};   // hover changes move the highlight
 };
+/// Emitted on a ContextMenu when an item was chosen: `index` in its own (sub)menu, `path`
+/// the indices from the top menu down to it (path.back() == index; one entry for a
+/// top-level item).
 struct MenuChosen {
   int index{-1};
+  std::vector<int> path{};
 };
-/// On a context menu's popup and its item rows.
+/// On a context menu's popups (the top menu and open submenus) and their rows: `level` is
+/// 0 for the top menu, 1 for its submenu...
 struct ContextMenuPopup {
   flecs::entity owner{};
+  int level{0};
 };
 struct ContextMenuItem {
   int index{};
+  int level{0};
 };
+/// Tag on a menu's separator rows.
+struct MenuSeparator {};
 
 /// Opens the entity's ContextMenu at `at` (window pixels).
 void openContextMenu(flecs::entity menu, glm::vec2 at);

@@ -1248,26 +1248,47 @@ it sets the target's `LayoutItem` to fixed sizes along the enabled axes. Gets a
 A menu that opens where the user asks for one on the entity or anything inside it: a
 right click (on a Mac also Ctrl+click), or Shift+F10 / the Menu key while it has focus (the `ContextRequested` event,
 which bubbles). While open it has the keyboard: Up/Down move the highlight past disabled
-items, Home/End jump, Enter or Space choose, Escape closes. A click on an item chooses it,
-a click anywhere else closes the menu. Choosing emits `MenuChosen{index}` on the entity;
-after a choice or Escape, focus returns to where it was. `openContextMenu(entity, at)`
-opens it from code.
+items and separators, Home/End jump, Enter or Space choose, Escape closes. The pointer
+highlights the row it is over. A click on an item chooses it, a click anywhere else closes
+the menu. Choosing emits `MenuChosen{index, path}` on the entity; after a choice or
+Escape, focus returns to where it was. `openContextMenu(entity, at)` opens it from code.
 
+Items with a `submenu` show an arrow and open their items beside the menu (to the right,
+or to the left without room) when hovered, clicked, or highlighted and Right, Enter or
+Space pressed; Left or Escape close the innermost submenu, and hovering a plain item
+closes the submenus beside it. The top menu keeps the keyboard throughout; keys act on the
+innermost open menu. `MenuChosen::index` is the item's index in its own menu, `path` the
+indices from the top menu down to it. A `separator` item is a thin line.
+
+<!-- guide-example: context-menu -->
 ```cpp
-row.set<engine::ContextMenu>({.items = {{"Open"}, {"Rename", false}, {"Delete"}}})
+const flecs::entity window = engine::makeWindow(root, {.width = engine::SizeRule::fixed(220), .title = "Files"});
+const flecs::entity row = engine::makeButton(window, "report.pdf", {.role = engine::ThemeColor::Surface});
+row.set<engine::ContextMenu>(
+       {.items = {{.label = "Open"},
+                  {.label = "Open with", .submenu = {{.label = "Viewer"}, {.label = "Editor"}, {.label = "Browser"}}},
+                  {.separator = true},
+                  {.label = "Rename", .enabled = false},
+                  {.label = "Delete"}}})
     .observe<engine::MenuChosen>([](flecs::entity self, engine::MenuChosen& chosen) {
-      // chosen.index: 0 Open, 2 Delete (1 is disabled)
+      // chosen.path: {0} Open, {1, 0..2} Open with > ..., {4} Delete
+      if (chosen.path == std::vector<int>{4}) {
+        self.add<engine::Hidden>();
+      }
     });
 ```
+
+<img src="images/context-menu.png" width="422" alt="A context menu with a separator and an open submenu">
+<!-- /guide-example -->
 
 Handlers that open a window or delete the row's ancestors queue that work with
 `afterEvents` (see [Pitfalls](#pitfalls)).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `items` | `std::vector<MenuItem>` | `{}` | `MenuItem{label, enabled}`; disabled items are dim and cannot be chosen. No items: no menu. |
+| `items` | `std::vector<MenuItem>` | `{}` | `MenuItem{label, enabled, separator, submenu}`; disabled items are dim and cannot be chosen; a `separator` is a line (its other fields are not used); a non-empty `submenu` makes the item open those items instead of being chosen. No items: no menu. |
 | `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
-| `open`, `at`, `highlighted`, `popup` | | | Maintained by the widget (`popup` carries `ContextMenuPopup{owner}`, its rows `ContextMenuItem{index}`). |
+| `open`, `at`, `highlighted`, `popup`, `submenus` | | | Maintained by the widget. `submenus`: the open submenus from the top menu inward, `OpenSubmenu{item, highlighted, popup}`. Popups carry `ContextMenuPopup{owner, level}` (0: the top menu), their rows `ContextMenuItem{index, level}`, separators also `MenuSeparator`. |
 
 #### `Tooltip`
 
@@ -1581,7 +1602,7 @@ itself; capture only the other entities the callback changes.
 |---|---|---|
 | `Click{position, handled}` | `PointerInteraction`, `FocusManager` | Pressed and released on the same `Interactive` entity, or Enter/Space while focused. Bubbles (see below). |
 | `ContextRequested{position, handled}` | `PointerInteraction`, `FocusManager` | A right-button press (`PointerState::secondaryPresses`; with the Mac shortcut style also Ctrl+click: `UiSystem` runs the pointer through `ContextClicks` first, so the press, its release and the click never reach anything else), or Shift+F10 / the Menu key on the focused entity. Bubbles from the `Interactive` entity under the pointer, else the window there, else the root (not from behind a modal). `ContextMenu` handles it. |
-| `MenuChosen{index}` | `ContextMenu` | An enabled item was chosen (click, Enter or Space). |
+| `MenuChosen{index, path}` | `ContextMenu` | An enabled item without a submenu was chosen (click, Enter or Space). `index` within its own menu; `path` from the top menu down (`path.back() == index`). |
 | `DragStart{target, position, pointer}` | `PointerInteraction` | On a `Draggable` entity when the pointer has moved past its threshold. `position`: the target's position before the drag. |
 | `DragMove{target, position, pointer}` | `PointerInteraction` | Each frame the target moves; `position` is the new (already written) position. |
 | `DragEnd{target, position, dropTarget}` | `PointerInteraction` | Release, or the target was deleted / `Draggable` removed mid-drag. `dropTarget`: the `DropTarget` that got the `Drop`, if any. |

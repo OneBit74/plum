@@ -60,6 +60,8 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<MenuChosen>();
   world.component<ContextMenuPopup>();
   world.component<ContextMenuItem>();
+  world.component<MenuSeparator>();
+  world.component<OpenSubmenu>();
   world.component<ContextMenuReady>();
   world.component<Tooltip>();
   world.component<TooltipPopup>();

@@ -128,6 +128,32 @@ flecs::entity editableTabs(flecs::entity root) {
   return window;
 }
 
+flecs::entity contextMenu(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin context-menu
+  const flecs::entity window = engine::makeWindow(root, {.width = engine::SizeRule::fixed(220), .title = "Files"});
+  const flecs::entity row = engine::makeButton(window, "report.pdf", {.role = engine::ThemeColor::Surface});
+  row.set<engine::ContextMenu>(
+         {.items = {{.label = "Open"},
+                    {.label = "Open with", .submenu = {{.label = "Viewer"}, {.label = "Editor"}, {.label = "Browser"}}},
+                    {.separator = true},
+                    {.label = "Rename", .enabled = false},
+                    {.label = "Delete"}}})
+      .observe<engine::MenuChosen>([](flecs::entity self, engine::MenuChosen& chosen) {
+        // chosen.path: {0} Open, {1, 0..2} Open with > ..., {4} Delete
+        if (chosen.path == std::vector<int>{4}) {
+          self.add<engine::Hidden>();
+        }
+      });
+  // guide:end
+  // The picture shows it open, with its submenu.
+  engine::openContextMenu(row, {150, 75});
+  row.ensure<engine::ContextMenu>().submenus = {{.item = 1, .highlighted = 1}};
+  row.ensure<engine::ContextMenu>().highlighted = 1;
+  (void)world;
+  return window;
+}
+
 flecs::entity sliderAndDropdown(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin slider-dropdown
@@ -489,6 +515,7 @@ const std::vector<Example>& examples() {
       {.name = "tabs-number-progress", .title = "Tabs, a number field and a progress bar", .build = tabsNumbersProgress},
       {.name = "tabs-vertical", .title = "Vertical tabs", .build = verticalTabs},
       {.name = "tabs-editable", .title = "Closable, reorderable tabs", .build = editableTabs},
+      {.name = "context-menu", .title = "A context menu with a separator and an open submenu", .build = contextMenu},
       {.name = "slider-dropdown", .title = "A slider and an open dropdown", .build = sliderAndDropdown},
       {.name = "color-picker", .title = "The color picker", .build = colorPicker},
       {.name = "shapes", .title = "Rounded, outlined, gradient, pill and shadowed boxes", .build = shapes},

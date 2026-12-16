@@ -210,3 +210,134 @@ TEST_F(ContextMenuTest, ItIsAskedForFromInsideAndNotFromBehindAModal) {
 }
 
 }  // namespace
+
+// --- Separators and submenus ---
+
+class SubmenuTest : public ContextMenuTest {
+ protected:
+  void SetUp() override {
+    ContextMenuTest::SetUp();
+    // Open | --- | Share > (Mail, Link > (Copy, QR)) | Delete
+    engine::MenuItem share{.label = "Share",
+                           .submenu = {{.label = "Mail"}, {.label = "Link", .submenu = {{.label = "Copy"}, {.label = "QR"}}}}};
+    row.set<ContextMenu>({.items = {{.label = "Open"}, {.separator = true}, share, {.label = "Delete"}}});
+    row.observe<MenuChosen>([this](MenuChosen& chosen) { paths_.push_back(chosen.path); });
+    frame();
+  }
+  flecs::entity popupAt(int level) {
+    const ContextMenu& m = row.get<ContextMenu>();
+    if (level == 0) {
+      return m.popup;
+    }
+    return static_cast<std::size_t>(level) <= m.submenus.size() ? m.submenus[static_cast<std::size_t>(level - 1)].popup
+                                                               : flecs::entity{};
+  }
+  flecs::entity rowIn(flecs::entity popup, int index) {
+    flecs::entity found;
+    popup.children([&](flecs::entity c) {
+      if (const ContextMenuItem* i = c.try_get<ContextMenuItem>(); i != nullptr && i->index == index) {
+        found = c;
+      }
+    });
+    return found;
+  }
+  void hover(glm::vec2 at) {
+    frame({.position = at});  // Hovered is set at the end of this frame
+    frame({.position = at});  // the menu follows it in this one
+    frame({.position = at});  // the new popup is laid out and placed
+  }
+  std::vector<std::vector<int>> paths_;
+};
+
+TEST_F(SubmenuTest, SeparatorsAreLinesTheKeyboardAndPointerPassOver) {
+  rightClick({210, 205});
+  frame();
+  const flecs::entity separator = rowIn(popupAt(0), 1);
+  ASSERT_TRUE(separator.has<engine::MenuSeparator>());
+  EXPECT_FALSE(separator.has<engine::Interactive>());
+  press(Key::Down);
+  press(Key::Down);
+  EXPECT_EQ(row.get<ContextMenu>().highlighted, 2);  // past the separator
+  press(Key::Up);
+  EXPECT_EQ(row.get<ContextMenu>().highlighted, 0);
+}
+
+TEST_F(SubmenuTest, HoverOpensASubmenuBesideItsRowAndAClickChoosesInIt) {
+  rightClick({210, 205});
+  frame();
+  const flecs::entity top = popupAt(0);
+  hover(centerOf(rowIn(top, 2)));
+  const flecs::entity share = popupAt(1);
+  ASSERT_TRUE(share.is_valid());
+  EXPECT_EQ(share.get<ContextMenuPopup>().level, 1);
+  // To the right of the top menu, its first row level with the Share row.
+  const glm::vec2 topRight = glm::vec2{top.get<engine::WorldTransform2D>().matrix *
+                                       glm::vec3{top.get<engine::LayoutRect>().size.x, 0.0F, 1.0F}};
+  EXPECT_NEAR(share.get<Transform2D>().position.x, topRight.x - 2.0F, 0.01F);
+  EXPECT_NEAR(centerOf(rowIn(share, 0)).y, centerOf(rowIn(top, 2)).y, 0.5F);
+  // Into the submenu and on to Link's submenu.
+  hover(centerOf(rowIn(share, 1)));
+  ASSERT_TRUE(popupAt(2).is_valid());
+  EXPECT_EQ(ui.focus().focused(), top);  // the top menu keeps the keyboard
+  click(centerOf(rowIn(popupAt(2), 1)));
+  EXPECT_EQ(paths_, (std::vector<std::vector<int>>{{2, 1, 1}}));
+  EXPECT_EQ(chosen_, std::vector<int>{1});  // index: within its own menu
+  frame();
+  EXPECT_FALSE(popupAt(0).is_valid());
+  std::size_t popups = 0;
+  world.each([&](flecs::entity, const ContextMenuPopup&) { ++popups; });
+  EXPECT_EQ(popups, 0U);
+}
+
+TEST_F(SubmenuTest, HoveringAPlainItemClosesTheSubmenu) {
+  rightClick({210, 205});
+  frame();
+  hover(centerOf(rowIn(popupAt(0), 2)));
+  ASSERT_TRUE(popupAt(1).is_valid());
+  const flecs::entity share = popupAt(1);
+  hover(centerOf(rowIn(popupAt(0), 3)));
+  EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
+  EXPECT_FALSE(share.is_alive());
+  EXPECT_EQ(row.get<ContextMenu>().highlighted, 3);
+}
+
+TEST_F(SubmenuTest, KeysOpenAndCloseSubmenus) {
+  ui.focus().focus(row);
+  press(Key::F10, true);
+  frame();
+  press(Key::Down);
+  press(Key::Down);  // Share
+  press(Key::Right);
+  frame();
+  ASSERT_EQ(row.get<ContextMenu>().submenus.size(), 1U);
+  EXPECT_EQ(row.get<ContextMenu>().submenus[0].highlighted, 0);  // Mail
+  press(Key::Down);
+  press(Key::Enter);  // Link: opens its submenu
+  frame();
+  ASSERT_EQ(row.get<ContextMenu>().submenus.size(), 2U);
+  press(Key::Left);
+  EXPECT_EQ(row.get<ContextMenu>().submenus.size(), 1U);
+  press(Key::Escape);  // closes the submenu, not the menu
+  frame();
+  EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
+  EXPECT_TRUE(popupAt(0).is_valid());
+  press(Key::Down);
+  press(Key::Space);  // Delete
+  EXPECT_EQ(paths_, (std::vector<std::vector<int>>{{3}}));
+  frame();
+  frame();
+  EXPECT_EQ(ui.focus().focused(), row);
+}
+
+TEST_F(SubmenuTest, ASubmenuOpensToTheLeftWithoutRoomOnTheRight) {
+  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{240, 600}));
+  rightClick({210, 205});
+  frame();
+  frame();
+  const flecs::entity top = popupAt(0);
+  hover(centerOf(rowIn(top, 2)));
+  const flecs::entity share = popupAt(1);
+  ASSERT_TRUE(share.is_valid());
+  const float topLeft = top.get<engine::WorldTransform2D>().matrix[2].x;
+  EXPECT_NEAR(share.get<Transform2D>().position.x + share.get<engine::LayoutRect>().size.x, topLeft + 2.0F, 0.01F);
+}
