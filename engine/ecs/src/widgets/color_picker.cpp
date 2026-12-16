@@ -1,0 +1,279 @@
+// ColorPicker, and the HSV and hex helpers.
+#include "widget_parts.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+#include "engine/core/profiling.hpp"
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/focus.hpp"
+#include "engine/ecs/interaction.hpp"
+#include "engine/ecs/layout.hpp"
+#include "engine/ecs/scene.hpp"
+#include "engine/ecs/scroll.hpp"
+#include "engine/ecs/text_field.hpp"
+#include "engine/ecs/theme.hpp"
+#include "engine/render/affine2d.hpp"
+#include "engine/text/utf8.hpp"
+
+namespace engine {
+
+using namespace detail;  // the shared helpers and per-type steps (widget_parts.hpp)
+
+namespace {
+
+constexpr float kBarHeight = 12.0F;
+
+flecs::entity part(flecs::entity parent, const DrawOrder& order) {
+  return parent.world().entity().child_of(parent).set<Transform2D>({}).set<DrawOrder>(order);
+}
+
+// The user changed the color (field, bars or hex): store it and tell observers.
+void pickerChanged(flecs::entity picker, glm::vec3 hsv, float alpha) {
+  ColorPicker& p = picker.ensure<ColorPicker>();
+  p.hsv = hsv;
+  p.color = glm::vec4{hsvToRgb(hsv), alpha};
+  p.shown = glm::vec4{-1.0F};  // redraw the parts
+  picker.modified<ColorPicker>();
+  picker.emit<ColorChanged>({p.color});
+}
+
+// A HSV for `rgb` that keeps `previousHue` (and saturation) where RGB has none.
+glm::vec3 hsvKeepingHue(glm::vec3 rgb, glm::vec3 previous) {
+  glm::vec3 hsv = rgbToHsv(rgb);
+  if (hsv.z <= 0.0F) {
+    return {previous.x, previous.y, 0.0F};  // black: any hue and saturation
+  }
+  if (hsv.y <= 0.0F) {
+    hsv.x = previous.x;  // grey: any hue
+  }
+  return hsv;
+}
+}  // namespace
+
+namespace detail {
+
+void setUpColorPicker(flecs::entity picker) {
+  const ColorPicker p = picker.get<ColorPicker>();
+  const DrawOrder order = picker.has<DrawOrder>() ? picker.get<DrawOrder>() : DrawOrder{};
+  if (!picker.has<LayoutContainer>()) {
+    picker.set<LayoutContainer>({.direction = LayoutDirection::Column, .gap = 6});
+  }
+  ColorPicker& state = picker.ensure<ColorPicker>();
+  state.hsv = rgbToHsv(glm::vec3{p.color});
+
+  // Saturation (left to right) and value (top to bottom) for the current hue: white -> hue,
+  // then transparent -> black over it.
+  state.field = part(picker, order)
+                    .set<LayoutItem>({SizeRule::fixed(p.size), SizeRule::fixed(p.size)})
+                    .set<GradientVisual>({})
+                    .add<Interactive>()
+                    .add<TracksPointer>();
+  styleCorners(state.field, ThemeRadius::Control);
+  styleCorners(part(state.field, order).set<GradientVisual>({.from = {0, 0, 0, 0}, .to = {0, 0, 0, 1},
+                                                             .vertical = true, .size = glm::vec2{p.size}}),
+               ThemeRadius::Control);
+  // The marker: a white ring with a thin dark ring around it (round, so it reads as a point).
+  state.fieldMarker = part(state.field, order).set<BorderVisual>({.size = {12, 12}, .width = 2, .color = {1, 1, 1, 1}});
+  styleCorners(state.fieldMarker, ThemeRadius::Round);
+  styleCorners(part(state.fieldMarker, order).set<Transform2D>({.position = {-1, -1}})
+                   .set<BorderVisual>({.size = {14, 14}, .width = 1, .color = {0, 0, 0, 0.6F}}),
+               ThemeRadius::Round);
+
+  // Hue: six gradients around the color wheel.
+  state.hueBar = part(picker, order)
+                     .set<LayoutItem>({SizeRule::fixed(p.size), SizeRule::fixed(kBarHeight)})
+                     .add<Interactive>()
+                     .add<TracksPointer>();
+  for (int i = 0; i < 6; ++i) {
+    const float from = static_cast<float>(i) / 6.0F;
+    const float to = static_cast<float>(i + 1) / 6.0F;
+    part(state.hueBar, order)
+        .set<Transform2D>({.position = {from * p.size, 0.0F}})
+        .set<GradientVisual>({.from = glm::vec4{hsvToRgb({from, 1, 1}), 1}, .to = glm::vec4{hsvToRgb({to, 1, 1}), 1},
+                              .size = {p.size / 6.0F, kBarHeight}});
+  }
+  state.hueMarker = part(state.hueBar, order).set<BorderVisual>({.size = {6, kBarHeight + 4}, .width = 2, .color = {1, 1, 1, 1}});
+  styleCorners(state.hueMarker, ThemeRadius::Round);
+
+  // Alpha: the color from transparent to opaque over a checkerboard.
+  if (p.alpha) {
+    state.alphaBar = part(picker, order)
+                         .set<LayoutItem>({SizeRule::fixed(p.size), SizeRule::fixed(kBarHeight)})
+                         .add<Interactive>()
+                         .add<TracksPointer>();
+    constexpr float kCell = 6.0F;
+    for (int y = 0; y < 2; ++y) {
+      for (int x = 0; x * kCell < p.size; ++x) {
+        const float light = (x + y) % 2 == 0 ? 0.85F : 0.6F;
+        part(state.alphaBar, order)
+            .set<Transform2D>({.position = {static_cast<float>(x) * kCell, static_cast<float>(y) * kCell}})
+            .set<BoxVisual>({.size = {std::min(kCell, p.size - (static_cast<float>(x) * kCell)), kCell},
+                             .color = {light, light, light, 1}, .pivot = {0, 0}});
+      }
+    }
+    state.alphaFill = part(state.alphaBar, order).set<GradientVisual>({.size = {p.size, kBarHeight}});
+    state.alphaMarker =
+        part(state.alphaBar, order).set<BorderVisual>({.size = {6, kBarHeight + 4}, .width = 2, .color = {1, 1, 1, 1}});
+    styleCorners(state.alphaMarker, ThemeRadius::Round);
+  }
+
+  // Swatch and hex entry.
+  const flecs::entity row = part(picker, order)
+                                .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+                                .set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8,
+                                                       .align = LayoutAlign::Center});
+  state.swatch = part(row, order)
+                     .set<LayoutItem>({SizeRule::fixed(28), SizeRule::fixed(22)})
+                     .set<BoxVisual>({})
+                     .set<BorderVisual>({.width = 1})
+                     .set<Themed>({.border = ThemeColor::Border, .radius = ThemeRadius::Control});
+  state.hex = part(row, order)
+                  .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+                  .set<TextField>({.size = 14.0F, .placeholder = p.alpha ? "#RRGGBBAA" : "#RRGGBB",
+                                   .padding = {6, 3}, .maxLength = p.alpha ? 9U : 7U,
+                                   .accepts = textFilters::hexDigits});
+  picker.modified<ColorPicker>();
+  picker.add<ColorPickerReady>();
+
+  state.field.observe<PointerHeld>([picker](PointerHeld& held) {
+    const ColorPicker& now = picker.get<ColorPicker>();
+    const float s = std::clamp(held.local.x / now.size, 0.0F, 1.0F);
+    const float v = 1.0F - std::clamp(held.local.y / now.size, 0.0F, 1.0F);
+    pickerChanged(picker, {now.hsv.x, s, v}, now.color.a);
+  });
+  state.hueBar.observe<PointerHeld>([picker](PointerHeld& held) {
+    const ColorPicker& now = picker.get<ColorPicker>();
+    pickerChanged(picker, {std::clamp(held.local.x / now.size, 0.0F, 0.9999F), now.hsv.y, now.hsv.z}, now.color.a);
+  });
+  if (alive(state.alphaBar)) {
+    state.alphaBar.observe<PointerHeld>([picker](PointerHeld& held) {
+      const ColorPicker& now = picker.get<ColorPicker>();
+      pickerChanged(picker, now.hsv, std::clamp(held.local.x / now.size, 0.0F, 1.0F));
+    });
+  }
+  const auto applyHex = [picker] {
+    const ColorPicker& now = picker.get<ColorPicker>();
+    if (const std::optional<glm::vec4> parsed = colorFromHex(now.hex.get<TextField>().text())) {
+      const glm::vec4 color = now.alpha ? *parsed : glm::vec4{glm::vec3{*parsed}, 1.0F};
+      if (color != now.color) {
+        pickerChanged(picker, hsvKeepingHue(glm::vec3{color}, now.hsv), color.a);
+      }
+    }
+  };
+  state.hex.observe<TextChanged>(applyHex);
+  state.hex.observe<TextSubmitted>(applyHex);
+}
+
+void updateColorPicker(flecs::entity picker) {
+  ColorPicker& p = picker.ensure<ColorPicker>();
+  if (p.shown == p.color) {
+    return;
+  }
+  // Set from code when the color no longer matches the stored HSV (the widget keeps them
+  // in step itself).
+  const glm::vec3 fromHsv = hsvToRgb(p.hsv);
+  if (glm::any(glm::greaterThan(glm::abs(fromHsv - glm::vec3{p.color}), glm::vec3{1e-4F}))) {
+    p.hsv = hsvKeepingHue(glm::vec3{p.color}, p.hsv);
+  }
+  p.shown = p.color;
+  const glm::vec3 hue = hsvToRgb({p.hsv.x, 1.0F, 1.0F});
+  const glm::vec3 rgb{p.color};
+  p.field.ensure<GradientVisual>() = {.from = {1, 1, 1, 1}, .to = glm::vec4{hue, 1.0F}};
+  p.fieldMarker.ensure<Transform2D>().position = glm::vec2{p.hsv.y * p.size, (1.0F - p.hsv.z) * p.size} - 6.0F;
+  p.hueMarker.ensure<Transform2D>().position = {(p.hsv.x * p.size) - 3.0F, -2.0F};
+  if (alive(p.alphaFill)) {
+    p.alphaFill.ensure<GradientVisual>() = {.from = glm::vec4{rgb, 0.0F}, .to = glm::vec4{rgb, 1.0F},
+                                            .size = {p.size, kBarHeight}};
+    p.alphaMarker.ensure<Transform2D>().position = {(p.color.a * p.size) - 3.0F, -2.0F};
+  }
+  p.swatch.ensure<BoxVisual>().color = p.color;
+  // The hex field follows unless the user is typing in it.
+  if (!p.hex.has<Focused>()) {
+    const std::string text = colorToHex(p.color, p.alpha);
+    if (p.hex.get<TextField>().text() != text) {
+      p.hex.ensure<TextField>().editor.setText(text);
+    }
+  }
+}
+}  // namespace detail
+
+glm::vec3 hsvToRgb(glm::vec3 hsv) {
+  const float h = (hsv.x - std::floor(hsv.x)) * 6.0F;
+  const float s = std::clamp(hsv.y, 0.0F, 1.0F);
+  const float v = std::clamp(hsv.z, 0.0F, 1.0F);
+  const auto channel = [&](float n) {
+    const float k = std::fmod(n + h, 6.0F);
+    return v - (v * s * std::clamp(std::min(k, 4.0F - k), 0.0F, 1.0F));
+  };
+  return {channel(5.0F), channel(3.0F), channel(1.0F)};
+}
+
+glm::vec3 rgbToHsv(glm::vec3 rgb) {
+  const float high = std::max({rgb.r, rgb.g, rgb.b});
+  const float low = std::min({rgb.r, rgb.g, rgb.b});
+  const float range = high - low;
+  float h = 0.0F;
+  if (range > 0.0F) {
+    if (high == rgb.r) {
+      h = std::fmod(((rgb.g - rgb.b) / range) + 6.0F, 6.0F);
+    } else if (high == rgb.g) {
+      h = ((rgb.b - rgb.r) / range) + 2.0F;
+    } else {
+      h = ((rgb.r - rgb.g) / range) + 4.0F;
+    }
+  }
+  return {h / 6.0F, high > 0.0F ? range / high : 0.0F, high};
+}
+
+std::string colorToHex(glm::vec4 color, bool withAlpha) {
+  constexpr char kDigits[] = "0123456789ABCDEF";
+  std::string out = "#";
+  const auto put = [&](float c) {
+    const int value = static_cast<int>(std::lround(std::clamp(c, 0.0F, 1.0F) * 255.0F));
+    out += kDigits[value >> 4];
+    out += kDigits[value & 15];
+  };
+  put(color.r);
+  put(color.g);
+  put(color.b);
+  if (withAlpha) {
+    put(color.a);
+  }
+  return out;
+}
+
+std::optional<glm::vec4> colorFromHex(std::string_view text) {
+  if (!text.empty() && text.front() == '#') {
+    text.remove_prefix(1);
+  }
+  const auto digit = [](char c) -> int {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+  };
+  std::vector<int> values;
+  for (const char c : text) {
+    const int d = digit(c);
+    if (d < 0) {
+      return std::nullopt;
+    }
+    values.push_back(d);
+  }
+  if (values.size() == 3) {  // #RGB: each digit doubled
+    return glm::vec4{static_cast<float>(values[0] * 17) / 255.0F, static_cast<float>(values[1] * 17) / 255.0F,
+                     static_cast<float>(values[2] * 17) / 255.0F, 1.0F};
+  }
+  if (values.size() != 6 && values.size() != 8) {
+    return std::nullopt;
+  }
+  glm::vec4 color{1.0F};
+  for (std::size_t i = 0; i < values.size() / 2; ++i) {
+    color[static_cast<glm::length_t>(i)] = static_cast<float>((values[2 * i] * 16) + values[(2 * i) + 1]) / 255.0F;
+  }
+  return color;
+}
+
+}  // namespace engine

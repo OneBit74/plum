@@ -1,0 +1,73 @@
+// Helpers the widget files share.
+#include "widget_parts.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+#include "engine/core/profiling.hpp"
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/focus.hpp"
+#include "engine/ecs/interaction.hpp"
+#include "engine/ecs/layout.hpp"
+#include "engine/ecs/scene.hpp"
+#include "engine/ecs/scroll.hpp"
+#include "engine/ecs/text_field.hpp"
+#include "engine/ecs/theme.hpp"
+#include "engine/render/affine2d.hpp"
+#include "engine/text/utf8.hpp"
+
+namespace engine {
+
+using namespace detail;  // the shared helpers and per-type steps (widget_parts.hpp)
+
+namespace detail {
+
+bool alive(flecs::entity e) { return e.id() != 0 && e.is_alive(); }
+
+// A part's box: an explicit color, or a theme role (resolved when drawing, so theme
+// changes show at once). `interactive`: state colors (hover, press...) from it.
+void styleBox(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColor role, bool interactive) {
+  Themed themed = e.has<Themed>() ? e.get<Themed>() : Themed{};
+  if (color) {
+    themed.box.reset();
+    e.ensure<BoxVisual>().color = *color;
+    if (interactive) {
+      e.set<InteractiveColors>(InteractiveColors::fromBase(*color));
+    }
+  } else {
+    themed.box = role;
+    themed.interactive = interactive;
+    if (e.has<InteractiveColors>()) {
+      e.remove<InteractiveColors>();
+    }
+  }
+  e.set<Themed>(themed);
+}
+
+// A part's corners: the theme's radius for `role` (resolved when drawing), unless the
+// part already has a radius role or its own BoxVisual::cornerRadii.
+void styleCorners(flecs::entity e, ThemeRadius role) {
+  Themed themed = e.has<Themed>() ? e.get<Themed>() : Themed{};
+  const BoxVisual* box = e.try_get<BoxVisual>();
+  if (themed.radius || (box != nullptr && box->cornerRadii != CornerRadii{0.0F})) {
+    return;
+  }
+  themed.radius = role;
+  e.set<Themed>(themed);
+}
+
+// A part's text color: explicit, or a theme role.
+void styleText(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColor role) {
+  Themed themed = e.has<Themed>() ? e.get<Themed>() : Themed{};
+  if (color) {
+    themed.text.reset();
+    e.ensure<TextVisual>().color = *color;
+  } else {
+    themed.text = role;
+  }
+  e.set<Themed>(themed);
+}
+}  // namespace detail
+
+}  // namespace engine

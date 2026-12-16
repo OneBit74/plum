@@ -1,0 +1,142 @@
+// Registration and updateWidgets(): runs every widget type each frame.
+#include "widget_parts.hpp"
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+
+#include "engine/core/profiling.hpp"
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/focus.hpp"
+#include "engine/ecs/interaction.hpp"
+#include "engine/ecs/layout.hpp"
+#include "engine/ecs/scene.hpp"
+#include "engine/ecs/scroll.hpp"
+#include "engine/ecs/text_field.hpp"
+#include "engine/ecs/theme.hpp"
+#include "engine/render/affine2d.hpp"
+#include "engine/text/utf8.hpp"
+
+namespace engine {
+
+using namespace detail;  // the shared helpers and per-type steps (widget_parts.hpp)
+
+void registerWidgetComponents(flecs::world& world) {
+  world.component<ReorderableChildren>();
+  world.component<Reordered>();
+  world.component<ResizeHandle>().add(flecs::With, world.component<Floating>());  // never laid out
+  world.component<Button>();
+  world.component<Toggled>();
+  world.component<Checkbox>().add(flecs::With, world.component<Transform2D>());
+  world.component<ToggleSwitch>().add(flecs::With, world.component<Transform2D>());
+  world.component<RadioGroup>().add(flecs::With, world.component<Transform2D>());
+  world.component<RadioOption>();
+  world.component<Slider>().add(flecs::With, world.component<Transform2D>());
+  world.component<SliderKnob>();
+  world.component<ValueChanged>();
+  world.component<ReorderItem>();
+  world.component<HandleReady>();
+  world.component<SliderReady>();
+  world.component<Dropdown>().add(flecs::With, world.component<Transform2D>());
+  world.component<SelectionChanged>();
+  world.component<DropdownPopup>();
+  world.component<DropdownOption>();
+  world.component<DropdownReady>();
+  world.component<ColorPicker>().add(flecs::With, world.component<Transform2D>());
+  world.component<ColorChanged>();
+  world.component<ColorPickerReady>();
+}
+
+namespace {
+
+// Shifts outermost windows back inside the viewport (see StackingContext::keepInView).
+void keepWindowsInView(flecs::world& world, glm::vec2 viewport) {
+  if (viewport.x <= 0.0F || viewport.y <= 0.0F) {
+    return;
+  }
+  world.each([&](flecs::entity e, const StackingContext& context, Transform2D& transform) {
+    if (!context.keepInView || e.has<BeingDragged>() || stackingContextOf(e) != e) {
+      return;
+    }
+    glm::vec2 lo{0.0F};
+    glm::vec2 hi{0.0F};
+    if (const LayoutRect* rect = e.try_get<LayoutRect>()) {
+      hi = rect->size;
+    } else if (const BoxVisual* box = e.try_get<BoxVisual>()) {
+      lo = localCenter(*box) - (box->size * 0.5F);
+      hi = lo + box->size;
+    } else {
+      return;
+    }
+    // From the parent's world transform and this frame's local one (it may have moved).
+    glm::mat3 parent{1.0F};
+    for (flecs::entity p = e.parent(); p.id() != 0; p = p.parent()) {
+      if (const WorldTransform2D* w = p.try_get<WorldTransform2D>()) {
+        parent = w->matrix;
+        break;
+      }
+    }
+    const ClipRect bounds =
+        transformedBounds(parent * affine2D(transform.position, transform.rotation, transform.scale), lo, hi);
+    glm::vec2 shift{0.0F};
+    for (int axis = 0; axis < 2; ++axis) {
+      if (bounds.max[axis] - bounds.min[axis] >= viewport[axis] || bounds.min[axis] < 0.0F) {
+        shift[axis] = -bounds.min[axis];  // too big: keep its top-left corner in view
+      } else if (bounds.max[axis] > viewport[axis]) {
+        shift[axis] = viewport[axis] - bounds.max[axis];
+      }
+    }
+    if (shift == glm::vec2{0.0F}) {
+      return;
+    }
+    // The shift is in window pixels; the position is in the parent's space.
+    if (std::abs(glm::determinant(parent)) < 1e-12F) {
+      return;
+    }
+    transform.position += glm::vec2{glm::inverse(parent) * glm::vec3{shift, 0.0F}};
+  });
+}
+
+}  // namespace
+
+void updateWidgets(flecs::world& world, const IRenderer& renderer) {
+  ENGINE_ZONE_SCOPED;
+  // Set-up first (it adds components and observers), collected so no query is iterated
+  // while entities change tables.
+  std::vector<std::pair<flecs::entity, flecs::entity>> newItems;
+  world.each([&](flecs::entity container, const ReorderableChildren&) {
+    container.children([&](flecs::entity child) {
+      if (isLayoutItem(child) && !child.has<ReorderItem>()) {
+        newItems.emplace_back(container, child);
+      }
+    });
+  });
+  for (const auto& [container, child] : newItems) {
+    setUpReorderItem(container, child, container.get<ReorderableChildren>().kind);
+  }
+  const auto none = [](flecs::entity) {};
+  forEachWidget<ResizeHandle, HandleReady>(world, setUpHandle, none);  // placed below
+  forEachWidget<Slider, SliderReady>(world, setUpSlider, none);        // placed below
+  // Popups whose dropdown was deleted.
+  std::vector<flecs::entity> orphans;
+  world.each([&](flecs::entity e, const DropdownPopup& popup) {
+    if (!alive(popup.owner)) {
+      orphans.push_back(e);
+    }
+  });
+  for (const flecs::entity e : orphans) {
+    e.destruct();
+  }
+  forEachWidget<ColorPicker, ColorPickerReady>(world, setUpColorPicker, updateColorPicker);
+  forEachWidget<Dropdown, DropdownReady>(world, setUpDropdown,
+                                         [&](flecs::entity e) { updateDropdown(e, renderer); });
+  forEachWidget<Checkbox, CheckboxReady>(world, setUpCheckbox, updateCheckbox);
+  forEachWidget<ToggleSwitch, ToggleReady>(world, setUpToggle, updateToggle);
+  forEachWidget<RadioGroup, RadioReady>(world, setUpRadioGroup, updateRadioGroup);
+  keepWindowsInView(world, renderer.viewportSize());
+  // Placement from this frame's layout.
+  world.each([](flecs::entity e, const ResizeHandle& resize) { placeHandle(e, resize); });
+  world.each([](flecs::entity e, const Slider& slider) { placeKnob(e, slider); });
+}
+
+}  // namespace engine

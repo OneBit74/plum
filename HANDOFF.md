@@ -44,7 +44,7 @@ cmake/EngineDependencies.cmake  find_package deps; Fruit located by hand (it shi
 engine/core      INTERFACE lib: profiling.hpp macros, links glm + Fruit (+ Tracy), requires cxx_std_26
 engine/platform  IWindow, WindowConfig, FramebufferSize, NativeWindowHandle; GLFW impl; Fruit component
 engine/render    IRenderer; bgfx impl (clear color only); Fruit component
-engine/ecs       INTERFACE lib: Transform2D component (flecs + glm)
+engine/ecs       flecs components and systems: scene, layout, input, focus, text fields, scrolling, widgets (src/widgets/, one file per widget), UiSystem
 engine/text      FontFace (FreeType), Slug font data, UTF-8, text layout (CPU only)
 engine/assets    IImageCache / IFontCache (Fruit services): cached loading, ref-counted handles
 engine/app       Application main loop, depends on interfaces only
@@ -116,10 +116,16 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 11. **Weaknesses and risks** (project analysis 2026-12-16, added by the owner; worked on in this order: measure, one update entry point, split widgets, then modal/nested windows):
    1. ~~*Hand-ordered frame loop*~~ (done 2026-12-16: `UiSystem`, see "UiSystem notes").
    2. *Full re-layout every frame* (twice with wrapping text) and plain recursion for the scene pass. Measured 2026-12-16 (see "Performance notes"): layout is now the largest cost (2.6 ms of 3.9 ms at 200 list rows, 13 ms at 1000, linear in the entity count); scrolled-out content is culled since then.
-   3. *`widgets.cpp` is one 1,200-line file* (slider, dropdown, color picker, checkbox, switch, radio group, building blocks, keep-in-view); split it per widget.
-   4. *Repeated widget pattern:* each widget repeats set-up tag, lazy parts, per-frame update, Click observer and `handled`; a shared helper would shorten the widgets still to come (10.1).
+   3. ~~*`widgets.cpp` is one 1,200-line file*~~ (done 2026-12-16: `engine/ecs/src/widgets/`, one file per widget type; see "Widget files").
+   4. *Repeated widget pattern:* partly done 2026-12-16: `detail::forEachWidget<Widget, Ready>(world, setUp, update)` replaces the per-type collect/set-up/update loops in `updateWidgets`. Still repeated inside the widgets: lazy parts, Click observers with `handled`, role styling; revisit while adding the next widgets (10.1).
    5. *Coverage gaps:* the rounded-corner and shadow GPU tests ran on Metal only; no real browser/mobile GPU test; no Wayland, Windows or ARM build or CI; no IME (blocks CJK input).
    6. *Missing for real UIs:* modal stacking contexts, nested stacking contexts (popups inside a panel), flex-wrap, percentage sizes, a grid layout.
+
+### Widget files (2026-12-16)
+
+- `engine/ecs/src/widgets.cpp` (1,238 lines) split mechanically, code unchanged, into `engine/ecs/src/widgets/`: `widget_parts.hpp/.cpp` (internal header: set-up markers, `kCheck`, `alive`, `styleBox/Corners/Text`, `forEachWidget`, declarations of every type's set-up/update/place steps in `engine::detail`), `reorder_resize.cpp`, `slider.cpp`, `dropdown.cpp`, `color_picker.cpp` (with the HSV/hex helpers), `choices.cpp`, `building_blocks.cpp`, `widgets.cpp` (registration, keep-in-view, `updateWidgets`). File-local helpers stay in anonymous namespaces; the choice widgets' helpers were accidentally external before and are now file-local. Public header unchanged.
+- A new widget: its own file, its steps declared in `widget_parts.hpp`, one `forEachWidget<Component, Ready>` line in `updateWidgets`, its components in `registerWidgetComponents`.
+- Verified: all tests, sandbox anchors identical, guide pictures byte-identical.
 
 ### UiSystem notes (2026-12-16)
 
