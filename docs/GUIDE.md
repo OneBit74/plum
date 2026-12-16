@@ -104,7 +104,18 @@ Actions minutes; caches (nix store, Emscripten libraries, ccache) keep runs shor
 
 Native builds record [Tracy](https://github.com/wolfpld/tracy) zones (option
 `ENGINE_ENABLE_PROFILING`, on by default when the nix environment provides Tracy; the web
-build compiles it out). The dev shell has the profiler GUI and the command-line capture:
+build compiles it out). The quickest start builds a release build with Tracy, starts
+the program and opens the profiler connected to it:
+
+```sh
+tools/profile.sh                    # the sandbox
+tools/profile.sh bench -- 200 2000  # ui_bench with its arguments
+tools/profile.sh --memory           # with allocation tracking (see below)
+tools/profile.sh --no-build         # use the last build
+```
+
+Builds go to `build/profile` (`build/profile-memory`). Closing the profiler stops the
+program. By hand: the dev shell has the profiler GUI and the command-line capture:
 
 ```sh
 ./build/release/sandbox/sandbox &   # or your program, or ./build/release/bench/ui_bench
