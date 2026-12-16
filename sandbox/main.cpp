@@ -636,11 +636,14 @@ flecs::entity buildWidgets(flecs::entity root) {
                                                  .gap = 8, .layer = 3, .title = "Widgets"});
   const flecs::entity tabs =
       child(window)
-          .set<Tabs>({.labels = {"Numbers", "Progress", "Lists"}, .size = 14.0F})
+          .set<Tabs>({.labels = {"Numbers", "Progress", "Lists"}, .size = 14.0F, .reorderable = true})
           .set<Anchor>({"WidgetTabs"})
-          .set<Tooltip>({.text = "Click a tab, or focus one and use Left/Right"});
+          .set<Tooltip>({.text = "Click a tab, or focus one and use Left/Right; drag tabs to reorder"});
   tabs.observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
     report("tab %s", self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)].c_str());
+  });
+  tabs.observe<TabMoved>([](flecs::entity self, TabMoved& moved) {
+    report("tab %s moved to %d", self.get<Tabs>().labels[static_cast<std::size_t>(moved.to)].c_str(), moved.to);
   });
   const auto page = [&tabs] {
     return child(tabs).set<LayoutContainer>(

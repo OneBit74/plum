@@ -1,6 +1,8 @@
 // Tabs, number field and progress bar.
 #include <gtest/gtest.h>
 
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "engine/ecs/animation.hpp"
@@ -165,6 +167,113 @@ TEST_F(MoreWidgetsTest, VerticalTabsStackTheirBarLeftOfThePages) {
   EXPECT_EQ(ui.focus().focused(), tabEntities[1]);
   press(Key::Up);
   EXPECT_EQ(tabs.get<engine::Tabs>().selected, 0);
+}
+
+// Tabs made by the test itself: closable / reorderable ones.
+class EditableTabsTest : public MoreWidgetsTest {
+ protected:
+  void make(engine::Tabs config) {
+    tabs = world.entity().child_of(window()).set<engine::Tabs>(std::move(config));
+    for (int i = 0; i < 3; ++i) {
+      pages.push_back(world.entity().child_of(tabs).set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(40 + (10 * i))}));
+    }
+    tabs.observe<engine::TabCloseRequested>([this](engine::TabCloseRequested& r) { closeRequests.push_back(r.index); });
+    tabs.observe<engine::TabMoved>([this](engine::TabMoved& m) { moves.emplace_back(m.from, m.to); });
+    frame();
+    frame();
+  }
+  std::vector<flecs::entity> tabEntities() {
+    std::vector<flecs::entity> found;
+    tabs.children([&](flecs::entity bar) {
+      if (bar.has<engine::TabBar>()) {
+        bar.children([&](flecs::entity t) {
+          if (t.has<engine::Tab>()) {
+            found.push_back(t);
+          }
+        });
+      }
+    });
+    return found;
+  }
+  flecs::entity closeButton(flecs::entity tab) {
+    flecs::entity found;
+    tab.children([&](flecs::entity c) { found = c.has<engine::TabClose>() ? c : found; });
+    return found;
+  }
+
+  flecs::entity tabs;
+  std::vector<flecs::entity> pages;
+  std::vector<int> closeRequests;
+  std::vector<std::pair<int, int>> moves;
+};
+
+TEST_F(EditableTabsTest, CloseButtonsAskAndCloseTabClosesWithItsPage) {
+  make({.labels = {"A", "B", "C"}, .selected = 1, .closable = true});
+  ASSERT_EQ(tabEntities().size(), 3U);
+  ASSERT_TRUE(closeButton(tabEntities()[2]).is_valid());
+  click(center(closeButton(tabEntities()[2])));
+  EXPECT_EQ(closeRequests, std::vector<int>{2});
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 1);  // the click did not select tab 2
+  EXPECT_EQ(tabs.get<engine::Tabs>().labels.size(), 3U);  // nothing closes by itself
+  engine::closeTab(tabs, 2);
+  frame();
+  EXPECT_EQ(tabs.get<engine::Tabs>().labels, (std::vector<std::string>{"A", "B"}));
+  EXPECT_FALSE(pages[2].is_alive());
+  EXPECT_EQ(tabEntities().size(), 2U);
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 1);
+  // Closing the selected last tab selects the one before it.
+  engine::closeTab(tabs, 1);
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 0);
+  EXPECT_FALSE(pages[0].has<engine::Hidden>());
+}
+
+TEST_F(EditableTabsTest, ClosingMovesTheSelectionAndFocusSensibly) {
+  make({.labels = {"A", "B", "C"}, .selected = 2, .closable = true});
+  engine::closeTab(tabs, 0);  // before the selected one: it keeps its page
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 1);
+  EXPECT_FALSE(pages[2].has<engine::Hidden>());
+  frame();
+  ASSERT_EQ(tabEntities().size(), 2U);
+  // Delete on the focused, selected tab asks; closing it selects and focuses the one left.
+  ui.focus().focus(tabEntities()[1]);
+  press(Key::Delete);
+  EXPECT_EQ(closeRequests, std::vector<int>{1});
+  engine::closeTab(tabs, 1);
+  frame();
+  frame();
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 0);
+  ASSERT_EQ(tabEntities().size(), 1U);
+  EXPECT_FALSE(pages[1].has<engine::Hidden>());
+  EXPECT_EQ(ui.focus().focused(), tabEntities()[0]);
+}
+
+TEST_F(EditableTabsTest, DraggingATabReordersLabelsPagesAndSelection) {
+  make({.labels = {"A", "B", "C"}, .selected = 0, .reorderable = true});
+  std::vector<flecs::entity> before = tabEntities();
+  const glm::vec2 from = center(before[0]);
+  const glm::vec2 to = center(before[2]) + glm::vec2{before[2].get<LayoutRect>().size.x * 0.4F, 0.0F};
+  frame({.position = from, .primaryDown = true});
+  frame({.position = (from + to) * 0.5F, .primaryDown = true});
+  frame({.position = to + glm::vec2{0, 30}, .primaryDown = true});  // the drag stays on the bar's axis
+  EXPECT_EQ(before[0].get<Transform2D>().position.y, before[1].get<Transform2D>().position.y);
+  frame({.position = to});
+  frame();
+  EXPECT_EQ(tabs.get<engine::Tabs>().labels, (std::vector<std::string>{"B", "C", "A"}));
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 2);  // still A's page
+  EXPECT_EQ(moves, (std::vector<std::pair<int, int>>{{0, 2}}));
+  std::vector<flecs::entity> order;
+  tabs.children([&](flecs::entity c) {
+    if (c.has<LayoutItem>() && !c.has<engine::TabBar>()) {
+      order.push_back(c);
+    }
+  });
+  EXPECT_EQ(order, (std::vector<flecs::entity>{pages[1], pages[2], pages[0]}));
+  EXPECT_FALSE(pages[0].has<engine::Hidden>());
+  // The tabs were renumbered: a click on the first one now selects B.
+  click(center(tabEntities()[0]));
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 0);
+  EXPECT_TRUE(pages[0].has<engine::Hidden>());
+  EXPECT_FALSE(pages[1].has<engine::Hidden>());
 }
 
 TEST_F(TabsTest, UpAndDownAreNotTakenByAHorizontalBar) {

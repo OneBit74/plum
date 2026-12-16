@@ -111,6 +111,23 @@ flecs::entity verticalTabs(flecs::entity root) {
   return window;
 }
 
+flecs::entity editableTabs(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin tabs-editable
+  const flecs::entity window = engine::makeWindow(root, {.width = engine::SizeRule::fixed(340), .title = "Editor"});
+  const flecs::entity tabs = world.entity().child_of(window).set<engine::Tabs>(
+      {.labels = {"main.cpp", "scene.cpp", "notes.md"}, .closable = true, .reorderable = true});
+  for (const char* text : {"int main() { ... }", "void submit() { ... }", "# Notes"}) {
+    engine::makeLabel(tabs, text, 0.0F, engine::ThemeColor::TextDim);
+  }
+  // Nothing closes by itself: the app agrees (or asks to save first).
+  tabs.observe<engine::TabCloseRequested>([](flecs::entity self, engine::TabCloseRequested& request) {
+    engine::closeTab(self, request.index);
+  });
+  // guide:end
+  return window;
+}
+
 flecs::entity sliderAndDropdown(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin slider-dropdown
@@ -471,6 +488,7 @@ const std::vector<Example>& examples() {
       {.name = "choices", .title = "Checkboxes, toggle switches and a radio group", .build = choices},
       {.name = "tabs-number-progress", .title = "Tabs, a number field and a progress bar", .build = tabsNumbersProgress},
       {.name = "tabs-vertical", .title = "Vertical tabs", .build = verticalTabs},
+      {.name = "tabs-editable", .title = "Closable, reorderable tabs", .build = editableTabs},
       {.name = "slider-dropdown", .title = "A slider and an open dropdown", .build = sliderAndDropdown},
       {.name = "color-picker", .title = "The color picker", .build = colorPicker},
       {.name = "shapes", .title = "Rounded, outlined, gradient, pill and shadowed boxes", .build = shapes},

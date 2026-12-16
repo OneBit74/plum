@@ -1458,6 +1458,29 @@ leaves Up/Down to an outer scroll container).
 | `selected` | `int` | `0` | The shown page; set it to change it from code. |
 | `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
 | `vertical` | `bool` | `false` | The bar as a column left of the pages. Chosen when the tabs are set up. |
+| `closable` | `bool` | `false` | Each tab gets a close button (×). It, or Delete on a focused tab, emits `TabCloseRequested{index}`; nothing closes by itself: call `closeTab(tabs, index)` to agree. |
+| `reorderable` | `bool` | `false` | Tabs can be dragged along the bar; on a drop, labels, pages and the selection follow the new order and `TabMoved{from, to}` is emitted. |
+
+`closeTab(tabs, index)` removes the label and deletes the page entity. The selection stays
+on the same page, or moves to the next one (the previous one at the end) when the selected
+tab closes; a focused tab's focus moves to the newly selected tab. It emits nothing.
+
+<!-- guide-example: tabs-editable -->
+```cpp
+const flecs::entity window = engine::makeWindow(root, {.width = engine::SizeRule::fixed(340), .title = "Editor"});
+const flecs::entity tabs = world.entity().child_of(window).set<engine::Tabs>(
+    {.labels = {"main.cpp", "scene.cpp", "notes.md"}, .closable = true, .reorderable = true});
+for (const char* text : {"int main() { ... }", "void submit() { ... }", "# Notes"}) {
+  engine::makeLabel(tabs, text, 0.0F, engine::ThemeColor::TextDim);
+}
+// Nothing closes by itself: the app agrees (or asks to save first).
+tabs.observe<engine::TabCloseRequested>([](flecs::entity self, engine::TabCloseRequested& request) {
+  engine::closeTab(self, request.index);
+});
+```
+
+<img src="images/tabs-editable.png" width="417" alt="Closable, reorderable tabs">
+<!-- /guide-example -->
 
 <!-- guide-example: tabs-vertical -->
 ```cpp
@@ -1572,6 +1595,8 @@ itself; capture only the other entities the callback changes.
 | `TextSubmitted` | text field | Enter (single-line) or Ctrl+Enter (Mac: Cmd+Enter) (multi-line). |
 | `Toggled{on}` | `Checkbox`, `ToggleSwitch` | The user toggled it (click, Enter, Space). |
 | `SelectionChanged{index}` | `Dropdown`, `RadioGroup` | The user chose another option. |
+| `TabCloseRequested{index}` | `Tabs` (`closable`) | The user asked to close a tab (its close button, or Delete while focused). `closeTab()` closes it. |
+| `TabMoved{from, to}` | `Tabs` (`reorderable`) | The user dragged tab `from` to position `to` (labels, pages and selection already follow). |
 
 Events reach only observers registered *on that entity* (`entity.observe`); world-level
 `world.observer<T>().event<E>()` observers do not see them.

@@ -49,6 +49,9 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<TabBar>();
   world.component<Tab>();
   world.component<TabsReady>();
+  world.component<TabCloseRequested>();
+  world.component<TabMoved>();
+  world.component<TabClose>();
   world.component<NumberField>().add(flecs::With, world.component<Transform2D>());
   world.component<NumberFieldReady>();
   world.component<ProgressBar>().add(flecs::With, world.component<Transform2D>());

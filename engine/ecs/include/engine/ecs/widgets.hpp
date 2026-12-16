@@ -214,7 +214,30 @@ struct Tabs {
   /// The bar as a column of tabs left of the pages (the entity becomes a row; Up/Down move
   /// along it as well as Left/Right). The layout is chosen when the tabs are set up.
   bool vertical{false};
+  /// Each tab gets a close button; it (or Delete on a focused tab) emits
+  /// TabCloseRequested. Nothing closes by itself: call closeTab() to agree.
+  bool closable{false};
+  /// Tabs can be dragged along the bar to reorder them; labels, pages and the selection
+  /// follow, and TabMoved is emitted. Read when the tabs are set up and when labels change.
+  bool reorderable{false};
 };
+/// Emitted on a Tabs entity when the user asks to close tab `index` (its close button, or
+/// Delete while it has focus). Call closeTab(tabs, index) to close it.
+struct TabCloseRequested {
+  int index{-1};
+};
+/// Emitted on a Tabs entity after the user dragged tab `from` to position `to`.
+struct TabMoved {
+  int from{-1};
+  int to{-1};
+};
+/// On a closable tab's close button.
+struct TabClose {};
+/// Removes tab `index`: its label and its page (the page entity is deleted). The selection
+/// stays on the same page, or moves to the next one (the previous one at the end) when the
+/// selected tab closes; if the closed tab had focus, the newly selected tab gets it. Emits
+/// nothing (closing is the app's decision).
+void closeTab(flecs::entity tabs, int index);
 /// On the tab bar (the Tabs entity's first child); its tabs carry Tab.
 struct TabBar {
   flecs::entity owner{};
