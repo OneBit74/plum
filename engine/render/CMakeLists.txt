@@ -9,7 +9,7 @@ target_link_libraries(engine_image PUBLIC engine_core PRIVATE bgfx::bimg_decode 
 engine_target_defaults(engine_image)
 
 # Backend-independent CPU code (sorting, batching, vertex generation); tests link this.
-add_library(engine_render_batching STATIC src/draw_list.cpp)
+add_library(engine_render_batching STATIC src/draw_list.cpp src/damage.cpp)
 target_link_libraries(engine_render_batching PUBLIC engine_render_api)
 engine_target_defaults(engine_render_batching)
 

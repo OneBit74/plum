@@ -848,8 +848,9 @@ int main() {
       }
       std::snprintf(line, sizeof line, "%.0f frames/s", static_cast<double>(framesPerSecond.load()));
 #else
-      std::snprintf(line, sizeof line, "CPU %.1f %% \xC2\xB7 %.0f frames/s",
-                    static_cast<double>(cpuPercent.load()), static_cast<double>(framesPerSecond.load()));
+      std::snprintf(line, sizeof line, "CPU %.0f %% \xC2\xB7 GPU %.1f ms \xC2\xB7 %.0f/s",
+                    static_cast<double>(cpuPercent.load()), static_cast<double>(stats.gpuMilliseconds),
+                    static_cast<double>(framesPerSecond.load()));
 #endif
       cpuLine.ensure<TextVisual>().text = line;
       ui.draw(root, target);  // focus ring included (an entity)

@@ -28,6 +28,11 @@ struct RenderStats {
   std::uint32_t quads{};       // boxes, glyphs and images drawn
   std::uint32_t imagePages{};  // atlas pages in use
   std::uint32_t fontUploadBytes{};  // font texture data sent to the GPU (fonts that grew)
+  /// GPU time of the last completed frame (bgfx's timer queries; 0 where the backend has
+  /// none). It lags a frame or two behind the other figures.
+  float gpuMilliseconds{};
+  /// The share of the window drawn again in the last frame (1: all of it; partial redraws).
+  float redrawnFraction{1.0F};
 };
 
 class IRenderer {
@@ -71,6 +76,13 @@ class IRenderer {
   /// a later endFrame(), when the GPU has delivered them (for documentation images, tests).
   /// A device loss drops the request.
   virtual void requestScreenshot(std::function<void(const Screenshot&)> done) = 0;
+
+  /// Partial redraws (on by default; ENGINE_PARTIAL_REDRAW=0 turns them off at start):
+  /// the frame is kept in an offscreen buffer, and only the area where this frame's draws
+  /// differ from the last frame's is drawn again (DrawList footprints, damage.hpp); the
+  /// buffer is then copied to the window. Changes hidden behind unchanged opaque boxes are
+  /// not drawn. ENGINE_DEBUG_DAMAGE=1 outlines the redrawn area.
+  virtual void setPartialRedraw(bool enabled) = 0;
 
   /// Debugging aid: draws a whole atlas page (see RenderStats::imagePages) as a square of
   /// `size` pixels with its top-left corner at `topLeft`. Does nothing for unknown pages.

@@ -6,6 +6,7 @@ add_executable(engine_tests
   atlas_test.cpp
   docs_examples_test.cpp
   drag_test.cpp
+  damage_test.cpp
   draw_list_test.cpp
   ecs_smoke_test.cpp
   guide_examples_test.cpp
@@ -63,6 +64,17 @@ if(ENGINE_BUILD_GPU_TESTS)
   foreach(backend IN LISTS ENGINE_GPU_TEST_BACKENDS)
     add_test(NAME gpu_text_render_${backend} COMMAND engine_gpu_tests)
     set_tests_properties(gpu_text_render_${backend} PROPERTIES
+      LABELS gpu ENVIRONMENT ENGINE_BGFX_RENDERER=${backend} TIMEOUT 120)
+  endforeach()
+
+  # Partial redraws through the real renderer (its own process: it starts bgfx itself).
+  add_executable(engine_gpu_renderer_tests gpu/partial_redraw_test.cpp)
+  target_link_libraries(engine_gpu_renderer_tests PRIVATE engine_platform engine_render engine_text GTest::gtest_main)
+  target_compile_definitions(engine_gpu_renderer_tests PRIVATE ENGINE_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+  engine_target_defaults(engine_gpu_renderer_tests)
+  foreach(backend IN LISTS ENGINE_GPU_TEST_BACKENDS)
+    add_test(NAME gpu_partial_redraw_${backend} COMMAND engine_gpu_renderer_tests)
+    set_tests_properties(gpu_partial_redraw_${backend} PROPERTIES
       LABELS gpu ENVIRONMENT ENGINE_BGFX_RENDERER=${backend} TIMEOUT 120)
   endforeach()
 endif()

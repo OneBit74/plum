@@ -210,6 +210,7 @@ int main(int argc, char** argv) {
     ScrollInteraction scrolling;
     std::vector<std::vector<double>> times(kPhases);
     std::vector<double> cpuTotal;
+    std::vector<double> gpuTimes;
     RenderStats stats{};
     std::uint32_t maxDrawCalls = 0;
     const auto start = Clock::now();
@@ -269,6 +270,7 @@ int main(int argc, char** argv) {
         }
         cpuTotal.push_back(cpu);
         stats = renderer.stats();
+        gpuTimes.push_back(stats.gpuMilliseconds);
         maxDrawCalls = std::max(maxDrawCalls, stats.drawCalls);
       }
     }
@@ -291,7 +293,11 @@ int main(int argc, char** argv) {
     }
     std::printf("%-20s %9.3f %9.3f %9.3f\n", "CPU total", std::accumulate(cpuTotal.begin(), cpuTotal.end(), 0.0) / static_cast<double>(cpuTotal.size()),
                 percentile(cpuTotal, 0.5), percentile(cpuTotal, 0.95));
-    std::printf("draw calls %u (max %u), quads %u, atlas pages %u\n", stats.drawCalls, maxDrawCalls, stats.quads, stats.imagePages);
+    std::printf("%-20s %9.3f %9.3f %9.3f\n", "GPU (bgfx timer)",
+                std::accumulate(gpuTimes.begin(), gpuTimes.end(), 0.0) / static_cast<double>(gpuTimes.size()),
+                percentile(gpuTimes, 0.5), percentile(gpuTimes, 0.95));
+    std::printf("draw calls %u (max %u), quads %u, atlas pages %u, GPU %.3f ms (last frame)\n", stats.drawCalls,
+                maxDrawCalls, stats.quads, stats.imagePages, static_cast<double>(stats.gpuMilliseconds));
     const ScrollContainer& scroll = screen.list.get<ScrollContainer>();
     std::printf("list viewport %.0f x %.0f, content %.0f x %.0f\n", static_cast<double>(scroll.viewport.x),
                 static_cast<double>(scroll.viewport.y), static_cast<double>(scroll.content.x), static_cast<double>(scroll.content.y));

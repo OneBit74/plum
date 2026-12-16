@@ -1,0 +1,129 @@
+// Partial redraws: after a sequence of changing frames drawn with partial redraws, the
+// window must show exactly what a full redraw of the last frame shows. Needs a GPU and a
+// display, like the other GPU tests (label "gpu").
+#include <gtest/gtest.h>
+
+#include <cstdint>
+#include <cstdio>
+#include <exception>
+#include <memory>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include <fruit/fruit.h>
+
+#include "engine/platform/window_component.hpp"
+#include "engine/render/image_data.hpp"
+#include "engine/render/renderer_component.hpp"
+#include "engine/text/font_face.hpp"
+#include "engine/text/slug_font_data.hpp"
+
+namespace {
+
+using namespace engine;
+
+fruit::Component<IRenderer, IWindow> getComponent() {
+  return fruit::createComponent()
+      .registerProvider([] { return WindowConfig{.title = "partial redraw test", .width = 480, .height = 320, .visible = false}; })
+      .install(getWindowComponent)
+      .install(getRendererComponent);
+}
+
+struct Scene {
+  FontId font{};
+  ImageId image{};
+};
+
+// Frame `n` of a scene that changes in several ways.
+void draw(IRenderer& renderer, const Scene& scene, int n) {
+  const float t = static_cast<float>(n);
+  // Moves behind an opaque window (covered there) and out from under it.
+  renderer.drawBox({.center = {120.0F + (12.0F * t), 120.0F}, .size = {40, 40}, .color = {0.9F, 0.4F, 0.2F, 1}});
+  // An opaque rounded window on top; its corners do not hide what is behind.
+  renderer.drawBox({.center = {200, 140}, .size = {160, 120}, .color = {0.15F, 0.16F, 0.2F, 1}, .z = 5,
+                    .cornerRadii = glm::vec4{16}});
+  // Translucent, changing color over the window's edge.
+  renderer.drawBox({.center = {280, 200}, .size = {80, 60}, .color = {0.2F, 0.6F, 1.0F, 0.2F + (0.05F * t)}, .z = 6});
+  // Text that changes.
+  renderer.drawText({.font = scene.font, .utf8 = "frame " + std::to_string(n), .position = {30, 280}, .size = 24,
+                     .color = {1, 1, 1, 1}, .z = 7});
+  // A moving image.
+  renderer.drawImage({.image = scene.image, .center = {400.0F, 60.0F + (5.0F * t)}, .size = {32, 32}, .z = 8});
+  // Here until frame 4.
+  if (n < 4) {
+    renderer.drawBox({.center = {420, 260}, .size = {50, 50}, .rotation = 0.3F, .color = {0.3F, 0.9F, 0.4F, 1}});
+  }
+}
+
+// Draws frames until a requested screenshot arrives.
+Screenshot capture(IWindow& window, IRenderer& renderer, const Scene& scene, int n) {
+  std::optional<Screenshot> shot;
+  for (int i = 0; i < 30 && !shot; ++i) {
+    window.pollEvents();
+    renderer.beginFrame(window.framebufferSize(), window.contentScale());
+    draw(renderer, scene, n);
+    if (i == 0) {
+      renderer.requestScreenshot([&shot](const Screenshot& s) { shot = s; });
+    }
+    renderer.endFrame();
+  }
+  if (!shot) {
+    throw std::runtime_error("no screenshot arrived");
+  }
+  return *shot;
+}
+
+TEST(PartialRedrawTest, ChangedFramesLookLikeFullRedraws) {
+  std::unique_ptr<fruit::Injector<IRenderer, IWindow>> injector;
+  try {
+    injector = std::make_unique<fruit::Injector<IRenderer, IWindow>>(getComponent);
+  } catch (const std::exception& error) {
+    GTEST_SKIP() << "no GPU or display: " << error.what();
+  }
+  IWindow& window = *injector->get<IWindow*>();
+  IRenderer& renderer = *injector->get<IRenderer*>();
+  Scene scene;
+  scene.font = renderer.addFont(std::make_shared<SlugFont>(FontFace{ENGINE_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}));
+  std::vector<std::uint8_t> pixels(16 * 16 * 4);
+  for (std::size_t i = 0; i < pixels.size(); i += 4) {
+    pixels[i] = static_cast<std::uint8_t>(i % 255);
+    pixels[i + 1] = 200;
+    pixels[i + 2] = static_cast<std::uint8_t>((i * 7) % 255);
+    pixels[i + 3] = 255;
+  }
+  scene.image = renderer.addImage(makeImage(16, 16, pixels));
+
+  renderer.setPartialRedraw(true);
+  constexpr int kLast = 8;
+  float redrawn = 0.0F;
+  for (int n = 0; n < kLast; ++n) {
+    window.pollEvents();
+    renderer.beginFrame(window.framebufferSize(), window.contentScale());
+    draw(renderer, scene, n);
+    renderer.endFrame();
+    if (n > 0) {
+      redrawn = std::max(redrawn, renderer.stats().redrawnFraction);
+    }
+  }
+  EXPECT_LT(redrawn, 0.6F) << "the frames should have been drawn partly";
+  const Screenshot partial = capture(window, renderer, scene, kLast);
+
+  renderer.setPartialRedraw(false);
+  const Screenshot full = capture(window, renderer, scene, kLast);
+
+  ASSERT_EQ(partial.width, full.width);
+  ASSERT_EQ(partial.height, full.height);
+  int maxError = 0;
+  std::size_t differing = 0;
+  for (std::size_t i = 0; i < full.rgba.size(); ++i) {
+    const int error = std::abs(static_cast<int>(partial.rgba[i]) - static_cast<int>(full.rgba[i]));
+    maxError = std::max(maxError, error);
+    differing += error != 0 ? 1U : 0U;
+  }
+  std::printf("[ gpu      ] partial redraw: %zu of %zu channel values differ, max error %d\n", differing,
+              full.rgba.size(), maxError);
+  EXPECT_EQ(maxError, 0);
+}
+
+}  // namespace

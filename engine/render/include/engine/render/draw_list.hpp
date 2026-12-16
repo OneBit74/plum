@@ -57,6 +57,16 @@ struct DrawBatch {
   std::optional<ClipRect> clip{};
   std::uint32_t firstQuad{};
   std::uint32_t quadCount{};
+  ClipRect bounds{};  // window pixels its quads may touch (union of their footprints)
+};
+
+/// What a quad leaves on screen, for comparing frames (partial redraws, see damage.hpp).
+struct QuadFootprint {
+  std::uint64_t hash{};  // of everything that decides its pixels: vertices, material, image, clip, layer, stack
+  ClipRect bounds{};     // window pixels (logical) it may touch, within its clip
+  /// Where it is fully opaque (an unrotated opaque box without blur: its inside, away from
+  /// rounded corners and the antialiased edge): what is drawn before it cannot show there.
+  std::optional<ClipRect> opaque{};
 };
 
 /// Collects boxes and glyphs for a frame and orders them for drawing. Pure CPU code, no
@@ -84,6 +94,8 @@ class DrawList {
   [[nodiscard]] std::span<const GlyphVertex> glyphVertices() const { return glyphVertices_; }
   [[nodiscard]] std::span<const ImageVertex> imageVertices() const { return imageVertices_; }
   [[nodiscard]] std::span<const DrawBatch> batches() const { return batches_; }
+  /// One per quad, in drawing order (after build()).
+  [[nodiscard]] std::span<const QuadFootprint> footprints() const { return footprints_; }
 
  private:
   struct Item {
@@ -94,8 +106,11 @@ class DrawList {
     QuadKind kind;
     std::uint32_t quad;  // index into the pending vertices of its kind
     std::optional<ClipRect> clip;
+    std::uint32_t image{};            // ImageId of an image quad (its pixels can change under the same uv)
+    std::optional<ClipRect> opaque{};  // see QuadFootprint
   };
 
+  std::vector<QuadFootprint> footprints_;
   std::vector<Item> items_;
   std::vector<BoxVertex> pendingBoxes_;
   std::vector<GlyphVertex> pendingGlyphs_;

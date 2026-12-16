@@ -1818,6 +1818,17 @@ only its new texture rows are uploaded (`stats().fontUploadBytes`). `stats()` re
 frame's draw calls, quads and atlas pages. Quads entirely outside their `clip` are dropped
 (they would draw nothing) and do not count.
 
+**Partial redraws** (on by default; `setPartialRedraw(false)` or `ENGINE_PARTIAL_REDRAW=0`
+turn them off): the frame is kept in an offscreen buffer and copied to the window. Each
+frame's quads are compared with the last frame's (`DrawList::footprints()`: a hash of
+everything that decides their pixels, and where they can be); only where something
+appeared, disappeared, moved or changed is drawn again, as up to 8 disjoint rectangles
+(`computeDamage`, `render/damage.hpp`). A change that an unchanged opaque box drawn after it
+covers (an animation behind a window) is not drawn at all. `stats().redrawnFraction` is
+the share of the window drawn again, `stats().gpuMilliseconds` the GPU time of a recent
+frame; `ENGINE_DEBUG_DAMAGE=1` outlines the redrawn areas. A frame whose quads did not
+change only copies the buffer.
+
 ## Assets: images and fonts
 
 - **Images:** `IImageCache::load(path)` loads PNG/JPEG/TGA/BMP once per path and returns an

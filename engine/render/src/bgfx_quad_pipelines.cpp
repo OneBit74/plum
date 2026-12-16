@@ -1,5 +1,7 @@
 #include "bgfx_quad_pipelines.hpp"
 
+#include <array>
+
 #include <cstring>
 #include <stdexcept>
 #include <string>
@@ -252,6 +254,24 @@ bool QuadPipelines::submitImages(bgfx::ViewId view, std::span<const ImageVertex>
   }
   bgfx::setTexture(0, imageSampler_, texture);
   bgfx::setState(kPremultipliedBlendState);
+  bgfx::submit(view, imageProgram_);
+  return true;
+}
+
+bool QuadPipelines::submitBlit(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height) const {
+  // Render targets start at the bottom row where the backend's textures do (OpenGL).
+  const bool flip = bgfx::getCaps()->originBottomLeft;
+  const float top = flip ? 1.0F : 0.0F;
+  const float bottom = flip ? 0.0F : 1.0F;
+  const std::array<ImageVertex, 4> quad{{{0.0F, 0.0F, 0.0F, top, 0xffffffffU},
+                                         {width, 0.0F, 1.0F, top, 0xffffffffU},
+                                         {width, height, 1.0F, bottom, 0xffffffffU},
+                                         {0.0F, height, 0.0F, bottom, 0xffffffffU}}};
+  if (!setQuadGeometry(std::span<const ImageVertex>{quad}, imageLayout_)) {
+    return false;
+  }
+  bgfx::setTexture(0, imageSampler_, texture, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
+  bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);  // a copy: no blending
   bgfx::submit(view, imageProgram_);
   return true;
 }

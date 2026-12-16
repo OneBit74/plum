@@ -100,6 +100,60 @@ bool dropIfOutside(std::vector<Vertex>& vertices, const std::optional<ClipRect>&
   return true;
 }
 
+// Where an opaque, unrotated box without blur hides what is behind it: its rect without the
+// rounded corners' reach and a pixel of antialiased edge, within its clip.
+std::optional<ClipRect> opaqueArea(const Box& box) {
+  const auto solid = [](const glm::vec4& c) { return c.a >= 1.0F; };
+  bool opaque = solid(box.color) && box.blur <= 0.0F && box.rotation == 0.0F &&
+                (box.borderWidth <= 0.0F || solid(box.borderColor)) && box.transform[0][1] == 0.0F &&
+                box.transform[1][0] == 0.0F && box.transform[0][0] > 0.0F && box.transform[1][1] > 0.0F;
+  if (box.cornerColors) {
+    for (const glm::vec4& c : *box.cornerColors) {
+      opaque = opaque && solid(c);
+    }
+  }
+  if (!opaque) {
+    return std::nullopt;
+  }
+  const glm::vec4 radii = fitCornerRadii(box.size, box.cornerRadii);
+  const float inset = std::max({radii.x, radii.y, radii.z, radii.w});
+  const glm::vec2 half = glm::abs(box.size) * 0.5F;
+  const glm::vec2 lo = transformPoint(box.transform, box.center - half + glm::vec2{inset});
+  const glm::vec2 hi = transformPoint(box.transform, box.center + half - glm::vec2{inset});
+  ClipRect area{lo + glm::vec2{1.0F}, hi - glm::vec2{1.0F}};
+  if (box.clip) {
+    area = intersect(area, *box.clip);
+  }
+  if (area.empty()) {
+    return std::nullopt;
+  }
+  return area;
+}
+
+std::uint64_t hashBytes(std::uint64_t hash, const void* data, std::size_t size) {
+  const auto* bytes = static_cast<const unsigned char*>(data);
+  for (std::size_t i = 0; i < size; ++i) {
+    hash = (hash ^ bytes[i]) * 1099511628211ULL;  // FNV-1a
+  }
+  return hash;
+}
+
+template <typename T>
+std::uint64_t hashValue(std::uint64_t hash, const T& value) {
+  return hashBytes(hash, &value, sizeof value);
+}
+
+template <typename Vertex>
+ClipRect quadBounds(const Vertex* v) {
+  glm::vec2 lo{v[0].x, v[0].y};
+  glm::vec2 hi = lo;
+  for (int i = 1; i < 4; ++i) {
+    lo = glm::min(lo, glm::vec2{v[i].x, v[i].y});
+    hi = glm::max(hi, glm::vec2{v[i].x, v[i].y});
+  }
+  return {lo, hi};
+}
+
 template <typename Vertex>
 void copyQuad(const std::vector<Vertex>& from, std::uint32_t quad, std::vector<Vertex>& to) {
   const auto first = from.begin() + (static_cast<std::ptrdiff_t>(quad) * 4);
@@ -120,7 +174,7 @@ void DrawList::addBox(const Box& box) {
   if (dropIfOutside(pendingBoxes_, box.clip)) {
     return;
   }
-  items_.push_back({box.layer, box.stack, box.z, box.material, QuadKind::Box, quad, box.clip});
+  items_.push_back({box.layer, box.stack, box.z, box.material, QuadKind::Box, quad, box.clip, 0, opaqueArea(box)});
 }
 
 void DrawList::addImage(const Image& image, MaterialId material) {
@@ -129,7 +183,7 @@ void DrawList::addImage(const Image& image, MaterialId material) {
   if (dropIfOutside(pendingImages_, image.clip)) {
     return;
   }
-  items_.push_back({image.layer, image.stack, image.z, material, QuadKind::Image, quad, image.clip});
+  items_.push_back({image.layer, image.stack, image.z, material, QuadKind::Image, quad, image.clip, image.image});
 }
 
 void DrawList::addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color,
@@ -149,6 +203,7 @@ void DrawList::addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& col
 
 void DrawList::clear() {
   items_.clear();
+  footprints_.clear();
   pendingBoxes_.clear();
   pendingGlyphs_.clear();
   pendingImages_.clear();
@@ -163,6 +218,7 @@ void DrawList::build() {
   glyphVertices_.clear();
   imageVertices_.clear();
   batches_.clear();
+  footprints_.clear();
 
   std::ranges::stable_sort(items_, [](const Item& a, const Item& b) {
     return std::tie(a.layer, a.stack, a.z, a.material) < std::tie(b.layer, b.stack, b.z, b.material);
@@ -170,20 +226,40 @@ void DrawList::build() {
 
   for (const Item& item : items_) {
     std::uint32_t quad = 0;
+    // The footprint: a hash of what decides the quad's pixels, and where they can be.
+    std::uint64_t hash = 14695981039346656037ULL;
+    hash = hashValue(hash, item.kind);
+    hash = hashValue(hash, item.layer);
+    hash = hashValue(hash, item.stack);
+    hash = hashValue(hash, item.material);
+    hash = hashValue(hash, item.image);
+    ClipRect bounds;
     switch (item.kind) {
       case QuadKind::Box:
         quad = static_cast<std::uint32_t>(boxVertices_.size() / 4);
         copyQuad(pendingBoxes_, item.quad, boxVertices_);
+        hash = hashBytes(hash, &boxVertices_[std::size_t{quad} * 4], 4 * sizeof(BoxVertex));
+        bounds = quadBounds(&boxVertices_[std::size_t{quad} * 4]);
         break;
       case QuadKind::Glyph:
         quad = static_cast<std::uint32_t>(glyphVertices_.size() / 4);
         copyQuad(pendingGlyphs_, item.quad, glyphVertices_);
+        hash = hashBytes(hash, &glyphVertices_[std::size_t{quad} * 4], 4 * sizeof(GlyphVertex));
+        bounds = quadBounds(&glyphVertices_[std::size_t{quad} * 4]);
         break;
       case QuadKind::Image:
         quad = static_cast<std::uint32_t>(imageVertices_.size() / 4);
         copyQuad(pendingImages_, item.quad, imageVertices_);
+        hash = hashBytes(hash, &imageVertices_[std::size_t{quad} * 4], 4 * sizeof(ImageVertex));
+        bounds = quadBounds(&imageVertices_[std::size_t{quad} * 4]);
         break;
     }
+    if (item.clip) {
+      hash = hashValue(hash, *item.clip);
+      bounds = intersect(bounds, *item.clip);
+    }
+    footprints_.push_back({.hash = hash, .bounds = bounds, .opaque = item.opaque});
+    const ClipRect quadBox = bounds;
 
     const bool startsBatch = batches_.empty() || batches_.back().kind != item.kind ||
                              batches_.back().layer != item.layer ||
@@ -192,9 +268,11 @@ void DrawList::build() {
                              batches_.back().quadCount == kMaxQuadsPerBatch;
     if (startsBatch) {
       batches_.push_back({.kind = item.kind, .layer = item.layer, .material = item.material,
-                          .clip = item.clip, .firstQuad = quad});
+                          .clip = item.clip, .firstQuad = quad, .bounds = quadBox});
     }
-    ++batches_.back().quadCount;
+    DrawBatch& batch = batches_.back();
+    batch.bounds = {glm::min(batch.bounds.min, quadBox.min), glm::max(batch.bounds.max, quadBox.max)};
+    ++batch.quadCount;
   }
 }
 

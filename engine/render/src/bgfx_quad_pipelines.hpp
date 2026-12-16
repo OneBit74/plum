@@ -60,6 +60,9 @@ class QuadPipelines {
                     const FontTextures& font) const;
   bool submitImages(bgfx::ViewId view, std::span<const ImageVertex> vertices,
                     bgfx::TextureHandle texture) const;
+  /// Copies `texture` (a render target as large as the view) over the whole view, without
+  /// blending. `width` and `height`: the view's size in the units of its projection.
+  bool submitBlit(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height) const;
 
  private:
   bgfx::VertexLayout boxLayout_;
