@@ -320,6 +320,11 @@ stops applying vsync to windows in the background, and the loop would draw hundr
 frames a second there. `drawnFrames()`, `idleFrames()` and `skippedFrames()` count what
 the loop did.
 
+A drawn frame does not always reach the GPU: with partial redraws (see "Rendering"), a frame
+whose draws are the same as the last one's is not presented at all; the window keeps
+showing what it showed. So input that changes nothing on screen (pointer motion over an
+empty area, the settle frames) costs the CPU work of the update, but no GPU work.
+
 `update` runs these steps, which you can also call yourself (as `ui_bench` does, to time
 them):
 
@@ -1934,7 +1939,11 @@ appeared, disappeared, moved or changed is drawn again, as up to 8 disjoint rect
 covers (an animation behind a window) is not drawn at all. `stats().redrawnFraction` is
 the share of the window drawn again, `stats().gpuMilliseconds` the GPU time of a recent
 frame; `ENGINE_DEBUG_DAMAGE=1` outlines the redrawn areas. A frame whose quads did not
-change only copies the buffer.
+change is skipped entirely: no copy to the window and no GPU frame (`bgfx::frame()`); the
+window keeps its content (`stats().presented` is false, `stats().keptFrames` counts them).
+It is presented anyway when the window may have lost its content (`IWindow::takeContentLost()`:
+the window system asked for a redraw, the window was restored or resized), a screenshot is
+pending, or texture uploads or releases wait for a GPU frame.
 
 ## Assets: images and fonts
 

@@ -121,6 +121,14 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
    5. *Coverage gaps:* the rounded-corner and shadow GPU tests ran on Metal only; no real browser/mobile GPU test; no Wayland, Windows or ARM build or CI; no IME (blocks CJK input).
    6. *Missing for real UIs:* ~~modal stacking contexts~~ (done 2026-12-16, see "Modal notes"), nested stacking contexts (popups inside a panel), flex-wrap, percentage sizes, a grid layout.
 
+### Kept frames (2026-12-16, owner request: no frame copy when nothing changed)
+
+- With partial redraws, a frame without damage skips the canvas copy and `bgfx::frame()`; the window keeps its content (desktop compositors and CAMetalLayer retain it; a WebGL canvas that is not drawn to keeps its last image). `RenderStats::presented` / `keptFrames`.
+- Presented anyway when: `IWindow::takeContentLost()` (new; GLFW refresh, framebuffer size and iconify callbacks set it, starts true; the renderer now keeps its `IWindow*`), a screenshot is requested or still in flight (guide_images would otherwise wait forever), resource work is queued (`gpuWorkQueued_`: addFont/removeFont/addImage/removeImage, font uploads, post-frame releases; skipping frames with queued commands could overflow bgfx's command buffer), damage outlines on screen.
+- `endFrame` is now plan (damage) -> decide -> clip upload + submit + frame; the clip texture is only uploaded for presented frames.
+- Tests: GPU `PartialRedrawTest` draws the last frame 10 more times and expects at least 8 kept with 0 draw calls (Metal: passes; guide pictures byte-identical). Not run on Vulkan/OpenGL/X11 (expose path untested there).
+- Effect: GPU idle for settle frames and pointer motion that changes nothing, and in continuous mode for static screens; the CPU update still runs (on-demand frames handle that).
+
 ### Static + dynamic layers instead of partial redraws: measured, not adopted (2026-12-16)
 
 - Owner's idea: one render target for rarely changing geometry, one redrawn every frame for changing geometry, composited; draw order kept by promoting static quads drawn after (and overlapping) dynamic ones. Evaluated, then measured with a temporary renderer mode (reverted, not committed): quads unmatched against the previous frame = dynamic, overlap promotion in draw order, static target redrawn when the static set changes, dynamic target cleared transparent, both blitted (premultiplied over).
@@ -172,7 +180,7 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
 - Renderer (`bgfx_renderer.cpp`): `canvas_` RGBA8 render target (recreated on resize; first frame / `setPartialRedraw` / new canvas draw whole); per frame: damage -> per rect an opaque clear-color quad in view 0 (scissored; a view clear covers the whole view on some backends), then every batch whose bounds reach a rect submitted with scissor = rect ∩ batch bounds (clips moved into the shaders later the same day); then view 255 (`kPresentView`) copies the canvas to the back buffer (`QuadPipelines::submitBlit`, no blending, flipped where `originBottomLeft`). Layers must stay below 254. `RenderStats::redrawnFraction`, `gpuMilliseconds` (bgfx timer queries). `IRenderer::setPartialRedraw(bool)`; env `ENGINE_PARTIAL_REDRAW=0`, `ENGINE_DEBUG_DAMAGE=1` (outlines). The atlas debug page gets a per-frame image id (its content changes under the same quad).
 - Correctness: `tests/gpu/partial_redraw_test.cpp` (own executable `engine_gpu_renderer_tests`, label gpu): 8 changing frames (a box moving behind and out of an opaque rounded window, translucent color change, text, a moving image, a removed rotated box) drawn partially, then the last frame captured partial vs full: Metal 0 of 2,457,600 values differ; dropping the removed-quad damage makes it fail (49,692 differ). Guide pictures byte-identical with partial redraws on. Not yet run on Vulkan/OpenGL/GLES/WebGL (CI runs no GPU tests; the browser tests do exercise it on SwiftShader).
 - Measured (`ui_bench`, 2560x1600 px, Apple Silicon): GPU per frame, pointer moving only: 2.75 -> 1.17 ms; clock label + scrolling: 4.1 -> 3.2 ms; CPU +0.1-0.2 ms in endFrame (hashing, damage). Sandbox with demo motion: 6.3 -> 3.1 ms.
-- Next candidates: skip the copy and bgfx::frame() when nothing changed (needs a redraw on window expose events), per-rect view rects instead of scissors, and damage for order-only changes.
+- Next candidates: ~~skip the copy and bgfx::frame() when nothing changed~~ (done, see "Kept frames"), per-rect view rects instead of scissors, and damage for order-only changes.
 
 ### Layout reuse (2026-12-16, owner request: reuse layouts until a node's parameters change or children are added)
 

@@ -33,6 +33,12 @@ struct RenderStats {
   float gpuMilliseconds{};
   /// The share of the window drawn again in the last frame (1: all of it; partial redraws).
   float redrawnFraction{1.0F};
+  /// Whether the last frame reached the window. False when, with partial redraws, nothing
+  /// changed: the window keeps showing the previous frame, and neither the copy to the
+  /// window nor a GPU frame ran (gpuMilliseconds is 0 then).
+  bool presented{true};
+  /// Frames skipped that way so far.
+  std::uint64_t keptFrames{};
 };
 
 class IRenderer {
@@ -85,7 +91,10 @@ class IRenderer {
   /// the frame is kept in an offscreen buffer, and only the area where this frame's draws
   /// differ from the last frame's is drawn again (DrawList footprints, damage.hpp); the
   /// buffer is then copied to the window. Changes hidden behind unchanged opaque boxes are
-  /// not drawn. ENGINE_DEBUG_DAMAGE=1 outlines the redrawn area.
+  /// not drawn. ENGINE_DEBUG_DAMAGE=1 outlines the redrawn area. A frame where nothing
+  /// changed is not presented at all: the window keeps its content and the GPU stays idle
+  /// (stats().presented), unless the window lost its content (IWindow::takeContentLost), a
+  /// screenshot is pending or uploads wait for a GPU frame.
   virtual void setPartialRedraw(bool enabled) = 0;
 
   /// Debugging aid: draws a whole atlas page (see RenderStats::imagePages) as a square of

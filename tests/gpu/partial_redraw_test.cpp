@@ -107,6 +107,19 @@ TEST(PartialRedrawTest, ChangedFramesLookLikeFullRedraws) {
     }
   }
   EXPECT_LT(redrawn, 0.6F) << "the frames should have been drawn partly";
+
+  // The same frame again: nothing reaches the window or the GPU (after the window settled:
+  // a new window may still report lost content for a frame or two).
+  int kept = 0;
+  for (int i = 0; i < 10; ++i) {
+    window.pollEvents();
+    renderer.beginFrame(window.framebufferSize(), window.contentScale());
+    draw(renderer, scene, kLast - 1);
+    renderer.endFrame();
+    kept += renderer.stats().presented ? 0 : 1;
+  }
+  EXPECT_GE(kept, 8) << "unchanged frames should not be presented";
+  EXPECT_EQ(renderer.stats().drawCalls, 0U);
   const Screenshot partial = capture(window, renderer, scene, kLast);
 
   renderer.setPartialRedraw(false);

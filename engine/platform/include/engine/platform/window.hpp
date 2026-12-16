@@ -97,6 +97,11 @@ class IWindow {
   /// resize, focus or a request from the window system to redraw. On-demand frames
   /// (Application::setOnDemand) draw when this is true.
   [[nodiscard]] virtual bool hadInput() const = 0;
+  /// Whether the window may have lost what it showed since the last call (the window
+  /// system asked for a redraw: exposed, restored, resized), and clears that. The renderer
+  /// keeps the window's content while nothing changes (no copy, no GPU frame), so it asks
+  /// this to know when it must present again anyway.
+  virtual bool takeContentLost() = 0;
   [[nodiscard]] virtual bool shouldClose() const = 0;
   /// Whether anything of the window can be seen: false while it is minimized (or has no
   /// drawable area) and, in a browser, while the page is hidden (another tab, a

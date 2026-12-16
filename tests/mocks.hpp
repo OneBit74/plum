@@ -18,6 +18,7 @@ class MockWindow : public IWindow {
   MOCK_METHOD(bool, isFocused, (), (const, override));
   MOCK_METHOD(void, waitEvents, (double), (override));
   MOCK_METHOD(bool, hadInput, (), (const, override));
+  MOCK_METHOD(bool, takeContentLost, (), (override));
   MOCK_METHOD(std::span<const InputEvent>, inputEvents, (), (const, override));
   MOCK_METHOD(bool, shouldClose, (), (const, override));
   MOCK_METHOD(FramebufferSize, framebufferSize, (), (const, override));

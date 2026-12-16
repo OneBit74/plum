@@ -121,10 +121,11 @@ class GlfwWindow final : public IWindow, public IClipboard {
     // Anything else that may change what the UI shows (on-demand frames draw for it).
     glfwSetCursorPosCallback(window_, [](GLFWwindow* window, double, double) { activity(window); });
     glfwSetCursorEnterCallback(window_, [](GLFWwindow* window, int) { activity(window); });
-    glfwSetFramebufferSizeCallback(window_, [](GLFWwindow* window, int, int) { activity(window); });
+    glfwSetFramebufferSizeCallback(window_, [](GLFWwindow* window, int, int) { lost(window); });
+    glfwSetWindowIconifyCallback(window_, [](GLFWwindow* window, int) { lost(window); });
     glfwSetWindowFocusCallback(window_, [](GLFWwindow* window, int) { activity(window); });
 #if !defined(__EMSCRIPTEN__)  // not in Emscripten's GLFW port (the canvas is redrawn each frame there)
-    glfwSetWindowRefreshCallback(window_, [](GLFWwindow* window) { activity(window); });
+    glfwSetWindowRefreshCallback(window_, [](GLFWwindow* window) { lost(window); });
     glfwSetWindowContentScaleCallback(window_, [](GLFWwindow* window, float, float) { activity(window); });
 #endif
     glfwSetCharCallback(window_, [](GLFWwindow* window, unsigned int codepoint) {
@@ -166,6 +167,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
   }
 
   [[nodiscard]] bool hadInput() const override { return hadInput_; }
+  bool takeContentLost() override { return std::exchange(contentLost_, false); }
 
   [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return events_; }
 
@@ -287,6 +289,11 @@ class GlfwWindow final : public IWindow, public IClipboard {
   static void activity(GLFWwindow* window) {
     static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window))->pendingActivity_ = true;
   }
+  // Activity after which the window may no longer show what was presented.
+  static void lost(GLFWwindow* window) {
+    activity(window);
+    static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window))->contentLost_ = true;
+  }
 
   GLFWwindow* window_{nullptr};
 #if defined(__EMSCRIPTEN__)
@@ -313,6 +320,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
   std::vector<glm::vec2> pendingSecondary_;          // right-button presses, window coordinates
   bool pendingActivity_{false};  // motion, resize, focus, refresh since the last poll
   bool hadInput_{false};
+  bool contentLost_{true};  // refresh, resize, restore since takeContentLost(); nothing shown yet
   std::vector<glm::vec2> secondary_;
   std::vector<PointerButtonEvent> buttons_;
 };

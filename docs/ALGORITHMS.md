@@ -144,8 +144,13 @@ in the same commit (see `CLAUDE.md`).
   (an opaque quad cut by the scissor) and drawn on its own: every batch whose bounds reach
   it, with scissor = area ∩ batch bounds (the shaders apply the clips). More than 60 % of
   the window: one full redraw. Boxes under a clip chain with a shape count as hiding nothing.
-- **Canvas.** The frame lives in an RGBA8 render target, copied to the window each frame
-  without blending (rows flipped where render targets start at the bottom, OpenGL).
+- **Canvas.** The frame lives in an RGBA8 render target, copied to the window without
+  blending (rows flipped where render targets start at the bottom, OpenGL).
+- **Kept frames.** No damage means no copy and no `bgfx::frame()`: the window keeps its
+  last presented image. Forced presents: the window reports lost content (refresh, restore,
+  resize), a screenshot is requested or in flight, resource commands are queued (uploads,
+  releases: bgfx's command buffer must not fill across skipped frames), or debug outlines
+  are on screen and must be erased.
 
 ## Frame loop
 

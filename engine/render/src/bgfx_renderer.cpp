@@ -125,7 +125,7 @@ struct ImageSlot {
 
 class BgfxRenderer final : public IRenderer {
  public:
-  INJECT(BgfxRenderer(IWindow* window)) {
+  INJECT(BgfxRenderer(IWindow* window)) : window_(window) {
     // Calling renderFrame() before init() keeps bgfx single-threaded (no render thread).
     bgfx::renderFrame();
 
@@ -198,6 +198,7 @@ class BgfxRenderer final : public IRenderer {
       throw std::length_error("addFont: too many fonts");
     }
     const FontTextures textures = pipelines_->createFontTextures(font->data());
+    gpuWorkQueued_ = true;
     const std::uint64_t version = font->version();
     fonts_.push_back({std::move(font), textures, version});
     return static_cast<FontId>(fonts_.size() - 1);
@@ -213,6 +214,7 @@ class BgfxRenderer final : public IRenderer {
     }
     // Text already queued this frame still draws; the textures go after the frame.
     pendingFontReleases_.push_back(fonts_[font].textures);
+    gpuWorkQueued_ = true;
     fonts_[font].font = nullptr;
     return true;
   }
@@ -225,6 +227,7 @@ class BgfxRenderer final : public IRenderer {
                                   " is empty or larger than the GPU's texture limit of " +
                                   std::to_string(maxSize) + " px");
     }
+    gpuWorkQueued_ = true;  // an upload (atlas or texture) waits for the next GPU frame
     ImageSlot slot;
     if (const auto placement = atlas_->insert(image)) {
       while (atlasTextures_.size() < atlas_->pageCount()) {
@@ -251,6 +254,7 @@ class BgfxRenderer final : public IRenderer {
     // Draws of this image may already be queued for this frame, so the slot or texture is
     // released only after the frame is submitted (see endFrame()).
     pendingReleases_.push_back(*slot);
+    gpuWorkQueued_ = true;
     return true;
   }
 
@@ -354,9 +358,23 @@ class BgfxRenderer final : public IRenderer {
       drawList_.build();
       ENGINE_ZONE_VALUE(drawList_.footprints().size());  // quads
     }
+    stats_.fontUploadBytes = fontUploads;
+    planFrame();
+    // The window still shows the last presented frame. When it would show the same again
+    // and nothing waits for a GPU frame, the frame is skipped: no copy, no bgfx::frame().
+    const bool contentLost = window_->takeContentLost();
+    if (redraw_.empty() && !contentLost && !gpuWorkQueued_ && !outlinesShown_ &&
+        screenshotRequests_.empty() && callbacks_.waiting.empty()) {
+      stats_.presented = false;
+      stats_.gpuMilliseconds = 0.0F;
+      ++stats_.keptFrames;
+      plotStats();
+      return;
+    }
+    gpuWorkQueued_ = false;
+    stats_.presented = true;
     pipelines_->updateClips(drawList_.clipTexels());
     submitFrame();
-    stats_.fontUploadBytes = fontUploads;
     if (const bgfx::Stats* gpu = bgfx::getStats(); gpu != nullptr && gpu->gpuTimerFreq > 0) {
       stats_.gpuMilliseconds = static_cast<float>(gpu->gpuTimeEnd - gpu->gpuTimeBegin) * 1000.0F /
                                static_cast<float>(gpu->gpuTimerFreq);
@@ -378,6 +396,7 @@ class BgfxRenderer final : public IRenderer {
     pendingFontReleases_.clear();
     for (const ImageSlot& slot : pendingReleases_) {
       releaseImage(slot);
+      gpuWorkQueued_ = true;  // the slot is cleared (or the texture destroyed) next frame
     }
     pendingReleases_.clear();
   }
@@ -417,6 +436,7 @@ class BgfxRenderer final : public IRenderer {
       if (font.font == nullptr || font.font->version() == font.uploadedVersion) {
         continue;
       }
+      gpuWorkQueued_ = true;
       if (const auto old = pipelines_->updateFontTextures(font.textures, font.font->data(), &uploaded)) {
         ENGINE_MESSAGE_L("renderer: font textures recreated larger");
         pendingFontReleases_.push_back(*old);
@@ -504,10 +524,10 @@ class BgfxRenderer final : public IRenderer {
     ENGINE_MESSAGE_L("renderer: canvas created");
   }
 
-  // Draws the frame: whole into the window, or (partial redraws) only what changed into the
-  // canvas, which is then copied to the window.
-  void submitFrame() {
-    ENGINE_ZONE_SCOPED_N("Renderer::submitFrame");
+  // Decides what to draw: the whole window, or (partial redraws) only what changed since the
+  // last frame (nothing when nothing did).
+  void planFrame() {
+    ENGINE_ZONE_SCOPED_N("Renderer::planFrame");
     const glm::vec2 viewport = viewportSize();
     const ClipRect whole{glm::vec2{0.0F}, viewport};
     std::vector<ClipRect> redraw{whole};  // logical pixels, disjoint; empty: nothing changed
@@ -523,8 +543,8 @@ class BgfxRenderer final : public IRenderer {
         previous_.push_back({});  // an empty frame is a frame too: compare against it
       }
     }
-    const bool toCanvas = partial_ && bgfx::isValid(canvas_);
-    target_ = toCanvas ? canvas_ : bgfx::FrameBufferHandle BGFX_INVALID_HANDLE;
+    toCanvas_ = partial_ && bgfx::isValid(canvas_);
+    target_ = toCanvas_ ? canvas_ : bgfx::FrameBufferHandle BGFX_INVALID_HANDLE;
     redraw_ = std::move(redraw);
     float area = 0.0F;
     for (const ClipRect& r : redraw_) {
@@ -533,6 +553,14 @@ class BgfxRenderer final : public IRenderer {
     stats_.redrawnFraction = area / std::max(viewport.x * viewport.y, 1.0F);
     stats_.drawCalls = 0;
     stats_.quads = 0;
+  }
+
+  // Draws the planned frame: into the window, or (partial redraws) into the canvas, which
+  // is then copied to the window.
+  void submitFrame() {
+    ENGINE_ZONE_SCOPED_N("Renderer::submitFrame");
+    const bool toCanvas = toCanvas_;
+    const glm::vec2 viewport = viewportSize();
     if (!redraw_.empty()) {
       submitClear(toCanvas, viewport);
       submitDrawList();
@@ -595,7 +623,8 @@ class BgfxRenderer final : public IRenderer {
     bgfx::setViewTransform(kPresentView, nullptr, glm::value_ptr(projection));
     bgfx::setViewMode(kPresentView, bgfx::ViewMode::Sequential);
     pipelines_->submitBlit(kPresentView, bgfx::getTexture(canvas_), width, height);
-    if (debugDamage_ && !redraw_.empty()) {
+    outlinesShown_ = debugDamage_ && !redraw_.empty();
+    if (outlinesShown_) {
       DrawList outline;
       for (const ClipRect& area : redraw_) {
         outline.addBox({.center = (area.min + area.max) * 0.5F * contentScale_,
@@ -667,6 +696,7 @@ class BgfxRenderer final : public IRenderer {
     }
   }
 
+  IWindow* window_;
   FramebufferSize size_{};
   float contentScale_{1.0F};  // physical pixels per logical pixel
   std::optional<QuadPipelines> pipelines_;
@@ -688,6 +718,11 @@ class BgfxRenderer final : public IRenderer {
   std::vector<QuadFootprint> previous_;  // the last frame's quads (empty: draw all next)
   bgfx::FrameBufferHandle target_ = BGFX_INVALID_HANDLE;
   std::vector<ClipRect> redraw_;  // this frame's redrawn areas (logical pixels, disjoint)
+  bool toCanvas_{false};          // this frame draws into the canvas
+  bool outlinesShown_{false};     // the window shows damage outlines (ENGINE_DEBUG_DAMAGE)
+  // Resource work (uploads, releases) queued for the next bgfx::frame(): such a frame is
+  // not skipped, so bgfx's command buffer does not fill up.
+  bool gpuWorkQueued_{true};
   std::uint64_t frameNumber_{0};
   bool warned_{false};
 };
