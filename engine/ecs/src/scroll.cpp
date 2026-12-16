@@ -325,10 +325,20 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     // over a list keeps the wheel from scrolling the list behind it.
     // Behind a modal (pickTopmost finds nothing there) nothing scrolls.
     const flecs::entity topmost = pickTopmost(root, pointer.position);
-    const flecs::entity front = stackingContextOf(topmost);
+    // Allowed: containers in the same window as what is in front, and containers the
+    // front window sits in (a nested window inside an outer window's list chains to it).
+    const flecs::entity front = nearestStackingContext(topmost);
     const flecs::entity modal = activeModal(root);
+    const auto around = [&](flecs::entity e) {
+      for (flecs::entity p = topmost; p.id() != 0 && p.is_alive(); p = p.parent()) {
+        if (p == e) {
+          return true;
+        }
+      }
+      return false;
+    };
     std::erase_if(chain, [&](flecs::entity e) {
-      return stackingContextOf(e) != front || (modal.is_valid() && !topmost.is_valid());
+      return (nearestStackingContext(e) != front && !around(e)) || (modal.is_valid() && !topmost.is_valid());
     });
     for (const flecs::entity e : chain) {
       ScrollContainer& scroll = e.ensure<ScrollContainer>();

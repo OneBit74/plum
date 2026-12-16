@@ -126,6 +126,36 @@ TEST_F(ScrollTest, WheelChainsToTheOuterContainerAtTheLimit) {
   EXPECT_GT(root.get<ScrollContainer>().offset.y, 0.0F);
 }
 
+TEST_F(ScrollTest, ANestedWindowOverTheListKeepsTheWheelFromIt) {
+  // The outer window holds the list and, floating over it, a nested window.
+  root.set<engine::StackingContext>({});
+  world.entity()
+      .child_of(root)
+      .add<engine::Floating>()
+      .set<Transform2D>({.position = {150, 100}})
+      .set<engine::BoxVisual>({.size = {100, 60}})
+      .set<engine::StackingContext>({});
+  frame();
+  frame({0, -1});  // over the nested window, which covers the list
+  EXPECT_EQ(state().offset.y, 0.0F);
+  frame({0, -1}, {60, 60});  // over the list beside it
+  EXPECT_EQ(state().offset.y, 48.0F);
+}
+
+TEST_F(ScrollTest, ANestedWindowInsideTheListChainsTheWheelToIt) {
+  root.set<engine::StackingContext>({});
+  frame();
+  // Row 1 spans (50..250, 100..140); the window covers (120..180, 105..135) inside it.
+  world.entity()
+      .child_of(rows[1])
+      .set<Transform2D>({.position = {100, 20}})
+      .set<engine::BoxVisual>({.size = {60, 30}})
+      .set<engine::StackingContext>({});
+  frame();
+  frame({0, -1}, {150, 120});
+  EXPECT_EQ(state().offset.y, 48.0F);
+}
+
 TEST_F(ScrollTest, ContentIsClippedToTheContainer) {
   std::vector<engine::Box> boxes;
   ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { boxes.push_back(b); });

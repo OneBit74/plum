@@ -20,6 +20,7 @@
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/modal.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/theme.hpp"
 #include "engine/ecs/text_field.hpp"
@@ -29,13 +30,132 @@
 namespace engine {
 namespace detail {
 
-StackScope enterScope(flecs::entity entity, StackScope scope) {
-  if (!scope.active) {
-    if (const StackingContext* context = entity.try_get<StackingContext>()) {
-      const DrawOrder own = entity.has<DrawOrder>() ? entity.get<DrawOrder>() : DrawOrder{};
-      const auto stack = static_cast<std::uint16_t>(std::min<int>(context->order + 1, 0xFFFF));
-      scope = {.active = true, .layer = own.layer, .stack = stack, .zBoost = scope.zBoost};
+namespace {
+
+std::uint8_t ownLayer(flecs::entity entity) {
+  return entity.has<DrawOrder>() ? entity.get<DrawOrder>().layer : std::uint8_t{0};
+}
+
+void rebuildRanks(flecs::world world, StackRanks& ranks) {
+  struct Node {
+    flecs::entity entity;
+    std::uint16_t order;
+    flecs::entity_t parent;
+  };
+  std::vector<Node> nodes;
+  world.each([&](flecs::entity e, const StackingContext& c) {
+    nodes.push_back({e, c.order, parentContext(e).id()});
+  });
+  std::ranges::sort(nodes, [](const Node& x, const Node& y) {
+    return std::tie(x.order, x.entity) < std::tie(y.order, y.entity);
+  });
+  std::unordered_map<flecs::entity_t, std::vector<std::size_t>> children;
+  for (std::size_t i = 0; i < nodes.size(); ++i) {
+    children[nodes[i].parent].push_back(i);
+  }
+  ranks.ranks.clear();
+  int next = 1;
+  // Pre-order: a context, then its nested contexts (each with theirs), then its next sibling.
+  const auto visit = [&](const auto& self, flecs::entity_t parent) -> void {
+    const auto found = children.find(parent);
+    if (found == children.end()) {
+      return;
     }
+    for (const std::size_t i : found->second) {
+      ranks.ranks[nodes[i].entity.id()] = {static_cast<std::uint16_t>(std::min(next++, 0xFFFF)), parent == 0};
+      self(self, nodes[i].entity.id());
+    }
+  };
+  visit(visit, 0);
+  // Contexts whose parent context is not itself reachable (cannot happen in a tree, but
+  // keep every context ranked).
+  for (const Node& node : nodes) {
+    if (!ranks.ranks.contains(node.entity.id())) {
+      ranks.ranks[node.entity.id()] = {static_cast<std::uint16_t>(std::min(next++, 0xFFFF)), true};
+    }
+  }
+  ranks.dirty = false;
+}
+
+}  // namespace
+
+flecs::entity parentContext(flecs::entity entity) {
+  if (entity.has<Modal>()) {
+    return {};
+  }
+  for (flecs::entity p = entity.parent(); p.id() != 0; p = p.parent()) {
+    if (p.has<StackingContext>()) {
+      return p;
+    }
+  }
+  return {};
+}
+
+StackRank stackRank(flecs::entity context) {
+  flecs::world world = context.world().get_world();
+  StackRanks* ranks = world.try_get_mut<StackRanks>();
+  StackRanks local;
+  if (ranks == nullptr) {
+    ranks = &local;  // not registered: rank from scratch
+  }
+  if (ranks->dirty) {
+    rebuildRanks(world, *ranks);
+  }
+  auto found = ranks->ranks.find(context.id());
+  if (found == ranks->ranks.end()) {
+    rebuildRanks(world, *ranks);  // a change no observer saw
+    found = ranks->ranks.find(context.id());
+  }
+  return found != ranks->ranks.end() ? found->second : StackRank{};
+}
+
+void markStackingChanged(flecs::world world) {
+  if (StackRanks* ranks = world.get_world().try_get_mut<StackRanks>()) {
+    ranks->dirty = true;
+  }
+}
+
+void raiseAmongSiblings(flecs::entity context) {
+  if (context.id() == 0 || !context.is_alive() || !context.has<StackingContext>()) {
+    return;
+  }
+  flecs::world world = context.world();
+  const flecs::entity parent = parentContext(context);
+  std::vector<std::pair<std::uint16_t, flecs::entity>> siblings;
+  world.each([&](flecs::entity e, const StackingContext& c) {
+    if (parentContext(e) == parent) {
+      siblings.emplace_back(c.order, e);
+    }
+  });
+  std::uint16_t highest = 0;
+  for (const auto& [order, e] : siblings) {
+    if (e != context) {
+      highest = std::max(highest, order);
+    }
+  }
+  if (context.get<StackingContext>().order > highest) {
+    return;  // already in front
+  }
+  if (highest >= 0xFFFE) {
+    // Out of orders: renumber the siblings 0, 1, 2... keeping their sequence.
+    std::ranges::stable_sort(siblings, {}, &std::pair<std::uint16_t, flecs::entity>::first);
+    std::uint16_t next = 0;
+    for (const auto& [order, e] : siblings) {
+      if (e != context) {
+        e.ensure<StackingContext>().order = next++;
+      }
+    }
+    highest = static_cast<std::uint16_t>(next - 1);
+  }
+  context.ensure<StackingContext>().order = static_cast<std::uint16_t>(highest + 1);
+  markStackingChanged(world);
+}
+
+StackScope enterScope(flecs::entity entity, StackScope scope) {
+  if (entity.has<StackingContext>()) {
+    const StackRank rank = stackRank(entity);
+    const std::uint8_t layer = !scope.active || rank.root ? ownLayer(entity) : scope.layer;
+    scope = {.active = true, .layer = layer, .stack = rank.rank, .zBoost = scope.zBoost};
   }
   if (entity.has<BeingDragged>() && scope.zBoost == 0.0F) {
     scope.zBoost = kDraggedZBoost;
@@ -428,14 +548,34 @@ void registerSceneComponents(flecs::world& world) {
   world.component<WorldTransform2D>();
   world.component<DrawOrder>();
   world.component<StackingContext>();
-  // New windows open in front, which also gives every context its own order.
+  world.component<detail::StackRanks>();
+  if (!world.has<detail::StackRanks>()) {
+    world.set<detail::StackRanks>({});  // present from the start: marking it is never structural
+  }
+  // New windows open in front of their siblings, which also gives every context its own order.
   world.observer<StackingContext>("NewStackingContextsInFront")
       .event(flecs::OnSet)
       .each([](flecs::iter& it, std::size_t row, StackingContext& context) {
+        detail::markStackingChanged(it.world());
         if (context.order == 0) {
-          bringToFront(it.world().get_world().entity(it.entity(row).id()));
+          detail::raiseAmongSiblings(it.world().get_world().entity(it.entity(row).id()));
         }
       });
+  // The context tree changes with contexts (and modals) coming and going and with reparenting.
+  world.observer("StackingTreeChanged")
+      .with<StackingContext>()
+      .event(flecs::OnRemove)
+      .each([](flecs::iter& it, std::size_t) { detail::markStackingChanged(it.world()); });
+  world.observer("StackingTreeChangedByModal")
+      .with<Modal>()
+      .event(flecs::OnAdd)
+      .event(flecs::OnRemove)
+      .each([](flecs::iter& it, std::size_t) { detail::markStackingChanged(it.world()); });
+  world.observer("StackingTreeChangedByParent")
+      .with(flecs::ChildOf, flecs::Wildcard)
+      .event(flecs::OnAdd)
+      .event(flecs::OnRemove)
+      .each([](flecs::iter& it, std::size_t) { detail::markStackingChanged(it.world()); });
   // Visuals bring a Transform2D along (flecs With): an entity that draws something needs no
   // empty Transform2D of its own, and inside a LayoutContainer it is laid out.
   const flecs::entity transform = world.component<Transform2D>();
@@ -518,41 +658,32 @@ flecs::entity stackingContextOf(flecs::entity entity) {
   return outermost;
 }
 
+flecs::entity nearestStackingContext(flecs::entity entity) {
+  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+    if (e.has<StackingContext>()) {
+      return e;
+    }
+  }
+  return {};
+}
+
 void bringToFront(flecs::entity context) {
-  if (context.id() == 0 || !context.is_alive() || !context.has<StackingContext>()) {
-    return;
+  for (flecs::entity c = context; c.id() != 0; c = detail::parentContext(c)) {
+    detail::raiseAmongSiblings(c);
   }
-  flecs::world world = context.world();
-  std::vector<std::pair<std::uint16_t, flecs::entity>> contexts;
-  world.each([&](flecs::entity e, const StackingContext& c) { contexts.emplace_back(c.order, e); });
-  std::uint16_t highest = 0;
-  for (const auto& [order, e] : contexts) {
-    if (e != context) {
-      highest = std::max(highest, order);
-    }
-  }
-  if (context.get<StackingContext>().order > highest) {
-    return;  // already in front
-  }
-  if (highest >= 0xFFFE) {
-    // Out of orders: renumber all contexts 0, 1, 2... keeping their sequence.
-    std::ranges::stable_sort(contexts, {}, &std::pair<std::uint16_t, flecs::entity>::first);
-    std::uint16_t next = 0;
-    for (const auto& [order, e] : contexts) {
-      if (e != context) {
-        e.ensure<StackingContext>().order = next++;
-      }
-    }
-    highest = static_cast<std::uint16_t>(next - 1);
-  }
-  context.ensure<StackingContext>().order = static_cast<std::uint16_t>(highest + 1);
 }
 
 EffectiveDrawOrder effectiveDrawOrder(flecs::entity entity) {
   detail::StackScope scope;
-  const flecs::entity context = stackingContextOf(entity);
+  const flecs::entity context = nearestStackingContext(entity);
   if (context.id() != 0) {
-    scope = detail::enterScope(context, scope);
+    // The layer of the root of its context tree, the stack of the nearest context.
+    flecs::entity treeRoot = context;
+    for (flecs::entity p = detail::parentContext(treeRoot); p.id() != 0; p = detail::parentContext(p)) {
+      treeRoot = p;
+    }
+    scope = {.active = true, .layer = treeRoot.has<DrawOrder>() ? treeRoot.get<DrawOrder>().layer : std::uint8_t{0},
+             .stack = detail::stackRank(context).rank};
   }
   return detail::orderIn(entity, scope);
 }

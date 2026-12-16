@@ -179,14 +179,20 @@ struct AtlasPageVisual {
 
 /// A window-like group (a panel, a card, a dialog): the entity and everything inside it
 /// draw as one unit relative to other stacking contexts on the same layer, all in front of
-/// or all behind another context's content, ordered by `order` (higher in front; equal
-/// orders keep scene order). Inside, z orders things as usual; the entities' own DrawOrder
-/// layers are replaced by the context entity's layer. Its hit area (LayoutRect, else
-/// BoxVisual or ImageVisual) blocks the pointer: what lies behind cannot be hovered,
-/// pressed, dropped on or wheel-scrolled through it. With `raiseOnPress`, pressing
-/// anything inside brings it to the front (see bringToFront()). Contexts inside a context
-/// count as part of the outer one. Setting the component with order 0 puts it in front of
-/// the existing contexts (new windows open on top); set an order to place it yourself.
+/// or all behind another context's content, ordered by `order` (higher in front). Inside,
+/// z orders things as usual; the entities' own DrawOrder layers are replaced by the
+/// outermost context's layer. Its hit area (LayoutRect, else BoxVisual or ImageVisual)
+/// blocks the pointer: what lies behind cannot be hovered, pressed, dropped on or
+/// wheel-scrolled through it. With `raiseOnPress`, pressing anything inside brings it to
+/// the front of its siblings (see bringToFront()).
+///
+/// Contexts nest: a context inside a context (a sub-window in a workspace panel) draws in
+/// front of its parent's own content, among its sibling contexts (same parent context) by
+/// `order`, and moves, raises and clips with its parent; a press raises every context
+/// around it. A Modal is never nested: it always orders among the outermost contexts.
+/// Setting the component with order 0 puts it in front of its existing siblings (new
+/// windows open on top); set an order to place it yourself (with set(), so the change is
+/// seen; equal orders: the older entity is behind).
 struct StackingContext {
   std::uint16_t order{0};
   bool raiseOnPress{true};

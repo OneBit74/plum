@@ -462,17 +462,29 @@ Makes the entity a window (panel, card, dialog): it and its whole subtree draw a
 unit, all in front of or all behind other contexts on the same layer. Inside, `z` orders
 things as usual, and descendants use the context entity's layer. Its own area
 (`LayoutRect`, else `BoxVisual`/`ImageVisual`) blocks the pointer: nothing behind it can be
-hovered, pressed, dropped on or wheel-scrolled. Contexts inside a context count as part of
-the outer one.
+hovered, pressed, dropped on or wheel-scrolled.
+
+Contexts nest: a context inside another (sub-windows in a workspace panel) draws in front
+of its parent's own content (whatever their `z`), ordered among its sibling contexts (the
+ones with the same parent context) by `order`, and stays part of the parent's unit: it
+moves, raises and clips with it. A press raises every context around it that has
+`raiseOnPress`, each among its siblings. Its layer is the outermost context's. The wheel
+over a nested window scrolls its own containers, then the containers it sits in, but not
+the parent's containers it merely covers. A `Modal` is never nested: inside a window it
+still orders among the outermost contexts. Popups from widgets (dropdown, context menu,
+tooltip) are outermost contexts, so no panel clips them. `keepInView` applies to outermost
+contexts only.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `order` | `uint16_t` | `0` | Higher draws in front. Setting the component with `0` puts it in front of all existing contexts (new windows open on top); give a value to place it yourself. |
-| `raiseOnPress` | `bool` | `true` | A press anywhere inside brings it to the front. |
+| `order` | `uint16_t` | `0` | Higher draws in front of its siblings. Setting the component with `0` puts it in front of its existing siblings (new windows open on top); give a value to place it yourself, with `set` (changing it in place through `ensure` is not seen). Equal orders: the older entity is behind. |
+| `raiseOnPress` | `bool` | `true` | A press anywhere inside brings it to the front of its siblings. |
 | `keepInView` | `bool` | `true` | `updateWidgets` shifts an outermost window back inside the viewport when it grew or was moved past an edge (not while it is dragged). Windows larger than the viewport keep their top-left corner in view. |
 
-Helpers: `bringToFront(entity)`; `stackingContextOf(entity)`; `effectiveDrawOrder(entity)`
-gives layer, stack and z, for overlays you draw yourself.
+Helpers: `bringToFront(entity)` (in front of its siblings, and every context around it in
+front of theirs); `stackingContextOf(entity)` (the outermost context around it);
+`nearestStackingContext(entity)` (the innermost); `effectiveDrawOrder(entity)` gives layer,
+stack and z, for overlays you draw yourself.
 
 #### `Modal`
 
@@ -2145,7 +2157,8 @@ Paths are relative to `AssetConfig::root`.
   out of the layout.
 - **`DrawOrder` is per entity:** raising a parent's z does not raise its children. To keep
   a panel and its children together in front of or behind other panels, make the panel a
-  `StackingContext` (z values then only matter inside it).
+  `StackingContext` (z values then only matter inside it; nested contexts draw over all of
+  their parent's own content).
 - **Overlays need the window's order:** draw them with `effectiveDrawOrder(entity)` (its
   `stack` too), or they sort as if outside any window.
 - **Component pointers do not survive structural changes:** adding or removing a

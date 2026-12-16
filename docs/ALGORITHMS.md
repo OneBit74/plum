@@ -18,8 +18,17 @@ in the same commit (see `CLAUDE.md`).
 - **Scene pass.** One depth-first traversal from the root (`updateWorldTransforms`,
   `submitDrawables`): world transform = parent × local (`glm::mat3` affine); draw order key
   (layer, stack, z), ties broken by scene order through the renderer's stable sort. A
-  stacking context (window) replaces its descendants' layer and gives them stack =
-  order + 1 (`detail::StackScope`), so a window draws as one unit.
+  stacking context (window) replaces its descendants' layer with the outermost context's and
+  gives them its stack rank (`detail::StackScope`), so a window draws as one unit.
+- **Stack ranks** (`detail::StackRanks`, a world singleton). Contexts form a tree (parent =
+  nearest context above; a `Modal` is always a root). The tree is flattened in pre-order,
+  siblings sorted by (`order`, entity id), into ranks 1, 2, 3...: a nested context comes
+  right after its parent (in front of the parent's own content) and before the parent's
+  next sibling, so each subtree stays contiguous. Rebuilt lazily (O(n log n) over the
+  contexts, n small) when a dirty flag is set by observers: `StackingContext` set/removed,
+  `Modal` added/removed, any `(ChildOf, *)` added/removed, and by raising. Raising
+  (`raiseAmongSiblings`) gives a context the highest order among its siblings (renumbering
+  the siblings 0, 1, 2... when orders run out); a press raises each context around it.
 - **Picking** (`pick`, `pickTopmost`, `pickDropTarget`) repeats the same traversal; each hit
   is a candidate compared by (layer, stack, z, sequence number), the last drawn wins. Points
   are tested in the entity's local space (inverse world transform), so rotated and scaled

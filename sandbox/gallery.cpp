@@ -2,7 +2,8 @@
 // Scrolling: a horizontal strip (Shift+wheel, its bar, Tab) with tooltips that follow the
 // pointer. Drag & drop: tasks moved between two lists and onto a trash target. Shapes:
 // gradients, an outline, a pill, a shadow and rounded clipping (ClipsChildren). Text:
-// alignment in labels and fields, a font by path, a right-to-left label. Right click the
+// alignment in labels and fields, a font by path, a right-to-left label. Windows: small
+// windows nested in a workspace (nested stacking contexts). Right click the
 // window: reopen closed pages, or an About dialog that an outside click closes.
 #include "sandbox.hpp"
 
@@ -134,6 +135,34 @@ void shapesPage(flecs::entity tabs) {
       .set<Themed>({.text = ThemeColor::TextDim});
 }
 
+// Windows inside a window: each is a nested stacking context. A press raises it among the
+// others (and the Gallery among the outer windows); they move with the Gallery and are
+// clipped by the workspace.
+void windowsPage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  hint(p, "Drag the small windows; a press brings one to the front.");
+  const flecs::entity workspace = child(p)
+                                      .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(150)})
+                                      .set<BoxVisual>({})
+                                      .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control})
+                                      .set<ClipsChildren>({})
+                                      .set<Anchor>({"GalleryWorkspace"});
+  const std::pair<const char*, glm::vec2> windows[] = {{"One", {8, 8}}, {"Two", {56, 36}}, {"Three", {104, 64}}};
+  for (const auto& [name, at] : windows) {
+    const flecs::entity w = makeWindow(workspace, {.position = at, .width = SizeRule::fixed(110), .gap = 4,
+                                                   .title = name, .border = true})
+                                .add<Floating>()  // placed by hand, not by the workspace
+                                .set<Anchor>({std::string{"Nested"} + name});
+    w.ensure<Draggable>().min = {-60, 0};  // the title stays reachable
+    w.ensure<Draggable>().max = {220, 120};
+    makeButton(w, "Hello", {.textSize = 13.0F, .padding = {8, 3, 8, 3}})
+        .observe<Click>([name](Click&) { report("nested %s hello", name); });
+    const auto front = [name](flecs::entity) { report("nested %s in front", name); };
+    w.observe<Click>([front](flecs::entity self, Click&) { front(self); });
+    w.observe<DragStart>([front](flecs::entity self, DragStart&) { front(self); });
+  }
+}
+
 // Text alignment, a font by path and a right-to-left label.
 void textPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
@@ -182,7 +211,7 @@ flecs::entity buildGallery(flecs::entity root) {
   const flecs::entity window = makeWindow(root, {.position = {250.0F, 100.0F}, .width = SizeRule::fixed(380.0F),
                                                  .gap = 8, .layer = 3, .title = "Gallery"});
   const flecs::entity tabs =
-      child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text"}, .size = kTextSize,
+      child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows"}, .size = kTextSize,
                                .vertical = true, .closable = true})
           // One height for every page, so the window keeps its size when the tab changes.
           .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(200)});
@@ -198,6 +227,7 @@ flecs::entity buildGallery(flecs::entity root) {
   dragAndDropPage(tabs);
   shapesPage(tabs);
   textPage(tabs);
+  windowsPage(tabs);
   window.set<ContextMenu>({.items = {{.label = "Reopen closed pages"}, {.separator = true}, {.label = "About…"}},
                            .size = kTextSize})
       .observe<MenuChosen>([root](flecs::entity self, MenuChosen& chosen) {

@@ -97,7 +97,7 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
   if (entity.has<Hidden>() || (filter.skip.id() != 0 && entity == filter.skip)) {
     return;
   }
-  const bool contextRoot = !scope.active && entity.has<StackingContext>();
+  const bool contextRoot = entity.has<StackingContext>();  // nested ones block too
   scope = detail::enterScope(entity, scope);
   const WorldTransform2D* own = entity.try_get<WorldTransform2D>();
   const glm::mat3& world = own != nullptr ? own->matrix : parent;
@@ -313,9 +313,12 @@ void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
                                                     modal.get<Modal>().closeOnOutsideClick) {
     modal.emit<CloseRequested>({CloseReason::OutsideClick});
   }
-  const flecs::entity context = stackingContextOf(pressTopmost_);
-  if (context.id() != 0 && context.get<StackingContext>().raiseOnPress) {
-    bringToFront(context);
+  // Every context around the press that raises on presses comes to the front of its
+  // siblings (a nested window among its siblings, its outer window among the windows).
+  for (flecs::entity c = nearestStackingContext(pressTopmost_); alive(c); c = detail::parentContext(c)) {
+    if (c.get<StackingContext>().raiseOnPress) {
+      detail::raiseAmongSiblings(c);
+    }
   }
   const flecs::entity pressedOn = pick(root, at);
   pressedThisFrame_ = true;

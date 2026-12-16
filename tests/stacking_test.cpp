@@ -4,6 +4,7 @@
 
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/interaction.hpp"
+#include "engine/ecs/modal.hpp"
 #include "engine/ecs/scene.hpp"
 #include "mocks.hpp"
 
@@ -116,6 +117,98 @@ TEST_F(StackingTest, OrdersAreRenumberedBeforeTheyRunOut) {
   engine::bringToFront(b);
   EXPECT_GT(b.get<StackingContext>().order, a.get<StackingContext>().order);
   EXPECT_LT(b.get<StackingContext>().order, 0xFFFF);
+}
+
+// Nested contexts: sub-windows N1 and N2 inside A (N2 opened last, so in front of N1),
+// overlapping each other and aChild.
+class NestedStackingTest : public StackingTest {
+ protected:
+  void SetUp() override {
+    StackingTest::SetUp();
+    n1 = nested(a, {60, 60});   // (140..180, 140..180) in the world
+    n2 = nested(a, {80, 80});   // (160..200, 160..200)
+    n1Child = button(n1, {0, 0}, 0.0F);
+  }
+  flecs::entity nested(flecs::entity parent, glm::vec2 at) {
+    return world.entity()
+        .child_of(parent)
+        .set<Transform2D>({.position = at})
+        .set<BoxVisual>({.size = {40, 40}})
+        .set<DrawOrder>({.layer = 7})  // the outer window's layer wins
+        .set<StackingContext>({});
+  }
+  std::uint16_t stackOf(flecs::entity e) { return engine::effectiveDrawOrder(e).stack; }
+
+  flecs::entity n1, n2, n1Child;
+};
+
+TEST_F(NestedStackingTest, NestedWindowsDrawInFrontOfTheirParentAndBehindTheNextWindow) {
+  EXPECT_LT(stackOf(a), stackOf(n1));
+  EXPECT_LT(stackOf(n1), stackOf(n2));
+  EXPECT_LT(stackOf(n2), stackOf(b));
+  // aChild's z 50 does not lift it over the nested windows.
+  EXPECT_LT(stackOf(aChild), stackOf(n1));
+  boxes.clear();
+  engine::renderScene(root, renderer);
+  for (const engine::Box& box : boxes) {
+    EXPECT_EQ(box.layer, 3U);
+  }
+  const engine::EffectiveDrawOrder child = engine::effectiveDrawOrder(n1Child);
+  EXPECT_EQ(child.layer, 3U);
+  EXPECT_EQ(child.stack, stackOf(n1));
+}
+
+TEST_F(NestedStackingTest, ANestedWindowBlocksItsParentsContent) {
+  b.set<Transform2D>({.position = {600, 600}});  // out of the way
+  engine::updateWorldTransforms(root);
+  // aChild spans (160..180); N2 covers it.
+  EXPECT_FALSE(engine::pick(root, {175, 175}).is_valid());
+  EXPECT_EQ(engine::pickTopmost(root, {175, 175}), n2);
+  EXPECT_EQ(engine::pick(root, {150, 150}), n1Child);
+}
+
+TEST_F(NestedStackingTest, PressingANestedWindowRaisesItAndItsParent) {
+  b.set<Transform2D>({.position = {600, 600}});  // B stays in front, but not over N1
+  frame({145, 145}, true);  // on N1 (N2 starts at 160)
+  frame({145, 145}, false);
+  EXPECT_GT(a.get<StackingContext>().order, b.get<StackingContext>().order);
+  EXPECT_GT(n1.get<StackingContext>().order, n2.get<StackingContext>().order);
+  EXPECT_GT(stackOf(n1), stackOf(n2));
+  EXPECT_GT(stackOf(n2), stackOf(b));  // A's whole tree is in front of B now
+}
+
+TEST_F(NestedStackingTest, RaisingTheParentKeepsTheOrderInside) {
+  engine::bringToFront(b);
+  engine::bringToFront(a);
+  EXPECT_LT(stackOf(n1), stackOf(n2));
+  EXPECT_LT(stackOf(b), stackOf(a));
+}
+
+TEST_F(NestedStackingTest, BringToFrontRaisesTheContextsAroundIt) {
+  engine::bringToFront(n1);
+  EXPECT_GT(stackOf(n1), stackOf(n2));
+  EXPECT_GT(stackOf(n1), stackOf(b));
+}
+
+TEST_F(NestedStackingTest, NestedOrdersAreRenumberedAmongSiblingsOnly) {
+  n2.ensure<StackingContext>().order = 0xFFFE;
+  engine::bringToFront(n1);
+  EXPECT_GT(n1.get<StackingContext>().order, n2.get<StackingContext>().order);
+  EXPECT_LT(n1.get<StackingContext>().order, 0xFFFF);
+}
+
+TEST_F(NestedStackingTest, ReparentingMovesAWindowIntoAnotherTree) {
+  n1.child_of(b);
+  EXPECT_GT(stackOf(n1), stackOf(b));
+  EXPECT_LT(stackOf(n2), stackOf(b));
+  n1.remove<StackingContext>();
+  EXPECT_EQ(stackOf(n1Child), stackOf(b));
+}
+
+TEST_F(NestedStackingTest, AModalInsideAWindowIsNotNested) {
+  const flecs::entity modal = world.entity().child_of(a).set<Transform2D>({}).set<DrawOrder>({.layer = 3}).add<engine::Modal>();
+  modal.set<StackingContext>({});
+  EXPECT_GT(stackOf(modal), stackOf(b));
 }
 
 }  // namespace
