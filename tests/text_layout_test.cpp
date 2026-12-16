@@ -147,6 +147,20 @@ TEST_F(TextLayoutTest, BuildsTheGlyphsShapingPicks) {
   EXPECT_EQ(font->shape("Zebra"), run);  // cached
 }
 
+TEST_F(TextLayoutTest, CountsShapeCacheHitsAndMisses) {
+  font->resetShapeCacheStats();
+  (void)font->shape("cache me");
+  (void)font->shape("cache me");
+  (void)font->shape("cache me", "tnum");  // other features: another entry
+  const engine::ShapeCacheStats stats = font->shapeCacheStats();
+  EXPECT_EQ(stats.hits, 1U);
+  EXPECT_EQ(stats.misses, 2U);
+  EXPECT_GE(stats.entries, 2U);
+  font->resetShapeCacheStats();
+  EXPECT_EQ(font->shapeCacheStats().hits, 0U);
+  EXPECT_EQ(font->shapeCacheStats().entries, stats.entries);  // only the counters reset
+}
+
 TEST_F(TextLayoutTest, CombiningMarksFormOneClusterWithCaretsSpreadOverIt) {
   // "e" + combining acute (U+0301): shaped into one glyph (the font's "é") or a base and a
   // positioned mark, either way a single cluster for both characters.

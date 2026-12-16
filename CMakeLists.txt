@@ -33,6 +33,9 @@ add_subdirectory(docs/examples)
 
 if(ENGINE_BUILD_SANDBOX)
   add_subdirectory(sandbox)
+  if(NOT EMSCRIPTEN)
+    add_subdirectory(bench)
+  endif()
 endif()
 
 if(ENGINE_BUILD_TESTS)

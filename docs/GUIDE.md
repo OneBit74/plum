@@ -46,6 +46,7 @@ nix develop                                  # GCC 16 (clang 22 on macOS), CMake
 cmake --preset debug && cmake --build --preset debug
 ctest --preset debug                         # unit tests (+ GPU tests, label "gpu")
 ./build/debug/sandbox/sandbox                # the demo application
+./build/release/bench/ui_bench [rows] [frames]  # frame-phase timings of a realistic screen (GPU)
 nix build                                    # package build, runs the non-GPU tests
 ```
 
@@ -847,7 +848,9 @@ every frame before layout.
 **data** · `ecs/scroll.hpp`
 
 On a `LayoutContainer` with a fixed or grow size: its children keep their full size and
-are shifted by `offset`; the subtree is clipped to the container.
+are shifted by `offset`; the subtree is clipped to the container. Content scrolled out of
+view costs little: laid-out text outside the clip is neither shaped nor drawn, and quads
+outside their clip are dropped before sorting.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -1539,7 +1542,8 @@ draws first; the ECS uses it for stacking contexts), `z`, a `transform` (`glm::m
 RGBA8, physical pixels, top row first) a frame or two later. `viewportSize()` is the
 drawable area in logical pixels. When a font gains glyphs,
 only its new texture rows are uploaded (`stats().fontUploadBytes`). `stats()` reports the last
-frame's draw calls, quads and atlas pages.
+frame's draw calls, quads and atlas pages. Quads entirely outside their `clip` are dropped
+(they would draw nothing) and do not count.
 
 ## Assets: images and fonts
 
@@ -1558,7 +1562,8 @@ frame's draw calls, quads and atlas pages.
   font covers. Drawing, `measureText`, layout, wrapping and the text field's caret and
   selection all use the same shaped runs, so they agree. `SlugFont::shape(line)` returns a
   `ShapedRun` (glyph ids, clusters, advances, offsets in em; `caretAt(byte)`,
-  `offsetAt(x)`), cached per string. Inside a ligature the caret is spread evenly over it.
+  `offsetAt(x)`), cached per string (`shapeCacheStats()` counts hits and misses for
+  profiling; `resetShapeCacheStats()` zeroes them). Inside a ligature the caret is spread evenly over it.
   OpenType features: `Text::features`, `TextVisual::features` and `TextField::features`
   take HarfBuzz feature strings, comma separated: `"tnum"` (tabular digits: numbers that
   change keep their width), `"-liga"`/`"-calt"` (no ligatures / contextual alternates),

@@ -319,6 +319,8 @@ struct SlugFont::Impl {
   std::unordered_map<std::string, std::shared_ptr<const ShapedRun>> runs;
   std::vector<std::shared_ptr<SlugFont>> fallbacks;
   std::uint64_t version{1};
+  std::uint64_t shapeHits{};
+  std::uint64_t shapeMisses{};
 
   // Builds glyph `index` if it is new; returns whether it was.
   bool buildGlyph(std::uint32_t index) {
@@ -350,6 +352,15 @@ bool SlugFont::ensureGlyphs(std::u32string_view codepoints) {
   return true;
 }
 
+ShapeCacheStats SlugFont::shapeCacheStats() const {
+  return {.hits = impl_->shapeHits, .misses = impl_->shapeMisses, .entries = impl_->runs.size()};
+}
+
+void SlugFont::resetShapeCacheStats() {
+  impl_->shapeHits = 0;
+  impl_->shapeMisses = 0;
+}
+
 bool SlugFont::ensureGlyphs(std::string_view utf8) { return ensureGlyphs(decodeUtf8(utf8)); }
 
 std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::string_view features) {
@@ -359,8 +370,10 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
   key += '\0';
   key += utf8;
   if (const auto it = impl.runs.find(key); it != impl.runs.end()) {
+    ++impl.shapeHits;
     return it->second;
   }
+  ++impl.shapeMisses;
 
   // Runs of characters by the first font of the chain that has them. Spaces join a run
   // only between two characters of it (else they stay with this font: a space between a

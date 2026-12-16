@@ -325,6 +325,22 @@ TEST(DrawListTest, ClipChangesBreakBatches) {
   EXPECT_FALSE(batches[2].clip.has_value());
 }
 
+TEST(DrawListTest, DropsQuadsOutsideTheirClip) {
+  const engine::ClipRect view{{0.0F, 0.0F}, {100.0F, 100.0F}};
+  DrawList list;
+  list.addBox({.center = {50, 50}, .size = {10, 10}, .clip = view});    // inside
+  list.addBox({.center = {50, 300}, .size = {10, 10}, .clip = view});   // below
+  list.addBox({.center = {-20, 50}, .size = {10, 10}, .clip = view});   // left
+  list.addBox({.center = {104, 50}, .size = {10, 10}, .clip = view});   // straddles the edge
+  list.addBox({.center = {50, 300}, .size = {10, 10}});                 // no clip: kept
+  list.addImage({.center = {50, 300}, .size = {10, 10}, .clip = view}, 2);
+  list.build();
+  ASSERT_EQ(list.batches().size(), 2U);
+  EXPECT_EQ(list.batches()[0].quadCount, 2U);  // inside and straddling
+  EXPECT_EQ(list.batches()[1].quadCount, 1U);  // unclipped
+  EXPECT_TRUE(list.imageVertices().empty());
+}
+
 TEST(DrawListTest, ClearDropsEverything) {
   DrawList list;
   list.addBox(boxAt(1));

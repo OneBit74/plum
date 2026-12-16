@@ -54,6 +54,13 @@ struct SlugFontData {
 [[nodiscard]] SlugFontData buildSlugFontData(const FontFace& face,
                                              std::span<const char32_t> codepoints);
 
+/// Counters of SlugFont::shape()'s cache, for profiling (see shapeCacheStats()).
+struct ShapeCacheStats {
+  std::uint64_t hits{};
+  std::uint64_t misses{};  // strings shaped with HarfBuzz
+  std::size_t entries{};   // strings cached now
+};
+
 /// A font whose Slug data grows on demand: ensureGlyphs() builds glyphs for code points it
 /// has not seen yet and appends them to the curve and band textures (existing texels never
 /// move, so earlier glyph data stays valid). Code points the font lacks are recorded as
@@ -85,6 +92,9 @@ class SlugFont {
   /// the cache changes.
   [[nodiscard]] std::shared_ptr<const ShapedRun> shape(std::string_view utf8,
                                                        std::string_view features = {});
+  /// Hits and misses of shape()'s cache since the font was made or the last reset.
+  [[nodiscard]] ShapeCacheStats shapeCacheStats() const;
+  void resetShapeCacheStats();
 
   /// Fonts for characters this one lacks, tried in order (a fallback chain). Shaping
   /// splits a line into runs by the first font that has each character (spaces stay with

@@ -266,6 +266,15 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const LayoutRect*
                        .transform = world, .clip = clip, .features = text.features});
     return;
   }
+  if (rect != nullptr && clip) {
+    // Laid-out text stays near its rect: skip shaping and layout when the rect, with an
+    // em of room for glyphs reaching past it, is outside the clip (scrolled out of view).
+    const glm::vec2 room{text.size};
+    const ClipRect bounds = transformedBounds(world, -room, rect->size + room);
+    if (intersect(bounds, *clip).empty()) {
+      return;
+    }
+  }
   const FontMetrics& m = font->metrics();
   const float lineHeight = (m.ascender - m.descender + m.lineGap) * text.size;
   const float boxWidth = rect != nullptr ? rect->size.x : 0.0F;

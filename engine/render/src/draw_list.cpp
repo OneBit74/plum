@@ -75,6 +75,31 @@ void appendGlyph(const GlyphQuad& quad, std::uint32_t abgr, const glm::mat3& tra
   vertex(quad.screenMin.x, quad.screenMax.y, quad.emMin.x, quad.emMin.y);
 }
 
+// Whether the quad just appended to `vertices` lies entirely outside `clip`; such a quad
+// would draw nothing (the scissor removes it), so it is dropped before sorting.
+template <typename Vertex>
+bool lastQuadOutside(const std::vector<Vertex>& vertices, const std::optional<ClipRect>& clip) {
+  if (!clip) {
+    return false;
+  }
+  glm::vec2 lo{vertices[vertices.size() - 4].x, vertices[vertices.size() - 4].y};
+  glm::vec2 hi = lo;
+  for (std::size_t i = vertices.size() - 3; i < vertices.size(); ++i) {
+    lo = glm::min(lo, glm::vec2{vertices[i].x, vertices[i].y});
+    hi = glm::max(hi, glm::vec2{vertices[i].x, vertices[i].y});
+  }
+  return hi.x <= clip->min.x || hi.y <= clip->min.y || lo.x >= clip->max.x || lo.y >= clip->max.y;
+}
+
+template <typename Vertex>
+bool dropIfOutside(std::vector<Vertex>& vertices, const std::optional<ClipRect>& clip) {
+  if (!lastQuadOutside(vertices, clip)) {
+    return false;
+  }
+  vertices.resize(vertices.size() - 4);
+  return true;
+}
+
 template <typename Vertex>
 void copyQuad(const std::vector<Vertex>& from, std::uint32_t quad, std::vector<Vertex>& to) {
   const auto first = from.begin() + (static_cast<std::ptrdiff_t>(quad) * 4);
@@ -92,12 +117,18 @@ std::uint32_t packPremultiplied(const glm::vec4& color) {
 void DrawList::addBox(const Box& box) {
   const auto quad = static_cast<std::uint32_t>(pendingBoxes_.size() / 4);
   appendBox(box, pendingBoxes_);
+  if (dropIfOutside(pendingBoxes_, box.clip)) {
+    return;
+  }
   items_.push_back({box.layer, box.stack, box.z, box.material, QuadKind::Box, quad, box.clip});
 }
 
 void DrawList::addImage(const Image& image, MaterialId material) {
   const auto quad = static_cast<std::uint32_t>(pendingImages_.size() / 4);
   appendImage(image, pendingImages_);
+  if (dropIfOutside(pendingImages_, image.clip)) {
+    return;
+  }
   items_.push_back({image.layer, image.stack, image.z, material, QuadKind::Image, quad, image.clip});
 }
 
@@ -109,6 +140,9 @@ void DrawList::addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& col
   for (const GlyphQuad& glyph : glyphs) {
     const auto quad = static_cast<std::uint32_t>(pendingGlyphs_.size() / 4);
     appendGlyph(glyph, abgr, transform, pendingGlyphs_);
+    if (dropIfOutside(pendingGlyphs_, clip)) {
+      continue;
+    }
     items_.push_back({layer, stack, z, material, QuadKind::Glyph, quad, clip});
   }
 }

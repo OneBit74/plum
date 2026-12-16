@@ -349,6 +349,35 @@ TEST_F(LayoutTest, WrappedLinesAreDrawnOneBelowTheOther) {
               120.0F, 1e-3F);
 }
 
+TEST_F(LayoutTest, TextScrolledOutOfViewIsNotShapedOrDrawn) {
+  engine::registerScrollComponents(world);
+  const flecs::entity list = container({}, {.direction = LayoutDirection::Column});
+  list.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fixed(100)}).set<engine::ScrollContainer>({});
+  for (int i = 0; i < 20; ++i) {
+    item(list, {}).set<engine::TextVisual>({.text = "Hello " + std::to_string(i), .size = 20});
+  }
+  std::vector<std::string> drawn;
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const engine::Text& t) { drawn.emplace_back(t.utf8); });
+  layout(list, {800, 600});
+  engine::renderScene(list, renderer);
+  // About 100 px of 24 px lines are visible, plus labels within an em of the edge.
+  ASSERT_GE(drawn.size(), 5U);
+  EXPECT_LE(drawn.size(), 6U);
+  EXPECT_EQ(drawn.front(), "Hello 0");
+
+  drawn.clear();
+  list.ensure<engine::ScrollContainer>().offset.y = 240;  // ten lines down
+  layout(list, {800, 600});
+  engine::renderScene(list, renderer);
+  ASSERT_FALSE(drawn.empty());
+  EXPECT_LE(drawn.size(), 7U);
+  for (const std::string& text : drawn) {
+    const int index = std::stoi(text.substr(6));
+    EXPECT_GE(index, 8) << text;
+    EXPECT_LE(index, 15) << text;
+  }
+}
+
 TEST_F(LayoutTest, StartAlignsRightToLeftTextRight) {
   font->setFallbacks({std::make_shared<engine::SlugFont>(engine::FontFace{kFonts / "NotoSansHebrew-Regular.ttf"})});
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
