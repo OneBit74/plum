@@ -121,6 +121,20 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
    5. *Coverage gaps:* the rounded-corner and shadow GPU tests ran on Metal only; no real browser/mobile GPU test; no Wayland, Windows or ARM build or CI; no IME (blocks CJK input).
    6. *Missing for real UIs:* ~~modal stacking contexts~~ (done 2026-12-16, see "Modal notes"), nested stacking contexts (popups inside a panel), flex-wrap, percentage sizes, a grid layout.
 
+### Static + dynamic layers instead of partial redraws: measured, not adopted (2026-12-16)
+
+- Owner's idea: one render target for rarely changing geometry, one redrawn every frame for changing geometry, composited; draw order kept by promoting static quads drawn after (and overlapping) dynamic ones. Evaluated, then measured with a temporary renderer mode (reverted, not committed): quads unmatched against the previous frame = dynamic, overlap promotion in draw order, static target redrawn when the static set changes, dynamic target cleared transparent, both blitted (premultiplied over).
+- GPU per frame (release, Apple Silicon, Metal; averages of 240 frames, two runs each):
+
+  | Scene | full | partial (today) | layers | layers, ideal (static never redrawn) |
+  |---|---|---|---|---|
+  | Sandbox, demo motion (2940x1912) | 4.3 ms | 2.7-2.9 ms | 3.6-3.7 ms | 3.2-3.4 ms |
+  | `ui_bench` static (pointer only) | 1.11 ms | 0.85 ms | 0.95-1.06 ms | 0.85-0.86 ms |
+  | `ui_bench` live (clock + scrolling) | 2.21 ms | 1.82 ms | 1.79-1.85 ms | 1.77-1.78 ms |
+
+- Why it does not win: (1) promotion: UI animations sit under later content (windows, text), so 290-380 of the sandbox's ~1040 quads were promoted every frame (only ~135 actually changed); (2) automatic classification is unstable: the static target was redrawn in about half the frames (small intermittent changes, shifting promotion), which "ideal" hints would avoid but cannot make better than partial redraws; (3) partial redraws already limit work to damaged areas, and the remaining fixed cost is full-window passes (the canvas copy: ~0.85 ms at 2560x1600 even when nothing is redrawn), which layers add to (clear + two composites). Transparency was not a problem (premultiplied over is associative; an RGBA8 dynamic target rounds edge pixels by up to 1/255).
+- Better levers found on the way: skip the canvas copy and `bgfx::frame()` when nothing changed (on-demand frames already avoid most such frames), and finer damage rects; a layer for continuously animating content only pays off for animations over expensive content that nothing overlaps.
+
 ### Nested clips: clip chains (2026-12-16, owner chose option 2 of three)
 
 - Options weighed: more shape slots per vertex (bigger vertices, still a fixed limit), a clip table in a texture (chosen), stencil clipping (no antialiasing, state changes per level). Replaces the per-vertex `VertexClip` of the same day.
