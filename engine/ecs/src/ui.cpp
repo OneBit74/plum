@@ -73,26 +73,38 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   // Scrolling first, so new offsets show in this frame's layout.
   scrolling_.update(root, pointer, focus_.focused(), input.events, input.seconds);
   // Lay out the roots whose inputs changed; the others keep their last layout.
-  const glm::vec2 viewport = renderer.viewportSize();
-  detectLayoutChanges(world);
-  {
-    ENGINE_ZONE_SCOPED_N("Layout roots");
-    const std::vector<flecs::entity> roots = collectRoots(containers_, root);
-    [[maybe_unused]] int laidOut = 0;  // read only by profiling
-    for (const flecs::entity layoutRoot : roots) {
-      laidOut += updateLayoutIfChanged(layoutRoot, viewport, renderer) ? 1 : 0;
-    }
-    ENGINE_ZONE_VALUE(laidOut);
-    ENGINE_PLOT("Layout roots", static_cast<std::int64_t>(roots.size()));
-    ENGINE_PLOT("Layout roots laid out", static_cast<std::int64_t>(laidOut));
-  }
+  [[maybe_unused]] const int laidOut = layOutChangedRoots(root, renderer);
+  ENGINE_PLOT("Layout roots laid out", static_cast<std::int64_t>(laidOut));
   updateWidgets(world, renderer);  // after layout: places knobs, grips, popups
   updateWorldTransforms(root);
   pointer_.update(root, pointer);
   focus_.update(root, input.events, &pointer_);
   updateTextFields(world, pointer_, pointer, input.seconds, renderer);
   runAfterEvents(world);  // what handlers queued with afterEvents()
+  // Handlers may have changed what layout reads (a tab shows another page, a click
+  // changes a label): lay those roots out again now, or this frame would draw the old
+  // layout (a page never shown before: all its content at its origin) for one frame.
+  if (layOutChangedRoots(root, renderer) > 0) {
+    ENGINE_ZONE_SCOPED_N("Layout after events");
+    updateWidgets(world, renderer);
+    updateWorldTransforms(root);
+  }
   ENGINE_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
+}
+
+int UiSystem::layOutChangedRoots(flecs::entity root, IRenderer& renderer) {
+  ENGINE_ZONE_SCOPED_N("Layout roots");
+  flecs::world world = root.world();
+  const glm::vec2 viewport = renderer.viewportSize();
+  detectLayoutChanges(world);
+  const std::vector<flecs::entity> roots = collectRoots(containers_, root);
+  int laidOut = 0;
+  for (const flecs::entity layoutRoot : roots) {
+    laidOut += updateLayoutIfChanged(layoutRoot, viewport, renderer) ? 1 : 0;
+  }
+  ENGINE_ZONE_VALUE(laidOut);
+  ENGINE_PLOT("Layout roots", static_cast<std::int64_t>(roots.size()));
+  return laidOut;
 }
 
 void UiSystem::draw(flecs::entity root, IRenderer& renderer) {

@@ -161,8 +161,11 @@ in the same commit (see `CLAUDE.md`).
   deadline (one value in the `FrameDemand` singleton, then `Application::nextFrameAt_`);
   the loop sleeps in `waitEvents` until input or that deadline. A fixed number of settle
   frames (3) follow input. A frame-rate cap (120 focused, 30 unfocused) backs up vsync.
-- **UiSystem order**: animations, modals onto the top layer, scrolling, layout (changed
-  roots), widgets, world transforms, pointer, focus, text fields, queued actions.
+- **UiSystem order**: animations, modals onto the top layer, the Ctrl+click filter,
+  scrolling, layout (changed roots), widgets, world transforms, pointer, focus, text
+  fields, queued actions; then, when handlers changed layout inputs, layout (changed
+  roots), widgets and world transforms once more, so the frame never draws a stale layout.
+  The second change detection is the only cost when nothing changed.
 - **Deferred work.** `afterEvents`: a FIFO of actions run after the frame's events (rerun
   until empty, at most 64 rounds), because flecs cannot create observers for an event or
   delete an ancestor of its entity while delivering it. `FocusRequest`: a singleton the

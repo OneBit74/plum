@@ -122,6 +122,23 @@ TEST_F(TabsTest, AClickSelectsATabAndItsPageShowsInTheNextLayout) {
   EXPECT_EQ(pages[2].get<LayoutRect>().size.y, 60.0F);
 }
 
+TEST_F(TabsTest, ANewlyShownPageIsLaidOutInTheFrameOfTheClick) {
+  // Page 2 has never been shown: a child inside it has no layout yet.
+  const flecs::entity inside = world.entity().child_of(pages[2]).set<LayoutItem>({SizeRule::fixed(20), SizeRule::fixed(10)});
+  pages[2].set<LayoutContainer>({.padding = {7, 5, 0, 0}});
+  frame();
+  frame({.position = center(tab(2)), .primaryDown = true});
+  frame({.position = center(tab(2))});  // the release selects the tab
+  ASSERT_EQ(tabs.get<engine::Tabs>().selected, 2);
+  // What this frame draws is already the final layout, not the never-laid-out page.
+  ASSERT_TRUE(inside.has<LayoutRect>());
+  const glm::mat3 drawn = inside.get<engine::WorldTransform2D>().matrix;
+  const glm::vec2 pageAt{pages[2].get<engine::WorldTransform2D>().matrix[2]};
+  EXPECT_EQ(glm::vec2(drawn[2]), pageAt + glm::vec2(7, 5));
+  frame();
+  EXPECT_EQ(inside.get<engine::WorldTransform2D>().matrix, drawn);  // nothing moves a frame later
+}
+
 TEST_F(TabsTest, ArrowKeysSelectAndMoveFocusAlongTheBar) {
   ui.focus().focus(tab(0));
   press(Key::Right);

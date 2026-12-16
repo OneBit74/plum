@@ -121,6 +121,10 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
    5. *Coverage gaps:* the rounded-corner and shadow GPU tests ran on Metal only; no real browser/mobile GPU test; no Wayland, Windows or ARM build or CI; no IME (blocks CJK input).
    6. *Missing for real UIs:* ~~modal stacking contexts~~ (done 2026-12-16, see "Modal notes"), nested stacking contexts (popups inside a panel), flex-wrap, percentage sizes, a grid layout.
 
+### Layout after events (2026-12-16, glitch reported by the owner)
+
+- Clicking through the Gallery tabs the first time, pages "spazzed into place": layout ran before input, a tab click un-hid a never-laid-out page, and that frame drew it with all content at its origin (later visits drew the stale but identical old layout). `UiSystem::update` now runs `layOutChangedRoots` again after the event steps and, if anything was laid out, `updateWidgets` + `updateWorldTransforms` once more. Same for every handler that changes layout inputs. Test `TabsTest.ANewlyShownPageIsLaidOutInTheFrameOfTheClick` (failed before: no LayoutRect in the click's frame). Code that runs the steps by hand (`ui_bench`, the guide's step list) should do the same. Not changed: a dropdown/context menu opened by a click still creates its popup in the next frame (open state is not a layout input).
+
 ### Sandbox in sync, split by window (2026-12-16, owner request)
 
 - Rule in CLAUDE.md ("Sandbox"): every user-visible feature gets a sandbox demo in the same commit, reported with `report(...)`.

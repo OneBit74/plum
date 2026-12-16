@@ -56,7 +56,9 @@ class UiSystem {
   explicit UiSystem(flecs::world& world, IClipboard* clipboard = nullptr);
 
   /// One frame of UI state, before draw(). Code that reacts to the frame (reads layout
-  /// rects, hover, focus) goes between update() and draw().
+  /// rects, hover, focus) goes between update() and draw(). What event handlers change
+  /// (a tab selected, a page shown, a label's text) is laid out within the same update,
+  /// so draw() never shows a frame with a stale layout.
   void update(flecs::entity root, const UiInput& input, IRenderer& renderer);
   /// Submits everything under `root` (between IRenderer::beginFrame and endFrame).
   void draw(flecs::entity root, IRenderer& renderer);
@@ -71,6 +73,9 @@ class UiSystem {
   [[nodiscard]] ScrollInteraction& scrolling() { return scrolling_; }
 
  private:
+  // Lays out the roots whose inputs changed; returns how many.
+  int layOutChangedRoots(flecs::entity root, IRenderer& renderer);
+
   flecs::query<const LayoutContainer> containers_;
   ContextClicks contextClicks_;
   PointerInteraction pointer_;
