@@ -16,7 +16,7 @@ struct FrameDemand {
 /// Asks for a frame within `inSeconds` (0: the next one). The engine calls it for what
 /// moves on its own: Animated callbacks that are not paused or hidden, smooth scrolling and
 /// auto-scroll, indeterminate progress bars, a sliding switch knob, the caret blink, a
-/// tooltip's delay. Call it
+/// tooltip's or a submenu's delay. Call it
 /// from your own code when something changes without input (a timer, a network reply).
 /// Safe inside event handlers.
 void requestFrame(flecs::world world, float inSeconds = 0.0F);

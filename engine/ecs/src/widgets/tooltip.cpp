@@ -2,7 +2,6 @@
 #include "widget_parts.hpp"
 
 #include <algorithm>
-#include <chrono>
 
 #include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
@@ -22,13 +21,6 @@ namespace {
 constexpr float kMaxWidth = 280.0F;  // longer text wraps
 constexpr float kGap = 4.0F;         // between the entity and the tooltip
 constexpr float kBelowPointer = 20.0F;  // clears the arrow cursor
-
-float now(const flecs::world& world) {
-  if (const AnimationClock* clock = world.try_get<AnimationClock>(); clock != nullptr && clock->started) {
-    return clock->last.seconds;
-  }
-  return std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
 
 // The entity's rectangle in window pixels: its LayoutRect, else its box.
 std::optional<ClipRect> screenBounds(flecs::entity e) {
@@ -65,7 +57,7 @@ void updateTooltips(flecs::world& world, const IRenderer& renderer) {
   flecs::entity hovered;
   world.query_builder().with<Hovered>().build().each([&](flecs::entity e) { hovered = e; });  // a tag: no data
   const flecs::entity owner = tooltipOwner(hovered);
-  const float time = now(world);
+  const float time = widgetSeconds(world);
   if (owner != state.owner) {
     if (alive(state.popup)) {
       state.popup.destruct();

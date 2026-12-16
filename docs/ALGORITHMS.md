@@ -205,6 +205,14 @@ in the same commit (see `CLAUDE.md`).
   entity (stop or not) to the next stop, wrapping; with no stop at all it clears focus.
 - **Smooth scrolling.** Exponential easing towards a target (rate 18/s); auto-scroll speed
   grows linearly with the distance past the edge.
+- **Submenu aim** (`widgets/context_menu.cpp`). Hover moves a menu's highlight at once;
+  a submenu switch (open another, or close the open one) waits as a pending (level, item)
+  until the pointer rested `submenuDelay` on the clock, with a frame requested for the
+  deadline. Each frame the pointer is tested against the "safe triangle" from its previous
+  frame's position to the open submenu's near edge (sign test of the three edge cross
+  products): inside means it heads for the submenu, so a newly hovered row does not take
+  the highlight, and the pending switch's clock re-arms. Hovering a row of a deeper
+  level cancels the pending switch; keys and clicks clear it and act at once.
 
 ## Assets and services
 

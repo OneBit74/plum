@@ -1295,7 +1295,11 @@ Escape, focus returns to where it was. `openContextMenu(entity, at)` opens it fr
 Items with a `submenu` show an arrow and open their items beside the menu (to the right,
 or to the left without room) when hovered, clicked, or highlighted and Right, Enter or
 Space pressed; Left or Escape close the innermost submenu, and hovering a plain item
-closes the submenus beside it. The top menu keeps the keyboard throughout; keys act on the
+closes the submenus beside it. Hovering highlights a row at once, but submenus open and
+close only after the pointer rested on a row for `submenuDelay` (like native menus); while
+the pointer moves towards an open submenu (inside the triangle from where it was to the
+submenu's near edge), the rows it crosses on the way change nothing, so a diagonal path
+into the submenu keeps it open. Clicks and keys act at once. The top menu keeps the keyboard throughout; keys act on the
 innermost open menu. `MenuChosen::index` is the item's index in its own menu, `path` the
 indices from the top menu down to it. A `separator` item is a thin line.
 
@@ -1327,7 +1331,8 @@ Handlers that open a window or delete the row's ancestors queue that work with
 |---|---|---|---|
 | `items` | `std::vector<MenuItem>` | `{}` | `MenuItem{label, enabled, separator, submenu}`; disabled items are dim and cannot be chosen; a `separator` is a line (its other fields are not used); a non-empty `submenu` makes the item open those items instead of being chosen. No items: no menu. |
 | `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
-| `open`, `at`, `highlighted`, `popup`, `submenus` | | | Maintained by the widget. `submenus`: the open submenus from the top menu inward, `OpenSubmenu{item, highlighted, popup}`. Popups carry `ContextMenuPopup{owner, level}` (0: the top menu), their rows `ContextMenuItem{index, level}`, separators also `MenuSeparator`. |
+| `submenuDelay` | `float` | `0.25` | Seconds the pointer rests on a row before submenus open or close (animation clock; `0`: at once). |
+| `open`, `at`, `highlighted`, `popup`, `submenus`, `lastHovered`, `pending*`, `aimFrom` | | | Maintained by the widget. `submenus`: the open submenus from the top menu inward, `OpenSubmenu{item, highlighted, popup}`. Popups carry `ContextMenuPopup{owner, level}` (0: the top menu), their rows `ContextMenuItem{index, level}`, separators also `MenuSeparator`. |
 
 #### `Tooltip`
 

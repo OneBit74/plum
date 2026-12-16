@@ -51,6 +51,9 @@ void setLabel(flecs::entity label, const std::string& text);
 void setShown(flecs::entity e, bool shown);
 // Whether the entity or an ancestor is Hidden (popups of hidden widgets close).
 bool hiddenInTree(flecs::entity e);
+// The animation clock's seconds (steady clock before the first animation update): what
+// widget delays and deadlines count in.
+float widgetSeconds(const flecs::world& world);
 
 // A Click observer that marks the click handled (it does not bubble on to the widget's
 // ancestors) and calls `act(self)`.

@@ -14,6 +14,7 @@
 
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
+#include "engine/ecs/frames.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
@@ -73,6 +74,11 @@ int nextEnabled(const std::vector<MenuItem>* items, int from, int step) {
   return -1;
 }
 
+void clearPending(ContextMenu& m) {
+  m.pendingLevel = -1;
+  m.pendingItem = -1;
+}
+
 void close(flecs::entity menu, bool restoreFocus) {
   ContextMenu& m = menu.ensure<ContextMenu>();
   if (!m.open) {
@@ -80,6 +86,7 @@ void close(flecs::entity menu, bool restoreFocus) {
   }
   m.open = false;
   m.restore = restoreFocus;
+  clearPending(m);
   m.submenus.clear();  // their popups go in the next update
   menu.modified<ContextMenu>();
 }
@@ -101,6 +108,7 @@ void openSubmenu(flecs::entity menu, std::size_t level, int item, bool highlight
 
 // A click (or Enter/Space) on an item: open its submenu, or choose it.
 void activate(flecs::entity menu, std::size_t level, int index) {
+  clearPending(menu.ensure<ContextMenu>());  // a click acts at once
   const ContextMenu& m = menu.get<ContextMenu>();
   const std::vector<MenuItem>* items = itemsAt(m, level);
   if (!enabled(items, index)) {
@@ -136,6 +144,7 @@ void onMenuKey(flecs::entity menu, KeyInput& input) {
     return;
   }
   ContextMenu& state = menu.ensure<ContextMenu>();
+  clearPending(state);  // the keyboard takes over from a resting pointer
   const std::size_t level = state.submenus.size();
   const std::vector<MenuItem>* items = itemsAt(state, level);
   const int count = items != nullptr ? static_cast<int>(items->size()) : 0;
@@ -264,29 +273,109 @@ void placeSubmenu(flecs::entity popup, flecs::entity parentPopup, flecs::entity 
   placePopup(popup, at, at, renderer);  // converts to the popup parent's space
 }
 
-// Pointer hover moves the highlight and opens or closes submenus (only when the hovered
-// entity changed, so the keyboard keeps its highlight while the pointer rests).
-void followHover(flecs::entity menu) {
-  flecs::entity hovered;
-  menu.world().query_builder().with<Hovered>().build().each([&](flecs::entity e) { hovered = e; });
-  ContextMenu& m = menu.ensure<ContextMenu>();
-  if (hovered == m.lastHovered) {
-    return;
+// Whether `p` lies in the triangle a, b, c (edges included).
+bool inTriangle(glm::vec2 p, glm::vec2 a, glm::vec2 b, glm::vec2 c) {
+  const auto side = [](glm::vec2 u, glm::vec2 v, glm::vec2 w) {
+    return ((v.x - u.x) * (w.y - u.y)) - ((v.y - u.y) * (w.x - u.x));
+  };
+  const float d1 = side(a, b, p);
+  const float d2 = side(b, c, p);
+  const float d3 = side(c, a, p);
+  const bool negative = d1 < 0.0F || d2 < 0.0F || d3 < 0.0F;
+  const bool positive = d1 > 0.0F || d2 > 0.0F || d3 > 0.0F;
+  return !(negative && positive);
+}
+
+// Whether the pointer, moving from `from` to `to`, heads for the submenu open beside
+// `level`: `to` lies in the triangle from `from` to the submenu's near edge ("safe
+// triangle"; a pointer that did not move aims at nothing).
+bool aimingAtSubmenu(const ContextMenu& m, std::size_t level, glm::vec2 from, glm::vec2 to) {
+  constexpr float kMinMove = 0.5F;
+  if (level >= m.submenus.size() || glm::distance(from, to) < kMinMove) {
+    return false;
   }
-  m.lastHovered = hovered;
-  const ContextMenuItem* item = alive(hovered) ? hovered.try_get<ContextMenuItem>() : nullptr;
-  if (item == nullptr) {
-    return;
+  const std::optional<ClipRect> sub = screenRect(m.submenus[level].popup);
+  const std::optional<ClipRect> menu = screenRect(popupAt(m, level));
+  if (!sub || !menu) {
+    return false;
   }
-  const auto level = static_cast<std::size_t>(item->level);
-  if (level > m.submenus.size() || popupAt(m, level) != hovered.parent()) {
-    return;  // another menu's row
-  }
-  highlightAt(m, level) = item->index;
+  const bool right = sub->min.x + sub->max.x >= menu->min.x + menu->max.x;
+  const float edge = right ? sub->min.x : sub->max.x;
+  return inTriangle(to, from, {edge, sub->min.y}, {edge, sub->max.y});
+}
+
+// What resting on `item` at `level` does to the submenus: open its own, or close the one
+// beside it. False when it is already so.
+bool switchesSubmenus(const ContextMenu& m, std::size_t level, int item) {
   const std::vector<MenuItem>* items = itemsAt(m, level);
-  if (hasSubmenu(items, item->index)) {
-    if (m.submenus.size() <= level || m.submenus[level].item != item->index) {
-      openSubmenu(menu, level, item->index, false);
+  if (hasSubmenu(items, item)) {
+    return m.submenus.size() <= level || m.submenus[level].item != item;
+  }
+  return m.submenus.size() > level;
+}
+
+// Pointer hover: the highlight follows the hovered row at once (only when the hovered
+// entity changed, so the keyboard keeps its highlight while the pointer rests); submenus
+// switch after the pointer rested for submenuDelay, and not while it heads for the open
+// submenu.
+void followHover(flecs::entity menu) {
+  flecs::world world = menu.world();
+  flecs::entity hovered;
+  world.query_builder().with<Hovered>().build().each([&](flecs::entity e) { hovered = e; });
+  const glm::vec2 pointer = world.has<PointerPosition>() ? world.get<PointerPosition>().position : glm::vec2{0.0F};
+  const float now = widgetSeconds(world);
+  ContextMenu& m = menu.ensure<ContextMenu>();
+  const glm::vec2 from = m.aimFrom;
+  m.aimFrom = pointer;
+  if (hovered != m.lastHovered) {
+    m.lastHovered = hovered;
+    const ContextMenuItem* item = alive(hovered) ? hovered.try_get<ContextMenuItem>() : nullptr;
+    const auto level = item != nullptr ? static_cast<std::size_t>(item->level) : 0;
+    if (item != nullptr && level <= m.submenus.size() && popupAt(m, level) == hovered.parent()) {
+      if (m.pendingLevel >= 0 && static_cast<std::size_t>(m.pendingLevel) < level) {
+        clearPending(m);  // it reached the submenu: no switch
+      }
+      const bool switches = switchesSubmenus(m, level, item->index);
+      if (switches && aimingAtSubmenu(m, level, from, pointer)) {
+        // On the way to the open submenu: the open row stays highlighted.
+        m.pendingLevel = static_cast<int>(level);
+        m.pendingItem = item->index;
+        m.pendingSince = now;
+      } else {
+        highlightAt(m, level) = item->index;
+        if (switches) {
+          m.pendingLevel = static_cast<int>(level);
+          m.pendingItem = item->index;
+          m.pendingSince = now;
+        } else if (m.pendingLevel >= static_cast<int>(level)) {
+          clearPending(m);  // back on the open row
+        }
+      }
+      menu.modified<ContextMenu>();
+    }
+  }
+  if (m.pendingLevel < 0) {
+    return;
+  }
+  const auto level = static_cast<std::size_t>(m.pendingLevel);
+  if (level > m.submenus.size()) {
+    clearPending(m);  // its menu closed
+    return;
+  }
+  if (aimingAtSubmenu(m, level, from, pointer)) {
+    m.pendingSince = now;  // still heading for the submenu
+  }
+  const float waited = now - m.pendingSince;
+  if (waited < m.submenuDelay) {
+    requestFrame(world, m.submenuDelay - waited);
+    return;
+  }
+  const int item = m.pendingItem;
+  clearPending(m);
+  highlightAt(m, level) = item;
+  if (hasSubmenu(itemsAt(m, level), item)) {
+    if (switchesSubmenus(m, level, item)) {
+      openSubmenu(menu, level, item, false);
     }
   } else {
     m.submenus.resize(level);  // a plain item closes the submenus beside it
@@ -351,6 +440,7 @@ void openContextMenu(flecs::entity menu, glm::vec2 at) {
   m.highlighted = -1;
   m.submenus.clear();
   m.restore = false;
+  clearPending(m);
   // Reopened elsewhere: a fresh popup at the new place (the old one goes in the update).
   m.popup = flecs::entity{};
   menu.modified<ContextMenu>();

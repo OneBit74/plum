@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "engine/core/profiling.hpp"
+#include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
@@ -24,6 +25,13 @@ using namespace detail;  // the shared helpers and per-type steps (widget_parts.
 namespace detail {
 
 bool alive(flecs::entity e) { return e.id() != 0 && e.is_alive(); }
+
+float widgetSeconds(const flecs::world& world) {
+  if (const AnimationClock* clock = world.try_get<AnimationClock>(); clock != nullptr && clock->started) {
+    return clock->last.seconds;
+  }
+  return std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
 
 // A part's box: an explicit color, or a theme role (resolved when drawing, so theme
 // changes show at once). `interactive`: state colors (hover, press...) from it.

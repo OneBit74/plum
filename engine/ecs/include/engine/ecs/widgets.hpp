@@ -309,13 +309,17 @@ struct OpenSubmenu {
 /// focused). It takes the keyboard while open: Up/Down move the highlight (skipping
 /// disabled items and separators), Enter or Space choose, Escape closes; Right (or Enter,
 /// Space) opens a highlighted submenu and Left or Escape closes the innermost one. The
-/// pointer highlights what it is over and opens submenus on hover; a click on an item
-/// chooses it, a click elsewhere closes the menu. Choosing emits MenuChosen on this entity.
+/// pointer highlights what it is over at once and opens or closes submenus after it rested
+/// on a row for `submenuDelay`; while it moves towards an open submenu (inside the triangle
+/// from where it was to the submenu's near edge) the rows it crosses change nothing, so a
+/// diagonal path into the submenu keeps it open. A click on an item chooses it (a click on
+/// a submenu row opens it at once), a click elsewhere closes the menu. Choosing emits MenuChosen on this entity.
 /// Focus returns to where it was when the menu closes by choice or Escape.
 /// openContextMenu() opens it from code.
 struct ContextMenu {
   std::vector<MenuItem> items{};
   float size{0.0F};  // text size, pixels per em; 0: the theme's textSize
+  float submenuDelay{0.25F};  // seconds the pointer rests on a row before submenus switch
 
   // Maintained by the widget.
   bool open{false};
@@ -326,6 +330,10 @@ struct ContextMenu {
   flecs::entity restoreFocus{};  // focused when it opened
   bool restore{false};           // closing gives focus back (choice, Escape)
   flecs::entity lastHovered{};   // hover changes move the highlight
+  int pendingLevel{-1};          // a submenu switch waiting for submenuDelay: at this level,
+  int pendingItem{-1};           // to this item (opens its submenu, or closes the open one)
+  float pendingSince{0.0F};      // widget clock seconds; re-armed while aiming at a submenu
+  glm::vec2 aimFrom{0.0F};       // the pointer one frame earlier (the safe triangle's apex)
 };
 /// Emitted on a ContextMenu when an item was chosen: `index` in its own (sub)menu, `path`
 /// the indices from the top menu down to it (path.back() == index; one entry for a

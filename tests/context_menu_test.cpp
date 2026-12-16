@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/frames.hpp"
 #include "engine/ecs/modal.hpp"
 #include "engine/ecs/ui.hpp"
 #include "engine/ecs/widgets.hpp"
@@ -43,7 +44,8 @@ class ContextMenuTest : public ::testing::Test {
   }
   void frame(engine::PointerState pointer = {}, std::vector<InputEvent> events = {}) {
     pointer.inside = true;
-    ui.update(root, {.pointer = pointer, .events = events}, renderer);
+    seconds += 1.0F / 60.0F;
+    ui.update(root, {.pointer = pointer, .events = events, .seconds = seconds}, renderer);
   }
   void rightClick(glm::vec2 at) { frame({.position = at, .secondaryPresses = {at}}); }
   void click(glm::vec2 at) {
@@ -73,6 +75,7 @@ class ContextMenuTest : public ::testing::Test {
   flecs::entity root = world.entity().set<Transform2D>({});
   flecs::entity row, other;
   std::vector<int> chosen_;
+  float seconds = 1.0F;
 };
 
 TEST_F(ContextMenuTest, ARightClickOpensItThereWithDisabledItemsDim) {
@@ -244,7 +247,17 @@ class SubmenuTest : public ContextMenuTest {
   void hover(glm::vec2 at) {
     frame({.position = at});  // Hovered is set at the end of this frame
     frame({.position = at});  // the menu follows it in this one
+    rest(at);
+  }
+  // Waits past the submenu delay without moving.
+  void rest(glm::vec2 at) {
+    seconds += 0.3F;
+    frame({.position = at});  // the delay is over: submenus switch
     frame({.position = at});  // the new popup is laid out and placed
+  }
+  glm::vec2 topRight(flecs::entity popup) {
+    return glm::vec2{popup.get<engine::WorldTransform2D>().matrix *
+                     glm::vec3{popup.get<engine::LayoutRect>().size.x, 0.0F, 1.0F}};
   }
   std::vector<std::vector<int>> paths_;
 };
@@ -340,4 +353,82 @@ TEST_F(SubmenuTest, ASubmenuOpensToTheLeftWithoutRoomOnTheRight) {
   ASSERT_TRUE(share.is_valid());
   const float topLeft = top.get<engine::WorldTransform2D>().matrix[2].x;
   EXPECT_NEAR(share.get<Transform2D>().position.x + share.get<engine::LayoutRect>().size.x, topLeft + 2.0F, 0.01F);
+}
+
+TEST_F(SubmenuTest, ASubmenuOpensOnlyAfterThePointerRestedOnItsRow) {
+  rightClick({210, 205});
+  frame();
+  const glm::vec2 at = centerOf(rowIn(popupAt(0), 2));
+  frame({.position = at});
+  frame({.position = at});
+  EXPECT_EQ(row.get<ContextMenu>().highlighted, 2);  // the highlight moves at once
+  EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
+  EXPECT_NEAR(engine::takeFrameDemand(world), 0.25F, 0.001F);  // a frame at the deadline
+  seconds += 0.2F;
+  frame({.position = at});
+  EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
+  seconds += 0.1F;
+  frame({.position = at});
+  ASSERT_EQ(row.get<ContextMenu>().submenus.size(), 1U);
+  EXPECT_EQ(row.get<ContextMenu>().submenus[0].item, 2);
+}
+
+TEST_F(SubmenuTest, AClickOnASubmenuRowOpensItAtOnce) {
+  rightClick({210, 205});
+  frame();
+  click(centerOf(rowIn(popupAt(0), 2)));
+  ASSERT_EQ(row.get<ContextMenu>().submenus.size(), 1U);
+  EXPECT_EQ(row.get<ContextMenu>().submenus[0].highlighted, 0);
+}
+
+TEST_F(SubmenuTest, CrossingARowOnTheWayIntoTheSubmenuKeepsItOpen) {
+  rightClick({210, 205});
+  frame();
+  const flecs::entity top = popupAt(0);
+  hover(centerOf(rowIn(top, 2)));
+  const flecs::entity share = popupAt(1);
+  ASSERT_TRUE(share.is_valid());
+  // Diagonally down over Delete, towards the submenu's left edge.
+  const glm::vec2 overDelete{topRight(top).x - 4.0F, centerOf(rowIn(top, 3)).y};
+  frame({.position = overDelete});
+  frame({.position = overDelete});
+  EXPECT_EQ(row.get<ContextMenu>().highlighted, 2);  // Share stays highlighted
+  // On into the submenu, well within the delay: nothing switches.
+  const glm::vec2 mail = centerOf(rowIn(share, 0));
+  frame({.position = mail});
+  frame({.position = mail});
+  rest(mail);
+  ASSERT_EQ(row.get<ContextMenu>().submenus.size(), 1U);
+  EXPECT_TRUE(share.is_alive());
+  EXPECT_EQ(row.get<ContextMenu>().highlighted, 2);
+  EXPECT_EQ(row.get<ContextMenu>().submenus[0].highlighted, 0);
+}
+
+TEST_F(SubmenuTest, RestingOnACrossedRowSwitchesAfterTheDelay) {
+  rightClick({210, 205});
+  frame();
+  const flecs::entity top = popupAt(0);
+  hover(centerOf(rowIn(top, 2)));
+  const glm::vec2 overDelete{topRight(top).x - 4.0F, centerOf(rowIn(top, 3)).y};
+  frame({.position = overDelete});
+  frame({.position = overDelete});
+  ASSERT_EQ(row.get<ContextMenu>().submenus.size(), 1U);
+  rest(overDelete);
+  EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
+  EXPECT_EQ(row.get<ContextMenu>().highlighted, 3);
+}
+
+TEST_F(SubmenuTest, MovingAwayFromTheSubmenuHighlightsAtOnce) {
+  rightClick({210, 205});
+  frame();
+  const flecs::entity top = popupAt(0);
+  hover(centerOf(rowIn(top, 2)));
+  // Down and to the left: away from the submenu.
+  const glm::vec2 delete_{centerOf(rowIn(top, 3)).x - 30.0F, centerOf(rowIn(top, 3)).y};
+  frame({.position = delete_});
+  frame({.position = delete_});
+  EXPECT_EQ(row.get<ContextMenu>().highlighted, 3);
+  EXPECT_EQ(row.get<ContextMenu>().submenus.size(), 1U);  // closes after the delay
+  rest(delete_);
+  EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
 }
