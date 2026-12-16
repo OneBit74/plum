@@ -45,6 +45,14 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<ColorPicker>().add(flecs::With, world.component<Transform2D>());
   world.component<ColorChanged>();
   world.component<ColorPickerReady>();
+  world.component<Tabs>().add(flecs::With, world.component<Transform2D>());
+  world.component<TabBar>();
+  world.component<Tab>();
+  world.component<TabsReady>();
+  world.component<NumberField>().add(flecs::With, world.component<Transform2D>());
+  world.component<NumberFieldReady>();
+  world.component<ProgressBar>().add(flecs::With, world.component<Transform2D>());
+  world.component<ProgressBarReady>();
   world.component<ContextMenu>();
   world.component<MenuChosen>();
   world.component<ContextMenuPopup>();
@@ -144,6 +152,9 @@ void updateWidgets(flecs::world& world, const IRenderer& renderer) {
   forEachWidget<Checkbox, CheckboxReady>(world, setUpCheckbox, updateCheckbox);
   forEachWidget<ToggleSwitch, ToggleReady>(world, setUpToggle, updateToggle);
   forEachWidget<RadioGroup, RadioReady>(world, setUpRadioGroup, updateRadioGroup);
+  forEachWidget<Tabs, TabsReady>(world, setUpTabs, updateTabs);
+  forEachWidget<NumberField, NumberFieldReady>(world, setUpNumberField, updateNumberField);
+  forEachWidget<ProgressBar, ProgressBarReady>(world, setUpProgressBar, updateProgressBar);
   forEachWidget<ContextMenu, ContextMenuReady>(world, setUpContextMenu,
                                                [&](flecs::entity e) { updateContextMenu(e, renderer); });
   updateTooltips(world, renderer);

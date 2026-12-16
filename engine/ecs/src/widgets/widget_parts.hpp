@@ -121,6 +121,17 @@ void updateDropdown(flecs::entity dropdown, const IRenderer& renderer);
 void setUpColorPicker(flecs::entity picker);
 void updateColorPicker(flecs::entity picker);
 
+// tabs.cpp, number_field.cpp, progress_bar.cpp
+struct TabsReady {};
+struct NumberFieldReady {};
+struct ProgressBarReady {};
+void setUpTabs(flecs::entity tabs);
+void updateTabs(flecs::entity tabs);
+void setUpNumberField(flecs::entity number);
+void updateNumberField(flecs::entity number);
+void setUpProgressBar(flecs::entity bar);
+void updateProgressBar(flecs::entity bar);
+
 // context_menu.cpp
 struct ContextMenuReady {};
 void setUpContextMenu(flecs::entity menu);

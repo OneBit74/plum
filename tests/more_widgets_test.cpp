@@ -1,0 +1,253 @@
+// Tabs, number field and progress bar.
+#include <gtest/gtest.h>
+
+#include <vector>
+
+#include "engine/ecs/animation.hpp"
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/text_field.hpp"
+#include "engine/ecs/ui.hpp"
+#include "engine/ecs/widgets.hpp"
+#include "mocks.hpp"
+
+namespace {
+
+using engine::InputEvent;
+using engine::Key;
+using engine::KeyAction;
+using engine::KeyEvent;
+using engine::LayoutContainer;
+using engine::LayoutItem;
+using engine::LayoutRect;
+using engine::SizeRule;
+using engine::Transform2D;
+using ::testing::NiceMock;
+using ::testing::Return;
+
+class MoreWidgetsTest : public ::testing::Test {
+ protected:
+  void SetUp() override { ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600})); }
+
+  void frame(engine::PointerState p = {}, std::vector<InputEvent> events = {}, float seconds = 0.0F) {
+    p.inside = true;
+    ui.update(root, {.pointer = p, .events = events, .seconds = seconds}, renderer);
+  }
+  void click(glm::vec2 at) {
+    frame({.position = at, .primaryDown = true});
+    frame({.position = at});
+  }
+  void press(Key key) { frame({}, {KeyEvent{.key = key, .action = KeyAction::Press}}); }
+  void type(const std::u32string& text) {
+    std::vector<InputEvent> events;
+    for (const char32_t c : text) {
+      events.emplace_back(engine::TextEvent{c});
+    }
+    frame({}, events);
+  }
+  static glm::vec2 center(flecs::entity e) {
+    return glm::vec2{e.get<engine::WorldTransform2D>().matrix * glm::vec3{e.get<LayoutRect>().size * 0.5F, 1.0F}};
+  }
+  flecs::entity window() {
+    return world.entity().child_of(root)
+        .set<Transform2D>({.position = {50, 50}})
+        .set<LayoutContainer>({.direction = LayoutDirection::Column, .align = engine::LayoutAlign::Stretch})
+        .set<LayoutItem>({SizeRule::fixed(300), SizeRule::fit()});
+  }
+
+  using LayoutDirection = engine::LayoutDirection;
+  flecs::world world;
+  engine::UiSystem ui{world};
+  NiceMock<engine::testing_support::MockRenderer> renderer;
+  flecs::entity root = world.entity().set<Transform2D>({});
+};
+
+// --- Tabs ---
+
+class TabsTest : public MoreWidgetsTest {
+ protected:
+  void SetUp() override {
+    MoreWidgetsTest::SetUp();
+    tabs = world.entity().child_of(window()).set<engine::Tabs>({.labels = {"General", "Audio", "Video"}});
+    for (int i = 0; i < 3; ++i) {
+      pages.push_back(world.entity().child_of(tabs).set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(40 + (10 * i))}));
+    }
+    tabs.observe<engine::SelectionChanged>([this](engine::SelectionChanged& c) { changes.push_back(c.index); });
+    frame();
+    frame();
+  }
+  flecs::entity tab(int index) {
+    flecs::entity found;
+    tabs.children([&](flecs::entity bar) {
+      if (bar.has<engine::TabBar>()) {
+        bar.children([&](flecs::entity t) {
+          if (t.has<engine::Tab>() && t.get<engine::Tab>().index == index) {
+            found = t;
+          }
+        });
+      }
+    });
+    return found;
+  }
+
+  flecs::entity tabs;
+  std::vector<flecs::entity> pages;
+  std::vector<int> changes;
+};
+
+TEST_F(TabsTest, TheBarComesFirstAndOnlyTheSelectedPageShows) {
+  flecs::entity first;
+  tabs.children([&](flecs::entity c) {
+    if (!first.is_valid() && c.has<Transform2D>()) {
+      first = c;
+    }
+  });
+  EXPECT_TRUE(first.has<engine::TabBar>());
+  EXPECT_FALSE(pages[0].has<engine::Hidden>());
+  EXPECT_TRUE(pages[1].has<engine::Hidden>());
+  EXPECT_TRUE(pages[2].has<engine::Hidden>());
+  ASSERT_TRUE(tab(2).is_valid());
+  // The page sits below the bar.
+  EXPECT_GT(pages[0].get<Transform2D>().position.y, 0.0F);
+}
+
+TEST_F(TabsTest, AClickSelectsATabAndItsPageShowsInTheNextLayout) {
+  click(center(tab(2)));
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 2);
+  EXPECT_EQ(changes, std::vector<int>{2});
+  EXPECT_TRUE(pages[0].has<engine::Hidden>());
+  EXPECT_FALSE(pages[2].has<engine::Hidden>());
+  frame();
+  EXPECT_EQ(pages[2].get<LayoutRect>().size.y, 60.0F);
+}
+
+TEST_F(TabsTest, ArrowKeysSelectAndMoveFocusAlongTheBar) {
+  ui.focus().focus(tab(0));
+  press(Key::Right);
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 1);
+  frame();
+  EXPECT_EQ(ui.focus().focused(), tab(1));
+  press(Key::End);
+  frame();
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 2);
+  EXPECT_EQ(ui.focus().focused(), tab(2));
+  press(Key::Right);  // stays at the end
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 2);
+  EXPECT_EQ(changes, (std::vector<int>{1, 2}));
+}
+
+TEST_F(TabsTest, SelectionAndLabelsFollowChangesFromCode) {
+  tabs.ensure<engine::Tabs>().selected = 1;
+  frame();
+  EXPECT_FALSE(pages[1].has<engine::Hidden>());
+  EXPECT_TRUE(pages[0].has<engine::Hidden>());
+  tabs.ensure<engine::Tabs>().labels.push_back("Network");
+  frame();
+  EXPECT_TRUE(tab(3).is_valid());
+}
+
+// --- Number field ---
+
+class NumberFieldTest : public MoreWidgetsTest {
+ protected:
+  void SetUp() override {
+    MoreWidgetsTest::SetUp();
+    number = world.entity().child_of(window()).set<engine::NumberField>({.value = 5, .min = 0, .max = 10, .step = 2});
+    number.observe<engine::ValueChanged>([this](engine::ValueChanged& v) { values.push_back(v.value); });
+    frame();
+    frame();
+  }
+  const engine::NumberField& state() { return number.get<engine::NumberField>(); }
+  std::string text() { return state().field.get<engine::TextField>().text(); }
+
+  flecs::entity number;
+  std::vector<float> values;
+};
+
+TEST_F(NumberFieldTest, StartsSnappedAndShowsItsValue) {
+  EXPECT_EQ(state().value, 6.0F);  // 5 snapped to steps of 2 from 0 (round half away from zero)
+  EXPECT_EQ(text(), "6");
+}
+
+TEST_F(NumberFieldTest, ButtonsAndKeysStepWithinTheLimits) {
+  click(center(state().plus));
+  EXPECT_EQ(state().value, 8.0F);
+  click(center(state().plus));
+  click(center(state().plus));  // clamped at 10
+  EXPECT_EQ(state().value, 10.0F);
+  EXPECT_EQ(text(), "10");
+  ui.focus().focus(state().field);
+  press(Key::Down);
+  EXPECT_EQ(state().value, 8.0F);
+  for (int i = 0; i < 6; ++i) {
+    press(Key::Down);  // clamped at 0
+  }
+  EXPECT_EQ(state().value, 0.0F);
+  EXPECT_EQ(values, (std::vector<float>{8, 10, 8, 6, 4, 2, 0}));
+}
+
+TEST_F(NumberFieldTest, TypedTextAppliesOnEnterAndInvalidTextGoesBack) {
+  click(center(state().field));
+  ASSERT_EQ(ui.focus().focused(), state().field);
+  press(Key::End);
+  press(Key::Backspace);
+  type(U"3");
+  press(Key::Enter);
+  EXPECT_EQ(state().value, 4.0F);  // 3 snaps to 4
+  EXPECT_EQ(text(), "4");
+  press(Key::Backspace);
+  type(U"-");
+  press(Key::Enter);  // "-" is not a number
+  EXPECT_EQ(state().value, 4.0F);
+  EXPECT_EQ(text(), "4");
+}
+
+TEST_F(NumberFieldTest, DecimalsAndChangesFromCode) {
+  const flecs::entity other = world.entity().child_of(window()).set<engine::NumberField>(
+      {.value = 0.25F, .step = 0.05F, .decimals = 2});
+  frame();
+  frame();
+  const engine::NumberField& n = other.get<engine::NumberField>();
+  EXPECT_EQ(n.field.get<engine::TextField>().text(), "0.25");
+  other.ensure<engine::NumberField>().value = 1.5F;
+  frame();
+  EXPECT_EQ(n.field.get<engine::TextField>().text(), "1.50");
+}
+
+// --- Progress bar ---
+
+TEST_F(MoreWidgetsTest, AProgressBarFillsToItsValue) {
+  const flecs::entity bar = world.entity().child_of(window()).set<engine::ProgressBar>({.value = 0.25F});
+  frame();
+  frame();
+  EXPECT_EQ(bar.get<LayoutRect>().size, glm::vec2(300, 6));  // grows across, 6 high
+  const engine::ProgressBar& p = bar.get<engine::ProgressBar>();
+  EXPECT_EQ(p.fill.get<engine::BoxVisual>().size, glm::vec2(75, 6));
+  bar.ensure<engine::ProgressBar>().value = 2.0F;  // clamped
+  frame();
+  EXPECT_EQ(p.fill.get<engine::BoxVisual>().size.x, 300.0F);
+  bar.ensure<engine::ProgressBar>().value = 0.0F;
+  frame();
+  EXPECT_TRUE(p.fill.has<engine::Hidden>());
+}
+
+TEST_F(MoreWidgetsTest, AnIndeterminateBarSweepsInsideItsTrack) {
+  const flecs::entity bar = world.entity().child_of(window()).set<engine::ProgressBar>({.indeterminate = true});
+  frame({}, {}, 0.0F);
+  std::vector<float> starts;
+  for (float t = 0.1F; t < 1.4F; t += 0.2F) {
+    frame({}, {}, t);
+    const flecs::entity fill = bar.get<engine::ProgressBar>().fill;
+    if (fill.has<engine::Hidden>()) {
+      continue;
+    }
+    const float x = fill.get<Transform2D>().position.x;
+    const float w = fill.get<engine::BoxVisual>().size.x;
+    EXPECT_GE(x, 0.0F);
+    EXPECT_LE(x + w, 300.0F + 1e-3F);
+    starts.push_back(x);
+  }
+  ASSERT_GE(starts.size(), 3U);
+  EXPECT_LT(starts.front(), starts.back());  // it moves to the right
+}
+
+}  // namespace

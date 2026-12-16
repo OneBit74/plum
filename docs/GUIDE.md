@@ -1287,6 +1287,80 @@ world.entity().child_of(window).set<engine::RadioGroup>(
 <img src="images/choices.png" width="311" alt="Checkboxes, toggle switches and a radio group">
 <!-- /guide-example -->
 
+#### `Tabs`
+
+**data** · `ecs/widgets.hpp`
+
+Tabs over pages. The entity becomes a column (unless it has a `LayoutContainer`) whose
+first child is a bar (`TabBar`) with one tab (`Tab{index}`) per label. Its other children
+(with a `Transform2D`, not `Floating`) are the pages, in order; only the selected one is
+shown. A page is anything laid out: a label, or a container holding the page's content (a
+bare `world.entity().child_of(tabs)` has no `Transform2D` and is not a page). A click selects a tab; Left/Right/Home/End on a focused tab select and focus
+another. Changes emit `SelectionChanged`.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `labels` | `std::vector<std::string>` | `{}` | One tab each; changes rebuild the bar. |
+| `selected` | `int` | `0` | The shown page; set it to change it from code. |
+| `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
+
+#### `NumberField`
+
+**data** · `ecs/widgets.hpp`
+
+A number entry: a right-aligned text field between a minus and a plus button. The field
+takes digits (plus a sign and a decimal separator when `decimals` > 0); typed text applies on
+Enter or when the field loses focus, and text that is not a number goes back to the value.
+Up/Down in the field and the buttons step. Values are clamped to `[min, max]` and snapped to
+steps from `min` (or 0). Changes emit `ValueChanged`; the field follows `value` set from
+code unless it is being edited.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `value` | `float` | `0` | The number. |
+| `min`, `max` | `float` | -inf, inf | Limits. |
+| `step` | `float` | `1` | Step of the buttons and keys, and the grid values snap to (0: no snapping). |
+| `decimals` | `int` | `0` | Digits after the separator, shown and kept. |
+| `width` | `float` | `72` | Width of the text field. |
+| `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
+| `field`, `minus`, `plus` | `flecs::entity` | | The parts (maintained by the widget). |
+
+#### `ProgressBar`
+
+**data** · `ecs/widgets.hpp`
+
+A track (theme `Field`, round ends) filled from the left to `value` in the theme's
+`Accent`. `indeterminate` sweeps a segment across instead (time from the animation clock).
+Without a `LayoutItem` it grows across its container and is `height` high.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `value` | `float` | `0` | Progress, 0 to 1 (clamped). |
+| `indeterminate` | `bool` | `false` | Unknown progress: a sweeping segment. |
+| `height` | `float` | `6` | Height when it has no `LayoutItem`. |
+
+<!-- guide-example: tabs-number-progress -->
+```cpp
+const flecs::entity window =
+    engine::makeWindow(root, {.width = engine::SizeRule::fixed(300), .title = "Export"});
+const flecs::entity tabs =
+    world.entity().child_of(window).set<engine::Tabs>({.labels = {"Image", "Video", "Audio"}});
+// The pages: the Tabs entity's other children, one shown at a time.
+const flecs::entity image = world.entity().child_of(tabs).set<engine::LayoutContainer>(
+    {.direction = engine::LayoutDirection::Column, .gap = 8, .align = engine::LayoutAlign::Stretch});
+engine::makeLabel(tabs, "Video settings");  // page 2
+engine::makeLabel(tabs, "Audio settings");  // page 3
+const flecs::entity quality = world.entity().child_of(image).set<engine::LayoutContainer>(
+    {.direction = engine::LayoutDirection::Row, .gap = 10, .align = engine::LayoutAlign::Center});
+engine::makeLabel(quality, "Quality").set<engine::LayoutItem>({engine::SizeRule::grow()});
+world.entity().child_of(quality).set<engine::NumberField>({.value = 85, .min = 1, .max = 100});
+engine::makeLabel(image, "Exporting 3 of 8", 0.0F, engine::ThemeColor::TextDim);
+world.entity().child_of(image).set<engine::ProgressBar>({.value = 0.4F});
+```
+
+<img src="images/tabs-number-progress.png" width="364" alt="Tabs, a number field and a progress bar">
+<!-- /guide-example -->
+
 #### `ReorderableChildren`
 
 **data** · `ecs/widgets.hpp`

@@ -73,6 +73,28 @@ flecs::entity choices(flecs::entity root) {
   return window;
 }
 
+flecs::entity tabsNumbersProgress(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin tabs-number-progress
+  const flecs::entity window =
+      engine::makeWindow(root, {.width = engine::SizeRule::fixed(300), .title = "Export"});
+  const flecs::entity tabs =
+      world.entity().child_of(window).set<engine::Tabs>({.labels = {"Image", "Video", "Audio"}});
+  // The pages: the Tabs entity's other children, one shown at a time.
+  const flecs::entity image = world.entity().child_of(tabs).set<engine::LayoutContainer>(
+      {.direction = engine::LayoutDirection::Column, .gap = 8, .align = engine::LayoutAlign::Stretch});
+  engine::makeLabel(tabs, "Video settings");  // page 2
+  engine::makeLabel(tabs, "Audio settings");  // page 3
+  const flecs::entity quality = world.entity().child_of(image).set<engine::LayoutContainer>(
+      {.direction = engine::LayoutDirection::Row, .gap = 10, .align = engine::LayoutAlign::Center});
+  engine::makeLabel(quality, "Quality").set<engine::LayoutItem>({engine::SizeRule::grow()});
+  world.entity().child_of(quality).set<engine::NumberField>({.value = 85, .min = 1, .max = 100});
+  engine::makeLabel(image, "Exporting 3 of 8", 0.0F, engine::ThemeColor::TextDim);
+  world.entity().child_of(image).set<engine::ProgressBar>({.value = 0.4F});
+  // guide:end
+  return window;
+}
+
 flecs::entity sliderAndDropdown(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin slider-dropdown
@@ -431,6 +453,7 @@ const std::vector<Example>& examples() {
       {.name = "buttons", .title = "Buttons in a window", .build = buttons},
       {.name = "form", .title = "A form with text fields, a checkbox and a button", .build = form},
       {.name = "choices", .title = "Checkboxes, toggle switches and a radio group", .build = choices},
+      {.name = "tabs-number-progress", .title = "Tabs, a number field and a progress bar", .build = tabsNumbersProgress},
       {.name = "slider-dropdown", .title = "A slider and an open dropdown", .build = sliderAndDropdown},
       {.name = "color-picker", .title = "The color picker", .build = colorPicker},
       {.name = "shapes", .title = "Rounded, outlined, gradient, pill and shadowed boxes", .build = shapes},

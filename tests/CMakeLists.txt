@@ -28,6 +28,7 @@ add_executable(engine_tests
   text_field_test.cpp
   text_layout_test.cpp
   modal_test.cpp
+  more_widgets_test.cpp
   context_menu_test.cpp
   tooltip_test.cpp
   ui_test.cpp)

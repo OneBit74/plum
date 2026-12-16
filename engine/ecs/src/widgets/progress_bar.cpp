@@ -1,0 +1,72 @@
+// ProgressBar: a filled track, or a sweeping segment when indeterminate.
+#include "widget_parts.hpp"
+
+#include <algorithm>
+#include <cmath>
+
+#include "engine/ecs/animation.hpp"
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/layout.hpp"
+
+namespace engine {
+
+using namespace detail;
+
+namespace {
+
+constexpr float kSegment = 0.3F;  // indeterminate segment, as a fraction of the track
+constexpr float kSweepSeconds = 1.4F;
+
+float clockSeconds(const flecs::world& world) {
+  const AnimationClock* clock = world.try_get<AnimationClock>();
+  return clock != nullptr ? clock->last.seconds : 0.0F;
+}
+
+}  // namespace
+
+namespace detail {
+
+void setUpProgressBar(flecs::entity bar) {
+  bar.add<ProgressBarReady>();
+  const ProgressBar p = bar.get<ProgressBar>();
+  if (!bar.has<LayoutItem>()) {
+    bar.set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(p.height)});
+  }
+  if (!bar.has<BoxVisual>()) {
+    bar.set<BoxVisual>({});
+  }
+  bar.set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Round});
+  const flecs::entity fill = bar.world().entity()
+                                 .child_of(bar)
+                                 .set<Transform2D>({})
+                                 .set<BoxVisual>({.pivot = {0.0F, 0.0F}})
+                                 .set<Themed>({.box = ThemeColor::Accent, .radius = ThemeRadius::Round})
+                                 .add<Floating>();
+  bar.ensure<ProgressBar>().fill = fill;
+  bar.modified<ProgressBar>();
+}
+
+void updateProgressBar(flecs::entity bar) {
+  const ProgressBar& p = bar.get<ProgressBar>();
+  const LayoutRect* rect = bar.try_get<LayoutRect>();
+  if (!alive(p.fill) || rect == nullptr) {
+    return;
+  }
+  const float width = rect->size.x;
+  float from = 0.0F;
+  float to = width * std::clamp(p.value, 0.0F, 1.0F);
+  if (p.indeterminate) {
+    // A segment entering on the left and leaving on the right, cut to the track.
+    const float phase = std::fmod(clockSeconds(bar.world()), kSweepSeconds) / kSweepSeconds;
+    const float start = ((phase * (1.0F + kSegment)) - kSegment) * width;
+    from = std::max(start, 0.0F);
+    to = std::min(start + (kSegment * width), width);
+  }
+  setShown(p.fill, to - from > 0.5F);
+  p.fill.ensure<Transform2D>().position = {from, 0.0F};
+  p.fill.ensure<BoxVisual>().size = {std::max(to - from, 0.0F), rect->size.y};
+}
+
+}  // namespace detail
+
+}  // namespace engine

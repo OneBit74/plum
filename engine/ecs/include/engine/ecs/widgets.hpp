@@ -182,6 +182,64 @@ struct RadioOption {
   int index{};
 };
 
+// --- Tabs ---
+
+/// Tabs over pages. The entity becomes a column (unless it has a LayoutContainer) whose
+/// first child is a bar with one tab per label; its other children (those with a
+/// Transform2D that are not Floating) are the pages, in order, and only the selected one is
+/// shown. A click on a tab selects it; Left/Right/Home/End on a focused tab select and
+/// focus another. Changes emit SelectionChanged; `selected` may also be set from code.
+struct Tabs {
+  std::vector<std::string> labels{};
+  int selected{0};
+  float size{0.0F};  // text size, pixels per em; 0: the theme's textSize
+};
+/// On the tab bar (the Tabs entity's first child); its tabs carry Tab.
+struct TabBar {
+  flecs::entity owner{};
+};
+struct Tab {
+  int index{};
+};
+
+// --- Number field ---
+
+/// A number entry: a text field that takes digits (and a sign and a decimal separator when
+/// `decimals` > 0) between a minus and a plus button. Up/Down and the buttons change the
+/// value by `step`; typed text applies on Enter or when the
+/// field loses focus (invalid text goes back to the value). Values are clamped to
+/// [min, max] and snapped to steps from `min` (or 0). Changes emit ValueChanged; `value`
+/// may be set from code (the field follows unless it is being edited).
+struct NumberField {
+  float value{0.0F};
+  float min{-std::numeric_limits<float>::infinity()};
+  float max{std::numeric_limits<float>::infinity()};
+  float step{1.0F};
+  int decimals{0};      // digits after the decimal separator shown and kept
+  float width{72.0F};   // of the text field
+  float size{0.0F};     // text size, pixels per em; 0: the theme's textSize
+
+  // Maintained by the widget.
+  flecs::entity field{};
+  flecs::entity minus{};
+  flecs::entity plus{};
+};
+
+// --- Progress bar ---
+
+/// A bar filled from the left to `value` (0..1) in the theme's Accent color, on a Field
+/// colored track with round ends. Indeterminate: a segment sweeps across instead (time from
+/// the animation clock). Without a LayoutItem it grows across its container and is
+/// `height` high.
+struct ProgressBar {
+  float value{0.0F};
+  bool indeterminate{false};
+  float height{6.0F};
+
+  // Maintained by the widget.
+  flecs::entity fill{};
+};
+
 // --- Context menu ---
 
 struct MenuItem {
