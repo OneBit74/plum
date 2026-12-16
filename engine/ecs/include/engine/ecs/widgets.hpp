@@ -171,7 +171,9 @@ struct Checkbox {
 };
 
 /// An on/off switch with a label: a pill-shaped track (theme Border off, Accent on) with a
-/// round knob, then the label. Works like Checkbox (Toggled; set `on` from code).
+/// round knob, then the label. Works like Checkbox (Toggled; set `on` from code). The knob
+/// slides to its side in 0.15 s on the animation clock (updateAnimations()); without a
+/// clock, while hidden and when it first appears, it jumps.
 struct ToggleSwitch {
   bool on{false};
   std::string label{};

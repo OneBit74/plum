@@ -308,6 +308,7 @@ asks for to keep its CPU line current):
   `requestFrame(world, inSeconds)` (`ecs/frames.hpp`) asks for one; the engine does for
   what moves on its own: `Animated` callbacks that are not paused and not inside a `Hidden`
   subtree (every frame), smooth scrolling and auto-scroll, indeterminate progress bars,
+  a sliding switch knob,
   the caret blink of a focused text field (twice a second), a tooltip's delay. Call it
   from your own code when something changes without input (a timer, a network reply);
   requests are forgotten when a frame is drawn.
@@ -1392,7 +1393,9 @@ from code shows (without an event).
 
 An on/off switch with a label: a pill-shaped track (theme `Border` off, `Accent` on) with a
 round knob that sits left (off) or right (on), then the label. Works like `Checkbox`:
-`Toggled{on}`, keyboard activation, state from code.
+`Toggled{on}`, keyboard activation, state from code. When the state changes, the knob
+slides to its side in 0.15 s (eased, on the animation clock, asking for frames while it
+moves); without an animation clock, while hidden and when it first appears it jumps.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|

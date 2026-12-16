@@ -1,9 +1,12 @@
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <string>
 #include <vector>
 
+#include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/frames.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
@@ -574,6 +577,48 @@ TEST_F(WidgetsTest, ToggleSwitchMovesItsKnob) {
   const float width = track.get<engine::LayoutRect>().size.x;
   EXPECT_EQ(knob.get<Transform2D>().position.x, width - knob.get<BoxVisual>().size.x - 2.0F);
   EXPECT_EQ(track.get<engine::Themed>().box, engine::ThemeColor::Accent);
+}
+
+TEST_F(WidgetsTest, ToggleSwitchKnobSlidesOnTheAnimationClock) {
+  engine::registerAnimationComponents(world);
+  const flecs::entity toggle = world.entity().child_of(root).set<engine::ToggleSwitch>({.label = "Wi-Fi"});
+  auto at = [&](float seconds) {
+    engine::updateAnimations(world, seconds);
+    frame();
+  };
+  at(0.0F);
+  at(0.5F);
+  flecs::entity track;
+  toggle.children([&](flecs::entity c) { track = !track.is_valid() && engine::isLayoutItem(c) ? c : track; });
+  flecs::entity knob;
+  track.children([&](flecs::entity c) { knob = c.has<BoxVisual>() ? c : knob; });
+  const float off = 2.0F;
+  const float on = track.get<engine::LayoutRect>().size.x - knob.get<BoxVisual>().size.x - 2.0F;
+  EXPECT_EQ(knob.get<Transform2D>().position.x, off);
+  (void)engine::takeFrameDemand(world);
+  toggle.ensure<engine::ToggleSwitch>().on = true;
+  at(1.0F);  // the change shows from here
+  EXPECT_EQ(knob.get<Transform2D>().position.x, off);
+  at(1.075F);  // half way in time, and by smoothstep half way in place
+  EXPECT_NEAR(knob.get<Transform2D>().position.x, (off + on) / 2.0F, 0.01F);
+  EXPECT_EQ(engine::takeFrameDemand(world), 0.0F) << "a sliding knob asks for the next frame";
+  at(1.1F);
+  const float later = knob.get<Transform2D>().position.x;
+  EXPECT_GT(later, (off + on) / 2.0F);
+  EXPECT_LT(later, on);
+  (void)engine::takeFrameDemand(world);
+  at(1.2F);
+  EXPECT_EQ(knob.get<Transform2D>().position.x, on);
+  EXPECT_TRUE(std::isinf(engine::takeFrameDemand(world))) << "at rest it asks for nothing";
+  // Back while sliding: it turns around where it is.
+  toggle.ensure<engine::ToggleSwitch>().on = false;
+  at(1.25F);
+  at(1.3F);
+  const float back = knob.get<Transform2D>().position.x;
+  EXPECT_LT(back, on);
+  EXPECT_GT(back, off);
+  at(2.0F);
+  EXPECT_EQ(knob.get<Transform2D>().position.x, off);
 }
 
 TEST_F(WidgetsTest, RadioGroupChoosesOneAndRebuildsWithItsOptions) {

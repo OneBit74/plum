@@ -6,6 +6,8 @@
 #include <cmath>
 
 #include "engine/core/profiling.hpp"
+#include "engine/ecs/animation.hpp"
+#include "engine/ecs/frames.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
@@ -30,6 +32,15 @@ struct ChoiceParts {
   flecs::entity mark;
   flecs::entity label;
 };
+
+// A switch knob's slide: `at` goes from 0 (off) to 1 (on) over kSlideSeconds of the
+// animation clock.
+struct KnobSlide {
+  float at{-1.0F};       // -1: not placed yet (the first update puts it in place)
+  float seen{0.0F};      // clock seconds of the last update
+  bool moving{false};    // sliding since an earlier frame
+};
+constexpr float kSlideSeconds = 0.15F;
 
 float choiceTextSize(flecs::entity e, float size) { return size > 0.0F ? size : themeOf(e.world()).textSize; }
 
@@ -107,7 +118,7 @@ void setUpToggle(flecs::entity e) {
                                  .set<BoxVisual>({.size = glm::vec2{height - 4.0F}, .pivot = glm::vec2{0.0F}})
                                  .set<Themed>({.box = ThemeColor::TextOnAccent, .radius = ThemeRadius::Round});
   const flecs::entity label = makeLabel(e, t.label, t.size > 0.0F ? t.size : 0.0F, ThemeColor::Text);
-  e.set<ChoiceParts>({track, knob, label}).add<ToggleReady>();
+  e.set<ChoiceParts>({track, knob, label}).set<KnobSlide>({}).add<ToggleReady>();
   observeToggle(e, &ToggleSwitch::on);
 }
 
@@ -115,9 +126,33 @@ void updateToggle(flecs::entity e) {
   const ToggleSwitch& t = e.get<ToggleSwitch>();
   const ChoiceParts& parts = e.get<ChoiceParts>();
   setRoles(parts.indicator, t.on ? ThemeColor::Accent : ThemeColor::Border, std::nullopt);
+  // The knob slides to its side (eased) on the animation clock; without one (or hidden, or
+  // the first time) it jumps.
+  KnobSlide& slide = e.ensure<KnobSlide>();
+  const AnimationClock* clock = e.world().try_get<AnimationClock>();
+  const float now = clock != nullptr && clock->started ? clock->last.seconds : 0.0F;
+  const float target = t.on ? 1.0F : 0.0F;
+  if (slide.at < 0.0F || clock == nullptr || !clock->started || hiddenInTree(e)) {
+    slide.at = target;
+    slide.moving = false;
+  } else if (slide.at != target) {
+    if (slide.moving) {
+      const float step = std::max(now - slide.seen, 0.0F) / kSlideSeconds;
+      slide.at = slide.at < target ? std::min(slide.at + step, target) : std::max(slide.at - step, target);
+    }
+    // Starting from rest, the slide counts from this frame (the previous one may have been
+    // long ago with on-demand frames).
+    slide.moving = slide.at != target;
+    if (slide.moving) {
+      requestFrame(e.world());  // still sliding
+    }
+  }
+  slide.seen = now;
+  const float eased = slide.at * slide.at * (3.0F - (2.0F * slide.at));  // smoothstep
   const LayoutItem& track = layoutItemOf(parts.indicator);
   const float knob = parts.mark.get<BoxVisual>().size.x;
-  parts.mark.ensure<Transform2D>().position = {t.on ? track.width.value - knob - 2.0F : 2.0F, 2.0F};
+  const float travel = track.width.value - knob - 4.0F;
+  parts.mark.ensure<Transform2D>().position = {2.0F + (eased * travel), 2.0F};
   setLabel(parts.label, t.label);
 }
 }  // namespace detail
