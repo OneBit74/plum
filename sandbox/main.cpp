@@ -1,4 +1,5 @@
 #include <algorithm>
+#include <atomic>
 #include <cstdarg>
 #include <chrono>
 #include <cmath>
@@ -9,9 +10,14 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <string_view>
 #include <vector>
+
+#if !defined(__EMSCRIPTEN__)
+#include <sys/resource.h>
+#endif
 
 #include <flecs.h>
 #include <fruit/fruit.h>
@@ -96,6 +102,15 @@ flecs::entity place(flecs::entity parent, glm::vec2 position, float z = 0.0F, st
       .set<DrawOrder>({.layer = layer, .z = z});
 }
 
+// Sandbox-only tag: decorative motion that the Settings window's "Demo motion" switch
+// pauses (paused Animated components ask for no frames, so the UI can go idle).
+struct DemoMotion {};
+
+// The renderer statistics line and the CPU / frame rate line (in the Settings window),
+// updated by the frame loop (see main).
+flecs::entity statsLine;
+flecs::entity cpuLine;
+
 // Turns the entity at `speed` radians per second.
 Animated spin(float speed) {
   return {[speed](flecs::entity e, const AnimationTime& time) {
@@ -114,7 +129,7 @@ void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images,
     place(group, {x + (size * 0.5F), 60.0F}).set<ImageVisual>({.image = icon, .size = glm::vec2{size}});
     x += size + 16.0F;
   }
-  place(group, {x + 48.0F, 60.0F}).set<ImageVisual>({.image = icon, .size = glm::vec2{96.0F}}).set(spin(1.0F));
+  place(group, {x + 48.0F, 60.0F}).set<ImageVisual>({.image = icon, .size = glm::vec2{96.0F}}).set(spin(1.0F)).add<DemoMotion>();
   place(group, {x + 160.0F, 60.0F})
       .set<ImageVisual>({.image = icon, .size = glm::vec2{96.0F}, .tint = {1.0F, 0.85F, 0.3F, 0.8F}});
 
@@ -126,7 +141,7 @@ void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images,
   // On layer 1, so it draws on top of everything above.
   place(group, {640.0F, 360.0F}, 0.0F, 1)
       .set<BoxVisual>({.size = {180.0F, 180.0F}, .color = {1.0F, 1.0F, 1.0F, 0.35F}})
-      .set(spin(1.0F));
+      .set(spin(1.0F)).add<DemoMotion>();
 
   // z = 2.5 puts the heading between the green (2) and blue (3) boxes.
   place(group, {220.0F, 190.0F}, 2.5F).set<TextVisual>({.text = "Slug text on bgfx", .size = 56.0F});
@@ -166,7 +181,8 @@ void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images,
   // angles to compare how edges look at different rotations.
   place(group, {780.0F, 650.0F}, 10.0F)
       .set<TextVisual>({.text = "spinning", .size = 28.0F, .color = {1.0F, 0.85F, 0.4F, 1.0F}})
-      .set(spin(0.5F));
+      .set(spin(0.5F))
+      .add<DemoMotion>();
   for (int i = 0; i < 5; ++i) {
     place(group, {60.0F, 360.0F}, 10.0F, 0, -0.6F + (0.3F * static_cast<float>(i)))
         .set<TextVisual>({.text = "rotated 20 px", .size = 20.0F, .color = {0.92F, 0.92F, 0.95F, 1.0F}});
@@ -182,6 +198,7 @@ void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images,
     const float row = static_cast<float>(i / 16);
     place(group, {660.0F + (column * 24.0F), 40.0F + (row * 24.0F)}, 20.0F)
         .set<ImageVisual>({.image = images.add(makeDot(i, 20)), .size = glm::vec2{18.0F}})
+        .add<DemoMotion>()
         .set<Animated>({[&images, i, column, row](flecs::entity e, const AnimationTime& time) {
           ImageVisual& dot = e.ensure<ImageVisual>();
           const auto step = static_cast<int>(time.frame / 8);
@@ -191,16 +208,12 @@ void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images,
           dot.size = glm::vec2{18.0F * (1.0F + (0.25F * std::sin(time.seconds * 2.0F + column * 0.4F + row)))};
         }});
   }
-  // The last frame's renderer statistics. Tabular digits ("tnum"): changing numbers keep
-  // their width, so the line does not jitter.
-  place(group, {660.0F, 150.0F}, 20.0F)
-      .set<TextVisual>({.size = 15.0F, .color = {0.85F, 0.85F, 0.9F, 1.0F}, .features = "tnum"})
-      .set<Animated>({[&renderer](flecs::entity e, const AnimationTime&) {
-        const RenderStats stats = renderer.stats();
-        e.ensure<TextVisual>().text = "last frame: " + std::to_string(stats.drawCalls) + " draw calls, " +
-                                      std::to_string(stats.quads) + " quads, " +
-                                      std::to_string(stats.imagePages) + " atlas page(s)";
-      }});
+  // The last frame's renderer statistics, the CPU use and frames per second (filled in by
+  // the frame loop). Tabular digits ("tnum"): changing numbers keep their width, so the
+  // line does not jitter.
+  statsLine = place(group, {660.0F, 150.0F}, 20.0F)
+                  .set<TextVisual>({.size = 15.0F, .color = {0.85F, 0.85F, 0.9F, 1.0F}, .features = "tnum"});
+  (void)renderer;
 }
 
 // Sandbox-only component: counts the clicks a badge or button shows in its label (its
@@ -260,6 +273,7 @@ flecs::entity buildCard(flecs::world& world, flecs::entity root) {
                                  // A window: drawn and hit as one unit, raised when pressed.
                                  .set<StackingContext>({})
                                  // Sway and pulse; the position belongs to the drag.
+                                 .add<DemoMotion>()
                                  .set<Animated>({[](flecs::entity e, const AnimationTime& time) {
                                    Transform2D& transform = e.ensure<Transform2D>();
                                    transform.rotation = 0.12F * std::sin(time.seconds);
@@ -579,6 +593,17 @@ flecs::entity buildSettings(flecs::entity root) {
   sound.observe<Toggled>([](Toggled& t) { report("sound %s", t.on ? "on" : "off"); });
   const flecs::entity vsync = child(window).set<ToggleSwitch>({.label = "Vsync"}).set<Anchor>({"VsyncToggle"});
   vsync.observe<Toggled>([](Toggled& t) { report("vsync %s", t.on ? "on" : "off"); });
+  // Pauses the decorative motion: with nothing moving, on-demand frames stop and the
+  // stats line shows the idle CPU use.
+  child(window).set<ToggleSwitch>({.on = true, .label = "Demo motion"}).set<Anchor>({"DemoMotion"}).set<Tooltip>(
+      {.text = "Off: nothing moves by itself, so frames are drawn only on input"})
+      .observe<Toggled>([](flecs::entity self, Toggled& t) {
+        self.world().query_builder<Animated>().with<DemoMotion>().build().each(
+            [on = t.on](Animated& animated) { animated.paused = !on; });
+        report("demo motion %s", t.on ? "on" : "off");
+      });
+  cpuLine = makeLabel(window, "CPU", 13.0F, ThemeColor::TextDim);
+  cpuLine.ensure<TextVisual>().features = "tnum";
   const flecs::entity detail =
       child(window).set<RadioGroup>({.options = {"Low", "Mid", "High"}, .selected = 1, .direction = LayoutDirection::Row});
   detail.observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
@@ -605,7 +630,7 @@ flecs::entity captioned(flecs::entity parent, const char* caption) {
 // indeterminate progress bar, a dropdown with groups and a disabled option, a multi-select.
 // Changes are reported, for tools/web-interaction-test.mjs.
 flecs::entity buildWidgets(flecs::entity root) {
-  const flecs::entity window = makeWindow(root, {.position = {215.0F, 290.0F}, .width = SizeRule::fixed(250.0F),
+  const flecs::entity window = makeWindow(root, {.position = {240.0F, 330.0F}, .width = SizeRule::fixed(215.0F),
                                                  .gap = 8, .layer = 3, .title = "Widgets"});
   const flecs::entity tabs =
       child(window)
@@ -707,6 +732,43 @@ bool debugAtlasEnabled() {
 
 }  // namespace
 
+// The process's CPU use (user + system time, as a share of one core) and the frames
+// drawn per second, measured each second by a thread of its own (it keeps measuring while
+// the main loop sleeps). Shown in the stats line; SANDBOX_REPORT_CPU=1 also prints them.
+std::atomic<std::uint64_t> framesDrawn{0};
+std::atomic<float> cpuPercent{0.0F};
+std::atomic<float> framesPerSecond{0.0F};
+
+void startCpuMeasurement() {
+#if !defined(__EMSCRIPTEN__)
+  const char* value = std::getenv("SANDBOX_REPORT_CPU");
+  const bool print = value != nullptr && std::string_view{value} == "1";
+  std::thread([print] {
+    const auto cpuSeconds = [] {
+      rusage usage{};
+      getrusage(RUSAGE_SELF, &usage);
+      const auto seconds = [](timeval t) { return static_cast<double>(t.tv_sec) + (static_cast<double>(t.tv_usec) / 1e6); };
+      return seconds(usage.ru_utime) + seconds(usage.ru_stime);
+    };
+    double lastCpu = cpuSeconds();
+    std::uint64_t lastFrames = framesDrawn.load();
+    for (;;) {
+      std::this_thread::sleep_for(std::chrono::seconds(1));
+      const double cpu = cpuSeconds();
+      const std::uint64_t frames = framesDrawn.load();
+      cpuPercent = static_cast<float>((cpu - lastCpu) * 100.0);
+      framesPerSecond = static_cast<float>(frames - lastFrames);
+      if (print) {
+        report("cpu %.1f%% of a core, %.0f frames/s", static_cast<double>(cpuPercent.load()),
+               static_cast<double>(framesPerSecond.load()));
+      }
+      lastCpu = cpu;
+      lastFrames = frames;
+    }
+  }).detach();
+#endif
+}
+
 int main() {
   try {
     fruit::Injector<Application, IRenderer, IWindow, IClipboard,
@@ -754,8 +816,14 @@ int main() {
       }
     });
 
+    startCpuMeasurement();
     const auto start = std::chrono::steady_clock::now();
-    injector.get<Application*>()->run([&](IRenderer& target) {
+    // Frames only when something changes (input, motion, a blinking caret...);
+    // SANDBOX_CONTINUOUS=1 draws every display refresh instead.
+    Application* app = injector.get<Application*>();
+    const char* continuous = std::getenv("SANDBOX_CONTINUOUS");
+    app->setOnDemand(continuous == nullptr || std::string_view{continuous} != "1");
+    app->run([&](IRenderer& target) {
       const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
       const float seconds = elapsed.count();
       ++frame;
@@ -763,7 +831,32 @@ int main() {
       if (frame == 2) {  // after the first full layout (the frame counter counts from 0)
         logAnchors(world);
       }
+      // Statistics of the previous frame, the CPU use and the frame rate (web: no CPU figure).
+      const RenderStats stats = target.stats();
+      char line[160];
+      std::snprintf(line, sizeof line, "last frame: %u draw calls, %u quads", stats.drawCalls, stats.quads);
+      statsLine.ensure<TextVisual>().text = line;
+#if defined(__EMSCRIPTEN__)
+      // No CPU figure in a browser; frames per second counted here.
+      static int counted = 0;
+      static float countStart = seconds;
+      ++counted;
+      if (seconds - countStart >= 1.0F) {
+        framesPerSecond = static_cast<float>(counted) / (seconds - countStart);
+        counted = 0;
+        countStart = seconds;
+      }
+      std::snprintf(line, sizeof line, "%.0f frames/s", static_cast<double>(framesPerSecond.load()));
+#else
+      std::snprintf(line, sizeof line, "CPU %.1f %% \xC2\xB7 %.0f frames/s",
+                    static_cast<double>(cpuPercent.load()), static_cast<double>(framesPerSecond.load()));
+#endif
+      cpuLine.ensure<TextVisual>().text = line;
       ui.draw(root, target);  // focus ring included (an entity)
+      ++framesDrawn;
+      // On-demand frames: the next one when the UI needs it, and at least once a second so
+      // the stats line stays current.
+      app->requestFrameIn(std::min(static_cast<double>(UiSystem::nextFrameIn(world)), 1.0));
     });
   } catch (const std::exception& error) {
     std::fprintf(stderr, "fatal: %s\n", error.what());

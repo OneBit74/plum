@@ -7,6 +7,7 @@
 #include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
+#include "engine/ecs/frames.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
@@ -84,7 +85,11 @@ void updateTooltips(flecs::world& world, const IRenderer& renderer) {
   }
   const Tooltip tip = owner.get<Tooltip>();
   if (!alive(state.popup)) {
-    if (time - state.since < tip.delay || tip.text.empty()) {
+    if (tip.text.empty()) {
+      return;
+    }
+    if (time - state.since < tip.delay) {
+      requestFrame(world, tip.delay - (time - state.since));  // show it on time
       return;
     }
     const float size = tip.size > 0.0F ? tip.size : themeOf(world).smallTextSize;

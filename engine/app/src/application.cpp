@@ -1,5 +1,8 @@
 #include "engine/app/application.hpp"
 
+#include <algorithm>
+#include <chrono>
+
 #include "engine/core/profiling.hpp"
 
 #if defined(__EMSCRIPTEN__)
@@ -7,6 +10,14 @@
 #endif
 
 namespace engine {
+
+double Application::now() {
+  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void Application::requestFrameIn(double seconds) {
+  nextFrameAt_ = std::min(nextFrameAt_, now() + std::max(seconds, 0.0));
+}
 
 void Application::runFrame(const FrameCallback& onFrame) {
   ENGINE_ZONE_SCOPED;
@@ -16,11 +27,24 @@ void Application::runFrame(const FrameCallback& onFrame) {
     ++skippedFrames_;
     return;
   }
+  if (onDemand_) {
+    if (window_->hadInput()) {
+      settle_ = kSettleFrames;
+    }
+    if (settle_ == 0 && now() < nextFrameAt_) {
+      ++idleFrames_;  // nothing changed and nothing is due: no update, no rendering
+      return;
+    }
+    settle_ = std::max(settle_ - 1, 0);
+    nextFrameAt_ = std::numeric_limits<double>::infinity();  // the frame asks for the next one
+  }
+  lastFrameAt_ = now();
   renderer_->beginFrame(window_->framebufferSize(), window_->contentScale());
   if (onFrame) {
     onFrame(*renderer_);
   }
   renderer_->endFrame();
+  ++drawnFrames_;
   ENGINE_FRAME_MARK;
 }
 
@@ -50,6 +74,21 @@ void Application::run(const FrameCallback& onFrame) {
       window_->pollEvents();
       ++skippedFrames_;
       continue;
+    }
+    // Frame rate limit: not sooner than 1/limit after the last frame (input wakes it).
+    const double limit = window_->isFocused() ? maxFrameRate_ : maxUnfocusedFrameRate_;
+    if (limit > 0.0) {
+      const double wait = lastFrameAt_ + (1.0 / limit) - now();
+      if (wait > 0.0) {
+        window_->waitEvents(wait);
+      }
+    }
+    if (onDemand_ && settle_ == 0) {
+      // Idle: sleep until input arrives or the next requested frame is due.
+      const double wait = nextFrameAt_ - now();
+      if (wait > 0.0) {
+        window_->waitEvents(std::min(wait, kIdleWaitSeconds));
+      }
     }
     runFrame(onFrame);
   }

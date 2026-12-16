@@ -118,6 +118,15 @@ class GlfwWindow final : public IWindow, public IClipboard {
         self->pendingSecondary_.emplace_back(cursor);
       }
     });
+    // Anything else that may change what the UI shows (on-demand frames draw for it).
+    glfwSetCursorPosCallback(window_, [](GLFWwindow* window, double, double) { activity(window); });
+    glfwSetCursorEnterCallback(window_, [](GLFWwindow* window, int) { activity(window); });
+    glfwSetFramebufferSizeCallback(window_, [](GLFWwindow* window, int, int) { activity(window); });
+    glfwSetWindowFocusCallback(window_, [](GLFWwindow* window, int) { activity(window); });
+#if !defined(__EMSCRIPTEN__)  // not in Emscripten's GLFW port (the canvas is redrawn each frame there)
+    glfwSetWindowRefreshCallback(window_, [](GLFWwindow* window) { activity(window); });
+    glfwSetWindowContentScaleCallback(window_, [](GLFWwindow* window, float, float) { activity(window); });
+#endif
     glfwSetCharCallback(window_, [](GLFWwindow* window, unsigned int codepoint) {
       auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
       self->pendingEvents_.emplace_back(TextEvent{static_cast<char32_t>(codepoint)});
@@ -152,7 +161,11 @@ class GlfwWindow final : public IWindow, public IClipboard {
     press_ = std::exchange(pendingPress_, std::nullopt);
     buttons_ = std::exchange(pendingButtons_, {});
     secondary_ = std::exchange(pendingSecondary_, {});
+    hadInput_ = std::exchange(pendingActivity_, false) || !events_.empty() || wheel_ != glm::vec2{0.0F} ||
+                !buttons_.empty() || !secondary_.empty();
   }
+
+  [[nodiscard]] bool hadInput() const override { return hadInput_; }
 
   [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return events_; }
 
@@ -163,6 +176,14 @@ class GlfwWindow final : public IWindow, public IClipboard {
     const FramebufferSize size = framebufferSize();
     return glfwGetWindowAttrib(window_, GLFW_ICONIFIED) == GLFW_FALSE &&
            glfwGetWindowAttrib(window_, GLFW_VISIBLE) == GLFW_TRUE && size.width > 0 && size.height > 0;
+#endif
+  }
+
+  [[nodiscard]] bool isFocused() const override {
+#if defined(__EMSCRIPTEN__)
+    return true;
+#else
+    return glfwGetWindowAttrib(window_, GLFW_FOCUSED) == GLFW_TRUE;
 #endif
   }
 
@@ -263,6 +284,10 @@ class GlfwWindow final : public IWindow, public IClipboard {
   }
 
  private:
+  static void activity(GLFWwindow* window) {
+    static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window))->pendingActivity_ = true;
+  }
+
   GLFWwindow* window_{nullptr};
 #if defined(__EMSCRIPTEN__)
   // The canvas fills the browser window. In HiDPI mode GLFW sets the canvas's CSS size
@@ -286,6 +311,8 @@ class GlfwWindow final : public IWindow, public IClipboard {
   std::optional<glm::vec2> press_;
   std::vector<PointerButtonEvent> pendingButtons_;  // window coordinates
   std::vector<glm::vec2> pendingSecondary_;          // right-button presses, window coordinates
+  bool pendingActivity_{false};  // motion, resize, focus, refresh since the last poll
+  bool hadInput_{false};
   std::vector<glm::vec2> secondary_;
   std::vector<PointerButtonEvent> buttons_;
 };

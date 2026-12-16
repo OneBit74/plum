@@ -1,3 +1,6 @@
+#include <vector>
+#include <optional>
+#include <limits>
 #include <fruit/fruit.h>
 #include <gtest/gtest.h>
 
@@ -109,6 +112,88 @@ TEST(ApplicationTest, ABrowserFrameIsSkippedWhileThePageIsHidden) {
   engine::IRenderer* rendererPtr = &renderer;
   fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
   injector.get<engine::Application*>()->runFrame([](engine::IRenderer&) { FAIL() << "no frame callback"; });
+}
+
+}  // namespace
+
+namespace {
+
+class OnDemandTest : public ::testing::Test {
+ protected:
+  engine::Application& app() {
+    if (!injector) {
+      injector.emplace(getTestComponent, windowPtr, rendererPtr);
+    }
+    return *injector->get<engine::Application*>();
+  }
+  // One loop iteration; returns whether it drew.
+  bool iteration(bool input) {
+    ON_CALL(window, hadInput()).WillByDefault(Return(input));
+    const std::uint64_t before = app().drawnFrames();
+    app().runFrame([](engine::IRenderer&) {});
+    return app().drawnFrames() > before;
+  }
+
+  NiceMock<MockWindow> window;
+  NiceMock<MockRenderer> renderer;
+  engine::IWindow* windowPtr = &window;
+  engine::IRenderer* rendererPtr = &renderer;
+  std::optional<fruit::Injector<engine::Application>> injector;
+};
+
+TEST_F(OnDemandTest, DrawsOnInputAndSettlesThenIdles) {
+  app().setOnDemand(true);
+  // The first frames are drawn (settle), then nothing until input.
+  for (int i = 0; i < engine::Application::kSettleFrames; ++i) {
+    EXPECT_TRUE(iteration(false)) << i;
+  }
+  EXPECT_FALSE(iteration(false));
+  EXPECT_FALSE(iteration(false));
+  EXPECT_EQ(app().idleFrames(), 2U);
+  // Input: that frame and the settle frames after it.
+  EXPECT_TRUE(iteration(true));
+  for (int i = 1; i < engine::Application::kSettleFrames; ++i) {
+    EXPECT_TRUE(iteration(false)) << i;
+  }
+  EXPECT_FALSE(iteration(false));
+}
+
+TEST_F(OnDemandTest, RequestedFramesComeWhenTheyAreDue) {
+  app().setOnDemand(true);
+  for (int i = 0; i < engine::Application::kSettleFrames; ++i) {
+    (void)iteration(false);
+  }
+  app().requestFrameIn(0.0);
+  EXPECT_TRUE(iteration(false));
+  EXPECT_FALSE(iteration(false));  // a drawn frame forgets the request
+  app().requestFrameIn(60.0);
+  EXPECT_FALSE(iteration(false));  // not due yet
+  app().requestFrameIn(std::numeric_limits<double>::infinity());
+  EXPECT_FALSE(iteration(false));
+}
+
+TEST_F(OnDemandTest, WithoutOnDemandEveryIterationDraws) {
+  for (int i = 0; i < 10; ++i) {
+    EXPECT_TRUE(iteration(false));
+  }
+}
+
+// The frame rate limit: the loop waits for the rest of 1/limit after a frame.
+TEST_F(OnDemandTest, TheLoopLimitsTheFrameRateMoreWithoutFocus) {
+  for (const bool focused : {true, false}) {
+    std::vector<double> waits;
+    ON_CALL(window, isFocused()).WillByDefault(Return(focused));
+    ON_CALL(window, waitEvents(_)).WillByDefault([&](double seconds) { waits.push_back(seconds); });
+    EXPECT_CALL(window, shouldClose()).WillOnce(Return(false)).WillOnce(Return(false)).WillOnce(Return(true));
+    injector.reset();
+    app().run([](engine::IRenderer&) {});
+    const double limit = focused ? engine::Application::kMaxFrameRate : engine::Application::kMaxUnfocusedFrameRate;
+    ASSERT_EQ(waits.size(), 1U) << focused;  // before the second frame
+    EXPECT_GT(waits[0], 0.0);
+    EXPECT_LE(waits[0], 1.0 / limit);
+    EXPECT_GT(waits[0], 0.5 / limit);  // a frame takes far less than half the interval here
+    ::testing::Mock::VerifyAndClearExpectations(&window);
+  }
 }
 
 }  // namespace

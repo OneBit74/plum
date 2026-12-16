@@ -1,5 +1,8 @@
 #include "engine/ecs/animation.hpp"
 
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/frames.hpp"
+
 #include <vector>
 
 #include "engine/core/profiling.hpp"
@@ -29,8 +32,15 @@ void updateAnimations(flecs::world& world, float seconds) {
   for (const flecs::entity e : animated) {
     // Another callback may have deleted the entity or removed its Animated.
     const Animated* animation = e.is_alive() ? e.try_get<Animated>() : nullptr;
-    if (animation == nullptr || !animation->update) {
+    if (animation == nullptr || !animation->update || animation->paused) {
       continue;
+    }
+    bool hidden = false;
+    for (flecs::entity a = e; a.id() != 0 && !hidden; a = a.parent()) {
+      hidden = a.has<Hidden>();
+    }
+    if (!hidden) {
+      requestFrame(world);  // it moves: keep frames coming
     }
     // A copy: the callback may replace or remove the component that holds it.
     const auto update = animation->update;

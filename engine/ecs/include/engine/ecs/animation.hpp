@@ -20,6 +20,10 @@ struct AnimationTime {
 /// components, including its own.
 struct Animated {
   std::function<void(flecs::entity, const AnimationTime&)> update;
+  /// Paused: not called, and asks for no frames. An Animated that is not paused asks for a
+  /// frame every frame (on-demand frames keep coming) unless it is inside a Hidden subtree,
+  /// where it is still called when frames come but asks for none.
+  bool paused{false};
 };
 
 /// The clock updateAnimations() keeps (a world singleton).

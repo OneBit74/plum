@@ -9,6 +9,7 @@
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
+#include "engine/ecs/frames.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/modal.hpp"
@@ -400,6 +401,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
         }
         if (velocity != glm::vec2{0.0F} && scrollTo(scroll, scroll.offset + (velocity * dt), false)) {
           e.modified<ScrollContainer>();
+          requestFrame(e.world());  // keeps scrolling while the pointer rests past the edge
           break;
         }
       }
@@ -434,6 +436,8 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
       if (glm::all(glm::lessThan(glm::abs(scroll.target - scroll.offset), glm::vec2{0.5F}))) {
         scroll.offset = scroll.target;
         scroll.animating = false;
+      } else {
+        requestFrame(e.world());  // still easing
       }
     }
     for (int axis = 0; axis < 2; ++axis) {

@@ -6,6 +6,7 @@
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
+#include "engine/ecs/frames.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/theme.hpp"
 
@@ -509,6 +510,11 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
     }
     field.caretVisible = entity.has<Focused>() &&
                          std::fmod(seconds - field.lastActivity, kBlinkPeriod) < kBlinkPeriod * 0.5F;
+    if (entity.has<Focused>()) {
+      // The next blink: when the caret turns on or off.
+      const float half = kBlinkPeriod * 0.5F;
+      requestFrame(world, half - std::fmod(seconds - field.lastActivity, half));
+    }
 
     // After edits and caret moves, scroll so the caret is in view (multi-line fields can
     // also be scrolled away from it by wheel and scrollbar); never past the end.

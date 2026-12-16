@@ -1,13 +1,18 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
+#include <memory>
 #include <vector>
 
 #include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/ui.hpp"
+#include "engine/ecs/text_field.hpp"
 #include "engine/ecs/widgets.hpp"
+#include "engine/text/font_face.hpp"
+#include "engine/text/slug_font_data.hpp"
 #include "mocks.hpp"
 
 namespace {
@@ -123,6 +128,76 @@ TEST_F(UiSystemTest, DrawSubmitsTheScene) {
   ui.update(root, {}, renderer);
   ui.draw(root, renderer);
   EXPECT_EQ(boxes, 1);
+}
+
+}  // namespace
+
+namespace {
+
+// On-demand frames: what asks for the next frame.
+class FrameDemandTest : public UiSystemTest {
+ protected:
+  float next(float seconds = 0.0F) {
+    ui.update(root, {.seconds = seconds}, renderer);
+    return engine::UiSystem::nextFrameIn(world);
+  }
+};
+
+TEST_F(FrameDemandTest, NothingMovingAsksForNothing) {
+  window(root, {10, 10});
+  EXPECT_TRUE(std::isinf(next()));
+}
+
+TEST_F(FrameDemandTest, AnimationsAskForFramesUnlessPausedOrHidden) {
+  const flecs::entity moving = world.entity().child_of(root).set<engine::Animated>({[](flecs::entity, const engine::AnimationTime&) {}});
+  EXPECT_EQ(next(), 0.0F);
+  moving.ensure<engine::Animated>().paused = true;
+  EXPECT_TRUE(std::isinf(next()));
+  moving.ensure<engine::Animated>().paused = false;
+  moving.add<engine::Hidden>();
+  EXPECT_TRUE(std::isinf(next()));
+}
+
+TEST_F(FrameDemandTest, AnIndeterminateProgressBarAsksForFramesWhileShown) {
+  const flecs::entity w = window(root, {10, 10});
+  const flecs::entity bar = world.entity().child_of(w).set<engine::ProgressBar>({.indeterminate = true});
+  (void)next();
+  EXPECT_EQ(next(), 0.0F);
+  bar.ensure<engine::ProgressBar>().indeterminate = false;
+  EXPECT_TRUE(std::isinf(next()));
+}
+
+TEST_F(FrameDemandTest, AFocusedTextFieldAsksForItsNextBlink) {
+  const flecs::entity w = window(root, {10, 10});
+  // Text fields need font data to update (a real app always has a font).
+  const auto font = std::make_shared<engine::SlugFont>(engine::FontFace{ENGINE_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"});
+  ON_CALL(renderer, font(::testing::_)).WillByDefault(Return(font));
+  const flecs::entity field = world.entity().child_of(w).set<engine::TextField>({});
+  (void)next(1.0F);
+  EXPECT_TRUE(std::isinf(next(1.0F)));
+  ui.focus().focus(field);
+  const float in = next(1.2F);
+  EXPECT_GT(in, 0.0F);
+  EXPECT_LE(in, 0.5F);
+}
+
+TEST_F(FrameDemandTest, AToolTipAsksForTheEndOfItsDelay) {
+  const flecs::entity w = window(root, {10, 10});
+  flecs::entity box;
+  w.children([&](flecs::entity c) { box = c.has<engine::BoxVisual>() ? c : box; });
+  box.add<engine::Interactive>().set<engine::Tooltip>({.text = "hi", .delay = 0.5F});
+  ui.update(root, {.pointer = {.position = {35, 25}, .inside = true}, .seconds = 0.0F}, renderer);
+  ui.update(root, {.pointer = {.position = {35, 25}, .inside = true}, .seconds = 0.1F}, renderer);
+  (void)engine::UiSystem::nextFrameIn(world);
+  ui.update(root, {.pointer = {.position = {35, 25}, .inside = true}, .seconds = 0.2F}, renderer);
+  EXPECT_NEAR(engine::UiSystem::nextFrameIn(world), 0.4F, 1e-4F);  // shown at 0.6
+}
+
+TEST_F(FrameDemandTest, CodeCanAskForAFrame) {
+  engine::requestFrame(world, 2.0F);
+  engine::requestFrame(world, 0.5F);
+  EXPECT_EQ(engine::UiSystem::nextFrameIn(world), 0.5F);
+  EXPECT_TRUE(std::isinf(engine::UiSystem::nextFrameIn(world)));  // taken
 }
 
 }  // namespace

@@ -1,5 +1,7 @@
 #include "engine/ecs/scene.hpp"
 
+#include "engine/ecs/frames.hpp"
+
 #include "stacking.hpp"
 
 #include <algorithm>
@@ -412,6 +414,10 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
 }  // namespace
 
 void registerSceneComponents(flecs::world& world) {
+  world.component<FrameDemand>();
+  if (!world.has<FrameDemand>()) {
+    world.set<FrameDemand>({});
+  }
   world.component<Transform2D>().add(flecs::With, flecs::OrderedChildren);
   world.component<WorldTransform2D>();
   world.component<DrawOrder>();

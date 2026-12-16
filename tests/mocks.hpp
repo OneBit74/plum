@@ -9,10 +9,15 @@ namespace engine::testing_support {
 
 class MockWindow : public IWindow {
  public:
-  MockWindow() { ON_CALL(*this, isVisible()).WillByDefault(::testing::Return(true)); }
+  MockWindow() {
+    ON_CALL(*this, isVisible()).WillByDefault(::testing::Return(true));
+    ON_CALL(*this, isFocused()).WillByDefault(::testing::Return(true));
+  }
   MOCK_METHOD(void, pollEvents, (), (override));
   MOCK_METHOD(bool, isVisible, (), (const, override));
+  MOCK_METHOD(bool, isFocused, (), (const, override));
   MOCK_METHOD(void, waitEvents, (double), (override));
+  MOCK_METHOD(bool, hadInput, (), (const, override));
   MOCK_METHOD(std::span<const InputEvent>, inputEvents, (), (const, override));
   MOCK_METHOD(bool, shouldClose, (), (const, override));
   MOCK_METHOD(FramebufferSize, framebufferSize, (), (const, override));

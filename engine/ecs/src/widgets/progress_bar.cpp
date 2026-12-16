@@ -6,6 +6,7 @@
 
 #include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/frames.hpp"
 #include "engine/ecs/layout.hpp"
 
 namespace engine {
@@ -55,6 +56,9 @@ void updateProgressBar(flecs::entity bar) {
   const float width = rect->size.x;
   float from = 0.0F;
   float to = width * std::clamp(p.value, 0.0F, 1.0F);
+  if (p.indeterminate && !hiddenInTree(bar)) {
+    requestFrame(bar.world());  // it sweeps
+  }
   if (p.indeterminate) {
     // A segment entering on the left and leaving on the right, cut to the track.
     const float phase = std::fmod(clockSeconds(bar.world()), kSweepSeconds) / kSweepSeconds;

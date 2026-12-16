@@ -165,12 +165,15 @@ int main() {
   const flecs::entity root = world.entity("scene").set<engine::Transform2D>({});
   // ... build the scene under root (see Recipes) ...
 
+  engine::Application* app = injector.get<engine::Application*>();
+  app->setOnDemand(true);  // draw only when something changes (see "On-demand frames")
   const auto start = std::chrono::steady_clock::now();
-  injector.get<engine::Application*>()->run([&](engine::IRenderer& renderer) {
+  app->run([&](engine::IRenderer& renderer) {
     const float seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
     ui.update(root, engine::uiInput(*window, seconds), renderer);
     // your logic: react to tags, change components (see the frame loop below)
     ui.draw(root, renderer);
+    app->requestFrameIn(engine::UiSystem::nextFrameIn(world));  // when the UI needs its next frame
   });
 }
 ```
@@ -208,6 +211,33 @@ renderer's viewport as the available space (`layoutRoots(root)` lists them). So 
 window, popup and free-standing panel is laid out without being named. A root is sized by
 its `LayoutItem` (fit = its content, grow = the viewport) or, without one, fills the
 viewport. `makeWindow` gives windows a `LayoutItem`, so they fit their content.
+
+### On-demand frames
+
+By default `Application` draws a frame every display refresh. With
+`app.setOnDemand(true)` it draws only when something changes, so an idle UI costs almost
+no CPU and no GPU (the sandbox: about 1% of a core and one frame per second, which it
+asks for to keep its CPU line current):
+
+- **Input:** the window had input (`IWindow::hadInput()`: keys, text, buttons, the wheel,
+  pointer motion, resize, focus, a redraw request), then `kSettleFrames` (3) more frames so
+  widgets that react a frame later settle.
+- **Requests:** `app.requestFrameIn(seconds)`, normally with
+  `UiSystem::nextFrameIn(world)` at the end of each frame. In the ECS,
+  `requestFrame(world, inSeconds)` (`ecs/frames.hpp`) asks for one; the engine does for
+  what moves on its own: `Animated` callbacks that are not paused and not inside a `Hidden`
+  subtree (every frame), smooth scrolling and auto-scroll, indeterminate progress bars,
+  the caret blink of a focused text field (twice a second), a tooltip's delay. Call it
+  from your own code when something changes without input (a timer, a network reply);
+  requests are forgotten when a frame is drawn.
+- Otherwise the desktop loop sleeps in `IWindow::waitEvents()` until input or the next
+  requested frame; in a browser the animation frame does nothing.
+
+The desktop loop also limits the frame rate (`setMaxFrameRate(focused, unfocused)`,
+default 120 and 30 frames per second): vsync alone does not hold it, since macOS, for one,
+stops applying vsync to windows in the background, and the loop would draw hundreds of
+frames a second there. `drawnFrames()`, `idleFrames()` and `skippedFrames()` count what
+the loop did.
 
 `update` runs these steps, which you can also call yourself (as `ui_bench` does, to time
 them):
@@ -999,6 +1029,7 @@ entities.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `update` | `std::function<void(flecs::entity, const AnimationTime&)>` | empty | Called with the entity and the time. |
+| `paused` | `bool` | `false` | Not called, and asks for no frames. An `Animated` that is not paused asks for a frame every frame (see [On-demand frames](#on-demand-frames)), except inside a `Hidden` subtree. |
 
 `AnimationTime{seconds, delta, frame}`: the `seconds` given to `updateAnimations`, the
 seconds since the previous call (0 on the first) and the number of earlier calls. The

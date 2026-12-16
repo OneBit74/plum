@@ -92,11 +92,18 @@ class IWindow {
   virtual void pollEvents() = 0;
   /// Key and text events received by the last pollEvents(), in order.
   [[nodiscard]] virtual std::span<const InputEvent> inputEvents() const = 0;
+  /// Whether the last pollEvents() received anything that may change what the UI shows:
+  /// keys, text, buttons, the wheel, pointer motion, the pointer entering or leaving, a
+  /// resize, focus or a request from the window system to redraw. On-demand frames
+  /// (Application::setOnDemand) draw when this is true.
+  [[nodiscard]] virtual bool hadInput() const = 0;
   [[nodiscard]] virtual bool shouldClose() const = 0;
   /// Whether anything of the window can be seen: false while it is minimized (or has no
   /// drawable area) and, in a browser, while the page is hidden (another tab, a
   /// minimized browser). The Application skips frames then.
   [[nodiscard]] virtual bool isVisible() const = 0;
+  /// Whether the window has the keyboard focus (in a browser: always true).
+  [[nodiscard]] virtual bool isFocused() const = 0;
   /// Sleeps until a window-system event arrives (e.g. the window is restored) or
   /// `timeoutSeconds` passed. Events received meanwhile are kept for the next
   /// pollEvents(). Returns at once in a browser (the browser schedules frames there).

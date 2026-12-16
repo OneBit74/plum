@@ -7,6 +7,7 @@
 
 #include "engine/ecs/after_events.hpp"
 #include "engine/ecs/focus.hpp"
+#include "engine/ecs/frames.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/modal.hpp"
@@ -59,6 +60,11 @@ class UiSystem {
   void update(flecs::entity root, const UiInput& input, IRenderer& renderer);
   /// Submits everything under `root` (between IRenderer::beginFrame and endFrame).
   void draw(flecs::entity root, IRenderer& renderer);
+
+  /// For on-demand frames: the seconds until the UI needs its next frame (0: right away,
+  /// infinity: only on input), from what this update saw moving (see requestFrame()).
+  /// Forgets the requests. Pass it on: `app.requestFrameIn(ui.nextFrameIn(world))`.
+  [[nodiscard]] static float nextFrameIn(flecs::world world) { return takeFrameDemand(world); }
 
   [[nodiscard]] PointerInteraction& pointer() { return pointer_; }
   [[nodiscard]] FocusManager& focus() { return focus_; }
