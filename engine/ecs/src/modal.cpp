@@ -1,3 +1,4 @@
+#include "engine/core/profiling.hpp"
 #include "engine/ecs/modal.hpp"
 
 #include <algorithm>
@@ -67,6 +68,7 @@ bool blockedByModal(flecs::entity entity, flecs::entity modal) {
 }
 
 void updateModals(flecs::world& world) {
+  ENGINE_ZONE_SCOPED;
   std::vector<flecs::entity> modals;
   world.each([&](flecs::entity e, const Modal&) {
     if (visible(e)) {

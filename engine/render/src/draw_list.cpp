@@ -5,6 +5,7 @@
 #include <cmath>
 #include <tuple>
 
+#include "engine/core/profiling.hpp"
 #include "engine/render/affine2d.hpp"
 
 namespace engine {
@@ -220,9 +221,13 @@ void DrawList::build() {
   batches_.clear();
   footprints_.clear();
 
-  std::ranges::stable_sort(items_, [](const Item& a, const Item& b) {
-    return std::tie(a.layer, a.stack, a.z, a.material) < std::tie(b.layer, b.stack, b.z, b.material);
-  });
+  {
+    ENGINE_ZONE_SCOPED_N("DrawList sort");
+    std::ranges::stable_sort(items_, [](const Item& a, const Item& b) {
+      return std::tie(a.layer, a.stack, a.z, a.material) < std::tie(b.layer, b.stack, b.z, b.material);
+    });
+  }
+  ENGINE_ZONE_SCOPED_N("DrawList vertices and footprints");
 
   for (const Item& item : items_) {
     std::uint32_t quad = 0;

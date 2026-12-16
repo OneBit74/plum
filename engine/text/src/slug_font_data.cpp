@@ -8,6 +8,7 @@
 
 #include <glm/gtc/packing.hpp>
 
+#include "engine/core/profiling.hpp"
 #include "engine/text/utf8.hpp"
 #include "shaper.hpp"
 
@@ -278,6 +279,8 @@ bool addCodepoints(const FontFace& face, SlugFontData& data, Builder& builder,
     const std::uint32_t index = face.glyphIndex(codepoint);
     data.glyphIndices[codepoint] = index;
     if (!data.glyphs.contains(index)) {
+      ENGINE_ZONE_SCOPED_N("Build glyph");  // outline -> curve and band texels
+      ENGINE_ZONE_VALUE(codepoint);
       data.glyphs.emplace(index, builder.build(face.loadGlyph(index)));
     }
     added = true;
@@ -327,6 +330,8 @@ struct SlugFont::Impl {
     if (data.glyphs.contains(index)) {
       return false;
     }
+    ENGINE_ZONE_SCOPED_N("Build glyph");
+    ENGINE_ZONE_VALUE(index);
     data.glyphs.emplace(index, builder.build(face.loadGlyph(index)));
     ++version;
     return true;
@@ -374,6 +379,9 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
     return it->second;
   }
   ++impl.shapeMisses;
+  // Only misses get a zone: hits happen thousands of times per frame.
+  ENGINE_ZONE_SCOPED_N("Shape (cache miss)");
+  ENGINE_ZONE_TEXT(utf8.data(), utf8.size());
 
   // Runs of characters by the first font of the chain that has them. Spaces join a run
   // only between two characters of it (else they stay with this font: a space between a
@@ -476,6 +484,7 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
   run->rtl = rtlParagraph;
   run->computeCarets(utf8);
   if (impl.runs.size() >= Impl::kMaxCachedRuns) {
+    ENGINE_MESSAGE_L("text: shaped-run cache full, cleared");
     impl.runs.clear();
   }
   impl.runs.emplace(std::move(key), run);

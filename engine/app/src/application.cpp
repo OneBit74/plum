@@ -21,7 +21,10 @@ void Application::requestFrameIn(double seconds) {
 
 void Application::runFrame(const FrameCallback& onFrame) {
   ENGINE_ZONE_SCOPED;
-  window_->pollEvents();
+  {
+    ENGINE_ZONE_SCOPED_N("Poll events");
+    window_->pollEvents();
+  }
   // Nothing to show (minimized window, hidden page): no update, no rendering.
   if (!window_->isVisible()) {
     ++skippedFrames_;
@@ -41,6 +44,7 @@ void Application::runFrame(const FrameCallback& onFrame) {
   lastFrameAt_ = now();
   renderer_->beginFrame(window_->framebufferSize(), window_->contentScale());
   if (onFrame) {
+    ENGINE_ZONE_SCOPED_N("Frame callback");
     onFrame(*renderer_);
   }
   renderer_->endFrame();
@@ -70,6 +74,7 @@ void Application::run(const FrameCallback& onFrame) {
     if (!window_->isVisible()) {
       // Paused: sleep until something happens (restoring the window is an event) instead
       // of spinning; the timeout keeps shouldClose() and visibility checks going.
+      ENGINE_ZONE_SCOPED_N("Paused (window invisible)");
       window_->waitEvents(kPausedWaitSeconds);
       window_->pollEvents();
       ++skippedFrames_;
@@ -80,6 +85,7 @@ void Application::run(const FrameCallback& onFrame) {
     if (limit > 0.0) {
       const double wait = lastFrameAt_ + (1.0 / limit) - now();
       if (wait > 0.0) {
+        ENGINE_ZONE_SCOPED_N("Frame rate limit");
         window_->waitEvents(wait);
       }
     }
@@ -87,6 +93,7 @@ void Application::run(const FrameCallback& onFrame) {
       // Idle: sleep until input arrives or the next requested frame is due.
       const double wait = nextFrameAt_ - now();
       if (wait > 0.0) {
+        ENGINE_ZONE_SCOPED_N("Idle (on demand)");
         window_->waitEvents(std::min(wait, kIdleWaitSeconds));
       }
     }

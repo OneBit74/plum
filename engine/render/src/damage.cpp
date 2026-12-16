@@ -1,5 +1,7 @@
 #include "engine/render/damage.hpp"
 
+#include "engine/core/profiling.hpp"
+
 #include <algorithm>
 #include <cstdint>
 #include <limits>
@@ -33,6 +35,7 @@ bool touch(const ClipRect& a, const ClipRect& b) {
 // cleared and drawn on its own), and those whose union adds little area (fewer passes),
 // until at most `maxRects` are left (then the cheapest unions).
 void mergeRects(std::vector<ClipRect>& rects, std::size_t maxRects) {
+  ENGINE_ZONE_SCOPED;
   // Many tiny rectangles (a grid of changing dots): first one per 64-pixel cell.
   if (rects.size() > 64) {
     std::unordered_map<std::uint64_t, ClipRect> cells;
@@ -89,6 +92,7 @@ void mergeRects(std::vector<ClipRect>& rects, std::size_t maxRects) {
 
 Damage computeDamage(std::span<const QuadFootprint> previous, std::span<const QuadFootprint> current,
                      glm::vec2 viewport, float margin, float fullFraction, std::size_t maxRects) {
+  ENGINE_ZONE_SCOPED;
   // Match quads by hash, in order: the k-th quad with a hash in one frame pairs with the
   // k-th with that hash in the other.
   std::unordered_map<std::uint64_t, std::vector<std::size_t>> waiting;  // previous quads by hash

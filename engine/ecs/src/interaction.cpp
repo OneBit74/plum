@@ -210,7 +210,7 @@ flecs::entity pickTopmost(flecs::entity root, glm::vec2 point) {
 }
 
 void PointerInteraction::update(flecs::entity root, const PointerState& pointer) {
-  ENGINE_ZONE_SCOPED;
+  ENGINE_ZONE_SCOPED_N("PointerInteraction::update");
   root_ = root;
   const flecs::entity target = pointer.inside ? pick(root, pointer.position) : flecs::entity{};
 

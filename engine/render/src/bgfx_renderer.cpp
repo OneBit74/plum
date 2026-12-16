@@ -156,6 +156,12 @@ class BgfxRenderer final : public IRenderer {
       throw;
     }
     partial_ = !envIs("ENGINE_PARTIAL_REDRAW", "0");
+    ENGINE_PLOT_NUMBER("Draw calls");
+    ENGINE_PLOT_NUMBER("Quads");
+    ENGINE_PLOT_PERCENT("Redrawn %");
+    ENGINE_PLOT_NUMBER("GPU ms");
+    ENGINE_PLOT_MEMORY("Font upload bytes");
+    ENGINE_PLOT_NUMBER("Atlas pages");
     debugDamage_ = envIs("ENGINE_DEBUG_DAMAGE", "1");
   }
 
@@ -249,7 +255,7 @@ class BgfxRenderer final : public IRenderer {
   }
 
   void beginFrame(FramebufferSize size, float contentScale) override {
-    ENGINE_ZONE_SCOPED;
+    ENGINE_ZONE_SCOPED_N("Renderer::beginFrame");
     contentScale_ = contentScale > 0.0F ? contentScale : 1.0F;
     size = clamp(size);
     if (size != size_) {
@@ -259,6 +265,7 @@ class BgfxRenderer final : public IRenderer {
       swapChain.height = static_cast<std::uint32_t>(size.height);
       bgfx::reset(kResetFlags, &swapChain);
       size_ = size;
+      ENGINE_MESSAGE_L("renderer: resized");
     }
     drawList_.clear();
     ++frameNumber_;
@@ -272,7 +279,7 @@ class BgfxRenderer final : public IRenderer {
   void drawBox(const Box& box) override { drawList_.addBox(box); }
 
   void drawText(const Text& text) override {
-    ENGINE_ZONE_SCOPED;
+    ENGINE_ZONE_SCOPED_N("Renderer::drawText");
     if (text.font >= fonts_.size() || fonts_[text.font].font == nullptr) {
       warnOnce("text with unknown or removed font skipped");
       return;
@@ -339,9 +346,13 @@ class BgfxRenderer final : public IRenderer {
   }
 
   void endFrame() override {
-    ENGINE_ZONE_SCOPED;
+    ENGINE_ZONE_SCOPED_N("Renderer::endFrame");
     const std::uint32_t fontUploads = uploadChangedFonts();
-    drawList_.build();
+    {
+      ENGINE_ZONE_SCOPED_N("DrawList::build");
+      drawList_.build();
+      ENGINE_ZONE_VALUE(drawList_.footprints().size());  // quads
+    }
     submitFrame();
     stats_.fontUploadBytes = fontUploads;
     if (const bgfx::Stats* gpu = bgfx::getStats(); gpu != nullptr && gpu->gpuTimerFreq > 0) {
@@ -353,7 +364,12 @@ class BgfxRenderer final : public IRenderer {
       callbacks_.waiting.push_back(std::move(request));
     }
     screenshotRequests_.clear();
-    bgfx::frame();
+    {
+      // Single-threaded bgfx renders here; it includes waiting for vsync.
+      ENGINE_ZONE_SCOPED_N("bgfx::frame");
+      bgfx::frame();
+    }
+    plotStats();
     for (const FontTextures& textures : pendingFontReleases_) {
       QuadPipelines::destroy(textures);
     }
@@ -393,12 +409,14 @@ class BgfxRenderer final : public IRenderer {
   // gets bigger ones, and the old ones are released after the frame (bgfx may still
   // reference them for queued work).
   std::uint32_t uploadChangedFonts() {
+    ENGINE_ZONE_SCOPED_N("Renderer::uploadChangedFonts");
     std::uint32_t uploaded = 0;
     for (Font& font : fonts_) {
       if (font.font == nullptr || font.font->version() == font.uploadedVersion) {
         continue;
       }
       if (const auto old = pipelines_->updateFontTextures(font.textures, font.font->data(), &uploaded)) {
+        ENGINE_MESSAGE_L("renderer: font textures recreated larger");
         pendingFontReleases_.push_back(*old);
       }
       font.uploadedVersion = font.font->version();
@@ -481,12 +499,13 @@ class BgfxRenderer final : public IRenderer {
                                       bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT | BGFX_SAMPLER_UVW_CLAMP);
     canvasSize_ = size_;
     previous_.clear();  // a new canvas holds nothing yet
+    ENGINE_MESSAGE_L("renderer: canvas created");
   }
 
   // Draws the frame: whole into the window, or (partial redraws) only what changed into the
   // canvas, which is then copied to the window.
   void submitFrame() {
-    ENGINE_ZONE_SCOPED;
+    ENGINE_ZONE_SCOPED_N("Renderer::submitFrame");
     const glm::vec2 viewport = viewportSize();
     const ClipRect whole{glm::vec2{0.0F}, viewport};
     std::vector<ClipRect> redraw{whole};  // logical pixels, disjoint; empty: nothing changed
@@ -521,10 +540,21 @@ class BgfxRenderer final : public IRenderer {
     }
   }
 
+  // The frame's figures as Tracy plots (nothing without profiling).
+  void plotStats() const {
+    ENGINE_PLOT("Draw calls", static_cast<std::int64_t>(stats_.drawCalls));
+    ENGINE_PLOT("Quads", static_cast<std::int64_t>(stats_.quads));
+    ENGINE_PLOT("Redrawn %", static_cast<double>(stats_.redrawnFraction) * 100.0);
+    ENGINE_PLOT("GPU ms", static_cast<double>(stats_.gpuMilliseconds));
+    ENGINE_PLOT("Font upload bytes", static_cast<std::int64_t>(stats_.fontUploadBytes));
+    ENGINE_PLOT("Atlas pages", static_cast<std::int64_t>(stats_.imagePages));
+  }
+
   // Clears what is drawn again: the whole view, or (partial redraws) each redrawn area, with
   // an opaque quad in the clear color cut to it (a view clear covers the whole view on some
   // backends).
   void submitClear(bool toCanvas, glm::vec2 viewport) {
+    ENGINE_ZONE_SCOPED_N("Renderer::submitClear");
     bgfx::setViewFrameBuffer(kClearView, target_);
     bgfx::setViewRect(kClearView, 0, 0, static_cast<std::uint16_t>(size_.width),
                       static_cast<std::uint16_t>(size_.height));
@@ -552,6 +582,7 @@ class BgfxRenderer final : public IRenderer {
 
   // Copies the canvas to the window (and outlines the redrawn areas when debugging).
   void present() {
+    ENGINE_ZONE_SCOPED_N("Renderer::present");
     const float width = static_cast<float>(size_.width);
     const float height = static_cast<float>(size_.height);
     const glm::mat4 projection = glm::ortho(0.0F, width, height, 0.0F, -1.0F, 1.0F);
@@ -578,7 +609,7 @@ class BgfxRenderer final : public IRenderer {
 
   // Submits the batches; with partial redraws once per redrawn area they reach, cut to it.
   void submitDrawList() {
-    ENGINE_ZONE_SCOPED;
+    ENGINE_ZONE_SCOPED_N("Renderer::submitDrawList");
     const std::span<const BoxVertex> boxes = drawList_.boxVertices();
     const std::span<const GlyphVertex> glyphs = drawList_.glyphVertices();
     const std::span<const ImageVertex> images = drawList_.imageVertices();

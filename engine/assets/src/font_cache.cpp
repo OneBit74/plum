@@ -61,7 +61,8 @@ class FontCache final : public IFontCache {
   ~FontCache() override { core_->renderer = nullptr; }
 
   FontHandle load(const std::filesystem::path& path) override {
-    ENGINE_ZONE_SCOPED;
+    ENGINE_ZONE_SCOPED_N("FontCache::load");
+    ENGINE_ZONE_TEXT(path.string().c_str(), path.string().size());
     const std::filesystem::path file = (path.is_absolute() ? path : root_ / path).lexically_normal();
     const std::string key = file.string();
     if (const auto it = core_->loaded.find(key); it != core_->loaded.end()) {

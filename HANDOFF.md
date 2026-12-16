@@ -121,6 +121,12 @@ Text moved ahead of the ECS render system (owner, 2026-12-12): it carries the mo
    5. *Coverage gaps:* the rounded-corner and shadow GPU tests ran on Metal only; no real browser/mobile GPU test; no Wayland, Windows or ARM build or CI; no IME (blocks CJK input).
    6. *Missing for real UIs:* ~~modal stacking contexts~~ (done 2026-12-16, see "Modal notes"), nested stacking contexts (popups inside a panel), flex-wrap, percentage sizes, a grid layout.
 
+### Tracy instrumentation (2026-12-16, owner request: zones for profiling by hand)
+
+- `engine/core/profiling.hpp` grew zone text/name/value, plots (with number/percent/memory formats), messages, named frame marks, thread names, alloc/free and `kProfilingEnabled`. Zones cover the frame loop (incl. the sleeps), every `UiSystem` phase, layout passes per root, widget types (zone named after the component), text shaping misses, glyph building, `DrawList::build`, damage, submission and `bgfx::frame`; plots for draw calls, quads, redrawn %, GPU ms, font uploads, atlas pages, layout roots, scene entities, sandbox CPU and frames/s. Older zones in methods (`update`, `load`, `draw`) now carry class-qualified names. Guide: "Profiling with Tracy".
+- `ENGINE_PROFILE_MEMORY` (CMake, off): `engine_profile_memory` (INTERFACE target, linked by the sandbox and `ui_bench`) replaces global new/delete to report allocations. Verified: 4 s captures with `tracy-capture` (73k zones; with memory tracking the trace grows from 0.4 to 6.7 MB and the sandbox runs normally), tests pass, profiling-off build warning-free.
+- Hot paths kept free of zones on purpose: shaped-run cache hits (~4,300 per frame in `ui_bench`), `measureText`, per-entity scene recursion. The nixpkgs Tracy client is a prebuilt shared library without `TRACY_ON_DEMAND`, so a profiled program buffers events until a profiler connects.
+
 ### Partial redraws (2026-12-16, owner request: render to a framebuffer, redraw only changed areas, skip changes covered by unchanged content)
 
 - `DrawList::build()` records a `QuadFootprint` per quad in drawing order: FNV-1a hash of its vertices, kind, layer, stack, material, image id (an atlas slot can show another image under the same uv) and clip; its bounds (vertex AABB within the clip; includes AA margin, blur reach, glyph dilation); for opaque unrotated boxes without blur (all colors alpha 1, border opaque) an `opaque` rect = rect minus the largest corner radius and 1 px. `DrawBatch::bounds` = union of its quads.

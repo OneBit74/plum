@@ -59,6 +59,7 @@ flecs::entity tooltipOwner(flecs::entity hovered) {
 namespace detail {
 
 void updateTooltips(flecs::world& world, const IRenderer& renderer) {
+  ENGINE_ZONE_SCOPED;
   TooltipState& state = world.ensure<TooltipState>();
   flecs::entity hovered;
   world.query_builder().with<Hovered>().build().each([&](flecs::entity e) { hovered = e; });  // a tag: no data

@@ -203,6 +203,8 @@ bool updateLayoutIfChanged(flecs::entity root, glm::vec2 available, const IRende
     ++stats.reused;
     return false;
   }
+  ENGINE_ZONE_SCOPED_N("Lay out root");
+  ENGINE_ZONE_TEXT(due ? "changed" : "verify", due ? 7U : 6U);
   // Verify: the reused result, to compare with a fresh layout.
   struct Placed {
     flecs::entity e;

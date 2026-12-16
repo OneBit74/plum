@@ -70,6 +70,7 @@ namespace {
 
 // Shifts outermost windows back inside the viewport (see StackingContext::keepInView).
 void keepWindowsInView(flecs::world& world, glm::vec2 viewport) {
+  ENGINE_ZONE_SCOPED;
   if (viewport.x <= 0.0F || viewport.y <= 0.0F) {
     return;
   }
@@ -160,8 +161,11 @@ void updateWidgets(flecs::world& world, const IRenderer& renderer) {
   updateTooltips(world, renderer);
   keepWindowsInView(world, renderer.viewportSize());
   // Placement from this frame's layout.
-  world.each([](flecs::entity e, const ResizeHandle& resize) { placeHandle(e, resize); });
-  world.each([](flecs::entity e, const Slider& slider) { placeKnob(e, slider); });
+  {
+    ENGINE_ZONE_SCOPED_N("Place handles and knobs");
+    world.each([](flecs::entity e, const ResizeHandle& resize) { placeHandle(e, resize); });
+    world.each([](flecs::entity e, const Slider& slider) { placeKnob(e, slider); });
+  }
 }
 
 }  // namespace engine

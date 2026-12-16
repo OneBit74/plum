@@ -1,3 +1,4 @@
+#include "engine/core/profiling.hpp"
 #include "engine/ecs/after_events.hpp"
 
 #include <utility>
@@ -12,6 +13,7 @@ void afterEvents(flecs::world world, std::function<void()> action) {
 }
 
 void runAfterEvents(flecs::world world) {
+  ENGINE_ZONE_SCOPED;
   flecs::world real = world.get_world();
   if (!real.has<AfterEventsQueue>()) {
     return;

@@ -1,4 +1,5 @@
 #include "shaper.hpp"
+#include "engine/core/profiling.hpp"
 
 #include <stdexcept>
 #include <vector>
@@ -65,6 +66,7 @@ ShapedRun Shaper::shape(std::string_view utf8, std::string_view features) {
 void Shaper::shapeItem(std::string_view utf8, std::size_t offset, std::size_t length,
                        std::string_view features, std::uint8_t font, bool rtl,
                        std::vector<ShapedGlyph>& out) {
+  ENGINE_ZONE_SCOPED_N("HarfBuzz shape");
   const std::vector<hb_feature_t> parsed = parseFeatures(features);
   hb_buffer_clear_contents(buffer_);
   hb_buffer_add_utf8(buffer_, utf8.data(), static_cast<int>(utf8.size()), static_cast<unsigned int>(offset),
@@ -149,6 +151,7 @@ bool strong(BidiClass c) { return c == BidiClass::L || c == BidiClass::R || c ==
 }  // namespace
 
 std::vector<std::uint8_t> Shaper::bidiLevels(std::u32string_view text, bool& rtlParagraph) {
+  ENGINE_ZONE_SCOPED_N("Bidi levels");
   const std::size_t n = text.size();
   std::vector<BidiClass> types(n);
   for (std::size_t i = 0; i < n; ++i) {

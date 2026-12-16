@@ -255,7 +255,7 @@ glm::vec4 scrollbarThumb(const ScrollContainer& scroll, int axis) {
 
 void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, flecs::entity focused,
                                std::span<const InputEvent> events, float seconds) {
-  ENGINE_ZONE_SCOPED;
+  ENGINE_ZONE_SCOPED_N("ScrollInteraction::update");
   const bool timed = !std::isnan(seconds);
   float dt = 1.0F / 60.0F;
   if (timed) {

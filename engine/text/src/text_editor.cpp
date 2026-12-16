@@ -1,4 +1,5 @@
 #include "engine/text/text_editor.hpp"
+#include "engine/core/profiling.hpp"
 
 #include <algorithm>
 #include <cctype>
@@ -279,6 +280,7 @@ void TextEditor::selectWordAt(std::size_t offset) {
 
 std::vector<TextLine> wrapLines(SlugFont& font, std::string_view text, float pixelsPerEm,
                                 float maxWidth, std::string_view features) {
+  ENGINE_ZONE_SCOPED;
   std::vector<TextLine> lines;
   TextLine line{};
   // Last place a soft wrap may happen on this line: after a run of spaces.

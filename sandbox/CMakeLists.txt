@@ -8,7 +8,7 @@ else()
 endif()
 
 add_executable(sandbox main.cpp)
-target_link_libraries(sandbox PRIVATE engine_app engine_assets engine_ecs engine_platform engine_render)
+target_link_libraries(sandbox PRIVATE engine_app engine_assets engine_ecs engine_platform engine_render engine_profile_memory)
 target_compile_definitions(sandbox PRIVATE ENGINE_SANDBOX_ASSETS_DIR="${ENGINE_SANDBOX_ASSETS_DIR}")
 engine_target_defaults(sandbox)
 if(EMSCRIPTEN)

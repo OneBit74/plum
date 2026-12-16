@@ -128,7 +128,7 @@ void FocusManager::moveFocus(flecs::entity root, bool backwards) {
 
 void FocusManager::update(flecs::entity root, std::span<const InputEvent> events,
                           const PointerInteraction* pointer) {
-  ENGINE_ZONE_SCOPED;
+  ENGINE_ZONE_SCOPED_N("FocusManager::update");
   // Deleted or hidden entities cannot keep focus.
   if (focused_.is_valid() && (!alive(focused_) || !visible(focused_))) {
     focus({});

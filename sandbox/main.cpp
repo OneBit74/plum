@@ -25,6 +25,7 @@
 #include "engine/app/application.hpp"
 #include "engine/assets/font_cache.hpp"
 #include "engine/assets/image_cache.hpp"
+#include "engine/core/profiling.hpp"
 #include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
@@ -744,6 +745,7 @@ void startCpuMeasurement() {
   const char* value = std::getenv("SANDBOX_REPORT_CPU");
   const bool print = value != nullptr && std::string_view{value} == "1";
   std::thread([print] {
+    ENGINE_THREAD_NAME("CPU measurement");
     const auto cpuSeconds = [] {
       rusage usage{};
       getrusage(RUSAGE_SELF, &usage);
@@ -758,6 +760,8 @@ void startCpuMeasurement() {
       const std::uint64_t frames = framesDrawn.load();
       cpuPercent = static_cast<float>((cpu - lastCpu) * 100.0);
       framesPerSecond = static_cast<float>(frames - lastFrames);
+      ENGINE_PLOT("Sandbox CPU %", static_cast<double>(cpuPercent.load()));
+      ENGINE_PLOT("Sandbox frames/s", static_cast<double>(framesPerSecond.load()));
       if (print) {
         report("cpu %.1f%% of a core, %.0f frames/s", static_cast<double>(cpuPercent.load()),
                static_cast<double>(framesPerSecond.load()));
@@ -770,6 +774,8 @@ void startCpuMeasurement() {
 }
 
 int main() {
+  ENGINE_THREAD_NAME("Main");
+  ENGINE_PLOT_PERCENT("Sandbox CPU %");
   try {
     fruit::Injector<Application, IRenderer, IWindow, IClipboard,
                     IImageCache, IFontCache>
@@ -828,6 +834,7 @@ int main() {
       const float seconds = elapsed.count();
       ++frame;
       ui.update(root, uiInput(*window, seconds), target);  // animations, layout, input, widgets
+      ENGINE_ZONE_SCOPED_N("Sandbox stats and draw");
       if (frame == 2) {  // after the first full layout (the frame counter counts from 0)
         logAnchors(world);
       }

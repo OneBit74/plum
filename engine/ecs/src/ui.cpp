@@ -64,7 +64,7 @@ UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard) {
 }
 
 void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& renderer) {
-  ENGINE_ZONE_SCOPED;
+  ENGINE_ZONE_SCOPED_N("UiSystem::update");
   flecs::world world = root.world();
   updateAnimations(world, input.seconds);
   updateModals(world);  // modals onto the top layer, before anything picks
@@ -73,8 +73,16 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   // Lay out the roots whose inputs changed; the others keep their last layout.
   const glm::vec2 viewport = renderer.viewportSize();
   detectLayoutChanges(world);
-  for (const flecs::entity layoutRoot : collectRoots(containers_, root)) {
-    updateLayoutIfChanged(layoutRoot, viewport, renderer);
+  {
+    ENGINE_ZONE_SCOPED_N("Layout roots");
+    const std::vector<flecs::entity> roots = collectRoots(containers_, root);
+    [[maybe_unused]] int laidOut = 0;  // read only by profiling
+    for (const flecs::entity layoutRoot : roots) {
+      laidOut += updateLayoutIfChanged(layoutRoot, viewport, renderer) ? 1 : 0;
+    }
+    ENGINE_ZONE_VALUE(laidOut);
+    ENGINE_PLOT("Layout roots", static_cast<std::int64_t>(roots.size()));
+    ENGINE_PLOT("Layout roots laid out", static_cast<std::int64_t>(laidOut));
   }
   updateWidgets(world, renderer);  // after layout: places knobs, grips, popups
   updateWorldTransforms(root);
@@ -82,10 +90,11 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   focus_.update(root, input.events, &pointer_);
   updateTextFields(world, pointer_, input.pointer, input.seconds, renderer);
   runAfterEvents(world);  // what handlers queued with afterEvents()
+  ENGINE_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
 }
 
 void UiSystem::draw(flecs::entity root, IRenderer& renderer) {
-  ENGINE_ZONE_SCOPED;
+  ENGINE_ZONE_SCOPED_N("UiSystem::draw");
   submitDrawables(root, renderer);
 }
 

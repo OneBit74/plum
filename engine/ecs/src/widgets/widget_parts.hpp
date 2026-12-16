@@ -11,6 +11,7 @@
 #include <flecs.h>
 #include <glm/glm.hpp>
 
+#include "engine/core/profiling.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/theme.hpp"
 #include "engine/ecs/widgets.hpp"
@@ -94,10 +95,18 @@ void setMenuRowChecked(flecs::entity row, bool checked);
 // so changes made from code show.
 template <typename Widget, typename Ready, typename SetUp, typename Update>
 void forEachWidget(flecs::world& world, SetUp&& setUp, Update&& update) {
+  ENGINE_ZONE_SCOPED_N("Widget type");
   std::vector<flecs::entity> entities;
   world.each([&](flecs::entity e, const Widget&) { entities.push_back(e); });
+  if constexpr (kProfilingEnabled) {
+    // The zone shows the widget type and how many there are.
+    const flecs::string_view name = world.component<Widget>().name();
+    ENGINE_ZONE_NAME(name.c_str(), name.length());
+    ENGINE_ZONE_VALUE(entities.size());
+  }
   for (const flecs::entity e : entities) {
     if (!e.has<Ready>()) {
+      ENGINE_ZONE_SCOPED_N("Set up widget");
       setUp(e);
     }
     update(e);

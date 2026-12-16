@@ -1,6 +1,7 @@
 #include "engine/ecs/layout.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <cmath>
 #include <limits>
 #include <unordered_map>
@@ -413,9 +414,17 @@ void registerLayoutComponents(flecs::world& world) {
 
 void updateLayout(flecs::entity root, glm::vec2 available, const IRenderer& renderer) {
   ENGINE_ZONE_SCOPED;
+  ENGINE_ZONE_VALUE(root.id());
+  if (const char* name = root.name().c_str(); name != nullptr && *name != '\0') {
+    ENGINE_ZONE_TEXT(name, std::strlen(name));
+  }
   Layouter layouter(renderer);
   const auto pass = [&] {
-    glm::vec2 size = layouter.measure(root);
+    glm::vec2 size{};
+    {
+      ENGINE_ZONE_SCOPED_N("Measure");
+      size = layouter.measure(root);
+    }
     if (const LayoutItem* item = root.try_get<LayoutItem>()) {
       if (item->width.kind == SizeRule::Kind::Grow) {
         size.x = available.x;
@@ -426,12 +435,14 @@ void updateLayout(flecs::entity root, glm::vec2 available, const IRenderer& rend
     } else {
       size = available;
     }
+    ENGINE_ZONE_SCOPED_N("Arrange");
     layouter.arrange(root, size);
   };
   pass();
   // Wrapping text: its height follows the width the first pass gave it, so measure and
   // arrange once more with those widths.
   if (layouter.hasWrappingText()) {
+    ENGINE_ZONE_SCOPED_N("Second pass (wrapping text)");
     layouter.remeasureWithArrangedWidths();
     pass();
   }

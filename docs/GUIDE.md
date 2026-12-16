@@ -100,6 +100,72 @@ uploaded as an artifact). GPU
 tests need a GPU and are run locally. The repository is private, so runs use the account's
 Actions minutes; caches (nix store, Emscripten libraries, ccache) keep runs short.
 
+### Profiling with Tracy
+
+Native builds record [Tracy](https://github.com/wolfpld/tracy) zones (option
+`ENGINE_ENABLE_PROFILING`, on by default when the nix environment provides Tracy; the web
+build compiles it out). The dev shell has the profiler GUI and the command-line capture:
+
+```sh
+./build/release/sandbox/sandbox &   # or your program, or ./build/release/bench/ui_bench
+tracy                               # GUI: connect to the running program
+tracy-capture -o frame.tracy -s 5   # or record 5 s to a file (open it in tracy later)
+```
+
+Profile the release preset: the debug build's timings are several times slower and
+distribute differently. Tracy keeps recording until a profiler connects, so a long-running
+profiled program uses more memory over time; build with `-DENGINE_ENABLE_PROFILING=OFF`
+for measurements without it.
+
+What is recorded:
+
+- **Frames:** one frame mark per drawn frame. `Application` zones show `Poll events`,
+  `Frame callback`, and the time the loop sleeps: `Frame rate limit`, `Idle (on demand)`,
+  `Paused (window invisible)`.
+- **UI:** `UiSystem::update` with animations, modals, `ScrollInteraction::update`,
+  `detectLayoutChanges`, `Layout roots` (value: roots laid out), `Lay out root` per root
+  actually laid out, `updateLayout` (value: the root's entity id, text: its name) with
+  `Measure`, `Arrange` and `Second pass (wrapping text)`, `updateWidgets` with one zone per
+  widget type (named after the component, value: how many) and `Set up widget`,
+  `updateWorldTransforms`, `PointerInteraction::update` and picking,
+  `FocusManager::update`, `updateTextFields`, `runAfterEvents`; `UiSystem::draw` →
+  `submitDrawables`.
+- **Text:** `Shape (cache miss)` (text: the string; cache hits are not zoned, there are
+  thousands per frame) with `Bidi levels` and `HarfBuzz shape`, `Build glyph` (value: the
+  code point), `wrapLines`, `Renderer::drawText`. A message marks a cleared shaped-run cache.
+- **Rendering:** `Renderer::endFrame` with `uploadChangedFonts`, `DrawList::build`
+  (`DrawList sort`, `DrawList vertices and footprints`), `submitFrame` → `computeDamage`
+  (`mergeRects`), `submitClear`, `submitDrawList`, `present`, and `bgfx::frame` (bgfx
+  renders there, including the wait for vsync). Messages mark resizes, a new canvas and
+  font textures recreated larger.
+- **Plots:** `Draw calls`, `Quads`, `Redrawn %`, `GPU ms`, `Font upload bytes`,
+  `Atlas pages`, `Layout roots`, `Layout roots laid out`, `Scene entities`; the sandbox adds
+  `Sandbox CPU %` and `Sandbox frames/s` (from its measuring thread, named
+  `CPU measurement`).
+- **Assets:** `ImageCache::load`, `FontCache::load` (text: the path).
+
+Memory: configure with `-DENGINE_PROFILE_MEMORY=ON` and the sandbox and `ui_bench` report
+every global `new`/`delete` to Tracy (its Memory window: allocations, leaks, call sites).
+Each allocation then costs an event, so time measurements are off in such a build; memory
+that libraries take from `malloc` directly (flecs, FreeType, HarfBuzz, bgfx) is not seen.
+Your own program links `engine_profile_memory` for the same.
+
+Instrumenting your own code (`engine/core/profiling.hpp`; all compile to nothing without
+profiling):
+
+| Macro | |
+|---|---|
+| `ENGINE_ZONE_SCOPED`, `ENGINE_ZONE_SCOPED_N("name")` | A zone until the end of the scope (named after the function, or given a name). One per scope: nest a block for a second. |
+| `ENGINE_ZONE_TEXT(text, size)`, `ENGINE_ZONE_NAME(text, size)`, `ENGINE_ZONE_VALUE(n)` | Text, a run-time name or a number on the scope's zone. |
+| `ENGINE_PLOT("name", value)` | A value over time; `ENGINE_PLOT_NUMBER`, `ENGINE_PLOT_PERCENT`, `ENGINE_PLOT_MEMORY("name")` set its format (once). |
+| `ENGINE_MESSAGE_L("literal")`, `ENGINE_MESSAGE(text, size)` | A message on the timeline. |
+| `ENGINE_FRAME_MARK`, `ENGINE_FRAME_MARK_NAMED("name")` | End of a frame (the engine marks its own frames); a named mark starts a second frame set. |
+| `ENGINE_THREAD_NAME("name")` | Names the calling thread. |
+| `engine::kProfilingEnabled` | `constexpr bool`, for work only profiling needs (`if constexpr`). |
+
+Names passed to plots, messages (`_L`) and named frame marks must be string literals:
+Tracy tells them apart by address.
+
 ### OpenGL ES on the desktop (the web shader path)
 
 ```sh
