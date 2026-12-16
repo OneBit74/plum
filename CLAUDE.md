@@ -20,6 +20,13 @@ recipes. The owner asked (2026-12-13) for it to be maintained in every future ta
   the updated `docs/images/*.png` with the guide; `tests/guide_examples_test.cpp` checks that
   the guide shows the examples' current code.
 
+## Algorithms and data structures
+
+`docs/ALGORITHMS.md` describes the engine's data structures and algorithms, with the files
+they live in. The owner asked (2026-12-16) for it to be kept current: a change to a data
+structure or algorithm (new, replaced, or behaving differently) updates
+`docs/ALGORITHMS.md` in the same commit.
+
 ## Commits
 
 Commit without asking for permission, whenever it makes sense: after a finished,

@@ -9,6 +9,8 @@ The code examples with pictures, the recipes included, come from
 next to it, the code is compiled, and `tests/docs_examples_test.cpp` checks that the
 recipes behave as described (see [Keeping this guide current](#keeping-this-guide-current)).
 
+How the engine works inside (data structures and algorithms): [ALGORITHMS.md](ALGORITHMS.md).
+
 ## Contents
 
 1. [Conventions](#conventions)

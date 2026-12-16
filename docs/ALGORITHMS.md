@@ -1,0 +1,171 @@
+# Algorithms and data structures
+
+How the engine works inside: the data structures and algorithms of each part, with the
+files they live in. `docs/GUIDE.md` explains how to use the engine; this file explains how
+it is built. Keep it current: a change to a data structure or algorithm updates this file
+in the same commit (see `CLAUDE.md`).
+
+## ECS and scene
+
+`engine/ecs/src/scene.cpp`, `interaction.cpp`, `stacking.hpp`, `modal.cpp`
+
+- **flecs archetype storage.** Entities with the same set of components share a table, one
+  array per component. Queries iterate tables, not entities; cached queries remember their
+  matching tables (the layout cache uses one with optional terms).
+- **Hierarchy.** Parent links are `(ChildOf, parent)` pairs; `OrderedChildren` (added to every
+  entity with a `Transform2D`) keeps siblings in creation order, which is drawing and layout
+  order. `placeBefore`/`placeAfter` reorder with `ecs_set_child_order`.
+- **Scene pass.** One depth-first traversal from the root (`updateWorldTransforms`,
+  `submitDrawables`): world transform = parent × local (`glm::mat3` affine); draw order key
+  (layer, stack, z), ties broken by scene order through the renderer's stable sort. A
+  stacking context (window) replaces its descendants' layer and gives them stack =
+  order + 1 (`detail::StackScope`), so a window draws as one unit.
+- **Picking** (`pick`, `pickTopmost`, `pickDropTarget`) repeats the same traversal; each hit
+  is a candidate compared by (layer, stack, z, sequence number), the last drawn wins. Points
+  are tested in the entity's local space (inverse world transform), so rotated and scaled
+  boxes hit where drawn; rounded corners use the box's signed distance. A stacking
+  context's own area blocks what lies behind it. An active modal sets a floor
+  (layer, stack) below which nothing is hit.
+- **Event bubbling** (`bubble`): emits on the entity, then each ancestor (time proportional
+  to the entity's depth), until a handler sets `handled` or the modal is reached.
+
+## Layout
+
+`engine/ecs/src/layout.cpp`, `layout_cache.cpp`
+
+- **Flexbox-like, two passes.** *Measure* bottom-up computes preferred, minimum and maximum
+  sizes per entity (hash maps keyed by entity id, alive for one `updateLayout` call);
+  *arrange* top-down writes positions (snapped to physical pixels) and `LayoutRect`s.
+- **Flexible lengths** follow the CSS algorithm: distribute the free space by grow weight
+  (or shrink × basis), freeze items that hit their minimum or maximum, redistribute among
+  the rest until nothing moves. Across the direction, stretch is clamped to min/max and
+  oversized items are narrowed to the container.
+- **Wrapping text** needs a second measure/arrange pass: its height depends on the width the
+  first pass gave it (`assignedWidth_`).
+- **Layout reuse** (`updateLayoutIfChanged`): per root a `LayoutCache{dirty, available,
+  contentScale}`. Each laid-out entity keeps `LayoutInputs`, a copy of the values layout read
+  (sizing rules, text, size, font, features, wrap, image size, scroll offset, text field
+  parameters). `detectLayoutChanges` compares copies and components through one cached
+  query each frame (time proportional to the number of nodes, no text measuring), updates
+  a differing copy and marks its root. Observers on OnAdd/OnRemove of `(ChildOf, *)`,
+  `Hidden`, `Floating`, `BeingDragged` and the layout components catch structure changes.
+  `markLayoutDirty` walks up to the root (stops at `Floating`) and sets `dirty`, data only.
+  Verification mode lays clean roots out anyway and compares positions and rects.
+
+## Text
+
+`engine/text/src/` (`slug_font_data.cpp`, `glyph_outline.cpp`, `shaper.cpp`,
+`text_layout.cpp`, `text_editor.cpp`), shaders `engine/render/shaders/fs_text.sc`
+
+- **Slug glyph rendering.** No glyph bitmap atlas: outlines are quadratic Bézier curves in a
+  curve texture (RGBA16F: x1, y1, x2, y2 per texel). Each glyph is cut into horizontal and
+  vertical bands; a band texture (RG16UI) lists, per band, the curves crossing it, sorted.
+  The pixel shader casts one ray along x and one along y through its bands' curves only,
+  solves the quadratics analytically and accumulates a winding number into antialiased
+  coverage. Band counts per glyph: the fewest (up to 16) that reach the smallest maximum
+  curves-per-band; identical neighbouring band lists are shared. Each contour and each
+  glyph's band block stay in one texture row (the shader reads `x + i` without wrapping).
+  Textures only grow (glyphs on demand); new rows are uploaded with partial updates.
+- **Cubic → quadratic.** CFF cubics are subdivided recursively until a quadratic
+  approximates each piece within 1/4096 em.
+- **Shaping.** HarfBuzz per item; results cached in a hash map from (features, text) to a
+  reference-counted `ShapedRun`, cleared past 4096 entries (handed-out runs stay valid).
+  Hit and miss counters (`shapeCacheStats`).
+- **Font fallback.** A line is split into items by the first font of the chain that has
+  each character (spaces join a run only between two of its characters, combining marks
+  stay with their base); each item is shaped with its own font.
+- **Bidi.** A subset of the Unicode bidi algorithm (UAX #9): classes from general category
+  and script, rules P2/P3, W1–W3, W7, N1/N2, I1/I2, L1, then L2 (reversing runs per line).
+  Not implemented: explicit embeddings and isolates, W4–W6, L3/L4.
+- **Line wrapping** (`wrapLines`): greedy, breaking after spaces, splitting words longer
+  than a line.
+- **Carets.** Each cluster's edges from its glyphs; characters inside one cluster
+  (ligatures, combining marks) share its width evenly. Hit testing picks the nearest caret
+  (carets are not monotonic across direction changes).
+- **Text editor.** Caret and selection are UTF-8 byte offsets on code point boundaries.
+  Undo is a stack of snapshots (text, caret, anchor; at most 200); typing groups into words.
+
+## Rendering
+
+`engine/render/src/` (`draw_list.cpp`, `damage.cpp`, `atlas_packer.cpp`,
+`bgfx_renderer.cpp`, `bgfx_quad_pipelines.cpp`, `bgfx_image_atlas.cpp`), `core/slot_map.hpp`
+
+- **DrawList.** Quads (boxes, glyphs, images) are collected per frame, stable-sorted by
+  (layer, stack, z, material), then cut into batches on a change of kind, layer, material or
+  clip, or after 16 384 quads (16-bit indices). Vertices go into bgfx's per-frame
+  transient buffers; one draw call per batch. Quads entirely outside their clip are dropped
+  before sorting.
+- **Rounded boxes and shadows.** Per-pixel signed distance to a rounded rectangle;
+  coverage = clamp(0.5 − distance / pixel size), the pixel size taken from the derivative
+  of the local position, so rotated boxes stay antialiased. Blur: Gaussian across the edge
+  through an `erf` approximation (max error 1.3e-4) of the same distance.
+- **Premultiplied alpha** everywhere (blend ONE, INV_SRC_ALPHA).
+- **Image atlas.** 2048×2048 pages; a guillotine packer (binary tree of free rectangles):
+  best area fit, the cut that keeps the larger leftover piece whole, freeing merges sibling
+  leaves back. 8-texel edge-repeating gutters stop filtering from mixing neighbours.
+  Mipmaps by a 2×2 box filter on premultiplied colors. Images over 512 px get their own
+  texture.
+- **Slot map.** Image ids are slot index + generation: stale ids are rejected instead of
+  drawing whatever reuses the slot.
+
+## Partial redraws
+
+`engine/render/src/damage.cpp`, `draw_list.cpp`, `bgfx_renderer.cpp`
+
+- **Footprint per quad** (after sorting): an FNV-1a hash of everything that decides its
+  pixels (vertices, kind, layer, stack, material, image id, clip), its screen bounds within
+  its clip, and for opaque unrotated boxes without blur the area it fully hides (its rect
+  minus the largest corner radius and a pixel of edge).
+- **Matching frames.** A hash map from hash to the previous frame's quad indices; the k-th
+  occurrence of a hash pairs with the k-th, in about linear time. Unmatched quads, in either
+  frame, are damage.
+- **Occlusion.** Damage is dropped when an unchanged opaque quad drawn later contains it
+  (a linear scan over the few opaque quads).
+- **Merging rectangles.** When there are more than 64, first one per 64-pixel grid cell;
+  then greedy merging while two overlap or touch or their union adds little area; then the
+  cheapest pairs until at most 8 remain. The result is disjoint, so each area is cleared
+  (an opaque quad cut by the scissor) and drawn on its own: every batch whose bounds reach
+  it, with scissor = clip ∩ area ∩ batch bounds. More than 60 % of the window: one full redraw.
+- **Canvas.** The frame lives in an RGBA8 render target, copied to the window each frame
+  without blending (rows flipped where render targets start at the bottom, OpenGL).
+
+## Frame loop
+
+`engine/app/src/application.cpp`, `engine/ecs/src/frames.cpp`, `ui.cpp`, `after_events.cpp`
+
+- **On-demand frames.** An event-driven loop: frame requests reduce to the earliest
+  deadline (one value in the `FrameDemand` singleton, then `Application::nextFrameAt_`);
+  the loop sleeps in `waitEvents` until input or that deadline. A fixed number of settle
+  frames (3) follow input. A frame-rate cap (120 focused, 30 unfocused) backs up vsync.
+- **UiSystem order**: animations, modals onto the top layer, scrolling, layout (changed
+  roots), widgets, world transforms, pointer, focus, text fields, queued actions.
+- **Deferred work.** `afterEvents`: a FIFO of actions run after the frame's events (rerun
+  until empty, at most 64 rounds), because flecs cannot create observers for an event or
+  delete an ancestor of its entity while delivering it. `FocusRequest`: a singleton the
+  FocusManager applies once. Both singletons exist from registration on, so writing them
+  is never a structural change.
+
+## Input and focus
+
+`engine/platform/src/glfw_window.cpp`, `engine/ecs/src/interaction.cpp`, `focus.cpp`,
+`scroll.cpp`
+
+- **Pointer buttons.** GLFW callbacks record every button change with its position; the
+  frame replays them in order, so a click shorter than a frame still registers. Pointer
+  motion is sampled once per frame.
+- **Drag.** The grabbed point is kept in the target's local space; each frame solves
+  parent × (position + R·S·grab) = pointer for the new position, so it stays under the
+  pointer while parent or target move.
+- **Focus.** Tab order is the depth-first scene order (inside the modal when one is open).
+- **Smooth scrolling.** Exponential easing towards a target (rate 18/s); auto-scroll speed
+  grows linearly with the distance past the edge.
+
+## Assets and services
+
+`engine/assets/src/`, composition roots in `sandbox/main.cpp`, `bench/ui_bench.cpp`
+
+- **Reference-counted handles** (`ImageHandle`, `FontHandle`, both `shared_ptr` based): the
+  last copy releases the GPU resource. Caches map normalized paths to handles; missing
+  images share one placeholder. GPU releases wait until after the frame that may use them.
+- **Dependency injection** with Fruit: services form a graph checked at compile time;
+  per-entity data lives in flecs, never in services.
