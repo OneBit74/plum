@@ -466,6 +466,7 @@ flecs::entity buildScrollList(flecs::entity root) {
           .set<LayoutContainer>({.direction = LayoutDirection::Column, .gap = 2, .align = LayoutAlign::Stretch})
           .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(104)})
           .set<ScrollContainer>({})
+          .set<Themed>({.radius = ThemeRadius::Window})  // rows clip to its rounded corners
           .set<ReorderableChildren>({.kind = "row"});
   // Logs the first rows' new order, for tools/web-interaction-test.mjs.
   list.observe<Reordered>([](flecs::entity self, Reordered&) {

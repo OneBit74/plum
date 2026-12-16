@@ -44,9 +44,9 @@
 namespace engine {
 namespace {
 
-static_assert(sizeof(BoxVertex) == 56, "BoxVertex must match the box vertex layout");
-static_assert(sizeof(GlyphVertex) == 52, "GlyphVertex must match the glyph vertex layout");
-static_assert(sizeof(ImageVertex) == 20, "ImageVertex must match the image vertex layout");
+static_assert(sizeof(BoxVertex) == 104, "BoxVertex must match the box vertex layout");
+static_assert(sizeof(GlyphVertex) == 100, "GlyphVertex must match the glyph vertex layout");
+static_assert(sizeof(ImageVertex) == 68, "ImageVertex must match the image vertex layout");
 
 const bgfx::EmbeddedShader kEmbeddedShaders[] = {
     BGFX_EMBEDDED_SHADER(vs_box),  BGFX_EMBEDDED_SHADER(fs_box),
@@ -111,6 +111,9 @@ QuadPipelines::QuadPipelines() {
       .add(bgfx::Attrib::TexCoord2, 4, bgfx::AttribType::Float)
       .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
       .add(bgfx::Attrib::Color1, 4, bgfx::AttribType::Uint8, true)
+      .add(bgfx::Attrib::TexCoord3, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord4, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord5, 4, bgfx::AttribType::Float)
       .end();
   glyphLayout_.begin()
       .add(bgfx::Attrib::Position, 2, bgfx::AttribType::Float)
@@ -118,11 +121,17 @@ QuadPipelines::QuadPipelines() {
       .add(bgfx::Attrib::TexCoord1, 4, bgfx::AttribType::Float)
       .add(bgfx::Attrib::TexCoord2, 4, bgfx::AttribType::Float)
       .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
+      .add(bgfx::Attrib::TexCoord3, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord4, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord5, 4, bgfx::AttribType::Float)
       .end();
   imageLayout_.begin()
       .add(bgfx::Attrib::Position, 2, bgfx::AttribType::Float)
       .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
       .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
+      .add(bgfx::Attrib::TexCoord3, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord4, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord5, 4, bgfx::AttribType::Float)
       .end();
 
   boxProgram_ = createProgram("vs_box", "fs_box");

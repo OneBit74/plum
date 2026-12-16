@@ -309,20 +309,56 @@ TEST(DrawListTest, ImagesWithDifferentTexturesBreakBatches) {
   EXPECT_EQ(list.batches()[1].firstQuad, 2U);
 }
 
-TEST(DrawListTest, ClipChangesBreakBatches) {
+TEST(DrawListTest, ClipsTravelWithTheVerticesAndDoNotBreakBatches) {
   const engine::ClipRect field{{0.0F, 0.0F}, {50.0F, 20.0F}};
   DrawList list;
   list.addBox({.size = {1, 1}});
   list.addBox({.size = {1, 1}, .clip = field});
-  list.addBox({.size = {1, 1}, .clip = field});
-  list.addBox({.size = {1, 1}});
+  list.addImage({.size = {1, 1}, .clip = field}, 1);
   list.build();
-  const auto batches = list.batches();
-  ASSERT_EQ(batches.size(), 3U);
-  EXPECT_FALSE(batches[0].clip.has_value());
-  EXPECT_EQ(batches[1].clip, field);
-  EXPECT_EQ(batches[1].quadCount, 2U);
-  EXPECT_FALSE(batches[2].clip.has_value());
+  ASSERT_EQ(list.batches().size(), 2U);  // boxes, then the image
+  EXPECT_EQ(list.batches()[0].quadCount, 2U);
+  const auto boxes = list.boxVertices();
+  const engine::VertexClip none;
+  EXPECT_EQ(boxes[0].clip.rect, none.rect);
+  EXPECT_LT(boxes[0].clip.local.z, 0.0F);  // no shape
+  for (std::size_t i = 4; i < 8; ++i) {
+    EXPECT_EQ(boxes[i].clip.rect, glm::vec4(0.0F, 0.0F, 50.0F, 20.0F));
+  }
+  EXPECT_EQ(list.imageVertices()[0].clip.rect, glm::vec4(0.0F, 0.0F, 50.0F, 20.0F));
+}
+
+TEST(DrawListTest, ClipShapesGiveEachCornerItsShapeCoordinates) {
+  // A 40 x 20 clip centered at (100, 50), turned a quarter (its x runs down the window).
+  engine::ClipShape shape{.halfSize = {20.0F, 10.0F}, .radii = glm::vec4{4.0F}};
+  shape.toLocal = glm::inverse(engine::affine2D({100.0F, 50.0F}, std::numbers::pi_v<float> * 0.5F, glm::vec2{1.0F}));
+  DrawList list;
+  list.addBox({.center = {100, 50}, .size = {10, 6}, .clip = engine::ClipRect{{90, 30}, {110, 70}}, .clipShape = shape});
+  list.build();
+  const auto boxes = list.boxVertices();
+  ASSERT_EQ(boxes.size(), 4U);
+  for (const engine::BoxVertex& v : boxes) {
+    const glm::vec3 expected = shape.toLocal * glm::vec3{v.x, v.y, 1.0F};
+    EXPECT_NEAR(v.clip.local.x, expected.x, 1e-4F);
+    EXPECT_NEAR(v.clip.local.y, expected.y, 1e-4F);
+    EXPECT_EQ(v.clip.local.z, 20.0F);
+    EXPECT_EQ(v.clip.local.w, 10.0F);
+    EXPECT_EQ(v.clip.radii, glm::vec4{4.0F});
+  }
+  // Top-left corner of the quad (window x < 100, y < 50) lies at local y > 0, x < 0.
+  EXPECT_LT(boxes[0].clip.local.x, 0.0F);
+  EXPECT_GT(boxes[0].clip.local.y, 0.0F);
+  EXPECT_TRUE(engine::insideClipShape(shape, {100.0F, 65.0F}));   // 15 down = local x 15
+  EXPECT_FALSE(engine::insideClipShape(shape, {115.0F, 50.0F}));  // 15 right = local y -15
+  EXPECT_FALSE(engine::insideClipShape(shape, {109.5F, 69.5F}));  // the rounded corner
+}
+
+TEST(DrawListTest, OpaqueBoxesUnderAClipShapeHideNothing) {
+  DrawList list;
+  list.addBox({.center = {50, 50}, .size = {40, 40}, .color = {1, 0, 0, 1},
+               .clip = engine::ClipRect{{0, 0}, {100, 100}}, .clipShape = engine::ClipShape{.halfSize = {50, 50}}});
+  list.build();
+  EXPECT_FALSE(list.footprints()[0].opaque.has_value());
 }
 
 TEST(DrawListTest, DropsQuadsOutsideTheirClip) {
@@ -335,9 +371,8 @@ TEST(DrawListTest, DropsQuadsOutsideTheirClip) {
   list.addBox({.center = {50, 300}, .size = {10, 10}});                 // no clip: kept
   list.addImage({.center = {50, 300}, .size = {10, 10}, .clip = view}, 2);
   list.build();
-  ASSERT_EQ(list.batches().size(), 2U);
-  EXPECT_EQ(list.batches()[0].quadCount, 2U);  // inside and straddling
-  EXPECT_EQ(list.batches()[1].quadCount, 1U);  // unclipped
+  ASSERT_EQ(list.batches().size(), 1U);         // clips do not break batches
+  EXPECT_EQ(list.batches()[0].quadCount, 3U);  // inside, straddling, unclipped
   EXPECT_TRUE(list.imageVertices().empty());
 }
 

@@ -408,6 +408,61 @@ TEST_F(GpuFixture, RoundedBoxesMatchTheCpuDistance) {
   EXPECT_NEAR(circle, std::numbers::pi_v<float> * 900.0F, 3.0F);
 }
 
+// Clips are cut per pixel by the shaders: a pixel-aligned rect exactly (like a scissor), a
+// fractional edge antialiased, a rotated rounded shape as the CPU distance says. All three
+// boxes have different clips and still draw in one batch.
+TEST_F(GpuFixture, ClipsMatchTheCpuShape) {
+  const glm::vec4 white{1.0F};
+  engine::ClipShape shape{.halfSize = {40.0F, 25.0F}, .radii = glm::vec4{10.0F}};
+  const glm::mat3 shapeWorld = engine::affine2D({200.0F, 70.0F}, 0.5F, glm::vec2{1.0F});
+  shape.toLocal = glm::inverse(shapeWorld);
+  const engine::ClipRect shapeBounds = engine::transformedBounds(shapeWorld, {-40.0F, -25.0F}, {40.0F, 25.0F});
+  const engine::ClipRect aligned{{20.0F, 30.0F}, {70.0F, 60.0F}};
+  const engine::ClipRect fractional{{280.25F, 35.0F}, {330.5F, 70.0F}};
+  const std::vector<engine::Box> boxes{
+      {.center = {60, 50}, .size = {100, 60}, .color = white, .clip = aligned},
+      {.center = {200, 70}, .size = {130, 130}, .color = white, .clip = shapeBounds, .clipShape = shape},
+      {.center = {300, 50}, .size = {80, 60}, .color = white, .clip = fractional},
+  };
+  engine::DrawList list;
+  for (const engine::Box& box : boxes) {
+    list.addBox(box);
+  }
+  list.build();
+  ASSERT_EQ(list.batches().size(), 1U);
+  const std::vector<std::uint8_t> rgba =
+      renderRgba([&](bgfx::ViewId view) { EXPECT_TRUE(pipelines_->submitBoxes(view, list.boxVertices())); });
+  const auto red = [&](std::uint32_t x, std::uint32_t y) { return int{rgba[(std::size_t{y} * kWidth + x) * 4]}; };
+
+  // The aligned rect: exactly its pixels.
+  for (std::uint32_t y = 0; y < 120; ++y) {
+    for (std::uint32_t x = 0; x < 120; ++x) {
+      const bool inside = x >= 20 && x < 70 && y >= 30 && y < 60;
+      ASSERT_EQ(red(x, y), inside ? 255 : 0) << x << ", " << y;
+    }
+  }
+  // The rotated rounded shape: coverage 0.5 - distance (one unit per pixel, unscaled).
+  int maxError = 0;
+  for (std::uint32_t y = 0; y < 140; ++y) {
+    for (std::uint32_t x = 130; x < 270; ++x) {
+      const glm::vec3 local = shape.toLocal * glm::vec3{static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F, 1.0F};
+      const float d = engine::roundedBoxDistance({local.x, local.y}, shape.halfSize, shape.radii);
+      const float expected = std::clamp(0.5F - d, 0.0F, 1.0F);
+      maxError = std::max(maxError, std::abs(red(x, y) - static_cast<int>(std::lround(expected * 255.0F))));
+    }
+  }
+  std::printf("[ gpu      ] clip shape max error %d\n", maxError);
+  EXPECT_LE(maxError, 2);
+  // The fractional rect: a quarter cut off the left column, half the right one.
+  for (std::uint32_t y = 35; y < 70; ++y) {
+    ASSERT_NEAR(red(279, y), 0, 1);
+    ASSERT_NEAR(red(280, y), 191, 2) << y;
+    ASSERT_EQ(red(300, y), 255);
+    ASSERT_NEAR(red(330, y), 128, 2) << y;
+    ASSERT_NEAR(red(331, y), 0, 1);
+  }
+}
+
 // Shadows: blurred rounded boxes match the CPU formula, the erf approximation is close to
 // std::erf, and the fade across a straight edge is the exact Gaussian.
 TEST_F(GpuFixture, BlurredBoxesMatchTheCpuFormula) {

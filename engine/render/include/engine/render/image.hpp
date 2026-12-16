@@ -29,7 +29,9 @@ struct Image {
   /// before anything with a higher one, whatever their z (stacking contexts, see the ECS).
   std::uint16_t stack{0};
   glm::mat3 transform{1.0F};        // applied after center/size/rotation (see affine2d.hpp)
-  std::optional<ClipRect> clip{};  // window-pixel scissor; none draws everywhere
+  std::optional<ClipRect> clip{};  // window pixels drawn into; none draws everywhere
+  /// A rotated or rounded clip (see ClipShape), inside `clip`; none: `clip` alone.
+  std::optional<ClipShape> clipShape{};
 };
 
 }  // namespace engine

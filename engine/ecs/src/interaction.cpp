@@ -14,6 +14,7 @@
 #include "engine/ecs/modal.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "clipping.hpp"
 #include "stacking.hpp"
 #include "engine/render/affine2d.hpp"
 
@@ -91,16 +92,16 @@ struct PickFilter {
 
 // Mirrors submitDrawables(): same traversal, so sequence numbers match draw order.
 void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
-                 const std::optional<ClipRect>& clip, std::uint32_t& sequence, Candidate& best,
+                 const detail::SceneClip& clip, std::uint32_t& sequence, Candidate& best,
                  bool& found, const PickFilter& filter, detail::StackScope scope) {
   if (entity.has<Hidden>() || (filter.skip.id() != 0 && entity == filter.skip)) {
     return;
   }
   const bool contextRoot = !scope.active && entity.has<StackingContext>();
   scope = detail::enterScope(entity, scope);
-  // Inside a scroll container only its visible part can be hit.
-  const bool clippedAway = clip && !(point.x >= clip->min.x && point.x < clip->max.x &&
-                                     point.y >= clip->min.y && point.y < clip->max.y);
+  // Inside a scroll container only its visible part can be hit (rounded corners and
+  // rotated containers exactly, as drawn).
+  const bool clippedAway = !clip.contains(point);
   const WorldTransform2D* own = entity.try_get<WorldTransform2D>();
   const glm::mat3& world = own != nullptr ? own->matrix : parent;
   const std::uint32_t mySequence = sequence++;
@@ -117,11 +118,10 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
       found = true;
     }
   }
-  std::optional<ClipRect> childClip = clip;
+  detail::SceneClip childClip = clip;
   const LayoutRect* rect = entity.try_get<LayoutRect>();
   if (entity.has<ScrollContainer>() && rect != nullptr) {
-    const ClipRect bounds = transformedBounds(world, glm::vec2{0.0F}, rect->size);
-    childClip = clip ? intersect(*clip, bounds) : bounds;
+    childClip = detail::clipInside(clip, world, glm::vec2{0.0F}, rect->size, cornerRadiiOf(entity));
   }
   entity.children([&](flecs::entity child) {
     pickSubtree(child, world, point, childClip, sequence, best, found, filter, scope);
@@ -186,7 +186,7 @@ flecs::entity pickDropTarget(flecs::entity root, glm::vec2 point, std::string_vi
   std::uint32_t sequence = 0;
   Candidate best;
   bool found = false;
-  pickSubtree(root, glm::mat3{1.0F}, point, std::nullopt, sequence, best, found,
+  pickSubtree(root, glm::mat3{1.0F}, point, detail::SceneClip{}, sequence, best, found,
               modalFloor(root, PickFilter{.dropTargets = true, .kind = kind, .skip = skip}), {});
   return found && best.accepted ? best.entity : flecs::entity{};
 }
@@ -196,7 +196,7 @@ flecs::entity pick(flecs::entity root, glm::vec2 point) {
   std::uint32_t sequence = 0;
   Candidate best;
   bool found = false;
-  pickSubtree(root, glm::mat3{1.0F}, point, std::nullopt, sequence, best, found, modalFloor(root, {}), {});
+  pickSubtree(root, glm::mat3{1.0F}, point, detail::SceneClip{}, sequence, best, found, modalFloor(root, {}), {});
   return found && best.accepted ? best.entity : flecs::entity{};
 }
 
@@ -205,7 +205,7 @@ flecs::entity pickTopmost(flecs::entity root, glm::vec2 point) {
   std::uint32_t sequence = 0;
   Candidate best;
   bool found = false;
-  pickSubtree(root, glm::mat3{1.0F}, point, std::nullopt, sequence, best, found, modalFloor(root, {}), {});
+  pickSubtree(root, glm::mat3{1.0F}, point, detail::SceneClip{}, sequence, best, found, modalFloor(root, {}), {});
   return found ? best.entity : flecs::entity{};
 }
 

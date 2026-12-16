@@ -8,13 +8,27 @@
 namespace engine {
 
 /// An axis-aligned rectangle in window pixels (origin top-left, y down). Drawing with one
-/// keeps pixels outside it untouched (a GPU scissor). Clip changes break batches.
+/// keeps pixels outside it untouched. The shaders cut against it per pixel (antialiased at
+/// fractional edges), so clips do not break batches.
 struct ClipRect {
   glm::vec2 min{0.0F};
   glm::vec2 max{0.0F};
 
   [[nodiscard]] bool empty() const { return max.x <= min.x || max.y <= min.y; }
   friend bool operator==(const ClipRect&, const ClipRect&) = default;
+};
+
+/// A clip in a container's own coordinates: a rectangle, possibly rotated or scaled with
+/// its container and with rounded corners. Drawing keeps only what lies inside it, in
+/// addition to the (axis-aligned) ClipRect, which must contain it. `toLocal` maps window
+/// pixels to coordinates centered on the rectangle; `radii` are fitted already
+/// (top-left, top-right, bottom-right, bottom-left, see fitCornerRadii()).
+struct ClipShape {
+  glm::mat3 toLocal{1.0F};
+  glm::vec2 halfSize{0.0F};
+  glm::vec4 radii{0.0F};
+
+  friend bool operator==(const ClipShape&, const ClipShape&) = default;
 };
 
 /// A scissor in physical framebuffer pixels: x, y, width, height.

@@ -35,7 +35,9 @@ struct Box {
   std::uint16_t stack{0};
   MaterialId material{kSolidColorMaterial};
   glm::mat3 transform{1.0F};  // applied after center/size/rotation (see affine2d.hpp)
-  std::optional<ClipRect> clip{};  // window-pixel scissor; none draws everywhere
+  std::optional<ClipRect> clip{};  // window pixels drawn into; none draws everywhere
+  /// A rotated or rounded clip (see ClipShape), inside `clip`; none: `clip` alone.
+  std::optional<ClipShape> clipShape{};
   /// Per-corner colors (straight alpha; top-left, top-right, bottom-right, bottom-left)
   /// instead of `color`: gradients. Interpolated across the quad's two triangles, which is
   /// exact for gradients along one axis.
@@ -89,6 +91,12 @@ struct Box {
   const float r = p.x > 0.0F ? (p.y > 0.0F ? radii.z : radii.y) : (p.y > 0.0F ? radii.w : radii.x);
   const glm::vec2 q = glm::abs(p) - halfSize + r;
   return std::min(std::max(q.x, q.y), 0.0F) + glm::length(glm::max(q, glm::vec2{0.0F})) - r;
+}
+
+/// Whether a window point lies inside a clip shape (the same test the shaders make).
+[[nodiscard]] inline bool insideClipShape(const ClipShape& shape, glm::vec2 point) {
+  const glm::vec3 local = shape.toLocal * glm::vec3{point, 1.0F};
+  return roundedBoxDistance({local.x, local.y}, shape.halfSize, shape.radii) < 0.0F;
 }
 
 }  // namespace engine

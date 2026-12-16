@@ -1027,7 +1027,13 @@ every frame before layout.
 **data** · `ecs/scroll.hpp`
 
 On a `LayoutContainer` with a fixed or grow size: its children keep their full size and
-are shifted by `offset`; the subtree is clipped to the container. Content scrolled out of
+are shifted by `offset`; the subtree is clipped to the container. The clip follows the
+container's shape: rounded corners (its `Themed::radius` or `BoxVisual::cornerRadii`; a
+container without a visible box can take a radius through `Themed{.radius = ...}`) and
+rotation or scale are clipped exactly, with antialiased edges, and picking uses the same
+shape (a row's corner cut off by the container cannot be clicked). Nested containers
+intersect their clips; when several of them are rounded or rotated, the innermost one is
+exact and the outer ones clip to their screen bounding boxes. Content scrolled out of
 view costs little: laid-out text outside the clip is neither shaped nor drawn, and quads
 outside their clip are dropped before sorting.
 
@@ -1086,8 +1092,9 @@ All in `ScrollInteraction::update`:
 - **Focus:** when focus moves into a container, the focused entity is scrolled into view.
 
 With `seconds` (a monotonic clock) wheel, keys, paging and scroll-into-view ease towards
-their target; without it they jump. `visibleClip(entity)` gives the clip the scene applies
-to an entity, for overlays you draw yourself.
+their target; without it they jump. `visibleClip(entity)` gives the clip rectangle the
+scene applies to an entity, for overlays you draw yourself (the rectangle only, not a
+rounded or rotated shape; child entities get both).
 
 <!-- guide-example: scroll-list -->
 ```cpp
@@ -1891,7 +1898,13 @@ the edges for shadows. `roundedBoxDistance` / `fitCornerRadii`
 (`render/box.hpp`) give the shape on the CPU, for hit tests.
 Each draw takes `layer`, `stack` (sorts between layer and z: everything with a lower stack
 draws first; the ECS uses it for stacking contexts), `z`, a `transform` (`glm::mat3`, see `affine2d.hpp`:
-`affine2D`, `rotationAround`) and an optional `clip` rectangle.
+`affine2D`, `rotationAround`), an optional `clip` rectangle (window pixels) and an optional
+`clipShape` (`ClipShape{toLocal, halfSize, radii}`, `render/clip_rect.hpp`: a rectangle in
+its own coordinates, rotated, scaled or rounded; `toLocal` maps window pixels to
+coordinates centered on it; it must lie inside `clip`). The shaders cut every pixel
+against both, antialiased at fractional edges (pixel-aligned edges stay hard), so draws
+with different clips still share a draw call. `insideClipShape(shape, point)`
+(`render/box.hpp`) is the same test on the CPU.
 `requestScreenshot(done)` captures the next frame; `done` gets its pixels (`Screenshot`:
 RGBA8, physical pixels, top row first) a frame or two later. `viewportSize()` is the
 drawable area in logical pixels. When a font gains glyphs,

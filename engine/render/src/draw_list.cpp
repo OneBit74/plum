@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstddef>
+#include <cstring>
 #include <tuple>
 
 #include "engine/core/profiling.hpp"
@@ -76,6 +78,34 @@ void appendGlyph(const GlyphQuad& quad, std::uint32_t abgr, const glm::mat3& tra
   vertex(quad.screenMin.x, quad.screenMax.y, quad.emMin.x, quad.emMin.y);
 }
 
+// The clip data of the quad just appended: the rect and, with a shape, each corner in the
+// shape's coordinates (affine, so interpolating them is exact).
+template <typename Vertex>
+void clipLastQuad(std::vector<Vertex>& vertices, const std::optional<ClipRect>& clip,
+                  const std::optional<ClipShape>& shape) {
+  if (!clip && !shape) {
+    return;
+  }
+  VertexClip data;
+  if (clip) {
+    data.rect = {clip->min, clip->max};
+  }
+  if (shape) {
+    data.local.z = shape->halfSize.x;
+    data.local.w = shape->halfSize.y;
+    data.radii = shape->radii;
+  }
+  for (std::size_t i = vertices.size() - 4; i < vertices.size(); ++i) {
+    Vertex& v = vertices[i];
+    v.clip = data;
+    if (shape) {
+      const glm::vec3 local = shape->toLocal * glm::vec3{v.x, v.y, 1.0F};
+      v.clip.local.x = local.x;
+      v.clip.local.y = local.y;
+    }
+  }
+}
+
 // Whether the quad just appended to `vertices` lies entirely outside `clip`; such a quad
 // would draw nothing (the scissor removes it), so it is dropped before sorting.
 template <typename Vertex>
@@ -122,6 +152,9 @@ std::optional<ClipRect> opaqueArea(const Box& box) {
   const glm::vec2 lo = transformPoint(box.transform, box.center - half + glm::vec2{inset});
   const glm::vec2 hi = transformPoint(box.transform, box.center + half - glm::vec2{inset});
   ClipRect area{lo + glm::vec2{1.0F}, hi - glm::vec2{1.0F}};
+  if (box.clipShape) {
+    return std::nullopt;  // rounded or rotated clips cut into the area
+  }
   if (box.clip) {
     area = intersect(area, *box.clip);
   }
@@ -131,10 +164,19 @@ std::optional<ClipRect> opaqueArea(const Box& box) {
   return area;
 }
 
+// FNV-1a over 8-byte words (the tail byte by byte): every bit of the data changes the
+// hash, about eight times faster than byte-wise FNV.
 std::uint64_t hashBytes(std::uint64_t hash, const void* data, std::size_t size) {
   const auto* bytes = static_cast<const unsigned char*>(data);
-  for (std::size_t i = 0; i < size; ++i) {
-    hash = (hash ^ bytes[i]) * 1099511628211ULL;  // FNV-1a
+  std::size_t i = 0;
+  for (; i + 8 <= size; i += 8) {
+    std::uint64_t word = 0;
+    std::memcpy(&word, bytes + i, 8);
+    hash = (hash ^ word) * 1099511628211ULL;
+    hash ^= hash >> 29U;  // carry high bits down: the multiply only moves bits up
+  }
+  for (; i < size; ++i) {
+    hash = (hash ^ bytes[i]) * 1099511628211ULL;
   }
   return hash;
 }
@@ -142,6 +184,28 @@ std::uint64_t hashBytes(std::uint64_t hash, const void* data, std::size_t size) 
 template <typename T>
 std::uint64_t hashValue(std::uint64_t hash, const T& value) {
   return hashBytes(hash, &value, sizeof value);
+}
+
+// The clip part of a quad's pixels, hashed once per quad instead of in every vertex (the
+// per-vertex clip data follows from the positions, the rect and the shape).
+std::uint64_t clipHash(const std::optional<ClipRect>& clip, const std::optional<ClipShape>& shape) {
+  std::uint64_t hash = 0;
+  if (clip) {
+    hash = hashValue(hash + 1, *clip);
+  }
+  if (shape) {
+    hash = hashValue(hash + 2, *shape);
+  }
+  return hash;
+}
+
+// A quad's vertices without their clip data (see clipHash()).
+template <typename Vertex>
+std::uint64_t hashQuad(std::uint64_t hash, const Vertex* vertices) {
+  for (int i = 0; i < 4; ++i) {
+    hash = hashBytes(hash, &vertices[i], offsetof(Vertex, clip));
+  }
+  return hash;
 }
 
 template <typename Vertex>
@@ -175,7 +239,9 @@ void DrawList::addBox(const Box& box) {
   if (dropIfOutside(pendingBoxes_, box.clip)) {
     return;
   }
-  items_.push_back({box.layer, box.stack, box.z, box.material, QuadKind::Box, quad, box.clip, 0, opaqueArea(box)});
+  clipLastQuad(pendingBoxes_, box.clip, box.clipShape);
+  items_.push_back({box.layer, box.stack, box.z, box.material, QuadKind::Box, quad, box.clip,
+                    clipHash(box.clip, box.clipShape), 0, opaqueArea(box)});
 }
 
 void DrawList::addImage(const Image& image, MaterialId material) {
@@ -184,21 +250,25 @@ void DrawList::addImage(const Image& image, MaterialId material) {
   if (dropIfOutside(pendingImages_, image.clip)) {
     return;
   }
-  items_.push_back({image.layer, image.stack, image.z, material, QuadKind::Image, quad, image.clip, image.image});
+  clipLastQuad(pendingImages_, image.clip, image.clipShape);
+  items_.push_back({image.layer, image.stack, image.z, material, QuadKind::Image, quad, image.clip,
+                    clipHash(image.clip, image.clipShape), image.image});
 }
 
 void DrawList::addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color,
                          std::uint8_t layer, float z, MaterialId material,
                          const glm::mat3& transform, std::optional<ClipRect> clip,
-                         std::uint16_t stack) {
+                         std::uint16_t stack, std::optional<ClipShape> clipShape) {
   const std::uint32_t abgr = packPremultiplied(color);
+  const std::uint64_t clipped = clipHash(clip, clipShape);
   for (const GlyphQuad& glyph : glyphs) {
     const auto quad = static_cast<std::uint32_t>(pendingGlyphs_.size() / 4);
     appendGlyph(glyph, abgr, transform, pendingGlyphs_);
     if (dropIfOutside(pendingGlyphs_, clip)) {
       continue;
     }
-    items_.push_back({layer, stack, z, material, QuadKind::Glyph, quad, clip});
+    clipLastQuad(pendingGlyphs_, clip, clipShape);
+    items_.push_back({layer, stack, z, material, QuadKind::Glyph, quad, clip, clipped});
   }
 }
 
@@ -243,24 +313,24 @@ void DrawList::build() {
       case QuadKind::Box:
         quad = static_cast<std::uint32_t>(boxVertices_.size() / 4);
         copyQuad(pendingBoxes_, item.quad, boxVertices_);
-        hash = hashBytes(hash, &boxVertices_[std::size_t{quad} * 4], 4 * sizeof(BoxVertex));
+        hash = hashQuad(hash, &boxVertices_[std::size_t{quad} * 4]);
         bounds = quadBounds(&boxVertices_[std::size_t{quad} * 4]);
         break;
       case QuadKind::Glyph:
         quad = static_cast<std::uint32_t>(glyphVertices_.size() / 4);
         copyQuad(pendingGlyphs_, item.quad, glyphVertices_);
-        hash = hashBytes(hash, &glyphVertices_[std::size_t{quad} * 4], 4 * sizeof(GlyphVertex));
+        hash = hashQuad(hash, &glyphVertices_[std::size_t{quad} * 4]);
         bounds = quadBounds(&glyphVertices_[std::size_t{quad} * 4]);
         break;
       case QuadKind::Image:
         quad = static_cast<std::uint32_t>(imageVertices_.size() / 4);
         copyQuad(pendingImages_, item.quad, imageVertices_);
-        hash = hashBytes(hash, &imageVertices_[std::size_t{quad} * 4], 4 * sizeof(ImageVertex));
+        hash = hashQuad(hash, &imageVertices_[std::size_t{quad} * 4]);
         bounds = quadBounds(&imageVertices_[std::size_t{quad} * 4]);
         break;
     }
+    hash = hashValue(hash, item.clipHash);
     if (item.clip) {
-      hash = hashValue(hash, *item.clip);
       bounds = intersect(bounds, *item.clip);
     }
     footprints_.push_back({.hash = hash, .bounds = bounds, .opaque = item.opaque});
@@ -269,11 +339,10 @@ void DrawList::build() {
     const bool startsBatch = batches_.empty() || batches_.back().kind != item.kind ||
                              batches_.back().layer != item.layer ||
                              batches_.back().material != item.material ||
-                             batches_.back().clip != item.clip ||
                              batches_.back().quadCount == kMaxQuadsPerBatch;
     if (startsBatch) {
       batches_.push_back({.kind = item.kind, .layer = item.layer, .material = item.material,
-                          .clip = item.clip, .firstQuad = quad, .bounds = quadBox});
+                          .firstQuad = quad, .bounds = quadBox});
     }
     DrawBatch& batch = batches_.back();
     batch.bounds = {glm::min(batch.bounds.min, quadBox.min), glm::max(batch.bounds.max, quadBox.max)};

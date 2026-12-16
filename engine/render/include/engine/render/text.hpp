@@ -29,7 +29,9 @@ struct Text {
   /// Maps the laid-out text (pixels, from `position`) to the window; see affine2d.hpp.
   /// E.g. rotationAround(position, angle) spins the text around its pen start.
   glm::mat3 transform{1.0F};
-  std::optional<ClipRect> clip{};  // window-pixel scissor; none draws everywhere
+  std::optional<ClipRect> clip{};  // window pixels drawn into; none draws everywhere
+  /// A rotated or rounded clip (see ClipShape), inside `clip`; none: `clip` alone.
+  std::optional<ClipShape> clipShape{};
   /// OpenType features in HarfBuzz syntax, comma separated: "tnum" (tabular digits),
   /// "-liga" (no ligatures), "ss01", "cv05=2"... Empty: the font's defaults.
   std::string_view features{};

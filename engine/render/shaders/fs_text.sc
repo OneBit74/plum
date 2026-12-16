@@ -1,4 +1,4 @@
-$input v_color0, v_texcoord0, v_texcoord1, v_texcoord2
+$input v_color0, v_texcoord0, v_texcoord1, v_texcoord2, v_texcoord3, v_texcoord4, v_texcoord5, v_texcoord6
 
 // Slug glyph coverage. Port of the reference pixel shader (SlugPixelShader.hlsl) to bgfx's
 // shader language; keep it in step with the CPU port in tests/slug_reference.hpp.
@@ -14,6 +14,8 @@ precision highp float;
 precision highp int;
 precision highp usampler2D;
 #endif
+
+#include "clip.sh"
 
 SAMPLER2D(s_curves, 0);   // RGBA16F control points (x1, y1, x2, y2)
 USAMPLER2D(s_bands, 1);   // RG16UI band headers and curve locations
@@ -173,8 +175,9 @@ float slugRender(vec2 renderCoord, vec4 bandTransform, ivec4 glyphData)
 
 void main()
 {
+	float clip = clipCoverage(v_texcoord3, v_texcoord4, v_texcoord5, v_texcoord6);
 	// Per-glyph integers travel as floats; round in case the rasterizer is inexact.
 	ivec4 glyphData = ivec4(v_texcoord2 + 0.5);
 	float coverage = slugRender(v_texcoord0, v_texcoord1, glyphData);
-	gl_FragColor = v_color0 * coverage;  // premultiplied color times coverage
+	gl_FragColor = v_color0 * (coverage * clip);  // premultiplied color times coverage
 }

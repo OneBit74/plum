@@ -10,6 +10,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "engine/render/affine2d.hpp"
 #include "mocks.hpp"
 
 namespace {
@@ -120,7 +121,52 @@ TEST_F(ScrollTest, ContentIsClippedToTheContainer) {
   for (std::size_t i = 0; i < 10; ++i) {
     ASSERT_TRUE(boxes[i].clip.has_value());
     EXPECT_EQ(*boxes[i].clip, (engine::ClipRect{{50, 50}, {250, 150}}));
+    EXPECT_FALSE(boxes[i].clipShape.has_value());  // square and upright: the rect is exact
   }
+}
+
+TEST_F(ScrollTest, RoundedContainersClipToTheirShape) {
+  list.set<engine::BoxVisual>({.cornerRadii = glm::vec4{12.0F}});
+  std::vector<engine::Box> boxes;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { boxes.push_back(b); });
+  frame();
+  engine::submitDrawables(root, renderer);
+  ASSERT_GE(boxes.size(), 11U);  // the list's own box, then the rows
+  const engine::Box& row = boxes[1];
+  ASSERT_TRUE(row.clipShape.has_value());
+  EXPECT_EQ(row.clipShape->halfSize, glm::vec2(100.0F, 50.0F));
+  EXPECT_EQ(row.clipShape->radii, glm::vec4{12.0F});
+  const glm::vec3 center = row.clipShape->toLocal * glm::vec3{150.0F, 100.0F, 1.0F};
+  EXPECT_NEAR(center.x, 0.0F, 1e-4F);
+  EXPECT_NEAR(center.y, 0.0F, 1e-4F);
+  EXPECT_FALSE(boxes[0].clipShape.has_value());  // the container itself is not clipped by it
+  // Picking follows: row 0's top-left corner is cut off by the rounded corner.
+  EXPECT_EQ(engine::pick(root, {60, 60}), rows[0]);
+  EXPECT_FALSE(engine::pick(root, {52, 52}).is_valid());
+}
+
+TEST_F(ScrollTest, RotatedContainersClipToTheirShape) {
+  list.ensure<Transform2D>().rotation = 0.3F;
+  std::vector<engine::Box> boxes;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { boxes.push_back(b); });
+  frame();
+  engine::submitDrawables(root, renderer);
+  ASSERT_GE(boxes.size(), 10U);
+  ASSERT_TRUE(boxes[0].clipShape.has_value());
+  const glm::mat3 world = list.get<engine::WorldTransform2D>().matrix;
+  // The container's corners lie on the shape's edge; its center at the shape's center.
+  const glm::vec3 corner = boxes[0].clipShape->toLocal * (world * glm::vec3{200.0F, 100.0F, 1.0F});
+  EXPECT_NEAR(corner.x, 100.0F, 1e-3F);
+  EXPECT_NEAR(corner.y, 50.0F, 1e-3F);
+  // The window rect is the rotated container's bounding box, which contains the shape.
+  const engine::ClipRect bounds = engine::transformedBounds(world, {0, 0}, {200, 100});
+  EXPECT_EQ(*boxes[0].clip, bounds);
+  // Row 2 (y 100..140) lies below the turned viewport but inside its bounding box: not
+  // picked there; row 1 inside the viewport is.
+  const glm::vec2 below = glm::vec2{world * glm::vec3{100.0F, 105.0F, 1.0F}};
+  EXPECT_TRUE(bounds.min.y <= below.y && below.y <= bounds.max.y && bounds.min.x <= below.x && below.x <= bounds.max.x);
+  EXPECT_FALSE(engine::pick(root, below).is_valid());
+  EXPECT_EQ(engine::pick(root, glm::vec2{world * glm::vec3{100.0F, 60.0F, 1.0F}}), rows[1]);
 }
 
 TEST_F(ScrollTest, NestedContainersIntersectTheirClips) {

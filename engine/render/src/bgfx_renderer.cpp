@@ -293,7 +293,7 @@ class BgfxRenderer final : public IRenderer {
     if (font.fallbacks().empty()) {
       drawList_.addGlyphs(glyphs, text.color, text.layer, text.z,
                           static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform,
-                          text.clip, text.stack);
+                          text.clip, text.stack, text.clipShape);
       return;
     }
     // Fallback glyphs live in their own font's textures: one submission per font.
@@ -315,7 +315,7 @@ class BgfxRenderer final : public IRenderer {
       }
       drawList_.addGlyphs(group, text.color, text.layer, text.z,
                           static_cast<MaterialId>(kFirstFontMaterial + *id), text.transform, text.clip,
-                          text.stack);
+                          text.stack, text.clipShape);
     }
   }
 
@@ -623,8 +623,9 @@ class BgfxRenderer final : public IRenderer {
         lastLayer = batch.layer;
       }
       for (const ClipRect& area : redraw_) {
-        ClipRect scissor = batch.clip ? intersect(*batch.clip, area) : area;
-        scissor = intersect(scissor, batch.bounds);  // nothing of the batch outside its quads
+        // Clips are cut per pixel by the shaders; the scissor only limits the batch to the
+        // redrawn area (its bounds already lie within the quads' clips).
+        const ClipRect scissor = intersect(area, batch.bounds);
         if (scissor.empty() || !applyScissor(scissor)) {
           continue;  // the batch does not reach this area
         }
