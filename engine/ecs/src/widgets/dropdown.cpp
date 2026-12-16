@@ -39,13 +39,51 @@ std::string lowerAscii(std::string text) {
   return text;
 }
 
+bool isDisabled(const Dropdown& d, int index) {
+  return std::ranges::find(d.disabled, index) != d.disabled.end();
+}
+
+bool isChosen(const Dropdown& d, int index) {
+  return d.multiple ? std::ranges::find(d.chosen, index) != d.chosen.end() : index == d.selected;
+}
+
+// The next enabled option from `from` in `step` direction (no wrapping), or `from`.
+int nextEnabled(const Dropdown& d, int from, int step) {
+  const int count = static_cast<int>(d.options.size());
+  for (int i = from + step; i >= 0 && i < count; i += step) {
+    if (!isDisabled(d, i)) {
+      return i;
+    }
+  }
+  return from;
+}
+
+int firstEnabled(const Dropdown& d) {
+  const int found = nextEnabled(d, -1, 1);
+  return found >= 0 ? found : 0;
+}
+
+std::string shownText(const Dropdown& d) {
+  const int count = static_cast<int>(d.options.size());
+  if (d.multiple) {
+    if (d.chosen.empty()) {
+      return d.placeholder;
+    }
+    if (d.chosen.size() == 1 && d.chosen.front() >= 0 && d.chosen.front() < count) {
+      return d.options[static_cast<std::size_t>(d.chosen.front())];
+    }
+    return std::to_string(d.chosen.size()) + " selected";
+  }
+  const bool chosen = d.selected >= 0 && d.selected < count;
+  return chosen ? d.options[static_cast<std::size_t>(d.selected)] : d.placeholder;
+}
+
 void setDropdownText(flecs::entity dropdown) {
   const Dropdown& d = dropdown.get<Dropdown>();
   if (!alive(d.label)) {
     return;
   }
-  const bool chosen = d.selected >= 0 && d.selected < static_cast<int>(d.options.size());
-  const std::string& text = chosen ? d.options[static_cast<std::size_t>(d.selected)] : d.placeholder;
+  const std::string text = shownText(d);
   if (d.label.get<TextVisual>().text != text) {
     d.label.ensure<TextVisual>().text = text;
     d.label.modified<TextVisual>();
@@ -59,10 +97,22 @@ void choose(flecs::entity dropdown, int index) {
     return;
   }
   index = std::clamp(index, 0, count - 1);
-  if (index == d.selected) {
+  if (isDisabled(d, index)) {
     return;
   }
-  d.selected = index;
+  if (d.multiple) {
+    const auto at = std::ranges::find(d.chosen, index);
+    if (at != d.chosen.end()) {
+      d.chosen.erase(at);
+    } else {
+      d.chosen.insert(std::ranges::upper_bound(d.chosen, index), index);
+    }
+  } else {
+    if (index == d.selected) {
+      return;
+    }
+    d.selected = index;
+  }
   dropdown.modified<Dropdown>();
   setDropdownText(dropdown);
   dropdown.emit<SelectionChanged>({index});
@@ -71,7 +121,8 @@ void choose(flecs::entity dropdown, int index) {
 void setOpen(flecs::entity dropdown, bool open) {
   Dropdown& d = dropdown.ensure<Dropdown>();
   d.open = open;
-  d.highlighted = d.selected >= 0 ? d.selected : 0;
+  const int start = d.multiple ? (d.chosen.empty() ? -1 : d.chosen.front()) : d.selected;
+  d.highlighted = start >= 0 && !isDisabled(d, start) ? start : firstEnabled(d);
   d.search.clear();  // opening or closing starts a new type-to-search
   dropdown.modified<Dropdown>();
 }
@@ -133,11 +184,11 @@ void setUpDropdown(flecs::entity dropdown) {
     state.search += lowerAscii(letter);
     input.handled = true;
     for (std::size_t i = 0; i < state.options.size(); ++i) {
-      if (lowerAscii(state.options[i]).starts_with(state.search)) {
+      if (!isDisabled(state, static_cast<int>(i)) && lowerAscii(state.options[i]).starts_with(state.search)) {
         if (state.open) {
           state.highlighted = static_cast<int>(i);
           dropdown.modified<Dropdown>();
-        } else {
+        } else if (!state.multiple) {  // a closed multi-select does not choose by typing
           dropdown.modified<Dropdown>();
           choose(dropdown, static_cast<int>(i));
         }
@@ -169,16 +220,20 @@ void setUpDropdown(flecs::entity dropdown) {
         const int step = input.event.key == Key::Up ? -1 : 1;
         if (now.open) {
           Dropdown& state = dropdown.ensure<Dropdown>();
-          state.highlighted = std::clamp(state.highlighted + step, 0, std::max(count - 1, 0));
+          state.highlighted = std::clamp(nextEnabled(state, state.highlighted, step), 0, std::max(count - 1, 0));
           dropdown.modified<Dropdown>();
+        } else if (!now.multiple) {
+          choose(dropdown, now.selected < 0 ? firstEnabled(now) : nextEnabled(now, now.selected, step));
         } else {
-          choose(dropdown, now.selected < 0 ? 0 : now.selected + step);
+          return;  // a closed multi-select does not change by arrows
         }
         break;
       }
       case Key::Enter:
       case Key::Space:
-        if (now.open) {
+        if (now.open && now.multiple) {
+          choose(dropdown, now.highlighted);  // toggle; the list stays open
+        } else if (now.open) {
           const int picked = now.highlighted;
           setOpen(dropdown, false);
           choose(dropdown, picked);
@@ -210,9 +265,19 @@ flecs::entity createPopup(flecs::entity dropdown) {
   }
   const MenuRowStyle style = menuStyle(d);
   for (int i = 0; i < count; ++i) {
+    for (const DropdownGroup& group : d.groups) {
+      if (group.first == i) {
+        makeMenuHeader(popup, group.label, style);
+      }
+    }
     const flecs::entity row =
-        makeMenuRow(popup, d.options[static_cast<std::size_t>(i)], i == d.selected, style).set<DropdownOption>({i});
+        makeMenuRow(popup, d.options[static_cast<std::size_t>(i)], isChosen(d, i), style).set<DropdownOption>({i});
     onClick(row, [dropdown, i](flecs::entity) {
+      if (dropdown.get<Dropdown>().multiple) {
+        choose(dropdown, i);  // toggle; the list stays open
+        dropdown.ensure<Dropdown>().highlighted = i;
+        return;
+      }
       setOpen(dropdown, false);
       choose(dropdown, i);
     });
@@ -234,7 +299,8 @@ void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
   const MenuRowStyle style = menuStyle(d);
   popup.children([&](flecs::entity row) {
     if (const DropdownOption* option = row.try_get<DropdownOption>()) {
-      styleMenuRow(row, option->index == d.highlighted, true, style);  // the keyboard highlight
+      styleMenuRow(row, option->index == d.highlighted, !isDisabled(d, option->index), style);  // the keyboard highlight
+      setMenuRowChecked(row, isChosen(d, option->index));
     }
   });
   updateLayout(popup, glm::vec2{0.0F}, renderer);

@@ -1166,6 +1166,10 @@ other). The selected option has a check mark.
 |---|---|---|---|
 | `options` | `std::vector<std::string>` | empty | The choices, in order. |
 | `selected` | `int` | `-1` | Index into `options`; `-1`: none (shows the placeholder). Set it to choose from code. |
+| `disabled` | `std::vector<int>` | `{}` | Options shown dim that cannot be chosen; the keyboard and type-to-search skip them. |
+| `groups` | `std::vector<DropdownGroup>` | `{}` | `DropdownGroup{label, first}`: a small caption above option `first`. |
+| `multiple` | `bool` | `false` | Multi-select: a click or Enter/Space toggles an option in `chosen` (each emits `SelectionChanged` with it) and the list stays open; the control shows the chosen option or "N selected". Arrows and typing do not change a closed multi-select. |
+| `chosen` | `std::vector<int>` | `{}` | `multiple`: the chosen options, ascending. Set it from code to choose. |
 | `placeholder` | `std::string` | `"Select"` | Shown while nothing is selected. |
 | `size` | `float` | `15` | Text size, pixels per em. |
 | `maxVisible` | `int` | `6` | Rows the popup shows before it scrolls. |

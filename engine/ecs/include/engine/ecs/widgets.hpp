@@ -79,9 +79,22 @@ struct ValueChanged {
 /// dropdown is hidden. Up/Down move the highlight while open and change the selection
 /// directly while closed; typing jumps to the first option starting with the typed
 /// letters (within a second of each other). The selected option has a check mark.
+/// A caption in a dropdown's list, shown above option `first`.
+struct DropdownGroup {
+  std::string label{};
+  int first{0};
+};
+
 struct Dropdown {
   std::vector<std::string> options{};
   int selected{-1};  // index into options; -1: none (shows the placeholder)
+  std::vector<int> disabled{};          // options that are dim and cannot be chosen
+  std::vector<DropdownGroup> groups{};  // captions between the options
+  /// Multi-select: a click (or Enter/Space) toggles an option in `chosen` and the list
+  /// stays open; each toggle emits SelectionChanged with that option. The control shows
+  /// the chosen option, or "N selected". `selected` is not used.
+  bool multiple{false};
+  std::vector<int> chosen{};  // multiple: the chosen options, ascending
   std::string placeholder{"Select"};
   float size{15.0F};  // text size, pixels per em
   int maxVisible{6};

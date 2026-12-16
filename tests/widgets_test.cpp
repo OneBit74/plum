@@ -682,6 +682,69 @@ class DropdownTest : public WidgetsTest {
   std::vector<int> chosen;
 };
 
+TEST_F(DropdownTest, DisabledOptionsCannotBeChosenAndKeysSkipThem) {
+  dropdown.ensure<engine::Dropdown>().disabled = {1};
+  frame();
+  click(worldCenter(dropdown));
+  ASSERT_TRUE(state().open);
+  EXPECT_FALSE(option(1).has<engine::Interactive>());  // dim, not clickable
+  click(worldCenter(option(1)));
+  EXPECT_TRUE(chosen.empty());
+  EXPECT_EQ(state().highlighted, 0);
+  key(engine::Key::Down);
+  EXPECT_EQ(state().highlighted, 2);  // Medium is skipped
+  key(engine::Key::Enter);
+  EXPECT_EQ(chosen, std::vector<int>{2});
+  key(engine::Key::Up);  // closed: chooses the previous enabled option
+  EXPECT_EQ(state().selected, 0);
+}
+
+TEST_F(DropdownTest, GroupsShowCaptionsAboveTheirOptions) {
+  dropdown.ensure<engine::Dropdown>().groups = {{"Fast", 0}, {"Pretty", 2}};
+  frame();
+  click(worldCenter(dropdown));
+  std::vector<std::string> order;  // captions and options as listed
+  state().popup.children([&](flecs::entity row) {
+    row.children([&](flecs::entity part) {
+      if (part.has<engine::TextVisual>() && !part.get<engine::TextVisual>().text.empty() &&
+          part.get<engine::TextVisual>().text != "\xE2\x9C\x93") {
+        order.push_back(part.get<engine::TextVisual>().text);
+      }
+    });
+  });
+  EXPECT_EQ(order, (std::vector<std::string>{"Fast", "Low", "Medium", "Pretty", "High"}));
+}
+
+TEST_F(DropdownTest, MultiSelectTogglesOptionsAndStaysOpen) {
+  dropdown.ensure<engine::Dropdown>().multiple = true;
+  frame();
+  click(worldCenter(dropdown));
+  click(worldCenter(option(0)));
+  EXPECT_TRUE(state().open);  // stays open
+  EXPECT_EQ(shown(), "Low");
+  click(worldCenter(option(2)));
+  EXPECT_EQ(state().chosen, (std::vector<int>{0, 2}));
+  EXPECT_EQ(shown(), "2 selected");
+  const auto checked = [&](int index) {
+    bool found = false;
+    option(index).children([&](flecs::entity part) {
+      found = found || (part.has<engine::TextVisual>() && part.get<engine::TextVisual>().text == "\xE2\x9C\x93");
+    });
+    return found;
+  };
+  frame();  // the popup follows in the next update
+  EXPECT_TRUE(checked(0));
+  EXPECT_FALSE(checked(1));
+  EXPECT_TRUE(checked(2));
+  key(engine::Key::Space);  // toggles the highlighted option (the last clicked)
+  EXPECT_EQ(state().chosen, std::vector<int>{0});
+  EXPECT_EQ(chosen, (std::vector<int>{0, 2, 2}));
+  key(engine::Key::Escape);
+  EXPECT_FALSE(state().open);
+  key(engine::Key::Down);  // closed: arrows do not change a multi-select
+  EXPECT_EQ(state().chosen, std::vector<int>{0});
+}
+
 TEST_F(DropdownTest, ShowsThePlaceholderUntilSomethingIsChosen) {
   EXPECT_EQ(shown(), "Quality");
   EXPECT_TRUE(dropdown.has<engine::Focusable>());
