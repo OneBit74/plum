@@ -229,16 +229,20 @@ glm::vec4 boxColor(flecs::entity entity, const BoxVisual& box) {
   if (colors == nullptr) {
     return box.color;
   }
-  if (entity.has<BeingDragged>()) {
+  flecs::entity state = entity;
+  if (const StateFrom* from = entity.try_get<StateFrom>(); from != nullptr && from->source.id() != 0 && from->source.is_alive()) {
+    state = from->source;
+  }
+  if (state.has<BeingDragged>()) {
     return colors->dragging;
   }
-  if (entity.has<DropHovered>()) {
+  if (state.has<DropHovered>()) {
     return colors->dropTarget;
   }
-  if (entity.has<Pressed>()) {
+  if (state.has<Pressed>()) {
     return colors->pressed;
   }
-  if (entity.has<Hovered>()) {
+  if (state.has<Hovered>()) {
     return colors->hovered;
   }
   return colors->normal;

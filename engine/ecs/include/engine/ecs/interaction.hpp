@@ -20,6 +20,13 @@ struct Hovered {};
 /// has not been released yet.
 struct Pressed {};
 
+/// State colors (InteractiveColors, Themed::interactive) follow `source`'s state instead of
+/// the entity's own: a part that looks hovered or pressed while the control around it is
+/// (a checkbox's box, a switch's track).
+struct StateFrom {
+  flecs::entity source{};
+};
+
 /// Event emitted on an entity when the primary button is pressed and released on it.
 /// Subscribe with entity.observe<Click>([](Click& click) { ... }).
 struct Click {

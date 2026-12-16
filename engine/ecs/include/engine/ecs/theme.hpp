@@ -71,7 +71,8 @@ struct Theme {
 
 /// Takes an entity's colors from theme roles instead of its visuals' own: `box` for its
 /// BoxVisual, `text` for its TextVisual, `border` for its BorderVisual. With `interactive`,
-/// the box color follows the entity's state like InteractiveColors::fromBase(box color).
+/// the box color follows the entity's state (or StateFrom's source) like
+/// InteractiveColors::fromBase(box color).
 /// `radius` takes the corner radius of all four corners from the theme instead of
 /// BoxVisual::cornerRadii (and so for the border and gradient, unless they have their own).
 struct Themed {

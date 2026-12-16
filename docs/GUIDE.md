@@ -841,6 +841,7 @@ tags and emits the pointer events (see [Events](#events)).
 | `TracksPointer` | tag | While held, the entity gets `PointerHeld{position, local, released}` at the press, every frame and at the release: for areas that follow the pointer (color fields, canvases, custom sliders). |
 | `Hovered` | written by `PointerInteraction` | The pointer is over it (topmost entity only). |
 | `Pressed` | written by `PointerInteraction` | The primary button went down on it and is still down. |
+| `StateFrom{source}` | data | State colors (`InteractiveColors`, `Themed{.interactive = true}`) follow `source`'s hover/press/drag state instead of the entity's own: a part that lights up while the control around it is hovered. The checkbox box, radio circle and switch track use it. |
 | `Dragging` | written by `PointerInteraction` | On a `Draggable` while its drag is active; `pointer.dragging()` returns it. |
 | `BeingDragged` | written by `PointerInteraction` | On the drag's target (what moves) while dragging; layout leaves its position alone. |
 | `DropHovered` | written by `PointerInteraction` | On the `DropTarget` under a droppable drag. |

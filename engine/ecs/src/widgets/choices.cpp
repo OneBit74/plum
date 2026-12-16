@@ -89,7 +89,9 @@ void setUpCheckbox(flecs::entity e) {
           .set<LayoutItem>({SizeRule::fixed(side), SizeRule::fixed(side)})
           .set<BoxVisual>({})
           .set<BorderVisual>({.width = 1.0F})
-          .set<Themed>({.box = ThemeColor::Field, .border = ThemeColor::Border, .radius = ThemeRadius::Control});
+          .set<Themed>({.box = ThemeColor::Field, .border = ThemeColor::Border, .interactive = true,
+                        .radius = ThemeRadius::Control})
+          .set<StateFrom>({e});  // lighter while the row is hovered, darker while pressed
   const flecs::entity mark = makeLabel(box, std::string{kCheck}, std::round(size * 0.85F), ThemeColor::TextOnAccent);
   const flecs::entity label = makeLabel(e, c.label, size, ThemeColor::Text);
   e.set<ChoiceParts>({box, mark, label}).add<CheckboxReady>();
@@ -112,7 +114,8 @@ void setUpToggle(flecs::entity e) {
   const flecs::entity track = newChild(e)
                                   .set<LayoutItem>({SizeRule::fixed(std::round(height * 1.7F)), SizeRule::fixed(height)})
                                   .set<BoxVisual>({})
-                                  .set<Themed>({.box = ThemeColor::Border, .radius = ThemeRadius::Round});
+                                  .set<Themed>({.box = ThemeColor::Border, .interactive = true, .radius = ThemeRadius::Round})
+                                  .set<StateFrom>({e});
   const flecs::entity knob = newChild(track)
                                  .add<Floating>()
                                  .set<BoxVisual>({.size = glm::vec2{height - 4.0F}, .pivot = glm::vec2{0.0F}})
@@ -192,7 +195,9 @@ void buildRadioRows(flecs::entity group) {
             .set<LayoutItem>({SizeRule::fixed(side), SizeRule::fixed(side)})
             .set<BoxVisual>({})
             .set<BorderVisual>({.width = 1.0F})
-            .set<Themed>({.box = ThemeColor::Field, .border = ThemeColor::Border, .radius = ThemeRadius::Round});
+            .set<Themed>({.box = ThemeColor::Field, .border = ThemeColor::Border, .interactive = true,
+                          .radius = ThemeRadius::Round})
+            .set<StateFrom>({row});
     const float dotSide = std::round(side * 0.5F);
     const flecs::entity dot = newChild(circle)
                                   .set<LayoutItem>({SizeRule::fixed(dotSide), SizeRule::fixed(dotSide)})

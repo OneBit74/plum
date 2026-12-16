@@ -157,6 +157,7 @@ void registerInteractionComponents(flecs::world& world) {
   world.component<Interactive>();
   world.component<Hovered>();
   world.component<Pressed>();
+  world.component<StateFrom>();
   world.component<Click>();
   world.component<Draggable>().add(flecs::With, world.component<Interactive>());
   world.component<Dragging>();

@@ -255,6 +255,61 @@ TEST_F(WidgetsTest, ThemedEntitiesTakeTheirColorsFromTheTheme) {
   (void)panel;
 }
 
+TEST_F(WidgetsTest, StateFromTakesTheStateOfAnotherEntity) {
+  const engine::InteractiveColors colors = engine::InteractiveColors::fromBase({0.2F, 0.4F, 0.6F, 1.0F});
+  const flecs::entity row = item(root, {SizeRule::fixed(100), SizeRule::fixed(40)}).add<engine::Interactive>();
+  const flecs::entity part = world.entity()
+                                 .child_of(row)
+                                 .add<engine::Floating>()
+                                 .set<BoxVisual>({.size = {10, 10}})
+                                 .set<engine::InteractiveColors>(colors)
+                                 .set<engine::StateFrom>({row});
+  frame();
+  auto drawn = [&] {
+    boxes.clear();
+    engine::submitDrawables(root, renderer);
+    return boxes.at(0).color;
+  };
+  EXPECT_EQ(drawn(), colors.normal);
+  // Hovering the row (away from the part) lights the part.
+  const glm::vec2 corner = glm::vec2{row.get<engine::WorldTransform2D>().matrix * glm::vec3{90, 30, 1}};
+  frame({.position = corner});
+  EXPECT_FALSE(part.has<engine::Hovered>());
+  EXPECT_EQ(drawn(), colors.hovered);
+  press(corner);
+  EXPECT_EQ(drawn(), colors.pressed);
+  release(corner);
+  EXPECT_EQ(drawn(), colors.hovered);  // the row is still hovered
+  // No source, or a deleted one: the part's own state (not hovered).
+  part.set<engine::StateFrom>({});
+  EXPECT_EQ(drawn(), colors.normal);
+  const flecs::entity gone = world.entity();
+  part.set<engine::StateFrom>({gone});
+  gone.destruct();
+  EXPECT_EQ(drawn(), colors.normal);
+}
+
+TEST_F(WidgetsTest, ChoiceIndicatorsFollowTheirRowsState) {
+  const flecs::entity box = world.entity().child_of(root).set<engine::Checkbox>({.label = "Sound"});
+  const flecs::entity toggle = world.entity().child_of(root).set<engine::ToggleSwitch>({.label = "Vsync"});
+  const flecs::entity group = world.entity().child_of(root).set<engine::RadioGroup>({.options = {"A"}});
+  frame();
+  frame();
+  auto indicator = [](flecs::entity row) {
+    flecs::entity found;
+    row.children([&](flecs::entity c) { found = !found.is_valid() && engine::isLayoutItem(c) ? c : found; });
+    return found;
+  };
+  flecs::entity radioRow;
+  group.children([&](flecs::entity c) { radioRow = c.has<engine::RadioOption>() ? c : radioRow; });
+  for (const flecs::entity row : {box, toggle, radioRow}) {
+    const flecs::entity part = indicator(row);
+    ASSERT_TRUE(part.has<engine::StateFrom>());
+    EXPECT_EQ(part.get<engine::StateFrom>().source, row);
+    EXPECT_TRUE(part.get<engine::Themed>().interactive);
+  }
+}
+
 TEST_F(WidgetsTest, InteractiveThemedBoxesFollowTheState) {
   const flecs::entity button = item(root, {SizeRule::fixed(100), SizeRule::fixed(40)})
                                    .set<BoxVisual>({})
