@@ -15,6 +15,9 @@
 #include "engine/text/utf8.hpp"
 
 namespace engine {
+namespace detail {
+void registerLayoutCache(flecs::world& world);  // layout_cache.cpp
+}  // namespace detail
 namespace {
 
 int mainAxis(const LayoutContainer& c) { return c.direction == LayoutDirection::Row ? 0 : 1; }
@@ -405,6 +408,7 @@ void registerLayoutComponents(flecs::world& world) {
   world.component<LayoutItem>().add(flecs::With, world.component<Transform2D>());
   world.component<LayoutContainer>().add(flecs::With, world.component<Transform2D>());
   world.component<LayoutRect>();
+  detail::registerLayoutCache(world);
 }
 
 void updateLayout(flecs::entity root, glm::vec2 available, const IRenderer& renderer) {

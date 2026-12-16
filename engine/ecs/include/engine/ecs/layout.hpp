@@ -22,6 +22,8 @@ struct SizeRule {
   /// Content size plus a share of the leftover space, in proportion to `weight`. Across
   /// the container's direction it fills the container (like align Stretch).
   static constexpr SizeRule grow(float weight = 1.0F) { return {Kind::Grow, weight}; }
+
+  friend bool operator==(const SizeRule&, const SizeRule&) = default;
 };
 
 /// How an entity takes part in its parent's layout. Children of a LayoutContainer are laid
@@ -41,6 +43,8 @@ struct LayoutItem {
   glm::vec2 minSize{-1.0F};
   glm::vec2 maxSize{std::numeric_limits<float>::infinity()};
   float shrink{1.0F};  // weight for giving up space; 0 = never shrink below the fit size
+
+  friend bool operator==(const LayoutItem&, const LayoutItem&) = default;
 };
 
 enum class LayoutDirection : std::uint8_t { Row, Column };
@@ -58,6 +62,8 @@ struct LayoutContainer {
   float gap{0.0F};
   LayoutAlign align{LayoutAlign::Start};
   LayoutJustify justify{LayoutJustify::Start};
+
+  friend bool operator==(const LayoutContainer&, const LayoutContainer&) = default;
 };
 
 /// Written by updateLayout(): the size of the entity's rectangle, whose top-left corner is
@@ -92,5 +98,57 @@ void registerLayoutComponents(flecs::world& world);
 /// renderer's content scale; rotation and scale are kept) and LayoutRect for every item, and LayoutRect for the root. Text is measured
 /// with the fonts known to `renderer`. Call before updateWorldTransforms().
 void updateLayout(flecs::entity root, glm::vec2 available, const IRenderer& renderer);
+
+// --- Reusing layouts ---
+//
+// UiSystem lays a root out again only when something it depends on changed since the last
+// time: a value layout reads (sizing rules, text and its size, font and features, image
+// sizes, text field placeholders and rows, scroll offsets), the children it arranges
+// (added, removed, reordered, Hidden, Floating, dragged), the available size or the
+// display scale. Values are compared with what the last layout read, so changes made in
+// place (entity.ensure<TextVisual>().text = ...) count too. Code that changes something
+// else layout depends on calls markLayoutDirty().
+
+/// On a layout root that updateLayoutIfChanged() laid out: when, and whether it must be
+/// laid out again.
+struct LayoutCache {
+  bool dirty{true};
+  glm::vec2 available{-1.0F};
+  float contentScale{0.0F};
+};
+
+/// What the last layout read from an entity (written by updateLayoutIfChanged()).
+struct LayoutInputs;
+
+/// Settings and counters of layout reuse (a world singleton).
+struct LayoutCacheStats {
+  /// Lay clean roots out anyway and count roots whose result differed from the reused
+  /// one (a change the cache missed), printing the first difference of each to stderr.
+  /// For tests and debugging; costs a full layout. ENGINE_VERIFY_LAYOUT=1 turns it on.
+  bool verify{false};
+  /// Verify without printing or counting in layoutMismatchesInProcess() (a test that
+  /// provokes a mismatch on purpose).
+  bool quiet{false};
+  std::uint64_t laidOut{0};     // roots laid out
+  std::uint64_t reused{0};      // roots whose layout was reused
+  std::uint64_t mismatches{0};  // verify: reused layouts that were wrong
+};
+
+/// Mismatches verify found in this process, over all worlds (tests check it stays 0).
+[[nodiscard]] std::uint64_t layoutMismatchesInProcess();
+
+/// Marks the layout root around `entity` (the outermost LayoutContainer it is laid out
+/// by, or the entity itself when it is a root) to be laid out again. Safe in observers and
+/// event handlers.
+void markLayoutDirty(flecs::entity entity);
+
+/// Compares what each laid-out entity's last layout read with its components now, and
+/// marks the roots of the ones that changed. Once per frame, before
+/// updateLayoutIfChanged() (UiSystem::update does both).
+void detectLayoutChanges(flecs::world& world);
+
+/// Lays `root` out (updateLayout) when it is new, marked dirty, or `available` or the
+/// display scale changed; otherwise keeps the last result. Returns whether it laid out.
+bool updateLayoutIfChanged(flecs::entity root, glm::vec2 available, const IRenderer& renderer);
 
 }  // namespace engine

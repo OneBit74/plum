@@ -496,6 +496,7 @@ void placeNextTo(flecs::entity child, flecs::entity sibling, bool after) {
   });
   const flecs::world world = parent.world().get_world();
   ecs_set_child_order(world.c_ptr(), parent.id(), order.data(), static_cast<std::int32_t>(order.size()));
+  markLayoutDirty(parent);  // a new order: no event tells layout
 }
 
 }  // namespace

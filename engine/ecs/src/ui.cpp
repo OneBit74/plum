@@ -70,9 +70,11 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   updateModals(world);  // modals onto the top layer, before anything picks
   // Scrolling first, so new offsets show in this frame's layout.
   scrolling_.update(root, input.pointer, focus_.focused(), input.events, input.seconds);
+  // Lay out the roots whose inputs changed; the others keep their last layout.
   const glm::vec2 viewport = renderer.viewportSize();
+  detectLayoutChanges(world);
   for (const flecs::entity layoutRoot : collectRoots(containers_, root)) {
-    updateLayout(layoutRoot, viewport, renderer);
+    updateLayoutIfChanged(layoutRoot, viewport, renderer);
   }
   updateWidgets(world, renderer);  // after layout: places knobs, grips, popups
   updateWorldTransforms(root);

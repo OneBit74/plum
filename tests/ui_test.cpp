@@ -8,6 +8,8 @@
 #include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/scene.hpp"
+#include "engine/ecs/scroll.hpp"
 #include "engine/ecs/ui.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/ecs/widgets.hpp"
@@ -198,6 +200,94 @@ TEST_F(FrameDemandTest, CodeCanAskForAFrame) {
   engine::requestFrame(world, 0.5F);
   EXPECT_EQ(engine::UiSystem::nextFrameIn(world), 0.5F);
   EXPECT_TRUE(std::isinf(engine::UiSystem::nextFrameIn(world)));  // taken
+}
+
+}  // namespace
+
+namespace {
+
+// Reusing layouts: roots are laid out again only when something they read changed.
+class LayoutReuseTest : public UiSystemTest {
+ protected:
+  void SetUp() override {
+    UiSystemTest::SetUp();
+    a = window(root, {10, 10});
+    b = window(root, {300, 10});
+    label = world.entity().child_of(a).set<engine::TextVisual>({.text = "hi"});
+    frame();
+  }
+  void frame() { ui.update(root, {}, renderer); }
+  engine::LayoutCacheStats stats() { return world.get<engine::LayoutCacheStats>(); }
+  // Roots laid out by the next frame.
+  std::uint64_t laidOutByAFrame() {
+    const std::uint64_t before = stats().laidOut;
+    frame();
+    return stats().laidOut - before;
+  }
+  flecs::entity firstBox(flecs::entity w) {
+    flecs::entity found;
+    w.children([&](flecs::entity c) { found = !found.is_valid() && c.has<engine::BoxVisual>() ? c : found; });
+    return found;
+  }
+
+  flecs::entity a, b, label;
+};
+
+TEST_F(LayoutReuseTest, NothingChangedNothingIsLaidOut) {
+  EXPECT_EQ(laidOutByAFrame(), 0U);
+  EXPECT_EQ(laidOutByAFrame(), 0U);
+  EXPECT_GE(stats().reused, 4U);
+}
+
+TEST_F(LayoutReuseTest, AValueChangedInPlaceLaysOutOnlyItsRoot) {
+  firstBox(a).ensure<LayoutItem>().width = SizeRule::fixed(80);  // no modified(): still seen
+  EXPECT_EQ(laidOutByAFrame(), 1U);
+  EXPECT_EQ(a.get<engine::LayoutRect>().size.x, 90.0F);
+  EXPECT_EQ(laidOutByAFrame(), 0U);
+  label.ensure<engine::TextVisual>().text = "hello";
+  EXPECT_EQ(laidOutByAFrame(), 1U);
+}
+
+TEST_F(LayoutReuseTest, ChildrenAddedHiddenRemovedOrReorderedLayOutAgain) {
+  const flecs::entity extra = box(b);
+  EXPECT_EQ(laidOutByAFrame(), 1U);
+  EXPECT_EQ(b.get<engine::LayoutRect>().size.y, 50.0F);
+  extra.add<engine::Hidden>();
+  EXPECT_EQ(laidOutByAFrame(), 1U);
+  EXPECT_EQ(b.get<engine::LayoutRect>().size.y, 30.0F);
+  extra.remove<engine::Hidden>();
+  EXPECT_EQ(laidOutByAFrame(), 1U);
+  engine::placeBefore(extra, firstBox(b));
+  EXPECT_EQ(laidOutByAFrame(), 1U);
+  EXPECT_EQ(extra.get<Transform2D>().position.y, 5.0F);
+  extra.destruct();
+  EXPECT_EQ(laidOutByAFrame(), 1U);
+  EXPECT_EQ(b.get<engine::LayoutRect>().size.y, 30.0F);
+}
+
+TEST_F(LayoutReuseTest, TheViewportAndScrollingLayOutAgain) {
+  const flecs::entity screen = window(root, {0, 0}).set<LayoutItem>({SizeRule::grow(), SizeRule::grow()});
+  frame();
+  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{640, 480}));
+  EXPECT_EQ(laidOutByAFrame(), 3U);  // every root gets the new available size
+  EXPECT_EQ(screen.get<engine::LayoutRect>().size, glm::vec2(640, 480));
+  a.set<engine::ScrollContainer>({});
+  a.ensure<LayoutItem>().height = SizeRule::fixed(20);
+  frame();
+  a.ensure<engine::ScrollContainer>().offset.y = 5;
+  EXPECT_EQ(laidOutByAFrame(), 1U);
+}
+
+TEST_F(LayoutReuseTest, VerifyReportsAReusedLayoutThatIsWrong) {
+  world.ensure<engine::LayoutCacheStats>().verify = true;
+  world.ensure<engine::LayoutCacheStats>().quiet = true;  // provoked on purpose below
+  frame();
+  EXPECT_EQ(stats().mismatches, 0U);
+  // Something layout owns, changed behind its back: a fresh layout differs.
+  firstBox(a).ensure<Transform2D>().position = {99, 99};
+  frame();
+  EXPECT_EQ(stats().mismatches, 1U);
+  EXPECT_EQ(firstBox(a).get<Transform2D>().position, glm::vec2(5, 5));  // and put right
 }
 
 }  // namespace

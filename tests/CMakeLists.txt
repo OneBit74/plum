@@ -31,6 +31,7 @@ add_executable(engine_tests
   more_widgets_test.cpp
   context_menu_test.cpp
   tooltip_test.cpp
+  layout_verify_test.cpp
   ui_test.cpp)
 target_link_libraries(engine_tests PRIVATE engine_app engine_ecs engine_render_batching engine_text engine_assets GTest::gtest_main GTest::gmock)
 engine_target_defaults(engine_tests)
@@ -44,7 +45,9 @@ target_compile_definitions(engine_tests PRIVATE
 target_include_directories(engine_tests PRIVATE ${PROJECT_SOURCE_DIR}/engine/platform/src)
 target_link_libraries(engine_tests PRIVATE glfw)
 
-gtest_discover_tests(engine_tests)
+# Every reused layout is checked against a fresh one (layout_verify_test.cpp fails the run
+# when one was stale).
+gtest_discover_tests(engine_tests PROPERTIES ENVIRONMENT ENGINE_VERIFY_LAYOUT=1)
 
 # GPU tests render offscreen through the real bgfx pipeline and compare against the CPU
 # reference. They need a GPU and an X display, so they are opt-in (the debug preset

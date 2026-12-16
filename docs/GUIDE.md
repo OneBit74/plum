@@ -654,6 +654,21 @@ not poke out of a rounded window. A text field without a box of its own gets one
 `updateLayout(root, available, renderer)` lays out one by hand. It needs a
 `LayoutContainer` on `root`, and without a `LayoutItem` the root is exactly `available`.
 
+**Layouts are reused.** `UiSystem` lays a root out again only when something it reads
+changed since the last time: a value (sizing rules, text and its size, font, features and
+wrapping, image sizes, text field placeholders, rows and padding, scroll offsets), the
+children it arranges (added, removed, reordered with `placeBefore`/`placeAfter`, `Hidden`,
+`Floating`, dragged), the available size or the display scale. Values are compared with
+copies of what the last layout read (`detectLayoutChanges`), so changes made in place
+(`entity.ensure<TextVisual>().text = ...`, no `modified()`) are seen too; each frame then
+costs a comparison instead of a layout (a 200-row screen: about 0.08 ms instead of 2.7 ms).
+Other changes layout depends on call `markLayoutDirty(entity)`; `updateLayoutIfChanged`
+is the cached form of `updateLayout`. Positions layout writes stay until the root is laid
+out again: move laid-out items through their sizing rules, not their `Transform2D`.
+`LayoutCacheStats` (world singleton) counts roots laid out and reused; with `verify` (or
+`ENGINE_VERIFY_LAYOUT=1`, which the tests use) every reused layout is compared with a
+fresh one and a difference is printed as `layout cache: stale ...`.
+
 #### `LayoutContainer`
 
 **data** · `ecs/layout.hpp`

@@ -1,14 +1,15 @@
 // Measures a realistic application screen: per-phase CPU time of the frame loop, draw calls,
 // quads and shaped-run cache hits. Needs a GPU (the window stays hidden), like guide_images:
 //
-//   ./build/release/bench/ui_bench [rows] [frames]
+//   ./build/release/bench/ui_bench [rows] [frames] [static]
 //
 // The screen: a sidebar of navigation buttons, a toolbar (title, dropdown, search field,
 // buttons), a scrolling list of `rows` rows (default 200; each a box with a name, a detail
 // line, a status and a button), and a settings column (form rows with text fields,
 // checkboxes, switches, a radio group, a slider, a wrapping paragraph). While it runs, the
 // pointer sweeps over the list, the list scrolls every half second and a clock label changes
-// every frame, as on a live screen.
+// every frame, as on a live screen. With "static" only the pointer moves (hover changes no
+// layout), so the layouts are reused.
 //
 // endFrame() waits for vsync, so its time is reported apart from the CPU phases.
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include <exception>
 #include <numeric>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <flecs.h>
@@ -181,6 +183,7 @@ int main(int argc, char** argv) {
   try {
     const int rows = argc > 1 ? std::max(1, std::atoi(argv[1])) : 200;
     const int frames = argc > 2 ? std::max(10, std::atoi(argv[2])) : 600;
+    const bool still = argc > 3 && std::string_view{argv[3]} == "static";
     fruit::Injector<IRenderer, IWindow, IImageCache, IFontCache> injector(getComponent);
     IWindow& window = *injector.get<IWindow*>();
     IRenderer& renderer = *injector.get<IRenderer*>();
@@ -220,12 +223,14 @@ int main(int argc, char** argv) {
       const float seconds = std::chrono::duration<float>(Clock::now() - start).count();
       // Live activity: the pointer sweeps down the list, a wheel step every 30 frames, a clock.
       PointerState pointer{.position = {500.0F, 80.0F + static_cast<float>((frame * 3) % 600)}, .inside = true};
-      if (frame % 30 == 29) {
+      if (frame % 30 == 29 && !still) {
         pointer.wheel.y = (frame / 30) % 8 < 4 ? -1.0F : 1.0F;
       }
       char clockText[32];
       std::snprintf(clockText, sizeof clockText, "%.2f s", static_cast<double>(seconds));
-      screen.clock.get_mut<TextVisual>().text = clockText;
+      if (!still) {
+        screen.clock.get_mut<TextVisual>().text = clockText;
+      }
 
       double phase[kPhases]{};
       auto mark = Clock::now();
@@ -238,7 +243,8 @@ int main(int argc, char** argv) {
       lap(kAnimations);
       scrolling.update(root, pointer, focus.focused(), window.inputEvents(), seconds);
       lap(kScroll);
-      updateLayout(screen.layoutRoot, glm::vec2{0.0F}, renderer);
+      detectLayoutChanges(world);
+      updateLayoutIfChanged(screen.layoutRoot, glm::vec2{0.0F}, renderer);
       lap(kLayout);
       updateWidgets(world, renderer);
       lap(kWidgets);

@@ -1,0 +1,301 @@
+// Reusing layouts: dirty roots, and what each laid-out entity's last layout read.
+#include <atomic>
+#include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string_view>
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "engine/core/profiling.hpp"
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/interaction.hpp"
+#include "engine/ecs/layout.hpp"
+#include "engine/ecs/scroll.hpp"
+#include "engine/ecs/text_field.hpp"
+
+namespace engine {
+
+/// What layout read from an entity the last time its root was laid out.
+struct LayoutInputs {
+  std::optional<LayoutItem> item;
+  std::optional<LayoutContainer> container;
+  bool hasText{false};
+  std::string text;
+  float textSize{0.0F};
+  FontId textFont{kNoFont};
+  std::string textFeatures;
+  bool wrap{false};
+  std::optional<glm::vec2> imageSize;
+  bool hasScroll{false};
+  glm::vec2 scrollOffset{0.0F};
+  bool scrollVertical{false};
+  bool scrollHorizontal{false};
+  bool hasField{false};
+  std::string placeholder;
+  float fieldSize{0.0F};
+  FontId fieldFont{kNoFont};
+  std::string fieldFeatures;
+  bool multiline{false};
+  int rows{0};
+  glm::vec2 padding{0.0F};
+};
+
+namespace {
+
+std::atomic<std::uint64_t> processMismatches{0};
+
+// The cached query that compares inputs (a world singleton).
+struct LayoutInputsQuery {
+  flecs::query<LayoutInputs, const LayoutItem*, const LayoutContainer*, const TextVisual*,
+               const ImageVisual*, const ScrollContainer*, const TextField*>
+      query;
+};
+
+bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer* container, const TextVisual* text,
+          const ImageVisual* image, const ScrollContainer* scroll, const TextField* field) {
+  if (in.item.has_value() != (item != nullptr) || (item != nullptr && *in.item != *item)) {
+    return false;
+  }
+  if (in.container.has_value() != (container != nullptr) || (container != nullptr && *in.container != *container)) {
+    return false;
+  }
+  if (in.hasText != (text != nullptr) ||
+      (text != nullptr && (in.text != text->text || in.textSize != text->size || in.textFont != text->font.id() ||
+                           in.textFeatures != text->features || in.wrap != text->wrap))) {
+    return false;
+  }
+  if (in.imageSize.has_value() != (image != nullptr) || (image != nullptr && *in.imageSize != image->size)) {
+    return false;
+  }
+  if (in.hasScroll != (scroll != nullptr) ||
+      (scroll != nullptr && (in.scrollOffset != scroll->offset || in.scrollVertical != scroll->vertical ||
+                             in.scrollHorizontal != scroll->horizontal))) {
+    return false;
+  }
+  return in.hasField == (field != nullptr) &&
+         (field == nullptr || (in.placeholder == field->placeholder && in.fieldSize == field->size &&
+                               in.fieldFont == field->font.id() && in.fieldFeatures == field->features &&
+                               in.multiline == field->multiline && in.rows == field->rows && in.padding == field->padding));
+}
+
+LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, const TextVisual* text,
+                     const ImageVisual* image, const ScrollContainer* scroll, const TextField* field) {
+  LayoutInputs in;
+  if (item != nullptr) {
+    in.item = *item;
+  }
+  if (container != nullptr) {
+    in.container = *container;
+  }
+  if (text != nullptr) {
+    in.hasText = true;
+    in.text = text->text;
+    in.textSize = text->size;
+    in.textFont = text->font.id();
+    in.textFeatures = text->features;
+    in.wrap = text->wrap;
+  }
+  if (image != nullptr) {
+    in.imageSize = image->size;
+  }
+  if (scroll != nullptr) {
+    in.hasScroll = true;
+    in.scrollOffset = scroll->offset;
+    in.scrollVertical = scroll->vertical;
+    in.scrollHorizontal = scroll->horizontal;
+  }
+  if (field != nullptr) {
+    in.hasField = true;
+    in.placeholder = field->placeholder;
+    in.fieldSize = field->size;
+    in.fieldFont = field->font.id();
+    in.fieldFeatures = field->features;
+    in.multiline = field->multiline;
+    in.rows = field->rows;
+    in.padding = field->padding;
+  }
+  return in;
+}
+
+LayoutInputs capture(flecs::entity e) {
+  return capture(e.try_get<LayoutItem>(), e.try_get<LayoutContainer>(), e.try_get<TextVisual>(),
+                 e.try_get<ImageVisual>(), e.try_get<ScrollContainer>(), e.try_get<TextField>());
+}
+
+// The entities a root's layout reads: the root and, through containers, the children it
+// arranges (Hidden ones too: showing them again must be noticed). Children of other items
+// and Floating children belong to layouts of their own.
+template <typename Visit>
+void walkLaidOut(flecs::entity e, Visit&& visit) {
+  visit(e);
+  if (!e.has<LayoutContainer>()) {
+    return;
+  }
+  e.children([&](flecs::entity child) {
+    if ((child.has<Transform2D>() || child.has<LayoutItem>()) && !child.has<Floating>()) {
+      walkLaidOut(child, visit);
+    }
+  });
+}
+
+// Marks the entity's root and its parent's (a child that became Hidden or Floating, was
+// added or removed, changes how its parent arranges).
+void markWithParent(flecs::entity e) {
+  markLayoutDirty(e);
+  if (e.parent().is_valid()) {
+    markLayoutDirty(e.parent());
+  }
+}
+
+}  // namespace
+
+std::uint64_t layoutMismatchesInProcess() { return processMismatches.load(); }
+
+void markLayoutDirty(flecs::entity entity) {
+  if (!entity.is_valid() || !entity.is_alive()) {
+    return;
+  }
+  flecs::entity e{entity.world().get_world(), entity.id()};
+  for (;;) {
+    const flecs::entity parent = e.parent();
+    if (!parent.is_valid() || !parent.has<LayoutContainer>() || e.has<Floating>()) {
+      break;
+    }
+    e = parent;
+  }
+  if (LayoutCache* cache = e.try_get_mut<LayoutCache>()) {
+    cache->dirty = true;  // data only: no structural change (safe in observers and handlers)
+  }
+}
+
+void detectLayoutChanges(flecs::world& world) {
+  ENGINE_ZONE_SCOPED;
+  const LayoutInputsQuery* inputs = world.try_get<LayoutInputsQuery>();
+  if (inputs == nullptr) {
+    return;
+  }
+  std::vector<flecs::entity> changed;
+  // A changed entity's copy is brought up to date here: its root is laid out this frame
+  // and reads exactly these values.
+  inputs->query.each([&](flecs::entity e, LayoutInputs& in, const LayoutItem* item, const LayoutContainer* container,
+                         const TextVisual* text, const ImageVisual* image, const ScrollContainer* scroll,
+                         const TextField* field) {
+    if (!same(in, item, container, text, image, scroll, field)) {
+      in = capture(item, container, text, image, scroll, field);
+      changed.push_back(e);
+    }
+  });
+  for (const flecs::entity e : changed) {
+    markLayoutDirty(e);
+  }
+}
+
+bool updateLayoutIfChanged(flecs::entity root, glm::vec2 available, const IRenderer& renderer) {
+  flecs::world world = root.world();
+  const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;
+  const LayoutCache* cache = root.try_get<LayoutCache>();
+  const bool due = cache == nullptr || cache->dirty || cache->available != available || cache->contentScale != scale ||
+                   !root.has<LayoutRect>();
+  LayoutCacheStats& stats = world.ensure<LayoutCacheStats>();
+  if (!due && !stats.verify) {
+    ++stats.reused;
+    return false;
+  }
+  // Verify: the reused result, to compare with a fresh layout.
+  struct Placed {
+    flecs::entity e;
+    glm::vec2 position;
+    glm::vec2 size;
+  };
+  std::vector<Placed> before;
+  if (!due) {
+    walkLaidOut(root, [&](flecs::entity e) {
+      const LayoutRect* rect = e.try_get<LayoutRect>();
+      if (rect != nullptr && !e.has<Hidden>() && !e.has<BeingDragged>()) {
+        before.push_back({e, e.get<Transform2D>().position, rect->size});
+      }
+    });
+  }
+  updateLayout(root, available, renderer);
+  root.set<LayoutCache>({.dirty = false, .available = available, .contentScale = scale});
+  // Copies of what layout read, for entities that have none yet (detectLayoutChanges()
+  // keeps the others up to date). A layout reads the values detection saw this frame;
+  // changes made after it are found next frame.
+  walkLaidOut(root, [](flecs::entity e) {
+    if (!e.has<LayoutInputs>()) {
+      e.set<LayoutInputs>(capture(e));
+    }
+  });
+  if (due) {
+    ++stats.laidOut;
+    return true;
+  }
+  ++stats.reused;
+  for (const Placed& p : before) {
+    const glm::vec2 position = p.e.get<Transform2D>().position;
+    const glm::vec2 size = p.e.get<LayoutRect>().size;
+    if (glm::any(glm::greaterThan(glm::abs(position - p.position), glm::vec2{1e-3F})) ||
+        glm::any(glm::greaterThan(glm::abs(size - p.size), glm::vec2{1e-3F}))) {
+      ++stats.mismatches;
+      if (stats.quiet) {
+        break;
+      }
+      ++processMismatches;
+      std::fprintf(stderr,
+                   "layout cache: stale layout under root %llu: entity %llu at (%.1f, %.1f) size (%.1f, %.1f), "
+                   "fresh (%.1f, %.1f) size (%.1f, %.1f)\n",
+                   static_cast<unsigned long long>(root.id()), static_cast<unsigned long long>(p.e.id()),
+                   static_cast<double>(p.position.x), static_cast<double>(p.position.y), static_cast<double>(p.size.x),
+                   static_cast<double>(p.size.y), static_cast<double>(position.x), static_cast<double>(position.y),
+                   static_cast<double>(size.x), static_cast<double>(size.y));
+      break;  // one line per stale root
+    }
+  }
+  return false;
+}
+
+namespace detail {
+
+void registerLayoutCache(flecs::world& world) {
+  world.component<LayoutCache>();
+  world.component<LayoutInputs>();
+  world.component<LayoutCacheStats>();
+  if (!world.has<LayoutCacheStats>()) {
+    // ENGINE_VERIFY_LAYOUT=1: check every reused layout (tests run with it).
+    const char* verify = std::getenv("ENGINE_VERIFY_LAYOUT");
+    world.set<LayoutCacheStats>({.verify = verify != nullptr && std::string_view{verify} == "1"});
+  }
+  world.component<LayoutInputsQuery>();
+  world.set<LayoutInputsQuery>(
+      {world.query_builder<LayoutInputs, const LayoutItem*, const LayoutContainer*, const TextVisual*,
+                           const ImageVisual*, const ScrollContainer*, const TextField*>()
+           .cached()
+           .build()});
+  // Structure changes that values cannot show: children added or removed, and what makes
+  // a child count (Hidden, Floating, a transform or rules) or keeps its position (a drag).
+  world.observer("LayoutChildAddedOrRemoved")
+      .with(flecs::ChildOf, flecs::Wildcard)
+      .event(flecs::OnAdd)
+      .event(flecs::OnRemove)
+      .each([](flecs::entity e) { markWithParent(e); });
+  const auto structural = [&world](flecs::entity component) {
+    world.observer().with(component).event(flecs::OnAdd).event(flecs::OnRemove).each([](flecs::entity e) {
+      markWithParent(e);
+    });
+  };
+  structural(world.component<Hidden>());
+  structural(world.component<Floating>());
+  structural(world.component<BeingDragged>());
+  structural(world.component<Transform2D>());
+  structural(world.component<LayoutItem>());
+  structural(world.component<LayoutContainer>());
+  structural(world.component<TextVisual>());
+  structural(world.component<ImageVisual>());
+  structural(world.component<ScrollContainer>());
+}
+
+}  // namespace detail
+
+}  // namespace engine
