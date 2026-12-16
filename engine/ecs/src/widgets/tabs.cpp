@@ -155,6 +155,10 @@ void updateTabs(flecs::entity tabs) {
   for (const flecs::entity tab : tabEntities) {
     const int index = tab.get<Tab>().index;
     const bool chosen = index == t.selected;
+    // One Tab stop: the selected tab; arrows move between them.
+    if (chosen == tab.has<OutOfTabOrder>()) {
+      chosen ? tab.remove<OutOfTabOrder>() : tab.add<OutOfTabOrder>();
+    }
     // The selected tab is raised; the others blend into the window until hovered.
     styleBox(tab, std::nullopt, chosen ? ThemeColor::Raised : ThemeColor::Window, true);
     styleCorners(tab, ThemeRadius::Control);

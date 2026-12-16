@@ -617,6 +617,67 @@ TEST_F(WidgetsTest, RadioGroupChoosesOneAndRebuildsWithItsOptions) {
   EXPECT_TRUE(dotShown(rows()[1]));  // still the second
 }
 
+TEST_F(WidgetsTest, RadioGroupIsOneTabStopAndArrowKeysMoveTheChoice) {
+  const flecs::entity before = item(root, {SizeRule::fixed(20), SizeRule::fixed(20)})
+                                   .set<BoxVisual>({})
+                                   .add<engine::Interactive>()
+                                   .add<engine::Focusable>();
+  const flecs::entity group =
+      world.entity().child_of(root).set<engine::RadioGroup>({.options = {"A", "B", "C"}, .selected = 1});
+  const flecs::entity after = item(root, {SizeRule::fixed(20), SizeRule::fixed(20)})
+                                  .set<BoxVisual>({})
+                                  .add<engine::Interactive>()
+                                  .add<engine::Focusable>();
+  std::vector<int> chosen;
+  group.observe<engine::SelectionChanged>([&](engine::SelectionChanged& c) { chosen.push_back(c.index); });
+  frame();
+  frame();
+  std::vector<flecs::entity> rows;
+  group.children([&](flecs::entity c) {
+    if (c.has<engine::RadioOption>()) {
+      rows.push_back(c);
+    }
+  });
+  ASSERT_EQ(rows.size(), 3U);
+  auto key = [](engine::Key k, bool shift = false) {
+    return engine::InputEvent{engine::KeyEvent{k, engine::KeyAction::Press, {.shift = shift}}};
+  };
+  // Tab: before -> the chosen row -> after.
+  frame({}, {key(engine::Key::Tab)});
+  EXPECT_EQ(focus.focused(), before);
+  frame({}, {key(engine::Key::Tab)});
+  EXPECT_EQ(focus.focused(), rows[1]);
+  frame({}, {key(engine::Key::Tab)});
+  EXPECT_EQ(focus.focused(), after);
+  frame({}, {key(engine::Key::Tab, true)});
+  EXPECT_EQ(focus.focused(), rows[1]);
+  // Down chooses and focuses the next row; it wraps; Up and Left go back.
+  frame({}, {key(engine::Key::Down)});
+  frame();
+  EXPECT_EQ(group.get<engine::RadioGroup>().selected, 2);
+  EXPECT_EQ(focus.focused(), rows[2]);
+  frame({}, {key(engine::Key::Right)});
+  frame();
+  EXPECT_EQ(focus.focused(), rows[0]);
+  frame({}, {key(engine::Key::Up)});
+  frame();
+  frame({}, {key(engine::Key::Left)});
+  frame();
+  EXPECT_EQ(focus.focused(), rows[1]);
+  EXPECT_EQ(chosen, (std::vector<int>{2, 0, 2, 1}));
+  // The Tab stop followed the choice: Shift+Tab from after lands on it.
+  EXPECT_TRUE(rows[0].has<engine::OutOfTabOrder>());
+  EXPECT_FALSE(rows[1].has<engine::OutOfTabOrder>());
+  frame({}, {key(engine::Key::Tab)});
+  frame({}, {key(engine::Key::Tab, true)});
+  EXPECT_EQ(focus.focused(), rows[1]);
+  // Without a choice the first row is the Tab stop.
+  group.ensure<engine::RadioGroup>().selected = -1;
+  frame();
+  EXPECT_FALSE(rows[0].has<engine::OutOfTabOrder>());
+  EXPECT_TRUE(rows[1].has<engine::OutOfTabOrder>());
+}
+
 // --- Slider ---
 
 TEST_F(WidgetsTest, SliderKnobFollowsTheValueAndDraggingOrClickingChangesIt) {

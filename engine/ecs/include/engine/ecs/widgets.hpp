@@ -180,9 +180,11 @@ struct ToggleSwitch {
 
 /// One choice out of `options`: a row per option (a round mark, then its text), laid out
 /// along `direction` (unless the entity has its own LayoutContainer). Each row is
-/// Interactive and Focusable (Tab through them; a click, Enter or Space chooses) and has
-/// RadioOption{index}; choosing emits SelectionChanged{index} on the group. Set `selected`
-/// to change it from code; changing `options` rebuilds the rows.
+/// Interactive and Focusable (a click, Enter or Space chooses) and has RadioOption{index};
+/// choosing emits SelectionChanged{index} on the group. The group is one Tab stop (the
+/// chosen row, else the first; the others are OutOfTabOrder); arrow keys on a focused row
+/// choose the previous (Up/Left) or next (Down/Right) option, wrapping, and move focus
+/// along. Set `selected` to change it from code; changing `options` rebuilds the rows.
 struct RadioGroup {
   std::vector<std::string> options{};
   int selected{-1};  // index into options; -1: none
@@ -201,7 +203,8 @@ struct RadioOption {
 /// first child is a bar with one tab per label; its other children (those with a
 /// Transform2D that are not Floating) are the pages, in order, and only the selected one is
 /// shown. A click on a tab selects it; Left/Right/Home/End on a focused tab select and
-/// focus another. Changes emit SelectionChanged; `selected` may also be set from code.
+/// focus another. Only the selected tab is a Tab stop (the others are OutOfTabOrder).
+/// Changes emit SelectionChanged; `selected` may also be set from code.
 struct Tabs {
   std::vector<std::string> labels{};
   int selected{0};

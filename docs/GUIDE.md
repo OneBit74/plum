@@ -897,6 +897,7 @@ keys and text (see [Events](#events)).
 | Tag | Kind | Meaning |
 |---|---|---|
 | `Focusable` | tag | Can receive focus: Tab/Shift+Tab cycle in scene order, clicking focuses it. |
+| `OutOfTabOrder` | tag | On a `Focusable`: clicks and `requestFocus` focus it, Tab and Shift+Tab pass over it (HTML's `tabindex="-1"`). Radio groups and tab bars use it to be one Tab stop. |
 | `AcceptsText` | tag | Enter and Space are input for it instead of activating it like a button. |
 | `KeepsFocus` | tag | Presses on it or anything inside it leave focus where it is (scrollbars, a dropdown's popup). |
 | `NoFocusRing` | tag | No focus ring while it has focus (a popup menu that shows its own highlight). |
@@ -1405,9 +1406,10 @@ round knob that sits left (off) or right (on), then the label. Works like `Check
 
 One choice out of several: a row per option (a round mark, `Accent` dot when chosen, then
 its text), laid out along `direction` unless the entity has its own `LayoutContainer`. Each
-row is `Interactive` and `Focusable` with `RadioOption{index}`: Tab through the rows, a
-click, Enter or Space chooses, and the group emits `SelectionChanged{index}`. Arrow keys
-do not move the choice yet.
+row is `Interactive` and `Focusable` with `RadioOption{index}`; a click, Enter or Space
+chooses, and the group emits `SelectionChanged{index}`. The group is one Tab stop (the
+chosen row, or the first while none is; the others are `OutOfTabOrder`); on a focused row
+Up/Left and Down/Right choose the previous or next option, wrapping, and focus moves along.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -1439,7 +1441,8 @@ first child is a bar (`TabBar`) with one tab (`Tab{index}`) per label. Its other
 (with a `Transform2D`, not `Floating`) are the pages, in order; only the selected one is
 shown. A page is anything laid out: a label, or a container holding the page's content (a
 bare `world.entity().child_of(tabs)` has no `Transform2D` and is not a page). A click selects a tab; Left/Right/Home/End on a focused tab select and focus
-another. Changes emit `SelectionChanged`.
+another. Only the selected tab is a Tab stop (the others are `OutOfTabOrder`). Changes
+emit `SelectionChanged`.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|

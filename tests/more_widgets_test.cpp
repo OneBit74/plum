@@ -135,6 +135,20 @@ TEST_F(TabsTest, ArrowKeysSelectAndMoveFocusAlongTheBar) {
   EXPECT_EQ(changes, (std::vector<int>{1, 2}));
 }
 
+TEST_F(TabsTest, OnlyTheSelectedTabIsATabStop) {
+  EXPECT_FALSE(tab(0).has<engine::OutOfTabOrder>());
+  EXPECT_TRUE(tab(1).has<engine::OutOfTabOrder>());
+  EXPECT_TRUE(tab(2).has<engine::OutOfTabOrder>());
+  press(Key::Tab);
+  EXPECT_EQ(ui.focus().focused(), tab(0));
+  press(Key::Tab);
+  EXPECT_NE(ui.focus().focused(), tab(1));  // the other tabs are passed over
+  tabs.ensure<engine::Tabs>().selected = 2;
+  frame();
+  EXPECT_TRUE(tab(0).has<engine::OutOfTabOrder>());
+  EXPECT_FALSE(tab(2).has<engine::OutOfTabOrder>());
+}
+
 TEST_F(TabsTest, SelectionAndLabelsFollowChangesFromCode) {
   tabs.ensure<engine::Tabs>().selected = 1;
   frame();

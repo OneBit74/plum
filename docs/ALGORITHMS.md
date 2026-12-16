@@ -180,6 +180,8 @@ in the same commit (see `CLAUDE.md`).
   parent × (position + R·S·grab) = pointer for the new position, so it stays under the
   pointer while parent or target move.
 - **Focus.** Tab order is the depth-first scene order (inside the modal when one is open).
+  `OutOfTabOrder` entities are in that order but never a stop: Tab steps from the focused
+  entity (stop or not) to the next stop, wrapping; with no stop at all it clears focus.
 - **Smooth scrolling.** Exponential easing towards a target (rate 18/s); auto-scroll speed
   grows linearly with the distance past the edge.
 

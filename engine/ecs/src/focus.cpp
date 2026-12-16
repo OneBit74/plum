@@ -85,6 +85,7 @@ void registerFocusComponents(flecs::world& world) {
   world.component<FocusRingStyle>();
   world.component<FocusRing>();
   world.component<Focusable>();
+  world.component<OutOfTabOrder>();
   world.component<Focused>();
   world.component<AcceptsText>();
   world.component<FocusGained>();
@@ -111,18 +112,19 @@ void FocusManager::focus(flecs::entity entity) {
 void FocusManager::moveFocus(flecs::entity root, bool backwards) {
   std::vector<flecs::entity> order;
   collectFocusable(root, order);
-  if (order.empty()) {
+  const auto stop = [](flecs::entity e) { return !e.has<OutOfTabOrder>(); };
+  if (std::ranges::none_of(order, stop)) {
     focus({});
     return;
   }
+  // Step from the focused entity (which may itself be out of the Tab order) to the next
+  // entity that is a Tab stop, wrapping.
   const auto current = std::ranges::find(order, focused_);
   const auto count = static_cast<std::ptrdiff_t>(order.size());
-  std::ptrdiff_t index = 0;
-  if (current == order.end()) {
-    index = backwards ? count - 1 : 0;
-  } else {
-    index = (current - order.begin() + (backwards ? count - 1 : 1)) % count;
-  }
+  std::ptrdiff_t index = current == order.end() ? (backwards ? 0 : count - 1) : current - order.begin();
+  do {
+    index = (index + (backwards ? count - 1 : 1)) % count;
+  } while (!stop(order[static_cast<std::size_t>(index)]));
   focus(order[static_cast<std::size_t>(index)]);
 }
 

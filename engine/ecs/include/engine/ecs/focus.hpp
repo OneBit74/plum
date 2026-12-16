@@ -13,6 +13,10 @@ namespace engine {
 
 /// Tag: the entity can take keyboard focus (by Tab or by clicking it).
 struct Focusable {};
+/// Tag on a Focusable entity: clicks and code (requestFocus) can focus it, but Tab and
+/// Shift+Tab pass over it (HTML's tabindex="-1"). Groups that are one Tab stop with arrow
+/// keys inside (radio groups, tab bars) put it on all but their current item.
+struct OutOfTabOrder {};
 /// Tag maintained by FocusManager: the entity has keyboard focus.
 struct Focused {};
 /// Tag: the entity edits text, so Enter and Space reach it as input instead of

@@ -79,6 +79,32 @@ TEST_F(FocusTest, TabCyclesThroughFocusablesInSceneOrderAndWraps) {
   EXPECT_EQ(focus.focused(), b);
 }
 
+TEST_F(FocusTest, TabPassesOverEntitiesOutOfTheTabOrderButClicksFocusThem) {
+  const flecs::entity a = field({50, 50});
+  const flecs::entity b = field({150, 50}).add<engine::OutOfTabOrder>();
+  const flecs::entity c = field({250, 50});
+
+  frame({press(Key::Tab)});
+  EXPECT_EQ(focus.focused(), a);
+  frame({press(Key::Tab)});
+  EXPECT_EQ(focus.focused(), c);  // b skipped
+  frame({press(Key::Tab, true)});
+  EXPECT_EQ(focus.focused(), a);
+  // A click focuses b; Tab goes on from there, Shift+Tab back.
+  frame({}, true, {150, 50});
+  EXPECT_EQ(focus.focused(), b);
+  frame({press(Key::Tab)});
+  EXPECT_EQ(focus.focused(), c);
+  frame({}, true, {150, 50});
+  frame({press(Key::Tab, true)});
+  EXPECT_EQ(focus.focused(), a);
+  // Nothing in the Tab order: Tab clears focus.
+  a.add<engine::OutOfTabOrder>();
+  c.add<engine::OutOfTabOrder>();
+  frame({press(Key::Tab)});
+  EXPECT_FALSE(focus.focused().is_valid());
+}
+
 TEST_F(FocusTest, TabSkipsHiddenSubtrees) {
   const flecs::entity group = world.entity().child_of(root).set<Transform2D>({}).add<engine::Hidden>();
   field({50, 50}, group);

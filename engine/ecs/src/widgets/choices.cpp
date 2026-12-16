@@ -166,6 +166,30 @@ void buildRadioRows(flecs::entity group) {
     const flecs::entity label = makeLabel(row, g.options[static_cast<std::size_t>(i)], size, ThemeColor::Text);
     row.set<ChoiceParts>({circle, dot, label});
     onClick(row, [](flecs::entity self) { selectRadio(self.parent(), self.get<RadioOption>().index); });
+    // Arrow keys choose the next or previous option (wrapping) and take focus along.
+    row.observe<KeyInput>([](flecs::entity self, KeyInput& input) {
+      if (input.event.action == KeyAction::Release || input.event.modifiers != KeyModifiers{}) {
+        return;
+      }
+      int step = 0;
+      switch (input.event.key) {
+        case Key::Down:
+        case Key::Right: step = 1; break;
+        case Key::Up:
+        case Key::Left: step = -1; break;
+        default: return;
+      }
+      input.handled = true;
+      const flecs::entity group = self.parent();
+      const int count = static_cast<int>(group.get<RadioGroup>().options.size());
+      const int target = (self.get<RadioOption>().index + step + count) % count;
+      selectRadio(group, target);
+      group.children([&](flecs::entity other) {
+        if (const RadioOption* option = other.try_get<RadioOption>(); option != nullptr && option->index == target) {
+          requestFocus(self.world(), other);
+        }
+      });
+    });
   }
 }
 }  // namespace
@@ -189,17 +213,28 @@ void updateRadioGroup(flecs::entity group) {
     buildRadioRows(group);
   }
   const RadioGroup& g = group.get<RadioGroup>();
+  // Collected first: adding or removing tags below must not happen while iterating.
+  std::vector<flecs::entity> rowEntities;
   group.children([&](flecs::entity row) {
-    const RadioOption* option = row.try_get<RadioOption>();
-    if (option == nullptr) {
-      return;
+    if (row.has<RadioOption>()) {
+      rowEntities.push_back(row);
     }
-    const ChoiceParts& parts = row.get<ChoiceParts>();
-    const bool chosen = option->index == g.selected;
+  });
+  for (const flecs::entity row : rowEntities) {
+    const int index = row.get<RadioOption>().index;
+    const bool chosen = index == g.selected;
+    // One Tab stop: the chosen row (the first while none is). Copies only: the tag moves
+    // the row to another table.
+    const bool none = g.selected < 0 || g.selected >= static_cast<int>(g.options.size());
+    const bool stop = chosen || (index == 0 && none);
+    if (stop == row.has<OutOfTabOrder>()) {
+      stop ? row.remove<OutOfTabOrder>() : row.add<OutOfTabOrder>();
+    }
+    const ChoiceParts parts = row.get<ChoiceParts>();
     setRoles(parts.indicator, ThemeColor::Field, chosen ? ThemeColor::Accent : ThemeColor::Border);
     setShown(parts.mark, chosen);
-    setLabel(parts.label, g.options[static_cast<std::size_t>(option->index)]);
-  });
+    setLabel(parts.label, g.options[static_cast<std::size_t>(index)]);
+  }
 }
 }  // namespace detail
 
