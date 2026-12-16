@@ -40,6 +40,13 @@ they live in. The owner asked (2026-12-16) for it to be kept current: a change t
 structure or algorithm (new, replaced, or behaving differently) updates
 `docs/ALGORITHMS.md` in the same commit.
 
+## Roadmap
+
+The roadmap in HANDOFF.md ("Step 2: roadmap") lists open points only. The owner asked
+(2026-12-17) for it to stay that way: when an item is finished, delete it from the roadmap
+in the same commit (no strikethrough, no "done" markers) and describe what was built in a
+notes section of HANDOFF.md instead. A partly finished item keeps only its open part.
+
 ## Commits
 
 Commit without asking for permission, whenever it makes sense: after a finished,
