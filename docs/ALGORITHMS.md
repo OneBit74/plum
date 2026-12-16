@@ -49,8 +49,20 @@ in the same commit (see `CLAUDE.md`).
   (or shrink × basis), freeze items that hit their minimum or maximum, redistribute among
   the rest until nothing moves. Across the direction, stretch is clamped to min/max and
   oversized items are narrowed to the container.
-- **Wrapping text** needs a second measure/arrange pass: its height depends on the width the
-  first pass gave it (`assignedWidth_`).
+- **Lines** (`LayoutContainer::wrap`): arrange breaks the items greedily by their basis
+  sizes (an item starts a new line when it plus the gap would pass the inner size; every
+  line takes at least one), then runs flexible lengths, justify and pushed items per line;
+  a line is as large across as its largest item (narrowed to the container), and lines
+  stack `gap` apart. Without `wrap` it is one line as large as the container.
+- **Wrapping text and wrapping containers** need a second measure/arrange pass: their
+  height depends on the width the first pass gave them (`assignedWidth_` for text,
+  `assignedMain_`, the inner size along, for containers, where the second measure breaks
+  lines the same way to get the height). In the first pass a wrapping container measures
+  as one line, with its widest item's minimum as its own.
+- **Percentages** resolve in arrange against the parent's inner size (the root: against
+  the available size), clamped to the item's min/max; in measure they count as fit.
+- **Pushed items** (`pushToEnd`): a line's leftover space is split equally before each
+  pushed item; justify only spends space when nothing is pushed.
 - **Layout reuse** (`updateLayoutIfChanged`): per root a `LayoutCache{dirty, available,
   contentScale}`. Each laid-out entity keeps `LayoutInputs`, a copy of the values layout read
   (sizing rules, text, size, font, features, wrap, image size, scroll offset, text field

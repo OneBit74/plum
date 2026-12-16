@@ -810,7 +810,8 @@ tells which children take part.
 | `padding` | `vec4` | `{0, 0, 0, 0}` | Space inside the edges: left, top, right, bottom. |
 | `gap` | `float` | `0` | Space between neighboring items. |
 | `align` | `LayoutAlign` | `Start` | Placement across the direction: `Start`, `Center`, `End`, or `Stretch` (items fill the container across, except those with a `fixed` size on that axis). |
-| `justify` | `LayoutJustify` | `Start` | Placement along the direction when nothing grows: `Start`, `Center`, `End`, `SpaceBetween`. |
+| `justify` | `LayoutJustify` | `Start` | Placement along the direction when nothing grows: `Start`, `Center`, `End`, `SpaceBetween`. Items with `pushToEnd` take precedence. |
+| `wrap` | `bool` | `false` | Items that do not fit along the direction start a new line (CSS `flex-wrap: wrap`): a row continues below, a column to the right. Lines are `gap` apart and packed at the start; `align` places items within their line (`Stretch`: to the line's size), and grow, shrink, justify and `pushToEnd` act per line. A wrapping row's height follows the width it gets (like wrapping text, through a second layout pass); it can narrow down to its widest item. |
 
 #### `LayoutItem`
 
@@ -822,11 +823,12 @@ to change the rules (a fixed width, growing, limits).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `width` | `SizeRule` | `fit()` | `SizeRule::fit()`: the content's size. `SizeRule::fixed(px)`: that size. `SizeRule::grow(weight = 1)`: the content's size plus a share of the leftover space by weight; across the direction a growing item fills the container. |
+| `width` | `SizeRule` | `fit()` | `SizeRule::fit()`: the content's size. `SizeRule::fixed(px)`: that size. `SizeRule::grow(weight = 1)`: the content's size plus a share of the leftover space by weight; across the direction a growing item fills the container. `SizeRule::percent(p)`: `p` % of the parent's inner size (without padding; a layout root: of the available size); it does not grow or stretch, shrinks like other items, and keeps the automatic minimum unless `minSize` is set. |
 | `height` | `SizeRule` | `fit()` | Same, for the height. |
 | `minSize` | `vec2` | `{-1, -1}` | Smallest size per axis; negative means the automatic minimum (see below). |
 | `maxSize` | `vec2` | infinity | Largest size per axis; growing stops there and the rest goes to other growing items. |
 | `shrink` | `float` | `1` | Weight for giving up space when the items do not fit; `0` never goes below the fit size. |
+| `pushToEnd` | `bool` | `false` | The space left over along the direction goes before this item, so it and the items after it sit at the end (CSS `margin-left: auto`; e.g. a header's close button, a footer's buttons). Several pushed items share the space equally. |
 
 #### `Floating`
 
@@ -1755,13 +1757,14 @@ const flecs::entity panel =
         .set<engine::LayoutContainer>({.padding = glm::vec4{12}, .gap = 8, .align = engine::LayoutAlign::Stretch})
         .set<engine::LayoutItem>({engine::SizeRule::fixed(300), engine::SizeRule::fit()})
         .set<engine::BoxVisual>({.color = {0.22F, 0.24F, 0.32F, 1.0F}, .cornerRadii = glm::vec4{8}});
-// A row: label on the left, value pushed to the right by a growing spacer. Children of a
+// A row: label on the left, value pushed to the right (pushToEnd). Children of a
 // container are laid out by default; LayoutItem only where the sizing differs.
 const flecs::entity row =
     world.entity().child_of(panel).set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row});
 world.entity().child_of(row).set<engine::TextVisual>({.text = "Volume"});
-world.entity().child_of(row).set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(1)});
-world.entity().child_of(row).set<engine::TextVisual>({.text = "80 %"});
+world.entity().child_of(row)
+    .set<engine::TextVisual>({.text = "80 %"})
+    .set<engine::LayoutItem>({.pushToEnd = true});
 // A layout root: UiSystem::update lays it out every frame.
 ```
 

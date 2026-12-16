@@ -299,13 +299,14 @@ flecs::entity recipePanel(flecs::entity root) {
           .set<engine::LayoutContainer>({.padding = glm::vec4{12}, .gap = 8, .align = engine::LayoutAlign::Stretch})
           .set<engine::LayoutItem>({engine::SizeRule::fixed(300), engine::SizeRule::fit()})
           .set<engine::BoxVisual>({.color = {0.22F, 0.24F, 0.32F, 1.0F}, .cornerRadii = glm::vec4{8}});
-  // A row: label on the left, value pushed to the right by a growing spacer. Children of a
+  // A row: label on the left, value pushed to the right (pushToEnd). Children of a
   // container are laid out by default; LayoutItem only where the sizing differs.
   const flecs::entity row =
       world.entity().child_of(panel).set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row});
   world.entity().child_of(row).set<engine::TextVisual>({.text = "Volume"});
-  world.entity().child_of(row).set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(1)});
-  world.entity().child_of(row).set<engine::TextVisual>({.text = "80 %"});
+  world.entity().child_of(row)
+      .set<engine::TextVisual>({.text = "80 %"})
+      .set<engine::LayoutItem>({.pushToEnd = true});
   // A layout root: UiSystem::update lays it out every frame.
   // guide:end
   return panel;

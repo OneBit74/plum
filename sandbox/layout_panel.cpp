@@ -29,7 +29,7 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
   const flecs::entity panel = makeWindow(root, {.position = {930.0F, 350.0F}, .width = SizeRule::fixed(320),
                                                 .padding = {14, 12, 14, 14}, .gap = 8, .layer = 3, .draggable = false});
 
-  // Header: icon, title, flexible space, close button. Dragging the header moves the panel.
+  // Header: icon, title, close button (pushed to the end). Dragging the header moves the panel.
   const flecs::entity header =
       child(panel)
           .set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center})
@@ -39,9 +39,8 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
   header.observe<DragEnd>([](DragEnd& end) { report("panel at %.1f %.1f", end.position.x, end.position.y); });
   child(header).set<ImageVisual>({.path = "images/icon-128.png", .size = {22, 22}});
   makeLabel(header, "Layout panel", 19.0F, light);
-  child(header).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)});
   makeButton(header, "", {.role = ThemeColor::Danger, .padding = glm::vec4{0.0F}, .radius = ThemeRadius::Round})
-      .set<LayoutItem>({SizeRule::fixed(22), SizeRule::fixed(22)})
+      .set<LayoutItem>({.width = SizeRule::fixed(22), .height = SizeRule::fixed(22), .pushToEnd = true})
       .set<Tooltip>({.text = "Hide the panel"});
 
   // Text fields: click or Tab into them; arrows, Ctrl+arrows, Shift to select, Home/End,
@@ -107,10 +106,13 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
       .observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
         report("quality %s", self.get<Dropdown>().options[static_cast<std::size_t>(changed.index)].c_str());
       });
-  child(footer).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)});  // pushes the buttons right
   for (const auto& [text, role] : {std::pair{"Cancel", ThemeColor::Raised}, std::pair{"OK", ThemeColor::Accent}}) {
     const std::string base = text;
-    makeButton(footer, text, {.role = role, .textSize = 16.0F})
+    const flecs::entity button = makeButton(footer, text, {.role = role, .textSize = 16.0F});
+    if (base == "Cancel") {
+      button.ensure<LayoutItem>().pushToEnd = true;  // the buttons sit at the right
+    }
+    button
         .set<ClickCounter>({})
         .set<Anchor>({base})
         .observe<Click>([base](flecs::entity self, Click&) {

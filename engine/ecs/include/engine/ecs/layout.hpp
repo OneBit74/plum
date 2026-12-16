@@ -12,9 +12,9 @@ namespace engine {
 
 /// How a layout item sizes itself along one axis.
 struct SizeRule {
-  enum class Kind : std::uint8_t { Fit, Fixed, Grow };
+  enum class Kind : std::uint8_t { Fit, Fixed, Grow, Percent };
   Kind kind{Kind::Fit};
-  float value{0.0F};  // pixels for Fixed, weight for Grow
+  float value{0.0F};  // pixels for Fixed, weight for Grow, percent for Percent
 
   /// The content's size: measured text, the image's size, a container's children.
   static constexpr SizeRule fit() { return {Kind::Fit, 0.0F}; }
@@ -22,6 +22,11 @@ struct SizeRule {
   /// Content size plus a share of the leftover space, in proportion to `weight`. Across
   /// the container's direction it fills the container (like align Stretch).
   static constexpr SizeRule grow(float weight = 1.0F) { return {Kind::Grow, weight}; }
+  /// A share of the parent container's inner size (without its padding) on this axis:
+  /// percent(50) is half of it (a layout root: of the available size). Like Fixed it does
+  /// not grow, or stretch across; it shrinks like other items when the row is too full,
+  /// and never below the content's automatic minimum unless minSize says so.
+  static constexpr SizeRule percent(float percent) { return {Kind::Percent, percent}; }
 
   friend bool operator==(const SizeRule&, const SizeRule&) = default;
 };
@@ -43,6 +48,12 @@ struct LayoutItem {
   glm::vec2 minSize{-1.0F};
   glm::vec2 maxSize{std::numeric_limits<float>::infinity()};
   float shrink{1.0F};  // weight for giving up space; 0 = never shrink below the fit size
+  /// The space left over along the container's direction goes before this item, so it and
+  /// the items after it sit at the end (CSS `margin-left: auto`): e.g. a toolbar's last
+  /// buttons at the right without a spacer. Several pushed items share the space equally;
+  /// it takes precedence over the container's justify. In a wrapping container it acts
+  /// within the item's line.
+  bool pushToEnd{false};
 
   friend bool operator==(const LayoutItem&, const LayoutItem&) = default;
 };
@@ -62,6 +73,12 @@ struct LayoutContainer {
   float gap{0.0F};
   LayoutAlign align{LayoutAlign::Start};
   LayoutJustify justify{LayoutJustify::Start};
+  /// Items that do not fit along the direction start a new line (CSS `flex-wrap: wrap`):
+  /// a row continues below, a column to the right. Lines are `gap` apart and packed at the
+  /// start; `align` places items within their line (Stretch: to the line's height), and
+  /// grow, shrink and justify act per line. A wrapping row's height follows the width it
+  /// gets, like wrapping text; it can get as narrow as its widest item.
+  bool wrap{false};
 
   friend bool operator==(const LayoutContainer&, const LayoutContainer&) = default;
 };

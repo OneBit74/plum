@@ -3,11 +3,13 @@
 // pointer. Drag & drop: tasks moved between two lists and onto a trash target. Shapes:
 // gradients, an outline, a pill, a shadow and rounded clipping (ClipsChildren). Text:
 // alignment in labels and fields, a font by path, a right-to-left label. Windows: small
-// windows nested in a workspace (nested stacking contexts). Right click the
+// windows nested in a workspace (nested stacking contexts). Layout: a resizable box with
+// tags that wrap into lines, percentage widths and a button pushed to the end. Right click the
 // window: reopen closed pages, or an About dialog that an outside click closes.
 #include "sandbox.hpp"
 
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -163,6 +165,43 @@ void windowsPage(flecs::entity tabs) {
   }
 }
 
+// Layout features: a box resized by its grip holds a toolbar whose last button is pushed
+// to the end, tags in a wrapping row (they reflow into lines) and bars of 25/50/25 %.
+void layoutPage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  p.ensure<LayoutContainer>().align = LayoutAlign::Start;
+  hint(p, "Drag the grip: tags wrap into lines, bars keep their shares.");
+  const flecs::entity box = child(p)
+                                .set<LayoutContainer>({.padding = {6, 6, 6, 14}, .gap = 6, .align = LayoutAlign::Stretch})
+                                .set<LayoutItem>({SizeRule::fixed(240), SizeRule::fit()})
+                                .set<BoxVisual>({})
+                                .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control})
+                                .set<Anchor>({"GalleryLayoutBox"});
+  const flecs::entity toolbar = child(box).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 4});
+  for (const char* name : {"New", "Open", "Help"}) {
+    const flecs::entity button = makeButton(toolbar, name, {.textSize = 13.0F, .padding = {8, 2, 8, 2}});
+    if (std::string_view{name} == "Help") {
+      button.ensure<LayoutItem>().pushToEnd = true;
+    }
+    button.observe<Click>([name](Click&) { report("layout %s", name); });
+  }
+  const flecs::entity tags = child(box).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 4,
+                                                              .wrap = true});
+  for (const char* name : {"red", "green", "blue", "cyan", "magenta", "yellow", "black", "white"}) {
+    makeButton(tags, name, {.role = ThemeColor::Raised, .textSize = 12.0F, .padding = {6, 1, 6, 1},
+                            .radius = ThemeRadius::Round})
+        .observe<Click>([name](Click&) { report("tag %s", name); });
+  }
+  const flecs::entity bars = child(box).set<LayoutContainer>({.direction = LayoutDirection::Row});
+  for (const auto& [share, role] : {std::pair{25.0F, ThemeColor::Accent}, std::pair{50.0F, ThemeColor::Raised},
+                                    std::pair{25.0F, ThemeColor::Accent}}) {
+    child(bars).set<LayoutItem>({SizeRule::percent(share), SizeRule::fixed(8)}).set<BoxVisual>({}).set<Themed>({.box = role});
+  }
+  child(box)
+      .set<ResizeHandle>({.min = {120.0F, 0.0F}, .max = {280.0F, 0.0F}})
+      .observe<DragEnd>([box](DragEnd&) { report("layout box %.0f wide", box.get<LayoutRect>().size.x); });
+}
+
 // Text alignment, a font by path and a right-to-left label.
 void textPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
@@ -211,7 +250,7 @@ flecs::entity buildGallery(flecs::entity root) {
   const flecs::entity window = makeWindow(root, {.position = {250.0F, 100.0F}, .width = SizeRule::fixed(380.0F),
                                                  .gap = 8, .layer = 3, .title = "Gallery"});
   const flecs::entity tabs =
-      child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows"}, .size = kTextSize,
+      child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout"}, .size = kTextSize,
                                .vertical = true, .closable = true})
           // One height for every page, so the window keeps its size when the tab changes.
           .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(200)});
@@ -228,6 +267,7 @@ flecs::entity buildGallery(flecs::entity root) {
   shapesPage(tabs);
   textPage(tabs);
   windowsPage(tabs);
+  layoutPage(tabs);
   window.set<ContextMenu>({.items = {{.label = "Reopen closed pages"}, {.separator = true}, {.label = "About…"}},
                            .size = kTextSize})
       .observe<MenuChosen>([root](flecs::entity self, MenuChosen& chosen) {

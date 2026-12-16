@@ -570,4 +570,122 @@ TEST_F(HiDpiLayoutTest, ZeroScaleFromAMockMeansOne) {
   EXPECT_EQ(a.get<Transform2D>().position.x, 34.0F);
 }
 
+// --- Wrapping rows, pushed items, percentages ---
+
+TEST_F(LayoutTest, WrappingRowsBreakItemsIntoLinesAndTakeTheirHeight) {
+  const flecs::entity column = container({}, {.direction = LayoutDirection::Column});
+  const flecs::entity row = container(column, {.direction = LayoutDirection::Row, .padding = {5, 5, 5, 5}, .gap = 10,
+                                               .wrap = true},
+                                      {SizeRule::grow(), SizeRule::fit()});
+  const flecs::entity a = fixed(row, 40, 20);
+  const flecs::entity b = fixed(row, 40, 30);
+  const flecs::entity c = fixed(row, 40, 10);
+  const flecs::entity d = fixed(row, 60, 20);
+  const flecs::entity below = fixed(column, 10, 10);
+  layout(column, {110, 400});  // 100 inside the row's padding
+
+  EXPECT_EQ(position(a), glm::vec2(5, 5));
+  EXPECT_EQ(position(b), glm::vec2(55, 5));
+  EXPECT_EQ(position(c), glm::vec2(5, 45));  // the next line: below the 30 high b and the gap
+  EXPECT_EQ(position(d), glm::vec2(5, 65));  // 40 + 10 + 60 > 100: a line of its own
+  EXPECT_EQ(size(row), glm::vec2(110, 5 + 30 + 10 + 10 + 10 + 20 + 5));
+  EXPECT_EQ(position(below).y, size(row).y);  // the row's height pushes what follows
+  // It can get as narrow as its widest item.
+  EXPECT_EQ(row.get<engine::LayoutRect>().contentMin.x, 5 + 60 + 5);
+}
+
+TEST_F(LayoutTest, ItemsAreAlignedAndStretchedWithinTheirLine) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .gap = 10,
+                                           .align = LayoutAlign::Center, .wrap = true});
+  const flecs::entity a = fixed(row, 40, 20);
+  fixed(row, 40, 30);
+  const flecs::entity c = fixed(row, 80, 10);
+  const flecs::entity grows = item(row, {SizeRule::grow(), SizeRule::fixed(10)});
+  layout(row, {100, 200});
+  EXPECT_EQ(position(a).y, 5.0F);    // centered in the 30 high first line
+  EXPECT_EQ(position(c).y, 40.0F);   // second line
+  EXPECT_EQ(position(grows), glm::vec2(90, 40));  // its basis is 0: it fits beside c
+  EXPECT_EQ(size(grows).x, 10.0F);  // and grows into the rest of that line
+
+  // Stretch: to the line's size across.
+  const flecs::entity stretched = container({}, {.direction = LayoutDirection::Row, .align = LayoutAlign::Stretch,
+                                                 .wrap = true});
+  const flecs::entity tall = fixed(stretched, 40, 30);
+  const flecs::entity fits = item(stretched, {SizeRule::fixed(40), SizeRule::fit()});
+  const flecs::entity next = item(stretched, {SizeRule::fixed(40), SizeRule::fit()});
+  layout(stretched, {100, 200});
+  EXPECT_EQ(size(tall).y, 30.0F);
+  EXPECT_EQ(size(fits).y, 30.0F);
+  EXPECT_EQ(position(next), glm::vec2(0, 30));  // a line of its own, 0 high
+}
+
+TEST_F(LayoutTest, AWrappingColumnContinuesToTheRight) {
+  const flecs::entity column = container({}, {.direction = LayoutDirection::Column, .gap = 5, .wrap = true});
+  const flecs::entity a = fixed(column, 20, 40);
+  const flecs::entity b = fixed(column, 30, 40);
+  const flecs::entity c = fixed(column, 20, 40);
+  layout(column, {200, 90});
+  EXPECT_EQ(position(b), glm::vec2(0, 45));
+  EXPECT_EQ(position(c), glm::vec2(35, 0));  // the first line is as wide as b
+  EXPECT_EQ(position(a), glm::vec2(0, 0));
+}
+
+TEST_F(LayoutTest, ItemsPushedToTheEndTakeTheLeftoverSpace) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .gap = 10,
+                                           .justify = LayoutJustify::Center});
+  const flecs::entity a = fixed(row, 40, 10);
+  const flecs::entity b = item(row, {.width = SizeRule::fixed(40), .height = SizeRule::fixed(10), .pushToEnd = true});
+  const flecs::entity c = fixed(row, 40, 10);
+  layout(row, {300, 50});
+  // 300 - 3 x 40 - 2 x 10 = 160 before b; justify has nothing left to spend.
+  EXPECT_EQ(position(a).x, 0.0F);
+  EXPECT_EQ(position(b).x, 210.0F);
+  EXPECT_EQ(position(c).x, 260.0F);
+
+  c.ensure<LayoutItem>().pushToEnd = true;  // two share it
+  layout(row, {300, 50});
+  EXPECT_EQ(position(b).x, 130.0F);
+  EXPECT_EQ(position(c).x, 260.0F);
+
+  // Nothing left over: they just follow.
+  layout(row, {140, 50});
+  EXPECT_EQ(position(b).x, 50.0F);
+}
+
+TEST_F(LayoutTest, PushingActsWithinTheLineOfAWrappingRow) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .wrap = true});
+  fixed(row, 60, 10);
+  fixed(row, 60, 10);
+  const flecs::entity pushed = item(row, {.width = SizeRule::fixed(30), .height = SizeRule::fixed(10), .pushToEnd = true});
+  layout(row, {100, 100});
+  EXPECT_EQ(position(pushed), glm::vec2(70, 10));  // at the end of the second line
+}
+
+TEST_F(LayoutTest, PercentSizesAreSharesOfTheParentsInnerSize) {
+  const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .padding = {10, 10, 10, 10},
+                                           .gap = 10, .align = LayoutAlign::Stretch});
+  const flecs::entity quarter = item(row, {SizeRule::percent(25), SizeRule::percent(50)});
+  const flecs::entity rest = item(row, {SizeRule::grow(), SizeRule::fit()});
+  layout(row, {220, 100});  // 200 x 80 inside
+  EXPECT_EQ(size(quarter), glm::vec2(50, 40));  // not stretched across
+  EXPECT_EQ(size(rest), glm::vec2(140, 80));
+  EXPECT_EQ(position(rest).x, 70.0F);
+
+  layout(row, {420, 100});  // follows the parent
+  EXPECT_EQ(size(quarter).x, 100.0F);
+
+  // Never below the content's automatic minimum.
+  const flecs::entity label = world.entity().child_of(row).set<engine::TextVisual>({.text = "Cancel", .size = 20});
+  label.set<LayoutItem>({SizeRule::percent(1), SizeRule::fit()});
+  layout(row, {420, 100});
+  EXPECT_GT(size(label).x, 40.0F);
+}
+
+TEST_F(LayoutTest, APercentRootIsAShareOfTheAvailableSize) {
+  const flecs::entity root = container({}, {});
+  root.set<LayoutItem>({SizeRule::percent(50), SizeRule::percent(25)});
+  layout(root, {400, 200});
+  EXPECT_EQ(size(root), glm::vec2(200, 50));
+}
+
 }  // namespace
