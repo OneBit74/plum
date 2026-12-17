@@ -11,6 +11,7 @@
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
+#include "engine/ecs/theme.hpp"
 #include "engine/ecs/frames.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
@@ -35,33 +36,28 @@ constexpr float kAutoScrollMaxDistance = 100.0F;
 
 bool alive(flecs::entity e) { return e.id() != 0 && e.is_alive(); }
 
-bool insideRect(const ClipRect& r, glm::vec2 p) {
-  return p.x >= r.min.x && p.x < r.max.x && p.y >= r.min.y && p.y < r.max.y;
-}
-
 bool axisEnabled(const ScrollContainer& scroll, int axis) {
   return axis == 0 ? scroll.horizontal : scroll.vertical;
 }
 
 // Scroll containers under `point`, outermost first, following the same clipping as
-// drawing (a container scrolled out of its parent's view cannot be hit).
-void containersAt(flecs::entity entity, glm::vec2 point, const std::optional<ClipRect>& clip,
-                  std::vector<flecs::entity>& out) {
+// drawing and picking: every clipping container on the way down must contain the point,
+// tested in its own coordinates (turned containers and rounded corners exactly), so a
+// container scrolled out of its parent's view, or a point beside a turned list, finds none.
+void containersAt(flecs::entity entity, glm::vec2 point, std::vector<flecs::entity>& out) {
   if (entity.has<Hidden>()) {
     return;
   }
-  std::optional<ClipRect> childClip = clip;
-  const LayoutRect* rect = entity.try_get<LayoutRect>();
   const WorldTransform2D* world = entity.try_get<WorldTransform2D>();
-  if (entity.has<ScrollContainer>() && rect != nullptr && world != nullptr) {
-    const ClipRect own = transformedBounds(world->matrix, glm::vec2{0.0F}, rect->size);
-    childClip = clip ? intersect(*clip, own) : own;
-    if (!insideRect(*childClip, point)) {
+  if (const std::optional<glm::vec2> size = world != nullptr ? detail::childClipSize(entity) : std::nullopt) {
+    if (!detail::containerClip(world->matrix, glm::vec2{0.0F}, *size, cornerRadiiOf(entity)).contains(point)) {
       return;  // nothing inside can be under the point
     }
-    out.push_back(entity);
+    if (entity.has<ScrollContainer>()) {
+      out.push_back(entity);
+    }
   }
-  entity.children([&](flecs::entity child) { containersAt(child, point, childClip, out); });
+  entity.children([&](flecs::entity child) { containersAt(child, point, out); });
 }
 
 // Scroll containers around `entity` (itself included), innermost first.
@@ -319,7 +315,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
   const bool fieldTakesWheel = fieldUnder != nullptr && textFieldCanScroll(*fieldUnder, -pointer.wheel.y);
   if (pointer.inside && pointer.wheel != glm::vec2{0.0F} && !fieldTakesWheel) {
     std::vector<flecs::entity> chain;
-    containersAt(root, pointer.position, std::nullopt, chain);
+    containersAt(root, pointer.position, chain);
     std::reverse(chain.begin(), chain.end());
     // Only containers in the window (stacking context) in front at the pointer: a panel
     // over a list keeps the wheel from scrolling the list behind it.
@@ -360,7 +356,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     if (focusAlive) {
       chain = containersAround(focused);
     } else if (pointer.inside) {
-      containersAt(root, pointer.position, std::nullopt, chain);
+      containersAt(root, pointer.position, chain);
       std::reverse(chain.begin(), chain.end());
     }
     const flecs::entity modal = activeModal(root);

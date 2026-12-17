@@ -1221,7 +1221,9 @@ on the bar (the content below is not clicked, focus does not change). They are
 All in `ScrollInteraction::update`:
 
 - **Wheel:** the innermost container under the pointer that can still move, then outer
-  ones (chaining). Shift+wheel scrolls sideways. A multi-line text field under the
+  ones (chaining). "Under the pointer" is exact, as for clicks: a turned or rounded
+  container takes the wheel only over its drawn shape, and content clipped away by an
+  outer container or `ClipsChildren` takes none. Shift+wheel scrolls sideways. A multi-line text field under the
   pointer that can still scroll takes the wheel first.
 - **Scrollbars:** drag the thumb (the content follows at once), or press the track beside
   it to page towards the pointer.

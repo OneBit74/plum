@@ -96,26 +96,19 @@ void request(flecs::entity tabs, Request event) {
 // How far a tab must be dragged out of its bar to be torn off.
 constexpr float kDetachDistance = 40.0F;
 
-// An entity's laid-out rectangle in its window (its bounds when turned).
-std::optional<ClipRect> rectInWindow(flecs::entity e) {
-  const WorldTransform2D* world = e.try_get<WorldTransform2D>();
-  const LayoutRect* rect = e.try_get<LayoutRect>();
-  if (world == nullptr || rect == nullptr) {
-    return std::nullopt;
-  }
-  return transformedBounds(world->matrix, glm::vec2{0.0F}, rect->size);
-}
-
-// How far `point` is outside `rect` (0 inside).
-float distanceOutside(const ClipRect& rect, glm::vec2 point) {
-  const glm::vec2 outside = glm::max(glm::max(rect.min - point, point - rect.max), glm::vec2{0.0F});
-  return std::max(outside.x, outside.y);
-}
-
-// Whether a pointer at `point` (window pixels) has left `bar` far enough to tear a tab off.
+// Whether a pointer at `point` (window pixels) has left `bar` far enough to tear a tab off:
+// its distance from the bar as drawn (the point taken into the bar's own coordinates,
+// clamped to its rectangle and taken back), so turned and scaled bars count in window
+// pixels like upright ones.
 bool tornOff(flecs::entity bar, glm::vec2 point) {
-  const std::optional<ClipRect> rect = rectInWindow(bar);
-  return rect && distanceOutside(*rect, point) > kDetachDistance;
+  const WorldTransform2D* world = bar.try_get<WorldTransform2D>();
+  const LayoutRect* rect = bar.try_get<LayoutRect>();
+  if (world == nullptr || rect == nullptr || std::abs(glm::determinant(world->matrix)) < 1e-12F) {
+    return false;
+  }
+  const glm::vec2 local{glm::inverse(world->matrix) * glm::vec3{point, 1.0F}};
+  const glm::vec2 nearest{world->matrix * glm::vec3{glm::clamp(local, glm::vec2{0.0F}, rect->size), 1.0F}};
+  return glm::distance(point, nearest) > kDetachDistance;
 }
 
 // The detachable bar of the same group under a screen point (in any window), other than

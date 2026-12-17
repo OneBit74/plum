@@ -113,6 +113,21 @@ TEST_F(ScrollTest, WheelScrollsTheContainerUnderThePointer) {
   EXPECT_EQ(state().offset.y, 0.0F);
 }
 
+TEST_F(ScrollTest, TheWheelMeetsATurnedListWhereItIsDrawn) {
+  list.ensure<Transform2D>().rotation = 0.5F;
+  frame();
+  const glm::mat3 world = list.get<engine::WorldTransform2D>().matrix;
+  const engine::ClipRect bounds = engine::transformedBounds(world, {0, 0}, {200, 100});
+  // A corner of the upright bounding box lies beside the turned list: no scrolling there.
+  const glm::vec2 beside = bounds.min + glm::vec2{3.0F};
+  const glm::vec2 local{glm::inverse(world) * glm::vec3{beside, 1.0F}};
+  EXPECT_TRUE(local.x < 0.0F || local.y < 0.0F || local.x > 200.0F || local.y > 100.0F);
+  frame({0, -1}, beside);
+  EXPECT_EQ(state().offset.y, 0.0F);
+  frame({0, -1}, glm::vec2{world * glm::vec3{100.0F, 50.0F, 1.0F}});  // on the list
+  EXPECT_EQ(state().offset.y, 48.0F);
+}
+
 TEST_F(ScrollTest, WheelChainsToTheOuterContainerAtTheLimit) {
   // Put the list inside an outer scrolling column that is shorter than its content.
   root.set<ScrollContainer>({});

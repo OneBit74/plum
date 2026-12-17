@@ -525,6 +525,50 @@ TEST_F(NativeWindowTest, TheCloseButtonOfATornOffWindowAsksToCloseEachOfItsTabs)
   EXPECT_TRUE(system.destroyed);
 }
 
+TEST_F(NativeWindowTest, ATabCountsAsTornOffByItsDistanceFromTheTurnedBar) {
+  const flecs::entity holder = engine::makeWindow(root, {.width = engine::SizeRule::fixed(300)});
+  holder.ensure<engine::Transform2D>() = {.position = {300, 150}, .rotation = glm::quarter_pi<float>()};
+  const flecs::entity tabs = world.entity().child_of(holder).set<engine::Tabs>(
+      {.labels = {"One", "Two", "Three"}, .detachable = true});
+  for (const char* name : {"page one", "page two", "page three"}) {
+    engine::makeLabel(tabs, name);
+  }
+  frame();
+  frame();
+  flecs::entity bar;
+  std::vector<flecs::entity> tabEntities;
+  tabs.children([&](flecs::entity c) {
+    if (c.has<engine::TabBar>()) {
+      bar = c;
+    }
+  });
+  bar.children([&](flecs::entity t) {
+    if (t.has<engine::Tab>()) {
+      tabEntities.push_back(t);
+    }
+  });
+  const flecs::entity two = tabEntities.at(1);
+  const glm::mat3 barWorld = bar.get<engine::WorldTransform2D>().matrix;
+  const glm::vec2 barSize = bar.get<engine::LayoutRect>().size;
+  const auto onBar = [&](glm::vec2 local) { return glm::vec2{barWorld * glm::vec3{local, 1.0F}}; };
+  const glm::vec2 grab =
+      glm::vec2{two.get<engine::WorldTransform2D>().matrix * glm::vec3{two.get<engine::LayoutRect>().size * 0.5F, 1.0F}};
+  // 60 px from the bar's middle along its normal (out of its lower edge): inside the bar's upright
+  // bounding box, but well past the 40 px.
+  const glm::vec2 far = onBar({barSize.x * 0.5F, barSize.y + 60.0F});
+  const engine::ClipRect bounds = engine::transformedBounds(barWorld, {0, 0}, barSize);
+  EXPECT_TRUE(far.x > bounds.min.x && far.x < bounds.max.x && far.y > bounds.min.y && far.y < bounds.max.y);
+  const glm::vec2 near = onBar({barSize.x * 0.5F, barSize.y + 20.0F});
+  frame({}, {.position = grab, .primaryDown = true, .inside = true});
+  frame({}, {.position = near, .primaryDown = true, .inside = true});
+  frame({}, {.position = near, .primaryDown = true, .inside = true});
+  EXPECT_FALSE(two.has<engine::TearingOff>());  // 20 px out
+  frame({}, {.position = far, .primaryDown = true, .inside = true});
+  frame({}, {.position = far, .primaryDown = true, .inside = true});
+  EXPECT_TRUE(two.has<engine::TearingOff>());  // 60 px out
+  frame({}, {.position = far, .inside = true});
+}
+
 TEST_F(NativeWindowTest, ADropMeetsATurnedBarInTheBarsOwnCoordinates) {
   const flecs::entity holder = engine::makeWindow(root, {.width = engine::SizeRule::fixed(300)});
   holder.ensure<engine::Transform2D>() = {.position = {500, 60}, .rotation = glm::half_pi<float>()};

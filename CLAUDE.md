@@ -47,6 +47,17 @@ The roadmap in HANDOFF.md ("Step 2: roadmap") lists open points only. The owner 
 in the same commit (no strikethrough, no "done" markers) and describe what was built in a
 notes section of HANDOFF.md instead. A partly finished item keeps only its open part.
 
+## Pointer input
+
+Hit tests and pointer measurements (what is under the pointer, where along a widget, how
+far outside it) work in the entity's own coordinates: map the pointer through the inverse
+of its world transform (`glm::inverse(WorldTransform2D::matrix)`, as picking and drags do)
+and compare with its `LayoutRect`, rounded corners included where they matter. Do not use
+an upright bounding box (`transformedBounds`) for input: it is wrong for turned and scaled
+entities. Upright bounds are fine for placing or clipping things (keep-in-view, popup and
+tooltip placement, culling). Owner's rule (2026-12-17); tests for new pointer code include
+a turned case.
+
 ## Commits
 
 Commit without asking for permission, whenever it makes sense: after a finished,

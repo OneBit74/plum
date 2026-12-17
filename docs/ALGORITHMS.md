@@ -282,7 +282,9 @@ in the same commit (see `CLAUDE.md`).
   through the inverse of the bar's world transform into the bar's own coordinates (as
   drags do), so a turned or scaled bar is hit where it is drawn; the insertion index counts
   the tabs whose middle (mapped into the bar the same way) lies before the point along the
-  bar. Tearing off still measures the distance outside the bar's upright bounds.
+  bar. Tearing off measures the pointer's distance from the bar as drawn: the point in
+  the bar's coordinates, clamped to its rect and mapped back, so 40 window pixels on a
+  turned or scaled bar as on an upright one.
   Requests travel along `TabsOrigin` links to the original `Tabs`. `detachTab` builds the
   new window's `Tabs` whole (inside a handler, flecs defers operations, so a later
   `has<Tabs>()` on the new entity would be false) and returns entities bound to the real
@@ -363,6 +365,10 @@ in the same commit (see `CLAUDE.md`).
   change raises the windows around the new focus (as a press does); popups never raise.
 - **Smooth scrolling.** Exponential easing towards a target (rate 18/s); auto-scroll speed
   grows linearly with the distance past the edge.
+- **Containers under the pointer** (`containersAt`, for the wheel and scroll keys). A walk
+  down the scene that enters a clipping entity (scroll container or `ClipsChildren`) only
+  when its exact clip contains the point (its rect and rounded corners through its world
+  transform, as picking tests them), so a turned list is not hit beside it.
 - **Submenu aim** (`widgets/context_menu.cpp`). Hover moves a menu's highlight at once;
   a submenu switch (open another, or close the open one) waits as a pending (level, item)
   until the pointer rested `submenuDelay` on the clock, with a frame requested for the
