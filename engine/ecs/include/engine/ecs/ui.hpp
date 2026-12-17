@@ -125,6 +125,9 @@ class UiSystem {
     NativeWindow applied;  // what the OS window was last set to
     std::unique_ptr<WindowInput> input;
     bool modal{false};     // had Modal at the last sync
+    // Screen readers in this window (after `window`: destroyed before it).
+    std::unique_ptr<IAccessibility> access;
+    std::unique_ptr<AccessTreeSender> accessTree;
   };
   // One window in this frame.
   struct Frame {

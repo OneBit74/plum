@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -95,6 +96,8 @@ struct AccessActionRequest {
   std::string text{};              // SetValue on a text field
 };
 
+class IWindow;
+
 /// The window's connection to the platform's screen readers (AccessKit on macOS, Windows
 /// and Linux; nothing on the web yet). UiSystem builds the tree and sends it while
 /// active(); actions arrive between frames.
@@ -109,6 +112,11 @@ class IAccessibility {
   virtual void update(const AccessTreeUpdate& changes) = 0;
   /// The requests that arrived since the last call, in order.
   [[nodiscard]] virtual std::vector<AccessActionRequest> takeActions() = 0;
+  /// The same kind of connection for another window of the program (a NativeWindow), whose
+  /// window node is called `title`; null where there is none (no adapter, the web).
+  [[nodiscard]] virtual std::unique_ptr<IAccessibility> forWindow(IWindow& /*window*/, const std::string& /*title*/) {
+    return nullptr;
+  }
 };
 
 /// The window node's id.

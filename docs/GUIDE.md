@@ -1429,6 +1429,10 @@ inspector.observe<engine::CloseRequested>([inspector](engine::CloseRequested&) {
   `closeOnEscape`).
 - States and bindings are world-wide: a control in one window and one in another bound to
   the same `State` follow each other.
+- **Screen readers.** With `ui.setAccessibility(access)`, each native window gets its own
+  connection (`IAccessibility::forWindow(window, title)`: on macOS another AccessKit
+  adapter) and its own tree, rooted at a window node named by its title; actions apply to
+  that window's entities.
 - Without a window system (or where it cannot make windows) `NativeWindow` entities are
   not shown.
 - Moving an entity under another window's root moves it to that window.

@@ -263,7 +263,8 @@ in the same commit (see `CLAUDE.md`).
   and turns close buttons into `CloseRequested`. The newest shown `NativeWindow` with
   `Modal` is application-modal: the other windows' frames get a pointer without buttons,
   wheel or `inside` and no events (their real button state is kept, so a held press
-  brings the dialog forward once); removing it focuses the main window.
+  brings the dialog forward once); removing it focuses the main window. Each native window
+  has its own screen-reader connection (`IAccessibility::forWindow`) and tree sender.
 - **Posting from other threads.** `UiPoster` holds a shared, mutex-protected vector of
   functions plus a wake function; `post` appends under the lock and calls the wake function
   outside it; `runPosted` swaps the vector out under the lock and runs it on the UI thread.

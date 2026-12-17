@@ -4,6 +4,7 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <map>
 #include <memory>
 #include <string>
@@ -88,6 +89,29 @@ class FakeWindowSystem final : public engine::IWindowSystem {
 
   std::vector<FakeWindow*> made;
   bool destroyed{false};
+};
+
+// A screen-reader connection that is always active and keeps what it was sent.
+class FakeAccess final : public engine::IAccessibility {
+ public:
+  [[nodiscard]] bool active() const override { return true; }
+  [[nodiscard]] std::uint64_t activations() const override { return 1; }
+  void update(const engine::AccessTreeUpdate& changes) override {
+    for (const engine::AccessNode& node : changes.nodes) {
+      names.push_back(node.name);
+    }
+  }
+  [[nodiscard]] std::vector<engine::AccessActionRequest> takeActions() override { return std::exchange(actions, {}); }
+  [[nodiscard]] std::unique_ptr<engine::IAccessibility> forWindow(engine::IWindow&, const std::string& name) override {
+    auto other = std::make_unique<FakeAccess>();
+    other->title = name;
+    others.push_back(other.get());
+    return other;
+  }
+  std::string title;
+  std::vector<std::string> names;
+  std::vector<engine::AccessActionRequest> actions;
+  std::vector<FakeAccess*> others;
 };
 
 class NativeWindowTest : public ::testing::Test {
@@ -286,6 +310,32 @@ TEST_F(NativeWindowTest, AModalWindowBlocksTheOtherWindowsUntilItCloses) {
   frame();
   click();
   EXPECT_EQ(mainClicks, 2);
+}
+
+TEST_F(NativeWindowTest, EachWindowHasItsOwnScreenReaderTree) {
+  FakeAccess access;
+  ui.setAccessibility(&access);
+  engine::makeButton(engine::makeWindow(root), "Main");
+  const flecs::entity tool = engine::makeNativeWindow(world, {.title = "Tool"});
+  const flecs::entity apply = engine::makeButton(tool, "Apply").add<engine::Focusable>();
+  int clicks = 0;
+  apply.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  frame();
+  frame();
+  ASSERT_EQ(access.others.size(), 1U);
+  FakeAccess& toolAccess = *access.others[0];
+  EXPECT_EQ(toolAccess.title, "Tool");
+  const auto has = [](const std::vector<std::string>& names, const char* name) {
+    return std::ranges::find(names, name) != names.end();
+  };
+  EXPECT_TRUE(has(access.names, "Main"));
+  EXPECT_FALSE(has(access.names, "Apply"));
+  EXPECT_TRUE(has(toolAccess.names, "Apply"));
+  EXPECT_FALSE(has(toolAccess.names, "Main"));
+  // A screen reader presses the button in the tool window.
+  toolAccess.actions.push_back({.action = engine::AccessAction::Click, .target = apply.id()});
+  frame();
+  EXPECT_EQ(clicks, 1);
 }
 
 TEST(NativeWindowWithoutSystemTest, IsNotShownAndBreaksNothing) {

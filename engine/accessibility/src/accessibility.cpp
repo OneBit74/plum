@@ -321,13 +321,20 @@ accesskit_node* toAccessKit(const AccessNode& n) {
 // locked anyway, as other platforms' adapters call from other threads.
 class AccessKitAccessibility final : public IAccessibility {
  public:
-  INJECT(AccessKitAccessibility(IWindow* window, WindowConfig* config)) : window_(window), title_(config->title) {
+  INJECT(AccessKitAccessibility(IWindow* window, WindowConfig* config))
+      : AccessKitAccessibility(window, config->title) {}
+  AccessKitAccessibility(IWindow* window, std::string title) : window_(window), title_(std::move(title)) {
     void* nsWindow = window->nativeHandle().window;
     if (nsWindow == nullptr) {
       return;
     }
-    // Lets the window report the focused element of its content view (GLFW's class).
-    accesskit_macos_add_focus_forwarder_to_window_class("GLFWWindow");
+    // Lets windows report the focused element of their content view (GLFW's class; it
+    // changes the class, so once for all windows).
+    static const bool forwarding = [] {
+      accesskit_macos_add_focus_forwarder_to_window_class("GLFWWindow");
+      return true;
+    }();
+    (void)forwarding;
     adapter_ = accesskit_macos_subclassing_adapter_for_window(nsWindow, &activate, this, &act, this);
   }
   ~AccessKitAccessibility() override {
@@ -364,6 +371,10 @@ class AccessKitAccessibility final : public IAccessibility {
   [[nodiscard]] std::vector<AccessActionRequest> takeActions() override {
     const std::scoped_lock lock(mutex_);
     return std::exchange(actions_, {});
+  }
+
+  [[nodiscard]] std::unique_ptr<IAccessibility> forWindow(IWindow& window, const std::string& title) override {
+    return std::make_unique<AccessKitAccessibility>(&window, title);
   }
 
  private:

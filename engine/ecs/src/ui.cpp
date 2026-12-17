@@ -144,7 +144,12 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   layOutAndPlaceWidgets(roots, renderer, true);
   (void)detail::takeWidgetsChanged(world);  // from here on: what event handlers change
   // Screen-reader requests act like the frame's input (clicks, focus, values).
-  const bool accessed = access_ != nullptr && applyAccessActions(root, access_->takeActions());
+  bool accessed = access_ != nullptr && applyAccessActions(root, access_->takeActions());
+  for (auto& [id, native] : natives_) {
+    if (native.access != nullptr) {
+      accessed = applyAccessActions(world.entity(id), native.access->takeActions()) || accessed;
+    }
+  }
   for (Frame& frame : frames) {
     frame.input->pointer.update(frame.root, frame.pointer);
     frame.input->focus.update(frame.root, frame.events, &frame.input->pointer);
@@ -177,6 +182,12 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   }
   if (access_ != nullptr && access_->active()) {
     accessTree_.send(root, *access_, renderer.contentScale(), main_.focus.focused());
+  }
+  for (auto& [id, native] : natives_) {
+    if (native.access != nullptr && native.access->active()) {
+      native.accessTree->send(world.entity(id), *native.access, native.window->contentScale(),
+                              native.input->focus.focused());
+    }
   }
   ENGINE_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
 }
@@ -227,6 +238,10 @@ void UiSystem::syncNativeWindows(flecs::world world, IRenderer& renderer) {
     native.surface = renderer.addSurface(*native.window);
     native.applied = config;
     native.input = std::make_unique<WindowInput>();
+    if (access_ != nullptr) {
+      native.access = access_->forWindow(*native.window, config.title);
+      native.accessTree = std::make_unique<AccessTreeSender>();
+    }
     natives_.emplace(entity.id(), std::move(native));
   }
   // Changes from code reach the window; a size the user dragged reaches the component.
