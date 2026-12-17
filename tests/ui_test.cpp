@@ -290,4 +290,39 @@ TEST_F(LayoutReuseTest, VerifyReportsAReusedLayoutThatIsWrong) {
   EXPECT_EQ(firstBox(a).get<Transform2D>().position, glm::vec2(5, 5));  // and put right
 }
 
+// A popup opened or closed by a click or a key shows the change in that frame's drawing.
+TEST_F(UiSystemTest, PopupsOpenAndCloseInTheFrameOfTheClickOrKey) {
+  const flecs::entity w = window(root, {10, 10});
+  const flecs::entity dropdown = world.entity().child_of(w)
+                                     .set<LayoutItem>({SizeRule::fixed(120), SizeRule::fixed(24)})
+                                     .set<engine::Dropdown>({.options = {"A", "B"}});
+  const flecs::entity row = box(w).add<engine::Interactive>()
+                                .set<engine::ContextMenu>({.items = {{.label = "Open"}, {.label = "Close"}}});
+  const auto frame = [&](engine::PointerState pointer, std::vector<engine::InputEvent> events = {}) {
+    pointer.inside = true;
+    ui.update(root, {.pointer = pointer, .events = events}, renderer);
+  };
+  const auto placed = [](flecs::entity popup) {
+    return popup.is_valid() && popup.is_alive() && popup.has<engine::LayoutRect>() &&
+           popup.has<engine::WorldTransform2D>();
+  };
+  frame({});
+  frame({});
+  const glm::vec2 onDropdown = glm::vec2{dropdown.get<engine::WorldTransform2D>().matrix[2]} + glm::vec2{20, 12};
+  frame({.position = onDropdown, .primaryDown = true});
+  frame({.position = onDropdown});  // the click
+  const flecs::entity list = dropdown.get<engine::Dropdown>().popup;
+  EXPECT_TRUE(placed(list));  // laid out and placed for this frame's drawing
+  const engine::KeyEvent escape{.key = engine::Key::Escape, .action = engine::KeyAction::Press};
+  frame({.position = onDropdown}, {escape});
+  EXPECT_FALSE(list.is_alive());  // gone in the same frame
+
+  const glm::vec2 onRow = glm::vec2{row.get<engine::WorldTransform2D>().matrix[2]} + glm::vec2{10, 10};
+  frame({.position = onRow, .secondaryPresses = {onRow}});
+  const flecs::entity menu = row.get<engine::ContextMenu>().popup;
+  EXPECT_TRUE(placed(menu));
+  frame({.position = onRow}, {escape});
+  EXPECT_FALSE(menu.is_alive());
+}
+
 }  // namespace

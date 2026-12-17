@@ -295,7 +295,9 @@ it drives (e.g. `ui.focus().focus(entity)`).
 
 **When a change shows.** What you change in event handlers (`Click`, `TextSubmitted`...,
 including `afterEvents` actions), in `Animated` callbacks or before `ui.update()` is laid
-out and drawn in the same frame. What you change between `ui.update()` and `ui.draw()` is
+out and drawn in the same frame; so are widgets' popups and parts (a dropdown's list, a
+context menu, a checkbox's mark) when a handler changes their component with `set` or
+`modified`. What you change between `ui.update()` and `ui.draw()` is
 drawn this frame with the layout from before the change (a page you just un-hid appears
 with all its content at its origin, a longer label overflows), and fixed one frame later:
 change components that layout reads (texts, sizes, `Hidden`, `LayoutItem`...) in a

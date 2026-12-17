@@ -12,6 +12,7 @@
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/ecs/widgets.hpp"
+#include "widgets/widget_parts.hpp"
 
 namespace engine {
 namespace {
@@ -94,6 +95,7 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   // Lay out the roots whose inputs changed (the others keep their last layout), then the
   // widgets: they place knobs, grips and popups from it.
   layOutAndPlaceWidgets(root, renderer, true);
+  (void)detail::takeWidgetsChanged(world);  // from here on: what event handlers change
   pointer_.update(root, pointer);
   focus_.update(root, events, &pointer_);
   updateTextFields(world, pointer_, pointer, input.seconds, renderer);
@@ -107,9 +109,12 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   const bool buttons = !pointer.buttonEvents.empty() || pointer.primaryDown || primaryWasDown_ ||
                        !pointer.secondaryPresses.empty();
   primaryWasDown_ = pointer.primaryDown;
-  if (queued || buttons || !input.events.empty() || pointer.wheel != glm::vec2{0.0F}) {
+  // A handler changed a widget's state (opened a menu, toggled a switch): run the widgets
+  // again, or its popup or parts would follow one frame late.
+  const bool widgets = detail::takeWidgetsChanged(world);
+  if (widgets || queued || buttons || !input.events.empty() || pointer.wheel != glm::vec2{0.0F}) {
     ENGINE_ZONE_SCOPED_N("Layout after events");
-    layOutAndPlaceWidgets(root, renderer, false);
+    layOutAndPlaceWidgets(root, renderer, widgets);
   }
   ENGINE_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
 }

@@ -190,8 +190,11 @@ in the same commit (see `CLAUDE.md`).
   frames (3) follow input. A frame-rate cap (120 focused, 30 unfocused) backs up vsync.
 - **UiSystem order**: animations, modals onto the top layer, the Ctrl+click filter,
   scrolling, layout (changed roots), widgets, world transforms, pointer, focus, text
-  fields, queued actions; then, when handlers changed layout inputs, layout (changed
-  roots), widgets and world transforms once more, so the frame never draws a stale layout.
+  fields, queued actions; then, when handlers changed layout inputs or a widget component
+  (an `OnSet` observer per widget type sets a `WidgetsChanged` flag, cleared after the
+  first widget pass: a menu opened, a switch toggled), layout (changed roots), widgets and
+  world transforms once more, so the frame never draws a stale layout or a popup a frame
+  late.
   Both times layout and widgets alternate until a layout pass finds nothing changed (at
   most 4 rounds), since widgets create parts (a rebuilt tab bar) that need layout. The
   repeats after widgets compare no inputs: they lay out only roots marked dirty

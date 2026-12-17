@@ -51,6 +51,14 @@ void setLabel(flecs::entity label, const std::string& text);
 void setShown(flecs::entity e, bool shown);
 // Whether the entity or an ancestor is Hidden (popups of hidden widgets close).
 bool hiddenInTree(flecs::entity e);
+// Set when a widget component is set or marked modified (an OnSet observer per widget
+// type): a handler opened a menu, toggled a checkbox... UiSystem runs the widgets again
+// after the event handlers when it is set, so popups and parts follow in the same frame.
+struct WidgetsChanged {
+  bool pending{false};
+};
+// Returns and clears WidgetsChanged::pending.
+bool takeWidgetsChanged(flecs::world& world);
 // The animation clock's seconds (steady clock before the first animation update): what
 // widget delays and deadlines count in.
 float widgetSeconds(const flecs::world& world);

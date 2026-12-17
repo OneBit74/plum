@@ -21,7 +21,24 @@ namespace engine {
 
 using namespace detail;  // the shared helpers and per-type steps (widget_parts.hpp)
 
+namespace {
+
+// Marks WidgetsChanged whenever a T is set or modified (the singleton exists from
+// registration on: only its data changes, safe while an event is delivered).
+template <typename T>
+void watchWidget(flecs::world& world) {
+  world.observer<const T>().event(flecs::OnSet).each([](flecs::entity e, const T&) {
+    e.world().get_world().ensure<WidgetsChanged>().pending = true;
+  });
+}
+
+}  // namespace
+
 void registerWidgetComponents(flecs::world& world) {
+  world.component<WidgetsChanged>();
+  if (!world.has<WidgetsChanged>()) {
+    world.set<WidgetsChanged>({});
+  }
   world.component<ReorderableChildren>();
   world.component<Reordered>();
   world.component<ResizeHandle>().add(flecs::With, world.component<Floating>());  // never laid out
@@ -68,6 +85,12 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<TooltipState>();
   if (!world.has<TooltipState>()) {
     world.set<TooltipState>({});
+  }
+  for (const auto watch : {watchWidget<Dropdown>, watchWidget<ContextMenu>, watchWidget<Checkbox>,
+                           watchWidget<ToggleSwitch>, watchWidget<RadioGroup>, watchWidget<Tabs>,
+                           watchWidget<NumberField>, watchWidget<Slider>, watchWidget<ColorPicker>,
+                           watchWidget<ProgressBar>}) {
+    watch(world);
   }
 }
 
