@@ -276,6 +276,33 @@ TEST_F(RecipeTest, ImagesLoadByPathAndMissingOnesShowAPlaceholder) {
   EXPECT_TRUE(images[1].get<engine::ImageVisual>().image.isMissing());
 }
 
+TEST_F(RecipeTest, PathsDrawSplinesFillsChainsAndRopes) {
+  build("recipe-paths");
+  const std::vector<flecs::entity> paths = all(root, [](flecs::entity e) { return e.has<engine::PathVisual>(); });
+  ASSERT_EQ(paths.size(), 4U);
+  const flecs::entity chain = first([](flecs::entity e) { return e.has<engine::ChainVisual>(); });
+  EXPECT_TRUE(chain.get<engine::ChainVisual>().image);
+  EXPECT_FALSE(chain.get<engine::ChainVisual>().alternate.isMissing());
+  const flecs::entity rope = first([](flecs::entity e) { return e.has<engine::PathImageVisual>(); });
+  EXPECT_FALSE(rope.get<engine::PathImageVisual>().image.isMissing());
+
+  int strokes = 0;
+  int fills = 0;
+  int bent = 0;
+  int images = 0;
+  EXPECT_CALL(renderer, drawPath(_)).WillRepeatedly([&](const engine::PathDraw& draw) {
+    strokes += draw.stroke ? 1 : 0;
+    fills += draw.fill ? 1 : 0;
+  });
+  EXPECT_CALL(renderer, drawPathImage(_)).WillRepeatedly([&](const engine::PathImage&) { ++bent; });
+  EXPECT_CALL(renderer, drawImage(_)).WillRepeatedly([&](const engine::Image&) { ++images; });
+  step();
+  EXPECT_EQ(strokes, 2);
+  EXPECT_EQ(fills, 1);
+  EXPECT_EQ(bent, 1);
+  EXPECT_GE(images, 10);  // the chain's links
+}
+
 TEST_F(RecipeTest, AWindowWithALiveLabel) {
   const flecs::entity window = build("recipe-live-label");
   seconds = 3.5F;

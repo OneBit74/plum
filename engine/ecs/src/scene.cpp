@@ -215,6 +215,47 @@ void resolveImage(flecs::entity entity, ImageVisual& visual) {
   }
 }
 
+// An image path through the world's image cache (empty path: keep the handle).
+void resolveImagePath(flecs::entity entity, const std::string& path, ImageHandle& image) {
+  if (path.empty()) {
+    return;
+  }
+  const ImageAssets* assets = entity.world().try_get<ImageAssets>();
+  if (assets == nullptr || assets->cache == nullptr) {
+    std::fprintf(stderr, "ecs: no image cache registered, cannot load %s\n", path.c_str());
+    image = {};
+  } else {
+    image = assets->cache->load(path);  // placeholder if missing
+  }
+}
+
+// The entity's PathVisual, PathImageVisual and ChainVisual in its own coordinates.
+void submitPathVisuals(flecs::entity entity, const glm::mat3& world, const EffectiveDrawOrder& order,
+                       const detail::SceneClip& clip, IRenderer& renderer) {
+  const PathVisual* visual = entity.try_get<PathVisual>();
+  if (visual == nullptr) {
+    return;
+  }
+  if (visual->fill || visual->stroke) {
+    renderer.drawPath({.path = &visual->path, .fill = visual->fill, .stroke = visual->stroke, .transform = world,
+                       .layer = order.layer, .z = order.z, .stack = order.stack, .clip = clip.rect, .clipId = clip.id});
+  }
+  if (const PathImageVisual* bent = entity.try_get<PathImageVisual>(); bent != nullptr && bent->image) {
+    renderer.drawPathImage({.path = &visual->path, .image = bent->image.id(), .width = bent->width,
+                            .repeat = bent->repeat, .offset = bent->offset, .tint = bent->tint, .transform = world,
+                            .layer = order.layer, .z = order.z, .stack = order.stack, .clip = clip.rect,
+                            .clipId = clip.id});
+  }
+  if (const ChainVisual* chain = entity.try_get<ChainVisual>(); chain != nullptr && chain->image) {
+    for (const PathPlacement& item : placeAlongPath(visual->path, chain->along)) {
+      const ImageHandle& image = item.index % 2 != 0 && chain->alternate ? chain->alternate : chain->image;
+      renderer.drawImage({.image = image.id(), .center = item.position, .size = chain->size, .rotation = item.rotation,
+                          .tint = chain->tint, .layer = order.layer, .z = order.z, .stack = order.stack,
+                          .transform = world, .clip = clip.rect, .clipId = clip.id});
+    }
+  }
+}
+
 void updateSubtree(flecs::entity entity, const glm::mat3& parent) {
   glm::mat3 world = parent;
   if (const Transform2D* local = entity.try_get<Transform2D>()) {
@@ -509,6 +550,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
                         .uv = image->uv, .tint = image->tint, .layer = order.layer,
                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
   }
+  submitPathVisuals(entity, world, order, clip, renderer);
   if (const AtlasPageVisual* atlas = entity.try_get<AtlasPageVisual>()) {
     renderer.debugDrawAtlasPage(atlas->page, glm::vec2{world * glm::vec3{0.0F, 0.0F, 1.0F}}, atlas->size,
                                 order.layer);
@@ -595,6 +637,18 @@ void registerSceneComponents(flecs::world& world) {
   registerThemeComponents(world);
   world.component<ImageVisual>().add(flecs::With, transform);
   world.component<AtlasPageVisual>().add(flecs::With, transform);
+  world.component<PathVisual>().add(flecs::With, transform);
+  world.component<PathImageVisual>();
+  world.component<ChainVisual>();
+  world.observer<PathImageVisual>("ResolvePathImage")
+      .event(flecs::OnSet)
+      .each([](flecs::entity entity, PathImageVisual& visual) { resolveImagePath(entity, visual.imagePath, visual.image); });
+  world.observer<ChainVisual>("ResolveChainImages")
+      .event(flecs::OnSet)
+      .each([](flecs::entity entity, ChainVisual& visual) {
+        resolveImagePath(entity, visual.imagePath, visual.image);
+        resolveImagePath(entity, visual.alternatePath, visual.alternate);
+      });
   world.component<ImageAssets>();
   world.observer<ImageVisual>("ResolveImageVisual").event(flecs::OnSet).each(resolveImage);
   world.component<FontAssets>();

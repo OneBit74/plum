@@ -460,6 +460,41 @@ flecs::entity recipeImages(flecs::entity root) {
   return panel;
 }
 
+flecs::entity recipePaths(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-paths
+  const flecs::entity panel = engine::makeWindow(root, {.title = "Curves and chains"});
+  // A canvas: paths draw in its coordinates, from its top-left corner.
+  const flecs::entity canvas = world.entity().child_of(panel).set<engine::LayoutItem>(
+      {engine::SizeRule::fixed(300), engine::SizeRule::fixed(130)});
+  const auto layer = [&] { return world.entity().child_of(canvas).add<engine::Floating>(); };
+  const std::vector<glm::vec2> wave{{10, 110}, {40, 10}, {90, 120}, {130, 20}, {150, 70}};
+
+  engine::Path spline;
+  spline.bspline(wave);  // cubic, through the first and last point
+  layer().set<engine::PathVisual>({.path = spline,
+                                   .stroke = engine::Stroke{.cap = engine::LineCap::Round,
+                                                            .colors = {{0, {0.36F, 0.42F, 0.95F, 1}}, {1, {0.95F, 0.4F, 0.5F, 1}}},
+                                                            .widths = {{0, 2}, {0.5F, 12}, {1, 2}}}});
+  engine::Path blob;
+  blob.bspline(std::vector<glm::vec2>{{175, 20}, {230, 5}, {260, 50}, {215, 70}, {180, 60}}, 3, true);
+  layer().set<engine::PathVisual>({.path = blob, .fill = glm::vec4{0.36F, 0.42F, 0.95F, 0.4F},
+                                   .stroke = engine::Stroke{.width = 2, .color = {0.36F, 0.42F, 0.95F, 1}}});
+  // A chain: links on the chords of a curve, every other one edge-on.
+  engine::Path hanging;
+  hanging.moveTo({170, 78}).quadTo({230, 112}, {290, 78});
+  layer().set<engine::PathVisual>({.path = hanging})
+      .set<engine::ChainVisual>({.imagePath = "images/chain-link.png", .alternatePath = "images/chain-link-edge.png",
+                                 .size = {16, 8}, .along = {.spacing = 11, .chord = true}});
+  // A rope: an image bent along a curve, repeating at its own aspect ratio.
+  engine::Path rope;
+  rope.moveTo({175, 118}).cubicTo({215, 104}, {250, 134}, {295, 116});
+  layer().set<engine::PathVisual>({.path = rope})
+      .set<engine::PathImageVisual>({.imagePath = "images/rope.png", .width = 10});
+  // guide:end
+  return panel;
+}
+
 flecs::entity recipeLiveLabel(flecs::entity root) {
   // guide:begin recipe-live-label
   const flecs::entity window =
@@ -711,6 +746,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-scrolling", .title = "A list of 50 rows in a scroll container", .build = recipeScrolling},
       {.name = "recipe-fonts", .title = "The default font and a font by path", .build = recipeFonts},
       {.name = "recipe-images", .title = "An image by path and the missing-image placeholder", .build = recipeImages},
+      {.name = "recipe-paths", .title = "A tapered B-spline, a filled closed spline, a chain and a rope", .build = recipePaths},
       {.name = "recipe-live-label", .title = "A window with a live label and a close button", .build = recipeLiveLabel},
       {.name = "recipe-animation", .title = "A window with a spinning square and a progress bar", .build = recipeAnimation},
       {.name = "recipe-modal", .title = "A modal dialog over a status label", .build = recipeModal},

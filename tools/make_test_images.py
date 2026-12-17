@@ -4,6 +4,10 @@
 pixels-4x2.png: known straight-alpha RGBA values for decoder tests.
 icon-128.png:   a rounded square with a gradient, a ring cut out and soft edges, for the
                 sandbox; its alpha exercises premultiplied blending and mipmaps.
+chain-link.png, chain-link-edge.png: a steel chain link seen from the front (a ring) and
+                edge-on (a bar), 64 x 32, for chains along paths (ChainVisual).
+rope.png:       64 x 16 twisted rope strands, transparent top and bottom rows (smooth
+                edges when bent along a path, PathImageVisual).
 """
 import math
 import struct
@@ -54,8 +58,63 @@ def icon_128():
     return size, rows
 
 
+def stadium_distance(px, py, cx, cy, half_length, radius):
+    """Signed distance to a stadium (a rounded bar along x), negative inside."""
+    qx = max(abs(px - cx) - half_length, 0.0)
+    return math.hypot(qx, py - cy) - radius
+
+
+def steel(shade, coverage):
+    shade = min(max(shade, 0.0), 1.0)
+    return [int(70 + 150 * shade), int(75 + 150 * shade), int(85 + 160 * shade),
+            int(round(255 * min(max(coverage, 0.0), 1.0)))]
+
+
+def chain_link(edge):
+    width, height = 64, 32
+    rows = []
+    for y in range(height):
+        row = []
+        for x in range(width):
+            px, py = x + 0.5, y + 0.5
+            if edge:
+                d = stadium_distance(px, py, 32, 16, 24, 5)
+                shade = 0.8 - 0.5 * abs(py - 16) / 5
+            else:
+                outer = stadium_distance(px, py, 32, 16, 18, 14)
+                inner = stadium_distance(px, py, 32, 16, 18, 7)
+                d = max(outer, -inner)
+                # Lit from the top: the tube is brighter along its upper half.
+                shade = 0.9 - 0.6 * min(max((-d) / 3.5, 0.0), 1.0) * (0.5 + 0.5 * (py - 16) / 16)
+            row += steel(shade, 0.5 - d)
+        rows.append(row)
+    return width, height, rows
+
+
+def rope():
+    width, height = 64, 16
+    rows = []
+    for y in range(height):
+        row = []
+        for x in range(width):
+            px, py = x + 0.5, y + 0.5
+            # Diagonal strands, three per copy; darker in the grooves between them.
+            phase = ((px + (py - 8) * 1.6) / (width / 3.0)) % 1.0
+            groove = abs(phase - 0.5) * 2.0
+            across = 1.0 - abs(py - 8) / 7.0
+            coverage = min(max((7.0 - abs(py - 8)) + 0.5, 0.0), 1.0)
+            light = 0.35 + 0.45 * (1.0 - groove ** 2) * (0.4 + 0.6 * across)
+            row += [int(255 * min(1.0, light * 1.25)), int(255 * light), int(255 * light * 0.55),
+                    int(round(255 * coverage))]
+        rows.append(row)
+    return width, height, rows
+
+
 if __name__ == "__main__":
     out = Path(__file__).resolve().parent.parent / "assets" / "images"
     write_png(out / "pixels-4x2.png", 4, 2, pixels_4x2())
     size, rows = icon_128()
     write_png(out / "icon-128.png", size, size, rows)
+    for name, image in (("chain-link.png", chain_link(False)), ("chain-link-edge.png", chain_link(True)),
+                        ("rope.png", rope())):
+        write_png(out / name, *image)

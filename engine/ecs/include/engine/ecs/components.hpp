@@ -10,6 +10,9 @@
 #include "engine/assets/image_cache.hpp"
 #include "engine/render/box.hpp"
 #include "engine/render/image.hpp"
+#include "engine/render/path.hpp"
+#include "engine/render/path_chain.hpp"
+#include "engine/render/stroke.hpp"
 #include "engine/render/text.hpp"
 
 namespace engine {
@@ -156,6 +159,47 @@ struct TextVisual {
   /// Laid out only: break lines to fit the rect's width (at spaces; overlong words split).
   /// Layout then sizes the text by its wrapped height; its minimum width is its widest word.
   bool wrap{false};
+};
+
+/// A Path (render/path.hpp: lines, Beziers, B-splines, circles) drawn in the entity's own
+/// coordinates (from its origin: a laid-out entity's top-left corner), its inside filled
+/// and/or its outline stroked (see PathDraw; the stroke draws over the fill). Drawn after
+/// the entity's box and image, before its text. It does not make the entity hit by the
+/// pointer and layout does not measure it: give the entity a size (LayoutItem, BoxVisual)
+/// when it needs one. Replace the component (set) to change the path.
+struct PathVisual {
+  Path path{};
+  std::optional<glm::vec4> fill{};   // straight RGBA
+  std::optional<Stroke> stroke{};
+};
+
+/// An image bent along the entity's PathVisual path (a rope, a road; see
+/// IRenderer::drawPathImage), drawn over the PathVisual. The image: `imagePath` (loaded
+/// through the IImageCache of registerImageAssets() whenever the component is set) or
+/// `image` given directly; the component holds a share of it.
+struct PathImageVisual {
+  std::string imagePath{};
+  ImageHandle image{};
+  float width{8.0F};    // across the path
+  /// Path length one copy covers; 0 keeps the image's aspect ratio, negative stretches
+  /// one copy over each subpath.
+  float repeat{0.0F};
+  float offset{0.0F};   // scrolls the image along the path
+  glm::vec4 tint{1.0F};  // straight alpha, multiplied with the image
+};
+
+/// Images placed along the entity's PathVisual path (placeAlongPath): links of a chain
+/// (`along.chord`), beads, arrows. `image` sits at every item, `alternate` (when given) at
+/// every odd one (chain links seen edge-on), each `size` large and turned along the path.
+/// Animate `along.offset` to move them. Paths and handles resolve like PathImageVisual's.
+struct ChainVisual {
+  std::string imagePath{};
+  ImageHandle image{};
+  std::string alternatePath{};
+  ImageHandle alternate{};
+  glm::vec2 size{8.0F};
+  AlongPath along{};
+  glm::vec4 tint{1.0F};  // straight alpha
 };
 
 /// A soft shadow under the entity's box: a blurred copy of its LayoutRect (else BoxVisual)

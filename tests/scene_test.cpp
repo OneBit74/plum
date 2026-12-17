@@ -159,6 +159,65 @@ TEST_F(SceneTest, SubmitsImagesWithPivotAndTint) {
   expectPoint(drawn.transform, {0.0F, 0.0F}, {50.0F, 60.0F});
 }
 
+TEST_F(SceneTest, PathVisualsDrawTheirPathInTheEntitysCoordinates) {
+  engine::Path path;
+  path.moveTo({0, 0}).lineTo({40, 0});
+  const flecs::entity entity = child(root, {.position = {10.0F, 20.0F}})
+      .set<engine::PathVisual>({.path = path, .fill = glm::vec4{1, 0, 0, 1}, .stroke = engine::Stroke{.width = 3}})
+      .set<engine::DrawOrder>({.layer = 2, .z = 5});
+  engine::PathDraw drawn;
+  engine::Path seen;
+  EXPECT_CALL(renderer, drawPath(_)).WillOnce([&](const engine::PathDraw& draw) {
+    drawn = draw;
+    seen = *draw.path;  // read during the call only
+  });
+  engine::renderScene(root, renderer);
+  EXPECT_EQ(seen, path);
+  EXPECT_EQ(drawn.fill, glm::vec4(1, 0, 0, 1));
+  ASSERT_TRUE(drawn.stroke);
+  EXPECT_EQ(drawn.stroke->width, 3.0F);
+  EXPECT_EQ(drawn.layer, 2);
+  EXPECT_EQ(drawn.z, 5.0F);
+  expectPoint(drawn.transform, {0.0F, 0.0F}, {10.0F, 20.0F});
+
+  // A path with neither fill nor stroke draws nothing itself.
+  entity.set<engine::PathVisual>({.path = path});
+  EXPECT_CALL(renderer, drawPath(_)).Times(0);
+  engine::renderScene(root, renderer);
+}
+
+TEST_F(SceneTest, ChainsAndBentImagesFollowTheEntitysPath) {
+  int nextImage = 1;
+  ON_CALL(renderer, addImage(_)).WillByDefault([&](const engine::ImageData&) { return static_cast<engine::ImageId>(nextImage++); });
+  engine::IRenderer* rendererInterface = &renderer;
+  engine::AssetConfig config{ENGINE_TEST_ASSETS_DIR};
+  fruit::Injector<engine::IImageCache> injector(
+      engine::testing_support::getTestImageCacheComponent, rendererInterface, &config);
+  engine::registerImageAssets(world, *injector.get<engine::IImageCache*>());
+  const engine::ImageHandle face = injector.get<engine::IImageCache*>()->load("images/pixels-4x2.png");
+  engine::Path path;
+  path.moveTo({0, 0}).lineTo({0, 30});  // downwards: turned a quarter clockwise
+  child(root, {.position = {100.0F, 0.0F}})
+      .set<engine::PathVisual>({.path = path})
+      .set<engine::PathImageVisual>({.image = face, .width = 6})
+      .set<engine::ChainVisual>({.image = face, .alternatePath = "images/pixels-4x2.png", .size = {10, 4},
+                                 .along = {.spacing = 10, .chord = true}});
+  std::vector<engine::Image> links;
+  engine::PathImage bent;
+  EXPECT_CALL(renderer, drawImage(_)).WillRepeatedly([&](const engine::Image& image) { links.push_back(image); });
+  EXPECT_CALL(renderer, drawPathImage(_)).WillOnce([&](const engine::PathImage& image) { bent = image; });
+  engine::renderScene(root, renderer);
+
+  EXPECT_EQ(bent.image, face.id());
+  EXPECT_EQ(bent.width, 6.0F);
+  ASSERT_EQ(links.size(), 3U);  // links at 0-10, 10-20, 20-30
+  EXPECT_EQ(links[0].image, face.id());
+  EXPECT_EQ(links[1].image, links[0].image);  // the alternate is the same file: the same image
+  EXPECT_EQ(links[1].center, glm::vec2(0.0F, 15.0F));
+  EXPECT_NEAR(links[1].rotation, std::numbers::pi_v<float> / 2.0F, 1e-5F);
+  expectPoint(links[1].transform, {0.0F, 0.0F}, {100.0F, 0.0F});
+}
+
 TEST_F(SceneTest, HiddenSkipsTheWholeSubtree) {
   const flecs::entity panel = child(root).set<BoxVisual>({.size = {7.0F, 1.0F}}).add<engine::Hidden>();
   child(panel).set<BoxVisual>({.size = {8.0F, 1.0F}});

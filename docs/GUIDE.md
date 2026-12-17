@@ -591,8 +591,8 @@ modal)`. See the recipe [A modal dialog](#a-modal-dialog).
 
 ### Visuals
 
-One entity may have a shadow, a box, a gradient, a border, an image, an atlas page and text
-at once; they draw in that order. Entities with a `LayoutRect` draw their box, gradient, border and image
+One entity may have a shadow, a box, a gradient, a border, an image, a path (with its
+bent image and chain), an atlas page and text at once; they draw in that order. Entities with a `LayoutRect` draw their box, gradient, border and image
 filling that rect from their origin (their own `size` and `pivot` are then ignored).
 
 <!-- guide-example: shapes -->
@@ -714,6 +714,54 @@ baseline sits below the rect's top-left corner. Holds its font alive.
 | `features` | `std::string` | empty | OpenType features, comma-separated: `"tnum"` (equal-width digits), `"-calt"` (no contextual alternates), `"ss01"`... |
 | `align` | `TextAlign` | `Start` | `Start`, `Left`, `Center`, `Right`, `End`. `Start`/`End` follow the paragraph direction, so right-to-left text aligns right by default. Places each line inside the `LayoutRect`, or around the pen when not laid out. |
 | `wrap` | `bool` | `false` | Laid out only: breaks lines at the rect's width. Layout then gives the text the height of its lines and lets it narrow down to its widest word. |
+
+#### `PathVisual`
+
+**data** · `ecs/components.hpp`
+
+A `Path` (lines, Beziers, B-splines, circles; see [Drawing without the
+ECS](#drawing-without-the-ecs)) drawn in the entity's own coordinates, from its origin (a
+laid-out entity's top-left corner). It does not make the entity hit by the pointer, and
+layout does not measure it: give the entity a size (`LayoutItem`, `BoxVisual`) when it
+needs one. Replace the component (`set`) to change the path.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `path` | `Path` | empty | The geometry, in pixels of the entity. |
+| `fill` | optional color | none | Fills the inside (nonzero winding; open subpaths are closed). |
+| `stroke` | optional `Stroke` | none | Draws the outline over the fill: width, color, caps, joins, dashes, color and width stops. |
+
+#### `PathImageVisual`
+
+**data** · `ecs/components.hpp`
+
+An image bent along the entity's `PathVisual` path (a rope, a road), drawn over it: the
+image's x axis runs along the path, its top on the left of the direction of travel.
+Holds a share of its image.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `imagePath` | `std::string` | empty | Asset path, loaded through the image cache whenever the component is set. |
+| `image` | `ImageHandle` | empty | The image, when `imagePath` is empty. |
+| `width` | `float` | `8` | Across the path. |
+| `repeat` | `float` | `0` | Path length one copy covers; 0 keeps the image's aspect ratio, negative stretches one copy over each subpath. |
+| `offset` | `float` | `0` | Scrolls the image along the path. |
+| `tint` | color | white | Multiplied with the image. |
+
+#### `ChainVisual`
+
+**data** · `ecs/components.hpp`
+
+Images placed along the entity's `PathVisual` path (`placeAlongPath`): chain links,
+beads, arrows. Holds a share of its images.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `imagePath`, `image` | | empty | The image at every item (path or handle, as in `PathImageVisual`). |
+| `alternatePath`, `alternate` | | empty | When given, the image at every odd item (chain links seen edge-on). |
+| `size` | `vec2` | `{8, 8}` | Each image's size; its x axis points along the path. |
+| `along` | `AlongPath` | spacing 10 | `spacing`, `offset` (animate it to move the items), `fitClosed`, `chord` (links on the chords, touching). |
+| `tint` | color | white | Multiplied with the images. |
 
 #### `AtlasPageVisual`
 
@@ -2383,6 +2431,47 @@ world.entity().child_of(row).set<engine::ImageVisual>({.path = "images/missing.p
 ```
 
 <img src="images/recipe-images.png" width="192" alt="An image by path and the missing-image placeholder">
+<!-- /guide-example -->
+
+### Curves and chains
+
+Paths draw in their entity's coordinates; `PathVisual` fills and strokes one,
+`ChainVisual` places images along it and `PathImageVisual` bends an image along it (see
+[Paths](#drawing-without-the-ecs) for `Path`, `Stroke` and the placement options).
+
+<!-- guide-example: recipe-paths -->
+```cpp
+const flecs::entity panel = engine::makeWindow(root, {.title = "Curves and chains"});
+// A canvas: paths draw in its coordinates, from its top-left corner.
+const flecs::entity canvas = world.entity().child_of(panel).set<engine::LayoutItem>(
+    {engine::SizeRule::fixed(300), engine::SizeRule::fixed(130)});
+const auto layer = [&] { return world.entity().child_of(canvas).add<engine::Floating>(); };
+const std::vector<glm::vec2> wave{{10, 110}, {40, 10}, {90, 120}, {130, 20}, {150, 70}};
+
+engine::Path spline;
+spline.bspline(wave);  // cubic, through the first and last point
+layer().set<engine::PathVisual>({.path = spline,
+                                 .stroke = engine::Stroke{.cap = engine::LineCap::Round,
+                                                          .colors = {{0, {0.36F, 0.42F, 0.95F, 1}}, {1, {0.95F, 0.4F, 0.5F, 1}}},
+                                                          .widths = {{0, 2}, {0.5F, 12}, {1, 2}}}});
+engine::Path blob;
+blob.bspline(std::vector<glm::vec2>{{175, 20}, {230, 5}, {260, 50}, {215, 70}, {180, 60}}, 3, true);
+layer().set<engine::PathVisual>({.path = blob, .fill = glm::vec4{0.36F, 0.42F, 0.95F, 0.4F},
+                                 .stroke = engine::Stroke{.width = 2, .color = {0.36F, 0.42F, 0.95F, 1}}});
+// A chain: links on the chords of a curve, every other one edge-on.
+engine::Path hanging;
+hanging.moveTo({170, 78}).quadTo({230, 112}, {290, 78});
+layer().set<engine::PathVisual>({.path = hanging})
+    .set<engine::ChainVisual>({.imagePath = "images/chain-link.png", .alternatePath = "images/chain-link-edge.png",
+                               .size = {16, 8}, .along = {.spacing = 11, .chord = true}});
+// A rope: an image bent along a curve, repeating at its own aspect ratio.
+engine::Path rope;
+rope.moveTo({175, 118}).cubicTo({215, 104}, {250, 134}, {295, 116});
+layer().set<engine::PathVisual>({.path = rope})
+    .set<engine::PathImageVisual>({.imagePath = "images/rope.png", .width = 10});
+```
+
+<img src="images/recipe-paths.png" width="384" alt="A tapered B-spline, a filled closed spline, a chain and a rope">
 <!-- /guide-example -->
 
 ### A window with a live label
