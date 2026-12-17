@@ -6,6 +6,8 @@ Read this first. It covers what the project is, what exists, what has **not** be
 
 A cross-platform **2D engine**. Primary rendering needs: text, boxes, custom shaders, transparency.
 
+- One UI system for **both desktop applications and games** (owner, 2026-12-17): people should learn one tool, not two. Features one side needs go into the shared engine, not a fork (see roadmap item 3).
+
 - Long-term targets: Linux, Windows, macOS, x86, ARM, WebGL (this is why bgfx was chosen).
 - Immediate target: **Linux x86_64 with GCC 16**. C++26 tooling is still maturing; broaden later.
 
@@ -93,6 +95,11 @@ Completed items were removed from this list (owner, 2026-12-17); what was built 
    4. *Text and input:* IME composition, emacs-style Ctrl bindings on Mac text fields (Ctrl+A/E/K), explicit bidi controls (RLE, LRI, ...) and a forced paragraph direction, a caret affinity for soft-wrap boundaries, hit areas for text runs, kinetic (fling) scrolling for touch, key repeat acceleration for scrolling.
    5. *Rendering:* sRGB-correct blending and filtering, nine-slice images, resolution-aware (@2x) images, per-corner theme radius roles (the sandbox card's header takes `windowRadius` once, so it does not follow theme changes), rounded images (avatars), exact Gaussian shadow corners (the distance-based blur is a little fuller outside corners).
    6. *Platforms and testing:* native Wayland (needs a `wl_egl_window` for bgfx), Windows and ARM builds with CI runners; a test on a real browser GPU, especially mobile (medium precision); the minimized-window pause on a desktop (owner); kept frames and partial redraws on Vulkan/OpenGL/X11; an engine-level `TestId` for UI tests if apps want the sandbox's anchor scheme; a radio group step in the browser interaction test.
+3. **Desktop and games from one engine** (owner, 2026-12-17; order of the groups is the suggested order; IME, Windows builds and animation helpers are under 2.4, 2.6 and 2.2):
+   1. *Decide early (they shape the API):* an accessibility tree (role, name, state, actions per widget; exposed to screen readers on Windows, macOS and Linux, e.g. through AccessKit's C API); reactive state or a declarative layer (properties that text, visibility and values follow, instead of hand-written observers); several native windows (dialogs, tool panels, tear-off tabs: which world/root belongs to which window, one bgfx swap chain each); directional focus navigation (arrow keys and gamepad move to the nearest control in that direction, in `FocusManager` next to the Tab order).
+   2. *Embedding in games:* rendering the UI into a texture (world-space panels, in-game screens, post effects; the partial-redraw canvas is already a render target); the UI rendering into views the game chooses, between its own passes, instead of owning `bgfx::frame()`; custom shaders per UI element (materials).
+   3. *Desktop:* sharper small text (snap baseline and x-height to the pixel grid, slight stem darkening at 11-13 px on 1x screens); native file dialogs, the macOS menu bar, files dropped from the OS, per-monitor DPI changes; virtualized lists (entities only for visible rows) and table/tree widgets.
+   4. *Games:* gamepad input in the platform layer (buttons, sticks; drives the directional focus navigation).
 
 ### CI notes (2026-12-13)
 
