@@ -19,6 +19,13 @@ set(ENGINE_GPU_TEST_BACKENDS "${_engine_default_gpu_backends}" CACHE STRING
     "bgfx backends the GPU tests run on (vulkan, opengl, gles, metal; gles needs the bgfx-gles build)")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+# Editors and clangd look for compile_commands.json in the source root. The debug preset
+# links it there; other build directories leave the link alone so they do not fight over it.
+option(ENGINE_LINK_COMPILE_COMMANDS "Link compile_commands.json of this build into the source root" OFF)
+if(ENGINE_LINK_COMPILE_COMMANDS AND PROJECT_IS_TOP_LEVEL)
+  file(CREATE_LINK "${CMAKE_BINARY_DIR}/compile_commands.json"
+       "${CMAKE_SOURCE_DIR}/compile_commands.json" SYMBOLIC)
+endif()
 if(APPLE)
   # The engine uses no C++ modules. Under nix on macOS CMake finds the unwrapped
   # clang-scan-deps, which lacks libc++'s include paths, so the scan step fails.

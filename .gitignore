@@ -7,3 +7,4 @@ engine.tar.gz
 *.zip
 .DS_Store
 .nix-profiles/
+/compile_commands.json

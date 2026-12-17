@@ -20,7 +20,8 @@
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "ENGINE_BUILD_GPU_TESTS": "ON"
+        "ENGINE_BUILD_GPU_TESTS": "ON",
+        "ENGINE_LINK_COMPILE_COMMANDS": "ON"
       }
     },
     {
