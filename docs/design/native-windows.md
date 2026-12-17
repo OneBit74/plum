@@ -1,7 +1,12 @@
 # Design note: several native windows
 
-Status (2026-12-17): accepted by the owner with the decisions below, roadmap item 3.1
-("several native windows"); being implemented in the order at the end.
+Status (2026-12-17): accepted by the owner with the decisions below and implemented in
+the order at the end (HANDOFF.md, "Several native windows"; the guide, "Native windows").
+Differences from this proposal: requests of torn-off tabs go to the Tabs they came from
+(`TabsOrigin`, `request.tabs`), as the app cannot attach handlers to a Tabs the engine makes
+inside a handler; tear-off detection happens at the release (no insertion mark while
+hovering another bar, an accent outline once a tab is far enough out); occluded windows
+(macOS) count as having lost their content when they show again.
 
 ## Owner's decisions (2026-12-17)
 
