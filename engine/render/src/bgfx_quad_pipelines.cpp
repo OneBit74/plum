@@ -23,18 +23,24 @@
 #include "essl/fs_text.sc.bin.h"
 #include "essl/vs_box.sc.bin.h"
 #include "essl/vs_text.sc.bin.h"
+#include "essl/vs_curve.sc.bin.h"
+#include "essl/fs_curve.sc.bin.h"
 #include "glsl/fs_box.sc.bin.h"
 #include "glsl/fs_image.sc.bin.h"
 #include "glsl/vs_image.sc.bin.h"
 #include "glsl/fs_text.sc.bin.h"
 #include "glsl/vs_box.sc.bin.h"
 #include "glsl/vs_text.sc.bin.h"
+#include "glsl/vs_curve.sc.bin.h"
+#include "glsl/fs_curve.sc.bin.h"
 #include "spirv/fs_box.sc.bin.h"
 #include "spirv/fs_image.sc.bin.h"
 #include "spirv/vs_image.sc.bin.h"
 #include "spirv/fs_text.sc.bin.h"
 #include "spirv/vs_box.sc.bin.h"
 #include "spirv/vs_text.sc.bin.h"
+#include "spirv/vs_curve.sc.bin.h"
+#include "spirv/fs_curve.sc.bin.h"
 #if defined(__APPLE__)
 #include "metal/fs_box.sc.bin.h"
 #include "metal/fs_image.sc.bin.h"
@@ -42,6 +48,8 @@
 #include "metal/fs_text.sc.bin.h"
 #include "metal/vs_box.sc.bin.h"
 #include "metal/vs_text.sc.bin.h"
+#include "metal/vs_curve.sc.bin.h"
+#include "metal/fs_curve.sc.bin.h"
 #endif
 
 namespace engine {
@@ -50,11 +58,13 @@ namespace {
 static_assert(sizeof(BoxVertex) == 60, "BoxVertex must match the box vertex layout");
 static_assert(sizeof(GlyphVertex) == 56, "GlyphVertex must match the glyph vertex layout");
 static_assert(sizeof(ImageVertex) == 24, "ImageVertex must match the image vertex layout");
+static_assert(sizeof(CurveVertex) == 156, "CurveVertex must match the curve vertex layout");
 
 const bgfx::EmbeddedShader kEmbeddedShaders[] = {
     BGFX_EMBEDDED_SHADER(vs_box),  BGFX_EMBEDDED_SHADER(fs_box),
     BGFX_EMBEDDED_SHADER(vs_text), BGFX_EMBEDDED_SHADER(fs_text),
     BGFX_EMBEDDED_SHADER(vs_image), BGFX_EMBEDDED_SHADER(fs_image),
+    BGFX_EMBEDDED_SHADER(vs_curve), BGFX_EMBEDDED_SHADER(fs_curve),
     BGFX_EMBEDDED_SHADER_END(),
 };
 
@@ -131,6 +141,22 @@ QuadPipelines::QuadPipelines() {
       .add(bgfx::Attrib::TexCoord3, 1, bgfx::AttribType::Float)  // clip table row
       .end();
 
+  curveLayout_.begin()
+      .add(bgfx::Attrib::Position, 2, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord1, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord2, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord4, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord5, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord6, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord7, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::Normal, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::Tangent, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
+      .add(bgfx::Attrib::Color1, 4, bgfx::AttribType::Uint8, true)
+      .add(bgfx::Attrib::TexCoord3, 1, bgfx::AttribType::Float)  // clip table row
+      .end();
+
   boxProgram_ = createProgram("vs_box", "fs_box");
   try {
     textProgram_ = createProgram("vs_text", "fs_text");
@@ -141,6 +167,14 @@ QuadPipelines::QuadPipelines() {
   try {
     imageProgram_ = createProgram("vs_image", "fs_image");
   } catch (...) {
+    bgfx::destroy(textProgram_);
+    bgfx::destroy(boxProgram_);
+    throw;
+  }
+  try {
+    curveProgram_ = createProgram("vs_curve", "fs_curve");
+  } catch (...) {
+    bgfx::destroy(imageProgram_);
     bgfx::destroy(textProgram_);
     bgfx::destroy(boxProgram_);
     throw;
@@ -157,6 +191,7 @@ QuadPipelines::~QuadPipelines() {
   destroy(clips_);
   bgfx::destroy(clipsSampler_);
   bgfx::destroy(imageSampler_);
+  bgfx::destroy(curveProgram_);
   bgfx::destroy(imageProgram_);
   bgfx::destroy(bandsSampler_);
   bgfx::destroy(curvesSampler_);
@@ -330,6 +365,16 @@ bool QuadPipelines::submitBoxes(bgfx::ViewId view, std::span<const BoxVertex> ve
   bgfx::setState(kPremultipliedBlendState);
   bindClips();
   bgfx::submit(view, boxProgram_);
+  return true;
+}
+
+bool QuadPipelines::submitCurves(bgfx::ViewId view, std::span<const CurveVertex> vertices) const {
+  if (!setQuadGeometry(vertices, curveLayout_)) {
+    return false;
+  }
+  bgfx::setState(kPremultipliedBlendState);
+  bindClips();
+  bgfx::submit(view, curveProgram_);
   return true;
 }
 

@@ -34,7 +34,7 @@ struct ClipTable {
   std::uint32_t capacity{};
 };
 
-/// Shader programs, vertex layouts and draw submission for box and glyph quads. Shared
+/// Shader programs, vertex layouts and draw submission for box, glyph, image and curve quads. Shared
 /// by the renderer and the GPU tests. bgfx must be initialized for the object's lifetime.
 class QuadPipelines {
  public:
@@ -73,6 +73,7 @@ class QuadPipelines {
   static void destroy(ClipTable& table);
 
   bool submitBoxes(bgfx::ViewId view, std::span<const BoxVertex> vertices) const;
+  bool submitCurves(bgfx::ViewId view, std::span<const CurveVertex> vertices) const;
   bool submitGlyphs(bgfx::ViewId view, std::span<const GlyphVertex> vertices,
                     const FontTextures& font) const;
   bool submitImages(bgfx::ViewId view, std::span<const ImageVertex> vertices,
@@ -85,9 +86,11 @@ class QuadPipelines {
   bgfx::VertexLayout boxLayout_;
   bgfx::VertexLayout glyphLayout_;
   bgfx::VertexLayout imageLayout_;
+  bgfx::VertexLayout curveLayout_;
   bgfx::ProgramHandle boxProgram_ = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle textProgram_ = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle imageProgram_ = BGFX_INVALID_HANDLE;
+  bgfx::ProgramHandle curveProgram_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle curvesSampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle bandsSampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle imageSampler_ = BGFX_INVALID_HANDLE;

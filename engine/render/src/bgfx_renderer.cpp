@@ -433,6 +433,11 @@ class BgfxRenderer final : public IRenderer {
     list().addImage(placed, static_cast<MaterialId>(kFirstImageMaterial + slot.texture));
   }
 
+  void drawPath(const PathDraw& path) override {
+    ENGINE_ZONE_SCOPED_N("Renderer::drawPath");
+    list().addStroke(path);
+  }
+
   void endFrame() override {
     ENGINE_ZONE_SCOPED_N("Renderer::endFrame");
     const std::uint32_t fontUploads = uploadChangedFonts();
@@ -805,7 +810,8 @@ class BgfxRenderer final : public IRenderer {
     const std::span<const BoxVertex> boxes = drawList.boxVertices();
     const std::span<const GlyphVertex> glyphs = drawList.glyphVertices();
     const std::span<const ImageVertex> images = drawList.imageVertices();
-    stats_.quads += static_cast<std::uint32_t>((boxes.size() + glyphs.size() + images.size()) / 4);
+    const std::span<const CurveVertex> curves = drawList.curveVertices();
+    stats_.quads += static_cast<std::uint32_t>((boxes.size() + glyphs.size() + images.size() + curves.size()) / 4);
     int lastLayer = -1;
     std::optional<bgfx::ViewId> view;
     for (const DrawBatch& batch : drawList.batches()) {
@@ -845,6 +851,9 @@ class BgfxRenderer final : public IRenderer {
           case QuadKind::Image:
             submitted = pipelines_->submitImages(*view, images.subspan(first, count),
                                                  imageTextures_[batch.material - kFirstImageMaterial].handle);
+            break;
+          case QuadKind::Curve:
+            submitted = pipelines_->submitCurves(*view, curves.subspan(first, count));
             break;
         }
         if (submitted) {

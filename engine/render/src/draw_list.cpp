@@ -9,6 +9,7 @@
 
 #include "engine/core/profiling.hpp"
 #include "engine/render/affine2d.hpp"
+#include "stroke_geometry.hpp"
 
 namespace engine {
 namespace {
@@ -301,6 +302,23 @@ void DrawList::addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& col
   }
 }
 
+void DrawList::addStroke(const PathDraw& draw) {
+  if (draw.path == nullptr || !draw.stroke) {
+    return;
+  }
+  const ClipId clip = clipFor(draw.clip, draw.clipId);
+  strokeScratch_.clear();
+  appendStrokeQuads(*draw.path, *draw.stroke, draw.transform, strokeScratch_);
+  for (std::size_t first = 0; first < strokeScratch_.size(); first += 4) {
+    const auto quad = static_cast<std::uint32_t>(pendingCurves_.size() / 4);
+    pendingCurves_.insert(pendingCurves_.end(), strokeScratch_.begin() + static_cast<std::ptrdiff_t>(first),
+                          strokeScratch_.begin() + static_cast<std::ptrdiff_t>(first + 4));
+    if (placeInClip(pendingCurves_, clip)) {
+      items_.push_back({draw.layer, draw.stack, draw.z, kSolidColorMaterial, QuadKind::Curve, quad, clip});
+    }
+  }
+}
+
 void DrawList::clear() {
   clips_.assign(1, ClipInfo{});  // row 0: no clip
   clipTexels_.assign(kClipTexels, glm::vec4{0.0F});
@@ -311,9 +329,11 @@ void DrawList::clear() {
   pendingBoxes_.clear();
   pendingGlyphs_.clear();
   pendingImages_.clear();
+  pendingCurves_.clear();
   boxVertices_.clear();
   glyphVertices_.clear();
   imageVertices_.clear();
+  curveVertices_.clear();
   batches_.clear();
 }
 
@@ -321,6 +341,7 @@ void DrawList::build() {
   boxVertices_.clear();
   glyphVertices_.clear();
   imageVertices_.clear();
+  curveVertices_.clear();
   batches_.clear();
   footprints_.clear();
 
@@ -360,6 +381,12 @@ void DrawList::build() {
         copyQuad(pendingImages_, item.quad, imageVertices_);
         hash = hashQuad(hash, &imageVertices_[std::size_t{quad} * 4]);
         bounds = quadBounds(&imageVertices_[std::size_t{quad} * 4]);
+        break;
+      case QuadKind::Curve:
+        quad = static_cast<std::uint32_t>(curveVertices_.size() / 4);
+        copyQuad(pendingCurves_, item.quad, curveVertices_);
+        hash = hashQuad(hash, &curveVertices_[std::size_t{quad} * 4]);
+        bounds = quadBounds(&curveVertices_[std::size_t{quad} * 4]);
         break;
     }
     if (item.clip != kNoClipId) {

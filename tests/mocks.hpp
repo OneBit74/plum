@@ -47,6 +47,7 @@ class MockRenderer : public IRenderer {
   MOCK_METHOD(ClipId, addClip, (const Clip&), (override));
   MOCK_METHOD(void, drawText, (const Text&), (override));
   MOCK_METHOD(void, drawImage, (const Image&), (override));
+  MOCK_METHOD(void, drawPath, (const PathDraw&), (override));
   MOCK_METHOD(void, endFrame, (), (override));
   MOCK_METHOD(RenderStats, stats, (), (const, override));
   MOCK_METHOD(void, debugDrawAtlasPage, (std::uint32_t, glm::vec2, float, std::uint8_t), (override));

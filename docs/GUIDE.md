@@ -207,7 +207,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `engine_core` | Profiling macros (`ENGINE_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`. |
 | `engine_platform_api` / `engine_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. |
 | `engine_accessibility_api` / `engine_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now) and a hidden copy of the tree in the page (web). |
-| `engine_render_api` / `engine_render` | `IRenderer`: boxes, text, images, fonts; bgfx implementation. |
+| `engine_render_api` / `engine_render` | `IRenderer`: boxes, text, images, paths (curves, B-splines, strokes), fonts; bgfx implementation. |
 | `engine_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
 | `engine_image` | `ImageData`, image decoding, atlas packing. |
 | `engine_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets. |
@@ -2639,8 +2639,37 @@ renderer.drawBox({.center = {300, 160}, .size = {260, 30}, .color = {1, 1, 1, 1}
 RGBA8, physical pixels, top row first) a frame or two later. `viewportSize()` is the
 drawable area in logical pixels. When a font gains glyphs,
 only its new texture rows are uploaded (`stats().fontUploadBytes`). `stats()` reports the last
-frame's draw calls, quads and atlas pages. Quads entirely outside their `clip` are dropped
+frame's draw calls, quads (stroke pieces included) and atlas pages. Quads entirely outside their `clip` are dropped
 (they would draw nothing) and do not count.
+
+**Paths** (`render/path.hpp`, `render/stroke.hpp`). A `Path` holds curves in logical
+pixels: `moveTo`, `lineTo`, `quadTo`, `cubicTo`, `close`, and shapes as closed subpaths
+(`addCircle`, `addRoundedRect`). `bspline(points, degree, closed)` adds a B-spline (degree 1
+to 3) converted exactly to Bezier segments: open splines are clamped (they start at the
+first control point and end at the last), closed ones periodic (a smooth loop). Draw it
+with `drawPath(PathDraw{&path, stroke, transform, layer, z, stack, clip, clipId})`; the
+path is read during the call only, so it can be a local.
+
+```cpp
+engine::Path wave;
+wave.bspline(std::vector<glm::vec2>{{20, 80}, {60, 10}, {100, 120}, {140, 30}, {180, 90}});
+renderer.drawPath({.path = &wave,
+                   .stroke = engine::Stroke{.width = 6, .color = {0.2F, 0.6F, 1, 0.8F},
+                                            .cap = engine::LineCap::Round}});
+```
+
+`Stroke` fields: `width` (path units), `color` (straight RGBA), `cap` (`Butt`, `Round`,
+`Square`: the open ends and the ends of dashes), `join` (`Miter`, `Round`, `Bevel`: corners,
+where segments meet at an angle) and `miterLimit` (miters longer than limit × width / 2
+are beveled, as in SVG), `dashes` (dash, gap, dash, gap: up to four lengths along the path,
+an odd count repeats; a zero dash with round caps draws dots) and `dashOffset` (shifts the
+pattern; animate it for marching ants), `colors` (`ColorStop{offset, color}`) and
+`widths` (`WidthStop{offset, width}`): gradients and tapering along each subpath, offset 0
+at its start and 1 at its end. Every pixel of a stroke is covered once, so half
+transparent strokes stay even at corners and along curves; where a path crosses itself
+the crossing parts do blend over each other. For walking along a path (placing things on
+it), `flattenPath(path)` gives each subpath as quadratic pieces with their arc lengths and
+`samplePath(subpath, distance)` the point and unit tangent at a distance along it.
 
 **Partial redraws** (on by default; `setPartialRedraw(false)` or `ENGINE_PARTIAL_REDRAW=0`
 turn them off): the frame is kept in an offscreen buffer and copied to the window. Each

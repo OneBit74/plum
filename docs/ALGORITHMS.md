@@ -114,10 +114,10 @@ in the same commit (see `CLAUDE.md`).
 
 ## Rendering
 
-`engine/render/src/` (`draw_list.cpp`, `damage.cpp`, `atlas_packer.cpp`,
+`engine/render/src/` (`draw_list.cpp`, `damage.cpp`, `path.cpp`, `stroke.cpp`, `atlas_packer.cpp`,
 `bgfx_renderer.cpp`, `bgfx_quad_pipelines.cpp`, `bgfx_image_atlas.cpp`), `core/slot_map.hpp`
 
-- **DrawList.** Quads (boxes, glyphs, images) are collected per frame, stable-sorted by
+- **DrawList.** Quads (boxes, glyphs, images, stroke pieces) are collected per frame, stable-sorted by
   (layer, stack, z, material), then cut into batches on a change of kind, layer or
   material, or after 16 384 quads (16-bit indices). Vertices go into bgfx's per-frame
   transient buffers; one draw call per batch. Quads entirely outside their clip are dropped
@@ -142,6 +142,34 @@ in the same commit (see `CLAUDE.md`).
   coverage = clamp(0.5 − distance / pixel size), the pixel size taken from the derivative
   of the local position, so rotated boxes stay antialiased. Blur: Gaussian across the edge
   through an `erf` approximation (max error 1.3e-4) of the same distance.
+- **Paths.** Subpaths of line, quadratic and cubic segments (`path.cpp`). B-splines become
+  Bezier segments exactly: for each knot span, Bezier control point j is the spline's
+  blossom at (u_i × (d − j), u_{i+1} × j), computed with de Boor's algorithm taking one
+  argument per level; open splines use clamped uniform knots, closed ones repeat the first
+  d control points with uniform knots. `flattenPath` turns a subpath into quadratic pieces:
+  cubics split into n equal parameter ranges with n from the cubic-to-quadratic error bound
+  (as for CFF glyphs), every piece then halved until it turns by at most 45°, so a pixel
+  near it has one nearest point. Arc lengths by 5-point Gauss-Legendre; length → parameter
+  by Newton steps kept in a bisection bracket. A piece starts at a corner where two path
+  segments meet with tangents more than 2° apart.
+- **Strokes** (`stroke.cpp`, `fs_curve.sc`). One quad per quadratic piece: a rectangle
+  along the chord around the control points, grown by the half width, the reach of its
+  ends (miter tip, square cap) and a pixel. The fragment shader computes the distance to
+  the quadratic and the parameter t of the nearest point in closed form (the cubic
+  equation, Inigo Quilez's formulation; nearly straight pieces use their chord), the half
+  width at t, and coverage as the overlap of the pixel's footprint with the band
+  [−w, w] (thin strokes fade with their width). Pixels past a squared-off end (butt or
+  square cap, miter or bevel join) measure from the end's tangent line instead. Joints
+  between pieces are split along the bisector of the two tangents with a hard cut by pixel
+  center, so each pixel belongs to one piece: translucent strokes do not darken at joints.
+  With round ends on both sides the halves form a round join; squared-off ends form a
+  miter, and a bevel (or a miter past its limit) adds an antialiased half plane at
+  w cos(φ / 2) along the outer bisector. Caps are antialiased half planes. Width and color
+  stops split pieces where they fall, so each piece interpolates between its ends. Dashes:
+  arc length at t from the cubic Hermite through the piece's start length, end length and
+  end speeds; the signed distance to the nearest dash interval (two dash/gap pairs, ±1
+  period) cuts the band, or with round caps the distance to the dash's stretch of the
+  center line replaces the band distance. Footprints hash the vertices like other quads.
 - **Premultiplied alpha** everywhere (blend ONE, INV_SRC_ALPHA).
 - **Image atlas.** 2048×2048 pages; a guillotine packer (binary tree of free rectangles):
   best area fit, the cut that keeps the larger leftover piece whole, freeing merges sibling

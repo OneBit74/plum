@@ -9,6 +9,7 @@
 #include "engine/render/box.hpp"
 #include "engine/render/clip_rect.hpp"
 #include "engine/render/image.hpp"
+#include "engine/render/stroke.hpp"
 #include "engine/text/text_layout.hpp"
 
 namespace engine {
@@ -58,7 +59,33 @@ struct ImageVertex {
   float clip{};  // row in the clip table (TexCoord3), 0: none
 };
 
-enum class QuadKind : std::uint8_t { Box, Glyph, Image };
+/// Matches the bgfx curve layout (stroke pieces, see stroke.hpp): Position, TexCoord0..2
+/// and 4..7, Normal, Tangent, Color0, Color1, TexCoord3. All values but the position and
+/// `local` are the same at the four corners. Lengths are in path units; cut lines and
+/// limits are half planes "keep where dot(local, xy) <= z", with w the kind (0: none, 1: a
+/// hard split between pieces at a joint, 2: antialiased).
+struct CurveVertex {
+  float x{};
+  float y{};
+  glm::vec2 local{};       // position relative to the piece's p0, in path units (TexCoord0)
+  glm::vec4 curve{};       // p1 and p2 relative to p0 (TexCoord1)
+  /// Half width at p0 and p2; z: end shapes (start + 2 x end; 0: round, 1: squared off,
+  /// measured from the end's tangent line); w: dash cap (0 butt, 1 round, 2 square).
+  glm::vec4 widths{};
+  glm::vec4 startCut{};    // TexCoord4
+  glm::vec4 endCut{};      // TexCoord5
+  glm::vec4 startLimit{};  // TexCoord6: bevels and miter limits (w: 0 none, 2 antialiased)
+  glm::vec4 endLimit{};    // TexCoord7
+  /// Dash position at p0 (arc length + dash offset), speed at p0 and p2, piece length
+  /// (Normal): arc length along the piece is the cubic Hermite through these.
+  glm::vec4 arc{};
+  glm::vec4 dashes{};      // dash, gap, dash, gap (Tangent); all 0: solid
+  std::uint32_t startAbgr{};  // premultiplied color at p0 (Color0)
+  std::uint32_t endAbgr{};    // at p2 (Color1)
+  float clip{};               // row in the clip table (TexCoord3), 0: none
+};
+
+enum class QuadKind : std::uint8_t { Box, Glyph, Image, Curve };
 
 /// A run of quads of one kind that shares one layer and one material. firstQuad indexes
 /// the vertex array of that kind (4 vertices per quad). Clips are per vertex, so quads with
@@ -97,6 +124,9 @@ class DrawList {
                  float z, MaterialId material, const glm::mat3& transform = glm::mat3{1.0F},
                  std::optional<ClipRect> clip = std::nullopt, std::uint16_t stack = 0,
                  ClipId clipId = kNoClipId);
+  /// Strokes `draw.path` with `draw.stroke` (nothing without either): one quad per
+  /// quadratic piece of the flattened path (see stroke.hpp).
+  void addStroke(const PathDraw& draw);
   /// Registers a clip until clear(); equal clips share an id (see IRenderer::addClip).
   ClipId addClip(const Clip& clip);
   void clear();
@@ -108,6 +138,7 @@ class DrawList {
   [[nodiscard]] std::span<const BoxVertex> boxVertices() const { return boxVertices_; }
   [[nodiscard]] std::span<const GlyphVertex> glyphVertices() const { return glyphVertices_; }
   [[nodiscard]] std::span<const ImageVertex> imageVertices() const { return imageVertices_; }
+  [[nodiscard]] std::span<const CurveVertex> curveVertices() const { return curveVertices_; }
   [[nodiscard]] std::span<const DrawBatch> batches() const { return batches_; }
   /// One per quad, in drawing order (after build()).
   [[nodiscard]] std::span<const QuadFootprint> footprints() const { return footprints_; }
@@ -153,9 +184,12 @@ class DrawList {
   std::vector<BoxVertex> pendingBoxes_;
   std::vector<GlyphVertex> pendingGlyphs_;
   std::vector<ImageVertex> pendingImages_;
+  std::vector<CurveVertex> pendingCurves_;
+  std::vector<CurveVertex> strokeScratch_;  // one stroke's quads before clipping
   std::vector<BoxVertex> boxVertices_;
   std::vector<GlyphVertex> glyphVertices_;
   std::vector<ImageVertex> imageVertices_;
+  std::vector<CurveVertex> curveVertices_;
   std::vector<DrawBatch> batches_;
 };
 

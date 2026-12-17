@@ -9,6 +9,7 @@
 #include "engine/render/box.hpp"
 #include "engine/render/image.hpp"
 #include "engine/render/image_data.hpp"
+#include "engine/render/stroke.hpp"
 #include "engine/render/text.hpp"
 #include "engine/text/slug_font_data.hpp"
 
@@ -26,7 +27,7 @@ struct Screenshot {
 /// main window's).
 struct RenderStats {
   std::uint32_t drawCalls{};   // GPU draw submissions (one per batch)
-  std::uint32_t quads{};       // boxes, glyphs and images drawn
+  std::uint32_t quads{};       // boxes, glyphs, images and stroke pieces drawn
   std::uint32_t imagePages{};  // atlas pages in use
   std::uint32_t fontUploadBytes{};  // font texture data sent to the GPU (fonts that grew)
   /// GPU time of the last completed frame (bgfx's timer queries; 0 where the backend has
@@ -99,6 +100,8 @@ class IRenderer {
   virtual ClipId addClip(const Clip& clip) = 0;
   virtual void drawText(const Text& text) = 0;
   virtual void drawImage(const Image& image) = 0;
+  /// Draws a Path (see stroke.hpp); the path is read during the call only.
+  virtual void drawPath(const PathDraw& path) = 0;
   virtual void endFrame() = 0;
 
   [[nodiscard]] virtual RenderStats stats() const = 0;
