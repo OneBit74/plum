@@ -30,8 +30,18 @@ trap cleanup EXIT
 
 # Started directly (not through `nix shell`), so $! is Chromium itself and the kill above
 # reaches it.
-chromium="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#chromium)/bin/chromium"
-"$chromium" --headless=new --no-sandbox \
+# CHROMIUM overrides the browser. nixpkgs has no Chromium for macOS; Chrome works there:
+#   CHROMIUM="$(NIXPKGS_ALLOW_UNFREE=1 nix build --impure --no-link --print-out-paths \
+#     --inputs-from . nixpkgs#google-chrome)/bin/google-chrome" tools/web-interaction-test.sh
+chromium="${CHROMIUM:-$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#chromium)/bin/chromium}"
+# Headless Chrome on macOS gets no display link (CVDisplayLinkCreateWithCGDisplay fails), so
+# requestAnimationFrame stops soon after the first input; a window off screen gets one.
+if [[ "$(uname)" == Darwin ]]; then
+  mode=(--window-position=3000,3000 --no-first-run --no-default-browser-check)
+else
+  mode=(--headless=new)
+fi
+"$chromium" "${mode[@]}" --no-sandbox \
   --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist \
   --window-size=1280,720 --user-data-dir="$profile" --remote-debugging-port="$devtools" \
   about:blank >/dev/null 2>&1 &

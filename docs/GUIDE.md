@@ -98,6 +98,10 @@ a click, a click shorter than a frame, typing and Enter in a text field, reorder
 rows by drag and drop, and dragging the panel. It finds the controls through the
 `sandbox: anchor ...` lines the sandbox logs after its first frame and checks the
 `sandbox: ...` lines its event handlers log, so it does not depend on pixel positions.
+On macOS (nixpkgs has no Chromium there) give it Chrome with `CHROMIUM=<path>`, e.g. from
+`NIXPKGS_ALLOW_UNFREE=1 nix build --impure --no-link --print-out-paths --inputs-from . nixpkgs#google-chrome`
+(`<out>/bin/google-chrome`); it runs Chrome in a window off screen there, because headless
+Chrome on macOS stops drawing frames.
 
 ### Continuous integration
 
