@@ -26,10 +26,19 @@ AT-SPI over D-Bus) is several months of platform work. AccessKit does exactly th
 Slint, egui and Bevy use. Its C binding, `accesskit-c` (0.24.0, 2026-12-06), has adapters for
 Unix (AT-SPI), Windows and macOS (each "direct" and "subclassing"), plus iOS and Android.
 
-- **Build:** CMake package (`find_package(ACCESSKIT)`, target `accesskit`); building from
-  source needs Rust 1.87+. It is **not in nixpkgs**: we would add `nix/accesskit-c.nix`
-  (`rustPlatform` + a cargo vendor hash), like `nix/fruit.nix`. It is a new dependency, so
-  the owner decides (question 1).
+- **Decision (owner, 2026-12-17): AccessKit is the platform layer.**
+- **Build:** CMake package (`find_package(ACCESSKIT)`, target `accesskit`); the engine's
+  CMake build sees only that package, no Rust. It is **not in nixpkgs**. Two ways to provide
+  it (question 1):
+  1. *Pinned prebuilt release archives* (`fetchurl` + hash per platform). No Rust anywhere;
+     this is what Godot does (`accesskit_sdk_path`). An exception to the flake's
+     "everything from pinned sources" rule.
+  2. *Built from source* in `nix/accesskit-c.nix` (`rustPlatform` + a cargo vendor hash, Rust
+     1.87+), like `nix/fruit.nix`. Keeps the rule; a Rust toolchain inside the package build
+     only (developers never run cargo), a longer first build and a bigger nix store.
+- **Platforms:** adapters for macOS, Windows and Linux (x86 and ARM; Rust targets all of
+  them); also iOS and Android. None for the web: the web build links no AccessKit and uses
+  the no-op implementation.
 - **Adapters for GLFW windows:** the *subclassing* adapters hook an existing window, which
   fits GLFW: macOS `accesskit_macos_subclassing_adapter_for_window(NSWindow*, ...)`, Windows
   `accesskit_windows_subclassing_adapter_new(HWND, ...)`, Unix
@@ -43,6 +52,18 @@ Unix (AT-SPI), Windows and macOS (each "direct" and "subclassing"), plus iOS and
 - **Web:** AccessKit has no web adapter. A browser needs a hidden DOM mirror (transparent,
   absolutely placed elements with ARIA roles, as Flutter does). Proposed as a later phase
   (question 2).
+
+Alternatives considered (web search 2026-12-17; no C/C++ library does what AccessKit does):
+
+- Own bridges for UI Automation (COM), NSAccessibility (Objective-C++) and AT-SPI (D-Bus):
+  what Qt, Flutter and JUCE do; months of work, three object models, each tested with real
+  screen readers. Possible later behind `IAccessibility` if full control is ever needed.
+- Igalia Acacia (C++): reads other applications' trees (testing), AT-SPI only so far.
+- xa11y (Rust): also a client for testing and automation.
+- Tolk, SpeechCore, Prism: make a screen reader *speak* a string; useful for game
+  announcements, but they do not let a screen reader browse or operate widgets.
+- Godot 4.5 added (partial) screen reader support through accesskit-c, linked from the
+  prebuilt C libraries.
 
 Not confirmed from the documentation and to check in the prototype: the coordinate units of
 `accesskit_rect` (logical vs physical pixels; AccessKit has a per-node transform, so a root
@@ -210,6 +231,28 @@ sound.set(true); detail.set(1);
   thousand bindings stay far below the layout cost. Single-threaded, like the rest of the
   ECS.
 
+### Threads
+
+The engine is single-threaded: the flecs world, layout, widgets and the binding pass run on
+the main thread. A `State::set` from a worker thread would race with bindings reading it, and
+dependency tracking (which records reads per running binding) would break. Rule: **states
+belong to the UI thread; other threads post to it** (as Qt's queued connections, Slint's
+`invoke_from_event_loop` and SwiftUI's main actor do).
+
+- `postToUi(world, fn)`: a thread-safe queue, run at the start of the next
+  `UiSystem::update` (like `afterEvents`, but callable from any thread). A worker writes
+  `postToUi(world, [=] { progress.set(p); })`.
+- `IWindow::wake()` (`glfwPostEmptyEvent`, which GLFW allows from any thread): posting wakes
+  a loop sleeping in `waitEvents` with on-demand frames.
+- Debug builds: a `State` records the thread that created it and asserts on `get`/`set` from
+  another thread, so misuse shows at once instead of as a rare race.
+- Not proposed: atomic states. They make one value safe, not consistent: a worker setting two
+  related states could let a binding see one new and one old value.
+- The same queue carries AccessKit action requests (they may arrive on another thread). Games
+  that run flecs systems on worker threads follow the same rule.
+- The web build stays single-threaded (threads there need SharedArrayBuffer and COOP/COEP
+  headers).
+
 ### Lists (phase 2)
 
 `bindEach(container, State<std::vector<T>>, key, makeRow)`: keyed reconciliation (rows
@@ -237,9 +280,9 @@ virtualized lists (roadmap 3.3: only rows in view become entities). Not in the f
 
 ## Open questions for the owner
 
-1. **AccessKit as a dependency?** It adds a Rust build to the nix flake (not in nixpkgs;
-   prebuilt archives exist but do not fit the pinned-source approach). The alternative is
-   three hand-written platform bridges.
+1. **How to get AccessKit** (AccessKit itself is decided): pinned prebuilt archives
+   (simpler, as Godot; an exception to building from source) or built from source in nix
+   (a Rust toolchain in the package build)?
 2. **Web accessibility now or later?** A DOM mirror is a separate piece of work; proposed:
    later.
 3. **Conflict rule for two-way bindings:** when code and the user change the same value in
