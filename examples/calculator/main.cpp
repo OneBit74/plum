@@ -1,11 +1,12 @@
 // A minimal calculator: an 8-digit seven-segment display and a num pad with + - * /.
 // Everything on screen is plain ECS: each segment is a BoxVisual whose color is switched
-// on or off, and the keys are makeButton()s in a four-column grid.
+// on or off, and the keys are makeButton()s in a four-column grid. The keyboard works too.
 #include <array>
 #include <chrono>
 #include <cstdio>
 #include <iterator>
 #include <string>
+#include <string_view>
 
 #include <flecs.h>
 #include <fruit/fruit.h>
@@ -14,6 +15,7 @@
 #include "engine/assets/font_cache.hpp"
 #include "engine/assets/image_cache.hpp"  // AssetConfig
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/scene.hpp"
@@ -218,6 +220,25 @@ int main() {
   buildDisplay(panel);
   buildKeypad(panel);
   show("0");
+
+  // The keyboard: keys bubble from the focused button up to the root (or arrive there when
+  // nothing has focus). Typed characters for digits and operators, Enter for =, Escape for C.
+  root.observe<TextInput>([](TextInput& input) {
+    const char32_t c = input.codepoint == 'c' ? U'C' : input.codepoint;
+    if (c < 128 && std::string_view{"0123456789+-*/=C"}.contains(static_cast<char>(c))) {
+      press(static_cast<char>(c));
+      input.handled = true;
+    }
+  });
+  root.observe<KeyInput>([](KeyInput& input) {
+    if (input.event.action != KeyAction::Press) {
+      return;
+    }
+    if (input.event.key == Key::Enter || input.event.key == Key::Escape) {
+      press(input.event.key == Key::Enter ? '=' : 'C');
+      input.handled = true;  // not also a click on the focused button
+    }
+  });
 
   Application* app = injector.get<Application*>();
   app->setOnDemand(true);  // draw only when something changes

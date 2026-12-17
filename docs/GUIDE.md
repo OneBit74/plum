@@ -229,7 +229,8 @@ provide (`visible = false` opens a hidden window, for rendering without showing 
 
 For a whole program in one short file, see `examples/calculator/main.cpp`: a calculator
 with an eight-digit seven-segment display (each segment a `BoxVisual` whose color is
-switched) and a num pad of `makeButton`s in a four-column grid. It sets up only what it
+switched) and a num pad of `makeButton`s in a four-column grid, also usable from the keyboard (observers
+on the root for typed characters and Enter/Escape). It sets up only what it
 uses (a window, the renderer and fonts) and is a good starting point for a new app.
 `examples/` holds such small programs; the sandbox shows every feature at once.
 
