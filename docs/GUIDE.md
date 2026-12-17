@@ -200,7 +200,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | Module (CMake target) | What it gives you |
 |---|---|
 | `engine_core` | Profiling macros (`ENGINE_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`. |
-| `engine_platform_api` / `engine_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`; GLFW implementation. |
+| `engine_platform_api` / `engine_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. |
 | `engine_accessibility_api` / `engine_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now) and a hidden copy of the tree in the page (web). |
 | `engine_render_api` / `engine_render` | `IRenderer`: boxes, text, images, fonts; bgfx implementation. |
 | `engine_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
@@ -214,7 +214,7 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 
 | Service | Fruit component | Needs |
 |---|---|---|
-| `IWindow`, `IClipboard` (same object) | `getWindowComponent()` | `WindowConfig` |
+| `IWindow`, `IClipboard` (same object: the main window), `IWindowSystem` | `getWindowComponent()` | `WindowConfig` |
 | `IRenderer` | `getRendererComponent()` | `IWindow` |
 | `IImageCache` | `getImageCacheComponent()` | `IRenderer`, `AssetConfig` |
 | `IFontCache` | `getFontCacheComponent()` | `IRenderer`, `AssetConfig` |
@@ -284,6 +284,20 @@ a hidden browser page (another tab, a minimized browser), gets no frames, and th
 loop sleeps in `IWindow::waitEvents()` until something happens instead of spinning
 (`IWindow::isVisible()`, `Application::skippedFrames()`). Wall-clock time keeps running,
 so animations driven by it jump ahead after a pause.
+
+**Several windows.** `IWindowSystem` (from `getWindowComponent()`, with the main window)
+makes more OS windows: `createWindow(WindowConfig)` returns an `IWindow` (null in a browser,
+where `supportsWindows()` is false), which you destroy before the injector goes.
+`WindowConfig` places it (`position` in screen coordinates, `resizable`, `decorated`,
+`floating`) and can make it belong to another window (`owner`: it stays above that window
+and minimizes with it; macOS so far). An `IWindow` can be moved and resized
+(`screenPosition`/`setScreenPosition`, `setSize` in logical pixels), retitled, shown or
+hidden (`setVisible`), focused, and reports its close button through `takeCloseRequest()`
+(it closes only when you destroy it). `toWindow(screen)`/`toScreen(local)` convert between
+screen coordinates (`IWindowSystem::cursorScreenPosition()`) and the window's UI space.
+GLFW delivers every window's events in one poll: `IWindowSystem::pollEvents()` (or any
+window's `pollEvents()`, the same) once per frame. `app->setWindowSystem(system)` makes
+the `Application` loop poll, sleep, pause and wake for all windows.
 
 Inside the callback, `UiSystem` (`ecs/ui.hpp`) runs the UI frame:
 

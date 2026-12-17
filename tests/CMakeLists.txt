@@ -74,7 +74,7 @@ if(ENGINE_BUILD_GPU_TESTS)
   endforeach()
 
   # Partial redraws through the real renderer (its own process: it starts bgfx itself).
-  add_executable(engine_gpu_renderer_tests gpu/partial_redraw_test.cpp)
+  add_executable(engine_gpu_renderer_tests gpu/partial_redraw_test.cpp gpu/window_system_test.cpp)
   target_link_libraries(engine_gpu_renderer_tests PRIVATE engine_platform engine_render engine_text GTest::gtest_main)
   target_compile_definitions(engine_gpu_renderer_tests PRIVATE ENGINE_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
   engine_target_defaults(engine_gpu_renderer_tests)

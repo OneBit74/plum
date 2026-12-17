@@ -1,9 +1,10 @@
 #pragma once
 
+#include <memory>
+#include <optional>
 #include <span>
 #include <string>
-
-#include <optional>
+#include <string_view>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -12,12 +13,23 @@
 
 namespace engine {
 
+class IWindow;
+
 /// Window size in logical pixels (see IWindow::contentScale()).
 struct WindowConfig {
   std::string title{"Engine"};
   int width{1280};
   int height{720};
   bool visible{true};  // false: a hidden window (rendering without showing anything)
+  /// Top-left of the content area in screen coordinates (see IWindow::screenPosition());
+  /// unset: where the window system puts new windows.
+  std::optional<glm::vec2> position{};
+  bool resizable{true};
+  bool decorated{true};  // title bar and border from the window system
+  bool floating{false};  // stays above other windows (tool panels)
+  /// The window this one belongs to: it stays above it and moves to the background and
+  /// minimizes with it (tool panels, dialogs). macOS so far; elsewhere it is ignored.
+  const IWindow* owner{nullptr};
 };
 
 struct FramebufferSize {
@@ -126,6 +138,57 @@ class IWindow {
   [[nodiscard]] virtual float contentScale() const = 0;
   [[nodiscard]] virtual PointerState pointer() const = 0;
   [[nodiscard]] virtual NativeWindowHandle nativeHandle() const = 0;
+
+  // Placing and managing the window (dialogs, tool panels, tear-off tabs). Screen
+  // coordinates are the window system's: logical points on macOS and in browsers, physical
+  // pixels on Windows and X11; convert with toWindow()/toScreen(). A window that cannot do
+  // something (a browser canvas) ignores it; the defaults are those of such a window.
+
+  /// Top-left of the content area in screen coordinates.
+  [[nodiscard]] virtual glm::vec2 screenPosition() const { return glm::vec2{0.0F}; }
+  virtual void setScreenPosition(glm::vec2 /*position*/) {}
+  /// Sets the content size in logical pixels.
+  virtual void setSize(glm::vec2 /*size*/) {}
+  virtual void setTitle(std::string_view /*title*/) {}
+  /// Shows or hides the window (hidden windows get no input and are not drawn).
+  virtual void setVisible(bool /*visible*/) {}
+  /// Brings the window to the front and gives it the keyboard focus.
+  virtual void focus() {}
+  /// Whether the user asked to close the window (its close button, Cmd+W from the system
+  /// menu) since the last call, and clears that. A window closes only when its owner
+  /// destroys it; for the main window the Application ends instead (shouldClose()).
+  virtual bool takeCloseRequest() { return false; }
+  /// A point in screen coordinates as a point in the window's UI space (logical pixels,
+  /// origin at the content's top-left), and back.
+  [[nodiscard]] virtual glm::vec2 toWindow(glm::vec2 screen) const { return screen; }
+  [[nodiscard]] virtual glm::vec2 toScreen(glm::vec2 local) const { return local; }
+};
+
+/// The program's windows together: the main window (IWindow, from getWindowComponent())
+/// and those made later (dialogs, tool panels). The window system delivers the input of
+/// all windows at once, so a program with several windows polls and waits here.
+class IWindowSystem {
+ public:
+  virtual ~IWindowSystem() = default;
+
+  /// Whether createWindow() makes OS windows (desktop) or not (a browser page has one
+  /// canvas: in-canvas windows stand in for others there, see NativeWindow).
+  [[nodiscard]] virtual bool supportsWindows() const = 0;
+  /// A new OS window; null where supportsWindows() is false. Destroy it before the system.
+  [[nodiscard]] virtual std::unique_ptr<IWindow> createWindow(const WindowConfig& config) = 0;
+  /// Processes the events of every window: each window's inputEvents(), pointer() and
+  /// hadInput() then hold what it received. (IWindow::pollEvents() of any window does the
+  /// same: call one of them once per frame.)
+  virtual void pollEvents() = 0;
+  /// Like IWindow::waitEvents(), for events of any window.
+  virtual void waitEvents(double timeoutSeconds) = 0;
+  /// Whether any window received input in the last poll (or was woken).
+  [[nodiscard]] virtual bool hadInput() const = 0;
+  /// Whether any window can be seen / has the keyboard focus.
+  [[nodiscard]] virtual bool anyVisible() const = 0;
+  [[nodiscard]] virtual bool anyFocused() const = 0;
+  /// The cursor in screen coordinates (where it is, over a window or not).
+  [[nodiscard]] virtual glm::vec2 cursorScreenPosition() const = 0;
 };
 
 }  // namespace engine

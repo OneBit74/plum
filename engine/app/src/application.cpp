@@ -19,19 +19,27 @@ void Application::requestFrameIn(double seconds) {
   nextFrameAt_ = std::min(nextFrameAt_, now() + std::max(seconds, 0.0));
 }
 
+void Application::poll() { system_ != nullptr ? system_->pollEvents() : window_->pollEvents(); }
+void Application::wait(double seconds) {
+  system_ != nullptr ? system_->waitEvents(seconds) : window_->waitEvents(seconds);
+}
+bool Application::visible() const { return system_ != nullptr ? system_->anyVisible() : window_->isVisible(); }
+bool Application::hadInput() const { return system_ != nullptr ? system_->hadInput() : window_->hadInput(); }
+bool Application::focused() const { return system_ != nullptr ? system_->anyFocused() : window_->isFocused(); }
+
 void Application::runFrame(const FrameCallback& onFrame) {
   ENGINE_ZONE_SCOPED;
   {
     ENGINE_ZONE_SCOPED_N("Poll events");
-    window_->pollEvents();
+    poll();
   }
   // Nothing to show (minimized window, hidden page): no update, no rendering.
-  if (!window_->isVisible()) {
+  if (!visible()) {
     ++skippedFrames_;
     return;
   }
   if (onDemand_) {
-    if (window_->hadInput()) {
+    if (hadInput()) {
       settle_ = kSettleFrames;
     }
     if (settle_ == 0 && now() < nextFrameAt_) {
@@ -71,22 +79,22 @@ void Application::run(const FrameCallback& onFrame) {
       &loop, 0, true);
 #else
   while (!window_->shouldClose()) {
-    if (!window_->isVisible()) {
+    if (!visible()) {
       // Paused: sleep until something happens (restoring the window is an event) instead
       // of spinning; the timeout keeps shouldClose() and visibility checks going.
       ENGINE_ZONE_SCOPED_N("Paused (window invisible)");
-      window_->waitEvents(kPausedWaitSeconds);
-      window_->pollEvents();
+      wait(kPausedWaitSeconds);
+      poll();
       ++skippedFrames_;
       continue;
     }
     // Frame rate limit: not sooner than 1/limit after the last frame (input wakes it).
-    const double limit = window_->isFocused() ? maxFrameRate_ : maxUnfocusedFrameRate_;
+    const double limit = focused() ? maxFrameRate_ : maxUnfocusedFrameRate_;
     if (limit > 0.0) {
       const double wait = lastFrameAt_ + (1.0 / limit) - now();
       if (wait > 0.0) {
         ENGINE_ZONE_SCOPED_N("Frame rate limit");
-        window_->waitEvents(wait);
+        this->wait(wait);
       }
     }
     if (onDemand_ && settle_ == 0) {
@@ -94,7 +102,7 @@ void Application::run(const FrameCallback& onFrame) {
       const double wait = nextFrameAt_ - now();
       if (wait > 0.0) {
         ENGINE_ZONE_SCOPED_N("Idle (on demand)");
-        window_->waitEvents(std::min(wait, kIdleWaitSeconds));
+        this->wait(std::min(wait, kIdleWaitSeconds));
       }
     }
     runFrame(onFrame);

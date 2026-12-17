@@ -1,5 +1,8 @@
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
+#include <memory>
+#include <cmath>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
@@ -58,9 +61,12 @@ void onGlfwError(int code, const char* description) {
   std::fprintf(stderr, "GLFW error %d: %s\n", code, description);
 }
 
-class GlfwWindow final : public IWindow, public IClipboard {
+class GlfwWindow;
+
+// GLFW itself: initialized once for all windows, polled once per frame for all of them.
+class GlfwWindowSystem final : public IWindowSystem {
  public:
-  INJECT(GlfwWindow(WindowConfig* config)) {
+  INJECT(GlfwWindowSystem()) {
     glfwSetErrorCallback(onGlfwError);
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
     // bgfx attaches to X11 windows directly. Under Wayland this runs through XWayland.
@@ -70,17 +76,70 @@ class GlfwWindow final : public IWindow, public IClipboard {
     if (glfwInit() != GLFW_TRUE) {
       throw std::runtime_error("glfwInit failed");
     }
+  }
+  GlfwWindowSystem(const GlfwWindowSystem&) = delete;
+  GlfwWindowSystem& operator=(const GlfwWindowSystem&) = delete;
+  ~GlfwWindowSystem() override { glfwTerminate(); }
+
+  [[nodiscard]] bool supportsWindows() const override {
+#if defined(__EMSCRIPTEN__)
+    return false;  // one canvas
+#else
+    return true;
+#endif
+  }
+  [[nodiscard]] std::unique_ptr<IWindow> createWindow(const WindowConfig& config) override;
+  void pollEvents() override;
+  void waitEvents(double timeoutSeconds) override {
+#if !defined(__EMSCRIPTEN__)
+    // Callbacks fill the windows' pending buffers; the next pollEvents() hands them over.
+    glfwWaitEventsTimeout(timeoutSeconds);
+#else
+    (void)timeoutSeconds;  // the browser drives frames (and stops them for hidden pages)
+#endif
+  }
+  [[nodiscard]] bool hadInput() const override;
+  [[nodiscard]] bool anyVisible() const override;
+  [[nodiscard]] bool anyFocused() const override;
+  [[nodiscard]] glm::vec2 cursorScreenPosition() const override;
+
+  void add(GlfwWindow* window) { windows_.push_back(window); }
+  void remove(GlfwWindow* window) { std::erase(windows_, window); }
+
+ private:
+  std::vector<GlfwWindow*> windows_;  // live windows, the main window first
+};
+
+class GlfwWindow final : public IWindow, public IClipboard {
+ public:
+  // The main window (Fruit).
+  INJECT(GlfwWindow(WindowConfig* config, GlfwWindowSystem* system)) : GlfwWindow(*config, *system) {}
+
+  GlfwWindow(const WindowConfig& config, GlfwWindowSystem& system) : system_(&system) {
+    glfwDefaultWindowHints();  // hints stay set between windows
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);  // bgfx owns the graphics context
     // Window sizes are logical: on HiDPI monitors (and in browsers with
     // devicePixelRatio > 1) the window and framebuffer grow by the content scale.
     glfwWindowHint(GLFW_SCALE_TO_MONITOR, GLFW_TRUE);
-    glfwWindowHint(GLFW_VISIBLE, config->visible ? GLFW_TRUE : GLFW_FALSE);
-    window_ = glfwCreateWindow(config->width, config->height, config->title.c_str(), nullptr,
-                               nullptr);
+    // Shown after placing, so it does not appear first where the system put it.
+    glfwWindowHint(GLFW_VISIBLE, GLFW_FALSE);
+    glfwWindowHint(GLFW_RESIZABLE, config.resizable ? GLFW_TRUE : GLFW_FALSE);
+    glfwWindowHint(GLFW_DECORATED, config.decorated ? GLFW_TRUE : GLFW_FALSE);
+    glfwWindowHint(GLFW_FLOATING, config.floating ? GLFW_TRUE : GLFW_FALSE);
+    window_ = glfwCreateWindow(config.width, config.height, config.title.c_str(), nullptr, nullptr);
     if (window_ == nullptr) {
-      glfwTerminate();
       throw std::runtime_error("glfwCreateWindow failed");
     }
+    if (config.position) {
+      glfwSetWindowPos(window_, static_cast<int>(config.position->x), static_cast<int>(config.position->y));
+    }
+    if (config.owner != nullptr) {
+      detail::glfwSetOwner(window_, config.owner->nativeHandle());
+    }
+    if (config.visible) {
+      glfwShowWindow(window_);
+    }
+    system_->add(this);
     // Input arrives through callbacks during glfwPollEvents(); keep it until the next poll.
     glfwSetWindowUserPointer(window_, this);
     glfwSetKeyCallback(window_, [](GLFWwindow* window, int key, int, int action, int mods) {
@@ -145,19 +204,18 @@ class GlfwWindow final : public IWindow, public IClipboard {
   GlfwWindow& operator=(const GlfwWindow&) = delete;
 
   ~GlfwWindow() override {
+    system_->remove(this);
     glfwDestroyWindow(window_);
-    glfwTerminate();
   }
+
+  // Polls every window (GLFW delivers all windows' events in one call).
+  void pollEvents() override { system_->pollEvents(); }
 
   // Callbacks collect into the pending buffers; polling hands them over as this frame's
   // input. On the desktop the callbacks run inside glfwPollEvents(); in a browser they run
   // between frames and glfwPollEvents() does nothing, so clearing before polling (as this
   // once did) dropped all keyboard and wheel input there.
-  void pollEvents() override {
-#if defined(__EMSCRIPTEN__)
-    followCanvasSize();
-#endif
-    glfwPollEvents();
+  void handOver() {
     events_ = std::exchange(pendingEvents_, {});
     wheel_ = std::exchange(pendingWheel_, glm::vec2{0.0F});
     press_ = std::exchange(pendingPress_, std::nullopt);
@@ -197,14 +255,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
 #endif
   }
 
-  void waitEvents(double timeoutSeconds) override {
-#if !defined(__EMSCRIPTEN__)
-    // Callbacks fill the pending buffers; the next pollEvents() hands them over.
-    glfwWaitEventsTimeout(timeoutSeconds);
-#else
-    (void)timeoutSeconds;  // the browser drives frames (and stops them for hidden pages)
-#endif
-  }
+  void waitEvents(double timeoutSeconds) override { system_->waitEvents(timeoutSeconds); }
 
   [[nodiscard]] std::string clipboardText() const override {
 #if defined(__EMSCRIPTEN__)
@@ -251,15 +302,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
     double x = 0.0;
     double y = 0.0;
     glfwGetCursorPos(window_, &x, &y);
-    int windowWidth = 0;
-    int windowHeight = 0;
-    glfwGetWindowSize(window_, &windowWidth, &windowHeight);
-    const FramebufferSize framebuffer = framebufferSize();
-    const glm::vec2 scale =
-        glm::vec2{
-            windowWidth > 0 ? static_cast<float>(framebuffer.width) / static_cast<float>(windowWidth) : 1.0F,
-            windowHeight > 0 ? static_cast<float>(framebuffer.height) / static_cast<float>(windowHeight) : 1.0F} /
-        contentScale();
+    const glm::vec2 scale = logicalPerWindowUnit();
 
     PointerState state;
     state.position = glm::vec2{static_cast<float>(x), static_cast<float>(y)} * scale;
@@ -293,7 +336,63 @@ class GlfwWindow final : public IWindow, public IClipboard {
     return detail::glfwNativeHandle(window_);
   }
 
+  [[nodiscard]] glm::vec2 screenPosition() const override {
+    int x = 0;
+    int y = 0;
+    glfwGetWindowPos(window_, &x, &y);
+    return {static_cast<float>(x), static_cast<float>(y)};
+  }
+  void setScreenPosition(glm::vec2 position) override {
+    glfwSetWindowPos(window_, static_cast<int>(std::lround(position.x)), static_cast<int>(std::lround(position.y)));
+  }
+  void setSize(glm::vec2 size) override {
+    const glm::vec2 window = size / logicalPerWindowUnit();
+    glfwSetWindowSize(window_, std::max(1, static_cast<int>(std::lround(window.x))),
+                      std::max(1, static_cast<int>(std::lround(window.y))));
+  }
+  void setTitle(std::string_view title) override { glfwSetWindowTitle(window_, std::string{title}.c_str()); }
+  void setVisible(bool visible) override { visible ? glfwShowWindow(window_) : glfwHideWindow(window_); }
+  void focus() override { glfwFocusWindow(window_); }
+  bool takeCloseRequest() override {
+    if (glfwWindowShouldClose(window_) == 0) {
+      return false;
+    }
+    glfwSetWindowShouldClose(window_, GLFW_FALSE);
+    return true;
+  }
+  [[nodiscard]] glm::vec2 toWindow(glm::vec2 screen) const override {
+    return (screen - screenPosition()) * logicalPerWindowUnit();
+  }
+  [[nodiscard]] glm::vec2 toScreen(glm::vec2 local) const override {
+    return screenPosition() + local / logicalPerWindowUnit();
+  }
+
+  // Window-system queries the window system asks every window.
+  [[nodiscard]] glm::vec2 cursorInScreen() const {
+    double x = 0.0;
+    double y = 0.0;
+    glfwGetCursorPos(window_, &x, &y);
+    return screenPosition() + glm::vec2{static_cast<float>(x), static_cast<float>(y)};
+  }
+#if defined(__EMSCRIPTEN__)
+  void beforePoll() { followCanvasSize(); }
+#endif
+
  private:
+  // Window coordinates per framebuffer pixel differ by platform (macOS and browsers:
+  // logical; X11/Windows: physical), so go through physical pixels: (framebuffer / window
+  // size) / content scale.
+  [[nodiscard]] glm::vec2 logicalPerWindowUnit() const {
+    int windowWidth = 0;
+    int windowHeight = 0;
+    glfwGetWindowSize(window_, &windowWidth, &windowHeight);
+    const FramebufferSize framebuffer = framebufferSize();
+    return glm::vec2{
+               windowWidth > 0 ? static_cast<float>(framebuffer.width) / static_cast<float>(windowWidth) : 1.0F,
+               windowHeight > 0 ? static_cast<float>(framebuffer.height) / static_cast<float>(windowHeight) : 1.0F} /
+           contentScale();
+  }
+
   static void activity(GLFWwindow* window) {
     static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window))->pendingActivity_ = true;
   }
@@ -303,6 +402,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
     static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window))->contentLost_ = true;
   }
 
+  GlfwWindowSystem* system_;
   GLFWwindow* window_{nullptr};
 #if defined(__EMSCRIPTEN__)
   // The canvas fills the browser window. In HiDPI mode GLFW sets the canvas's CSS size
@@ -334,6 +434,40 @@ class GlfwWindow final : public IWindow, public IClipboard {
   std::vector<PointerButtonEvent> buttons_;
 };
 
+std::unique_ptr<IWindow> GlfwWindowSystem::createWindow(const WindowConfig& config) {
+  if (!supportsWindows()) {
+    return nullptr;
+  }
+  return std::make_unique<GlfwWindow>(config, *this);
+}
+
+void GlfwWindowSystem::pollEvents() {
+#if defined(__EMSCRIPTEN__)
+  for (GlfwWindow* window : windows_) {
+    window->beforePoll();
+  }
+#endif
+  glfwPollEvents();
+  // A copy: nothing here creates or destroys windows, but stay safe if a callback does.
+  const std::vector<GlfwWindow*> windows = windows_;
+  for (GlfwWindow* window : windows) {
+    window->handOver();
+  }
+}
+
+bool GlfwWindowSystem::hadInput() const {
+  return std::ranges::any_of(windows_, [](const GlfwWindow* w) { return w->hadInput(); });
+}
+bool GlfwWindowSystem::anyVisible() const {
+  return std::ranges::any_of(windows_, [](const GlfwWindow* w) { return w->isVisible(); });
+}
+bool GlfwWindowSystem::anyFocused() const {
+  return std::ranges::any_of(windows_, [](const GlfwWindow* w) { return w->isFocused(); });
+}
+glm::vec2 GlfwWindowSystem::cursorScreenPosition() const {
+  return windows_.empty() ? glm::vec2{0.0F} : windows_.front()->cursorInScreen();
+}
+
 }  // namespace
 
 #if defined(__EMSCRIPTEN__)
@@ -342,9 +476,12 @@ extern "C" EMSCRIPTEN_KEEPALIVE void engine_paste_codepoint(void* window, unsign
 }
 #endif
 
-fruit::Component<fruit::Required<WindowConfig>, IWindow, IClipboard> getWindowComponent() {
-  // Both interfaces bind to the same GlfwWindow instance.
-  return fruit::createComponent().bind<IWindow, GlfwWindow>().bind<IClipboard, GlfwWindow>();
+fruit::Component<fruit::Required<WindowConfig>, IWindow, IClipboard, IWindowSystem> getWindowComponent() {
+  // IWindow and IClipboard bind to the same GlfwWindow instance (the main window).
+  return fruit::createComponent()
+      .bind<IWindow, GlfwWindow>()
+      .bind<IClipboard, GlfwWindow>()
+      .bind<IWindowSystem, GlfwWindowSystem>();
 }
 
 }  // namespace engine

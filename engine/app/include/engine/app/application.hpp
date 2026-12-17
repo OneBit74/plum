@@ -36,6 +36,12 @@ class Application {
   /// that (kSettleFrames: widgets that react a frame later settle), and when requested
   /// with requestFrameIn(). Otherwise the desktop loop sleeps in IWindow::waitEvents() and
   /// a browser frame does nothing, so an idle UI costs (almost) no CPU and no GPU.
+  /// Programs with several windows (dialogs, tool panels: see NativeWindow) pass the window
+  /// system: the loop then polls and sleeps for all windows, draws when any of them had
+  /// input, pauses only when none can be seen and limits the frame rate by whether any has
+  /// the focus. The main window still ends the loop when it closes.
+  void setWindowSystem(IWindowSystem* system) { system_ = system; }
+
   void setOnDemand(bool onDemand) { onDemand_ = onDemand; }
   [[nodiscard]] bool onDemand() const { return onDemand_; }
   /// Asks for a frame within `seconds` (0 or less: the next loop iteration; infinity:
@@ -73,8 +79,15 @@ class Application {
  private:
   [[nodiscard]] static double now();
 
+  void poll();
+  void wait(double seconds);
+  [[nodiscard]] bool visible() const;
+  [[nodiscard]] bool hadInput() const;
+  [[nodiscard]] bool focused() const;
+
   IWindow* window_;
   IRenderer* renderer_;
+  IWindowSystem* system_{nullptr};
   std::uint64_t skippedFrames_{0};
   std::uint64_t drawnFrames_{0};
   std::uint64_t idleFrames_{0};

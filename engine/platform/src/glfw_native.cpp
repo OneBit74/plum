@@ -16,6 +16,10 @@
 #if !defined(__EMSCRIPTEN__)
 #include <GLFW/glfw3native.h>
 #endif
+#if defined(__APPLE__)
+#include <objc/message.h>
+#include <objc/runtime.h>
+#endif
 
 namespace engine::detail {
 
@@ -37,6 +41,24 @@ NativeWindowHandle glfwNativeHandle(GLFWwindow* window) {
 #error "Unsupported platform: add its native window handle here"
 #endif
   return handle;
+}
+
+void glfwSetOwner(GLFWwindow* window, const NativeWindowHandle& owner) {
+  if (owner.window == nullptr) {
+    return;
+  }
+#if defined(__APPLE__)
+  // [owner addChildWindow:child ordered:NSWindowAbove]
+  constexpr long kNSWindowAbove = 1;
+  using AddChild = void (*)(id, SEL, id, long);
+  reinterpret_cast<AddChild>(objc_msgSend)(static_cast<id>(owner.window), sel_registerName("addChildWindow:ordered:"),
+                                           glfwGetCocoaWindow(window), kNSWindowAbove);
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__)
+  XSetTransientForHint(glfwGetX11Display(), glfwGetX11Window(window),
+                       static_cast<::Window>(reinterpret_cast<std::uintptr_t>(owner.window)));
+#else
+  (void)window;
+#endif
 }
 
 }  // namespace engine::detail
