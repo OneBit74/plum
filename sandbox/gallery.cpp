@@ -594,7 +594,7 @@ void pathsPage(flecs::entity tabs) {
 }
 
 flecs::entity buildGallery(flecs::entity root) {
-  const flecs::entity window = makeWindow(root, {.position = {250.0F, 100.0F}, .width = SizeRule::fixed(380.0F),
+  const flecs::entity window = makeWindow(root, {.position = {250.0F, 60.0F}, .width = SizeRule::fixed(380.0F),
                                                  .gap = 8, .layer = 3, .title = "Gallery"});
   const flecs::entity tabs =
       child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List", "Screen reader", "Animation", "Paths"}, .size = kTextSize,
