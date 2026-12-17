@@ -123,6 +123,7 @@ class UiSystem {
     std::unique_ptr<IWindow> window;
     SurfaceId surface{kMainSurface};
     NativeWindow applied;  // what the OS window was last set to
+    glm::vec2 minimum{0.0F};  // the content's minimum size, last given to the OS window
     std::unique_ptr<WindowInput> input;
     bool modal{false};     // had Modal at the last sync
     // Screen readers in this window (after `window`: destroyed before it).

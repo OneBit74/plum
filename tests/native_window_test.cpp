@@ -61,6 +61,7 @@ class FakeWindow final : public engine::IWindow {
   void setSize(glm::vec2 logical) override {
     size = {static_cast<int>(logical.x * 2), static_cast<int>(logical.y * 2)};
   }
+  void setMinimumSize(glm::vec2 logical) override { minimum = logical; }
   bool takeCloseRequest() override { return std::exchange(closeRequested, false); }
   void focus() override { ++focused; }
 
@@ -71,6 +72,7 @@ class FakeWindow final : public engine::IWindow {
   bool closeRequested{false};
   bool hasFocus{true};
   int focused{0};
+  glm::vec2 minimum{0.0F};
 
  private:
   bool* destroyed_;
@@ -440,6 +442,20 @@ TEST_F(NativeWindowTest, ATabTornOffItsBarGetsAWindowAndCanBeDraggedBack) {
   EXPECT_FALSE(detached.is_alive());  // the emptied window closed
   frame();
   EXPECT_TRUE(system.destroyed);
+}
+
+TEST_F(NativeWindowTest, AWindowIsKeptAtLeastAsLargeAsItsContentNeeds) {
+  const flecs::entity tool = engine::makeNativeWindow(world, {.title = "Tool", .size = {300, 50}});
+  world.entity().child_of(tool).set<engine::LayoutItem>(
+      {engine::SizeRule::fixed(120), engine::SizeRule::fixed(90)});
+  frame();
+  frame();
+  FakeWindow& window = *system.made.at(0);
+  const glm::vec2 needs{120 + 24, 90 + 24};  // the box and the window's default padding
+  EXPECT_EQ(window.minimum, needs);  // the OS stops resizes below it
+  EXPECT_EQ(tool.get<engine::NativeWindow>().size, glm::vec2(300, 114));  // grown where too small
+  frame();
+  EXPECT_EQ(window.size.height, 114 * 2);  // and the OS window with it (a 2x screen)
 }
 
 TEST_F(NativeWindowTest, ClosingTheWindowWithTheKeyboardFocusGivesItToTheMainWindow) {

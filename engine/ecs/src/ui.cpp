@@ -313,6 +313,19 @@ void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
   // Changes from code reach the window; a size the user dragged reaches the component.
   for (auto& [id, native] : natives_) {
     const flecs::entity entity = world.entity(id);
+    // At least as large as its content needs (a torn-off tab whose page is taller than the
+    // one shown when it was torn off; content that grew): the OS stops resizes below that.
+    if (const LayoutRect* laid = entity.try_get<LayoutRect>(); laid != nullptr) {
+      const glm::vec2 minimum = glm::ceil(laid->contentMin);
+      if (minimum != native.minimum) {
+        native.minimum = minimum;
+        native.window->setMinimumSize(minimum);
+      }
+      const glm::vec2 size = entity.get<NativeWindow>().size;
+      if (size.x < minimum.x || size.y < minimum.y) {
+        entity.ensure<NativeWindow>().size = glm::max(size, minimum);
+      }
+    }
     const NativeWindow& config = entity.get<NativeWindow>();
     if (config.title != native.applied.title) {
       native.window->setTitle(config.title);

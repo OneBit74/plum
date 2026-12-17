@@ -296,7 +296,7 @@ where `supportsWindows()` is false), which you destroy before the injector goes.
 `WindowConfig` places it (`position` in screen coordinates, `resizable`, `decorated`,
 `floating`) and can make it belong to another window (`owner`: it stays above that window
 and minimizes with it; macOS so far). An `IWindow` can be moved and resized
-(`screenPosition`/`setScreenPosition`, `setSize` in logical pixels), retitled, shown or
+(`screenPosition`/`setScreenPosition`, `setSize` and `setMinimumSize` in logical pixels), retitled, shown or
 hidden (`setVisible`), focused, and reports its close button through `takeCloseRequest()`
 (it closes only when you destroy it). `toWindow(screen)`/`toScreen(local)` convert between
 screen coordinates (`IWindowSystem::cursorScreenPosition()`) and the window's UI space.
@@ -1409,7 +1409,7 @@ inspector.observe<engine::CloseRequested>([inspector](engine::CloseRequested&) {
 
 | Field of `NativeWindow` | Meaning |
 |---|---|
-| `title`, `size` | The window's title and content size (logical pixels). Changes from code are applied; a size the user drags is written back. |
+| `title`, `size` | The window's title and content size (logical pixels). Changes from code are applied; a size the user drags is written back. The window is kept at least as large as its content's minimum size (it grows when the content needs more, and the user cannot drag it smaller). |
 | `position` | Top-left in screen coordinates; unset: a little in from the main window's corner. |
 | `resizable`, `decorated`, `floating` | The user can resize it; the window system's title bar and border; stays above all windows. |
 | `ownedByMain` | Belongs to the main window (default): stays above it, follows it to the background and minimizes with it (macOS so far). |

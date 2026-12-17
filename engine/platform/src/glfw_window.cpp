@@ -377,6 +377,11 @@ class GlfwWindow final : public IWindow, public IClipboard {
     glfwSetWindowSize(window_, std::max(1, static_cast<int>(std::lround(window.x))),
                       std::max(1, static_cast<int>(std::lround(window.y))));
   }
+  void setMinimumSize(glm::vec2 size) override {
+    const glm::vec2 window = size / logicalPerWindowUnit();
+    glfwSetWindowSizeLimits(window_, std::max(1, static_cast<int>(std::ceil(window.x))),
+                            std::max(1, static_cast<int>(std::ceil(window.y))), GLFW_DONT_CARE, GLFW_DONT_CARE);
+  }
   void setTitle(std::string_view title) override { glfwSetWindowTitle(window_, std::string{title}.c_str()); }
   void setVisible(bool visible) override { visible ? glfwShowWindow(window_) : glfwHideWindow(window_); }
   void focus() override { glfwFocusWindow(window_); }

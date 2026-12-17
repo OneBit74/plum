@@ -150,6 +150,8 @@ class IWindow {
   virtual void setScreenPosition(glm::vec2 /*position*/) {}
   /// Sets the content size in logical pixels.
   virtual void setSize(glm::vec2 /*size*/) {}
+  /// The smallest content size (logical pixels) the user can resize the window to.
+  virtual void setMinimumSize(glm::vec2 /*size*/) {}
   virtual void setTitle(std::string_view /*title*/) {}
   /// Shows or hides the window (hidden windows get no input and are not drawn).
   virtual void setVisible(bool /*visible*/) {}

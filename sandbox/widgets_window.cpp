@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <memory>
 #include <string>
 #include <thread>
 #include <vector>
@@ -31,14 +32,46 @@ flecs::entity buildWidgets(flecs::entity root) {
                                                  .gap = 8, .layer = 3, .title = "Widgets"});
   const flecs::entity tabs =
       child(window)
-          .set<Tabs>({.labels = {"Numbers", "Progress", "Lists"}, .size = 14.0F, .reorderable = true})
+          .set<Tabs>({.labels = {"Numbers", "Progress", "Lists"},
+                      .size = 14.0F,
+                      .reorderable = true,
+                      .detachable = true,
+                      .group = "widgets"})
           .set<Anchor>({"WidgetTabs"})
-          .set<Tooltip>({.text = "Click a tab, or focus one and use Left/Right; drag tabs to reorder"});
+          .set<Tooltip>({.text = "Click a tab, or focus one and use Left/Right; drag tabs to reorder, or out "
+                                 "into a window of their own"});
   tabs.observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
     report("tab %s", self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)].c_str());
   });
   tabs.observe<TabMoved>([](flecs::entity self, TabMoved& moved) {
     report("tab %s moved to %d", self.get<Tabs>().labels[static_cast<std::size_t>(moved.to)].c_str(), moved.to);
+  });
+  // Tear-off with a horizontal bar (the Gallery's is vertical). These tabs cannot be closed:
+  // closing a torn-off window puts its tabs back here instead.
+  tabs.observe<TabDetachRequested>([](TabDetachRequested& request) {
+    report("widgets detached %s", request.tabs.get<Tabs>().labels[static_cast<std::size_t>(request.index)].c_str());
+    detachTab(request.tabs, request.index, request.screenPosition);
+  });
+  tabs.observe<TabMoveRequested>([](TabMoveRequested& request) {
+    report("widgets moved %s", request.tabs.get<Tabs>().labels[static_cast<std::size_t>(request.index)].c_str());
+    moveTab(request.tabs, request.index, request.to, request.at);
+  });
+  // Closing a torn-off window asks for its tabs last first: each goes where the first one
+  // of that window went, so they keep their order.
+  struct Returning {
+    flecs::entity_t from{0};
+    int at{0};
+  };
+  tabs.observe<TabCloseRequested>([returning = std::make_shared<Returning>()](flecs::entity self,
+                                                                              TabCloseRequested& request) {
+    if (request.tabs == self) {
+      return;
+    }
+    if (request.tabs.id() != returning->from) {
+      *returning = {.from = request.tabs.id(), .at = static_cast<int>(self.get<Tabs>().labels.size())};
+    }
+    report("widgets back %s", request.tabs.get<Tabs>().labels[static_cast<std::size_t>(request.index)].c_str());
+    moveTab(request.tabs, request.index, self, returning->at);
   });
   const auto page = [&tabs] {
     return child(tabs).set<LayoutContainer>(

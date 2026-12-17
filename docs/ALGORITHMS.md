@@ -265,8 +265,10 @@ in the same commit (see `CLAUDE.md`).
   is in (`viewportOf`: the top ancestor's), so popups flip and windows stay in view per
   window. `draw` submits each window's scene after `beginSurface` of its renderer surface.
   `syncNativeWindows` makes OS windows and surfaces for new entities, removes those of
-  deleted ones (surface first), applies title and size changes, writes back user resizes
-  and turns close buttons into `CloseRequested`. The newest shown `NativeWindow` with
+  deleted ones (surface first; the main window gets the focus back when the removed one
+  had it), grows a window to its root's `LayoutRect::contentMin` from the last layout and
+  gives that to the OS as the minimum size, applies title and size changes, writes back
+  user resizes and turns close buttons into `CloseRequested`. The newest shown `NativeWindow` with
   `Modal` is application-modal: the other windows' frames get a pointer without buttons,
   wheel or `inside` and no events (their real button state is kept, so a held press
   brings the dialog forward once); removing it focuses the main window. Each native window
