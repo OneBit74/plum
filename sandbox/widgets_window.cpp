@@ -1,17 +1,24 @@
-// The Widgets window: tabs with number fields, progress bars and dropdown variants.
+// The Widgets window: tabs with number fields, progress bars (one filled by a worker
+// thread through UiPoster) and dropdown variants.
 #include "sandbox.hpp"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <string>
+#include <thread>
 #include <vector>
 
+#include "engine/core/state.hpp"
 #include "engine/ecs/animation.hpp"
+#include "engine/ecs/bindings.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/modal.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/theme.hpp"
+#include "engine/ecs/ui_thread.hpp"
 #include "engine/ecs/widgets.hpp"
 
 namespace sandbox {
@@ -38,17 +45,19 @@ flecs::entity buildWidgets(flecs::entity root) {
         {.direction = LayoutDirection::Column, .gap = 8, .align = LayoutAlign::Stretch});
   };
 
-  // Numbers: an integer and a decimal field; the copies fill the bar.
+  // Numbers: an integer and a decimal field; the copies (a State) fill the bar.
+  const State<float> copies{1.0F};
   const flecs::entity numbers = page();
-  const flecs::entity fill = child(numbers).set<ProgressBar>({.value = 1.0F / 20.0F});
-  child(captioned(numbers, "Copies"))
-      .set<NumberField>({.value = 1, .min = 1, .max = 20, .width = 48, .size = 14.0F})
+  const flecs::entity fill = child(numbers).set<ProgressBar>({});
+  bindWith<ProgressBar>(fill, [copies](ProgressBar& bar) { bar.value = copies.get() / 20.0F; });
+  const flecs::entity copiesField = child(captioned(numbers, "Copies"))
+      .set<NumberField>({.min = 1, .max = 20, .width = 48, .size = 14.0F})
       .set<Anchor>({"CopiesField"})
-      .set<Tooltip>({.text = "1 to 20: type, use Up/Down, or the buttons"})
-      .observe<ValueChanged>([fill](ValueChanged& changed) {
-        fill.ensure<ProgressBar>().value = changed.value / 20.0F;
-        report("copies %.0f", static_cast<double>(changed.value));
-      });
+      .set<Tooltip>({.text = "1 to 20: type, use Up/Down, or the buttons"});
+  bind(copiesField, &NumberField::value, copies);
+  copiesField.observe<ValueChanged>([](ValueChanged& changed) {
+    report("copies %.0f", static_cast<double>(changed.value));
+  });
   const flecs::entity scaleRow = captioned(numbers, "Scale");
   child(scaleRow)
       .set<NumberField>({.value = 1, .min = 0.25F, .max = 4, .step = 0.25F, .decimals = 2, .width = 56, .size = 14.0F})
@@ -69,6 +78,39 @@ flecs::entity buildWidgets(flecs::entity root) {
       }});
   makeLabel(progress, "Waiting for the server", 14.0F, ThemeColor::TextDim);
   child(progress).set<ProgressBar>({.indeterminate = true});
+#if !defined(__EMSCRIPTEN__)  // the web build has no threads
+  // Work on another thread: it posts each step to the UI thread (UiPoster), where it sets
+  // a State that the bar, the label and the button follow.
+  const State<int> work{-1};  // -1: not started; 0-100 while running and when done
+  const flecs::entity workLabel = makeLabel(progress, "", 14.0F, ThemeColor::TextDim);
+  workLabel.ensure<TextVisual>().features = "tnum";
+  bindText(workLabel, [work] {
+    return work.get() < 0 ? std::string{"Background work"} : "Background work " + std::to_string(work.get()) + " %";
+  });
+  const flecs::entity workBar = child(progress).set<ProgressBar>({});
+  bindWith<ProgressBar>(workBar, [work](ProgressBar& bar) { bar.value = static_cast<float>(std::max(work.get(), 0)) / 100.0F; });
+  const flecs::entity start = makeButton(progress, "Start").set<Anchor>({"WorkButton"});
+  bindText(start, [work] { return work.get() >= 0 && work.get() < 100 ? "Working\u2026" : "Start"; });
+  start.observe<Click>([work](flecs::entity self, Click&) {
+    if (work.peek() >= 0 && work.peek() < 100) {
+      return;  // already running
+    }
+    work.set(0);
+    report("background work started");
+    const UiPoster poster = uiPoster(self.world());
+    std::thread([poster, work] {
+      for (int step = 1; step <= 100; ++step) {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));  // the "work"
+        poster.post([work, step] {
+          work.set(step);  // on the UI thread
+          if (step == 100) {
+            report("background work done");
+          }
+        });
+      }
+    }).detach();
+  });
+#endif
 
   // Lists: groups and a disabled option; a multi-select.
   const flecs::entity lists = page();

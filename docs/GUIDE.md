@@ -199,13 +199,13 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 
 | Module (CMake target) | What it gives you |
 |---|---|
-| `engine_core` | Profiling macros (`ENGINE_ZONE_SCOPED`, Tracy), `SlotMap`. |
+| `engine_core` | Profiling macros (`ENGINE_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`. |
 | `engine_platform_api` / `engine_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`; GLFW implementation. |
 | `engine_render_api` / `engine_render` | `IRenderer`: boxes, text, images, fonts; bgfx implementation. |
 | `engine_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
 | `engine_image` | `ImageData`, image decoding, atlas packing. |
 | `engine_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets. |
-| `engine_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets; `UiSystem` runs them per frame. |
+| `engine_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets, bindings; `UiSystem` runs them per frame. |
 | `engine_app` | `Application`: the main loop. |
 
 Services are composed with Google Fruit in one place, the *composition root* (see
@@ -244,8 +244,10 @@ int main() {
 
   flecs::world world;  // declared after the injector, so it is destroyed first
   // Registers every UI component (scene, input, layout, focus, text fields, scrolling,
-  // widgets, animation) and runs the frame in the right order.
+  // widgets, animation, bindings) and runs the frame in the right order.
   engine::UiSystem ui(world, injector.get<engine::IClipboard*>());
+  // Work posted from other threads (UiPoster) wakes a loop sleeping between frames.
+  engine::setUiWakeup(world, [window] { window->wake(); });
   engine::registerImageAssets(world, *injector.get<engine::IImageCache*>());
   // Text without its own font uses the default font.
   engine::registerFontAssets(world, *injector.get<engine::IFontCache*>(), "fonts/Inter-Regular.ttf");
@@ -294,8 +296,9 @@ takes the window's pointer and the events of its last poll. `seconds` is a monot
 it drives (e.g. `ui.focus().focus(entity)`).
 
 **When a change shows.** What you change in event handlers (`Click`, `TextSubmitted`...,
-including `afterEvents` actions), in `Animated` callbacks or before `ui.update()` is laid
-out and drawn in the same frame; so are widgets' popups and parts (a dropdown's list, a
+including `afterEvents` actions), in `Animated` callbacks, in functions posted from other
+threads, through `State`s (see [State and bindings](#state-and-bindings)) or before
+`ui.update()` is laid out and drawn in the same frame; so are widgets' popups and parts (a dropdown's list, a
 context menu, a checkbox's mark) when a handler changes their component with `set` or
 `modified`. What you change between `ui.update()` and `ui.draw()` is
 drawn this frame with the layout from before the change (a page you just un-hid appears
@@ -330,7 +333,10 @@ asks for to keep its CPU line current):
   a sliding switch knob,
   the caret blink of a focused text field (twice a second), a tooltip's delay. Call it
   from your own code when something changes without input (a timer, a network reply);
-  requests are forgotten when a frame is drawn.
+  requests are forgotten when a frame is drawn. A `State` that changed after the frame's
+  bindings ran also makes `nextFrameIn` return 0, so setting one needs no request.
+- **Other threads:** `UiPoster::post` wakes a sleeping loop through the function given
+  to `setUiWakeup` (normally `IWindow::wake()`, which makes the next poll report input).
 - Otherwise the desktop loop sleeps in `IWindow::waitEvents()` until input or the next
   requested frame; in a browser the animation frame does nothing.
 
@@ -349,7 +355,9 @@ empty area, the settle frames) costs the CPU work of the update, but no GPU work
 them):
 
 ```cpp
-engine::updateAnimations(world, seconds);                 // 0. Animated callbacks
+engine::runPosted(world);                                 // 0. functions posted from other threads
+engine::updateAnimations(world, seconds);                 //    Animated callbacks
+engine::updateBindings(world);                            //    States -> widgets and labels
 engine::updateModals(world);                              //    modals onto the top layer
 pointerState = contextClicks.filter(pointerState,         //    Ctrl+click -> right click
                                     engine::shortcutStyleOf(world));  //  (Mac style)
@@ -363,13 +371,16 @@ pointer.update(root, pointerState);                       // 4. Hovered/Pressed,
 focus.update(root, events, &pointer);                     // 5. focus, KeyInput/TextInput
 engine::updateTextFields(world, pointer, pointerState, seconds, renderer);  // 6.
 engine::runAfterEvents(world);                            // 7. actions handlers queued
+engine::updateBindings(world);                            //    user changes -> States -> other views
 // 8. after frames with input (keys, text, buttons, the wheel, a held button, queued
-//    actions) and if handlers changed what layout reads: step 2 again (layout,
+//    actions, bindings that ran) and if handlers changed what layout reads: step 2 again (layout,
 //    widgets, layout... until stable) and updateWorldTransforms, so draw() shows it
 ```
 
-and `draw` is `engine::submitDrawables(root, renderer)`. Why this order: animations change
-components before anything reads them; scrolling must change offsets *before* layout so
+and `draw` is `engine::submitDrawables(root, renderer)`. Why this order: posted work,
+animations and bindings change components before anything reads them; the second bindings
+pass carries what the events changed (a clicked checkbox) to its State and the State's
+other views; scrolling must change offsets *before* layout so
 they show in the same frame; widgets place their parts from this frame's layout; picking
 needs this frame's transforms; focus needs this frame's press; text fields need focus and
 keys; widgets that create parts (a rebuilt tab bar, new radio rows) get them laid out
@@ -414,6 +425,8 @@ Components by area:
 [focus](#keyboard-focus) ·
 [text fields](#text-fields) ·
 [scrolling](#scrolling) ·
+[animation](#animation) ·
+[state and bindings](#state-and-bindings) ·
 [widgets](#widgets)
 
 ### Scene and transforms
@@ -1239,6 +1252,78 @@ seconds since the previous call (0 on the first) and the number of earlier calls
 world singleton `AnimationClock` keeps the last time. Driven by wall-clock time, so
 animations jump ahead after a pause.
 
+### State and bindings
+
+`core/state.hpp`, `ecs/bindings.hpp`, `ecs/ui_thread.hpp`. Application state the UI
+follows: a setting shown by a checkbox, a context menu and a summary line, a download's
+progress shown by a bar and a label. Instead of observers that copy a value into every
+widget showing it, the value lives in one `State`, and **bindings** keep the widgets,
+labels and the State equal. `UiSystem::update` runs them before layout and again after the
+frame's events (`updateBindings(world)`), so every change shows in the frame it was made.
+They are optional: the widgets' events (`Toggled`, `ValueChanged`...) stay as they are.
+The recipe [Settings kept in States](#settings-kept-in-states) shows them together.
+
+#### `State<T>`
+
+**value handle** · `core/state.hpp` (plain C++, no ECS)
+
+| Member | Meaning |
+|---|---|
+| `State<T>{value}` | A new value. Copies of the handle **share** it (like a `shared_ptr`): capture states in lambdas by value. |
+| `get()` | The value. Inside a binding the read is recorded, so the binding runs again when the State changes. |
+| `peek()` | The value without recording a read. |
+| `set(value)` | Stores it; returns whether it changed (for types with `==`, an equal value changes nothing). `const`, like everything on the handle. |
+| `mutate(fn)` | Changes the value in place (`fn(T&)`); always counts as a change. |
+| `version()`, `sameAs(other)` | A counter that grows with every change; whether two handles share one value. |
+
+#### Binding functions
+
+`ecs/bindings.hpp`. Bindings live in the `Bindings` component of their entity and end with
+it. Create them where the entity is built, not inside an event handler (the first binding
+adds a component).
+
+| Function | What it keeps in step |
+|---|---|
+| `bind(entity, &C::field, state)` | **Two-way.** The component's field shows the State (applied first, when the binding is new); a change of the field (the user clicked, dragged, typed) is written to the State. When code sets the State and the user changes the widget in the same frame, the State wins. Any field whose type has `==`: `&Checkbox::checked`, `&ToggleSwitch::on`, `&RadioGroup::selected`, `&Slider::value`, `&NumberField::value`, `&Dropdown::selected`, `&Tabs::selected`, `&ColorPicker::color`... |
+| `bindText(entity, fn)` | The entity's `TextVisual` text (a `makeButton` button: its label's) is `fn()`. |
+| `bindShown(entity, fn)` | The entity is `Hidden` while `fn()` is false. |
+| `bindWith<C>(entity, fn)` | `fn(C&)` updates component `C` (added if missing), then it is marked modified: for fields `bind` cannot reach, e.g. `MenuItem::checked`. |
+| `effect(entity, fn)` | `fn(entity)` runs: anything a State should drive (several components, saving a setting, a report). It may set other States; their bindings run in the same update. |
+
+`bindText`, `bindShown`, `bindWith` and `effect` are **computed**: each run records the
+States it read with `get()`, and the binding runs again only when one of them changed
+(reads are collected anew each run, so a State read only in one branch is followed only
+while that branch runs). Bindings that keep changing each other stop after 8 rounds per
+update.
+
+**Event handlers and bound widgets.** A widget's own event (`Toggled`, `ValueChanged`) is
+delivered before its State follows (in the bindings pass after the events), so a handler of
+that event still sees the old State: read the event there, or react to the State with
+`effect`.
+
+#### Other threads: `UiPoster`
+
+**helper** · `ecs/ui_thread.hpp`
+
+The world, States and bindings belong to the UI thread (debug builds assert when a State is
+used on another one). A worker hands its results over with a poster:
+
+```cpp
+const engine::UiPoster poster = engine::uiPoster(world);  // on the UI thread
+std::thread([poster, progress] {                          // progress: a State<int>
+  for (int step = 1; step <= 100; ++step) {
+    doSomeWork();
+    poster.post([progress, step] { progress.set(step); });  // runs on the UI thread
+  }
+}).detach();
+```
+
+`post(fn)` is safe from any thread; the functions run at the start of the next
+`UiSystem::update` (`runPosted(world)`), in order. With on-demand frames the loop may be
+asleep: `setUiWakeup(world, [window] { window->wake(); })` lets each post wake it
+(`IWindow::wake()`: safe from any thread, ends `waitEvents()` and makes the next poll report
+input, so a frame is drawn). The web build has no threads.
+
 ### Widgets
 
 `ecs/widgets.hpp`. Sample widgets built from the components above.
@@ -1381,7 +1466,7 @@ Handlers that open a window or delete the row's ancestors queue that work with
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `items` | `std::vector<MenuItem>` | `{}` | `MenuItem{label, enabled, separator, submenu}`; disabled items are dim and cannot be chosen; a `separator` is a line (its other fields are not used); a non-empty `submenu` makes the item open those items instead of being chosen. No items: no menu. |
+| `items` | `std::vector<MenuItem>` | `{}` | `MenuItem{label, enabled, checked, separator, submenu}`; disabled items are dim and cannot be chosen; a `checked` item shows a check mark (it follows the field while the menu is open, e.g. through `bindWith<ContextMenu>`); a `separator` is a line (its other fields are not used); a non-empty `submenu` makes the item open those items instead of being chosen. No items: no menu. |
 | `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
 | `submenuDelay` | `float` | `0.25` | Seconds the pointer rests on a row before submenus open or close (animation clock; `0`: at once). |
 | `open`, `at`, `highlighted`, `popup`, `submenus`, `lastHovered`, `pending*`, `aimFrom` | | | Maintained by the widget. `submenus`: the open submenus from the top menu inward, `OpenSubmenu{item, highlighted, popup}`. Popups carry `ContextMenuPopup{owner, level}` (0: the top menu), their rows `ContextMenuItem{index, level}`, separators also `MenuSeparator`. |
@@ -2058,6 +2143,41 @@ dialog.observe<engine::CloseRequested>([dialog, close](engine::CloseRequested&) 
 
 While the dialog is open, the note's text field cannot be clicked or focused, Tab moves
 between the two buttons only, and keys do not reach shortcuts on the root.
+
+### Settings kept in States
+
+One value, several views: the checkbox, the slider's visibility and the status line all
+follow `sound`, whether the user clicks the checkbox or code (the Mute button) sets it.
+See [State and bindings](#state-and-bindings).
+
+<!-- guide-example: recipe-bindings -->
+```cpp
+// The application's state: plain values the UI follows (copies share one value).
+const engine::State<bool> sound{true};
+const engine::State<float> volume{0.6F};
+
+const flecs::entity window =
+    engine::makeWindow(root, {.width = engine::SizeRule::fixed(240), .title = "Audio"});
+// Two-way: the widgets show the States, and what the user changes is written back.
+const flecs::entity enabled = world.entity().child_of(window).set<engine::Checkbox>({.label = "Sound"});
+engine::bind(enabled, &engine::Checkbox::checked, sound);
+const flecs::entity slider = world.entity().child_of(window)
+    .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(6)})
+    .set<engine::Slider>({});
+engine::bind(slider, &engine::Slider::value, volume);
+// Computed: they run again whenever a State they read changes.
+engine::bindShown(slider, [sound] { return sound.get(); });
+const flecs::entity status = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
+engine::bindText(status, [sound, volume] {
+  return sound.get() ? "Volume " + std::to_string(static_cast<int>(std::lround(volume.get() * 100))) + " %"
+                     : std::string{"Muted"};
+});
+// Code changes only the State; the checkbox, the slider and the label follow in this frame.
+engine::makeButton(window, "Mute").observe<engine::Click>([sound](engine::Click&) { sound.set(false); });
+```
+
+<img src="images/recipe-bindings.png" width="304" alt="Audio settings kept in States">
+<!-- /guide-example -->
 
 ## Drawing without the ECS
 

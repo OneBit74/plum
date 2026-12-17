@@ -6,12 +6,14 @@
 #include <flecs.h>
 
 #include "engine/ecs/after_events.hpp"
+#include "engine/ecs/bindings.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/frames.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/modal.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "engine/ecs/ui_thread.hpp"
 #include "engine/platform/clipboard.hpp"
 #include "engine/platform/input.hpp"
 #include "engine/platform/window.hpp"
@@ -38,9 +40,12 @@ struct UiInput {
 ///     ui.update(root, uiInput(window, seconds), renderer);  // each frame
 ///     ui.draw(root, renderer);
 ///
-/// update() runs: animations, scrolling (wheel, keys, scrollbar drags), layout of every
+/// update() runs: functions posted from other threads (UiPoster), animations, bindings,
+/// scrolling (wheel, keys, scrollbar drags), layout of every
 /// layout root under `root`, widgets, world transforms, pointer interaction, focus and
-/// keyboard, text fields, then the actions event handlers queued with afterEvents(). A layout root is a LayoutContainer whose parent is not one (or
+/// keyboard, text fields, the actions event handlers queued with afterEvents(), then the
+/// bindings again (what the events changed: a clicked checkbox writes its State, a State
+/// set in a handler updates its widgets). A layout root is a LayoutContainer whose parent is not one (or
 /// that is Floating): each window, popup and free-standing panel is laid out without being
 /// named. Each root is sized like updateLayout() does with the renderer's viewport as the
 /// available space: by its LayoutItem (fit = its content, grow = the viewport), or the
@@ -52,7 +57,7 @@ struct UiInput {
 class UiSystem {
  public:
   /// Registers the scene, interaction, layout, focus, text field (with `clipboard`; null:
-  /// no copy and paste), scroll, widget and animation components.
+  /// no copy and paste), scroll, widget, animation, binding and UI-thread components.
   explicit UiSystem(flecs::world& world, IClipboard* clipboard = nullptr);
 
   /// One frame of UI state, before draw(). Code that reacts to the frame (reads layout
@@ -64,9 +69,10 @@ class UiSystem {
   void draw(flecs::entity root, IRenderer& renderer);
 
   /// For on-demand frames: the seconds until the UI needs its next frame (0: right away,
-  /// infinity: only on input), from what this update saw moving (see requestFrame()).
+  /// infinity: only on input), from what this update saw moving (see requestFrame()), or 0
+  /// when a State changed after the bindings ran (code between update() and draw()).
   /// Forgets the requests. Pass it on: `app.requestFrameIn(ui.nextFrameIn(world))`.
-  [[nodiscard]] static float nextFrameIn(flecs::world world) { return takeFrameDemand(world); }
+  [[nodiscard]] static float nextFrameIn(flecs::world world);
 
   [[nodiscard]] PointerInteraction& pointer() { return pointer_; }
   [[nodiscard]] FocusManager& focus() { return focus_; }

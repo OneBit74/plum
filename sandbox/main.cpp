@@ -117,6 +117,9 @@ int main() {
     flecs::world world;
     // Every UI component, and the per-frame steps in their order (see the loop below).
     UiSystem ui(world, injector.get<IClipboard*>());
+    // Work posted from other threads (UiPoster) wakes the loop when it sleeps.
+    IWindow* wakeable = injector.get<IWindow*>();
+    setUiWakeup(world, [wakeable] { wakeable->wake(); });
     registerImageAssets(world, *images);
     // Text in the scene without a font of its own uses this one.
     registerFontAssets(world, *injector.get<IFontCache*>(), "fonts/Inter-Regular.ttf");

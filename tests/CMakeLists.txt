@@ -2,6 +2,7 @@ include(GoogleTest)
 
 add_executable(engine_tests
   animation_test.cpp
+  bindings_test.cpp
   application_test.cpp
   atlas_test.cpp
   docs_examples_test.cpp

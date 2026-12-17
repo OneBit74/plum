@@ -288,6 +288,27 @@ TEST_F(RecipeTest, AWindowWithALiveLabel) {
   EXPECT_TRUE(window.has<engine::Hidden>());
 }
 
+TEST_F(RecipeTest, SettingsKeptInStatesFollowCodeAndTheUser) {
+  build("recipe-bindings");
+  const flecs::entity box = first([](flecs::entity e) { return e.has<engine::Checkbox>(); });
+  const flecs::entity slider = first([](flecs::entity e) { return e.has<engine::Slider>(); });
+  const flecs::entity status = first([](flecs::entity e) {
+    return e.has<engine::TextVisual>() && text(e).starts_with("Volume");
+  });
+  ASSERT_TRUE(status.is_valid());
+  EXPECT_EQ(text(status), "Volume 60 %");
+  EXPECT_FLOAT_EQ(slider.get<engine::Slider>().value, 0.6F);
+  // Mute sets the State only: the checkbox, the slider and the label follow.
+  click(center(first([](flecs::entity e) { return e.has<engine::Button>(); })));
+  EXPECT_FALSE(box.get<engine::Checkbox>().checked);
+  EXPECT_TRUE(slider.has<engine::Hidden>());
+  EXPECT_EQ(text(status), "Muted");
+  // The user turns sound back on: the State follows, and so does everything else.
+  click(center(box));
+  EXPECT_FALSE(slider.has<engine::Hidden>());
+  EXPECT_EQ(text(status), "Volume 60 %");
+}
+
 TEST_F(RecipeTest, AModalDialogBlocksWhatIsBehindItUntilClosed) {
   build("recipe-modal");
   const flecs::entity field = first([](flecs::entity e) { return e.has<engine::TextField>(); });

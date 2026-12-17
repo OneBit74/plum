@@ -182,15 +182,16 @@ in the same commit (see `CLAUDE.md`).
 
 ## Frame loop
 
-`engine/app/src/application.cpp`, `engine/ecs/src/frames.cpp`, `ui.cpp`, `after_events.cpp`
+`engine/app/src/application.cpp`, `engine/ecs/src/frames.cpp`, `ui.cpp`, `after_events.cpp`,
+`bindings.cpp`, `ui_thread.cpp`, `engine/core/include/engine/core/state.hpp`
 
 - **On-demand frames.** An event-driven loop: frame requests reduce to the earliest
   deadline (one value in the `FrameDemand` singleton, then `Application::nextFrameAt_`);
   the loop sleeps in `waitEvents` until input or that deadline. A fixed number of settle
   frames (3) follow input. A frame-rate cap (120 focused, 30 unfocused) backs up vsync.
-- **UiSystem order**: animations, modals onto the top layer, the Ctrl+click filter,
+- **UiSystem order**: posted functions, animations, bindings, modals onto the top layer, the Ctrl+click filter,
   scrolling, layout (changed roots), widgets, world transforms, pointer, focus, text
-  fields, queued actions; then, when handlers changed layout inputs or a widget component
+  fields, queued actions, bindings again; then, when handlers or bindings changed layout inputs or a widget component
   (an `OnSet` observer per widget type sets a `WidgetsChanged` flag, cleared after the
   first widget pass: a menu opened, a switch toggled), layout (changed roots), widgets and
   world transforms once more, so the frame never draws a stale layout or a popup a frame
@@ -202,6 +203,25 @@ in the same commit (see `CLAUDE.md`).
   the events runs only in frames with input that can run handlers (keys, text, button
   changes or a held button, right clicks, the wheel, queued `afterEvents` actions), so
   pointer motion and animation frames cost one comparison, as before.
+- **States and bindings** (pull-based reactivity with automatic dependency tracking, as in
+  Slint properties or SolidJS signals). A `State<T>` is a shared cell with a version
+  counter; every change also bumps one global counter. A computed binding runs its function
+  with a thread-local "current reads" list installed; `State::get()` appends (cell, version)
+  to it (deduplicated by a linear scan: bindings read few States). The binding is current
+  while every recorded cell still has the recorded version, so a quiet binding costs one
+  comparison per State it read; reads are re-collected on each run, so dependencies follow
+  branches. A two-way field binding remembers the value it last wrote and the State version
+  it last saw: a new State version writes the field (code wins a same-frame conflict), else
+  a field that differs from the written value was changed by the user and is written to the
+  State. `updateBindings` collects (entity, binding) pairs first (bindings may change
+  components or delete entities), runs them, and repeats while the global counter moved
+  during a round (bindings that set States), at most 8 rounds. `nextFrameIn` returns 0 when
+  the global counter moved after the last pass.
+- **Posting from other threads.** `UiPoster` holds a shared, mutex-protected vector of
+  functions plus a wake function; `post` appends under the lock and calls the wake function
+  outside it; `runPosted` swaps the vector out under the lock and runs it on the UI thread.
+  The GLFW wake is an atomic flag (read as input by the next poll) plus
+  `glfwPostEmptyEvent`.
 - **Deferred work.** `afterEvents`: a FIFO of actions run after the frame's events (rerun
   until empty, at most 64 rounds), because flecs cannot create observers for an event or
   delete an ancestor of its entity while delivering it. `FocusRequest`: a singleton the

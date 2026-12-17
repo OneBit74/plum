@@ -1,12 +1,15 @@
 #include "guide_examples.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
 
 #include "engine/ecs/after_events.hpp"
+#include "engine/core/state.hpp"
 #include "engine/ecs/animation.hpp"
+#include "engine/ecs/bindings.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
@@ -473,6 +476,35 @@ flecs::entity recipeLiveLabel(flecs::entity root) {
   return window;
 }
 
+flecs::entity recipeBindings(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-bindings
+  // The application's state: plain values the UI follows (copies share one value).
+  const engine::State<bool> sound{true};
+  const engine::State<float> volume{0.6F};
+
+  const flecs::entity window =
+      engine::makeWindow(root, {.width = engine::SizeRule::fixed(240), .title = "Audio"});
+  // Two-way: the widgets show the States, and what the user changes is written back.
+  const flecs::entity enabled = world.entity().child_of(window).set<engine::Checkbox>({.label = "Sound"});
+  engine::bind(enabled, &engine::Checkbox::checked, sound);
+  const flecs::entity slider = world.entity().child_of(window)
+      .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(6)})
+      .set<engine::Slider>({});
+  engine::bind(slider, &engine::Slider::value, volume);
+  // Computed: they run again whenever a State they read changes.
+  engine::bindShown(slider, [sound] { return sound.get(); });
+  const flecs::entity status = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
+  engine::bindText(status, [sound, volume] {
+    return sound.get() ? "Volume " + std::to_string(static_cast<int>(std::lround(volume.get() * 100))) + " %"
+                       : std::string{"Muted"};
+  });
+  // Code changes only the State; the checkbox, the slider and the label follow in this frame.
+  engine::makeButton(window, "Mute").observe<engine::Click>([sound](engine::Click&) { sound.set(false); });
+  // guide:end
+  return window;
+}
+
 flecs::entity recipeModal(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-modal
@@ -575,6 +607,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-images", .title = "An image by path and the missing-image placeholder", .build = recipeImages},
       {.name = "recipe-live-label", .title = "A window with a live label and a close button", .build = recipeLiveLabel},
       {.name = "recipe-modal", .title = "A modal dialog over a status label", .build = recipeModal},
+      {.name = "recipe-bindings", .title = "Audio settings kept in States", .build = recipeBindings},
   };
   return all;
 }

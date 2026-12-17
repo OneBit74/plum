@@ -1,3 +1,4 @@
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
@@ -162,7 +163,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
     press_ = std::exchange(pendingPress_, std::nullopt);
     buttons_ = std::exchange(pendingButtons_, {});
     secondary_ = std::exchange(pendingSecondary_, {});
-    hadInput_ = std::exchange(pendingActivity_, false) || !events_.empty() || wheel_ != glm::vec2{0.0F} ||
+    hadInput_ = woken_.exchange(false) || std::exchange(pendingActivity_, false) || !events_.empty() || wheel_ != glm::vec2{0.0F} ||
                 !buttons_.empty() || !secondary_.empty();
   }
 
@@ -186,6 +187,13 @@ class GlfwWindow final : public IWindow, public IClipboard {
     return true;
 #else
     return glfwGetWindowAttrib(window_, GLFW_FOCUSED) == GLFW_TRUE;
+#endif
+  }
+
+  void wake() override {
+    woken_.store(true);
+#if !defined(__EMSCRIPTEN__)
+    glfwPostEmptyEvent();  // allowed from any thread
 #endif
   }
 
@@ -320,6 +328,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
   std::vector<glm::vec2> pendingSecondary_;          // right-button presses, window coordinates
   bool pendingActivity_{false};  // motion, resize, focus, refresh since the last poll
   bool hadInput_{false};
+  std::atomic<bool> woken_{false};  // wake() since the last poll (set from any thread)
   bool contentLost_{true};  // refresh, resize, restore since takeContentLost(); nothing shown yet
   std::vector<glm::vec2> secondary_;
   std::vector<PointerButtonEvent> buttons_;

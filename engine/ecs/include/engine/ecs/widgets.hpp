@@ -289,6 +289,7 @@ struct ProgressBar {
 struct MenuItem {
   std::string label{};
   bool enabled{true};  // disabled items are dim and cannot be chosen
+  bool checked{false};  // shows a check mark (an option that is on; bindWith keeps it current)
   /// A thin line between groups of items (`label` and the rest are not used); the keyboard
   /// and the pointer pass over it.
   bool separator{false};

@@ -1,4 +1,5 @@
-// The Settings window: choices, the CPU line, a context menu with submenus and a modal reset dialog.
+// The Settings window: choices kept in States (one value, shown by a checkbox, a switch, a
+// radio row, a context menu and a summary line), the CPU line, a modal reset dialog.
 #include "sandbox.hpp"
 
 #include <cmath>
@@ -6,7 +7,9 @@
 #include <vector>
 
 #include "engine/ecs/after_events.hpp"
+#include "engine/core/state.hpp"
 #include "engine/ecs/animation.hpp"
+#include "engine/ecs/bindings.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/modal.hpp"
@@ -19,10 +22,23 @@ namespace sandbox {
 
 namespace {
 
+// The settings themselves: each widget, the context menu and the reset dialog show and
+// change these, and the bindings keep them all in step.
+struct Settings {
+  State<bool> sound{true};
+  State<bool> vsync{false};
+  State<int> detail{1};
+};
+
+const char* detailName(int detail) {
+  static constexpr const char* kNames[] = {"Low", "Mid", "High"};
+  return detail >= 0 && detail < 3 ? kNames[detail] : "?";
+}
+
 // A modal confirmation: nothing behind it takes input until Cancel, Reset or Escape.
 // Opened and closed through afterEvents(): it creates buttons with Click handlers, and its
 // buttons delete their own window, neither of which flecs allows while it delivers a Click.
-void openResetDialog(flecs::entity root, flecs::entity sound, flecs::entity vsync, flecs::entity detail) {
+void openResetDialog(flecs::entity root, const Settings& settings) {
   const flecs::entity dialog =
       makeWindow(root, {.position = {480.0F, 250.0F}, .width = SizeRule::fixed(300.0F), .border = true});
   dialog.set<Modal>({.closeOnEscape = true});
@@ -38,11 +54,13 @@ void openResetDialog(flecs::entity root, flecs::entity sound, flecs::entity vsyn
   });
   makeButton(buttons, "Reset", {.role = ThemeColor::Danger})
       .set<Anchor>({"ResetConfirm"})
-      .observe<Click>([dialog, sound, vsync, detail](Click&) {
-        report("settings reset (sound was %s)", sound.get<Checkbox>().checked ? "on" : "off");
-        sound.ensure<Checkbox>().checked = true;
-        vsync.ensure<ToggleSwitch>().on = false;
-        detail.ensure<RadioGroup>().selected = 1;
+      .observe<Click>([dialog, settings](Click&) {
+        report("settings reset (sound was %s)", settings.sound.peek() ? "on" : "off");
+        // Only the values: the checkbox, switch, radio row, menu and summary follow.
+        const Settings defaults;
+        settings.sound.set(defaults.sound.peek());
+        settings.vsync.set(defaults.vsync.peek());
+        settings.detail.set(defaults.detail.peek());
         afterEvents(dialog.world(), [dialog] { dialog.destruct(); });
       });
   dialog.observe<CloseRequested>([dialog](CloseRequested&) {
@@ -54,13 +72,17 @@ void openResetDialog(flecs::entity root, flecs::entity sound, flecs::entity vsyn
 
 }  // namespace
 
-// Choices: a checkbox, a toggle switch and a radio group (the engine widgets). Each change is
-// reported, for tools/web-interaction-test.mjs. "Reset..." asks first, in a modal dialog.
+// Choices: a checkbox, a toggle switch and a radio group (the engine widgets), bound to the
+// Settings States. Each change by the user is reported, for tools/web-interaction-test.mjs.
+// "Reset..." asks first, in a modal dialog.
 flecs::entity buildSettings(flecs::entity root) {
+  const Settings settings;
   const flecs::entity window = makeWindow(root, {.position = {20.0F, 130.0F}, .layer = 3, .title = "Settings"});
-  const flecs::entity sound = child(window).set<Checkbox>({.checked = true, .label = "Sound"}).set<Anchor>({"SoundCheckbox"});
+  const flecs::entity sound = child(window).set<Checkbox>({.label = "Sound"}).set<Anchor>({"SoundCheckbox"});
+  bind(sound, &Checkbox::checked, settings.sound);
   sound.observe<Toggled>([](Toggled& t) { report("sound %s", t.on ? "on" : "off"); });
   const flecs::entity vsync = child(window).set<ToggleSwitch>({.label = "Vsync"}).set<Anchor>({"VsyncToggle"});
+  bind(vsync, &ToggleSwitch::on, settings.vsync);
   vsync.observe<Toggled>([](Toggled& t) { report("vsync %s", t.on ? "on" : "off"); });
   // Pauses the decorative motion: with nothing moving, on-demand frames stop and the
   // stats line shows the idle CPU use.
@@ -74,34 +96,52 @@ flecs::entity buildSettings(flecs::entity root) {
   cpuLine = makeLabel(window, "CPU", 13.0F, ThemeColor::TextDim);
   cpuLine.ensure<TextVisual>().features = "tnum";
   const flecs::entity detail =
-      child(window).set<RadioGroup>({.options = {"Low", "Mid", "High"}, .selected = 1, .direction = LayoutDirection::Row});
-  detail.observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
-    report("detail %s", self.get<RadioGroup>().options[static_cast<std::size_t>(changed.index)].c_str());
+      child(window).set<RadioGroup>({.options = {"Low", "Mid", "High"}, .direction = LayoutDirection::Row});
+  bind(detail, &RadioGroup::selected, settings.detail);
+  detail.observe<SelectionChanged>([](SelectionChanged& changed) { report("detail %s", detailName(changed.index)); });
+  // Computed from all three: follows clicks, the menu and the reset alike. The effect
+  // reports each new combination (once at start-up too).
+  const flecs::entity summary = makeLabel(window, "", 13.0F, ThemeColor::TextDim);
+  bindText(summary, [settings] {
+    return std::string{"Sound "} + (settings.sound.get() ? "on" : "off") + " \u00b7 Vsync " +
+           (settings.vsync.get() ? "on" : "off") + " \u00b7 " + detailName(settings.detail.get());
+  });
+  effect(summary, [settings](flecs::entity) {
+    report("settings now: sound %s, vsync %s, detail %s", settings.sound.get() ? "on" : "off",
+           settings.vsync.get() ? "on" : "off", detailName(settings.detail.get()));
   });
   makeButton(window, "Reset\u2026")
       .set<Anchor>({"ResetButton"})
       .set<Tooltip>({.text = "Puts Sound, Vsync and the detail level back to their defaults, after asking"})
-      .observe<Click>([root, sound, vsync, detail](Click&) {
-        afterEvents(root.world(), [=] { openResetDialog(root, sound, vsync, detail); });
+      .observe<Click>([root, settings](Click&) {
+        afterEvents(root.world(), [=] { openResetDialog(root, settings); });
       });
-  // Right click in the window: the same settings from a menu with a submenu.
+  // Right click in the window: the same settings from a menu with submenus, whose check
+  // marks follow the States too.
   window
       .set<ContextMenu>({.items = {{.label = "Sound", .submenu = {{.label = "On"}, {.label = "Off"}}},
                                    {.label = "Detail", .submenu = {{.label = "Low"}, {.label = "Mid"}, {.label = "High"}}},
                                    {.separator = true},
                                    {.label = "Reset\u2026"}},
                          .size = 14.0F})
-      .observe<MenuChosen>([root, sound, vsync, detail](MenuChosen& chosen) {
+      .observe<MenuChosen>([root, settings](MenuChosen& chosen) {
         if (chosen.path.front() == 0) {
-          sound.ensure<Checkbox>().checked = chosen.index == 0;
+          settings.sound.set(chosen.index == 0);
           report("sound %s (menu)", chosen.index == 0 ? "on" : "off");
         } else if (chosen.path.front() == 1) {
-          detail.ensure<RadioGroup>().selected = chosen.index;
-          report("detail %s (menu)", detail.get<RadioGroup>().options[static_cast<std::size_t>(chosen.index)].c_str());
+          settings.detail.set(chosen.index);
+          report("detail %s (menu)", detailName(chosen.index));
         } else {
-          afterEvents(root.world(), [=] { openResetDialog(root, sound, vsync, detail); });
+          afterEvents(root.world(), [=] { openResetDialog(root, settings); });
         }
       });
+  bindWith<ContextMenu>(window, [settings](ContextMenu& menu) {
+    menu.items[0].submenu[0].checked = settings.sound.get();
+    menu.items[0].submenu[1].checked = !settings.sound.get();
+    for (int i = 0; i < 3; ++i) {
+      menu.items[1].submenu[static_cast<std::size_t>(i)].checked = settings.detail.get() == i;
+    }
+  });
   return remembered(window);
 }
 

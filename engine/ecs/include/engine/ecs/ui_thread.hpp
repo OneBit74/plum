@@ -1,0 +1,59 @@
+#pragma once
+
+#include <functional>
+#include <memory>
+#include <utility>
+
+#include <flecs.h>
+
+namespace engine {
+
+namespace detail {
+struct PostedQueue;
+}
+
+/// Hands work from other threads to the UI thread. The UI (the flecs world, States,
+/// bindings) belongs to one thread; a worker that has a result posts a function that
+/// applies it there:
+///
+///     const UiPoster poster = uiPoster(world);  // on the UI thread
+///     std::thread([poster, progress] {          // progress: a State<float>
+///       for (int i = 1; i <= 100; ++i) {
+///         work();
+///         poster.post([progress, i] { progress.set(i / 100.0F); });  // runs on the UI thread
+///       }
+///     }).detach();
+///
+/// Posted functions run at the start of the next UiSystem::update (runPosted()), in the
+/// order they were posted. With on-demand frames the loop may be asleep: setUiWakeup()
+/// gives the poster a way to wake it (IWindow::wake()).
+class UiPoster {
+ public:
+  UiPoster() = default;
+  explicit UiPoster(std::shared_ptr<detail::PostedQueue> queue) : queue_(std::move(queue)) {}
+
+  /// Queues `action` for the UI thread and wakes it. Safe from any thread; does nothing on
+  /// an empty poster.
+  void post(std::function<void()> action) const;
+  [[nodiscard]] explicit operator bool() const { return queue_ != nullptr; }
+
+ private:
+  std::shared_ptr<detail::PostedQueue> queue_;
+};
+
+/// The world's poster (call on the UI thread; copy it to other threads). Requires
+/// registerUiThreadComponents() (UiSystem does it).
+[[nodiscard]] UiPoster uiPoster(flecs::world world);
+
+/// What post() calls after queueing, from the posting thread: normally
+/// `[&window] { window.wake(); }`, which makes a loop sleeping in IWindow::waitEvents()
+/// draw a frame. Must be safe to call from any thread.
+void setUiWakeup(flecs::world world, std::function<void()> wake);
+
+/// Runs the posted functions (and those they post meanwhile, in the next call). UiSystem::update
+/// calls it first.
+void runPosted(flecs::world world);
+
+void registerUiThreadComponents(flecs::world& world);
+
+}  // namespace engine

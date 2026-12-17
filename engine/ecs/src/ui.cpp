@@ -65,13 +65,17 @@ UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard) {
   registerScrollComponents(world);
   registerWidgetComponents(world);
   registerAnimationComponents(world);
+  registerBindingComponents(world);
+  registerUiThreadComponents(world);
   containers_ = world.query_builder<const LayoutContainer>().cached().build();
 }
 
 void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& renderer) {
   ENGINE_ZONE_SCOPED_N("UiSystem::update");
   flecs::world world = root.world();
+  runPosted(world);  // what other threads handed over (UiPoster)
   updateAnimations(world, input.seconds);
+  updateBindings(world);  // States changed by code, posts and animations reach their widgets
   updateModals(world);  // modals onto the top layer, before anything picks
   // Ctrl+click on a Mac is a right click: before anything sees the buttons.
   const PointerState pointer = contextClicks_.filter(input.pointer, shortcutStyleOf(world));
@@ -101,6 +105,8 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   updateTextFields(world, pointer_, pointer, input.seconds, renderer);
   const bool queued = !world.get<AfterEventsQueue>().actions.empty();
   runAfterEvents(world);  // what handlers queued with afterEvents()
+  // The user changed bound widgets (States follow) or handlers set States (widgets follow).
+  const bool bound = updateBindings(world);
   // Handlers may have changed what layout reads (a tab shows another page, a click
   // changes a label, a tab is closed): lay out and place widgets again now, or this frame
   // would draw the old layout (a page never shown before: all its content at its origin)
@@ -112,11 +118,16 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   // A handler changed a widget's state (opened a menu, toggled a switch): run the widgets
   // again, or its popup or parts would follow one frame late.
   const bool widgets = detail::takeWidgetsChanged(world);
-  if (widgets || queued || buttons || !input.events.empty() || pointer.wheel != glm::vec2{0.0F}) {
+  if (widgets || queued || bound || buttons || !input.events.empty() || pointer.wheel != glm::vec2{0.0F}) {
     ENGINE_ZONE_SCOPED_N("Layout after events");
-    layOutAndPlaceWidgets(root, renderer, widgets);
+    layOutAndPlaceWidgets(root, renderer, widgets || bound);
   }
   ENGINE_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
+}
+
+float UiSystem::nextFrameIn(flecs::world world) {
+  const float in = takeFrameDemand(world);
+  return statesChangedSinceBindings(world) ? 0.0F : in;
 }
 
 void UiSystem::layOutAndPlaceWidgets(flecs::entity root, IRenderer& renderer, bool always) {

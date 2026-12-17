@@ -231,6 +231,17 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await click(SoundCheckbox.x, SoundCheckbox.y);
     await expectLine(/sandbox: sound off/, 'checkbox after the dialog');
   });
+  await step('the context menu sets a State that the checkbox follows', async () => {
+    // Sound is off. Sound > On in the window's menu only sets the State; the checkbox is
+    // bound to it, so the next click turns it off again (it would turn it on otherwise).
+    await rightClick(SoundCheckbox.x, SoundCheckbox.y);
+    await key('ArrowDown', 'ArrowDown', 40, '');
+    await key('ArrowRight', 'ArrowRight', 39, '');
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: sound on \(menu\)/, 'menu choice');
+    await click(SoundCheckbox.x, SoundCheckbox.y);
+    await expectLine(/sandbox: sound off/, 'the checkbox followed the State');
+  });
   await step('dragging the header moves the panel by the same distance', async () => {
     await drag([panelHeader.x, panelHeader.y], [panelHeader.x - 300, panelHeader.y - 150]);
     const from = await expectLine(/sandbox: panel from (\S+) (\S+)/, 'drag start');

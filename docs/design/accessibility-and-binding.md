@@ -1,7 +1,8 @@
 # Design note: accessibility tree and state binding
 
-Status: proposal (2026-12-17), roadmap item 3.1. Nothing here is implemented. The open
-questions at the end need the owner's decision before work starts.
+Status (2026-12-17): Part 2 (state binding) is implemented, except keyed lists (see
+HANDOFF.md, "States and bindings"; the user guide, "State and bindings"). Part 1 is a
+proposal; the owner's decisions are recorded below.
 
 Both features change how widgets are written, which is why they come before the other
 desktop/game items. They are independent of each other; they share one idea: a widget
@@ -239,9 +240,9 @@ dependency tracking (which records reads per running binding) would break. Rule:
 belong to the UI thread; other threads post to it** (as Qt's queued connections, Slint's
 `invoke_from_event_loop` and SwiftUI's main actor do).
 
-- `postToUi(world, fn)`: a thread-safe queue, run at the start of the next
-  `UiSystem::update` (like `afterEvents`, but callable from any thread). A worker writes
-  `postToUi(world, [=] { progress.set(p); })`.
+- `UiPoster` (implemented as a handle instead of `postToUi(world, fn)`, so worker threads
+  never touch the flecs world): `uiPoster(world)` on the UI thread, `poster.post(fn)` from
+  any thread; run at the start of the next `UiSystem::update`.
 - `IWindow::wake()` (`glfwPostEmptyEvent`, which GLFW allows from any thread): posting wakes
   a loop sleeping in `waitEvents` with on-demand frames.
 - Debug builds: a `State` records the thread that created it and asserts on `get`/`set` from
@@ -278,14 +279,10 @@ virtualized lists (roadmap 3.3: only rows in view become entities). Not in the f
 3. AccessKit package in nix and the macOS adapter; check with VoiceOver (owner).
 4. Windows and Linux adapters as those platforms get builds (roadmap 2.6).
 
-## Open questions for the owner
+## Decisions (owner, 2026-12-17)
 
-1. **How to get AccessKit** (AccessKit itself is decided): pinned prebuilt archives
-   (simpler, as Godot; an exception to building from source) or built from source in nix
-   (a Rust toolchain in the package build)?
-2. **Web accessibility now or later?** A DOM mirror is a separate piece of work; proposed:
-   later.
-3. **Conflict rule for two-way bindings:** when code and the user change the same value in
-   the same frame, should code (proposed) or the user win?
-4. **Names:** `State<T>` / `bind` / `bindText` / `effect`, or Qt/Slint-like `Property<T>`?
-5. **Order:** bindings first (proposed), or accessibility first?
+1. AccessKit, **built from source** in a nix recipe like the other dependencies.
+2. Web accessibility (DOM mirror): **later**.
+3. Two-way bindings: when code and the user change a value in the same frame, **code wins**.
+4. Names: `State<T>`, `bind`, `bindText`, `effect` (and `bindShown`, `bindWith`).
+5. Order: **bindings first**, then accessibility.

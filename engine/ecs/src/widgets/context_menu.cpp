@@ -210,7 +210,7 @@ flecs::entity createPopup(flecs::entity menu, std::size_t level) {
           .set<Themed>({.box = ThemeColor::Border});
       continue;
     }
-    const flecs::entity row = makeMenuRow(popup, item.label, false, style)
+    const flecs::entity row = makeMenuRow(popup, item.label, item.checked, style)
                                   .set<ContextMenuItem>({i, static_cast<int>(level)});
     if (!item.submenu.empty()) {
       // A column of its own, so the arrow stands apart from the longest label.
@@ -496,6 +496,7 @@ void updateContextMenu(flecs::entity menu, const IRenderer& renderer) {
       // A row whose submenu is open stays highlighted while the pointer is in the submenu.
       const bool open = level < m.submenus.size() && m.submenus[level].item == index;
       styleMenuRow(row, index == highlighted || open, enabled(items, index), style);
+      setMenuRowChecked(row, items != nullptr && (*items)[static_cast<std::size_t>(index)].checked);
     }
     updateLayout(popup, glm::vec2{0.0F}, renderer);
     if (level == 0) {

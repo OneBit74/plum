@@ -114,6 +114,10 @@ class IWindow {
   /// `timeoutSeconds` passed. Events received meanwhile are kept for the next
   /// pollEvents(). Returns at once in a browser (the browser schedules frames there).
   virtual void waitEvents(double timeoutSeconds) = 0;
+  /// Ends a waitEvents() sleeping on the UI thread and makes the next pollEvents() report
+  /// hadInput(), so on-demand frames draw one. Safe from any thread (UiPoster calls it
+  /// after work was posted to the UI thread).
+  virtual void wake() = 0;
   /// The drawable size in physical pixels.
   [[nodiscard]] virtual FramebufferSize framebufferSize() const = 0;
   /// Physical pixels per logical pixel: 1 on ordinary screens, e.g. 2 on HiDPI ones
