@@ -10,6 +10,8 @@
 #include <string>
 #include <vector>
 
+#include <glm/gtc/constants.hpp>
+
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
@@ -17,6 +19,7 @@
 #include "engine/ecs/native_window.hpp"
 #include "engine/ecs/ui.hpp"
 #include "engine/ecs/widgets.hpp"
+#include "engine/render/affine2d.hpp"
 #include "mocks.hpp"
 
 namespace {
@@ -520,6 +523,96 @@ TEST_F(NativeWindowTest, TheCloseButtonOfATornOffWindowAsksToCloseEachOfItsTabs)
   EXPECT_FALSE(window.is_alive());
   frame();
   EXPECT_TRUE(system.destroyed);
+}
+
+TEST_F(NativeWindowTest, ADropMeetsATurnedBarInTheBarsOwnCoordinates) {
+  const flecs::entity holder = engine::makeWindow(root, {.width = engine::SizeRule::fixed(300)});
+  holder.ensure<engine::Transform2D>() = {.position = {500, 60}, .rotation = glm::half_pi<float>()};
+  const flecs::entity tabs = world.entity().child_of(holder).set<engine::Tabs>(
+      {.labels = {"One", "Two", "Three"}, .detachable = true, .group = "docs"});
+  for (const char* name : {"page one", "page two", "page three"}) {
+    engine::makeLabel(tabs, name);
+  }
+  int moves = 0;
+  tabs.observe<engine::TabMoveRequested>([&](engine::TabMoveRequested& r) {
+    ++moves;
+    engine::moveTab(r.tabs, r.index, r.to, r.at);
+  });
+  const auto barOf = [](flecs::entity owner) {
+    flecs::entity found;
+    owner.children([&](flecs::entity c) {
+      if (c.has<engine::TabBar>()) {
+        found = c;
+      }
+    });
+    return found;
+  };
+  const auto tabsOf = [](flecs::entity bar) {
+    std::vector<flecs::entity> found;
+    bar.children([&](flecs::entity tab) {
+      if (tab.has<engine::Tab>()) {
+        found.push_back(tab);
+      }
+    });
+    return found;
+  };
+  const auto inWorld = [](flecs::entity e, glm::vec2 local) {
+    return glm::vec2{e.get<engine::WorldTransform2D>().matrix * glm::vec3{local, 1.0F}};
+  };
+  // Drags the torn-off tab of the newest window to a point of the main window (1:1 screen).
+  const auto dragBack = [&](glm::vec2 screen) {
+    FakeWindow& window = *system.made.back();
+    flecs::entity copy;
+    world.each([&](flecs::entity e, const engine::TabsOrigin&) { copy = e; });
+    const flecs::entity lone = tabsOf(barOf(copy)).at(0);
+    const glm::vec2 grab = inWorld(lone, lone.get<engine::LayoutRect>().size * 0.5F);
+    const glm::vec2 there = screen - window.screenPosition();
+    window.pointerState = {.position = grab, .primaryDown = true, .inside = true};
+    frame();
+    window.pointerState = {.position = grab + glm::vec2{20, 20}, .primaryDown = true, .inside = true};
+    frame();
+    window.pointerState = {.position = there, .primaryDown = true, .inside = false};
+    frame();
+    window.pointerState = {.position = there, .inside = false};
+    frame();
+    window.pointerState = {};
+    frame();
+  };
+  frame();
+  engine::detachTab(tabs, 2, {600, 400});  // "Three" into a window of its own
+  frame();
+  frame();
+
+  // Turned a quarter: on screen the tabs run downwards. Between "One" and "Two" along the bar.
+  {
+    const flecs::entity bar = barOf(tabs);
+    const std::vector<flecs::entity> two = tabsOf(bar);
+    ASSERT_EQ(two.size(), 2U);
+    const glm::vec2 one = inWorld(two[0], two[0].get<engine::LayoutRect>().size * 0.5F);
+    const glm::vec2 second = inWorld(two[1], two[1].get<engine::LayoutRect>().size * 0.5F);
+    EXPECT_NEAR(one.x, second.x, 0.5F);  // the same screen column
+    dragBack((one + second) * 0.5F);
+  }
+  EXPECT_EQ(moves, 1);
+  EXPECT_EQ(tabs.get<engine::Tabs>().labels, (std::vector<std::string>{"One", "Three", "Two"}));
+
+  // Turned an eighth: the corner of the bar's upright bounding box is not on the bar.
+  engine::detachTab(tabs, 1, {600, 400});
+  holder.ensure<engine::Transform2D>().rotation = glm::quarter_pi<float>();
+  frame();
+  frame();
+  {
+    const flecs::entity bar = barOf(tabs);
+    const glm::vec2 size = bar.get<engine::LayoutRect>().size;
+    const glm::mat3& matrix = bar.get<engine::WorldTransform2D>().matrix;
+    const engine::ClipRect bounds = engine::transformedBounds(matrix, glm::vec2{0.0F}, size);
+    const glm::vec2 corner = bounds.min + glm::vec2{3.0F};
+    const glm::vec2 local{glm::inverse(matrix) * glm::vec3{corner, 1.0F}};
+    EXPECT_TRUE(local.x < 0.0F || local.y < 0.0F || local.x > size.x || local.y > size.y);
+    dragBack(corner);
+  }
+  EXPECT_EQ(moves, 1);  // nothing dropped there
+  EXPECT_EQ(tabs.get<engine::Tabs>().labels, (std::vector<std::string>{"One", "Two"}));
 }
 
 TEST(NativeWindowWithoutSystemTest, BecomesAWindowInsideTheMainOne) {

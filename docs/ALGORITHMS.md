@@ -278,8 +278,11 @@ in the same commit (see `CLAUDE.md`).
   outside the bar's rect (40 px). The request is sent through `afterEvents`, after a
   reorder in the same release has renumbered the tabs: the release point goes to screen
   coordinates through the source window's `WindowViewport` (origin and scale from
-  `IWindow::toScreen`), then into each other detachable bar's window (same group) to hit
-  its rect; the insertion index counts the tabs whose middle lies before the point.
+  `IWindow::toScreen`), then into each other detachable bar's window (same group) and
+  through the inverse of the bar's world transform into the bar's own coordinates (as
+  drags do), so a turned or scaled bar is hit where it is drawn; the insertion index counts
+  the tabs whose middle (mapped into the bar the same way) lies before the point along the
+  bar. Tearing off still measures the distance outside the bar's upright bounds.
   Requests travel along `TabsOrigin` links to the original `Tabs`. `detachTab` builds the
   new window's `Tabs` whole (inside a handler, flecs defers operations, so a later
   `has<Tabs>()` on the new entity would be false) and returns entities bound to the real

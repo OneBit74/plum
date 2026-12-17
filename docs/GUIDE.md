@@ -1867,7 +1867,8 @@ tab closes; a focused tab's focus moves to the newly selected tab. It emits noth
 screenPosition)` (a native window near the pointer holding a one-tab, detachable `Tabs`
 with the page, which keeps its state; it returns the window) and `moveTab(from, index, to,
 at)` (label and page into another `Tabs`, selected there). A window made by `detachTab`
-closes when its last tab is moved away or closed. Its own close button (or the × of its
+closes when its last tab is moved away or closed. A drop is matched in the target bar's
+own coordinates, so a turned or scaled bar takes tabs where it is drawn. Its own close button (or the × of its
 in-page stand-in) asks to close each of its tabs, last first, with `TabCloseRequested`:
 a handler that calls `closeTab` closes them and so the window; one that ignores the
 requests keeps it open. The torn-off `Tabs` remembers where it came from

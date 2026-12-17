@@ -119,7 +119,9 @@ bool tornOff(flecs::entity bar, glm::vec2 point) {
 }
 
 // The detachable bar of the same group under a screen point (in any window), other than
-// `from`, and where among its tabs the point is.
+// `from`, and where among its tabs the point is. The point is taken into each bar's own
+// coordinates (the inverse of its world transform, as drags do), so a turned or scaled bar
+// is hit where it is drawn and the insertion point counts along its own axis.
 std::pair<flecs::entity, int> barAt(flecs::entity from, glm::vec2 screen) {
   const Tabs& source = from.get<Tabs>();
   std::pair<flecs::entity, int> found{flecs::entity{}, 0};
@@ -128,24 +130,30 @@ std::pair<flecs::entity, int> barAt(flecs::entity from, glm::vec2 screen) {
       return;
     }
     const flecs::entity bar = barOf(other);
-    const std::optional<ClipRect> rect = alive(bar) ? rectInWindow(bar) : std::nullopt;
-    if (!rect) {
+    if (!alive(bar)) {
       return;
     }
-    const flecs::entity window = windowRootOf(other);
-    const glm::vec2 point = fromScreen(window, screen);
-    if (distanceOutside(*rect, point) > 0.0F) {
+    const WorldTransform2D* world = bar.try_get<WorldTransform2D>();
+    const LayoutRect* rect = bar.try_get<LayoutRect>();
+    if (world == nullptr || rect == nullptr) {
       return;
     }
-    // Before the first tab whose middle lies past the point.
+    const glm::mat3 toBar = glm::inverse(world->matrix);
+    const glm::vec2 point{toBar * glm::vec3{fromScreen(windowRootOf(other), screen), 1.0F}};
+    if (point.x < 0.0F || point.y < 0.0F || point.x > rect->size.x || point.y > rect->size.y) {
+      return;
+    }
+    // Before the first tab whose middle lies past the point, along the bar.
     int at = 0;
     for (const flecs::entity tab : tabsIn(bar)) {
-      const std::optional<ClipRect> r = rectInWindow(tab);
-      if (r) {
-        const glm::vec2 middle = (r->min + r->max) * 0.5F;
-        if ((t.vertical ? point.y > middle.y : point.x > middle.x)) {
-          ++at;
-        }
+      const WorldTransform2D* tabWorld = tab.try_get<WorldTransform2D>();
+      const LayoutRect* tabRect = tab.try_get<LayoutRect>();
+      if (tabWorld == nullptr || tabRect == nullptr) {
+        continue;
+      }
+      const glm::vec2 middle{toBar * tabWorld->matrix * glm::vec3{tabRect->size * 0.5F, 1.0F}};
+      if ((t.vertical ? point.y > middle.y : point.x > middle.x)) {
+        ++at;
       }
     }
     found = {other, at};
