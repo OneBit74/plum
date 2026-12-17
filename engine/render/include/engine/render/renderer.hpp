@@ -22,7 +22,8 @@ struct Screenshot {
   std::vector<std::uint8_t> rgba;
 };
 
-/// Counters from the last finished frame.
+/// Counters from the last finished frame (all its windows together; redrawnFraction: the
+/// main window's).
 struct RenderStats {
   std::uint32_t drawCalls{};   // GPU draw submissions (one per batch)
   std::uint32_t quads{};       // boxes, glyphs and images drawn
@@ -40,6 +41,11 @@ struct RenderStats {
   /// Frames skipped that way so far.
   std::uint64_t keptFrames{};
 };
+
+/// A window the renderer draws into: the main window (kMainSurface, the window the
+/// renderer was made for) or one added with IRenderer::addSurface().
+using SurfaceId = std::uint32_t;
+inline constexpr SurfaceId kMainSurface = 0;
 
 class IRenderer {
  public:
@@ -64,7 +70,22 @@ class IRenderer {
   /// `size` is the framebuffer in physical pixels; `contentScale` is physical pixels per
   /// logical pixel. Everything drawn (positions, sizes, text sizes, clips) is in logical
   /// pixels; the renderer maps them to the framebuffer. Values <= 0 mean 1.
+  /// Starts a frame and its drawing into the main window (beginSurface(kMainSurface, ...)).
   virtual void beginFrame(FramebufferSize size, float contentScale) = 0;
+
+  /// Another window to draw into (several windows: IWindowSystem). Fonts, images and
+  /// shaders are shared by all windows. Each surface keeps its own partial redraws: a
+  /// window whose draws did not change is not drawn into at all.
+  virtual SurfaceId addSurface(IWindow& window) = 0;
+  /// Removes a surface (before its window is destroyed). The main surface stays.
+  virtual void removeSurface(SurfaceId surface) = 0;
+  /// Within a frame (after beginFrame()): draws, addClip(), contentScale() and
+  /// viewportSize() now refer to `surface`, whose framebuffer is `size` physical pixels at
+  /// `contentScale`. A surface not begun in a frame keeps what it showed. endFrame() draws
+  /// every surface begun and presents them in one GPU frame.
+  virtual void beginSurface(SurfaceId surface, FramebufferSize size, float contentScale) = 0;
+  /// The surface draws go to (kMainSurface after beginFrame()).
+  [[nodiscard]] virtual SurfaceId currentSurface() const = 0;
   /// The content scale of the current frame (see beginFrame); 1 before the first frame.
   [[nodiscard]] virtual float contentScale() const = 0;
   /// The current frame's drawable area in logical pixels (framebuffer / content scale);
@@ -82,10 +103,11 @@ class IRenderer {
 
   [[nodiscard]] virtual RenderStats stats() const = 0;
 
-  /// Captures the frame that ends with the next endFrame(); `done` runs with its pixels during
-  /// a later endFrame(), when the GPU has delivered them (for documentation images, tests).
-  /// A device loss drops the request.
-  virtual void requestScreenshot(std::function<void(const Screenshot&)> done) = 0;
+  /// Captures `surface`'s window in the frame that ends with the next endFrame() (which then
+  /// draws that window even if nothing changed in it); `done` runs with its pixels during a
+  /// later endFrame(), when the GPU has delivered them (for documentation images, tests).
+  /// A device loss, or a surface not begun in that frame, drops the request.
+  virtual void requestScreenshot(std::function<void(const Screenshot&)> done, SurfaceId surface = kMainSurface) = 0;
 
   /// Partial redraws (on by default; ENGINE_PARTIAL_REDRAW=0 turns them off at start):
   /// the frame is kept in an offscreen buffer, and only the area where this frame's draws

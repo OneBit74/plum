@@ -23,7 +23,7 @@ namespace {
 
 using namespace engine;
 
-fruit::Component<IRenderer, IWindow> getComponent() {
+fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent() {
   return fruit::createComponent()
       .registerProvider([] { return WindowConfig{.title = "partial redraw test", .width = 480, .height = 320, .visible = false}; })
       .install(getWindowComponent)
@@ -75,9 +75,9 @@ Screenshot capture(IWindow& window, IRenderer& renderer, const Scene& scene, int
 }
 
 TEST(PartialRedrawTest, ChangedFramesLookLikeFullRedraws) {
-  std::unique_ptr<fruit::Injector<IRenderer, IWindow>> injector;
+  std::unique_ptr<fruit::Injector<IRenderer, IWindow, IWindowSystem>> injector;
   try {
-    injector = std::make_unique<fruit::Injector<IRenderer, IWindow>>(getComponent);
+    injector = std::make_unique<fruit::Injector<IRenderer, IWindow, IWindowSystem>>(getComponent);
   } catch (const std::exception& error) {
     GTEST_SKIP() << "no GPU or display: " << error.what();
   }
@@ -137,6 +137,108 @@ TEST(PartialRedrawTest, ChangedFramesLookLikeFullRedraws) {
   std::printf("[ gpu      ] partial redraw: %zu of %zu channel values differ, max error %d\n", differing,
               full.rgba.size(), maxError);
   EXPECT_EQ(maxError, 0);
+}
+
+// Two windows in one renderer: each shows only its own draws and clips (each has its own
+// draw list and clip table), a window whose draws did not change is not drawn into while
+// the other one is, and a removed window's surface goes without disturbing the other.
+TEST(SurfacesTest, TwoWindowsShowTheirOwnDrawsAndClips) {
+  std::unique_ptr<fruit::Injector<IRenderer, IWindow, IWindowSystem>> injector;
+  try {
+    injector = std::make_unique<fruit::Injector<IRenderer, IWindow, IWindowSystem>>(getComponent);
+  } catch (const std::exception& error) {
+    GTEST_SKIP() << "no GPU or display: " << error.what();
+  }
+  IWindow& main = *injector->get<IWindow*>();
+  IRenderer& renderer = *injector->get<IRenderer*>();
+  IWindowSystem& system = *injector->get<IWindowSystem*>();
+  std::unique_ptr<IWindow> tool = system.createWindow({.title = "tool", .width = 200, .height = 160, .visible = false});
+  ASSERT_NE(tool, nullptr);
+  const SurfaceId second = renderer.addSurface(*tool);
+  EXPECT_NE(second, kMainSurface);
+  renderer.setPartialRedraw(true);
+
+  // Main: a red box clipped to its left half. Tool: a blue box clipped to its top half.
+  const auto frame = [&](float blueAlpha) {
+    system.pollEvents();
+    renderer.beginFrame(main.framebufferSize(), main.contentScale());
+    EXPECT_EQ(renderer.currentSurface(), kMainSurface);
+    const ClipId left = renderer.addClip({.rect = {{0, 0}, {100, 320}}});
+    renderer.drawBox({.center = {100, 100}, .size = {200, 200}, .color = {1, 0, 0, 1}, .clipId = left});
+    renderer.beginSurface(second, tool->framebufferSize(), tool->contentScale());
+    EXPECT_EQ(renderer.viewportSize(), glm::vec2(200, 160));
+    const ClipId top = renderer.addClip({.rect = {{0, 0}, {200, 50}}});
+    renderer.drawBox({.center = {100, 80}, .size = {160, 160}, .color = {0, 0, 1, blueAlpha}, .clipId = top});
+  };
+  const auto pixel = [](const Screenshot& shot, glm::vec2 at, float scale) {
+    const std::size_t x = static_cast<std::size_t>(at.x * scale);
+    const std::size_t y = static_cast<std::size_t>(at.y * scale);
+    const std::uint8_t* p = &shot.rgba[((y * shot.width) + x) * 4];
+    return glm::ivec3{p[0], p[1], p[2]};
+  };
+  const auto captureBoth = [&](float blueAlpha) {
+    std::optional<Screenshot> mainShot;
+    std::optional<Screenshot> toolShot;
+    for (int i = 0; i < 30 && (!mainShot || !toolShot); ++i) {
+      frame(blueAlpha);
+      if (i == 0) {
+        renderer.requestScreenshot([&](const Screenshot& s) { mainShot = s; }, kMainSurface);
+        renderer.requestScreenshot([&](const Screenshot& s) { toolShot = s; }, second);
+      }
+      renderer.endFrame();
+    }
+    if (!mainShot || !toolShot) {
+      throw std::runtime_error("no screenshot arrived");
+    }
+    return std::pair{*mainShot, *toolShot};
+  };
+
+  for (int i = 0; i < 3; ++i) {
+    frame(1.0F);
+    renderer.endFrame();
+  }
+  const auto [mainShot, toolShot] = captureBoth(1.0F);
+  const float mainScale = main.contentScale();
+  const float toolScale = tool->contentScale();
+  EXPECT_EQ(toolShot.width, static_cast<std::uint32_t>(200 * toolScale));
+  EXPECT_EQ(pixel(mainShot, {50, 100}, mainScale), glm::ivec3(255, 0, 0));    // inside its clip
+  EXPECT_NE(pixel(mainShot, {150, 100}, mainScale), glm::ivec3(255, 0, 0));   // cut by its clip
+  EXPECT_EQ(pixel(toolShot, {100, 25}, toolScale), glm::ivec3(0, 0, 255));    // inside its clip
+  EXPECT_NE(pixel(toolShot, {100, 120}, toolScale), glm::ivec3(0, 0, 255));   // cut by its clip
+  EXPECT_NE(pixel(toolShot, {10, 25}, toolScale), glm::ivec3(255, 0, 0));     // nothing of the main window
+
+  // Nothing changes: no window is drawn into, no GPU frame.
+  int kept = 0;
+  for (int i = 0; i < 6; ++i) {
+    frame(1.0F);
+    renderer.endFrame();
+    kept += renderer.stats().presented ? 0 : 1;
+  }
+  EXPECT_GE(kept, 4);
+  // Only the tool window changes: only its box is drawn (one call; the main window's red
+  // box is not submitted).
+  frame(0.5F);
+  renderer.endFrame();
+  EXPECT_TRUE(renderer.stats().presented);
+  EXPECT_EQ(renderer.stats().drawCalls, 1U);
+
+  const auto [mainAfter, toolAfter] = captureBoth(0.5F);
+  EXPECT_EQ(pixel(mainAfter, {50, 100}, mainScale), glm::ivec3(255, 0, 0));
+  const glm::ivec3 blended = pixel(toolAfter, {100, 25}, toolScale);
+  EXPECT_NEAR(blended.z, 127 + (0x2e / 2), 2);  // half blue over the clear color (0x1e1e2e)
+
+  // The tool window goes; the main window keeps drawing.
+  renderer.removeSurface(second);
+  tool.reset();
+  for (int i = 0; i < 3; ++i) {
+    system.pollEvents();
+    renderer.beginFrame(main.framebufferSize(), main.contentScale());
+    renderer.drawBox({.center = {60, 60}, .size = {40, 40}, .color = {0, 1, 0, 1}});
+    renderer.endFrame();
+    if (i == 0) {
+      EXPECT_EQ(renderer.stats().drawCalls, 1U);  // the new box (the rest is unchanged)
+    }
+  }
 }
 
 }  // namespace

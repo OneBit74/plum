@@ -2421,6 +2421,14 @@ It is presented anyway when the window may have lost its content (`IWindow::take
 the window system asked for a redraw, the window was restored or resized), a screenshot is
 pending, or texture uploads or releases wait for a GPU frame.
 
+
+**Several windows.** `addSurface(window)` (a window from `IWindowSystem::createWindow`)
+returns a `SurfaceId`; within a frame, `beginSurface(id, size, scale)` sends the following
+draws (and `addClip`, `viewportSize`, `contentScale`) to that window until the next
+`beginSurface`; `beginFrame` starts with the main window (`kMainSurface`). `endFrame`
+draws every window begun in the frame in one GPU frame; a window whose draws did not
+change is not drawn into. `removeSurface(id)` before destroying the window.
+`requestScreenshot(done, id)` captures one window.
 ## Assets: images and fonts
 
 - **Images:** `IImageCache::load(path)` loads PNG/JPEG/TGA/BMP once per path and returns an

@@ -2,6 +2,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -34,7 +35,9 @@ namespace {
 // like bgfx's default (report, then abort unless it is a debug check).
 class Callbacks final : public bgfx::CallbackI {
  public:
-  std::vector<std::function<void(const Screenshot&)>> waiting;  // requested, frame not done yet
+  // Requested, frame not done yet; by the name given to bgfx (several windows' screenshots
+  // arrive in bgfx's window order, not in the order they were requested).
+  std::map<std::string, std::function<void(const Screenshot&)>> waiting;
 
   void fatal(const char* filePath, std::uint16_t line, bgfx::Fatal::Enum code, const char* message) override {
     std::fprintf(stderr, "bgfx fatal %d at %s:%u: %s\n", static_cast<int>(code), filePath, line, message);
@@ -45,9 +48,10 @@ class Callbacks final : public bgfx::CallbackI {
   void traceVargs(const char* /*filePath*/, std::uint16_t /*line*/, const char* /*format*/,
                   std::va_list /*args*/) override {}
 
-  void screenShot(const char* /*filePath*/, std::uint32_t width, std::uint32_t height, std::uint32_t pitch,
+  void screenShot(const char* filePath, std::uint32_t width, std::uint32_t height, std::uint32_t pitch,
                   bgfx::TextureFormat::Enum format, const void* data, std::uint32_t /*size*/, bool yflip) override {
-    if (waiting.empty()) {
+    const auto found = waiting.find(filePath != nullptr ? filePath : "");
+    if (found == waiting.end()) {
       return;
     }
     Screenshot shot{.width = width, .height = height, .rgba = std::vector<std::uint8_t>(std::size_t{width} * height * 4)};
@@ -63,17 +67,16 @@ class Callbacks final : public bgfx::CallbackI {
         out[(x * 4) + 3] = 255;  // the window is opaque
       }
     }
-    const auto done = std::move(waiting.front());
-    waiting.erase(waiting.begin());
+    const auto done = std::move(found->second);
+    waiting.erase(found);
     done(shot);
   }
 };
 
-// View 0 only clears; layer N draws into view kFirstLayerView + N.
-constexpr bgfx::ViewId kClearView = 0;
-constexpr bgfx::ViewId kFirstLayerView = 1;
-// Partial redraws: the offscreen frame is copied to the window in the last view.
-constexpr bgfx::ViewId kPresentView = 255;
+// Views are handed out per frame, in order, for each window drawn: one that clears, one per
+// layer used, and (partial redraws) one that copies the canvas to the window. bgfx runs
+// views in id order, so each window's views run in that order, and a frame can use up to
+// bgfx's view limit (256) over all windows.
 constexpr std::uint32_t kResetFlags = BGFX_RESET_VSYNC;
 constexpr std::uint32_t kClearColor = 0x1e1e2eff;  // RGBA
 
@@ -123,13 +126,36 @@ struct ImageSlot {
   std::optional<ImageAtlas::Placement> placement;  // set for atlased images
 };
 
+// A window the renderer draws into, with everything that is per window.
+struct Surface {
+  IWindow* window{nullptr};
+  bgfx::FrameBufferHandle swapChain = BGFX_INVALID_HANDLE;  // invalid: the main window (bgfx's own)
+  FramebufferSize size{};
+  float contentScale{1.0F};  // physical pixels per logical pixel
+  DrawList drawList;
+  ClipTable clips;
+  bool begun{false};  // drawn into in this frame
+  bool draws{false};  // this frame reaches the window
+  // Partial redraws.
+  bgfx::FrameBufferHandle canvas = BGFX_INVALID_HANDLE;
+  FramebufferSize canvasSize{};
+  std::vector<QuadFootprint> previous;  // the last frame's quads (empty: draw all next)
+  bgfx::FrameBufferHandle target = BGFX_INVALID_HANDLE;
+  std::vector<ClipRect> redraw;  // this frame's redrawn areas (logical pixels, disjoint)
+  bool toCanvas{false};          // this frame draws into the canvas
+  bool outlinesShown{false};     // the window shows damage outlines (ENGINE_DEBUG_DAMAGE)
+  float redrawnFraction{1.0F};
+};
+
 class BgfxRenderer final : public IRenderer {
  public:
-  INJECT(BgfxRenderer(IWindow* window)) : window_(window) {
+  INJECT(BgfxRenderer(IWindow* window)) {
     // Calling renderFrame() before init() keeps bgfx single-threaded (no render thread).
     bgfx::renderFrame();
 
-    size_ = clamp(window->framebufferSize());
+    Surface& main = surfaces_.emplace_back();
+    main.window = window;
+    main.size = clamp(window->framebufferSize());
     const NativeWindowHandle handle = window->nativeHandle();
 
     bgfx::Init init;
@@ -138,15 +164,14 @@ class BgfxRenderer final : public IRenderer {
     init.reset = kResetFlags;
     init.swapChain.nwh = handle.window;
     init.swapChain.ndt = handle.display;
-    init.swapChain.width = static_cast<std::uint32_t>(size_.width);
-    init.swapChain.height = static_cast<std::uint32_t>(size_.height);
+    init.swapChain.width = static_cast<std::uint32_t>(main.size.width);
+    init.swapChain.height = static_cast<std::uint32_t>(main.size.height);
 
     if (!bgfx::init(init)) {
       throw std::runtime_error("bgfx::init failed");
     }
     std::fprintf(stderr, "renderer: bgfx backend %s\n",
                  bgfx::getRendererName(bgfx::getRendererType()));
-    bgfx::setViewClear(kClearView, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, kClearColor, 1.0F, 0);
 
     try {
       pipelines_.emplace();
@@ -169,8 +194,8 @@ class BgfxRenderer final : public IRenderer {
   BgfxRenderer& operator=(const BgfxRenderer&) = delete;
 
   ~BgfxRenderer() override {
-    if (bgfx::isValid(canvas_)) {
-      bgfx::destroy(canvas_);
+    for (Surface& surface : surfaces_) {
+      release(surface);
     }
     for (const Font& font : fonts_) {
       if (font.font != nullptr) {
@@ -260,28 +285,82 @@ class BgfxRenderer final : public IRenderer {
 
   void beginFrame(FramebufferSize size, float contentScale) override {
     ENGINE_ZONE_SCOPED_N("Renderer::beginFrame");
-    contentScale_ = contentScale > 0.0F ? contentScale : 1.0F;
+    ++frameNumber_;
+    beginSurface(kMainSurface, size, contentScale);
+  }
+
+  SurfaceId addSurface(IWindow& window) override {
+    if ((bgfx::getCaps()->supported & BGFX_CAPS_SWAP_CHAIN) == 0) {
+      throw std::runtime_error("addSurface: this backend draws into one window only");
+    }
+    Surface surface;
+    surface.window = &window;
+    surface.size = clamp(window.framebufferSize());
+    surface.swapChain = bgfx::createFrameBuffer(swapChainOf(window, surface.size));
+    if (!bgfx::isValid(surface.swapChain)) {
+      throw std::runtime_error("addSurface: no swap chain for the window");
+    }
+    // Reuse a removed surface's id, else a new one.
+    for (std::size_t i = 1; i < surfaces_.size(); ++i) {
+      if (surfaces_[i].window == nullptr) {
+        surfaces_[i] = std::move(surface);
+        return static_cast<SurfaceId>(i);
+      }
+    }
+    surfaces_.push_back(std::move(surface));
+    return static_cast<SurfaceId>(surfaces_.size() - 1);
+  }
+
+  void removeSurface(SurfaceId id) override {
+    if (id == kMainSurface || id >= surfaces_.size() || surfaces_[id].window == nullptr) {
+      return;
+    }
+    release(surfaces_[id]);
+    surfaces_[id] = Surface{};
+    if (current_ == id) {
+      current_ = kMainSurface;
+    }
+  }
+
+  void beginSurface(SurfaceId id, FramebufferSize size, float contentScale) override {
+    if (id >= surfaces_.size() || surfaces_[id].window == nullptr) {
+      warnOnce("beginSurface: unknown surface, drawing into the main window");
+      id = kMainSurface;
+    }
+    current_ = id;
+    Surface& surface = surfaces_[id];
+    surface.contentScale = contentScale > 0.0F ? contentScale : 1.0F;
     size = clamp(size);
-    if (size != size_) {
-      // Fields left at their defaults keep their current value, so this only resizes.
-      bgfx::SwapChain swapChain;
-      swapChain.width = static_cast<std::uint32_t>(size.width);
-      swapChain.height = static_cast<std::uint32_t>(size.height);
-      bgfx::reset(kResetFlags, &swapChain);
-      size_ = size;
+    if (size != surface.size) {
+      if (id == kMainSurface) {
+        // Fields left at their defaults keep their current value, so this only resizes.
+        bgfx::SwapChain swapChain;
+        swapChain.width = static_cast<std::uint32_t>(size.width);
+        swapChain.height = static_cast<std::uint32_t>(size.height);
+        bgfx::reset(kResetFlags, &swapChain);
+      } else {
+        bgfx::updateSwapChain(surface.swapChain, swapChainOf(*surface.window, size));
+      }
+      surface.size = size;
       ENGINE_MESSAGE_L("renderer: resized");
     }
-    drawList_.clear();
-    ++frameNumber_;
+    if (!surface.begun) {
+      surface.drawList.clear();
+      surface.begun = true;
+    }
   }
+
+  [[nodiscard]] SurfaceId currentSurface() const override { return current_; }
 
   void setPartialRedraw(bool enabled) override {
     partial_ = enabled;
-    previous_.clear();  // the next frame is drawn whole
+    for (Surface& surface : surfaces_) {
+      surface.previous.clear();  // the next frame is drawn whole
+    }
   }
 
-  void drawBox(const Box& box) override { drawList_.addBox(box); }
-  ClipId addClip(const Clip& clip) override { return drawList_.addClip(clip); }
+  void drawBox(const Box& box) override { list().addBox(box); }
+  ClipId addClip(const Clip& clip) override { return list().addClip(clip); }
 
   void drawText(const Text& text) override {
     ENGINE_ZONE_SCOPED_N("Renderer::drawText");
@@ -293,10 +372,10 @@ class BgfxRenderer final : public IRenderer {
     // Shapes the text and builds missing glyphs (re-uploaded in endFrame() if any).
     const std::vector<GlyphQuad> glyphs = layoutText(font, text.utf8, text.position,
                                                      text.size,
-                                                     minScale(text.transform) * contentScale_,
+                                                     minScale(text.transform) * current().contentScale,
                                                      text.features);
     if (font.fallbacks().empty()) {
-      drawList_.addGlyphs(glyphs, text.color, text.layer, text.z,
+      list().addGlyphs(glyphs, text.color, text.layer, text.z,
                           static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform,
                           text.clip, text.stack, text.clipId);
       return;
@@ -318,7 +397,7 @@ class BgfxRenderer final : public IRenderer {
         warnOnce("fallback font not added to the renderer; its glyphs are skipped");
         continue;
       }
-      drawList_.addGlyphs(group, text.color, text.layer, text.z,
+      list().addGlyphs(group, text.color, text.layer, text.z,
                           static_cast<MaterialId>(kFirstFontMaterial + *id), text.transform, text.clip,
                           text.stack, text.clipId);
     }
@@ -347,24 +426,40 @@ class BgfxRenderer final : public IRenderer {
     Image placed = image;
     placed.uv = {origin + (glm::vec2{image.uv.x, image.uv.y} * extent),
                  origin + (glm::vec2{image.uv.z, image.uv.w} * extent)};
-    drawList_.addImage(placed, static_cast<MaterialId>(kFirstImageMaterial + slot.texture));
+    list().addImage(placed, static_cast<MaterialId>(kFirstImageMaterial + slot.texture));
   }
 
   void endFrame() override {
     ENGINE_ZONE_SCOPED_N("Renderer::endFrame");
     const std::uint32_t fontUploads = uploadChangedFonts();
-    {
-      ENGINE_ZONE_SCOPED_N("DrawList::build");
-      drawList_.build();
-      ENGINE_ZONE_VALUE(drawList_.footprints().size());  // quads
-    }
     stats_.fontUploadBytes = fontUploads;
-    planFrame();
-    // The window still shows the last presented frame. When it would show the same again
-    // and nothing waits for a GPU frame, the frame is skipped: no copy, no bgfx::frame().
-    const bool contentLost = window_->takeContentLost();
-    if (redraw_.empty() && !contentLost && !gpuWorkQueued_ && !outlinesShown_ &&
-        screenshotRequests_.empty() && callbacks_.waiting.empty()) {
+    stats_.drawCalls = 0;
+    stats_.quads = 0;
+    const bool capturing = !screenshotRequests_.empty() || !callbacks_.waiting.empty();
+    bool anyDraws = false;
+    for (std::size_t id = 0; id < surfaces_.size(); ++id) {
+      Surface& surface = surfaces_[id];
+      if (surface.window == nullptr || !surface.begun) {
+        continue;
+      }
+      {
+        ENGINE_ZONE_SCOPED_N("DrawList::build");
+        surface.drawList.build();
+        ENGINE_ZONE_VALUE(surface.drawList.footprints().size());  // quads
+      }
+      planFrame(surface);
+      // The window still shows the last presented frame. When it would show the same again
+      // it is not drawn into (it keeps its content); when no window is drawn and nothing
+      // waits for a GPU frame, the frame is skipped: no copy, no bgfx::frame().
+      const bool contentLost = surface.window->takeContentLost();
+      const bool captured = std::ranges::any_of(screenshotRequests_, [id](const auto& r) { return r.first == id; });
+      surface.draws = !surface.redraw.empty() || contentLost || surface.outlinesShown || captured ||
+                      (id == kMainSurface && (capturing || gpuWorkQueued_));
+      anyDraws = anyDraws || surface.draws;
+    }
+    stats_.redrawnFraction = surfaces_[kMainSurface].redrawnFraction;
+    if (!anyDraws && !gpuWorkQueued_ && !capturing) {
+      finishSurfaces();
       stats_.presented = false;
       stats_.gpuMilliseconds = 0.0F;
       ++stats_.keptFrames;
@@ -373,17 +468,30 @@ class BgfxRenderer final : public IRenderer {
     }
     gpuWorkQueued_ = false;
     stats_.presented = true;
-    pipelines_->updateClips(drawList_.clipTexels());
-    submitFrame();
+    stats_.imagePages = static_cast<std::uint32_t>(atlas_->pageCount());
+    nextView_ = 0;
+    for (Surface& surface : surfaces_) {
+      if (surface.window != nullptr && surface.begun && surface.draws) {
+        pipelines_->updateClips(surface.clips, surface.drawList.clipTexels());
+        pipelines_->useClips(&surface.clips);
+        submitFrame(surface);
+      }
+    }
+    pipelines_->useClips(nullptr);
     if (const bgfx::Stats* gpu = bgfx::getStats(); gpu != nullptr && gpu->gpuTimerFreq > 0) {
       stats_.gpuMilliseconds = static_cast<float>(gpu->gpuTimeEnd - gpu->gpuTimeBegin) * 1000.0F /
                                static_cast<float>(gpu->gpuTimerFreq);
     }
-    for (auto& request : screenshotRequests_) {
-      bgfx::requestScreenShot(BGFX_INVALID_HANDLE, "screenshot");  // the back buffer of this frame
-      callbacks_.waiting.push_back(std::move(request));
+    for (auto& [id, done] : screenshotRequests_) {
+      if (id >= surfaces_.size() || surfaces_[id].window == nullptr || !surfaces_[id].draws) {
+        continue;  // the surface is gone or was not drawn in this frame
+      }
+      const std::string name = "screenshot " + std::to_string(++screenshotCount_);
+      bgfx::requestScreenShot(surfaces_[id].swapChain, name.c_str());  // the window's back buffer
+      callbacks_.waiting.emplace(name, std::move(done));
     }
     screenshotRequests_.clear();
+    finishSurfaces();
     {
       // Single-threaded bgfx renders here; it includes waiting for vsync.
       ENGINE_ZONE_SCOPED_N("bgfx::frame");
@@ -402,13 +510,11 @@ class BgfxRenderer final : public IRenderer {
   }
 
   [[nodiscard]] RenderStats stats() const override { return stats_; }
-  [[nodiscard]] float contentScale() const override { return contentScale_; }
-  [[nodiscard]] glm::vec2 viewportSize() const override {
-    return glm::vec2{static_cast<float>(size_.width), static_cast<float>(size_.height)} / contentScale_;
-  }
+  [[nodiscard]] float contentScale() const override { return current().contentScale; }
+  [[nodiscard]] glm::vec2 viewportSize() const override { return viewportOf(current()); }
 
-  void requestScreenshot(std::function<void(const Screenshot&)> done) override {
-    screenshotRequests_.push_back(std::move(done));
+  void requestScreenshot(std::function<void(const Screenshot&)> done, SurfaceId surface) override {
+    screenshotRequests_.emplace_back(surface, std::move(done));
   }
 
   void debugDrawAtlasPage(std::uint32_t page, glm::vec2 topLeft, float size,
@@ -419,13 +525,56 @@ class BgfxRenderer final : public IRenderer {
     // The page changes under the same quad: a new id each frame, so partial redraws see it.
     const Image whole{.image = static_cast<ImageId>(frameNumber_), .center = topLeft + glm::vec2{size * 0.5F},
                       .size = glm::vec2{size}, .layer = layer, .z = 1.0F};
-    drawList_.addImage(whole, static_cast<MaterialId>(kFirstImageMaterial + atlasTextures_[page]));
+    list().addImage(whole, static_cast<MaterialId>(kFirstImageMaterial + atlasTextures_[page]));
   }
 
  private:
+  [[nodiscard]] Surface& current() { return surfaces_[current_]; }
+  [[nodiscard]] const Surface& current() const { return surfaces_[current_]; }
+  [[nodiscard]] DrawList& list() { return current().drawList; }
+  [[nodiscard]] static glm::vec2 viewportOf(const Surface& surface) {
+    return glm::vec2{static_cast<float>(surface.size.width), static_cast<float>(surface.size.height)} /
+           surface.contentScale;
+  }
+  static bgfx::SwapChain swapChainOf(const IWindow& window, FramebufferSize size) {
+    const NativeWindowHandle handle = window.nativeHandle();
+    bgfx::SwapChain swapChain;
+    swapChain.nwh = handle.window;
+    swapChain.ndt = handle.display;
+    swapChain.width = static_cast<std::uint32_t>(size.width);
+    swapChain.height = static_cast<std::uint32_t>(size.height);
+    return swapChain;
+  }
+  static void release(Surface& surface) {
+    if (bgfx::isValid(surface.canvas)) {
+      bgfx::destroy(surface.canvas);
+    }
+    if (bgfx::isValid(surface.swapChain)) {
+      bgfx::destroy(surface.swapChain);
+    }
+    QuadPipelines::destroy(surface.clips);
+  }
+  // The next view of this frame, in order; nullopt past bgfx's limit.
+  std::optional<bgfx::ViewId> takeView() {
+    if (nextView_ >= bgfx::getCaps()->limits.maxViews) {
+      warnOnce("more layers in all windows together than bgfx has views; some are not drawn");
+      return std::nullopt;
+    }
+    return static_cast<bgfx::ViewId>(nextView_++);
+  }
+  // Ends the frame for every surface: the next frame starts again in the main window.
+  void finishSurfaces() {
+    for (Surface& surface : surfaces_) {
+      surface.begun = false;
+      surface.draws = false;
+    }
+    current_ = kMainSurface;
+  }
+
   // Before everything bgfx uses: bgfx::shutdown() (in the destructor) still calls it.
   Callbacks callbacks_;
-  std::vector<std::function<void(const Screenshot&)>> screenshotRequests_;  // for this frame
+  std::vector<std::pair<SurfaceId, std::function<void(const Screenshot&)>>> screenshotRequests_;  // this frame
+  std::uint64_t screenshotCount_{0};
   // Fonts that grew this frame upload their new rows; a font that outgrew its textures
   // gets bigger ones, and the old ones are released after the frame (bgfx may still
   // reference them for queued work).
@@ -476,9 +625,10 @@ class BgfxRenderer final : public IRenderer {
   }
 
   // Sets the scissor for the next submit; false if nothing of the window remains.
-  bool applyScissor(const ClipRect& clip) const {
+  static bool applyScissor(const Surface& surface, const ClipRect& clip) {
     const std::optional<PhysicalScissor> scissor = physicalScissor(
-        clip, contentScale_, {static_cast<float>(size_.width), static_cast<float>(size_.height)});
+        clip, surface.contentScale,
+        {static_cast<float>(surface.size.width), static_cast<float>(surface.size.height)});
     if (!scissor) {
       return false;
     }
@@ -492,16 +642,16 @@ class BgfxRenderer final : public IRenderer {
   }
 
   // Draws are in logical pixels: the projection spans the framebuffer's logical size.
-  void setUpLayerView(bgfx::ViewId view) const {
-    const float width = static_cast<float>(size_.width) / contentScale_;
-    const float height = static_cast<float>(size_.height) / contentScale_;
-    const glm::mat4 projection = glm::ortho(0.0F, width, height, 0.0F, -1.0F, 1.0F);
-    bgfx::setViewRect(view, 0, 0, static_cast<std::uint16_t>(size_.width),
-                      static_cast<std::uint16_t>(size_.height));
+  static void setUpLayerView(const Surface& surface, bgfx::ViewId view) {
+    const glm::vec2 viewport = viewportOf(surface);
+    const glm::mat4 projection = glm::ortho(0.0F, viewport.x, viewport.y, 0.0F, -1.0F, 1.0F);
+    bgfx::setViewRect(view, 0, 0, static_cast<std::uint16_t>(surface.size.width),
+                      static_cast<std::uint16_t>(surface.size.height));
     bgfx::setViewTransform(view, nullptr, glm::value_ptr(projection));
     // Sequential keeps submission order, which blending needs; bgfx would sort otherwise.
     bgfx::setViewMode(view, bgfx::ViewMode::Sequential);
-    bgfx::setViewFrameBuffer(view, target_);  // the window, or the canvas (partial redraws)
+    bgfx::setViewClear(view, BGFX_CLEAR_NONE);  // views change roles between frames
+    bgfx::setViewFrameBuffer(view, surface.target);  // the window, or the canvas (partial redraws)
   }
 
   static bool envIs(const char* name, std::string_view value) {
@@ -510,63 +660,60 @@ class BgfxRenderer final : public IRenderer {
   }
 
   // The offscreen frame for partial redraws, as large as the window.
-  void ensureCanvas() {
-    if (bgfx::isValid(canvas_) && canvasSize_ == size_) {
+  static void ensureCanvas(Surface& surface) {
+    if (bgfx::isValid(surface.canvas) && surface.canvasSize == surface.size) {
       return;
     }
-    if (bgfx::isValid(canvas_)) {
-      bgfx::destroy(canvas_);
+    if (bgfx::isValid(surface.canvas)) {
+      bgfx::destroy(surface.canvas);
     }
-    canvas_ = bgfx::createFrameBuffer(static_cast<std::uint16_t>(size_.width), static_cast<std::uint16_t>(size_.height),
-                                      bgfx::TextureFormat::RGBA8, BGFX_TEXTURE_RT | BGFX_SAMPLER_UVW_CLAMP);
-    canvasSize_ = size_;
-    previous_.clear();  // a new canvas holds nothing yet
+    surface.canvas = bgfx::createFrameBuffer(static_cast<std::uint16_t>(surface.size.width),
+                                             static_cast<std::uint16_t>(surface.size.height), bgfx::TextureFormat::RGBA8,
+                                             BGFX_TEXTURE_RT | BGFX_SAMPLER_UVW_CLAMP);
+    surface.canvasSize = surface.size;
+    surface.previous.clear();  // a new canvas holds nothing yet
     ENGINE_MESSAGE_L("renderer: canvas created");
   }
 
   // Decides what to draw: the whole window, or (partial redraws) only what changed since the
   // last frame (nothing when nothing did).
-  void planFrame() {
+  void planFrame(Surface& surface) const {
     ENGINE_ZONE_SCOPED_N("Renderer::planFrame");
-    const glm::vec2 viewport = viewportSize();
+    const glm::vec2 viewport = viewportOf(surface);
     const ClipRect whole{glm::vec2{0.0F}, viewport};
     std::vector<ClipRect> redraw{whole};  // logical pixels, disjoint; empty: nothing changed
     if (partial_) {
-      ensureCanvas();
-      const std::span<const QuadFootprint> footprints = drawList_.footprints();
-      if (!previous_.empty() && bgfx::isValid(canvas_)) {
-        const Damage damage = computeDamage(previous_, footprints, viewport, 1.0F / contentScale_ + 1.0F);
+      ensureCanvas(surface);
+      const std::span<const QuadFootprint> footprints = surface.drawList.footprints();
+      if (!surface.previous.empty() && bgfx::isValid(surface.canvas)) {
+        const Damage damage = computeDamage(surface.previous, footprints, viewport, 1.0F / surface.contentScale + 1.0F);
         redraw = damage.full ? std::vector<ClipRect>{whole} : damage.rects;
       }
-      previous_.assign(footprints.begin(), footprints.end());
+      surface.previous.assign(footprints.begin(), footprints.end());
       if (footprints.empty()) {
-        previous_.push_back({});  // an empty frame is a frame too: compare against it
+        surface.previous.push_back({});  // an empty frame is a frame too: compare against it
       }
     }
-    toCanvas_ = partial_ && bgfx::isValid(canvas_);
-    target_ = toCanvas_ ? canvas_ : bgfx::FrameBufferHandle BGFX_INVALID_HANDLE;
-    redraw_ = std::move(redraw);
+    surface.toCanvas = partial_ && bgfx::isValid(surface.canvas);
+    surface.target = surface.toCanvas ? surface.canvas : surface.swapChain;
+    surface.redraw = std::move(redraw);
     float area = 0.0F;
-    for (const ClipRect& r : redraw_) {
+    for (const ClipRect& r : surface.redraw) {
       area += (r.max.x - r.min.x) * (r.max.y - r.min.y);
     }
-    stats_.redrawnFraction = area / std::max(viewport.x * viewport.y, 1.0F);
-    stats_.drawCalls = 0;
-    stats_.quads = 0;
+    surface.redrawnFraction = area / std::max(viewport.x * viewport.y, 1.0F);
   }
 
   // Draws the planned frame: into the window, or (partial redraws) into the canvas, which
   // is then copied to the window.
-  void submitFrame() {
+  void submitFrame(Surface& surface) {
     ENGINE_ZONE_SCOPED_N("Renderer::submitFrame");
-    const bool toCanvas = toCanvas_;
-    const glm::vec2 viewport = viewportSize();
-    if (!redraw_.empty()) {
-      submitClear(toCanvas, viewport);
-      submitDrawList();
+    if (!surface.redraw.empty()) {
+      submitClear(surface);
+      submitDrawList(surface);
     }
-    if (toCanvas) {
-      present();
+    if (surface.toCanvas) {
+      present(surface);
     }
   }
 
@@ -583,81 +730,97 @@ class BgfxRenderer final : public IRenderer {
   // Clears what is drawn again: the whole view, or (partial redraws) each redrawn area, with
   // an opaque quad in the clear color cut to it (a view clear covers the whole view on some
   // backends).
-  void submitClear(bool toCanvas, glm::vec2 viewport) {
+  void submitClear(const Surface& surface) {
     ENGINE_ZONE_SCOPED_N("Renderer::submitClear");
-    bgfx::setViewFrameBuffer(kClearView, target_);
-    bgfx::setViewRect(kClearView, 0, 0, static_cast<std::uint16_t>(size_.width),
-                      static_cast<std::uint16_t>(size_.height));
-    if (!toCanvas) {
-      bgfx::setViewClear(kClearView, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, kClearColor, 1.0F, 0);
-      bgfx::touch(kClearView);
+    const std::optional<bgfx::ViewId> view = takeView();
+    if (!view) {
       return;
     }
-    bgfx::setViewClear(kClearView, BGFX_CLEAR_NONE);
+    const glm::vec2 viewport = viewportOf(surface);
+    bgfx::setViewFrameBuffer(*view, surface.target);
+    bgfx::setViewRect(*view, 0, 0, static_cast<std::uint16_t>(surface.size.width),
+                      static_cast<std::uint16_t>(surface.size.height));
+    if (!surface.toCanvas) {
+      bgfx::setViewClear(*view, BGFX_CLEAR_COLOR | BGFX_CLEAR_DEPTH, kClearColor, 1.0F, 0);
+      bgfx::touch(*view);
+      return;
+    }
+    bgfx::setViewClear(*view, BGFX_CLEAR_NONE);
     const glm::mat4 projection = glm::ortho(0.0F, viewport.x, viewport.y, 0.0F, -1.0F, 1.0F);
-    bgfx::setViewTransform(kClearView, nullptr, glm::value_ptr(projection));
-    bgfx::setViewMode(kClearView, bgfx::ViewMode::Sequential);
+    bgfx::setViewTransform(*view, nullptr, glm::value_ptr(projection));
+    bgfx::setViewMode(*view, bgfx::ViewMode::Sequential);
     const glm::vec4 color{static_cast<float>((kClearColor >> 24U) & 0xffU) / 255.0F,
                           static_cast<float>((kClearColor >> 16U) & 0xffU) / 255.0F,
                           static_cast<float>((kClearColor >> 8U) & 0xffU) / 255.0F, 1.0F};
     DrawList clear;
     clear.addBox({.center = viewport * 0.5F, .size = viewport + glm::vec2{8.0F}, .color = color});
     clear.build();
-    for (const ClipRect& area : redraw_) {
-      if (applyScissor(area)) {
-        pipelines_->submitBoxes(kClearView, clear.boxVertices());
+    for (const ClipRect& area : surface.redraw) {
+      if (applyScissor(surface, area)) {
+        pipelines_->submitBoxes(*view, clear.boxVertices());
       }
     }
   }
 
   // Copies the canvas to the window (and outlines the redrawn areas when debugging).
-  void present() {
+  void present(Surface& surface) {
     ENGINE_ZONE_SCOPED_N("Renderer::present");
-    const float width = static_cast<float>(size_.width);
-    const float height = static_cast<float>(size_.height);
+    const std::optional<bgfx::ViewId> view = takeView();
+    if (!view) {
+      return;
+    }
+    const float width = static_cast<float>(surface.size.width);
+    const float height = static_cast<float>(surface.size.height);
     const glm::mat4 projection = glm::ortho(0.0F, width, height, 0.0F, -1.0F, 1.0F);
-    bgfx::setViewFrameBuffer(kPresentView, BGFX_INVALID_HANDLE);
-    bgfx::setViewRect(kPresentView, 0, 0, static_cast<std::uint16_t>(size_.width),
-                      static_cast<std::uint16_t>(size_.height));
-    bgfx::setViewClear(kPresentView, BGFX_CLEAR_NONE);
-    bgfx::setViewTransform(kPresentView, nullptr, glm::value_ptr(projection));
-    bgfx::setViewMode(kPresentView, bgfx::ViewMode::Sequential);
-    pipelines_->submitBlit(kPresentView, bgfx::getTexture(canvas_), width, height);
-    outlinesShown_ = debugDamage_ && !redraw_.empty();
-    if (outlinesShown_) {
+    bgfx::setViewFrameBuffer(*view, surface.swapChain);
+    bgfx::setViewRect(*view, 0, 0, static_cast<std::uint16_t>(surface.size.width),
+                      static_cast<std::uint16_t>(surface.size.height));
+    bgfx::setViewClear(*view, BGFX_CLEAR_NONE);
+    bgfx::setViewTransform(*view, nullptr, glm::value_ptr(projection));
+    bgfx::setViewMode(*view, bgfx::ViewMode::Sequential);
+    pipelines_->submitBlit(*view, bgfx::getTexture(surface.canvas), width, height);
+    surface.outlinesShown = debugDamage_ && !surface.redraw.empty();
+    if (surface.outlinesShown) {
       DrawList outline;
-      for (const ClipRect& area : redraw_) {
-        outline.addBox({.center = (area.min + area.max) * 0.5F * contentScale_,
-                        .size = (area.max - area.min) * contentScale_,
+      for (const ClipRect& area : surface.redraw) {
+        outline.addBox({.center = (area.min + area.max) * 0.5F * surface.contentScale,
+                        .size = (area.max - area.min) * surface.contentScale,
                         .color = {1.0F, 0.2F, 0.2F, 0.08F},
                         .borderWidth = 2.0F,
                         .borderColor = {1.0F, 0.2F, 0.2F, 0.9F}});
       }
       outline.build();
-      pipelines_->submitBoxes(kPresentView, outline.boxVertices());
+      pipelines_->submitBoxes(*view, outline.boxVertices());
     }
   }
 
   // Submits the batches; with partial redraws once per redrawn area they reach, cut to it.
-  void submitDrawList() {
+  void submitDrawList(const Surface& surface) {
     ENGINE_ZONE_SCOPED_N("Renderer::submitDrawList");
-    const std::span<const BoxVertex> boxes = drawList_.boxVertices();
-    const std::span<const GlyphVertex> glyphs = drawList_.glyphVertices();
-    const std::span<const ImageVertex> images = drawList_.imageVertices();
-    stats_.quads = static_cast<std::uint32_t>((boxes.size() + glyphs.size() + images.size()) / 4);
-    stats_.imagePages = static_cast<std::uint32_t>(atlas_->pageCount());
+    const DrawList& drawList = surface.drawList;
+    const std::span<const BoxVertex> boxes = drawList.boxVertices();
+    const std::span<const GlyphVertex> glyphs = drawList.glyphVertices();
+    const std::span<const ImageVertex> images = drawList.imageVertices();
+    stats_.quads += static_cast<std::uint32_t>((boxes.size() + glyphs.size() + images.size()) / 4);
     int lastLayer = -1;
-    for (const DrawBatch& batch : drawList_.batches()) {
-      const auto view = static_cast<bgfx::ViewId>(kFirstLayerView + batch.layer);
+    std::optional<bgfx::ViewId> view;
+    for (const DrawBatch& batch : drawList.batches()) {
       if (batch.layer != lastLayer) {
-        setUpLayerView(view);
+        // Batches come sorted by layer: one view per layer, in order.
+        view = takeView();
+        if (view) {
+          setUpLayerView(surface, *view);
+        }
         lastLayer = batch.layer;
       }
-      for (const ClipRect& area : redraw_) {
+      if (!view) {
+        continue;
+      }
+      for (const ClipRect& area : surface.redraw) {
         // Clips are cut per pixel by the shaders; the scissor only limits the batch to the
         // redrawn area (its bounds already lie within the quads' clips).
         const ClipRect scissor = intersect(area, batch.bounds);
-        if (scissor.empty() || !applyScissor(scissor)) {
+        if (scissor.empty() || !applyScissor(surface, scissor)) {
           continue;  // the batch does not reach this area
         }
         bool submitted = false;
@@ -669,14 +832,14 @@ class BgfxRenderer final : public IRenderer {
               warnOnce("box with unknown material skipped");
               continue;
             }
-            submitted = pipelines_->submitBoxes(view, boxes.subspan(first, count));
+            submitted = pipelines_->submitBoxes(*view, boxes.subspan(first, count));
             break;
           case QuadKind::Glyph:
-            submitted = pipelines_->submitGlyphs(view, glyphs.subspan(first, count),
+            submitted = pipelines_->submitGlyphs(*view, glyphs.subspan(first, count),
                                                  fonts_[batch.material - kFirstFontMaterial].textures);
             break;
           case QuadKind::Image:
-            submitted = pipelines_->submitImages(view, images.subspan(first, count),
+            submitted = pipelines_->submitImages(*view, images.subspan(first, count),
                                                  imageTextures_[batch.material - kFirstImageMaterial].handle);
             break;
         }
@@ -696,9 +859,9 @@ class BgfxRenderer final : public IRenderer {
     }
   }
 
-  IWindow* window_;
-  FramebufferSize size_{};
-  float contentScale_{1.0F};  // physical pixels per logical pixel
+  std::vector<Surface> surfaces_;  // by SurfaceId; the main window first; removed: window null
+  SurfaceId current_{kMainSurface};
+  std::uint32_t nextView_{0};  // the next view to hand out in this frame
   std::optional<QuadPipelines> pipelines_;
   std::vector<Font> fonts_;                    // indexed by FontId
   std::vector<FontTextures> pendingFontReleases_;
@@ -708,18 +871,9 @@ class BgfxRenderer final : public IRenderer {
   std::vector<std::size_t> atlasTextures_;   // atlas page -> imageTextures_ index
   SlotMap<ImageSlot> images_;                // by ImageId
   std::vector<ImageSlot> pendingReleases_;   // removed this frame, released after submit
-  DrawList drawList_;
   RenderStats stats_;
-  // Partial redraws.
-  bool partial_{true};
+  bool partial_{true};      // partial redraws
   bool debugDamage_{false};
-  bgfx::FrameBufferHandle canvas_ = BGFX_INVALID_HANDLE;
-  FramebufferSize canvasSize_{};
-  std::vector<QuadFootprint> previous_;  // the last frame's quads (empty: draw all next)
-  bgfx::FrameBufferHandle target_ = BGFX_INVALID_HANDLE;
-  std::vector<ClipRect> redraw_;  // this frame's redrawn areas (logical pixels, disjoint)
-  bool toCanvas_{false};          // this frame draws into the canvas
-  bool outlinesShown_{false};     // the window shows damage outlines (ENGINE_DEBUG_DAMAGE)
   // Resource work (uploads, releases) queued for the next bgfx::frame(): such a frame is
   // not skipped, so bgfx's command buffer does not fill up.
   bool gpuWorkQueued_{true};

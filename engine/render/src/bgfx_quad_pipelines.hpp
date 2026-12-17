@@ -28,6 +28,12 @@ struct FontTextures {
   std::uint32_t bandCapacity{};
 };
 
+/// A clip table on the GPU (DrawList::clipTexels()): RGBA32F, kClipTexels x capacity.
+struct ClipTable {
+  bgfx::TextureHandle texture = BGFX_INVALID_HANDLE;
+  std::uint32_t capacity{};
+};
+
 /// Shader programs, vertex layouts and draw submission for box and glyph quads. Shared
 /// by the renderer and the GPU tests. bgfx must be initialized for the object's lifetime.
 class QuadPipelines {
@@ -58,6 +64,13 @@ class QuadPipelines {
   /// Uploads the clip table (DrawList::clipTexels()) that every later submit reads; until
   /// the first call it holds only row 0 (no clip). The texture grows as needed.
   void updateClips(std::span<const glm::vec4> texels);
+  /// Several draw lists in one frame (one per window) each need their own table: bgfx
+  /// applies texture updates before the frame's draws, so one table would hold only the
+  /// last list's clips. `updateClips(table, ...)` fills `table`; `useClips(&table)` makes
+  /// later submits read it (null: the table of updateClips(texels)).
+  void updateClips(ClipTable& table, std::span<const glm::vec4> texels) const;
+  void useClips(const ClipTable* table) { active_ = table; }
+  static void destroy(ClipTable& table);
 
   bool submitBoxes(bgfx::ViewId view, std::span<const BoxVertex> vertices) const;
   bool submitGlyphs(bgfx::ViewId view, std::span<const GlyphVertex> vertices,
@@ -79,8 +92,8 @@ class QuadPipelines {
   bgfx::UniformHandle bandsSampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle imageSampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle clipsSampler_ = BGFX_INVALID_HANDLE;
-  bgfx::TextureHandle clips_ = BGFX_INVALID_HANDLE;  // RGBA32F, kClipTexels x capacity
-  std::uint32_t clipCapacity_{};
+  ClipTable clips_;                    // the default table
+  const ClipTable* active_{nullptr};   // the table submits read; null: clips_
 
   void bindClips() const;
 };

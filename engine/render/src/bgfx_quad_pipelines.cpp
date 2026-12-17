@@ -154,9 +154,7 @@ QuadPipelines::QuadPipelines() {
 }
 
 QuadPipelines::~QuadPipelines() {
-  if (bgfx::isValid(clips_)) {
-    bgfx::destroy(clips_);
-  }
+  destroy(clips_);
   bgfx::destroy(clipsSampler_);
   bgfx::destroy(imageSampler_);
   bgfx::destroy(imageProgram_);
@@ -272,29 +270,38 @@ bool QuadPipelines::submitImages(bgfx::ViewId view, std::span<const ImageVertex>
   return true;
 }
 
-void QuadPipelines::updateClips(std::span<const glm::vec4> texels) {
+void QuadPipelines::updateClips(std::span<const glm::vec4> texels) { updateClips(clips_, texels); }
+
+void QuadPipelines::updateClips(ClipTable& table, std::span<const glm::vec4> texels) const {
   const auto limit = static_cast<std::uint32_t>(bgfx::getCaps()->limits.maxTextureSize);
   // Rows past the texture limit are not uploaded; their draws read row 0 (no clip).
   const std::uint32_t rows = std::min(static_cast<std::uint32_t>(texels.size() / kClipTexels), limit);
   if (rows == 0) {
     return;
   }
-  if (rows > clipCapacity_ || !bgfx::isValid(clips_)) {
-    if (bgfx::isValid(clips_)) {
-      bgfx::destroy(clips_);
-    }
-    clipCapacity_ = std::min(std::max(std::bit_ceil(rows), 64U), limit);
+  if (rows > table.capacity || !bgfx::isValid(table.texture)) {
+    destroy(table);
+    table.capacity = std::min(std::max(std::bit_ceil(rows), 64U), limit);
     // Created without data, so it stays updatable.
-    clips_ = bgfx::createTexture2D(static_cast<std::uint16_t>(kClipTexels), static_cast<std::uint16_t>(clipCapacity_),
-                                   false, 1, bgfx::TextureFormat::RGBA32F,
-                                   BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
+    table.texture = bgfx::createTexture2D(static_cast<std::uint16_t>(kClipTexels),
+                                          static_cast<std::uint16_t>(table.capacity), false, 1,
+                                          bgfx::TextureFormat::RGBA32F, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
   }
-  bgfx::updateTexture2D(clips_, 0, 0, 0, 0, static_cast<std::uint16_t>(kClipTexels), static_cast<std::uint16_t>(rows),
+  bgfx::updateTexture2D(table.texture, 0, 0, 0, 0, static_cast<std::uint16_t>(kClipTexels),
+                        static_cast<std::uint16_t>(rows),
                         bgfx::copy(texels.data(), rows * kClipTexels * static_cast<std::uint32_t>(sizeof(glm::vec4))));
 }
 
+void QuadPipelines::destroy(ClipTable& table) {
+  if (bgfx::isValid(table.texture)) {
+    bgfx::destroy(table.texture);
+  }
+  table = {};
+}
+
 void QuadPipelines::bindClips() const {
-  bgfx::setTexture(3, clipsSampler_, clips_, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
+  const ClipTable& table = active_ != nullptr ? *active_ : clips_;
+  bgfx::setTexture(3, clipsSampler_, table.texture, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
 }
 
 bool QuadPipelines::submitBlit(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height) const {

@@ -36,6 +36,10 @@ class MockRenderer : public IRenderer {
   MOCK_METHOD(ImageId, addImage, (const ImageData&), (override));
   MOCK_METHOD(bool, removeImage, (ImageId), (override));
   MOCK_METHOD(void, beginFrame, (FramebufferSize, float), (override));
+  MOCK_METHOD(SurfaceId, addSurface, (IWindow&), (override));
+  MOCK_METHOD(void, removeSurface, (SurfaceId), (override));
+  MOCK_METHOD(void, beginSurface, (SurfaceId, FramebufferSize, float), (override));
+  MOCK_METHOD(SurfaceId, currentSurface, (), (const, override));
   MOCK_METHOD(float, contentScale, (), (const, override));
   MOCK_METHOD(glm::vec2, viewportSize, (), (const, override));
   MOCK_METHOD(void, drawBox, (const Box&), (override));
@@ -45,7 +49,7 @@ class MockRenderer : public IRenderer {
   MOCK_METHOD(void, endFrame, (), (override));
   MOCK_METHOD(RenderStats, stats, (), (const, override));
   MOCK_METHOD(void, debugDrawAtlasPage, (std::uint32_t, glm::vec2, float, std::uint8_t), (override));
-  MOCK_METHOD(void, requestScreenshot, (std::function<void(const Screenshot&)>), (override));
+  MOCK_METHOD(void, requestScreenshot, (std::function<void(const Screenshot&)>, SurfaceId), (override));
   MOCK_METHOD(void, setPartialRedraw, (bool), (override));
 };
 
