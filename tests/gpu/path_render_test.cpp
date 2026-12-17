@@ -14,6 +14,7 @@
 #include "curve_reference.hpp"
 #include "engine/platform/window_component.hpp"
 #include "engine/render/affine2d.hpp"
+#include "engine/render/image_data.hpp"
 #include "engine/render/renderer_component.hpp"
 
 namespace {
@@ -172,6 +173,62 @@ TEST(PathRenderTest, FillsCoverTheirInsideUnderTheirStroke) {
     partial += c.g > 10 && c.g < 245 ? 1 : 0;
   }
   EXPECT_GT(partial, 0);
+}
+
+// An image bent along a path: copies repeat along it, the image's top on the left of travel.
+TEST(PathRenderTest, ImagesBendAlongPaths) {
+  std::unique_ptr<fruit::Injector<IRenderer, IWindow, IWindowSystem>> injector;
+  try {
+    injector = std::make_unique<fruit::Injector<IRenderer, IWindow, IWindowSystem>>(getComponent);
+  } catch (const std::exception& error) {
+    GTEST_SKIP() << "no GPU or display: " << error.what();
+  }
+  IRenderer& renderer = injector->get<IRenderer&>();
+  IWindow& window = injector->get<IWindow&>();
+  // 16 x 8: left half red, right half blue; the top row green.
+  std::vector<std::uint8_t> pixels;
+  for (int y = 0; y < 8; ++y) {
+    for (int x = 0; x < 16; ++x) {
+      const bool top = y == 0;
+      pixels.insert(pixels.end(), {static_cast<std::uint8_t>(!top && x < 8 ? 255 : 0), static_cast<std::uint8_t>(top ? 255 : 0),
+                                   static_cast<std::uint8_t>(!top && x >= 8 ? 255 : 0), 255});
+    }
+  }
+  const ImageId image = renderer.addImage(makeImage(16, 8, pixels));
+  Path straight;
+  straight.moveTo({20, 60}).lineTo({300, 60});
+  Path arc;
+  arc.moveTo({20, 200}).quadTo({160, 80}, {300, 200});
+
+  std::optional<Screenshot> shot;
+  for (int i = 0; i < 30 && !shot; ++i) {
+    window.pollEvents();
+    renderer.beginFrame(window.framebufferSize(), window.contentScale());
+    renderer.drawBox({.center = {160, 120}, .size = {320, 240}, .color = {0, 0, 0, 1}, .z = -1});
+    renderer.drawPathImage({.path = &straight, .image = image, .width = 32, .repeat = 40});
+    renderer.drawPathImage({.path = &arc, .image = image, .width = 20});  // repeat 0: every 40 (2:1 image)
+    if (i == 0) {
+      renderer.requestScreenshot([&shot](const Screenshot& s) { shot = s; });
+    }
+    renderer.endFrame();
+  }
+  ASSERT_TRUE(shot.has_value());
+  const float scale = static_cast<float>(shot->width) / 320.0F;
+  const auto at = [&](glm::vec2 p) {
+    const std::size_t i = ((static_cast<std::size_t>(p.y * scale) * shot->width) + static_cast<std::size_t>(p.x * scale)) * 4;
+    return glm::ivec3{shot->rgba[i], shot->rgba[i + 1], shot->rgba[i + 2]};
+  };
+  EXPECT_EQ(at({30, 62}), glm::ivec3(255, 0, 0));   // distance 10 of 40: the left half
+  EXPECT_EQ(at({50, 62}), glm::ivec3(0, 0, 255));   // 30 of 40: the right half
+  EXPECT_EQ(at({70, 62}), glm::ivec3(255, 0, 0));   // the next copy
+  EXPECT_EQ(at({50, 45}), glm::ivec3(0, 255, 0));   // the top row, above the path
+  EXPECT_EQ(at({50, 40}), glm::ivec3(0, 0, 0));     // outside the strip
+  const FlatSubpath curve = flattenPath(arc)[0];
+  for (const float distance : {10.0F, 30.0F, 90.0F, 110.0F}) {
+    const PathSample sample = samplePath(curve, distance);
+    const glm::vec2 below = sample.position - (glm::vec2{sample.tangent.y, -sample.tangent.x} * 3.0F);
+    EXPECT_EQ(at(below), std::fmod(distance, 40.0F) < 20.0F ? glm::ivec3(255, 0, 0) : glm::ivec3(0, 0, 255)) << distance;
+  }
 }
 
 }  // namespace

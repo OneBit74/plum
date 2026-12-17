@@ -132,6 +132,7 @@ struct ImageTexture {
 struct ImageSlot {
   std::size_t texture;
   glm::vec4 uv;  // (left, top, right, bottom)
+  glm::vec2 size;  // pixels
   std::optional<ImageAtlas::Placement> placement;  // set for atlased images
 };
 
@@ -270,11 +271,12 @@ class BgfxRenderer final : public IRenderer {
       while (atlasTextures_.size() < atlas_->pageCount()) {
         atlasTextures_.push_back(addImageTexture({atlas_->page(atlasTextures_.size()), false}));
       }
-      slot = {atlasTextures_[placement->page], placement->uv, placement};
+      slot = {atlasTextures_[placement->page], placement->uv, {}, placement};
     } else {
       slot = {addImageTexture({QuadPipelines::createImageTexture(image), true}),
-              {0.0F, 0.0F, 1.0F, 1.0F}, std::nullopt};
+              {0.0F, 0.0F, 1.0F, 1.0F}, {}, std::nullopt};
     }
+    slot.size = {static_cast<float>(image.width), static_cast<float>(image.height)};
     const std::optional<ImageId> id = images_.insert(slot);
     if (!id) {
       releaseImage(slot);
@@ -461,6 +463,23 @@ class BgfxRenderer final : public IRenderer {
       }
       list().addStroke(stroke);
     }
+  }
+
+  void drawPathImage(const PathImage& image) override {
+    ENGINE_ZONE_SCOPED_N("Renderer::drawPathImage");
+    const ImageSlot* found = images_.find(image.image);
+    if (found == nullptr || image.path == nullptr) {
+      if (found == nullptr) {
+        warnOnce("path image with unknown or removed id skipped");
+      }
+      return;
+    }
+    // Repeat 0: one copy as long as the image is wide at this width.
+    const float repeat = image.repeat == 0.0F && found->size.y > 0.0F ? image.width * found->size.x / found->size.y
+                                                                       : image.repeat;
+    const float step = 8.0F / std::max(minScale(image.transform), 1e-3F);
+    const std::vector<StripQuad> quads = imageStripQuads(*image.path, image.width, repeat, image.offset, step);
+    list().addImageStrip(quads, image, found->uv, static_cast<MaterialId>(kFirstImageMaterial + found->texture));
   }
 
   void endFrame() override {

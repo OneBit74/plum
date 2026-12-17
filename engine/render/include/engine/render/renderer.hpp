@@ -9,6 +9,7 @@
 #include "engine/render/box.hpp"
 #include "engine/render/image.hpp"
 #include "engine/render/image_data.hpp"
+#include "engine/render/path_chain.hpp"
 #include "engine/render/stroke.hpp"
 #include "engine/render/text.hpp"
 #include "engine/text/slug_font_data.hpp"
@@ -102,6 +103,9 @@ class IRenderer {
   virtual void drawImage(const Image& image) = 0;
   /// Draws a Path (see stroke.hpp); the path is read during the call only.
   virtual void drawPath(const PathDraw& path) = 0;
+  /// Draws an image bent along a path (see path_chain.hpp); the path is read during the
+  /// call only. Unknown image ids are skipped.
+  virtual void drawPathImage(const PathImage& image) = 0;
   virtual void endFrame() = 0;
 
   [[nodiscard]] virtual RenderStats stats() const = 0;

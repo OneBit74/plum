@@ -207,7 +207,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `engine_core` | Profiling macros (`ENGINE_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`. |
 | `engine_platform_api` / `engine_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. |
 | `engine_accessibility_api` / `engine_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now) and a hidden copy of the tree in the page (web). |
-| `engine_render_api` / `engine_render` | `IRenderer`: boxes, text, images, paths (curves, B-splines, strokes), fonts; bgfx implementation. |
+| `engine_render_api` / `engine_render` | `IRenderer`: boxes, text, images, paths (curves, B-splines, strokes, fills, chains), fonts; bgfx implementation. |
 | `engine_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
 | `engine_image` | `ImageData`, image decoding, atlas packing. |
 | `engine_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets. |
@@ -2676,9 +2676,35 @@ pattern; animate it for marching ants), `colors` (`ColorStop{offset, color}`) an
 `widths` (`WidthStop{offset, width}`): gradients and tapering along each subpath, offset 0
 at its start and 1 at its end. Every pixel of a stroke is covered once, so half
 transparent strokes stay even at corners and along curves; where a path crosses itself
-the crossing parts do blend over each other. For walking along a path (placing things on
-it), `flattenPath(path)` gives each subpath as quadratic pieces with their arc lengths and
+the crossing parts do blend over each other. For walking along a path yourself,
+`flattenPath(path)` gives each subpath as quadratic pieces with their arc lengths and
 `samplePath(subpath, distance)` the point and unit tangent at a distance along it.
+
+**Chains along a path** (`render/path_chain.hpp`). `placeAlongPath(path, AlongPath{spacing,
+offset, fitClosed, chord})` returns a `PathPlacement{position, direction, rotation,
+distance, subpath, index}` every `spacing` along each subpath; draw anything there with
+`rotation` (beads, arrows, the ties of a track). With `chord = true` each item spans to
+the next one and sits on the chord between them, turned along it: links that touch, like
+a chain. Closed subpaths fit a whole number of items (`fitClosed`). Animate `offset` to
+move them along; `index` stays with an item as it moves, so alternating looks (every
+other link turned edge-on) move with the chain.
+
+```cpp
+for (const engine::PathPlacement& link :
+     engine::placeAlongPath(track, {.spacing = 18, .offset = time * 40, .chord = true})) {
+  renderer.drawImage({.image = link.index % 2 == 0 ? linkFace : linkEdge, .center = link.position,
+                      .size = {22, 12}, .rotation = link.rotation});
+}
+```
+
+`drawPathImage(PathImage{&path, image, width, repeat, offset, tint, ...})` bends an image
+along a path (a rope, a road): its x axis runs along the path, its y axis across it
+(`width` path units, its top on the left of the direction of travel). One copy covers
+`repeat` units of length before the next starts; 0 keeps the image's aspect ratio,
+negative stretches one copy over each subpath; `offset` scrolls it. Corners are mitered
+so the strip stays closed; the inside of curves tighter than half the width folds over.
+The strip's edges are the image's own edges: give it a transparent row along the top
+and bottom for smooth edges.
 
 **Partial redraws** (on by default; `setPartialRedraw(false)` or `ENGINE_PARTIAL_REDRAW=0`
 turn them off): the frame is kept in an offscreen buffer and copied to the window. Each

@@ -319,6 +319,25 @@ void DrawList::addStroke(const PathDraw& draw) {
   }
 }
 
+void DrawList::addImageStrip(std::span<const StripQuad> quads, const PathImage& draw, glm::vec4 uvRect,
+                             MaterialId material) {
+  const ClipId clip = clipFor(draw.clip, draw.clipId);
+  const std::uint32_t abgr = packPremultiplied(draw.tint);
+  const glm::vec2 origin{uvRect.x, uvRect.y};
+  const glm::vec2 extent = glm::vec2{uvRect.z, uvRect.w} - origin;
+  for (const StripQuad& strip : quads) {
+    const auto quad = static_cast<std::uint32_t>(pendingImages_.size() / 4);
+    for (std::size_t i = 0; i < 4; ++i) {
+      const glm::vec2 p = transformPoint(draw.transform, strip.corners[i]);
+      const glm::vec2 uv = origin + (strip.uv[i] * extent);
+      pendingImages_.push_back({p.x, p.y, uv.x, uv.y, abgr});
+    }
+    if (placeInClip(pendingImages_, clip)) {
+      items_.push_back({draw.layer, draw.stack, draw.z, material, QuadKind::Image, quad, clip, draw.image});
+    }
+  }
+}
+
 void DrawList::clear() {
   clips_.assign(1, ClipInfo{});  // row 0: no clip
   clipTexels_.assign(kClipTexels, glm::vec4{0.0F});

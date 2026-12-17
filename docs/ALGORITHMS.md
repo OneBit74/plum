@@ -181,6 +181,15 @@ in the same commit (see `CLAUDE.md`).
   of a frame, when the outlines the last frame did not draw hold most of the curves and
   the data spans more than four texture rows, the set is rebuilt from the drawn ones and
   uploaded again whole.
+- **Chains** (`path_chain.cpp`). `placeAlongPath` walks each flattened subpath by arc
+  length (`samplePath`: binary search over the pieces' start lengths, then length →
+  parameter in the piece); closed subpaths round length / spacing to a whole count. Chord
+  mode samples both ends of a link and places it on the chord. `imageStripQuads` samples
+  each piece at most `step` apart (and every 0.15 rad of turn), adds the points where a
+  copy of the image ends, and joins consecutive samples into quads with u running 0 → 1
+  over each copy; at corners the edge offset is the miter (normals averaged, scaled by
+  1 / cos(φ / 2), at most 4), so neighbouring quads share their corners. The quads go
+  into the image pipeline with arbitrary corners (`DrawList::addImageStrip`).
 - **Premultiplied alpha** everywhere (blend ONE, INV_SRC_ALPHA).
 - **Image atlas.** 2048×2048 pages; a guillotine packer (binary tree of free rectangles):
   best area fit, the cut that keeps the larger leftover piece whole, freeing merges sibling

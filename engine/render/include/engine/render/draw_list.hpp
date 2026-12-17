@@ -9,6 +9,7 @@
 #include "engine/render/box.hpp"
 #include "engine/render/clip_rect.hpp"
 #include "engine/render/image.hpp"
+#include "engine/render/path_chain.hpp"
 #include "engine/render/stroke.hpp"
 #include "engine/text/text_layout.hpp"
 
@@ -128,6 +129,10 @@ class DrawList {
   /// quadratic piece of the flattened path (see stroke.hpp). Ignores `draw.fill` (fills are
   /// glyphs: PathFills, added with addGlyphs).
   void addStroke(const PathDraw& draw);
+  /// An image bent along a path: `quads` (imageStripQuads) drawn with `draw`'s placement
+  /// and tint; their uv in [0, 1] map into `uvRect` (left, top, right, bottom) of the
+  /// texture `material` names.
+  void addImageStrip(std::span<const StripQuad> quads, const PathImage& draw, glm::vec4 uvRect, MaterialId material);
   /// Registers a clip until clear(); equal clips share an id (see IRenderer::addClip).
   ClipId addClip(const Clip& clip);
   void clear();

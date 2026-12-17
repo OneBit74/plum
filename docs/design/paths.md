@@ -36,5 +36,5 @@ B-splines, and graphical chains along a path. The owner chose (2026-12-17):
 
 1. Path geometry and strokes (renderer, CPU reference, GPU test). Done.
 2. Fills. Done.
-3. Chains.
+3. Chains. Done.
 4. ECS component, guide recipe, sandbox demo.
