@@ -47,7 +47,8 @@ How the engine works inside (data structures and algorithms): [ALGORITHMS.md](AL
 mkdir -p .nix-profiles && nix develop --profile .nix-profiles/dev  # GCC 16 (clang 22 on macOS), CMake, all dependencies
 cmake --preset debug && cmake --build --preset debug
 ctest --preset debug                         # unit tests (+ GPU tests, label "gpu")
-./build/debug/sandbox/sandbox                # the demo application
+./build/debug/sandbox/sandbox                # the demo application: every feature
+./build/debug/examples/calculator/calculator # a small complete app (see below)
 ./build/release/bench/ui_bench [rows] [frames] [static] [ui]  # frame-phase timings of a realistic screen (GPU)
 nix build                                    # package build, runs the non-GPU tests
 ```
@@ -225,6 +226,12 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 provide (`visible = false` opens a hidden window, for rendering without showing anything).
 
 ## Setting up an application
+
+For a whole program in one short file, see `examples/calculator/main.cpp`: a calculator
+with an eight-digit seven-segment display (each segment a `BoxVisual` whose color is
+switched) and a num pad of `makeButton`s in a four-column grid. It sets up only what it
+uses (a window, the renderer and fonts) and is a good starting point for a new app.
+`examples/` holds such small programs; the sandbox shows every feature at once.
 
 ```cpp
 fruit::Component<engine::Application, engine::IRenderer, engine::IWindow, engine::IWindowSystem,
