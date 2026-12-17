@@ -412,10 +412,20 @@ void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard) {
 }
 
 void updateTextFields(flecs::world& world, const PointerInteraction& interaction,
-                      const PointerState& pointer, float seconds, const IRenderer& renderer) {
+                      const PointerState& pointer, float seconds, const IRenderer& renderer,
+                      flecs::entity root) {
   ENGINE_ZONE_SCOPED;
   world.each([&](flecs::entity entity, TextField& field, const LayoutRect& rect,
                  const WorldTransform2D& placement) {
+    if (root.id() != 0) {
+      flecs::entity top = entity;
+      while (top.parent().id() != 0) {
+        top = top.parent();
+      }
+      if (top != root) {
+        return;  // another window's field
+      }
+    }
     field.fontData = renderer.font(field.font.id());
     if (field.fontData == nullptr) {
       return;

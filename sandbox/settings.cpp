@@ -1,5 +1,6 @@
 // The Settings window: choices kept in States (one value, shown by a checkbox, a switch, a
-// radio row, a context menu and a summary line), the CPU line, a modal reset dialog.
+// radio row, a context menu and a summary line), the CPU line, a modal reset dialog, and an
+// Inspector: a native window of its own (another OS window) showing the same States.
 #include "sandbox.hpp"
 
 #include <cmath>
@@ -13,6 +14,7 @@
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/modal.hpp"
+#include "engine/ecs/native_window.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/theme.hpp"
@@ -75,6 +77,37 @@ void openResetDialog(flecs::entity root, const Settings& settings) {
 // Choices: a checkbox, a toggle switch and a radio group (the engine widgets), bound to the
 // Settings States. Each change by the user is reported, for tools/web-interaction-test.mjs.
 // "Reset..." asks first, in a modal dialog.
+// A tool window of its own (an OS window), bound to the same States as the Settings window:
+// a change in either shows in both. One at a time; its close button and Close close it.
+void openInspector(flecs::world world, const Settings& settings) {
+  static flecs::entity open;
+  if (open.id() != 0 && open.is_alive()) {
+    report("inspector already open");
+    return;
+  }
+  const flecs::entity inspector = makeNativeWindow(world, {.title = "Inspector", .size = {260.0F, 200.0F}});
+  open = inspector;
+  makeLabel(inspector, "The Settings window's States, in a window of its own.", 13.0F, ThemeColor::TextDim)
+      .ensure<TextVisual>()
+      .wrap = true;
+  const flecs::entity sound = child(inspector).set<Checkbox>({.label = "Sound", .size = 14.0F});
+  bind(sound, &Checkbox::checked, settings.sound);
+  sound.observe<Toggled>([](Toggled& t) { report("sound %s (inspector)", t.on ? "on" : "off"); });
+  const flecs::entity vsync = child(inspector).set<ToggleSwitch>({.label = "Vsync", .size = 14.0F});
+  bind(vsync, &ToggleSwitch::on, settings.vsync);
+  const flecs::entity detail = child(inspector).set<RadioGroup>(
+      {.options = {"Low", "Mid", "High"}, .direction = LayoutDirection::Row, .size = 14.0F});
+  bind(detail, &RadioGroup::selected, settings.detail);
+  const auto close = [inspector](const char* how) {
+    report("inspector closed (%s)", how);
+    // Its own button deletes its window: after the click has been delivered.
+    afterEvents(inspector.world(), [inspector] { inspector.destruct(); });
+  };
+  makeButton(inspector, "Close").observe<Click>([close](Click&) { close("button"); });
+  inspector.observe<CloseRequested>([close](CloseRequested&) { close("window button"); });
+  report("inspector opened");
+}
+
 flecs::entity buildSettings(flecs::entity root) {
   const Settings settings;
   const flecs::entity window = makeWindow(root, {.position = {20.0F, 130.0F}, .layer = 3, .title = "Settings"});
@@ -110,7 +143,14 @@ flecs::entity buildSettings(flecs::entity root) {
     report("settings now: sound %s, vsync %s, detail %s", settings.sound.get() ? "on" : "off",
            settings.vsync.get() ? "on" : "off", detailName(settings.detail.get()));
   });
-  makeButton(window, "Reset\u2026")
+  const flecs::entity actions = child(window).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 6});
+  makeButton(actions, "Inspector\u2026")
+      .set<Anchor>({"InspectorButton"})
+      .set<Tooltip>({.text = "The same settings in a window of its own"})
+      .observe<Click>([root, settings](Click&) {
+        afterEvents(root.world(), [=] { openInspector(root.world(), settings); });
+      });
+  makeButton(actions, "Reset\u2026")
       .set<Anchor>({"ResetButton"})
       .set<Tooltip>({.text = "Puts Sound, Vsync and the detail level back to their defaults, after asking"})
       .observe<Click>([root, settings](Click&) {

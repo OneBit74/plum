@@ -242,7 +242,11 @@ PointerState ContextClicks::filter(const PointerState& pointer, ShortcutStyle st
 void PointerInteraction::update(flecs::entity root, const PointerState& pointer) {
   ENGINE_ZONE_SCOPED_N("PointerInteraction::update");
   root_ = root;
-  root.world().ensure<PointerPosition>() = {pointer.position, pointer.inside};
+  // Several windows: the pointer is in at most one of them; the others leave it alone.
+  PointerPosition& position = root.world().ensure<PointerPosition>();
+  if (pointer.inside || position.window == 0 || position.window == root.id() || !position.inside) {
+    position = {pointer.position, pointer.inside, root.id()};
+  }
   const flecs::entity target = pointer.inside ? pick(root, pointer.position) : flecs::entity{};
 
   if (target != hovered_) {

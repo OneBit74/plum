@@ -1,0 +1,261 @@
+// NativeWindow entities through UiSystem: each gets an OS window (a fake here) and a render
+// surface, is laid out at its window's size, takes its own window's pointer and keys, is
+// drawn into its own surface, and reports its close button.
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+
+#include <map>
+#include <memory>
+#include <string>
+#include <vector>
+
+#include "engine/ecs/components.hpp"
+#include "engine/ecs/interaction.hpp"
+#include "engine/ecs/layout.hpp"
+#include "engine/ecs/modal.hpp"
+#include "engine/ecs/native_window.hpp"
+#include "engine/ecs/ui.hpp"
+#include "engine/ecs/widgets.hpp"
+#include "mocks.hpp"
+
+namespace {
+
+using ::testing::_;
+using ::testing::NiceMock;
+using ::testing::Return;
+
+// A window whose input and size the test sets.
+class FakeWindow final : public engine::IWindow {
+ public:
+  explicit FakeWindow(engine::WindowConfig config, bool* destroyed = nullptr)
+      : config(std::move(config)), destroyed_(destroyed) {
+    size = {this->config.width * 2, this->config.height * 2};  // a 2x screen
+  }
+  ~FakeWindow() override {
+    if (destroyed_ != nullptr) {
+      *destroyed_ = true;
+    }
+  }
+  FakeWindow(const FakeWindow&) = delete;
+  FakeWindow& operator=(const FakeWindow&) = delete;
+
+  void pollEvents() override {}
+  [[nodiscard]] std::span<const engine::InputEvent> inputEvents() const override { return events; }
+  [[nodiscard]] bool hadInput() const override { return !events.empty(); }
+  bool takeContentLost() override { return false; }
+  [[nodiscard]] bool shouldClose() const override { return false; }
+  [[nodiscard]] bool isVisible() const override { return true; }
+  [[nodiscard]] bool isFocused() const override { return true; }
+  void waitEvents(double) override {}
+  void wake() override {}
+  [[nodiscard]] engine::FramebufferSize framebufferSize() const override { return size; }
+  [[nodiscard]] float contentScale() const override { return 2.0F; }
+  [[nodiscard]] engine::PointerState pointer() const override { return pointerState; }
+  [[nodiscard]] engine::NativeWindowHandle nativeHandle() const override { return {}; }
+  [[nodiscard]] glm::vec2 screenPosition() const override { return {100, 100}; }
+  void setTitle(std::string_view title) override { config.title = title; }
+  void setSize(glm::vec2 logical) override {
+    size = {static_cast<int>(logical.x * 2), static_cast<int>(logical.y * 2)};
+  }
+  bool takeCloseRequest() override { return std::exchange(closeRequested, false); }
+
+  engine::WindowConfig config;
+  engine::FramebufferSize size{};
+  engine::PointerState pointerState{};
+  std::vector<engine::InputEvent> events;
+  bool closeRequested{false};
+
+ private:
+  bool* destroyed_;
+};
+
+class FakeWindowSystem final : public engine::IWindowSystem {
+ public:
+  [[nodiscard]] bool supportsWindows() const override { return true; }
+  [[nodiscard]] std::unique_ptr<engine::IWindow> createWindow(const engine::WindowConfig& config) override {
+    auto window = std::make_unique<FakeWindow>(config, &destroyed);
+    made.push_back(window.get());
+    return window;
+  }
+  void pollEvents() override {}
+  void waitEvents(double) override {}
+  [[nodiscard]] bool hadInput() const override { return false; }
+  [[nodiscard]] bool anyVisible() const override { return true; }
+  [[nodiscard]] bool anyFocused() const override { return true; }
+  [[nodiscard]] glm::vec2 cursorScreenPosition() const override { return {}; }
+
+  std::vector<FakeWindow*> made;
+  bool destroyed{false};
+};
+
+class NativeWindowTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
+    ON_CALL(renderer, contentScale()).WillByDefault(Return(1.0F));
+    ON_CALL(renderer, addSurface(_)).WillByDefault([this](engine::IWindow&) { return ++lastSurface; });
+    ON_CALL(renderer, currentSurface()).WillByDefault([this] { return current; });
+    ON_CALL(renderer, beginSurface(_, _, _)).WillByDefault([this](engine::SurfaceId id, engine::FramebufferSize, float) {
+      current = id;
+    });
+    ON_CALL(renderer, drawBox(_)).WillByDefault([this](const engine::Box&) { ++boxes[current]; });
+    ui.setWindowSystem(&system, &mainWindow);
+  }
+
+  void frame(std::vector<engine::InputEvent> events = {}, engine::PointerState pointer = {}) {
+    ui.update(root, {.pointer = pointer, .events = events}, renderer);
+  }
+  static engine::InputEvent press(engine::Key key) {
+    return engine::KeyEvent{.key = key, .action = engine::KeyAction::Press};
+  }
+
+  flecs::world world;
+  engine::UiSystem ui{world};
+  NiceMock<engine::testing_support::MockRenderer> renderer;
+  NiceMock<engine::testing_support::MockWindow> mainWindow;
+  FakeWindowSystem system;
+  engine::SurfaceId lastSurface{0};
+  engine::SurfaceId current{engine::kMainSurface};
+  std::map<engine::SurfaceId, int> boxes;
+  flecs::entity root = world.entity().set<engine::Transform2D>({});
+};
+
+TEST_F(NativeWindowTest, AnEntityGetsAWindowLaidOutAtItsSizeAndDrawnIntoItsOwnSurface) {
+  const flecs::entity tool = engine::makeNativeWindow(world, {.title = "Tool", .size = {300, 200}});
+  const flecs::entity button = engine::makeButton(tool, "Apply");
+  EXPECT_CALL(renderer, addSurface(_)).Times(1);
+  frame();
+  ASSERT_EQ(system.made.size(), 1U);
+  const engine::WindowConfig& config = system.made[0]->config;
+  EXPECT_EQ(config.title, "Tool");
+  EXPECT_EQ(config.width, 300);
+  EXPECT_EQ(config.owner, &mainWindow);  // belongs to the main window
+  EXPECT_EQ(ui.nativeWindow(tool), system.made[0]);
+  // Its scene fills its window (logical size = framebuffer / scale), not the main window.
+  EXPECT_EQ(tool.get<engine::WindowViewport>().size, glm::vec2(300, 200));
+  EXPECT_EQ(tool.get<engine::LayoutRect>().size, glm::vec2(300, 200));
+  EXPECT_EQ(root.get<engine::WindowViewport>().size, glm::vec2(800, 600));
+  EXPECT_TRUE(button.has<engine::LayoutRect>());
+
+  // Drawn into its own surface; the main window's draws stay in the main surface.
+  engine::makeButton(engine::makeWindow(root), "Main");
+  frame();
+  boxes.clear();
+  ui.draw(root, renderer);
+  EXPECT_EQ(current, engine::kMainSurface);  // back to the main window afterwards
+  EXPECT_GE(boxes[1], 2);                     // the tool window's background and button
+  EXPECT_GE(boxes[engine::kMainSurface], 2);  // the main window and its button
+}
+
+TEST_F(NativeWindowTest, EachWindowTakesItsOwnPointerAndKeys) {
+  const flecs::entity mainButton = engine::makeButton(engine::makeWindow(root), "Main");
+  mainButton.add<engine::Focusable>();
+  const flecs::entity tool = engine::makeNativeWindow(world, {.title = "Tool", .size = {300, 200}});
+  const flecs::entity first = engine::makeButton(tool, "First").add<engine::Focusable>();
+  const flecs::entity second = engine::makeButton(tool, "Second").add<engine::Focusable>();
+  int mainClicks = 0;
+  int toolClicks = 0;
+  mainButton.observe<engine::Click>([&](engine::Click&) { ++mainClicks; });
+  first.observe<engine::Click>([&](engine::Click&) { ++toolClicks; });
+  frame();
+  frame();
+  FakeWindow& window = *system.made.at(0);
+
+  // A click in the tool window at its first button (in the tool window's coordinates).
+  const engine::LayoutRect& rect = first.get<engine::LayoutRect>();
+  const glm::vec2 at = glm::vec2{first.get<engine::WorldTransform2D>().matrix * glm::vec3{rect.size * 0.5F, 1.0F}};
+  window.pointerState = {.position = at, .primaryDown = true, .inside = true};
+  frame();
+  window.pointerState = {.position = at, .inside = true};
+  frame();
+  EXPECT_EQ(toolClicks, 1);
+  EXPECT_EQ(mainClicks, 0);  // the same point in the main window was not clicked
+  EXPECT_TRUE(first.has<engine::Focused>());
+
+  // Tab in the tool window moves its focus; the main window's focus is its own.
+  window.pointerState = {.position = at, .inside = true};
+  window.events = {press(engine::Key::Tab)};
+  frame();
+  window.events.clear();
+  EXPECT_TRUE(second.has<engine::Focused>());
+  EXPECT_EQ(ui.focus(tool)->focused(), second);
+  EXPECT_FALSE(ui.focus().focused().is_valid());
+  frame({press(engine::Key::Tab)});  // Tab in the main window
+  EXPECT_EQ(ui.focus().focused(), mainButton);
+  EXPECT_TRUE(second.has<engine::Focused>());  // each window remembers its focus
+}
+
+TEST_F(NativeWindowTest, TheCloseButtonAsksAndDeletingTheEntityClosesTheWindow) {
+  const flecs::entity tool = engine::makeNativeWindow(world, {.title = "Tool"});
+  int asked = 0;
+  tool.observe<engine::CloseRequested>([&](engine::CloseRequested& request) {
+    EXPECT_EQ(request.reason, engine::CloseReason::WindowButton);
+    ++asked;
+  });
+  frame();
+  system.made.at(0)->closeRequested = true;
+  frame();
+  EXPECT_EQ(asked, 1);
+  EXPECT_TRUE(tool.is_alive());  // nothing closes by itself
+  EXPECT_FALSE(system.destroyed);
+
+  EXPECT_CALL(renderer, removeSurface(1)).Times(1);
+  tool.destruct();
+  frame();
+  EXPECT_TRUE(system.destroyed);
+  EXPECT_EQ(ui.nativeWindow(tool), nullptr);
+}
+
+TEST_F(NativeWindowTest, TitleAndSizeFollowTheComponentAndAUserResizeReachesIt) {
+  const flecs::entity tool = engine::makeNativeWindow(world, {.title = "Tool", .size = {300, 200}});
+  frame();
+  FakeWindow& window = *system.made.at(0);
+  tool.ensure<engine::NativeWindow>().title = "Renamed";
+  tool.ensure<engine::NativeWindow>().size = {320, 240};
+  frame();
+  EXPECT_EQ(window.config.title, "Renamed");
+  EXPECT_EQ(window.size.width, 640);
+  EXPECT_EQ(tool.get<engine::LayoutRect>().size, glm::vec2(320, 240));
+  window.size = {800, 500};  // the user drags the window's edge
+  frame();
+  EXPECT_EQ(tool.get<engine::NativeWindow>().size, glm::vec2(400, 250));
+  EXPECT_EQ(tool.get<engine::LayoutRect>().size, glm::vec2(400, 250));
+}
+
+TEST_F(NativeWindowTest, PopupsAreKeptInsideTheirOwnWindow) {
+  // A dropdown near the bottom of a small tool window opens upward, although the main
+  // window would have room below it.
+  const flecs::entity tool = engine::makeNativeWindow(world, {.title = "Tool", .size = {300, 120}});
+  world.entity().child_of(tool).set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::grow()});
+  const flecs::entity dropdown =
+      world.entity().child_of(tool).set<engine::Dropdown>({.options = {"One", "Two", "Three", "Four"}});
+  frame();
+  frame();
+  dropdown.ensure<engine::Dropdown>().open = true;
+  dropdown.modified<engine::Dropdown>();
+  frame();
+  frame();
+  const flecs::entity popup = dropdown.get<engine::Dropdown>().popup;
+  ASSERT_TRUE(popup.is_alive());
+  EXPECT_EQ(popup.parent(), tool);  // in the tool window's scene
+  const float top = popup.get<engine::Transform2D>().position.y;
+  const float control = dropdown.get<engine::WorldTransform2D>().matrix[2].y;
+  // Flipped: entirely above the control (not just pushed back into the window).
+  EXPECT_LE(top + popup.get<engine::LayoutRect>().size.y, control + 0.5F);
+  EXPECT_GE(top, 0.0F);
+}
+
+TEST(NativeWindowWithoutSystemTest, IsNotShownAndBreaksNothing) {
+  flecs::world world;
+  engine::UiSystem ui{world};
+  NiceMock<engine::testing_support::MockRenderer> renderer;
+  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
+  const flecs::entity root = world.entity().set<engine::Transform2D>({});
+  const flecs::entity tool = engine::makeNativeWindow(world, {.title = "Tool"});
+  EXPECT_CALL(renderer, addSurface(_)).Times(0);
+  ui.update(root, {}, renderer);
+  ui.draw(root, renderer);
+  EXPECT_EQ(ui.nativeWindow(tool), nullptr);
+}
+
+}  // namespace

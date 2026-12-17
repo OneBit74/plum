@@ -17,6 +17,7 @@
 #include "engine/ecs/frames.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/native_window.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/render/affine2d.hpp"
 
@@ -261,7 +262,8 @@ void placeSubmenu(flecs::entity popup, flecs::entity parentPopup, flecs::entity 
   if (!menuRect || !row || size == nullptr) {
     return;
   }
-  const glm::vec2 viewport = renderer.viewportSize();
+  const glm::vec2 own = viewportOf(popup);  // the popup's window (several native windows)
+  const glm::vec2 viewport = own.x > 0.0F ? own : renderer.viewportSize();
   const float padTop = popup.get<LayoutContainer>().padding.y;
   glm::vec2 at{menuRect->max.x - kSubmenuOverlap, row->min.y - padTop};
   if (viewport.x > 0.0F && at.x + size->size.x > viewport.x && menuRect->min.x - size->size.x >= 0.0F) {

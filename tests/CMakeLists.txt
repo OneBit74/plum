@@ -32,6 +32,7 @@ add_executable(engine_tests
   text_layout_test.cpp
   modal_test.cpp
   more_widgets_test.cpp
+  native_window_test.cpp
   context_menu_test.cpp
   tooltip_test.cpp
   layout_verify_test.cpp

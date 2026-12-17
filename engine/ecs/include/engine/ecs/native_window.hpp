@@ -1,0 +1,56 @@
+#pragma once
+
+#include <optional>
+#include <string>
+
+#include <flecs.h>
+#include <glm/glm.hpp>
+
+#include "engine/ecs/layout.hpp"
+
+namespace engine {
+
+/// An OS window of its own (a dialog, a tool panel) showing this entity's subtree. The
+/// entity is the root of that window's scene: it has no parent, its children are laid out,
+/// drawn, hit and focused there exactly as under the main window's root. Deleting the
+/// entity closes the window. UiSystem makes the window once it has a window system
+/// (UiSystem::setWindowSystem); see makeNativeWindow().
+///
+/// The fields are read when the window is made; later changes of `title` and `size` are
+/// applied to the window, a size the user dragged is written back.
+struct NativeWindow {
+  std::string title{"Window"};
+  glm::vec2 size{360.0F, 240.0F};       // content size, logical pixels
+  std::optional<glm::vec2> position{};  // top-left in screen coordinates; unset: next to the main window
+  bool resizable{true};
+  bool decorated{true};  // the window system's title bar and border
+  bool floating{false};  // stays above all other windows
+  bool ownedByMain{true};  // belongs to the main window: stays above it, minimizes with it (macOS)
+};
+
+/// The size of the window an entity tree is shown in, in logical pixels: set by UiSystem
+/// on each window's root every frame (the main window's root and every NativeWindow).
+struct WindowViewport {
+  glm::vec2 size{0.0F};
+};
+
+struct NativeWindowStyle {
+  glm::vec4 padding{12.0F, 12.0F, 12.0F, 12.0F};  // left, top, right, bottom
+  float gap{8.0F};
+  LayoutAlign align{LayoutAlign::Stretch};
+};
+
+/// A native window: a root entity with NativeWindow, the theme's Window color filling the
+/// window, and a column layout of its children. Returns it; add children like to any
+/// window. Observe CloseRequested (reason WindowButton) on it to close it (destruct()) when
+/// the user asks: nothing closes by itself.
+flecs::entity makeNativeWindow(flecs::world world, const NativeWindow& window, const NativeWindowStyle& style = {});
+
+/// The root of the window `entity` is shown in (its top ancestor).
+[[nodiscard]] flecs::entity windowRootOf(flecs::entity entity);
+/// The size of that window (WindowViewport); (0, 0) when unknown.
+[[nodiscard]] glm::vec2 viewportOf(flecs::entity entity);
+
+void registerNativeWindowComponents(flecs::world& world);
+
+}  // namespace engine

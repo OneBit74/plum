@@ -68,6 +68,7 @@ UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard) {
   registerBindingComponents(world);
   registerAccessibilityComponents(world);
   registerUiThreadComponents(world);
+  registerNativeWindowComponents(world);
   containers_ = world.query_builder<const LayoutContainer>().cached().build();
 }
 
@@ -77,35 +78,62 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   runPosted(world);  // what other threads handed over (UiPoster)
   updateAnimations(world, input.seconds);
   updateBindings(world);  // States changed by code, posts and animations reach their widgets
+  syncNativeWindows(world, renderer);
   updateModals(world);  // modals onto the top layer, before anything picks
-  // Ctrl+click on a Mac is a right click: before anything sees the buttons.
-  const PointerState pointer = contextClicks_.filter(input.pointer, shortcutStyleOf(world));
-  // Escape while a tooltip is shown hides it and does nothing else.
-  std::span<const InputEvent> events = input.events;
-  std::vector<InputEvent> withoutEscape;
-  if (tooltipShown(world)) {
-    const auto escape = std::ranges::find_if(events, [](const InputEvent& event) {
-      const auto* key = std::get_if<KeyEvent>(&event);
-      return key != nullptr && key->key == Key::Escape && key->action == KeyAction::Press;
-    });
-    if (escape != events.end()) {
-      hideTooltip(world);
-      withoutEscape.assign(events.begin(), escape);
-      withoutEscape.insert(withoutEscape.end(), escape + 1, events.end());
-      events = withoutEscape;
-    }
+
+  // Every window this frame: the main window, then the native ones, each with its input
+  // and its size (layout, popups and keep-in-view read it from the window's root).
+  std::vector<Frame> frames;
+  frames.push_back(
+      {.root = root, .input = &main_, .pointer = input.pointer, .events = input.events, .withoutEscape = {}});
+  root.ensure<WindowViewport>().size = renderer.viewportSize();
+  for (auto& [id, native] : natives_) {
+    const flecs::entity entity = world.entity(id);
+    const FramebufferSize size = native.window->framebufferSize();
+    const float scale = native.window->contentScale();
+    entity.ensure<WindowViewport>().size =
+        glm::vec2{static_cast<float>(size.width), static_cast<float>(size.height)} / (scale > 0.0F ? scale : 1.0F);
+    frames.push_back({.root = entity,
+                      .input = native.input.get(),
+                      .pointer = native.window->pointer(),
+                      .events = native.window->inputEvents(),
+                      .withoutEscape = {}});
   }
-  // Scrolling first, so new offsets show in this frame's layout.
-  scrolling_.update(root, pointer, focus_.focused(), events, input.seconds);
+  std::vector<flecs::entity> roots;
+  for (Frame& frame : frames) {
+    roots.push_back(frame.root);
+    frame.rawEvents = !frame.events.empty();
+    // Ctrl+click on a Mac is a right click: before anything sees the buttons.
+    frame.pointer = frame.input->contextClicks.filter(frame.pointer, shortcutStyleOf(world));
+    // Escape while a tooltip is shown hides it and does nothing else.
+    if (tooltipShown(world)) {
+      const auto escape = std::ranges::find_if(frame.events, [](const InputEvent& event) {
+        const auto* key = std::get_if<KeyEvent>(&event);
+        return key != nullptr && key->key == Key::Escape && key->action == KeyAction::Press;
+      });
+      if (escape != frame.events.end()) {
+        hideTooltip(world);
+        frame.withoutEscape.assign(frame.events.begin(), escape);
+        frame.withoutEscape.insert(frame.withoutEscape.end(), escape + 1, frame.events.end());
+        frame.events = frame.withoutEscape;
+      }
+    }
+    // Scrolling first, so new offsets show in this frame's layout.
+    frame.input->scrolling.update(frame.root, frame.pointer, frame.input->focus.focused(), frame.events,
+                                  input.seconds);
+  }
   // Lay out the roots whose inputs changed (the others keep their last layout), then the
   // widgets: they place knobs, grips and popups from it.
-  layOutAndPlaceWidgets(root, renderer, true);
+  layOutAndPlaceWidgets(roots, renderer, true);
   (void)detail::takeWidgetsChanged(world);  // from here on: what event handlers change
   // Screen-reader requests act like the frame's input (clicks, focus, values).
   const bool accessed = access_ != nullptr && applyAccessActions(root, access_->takeActions());
-  pointer_.update(root, pointer);
-  focus_.update(root, events, &pointer_);
-  updateTextFields(world, pointer_, pointer, input.seconds, renderer);
+  for (Frame& frame : frames) {
+    frame.input->pointer.update(frame.root, frame.pointer);
+    frame.input->focus.update(frame.root, frame.events, &frame.input->pointer);
+    updateTextFields(world, frame.input->pointer, frame.pointer, input.seconds, renderer,
+                     frames.size() > 1 ? frame.root : flecs::entity{});
+  }
   const bool queued = !world.get<AfterEventsQueue>().actions.empty();
   runAfterEvents(world);  // what handlers queued with afterEvents()
   // The user changed bound widgets (States follow) or handlers set States (widgets follow).
@@ -115,20 +143,106 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   // would draw the old layout (a page never shown before: all its content at its origin)
   // for one frame. Only input runs such handlers: frames with pointer motion alone, or
   // only animations, skip the check.
-  const bool buttons = !pointer.buttonEvents.empty() || pointer.primaryDown || primaryWasDown_ ||
-                       !pointer.secondaryPresses.empty();
-  primaryWasDown_ = pointer.primaryDown;
+  bool inputRan = false;
+  for (Frame& frame : frames) {
+    const PointerState& pointer = frame.pointer;
+    const bool buttons = !pointer.buttonEvents.empty() || pointer.primaryDown || frame.input->primaryWasDown ||
+                         !pointer.secondaryPresses.empty();
+    frame.input->primaryWasDown = pointer.primaryDown;
+    inputRan = inputRan || buttons || frame.rawEvents || pointer.wheel != glm::vec2{0.0F};
+  }
   // A handler changed a widget's state (opened a menu, toggled a switch): run the widgets
   // again, or its popup or parts would follow one frame late.
   const bool widgets = detail::takeWidgetsChanged(world);
-  if (widgets || queued || bound || accessed || buttons || !input.events.empty() || pointer.wheel != glm::vec2{0.0F}) {
+  if (widgets || queued || bound || accessed || inputRan) {
     ENGINE_ZONE_SCOPED_N("Layout after events");
-    layOutAndPlaceWidgets(root, renderer, widgets || bound);
+    layOutAndPlaceWidgets(roots, renderer, widgets || bound);
   }
   if (access_ != nullptr && access_->active()) {
-    accessTree_.send(root, *access_, renderer.contentScale(), focus_.focused());
+    accessTree_.send(root, *access_, renderer.contentScale(), main_.focus.focused());
   }
   ENGINE_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
+}
+
+void UiSystem::syncNativeWindows(flecs::world world, IRenderer& renderer) {
+  // Windows whose entity is gone (or no longer a NativeWindow): surface first, then window.
+  for (auto it = natives_.begin(); it != natives_.end();) {
+    const flecs::entity entity = world.entity(it->first);
+    if (entity.is_alive() && entity.has<NativeWindow>()) {
+      ++it;
+      continue;
+    }
+    renderer.removeSurface(it->second.surface);
+    it = natives_.erase(it);
+  }
+  if (system_ == nullptr || !system_->supportsWindows()) {
+    return;
+  }
+  std::vector<flecs::entity> created;
+  world.each([&](flecs::entity entity, const NativeWindow&) {
+    if (!natives_.contains(entity.id())) {
+      created.push_back(entity);
+    }
+  });
+  for (const flecs::entity entity : created) {
+    const NativeWindow& config = entity.get<NativeWindow>();
+    std::optional<glm::vec2> position = config.position;
+    if (!position && mainWindow_ != nullptr) {
+      // Unplaced: a little in from the main window's top-left, staggered.
+      position = mainWindow_->screenPosition() + glm::vec2{60.0F + (30.0F * static_cast<float>(natives_.size()))};
+    }
+    Native native;
+    native.window = system_->createWindow({.title = config.title,
+                                           .width = static_cast<int>(config.size.x),
+                                           .height = static_cast<int>(config.size.y),
+                                           .position = position,
+                                           .resizable = config.resizable,
+                                           .decorated = config.decorated,
+                                           .floating = config.floating,
+                                           .owner = config.ownedByMain ? mainWindow_ : nullptr});
+    if (native.window == nullptr) {
+      continue;
+    }
+    native.surface = renderer.addSurface(*native.window);
+    native.applied = config;
+    native.input = std::make_unique<WindowInput>();
+    natives_.emplace(entity.id(), std::move(native));
+  }
+  // Changes from code reach the window; a size the user dragged reaches the component.
+  for (auto& [id, native] : natives_) {
+    const flecs::entity entity = world.entity(id);
+    const NativeWindow& config = entity.get<NativeWindow>();
+    if (config.title != native.applied.title) {
+      native.window->setTitle(config.title);
+      native.applied.title = config.title;
+    }
+    if (config.size != native.applied.size) {
+      native.window->setSize(config.size);
+      native.applied.size = config.size;
+    } else {
+      const FramebufferSize size = native.window->framebufferSize();
+      const float scale = native.window->contentScale();
+      const glm::vec2 actual = glm::round(glm::vec2{static_cast<float>(size.width), static_cast<float>(size.height)} /
+                                          (scale > 0.0F ? scale : 1.0F));
+      if (size.width > 0 && actual != native.applied.size) {
+        native.applied.size = actual;
+        entity.ensure<NativeWindow>().size = actual;
+      }
+    }
+    if (native.window->takeCloseRequest()) {
+      entity.emit<CloseRequested>({.reason = CloseReason::WindowButton});
+    }
+  }
+}
+
+IWindow* UiSystem::nativeWindow(flecs::entity entity) const {
+  const auto it = natives_.find(entity.id());
+  return it != natives_.end() ? it->second.window.get() : nullptr;
+}
+
+FocusManager* UiSystem::focus(flecs::entity window) {
+  const auto it = natives_.find(window.id());
+  return it != natives_.end() ? &it->second.input->focus : nullptr;
 }
 
 float UiSystem::nextFrameIn(flecs::world world) {
@@ -136,9 +250,9 @@ float UiSystem::nextFrameIn(flecs::world world) {
   return statesChangedSinceBindings(world) ? 0.0F : in;
 }
 
-void UiSystem::layOutAndPlaceWidgets(flecs::entity root, IRenderer& renderer, bool always) {
-  flecs::world world = root.world();
-  int laidOut = layOutChangedRoots(root, renderer, true);
+void UiSystem::layOutAndPlaceWidgets(std::span<const flecs::entity> windows, IRenderer& renderer, bool always) {
+  flecs::world world = windows.front().world();
+  int laidOut = layOutChangedRoots(windows, renderer, true);
   ENGINE_PLOT("Layout roots laid out", static_cast<std::int64_t>(laidOut));
   if (laidOut == 0 && !always) {
     return;  // nothing changed: widgets and transforms are current
@@ -148,33 +262,55 @@ void UiSystem::layOutAndPlaceWidgets(flecs::entity root, IRenderer& renderer, bo
   constexpr int kMaxRounds = 4;
   for (int round = 0; round < kMaxRounds; ++round) {
     updateWidgets(world, renderer);
-    if (layOutChangedRoots(root, renderer, false) == 0) {
+    if (layOutChangedRoots(windows, renderer, false) == 0) {
       break;
     }
   }
-  updateWorldTransforms(root);
+  for (const flecs::entity window : windows) {
+    updateWorldTransforms(window);
+  }
 }
 
-int UiSystem::layOutChangedRoots(flecs::entity root, IRenderer& renderer, bool detect) {
+int UiSystem::layOutChangedRoots(std::span<const flecs::entity> windows, IRenderer& renderer, bool detect) {
   ENGINE_ZONE_SCOPED_N("Layout roots");
-  flecs::world world = root.world();
-  const glm::vec2 viewport = renderer.viewportSize();
+  flecs::world world = windows.front().world();
   if (detect) {
     detectLayoutChanges(world);
   }
-  const std::vector<flecs::entity> roots = collectRoots(containers_, root);
   int laidOut = 0;
-  for (const flecs::entity layoutRoot : roots) {
-    laidOut += updateLayoutIfChanged(layoutRoot, viewport, renderer) ? 1 : 0;
+  std::size_t count = 0;
+  for (const flecs::entity window : windows) {
+    // Each window's roots get its size as the available space.
+    const WindowViewport* own = window.try_get<WindowViewport>();
+    const glm::vec2 viewport = own != nullptr ? own->size : renderer.viewportSize();
+    const std::vector<flecs::entity> roots = collectRoots(containers_, window);
+    count += roots.size();
+    for (const flecs::entity layoutRoot : roots) {
+      laidOut += updateLayoutIfChanged(layoutRoot, viewport, renderer) ? 1 : 0;
+    }
   }
   ENGINE_ZONE_VALUE(laidOut);
-  ENGINE_PLOT("Layout roots", static_cast<std::int64_t>(roots.size()));
+  ENGINE_PLOT("Layout roots", static_cast<std::int64_t>(count));
   return laidOut;
 }
 
 void UiSystem::draw(flecs::entity root, IRenderer& renderer) {
   ENGINE_ZONE_SCOPED_N("UiSystem::draw");
   submitDrawables(root, renderer);
+  if (natives_.empty()) {
+    return;
+  }
+  // Each native window into its own surface, then back to the main window (the size it
+  // was begun with: viewport x scale).
+  const SurfaceId before = renderer.currentSurface();
+  const float mainScale = renderer.contentScale();
+  const glm::vec2 mainSize = glm::round(renderer.viewportSize() * mainScale);
+  flecs::world world = root.world();
+  for (auto& [id, native] : natives_) {
+    renderer.beginSurface(native.surface, native.window->framebufferSize(), native.window->contentScale());
+    submitDrawables(world.entity(id), renderer);
+  }
+  renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
 }
 
 }  // namespace engine

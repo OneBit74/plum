@@ -227,8 +227,8 @@ provide (`visible = false` opens a hidden window, for rendering without showing 
 ## Setting up an application
 
 ```cpp
-fruit::Component<engine::Application, engine::IRenderer, engine::IWindow, engine::IClipboard,
-                 engine::IImageCache, engine::IFontCache, engine::IAccessibility>
+fruit::Component<engine::Application, engine::IRenderer, engine::IWindow, engine::IWindowSystem,
+                 engine::IClipboard, engine::IImageCache, engine::IFontCache, engine::IAccessibility>
 getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] { return engine::WindowConfig{.title = "My app", .width = 1280, .height = 720}; })
@@ -241,8 +241,9 @@ getRootComponent() {
 }
 
 int main() {
-  fruit::Injector<engine::Application, engine::IRenderer, engine::IWindow, engine::IClipboard,
-                  engine::IImageCache, engine::IFontCache, engine::IAccessibility> injector(getRootComponent);
+  fruit::Injector<engine::Application, engine::IRenderer, engine::IWindow, engine::IWindowSystem,
+                  engine::IClipboard, engine::IImageCache, engine::IFontCache, engine::IAccessibility>
+      injector(getRootComponent);
   engine::IWindow* window = injector.get<engine::IWindow*>();
 
   flecs::world world;  // declared after the injector, so it is destroyed first
@@ -253,6 +254,9 @@ int main() {
   engine::setUiWakeup(world, [window] { window->wake(); });
   // Screen readers see the UI and can operate it (nothing is built until one connects).
   ui.setAccessibility(injector.get<engine::IAccessibility*>());
+  // NativeWindow entities become OS windows of their own (dialogs, tool panels).
+  engine::IWindowSystem* windows = injector.get<engine::IWindowSystem*>();
+  ui.setWindowSystem(windows, window);
   engine::registerImageAssets(world, *injector.get<engine::IImageCache*>());
   // Text without its own font uses the default font.
   engine::registerFontAssets(world, *injector.get<engine::IFontCache*>(), "fonts/Inter-Regular.ttf");
@@ -262,6 +266,7 @@ int main() {
 
   engine::Application* app = injector.get<engine::Application*>();
   app->setOnDemand(true);  // draw only when something changes (see "On-demand frames")
+  app->setWindowSystem(windows);  // input in any window wakes the loop
   const auto start = std::chrono::steady_clock::now();
   app->run([&](engine::IRenderer& renderer) {
     const float seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
@@ -1377,6 +1382,51 @@ std::thread([poster, progress] {                          // progress: a State<i
 asleep: `setUiWakeup(world, [window] { window->wake(); })` lets each post wake it
 (`IWindow::wake()`: safe from any thread, ends `waitEvents()` and makes the next poll report
 input, so a frame is drawn). The web build has no threads.
+
+### Native windows
+
+`ecs/native_window.hpp`. A dialog or tool panel can be a window of the operating system:
+it can leave the main window, sit on another monitor and be moved and resized by the
+user. With `ui.setWindowSystem(system, mainWindow)` (see
+[Setting up an application](#setting-up-an-application)), every entity with
+`NativeWindow` gets an OS window of its own; the entity is the root of that window's
+scene (it has no parent).
+
+```cpp
+const flecs::entity inspector = engine::makeNativeWindow(world, {.title = "Inspector", .size = {260, 200}});
+engine::makeLabel(inspector, "Shown in a window of its own");
+const flecs::entity sound = world.entity().child_of(inspector).set<engine::Checkbox>({.label = "Sound"});
+engine::bind(sound, &engine::Checkbox::checked, settings.sound);  // States work across windows
+inspector.observe<engine::CloseRequested>([inspector](engine::CloseRequested&) {
+  engine::afterEvents(inspector.world(), [inspector] { inspector.destruct(); });  // closes the window
+});
+```
+
+| Field of `NativeWindow` | Meaning |
+|---|---|
+| `title`, `size` | The window's title and content size (logical pixels). Changes from code are applied; a size the user drags is written back. |
+| `position` | Top-left in screen coordinates; unset: a little in from the main window's corner. |
+| `resizable`, `decorated`, `floating` | The user can resize it; the window system's title bar and border; stays above all windows. |
+| `ownedByMain` | Belongs to the main window (default): stays above it, follows it to the background and minimizes with it (macOS so far). |
+
+- `makeNativeWindow(world, NativeWindow, NativeWindowStyle)` makes the entity: the theme's
+  Window color fills the window, and its children are laid out in a column
+  (`NativeWindowStyle`: padding, gap, align).
+- Each window has its own pointer, hover, focus (one `Focused` entity per window; each
+  window remembers its own), Tab order, scrolling and layout size: layout roots in it get
+  its size as the available space, popups (dropdown lists, menus, tooltips) open and flip
+  inside it, `keepInView` keeps windows inside it. `WindowViewport{size}` on every window
+  root (the main root too) holds that size; `viewportOf(entity)` / `windowRootOf(entity)`
+  find it from any entity. `ui.focus(window)` is a native window's `FocusManager`,
+  `ui.nativeWindow(entity)` its `IWindow`.
+- **Closing.** The window's close button emits `CloseRequested{CloseReason::WindowButton}`
+  on the entity; nothing closes by itself. Deleting the entity closes the window (from a
+  handler of one of its own buttons, through `afterEvents`, like any window).
+- States and bindings are world-wide: a control in one window and one in another bound to
+  the same `State` follow each other.
+- Without a window system (or where it cannot make windows) `NativeWindow` entities are
+  not shown.
+- Moving an entity under another window's root moves it to that window.
 
 ### Accessibility
 

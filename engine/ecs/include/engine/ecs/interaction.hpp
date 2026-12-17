@@ -185,6 +185,9 @@ class ContextClicks {
 struct PointerPosition {
   glm::vec2 position{0.0F};
   bool inside{false};
+  /// The root of the window the position is in (several windows: the one the pointer is
+  /// over, else the last one it was over).
+  flecs::entity_t window{0};
 };
 
 /// Turns per-frame pointer samples into Hovered/Pressed tags and Click events. Keeps the

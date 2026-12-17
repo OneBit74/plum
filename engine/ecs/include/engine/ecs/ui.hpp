@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstdint>
+#include <map>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -14,6 +17,7 @@
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/modal.hpp"
+#include "engine/ecs/native_window.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/ui_thread.hpp"
 #include "engine/platform/clipboard.hpp"
@@ -54,6 +58,11 @@ struct UiInput {
 /// whole viewport without one (a screen-filling root). makeWindow() gives windows a
 /// LayoutItem, so they fit their content.
 ///
+/// Several windows: with a window system (setWindowSystem), every NativeWindow entity gets
+/// an OS window of its own; update() handles each window with its own pointer, focus,
+/// scrolling and viewport (`root` is the main window's scene), and draw() draws each into
+/// its window. A window's close button emits CloseRequested (WindowButton) on its entity.
+///
 /// Fonts and images by path still need registerFontAssets() / registerImageAssets(),
 /// which take the asset caches.
 class UiSystem {
@@ -67,8 +76,20 @@ class UiSystem {
   /// (a tab selected, a page shown, a label's text) is laid out within the same update,
   /// so draw() never shows a frame with a stale layout.
   void update(flecs::entity root, const UiInput& input, IRenderer& renderer);
-  /// Submits everything under `root` (between IRenderer::beginFrame and endFrame).
+  /// Submits everything under `root` (between IRenderer::beginFrame and endFrame), and each
+  /// native window's scene into its window.
   void draw(flecs::entity root, IRenderer& renderer);
+
+  /// Native windows (NativeWindow entities become OS windows): `system` makes them, `main`
+  /// is the main window (their owner). Without a window system they are not shown.
+  void setWindowSystem(IWindowSystem* system, const IWindow* main) {
+    system_ = system;
+    mainWindow_ = main;
+  }
+  /// The OS window of a NativeWindow entity (null: none, or not made yet).
+  [[nodiscard]] IWindow* nativeWindow(flecs::entity entity) const;
+  /// The pointer, focus and scrolling of a NativeWindow entity's window (null: none).
+  [[nodiscard]] FocusManager* focus(flecs::entity window);
 
   /// For on-demand frames: the seconds until the UI needs its next frame (0: right away,
   /// infinity: only on input), from what this update saw moving (see requestFrame()), or 0
@@ -81,26 +102,52 @@ class UiSystem {
   /// tree at its end; while no screen reader is connected nothing is built.
   void setAccessibility(IAccessibility* access) { access_ = access; }
 
-  [[nodiscard]] PointerInteraction& pointer() { return pointer_; }
-  [[nodiscard]] FocusManager& focus() { return focus_; }
-  [[nodiscard]] ScrollInteraction& scrolling() { return scrolling_; }
+  /// The main window's.
+  [[nodiscard]] PointerInteraction& pointer() { return main_.pointer; }
+  [[nodiscard]] FocusManager& focus() { return main_.focus; }
+  [[nodiscard]] ScrollInteraction& scrolling() { return main_.scrolling; }
 
  private:
+  // What each window keeps of its input between frames.
+  struct WindowInput {
+    bool primaryWasDown{false};  // for telling whether this frame's input can have run handlers
+    ContextClicks contextClicks;
+    PointerInteraction pointer;
+    FocusManager focus;
+    ScrollInteraction scrolling;
+  };
+  struct Native {
+    std::unique_ptr<IWindow> window;
+    SurfaceId surface{kMainSurface};
+    NativeWindow applied;  // what the OS window was last set to
+    std::unique_ptr<WindowInput> input;
+  };
+  // One window in this frame.
+  struct Frame {
+    flecs::entity root;
+    WindowInput* input;
+    PointerState pointer;
+    std::span<const InputEvent> events;
+    std::vector<InputEvent> withoutEscape;
+    bool rawEvents{false};  // the window had key or text events
+  };
+  // Makes OS windows for new NativeWindow entities, closes those of deleted ones, applies
+  // title and size changes and emits close requests.
+  void syncNativeWindows(flecs::world world, IRenderer& renderer);
   // Lays out the roots that are marked dirty or new, after comparing every laid-out
   // entity's layout inputs with its components when `detect` (detectLayoutChanges: the
   // costly part). Returns how many roots it laid out.
-  int layOutChangedRoots(flecs::entity root, IRenderer& renderer, bool detect);
+  int layOutChangedRoots(std::span<const flecs::entity> windows, IRenderer& renderer, bool detect);
   // Layout, then widgets, repeated while the widgets change layout inputs (new parts and
   // labels mark their root, so the repeats need no detection); then world transforms.
   // Without `always` it does nothing when no layout input changed.
-  void layOutAndPlaceWidgets(flecs::entity root, IRenderer& renderer, bool always);
+  void layOutAndPlaceWidgets(std::span<const flecs::entity> windows, IRenderer& renderer, bool always);
 
   flecs::query<const LayoutContainer> containers_;
-  bool primaryWasDown_{false};  // for telling whether this frame's input can have run handlers
-  ContextClicks contextClicks_;
-  PointerInteraction pointer_;
-  FocusManager focus_;
-  ScrollInteraction scrolling_;
+  WindowInput main_;
+  IWindowSystem* system_{nullptr};
+  const IWindow* mainWindow_{nullptr};
+  std::map<flecs::entity_t, Native> natives_;  // by NativeWindow entity
   IAccessibility* access_{nullptr};
   AccessTreeSender accessTree_;
 };

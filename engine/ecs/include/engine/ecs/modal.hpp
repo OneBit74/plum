@@ -31,10 +31,11 @@ struct Modal {
   float dim{0.0F};
 };
 
-enum class CloseReason : std::uint8_t { Escape, OutsideClick };
+/// WindowButton: the close button of a NativeWindow's OS window.
+enum class CloseReason : std::uint8_t { Escape, OutsideClick, WindowButton };
 
-/// Event on a Modal (see its flags): the user asked to leave it. Observe it to close it,
-/// or ignore it to keep the modal open.
+/// Event on a Modal (see its flags) or a NativeWindow (its close button): the user asked to
+/// leave it. Observe it to close it, or ignore it to keep it open.
 struct CloseRequested {
   CloseReason reason{CloseReason::Escape};
 };

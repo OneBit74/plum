@@ -43,6 +43,19 @@ NativeWindowHandle glfwNativeHandle(GLFWwindow* window) {
   return handle;
 }
 
+bool glfwOccluded(GLFWwindow* window) {
+#if defined(__APPLE__)
+  constexpr unsigned long kNSWindowOcclusionStateVisible = 1UL << 1U;
+  using State = unsigned long (*)(id, SEL);
+  const unsigned long state =
+      reinterpret_cast<State>(objc_msgSend)(glfwGetCocoaWindow(window), sel_registerName("occlusionState"));
+  return (state & kNSWindowOcclusionStateVisible) == 0;
+#else
+  (void)window;
+  return false;
+#endif
+}
+
 void glfwSetOwner(GLFWwindow* window, const NativeWindowHandle& owner) {
   if (owner.window == nullptr) {
     return;

@@ -40,7 +40,7 @@ std::filesystem::path assetsDir() {
 }
 
 // The composition root: the only place that knows which implementations are used.
-fruit::Component<Application, IRenderer, IWindow, IClipboard,
+fruit::Component<Application, IRenderer, IWindow, IWindowSystem, IClipboard,
                  IImageCache, IFontCache, IAccessibility>
 getRootComponent() {
   return fruit::createComponent()
@@ -101,7 +101,7 @@ int main() {
   ENGINE_THREAD_NAME("Main");
   ENGINE_PLOT_PERCENT("Sandbox CPU %");
   try {
-    fruit::Injector<Application, IRenderer, IWindow, IClipboard,
+    fruit::Injector<Application, IRenderer, IWindow, IWindowSystem, IClipboard,
                     IImageCache, IFontCache, IAccessibility>
         injector(getRootComponent);
     const IWindow* window = injector.get<IWindow*>();
@@ -124,6 +124,9 @@ int main() {
     setUiWakeup(world, [wakeable] { wakeable->wake(); });
     IAccessibility* access = injector.get<IAccessibility*>();
     ui.setAccessibility(access);
+    // Native windows (the Settings window's Inspector) get OS windows of their own.
+    IWindowSystem* windows = injector.get<IWindowSystem*>();
+    ui.setWindowSystem(windows, window);
     registerImageAssets(world, *images);
     // Text in the scene without a font of its own uses this one.
     registerFontAssets(world, *injector.get<IFontCache*>(), "fonts/Inter-Regular.ttf");
@@ -157,6 +160,7 @@ int main() {
     // Frames only when something changes (input, motion, a blinking caret...);
     // SANDBOX_CONTINUOUS=1 draws every display refresh instead.
     Application* app = injector.get<Application*>();
+    app->setWindowSystem(windows);  // input in any window wakes the loop
     const char* continuous = std::getenv("SANDBOX_CONTINUOUS");
     app->setOnDemand(continuous == nullptr || std::string_view{continuous} != "1");
     app->run([&](IRenderer& target) {

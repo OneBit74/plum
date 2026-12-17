@@ -169,7 +169,10 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
 
   // Focus asked for by code without a FocusManager (widgets: a menu taking the keyboard).
   flecs::world world = root.world();
-  if (const FocusRequest* request = world.try_get<FocusRequest>(); request != nullptr && request->pending) {
+  // With several windows each has a FocusManager: the one whose window holds the target
+  // takes the request.
+  if (const FocusRequest* request = world.try_get<FocusRequest>();
+      request != nullptr && request->pending && (!alive(request->target) || within(request->target, root))) {
     const flecs::entity target = request->target;
     world.ensure<FocusRequest>() = {};
     focus(alive(target) && visible(target) ? target : flecs::entity{});

@@ -6,6 +6,7 @@
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/native_window.hpp"
 #include "engine/ecs/scene.hpp"
 
 namespace engine::detail {
@@ -49,7 +50,8 @@ flecs::entity makePopup(flecs::entity owner, const std::optional<glm::vec4>& col
 void placePopup(flecs::entity popup, glm::vec2 below, glm::vec2 above, const IRenderer& renderer) {
   const LayoutRect* rect = popup.try_get<LayoutRect>();
   const float height = rect != nullptr ? rect->size.y : 0.0F;
-  const float viewport = renderer.viewportSize().y;
+  const float own = viewportOf(popup).y;  // the popup's window (several native windows)
+  const float viewport = own > 0.0F ? own : renderer.viewportSize().y;
   // Above when it would leave the window below and fits above (as native menus do).
   const bool flip = viewport > 0.0F && below.y + height > viewport && above.y - height >= 0.0F;
   const glm::vec2 topLeft = flip ? glm::vec2{above.x, above.y - height} : below;

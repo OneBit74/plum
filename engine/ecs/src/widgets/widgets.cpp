@@ -10,6 +10,7 @@
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/native_window.hpp"
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/text_field.hpp"
@@ -97,13 +98,18 @@ void registerWidgetComponents(flecs::world& world) {
 namespace {
 
 // Shifts outermost windows back inside the viewport (see StackingContext::keepInView).
-void keepWindowsInView(flecs::world& world, glm::vec2 viewport) {
+void keepWindowsInView(flecs::world& world, glm::vec2 fallback) {
   ENGINE_ZONE_SCOPED;
-  if (viewport.x <= 0.0F || viewport.y <= 0.0F) {
-    return;
-  }
   world.each([&](flecs::entity e, const StackingContext& context, Transform2D& transform) {
     if (!context.keepInView || e.has<BeingDragged>() || stackingContextOf(e) != e) {
+      return;
+    }
+    // The window it is shown in (several native windows), else the renderer's.
+    glm::vec2 viewport = viewportOf(e);
+    if (viewport.x <= 0.0F || viewport.y <= 0.0F) {
+      viewport = fallback;
+    }
+    if (viewport.x <= 0.0F || viewport.y <= 0.0F) {
       return;
     }
     glm::vec2 lo{0.0F};

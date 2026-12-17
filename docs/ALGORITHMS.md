@@ -247,6 +247,20 @@ in the same commit (see `CLAUDE.md`).
   calls `ecs_set_child_order` once, only when the order differs (then marks the layout
   dirty). Rows are made in `updateBindings`, outside event delivery, so deleting a row from
   its own button's click handler is safe.
+- **Several windows** (`ui.cpp`). The main window's root and each `NativeWindow` entity
+  are window roots. `UiSystem::update` runs the world-wide steps once (posted functions,
+  animations, bindings, modals, queued actions) and the per-window ones for each window
+  with that window's input: the Ctrl+click filter, scrolling, pointer, focus and text
+  fields keep their state per window (`WindowInput`); text fields take only their own
+  window's pointer (root filter), a focus request is taken by the `FocusManager` whose
+  window holds the target, and the `PointerPosition` singleton is written by the window
+  the pointer is in. Layout and widgets run once over all windows: each window's layout
+  roots get its `WindowViewport` size, and widgets read the size of the window their entity
+  is in (`viewportOf`: the top ancestor's), so popups flip and windows stay in view per
+  window. `draw` submits each window's scene after `beginSurface` of its renderer surface.
+  `syncNativeWindows` makes OS windows and surfaces for new entities, removes those of
+  deleted ones (surface first), applies title and size changes, writes back user resizes
+  and turns close buttons into `CloseRequested`.
 - **Posting from other threads.** `UiPoster` holds a shared, mutex-protected vector of
   functions plus a wake function; `post` appends under the lock and calls the wake function
   outside it; `runPosted` swaps the vector out under the lock and runs it on the UI thread.

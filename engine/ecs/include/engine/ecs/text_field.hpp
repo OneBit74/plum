@@ -94,9 +94,11 @@ struct TextSubmitted {};
 void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard);
 
 /// Per frame, after FocusManager::update(): wraps the text, places the caret and selection
-/// from the mouse, blinks the caret and scrolls to keep it in view.
+/// from the mouse, blinks the caret and scrolls to keep it in view. With `root` (several
+/// windows: the pointer is one window's), only the fields under it.
 void updateTextFields(flecs::world& world, const PointerInteraction& interaction,
-                      const PointerState& pointer, float seconds, const IRenderer& renderer);
+                      const PointerState& pointer, float seconds, const IRenderer& renderer,
+                      flecs::entity root = {});
 
 /// The scrollbar thumb of a multi-line field in its local space (left, top, width,
 /// height); zero size when the text fits.
