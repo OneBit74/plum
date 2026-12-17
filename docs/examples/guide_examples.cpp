@@ -477,6 +477,50 @@ flecs::entity recipeLiveLabel(flecs::entity root) {
   return window;
 }
 
+flecs::entity recipeAnimation(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-animation
+  const flecs::entity window =
+      engine::makeWindow(root, {.width = engine::SizeRule::fixed(224), .gap = 8, .title = "Download"});
+  const flecs::entity row = world.entity().child_of(window).set<engine::LayoutContainer>(
+      {.direction = engine::LayoutDirection::Row, .gap = 8, .align = engine::LayoutAlign::Center});
+  const flecs::entity more = engine::makeButton(row, "More");
+  // A busy square turning at a constant rate. Animated entities are Floating: layout does
+  // not place them, so what the animation writes stays.
+  const flecs::entity holder = world.entity().child_of(row).set<engine::LayoutItem>(
+      {engine::SizeRule::fixed(16), engine::SizeRule::fixed(16)});
+  const flecs::entity spinner = world.entity().child_of(holder).add<engine::Floating>()
+      .set<engine::Transform2D>({.position = {8, 8}, .rotation = 0.4F})
+      .set<engine::BoxVisual>({.size = {10, 10}, .color = {0.4F, 0.6F, 1, 1}});
+  engine::animate(spinner, engine::spin(4.0F));
+  // A bar whose fill follows its width with a spring and fades to its new color.
+  const flecs::entity track = world.entity().child_of(window)
+      .set<engine::LayoutItem>({engine::SizeRule::fixed(200), engine::SizeRule::fixed(8)})
+      .set<engine::BoxVisual>({})
+      .set<engine::Themed>({.box = engine::ThemeColor::Field, .radius = engine::ThemeRadius::Round});
+  const flecs::entity fill = world.entity().child_of(track).add<engine::Floating>()
+      .set<engine::Transform2D>({})
+      .set<engine::BoxVisual>({.size = {50, 8}, .color = {0.4F, 0.6F, 1, 1}, .pivot = {0, 0}})
+      .set<engine::Themed>({.radius = engine::ThemeRadius::Round});
+  const engine::AnimatedField size = engine::field(&engine::BoxVisual::size);
+  engine::animate(fill, engine::Spring{.field = size});
+  engine::animate(fill, engine::Transition{.field = engine::field(&engine::BoxVisual::color), .seconds = 0.5F});
+  // The handler only sets the new values; the animations show the way there.
+  more.observe<engine::Click>([fill, size, spinner](engine::Click&) {
+    // Where the width is heading, not where it is on the way.
+    const float width = std::min(engine::animationTarget(fill, size)->x + 50.0F, 200.0F);
+    engine::BoxVisual& box = fill.ensure<engine::BoxVisual>();
+    box.size.x = width;
+    if (width == 200.0F) {
+      box.color = {0.3F, 0.8F, 0.4F, 1};
+      engine::stopAnimations(spinner);
+    }
+    fill.modified<engine::BoxVisual>();
+  });
+  // guide:end
+  return window;
+}
+
 flecs::entity recipeBindings(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-bindings
@@ -668,6 +712,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-fonts", .title = "The default font and a font by path", .build = recipeFonts},
       {.name = "recipe-images", .title = "An image by path and the missing-image placeholder", .build = recipeImages},
       {.name = "recipe-live-label", .title = "A window with a live label and a close button", .build = recipeLiveLabel},
+      {.name = "recipe-animation", .title = "A window with a spinning square and a progress bar", .build = recipeAnimation},
       {.name = "recipe-modal", .title = "A modal dialog over a status label", .build = recipeModal},
       {.name = "recipe-bindings", .title = "Audio settings kept in States", .build = recipeBindings},
       {.name = "recipe-list", .title = "Errands kept in a State, one row per item", .build = recipeList},

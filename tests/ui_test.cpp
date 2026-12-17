@@ -123,6 +123,27 @@ TEST_F(UiSystemTest, AnimationsRunWithTheFrameTime) {
   EXPECT_EQ(seen, 2.5F);
 }
 
+TEST_F(UiSystemTest, AFieldAClickSetsMovesThereWithoutShowingTheNewValueFirst) {
+  const flecs::entity w = window(root, {10, 10});
+  const flecs::entity button = box(w).add<engine::Interactive>();
+  // A free-standing marker that slides to wherever the click handler puts it.
+  const flecs::entity marker = world.entity().child_of(root).set<Transform2D>({.position = {0, 0}});
+  const engine::AnimatedField position = engine::field(&Transform2D::position);
+  engine::animate(marker, engine::Transition{.field = position, .seconds = 1.0F, .ease = engine::ease::linear});
+  button.observe<engine::Click>([marker](engine::Click&) { marker.ensure<Transform2D>().position = {100, 0}; });
+  ui.update(root, {.seconds = 0.0F}, renderer);
+  const glm::vec2 at{30, 45};
+  ui.update(root, {.pointer = {.position = at, .primaryDown = true, .inside = true}, .seconds = 1.0F}, renderer);
+  ui.update(root, {.pointer = {.position = at, .inside = true}, .seconds = 2.0F}, renderer);  // the click
+  // This frame draws the marker where it was, and the world transform agrees.
+  EXPECT_EQ(marker.get<Transform2D>().position, glm::vec2(0, 0));
+  EXPECT_EQ(glm::vec2(marker.get<engine::WorldTransform2D>().matrix[2]), glm::vec2(0, 0));
+  EXPECT_EQ(engine::UiSystem::nextFrameIn(world), 0.0F);
+  ui.update(root, {.pointer = {.position = at, .inside = true}, .seconds = 2.5F}, renderer);
+  EXPECT_EQ(marker.get<Transform2D>().position, glm::vec2(50, 0));
+  EXPECT_EQ(glm::vec2(marker.get<engine::WorldTransform2D>().matrix[2]), glm::vec2(50, 0));
+}
+
 TEST_F(UiSystemTest, DrawSubmitsTheScene) {
   window(root, {10, 10});
   int boxes = 0;

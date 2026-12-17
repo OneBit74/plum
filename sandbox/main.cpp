@@ -156,7 +156,6 @@ int main() {
     });
 
     startCpuMeasurement();
-    const auto start = std::chrono::steady_clock::now();
     // Frames only when something changes (input, motion, a blinking caret...);
     // SANDBOX_CONTINUOUS=1 draws every display refresh instead.
     Application* app = injector.get<Application*>();
@@ -164,8 +163,9 @@ int main() {
     const char* continuous = std::getenv("SANDBOX_CONTINUOUS");
     app->setOnDemand(continuous == nullptr || std::string_view{continuous} != "1");
     app->run([&](IRenderer& target) {
-      const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
-      const float seconds = elapsed.count();
+      // The application's clock stops while it is paused (minimized, a hidden page), so
+      // animations continue where they were.
+      const auto seconds = static_cast<float>(app->seconds());
       ++frame;
       updateAccessView(root, *access, target.contentScale());  // the Gallery's screen-reader page
       ui.update(root, uiInput(*window, seconds), target);  // animations, layout, input, widgets

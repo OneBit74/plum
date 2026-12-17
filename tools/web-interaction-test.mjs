@@ -270,6 +270,29 @@ if (results.every((r) => r.startsWith('PASS'))) {
     });
     await expectLine(/sandbox: sound on/, 'the press toggled the checkbox');
   });
+  await step('markers follow a new value with a Transition and a Spring', async () => {
+    // A card in the Gallery's first page, then back to its tab and down the bar to the last
+    // page, "Animation"; its first control is Move.
+    await click(GalleryStrip.x - (GalleryStrip.w / 2) + 30, GalleryStrip.y);
+    await expectLine(/sandbox: card 1/, 'card');
+    await shiftTab();
+    for (let i = 0; i < 8; i++) {
+      await key('ArrowDown', 'ArrowDown', 40, '');
+    }
+    await expectLine(/sandbox: gallery Animation/, 'animation page');
+    await key('Tab', 'Tab', 9, '');
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: animation move right/, 'move');
+    await expectLine(/sandbox: animation transition arrived/, 'the transition arrives');
+    await expectLine(/sandbox: animation spring arrived/, 'the spring comes to rest');
+    // Back to the first page for the next step.
+    await shiftTab();
+    for (let i = 0; i < 8; i++) {
+      await key('ArrowUp', 'ArrowUp', 38, '');
+    }
+    await expectLine(/sandbox: gallery Scrolling/, 'back to the first page');
+    lines.length = 0;  // the pages passed on the way must not answer the next step's waits
+  });
   await step('a list bound to a State adds, sorts, checks off and removes rows by key', async () => {
     // A card in the Gallery's first page, then back to its tab and down the bar to "List".
     await click(GalleryStrip.x - (GalleryStrip.w / 2) + 30, GalleryStrip.y);

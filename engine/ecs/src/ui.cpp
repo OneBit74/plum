@@ -170,6 +170,9 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   runAfterEvents(world);  // what handlers queued with afterEvents()
   // The user changed bound widgets (States follow) or handlers set States (widgets follow).
   const bool bound = updateBindings(world);
+  // Followed fields (Transition, Spring) that handlers or bindings set: they start moving
+  // from the value shown instead of showing the new one for a frame.
+  const bool followed = updateAnimationTargets(world);
   // Handlers may have changed what layout reads (a tab shows another page, a click
   // changes a label, a tab is closed): lay out and place widgets again now, or this frame
   // would draw the old layout (a page never shown before: all its content at its origin)
@@ -186,7 +189,7 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   // A handler changed a widget's state (opened a menu, toggled a switch): run the widgets
   // again, or its popup or parts would follow one frame late.
   const bool widgets = detail::takeWidgetsChanged(world);
-  if (widgets || queued || bound || accessed || inputRan) {
+  if (widgets || queued || bound || followed || accessed || inputRan) {
     ENGINE_ZONE_SCOPED_N("Layout after events");
     layOutAndPlaceWidgets(roots, renderer, widgets || bound);
   }

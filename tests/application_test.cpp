@@ -160,6 +160,37 @@ TEST(ApplicationTest, PausesWhileTheWindowIsNotVisible) {
   EXPECT_EQ(app->skippedFrames(), 2U);
 }
 
+TEST(ApplicationTest, ItsClockStopsWhileNothingIsVisible) {
+  NiceMock<MockWindow> window;
+  NiceMock<MockRenderer> renderer;
+  bool visible = true;
+  ON_CALL(window, isVisible()).WillByDefault([&] { return visible; });
+  engine::IWindow* windowPtr = &window;
+  engine::IRenderer* rendererPtr = &renderer;
+  fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
+  engine::Application* app = injector.get<engine::Application*>();
+  double wall = 100.0;
+  app->setClock([&] { return wall; });
+  std::vector<double> seen;
+  const auto frame = [&] { app->runFrame([&](engine::IRenderer&) { seen.push_back(app->seconds()); }); };
+
+  frame();
+  wall += 2.0;
+  frame();
+  // Minimized for 10 s: the clock stands still, also while asked during the pause.
+  visible = false;
+  wall += 0.5;
+  frame();  // skipped: the pause starts here
+  wall += 10.0;
+  EXPECT_DOUBLE_EQ(app->seconds(), 2.5);
+  frame();  // skipped
+  visible = true;
+  frame();  // restored: drawn at the time the pause began
+  wall += 1.0;
+  frame();
+  EXPECT_EQ(seen, (std::vector<double>{0.0, 2.0, 2.5, 3.5}));
+}
+
 TEST(ApplicationTest, ABrowserFrameIsSkippedWhileThePageIsHidden) {
   NiceMock<MockWindow> window;
   StrictMock<MockRenderer> renderer;  // no rendering at all

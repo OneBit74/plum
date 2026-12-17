@@ -160,6 +160,8 @@ flecs::entity buildSettings(flecs::entity root) {
       .observe<Toggled>([](flecs::entity self, Toggled& t) {
         self.world().query_builder<Animated>().with<DemoMotion>().build().each(
             [on = t.on](Animated& animated) { animated.paused = !on; });
+        self.world().query_builder().with<DemoMotion>().build().each(
+            [on = t.on](flecs::entity e) { pauseAnimations(e, !on); });
         report("demo motion %s", t.on ? "on" : "off");
       });
   cpuLine = makeLabel(window, "CPU", 13.0F, ThemeColor::TextDim);

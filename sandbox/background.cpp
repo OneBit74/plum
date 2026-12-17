@@ -40,11 +40,11 @@ ImageData makeDot(int index, std::uint32_t size) {
   return makeImage(size, size, pixels);
 }
 
-// Turns the entity at `speed` radians per second.
-Animated spin(float speed) {
-  return {[speed](flecs::entity e, const AnimationTime& time) {
-    e.ensure<Transform2D>().rotation = time.seconds * speed;
-  }};
+// Turns `e` at `speed` radians per second (the engine's Rate animation), as decoration the
+// Settings window's "Demo motion" switch pauses.
+flecs::entity spinning(flecs::entity e, float speed) {
+  animate(e, spin(speed));
+  return e.add<DemoMotion>();
 }
 
 }  // namespace
@@ -55,7 +55,7 @@ flecs::entity cpuLine;
 // The demo content outside the windows (images, overlapping boxes, text samples, the dot
 // grid), as entities under one group. The group is created before the windows and its
 // entities in drawing order, so draws with equal layer and z keep that order. What moves
-// gets an Animated callback where it is built.
+// gets its animation (spinning, an Animated callback) where it is built.
 void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images) {
   const flecs::entity group = place(root, {0.0F, 0.0F});
 
@@ -66,7 +66,7 @@ void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images)
     place(group, {x + (size * 0.5F), 60.0F}).set<ImageVisual>({.image = icon, .size = glm::vec2{size}});
     x += size + 16.0F;
   }
-  place(group, {x + 48.0F, 60.0F}).set<ImageVisual>({.image = icon, .size = glm::vec2{96.0F}}).set(spin(1.0F)).add<DemoMotion>();
+  spinning(place(group, {x + 48.0F, 60.0F}).set<ImageVisual>({.image = icon, .size = glm::vec2{96.0F}}), 1.0F);
   place(group, {x + 160.0F, 60.0F})
       .set<ImageVisual>({.image = icon, .size = glm::vec2{96.0F}, .tint = {1.0F, 0.85F, 0.3F, 0.8F}});
 
@@ -76,9 +76,9 @@ void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images)
   place(group, {640.0F, 380.0F}, 2.0F).set<BoxVisual>({.size = {320.0F, 220.0F}, .color = {0.35F, 0.85F, 0.45F, 0.6F}});
   place(group, {800.0F, 330.0F}, 3.0F).set<BoxVisual>({.size = {320.0F, 220.0F}, .color = {0.35F, 0.55F, 0.95F, 0.6F}});
   // On layer 1, so it draws on top of everything above.
-  place(group, {640.0F, 360.0F}, 0.0F, 1)
-      .set<BoxVisual>({.size = {180.0F, 180.0F}, .color = {1.0F, 1.0F, 1.0F, 0.35F}})
-      .set(spin(1.0F)).add<DemoMotion>();
+  spinning(place(group, {640.0F, 360.0F}, 0.0F, 1)
+               .set<BoxVisual>({.size = {180.0F, 180.0F}, .color = {1.0F, 1.0F, 1.0F, 0.35F}}),
+           1.0F);
 
   // z = 2.5 puts the heading between the green (2) and blue (3) boxes.
   place(group, {220.0F, 190.0F}, 2.5F).set<TextVisual>({.text = "Slug text on bgfx", .size = 56.0F});
@@ -116,10 +116,9 @@ void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images)
 
   // Rotated text: one label spinning around its pen start, and a fan of labels at fixed
   // angles to compare how edges look at different rotations.
-  place(group, {780.0F, 650.0F}, 10.0F)
-      .set<TextVisual>({.text = "spinning", .size = 28.0F, .color = {1.0F, 0.85F, 0.4F, 1.0F}})
-      .set(spin(0.5F))
-      .add<DemoMotion>();
+  spinning(place(group, {780.0F, 650.0F}, 10.0F)
+               .set<TextVisual>({.text = "spinning", .size = 28.0F, .color = {1.0F, 0.85F, 0.4F, 1.0F}}),
+           0.5F);
   for (int i = 0; i < 5; ++i) {
     place(group, {60.0F, 360.0F}, 10.0F, 0, -0.6F + (0.3F * static_cast<float>(i)))
         .set<TextVisual>({.text = "rotated 20 px", .size = 20.0F, .color = {0.92F, 0.92F, 0.95F, 1.0F}});

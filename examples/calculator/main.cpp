@@ -2,7 +2,6 @@
 // Everything on screen is plain ECS: each segment is a BoxVisual whose color is switched
 // on or off, and the keys are makeButton()s in a four-column grid. The keyboard works too.
 #include <array>
-#include <chrono>
 #include <cstdio>
 #include <iterator>
 #include <string>
@@ -242,10 +241,8 @@ int main() {
 
   Application* app = injector.get<Application*>();
   app->setOnDemand(true);  // draw only when something changes
-  const auto start = std::chrono::steady_clock::now();
   app->run([&](IRenderer& renderer) {
-    const float seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
-    ui.update(root, uiInput(*window, seconds), renderer);
+    ui.update(root, uiInput(*window, static_cast<float>(app->seconds())), renderer);
     ui.draw(root, renderer);
     app->requestFrameIn(UiSystem::nextFrameIn(world));
   });

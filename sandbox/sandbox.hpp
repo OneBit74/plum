@@ -53,7 +53,7 @@ struct ClickCounter {
 };
 
 // Decorative motion that the Settings window's "Demo motion" switch pauses (paused
-// Animated components ask for no frames, so the UI can go idle).
+// Animated components and animations ask for no frames, so the UI can go idle).
 struct DemoMotion {};
 
 // A new child entity of `parent`: inside a layout container it is laid out (once a visual

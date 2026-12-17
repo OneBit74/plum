@@ -8,12 +8,15 @@
 // tags that wrap into lines, percentage widths and a button pushed to the end. Screen
 // reader: what VoiceOver sees (the focused node), a described image and a hidden decoration.
 // List: a to-do list whose rows follow a State<std::vector<Item>> by key (bindEach): add,
-// check off, delete and sort; kept rows keep their focus. Right click the
+// check off, delete and sort; kept rows keep their focus. Animation: markers following a
+// new value (Transition, Spring), a tween with a chosen easing, a spinner. Right click the
 // window: reopen closed pages, or an About dialog (dims the screen) that an outside click
 // closes; focus goes back to where it was.
 #include "sandbox.hpp"
 
 #include <algorithm>
+#include <array>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -21,6 +24,7 @@
 
 #include "engine/ecs/accessibility.hpp"
 #include "engine/ecs/after_events.hpp"
+#include "engine/ecs/animation.hpp"
 #include "engine/ecs/bindings.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
@@ -258,6 +262,88 @@ void openAbout(flecs::entity root) {
 flecs::entity accessStatus;
 flecs::entity accessFocus;
 
+// Animations of fields, no callbacks: Move sets a new x that two markers follow, one with a
+// Transition (eased), one with a Spring (overshoots a little); Tween runs a ball across and
+// back with the easing chosen in the dropdown; the square spins at a constant Rate and a
+// click pauses it. Arrivals and ends come as AnimationFinished.
+void animationPage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  constexpr float kMarker = 14.0F;
+  // A track: markers inside are Floating (layout does not place them; animations move them).
+  const auto track = [&](float height) {
+    return child(p)
+        .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(height)})
+        .set<BoxVisual>({})
+        .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control});
+  };
+  const auto marker = [&](flecs::entity parent, float y, ThemeColor role) {
+    return child(parent)
+        .add<Floating>()
+        .set<Transform2D>({.position = {2.0F, y}})
+        .set<BoxVisual>({.size = glm::vec2{kMarker}, .pivot = {0, 0}})
+        .set<Themed>({.box = role, .radius = ThemeRadius::Round});
+  };
+  // The far end of a track for a marker (its width once laid out).
+  const auto farEnd = [](flecs::entity t) {
+    return t.has<LayoutRect>() ? t.get<LayoutRect>().size.x - kMarker - 2.0F : 120.0F;
+  };
+  const AnimatedField position = field(&Transform2D::position);
+
+  const flecs::entity moveRow = child(p).set<LayoutContainer>(
+      {.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const flecs::entity move = makeButton(moveRow, "Move", {.textSize = 13.0F, .padding = {10, 3, 10, 3}})
+                                 .set<Anchor>({"AnimationMove"});
+  hint(moveRow, "Transition above, Spring below").ensure<LayoutItem>().width = SizeRule::grow();
+  const flecs::entity follow = track(42);
+  const flecs::entity eased = marker(follow, 4.0F, ThemeColor::Accent);
+  const flecs::entity sprung = marker(follow, 24.0F, ThemeColor::Danger);
+  animate(eased, Transition{.field = position, .seconds = 0.6F, .ease = ease::inOutCubic});
+  animate(sprung, Spring{.field = position, .stiffness = 120.0F, .damping = 12.0F});
+  eased.observe<AnimationFinished>([](AnimationFinished&) { report("animation transition arrived"); });
+  sprung.observe<AnimationFinished>([](AnimationFinished&) { report("animation spring arrived"); });
+  // The handler only sets the new positions; the animations make them move.
+  move.observe<Click>([follow, eased, sprung, farEnd](Click&) {
+    const bool right = eased.get<Transform2D>().position.x < 10.0F &&
+                       animationTarget(eased, field(&Transform2D::position)).value_or(glm::vec4{0.0F}).x < 10.0F;
+    const float x = right ? farEnd(follow) : 2.0F;
+    eased.ensure<Transform2D>().position.x = x;
+    sprung.ensure<Transform2D>().position.x = x;
+    report("animation move %s", right ? "right" : "left");
+  });
+
+  const flecs::entity tweenRow = child(p).set<LayoutContainer>(
+      {.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const flecs::entity run = makeButton(tweenRow, "Tween", {.textSize = 13.0F, .padding = {10, 3, 10, 3}});
+  const flecs::entity easing = child(tweenRow).set<Dropdown>(
+      {.options = {"Linear", "Out cubic", "In-out cubic", "Out back", "CSS ease"}, .selected = 2, .size = 13.0F});
+  // A square spinning at a constant rate; a click pauses or resumes it.
+  const flecs::entity holder = child(tweenRow)
+                                   .set<LayoutItem>({SizeRule::fixed(22), SizeRule::fixed(22)})
+                                   .add<Interactive>()
+                                   .set<Tooltip>({.text = "Rate: turns at a constant speed; click to pause"});
+  const flecs::entity square = child(holder).add<Floating>().set<Transform2D>({.position = {11, 11}})
+      .set<BoxVisual>({.size = {14, 14}}).set<Themed>({.box = ThemeColor::Accent, .radius = ThemeRadius::Control});
+  animate(square, spin(3.0F));
+  holder.observe<Click>([square, paused = std::make_shared<bool>(false)](Click&) {
+    *paused = !*paused;
+    pauseAnimations(square, *paused);
+    report("animation spinner %s", *paused ? "paused" : "running");
+  });
+  const flecs::entity lane = track(20);
+  const flecs::entity ball = marker(lane, 3.0F, ThemeColor::Accent);
+  ball.observe<AnimationFinished>([](AnimationFinished&) { report("animation tween finished"); });
+  run.observe<Click>([lane, ball, easing, farEnd](Click&) {
+    const std::array<Easing, 5> curves{ease::linear, ease::outCubic, ease::inOutCubic, ease::outBack,
+                                       ease::cubicBezier(0.25F, 0.1F, 0.25F, 1.0F)};
+    const int chosen = std::clamp(easing.get<Dropdown>().selected, 0, 4);
+    // Across and back (yoyo), from the start each time.
+    animate(ball, Tween{.field = field(&Transform2D::position), .to = glm::vec2{farEnd(lane), 3.0F},
+                        .from = glm::vec2{2.0F, 3.0F}, .seconds = 0.8F,
+                        .ease = curves[static_cast<std::size_t>(chosen)], .repeat = 1, .yoyo = true});
+    report("animation tween %s", easing.get<Dropdown>().options[static_cast<std::size_t>(chosen)].c_str());
+  });
+}
+
 // Screen readers: the page shows what the engine tells them (the same tree, built here for
 // display); an entity described with Accessible and one left out.
 void accessibilityPage(flecs::entity tabs) {
@@ -392,7 +478,7 @@ flecs::entity buildGallery(flecs::entity root) {
   const flecs::entity window = makeWindow(root, {.position = {250.0F, 100.0F}, .width = SizeRule::fixed(380.0F),
                                                  .gap = 8, .layer = 3, .title = "Gallery"});
   const flecs::entity tabs =
-      child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List", "Screen reader"}, .size = kTextSize,
+      child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List", "Screen reader", "Animation"}, .size = kTextSize,
                                .vertical = true, .closable = true, .detachable = true, .group = "gallery"})
           // One height for every page, so the window keeps its size when the tab changes.
           .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(200)});
@@ -423,6 +509,7 @@ flecs::entity buildGallery(flecs::entity root) {
   layoutPage(tabs);
   listPage(tabs);
   accessibilityPage(tabs);
+  animationPage(tabs);
   window.set<ContextMenu>({.items = {{.label = "Reopen closed pages"}, {.separator = true}, {.label = "About…"}},
                            .size = kTextSize})
       .observe<MenuChosen>([root](flecs::entity self, MenuChosen& chosen) {

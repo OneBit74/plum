@@ -288,6 +288,40 @@ TEST_F(RecipeTest, AWindowWithALiveLabel) {
   EXPECT_TRUE(window.has<engine::Hidden>());
 }
 
+TEST_F(RecipeTest, AnimatingValuesFollowsWhatTheHandlerSets) {
+  build("recipe-animation");
+  const flecs::entity more = first([](flecs::entity e) { return e.has<engine::Button>(); });
+  const flecs::entity fill = first([](flecs::entity e) {
+    return e.has<engine::BoxVisual>() && e.has<engine::Floating>() && e.get<engine::BoxVisual>().size.y == 8.0F;
+  });
+  const flecs::entity spinner = first([](flecs::entity e) {
+    return e.has<engine::BoxVisual>() && e.has<engine::Floating>() && e.get<engine::BoxVisual>().size.y == 10.0F;
+  });
+  ASSERT_TRUE(fill.is_valid());
+  ASSERT_TRUE(spinner.is_valid());
+  const float turned = spinner.get<engine::Transform2D>().rotation;
+  step();
+  EXPECT_GT(spinner.get<engine::Transform2D>().rotation, turned);  // it spins
+  // A click: the width is not 100 at once, it springs there.
+  click(center(more));
+  EXPECT_EQ(fill.get<engine::BoxVisual>().size.x, 50.0F);
+  step();
+  const float moving = fill.get<engine::BoxVisual>().size.x;
+  EXPECT_GT(moving, 50.0F);
+  EXPECT_LT(moving, 100.0F);
+  // Two clicks more while it moves: each adds to where it is heading, up to full.
+  click(center(more));
+  click(center(more));
+  for (int i = 0; i < 200; ++i) {
+    step();
+  }
+  EXPECT_EQ(fill.get<engine::BoxVisual>().size.x, 200.0F);
+  EXPECT_EQ(fill.get<engine::BoxVisual>().color, glm::vec4(0.3F, 0.8F, 0.4F, 1));  // faded to green
+  const float stopped = spinner.get<engine::Transform2D>().rotation;
+  step();
+  EXPECT_EQ(spinner.get<engine::Transform2D>().rotation, stopped);
+}
+
 TEST_F(RecipeTest, SettingsKeptInStatesFollowCodeAndTheUser) {
   build("recipe-bindings");
   const flecs::entity box = first([](flecs::entity e) { return e.has<engine::Checkbox>(); });

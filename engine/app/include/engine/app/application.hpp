@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <functional>
 #include <limits>
+#include <optional>
 
 #include <fruit/fruit.h>
 
@@ -18,7 +19,7 @@ class Application {
   using FrameCallback = std::function<void(IRenderer&)>;
 
   INJECT(Application(IWindow* window, IRenderer* renderer))
-      : window_(window), renderer_(renderer) {}
+      : window_(window), renderer_(renderer), start_(steadyNow()) {}
   ~Application();
   Application(const Application&) = delete;
   Application& operator=(const Application&) = delete;
@@ -26,8 +27,8 @@ class Application {
   /// Runs until the window closes. In a browser (Emscripten) the browser drives the frames
   /// and this call does not return. While the window is not visible (minimized; in a
   /// browser: the page is hidden) it pauses: no frames, the desktop loop sleeps in
-  /// IWindow::waitEvents() instead of spinning. Time keeps passing meanwhile, so callbacks
-  /// that use wall-clock time see a jump after a pause.
+  /// IWindow::waitEvents() instead of spinning. Wall-clock time keeps passing meanwhile;
+  /// seconds() does not.
   void run(const FrameCallback& onFrame = {});
   /// One iteration of the loop: poll events, begin the frame, onFrame, end the frame.
   /// Skipped (after polling) while the window is not visible, and in on-demand mode when
@@ -64,6 +65,16 @@ class Application {
     maxUnfocusedFrameRate_ = unfocused;
   }
 
+  /// The application's clock: seconds since the Application was made, not counting the
+  /// time it was paused (no window visible; in a browser also stretches of more than
+  /// kBrowserPauseSeconds without animation frames, as in a background tab). Pass it to
+  /// UiSystem::update (uiInput), so animations, caret blinking and delays continue where
+  /// they were after a pause instead of jumping ahead.
+  [[nodiscard]] double seconds() const;
+  /// Replaces the wall clock that run(), requestFrameIn() and seconds() read (monotonic
+  /// seconds); for tests. seconds() counts from this call.
+  void setClock(std::function<double()> clock);
+
   /// Frames skipped so far because the window was not visible.
   [[nodiscard]] std::uint64_t skippedFrames() const { return skippedFrames_; }
   /// Frames drawn so far, and loop iterations in on-demand mode that drew nothing.
@@ -80,9 +91,15 @@ class Application {
   /// a window without focus is drawn at most 30 times a second.
   static constexpr double kMaxFrameRate = 120.0;
   static constexpr double kMaxUnfocusedFrameRate = 30.0;
+  /// In a browser, a gap this long between animation frames counts as a pause (browsers
+  /// stop calling a hidden page; the desktop loop sees the window's visibility instead).
+  static constexpr double kBrowserPauseSeconds = 0.5;
 
  private:
-  [[nodiscard]] static double now();
+  [[nodiscard]] static double steadyNow();
+  [[nodiscard]] double now() const { return clock_ ? clock_() : steadyNow(); }
+  void pausedNow();   // the loop found nothing visible
+  void resumedNow();  // a frame is drawn: a pause before it ends
 
   // The part of runFrame() after polling; also the frame inside the OS's own event loops.
   void frameAfterPoll(const FrameCallback& onFrame);
@@ -106,6 +123,11 @@ class Application {
   double maxFrameRate_{kMaxFrameRate};
   double maxUnfocusedFrameRate_{kMaxUnfocusedFrameRate};
   double lastFrameAt_{-std::numeric_limits<double>::infinity()};
+  std::function<double()> clock_;
+  double start_;                       // now() when seconds() was 0
+  double paused_{0.0};                 // seconds paused before the current pause
+  std::optional<double> pausedSince_;  // the current pause's start
+  double lastIterationAt_{-std::numeric_limits<double>::infinity()};  // browser: the last call
   const FrameCallback* running_{nullptr};  // run()'s callback, while it runs
   bool inFrame_{false};
 };

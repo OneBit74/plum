@@ -1,9 +1,16 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <functional>
+#include <optional>
+#include <string_view>
+#include <type_traits>
+#include <typeinfo>
+#include <utility>
 
 #include <flecs.h>
+#include <glm/glm.hpp>
 
 namespace engine {
 
@@ -32,10 +39,217 @@ struct AnimationClock {
   bool started{false};
 };
 
+// --- Ready-made animations of fields (no callbacks) ---
+
+/// A value of an animated field: a float, vec2, vec3 or vec4 (the first `size` components
+/// of `value`). Made implicitly from any of them.
+struct FieldValue {
+  glm::vec4 value{0.0F};
+  int size{1};
+
+  FieldValue() = default;
+  FieldValue(float v) : value{v, 0.0F, 0.0F, 0.0F} {}                        // NOLINT(google-explicit-constructor)
+  FieldValue(glm::vec2 v) : value{v, 0.0F, 0.0F}, size{2} {}                 // NOLINT(google-explicit-constructor)
+  FieldValue(glm::vec3 v) : value{v, 0.0F}, size{3} {}                       // NOLINT(google-explicit-constructor)
+  FieldValue(glm::vec4 v) : value{v}, size{4} {}                             // NOLINT(google-explicit-constructor)
+};
+
+namespace detail {
+
+template <typename T>
+constexpr int fieldSize() {
+  if constexpr (std::is_same_v<T, float>) {
+    return 1;
+  } else if constexpr (std::is_same_v<T, glm::vec2>) {
+    return 2;
+  } else if constexpr (std::is_same_v<T, glm::vec3>) {
+    return 3;
+  } else {
+    static_assert(std::is_same_v<T, glm::vec4>, "animated fields are float, glm::vec2, glm::vec3 or glm::vec4");
+    return 4;
+  }
+}
+
+template <typename T>
+glm::vec4 toFieldVector(const T& v) {
+  return FieldValue{v}.value;
+}
+
+template <typename T>
+T fromFieldVector(glm::vec4 v) {
+  if constexpr (std::is_same_v<T, float>) {
+    return v.x;
+  } else {
+    return T{v};
+  }
+}
+
+[[nodiscard]] std::uint64_t fieldId(std::size_t type, std::size_t offset);
+[[nodiscard]] std::uint64_t fieldId(std::string_view name);
+
+}  // namespace detail
+
+/// Which value of an entity an animation changes: made by field(). Two fields are the same
+/// when they name the same member of the same component (or the same name).
+class AnimatedField {
+ public:
+  using Read = std::function<glm::vec4(flecs::entity)>;
+  using Write = std::function<void(flecs::entity, glm::vec4)>;
+
+  AnimatedField() = default;
+  AnimatedField(std::uint64_t id, int size, Read read, Write write)
+      : id_(id), size_(size), read_(std::move(read)), write_(std::move(write)) {}
+
+  [[nodiscard]] std::uint64_t id() const { return id_; }
+  [[nodiscard]] int size() const { return size_; }
+  [[nodiscard]] bool valid() const { return read_ && write_; }
+  [[nodiscard]] glm::vec4 read(flecs::entity e) const { return read_(e); }
+  void write(flecs::entity e, glm::vec4 value) const { write_(e, value); }
+  [[nodiscard]] bool operator==(const AnimatedField& other) const { return id_ == other.id_; }
+
+ private:
+  std::uint64_t id_{0};
+  int size_{1};
+  Read read_;
+  Write write_;
+};
+
+/// A member of a component, e.g. `field(&Transform2D::rotation)` or
+/// `field(&BoxVisual::color)`: read from the entity's component (a default one when it has
+/// none), written with ensure + modified, so layout and widgets see the change.
+template <typename C, typename T>
+AnimatedField field(T C::* member) {
+  static const C probe{};
+  const auto offset = static_cast<std::size_t>(reinterpret_cast<const char*>(&(probe.*member)) -
+                                               reinterpret_cast<const char*>(&probe));
+  return {detail::fieldId(typeid(C).hash_code(), offset), detail::fieldSize<T>(),
+          [member](flecs::entity e) {
+            const C* c = e.try_get<C>();
+            return detail::toFieldVector<T>(c != nullptr ? c->*member : probe.*member);
+          },
+          [member](flecs::entity e, glm::vec4 value) {
+            e.ensure<C>().*member = detail::fromFieldVector<T>(value);
+            e.modified<C>();
+          }};
+}
+
+/// Any other value (one component of a vector, a value computed from several): `name`
+/// identifies it, `read` and `write` get and set it, e.g.
+/// `field<float>("x", [](flecs::entity e) { ... }, [](flecs::entity e, float x) { ... })`.
+template <typename T>
+AnimatedField field(std::string_view name, std::function<T(flecs::entity)> read,
+                    std::function<void(flecs::entity, T)> write) {
+  return {detail::fieldId(name), detail::fieldSize<T>(),
+          [read = std::move(read)](flecs::entity e) { return detail::toFieldVector<T>(read(e)); },
+          [write = std::move(write)](flecs::entity e, glm::vec4 value) { write(e, detail::fromFieldVector<T>(value)); }};
+}
+
+/// An easing curve: progress 0..1 in, eased progress out (0 at 0, 1 at 1; may overshoot).
+using Easing = std::function<float(float)>;
+
+namespace ease {
+[[nodiscard]] float linear(float t);
+[[nodiscard]] float inQuad(float t);
+[[nodiscard]] float outQuad(float t);
+[[nodiscard]] float inOutQuad(float t);
+[[nodiscard]] float inCubic(float t);
+[[nodiscard]] float outCubic(float t);
+[[nodiscard]] float inOutCubic(float t);
+[[nodiscard]] float inOutSine(float t);
+[[nodiscard]] float outBack(float t);  // overshoots a little, then settles
+/// CSS's cubic-bezier(x1, y1, x2, y2); x1 and x2 in [0, 1].
+[[nodiscard]] Easing cubicBezier(float x1, float y1, float x2, float y2);
+}  // namespace ease
+
+/// From `from` (default: the field's value when the tween is added) to `to` in `seconds`,
+/// after `delay`, shaped by `ease`. `repeat` more runs (-1: forever); `yoyo`: every other
+/// run goes back. Emits AnimationFinished at the end (not when it runs forever).
+struct Tween {
+  AnimatedField field{};
+  FieldValue to{};
+  std::optional<FieldValue> from{};
+  float seconds{0.25F};
+  float delay{0.0F};
+  Easing ease{ease::inOutCubic};
+  int repeat{0};
+  bool yoyo{false};
+};
+
+/// Changes the field by `perSecond` every second, for as long as it runs.
+struct Rate {
+  AnimatedField field{};
+  FieldValue perSecond{};
+};
+
+/// Turns the entity (Transform2D::rotation) at `radiansPerSecond`.
+[[nodiscard]] Rate spin(float radiansPerSecond);
+
+/// Follows changes: when code sets the field (directly, in a handler, through a binding),
+/// it moves from where it was to the new value in `seconds`, shaped by `ease`, instead of
+/// jumping. A change during the move starts over from where it is.
+struct Transition {
+  AnimatedField field{};
+  float seconds{0.25F};
+  Easing ease{ease::outCubic};
+};
+
+/// Follows changes like Transition, moved by a damped spring: it keeps its speed when the
+/// target changes and comes to rest when within `precision` of it (value and speed).
+/// Stiffer springs are faster, more damping overshoots less (critical: 2 * sqrt(stiffness
+/// * mass)).
+struct Spring {
+  AnimatedField field{};
+  float stiffness{170.0F};
+  float damping{26.0F};
+  float mass{1.0F};
+  float precision{0.001F};
+};
+
+/// Event on the entity: a Tween ended, or a Transition or Spring arrived. Not emitted for
+/// animations that are stopped or replaced.
+struct AnimationFinished {
+  std::uint64_t field{0};
+  [[nodiscard]] bool is(const AnimatedField& f) const { return field == f.id(); }
+};
+
+/// Starts animating `e`'s field; an animation of the same field on `e` is replaced (the
+/// value stays where it is). Safe in event handlers. A Tween with an explicit `from` writes
+/// it at once; it starts moving with the next updateAnimations.
+void animate(flecs::entity e, Tween tween);
+void animate(flecs::entity e, Rate rate);
+void animate(flecs::entity e, Transition transition);
+void animate(flecs::entity e, Spring spring);
+
+/// Stops the animation of `field` on `e` (the value stays where it is), or all of them.
+void stopAnimation(flecs::entity e, const AnimatedField& field);
+void stopAnimations(flecs::entity e);
+
+/// Pauses or resumes all of `e`'s animations: paused ones do not change and ask for no
+/// frames; when resumed they continue where they were.
+void pauseAnimations(flecs::entity e, bool paused);
+
+/// Whether `field` on `e` is moving: a Tween or Rate runs, a Transition or Spring has not
+/// arrived yet.
+[[nodiscard]] bool animating(flecs::entity e, const AnimatedField& field);
+
+/// Where `field` on `e` is heading: a Tween's end value, a Transition's or Spring's target.
+/// Code that changes a followed value relative to itself reads this, not the field, which
+/// shows the value on its way. Empty without such an animation.
+[[nodiscard]] std::optional<glm::vec4> animationTarget(flecs::entity e, const AnimatedField& field);
+
 void registerAnimationComponents(flecs::world& world);
 
-/// Runs every Animated callback once, in no particular order. Call once per frame before
-/// layout and updateWorldTransforms(), so the changes show in the same frame.
+/// Runs every Animated callback once, in no particular order, then advances the field
+/// animations (animate()). Call once per frame before layout and updateWorldTransforms(),
+/// so the changes show in the same frame. `seconds` is a monotonic time; with
+/// Application::seconds() it stops while the application is paused, so animations continue
+/// where they were instead of jumping ahead.
 void updateAnimations(flecs::world& world, float seconds);
+
+/// Catches the changes code made to followed fields (Transition, Spring) since
+/// updateAnimations, so they start moving from the value shown instead of jumping for one
+/// frame. UiSystem::update calls it after the frame's event handlers and bindings. Returns
+/// whether it caught one (and put the shown value back).
+bool updateAnimationTargets(flecs::world& world);
 
 }  // namespace engine

@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <utility>
 
 #include "engine/core/profiling.hpp"
 
@@ -11,8 +13,35 @@
 
 namespace engine {
 
-double Application::now() {
+double Application::steadyNow() {
   return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+}
+
+void Application::setClock(std::function<double()> clock) {
+  clock_ = std::move(clock);
+  start_ = now();
+  paused_ = 0.0;
+  pausedSince_.reset();
+  lastIterationAt_ = -std::numeric_limits<double>::infinity();
+}
+
+double Application::seconds() const {
+  const double t = now();
+  const double paused = paused_ + (pausedSince_ ? t - *pausedSince_ : 0.0);
+  return t - start_ - paused;
+}
+
+void Application::pausedNow() {
+  if (!pausedSince_) {
+    pausedSince_ = now();
+  }
+}
+
+void Application::resumedNow() {
+  if (pausedSince_) {
+    paused_ += now() - *pausedSince_;
+    pausedSince_.reset();
+  }
 }
 
 void Application::requestFrameIn(double seconds) {
@@ -50,6 +79,15 @@ void Application::modalLoopFrame() {
 
 void Application::runFrame(const FrameCallback& onFrame) {
   ENGINE_ZONE_SCOPED;
+#if defined(__EMSCRIPTEN__)
+  // Browsers stop calling a hidden page (and slow down a background one): a long gap
+  // between calls was a pause, whether or not the page reports itself hidden now.
+  const double t = now();
+  if (!pausedSince_ && t - lastIterationAt_ > kBrowserPauseSeconds && std::isfinite(lastIterationAt_)) {
+    paused_ += t - lastIterationAt_;
+  }
+  lastIterationAt_ = t;
+#endif
   {
     ENGINE_ZONE_SCOPED_N("Poll events");
     poll();
@@ -60,9 +98,11 @@ void Application::runFrame(const FrameCallback& onFrame) {
 void Application::frameAfterPoll(const FrameCallback& onFrame) {
   // Nothing to show (minimized window, hidden page): no update, no rendering.
   if (!visible()) {
+    pausedNow();
     ++skippedFrames_;
     return;
   }
+  resumedNow();
   if (onDemand_) {
     if (hadInput()) {
       settle_ = kSettleFrames;
@@ -111,6 +151,7 @@ void Application::run(const FrameCallback& onFrame) {
       // Paused: sleep until something happens (restoring the window is an event) instead
       // of spinning; the timeout keeps shouldClose() and visibility checks going.
       ENGINE_ZONE_SCOPED_N("Paused (window invisible)");
+      pausedNow();
       wait(kPausedWaitSeconds);
       poll();
       ++skippedFrames_;

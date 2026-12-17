@@ -30,7 +30,7 @@ Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them fr
 
 ## Current state (2026-12-17)
 
-Builds warning-free and all tests pass (543 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free and all tests pass (562 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
 ```
 flake.nix              dev shells (default, gles, web), package, checks; pinned sources for bgfx/bx/bimg, Fruit, flecs, accesskit-c
@@ -93,12 +93,12 @@ Completed items are removed from this list (owner, 2026-12-17); what was built i
    2. *Coverage gaps:* the rounded-corner and shadow GPU tests ran on Metal only; no real browser/mobile GPU test; no Wayland, Windows or ARM build or CI; no IME (blocks CJK input).
 2. **Open points** (collected 2026-12-13 at the owner's request; order not decided):
    1. *Widgets:* the switch track color fades with the knob; keyboard reordering of tabs (e.g. Ctrl+Shift+Left/Right) and middle-click to close; browser-test steps for the Gallery, submenus and tab dragging; Ctrl+click, submenus and their hover delay not yet tried by hand.
-   2. *Windows and focus:* a pause-aware animation clock (wall-clock jumps after a pause), animation helpers without callbacks (e.g. a ready-made spin or tween component).
+   2. *Animation:* animating laid-out entities (layout overwrites positions and sizes it places; e.g. a layout transition that eases children to their new places), keyframe sequences of more than two values.
    3. *Performance:* finer re-layout (1.1); draw-call reduction only if measurements call for it (measured 2026-12-16: not needed; options in "Rendering": a shared box/image shader, overlap-aware reordering); per-rect view rects instead of scissors and damage for order-only changes (see "Rendering").
    4. *Text and input:* IME composition, emacs-style Ctrl bindings on Mac text fields (Ctrl+A/E/K), explicit bidi controls (RLE, LRI, ...) and a forced paragraph direction, a caret affinity for soft-wrap boundaries, hit areas for text runs, kinetic (fling) scrolling for touch, key repeat acceleration for scrolling.
    5. *Rendering:* sRGB-correct blending and filtering, nine-slice images, resolution-aware (@2x) images, per-corner theme radius roles (the sandbox card's header takes `windowRadius` once, so it does not follow theme changes), rounded images (avatars), exact Gaussian shadow corners (the distance-based blur is a little fuller outside corners).
    6. *Platforms and testing:* native Wayland (needs a `wl_egl_window` for bgfx), Windows and ARM builds with CI runners; a test on a real browser GPU, especially mobile (medium precision); the minimized-window pause on a desktop (owner); kept frames and partial redraws on Vulkan/OpenGL/X11; an engine-level `TestId` for UI tests if apps want the sandbox's anchor scheme; a radio group step in the browser interaction test.
-3. **Desktop and games from one engine** (owner, 2026-12-17; order of the groups is the suggested order; IME, Windows builds and animation helpers are under 2.4, 2.6 and 2.2):
+3. **Desktop and games from one engine** (owner, 2026-12-17; order of the groups is the suggested order; IME and Windows builds are under 2.4 and 2.6):
    1. *Decide early (they shape the API; design note for the first two: `docs/design/accessibility-and-binding.md`, open questions at its end):* accessibility, the open parts (the tree, actions and the macOS adapter exist, see "Accessibility"): Windows and Linux adapters (`accesskit_windows_subclassing_adapter_new` on the HWND, `accesskit_unix_adapter_new`), text runs for character-wise reading of text fields, scroll actions, live regions for status text, a check with a screen reader in Safari and Chrome (Firefox done; CI checks Chromium's tree), editing text fields through the page's elements (mobile screen readers type into the focused element); native windows, the open parts (see "Several native windows"): owner windows on Windows/Linux (X11 transient hint compiled, not tried), checking on Vulkan/OpenGL/D3D that a window not drawn into keeps its picture while another presents (checked in bgfx's Metal source only), a preview of a torn-off tab following the pointer, a drop where windows overlap going to the bar in the window in front (now the first matching bar wins), keeping native windows on screen (placement and size: a torn-off window can reach under the Dock or past the screen edge), trying by hand what the session has not driven yet (the native modal dialog's buttons, VoiceOver in a second window, right clicks and context menus in a native window), frames during live resize on Windows/X11 (GLFW blocks there too; only macOS is handled); directional focus navigation (arrow keys and gamepad move to the nearest control in that direction, in `FocusManager` next to the Tab order).
    2. *Embedding in games:* rendering the UI into a texture (world-space panels, in-game screens, post effects; the partial-redraw canvas is already a render target); the UI rendering into views the game chooses, between its own passes, instead of owning `bgfx::frame()`; custom shaders per UI element (materials).
    3. *Desktop:* sharper small text (snap baseline and x-height to the pixel grid, slight stem darkening at 11-13 px on 1x screens); native file dialogs, the macOS menu bar, files dropped from the OS, per-monitor DPI changes; virtualized lists (entities only for visible rows; build on `bindEach`, see "Keyed lists") and table/tree widgets.
@@ -113,6 +113,7 @@ Out of scope for now: font hinting (sharper small text is approached differently
 - Hidden-window rendering (guide pictures, GPU tests) is untried on Linux/X11 and Wayland.
 - The calculator example's web build links but was not run in a browser. The sandbox's worker-thread demo, menu check marks, nested windows (presses/drags), the Gallery layout grip and the About dialog were not tried by hand.
 - `ui_bench` has not run on Linux/Vulkan or the web build.
+- `Application::seconds()` across a real minimize or a background browser tab was not tried by hand (unit-tested with a fake clock).
 
 ## Notes by area
 
@@ -174,6 +175,13 @@ Out of scope for now: font hinting (sharper small text is approached differently
 
 flecs 4.2 cannot (1) create an observer for an event while that event is delivered, or (2) delete an ancestor of the entity an event is delivered on (crashes). Inside handlers flecs also defers operations (new entities have no components yet) and hands out stage-bound entities that must not be kept. Owner's decision: `afterEvents(world, fn)` runs such work at the end of `UiSystem::update`. **On every flecs upgrade (owner request):** check whether both cases still crash (a Click observer creating 100 Click observers with 200 existing; a child's observer deleting its parent); if fixed upstream, `afterEvents` becomes optional and the guide's pitfall can go.
 
+### Animation
+
+- `ecs/animation.hpp`: `Animated` callbacks, and field animations without callbacks: `animate(entity, Tween | Rate | Transition | Spring)` on any float/vec member (`field(&C::member)`) or named read/write pair; `spin()`, easings incl. `cubicBezier`, `AnimationFinished`, stop/pause/`animationTarget`. Transition and Spring follow values code sets; `updateAnimationTargets` (in `UiSystem::update` after the handlers) keeps a click's change from showing for a frame before the move. Owner chose all four kinds and arbitrary fields (2026-12-17).
+- Tracks live in a world singleton keyed by entity id, not in components, so `animate` inside handlers is not deferred.
+- `Application::seconds()` is the pause-aware clock (time paused while nothing is visible, browser gaps > 0.5 s) that the sandbox, calculator and guide pass to `ui.update`. Widgets read time from the `AnimationClock`, so they follow it.
+- Layout overwrites what it places: animate Floating entities or fields layout does not write (roadmap 2.2).
+
 ### States and bindings
 
 - `State<T>` (`core/state.hpp`): shared cell, version counter, reads recorded inside bindings; debug builds assert on use from another thread. `bind` (two-way, code wins a same-frame conflict), `effect`, `bindText`, `bindShown`, `bindWith<C>`; `updateBindings` repeats while bindings set States (max 8 rounds).
@@ -206,7 +214,7 @@ Design and owner's decisions in `docs/design/native-windows.md`.
 
 ### Sandbox, guide and examples
 
-- The sandbox shows every feature in windows by topic (Settings, Widgets, Gallery with tabbed pages, layout panel, scroll list, accent picker, ECS card) and reports actions as `sandbox: ...` lines for the browser test. On-demand by default (`SANDBOX_CONTINUOUS=1` for continuous); `ENGINE_DEBUG_ATLAS=1` shows atlas page 0; F5 resets moved windows.
+- The sandbox shows every feature in windows by topic (Settings, Widgets, Gallery with tabbed pages incl. Animation, layout panel, scroll list, accent picker, ECS card) and reports actions as `sandbox: ...` lines for the browser test. On-demand by default (`SANDBOX_CONTINUOUS=1` for continuous); `ENGINE_DEBUG_ATLAS=1` shows atlas page 0; F5 resets moved windows.
 - Guide pictures and recipes come from `docs/examples/guide_examples.cpp` (see CLAUDE.md); `guide_images` writes the PNGs (own zlib PNG writer) and rewrites the guide's code blocks.
 - `examples/calculator`: a one-file app (seven-segment display, num pad, keyboard) with only window, renderer and font cache.
 - Test images are generated by `tools/make_test_images.py`.

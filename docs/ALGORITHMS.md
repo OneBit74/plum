@@ -199,7 +199,7 @@ in the same commit (see `CLAUDE.md`).
 ## Frame loop
 
 `engine/app/src/application.cpp`, `engine/platform/src/glfw_native.cpp`, `engine/ecs/src/frames.cpp`, `ui.cpp`, `after_events.cpp`,
-`bindings.cpp`, `ui_thread.cpp`, `engine/core/include/engine/core/state.hpp`
+`bindings.cpp`, `ui_thread.cpp`, `animation.cpp`, `engine/core/include/engine/core/state.hpp`
 
 - **On-demand frames.** An event-driven loop: frame requests reduce to the earliest
   deadline (one value in the `FrameDemand` singleton, then `Application::nextFrameAt_`);
@@ -211,9 +211,33 @@ in the same commit (see `CLAUDE.md`).
   every window its input collected so far and runs the part of a frame after polling;
   `Application` ignores ticks outside `run()` and during its own frame (re-entrancy).
   The timer never fires in the default mode, where our own loop runs.
+- **Pause-aware clock** (`Application::seconds()`): wall-clock time minus paused time. A
+  pause starts at the first loop iteration that finds no window visible and ends at the
+  next drawn frame; its length is added to a running total. In a browser, which stops
+  calling a hidden page, a gap of more than 0.5 s between calls counts as a pause too.
+- **Field animations** (`animate`). One singleton maps each entity id to its tracks (one
+  per field), outside the entities so that adding one inside an event handler is not
+  deferred by flecs; dead entities are dropped on the next update. A field is a pair of
+  type-erased read/write functions over a `vec4` (float to vec4 by components), identified
+  by a hash of (component type, member offset) or of a name. Per update each track is
+  stepped and its new value collected; the writes (`ensure` + `modified`) and the
+  `AnimationFinished` events come after the entity's tracks, so observers may start or stop
+  animations. *Tween*: the time since its first update minus the delay gives the run
+  (floor of time / duration) and the fraction in it, reversed on odd runs for a yoyo, then
+  eased and interpolated; past the last run it writes the exact end value. *Rate*: value +=
+  rate × (time since its last step). *Transition* and *Spring* follow changes by keeping
+  the last value they wrote: a field that differs from it was set by code, which becomes
+  the target, and the shown value is written back (exact comparison, since only the code's
+  change makes them differ). `updateAnimationTargets` repeats that check after the frame's
+  handlers, so a change made by a click is never drawn before the move starts. A
+  transition interpolates from the shown value with the elapsed fraction; a spring
+  integrates semi-implicit Euler (velocity first) in steps of at most 1/240 s, snaps to the
+  target after a gap of more than 1 s, and rests once offset and speed are below
+  `precision` per component. `ease::cubicBezier` finds the curve parameter for x by
+  bisection (24 steps; x is monotonic for x1, x2 in [0, 1]).
 - **UiSystem order**: posted functions, animations, bindings, modals onto the top layer, the Ctrl+click filter,
   scrolling, layout (changed roots), widgets, world transforms, pointer, focus, text
-  fields, queued actions, bindings again; then, when handlers or bindings changed layout inputs or a widget component
+  fields, queued actions, bindings again, followed animation targets; then, when handlers or bindings changed layout inputs or a widget component
   (an `OnSet` observer per widget type sets a `WidgetsChanged` flag, cleared after the
   first widget pass: a menu opened, a switch toggled), layout (changed roots), widgets and
   world transforms once more, so the frame never draws a stale layout or a popup a frame

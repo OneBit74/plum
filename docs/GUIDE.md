@@ -279,9 +279,9 @@ int main() {
   engine::Application* app = injector.get<engine::Application*>();
   app->setOnDemand(true);  // draw only when something changes (see "On-demand frames")
   app->setWindowSystem(windows);  // input in any window wakes the loop
-  const auto start = std::chrono::steady_clock::now();
   app->run([&](engine::IRenderer& renderer) {
-    const float seconds = std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count();
+    // The application's clock: it stops while the app is paused (see "The frame loop").
+    const auto seconds = static_cast<float>(app->seconds());
     ui.update(root, engine::uiInput(*window, seconds), renderer);
     // your logic: react to tags, change components (see the frame loop below)
     ui.draw(root, renderer);
@@ -300,7 +300,12 @@ lifetime: they release GPU resources through the renderer.
 a hidden browser page (another tab, a minimized browser), gets no frames, and the desktop
 loop sleeps in `IWindow::waitEvents()` until something happens instead of spinning
 (`IWindow::isVisible()`, `Application::skippedFrames()`). Wall-clock time keeps running,
-so animations driven by it jump ahead after a pause.
+but **`Application::seconds()`**, the application's clock, does not: it counts seconds since
+the `Application` was made without the time paused (in a browser also any stretch of more
+than `kBrowserPauseSeconds`, 0.5 s, without animation frames, as in a background tab).
+Pass it to `ui.update`, and animations, caret blinking and delays continue where they were
+after a pause instead of jumping ahead. `setClock(fn)` replaces the wall clock it reads
+(tests).
 
 **Several windows.** `IWindowSystem` (from `getWindowComponent()`, with the main window)
 makes more OS windows: `createWindow(WindowConfig)` returns an `IWindow` (null in a browser,
@@ -369,8 +374,9 @@ asks for to keep its CPU line current):
 - **Requests:** `app.requestFrameIn(seconds)`, normally with
   `UiSystem::nextFrameIn(world)` at the end of each frame. In the ECS,
   `requestFrame(world, inSeconds)` (`ecs/frames.hpp`) asks for one; the engine does for
-  what moves on its own: `Animated` callbacks that are not paused and not inside a `Hidden`
-  subtree (every frame), smooth scrolling and auto-scroll, indeterminate progress bars,
+  what moves on its own: `Animated` callbacks and animations (`animate`) that are not paused
+  and not inside a `Hidden` subtree (every frame while they move; a tween's delay asks for
+  the frame it ends), smooth scrolling and auto-scroll, indeterminate progress bars,
   a sliding switch knob,
   the caret blink of a focused text field (twice a second), a tooltip's delay. Call it
   from your own code when something changes without input (a timer, a network reply);
@@ -397,7 +403,7 @@ them):
 
 ```cpp
 engine::runPosted(world);                                 // 0. functions posted from other threads
-engine::updateAnimations(world, seconds);                 //    Animated callbacks
+engine::updateAnimations(world, seconds);                 //    Animated callbacks, animate()
 engine::updateBindings(world);                            //    States -> widgets and labels
 engine::updateModals(world);                              //    modals onto the top layer
 pointerState = contextClicks.filter(pointerState,         //    Ctrl+click -> right click
@@ -413,6 +419,8 @@ focus.update(root, events, &pointer);                     // 5. focus, KeyInput/
 engine::updateTextFields(world, pointer, pointerState, seconds, renderer);  // 6.
 engine::runAfterEvents(world);                            // 7. actions handlers queued
 engine::updateBindings(world);                            //    user changes -> States -> other views
+engine::updateAnimationTargets(world);                    //    followed fields set by handlers:
+                                                          //    shown where they were, then moving
 // 8. after frames with input (keys, text, buttons, the wheel, a held button, queued
 //    actions, bindings that ran) and if handlers changed what layout reads: step 2 again (layout,
 //    widgets, layout... until stable) and updateWorldTransforms, so draw() shows it
@@ -1274,17 +1282,84 @@ for (int i = 1; i <= 20; ++i) {
 
 ### Animation
 
-`ecs/animation.hpp`. `registerAnimationComponents(world)` once,
-`updateAnimations(world, seconds)` every frame before layout (step 0 of the frame loop).
+`ecs/animation.hpp`. `registerAnimationComponents(world)` once (`UiSystem` does),
+`updateAnimations(world, seconds)` every frame before layout (step 0 of the frame loop),
+`updateAnimationTargets(world)` after the frame's handlers (`UiSystem::update` does both).
+Two ways to make things move: **field animations** (`animate`), ready-made motions of a
+component's value that need no code per frame, and **`Animated`** callbacks for anything
+else. Both run on the time given to `updateAnimations`; with `Application::seconds()` it
+stops while the application is paused (see [The frame loop](#the-frame-loop)).
+
+#### Field animations
+
+```cpp
+const engine::AnimatedField rotation = engine::field(&engine::Transform2D::rotation);
+engine::animate(icon, engine::spin(2.0F));                                     // turns forever
+engine::animate(badge, engine::Tween{.field = engine::field(&engine::Transform2D::scale),
+                                     .to = glm::vec2{1.3F}, .seconds = 0.4F,
+                                     .repeat = -1, .yoyo = true});             // pulses
+engine::animate(panel, engine::Transition{.field = engine::field(&engine::Transform2D::position)});
+panel.ensure<engine::Transform2D>().position.x = 300;  // slides there in 0.25 s
+```
+
+**Fields.** `engine::field(&Component::member)` names a `float`, `glm::vec2`, `glm::vec3` or
+`glm::vec4` member of a component (`Transform2D::position`, `rotation`, `scale`,
+`BoxVisual::color` and `size`, `TextVisual::color`, `ImageVisual::tint`, a member of your
+own component...). It is read from the entity's component (a default one when it has none)
+and written with `ensure` + `modified`, so layout and widgets see the change. For anything
+else (one component of a vector, a value spread over several fields) give a name and two
+functions: `engine::field<float>("x", read, write)` with `read(entity) -> float` and
+`write(entity, float)`. Fields are equal when they name the same member (or name).
+
+**Animations.** `animate(entity, animation)` starts one; an animation of the same field on
+that entity is replaced (the value stays where it is). Safe in event handlers. Values
+(`to`, `from`, `perSecond`) are a `FieldValue`, made from a float or vector of the field's
+type.
+
+| Animation | Fields (default) | What it does |
+|---|---|---|
+| `Tween` | `field`, `to`, `from` (the current value), `seconds` (0.25), `delay` (0), `ease` (`ease::inOutCubic`), `repeat` (0; -1 forever), `yoyo` (false) | From `from` to `to` in `seconds` after `delay`, shaped by `ease`; `repeat` more runs, every other one backwards with `yoyo`. An explicit `from` is written at once (also during the delay). Starts with the next `updateAnimations`. Ends exactly on its last value (`to`, or `from` when a yoyo's last run went back) and emits `AnimationFinished`. |
+| `Rate` | `field`, `perSecond` | Adds `perSecond` × the time passed every frame, for as long as it runs (other changes to the value stay). `spin(radiansPerSecond)` is a `Rate` of `Transform2D::rotation`. |
+| `Transition` | `field`, `seconds` (0.25), `ease` (`ease::outCubic`) | Follows changes: when code sets the field (in a handler, through a binding, anywhere), it moves there from the value shown, instead of jumping. A change on the way starts over from where it is. Emits `AnimationFinished` on arrival. |
+| `Spring` | `field`, `stiffness` (170), `damping` (26), `mass` (1), `precision` (0.001) | Follows changes like `Transition`, moved by a damped spring: keeps its speed when the target changes, overshoots when damping is below critical (2 √(stiffness × mass)), and rests on the target (emitting `AnimationFinished`) once value and speed are within `precision`. |
+
+Easings (`engine::Easing`, any `float(float)` from 0..1 to 0..1): `ease::linear`, `inQuad`,
+`outQuad`, `inOutQuad`, `inCubic`, `outCubic`, `inOutCubic`, `inOutSine`, `outBack`
+(overshoots a little), and `ease::cubicBezier(x1, y1, x2, y2)` as in CSS.
+
+**Control.** `stopAnimation(entity, field)` and `stopAnimations(entity)` stop (the value
+stays, no `AnimationFinished`); `pauseAnimations(entity, paused)` pauses all of an entity's
+animations, which continue where they were when resumed; `animating(entity, field)` tells
+whether one is moving. A followed field shows the value on its way: code that changes it
+relative to itself reads `animationTarget(entity, field)` (where it is heading: a
+`glm::vec4`, the first components used) instead of the field.
+
+**When they run.** `updateAnimations` advances them after the `Animated` callbacks; a
+followed field that handlers set later in the frame is caught by `updateAnimationTargets`,
+which puts the shown value back, so the frame never shows the new value before the move.
+Animations inside a `Hidden` subtree still move when frames come but ask for none; a
+deleted entity's animations go with it.
+
+**Layout owns what it places.** Layout writes the position of every laid-out child (and
+the size of laid-out boxes) whenever it lays out their root, which undoes an animation of
+those fields. Animate entities that are `Floating` or not inside a `LayoutContainer` (as
+the sandbox's markers and [Animating values](#animating-values) do), or fields layout
+does not write (rotation, scale, colors).
+
+#### `AnimationFinished`
+
+**event** · on the animated entity · `{field}`: the id of the field (`event.is(field)`
+compares). A `Tween` ended, or a `Transition` or `Spring` arrived. Not for animations that
+were stopped or replaced. A handler may start the next animation (chaining).
 
 #### `Animated`
 
 **data** · `ecs/animation.hpp`
 
-Per-frame behavior of one entity, written where the entity is built: a rotation, a pulse,
-a label showing a live value. `updateAnimations` calls every `update` once per frame, in
-no particular order; a callback may change any component, its own included, or delete
-entities.
+Per-frame behavior of one entity, written where the entity is built: a label showing a
+live value, motion the animations above do not cover. `updateAnimations` calls every
+`update` once per frame, in no particular order; a callback may change any component, its
+own included, or delete entities.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -1293,8 +1368,7 @@ entities.
 
 `AnimationTime{seconds, delta, frame}`: the `seconds` given to `updateAnimations`, the
 seconds since the previous call (0 on the first) and the number of earlier calls. The
-world singleton `AnimationClock` keeps the last time. Driven by wall-clock time, so
-animations jump ahead after a pause.
+world singleton `AnimationClock` keeps the last time.
 
 ### State and bindings
 
@@ -2034,6 +2108,7 @@ itself; capture only the other entities the callback changes.
 | `TabDetachRequested{index, screenPosition, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged out of its bar onto no other bar. `detachTab()` gives it a window. |
 | `TabMoveRequested{index, to, at, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged onto the bar of `to`, to be its tab `at`. `moveTab()` moves it. |
 | `TabMoved{from, to}` | `Tabs` (`reorderable`) | The user dragged tab `from` to position `to` (labels, pages and selection already follow). |
+| `AnimationFinished{field}` | field animations | A `Tween` ended, or a `Transition` or `Spring` arrived (`event.is(field)`). See [Animation](#animation). |
 
 Events reach only observers registered *on that entity* (`entity.observe`); world-level
 `world.observer<T>().event<E>()` observers do not see them.
@@ -2332,6 +2407,57 @@ engine::makeButton(window, "Close").observe<engine::Click>([window](engine::Clic
 
 The window is a layout root of its own, which `UiSystem::update` lays out like the panel
 above.
+
+### Animating values
+
+The handler sets plain values; the animations show the way there. The fill follows its
+width with a spring (a click while it moves adds to where it is heading:
+`animationTarget`), its color fades with a transition, and the square turns until the bar
+is full.
+
+<!-- guide-example: recipe-animation -->
+```cpp
+const flecs::entity window =
+    engine::makeWindow(root, {.width = engine::SizeRule::fixed(224), .gap = 8, .title = "Download"});
+const flecs::entity row = world.entity().child_of(window).set<engine::LayoutContainer>(
+    {.direction = engine::LayoutDirection::Row, .gap = 8, .align = engine::LayoutAlign::Center});
+const flecs::entity more = engine::makeButton(row, "More");
+// A busy square turning at a constant rate. Animated entities are Floating: layout does
+// not place them, so what the animation writes stays.
+const flecs::entity holder = world.entity().child_of(row).set<engine::LayoutItem>(
+    {engine::SizeRule::fixed(16), engine::SizeRule::fixed(16)});
+const flecs::entity spinner = world.entity().child_of(holder).add<engine::Floating>()
+    .set<engine::Transform2D>({.position = {8, 8}, .rotation = 0.4F})
+    .set<engine::BoxVisual>({.size = {10, 10}, .color = {0.4F, 0.6F, 1, 1}});
+engine::animate(spinner, engine::spin(4.0F));
+// A bar whose fill follows its width with a spring and fades to its new color.
+const flecs::entity track = world.entity().child_of(window)
+    .set<engine::LayoutItem>({engine::SizeRule::fixed(200), engine::SizeRule::fixed(8)})
+    .set<engine::BoxVisual>({})
+    .set<engine::Themed>({.box = engine::ThemeColor::Field, .radius = engine::ThemeRadius::Round});
+const flecs::entity fill = world.entity().child_of(track).add<engine::Floating>()
+    .set<engine::Transform2D>({})
+    .set<engine::BoxVisual>({.size = {50, 8}, .color = {0.4F, 0.6F, 1, 1}, .pivot = {0, 0}})
+    .set<engine::Themed>({.radius = engine::ThemeRadius::Round});
+const engine::AnimatedField size = engine::field(&engine::BoxVisual::size);
+engine::animate(fill, engine::Spring{.field = size});
+engine::animate(fill, engine::Transition{.field = engine::field(&engine::BoxVisual::color), .seconds = 0.5F});
+// The handler only sets the new values; the animations show the way there.
+more.observe<engine::Click>([fill, size, spinner](engine::Click&) {
+  // Where the width is heading, not where it is on the way.
+  const float width = std::min(engine::animationTarget(fill, size)->x + 50.0F, 200.0F);
+  engine::BoxVisual& box = fill.ensure<engine::BoxVisual>();
+  box.size.x = width;
+  if (width == 200.0F) {
+    box.color = {0.3F, 0.8F, 0.4F, 1};
+    engine::stopAnimations(spinner);
+  }
+  fill.modified<engine::BoxVisual>();
+});
+```
+
+<img src="images/recipe-animation.png" width="288" alt="A window with a spinning square and a progress bar">
+<!-- /guide-example -->
 
 ### A modal dialog
 

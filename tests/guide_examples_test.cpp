@@ -10,6 +10,7 @@
 #include <sstream>
 #include <string>
 
+#include "engine/ecs/animation.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
@@ -71,6 +72,7 @@ TEST(GuideExamplesTest, EveryExampleBuildsAndLaysOut) {
     engine::registerTextFieldComponents(world, nullptr);
     engine::registerScrollComponents(world);
     engine::registerWidgetComponents(world);
+    engine::registerAnimationComponents(world);
     ::testing::NiceMock<engine::testing_support::MockRenderer> renderer;
     const flecs::entity root = world.entity().set<engine::Transform2D>({});
     const flecs::entity layoutRoot = example.build(root);
