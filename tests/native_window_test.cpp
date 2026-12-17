@@ -703,6 +703,29 @@ TEST(NativeWindowWithoutSystemTest, BecomesAWindowInsideTheMainOne) {
   ui.draw(root, renderer);
 }
 
+TEST(NativeWindowWithoutSystemTest, OpensInFrontOfTheAppsWindowsOnHigherLayers) {
+  // An OS window opens in front of the main window; its stand-in in the page must too, also
+  // in front of app windows on a layer above 0 (the sandbox's Inspector opened behind its
+  // Settings window in the browser, so a click on its Close button reached Settings).
+  flecs::world world;
+  engine::UiSystem ui{world};
+  NiceMock<engine::testing_support::MockRenderer> renderer;
+  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
+  const flecs::entity root = world.entity().set<engine::Transform2D>({});
+  const flecs::entity settings = engine::makeWindow(root, {.width = engine::SizeRule::fixed(400), .layer = 3});
+  engine::makeButton(settings, "Behind").ensure<engine::LayoutItem>().height = engine::SizeRule::fixed(400);
+  ui.update(root, {}, renderer);
+  const flecs::entity tool = engine::makeNativeWindow(world, {.title = "Tool", .size = {220, 120}});
+  const flecs::entity apply = engine::makeButton(tool, "Apply");
+  ui.update(root, {}, renderer);
+  ui.update(root, {}, renderer);
+  ASSERT_TRUE(tool.has<engine::InCanvasWindow>());
+  const glm::vec2 at =
+      glm::vec2{apply.get<engine::WorldTransform2D>().matrix * glm::vec3{apply.get<engine::LayoutRect>().size * 0.5F, 1.0F}};
+  EXPECT_LT(at.x, 400.0F);  // over the Settings window
+  EXPECT_EQ(engine::pick(root, at), apply);
+}
+
 TEST(NativeWindowWithoutSystemTest, ATornOffTabGetsAnInCanvasWindowThatClosesWhenEmpty) {
   flecs::world world;
   engine::UiSystem ui{world};

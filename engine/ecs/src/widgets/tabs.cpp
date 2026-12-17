@@ -320,22 +320,25 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
       const Tabs& current = tabs.get<Tabs>();
       const int count = static_cast<int>(current.labels.size());
       const int i = self.get<Tab>().index;
+      // Arrows count from the selection, not from this tab: focus follows the selection
+      // only in the next frame, so a second key in the same frame still arrives here.
+      const int from = current.selected;
       const bool vertical = current.vertical;
       int target = i;
       switch (input.event.key) {
-        case Key::Left: target = i - 1; break;
-        case Key::Right: target = i + 1; break;
+        case Key::Left: target = from - 1; break;
+        case Key::Right: target = from + 1; break;
         case Key::Up:
           if (!vertical) {
             return;  // left to an outer scroll container
           }
-          target = i - 1;
+          target = from - 1;
           break;
         case Key::Down:
           if (!vertical) {
             return;
           }
-          target = i + 1;
+          target = from + 1;
           break;
         case Key::Home: target = 0; break;
         case Key::End: target = count - 1; break;

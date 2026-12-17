@@ -324,6 +324,18 @@ TEST_F(TabsTest, UpAndDownAreNotTakenByAHorizontalBar) {
   EXPECT_EQ(ui.focus().focused(), tab(0));
 }
 
+TEST_F(TabsTest, SeveralArrowKeysInOneFrameEachMoveOneTab) {
+  // Focus follows the selection only in the next frame, so the second key still comes from
+  // the first tab (slow frames in a browser: the CI test's six Downs moved two tabs).
+  ui.focus().focus(tab(0));
+  const KeyEvent right{.key = Key::Right, .action = KeyAction::Press};
+  frame({}, {right, right});
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 2);
+  EXPECT_EQ(changes, (std::vector<int>{1, 2}));
+  frame();
+  EXPECT_EQ(ui.focus().focused(), tab(2));
+}
+
 TEST_F(TabsTest, OnlyTheSelectedTabIsATabStop) {
   EXPECT_FALSE(tab(0).has<engine::OutOfTabOrder>());
   EXPECT_TRUE(tab(1).has<engine::OutOfTabOrder>());

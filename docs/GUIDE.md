@@ -1453,7 +1453,8 @@ inspector.observe<engine::CloseRequested>([inspector](engine::CloseRequested&) {
   it moves under the main root (at `position` converted from screen coordinates, else
   staggered from the top-left), gets the look of `makeWindow` with a border, a title row
   whose × button sends the same `CloseRequested{WindowButton}`, is dragged by its
-  background and stacks like other windows. Title changes follow; `Modal` makes it an
+  background and stacks like other windows. It opens in front, as an OS window does: on
+the highest `DrawOrder` layer in use, in front of the windows there. Title changes follow; `Modal` makes it an
   ordinary in-page modal. So the same code runs on the desktop and on the web; torn-off
   tabs open in such windows there.
 - Moving an entity under another window's root moves it to that window.
@@ -1854,7 +1855,7 @@ first child is a bar (`TabBar`) with one tab (`Tab{index}`) per label. Its other
 (with a `Transform2D`, not `Floating`) are the pages, in order; only the selected one is
 shown. A page is anything laid out: a label, or a container holding the page's content (a
 bare `world.entity().child_of(tabs)` has no `Transform2D` and is not a page). A click selects a tab; Left/Right/Home/End on a focused tab select and focus
-another. Only the selected tab is a Tab stop (the others are `OutOfTabOrder`). Changes
+another (counted from the selection, so several presses in one frame each move one tab). Only the selected tab is a Tab stop (the others are `OutOfTabOrder`). Changes
 emit `SelectionChanged`. With `vertical`, the entity becomes a row: the bar is a column of
 equally wide tabs left of the pages, and Up/Down move along it too (a horizontal bar
 leaves Up/Down to an outer scroll container).

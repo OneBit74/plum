@@ -207,8 +207,13 @@ void UiSystem::showInCanvas(flecs::entity root, flecs::entity window, int count)
   const glm::vec2 at = config.position ? fromScreen(root, *config.position)
                                        : glm::vec2{40.0F + (30.0F * static_cast<float>(count))};
   flecs::world world = root.world();
+  // In front of everything, as an OS window opens: on the highest layer in use (set before
+  // the StackingContext, whose new order then puts it in front on that layer).
+  std::uint8_t highest = 0;
+  world.each([&](const DrawOrder& order) { highest = std::max(highest, order.layer); });
   window.child_of(root)
       .set<Transform2D>({.position = at})
+      .set<DrawOrder>({.layer = highest})
       .set<LayoutItem>({SizeRule::fixed(config.size.x), SizeRule::fit()})
       .set<Themed>({.box = ThemeColor::Window, .border = ThemeColor::Border, .radius = ThemeRadius::Window})
       .set<BorderVisual>({.width = 1.0F})
