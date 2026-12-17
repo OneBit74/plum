@@ -11,6 +11,7 @@
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/theme.hpp"
+#include "stacking.hpp"
 
 namespace engine {
 namespace {
@@ -105,7 +106,33 @@ void FocusManager::focus(flecs::entity entity) {
   focused_ = alive(entity) ? entity : flecs::entity{};
   if (focused_.is_valid()) {
     focused_.add<Focused>();
+    // The windows around it come to the front (no change when they are already there).
+    for (flecs::entity c = nearestStackingContext(focused_); alive(c); c = detail::parentContext(c)) {
+      if (c.get<StackingContext>().raiseOnPress) {
+        detail::raiseAmongSiblings(c);
+      }
+    }
     focused_.emit<FocusGained>();
+  }
+}
+
+void FocusManager::followModals(flecs::entity modal) {
+  // Modals that closed (deleted, hidden, no longer modal): focus goes back to what was
+  // focused when the earliest of them opened.
+  std::optional<flecs::entity> back;
+  while (!modals_.empty()) {
+    const flecs::entity top = modals_.back().first;
+    if (top == modal || (alive(top) && top.has<Modal>() && visible(top))) {
+      break;  // still shown (maybe under a newer one)
+    }
+    back = modals_.back().second;
+    modals_.pop_back();
+  }
+  if (modal.is_valid() && (modals_.empty() || modals_.back().first != modal)) {
+    modals_.emplace_back(modal, focused_);  // before focus moves into it
+  }
+  if (back && !alive(focused_) && alive(*back) && visible(*back) && (!modal.is_valid() || within(*back, modal))) {
+    focus(*back);
   }
 }
 
@@ -136,6 +163,10 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
     focus({});
   }
 
+  // Modals that opened or closed since the last frame: remember the focus, or give it back.
+  const flecs::entity modal = activeModal(root);
+  followModals(modal);
+
   // Focus asked for by code without a FocusManager (widgets: a menu taking the keyboard).
   flecs::world world = root.world();
   if (const FocusRequest* request = world.try_get<FocusRequest>(); request != nullptr && request->pending) {
@@ -146,7 +177,6 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
 
   // A modal keeps focus inside it: focus moves to its first focusable when it opens (or
   // when code focused something behind it), and nothing outside can take it.
-  const flecs::entity modal = activeModal(root);
   if (modal.is_valid() && !(alive(focused_) && within(focused_, modal))) {
     std::vector<flecs::entity> inside;
     collectFocusable(modal, inside);

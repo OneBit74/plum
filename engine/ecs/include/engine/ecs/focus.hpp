@@ -2,6 +2,8 @@
 
 #include <optional>
 #include <span>
+#include <utility>
+#include <vector>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -95,7 +97,8 @@ class FocusManager {
               const PointerInteraction* pointer);
 
   /// Moves focus to `entity` (or clears it for an invalid entity), emitting
-  /// FocusLost/FocusGained.
+  /// FocusLost/FocusGained. The windows around it (StackingContexts with raiseOnPress)
+  /// come to the front, as for a press: Tab into a window behind another raises it.
   void focus(flecs::entity entity);
   [[nodiscard]] flecs::entity focused() const { return focused_; }
   /// The focus ring entity (invalid before the first update).
@@ -104,9 +107,13 @@ class FocusManager {
  private:
   void moveFocus(flecs::entity root, bool backwards);
   void updateRing(flecs::world world);
+  void followModals(flecs::entity modal);
 
   flecs::entity focused_;
   flecs::entity ring_;
+  /// Shown modals from the first opened on, each with what was focused when it opened
+  /// (focus goes back there when it closes).
+  std::vector<std::pair<flecs::entity, flecs::entity>> modals_;
 };
 
 }  // namespace engine

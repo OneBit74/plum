@@ -112,4 +112,15 @@ void updateTooltips(flecs::world& world, const IRenderer& renderer) {
 
 }  // namespace detail
 
+bool tooltipShown(const flecs::world& world) {
+  const TooltipState* state = world.try_get<TooltipState>();
+  return state != nullptr && alive(state->popup);
+}
+
+void hideTooltip(flecs::world& world) {
+  if (TooltipState* state = world.try_get_mut<TooltipState>(); state != nullptr && alive(state->owner)) {
+    state->suppressed = true;  // the popup goes in the next update
+  }
+}
+
 }  // namespace engine

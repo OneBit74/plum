@@ -20,9 +20,15 @@ namespace engine {
 /// Closing is the application's decision: it removes the modal (destruct it, or add
 /// Hidden) from its own buttons. Escape and presses outside close nothing by default; with
 /// the flags below they emit CloseRequested on the modal, whose observer does the closing.
+/// When it closes, focus goes back to what was focused when it opened (FocusManager), if
+/// that is still there and nothing else took focus.
 struct Modal {
   bool closeOnEscape{false};        // an Escape nothing inside handled emits CloseRequested
   bool closeOnOutsideClick{false};  // a press outside the modal emits CloseRequested
+  /// Dims everything behind it: a black layer of this opacity over the whole window, just
+  /// below the modal (0: none; 0.3 to 0.5 is usual). Not picked: presses on it are presses
+  /// outside the modal.
+  float dim{0.0F};
 };
 
 enum class CloseReason : std::uint8_t { Escape, OutsideClick };

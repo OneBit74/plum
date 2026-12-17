@@ -441,6 +441,13 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
   const BorderVisual* border = entity.try_get<BorderVisual>();
   const std::optional<glm::vec4> borderTint = border != nullptr ? borderColor(entity, *border) : std::nullopt;
   const CornerRadii radii = cornerRadiiOf(entity);
+  if (const Modal* modal = entity.try_get<Modal>(); modal != nullptr && modal->dim > 0.0F) {
+    // The backdrop: the whole window, under the modal and everything in it.
+    const glm::vec2 viewport = renderer.viewportSize();
+    renderer.drawBox({.center = viewport * 0.5F, .size = viewport,
+                      .color = {0.0F, 0.0F, 0.0F, std::min(modal->dim, 1.0F)}, .layer = order.layer,
+                      .z = -std::numeric_limits<float>::max(), .stack = order.stack});
+  }
   if (const ShadowVisual* shadow = entity.try_get<ShadowVisual>()) {
     // The box's rectangle (laid out, else its own), blurred, under everything else.
     std::optional<std::pair<glm::vec2, glm::vec2>> area;  // center, size

@@ -483,7 +483,8 @@ flecs::entity recipeModal(flecs::entity root) {
   // A decision the user has to make: nothing behind the dialog takes input until it closes.
   const flecs::entity dialog = engine::makeWindow(
       root, {.position = {40, 50}, .width = engine::SizeRule::fixed(280), .border = true});
-  dialog.set<engine::Modal>({.closeOnEscape = true});  // Escape asks to close; outside clicks do not
+  // Escape asks to close; outside clicks do not. Everything behind it is dimmed.
+  dialog.set<engine::Modal>({.closeOnEscape = true, .dim = 0.35F});
   engine::makeLabel(dialog, "Discard changes?", 17.0F);
   engine::makeLabel(dialog, "Your edits to this note will be lost.", 0.0F, engine::ThemeColor::TextDim);
   const flecs::entity buttons = world.entity().child_of(dialog).set<engine::LayoutContainer>(

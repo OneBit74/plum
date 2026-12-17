@@ -38,7 +38,9 @@ flecs::entity makePopup(flecs::entity owner, const std::optional<glm::vec4>& col
           .set<ShadowVisual>({.offset = {0.0F, 3.0F}, .blur = 12.0F})
           .add<Floating>()  // the top entity may be a container
           .add<KeepsFocus>()
-          .set<StackingContext>({});  // opens in front of every other window
+          // Opens in front of every other window; it never raises itself (on a press or when
+          // it takes focus), so a submenu stays in front of the menu that opened it.
+          .set<StackingContext>({.raiseOnPress = false});
   styleBox(popup, color, ThemeColor::Surface, false);
   styleCorners(popup, ThemeRadius::Window);
   return popup;

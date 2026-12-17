@@ -221,6 +221,10 @@ in the same commit (see `CLAUDE.md`).
 - **Focus.** Tab order is the depth-first scene order (inside the modal when one is open).
   `OutOfTabOrder` entities are in that order but never a stop: Tab steps from the focused
   entity (stop or not) to the next stop, wrapping; with no stop at all it clears focus.
+- **Focus around modals.** A stack of (modal, focus when it opened), checked each frame:
+  closed modals are popped and focus returns to the earliest popped entry when nothing
+  took focus since; a newly shown modal is pushed before focus moves into it. Every focus
+  change raises the windows around the new focus (as a press does); popups never raise.
 - **Smooth scrolling.** Exponential easing towards a target (rate 18/s); auto-scroll speed
   grows linearly with the distance past the edge.
 - **Submenu aim** (`widgets/context_menu.cpp`). Hover moves a menu's highlight at once;

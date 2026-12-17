@@ -5,7 +5,8 @@
 // alignment in labels and fields, a font by path, a right-to-left label. Windows: small
 // windows nested in a workspace (nested stacking contexts). Layout: a resizable box with
 // tags that wrap into lines, percentage widths and a button pushed to the end. Right click the
-// window: reopen closed pages, or an About dialog that an outside click closes.
+// window: reopen closed pages, or an About dialog (dims the screen) that an outside click
+// closes; focus goes back to where it was.
 #include "sandbox.hpp"
 
 #include <string>
@@ -230,7 +231,7 @@ void textPage(flecs::entity tabs) {
 void openAbout(flecs::entity root) {
   const flecs::entity dialog =
       makeWindow(root, {.position = {500.0F, 280.0F}, .width = SizeRule::fixed(260.0F), .border = true});
-  dialog.set<Modal>({.closeOnEscape = true, .closeOnOutsideClick = true});
+  dialog.set<Modal>({.closeOnEscape = true, .closeOnOutsideClick = true, .dim = 0.4F});
   makeLabel(dialog, "Gallery", 18.0F);
   hint(dialog, "Features the other windows do not show. Click outside, press Escape or OK to close.");
   const auto close = [](flecs::entity d) { afterEvents(d.world(), [d] { d.destruct(); }); };

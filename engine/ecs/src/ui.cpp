@@ -1,5 +1,9 @@
 #include "engine/ecs/ui.hpp"
 
+#include <algorithm>
+#include <variant>
+#include <vector>
+
 #include "engine/core/profiling.hpp"
 #include "engine/ecs/after_events.hpp"
 #include "engine/ecs/animation.hpp"
@@ -70,13 +74,28 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   updateModals(world);  // modals onto the top layer, before anything picks
   // Ctrl+click on a Mac is a right click: before anything sees the buttons.
   const PointerState pointer = contextClicks_.filter(input.pointer, shortcutStyleOf(world));
+  // Escape while a tooltip is shown hides it and does nothing else.
+  std::span<const InputEvent> events = input.events;
+  std::vector<InputEvent> withoutEscape;
+  if (tooltipShown(world)) {
+    const auto escape = std::ranges::find_if(events, [](const InputEvent& event) {
+      const auto* key = std::get_if<KeyEvent>(&event);
+      return key != nullptr && key->key == Key::Escape && key->action == KeyAction::Press;
+    });
+    if (escape != events.end()) {
+      hideTooltip(world);
+      withoutEscape.assign(events.begin(), escape);
+      withoutEscape.insert(withoutEscape.end(), escape + 1, events.end());
+      events = withoutEscape;
+    }
+  }
   // Scrolling first, so new offsets show in this frame's layout.
-  scrolling_.update(root, pointer, focus_.focused(), input.events, input.seconds);
+  scrolling_.update(root, pointer, focus_.focused(), events, input.seconds);
   // Lay out the roots whose inputs changed (the others keep their last layout), then the
   // widgets: they place knobs, grips and popups from it.
   layOutAndPlaceWidgets(root, renderer, true);
   pointer_.update(root, pointer);
-  focus_.update(root, input.events, &pointer_);
+  focus_.update(root, events, &pointer_);
   updateTextFields(world, pointer_, pointer, input.seconds, renderer);
   const bool queued = !world.get<AfterEventsQueue>().actions.empty();
   runAfterEvents(world);  // what handlers queued with afterEvents()

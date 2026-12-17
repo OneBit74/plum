@@ -5,6 +5,7 @@
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/frames.hpp"
 #include "engine/ecs/modal.hpp"
+#include "engine/ecs/scene.hpp"
 #include "engine/ecs/ui.hpp"
 #include "engine/ecs/widgets.hpp"
 #include "mocks.hpp"
@@ -431,4 +432,24 @@ TEST_F(SubmenuTest, MovingAwayFromTheSubmenuHighlightsAtOnce) {
   EXPECT_EQ(row.get<ContextMenu>().submenus.size(), 1U);  // closes after the delay
   rest(delete_);
   EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
+}
+
+TEST_F(SubmenuTest, ASubmenuStaysInFrontOfItsMenuWhenTheMenuHasFocusOrIsPressed) {
+  rightClick({210, 205});
+  frame();
+  const flecs::entity top = popupAt(0);
+  hover(centerOf(rowIn(top, 2)));
+  const flecs::entity share = popupAt(1);
+  ASSERT_TRUE(share.is_valid());
+  ASSERT_EQ(ui.focus().focused(), top);
+  // The top menu took focus when it opened (after the submenu opened, the stacking
+  // ranks are rebuilt); the submenu must still be in front.
+  const auto inFront = [&] {
+    const flecs::entity sub = popupAt(1);
+    return sub.is_valid() && sub.is_alive() &&
+           engine::effectiveDrawOrder(sub).stack > engine::effectiveDrawOrder(top).stack;
+  };
+  EXPECT_TRUE(inFront());
+  frame({.position = centerOf(rowIn(top, 0)), .primaryDown = true});  // a press on the menu
+  EXPECT_TRUE(inFront());
 }

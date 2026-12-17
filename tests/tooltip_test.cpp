@@ -27,8 +27,10 @@ class TooltipTest : public ::testing::Test {
   }
 
   // One frame at `seconds` with the pointer at `at` (button down when `down`).
-  void frame(float seconds, glm::vec2 at, bool down = false) {
-    ui.update(root, {.pointer = {.position = at, .primaryDown = down, .inside = true}, .seconds = seconds}, renderer);
+  void frame(float seconds, glm::vec2 at, bool down = false, std::vector<engine::InputEvent> events = {}) {
+    ui.update(root, {.pointer = {.position = at, .primaryDown = down, .inside = true}, .events = events,
+                     .seconds = seconds},
+              renderer);
   }
   std::vector<flecs::entity> popups() {
     std::vector<flecs::entity> found;
@@ -126,6 +128,32 @@ TEST_F(TooltipTest, GoesWithItsOwner) {
   frame(1.1F, over);
   frame(1.2F, over);
   EXPECT_TRUE(popups().empty());
+}
+
+TEST_F(TooltipTest, EscapeHidesItAndDoesNothingElse) {
+  const flecs::entity field = world.entity().child_of(root)
+                                  .set<Transform2D>({.position = {300, 300}})
+                                  .set<engine::BoxVisual>({.size = {80, 30}})
+                                  .add<engine::Interactive>()
+                                  .add<engine::Focusable>();
+  int keys = 0;
+  field.observe<engine::KeyInput>([&keys](engine::KeyInput&) { ++keys; });
+  ui.focus().focus(field);
+  frame(0.0F, over);
+  frame(0.1F, over);
+  frame(1.0F, over);
+  ASSERT_TRUE(engine::tooltipShown(world));
+  const engine::KeyEvent escape{.key = engine::Key::Escape, .action = engine::KeyAction::Press};
+  frame(1.1F, over, false, {escape});
+  frame(1.2F, over);
+  EXPECT_TRUE(popups().empty());
+  EXPECT_EQ(ui.focus().focused(), field);  // Escape did not also leave the field
+  EXPECT_EQ(keys, 0);
+  frame(3.0F, over);
+  EXPECT_TRUE(popups().empty());  // until the pointer leaves and comes back
+  // Without a tooltip, Escape goes on as usual.
+  frame(3.1F, over, false, {escape});
+  EXPECT_EQ(keys, 1);
 }
 
 }  // namespace

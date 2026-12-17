@@ -363,7 +363,7 @@ void openContextMenu(flecs::entity menu, glm::vec2 at);
 /// Shows `text` in a small popup below the entity once the pointer has rested on it (or on
 /// something inside it: the innermost Tooltip around the hovered entity counts) for
 /// `delay` seconds. Hides when the pointer leaves and on a press (until the pointer leaves
-/// and comes back). Hover needs Interactive entities, so put it on a button, a row or an
+/// and comes back) and on Escape (hideTooltip). Hover needs Interactive entities, so put it on a button, a row or an
 /// icon that is Interactive. Time comes from the animation clock (updateAnimations()).
 struct Tooltip {
   std::string text{};
@@ -378,6 +378,13 @@ struct Tooltip {
 struct TooltipPopup {
   flecs::entity owner{};
 };
+
+/// Whether a tooltip is shown now.
+[[nodiscard]] bool tooltipShown(const flecs::world& world);
+/// Hides the tooltip shown now until the pointer leaves its entity and comes back.
+/// UiSystem does it for an Escape press while a tooltip is shown, and that Escape does
+/// nothing else (a tooltip can be dismissed without moving the pointer or losing focus).
+void hideTooltip(flecs::world& world);
 
 // --- Building blocks: functions that create configured entities ---
 

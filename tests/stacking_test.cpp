@@ -3,6 +3,7 @@
 #include <vector>
 
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/modal.hpp"
 #include "engine/ecs/scene.hpp"
@@ -209,6 +210,23 @@ TEST_F(NestedStackingTest, AModalInsideAWindowIsNotNested) {
   const flecs::entity modal = world.entity().child_of(a).set<Transform2D>({}).set<DrawOrder>({.layer = 3}).add<engine::Modal>();
   modal.set<StackingContext>({});
   EXPECT_GT(stackOf(modal), stackOf(b));
+}
+
+TEST_F(StackingTest, FocusMovingIntoAWindowBringsItToTheFront) {
+  engine::FocusManager focus;
+  aChild.add<engine::Focusable>();
+  bChild.add<engine::Focusable>();
+  ASSERT_LT(a.get<StackingContext>().order, b.get<StackingContext>().order);
+  focus.focus(aChild);  // Tab or code: no press
+  EXPECT_GT(a.get<StackingContext>().order, b.get<StackingContext>().order);
+  const std::uint16_t order = a.get<StackingContext>().order;
+  focus.focus({});
+  focus.focus(aChild);
+  EXPECT_EQ(a.get<StackingContext>().order, order);  // already in front: unchanged
+
+  b.ensure<StackingContext>().raiseOnPress = false;  // windows that stay put
+  focus.focus(bChild);
+  EXPECT_GT(a.get<StackingContext>().order, b.get<StackingContext>().order);
 }
 
 }  // namespace

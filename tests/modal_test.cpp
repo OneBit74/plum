@@ -1,11 +1,13 @@
 #include <gtest/gtest.h>
 
+#include <tuple>
 #include <vector>
 
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/modal.hpp"
+#include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/animation.hpp"
 #include "engine/ecs/ui.hpp"
@@ -262,6 +264,109 @@ TEST(AfterEventsTest, RunsQueuedActionsInOrderAtTheEndOfTheUpdate) {
   EXPECT_EQ(ran, (std::vector<int>{1, 2, 3}));
   ui.update(root, {}, renderer);
   EXPECT_EQ(ran.size(), 3U);  // each action once
+}
+
+// --- Focus after closing, backdrop ---
+
+class ModalFocusTest : public ModalTest {
+ protected:
+  void SetUp() override {
+    ModalTest::SetUp();
+    dialog.destruct();  // start without a modal
+    frame();
+    clickAt(centerOf(behindButton));
+    ASSERT_EQ(ui.focus().focused(), behindButton);
+  }
+  flecs::entity openDialog() {
+    const flecs::entity d = windowAt({600, 400}, 0).set<Modal>({});
+    button(d, {0, 0});
+    frame();
+    return d;
+  }
+};
+
+TEST_F(ModalFocusTest, FocusGoesBackWhenTheModalCloses) {
+  const flecs::entity d = openDialog();
+  ASSERT_NE(ui.focus().focused(), behindButton);  // inside the modal now
+  d.destruct();
+  frame();
+  EXPECT_EQ(ui.focus().focused(), behindButton);
+
+  // Hiding it counts as closing too.
+  const flecs::entity hidden = openDialog();
+  hidden.add<engine::Hidden>();
+  frame();
+  EXPECT_EQ(ui.focus().focused(), behindButton);
+}
+
+TEST_F(ModalFocusTest, ClosingANestedModalGivesFocusBackToTheOneBelow) {
+  const flecs::entity outer = openDialog();
+  const flecs::entity inOuter = ui.focus().focused();
+  ASSERT_TRUE(inOuter.is_valid());
+  const flecs::entity inner = openDialog();
+  ASSERT_NE(ui.focus().focused(), inOuter);
+  inner.destruct();
+  frame();
+  EXPECT_EQ(ui.focus().focused(), inOuter);
+  outer.destruct();
+  frame();
+  EXPECT_EQ(ui.focus().focused(), behindButton);
+}
+
+TEST_F(ModalFocusTest, NothingComesBackWhenSomethingElseTookFocusOrItIsGone) {
+  const flecs::entity other = button(behind, {0, 50});
+  flecs::entity d = openDialog();
+  d.destruct();
+  ui.focus().focus(other);  // the app chose
+  frame();
+  EXPECT_EQ(ui.focus().focused(), other);
+
+  d = openDialog();
+  other.destruct();
+  d.destruct();
+  frame();
+  EXPECT_FALSE(ui.focus().focused().is_valid());
+}
+
+TEST_F(ModalTest, DimDrawsABackdropOverTheWindowJustBelowTheModal) {
+  std::vector<engine::Box> boxes;
+  ON_CALL(renderer, drawBox(::testing::_)).WillByDefault([&](const engine::Box& box) { boxes.push_back(box); });
+  const auto backdrop = [&]() -> const engine::Box* {
+    for (const engine::Box& box : boxes) {
+      if (box.size == glm::vec2(800, 600)) {
+        return &box;
+      }
+    }
+    return nullptr;
+  };
+  ui.draw(root, renderer);
+  EXPECT_EQ(backdrop(), nullptr);  // off by default
+
+  dialog.ensure<Modal>().dim = 0.4F;
+  boxes.clear();
+  ui.draw(root, renderer);
+  const engine::Box* dim = backdrop();
+  ASSERT_NE(dim, nullptr);
+  EXPECT_EQ(dim->color, glm::vec4(0, 0, 0, 0.4F));
+  EXPECT_EQ(dim->center, glm::vec2(400, 300));
+  const engine::EffectiveDrawOrder order = engine::effectiveDrawOrder(dialog);
+  EXPECT_EQ(dim->layer, order.layer);
+  EXPECT_EQ(dim->stack, order.stack);
+  for (const engine::Box& box : boxes) {
+    if (&box != dim && box.layer == dim->layer && box.stack == dim->stack) {
+      EXPECT_LT(dim->z, box.z);  // under the modal's own boxes
+    }
+  }
+  const engine::EffectiveDrawOrder behindOrder = engine::effectiveDrawOrder(behindButton);
+  EXPECT_LT(std::tie(behindOrder.layer, behindOrder.stack), std::tie(dim->layer, dim->stack));  // over the rest
+
+  // Presses on it are presses outside: blocked, and they can ask to close.
+  dialog.ensure<Modal>().closeOnOutsideClick = true;
+  int requests = 0;
+  dialog.observe<CloseRequested>([&requests](CloseRequested&) { ++requests; });
+  clickAt(centerOf(behindButton));
+  EXPECT_EQ(requests, 1);
+  EXPECT_TRUE(clicked.empty());
 }
 
 }  // namespace

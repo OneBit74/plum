@@ -503,16 +503,19 @@ layer it was built on. The modal in front wins when several are open.
 
 Closing is the application's job: destruct the modal (through `afterEvents`, see
 [Pitfalls](#pitfalls)) or add `Hidden`, from its own buttons or from a `CloseRequested`
-observer. By default Escape and outside presses close nothing.
+observer. By default Escape and outside presses close nothing. When it closes (deleted,
+`Hidden`, or no longer a `Modal`), focus goes back to what was focused when it opened, if
+that still exists and nothing else has taken focus since (nested modals: to the one
+below).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `closeOnEscape` | `bool` | `false` | An Escape nothing inside handled emits `CloseRequested{Escape}` on the modal. |
 | `closeOnOutsideClick` | `bool` | `false` | A press outside the modal emits `CloseRequested{OutsideClick}` on it. |
+| `dim` | `float` | `0` | Dims everything behind it: a black layer of this opacity over the whole window, drawn just below the modal (0.3 to 0.5 is usual). It is not picked: a press on it is a press outside. |
 
 Helpers: `activeModal(root)` (the modal in front, or invalid), `blockedByModal(entity,
-modal)`. Dimming what lies behind is not built in yet: draw a translucent box under the
-dialog yourself if you want it. See the recipe [A modal dialog](#a-modal-dialog).
+modal)`. See the recipe [A modal dialog](#a-modal-dialog).
 
 #### Tags
 
@@ -976,7 +979,10 @@ things do not lag a frame behind the pointer.
 ### Keyboard focus
 
 `ecs/focus.hpp`. `FocusManager::update(root, events, &pointer)` moves focus and routes
-keys and text (see [Events](#events)).
+keys and text (see [Events](#events)). Whenever focus moves into a window, by Tab, code or
+a press, the windows around it (`StackingContext`s with `raiseOnPress`) come to the front,
+as a press would bring them. When a modal closes, focus goes back to what was focused when
+it opened (see [`Modal`](#modal)).
 
 #### Tags
 
@@ -1384,8 +1390,10 @@ Handlers that open a window or delete the row's ancestors queue that work with
 
 Text in a small popup below the entity once the pointer has rested on it, or on something
 inside it, for `delay` seconds (the innermost `Tooltip` around the hovered entity counts).
-It hides when the pointer leaves and on a press, and comes back only after the pointer
-has left and returned. Hover needs `Interactive` entities, so put it on a button, a row or
+It hides when the pointer leaves, on a press and on Escape, and comes back only after the
+pointer has left and returned. That Escape does nothing else (focus stays, no key event):
+a tooltip can be dismissed without moving the pointer. `tooltipShown(world)` and
+`hideTooltip(world)` do the same from code. Hover needs `Interactive` entities, so put it on a button, a row or
 an icon. Text longer than 280 px wraps; the time comes from the animation clock.
 
 ```cpp
@@ -2020,7 +2028,8 @@ world.entity().child_of(note).set<engine::TextField>({.placeholder = "Blocked wh
 // A decision the user has to make: nothing behind the dialog takes input until it closes.
 const flecs::entity dialog = engine::makeWindow(
     root, {.position = {40, 50}, .width = engine::SizeRule::fixed(280), .border = true});
-dialog.set<engine::Modal>({.closeOnEscape = true});  // Escape asks to close; outside clicks do not
+// Escape asks to close; outside clicks do not. Everything behind it is dimmed.
+dialog.set<engine::Modal>({.closeOnEscape = true, .dim = 0.35F});
 engine::makeLabel(dialog, "Discard changes?", 17.0F);
 engine::makeLabel(dialog, "Your edits to this note will be lost.", 0.0F, engine::ThemeColor::TextDim);
 const flecs::entity buttons = world.entity().child_of(dialog).set<engine::LayoutContainer>(
