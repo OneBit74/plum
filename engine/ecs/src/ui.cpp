@@ -12,6 +12,7 @@
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/ecs/widgets.hpp"
+#include "engine/ecs/theme.hpp"
 #include "widgets/widget_parts.hpp"
 
 namespace engine {
@@ -78,7 +79,7 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   runPosted(world);  // what other threads handed over (UiPoster)
   updateAnimations(world, input.seconds);
   updateBindings(world);  // States changed by code, posts and animations reach their widgets
-  syncNativeWindows(world, renderer);
+  syncNativeWindows(root, renderer);
   updateModals(world);  // modals onto the top layer, before anything picks
 
   // Every window this frame: the main window, then the native ones, each with its input
@@ -201,7 +202,43 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   ENGINE_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
 }
 
-void UiSystem::syncNativeWindows(flecs::world world, IRenderer& renderer) {
+void UiSystem::showInCanvas(flecs::entity root, flecs::entity window, int count) {
+  const NativeWindow config = window.get<NativeWindow>();
+  const glm::vec2 at = config.position ? fromScreen(root, *config.position)
+                                       : glm::vec2{40.0F + (30.0F * static_cast<float>(count))};
+  flecs::world world = root.world();
+  window.child_of(root)
+      .set<Transform2D>({.position = at})
+      .set<LayoutItem>({SizeRule::fixed(config.size.x), SizeRule::fit()})
+      .set<Themed>({.box = ThemeColor::Window, .border = ThemeColor::Border, .radius = ThemeRadius::Window})
+      .set<BorderVisual>({.width = 1.0F})
+      .set<ShadowVisual>({})
+      .set<Draggable>({})  // by its background and title (its controls keep their presses)
+      .set<StackingContext>({});
+  // A title row first: the title and a close button that asks like an OS window's.
+  const flecs::entity row = world.entity().child_of(window).set<LayoutContainer>(
+      {.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center});
+  const flecs::entity title = makeLabel(row, config.title, themeOf(world).smallTextSize, ThemeColor::TextDim);
+  const flecs::entity close = makeButton(row, "\u00d7", {.role = ThemeColor::Surface, .padding = {6.0F, 0.0F, 6.0F, 0.0F}});
+  close.ensure<LayoutItem>().pushToEnd = true;
+  close.observe<Click>([window](Click& click) {
+    click.handled = true;
+    window.emit<CloseRequested>({.reason = CloseReason::WindowButton});
+  });
+  flecs::entity first;
+  window.children([&](flecs::entity c) {
+    if (!first.is_valid() && c != row && c.has<Transform2D>()) {
+      first = c;
+    }
+  });
+  if (first.is_valid()) {
+    placeBefore(row, first);
+  }
+  window.set<InCanvasWindow>({title});
+}
+
+void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
+  flecs::world world = root.world();
   // Windows whose entity is gone (or no longer a NativeWindow): surface first, then window.
   for (auto it = natives_.begin(); it != natives_.end();) {
     const flecs::entity entity = world.entity(it->first);
@@ -217,6 +254,23 @@ void UiSystem::syncNativeWindows(flecs::world world, IRenderer& renderer) {
     }
   }
   if (system_ == nullptr || !system_->supportsWindows()) {
+    // No OS windows here: each NativeWindow becomes a window inside the main one; its
+    // title follows the component.
+    std::vector<flecs::entity> fresh;
+    int shown = 0;
+    world.each([&](flecs::entity entity, const NativeWindow& config) {
+      if (const InCanvasWindow* inCanvas = entity.try_get<InCanvasWindow>(); inCanvas != nullptr) {
+        ++shown;
+        if (inCanvas->title.is_alive() && inCanvas->title.get<TextVisual>().text != config.title) {
+          detail::setLabel(inCanvas->title, config.title);
+        }
+      } else {
+        fresh.push_back(entity);
+      }
+    });
+    for (const flecs::entity entity : fresh) {
+      showInCanvas(root, entity, shown++);
+    }
     return;
   }
   std::vector<flecs::entity> created;

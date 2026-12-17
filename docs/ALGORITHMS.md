@@ -279,6 +279,12 @@ in the same commit (see `CLAUDE.md`).
   once, or after the events when the reparenting was deferred (the page's parent has not
   changed yet). An emptied `DetachedTabsWindow` is deleted after the events; `UiSystem`
   skips window roots deleted during the frame.
+- **Native windows without OS windows** (`UiSystem::showInCanvas`): when the window system
+  cannot make windows (browser) or there is none, each new `NativeWindow` entity is
+  reparented under the main root and given the in-page window's components and a title
+  row (placed first) once; afterwards it is ordinary scene content. A torn-off tab's
+  emptied window is found as the nearest `DetachedTabsWindow` ancestor (no longer always
+  the window root).
 - **Posting from other threads.** `UiPoster` holds a shared, mutex-protected vector of
   functions plus a wake function; `post` appends under the lock and calls the wake function
   outside it; `runPosted` swaps the vector out under the lock and runs it on the UI thread.

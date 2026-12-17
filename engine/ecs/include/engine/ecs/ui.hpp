@@ -142,7 +142,9 @@ class UiSystem {
   };
   // Makes OS windows for new NativeWindow entities, closes those of deleted ones, applies
   // title and size changes and emits close requests.
-  void syncNativeWindows(flecs::world world, IRenderer& renderer);
+  void syncNativeWindows(flecs::entity root, IRenderer& renderer);
+  // Where no OS windows can be made: a NativeWindow becomes a window inside the main one.
+  void showInCanvas(flecs::entity root, flecs::entity window, int count);
   // Lays out the roots that are marked dirty or new, after comparing every laid-out
   // entity's layout inputs with its components when `detect` (detectLayoutChanges: the
   // costly part). Returns how many roots it laid out.

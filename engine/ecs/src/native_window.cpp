@@ -43,6 +43,7 @@ glm::vec2 fromScreen(flecs::entity windowRoot, glm::vec2 screen) {
 void registerNativeWindowComponents(flecs::world& world) {
   world.component<NativeWindow>();
   world.component<WindowViewport>();
+  world.component<InCanvasWindow>();
 }
 
 }  // namespace engine

@@ -113,7 +113,8 @@ void openInspector(flecs::world world, const Settings& settings) {
   makeLabel(inspector, "The Settings window's States, in a window of its own.", 13.0F, ThemeColor::TextDim)
       .ensure<TextVisual>()
       .wrap = true;
-  const flecs::entity sound = child(inspector).set<Checkbox>({.label = "Sound", .size = 14.0F});
+  const flecs::entity sound =
+      child(inspector).set<Checkbox>({.label = "Sound", .size = 14.0F}).set<Anchor>({"InspectorSound"});
   bind(sound, &Checkbox::checked, settings.sound);
   sound.observe<Toggled>([](Toggled& t) { report("sound %s (inspector)", t.on ? "on" : "off"); });
   const flecs::entity vsync = child(inspector).set<ToggleSwitch>({.label = "Vsync", .size = 14.0F});
@@ -132,8 +133,9 @@ void openInspector(flecs::world world, const Settings& settings) {
   makeButton(buttons, "Reset\u2026").observe<Click>([world, settings](Click&) {
     afterEvents(world, [=] { openNativeResetDialog(world, settings); });
   });
-  makeButton(buttons, "Close").observe<Click>([close](Click&) { close("button"); });
+  makeButton(buttons, "Close").set<Anchor>({"InspectorClose"}).observe<Click>([close](Click&) { close("button"); });
   inspector.observe<CloseRequested>([close](CloseRequested&) { close("window button"); });
+  logAnchorsWhenLaidOut(inspector);  // for the browser test (there it is a window in the page)
   report("inspector opened");
 }
 

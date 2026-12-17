@@ -171,9 +171,17 @@ void removeEntry(flecs::entity tabs, int index, bool destroyPage) {
   // A window made by detachTab() closes with its last tab (after the events: the request
   // being handled may be delivered on an entity in it).
   if (t.labels.empty()) {
-    // Bound to the world itself (`tabs` may belong to a handler's stage).
-    const flecs::entity window{tabs.world().get_world().c_ptr(), windowRootOf(tabs).id()};
-    if (window.has<DetachedTabsWindow>()) {
+    // The window around it (an in-canvas window is not its window root), bound to the world
+    // itself (`tabs` may belong to a handler's stage).
+    flecs::entity_t around = 0;
+    for (flecs::entity e = tabs; e.id() != 0; e = e.parent()) {
+      if (e.has<DetachedTabsWindow>()) {
+        around = e.id();
+        break;
+      }
+    }
+    const flecs::entity window{tabs.world().get_world().c_ptr(), around};
+    if (around != 0) {
       afterEvents(tabs.world(), [window] {
         if (window.is_alive()) {
           window.destruct();

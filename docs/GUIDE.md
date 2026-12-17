@@ -1433,8 +1433,14 @@ inspector.observe<engine::CloseRequested>([inspector](engine::CloseRequested&) {
   connection (`IAccessibility::forWindow(window, title)`: on macOS another AccessKit
   adapter) and its own tree, rooted at a window node named by its title; actions apply to
   that window's entities.
-- Without a window system (or where it cannot make windows) `NativeWindow` entities are
-  not shown.
+- **In the browser** (and without a window system) there are no OS windows: a
+  `NativeWindow` becomes a window inside the main one instead (`InCanvasWindow{title}`):
+  it moves under the main root (at `position` converted from screen coordinates, else
+  staggered from the top-left), gets the look of `makeWindow` with a border, a title row
+  whose × button sends the same `CloseRequested{WindowButton}`, is dragged by its
+  background and stacks like other windows. Title changes follow; `Modal` makes it an
+  ordinary in-page modal. So the same code runs on the desktop and on the web; torn-off
+  tabs open in such windows there.
 - Moving an entity under another window's root moves it to that window.
 
 ### Accessibility

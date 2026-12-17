@@ -441,17 +441,78 @@ TEST_F(NativeWindowTest, ATabTornOffItsBarGetsAWindowAndCanBeDraggedBack) {
   EXPECT_TRUE(system.destroyed);
 }
 
-TEST(NativeWindowWithoutSystemTest, IsNotShownAndBreaksNothing) {
+TEST(NativeWindowWithoutSystemTest, BecomesAWindowInsideTheMainOne) {
+  // A browser page (or no window system): the same code shows the window in the canvas.
   flecs::world world;
   engine::UiSystem ui{world};
   NiceMock<engine::testing_support::MockRenderer> renderer;
   ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
   const flecs::entity root = world.entity().set<engine::Transform2D>({});
-  const flecs::entity tool = engine::makeNativeWindow(world, {.title = "Tool"});
+  const flecs::entity tool = engine::makeNativeWindow(world, {.title = "Tool", .size = {220, 120}});
+  const flecs::entity apply = engine::makeButton(tool, "Apply");
+  int asked = 0;
+  tool.observe<engine::CloseRequested>([&](engine::CloseRequested& request) {
+    EXPECT_EQ(request.reason, engine::CloseReason::WindowButton);
+    ++asked;
+  });
   EXPECT_CALL(renderer, addSurface(_)).Times(0);
   ui.update(root, {}, renderer);
-  ui.draw(root, renderer);
+  ui.update(root, {}, renderer);
   EXPECT_EQ(ui.nativeWindow(tool), nullptr);
+  EXPECT_EQ(tool.parent(), root);  // part of the main window's scene
+  ASSERT_TRUE(tool.has<engine::InCanvasWindow>());
+  EXPECT_EQ(tool.get<engine::LayoutRect>().size.x, 220.0F);
+  EXPECT_TRUE(apply.has<engine::LayoutRect>());
+  const flecs::entity title = tool.get<engine::InCanvasWindow>().title;
+  EXPECT_EQ(title.get<engine::TextVisual>().text, "Tool");
+  tool.ensure<engine::NativeWindow>().title = "Renamed";
+  ui.update(root, {}, renderer);
+  EXPECT_EQ(title.get<engine::TextVisual>().text, "Renamed");
+
+  // Its close button asks like an OS window's.
+  flecs::entity close;
+  title.parent().children([&](flecs::entity c) {
+    if (c.has<engine::Button>()) {
+      close = c;
+    }
+  });
+  ASSERT_TRUE(close.is_valid());
+  const glm::vec2 at =
+      glm::vec2{close.get<engine::WorldTransform2D>().matrix * glm::vec3{close.get<engine::LayoutRect>().size * 0.5F, 1.0F}};
+  ui.update(root, {.pointer = {.position = at, .primaryDown = true, .inside = true}}, renderer);
+  ui.update(root, {.pointer = {.position = at, .inside = true}}, renderer);
+  EXPECT_EQ(asked, 1);
+  ui.draw(root, renderer);
+}
+
+TEST(NativeWindowWithoutSystemTest, ATornOffTabGetsAnInCanvasWindowThatClosesWhenEmpty) {
+  flecs::world world;
+  engine::UiSystem ui{world};
+  NiceMock<engine::testing_support::MockRenderer> renderer;
+  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
+  const flecs::entity root = world.entity().set<engine::Transform2D>({});
+  const flecs::entity tabs = world.entity().child_of(engine::makeWindow(root)).set<engine::Tabs>(
+      {.labels = {"One", "Two"}, .detachable = true});
+  engine::makeLabel(tabs, "page one");
+  engine::makeLabel(tabs, "page two");
+  ui.update(root, {}, renderer);
+  const flecs::entity window = engine::detachTab(tabs, 1, {300, 200});
+  ui.update(root, {}, renderer);
+  ui.update(root, {}, renderer);
+  ASSERT_TRUE(window.has<engine::InCanvasWindow>());
+  EXPECT_EQ(window.parent(), root);
+  EXPECT_EQ(window.get<engine::Transform2D>().position, glm::vec2(270, 180));  // near the point
+  flecs::entity copy;
+  window.children([&](flecs::entity c) {
+    if (c.has<engine::Tabs>()) {
+      copy = c;
+    }
+  });
+  ASSERT_TRUE(copy.is_valid());
+  EXPECT_TRUE(engine::moveTab(copy, 0, tabs, 1));
+  EXPECT_EQ(tabs.get<engine::Tabs>().labels, (std::vector<std::string>{"One", "Two"}));
+  ui.update(root, {}, renderer);  // the emptied window closes after the events
+  EXPECT_FALSE(window.is_alive());
 }
 
 }  // namespace

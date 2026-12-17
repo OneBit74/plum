@@ -14,7 +14,9 @@ namespace engine {
 /// entity is the root of that window's scene: it has no parent, its children are laid out,
 /// drawn, hit and focused there exactly as under the main window's root. Deleting the
 /// entity closes the window. UiSystem makes the window once it has a window system
-/// (UiSystem::setWindowSystem); see makeNativeWindow().
+/// (UiSystem::setWindowSystem); see makeNativeWindow(). Where no OS windows can be made (a
+/// browser page, no window system) it becomes a window inside the main one instead
+/// (InCanvasWindow), so the same code runs everywhere.
 ///
 /// The fields are read when the window is made; later changes of `title` and `size` are
 /// applied to the window, a size the user dragged is written back.
@@ -36,6 +38,13 @@ struct WindowViewport {
   /// top-left, and screen units per logical pixel. Unknown windows map 1:1 from (0, 0).
   glm::vec2 screenOrigin{0.0F};
   glm::vec2 screenScale{1.0F};
+};
+
+/// On a NativeWindow shown inside the main window instead (a browser page, or no window
+/// system): it became a window there (makeWindow's look, a title row with a close button,
+/// dragged by its background). `title`: the title row's label.
+struct InCanvasWindow {
+  flecs::entity title{};
 };
 
 struct NativeWindowStyle {

@@ -157,7 +157,7 @@ await step('the sandbox starts and reports its controls', async () => {
 
 if (results.every((r) => r.startsWith('PASS'))) {
   const { OK, panelHeader, NameField, row1, row3, QualityDropdown, AccentPicker, SoundCheckbox, VsyncToggle,
-          ResetButton, CopiesField, WidgetTabs, GalleryStrip } = anchors;
+          ResetButton, CopiesField, WidgetTabs, GalleryStrip, InspectorButton } = anchors;
   await step('a click clicks', async () => {
     await click(OK.x, OK.y);
     await expectLine(/sandbox: OK clicked 1x/, 'click');
@@ -293,6 +293,22 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('Tab', 'Tab', 9, '');  // its delete button
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: list removed Apples/, 'remove');
+  });
+  await step('a native window opens inside the page and shares the Settings States', async () => {
+    // Browsers have one canvas: the Inspector (an OS window on the desktop) is a window in it.
+    const anchorOf = async (name) => {
+      const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+)`), `anchor ${name}`);
+      return { x: +m[1], y: +m[2] };
+    };
+    await click(InspectorButton.x, InspectorButton.y);
+    await expectLine(/sandbox: inspector opened/, 'inspector');
+    const sound = await anchorOf('InspectorSound');
+    const close = await anchorOf('InspectorClose');
+    await click(sound.x, sound.y);
+    await expectLine(/sandbox: sound (on|off) \(inspector\)/, 'its checkbox, bound to the Settings State');
+    await expectLine(/sandbox: settings now: /, 'the Settings window followed');
+    await click(close.x, close.y);
+    await expectLine(/sandbox: inspector closed \(button\)/, 'close');
   });
   await step('dragging the header moves the panel by the same distance', async () => {
     await drag([panelHeader.x, panelHeader.y], [panelHeader.x - 300, panelHeader.y - 150]);
