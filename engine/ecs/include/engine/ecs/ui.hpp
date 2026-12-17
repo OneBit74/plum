@@ -62,6 +62,9 @@ struct UiInput {
 /// an OS window of its own; update() handles each window with its own pointer, focus,
 /// scrolling and viewport (`root` is the main window's scene), and draw() draws each into
 /// its window. A window's close button emits CloseRequested (WindowButton) on its entity.
+/// A NativeWindow with Modal is application-modal: while it is shown the other windows take
+/// no pointer or key input (a press there brings it to the front), and when it goes the
+/// main window gets the focus back.
 ///
 /// Fonts and images by path still need registerFontAssets() / registerImageAssets(),
 /// which take the asset caches.
@@ -82,7 +85,7 @@ class UiSystem {
 
   /// Native windows (NativeWindow entities become OS windows): `system` makes them, `main`
   /// is the main window (their owner). Without a window system they are not shown.
-  void setWindowSystem(IWindowSystem* system, const IWindow* main) {
+  void setWindowSystem(IWindowSystem* system, IWindow* main) {
     system_ = system;
     mainWindow_ = main;
   }
@@ -121,6 +124,7 @@ class UiSystem {
     SurfaceId surface{kMainSurface};
     NativeWindow applied;  // what the OS window was last set to
     std::unique_ptr<WindowInput> input;
+    bool modal{false};     // had Modal at the last sync
   };
   // One window in this frame.
   struct Frame {
@@ -130,6 +134,8 @@ class UiSystem {
     std::span<const InputEvent> events;
     std::vector<InputEvent> withoutEscape;
     bool rawEvents{false};  // the window had key or text events
+    bool blocked{false};    // behind an application-modal window
+    bool rawDown{false};    // its button, held or not (the blocked pointer shows none)
   };
   // Makes OS windows for new NativeWindow entities, closes those of deleted ones, applies
   // title and size changes and emits close requests.
@@ -146,7 +152,8 @@ class UiSystem {
   flecs::query<const LayoutContainer> containers_;
   WindowInput main_;
   IWindowSystem* system_{nullptr};
-  const IWindow* mainWindow_{nullptr};
+  IWindow* mainWindow_{nullptr};
+  flecs::entity_t modalWindow_{0};  // a NativeWindow with Modal: the other windows take no input
   std::map<flecs::entity_t, Native> natives_;  // by NativeWindow entity
   IAccessibility* access_{nullptr};
   AccessTreeSender accessTree_;

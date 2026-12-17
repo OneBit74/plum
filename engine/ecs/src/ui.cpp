@@ -85,7 +85,8 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   // and its size (layout, popups and keep-in-view read it from the window's root).
   std::vector<Frame> frames;
   frames.push_back(
-      {.root = root, .input = &main_, .pointer = input.pointer, .events = input.events, .withoutEscape = {}});
+      {.root = root, .input = &main_, .pointer = input.pointer, .events = input.events, .withoutEscape = {},
+       .rawEvents = false, .blocked = false, .rawDown = false});
   root.ensure<WindowViewport>().size = renderer.viewportSize();
   for (auto& [id, native] : natives_) {
     const flecs::entity entity = world.entity(id);
@@ -97,11 +98,27 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
                       .input = native.input.get(),
                       .pointer = native.window->pointer(),
                       .events = native.window->inputEvents(),
-                      .withoutEscape = {}});
+                      .withoutEscape = {},
+                      .rawEvents = false,
+                      .blocked = false,
+                      .rawDown = false});
   }
   std::vector<flecs::entity> roots;
   for (Frame& frame : frames) {
     roots.push_back(frame.root);
+    if (modalWindow_ != 0 && frame.root.id() != modalWindow_) {
+      // Behind an application-modal window: no input; a press brings the dialog forward.
+      const bool pressed =
+          std::ranges::any_of(buttonTransitions(frame.pointer, frame.input->primaryWasDown), &PointerButtonEvent::down) ||
+          !frame.pointer.secondaryPresses.empty();
+      if (pressed) {
+        natives_.at(modalWindow_).window->focus();
+      }
+      frame.blocked = true;
+      frame.rawDown = frame.pointer.primaryDown;
+      frame.pointer = {.position = frame.pointer.position};
+      frame.events = {};
+    }
     frame.rawEvents = !frame.events.empty();
     // Ctrl+click on a Mac is a right click: before anything sees the buttons.
     frame.pointer = frame.input->contextClicks.filter(frame.pointer, shortcutStyleOf(world));
@@ -148,7 +165,7 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
     const PointerState& pointer = frame.pointer;
     const bool buttons = !pointer.buttonEvents.empty() || pointer.primaryDown || frame.input->primaryWasDown ||
                          !pointer.secondaryPresses.empty();
-    frame.input->primaryWasDown = pointer.primaryDown;
+    frame.input->primaryWasDown = frame.blocked ? frame.rawDown : pointer.primaryDown;
     inputRan = inputRan || buttons || frame.rawEvents || pointer.wheel != glm::vec2{0.0F};
   }
   // A handler changed a widget's state (opened a menu, toggled a switch): run the widgets
@@ -173,7 +190,11 @@ void UiSystem::syncNativeWindows(flecs::world world, IRenderer& renderer) {
       continue;
     }
     renderer.removeSurface(it->second.surface);
+    const bool modal = it->second.modal;
     it = natives_.erase(it);
+    if (modal && mainWindow_ != nullptr) {
+      mainWindow_->focus();  // a dialog closed: back to the main window (and its focused control)
+    }
   }
   if (system_ == nullptr || !system_->supportsWindows()) {
     return;
@@ -231,6 +252,15 @@ void UiSystem::syncNativeWindows(flecs::world world, IRenderer& renderer) {
     }
     if (native.window->takeCloseRequest()) {
       entity.emit<CloseRequested>({.reason = CloseReason::WindowButton});
+    }
+  }
+  // The newest shown modal window blocks the others.
+  modalWindow_ = 0;
+  for (auto& [id, native] : natives_) {
+    const flecs::entity entity = world.entity(id);
+    native.modal = entity.has<Modal>() && !entity.has<Hidden>();
+    if (native.modal) {
+      modalWindow_ = id;
     }
   }
 }

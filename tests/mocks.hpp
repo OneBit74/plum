@@ -26,6 +26,7 @@ class MockWindow : public IWindow {
   MOCK_METHOD(float, contentScale, (), (const, override));
   MOCK_METHOD(PointerState, pointer, (), (const, override));
   MOCK_METHOD(NativeWindowHandle, nativeHandle, (), (const, override));
+  MOCK_METHOD(void, focus, (), (override));
 };
 
 class MockRenderer : public IRenderer {

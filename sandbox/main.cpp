@@ -126,7 +126,7 @@ int main() {
     ui.setAccessibility(access);
     // Native windows (the Settings window's Inspector) get OS windows of their own.
     IWindowSystem* windows = injector.get<IWindowSystem*>();
-    ui.setWindowSystem(windows, window);
+    ui.setWindowSystem(windows, injector.get<IWindow*>());
     registerImageAssets(world, *images);
     // Text in the scene without a font of its own uses this one.
     registerFontAssets(world, *injector.get<IFontCache*>(), "fonts/Inter-Regular.ttf");

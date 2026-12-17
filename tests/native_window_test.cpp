@@ -58,12 +58,14 @@ class FakeWindow final : public engine::IWindow {
     size = {static_cast<int>(logical.x * 2), static_cast<int>(logical.y * 2)};
   }
   bool takeCloseRequest() override { return std::exchange(closeRequested, false); }
+  void focus() override { ++focused; }
 
   engine::WindowConfig config;
   engine::FramebufferSize size{};
   engine::PointerState pointerState{};
   std::vector<engine::InputEvent> events;
   bool closeRequested{false};
+  int focused{0};
 
  private:
   bool* destroyed_;
@@ -243,6 +245,47 @@ TEST_F(NativeWindowTest, PopupsAreKeptInsideTheirOwnWindow) {
   // Flipped: entirely above the control (not just pushed back into the window).
   EXPECT_LE(top + popup.get<engine::LayoutRect>().size.y, control + 0.5F);
   EXPECT_GE(top, 0.0F);
+}
+
+TEST_F(NativeWindowTest, AModalWindowBlocksTheOtherWindowsUntilItCloses) {
+  const flecs::entity mainButton = engine::makeButton(engine::makeWindow(root), "Main").add<engine::Focusable>();
+  int mainClicks = 0;
+  mainButton.observe<engine::Click>([&](engine::Click&) { ++mainClicks; });
+  frame();
+  frame();
+  const engine::LayoutRect& rect = mainButton.get<engine::LayoutRect>();
+  const glm::vec2 at =
+      glm::vec2{mainButton.get<engine::WorldTransform2D>().matrix * glm::vec3{rect.size * 0.5F, 1.0F}};
+  const auto click = [&] {
+    frame({}, {.position = at, .primaryDown = true, .inside = true});
+    frame({}, {.position = at, .inside = true});
+  };
+  click();
+  EXPECT_EQ(mainClicks, 1);
+
+  const flecs::entity dialog = engine::makeNativeWindow(world, {.title = "Confirm", .size = {240, 120}});
+  dialog.add<engine::Modal>();
+  engine::makeButton(dialog, "OK").add<engine::Focusable>();
+  frame();
+  FakeWindow& window = *system.made.at(0);
+  frame({}, {.position = at, .primaryDown = true, .inside = true});
+  frame({}, {.position = at, .primaryDown = true, .inside = true});  // held: one press only
+  frame({}, {.position = at, .inside = true});
+  // The main window takes no clicks; the press brought the dialog forward (once).
+  EXPECT_EQ(mainClicks, 1);
+  EXPECT_FALSE(mainButton.has<engine::Hovered>());
+  EXPECT_EQ(window.focused, 1);
+  int keys = 0;
+  mainButton.observe<engine::KeyInput>([&](engine::KeyInput&) { ++keys; });
+  frame({press(engine::Key::Escape)});  // nor keys (the button has the main window's focus)
+  EXPECT_EQ(keys, 0);
+  EXPECT_EQ(ui.focus().focused(), mainButton);
+
+  EXPECT_CALL(mainWindow, focus()).Times(1);  // closing gives the focus back
+  dialog.destruct();
+  frame();
+  click();
+  EXPECT_EQ(mainClicks, 2);
 }
 
 TEST(NativeWindowWithoutSystemTest, IsNotShownAndBreaksNothing) {

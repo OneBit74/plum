@@ -72,13 +72,36 @@ void openResetDialog(flecs::entity root, const Settings& settings) {
   logAnchorsWhenLaidOut(dialog);
 }
 
-}  // namespace
+// The same question as an OS window of its own, application-modal (Modal on a
+// NativeWindow): no other window takes input until it is answered or closed.
+void openNativeResetDialog(flecs::world world, const Settings& settings) {
+  const flecs::entity dialog =
+      makeNativeWindow(world, {.title = "Reset settings?", .size = {300.0F, 130.0F}, .resizable = false});
+  dialog.add<Modal>();
+  makeLabel(dialog, "Sound, Vsync and the detail level go back to their defaults.", 14.0F, ThemeColor::TextDim)
+      .ensure<TextVisual>()
+      .wrap = true;
+  const flecs::entity buttons = child(dialog).set<LayoutContainer>(
+      {.direction = LayoutDirection::Row, .gap = 8, .justify = LayoutJustify::End});
+  const auto close = [dialog](const char* how) {
+    report("native reset %s", how);
+    afterEvents(dialog.world(), [dialog] { dialog.destruct(); });
+  };
+  makeButton(buttons, "Cancel").observe<Click>([close](Click&) { close("cancelled"); });
+  makeButton(buttons, "Reset", {.role = ThemeColor::Danger}).observe<Click>([close, settings](Click&) {
+    const Settings defaults;
+    settings.sound.set(defaults.sound.peek());
+    settings.vsync.set(defaults.vsync.peek());
+    settings.detail.set(defaults.detail.peek());
+    close("done");
+  });
+  dialog.observe<CloseRequested>([close](CloseRequested&) { close("cancelled (window button)"); });
+  report("native reset dialog opened");
+}
 
-// Choices: a checkbox, a toggle switch and a radio group (the engine widgets), bound to the
-// Settings States. Each change by the user is reported, for tools/web-interaction-test.mjs.
-// "Reset..." asks first, in a modal dialog.
 // A tool window of its own (an OS window), bound to the same States as the Settings window:
 // a change in either shows in both. One at a time; its close button and Close close it.
+// Its Reset... asks in an application-modal native dialog.
 void openInspector(flecs::world world, const Settings& settings) {
   static flecs::entity open;
   if (open.id() != 0 && open.is_alive()) {
@@ -103,11 +126,22 @@ void openInspector(flecs::world world, const Settings& settings) {
     // Its own button deletes its window: after the click has been delivered.
     afterEvents(inspector.world(), [inspector] { inspector.destruct(); });
   };
-  makeButton(inspector, "Close").observe<Click>([close](Click&) { close("button"); });
+  const flecs::entity buttons = child(inspector).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 6});
+  // Asks in an application-modal OS window: neither this window nor the main one takes
+  // input until it is answered.
+  makeButton(buttons, "Reset\u2026").observe<Click>([world, settings](Click&) {
+    afterEvents(world, [=] { openNativeResetDialog(world, settings); });
+  });
+  makeButton(buttons, "Close").observe<Click>([close](Click&) { close("button"); });
   inspector.observe<CloseRequested>([close](CloseRequested&) { close("window button"); });
   report("inspector opened");
 }
 
+}  // namespace
+
+// Choices: a checkbox, a toggle switch and a radio group (the engine widgets), bound to the
+// Settings States. Each change by the user is reported, for tools/web-interaction-test.mjs.
+// "Reset..." asks first, in a modal dialog.
 flecs::entity buildSettings(flecs::entity root) {
   const Settings settings;
   const flecs::entity window = makeWindow(root, {.position = {20.0F, 130.0F}, .layer = 3, .title = "Settings"});

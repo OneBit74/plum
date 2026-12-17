@@ -1422,6 +1422,11 @@ inspector.observe<engine::CloseRequested>([inspector](engine::CloseRequested&) {
 - **Closing.** The window's close button emits `CloseRequested{CloseReason::WindowButton}`
   on the entity; nothing closes by itself. Deleting the entity closes the window (from a
   handler of one of its own buttons, through `afterEvents`, like any window).
+- **Modal dialogs.** `Modal` on a native window makes it application-modal: while it is
+  shown, no other window takes pointer or key input (a press there brings the dialog to
+  the front), and when it goes the main window gets the focus back (with the control it had
+  focused). Inside, it works like any modal (focus starts at its first control,
+  `closeOnEscape`).
 - States and bindings are world-wide: a control in one window and one in another bound to
   the same `State` follow each other.
 - Without a window system (or where it cannot make windows) `NativeWindow` entities are
