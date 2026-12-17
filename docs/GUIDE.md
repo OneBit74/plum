@@ -1295,6 +1295,7 @@ adds a component).
 | `bindShown(entity, fn)` | The entity is `Hidden` while `fn()` is false. |
 | `bindWith<C>(entity, fn)` | `fn(C&)` updates component `C` (added if missing), then it is marked modified: for fields `bind` cannot reach, e.g. `MenuItem::checked`. |
 | `effect(entity, fn)` | `fn(entity)` runs: anything a State should drive (several components, saving a setting, a report). It may set other States; their bindings run in the same update. |
+| `bindEach(container, items, key, makeRow)` | **Keyed list.** The container's children follow a `State<std::vector<T>>`: one row per item, matched by `key(item)`. See [Lists](#lists-bindeach) below. |
 
 `bindText`, `bindShown`, `bindWith` and `effect` are **computed**: each run records the
 States it read with `get()`, and the binding runs again only when one of them changed
@@ -1306,6 +1307,39 @@ update.
 delivered before its State follows (in the bindings pass after the events), so a handler of
 that event still sees the old State: read the event there, or react to the State with
 `effect`.
+
+#### Lists: `bindEach`
+
+**binding** · `ecs/bindings.hpp`
+
+```cpp
+engine::bindEach(container, items, [](const Item& i) { return i.id; },
+                 [](flecs::entity container, engine::State<Item> item) { return makeRow(container, item); });
+```
+
+One row per item of `items` (a `State<std::vector<T>>`). When the list changes, the
+binding compares keys (`key(item)`: an id, a name, anything hashable with `==`): rows of
+new items are made by `makeRow`, rows of items that are gone are deleted, and the rest are
+**moved, not rebuilt**, so a row keeps its focus, its scroll position or a half-typed text
+when the list is sorted or an item is inserted above it.
+
+- `makeRow(container, item)` or `makeRow(container, item, index)` creates the row and
+  returns it (it is made a child of `container` if it is not one; return an empty entity
+  for an item that gets no row). `item` is a `State<T>` holding the row's item: the binding
+  sets it when the item changes, so the row's own bindings (`bindText(row, [item] { return
+  item.get().title; })`) follow, and rows whose items did not change do nothing.
+  `index` (a `State<std::size_t>`) holds the row's position.
+- A row may change its item (`item.mutate(...)` in a click handler): the change is written
+  into the list before the next comparison, unless the list itself changed since the
+  last update (then the list wins, as in `bind`). Deleting an item from a row's own
+  button is safe: the row is deleted by the binding after the events.
+- The rows stay together where the first of them was among the container's other children
+  (a header before them stays before them). Equal keys are matched in order; changing an
+  item's key gives it a new row.
+- Rows are created in `updateBindings` and their bindings run in the same update; new rows
+  are laid out in the frame the list changed.
+
+The recipe [A list kept in a State](#a-list-kept-in-a-state) shows a to-do list.
 
 #### Other threads: `UiPoster`
 
@@ -2252,6 +2286,65 @@ engine::makeButton(window, "Mute").observe<engine::Click>([sound](engine::Click&
 ```
 
 <img src="images/recipe-bindings.png" width="304" alt="Audio settings kept in States">
+<!-- /guide-example -->
+
+### A list kept in a State
+
+The rows follow the list by key: adding an item makes one row, checking an item off
+changes only its row, and sorting moves the rows instead of rebuilding them. See
+[Lists: `bindEach`](#lists-bindeach).
+
+<!-- guide-example: recipe-list -->
+```cpp
+// The list is application state; every row follows its item by key (`id`).
+const engine::State<std::vector<Errand>> errands{std::vector<Errand>{
+    {1, "Buy milk"}, {2, "Post the letter", true}, {3, "Call the plumber"}}};
+const engine::State<int> nextId{4};
+
+const flecs::entity window =
+    engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .title = "Errands"});
+const flecs::entity field = world.entity().child_of(window).set<engine::TextField>({.placeholder = "New errand"});
+field.observe<engine::TextSubmitted>([field, errands, nextId] {
+  const int id = nextId.peek();
+  nextId.set(id + 1);
+  errands.mutate([&](std::vector<Errand>& v) { v.push_back({id, field.get<engine::TextField>().text()}); });
+  field.ensure<engine::TextField>().editor.setText("");
+  field.modified<engine::TextField>();
+});
+
+const flecs::entity list = world.entity().child_of(window).set<engine::LayoutContainer>(
+    {.direction = engine::LayoutDirection::Column, .gap = 2, .align = engine::LayoutAlign::Stretch});
+engine::bindEach(list, errands, [](const Errand& e) { return e.id; },
+                 [errands](flecs::entity list, engine::State<Errand> errand) {
+  const flecs::entity row = list.world().entity().child_of(list).set<engine::LayoutContainer>(
+      {.direction = engine::LayoutDirection::Row, .gap = 6, .align = engine::LayoutAlign::Center});
+  const flecs::entity check = row.world().entity().child_of(row).set<engine::Checkbox>({})
+      .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fit()});
+  // The row shows its item...
+  engine::bindWith<engine::Checkbox>(check, [errand](engine::Checkbox& c) {
+    c.checked = errand.get().done;
+    c.label = errand.get().title;
+  });
+  // ...and changes it: the change is written into the list.
+  check.observe<engine::Toggled>([errand](engine::Toggled& t) {
+    errand.mutate([&](Errand& e) { e.done = t.on; });
+  });
+  // Removing the item removes its row (after the events, so this click is safe).
+  engine::makeButton(row, "\u00d7", {.padding = {6, 0, 6, 0}}).observe<engine::Click>([errands, errand](engine::Click&) {
+    errands.mutate([id = errand.peek().id](std::vector<Errand>& v) {
+      std::erase_if(v, [id](const Errand& e) { return e.id == id; });
+    });
+  });
+  return row;
+});
+
+const flecs::entity left = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
+engine::bindText(left, [errands] {
+  return std::to_string(std::ranges::count(errands.get(), false, &Errand::done)) + " left";
+});
+```
+
+<img src="images/recipe-list.png" width="324" alt="Errands kept in a State, one row per item">
 <!-- /guide-example -->
 
 ## Drawing without the ECS

@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "engine/ecs/after_events.hpp"
 #include "engine/core/state.hpp"
@@ -505,6 +506,67 @@ flecs::entity recipeBindings(flecs::entity root) {
   return window;
 }
 
+// The recipe's item type (outside the snippet, like an application's model).
+struct Errand {
+  int id{};
+  std::string title;
+  bool done{false};
+  bool operator==(const Errand&) const = default;
+};
+
+flecs::entity recipeList(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-list
+  // The list is application state; every row follows its item by key (`id`).
+  const engine::State<std::vector<Errand>> errands{std::vector<Errand>{
+      {1, "Buy milk"}, {2, "Post the letter", true}, {3, "Call the plumber"}}};
+  const engine::State<int> nextId{4};
+
+  const flecs::entity window =
+      engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .title = "Errands"});
+  const flecs::entity field = world.entity().child_of(window).set<engine::TextField>({.placeholder = "New errand"});
+  field.observe<engine::TextSubmitted>([field, errands, nextId] {
+    const int id = nextId.peek();
+    nextId.set(id + 1);
+    errands.mutate([&](std::vector<Errand>& v) { v.push_back({id, field.get<engine::TextField>().text()}); });
+    field.ensure<engine::TextField>().editor.setText("");
+    field.modified<engine::TextField>();
+  });
+
+  const flecs::entity list = world.entity().child_of(window).set<engine::LayoutContainer>(
+      {.direction = engine::LayoutDirection::Column, .gap = 2, .align = engine::LayoutAlign::Stretch});
+  engine::bindEach(list, errands, [](const Errand& e) { return e.id; },
+                   [errands](flecs::entity list, engine::State<Errand> errand) {
+    const flecs::entity row = list.world().entity().child_of(list).set<engine::LayoutContainer>(
+        {.direction = engine::LayoutDirection::Row, .gap = 6, .align = engine::LayoutAlign::Center});
+    const flecs::entity check = row.world().entity().child_of(row).set<engine::Checkbox>({})
+        .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fit()});
+    // The row shows its item...
+    engine::bindWith<engine::Checkbox>(check, [errand](engine::Checkbox& c) {
+      c.checked = errand.get().done;
+      c.label = errand.get().title;
+    });
+    // ...and changes it: the change is written into the list.
+    check.observe<engine::Toggled>([errand](engine::Toggled& t) {
+      errand.mutate([&](Errand& e) { e.done = t.on; });
+    });
+    // Removing the item removes its row (after the events, so this click is safe).
+    engine::makeButton(row, "\u00d7", {.padding = {6, 0, 6, 0}}).observe<engine::Click>([errands, errand](engine::Click&) {
+      errands.mutate([id = errand.peek().id](std::vector<Errand>& v) {
+        std::erase_if(v, [id](const Errand& e) { return e.id == id; });
+      });
+    });
+    return row;
+  });
+
+  const flecs::entity left = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
+  engine::bindText(left, [errands] {
+    return std::to_string(std::ranges::count(errands.get(), false, &Errand::done)) + " left";
+  });
+  // guide:end
+  return window;
+}
+
 flecs::entity recipeModal(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-modal
@@ -608,6 +670,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-live-label", .title = "A window with a live label and a close button", .build = recipeLiveLabel},
       {.name = "recipe-modal", .title = "A modal dialog over a status label", .build = recipeModal},
       {.name = "recipe-bindings", .title = "Audio settings kept in States", .build = recipeBindings},
+      {.name = "recipe-list", .title = "Errands kept in a State, one row per item", .build = recipeList},
   };
   return all;
 }

@@ -255,6 +255,205 @@ TEST_F(BindingsTest, AMenuShowsCheckedItemsThatFollowAState) {
   EXPECT_EQ(marks(), (std::vector<std::string>{"", ""}));
 }
 
+// --- Keyed lists ---
+
+struct Task {
+  int id{};
+  std::string title;
+  bool done{false};
+  bool operator==(const Task&) const = default;
+};
+
+class EachTest : public BindingsTest {
+ protected:
+  // A row per task: a label whose text follows its item; counts how often rows are made
+  // and how often their text binding runs.
+  void bindTasks(flecs::entity container) {
+    engine::bindEach(
+        container, tasks, [](const Task& t) { return t.id; },
+        [this](flecs::entity parent, State<Task> task) {
+          ++made;
+          const flecs::entity row = engine::makeLabel(parent, "");
+          engine::bindText(row, [this, task] {
+            ++textRuns;
+            return task.get().title;
+          });
+          return row;
+        });
+  }
+  std::vector<std::string> texts(flecs::entity container) {
+    std::vector<std::string> result;
+    container.children([&](flecs::entity c) {
+      if (const auto* t = c.try_get<engine::TextVisual>(); t != nullptr) {
+        result.push_back(t->text);
+      }
+    });
+    return result;
+  }
+  std::vector<flecs::entity> rows(flecs::entity container) {
+    std::vector<flecs::entity> result;
+    container.children([&](flecs::entity c) {
+      if (c.has<engine::TextVisual>()) {
+        result.push_back(c);
+      }
+    });
+    return result;
+  }
+
+  State<std::vector<Task>> tasks{std::vector<Task>{{1, "one"}, {2, "two"}, {3, "three"}}};
+  int made{0};
+  int textRuns{0};
+};
+
+TEST_F(EachTest, RowsAreMadeAddedDeletedAndReorderedByKey) {
+  bindTasks(window);
+  engine::updateBindings(world);
+  EXPECT_EQ(texts(window), (std::vector<std::string>{"one", "two", "three"}));  // made and filled in one update
+  EXPECT_EQ(made, 3);
+  const std::vector<flecs::entity> before = rows(window);
+
+  // Reverse, drop "two", add "four" in the middle.
+  tasks.set({{3, "three"}, {4, "four"}, {1, "one"}});
+  engine::updateBindings(world);
+  EXPECT_EQ(texts(window), (std::vector<std::string>{"three", "four", "one"}));
+  EXPECT_EQ(made, 4);  // only "four" is new
+  const std::vector<flecs::entity> after = rows(window);
+  EXPECT_EQ(after[0], before[2]);  // the same entities, moved
+  EXPECT_EQ(after[2], before[0]);
+  EXPECT_FALSE(before[1].is_alive());  // "two" is gone
+
+  tasks.set({});
+  engine::updateBindings(world);
+  EXPECT_TRUE(rows(window).empty());
+}
+
+TEST_F(EachTest, AChangedItemUpdatesOnlyItsOwnRow) {
+  bindTasks(window);
+  engine::updateBindings(world);
+  EXPECT_EQ(textRuns, 3);
+  tasks.mutate([](std::vector<Task>& v) { v[1].title = "TWO"; });
+  engine::updateBindings(world);
+  EXPECT_EQ(texts(window), (std::vector<std::string>{"one", "TWO", "three"}));
+  EXPECT_EQ(textRuns, 4);  // the other rows' items did not change: their bindings stay quiet
+  EXPECT_EQ(made, 3);
+}
+
+TEST_F(EachTest, TheRowsStayBetweenTheContainersOtherChildren) {
+  const flecs::entity list = world.entity().child_of(window).set<engine::LayoutContainer>({});
+  world.entity("top").child_of(list).set<engine::Transform2D>({});
+  bindTasks(list);
+  engine::updateBindings(world);
+  world.entity("bottom").child_of(list).set<engine::Transform2D>({});
+  const auto names = [&] {
+    std::vector<std::string> result;
+    list.children([&](flecs::entity c) {
+      if (const auto* t = c.try_get<engine::TextVisual>(); t != nullptr) {
+        result.push_back(t->text);
+      } else if (c.has<engine::Transform2D>()) {
+        result.emplace_back(c.name().c_str());
+      }
+    });
+    return result;
+  };
+  EXPECT_EQ(names(), (std::vector<std::string>{"top", "one", "two", "three", "bottom"}));
+  tasks.set({{2, "two"}, {1, "one"}});
+  engine::updateBindings(world);
+  EXPECT_EQ(names(), (std::vector<std::string>{"top", "two", "one", "bottom"}));
+  tasks.set({{7, "seven"}, {8, "eight"}});  // all rows replaced: still where they were
+  engine::updateBindings(world);
+  EXPECT_EQ(names(), (std::vector<std::string>{"top", "seven", "eight", "bottom"}));
+}
+
+TEST_F(EachTest, RowsCanFollowTheirIndexAndWriteTheirItemBack) {
+  engine::bindEach(
+      window, tasks, [](const Task& t) { return t.id; },
+      [](flecs::entity parent, State<Task> task, State<std::size_t> index) {
+        const flecs::entity row = engine::makeLabel(parent, "").add<engine::Interactive>();
+        engine::bindText(row, [=] {
+          return std::to_string(index.get() + 1) + ". " + task.get().title + (task.get().done ? " (done)" : "");
+        });
+        row.add<engine::Focusable>().observe<engine::Click>([task](engine::Click&) {
+          task.mutate([](Task& t) { t.done = !t.done; });  // writes into the list
+        });
+        return row;
+      });
+  frame();
+  const auto labels = [&] { return texts(window); };
+  EXPECT_EQ(labels(), (std::vector<std::string>{"1. one", "2. two", "3. three"}));
+  const flecs::entity second = rows(window)[1];
+  ui.focus().focus(second);
+  frame({press(engine::Key::Enter)});
+  EXPECT_TRUE(tasks.peek()[1].done);
+  EXPECT_EQ(labels(), (std::vector<std::string>{"1. one", "2. two (done)", "3. three"}));  // in the same frame
+
+  tasks.set({{2, "two", true}, {1, "one"}});  // indexes follow
+  frame();
+  EXPECT_EQ(labels(), (std::vector<std::string>{"1. two (done)", "2. one"}));
+  EXPECT_TRUE(second.has<engine::Focused>());  // the kept row keeps its focus
+}
+
+TEST_F(EachTest, TheListWinsWhenItAndARowChangedTheSameItem) {
+  std::vector<State<Task>> items;
+  engine::bindEach(
+      window, tasks, [](const Task& t) { return t.id; },
+      [&](flecs::entity parent, State<Task> task) {
+        items.push_back(task);
+        return engine::makeLabel(parent, "");
+      });
+  engine::updateBindings(world);
+  ASSERT_EQ(items.size(), 3U);
+  items[0].mutate([](Task& t) { t.title = "row"; });
+  tasks.mutate([](std::vector<Task>& v) { v[0].title = "list"; });
+  engine::updateBindings(world);
+  EXPECT_EQ(tasks.peek()[0].title, "list");
+  EXPECT_EQ(items[0].peek().title, "list");
+  items[0].mutate([](Task& t) { t.title = "row"; });  // alone: it reaches the list
+  engine::updateBindings(world);
+  EXPECT_EQ(tasks.peek()[0].title, "row");
+}
+
+TEST_F(EachTest, EqualKeysMissingRowsAndRowsDeletedElsewhere) {
+  tasks.set({{1, "a"}, {1, "b"}, {2, "skip"}});
+  engine::bindEach(
+      window, tasks, [](const Task& t) { return t.id; },
+      [&](flecs::entity parent, State<Task> task) -> flecs::entity {
+        ++made;
+        if (task.peek().title == "skip") {
+          return {};  // no row for this item
+        }
+        const flecs::entity row = engine::makeLabel(parent, "");
+        engine::bindText(row, [=] { return task.get().title; });
+        return row;
+      });
+  engine::updateBindings(world);
+  EXPECT_EQ(texts(window), (std::vector<std::string>{"a", "b"}));
+  EXPECT_EQ(made, 3);
+  engine::updateBindings(world);
+  EXPECT_EQ(made, 3);  // an item without a row is not asked again
+
+  rows(window)[0].destruct();
+  engine::updateBindings(world);
+  EXPECT_EQ(texts(window), (std::vector<std::string>{"a", "b"}));  // made again
+  EXPECT_EQ(made, 4);
+}
+
+TEST_F(EachTest, NewRowsAreLaidOutInTheFrameOfTheClick) {
+  const flecs::entity add = engine::makeButton(window, "Add");
+  add.add<engine::Focusable>().observe<engine::Click>([this](engine::Click&) {
+    tasks.mutate([](std::vector<Task>& v) { v.push_back({9, "nine"}); });
+  });
+  const flecs::entity list = world.entity().child_of(window).set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column, .gap = 10});
+  bindTasks(list);
+  frame();
+  ui.focus().focus(add);
+  frame({press(engine::Key::Enter)});
+  const std::vector<flecs::entity> all = rows(list);
+  ASSERT_EQ(all.size(), 4U);
+  EXPECT_TRUE(all[3].has<engine::LayoutRect>());
+  EXPECT_EQ(all[3].get<engine::TextVisual>().text, "nine");
+  EXPECT_GT(all[3].get<engine::Transform2D>().position.y, all[2].get<engine::Transform2D>().position.y);
+}
+
 // --- Posting from other threads ---
 
 TEST_F(BindingsTest, WorkPostedFromAnotherThreadRunsOnTheUiThreadInOrderAndWakesIt) {

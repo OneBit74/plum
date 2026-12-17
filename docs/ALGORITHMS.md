@@ -215,8 +215,24 @@ in the same commit (see `CLAUDE.md`).
   a field that differs from the written value was changed by the user and is written to the
   State. `updateBindings` collects (entity, binding) pairs first (bindings may change
   components or delete entities), runs them, and repeats while the global counter moved
-  during a round (bindings that set States), at most 8 rounds. `nextFrameIn` returns 0 when
-  the global counter moved after the last pass.
+  during a round (bindings that set States) or bindings were created (rows made by
+  `bindEach` bring their own; a global counter of created bindings), at most 8 rounds.
+  `nextFrameIn` returns 0 when the global counter moved after the last pass.
+- **Keyed list reconciliation** (`bindEach`, `detail::EachBinding` in `bindings.hpp`, like
+  React's keyed children or SolidJS's `<For>`). The binding keeps its rows as (key, entity,
+  item State, index State, version it last gave the item). Each update first writes rows'
+  own item changes back into the list (only if the list's version is the one it last saw:
+  otherwise the list wins). When the list's version moved (or a row entity died), it
+  builds a hash map key -> old rows (a vector per key, so equal keys match in order),
+  walks the new list, takes the next unused old row for each key or calls `makeRow`, and
+  sets each kept row's item State (for types with `==`, an unchanged item changes nothing,
+  so the row's own computed bindings stay quiet) and index State. O(n) per change plus
+  O(rows) version checks per quiet update. Order: `detail::placeRows` (bindings.cpp) walks
+  the container's children once, emits all rows as one run at the place of the first old
+  or new row, keeps the other children where they were, deletes rows no longer listed and
+  calls `ecs_set_child_order` once, only when the order differs (then marks the layout
+  dirty). Rows are made in `updateBindings`, outside event delivery, so deleting a row from
+  its own button's click handler is safe.
 - **Posting from other threads.** `UiPoster` holds a shared, mutex-protected vector of
   functions plus a wake function; `post` appends under the lock and calls the wake function
   outside it; `runPosted` swaps the vector out under the lock and runs it on the UI thread.

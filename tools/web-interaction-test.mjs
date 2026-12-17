@@ -116,6 +116,14 @@ async function key(keyName, code, vk, text) {
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: keyName, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
   await sleep(40);
 }
+// Shift+Tab: Shift is held as its own key, as a person presses it.
+async function shiftTab() {
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, nativeVirtualKeyCode: 16, modifiers: 8 });
+  await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9, modifiers: 8 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9, modifiers: 8 });
+  await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, nativeVirtualKeyCode: 16 });
+  await sleep(40);
+}
 async function type(text) {
   for (const ch of text) {
     await key(ch, `Key${ch.toUpperCase()}`, ch.toUpperCase().charCodeAt(0), ch);
@@ -149,7 +157,7 @@ await step('the sandbox starts and reports its controls', async () => {
 
 if (results.every((r) => r.startsWith('PASS'))) {
   const { OK, panelHeader, NameField, row1, row3, QualityDropdown, AccentPicker, SoundCheckbox, VsyncToggle,
-          ResetButton, CopiesField, WidgetTabs } = anchors;
+          ResetButton, CopiesField, WidgetTabs, GalleryStrip } = anchors;
   await step('a click clicks', async () => {
     await click(OK.x, OK.y);
     await expectLine(/sandbox: OK clicked 1x/, 'click');
@@ -260,6 +268,31 @@ if (results.every((r) => r.startsWith('PASS'))) {
       expression: `document.querySelector('[role=checkbox][aria-label="Sound"]').click()`,
     });
     await expectLine(/sandbox: sound on/, 'the press toggled the checkbox');
+  });
+  await step('a list bound to a State adds, sorts, checks off and removes rows by key', async () => {
+    // A card in the Gallery's first page, then back to its tab and down the bar to "List".
+    await click(GalleryStrip.x - (GalleryStrip.w / 2) + 30, GalleryStrip.y);
+    await expectLine(/sandbox: card 1/, 'card');
+    await shiftTab();
+    for (let i = 0; i < 6; i++) {
+      await key('ArrowDown', 'ArrowDown', 40, '');
+    }
+    await expectLine(/sandbox: gallery List/, 'list page');
+    await key('Tab', 'Tab', 9, '');  // the page's text field
+    await type('Eggs');
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: list added Eggs/, 'add');
+    await key('Tab', 'Tab', 9, '');  // Add
+    await key('Tab', 'Tab', 9, '');  // Sort
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: list sorted/, 'sort');
+    // Sorted: Apples, Bread, Eggs, Milk. Tab reaches the rows in their new order.
+    await key('Tab', 'Tab', 9, '');
+    await key(' ', 'Space', 32, ' ');
+    await expectLine(/sandbox: list Apples done/, 'check off the first row after sorting');
+    await key('Tab', 'Tab', 9, '');  // its delete button
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: list removed Apples/, 'remove');
   });
   await step('dragging the header moves the panel by the same distance', async () => {
     await drag([panelHeader.x, panelHeader.y], [panelHeader.x - 300, panelHeader.y - 150]);

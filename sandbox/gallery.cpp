@@ -5,7 +5,9 @@
 // alignment in labels and fields, a font by path, a right-to-left label. Windows: small
 // windows nested in a workspace (nested stacking contexts). Layout: a resizable box with
 // tags that wrap into lines, percentage widths and a button pushed to the end. Screen
-// reader: what VoiceOver sees (the focused node), a described image and a hidden decoration. Right click the
+// reader: what VoiceOver sees (the focused node), a described image and a hidden decoration.
+// List: a to-do list whose rows follow a State<std::vector<Item>> by key (bindEach): add,
+// check off, delete and sort; kept rows keep their focus. Right click the
 // window: reopen closed pages, or an About dialog (dims the screen) that an outside click
 // closes; focus goes back to where it was.
 #include "sandbox.hpp"
@@ -18,10 +20,12 @@
 
 #include "engine/ecs/accessibility.hpp"
 #include "engine/ecs/after_events.hpp"
+#include "engine/ecs/bindings.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/modal.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "engine/ecs/text_field.hpp"
 #include "engine/ecs/theme.hpp"
 #include "engine/ecs/widgets.hpp"
 
@@ -273,6 +277,87 @@ void accessibilityPage(flecs::entity tabs) {
   makeLabel(row, "an image (described) and a line (hidden)", 13.0F, ThemeColor::TextDim);
 }
 
+// A to-do list kept in one State; the rows follow it by key (bindEach), so sorting moves
+// the row entities (focus stays on the moved row) and deleting removes only that row.
+struct TodoItem {
+  int id{};
+  std::string title;
+  bool done{false};
+  bool operator==(const TodoItem&) const = default;
+};
+
+void listPage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  hint(p, "Type and press Enter; check items off, delete them, sort.");
+  const State<std::vector<TodoItem>> items{std::vector<TodoItem>{{1, "Milk"}, {2, "Bread"}, {3, "Apples"}}};
+  const State<int> nextId{4};
+
+  const flecs::entity bar = child(p).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 6,
+                                                           .align = LayoutAlign::Center});
+  const flecs::entity field = child(bar)
+                                  .set<TextField>({.size = 13.0F, .placeholder = "New item"})
+                                  .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+                                  .set<Anchor>({"ListField"});
+  const auto add = [items, nextId, field] {
+    const std::string title = field.get<TextField>().text();
+    if (title.empty()) {
+      return;
+    }
+    const int id = nextId.peek();
+    nextId.set(id + 1);
+    items.mutate([&](std::vector<TodoItem>& v) { v.push_back({id, title}); });
+    field.ensure<TextField>().editor.setText("");
+    field.modified<TextField>();
+    report("list added %s", title.c_str());
+  };
+  field.observe<TextSubmitted>([add] { add(); });
+  makeButton(bar, "Add", {.textSize = 13.0F, .padding = {10, 3, 10, 3}}).observe<Click>([add](Click&) { add(); });
+  makeButton(bar, "Sort", {.textSize = 13.0F, .padding = {10, 3, 10, 3}})
+      .set<Anchor>({"ListSort"})
+      .observe<Click>([items](Click&) {
+        items.mutate([](std::vector<TodoItem>& v) {
+          std::ranges::stable_sort(v, {}, [](const TodoItem& i) { return std::pair{i.done, i.title}; });
+        });
+        report("list sorted");
+      });
+
+  const flecs::entity list = child(p)
+                                 .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {4, 4, 4, 4},
+                                                        .gap = 2, .align = LayoutAlign::Stretch})
+                                 .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(96)})
+                                 .set<ScrollContainer>({})
+                                 .set<BoxVisual>({})
+                                 .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control});
+  bindEach(list, items, [](const TodoItem& i) { return i.id; }, [items](flecs::entity parent, State<TodoItem> item) {
+    const flecs::entity row = child(parent).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 6,
+                                                                  .align = LayoutAlign::Center});
+    const flecs::entity check = child(row).set<Checkbox>({.size = 13.0F})
+                                    .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
+    bindWith<Checkbox>(check, [item](Checkbox& c) {
+      c.checked = item.get().done;
+      c.label = item.get().title;
+    });
+    // The row writes its own item; the list gets the change.
+    check.observe<Toggled>([item](Toggled& toggled) {
+      item.mutate([&](TodoItem& i) { i.done = toggled.on; });
+      report("list %s %s", item.peek().title.c_str(), toggled.on ? "done" : "to do");
+    });
+    makeButton(row, "×", {.role = ThemeColor::Surface, .textSize = 13.0F, .padding = {6, 0, 6, 0}})
+        .observe<Click>([items, item](Click&) {
+          const int id = item.peek().id;
+          report("list removed %s", item.peek().title.c_str());
+          // The row is deleted by the binding after the events: safe to do from its own button.
+          items.mutate([id](std::vector<TodoItem>& v) { std::erase_if(v, [id](const TodoItem& i) { return i.id == id; }); });
+        });
+    return row;
+  });
+  const flecs::entity status = makeLabel(p, "", 13.0F, ThemeColor::TextDim);
+  bindText(status, [items] {
+    const auto done = std::ranges::count_if(items.get(), &TodoItem::done);
+    return std::to_string(items.get().size()) + " items, " + std::to_string(done) + " done";
+  });
+}
+
 }  // namespace
 
 void updateAccessView(flecs::entity root, const IAccessibility& access, float contentScale) {
@@ -306,7 +391,7 @@ flecs::entity buildGallery(flecs::entity root) {
   const flecs::entity window = makeWindow(root, {.position = {250.0F, 100.0F}, .width = SizeRule::fixed(380.0F),
                                                  .gap = 8, .layer = 3, .title = "Gallery"});
   const flecs::entity tabs =
-      child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "Screen reader"}, .size = kTextSize,
+      child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List", "Screen reader"}, .size = kTextSize,
                                .vertical = true, .closable = true})
           // One height for every page, so the window keeps its size when the tab changes.
           .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(200)});
@@ -324,6 +409,7 @@ flecs::entity buildGallery(flecs::entity root) {
   textPage(tabs);
   windowsPage(tabs);
   layoutPage(tabs);
+  listPage(tabs);
   accessibilityPage(tabs);
   window.set<ContextMenu>({.items = {{.label = "Reopen closed pages"}, {.separator = true}, {.label = "About…"}},
                            .size = kTextSize})

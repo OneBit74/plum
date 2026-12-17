@@ -309,6 +309,48 @@ TEST_F(RecipeTest, SettingsKeptInStatesFollowCodeAndTheUser) {
   EXPECT_EQ(text(status), "Volume 60 %");
 }
 
+TEST_F(RecipeTest, AListKeptInAStateAddsChecksOffAndRemovesRowsByKey) {
+  build("recipe-list");
+  const auto checks = [&] { return all(root, [](flecs::entity e) { return e.has<engine::Checkbox>(); }); };
+  const auto labels = [&] {
+    std::vector<std::string> result;
+    for (const flecs::entity c : checks()) {
+      result.push_back(c.get<engine::Checkbox>().label + (c.get<engine::Checkbox>().checked ? " (done)" : ""));
+    }
+    return result;
+  };
+  const flecs::entity left = first([](flecs::entity e) {
+    return e.has<engine::TextVisual>() && text(e).ends_with(" left");
+  });
+  ASSERT_TRUE(left.is_valid());
+  EXPECT_EQ(labels(), (std::vector<std::string>{"Buy milk", "Post the letter (done)", "Call the plumber"}));
+  EXPECT_EQ(text(left), "2 left");
+  const std::vector<flecs::entity> before = checks();
+
+  // Typing an errand and Enter adds a row; the field is cleared.
+  const flecs::entity field = first([](flecs::entity e) { return e.has<engine::TextField>(); });
+  click(center(field));
+  step({engine::TextEvent{U'T'}, engine::TextEvent{U'e'}, engine::TextEvent{U'a'}, press(engine::Key::Enter)});
+  EXPECT_EQ(labels().back(), "Tea");
+  EXPECT_EQ(field.get<engine::TextField>().text(), "");
+  EXPECT_EQ(text(left), "3 left");
+
+  // Checking a row off changes its item in the list.
+  click(center(before[0]));
+  EXPECT_EQ(labels().front(), "Buy milk (done)");
+  EXPECT_EQ(text(left), "2 left");
+
+  // Its × removes the item and only its row; the others are the same entities.
+  const flecs::entity remove = all(before[0].parent(), [](flecs::entity e) { return e.has<engine::Button>(); }).front();
+  click(center(remove));
+  const std::vector<flecs::entity> after = checks();
+  ASSERT_EQ(after.size(), 3U);
+  EXPECT_FALSE(before[0].is_alive());
+  EXPECT_EQ(after[0], before[1]);
+  EXPECT_EQ(after[1], before[2]);
+  EXPECT_EQ(labels(), (std::vector<std::string>{"Post the letter (done)", "Call the plumber", "Tea"}));
+}
+
 TEST_F(RecipeTest, AModalDialogBlocksWhatIsBehindItUntilClosed) {
   build("recipe-modal");
   const flecs::entity field = first([](flecs::entity e) { return e.has<engine::TextField>(); });

@@ -1,7 +1,7 @@
 # Design note: accessibility tree and state binding
 
-Status (2026-12-17): Part 2 (state binding) is implemented, except keyed lists (see
-HANDOFF.md, "States and bindings"; the user guide, "State and bindings"). Part 1: the
+Status (2026-12-17): Part 2 (state binding) is implemented, keyed lists included (see
+HANDOFF.md, "States and bindings" and "Keyed lists"; the user guide, "State and bindings"). Part 1: the
 tree, actions and the macOS adapter are implemented (HANDOFF.md, "Accessibility"; the guide,
 "Accessibility"); the web keeps a hidden copy of the tree in the page, always on (owner,
 2026-12-17); Windows/Linux adapters and text runs are open. Differences from
@@ -262,7 +262,8 @@ belong to the UI thread; other threads post to it** (as Qt's queued connections,
 
 `bindEach(container, State<std::vector<T>>, key, makeRow)`: keyed reconciliation (rows
 created, deleted and reordered by key, kept rows untouched), which is also the foundation for
-virtualized lists (roadmap 3.3: only rows in view become entities). Not in the first version.
+virtualized lists (roadmap 3.3: only rows in view become entities). Implemented 2026-12-17
+(rows get their item as a `State<T>`, and may write it back).
 
 ### What it is not
 
