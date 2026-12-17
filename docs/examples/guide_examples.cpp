@@ -126,8 +126,8 @@ flecs::entity editableTabs(flecs::entity root) {
     engine::makeLabel(tabs, text, 0.0F, engine::ThemeColor::TextDim);
   }
   // Nothing closes by itself: the app agrees (or asks to save first).
-  tabs.observe<engine::TabCloseRequested>([](flecs::entity self, engine::TabCloseRequested& request) {
-    engine::closeTab(self, request.index);
+  tabs.observe<engine::TabCloseRequested>([](engine::TabCloseRequested& request) {
+    engine::closeTab(request.tabs, request.index);
   });
   // guide:end
   return window;

@@ -32,6 +32,10 @@ struct NativeWindow {
 /// on each window's root every frame (the main window's root and every NativeWindow).
 struct WindowViewport {
   glm::vec2 size{0.0F};
+  /// Where the window is on screen: screen coordinates (IWindow::screenPosition()'s) of its
+  /// top-left, and screen units per logical pixel. Unknown windows map 1:1 from (0, 0).
+  glm::vec2 screenOrigin{0.0F};
+  glm::vec2 screenScale{1.0F};
 };
 
 struct NativeWindowStyle {
@@ -50,6 +54,10 @@ flecs::entity makeNativeWindow(flecs::world world, const NativeWindow& window, c
 [[nodiscard]] flecs::entity windowRootOf(flecs::entity entity);
 /// The size of that window (WindowViewport); (0, 0) when unknown.
 [[nodiscard]] glm::vec2 viewportOf(flecs::entity entity);
+/// A point in the UI space of `entity`'s window as screen coordinates, and a screen point in
+/// the UI space of the window whose root is `windowRoot` (dragging between windows).
+[[nodiscard]] glm::vec2 toScreen(flecs::entity entity, glm::vec2 point);
+[[nodiscard]] glm::vec2 fromScreen(flecs::entity windowRoot, glm::vec2 screen);
 
 void registerNativeWindowComponents(flecs::world& world);
 

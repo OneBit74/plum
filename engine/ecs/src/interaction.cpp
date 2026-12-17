@@ -398,6 +398,7 @@ void PointerInteraction::updateDrag(glm::vec2 pointer) {
     endDrag();  // component removed or target gone: the drag ends where it is
     return;
   }
+  dragPointer_ = pointer;
   // A copy: adding tags or emitting events below moves entities between flecs tables,
   // which invalidates component pointers.
   const Draggable draggable = dragHandle_.get<Draggable>();
@@ -477,7 +478,7 @@ void PointerInteraction::endDrag(flecs::entity dropTarget) {
     const glm::vec2 position =
         alive(dragTarget_) && dragTarget_.has<Transform2D>() ? dragTarget_.get<Transform2D>().position
                                                               : dragStartPosition_;
-    dragHandle_.emit<DragEnd>({dragTarget_, position, dropTarget});
+    dragHandle_.emit<DragEnd>({dragTarget_, position, dropTarget, dragPointer_});
   }
   dragHandle_ = flecs::entity{};
   dragTarget_ = flecs::entity{};

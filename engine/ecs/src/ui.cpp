@@ -87,13 +87,22 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   frames.push_back(
       {.root = root, .input = &main_, .pointer = input.pointer, .events = input.events, .withoutEscape = {},
        .rawEvents = false, .blocked = false, .rawDown = false});
-  root.ensure<WindowViewport>().size = renderer.viewportSize();
+  const auto place = [](WindowViewport& viewport, const IWindow& window) {
+    viewport.screenOrigin = window.toScreen(glm::vec2{0.0F});
+    viewport.screenScale = window.toScreen(glm::vec2{1.0F}) - viewport.screenOrigin;
+  };
+  WindowViewport& mainViewport = root.ensure<WindowViewport>();
+  mainViewport.size = renderer.viewportSize();
+  if (mainWindow_ != nullptr) {
+    place(mainViewport, *mainWindow_);
+  }
   for (auto& [id, native] : natives_) {
     const flecs::entity entity = world.entity(id);
     const FramebufferSize size = native.window->framebufferSize();
     const float scale = native.window->contentScale();
-    entity.ensure<WindowViewport>().size =
-        glm::vec2{static_cast<float>(size.width), static_cast<float>(size.height)} / (scale > 0.0F ? scale : 1.0F);
+    WindowViewport& viewport = entity.ensure<WindowViewport>();
+    viewport.size = glm::vec2{static_cast<float>(size.width), static_cast<float>(size.height)} / (scale > 0.0F ? scale : 1.0F);
+    place(viewport, *native.window);
     frames.push_back({.root = entity,
                       .input = native.input.get(),
                       .pointer = native.window->pointer(),
@@ -184,7 +193,7 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
     accessTree_.send(root, *access_, renderer.contentScale(), main_.focus.focused());
   }
   for (auto& [id, native] : natives_) {
-    if (native.access != nullptr && native.access->active()) {
+    if (native.access != nullptr && native.access->active() && world.entity(id).is_alive()) {
       native.accessTree->send(world.entity(id), *native.access, native.window->contentScale(),
                               native.input->focus.focused());
     }
@@ -312,7 +321,9 @@ void UiSystem::layOutAndPlaceWidgets(std::span<const flecs::entity> windows, IRe
     }
   }
   for (const flecs::entity window : windows) {
-    updateWorldTransforms(window);
+    if (window.is_alive()) {  // a handler may have deleted a native window this frame
+      updateWorldTransforms(window);
+    }
   }
 }
 
@@ -325,6 +336,9 @@ int UiSystem::layOutChangedRoots(std::span<const flecs::entity> windows, IRender
   int laidOut = 0;
   std::size_t count = 0;
   for (const flecs::entity window : windows) {
+    if (!window.is_alive()) {
+      continue;  // a native window deleted by a handler this frame
+    }
     // Each window's roots get its size as the available space.
     const WindowViewport* own = window.try_get<WindowViewport>();
     const glm::vec2 viewport = own != nullptr ? own->size : renderer.viewportSize();
@@ -352,8 +366,12 @@ void UiSystem::draw(flecs::entity root, IRenderer& renderer) {
   const glm::vec2 mainSize = glm::round(renderer.viewportSize() * mainScale);
   flecs::world world = root.world();
   for (auto& [id, native] : natives_) {
+    const flecs::entity window = world.entity(id);
+    if (!window.is_alive()) {
+      continue;  // deleted since the update; its window closes in the next one
+    }
     renderer.beginSurface(native.surface, native.window->framebufferSize(), native.window->contentScale());
-    submitDrawables(world.entity(id), renderer);
+    submitDrawables(window, renderer);
   }
   renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
 }

@@ -1846,10 +1846,29 @@ leaves Up/Down to an outer scroll container).
 | `vertical` | `bool` | `false` | The bar as a column left of the pages. Chosen when the tabs are set up. |
 | `closable` | `bool` | `false` | Each tab gets a close button (×). It, or Delete on a focused tab, emits `TabCloseRequested{index}`; nothing closes by itself: call `closeTab(tabs, index)` to agree. |
 | `reorderable` | `bool` | `false` | Tabs can be dragged along the bar; on a drop, labels, pages and the selection follow the new order and `TabMoved{from, to}` is emitted. |
+| `detachable`, `group` | `bool`, `string` | `false`, `""` | Tear-off tabs (implies `reorderable`): a tab released more than 40 px from its bar asks to move onto the detachable bar of the same `group` under the pointer, in any window (`TabMoveRequested{index, to, at, tabs}`), or into a window of its own (`TabDetachRequested{index, screenPosition, tabs}`). A tab dragged that far is outlined in the accent color (`TearingOff`). Nothing moves by itself (see below). |
 
 `closeTab(tabs, index)` removes the label and deletes the page entity. The selection stays
 on the same page, or moves to the next one (the previous one at the end) when the selected
 tab closes; a focused tab's focus moves to the newly selected tab. It emits nothing.
+
+**Tear-off tabs.** With `detachable`, answer the requests with `detachTab(tabs, index,
+screenPosition)` (a native window near the pointer holding a one-tab, detachable `Tabs`
+with the page, which keeps its state; it returns the window) and `moveTab(from, index, to,
+at)` (label and page into another `Tabs`, selected there). A window made by `detachTab`
+closes when its last tab is moved away. The torn-off `Tabs` remembers where it came from
+(`TabsOrigin`): its requests (close, detach, move) arrive at the original `Tabs`, with
+`tabs` naming the one they are about, so handlers on the original serve all of them; use
+`request.tabs` rather than the entity the event arrived on.
+
+```cpp
+tabs.observe<engine::TabDetachRequested>([](engine::TabDetachRequested& r) {
+  engine::detachTab(r.tabs, r.index, r.screenPosition);
+});
+tabs.observe<engine::TabMoveRequested>([](engine::TabMoveRequested& r) {
+  engine::moveTab(r.tabs, r.index, r.to, r.at);
+});
+```
 
 <!-- guide-example: tabs-editable -->
 ```cpp
@@ -1860,8 +1879,8 @@ for (const char* text : {"int main() { ... }", "void submit() { ... }", "# Notes
   engine::makeLabel(tabs, text, 0.0F, engine::ThemeColor::TextDim);
 }
 // Nothing closes by itself: the app agrees (or asks to save first).
-tabs.observe<engine::TabCloseRequested>([](flecs::entity self, engine::TabCloseRequested& request) {
-  engine::closeTab(self, request.index);
+tabs.observe<engine::TabCloseRequested>([](engine::TabCloseRequested& request) {
+  engine::closeTab(request.tabs, request.index);
 });
 ```
 
@@ -1970,7 +1989,7 @@ itself; capture only the other entities the callback changes.
 | `MenuChosen{index, path}` | `ContextMenu` | An enabled item without a submenu was chosen (click, Enter or Space). `index` within its own menu; `path` from the top menu down (`path.back() == index`). |
 | `DragStart{target, position, pointer}` | `PointerInteraction` | On a `Draggable` entity when the pointer has moved past its threshold. `position`: the target's position before the drag. |
 | `DragMove{target, position, pointer}` | `PointerInteraction` | Each frame the target moves; `position` is the new (already written) position. |
-| `DragEnd{target, position, dropTarget}` | `PointerInteraction` | Release, or the target was deleted / `Draggable` removed mid-drag. `dropTarget`: the `DropTarget` that got the `Drop`, if any. |
+| `DragEnd{target, position, dropTarget, pointer}` | `PointerInteraction` | Release, or the target was deleted / `Draggable` removed mid-drag. `dropTarget`: the `DropTarget` that got the `Drop`, if any; `pointer`: where the pointer was at the end (window pixels, possibly outside the window). |
 | `DragEnter{dragged, handle}`, `DragLeave{dragged, handle}` | `PointerInteraction` | On a `DropTarget` when a droppable drag moves onto / off it. `dragged` is what moves, `handle` the `Draggable`. |
 | `Drop{dragged, handle, position, local}` | `PointerInteraction` | On the `DropTarget` under the pointer at release (before `DragEnd`). `local`: in the target's space (top-left origin if laid out). |
 | `FocusGained`, `FocusLost` | `FocusManager` | Focus moves. |
@@ -1981,7 +2000,9 @@ itself; capture only the other entities the callback changes.
 | `TextSubmitted` | text field | Enter (single-line) or Ctrl+Enter (Mac: Cmd+Enter) (multi-line). |
 | `Toggled{on}` | `Checkbox`, `ToggleSwitch` | The user toggled it (click, Enter, Space). |
 | `SelectionChanged{index}` | `Dropdown`, `RadioGroup` | The user chose another option. |
-| `TabCloseRequested{index}` | `Tabs` (`closable`) | The user asked to close a tab (its close button, or Delete while focused). `closeTab()` closes it. |
+| `TabCloseRequested{index, tabs}` | `Tabs` (`closable`) | The user asked to close tab `index` of `tabs` (its close button, or Delete while focused). `closeTab()` closes it. |
+| `TabDetachRequested{index, screenPosition, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged out of its bar onto no other bar. `detachTab()` gives it a window. |
+| `TabMoveRequested{index, to, at, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged onto the bar of `to`, to be its tab `at`. `moveTab()` moves it. |
 | `TabMoved{from, to}` | `Tabs` (`reorderable`) | The user dragged tab `from` to position `to` (labels, pages and selection already follow). |
 
 Events reach only observers registered *on that entity* (`entity.observe`); world-level

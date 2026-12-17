@@ -7,11 +7,14 @@
 #include <utility>
 #include <vector>
 
+#include "engine/ecs/after_events.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/native_window.hpp"
 #include "engine/ecs/scene.hpp"
+#include "engine/render/affine2d.hpp"
 
 namespace engine {
 
@@ -73,6 +76,111 @@ void select(flecs::entity tabs, int index) {
   tabs.modified<Tabs>();
   showSelected(tabs);
   tabs.emit<SelectionChanged>({index});
+}
+
+// A request about `tabs`: to the Tabs it came from (torn-off tabs), else to itself.
+template <typename Request>
+void request(flecs::entity tabs, Request event) {
+  event.tabs = tabs;
+  flecs::entity target = tabs;
+  for (int depth = 0; depth < 16; ++depth) {  // a torn-off tab of a torn-off tab...
+    const TabsOrigin* origin = target.try_get<TabsOrigin>();
+    if (origin == nullptr || !alive(origin->origin)) {
+      break;
+    }
+    target = origin->origin;
+  }
+  target.emit<Request>(event);
+}
+
+// How far a tab must be dragged out of its bar to be torn off.
+constexpr float kDetachDistance = 40.0F;
+
+// An entity's laid-out rectangle in its window (its bounds when turned).
+std::optional<ClipRect> rectInWindow(flecs::entity e) {
+  const WorldTransform2D* world = e.try_get<WorldTransform2D>();
+  const LayoutRect* rect = e.try_get<LayoutRect>();
+  if (world == nullptr || rect == nullptr) {
+    return std::nullopt;
+  }
+  return transformedBounds(world->matrix, glm::vec2{0.0F}, rect->size);
+}
+
+// How far `point` is outside `rect` (0 inside).
+float distanceOutside(const ClipRect& rect, glm::vec2 point) {
+  const glm::vec2 outside = glm::max(glm::max(rect.min - point, point - rect.max), glm::vec2{0.0F});
+  return std::max(outside.x, outside.y);
+}
+
+// Whether a pointer at `point` (window pixels) has left `bar` far enough to tear a tab off.
+bool tornOff(flecs::entity bar, glm::vec2 point) {
+  const std::optional<ClipRect> rect = rectInWindow(bar);
+  return rect && distanceOutside(*rect, point) > kDetachDistance;
+}
+
+// The detachable bar of the same group under a screen point (in any window), other than
+// `from`, and where among its tabs the point is.
+std::pair<flecs::entity, int> barAt(flecs::entity from, glm::vec2 screen) {
+  const Tabs& source = from.get<Tabs>();
+  std::pair<flecs::entity, int> found{flecs::entity{}, 0};
+  from.world().each([&](flecs::entity other, const Tabs& t) {
+    if (other == from || !t.detachable || t.group != source.group || found.first.is_valid() || hiddenInTree(other)) {
+      return;
+    }
+    const flecs::entity bar = barOf(other);
+    const std::optional<ClipRect> rect = alive(bar) ? rectInWindow(bar) : std::nullopt;
+    if (!rect) {
+      return;
+    }
+    const flecs::entity window = windowRootOf(other);
+    const glm::vec2 point = fromScreen(window, screen);
+    if (distanceOutside(*rect, point) > 0.0F) {
+      return;
+    }
+    // Before the first tab whose middle lies past the point.
+    int at = 0;
+    for (const flecs::entity tab : tabsIn(bar)) {
+      const std::optional<ClipRect> r = rectInWindow(tab);
+      if (r) {
+        const glm::vec2 middle = (r->min + r->max) * 0.5F;
+        if ((t.vertical ? point.y > middle.y : point.x > middle.x)) {
+          ++at;
+        }
+      }
+    }
+    found = {other, at};
+  });
+  return found;
+}
+
+// Removes entry `index` (label; the page only with `destroyPage`) and keeps the selection
+// on its page, or on the next one when the selected tab goes.
+void removeEntry(flecs::entity tabs, int index, bool destroyPage) {
+  Tabs& t = tabs.ensure<Tabs>();
+  const int count = static_cast<int>(t.labels.size());
+  const std::vector<flecs::entity> pages = pagesOf(tabs);
+  if (destroyPage && index < static_cast<int>(pages.size())) {
+    pages[static_cast<std::size_t>(index)].destruct();
+  }
+  t.labels.erase(t.labels.begin() + index);
+  if (index < t.selected || (index == t.selected && t.selected == count - 1)) {
+    t.selected = std::max(t.selected - 1, 0);
+  }
+  tabs.modified<Tabs>();
+  showSelected(tabs);  // the bar is rebuilt in the next update (its tab count changed)
+  // A window made by detachTab() closes with its last tab (after the events: the request
+  // being handled may be delivered on an entity in it).
+  if (t.labels.empty()) {
+    // Bound to the world itself (`tabs` may belong to a handler's stage).
+    const flecs::entity window{tabs.world().get_world().c_ptr(), windowRootOf(tabs).id()};
+    if (window.has<DetachedTabsWindow>()) {
+      afterEvents(tabs.world(), [window] {
+        if (window.is_alive()) {
+          window.destruct();
+        }
+      });
+    }
+  }
 }
 
 flecs::entity tabAt(flecs::entity bar, int index) {
@@ -164,13 +272,35 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
                                       .add<TabClose>()
                                       .add<Interactive>();
       makeLabel(close, "\xC3\x97", std::round(size * 0.9F), ThemeColor::TextDim);  // U+00D7 multiplication sign
-      onClick(close, [tabs, tab](flecs::entity) { tabs.emit<TabCloseRequested>({tab.get<Tab>().index}); });
+      onClick(close, [tabs, tab](flecs::entity) { request(tabs, TabCloseRequested{.index = tab.get<Tab>().index}); });
     }
-    if (t.reorderable) {
+    if (t.reorderable || t.detachable) {
       setUpReorderItem(bar, tab, kind);
       Draggable& drag = tab.ensure<Draggable>();
       drag.horizontal = !t.vertical;  // along the bar only
       drag.vertical = t.vertical;
+    }
+    if (t.detachable) {
+      // Released far from the bar: asks to move it to the bar under the pointer, or into a
+      // window of its own. Asked after the events, when a reorder has been applied.
+      tab.observe<DragEnd>([tabs, bar](flecs::entity self, DragEnd& end) {
+        if (!tornOff(bar, end.pointer)) {
+          return;
+        }
+        const glm::vec2 screen = toScreen(self, end.pointer);
+        afterEvents(self.world(), [tabs, self, screen] {
+          if (!alive(self) || !alive(tabs) || !self.has<Tab>()) {
+            return;
+          }
+          const int index = self.get<Tab>().index;
+          const auto [to, at] = barAt(tabs, screen);
+          if (to.is_valid()) {
+            request(tabs, TabMoveRequested{.index = index, .to = to, .at = at});
+          } else {
+            request(tabs, TabDetachRequested{.index = index, .screenPosition = screen});
+          }
+        });
+      });
     }
     // Arrow keys move along the bar (selecting, and taking focus along); Delete asks to
     // close a closable tab.
@@ -203,7 +333,7 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
         case Key::Delete:
           if (current.closable) {
             input.handled = true;
-            tabs.emit<TabCloseRequested>({i});
+            request(tabs, TabCloseRequested{.index = i});
           }
           return;
         default: return;
@@ -283,6 +413,21 @@ void updateTabs(flecs::entity tabs) {
     // The selected tab is raised; the others blend into the window until hovered.
     styleBox(tab, std::nullopt, chosen ? ThemeColor::Raised : ThemeColor::Window, true);
     styleCorners(tab, ThemeRadius::Control);
+    // Dragged far enough out to be torn off: outlined in the accent color (the pointer of
+    // the last frame, in the tab's window).
+    const PointerPosition& pointer = tabs.world().get<PointerPosition>();
+    const bool tearing = t.detachable && tab.has<Dragging>() && pointer.window == windowRootOf(tab).id() &&
+                         tornOff(bar, pointer.position);
+    if (tearing != tab.has<TearingOff>()) {
+      if (tearing) {
+        tab.add<TearingOff>().set<BorderVisual>({.width = 2.0F});
+        Themed themed = tab.get<Themed>();
+        themed.border = ThemeColor::Accent;
+        tab.set<Themed>(themed);
+      } else {
+        tab.remove<TearingOff>().remove<BorderVisual>();
+      }
+    }
     std::vector<flecs::entity> parts;  // collected: styling may add components
     tab.children([&](flecs::entity part) { parts.push_back(part); });
     for (const flecs::entity part : parts) {
@@ -311,21 +456,90 @@ void updateTabs(flecs::entity tabs) {
 }  // namespace detail
 
 void closeTab(flecs::entity tabs, int index) {
-  Tabs& t = tabs.ensure<Tabs>();
-  const int count = static_cast<int>(t.labels.size());
+  const int count = static_cast<int>(tabs.get<Tabs>().labels.size());
   if (index < 0 || index >= count) {
     return;
   }
+  removeEntry(tabs, index, true);
+}
+
+bool moveTab(flecs::entity from, int index, flecs::entity to, int at) {
+  if (!alive(from) || !alive(to) || from == to || !from.has<Tabs>() || !to.has<Tabs>()) {
+    return false;
+  }
+  const int count = static_cast<int>(from.get<Tabs>().labels.size());
+  const std::vector<flecs::entity> pages = pagesOf(from);
+  if (index < 0 || index >= count || index >= static_cast<int>(pages.size())) {
+    return false;
+  }
+  const flecs::entity page = pages[static_cast<std::size_t>(index)];
+  const std::string label = from.get<Tabs>().labels[static_cast<std::size_t>(index)];
+  removeEntry(from, index, false);
+  // Into `to`: the page among its pages at `at`, the label at the same place, selected.
+  const std::vector<flecs::entity> targetPages = pagesOf(to);
+  Tabs& t = to.ensure<Tabs>();
+  at = std::clamp(at, 0, static_cast<int>(t.labels.size()));
+  page.child_of(to);
+  // The page among the others (pages map to labels by order). Inside an event handler
+  // the reparenting is deferred until the handler returns, so the order follows then.
+  const flecs::entity before =
+      at < static_cast<int>(targetPages.size()) ? targetPages[static_cast<std::size_t>(at)] : flecs::entity{};
+  const flecs::entity after = before.is_valid() || targetPages.empty() ? flecs::entity{} : targetPages.back();
+  const auto place = [page, before, after] {
+    if (!alive(page)) {
+      return;
+    }
+    if (alive(before)) {
+      placeBefore(page, before);
+    } else if (alive(after)) {
+      placeAfter(page, after);
+    }
+  };
+  if (page.parent() != to) {  // deferred (inside an event handler)
+    afterEvents(to.world(), place);
+  } else {
+    place();
+  }
+  t.labels.insert(t.labels.begin() + at, label);
+  t.selected = at;
+  to.modified<Tabs>();
+  setShown(page, true);  // the others: updateTabs, every frame
+  return true;
+}
+
+flecs::entity detachTab(flecs::entity tabs, int index, glm::vec2 screenPosition) {
+  if (!alive(tabs) || !tabs.has<Tabs>()) {
+    return {};
+  }
+  const Tabs source = tabs.get<Tabs>();
   const std::vector<flecs::entity> pages = pagesOf(tabs);
-  if (index < static_cast<int>(pages.size())) {
-    pages[static_cast<std::size_t>(index)].destruct();
+  if (index < 0 || index >= static_cast<int>(source.labels.size()) || index >= static_cast<int>(pages.size())) {
+    return {};
   }
-  t.labels.erase(t.labels.begin() + index);
-  if (index < t.selected || (index == t.selected && t.selected == count - 1)) {
-    t.selected = std::max(t.selected - 1, 0);
-  }
-  tabs.modified<Tabs>();
-  showSelected(tabs);  // the bar is rebuilt in the next update (its tab count changed)
+  // As large as the tabs were (the page keeps its room), the tab bar near the pointer.
+  const LayoutRect* rect = tabs.try_get<LayoutRect>();
+  const glm::vec2 size = rect != nullptr ? glm::max(rect->size, glm::vec2{160.0F, 100.0F}) : glm::vec2{360.0F, 240.0F};
+  const flecs::entity window = makeNativeWindow(
+      tabs.world(),
+      {.title = source.labels[static_cast<std::size_t>(index)], .size = size + glm::vec2{16.0F},
+       .position = screenPosition - glm::vec2{30.0F, 20.0F}},
+      {.padding = {8.0F, 8.0F, 8.0F, 8.0F}});
+  window.add<DetachedTabsWindow>();
+  // Built whole here (not through moveTab): inside an event handler new entities get
+  // their components only when the handler returns.
+  const flecs::entity page = pages[static_cast<std::size_t>(index)];
+  const flecs::entity copy = tabs.world().entity().child_of(window).set<Tabs>(
+      {.labels = {source.labels[static_cast<std::size_t>(index)]}, .selected = 0, .size = source.size,
+       .vertical = source.vertical, .closable = source.closable, .reorderable = true, .detachable = true,
+       .group = source.group});
+  copy.set<LayoutItem>({SizeRule::grow(), SizeRule::grow()});
+  copy.set<TabsOrigin>({flecs::entity{tabs.world().get_world().c_ptr(), tabs.id()}});
+  page.child_of(copy);
+  setShown(page, true);
+  removeEntry(tabs, index, false);
+  // Bound to the world itself: inside a handler `tabs` belongs to the handler's stage,
+  // which a caller must not keep using afterwards.
+  return flecs::entity{tabs.world().get_world().c_ptr(), window.id()};
 }
 
 }  // namespace engine

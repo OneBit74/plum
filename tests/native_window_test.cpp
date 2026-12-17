@@ -54,6 +54,9 @@ class FakeWindow final : public engine::IWindow {
   [[nodiscard]] engine::PointerState pointer() const override { return pointerState; }
   [[nodiscard]] engine::NativeWindowHandle nativeHandle() const override { return {}; }
   [[nodiscard]] glm::vec2 screenPosition() const override { return {100, 100}; }
+  // Screen units are logical pixels here (as on macOS); the main mock window maps 1:1.
+  [[nodiscard]] glm::vec2 toScreen(glm::vec2 local) const override { return screenPosition() + local; }
+  [[nodiscard]] glm::vec2 toWindow(glm::vec2 screen) const override { return screen - screenPosition(); }
   void setTitle(std::string_view title) override { config.title = title; }
   void setSize(glm::vec2 logical) override {
     size = {static_cast<int>(logical.x * 2), static_cast<int>(logical.y * 2)};
@@ -336,6 +339,106 @@ TEST_F(NativeWindowTest, EachWindowHasItsOwnScreenReaderTree) {
   toolAccess.actions.push_back({.action = engine::AccessAction::Click, .target = apply.id()});
   frame();
   EXPECT_EQ(clicks, 1);
+}
+
+TEST_F(NativeWindowTest, ATabTornOffItsBarGetsAWindowAndCanBeDraggedBack) {
+  const flecs::entity mainWindowEntity = engine::makeWindow(root, {.width = engine::SizeRule::fixed(400)});
+  const flecs::entity tabs = world.entity().child_of(mainWindowEntity).set<engine::Tabs>(
+      {.labels = {"One", "Two", "Three"}, .detachable = true, .group = "docs"});
+  for (const char* name : {"page one", "page two", "page three"}) {
+    engine::makeLabel(tabs, name);
+  }
+  std::vector<engine::TabDetachRequested> detaches;
+  std::vector<engine::TabMoveRequested> moves;
+  flecs::entity detached;
+  // One set of handlers on the original Tabs: requests of torn-off tabs come here too.
+  tabs.observe<engine::TabDetachRequested>([&](engine::TabDetachRequested& r) {
+    detaches.push_back(r);
+    detached = engine::detachTab(r.tabs, r.index, r.screenPosition);
+  });
+  tabs.observe<engine::TabMoveRequested>([&](engine::TabMoveRequested& r) {
+    moves.push_back(r);
+    engine::moveTab(r.tabs, r.index, r.to, r.at);
+  });
+  frame();
+  frame();
+  const auto tabEntities = [&](flecs::entity owner) {
+    std::vector<flecs::entity> found;
+    owner.children([&](flecs::entity bar) {
+      if (bar.has<engine::TabBar>()) {
+        bar.children([&](flecs::entity tab) {
+          if (tab.has<engine::Tab>()) {
+            found.push_back(tab);
+          }
+        });
+      }
+    });
+    return found;
+  };
+  const auto center = [](flecs::entity e) {
+    return glm::vec2{e.get<engine::WorldTransform2D>().matrix * glm::vec3{e.get<engine::LayoutRect>().size * 0.5F, 1.0F}};
+  };
+  // Drag "Two" 150 px down, out of the bar (the tab itself stays on the bar's axis).
+  const flecs::entity two = tabEntities(tabs).at(1);
+  const glm::vec2 from = center(two);
+  const glm::vec2 out = from + glm::vec2{0, 150};
+  frame({}, {.position = from, .primaryDown = true, .inside = true});
+  frame({}, {.position = from + glm::vec2{0, 20}, .primaryDown = true, .inside = true});
+  frame({}, {.position = out, .primaryDown = true, .inside = true});
+  frame({}, {.position = out, .primaryDown = true, .inside = true});
+  EXPECT_TRUE(two.has<engine::TearingOff>());  // outlined while that far out
+  frame({}, {.position = out, .inside = true});
+  ASSERT_EQ(detaches.size(), 1U);
+  EXPECT_EQ(detaches[0].index, 1);
+  EXPECT_EQ(detaches[0].tabs, tabs);
+  EXPECT_EQ(detaches[0].screenPosition, out);  // the main window maps 1:1 here
+  EXPECT_EQ(tabs.get<engine::Tabs>().labels, (std::vector<std::string>{"One", "Three"}));
+  ASSERT_TRUE(detached.is_valid());
+  EXPECT_TRUE(detached.has<engine::DetachedTabsWindow>());
+  EXPECT_EQ(detached.get<engine::NativeWindow>().title, "Two");
+  frame();
+  frame();
+  ASSERT_EQ(system.made.size(), 1U);  // its own OS window
+  flecs::entity copy;
+  detached.children([&](flecs::entity c) {
+    if (c.has<engine::Tabs>()) {
+      copy = c;
+    }
+  });
+  ASSERT_TRUE(copy.is_valid());
+  EXPECT_EQ(copy.get<engine::Tabs>().labels, std::vector<std::string>{"Two"});
+  bool pageMoved = false;
+  copy.children([&](flecs::entity c) {
+    pageMoved = pageMoved || (c.has<engine::TextVisual>() && c.get<engine::TextVisual>().text == "page two");
+  });
+  EXPECT_TRUE(pageMoved);
+
+  // Drag it back from its window onto the main bar, after "One": the main window's
+  // point, seen from the detached window (screen = its position + local).
+  FakeWindow& window = *system.made[0];
+  const flecs::entity lone = tabEntities(copy).at(0);
+  const glm::vec2 grab = center(lone);
+  const std::vector<flecs::entity> mainTabs = tabEntities(tabs);
+  const glm::vec2 target = center(mainTabs[0]) + glm::vec2{mainTabs[0].get<engine::LayoutRect>().size.x * 0.4F, 0};
+  const glm::vec2 there = target - window.screenPosition();  // in the detached window's space
+  window.pointerState = {.position = grab, .primaryDown = true, .inside = true};
+  frame();
+  window.pointerState = {.position = grab + glm::vec2{20, 20}, .primaryDown = true, .inside = true};
+  frame();
+  window.pointerState = {.position = there, .primaryDown = true, .inside = false};
+  frame();
+  window.pointerState = {.position = there, .inside = false};
+  frame();
+  ASSERT_EQ(moves.size(), 1U);
+  EXPECT_EQ(moves[0].tabs, copy);  // about the torn-off Tabs, delivered to the original
+  EXPECT_EQ(moves[0].to, tabs);
+  EXPECT_EQ(moves[0].at, 1);
+  EXPECT_EQ(tabs.get<engine::Tabs>().labels, (std::vector<std::string>{"One", "Two", "Three"}));
+  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 1);
+  frame();
+  EXPECT_FALSE(detached.is_alive());  // the emptied window closed
+  frame();
+  EXPECT_TRUE(system.destroyed);
 }
 
 TEST(NativeWindowWithoutSystemTest, IsNotShownAndBreaksNothing) {

@@ -220,11 +220,47 @@ struct Tabs {
   /// Tabs can be dragged along the bar to reorder them; labels, pages and the selection
   /// follow, and TabMoved is emitted. Read when the tabs are set up and when labels change.
   bool reorderable{false};
+  /// Tabs can also be dragged out of the bar (tear-off tabs; implies reorderable): released
+  /// more than 40 px from the bar, the tab is asked to move, onto another detachable bar
+  /// of the same `group` under the pointer (in any window: TabMoveRequested) or into a
+  /// window of its own (TabDetachRequested). Nothing moves by itself: call moveTab() or
+  /// detachTab() to agree. A tab dragged that far is outlined (TearingOff).
+  bool detachable{false};
+  std::string group{};  // tabs move only between bars of the same group
 };
+/// Emitted on a Tabs entity: tab `index` of `tabs` was dragged out of its bar onto no
+/// other bar. `screenPosition`: where it was released, in screen coordinates (see
+/// detachTab()). Like TabCloseRequested, requests of torn-off tabs arrive at the Tabs they
+/// came from.
+struct TabDetachRequested {
+  int index{-1};
+  glm::vec2 screenPosition{0.0F};
+  flecs::entity tabs{};
+};
+/// Emitted on a Tabs entity: tab `index` of `tabs` was dragged onto the bar of `to`
+/// (another detachable Tabs of the same group), to become its tab `at`. See moveTab().
+struct TabMoveRequested {
+  int index{-1};
+  flecs::entity to{};
+  int at{0};
+  flecs::entity tabs{};
+};
+/// On a Tabs made by detachTab(): the Tabs its first tab came from, where its requests go.
+struct TabsOrigin {
+  flecs::entity origin{};
+};
+/// Tag on a tab dragged far enough out of its bar to be torn off.
+struct TearingOff {};
+/// Tag on a NativeWindow made by detachTab(): it closes when its last tab is moved away.
+struct DetachedTabsWindow {};
 /// Emitted on a Tabs entity when the user asks to close tab `index` (its close button, or
-/// Delete while it has focus). Call closeTab(tabs, index) to close it.
+/// Delete while it has focus). Call closeTab(tabs, index) to close it. `tabs`: the Tabs
+/// the tab is in; it differs from the entity the event arrives on for tabs torn off into
+/// a window of their own, whose requests go to the Tabs they came from (TabsOrigin), so
+/// handlers on the original Tabs serve them too. Handlers use `tabs`, not the entity.
 struct TabCloseRequested {
   int index{-1};
+  flecs::entity tabs{};
 };
 /// Emitted on a Tabs entity after the user dragged tab `from` to position `to`.
 struct TabMoved {
@@ -238,6 +274,15 @@ struct TabClose {};
 /// selected tab closes; if the closed tab had focus, the newly selected tab gets it. Emits
 /// nothing (closing is the app's decision).
 void closeTab(flecs::entity tabs, int index);
+/// Moves tab `index` of `from` (label and page, which keeps its state) to `to` as its tab
+/// `at`, selected there. A window made by detachTab() that loses its last tab closes (after
+/// the frame's events). Returns false for bad arguments.
+bool moveTab(flecs::entity from, int index, flecs::entity to, int at);
+/// Moves tab `index` of `tabs` into a new native window (makeNativeWindow) placed near
+/// `screenPosition`, holding a Tabs with that one tab (same text size, group and options,
+/// detachable, so it can be dragged back). Returns the window's entity (invalid for a bad
+/// index). Without native windows it is shown when they are (see NativeWindow).
+flecs::entity detachTab(flecs::entity tabs, int index, glm::vec2 screenPosition);
 /// On the tab bar (the Tabs entity's first child); its tabs carry Tab.
 struct TabBar {
   flecs::entity owner{};

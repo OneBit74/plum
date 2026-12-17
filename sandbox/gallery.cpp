@@ -1,4 +1,5 @@
-// The Gallery window: what the other windows do not show, on vertical, closable tabs.
+// The Gallery window: what the other windows do not show, on vertical, closable tabs that
+// can be torn off into windows of their own (drag a tab out of the bar) and dragged back.
 // Scrolling: a horizontal strip (Shift+wheel, its bar, Tab) with tooltips that follow the
 // pointer. Drag & drop: tasks moved between two lists and onto a trash target. Shapes:
 // gradients, an outline, a pill, a shadow and rounded clipping (ClipsChildren). Text:
@@ -392,13 +393,24 @@ flecs::entity buildGallery(flecs::entity root) {
                                                  .gap = 8, .layer = 3, .title = "Gallery"});
   const flecs::entity tabs =
       child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List", "Screen reader"}, .size = kTextSize,
-                               .vertical = true, .closable = true})
+                               .vertical = true, .closable = true, .detachable = true, .group = "gallery"})
           // One height for every page, so the window keeps its size when the tab changes.
           .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(200)});
   // Closing is the app's decision: here it always agrees (right click to reopen).
-  tabs.observe<TabCloseRequested>([](flecs::entity self, TabCloseRequested& request) {
-    report("gallery closed %s", self.get<Tabs>().labels[static_cast<std::size_t>(request.index)].c_str());
-    closeTab(self, request.index);
+  // Requests of pages torn off into windows of their own arrive here too (request.tabs).
+  tabs.observe<TabCloseRequested>([](TabCloseRequested& request) {
+    report("gallery closed %s", request.tabs.get<Tabs>().labels[static_cast<std::size_t>(request.index)].c_str());
+    closeTab(request.tabs, request.index);
+  });
+  // Tear-off: a page dragged out of the bar gets an OS window of its own; dragged onto a
+  // Gallery bar (this one, or a torn-off page's) it moves there. The app agrees here.
+  tabs.observe<TabDetachRequested>([](TabDetachRequested& request) {
+    report("gallery detached %s", request.tabs.get<Tabs>().labels[static_cast<std::size_t>(request.index)].c_str());
+    detachTab(request.tabs, request.index, request.screenPosition);
+  });
+  tabs.observe<TabMoveRequested>([](TabMoveRequested& request) {
+    report("gallery moved %s", request.tabs.get<Tabs>().labels[static_cast<std::size_t>(request.index)].c_str());
+    moveTab(request.tabs, request.index, request.to, request.at);
   });
   tabs.observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
     report("gallery %s", self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)].c_str());

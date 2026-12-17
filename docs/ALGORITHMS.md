@@ -265,6 +265,20 @@ in the same commit (see `CLAUDE.md`).
   wheel or `inside` and no events (their real button state is kept, so a held press
   brings the dialog forward once); removing it focuses the main window. Each native window
   has its own screen-reader connection (`IAccessibility::forWindow`) and tree sender.
+- **Tear-off tabs** (`widgets/tabs.cpp`). A detachable tab's `DragEnd` (with the release
+  point, as the dragged tab itself stays on its bar's axis) checks the point's distance
+  outside the bar's rect (40 px). The request is sent through `afterEvents`, after a
+  reorder in the same release has renumbered the tabs: the release point goes to screen
+  coordinates through the source window's `WindowViewport` (origin and scale from
+  `IWindow::toScreen`), then into each other detachable bar's window (same group) to hit
+  its rect; the insertion index counts the tabs whose middle lies before the point.
+  Requests travel along `TabsOrigin` links to the original `Tabs`. `detachTab` builds the
+  new window's `Tabs` whole (inside a handler, flecs defers operations, so a later
+  `has<Tabs>()` on the new entity would be false) and returns entities bound to the real
+  world, not the handler's stage. `moveTab` places the page among the target's pages at
+  once, or after the events when the reparenting was deferred (the page's parent has not
+  changed yet). An emptied `DetachedTabsWindow` is deleted after the events; `UiSystem`
+  skips window roots deleted during the frame.
 - **Posting from other threads.** `UiPoster` holds a shared, mutex-protected vector of
   functions plus a wake function; `post` appends under the lock and calls the wake function
   outside it; `runPosted` swaps the vector out under the lock and runs it on the UI thread.

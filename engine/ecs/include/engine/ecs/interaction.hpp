@@ -131,6 +131,7 @@ struct DragEnd {
   flecs::entity target;
   glm::vec2 position{0.0F};  // final position
   flecs::entity dropTarget{};  // the DropTarget that received a Drop, if any
+  glm::vec2 pointer{0.0F};     // where the pointer was released (window pixels; may be outside the window)
 };
 
 /// Tag: while this entity is held (pressed and not released), PointerInteraction emits
@@ -222,6 +223,7 @@ class PointerInteraction {
   flecs::entity dragTarget_;
   bool dragActive_{false};
   glm::vec2 dragPressPointer_{0.0F};
+  glm::vec2 dragPointer_{0.0F};  // the pointer at the last drag update
   glm::vec2 dragStartPosition_{0.0F};
   // The grabbed point in the target's own (local) space: kept under the pointer, so
   // drags stay exact while the parent or the target itself moves, rotates or scales.
