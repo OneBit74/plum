@@ -95,6 +95,9 @@ jobs:
       - name: Build (WebAssembly + WebGL2)
         run: nix develop .#web --command bash -c 'cmake --preset web && cmake --build --preset web && ccache --show-stats'
 
+      - name: Accessibility in the page (fake DOM)
+        run: nix develop .#web --command node tests/web/accessibility_web_test.js
+
       - name: Browser smoke test
         run: nix develop .#web --command tools/web-smoke-test.sh "$RUNNER_TEMP/web-smoke-test.png"
 

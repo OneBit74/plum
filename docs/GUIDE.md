@@ -201,7 +201,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 |---|---|
 | `engine_core` | Profiling macros (`ENGINE_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`. |
 | `engine_platform_api` / `engine_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`; GLFW implementation. |
-| `engine_accessibility_api` / `engine_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now). |
+| `engine_accessibility_api` / `engine_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now) and a hidden copy of the tree in the page (web). |
 | `engine_render_api` / `engine_render` | `IRenderer`: boxes, text, images, fonts; bgfx implementation. |
 | `engine_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
 | `engine_image` | `ImageData`, image decoding, atlas packing. |
@@ -1337,10 +1337,23 @@ Narrator, Orca) read and operate the UI through an accessibility tree. With
 `ui.setAccessibility(access)` (see [Setting up an application](#setting-up-an-application)),
 `UiSystem` builds it while a screen reader is connected (`IAccessibility::active()`;
 before that nothing is built, so games pay nothing) and sends only what changed each frame.
-The platform side is AccessKit: macOS for now (Windows and Linux adapters are still to be
-written; the web build has none), built by `nix/accesskit-c.nix` and found by CMake
-(`ENGINE_ACCESSKIT`, on by default); without it `getAccessibilityComponent()` binds an
-implementation that is never active.
+The platform side is AccessKit on the desktop: macOS for now (Windows and Linux adapters are
+still to be written), built by `nix/accesskit-c.nix` and found by CMake (`ENGINE_ACCESSKIT`,
+on by default); without it `getAccessibilityComponent()` binds an implementation that is
+never active.
+
+**In the browser** the component keeps a hidden copy of the tree in the page
+(`accessibility/src/accessibility_web.js`): one transparent element per node with its ARIA
+role, name and state (`role="checkbox"`, `aria-checked`, `aria-valuenow`...), placed over
+the canvas where the node is drawn, so screen readers (and touch exploration) find it there.
+The elements take no pointer events (the mouse reaches the canvas), are not in the browser's
+Tab order (the engine keeps its own), and keys reach the engine as before. Engine focus moves
+browser focus to the node's element; a screen reader moving focus or pressing an element
+becomes a Focus or Click request. Browsers do not tell a page whether a screen reader runs,
+so the copy is **always kept** (only changed nodes are written: about 0.2 ms per drawn frame
+for the sandbox's 128 nodes, measured natively); an app that wants none does not install
+`getAccessibilityComponent()` / call `setAccessibility`. Text fields are read (role textbox
+with their text); typing still goes through the engine, not the element.
 
 **What the engine describes by itself:** each widget from its component (`Checkbox` a check
 box named by its label and checked or not, `ToggleSwitch` a switch, `RadioGroup` a radio
@@ -1364,6 +1377,9 @@ Focus (`requestFocus`), Increment/Decrement and SetValue on sliders and number f
 (clamped and snapped, emitting `ValueChanged`), SetValue on text fields (emitting
 `TextChanged`), ShowContextMenu (a `ContextRequested` at the entity's bottom-left). The
 requests are applied with the frame's input; those for entities behind a modal are ignored.
+
+Not yet: Windows and Linux adapters, character-wise reading of text fields, scroll actions,
+live regions for status text.
 
 #### `Accessible`
 

@@ -257,7 +257,7 @@ flecs::entity accessFocus;
 // display); an entity described with Accessible and one left out.
 void accessibilityPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
-  hint(p, "VoiceOver: Cmd+F5. Tab or click anywhere: the focused node is shown below.");
+  hint(p, "VoiceOver: Cmd+F5 (desktop and browser). Tab or click anywhere: the focused node is shown below.");
   accessStatus = makeLabel(p, "", kTextSize, ThemeColor::TextDim);
   accessFocus = makeLabel(p, "", kTextSize);
   accessFocus.ensure<TextVisual>().wrap = true;
@@ -276,10 +276,11 @@ void accessibilityPage(flecs::entity tabs) {
 }  // namespace
 
 void updateAccessView(flecs::entity root, const IAccessibility& access, float contentScale) {
+  // Native: active once a screen reader connected; web: always (the page holds a copy).
   static bool connected = false;
   if (access.active() != connected) {
     connected = access.active();
-    report("screen reader %s", connected ? "connected" : "disconnected");
+    report("accessibility %s", connected ? "active" : "inactive");
   }
   if (!accessStatus.is_alive() || !accessFocus.is_alive()) {
     return;  // the page was closed
@@ -294,8 +295,9 @@ void updateAccessView(flecs::entity root, const IAccessibility& access, float co
   std::uint64_t focusNode = kAccessWindowNode;
   const std::vector<AccessNode> nodes = buildAccessTree(root, contentScale, focused, &focusNode);
   const auto node = std::ranges::find(nodes, focusNode, &AccessNode::id);
-  accessStatus.ensure<TextVisual>().text = std::string{"Screen reader "} + (connected ? "connected" : "not connected") + " \u00b7 " +
-                             std::to_string(nodes.size()) + " nodes";
+  accessStatus.ensure<TextVisual>().text = std::string{"Accessibility "} +
+                                           (connected ? "active" : "inactive (no screen reader)") + " \u00b7 " +
+                                           std::to_string(nodes.size()) + " nodes";
   accessFocus.ensure<TextVisual>().text =
       "Focus: " + (node != nodes.end() ? describeAccessNode(*node) : std::string{"-"});
 }

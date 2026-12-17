@@ -3,7 +3,8 @@
 Status (2026-12-17): Part 2 (state binding) is implemented, except keyed lists (see
 HANDOFF.md, "States and bindings"; the user guide, "State and bindings"). Part 1: the
 tree, actions and the macOS adapter are implemented (HANDOFF.md, "Accessibility"; the guide,
-"Accessibility"); Windows/Linux adapters, text runs and the web are open. Differences from
+"Accessibility"); the web keeps a hidden copy of the tree in the page, always on (owner,
+2026-12-17); Windows/Linux adapters and text runs are open. Differences from
 this proposal: widgets do not write `Accessible` themselves; the tree builder describes them
 from their components, and `Accessible` only adds or overrides.
 

@@ -250,6 +250,12 @@ in the same commit (see `CLAUDE.md`).
 - **Coordinates.** Bounds are logical pixels (the axis-aligned box of the transformed rect);
   the window node carries the content scale as a transform, since AccessKit wants physical
   pixels.
+- **Web mirror** (`accessibility_web.js`). The update arrives as JSON; each node is a
+  `position: fixed` element keyed by id in a Map; attributes are cleared and rewritten per
+  sent node; a node's child list puts existing elements in order (`insertBefore` only where
+  the position differs) and removes unlisted children with their subtrees (forgotten from
+  the Map). Engine focus is applied with `focus()` under a flag, so the focus listener
+  reports only focus moves made by the screen reader. Requests are polled as text lines.
 - **Requests.** The adapter queues requests (a mutex; other platforms call from other
   threads) and wakes the window; `UiSystem::update` turns them into the frame's input before
   pointer handling.

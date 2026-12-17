@@ -242,6 +242,25 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await click(SoundCheckbox.x, SoundCheckbox.y);
     await expectLine(/sandbox: sound off/, 'the checkbox followed the State');
   });
+  await step('screen readers find the checkbox in the page and can press it', async () => {
+    // The browser's own accessibility tree (what screen readers read), built from the
+    // engine's hidden copy of the UI in the page.
+    await send('Accessibility.enable');
+    const { result } = await send('Accessibility.getFullAXTree');
+    const sound = result.nodes.find((n) => n.role?.value === 'checkbox' && n.name?.value === 'Sound');
+    if (!sound) {
+      throw new Error('no checkbox "Sound" in the accessibility tree');
+    }
+    const checked = sound.properties?.find((p) => p.name === 'checked')?.value?.value;
+    if (checked !== 'false') {
+      throw new Error(`Sound should be unchecked, the tree says ${checked}`);
+    }
+    // A screen reader's "press": a click event on the element (no pointer involved).
+    await send('Runtime.evaluate', {
+      expression: `document.querySelector('[role=checkbox][aria-label="Sound"]').click()`,
+    });
+    await expectLine(/sandbox: sound on/, 'the press toggled the checkbox');
+  });
   await step('dragging the header moves the panel by the same distance', async () => {
     await drag([panelHeader.x, panelHeader.y], [panelHeader.x - 300, panelHeader.y - 150]);
     const from = await expectLine(/sandbox: panel from (\S+) (\S+)/, 'drag start');
