@@ -1,5 +1,22 @@
 {
   "nodes": {
+    "accesskit-c-src": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1796589704,
+        "narHash": "sha256-xGpvZ/KjQ+N8OciXluNNWGlFmtg1GYEmsaQrX5jcm98=",
+        "owner": "AccessKit",
+        "repo": "accesskit-c",
+        "rev": "ce2ce6f463609c61b96f4b35bb7d85b609c15f1c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "AccessKit",
+        "ref": "0.24.0",
+        "repo": "accesskit-c",
+        "type": "github"
+      }
+    },
     "bgfx-cmake": {
       "flake": false,
       "locked": {
@@ -137,6 +154,7 @@
     },
     "root": {
       "inputs": {
+        "accesskit-c-src": "accesskit-c-src",
         "bgfx-cmake": "bgfx-cmake",
         "bgfx-src": "bgfx-src",
         "bimg-src": "bimg-src",

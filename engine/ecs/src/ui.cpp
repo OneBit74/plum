@@ -66,6 +66,7 @@ UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard) {
   registerWidgetComponents(world);
   registerAnimationComponents(world);
   registerBindingComponents(world);
+  registerAccessibilityComponents(world);
   registerUiThreadComponents(world);
   containers_ = world.query_builder<const LayoutContainer>().cached().build();
 }
@@ -100,6 +101,8 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   // widgets: they place knobs, grips and popups from it.
   layOutAndPlaceWidgets(root, renderer, true);
   (void)detail::takeWidgetsChanged(world);  // from here on: what event handlers change
+  // Screen-reader requests act like the frame's input (clicks, focus, values).
+  const bool accessed = access_ != nullptr && applyAccessActions(root, access_->takeActions());
   pointer_.update(root, pointer);
   focus_.update(root, events, &pointer_);
   updateTextFields(world, pointer_, pointer, input.seconds, renderer);
@@ -118,9 +121,12 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   // A handler changed a widget's state (opened a menu, toggled a switch): run the widgets
   // again, or its popup or parts would follow one frame late.
   const bool widgets = detail::takeWidgetsChanged(world);
-  if (widgets || queued || bound || buttons || !input.events.empty() || pointer.wheel != glm::vec2{0.0F}) {
+  if (widgets || queued || bound || accessed || buttons || !input.events.empty() || pointer.wheel != glm::vec2{0.0F}) {
     ENGINE_ZONE_SCOPED_N("Layout after events");
     layOutAndPlaceWidgets(root, renderer, widgets || bound);
+  }
+  if (access_ != nullptr && access_->active()) {
+    accessTree_.send(root, *access_, renderer.contentScale(), focus_.focused());
   }
   ENGINE_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
 }

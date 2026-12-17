@@ -26,6 +26,25 @@ if(APPLE)
   set_property(TARGET Fruit::fruit PROPERTY INTERFACE_COMPILE_OPTIONS "SHELL:-include type_traits")
 endif()
 
+# AccessKit (screen readers) from nix/accesskit-c.nix: a static library and one C header,
+# no CMake package. Optional; only the macOS adapter is written so far.
+if(ENGINE_ACCESSKIT AND APPLE)
+  find_path(ACCESSKIT_INCLUDE_DIR accesskit.h)
+  find_library(ACCESSKIT_LIBRARY NAMES libaccesskit.a accesskit)
+  if(ACCESSKIT_INCLUDE_DIR AND ACCESSKIT_LIBRARY)
+    add_library(accesskit::accesskit STATIC IMPORTED GLOBAL)
+    set_target_properties(accesskit::accesskit PROPERTIES
+      IMPORTED_LOCATION "${ACCESSKIT_LIBRARY}"
+      INTERFACE_INCLUDE_DIRECTORIES "${ACCESSKIT_INCLUDE_DIR}"
+      INTERFACE_LINK_LIBRARIES "-framework AppKit;-framework Foundation;-framework CoreFoundation;objc")
+  else()
+    message(STATUS "AccessKit not found: no screen reader support")
+    set(ENGINE_ACCESSKIT OFF)
+  endif()
+else()
+  set(ENGINE_ACCESSKIT OFF)
+endif()
+
 # Tracy is optional: if it is missing the profiling macros compile to nothing.
 if(ENGINE_ENABLE_PROFILING)
   find_package(Tracy CONFIG QUIET)

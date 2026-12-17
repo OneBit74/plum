@@ -201,6 +201,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 |---|---|
 | `engine_core` | Profiling macros (`ENGINE_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`. |
 | `engine_platform_api` / `engine_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`; GLFW implementation. |
+| `engine_accessibility_api` / `engine_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now). |
 | `engine_render_api` / `engine_render` | `IRenderer`: boxes, text, images, fonts; bgfx implementation. |
 | `engine_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
 | `engine_image` | `ImageData`, image decoding, atlas packing. |
@@ -217,6 +218,7 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 | `IRenderer` | `getRendererComponent()` | `IWindow` |
 | `IImageCache` | `getImageCacheComponent()` | `IRenderer`, `AssetConfig` |
 | `IFontCache` | `getFontCacheComponent()` | `IRenderer`, `AssetConfig` |
+| `IAccessibility` | `getAccessibilityComponent()` | `IWindow`, `WindowConfig` |
 | `Application` | (injected constructor) | `IWindow`, `IRenderer` |
 
 `WindowConfig{title, width, height, visible}` and `AssetConfig{root}` are plain structs you
@@ -226,7 +228,7 @@ provide (`visible = false` opens a hidden window, for rendering without showing 
 
 ```cpp
 fruit::Component<engine::Application, engine::IRenderer, engine::IWindow, engine::IClipboard,
-                 engine::IImageCache, engine::IFontCache>
+                 engine::IImageCache, engine::IFontCache, engine::IAccessibility>
 getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] { return engine::WindowConfig{.title = "My app", .width = 1280, .height = 720}; })
@@ -234,12 +236,13 @@ getRootComponent() {
       .install(engine::getWindowComponent)
       .install(engine::getRendererComponent)
       .install(engine::getImageCacheComponent)
-      .install(engine::getFontCacheComponent);
+      .install(engine::getFontCacheComponent)
+      .install(engine::getAccessibilityComponent);  // screen readers
 }
 
 int main() {
   fruit::Injector<engine::Application, engine::IRenderer, engine::IWindow, engine::IClipboard,
-                  engine::IImageCache, engine::IFontCache> injector(getRootComponent);
+                  engine::IImageCache, engine::IFontCache, engine::IAccessibility> injector(getRootComponent);
   engine::IWindow* window = injector.get<engine::IWindow*>();
 
   flecs::world world;  // declared after the injector, so it is destroyed first
@@ -248,6 +251,8 @@ int main() {
   engine::UiSystem ui(world, injector.get<engine::IClipboard*>());
   // Work posted from other threads (UiPoster) wakes a loop sleeping between frames.
   engine::setUiWakeup(world, [window] { window->wake(); });
+  // Screen readers see the UI and can operate it (nothing is built until one connects).
+  ui.setAccessibility(injector.get<engine::IAccessibility*>());
   engine::registerImageAssets(world, *injector.get<engine::IImageCache*>());
   // Text without its own font uses the default font.
   engine::registerFontAssets(world, *injector.get<engine::IFontCache*>(), "fonts/Inter-Regular.ttf");
@@ -427,6 +432,7 @@ Components by area:
 [scrolling](#scrolling) ·
 [animation](#animation) ·
 [state and bindings](#state-and-bindings) ·
+[accessibility](#accessibility) ·
 [widgets](#widgets)
 
 ### Scene and transforms
@@ -1323,6 +1329,59 @@ std::thread([poster, progress] {                          // progress: a State<i
 asleep: `setUiWakeup(world, [window] { window->wake(); })` lets each post wake it
 (`IWindow::wake()`: safe from any thread, ends `waitEvents()` and makes the next poll report
 input, so a frame is drawn). The web build has no threads.
+
+### Accessibility
+
+`ecs/accessibility.hpp`, `accessibility/accessibility.hpp`. Screen readers (VoiceOver,
+Narrator, Orca) read and operate the UI through an accessibility tree. With
+`ui.setAccessibility(access)` (see [Setting up an application](#setting-up-an-application)),
+`UiSystem` builds it while a screen reader is connected (`IAccessibility::active()`;
+before that nothing is built, so games pay nothing) and sends only what changed each frame.
+The platform side is AccessKit: macOS for now (Windows and Linux adapters are still to be
+written; the web build has none), built by `nix/accesskit-c.nix` and found by CMake
+(`ENGINE_ACCESSKIT`, on by default); without it `getAccessibilityComponent()` binds an
+implementation that is never active.
+
+**What the engine describes by itself:** each widget from its component (`Checkbox` a check
+box named by its label and checked or not, `ToggleSwitch` a switch, `RadioGroup` a radio
+group with a radio button per option, `Slider` and `NumberField` a slider and a spin button
+with value, range and step, `ProgressBar` a progress indicator, `Dropdown` a combo box with
+its shown choice and whether it is open, its open list a list box of options under it,
+`ContextMenu` popups menus under their owner with (checked) menu items, `Tabs` a tab list of
+tabs and a tab panel per page, `TextField` a text, multi-line or password input with its text
+(not for passwords) and placeholder, `ColorPicker` a color well with its hex value), a
+`makeButton` button by its label, a `Modal` a modal dialog, a `makeWindow` window (a
+`StackingContext`) a group named by its title, a scroll container a scroll view, plain text a
+label, and anything else `Interactive` and `Focusable` a button named by its first text. A
+widget's parts (a checkbox's mark, a button's label, a number field's buttons) are not nodes
+of their own; `Hidden` subtrees, the focus ring, scrollbars and tooltip popups are left out;
+an entity's `Tooltip` text becomes its description. Entities without a role pass their
+children up to the nearest node. Bounds come from the world transform and the `LayoutRect`
+(or `BoxVisual`); the focused node is the focused entity or its nearest described ancestor.
+
+**What a screen reader can do:** Click (as a keyboard activation: a bubbling `Click`),
+Focus (`requestFocus`), Increment/Decrement and SetValue on sliders and number fields
+(clamped and snapped, emitting `ValueChanged`), SetValue on text fields (emitting
+`TextChanged`), ShowContextMenu (a `ContextRequested` at the entity's bottom-left). The
+requests are applied with the frame's input; those for entities behind a modal are ignored.
+
+#### `Accessible`
+
+**data** · `ecs/accessibility.hpp`
+
+For what the engine cannot tell by itself (an image, a custom control) or to rename a
+widget (a "×" button that should be read as "Close").
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `role` | `AccessRole` | `Unknown` | Unknown: keep the role the engine finds. Set on an entity without one (a `BoxVisual` picture: `AccessRole::Image`), it makes it a node. |
+| `name` | `std::string` | `""` | Empty: the name the engine finds. |
+| `description` | `std::string` | `""` | Empty: the entity's `Tooltip` text, if any. |
+| `hidden` | `bool` | `false` | Leaves the entity and its subtree out (decoration). |
+
+`buildAccessTree(root, contentScale, focused)` returns the tree as it would be sent and
+`describeAccessNode(node)` one line per node (`CheckBox "Sound" checked`), for debug views
+and tests; the sandbox's Gallery has a "Screen reader" page that shows the focused node.
 
 ### Widgets
 

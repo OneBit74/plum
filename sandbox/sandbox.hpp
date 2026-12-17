@@ -13,6 +13,7 @@
 #include <flecs.h>
 #include <glm/glm.hpp>
 
+#include "engine/accessibility/accessibility.hpp"
 #include "engine/assets/image_cache.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/layout.hpp"
@@ -90,5 +91,8 @@ flecs::entity buildAccentPicker(flecs::entity root);
 flecs::entity buildSettings(flecs::entity root);
 flecs::entity buildWidgets(flecs::entity root);
 flecs::entity buildGallery(flecs::entity root);
+// gallery.cpp: the Screen reader page's lines (whether one is connected, the tree's size, the
+// focused node), updated each frame while the page is shown (before UiSystem::update).
+void updateAccessView(flecs::entity root, const IAccessibility& access, float contentScale);
 
 }  // namespace sandbox

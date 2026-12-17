@@ -17,6 +17,7 @@
 #include <flecs.h>
 #include <fruit/fruit.h>
 
+#include "engine/accessibility/accessibility_component.hpp"
 #include "engine/app/application.hpp"
 #include "engine/assets/font_cache.hpp"
 #include "engine/assets/image_cache.hpp"
@@ -40,7 +41,7 @@ std::filesystem::path assetsDir() {
 
 // The composition root: the only place that knows which implementations are used.
 fruit::Component<Application, IRenderer, IWindow, IClipboard,
-                 IImageCache, IFontCache>
+                 IImageCache, IFontCache, IAccessibility>
 getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] {
@@ -50,7 +51,8 @@ getRootComponent() {
       .install(getWindowComponent)
       .install(getRendererComponent)
       .install(getImageCacheComponent)
-      .install(getFontCacheComponent);
+      .install(getFontCacheComponent)
+      .install(getAccessibilityComponent);  // screen readers (AccessKit on macOS)
 }
 
 }  // namespace
@@ -100,7 +102,7 @@ int main() {
   ENGINE_PLOT_PERCENT("Sandbox CPU %");
   try {
     fruit::Injector<Application, IRenderer, IWindow, IClipboard,
-                    IImageCache, IFontCache>
+                    IImageCache, IFontCache, IAccessibility>
         injector(getRootComponent);
     const IWindow* window = injector.get<IWindow*>();
     IImageCache* images = injector.get<IImageCache*>();
@@ -120,6 +122,8 @@ int main() {
     // Work posted from other threads (UiPoster) wakes the loop when it sleeps.
     IWindow* wakeable = injector.get<IWindow*>();
     setUiWakeup(world, [wakeable] { wakeable->wake(); });
+    IAccessibility* access = injector.get<IAccessibility*>();
+    ui.setAccessibility(access);
     registerImageAssets(world, *images);
     // Text in the scene without a font of its own uses this one.
     registerFontAssets(world, *injector.get<IFontCache*>(), "fonts/Inter-Regular.ttf");
@@ -159,6 +163,7 @@ int main() {
       const std::chrono::duration<float> elapsed = std::chrono::steady_clock::now() - start;
       const float seconds = elapsed.count();
       ++frame;
+      updateAccessView(root, *access, target.contentScale());  // the Gallery's screen-reader page
       ui.update(root, uiInput(*window, seconds), target);  // animations, layout, input, widgets
       ENGINE_ZONE_SCOPED_N("Sandbox stats and draw");
       if (frame == 2) {  // after the first full layout (the frame counter counts from 0)

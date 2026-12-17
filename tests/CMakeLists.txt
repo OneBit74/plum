@@ -1,6 +1,7 @@
 include(GoogleTest)
 
 add_executable(engine_tests
+  accessibility_test.cpp
   animation_test.cpp
   bindings_test.cpp
   application_test.cpp

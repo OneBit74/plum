@@ -228,6 +228,32 @@ in the same commit (see `CLAUDE.md`).
   FocusManager applies once. Both singletons exist from registration on, so writing them
   is never a structural change.
 
+## Accessibility tree
+
+`engine/ecs/src/accessibility.cpp`, `engine/accessibility/src/accessibility.cpp`
+
+- **Building.** One depth-first walk from the scene root (only while a screen reader is
+  connected). Each entity is described from its components (first match in a fixed order,
+  most specific first); a described entity becomes a node and, unless it is a leaf role
+  (a widget whose parts are not nodes), its children attach to it; an undescribed entity
+  passes its children to the nearest node. Popups (they hang under the scene's top entity)
+  are deferred and walked after the main walk under their owner's node. Node ids are flecs
+  entity ids (generation included, so a recycled slot is a new node); 0 is the window. The
+  focused node is the focused entity or its nearest ancestor that is a node.
+- **Sending changes.** The sender keeps the last sent node per id; each frame it builds the
+  whole tree, sends the nodes that are new or differ (whole-node equality, children lists
+  included, so a parent whose children changed goes again and removed nodes drop out with
+  it) and keeps the new map. A changed activation count clears the map (a new connection
+  starts from the window node). Every update is a complete, consistent change set, because
+  AccessKit aborts the process on an update that names unknown nodes (the tests apply each
+  update to a mirror and check that every child and the focus exist).
+- **Coordinates.** Bounds are logical pixels (the axis-aligned box of the transformed rect);
+  the window node carries the content scale as a transform, since AccessKit wants physical
+  pixels.
+- **Requests.** The adapter queues requests (a mutex; other platforms call from other
+  threads) and wakes the window; `UiSystem::update` turns them into the frame's input before
+  pointer handling.
+
 ## Input and focus
 
 `engine/platform/src/glfw_window.cpp`, `engine/ecs/src/interaction.cpp`, `focus.cpp`,

@@ -4,17 +4,21 @@
 // gradients, an outline, a pill, a shadow and rounded clipping (ClipsChildren). Text:
 // alignment in labels and fields, a font by path, a right-to-left label. Windows: small
 // windows nested in a workspace (nested stacking contexts). Layout: a resizable box with
-// tags that wrap into lines, percentage widths and a button pushed to the end. Right click the
+// tags that wrap into lines, percentage widths and a button pushed to the end. Screen
+// reader: what VoiceOver sees (the focused node), a described image and a hidden decoration. Right click the
 // window: reopen closed pages, or an About dialog (dims the screen) that an outside click
 // closes; focus goes back to where it was.
 #include "sandbox.hpp"
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "engine/ecs/accessibility.hpp"
 #include "engine/ecs/after_events.hpp"
+#include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/modal.hpp"
 #include "engine/ecs/scroll.hpp"
@@ -245,13 +249,62 @@ void openAbout(flecs::entity root) {
   });
 }
 
+// The lines updateAccessView() writes.
+flecs::entity accessStatus;
+flecs::entity accessFocus;
+
+// Screen readers: the page shows what the engine tells them (the same tree, built here for
+// display); an entity described with Accessible and one left out.
+void accessibilityPage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  hint(p, "VoiceOver: Cmd+F5. Tab or click anywhere: the focused node is shown below.");
+  accessStatus = makeLabel(p, "", kTextSize, ThemeColor::TextDim);
+  accessFocus = makeLabel(p, "", kTextSize);
+  accessFocus.ensure<TextVisual>().wrap = true;
+  const flecs::entity row = child(p).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8,
+                                                           .align = LayoutAlign::Center});
+  // A picture the engine cannot describe by itself, and a decoration screen readers skip.
+  child(row)
+      .set<BoxVisual>({.size = {32, 32}})
+      .set<Themed>({.box = ThemeColor::Accent, .radius = ThemeRadius::Control})
+      .set<Accessible>({.role = AccessRole::Image, .name = "Accent color sample"});
+  child(row).set<BoxVisual>({.size = {32, 2}}).set<Themed>({.box = ThemeColor::Border})
+      .set<Accessible>({.hidden = true});
+  makeLabel(row, "an image (described) and a line (hidden)", 13.0F, ThemeColor::TextDim);
+}
+
 }  // namespace
+
+void updateAccessView(flecs::entity root, const IAccessibility& access, float contentScale) {
+  static bool connected = false;
+  if (access.active() != connected) {
+    connected = access.active();
+    report("screen reader %s", connected ? "connected" : "disconnected");
+  }
+  if (!accessStatus.is_alive() || !accessFocus.is_alive()) {
+    return;  // the page was closed
+  }
+  for (flecs::entity e = accessStatus; e.is_valid(); e = e.parent()) {
+    if (e.has<Hidden>()) {
+      return;  // not shown: nothing to build
+    }
+  }
+  flecs::entity focused;
+  root.world().query_builder().with<Focused>().build().each([&](flecs::entity e) { focused = e; });
+  std::uint64_t focusNode = kAccessWindowNode;
+  const std::vector<AccessNode> nodes = buildAccessTree(root, contentScale, focused, &focusNode);
+  const auto node = std::ranges::find(nodes, focusNode, &AccessNode::id);
+  accessStatus.ensure<TextVisual>().text = std::string{"Screen reader "} + (connected ? "connected" : "not connected") + " \u00b7 " +
+                             std::to_string(nodes.size()) + " nodes";
+  accessFocus.ensure<TextVisual>().text =
+      "Focus: " + (node != nodes.end() ? describeAccessNode(*node) : std::string{"-"});
+}
 
 flecs::entity buildGallery(flecs::entity root) {
   const flecs::entity window = makeWindow(root, {.position = {250.0F, 100.0F}, .width = SizeRule::fixed(380.0F),
                                                  .gap = 8, .layer = 3, .title = "Gallery"});
   const flecs::entity tabs =
-      child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout"}, .size = kTextSize,
+      child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "Screen reader"}, .size = kTextSize,
                                .vertical = true, .closable = true})
           // One height for every page, so the window keeps its size when the tab changes.
           .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(200)});
@@ -269,6 +322,7 @@ flecs::entity buildGallery(flecs::entity root) {
   textPage(tabs);
   windowsPage(tabs);
   layoutPage(tabs);
+  accessibilityPage(tabs);
   window.set<ContextMenu>({.items = {{.label = "Reopen closed pages"}, {.separator = true}, {.label = "About…"}},
                            .size = kTextSize})
       .observe<MenuChosen>([root](flecs::entity self, MenuChosen& chosen) {

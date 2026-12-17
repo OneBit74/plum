@@ -38,6 +38,13 @@
       url = "github:SanderMertens/flecs/v4.2.0";
       flake = false;
     };
+
+    # AccessKit's C binding (screen readers on macOS, Windows and Linux) is not in nixpkgs;
+    # nix/accesskit-c.nix builds it (a Rust crate) from this pinned source.
+    accesskit-c-src = {
+      url = "github:AccessKit/accesskit-c/0.24.0";
+      flake = false;
+    };
   };
 
   outputs =
@@ -51,6 +58,7 @@
       bgfx-src,
       fruit-src,
       flecs-src,
+      accesskit-c-src,
     }:
     # Linux x86 first; Apple Silicon macOS builds with clang (see `stdenv` below).
     flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-darwin" ] (
@@ -100,6 +108,7 @@
           bimgSrc = bimg-src;
           bgfxSrc = bgfx-src;
         };
+        accesskit-c = pkgs.callPackage ./nix/accesskit-c.nix { src = accesskit-c-src; };
         # OpenGL ES 3.0 only (the WebGL2 feature level), for testing the web shader path.
         bgfx-gles = bgfx.override { gles = true; };
 
@@ -121,6 +130,7 @@
             fruit
             flecs
             bgfx
+            accesskit-c
           ];
 
         # Libraries bgfx loads with dlopen at runtime.
@@ -174,6 +184,7 @@
         packages.flecs = flecs;
         packages.bgfx = bgfx;
         packages.bgfx-gles = bgfx-gles;
+        packages.accesskit-c = accesskit-c;
         checks.default = engine;
 
         apps.default = {

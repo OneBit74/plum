@@ -5,6 +5,8 @@
 
 #include <flecs.h>
 
+#include "engine/accessibility/accessibility.hpp"
+#include "engine/ecs/accessibility.hpp"
 #include "engine/ecs/after_events.hpp"
 #include "engine/ecs/bindings.hpp"
 #include "engine/ecs/focus.hpp"
@@ -41,7 +43,7 @@ struct UiInput {
 ///     ui.draw(root, renderer);
 ///
 /// update() runs: functions posted from other threads (UiPoster), animations, bindings,
-/// scrolling (wheel, keys, scrollbar drags), layout of every
+/// screen-reader requests (setAccessibility), scrolling (wheel, keys, scrollbar drags), layout of every
 /// layout root under `root`, widgets, world transforms, pointer interaction, focus and
 /// keyboard, text fields, the actions event handlers queued with afterEvents(), then the
 /// bindings again (what the events changed: a clicked checkbox writes its State, a State
@@ -74,6 +76,11 @@ class UiSystem {
   /// Forgets the requests. Pass it on: `app.requestFrameIn(ui.nextFrameIn(world))`.
   [[nodiscard]] static float nextFrameIn(flecs::world world);
 
+  /// Connects screen readers (null: none). While `access` is active, update() applies
+  /// its requests with the frame's input and sends the changed parts of the accessibility
+  /// tree at its end; while no screen reader is connected nothing is built.
+  void setAccessibility(IAccessibility* access) { access_ = access; }
+
   [[nodiscard]] PointerInteraction& pointer() { return pointer_; }
   [[nodiscard]] FocusManager& focus() { return focus_; }
   [[nodiscard]] ScrollInteraction& scrolling() { return scrolling_; }
@@ -94,6 +101,8 @@ class UiSystem {
   PointerInteraction pointer_;
   FocusManager focus_;
   ScrollInteraction scrolling_;
+  IAccessibility* access_{nullptr};
+  AccessTreeSender accessTree_;
 };
 
 /// The layout roots under `root` (or `root` itself): LayoutContainers whose parent has no

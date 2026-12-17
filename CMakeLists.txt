@@ -9,6 +9,7 @@ option(ENGINE_ENABLE_PROFILING "Enable Tracy profiling when Tracy is available" 
 option(ENGINE_PROFILE_MEMORY "Report global new/delete to Tracy in the sandbox and the bench (needs profiling)" OFF)
 option(ENGINE_WARNINGS_AS_ERRORS "Treat warnings as errors in engine targets" OFF)
 option(ENGINE_BUILD_GPU_TESTS "Build tests that need a GPU and a display" OFF)
+option(ENGINE_ACCESSKIT "Expose the UI to screen readers through AccessKit when it is found (macOS for now)" ON)
 if(APPLE)
   set(_engine_default_gpu_backends "metal")
 else()
