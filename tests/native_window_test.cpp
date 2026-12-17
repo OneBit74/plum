@@ -46,7 +46,7 @@ class FakeWindow final : public engine::IWindow {
   bool takeContentLost() override { return false; }
   [[nodiscard]] bool shouldClose() const override { return false; }
   [[nodiscard]] bool isVisible() const override { return true; }
-  [[nodiscard]] bool isFocused() const override { return true; }
+  [[nodiscard]] bool isFocused() const override { return hasFocus; }
   void waitEvents(double) override {}
   void wake() override {}
   [[nodiscard]] engine::FramebufferSize framebufferSize() const override { return size; }
@@ -69,6 +69,7 @@ class FakeWindow final : public engine::IWindow {
   engine::PointerState pointerState{};
   std::vector<engine::InputEvent> events;
   bool closeRequested{false};
+  bool hasFocus{true};
   int focused{0};
 
  private:
@@ -441,6 +442,70 @@ TEST_F(NativeWindowTest, ATabTornOffItsBarGetsAWindowAndCanBeDraggedBack) {
   EXPECT_TRUE(system.destroyed);
 }
 
+TEST_F(NativeWindowTest, ClosingTheWindowWithTheKeyboardFocusGivesItToTheMainWindow) {
+  const flecs::entity behind = engine::makeNativeWindow(world, {.title = "Behind"});
+  const flecs::entity front = engine::makeNativeWindow(world, {.title = "Front"});
+  frame();
+  ASSERT_EQ(system.made.size(), 2U);
+  system.made[0]->hasFocus = false;  // "Behind"
+  EXPECT_CALL(mainWindow, focus()).Times(0);
+  behind.destruct();
+  frame();
+  ::testing::Mock::VerifyAndClearExpectations(&mainWindow);
+  EXPECT_CALL(mainWindow, focus()).Times(1);  // macOS would leave no window with the keys
+  front.destruct();
+  frame();
+}
+
+TEST_F(NativeWindowTest, TheCloseButtonOfATornOffWindowAsksToCloseEachOfItsTabs) {
+  const flecs::entity tabs = world.entity().child_of(engine::makeWindow(root)).set<engine::Tabs>(
+      {.labels = {"One", "Two", "Three"}, .detachable = true});
+  for (const char* name : {"page one", "page two", "page three"}) {
+    engine::makeLabel(tabs, name);
+  }
+  std::vector<std::pair<flecs::entity, int>> asked;
+  bool agree = false;
+  tabs.observe<engine::TabCloseRequested>([&](engine::TabCloseRequested& r) {
+    asked.emplace_back(r.tabs, r.index);
+    if (agree) {
+      engine::closeTab(r.tabs, r.index);
+    }
+  });
+  frame();
+  const flecs::entity window = engine::detachTab(tabs, 1, {300, 200});
+  flecs::entity copy;
+  window.children([&](flecs::entity c) {
+    if (c.has<engine::Tabs>()) {
+      copy = c;
+    }
+  });
+  ASSERT_TRUE(copy.is_valid());
+  ASSERT_TRUE(engine::moveTab(tabs, 0, copy, 1));  // "Two", "One" in the torn-off window
+  frame();
+  frame();
+  ASSERT_EQ(system.made.size(), 1U);
+
+  // The app says no: everything stays.
+  system.made[0]->closeRequested = true;
+  frame();
+  const std::vector<std::pair<flecs::entity, int>> lastFirst{{copy, 1}, {copy, 0}};
+  EXPECT_EQ(asked, lastFirst);  // about the torn-off Tabs, at the Tabs they came from
+  EXPECT_TRUE(window.is_alive());
+  EXPECT_EQ(copy.get<engine::Tabs>().labels, (std::vector<std::string>{"Two", "One"}));
+
+  // The app agrees: the tabs close, then the emptied window.
+  asked.clear();
+  agree = true;
+  system.made[0]->closeRequested = true;
+  frame();
+  EXPECT_EQ(asked, lastFirst);
+  EXPECT_EQ(tabs.get<engine::Tabs>().labels, std::vector<std::string>{"Three"});
+  frame();
+  EXPECT_FALSE(window.is_alive());
+  frame();
+  EXPECT_TRUE(system.destroyed);
+}
+
 TEST(NativeWindowWithoutSystemTest, BecomesAWindowInsideTheMainOne) {
   // A browser page (or no window system): the same code shows the window in the canvas.
   flecs::world world;
@@ -512,6 +577,38 @@ TEST(NativeWindowWithoutSystemTest, ATornOffTabGetsAnInCanvasWindowThatClosesWhe
   EXPECT_TRUE(engine::moveTab(copy, 0, tabs, 1));
   EXPECT_EQ(tabs.get<engine::Tabs>().labels, (std::vector<std::string>{"One", "Two"}));
   ui.update(root, {}, renderer);  // the emptied window closes after the events
+  EXPECT_FALSE(window.is_alive());
+}
+
+TEST(NativeWindowWithoutSystemTest, TheCrossOfATornOffInCanvasWindowAsksToCloseItsTabs) {
+  flecs::world world;
+  engine::UiSystem ui{world};
+  NiceMock<engine::testing_support::MockRenderer> renderer;
+  ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
+  const flecs::entity root = world.entity().set<engine::Transform2D>({});
+  const flecs::entity tabs = world.entity().child_of(engine::makeWindow(root)).set<engine::Tabs>(
+      {.labels = {"One", "Two"}, .detachable = true});
+  engine::makeLabel(tabs, "page one");
+  engine::makeLabel(tabs, "page two");
+  tabs.observe<engine::TabCloseRequested>([](engine::TabCloseRequested& r) { engine::closeTab(r.tabs, r.index); });
+  ui.update(root, {}, renderer);
+  const flecs::entity window = engine::detachTab(tabs, 1, {300, 200});
+  ui.update(root, {}, renderer);
+  ui.update(root, {}, renderer);
+  ASSERT_TRUE(window.has<engine::InCanvasWindow>());
+  flecs::entity close;
+  window.get<engine::InCanvasWindow>().title.parent().children([&](flecs::entity c) {
+    if (c.has<engine::Button>()) {
+      close = c;
+    }
+  });
+  ASSERT_TRUE(close.is_valid());
+  const glm::vec2 at =
+      glm::vec2{close.get<engine::WorldTransform2D>().matrix * glm::vec3{close.get<engine::LayoutRect>().size * 0.5F, 1.0F}};
+  ui.update(root, {.pointer = {.position = at, .primaryDown = true, .inside = true}}, renderer);
+  ui.update(root, {.pointer = {.position = at, .inside = true}}, renderer);
+  ui.update(root, {}, renderer);
+  EXPECT_EQ(tabs.get<engine::Tabs>().labels, std::vector<std::string>{"One"});
   EXPECT_FALSE(window.is_alive());
 }
 

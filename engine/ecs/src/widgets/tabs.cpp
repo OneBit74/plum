@@ -515,6 +515,29 @@ bool moveTab(flecs::entity from, int index, flecs::entity to, int at) {
   return true;
 }
 
+void detail::requestClosingDetachedTabs(flecs::entity window) {
+  if (!window.has<DetachedTabsWindow>()) {
+    return;
+  }
+  std::vector<flecs::entity> found;
+  const auto collect = [&found](this const auto& self, flecs::entity e) -> void {
+    e.children([&](flecs::entity c) {
+      if (c.has<Tabs>()) {
+        found.push_back(c);
+      } else {
+        self(c);
+      }
+    });
+  };
+  collect(window);
+  for (const flecs::entity tabs : found) {
+    // Last first: closing one leaves the indices of those before it as they are.
+    for (int i = static_cast<int>(tabs.get<Tabs>().labels.size()) - 1; i >= 0; --i) {
+      request(tabs, TabCloseRequested{.index = i});
+    }
+  }
+}
+
 flecs::entity detachTab(flecs::entity tabs, int index, glm::vec2 screenPosition) {
   if (!alive(tabs) || !tabs.has<Tabs>()) {
     return {};

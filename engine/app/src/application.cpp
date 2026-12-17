@@ -27,12 +27,37 @@ bool Application::visible() const { return system_ != nullptr ? system_->anyVisi
 bool Application::hadInput() const { return system_ != nullptr ? system_->hadInput() : window_->hadInput(); }
 bool Application::focused() const { return system_ != nullptr ? system_->anyFocused() : window_->isFocused(); }
 
+Application::~Application() { setWindowSystem(nullptr); }
+
+void Application::setWindowSystem(IWindowSystem* system) {
+  if (system_ != nullptr) {
+    system_->setModalLoopFrame({});
+  }
+  system_ = system;
+  if (system_ != nullptr) {
+    system_->setModalLoopFrame([this] { modalLoopFrame(); });
+  }
+}
+
+void Application::modalLoopFrame() {
+  // Only while run() waits or polls (not inside a frame, not before or after run()).
+  if (running_ == nullptr || inFrame_ || window_->shouldClose()) {
+    return;
+  }
+  ENGINE_ZONE_SCOPED_N("Frame in the OS's event loop");
+  frameAfterPoll(*running_);
+}
+
 void Application::runFrame(const FrameCallback& onFrame) {
   ENGINE_ZONE_SCOPED;
   {
     ENGINE_ZONE_SCOPED_N("Poll events");
     poll();
   }
+  frameAfterPoll(onFrame);
+}
+
+void Application::frameAfterPoll(const FrameCallback& onFrame) {
   // Nothing to show (minimized window, hidden page): no update, no rendering.
   if (!visible()) {
     ++skippedFrames_;
@@ -50,12 +75,14 @@ void Application::runFrame(const FrameCallback& onFrame) {
     nextFrameAt_ = std::numeric_limits<double>::infinity();  // the frame asks for the next one
   }
   lastFrameAt_ = now();
+  inFrame_ = true;
   renderer_->beginFrame(window_->framebufferSize(), window_->contentScale());
   if (onFrame) {
     ENGINE_ZONE_SCOPED_N("Frame callback");
     onFrame(*renderer_);
   }
   renderer_->endFrame();
+  inFrame_ = false;
   ++drawnFrames_;
   ENGINE_FRAME_MARK;
 }
@@ -78,6 +105,7 @@ void Application::run(const FrameCallback& onFrame) {
       },
       &loop, 0, true);
 #else
+  running_ = &onFrame;
   while (!window_->shouldClose()) {
     if (!visible()) {
       // Paused: sleep until something happens (restoring the window is an event) instead
@@ -107,6 +135,7 @@ void Application::run(const FrameCallback& onFrame) {
     }
     runFrame(onFrame);
   }
+  running_ = nullptr;
 #endif
 }
 

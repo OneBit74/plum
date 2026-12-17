@@ -1,5 +1,7 @@
 #pragma once
 
+#include <functional>
+
 #include "engine/platform/window.hpp"
 
 struct GLFWwindow;
@@ -19,5 +21,12 @@ void glfwSetOwner(GLFWwindow* window, const NativeWindowHandle& owner);
 /// composited yet). bgfx's Metal backend draws such frames into a texture that is never
 /// presented. False where the platform does not tell.
 bool glfwOccluded(GLFWwindow* window);
+
+/// Calls `tick` every `interval` seconds while the main thread runs an event loop of the
+/// OS's own instead of ours (macOS: the run loop in NSEventTrackingRunLoopMode, during a
+/// press held on a title-bar button, live resize, menu tracking). Returns a handle for
+/// glfwRemoveTrackingTimer(); null where there is no such loop.
+void* glfwAddTrackingTimer(double interval, std::function<void()> tick);
+void glfwRemoveTrackingTimer(void* timer);
 
 }  // namespace engine::detail

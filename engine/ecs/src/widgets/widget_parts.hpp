@@ -179,4 +179,9 @@ void updateToggle(flecs::entity e);
 void setUpRadioGroup(flecs::entity group);
 void updateRadioGroup(flecs::entity group);
 
+// The close button of a window made by detachTab() (an OS window's, or the x of its
+// in-canvas stand-in): asks to close each of its tabs, last first (TabCloseRequested, sent
+// where the tabs' requests go). The app's answer decides; the emptied window then closes.
+void requestClosingDetachedTabs(flecs::entity window);
+
 }  // namespace engine::detail

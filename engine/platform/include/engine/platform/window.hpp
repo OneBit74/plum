@@ -1,5 +1,6 @@
 #pragma once
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -189,6 +190,12 @@ class IWindowSystem {
   [[nodiscard]] virtual bool anyFocused() const = 0;
   /// The cursor in screen coordinates (where it is, over a window or not).
   [[nodiscard]] virtual glm::vec2 cursorScreenPosition() const = 0;
+  /// Called about 60 times a second while the OS keeps the thread in an event loop of its
+  /// own, so pollEvents() and waitEvents() do not return (macOS: a press held on a title-bar
+  /// button, resizing a window by its edge), after handing every window the input collected
+  /// so far (as pollEvents() does). Without it the program draws nothing meanwhile.
+  /// Application sets it to keep drawing; empty removes it. Default: no such loops.
+  virtual void setModalLoopFrame(std::function<void()> frame) { (void)frame; }
 };
 
 }  // namespace engine

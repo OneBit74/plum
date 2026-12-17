@@ -1,3 +1,5 @@
+#include <functional>
+#include <utility>
 #include <vector>
 #include <optional>
 #include <limits>
@@ -74,6 +76,61 @@ TEST(ApplicationTest, CallsFrameCallbackBetweenBeginAndEndFrame) {
   fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
   injector.get<engine::Application*>()->run(
       [](engine::IRenderer& target) { target.drawBox(engine::Box{}); });
+}
+
+// A window system that runs an event loop of the OS's own while the loop polls, as macOS
+// does while a title-bar button is held.
+class TrackingWindowSystem final : public engine::IWindowSystem {
+ public:
+  [[nodiscard]] bool supportsWindows() const override { return true; }
+  [[nodiscard]] std::unique_ptr<engine::IWindow> createWindow(const engine::WindowConfig&) override { return {}; }
+  void pollEvents() override {
+    ++polls;
+    const int ticks = std::exchange(tracked, 0);
+    for (int i = 0; i < ticks && frame; ++i) {
+      frame();  // inside the OS's loop: our poll has not returned
+    }
+  }
+  void waitEvents(double) override {}
+  [[nodiscard]] bool hadInput() const override { return false; }
+  [[nodiscard]] bool anyVisible() const override { return true; }
+  [[nodiscard]] bool anyFocused() const override { return true; }
+  [[nodiscard]] glm::vec2 cursorScreenPosition() const override { return {}; }
+  void setModalLoopFrame(std::function<void()> f) override { frame = std::move(f); }
+
+  std::function<void()> frame;
+  int tracked{0};
+  int polls{0};
+};
+
+TEST(ApplicationTest, KeepsDrawingWhileTheOsRunsAnEventLoopOfItsOwn) {
+  NiceMock<MockWindow> window;
+  NiceMock<MockRenderer> renderer;
+  TrackingWindowSystem system;
+  int frames = 0;
+  ON_CALL(window, shouldClose()).WillByDefault([&] { return frames >= 6; });
+  {
+    engine::IWindow* windowPtr = &window;
+    engine::IRenderer* rendererPtr = &renderer;
+    fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
+    engine::Application* app = injector.get<engine::Application*>();
+    app->setWindowSystem(&system);
+    ASSERT_TRUE(system.frame);
+    system.frame();  // not running yet: nothing
+    system.tracked = 5;  // the first poll holds the thread for 5 ticks
+    EXPECT_CALL(renderer, beginFrame(_, _)).Times(5 + 1);
+    app->run([&](engine::IRenderer&) {
+      ++frames;
+      if (system.frame) {
+        system.frame();  // a tick during our own frame is ignored
+      }
+    });
+    EXPECT_EQ(system.polls, 1);
+    EXPECT_EQ(frames, 6);
+    system.frame();  // after run(): nothing
+    EXPECT_EQ(frames, 6);
+  }
+  EXPECT_FALSE(system.frame);  // the Application removed it
 }
 
 TEST(ApplicationTest, PausesWhileTheWindowIsNotVisible) {

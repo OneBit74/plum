@@ -302,7 +302,12 @@ hidden (`setVisible`), focused, and reports its close button through `takeCloseR
 screen coordinates (`IWindowSystem::cursorScreenPosition()`) and the window's UI space.
 GLFW delivers every window's events in one poll: `IWindowSystem::pollEvents()` (or any
 window's `pollEvents()`, the same) once per frame. `app->setWindowSystem(system)` makes
-the `Application` loop poll, sleep, pause and wake for all windows.
+the `Application` loop poll, sleep, pause and wake for all windows. It also keeps frames
+coming while the OS runs an event loop of its own inside the poll (macOS: while a window's
+close button is held down, or a window is resized by its edge, `pollEvents()` does not
+return): the window system calls back about 60 times a second
+(`IWindowSystem::setModalLoopFrame`, which the `Application` sets), and each call hands
+over the input so far and runs one frame as the loop would.
 
 Inside the callback, `UiSystem` (`ecs/ui.hpp`) runs the UI frame:
 
@@ -1862,7 +1867,10 @@ tab closes; a focused tab's focus moves to the newly selected tab. It emits noth
 screenPosition)` (a native window near the pointer holding a one-tab, detachable `Tabs`
 with the page, which keeps its state; it returns the window) and `moveTab(from, index, to,
 at)` (label and page into another `Tabs`, selected there). A window made by `detachTab`
-closes when its last tab is moved away. The torn-off `Tabs` remembers where it came from
+closes when its last tab is moved away or closed. Its own close button (or the × of its
+in-page stand-in) asks to close each of its tabs, last first, with `TabCloseRequested`:
+a handler that calls `closeTab` closes them and so the window; one that ignores the
+requests keeps it open. The torn-off `Tabs` remembers where it came from
 (`TabsOrigin`): its requests (close, detach, move) arrive at the original `Tabs`, with
 `tabs` naming the one they are about, so handlers on the original serve all of them; use
 `request.tabs` rather than the entity the event arrived on.

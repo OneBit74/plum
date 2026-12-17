@@ -196,13 +196,19 @@ in the same commit (see `CLAUDE.md`).
 
 ## Frame loop
 
-`engine/app/src/application.cpp`, `engine/ecs/src/frames.cpp`, `ui.cpp`, `after_events.cpp`,
+`engine/app/src/application.cpp`, `engine/platform/src/glfw_native.cpp`, `engine/ecs/src/frames.cpp`, `ui.cpp`, `after_events.cpp`,
 `bindings.cpp`, `ui_thread.cpp`, `engine/core/include/engine/core/state.hpp`
 
 - **On-demand frames.** An event-driven loop: frame requests reduce to the earliest
   deadline (one value in the `FrameDemand` singleton, then `Application::nextFrameAt_`);
   the loop sleeps in `waitEvents` until input or that deadline. A fixed number of settle
   frames (3) follow input. A frame-rate cap (120 focused, 30 unfocused) backs up vsync.
+- **Frames inside the OS's event loops** (macOS: AppKit tracks a held title-bar button or a
+  live resize in a loop of its own, in `NSEventTrackingRunLoopMode`, inside our
+  `glfwPollEvents`). A `CFRunLoopTimer` (1/60 s) added only to that run-loop mode hands
+  every window its input collected so far and runs the part of a frame after polling;
+  `Application` ignores ticks outside `run()` and during its own frame (re-entrancy).
+  The timer never fires in the default mode, where our own loop runs.
 - **UiSystem order**: posted functions, animations, bindings, modals onto the top layer, the Ctrl+click filter,
   scrolling, layout (changed roots), widgets, world transforms, pointer, focus, text
   fields, queued actions, bindings again; then, when handlers or bindings changed layout inputs or a widget component
@@ -278,7 +284,9 @@ in the same commit (see `CLAUDE.md`).
   world, not the handler's stage. `moveTab` places the page among the target's pages at
   once, or after the events when the reparenting was deferred (the page's parent has not
   changed yet). An emptied `DetachedTabsWindow` is deleted after the events; `UiSystem`
-  skips window roots deleted during the frame.
+  skips window roots deleted during the frame. The close button of a `DetachedTabsWindow`
+  (OS window or in-page ×) sends `TabCloseRequested` for each `Tabs` under it from the last
+  index to the first, so closing one leaves the indices still to come valid.
 - **Native windows without OS windows** (`UiSystem::showInCanvas`): when the window system
   cannot make windows (browser) or there is none, each new `NativeWindow` entity is
   reparented under the main root and given the in-page window's components and a title

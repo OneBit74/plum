@@ -224,6 +224,7 @@ void UiSystem::showInCanvas(flecs::entity root, flecs::entity window, int count)
   close.observe<Click>([window](Click& click) {
     click.handled = true;
     window.emit<CloseRequested>({.reason = CloseReason::WindowButton});
+    detail::requestClosingDetachedTabs(window);
   });
   flecs::entity first;
   window.children([&](flecs::entity c) {
@@ -247,10 +248,12 @@ void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
       continue;
     }
     renderer.removeSurface(it->second.surface);
-    const bool modal = it->second.modal;
+    // A dialog, or the window that had the keyboard, closed: back to the main window (and
+    // its focused control). macOS leaves no window key when a focused child window closes.
+    const bool refocus = it->second.modal || it->second.window->isFocused();
     it = natives_.erase(it);
-    if (modal && mainWindow_ != nullptr) {
-      mainWindow_->focus();  // a dialog closed: back to the main window (and its focused control)
+    if (refocus && mainWindow_ != nullptr) {
+      mainWindow_->focus();
     }
   }
   if (system_ == nullptr || !system_->supportsWindows()) {
@@ -330,6 +333,7 @@ void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
     }
     if (native.window->takeCloseRequest()) {
       entity.emit<CloseRequested>({.reason = CloseReason::WindowButton});
+      detail::requestClosingDetachedTabs(entity);
     }
   }
   // The newest shown modal window blocks the others.
@@ -388,7 +392,7 @@ int UiSystem::layOutChangedRoots(std::span<const flecs::entity> windows, IRender
     detectLayoutChanges(world);
   }
   int laidOut = 0;
-  std::size_t count = 0;
+  [[maybe_unused]] std::size_t count = 0;  // for the profiler (no plots without Tracy)
   for (const flecs::entity window : windows) {
     if (!window.is_alive()) {
       continue;  // a native window deleted by a handler this frame

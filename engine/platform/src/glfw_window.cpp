@@ -79,7 +79,10 @@ class GlfwWindowSystem final : public IWindowSystem {
   }
   GlfwWindowSystem(const GlfwWindowSystem&) = delete;
   GlfwWindowSystem& operator=(const GlfwWindowSystem&) = delete;
-  ~GlfwWindowSystem() override { glfwTerminate(); }
+  ~GlfwWindowSystem() override {
+    detail::glfwRemoveTrackingTimer(trackingTimer_);
+    glfwTerminate();
+  }
 
   [[nodiscard]] bool supportsWindows() const override {
 #if defined(__EMSCRIPTEN__)
@@ -102,12 +105,25 @@ class GlfwWindowSystem final : public IWindowSystem {
   [[nodiscard]] bool anyVisible() const override;
   [[nodiscard]] bool anyFocused() const override;
   [[nodiscard]] glm::vec2 cursorScreenPosition() const override;
+  void setModalLoopFrame(std::function<void()> frame) override {
+    detail::glfwRemoveTrackingTimer(trackingTimer_);
+    trackingTimer_ = nullptr;
+    if (frame) {
+      trackingTimer_ = detail::glfwAddTrackingTimer(1.0 / 60.0, [this, frame = std::move(frame)] {
+        handOverAll();
+        frame();
+      });
+    }
+  }
 
   void add(GlfwWindow* window) { windows_.push_back(window); }
   void remove(GlfwWindow* window) { std::erase(windows_, window); }
 
  private:
+  void handOverAll();
+
   std::vector<GlfwWindow*> windows_;  // live windows, the main window first
+  void* trackingTimer_{nullptr};      // see setModalLoopFrame()
 };
 
 class GlfwWindow final : public IWindow, public IClipboard {
@@ -440,8 +456,8 @@ class GlfwWindow final : public IWindow, public IClipboard {
   bool pendingActivity_{false};  // motion, resize, focus, refresh since the last poll
   bool hadInput_{false};
   std::atomic<bool> woken_{false};  // wake() since the last poll (set from any thread)
-  bool contentLost_{true};
-  bool occluded_{true};  // not on screen at the last poll (macOS occlusion state)  // refresh, resize, restore since takeContentLost(); nothing shown yet
+  bool contentLost_{true};  // refresh, resize, restore since takeContentLost(); nothing shown yet
+  [[maybe_unused]] bool occluded_{true};  // not on screen at the last poll (macOS occlusion state)
   std::vector<glm::vec2> secondary_;
   std::vector<PointerButtonEvent> buttons_;
 };
@@ -460,6 +476,10 @@ void GlfwWindowSystem::pollEvents() {
   }
 #endif
   glfwPollEvents();
+  handOverAll();
+}
+
+void GlfwWindowSystem::handOverAll() {
   // A copy: nothing here creates or destroys windows, but stay safe if a callback does.
   const std::vector<GlfwWindow*> windows = windows_;
   for (GlfwWindow* window : windows) {

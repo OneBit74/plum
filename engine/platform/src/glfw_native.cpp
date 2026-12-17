@@ -17,6 +17,7 @@
 #include <GLFW/glfw3native.h>
 #endif
 #if defined(__APPLE__)
+#include <CoreFoundation/CoreFoundation.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
 #endif
@@ -71,6 +72,47 @@ void glfwSetOwner(GLFWwindow* window, const NativeWindowHandle& owner) {
                        static_cast<::Window>(reinterpret_cast<std::uintptr_t>(owner.window)));
 #else
   (void)window;
+#endif
+}
+
+#if defined(__APPLE__)
+namespace {
+struct TrackingTimer {
+  CFRunLoopTimerRef timer{nullptr};
+  std::function<void()> tick;
+};
+}  // namespace
+#endif
+
+void* glfwAddTrackingTimer(double interval, std::function<void()> tick) {
+#if defined(__APPLE__)
+  auto* timer = new TrackingTimer{.tick = std::move(tick)};
+  CFRunLoopTimerContext context{.version = 0, .info = timer, .retain = nullptr, .release = nullptr,
+                                .copyDescription = nullptr};
+  timer->timer = CFRunLoopTimerCreate(
+      kCFAllocatorDefault, CFAbsoluteTimeGetCurrent() + interval, interval, 0, 0,
+      [](CFRunLoopTimerRef, void* info) { static_cast<TrackingTimer*>(info)->tick(); }, &context);
+  // Only in the tracking mode: in the default mode our own loop runs.
+  CFRunLoopAddTimer(CFRunLoopGetMain(), timer->timer, CFSTR("NSEventTrackingRunLoopMode"));
+  return timer;
+#else
+  (void)interval;
+  (void)tick;
+  return nullptr;
+#endif
+}
+
+void glfwRemoveTrackingTimer(void* handle) {
+#if defined(__APPLE__)
+  auto* timer = static_cast<TrackingTimer*>(handle);
+  if (timer == nullptr) {
+    return;
+  }
+  CFRunLoopTimerInvalidate(timer->timer);
+  CFRelease(timer->timer);
+  delete timer;
+#else
+  (void)handle;
 #endif
 }
 

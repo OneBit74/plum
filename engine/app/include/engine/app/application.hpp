@@ -19,6 +19,9 @@ class Application {
 
   INJECT(Application(IWindow* window, IRenderer* renderer))
       : window_(window), renderer_(renderer) {}
+  ~Application();
+  Application(const Application&) = delete;
+  Application& operator=(const Application&) = delete;
 
   /// Runs until the window closes. In a browser (Emscripten) the browser drives the frames
   /// and this call does not return. While the window is not visible (minimized; in a
@@ -39,8 +42,10 @@ class Application {
   /// Programs with several windows (dialogs, tool panels: see NativeWindow) pass the window
   /// system: the loop then polls and sleeps for all windows, draws when any of them had
   /// input, pauses only when none can be seen and limits the frame rate by whether any has
-  /// the focus. The main window still ends the loop when it closes.
-  void setWindowSystem(IWindowSystem* system) { system_ = system; }
+  /// the focus. The main window still ends the loop when it closes. While the OS runs an
+  /// event loop of its own (macOS: a press held on a window's close button, resizing by an
+  /// edge), the window system calls back and run() keeps drawing frames from there.
+  void setWindowSystem(IWindowSystem* system);
 
   void setOnDemand(bool onDemand) { onDemand_ = onDemand; }
   [[nodiscard]] bool onDemand() const { return onDemand_; }
@@ -79,6 +84,10 @@ class Application {
  private:
   [[nodiscard]] static double now();
 
+  // The part of runFrame() after polling; also the frame inside the OS's own event loops.
+  void frameAfterPoll(const FrameCallback& onFrame);
+  void modalLoopFrame();
+
   void poll();
   void wait(double seconds);
   [[nodiscard]] bool visible() const;
@@ -97,6 +106,8 @@ class Application {
   double maxFrameRate_{kMaxFrameRate};
   double maxUnfocusedFrameRate_{kMaxUnfocusedFrameRate};
   double lastFrameAt_{-std::numeric_limits<double>::infinity()};
+  const FrameCallback* running_{nullptr};  // run()'s callback, while it runs
+  bool inFrame_{false};
 };
 
 }  // namespace engine
