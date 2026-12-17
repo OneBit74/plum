@@ -2516,7 +2516,9 @@ change is skipped entirely: no copy to the window and no GPU frame (`bgfx::frame
 window keeps its content (`stats().presented` is false, `stats().keptFrames` counts them).
 It is presented anyway when the window may have lost its content (`IWindow::takeContentLost()`:
 the window system asked for a redraw, the window was restored or resized), a screenshot is
-pending, or texture uploads or releases wait for a GPU frame.
+pending, or texture uploads or releases wait for a GPU frame. A presented frame reaches
+the screen within its own `bgfx::frame()` (the renderer sets `BGFX_RESET_FLIP_AFTER_RENDER`;
+bgfx otherwise shows a frame only at the next `bgfx::frame()`, which kept frames skip).
 
 
 **Several windows.** `addSurface(window)` (a window from `IWindowSystem::createWindow`)

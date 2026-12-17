@@ -178,7 +178,9 @@ in the same commit (see `CLAUDE.md`).
   last presented image. Forced presents: the window reports lost content (refresh, restore,
   resize), a screenshot is requested or in flight, resource commands are queued (uploads,
   releases: bgfx's command buffer must not fill across skipped frames), or debug outlines
-  are on screen and must be erased.
+  are on screen and must be erased. A presented frame is shown by its own `bgfx::frame()`
+  (`BGFX_RESET_FLIP_AFTER_RENDER`): by default bgfx shows a frame at the start of the next
+  one, so the last changed frame stayed unseen while frames were kept.
 - **Several windows (surfaces).** Everything above is per window: each `Surface` has its
   own draw list, clip table (a texture of its own: bgfx applies texture updates before a
   frame's draws, so one shared table would hold only the last window's clips), canvas,

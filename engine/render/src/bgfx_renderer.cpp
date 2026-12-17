@@ -77,7 +77,11 @@ class Callbacks final : public bgfx::CallbackI {
 // layer used, and (partial redraws) one that copies the canvas to the window. bgfx runs
 // views in id order, so each window's views run in that order, and a frame can use up to
 // bgfx's view limit (256) over all windows.
-constexpr std::uint32_t kResetFlags = BGFX_RESET_VSYNC;
+// FLIP_AFTER_RENDER: bgfx otherwise presents a frame at the start of the next bgfx::frame(),
+// so with kept frames (no bgfx::frame() while nothing changes) the last changed frame was
+// never shown: an on-demand window stayed empty after opening and each click showed the
+// previous click's result until something else drew.
+constexpr std::uint32_t kResetFlags = BGFX_RESET_VSYNC | BGFX_RESET_FLIP_AFTER_RENDER;
 constexpr std::uint32_t kClearColor = 0x1e1e2eff;  // RGBA
 
 // Material 0 is the solid-color box; font N draws with material kFirstFontMaterial + N and
