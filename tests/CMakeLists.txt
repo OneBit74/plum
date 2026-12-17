@@ -34,6 +34,7 @@ add_executable(engine_tests
   more_widgets_test.cpp
   native_window_test.cpp
   path_test.cpp
+  path_fill_test.cpp
   stroke_test.cpp
   context_menu_test.cpp
   tooltip_test.cpp

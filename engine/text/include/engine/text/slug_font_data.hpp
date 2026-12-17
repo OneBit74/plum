@@ -112,6 +112,32 @@ class SlugFont {
   std::unique_ptr<Impl> impl_;
 };
 
+/// Slug data for outlines that come from no font (filled paths): each add() builds one
+/// glyph and appends it to the textures like SlugFont does, so earlier glyphs stay valid
+/// until clear(). Coordinates go into half floats: keep them within about [-1, 1].
+class SlugOutlineSet {
+ public:
+  SlugOutlineSet();
+  ~SlugOutlineSet();
+  SlugOutlineSet(const SlugOutlineSet&) = delete;
+  SlugOutlineSet& operator=(const SlugOutlineSet&) = delete;
+
+  /// Builds the outline's glyph. The reference stays valid until clear().
+  /// Throws std::runtime_error if the outline has too many curves for one texture row.
+  const SlugGlyph& add(const GlyphOutline& outline);
+  /// Drops every glyph; the textures start empty again.
+  void clear();
+  [[nodiscard]] const SlugFontData& data() const;
+  /// Changes whenever glyphs were added or cleared.
+  [[nodiscard]] std::uint64_t version() const;
+  /// Changes on clear() only: texels before the end may have changed.
+  [[nodiscard]] std::uint64_t generation() const;
+
+ private:
+  struct Impl;
+  std::unique_ptr<Impl> impl_;
+};
+
 /// Max bands per direction considered when choosing band counts for a glyph.
 inline constexpr int kMaxSlugBands = 16;
 /// Bands overlap by this much (em) so curves on a band edge land in both.

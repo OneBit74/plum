@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 
@@ -304,6 +305,38 @@ SlugFontData buildSlugFontData(const FontFace& face, std::span<const char32_t> c
   addCodepoints(face, data, builder, {codepoints.data(), codepoints.size()});
   return data;
 }
+
+struct SlugOutlineSet::Impl {
+  Impl() : builder(std::in_place, data) {}
+  SlugFontData data;
+  std::optional<Builder> builder;  // references `data`; remade by clear()
+  std::uint32_t next{0};           // glyph key of the next outline
+  std::uint64_t version{1};
+  std::uint64_t generation{1};
+};
+
+SlugOutlineSet::SlugOutlineSet() : impl_(std::make_unique<Impl>()) {}
+SlugOutlineSet::~SlugOutlineSet() = default;
+
+const SlugGlyph& SlugOutlineSet::add(const GlyphOutline& outline) {
+  ENGINE_ZONE_SCOPED_N("Build outline");
+  const auto [it, inserted] = impl_->data.glyphs.emplace(impl_->next++, impl_->builder->build(outline));
+  ++impl_->version;
+  return it->second;
+}
+
+void SlugOutlineSet::clear() {
+  impl_->builder.reset();
+  impl_->data = SlugFontData{};
+  impl_->builder.emplace(impl_->data);
+  impl_->next = 0;
+  ++impl_->version;
+  ++impl_->generation;
+}
+
+const SlugFontData& SlugOutlineSet::data() const { return impl_->data; }
+std::uint64_t SlugOutlineSet::version() const { return impl_->version; }
+std::uint64_t SlugOutlineSet::generation() const { return impl_->generation; }
 
 // The builder keeps its texture cursors and references `data`, so both live here, behind
 // a pointer that never moves.

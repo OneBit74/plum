@@ -114,4 +114,64 @@ TEST(PathRenderTest, StrokesMatchTheCpuReference) {
   EXPECT_LT(off, total / 1000);
 }
 
+// Fills drawn with the text pipeline: inside, outside, holes, a stroke over its fill, and
+// the same shape twice (one glyph).
+TEST(PathRenderTest, FillsCoverTheirInsideUnderTheirStroke) {
+  std::unique_ptr<fruit::Injector<IRenderer, IWindow, IWindowSystem>> injector;
+  try {
+    injector = std::make_unique<fruit::Injector<IRenderer, IWindow, IWindowSystem>>(getComponent);
+  } catch (const std::exception& error) {
+    GTEST_SKIP() << "no GPU or display: " << error.what();
+  }
+  IRenderer& renderer = injector->get<IRenderer&>();
+  IWindow& window = injector->get<IWindow&>();
+  Path ring;
+  ring.addCircle({80, 120}, 60);
+  ring.moveTo({80, 90}).lineTo({50, 120}).lineTo({80, 150}).lineTo({110, 120}).close();  // opposite: a hole
+  Path star;
+  for (int i = 0; i < 10; ++i) {
+    const float angle = (static_cast<float>(i) * 0.6283F) - 1.5708F;
+    const float radius = i % 2 == 0 ? 50.0F : 22.0F;
+    const glm::vec2 p{230.0F + (radius * std::cos(angle)), 90.0F + (radius * std::sin(angle))};
+    i == 0 ? star.moveTo(p) : star.lineTo(p);
+  }
+  star.close();
+
+  std::optional<Screenshot> shot;
+  for (int i = 0; i < 30 && !shot; ++i) {
+    window.pollEvents();
+    renderer.beginFrame(window.framebufferSize(), window.contentScale());
+    renderer.drawBox({.center = {160, 120}, .size = {320, 240}, .color = {0, 0, 0, 1}, .z = -1});
+    renderer.drawPath({.path = &ring, .fill = glm::vec4{1, 0, 0, 1}, .stroke = Stroke{.width = 8, .color = {0, 0, 1, 1}}});
+    renderer.drawPath({.path = &star, .fill = glm::vec4{0, 1, 0, 1}});
+    renderer.drawPath({.path = &star, .fill = glm::vec4{1, 1, 0, 1}, .transform = affine2D({0, 110})});
+    if (i == 0) {
+      renderer.requestScreenshot([&shot](const Screenshot& s) { shot = s; });
+    }
+    renderer.endFrame();
+  }
+  ASSERT_TRUE(shot.has_value());
+  const float scale = static_cast<float>(shot->width) / 320.0F;
+  const auto at = [&](float x, float y) {
+    const std::size_t i = ((static_cast<std::size_t>(y * scale) * shot->width) + static_cast<std::size_t>(x * scale)) * 4;
+    return glm::ivec3{shot->rgba[i], shot->rgba[i + 1], shot->rgba[i + 2]};
+  };
+  EXPECT_EQ(at(40, 120), glm::ivec3(255, 0, 0));    // inside the ring
+  EXPECT_EQ(at(80, 120), glm::ivec3(0, 0, 0));      // the hole
+  EXPECT_EQ(at(20, 120), glm::ivec3(0, 0, 255));    // the stroke over the fill's edge
+  EXPECT_EQ(at(23, 120), glm::ivec3(0, 0, 255));   // (the stroke spans x 16..24)
+  EXPECT_EQ(at(15, 120), glm::ivec3(0, 0, 0));      // outside
+  EXPECT_EQ(at(230, 90), glm::ivec3(0, 255, 0));    // the star's middle
+  EXPECT_EQ(at(230, 45), glm::ivec3(0, 255, 0));    // near its top tip
+  EXPECT_EQ(at(250, 60), glm::ivec3(0, 0, 0));      // between two tips
+  EXPECT_EQ(at(230, 200), glm::ivec3(255, 255, 0));  // the moved copy
+  // Antialiased: some pixel along the star's edge is partly covered.
+  int partial = 0;
+  for (float x = 180; x < 280; x += 0.5F) {
+    const glm::ivec3 c = at(x, 90);
+    partial += c.g > 10 && c.g < 245 ? 1 : 0;
+  }
+  EXPECT_GT(partial, 0);
+}
+
 }  // namespace

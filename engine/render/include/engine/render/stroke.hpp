@@ -57,10 +57,12 @@ struct Stroke {
 /// The width of `stops` at `offset`; `fallback` when there are no stops.
 [[nodiscard]] float widthAt(const std::vector<WidthStop>& stops, float offset, float fallback);
 
-/// A Path drawn with IRenderer::drawPath: its outline stroked. `path` is read during the
-/// call only.
+/// A Path drawn with IRenderer::drawPath: its inside filled (nonzero winding; open
+/// subpaths are closed with a line) and/or its outline stroked. The stroke draws over the
+/// fill. `path` is read during the call only.
 struct PathDraw {
   const Path* path{nullptr};
+  std::optional<glm::vec4> fill{};   // straight RGBA
   std::optional<Stroke> stroke{};
   glm::mat3 transform{1.0F};         // path units to window pixels (see affine2d.hpp)
   std::uint8_t layer{0};

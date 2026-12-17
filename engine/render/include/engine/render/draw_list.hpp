@@ -125,7 +125,8 @@ class DrawList {
                  std::optional<ClipRect> clip = std::nullopt, std::uint16_t stack = 0,
                  ClipId clipId = kNoClipId);
   /// Strokes `draw.path` with `draw.stroke` (nothing without either): one quad per
-  /// quadratic piece of the flattened path (see stroke.hpp).
+  /// quadratic piece of the flattened path (see stroke.hpp). Ignores `draw.fill` (fills are
+  /// glyphs: PathFills, added with addGlyphs).
   void addStroke(const PathDraw& draw);
   /// Registers a clip until clear(); equal clips share an id (see IRenderer::addClip).
   ClipId addClip(const Clip& clip);

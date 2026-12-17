@@ -34,7 +34,7 @@ B-splines, and graphical chains along a path. The owner chose (2026-12-17):
 
 ## Stages
 
-1. Path geometry and strokes (renderer, CPU reference, GPU test).
-2. Fills.
+1. Path geometry and strokes (renderer, CPU reference, GPU test). Done.
+2. Fills. Done.
 3. Chains.
 4. ECS component, guide recipe, sandbox demo.

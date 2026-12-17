@@ -2647,8 +2647,13 @@ pixels: `moveTo`, `lineTo`, `quadTo`, `cubicTo`, `close`, and shapes as closed s
 (`addCircle`, `addRoundedRect`). `bspline(points, degree, closed)` adds a B-spline (degree 1
 to 3) converted exactly to Bezier segments: open splines are clamped (they start at the
 first control point and end at the last), closed ones periodic (a smooth loop). Draw it
-with `drawPath(PathDraw{&path, stroke, transform, layer, z, stack, clip, clipId})`; the
-path is read during the call only, so it can be a local.
+with `drawPath(PathDraw{&path, fill, stroke, transform, layer, z, stack, clip, clipId})`;
+the path is read during the call only, so it can be a local. `fill` (a straight RGBA
+color) fills the inside with the nonzero rule (a contour wound the other way cuts a hole;
+open subpaths are closed with a line), antialiased like text; `stroke` draws the outline
+over the fill. Fills of the same shape share their data wherever and however large they
+are drawn; a shape that changes every frame builds new data each frame, and data no fill
+drew in the last frame is dropped once it is most of it.
 
 ```cpp
 engine::Path wave;
@@ -2656,6 +2661,10 @@ wave.bspline(std::vector<glm::vec2>{{20, 80}, {60, 10}, {100, 120}, {140, 30}, {
 renderer.drawPath({.path = &wave,
                    .stroke = engine::Stroke{.width = 6, .color = {0.2F, 0.6F, 1, 0.8F},
                                             .cap = engine::LineCap::Round}});
+engine::Path blob;
+blob.bspline(std::vector<glm::vec2>{{40, 40}, {120, 20}, {160, 90}, {70, 130}}, 3, true);
+renderer.drawPath({.path = &blob, .fill = glm::vec4{1, 0.8F, 0.2F, 1},
+                   .stroke = engine::Stroke{.width = 2, .color = {0, 0, 0, 1}}});
 ```
 
 `Stroke` fields: `width` (path units), `color` (straight RGBA), `cap` (`Butt`, `Round`,

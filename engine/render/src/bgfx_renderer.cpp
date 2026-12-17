@@ -1,7 +1,9 @@
 #include <algorithm>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -24,6 +26,7 @@
 #include "engine/core/slot_map.hpp"
 #include "engine/render/damage.hpp"
 #include "engine/render/draw_list.hpp"
+#include "engine/render/path_fill.hpp"
 #include "engine/render/renderer_component.hpp"
 #include "engine/text/text_layout.hpp"
 #include "engine/text/utf8.hpp"
@@ -84,12 +87,14 @@ class Callbacks final : public bgfx::CallbackI {
 constexpr std::uint32_t kResetFlags = BGFX_RESET_VSYNC | BGFX_RESET_FLIP_AFTER_RENDER;
 constexpr std::uint32_t kClearColor = 0x1e1e2eff;  // RGBA
 
-// Material 0 is the solid-color box; font N draws with material kFirstFontMaterial + N and
-// image texture N (an atlas page or a large image's own texture) with kFirstImageMaterial + N.
+// Material 0 is the solid-color box (and stroke pieces); font N draws with material
+// kFirstFontMaterial + N, path fills with kFillMaterial and image texture N (an atlas page
+// or a large image's own texture) with kFirstImageMaterial + N.
 constexpr MaterialId kFirstFontMaterial = 1;
 constexpr MaterialId kFirstImageMaterial = 0x8000;
+constexpr MaterialId kFillMaterial = kFirstImageMaterial - 1;
 constexpr std::size_t kMaxImageTextures = 0x10000 - kFirstImageMaterial;
-constexpr std::size_t kMaxFonts = kFirstImageMaterial - kFirstFontMaterial;
+constexpr std::size_t kMaxFonts = kFillMaterial - kFirstFontMaterial;
 
 // ENGINE_BGFX_RENDERER=vulkan|opengl|gles|metal picks a backend (handy for testing them; gles
 // needs the bgfx-gles build, see the "gles" CMake preset).
@@ -209,6 +214,9 @@ class BgfxRenderer final : public IRenderer {
     for (const FontTextures& textures : pendingFontReleases_) {
       QuadPipelines::destroy(textures);
     }
+    if (bgfx::isValid(fillTextures_.curves)) {
+      QuadPipelines::destroy(fillTextures_);
+    }
     for (const ImageTexture& texture : imageTextures_) {
       if (texture.owned && bgfx::isValid(texture.handle)) {
         bgfx::destroy(texture.handle);
@@ -290,6 +298,7 @@ class BgfxRenderer final : public IRenderer {
   void beginFrame(FramebufferSize size, float contentScale) override {
     ENGINE_ZONE_SCOPED_N("Renderer::beginFrame");
     ++frameNumber_;
+    fills_.beginFrame();
     beginSurface(kMainSurface, size, contentScale);
   }
 
@@ -435,7 +444,23 @@ class BgfxRenderer final : public IRenderer {
 
   void drawPath(const PathDraw& path) override {
     ENGINE_ZONE_SCOPED_N("Renderer::drawPath");
-    list().addStroke(path);
+    if (path.path == nullptr) {
+      return;
+    }
+    if (path.fill) {
+      if (const std::optional<GlyphQuad> quad = fills_.quadFor(*path.path, path.transform)) {
+        list().addGlyphs({&*quad, 1}, *path.fill, path.layer, path.z, kFillMaterial, path.transform, path.clip,
+                         path.stack, path.clipId);
+      }
+    }
+    if (path.stroke) {
+      PathDraw stroke = path;
+      if (path.fill) {
+        // Just above the fill: the stroke draws over it, and nothing else fits between.
+        stroke.z = std::nextafter(path.z, std::numeric_limits<float>::infinity());
+      }
+      list().addStroke(stroke);
+    }
   }
 
   void endFrame() override {
@@ -600,6 +625,22 @@ class BgfxRenderer final : public IRenderer {
         pendingFontReleases_.push_back(*old);
       }
       font.uploadedVersion = font.font->version();
+    }
+    if (fills_.version() != fillVersion_ && fills_.data().curveRows > 0) {
+      gpuWorkQueued_ = true;
+      if (!bgfx::isValid(fillTextures_.curves)) {
+        fillTextures_ = pipelines_->createFontTextures(fills_.data(), &uploaded);
+      } else {
+        if (fills_.generation() != fillGeneration_) {
+          fillTextures_.curveRows = 0;  // rebuilt: upload every row again
+          fillTextures_.bandRows = 0;
+        }
+        if (const auto old = pipelines_->updateFontTextures(fillTextures_, fills_.data(), &uploaded)) {
+          pendingFontReleases_.push_back(*old);
+        }
+      }
+      fillVersion_ = fills_.version();
+      fillGeneration_ = fills_.generation();
     }
     return uploaded;
   }
@@ -846,7 +887,9 @@ class BgfxRenderer final : public IRenderer {
             break;
           case QuadKind::Glyph:
             submitted = pipelines_->submitGlyphs(*view, glyphs.subspan(first, count),
-                                                 fonts_[batch.material - kFirstFontMaterial].textures);
+                                                 batch.material == kFillMaterial
+                                                     ? fillTextures_
+                                                     : fonts_[batch.material - kFirstFontMaterial].textures);
             break;
           case QuadKind::Image:
             submitted = pipelines_->submitImages(*view, images.subspan(first, count),
@@ -878,6 +921,10 @@ class BgfxRenderer final : public IRenderer {
   std::optional<QuadPipelines> pipelines_;
   std::vector<Font> fonts_;                    // indexed by FontId
   std::vector<FontTextures> pendingFontReleases_;
+  PathFills fills_;              // outlines of filled paths, drawn like glyphs
+  FontTextures fillTextures_;    // their Slug textures (created with the first fill)
+  std::uint64_t fillVersion_{0};
+  std::uint64_t fillGeneration_{0};
   std::optional<ImageAtlas> atlas_;
   std::vector<ImageTexture> imageTextures_;  // indexed by material - kFirstImageMaterial
   std::vector<std::size_t> freeImageTextures_;

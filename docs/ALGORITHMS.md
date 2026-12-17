@@ -170,6 +170,17 @@ in the same commit (see `CLAUDE.md`).
   end speeds; the signed distance to the nearest dash interval (two dash/gap pairs, ±1
   period) cuts the band, or with round caps the distance to the dash's stretch of the
   center line replaces the band distance. Footprints hash the vertices like other quads.
+- **Fills** (`path_fill.cpp`). A filled path is a Slug glyph: its flattened subpaths (open
+  ones closed by a line) become contours, mapped into [−1, 1] around the bounds' center
+  with y up (Slug's curve texture holds half floats: about 1/4096 of the path's size).
+  `PathFills` builds each distinct outline once into a `SlugOutlineSet` (the font builder
+  without a font: appended curve and band texels) and finds it again by a hash of the
+  normalized curves, so a shape drawn at other places or sizes reuses its glyph. The quad
+  is the outline's bounds plus one window pixel, drawn by the text shader (nonzero
+  winding, antialiased from the em-space derivatives) with its own material. At the start
+  of a frame, when the outlines the last frame did not draw hold most of the curves and
+  the data spans more than four texture rows, the set is rebuilt from the drawn ones and
+  uploaded again whole.
 - **Premultiplied alpha** everywhere (blend ONE, INV_SRC_ALPHA).
 - **Image atlas.** 2048×2048 pages; a guillotine packer (binary tree of free rectangles):
   best area fit, the cut that keeps the larger leftover piece whole, freeing merges sibling
