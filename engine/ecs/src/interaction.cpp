@@ -15,6 +15,7 @@
 #include "engine/ecs/scene.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "clipping.hpp"
+#include "snap.hpp"
 #include "stacking.hpp"
 #include "engine/render/affine2d.hpp"
 
@@ -169,6 +170,14 @@ void registerInteractionComponents(flecs::world& world) {
   world.component<DragEnter>();
   world.component<DragLeave>();
   world.component<Drop>();
+  world.component<SnapPoint>().add(flecs::With, world.component<Transform2D>());
+  world.component<SnapAnchor>();
+  world.component<SnapHovered>();
+  world.component<SnappedTo>().add(flecs::Exclusive);
+  world.component<SnapEnter>();
+  world.component<SnapLeave>();
+  world.component<Snapped>();
+  world.component<Unsnapped>();
   world.component<TracksPointer>();
   world.component<PointerHeld>();
   world.component<ContextRequested>();
@@ -366,6 +375,13 @@ void PointerInteraction::release(flecs::entity root, glm::vec2 at) {
     updateDrag(at);
   }
   const bool dragged = dragActive_;
+  // Released on a snap point: the item stays there and follows it from now on.
+  flecs::entity snapped;
+  if (dragged && alive(snapHover_) && alive(dragTarget_)) {
+    snapped = snapHover_;
+    dragTarget_.add<SnappedTo>(snapped);
+    snapped.emit<Snapped>({dragTarget_, dragHandle_});
+  }
   flecs::entity dropped;
   if (dragged && alive(dropHover_) && alive(dragTarget_)) {
     dropped = dropHover_;
@@ -374,14 +390,14 @@ void PointerInteraction::release(flecs::entity root, glm::vec2 at) {
                                 ? glm::vec2{glm::inverse(world->matrix) * glm::vec3{at, 1.0F}}
                                 : at;
     dropped.emit<Drop>({dragTarget_, dragHandle_, at, local});
-  } else if (dragged && alive(dragTarget_) && dragTarget_.has<Transform2D>() &&
+  } else if (dragged && !alive(snapped) && alive(dragTarget_) && dragTarget_.has<Transform2D>() &&
              alive(dragHandle_) && dragHandle_.has<Draggable>() &&
              dragHandle_.get<Draggable>().returnUnlessDropped) {
     dragTarget_.ensure<Transform2D>().position = dragStartPosition_;
     dragTarget_.modified<Transform2D>();
     updateWorldTransforms(dragTarget_, parentWorld(dragTarget_));
   }
-  endDrag(alive(dropped) ? dropped : flecs::entity{});
+  endDrag(alive(dropped) ? dropped : flecs::entity{}, alive(snapped) ? snapped : flecs::entity{});
   if (alive(pressed_)) {
     pressed_.remove<Pressed>();
     if (!dragged && pick(root, at) == pressed_) {
@@ -410,6 +426,17 @@ void PointerInteraction::updateDrag(glm::vec2 pointer) {
     dragActive_ = true;
     dragHandle_.add<Dragging>();
     dragTarget_.add<BeingDragged>();
+    // A snapped item dragged away leaves its point.
+    if (const flecs::entity point = dragTarget_.target<SnappedTo>(); point.id() != 0) {
+      dragTarget_.remove<SnappedTo>(point);
+      if (alive(point)) {
+        point.emit<Unsnapped>({dragTarget_, dragHandle_});
+      }
+    }
+    if (!alive(dragTarget_) || !alive(dragHandle_)) {
+      endDrag();  // an observer deleted it
+      return;
+    }
     dragHandle_.emit<DragStart>({dragTarget_, dragStartPosition_, dragPressPointer_});
     if (!alive(dragTarget_) || !dragTarget_.has<Transform2D>()) {
       endDrag();  // an observer deleted it
@@ -433,12 +460,26 @@ void PointerInteraction::updateDrag(glm::vec2 pointer) {
       position.y = dragStartPosition_.y;
     }
     position = glm::clamp(position, draggable.min, draggable.max);
+    // Near a snap point the item's anchor goes onto it instead.
+    flecs::entity snap;
+    if (alive(root_)) {
+      if (const std::optional<detail::SnapChoice> choice =
+              detail::findSnap(root_, dragTarget_, draggable, position, parent, dragStartPosition_)) {
+        snap = choice->point;
+        position = choice->position;
+      }
+    }
     if (current.position != position) {
       dragTarget_.ensure<Transform2D>().position = position;
       dragTarget_.modified<Transform2D>();
       // Show the move in this frame: world transforms were computed before this update.
       updateWorldTransforms(dragTarget_, parent);
-      dragHandle_.emit<DragMove>({dragTarget_, position, pointer});
+      dragHandle_.emit<DragMove>({dragTarget_, position, pointer, snap});
+    }
+    setSnapHover(snap);
+    if (!alive(dragHandle_) || !alive(dragTarget_)) {
+      endDrag();  // an observer deleted it
+      return;
     }
   }
   // Drop targets under the pointer (skipping the dragged subtree itself).
@@ -462,7 +503,29 @@ void PointerInteraction::setDropHover(flecs::entity target) {
   }
 }
 
-void PointerInteraction::endDrag(flecs::entity dropTarget) {
+void PointerInteraction::setSnapHover(flecs::entity point) {
+  if (point == snapHover_) {
+    return;
+  }
+  if (alive(snapHover_)) {
+    snapHover_.remove<SnapHovered>();
+    snapHover_.emit<SnapLeave>({dragTarget_, dragHandle_});
+  }
+  snapHover_ = alive(point) ? point : flecs::entity{};
+  if (alive(snapHover_)) {
+    snapHover_.add<SnapHovered>();
+    snapHover_.emit<SnapEnter>({dragTarget_, dragHandle_});
+  }
+}
+
+void PointerInteraction::endDrag(flecs::entity dropTarget, flecs::entity snapPoint) {
+  if (alive(snapHover_)) {
+    snapHover_.remove<SnapHovered>();
+    if (snapHover_ != snapPoint) {
+      snapHover_.emit<SnapLeave>({dragTarget_, dragHandle_});
+    }
+  }
+  snapHover_ = flecs::entity{};
   if (alive(dropHover_)) {
     dropHover_.remove<DropHovered>();
     if (dropHover_ != dropTarget) {
@@ -478,7 +541,7 @@ void PointerInteraction::endDrag(flecs::entity dropTarget) {
     const glm::vec2 position =
         alive(dragTarget_) && dragTarget_.has<Transform2D>() ? dragTarget_.get<Transform2D>().position
                                                               : dragStartPosition_;
-    dragHandle_.emit<DragEnd>({dragTarget_, position, dropTarget, dragPointer_});
+    dragHandle_.emit<DragEnd>({dragTarget_, position, dropTarget, dragPointer_, snapPoint});
   }
   dragHandle_ = flecs::entity{};
   dragTarget_ = flecs::entity{};

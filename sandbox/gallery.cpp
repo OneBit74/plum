@@ -11,13 +11,16 @@
 // check off, delete and sort; kept rows keep their focus. Animation: markers following a
 // new value (Transition, Spring), a tween with a chosen easing, a spinner. Paths: a
 // B-spline through draggable handles drawn as a tapered gradient stroke, a chain, a rope or
-// dots; a translucent zigzag with the chosen join; a filled closed spline. Right click the
+// dots; a translucent zigzag with the chosen join; a filled closed spline. Snapping: boxes
+// with sockets joined by curves whose ends snap onto the sockets. Right click the
 // window: reopen closed pages, or an About dialog (dims the screen) that an outside click
 // closes; focus goes back to where it was.
 #include "sandbox.hpp"
 
 #include <algorithm>
 #include <array>
+#include <cmath>
+#include <functional>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -593,11 +596,117 @@ void pathsPage(flecs::entity tabs) {
   });
 }
 
+// Snapping: boxes with sockets (SnapPoints) joined by curves (PathVisual) whose ends snap
+// onto the sockets. Drag an end near a socket and it jumps onto it; let go there and it
+// stays on it, following the box when the box is dragged (one box is turned). An end is
+// no child of its socket's box, so the boxes' clipping never cuts it. A socket takes one
+// end; the one an end is about to snap to lights up.
+struct EdgeEnd {
+  std::function<void()> rebuild;  // redraws the end's curve
+};
+
+void snappingPage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  hint(p, "Drag a curve's end onto a socket; drag a box and its curves follow.");
+  const flecs::entity canvas = child(p)
+                                   .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(150)})
+                                   .set<BoxVisual>({})
+                                   .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control})
+                                   .set<ClipsChildren>({})
+                                   .set<Anchor>({"SnapCanvas"});
+  flecs::world world = p.world();
+  // A curve follows its ends whenever one moves: dragged, or carried by its socket.
+  if (!world.lookup("SandboxEdgeEnds").is_valid()) {
+    world.observer<const Transform2D>("SandboxEdgeEnds")
+        .with<EdgeEnd>()
+        .event(flecs::OnSet)
+        .each([](flecs::entity end, const Transform2D&) { end.get<EdgeEnd>().rebuild(); });
+  }
+  const glm::vec2 nodeSize{56, 30};
+  const auto node = [&](const char* name, glm::vec2 at, float rotation) {
+    const flecs::entity box = child(canvas)
+                                  .add<Floating>()
+                                  .set<Transform2D>({.position = at, .rotation = rotation})
+                                  .set<LayoutContainer>({.align = LayoutAlign::Center, .justify = LayoutJustify::Center})
+                                  .set<LayoutItem>({SizeRule::fixed(nodeSize.x), SizeRule::fixed(nodeSize.y)})
+                                  .set<BoxVisual>({})
+                                  .set<Themed>({.box = ThemeColor::Raised, .interactive = true, .radius = ThemeRadius::Control})
+                                  .set<Draggable>({.min = {4, 4}, .max = {146, 114}})
+                                  .set<Anchor>({std::string{"SnapNode"} + name});
+    makeLabel(box, name, 13.0F);
+    box.observe<DragEnd>([name](DragEnd& end) { report("snap node %s at %.0f %.0f", name, end.position.x, end.position.y); });
+    return box;
+  };
+  const auto socket = [&](flecs::entity box, const std::string& name, float x) {
+    const flecs::entity s = child(box)
+                                .add<Floating>()
+                                .set<Transform2D>({.position = {x, nodeSize.y * 0.5F}})
+                                .set<BoxVisual>({.size = {10, 10}})
+                                .set<Themed>({.box = ThemeColor::TextDim, .interactive = true, .radius = ThemeRadius::Round})
+                                .set<SnapPoint>({.accepts = "edge", .radius = 14.0F})
+                                .set<Anchor>({"SnapSocket" + name});
+    s.observe<Snapped>([name](Snapped& snapped) { report("snap %s on %s", snapped.dragged.name().c_str(), name.c_str()); });
+    s.observe<Unsnapped>([name](Unsnapped& left) { report("snap %s off %s", left.dragged.name().c_str(), name.c_str()); });
+    return s;
+  };
+  const flecs::entity a = node("A", {14, 18}, 0.0F);
+  const flecs::entity b = node("B", {108, 92}, 0.0F);
+  const flecs::entity c = node("C", {136, 14}, 0.35F);  // turned: its sockets turn with it
+  const flecs::entity aOut = socket(a, "A.out", nodeSize.x);
+  const flecs::entity bIn = socket(b, "B.in", 0.0F);
+  const flecs::entity bOut = socket(b, "B.out", nodeSize.x);
+  socket(c, "C.in", 0.0F);
+  socket(c, "C.out", nodeSize.x);
+
+  const glm::vec4 accent = themeOf(world)[ThemeColor::Accent];
+  int count = 0;
+  const auto edge = [&](flecs::entity from, flecs::entity to, glm::vec2 fromAt, glm::vec2 toAt) {
+    const flecs::entity curve = child(canvas).add<Floating>().set<Transform2D>({}).set<DrawOrder>({.z = 1});
+    const auto end = [&](const char* side, glm::vec2 at) {
+      // Named, so the report says which end snapped.
+      return child(canvas)
+          .set_name(("edge" + std::to_string(count) + side).c_str())
+          .add<Floating>()
+          .set<Transform2D>({.position = at})
+          .set<BoxVisual>({.size = {8, 8}})
+          .set<Themed>({.box = ThemeColor::Accent, .interactive = true, .radius = ThemeRadius::Round})
+          .set<DrawOrder>({.z = 2})
+          .set<Draggable>({.min = {0, 0}, .max = {210, 150}, .dropKind = "edge"})
+          .set<Anchor>({"SnapEnd" + std::to_string(count) + side});
+    };
+    const flecs::entity head = end("from", fromAt);
+    const flecs::entity tail = end("to", toAt);
+    ++count;
+    // A curve leaving to the right and arriving from the left, as in node editors.
+    const auto rebuild = [curve, head, tail, accent] {
+      const glm::vec2 p0 = head.get<Transform2D>().position;
+      const glm::vec2 p1 = tail.get<Transform2D>().position;
+      const float pull = std::max(24.0F, std::abs(p1.x - p0.x) * 0.5F);
+      Path path;
+      path.moveTo(p0).cubicTo(p0 + glm::vec2{pull, 0}, p1 - glm::vec2{pull, 0}, p1);
+      curve.set<PathVisual>({.path = path, .stroke = Stroke{.width = 2.5F, .color = accent, .cap = LineCap::Round}});
+    };
+    head.set<EdgeEnd>({rebuild});
+    tail.set<EdgeEnd>({rebuild});
+    // Ends that start on a socket: put there by the first frame.
+    if (from.is_valid()) {
+      head.add<SnappedTo>(from);
+    }
+    if (to.is_valid()) {
+      tail.add<SnappedTo>(to);
+    }
+    rebuild();
+  };
+  edge(aOut, bIn, {}, {});
+  edge(bOut, flecs::entity{}, {}, {196, 132});
+  edge(flecs::entity{}, flecs::entity{}, {20, 120}, {70, 80});
+}
+
 flecs::entity buildGallery(flecs::entity root) {
-  const flecs::entity window = makeWindow(root, {.position = {250.0F, 60.0F}, .width = SizeRule::fixed(380.0F),
+  const flecs::entity window = makeWindow(root, {.position = {250.0F, 28.0F}, .width = SizeRule::fixed(380.0F),
                                                  .gap = 8, .layer = 3, .title = "Gallery"});
   const flecs::entity tabs =
-      child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List", "Screen reader", "Animation", "Paths"}, .size = kTextSize,
+      child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List", "Screen reader", "Animation", "Paths", "Snapping"}, .size = kTextSize,
                                .vertical = true, .closable = true, .detachable = true, .group = "gallery"})
           // One height for every page, so the window keeps its size when the tab changes.
           .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(200)});
@@ -630,6 +739,7 @@ flecs::entity buildGallery(flecs::entity root) {
   accessibilityPage(tabs);
   animationPage(tabs);
   pathsPage(tabs);
+  snappingPage(tabs);
   window.set<ContextMenu>({.items = {{.label = "Reopen closed pages"}, {.separator = true}, {.label = "About…"}},
                            .size = kTextSize})
       .observe<MenuChosen>([root](flecs::entity self, MenuChosen& chosen) {

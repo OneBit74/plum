@@ -193,6 +193,8 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
     ENGINE_ZONE_SCOPED_N("Layout after events");
     layOutAndPlaceWidgets(roots, renderer, widgets || bound);
   }
+  // Points moved by this frame's drags and handlers carry their snapped items along.
+  updateSnapAttachments(world);
   if (access_ != nullptr && access_->active()) {
     accessTree_.send(root, *access_, renderer.contentScale(), main_.focus.focused());
   }
@@ -404,6 +406,7 @@ void UiSystem::layOutAndPlaceWidgets(std::span<const flecs::entity> windows, IRe
       updateWorldTransforms(window);
     }
   }
+  updateSnapAttachments(world);  // snapped items onto their points' new places
 }
 
 int UiSystem::layOutChangedRoots(std::span<const flecs::entity> windows, IRenderer& renderer, bool detect) {

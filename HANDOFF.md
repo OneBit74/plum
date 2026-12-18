@@ -28,9 +28,9 @@ A cross-platform **2D engine**. Primary rendering needs: text, boxes, custom sha
 
 Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them from pinned flake inputs with the engine's stdenv. bgfx.cmake FetchContents bx/bimg/bgfx, which the nix sandbox forbids, so those three are separate flake inputs pinned to the commits the locked bgfx.cmake declares: bump all four together. Before bumping flecs, see "Event handlers and flecs".
 
-## Current state (2026-12-17)
+## Current state (2026-12-18)
 
-Builds warning-free and all tests pass (600 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free and all tests pass (616 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
 ```
 flake.nix              dev shells (default, gles, web), package, checks; pinned sources for bgfx/bx/bimg, Fruit, flecs, accesskit-c
@@ -92,7 +92,7 @@ Completed items are removed from this list (owner, 2026-12-17); what was built i
    1. *Layout granularity:* a change re-lays out its whole layout root (twice with wrapping text); a candidate is caching measured sizes per subtree. The scene pass is plain recursion.
    2. *Coverage gaps:* the rounded-corner and shadow GPU tests ran on Metal only; no real browser/mobile GPU test; no Wayland, Windows or ARM build or CI; no IME (blocks CJK input).
 2. **Open points** (collected 2026-12-13 at the owner's request; order not decided):
-   1. *Widgets:* the switch track color fades with the knob; keyboard reordering of tabs (e.g. Ctrl+Shift+Left/Right) and middle-click to close; browser-test steps for the Gallery, submenus and tab dragging; Ctrl+click, submenus and their hover delay not yet tried by hand.
+   1. *Widgets:* snapping: eased snapping and snap areas (the owner chose instant snapping and circular radii for now, 2026-12-18), moving a snapped item between points by keyboard, a browser-test step for the Gallery's Snapping page (sockets and wire ends log no anchors: they have no `LayoutRect`); the switch track color fades with the knob; keyboard reordering of tabs (e.g. Ctrl+Shift+Left/Right) and middle-click to close; browser-test steps for the Gallery, submenus and tab dragging; Ctrl+click, submenus and their hover delay not yet tried by hand.
    2. *Animation:* animating laid-out entities (layout overwrites positions and sizes it places; e.g. a layout transition that eases children to their new places), keyframe sequences of more than two values.
    3. *Performance:* finer re-layout (1.1); draw-call reduction only if measurements call for it (measured 2026-12-16: not needed; options in "Rendering": a shared box/image shader, overlap-aware reordering); per-rect view rects instead of scissors and damage for order-only changes (see "Rendering").
    4. *Text and input:* IME composition, emacs-style Ctrl bindings on Mac text fields (Ctrl+A/E/K), explicit bidi controls (RLE, LRI, ...) and a forced paragraph direction, a caret affinity for soft-wrap boundaries, hit areas for text runs, kinetic (fling) scrolling for touch, key repeat acceleration for scrolling.
@@ -162,10 +162,11 @@ Out of scope for now: font hinting (sharper small text is approached differently
 - Stacking contexts form a tree flattened into ranks (siblings by `order`, raised on press and on focus); a context's area blocks picking behind it; popups are outermost contexts; modals are roots. Change `order` with `set`, not `ensure`.
 - Picking and every pointer measurement work in the entity's own coordinates (inverse world transform), never upright bounding boxes (see CLAUDE.md "Pointer input").
 - Pointer: `Hovered`/`Pressed` tags, `Click` (bubbles, `handled`), drags (`Draggable`, grabbed point kept under the pointer even while parents animate), drag and drop (`DropTarget`, `BeingDragged`), `PointerHeld`, right clicks -> `ContextRequested`; with the Mac style Ctrl+click becomes a right click.
+- Snap points (`SnapPoint{accepts, radius, capacity}`, `snap.cpp`; owner's design 2026-12-18): a drag of an accepted `dropKind` puts the item's anchor (`SnapAnchor`, else its centre) exactly on the nearest point in reach (distance in the point's own coordinates); released there the item gets the exclusive pair `(SnappedTo, point)` and `updateSnapAttachments` keeps it on the point. Items are moved, never reparented (the point's clipping must not apply). Events `SnapEnter/Leave`, `Snapped`, `Unsnapped`; `SnapHovered` lights the point via state colors. Instant snapping and circular radii by the owner's choice; the sandbox's Snapping page wires node sockets with `PathVisual` curves.
 - Keyboard: `FocusManager` (Tab order in scene order, `OutOfTabOrder`, focus requests, modals keep focus inside and restore it after), keys and text bubble from the focused entity or go to the root.
 - Layout: flexbox-like (`LayoutContainer`/`LayoutItem`: fit/fixed/grow/percent, min/max, shrink, align/alignSelf, justify, `pushToEnd`, wrap) and grids (`columns`); wrapping text takes a second pass. Children with a `Transform2D` are laid out unless `Floating`. Layouts are reused per root until an input changes (`LayoutInputs` copies compared every frame, structural observers, `markLayoutDirty`). Not done: grid spans, separate row/column gaps, `align-content`.
 - Scrolling: `ScrollContainer` (wheel chaining, scrollbar track entities, smooth scrolling, scroll keys, auto-scroll while dragging, reveal on focus).
-- Frame order (`UiSystem::update`): posted work, animations, bindings, scrolling, layout + widgets until stable, world transforms, pointer, focus, text fields; then layout/widgets/bindings again when the frame's input may have run handlers (so a click shows its result in the same frame); `runAfterEvents`; accessibility. Code that runs the steps itself (`ui_bench`, the guide's step list) must do the same.
+- Frame order (`UiSystem::update`): posted work, animations, bindings, scrolling, layout + widgets until stable, world transforms, snap attachments, pointer, focus, text fields; then layout/widgets/bindings again when the frame's input may have run handlers (so a click shows its result in the same frame); snap attachments once more; `runAfterEvents`; accessibility. Code that runs the steps itself (`ui_bench`, the guide's step list) must do the same.
 
 ### ECS: widgets
 
@@ -217,7 +218,8 @@ Design and owner's decisions in `docs/design/native-windows.md`.
 
 ### Sandbox, guide and examples
 
-- The sandbox shows every feature in windows by topic (Settings, Widgets, Gallery with tabbed pages incl. Animation, layout panel, scroll list, accent picker, ECS card) and reports actions as `sandbox: ...` lines for the browser test. On-demand by default (`SANDBOX_CONTINUOUS=1` for continuous); `ENGINE_DEBUG_ATLAS=1` shows atlas page 0; F5 resets moved windows.
+- The Gallery's vertical tab bar now holds 11 pages and the window starts at y 28 so it leaves the Widgets window's Copies field free; a further page needs another layout (e.g. a scrolling tab bar or a second gallery window).
+- The sandbox shows every feature in windows by topic (Settings, Widgets, Gallery with tabbed pages incl. Animation, Paths and Snapping, layout panel, scroll list, accent picker, ECS card) and reports actions as `sandbox: ...` lines for the browser test. On-demand by default (`SANDBOX_CONTINUOUS=1` for continuous); `ENGINE_DEBUG_ATLAS=1` shows atlas page 0; F5 resets moved windows.
 - Guide pictures and recipes come from `docs/examples/guide_examples.cpp` (see CLAUDE.md); `guide_images` writes the PNGs (own zlib PNG writer) and rewrites the guide's code blocks.
 - `examples/calculator`: a one-file app (seven-segment display, num pad, keyboard) with only window, renderer and font cache.
 - Test images are generated by `tools/make_test_images.py`.

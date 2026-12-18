@@ -289,7 +289,9 @@ in the same commit (see `CLAUDE.md`).
   (an `OnSet` observer per widget type sets a `WidgetsChanged` flag, cleared after the
   first widget pass: a menu opened, a switch toggled), layout (changed roots), widgets and
   world transforms once more, so the frame never draws a stale layout or a popup a frame
-  late.
+  late. Snapped items are put onto their points after every world-transform pass and once
+  more at the very end (a node dragged in the pointer step carries its items in the same
+  frame).
   Both times layout and widgets alternate until a layout pass finds nothing changed (at
   most 4 rounds), since widgets create parts (a rebuilt tab bar) that need layout. The
   repeats after widgets compare no inputs: they lay out only roots marked dirty
@@ -419,7 +421,7 @@ in the same commit (see `CLAUDE.md`).
 
 ## Input and focus
 
-`engine/platform/src/glfw_window.cpp`, `engine/ecs/src/interaction.cpp`, `focus.cpp`,
+`engine/platform/src/glfw_window.cpp`, `engine/ecs/src/interaction.cpp`, `snap.cpp`, `focus.cpp`,
 `scroll.cpp`
 
 - **Pointer buttons.** GLFW callbacks record every button change with its position; the
@@ -430,6 +432,23 @@ in the same commit (see `CLAUDE.md`).
 - **Drag.** The grabbed point is kept in the target's local space; each frame solves
   parent × (position + R·S·grab) = pointer for the new position, so it stays under the
   pointer while parent or target move.
+- **Snapping** (`snap.cpp`). After the free position (and axis locks, limits), the item's
+  anchor A = parent × (position + R·S·anchor) is tested against every `SnapPoint` in one
+  walk down the window's scene that mirrors picking: `Hidden` subtrees and the dragged
+  subtree are skipped, clipping ancestors push their exact clip (rect, rounded corners,
+  turn) on a stack and a point counts only if its world origin lies inside all of them, and
+  points drawn below the active modal are left out. Distance is |inverse(point world) × A|,
+  so the radius lives in the point's own units (an ellipse on screen under non-uniform
+  scale). Occupancy is counted once per update from the `(SnappedTo, *)` pairs, the dragged
+  item excluded. Best = smallest distance / radius, ties by draw order (layer, stack, z,
+  scene order). The snapped position solves parent × (position + R·S·anchor) = point
+  origin; a candidate whose position breaks the locks or limits is skipped. The free
+  position is recomputed from the grab every update, so leaving a point needs no state.
+  *Attachments*: `updateSnapAttachments` collects the `(SnappedTo, point)` pairs (exclusive
+  relationship; flecs removes pairs whose point is deleted) and writes each item's position
+  by the same equation, recomputing the item's subtree transforms; up to 4 rounds while
+  something moved, so chains (an item on a socket of an item that is itself snapped)
+  settle in one frame.
 - **Focus.** Tab order is the depth-first scene order (inside the modal when one is open).
   `OutOfTabOrder` entities are in that order but never a stop: Tab steps from the focused
   entity (stop or not) to the next stop, wrapping; with no stop at all it clears focus.

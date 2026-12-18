@@ -276,6 +276,31 @@ TEST_F(RecipeTest, ImagesLoadByPathAndMissingOnesShowAPlaceholder) {
   EXPECT_TRUE(images[1].get<engine::ImageVisual>().image.isMissing());
 }
 
+TEST_F(RecipeTest, WireEndsSnapOntoSocketsAndFollowTheirNodes) {
+  build("recipe-snapping");
+  const std::vector<flecs::entity> sockets = all(root, [](flecs::entity e) { return e.has<engine::SnapPoint>(); });
+  const std::vector<flecs::entity> ends = all(root, [](flecs::entity e) {
+    return e.has<engine::Draggable>() && e.get<engine::Draggable>().dropKind == "wire";
+  });
+  const flecs::entity wire = first([](flecs::entity e) { return e.has<engine::PathVisual>(); });
+  ASSERT_EQ(sockets.size(), 2U);
+  ASSERT_EQ(ends.size(), 2U);
+  // The first end sits on the first socket from the first frame.
+  EXPECT_EQ(at(ends[0], {0, 0}), at(sockets[0], {0, 0}));
+  // Dragged to 6 px beside the second socket, the other end snaps onto it and stays.
+  drag(at(ends[1], {0, 0}), at(sockets[1], {0, 0}) + glm::vec2{-4, 4});
+  EXPECT_TRUE(ends[1].has<engine::SnappedTo>(sockets[1]));
+  EXPECT_EQ(at(ends[1], {0, 0}), at(sockets[1], {0, 0}));
+  EXPECT_EQ(ends[1].parent(), ends[0].parent());  // still the canvas's child
+  // Dragging the node carries the end, and the wire is redrawn to it.
+  const flecs::entity node = sockets[1].parent();
+  const glm::vec2 corner = at(node, {30, 30});
+  drag(corner, corner + glm::vec2{-20, -40});
+  EXPECT_EQ(at(ends[1], {0, 0}), at(sockets[1], {0, 0}));
+  const glm::vec2 last = wire.get<engine::PathVisual>().path.subpaths().front().segments.back().end();
+  EXPECT_EQ(last, ends[1].get<engine::Transform2D>().position);
+}
+
 TEST_F(RecipeTest, PathsDrawSplinesFillsChainsAndRopes) {
   build("recipe-paths");
   const std::vector<flecs::entity> paths = all(root, [](flecs::entity e) { return e.has<engine::PathVisual>(); });

@@ -424,6 +424,8 @@ engine::updateAnimationTargets(world);                    //    followed fields 
 // 8. after frames with input (keys, text, buttons, the wheel, a held button, queued
 //    actions, bindings that ran) and if handlers changed what layout reads: step 2 again (layout,
 //    widgets, layout... until stable) and updateWorldTransforms, so draw() shows it
+engine::updateSnapAttachments(world);                     // 9. snapped items onto their points
+                                                          //    (also after each step 3)
 ```
 
 and `draw` is `engine::submitDrawables(root, renderer)`. Why this order: posted work,
@@ -1045,6 +1047,8 @@ tags and emits the pointer events (see [Events](#events)).
 | `Dragging` | written by `PointerInteraction` | On a `Draggable` while its drag is active; `pointer.dragging()` returns it. |
 | `BeingDragged` | written by `PointerInteraction` | On the drag's target (what moves) while dragging; layout leaves its position alone. |
 | `DropHovered` | written by `PointerInteraction` | On the `DropTarget` under a droppable drag. |
+| `SnapHovered` | written by `PointerInteraction` | On the `SnapPoint` a drag currently snaps to. State colors show it like `DropHovered` (the `dropTarget` color). |
+| `(SnappedTo, point)` | relationship, added by `PointerInteraction` | On an item released on a `SnapPoint` (exclusive: one point per item); the item follows the point. Remove it to let the item go. |
 
 #### `Draggable`
 
@@ -1077,6 +1081,41 @@ finds one.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `accepts` | `std::string` | empty | The `Draggable::dropKind` it takes; empty: any non-empty kind. |
+
+#### `SnapPoint`
+
+**data** · `ecs/interaction.hpp`
+
+A point that dragged items snap to: the entity's origin. While a drag whose
+`Draggable::dropKind` it accepts brings the item's anchor within `radius` of it, the item
+is placed so that its anchor sits exactly on the point (the item's rotation and scale stay);
+out of reach, the grabbed point is back under the pointer. Released there, the item gets
+`(SnappedTo, point)` and from then on follows the point when it moves (its node is
+dragged, its list scrolls, layout moves it). The item is only moved, never reparented, so
+the point's clipping and transform do not apply to it: keep items that travel between
+places in a common unclipped parent (a canvas, a board, an overlay) and make them
+`Floating` inside a layout container. A snap counts as taken: `returnUnlessDropped` does not
+send the item back.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `accepts` | `std::string` | empty | The `Draggable::dropKind` it takes; empty: any non-empty kind. |
+| `radius` | `float` | `16` | Capture distance, in the point's own coordinates (it scales with the point's parents). |
+| `capacity` | `int` | `1` | Items snapped to it at once; `0`: no limit. |
+
+Which point: of the points in reach, the nearest relative to its radius, ties to the one
+drawn on top. Left out are points that are `Hidden`, clipped away by a scroll container or
+`ClipsChildren`, below the active modal, inside the dragged item, full, or whose position
+would break the drag's axis locks or `min`/`max`.
+
+The item's anchor is `SnapAnchor{local}` (a point in the item's own coordinates, e.g. the
+tip of a plug) or, without it, the centre of its `LayoutRect`, `BoxVisual` or `ImageVisual`,
+else its origin; `snapAnchorOf(item)` returns it. Starting to drag a snapped item removes
+its `SnappedTo` (`Unsnapped` on the point); deleting the point ends it too.
+`updateSnapAttachments(world)` keeps snapped items on their points; `UiSystem::update`
+runs it after layout and again at the end of the frame (items being dragged and items a
+`LayoutContainer` places are skipped). Events: `SnapEnter`, `SnapLeave`, `Snapped`,
+`Unsnapped` (see [Events](#events)).
 
 #### Picking
 
@@ -2140,10 +2179,13 @@ itself; capture only the other entities the callback changes.
 | `ContextRequested{position, handled}` | `PointerInteraction`, `FocusManager` | A right-button press (`PointerState::secondaryPresses`; with the Mac shortcut style also Ctrl+click: `UiSystem` runs the pointer through `ContextClicks` first, so the press, its release and the click never reach anything else), or Shift+F10 / the Menu key on the focused entity. Bubbles from the `Interactive` entity under the pointer, else the window there, else the root (not from behind a modal). `ContextMenu` handles it. |
 | `MenuChosen{index, path}` | `ContextMenu` | An enabled item without a submenu was chosen (click, Enter or Space). `index` within its own menu; `path` from the top menu down (`path.back() == index`). |
 | `DragStart{target, position, pointer}` | `PointerInteraction` | On a `Draggable` entity when the pointer has moved past its threshold. `position`: the target's position before the drag. |
-| `DragMove{target, position, pointer}` | `PointerInteraction` | Each frame the target moves; `position` is the new (already written) position. |
-| `DragEnd{target, position, dropTarget, pointer}` | `PointerInteraction` | Release, or the target was deleted / `Draggable` removed mid-drag. `dropTarget`: the `DropTarget` that got the `Drop`, if any; `pointer`: where the pointer was at the end (window pixels, possibly outside the window). |
+| `DragMove{target, position, pointer, snapPoint}` | `PointerInteraction` | Each frame the target moves; `position` is the new (already written) position; `snapPoint`: the `SnapPoint` it sits on, if any. |
+| `DragEnd{target, position, dropTarget, pointer, snapPoint}` | `PointerInteraction` | Release, or the target was deleted / `Draggable` removed mid-drag. `dropTarget`: the `DropTarget` that got the `Drop`, if any; `pointer`: where the pointer was at the end (window pixels, possibly outside the window); `snapPoint`: the `SnapPoint` it was snapped to, if any. |
 | `DragEnter{dragged, handle}`, `DragLeave{dragged, handle}` | `PointerInteraction` | On a `DropTarget` when a droppable drag moves onto / off it. `dragged` is what moves, `handle` the `Draggable`. |
 | `Drop{dragged, handle, position, local}` | `PointerInteraction` | On the `DropTarget` under the pointer at release (before `DragEnd`). `local`: in the target's space (top-left origin if laid out). |
+| `SnapEnter{dragged, handle}`, `SnapLeave{dragged, handle}` | `PointerInteraction` | On a `SnapPoint` when a drag starts / stops snapping to it. |
+| `Snapped{dragged, handle}` | `PointerInteraction` | On the `SnapPoint` an item was released on (before `Drop` and `DragEnd`); the item now has `(SnappedTo, point)`. |
+| `Unsnapped{dragged, handle}` | `PointerInteraction` | On a `SnapPoint` when a drag takes its snapped item away. |
 | `FocusGained`, `FocusLost` | `FocusManager` | Focus moves. |
 | `CloseRequested{reason}` | `FocusManager`, `PointerInteraction` | On a `Modal` whose flags allow it: Escape (`CloseReason::Escape`) or a press outside it (`CloseReason::OutsideClick`). Observe it to close the modal. |
 | `KeyInput{event, handled}` | `FocusManager` | A key event (not Tab) for the focused entity, bubbling up; with nothing focused it goes to the root. `event.key`, `.action`, `.modifiers`. |
@@ -2472,6 +2514,63 @@ layer().set<engine::PathVisual>({.path = rope})
 ```
 
 <img src="images/recipe-paths.png" width="384" alt="A tapered B-spline, a filled closed spline, a chain and a rope">
+<!-- /guide-example -->
+
+### Snapping: wires between sockets
+
+Snap points (see [`SnapPoint`](#snappoint)) pull dragged items onto them: here the ends of a
+wire snap onto the sockets of two nodes, and a node dragged away carries the ends snapped
+to it. The wire is a `PathVisual` redrawn whenever one of its ends moves.
+
+<!-- guide-example: recipe-snapping -->
+```cpp
+const flecs::entity panel = engine::makeWindow(root, {.title = "Wire the sockets"});
+// A canvas that clips what it holds: nodes and wire ends are all its children.
+const flecs::entity canvas = world.entity().child_of(panel)
+    .set<engine::LayoutItem>({engine::SizeRule::fixed(260), engine::SizeRule::fixed(110)})
+    .set<engine::BoxVisual>({.color = {0.1F, 0.11F, 0.14F, 1}})
+    .set<engine::ClipsChildren>({});
+// A node: a draggable box with a socket, a SnapPoint that takes "wire" ends.
+const auto node = [&](glm::vec2 at, float socketX) {
+  const flecs::entity box = world.entity().child_of(canvas).add<engine::Floating>()
+      .set<engine::Transform2D>({.position = at})
+      .set<engine::BoxVisual>({.size = {60, 36}, .color = {0.25F, 0.27F, 0.35F, 1}, .pivot = {0, 0},
+                               .cornerRadii = glm::vec4{6}})
+      .set<engine::Draggable>({});
+  return world.entity().child_of(box)
+      .set<engine::Transform2D>({.position = {socketX, 18}})
+      .set<engine::BoxVisual>({.size = {10, 10}, .color = {0.7F, 0.72F, 0.8F, 1}, .cornerRadii = glm::vec4{5}})
+      .set<engine::SnapPoint>({.accepts = "wire", .radius = 14});
+};
+const flecs::entity out = node({12, 16}, 60);
+node({180, 58}, 0);
+// The wire's ends: dots that snap onto sockets by their centre. They stay children of
+// the canvas (never of a node), so no node's clipping cuts them.
+const flecs::entity wireEnd = world.entity();  // a tag for the observer below
+const auto end = [&](glm::vec2 at) {
+  return world.entity().child_of(canvas).add<engine::Floating>().add(wireEnd)
+      .set<engine::Transform2D>({.position = at})
+      .set<engine::BoxVisual>({.size = {8, 8}, .color = {0.36F, 0.42F, 0.95F, 1}, .cornerRadii = glm::vec4{4}})
+      .set<engine::Draggable>({.dropKind = "wire"});
+};
+const flecs::entity a = end({0, 0}).add<engine::SnappedTo>(out);  // starts on a socket
+const flecs::entity b = end({140, 92});                          // drag it onto the other
+// The curve between the ends, redrawn whenever an end moves: dragged, or carried along
+// by the node it is snapped to.
+const flecs::entity wire = world.entity().child_of(canvas).add<engine::Floating>();
+const auto redraw = [wire, a, b] {
+  const glm::vec2 p0 = a.get<engine::Transform2D>().position;
+  const glm::vec2 p1 = b.get<engine::Transform2D>().position;
+  engine::Path path;
+  path.moveTo(p0).cubicTo(p0 + glm::vec2{40, 0}, p1 - glm::vec2{40, 0}, p1);
+  wire.set<engine::PathVisual>({.path = path, .stroke = engine::Stroke{.width = 2.5F, .color = {0.36F, 0.42F, 0.95F, 1}}});
+};
+world.observer<const engine::Transform2D>().with(wireEnd).event(flecs::OnSet)
+    .each([redraw](const engine::Transform2D&) { redraw(); });
+redraw();
+```
+
+<img src="images/recipe-snapping.png" width="344" alt="A wire whose ends snap onto the sockets of two nodes">
 <!-- /guide-example -->
 
 ### A window with a live label

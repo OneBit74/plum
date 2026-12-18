@@ -271,6 +271,7 @@ int main(int argc, char** argv) {
       updateWidgets(world, renderer);
       lap(kWidgets);
       updateWorldTransforms(root);
+      updateSnapAttachments(world);
       lap(kTransforms);
       interaction.update(root, pointer);
       lap(kPointer);

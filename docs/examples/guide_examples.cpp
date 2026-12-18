@@ -495,6 +495,57 @@ flecs::entity recipePaths(flecs::entity root) {
   return panel;
 }
 
+flecs::entity recipeSnapping(flecs::entity root) {
+  flecs::world world = root.world();
+  // guide:begin recipe-snapping
+  const flecs::entity panel = engine::makeWindow(root, {.title = "Wire the sockets"});
+  // A canvas that clips what it holds: nodes and wire ends are all its children.
+  const flecs::entity canvas = world.entity().child_of(panel)
+      .set<engine::LayoutItem>({engine::SizeRule::fixed(260), engine::SizeRule::fixed(110)})
+      .set<engine::BoxVisual>({.color = {0.1F, 0.11F, 0.14F, 1}})
+      .set<engine::ClipsChildren>({});
+  // A node: a draggable box with a socket, a SnapPoint that takes "wire" ends.
+  const auto node = [&](glm::vec2 at, float socketX) {
+    const flecs::entity box = world.entity().child_of(canvas).add<engine::Floating>()
+        .set<engine::Transform2D>({.position = at})
+        .set<engine::BoxVisual>({.size = {60, 36}, .color = {0.25F, 0.27F, 0.35F, 1}, .pivot = {0, 0},
+                                 .cornerRadii = glm::vec4{6}})
+        .set<engine::Draggable>({});
+    return world.entity().child_of(box)
+        .set<engine::Transform2D>({.position = {socketX, 18}})
+        .set<engine::BoxVisual>({.size = {10, 10}, .color = {0.7F, 0.72F, 0.8F, 1}, .cornerRadii = glm::vec4{5}})
+        .set<engine::SnapPoint>({.accepts = "wire", .radius = 14});
+  };
+  const flecs::entity out = node({12, 16}, 60);
+  node({180, 58}, 0);
+  // The wire's ends: dots that snap onto sockets by their centre. They stay children of
+  // the canvas (never of a node), so no node's clipping cuts them.
+  const flecs::entity wireEnd = world.entity();  // a tag for the observer below
+  const auto end = [&](glm::vec2 at) {
+    return world.entity().child_of(canvas).add<engine::Floating>().add(wireEnd)
+        .set<engine::Transform2D>({.position = at})
+        .set<engine::BoxVisual>({.size = {8, 8}, .color = {0.36F, 0.42F, 0.95F, 1}, .cornerRadii = glm::vec4{4}})
+        .set<engine::Draggable>({.dropKind = "wire"});
+  };
+  const flecs::entity a = end({0, 0}).add<engine::SnappedTo>(out);  // starts on a socket
+  const flecs::entity b = end({140, 92});                          // drag it onto the other
+  // The curve between the ends, redrawn whenever an end moves: dragged, or carried along
+  // by the node it is snapped to.
+  const flecs::entity wire = world.entity().child_of(canvas).add<engine::Floating>();
+  const auto redraw = [wire, a, b] {
+    const glm::vec2 p0 = a.get<engine::Transform2D>().position;
+    const glm::vec2 p1 = b.get<engine::Transform2D>().position;
+    engine::Path path;
+    path.moveTo(p0).cubicTo(p0 + glm::vec2{40, 0}, p1 - glm::vec2{40, 0}, p1);
+    wire.set<engine::PathVisual>({.path = path, .stroke = engine::Stroke{.width = 2.5F, .color = {0.36F, 0.42F, 0.95F, 1}}});
+  };
+  world.observer<const engine::Transform2D>().with(wireEnd).event(flecs::OnSet)
+      .each([redraw](const engine::Transform2D&) { redraw(); });
+  redraw();
+  // guide:end
+  return panel;
+}
+
 flecs::entity recipeLiveLabel(flecs::entity root) {
   // guide:begin recipe-live-label
   const flecs::entity window =
@@ -747,6 +798,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-fonts", .title = "The default font and a font by path", .build = recipeFonts},
       {.name = "recipe-images", .title = "An image by path and the missing-image placeholder", .build = recipeImages},
       {.name = "recipe-paths", .title = "A tapered B-spline, a filled closed spline, a chain and a rope", .build = recipePaths},
+      {.name = "recipe-snapping", .title = "A wire whose ends snap onto the sockets of two nodes", .build = recipeSnapping},
       {.name = "recipe-live-label", .title = "A window with a live label and a close button", .build = recipeLiveLabel},
       {.name = "recipe-animation", .title = "A window with a spinning square and a progress bar", .build = recipeAnimation},
       {.name = "recipe-modal", .title = "A modal dialog over a status label", .build = recipeModal},

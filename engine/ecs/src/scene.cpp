@@ -397,7 +397,7 @@ glm::vec4 boxColor(flecs::entity entity, const BoxVisual& box) {
   if (state.has<BeingDragged>()) {
     return colors->dragging;
   }
-  if (state.has<DropHovered>()) {
+  if (state.has<DropHovered>() || state.has<SnapHovered>()) {
     return colors->dropTarget;
   }
   if (state.has<Pressed>()) {

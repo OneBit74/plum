@@ -126,13 +126,76 @@ struct DragMove {
   flecs::entity target;
   glm::vec2 position{0.0F};  // the new position (already written)
   glm::vec2 pointer{0.0F};
+  flecs::entity snapPoint{};  // the SnapPoint the target sits on, if any
 };
 struct DragEnd {
   flecs::entity target;
   glm::vec2 position{0.0F};  // final position
   flecs::entity dropTarget{};  // the DropTarget that received a Drop, if any
   glm::vec2 pointer{0.0F};     // where the pointer was released (window pixels; may be outside the window)
+  flecs::entity snapPoint{};   // the SnapPoint the target was snapped to, if any
 };
+
+/// A point that dragged items snap to: while a drag of an accepted kind (see
+/// Draggable::dropKind) brings the item's anchor (SnapAnchor, else its centre) within
+/// `radius` of the entity's origin, the item is placed so that its anchor sits exactly on
+/// it. The item is only moved, never reparented, so the point's clipping does not apply to
+/// it. Released there, the item gets (SnappedTo, point) and follows the point from then on.
+/// The distance is measured in the point's own coordinates (its world transform inverted),
+/// so `radius` scales with the point's parents. Points that are Hidden, clipped away by a
+/// scroll container or ClipsChildren, below the active modal, inside the dragged item, or
+/// full (`capacity`) do not capture. Of several in reach, the nearest (relative to its
+/// radius) wins; ties go to the one drawn on top.
+struct SnapPoint {
+  std::string accepts{};  // the Draggable::dropKind it takes; empty = any non-empty kind
+  float radius{16.0F};    // capture distance, in the point's own units
+  int capacity{1};        // items snapped to it at once; 0 = no limit
+};
+/// The point of an item (in its own coordinates) that goes onto a SnapPoint. Without it:
+/// the centre of the item's LayoutRect, else of its BoxVisual, else of its ImageVisual,
+/// else its origin (see snapAnchorOf()).
+struct SnapAnchor {
+  glm::vec2 local{0.0F};
+};
+/// Tag maintained by PointerInteraction on the SnapPoint a drag currently snaps to (state
+/// colors show it like DropHovered).
+struct SnapHovered {};
+/// Relationship (SnappedTo, point) on an item released on a SnapPoint (exclusive: one point
+/// per item). While it lasts, updateSnapAttachments() keeps the item's anchor on the point
+/// as the point moves (scrolling, layout, a dragged parent). Remove it to let the item go;
+/// starting to drag the item removes it, and deleting the point ends it.
+struct SnappedTo {};
+
+/// Events emitted on a SnapPoint. `dragged` is the item (the drag's target), `handle` the
+/// Draggable entity. SnapEnter/SnapLeave: a drag starts / stops snapping to the point.
+/// Snapped: the item was released on the point (before Drop and DragEnd). Unsnapped: a drag
+/// took a snapped item away from the point.
+struct SnapEnter {
+  flecs::entity dragged;
+  flecs::entity handle;
+};
+struct SnapLeave {
+  flecs::entity dragged;
+  flecs::entity handle;
+};
+struct Snapped {
+  flecs::entity dragged;
+  flecs::entity handle;
+};
+struct Unsnapped {
+  flecs::entity dragged;
+  flecs::entity handle;
+};
+
+/// The point of `item` (in its own coordinates) that snaps onto a SnapPoint: SnapAnchor,
+/// else the centre of its LayoutRect, BoxVisual or ImageVisual, else its origin.
+[[nodiscard]] glm::vec2 snapAnchorOf(flecs::entity item);
+
+/// Puts every item with (SnappedTo, point) where its anchor is on its point, keeping its
+/// rotation and scale, and updates the moved items' WorldTransform2D. Skips items being
+/// dragged and items laid out by a LayoutContainer (make snapped items Floating). Call after
+/// updateWorldTransforms(); UiSystem::update does, after layout and again after the events.
+void updateSnapAttachments(flecs::world& world);
 
 /// Tag: while this entity is held (pressed and not released), PointerInteraction emits
 /// PointerHeld on it every frame, from the press on, so it can follow the pointer
@@ -215,8 +278,9 @@ class PointerInteraction {
   void press(flecs::entity root, glm::vec2 at);
   void release(flecs::entity root, glm::vec2 at);
   void updateDrag(glm::vec2 pointer);
-  void endDrag(flecs::entity dropTarget = {});
+  void endDrag(flecs::entity dropTarget = {}, flecs::entity snapPoint = {});
   void setDropHover(flecs::entity target);
+  void setSnapHover(flecs::entity point);
 
   // Drag candidate from the press until release; active once past the threshold.
   flecs::entity dragHandle_;
@@ -229,6 +293,7 @@ class PointerInteraction {
   // drags stay exact while the parent or the target itself moves, rotates or scales.
   glm::vec2 dragGrabLocal_{0.0F};
   flecs::entity dropHover_;
+  flecs::entity snapHover_;  // the SnapPoint the drag snaps to
   flecs::entity root_;
   flecs::entity tracking_;  // a held TracksPointer entity
   void emitHeld(glm::vec2 at, bool released);
