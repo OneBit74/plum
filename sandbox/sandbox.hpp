@@ -19,6 +19,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/persistence.hpp"
 #include "engine/ecs/text_field.hpp"
+#include "engine/platform/window.hpp"
 #include "engine/render/renderer.hpp"
 #include "engine/settings/settings_store.hpp"
 
@@ -85,6 +86,12 @@ void buildAtlasDebug(flecs::entity root);
 // by the frame loop.
 extern flecs::entity statsLine;
 extern flecs::entity cpuLine;
+// The window system (main.cpp): the Inspector lists its monitors.
+extern IWindowSystem* windowSystem;
+// The main window (main.cpp), and the Settings window's Full screen switch, which the frame
+// loop keeps showing the window's state (the green title-bar button changes it too).
+extern IWindow* mainWindow;
+extern flecs::entity fullscreenSwitch;
 
 // One window each: layout_panel.cpp, scroll_list.cpp, accent_picker.cpp, settings.cpp,
 // widgets_window.cpp, gallery.cpp.

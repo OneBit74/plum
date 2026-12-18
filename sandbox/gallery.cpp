@@ -156,32 +156,55 @@ void shapesPage(flecs::entity tabs) {
       .set<Themed>({.text = ThemeColor::TextDim});
 }
 
+// Two tab bars of one group: tabs dragged from one into the other stay there, also after
+// a restart (Persist on both bars brings a moved tab back to the bar it was moved to).
+void pairedBars(flecs::entity parent) {
+  const flecs::entity row = child(parent).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8});
+  const auto bar = [row](const char* key, std::vector<std::string> labels) {
+    const flecs::entity tabs = child(row)
+                                   .set<Tabs>({.labels = labels, .size = 12.0F, .detachable = true, .group = "pair"})
+                                   .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+                                   .set<Persist>({key});
+    for (const std::string& label : labels) {
+      makeLabel(tabs, label + " page", 12.0F, ThemeColor::TextDim);
+    }
+    // Moves between the two bars are agreed to; tearing off is not offered here.
+    tabs.observe<TabMoveRequested>([](TabMoveRequested& request) {
+      report("pair moved %s", request.tabs.get<Tabs>().labels[static_cast<std::size_t>(request.index)].c_str());
+      moveTab(request.tabs, request.index, request.to, request.at);
+    });
+  };
+  bar("gallery/pair/left", {"Red", "Green"});
+  bar("gallery/pair/right", {"Blue", "Gold"});
+}
+
 // Windows inside a window: each is a nested stacking context. A press raises it among the
 // others (and the Gallery among the outer windows); they move with the Gallery and are
-// clipped by the workspace.
+// clipped by the workspace. Below them, two tab bars of one group.
 void windowsPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
-  hint(p, "Drag the small windows; a press brings one to the front.");
+  hint(p, "Drag the small windows; a press brings one to the front. Drag tabs between the bars below.");
   const flecs::entity workspace = child(p)
-                                      .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(150)})
+                                      .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(96)})
                                       .set<BoxVisual>({})
                                       .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control})
                                       .set<ClipsChildren>({})
                                       .set<Anchor>({"GalleryWorkspace"});
-  const std::pair<const char*, glm::vec2> windows[] = {{"One", {8, 8}}, {"Two", {56, 36}}, {"Three", {104, 64}}};
+  const std::pair<const char*, glm::vec2> windows[] = {{"One", {8, 4}}, {"Two", {56, 16}}, {"Three", {104, 28}}};
   for (const auto& [name, at] : windows) {
     const flecs::entity w = makeWindow(workspace, {.position = at, .width = SizeRule::fixed(110), .gap = 4,
                                                    .title = name, .border = true})
                                 .add<Floating>()  // placed by hand, not by the workspace
                                 .set<Anchor>({std::string{"Nested"} + name});
     w.ensure<Draggable>().min = {-60, 0};  // the title stays reachable
-    w.ensure<Draggable>().max = {220, 120};
+    w.ensure<Draggable>().max = {220, 60};
     makeButton(w, "Hello", {.textSize = 13.0F, .padding = {8, 3, 8, 3}})
         .observe<Click>([name](Click&) { report("nested %s hello", name); });
     const auto front = [name](flecs::entity) { report("nested %s in front", name); };
     w.observe<Click>([front](flecs::entity self, Click&) { front(self); });
     w.observe<DragStart>([front](flecs::entity self, DragStart&) { front(self); });
   }
+  pairedBars(p);
 }
 
 // Layout features: a box resized by its grip holds a toolbar whose last button is pushed

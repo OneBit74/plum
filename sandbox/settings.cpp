@@ -4,6 +4,7 @@
 #include "sandbox.hpp"
 
 #include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -140,11 +141,28 @@ void openInspector(flecs::world world, const Settings& settings) {
     // Its own button deletes its window: after the click has been delivered.
     afterEvents(inspector.world(), [inspector] { inspector.destruct(); });
   };
+  // The displays the window system reports (IWindowSystem::monitors): saved windows are
+  // kept inside their work areas when they open again.
+  for (const Monitor& monitor : windowSystem != nullptr ? windowSystem->monitors() : std::vector<Monitor>{}) {
+    char line[160];
+    std::snprintf(line, sizeof line, "%s%s: %.0f×%.0f at %.0f, %.0f, scale %.1f", monitor.primary ? "★ " : "",
+                  monitor.name.c_str(), static_cast<double>(monitor.size.x), static_cast<double>(monitor.size.y),
+                  static_cast<double>(monitor.position.x), static_cast<double>(monitor.position.y),
+                  static_cast<double>(monitor.contentScale));
+    makeLabel(inspector, line, 12.0F, ThemeColor::TextDim);
+  }
   const flecs::entity buttons = child(inspector).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 6});
   // Asks in an application-modal OS window: neither this window nor the main one takes
   // input until it is answered.
   makeButton(buttons, "Reset\u2026").observe<Click>([world, settings](Click&) {
     afterEvents(world, [=] { openNativeResetDialog(world, settings); });
+  });
+  // NativeWindow::maximized: the window follows, and it opens maximized again next time.
+  makeButton(buttons, "Maximize").observe<Click>([inspector](Click&) {
+    const bool maximized = !inspector.get<NativeWindow>().maximized;
+    inspector.ensure<NativeWindow>().maximized = maximized;
+    inspector.modified<NativeWindow>();
+    report("inspector %s", maximized ? "maximized" : "restored");
   });
   makeButton(buttons, "Close").set<Anchor>({"InspectorClose"}).observe<Click>([close](Click&) { close("button"); });
   inspector.observe<CloseRequested>([close](CloseRequested&) { close("window button"); });
@@ -177,6 +195,18 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
             [on = t.on](flecs::entity e) { pauseAnimations(e, !on); });
         report("demo motion %s", t.on ? "on" : "off");
       });
+  // The main window in full screen (macOS: a Space of its own); kept between runs with
+  // the window's place (setSettings' main window key).
+  fullscreenSwitch = child(window)
+                         .set<ToggleSwitch>({.label = "Full screen"})
+                         .set<Anchor>({"FullscreenToggle"})
+                         .set<Tooltip>({.text = "The main window in full screen; it opens so again next time"});
+  fullscreenSwitch.observe<Toggled>([](Toggled& t) {
+    if (mainWindow != nullptr) {
+      mainWindow->setFullscreen(t.on);
+    }
+    report("full screen %s", t.on ? "on" : "off");
+  });
   cpuLine = makeLabel(window, "CPU", 13.0F, ThemeColor::TextDim);
   cpuLine.ensure<TextVisual>().features = "tnum";
   const flecs::entity detail =

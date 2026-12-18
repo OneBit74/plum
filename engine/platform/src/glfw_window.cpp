@@ -32,7 +32,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void engine_paste_codepoint(void* window, unsign
 
 EM_JS(void, engine_install_paste_listener, (void* window), {
   document.addEventListener('paste', (event) => {
-    const text = (event.clipboardData && event.clipboardData.getData('text/plain')) || '';
+    const text = (event.clipboardData && event.clipboardData.getData('text/plain')) || String();
     // "\r\n" and "\r" become "\n" (written without backslashes: EM_JS bodies are C++ tokens).
     const lf = String.fromCharCode(10);
     const cr = String.fromCharCode(13);
@@ -105,6 +105,7 @@ class GlfwWindowSystem final : public IWindowSystem {
   [[nodiscard]] bool anyVisible() const override;
   [[nodiscard]] bool anyFocused() const override;
   [[nodiscard]] glm::vec2 cursorScreenPosition() const override;
+  [[nodiscard]] std::vector<Monitor> monitors() const override;
   void setModalLoopFrame(std::function<void()> frame) override {
     detail::glfwRemoveTrackingTimer(trackingTimer_);
     trackingTimer_ = nullptr;
@@ -142,12 +143,13 @@ class GlfwWindow final : public IWindow, public IClipboard {
     glfwWindowHint(GLFW_RESIZABLE, config.resizable ? GLFW_TRUE : GLFW_FALSE);
     glfwWindowHint(GLFW_DECORATED, config.decorated ? GLFW_TRUE : GLFW_FALSE);
     glfwWindowHint(GLFW_FLOATING, config.floating ? GLFW_TRUE : GLFW_FALSE);
+    glfwWindowHint(GLFW_MAXIMIZED, config.maximized ? GLFW_TRUE : GLFW_FALSE);
     window_ = glfwCreateWindow(config.width, config.height, config.title.c_str(), nullptr, nullptr);
     if (window_ == nullptr) {
       throw std::runtime_error("glfwCreateWindow failed");
     }
     if (config.position) {
-      glfwSetWindowPos(window_, static_cast<int>(config.position->x), static_cast<int>(config.position->y));
+      place(*config.position, config.keepOnScreen ? system.monitors() : std::vector<Monitor>{});
     }
     if (config.owner != nullptr) {
       detail::glfwSetOwner(window_, config.owner->nativeHandle());
@@ -156,6 +158,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
       glfwShowWindow(window_);
     }
     system_->add(this);
+    if (config.fullscreen) {
+      setFullscreen(true);  // macOS: needs the window shown
+    }
     // Input arrives through callbacks during glfwPollEvents(); keep it until the next poll.
     glfwSetWindowUserPointer(window_, this);
     glfwSetKeyCallback(window_, [](GLFWwindow* window, int key, int, int action, int mods) {
@@ -385,6 +390,51 @@ class GlfwWindow final : public IWindow, public IClipboard {
   void setTitle(std::string_view title) override { glfwSetWindowTitle(window_, std::string{title}.c_str()); }
   void setVisible(bool visible) override { visible ? glfwShowWindow(window_) : glfwHideWindow(window_); }
   void focus() override { glfwFocusWindow(window_); }
+  [[nodiscard]] bool isMaximized() const override {
+    // macOS reports a window in full screen as zoomed: that is not being maximized.
+    const bool zoomed = glfwGetWindowAttrib(window_, GLFW_MAXIMIZED) == GLFW_TRUE && !actuallyFullscreen();
+    return pending(maximize_, zoomed);
+  }
+  void setMaximized(bool maximized) override {
+    if (maximized == isMaximized()) {
+      return;
+    }
+    request(maximize_, maximized);
+    maximized ? glfwMaximizeWindow(window_) : glfwRestoreWindow(window_);
+  }
+  [[nodiscard]] bool isFullscreen() const override { return pending(fullscreen_, actuallyFullscreen()); }
+  void setFullscreen(bool fullscreen) override {
+    if (fullscreen == isFullscreen()) {
+      return;
+    }
+    request(fullscreen_, fullscreen);
+    if (detail::glfwHasNativeFullscreen()) {
+      detail::glfwToggleNativeFullscreen(window_);
+      return;
+    }
+#if !defined(__EMSCRIPTEN__)
+    if (fullscreen) {
+      // The whole monitor showing most of the window; back to this place and size after.
+      int x = 0;
+      int y = 0;
+      int width = 0;
+      int height = 0;
+      glfwGetWindowPos(window_, &x, &y);
+      glfwGetWindowSize(window_, &width, &height);
+      windowed_ = {.position = {static_cast<float>(x), static_cast<float>(y)},
+                   .size = {static_cast<float>(width), static_cast<float>(height)}};
+      GLFWmonitor* monitor = monitorShowing(windowed_);
+      const GLFWvidmode* mode = monitor != nullptr ? glfwGetVideoMode(monitor) : nullptr;
+      if (mode != nullptr) {
+        glfwSetWindowMonitor(window_, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
+      }
+    } else {
+      glfwSetWindowMonitor(window_, nullptr, static_cast<int>(windowed_.position.x),
+                           static_cast<int>(windowed_.position.y), std::max(1, static_cast<int>(windowed_.size.x)),
+                           std::max(1, static_cast<int>(windowed_.size.y)), 0);
+    }
+#endif
+  }
   bool takeCloseRequest() override {
     if (glfwWindowShouldClose(window_) == 0) {
       return false;
@@ -411,6 +461,90 @@ class GlfwWindow final : public IWindow, public IClipboard {
 #endif
 
  private:
+  // A state change the system may animate (macOS full screen, zoom): until it shows, or for
+  // at most kPendingSeconds, the window reports the requested state.
+  struct Pending {
+    bool wanted{false};
+    double since{-1.0};  // glfwGetTime() of the request; < 0: none pending
+  };
+  static constexpr double kPendingSeconds = 2.0;
+  static void request(Pending& pending, bool wanted) {
+    pending.wanted = wanted;
+    pending.since = glfwGetTime();
+  }
+  static bool pending(Pending& pending, bool actual) {
+    if (pending.since < 0.0) {
+      return actual;
+    }
+    if (actual == pending.wanted || glfwGetTime() - pending.since > kPendingSeconds) {
+      pending.since = -1.0;
+      return actual;
+    }
+    return pending.wanted;
+  }
+  [[nodiscard]] bool actuallyFullscreen() const {
+    if (detail::glfwHasNativeFullscreen()) {
+      return detail::glfwInNativeFullscreen(window_);
+    }
+#if defined(__EMSCRIPTEN__)
+    return false;
+#else
+    return glfwGetWindowMonitor(window_) != nullptr;
+#endif
+  }
+#if !defined(__EMSCRIPTEN__)
+  // The monitor whose area overlaps `rect` most (else the primary).
+  static GLFWmonitor* monitorShowing(const ScreenRect& rect) {
+    int count = 0;
+    GLFWmonitor** monitors = glfwGetMonitors(&count);
+    GLFWmonitor* best = glfwGetPrimaryMonitor();
+    float bestArea = 0.0F;
+    for (int i = 0; i < count; ++i) {
+      int x = 0;
+      int y = 0;
+      glfwGetMonitorPos(monitors[i], &x, &y);
+      const GLFWvidmode* mode = glfwGetVideoMode(monitors[i]);
+      if (mode == nullptr) {
+        continue;
+      }
+      const glm::vec2 low = glm::max(rect.position, glm::vec2{static_cast<float>(x), static_cast<float>(y)});
+      const glm::vec2 high = glm::min(rect.position + rect.size,
+                                      glm::vec2{static_cast<float>(x + mode->width), static_cast<float>(y + mode->height)});
+      const glm::vec2 overlap = glm::max(high - low, glm::vec2{0.0F});
+      if (overlap.x * overlap.y > bestArea) {
+        bestArea = overlap.x * overlap.y;
+        best = monitors[i];
+      }
+    }
+    return best;
+  }
+#endif
+
+  // Puts the content's top-left at `position`, moved and shrunk so the window with its
+  // frame stays inside a monitor's work area (none given: as it is).
+  void place(glm::vec2 position, const std::vector<Monitor>& monitors) {
+    int width = 0;
+    int height = 0;
+    glfwGetWindowSize(window_, &width, &height);
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    if (!monitors.empty()) {
+      glfwGetWindowFrameSize(window_, &left, &top, &right, &bottom);
+    }
+    const glm::vec2 before{static_cast<float>(left), static_cast<float>(top)};
+    const glm::vec2 frame = before + glm::vec2{static_cast<float>(right), static_cast<float>(bottom)};
+    const glm::vec2 content{static_cast<float>(width), static_cast<float>(height)};
+    const ScreenRect kept = keepOnScreen({.position = position - before, .size = content + frame}, monitors);
+    const glm::vec2 size = kept.size - frame;
+    if (size != content && size.x >= 1.0F && size.y >= 1.0F) {
+      glfwSetWindowSize(window_, static_cast<int>(size.x), static_cast<int>(size.y));
+    }
+    const glm::vec2 at = kept.position + before;
+    glfwSetWindowPos(window_, static_cast<int>(std::lround(at.x)), static_cast<int>(std::lround(at.y)));
+  }
+
   // Window coordinates per framebuffer pixel differ by platform (macOS and browsers:
   // logical; X11/Windows: physical), so go through physical pixels: (framebuffer / window
   // size) / content scale.
@@ -436,6 +570,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
 
   GlfwWindowSystem* system_;
   GLFWwindow* window_{nullptr};
+  mutable Pending maximize_;
+  mutable Pending fullscreen_;
+  ScreenRect windowed_;  // place and size before monitor full screen (not macOS)
 #if defined(__EMSCRIPTEN__)
   // The canvas fills the browser window. In HiDPI mode GLFW sets the canvas's CSS size
   // itself, so follow the window's inner size (CSS pixels = logical pixels) instead.
@@ -501,6 +638,43 @@ bool GlfwWindowSystem::anyVisible() const {
 bool GlfwWindowSystem::anyFocused() const {
   return std::ranges::any_of(windows_, [](const GlfwWindow* w) { return w->isFocused(); });
 }
+std::vector<Monitor> GlfwWindowSystem::monitors() const {
+  std::vector<Monitor> found;
+#if !defined(__EMSCRIPTEN__)
+  int count = 0;
+  GLFWmonitor** monitors = glfwGetMonitors(&count);
+  const GLFWmonitor* primary = glfwGetPrimaryMonitor();
+  for (int i = 0; i < count; ++i) {
+    GLFWmonitor* m = monitors[i];
+    Monitor monitor;
+    const char* name = glfwGetMonitorName(m);
+    monitor.name = name != nullptr ? name : "";
+    int x = 0;
+    int y = 0;
+    glfwGetMonitorPos(m, &x, &y);
+    monitor.position = {static_cast<float>(x), static_cast<float>(y)};
+    if (const GLFWvidmode* mode = glfwGetVideoMode(m); mode != nullptr) {
+      // In screen coordinates like the rest (macOS reports modes in points).
+      monitor.size = {static_cast<float>(mode->width), static_cast<float>(mode->height)};
+    }
+    float scaleX = 1.0F;
+    float scaleY = 1.0F;
+    glfwGetMonitorContentScale(m, &scaleX, &scaleY);
+    monitor.contentScale = scaleX;
+    int workX = 0;
+    int workY = 0;
+    int workWidth = 0;
+    int workHeight = 0;
+    glfwGetMonitorWorkarea(m, &workX, &workY, &workWidth, &workHeight);
+    monitor.workPosition = {static_cast<float>(workX), static_cast<float>(workY)};
+    monitor.workSize = {static_cast<float>(workWidth), static_cast<float>(workHeight)};
+    monitor.primary = m == primary;
+    found.push_back(std::move(monitor));
+  }
+#endif
+  return found;
+}
+
 glm::vec2 GlfwWindowSystem::cursorScreenPosition() const {
   return windows_.empty() ? glm::vec2{0.0F} : windows_.front()->cursorInScreen();
 }

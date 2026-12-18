@@ -6,7 +6,8 @@ persistence.md and then start working on the steps"); all three steps implemente
 Differences from this proposal: `SettingsStore` is a concrete class over an
 `ISettingsBackend` (file, localStorage, none) instead of an interface; it has `forget()`
 (clear, write, stop saving for the run), since the UI would otherwise save its values again
-in the next frame; resize grips are excluded from position saving; only reorderable or
+in the next frame; saving is opt in (`SettingsConfig::saveBetweenRuns`, owner); only keys
+used in a run are written (owner: stale keys must not pile up); resize grips are excluded from position saving; only reorderable or
 detachable tabs save their order. The open questions at the end are for the owner.
 
 ## The question
@@ -149,11 +150,13 @@ run); `SettingsStore::clear()` or `remove(prefix...)` forgets them.
 
 ## Open questions (for the owner)
 
-1. Keeping native windows on screen when a monitor is gone (the roadmap's "keeping native
-   windows on screen", needs a monitor query in `IWindowSystem`): until then a restored
-   window can open off screen on a changed setup.
-2. Maximized/fullscreen state of windows (`IWindow` cannot report or set it yet).
-3. Tabs moved between two application-made bars of one group: saved per bar, a label that
-   moved to the other bar is not moved back on restore (only torn-off windows are).
-4. Should text fields offer an opt-in draft keeping (unsent messages), or is that always
-   application state?
+1. Keeping native windows on screen when a monitor is gone: answered (owner, 2026-12-18):
+   `IWindowSystem::monitors()`, and windows made at a position are kept inside a work
+   area.
+2. Maximized/fullscreen state of windows: answered (owner, 2026-12-18): saved and restored
+   (`IWindow::setMaximized`/`setFullscreen`, `NativeWindow::maximized`/`fullscreen`).
+3. Tabs moved between two application-made bars of one group: answered (owner,
+   2026-12-18): a bar takes back the labels of its saved order from the other bars of its
+   group.
+4. Text field drafts: answered (owner, 2026-12-18): offered, through `Persist` on the
+   field (never for password fields).

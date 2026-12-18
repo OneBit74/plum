@@ -12,6 +12,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/persistence.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "engine/ecs/text_field.hpp"
 #include "engine/ecs/ui.hpp"
 #include "engine/ecs/widgets.hpp"
 #include "engine/settings/settings_store.hpp"
@@ -43,7 +44,8 @@ class PlacedWindow final : public IWindow {
  public:
   explicit PlacedWindow(const WindowConfig& config)
       : config(config), position(config.position.value_or(glm::vec2{0.0F})),
-        size(static_cast<float>(config.width), static_cast<float>(config.height)) {}
+        size(static_cast<float>(config.width), static_cast<float>(config.height)), maximized(config.maximized),
+        fullscreen(config.fullscreen) {}
   void pollEvents() override {}
   [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return {}; }
   [[nodiscard]] bool hadInput() const override { return false; }
@@ -62,12 +64,18 @@ class PlacedWindow final : public IWindow {
   [[nodiscard]] glm::vec2 screenPosition() const override { return position; }
   void setScreenPosition(glm::vec2 p) override { position = p; }
   void setSize(glm::vec2 s) override { size = s; }
+  [[nodiscard]] bool isMaximized() const override { return maximized; }
+  void setMaximized(bool m) override { maximized = m; }
+  [[nodiscard]] bool isFullscreen() const override { return fullscreen; }
+  void setFullscreen(bool f) override { fullscreen = f; }
   [[nodiscard]] glm::vec2 toScreen(glm::vec2 local) const override { return position + local; }
   [[nodiscard]] glm::vec2 toWindow(glm::vec2 screen) const override { return screen - position; }
 
   WindowConfig config;
   glm::vec2 position;
   glm::vec2 size;
+  bool maximized{false};
+  bool fullscreen{false};
   bool visible{true};
 };
 
@@ -314,6 +322,43 @@ TEST_F(PersistenceTest, NativeWindowsOpenWhereTheyWereAndFollowTheUsersMoves) {
   EXPECT_EQ(system.made[0]->position, (glm::vec2{10, 20}));
 }
 
+TEST_F(PersistenceTest, MaximizedAndFullScreenNativeWindowsComeBackSoAndKeepTheirNormalPlace) {
+  PlacedWindowSystem system;
+  NiceMock<testing_support::MockWindow> mainWindow;
+  ON_CALL(renderer, addSurface(_)).WillByDefault(Return(SurfaceId{1}));
+  ui.setWindowSystem(&system, &mainWindow);
+  SettingsStore store;
+  store.set("tool/position", glm::vec2{300, 200});
+  store.set("tool/size", glm::vec2{320, 240});
+  store.set("tool/maximized", true);
+  ui.setSettings(&store);
+  const flecs::entity tool = makeNativeWindow(world, {.title = "Tool"}).set<Persist>({"tool"});
+  frame(0.0F);
+  ASSERT_EQ(system.made.size(), 1U);
+  PlacedWindow& window = *system.made[0];
+  EXPECT_TRUE(window.config.maximized);  // opened maximized, over its normal place
+  EXPECT_EQ(window.config.position, (glm::vec2{300, 200}));
+  // Maximized, it shows another place and size: the normal ones stay saved.
+  window.position = {0, 25};
+  window.size = {1400, 850};
+  frame(0.1F);
+  EXPECT_EQ(tool.get<NativeWindow>().size, (glm::vec2{1400, 850}));
+  EXPECT_EQ(store.get<glm::vec2>("tool/position"), (glm::vec2{300, 200}));
+  EXPECT_EQ(store.get<glm::vec2>("tool/size"), (glm::vec2{320, 240}));
+  // The user leaves maximized: the component follows, the place is saved again.
+  window.maximized = false;
+  window.position = {300, 200};
+  window.size = {320, 240};
+  frame(0.2F);
+  EXPECT_FALSE(tool.get<NativeWindow>().maximized);
+  EXPECT_EQ(store.get<bool>("tool/maximized"), false);
+  // Code asks for full screen: the window follows, and it is saved.
+  tool.ensure<NativeWindow>().fullscreen = true;
+  frame(0.3F);
+  EXPECT_TRUE(window.fullscreen);
+  EXPECT_EQ(store.get<bool>("tool/fullscreen"), true);
+}
+
 TEST_F(PersistenceTest, TheMainWindowIsSavedUnderItsKeyAndOpensFromIt) {
   PlacedWindowSystem system;
   PlacedWindow mainWindow({.width = 1000, .height = 700, .position = glm::vec2{50, 60}});
@@ -327,12 +372,20 @@ TEST_F(PersistenceTest, TheMainWindowIsSavedUnderItsKeyAndOpensFromIt) {
   mainWindow.position = {-32000, -32000};
   frame(0.1F);
   EXPECT_EQ(store.get<glm::vec2>("window/main/position"), (glm::vec2{50, 60}));
+  mainWindow.visible = true;
+  mainWindow.maximized = true;  // the place it returns to stays saved
+  mainWindow.position = {0, 25};
+  frame(0.2F);
+  EXPECT_EQ(store.get<glm::vec2>("window/main/position"), (glm::vec2{50, 60}));
+  EXPECT_EQ(store.get<bool>("window/main/maximized"), true);
 
   const WindowConfig config = restoredWindowConfig(store, "window/main", {.title = "App", .width = 1280, .height = 720});
   EXPECT_EQ(config.title, "App");
   EXPECT_EQ(config.width, 1000);
   EXPECT_EQ(config.height, 700);
   EXPECT_EQ(config.position, (glm::vec2{50, 60}));
+  EXPECT_TRUE(config.maximized);
+  EXPECT_FALSE(config.fullscreen);
   const WindowConfig fresh = restoredWindowConfig(SettingsStore{}, "window/main", {.width = 1280, .height = 720});
   EXPECT_EQ(fresh.width, 1280);
   EXPECT_FALSE(fresh.position);
@@ -413,6 +466,81 @@ TEST_F(PersistenceTest, TornOffTabsAreTornOffAgainIntoWindowsWhereTheyWere) {
   nextUi.update(nextRoot, {}, renderer);
   nextUi.update(nextRoot, {}, renderer);
   EXPECT_TRUE(store.keys("tabs/detached/").empty());
+}
+
+// A detachable bar of group "g" with a page per label, kept under `key`.
+flecs::entity makeBar(flecs::entity root, const char* key, std::vector<std::string> labels) {
+  const flecs::entity tabs = root.world().entity().child_of(makeWindow(root, {}))
+                                 .set<Tabs>({.labels = labels, .detachable = true, .group = "g"})
+                                 .set<Persist>({key});
+  for (const std::string& label : labels) {
+    makeLabel(tabs, "page " + label);
+  }
+  return tabs;
+}
+
+TEST_F(PersistenceTest, ATabMovedToAnotherBarOfTheGroupGoesBackThere) {
+  SettingsStore store;
+  // Last run, the user dragged "x" from the left bar into the right one.
+  store.set("left/order", std::vector<std::string>{"a", "b"});
+  store.set("right/order", std::vector<std::string>{"c", "x"});
+  store.setValue("right/selected", "c");
+  for (const bool rightFirst : {false, true}) {
+    flecs::world w;
+    UiSystem u{w};
+    u.setSettings(&store);
+    const flecs::entity r = w.entity().set<Transform2D>({});
+    // The code builds "x" into the left bar, as always.
+    flecs::entity left;
+    flecs::entity right;
+    if (rightFirst) {
+      right = makeBar(r, "right", {"c"});
+      left = makeBar(r, "left", {"a", "b", "x"});
+    } else {
+      left = makeBar(r, "left", {"a", "b", "x"});
+      right = makeBar(r, "right", {"c"});
+    }
+    u.update(r, {}, renderer);
+    EXPECT_EQ(left.get<Tabs>().labels, (std::vector<std::string>{"a", "b"})) << rightFirst;
+    EXPECT_EQ(right.get<Tabs>().labels, (std::vector<std::string>{"c", "x"})) << rightFirst;
+    EXPECT_EQ(right.get<Tabs>().selected, 0) << rightFirst;
+    // Its page went with it.
+    bool pageMoved = false;
+    right.children([&](flecs::entity c) {
+      pageMoved = pageMoved || (c.has<TextVisual>() && c.get<TextVisual>().text == "page x");
+    });
+    EXPECT_TRUE(pageMoved) << rightFirst;
+  }
+}
+
+TEST_F(PersistenceTest, ATabBothBarsClaimStaysWhereTheCodePutIt) {
+  SettingsStore store;
+  store.set("left/order", std::vector<std::string>{"a", "x"});
+  store.set("right/order", std::vector<std::string>{"c", "x"});
+  ui.setSettings(&store);
+  const flecs::entity left = makeBar(root, "left", {"a", "x"});
+  const flecs::entity right = makeBar(root, "right", {"c"});
+  frame(0.0F);
+  EXPECT_EQ(left.get<Tabs>().labels, (std::vector<std::string>{"a", "x"}));
+  EXPECT_EQ(right.get<Tabs>().labels, (std::vector<std::string>{"c"}));
+}
+
+TEST_F(PersistenceTest, ATextFieldKeepsItsDraftButAPasswordFieldNever) {
+  // Saved by an older version: a draft, and a PIN it should not have kept.
+  saved = {{"note/text", "half a sentence\nand a line"}, {"pin/text", "1234"}};
+  SettingsStore store(std::make_unique<MapBackend>(&saved, 0.0));
+  ui.setSettings(&store);
+  const flecs::entity form = makeWindow(root, {});
+  const flecs::entity note = world.entity().child_of(form).set<TextField>({.multiline = true}).set<Persist>({"note"});
+  const flecs::entity pin = world.entity().child_of(form).set<TextField>({.password = true}).set<Persist>({"pin"});
+  frame(0.0F);
+  EXPECT_EQ(note.get<TextField>().text(), "half a sentence\nand a line");
+  EXPECT_EQ(pin.get<TextField>().text(), "");
+  note.ensure<TextField>().editor.setText("edited");
+  pin.ensure<TextField>().editor.setText("9876");
+  frame(0.1F);
+  // Written at once (no delay): the draft, and no PIN, old or new.
+  EXPECT_EQ(saved, (SettingsValues{{"note/text", "edited"}}));
 }
 
 }  // namespace

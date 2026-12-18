@@ -10,6 +10,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/native_window.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "engine/ecs/text_field.hpp"
 #include "engine/ecs/widgets.hpp"
 #include "widgets/widget_parts.hpp"
 
@@ -192,11 +193,50 @@ void saveDetached(flecs::entity origin, const Persist& persist, SettingsStore& s
   }
 }
 
+// Tabs the user moved from another bar of the group into this one (saved in this bar's
+// order, now built into another bar): moved back here. Not from bars whose own saved
+// order lists the label too (they claim it), nor from torn-off windows.
+void takeBackMovedTabs(flecs::entity entity, const std::vector<std::string>& saved, const SettingsStore& store) {
+  const Tabs& own = entity.get<Tabs>();
+  if (!own.detachable || own.group.empty()) {
+    return;
+  }
+  const std::string group = own.group;
+  for (const std::string& label : saved) {
+    if (std::ranges::contains(entity.get<Tabs>().labels, label)) {
+      continue;
+    }
+    flecs::entity from;
+    int index = -1;
+    entity.world().each([&](flecs::entity other, const Tabs& tabs) {
+      if (from.is_valid() || other == entity || !tabs.detachable || tabs.group != group || other.has<TabsOrigin>()) {
+        return;
+      }
+      const auto found = std::ranges::find(tabs.labels, label);
+      if (found == tabs.labels.end() || tabs.labels.size() < 2) {
+        return;  // not there, or its last tab
+      }
+      if (const Persist* persist = other.try_get<Persist>(); persist != nullptr) {
+        const auto claimed = store.get<std::vector<std::string>>(keyOf(*persist, "order"));
+        if (claimed && std::ranges::contains(*claimed, label)) {
+          return;
+        }
+      }
+      from = other;
+      index = static_cast<int>(found - tabs.labels.begin());
+    });
+    if (from.is_valid()) {
+      moveTab(from, index, entity, static_cast<int>(entity.get<Tabs>().labels.size()));
+    }
+  }
+}
+
 void restoreTabs(flecs::entity entity, const Persist& persist, const SettingsStore& store) {
   const Tabs tabs = entity.get<Tabs>();  // a copy: restoring changes it
   if (tabs.reorderable || tabs.detachable) {
     if (const auto saved = store.get<std::vector<std::string>>(keyOf(persist, "order"))) {
-      const std::vector<int> order = savedOrder(tabs.labels, *saved);
+      takeBackMovedTabs(entity, *saved, store);
+      const std::vector<int> order = savedOrder(entity.get<Tabs>().labels, *saved);
       if (!std::ranges::is_sorted(order)) {
         detail::reorderTabs(entity, order);
       }
@@ -220,7 +260,9 @@ void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::enti
   if (entity.has<NativeWindow>()) {
     const auto position = store.get<glm::vec2>(keyOf(persist, "position"));
     const auto size = store.get<glm::vec2>(keyOf(persist, "size"));
-    if (position || size) {
+    const auto maximized = store.get<bool>(keyOf(persist, "maximized"));
+    const auto fullscreen = store.get<bool>(keyOf(persist, "fullscreen"));
+    if (position || size || maximized || fullscreen) {
       NativeWindow& window = entity.ensure<NativeWindow>();
       if (position) {
         window.position = *position;
@@ -228,6 +270,8 @@ void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::enti
       if (size && size->x >= 1.0F && size->y >= 1.0F) {
         window.size = *size;
       }
+      window.maximized = maximized.value_or(window.maximized);
+      window.fullscreen = fullscreen.value_or(window.fullscreen);
       entity.modified<NativeWindow>();
     }
   } else if (entity.has<Transform2D>() && placedFreely(entity)) {
@@ -248,6 +292,14 @@ void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::enti
   if (entity.has<Tabs>()) {
     restoreTabs(entity, persist, store);
   }
+  if (const TextField* field = entity.try_get<TextField>(); field != nullptr && !field->password) {
+    if (auto text = store.value(keyOf(persist, "text")); text && *text != field->text()) {
+      TextField& f = entity.ensure<TextField>();
+      f.editor.setText(std::move(*text));
+      f.revealCaret = true;
+      entity.modified<TextField>();
+    }
+  }
   if (const ResizeHandle* handle = entity.try_get<ResizeHandle>(); handle != nullptr) {
     const ResizeHandle resize = *handle;
     const flecs::entity target = resizeTarget(entity, resize);
@@ -267,10 +319,17 @@ void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::enti
 
 void saveEntity(flecs::entity entity, const Persist& persist, SettingsStore& store) {
   if (const NativeWindow* window = entity.try_get<NativeWindow>(); window != nullptr) {
-    if (window->position) {
-      store.set(keyOf(persist, "position"), *window->position);
+    // Maximized or in full screen: the place and size it returns to stay saved.
+    if (!window->maximized && !window->fullscreen) {
+      if (window->position) {
+        store.set(keyOf(persist, "position"), *window->position);
+      }
+      store.set(keyOf(persist, "size"), window->size);
     }
-    store.set(keyOf(persist, "size"), window->size);
+    if (!window->fullscreen) {
+      store.set(keyOf(persist, "maximized"), window->maximized);  // what it returns to
+    }
+    store.set(keyOf(persist, "fullscreen"), window->fullscreen);
   } else if (const Transform2D* transform = entity.try_get<Transform2D>(); transform != nullptr && placedFreely(entity)) {
     store.set(keyOf(persist, "position"), transform->position);
   }
@@ -288,6 +347,9 @@ void saveEntity(flecs::entity entity, const Persist& persist, SettingsStore& sto
     if (tabs->detachable) {
       saveDetached(entity, persist, store);
     }
+  }
+  if (const TextField* field = entity.try_get<TextField>(); field != nullptr && !field->password) {
+    store.setValue(keyOf(persist, "text"), field->text());  // never a password
   }
   if (const ResizeHandle* resize = entity.try_get<ResizeHandle>(); resize != nullptr) {
     const flecs::entity target = resizeTarget(entity, *resize);
@@ -322,6 +384,8 @@ WindowConfig restoredWindowConfig(const SettingsStore& store, std::string_view k
   if (const auto position = store.get<glm::vec2>(prefix + "/position")) {
     config.position = *position;
   }
+  config.maximized = store.get<bool>(prefix + "/maximized").value_or(config.maximized);
+  config.fullscreen = store.get<bool>(prefix + "/fullscreen").value_or(config.fullscreen);
   return config;
 }
 
@@ -335,6 +399,15 @@ void saveWindowGeometry(const IWindow& window, SettingsStore& store, std::string
     return;
   }
   const std::string prefix{key};
+  const bool maximized = window.isMaximized();
+  const bool fullscreen = window.isFullscreen();
+  if (!fullscreen) {
+    store.set(prefix + "/maximized", maximized);  // what it returns to
+  }
+  store.set(prefix + "/fullscreen", fullscreen);
+  if (maximized || fullscreen) {
+    return;  // the place and size it returns to stay saved
+  }
   store.set(prefix + "/position", window.screenPosition());
   store.set(prefix + "/size",
             glm::round(glm::vec2{static_cast<float>(pixels.width), static_cast<float>(pixels.height)} / scale));

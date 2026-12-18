@@ -230,7 +230,7 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 | `Application` | (injected constructor) | `IWindow`, `IRenderer` |
 
 `WindowConfig{title, width, height, visible}`, `AssetConfig{root}` and
-`SettingsConfig{application, path}` are plain structs you provide (`visible = false` opens a
+`SettingsConfig{saveBetweenRuns, application, path}` are plain structs you provide (`visible = false` opens a
 hidden window, for rendering without showing anything; see
 [Settings kept between runs](#settings-kept-between-runs) for the last).
 
@@ -258,7 +258,8 @@ getRootComponent() {
         return engine::restoredWindowConfig(*settings, "window/main", {.title = "My app", .width = 1280, .height = 720});
       })
       .registerProvider([] { return engine::AssetConfig{.root = "assets"}; })
-      .registerProvider([] { return engine::SettingsConfig{.application = "My app"}; })
+      // Opt in: without saveBetweenRuns nothing is written (no file, no localStorage).
+      .registerProvider([] { return engine::SettingsConfig{.saveBetweenRuns = true, .application = "My app"}; })
       .install(engine::getSettingsComponent)  // settings kept between runs
       .install(engine::getWindowComponent)
       .install(engine::getRendererComponent)
@@ -332,9 +333,17 @@ makes more OS windows: `createWindow(WindowConfig)` returns an `IWindow` (null i
 where `supportsWindows()` is false), which you destroy before the injector goes.
 `WindowConfig` places it (`position` in screen coordinates, `resizable`, `decorated`,
 `floating`) and can make it belong to another window (`owner`: it stays above that window
-and minimizes with it; macOS so far). An `IWindow` can be moved and resized
+and minimizes with it; macOS so far). A window opened at a `position` is kept on screen
+(`keepOnScreen`, default on): with its frame inside the work area (no menu bar, Dock or
+task bar) of the monitor showing most of it, else of the primary monitor, and smaller if it
+does not fit; so a window restored after a monitor was unplugged, or torn off near an
+edge, can be reached. `IWindowSystem::monitors()` lists the displays (`Monitor{name,
+position, size, workPosition, workSize, contentScale, primary}`, screen coordinates; empty
+in a browser), and `keepOnScreen(ScreenRect, monitors)` is the placement rule on its own. An `IWindow` can be moved and resized
 (`screenPosition`/`setScreenPosition`, `setSize` and `setMinimumSize` in logical pixels), retitled, shown or
-hidden (`setVisible`), focused, and reports its close button through `takeCloseRequest()`
+hidden (`setVisible`), focused, maximized and put in full screen (`isMaximized`/`setMaximized`,
+`isFullscreen`/`setFullscreen`, also `WindowConfig::maximized`/`fullscreen`; macOS's full
+screen is its own, animated: until it is done the window reports the requested state), and reports its close button through `takeCloseRequest()`
 (it closes only when you destroy it). `toWindow(screen)`/`toScreen(local)` convert between
 screen coordinates (`IWindowSystem::cursorScreenPosition()`) and the window's UI space.
 GLFW delivers every window's events in one poll: `IWindowSystem::pollEvents()` (or any
@@ -1657,7 +1666,11 @@ the same key and type returns the same State. `UiSystem::setSettings(&store)` ma
 | `flush()`, `flushIfDue(now)`, `dirty()` | Write now; write once the backend's delay has passed since the first unsaved change (returns the seconds left). The destructor writes what is left. |
 | `location()` | Where the values go (a path, `localStorage: name`, empty: memory only). |
 
-**Where they are kept.** `getSettingsComponent()` picks the backend from `SettingsConfig`:
+**Where they are kept.** Only programs that opt in keep settings between runs:
+`SettingsConfig{.saveBetweenRuns = true}`. Without it no file is made and nothing is
+written to `localStorage`; the store still holds values for the run, so `persistent` and
+`Persist` work the same way (they just start fresh every time). With it,
+`getSettingsComponent()` picks the backend:
 
 - Desktop: the file `settings.txt` in a per-user directory named after
   `SettingsConfig::application` (`~/Library/Application Support/<app>/` on macOS,
@@ -1667,7 +1680,8 @@ the same key and type returns the same State. `UiSystem::setSettings(&store)` ma
   crash while writing keeps the previous settings.
 - Web: one `localStorage` item named `<app> settings`, written at once (a closing tab runs
   no more code).
-- `ENGINE_SETTINGS_PATH=<file>` overrides the file; `ENGINE_SETTINGS_PATH=none` keeps
+- `ENGINE_SETTINGS_PATH=<file>` overrides the file (and saves there even without the opt
+  in); `ENGINE_SETTINGS_PATH=none` keeps
   everything in memory (a fresh start that saves nothing; tests). A store made without a
   backend (`SettingsStore store;`) is memory only too.
 
@@ -1693,6 +1707,12 @@ struct engine::SettingCodec<Volume> {
 Keys are the application's contract with its saved files: keep them stable, and rename a
 key to drop what older versions saved under it.
 
+**Only what a run uses is written.** A write keeps the keys this run read (`value`, `get`,
+`persistent`, a `Persist` entity restored) or set (`used(key)` tells); the others are
+dropped. So values of things that are gone (an entity removed in a new version, a renamed
+key) do not pile up in the file, but neither does the place of a dialog that was not
+opened in this run: read its keys at start-up (`store.value(...)`) if it should be kept.
+
 #### `Persist`
 
 **data** · `ecs/persistence.hpp`. View state, the places the user left the UI in, comes
@@ -1712,21 +1732,22 @@ const flecs::entity inspector = engine::makeNativeWindow(world, {.title = "Inspe
 
 | On | Kept under | Restored |
 |---|---|---|
-| `NativeWindow` | `key/position`, `key/size` (screen coordinates, logical pixels) | Before its OS window is made: it opens in place. |
+| `NativeWindow` | `key/position`, `key/size` (screen coordinates, logical pixels), `key/maximized`, `key/fullscreen` | Before its OS window is made: it opens in place (kept on screen, see [Native windows](#native-windows)), maximized or in full screen again. While maximized or in full screen the place and size it returns to stay saved (and while in full screen, whether it was maximized). |
 | any entity layout does not place (`makeWindow` windows, `Floating` panels, entities whose parent is no `LayoutContainer`) | `key/position` (its `Transform2D` position) | At its first update; a window directly under the main root is kept inside the main window (at least 48 px of it), which may be smaller than last time. |
 | `ScrollContainer` | `key/scroll` (where it is scrolled to, or heading) | Once its content is laid out and long enough to scroll that far (a list filled later, by a binding or a reply), in the frame that lays it out, so it never shows the top first. Given up if the user or code scrolls first. `PendingScroll` marks a container still waiting. |
-| `Tabs` | `key/selected` (the selected tab's **label**); with `reorderable` or `detachable` also `key/order` (the labels); with `detachable` the windows its tabs were torn off into: `key/detached/count`, and per window `key/detached/<i>/labels`, `selected`, `position`, `size` | At its first update. Matched by label: tabs not saved (new in this version) keep their order after the saved ones, saved labels that are gone are skipped. Pages move with their labels. Torn-off tabs are torn off again (`detachTab`, then `moveTab` for more tabs of the same window) into windows at their saved place and size: build every page into the bar as usual, the engine moves them. A bar is never emptied into windows (its last tab stays). |
+| `Tabs` | `key/selected` (the selected tab's **label**); with `reorderable` or `detachable` also `key/order` (the labels); with `detachable` the windows its tabs were torn off into: `key/detached/count`, and per window `key/detached/<i>/labels`, `selected`, `position`, `size` | At its first update. Matched by label: tabs not saved (new in this version) keep their order after the saved ones, saved labels that are gone are skipped. Pages move with their labels. Torn-off tabs are torn off again (`detachTab`, then `moveTab` for more tabs of the same window) into windows at their saved place and size: build every page into the bar as usual, the engine moves them. A tab the user moved into this bar from another detachable bar of the same `group` is moved back here (`moveTab`), unless that bar's own saved order lists it too. A bar is never emptied (its last tab stays). |
+| `TextField` | `key/text`: what was typed (a draft kept across a restart) | At its first update (no `TextChanged` is emitted). **Never for `password` fields**: nothing is saved, and a value saved under their key is neither read nor carried over. |
 | `ResizeHandle` | `key/size`: the fixed size of its target along the grip's axes (0 for the other) | At its first update, within the grip's `min`/`max`. |
 
 - The main window has no entity: `ui.setSettings(&store, "window/main")` saves its
-  position and size (not while minimized), and `restoredWindowConfig(store, key, config)`
+  position, size, maximized and full-screen state (not while minimized), and `restoredWindowConfig(store, key, config)`
   opens it from them (see [Setting up an application](#setting-up-an-application)).
   `saveWindowGeometry(window, store, key)` does the saving for other `IWindow`s.
 - `PersistRestored` (tag) marks entities whose state was applied; entities are saved only
   after that, so an entity made in the middle of a frame does not overwrite its saved state
   with its starting one.
-- Keys of entities that no longer exist stay saved (the entity may come back in the next
-  run); `store.removePrefix(key)` forgets them.
+- Keys of entities not made in a run are not written by it (see "Only what a run uses is
+  written" above).
 - On the web the store is `localStorage`: in-canvas native windows keep their places there
   too. A saved native window position may lie off screen after a monitor was unplugged
   (not checked yet).
@@ -1756,6 +1777,7 @@ inspector.observe<engine::CloseRequested>([inspector](engine::CloseRequested&) {
 | `position` | Top-left in screen coordinates; unset: a little in from the main window's corner. Follows the window when the user moves it (in-canvas windows: when dragged); set it to move the window. |
 | `resizable`, `decorated`, `floating` | The user can resize it; the window system's title bar and border; stays above all windows. |
 | `ownedByMain` | Belongs to the main window (default): stays above it, follows it to the background and minimizes with it (macOS so far). |
+| `maximized`, `fullscreen` | Maximized (macOS: zoomed) and in full screen (macOS: a Space of its own, as with the green title-bar button; elsewhere the whole monitor). Follow the window when the user changes them; set them to change the window. Ignored by in-canvas windows. |
 
 - `makeNativeWindow(world, NativeWindow, NativeWindowStyle)` makes the entity: the theme's
   Window color fills the window, and its children are laid out in a column

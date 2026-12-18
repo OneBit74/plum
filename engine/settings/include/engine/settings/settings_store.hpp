@@ -11,6 +11,7 @@
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -80,6 +81,11 @@ struct SettingCodec;
 /// delay (UiSystem::setSettings calls it every frame), and the destructor writes what is
 /// left. Without a backend the store keeps its values in memory only (tests).
 ///
+/// Only keys used in this run are written: read (value, get, persistent, a Persist entity
+/// restored) or set. Values of things that no longer exist (an entity removed in a new
+/// version, a key renamed) are dropped with the next write instead of piling up; a value
+/// whose entity is merely not made in this run (a dialog not opened) is dropped too.
+///
 /// One thread: the UI thread, like State.
 class SettingsStore {
  public:
@@ -88,8 +94,10 @@ class SettingsStore {
   SettingsStore(const SettingsStore&) = delete;
   SettingsStore& operator=(const SettingsStore&) = delete;
 
-  /// The text stored under `key`, if any.
+  /// The text stored under `key`, if any. Marks the key as used (see used()).
   [[nodiscard]] std::optional<std::string> value(std::string_view key) const;
+  /// Whether `key` was read or set in this run: only such keys are written.
+  [[nodiscard]] bool used(std::string_view key) const { return used_.contains(key); }
   /// The value under `key` decoded as T, if there is one and it can be read.
   template <typename T>
   [[nodiscard]] std::optional<T> get(std::string_view key) const {
@@ -107,7 +115,7 @@ class SettingsStore {
   void remove(std::string_view key);
   /// Forgets every key starting with `prefix`.
   void removePrefix(std::string_view prefix);
-  /// The keys starting with `prefix`, sorted.
+  /// The keys starting with `prefix`, sorted (listing does not count as use).
   [[nodiscard]] std::vector<std::string> keys(std::string_view prefix = {}) const;
   /// Forgets every value (persistent States keep theirs; they are written again when they
   /// change). Written by the next flush.
@@ -169,6 +177,7 @@ class SettingsStore {
 
   std::unique_ptr<ISettingsBackend> backend_;
   SettingsValues values_;
+  mutable std::set<std::string, std::less<>> used_;  // keys read or set in this run
   std::vector<Tracked> tracked_;
   bool dirty_{false};
   bool forgotten_{false};
@@ -195,6 +204,10 @@ template <typename T>
 
 /// Which settings a program keeps and where.
 struct SettingsConfig {
+  /// Whether settings are kept between runs at all (opt in): only then is the settings
+  /// file made (desktop) or the localStorage item written (web). Off: the store keeps its
+  /// values in memory for the run, and Persist and persistent() still work within it.
+  bool saveBetweenRuns{false};
   /// The program's name: the directory of its settings file (desktop), the localStorage
   /// item (web).
   std::string application{"Engine"};
@@ -209,9 +222,10 @@ struct SettingsConfig {
 /// that cannot be in a file name become '_'.
 [[nodiscard]] std::filesystem::path defaultSettingsPath(std::string_view application);
 
-/// The backend `config` asks for: the web build's localStorage, else the file. The
-/// environment variable ENGINE_SETTINGS_PATH overrides the file; "none" keeps the values in
-/// memory only (nothing is read or written: tests, a fresh start).
+/// The backend `config` asks for: none (memory only) unless `saveBetweenRuns`; then the web
+/// build's localStorage, else the file. The environment variable ENGINE_SETTINGS_PATH
+/// overrides that: a file path saves there (even without `saveBetweenRuns`), "none" keeps
+/// the values in memory only (nothing is read or written: tests, a fresh start).
 [[nodiscard]] std::unique_ptr<ISettingsBackend> settingsBackend(const SettingsConfig& config);
 
 /// Binds SettingsStore to the backend settingsBackend() chooses. Needs a SettingsConfig.

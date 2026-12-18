@@ -33,6 +33,7 @@ add_executable(engine_tests
   text_field_test.cpp
   text_layout_test.cpp
   modal_test.cpp
+  monitor_test.cpp
   more_widgets_test.cpp
   native_window_test.cpp
   path_test.cpp

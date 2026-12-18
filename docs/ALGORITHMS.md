@@ -387,6 +387,18 @@ in the same commit (see `CLAUDE.md`).
   FocusManager applies once. Both singletons exist from registration on, so writing them
   is never a structural change.
 
+- **Keeping windows on screen** (`keepOnScreen`, `platform/window.hpp`): the monitor is the
+  one whose work area overlaps the window's outer rectangle (frame included, from
+  `glfwGetWindowFrameSize`) most, else the primary; the size is clamped to its work area,
+  then the position so that the rectangle lies inside it. Done once when a window is made
+  at a given position (`GlfwWindow::place`).
+
+- **Animated window states** (`GlfwWindow::Pending`): macOS animates full screen and zoom,
+  so right after a request the window still reports the old state, which the two-way sync
+  in `syncNativeWindows` would take for the user changing it back. A request is remembered
+  with its time; until the window shows it (or two seconds pass) the requested state is
+  reported. A window in full screen is not counted as maximized (macOS reports it zoomed).
+
 ## Accessibility tree
 
 `engine/ecs/src/accessibility.cpp`, `engine/accessibility/src/accessibility.cpp`
@@ -514,6 +526,8 @@ in the same commit (see `CLAUDE.md`).
   writes once the backend's delay has passed from then (later changes do not push the write
   back, so a long drag still saves every second); the remaining time goes to the frame
   demand so idle on-demand loops wake for it.
+- **Used keys.** A set of the keys read or set in this run (filled by `value`/`setValue`,
+  not by listing); `flush` writes only those, so keys nothing asked for drop out.
 - **Atomic file writes.** The whole text is written to `<file>.tmp` and renamed over the
   file (rename replaces atomically on POSIX file systems).
 - **Text format.** One `key=value` line per entry, sorted; backslash escapes (`\\`, `\n`,
@@ -533,7 +547,8 @@ in the same commit (see `CLAUDE.md`).
   the saved one.
 - **What an entity keeps** is chosen by its components: `NativeWindow` (position, size),
   else a position when layout does not place it (no `LayoutContainer` parent, or
-  `Floating`; not a resize grip), plus `ScrollContainer`, `Tabs` and `ResizeHandle` values.
+  `Floating`; not a resize grip), plus `ScrollContainer`, `Tabs`, `TextField` (not
+  password fields) and `ResizeHandle` values.
 - **Pending scroll offsets.** A saved offset becomes `PendingScroll{offset, shown}`.
   `applyPendingScrolls` runs right after the first layout of the update: if the
   container's destination moved away from `shown`, someone scrolled first and the saved
@@ -556,3 +571,8 @@ in the same commit (see `CLAUDE.md`).
   after the bar's order: per saved window, the first label still in the bar is torn off
   with `detachTab`, the others follow with `moveTab`, then the window's position, size and
   selection are set before its OS window is made.
+- **Tabs moved between bars.** Before the order is applied, each label of the saved order
+  missing from the bar is looked up in the other detachable bars of the same group (not
+  torn-off ones); one whose own saved order does not list it gives it up through
+  `moveTab`. Bars restore in any order: the bar restored first takes its tabs from the
+  other one, whose saved order then simply no longer finds them.

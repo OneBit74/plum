@@ -92,6 +92,19 @@ TEST(SettingsStore, StartsWithSavedValuesAndOnlyChangesMakeItDirty) {
   EXPECT_EQ(saves, 1);
 }
 
+TEST(SettingsStore, WritesOnlyKeysUsedInThisRun) {
+  SettingsValues saved{{"kept", "1"}, {"read", "2"}, {"stale", "3"}};
+  int saves = 0;
+  SettingsStore store(std::make_unique<RecordingBackend>(&saved, &saves));
+  EXPECT_EQ(store.keys().size(), 3U);  // listing is no use
+  EXPECT_EQ(store.value("read"), "2");
+  store.setValue("kept", "4");
+  EXPECT_TRUE(store.used("read"));
+  EXPECT_FALSE(store.used("stale"));
+  store.flush();
+  EXPECT_EQ(saved, (SettingsValues{{"kept", "4"}, {"read", "2"}}));
+}
+
 TEST(SettingsStore, KeysByPrefixAndRemoving) {
   SettingsStore store;
   store.setValue("window/a/size", "1 2");
@@ -215,9 +228,17 @@ TEST(SettingsPaths, DefaultPathIsPerApplicationAndSafeAsAFileName) {
   EXPECT_EQ(path.parent_path().filename(), "My App_ v2_beta");
 }
 
+TEST(SettingsPaths, NothingIsSavedUnlessTheProgramOptsIn) {
+  ::unsetenv("ENGINE_SETTINGS_PATH");
+  EXPECT_EQ(settingsBackend({.application = "Test"}), nullptr);
+  const auto backend = settingsBackend({.saveBetweenRuns = true, .application = "Test"});
+  ASSERT_NE(backend, nullptr);
+  EXPECT_EQ(std::filesystem::path{backend->location()}, defaultSettingsPath("Test"));
+}
+
 TEST(SettingsPaths, EnvironmentCanTurnFilesOff) {
   ::setenv("ENGINE_SETTINGS_PATH", "none", 1);
-  EXPECT_EQ(settingsBackend({.application = "Test"}), nullptr);
+  EXPECT_EQ(settingsBackend({.saveBetweenRuns = true, .application = "Test"}), nullptr);
   ::unsetenv("ENGINE_SETTINGS_PATH");
 }
 

@@ -51,7 +51,7 @@ getRootComponent() {
       .registerProvider([] { return AssetConfig{.root = assetsDir()}; })
       // Settings and the layout kept between runs (a file per user; localStorage on the
       // web; ENGINE_SETTINGS_PATH=none: a fresh start that saves nothing).
-      .registerProvider([] { return SettingsConfig{.application = "Engine sandbox"}; })
+      .registerProvider([] { return SettingsConfig{.saveBetweenRuns = true, .application = "Engine sandbox"}; })
       .install(getSettingsComponent)
       .install(getWindowComponent)
       .install(getRendererComponent)
@@ -131,6 +131,16 @@ int main() {
     ui.setAccessibility(access);
     // Native windows (the Settings window's Inspector) get OS windows of their own.
     IWindowSystem* windows = injector.get<IWindowSystem*>();
+    windowSystem = windows;
+    mainWindow = injector.get<IWindow*>();
+    for (const Monitor& monitor : windows->monitors()) {
+      report("monitor %s%s %.0fx%.0f at %.0f,%.0f, work %.0fx%.0f at %.0f,%.0f, scale %.1f", monitor.primary ? "(primary) " : "",
+             monitor.name.c_str(), static_cast<double>(monitor.size.x), static_cast<double>(monitor.size.y),
+             static_cast<double>(monitor.position.x), static_cast<double>(monitor.position.y),
+             static_cast<double>(monitor.workSize.x), static_cast<double>(monitor.workSize.y),
+             static_cast<double>(monitor.workPosition.x), static_cast<double>(monitor.workPosition.y),
+             static_cast<double>(monitor.contentScale));
+    }
     ui.setWindowSystem(windows, injector.get<IWindow*>());
     // Persistent States (and view state, see Persist) are saved as they change.
     SettingsStore* settings = injector.get<SettingsStore*>();
@@ -177,6 +187,12 @@ int main() {
       const auto seconds = static_cast<float>(app->seconds());
       ++frame;
       updateAccessView(root, *access, target.contentScale());  // the Gallery's screen-reader page
+      // The Full screen switch shows the window's state, whoever changed it.
+      if (const ToggleSwitch* toggle = fullscreenSwitch.try_get<ToggleSwitch>();
+          toggle != nullptr && toggle->on != window->isFullscreen()) {
+        fullscreenSwitch.ensure<ToggleSwitch>().on = window->isFullscreen();
+        fullscreenSwitch.modified<ToggleSwitch>();
+      }
       ui.update(root, uiInput(*window, seconds), target);  // animations, layout, input, widgets
       ENGINE_ZONE_SCOPED_N("Sandbox stats and draw");
       if (frame == 2) {  // after the first full layout (the frame counter counts from 0)
