@@ -24,7 +24,6 @@ set_target_properties(glm::glm PROPERTIES INTERFACE_INCLUDE_DIRECTORIES "$ENV{PL
 
 # GLFW: Emscripten's built-in JavaScript port.
 add_library(glfw INTERFACE)
-target_compile_options(glfw INTERFACE -sUSE_GLFW=3)
 target_link_options(glfw INTERFACE -sUSE_GLFW=3)
 
 # flecs: static library from source.

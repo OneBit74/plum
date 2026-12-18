@@ -154,7 +154,10 @@
           buildInputs = deps;
 
           # The sandbox reads its fonts from the installed copy of assets/.
-          cmakeFlags = [ "-DPLUM_SANDBOX_ASSETS_DIR=${placeholder "out"}/share/plum/assets" ];
+          cmakeFlags = [
+            "-DPLUM_SANDBOX_ASSETS_DIR=${placeholder "out"}/share/plum/assets"
+            "-DPLUM_WARNINGS_AS_ERRORS=ON"
+          ];
 
           doCheck = true;
 
