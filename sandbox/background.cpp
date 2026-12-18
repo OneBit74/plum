@@ -6,14 +6,14 @@
 #include <string>
 #include <vector>
 
-#include "engine/ecs/animation.hpp"
-#include "engine/ecs/focus.hpp"
-#include "engine/ecs/interaction.hpp"
-#include "engine/ecs/modal.hpp"
-#include "engine/ecs/scene.hpp"
-#include "engine/ecs/scroll.hpp"
-#include "engine/ecs/theme.hpp"
-#include "engine/ecs/widgets.hpp"
+#include "plum/ecs/animation.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/modal.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/theme.hpp"
+#include "plum/ecs/widgets.hpp"
 
 namespace sandbox {
 
@@ -130,7 +130,7 @@ void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images)
   // 64 small generated icons (soft discs in different hues). They share one atlas page, so
   // the whole grid draws in a single batch. Each pulses; every 8 frames one of them is
   // replaced by a new one of a random size (12 to 60 px), so atlas slots are freed and
-  // reused continuously (watch with ENGINE_DEBUG_ATLAS=1). Replacing the handle releases
+  // reused continuously (watch with PLUM_DEBUG_ATLAS=1). Replacing the handle releases
   // the old image (its atlas slot is freed after the frame).
   for (int i = 0; i < 64; ++i) {
     const float column = static_cast<float>(i % 16);
@@ -229,7 +229,7 @@ flecs::entity buildCard(flecs::entity root) {
   return card;
 }
 
-// ENGINE_DEBUG_ATLAS=1: shows atlas page 0 at 1/4 scale on a checkerboard (so transparent
+// PLUM_DEBUG_ATLAS=1: shows atlas page 0 at 1/4 scale on a checkerboard (so transparent
 // space and the 8 px gutters around each image are visible), above everything else.
 void buildAtlasDebug(flecs::entity parent) {
   constexpr glm::vec2 kTopLeft{740.0F, 190.0F};
@@ -252,7 +252,7 @@ void buildAtlasDebug(flecs::entity parent) {
 }
 
 bool debugAtlasEnabled() {
-  const char* value = std::getenv("ENGINE_DEBUG_ATLAS");
+  const char* value = std::getenv("PLUM_DEBUG_ATLAS");
   return value != nullptr && std::string_view{value} == "1";
 }
 

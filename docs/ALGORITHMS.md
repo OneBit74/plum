@@ -7,7 +7,7 @@ in the same commit (see `CLAUDE.md`).
 
 ## ECS and scene
 
-`engine/ecs/src/scene.cpp`, `interaction.cpp`, `stacking.hpp`, `modal.cpp`
+`plum/ecs/src/scene.cpp`, `interaction.cpp`, `stacking.hpp`, `modal.cpp`
 
 - **flecs archetype storage.** Entities with the same set of components share a table, one
   array per component. Queries iterate tables, not entities; cached queries remember their
@@ -40,7 +40,7 @@ in the same commit (see `CLAUDE.md`).
 
 ## Layout
 
-`engine/ecs/src/layout.cpp`, `layout_cache.cpp`
+`plum/ecs/src/layout.cpp`, `layout_cache.cpp`
 
 - **Flexbox-like, two passes.** *Measure* bottom-up computes preferred, minimum and maximum
   sizes per entity (hash maps keyed by entity id, alive for one `updateLayout` call);
@@ -81,8 +81,8 @@ in the same commit (see `CLAUDE.md`).
 
 ## Text
 
-`engine/text/src/` (`slug_font_data.cpp`, `glyph_outline.cpp`, `shaper.cpp`,
-`text_layout.cpp`, `text_editor.cpp`), shaders `engine/render/shaders/fs_text.sc`
+`plum/text/src/` (`slug_font_data.cpp`, `glyph_outline.cpp`, `shaper.cpp`,
+`text_layout.cpp`, `text_editor.cpp`), shaders `plum/render/shaders/fs_text.sc`
 
 - **Slug glyph rendering.** No glyph bitmap atlas: outlines are quadratic Bézier curves in a
   curve texture (RGBA16F: x1, y1, x2, y2 per texel). Each glyph is cut into horizontal and
@@ -114,7 +114,7 @@ in the same commit (see `CLAUDE.md`).
 
 ## Rendering
 
-`engine/render/src/` (`draw_list.cpp`, `damage.cpp`, `path.cpp`, `stroke.cpp`, `atlas_packer.cpp`,
+`plum/render/src/` (`draw_list.cpp`, `damage.cpp`, `path.cpp`, `stroke.cpp`, `atlas_packer.cpp`,
 `bgfx_renderer.cpp`, `bgfx_quad_pipelines.cpp`, `bgfx_image_atlas.cpp`), `core/slot_map.hpp`
 
 - **DrawList.** Quads (boxes, glyphs, images, stroke pieces) are collected per frame, stable-sorted by
@@ -201,7 +201,7 @@ in the same commit (see `CLAUDE.md`).
 
 ## Partial redraws
 
-`engine/render/src/damage.cpp`, `draw_list.cpp`, `bgfx_renderer.cpp`
+`plum/render/src/damage.cpp`, `draw_list.cpp`, `bgfx_renderer.cpp`
 
 - **Footprint per quad** (after sorting): a hash (FNV-1a over 8-byte words with a
   shift-xor) of everything that decides its pixels (vertices without their clip row,
@@ -246,8 +246,8 @@ in the same commit (see `CLAUDE.md`).
 
 ## Frame loop
 
-`engine/app/src/application.cpp`, `engine/platform/src/glfw_native.cpp`, `engine/ecs/src/frames.cpp`, `ui.cpp`, `after_events.cpp`,
-`bindings.cpp`, `ui_thread.cpp`, `animation.cpp`, `engine/core/include/engine/core/state.hpp`
+`plum/app/src/application.cpp`, `plum/platform/src/glfw_native.cpp`, `plum/ecs/src/frames.cpp`, `ui.cpp`, `after_events.cpp`,
+`bindings.cpp`, `ui_thread.cpp`, `animation.cpp`, `plum/core/include/plum/core/state.hpp`
 
 - **On-demand frames.** An event-driven loop: frame requests reduce to the earliest
   deadline (one value in the `FrameDemand` singleton, then `Application::nextFrameAt_`);
@@ -401,7 +401,7 @@ in the same commit (see `CLAUDE.md`).
 
 ## Accessibility tree
 
-`engine/ecs/src/accessibility.cpp`, `engine/accessibility/src/accessibility.cpp`
+`plum/ecs/src/accessibility.cpp`, `plum/accessibility/src/accessibility.cpp`
 
 - **Building.** One depth-first walk from the scene root (only while a screen reader is
   connected). Each entity is described from its components (first match in a fixed order,
@@ -433,7 +433,7 @@ in the same commit (see `CLAUDE.md`).
 
 ## Input and focus
 
-`engine/platform/src/glfw_window.cpp`, `engine/ecs/src/interaction.cpp`, `snap.cpp`, `focus.cpp`,
+`plum/platform/src/glfw_window.cpp`, `plum/ecs/src/interaction.cpp`, `snap.cpp`, `focus.cpp`,
 `scroll.cpp`
 
 - **Pointer buttons.** GLFW callbacks record every button change with its position; the
@@ -504,7 +504,7 @@ in the same commit (see `CLAUDE.md`).
 
 ## Assets and services
 
-`engine/assets/src/`, composition roots in `sandbox/main.cpp`, `bench/ui_bench.cpp`
+`plum/assets/src/`, composition roots in `sandbox/main.cpp`, `bench/ui_bench.cpp`
 
 - **Reference-counted handles** (`ImageHandle`, `FontHandle`, both `shared_ptr` based): the
   last copy releases the GPU resource. Caches map normalized paths to handles; missing
@@ -514,7 +514,7 @@ in the same commit (see `CLAUDE.md`).
 
 ## Settings kept between runs
 
-`engine/settings/src/settings_store.cpp`; design in `docs/design/persistence.md`
+`plum/settings/src/settings_store.cpp`; design in `docs/design/persistence.md`
 
 - **Store.** A sorted map (`std::map` with a transparent comparator) of key to text; keys
   by prefix are a `lower_bound` scan. A dirty flag is set only when a value really changes,
@@ -537,7 +537,7 @@ in the same commit (see `CLAUDE.md`).
   libraries lack floating `from_chars`), vectors space-separated, string lists with each
   item terminated by `,` (so an empty list and a list of one empty item differ).
 
-`engine/ecs/src/persistence.cpp` (view state, `Persist`)
+`plum/ecs/src/persistence.cpp` (view state, `Persist`)
 
 - **Restore once, save always.** `restorePersisted` runs early in `UiSystem::update` (after
   the first bindings, before native windows are made and before layout) for `Persist`

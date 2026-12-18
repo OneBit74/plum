@@ -3,29 +3,29 @@
 #include <tuple>
 #include <vector>
 
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/focus.hpp"
-#include "engine/ecs/interaction.hpp"
-#include "engine/ecs/modal.hpp"
-#include "engine/ecs/scene.hpp"
-#include "engine/ecs/scroll.hpp"
-#include "engine/ecs/animation.hpp"
-#include "engine/ecs/ui.hpp"
-#include "engine/ecs/widgets.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/modal.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/animation.hpp"
+#include "plum/ecs/ui.hpp"
+#include "plum/ecs/widgets.hpp"
 #include "mocks.hpp"
 
 namespace {
 
-using engine::BoxVisual;
-using engine::CloseReason;
-using engine::CloseRequested;
-using engine::DrawOrder;
-using engine::Key;
-using engine::KeyAction;
-using engine::KeyEvent;
-using engine::Modal;
-using engine::StackingContext;
-using engine::Transform2D;
+using plum::BoxVisual;
+using plum::CloseReason;
+using plum::CloseRequested;
+using plum::DrawOrder;
+using plum::Key;
+using plum::KeyAction;
+using plum::KeyEvent;
+using plum::Modal;
+using plum::StackingContext;
+using plum::Transform2D;
 using ::testing::NiceMock;
 using ::testing::Return;
 
@@ -41,7 +41,7 @@ class ModalTest : public ::testing::Test {
     dialog = windowAt({600, 200}, 0).set<Modal>({});
     first = button(dialog, {0, -30});
     second = button(dialog, {0, 30});
-    root.observe<engine::KeyInput>([this](engine::KeyInput&) { ++rootKeys; });
+    root.observe<plum::KeyInput>([this](plum::KeyInput&) { ++rootKeys; });
     frame();
   }
 
@@ -56,14 +56,14 @@ class ModalTest : public ::testing::Test {
     flecs::entity b = world.entity().child_of(parent)
                           .set<Transform2D>({.position = offset})
                           .set<BoxVisual>({.size = {100, 40}})
-                          .add<engine::Interactive>()
-                          .add<engine::Focusable>();
-    b.observe<engine::Click>([this, b](engine::Click&) { clicked.push_back(b); });
+                          .add<plum::Interactive>()
+                          .add<plum::Focusable>();
+    b.observe<plum::Click>([this, b](plum::Click&) { clicked.push_back(b); });
     return b;
   }
-  glm::vec2 centerOf(flecs::entity e) { return glm::vec2{e.get<engine::WorldTransform2D>().matrix[2]}; }
+  glm::vec2 centerOf(flecs::entity e) { return glm::vec2{e.get<plum::WorldTransform2D>().matrix[2]}; }
 
-  void frame(engine::PointerState pointer = {}, std::vector<engine::InputEvent> events = {}) {
+  void frame(plum::PointerState pointer = {}, std::vector<plum::InputEvent> events = {}) {
     pointer.inside = true;
     ui.update(root, {.pointer = pointer, .events = events}, renderer);
   }
@@ -74,8 +74,8 @@ class ModalTest : public ::testing::Test {
   void press(Key key) { frame({}, {KeyEvent{.key = key, .action = KeyAction::Press}}); }
 
   flecs::world world;
-  engine::UiSystem ui{world};
-  NiceMock<engine::testing_support::MockRenderer> renderer;
+  plum::UiSystem ui{world};
+  NiceMock<plum::testing_support::MockRenderer> renderer;
   flecs::entity root = world.entity().set<Transform2D>({});
   flecs::entity behind, behindButton, dialog, first, second;
   std::vector<flecs::entity> clicked;
@@ -84,18 +84,18 @@ class ModalTest : public ::testing::Test {
 
 TEST_F(ModalTest, ComesInFrontOnTheTopLayer) {
   EXPECT_EQ(dialog.get<DrawOrder>().layer, 3);
-  EXPECT_EQ(engine::activeModal(root), dialog);
-  EXPECT_TRUE(engine::blockedByModal(behindButton, dialog));
-  EXPECT_FALSE(engine::blockedByModal(first, dialog));
+  EXPECT_EQ(plum::activeModal(root), dialog);
+  EXPECT_TRUE(plum::blockedByModal(behindButton, dialog));
+  EXPECT_FALSE(plum::blockedByModal(first, dialog));
 }
 
 TEST_F(ModalTest, BlocksThePointerBehindIt) {
   const glm::vec2 at = centerOf(behindButton);
   frame({.position = at});
-  EXPECT_FALSE(behindButton.has<engine::Hovered>());
+  EXPECT_FALSE(behindButton.has<plum::Hovered>());
   clickAt(at);
   EXPECT_TRUE(clicked.empty());
-  EXPECT_FALSE(behindButton.has<engine::Pressed>());
+  EXPECT_FALSE(behindButton.has<plum::Pressed>());
   EXPECT_LT(behind.get<StackingContext>().order, dialog.get<StackingContext>().order);  // not raised
   clickAt(centerOf(first));
   EXPECT_EQ(clicked, std::vector<flecs::entity>{first});
@@ -118,7 +118,7 @@ TEST_F(ModalTest, FocusMovesInAndTabStaysInside) {
 
 TEST_F(ModalTest, KeysStopAtTheModal) {
   int modalKeys = 0;
-  dialog.observe<engine::KeyInput>([&](engine::KeyInput&) { ++modalKeys; });
+  dialog.observe<plum::KeyInput>([&](plum::KeyInput&) { ++modalKeys; });
   press(Key::A);
   EXPECT_EQ(modalKeys, 1);
   EXPECT_EQ(rootKeys, 0);  // global shortcuts do not fire under a modal
@@ -135,7 +135,7 @@ TEST_F(ModalTest, EscapeAndOutsideClicksCloseNothingByDefault) {
   clickAt(centerOf(behindButton));
   EXPECT_TRUE(requests.empty());
   EXPECT_EQ(ui.focus().focused(), first);  // Escape did not drop focus either
-  EXPECT_EQ(engine::activeModal(root), dialog);
+  EXPECT_EQ(plum::activeModal(root), dialog);
 }
 
 TEST_F(ModalTest, FlagsTurnEscapeAndOutsideClicksIntoCloseRequests) {
@@ -145,20 +145,20 @@ TEST_F(ModalTest, FlagsTurnEscapeAndOutsideClicksIntoCloseRequests) {
   dialog.observe<CloseRequested>([&](flecs::entity self, CloseRequested& r) {
     requests.push_back(r.reason);
     if (r.reason == CloseReason::OutsideClick) {
-      self.add<engine::Hidden>();
+      self.add<plum::Hidden>();
     }
   });
   clickAt(centerOf(first));  // inside: no request
   press(Key::Escape);
   EXPECT_EQ(requests, std::vector<CloseReason>{CloseReason::Escape});
-  EXPECT_EQ(engine::activeModal(root), dialog);  // the observer chose to keep it open
+  EXPECT_EQ(plum::activeModal(root), dialog);  // the observer chose to keep it open
   clickAt({20, 580});
   EXPECT_EQ(requests, (std::vector<CloseReason>{CloseReason::Escape, CloseReason::OutsideClick}));
-  EXPECT_FALSE(engine::activeModal(root).is_valid());
+  EXPECT_FALSE(plum::activeModal(root).is_valid());
 }
 
 TEST_F(ModalTest, ClosingItGivesInputBack) {
-  dialog.add<engine::Hidden>();
+  dialog.add<plum::Hidden>();
   frame();
   clickAt(centerOf(behindButton));
   EXPECT_EQ(clicked, std::vector<flecs::entity>{behindButton});
@@ -178,20 +178,20 @@ TEST_F(ModalTest, ContextsOpenedInFrontOfItStayUsable) {
 
 TEST_F(ModalTest, TheWheelDoesNotScrollBehindIt) {
   const flecs::entity list = world.entity().child_of(behind)
-                                 .set<engine::LayoutContainer>({})
-                                 .set<engine::LayoutItem>({engine::SizeRule::fixed(100), engine::SizeRule::fixed(50)})
-                                 .set<engine::ScrollContainer>({.smooth = false});
+                                 .set<plum::LayoutContainer>({})
+                                 .set<plum::LayoutItem>({plum::SizeRule::fixed(100), plum::SizeRule::fixed(50)})
+                                 .set<plum::ScrollContainer>({.smooth = false});
   for (int i = 0; i < 5; ++i) {
-    world.entity().child_of(list).set<engine::LayoutItem>({engine::SizeRule::fixed(100), engine::SizeRule::fixed(40)});
+    world.entity().child_of(list).set<plum::LayoutItem>({plum::SizeRule::fixed(100), plum::SizeRule::fixed(40)});
   }
   frame();
   const glm::vec2 inside = centerOf(list) + glm::vec2{50, 25};
   frame({.position = inside, .wheel = {0, -1}});
-  EXPECT_EQ(list.get<engine::ScrollContainer>().offset.y, 0.0F);
-  dialog.add<engine::Hidden>();
+  EXPECT_EQ(list.get<plum::ScrollContainer>().offset.y, 0.0F);
+  dialog.add<plum::Hidden>();
   frame();
   frame({.position = inside, .wheel = {0, -1}});
-  EXPECT_GT(list.get<engine::ScrollContainer>().offset.y, 0.0F);
+  EXPECT_GT(list.get<plum::ScrollContainer>().offset.y, 0.0F);
 }
 
 }  // namespace
@@ -204,21 +204,21 @@ namespace {
 // observer list would have to grow.
 TEST(AfterEventsTest, ADialogOpensFromAClickAndClosesFromItsOwnButton) {
   flecs::world world;
-  engine::UiSystem ui{world};
-  NiceMock<engine::testing_support::MockRenderer> renderer;
+  plum::UiSystem ui{world};
+  NiceMock<plum::testing_support::MockRenderer> renderer;
   ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
   const flecs::entity root = world.entity().set<Transform2D>({});
   for (int i = 0; i < 200; ++i) {
-    world.entity().child_of(root).observe<engine::Click>([](engine::Click&) {});
+    world.entity().child_of(root).observe<plum::Click>([](plum::Click&) {});
   }
   const flecs::entity opener = world.entity().child_of(root)
                                    .set<Transform2D>({.position = {100, 100}})
                                    .set<BoxVisual>({.size = {100, 40}})
-                                   .add<engine::Interactive>();
+                                   .add<plum::Interactive>();
   flecs::entity dialog;
   flecs::entity ok;
-  opener.observe<engine::Click>([&, root](engine::Click&) {
-    engine::afterEvents(root.world(), [&, root] {
+  opener.observe<plum::Click>([&, root](plum::Click&) {
+    plum::afterEvents(root.world(), [&, root] {
       dialog = world.entity().child_of(root)
                    .set<Transform2D>({.position = {400, 300}})
                    .set<BoxVisual>({.size = {200, 100}})
@@ -226,12 +226,12 @@ TEST(AfterEventsTest, ADialogOpensFromAClickAndClosesFromItsOwnButton) {
       ok = world.entity().child_of(dialog)
                .set<Transform2D>({})
                .set<BoxVisual>({.size = {80, 30}})
-               .add<engine::Interactive>();
+               .add<plum::Interactive>();
       for (int i = 0; i < 100; ++i) {  // grows the Click observer list
-        world.entity().child_of(dialog).observe<engine::Click>([](engine::Click&) {});
+        world.entity().child_of(dialog).observe<plum::Click>([](plum::Click&) {});
       }
-      ok.observe<engine::Click>([&](engine::Click&) {
-        engine::afterEvents(dialog.world(), [&] { dialog.destruct(); });
+      ok.observe<plum::Click>([&](plum::Click&) {
+        plum::afterEvents(dialog.world(), [&] { dialog.destruct(); });
       });
     });
   });
@@ -241,24 +241,24 @@ TEST(AfterEventsTest, ADialogOpensFromAClickAndClosesFromItsOwnButton) {
   };
   click({100, 100});
   ASSERT_TRUE(dialog.is_valid());  // opened at the end of the update that delivered the click
-  EXPECT_EQ(engine::activeModal(root), dialog);
+  EXPECT_EQ(plum::activeModal(root), dialog);
   ui.update(root, {}, renderer);
   click({400, 300});
   EXPECT_FALSE(dialog.is_alive());
-  EXPECT_FALSE(engine::activeModal(root).is_valid());
+  EXPECT_FALSE(plum::activeModal(root).is_valid());
 }
 
 TEST(AfterEventsTest, RunsQueuedActionsInOrderAtTheEndOfTheUpdate) {
   flecs::world world;
-  engine::UiSystem ui{world};
-  NiceMock<engine::testing_support::MockRenderer> renderer;
+  plum::UiSystem ui{world};
+  NiceMock<plum::testing_support::MockRenderer> renderer;
   const flecs::entity root = world.entity().set<Transform2D>({});
   std::vector<int> ran;
-  engine::afterEvents(world, [&] {
+  plum::afterEvents(world, [&] {
     ran.push_back(1);
-    engine::afterEvents(world, [&] { ran.push_back(3); });  // queued by an action: same call
+    plum::afterEvents(world, [&] { ran.push_back(3); });  // queued by an action: same call
   });
-  engine::afterEvents(world, [&] { ran.push_back(2); });
+  plum::afterEvents(world, [&] { ran.push_back(2); });
   EXPECT_TRUE(ran.empty());
   ui.update(root, {}, renderer);
   EXPECT_EQ(ran, (std::vector<int>{1, 2, 3}));
@@ -294,7 +294,7 @@ TEST_F(ModalFocusTest, FocusGoesBackWhenTheModalCloses) {
 
   // Hiding it counts as closing too.
   const flecs::entity hidden = openDialog();
-  hidden.add<engine::Hidden>();
+  hidden.add<plum::Hidden>();
   frame();
   EXPECT_EQ(ui.focus().focused(), behindButton);
 }
@@ -329,10 +329,10 @@ TEST_F(ModalFocusTest, NothingComesBackWhenSomethingElseTookFocusOrItIsGone) {
 }
 
 TEST_F(ModalTest, DimDrawsABackdropOverTheWindowJustBelowTheModal) {
-  std::vector<engine::Box> boxes;
-  ON_CALL(renderer, drawBox(::testing::_)).WillByDefault([&](const engine::Box& box) { boxes.push_back(box); });
-  const auto backdrop = [&]() -> const engine::Box* {
-    for (const engine::Box& box : boxes) {
+  std::vector<plum::Box> boxes;
+  ON_CALL(renderer, drawBox(::testing::_)).WillByDefault([&](const plum::Box& box) { boxes.push_back(box); });
+  const auto backdrop = [&]() -> const plum::Box* {
+    for (const plum::Box& box : boxes) {
       if (box.size == glm::vec2(800, 600)) {
         return &box;
       }
@@ -345,19 +345,19 @@ TEST_F(ModalTest, DimDrawsABackdropOverTheWindowJustBelowTheModal) {
   dialog.ensure<Modal>().dim = 0.4F;
   boxes.clear();
   ui.draw(root, renderer);
-  const engine::Box* dim = backdrop();
+  const plum::Box* dim = backdrop();
   ASSERT_NE(dim, nullptr);
   EXPECT_EQ(dim->color, glm::vec4(0, 0, 0, 0.4F));
   EXPECT_EQ(dim->center, glm::vec2(400, 300));
-  const engine::EffectiveDrawOrder order = engine::effectiveDrawOrder(dialog);
+  const plum::EffectiveDrawOrder order = plum::effectiveDrawOrder(dialog);
   EXPECT_EQ(dim->layer, order.layer);
   EXPECT_EQ(dim->stack, order.stack);
-  for (const engine::Box& box : boxes) {
+  for (const plum::Box& box : boxes) {
     if (&box != dim && box.layer == dim->layer && box.stack == dim->stack) {
       EXPECT_LT(dim->z, box.z);  // under the modal's own boxes
     }
   }
-  const engine::EffectiveDrawOrder behindOrder = engine::effectiveDrawOrder(behindButton);
+  const plum::EffectiveDrawOrder behindOrder = plum::effectiveDrawOrder(behindButton);
   EXPECT_LT(std::tie(behindOrder.layer, behindOrder.stack), std::tie(dim->layer, dim->stack));  // over the rest
 
   // Presses on it are presses outside: blocked, and they can ask to close.

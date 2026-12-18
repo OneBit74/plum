@@ -5,12 +5,12 @@
 #include <random>
 #include <vector>
 
-#include "engine/render/atlas_packer.hpp"
-#include "engine/render/image_data.hpp"
+#include "plum/render/atlas_packer.hpp"
+#include "plum/render/image_data.hpp"
 
 namespace {
 
-using engine::AtlasPacker;
+using plum::AtlasPacker;
 
 bool overlaps(const AtlasPacker::Rect& a, const AtlasPacker::Rect& b) {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height;
@@ -130,8 +130,8 @@ TEST(AtlasPackerTest, RejectsWhatCannotFit) {
 TEST(PadImageTest, RepeatsEdgesAndAlignsTheSize) {
   // 2x1: red, then green with half alpha.
   const std::array<std::uint8_t, 8> pixels{255, 0, 0, 255, 0, 255, 0, 128};
-  const engine::ImageData image = engine::makeImage(2, 1, pixels);
-  const engine::ImageData padded = engine::padImage(image, 3, 8);
+  const plum::ImageData image = plum::makeImage(2, 1, pixels);
+  const plum::ImageData padded = plum::padImage(image, 3, 8);
 
   ASSERT_EQ(padded.width, 8U);   // 2 + 2 * 3 = 8
   ASSERT_EQ(padded.height, 8U);  // 1 + 6 = 7, aligned up to 8

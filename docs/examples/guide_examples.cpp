@@ -8,25 +8,25 @@
 #include <utility>
 #include <vector>
 
-#include "engine/ecs/after_events.hpp"
-#include "engine/core/state.hpp"
-#include "engine/ecs/animation.hpp"
-#include "engine/ecs/bindings.hpp"
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/focus.hpp"
-#include "engine/ecs/interaction.hpp"
-#include "engine/ecs/layout.hpp"
-#include "engine/ecs/modal.hpp"
-#include "engine/ecs/scene.hpp"
-#include "engine/ecs/scroll.hpp"
-#include "engine/ecs/text_field.hpp"
-#include "engine/ecs/theme.hpp"
-#include "engine/ecs/widgets.hpp"
+#include "plum/ecs/after_events.hpp"
+#include "plum/core/state.hpp"
+#include "plum/ecs/animation.hpp"
+#include "plum/ecs/bindings.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/modal.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/ecs/theme.hpp"
+#include "plum/ecs/widgets.hpp"
 
 // Only the marked parts appear in the guide; keep them self-explaining. Every example may
 // use `world` and `root` (the scene root it builds under).
 
-namespace engine::guide {
+namespace plum::guide {
 namespace {
 
 // --- Component reference ---
@@ -34,16 +34,16 @@ namespace {
 flecs::entity buttons(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin buttons
-  const flecs::entity window = engine::makeWindow(root, {.title = "Buttons"});
-  const flecs::entity row = world.entity().child_of(window).set<engine::LayoutContainer>(
-      {.direction = engine::LayoutDirection::Row, .gap = 8, .align = engine::LayoutAlign::Center});
-  engine::makeButton(row, "Cancel");
-  engine::makeButton(row, "Save", {.role = engine::ThemeColor::Accent});
-  engine::makeButton(row, "Delete", {.role = engine::ThemeColor::Danger});
+  const flecs::entity window = plum::makeWindow(root, {.title = "Buttons"});
+  const flecs::entity row = world.entity().child_of(window).set<plum::LayoutContainer>(
+      {.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center});
+  plum::makeButton(row, "Cancel");
+  plum::makeButton(row, "Save", {.role = plum::ThemeColor::Accent});
+  plum::makeButton(row, "Delete", {.role = plum::ThemeColor::Danger});
   // An icon-sized round button: no text, no padding, a fixed size.
-  engine::makeButton(row, "", {.role = engine::ThemeColor::Danger, .padding = glm::vec4{0},
-                               .radius = engine::ThemeRadius::Round})
-      .set<engine::LayoutItem>({engine::SizeRule::fixed(22), engine::SizeRule::fixed(22)});
+  plum::makeButton(row, "", {.role = plum::ThemeColor::Danger, .padding = glm::vec4{0},
+                               .radius = plum::ThemeRadius::Round})
+      .set<plum::LayoutItem>({plum::SizeRule::fixed(22), plum::SizeRule::fixed(22)});
   // guide:end
   return window;
 }
@@ -52,15 +52,15 @@ flecs::entity form(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin form
   const flecs::entity window =
-      engine::makeWindow(root, {.width = engine::SizeRule::fixed(300), .gap = 8, .title = "Profile"});
+      plum::makeWindow(root, {.width = plum::SizeRule::fixed(300), .gap = 8, .title = "Profile"});
   const flecs::entity name =
-      world.entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Name"});
-  name.ensure<engine::TextField>().editor.setText("Ada Lovelace");
-  world.entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Password", .password = true});
-  world.entity().child_of(window).set<engine::TextField>(
+      world.entity().child_of(window).set<plum::TextField>({.size = 15, .placeholder = "Name"});
+  name.ensure<plum::TextField>().editor.setText("Ada Lovelace");
+  world.entity().child_of(window).set<plum::TextField>({.size = 15, .placeholder = "Password", .password = true});
+  world.entity().child_of(window).set<plum::TextField>(
       {.size = 15, .placeholder = "About you (several lines)", .multiline = true, .rows = 3});
-  world.entity().child_of(window).set<engine::Checkbox>({.checked = true, .label = "Remember me"});
-  engine::makeButton(window, "Sign in", {.role = engine::ThemeColor::Accent});
+  world.entity().child_of(window).set<plum::Checkbox>({.checked = true, .label = "Remember me"});
+  plum::makeButton(window, "Sign in", {.role = plum::ThemeColor::Accent});
   // guide:end
   return window;
 }
@@ -68,13 +68,13 @@ flecs::entity form(flecs::entity root) {
 flecs::entity choices(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin choices
-  const flecs::entity window = engine::makeWindow(root, {.gap = 10, .title = "Settings"});
-  world.entity().child_of(window).set<engine::Checkbox>({.checked = true, .label = "Sound"});
-  world.entity().child_of(window).set<engine::Checkbox>({.label = "Music"});
-  world.entity().child_of(window).set<engine::ToggleSwitch>({.on = true, .label = "Vsync"});
-  world.entity().child_of(window).set<engine::ToggleSwitch>({.label = "Fullscreen"});
-  world.entity().child_of(window).set<engine::RadioGroup>(
-      {.options = {"Low", "Medium", "High"}, .selected = 1, .direction = engine::LayoutDirection::Row});
+  const flecs::entity window = plum::makeWindow(root, {.gap = 10, .title = "Settings"});
+  world.entity().child_of(window).set<plum::Checkbox>({.checked = true, .label = "Sound"});
+  world.entity().child_of(window).set<plum::Checkbox>({.label = "Music"});
+  world.entity().child_of(window).set<plum::ToggleSwitch>({.on = true, .label = "Vsync"});
+  world.entity().child_of(window).set<plum::ToggleSwitch>({.label = "Fullscreen"});
+  world.entity().child_of(window).set<plum::RadioGroup>(
+      {.options = {"Low", "Medium", "High"}, .selected = 1, .direction = plum::LayoutDirection::Row});
   // guide:end
   return window;
 }
@@ -83,20 +83,20 @@ flecs::entity tabsNumbersProgress(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin tabs-number-progress
   const flecs::entity window =
-      engine::makeWindow(root, {.width = engine::SizeRule::fixed(300), .title = "Export"});
+      plum::makeWindow(root, {.width = plum::SizeRule::fixed(300), .title = "Export"});
   const flecs::entity tabs =
-      world.entity().child_of(window).set<engine::Tabs>({.labels = {"Image", "Video", "Audio"}});
+      world.entity().child_of(window).set<plum::Tabs>({.labels = {"Image", "Video", "Audio"}});
   // The pages: the Tabs entity's other children, one shown at a time.
-  const flecs::entity image = world.entity().child_of(tabs).set<engine::LayoutContainer>(
-      {.direction = engine::LayoutDirection::Column, .gap = 8, .align = engine::LayoutAlign::Stretch});
-  engine::makeLabel(tabs, "Video settings");  // page 2
-  engine::makeLabel(tabs, "Audio settings");  // page 3
-  const flecs::entity quality = world.entity().child_of(image).set<engine::LayoutContainer>(
-      {.direction = engine::LayoutDirection::Row, .gap = 10, .align = engine::LayoutAlign::Center});
-  engine::makeLabel(quality, "Quality").set<engine::LayoutItem>({engine::SizeRule::grow()});
-  world.entity().child_of(quality).set<engine::NumberField>({.value = 85, .min = 1, .max = 100});
-  engine::makeLabel(image, "Exporting 3 of 8", 0.0F, engine::ThemeColor::TextDim);
-  world.entity().child_of(image).set<engine::ProgressBar>({.value = 0.4F});
+  const flecs::entity image = world.entity().child_of(tabs).set<plum::LayoutContainer>(
+      {.direction = plum::LayoutDirection::Column, .gap = 8, .align = plum::LayoutAlign::Stretch});
+  plum::makeLabel(tabs, "Video settings");  // page 2
+  plum::makeLabel(tabs, "Audio settings");  // page 3
+  const flecs::entity quality = world.entity().child_of(image).set<plum::LayoutContainer>(
+      {.direction = plum::LayoutDirection::Row, .gap = 10, .align = plum::LayoutAlign::Center});
+  plum::makeLabel(quality, "Quality").set<plum::LayoutItem>({plum::SizeRule::grow()});
+  world.entity().child_of(quality).set<plum::NumberField>({.value = 85, .min = 1, .max = 100});
+  plum::makeLabel(image, "Exporting 3 of 8", 0.0F, plum::ThemeColor::TextDim);
+  world.entity().child_of(image).set<plum::ProgressBar>({.value = 0.4F});
   // guide:end
   return window;
 }
@@ -104,15 +104,15 @@ flecs::entity tabsNumbersProgress(flecs::entity root) {
 flecs::entity verticalTabs(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin tabs-vertical
-  const flecs::entity window = engine::makeWindow(root, {.title = "Preferences"});
-  const flecs::entity tabs = world.entity().child_of(window).set<engine::Tabs>(
+  const flecs::entity window = plum::makeWindow(root, {.title = "Preferences"});
+  const flecs::entity tabs = world.entity().child_of(window).set<plum::Tabs>(
       {.labels = {"General", "Appearance", "Shortcuts"}, .selected = 1, .vertical = true});
-  engine::makeLabel(tabs, "General settings");
-  const flecs::entity appearance = world.entity().child_of(tabs).set<engine::LayoutContainer>(
-      {.direction = engine::LayoutDirection::Column, .gap = 8});
-  world.entity().child_of(appearance).set<engine::ToggleSwitch>({.on = true, .label = "Dark theme"});
-  world.entity().child_of(appearance).set<engine::Checkbox>({.label = "Reduce motion"});
-  engine::makeLabel(tabs, "Keyboard shortcuts");
+  plum::makeLabel(tabs, "General settings");
+  const flecs::entity appearance = world.entity().child_of(tabs).set<plum::LayoutContainer>(
+      {.direction = plum::LayoutDirection::Column, .gap = 8});
+  world.entity().child_of(appearance).set<plum::ToggleSwitch>({.on = true, .label = "Dark theme"});
+  world.entity().child_of(appearance).set<plum::Checkbox>({.label = "Reduce motion"});
+  plum::makeLabel(tabs, "Keyboard shortcuts");
   // guide:end
   return window;
 }
@@ -120,15 +120,15 @@ flecs::entity verticalTabs(flecs::entity root) {
 flecs::entity editableTabs(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin tabs-editable
-  const flecs::entity window = engine::makeWindow(root, {.width = engine::SizeRule::fixed(340), .title = "Editor"});
-  const flecs::entity tabs = world.entity().child_of(window).set<engine::Tabs>(
+  const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(340), .title = "Editor"});
+  const flecs::entity tabs = world.entity().child_of(window).set<plum::Tabs>(
       {.labels = {"main.cpp", "scene.cpp", "notes.md"}, .closable = true, .reorderable = true});
   for (const char* text : {"int main() { ... }", "void submit() { ... }", "# Notes"}) {
-    engine::makeLabel(tabs, text, 0.0F, engine::ThemeColor::TextDim);
+    plum::makeLabel(tabs, text, 0.0F, plum::ThemeColor::TextDim);
   }
   // Nothing closes by itself: the app agrees (or asks to save first).
-  tabs.observe<engine::TabCloseRequested>([](engine::TabCloseRequested& request) {
-    engine::closeTab(request.tabs, request.index);
+  tabs.observe<plum::TabCloseRequested>([](plum::TabCloseRequested& request) {
+    plum::closeTab(request.tabs, request.index);
   });
   // guide:end
   return window;
@@ -137,25 +137,25 @@ flecs::entity editableTabs(flecs::entity root) {
 flecs::entity contextMenu(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin context-menu
-  const flecs::entity window = engine::makeWindow(root, {.width = engine::SizeRule::fixed(220), .title = "Files"});
-  const flecs::entity row = engine::makeButton(window, "report.pdf", {.role = engine::ThemeColor::Surface});
-  row.set<engine::ContextMenu>(
+  const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(220), .title = "Files"});
+  const flecs::entity row = plum::makeButton(window, "report.pdf", {.role = plum::ThemeColor::Surface});
+  row.set<plum::ContextMenu>(
          {.items = {{.label = "Open"},
                     {.label = "Open with", .submenu = {{.label = "Viewer"}, {.label = "Editor"}, {.label = "Browser"}}},
                     {.separator = true},
                     {.label = "Rename", .enabled = false},
                     {.label = "Delete"}}})
-      .observe<engine::MenuChosen>([](flecs::entity self, engine::MenuChosen& chosen) {
+      .observe<plum::MenuChosen>([](flecs::entity self, plum::MenuChosen& chosen) {
         // chosen.path: {0} Open, {1, 0..2} Open with > ..., {4} Delete
         if (chosen.path == std::vector<int>{4}) {
-          self.add<engine::Hidden>();
+          self.add<plum::Hidden>();
         }
       });
   // guide:end
   // The picture shows it open, with its submenu.
-  engine::openContextMenu(row, {150, 75});
-  row.ensure<engine::ContextMenu>().submenus = {{.item = 1, .highlighted = 1}};
-  row.ensure<engine::ContextMenu>().highlighted = 1;
+  plum::openContextMenu(row, {150, 75});
+  row.ensure<plum::ContextMenu>().submenus = {{.item = 1, .highlighted = 1}};
+  row.ensure<plum::ContextMenu>().highlighted = 1;
   (void)world;
   return window;
 }
@@ -164,11 +164,11 @@ flecs::entity sliderAndDropdown(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin slider-dropdown
   const flecs::entity window =
-      engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 10, .title = "Audio"});
+      plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .gap = 10, .title = "Audio"});
   world.entity().child_of(window)
-      .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(6)})
-      .set<engine::Slider>({.value = 70, .min = 0, .max = 100});
-  world.entity().child_of(window).set<engine::Dropdown>(
+      .set<plum::LayoutItem>({plum::SizeRule::grow(), plum::SizeRule::fixed(6)})
+      .set<plum::Slider>({.value = 70, .min = 0, .max = 100});
+  world.entity().child_of(window).set<plum::Dropdown>(
       {.options = {"Speakers", "Headphones", "HDMI"}, .selected = 1, .open = true});
   // guide:end
   return window;
@@ -177,13 +177,13 @@ flecs::entity sliderAndDropdown(flecs::entity root) {
 flecs::entity colorPicker(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin color-picker
-  const flecs::entity window = engine::makeWindow(root, {.title = "Accent color"});
+  const flecs::entity window = plum::makeWindow(root, {.title = "Accent color"});
   world.entity().child_of(window)
-      .set<engine::ColorPicker>({.color = {0.36F, 0.42F, 0.95F, 1.0F}})
-      .observe<engine::ColorChanged>([](flecs::entity self, engine::ColorChanged& changed) {
-        engine::Theme theme = engine::themeOf(self.world());  // the picked color becomes the accent
-        theme.set(engine::ThemeColor::Accent, changed.color);
-        self.world().set<engine::Theme>(theme);
+      .set<plum::ColorPicker>({.color = {0.36F, 0.42F, 0.95F, 1.0F}})
+      .observe<plum::ColorChanged>([](flecs::entity self, plum::ColorChanged& changed) {
+        plum::Theme theme = plum::themeOf(self.world());  // the picked color becomes the accent
+        theme.set(plum::ThemeColor::Accent, changed.color);
+        self.world().set<plum::Theme>(theme);
       });
   // guide:end
   return window;
@@ -194,22 +194,22 @@ flecs::entity shapes(flecs::entity root) {
   // guide:begin shapes
   // A layout root of its own: its LayoutItem (fit) sizes it to its content.
   const flecs::entity row = world.entity().child_of(root)
-      .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row, .gap = 16})
-      .set<engine::LayoutItem>({});
+      .set<plum::LayoutContainer>({.direction = plum::LayoutDirection::Row, .gap = 16})
+      .set<plum::LayoutItem>({});
   const auto shape = [&] {
-    return world.entity().child_of(row).set<engine::LayoutItem>(
-        {engine::SizeRule::fixed(90), engine::SizeRule::fixed(60)});
+    return world.entity().child_of(row).set<plum::LayoutItem>(
+        {plum::SizeRule::fixed(90), plum::SizeRule::fixed(60)});
   };
   const glm::vec4 blue{0.36F, 0.42F, 0.95F, 1.0F};
-  shape().set<engine::BoxVisual>({.color = blue, .cornerRadii = glm::vec4{12}});               // rounded
-  shape().set<engine::BoxVisual>({.color = blue, .cornerRadii = {24, 0, 24, 0}});              // two corners
-  shape().set<engine::BorderVisual>({.width = 3, .color = blue, .cornerRadii = glm::vec4{8}}); // outline
-  shape().set<engine::GradientVisual>({.from = blue, .to = {0.9F, 0.4F, 0.6F, 1.0F},
+  shape().set<plum::BoxVisual>({.color = blue, .cornerRadii = glm::vec4{12}});               // rounded
+  shape().set<plum::BoxVisual>({.color = blue, .cornerRadii = {24, 0, 24, 0}});              // two corners
+  shape().set<plum::BorderVisual>({.width = 3, .color = blue, .cornerRadii = glm::vec4{8}}); // outline
+  shape().set<plum::GradientVisual>({.from = blue, .to = {0.9F, 0.4F, 0.6F, 1.0F},
                                        .cornerRadii = glm::vec4{8}});                         // gradient
-  shape().set<engine::BoxVisual>({.color = blue, .cornerRadii = glm::vec4{30}});               // pill
+  shape().set<plum::BoxVisual>({.color = blue, .cornerRadii = glm::vec4{30}});               // pill
   shape()
-      .set<engine::BoxVisual>({.color = {0.95F, 0.95F, 0.97F, 1.0F}, .cornerRadii = glm::vec4{10}})
-      .set<engine::ShadowVisual>({.offset = {0, 6}, .blur = 18,
+      .set<plum::BoxVisual>({.color = {0.95F, 0.95F, 0.97F, 1.0F}, .cornerRadii = glm::vec4{10}})
+      .set<plum::ShadowVisual>({.offset = {0, 6}, .blur = 18,
                                   .color = glm::vec4{0, 0, 0, 0.8F}});                         // shadow
   // guide:end
   return row;
@@ -218,12 +218,12 @@ flecs::entity shapes(flecs::entity root) {
 flecs::entity lightTheme(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin light-theme
-  world.set<engine::Theme>(engine::Theme::light());
+  world.set<plum::Theme>(plum::Theme::light());
   const flecs::entity window =
-      engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 8, .title = "Light theme"});
-  world.entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Search"});
-  world.entity().child_of(window).set<engine::ToggleSwitch>({.on = true, .label = "Notifications"});
-  engine::makeButton(window, "Apply", {.role = engine::ThemeColor::Accent});
+      plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .gap = 8, .title = "Light theme"});
+  world.entity().child_of(window).set<plum::TextField>({.size = 15, .placeholder = "Search"});
+  world.entity().child_of(window).set<plum::ToggleSwitch>({.on = true, .label = "Notifications"});
+  plum::makeButton(window, "Apply", {.role = plum::ThemeColor::Accent});
   // guide:end
   return window;
 }
@@ -231,16 +231,16 @@ flecs::entity lightTheme(flecs::entity root) {
 flecs::entity scrollList(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin scroll-list
-  const flecs::entity window = engine::makeWindow(root, {.width = engine::SizeRule::fixed(200), .title = "Files"});
+  const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(200), .title = "Files"});
   const flecs::entity list =
       world.entity().child_of(window)
-          .set<engine::LayoutContainer>({.gap = 2, .align = engine::LayoutAlign::Stretch})
-          .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(140)})
-          .set<engine::ScrollContainer>({})
-          .set<engine::ReorderableChildren>({});  // rows reorder by drag and drop
+          .set<plum::LayoutContainer>({.gap = 2, .align = plum::LayoutAlign::Stretch})
+          .set<plum::LayoutItem>({plum::SizeRule::grow(), plum::SizeRule::fixed(140)})
+          .set<plum::ScrollContainer>({})
+          .set<plum::ReorderableChildren>({});  // rows reorder by drag and drop
   for (int i = 1; i <= 20; ++i) {
-    engine::makeButton(list, "file-" + std::to_string(i) + ".txt",
-                       {.role = i % 2 == 0 ? engine::ThemeColor::Raised : engine::ThemeColor::Surface,
+    plum::makeButton(list, "file-" + std::to_string(i) + ".txt",
+                       {.role = i % 2 == 0 ? plum::ThemeColor::Raised : plum::ThemeColor::Surface,
                         .textSize = 14, .padding = {8, 4, 8, 4}});
   }
   // guide:end
@@ -252,22 +252,22 @@ flecs::entity scrollList(flecs::entity root) {
 flecs::entity recipeButton(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-button
-  const flecs::entity parent = engine::makeWindow(root, {.align = engine::LayoutAlign::Start, .title = "Two buttons"});
+  const flecs::entity parent = plum::makeWindow(root, {.align = plum::LayoutAlign::Start, .title = "Two buttons"});
   // By hand, in your own color: a row container with a box, and a text child (both are laid
   // out, and get a Transform2D, without saying so).
   const flecs::entity button =
       world.entity()
           .child_of(parent)
-          .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row, .padding = {14, 6, 14, 6}})
-          .set<engine::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}, .cornerRadii = glm::vec4{6}})
-          .add<engine::Interactive>()
-          .add<engine::Focusable>();
-  world.entity().child_of(button).set<engine::TextVisual>({.text = "OK", .size = 16.0F});
-  button.observe<engine::Click>([](engine::Click&) { /* clicked, by mouse or keyboard */ });
+          .set<plum::LayoutContainer>({.direction = plum::LayoutDirection::Row, .padding = {14, 6, 14, 6}})
+          .set<plum::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}, .cornerRadii = glm::vec4{6}})
+          .add<plum::Interactive>()
+          .add<plum::Focusable>();
+  world.entity().child_of(button).set<plum::TextVisual>({.text = "OK", .size = 16.0F});
+  button.observe<plum::Click>([](plum::Click&) { /* clicked, by mouse or keyboard */ });
 
   // The same with the building block, in theme colors with hover and press feedback:
-  const flecs::entity cancel = engine::makeButton(parent, "Cancel", {.textSize = 16.0F});
-  cancel.observe<engine::Click>([](engine::Click&) { /* ... */ });
+  const flecs::entity cancel = plum::makeButton(parent, "Cancel", {.textSize = 16.0F});
+  cancel.observe<plum::Click>([](plum::Click&) { /* ... */ });
   // guide:end
   return parent;
 }
@@ -279,18 +279,18 @@ flecs::entity recipeTheming(flecs::entity root) {
   const flecs::entity panel =
       world.entity()
           .child_of(root)
-          .set<engine::LayoutContainer>({.padding = glm::vec4{12}, .gap = 8})
-          .set<engine::LayoutItem>({})
-          .set<engine::BoxVisual>({})
-          .set<engine::BorderVisual>({.width = 1})
-          .set<engine::Themed>({.box = engine::ThemeColor::Window, .border = engine::ThemeColor::Border});
-  world.entity().child_of(panel).set<engine::TextVisual>({.text = "Our brand", .size = 18})
-      .set<engine::Themed>({.text = engine::ThemeColor::Text});
-  engine::makeButton(panel, "Buy now", {.role = engine::ThemeColor::Accent});
+          .set<plum::LayoutContainer>({.padding = glm::vec4{12}, .gap = 8})
+          .set<plum::LayoutItem>({})
+          .set<plum::BoxVisual>({})
+          .set<plum::BorderVisual>({.width = 1})
+          .set<plum::Themed>({.box = plum::ThemeColor::Window, .border = plum::ThemeColor::Border});
+  world.entity().child_of(panel).set<plum::TextVisual>({.text = "Our brand", .size = 18})
+      .set<plum::Themed>({.text = plum::ThemeColor::Text});
+  plum::makeButton(panel, "Buy now", {.role = plum::ThemeColor::Accent});
   // ...so a new theme restyles them (and the widgets) in the next frame.
-  engine::Theme brand = engine::Theme::dark();  // or engine::Theme::light()
-  brand.set(engine::ThemeColor::Accent, {0.9F, 0.4F, 0.1F, 1.0F});
-  world.set<engine::Theme>(brand);
+  plum::Theme brand = plum::Theme::dark();  // or plum::Theme::light()
+  brand.set(plum::ThemeColor::Accent, {0.9F, 0.4F, 0.1F, 1.0F});
+  world.set<plum::Theme>(brand);
   // guide:end
   return panel;
 }
@@ -301,18 +301,18 @@ flecs::entity recipePanel(flecs::entity root) {
   const flecs::entity panel =
       world.entity()
           .child_of(root)
-          .set<engine::Transform2D>({.position = {40, 40}})  // the panel itself is placed by hand
-          .set<engine::LayoutContainer>({.padding = glm::vec4{12}, .gap = 8, .align = engine::LayoutAlign::Stretch})
-          .set<engine::LayoutItem>({engine::SizeRule::fixed(300), engine::SizeRule::fit()})
-          .set<engine::BoxVisual>({.color = {0.22F, 0.24F, 0.32F, 1.0F}, .cornerRadii = glm::vec4{8}});
+          .set<plum::Transform2D>({.position = {40, 40}})  // the panel itself is placed by hand
+          .set<plum::LayoutContainer>({.padding = glm::vec4{12}, .gap = 8, .align = plum::LayoutAlign::Stretch})
+          .set<plum::LayoutItem>({plum::SizeRule::fixed(300), plum::SizeRule::fit()})
+          .set<plum::BoxVisual>({.color = {0.22F, 0.24F, 0.32F, 1.0F}, .cornerRadii = glm::vec4{8}});
   // A row: label on the left, value pushed to the right (pushToEnd). Children of a
   // container are laid out by default; LayoutItem only where the sizing differs.
   const flecs::entity row =
-      world.entity().child_of(panel).set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row});
-  world.entity().child_of(row).set<engine::TextVisual>({.text = "Volume"});
+      world.entity().child_of(panel).set<plum::LayoutContainer>({.direction = plum::LayoutDirection::Row});
+  world.entity().child_of(row).set<plum::TextVisual>({.text = "Volume"});
   world.entity().child_of(row)
-      .set<engine::TextVisual>({.text = "80 %"})
-      .set<engine::LayoutItem>({.pushToEnd = true});
+      .set<plum::TextVisual>({.text = "80 %"})
+      .set<plum::LayoutItem>({.pushToEnd = true});
   // A layout root: UiSystem::update lays it out every frame.
   // guide:end
   return panel;
@@ -322,25 +322,25 @@ flecs::entity recipeDragging(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-dragging
   const flecs::entity panel =
-      engine::makeWindow(root, {.width = engine::SizeRule::fixed(240), .gap = 10, .draggable = false});
+      plum::makeWindow(root, {.width = plum::SizeRule::fixed(240), .gap = 10, .draggable = false});
   // Drag the panel by its header. The panel is a layout root (laid out by UiSystem), so
   // layout leaves its own position alone.
-  engine::makeLabel(panel, "Drag the panel by this line").set<engine::Draggable>({.target = panel});
+  plum::makeLabel(panel, "Drag the panel by this line").set<plum::Draggable>({.target = panel});
 
   // A slider knob on a 200 px track: horizontal only, clamped to the track. The track is no
   // container, so layout does not place the knob (inside a container, make it Floating).
   const flecs::entity track =
       world.entity().child_of(panel)
-          .set<engine::LayoutItem>({engine::SizeRule::fixed(200), engine::SizeRule::fixed(6)})
-          .set<engine::BoxVisual>({.color = {0.3F, 0.32F, 0.4F, 1.0F}, .cornerRadii = glm::vec4{3}});
-  const flecs::entity volume = engine::makeLabel(panel, "Volume 60 %", 0.0F, engine::ThemeColor::TextDim);
+          .set<plum::LayoutItem>({plum::SizeRule::fixed(200), plum::SizeRule::fixed(6)})
+          .set<plum::BoxVisual>({.color = {0.3F, 0.32F, 0.4F, 1.0F}, .cornerRadii = glm::vec4{3}});
+  const flecs::entity volume = plum::makeLabel(panel, "Volume 60 %", 0.0F, plum::ThemeColor::TextDim);
   world.entity().child_of(track)
-      .set<engine::Transform2D>({.position = {120, 3}})
-      .set<engine::BoxVisual>({.size = {14, 14}, .cornerRadii = glm::vec4{7}})
-      .set<engine::Draggable>({.vertical = false, .min = {0, 3}, .max = {200, 3}, .threshold = 0})
-      .observe<engine::DragMove>([volume](engine::DragMove& move) {
+      .set<plum::Transform2D>({.position = {120, 3}})
+      .set<plum::BoxVisual>({.size = {14, 14}, .cornerRadii = glm::vec4{7}})
+      .set<plum::Draggable>({.vertical = false, .min = {0, 3}, .max = {200, 3}, .threshold = 0})
+      .observe<plum::DragMove>([volume](plum::DragMove& move) {
         const int percent = static_cast<int>(move.position.x / 2.0F);  // 0..200 px -> 0..100 %
-        volume.ensure<engine::TextVisual>().text = "Volume " + std::to_string(percent) + " %";
+        volume.ensure<plum::TextVisual>().text = "Volume " + std::to_string(percent) + " %";
       });
   // guide:end
   return panel;
@@ -349,17 +349,17 @@ flecs::entity recipeDragging(flecs::entity root) {
 flecs::entity recipeDragAndDrop(flecs::entity root) {
   // guide:begin recipe-drag-drop
   const flecs::entity list =
-      engine::makeWindow(root, {.width = engine::SizeRule::fixed(180), .gap = 2, .title = "Drag a row"});
+      plum::makeWindow(root, {.width = plum::SizeRule::fixed(180), .gap = 2, .title = "Drag a row"});
   for (const char* item : {"Apples", "Bread", "Cheese", "Dates"}) {
-    const flecs::entity row = engine::makeButton(list, item, {.role = engine::ThemeColor::Surface});
+    const flecs::entity row = plum::makeButton(list, item, {.role = plum::ThemeColor::Surface});
     // Every row is both draggable and a drop target for rows. Rows are laid out: while one
     // is dragged it keeps its slot; dropped on another row it moves before or after it.
-    row.set<engine::Draggable>({.dropKind = "row"}).set<engine::DropTarget>({.accepts = "row"});
-    row.observe<engine::Drop>([](flecs::entity self, engine::Drop& drop) {
-      if (drop.local.y < self.get<engine::LayoutRect>().size.y * 0.5F) {
-        engine::placeBefore(drop.dragged, self);
+    row.set<plum::Draggable>({.dropKind = "row"}).set<plum::DropTarget>({.accepts = "row"});
+    row.observe<plum::Drop>([](flecs::entity self, plum::Drop& drop) {
+      if (drop.local.y < self.get<plum::LayoutRect>().size.y * 0.5F) {
+        plum::placeBefore(drop.dragged, self);
       } else {
-        engine::placeAfter(drop.dragged, self);
+        plum::placeAfter(drop.dragged, self);
       }
     });
   }
@@ -371,33 +371,33 @@ flecs::entity recipeWidgets(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-widgets
   const flecs::entity panel =
-      engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 10, .title = "Widgets"});
-  const flecs::entity status = engine::makeLabel(panel, "Change something", 0.0F, engine::ThemeColor::TextDim);
+      plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .gap = 10, .title = "Widgets"});
+  const flecs::entity status = plum::makeLabel(panel, "Change something", 0.0F, plum::ThemeColor::TextDim);
   // A slider: the entity is the track (give it a size); a knob is created for it.
   world.entity().child_of(panel)
-      .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(6)})
-      .set<engine::Slider>({.value = 50, .min = 0, .max = 100, .step = 1})
-      .observe<engine::ValueChanged>([status](engine::ValueChanged& changed) {
-        status.ensure<engine::TextVisual>().text = "Volume " + std::to_string(static_cast<int>(changed.value));
+      .set<plum::LayoutItem>({plum::SizeRule::grow(), plum::SizeRule::fixed(6)})
+      .set<plum::Slider>({.value = 50, .min = 0, .max = 100, .step = 1})
+      .observe<plum::ValueChanged>([status](plum::ValueChanged& changed) {
+        status.ensure<plum::TextVisual>().text = "Volume " + std::to_string(static_cast<int>(changed.value));
       });
   // A dropdown selection.
   world.entity().child_of(panel)
-      .set<engine::Dropdown>({.options = {"Low", "Medium", "High"}, .selected = 1})
-      .observe<engine::SelectionChanged>([status](engine::SelectionChanged& chosen) {
-        status.ensure<engine::TextVisual>().text = "Quality " + std::to_string(chosen.index);
+      .set<plum::Dropdown>({.options = {"Low", "Medium", "High"}, .selected = 1})
+      .observe<plum::SelectionChanged>([status](plum::SelectionChanged& chosen) {
+        status.ensure<plum::TextVisual>().text = "Quality " + std::to_string(chosen.index);
       });
   // A list whose rows reorder by drag and drop.
   const flecs::entity list = world.entity().child_of(panel)
-      .set<engine::LayoutContainer>({.gap = 2, .align = engine::LayoutAlign::Stretch})
-      .set<engine::ReorderableChildren>({.kind = "row"});
+      .set<plum::LayoutContainer>({.gap = 2, .align = plum::LayoutAlign::Stretch})
+      .set<plum::ReorderableChildren>({.kind = "row"});
   for (const char* item : {"First", "Second", "Third"}) {
-    engine::makeButton(list, item, {.role = engine::ThemeColor::Surface});
+    plum::makeButton(list, item, {.role = plum::ThemeColor::Surface});
   }
-  list.observe<engine::Reordered>([status](engine::Reordered&) {
-    status.ensure<engine::TextVisual>().text = "Reordered";
+  list.observe<plum::Reordered>([status](plum::Reordered&) {
+    status.ensure<plum::TextVisual>().text = "Reordered";
   });
   // A grip at the panel's bottom-right corner that resizes it (never below its content).
-  world.entity().child_of(panel).set<engine::ResizeHandle>({});
+  world.entity().child_of(panel).set<plum::ResizeHandle>({});
   // guide:end
   return panel;
 }
@@ -405,13 +405,13 @@ flecs::entity recipeWidgets(flecs::entity root) {
 flecs::entity recipeTextField(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-text-field
-  const flecs::entity panel = engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 8});
-  const flecs::entity greeting = engine::makeLabel(panel, "What is your name?");
+  const flecs::entity panel = plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .gap = 8});
+  const flecs::entity greeting = plum::makeLabel(panel, "What is your name?");
   const flecs::entity name =
-      world.entity().child_of(panel).set<engine::TextField>({.size = 15.0F, .placeholder = "your name"});
+      world.entity().child_of(panel).set<plum::TextField>({.size = 15.0F, .placeholder = "your name"});
   // The observer gets the field itself as `self`; only the greeting is captured.
-  name.observe<engine::TextSubmitted>([greeting](flecs::entity self) {  // Enter
-    greeting.ensure<engine::TextVisual>().text = "Hello, " + self.get<engine::TextField>().text() + "!";
+  name.observe<plum::TextSubmitted>([greeting](flecs::entity self) {  // Enter
+    greeting.ensure<plum::TextVisual>().text = "Hello, " + self.get<plum::TextField>().text() + "!";
   });
   // Multi-line: .multiline = true, .rows = 4
   // guide:end
@@ -421,15 +421,15 @@ flecs::entity recipeTextField(flecs::entity root) {
 flecs::entity recipeScrolling(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-scrolling
-  const flecs::entity panel = engine::makeWindow(root, {.width = engine::SizeRule::fixed(200), .title = "50 rows"});
+  const flecs::entity panel = plum::makeWindow(root, {.width = plum::SizeRule::fixed(200), .title = "50 rows"});
   const flecs::entity list =
       world.entity()
           .child_of(panel)
-          .set<engine::LayoutContainer>({.gap = 2, .align = engine::LayoutAlign::Stretch})
-          .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(120)})
-          .set<engine::ScrollContainer>({});
+          .set<plum::LayoutContainer>({.gap = 2, .align = plum::LayoutAlign::Stretch})
+          .set<plum::LayoutItem>({plum::SizeRule::grow(), plum::SizeRule::fixed(120)})
+          .set<plum::ScrollContainer>({});
   for (int i = 0; i < 50; ++i) {
-    world.entity().child_of(list).set<engine::TextVisual>({.text = "Row " + std::to_string(i)});
+    world.entity().child_of(list).set<plum::TextVisual>({.text = "Row " + std::to_string(i)});
   }
   // guide:end
   return panel;
@@ -438,11 +438,11 @@ flecs::entity recipeScrolling(flecs::entity root) {
 flecs::entity recipeFonts(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-fonts
-  const flecs::entity panel = engine::makeWindow(root, {.title = "Fonts"});
+  const flecs::entity panel = plum::makeWindow(root, {.title = "Fonts"});
   // Uses the default font from registerFontAssets():
-  world.entity().child_of(panel).set<engine::TextVisual>({.text = "Inter, the default font", .size = 20});
+  world.entity().child_of(panel).set<plum::TextVisual>({.text = "Inter, the default font", .size = 20});
   // A specific font by path (loaded once, shared, released with the last entity using it):
-  world.entity().child_of(panel).set<engine::TextVisual>(
+  world.entity().child_of(panel).set<plum::TextVisual>(
       {.fontPath = "fonts/NotoSansHebrew-Regular.ttf", .text = "שלום", .size = 28});
   // guide:end
   return panel;
@@ -451,12 +451,12 @@ flecs::entity recipeFonts(flecs::entity root) {
 flecs::entity recipeImages(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-images
-  const flecs::entity panel = engine::makeWindow(root, {.title = "Images by path"});
-  const flecs::entity row = world.entity().child_of(panel).set<engine::LayoutContainer>(
-      {.direction = engine::LayoutDirection::Row, .gap = 12});
-  world.entity().child_of(row).set<engine::ImageVisual>({.path = "images/icon-128.png", .size = {48, 48}});
+  const flecs::entity panel = plum::makeWindow(root, {.title = "Images by path"});
+  const flecs::entity row = world.entity().child_of(panel).set<plum::LayoutContainer>(
+      {.direction = plum::LayoutDirection::Row, .gap = 12});
+  world.entity().child_of(row).set<plum::ImageVisual>({.path = "images/icon-128.png", .size = {48, 48}});
   // A missing file shows a magenta/black checkerboard (and logs an error).
-  world.entity().child_of(row).set<engine::ImageVisual>({.path = "images/missing.png", .size = {48, 48}});
+  world.entity().child_of(row).set<plum::ImageVisual>({.path = "images/missing.png", .size = {48, 48}});
   // guide:end
   return panel;
 }
@@ -464,34 +464,34 @@ flecs::entity recipeImages(flecs::entity root) {
 flecs::entity recipePaths(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-paths
-  const flecs::entity panel = engine::makeWindow(root, {.title = "Curves and chains"});
+  const flecs::entity panel = plum::makeWindow(root, {.title = "Curves and chains"});
   // A canvas: paths draw in its coordinates, from its top-left corner.
-  const flecs::entity canvas = world.entity().child_of(panel).set<engine::LayoutItem>(
-      {engine::SizeRule::fixed(300), engine::SizeRule::fixed(130)});
-  const auto layer = [&] { return world.entity().child_of(canvas).add<engine::Floating>(); };
+  const flecs::entity canvas = world.entity().child_of(panel).set<plum::LayoutItem>(
+      {plum::SizeRule::fixed(300), plum::SizeRule::fixed(130)});
+  const auto layer = [&] { return world.entity().child_of(canvas).add<plum::Floating>(); };
   const std::vector<glm::vec2> wave{{10, 110}, {40, 10}, {90, 120}, {130, 20}, {150, 70}};
 
-  engine::Path spline;
+  plum::Path spline;
   spline.bspline(wave);  // cubic, through the first and last point
-  layer().set<engine::PathVisual>({.path = spline,
-                                   .stroke = engine::Stroke{.cap = engine::LineCap::Round,
+  layer().set<plum::PathVisual>({.path = spline,
+                                   .stroke = plum::Stroke{.cap = plum::LineCap::Round,
                                                             .colors = {{0, {0.36F, 0.42F, 0.95F, 1}}, {1, {0.95F, 0.4F, 0.5F, 1}}},
                                                             .widths = {{0, 2}, {0.5F, 12}, {1, 2}}}});
-  engine::Path blob;
+  plum::Path blob;
   blob.bspline(std::vector<glm::vec2>{{175, 20}, {230, 5}, {260, 50}, {215, 70}, {180, 60}}, 3, true);
-  layer().set<engine::PathVisual>({.path = blob, .fill = glm::vec4{0.36F, 0.42F, 0.95F, 0.4F},
-                                   .stroke = engine::Stroke{.width = 2, .color = {0.36F, 0.42F, 0.95F, 1}}});
+  layer().set<plum::PathVisual>({.path = blob, .fill = glm::vec4{0.36F, 0.42F, 0.95F, 0.4F},
+                                   .stroke = plum::Stroke{.width = 2, .color = {0.36F, 0.42F, 0.95F, 1}}});
   // A chain: links on the chords of a curve, every other one edge-on.
-  engine::Path hanging;
+  plum::Path hanging;
   hanging.moveTo({170, 78}).quadTo({230, 112}, {290, 78});
-  layer().set<engine::PathVisual>({.path = hanging})
-      .set<engine::ChainVisual>({.imagePath = "images/chain-link.png", .alternatePath = "images/chain-link-edge.png",
+  layer().set<plum::PathVisual>({.path = hanging})
+      .set<plum::ChainVisual>({.imagePath = "images/chain-link.png", .alternatePath = "images/chain-link-edge.png",
                                  .size = {16, 8}, .along = {.spacing = 11, .chord = true}});
   // A rope: an image bent along a curve, repeating at its own aspect ratio.
-  engine::Path rope;
+  plum::Path rope;
   rope.moveTo({175, 118}).cubicTo({215, 104}, {250, 134}, {295, 116});
-  layer().set<engine::PathVisual>({.path = rope})
-      .set<engine::PathImageVisual>({.imagePath = "images/rope.png", .width = 10});
+  layer().set<plum::PathVisual>({.path = rope})
+      .set<plum::PathImageVisual>({.imagePath = "images/rope.png", .width = 10});
   // guide:end
   return panel;
 }
@@ -499,43 +499,43 @@ flecs::entity recipePaths(flecs::entity root) {
 flecs::entity recipeSnapping(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-snapping
-  const flecs::entity panel = engine::makeWindow(root, {.title = "Wire the sockets"});
+  const flecs::entity panel = plum::makeWindow(root, {.title = "Wire the sockets"});
   // A canvas that clips what it holds: nodes and wire ends are all its children.
   const flecs::entity canvas = world.entity().child_of(panel)
-      .set<engine::LayoutItem>({engine::SizeRule::fixed(260), engine::SizeRule::fixed(110)})
-      .set<engine::BoxVisual>({.color = {0.1F, 0.11F, 0.14F, 1}})
-      .set<engine::ClipsChildren>({});
+      .set<plum::LayoutItem>({plum::SizeRule::fixed(260), plum::SizeRule::fixed(110)})
+      .set<plum::BoxVisual>({.color = {0.1F, 0.11F, 0.14F, 1}})
+      .set<plum::ClipsChildren>({});
   // A node: a draggable box with a socket, a SnapPoint that takes "wire" ends.
   const auto node = [&](glm::vec2 at, float socketX) {
-    const flecs::entity box = world.entity().child_of(canvas).add<engine::Floating>()
-        .set<engine::Transform2D>({.position = at})
-        .set<engine::BoxVisual>({.size = {60, 36}, .color = {0.25F, 0.27F, 0.35F, 1}, .pivot = {0, 0},
+    const flecs::entity box = world.entity().child_of(canvas).add<plum::Floating>()
+        .set<plum::Transform2D>({.position = at})
+        .set<plum::BoxVisual>({.size = {60, 36}, .color = {0.25F, 0.27F, 0.35F, 1}, .pivot = {0, 0},
                                  .cornerRadii = glm::vec4{6}})
-        .set<engine::Draggable>({});
+        .set<plum::Draggable>({});
     return world.entity().child_of(box)
-        .set<engine::Transform2D>({.position = {socketX, 18}})
-        .set<engine::BoxVisual>({.size = {10, 10}, .color = {0.7F, 0.72F, 0.8F, 1}, .cornerRadii = glm::vec4{5}})
-        .set<engine::SnapPoint>({.accepts = "wire", .radius = 14});
+        .set<plum::Transform2D>({.position = {socketX, 18}})
+        .set<plum::BoxVisual>({.size = {10, 10}, .color = {0.7F, 0.72F, 0.8F, 1}, .cornerRadii = glm::vec4{5}})
+        .set<plum::SnapPoint>({.accepts = "wire", .radius = 14});
   };
   const flecs::entity out = node({12, 16}, 60);
   node({180, 58}, 0);
   // The wire's ends: dots that snap onto sockets by their centre. They stay children of
   // the canvas (never of a node), so no node's clipping cuts them.
   const auto end = [&](glm::vec2 at) {
-    return world.entity().child_of(canvas).add<engine::Floating>()
-        .set<engine::Transform2D>({.position = at})
-        .set<engine::BoxVisual>({.size = {8, 8}, .color = {0.36F, 0.42F, 0.95F, 1}, .cornerRadii = glm::vec4{4}})
-        .set<engine::Draggable>({.dropKind = "wire"});
+    return world.entity().child_of(canvas).add<plum::Floating>()
+        .set<plum::Transform2D>({.position = at})
+        .set<plum::BoxVisual>({.size = {8, 8}, .color = {0.36F, 0.42F, 0.95F, 1}, .cornerRadii = glm::vec4{4}})
+        .set<plum::Draggable>({.dropKind = "wire"});
   };
-  const flecs::entity a = end({0, 0}).add<engine::SnappedTo>(out);  // starts on a socket
+  const flecs::entity a = end({0, 0}).add<plum::SnappedTo>(out);  // starts on a socket
   const flecs::entity b = end({140, 92});                          // drag it onto the other
   // The wire runs through its ends: rebuilt whenever one moves (dragged, or carried along
   // by the node it is snapped to).
-  world.entity().child_of(canvas).add<engine::Floating>().set<engine::PathThrough>(
+  world.entity().child_of(canvas).add<plum::Floating>().set<plum::PathThrough>(
       {.points = {a, b}, .build = [](std::span<const glm::vec2> p) {
-         engine::Path path;
+         plum::Path path;
          path.moveTo(p[0]).cubicTo(p[0] + glm::vec2{40, 0}, p[1] - glm::vec2{40, 0}, p[1]);
-         return engine::PathVisual{.path = path, .stroke = engine::Stroke{.width = 2.5F, .color = {0.36F, 0.42F, 0.95F, 1}}};
+         return plum::PathVisual{.path = path, .stroke = plum::Stroke{.width = 2.5F, .color = {0.36F, 0.42F, 0.95F, 1}}};
        }});
   // guide:end
   return panel;
@@ -544,15 +544,15 @@ flecs::entity recipeSnapping(flecs::entity root) {
 flecs::entity recipeLiveLabel(flecs::entity root) {
   // guide:begin recipe-live-label
   const flecs::entity window =
-      engine::makeWindow(root, {.width = engine::SizeRule::fixed(220), .layer = 2, .title = "Status"});
-  engine::makeLabel(window, "Everything is fine");
+      plum::makeWindow(root, {.width = plum::SizeRule::fixed(220), .layer = 2, .title = "Status"});
+  plum::makeLabel(window, "Everything is fine");
   // The label's update lives with it: updateAnimations() runs it every frame.
-  const flecs::entity uptime = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
-  uptime.set<engine::Animated>({[](flecs::entity e, const engine::AnimationTime& time) {
-    e.ensure<engine::TextVisual>().text = "up " + std::to_string(static_cast<int>(time.seconds)) + " s";
+  const flecs::entity uptime = plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim);
+  uptime.set<plum::Animated>({[](flecs::entity e, const plum::AnimationTime& time) {
+    e.ensure<plum::TextVisual>().text = "up " + std::to_string(static_cast<int>(time.seconds)) + " s";
   }});
-  engine::makeButton(window, "Close").observe<engine::Click>([window](engine::Click&) {
-    window.add<engine::Hidden>();
+  plum::makeButton(window, "Close").observe<plum::Click>([window](plum::Click&) {
+    window.add<plum::Hidden>();
   });
   // guide:end
   return window;
@@ -562,41 +562,41 @@ flecs::entity recipeAnimation(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-animation
   const flecs::entity window =
-      engine::makeWindow(root, {.width = engine::SizeRule::fixed(224), .gap = 8, .title = "Download"});
-  const flecs::entity row = world.entity().child_of(window).set<engine::LayoutContainer>(
-      {.direction = engine::LayoutDirection::Row, .gap = 8, .align = engine::LayoutAlign::Center});
-  const flecs::entity more = engine::makeButton(row, "More");
+      plum::makeWindow(root, {.width = plum::SizeRule::fixed(224), .gap = 8, .title = "Download"});
+  const flecs::entity row = world.entity().child_of(window).set<plum::LayoutContainer>(
+      {.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center});
+  const flecs::entity more = plum::makeButton(row, "More");
   // A busy square turning at a constant rate. Animated entities are Floating: layout does
   // not place them, so what the animation writes stays.
-  const flecs::entity holder = world.entity().child_of(row).set<engine::LayoutItem>(
-      {engine::SizeRule::fixed(16), engine::SizeRule::fixed(16)});
-  const flecs::entity spinner = world.entity().child_of(holder).add<engine::Floating>()
-      .set<engine::Transform2D>({.position = {8, 8}, .rotation = 0.4F})
-      .set<engine::BoxVisual>({.size = {10, 10}, .color = {0.4F, 0.6F, 1, 1}});
-  engine::animate(spinner, engine::spin(4.0F));
+  const flecs::entity holder = world.entity().child_of(row).set<plum::LayoutItem>(
+      {plum::SizeRule::fixed(16), plum::SizeRule::fixed(16)});
+  const flecs::entity spinner = world.entity().child_of(holder).add<plum::Floating>()
+      .set<plum::Transform2D>({.position = {8, 8}, .rotation = 0.4F})
+      .set<plum::BoxVisual>({.size = {10, 10}, .color = {0.4F, 0.6F, 1, 1}});
+  plum::animate(spinner, plum::spin(4.0F));
   // A bar whose fill follows its width with a spring and fades to its new color.
   const flecs::entity track = world.entity().child_of(window)
-      .set<engine::LayoutItem>({engine::SizeRule::fixed(200), engine::SizeRule::fixed(8)})
-      .set<engine::BoxVisual>({})
-      .set<engine::Themed>({.box = engine::ThemeColor::Field, .radius = engine::ThemeRadius::Round});
-  const flecs::entity fill = world.entity().child_of(track).add<engine::Floating>()
-      .set<engine::Transform2D>({})
-      .set<engine::BoxVisual>({.size = {50, 8}, .color = {0.4F, 0.6F, 1, 1}, .pivot = {0, 0}})
-      .set<engine::Themed>({.radius = engine::ThemeRadius::Round});
-  const engine::AnimatedField size = engine::field(&engine::BoxVisual::size);
-  engine::animate(fill, engine::Spring{.field = size});
-  engine::animate(fill, engine::Transition{.field = engine::field(&engine::BoxVisual::color), .seconds = 0.5F});
+      .set<plum::LayoutItem>({plum::SizeRule::fixed(200), plum::SizeRule::fixed(8)})
+      .set<plum::BoxVisual>({})
+      .set<plum::Themed>({.box = plum::ThemeColor::Field, .radius = plum::ThemeRadius::Round});
+  const flecs::entity fill = world.entity().child_of(track).add<plum::Floating>()
+      .set<plum::Transform2D>({})
+      .set<plum::BoxVisual>({.size = {50, 8}, .color = {0.4F, 0.6F, 1, 1}, .pivot = {0, 0}})
+      .set<plum::Themed>({.radius = plum::ThemeRadius::Round});
+  const plum::AnimatedField size = plum::field(&plum::BoxVisual::size);
+  plum::animate(fill, plum::Spring{.field = size});
+  plum::animate(fill, plum::Transition{.field = plum::field(&plum::BoxVisual::color), .seconds = 0.5F});
   // The handler only sets the new values; the animations show the way there.
-  more.observe<engine::Click>([fill, size, spinner](engine::Click&) {
+  more.observe<plum::Click>([fill, size, spinner](plum::Click&) {
     // Where the width is heading, not where it is on the way.
-    const float width = std::min(engine::animationTarget(fill, size)->x + 50.0F, 200.0F);
-    engine::BoxVisual& box = fill.ensure<engine::BoxVisual>();
+    const float width = std::min(plum::animationTarget(fill, size)->x + 50.0F, 200.0F);
+    plum::BoxVisual& box = fill.ensure<plum::BoxVisual>();
     box.size.x = width;
     if (width == 200.0F) {
       box.color = {0.3F, 0.8F, 0.4F, 1};
-      engine::stopAnimations(spinner);
+      plum::stopAnimations(spinner);
     }
-    fill.modified<engine::BoxVisual>();
+    fill.modified<plum::BoxVisual>();
   });
   // guide:end
   return window;
@@ -606,27 +606,27 @@ flecs::entity recipeBindings(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-bindings
   // The application's state: plain values the UI follows (copies share one value).
-  const engine::State<bool> sound{true};
-  const engine::State<float> volume{0.6F};
+  const plum::State<bool> sound{true};
+  const plum::State<float> volume{0.6F};
 
   const flecs::entity window =
-      engine::makeWindow(root, {.width = engine::SizeRule::fixed(240), .title = "Audio"});
+      plum::makeWindow(root, {.width = plum::SizeRule::fixed(240), .title = "Audio"});
   // Two-way: the widgets show the States, and what the user changes is written back.
-  const flecs::entity enabled = world.entity().child_of(window).set<engine::Checkbox>({.label = "Sound"});
-  engine::bind(enabled, &engine::Checkbox::checked, sound);
+  const flecs::entity enabled = world.entity().child_of(window).set<plum::Checkbox>({.label = "Sound"});
+  plum::bind(enabled, &plum::Checkbox::checked, sound);
   const flecs::entity slider = world.entity().child_of(window)
-      .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(6)})
-      .set<engine::Slider>({});
-  engine::bind(slider, &engine::Slider::value, volume);
+      .set<plum::LayoutItem>({plum::SizeRule::grow(), plum::SizeRule::fixed(6)})
+      .set<plum::Slider>({});
+  plum::bind(slider, &plum::Slider::value, volume);
   // Computed: they run again whenever a State they read changes.
-  engine::bindShown(slider, [sound] { return sound.get(); });
-  const flecs::entity status = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
-  engine::bindText(status, [sound, volume] {
+  plum::bindShown(slider, [sound] { return sound.get(); });
+  const flecs::entity status = plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim);
+  plum::bindText(status, [sound, volume] {
     return sound.get() ? "Volume " + std::to_string(static_cast<int>(std::lround(volume.get() * 100))) + " %"
                        : std::string{"Muted"};
   });
   // Code changes only the State; the checkbox, the slider and the label follow in this frame.
-  engine::makeButton(window, "Mute").observe<engine::Click>([sound](engine::Click&) { sound.set(false); });
+  plum::makeButton(window, "Mute").observe<plum::Click>([sound](plum::Click&) { sound.set(false); });
   // guide:end
   return window;
 }
@@ -643,40 +643,40 @@ flecs::entity recipeList(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-list
   // The list is application state; every row follows its item by key (`id`).
-  const engine::State<std::vector<Errand>> errands{std::vector<Errand>{
+  const plum::State<std::vector<Errand>> errands{std::vector<Errand>{
       {1, "Buy milk"}, {2, "Post the letter", true}, {3, "Call the plumber"}}};
-  const engine::State<int> nextId{4};
+  const plum::State<int> nextId{4};
 
   const flecs::entity window =
-      engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .title = "Errands"});
-  const flecs::entity field = world.entity().child_of(window).set<engine::TextField>({.placeholder = "New errand"});
-  field.observe<engine::TextSubmitted>([field, errands, nextId] {
+      plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .title = "Errands"});
+  const flecs::entity field = world.entity().child_of(window).set<plum::TextField>({.placeholder = "New errand"});
+  field.observe<plum::TextSubmitted>([field, errands, nextId] {
     const int id = nextId.peek();
     nextId.set(id + 1);
-    errands.mutate([&](std::vector<Errand>& v) { v.push_back({id, field.get<engine::TextField>().text()}); });
-    field.ensure<engine::TextField>().editor.setText("");
-    field.modified<engine::TextField>();
+    errands.mutate([&](std::vector<Errand>& v) { v.push_back({id, field.get<plum::TextField>().text()}); });
+    field.ensure<plum::TextField>().editor.setText("");
+    field.modified<plum::TextField>();
   });
 
-  const flecs::entity list = world.entity().child_of(window).set<engine::LayoutContainer>(
-      {.direction = engine::LayoutDirection::Column, .gap = 2, .align = engine::LayoutAlign::Stretch});
-  engine::bindEach(list, errands, [](const Errand& e) { return e.id; },
-                   [errands](flecs::entity list, engine::State<Errand> errand) {
-    const flecs::entity row = list.world().entity().child_of(list).set<engine::LayoutContainer>(
-        {.direction = engine::LayoutDirection::Row, .gap = 6, .align = engine::LayoutAlign::Center});
-    const flecs::entity check = row.world().entity().child_of(row).set<engine::Checkbox>({})
-        .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fit()});
+  const flecs::entity list = world.entity().child_of(window).set<plum::LayoutContainer>(
+      {.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch});
+  plum::bindEach(list, errands, [](const Errand& e) { return e.id; },
+                   [errands](flecs::entity list, plum::State<Errand> errand) {
+    const flecs::entity row = list.world().entity().child_of(list).set<plum::LayoutContainer>(
+        {.direction = plum::LayoutDirection::Row, .gap = 6, .align = plum::LayoutAlign::Center});
+    const flecs::entity check = row.world().entity().child_of(row).set<plum::Checkbox>({})
+        .set<plum::LayoutItem>({plum::SizeRule::grow(), plum::SizeRule::fit()});
     // The row shows its item...
-    engine::bindWith<engine::Checkbox>(check, [errand](engine::Checkbox& c) {
+    plum::bindWith<plum::Checkbox>(check, [errand](plum::Checkbox& c) {
       c.checked = errand.get().done;
       c.label = errand.get().title;
     });
     // ...and changes it: the change is written into the list.
-    check.observe<engine::Toggled>([errand](engine::Toggled& t) {
+    check.observe<plum::Toggled>([errand](plum::Toggled& t) {
       errand.mutate([&](Errand& e) { e.done = t.on; });
     });
     // Removing the item removes its row (after the events, so this click is safe).
-    engine::makeButton(row, "\u00d7", {.padding = {6, 0, 6, 0}}).observe<engine::Click>([errands, errand](engine::Click&) {
+    plum::makeButton(row, "\u00d7", {.padding = {6, 0, 6, 0}}).observe<plum::Click>([errands, errand](plum::Click&) {
       errands.mutate([id = errand.peek().id](std::vector<Errand>& v) {
         std::erase_if(v, [id](const Errand& e) { return e.id == id; });
       });
@@ -684,8 +684,8 @@ flecs::entity recipeList(flecs::entity root) {
     return row;
   });
 
-  const flecs::entity left = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
-  engine::bindText(left, [errands] {
+  const flecs::entity left = plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim);
+  plum::bindText(left, [errands] {
     return std::to_string(std::ranges::count(errands.get(), false, &Errand::done)) + " left";
   });
   // guide:end
@@ -695,32 +695,32 @@ flecs::entity recipeList(flecs::entity root) {
 flecs::entity recipeModal(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-modal
-  const flecs::entity note = engine::makeWindow(root, {.width = engine::SizeRule::fixed(300), .title = "Note"});
-  const flecs::entity status = engine::makeLabel(note, "Unsaved changes");
-  world.entity().child_of(note).set<engine::TextField>({.placeholder = "Blocked while the dialog is open"});
+  const flecs::entity note = plum::makeWindow(root, {.width = plum::SizeRule::fixed(300), .title = "Note"});
+  const flecs::entity status = plum::makeLabel(note, "Unsaved changes");
+  world.entity().child_of(note).set<plum::TextField>({.placeholder = "Blocked while the dialog is open"});
 
   // A decision the user has to make: nothing behind the dialog takes input until it closes.
-  const flecs::entity dialog = engine::makeWindow(
-      root, {.position = {40, 50}, .width = engine::SizeRule::fixed(280), .border = true});
+  const flecs::entity dialog = plum::makeWindow(
+      root, {.position = {40, 50}, .width = plum::SizeRule::fixed(280), .border = true});
   // Escape asks to close; outside clicks do not. Everything behind it is dimmed.
-  dialog.set<engine::Modal>({.closeOnEscape = true, .dim = 0.35F});
-  engine::makeLabel(dialog, "Discard changes?", 17.0F);
-  engine::makeLabel(dialog, "Your edits to this note will be lost.", 0.0F, engine::ThemeColor::TextDim);
-  const flecs::entity buttons = world.entity().child_of(dialog).set<engine::LayoutContainer>(
-      {.direction = engine::LayoutDirection::Row, .gap = 8, .justify = engine::LayoutJustify::End});
+  dialog.set<plum::Modal>({.closeOnEscape = true, .dim = 0.35F});
+  plum::makeLabel(dialog, "Discard changes?", 17.0F);
+  plum::makeLabel(dialog, "Your edits to this note will be lost.", 0.0F, plum::ThemeColor::TextDim);
+  const flecs::entity buttons = world.entity().child_of(dialog).set<plum::LayoutContainer>(
+      {.direction = plum::LayoutDirection::Row, .gap = 8, .justify = plum::LayoutJustify::End});
   // The close action is the application's: both buttons and Escape remove the dialog.
   // After the events: deleting the window of the button being clicked must wait until the
   // click has been delivered (see afterEvents).
   const auto close = [status](flecs::entity window, const char* outcome) {
-    status.ensure<engine::TextVisual>().text = outcome;
-    engine::afterEvents(window.world(), [window] { window.destruct(); });
+    status.ensure<plum::TextVisual>().text = outcome;
+    plum::afterEvents(window.world(), [window] { window.destruct(); });
   };
-  engine::makeButton(buttons, "Keep editing").observe<engine::Click>([dialog, close](engine::Click&) {
+  plum::makeButton(buttons, "Keep editing").observe<plum::Click>([dialog, close](plum::Click&) {
     close(dialog, "Still editing");
   });
-  engine::makeButton(buttons, "Discard", {.role = engine::ThemeColor::Danger})
-      .observe<engine::Click>([dialog, close](engine::Click&) { close(dialog, "Discarded"); });
-  dialog.observe<engine::CloseRequested>([dialog, close](engine::CloseRequested&) {
+  plum::makeButton(buttons, "Discard", {.role = plum::ThemeColor::Danger})
+      .observe<plum::Click>([dialog, close](plum::Click&) { close(dialog, "Discarded"); });
+  dialog.observe<plum::CloseRequested>([dialog, close](plum::CloseRequested&) {
     close(dialog, "Still editing");
   });
   // guide:end
@@ -730,36 +730,36 @@ flecs::entity recipeModal(flecs::entity root) {
 flecs::entity layoutGridWrap(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin layout-grid-wrap
-  using engine::SizeRule;
-  const flecs::entity window = engine::makeWindow(root, {.width = SizeRule::fixed(300), .gap = 10});
+  using plum::SizeRule;
+  const flecs::entity window = plum::makeWindow(root, {.width = SizeRule::fixed(300), .gap = 10});
   // A header: the close button pushed to the end.
   const flecs::entity header =
-      world.entity().child_of(window).set<engine::LayoutContainer>(
-          {.direction = engine::LayoutDirection::Row, .align = engine::LayoutAlign::Center});
-  engine::makeLabel(header, "New contact");
-  engine::makeButton(header, "Close").set<engine::LayoutItem>({.pushToEnd = true});
+      world.entity().child_of(window).set<plum::LayoutContainer>(
+          {.direction = plum::LayoutDirection::Row, .align = plum::LayoutAlign::Center});
+  plum::makeLabel(header, "New contact");
+  plum::makeButton(header, "Close").set<plum::LayoutItem>({.pushToEnd = true});
   // A form: a grid with a caption column as wide as its widest caption.
-  const flecs::entity form = world.entity().child_of(window).set<engine::LayoutContainer>(
-      {.gap = 8, .align = engine::LayoutAlign::Center, .columns = {SizeRule::fit(), SizeRule::grow()}});
+  const flecs::entity form = world.entity().child_of(window).set<plum::LayoutContainer>(
+      {.gap = 8, .align = plum::LayoutAlign::Center, .columns = {SizeRule::fit(), SizeRule::grow()}});
   for (const char* caption : {"Name", "E-mail"}) {
-    engine::makeLabel(form, caption, 0.0F, engine::ThemeColor::TextDim);
-    world.entity().child_of(form).set<engine::TextField>({.placeholder = caption}).set<engine::LayoutItem>(
+    plum::makeLabel(form, caption, 0.0F, plum::ThemeColor::TextDim);
+    world.entity().child_of(form).set<plum::TextField>({.placeholder = caption}).set<plum::LayoutItem>(
         {SizeRule::grow(), SizeRule::fit()});
   }
   // Tags that wrap into lines.
-  const flecs::entity tags = world.entity().child_of(window).set<engine::LayoutContainer>(
-      {.direction = engine::LayoutDirection::Row, .gap = 6, .wrap = true});
+  const flecs::entity tags = world.entity().child_of(window).set<plum::LayoutContainer>(
+      {.direction = plum::LayoutDirection::Row, .gap = 6, .wrap = true});
   for (const char* tag : {"family", "work", "sports club", "neighbours", "book club", "school"}) {
-    engine::makeButton(tags, tag, {.padding = {8, 2, 8, 2}, .radius = engine::ThemeRadius::Round});
+    plum::makeButton(tags, tag, {.padding = {8, 2, 8, 2}, .radius = plum::ThemeRadius::Round});
   }
   // Bars of 30 % and 70 % of the window's inner width.
-  const flecs::entity bars = world.entity().child_of(window).set<engine::LayoutContainer>(
-      {.direction = engine::LayoutDirection::Row});
-  for (const auto& [share, role] : {std::pair{30.0F, engine::ThemeColor::Accent}, std::pair{70.0F, engine::ThemeColor::Raised}}) {
+  const flecs::entity bars = world.entity().child_of(window).set<plum::LayoutContainer>(
+      {.direction = plum::LayoutDirection::Row});
+  for (const auto& [share, role] : {std::pair{30.0F, plum::ThemeColor::Accent}, std::pair{70.0F, plum::ThemeColor::Raised}}) {
     world.entity().child_of(bars)
-        .set<engine::LayoutItem>({SizeRule::percent(share), SizeRule::fixed(8)})
-        .set<engine::BoxVisual>({})
-        .set<engine::Themed>({.box = role});
+        .set<plum::LayoutItem>({SizeRule::percent(share), SizeRule::fixed(8)})
+        .set<plum::BoxVisual>({})
+        .set<plum::Themed>({.box = role});
   }
   // guide:end
   return window;
@@ -812,4 +812,4 @@ const Example& example(const std::string& name) {
   return *it;
 }
 
-}  // namespace engine::guide
+}  // namespace plum::guide

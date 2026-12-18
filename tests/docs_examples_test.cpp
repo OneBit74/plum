@@ -8,20 +8,20 @@
 #include <string>
 #include <vector>
 
-#include "engine/assets/font_cache.hpp"
-#include "engine/assets/image_cache.hpp"
-#include "engine/ecs/animation.hpp"
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/focus.hpp"
-#include "engine/ecs/interaction.hpp"
-#include "engine/ecs/theme.hpp"
-#include "engine/ecs/widgets.hpp"
-#include "engine/ecs/layout.hpp"
-#include "engine/ecs/modal.hpp"
-#include "engine/ecs/scene.hpp"
-#include "engine/ecs/scroll.hpp"
-#include "engine/ecs/text_field.hpp"
-#include "engine/ecs/ui.hpp"
+#include "plum/assets/font_cache.hpp"
+#include "plum/assets/image_cache.hpp"
+#include "plum/ecs/animation.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/theme.hpp"
+#include "plum/ecs/widgets.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/modal.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/ecs/ui.hpp"
 #include "guide_examples.hpp"
 #include "mocks.hpp"
 
@@ -30,59 +30,59 @@ namespace {
 using ::testing::_;
 using ::testing::NiceMock;
 
-fruit::Component<engine::IFontCache, engine::IImageCache> getAssets(engine::IRenderer* renderer,
-                                                                   engine::AssetConfig* config) {
+fruit::Component<plum::IFontCache, plum::IImageCache> getAssets(plum::IRenderer* renderer,
+                                                                   plum::AssetConfig* config) {
   return fruit::createComponent()
       .bindInstance(*renderer)
       .bindInstance(*config)
-      .install(engine::getFontCacheComponent)
-      .install(engine::getImageCacheComponent);
+      .install(plum::getFontCacheComponent)
+      .install(plum::getImageCacheComponent);
 }
 
 class DocsExamplesTest : public ::testing::Test {
  protected:
   void SetUp() override {
     // The mock renderer keeps the fonts it is given, like the real one.
-    ON_CALL(renderer, addFont(_)).WillByDefault([this](std::shared_ptr<engine::SlugFont> f) {
+    ON_CALL(renderer, addFont(_)).WillByDefault([this](std::shared_ptr<plum::SlugFont> f) {
       fonts.push_back(std::move(f));
-      return static_cast<engine::FontId>(fonts.size() - 1);
+      return static_cast<plum::FontId>(fonts.size() - 1);
     });
-    ON_CALL(renderer, font(_)).WillByDefault([this](engine::FontId id) {
+    ON_CALL(renderer, font(_)).WillByDefault([this](plum::FontId id) {
       return id < fonts.size() ? fonts[id] : nullptr;
     });
-    ON_CALL(renderer, addImage(_)).WillByDefault([](const engine::ImageData&) { return 1U; });
+    ON_CALL(renderer, addImage(_)).WillByDefault([](const plum::ImageData&) { return 1U; });
     assets.emplace(getAssets, rendererInterface, &config);
-    font = assets->get<engine::IFontCache*>()->load("fonts/Inter-Regular.ttf");
+    font = assets->get<plum::IFontCache*>()->load("fonts/Inter-Regular.ttf");
 
     // "Setting up an application"
     ui.emplace(world);
-    engine::registerImageAssets(world, *assets->get<engine::IImageCache*>());
+    plum::registerImageAssets(world, *assets->get<plum::IImageCache*>());
     // Text without its own font uses the default font.
-    engine::registerFontAssets(world, *assets->get<engine::IFontCache*>(), "fonts/Inter-Regular.ttf");
-    root = world.entity("scene").set<engine::Transform2D>({});
+    plum::registerFontAssets(world, *assets->get<plum::IFontCache*>(), "fonts/Inter-Regular.ttf");
+    root = world.entity("scene").set<plum::Transform2D>({});
   }
 
   // "The frame loop", with a scripted pointer and keyboard.
   // (Animations run in step(), with a time the tests choose.)
-  void frame(std::vector<engine::InputEvent> events = {}, engine::PointerState pointerState = {}) {
+  void frame(std::vector<plum::InputEvent> events = {}, plum::PointerState pointerState = {}) {
     ui->update(root, {.pointer = pointerState, .events = events, .seconds = seconds}, renderer);
     ui->draw(root, renderer);
     seconds += 0.016F;
   }
 
-  NiceMock<engine::testing_support::MockRenderer> renderer;
-  engine::IRenderer* rendererInterface = &renderer;
-  engine::AssetConfig config{ENGINE_TEST_ASSETS_DIR};
-  std::vector<std::shared_ptr<engine::SlugFont>> fonts;
-  std::optional<fruit::Injector<engine::IFontCache, engine::IImageCache>> assets;
-  engine::FontHandle font;
+  NiceMock<plum::testing_support::MockRenderer> renderer;
+  plum::IRenderer* rendererInterface = &renderer;
+  plum::AssetConfig config{PLUM_TEST_ASSETS_DIR};
+  std::vector<std::shared_ptr<plum::SlugFont>> fonts;
+  std::optional<fruit::Injector<plum::IFontCache, plum::IImageCache>> assets;
+  plum::FontHandle font;
   flecs::world world;
-  std::optional<engine::UiSystem> ui;
+  std::optional<plum::UiSystem> ui;
   flecs::entity root;
   float seconds{0.0F};
 };
 
-engine::KeyEvent press(engine::Key key) { return {key, engine::KeyAction::Press, {}}; }
+plum::KeyEvent press(plum::Key key) { return {key, plum::KeyAction::Press, {}}; }
 
 // The recipes of docs/GUIDE.md are examples in docs/examples/guide_examples.cpp (the guide
 // shows their code next to a picture rendered from it). Each test builds one and checks
@@ -90,12 +90,12 @@ engine::KeyEvent press(engine::Key key) { return {key, engine::KeyAction::Press,
 class RecipeTest : public DocsExamplesTest {
  protected:
   flecs::entity build(const std::string& name) {
-    layoutRoot = engine::guide::example(name).build(root);
+    layoutRoot = plum::guide::example(name).build(root);
     frame();
     frame();  // widgets set their parts up and lay them out from the next frame
     return layoutRoot;
   }
-  void step(std::vector<engine::InputEvent> events = {}, engine::PointerState pointer = {}) {
+  void step(std::vector<plum::InputEvent> events = {}, plum::PointerState pointer = {}) {
     frame(std::move(events), pointer);
   }
   // The entities under `parent` (depth first) for which `test` holds.
@@ -118,9 +118,9 @@ class RecipeTest : public DocsExamplesTest {
     return found.empty() ? flecs::entity{} : found.front();
   }
   static glm::vec2 at(flecs::entity e, glm::vec2 local) {
-    return glm::vec2{e.get<engine::WorldTransform2D>().matrix * glm::vec3{local, 1.0F}};
+    return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{local, 1.0F}};
   }
-  static glm::vec2 center(flecs::entity e) { return at(e, e.get<engine::LayoutRect>().size * 0.5F); }
+  static glm::vec2 center(flecs::entity e) { return at(e, e.get<plum::LayoutRect>().size * 0.5F); }
   void click(glm::vec2 point) {
     step({}, {.position = point, .primaryDown = true, .inside = true});
     step({}, {.position = point, .inside = true});
@@ -130,75 +130,75 @@ class RecipeTest : public DocsExamplesTest {
     step({}, {.position = to, .primaryDown = true, .inside = true});
     step({}, {.position = to, .inside = true});
   }
-  static std::string text(flecs::entity e) { return e.get<engine::TextVisual>().text; }
+  static std::string text(flecs::entity e) { return e.get<plum::TextVisual>().text; }
 
   flecs::entity layoutRoot;
 };
 
 TEST_F(RecipeTest, AButtonClicksByMouseAndKeyboard) {
   build("recipe-button");
-  const flecs::entity byHand = first([](flecs::entity e) { return e.has<engine::Focusable>() && !e.has<engine::Button>(); });
-  const flecs::entity cancel = first([](flecs::entity e) { return e.has<engine::Button>(); });
+  const flecs::entity byHand = first([](flecs::entity e) { return e.has<plum::Focusable>() && !e.has<plum::Button>(); });
+  const flecs::entity cancel = first([](flecs::entity e) { return e.has<plum::Button>(); });
   int clicks = 0;
   int cancels = 0;
-  byHand.observe<engine::Click>([&](engine::Click&) { ++clicks; });
-  cancel.observe<engine::Click>([&](engine::Click&) { ++cancels; });
+  byHand.observe<plum::Click>([&](plum::Click&) { ++clicks; });
+  cancel.observe<plum::Click>([&](plum::Click&) { ++cancels; });
   // Tab focuses the hand-built button (the first focusable), Enter clicks it; the next Tab
   // reaches the makeButton one.
-  step({press(engine::Key::Tab), press(engine::Key::Enter)});
+  step({press(plum::Key::Tab), press(plum::Key::Enter)});
   EXPECT_EQ(clicks, 1);
-  step({press(engine::Key::Tab), press(engine::Key::Enter)});
+  step({press(plum::Key::Tab), press(plum::Key::Enter)});
   EXPECT_EQ(cancels, 1);
   click(center(byHand));
   EXPECT_EQ(clicks, 2);
-  EXPECT_EQ(text(cancel.get<engine::Button>().label), "Cancel");
+  EXPECT_EQ(text(cancel.get<plum::Button>().label), "Cancel");
 }
 
 TEST_F(RecipeTest, ThemingRestylesThePanel) {
-  std::vector<engine::Box> drawn;
-  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { drawn.push_back(b); });
+  std::vector<plum::Box> drawn;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const plum::Box& b) { drawn.push_back(b); });
   build("recipe-theming");
-  const engine::Theme& theme = engine::themeOf(world);
-  EXPECT_EQ(theme[engine::ThemeColor::Accent], glm::vec4(0.9F, 0.4F, 0.1F, 1.0F));
+  const plum::Theme& theme = plum::themeOf(world);
+  EXPECT_EQ(theme[plum::ThemeColor::Accent], glm::vec4(0.9F, 0.4F, 0.1F, 1.0F));
   drawn.clear();
   step();
   ASSERT_FALSE(drawn.empty());
-  EXPECT_EQ(drawn.front().color, theme[engine::ThemeColor::Window]);  // the panel, drawn first
-  EXPECT_EQ(drawn.front().borderColor, theme[engine::ThemeColor::Border]);
+  EXPECT_EQ(drawn.front().color, theme[plum::ThemeColor::Window]);  // the panel, drawn first
+  EXPECT_EQ(drawn.front().borderColor, theme[plum::ThemeColor::Border]);
 }
 
 TEST_F(RecipeTest, ALaidOutPanelPushesTheValueRight) {
   const flecs::entity panel = build("recipe-panel");
-  EXPECT_EQ(panel.get<engine::LayoutRect>().size.x, 300.0F);
-  const flecs::entity value = first([](flecs::entity e) { return e.has<engine::TextVisual>() && text(e) == "80 %"; });
+  EXPECT_EQ(panel.get<plum::LayoutRect>().size.x, 300.0F);
+  const flecs::entity value = first([](flecs::entity e) { return e.has<plum::TextVisual>() && text(e) == "80 %"; });
   // The value ends at the right of its row, inside the 12 px padding.
-  const float right = value.get<engine::Transform2D>().position.x + value.get<engine::LayoutRect>().size.x;
+  const float right = value.get<plum::Transform2D>().position.x + value.get<plum::LayoutRect>().size.x;
   EXPECT_NEAR(right, 300.0F - 24.0F, 1.0F);
 }
 
 TEST_F(RecipeTest, DraggingMovesThePanelAndTheKnob) {
   const flecs::entity panel = build("recipe-dragging");
-  const flecs::entity header = first([](flecs::entity e) { return e.has<engine::Draggable>() && e.has<engine::TextVisual>(); });
-  const glm::vec2 start = panel.get<engine::Transform2D>().position;
+  const flecs::entity header = first([](flecs::entity e) { return e.has<plum::Draggable>() && e.has<plum::TextVisual>(); });
+  const glm::vec2 start = panel.get<plum::Transform2D>().position;
   drag(at(header, {4, 4}), at(header, {4, 4}) + glm::vec2{50, 30});
-  EXPECT_EQ(panel.get<engine::Transform2D>().position, start + glm::vec2(50, 30));
-  const flecs::entity knob = first([](flecs::entity e) { return e.has<engine::Draggable>() && e.has<engine::BoxVisual>(); });
-  const flecs::entity volume = first([](flecs::entity e) { return e.has<engine::TextVisual>() && text(e).starts_with("Volume"); });
+  EXPECT_EQ(panel.get<plum::Transform2D>().position, start + glm::vec2(50, 30));
+  const flecs::entity knob = first([](flecs::entity e) { return e.has<plum::Draggable>() && e.has<plum::BoxVisual>(); });
+  const flecs::entity volume = first([](flecs::entity e) { return e.has<plum::TextVisual>() && text(e).starts_with("Volume"); });
   drag(at(knob, {0, 0}), at(knob, {0, 0}) + glm::vec2{-80, 40});  // only along the track
-  EXPECT_EQ(knob.get<engine::Transform2D>().position, glm::vec2(40, 3));
+  EXPECT_EQ(knob.get<plum::Transform2D>().position, glm::vec2(40, 3));
   EXPECT_EQ(text(volume), "Volume 20 %");
 }
 
 TEST_F(RecipeTest, DragAndDropReordersTheRows) {
   const flecs::entity list = build("recipe-drag-drop");
-  const auto rows = [&] { return all(list, [](flecs::entity e) { return e.has<engine::DropTarget>(); }); };
+  const auto rows = [&] { return all(list, [](flecs::entity e) { return e.has<plum::DropTarget>(); }); };
   ASSERT_EQ(rows().size(), 4U);
   const flecs::entity apples = rows()[0];
   const flecs::entity bread = rows()[1];
-  const float height = bread.get<engine::LayoutRect>().size.y;
+  const float height = bread.get<plum::LayoutRect>().size.y;
   step({}, {.position = at(apples, {5, 3}), .primaryDown = true, .inside = true});
   step({}, {.position = at(bread, {5, height * 0.75F}), .primaryDown = true, .inside = true});
-  EXPECT_TRUE(bread.has<engine::DropHovered>());
+  EXPECT_TRUE(bread.has<plum::DropHovered>());
   step({}, {.position = at(bread, {5, height * 0.75F}), .inside = true});
   EXPECT_EQ(rows()[0], bread);  // dropped on the lower half: after it
   EXPECT_EQ(rows()[1], apples);
@@ -206,90 +206,90 @@ TEST_F(RecipeTest, DragAndDropReordersTheRows) {
 
 TEST_F(RecipeTest, WidgetsWork) {
   const flecs::entity panel = build("recipe-widgets");
-  const flecs::entity slider = first([](flecs::entity e) { return e.has<engine::Slider>(); });
-  const flecs::entity dropdown = first([](flecs::entity e) { return e.has<engine::Dropdown>(); });
-  const flecs::entity handle = first([](flecs::entity e) { return e.has<engine::ResizeHandle>(); });
-  const flecs::entity list = first([](flecs::entity e) { return e.has<engine::ReorderableChildren>(); });
-  EXPECT_EQ(all(slider, [](flecs::entity e) { return e.has<engine::SliderKnob>(); }).size(), 1U);
-  EXPECT_EQ(handle.get<engine::Transform2D>().position, panel.get<engine::LayoutRect>().size - 12.0F);
-  for (const flecs::entity row : all(list, [](flecs::entity e) { return e.has<engine::Button>(); })) {
-    EXPECT_TRUE(row.has<engine::Draggable>());
+  const flecs::entity slider = first([](flecs::entity e) { return e.has<plum::Slider>(); });
+  const flecs::entity dropdown = first([](flecs::entity e) { return e.has<plum::Dropdown>(); });
+  const flecs::entity handle = first([](flecs::entity e) { return e.has<plum::ResizeHandle>(); });
+  const flecs::entity list = first([](flecs::entity e) { return e.has<plum::ReorderableChildren>(); });
+  EXPECT_EQ(all(slider, [](flecs::entity e) { return e.has<plum::SliderKnob>(); }).size(), 1U);
+  EXPECT_EQ(handle.get<plum::Transform2D>().position, panel.get<plum::LayoutRect>().size - 12.0F);
+  for (const flecs::entity row : all(list, [](flecs::entity e) { return e.has<plum::Button>(); })) {
+    EXPECT_TRUE(row.has<plum::Draggable>());
   }
-  const flecs::entity status = first([](flecs::entity e) { return e.has<engine::TextVisual>() && text(e) == "Change something"; });
+  const flecs::entity status = first([](flecs::entity e) { return e.has<plum::TextVisual>() && text(e) == "Change something"; });
   // A click on the slider's track at 3/4 sets the value.
-  click(at(slider, {slider.get<engine::LayoutRect>().size.x * 0.75F, 3.0F}));
-  EXPECT_EQ(slider.get<engine::Slider>().value, 75.0F);
+  click(at(slider, {slider.get<plum::LayoutRect>().size.x * 0.75F, 3.0F}));
+  EXPECT_EQ(slider.get<plum::Slider>().value, 75.0F);
   EXPECT_EQ(text(status), "Volume 75");
   // The dropdown opens and chooses with the keyboard.
   ui->focus().focus(dropdown);
-  step({press(engine::Key::Enter)});                           // opens
-  step({press(engine::Key::Down), press(engine::Key::Enter)});  // Medium -> High
+  step({press(plum::Key::Enter)});                           // opens
+  step({press(plum::Key::Down), press(plum::Key::Enter)});  // Medium -> High
   EXPECT_EQ(text(status), "Quality 2");
-  EXPECT_FALSE(dropdown.get<engine::Dropdown>().open);
+  EXPECT_FALSE(dropdown.get<plum::Dropdown>().open);
 }
 
 TEST_F(RecipeTest, TheColorPickerShowsAndTakesHex) {
   build("color-picker");
-  const flecs::entity picker = first([](flecs::entity e) { return e.has<engine::ColorPicker>(); });
+  const flecs::entity picker = first([](flecs::entity e) { return e.has<plum::ColorPicker>(); });
   step();
-  const flecs::entity hex = picker.get<engine::ColorPicker>().hex;
-  EXPECT_EQ(hex.get<engine::TextField>().text(), engine::colorToHex(picker.get<engine::ColorPicker>().color, true));
-  hex.ensure<engine::TextField>().editor.setText("#00FF00");
-  hex.emit<engine::TextChanged>();
+  const flecs::entity hex = picker.get<plum::ColorPicker>().hex;
+  EXPECT_EQ(hex.get<plum::TextField>().text(), plum::colorToHex(picker.get<plum::ColorPicker>().color, true));
+  hex.ensure<plum::TextField>().editor.setText("#00FF00");
+  hex.emit<plum::TextChanged>();
   // The example makes the picked color the theme's accent.
-  EXPECT_EQ(glm::vec3(engine::themeOf(world)[engine::ThemeColor::Accent]), glm::vec3(0, 1, 0));
+  EXPECT_EQ(glm::vec3(plum::themeOf(world)[plum::ThemeColor::Accent]), glm::vec3(0, 1, 0));
 }
 
 TEST_F(RecipeTest, ATextFieldGreetsOnEnter) {
   build("recipe-text-field");
-  const flecs::entity greeting = first([](flecs::entity e) { return e.has<engine::TextVisual>() && !e.has<engine::Button>(); });
+  const flecs::entity greeting = first([](flecs::entity e) { return e.has<plum::TextVisual>() && !e.has<plum::Button>(); });
   EXPECT_EQ(text(greeting), "What is your name?");
-  step({press(engine::Key::Tab), engine::TextEvent{U'A'}, engine::TextEvent{U'l'}, press(engine::Key::Enter)});
+  step({press(plum::Key::Tab), plum::TextEvent{U'A'}, plum::TextEvent{U'l'}, press(plum::Key::Enter)});
   EXPECT_EQ(text(greeting), "Hello, Al!");
 }
 
 TEST_F(RecipeTest, TheListScrollsWithTheWheel) {
   build("recipe-scrolling");
-  const flecs::entity list = first([](flecs::entity e) { return e.has<engine::ScrollContainer>(); });
+  const flecs::entity list = first([](flecs::entity e) { return e.has<plum::ScrollContainer>(); });
   step({}, {.position = at(list, {20, 20}), .inside = true, .wheel = {0.0F, -1.0F}});
-  EXPECT_GT(list.get<engine::ScrollContainer>().offset.y, 0.0F);
+  EXPECT_GT(list.get<plum::ScrollContainer>().offset.y, 0.0F);
 }
 
 TEST_F(RecipeTest, FontsByPathAreLoadedAndShared) {
   build("recipe-fonts");
   const std::vector<flecs::entity> texts = all(root, [](flecs::entity e) {
-    const engine::TextVisual* t = e.try_get<engine::TextVisual>();
+    const plum::TextVisual* t = e.try_get<plum::TextVisual>();
     return t != nullptr && t->size >= 20.0F;  // not the window's title
   });
   ASSERT_EQ(texts.size(), 2U);
-  EXPECT_TRUE(texts[0].get<engine::TextVisual>().font);  // the default font
-  EXPECT_TRUE(texts[1].get<engine::TextVisual>().font);
-  EXPECT_NE(texts[0].get<engine::TextVisual>().font, texts[1].get<engine::TextVisual>().font);
+  EXPECT_TRUE(texts[0].get<plum::TextVisual>().font);  // the default font
+  EXPECT_TRUE(texts[1].get<plum::TextVisual>().font);
+  EXPECT_NE(texts[0].get<plum::TextVisual>().font, texts[1].get<plum::TextVisual>().font);
 }
 
 TEST_F(RecipeTest, ImagesLoadByPathAndMissingOnesShowAPlaceholder) {
   build("recipe-images");
-  const std::vector<flecs::entity> images = all(root, [](flecs::entity e) { return e.has<engine::ImageVisual>(); });
+  const std::vector<flecs::entity> images = all(root, [](flecs::entity e) { return e.has<plum::ImageVisual>(); });
   ASSERT_EQ(images.size(), 2U);
-  EXPECT_TRUE(images[0].get<engine::ImageVisual>().image);
-  EXPECT_FALSE(images[0].get<engine::ImageVisual>().image.isMissing());
-  EXPECT_TRUE(images[1].get<engine::ImageVisual>().image.isMissing());
+  EXPECT_TRUE(images[0].get<plum::ImageVisual>().image);
+  EXPECT_FALSE(images[0].get<plum::ImageVisual>().image.isMissing());
+  EXPECT_TRUE(images[1].get<plum::ImageVisual>().image.isMissing());
 }
 
 TEST_F(RecipeTest, WireEndsSnapOntoSocketsAndFollowTheirNodes) {
   build("recipe-snapping");
-  const std::vector<flecs::entity> sockets = all(root, [](flecs::entity e) { return e.has<engine::SnapPoint>(); });
+  const std::vector<flecs::entity> sockets = all(root, [](flecs::entity e) { return e.has<plum::SnapPoint>(); });
   const std::vector<flecs::entity> ends = all(root, [](flecs::entity e) {
-    return e.has<engine::Draggable>() && e.get<engine::Draggable>().dropKind == "wire";
+    return e.has<plum::Draggable>() && e.get<plum::Draggable>().dropKind == "wire";
   });
-  const flecs::entity wire = first([](flecs::entity e) { return e.has<engine::PathVisual>(); });
+  const flecs::entity wire = first([](flecs::entity e) { return e.has<plum::PathVisual>(); });
   ASSERT_EQ(sockets.size(), 2U);
   ASSERT_EQ(ends.size(), 2U);
   // The first end sits on the first socket from the first frame.
   EXPECT_EQ(at(ends[0], {0, 0}), at(sockets[0], {0, 0}));
   // Dragged to 6 px beside the second socket, the other end snaps onto it and stays.
   drag(at(ends[1], {0, 0}), at(sockets[1], {0, 0}) + glm::vec2{-4, 4});
-  EXPECT_TRUE(ends[1].has<engine::SnappedTo>(sockets[1]));
+  EXPECT_TRUE(ends[1].has<plum::SnappedTo>(sockets[1]));
   EXPECT_EQ(at(ends[1], {0, 0}), at(sockets[1], {0, 0}));
   EXPECT_EQ(ends[1].parent(), ends[0].parent());  // still the canvas's child
   // Dragging the node carries the end, and the wire is redrawn to it.
@@ -297,30 +297,30 @@ TEST_F(RecipeTest, WireEndsSnapOntoSocketsAndFollowTheirNodes) {
   const glm::vec2 corner = at(node, {30, 30});
   drag(corner, corner + glm::vec2{-20, -40});
   EXPECT_EQ(at(ends[1], {0, 0}), at(sockets[1], {0, 0}));
-  const glm::vec2 last = wire.get<engine::PathVisual>().path.subpaths().front().segments.back().end();
-  EXPECT_EQ(last, ends[1].get<engine::Transform2D>().position);
+  const glm::vec2 last = wire.get<plum::PathVisual>().path.subpaths().front().segments.back().end();
+  EXPECT_EQ(last, ends[1].get<plum::Transform2D>().position);
 }
 
 TEST_F(RecipeTest, PathsDrawSplinesFillsChainsAndRopes) {
   build("recipe-paths");
-  const std::vector<flecs::entity> paths = all(root, [](flecs::entity e) { return e.has<engine::PathVisual>(); });
+  const std::vector<flecs::entity> paths = all(root, [](flecs::entity e) { return e.has<plum::PathVisual>(); });
   ASSERT_EQ(paths.size(), 4U);
-  const flecs::entity chain = first([](flecs::entity e) { return e.has<engine::ChainVisual>(); });
-  EXPECT_TRUE(chain.get<engine::ChainVisual>().image);
-  EXPECT_FALSE(chain.get<engine::ChainVisual>().alternate.isMissing());
-  const flecs::entity rope = first([](flecs::entity e) { return e.has<engine::PathImageVisual>(); });
-  EXPECT_FALSE(rope.get<engine::PathImageVisual>().image.isMissing());
+  const flecs::entity chain = first([](flecs::entity e) { return e.has<plum::ChainVisual>(); });
+  EXPECT_TRUE(chain.get<plum::ChainVisual>().image);
+  EXPECT_FALSE(chain.get<plum::ChainVisual>().alternate.isMissing());
+  const flecs::entity rope = first([](flecs::entity e) { return e.has<plum::PathImageVisual>(); });
+  EXPECT_FALSE(rope.get<plum::PathImageVisual>().image.isMissing());
 
   int strokes = 0;
   int fills = 0;
   int bent = 0;
   int images = 0;
-  EXPECT_CALL(renderer, drawPath(_)).WillRepeatedly([&](const engine::PathDraw& draw) {
+  EXPECT_CALL(renderer, drawPath(_)).WillRepeatedly([&](const plum::PathDraw& draw) {
     strokes += draw.stroke ? 1 : 0;
     fills += draw.fill ? 1 : 0;
   });
-  EXPECT_CALL(renderer, drawPathImage(_)).WillRepeatedly([&](const engine::PathImage&) { ++bent; });
-  EXPECT_CALL(renderer, drawImage(_)).WillRepeatedly([&](const engine::Image&) { ++images; });
+  EXPECT_CALL(renderer, drawPathImage(_)).WillRepeatedly([&](const plum::PathImage&) { ++bent; });
+  EXPECT_CALL(renderer, drawImage(_)).WillRepeatedly([&](const plum::Image&) { ++images; });
   step();
   EXPECT_EQ(strokes, 2);
   EXPECT_EQ(fills, 1);
@@ -332,33 +332,33 @@ TEST_F(RecipeTest, AWindowWithALiveLabel) {
   const flecs::entity window = build("recipe-live-label");
   seconds = 3.5F;
   step();
-  const flecs::entity uptime = first([](flecs::entity e) { return e.has<engine::TextVisual>() && text(e).starts_with("up "); });
+  const flecs::entity uptime = first([](flecs::entity e) { return e.has<plum::TextVisual>() && text(e).starts_with("up "); });
   EXPECT_EQ(text(uptime), "up 3 s");
-  EXPECT_EQ(window.get<engine::LayoutRect>().size.x, 220.0F);
+  EXPECT_EQ(window.get<plum::LayoutRect>().size.x, 220.0F);
   // Clicking Close hides the window.
-  click(center(first([](flecs::entity e) { return e.has<engine::Button>(); })));
-  EXPECT_TRUE(window.has<engine::Hidden>());
+  click(center(first([](flecs::entity e) { return e.has<plum::Button>(); })));
+  EXPECT_TRUE(window.has<plum::Hidden>());
 }
 
 TEST_F(RecipeTest, AnimatingValuesFollowsWhatTheHandlerSets) {
   build("recipe-animation");
-  const flecs::entity more = first([](flecs::entity e) { return e.has<engine::Button>(); });
+  const flecs::entity more = first([](flecs::entity e) { return e.has<plum::Button>(); });
   const flecs::entity fill = first([](flecs::entity e) {
-    return e.has<engine::BoxVisual>() && e.has<engine::Floating>() && e.get<engine::BoxVisual>().size.y == 8.0F;
+    return e.has<plum::BoxVisual>() && e.has<plum::Floating>() && e.get<plum::BoxVisual>().size.y == 8.0F;
   });
   const flecs::entity spinner = first([](flecs::entity e) {
-    return e.has<engine::BoxVisual>() && e.has<engine::Floating>() && e.get<engine::BoxVisual>().size.y == 10.0F;
+    return e.has<plum::BoxVisual>() && e.has<plum::Floating>() && e.get<plum::BoxVisual>().size.y == 10.0F;
   });
   ASSERT_TRUE(fill.is_valid());
   ASSERT_TRUE(spinner.is_valid());
-  const float turned = spinner.get<engine::Transform2D>().rotation;
+  const float turned = spinner.get<plum::Transform2D>().rotation;
   step();
-  EXPECT_GT(spinner.get<engine::Transform2D>().rotation, turned);  // it spins
+  EXPECT_GT(spinner.get<plum::Transform2D>().rotation, turned);  // it spins
   // A click: the width is not 100 at once, it springs there.
   click(center(more));
-  EXPECT_EQ(fill.get<engine::BoxVisual>().size.x, 50.0F);
+  EXPECT_EQ(fill.get<plum::BoxVisual>().size.x, 50.0F);
   step();
-  const float moving = fill.get<engine::BoxVisual>().size.x;
+  const float moving = fill.get<plum::BoxVisual>().size.x;
   EXPECT_GT(moving, 50.0F);
   EXPECT_LT(moving, 100.0F);
   // Two clicks more while it moves: each adds to where it is heading, up to full.
@@ -367,46 +367,46 @@ TEST_F(RecipeTest, AnimatingValuesFollowsWhatTheHandlerSets) {
   for (int i = 0; i < 200; ++i) {
     step();
   }
-  EXPECT_EQ(fill.get<engine::BoxVisual>().size.x, 200.0F);
-  EXPECT_EQ(fill.get<engine::BoxVisual>().color, glm::vec4(0.3F, 0.8F, 0.4F, 1));  // faded to green
-  const float stopped = spinner.get<engine::Transform2D>().rotation;
+  EXPECT_EQ(fill.get<plum::BoxVisual>().size.x, 200.0F);
+  EXPECT_EQ(fill.get<plum::BoxVisual>().color, glm::vec4(0.3F, 0.8F, 0.4F, 1));  // faded to green
+  const float stopped = spinner.get<plum::Transform2D>().rotation;
   step();
-  EXPECT_EQ(spinner.get<engine::Transform2D>().rotation, stopped);
+  EXPECT_EQ(spinner.get<plum::Transform2D>().rotation, stopped);
 }
 
 TEST_F(RecipeTest, SettingsKeptInStatesFollowCodeAndTheUser) {
   build("recipe-bindings");
-  const flecs::entity box = first([](flecs::entity e) { return e.has<engine::Checkbox>(); });
-  const flecs::entity slider = first([](flecs::entity e) { return e.has<engine::Slider>(); });
+  const flecs::entity box = first([](flecs::entity e) { return e.has<plum::Checkbox>(); });
+  const flecs::entity slider = first([](flecs::entity e) { return e.has<plum::Slider>(); });
   const flecs::entity status = first([](flecs::entity e) {
-    return e.has<engine::TextVisual>() && text(e).starts_with("Volume");
+    return e.has<plum::TextVisual>() && text(e).starts_with("Volume");
   });
   ASSERT_TRUE(status.is_valid());
   EXPECT_EQ(text(status), "Volume 60 %");
-  EXPECT_FLOAT_EQ(slider.get<engine::Slider>().value, 0.6F);
+  EXPECT_FLOAT_EQ(slider.get<plum::Slider>().value, 0.6F);
   // Mute sets the State only: the checkbox, the slider and the label follow.
-  click(center(first([](flecs::entity e) { return e.has<engine::Button>(); })));
-  EXPECT_FALSE(box.get<engine::Checkbox>().checked);
-  EXPECT_TRUE(slider.has<engine::Hidden>());
+  click(center(first([](flecs::entity e) { return e.has<plum::Button>(); })));
+  EXPECT_FALSE(box.get<plum::Checkbox>().checked);
+  EXPECT_TRUE(slider.has<plum::Hidden>());
   EXPECT_EQ(text(status), "Muted");
   // The user turns sound back on: the State follows, and so does everything else.
   click(center(box));
-  EXPECT_FALSE(slider.has<engine::Hidden>());
+  EXPECT_FALSE(slider.has<plum::Hidden>());
   EXPECT_EQ(text(status), "Volume 60 %");
 }
 
 TEST_F(RecipeTest, AListKeptInAStateAddsChecksOffAndRemovesRowsByKey) {
   build("recipe-list");
-  const auto checks = [&] { return all(root, [](flecs::entity e) { return e.has<engine::Checkbox>(); }); };
+  const auto checks = [&] { return all(root, [](flecs::entity e) { return e.has<plum::Checkbox>(); }); };
   const auto labels = [&] {
     std::vector<std::string> result;
     for (const flecs::entity c : checks()) {
-      result.push_back(c.get<engine::Checkbox>().label + (c.get<engine::Checkbox>().checked ? " (done)" : ""));
+      result.push_back(c.get<plum::Checkbox>().label + (c.get<plum::Checkbox>().checked ? " (done)" : ""));
     }
     return result;
   };
   const flecs::entity left = first([](flecs::entity e) {
-    return e.has<engine::TextVisual>() && text(e).ends_with(" left");
+    return e.has<plum::TextVisual>() && text(e).ends_with(" left");
   });
   ASSERT_TRUE(left.is_valid());
   EXPECT_EQ(labels(), (std::vector<std::string>{"Buy milk", "Post the letter (done)", "Call the plumber"}));
@@ -414,11 +414,11 @@ TEST_F(RecipeTest, AListKeptInAStateAddsChecksOffAndRemovesRowsByKey) {
   const std::vector<flecs::entity> before = checks();
 
   // Typing an errand and Enter adds a row; the field is cleared.
-  const flecs::entity field = first([](flecs::entity e) { return e.has<engine::TextField>(); });
+  const flecs::entity field = first([](flecs::entity e) { return e.has<plum::TextField>(); });
   click(center(field));
-  step({engine::TextEvent{U'T'}, engine::TextEvent{U'e'}, engine::TextEvent{U'a'}, press(engine::Key::Enter)});
+  step({plum::TextEvent{U'T'}, plum::TextEvent{U'e'}, plum::TextEvent{U'a'}, press(plum::Key::Enter)});
   EXPECT_EQ(labels().back(), "Tea");
-  EXPECT_EQ(field.get<engine::TextField>().text(), "");
+  EXPECT_EQ(field.get<plum::TextField>().text(), "");
   EXPECT_EQ(text(left), "3 left");
 
   // Checking a row off changes its item in the list.
@@ -427,7 +427,7 @@ TEST_F(RecipeTest, AListKeptInAStateAddsChecksOffAndRemovesRowsByKey) {
   EXPECT_EQ(text(left), "2 left");
 
   // Its × removes the item and only its row; the others are the same entities.
-  const flecs::entity remove = all(before[0].parent(), [](flecs::entity e) { return e.has<engine::Button>(); }).front();
+  const flecs::entity remove = all(before[0].parent(), [](flecs::entity e) { return e.has<plum::Button>(); }).front();
   click(center(remove));
   const std::vector<flecs::entity> after = checks();
   ASSERT_EQ(after.size(), 3U);
@@ -439,39 +439,39 @@ TEST_F(RecipeTest, AListKeptInAStateAddsChecksOffAndRemovesRowsByKey) {
 
 TEST_F(RecipeTest, AModalDialogBlocksWhatIsBehindItUntilClosed) {
   build("recipe-modal");
-  const flecs::entity field = first([](flecs::entity e) { return e.has<engine::TextField>(); });
+  const flecs::entity field = first([](flecs::entity e) { return e.has<plum::TextField>(); });
   const flecs::entity status = first([](flecs::entity e) {
-    return e.has<engine::TextVisual>() && text(e) == "Unsaved changes";
+    return e.has<plum::TextVisual>() && text(e) == "Unsaved changes";
   });
-  const flecs::entity dialog = first([](flecs::entity e) { return e.has<engine::Modal>(); });
-  const std::vector<flecs::entity> buttons = all(dialog, [](flecs::entity e) { return e.has<engine::Button>(); });
+  const flecs::entity dialog = first([](flecs::entity e) { return e.has<plum::Modal>(); });
+  const std::vector<flecs::entity> buttons = all(dialog, [](flecs::entity e) { return e.has<plum::Button>(); });
   ASSERT_EQ(buttons.size(), 2U);
   // Focus moved into the dialog; Tab stays inside it.
   EXPECT_EQ(ui->focus().focused(), buttons[0]);
-  step({press(engine::Key::Tab)});
+  step({press(plum::Key::Tab)});
   EXPECT_EQ(ui->focus().focused(), buttons[1]);
-  step({press(engine::Key::Tab)});
+  step({press(plum::Key::Tab)});
   EXPECT_EQ(ui->focus().focused(), buttons[0]);
   // The text field behind it cannot be focused (the part the dialog does not cover either).
   click(at(field, {4, 4}));
-  EXPECT_FALSE(field.has<engine::Focused>());
+  EXPECT_FALSE(field.has<plum::Focused>());
   EXPECT_TRUE(dialog.is_alive());
   // Escape asks to close; the recipe's close action removes the dialog.
-  step({press(engine::Key::Escape)});
+  step({press(plum::Key::Escape)});
   EXPECT_FALSE(dialog.is_alive());
   EXPECT_EQ(text(status), "Still editing");
   step();
   click(at(field, {4, 4}));
-  EXPECT_TRUE(field.has<engine::Focused>());
+  EXPECT_TRUE(field.has<plum::Focused>());
 }
 
 TEST_F(RecipeTest, AModalDialogClosesFromItsOwnButtons) {
   build("recipe-modal");
   const flecs::entity status = first([](flecs::entity e) {
-    return e.has<engine::TextVisual>() && text(e) == "Unsaved changes";
+    return e.has<plum::TextVisual>() && text(e) == "Unsaved changes";
   });
-  const flecs::entity dialog = first([](flecs::entity e) { return e.has<engine::Modal>(); });
-  const flecs::entity discard = all(dialog, [](flecs::entity e) { return e.has<engine::Button>(); }).back();
+  const flecs::entity dialog = first([](flecs::entity e) { return e.has<plum::Modal>(); });
+  const flecs::entity discard = all(dialog, [](flecs::entity e) { return e.has<plum::Button>(); }).back();
   click(center(discard));
   EXPECT_FALSE(dialog.is_alive());
   EXPECT_EQ(text(status), "Discarded");

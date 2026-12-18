@@ -5,24 +5,24 @@
 #include <utility>
 #include <vector>
 
-#include "engine/ecs/animation.hpp"
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/text_field.hpp"
-#include "engine/ecs/ui.hpp"
-#include "engine/ecs/widgets.hpp"
+#include "plum/ecs/animation.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/ecs/ui.hpp"
+#include "plum/ecs/widgets.hpp"
 #include "mocks.hpp"
 
 namespace {
 
-using engine::InputEvent;
-using engine::Key;
-using engine::KeyAction;
-using engine::KeyEvent;
-using engine::LayoutContainer;
-using engine::LayoutItem;
-using engine::LayoutRect;
-using engine::SizeRule;
-using engine::Transform2D;
+using plum::InputEvent;
+using plum::Key;
+using plum::KeyAction;
+using plum::KeyEvent;
+using plum::LayoutContainer;
+using plum::LayoutItem;
+using plum::LayoutRect;
+using plum::SizeRule;
+using plum::Transform2D;
 using ::testing::NiceMock;
 using ::testing::Return;
 
@@ -30,7 +30,7 @@ class MoreWidgetsTest : public ::testing::Test {
  protected:
   void SetUp() override { ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600})); }
 
-  void frame(engine::PointerState p = {}, std::vector<InputEvent> events = {}, float seconds = 0.0F) {
+  void frame(plum::PointerState p = {}, std::vector<InputEvent> events = {}, float seconds = 0.0F) {
     p.inside = true;
     ui.update(root, {.pointer = p, .events = events, .seconds = seconds}, renderer);
   }
@@ -42,24 +42,24 @@ class MoreWidgetsTest : public ::testing::Test {
   void type(const std::u32string& text) {
     std::vector<InputEvent> events;
     for (const char32_t c : text) {
-      events.emplace_back(engine::TextEvent{c});
+      events.emplace_back(plum::TextEvent{c});
     }
     frame({}, events);
   }
   static glm::vec2 center(flecs::entity e) {
-    return glm::vec2{e.get<engine::WorldTransform2D>().matrix * glm::vec3{e.get<LayoutRect>().size * 0.5F, 1.0F}};
+    return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{e.get<LayoutRect>().size * 0.5F, 1.0F}};
   }
   flecs::entity window() {
     return world.entity().child_of(root)
         .set<Transform2D>({.position = {50, 50}})
-        .set<LayoutContainer>({.direction = LayoutDirection::Column, .align = engine::LayoutAlign::Stretch})
+        .set<LayoutContainer>({.direction = LayoutDirection::Column, .align = plum::LayoutAlign::Stretch})
         .set<LayoutItem>({SizeRule::fixed(300), SizeRule::fit()});
   }
 
-  using LayoutDirection = engine::LayoutDirection;
+  using LayoutDirection = plum::LayoutDirection;
   flecs::world world;
-  engine::UiSystem ui{world};
-  NiceMock<engine::testing_support::MockRenderer> renderer;
+  plum::UiSystem ui{world};
+  NiceMock<plum::testing_support::MockRenderer> renderer;
   flecs::entity root = world.entity().set<Transform2D>({});
 };
 
@@ -69,20 +69,20 @@ class TabsTest : public MoreWidgetsTest {
  protected:
   void SetUp() override {
     MoreWidgetsTest::SetUp();
-    tabs = world.entity().child_of(window()).set<engine::Tabs>({.labels = {"General", "Audio", "Video"}});
+    tabs = world.entity().child_of(window()).set<plum::Tabs>({.labels = {"General", "Audio", "Video"}});
     for (int i = 0; i < 3; ++i) {
       pages.push_back(world.entity().child_of(tabs).set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(40 + (10 * i))}));
     }
-    tabs.observe<engine::SelectionChanged>([this](engine::SelectionChanged& c) { changes.push_back(c.index); });
+    tabs.observe<plum::SelectionChanged>([this](plum::SelectionChanged& c) { changes.push_back(c.index); });
     frame();
     frame();
   }
   flecs::entity tab(int index) {
     flecs::entity found;
     tabs.children([&](flecs::entity bar) {
-      if (bar.has<engine::TabBar>()) {
+      if (bar.has<plum::TabBar>()) {
         bar.children([&](flecs::entity t) {
-          if (t.has<engine::Tab>() && t.get<engine::Tab>().index == index) {
+          if (t.has<plum::Tab>() && t.get<plum::Tab>().index == index) {
             found = t;
           }
         });
@@ -103,10 +103,10 @@ TEST_F(TabsTest, TheBarComesFirstAndOnlyTheSelectedPageShows) {
       first = c;
     }
   });
-  EXPECT_TRUE(first.has<engine::TabBar>());
-  EXPECT_FALSE(pages[0].has<engine::Hidden>());
-  EXPECT_TRUE(pages[1].has<engine::Hidden>());
-  EXPECT_TRUE(pages[2].has<engine::Hidden>());
+  EXPECT_TRUE(first.has<plum::TabBar>());
+  EXPECT_FALSE(pages[0].has<plum::Hidden>());
+  EXPECT_TRUE(pages[1].has<plum::Hidden>());
+  EXPECT_TRUE(pages[2].has<plum::Hidden>());
   ASSERT_TRUE(tab(2).is_valid());
   // The page sits below the bar.
   EXPECT_GT(pages[0].get<Transform2D>().position.y, 0.0F);
@@ -114,10 +114,10 @@ TEST_F(TabsTest, TheBarComesFirstAndOnlyTheSelectedPageShows) {
 
 TEST_F(TabsTest, AClickSelectsATabAndItsPageShowsInTheNextLayout) {
   click(center(tab(2)));
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 2);
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 2);
   EXPECT_EQ(changes, std::vector<int>{2});
-  EXPECT_TRUE(pages[0].has<engine::Hidden>());
-  EXPECT_FALSE(pages[2].has<engine::Hidden>());
+  EXPECT_TRUE(pages[0].has<plum::Hidden>());
+  EXPECT_FALSE(pages[2].has<plum::Hidden>());
   frame();
   EXPECT_EQ(pages[2].get<LayoutRect>().size.y, 60.0F);
 }
@@ -129,43 +129,43 @@ TEST_F(TabsTest, ANewlyShownPageIsLaidOutInTheFrameOfTheClick) {
   frame();
   frame({.position = center(tab(2)), .primaryDown = true});
   frame({.position = center(tab(2))});  // the release selects the tab
-  ASSERT_EQ(tabs.get<engine::Tabs>().selected, 2);
+  ASSERT_EQ(tabs.get<plum::Tabs>().selected, 2);
   // What this frame draws is already the final layout, not the never-laid-out page.
   ASSERT_TRUE(inside.has<LayoutRect>());
-  const glm::mat3 drawn = inside.get<engine::WorldTransform2D>().matrix;
-  const glm::vec2 pageAt{pages[2].get<engine::WorldTransform2D>().matrix[2]};
+  const glm::mat3 drawn = inside.get<plum::WorldTransform2D>().matrix;
+  const glm::vec2 pageAt{pages[2].get<plum::WorldTransform2D>().matrix[2]};
   EXPECT_EQ(glm::vec2(drawn[2]), pageAt + glm::vec2(7, 5));
   frame();
-  EXPECT_EQ(inside.get<engine::WorldTransform2D>().matrix, drawn);  // nothing moves a frame later
+  EXPECT_EQ(inside.get<plum::WorldTransform2D>().matrix, drawn);  // nothing moves a frame later
 }
 
 TEST_F(TabsTest, ArrowKeysSelectAndMoveFocusAlongTheBar) {
   ui.focus().focus(tab(0));
   press(Key::Right);
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 1);
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 1);
   frame();
   EXPECT_EQ(ui.focus().focused(), tab(1));
   press(Key::End);
   frame();
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 2);
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 2);
   EXPECT_EQ(ui.focus().focused(), tab(2));
   press(Key::Right);  // stays at the end
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 2);
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 2);
   EXPECT_EQ(changes, (std::vector<int>{1, 2}));
 }
 
 TEST_F(MoreWidgetsTest, VerticalTabsStackTheirBarLeftOfThePages) {
-  const flecs::entity tabs = world.entity().child_of(window()).set<engine::Tabs>(
+  const flecs::entity tabs = world.entity().child_of(window()).set<plum::Tabs>(
       {.labels = {"General", "Keyboard shortcuts"}, .vertical = true});
   const flecs::entity page = world.entity().child_of(tabs).set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(40)});
   world.entity().child_of(tabs).set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(40)});
   frame();
   frame();
   flecs::entity bar;
-  tabs.children([&](flecs::entity c) { bar = c.has<engine::TabBar>() ? c : bar; });
+  tabs.children([&](flecs::entity c) { bar = c.has<plum::TabBar>() ? c : bar; });
   std::vector<flecs::entity> tabEntities;
   bar.children([&](flecs::entity c) {
-    if (c.has<engine::Tab>()) {
+    if (c.has<plum::Tab>()) {
       tabEntities.push_back(c);
     }
   });
@@ -180,31 +180,31 @@ TEST_F(MoreWidgetsTest, VerticalTabsStackTheirBarLeftOfThePages) {
   ui.focus().focus(tabEntities[0]);
   press(Key::Down);
   frame();
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 1);
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 1);
   EXPECT_EQ(ui.focus().focused(), tabEntities[1]);
   press(Key::Up);
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 0);
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 0);
 }
 
 // Tabs made by the test itself: closable / reorderable ones.
 class EditableTabsTest : public MoreWidgetsTest {
  protected:
-  void make(engine::Tabs config) {
-    tabs = world.entity().child_of(window()).set<engine::Tabs>(std::move(config));
+  void make(plum::Tabs config) {
+    tabs = world.entity().child_of(window()).set<plum::Tabs>(std::move(config));
     for (int i = 0; i < 3; ++i) {
       pages.push_back(world.entity().child_of(tabs).set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(40 + (10 * i))}));
     }
-    tabs.observe<engine::TabCloseRequested>([this](engine::TabCloseRequested& r) { closeRequests.push_back(r.index); });
-    tabs.observe<engine::TabMoved>([this](engine::TabMoved& m) { moves.emplace_back(m.from, m.to); });
+    tabs.observe<plum::TabCloseRequested>([this](plum::TabCloseRequested& r) { closeRequests.push_back(r.index); });
+    tabs.observe<plum::TabMoved>([this](plum::TabMoved& m) { moves.emplace_back(m.from, m.to); });
     frame();
     frame();
   }
   std::vector<flecs::entity> tabEntities() {
     std::vector<flecs::entity> found;
     tabs.children([&](flecs::entity bar) {
-      if (bar.has<engine::TabBar>()) {
+      if (bar.has<plum::TabBar>()) {
         bar.children([&](flecs::entity t) {
-          if (t.has<engine::Tab>()) {
+          if (t.has<plum::Tab>()) {
             found.push_back(t);
           }
         });
@@ -214,7 +214,7 @@ class EditableTabsTest : public MoreWidgetsTest {
   }
   flecs::entity closeButton(flecs::entity tab) {
     flecs::entity found;
-    tab.children([&](flecs::entity c) { found = c.has<engine::TabClose>() ? c : found; });
+    tab.children([&](flecs::entity c) { found = c.has<plum::TabClose>() ? c : found; });
     return found;
   }
 
@@ -230,24 +230,24 @@ TEST_F(EditableTabsTest, CloseButtonsAskAndCloseTabClosesWithItsPage) {
   ASSERT_TRUE(closeButton(tabEntities()[2]).is_valid());
   click(center(closeButton(tabEntities()[2])));
   EXPECT_EQ(closeRequests, std::vector<int>{2});
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 1);  // the click did not select tab 2
-  EXPECT_EQ(tabs.get<engine::Tabs>().labels.size(), 3U);  // nothing closes by itself
-  engine::closeTab(tabs, 2);
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 1);  // the click did not select tab 2
+  EXPECT_EQ(tabs.get<plum::Tabs>().labels.size(), 3U);  // nothing closes by itself
+  plum::closeTab(tabs, 2);
   frame();
-  EXPECT_EQ(tabs.get<engine::Tabs>().labels, (std::vector<std::string>{"A", "B"}));
+  EXPECT_EQ(tabs.get<plum::Tabs>().labels, (std::vector<std::string>{"A", "B"}));
   EXPECT_FALSE(pages[2].is_alive());
   EXPECT_EQ(tabEntities().size(), 2U);
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 1);
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 1);
   // Closing the selected last tab selects the one before it.
-  engine::closeTab(tabs, 1);
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 0);
-  EXPECT_FALSE(pages[0].has<engine::Hidden>());
+  plum::closeTab(tabs, 1);
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 0);
+  EXPECT_FALSE(pages[0].has<plum::Hidden>());
 }
 
 TEST_F(EditableTabsTest, TheRebuiltBarIsLaidOutInTheFrameOfTheClose) {
   make({.labels = {"A", "B", "C"}, .closable = true});
-  tabs.observe<engine::TabCloseRequested>([](flecs::entity self, engine::TabCloseRequested& request) {
-    engine::closeTab(self, request.index);
+  tabs.observe<plum::TabCloseRequested>([](flecs::entity self, plum::TabCloseRequested& request) {
+    plum::closeTab(self, request.index);
   });
   const glm::vec2 at = center(closeButton(tabEntities()[0]));
   frame({.position = at, .primaryDown = true});
@@ -258,32 +258,32 @@ TEST_F(EditableTabsTest, TheRebuiltBarIsLaidOutInTheFrameOfTheClose) {
   std::vector<glm::mat3> drawn;
   for (const flecs::entity tab : now) {
     ASSERT_TRUE(tab.has<LayoutRect>());
-    drawn.push_back(tab.get<engine::WorldTransform2D>().matrix);
+    drawn.push_back(tab.get<plum::WorldTransform2D>().matrix);
   }
   EXPECT_NE(drawn[0][2], drawn[1][2]);
   frame();
   for (std::size_t i = 0; i < now.size(); ++i) {
-    EXPECT_EQ(now[i].get<engine::WorldTransform2D>().matrix, drawn[i]) << "tab " << i << " moved a frame later";
+    EXPECT_EQ(now[i].get<plum::WorldTransform2D>().matrix, drawn[i]) << "tab " << i << " moved a frame later";
   }
 }
 
 TEST_F(EditableTabsTest, ClosingMovesTheSelectionAndFocusSensibly) {
   make({.labels = {"A", "B", "C"}, .selected = 2, .closable = true});
-  engine::closeTab(tabs, 0);  // before the selected one: it keeps its page
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 1);
-  EXPECT_FALSE(pages[2].has<engine::Hidden>());
+  plum::closeTab(tabs, 0);  // before the selected one: it keeps its page
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 1);
+  EXPECT_FALSE(pages[2].has<plum::Hidden>());
   frame();
   ASSERT_EQ(tabEntities().size(), 2U);
   // Delete on the focused, selected tab asks; closing it selects and focuses the one left.
   ui.focus().focus(tabEntities()[1]);
   press(Key::Delete);
   EXPECT_EQ(closeRequests, std::vector<int>{1});
-  engine::closeTab(tabs, 1);
+  plum::closeTab(tabs, 1);
   frame();
   frame();
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 0);
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 0);
   ASSERT_EQ(tabEntities().size(), 1U);
-  EXPECT_FALSE(pages[1].has<engine::Hidden>());
+  EXPECT_FALSE(pages[1].has<plum::Hidden>());
   EXPECT_EQ(ui.focus().focused(), tabEntities()[0]);
 }
 
@@ -298,29 +298,29 @@ TEST_F(EditableTabsTest, DraggingATabReordersLabelsPagesAndSelection) {
   EXPECT_EQ(before[0].get<Transform2D>().position.y, before[1].get<Transform2D>().position.y);
   frame({.position = to});
   frame();
-  EXPECT_EQ(tabs.get<engine::Tabs>().labels, (std::vector<std::string>{"B", "C", "A"}));
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 2);  // still A's page
+  EXPECT_EQ(tabs.get<plum::Tabs>().labels, (std::vector<std::string>{"B", "C", "A"}));
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 2);  // still A's page
   EXPECT_EQ(moves, (std::vector<std::pair<int, int>>{{0, 2}}));
   std::vector<flecs::entity> order;
   tabs.children([&](flecs::entity c) {
-    if (c.has<LayoutItem>() && !c.has<engine::TabBar>()) {
+    if (c.has<LayoutItem>() && !c.has<plum::TabBar>()) {
       order.push_back(c);
     }
   });
   EXPECT_EQ(order, (std::vector<flecs::entity>{pages[1], pages[2], pages[0]}));
-  EXPECT_FALSE(pages[0].has<engine::Hidden>());
+  EXPECT_FALSE(pages[0].has<plum::Hidden>());
   // The tabs were renumbered: a click on the first one now selects B.
   click(center(tabEntities()[0]));
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 0);
-  EXPECT_TRUE(pages[0].has<engine::Hidden>());
-  EXPECT_FALSE(pages[1].has<engine::Hidden>());
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 0);
+  EXPECT_TRUE(pages[0].has<plum::Hidden>());
+  EXPECT_FALSE(pages[1].has<plum::Hidden>());
 }
 
 TEST_F(TabsTest, UpAndDownAreNotTakenByAHorizontalBar) {
   ui.focus().focus(tab(0));
   press(Key::Down);
   frame();
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 0);
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 0);
   EXPECT_EQ(ui.focus().focused(), tab(0));
 }
 
@@ -330,32 +330,32 @@ TEST_F(TabsTest, SeveralArrowKeysInOneFrameEachMoveOneTab) {
   ui.focus().focus(tab(0));
   const KeyEvent right{.key = Key::Right, .action = KeyAction::Press};
   frame({}, {right, right});
-  EXPECT_EQ(tabs.get<engine::Tabs>().selected, 2);
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 2);
   EXPECT_EQ(changes, (std::vector<int>{1, 2}));
   frame();
   EXPECT_EQ(ui.focus().focused(), tab(2));
 }
 
 TEST_F(TabsTest, OnlyTheSelectedTabIsATabStop) {
-  EXPECT_FALSE(tab(0).has<engine::OutOfTabOrder>());
-  EXPECT_TRUE(tab(1).has<engine::OutOfTabOrder>());
-  EXPECT_TRUE(tab(2).has<engine::OutOfTabOrder>());
+  EXPECT_FALSE(tab(0).has<plum::OutOfTabOrder>());
+  EXPECT_TRUE(tab(1).has<plum::OutOfTabOrder>());
+  EXPECT_TRUE(tab(2).has<plum::OutOfTabOrder>());
   press(Key::Tab);
   EXPECT_EQ(ui.focus().focused(), tab(0));
   press(Key::Tab);
   EXPECT_NE(ui.focus().focused(), tab(1));  // the other tabs are passed over
-  tabs.ensure<engine::Tabs>().selected = 2;
+  tabs.ensure<plum::Tabs>().selected = 2;
   frame();
-  EXPECT_TRUE(tab(0).has<engine::OutOfTabOrder>());
-  EXPECT_FALSE(tab(2).has<engine::OutOfTabOrder>());
+  EXPECT_TRUE(tab(0).has<plum::OutOfTabOrder>());
+  EXPECT_FALSE(tab(2).has<plum::OutOfTabOrder>());
 }
 
 TEST_F(TabsTest, SelectionAndLabelsFollowChangesFromCode) {
-  tabs.ensure<engine::Tabs>().selected = 1;
+  tabs.ensure<plum::Tabs>().selected = 1;
   frame();
-  EXPECT_FALSE(pages[1].has<engine::Hidden>());
-  EXPECT_TRUE(pages[0].has<engine::Hidden>());
-  tabs.ensure<engine::Tabs>().labels.push_back("Network");
+  EXPECT_FALSE(pages[1].has<plum::Hidden>());
+  EXPECT_TRUE(pages[0].has<plum::Hidden>());
+  tabs.ensure<plum::Tabs>().labels.push_back("Network");
   frame();
   EXPECT_TRUE(tab(3).is_valid());
 }
@@ -366,13 +366,13 @@ class NumberFieldTest : public MoreWidgetsTest {
  protected:
   void SetUp() override {
     MoreWidgetsTest::SetUp();
-    number = world.entity().child_of(window()).set<engine::NumberField>({.value = 5, .min = 0, .max = 10, .step = 2});
-    number.observe<engine::ValueChanged>([this](engine::ValueChanged& v) { values.push_back(v.value); });
+    number = world.entity().child_of(window()).set<plum::NumberField>({.value = 5, .min = 0, .max = 10, .step = 2});
+    number.observe<plum::ValueChanged>([this](plum::ValueChanged& v) { values.push_back(v.value); });
     frame();
     frame();
   }
-  const engine::NumberField& state() { return number.get<engine::NumberField>(); }
-  std::string text() { return state().field.get<engine::TextField>().text(); }
+  const plum::NumberField& state() { return number.get<plum::NumberField>(); }
+  std::string text() { return state().field.get<plum::TextField>().text(); }
 
   flecs::entity number;
   std::vector<float> values;
@@ -417,46 +417,46 @@ TEST_F(NumberFieldTest, TypedTextAppliesOnEnterAndInvalidTextGoesBack) {
 }
 
 TEST_F(NumberFieldTest, DecimalsAndChangesFromCode) {
-  const flecs::entity other = world.entity().child_of(window()).set<engine::NumberField>(
+  const flecs::entity other = world.entity().child_of(window()).set<plum::NumberField>(
       {.value = 0.25F, .step = 0.05F, .decimals = 2});
   frame();
   frame();
-  const engine::NumberField& n = other.get<engine::NumberField>();
-  EXPECT_EQ(n.field.get<engine::TextField>().text(), "0.25");
-  other.ensure<engine::NumberField>().value = 1.5F;
+  const plum::NumberField& n = other.get<plum::NumberField>();
+  EXPECT_EQ(n.field.get<plum::TextField>().text(), "0.25");
+  other.ensure<plum::NumberField>().value = 1.5F;
   frame();
-  EXPECT_EQ(n.field.get<engine::TextField>().text(), "1.50");
+  EXPECT_EQ(n.field.get<plum::TextField>().text(), "1.50");
 }
 
 // --- Progress bar ---
 
 TEST_F(MoreWidgetsTest, AProgressBarFillsToItsValue) {
-  const flecs::entity bar = world.entity().child_of(window()).set<engine::ProgressBar>({.value = 0.25F});
+  const flecs::entity bar = world.entity().child_of(window()).set<plum::ProgressBar>({.value = 0.25F});
   frame();
   frame();
   EXPECT_EQ(bar.get<LayoutRect>().size, glm::vec2(300, 6));  // grows across, 6 high
-  const engine::ProgressBar& p = bar.get<engine::ProgressBar>();
-  EXPECT_EQ(p.fill.get<engine::BoxVisual>().size, glm::vec2(75, 6));
-  bar.ensure<engine::ProgressBar>().value = 2.0F;  // clamped
+  const plum::ProgressBar& p = bar.get<plum::ProgressBar>();
+  EXPECT_EQ(p.fill.get<plum::BoxVisual>().size, glm::vec2(75, 6));
+  bar.ensure<plum::ProgressBar>().value = 2.0F;  // clamped
   frame();
-  EXPECT_EQ(p.fill.get<engine::BoxVisual>().size.x, 300.0F);
-  bar.ensure<engine::ProgressBar>().value = 0.0F;
+  EXPECT_EQ(p.fill.get<plum::BoxVisual>().size.x, 300.0F);
+  bar.ensure<plum::ProgressBar>().value = 0.0F;
   frame();
-  EXPECT_TRUE(p.fill.has<engine::Hidden>());
+  EXPECT_TRUE(p.fill.has<plum::Hidden>());
 }
 
 TEST_F(MoreWidgetsTest, AnIndeterminateBarSweepsInsideItsTrack) {
-  const flecs::entity bar = world.entity().child_of(window()).set<engine::ProgressBar>({.indeterminate = true});
+  const flecs::entity bar = world.entity().child_of(window()).set<plum::ProgressBar>({.indeterminate = true});
   frame({}, {}, 0.0F);
   std::vector<float> starts;
   for (float t = 0.1F; t < 1.4F; t += 0.2F) {
     frame({}, {}, t);
-    const flecs::entity fill = bar.get<engine::ProgressBar>().fill;
-    if (fill.has<engine::Hidden>()) {
+    const flecs::entity fill = bar.get<plum::ProgressBar>().fill;
+    if (fill.has<plum::Hidden>()) {
       continue;
     }
     const float x = fill.get<Transform2D>().position.x;
-    const float w = fill.get<engine::BoxVisual>().size.x;
+    const float w = fill.get<plum::BoxVisual>().size.x;
     EXPECT_GE(x, 0.0F);
     EXPECT_LE(x + w, 300.0F + 1e-3F);
     starts.push_back(x);

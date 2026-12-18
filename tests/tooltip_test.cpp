@@ -2,16 +2,16 @@
 
 #include <vector>
 
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/ui.hpp"
-#include "engine/ecs/widgets.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/ui.hpp"
+#include "plum/ecs/widgets.hpp"
 #include "mocks.hpp"
 
 namespace {
 
-using engine::Tooltip;
-using engine::TooltipPopup;
-using engine::Transform2D;
+using plum::Tooltip;
+using plum::TooltipPopup;
+using plum::Transform2D;
 using ::testing::NiceMock;
 using ::testing::Return;
 
@@ -21,13 +21,13 @@ class TooltipTest : public ::testing::Test {
     ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
     button = world.entity().child_of(root)
                  .set<Transform2D>({.position = {100, 100}})
-                 .set<engine::BoxVisual>({.size = {80, 30}})
-                 .add<engine::Interactive>()
+                 .set<plum::BoxVisual>({.size = {80, 30}})
+                 .add<plum::Interactive>()
                  .set<Tooltip>({.text = "Saves the file", .delay = 0.5F});
   }
 
   // One frame at `seconds` with the pointer at `at` (button down when `down`).
-  void frame(float seconds, glm::vec2 at, bool down = false, std::vector<engine::InputEvent> events = {}) {
+  void frame(float seconds, glm::vec2 at, bool down = false, std::vector<plum::InputEvent> events = {}) {
     ui.update(root, {.pointer = {.position = at, .primaryDown = down, .inside = true}, .events = events,
                      .seconds = seconds},
               renderer);
@@ -39,8 +39,8 @@ class TooltipTest : public ::testing::Test {
   }
 
   flecs::world world;
-  engine::UiSystem ui{world};
-  NiceMock<engine::testing_support::MockRenderer> renderer;
+  plum::UiSystem ui{world};
+  NiceMock<plum::testing_support::MockRenderer> renderer;
   flecs::entity root = world.entity().set<Transform2D>({});
   flecs::entity button;
   const glm::vec2 over{100, 100};
@@ -60,7 +60,7 @@ TEST_F(TooltipTest, AppearsBelowAfterTheDelayAndGoesWhenThePointerLeaves) {
   EXPECT_EQ(popup.get<Transform2D>().position, glm::vec2(60, 119));
   bool found = false;
   popup.children([&](flecs::entity c) {
-    found = found || (c.has<engine::TextVisual>() && c.get<engine::TextVisual>().text == "Saves the file");
+    found = found || (c.has<plum::TextVisual>() && c.get<plum::TextVisual>().text == "Saves the file");
   });
   EXPECT_TRUE(found);
   frame(0.8F, away);
@@ -104,8 +104,8 @@ TEST_F(TooltipTest, TheInnermostTooltipAroundTheHoveredEntityCounts) {
   const flecs::entity panel = world.entity().child_of(root).set<Transform2D>({}).set<Tooltip>({.text = "Panel"});
   const flecs::entity inner = world.entity().child_of(panel)
                                   .set<Transform2D>({.position = {300, 300}})
-                                  .set<engine::BoxVisual>({.size = {40, 40}})
-                                  .add<engine::Interactive>();
+                                  .set<plum::BoxVisual>({.size = {40, 40}})
+                                  .add<plum::Interactive>();
   frame(0.0F, {300, 300});
   frame(0.1F, {300, 300});
   frame(1.0F, {300, 300});
@@ -133,17 +133,17 @@ TEST_F(TooltipTest, GoesWithItsOwner) {
 TEST_F(TooltipTest, EscapeHidesItAndDoesNothingElse) {
   const flecs::entity field = world.entity().child_of(root)
                                   .set<Transform2D>({.position = {300, 300}})
-                                  .set<engine::BoxVisual>({.size = {80, 30}})
-                                  .add<engine::Interactive>()
-                                  .add<engine::Focusable>();
+                                  .set<plum::BoxVisual>({.size = {80, 30}})
+                                  .add<plum::Interactive>()
+                                  .add<plum::Focusable>();
   int keys = 0;
-  field.observe<engine::KeyInput>([&keys](engine::KeyInput&) { ++keys; });
+  field.observe<plum::KeyInput>([&keys](plum::KeyInput&) { ++keys; });
   ui.focus().focus(field);
   frame(0.0F, over);
   frame(0.1F, over);
   frame(1.0F, over);
-  ASSERT_TRUE(engine::tooltipShown(world));
-  const engine::KeyEvent escape{.key = engine::Key::Escape, .action = engine::KeyAction::Press};
+  ASSERT_TRUE(plum::tooltipShown(world));
+  const plum::KeyEvent escape{.key = plum::Key::Escape, .action = plum::KeyAction::Press};
   frame(1.1F, over, false, {escape});
   frame(1.2F, over);
   EXPECT_TRUE(popups().empty());

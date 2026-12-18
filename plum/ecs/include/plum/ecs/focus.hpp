@@ -1,0 +1,119 @@
+#pragma once
+
+#include <optional>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include <flecs.h>
+#include <glm/glm.hpp>
+
+#include "plum/ecs/interaction.hpp"
+#include "plum/platform/input.hpp"
+
+namespace plum {
+
+/// Tag: the entity can take keyboard focus (by Tab or by clicking it).
+struct Focusable {};
+/// Tag on a Focusable entity: clicks and code (requestFocus) can focus it, but Tab and
+/// Shift+Tab pass over it (HTML's tabindex="-1"). Groups that are one Tab stop with arrow
+/// keys inside (radio groups, tab bars) put it on all but their current item.
+struct OutOfTabOrder {};
+/// Tag maintained by FocusManager: the entity has keyboard focus.
+struct Focused {};
+/// Tag: the entity edits text, so Enter and Space reach it as input instead of
+/// activating it like a button.
+struct AcceptsText {};
+/// Tag: pressing this entity or anything inside it leaves focus where it is (scrollbars,
+/// a dropdown's popup list).
+struct KeepsFocus {};
+/// Tag: no focus ring around this entity while it has focus (a popup menu showing its own
+/// highlight).
+struct NoFocusRing {};
+
+/// World singleton: asks the FocusManager to move focus at its next update, for code that
+/// has no FocusManager at hand (widgets). An invalid target clears focus. Use
+/// requestFocus() (safe inside event handlers); the FocusManager applies it once.
+struct FocusRequest {
+  flecs::entity target{};
+  bool pending{false};
+};
+void requestFocus(flecs::world world, flecs::entity target);
+
+/// Events emitted on entities (subscribe with entity.observe<T>(...)).
+struct FocusGained {};
+struct FocusLost {};
+/// A key event while the entity has focus (Tab presses are used for navigation). Bubbles
+/// to the ancestors until an observer sets `handled`; with nothing focused it goes to the
+/// scene root, so observers on the root act as global shortcuts.
+struct KeyInput {
+  KeyEvent event;
+  bool handled{false};
+};
+/// A typed character while the entity has focus; bubbles like KeyInput.
+struct TextInput {
+  char32_t codepoint{};
+  bool handled{false};
+};
+
+/// The focus ring's look (a world singleton; defaults apply when it is not set). The ring
+/// is an entity the FocusManager keeps as a child of the focused entity: an outline
+/// `gap` pixels around its LayoutRect (or box/image), `zOffset` above it. As a child it
+/// moves, clips (scroll containers) and stacks (windows) with the focused entity.
+struct FocusRingStyle {
+  bool enabled{true};
+  float gap{2.0F};
+  float width{2.0F};
+  std::optional<glm::vec4> color{};  // unset: the theme's Focus color
+  float zOffset{100.0F};
+};
+/// Tag of the focus ring entity (created by the FocusManager; one per world). Code that
+/// walks the focused entity's children sees it.
+struct FocusRing {};
+
+/// The editing shortcut conventions widgets follow (a world singleton): Mac (Cmd/Option)
+/// or Standard (Ctrl). Unset, the host's style applies (`hostShortcutStyle()`: Mac on macOS
+/// and in browsers on Apple devices).
+struct KeyboardShortcuts {
+  ShortcutStyle style{hostShortcutStyle()};
+};
+[[nodiscard]] ShortcutStyle shortcutStyleOf(const flecs::world& world);
+void setShortcutStyle(flecs::world& world, ShortcutStyle style);
+
+void registerFocusComponents(flecs::world& world);
+
+/// Keyboard focus for one scene: Tab / Shift+Tab move through Focusable, visible entities
+/// in scene order (wrapping), a press on a Focusable entity focuses it and a press
+/// anywhere else clears focus. Key and text events go to the focused entity and bubble up
+/// (see KeyInput); with nothing focused they go to `root`. Escape that nobody handled
+/// clears focus. Enter or Space on a focused entity that is Interactive but not
+/// AcceptsText emits Click (keyboard activation). Focus is dropped when the entity is
+/// deleted or hidden.
+class FocusManager {
+ public:
+  /// Call once per frame after PointerInteraction::update() (pass null to ignore the
+  /// pointer), with the events from IWindow::inputEvents().
+  void update(flecs::entity root, std::span<const InputEvent> events,
+              const PointerInteraction* pointer);
+
+  /// Moves focus to `entity` (or clears it for an invalid entity), emitting
+  /// FocusLost/FocusGained. The windows around it (StackingContexts with raiseOnPress)
+  /// come to the front, as for a press: Tab into a window behind another raises it.
+  void focus(flecs::entity entity);
+  [[nodiscard]] flecs::entity focused() const { return focused_; }
+  /// The focus ring entity (invalid before the first update).
+  [[nodiscard]] flecs::entity ring() const { return ring_; }
+
+ private:
+  void moveFocus(flecs::entity root, bool backwards);
+  void updateRing(flecs::world world);
+  void followModals(flecs::entity modal);
+
+  flecs::entity focused_;
+  flecs::entity ring_;
+  /// Shown modals from the first opened on, each with what was focused when it opened
+  /// (focus goes back there when it closes).
+  std::vector<std::pair<flecs::entity, flecs::entity>> modals_;
+};
+
+}  // namespace plum

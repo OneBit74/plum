@@ -7,9 +7,9 @@
 
 #include <gtest/gtest.h>
 
-#include "engine/settings/settings_store.hpp"
+#include "plum/settings/settings_store.hpp"
 
-namespace engine {
+namespace plum {
 namespace {
 
 // A backend that keeps what was saved, and counts the saves.
@@ -200,7 +200,7 @@ class SettingsFile : public ::testing::Test {
  protected:
   void SetUp() override {
     directory_ = std::filesystem::temp_directory_path() /
-                 ("engine-settings-test-" + std::to_string(std::rand()));  // NOLINT(cert-msc50-cpp)
+                 ("plum-settings-test-" + std::to_string(std::rand()));  // NOLINT(cert-msc50-cpp)
     std::filesystem::remove_all(directory_);
   }
   void TearDown() override { std::filesystem::remove_all(directory_); }
@@ -229,7 +229,7 @@ TEST(SettingsPaths, DefaultPathIsPerApplicationAndSafeAsAFileName) {
 }
 
 TEST(SettingsPaths, NothingIsSavedUnlessTheProgramOptsIn) {
-  ::unsetenv("ENGINE_SETTINGS_PATH");
+  ::unsetenv("PLUM_SETTINGS_PATH");
   EXPECT_EQ(settingsBackend({.application = "Test"}), nullptr);
   const auto backend = settingsBackend({.saveBetweenRuns = true, .application = "Test"});
   ASSERT_NE(backend, nullptr);
@@ -237,10 +237,10 @@ TEST(SettingsPaths, NothingIsSavedUnlessTheProgramOptsIn) {
 }
 
 TEST(SettingsPaths, EnvironmentCanTurnFilesOff) {
-  ::setenv("ENGINE_SETTINGS_PATH", "none", 1);
+  ::setenv("PLUM_SETTINGS_PATH", "none", 1);
   EXPECT_EQ(settingsBackend({.saveBetweenRuns = true, .application = "Test"}), nullptr);
-  ::unsetenv("ENGINE_SETTINGS_PATH");
+  ::unsetenv("PLUM_SETTINGS_PATH");
 }
 
 }  // namespace
-}  // namespace engine
+}  // namespace plum

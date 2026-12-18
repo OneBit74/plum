@@ -6,28 +6,28 @@
 #include <string>
 #include <vector>
 
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/focus.hpp"
-#include "engine/ecs/layout.hpp"
-#include "engine/ecs/scene.hpp"
-#include "engine/ecs/text_field.hpp"
-#include "engine/ecs/theme.hpp"
-#include "engine/text/text_layout.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/ecs/theme.hpp"
+#include "plum/text/text_layout.hpp"
 #include "mocks.hpp"
 
 namespace {
 
-using engine::Key;
-using engine::KeyAction;
-using engine::KeyEvent;
-using engine::LayoutItem;
-using engine::SizeRule;
-using engine::TextEvent;
-using engine::TextField;
+using plum::Key;
+using plum::KeyAction;
+using plum::KeyEvent;
+using plum::LayoutItem;
+using plum::SizeRule;
+using plum::TextEvent;
+using plum::TextField;
 using ::testing::_;
 using ::testing::NiceMock;
 
-class FakeClipboard : public engine::IClipboard {
+class FakeClipboard : public plum::IClipboard {
  public:
   [[nodiscard]] std::string clipboardText() const override { return text; }
   void setClipboardText(std::string_view value) override { text = value; }
@@ -38,53 +38,53 @@ KeyEvent key(Key k, bool control = false, bool shift = false) {
   return {k, KeyAction::Press, {.shift = shift, .control = control}};
 }
 
-KeyEvent withMods(Key k, engine::KeyModifiers modifiers) { return {k, KeyAction::Press, modifiers}; }
-constexpr engine::KeyModifiers kCmd{.super = true};
-constexpr engine::KeyModifiers kCmdShift{.shift = true, .super = true};
-constexpr engine::KeyModifiers kOption{.alt = true};
-constexpr engine::KeyModifiers kOptionShift{.shift = true, .alt = true};
+KeyEvent withMods(Key k, plum::KeyModifiers modifiers) { return {k, KeyAction::Press, modifiers}; }
+constexpr plum::KeyModifiers kCmd{.super = true};
+constexpr plum::KeyModifiers kCmdShift{.shift = true, .super = true};
+constexpr plum::KeyModifiers kOption{.alt = true};
+constexpr plum::KeyModifiers kOptionShift{.shift = true, .alt = true};
 
 class TextFieldTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    engine::registerSceneComponents(world);
-    engine::registerInteractionComponents(world);
-    engine::registerFocusComponents(world);
-    engine::registerLayoutComponents(world);
-    engine::registerTextFieldComponents(world, &clipboard);
+    plum::registerSceneComponents(world);
+    plum::registerInteractionComponents(world);
+    plum::registerFocusComponents(world);
+    plum::registerLayoutComponents(world);
+    plum::registerTextFieldComponents(world, &clipboard);
     // Ctrl conventions whatever the host (the Mac ones have their own tests below).
-    engine::setShortcutStyle(world, engine::ShortcutStyle::Standard);
+    plum::setShortcutStyle(world, plum::ShortcutStyle::Standard);
     const std::u32string glyphs = U"abcdefghijklmnopqrstuvwxyz ,.";
-    font = std::make_shared<engine::SlugFont>(
-        engine::FontFace{std::filesystem::path{ENGINE_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
+    font = std::make_shared<plum::SlugFont>(
+        plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
         glyphs);
-    ON_CALL(renderer, font(_)).WillByDefault([this](engine::FontId) { return font; });
+    ON_CALL(renderer, font(_)).WillByDefault([this](plum::FontId) { return font; });
 
     root = world.entity()
-               .set<engine::Transform2D>({.position = {100, 100}})
-               .set<engine::LayoutContainer>({});
+               .set<plum::Transform2D>({.position = {100, 100}})
+               .set<plum::LayoutContainer>({});
     field = world.entity()
                 .child_of(root)
-                .set<engine::Transform2D>({})
+                .set<plum::Transform2D>({})
                 .set<LayoutItem>({SizeRule::fixed(120), SizeRule::fit()})
                 .set<TextField>({.size = 16, .placeholder = "name"});
-    field.observe<engine::TextChanged>([this] { ++changes; });
-    field.observe<engine::TextSubmitted>([this] { ++submits; });
+    field.observe<plum::TextChanged>([this] { ++changes; });
+    field.observe<plum::TextSubmitted>([this] { ++submits; });
   }
 
   // One frame: layout, transforms, pointer, focus (with events), text fields.
-  void frame(std::vector<engine::InputEvent> events = {}, glm::vec2 at = {0, 0}, bool down = false) {
-    engine::updateLayout(root, {500, 500}, renderer);
-    engine::updateWorldTransforms(root);
-    const engine::PointerState pointer{.position = at, .primaryDown = down, .inside = true};
+  void frame(std::vector<plum::InputEvent> events = {}, glm::vec2 at = {0, 0}, bool down = false) {
+    plum::updateLayout(root, {500, 500}, renderer);
+    plum::updateWorldTransforms(root);
+    const plum::PointerState pointer{.position = at, .primaryDown = down, .inside = true};
     interaction.update(root, pointer);
     focus.update(root, events, &interaction);
-    engine::updateTextFields(world, interaction, pointer, time, renderer);
+    plum::updateTextFields(world, interaction, pointer, time, renderer);
     time += 0.1F;
   }
 
   void type(std::u32string_view text) {
-    std::vector<engine::InputEvent> events;
+    std::vector<plum::InputEvent> events;
     for (const char32_t c : text) {
       events.emplace_back(TextEvent{c});
     }
@@ -94,11 +94,11 @@ class TextFieldTest : public ::testing::Test {
   const TextField& state() { return field.get<TextField>(); }
 
   flecs::world world;
-  NiceMock<engine::testing_support::MockRenderer> renderer;
-  std::shared_ptr<engine::SlugFont> font;
+  NiceMock<plum::testing_support::MockRenderer> renderer;
+  std::shared_ptr<plum::SlugFont> font;
   FakeClipboard clipboard;
-  engine::PointerInteraction interaction;
-  engine::FocusManager focus;
+  plum::PointerInteraction interaction;
+  plum::FocusManager focus;
   flecs::entity root;
   flecs::entity field;
   float time{0.0F};
@@ -108,23 +108,23 @@ class TextFieldTest : public ::testing::Test {
 
 TEST_F(TextFieldTest, GetsAThemedBackgroundUnlessItHasABox) {
   // The fixture's field has no box: it got the theme's field background.
-  ASSERT_TRUE(field.has<engine::BoxVisual>());
-  EXPECT_EQ(field.get<engine::Themed>().box, engine::ThemeColor::Field);
-  EXPECT_EQ(field.get<engine::Themed>().radius, engine::ThemeRadius::Control);
+  ASSERT_TRUE(field.has<plum::BoxVisual>());
+  EXPECT_EQ(field.get<plum::Themed>().box, plum::ThemeColor::Field);
+  EXPECT_EQ(field.get<plum::Themed>().radius, plum::ThemeRadius::Control);
   // A box (and theme roles) of its own are kept.
   const flecs::entity own = world.entity()
                                 .child_of(root)
-                                .set<engine::BoxVisual>({.color = {1, 0, 0, 1}})
-                                .set<engine::Themed>({.text = engine::ThemeColor::Accent})
+                                .set<plum::BoxVisual>({.color = {1, 0, 0, 1}})
+                                .set<plum::Themed>({.text = plum::ThemeColor::Accent})
                                 .set<TextField>({});
-  EXPECT_EQ(own.get<engine::BoxVisual>().color, glm::vec4(1, 0, 0, 1));
-  EXPECT_FALSE(own.get<engine::Themed>().box.has_value());
-  EXPECT_EQ(own.get<engine::Themed>().text, engine::ThemeColor::Accent);
+  EXPECT_EQ(own.get<plum::BoxVisual>().color, glm::vec4(1, 0, 0, 1));
+  EXPECT_FALSE(own.get<plum::Themed>().box.has_value());
+  EXPECT_EQ(own.get<plum::Themed>().text, plum::ThemeColor::Accent);
 }
 
 TEST_F(TextFieldTest, IsFocusableAndTakesTypedText) {
-  EXPECT_TRUE(field.has<engine::Focusable>());
-  EXPECT_TRUE(field.has<engine::AcceptsText>());
+  EXPECT_TRUE(field.has<plum::Focusable>());
+  EXPECT_TRUE(field.has<plum::AcceptsText>());
   frame({key(Key::Tab)});
   type(U"hello");
   EXPECT_EQ(state().text(), "hello");
@@ -134,21 +134,21 @@ TEST_F(TextFieldTest, IsFocusableAndTakesTypedText) {
 TEST_F(TextFieldTest, TypedCharactersGetTheirGlyphsBuilt) {
   frame({key(Key::Tab)});
   const std::uint32_t enye =
-      engine::FontFace{std::filesystem::path{ENGINE_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"}.glyphIndex(U'\u00F1');
+      plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"}.glyphIndex(U'\u00F1');
   ASSERT_EQ(font->data().findGlyph(enye), nullptr);
   type(U"\u00F1");
   EXPECT_NE(font->data().findGlyph(enye), nullptr);
 }
 
 TEST_F(TextFieldTest, RightToLeftTextStartsAtTheRightEdge) {
-  font->setFallbacks({std::make_shared<engine::SlugFont>(
-      engine::FontFace{std::filesystem::path{ENGINE_TEST_ASSETS_DIR} / "fonts/NotoSansHebrew-Regular.ttf"})});
+  font->setFallbacks({std::make_shared<plum::SlugFont>(
+      plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/NotoSansHebrew-Regular.ttf"})});
   frame({key(Key::Tab)});
   type(U"\u05E9\u05DC\u05D5\u05DD");  // shalom
   frame();
   const float inner = 120.0F - 16.0F;
   const float width = font->shape(state().text())->width * 16.0F;
-  EXPECT_NEAR(engine::textFieldLineStart(state(), state().text()), inner - width, 1e-3F);
+  EXPECT_NEAR(plum::textFieldLineStart(state(), state().text()), inner - width, 1e-3F);
   // A click just inside the right edge puts the caret before the first letter (offset 0).
   frame({}, {100.0F + 8.0F + inner - 1.0F, 110.0F}, /*down=*/true);
   frame({}, {100.0F + 8.0F + inner - 1.0F, 110.0F}, /*down=*/false);
@@ -157,10 +157,10 @@ TEST_F(TextFieldTest, RightToLeftTextStartsAtTheRightEdge) {
 
 TEST_F(TextFieldTest, UnusedShortcutsAndEscapeBubbleButTypingDoesNot) {
   std::vector<std::string> atRoot;
-  root.observe<engine::KeyInput>([&](engine::KeyInput& input) {
+  root.observe<plum::KeyInput>([&](plum::KeyInput& input) {
     atRoot.push_back(std::to_string(static_cast<int>(input.event.key)));
   });
-  root.observe<engine::TextInput>([&](engine::TextInput&) { atRoot.emplace_back("text"); });
+  root.observe<plum::TextInput>([&](plum::TextInput&) { atRoot.emplace_back("text"); });
   frame({key(Key::Tab)});
   type(U"ab");
   frame({key(Key::Left), key(Key::A, /*control=*/true)});
@@ -169,24 +169,24 @@ TEST_F(TextFieldTest, UnusedShortcutsAndEscapeBubbleButTypingDoesNot) {
   ASSERT_EQ(atRoot.size(), 1U);  // Ctrl+S: not the field's, a global shortcut can have it
   // Escape first collapses the selection (Ctrl+A above), then leaves the field.
   frame({key(Key::Escape)});
-  EXPECT_TRUE(field.has<engine::Focused>());
+  EXPECT_TRUE(field.has<plum::Focused>());
   frame({key(Key::Escape)});
-  EXPECT_FALSE(field.has<engine::Focused>());
+  EXPECT_FALSE(field.has<plum::Focused>());
 }
 
 TEST_F(TextFieldTest, ShiftClickExtendsTheSelection) {
   frame({key(Key::Tab)});
   type(U"abcdef");
   frame({key(Key::Home)});
-  const float afterE = engine::caretX(*font, "abcdef", 16, 5);
+  const float afterE = plum::caretX(*font, "abcdef", 16, 5);
   const glm::vec2 at{108.0F + afterE, 110.0F};
-  engine::updateLayout(root, {500, 500}, renderer);
-  engine::updateWorldTransforms(root);
-  const engine::PointerState shiftDown{.position = at, .primaryDown = true, .inside = true,
+  plum::updateLayout(root, {500, 500}, renderer);
+  plum::updateWorldTransforms(root);
+  const plum::PointerState shiftDown{.position = at, .primaryDown = true, .inside = true,
                                        .modifiers = {.shift = true}};
   interaction.update(root, shiftDown);
   focus.update(root, {}, &interaction);
-  engine::updateTextFields(world, interaction, shiftDown, time, renderer);
+  plum::updateTextFields(world, interaction, shiftDown, time, renderer);
   EXPECT_EQ(state().editor.selectedText(), "abcde");
 }
 
@@ -214,9 +214,9 @@ TEST_F(TextFieldTest, PasswordFieldsShowBulletsAndDoNotCopy) {
   field.ensure<TextField>().password = true;
   frame({key(Key::Tab)});
   type(U"s3cr\u00E9t");  // 6 characters, one of them 2 bytes
-  std::vector<engine::Text> texts;
-  EXPECT_CALL(renderer, drawText(_)).WillRepeatedly([&](const engine::Text& t) { texts.push_back(t); });
-  engine::submitDrawables(root, renderer);
+  std::vector<plum::Text> texts;
+  EXPECT_CALL(renderer, drawText(_)).WillRepeatedly([&](const plum::Text& t) { texts.push_back(t); });
+  plum::submitDrawables(root, renderer);
   ASSERT_EQ(texts.size(), 1U);
   EXPECT_EQ(texts[0].utf8, "\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2\xE2\x80\xA2");
   clipboard.text = "unchanged";
@@ -224,14 +224,14 @@ TEST_F(TextFieldTest, PasswordFieldsShowBulletsAndDoNotCopy) {
   EXPECT_EQ(clipboard.text, "unchanged");
   EXPECT_EQ(state().text(), "s3cr\xC3\xA9t");  // cut refused too
   // A click between the 4th and 5th bullet puts the caret before the e-acute (byte 4).
-  const float bullet = engine::caretX(*font, "\xE2\x80\xA2", 16, 3);
+  const float bullet = plum::caretX(*font, "\xE2\x80\xA2", 16, 3);
   frame({key(Key::End)});
   frame({}, {108.0F + (4.0F * bullet) + 0.5F, 110.0F}, /*down=*/true);
   EXPECT_EQ(state().editor.caret(), 4U);
 }
 
 TEST_F(TextFieldTest, AFilterDropsCharactersItDoesNotAccept) {
-  field.ensure<TextField>().accepts = engine::textFilters::digits;
+  field.ensure<TextField>().accepts = plum::textFilters::digits;
   frame({key(Key::Tab)});
   type(U"a1b2");
   EXPECT_EQ(state().text(), "12");
@@ -269,7 +269,7 @@ TEST_F(TextFieldTest, CopyCutAndPasteUseTheClipboard) {
 
 TEST_F(TextFieldTest, EnterSubmitsWithoutClicking) {
   int clicks = 0;
-  field.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  field.observe<plum::Click>([&](plum::Click&) { ++clicks; });
   frame({key(Key::Tab), key(Key::Enter)});
   EXPECT_EQ(submits, 1);
   EXPECT_EQ(clicks, 0);
@@ -296,8 +296,8 @@ TEST_F(TextFieldTest, ClickPlacesTheCaretAndDragSelects) {
   frame({key(Key::Tab)});
   type(U"abcdef");
   // Field origin is (100, 100); text starts after the 8 px padding.
-  const float afterB = engine::caretX(*font, "abcdef", 16, 2);
-  const float afterE = engine::caretX(*font, "abcdef", 16, 5);
+  const float afterB = plum::caretX(*font, "abcdef", 16, 2);
+  const float afterE = plum::caretX(*font, "abcdef", 16, 5);
   frame({}, {108 + afterB, 110}, /*down=*/true);
   EXPECT_EQ(state().editor.caret(), 2U);
   EXPECT_FALSE(state().editor.hasSelection());
@@ -310,7 +310,7 @@ TEST_F(TextFieldTest, ClickPlacesTheCaretAndDragSelects) {
 TEST_F(TextFieldTest, DoubleClickSelectsAWord) {
   frame({key(Key::Tab)});
   type(U"ab cd");
-  const float insideCd = engine::caretX(*font, "ab cd", 16, 4);
+  const float insideCd = plum::caretX(*font, "ab cd", 16, 4);
   frame({}, {108 + insideCd, 110}, true);
   frame({}, {108 + insideCd, 110}, false);
   frame({}, {108 + insideCd, 110}, true);  // within the double click time
@@ -322,7 +322,7 @@ TEST_F(TextFieldTest, ScrollsToKeepTheCaretVisible) {
   type(U"the quick brown fox jumps over the lazy dog");
   frame();
   const float inner = 120.0F - 16.0F;
-  const float end = engine::caretX(*font, state().text(), 16, state().text().size());
+  const float end = plum::caretX(*font, state().text(), 16, state().text().size());
   EXPECT_NEAR(state().scroll.x, end - inner + 1.0F, 0.01F);  // caret at the right edge
   frame({key(Key::Home)});
   EXPECT_EQ(state().scroll.x, 0.0F);
@@ -331,11 +331,11 @@ TEST_F(TextFieldTest, ScrollsToKeepTheCaretVisible) {
 TEST_F(TextFieldTest, FitWidthComesFromThePlaceholderNotTheText) {
   field.set<LayoutItem>({SizeRule::fit(), SizeRule::fit()});
   frame({key(Key::Tab)});
-  const float placeholder = engine::measureText(*font, "name", 16).width;
-  EXPECT_NEAR(field.get<engine::LayoutRect>().size.x, placeholder + 1.0F + 16.0F, 0.01F);
+  const float placeholder = plum::measureText(*font, "name", 16).width;
+  EXPECT_NEAR(field.get<plum::LayoutRect>().size.x, placeholder + 1.0F + 16.0F, 0.01F);
   type(U"much longer than the placeholder");
   frame();
-  EXPECT_NEAR(field.get<engine::LayoutRect>().size.x, placeholder + 1.0F + 16.0F, 0.01F);
+  EXPECT_NEAR(field.get<plum::LayoutRect>().size.x, placeholder + 1.0F + 16.0F, 0.01F);
 }
 
 // Typing at the end of a full, growing field used to widen the field each frame (its fit
@@ -344,40 +344,40 @@ TEST_F(TextFieldTest, FitWidthComesFromThePlaceholderNotTheText) {
 TEST_F(TextFieldTest, TypingIntoAFullGrowingFieldKeepsItsSizeAndScrollStable) {
   const flecs::entity row = world.entity()
                                 .child_of(root)
-                                .set<engine::Transform2D>({})
-                                .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row})
+                                .set<plum::Transform2D>({})
+                                .set<plum::LayoutContainer>({.direction = plum::LayoutDirection::Row})
                                 .set<LayoutItem>({SizeRule::fixed(150), SizeRule::fit()});
   field.child_of(row).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
   frame({key(Key::Tab)});
   for (const char32_t c : std::u32string_view{U"typing well past the right edge of the field"}) {
     type(std::u32string(1, c));
-    EXPECT_FLOAT_EQ(field.get<engine::LayoutRect>().size.x, 150.0F);
+    EXPECT_FLOAT_EQ(field.get<plum::LayoutRect>().size.x, 150.0F);
   }
   frame();
   const float settled = state().scroll.x;
   frame();
   frame();
   EXPECT_FLOAT_EQ(state().scroll.x, settled);
-  const float end = engine::caretX(*font, state().text(), 16, state().text().size());
+  const float end = plum::caretX(*font, state().text(), 16, state().text().size());
   EXPECT_NEAR(settled, end - (150.0F - 16.0F) + 1.0F, 0.01F);
 }
 
 TEST_F(TextFieldTest, DrawsClippedTextSelectionAndCaret) {
   // Boxes besides the field's own (theme) background: selection, caret, focus ring.
-  std::vector<engine::Box> boxes;
-  std::vector<engine::Text> texts;
+  std::vector<plum::Box> boxes;
+  std::vector<plum::Text> texts;
   int backgrounds = 0;
-  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) {
-    if (b.color == engine::themeOf(world)[engine::ThemeColor::Field]) {
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const plum::Box& b) {
+    if (b.color == plum::themeOf(world)[plum::ThemeColor::Field]) {
       ++backgrounds;
     } else {
       boxes.push_back(b);
     }
   });
-  ON_CALL(renderer, drawText(_)).WillByDefault([&](const engine::Text& t) { texts.push_back(t); });
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const plum::Text& t) { texts.push_back(t); });
 
   frame();
-  engine::submitDrawables(root, renderer);
+  plum::submitDrawables(root, renderer);
   ASSERT_EQ(texts.size(), 1U);
   EXPECT_EQ(texts[0].utf8, "name");  // placeholder while empty
   EXPECT_TRUE(boxes.empty());        // no caret without focus
@@ -387,14 +387,14 @@ TEST_F(TextFieldTest, DrawsClippedTextSelectionAndCaret) {
   type(U"abc");
   frame({key(Key::A, true)});
   texts.clear();
-  engine::submitDrawables(root, renderer);
+  plum::submitDrawables(root, renderer);
   ASSERT_EQ(texts.size(), 1U);
   EXPECT_EQ(texts[0].utf8, "abc");
   ASSERT_TRUE(texts[0].clip.has_value());
   EXPECT_FLOAT_EQ(texts[0].clip->min.x, 108.0F);  // inside the left padding
   EXPECT_FLOAT_EQ(texts[0].clip->max.x, 212.0F);  // 100 + 120 - 8
   ASSERT_FALSE(boxes.empty());                     // selection (and maybe the caret)
-  EXPECT_EQ(boxes[0].color, engine::themeOf(world)[engine::ThemeColor::Selection]);  // unset: the theme's
+  EXPECT_EQ(boxes[0].color, plum::themeOf(world)[plum::ThemeColor::Selection]);  // unset: the theme's
 }
 
 }  // namespace
@@ -405,30 +405,30 @@ namespace {
 
 TEST(ShortcutStyleTest, HostStyleAndModifierHelpers) {
 #if defined(__APPLE__)
-  EXPECT_EQ(engine::hostShortcutStyle(), engine::ShortcutStyle::Mac);
+  EXPECT_EQ(plum::hostShortcutStyle(), plum::ShortcutStyle::Mac);
 #else
-  EXPECT_EQ(engine::hostShortcutStyle(), engine::ShortcutStyle::Standard);
+  EXPECT_EQ(plum::hostShortcutStyle(), plum::ShortcutStyle::Standard);
 #endif
   flecs::world world;
-  engine::registerFocusComponents(world);
-  EXPECT_EQ(engine::shortcutStyleOf(world), engine::hostShortcutStyle());  // unset: the host's
-  engine::setShortcutStyle(world, engine::ShortcutStyle::Mac);
-  EXPECT_EQ(engine::shortcutStyleOf(world), engine::ShortcutStyle::Mac);
+  plum::registerFocusComponents(world);
+  EXPECT_EQ(plum::shortcutStyleOf(world), plum::hostShortcutStyle());  // unset: the host's
+  plum::setShortcutStyle(world, plum::ShortcutStyle::Mac);
+  EXPECT_EQ(plum::shortcutStyleOf(world), plum::ShortcutStyle::Mac);
 
-  using engine::ShortcutStyle;
-  EXPECT_TRUE(engine::primaryModifier(kCmd, ShortcutStyle::Mac));
-  EXPECT_FALSE(engine::primaryModifier({.control = true}, ShortcutStyle::Mac));
-  EXPECT_TRUE(engine::primaryModifier({.control = true}, ShortcutStyle::Standard));
-  EXPECT_FALSE(engine::primaryModifier(kCmd, ShortcutStyle::Standard));
-  EXPECT_TRUE(engine::wordModifier(kOption, ShortcutStyle::Mac));
-  EXPECT_TRUE(engine::wordModifier({.control = true}, ShortcutStyle::Standard));
+  using plum::ShortcutStyle;
+  EXPECT_TRUE(plum::primaryModifier(kCmd, ShortcutStyle::Mac));
+  EXPECT_FALSE(plum::primaryModifier({.control = true}, ShortcutStyle::Mac));
+  EXPECT_TRUE(plum::primaryModifier({.control = true}, ShortcutStyle::Standard));
+  EXPECT_FALSE(plum::primaryModifier(kCmd, ShortcutStyle::Standard));
+  EXPECT_TRUE(plum::wordModifier(kOption, ShortcutStyle::Mac));
+  EXPECT_TRUE(plum::wordModifier({.control = true}, ShortcutStyle::Standard));
 }
 
 class MacTextFieldTest : public TextFieldTest {
  protected:
   void SetUp() override {
     TextFieldTest::SetUp();
-    engine::setShortcutStyle(world, engine::ShortcutStyle::Mac);
+    plum::setShortcutStyle(world, plum::ShortcutStyle::Mac);
     frame({key(Key::Tab)});
   }
 };
@@ -447,7 +447,7 @@ TEST_F(MacTextFieldTest, CmdDrivesClipboardSelectAllAndUndo) {
   EXPECT_EQ(state().text(), "hello worldhello world");
   // Ctrl+A is no command on a Mac: nothing selected, and it bubbles on.
   int atRoot = 0;
-  root.observe<engine::KeyInput>([&](engine::KeyInput&) { ++atRoot; });
+  root.observe<plum::KeyInput>([&](plum::KeyInput&) { ++atRoot; });
   frame({key(Key::A, /*control=*/true)});
   EXPECT_FALSE(state().editor.hasSelection());
   EXPECT_EQ(atRoot, 1);
@@ -476,13 +476,13 @@ TEST_F(MacTextFieldTest, OptionMovesAndDeletesByWordCmdByLine) {
 }
 
 TEST_F(MacTextFieldTest, OptionLettersTypeAndCmdShortcutsBubble) {
-  std::vector<engine::KeyEvent> atRoot;
-  root.observe<engine::KeyInput>([&](engine::KeyInput& input) { atRoot.push_back(input.event); });
+  std::vector<plum::KeyEvent> atRoot;
+  root.observe<plum::KeyInput>([&](plum::KeyInput& input) { atRoot.push_back(input.event); });
   frame({withMods(Key::E, kOption)});  // Option+E is a dead key: text follows as TextInput
   EXPECT_TRUE(atRoot.empty());
   frame({withMods(Key::S, kCmd)});  // Cmd+S: a global shortcut can have it
   ASSERT_EQ(atRoot.size(), 1U);
-  EXPECT_TRUE(engine::primaryModifier(atRoot[0].modifiers, engine::shortcutStyleOf(world)));
+  EXPECT_TRUE(plum::primaryModifier(atRoot[0].modifiers, plum::shortcutStyleOf(world)));
 }
 
 // A 4-row multi-line field, 150 px wide, at (100, 100).
@@ -496,12 +496,12 @@ class MultilineFieldTest : public TextFieldTest {
     f.rows = 4;
     frame({key(Key::Tab)});
   }
-  float lineHeight() { return engine::textFieldLineHeight(state(), font->data()); }
+  float lineHeight() { return plum::textFieldLineHeight(state(), font->data()); }
 };
 
 TEST_F(MultilineFieldTest, FitHeightIsRowsOfLines) {
-  EXPECT_NEAR(field.get<engine::LayoutRect>().size.y, (4.0F * lineHeight()) + 10.0F, 0.01F);
-  EXPECT_FLOAT_EQ(field.get<engine::LayoutRect>().size.x, 150.0F);
+  EXPECT_NEAR(field.get<plum::LayoutRect>().size.y, (4.0F * lineHeight()) + 10.0F, 0.01F);
+  EXPECT_FLOAT_EQ(field.get<plum::LayoutRect>().size.x, 150.0F);
 }
 
 TEST_F(MultilineFieldTest, EnterInsertsLineBreaksAndCtrlEnterSubmits) {
@@ -517,7 +517,7 @@ TEST_F(MultilineFieldTest, EnterInsertsLineBreaksAndCtrlEnterSubmits) {
 }
 
 TEST_F(MultilineFieldTest, MacCmdArrowsJumpByLineAndTextAndCmdEnterSubmits) {
-  engine::setShortcutStyle(world, engine::ShortcutStyle::Mac);
+  plum::setShortcutStyle(world, plum::ShortcutStyle::Mac);
   type(U"abc");
   frame({key(Key::Enter)});
   type(U"def");
@@ -551,7 +551,7 @@ TEST_F(MultilineFieldTest, WrapsAtTheInnerWidth) {
     while (!content.empty() && content.back() == ' ') {
       content.remove_suffix(1);  // trailing spaces may hang past the edge
     }
-    EXPECT_LE(engine::caretX(*font, content, 16, content.size()), 150.0F - 16.0F);
+    EXPECT_LE(plum::caretX(*font, content, 16, content.size()), 150.0F - 16.0F);
   }
 }
 
@@ -593,7 +593,7 @@ TEST_F(MultilineFieldTest, ScrollsVerticallyToKeepTheCaretLineVisible) {
     frame({key(Key::Enter)});
   }
   frame();
-  const float inner = field.get<engine::LayoutRect>().size.y - 10.0F;
+  const float inner = field.get<plum::LayoutRect>().size.y - 10.0F;
   EXPECT_NEAR(state().scroll.y, (9.0F * lineHeight()) - inner, 0.01F);
   frame({key(Key::Home, true)});
   EXPECT_EQ(state().scroll.y, 0.0F);
@@ -612,24 +612,24 @@ class OverflowingFieldTest : public MultilineFieldTest {
     }
     frame();
   }
-  void pointerFrame(engine::PointerState p) {
+  void pointerFrame(plum::PointerState p) {
     p.inside = true;
-    engine::updateLayout(root, {500, 500}, renderer);
-    engine::updateWorldTransforms(root);
+    plum::updateLayout(root, {500, 500}, renderer);
+    plum::updateWorldTransforms(root);
     interaction.update(root, p);
     focus.update(root, {}, &interaction);
-    engine::updateTextFields(world, interaction, p, time, renderer);
+    plum::updateTextFields(world, interaction, p, time, renderer);
     time += 0.1F;
   }
-  glm::vec2 size() { return field.get<engine::LayoutRect>().size; }
-  glm::vec4 thumb() { return engine::textFieldScrollbarThumb(state(), size()); }
+  glm::vec2 size() { return field.get<plum::LayoutRect>().size; }
+  glm::vec4 thumb() { return plum::textFieldScrollbarThumb(state(), size()); }
 };
 
 TEST_F(MultilineFieldTest, NoScrollbarWhileTheTextFits) {
   type(U"one line");
   frame();
   EXPECT_EQ(state().scrollRange, 0.0F);
-  EXPECT_EQ(engine::textFieldScrollbarThumb(state(), field.get<engine::LayoutRect>().size).w, 0.0F);
+  EXPECT_EQ(plum::textFieldScrollbarThumb(state(), field.get<plum::LayoutRect>().size).w, 0.0F);
 }
 
 TEST_F(OverflowingFieldTest, ShowsAThumbAtTheRightThatTracksTheScroll) {
@@ -683,26 +683,26 @@ TEST_F(TextFieldTest, MultilineFitWidthIsCappedAndThePlaceholderWraps) {
   f.rows = 3;
   f.placeholder = "a very long placeholder that would make the field far too wide";
   frame();
-  EXPECT_FLOAT_EQ(field.get<engine::LayoutRect>().size.x, (12.0F * 16.0F) + 1.0F + 16.0F);
-  std::vector<engine::Text> texts;
-  EXPECT_CALL(renderer, drawText(_)).WillRepeatedly([&](const engine::Text& t) { texts.push_back(t); });
-  engine::submitDrawables(root, renderer);
+  EXPECT_FLOAT_EQ(field.get<plum::LayoutRect>().size.x, (12.0F * 16.0F) + 1.0F + 16.0F);
+  std::vector<plum::Text> texts;
+  EXPECT_CALL(renderer, drawText(_)).WillRepeatedly([&](const plum::Text& t) { texts.push_back(t); });
+  plum::submitDrawables(root, renderer);
   EXPECT_GT(texts.size(), 1U);  // one per wrapped placeholder line
 }
 
 TEST_F(MultilineFieldTest, ATapShorterThanAFrameFocusesAndPlacesTheCaret) {
   type(U"abc\ndef");
   frame({key(Key::Home, /*control=*/true)});  // caret to the start
-  const float top = engine::textFieldTextTop(state(), font->data(), field.get<engine::LayoutRect>().size);
-  const glm::vec2 p{108.0F + engine::caretX(*font, "de", 16, 2), 100.0F + top + (1.5F * lineHeight())};
-  engine::updateLayout(root, {500, 500}, renderer);
-  engine::updateWorldTransforms(root);
-  const engine::PointerState pointer{.position = p, .inside = true, .pressPosition = p,
+  const float top = plum::textFieldTextTop(state(), font->data(), field.get<plum::LayoutRect>().size);
+  const glm::vec2 p{108.0F + plum::caretX(*font, "de", 16, 2), 100.0F + top + (1.5F * lineHeight())};
+  plum::updateLayout(root, {500, 500}, renderer);
+  plum::updateWorldTransforms(root);
+  const plum::PointerState pointer{.position = p, .inside = true, .pressPosition = p,
                                      .buttonEvents = {{true, p}, {false, p}}};
   interaction.update(root, pointer);
   focus.update(root, {}, &interaction);
-  engine::updateTextFields(world, interaction, pointer, time, renderer);
-  EXPECT_TRUE(field.has<engine::Focused>());
+  plum::updateTextFields(world, interaction, pointer, time, renderer);
+  EXPECT_TRUE(field.has<plum::Focused>());
   EXPECT_EQ(state().editor.caret(), 6U);
   EXPECT_FALSE(state().dragging);
 }
@@ -710,18 +710,18 @@ TEST_F(MultilineFieldTest, ATapShorterThanAFrameFocusesAndPlacesTheCaret) {
 TEST_F(MultilineFieldTest, ClickingPicksTheLineAndColumn) {
   type(U"abc\ndef");
   frame();
-  const float top = engine::textFieldTextTop(state(), font->data(), field.get<engine::LayoutRect>().size);
-  const float afterE = engine::caretX(*font, "de", 16, 2);
+  const float top = plum::textFieldTextTop(state(), font->data(), field.get<plum::LayoutRect>().size);
+  const float afterE = plum::caretX(*font, "de", 16, 2);
   frame({}, {108 + afterE, 100 + top + (1.5F * lineHeight())}, /*down=*/true);
   EXPECT_EQ(state().editor.caret(), 6U);  // "abc\nde|f"
 }
 
 TEST_F(MultilineFieldTest, DrawsOneClippedTextPerLine) {
-  std::vector<engine::Text> texts;
-  ON_CALL(renderer, drawText(_)).WillByDefault([&](const engine::Text& t) { texts.push_back(t); });
+  std::vector<plum::Text> texts;
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const plum::Text& t) { texts.push_back(t); });
   type(U"ab\ncd");
   frame();
-  engine::submitDrawables(root, renderer);
+  plum::submitDrawables(root, renderer);
   ASSERT_EQ(texts.size(), 2U);
   EXPECT_EQ(texts[0].utf8, "ab");
   EXPECT_EQ(texts[1].utf8, "cd");

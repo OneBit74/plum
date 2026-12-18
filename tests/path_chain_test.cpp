@@ -4,11 +4,11 @@
 #include <numbers>
 #include <vector>
 
-#include "engine/render/path_chain.hpp"
+#include "plum/render/path_chain.hpp"
 
 namespace {
 
-using namespace engine;
+using namespace plum;
 
 void expectNear(glm::vec2 a, glm::vec2 b, float tolerance = 1e-3F) {
   EXPECT_NEAR(a.x, b.x, tolerance);

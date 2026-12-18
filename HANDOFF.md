@@ -1,10 +1,10 @@
-# Engine: handoff to Claude Code
+# PLUM: handoff to Claude Code
 
 Read this first. It covers what the project is, what exists, what has **not** been verified, and what to do next. Details of the API are in the user guide (`docs/GUIDE.md`), data structures and algorithms in `docs/ALGORITHMS.md`, history in git.
 
 ## Goal
 
-A cross-platform **2D engine**. Primary rendering needs: text, boxes, custom shaders, transparency.
+A cross-platform **2D engine** named **PLUM** (Portable Layout & UI Machine; owner, 2026-12-18): namespace `plum::`, headers `<plum/...>`, targets `plum_*`, macros and environment variables `PLUM_*`. Primary rendering needs: text, boxes, custom shaders, transparency.
 
 - One UI system for **both desktop applications and games** (owner, 2026-12-17): people should learn one tool, not two. Features one side needs go into the shared engine, not a fork (see roadmap item 3).
 - Long-term targets: Linux, Windows, macOS, x86, ARM, WebGL (this is why bgfx was chosen).
@@ -36,16 +36,16 @@ Builds warning-free and all tests pass (657 in the debug preset, GPU tests inclu
 flake.nix              dev shells (default, gles, web), package, checks; pinned sources for bgfx/bx/bimg, Fruit, flecs, accesskit-c
 nix/                   packages not in nixpkgs: fruit, flecs, bgfx (+ gles variant), accesskit-c
 CMakePresets.json      presets: debug, release, gles, web (Ninja, build/<preset>)
-cmake/                 EngineTargets (warnings, engine_target_defaults), EngineDependencies (Fruit, AccessKit found by hand), EngineWebDependencies
-engine/core            profiling.hpp macros, State<T>, slot map; links glm + Fruit (+ Tracy), requires cxx_std_26
-engine/settings        SettingsStore (settings kept between runs: file per user, localStorage on the web), persistent<T>
-engine/platform        IWindow, IWindowSystem, IClipboard, input events; GLFW impl
-engine/render          IRenderer, DrawList, damage, clip chains, atlas packer; bgfx impl
-engine/text            FontFace (FreeType), SlugFont (on-demand glyphs), HarfBuzz shaping, bidi, text layout, TextEditor
-engine/assets          IImageCache / IFontCache: cached loading, ref-counted handles
-engine/accessibility   IAccessibility; AccessKit (macOS) and web adapters
-engine/ecs             scene, layout, input, focus, text fields, scrolling, widgets (src/widgets/), modals, bindings, native windows, UiSystem
-engine/app             Application main loop, depends on interfaces only
+cmake/                 PlumTargets (warnings, plum_target_defaults), PlumDependencies (Fruit, AccessKit found by hand), PlumWebDependencies
+plum/core              profiling.hpp macros, State<T>, slot map; links glm + Fruit (+ Tracy), requires cxx_std_26
+plum/settings          SettingsStore (settings kept between runs: file per user, localStorage on the web), persistent<T>
+plum/platform          IWindow, IWindowSystem, IClipboard, input events; GLFW impl
+plum/render            IRenderer, DrawList, damage, clip chains, atlas packer; bgfx impl
+plum/text              FontFace (FreeType), SlugFont (on-demand glyphs), HarfBuzz shaping, bidi, text layout, TextEditor
+plum/assets            IImageCache / IFontCache: cached loading, ref-counted handles
+plum/accessibility     IAccessibility; AccessKit (macOS) and web adapters
+plum/ecs               scene, layout, input, focus, text fields, scrolling, widgets (src/widgets/), modals, bindings, native windows, UiSystem
+plum/app               Application main loop, depends on interfaces only
 sandbox/               demo app: composition root and loop (main.cpp), one file per window
 examples/              small complete programs (calculator/, clock/)
 bench/                 ui_bench: per-phase frame timings of an app screen (release build, needs a GPU)
@@ -58,8 +58,8 @@ Architecture decisions to preserve:
 
 - **Fruit for services, not entities.** Window, renderer, caches, accessibility are Fruit components; per-entity data lives in flecs. Constructors use `INJECT(Class(Dep* dep))` with pointer parameters; components are composed in the app's `main.cpp`.
 - **Interface/impl split.** Each module has an `*_api` INTERFACE target and an impl target with the third-party dependency. Tests link only the api targets, so they need no GPU or window.
-- **C++26 is requested per target** through `engine_core`, never via a global `CMAKE_CXX_STANDARD`, so bgfx keeps its own standard.
-- **Profiling goes through `ENGINE_*` macros** (`core/profiling.hpp`); they compile to nothing without Tracy (web build).
+- **C++26 is requested per target** through `plum_core`, never via a global `CMAKE_CXX_STANDARD`, so bgfx keeps its own standard.
+- **Profiling goes through `PLUM_*` macros** (`core/profiling.hpp`); they compile to nothing without Tracy (web build).
 - **Everything outside the renderer is in logical pixels**; `IWindow::contentScale()` converts.
 - **The app decides** (owner's principle): modals do not close on Escape/outside clicks unless flagged, tab bars only *request* closing, etc.
 
@@ -79,11 +79,11 @@ Pitfalls found so far:
 - `Xlib.h` macros break Fruit headers: code including `glfw3native.h` lives in `platform/src/glfw_native.cpp` and never includes Fruit.
 - bgfx API 175 moved window handle, size and per-surface flags into `bgfx::SwapChain`; most online examples use the old API. bgfx presents a frame at the start of the *next* `bgfx::frame()` unless `BGFX_RESET_FLIP_AFTER_RENDER` is set (the renderer sets it; without it kept frames showed the previous state). Textures created with data are immutable: create updatable ones (atlas, fonts, clip table) without data.
 - macOS: clang 22 for everything (GCC cannot parse Apple's Objective-C headers; one compiler keeps one libc++). Fruit/flecs need `cmakeBuildDir = "cmake-build"` (their Bazel `BUILD` file collides on a case-insensitive FS). C++ module scanning is off on Apple (the unwrapped `clang-scan-deps` lacks libc++ paths).
-- GPU tests run one at a time (`RESOURCE_LOCK window`): on macOS `glfwInit` sometimes hangs when two processes start together. A skipped GPU run still counts as passed in ctest: check for `[ gpu      ] backend ...` lines. `ENGINE_BGFX_RENDERER` and `ENGINE_GPU_TEST_BACKENDS` select backends.
+- GPU tests run one at a time (`RESOURCE_LOCK window`): on macOS `glfwInit` sometimes hangs when two processes start together. A skipped GPU run still counts as passed in ctest: check for `[ gpu      ] backend ...` lines. `PLUM_BGFX_RENDERER` and `PLUM_GPU_TEST_BACKENDS` select backends.
 - Linux/X11: `glfwCreateWindow` blocks until the window is visible; from the Claude Code session it spun in `waitForVisibilityNotify` (hidden windows are fine). GPU access outside NixOS may need nixGL.
 - Debug preset links `compile_commands.json` into the source root for clangd.
 - Sanitizers: an ASan+UBSan build by hand (`-fsanitize=address,undefined` in C/CXX/linker flags, `-B build/asan`) ran the whole suite clean; flecs itself is uninstrumented.
-- `ENGINE_VERIFY_LAYOUT=1` (set for all ctest runs) re-lays out cached roots and counts mismatches; it must stay 0.
+- `PLUM_VERIFY_LAYOUT=1` (set for all ctest runs) re-lays out cached roots and counts mismatches; it must stay 0.
 
 ## Step 2: roadmap (open points only)
 
@@ -137,8 +137,8 @@ Out of scope for now: font hinting (sharper small text is approached differently
 - `IWindow` (GLFW): pointer (logical pixels, event-based buttons with their positions, wheel, modifiers), `inputEvents()` (`KeyEvent` with engine `Key`s, `TextEvent` for text entry: never use key codes for text), clipboard, `hadInput`, `isVisible`, `isFocused`, `wake()` (thread-safe), `takeContentLost()`. GLFW callbacks fill pending buffers that `pollEvents()` hands over (browsers deliver events between frames).
 - `Application`: on-demand frames (`setOnDemand`, `requestFrameIn`; draws on input, 3 settle frames, requested frames; else sleeps in `waitEvents`), frame rate limit (120 focused / 30 unfocused; macOS stops vsync for background windows), pause while invisible, `setWindowSystem` for several windows. `UiSystem::nextFrameIn` collects demands (animations, smooth scroll, caret blink, tooltip delay, ...).
 - macOS: AppKit runs its own event loop while a title-bar button is held or during live resize; `IWindowSystem::setModalLoopFrame` keeps frames coming through a `CFRunLoopTimer` in `NSEventTrackingRunLoopMode`. A window macOS reports occluded draws into a never-presented texture on Metal, so leaving occlusion counts as lost content. macOS leaves no key window when a focused child window closes: `UiSystem` focuses the main window.
-- Web (Emscripten, WebGL2/GLES 3.0): bgfx/bx/bimg, flecs, Fruit, FreeType, HarfBuzz built from the pinned sources (`cmake/EngineWebDependencies.cmake`); shaders compiled by the native `shaderc`. Page `sandbox/web/shell.html`. `-sSTACK_SIZE=1MB` for every web program (64 KiB overflowed). libc++ `std::ifstream` traps in wasm: files are read with C stdio. Clipboard: a JS `paste` listener feeds text events (browsers forbid synchronous reads). The canvas follows the window's CSS size and `devicePixelRatio`. Ctrl+click follows the host's shortcut style.
-- HiDPI: `beginFrame(size, contentScale)`; layout snaps to physical pixels; `ENGINE_CONTENT_SCALE` overrides the scale.
+- Web (Emscripten, WebGL2/GLES 3.0): bgfx/bx/bimg, flecs, Fruit, FreeType, HarfBuzz built from the pinned sources (`cmake/PlumWebDependencies.cmake`); shaders compiled by the native `shaderc`. Page `sandbox/web/shell.html`. `-sSTACK_SIZE=1MB` for every web program (64 KiB overflowed). libc++ `std::ifstream` traps in wasm: files are read with C stdio. Clipboard: a JS `paste` listener feeds text events (browsers forbid synchronous reads). The canvas follows the window's CSS size and `devicePixelRatio`. Ctrl+click follows the host's shortcut style.
+- HiDPI: `beginFrame(size, contentScale)`; layout snaps to physical pixels; `PLUM_CONTENT_SCALE` overrides the scale.
 - Shortcut styles: `ShortcutStyle{Standard, Mac}` from the host (`hostShortcutStyle`, on the web from the user agent), overridable per world. GLFW on macOS sends no char events while Cmd is held.
 
 ### Rendering
@@ -147,7 +147,7 @@ Out of scope for now: font hinting (sharper small text is approached differently
 - Boxes: one shader for all (signed distance to the rounded rect, antialiased at any rotation; border inside the edge; Gaussian-ish blur for shadows via an erf approximation, same formulas on the CPU in `box.hpp` for tests).
 - Images: RGBA8 premultiplied with mips; up to 512 px into 2048² atlas pages (guillotine packer, 8-texel edge-repeating gutters), larger ones own textures; `ImageId` = slot + generation; removal deferred until after `bgfx::frame()`. `uv` outside [0, 1] is unsupported for atlased images. Boxes and images don't batch together; a shared shader or overlap-aware reordering would cut draw calls further (measured: not needed, ~3 calls for a 200-row list).
 - Clipping happens in the shaders: clips are a table (RGBA32F texture, `IRenderer::addClip`) of chains (rect + optional rounded/turned shape + parent, max depth 8); vertices carry the row. Turned and rounded scroll containers clip exactly; picking tests the same shapes.
-- Partial redraws: the frame is drawn into a canvas render target; `computeDamage` compares per-quad footprints (hash, bounds, opaque rect) with the last frame, only damaged rects are cleared and redrawn, then the canvas is copied to the back buffer. Frames without damage skip the copy and `bgfx::frame()` (kept frames) unless content was lost, a screenshot is pending or GPU resource work is queued. `ENGINE_PARTIAL_REDRAW=0`, `ENGINE_DEBUG_DAMAGE=1`. Not detected: two identical quads swapping order.
+- Partial redraws: the frame is drawn into a canvas render target; `computeDamage` compares per-quad footprints (hash, bounds, opaque rect) with the last frame, only damaged rects are cleared and redrawn, then the canvas is copied to the back buffer. Frames without damage skip the copy and `bgfx::frame()` (kept frames) unless content was lost, a screenshot is pending or GPU resource work is queued. `PLUM_PARTIAL_REDRAW=0`, `PLUM_DEBUG_DAMAGE=1`. Not detected: two identical quads swapping order.
 - Several surfaces: `addSurface(IWindow&)` per native window (swap-chain frame buffers, own draw list/clips/canvas/damage), one `bgfx::frame()` for all.
 - Paths (`render/path.hpp`, `stroke.hpp`; design and stages in `docs/design/paths.md`): `Path` with lines, Beziers, B-splines (exact Bezier extraction) and closed subpaths, flattened to quadratic pieces; `drawPath` strokes them with one distance-field quad per piece (`QuadKind::Curve`, `fs_curve.sc`): caps, joins, miter limit, dashes (round caps give dots), width and color stops; fills (nonzero) as Slug glyphs of the path's outline (`PathFills`, `SlugOutlineSet`, cached per normalized shape); chains (`path_chain.hpp`: `placeAlongPath` for links/beads, `drawPathImage` bends an image along a path as a strip of image quads); ECS: `PathVisual`, `PathImageVisual`, `ChainVisual` (sandbox Gallery "Paths" page, guide recipe "Curves and chains"); joints split by a hard bisector cut, so translucent strokes cover each pixel once (self-intersections still blend twice). `tests/curve_reference.hpp` is the CPU port of the shader; the GPU test matched it exactly on Metal.
 - Measured and not adopted: static + dynamic layers instead of partial redraws (UI animations sit under later content, so too much got promoted; partial redraws were as fast or faster).
@@ -157,7 +157,7 @@ Out of scope for now: font hinting (sharper small text is approached differently
 
 - Slug (Lengyel's public-domain algorithm, reference shaders MIT, credit "Slug shader code Copyright 2017 by Eric Lengyel.", `licenses/`): per font a curve texture and a band texture; each glyph is a quad whose pixel shader computes coverage from the Bezier outlines. `tests/slug_reference.hpp` is a C++ port of the reference pixel shader used to check the GPU output. No hinting; outline glyphs only (no color emoji).
 - `SlugFont` builds glyphs on demand and only appends texels; changed fonts upload only new rows. `IFontCache` shares fonts per path; `FontHandle`s are ref-counted.
-- Shaping: HarfBuzz (private to `engine_text`), cached runs per (features, string); OpenType feature strings on text and fields; font fallback chains (itemized per code point); implicit bidi (UAX #9 without explicit embeddings, W4-W6, L3/L4) implemented on HarfBuzz's Unicode functions. Carets per character, also inside ligatures and RTL runs. Measuring, drawing, wrapping and editing all go through the same shaped runs.
+- Shaping: HarfBuzz (private to `plum_text`), cached runs per (features, string); OpenType feature strings on text and fields; font fallback chains (itemized per code point); implicit bidi (UAX #9 without explicit embeddings, W4-W6, L3/L4) implemented on HarfBuzz's Unicode functions. Carets per character, also inside ligatures and RTL runs. Measuring, drawing, wrapping and editing all go through the same shaped runs.
 - `TextEditor`: UTF-8 caret/selection, word moves, undo groups, max length, filters, multi-line with soft wraps and a goal column.
 - Test fonts: Inter (TTF + OTF, OFL), Noto Sans Hebrew/Arabic subsets (`tools/make_test_fonts.sh`).
 
@@ -177,7 +177,7 @@ Out of scope for now: font hinting (sharper small text is approached differently
 ### ECS: widgets
 
 - Building blocks `makeLabel`, `makeButton`, `makeWindow`; widgets: checkbox, switch, radio group, slider, dropdown (groups, disabled, multi-select, type-to-search), number field, progress bar, color picker, tabs (vertical, closable, reorderable, detachable), context menu (separators, submenus with hover delay and safe triangle), tooltip, text field (multi-line, password, filters), reorderable children, resize handle, `ClipsChildren`, shadows, gradients, borders, theme roles (`Theme`, `Themed`, radius roles).
-- A new widget: its own file in `engine/ecs/src/widgets/`, its steps declared in `widget_parts.hpp`, a `forEachWidget<C, Ready>` line in `updateWidgets`, components in `registerWidgetComponents`. Create popups and parts in the update step, not in event handlers. Code changing layout inputs in place must call `markLayoutDirty` (the verify mode catches misses).
+- A new widget: its own file in `plum/ecs/src/widgets/`, its steps declared in `widget_parts.hpp`, a `forEachWidget<C, Ready>` line in `updateWidgets`, components in `registerWidgetComponents`. Create popups and parts in the update step, not in event handlers. Code changing layout inputs in place must call `markLayoutDirty` (the verify mode catches misses).
 - flecs pitfalls met in widget code: observers created with `entity.observe` are child entities (filter when walking children); adding a tag to a child while iterating `children()` skips rows (collect first); reading a component through a pointer after adding a tag can dangle (copy first); `world.each` with a reference to a tag crashes (use `with<Tag>()`); only `modified`/`set` changes are seen by the widget observers (`ensure` alone shows next frame).
 - Modals (`Modal{closeOnEscape, closeOnOutsideClick, dim}`): everything drawn below the active modal is blocked; Escape/outside clicks emit `CloseRequested` only when flagged.
 
@@ -187,7 +187,7 @@ flecs 4.2 cannot (1) create an observer for an event while that event is deliver
 
 ### Settings and persistence
 
-- `engine/settings` (`SettingsStore`, design `docs/design/persistence.md`): keys to text values, loaded from a backend at start, written by `flushIfDue` one second after the first change (file: temp file + rename, in the per-user directory of `SettingsConfig::application`) or at once (web: one `localStorage` item). Opt in (`SettingsConfig::saveBetweenRuns`, owner 2026-12-18; otherwise memory only); only keys read or set in the run are written (owner, 2026-12-18: stale keys must not pile up). `ENGINE_SETTINGS_PATH=<file|none>` overrides. `persistent(store, key, fallback)` gives a `State` that starts with the saved value; `UiSystem::setSettings` syncs them each update and asks for the frame that writes. `forget()` clears and stops saving for the run (the sandbox's Settings > Forget).
+- `plum/settings` (`SettingsStore`, design `docs/design/persistence.md`): keys to text values, loaded from a backend at start, written by `flushIfDue` one second after the first change (file: temp file + rename, in the per-user directory of `SettingsConfig::application`) or at once (web: one `localStorage` item). Opt in (`SettingsConfig::saveBetweenRuns`, owner 2026-12-18; otherwise memory only); only keys read or set in the run are written (owner, 2026-12-18: stale keys must not pile up). `PLUM_SETTINGS_PATH=<file|none>` overrides. `persistent(store, key, fallback)` gives a `State` that starts with the saved value; `UiSystem::setSettings` syncs them each update and asks for the frame that writes. `forget()` clears and stops saving for the run (the sandbox's Settings > Forget).
 - The engine saves view state and settings only; documents and game saves stay the application's (owner's question 2026-12-18, answered in the design note).
 - `Persist{key}` (`ecs/persistence.cpp`): native windows (position, size; `NativeWindow::position` now follows the OS window both ways, in-canvas windows too), freely placed entities (position, kept inside the main window), scroll offsets (pending until the content reaches them, applied in that frame), tabs (selection and order by label), resize grips (target size). Restored at the entity's first update, before layout; saved after that only. Text fields keep their drafts (`key/text`; never password fields; owner 2026-12-18; the layout panel's fields). Tabs moved between two app-made bars of a group return to the bar they were moved to (owner, 2026-12-18; the Gallery's Windows page has such a pair). Detachable persisted tabs save their torn-off windows and tear the tabs off again on restore (checked by hand: the Widgets window's Progress tab reopened in its own window at the saved place). The main window: `setSettings(store, "window/main")` + `restoredWindowConfig`.
 - The sandbox's windows (`remembered(window, key)`), the Gallery's and Widgets' tabs, the scroll list, the layout panel's grip, the Inspector and the main window persist; checked by hand on macOS with a hand-written settings file (2026-12-18): windows, tabs, scroll and settings came back, the main window's y moved by 1 px on the first restore only (GLFW/AppKit placement), then stayed.
@@ -214,7 +214,7 @@ flecs 4.2 cannot (1) create an observer for an event while that event is deliver
 
 ### Accessibility
 
-- `engine/accessibility`: `IAccessibility` with engine-owned node/update/action types. macOS: AccessKit's subclassing adapter on GLFW's NSWindow (one per native window). Web: always on, a hidden ARIA element per node (`accessibility_web.js`, an Emscripten JS library: methods must be `function` expressions, run-time state made at run time). Other platforms: a never-active implementation.
+- `plum/accessibility`: `IAccessibility` with engine-owned node/update/action types. macOS: AccessKit's subclassing adapter on GLFW's NSWindow (one per native window). Web: always on, a hidden ARIA element per node (`accessibility_web.js`, an Emscripten JS library: methods must be `function` expressions, run-time state made at run time). Other platforms: a never-active implementation.
 - ECS: `Accessible{role, name, description, hidden}`, tree built from widgets, sent as diffs only while active. AccessKit panics (and aborts) on an update inconsistent with the tree, so the builder always sends complete change sets. Bounds are physical pixels relative to the window, y down.
 - Checked: VoiceOver natively and in Firefox (owner); CI checks Chromium's tree. Cost ~0.2 ms per frame for 128 nodes.
 
@@ -236,7 +236,7 @@ Design and owner's decisions in `docs/design/native-windows.md`.
 ### Sandbox, guide and examples
 
 - The Gallery's vertical tab bar now holds 11 pages and the window starts at y 28 so it leaves the Widgets window's Copies field free; a further page needs another layout (e.g. a scrolling tab bar or a second gallery window).
-- The sandbox shows every feature in windows by topic (Settings, Widgets, Gallery with tabbed pages incl. Animation, Paths and Snapping, layout panel, scroll list, accent picker, ECS card) and reports actions as `sandbox: ...` lines for the browser test. On-demand by default (`SANDBOX_CONTINUOUS=1` for continuous); `ENGINE_DEBUG_ATLAS=1` shows atlas page 0; F5 resets moved windows.
+- The sandbox shows every feature in windows by topic (Settings, Widgets, Gallery with tabbed pages incl. Animation, Paths and Snapping, layout panel, scroll list, accent picker, ECS card) and reports actions as `sandbox: ...` lines for the browser test. On-demand by default (`SANDBOX_CONTINUOUS=1` for continuous); `PLUM_DEBUG_ATLAS=1` shows atlas page 0; F5 resets moved windows.
 - Guide pictures and recipes come from `docs/examples/guide_examples.cpp` (see CLAUDE.md); `guide_images` writes the PNGs (own zlib PNG writer) and rewrites the guide's code blocks.
 - `examples/calculator`: a one-file app (seven-segment display, num pad, keyboard) with only window, renderer and font cache.
 - `examples/clock`: a one-file analog clock (round dial, Roman numerals, two hands, the numerals pointed at highlighted, HH:MM:SS below the center), one on-demand frame per second; looked at on macOS (Metal).

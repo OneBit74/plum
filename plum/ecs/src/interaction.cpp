@@ -1,0 +1,645 @@
+#include "plum/ecs/interaction.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <limits>
+#include <optional>
+#include <tuple>
+#include <utility>
+
+#include "plum/core/profiling.hpp"
+#include "plum/ecs/after_events.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/theme.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/modal.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "clipping.hpp"
+#include "snap.hpp"
+#include "stacking.hpp"
+#include "plum/render/affine2d.hpp"
+
+namespace plum {
+namespace {
+
+struct Candidate {
+  flecs::entity entity;
+  std::uint8_t layer{};
+  std::uint16_t stack{};
+  float z{};
+  std::uint32_t sequence{};  // depth-first scene order
+  bool accepted{};           // what the pick looks for (not just a blocking window)
+
+  [[nodiscard]] bool drawnAfter(const Candidate& other) const {
+    return std::tie(layer, stack, z, sequence) > std::tie(other.layer, other.stack, other.z, other.sequence);
+  }
+};
+
+// Local-space rectangle an Interactive entity can be hit in: its box, else its image.
+// Rounded boxes leave their cut-off corners out.
+struct HitArea {
+  glm::vec2 center;
+  glm::vec2 size;
+  CornerRadii radii{0.0F};
+};
+
+std::optional<HitArea> hitArea(flecs::entity entity) {
+  const BoxVisual* box = entity.try_get<BoxVisual>();
+  if (const LayoutRect* rect = entity.try_get<LayoutRect>()) {
+    return HitArea{rect->size * 0.5F, rect->size, cornerRadiiOf(entity)};  // layouted: the whole rectangle
+  }
+  if (box != nullptr) {
+    return HitArea{localCenter(*box), box->size, cornerRadiiOf(entity)};
+  }
+  if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
+    return HitArea{localCenter(*image), image->size};
+  }
+  return std::nullopt;
+}
+
+bool contains(const HitArea& area, const glm::mat3& world, glm::vec2 point) {
+  // Degenerate transforms (scale 0) have no area to hit.
+  if (std::abs(glm::determinant(world)) < 1e-12F) {
+    return false;
+  }
+  const glm::vec2 local{glm::inverse(world) * glm::vec3{point, 1.0F}};
+  const glm::vec2 offset = local - area.center;
+  const glm::vec2 half = glm::abs(area.size) * 0.5F;
+  if (std::abs(offset.x) > half.x || std::abs(offset.y) > half.y) {
+    return false;
+  }
+  if (area.radii == CornerRadii{0.0F}) {
+    return true;
+  }
+  return roundedBoxDistance(offset, half, fitCornerRadii(area.size, area.radii)) <= 0.0F;
+}
+
+// What a pick looks for: Interactive entities, or DropTargets accepting `kind`.
+struct PickFilter {
+  bool dropTargets{false};
+  std::string_view kind{};
+  flecs::entity skip{};  // subtree left out (the dragged entity)
+  // Nothing drawn below this (layer, stack) can be hit: the active modal's (see Modal).
+  std::optional<std::pair<std::uint8_t, std::uint16_t>> floor{};
+
+  [[nodiscard]] bool accepts(flecs::entity entity) const {
+    if (!dropTargets) {
+      return entity.has<Interactive>();
+    }
+    const DropTarget* target = entity.try_get<DropTarget>();
+    return target != nullptr && (target->accepts.empty() || target->accepts == kind);
+  }
+};
+
+// Mirrors submitDrawables(): same traversal, so sequence numbers match draw order.
+void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
+                 bool clippedAway, std::uint32_t& sequence, Candidate& best,
+                 bool& found, const PickFilter& filter, detail::StackScope scope) {
+  if (entity.has<Hidden>() || (filter.skip.id() != 0 && entity == filter.skip)) {
+    return;
+  }
+  const bool contextRoot = entity.has<StackingContext>();  // nested ones block too
+  scope = detail::enterScope(entity, scope);
+  const WorldTransform2D* own = entity.try_get<WorldTransform2D>();
+  const glm::mat3& world = own != nullptr ? own->matrix : parent;
+  const std::uint32_t mySequence = sequence++;
+
+  // A stacking context's own area blocks the pointer for what lies behind it.
+  const bool accepted = filter.accepts(entity);
+  const std::optional<HitArea> area = accepted || contextRoot ? hitArea(entity) : std::nullopt;
+  if (area && !clippedAway && contains(*area, world, point)) {
+    const EffectiveDrawOrder order = detail::orderIn(entity, scope);
+    const Candidate candidate{entity, order.layer, order.stack, order.z, mySequence, accepted};
+    const bool belowModal = filter.floor && std::pair{order.layer, order.stack} < *filter.floor;
+    if (!belowModal && (!found || candidate.drawnAfter(best))) {
+      best = candidate;
+      found = true;
+    }
+  }
+  // Inside a scroll container only its visible part can be hit: every container on the way
+  // down must contain the point (rounded corners and rotated containers exactly, as drawn).
+  bool childClipped = clippedAway;
+  if (const std::optional<glm::vec2> clipSize = childClipped ? std::nullopt : detail::childClipSize(entity)) {
+    childClipped = !detail::containerClip(world, glm::vec2{0.0F}, *clipSize, cornerRadiiOf(entity)).contains(point);
+  }
+  entity.children([&](flecs::entity child) {
+    pickSubtree(child, world, point, childClipped, sequence, best, found, filter, scope);
+  });
+}
+
+bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
+
+// What the active modal under `root` leaves pickable: what is drawn with it or in front.
+PickFilter modalFloor(flecs::entity root, PickFilter filter) {
+  const flecs::entity modal = activeModal(root);
+  if (modal.is_valid()) {
+    const EffectiveDrawOrder order = effectiveDrawOrder(modal);
+    filter.floor = std::pair{order.layer, order.stack};
+  }
+  return filter;
+}
+
+glm::mat3 localMatrix(const Transform2D& t) { return affine2D(t.position, t.rotation, t.scale); }
+
+// World transform of the nearest ancestor that has one (identity at the top).
+glm::mat3 parentWorld(flecs::entity entity) {
+  for (flecs::entity p = entity.parent(); p.id() != 0; p = p.parent()) {
+    if (const WorldTransform2D* world = p.try_get<WorldTransform2D>()) {
+      return world->matrix;
+    }
+  }
+  return glm::mat3{1.0F};
+}
+
+// The limits of a confined drag: `draggable`'s own, narrowed so that the target's shape,
+// turned and scaled as it is now, stays inside its parent's rect. Placement, not input,
+// so the upright extent of the turned shape is what counts.
+Draggable confinedLimits(flecs::entity target, Draggable draggable) {
+  const flecs::entity parent = target.parent();
+  if (!draggable.confine || parent.id() == 0) {
+    return draggable;
+  }
+  std::optional<glm::vec2> area;
+  if (const LayoutRect* rect = parent.try_get<LayoutRect>()) {
+    area = rect->size;
+  } else if (const ClipsChildren* clips = parent.try_get<ClipsChildren>()) {
+    area = clips->size;
+  }
+  const std::optional<HitArea> shape = hitArea(target);
+  if (!area || !shape) {
+    return draggable;
+  }
+  const Transform2D current = target.get<Transform2D>();
+  const glm::mat3 turn = affine2D(glm::vec2{0.0F}, current.rotation, current.scale);
+  glm::vec2 lo{std::numeric_limits<float>::infinity()};
+  glm::vec2 hi{-std::numeric_limits<float>::infinity()};
+  const glm::vec2 half = glm::abs(shape->size) * 0.5F;
+  for (const glm::vec2 corner : {glm::vec2{-1, -1}, glm::vec2{1, -1}, glm::vec2{1, 1}, glm::vec2{-1, 1}}) {
+    const glm::vec2 at{turn * glm::vec3{shape->center + (corner * half), 1.0F}};
+    lo = glm::min(lo, at);
+    hi = glm::max(hi, at);
+  }
+  // The position p keeps the shape inside when 0 <= p + lo and p + hi <= area.
+  glm::vec2 low = glm::max(draggable.min, -lo);
+  glm::vec2 high = glm::min(draggable.max, *area - hi);
+  high = glm::max(high, low);  // larger than the parent: its left and top edges stay inside
+  draggable.min = low;
+  draggable.max = high;
+  return draggable;
+}
+
+}  // namespace
+
+void registerInteractionComponents(flecs::world& world) {
+  world.component<Interactive>();
+  world.component<Hovered>();
+  world.component<Pressed>();
+  world.component<StateFrom>();
+  world.component<Click>();
+  world.component<Draggable>().add(flecs::With, world.component<Interactive>());
+  world.component<Dragging>();
+  world.component<DragStart>();
+  world.component<DragMove>();
+  world.component<DragEnd>();
+  world.component<BeingDragged>();
+  world.component<DropTarget>();
+  world.component<DropHovered>();
+  world.component<DragEnter>();
+  world.component<DragLeave>();
+  world.component<Drop>();
+  world.component<SnapPoint>().add(flecs::With, world.component<Transform2D>());
+  world.component<SnapAnchor>();
+  if (!world.lookup("WarnForeignSnapAnchor").is_valid()) {
+    warnAboutForeignSnapAnchors(world);
+  }
+  world.component<SnapHovered>();
+  world.component<SnappedTo>().add(flecs::Exclusive);
+  world.component<CarriedByDrag>();
+  world.component<SnapEnter>();
+  world.component<SnapLeave>();
+  world.component<Snapped>();
+  world.component<Unsnapped>();
+  world.component<TracksPointer>();
+  world.component<PointerHeld>();
+  world.component<ContextRequested>();
+  registerModalComponents(world);
+  world.component<AfterEventsQueue>();
+  if (!world.has<AfterEventsQueue>()) {
+    world.set<AfterEventsQueue>({});
+  }
+  world.component<PointerPosition>();
+  if (!world.has<PointerPosition>()) {
+    world.set<PointerPosition>({});  // present from the start: writing it is never structural
+  }
+}
+
+flecs::entity pickDropTarget(flecs::entity root, glm::vec2 point, std::string_view kind,
+                             flecs::entity skip) {
+  PLUM_ZONE_SCOPED;
+  std::uint32_t sequence = 0;
+  Candidate best;
+  bool found = false;
+  pickSubtree(root, glm::mat3{1.0F}, point, false, sequence, best, found,
+              modalFloor(root, PickFilter{.dropTargets = true, .kind = kind, .skip = skip}), {});
+  return found && best.accepted ? best.entity : flecs::entity{};
+}
+
+flecs::entity pick(flecs::entity root, glm::vec2 point) {
+  PLUM_ZONE_SCOPED;
+  std::uint32_t sequence = 0;
+  Candidate best;
+  bool found = false;
+  pickSubtree(root, glm::mat3{1.0F}, point, false, sequence, best, found, modalFloor(root, {}), {});
+  return found && best.accepted ? best.entity : flecs::entity{};
+}
+
+flecs::entity pickTopmost(flecs::entity root, glm::vec2 point) {
+  PLUM_ZONE_SCOPED;
+  std::uint32_t sequence = 0;
+  Candidate best;
+  bool found = false;
+  pickSubtree(root, glm::mat3{1.0F}, point, false, sequence, best, found, modalFloor(root, {}), {});
+  return found ? best.entity : flecs::entity{};
+}
+
+PointerState ContextClicks::filter(const PointerState& pointer, ShortcutStyle style) {
+  const std::vector<PointerButtonEvent> events = buttonTransitions(pointer, rawDown_);
+  rawDown_ = pointer.primaryDown;
+  if (style != ShortcutStyle::Mac || (events.empty() && !held_)) {
+    return pointer;
+  }
+  PointerState out = pointer;
+  out.buttonEvents.clear();
+  for (const PointerButtonEvent& event : events) {
+    if (event.down && event.modifiers.control) {
+      out.secondaryPresses.push_back(event.position);
+      out.pressPosition.reset();
+      held_ = true;
+    } else if (!event.down && held_) {
+      held_ = false;  // the converted press's release
+    } else {
+      out.buttonEvents.push_back(event);
+    }
+  }
+  // While the converted press is held the button counts as up, so buttonTransitions()
+  // downstream infers no press from it.
+  if (held_) {
+    out.primaryDown = false;
+  }
+  return out;
+}
+
+void PointerInteraction::update(flecs::entity root, const PointerState& pointer) {
+  PLUM_ZONE_SCOPED_N("PointerInteraction::update");
+  root_ = root;
+  // Several windows: the pointer is in at most one of them; the others leave it alone.
+  PointerPosition& position = root.world().ensure<PointerPosition>();
+  if (pointer.inside || position.window == 0 || position.window == root.id() || !position.inside) {
+    position = {pointer.position, pointer.inside, root.id()};
+  }
+  const flecs::entity target = pointer.inside ? pick(root, pointer.position) : flecs::entity{};
+
+  if (target != hovered_) {
+    if (alive(hovered_)) {
+      hovered_.remove<Hovered>();
+    }
+    if (alive(target)) {
+      target.add<Hovered>();
+    }
+    hovered_ = target;
+  }
+
+  pressedThisFrame_ = false;
+  pressTarget_ = flecs::entity{};
+  pressTopmost_ = flecs::entity{};
+  for (const PointerButtonEvent& event : buttonTransitions(pointer, wasDown_)) {
+    if (event.down) {
+      if (pointer.inside) {  // presses outside the window do not reach the scene
+        press(root, event.position);
+      }
+    } else {
+      release(root, event.position);
+    }
+  }
+  for (const glm::vec2 at : pointer.inside ? pointer.secondaryPresses : std::vector<glm::vec2>{}) {
+    const flecs::entity modal = activeModal(root);
+    flecs::entity asked = pick(root, at);
+    if (!alive(asked)) {
+      asked = pickTopmost(root, at);
+    }
+    if (!alive(asked) && !modal.is_valid()) {
+      asked = root;
+    }
+    if (alive(asked)) {
+      ContextRequested request{at};
+      bubble(asked, request, modal);
+    }
+  }
+  if (alive(dragHandle_) && pointer.primaryDown) {
+    updateDrag(pointer.position);
+  }
+  if (alive(tracking_) && pointer.primaryDown && !pressedThisFrame_) {
+    emitHeld(pointer.position, false);
+  }
+  wasDown_ = pointer.primaryDown;
+}
+
+void PointerInteraction::emitHeld(glm::vec2 at, bool released) {
+  const WorldTransform2D* world = tracking_.try_get<WorldTransform2D>();
+  const glm::vec2 local = world != nullptr && std::abs(glm::determinant(world->matrix)) > 1e-12F
+                              ? glm::vec2{glm::inverse(world->matrix) * glm::vec3{at, 1.0F}}
+                              : at;
+  const flecs::entity target = tracking_;
+  target.emit<PointerHeld>({at, local, released});
+}
+
+// A press acts on what was under the pointer when the button went down.
+void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
+  if (alive(pressed_)) {
+    pressed_.remove<Pressed>();  // a press without a release (lost event): start over
+  }
+  endDrag();
+  pressed_ = flecs::entity{};
+  // Pressing inside a stacking context (a window) brings it to the front.
+  pressTopmost_ = pickTopmost(root, at);
+  // A press outside the active modal: blocked; it may ask the modal to close.
+  if (const flecs::entity modal = activeModal(root); modal.is_valid() && !alive(pressTopmost_) &&
+                                                    modal.get<Modal>().closeOnOutsideClick) {
+    modal.emit<CloseRequested>({CloseReason::OutsideClick});
+  }
+  // Every context around the press that raises on presses comes to the front of its
+  // siblings (a nested window among its siblings, its outer window among the windows).
+  for (flecs::entity c = nearestStackingContext(pressTopmost_); alive(c); c = detail::parentContext(c)) {
+    if (c.get<StackingContext>().raiseOnPress) {
+      detail::raiseAmongSiblings(c);
+    }
+  }
+  const flecs::entity pressedOn = pick(root, at);
+  pressedThisFrame_ = true;
+  pressTarget_ = pressedOn;
+  if (!alive(pressedOn)) {
+    return;
+  }
+  pressed_ = pressedOn;
+  pressed_.add<Pressed>();
+  if (pressedOn.has<TracksPointer>()) {
+    tracking_ = pressedOn;
+    emitHeld(at, false);
+  }
+  if (const Draggable* draggable = pressedOn.try_get<Draggable>()) {
+    const flecs::entity moved = alive(draggable->target) ? draggable->target : pressedOn;
+    if (moved.has<Transform2D>()) {
+      dragHandle_ = pressedOn;
+      dragTarget_ = moved;
+      dragActive_ = false;
+      dragPressPointer_ = at;
+      dragStartPosition_ = moved.get<Transform2D>().position;
+      const glm::mat3 targetWorld = parentWorld(moved) * localMatrix(moved.get<Transform2D>());
+      if (std::abs(glm::determinant(targetWorld)) < 1e-12F) {
+        dragHandle_ = flecs::entity{};  // degenerate (scale 0): nothing to grab
+        dragTarget_ = flecs::entity{};
+      } else {
+        dragGrabLocal_ = glm::vec2{glm::inverse(targetWorld) * glm::vec3{dragPressPointer_, 1.0F}};
+      }
+    }
+  }
+}
+
+// A click needs press and release on the same entity; releasing elsewhere or dragging
+// the entity cancels it. A drag in progress moves to the release point first.
+void PointerInteraction::release(flecs::entity root, glm::vec2 at) {
+  if (alive(tracking_)) {
+    emitHeld(at, true);
+  }
+  tracking_ = flecs::entity{};
+  if (alive(dragHandle_)) {
+    updateDrag(at);
+  }
+  const bool dragged = dragActive_;
+  // Released on a snap point: the item stays there and follows it from now on.
+  flecs::entity snapped;
+  if (dragged && alive(snapHover_) && alive(dragTarget_)) {
+    snapped = snapHover_;
+    dragTarget_.add<SnappedTo>(snapped);
+    snapped.emit<Snapped>({dragTarget_, dragHandle_});
+  }
+  flecs::entity dropped;
+  if (dragged && alive(dropHover_) && alive(dragTarget_)) {
+    dropped = dropHover_;
+    const WorldTransform2D* world = dropped.try_get<WorldTransform2D>();
+    const glm::vec2 local = world != nullptr && std::abs(glm::determinant(world->matrix)) > 1e-12F
+                                ? glm::vec2{glm::inverse(world->matrix) * glm::vec3{at, 1.0F}}
+                                : at;
+    dropped.emit<Drop>({dragTarget_, dragHandle_, at, local});
+  } else if (dragged && !alive(snapped) && alive(dragTarget_) && dragTarget_.has<Transform2D>() &&
+             alive(dragHandle_) && dragHandle_.has<Draggable>() &&
+             dragHandle_.get<Draggable>().returnUnlessDropped) {
+    dragTarget_.ensure<Transform2D>().position = dragStartPosition_;
+    dragTarget_.modified<Transform2D>();
+    updateWorldTransforms(dragTarget_, parentWorld(dragTarget_));
+  }
+  endDrag(alive(dropped) ? dropped : flecs::entity{}, alive(snapped) ? snapped : flecs::entity{});
+  if (alive(pressed_)) {
+    pressed_.remove<Pressed>();
+    if (!dragged && pick(root, at) == pressed_) {
+      Click click{at};
+      bubble(pressed_, click, activeModal(root));  // not past a modal
+    }
+  }
+  pressed_ = flecs::entity{};
+}
+
+void PointerInteraction::updateDrag(glm::vec2 pointer) {
+  if (!alive(dragHandle_) || !dragHandle_.has<Draggable>() || !alive(dragTarget_) ||
+      !dragTarget_.has<Transform2D>()) {
+    endDrag();  // component removed or target gone: the drag ends where it is
+    return;
+  }
+  dragPointer_ = pointer;
+  // A copy: adding tags or emitting events below moves entities between flecs tables,
+  // which invalidates component pointers.
+  const Draggable draggable = confinedLimits(dragTarget_, dragHandle_.get<Draggable>());
+  const glm::vec2 moved = pointer - dragPressPointer_;
+  if (!dragActive_) {
+    if (glm::length(moved) < draggable.threshold) {
+      return;
+    }
+    dragActive_ = true;
+    dragHandle_.add<Dragging>();
+    dragTarget_.add<BeingDragged>();
+    // A snapped item dragged away leaves its point.
+    if (const flecs::entity point = dragTarget_.target<SnappedTo>(); point.id() != 0) {
+      dragTarget_.remove<SnappedTo>(point);
+      if (alive(point)) {
+        point.emit<Unsnapped>({dragTarget_, dragHandle_});
+      }
+    }
+    if (!alive(dragTarget_) || !alive(dragHandle_)) {
+      endDrag();  // an observer deleted it
+      return;
+    }
+    liftCarried();
+    dragHandle_.emit<DragStart>({dragTarget_, dragStartPosition_, dragPressPointer_});
+    if (!alive(dragTarget_) || !dragTarget_.has<Transform2D>()) {
+      endDrag();  // an observer deleted it
+      return;
+    }
+  }
+  // Place the target so the grabbed point is under the pointer, using this frame's parent
+  // transform and the target's current rotation and scale:
+  //   parent * (position + R*S * grab) = pointer
+  const glm::mat3 parent = parentWorld(dragTarget_);
+  if (std::abs(glm::determinant(parent)) >= 1e-12F) {
+    const Transform2D current = dragTarget_.get<Transform2D>();
+    const glm::vec2 pointerInParent{glm::inverse(parent) * glm::vec3{pointer, 1.0F}};
+    const glm::vec2 grabOffset{affine2D(glm::vec2{0.0F}, current.rotation, current.scale) *
+                               glm::vec3{dragGrabLocal_, 1.0F}};
+    glm::vec2 position = pointerInParent - grabOffset;
+    if (!draggable.horizontal) {
+      position.x = dragStartPosition_.x;
+    }
+    if (!draggable.vertical) {
+      position.y = dragStartPosition_.y;
+    }
+    position = glm::clamp(position, draggable.min, draggable.max);
+    // Near a snap point the item's anchor goes onto it instead.
+    flecs::entity snap;
+    if (alive(root_)) {
+      if (const std::optional<detail::SnapChoice> choice =
+              detail::findSnap(root_, dragTarget_, draggable, position, parent, dragStartPosition_)) {
+        snap = choice->point;
+        position = choice->position;
+      }
+    }
+    if (current.position != position) {
+      dragTarget_.ensure<Transform2D>().position = position;
+      dragTarget_.modified<Transform2D>();
+      // Show the move in this frame: world transforms were computed before this update.
+      updateWorldTransforms(dragTarget_, parent);
+      dragHandle_.emit<DragMove>({dragTarget_, position, pointer, snap});
+    }
+    setSnapHover(snap);
+    if (!alive(dragHandle_) || !alive(dragTarget_)) {
+      endDrag();  // an observer deleted it
+      return;
+    }
+  }
+  // Drop targets under the pointer (skipping the dragged subtree itself).
+  setDropHover(draggable.dropKind.empty() || !alive(root_) || !alive(dragTarget_)
+                   ? flecs::entity{}
+                   : pickDropTarget(root_, pointer, draggable.dropKind, dragTarget_));
+}
+
+void PointerInteraction::setDropHover(flecs::entity target) {
+  if (target == dropHover_) {
+    return;
+  }
+  if (alive(dropHover_)) {
+    dropHover_.remove<DropHovered>();
+    dropHover_.emit<DragLeave>({dragTarget_, dragHandle_});
+  }
+  dropHover_ = alive(target) ? target : flecs::entity{};
+  if (alive(dropHover_)) {
+    dropHover_.add<DropHovered>();
+    dropHover_.emit<DragEnter>({dragTarget_, dragHandle_});
+  }
+}
+
+// What the drag carries: items snapped into the dragged subtree, repeated for items
+// snapped onto those, then paths running through any of it. Computed once at the start:
+// nothing attaches to the dragged subtree while it is being dragged.
+void PointerInteraction::liftCarried() {
+  dropCarried();
+  flecs::world world = dragTarget_.world();
+  const auto within = [](flecs::entity entity, const std::vector<flecs::entity>& roots) {
+    for (flecs::entity e = entity; e.id() != 0; e = e.parent()) {
+      if (std::ranges::find(roots, e) != roots.end()) {
+        return true;
+      }
+    }
+    return false;
+  };
+  std::vector<std::pair<flecs::entity, flecs::entity>> snapped;
+  world.query_builder().with<SnappedTo>(flecs::Wildcard).build().each([&](flecs::entity item) {
+    snapped.emplace_back(item, item.target<SnappedTo>());
+  });
+  std::vector<flecs::entity> roots{dragTarget_};
+  for (bool grew = !snapped.empty(); grew;) {
+    grew = false;
+    for (const auto& [item, point] : snapped) {
+      if (!within(item, roots) && within(point, roots)) {
+        roots.push_back(item);
+        carried_.push_back(item);
+        grew = true;
+      }
+    }
+  }
+  world.each([&](flecs::entity entity, const PathThrough& through) {
+    if (!within(entity, roots) &&
+        std::ranges::any_of(through.points, [&](flecs::entity point) { return point.is_alive() && within(point, roots); })) {
+      carried_.push_back(entity);
+    }
+  });
+  for (const flecs::entity entity : carried_) {
+    entity.add<CarriedByDrag>();
+  }
+}
+
+void PointerInteraction::dropCarried() {
+  for (const flecs::entity entity : carried_) {
+    if (alive(entity)) {
+      entity.remove<CarriedByDrag>();
+    }
+  }
+  carried_.clear();
+}
+
+void PointerInteraction::setSnapHover(flecs::entity point) {
+  if (point == snapHover_) {
+    return;
+  }
+  if (alive(snapHover_)) {
+    snapHover_.remove<SnapHovered>();
+    snapHover_.emit<SnapLeave>({dragTarget_, dragHandle_});
+  }
+  snapHover_ = alive(point) ? point : flecs::entity{};
+  if (alive(snapHover_)) {
+    snapHover_.add<SnapHovered>();
+    snapHover_.emit<SnapEnter>({dragTarget_, dragHandle_});
+  }
+}
+
+void PointerInteraction::endDrag(flecs::entity dropTarget, flecs::entity snapPoint) {
+  if (alive(snapHover_)) {
+    snapHover_.remove<SnapHovered>();
+    if (snapHover_ != snapPoint) {
+      snapHover_.emit<SnapLeave>({dragTarget_, dragHandle_});
+    }
+  }
+  snapHover_ = flecs::entity{};
+  if (alive(dropHover_)) {
+    dropHover_.remove<DropHovered>();
+    if (dropHover_ != dropTarget) {
+      dropHover_.emit<DragLeave>({dragTarget_, dragHandle_});
+    }
+  }
+  dropHover_ = flecs::entity{};
+  dropCarried();
+  if (alive(dragTarget_)) {
+    dragTarget_.remove<BeingDragged>();
+  }
+  if (dragActive_ && alive(dragHandle_)) {
+    dragHandle_.remove<Dragging>();
+    const glm::vec2 position =
+        alive(dragTarget_) && dragTarget_.has<Transform2D>() ? dragTarget_.get<Transform2D>().position
+                                                              : dragStartPosition_;
+    dragHandle_.emit<DragEnd>({dragTarget_, position, dropTarget, dragPointer_, snapPoint});
+  }
+  dragHandle_ = flecs::entity{};
+  dragTarget_ = flecs::entity{};
+  dragActive_ = false;
+}
+
+}  // namespace plum

@@ -11,7 +11,7 @@
 # Installs:
 #   include/accesskit.h
 #   lib/libaccesskit.a
-# The engine finds both by hand (cmake/EngineDependencies.cmake, ENGINE_ACCESSKIT).
+# The engine finds both by hand (cmake/PlumDependencies.cmake, PLUM_ACCESSKIT).
 {
   lib,
   rustPlatform,

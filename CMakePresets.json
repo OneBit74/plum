@@ -20,8 +20,8 @@
       "inherits": "base",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "ENGINE_BUILD_GPU_TESTS": "ON",
-        "ENGINE_LINK_COMPILE_COMMANDS": "ON"
+        "PLUM_BUILD_GPU_TESTS": "ON",
+        "PLUM_LINK_COMPILE_COMMANDS": "ON"
       }
     },
     {
@@ -37,20 +37,20 @@
       "displayName": "Debug against bgfx built for OpenGL ES 3.0 (WebGL2 shader path); use `nix develop .#gles`",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
-        "bgfx_DIR": "$env{ENGINE_BGFX_GLES_DIR}",
-        "ENGINE_BUILD_GPU_TESTS": "ON",
-        "ENGINE_GPU_TEST_BACKENDS": "gles"
+        "bgfx_DIR": "$env{PLUM_BGFX_GLES_DIR}",
+        "PLUM_BUILD_GPU_TESTS": "ON",
+        "PLUM_GPU_TEST_BACKENDS": "gles"
       }
     },
     {
       "name": "web",
       "inherits": "base",
       "displayName": "WebAssembly + WebGL2 (Emscripten); use `nix develop .#web`",
-      "toolchainFile": "$env{ENGINE_EMSCRIPTEN_TOOLCHAIN}",
+      "toolchainFile": "$env{PLUM_EMSCRIPTEN_TOOLCHAIN}",
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Release",
-        "ENGINE_BUILD_TESTS": "OFF",
-        "ENGINE_ENABLE_PROFILING": "OFF",
+        "PLUM_BUILD_TESTS": "OFF",
+        "PLUM_ENABLE_PROFILING": "OFF",
         "CMAKE_CXX_SCAN_FOR_MODULES": "OFF"
       }
     }

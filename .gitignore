@@ -2,7 +2,7 @@ build/
 result
 result-*
 .cache/
-engine.tar.gz
+plum.tar.gz
 .git.sha256-bak/
 *.zip
 .DS_Store

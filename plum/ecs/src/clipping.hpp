@@ -1,0 +1,83 @@
+#pragma once
+
+// Clipping by scroll containers (and text fields), shared by the scene pass and picking.
+#include <optional>
+
+#include <glm/glm.hpp>
+
+#include <flecs.h>
+
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/render/affine2d.hpp"
+#include "plum/render/box.hpp"
+#include "plum/render/clip_rect.hpp"
+#include "plum/render/renderer.hpp"
+
+namespace plum::detail {
+
+// The area an entity clips to: the rectangle lo..hi in its own coordinates, rounded by
+// `radii`. `bounds` is its window bounding box; `shape` is set when the bounding box is not
+// exact (rotated, sheared or rounded).
+struct ContainerClip {
+  ClipRect bounds;
+  std::optional<ClipShape> shape;
+
+  [[nodiscard]] bool contains(glm::vec2 point) const {
+    const bool inBounds =
+        point.x >= bounds.min.x && point.x < bounds.max.x && point.y >= bounds.min.y && point.y < bounds.max.y;
+    return inBounds && (!shape || insideClipShape(*shape, point));
+  }
+};
+
+[[nodiscard]] inline ContainerClip containerClip(const glm::mat3& world, glm::vec2 lo, glm::vec2 hi,
+                                                 CornerRadii radii = CornerRadii{0.0F}) {
+  ContainerClip clip{.bounds = transformedBounds(world, lo, hi), .shape = std::nullopt};
+  const glm::vec2 size = hi - lo;
+  const CornerRadii fitted = fitCornerRadii(size, radii);
+  const bool turned = world[0][1] != 0.0F || world[1][0] != 0.0F;
+  if ((turned || fitted != CornerRadii{0.0F}) && size.x > 0.0F && size.y > 0.0F) {
+    const glm::vec2 center = (lo + hi) * 0.5F;
+    glm::mat3 toCenter{1.0F};
+    toCenter[2] = glm::vec3{-center, 1.0F};
+    clip.shape = ClipShape{.toLocal = toCenter * glm::inverse(world), .halfSize = size * 0.5F, .radii = fitted};
+  }
+  return clip;
+}
+
+// The clip the scene pass carries down the tree: the window rectangle all clipping
+// ancestors leave (for culling, and as each draw's `clip`) and the registered chain of
+// those that need more than their rectangle (rotated or rounded ones), every level exact.
+struct SceneClip {
+  std::optional<ClipRect> rect;
+  ClipId id{kNoClipId};
+
+  [[nodiscard]] bool empty() const { return rect && rect->empty(); }
+};
+
+// `outer` narrowed to `inner`: a shaped clip is registered with the renderer as a new link
+// of the chain; a plain rectangle only narrows the rect.
+[[nodiscard]] inline SceneClip clipInside(const SceneClip& outer, const ContainerClip& inner, IRenderer& renderer) {
+  SceneClip clip{.rect = outer.rect ? intersect(*outer.rect, inner.bounds) : inner.bounds, .id = outer.id};
+  if (inner.shape) {
+    clip.id = renderer.addClip({.rect = *clip.rect, .shape = inner.shape, .parent = outer.id});
+  }
+  return clip;
+}
+
+// The size of the rectangle (from the entity's origin) its subtree is clipped to: a scroll
+// container's or a ClipsChildren entity's LayoutRect, else ClipsChildren::size; nullopt for
+// entities that do not clip.
+[[nodiscard]] inline std::optional<glm::vec2> childClipSize(flecs::entity entity) {
+  const LayoutRect* rect = entity.try_get<LayoutRect>();
+  if (entity.has<ScrollContainer>()) {
+    return rect != nullptr ? std::optional<glm::vec2>{rect->size} : std::nullopt;
+  }
+  if (const ClipsChildren* clips = entity.try_get<ClipsChildren>()) {
+    return rect != nullptr ? rect->size : clips->size;
+  }
+  return std::nullopt;
+}
+
+}  // namespace plum::detail

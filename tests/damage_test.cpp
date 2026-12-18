@@ -2,17 +2,17 @@
 
 #include <vector>
 
-#include "engine/render/damage.hpp"
-#include "engine/render/draw_list.hpp"
+#include "plum/render/damage.hpp"
+#include "plum/render/draw_list.hpp"
 
 namespace {
 
-using engine::Box;
-using engine::ClipRect;
-using engine::computeDamage;
-using engine::Damage;
-using engine::DrawList;
-using engine::QuadFootprint;
+using plum::Box;
+using plum::ClipRect;
+using plum::computeDamage;
+using plum::Damage;
+using plum::DrawList;
+using plum::QuadFootprint;
 
 const glm::vec2 kViewport{800, 600};
 
@@ -93,7 +93,7 @@ TEST(DamageTest, FarApartChangesStaySeparateAndNearOnesMerge) {
   ASSERT_EQ(d.rects.size(), 2U);  // the two near the top left touch: one area
   for (std::size_t i = 0; i < d.rects.size(); ++i) {
     for (std::size_t j = i + 1; j < d.rects.size(); ++j) {
-      EXPECT_TRUE(engine::intersect(d.rects[i], d.rects[j]).empty());  // disjoint
+      EXPECT_TRUE(plum::intersect(d.rects[i], d.rects[j]).empty());  // disjoint
     }
   }
 }

@@ -2,25 +2,25 @@
 
 #include <vector>
 
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/frames.hpp"
-#include "engine/ecs/modal.hpp"
-#include "engine/ecs/scene.hpp"
-#include "engine/ecs/ui.hpp"
-#include "engine/ecs/widgets.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/frames.hpp"
+#include "plum/ecs/modal.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/ui.hpp"
+#include "plum/ecs/widgets.hpp"
 #include "mocks.hpp"
 
 namespace {
 
-using engine::ContextMenu;
-using engine::ContextMenuItem;
-using engine::ContextMenuPopup;
-using engine::InputEvent;
-using engine::Key;
-using engine::KeyAction;
-using engine::KeyEvent;
-using engine::MenuChosen;
-using engine::Transform2D;
+using plum::ContextMenu;
+using plum::ContextMenuItem;
+using plum::ContextMenuPopup;
+using plum::InputEvent;
+using plum::Key;
+using plum::KeyAction;
+using plum::KeyEvent;
+using plum::MenuChosen;
+using plum::Transform2D;
 using ::testing::NiceMock;
 using ::testing::Return;
 
@@ -30,20 +30,20 @@ class ContextMenuTest : public ::testing::Test {
     ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
     // A row with the menu; its label is what the pointer hits.
     row = box({200, 200}, {200, 30}, root)
-              .add<engine::Focusable>()
+              .add<plum::Focusable>()
               .set<ContextMenu>({.items = {{"Open"}, {"Rename", false}, {"Delete"}}});
     row.observe<MenuChosen>([this](MenuChosen& chosen) { chosen_.push_back(chosen.index); });
-    other = box({200, 400}, {100, 30}, root).add<engine::Focusable>();
+    other = box({200, 400}, {100, 30}, root).add<plum::Focusable>();
     frame();
   }
 
   flecs::entity box(glm::vec2 at, glm::vec2 size, flecs::entity parent) {
     return world.entity().child_of(parent)
         .set<Transform2D>({.position = at})
-        .set<engine::BoxVisual>({.size = size})
-        .add<engine::Interactive>();
+        .set<plum::BoxVisual>({.size = size})
+        .add<plum::Interactive>();
   }
-  void frame(engine::PointerState pointer = {}, std::vector<InputEvent> events = {}) {
+  void frame(plum::PointerState pointer = {}, std::vector<InputEvent> events = {}) {
     pointer.inside = true;
     seconds += 1.0F / 60.0F;
     ui.update(root, {.pointer = pointer, .events = events, .seconds = seconds}, renderer);
@@ -67,12 +67,12 @@ class ContextMenuTest : public ::testing::Test {
     return found;
   }
   glm::vec2 centerOf(flecs::entity e) {
-    return glm::vec2{e.get<engine::WorldTransform2D>().matrix * glm::vec3{e.get<engine::LayoutRect>().size * 0.5F, 1.0F}};
+    return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{e.get<plum::LayoutRect>().size * 0.5F, 1.0F}};
   }
 
   flecs::world world;
-  engine::UiSystem ui{world};
-  NiceMock<engine::testing_support::MockRenderer> renderer;
+  plum::UiSystem ui{world};
+  NiceMock<plum::testing_support::MockRenderer> renderer;
   flecs::entity root = world.entity().set<Transform2D>({});
   flecs::entity row, other;
   std::vector<int> chosen_;
@@ -85,15 +85,15 @@ TEST_F(ContextMenuTest, ARightClickOpensItThereWithDisabledItemsDim) {
   ASSERT_TRUE(popup().is_valid());
   EXPECT_EQ(popup().get<ContextMenuPopup>().owner, row);
   EXPECT_EQ(popup().get<Transform2D>().position, glm::vec2(210, 205));  // its top-left at the pointer
-  EXPECT_TRUE(item(0).has<engine::Interactive>());
-  EXPECT_FALSE(item(1).has<engine::Interactive>());  // disabled
+  EXPECT_TRUE(item(0).has<plum::Interactive>());
+  EXPECT_FALSE(item(1).has<plum::Interactive>());  // disabled
   EXPECT_EQ(ui.focus().focused(), popup());           // it takes the keyboard
 }
 
 TEST_F(ContextMenuTest, CtrlClickOpensItWithTheMacStyleAndClicksNothing) {
   int clicks = 0;
-  row.observe<engine::Click>([&](engine::Click&) { ++clicks; });
-  const engine::KeyModifiers ctrl{.control = true};
+  row.observe<plum::Click>([&](plum::Click&) { ++clicks; });
+  const plum::KeyModifiers ctrl{.control = true};
   auto ctrlClick = [&](glm::vec2 at) {
     // Press and hold a frame, then release: the way a real click arrives.
     frame({.position = at, .primaryDown = true, .buttonEvents = {{true, at, ctrl}}, .modifiers = ctrl});
@@ -101,16 +101,16 @@ TEST_F(ContextMenuTest, CtrlClickOpensItWithTheMacStyleAndClicksNothing) {
     frame({.position = at, .buttonEvents = {{false, at, ctrl}}});
   };
   // Standard style: an ordinary click (with Ctrl held).
-  engine::setShortcutStyle(world, engine::ShortcutStyle::Standard);
+  plum::setShortcutStyle(world, plum::ShortcutStyle::Standard);
   ctrlClick({210, 205});
   EXPECT_EQ(clicks, 1);
   EXPECT_FALSE(popup().is_valid());
   // Mac style: a context request at the press, no press, no click.
-  engine::setShortcutStyle(world, engine::ShortcutStyle::Mac);
+  plum::setShortcutStyle(world, plum::ShortcutStyle::Mac);
   ctrlClick({220, 206});
   frame();
   EXPECT_EQ(clicks, 1);
-  EXPECT_FALSE(row.has<engine::Pressed>());
+  EXPECT_FALSE(row.has<plum::Pressed>());
   ASSERT_TRUE(popup().is_valid());
   EXPECT_EQ(popup().get<Transform2D>().position, glm::vec2(220, 206));
   // A plain click still chooses an item.
@@ -119,29 +119,29 @@ TEST_F(ContextMenuTest, CtrlClickOpensItWithTheMacStyleAndClicksNothing) {
 }
 
 TEST(ContextClicksTest, OnlyCtrlPressesAndTheirReleasesAreTaken) {
-  engine::ContextClicks filter;
-  const engine::KeyModifiers ctrl{.control = true};
-  using engine::PointerState;
+  plum::ContextClicks filter;
+  const plum::KeyModifiers ctrl{.control = true};
+  using plum::PointerState;
   // A Ctrl press, then a plain click, in one frame.
   PointerState in{.position = {5, 5},
                   .buttonEvents = {{true, {1, 1}, ctrl}, {false, {1, 1}, {}}, {true, {3, 3}, {}}, {false, {3, 3}, {}}}};
-  PointerState out = filter.filter(in, engine::ShortcutStyle::Mac);
+  PointerState out = filter.filter(in, plum::ShortcutStyle::Mac);
   EXPECT_EQ(out.secondaryPresses, std::vector<glm::vec2>{glm::vec2(1, 1)});
   ASSERT_EQ(out.buttonEvents.size(), 2U);
   EXPECT_EQ(out.buttonEvents[0].position, glm::vec2(3, 3));
   // A hand-built held Ctrl press (no events): the button counts as up until released.
-  out = filter.filter({.primaryDown = true, .modifiers = ctrl}, engine::ShortcutStyle::Mac);
+  out = filter.filter({.primaryDown = true, .modifiers = ctrl}, plum::ShortcutStyle::Mac);
   EXPECT_FALSE(out.primaryDown);
   EXPECT_EQ(out.secondaryPresses.size(), 1U);
-  out = filter.filter({.primaryDown = true}, engine::ShortcutStyle::Mac);
+  out = filter.filter({.primaryDown = true}, plum::ShortcutStyle::Mac);
   EXPECT_FALSE(out.primaryDown);
   EXPECT_TRUE(out.secondaryPresses.empty());
-  out = filter.filter({}, engine::ShortcutStyle::Mac);
+  out = filter.filter({}, plum::ShortcutStyle::Mac);
   EXPECT_TRUE(out.buttonEvents.empty());
-  out = filter.filter({.primaryDown = true}, engine::ShortcutStyle::Mac);
+  out = filter.filter({.primaryDown = true}, plum::ShortcutStyle::Mac);
   EXPECT_TRUE(out.primaryDown);  // a plain press goes through
   // Other styles: untouched.
-  out = filter.filter({.buttonEvents = {{true, {1, 1}, ctrl}}}, engine::ShortcutStyle::Standard);
+  out = filter.filter({.buttonEvents = {{true, {1, 1}, ctrl}}}, plum::ShortcutStyle::Standard);
   EXPECT_TRUE(out.secondaryPresses.empty());
   EXPECT_EQ(out.buttonEvents.size(), 1U);
 }
@@ -205,8 +205,8 @@ TEST_F(ContextMenuTest, ItIsAskedForFromInsideAndNotFromBehindAModal) {
   frame();
   world.entity().child_of(root)
       .set<Transform2D>({.position = {600, 500}})
-      .set<engine::BoxVisual>({.size = {100, 100}})
-      .set<engine::Modal>({});
+      .set<plum::BoxVisual>({.size = {100, 100}})
+      .set<plum::Modal>({});
   frame();
   rightClick({210, 205});
   frame();
@@ -222,7 +222,7 @@ class SubmenuTest : public ContextMenuTest {
   void SetUp() override {
     ContextMenuTest::SetUp();
     // Open | --- | Share > (Mail, Link > (Copy, QR)) | Delete
-    engine::MenuItem share{.label = "Share",
+    plum::MenuItem share{.label = "Share",
                            .submenu = {{.label = "Mail"}, {.label = "Link", .submenu = {{.label = "Copy"}, {.label = "QR"}}}}};
     row.set<ContextMenu>({.items = {{.label = "Open"}, {.separator = true}, share, {.label = "Delete"}}});
     row.observe<MenuChosen>([this](MenuChosen& chosen) { paths_.push_back(chosen.path); });
@@ -257,8 +257,8 @@ class SubmenuTest : public ContextMenuTest {
     frame({.position = at});  // the new popup is laid out and placed
   }
   glm::vec2 topRight(flecs::entity popup) {
-    return glm::vec2{popup.get<engine::WorldTransform2D>().matrix *
-                     glm::vec3{popup.get<engine::LayoutRect>().size.x, 0.0F, 1.0F}};
+    return glm::vec2{popup.get<plum::WorldTransform2D>().matrix *
+                     glm::vec3{popup.get<plum::LayoutRect>().size.x, 0.0F, 1.0F}};
   }
   std::vector<std::vector<int>> paths_;
 };
@@ -267,8 +267,8 @@ TEST_F(SubmenuTest, SeparatorsAreLinesTheKeyboardAndPointerPassOver) {
   rightClick({210, 205});
   frame();
   const flecs::entity separator = rowIn(popupAt(0), 1);
-  ASSERT_TRUE(separator.has<engine::MenuSeparator>());
-  EXPECT_FALSE(separator.has<engine::Interactive>());
+  ASSERT_TRUE(separator.has<plum::MenuSeparator>());
+  EXPECT_FALSE(separator.has<plum::Interactive>());
   press(Key::Down);
   press(Key::Down);
   EXPECT_EQ(row.get<ContextMenu>().highlighted, 2);  // past the separator
@@ -285,8 +285,8 @@ TEST_F(SubmenuTest, HoverOpensASubmenuBesideItsRowAndAClickChoosesInIt) {
   ASSERT_TRUE(share.is_valid());
   EXPECT_EQ(share.get<ContextMenuPopup>().level, 1);
   // To the right of the top menu, its first row level with the Share row.
-  const glm::vec2 topRight = glm::vec2{top.get<engine::WorldTransform2D>().matrix *
-                                       glm::vec3{top.get<engine::LayoutRect>().size.x, 0.0F, 1.0F}};
+  const glm::vec2 topRight = glm::vec2{top.get<plum::WorldTransform2D>().matrix *
+                                       glm::vec3{top.get<plum::LayoutRect>().size.x, 0.0F, 1.0F}};
   EXPECT_NEAR(share.get<Transform2D>().position.x, topRight.x - 2.0F, 0.01F);
   EXPECT_NEAR(centerOf(rowIn(share, 0)).y, centerOf(rowIn(top, 2)).y, 0.5F);
   // Into the submenu and on to Link's submenu.
@@ -352,8 +352,8 @@ TEST_F(SubmenuTest, ASubmenuOpensToTheLeftWithoutRoomOnTheRight) {
   hover(centerOf(rowIn(top, 2)));
   const flecs::entity share = popupAt(1);
   ASSERT_TRUE(share.is_valid());
-  const float topLeft = top.get<engine::WorldTransform2D>().matrix[2].x;
-  EXPECT_NEAR(share.get<Transform2D>().position.x + share.get<engine::LayoutRect>().size.x, topLeft + 2.0F, 0.01F);
+  const float topLeft = top.get<plum::WorldTransform2D>().matrix[2].x;
+  EXPECT_NEAR(share.get<Transform2D>().position.x + share.get<plum::LayoutRect>().size.x, topLeft + 2.0F, 0.01F);
 }
 
 TEST_F(SubmenuTest, ASubmenuOpensOnlyAfterThePointerRestedOnItsRow) {
@@ -364,7 +364,7 @@ TEST_F(SubmenuTest, ASubmenuOpensOnlyAfterThePointerRestedOnItsRow) {
   frame({.position = at});
   EXPECT_EQ(row.get<ContextMenu>().highlighted, 2);  // the highlight moves at once
   EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
-  EXPECT_NEAR(engine::takeFrameDemand(world), 0.25F, 0.001F);  // a frame at the deadline
+  EXPECT_NEAR(plum::takeFrameDemand(world), 0.25F, 0.001F);  // a frame at the deadline
   seconds += 0.2F;
   frame({.position = at});
   EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
@@ -447,7 +447,7 @@ TEST_F(SubmenuTest, ASubmenuStaysInFrontOfItsMenuWhenTheMenuHasFocusOrIsPressed)
   const auto inFront = [&] {
     const flecs::entity sub = popupAt(1);
     return sub.is_valid() && sub.is_alive() &&
-           engine::effectiveDrawOrder(sub).stack > engine::effectiveDrawOrder(top).stack;
+           plum::effectiveDrawOrder(sub).stack > plum::effectiveDrawOrder(top).stack;
   };
   EXPECT_TRUE(inFront());
   frame({.position = centerOf(rowIn(top, 0)), .primaryDown = true});  // a press on the menu

@@ -2,10 +2,10 @@
 
 #include <gmock/gmock.h>
 
-#include "engine/platform/window.hpp"
-#include "engine/render/renderer.hpp"
+#include "plum/platform/window.hpp"
+#include "plum/render/renderer.hpp"
 
-namespace engine::testing_support {
+namespace plum::testing_support {
 
 class MockWindow : public IWindow {
  public:
@@ -56,4 +56,4 @@ class MockRenderer : public IRenderer {
   MOCK_METHOD(void, setPartialRedraw, (bool), (override));
 };
 
-}  // namespace engine::testing_support
+}  // namespace plum::testing_support

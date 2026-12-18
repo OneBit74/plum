@@ -5,16 +5,16 @@
 
 #include <numbers>
 
-#include "engine/render/affine2d.hpp"
-#include "engine/render/draw_list.hpp"
+#include "plum/render/affine2d.hpp"
+#include "plum/render/draw_list.hpp"
 
 namespace {
 
-using engine::Box;
-using engine::DrawList;
-using engine::QuadKind;
+using plum::Box;
+using plum::DrawList;
+using plum::QuadKind;
 
-Box boxAt(float x, std::uint8_t layer = 0, float z = 0.0F, engine::MaterialId material = 0) {
+Box boxAt(float x, std::uint8_t layer = 0, float z = 0.0F, plum::MaterialId material = 0) {
   return Box{.center = {x, 0.0F}, .size = {2.0F, 2.0F}, .layer = layer, .z = z,
              .material = material};
 }
@@ -30,19 +30,19 @@ std::vector<float> boxOrder(const DrawList& list) {
   return order;
 }
 
-engine::GlyphQuad glyphQuadAt(float x, const engine::SlugGlyph& glyph) {
+plum::GlyphQuad glyphQuadAt(float x, const plum::SlugGlyph& glyph) {
   return {.screenMin = {x, 0.0F}, .screenMax = {x + 1.0F, 1.0F}, .emMin = {0.0F, 0.0F},
           .emMax = {1.0F, 1.0F}, .glyph = &glyph};
 }
 
 TEST(PackPremultipliedTest, MultipliesColorByAlphaAndPacksAbgr) {
-  EXPECT_EQ(engine::packPremultiplied({1.0F, 0.0F, 0.0F, 1.0F}), 0xff0000ffU);
-  EXPECT_EQ(engine::packPremultiplied({1.0F, 1.0F, 1.0F, 0.5F}), 0x80808080U);
-  EXPECT_EQ(engine::packPremultiplied({0.0F, 0.0F, 1.0F, 0.0F}), 0x00000000U);
+  EXPECT_EQ(plum::packPremultiplied({1.0F, 0.0F, 0.0F, 1.0F}), 0xff0000ffU);
+  EXPECT_EQ(plum::packPremultiplied({1.0F, 1.0F, 1.0F, 0.5F}), 0x80808080U);
+  EXPECT_EQ(plum::packPremultiplied({0.0F, 0.0F, 1.0F, 0.0F}), 0x00000000U);
 }
 
 TEST(PackPremultipliedTest, ClampsOutOfRangeValues) {
-  EXPECT_EQ(engine::packPremultiplied({2.0F, -1.0F, 0.0F, 3.0F}), 0xff0000ffU);
+  EXPECT_EQ(plum::packPremultiplied({2.0F, -1.0F, 0.0F, 3.0F}), 0xff0000ffU);
 }
 
 TEST(DrawListTest, EmitsBoxCornersClockwiseFromTopLeft) {
@@ -70,7 +70,7 @@ TEST(DrawListTest, EmitsBoxCornersClockwiseFromTopLeft) {
 TEST(DrawListTest, BoxMarginIsOnePixelOnScreenWhateverTheScale) {
   DrawList list;
   list.addBox(Box{.center = {0.0F, 0.0F}, .size = {2.0F, 2.0F},
-                  .transform = engine::affine2D({0.0F, 0.0F}, 0.0F, {4.0F, 4.0F})});
+                  .transform = plum::affine2D({0.0F, 0.0F}, 0.0F, {4.0F, 4.0F})});
   list.build();
   const auto v = list.boxVertices();
   EXPECT_NEAR(v[0].x, -5.0F, 1e-5F);  // the box's edge at -4, one pixel out
@@ -90,7 +90,7 @@ TEST(DrawListTest, CornerRadiiShrinkToFitAndBordersCarryTheirColor) {
   EXPECT_EQ(v[0].radii.z, 0.0F);
   EXPECT_EQ(v[0].radii.w, 0.0F);  // negative radii count as 0
   EXPECT_EQ(v[0].shape.z, 2.0F);
-  EXPECT_EQ(v[3].borderAbgr, engine::packPremultiplied({1.0F, 0.0F, 0.0F, 0.5F}));
+  EXPECT_EQ(v[3].borderAbgr, plum::packPremultiplied({1.0F, 0.0F, 0.0F, 0.5F}));
 }
 
 TEST(DrawListTest, BlurredBoxesGrowTheirQuadAndDropTheBorder) {
@@ -100,20 +100,20 @@ TEST(DrawListTest, BlurredBoxesGrowTheirQuadAndDropTheBorder) {
   const auto v = list.boxVertices();
   EXPECT_FLOAT_EQ(v[0].x, -20.0F - 1.0F - 15.0F);  // 1 px antialiasing + 1.5 x blur
   EXPECT_EQ(v[0].shape, glm::vec4(20.0F, 10.0F, 0.0F, 10.0F));  // no border; blur in w
-  EXPECT_FLOAT_EQ(engine::blurredCoverage(0.0F, 10.0F), 0.5F);
-  EXPECT_GT(engine::blurredCoverage(-10.0F, 10.0F), 0.97F);  // two sigma inside
-  EXPECT_LT(engine::blurredCoverage(10.0F, 10.0F), 0.03F);
+  EXPECT_FLOAT_EQ(plum::blurredCoverage(0.0F, 10.0F), 0.5F);
+  EXPECT_GT(plum::blurredCoverage(-10.0F, 10.0F), 0.97F);  // two sigma inside
+  EXPECT_LT(plum::blurredCoverage(10.0F, 10.0F), 0.03F);
 }
 
 TEST(RoundedBoxDistanceTest, MeasuresToEdgesAndCorners) {
   const glm::vec2 half{10.0F, 5.0F};
   const glm::vec4 radii{4.0F, 0.0F, 0.0F, 0.0F};  // only the top-left corner is round
-  EXPECT_FLOAT_EQ(engine::roundedBoxDistance({0.0F, 0.0F}, half, radii), -5.0F);
-  EXPECT_FLOAT_EQ(engine::roundedBoxDistance({12.0F, 0.0F}, half, radii), 2.0F);
-  EXPECT_FLOAT_EQ(engine::roundedBoxDistance({12.0F, 7.0F}, half, radii), std::sqrt(8.0F));  // square corner
+  EXPECT_FLOAT_EQ(plum::roundedBoxDistance({0.0F, 0.0F}, half, radii), -5.0F);
+  EXPECT_FLOAT_EQ(plum::roundedBoxDistance({12.0F, 0.0F}, half, radii), 2.0F);
+  EXPECT_FLOAT_EQ(plum::roundedBoxDistance({12.0F, 7.0F}, half, radii), std::sqrt(8.0F));  // square corner
   // Top-left: the corner point lies outside the arc by sqrt(2) * 4 - 4.
-  EXPECT_NEAR(engine::roundedBoxDistance({-10.0F, -5.0F}, half, radii), (std::sqrt(2.0F) * 4.0F) - 4.0F, 1e-5F);
-  EXPECT_LT(engine::roundedBoxDistance({-9.0F, 0.0F}, half, radii), 0.0F);
+  EXPECT_NEAR(plum::roundedBoxDistance({-10.0F, -5.0F}, half, radii), (std::sqrt(2.0F) * 4.0F) - 4.0F, 1e-5F);
+  EXPECT_LT(plum::roundedBoxDistance({-9.0F, 0.0F}, half, radii), 0.0F);
 }
 
 TEST(DrawListTest, RotatesBoxesAroundCenterClockwiseOnScreen) {
@@ -174,9 +174,9 @@ TEST(DrawListTest, SplitsBatchesAtSixteenBitIndexLimit) {
 }
 
 TEST(DrawListTest, InterleavesTextAndBoxesByZ) {
-  const engine::SlugGlyph glyph{.bandLocX = 7, .bandLocY = 2, .bandMaxX = 3, .bandMaxY = 4,
+  const plum::SlugGlyph glyph{.bandLocX = 7, .bandLocY = 2, .bandMaxX = 3, .bandMaxY = 4,
                                 .empty = false};
-  const engine::GlyphQuad quads[] = {glyphQuadAt(10.0F, glyph), glyphQuadAt(20.0F, glyph)};
+  const plum::GlyphQuad quads[] = {glyphQuadAt(10.0F, glyph), glyphQuadAt(20.0F, glyph)};
 
   DrawList list;
   list.addBox(boxAt(1, 0, /*z=*/2));
@@ -196,9 +196,9 @@ TEST(DrawListTest, InterleavesTextAndBoxesByZ) {
 }
 
 TEST(DrawListTest, GlyphVerticesCarryCornersAndPerGlyphData) {
-  const engine::SlugGlyph glyph{.bandLocX = 7, .bandLocY = 2, .bandMaxX = 3, .bandMaxY = 4,
+  const plum::SlugGlyph glyph{.bandLocX = 7, .bandLocY = 2, .bandMaxX = 3, .bandMaxY = 4,
                                 .bandTransform = {1.0F, 2.0F, 3.0F, 4.0F}, .empty = false};
-  const engine::GlyphQuad quad{.screenMin = {10.0F, 20.0F}, .screenMax = {30.0F, 50.0F},
+  const plum::GlyphQuad quad{.screenMin = {10.0F, 20.0F}, .screenMax = {30.0F, 50.0F},
                                .emMin = {-0.1F, -0.2F}, .emMax = {0.6F, 0.8F}, .glyph = &glyph};
 
   DrawList list;
@@ -225,33 +225,33 @@ TEST(DrawListTest, GlyphVerticesCarryCornersAndPerGlyphData) {
 }
 
 TEST(Affine2DTest, ScalesThenRotatesThenTranslates) {
-  const glm::mat3 m = engine::affine2D({10.0F, 20.0F}, std::numbers::pi_v<float> / 2.0F, {2.0F, 3.0F});
-  const glm::vec2 p = engine::transformPoint(m, {1.0F, 1.0F});
+  const glm::mat3 m = plum::affine2D({10.0F, 20.0F}, std::numbers::pi_v<float> / 2.0F, {2.0F, 3.0F});
+  const glm::vec2 p = plum::transformPoint(m, {1.0F, 1.0F});
   // (1, 1) -> scaled (2, 3) -> quarter turn clockwise on screen (-3, 2) -> (7, 22).
   EXPECT_NEAR(p.x, 7.0F, 1e-5F);
   EXPECT_NEAR(p.y, 22.0F, 1e-5F);
 }
 
 TEST(Affine2DTest, RotationAroundKeepsThePivotFixed) {
-  const glm::mat3 m = engine::rotationAround({5.0F, 5.0F}, 1.0F);
-  const glm::vec2 p = engine::transformPoint(m, {5.0F, 5.0F});
+  const glm::mat3 m = plum::rotationAround({5.0F, 5.0F}, 1.0F);
+  const glm::vec2 p = plum::transformPoint(m, {5.0F, 5.0F});
   EXPECT_NEAR(p.x, 5.0F, 1e-5F);
   EXPECT_NEAR(p.y, 5.0F, 1e-5F);
 }
 
 TEST(Affine2DTest, MinScaleIsTheSmallestStretch) {
-  EXPECT_NEAR(engine::minScale(glm::mat3{1.0F}), 1.0F, 1e-6F);
-  EXPECT_NEAR(engine::minScale(engine::affine2D({3.0F, 4.0F}, 0.7F, {2.0F, 0.5F})), 0.5F, 1e-5F);
+  EXPECT_NEAR(plum::minScale(glm::mat3{1.0F}), 1.0F, 1e-6F);
+  EXPECT_NEAR(plum::minScale(plum::affine2D({3.0F, 4.0F}, 0.7F, {2.0F, 0.5F})), 0.5F, 1e-5F);
   // Shear: the linear part [[1, 1], [0, 1]] has singular values (sqrt(5) -+ 1) / 2.
   glm::mat3 shear{1.0F};
   shear[1][0] = 1.0F;
-  EXPECT_NEAR(engine::minScale(shear), (std::sqrt(5.0F) - 1.0F) / 2.0F, 1e-5F);
+  EXPECT_NEAR(plum::minScale(shear), (std::sqrt(5.0F) - 1.0F) / 2.0F, 1e-5F);
 }
 
 TEST(DrawListTest, AppliesBoxTransformAfterLocalRotation) {
   DrawList list;
   list.addBox(Box{.center = {1.0F, 0.0F}, .size = {2.0F, 2.0F},
-                  .transform = engine::affine2D({100.0F, 0.0F}, 0.0F, {10.0F, 10.0F})});
+                  .transform = plum::affine2D({100.0F, 0.0F}, 0.0F, {10.0F, 10.0F})});
   list.build();
   // Top-left corner (0, -1) -> scaled (0, -10) -> translated (100, -10); the quad starts
   // one screen pixel further out.
@@ -260,12 +260,12 @@ TEST(DrawListTest, AppliesBoxTransformAfterLocalRotation) {
 }
 
 TEST(DrawListTest, TransformsGlyphCornersButKeepsTheirEmCoordinates) {
-  const engine::SlugGlyph glyph{.empty = false};
-  const engine::GlyphQuad quad{.screenMin = {0.0F, 0.0F}, .screenMax = {10.0F, 20.0F},
+  const plum::SlugGlyph glyph{.empty = false};
+  const plum::GlyphQuad quad{.screenMin = {0.0F, 0.0F}, .screenMax = {10.0F, 20.0F},
                                .emMin = {0.0F, 0.0F}, .emMax = {0.5F, 1.0F}, .glyph = &glyph};
   DrawList list;
   list.addGlyphs({&quad, 1}, glm::vec4{1.0F}, 0, 0.0F, 1,
-                 engine::affine2D({50.0F, 50.0F}, std::numbers::pi_v<float> / 2.0F));
+                 plum::affine2D({50.0F, 50.0F}, std::numbers::pi_v<float> / 2.0F));
   list.build();
 
   // Top-right corner (10, 0) turns to (0, 10), then moves to (50, 60).
@@ -310,7 +310,7 @@ TEST(DrawListTest, ImagesWithDifferentTexturesBreakBatches) {
 }
 
 TEST(DrawListTest, ClipsAreTableRowsAndDoNotBreakBatches) {
-  const engine::ClipRect field{{0.0F, 0.0F}, {50.0F, 20.0F}};
+  const plum::ClipRect field{{0.0F, 0.0F}, {50.0F, 20.0F}};
   DrawList list;
   list.addBox({.size = {1, 1}});
   list.addBox({.size = {1, 1}, .clip = field});
@@ -325,27 +325,27 @@ TEST(DrawListTest, ClipsAreTableRowsAndDoNotBreakBatches) {
   }
   EXPECT_EQ(list.imageVertices()[0].clip, 1.0F);  // the same rect: the same row
   const auto texels = list.clipTexels();
-  ASSERT_EQ(texels.size(), 2 * engine::kClipTexels);
-  EXPECT_EQ(texels[engine::kClipTexels], glm::vec4(0.0F, 0.0F, 50.0F, 20.0F));  // rect
-  EXPECT_EQ(texels[engine::kClipTexels + 1].w, 0.0F);                          // no parent
-  EXPECT_EQ(texels[engine::kClipTexels + 2].w, 0.0F);                          // no shape
+  ASSERT_EQ(texels.size(), 2 * plum::kClipTexels);
+  EXPECT_EQ(texels[plum::kClipTexels], glm::vec4(0.0F, 0.0F, 50.0F, 20.0F));  // rect
+  EXPECT_EQ(texels[plum::kClipTexels + 1].w, 0.0F);                          // no parent
+  EXPECT_EQ(texels[plum::kClipTexels + 2].w, 0.0F);                          // no shape
 }
 
 TEST(DrawListTest, ClipChainsLinkTheirParentsAndCutTheirRects) {
   // A 40 x 20 clip centered at (100, 50), turned a quarter (its x runs down the window).
-  engine::ClipShape shape{.halfSize = {20.0F, 10.0F}, .radii = glm::vec4{4.0F}};
-  shape.toLocal = glm::inverse(engine::affine2D({100.0F, 50.0F}, std::numbers::pi_v<float> * 0.5F, glm::vec2{1.0F}));
+  plum::ClipShape shape{.halfSize = {20.0F, 10.0F}, .radii = glm::vec4{4.0F}};
+  shape.toLocal = glm::inverse(plum::affine2D({100.0F, 50.0F}, std::numbers::pi_v<float> * 0.5F, glm::vec2{1.0F}));
   DrawList list;
-  const engine::ClipId outer = list.addClip({.rect = {{90, 30}, {110, 70}}, .shape = shape});
-  const engine::ClipId inner = list.addClip({.rect = {{95, 0}, {200, 60}}, .parent = outer});
+  const plum::ClipId outer = list.addClip({.rect = {{90, 30}, {110, 70}}, .shape = shape});
+  const plum::ClipId inner = list.addClip({.rect = {{95, 0}, {200, 60}}, .parent = outer});
   EXPECT_EQ(list.addClip({.rect = {{95, 0}, {200, 60}}, .parent = outer}), inner);  // equal: shared
   list.addBox({.center = {100, 50}, .size = {10, 6}, .clipId = inner});
   list.addBox({.center = {150, 50}, .size = {10, 6}, .clipId = inner});  // outside the chain's bounds
   list.build();
   ASSERT_EQ(list.boxVertices().size(), 4U);
   EXPECT_EQ(list.boxVertices()[0].clip, static_cast<float>(inner));
-  EXPECT_EQ(*list.clipBounds(inner), (engine::ClipRect{{95, 30}, {110, 60}}));  // cut to the parent
-  const auto row = [&](engine::ClipId id) { return list.clipTexels().subspan(std::size_t{id} * engine::kClipTexels, 5); };
+  EXPECT_EQ(*list.clipBounds(inner), (plum::ClipRect{{95, 30}, {110, 60}}));  // cut to the parent
+  const auto row = [&](plum::ClipId id) { return list.clipTexels().subspan(std::size_t{id} * plum::kClipTexels, 5); };
   EXPECT_EQ(row(inner)[1].w, static_cast<float>(outer));  // parent link
   EXPECT_EQ(row(outer)[2].w, 1.0F);                       // has a shape
   EXPECT_EQ(row(outer)[3], glm::vec4(20.0F, 10.0F, 0.0F, 0.0F));
@@ -355,21 +355,21 @@ TEST(DrawListTest, ClipChainsLinkTheirParentsAndCutTheirRects) {
   const glm::vec3 expected = shape.toLocal * glm::vec3{point, 1.0F};
   EXPECT_NEAR(glm::dot(glm::vec3{row(outer)[1]}, glm::vec3{point, 1.0F}), expected.x, 1e-4F);
   EXPECT_NEAR(glm::dot(glm::vec3{row(outer)[2]}, glm::vec3{point, 1.0F}), expected.y, 1e-4F);
-  EXPECT_TRUE(engine::insideClipShape(shape, {100.0F, 65.0F}));   // 15 down = local x 15
-  EXPECT_FALSE(engine::insideClipShape(shape, {115.0F, 50.0F}));  // 15 right = local y -15
-  EXPECT_FALSE(engine::insideClipShape(shape, {109.5F, 69.5F}));  // the rounded corner
+  EXPECT_TRUE(plum::insideClipShape(shape, {100.0F, 65.0F}));   // 15 down = local x 15
+  EXPECT_FALSE(plum::insideClipShape(shape, {115.0F, 50.0F}));  // 15 right = local y -15
+  EXPECT_FALSE(plum::insideClipShape(shape, {109.5F, 69.5F}));  // the rounded corner
 }
 
 TEST(DrawListTest, ChainsDeeperThanTheShaderFollowsAreCut) {
   DrawList list;
-  engine::ClipId id = engine::kNoClipId;
-  for (int depth = 1; depth <= engine::kMaxClipDepth + 1; ++depth) {
+  plum::ClipId id = plum::kNoClipId;
+  for (int depth = 1; depth <= plum::kMaxClipDepth + 1; ++depth) {
     id = list.addClip({.rect = {{0, 0}, {100.0F - static_cast<float>(depth), 100}}, .parent = id});
   }
   const auto texels = list.clipTexels();
-  EXPECT_EQ(texels[(std::size_t{id} * engine::kClipTexels) + 1].w, 0.0F);  // the 9th level: no parent
-  EXPECT_EQ(texels[std::size_t{id} * engine::kClipTexels], glm::vec4(0, 0, 100.0F - 9.0F, 100));
-  EXPECT_EQ(texels[(std::size_t{id - 1} * engine::kClipTexels) + 1].w, static_cast<float>(id - 2));
+  EXPECT_EQ(texels[(std::size_t{id} * plum::kClipTexels) + 1].w, 0.0F);  // the 9th level: no parent
+  EXPECT_EQ(texels[std::size_t{id} * plum::kClipTexels], glm::vec4(0, 0, 100.0F - 9.0F, 100));
+  EXPECT_EQ(texels[(std::size_t{id - 1} * plum::kClipTexels) + 1].w, static_cast<float>(id - 2));
 }
 
 TEST(DrawListTest, FootprintsFollowWhatAClipDoesNotItsRow) {
@@ -379,29 +379,29 @@ TEST(DrawListTest, FootprintsFollowWhatAClipDoesNotItsRow) {
     if (extraClipFirst) {
       list.addClip({.rect = {{5, 5}, {6, 6}}});
     }
-    list.addBox({.center = {50, 50}, .size = {10, 10}, .clip = engine::ClipRect{{0, 0}, {60, 60}}});
+    list.addBox({.center = {50, 50}, .size = {10, 10}, .clip = plum::ClipRect{{0, 0}, {60, 60}}});
     list.build();
     return list.footprints()[0].hash;
   };
   EXPECT_EQ(hashOf(false), hashOf(true));
   DrawList moved;
-  moved.addBox({.center = {50, 50}, .size = {10, 10}, .clip = engine::ClipRect{{0, 0}, {52, 60}}});
+  moved.addBox({.center = {50, 50}, .size = {10, 10}, .clip = plum::ClipRect{{0, 0}, {52, 60}}});
   moved.build();
   EXPECT_NE(moved.footprints()[0].hash, hashOf(false));
 }
 
 TEST(DrawListTest, OpaqueBoxesUnderAClipShapeHideNothing) {
   DrawList list;
-  const engine::ClipId round = list.addClip({.rect = {{0, 0}, {100, 100}}, .shape = engine::ClipShape{.halfSize = {50, 50}}});
+  const plum::ClipId round = list.addClip({.rect = {{0, 0}, {100, 100}}, .shape = plum::ClipShape{.halfSize = {50, 50}}});
   list.addBox({.center = {50, 50}, .size = {40, 40}, .color = {1, 0, 0, 1}, .clipId = list.addClip({.rect = {{0, 0}, {90, 90}}, .parent = round})});
-  list.addBox({.center = {50, 50}, .size = {40, 40}, .color = {1, 0, 0, 1}, .clip = engine::ClipRect{{0, 0}, {60, 60}}});
+  list.addBox({.center = {50, 50}, .size = {40, 40}, .color = {1, 0, 0, 1}, .clip = plum::ClipRect{{0, 0}, {60, 60}}});
   list.build();
   EXPECT_FALSE(list.footprints()[0].opaque.has_value());  // a shape somewhere in its chain
   EXPECT_TRUE(list.footprints()[1].opaque.has_value());
 }
 
 TEST(DrawListTest, DropsQuadsOutsideTheirClip) {
-  const engine::ClipRect view{{0.0F, 0.0F}, {100.0F, 100.0F}};
+  const plum::ClipRect view{{0.0F, 0.0F}, {100.0F, 100.0F}};
   DrawList list;
   list.addBox({.center = {50, 50}, .size = {10, 10}, .clip = view});    // inside
   list.addBox({.center = {50, 300}, .size = {10, 10}, .clip = view});   // below
@@ -431,18 +431,18 @@ TEST(DrawListTest, ClearDropsEverything) {
 namespace {
 
 TEST(PhysicalScissorTest, ScalesAndCoversPartlyTouchedPixels) {
-  const engine::ClipRect clip{{10.2F, 5.0F}, {20.4F, 15.0F}};
-  EXPECT_EQ(engine::physicalScissor(clip, 1.0F, {100, 100}),
-            (engine::PhysicalScissor{10, 5, 11, 10}));  // 10..21 x 5..15
-  EXPECT_EQ(engine::physicalScissor(clip, 2.0F, {100, 100}),
-            (engine::PhysicalScissor{20, 10, 21, 20}));  // 20..41 x 10..30
+  const plum::ClipRect clip{{10.2F, 5.0F}, {20.4F, 15.0F}};
+  EXPECT_EQ(plum::physicalScissor(clip, 1.0F, {100, 100}),
+            (plum::PhysicalScissor{10, 5, 11, 10}));  // 10..21 x 5..15
+  EXPECT_EQ(plum::physicalScissor(clip, 2.0F, {100, 100}),
+            (plum::PhysicalScissor{20, 10, 21, 20}));  // 20..41 x 10..30
 }
 
 TEST(PhysicalScissorTest, CutsToTheFramebufferAndRejectsEmpty) {
-  EXPECT_EQ(engine::physicalScissor({{-5, -5}, {10, 10}}, 2.0F, {15, 100}),
-            (engine::PhysicalScissor{0, 0, 15, 20}));
-  EXPECT_FALSE(engine::physicalScissor({{50, 50}, {60, 60}}, 1.0F, {40, 40}).has_value());
-  EXPECT_FALSE(engine::physicalScissor({{5, 5}, {5, 9}}, 1.0F, {40, 40}).has_value());
+  EXPECT_EQ(plum::physicalScissor({{-5, -5}, {10, 10}}, 2.0F, {15, 100}),
+            (plum::PhysicalScissor{0, 0, 15, 20}));
+  EXPECT_FALSE(plum::physicalScissor({{50, 50}, {60, 60}}, 1.0F, {40, 40}).has_value());
+  EXPECT_FALSE(plum::physicalScissor({{5, 5}, {5, 9}}, 1.0F, {40, 40}).has_value());
 }
 
 }  // namespace
@@ -450,7 +450,7 @@ TEST(PhysicalScissorTest, CutsToTheFramebufferAndRejectsEmpty) {
 namespace {
 
 TEST(DrawListTest, CornerColorsMakeGradients) {
-  engine::DrawList list;
+  plum::DrawList list;
   list.addBox({.center = {10, 10}, .size = {20, 20},
                .cornerColors = std::array<glm::vec4, 4>{glm::vec4{1, 0, 0, 1}, glm::vec4{0, 1, 0, 1},
                                                         glm::vec4{0, 0, 1, 1}, glm::vec4{1, 1, 1, 1}}});

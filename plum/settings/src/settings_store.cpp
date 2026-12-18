@@ -1,0 +1,430 @@
+#include "plum/settings/settings_store.hpp"
+
+#include <cstdio>
+#include <cstdlib>
+#include <limits>
+#include <utility>
+
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/emscripten.h>
+#endif
+
+namespace plum {
+namespace {
+
+// Escapes for the text format: backslash, newline, carriage return; in keys also '='.
+std::string escape(std::string_view text, bool key) {
+  std::string out;
+  out.reserve(text.size());
+  for (const char c : text) {
+    switch (c) {
+      case '\\': out += "\\\\"; break;
+      case '\n': out += "\\n"; break;
+      case '\r': out += "\\r"; break;
+      case '=':
+        out += key ? "\\=" : "=";
+        break;
+      default: out += c;
+    }
+  }
+  return out;
+}
+
+std::string unescape(std::string_view text) {
+  std::string out;
+  out.reserve(text.size());
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    const char c = text[i];
+    if (c != '\\' || i + 1 == text.size()) {
+      out += c;
+      continue;
+    }
+    const char next = text[++i];
+    out += next == 'n' ? '\n' : next == 'r' ? '\r' : next;
+  }
+  return out;
+}
+
+// The first '=' not escaped by a backslash.
+std::size_t separator(std::string_view line) {
+  for (std::size_t i = 0; i < line.size(); ++i) {
+    if (line[i] == '\\') {
+      ++i;
+    } else if (line[i] == '=') {
+      return i;
+    }
+  }
+  return std::string_view::npos;
+}
+
+std::optional<std::string> readFile(const std::filesystem::path& path) {
+  std::FILE* file = std::fopen(path.string().c_str(), "rb");
+  if (file == nullptr) {
+    return std::nullopt;
+  }
+  std::string text;
+  char buffer[4096];
+  std::size_t read = 0;
+  while ((read = std::fread(buffer, 1, sizeof buffer, file)) > 0) {
+    text.append(buffer, read);
+  }
+  std::fclose(file);
+  return text;
+}
+
+class FileBackend final : public ISettingsBackend {
+ public:
+  explicit FileBackend(std::filesystem::path path) : path_(std::move(path)) {}
+
+  SettingsValues load() override {
+    const std::optional<std::string> text = readFile(path_);
+    return text ? parseSettings(*text) : SettingsValues{};
+  }
+
+  void save(const SettingsValues& values) override {
+    std::error_code error;
+    if (path_.has_parent_path()) {
+      std::filesystem::create_directories(path_.parent_path(), error);
+    }
+    std::filesystem::path temporary = path_;
+    temporary += ".tmp";
+    const std::string text = formatSettings(values);
+    std::FILE* file = std::fopen(temporary.string().c_str(), "wb");
+    bool written = file != nullptr && std::fwrite(text.data(), 1, text.size(), file) == text.size();
+    if (file != nullptr) {
+      written = std::fclose(file) == 0 && written;
+    }
+    if (written) {
+      std::filesystem::rename(temporary, path_, error);
+      written = !error;
+    }
+    if (!written && !warned_) {
+      warned_ = true;  // once: a read-only directory would otherwise warn every second
+      std::fprintf(stderr, "settings: cannot write %s\n", path_.string().c_str());
+    }
+  }
+
+  [[nodiscard]] double flushDelay() const override { return 1.0; }
+  [[nodiscard]] std::string location() const override { return path_.string(); }
+
+ private:
+  std::filesystem::path path_;
+  bool warned_{false};
+};
+
+#if defined(__EMSCRIPTEN__)
+// localStorage may be unavailable (blocked storage, some private modes): reads give
+// nothing, writes are dropped.
+EM_JS(int, plum_settings_length, (const char* name), {
+  try {
+    const text = window.localStorage.getItem(UTF8ToString(name));
+    return text === null ? -1 : lengthBytesUTF8(text);
+  } catch (e) {
+    return -1;
+  }
+});
+EM_JS(void, plum_settings_read, (const char* name, char* buffer, int size), {
+  try {
+    stringToUTF8(window.localStorage.getItem(UTF8ToString(name)) || String(), buffer, size);
+  } catch (e) {
+  }
+});
+EM_JS(void, plum_settings_write, (const char* name, const char* text), {
+  try {
+    window.localStorage.setItem(UTF8ToString(name), UTF8ToString(text));
+  } catch (e) {
+  }
+});
+
+class WebBackend final : public ISettingsBackend {
+ public:
+  explicit WebBackend(std::string name) : name_(std::move(name)) {}
+
+  SettingsValues load() override {
+    const int length = plum_settings_length(name_.c_str());
+    if (length < 0) {
+      return {};
+    }
+    std::string text(static_cast<std::size_t>(length) + 1, '\0');
+    plum_settings_read(name_.c_str(), text.data(), length + 1);
+    text.resize(static_cast<std::size_t>(length));
+    return parseSettings(text);
+  }
+  void save(const SettingsValues& values) override {
+    plum_settings_write(name_.c_str(), formatSettings(values).c_str());
+  }
+  [[nodiscard]] double flushDelay() const override { return 0.0; }
+  [[nodiscard]] std::string location() const override { return "localStorage: " + name_; }
+
+ private:
+  std::string name_;
+};
+#endif
+
+}  // namespace
+
+std::unique_ptr<ISettingsBackend> fileSettingsBackend(std::filesystem::path path) {
+  return std::make_unique<FileBackend>(std::move(path));
+}
+
+std::unique_ptr<ISettingsBackend> webSettingsBackend([[maybe_unused]] std::string name) {
+#if defined(__EMSCRIPTEN__)
+  return std::make_unique<WebBackend>(std::move(name));
+#else
+  return nullptr;
+#endif
+}
+
+std::string formatSettings(const SettingsValues& values) {
+  std::string text = "# Settings, written by the program (one key=value per line)\n";
+  for (const auto& [key, value] : values) {
+    text += escape(key, true);
+    text += '=';
+    text += escape(value, false);
+    text += '\n';
+  }
+  return text;
+}
+
+SettingsValues parseSettings(std::string_view text) {
+  SettingsValues values;
+  while (!text.empty()) {
+    const std::size_t end = text.find('\n');
+    std::string_view line = text.substr(0, end);
+    text = end == std::string_view::npos ? std::string_view{} : text.substr(end + 1);
+    if (!line.empty() && line.back() == '\r') {
+      line.remove_suffix(1);  // a file edited on Windows
+    }
+    if (line.empty() || line.front() == '#') {
+      continue;
+    }
+    const std::size_t at = separator(line);
+    if (at == std::string_view::npos) {
+      continue;
+    }
+    values.insert_or_assign(unescape(line.substr(0, at)), unescape(line.substr(at + 1)));
+  }
+  return values;
+}
+
+std::string SettingCodec<std::vector<std::string>>::encode(const std::vector<std::string>& items) {
+  std::string text;
+  for (const std::string& item : items) {
+    for (const char c : item) {
+      if (c == ',' || c == '\\') {
+        text += '\\';
+      }
+      text += c;
+    }
+    text += ',';
+  }
+  return text;
+}
+
+std::optional<std::vector<std::string>> SettingCodec<std::vector<std::string>>::decode(std::string_view text) {
+  std::vector<std::string> items;
+  std::string item;
+  bool open = false;  // an item started and not yet ended by ','
+  for (std::size_t i = 0; i < text.size(); ++i) {
+    const char c = text[i];
+    if (c == '\\' && i + 1 < text.size()) {
+      item += text[++i];
+      open = true;
+    } else if (c == ',') {
+      items.push_back(std::move(item));
+      item.clear();
+      open = false;
+    } else {
+      item += c;
+      open = true;
+    }
+  }
+  if (open) {
+    return std::nullopt;  // the last item has no ',': not text this codec wrote
+  }
+  return items;
+}
+
+SettingsStore::SettingsStore(std::unique_ptr<ISettingsBackend> backend) : backend_(std::move(backend)) {
+  if (backend_ != nullptr) {
+    values_ = backend_->load();
+  }
+}
+
+SettingsStore::~SettingsStore() {
+  sync();
+  flush();
+}
+
+std::optional<std::string> SettingsStore::value(std::string_view key) const {
+  if (!used_.contains(key)) {
+    used_.emplace(key);
+  }
+  const auto it = values_.find(key);
+  return it != values_.end() ? std::optional<std::string>{it->second} : std::nullopt;
+}
+
+bool SettingsStore::setValue(std::string_view key, std::string_view text) {
+  if (forgotten_) {
+    return false;
+  }
+  if (!used_.contains(key)) {
+    used_.emplace(key);
+  }
+  const auto it = values_.find(key);
+  if (it != values_.end()) {
+    if (it->second == text) {
+      return false;
+    }
+    it->second = text;
+  } else {
+    values_.emplace(std::string{key}, std::string{text});
+  }
+  dirty_ = true;
+  return true;
+}
+
+void SettingsStore::remove(std::string_view key) {
+  if (forgotten_) {
+    return;
+  }
+  const auto it = values_.find(key);
+  if (it != values_.end()) {
+    values_.erase(it);
+    dirty_ = true;
+  }
+}
+
+void SettingsStore::removePrefix(std::string_view prefix) {
+  for (auto it = values_.lower_bound(prefix); it != values_.end() && it->first.starts_with(prefix);) {
+    it = values_.erase(it);
+    dirty_ = true;
+  }
+}
+
+std::vector<std::string> SettingsStore::keys(std::string_view prefix) const {
+  std::vector<std::string> found;
+  for (auto it = values_.lower_bound(prefix); it != values_.end() && it->first.starts_with(prefix); ++it) {
+    found.push_back(it->first);
+  }
+  return found;
+}
+
+void SettingsStore::clear() {
+  if (!values_.empty()) {
+    values_.clear();
+    dirty_ = true;
+  }
+}
+
+void SettingsStore::forget() {
+  values_.clear();
+  dirty_ = true;
+  flush();
+  forgotten_ = true;
+}
+
+void SettingsStore::sync() {
+  for (Tracked& tracked : tracked_) {
+    const std::uint64_t version = tracked.version();
+    if (version != tracked.seen) {
+      tracked.seen = version;
+      setValue(tracked.key, tracked.encode());
+    }
+  }
+}
+
+void SettingsStore::flush() {
+  dirtySince_.reset();
+  if (!dirty_ || forgotten_) {
+    return;
+  }
+  dirty_ = false;
+  if (backend_ != nullptr) {
+    // Only what this run used: values nothing asked for are not carried over.
+    SettingsValues used;
+    for (const auto& [key, text] : values_) {
+      if (used_.contains(key)) {
+        used.emplace(key, text);
+      }
+    }
+    backend_->save(used);
+  }
+}
+
+double SettingsStore::flushIfDue(double now) {
+  if (!dirty_) {
+    dirtySince_.reset();
+    return std::numeric_limits<double>::infinity();
+  }
+  if (!dirtySince_) {
+    dirtySince_ = now;
+  }
+  const double delay = backend_ != nullptr ? backend_->flushDelay() : 0.0;
+  const double left = *dirtySince_ + delay - now;
+  if (left <= 0.0) {
+    flush();
+    return std::numeric_limits<double>::infinity();
+  }
+  return left;
+}
+
+std::string SettingsStore::location() const {
+  return backend_ != nullptr ? backend_->location() : std::string{};
+}
+
+std::filesystem::path defaultSettingsPath(std::string_view application) {
+  std::string name;
+  for (const char c : application) {
+    const bool bad = c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' ||
+                     c == '>' || c == '|' || static_cast<unsigned char>(c) < 32;
+    name += bad ? '_' : c;
+  }
+  if (name.empty() || name == "." || name == "..") {
+    name = "PLUM";
+  }
+  const auto env = [](const char* variable) -> std::filesystem::path {
+    const char* value = std::getenv(variable);
+    return value != nullptr && *value != '\0' ? std::filesystem::path{value} : std::filesystem::path{};
+  };
+  std::filesystem::path directory;
+#if defined(_WIN32)
+  directory = env("APPDATA");
+#elif defined(__APPLE__)
+  if (const std::filesystem::path home = env("HOME"); !home.empty()) {
+    directory = home / "Library" / "Application Support";
+  }
+#else
+  directory = env("XDG_CONFIG_HOME");
+  if (directory.empty()) {
+    if (const std::filesystem::path home = env("HOME"); !home.empty()) {
+      directory = home / ".config";
+    }
+  }
+#endif
+  return directory / name / "settings.txt";
+}
+
+std::unique_ptr<ISettingsBackend> settingsBackend(const SettingsConfig& config) {
+  if (const char* overridden = std::getenv("PLUM_SETTINGS_PATH"); overridden != nullptr && *overridden != '\0') {
+    if (std::string_view{overridden} == "none") {
+      return nullptr;
+    }
+    return fileSettingsBackend(overridden);
+  }
+  if (!config.saveBetweenRuns) {
+    return nullptr;  // opt in: no file, no localStorage
+  }
+#if defined(__EMSCRIPTEN__)
+  return webSettingsBackend(config.application + " settings");
+#else
+  return fileSettingsBackend(config.path.empty() ? defaultSettingsPath(config.application) : config.path);
+#endif
+}
+
+fruit::Component<fruit::Required<SettingsConfig>, SettingsStore> getSettingsComponent() {
+  return fruit::createComponent().registerProvider(
+      [](const SettingsConfig& config) { return new SettingsStore(settingsBackend(config)); });
+}
+
+}  // namespace plum

@@ -26,26 +26,26 @@
 #include <flecs.h>
 #include <fruit/fruit.h>
 
-#include "engine/assets/font_cache.hpp"
-#include "engine/assets/image_cache.hpp"
-#include "engine/ecs/animation.hpp"
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/focus.hpp"
-#include "engine/ecs/interaction.hpp"
-#include "engine/ecs/layout.hpp"
-#include "engine/ecs/scene.hpp"
-#include "engine/ecs/scroll.hpp"
-#include "engine/ecs/text_field.hpp"
-#include "engine/ecs/theme.hpp"
-#include "engine/ecs/ui.hpp"
-#include "engine/ecs/widgets.hpp"
-#include "engine/platform/window_component.hpp"
-#include "engine/render/renderer_component.hpp"
-#include "engine/text/slug_font_data.hpp"
+#include "plum/assets/font_cache.hpp"
+#include "plum/assets/image_cache.hpp"
+#include "plum/ecs/animation.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/ecs/theme.hpp"
+#include "plum/ecs/ui.hpp"
+#include "plum/ecs/widgets.hpp"
+#include "plum/platform/window_component.hpp"
+#include "plum/render/renderer_component.hpp"
+#include "plum/text/slug_font_data.hpp"
 
 namespace {
 
-using namespace engine;
+using namespace plum;
 using Clock = std::chrono::steady_clock;
 
 constexpr int kWidth = 1280;
@@ -55,7 +55,7 @@ constexpr int kWarmupFrames = 30;
 fruit::Component<IRenderer, IWindow, IImageCache, IFontCache> getComponent() {
   return fruit::createComponent()
       .registerProvider([] { return WindowConfig{.title = "ui bench", .width = kWidth, .height = kHeight, .visible = false}; })
-      .registerProvider([] { return AssetConfig{.root = ENGINE_BENCH_ASSETS_DIR}; })
+      .registerProvider([] { return AssetConfig{.root = PLUM_BENCH_ASSETS_DIR}; })
       .install(getWindowComponent)
       .install(getRendererComponent)
       .install(getImageCacheComponent)

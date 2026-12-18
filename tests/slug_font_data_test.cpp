@@ -3,16 +3,16 @@
 #include <algorithm>
 #include <string>
 
-#include "engine/text/slug_font_data.hpp"
+#include "plum/text/slug_font_data.hpp"
 #include "slug_reference.hpp"
 
 namespace {
 
-using engine::FontFace;
-using engine::SlugFontData;
-using engine::SlugGlyph;
+using plum::FontFace;
+using plum::SlugFontData;
+using plum::SlugGlyph;
 
-const std::filesystem::path kFonts = ENGINE_TEST_ASSETS_DIR "/fonts";
+const std::filesystem::path kFonts = PLUM_TEST_ASSETS_DIR "/fonts";
 
 std::u32string printableAscii() {
   std::u32string text;
@@ -28,7 +28,7 @@ constexpr glm::vec2 kHardEdge{1.0e5F, 1.0e5F};
 
 float coverage(const SlugFontData& font, char32_t c, glm::vec2 em) {
   const SlugGlyph* glyph = font.find(c);
-  return engine::slug_reference::render(font, *glyph, em, kHardEdge);
+  return plum::slug_reference::render(font, *glyph, em, kHardEdge);
 }
 
 class SlugFontDataTest : public ::testing::TestWithParam<const char*> {
@@ -36,7 +36,7 @@ class SlugFontDataTest : public ::testing::TestWithParam<const char*> {
   void SetUp() override {
     const FontFace face{kFonts / GetParam()};
     const std::u32string text = printableAscii();
-    font = engine::buildSlugFontData(face, text);
+    font = plum::buildSlugFontData(face, text);
   }
   SlugFontData font;
 };
@@ -61,19 +61,19 @@ TEST_P(SlugFontDataTest, BandListsStayInOneRowAndAreSortedForEarlyExit) {
     const int vertical = glyph.bandMaxX + 1;
     for (int band = 0; band < horizontal + vertical; ++band) {
       const glm::uvec2 header =
-          engine::slug_reference::loadBand(font, {glyph.bandLocX + band, glyph.bandLocY});
+          plum::slug_reference::loadBand(font, {glyph.bandLocX + band, glyph.bandLocY});
       ASSERT_LE(glyph.bandLocX + header.y + header.x, SlugFontData::kTextureWidth);
 
       // Horizontal bands sort by max x, vertical ones by max y, both descending.
       const int axis = band < horizontal ? 0 : 1;
       float previous = std::numeric_limits<float>::max();
       for (std::uint32_t i = 0; i < header.x; ++i) {
-        const glm::uvec2 loc = engine::slug_reference::loadBand(
+        const glm::uvec2 loc = plum::slug_reference::loadBand(
             font, {glyph.bandLocX + header.y + i, glyph.bandLocY});
         ASSERT_LT(loc.x + 1, SlugFontData::kTextureWidth);
-        const glm::vec4 p12 = engine::slug_reference::loadCurve(font, glm::ivec2(loc));
+        const glm::vec4 p12 = plum::slug_reference::loadCurve(font, glm::ivec2(loc));
         const glm::vec4 p3 =
-            engine::slug_reference::loadCurve(font, {static_cast<int>(loc.x) + 1, loc.y});
+            plum::slug_reference::loadCurve(font, {static_cast<int>(loc.x) + 1, loc.y});
         const float maxCoord = std::max({p12[axis], p12[axis + 2], p3[axis]});
         EXPECT_LE(maxCoord, previous) << "glyph " << index << " band " << band;
         previous = maxCoord;
@@ -99,7 +99,7 @@ TEST_P(SlugFontDataTest, EdgesAreAntialiasedAtSmallSizes) {
   // At 16 px per em a pixel centered on the stem's left edge is partially covered.
   const SlugGlyph& i = *font.find(U'I');
   const float midY = (i.bounds.y + i.bounds.w) * 0.5F;
-  const float c = engine::slug_reference::render(font, i, {i.bounds.x, midY}, {16.0F, 16.0F});
+  const float c = plum::slug_reference::render(font, i, {i.bounds.x, midY}, {16.0F, 16.0F});
   EXPECT_GT(c, 0.3F);
   EXPECT_LT(c, 0.7F);
 }
@@ -113,9 +113,9 @@ INSTANTIATE_TEST_SUITE_P(Inter, SlugFontDataTest,
 TEST(SlugFontDataFormatsTest, TrueTypeAndCffRenderTheSameShapes) {
   const std::u32string text = U"aegsBOR8@&%?";
   const SlugFontData ttf =
-      engine::buildSlugFontData(FontFace{kFonts / "Inter-Regular.ttf"}, text);
+      plum::buildSlugFontData(FontFace{kFonts / "Inter-Regular.ttf"}, text);
   const SlugFontData otf =
-      engine::buildSlugFontData(FontFace{kFonts / "Inter-Regular.otf"}, text);
+      plum::buildSlugFontData(FontFace{kFonts / "Inter-Regular.otf"}, text);
 
   constexpr int kGrid = 48;
   for (const char32_t c : text) {
@@ -142,7 +142,7 @@ TEST(SlugFontDataFormatsTest, TrueTypeAndCffRenderTheSameShapes) {
 namespace {
 
 TEST(SlugFontTest, AddsGlyphsOnDemandAndReportsChanges) {
-  engine::SlugFont font{engine::FontFace{kFonts / "Inter-Regular.ttf"}, U"AB"};
+  plum::SlugFont font{plum::FontFace{kFonts / "Inter-Regular.ttf"}, U"AB"};
   const std::uint64_t start = font.version();
   EXPECT_NE(font.data().find(U'A'), nullptr);
   EXPECT_EQ(font.data().find(U'C'), nullptr);
@@ -155,14 +155,14 @@ TEST(SlugFontTest, AddsGlyphsOnDemandAndReportsChanges) {
 }
 
 TEST(SlugFontTest, MissingCodePointsMapToNotdefOnce) {
-  engine::SlugFont font{engine::FontFace{kFonts / "Inter-Regular.ttf"}};
+  plum::SlugFont font{plum::FontFace{kFonts / "Inter-Regular.ttf"}};
   EXPECT_TRUE(font.ensureGlyphs(std::u32string_view{U"\U0010FFFD"}));
   EXPECT_EQ(font.data().find(U'\U0010FFFD'), font.data().find(U'\0'));
   EXPECT_FALSE(font.ensureGlyphs(std::u32string_view{U"\U0010FFFD"}));  // not retried
 }
 
 TEST(SlugFontTest, LaterGlyphsRenderLikeABatchBuildAndEarlierDataStays) {
-  engine::SlugFont grown{engine::FontFace{kFonts / "Inter-Regular.ttf"}, U"O"};
+  plum::SlugFont grown{plum::FontFace{kFonts / "Inter-Regular.ttf"}, U"O"};
   const SlugGlyph before = *grown.data().find(U'O');
   const std::vector<std::uint16_t> bandsBefore = grown.data().bandTexels;
   grown.ensureGlyphs(std::u32string_view{U"g@&"});
@@ -178,7 +178,7 @@ TEST(SlugFontTest, LaterGlyphsRenderLikeABatchBuildAndEarlierDataStays) {
                          bandsBefore.begin() + static_cast<std::ptrdiff_t>(first + (headers * 2)),
                          grown.data().bandTexels.begin() + static_cast<std::ptrdiff_t>(first)));
 
-  const SlugFontData batch = engine::buildSlugFontData(
+  const SlugFontData batch = plum::buildSlugFontData(
       FontFace{kFonts / "Inter-Regular.ttf"}, std::u32string_view{U"Og@&"});
   constexpr int kGrid = 32;
   for (const char32_t c : std::u32string_view{U"Og@&"}) {

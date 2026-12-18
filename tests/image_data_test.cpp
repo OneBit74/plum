@@ -3,13 +3,13 @@
 #include <array>
 #include <stdexcept>
 
-#include "engine/render/image_data.hpp"
+#include "plum/render/image_data.hpp"
 
 namespace {
 
-const std::filesystem::path kImages = ENGINE_TEST_ASSETS_DIR "/images";
+const std::filesystem::path kImages = PLUM_TEST_ASSETS_DIR "/images";
 
-std::array<int, 4> pixelAt(const engine::ImageData& image, std::uint32_t level, std::uint32_t x,
+std::array<int, 4> pixelAt(const plum::ImageData& image, std::uint32_t level, std::uint32_t x,
                            std::uint32_t y) {
   const std::size_t i = image.levelOffset(level) + ((std::size_t{y} * image.levelWidth(level) + x) * 4);
   return {image.pixels[i], image.pixels[i + 1], image.pixels[i + 2], image.pixels[i + 3]};
@@ -22,7 +22,7 @@ TEST(ImageDataTest, PremultipliesAndBuildsAFullMipChain) {
   const std::array<std::uint8_t, 32> pixels{
       255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255,
       255, 0, 0, 128, 0, 0, 0, 0, 10, 20, 30, 40, 200, 100, 50, 255};
-  const engine::ImageData image = engine::makeImage(4, 2, pixels);
+  const plum::ImageData image = plum::makeImage(4, 2, pixels);
 
   ASSERT_EQ(image.mipCount, 3U);
   EXPECT_EQ(image.pixels.size(), std::size_t{(8 + 2 + 1) * 4});
@@ -40,13 +40,13 @@ TEST(ImageDataTest, PremultipliesAndBuildsAFullMipChain) {
 
 TEST(ImageDataTest, RejectsMismatchedPixelData) {
   const std::array<std::uint8_t, 8> pixels{};
-  EXPECT_THROW((void)engine::makeImage(4, 2, pixels), std::invalid_argument);
-  EXPECT_THROW((void)engine::makeImage(0, 0, {}), std::invalid_argument);
+  EXPECT_THROW((void)plum::makeImage(4, 2, pixels), std::invalid_argument);
+  EXPECT_THROW((void)plum::makeImage(0, 0, {}), std::invalid_argument);
 }
 
 TEST(ImageDataTest, DecodesPngToPremultipliedRgba) {
   // tools/make_test_images.py writes these straight-alpha values.
-  const engine::ImageData image = engine::loadImage(kImages / "pixels-4x2.png");
+  const plum::ImageData image = plum::loadImage(kImages / "pixels-4x2.png");
   ASSERT_EQ(image.width, 4U);
   ASSERT_EQ(image.height, 2U);
   EXPECT_EQ(pixelAt(image, 0, 0, 0), (std::array<int, 4>{255, 0, 0, 255}));
@@ -57,9 +57,9 @@ TEST(ImageDataTest, DecodesPngToPremultipliedRgba) {
 }
 
 TEST(ImageDataTest, FailsOnMissingFilesAndGarbage) {
-  EXPECT_THROW((void)engine::loadImage(kImages / "does-not-exist.png"), std::runtime_error);
+  EXPECT_THROW((void)plum::loadImage(kImages / "does-not-exist.png"), std::runtime_error);
   const std::array<std::byte, 16> garbage{};
-  EXPECT_THROW((void)engine::decodeImage(garbage), std::runtime_error);
+  EXPECT_THROW((void)plum::decodeImage(garbage), std::runtime_error);
 }
 
 }  // namespace

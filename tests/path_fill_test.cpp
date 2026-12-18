@@ -4,13 +4,13 @@
 #include <random>
 #include <vector>
 
-#include "engine/render/affine2d.hpp"
-#include "engine/render/path_fill.hpp"
+#include "plum/render/affine2d.hpp"
+#include "plum/render/path_fill.hpp"
 #include "slug_reference.hpp"
 
 namespace {
 
-using namespace engine;
+using namespace plum;
 
 // Coverage of a fill at a point in path units, through the Slug reference (hard edges).
 float coverageAt(PathFills& fills, const Path& path, glm::vec2 point) {

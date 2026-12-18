@@ -12,7 +12,7 @@
 
 #include <flecs.h>
 
-namespace engine::guide {
+namespace plum::guide {
 
 struct Example {
   std::string name;    // file name of the picture and the marker in the guide
@@ -25,4 +25,4 @@ struct Example {
 /// The example called `name` (throws std::out_of_range for an unknown name).
 [[nodiscard]] const Example& example(const std::string& name);
 
-}  // namespace engine::guide
+}  // namespace plum::guide

@@ -1,16 +1,16 @@
-// With ENGINE_VERIFY_LAYOUT=1 (set for ctest runs), every layout the UiSystem reuses is
+// With PLUM_VERIFY_LAYOUT=1 (set for ctest runs), every layout the UiSystem reuses is
 // compared with a fresh one. A difference means a change the layout cache did not notice:
 // this environment fails the run when any test caused one.
 #include <gtest/gtest.h>
 
-#include "engine/ecs/layout.hpp"
+#include "plum/ecs/layout.hpp"
 
 namespace {
 
 class LayoutVerifyEnvironment : public ::testing::Environment {
  public:
   void TearDown() override {
-    EXPECT_EQ(engine::layoutMismatchesInProcess(), 0U)
+    EXPECT_EQ(plum::layoutMismatchesInProcess(), 0U)
         << "a reused layout differed from a fresh one (see 'layout cache: stale' above)";
   }
 };

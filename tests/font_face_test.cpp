@@ -4,14 +4,14 @@
 #include <cmath>
 #include <stdexcept>
 
-#include "engine/text/font_face.hpp"
+#include "plum/text/font_face.hpp"
 
 namespace {
 
-using engine::FontFace;
-using engine::QuadCurve;
+using plum::FontFace;
+using plum::QuadCurve;
 
-const std::filesystem::path kFonts = ENGINE_TEST_ASSETS_DIR "/fonts";
+const std::filesystem::path kFonts = PLUM_TEST_ASSETS_DIR "/fonts";
 
 glm::vec2 quadPoint(const QuadCurve& c, float t) {
   const float u = 1.0F - t;
@@ -29,7 +29,7 @@ class FontFaceTest : public ::testing::TestWithParam<const char*> {
 };
 
 TEST_P(FontFaceTest, ReportsPlausibleMetrics) {
-  const engine::FontMetrics& m = face.metrics();
+  const plum::FontMetrics& m = face.metrics();
   EXPECT_GT(m.unitsPerEm, 0.0F);
   EXPECT_GT(m.ascender, 0.5F);
   EXPECT_LT(m.descender, 0.0F);
@@ -42,7 +42,7 @@ TEST_P(FontFaceTest, ContoursAreClosedAndConnected) {
     if (c == 0) {
       continue;
     }
-    const engine::GlyphOutline outline = face.loadGlyph(face.glyphIndex(c));
+    const plum::GlyphOutline outline = face.loadGlyph(face.glyphIndex(c));
     ASSERT_FALSE(outline.contours.empty()) << "glyph " << static_cast<int>(c);
     for (const auto& contour : outline.contours) {
       for (std::size_t i = 0; i < contour.size(); ++i) {
@@ -54,7 +54,7 @@ TEST_P(FontFaceTest, ContoursAreClosedAndConnected) {
 }
 
 TEST_P(FontFaceTest, SpaceHasAdvanceButNoOutline) {
-  const engine::GlyphOutline space = face.loadGlyph(face.glyphIndex(U' '));
+  const plum::GlyphOutline space = face.loadGlyph(face.glyphIndex(U' '));
   EXPECT_TRUE(space.contours.empty());
   EXPECT_GT(space.advance, 0.1F);
 }
@@ -91,7 +91,7 @@ TEST(CubicToQuadraticTest, StaysWithinToleranceAndKeepsEndpointsExact) {
   constexpr float kTolerance = 1.0F / 4096.0F;
 
   std::vector<QuadCurve> pieces;
-  engine::appendCubicAsQuadratics(p0, c1, c2, p3, kTolerance, pieces);
+  plum::appendCubicAsQuadratics(p0, c1, c2, p3, kTolerance, pieces);
   ASSERT_GT(pieces.size(), 1U);
   EXPECT_EQ(pieces.front().p0, p0);
   EXPECT_EQ(pieces.back().p2, p3);
@@ -120,7 +120,7 @@ TEST(CubicToQuadraticTest, NearlyQuadraticCubicNeedsOnePiece) {
   const glm::vec2 q1{0.5F, 1.0F};
   const glm::vec2 q2{1.0F, 0.0F};
   std::vector<QuadCurve> pieces;
-  engine::appendCubicAsQuadratics(q0, q0 + ((2.0F / 3.0F) * (q1 - q0)),
+  plum::appendCubicAsQuadratics(q0, q0 + ((2.0F / 3.0F) * (q1 - q0)),
                                   q2 + ((2.0F / 3.0F) * (q1 - q2)), q2, 1.0F / 4096.0F, pieces);
   ASSERT_EQ(pieces.size(), 1U);
   EXPECT_NEAR(pieces[0].p1.x, q1.x, 1e-6F);

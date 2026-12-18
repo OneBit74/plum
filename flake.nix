@@ -1,5 +1,5 @@
 {
-  description = "Engine: cross-platform 2D engine (C++26, bgfx, flecs, Slug text)";
+  description = "PLUM (Portable Layout & UI Machine): cross-platform 2D UI engine (C++26, bgfx, flecs, Slug text)";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
@@ -140,8 +140,8 @@
           xlib
         ];
 
-        engine = stdenv.mkDerivation {
-          pname = "engine";
+        plum = stdenv.mkDerivation {
+          pname = "plum";
           version = "0.1.0";
           src = lib.cleanSource ./.;
 
@@ -154,7 +154,7 @@
           buildInputs = deps;
 
           # The sandbox reads its fonts from the installed copy of assets/.
-          cmakeFlags = [ "-DENGINE_SANDBOX_ASSETS_DIR=${placeholder "out"}/share/engine/assets" ];
+          cmakeFlags = [ "-DPLUM_SANDBOX_ASSETS_DIR=${placeholder "out"}/share/plum/assets" ];
 
           doCheck = true;
 
@@ -164,7 +164,7 @@
           '';
         };
         devShell = pkgs.mkShell.override { inherit stdenv; } {
-          inputsFrom = [ engine ];
+          inputsFrom = [ plum ];
           packages = with pkgs; [
             clang-tools
             gh  # GitHub CLI: CI runs and logs (`gh run watch`, `gh run view --log-failed`)
@@ -179,22 +179,22 @@
         };
       in
       {
-        packages.default = engine;
+        packages.default = plum;
         packages.fruit = fruit;
         packages.flecs = flecs;
         packages.bgfx = bgfx;
         packages.bgfx-gles = bgfx-gles;
         packages.accesskit-c = accesskit-c;
-        checks.default = engine;
+        checks.default = plum;
 
         apps.default = {
           type = "app";
-          program = "${engine}/bin/sandbox";
+          program = "${plum}/bin/sandbox";
         };
 
         devShells.default = devShell;
         # Same, plus the GLES build of bgfx for the "gles" CMake preset.
-        devShells.gles = devShell.overrideAttrs { ENGINE_BGFX_GLES_DIR = "${bgfx-gles}/lib/cmake/bgfx"; };
+        devShells.gles = devShell.overrideAttrs { PLUM_BGFX_GLES_DIR = "${bgfx-gles}/lib/cmake/bgfx"; };
         # Emscripten build (WebAssembly + WebGL2), "web" CMake preset. Dependencies build
         # from these pinned sources; shaders are compiled by the native shaderc.
         devShells.web = pkgs.mkShell {
@@ -206,17 +206,17 @@
             nodejs
             ccache  # CI caches compiler output through it (bgfx is built here, not by nix)
           ];
-          ENGINE_EMSCRIPTEN_TOOLCHAIN = "${pkgs.emscripten}/share/emscripten/cmake/Modules/Platform/Emscripten.cmake";
-          ENGINE_BGFX_CMAKE_SRC = "${bgfx-cmake}";
-          ENGINE_BX_SRC = "${bx-src}";
-          ENGINE_BIMG_SRC = "${bimg-src}";
-          ENGINE_BGFX_SRC = "${bgfx-src}";
-          ENGINE_FLECS_SRC = "${flecs-src}";
-          ENGINE_FRUIT_SRC = "${fruitSrc}";
-          ENGINE_FREETYPE_SRC = "${pkgs.srcOnly pkgs.freetype}";
-          ENGINE_HARFBUZZ_SRC = "${pkgs.srcOnly pkgs.harfbuzz}";
-          ENGINE_GLM_INCLUDE = "${pkgs.glm}/include";
-          ENGINE_SHADERC = "${bgfx}/bin/shaderc";
+          PLUM_EMSCRIPTEN_TOOLCHAIN = "${pkgs.emscripten}/share/emscripten/cmake/Modules/Platform/Emscripten.cmake";
+          PLUM_BGFX_CMAKE_SRC = "${bgfx-cmake}";
+          PLUM_BX_SRC = "${bx-src}";
+          PLUM_BIMG_SRC = "${bimg-src}";
+          PLUM_BGFX_SRC = "${bgfx-src}";
+          PLUM_FLECS_SRC = "${flecs-src}";
+          PLUM_FRUIT_SRC = "${fruitSrc}";
+          PLUM_FREETYPE_SRC = "${pkgs.srcOnly pkgs.freetype}";
+          PLUM_HARFBUZZ_SRC = "${pkgs.srcOnly pkgs.harfbuzz}";
+          PLUM_GLM_INCLUDE = "${pkgs.glm}/include";
+          PLUM_SHADERC = "${bgfx}/bin/shaderc";
           # Emscripten writes its compiled system libraries into this cache.
           shellHook = ''
             export EM_CACHE="$PWD/build/em-cache"

@@ -5,14 +5,14 @@
 #include <random>
 #include <vector>
 
-#include "engine/render/path.hpp"
+#include "plum/render/path.hpp"
 
 namespace {
 
-using engine::FlatSubpath;
-using engine::Path;
-using engine::PathSegment;
-using engine::QuadCurve;
+using plum::FlatSubpath;
+using plum::Path;
+using plum::PathSegment;
+using plum::QuadCurve;
 
 // Cox-de Boor evaluation of a B-spline, independent of Path::bspline's Bezier extraction.
 float basis(const std::vector<float>& knots, int i, int degree, float u) {
@@ -128,7 +128,7 @@ TEST(PathTest, DegreeOneBSplineIsThePolylineAndDegreeDropsForFewPoints) {
 TEST(PathTest, FlattenMarksCornersOnlyWhereTangentsBreak) {
   Path path;
   path.moveTo({0, 0}).lineTo({10, 0}).lineTo({20, 0}).lineTo({20, 10});
-  const auto flat = engine::flattenPath(path);
+  const auto flat = plum::flattenPath(path);
   ASSERT_EQ(flat.size(), 1U);
   ASSERT_EQ(flat[0].pieces.size(), 3U);
   EXPECT_TRUE(flat[0].pieces[0].corner);   // open start: a cap
@@ -142,7 +142,7 @@ TEST(PathTest, FlattenMarksCornersOnlyWhereTangentsBreak) {
 TEST(PathTest, FlattenedCircleIsSmoothTurnLimitedAndHasItsLength) {
   Path path;
   path.addCircle({50, 50}, 40);
-  const auto flat = engine::flattenPath(path, 0.01F);
+  const auto flat = plum::flattenPath(path, 0.01F);
   ASSERT_EQ(flat.size(), 1U);
   EXPECT_TRUE(flat[0].closed);
   EXPECT_NEAR(flat[0].length, 2.0F * std::numbers::pi_v<float> * 40.0F, 0.1F);
@@ -150,9 +150,9 @@ TEST(PathTest, FlattenedCircleIsSmoothTurnLimitedAndHasItsLength) {
     EXPECT_FALSE(piece.corner);
     const glm::vec2 a = glm::normalize(piece.curve.p1 - piece.curve.p0);
     const glm::vec2 b = glm::normalize(piece.curve.p2 - piece.curve.p1);
-    EXPECT_LE(std::acos(std::clamp(glm::dot(a, b), -1.0F, 1.0F)), engine::kMaxPieceTurn + 1e-3F);
+    EXPECT_LE(std::acos(std::clamp(glm::dot(a, b), -1.0F, 1.0F)), plum::kMaxPieceTurn + 1e-3F);
     for (const float t : {0.25F, 0.5F, 0.75F}) {
-      EXPECT_NEAR(glm::length(engine::quadraticPoint(piece.curve, t) - glm::vec2{50, 50}), 40.0F, 0.05F);
+      EXPECT_NEAR(glm::length(plum::quadraticPoint(piece.curve, t) - glm::vec2{50, 50}), 40.0F, 0.05F);
     }
   }
 }
@@ -160,28 +160,28 @@ TEST(PathTest, FlattenedCircleIsSmoothTurnLimitedAndHasItsLength) {
 TEST(PathTest, SamplePathWalksByLengthAndWrapsClosedSubpaths) {
   Path line;
   line.moveTo({0, 0}).lineTo({100, 0}).lineTo({100, 50});
-  const FlatSubpath flat = engine::flattenPath(line)[0];
-  const auto mid = engine::samplePath(flat, 30.0F);
+  const FlatSubpath flat = plum::flattenPath(line)[0];
+  const auto mid = plum::samplePath(flat, 30.0F);
   expectNear(mid.position, {30, 0});
   expectNear(mid.tangent, {1, 0});
-  const auto down = engine::samplePath(flat, 120.0F);
+  const auto down = plum::samplePath(flat, 120.0F);
   expectNear(down.position, {100, 20});
   expectNear(down.tangent, {0, 1});
-  expectNear(engine::samplePath(flat, 500.0F).position, {100, 50});  // clamped
+  expectNear(plum::samplePath(flat, 500.0F).position, {100, 50});  // clamped
 
   Path circle;
   circle.addCircle({0, 0}, 10);
-  const FlatSubpath loop = engine::flattenPath(circle, 0.001F)[0];
-  expectNear(engine::samplePath(loop, loop.length * 1.25F).position, engine::samplePath(loop, loop.length * 0.25F).position);
-  expectNear(engine::samplePath(loop, loop.length * 0.25F).position, {0, 10}, 0.01F);  // clockwise on screen
+  const FlatSubpath loop = plum::flattenPath(circle, 0.001F)[0];
+  expectNear(plum::samplePath(loop, loop.length * 1.25F).position, plum::samplePath(loop, loop.length * 0.25F).position);
+  expectNear(plum::samplePath(loop, loop.length * 0.25F).position, {0, 10}, 0.01F);  // clockwise on screen
 }
 
 TEST(PathTest, ParameterAtInvertsLength) {
   const QuadCurve q{{0, 0}, {50, 80}, {100, 0}};
-  const float total = engine::quadraticLength(q);
+  const float total = plum::quadraticLength(q);
   for (const float fraction : {0.1F, 0.5F, 0.9F}) {
-    const float t = engine::quadraticParameterAt(q, total * fraction);
-    EXPECT_NEAR(engine::quadraticLength(q, t), total * fraction, total * 1e-4F);
+    const float t = plum::quadraticParameterAt(q, total * fraction);
+    EXPECT_NEAR(plum::quadraticLength(q, t), total * fraction, total * 1e-4F);
   }
 }
 
@@ -195,15 +195,15 @@ TEST(PathTest, QuadraticDistanceMatchesBruteForce) {
       const glm::vec2 p = point();
       float best = 1e30F;
       for (int i = 0; i <= 4000; ++i) {
-        best = std::min(best, glm::length(engine::quadraticPoint(q, static_cast<float>(i) / 4000.0F) - p));
+        best = std::min(best, glm::length(plum::quadraticPoint(q, static_cast<float>(i) / 4000.0F) - p));
       }
-      const auto found = engine::quadraticDistance(p, q);
+      const auto found = plum::quadraticDistance(p, q);
       EXPECT_NEAR(found.distance, best, 0.02F);
-      EXPECT_NEAR(glm::length(engine::quadraticPoint(q, found.t) - p), found.distance, 0.02F);
+      EXPECT_NEAR(glm::length(plum::quadraticPoint(q, found.t) - p), found.distance, 0.02F);
     }
   }
   // Straight curves (control point on the chord) take the line branch.
-  const auto straight = engine::quadraticDistance({5, 3}, QuadCurve{{0, 0}, {5, 0}, {10, 0}});
+  const auto straight = plum::quadraticDistance({5, 3}, QuadCurve{{0, 0}, {5, 0}, {10, 0}});
   EXPECT_FLOAT_EQ(straight.distance, 3.0F);
   EXPECT_FLOAT_EQ(straight.t, 0.5F);
 }
@@ -214,7 +214,7 @@ TEST(PathTest, RoundedRectIsClosedAndControlBoundsCoverIt) {
   const auto [lo, hi] = path.controlBounds();
   expectNear(lo, {10, 20});
   expectNear(hi, {110, 70});
-  const auto flat = engine::flattenPath(path)[0];
+  const auto flat = plum::flattenPath(path)[0];
   EXPECT_TRUE(flat.closed);
   EXPECT_NEAR(flat.length, (2.0F * 50.0F) + (std::numbers::pi_v<float> * 50.0F), 0.2F);  // a stadium
 }

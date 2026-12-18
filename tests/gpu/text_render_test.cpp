@@ -1,7 +1,7 @@
 // Renders glyphs with the real bgfx text pipeline into an offscreen target, reads the
 // pixels back and compares them with the CPU port of the Slug shader. Needs a GPU and a
-// display (for a hidden GLFW window), so it is opt-in: ENGINE_BUILD_GPU_TESTS.
-// ENGINE_BGFX_RENDERER=vulkan|opengl|gles|metal selects the backend.
+// display (for a hidden GLFW window), so it is opt-in: PLUM_BUILD_GPU_TESTS.
+// PLUM_BGFX_RENDERER=vulkan|opengl|gles|metal selects the backend.
 
 #include <gtest/gtest.h>
 
@@ -23,10 +23,10 @@
 
 #include "bgfx_image_atlas.hpp"
 #include "bgfx_quad_pipelines.hpp"
-#include "engine/render/affine2d.hpp"
-#include "engine/render/draw_list.hpp"
-#include "engine/render/image_data.hpp"
-#include "engine/text/text_layout.hpp"
+#include "plum/render/affine2d.hpp"
+#include "plum/render/draw_list.hpp"
+#include "plum/render/image_data.hpp"
+#include "plum/text/text_layout.hpp"
 #include "glfw_native.hpp"
 #include "slug_reference.hpp"
 
@@ -36,10 +36,10 @@ constexpr std::uint16_t kWidth = 512;
 constexpr std::uint16_t kHeight = 160;
 constexpr bgfx::ViewId kView = 0;
 
-const std::filesystem::path kFonts = ENGINE_TEST_ASSETS_DIR "/fonts";
+const std::filesystem::path kFonts = PLUM_TEST_ASSETS_DIR "/fonts";
 
 bgfx::RendererType::Enum rendererFromEnvironment() {
-  const char* value = std::getenv("ENGINE_BGFX_RENDERER");
+  const char* value = std::getenv("PLUM_BGFX_RENDERER");
   const std::string_view name = value != nullptr ? value : "";
   if (name == "opengl") {
     return bgfx::RendererType::OpenGL;
@@ -69,7 +69,7 @@ class GpuFixture : public ::testing::Test {
     window_ = glfwCreateWindow(kWidth, kHeight, "gpu test", nullptr, nullptr);
     ASSERT_NE(window_, nullptr);
 
-    const engine::NativeWindowHandle handle = engine::detail::glfwNativeHandle(window_);
+    const plum::NativeWindowHandle handle = plum::detail::glfwNativeHandle(window_);
     bgfx::renderFrame();  // single-threaded bgfx
     bgfx::Init init;
     init.type = rendererFromEnvironment();
@@ -145,19 +145,19 @@ class GpuFixture : public ::testing::Test {
   }
 
   // Draws the quads in white on black and returns the red channel, row 0 at the top.
-  std::vector<std::uint8_t> render(const engine::SlugFontData& font,
-                                   std::span<const engine::GlyphQuad> quads,
+  std::vector<std::uint8_t> render(const plum::SlugFontData& font,
+                                   std::span<const plum::GlyphQuad> quads,
                                    const glm::mat3& transform) {
-    const engine::FontTextures textures = pipelines_->createFontTextures(font);
+    const plum::FontTextures textures = pipelines_->createFontTextures(font);
     std::vector<std::uint8_t> red = renderWith(textures, quads, transform);
-    engine::QuadPipelines::destroy(textures);
+    plum::QuadPipelines::destroy(textures);
     return red;
   }
 
   // The same with textures the caller keeps (and destroys).
-  std::vector<std::uint8_t> renderWith(const engine::FontTextures& textures,
-                                       std::span<const engine::GlyphQuad> quads, const glm::mat3& transform) {
-    engine::DrawList list;
+  std::vector<std::uint8_t> renderWith(const plum::FontTextures& textures,
+                                       std::span<const plum::GlyphQuad> quads, const glm::mat3& transform) {
+    plum::DrawList list;
     list.addGlyphs(quads, {1.0F, 1.0F, 1.0F, 1.0F}, 0, 0.0F, 1, transform);
     list.build();
     const std::vector<std::uint8_t> rgba = renderRgba([&](bgfx::ViewId view) {
@@ -171,7 +171,7 @@ class GpuFixture : public ::testing::Test {
     return red;
   }
 
-  std::optional<engine::QuadPipelines> pipelines_;
+  std::optional<plum::QuadPipelines> pipelines_;
 
  private:
   GLFWwindow* window_{nullptr};
@@ -184,11 +184,11 @@ class GpuFixture : public ::testing::Test {
 
 // Expected coverage of a pixel from the CPU reference, using the same em coordinate the
 // GPU interpolates at the pixel center and the pixel size fwidth() would report there.
-float expectedCoverage(const engine::SlugFontData& font,
-                       std::span<const engine::GlyphQuad> quads, glm::vec2 screenCenter,
+float expectedCoverage(const plum::SlugFontData& font,
+                       std::span<const plum::GlyphQuad> quads, glm::vec2 screenCenter,
                        float size, const glm::mat3& transform) {
   const glm::mat3 inverse = glm::inverse(transform);
-  const glm::vec2 pixelCenter = engine::transformPoint(inverse, screenCenter);
+  const glm::vec2 pixelCenter = plum::transformPoint(inverse, screenCenter);
   // d(em)/d(screen) = d(em)/d(layout) * d(layout)/d(screen), with em y pointing up.
   const glm::mat2 layoutPerScreen{inverse};
   const glm::mat2 emPerLayout{glm::vec2{1.0F / size, 0.0F}, glm::vec2{0.0F, -1.0F / size}};
@@ -198,7 +198,7 @@ float expectedCoverage(const engine::SlugFontData& font,
   const glm::vec2 pixelsPerEm = 1.0F / fwidth;
 
   float sum = 0.0F;
-  for (const engine::GlyphQuad& q : quads) {
+  for (const plum::GlyphQuad& q : quads) {
     if (pixelCenter.x < q.screenMin.x || pixelCenter.x >= q.screenMax.x ||
         pixelCenter.y < q.screenMin.y || pixelCenter.y >= q.screenMax.y) {
       continue;
@@ -207,7 +207,7 @@ float expectedCoverage(const engine::SlugFontData& font,
     const glm::vec2 em{q.emMin.x + (t.x * (q.emMax.x - q.emMin.x)),
                        q.emMax.y - (t.y * (q.emMax.y - q.emMin.y))};
     // Coverage of overlapping quads composites like premultiplied white over white.
-    const float c = engine::slug_reference::render(font, *q.glyph, em, pixelsPerEm);
+    const float c = plum::slug_reference::render(font, *q.glyph, em, pixelsPerEm);
     sum = sum + c - (sum * c);
   }
   return sum;
@@ -217,10 +217,10 @@ class TextRenderTest : public GpuFixture, public ::testing::WithParamInterface<c
 
 TEST_P(TextRenderTest, GpuCoverageMatchesCpuReference) {
   constexpr std::string_view kText = "Slug Ag@&8%";
-  engine::SlugFont slugFont{engine::FontFace{kFonts / GetParam()}};
+  plum::SlugFont slugFont{plum::FontFace{kFonts / GetParam()}};
   // Shaping builds the glyphs; the reference renderer and upload read the plain data.
-  const std::vector<engine::GlyphQuad> warmUp = engine::layoutText(slugFont, kText, {0, 0}, 16.0F);
-  const engine::SlugFontData& font = slugFont.data();
+  const std::vector<plum::GlyphQuad> warmUp = plum::layoutText(slugFont, kText, {0, 0}, 16.0F);
+  const plum::SlugFontData& font = slugFont.data();
 
   struct Case {
     float size;
@@ -233,8 +233,8 @@ TEST_P(TextRenderTest, GpuCoverageMatchesCpuReference) {
       {14.0F, glm::mat3{1.0F}, "upright"},
       {40.0F, glm::mat3{1.0F}, "upright"},
       {96.0F, glm::mat3{1.0F}, "upright"},
-      {40.0F, engine::affine2D({40.0F, 50.0F}, 0.21F), "rotated"},
-      {80.0F, engine::affine2D({8.0F, 80.0F}, -0.1F, {0.6F, 0.8F}), "scaled"},
+      {40.0F, plum::affine2D({40.0F, 50.0F}, 0.21F), "rotated"},
+      {80.0F, plum::affine2D({8.0F, 80.0F}, -0.1F, {0.6F, 0.8F}), "scaled"},
   };
   for (const Case& c : cases) {
     const float size = c.size;
@@ -242,8 +242,8 @@ TEST_P(TextRenderTest, GpuCoverageMatchesCpuReference) {
     SCOPED_TRACE(size);
     const bool upright = c.transform == glm::mat3{1.0F};
     const glm::vec2 origin = upright ? glm::vec2{8.0F, std::round(size * 1.1F)} : glm::vec2{0.0F};
-    const std::vector<engine::GlyphQuad> quads =
-        engine::layoutText(slugFont, kText, origin, size, engine::minScale(c.transform));
+    const std::vector<plum::GlyphQuad> quads =
+        plum::layoutText(slugFont, kText, origin, size, plum::minScale(c.transform));
     const std::vector<std::uint8_t> gpu = render(font, quads, c.transform);
 
     int inked = 0;
@@ -284,12 +284,12 @@ TEST_F(GpuFixture, ImagesRenderTheirPremultipliedPixels) {
       p[3] = static_cast<std::uint8_t>(255 - (x * 8));
     }
   }
-  const engine::ImageData image = engine::makeImage(kSize, kSize, straight);
-  const bgfx::TextureHandle texture = engine::QuadPipelines::createImageTexture(image);
+  const plum::ImageData image = plum::makeImage(kSize, kSize, straight);
+  const bgfx::TextureHandle texture = plum::QuadPipelines::createImageTexture(image);
 
   constexpr glm::vec2 kTopLeft{40.0F, 30.0F};
   constexpr glm::vec2 kTintedTopLeft{120.0F, 30.0F};
-  engine::DrawList list;
+  plum::DrawList list;
   list.addImage({.center = kTopLeft + glm::vec2{kSize / 2.0F}, .size = glm::vec2{kSize}}, 1);
   list.addImage({.center = kTintedTopLeft + glm::vec2{kSize / 2.0F}, .size = glm::vec2{kSize},
                  .tint = {1.0F, 1.0F, 1.0F, 0.5F}},
@@ -325,22 +325,22 @@ TEST_F(GpuFixture, ImagesRenderTheirPremultipliedPixels) {
 
 // Coverage the box shader should produce at a window pixel center, from the CPU distance
 // function (fill coverage, or the border's when `borderOnly`).
-float expectedBoxCoverage(const engine::Box& box, glm::vec2 pixelCenter) {
-  const glm::mat3 placement = box.transform * engine::affine2D(box.center, box.rotation);
-  const glm::vec2 p = engine::transformPoint(glm::inverse(placement), pixelCenter);
+float expectedBoxCoverage(const plum::Box& box, glm::vec2 pixelCenter) {
+  const glm::mat3 placement = box.transform * plum::affine2D(box.center, box.rotation);
+  const glm::vec2 p = plum::transformPoint(glm::inverse(placement), pixelCenter);
   const float unitsPerPixel = 1.0F / std::sqrt(std::abs(glm::determinant(glm::mat2{placement})));
   const glm::vec2 half = glm::abs(box.size) * 0.5F;
-  const glm::vec4 radii = engine::fitCornerRadii(box.size, box.cornerRadii);
+  const glm::vec4 radii = plum::fitCornerRadii(box.size, box.cornerRadii);
   const auto coverage = [&](float distance) { return std::clamp(0.5F - (distance / unitsPerPixel), 0.0F, 1.0F); };
   if (box.blur > 0.0F) {
     return box.color.a *
-           engine::blurredCoverage(engine::roundedBoxDistance(p, half, radii), std::max(box.blur, unitsPerPixel));
+           plum::blurredCoverage(plum::roundedBoxDistance(p, half, radii), std::max(box.blur, unitsPerPixel));
   }
-  const float outer = coverage(engine::roundedBoxDistance(p, half, radii));
+  const float outer = coverage(plum::roundedBoxDistance(p, half, radii));
   if (box.borderWidth <= 0.0F) {
     return outer * box.color.a;
   }
-  const float inner = coverage(engine::roundedBoxDistance(p, half - box.borderWidth,
+  const float inner = coverage(plum::roundedBoxDistance(p, half - box.borderWidth,
                                                           glm::max(radii - box.borderWidth, glm::vec4{0.0F})));
   return outer * glm::mix(box.borderColor.a, box.color.a, inner);
 }
@@ -349,18 +349,18 @@ float expectedBoxCoverage(const engine::Box& box, glm::vec2 pixelCenter) {
 // fractional position. Pixel-aligned square boxes keep hard edges.
 TEST_F(GpuFixture, RoundedBoxesMatchTheCpuDistance) {
   const glm::vec4 white{1.0F};
-  const std::vector<engine::Box> boxes{
+  const std::vector<plum::Box> boxes{
       {.center = {30, 35}, .size = {40, 30}, .color = white},
       {.center = {110, 40}, .size = {60, 40}, .color = white, .cornerRadii = glm::vec4{12}},
       {.center = {0, 0}, .size = {50, 30}, .rotation = 0.5F, .color = white,
-       .transform = engine::affine2D({200, 60}, 0.0F, {1.5F, 1.2F}), .cornerRadii = {8, 0, 14, 4}},
+       .transform = plum::affine2D({200, 60}, 0.0F, {1.5F, 1.2F}), .cornerRadii = {8, 0, 14, 4}},
       {.center = {300, 50}, .size = {70, 50}, .color = glm::vec4{0.0F}, .cornerRadii = glm::vec4{10},
        .borderWidth = 3.0F, .borderColor = white},
       {.center = {380.3F, 40.6F}, .size = {20.5F, 10.25F}, .color = white, .cornerRadii = glm::vec4{3}},
       {.center = {460, 60}, .size = {60, 60}, .color = white, .cornerRadii = glm::vec4{30}},  // a circle
   };
-  engine::DrawList list;
-  for (const engine::Box& box : boxes) {
+  plum::DrawList list;
+  for (const plum::Box& box : boxes) {
     list.addBox(box);
   }
   list.build();
@@ -373,7 +373,7 @@ TEST_F(GpuFixture, RoundedBoxesMatchTheCpuDistance) {
     for (std::uint32_t x = 0; x < kWidth; ++x) {
       const glm::vec2 center{static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F};
       float expected = 0.0F;
-      for (const engine::Box& box : boxes) {
+      for (const plum::Box& box : boxes) {
         expected = std::max(expected, expectedBoxCoverage(box, center));  // they do not overlap
       }
       maxError = std::max(maxError, std::abs(red(x, y) - static_cast<int>(std::lround(expected * 255.0F))));
@@ -414,23 +414,23 @@ TEST_F(GpuFixture, RoundedBoxesMatchTheCpuDistance) {
 // levels. All boxes have different clips and still draw in one batch.
 TEST_F(GpuFixture, ClipsMatchTheCpuShape) {
   const glm::vec4 white{1.0F};
-  engine::DrawList list;
+  plum::DrawList list;
   const auto shapeAt = [](glm::vec2 center, float angle, glm::vec2 half, float radius) {
-    const glm::mat3 world = engine::affine2D(center, angle, glm::vec2{1.0F});
-    return std::pair{engine::ClipShape{.toLocal = glm::inverse(world), .halfSize = half, .radii = glm::vec4{radius}},
-                     engine::transformedBounds(world, -half, half)};
+    const glm::mat3 world = plum::affine2D(center, angle, glm::vec2{1.0F});
+    return std::pair{plum::ClipShape{.toLocal = glm::inverse(world), .halfSize = half, .radii = glm::vec4{radius}},
+                     plum::transformedBounds(world, -half, half)};
   };
   const auto [shape, shapeBounds] = shapeAt({200.0F, 70.0F}, 0.5F, {40.0F, 25.0F}, 10.0F);
-  const engine::ClipId single = list.addClip({.rect = shapeBounds, .shape = shape});
+  const plum::ClipId single = list.addClip({.rect = shapeBounds, .shape = shape});
   // The chain: a turned card, a rounded list inside it (reaching past it), a plain rect.
   const auto [card, cardBounds] = shapeAt({420.0F, 80.0F}, -0.35F, {60.0F, 45.0F}, 6.0F);
   const auto [listShape, listBounds] = shapeAt({450.0F, 70.0F}, 0.0F, {45.0F, 40.0F}, 16.0F);
-  const engine::ClipRect rows{{380.0F, 40.0F}, {520.0F, 95.0F}};
-  const engine::ClipId level1 = list.addClip({.rect = cardBounds, .shape = card});
-  const engine::ClipId level2 = list.addClip({.rect = listBounds, .shape = listShape, .parent = level1});
-  const engine::ClipId level3 = list.addClip({.rect = rows, .parent = level2});
-  const engine::ClipRect aligned{{20.0F, 30.0F}, {70.0F, 60.0F}};
-  const engine::ClipRect fractional{{280.25F, 35.0F}, {330.5F, 70.0F}};
+  const plum::ClipRect rows{{380.0F, 40.0F}, {520.0F, 95.0F}};
+  const plum::ClipId level1 = list.addClip({.rect = cardBounds, .shape = card});
+  const plum::ClipId level2 = list.addClip({.rect = listBounds, .shape = listShape, .parent = level1});
+  const plum::ClipId level3 = list.addClip({.rect = rows, .parent = level2});
+  const plum::ClipRect aligned{{20.0F, 30.0F}, {70.0F, 60.0F}};
+  const plum::ClipRect fractional{{280.25F, 35.0F}, {330.5F, 70.0F}};
   list.addBox({.center = {60, 50}, .size = {100, 60}, .color = white, .clip = aligned});
   list.addBox({.center = {200, 70}, .size = {130, 130}, .color = white, .clipId = single});
   list.addBox({.center = {300, 50}, .size = {80, 60}, .color = white, .clip = fractional});
@@ -440,19 +440,19 @@ TEST_F(GpuFixture, ClipsMatchTheCpuShape) {
   pipelines_->updateClips(list.clipTexels());
   const std::vector<std::uint8_t> rgba =
       renderRgba([&](bgfx::ViewId view) { EXPECT_TRUE(pipelines_->submitBoxes(view, list.boxVertices())); });
-  pipelines_->updateClips(std::vector<glm::vec4>(engine::kClipTexels, glm::vec4{0.0F}));  // back to no clips
+  pipelines_->updateClips(std::vector<glm::vec4>(plum::kClipTexels, glm::vec4{0.0F}));  // back to no clips
   const auto red = [&](std::uint32_t x, std::uint32_t y) { return int{rgba[(std::size_t{y} * kWidth + x) * 4]}; };
   const auto center = [](std::uint32_t x, std::uint32_t y) {
     return glm::vec2{static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F};
   };
   // Coverage of one level: rect edges and shape distance, one unit per pixel (unscaled).
-  const auto rectCoverage = [](const engine::ClipRect& r, glm::vec2 p) {
+  const auto rectCoverage = [](const plum::ClipRect& r, glm::vec2 p) {
     const glm::vec2 outside = glm::max(r.min - p, p - r.max);
     return std::clamp(0.5F - std::max(outside.x, outside.y), 0.0F, 1.0F);
   };
-  const auto shapeCoverage = [](const engine::ClipShape& c, glm::vec2 p) {
+  const auto shapeCoverage = [](const plum::ClipShape& c, glm::vec2 p) {
     const glm::vec3 local = c.toLocal * glm::vec3{p, 1.0F};
-    return std::clamp(0.5F - engine::roundedBoxDistance({local.x, local.y}, c.halfSize, c.radii), 0.0F, 1.0F);
+    return std::clamp(0.5F - plum::roundedBoxDistance({local.x, local.y}, c.halfSize, c.radii), 0.0F, 1.0F);
   };
 
   // The aligned rect: exactly its pixels.
@@ -502,17 +502,17 @@ TEST_F(GpuFixture, ClipsMatchTheCpuShape) {
 TEST_F(GpuFixture, BlurredBoxesMatchTheCpuFormula) {
   for (float x = -3.0F; x <= 3.0F; x += 0.05F) {
     const float exact = 0.5F - (0.5F * std::erf(x / 1.41421356F));  // blur 2: sigma 1
-    ASSERT_NEAR(engine::blurredCoverage(x, 2.0F), exact, 2e-4F) << x;
+    ASSERT_NEAR(plum::blurredCoverage(x, 2.0F), exact, 2e-4F) << x;
   }
   const glm::vec4 white{1.0F};
-  const std::vector<engine::Box> boxes{
+  const std::vector<plum::Box> boxes{
       {.center = {80, 80}, .size = {80, 60}, .color = white, .blur = 16.0F},
       {.center = {230, 80}, .size = {90, 60}, .color = white, .cornerRadii = glm::vec4{14}, .blur = 8.0F},
       {.center = {0, 0}, .size = {70, 50}, .rotation = 0.4F, .color = white,
-       .transform = engine::affine2D({380, 80}, 0.0F, {1.3F, 1.3F}), .cornerRadii = glm::vec4{6}, .blur = 6.0F},
+       .transform = plum::affine2D({380, 80}, 0.0F, {1.3F, 1.3F}), .cornerRadii = glm::vec4{6}, .blur = 6.0F},
   };
-  engine::DrawList list;
-  for (const engine::Box& box : boxes) {
+  plum::DrawList list;
+  for (const plum::Box& box : boxes) {
     list.addBox(box);
   }
   list.build();
@@ -524,7 +524,7 @@ TEST_F(GpuFixture, BlurredBoxesMatchTheCpuFormula) {
     for (std::uint32_t x = 0; x < kWidth; ++x) {
       const glm::vec2 center{static_cast<float>(x) + 0.5F, static_cast<float>(y) + 0.5F};
       float expected = 0.0F;
-      for (const engine::Box& box : boxes) {
+      for (const plum::Box& box : boxes) {
         const float c = expectedBoxCoverage(box, center);
         expected = expected + c - (expected * c);  // their fades overlap: composite like the GPU
       }
@@ -556,7 +556,7 @@ TEST_F(GpuFixture, AtlasImagesBatchAndDoNotBleed) {
     for (std::size_t i = 3; i < opaque.size(); i += 4) {
       opaque[i] = 255;
     }
-    return engine::makeImage(size, size, opaque);
+    return plum::makeImage(size, size, opaque);
   };
   std::vector<std::uint8_t> gradient(16 * 16 * 4);
   for (std::size_t i = 0; i < 16 * 16; ++i) {
@@ -566,15 +566,15 @@ TEST_F(GpuFixture, AtlasImagesBatchAndDoNotBleed) {
     gradient[(i * 4) + 3] = 255;
   }
 
-  engine::ImageAtlas atlas;
-  const engine::ImageData detailed = engine::makeImage(16, 16, gradient);
+  plum::ImageAtlas atlas;
+  const plum::ImageData detailed = plum::makeImage(16, 16, gradient);
   const auto a = atlas.insert(detailed);
   const auto white = atlas.insert(solid(13, 255));
   const auto black = atlas.insert(solid(13, 0));
   ASSERT_TRUE(a && white && black);
   ASSERT_EQ(atlas.pageCount(), 1U);
 
-  engine::DrawList list;
+  plum::DrawList list;
   list.addImage({.center = {48.0F, 48.0F}, .size = {16.0F, 16.0F}, .uv = a->uv}, 1);
   list.addImage({.center = {200.0F, 80.0F}, .size = {104.0F, 104.0F}, .uv = white->uv}, 1);
   list.build();
@@ -616,9 +616,9 @@ TEST_F(GpuFixture, AtlasReusesRemovedSlots) {
       pixels[i + 2] = color.b;
       pixels[i + 3] = color.a;
     }
-    return engine::makeImage(24, 24, pixels);
+    return plum::makeImage(24, 24, pixels);
   };
-  engine::ImageAtlas atlas;
+  plum::ImageAtlas atlas;
   const auto red = atlas.insert(solid({255, 0, 0, 255}));
   ASSERT_TRUE(red && atlas.remove(*red));
   ASSERT_FALSE(atlas.remove(*red));
@@ -628,7 +628,7 @@ TEST_F(GpuFixture, AtlasReusesRemovedSlots) {
   EXPECT_DOUBLE_EQ(atlas.occupancy(0), static_cast<double>(blue->slot.width * blue->slot.height) /
                                            (2048.0 * 2048.0));
 
-  engine::DrawList list;
+  plum::DrawList list;
   list.addImage({.center = {60.0F, 60.0F}, .size = {24.0F, 24.0F}, .uv = blue->uv}, 1);
   list.build();
   const std::vector<std::uint8_t> rgba = renderRgba([&](bgfx::ViewId view) {
@@ -650,21 +650,21 @@ TEST_F(GpuFixture, AtlasReusesRemovedSlots) {
 // and only when that runs out are bigger textures made. Either way the GPU must draw old
 // and new glyphs exactly like the CPU reference.
 TEST_P(TextRenderTest, GrowingFontsUpdateTheirTexturesInPlace) {
-  engine::SlugFont slugFont{engine::FontFace{kFonts / GetParam()}, U"A"};
-  engine::FontTextures textures = pipelines_->createFontTextures(slugFont.data());
+  plum::SlugFont slugFont{plum::FontFace{kFonts / GetParam()}, U"A"};
+  plum::FontTextures textures = pipelines_->createFontTextures(slugFont.data());
   const std::uint32_t initialCapacity = textures.curveCapacity;
   constexpr float kSize = 36.0F;
 
   // Lays out `text` (building its glyphs), brings the textures up to date, draws and
   // compares. Returns whether the textures had to be recreated.
   const auto drawAndCompare = [&](std::string_view text, std::uint32_t& uploaded) {
-    const std::vector<engine::GlyphQuad> quads = engine::layoutText(slugFont, text, {8.0F, 60.0F}, kSize);
+    const std::vector<plum::GlyphQuad> quads = plum::layoutText(slugFont, text, {8.0F, 60.0F}, kSize);
     uploaded = 0;
-    const std::optional<engine::FontTextures> old =
+    const std::optional<plum::FontTextures> old =
         pipelines_->updateFontTextures(textures, slugFont.data(), &uploaded);
     const std::vector<std::uint8_t> gpu = renderWith(textures, quads, glm::mat3{1.0F});
     if (old) {
-      engine::QuadPipelines::destroy(*old);  // the frame that might use them is done
+      plum::QuadPipelines::destroy(*old);  // the frame that might use them is done
     }
     int inked = 0;
     int largeErrors = 0;
@@ -686,7 +686,7 @@ TEST_P(TextRenderTest, GrowingFontsUpdateTheirTexturesInPlace) {
   std::uint32_t uploaded = 0;
   // A new glyph that fits the partly filled last row: only that row is sent.
   EXPECT_FALSE(drawAndCompare("AB", uploaded));
-  const std::uint32_t oneRowBoth = engine::SlugFontData::kTextureWidth * ((4 + 2) * 2);
+  const std::uint32_t oneRowBoth = plum::SlugFontData::kTextureWidth * ((4 + 2) * 2);
   EXPECT_EQ(uploaded, oneRowBoth);
   // More glyphs, still within the capacity: updated in place.
   EXPECT_FALSE(drawAndCompare("Slug Ag@&8% AB", uploaded));
@@ -700,7 +700,7 @@ TEST_P(TextRenderTest, GrowingFontsUpdateTheirTexturesInPlace) {
   ASSERT_GT(slugFont.data().curveRows, initialCapacity);
   EXPECT_TRUE(drawAndCompare("Slug \xCE\xA9\xD0\x96 Ag AB", uploaded));  // with Omega and Zhe
   EXPECT_GE(textures.curveCapacity, slugFont.data().curveRows);
-  engine::QuadPipelines::destroy(textures);
+  plum::QuadPipelines::destroy(textures);
 }
 
 INSTANTIATE_TEST_SUITE_P(Inter, TextRenderTest,

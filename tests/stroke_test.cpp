@@ -5,13 +5,13 @@
 #include <vector>
 
 #include "curve_reference.hpp"
-#include "engine/render/affine2d.hpp"
-#include "engine/render/draw_list.hpp"
+#include "plum/render/affine2d.hpp"
+#include "plum/render/draw_list.hpp"
 
 namespace {
 
-using namespace engine;
-namespace ref = engine::curve_reference;
+using namespace plum;
+namespace ref = plum::curve_reference;
 
 constexpr int kSize = 120;
 constexpr float kHalf = 128.0F / 255.0F;  // alpha 0.5 as the vertices carry it

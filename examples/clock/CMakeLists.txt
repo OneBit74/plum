@@ -1,5 +1,5 @@
 add_executable(clock main.cpp)
-target_link_libraries(clock PRIVATE engine_app engine_assets engine_ecs engine_platform engine_render)
+target_link_libraries(clock PRIVATE plum_app plum_assets plum_ecs plum_platform plum_render)
 # The font is read from the source tree (the browser: preloaded at /assets).
 if(EMSCRIPTEN)
   target_compile_definitions(clock PRIVATE CLOCK_ASSETS_DIR="/assets")
@@ -10,4 +10,4 @@ if(EMSCRIPTEN)
 else()
   target_compile_definitions(clock PRIVATE CLOCK_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
 endif()
-engine_target_defaults(clock)
+plum_target_defaults(clock)

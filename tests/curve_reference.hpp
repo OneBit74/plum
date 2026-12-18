@@ -11,10 +11,10 @@
 
 #include <glm/glm.hpp>
 
-#include "engine/render/draw_list.hpp"
-#include "engine/render/path.hpp"
+#include "plum/render/draw_list.hpp"
+#include "plum/render/path.hpp"
 
-namespace engine::curve_reference {
+namespace plum::curve_reference {
 
 inline glm::vec4 unpack(std::uint32_t abgr) {
   return glm::vec4{static_cast<float>(abgr & 0xffU), static_cast<float>((abgr >> 8U) & 0xffU),
@@ -173,4 +173,4 @@ inline Image render(const DrawList& list, int width, int height, float contentSc
   return image;
 }
 
-}  // namespace engine::curve_reference
+}  // namespace plum::curve_reference

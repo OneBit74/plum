@@ -15,18 +15,18 @@
 #include <flecs.h>
 #include <fruit/fruit.h>
 
-#include "engine/app/application.hpp"
-#include "engine/assets/font_cache.hpp"
-#include "engine/assets/image_cache.hpp"  // AssetConfig
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/layout.hpp"
-#include "engine/ecs/scene.hpp"
-#include "engine/ecs/theme.hpp"
-#include "engine/ecs/ui.hpp"
-#include "engine/platform/window_component.hpp"
-#include "engine/render/renderer_component.hpp"
+#include "plum/app/application.hpp"
+#include "plum/assets/font_cache.hpp"
+#include "plum/assets/image_cache.hpp"  // AssetConfig
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/theme.hpp"
+#include "plum/ecs/ui.hpp"
+#include "plum/platform/window_component.hpp"
+#include "plum/render/renderer_component.hpp"
 
-using namespace engine;
+using namespace plum;
 
 namespace {
 

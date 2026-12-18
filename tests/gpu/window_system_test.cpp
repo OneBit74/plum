@@ -7,11 +7,11 @@
 
 #include <fruit/fruit.h>
 
-#include "engine/platform/window_component.hpp"
+#include "plum/platform/window_component.hpp"
 
 namespace {
 
-using namespace engine;
+using namespace plum;
 
 fruit::Component<IWindow, IWindowSystem> getComponent() {
   return fruit::createComponent()

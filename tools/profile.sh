@@ -5,7 +5,7 @@
 #
 #   sandbox     the sandbox (default)
 #   bench       ui_bench (arguments: [rows] [frames] [static], e.g. -- 200 2000)
-#   --memory    also report every new/delete to Tracy (ENGINE_PROFILE_MEMORY; timings
+#   --memory    also report every new/delete to Tracy (PLUM_PROFILE_MEMORY; timings
 #               are distorted in such a build); built in its own directory
 #   --no-build  use the existing build
 #
@@ -43,10 +43,10 @@ if [[ "$build" == 1 ]]; then
   # Tests are not needed for profiling; the release preset otherwise.
   nix develop --command bash -c "
     set -euo pipefail
-    cmake --preset release -B '$dir' -DENGINE_ENABLE_PROFILING=ON -DENGINE_PROFILE_MEMORY=$memory_flag \
-      -DENGINE_BUILD_TESTS=OFF >/dev/null
-    # EngineDependencies.cmake turns profiling off (with a warning) when Tracy is missing.
-    if ! grep -q 'ENGINE_ENABLE_PROFILING:BOOL=ON' '$dir/CMakeCache.txt'; then
+    cmake --preset release -B '$dir' -DPLUM_ENABLE_PROFILING=ON -DPLUM_PROFILE_MEMORY=$memory_flag \
+      -DPLUM_BUILD_TESTS=OFF >/dev/null
+    # PlumDependencies.cmake turns profiling off (with a warning) when Tracy is missing.
+    if ! grep -q 'PLUM_ENABLE_PROFILING:BOOL=ON' '$dir/CMakeCache.txt'; then
       echo 'Tracy was not found: profiling is off in this build' >&2
       exit 1
     fi

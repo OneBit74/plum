@@ -2,12 +2,12 @@
 
 #include <memory>
 
-#include "engine/text/text_editor.hpp"
-#include "engine/text/text_layout.hpp"
+#include "plum/text/text_editor.hpp"
+#include "plum/text/text_layout.hpp"
 
 namespace {
 
-using engine::TextEditor;
+using plum::TextEditor;
 
 TEST(TextEditorTest, InsertsAtTheCaretAndReplacesTheSelection) {
   TextEditor e{"helo"};
@@ -108,11 +108,11 @@ TEST(TextEditorTest, MultilineKeepsLineBreaks) {
 class CaretPositionTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    font = std::make_unique<engine::SlugFont>(
-        engine::FontFace{std::filesystem::path{ENGINE_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
+    font = std::make_unique<plum::SlugFont>(
+        plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
         std::u32string_view{U"Wil"});
   }
-  std::unique_ptr<engine::SlugFont> font;
+  std::unique_ptr<plum::SlugFont> font;
 };
 
 TEST_F(CaretPositionTest, CaretXFollowsShapingAndOffsetAtXRoundsToTheNearestEdge) {
@@ -120,15 +120,15 @@ TEST_F(CaretPositionTest, CaretXFollowsShapingAndOffsetAtXRoundsToTheNearestEdge
   const auto run = font->shape("Wil");
   const float w = run->glyphs[0].advance * kSize;  // W as placed (kerning included)
   const float i = run->glyphs[1].advance * kSize;
-  EXPECT_FLOAT_EQ(engine::caretX(*font, "Wil", kSize, 0), 0.0F);
-  EXPECT_FLOAT_EQ(engine::caretX(*font, "Wil", kSize, 2), w + i);
-  EXPECT_FLOAT_EQ(engine::caretX(*font, "Wil", kSize, 3),
-                  engine::measureText(*font, "Wil", kSize).width);
+  EXPECT_FLOAT_EQ(plum::caretX(*font, "Wil", kSize, 0), 0.0F);
+  EXPECT_FLOAT_EQ(plum::caretX(*font, "Wil", kSize, 2), w + i);
+  EXPECT_FLOAT_EQ(plum::caretX(*font, "Wil", kSize, 3),
+                  plum::measureText(*font, "Wil", kSize).width);
 
-  EXPECT_EQ(engine::offsetAtX(*font, "Wil", kSize, -5.0F), 0U);
-  EXPECT_EQ(engine::offsetAtX(*font, "Wil", kSize, w * 0.4F), 0U);
-  EXPECT_EQ(engine::offsetAtX(*font, "Wil", kSize, w * 0.6F), 1U);
-  EXPECT_EQ(engine::offsetAtX(*font, "Wil", kSize, 1000.0F), 3U);
+  EXPECT_EQ(plum::offsetAtX(*font, "Wil", kSize, -5.0F), 0U);
+  EXPECT_EQ(plum::offsetAtX(*font, "Wil", kSize, w * 0.4F), 0U);
+  EXPECT_EQ(plum::offsetAtX(*font, "Wil", kSize, w * 0.6F), 1U);
+  EXPECT_EQ(plum::offsetAtX(*font, "Wil", kSize, 1000.0F), 3U);
 }
 
 }  // namespace
@@ -138,19 +138,19 @@ namespace {
 class WrapLinesTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    font = std::make_unique<engine::SlugFont>(
-        engine::FontFace{std::filesystem::path{ENGINE_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
+    font = std::make_unique<plum::SlugFont>(
+        plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/Inter-Regular.ttf"},
         std::u32string_view{U"abcdefghijklmnopqrstuvwxyz "});
   }
-  float width(std::string_view text) { return engine::caretX(*font, text, 20.0F, text.size()); }
+  float width(std::string_view text) { return plum::caretX(*font, text, 20.0F, text.size()); }
   std::vector<std::string> split(std::string_view text, float maxWidth) {
     std::vector<std::string> out;
-    for (const auto& line : engine::wrapLines(*font, text, 20.0F, maxWidth)) {
+    for (const auto& line : plum::wrapLines(*font, text, 20.0F, maxWidth)) {
       out.emplace_back(text.substr(line.start, line.end - line.start));
     }
     return out;
   }
-  std::unique_ptr<engine::SlugFont> font;
+  std::unique_ptr<plum::SlugFont> font;
 };
 
 TEST_F(WrapLinesTest, BreaksAtNewlinesAndKeepsEmptyLines) {
@@ -163,7 +163,7 @@ TEST_F(WrapLinesTest, WrapsAfterTheSpacesBeforeAWordThatWouldNotFit) {
   // Room for "the quick " but not "the quick brown".
   const float maxWidth = width("the quick bro");
   EXPECT_EQ(split(text, maxWidth), (std::vector<std::string>{"the quick ", "brown fox"}));
-  const auto lines = engine::wrapLines(*font, text, 20.0F, maxWidth);
+  const auto lines = plum::wrapLines(*font, text, 20.0F, maxWidth);
   EXPECT_FLOAT_EQ(lines[0].width, width("the quick "));
   EXPECT_EQ(lines[1].start, lines[0].end);  // soft wrap: no byte skipped
 }
@@ -181,17 +181,17 @@ TEST_F(WrapLinesTest, SplitsWordsLongerThanTheLine) {
 
 TEST_F(WrapLinesTest, LineOfPutsSoftWrapBoundariesOnTheNextLine) {
   const std::string text = "the quick brown fox";
-  const auto lines = engine::wrapLines(*font, text, 20.0F, width("the quick bro"));
-  EXPECT_EQ(engine::lineOf(lines, 0), 0U);
-  EXPECT_EQ(engine::lineOf(lines, 4), 0U);
-  EXPECT_EQ(engine::lineOf(lines, lines[1].start), 1U);
-  EXPECT_EQ(engine::lineOf(lines, text.size()), 1U);
+  const auto lines = plum::wrapLines(*font, text, 20.0F, width("the quick bro"));
+  EXPECT_EQ(plum::lineOf(lines, 0), 0U);
+  EXPECT_EQ(plum::lineOf(lines, 4), 0U);
+  EXPECT_EQ(plum::lineOf(lines, lines[1].start), 1U);
+  EXPECT_EQ(plum::lineOf(lines, text.size()), 1U);
 }
 
 // --- Undo / redo and length limit ---
 
 TEST(TextEditorHistoryTest, TypingAWordIsOneStepAndASpaceEndsIt) {
-  engine::TextEditor e;
+  plum::TextEditor e;
   for (const char32_t c : std::u32string_view{U"hello world"}) {
     e.insert(c);
   }
@@ -209,7 +209,7 @@ TEST(TextEditorHistoryTest, TypingAWordIsOneStepAndASpaceEndsIt) {
 }
 
 TEST(TextEditorHistoryTest, DeletesPastesAndMovesMakeTheirOwnSteps) {
-  engine::TextEditor e{"abcdef"};
+  plum::TextEditor e{"abcdef"};
   e.backspace();
   e.backspace();  // one step
   EXPECT_EQ(e.text(), "abcd");
@@ -228,7 +228,7 @@ TEST(TextEditorHistoryTest, DeletesPastesAndMovesMakeTheirOwnSteps) {
 }
 
 TEST(TextEditorHistoryTest, ANewEditDropsTheRedoStepsAndSetTextClearsHistory) {
-  engine::TextEditor e;
+  plum::TextEditor e;
   e.insert(std::string_view{"one"});
   e.undo();
   e.insert(std::string_view{"two"});
@@ -238,7 +238,7 @@ TEST(TextEditorHistoryTest, ANewEditDropsTheRedoStepsAndSetTextClearsHistory) {
 }
 
 TEST(TextEditorHistoryTest, MaxLengthTruncatesInsertsByCodePoints) {
-  engine::TextEditor e;
+  plum::TextEditor e;
   e.setMaxLength(4);
   e.insert(std::string_view{"a\xC3\xA9" "bcd"});  // a, e-acute, b, c, d: 5 code points
   EXPECT_EQ(e.text(), "a\xC3\xA9" "bc");
@@ -250,19 +250,19 @@ TEST(TextEditorHistoryTest, MaxLengthTruncatesInsertsByCodePoints) {
 }
 
 TEST(TextEditorFilterTest, OnlyAcceptedCharactersAreInserted) {
-  engine::TextEditor e;
-  e.setFilter(engine::textFilters::digits);
+  plum::TextEditor e;
+  e.setFilter(plum::textFilters::digits);
   e.insert(std::string_view{"a1b2 3"});
   EXPECT_EQ(e.text(), "123");
   EXPECT_FALSE(e.insert(U'x'));
-  e.setFilter(engine::textFilters::hexDigits);
+  e.setFilter(plum::textFilters::hexDigits);
   e.insert(std::string_view{"#fF-g"});
   EXPECT_EQ(e.text(), "123#fF");
   e.setFilter({});
   e.insert(U'!');
   EXPECT_EQ(e.text(), "123#fF!");
-  EXPECT_TRUE(engine::textFilters::decimal(U','));
-  EXPECT_FALSE(engine::textFilters::decimal(U'e'));
+  EXPECT_TRUE(plum::textFilters::decimal(U','));
+  EXPECT_FALSE(plum::textFilters::decimal(U'e'));
 }
 
 }  // namespace

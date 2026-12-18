@@ -6,7 +6,7 @@
 #include <fruit/fruit.h>
 #include <gtest/gtest.h>
 
-#include "engine/app/application.hpp"
+#include "plum/app/application.hpp"
 #include "mocks.hpp"
 
 namespace {
@@ -16,20 +16,20 @@ using ::testing::InSequence;
 using ::testing::NiceMock;
 using ::testing::Return;
 using ::testing::StrictMock;
-using engine::testing_support::MockRenderer;
-using engine::testing_support::MockWindow;
+using plum::testing_support::MockRenderer;
+using plum::testing_support::MockWindow;
 
 // Test composition root: same Application, mocks instead of GLFW and bgfx.
 // Fruit hashes and compares component arguments, so they are pointers, not references.
-fruit::Component<engine::Application> getTestComponent(engine::IWindow* window,
-                                                       engine::IRenderer* renderer) {
+fruit::Component<plum::Application> getTestComponent(plum::IWindow* window,
+                                                       plum::IRenderer* renderer) {
   return fruit::createComponent().bindInstance(*window).bindInstance(*renderer);
 }
 
 TEST(ApplicationTest, RendersOneFramePerIterationUntilWindowCloses) {
   NiceMock<MockWindow> window;
   StrictMock<MockRenderer> renderer;
-  const engine::FramebufferSize size{800, 600};
+  const plum::FramebufferSize size{800, 600};
 
   EXPECT_CALL(window, shouldClose())
       .WillOnce(Return(false))
@@ -41,10 +41,10 @@ TEST(ApplicationTest, RendersOneFramePerIterationUntilWindowCloses) {
   EXPECT_CALL(renderer, beginFrame(size, 2.0F)).Times(2);
   EXPECT_CALL(renderer, endFrame()).Times(2);
 
-  engine::IWindow* windowPtr = &window;
-  engine::IRenderer* rendererPtr = &renderer;
-  fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
-  injector.get<engine::Application*>()->run();
+  plum::IWindow* windowPtr = &window;
+  plum::IRenderer* rendererPtr = &renderer;
+  fruit::Injector<plum::Application> injector(getTestComponent, windowPtr, rendererPtr);
+  injector.get<plum::Application*>()->run();
 }
 
 TEST(ApplicationTest, DoesNotRenderWhenWindowIsAlreadyClosed) {
@@ -53,10 +53,10 @@ TEST(ApplicationTest, DoesNotRenderWhenWindowIsAlreadyClosed) {
 
   EXPECT_CALL(window, shouldClose()).WillOnce(Return(true));
 
-  engine::IWindow* windowPtr = &window;
-  engine::IRenderer* rendererPtr = &renderer;
-  fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
-  injector.get<engine::Application*>()->run();
+  plum::IWindow* windowPtr = &window;
+  plum::IRenderer* rendererPtr = &renderer;
+  fruit::Injector<plum::Application> injector(getTestComponent, windowPtr, rendererPtr);
+  injector.get<plum::Application*>()->run();
 }
 
 TEST(ApplicationTest, CallsFrameCallbackBetweenBeginAndEndFrame) {
@@ -71,19 +71,19 @@ TEST(ApplicationTest, CallsFrameCallbackBetweenBeginAndEndFrame) {
     EXPECT_CALL(renderer, endFrame());
   }
 
-  engine::IWindow* windowPtr = &window;
-  engine::IRenderer* rendererPtr = &renderer;
-  fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
-  injector.get<engine::Application*>()->run(
-      [](engine::IRenderer& target) { target.drawBox(engine::Box{}); });
+  plum::IWindow* windowPtr = &window;
+  plum::IRenderer* rendererPtr = &renderer;
+  fruit::Injector<plum::Application> injector(getTestComponent, windowPtr, rendererPtr);
+  injector.get<plum::Application*>()->run(
+      [](plum::IRenderer& target) { target.drawBox(plum::Box{}); });
 }
 
 // A window system that runs an event loop of the OS's own while the loop polls, as macOS
 // does while a title-bar button is held.
-class TrackingWindowSystem final : public engine::IWindowSystem {
+class TrackingWindowSystem final : public plum::IWindowSystem {
  public:
   [[nodiscard]] bool supportsWindows() const override { return true; }
-  [[nodiscard]] std::unique_ptr<engine::IWindow> createWindow(const engine::WindowConfig&) override { return {}; }
+  [[nodiscard]] std::unique_ptr<plum::IWindow> createWindow(const plum::WindowConfig&) override { return {}; }
   void pollEvents() override {
     ++polls;
     const int ticks = std::exchange(tracked, 0);
@@ -110,16 +110,16 @@ TEST(ApplicationTest, KeepsDrawingWhileTheOsRunsAnEventLoopOfItsOwn) {
   int frames = 0;
   ON_CALL(window, shouldClose()).WillByDefault([&] { return frames >= 6; });
   {
-    engine::IWindow* windowPtr = &window;
-    engine::IRenderer* rendererPtr = &renderer;
-    fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
-    engine::Application* app = injector.get<engine::Application*>();
+    plum::IWindow* windowPtr = &window;
+    plum::IRenderer* rendererPtr = &renderer;
+    fruit::Injector<plum::Application> injector(getTestComponent, windowPtr, rendererPtr);
+    plum::Application* app = injector.get<plum::Application*>();
     app->setWindowSystem(&system);
     ASSERT_TRUE(system.frame);
     system.frame();  // not running yet: nothing
     system.tracked = 5;  // the first poll holds the thread for 5 ticks
     EXPECT_CALL(renderer, beginFrame(_, _)).Times(5 + 1);
-    app->run([&](engine::IRenderer&) {
+    app->run([&](plum::IRenderer&) {
       ++frames;
       if (system.frame) {
         system.frame();  // a tick during our own frame is ignored
@@ -146,16 +146,16 @@ TEST(ApplicationTest, PausesWhileTheWindowIsNotVisible) {
       .WillOnce(Return(false))
       .WillOnce(Return(false))
       .WillRepeatedly(Return(true));
-  EXPECT_CALL(window, waitEvents(engine::Application::kPausedWaitSeconds)).Times(2);
+  EXPECT_CALL(window, waitEvents(plum::Application::kPausedWaitSeconds)).Times(2);
   EXPECT_CALL(renderer, beginFrame(_, _)).Times(1);  // only the visible iteration renders
   EXPECT_CALL(renderer, endFrame()).Times(1);
   int frames = 0;
 
-  engine::IWindow* windowPtr = &window;
-  engine::IRenderer* rendererPtr = &renderer;
-  fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
-  engine::Application* app = injector.get<engine::Application*>();
-  app->run([&](engine::IRenderer&) { ++frames; });
+  plum::IWindow* windowPtr = &window;
+  plum::IRenderer* rendererPtr = &renderer;
+  fruit::Injector<plum::Application> injector(getTestComponent, windowPtr, rendererPtr);
+  plum::Application* app = injector.get<plum::Application*>();
+  app->run([&](plum::IRenderer&) { ++frames; });
   EXPECT_EQ(frames, 1);
   EXPECT_EQ(app->skippedFrames(), 2U);
 }
@@ -165,14 +165,14 @@ TEST(ApplicationTest, ItsClockStopsWhileNothingIsVisible) {
   NiceMock<MockRenderer> renderer;
   bool visible = true;
   ON_CALL(window, isVisible()).WillByDefault([&] { return visible; });
-  engine::IWindow* windowPtr = &window;
-  engine::IRenderer* rendererPtr = &renderer;
-  fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
-  engine::Application* app = injector.get<engine::Application*>();
+  plum::IWindow* windowPtr = &window;
+  plum::IRenderer* rendererPtr = &renderer;
+  fruit::Injector<plum::Application> injector(getTestComponent, windowPtr, rendererPtr);
+  plum::Application* app = injector.get<plum::Application*>();
   double wall = 100.0;
   app->setClock([&] { return wall; });
   std::vector<double> seen;
-  const auto frame = [&] { app->runFrame([&](engine::IRenderer&) { seen.push_back(app->seconds()); }); };
+  const auto frame = [&] { app->runFrame([&](plum::IRenderer&) { seen.push_back(app->seconds()); }); };
 
   frame();
   wall += 2.0;
@@ -196,10 +196,10 @@ TEST(ApplicationTest, ABrowserFrameIsSkippedWhileThePageIsHidden) {
   StrictMock<MockRenderer> renderer;  // no rendering at all
   EXPECT_CALL(window, isVisible()).WillRepeatedly(Return(false));
   EXPECT_CALL(window, pollEvents()).Times(1);  // events are still taken
-  engine::IWindow* windowPtr = &window;
-  engine::IRenderer* rendererPtr = &renderer;
-  fruit::Injector<engine::Application> injector(getTestComponent, windowPtr, rendererPtr);
-  injector.get<engine::Application*>()->runFrame([](engine::IRenderer&) { FAIL() << "no frame callback"; });
+  plum::IWindow* windowPtr = &window;
+  plum::IRenderer* rendererPtr = &renderer;
+  fruit::Injector<plum::Application> injector(getTestComponent, windowPtr, rendererPtr);
+  injector.get<plum::Application*>()->runFrame([](plum::IRenderer&) { FAIL() << "no frame callback"; });
 }
 
 }  // namespace
@@ -208,31 +208,31 @@ namespace {
 
 class OnDemandTest : public ::testing::Test {
  protected:
-  engine::Application& app() {
+  plum::Application& app() {
     if (!injector) {
       injector.emplace(getTestComponent, windowPtr, rendererPtr);
     }
-    return *injector->get<engine::Application*>();
+    return *injector->get<plum::Application*>();
   }
   // One loop iteration; returns whether it drew.
   bool iteration(bool input) {
     ON_CALL(window, hadInput()).WillByDefault(Return(input));
     const std::uint64_t before = app().drawnFrames();
-    app().runFrame([](engine::IRenderer&) {});
+    app().runFrame([](plum::IRenderer&) {});
     return app().drawnFrames() > before;
   }
 
   NiceMock<MockWindow> window;
   NiceMock<MockRenderer> renderer;
-  engine::IWindow* windowPtr = &window;
-  engine::IRenderer* rendererPtr = &renderer;
-  std::optional<fruit::Injector<engine::Application>> injector;
+  plum::IWindow* windowPtr = &window;
+  plum::IRenderer* rendererPtr = &renderer;
+  std::optional<fruit::Injector<plum::Application>> injector;
 };
 
 TEST_F(OnDemandTest, DrawsOnInputAndSettlesThenIdles) {
   app().setOnDemand(true);
   // The first frames are drawn (settle), then nothing until input.
-  for (int i = 0; i < engine::Application::kSettleFrames; ++i) {
+  for (int i = 0; i < plum::Application::kSettleFrames; ++i) {
     EXPECT_TRUE(iteration(false)) << i;
   }
   EXPECT_FALSE(iteration(false));
@@ -240,7 +240,7 @@ TEST_F(OnDemandTest, DrawsOnInputAndSettlesThenIdles) {
   EXPECT_EQ(app().idleFrames(), 2U);
   // Input: that frame and the settle frames after it.
   EXPECT_TRUE(iteration(true));
-  for (int i = 1; i < engine::Application::kSettleFrames; ++i) {
+  for (int i = 1; i < plum::Application::kSettleFrames; ++i) {
     EXPECT_TRUE(iteration(false)) << i;
   }
   EXPECT_FALSE(iteration(false));
@@ -248,7 +248,7 @@ TEST_F(OnDemandTest, DrawsOnInputAndSettlesThenIdles) {
 
 TEST_F(OnDemandTest, RequestedFramesComeWhenTheyAreDue) {
   app().setOnDemand(true);
-  for (int i = 0; i < engine::Application::kSettleFrames; ++i) {
+  for (int i = 0; i < plum::Application::kSettleFrames; ++i) {
     (void)iteration(false);
   }
   app().requestFrameIn(0.0);
@@ -274,8 +274,8 @@ TEST_F(OnDemandTest, TheLoopLimitsTheFrameRateMoreWithoutFocus) {
     ON_CALL(window, waitEvents(_)).WillByDefault([&](double seconds) { waits.push_back(seconds); });
     EXPECT_CALL(window, shouldClose()).WillOnce(Return(false)).WillOnce(Return(false)).WillOnce(Return(true));
     injector.reset();
-    app().run([](engine::IRenderer&) {});
-    const double limit = focused ? engine::Application::kMaxFrameRate : engine::Application::kMaxUnfocusedFrameRate;
+    app().run([](plum::IRenderer&) {});
+    const double limit = focused ? plum::Application::kMaxFrameRate : plum::Application::kMaxUnfocusedFrameRate;
     ASSERT_EQ(waits.size(), 1U) << focused;  // before the second frame
     EXPECT_GT(waits[0], 0.0);
     EXPECT_LE(waits[0], 1.0 / limit);

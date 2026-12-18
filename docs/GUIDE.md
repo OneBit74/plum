@@ -1,7 +1,8 @@
-# Engine user guide
+# PLUM user guide
 
-How to build an application with the engine: the services, the frame loop, the ECS
-components (flecs) and what each of them does. For the project's history, decisions and
+PLUM (Portable Layout & UI Machine) is a cross-platform 2D UI engine for desktop
+applications and games. This guide shows how to build an application with it: the
+services, the frame loop, the ECS components (flecs) and what each of them does. For the project's history, decisions and
 roadmap see `HANDOFF.md`; for build details see `README.md`.
 
 The code examples with pictures, the recipes included, come from
@@ -65,14 +66,14 @@ Environment variables:
 
 | Variable | Effect |
 |---|---|
-| `ENGINE_BGFX_RENDERER=vulkan\|opengl\|gles\|metal` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux, Metal on macOS). Also used by the GPU tests. `gles` needs the GLES build below. |
-| `ENGINE_CONTENT_SCALE=<factor>` | Overrides the display's content scale, e.g. `2` to see the HiDPI path on an ordinary screen (the UI then appears twice as large). |
-| `ENGINE_ASSETS_DIR=<dir>` | Sandbox only: where `fonts/` and `images/` are found. |
-| `ENGINE_DEBUG_ATLAS=1` | Sandbox only: shows image atlas page 0 on a checkerboard. |
+| `PLUM_BGFX_RENDERER=vulkan\|opengl\|gles\|metal` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux, Metal on macOS). Also used by the GPU tests. `gles` needs the GLES build below. |
+| `PLUM_CONTENT_SCALE=<factor>` | Overrides the display's content scale, e.g. `2` to see the HiDPI path on an ordinary screen (the UI then appears twice as large). |
+| `PLUM_ASSETS_DIR=<dir>` | Sandbox only: where `fonts/` and `images/` are found. |
+| `PLUM_DEBUG_ATLAS=1` | Sandbox only: shows image atlas page 0 on a checkerboard. |
 
-The GPU tests (`ENGINE_BUILD_GPU_TESTS`, on in the debug preset) render offscreen through
+The GPU tests (`PLUM_BUILD_GPU_TESTS`, on in the debug preset) render offscreen through
 the real shaders and need a GPU and a display (X11 on Linux). They run on Vulkan and OpenGL
-on Linux and on Metal on macOS (`ENGINE_GPU_TEST_BACKENDS`).
+on Linux and on Metal on macOS (`PLUM_GPU_TEST_BACKENDS`).
 
 ### Web (WebAssembly + WebGL2)
 
@@ -116,7 +117,7 @@ Actions minutes; caches (nix store, Emscripten libraries, ccache) keep runs shor
 ### Profiling with Tracy
 
 Native builds record [Tracy](https://github.com/wolfpld/tracy) zones (option
-`ENGINE_ENABLE_PROFILING`, on by default when the nix environment provides Tracy; the web
+`PLUM_ENABLE_PROFILING`, on by default when the nix environment provides Tracy; the web
 build compiles it out). The quickest start builds a release build with Tracy, starts
 the program and opens the profiler connected to it:
 
@@ -140,7 +141,7 @@ tracy-capture -o frame.tracy -s 5   # or record 5 s to a file (open it in tracy 
 
 Profile the release preset: the debug build's timings are several times slower and
 distribute differently. Tracy keeps recording until a profiler connects, so a long-running
-profiled program uses more memory over time; build with `-DENGINE_ENABLE_PROFILING=OFF`
+profiled program uses more memory over time; build with `-DPLUM_ENABLE_PROFILING=OFF`
 for measurements without it.
 
 What is recorded:
@@ -170,24 +171,24 @@ What is recorded:
   `CPU measurement`).
 - **Assets:** `ImageCache::load`, `FontCache::load` (text: the path).
 
-Memory: configure with `-DENGINE_PROFILE_MEMORY=ON` and the sandbox and `ui_bench` report
+Memory: configure with `-DPLUM_PROFILE_MEMORY=ON` and the sandbox and `ui_bench` report
 every global `new`/`delete` to Tracy (its Memory window: allocations, leaks, call sites).
 Each allocation then costs an event, so time measurements are off in such a build; memory
 that libraries take from `malloc` directly (flecs, FreeType, HarfBuzz, bgfx) is not seen.
-Your own program links `engine_profile_memory` for the same.
+Your own program links `plum_profile_memory` for the same.
 
-Instrumenting your own code (`engine/core/profiling.hpp`; all compile to nothing without
+Instrumenting your own code (`plum/core/profiling.hpp`; all compile to nothing without
 profiling):
 
 | Macro | |
 |---|---|
-| `ENGINE_ZONE_SCOPED`, `ENGINE_ZONE_SCOPED_N("name")` | A zone until the end of the scope (named after the function, or given a name). One per scope: nest a block for a second. |
-| `ENGINE_ZONE_TEXT(text, size)`, `ENGINE_ZONE_NAME(text, size)`, `ENGINE_ZONE_VALUE(n)` | Text, a run-time name or a number on the scope's zone. |
-| `ENGINE_PLOT("name", value)` | A value over time; `ENGINE_PLOT_NUMBER`, `ENGINE_PLOT_PERCENT`, `ENGINE_PLOT_MEMORY("name")` set its format (once). |
-| `ENGINE_MESSAGE_L("literal")`, `ENGINE_MESSAGE(text, size)` | A message on the timeline. |
-| `ENGINE_FRAME_MARK`, `ENGINE_FRAME_MARK_NAMED("name")` | End of a frame (the engine marks its own frames); a named mark starts a second frame set. |
-| `ENGINE_THREAD_NAME("name")` | Names the calling thread. |
-| `engine::kProfilingEnabled` | `constexpr bool`, for work only profiling needs (`if constexpr`). |
+| `PLUM_ZONE_SCOPED`, `PLUM_ZONE_SCOPED_N("name")` | A zone until the end of the scope (named after the function, or given a name). One per scope: nest a block for a second. |
+| `PLUM_ZONE_TEXT(text, size)`, `PLUM_ZONE_NAME(text, size)`, `PLUM_ZONE_VALUE(n)` | Text, a run-time name or a number on the scope's zone. |
+| `PLUM_PLOT("name", value)` | A value over time; `PLUM_PLOT_NUMBER`, `PLUM_PLOT_PERCENT`, `PLUM_PLOT_MEMORY("name")` set its format (once). |
+| `PLUM_MESSAGE_L("literal")`, `PLUM_MESSAGE(text, size)` | A message on the timeline. |
+| `PLUM_FRAME_MARK`, `PLUM_FRAME_MARK_NAMED("name")` | End of a frame (the engine marks its own frames); a named mark starts a second frame set. |
+| `PLUM_THREAD_NAME("name")` | Names the calling thread. |
+| `plum::kProfilingEnabled` | `constexpr bool`, for work only profiling needs (`if constexpr`). |
 
 Names passed to plots, messages (`_L`) and named frame marks must be string literals:
 Tracy tells them apart by address.
@@ -205,16 +206,16 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 
 | Module (CMake target) | What it gives you |
 |---|---|
-| `engine_core` | Profiling macros (`ENGINE_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`. |
-| `engine_settings` | `SettingsStore`: settings kept between runs (a file per user; `localStorage` on the web), `persistent<T>` States. |
-| `engine_platform_api` / `engine_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. |
-| `engine_accessibility_api` / `engine_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now) and a hidden copy of the tree in the page (web). |
-| `engine_render_api` / `engine_render` | `IRenderer`: boxes, text, images, paths (curves, B-splines, strokes, fills, chains), fonts; bgfx implementation. |
-| `engine_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
-| `engine_image` | `ImageData`, image decoding, atlas packing. |
-| `engine_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets. |
-| `engine_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets, bindings; `UiSystem` runs them per frame. |
-| `engine_app` | `Application`: the main loop. |
+| `plum_core` | Profiling macros (`PLUM_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`. |
+| `plum_settings` | `SettingsStore`: settings kept between runs (a file per user; `localStorage` on the web), `persistent<T>` States. |
+| `plum_platform_api` / `plum_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. |
+| `plum_accessibility_api` / `plum_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now) and a hidden copy of the tree in the page (web). |
+| `plum_render_api` / `plum_render` | `IRenderer`: boxes, text, images, paths (curves, B-splines, strokes, fills, chains), fonts; bgfx implementation. |
+| `plum_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
+| `plum_image` | `ImageData`, image decoding, atlas packing. |
+| `plum_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets. |
+| `plum_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets, bindings; `UiSystem` runs them per frame. |
+| `plum_app` | `Application`: the main loop. |
 
 Services are composed with Google Fruit in one place, the *composition root* (see
 `sandbox/main.cpp`). Per-entity data lives in flecs, never in services.
@@ -248,65 +249,65 @@ draws on demand, one frame per second (`requestFrameIn` until the next whole sec
 `examples/` holds such small programs; the sandbox shows every feature at once.
 
 ```cpp
-fruit::Component<engine::Application, engine::IRenderer, engine::IWindow, engine::IWindowSystem,
-                 engine::IClipboard, engine::IImageCache, engine::IFontCache, engine::IAccessibility,
-                 engine::SettingsStore>
+fruit::Component<plum::Application, plum::IRenderer, plum::IWindow, plum::IWindowSystem,
+                 plum::IClipboard, plum::IImageCache, plum::IFontCache, plum::IAccessibility,
+                 plum::SettingsStore>
 getRootComponent() {
   return fruit::createComponent()
       // The main window opens where and as large as the user left it.
-      .registerProvider([](engine::SettingsStore* settings) {
-        return engine::restoredWindowConfig(*settings, "window/main", {.title = "My app", .width = 1280, .height = 720});
+      .registerProvider([](plum::SettingsStore* settings) {
+        return plum::restoredWindowConfig(*settings, "window/main", {.title = "My app", .width = 1280, .height = 720});
       })
-      .registerProvider([] { return engine::AssetConfig{.root = "assets"}; })
+      .registerProvider([] { return plum::AssetConfig{.root = "assets"}; })
       // Opt in: without saveBetweenRuns nothing is written (no file, no localStorage).
-      .registerProvider([] { return engine::SettingsConfig{.saveBetweenRuns = true, .application = "My app"}; })
-      .install(engine::getSettingsComponent)  // settings kept between runs
-      .install(engine::getWindowComponent)
-      .install(engine::getRendererComponent)
-      .install(engine::getImageCacheComponent)
-      .install(engine::getFontCacheComponent)
-      .install(engine::getAccessibilityComponent);  // screen readers
+      .registerProvider([] { return plum::SettingsConfig{.saveBetweenRuns = true, .application = "My app"}; })
+      .install(plum::getSettingsComponent)  // settings kept between runs
+      .install(plum::getWindowComponent)
+      .install(plum::getRendererComponent)
+      .install(plum::getImageCacheComponent)
+      .install(plum::getFontCacheComponent)
+      .install(plum::getAccessibilityComponent);  // screen readers
 }
 
 int main() {
-  fruit::Injector<engine::Application, engine::IRenderer, engine::IWindow, engine::IWindowSystem,
-                  engine::IClipboard, engine::IImageCache, engine::IFontCache, engine::IAccessibility,
-                  engine::SettingsStore>
+  fruit::Injector<plum::Application, plum::IRenderer, plum::IWindow, plum::IWindowSystem,
+                  plum::IClipboard, plum::IImageCache, plum::IFontCache, plum::IAccessibility,
+                  plum::SettingsStore>
       injector(getRootComponent);
-  engine::IWindow* window = injector.get<engine::IWindow*>();
+  plum::IWindow* window = injector.get<plum::IWindow*>();
 
   flecs::world world;  // declared after the injector, so it is destroyed first
   // Registers every UI component (scene, input, layout, focus, text fields, scrolling,
   // widgets, animation, bindings) and runs the frame in the right order.
-  engine::UiSystem ui(world, injector.get<engine::IClipboard*>());
+  plum::UiSystem ui(world, injector.get<plum::IClipboard*>());
   // Work posted from other threads (UiPoster) wakes a loop sleeping between frames.
-  engine::setUiWakeup(world, [window] { window->wake(); });
+  plum::setUiWakeup(world, [window] { window->wake(); });
   // Screen readers see the UI and can operate it (nothing is built until one connects).
-  ui.setAccessibility(injector.get<engine::IAccessibility*>());
+  ui.setAccessibility(injector.get<plum::IAccessibility*>());
   // NativeWindow entities become OS windows of their own (dialogs, tool panels).
-  engine::IWindowSystem* windows = injector.get<engine::IWindowSystem*>();
+  plum::IWindowSystem* windows = injector.get<plum::IWindowSystem*>();
   ui.setWindowSystem(windows, window);
   // Persistent States, Persist entities and the main window's place are saved as they
   // change (see "Settings kept between runs").
-  engine::SettingsStore* settings = injector.get<engine::SettingsStore*>();
+  plum::SettingsStore* settings = injector.get<plum::SettingsStore*>();
   ui.setSettings(settings, "window/main");
-  engine::registerImageAssets(world, *injector.get<engine::IImageCache*>());
+  plum::registerImageAssets(world, *injector.get<plum::IImageCache*>());
   // Text without its own font uses the default font.
-  engine::registerFontAssets(world, *injector.get<engine::IFontCache*>(), "fonts/Inter-Regular.ttf");
+  plum::registerFontAssets(world, *injector.get<plum::IFontCache*>(), "fonts/Inter-Regular.ttf");
 
-  const flecs::entity root = world.entity("scene").set<engine::Transform2D>({});
+  const flecs::entity root = world.entity("scene").set<plum::Transform2D>({});
   // ... build the scene under root (see Recipes) ...
 
-  engine::Application* app = injector.get<engine::Application*>();
+  plum::Application* app = injector.get<plum::Application*>();
   app->setOnDemand(true);  // draw only when something changes (see "On-demand frames")
   app->setWindowSystem(windows);  // input in any window wakes the loop
-  app->run([&](engine::IRenderer& renderer) {
+  app->run([&](plum::IRenderer& renderer) {
     // The application's clock: it stops while the app is paused (see "The frame loop").
     const auto seconds = static_cast<float>(app->seconds());
-    ui.update(root, engine::uiInput(*window, seconds), renderer);
+    ui.update(root, plum::uiInput(*window, seconds), renderer);
     // your logic: react to tags, change components (see the frame loop below)
     ui.draw(root, renderer);
-    app->requestFrameIn(engine::UiSystem::nextFrameIn(world));  // when the UI needs its next frame
+    app->requestFrameIn(plum::UiSystem::nextFrameIn(world));  // when the UI needs its next frame
   });
 }
 ```
@@ -358,7 +359,7 @@ over the input so far and runs one frame as the loop would.
 Inside the callback, `UiSystem` (`ecs/ui.hpp`) runs the UI frame:
 
 ```cpp
-ui.update(root, engine::uiInput(*window, seconds), renderer);  // all UI state for this frame
+ui.update(root, plum::uiInput(*window, seconds), renderer);  // all UI state for this frame
 // your game/UI logic: react to tags (Hovered, Focused...), read LayoutRects
 ui.draw(root, renderer);                                       // submit the scene
 // overlays you draw yourself (visibleClip(entity), effectiveDrawOrder(entity))
@@ -431,41 +432,41 @@ empty area, the settle frames) costs the CPU work of the update, but no GPU work
 them):
 
 ```cpp
-engine::runPosted(world);                                 // 0. functions posted from other threads
-engine::updateAnimations(world, seconds);                 //    Animated callbacks, animate()
-engine::updateBindings(world);                            //    States -> widgets and labels
-engine::restorePersisted(world, settings, root, viewport); //    with setSettings: new Persist entities
-engine::updateModals(world);                              //    modals onto the top layer
+plum::runPosted(world);                                 // 0. functions posted from other threads
+plum::updateAnimations(world, seconds);                 //    Animated callbacks, animate()
+plum::updateBindings(world);                            //    States -> widgets and labels
+plum::restorePersisted(world, settings, root, viewport); //    with setSettings: new Persist entities
+plum::updateModals(world);                              //    modals onto the top layer
 pointerState = contextClicks.filter(pointerState,         //    Ctrl+click -> right click
-                                    engine::shortcutStyleOf(world));  //  (Mac style)
+                                    plum::shortcutStyleOf(world));  //  (Mac style)
 scrolling.update(root, pointerState, focus.focused(),    // 1. wheel, scrollbars, keys,
                  events, seconds);                       //    auto-scroll, scroll-into-view
-engine::updateLayout(layoutRoot, viewport, renderer);     // 2. for each layout root
-engine::updateWidgets(world, renderer);                   //    widgets: knobs, handles...
+plum::updateLayout(layoutRoot, viewport, renderer);     // 2. for each layout root
+plum::updateWidgets(world, renderer);                   //    widgets: knobs, handles...
                                                           //    (2 again while widgets made new parts)
                                                           //    (with setSettings: applyPendingScrolls,
                                                           //    and step 2 again if one was applied)
-engine::updateWorldTransforms(root);                      // 3. local -> world matrices
+plum::updateWorldTransforms(root);                      // 3. local -> world matrices
 pointer.update(root, pointerState);                       // 4. Hovered/Pressed, Click, drags
 focus.update(root, events, &pointer);                     // 5. focus, KeyInput/TextInput
-engine::updateTextFields(world, pointer, pointerState, seconds, renderer);  // 6.
-engine::runAfterEvents(world);                            // 7. actions handlers queued
-engine::updateBindings(world);                            //    user changes -> States -> other views
-engine::updateAnimationTargets(world);                    //    followed fields set by handlers:
+plum::updateTextFields(world, pointer, pointerState, seconds, renderer);  // 6.
+plum::runAfterEvents(world);                            // 7. actions handlers queued
+plum::updateBindings(world);                            //    user changes -> States -> other views
+plum::updateAnimationTargets(world);                    //    followed fields set by handlers:
                                                           //    shown where they were, then moving
 // 8. after frames with input (keys, text, buttons, the wheel, a held button, queued
 //    actions, bindings that ran) and if handlers changed what layout reads: step 2 again (layout,
 //    widgets, layout... until stable) and updateWorldTransforms, so draw() shows it
-engine::updateSnapAttachments(world);                     // 9. snapped items onto their points
+plum::updateSnapAttachments(world);                     // 9. snapped items onto their points
                                                           //    (also after each step 3)
-engine::updatePathsThrough(world);                        // 10. PathThrough paths to their points
-engine::savePersisted(world, settings);                   // 11. with setSettings: view state,
-engine::saveWindowGeometry(*window, settings, "window/main");  //  the main window,
+plum::updatePathsThrough(world);                        // 10. PathThrough paths to their points
+plum::savePersisted(world, settings);                   // 11. with setSettings: view state,
+plum::saveWindowGeometry(*window, settings, "window/main");  //  the main window,
 settings.sync();                                          //     persistent States
 settings.flushIfDue(seconds);                             //     saved, the store written when due
 ```
 
-and `draw` is `engine::submitDrawables(root, renderer)`. Why this order: posted work,
+and `draw` is `plum::submitDrawables(root, renderer)`. Why this order: posted work,
 animations and bindings change components before anything reads them; the second bindings
 pass carries what the events changed (a clicked checkbox) to its State and the State's
 other views; scrolling must change offsets *before* layout so
@@ -640,22 +641,22 @@ filling that rect from their origin (their own `size` and `pivot` are then ignor
 ```cpp
 // A layout root of its own: its LayoutItem (fit) sizes it to its content.
 const flecs::entity row = world.entity().child_of(root)
-    .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row, .gap = 16})
-    .set<engine::LayoutItem>({});
+    .set<plum::LayoutContainer>({.direction = plum::LayoutDirection::Row, .gap = 16})
+    .set<plum::LayoutItem>({});
 const auto shape = [&] {
-  return world.entity().child_of(row).set<engine::LayoutItem>(
-      {engine::SizeRule::fixed(90), engine::SizeRule::fixed(60)});
+  return world.entity().child_of(row).set<plum::LayoutItem>(
+      {plum::SizeRule::fixed(90), plum::SizeRule::fixed(60)});
 };
 const glm::vec4 blue{0.36F, 0.42F, 0.95F, 1.0F};
-shape().set<engine::BoxVisual>({.color = blue, .cornerRadii = glm::vec4{12}});               // rounded
-shape().set<engine::BoxVisual>({.color = blue, .cornerRadii = {24, 0, 24, 0}});              // two corners
-shape().set<engine::BorderVisual>({.width = 3, .color = blue, .cornerRadii = glm::vec4{8}}); // outline
-shape().set<engine::GradientVisual>({.from = blue, .to = {0.9F, 0.4F, 0.6F, 1.0F},
+shape().set<plum::BoxVisual>({.color = blue, .cornerRadii = glm::vec4{12}});               // rounded
+shape().set<plum::BoxVisual>({.color = blue, .cornerRadii = {24, 0, 24, 0}});              // two corners
+shape().set<plum::BorderVisual>({.width = 3, .color = blue, .cornerRadii = glm::vec4{8}}); // outline
+shape().set<plum::GradientVisual>({.from = blue, .to = {0.9F, 0.4F, 0.6F, 1.0F},
                                      .cornerRadii = glm::vec4{8}});                         // gradient
-shape().set<engine::BoxVisual>({.color = blue, .cornerRadii = glm::vec4{30}});               // pill
+shape().set<plum::BoxVisual>({.color = blue, .cornerRadii = glm::vec4{30}});               // pill
 shape()
-    .set<engine::BoxVisual>({.color = {0.95F, 0.95F, 0.97F, 1.0F}, .cornerRadii = glm::vec4{10}})
-    .set<engine::ShadowVisual>({.offset = {0, 6}, .blur = 18,
+    .set<plum::BoxVisual>({.color = {0.95F, 0.95F, 0.97F, 1.0F}, .cornerRadii = glm::vec4{10}})
+    .set<plum::ShadowVisual>({.offset = {0, 6}, .blur = 18,
                                 .color = glm::vec4{0, 0, 0, 0.8F}});                         // shadow
 ```
 
@@ -833,7 +834,7 @@ beads, arrows. Holds a share of its images.
 Debugging aid: a whole image atlas page drawn as a square, top-left corner at the entity's
 origin (through `IRenderer::debugDrawAtlasPage`). Only the translation of the entity's
 world transform applies (no rotation or scale); it draws at z 1 of its layer and is not
-clipped. The sandbox shows page 0 with `ENGINE_DEBUG_ATLAS=1`.
+clipped. The sandbox shows page 0 with `PLUM_DEBUG_ATLAS=1`.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -934,12 +935,12 @@ Their color fields are `optional`: set one to override the theme for that part.
 
 <!-- guide-example: light-theme -->
 ```cpp
-world.set<engine::Theme>(engine::Theme::light());
+world.set<plum::Theme>(plum::Theme::light());
 const flecs::entity window =
-    engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 8, .title = "Light theme"});
-world.entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Search"});
-world.entity().child_of(window).set<engine::ToggleSwitch>({.on = true, .label = "Notifications"});
-engine::makeButton(window, "Apply", {.role = engine::ThemeColor::Accent});
+    plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .gap = 8, .title = "Light theme"});
+world.entity().child_of(window).set<plum::TextField>({.size = 15, .placeholder = "Search"});
+world.entity().child_of(window).set<plum::ToggleSwitch>({.on = true, .label = "Notifications"});
+plum::makeButton(window, "Apply", {.role = plum::ThemeColor::Accent});
 ```
 
 <img src="images/light-theme.png" width="324" alt="Controls in the light theme">
@@ -971,7 +972,7 @@ Other changes layout depends on call `markLayoutDirty(entity)`; `updateLayoutIfC
 is the cached form of `updateLayout`. Positions layout writes stay until the root is laid
 out again: move laid-out items through their sizing rules, not their `Transform2D`.
 `LayoutCacheStats` (world singleton) counts roots laid out and reused; with `verify` (or
-`ENGINE_VERIFY_LAYOUT=1`, which the tests use) every reused layout is compared with a
+`PLUM_VERIFY_LAYOUT=1`, which the tests use) every reused layout is compared with a
 fresh one and a difference is printed as `layout cache: stale ...`.
 
 #### `LayoutContainer`
@@ -1054,36 +1055,36 @@ A row with a button pushed to its end, a grid form, a wrapping row and percentag
 
 <!-- guide-example: layout-grid-wrap -->
 ```cpp
-using engine::SizeRule;
-const flecs::entity window = engine::makeWindow(root, {.width = SizeRule::fixed(300), .gap = 10});
+using plum::SizeRule;
+const flecs::entity window = plum::makeWindow(root, {.width = SizeRule::fixed(300), .gap = 10});
 // A header: the close button pushed to the end.
 const flecs::entity header =
-    world.entity().child_of(window).set<engine::LayoutContainer>(
-        {.direction = engine::LayoutDirection::Row, .align = engine::LayoutAlign::Center});
-engine::makeLabel(header, "New contact");
-engine::makeButton(header, "Close").set<engine::LayoutItem>({.pushToEnd = true});
+    world.entity().child_of(window).set<plum::LayoutContainer>(
+        {.direction = plum::LayoutDirection::Row, .align = plum::LayoutAlign::Center});
+plum::makeLabel(header, "New contact");
+plum::makeButton(header, "Close").set<plum::LayoutItem>({.pushToEnd = true});
 // A form: a grid with a caption column as wide as its widest caption.
-const flecs::entity form = world.entity().child_of(window).set<engine::LayoutContainer>(
-    {.gap = 8, .align = engine::LayoutAlign::Center, .columns = {SizeRule::fit(), SizeRule::grow()}});
+const flecs::entity form = world.entity().child_of(window).set<plum::LayoutContainer>(
+    {.gap = 8, .align = plum::LayoutAlign::Center, .columns = {SizeRule::fit(), SizeRule::grow()}});
 for (const char* caption : {"Name", "E-mail"}) {
-  engine::makeLabel(form, caption, 0.0F, engine::ThemeColor::TextDim);
-  world.entity().child_of(form).set<engine::TextField>({.placeholder = caption}).set<engine::LayoutItem>(
+  plum::makeLabel(form, caption, 0.0F, plum::ThemeColor::TextDim);
+  world.entity().child_of(form).set<plum::TextField>({.placeholder = caption}).set<plum::LayoutItem>(
       {SizeRule::grow(), SizeRule::fit()});
 }
 // Tags that wrap into lines.
-const flecs::entity tags = world.entity().child_of(window).set<engine::LayoutContainer>(
-    {.direction = engine::LayoutDirection::Row, .gap = 6, .wrap = true});
+const flecs::entity tags = world.entity().child_of(window).set<plum::LayoutContainer>(
+    {.direction = plum::LayoutDirection::Row, .gap = 6, .wrap = true});
 for (const char* tag : {"family", "work", "sports club", "neighbours", "book club", "school"}) {
-  engine::makeButton(tags, tag, {.padding = {8, 2, 8, 2}, .radius = engine::ThemeRadius::Round});
+  plum::makeButton(tags, tag, {.padding = {8, 2, 8, 2}, .radius = plum::ThemeRadius::Round});
 }
 // Bars of 30 % and 70 % of the window's inner width.
-const flecs::entity bars = world.entity().child_of(window).set<engine::LayoutContainer>(
-    {.direction = engine::LayoutDirection::Row});
-for (const auto& [share, role] : {std::pair{30.0F, engine::ThemeColor::Accent}, std::pair{70.0F, engine::ThemeColor::Raised}}) {
+const flecs::entity bars = world.entity().child_of(window).set<plum::LayoutContainer>(
+    {.direction = plum::LayoutDirection::Row});
+for (const auto& [share, role] : {std::pair{30.0F, plum::ThemeColor::Accent}, std::pair{70.0F, plum::ThemeColor::Raised}}) {
   world.entity().child_of(bars)
-      .set<engine::LayoutItem>({SizeRule::percent(share), SizeRule::fixed(8)})
-      .set<engine::BoxVisual>({})
-      .set<engine::Themed>({.box = role});
+      .set<plum::LayoutItem>({SizeRule::percent(share), SizeRule::fixed(8)})
+      .set<plum::BoxVisual>({})
+      .set<plum::Themed>({.box = role});
 }
 ```
 
@@ -1287,7 +1288,7 @@ with `ensure<TextField>().editor.setText(...)`.
 | `features` | `std::string` | empty | OpenType features for text and placeholder, as in `TextVisual`. |
 | `align` | `TextAlign` | `Start` | Line alignment inside the field, as in `TextVisual` (right-to-left text starts at the right edge). Lines wider than the field start at the left and scroll. |
 | `maxLength` | `size_t` | `0` | At most this many characters (code points); pastes are cut to fit. `0`: no limit. |
-| `accepts` | `std::function<bool(char32_t)>` | empty (all) | Filter for typed and pasted characters; others are dropped. Presets: `engine::textFilters::digits`, `decimal`, `hexDigits`. |
+| `accepts` | `std::function<bool(char32_t)>` | empty (all) | Filter for typed and pasted characters; others are dropped. Presets: `plum::textFilters::digits`, `decimal`, `hexDigits`. |
 | `password` | `bool` | `false` | One bullet per character; copy and cut are refused. Forces single-line. |
 
 **State:** `editor` (`TextEditor`: the text, caret, selection and undo history;
@@ -1298,15 +1299,15 @@ fields after it (`lines`, `scroll`, `scrollRange`, ...) are internal.
 <!-- guide-example: form -->
 ```cpp
 const flecs::entity window =
-    engine::makeWindow(root, {.width = engine::SizeRule::fixed(300), .gap = 8, .title = "Profile"});
+    plum::makeWindow(root, {.width = plum::SizeRule::fixed(300), .gap = 8, .title = "Profile"});
 const flecs::entity name =
-    world.entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Name"});
-name.ensure<engine::TextField>().editor.setText("Ada Lovelace");
-world.entity().child_of(window).set<engine::TextField>({.size = 15, .placeholder = "Password", .password = true});
-world.entity().child_of(window).set<engine::TextField>(
+    world.entity().child_of(window).set<plum::TextField>({.size = 15, .placeholder = "Name"});
+name.ensure<plum::TextField>().editor.setText("Ada Lovelace");
+world.entity().child_of(window).set<plum::TextField>({.size = 15, .placeholder = "Password", .password = true});
+world.entity().child_of(window).set<plum::TextField>(
     {.size = 15, .placeholder = "About you (several lines)", .multiline = true, .rows = 3});
-world.entity().child_of(window).set<engine::Checkbox>({.checked = true, .label = "Remember me"});
-engine::makeButton(window, "Sign in", {.role = engine::ThemeColor::Accent});
+world.entity().child_of(window).set<plum::Checkbox>({.checked = true, .label = "Remember me"});
+plum::makeButton(window, "Sign in", {.role = plum::ThemeColor::Accent});
 ```
 
 <img src="images/form.png" width="364" alt="A form with text fields, a checkbox and a button">
@@ -1419,16 +1420,16 @@ rounded or rotated shape; child entities get both).
 
 <!-- guide-example: scroll-list -->
 ```cpp
-const flecs::entity window = engine::makeWindow(root, {.width = engine::SizeRule::fixed(200), .title = "Files"});
+const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(200), .title = "Files"});
 const flecs::entity list =
     world.entity().child_of(window)
-        .set<engine::LayoutContainer>({.gap = 2, .align = engine::LayoutAlign::Stretch})
-        .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(140)})
-        .set<engine::ScrollContainer>({})
-        .set<engine::ReorderableChildren>({});  // rows reorder by drag and drop
+        .set<plum::LayoutContainer>({.gap = 2, .align = plum::LayoutAlign::Stretch})
+        .set<plum::LayoutItem>({plum::SizeRule::grow(), plum::SizeRule::fixed(140)})
+        .set<plum::ScrollContainer>({})
+        .set<plum::ReorderableChildren>({});  // rows reorder by drag and drop
 for (int i = 1; i <= 20; ++i) {
-  engine::makeButton(list, "file-" + std::to_string(i) + ".txt",
-                     {.role = i % 2 == 0 ? engine::ThemeColor::Raised : engine::ThemeColor::Surface,
+  plum::makeButton(list, "file-" + std::to_string(i) + ".txt",
+                     {.role = i % 2 == 0 ? plum::ThemeColor::Raised : plum::ThemeColor::Surface,
                       .textSize = 14, .padding = {8, 4, 8, 4}});
 }
 ```
@@ -1449,22 +1450,22 @@ stops while the application is paused (see [The frame loop](#the-frame-loop)).
 #### Field animations
 
 ```cpp
-const engine::AnimatedField rotation = engine::field(&engine::Transform2D::rotation);
-engine::animate(icon, engine::spin(2.0F));                                     // turns forever
-engine::animate(badge, engine::Tween{.field = engine::field(&engine::Transform2D::scale),
+const plum::AnimatedField rotation = plum::field(&plum::Transform2D::rotation);
+plum::animate(icon, plum::spin(2.0F));                                     // turns forever
+plum::animate(badge, plum::Tween{.field = plum::field(&plum::Transform2D::scale),
                                      .to = glm::vec2{1.3F}, .seconds = 0.4F,
                                      .repeat = -1, .yoyo = true});             // pulses
-engine::animate(panel, engine::Transition{.field = engine::field(&engine::Transform2D::position)});
-panel.ensure<engine::Transform2D>().position.x = 300;  // slides there in 0.25 s
+plum::animate(panel, plum::Transition{.field = plum::field(&plum::Transform2D::position)});
+panel.ensure<plum::Transform2D>().position.x = 300;  // slides there in 0.25 s
 ```
 
-**Fields.** `engine::field(&Component::member)` names a `float`, `glm::vec2`, `glm::vec3` or
+**Fields.** `plum::field(&Component::member)` names a `float`, `glm::vec2`, `glm::vec3` or
 `glm::vec4` member of a component (`Transform2D::position`, `rotation`, `scale`,
 `BoxVisual::color` and `size`, `TextVisual::color`, `ImageVisual::tint`, a member of your
 own component...). It is read from the entity's component (a default one when it has none)
 and written with `ensure` + `modified`, so layout and widgets see the change. For anything
 else (one component of a vector, a value spread over several fields) give a name and two
-functions: `engine::field<float>("x", read, write)` with `read(entity) -> float` and
+functions: `plum::field<float>("x", read, write)` with `read(entity) -> float` and
 `write(entity, float)`. Fields are equal when they name the same member (or name).
 
 **Animations.** `animate(entity, animation)` starts one; an animation of the same field on
@@ -1479,7 +1480,7 @@ type.
 | `Transition` | `field`, `seconds` (0.25), `ease` (`ease::outCubic`) | Follows changes: when code sets the field (in a handler, through a binding, anywhere), it moves there from the value shown, instead of jumping. A change on the way starts over from where it is. Emits `AnimationFinished` on arrival. |
 | `Spring` | `field`, `stiffness` (170), `damping` (26), `mass` (1), `precision` (0.001) | Follows changes like `Transition`, moved by a damped spring: keeps its speed when the target changes, overshoots when damping is below critical (2 √(stiffness × mass)), and rests on the target (emitting `AnimationFinished`) once value and speed are within `precision`. |
 
-Easings (`engine::Easing`, any `float(float)` from 0..1 to 0..1): `ease::linear`, `inQuad`,
+Easings (`plum::Easing`, any `float(float)` from 0..1 to 0..1): `ease::linear`, `inQuad`,
 `outQuad`, `inOutQuad`, `inCubic`, `outCubic`, `inOutCubic`, `inOutSine`, `outBack`
 (overshoots a little), and `ease::cubicBezier(x1, y1, x2, y2)` as in CSS.
 
@@ -1581,8 +1582,8 @@ that event still sees the old State: read the event there, or react to the State
 **binding** · `ecs/bindings.hpp`
 
 ```cpp
-engine::bindEach(container, items, [](const Item& i) { return i.id; },
-                 [](flecs::entity container, engine::State<Item> item) { return makeRow(container, item); });
+plum::bindEach(container, items, [](const Item& i) { return i.id; },
+                 [](flecs::entity container, plum::State<Item> item) { return makeRow(container, item); });
 ```
 
 One row per item of `items` (a `State<std::vector<T>>`). When the list changes, the
@@ -1617,7 +1618,7 @@ The world, States and bindings belong to the UI thread (debug builds assert when
 used on another one). A worker hands its results over with a poster:
 
 ```cpp
-const engine::UiPoster poster = engine::uiPoster(world);  // on the UI thread
+const plum::UiPoster poster = plum::uiPoster(world);  // on the UI thread
 std::thread([poster, progress] {                          // progress: a State<int>
   for (int step = 1; step <= 100; ++step) {
     doSomeWork();
@@ -1634,7 +1635,7 @@ input, so a frame is drawn). The web build has no threads.
 
 ### Settings kept between runs
 
-`settings/settings_store.hpp` (module `engine_settings`). Settings the user chose (sound on,
+`settings/settings_store.hpp` (module `plum_settings`). Settings the user chose (sound on,
 the theme, a volume) should be there again after a restart. `SettingsStore` keeps them:
 string keys to text values, read when the program starts and written back as they change.
 Keys are paths by convention (`audio/sound`, `window/main/size`). The design and what the
@@ -1645,10 +1646,10 @@ The easy way is a **persistent State**: it starts with the saved value and every
 saved. Bind it to widgets like any State:
 
 ```cpp
-engine::SettingsStore& store = *injector.get<engine::SettingsStore*>();
-const engine::State<bool> sound = engine::persistent(store, "audio/sound", true);
-const engine::State<float> volume = engine::persistent(store, "audio/volume", 0.6F);
-engine::bind(soundCheckbox, &engine::Checkbox::checked, sound);  // as in "Settings kept in States"
+plum::SettingsStore& store = *injector.get<plum::SettingsStore*>();
+const plum::State<bool> sound = plum::persistent(store, "audio/sound", true);
+const plum::State<float> volume = plum::persistent(store, "audio/volume", 0.6F);
+plum::bind(soundCheckbox, &plum::Checkbox::checked, sound);  // as in "Settings kept in States"
 ```
 
 `persistent(store, key, fallback)` returns the saved value when there is one that can be
@@ -1680,8 +1681,8 @@ written to `localStorage`; the store still holds values for the run, so `persist
   crash while writing keeps the previous settings.
 - Web: one `localStorage` item named `<app> settings`, written at once (a closing tab runs
   no more code).
-- `ENGINE_SETTINGS_PATH=<file>` overrides the file (and saves there even without the opt
-  in); `ENGINE_SETTINGS_PATH=none` keeps
+- `PLUM_SETTINGS_PATH=<file>` overrides the file (and saves there even without the opt
+  in); `PLUM_SETTINGS_PATH=none` keeps
   everything in memory (a fresh start that saves nothing; tests). A store made without a
   backend (`SettingsStore store;`) is memory only too.
 
@@ -1695,7 +1696,7 @@ point, `std::string`, enums (their number), `glm` vectors (`"120 80"`) and
 
 ```cpp
 template <>
-struct engine::SettingCodec<Volume> {
+struct plum::SettingCodec<Volume> {
   static std::string encode(const Volume& v) { return SettingCodec<float>::encode(v.db); }
   static std::optional<Volume> decode(std::string_view text) {
     const auto db = SettingCodec<float>::decode(text);
@@ -1722,12 +1723,12 @@ update restores the entities that got `Persist` since the last one (before anyth
 laid out or drawn, so nothing jumps) and saves the state of all of them at its end.
 
 ```cpp
-const flecs::entity tools = engine::makeWindow(root, {.position = {20, 20}, .title = "Tools"})
-                                .set<engine::Persist>({"windows/tools"});    // where it was dragged
-tabs.set<engine::Persist>({"tools/tabs"});                                  // the page and the order
-list.set<engine::Persist>({"tools/list"});                                  // how far it was scrolled
-const flecs::entity inspector = engine::makeNativeWindow(world, {.title = "Inspector", .size = {260, 200}})
-                                    .set<engine::Persist>({"inspector"});  // place and size
+const flecs::entity tools = plum::makeWindow(root, {.position = {20, 20}, .title = "Tools"})
+                                .set<plum::Persist>({"windows/tools"});    // where it was dragged
+tabs.set<plum::Persist>({"tools/tabs"});                                  // the page and the order
+list.set<plum::Persist>({"tools/list"});                                  // how far it was scrolled
+const flecs::entity inspector = plum::makeNativeWindow(world, {.title = "Inspector", .size = {260, 200}})
+                                    .set<plum::Persist>({"inspector"});  // place and size
 ```
 
 | On | Kept under | Restored |
@@ -1744,7 +1745,7 @@ const flecs::entity inspector = engine::makeNativeWindow(world, {.title = "Inspe
   opens it from them (see [Setting up an application](#setting-up-an-application)).
   `saveWindowGeometry(window, store, key)` does the saving for other `IWindow`s.
 - **One key per entity.** Two entities with the same key would overwrite each other's
-  saved state; restoring the second prints a warning (`engine: Persist key "..." is on two
+  saved state; restoring the second prints a warning (`plum: Persist key "..." is on two
   entities`).
 - `PersistRestored` (tag) marks entities whose state was applied; entities are saved only
   after that, so an entity made in the middle of a frame does not overwrite its saved state
@@ -1765,12 +1766,12 @@ user. With `ui.setWindowSystem(system, mainWindow)` (see
 scene (it has no parent).
 
 ```cpp
-const flecs::entity inspector = engine::makeNativeWindow(world, {.title = "Inspector", .size = {260, 200}});
-engine::makeLabel(inspector, "Shown in a window of its own");
-const flecs::entity sound = world.entity().child_of(inspector).set<engine::Checkbox>({.label = "Sound"});
-engine::bind(sound, &engine::Checkbox::checked, settings.sound);  // States work across windows
-inspector.observe<engine::CloseRequested>([inspector](engine::CloseRequested&) {
-  engine::afterEvents(inspector.world(), [inspector] { inspector.destruct(); });  // closes the window
+const flecs::entity inspector = plum::makeNativeWindow(world, {.title = "Inspector", .size = {260, 200}});
+plum::makeLabel(inspector, "Shown in a window of its own");
+const flecs::entity sound = world.entity().child_of(inspector).set<plum::Checkbox>({.label = "Sound"});
+plum::bind(sound, &plum::Checkbox::checked, settings.sound);  // States work across windows
+inspector.observe<plum::CloseRequested>([inspector](plum::CloseRequested&) {
+  plum::afterEvents(inspector.world(), [inspector] { inspector.destruct(); });  // closes the window
 });
 ```
 
@@ -1825,7 +1826,7 @@ Narrator, Orca) read and operate the UI through an accessibility tree. With
 `UiSystem` builds it while a screen reader is connected (`IAccessibility::active()`;
 before that nothing is built, so games pay nothing) and sends only what changed each frame.
 The platform side is AccessKit on the desktop: macOS for now (Windows and Linux adapters are
-still to be written), built by `nix/accesskit-c.nix` and found by CMake (`ENGINE_ACCESSKIT`,
+still to be written), built by `nix/accesskit-c.nix` and found by CMake (`PLUM_ACCESSKIT`,
 on by default); without it `getAccessibilityComponent()` binds an implementation that is
 never active.
 
@@ -1929,16 +1930,16 @@ Functions that create configured entities and return them, to set more on:
 
 <!-- guide-example: buttons -->
 ```cpp
-const flecs::entity window = engine::makeWindow(root, {.title = "Buttons"});
-const flecs::entity row = world.entity().child_of(window).set<engine::LayoutContainer>(
-    {.direction = engine::LayoutDirection::Row, .gap = 8, .align = engine::LayoutAlign::Center});
-engine::makeButton(row, "Cancel");
-engine::makeButton(row, "Save", {.role = engine::ThemeColor::Accent});
-engine::makeButton(row, "Delete", {.role = engine::ThemeColor::Danger});
+const flecs::entity window = plum::makeWindow(root, {.title = "Buttons"});
+const flecs::entity row = world.entity().child_of(window).set<plum::LayoutContainer>(
+    {.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center});
+plum::makeButton(row, "Cancel");
+plum::makeButton(row, "Save", {.role = plum::ThemeColor::Accent});
+plum::makeButton(row, "Delete", {.role = plum::ThemeColor::Danger});
 // An icon-sized round button: no text, no padding, a fixed size.
-engine::makeButton(row, "", {.role = engine::ThemeColor::Danger, .padding = glm::vec4{0},
-                             .radius = engine::ThemeRadius::Round})
-    .set<engine::LayoutItem>({engine::SizeRule::fixed(22), engine::SizeRule::fixed(22)});
+plum::makeButton(row, "", {.role = plum::ThemeColor::Danger, .padding = glm::vec4{0},
+                             .radius = plum::ThemeRadius::Round})
+    .set<plum::LayoutItem>({plum::SizeRule::fixed(22), plum::SizeRule::fixed(22)});
 ```
 
 <img src="images/buttons.png" width="344" alt="Buttons in a window">
@@ -2004,18 +2005,18 @@ indices from the top menu down to it. A `separator` item is a thin line.
 
 <!-- guide-example: context-menu -->
 ```cpp
-const flecs::entity window = engine::makeWindow(root, {.width = engine::SizeRule::fixed(220), .title = "Files"});
-const flecs::entity row = engine::makeButton(window, "report.pdf", {.role = engine::ThemeColor::Surface});
-row.set<engine::ContextMenu>(
+const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(220), .title = "Files"});
+const flecs::entity row = plum::makeButton(window, "report.pdf", {.role = plum::ThemeColor::Surface});
+row.set<plum::ContextMenu>(
        {.items = {{.label = "Open"},
                   {.label = "Open with", .submenu = {{.label = "Viewer"}, {.label = "Editor"}, {.label = "Browser"}}},
                   {.separator = true},
                   {.label = "Rename", .enabled = false},
                   {.label = "Delete"}}})
-    .observe<engine::MenuChosen>([](flecs::entity self, engine::MenuChosen& chosen) {
+    .observe<plum::MenuChosen>([](flecs::entity self, plum::MenuChosen& chosen) {
       // chosen.path: {0} Open, {1, 0..2} Open with > ..., {4} Delete
       if (chosen.path == std::vector<int>{4}) {
-        self.add<engine::Hidden>();
+        self.add<plum::Hidden>();
       }
     });
 ```
@@ -2046,7 +2047,7 @@ a tooltip can be dismissed without moving the pointer. `tooltipShown(world)` and
 an icon. Text longer than 280 px wraps; the time comes from the animation clock.
 
 ```cpp
-engine::makeButton(toolbar, "Save").set<engine::Tooltip>({.text = "Saves the file (Ctrl+S)"});
+plum::makeButton(toolbar, "Save").set<plum::Tooltip>({.text = "Saves the file (Ctrl+S)"});
 ```
 
 | Field | Type | Default | Meaning |
@@ -2094,11 +2095,11 @@ window carries `DropdownPopup{owner}` (the dropdown) and each row `DropdownOptio
 <!-- guide-example: slider-dropdown -->
 ```cpp
 const flecs::entity window =
-    engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 10, .title = "Audio"});
+    plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .gap = 10, .title = "Audio"});
 world.entity().child_of(window)
-    .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(6)})
-    .set<engine::Slider>({.value = 70, .min = 0, .max = 100});
-world.entity().child_of(window).set<engine::Dropdown>(
+    .set<plum::LayoutItem>({plum::SizeRule::grow(), plum::SizeRule::fixed(6)})
+    .set<plum::Slider>({.value = 70, .min = 0, .max = 100});
+world.entity().child_of(window).set<plum::Dropdown>(
     {.options = {"Speakers", "Headphones", "HDMI"}, .selected = 1, .open = true});
 ```
 
@@ -2127,13 +2128,13 @@ frame.
 
 <!-- guide-example: color-picker -->
 ```cpp
-const flecs::entity window = engine::makeWindow(root, {.title = "Accent color"});
+const flecs::entity window = plum::makeWindow(root, {.title = "Accent color"});
 world.entity().child_of(window)
-    .set<engine::ColorPicker>({.color = {0.36F, 0.42F, 0.95F, 1.0F}})
-    .observe<engine::ColorChanged>([](flecs::entity self, engine::ColorChanged& changed) {
-      engine::Theme theme = engine::themeOf(self.world());  // the picked color becomes the accent
-      theme.set(engine::ThemeColor::Accent, changed.color);
-      self.world().set<engine::Theme>(theme);
+    .set<plum::ColorPicker>({.color = {0.36F, 0.42F, 0.95F, 1.0F}})
+    .observe<plum::ColorChanged>([](flecs::entity self, plum::ColorChanged& changed) {
+      plum::Theme theme = plum::themeOf(self.world());  // the picked color becomes the accent
+      theme.set(plum::ThemeColor::Accent, changed.color);
+      self.world().set<plum::Theme>(theme);
     });
 ```
 
@@ -2192,13 +2193,13 @@ Up/Left and Down/Right choose the previous or next option, wrapping, and focus m
 
 <!-- guide-example: choices -->
 ```cpp
-const flecs::entity window = engine::makeWindow(root, {.gap = 10, .title = "Settings"});
-world.entity().child_of(window).set<engine::Checkbox>({.checked = true, .label = "Sound"});
-world.entity().child_of(window).set<engine::Checkbox>({.label = "Music"});
-world.entity().child_of(window).set<engine::ToggleSwitch>({.on = true, .label = "Vsync"});
-world.entity().child_of(window).set<engine::ToggleSwitch>({.label = "Fullscreen"});
-world.entity().child_of(window).set<engine::RadioGroup>(
-    {.options = {"Low", "Medium", "High"}, .selected = 1, .direction = engine::LayoutDirection::Row});
+const flecs::entity window = plum::makeWindow(root, {.gap = 10, .title = "Settings"});
+world.entity().child_of(window).set<plum::Checkbox>({.checked = true, .label = "Sound"});
+world.entity().child_of(window).set<plum::Checkbox>({.label = "Music"});
+world.entity().child_of(window).set<plum::ToggleSwitch>({.on = true, .label = "Vsync"});
+world.entity().child_of(window).set<plum::ToggleSwitch>({.label = "Fullscreen"});
+world.entity().child_of(window).set<plum::RadioGroup>(
+    {.options = {"Low", "Medium", "High"}, .selected = 1, .direction = plum::LayoutDirection::Row});
 ```
 
 <img src="images/choices.png" width="311" alt="Checkboxes, toggle switches and a radio group">
@@ -2246,25 +2247,25 @@ requests keeps it open. The torn-off `Tabs` remembers where it came from
 `request.tabs` rather than the entity the event arrived on.
 
 ```cpp
-tabs.observe<engine::TabDetachRequested>([](engine::TabDetachRequested& r) {
-  engine::detachTab(r.tabs, r.index, r.screenPosition);
+tabs.observe<plum::TabDetachRequested>([](plum::TabDetachRequested& r) {
+  plum::detachTab(r.tabs, r.index, r.screenPosition);
 });
-tabs.observe<engine::TabMoveRequested>([](engine::TabMoveRequested& r) {
-  engine::moveTab(r.tabs, r.index, r.to, r.at);
+tabs.observe<plum::TabMoveRequested>([](plum::TabMoveRequested& r) {
+  plum::moveTab(r.tabs, r.index, r.to, r.at);
 });
 ```
 
 <!-- guide-example: tabs-editable -->
 ```cpp
-const flecs::entity window = engine::makeWindow(root, {.width = engine::SizeRule::fixed(340), .title = "Editor"});
-const flecs::entity tabs = world.entity().child_of(window).set<engine::Tabs>(
+const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(340), .title = "Editor"});
+const flecs::entity tabs = world.entity().child_of(window).set<plum::Tabs>(
     {.labels = {"main.cpp", "scene.cpp", "notes.md"}, .closable = true, .reorderable = true});
 for (const char* text : {"int main() { ... }", "void submit() { ... }", "# Notes"}) {
-  engine::makeLabel(tabs, text, 0.0F, engine::ThemeColor::TextDim);
+  plum::makeLabel(tabs, text, 0.0F, plum::ThemeColor::TextDim);
 }
 // Nothing closes by itself: the app agrees (or asks to save first).
-tabs.observe<engine::TabCloseRequested>([](engine::TabCloseRequested& request) {
-  engine::closeTab(request.tabs, request.index);
+tabs.observe<plum::TabCloseRequested>([](plum::TabCloseRequested& request) {
+  plum::closeTab(request.tabs, request.index);
 });
 ```
 
@@ -2273,15 +2274,15 @@ tabs.observe<engine::TabCloseRequested>([](engine::TabCloseRequested& request) {
 
 <!-- guide-example: tabs-vertical -->
 ```cpp
-const flecs::entity window = engine::makeWindow(root, {.title = "Preferences"});
-const flecs::entity tabs = world.entity().child_of(window).set<engine::Tabs>(
+const flecs::entity window = plum::makeWindow(root, {.title = "Preferences"});
+const flecs::entity tabs = world.entity().child_of(window).set<plum::Tabs>(
     {.labels = {"General", "Appearance", "Shortcuts"}, .selected = 1, .vertical = true});
-engine::makeLabel(tabs, "General settings");
-const flecs::entity appearance = world.entity().child_of(tabs).set<engine::LayoutContainer>(
-    {.direction = engine::LayoutDirection::Column, .gap = 8});
-world.entity().child_of(appearance).set<engine::ToggleSwitch>({.on = true, .label = "Dark theme"});
-world.entity().child_of(appearance).set<engine::Checkbox>({.label = "Reduce motion"});
-engine::makeLabel(tabs, "Keyboard shortcuts");
+plum::makeLabel(tabs, "General settings");
+const flecs::entity appearance = world.entity().child_of(tabs).set<plum::LayoutContainer>(
+    {.direction = plum::LayoutDirection::Column, .gap = 8});
+world.entity().child_of(appearance).set<plum::ToggleSwitch>({.on = true, .label = "Dark theme"});
+world.entity().child_of(appearance).set<plum::Checkbox>({.label = "Reduce motion"});
+plum::makeLabel(tabs, "Keyboard shortcuts");
 ```
 
 <img src="images/tabs-vertical.png" width="338" alt="Vertical tabs">
@@ -2325,20 +2326,20 @@ Without a `LayoutItem` it grows across its container and is `height` high.
 <!-- guide-example: tabs-number-progress -->
 ```cpp
 const flecs::entity window =
-    engine::makeWindow(root, {.width = engine::SizeRule::fixed(300), .title = "Export"});
+    plum::makeWindow(root, {.width = plum::SizeRule::fixed(300), .title = "Export"});
 const flecs::entity tabs =
-    world.entity().child_of(window).set<engine::Tabs>({.labels = {"Image", "Video", "Audio"}});
+    world.entity().child_of(window).set<plum::Tabs>({.labels = {"Image", "Video", "Audio"}});
 // The pages: the Tabs entity's other children, one shown at a time.
-const flecs::entity image = world.entity().child_of(tabs).set<engine::LayoutContainer>(
-    {.direction = engine::LayoutDirection::Column, .gap = 8, .align = engine::LayoutAlign::Stretch});
-engine::makeLabel(tabs, "Video settings");  // page 2
-engine::makeLabel(tabs, "Audio settings");  // page 3
-const flecs::entity quality = world.entity().child_of(image).set<engine::LayoutContainer>(
-    {.direction = engine::LayoutDirection::Row, .gap = 10, .align = engine::LayoutAlign::Center});
-engine::makeLabel(quality, "Quality").set<engine::LayoutItem>({engine::SizeRule::grow()});
-world.entity().child_of(quality).set<engine::NumberField>({.value = 85, .min = 1, .max = 100});
-engine::makeLabel(image, "Exporting 3 of 8", 0.0F, engine::ThemeColor::TextDim);
-world.entity().child_of(image).set<engine::ProgressBar>({.value = 0.4F});
+const flecs::entity image = world.entity().child_of(tabs).set<plum::LayoutContainer>(
+    {.direction = plum::LayoutDirection::Column, .gap = 8, .align = plum::LayoutAlign::Stretch});
+plum::makeLabel(tabs, "Video settings");  // page 2
+plum::makeLabel(tabs, "Audio settings");  // page 3
+const flecs::entity quality = world.entity().child_of(image).set<plum::LayoutContainer>(
+    {.direction = plum::LayoutDirection::Row, .gap = 10, .align = plum::LayoutAlign::Center});
+plum::makeLabel(quality, "Quality").set<plum::LayoutItem>({plum::SizeRule::grow()});
+world.entity().child_of(quality).set<plum::NumberField>({.value = 85, .min = 1, .max = 100});
+plum::makeLabel(image, "Exporting 3 of 8", 0.0F, plum::ThemeColor::TextDim);
+world.entity().child_of(image).set<plum::ProgressBar>({.value = 0.4F});
 ```
 
 <img src="images/tabs-number-progress.png" width="364" alt="Tabs, a number field and a progress bar">
@@ -2403,7 +2404,7 @@ observers on the scene root receive every key nobody used: **global shortcuts**.
 nothing focused, keys and text go straight to the root. A focused text field handles
 typing and its editing keys; shortcuts it does not know (Ctrl+S; on a Mac Cmd+S or any
 Ctrl combination) bubble on. Check application shortcuts with
-`engine::primaryModifier(input.event.modifiers, engine::shortcutStyleOf(world))`, which is
+`plum::primaryModifier(input.event.modifiers, plum::shortcutStyleOf(world))`, which is
 Cmd on a Mac and Ctrl elsewhere (`wordModifier` likewise gives Option or Ctrl).
 **Escape** that nobody handled clears focus (a text field uses the first Escape to
 collapse a selection). `PointerState::modifiers` holds Shift/Ctrl/Alt/Super at the
@@ -2420,31 +2421,31 @@ behave as described.
 
 <!-- guide-example: recipe-button -->
 ```cpp
-const flecs::entity parent = engine::makeWindow(root, {.align = engine::LayoutAlign::Start, .title = "Two buttons"});
+const flecs::entity parent = plum::makeWindow(root, {.align = plum::LayoutAlign::Start, .title = "Two buttons"});
 // By hand, in your own color: a row container with a box, and a text child (both are laid
 // out, and get a Transform2D, without saying so).
 const flecs::entity button =
     world.entity()
         .child_of(parent)
-        .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row, .padding = {14, 6, 14, 6}})
-        .set<engine::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}, .cornerRadii = glm::vec4{6}})
-        .add<engine::Interactive>()
-        .add<engine::Focusable>();
-world.entity().child_of(button).set<engine::TextVisual>({.text = "OK", .size = 16.0F});
-button.observe<engine::Click>([](engine::Click&) { /* clicked, by mouse or keyboard */ });
+        .set<plum::LayoutContainer>({.direction = plum::LayoutDirection::Row, .padding = {14, 6, 14, 6}})
+        .set<plum::BoxVisual>({.color = {0.36F, 0.42F, 0.95F, 1.0F}, .cornerRadii = glm::vec4{6}})
+        .add<plum::Interactive>()
+        .add<plum::Focusable>();
+world.entity().child_of(button).set<plum::TextVisual>({.text = "OK", .size = 16.0F});
+button.observe<plum::Click>([](plum::Click&) { /* clicked, by mouse or keyboard */ });
 
 // The same with the building block, in theme colors with hover and press feedback:
-const flecs::entity cancel = engine::makeButton(parent, "Cancel", {.textSize = 16.0F});
-cancel.observe<engine::Click>([](engine::Click&) { /* ... */ });
+const flecs::entity cancel = plum::makeButton(parent, "Cancel", {.textSize = 16.0F});
+cancel.observe<plum::Click>([](plum::Click&) { /* ... */ });
 ```
 
 <img src="images/recipe-button.png" width="165" alt="A hand-built button and a makeButton one">
 <!-- /guide-example -->
 
-Hover and press feedback on a hand-built button: `.set<engine::Themed>({.box =
-engine::ThemeColor::Raised, .interactive = true})` (and `{.text = engine::ThemeColor::Text}`
+Hover and press feedback on a hand-built button: `.set<plum::Themed>({.box =
+plum::ThemeColor::Raised, .interactive = true})` (and `{.text = plum::ThemeColor::Text}`
 on the label); with your own color:
-`.set<engine::InteractiveColors>(engine::InteractiveColors::fromBase(color))`.
+`.set<plum::InteractiveColors>(plum::InteractiveColors::fromBase(color))`.
 
 ### Theming
 
@@ -2454,24 +2455,24 @@ on the label); with your own color:
 const flecs::entity panel =
     world.entity()
         .child_of(root)
-        .set<engine::LayoutContainer>({.padding = glm::vec4{12}, .gap = 8})
-        .set<engine::LayoutItem>({})
-        .set<engine::BoxVisual>({})
-        .set<engine::BorderVisual>({.width = 1})
-        .set<engine::Themed>({.box = engine::ThemeColor::Window, .border = engine::ThemeColor::Border});
-world.entity().child_of(panel).set<engine::TextVisual>({.text = "Our brand", .size = 18})
-    .set<engine::Themed>({.text = engine::ThemeColor::Text});
-engine::makeButton(panel, "Buy now", {.role = engine::ThemeColor::Accent});
+        .set<plum::LayoutContainer>({.padding = glm::vec4{12}, .gap = 8})
+        .set<plum::LayoutItem>({})
+        .set<plum::BoxVisual>({})
+        .set<plum::BorderVisual>({.width = 1})
+        .set<plum::Themed>({.box = plum::ThemeColor::Window, .border = plum::ThemeColor::Border});
+world.entity().child_of(panel).set<plum::TextVisual>({.text = "Our brand", .size = 18})
+    .set<plum::Themed>({.text = plum::ThemeColor::Text});
+plum::makeButton(panel, "Buy now", {.role = plum::ThemeColor::Accent});
 // ...so a new theme restyles them (and the widgets) in the next frame.
-engine::Theme brand = engine::Theme::dark();  // or engine::Theme::light()
-brand.set(engine::ThemeColor::Accent, {0.9F, 0.4F, 0.1F, 1.0F});
-world.set<engine::Theme>(brand);
+plum::Theme brand = plum::Theme::dark();  // or plum::Theme::light()
+brand.set(plum::ThemeColor::Accent, {0.9F, 0.4F, 0.1F, 1.0F});
+world.set<plum::Theme>(brand);
 ```
 
 <img src="images/recipe-theming.png" width="178" alt="A themed panel with a brand accent color">
 <!-- /guide-example -->
 
-`world.set<engine::Theme>(engine::Theme::light())` switches everything themed to the light
+`world.set<plum::Theme>(plum::Theme::light())` switches everything themed to the light
 palette the same way.
 
 ### A laid-out panel
@@ -2481,18 +2482,18 @@ palette the same way.
 const flecs::entity panel =
     world.entity()
         .child_of(root)
-        .set<engine::Transform2D>({.position = {40, 40}})  // the panel itself is placed by hand
-        .set<engine::LayoutContainer>({.padding = glm::vec4{12}, .gap = 8, .align = engine::LayoutAlign::Stretch})
-        .set<engine::LayoutItem>({engine::SizeRule::fixed(300), engine::SizeRule::fit()})
-        .set<engine::BoxVisual>({.color = {0.22F, 0.24F, 0.32F, 1.0F}, .cornerRadii = glm::vec4{8}});
+        .set<plum::Transform2D>({.position = {40, 40}})  // the panel itself is placed by hand
+        .set<plum::LayoutContainer>({.padding = glm::vec4{12}, .gap = 8, .align = plum::LayoutAlign::Stretch})
+        .set<plum::LayoutItem>({plum::SizeRule::fixed(300), plum::SizeRule::fit()})
+        .set<plum::BoxVisual>({.color = {0.22F, 0.24F, 0.32F, 1.0F}, .cornerRadii = glm::vec4{8}});
 // A row: label on the left, value pushed to the right (pushToEnd). Children of a
 // container are laid out by default; LayoutItem only where the sizing differs.
 const flecs::entity row =
-    world.entity().child_of(panel).set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row});
-world.entity().child_of(row).set<engine::TextVisual>({.text = "Volume"});
+    world.entity().child_of(panel).set<plum::LayoutContainer>({.direction = plum::LayoutDirection::Row});
+world.entity().child_of(row).set<plum::TextVisual>({.text = "Volume"});
 world.entity().child_of(row)
-    .set<engine::TextVisual>({.text = "80 %"})
-    .set<engine::LayoutItem>({.pushToEnd = true});
+    .set<plum::TextVisual>({.text = "80 %"})
+    .set<plum::LayoutItem>({.pushToEnd = true});
 // A layout root: UiSystem::update lays it out every frame.
 ```
 
@@ -2504,25 +2505,25 @@ world.entity().child_of(row)
 <!-- guide-example: recipe-dragging -->
 ```cpp
 const flecs::entity panel =
-    engine::makeWindow(root, {.width = engine::SizeRule::fixed(240), .gap = 10, .draggable = false});
+    plum::makeWindow(root, {.width = plum::SizeRule::fixed(240), .gap = 10, .draggable = false});
 // Drag the panel by its header. The panel is a layout root (laid out by UiSystem), so
 // layout leaves its own position alone.
-engine::makeLabel(panel, "Drag the panel by this line").set<engine::Draggable>({.target = panel});
+plum::makeLabel(panel, "Drag the panel by this line").set<plum::Draggable>({.target = panel});
 
 // A slider knob on a 200 px track: horizontal only, clamped to the track. The track is no
 // container, so layout does not place the knob (inside a container, make it Floating).
 const flecs::entity track =
     world.entity().child_of(panel)
-        .set<engine::LayoutItem>({engine::SizeRule::fixed(200), engine::SizeRule::fixed(6)})
-        .set<engine::BoxVisual>({.color = {0.3F, 0.32F, 0.4F, 1.0F}, .cornerRadii = glm::vec4{3}});
-const flecs::entity volume = engine::makeLabel(panel, "Volume 60 %", 0.0F, engine::ThemeColor::TextDim);
+        .set<plum::LayoutItem>({plum::SizeRule::fixed(200), plum::SizeRule::fixed(6)})
+        .set<plum::BoxVisual>({.color = {0.3F, 0.32F, 0.4F, 1.0F}, .cornerRadii = glm::vec4{3}});
+const flecs::entity volume = plum::makeLabel(panel, "Volume 60 %", 0.0F, plum::ThemeColor::TextDim);
 world.entity().child_of(track)
-    .set<engine::Transform2D>({.position = {120, 3}})
-    .set<engine::BoxVisual>({.size = {14, 14}, .cornerRadii = glm::vec4{7}})
-    .set<engine::Draggable>({.vertical = false, .min = {0, 3}, .max = {200, 3}, .threshold = 0})
-    .observe<engine::DragMove>([volume](engine::DragMove& move) {
+    .set<plum::Transform2D>({.position = {120, 3}})
+    .set<plum::BoxVisual>({.size = {14, 14}, .cornerRadii = glm::vec4{7}})
+    .set<plum::Draggable>({.vertical = false, .min = {0, 3}, .max = {200, 3}, .threshold = 0})
+    .observe<plum::DragMove>([volume](plum::DragMove& move) {
       const int percent = static_cast<int>(move.position.x / 2.0F);  // 0..200 px -> 0..100 %
-      volume.ensure<engine::TextVisual>().text = "Volume " + std::to_string(percent) + " %";
+      volume.ensure<plum::TextVisual>().text = "Volume " + std::to_string(percent) + " %";
     });
 ```
 
@@ -2531,23 +2532,23 @@ world.entity().child_of(track)
 
 ### Drag and drop: a reorderable list
 
-The widget does it all (see Widgets): `list.set<engine::ReorderableChildren>({.kind =
+The widget does it all (see Widgets): `list.set<plum::ReorderableChildren>({.kind =
 "row"})`. By hand, which also shows the pieces:
 
 <!-- guide-example: recipe-drag-drop -->
 ```cpp
 const flecs::entity list =
-    engine::makeWindow(root, {.width = engine::SizeRule::fixed(180), .gap = 2, .title = "Drag a row"});
+    plum::makeWindow(root, {.width = plum::SizeRule::fixed(180), .gap = 2, .title = "Drag a row"});
 for (const char* item : {"Apples", "Bread", "Cheese", "Dates"}) {
-  const flecs::entity row = engine::makeButton(list, item, {.role = engine::ThemeColor::Surface});
+  const flecs::entity row = plum::makeButton(list, item, {.role = plum::ThemeColor::Surface});
   // Every row is both draggable and a drop target for rows. Rows are laid out: while one
   // is dragged it keeps its slot; dropped on another row it moves before or after it.
-  row.set<engine::Draggable>({.dropKind = "row"}).set<engine::DropTarget>({.accepts = "row"});
-  row.observe<engine::Drop>([](flecs::entity self, engine::Drop& drop) {
-    if (drop.local.y < self.get<engine::LayoutRect>().size.y * 0.5F) {
-      engine::placeBefore(drop.dragged, self);
+  row.set<plum::Draggable>({.dropKind = "row"}).set<plum::DropTarget>({.accepts = "row"});
+  row.observe<plum::Drop>([](flecs::entity self, plum::Drop& drop) {
+    if (drop.local.y < self.get<plum::LayoutRect>().size.y * 0.5F) {
+      plum::placeBefore(drop.dragged, self);
     } else {
-      engine::placeAfter(drop.dragged, self);
+      plum::placeAfter(drop.dragged, self);
     }
   });
 }
@@ -2559,7 +2560,7 @@ for (const char* item : {"Apples", "Bread", "Cheese", "Dates"}) {
 A dragged entity and its children draw above their siblings by themselves, and so does
 what it carries: items snapped to it and paths running through them (`CarriedByDrag`). Highlight the
 row under a drag with `InteractiveColors` (its `dropTarget` color) or
-`has<engine::DropHovered>()`. Inside a scroll container, dragging near its edge scrolls it.
+`has<plum::DropHovered>()`. Inside a scroll container, dragging near its edge scrolls it.
 
 ### Widgets: a slider, a dropdown, a reorderable list, a resize grip
 
@@ -2570,33 +2571,33 @@ own examples under [Widgets](#widgets).
 <!-- guide-example: recipe-widgets -->
 ```cpp
 const flecs::entity panel =
-    engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 10, .title = "Widgets"});
-const flecs::entity status = engine::makeLabel(panel, "Change something", 0.0F, engine::ThemeColor::TextDim);
+    plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .gap = 10, .title = "Widgets"});
+const flecs::entity status = plum::makeLabel(panel, "Change something", 0.0F, plum::ThemeColor::TextDim);
 // A slider: the entity is the track (give it a size); a knob is created for it.
 world.entity().child_of(panel)
-    .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(6)})
-    .set<engine::Slider>({.value = 50, .min = 0, .max = 100, .step = 1})
-    .observe<engine::ValueChanged>([status](engine::ValueChanged& changed) {
-      status.ensure<engine::TextVisual>().text = "Volume " + std::to_string(static_cast<int>(changed.value));
+    .set<plum::LayoutItem>({plum::SizeRule::grow(), plum::SizeRule::fixed(6)})
+    .set<plum::Slider>({.value = 50, .min = 0, .max = 100, .step = 1})
+    .observe<plum::ValueChanged>([status](plum::ValueChanged& changed) {
+      status.ensure<plum::TextVisual>().text = "Volume " + std::to_string(static_cast<int>(changed.value));
     });
 // A dropdown selection.
 world.entity().child_of(panel)
-    .set<engine::Dropdown>({.options = {"Low", "Medium", "High"}, .selected = 1})
-    .observe<engine::SelectionChanged>([status](engine::SelectionChanged& chosen) {
-      status.ensure<engine::TextVisual>().text = "Quality " + std::to_string(chosen.index);
+    .set<plum::Dropdown>({.options = {"Low", "Medium", "High"}, .selected = 1})
+    .observe<plum::SelectionChanged>([status](plum::SelectionChanged& chosen) {
+      status.ensure<plum::TextVisual>().text = "Quality " + std::to_string(chosen.index);
     });
 // A list whose rows reorder by drag and drop.
 const flecs::entity list = world.entity().child_of(panel)
-    .set<engine::LayoutContainer>({.gap = 2, .align = engine::LayoutAlign::Stretch})
-    .set<engine::ReorderableChildren>({.kind = "row"});
+    .set<plum::LayoutContainer>({.gap = 2, .align = plum::LayoutAlign::Stretch})
+    .set<plum::ReorderableChildren>({.kind = "row"});
 for (const char* item : {"First", "Second", "Third"}) {
-  engine::makeButton(list, item, {.role = engine::ThemeColor::Surface});
+  plum::makeButton(list, item, {.role = plum::ThemeColor::Surface});
 }
-list.observe<engine::Reordered>([status](engine::Reordered&) {
-  status.ensure<engine::TextVisual>().text = "Reordered";
+list.observe<plum::Reordered>([status](plum::Reordered&) {
+  status.ensure<plum::TextVisual>().text = "Reordered";
 });
 // A grip at the panel's bottom-right corner that resizes it (never below its content).
-world.entity().child_of(panel).set<engine::ResizeHandle>({});
+world.entity().child_of(panel).set<plum::ResizeHandle>({});
 ```
 
 <img src="images/recipe-widgets.png" width="324" alt="A slider, a dropdown, a reorderable list and a resize grip">
@@ -2606,13 +2607,13 @@ world.entity().child_of(panel).set<engine::ResizeHandle>({});
 
 <!-- guide-example: recipe-text-field -->
 ```cpp
-const flecs::entity panel = engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .gap = 8});
-const flecs::entity greeting = engine::makeLabel(panel, "What is your name?");
+const flecs::entity panel = plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .gap = 8});
+const flecs::entity greeting = plum::makeLabel(panel, "What is your name?");
 const flecs::entity name =
-    world.entity().child_of(panel).set<engine::TextField>({.size = 15.0F, .placeholder = "your name"});
+    world.entity().child_of(panel).set<plum::TextField>({.size = 15.0F, .placeholder = "your name"});
 // The observer gets the field itself as `self`; only the greeting is captured.
-name.observe<engine::TextSubmitted>([greeting](flecs::entity self) {  // Enter
-  greeting.ensure<engine::TextVisual>().text = "Hello, " + self.get<engine::TextField>().text() + "!";
+name.observe<plum::TextSubmitted>([greeting](flecs::entity self) {  // Enter
+  greeting.ensure<plum::TextVisual>().text = "Hello, " + self.get<plum::TextField>().text() + "!";
 });
 // Multi-line: .multiline = true, .rows = 4
 ```
@@ -2624,15 +2625,15 @@ name.observe<engine::TextSubmitted>([greeting](flecs::entity self) {  // Enter
 
 <!-- guide-example: recipe-scrolling -->
 ```cpp
-const flecs::entity panel = engine::makeWindow(root, {.width = engine::SizeRule::fixed(200), .title = "50 rows"});
+const flecs::entity panel = plum::makeWindow(root, {.width = plum::SizeRule::fixed(200), .title = "50 rows"});
 const flecs::entity list =
     world.entity()
         .child_of(panel)
-        .set<engine::LayoutContainer>({.gap = 2, .align = engine::LayoutAlign::Stretch})
-        .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(120)})
-        .set<engine::ScrollContainer>({});
+        .set<plum::LayoutContainer>({.gap = 2, .align = plum::LayoutAlign::Stretch})
+        .set<plum::LayoutItem>({plum::SizeRule::grow(), plum::SizeRule::fixed(120)})
+        .set<plum::ScrollContainer>({});
 for (int i = 0; i < 50; ++i) {
-  world.entity().child_of(list).set<engine::TextVisual>({.text = "Row " + std::to_string(i)});
+  world.entity().child_of(list).set<plum::TextVisual>({.text = "Row " + std::to_string(i)});
 }
 ```
 
@@ -2643,11 +2644,11 @@ for (int i = 0; i < 50; ++i) {
 
 <!-- guide-example: recipe-fonts -->
 ```cpp
-const flecs::entity panel = engine::makeWindow(root, {.title = "Fonts"});
+const flecs::entity panel = plum::makeWindow(root, {.title = "Fonts"});
 // Uses the default font from registerFontAssets():
-world.entity().child_of(panel).set<engine::TextVisual>({.text = "Inter, the default font", .size = 20});
+world.entity().child_of(panel).set<plum::TextVisual>({.text = "Inter, the default font", .size = 20});
 // A specific font by path (loaded once, shared, released with the last entity using it):
-world.entity().child_of(panel).set<engine::TextVisual>(
+world.entity().child_of(panel).set<plum::TextVisual>(
     {.fontPath = "fonts/NotoSansHebrew-Regular.ttf", .text = "שלום", .size = 28});
 ```
 
@@ -2658,12 +2659,12 @@ world.entity().child_of(panel).set<engine::TextVisual>(
 
 <!-- guide-example: recipe-images -->
 ```cpp
-const flecs::entity panel = engine::makeWindow(root, {.title = "Images by path"});
-const flecs::entity row = world.entity().child_of(panel).set<engine::LayoutContainer>(
-    {.direction = engine::LayoutDirection::Row, .gap = 12});
-world.entity().child_of(row).set<engine::ImageVisual>({.path = "images/icon-128.png", .size = {48, 48}});
+const flecs::entity panel = plum::makeWindow(root, {.title = "Images by path"});
+const flecs::entity row = world.entity().child_of(panel).set<plum::LayoutContainer>(
+    {.direction = plum::LayoutDirection::Row, .gap = 12});
+world.entity().child_of(row).set<plum::ImageVisual>({.path = "images/icon-128.png", .size = {48, 48}});
 // A missing file shows a magenta/black checkerboard (and logs an error).
-world.entity().child_of(row).set<engine::ImageVisual>({.path = "images/missing.png", .size = {48, 48}});
+world.entity().child_of(row).set<plum::ImageVisual>({.path = "images/missing.png", .size = {48, 48}});
 ```
 
 <img src="images/recipe-images.png" width="192" alt="An image by path and the missing-image placeholder">
@@ -2677,34 +2678,34 @@ Paths draw in their entity's coordinates; `PathVisual` fills and strokes one,
 
 <!-- guide-example: recipe-paths -->
 ```cpp
-const flecs::entity panel = engine::makeWindow(root, {.title = "Curves and chains"});
+const flecs::entity panel = plum::makeWindow(root, {.title = "Curves and chains"});
 // A canvas: paths draw in its coordinates, from its top-left corner.
-const flecs::entity canvas = world.entity().child_of(panel).set<engine::LayoutItem>(
-    {engine::SizeRule::fixed(300), engine::SizeRule::fixed(130)});
-const auto layer = [&] { return world.entity().child_of(canvas).add<engine::Floating>(); };
+const flecs::entity canvas = world.entity().child_of(panel).set<plum::LayoutItem>(
+    {plum::SizeRule::fixed(300), plum::SizeRule::fixed(130)});
+const auto layer = [&] { return world.entity().child_of(canvas).add<plum::Floating>(); };
 const std::vector<glm::vec2> wave{{10, 110}, {40, 10}, {90, 120}, {130, 20}, {150, 70}};
 
-engine::Path spline;
+plum::Path spline;
 spline.bspline(wave);  // cubic, through the first and last point
-layer().set<engine::PathVisual>({.path = spline,
-                                 .stroke = engine::Stroke{.cap = engine::LineCap::Round,
+layer().set<plum::PathVisual>({.path = spline,
+                                 .stroke = plum::Stroke{.cap = plum::LineCap::Round,
                                                           .colors = {{0, {0.36F, 0.42F, 0.95F, 1}}, {1, {0.95F, 0.4F, 0.5F, 1}}},
                                                           .widths = {{0, 2}, {0.5F, 12}, {1, 2}}}});
-engine::Path blob;
+plum::Path blob;
 blob.bspline(std::vector<glm::vec2>{{175, 20}, {230, 5}, {260, 50}, {215, 70}, {180, 60}}, 3, true);
-layer().set<engine::PathVisual>({.path = blob, .fill = glm::vec4{0.36F, 0.42F, 0.95F, 0.4F},
-                                 .stroke = engine::Stroke{.width = 2, .color = {0.36F, 0.42F, 0.95F, 1}}});
+layer().set<plum::PathVisual>({.path = blob, .fill = glm::vec4{0.36F, 0.42F, 0.95F, 0.4F},
+                                 .stroke = plum::Stroke{.width = 2, .color = {0.36F, 0.42F, 0.95F, 1}}});
 // A chain: links on the chords of a curve, every other one edge-on.
-engine::Path hanging;
+plum::Path hanging;
 hanging.moveTo({170, 78}).quadTo({230, 112}, {290, 78});
-layer().set<engine::PathVisual>({.path = hanging})
-    .set<engine::ChainVisual>({.imagePath = "images/chain-link.png", .alternatePath = "images/chain-link-edge.png",
+layer().set<plum::PathVisual>({.path = hanging})
+    .set<plum::ChainVisual>({.imagePath = "images/chain-link.png", .alternatePath = "images/chain-link-edge.png",
                                .size = {16, 8}, .along = {.spacing = 11, .chord = true}});
 // A rope: an image bent along a curve, repeating at its own aspect ratio.
-engine::Path rope;
+plum::Path rope;
 rope.moveTo({175, 118}).cubicTo({215, 104}, {250, 134}, {295, 116});
-layer().set<engine::PathVisual>({.path = rope})
-    .set<engine::PathImageVisual>({.imagePath = "images/rope.png", .width = 10});
+layer().set<plum::PathVisual>({.path = rope})
+    .set<plum::PathImageVisual>({.imagePath = "images/rope.png", .width = 10});
 ```
 
 <img src="images/recipe-paths.png" width="384" alt="A tapered B-spline, a filled closed spline, a chain and a rope">
@@ -2719,43 +2720,43 @@ they move.
 
 <!-- guide-example: recipe-snapping -->
 ```cpp
-const flecs::entity panel = engine::makeWindow(root, {.title = "Wire the sockets"});
+const flecs::entity panel = plum::makeWindow(root, {.title = "Wire the sockets"});
 // A canvas that clips what it holds: nodes and wire ends are all its children.
 const flecs::entity canvas = world.entity().child_of(panel)
-    .set<engine::LayoutItem>({engine::SizeRule::fixed(260), engine::SizeRule::fixed(110)})
-    .set<engine::BoxVisual>({.color = {0.1F, 0.11F, 0.14F, 1}})
-    .set<engine::ClipsChildren>({});
+    .set<plum::LayoutItem>({plum::SizeRule::fixed(260), plum::SizeRule::fixed(110)})
+    .set<plum::BoxVisual>({.color = {0.1F, 0.11F, 0.14F, 1}})
+    .set<plum::ClipsChildren>({});
 // A node: a draggable box with a socket, a SnapPoint that takes "wire" ends.
 const auto node = [&](glm::vec2 at, float socketX) {
-  const flecs::entity box = world.entity().child_of(canvas).add<engine::Floating>()
-      .set<engine::Transform2D>({.position = at})
-      .set<engine::BoxVisual>({.size = {60, 36}, .color = {0.25F, 0.27F, 0.35F, 1}, .pivot = {0, 0},
+  const flecs::entity box = world.entity().child_of(canvas).add<plum::Floating>()
+      .set<plum::Transform2D>({.position = at})
+      .set<plum::BoxVisual>({.size = {60, 36}, .color = {0.25F, 0.27F, 0.35F, 1}, .pivot = {0, 0},
                                .cornerRadii = glm::vec4{6}})
-      .set<engine::Draggable>({});
+      .set<plum::Draggable>({});
   return world.entity().child_of(box)
-      .set<engine::Transform2D>({.position = {socketX, 18}})
-      .set<engine::BoxVisual>({.size = {10, 10}, .color = {0.7F, 0.72F, 0.8F, 1}, .cornerRadii = glm::vec4{5}})
-      .set<engine::SnapPoint>({.accepts = "wire", .radius = 14});
+      .set<plum::Transform2D>({.position = {socketX, 18}})
+      .set<plum::BoxVisual>({.size = {10, 10}, .color = {0.7F, 0.72F, 0.8F, 1}, .cornerRadii = glm::vec4{5}})
+      .set<plum::SnapPoint>({.accepts = "wire", .radius = 14});
 };
 const flecs::entity out = node({12, 16}, 60);
 node({180, 58}, 0);
 // The wire's ends: dots that snap onto sockets by their centre. They stay children of
 // the canvas (never of a node), so no node's clipping cuts them.
 const auto end = [&](glm::vec2 at) {
-  return world.entity().child_of(canvas).add<engine::Floating>()
-      .set<engine::Transform2D>({.position = at})
-      .set<engine::BoxVisual>({.size = {8, 8}, .color = {0.36F, 0.42F, 0.95F, 1}, .cornerRadii = glm::vec4{4}})
-      .set<engine::Draggable>({.dropKind = "wire"});
+  return world.entity().child_of(canvas).add<plum::Floating>()
+      .set<plum::Transform2D>({.position = at})
+      .set<plum::BoxVisual>({.size = {8, 8}, .color = {0.36F, 0.42F, 0.95F, 1}, .cornerRadii = glm::vec4{4}})
+      .set<plum::Draggable>({.dropKind = "wire"});
 };
-const flecs::entity a = end({0, 0}).add<engine::SnappedTo>(out);  // starts on a socket
+const flecs::entity a = end({0, 0}).add<plum::SnappedTo>(out);  // starts on a socket
 const flecs::entity b = end({140, 92});                          // drag it onto the other
 // The wire runs through its ends: rebuilt whenever one moves (dragged, or carried along
 // by the node it is snapped to).
-world.entity().child_of(canvas).add<engine::Floating>().set<engine::PathThrough>(
+world.entity().child_of(canvas).add<plum::Floating>().set<plum::PathThrough>(
     {.points = {a, b}, .build = [](std::span<const glm::vec2> p) {
-       engine::Path path;
+       plum::Path path;
        path.moveTo(p[0]).cubicTo(p[0] + glm::vec2{40, 0}, p[1] - glm::vec2{40, 0}, p[1]);
-       return engine::PathVisual{.path = path, .stroke = engine::Stroke{.width = 2.5F, .color = {0.36F, 0.42F, 0.95F, 1}}};
+       return plum::PathVisual{.path = path, .stroke = plum::Stroke{.width = 2.5F, .color = {0.36F, 0.42F, 0.95F, 1}}};
      }});
 ```
 
@@ -2767,15 +2768,15 @@ world.entity().child_of(canvas).add<engine::Floating>().set<engine::PathThrough>
 <!-- guide-example: recipe-live-label -->
 ```cpp
 const flecs::entity window =
-    engine::makeWindow(root, {.width = engine::SizeRule::fixed(220), .layer = 2, .title = "Status"});
-engine::makeLabel(window, "Everything is fine");
+    plum::makeWindow(root, {.width = plum::SizeRule::fixed(220), .layer = 2, .title = "Status"});
+plum::makeLabel(window, "Everything is fine");
 // The label's update lives with it: updateAnimations() runs it every frame.
-const flecs::entity uptime = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
-uptime.set<engine::Animated>({[](flecs::entity e, const engine::AnimationTime& time) {
-  e.ensure<engine::TextVisual>().text = "up " + std::to_string(static_cast<int>(time.seconds)) + " s";
+const flecs::entity uptime = plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim);
+uptime.set<plum::Animated>({[](flecs::entity e, const plum::AnimationTime& time) {
+  e.ensure<plum::TextVisual>().text = "up " + std::to_string(static_cast<int>(time.seconds)) + " s";
 }});
-engine::makeButton(window, "Close").observe<engine::Click>([window](engine::Click&) {
-  window.add<engine::Hidden>();
+plum::makeButton(window, "Close").observe<plum::Click>([window](plum::Click&) {
+  window.add<plum::Hidden>();
 });
 ```
 
@@ -2795,41 +2796,41 @@ is full.
 <!-- guide-example: recipe-animation -->
 ```cpp
 const flecs::entity window =
-    engine::makeWindow(root, {.width = engine::SizeRule::fixed(224), .gap = 8, .title = "Download"});
-const flecs::entity row = world.entity().child_of(window).set<engine::LayoutContainer>(
-    {.direction = engine::LayoutDirection::Row, .gap = 8, .align = engine::LayoutAlign::Center});
-const flecs::entity more = engine::makeButton(row, "More");
+    plum::makeWindow(root, {.width = plum::SizeRule::fixed(224), .gap = 8, .title = "Download"});
+const flecs::entity row = world.entity().child_of(window).set<plum::LayoutContainer>(
+    {.direction = plum::LayoutDirection::Row, .gap = 8, .align = plum::LayoutAlign::Center});
+const flecs::entity more = plum::makeButton(row, "More");
 // A busy square turning at a constant rate. Animated entities are Floating: layout does
 // not place them, so what the animation writes stays.
-const flecs::entity holder = world.entity().child_of(row).set<engine::LayoutItem>(
-    {engine::SizeRule::fixed(16), engine::SizeRule::fixed(16)});
-const flecs::entity spinner = world.entity().child_of(holder).add<engine::Floating>()
-    .set<engine::Transform2D>({.position = {8, 8}, .rotation = 0.4F})
-    .set<engine::BoxVisual>({.size = {10, 10}, .color = {0.4F, 0.6F, 1, 1}});
-engine::animate(spinner, engine::spin(4.0F));
+const flecs::entity holder = world.entity().child_of(row).set<plum::LayoutItem>(
+    {plum::SizeRule::fixed(16), plum::SizeRule::fixed(16)});
+const flecs::entity spinner = world.entity().child_of(holder).add<plum::Floating>()
+    .set<plum::Transform2D>({.position = {8, 8}, .rotation = 0.4F})
+    .set<plum::BoxVisual>({.size = {10, 10}, .color = {0.4F, 0.6F, 1, 1}});
+plum::animate(spinner, plum::spin(4.0F));
 // A bar whose fill follows its width with a spring and fades to its new color.
 const flecs::entity track = world.entity().child_of(window)
-    .set<engine::LayoutItem>({engine::SizeRule::fixed(200), engine::SizeRule::fixed(8)})
-    .set<engine::BoxVisual>({})
-    .set<engine::Themed>({.box = engine::ThemeColor::Field, .radius = engine::ThemeRadius::Round});
-const flecs::entity fill = world.entity().child_of(track).add<engine::Floating>()
-    .set<engine::Transform2D>({})
-    .set<engine::BoxVisual>({.size = {50, 8}, .color = {0.4F, 0.6F, 1, 1}, .pivot = {0, 0}})
-    .set<engine::Themed>({.radius = engine::ThemeRadius::Round});
-const engine::AnimatedField size = engine::field(&engine::BoxVisual::size);
-engine::animate(fill, engine::Spring{.field = size});
-engine::animate(fill, engine::Transition{.field = engine::field(&engine::BoxVisual::color), .seconds = 0.5F});
+    .set<plum::LayoutItem>({plum::SizeRule::fixed(200), plum::SizeRule::fixed(8)})
+    .set<plum::BoxVisual>({})
+    .set<plum::Themed>({.box = plum::ThemeColor::Field, .radius = plum::ThemeRadius::Round});
+const flecs::entity fill = world.entity().child_of(track).add<plum::Floating>()
+    .set<plum::Transform2D>({})
+    .set<plum::BoxVisual>({.size = {50, 8}, .color = {0.4F, 0.6F, 1, 1}, .pivot = {0, 0}})
+    .set<plum::Themed>({.radius = plum::ThemeRadius::Round});
+const plum::AnimatedField size = plum::field(&plum::BoxVisual::size);
+plum::animate(fill, plum::Spring{.field = size});
+plum::animate(fill, plum::Transition{.field = plum::field(&plum::BoxVisual::color), .seconds = 0.5F});
 // The handler only sets the new values; the animations show the way there.
-more.observe<engine::Click>([fill, size, spinner](engine::Click&) {
+more.observe<plum::Click>([fill, size, spinner](plum::Click&) {
   // Where the width is heading, not where it is on the way.
-  const float width = std::min(engine::animationTarget(fill, size)->x + 50.0F, 200.0F);
-  engine::BoxVisual& box = fill.ensure<engine::BoxVisual>();
+  const float width = std::min(plum::animationTarget(fill, size)->x + 50.0F, 200.0F);
+  plum::BoxVisual& box = fill.ensure<plum::BoxVisual>();
   box.size.x = width;
   if (width == 200.0F) {
     box.color = {0.3F, 0.8F, 0.4F, 1};
-    engine::stopAnimations(spinner);
+    plum::stopAnimations(spinner);
   }
-  fill.modified<engine::BoxVisual>();
+  fill.modified<plum::BoxVisual>();
 });
 ```
 
@@ -2844,32 +2845,32 @@ Escape and outside clicks close nothing unless its flags say so, and then they o
 
 <!-- guide-example: recipe-modal -->
 ```cpp
-const flecs::entity note = engine::makeWindow(root, {.width = engine::SizeRule::fixed(300), .title = "Note"});
-const flecs::entity status = engine::makeLabel(note, "Unsaved changes");
-world.entity().child_of(note).set<engine::TextField>({.placeholder = "Blocked while the dialog is open"});
+const flecs::entity note = plum::makeWindow(root, {.width = plum::SizeRule::fixed(300), .title = "Note"});
+const flecs::entity status = plum::makeLabel(note, "Unsaved changes");
+world.entity().child_of(note).set<plum::TextField>({.placeholder = "Blocked while the dialog is open"});
 
 // A decision the user has to make: nothing behind the dialog takes input until it closes.
-const flecs::entity dialog = engine::makeWindow(
-    root, {.position = {40, 50}, .width = engine::SizeRule::fixed(280), .border = true});
+const flecs::entity dialog = plum::makeWindow(
+    root, {.position = {40, 50}, .width = plum::SizeRule::fixed(280), .border = true});
 // Escape asks to close; outside clicks do not. Everything behind it is dimmed.
-dialog.set<engine::Modal>({.closeOnEscape = true, .dim = 0.35F});
-engine::makeLabel(dialog, "Discard changes?", 17.0F);
-engine::makeLabel(dialog, "Your edits to this note will be lost.", 0.0F, engine::ThemeColor::TextDim);
-const flecs::entity buttons = world.entity().child_of(dialog).set<engine::LayoutContainer>(
-    {.direction = engine::LayoutDirection::Row, .gap = 8, .justify = engine::LayoutJustify::End});
+dialog.set<plum::Modal>({.closeOnEscape = true, .dim = 0.35F});
+plum::makeLabel(dialog, "Discard changes?", 17.0F);
+plum::makeLabel(dialog, "Your edits to this note will be lost.", 0.0F, plum::ThemeColor::TextDim);
+const flecs::entity buttons = world.entity().child_of(dialog).set<plum::LayoutContainer>(
+    {.direction = plum::LayoutDirection::Row, .gap = 8, .justify = plum::LayoutJustify::End});
 // The close action is the application's: both buttons and Escape remove the dialog.
 // After the events: deleting the window of the button being clicked must wait until the
 // click has been delivered (see afterEvents).
 const auto close = [status](flecs::entity window, const char* outcome) {
-  status.ensure<engine::TextVisual>().text = outcome;
-  engine::afterEvents(window.world(), [window] { window.destruct(); });
+  status.ensure<plum::TextVisual>().text = outcome;
+  plum::afterEvents(window.world(), [window] { window.destruct(); });
 };
-engine::makeButton(buttons, "Keep editing").observe<engine::Click>([dialog, close](engine::Click&) {
+plum::makeButton(buttons, "Keep editing").observe<plum::Click>([dialog, close](plum::Click&) {
   close(dialog, "Still editing");
 });
-engine::makeButton(buttons, "Discard", {.role = engine::ThemeColor::Danger})
-    .observe<engine::Click>([dialog, close](engine::Click&) { close(dialog, "Discarded"); });
-dialog.observe<engine::CloseRequested>([dialog, close](engine::CloseRequested&) {
+plum::makeButton(buttons, "Discard", {.role = plum::ThemeColor::Danger})
+    .observe<plum::Click>([dialog, close](plum::Click&) { close(dialog, "Discarded"); });
+dialog.observe<plum::CloseRequested>([dialog, close](plum::CloseRequested&) {
   close(dialog, "Still editing");
 });
 ```
@@ -2889,27 +2890,27 @@ See [State and bindings](#state-and-bindings).
 <!-- guide-example: recipe-bindings -->
 ```cpp
 // The application's state: plain values the UI follows (copies share one value).
-const engine::State<bool> sound{true};
-const engine::State<float> volume{0.6F};
+const plum::State<bool> sound{true};
+const plum::State<float> volume{0.6F};
 
 const flecs::entity window =
-    engine::makeWindow(root, {.width = engine::SizeRule::fixed(240), .title = "Audio"});
+    plum::makeWindow(root, {.width = plum::SizeRule::fixed(240), .title = "Audio"});
 // Two-way: the widgets show the States, and what the user changes is written back.
-const flecs::entity enabled = world.entity().child_of(window).set<engine::Checkbox>({.label = "Sound"});
-engine::bind(enabled, &engine::Checkbox::checked, sound);
+const flecs::entity enabled = world.entity().child_of(window).set<plum::Checkbox>({.label = "Sound"});
+plum::bind(enabled, &plum::Checkbox::checked, sound);
 const flecs::entity slider = world.entity().child_of(window)
-    .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fixed(6)})
-    .set<engine::Slider>({});
-engine::bind(slider, &engine::Slider::value, volume);
+    .set<plum::LayoutItem>({plum::SizeRule::grow(), plum::SizeRule::fixed(6)})
+    .set<plum::Slider>({});
+plum::bind(slider, &plum::Slider::value, volume);
 // Computed: they run again whenever a State they read changes.
-engine::bindShown(slider, [sound] { return sound.get(); });
-const flecs::entity status = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
-engine::bindText(status, [sound, volume] {
+plum::bindShown(slider, [sound] { return sound.get(); });
+const flecs::entity status = plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim);
+plum::bindText(status, [sound, volume] {
   return sound.get() ? "Volume " + std::to_string(static_cast<int>(std::lround(volume.get() * 100))) + " %"
                      : std::string{"Muted"};
 });
 // Code changes only the State; the checkbox, the slider and the label follow in this frame.
-engine::makeButton(window, "Mute").observe<engine::Click>([sound](engine::Click&) { sound.set(false); });
+plum::makeButton(window, "Mute").observe<plum::Click>([sound](plum::Click&) { sound.set(false); });
 ```
 
 <img src="images/recipe-bindings.png" width="304" alt="Audio settings kept in States">
@@ -2924,40 +2925,40 @@ changes only its row, and sorting moves the rows instead of rebuilding them. See
 <!-- guide-example: recipe-list -->
 ```cpp
 // The list is application state; every row follows its item by key (`id`).
-const engine::State<std::vector<Errand>> errands{std::vector<Errand>{
+const plum::State<std::vector<Errand>> errands{std::vector<Errand>{
     {1, "Buy milk"}, {2, "Post the letter", true}, {3, "Call the plumber"}}};
-const engine::State<int> nextId{4};
+const plum::State<int> nextId{4};
 
 const flecs::entity window =
-    engine::makeWindow(root, {.width = engine::SizeRule::fixed(260), .title = "Errands"});
-const flecs::entity field = world.entity().child_of(window).set<engine::TextField>({.placeholder = "New errand"});
-field.observe<engine::TextSubmitted>([field, errands, nextId] {
+    plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .title = "Errands"});
+const flecs::entity field = world.entity().child_of(window).set<plum::TextField>({.placeholder = "New errand"});
+field.observe<plum::TextSubmitted>([field, errands, nextId] {
   const int id = nextId.peek();
   nextId.set(id + 1);
-  errands.mutate([&](std::vector<Errand>& v) { v.push_back({id, field.get<engine::TextField>().text()}); });
-  field.ensure<engine::TextField>().editor.setText("");
-  field.modified<engine::TextField>();
+  errands.mutate([&](std::vector<Errand>& v) { v.push_back({id, field.get<plum::TextField>().text()}); });
+  field.ensure<plum::TextField>().editor.setText("");
+  field.modified<plum::TextField>();
 });
 
-const flecs::entity list = world.entity().child_of(window).set<engine::LayoutContainer>(
-    {.direction = engine::LayoutDirection::Column, .gap = 2, .align = engine::LayoutAlign::Stretch});
-engine::bindEach(list, errands, [](const Errand& e) { return e.id; },
-                 [errands](flecs::entity list, engine::State<Errand> errand) {
-  const flecs::entity row = list.world().entity().child_of(list).set<engine::LayoutContainer>(
-      {.direction = engine::LayoutDirection::Row, .gap = 6, .align = engine::LayoutAlign::Center});
-  const flecs::entity check = row.world().entity().child_of(row).set<engine::Checkbox>({})
-      .set<engine::LayoutItem>({engine::SizeRule::grow(), engine::SizeRule::fit()});
+const flecs::entity list = world.entity().child_of(window).set<plum::LayoutContainer>(
+    {.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch});
+plum::bindEach(list, errands, [](const Errand& e) { return e.id; },
+                 [errands](flecs::entity list, plum::State<Errand> errand) {
+  const flecs::entity row = list.world().entity().child_of(list).set<plum::LayoutContainer>(
+      {.direction = plum::LayoutDirection::Row, .gap = 6, .align = plum::LayoutAlign::Center});
+  const flecs::entity check = row.world().entity().child_of(row).set<plum::Checkbox>({})
+      .set<plum::LayoutItem>({plum::SizeRule::grow(), plum::SizeRule::fit()});
   // The row shows its item...
-  engine::bindWith<engine::Checkbox>(check, [errand](engine::Checkbox& c) {
+  plum::bindWith<plum::Checkbox>(check, [errand](plum::Checkbox& c) {
     c.checked = errand.get().done;
     c.label = errand.get().title;
   });
   // ...and changes it: the change is written into the list.
-  check.observe<engine::Toggled>([errand](engine::Toggled& t) {
+  check.observe<plum::Toggled>([errand](plum::Toggled& t) {
     errand.mutate([&](Errand& e) { e.done = t.on; });
   });
   // Removing the item removes its row (after the events, so this click is safe).
-  engine::makeButton(row, "\u00d7", {.padding = {6, 0, 6, 0}}).observe<engine::Click>([errands, errand](engine::Click&) {
+  plum::makeButton(row, "\u00d7", {.padding = {6, 0, 6, 0}}).observe<plum::Click>([errands, errand](plum::Click&) {
     errands.mutate([id = errand.peek().id](std::vector<Errand>& v) {
       std::erase_if(v, [id](const Errand& e) { return e.id == id; });
     });
@@ -2965,8 +2966,8 @@ engine::bindEach(list, errands, [](const Errand& e) { return e.id; },
   return row;
 });
 
-const flecs::entity left = engine::makeLabel(window, "", 0.0F, engine::ThemeColor::TextDim);
-engine::bindText(left, [errands] {
+const flecs::entity left = plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim);
+plum::bindText(left, [errands] {
   return std::to_string(std::ranges::count(errands.get(), false, &Errand::done)) + " left";
 });
 ```
@@ -3005,11 +3006,11 @@ edges stay hard), so draws with different clips still share a draw call.
 
 ```cpp
 // A list with rounded corners inside a turned card: rows drawn in it are cut by both.
-engine::ClipShape card{.toLocal = glm::inverse(engine::affine2D({300, 200}, 0.2F, glm::vec2{1})),
+plum::ClipShape card{.toLocal = glm::inverse(plum::affine2D({300, 200}, 0.2F, glm::vec2{1})),
                        .halfSize = {150, 100}, .radii = glm::vec4{12}};
-const engine::ClipId cardClip = renderer.addClip(
-    {.rect = engine::transformedBounds(glm::inverse(card.toLocal), -card.halfSize, card.halfSize), .shape = card});
-const engine::ClipId listClip = renderer.addClip({.rect = {{200, 150}, {420, 260}}, .parent = cardClip});
+const plum::ClipId cardClip = renderer.addClip(
+    {.rect = plum::transformedBounds(glm::inverse(card.toLocal), -card.halfSize, card.halfSize), .shape = card});
+const plum::ClipId listClip = renderer.addClip({.rect = {{200, 150}, {420, 260}}, .parent = cardClip});
 renderer.drawBox({.center = {300, 160}, .size = {260, 30}, .color = {1, 1, 1, 1}, .clipId = listClip});
 ```
 `requestScreenshot(done)` captures the next frame; `done` gets its pixels (`Screenshot`:
@@ -3033,15 +3034,15 @@ are drawn; a shape that changes every frame builds new data each frame, and data
 drew in the last frame is dropped once it is most of it.
 
 ```cpp
-engine::Path wave;
+plum::Path wave;
 wave.bspline(std::vector<glm::vec2>{{20, 80}, {60, 10}, {100, 120}, {140, 30}, {180, 90}});
 renderer.drawPath({.path = &wave,
-                   .stroke = engine::Stroke{.width = 6, .color = {0.2F, 0.6F, 1, 0.8F},
-                                            .cap = engine::LineCap::Round}});
-engine::Path blob;
+                   .stroke = plum::Stroke{.width = 6, .color = {0.2F, 0.6F, 1, 0.8F},
+                                            .cap = plum::LineCap::Round}});
+plum::Path blob;
 blob.bspline(std::vector<glm::vec2>{{40, 40}, {120, 20}, {160, 90}, {70, 130}}, 3, true);
 renderer.drawPath({.path = &blob, .fill = glm::vec4{1, 0.8F, 0.2F, 1},
-                   .stroke = engine::Stroke{.width = 2, .color = {0, 0, 0, 1}}});
+                   .stroke = plum::Stroke{.width = 2, .color = {0, 0, 0, 1}}});
 ```
 
 `Stroke` fields: `width` (path units), `color` (straight RGBA), `cap` (`Butt`, `Round`,
@@ -3067,8 +3068,8 @@ move them along; `index` stays with an item as it moves, so alternating looks (e
 other link turned edge-on) move with the chain.
 
 ```cpp
-for (const engine::PathPlacement& link :
-     engine::placeAlongPath(track, {.spacing = 18, .offset = time * 40, .chord = true})) {
+for (const plum::PathPlacement& link :
+     plum::placeAlongPath(track, {.spacing = 18, .offset = time * 40, .chord = true})) {
   renderer.drawImage({.image = link.index % 2 == 0 ? linkFace : linkEdge, .center = link.position,
                       .size = {22, 12}, .rotation = link.rotation});
 }
@@ -3083,7 +3084,7 @@ so the strip stays closed; the inside of curves tighter than half the width fold
 The strip's edges are the image's own edges: give it a transparent row along the top
 and bottom for smooth edges.
 
-**Partial redraws** (on by default; `setPartialRedraw(false)` or `ENGINE_PARTIAL_REDRAW=0`
+**Partial redraws** (on by default; `setPartialRedraw(false)` or `PLUM_PARTIAL_REDRAW=0`
 turn them off): the frame is kept in an offscreen buffer and copied to the window. Each
 frame's quads are compared with the last frame's (`DrawList::footprints()`: a hash of
 everything that decides their pixels, and where they can be); only where something
@@ -3091,7 +3092,7 @@ appeared, disappeared, moved or changed is drawn again, as up to 8 disjoint rect
 (`computeDamage`, `render/damage.hpp`). A change that an unchanged opaque box drawn after it
 covers (an animation behind a window) is not drawn at all. `stats().redrawnFraction` is
 the share of the window drawn again, `stats().gpuMilliseconds` the GPU time of a recent
-frame; `ENGINE_DEBUG_DAMAGE=1` outlines the redrawn areas. A frame whose quads did not
+frame; `PLUM_DEBUG_DAMAGE=1` outlines the redrawn areas. A frame whose quads did not
 change is skipped entirely: no copy to the window and no GPU frame (`bgfx::frame()`); the
 window keeps its content (`stats().presented` is false, `stats().keptFrames` counts them).
 It is presented anyway when the window may have lost its content (`IWindow::takeContentLost()`:
@@ -3158,7 +3159,7 @@ Paths are relative to `AssetConfig::root`.
   the event is on. Inside a handler, do not create observers for the same event (building
   a dialog with buttons from a button's `Click`) and do not delete an ancestor of the
   entity the event is on (closing a window from its own button): both crash. Queue such
-  work with `engine::afterEvents(world, [=] { ... })` (`ecs/after_events.hpp`);
+  work with `plum::afterEvents(world, [=] { ... })` (`ecs/after_events.hpp`);
   `UiSystem::update` runs the queue at its end, outside every handler (by hand:
   `runAfterEvents(world)`). Setting components, adding tags such as `Hidden`, and changes
   through the handler's own `self` parameter are safe without it. See the recipe
@@ -3174,7 +3175,7 @@ Paths are relative to `AssetConfig::root`.
   `TextField` is added.
 - **Laid-out children need no `LayoutItem`.** Code that looks for a container's laid-out
   children with `has<LayoutItem>()` misses the ones without an explicit one (and finds
-  nothing in a list built without them); use `engine::isLayoutItem(child)`, which also
+  nothing in a list built without them); use `plum::isLayoutItem(child)`, which also
   skips `Floating` overlays such as scrollbar tracks.
 - **Lifetimes.** Handles release GPU resources through the renderer: keep them (and the
   flecs world) inside the injector's lifetime. Components hold their fonts and images;
@@ -3224,7 +3225,7 @@ Paths are relative to `AssetConfig::root`.
   component or tag (also inside observers you trigger) moves the entity to another flecs
   table; re-read components afterwards or copy them first.
 - **Web stack size:** the engine links web programs with a 1 MiB stack
-  (`-sSTACK_SIZE=1MB` from `engine_core`); Emscripten's 64 KiB default overflowed, which in
+  (`-sSTACK_SIZE=1MB` from `plum_core`); Emscripten's 64 KiB default overflowed, which in
   release builds shows up as heap corruption (e.g. a crash in `malloc`), not a clear error.
 - **Events are entity-local** (see Events).
 
@@ -3233,7 +3234,7 @@ Paths are relative to `AssetConfig::root`.
 Every change to a public header, component, event, service or the frame loop updates this
 guide in the same commit. The recipes are examples like the others (below); their behavior
 is tested in `tests/docs_examples_test.cpp`, which builds them by name
-(`engine::guide::example("recipe-...")`).
+(`plum::guide::example("recipe-...")`).
 
 **Pictures.** Each `<!-- guide-example: name -->` block shows the code between
 `// guide:begin name` and `// guide:end` in `docs/examples/guide_examples.cpp` and its

@@ -1,4 +1,4 @@
-// The browser side of accessibility (engine/accessibility/src/accessibility_web.js) against
+// The browser side of accessibility (plum/accessibility/src/accessibility_web.js) against
 // a minimal fake DOM: elements, attributes, positions, order, removal, focus in both
 // directions and screen-reader clicks. Run: node tests/web/accessibility_web_test.js
 // (CI's web job; the real page is checked by tools/web-interaction-test.mjs).
@@ -19,7 +19,7 @@ class El {
 }
 global.document = { createElement: () => new El(), body: new El(), title: 'Page', activeElement: null };
 global.addToLibrary = (o) => { global.lib = o; };
-require(path.join(__dirname, '../../engine/accessibility/src/accessibility_web.js'));
+require(path.join(__dirname, '../../plum/accessibility/src/accessibility_web.js'));
 const a = lib.$engineA11y;
 const node = (id, role, name, children = [], extra = {}) => ({id, role, name, value: '', description: '', placeholder: '', bounds: [1, 2, 11, 22], children, ...extra});
 a.apply({focus: 0, nodes: [node(0, 'Window', '', [5]), node(5, 'Group', 'Settings', [6, 7]),

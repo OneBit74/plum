@@ -3,22 +3,22 @@
 #include <numbers>
 #include <vector>
 
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/interaction.hpp"
-#include "engine/ecs/scene.hpp"
-#include "engine/ecs/ui.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/ui.hpp"
 #include "mocks.hpp"
 
 namespace {
 
-using engine::PathThrough;
-using engine::PathVisual;
-using engine::Transform2D;
+using plum::PathThrough;
+using plum::PathVisual;
+using plum::Transform2D;
 
 class PathThroughTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    engine::registerSceneComponents(world);
+    plum::registerSceneComponents(world);
     root = world.entity().set<Transform2D>({});
   }
 
@@ -30,14 +30,14 @@ class PathThroughTest : public ::testing::Test {
     return world.entity().child_of(parent).set<PathThrough>(
         {.points = std::move(points), .build = [this](std::span<const glm::vec2> p) {
            built.emplace_back(p.begin(), p.end());
-           engine::Path path;
+           plum::Path path;
            path.moveTo(p[0]).lineTo(p[1]);
            return PathVisual{.path = path};
          }});
   }
   void frame() {
-    engine::updateWorldTransforms(root);
-    engine::updatePathsThrough(world);
+    plum::updateWorldTransforms(root);
+    plum::updatePathsThrough(world);
   }
   static void expectNear(glm::vec2 actual, glm::vec2 expected) {
     EXPECT_NEAR(actual.x, expected.x, 1e-3F);
@@ -126,22 +126,22 @@ TEST_F(PathThroughTest, ClearingLastRebuildsAndAReplacedPathVisualIsNotKept) {
 // both ends, all follow within the frame of the drag.
 TEST(PathThroughUiTest, AWireFollowsASnappedEndInTheFrameOfTheDrag) {
   flecs::world world;
-  engine::UiSystem ui{world};
-  ::testing::NiceMock<engine::testing_support::MockRenderer> renderer;
+  plum::UiSystem ui{world};
+  ::testing::NiceMock<plum::testing_support::MockRenderer> renderer;
   ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 600}));
   const flecs::entity root = world.entity().set<Transform2D>({});
   const flecs::entity node = world.entity()
                                  .child_of(root)
                                  .set<Transform2D>({.position = {100, 100}})
-                                 .set<engine::BoxVisual>({.size = {40, 40}})
-                                 .set<engine::Draggable>({});
+                                 .set<plum::BoxVisual>({.size = {40, 40}})
+                                 .set<plum::Draggable>({});
   const flecs::entity socket = world.entity().child_of(node).set<Transform2D>({.position = {20, 0}});
   const flecs::entity end = world.entity().child_of(root).set<Transform2D>({});
   const flecs::entity start = world.entity().child_of(root).set<Transform2D>({.position = {10, 10}});
-  end.add<engine::SnappedTo>(socket);
+  end.add<plum::SnappedTo>(socket);
   const flecs::entity wire = world.entity().child_of(root).set<PathThrough>(
       {.points = {start, end}, .build = [](std::span<const glm::vec2> p) {
-         engine::Path path;
+         plum::Path path;
          path.moveTo(p[0]).lineTo(p[1]);
          return PathVisual{.path = path};
        }});

@@ -2,9 +2,9 @@
 
 #include <gtest/gtest.h>
 
-#include "engine/platform/window.hpp"
+#include "plum/platform/window.hpp"
 
-namespace engine {
+namespace plum {
 namespace {
 
 // A laptop screen (menu bar 25, Dock 80 tall) and a monitor to its right.
@@ -44,4 +44,4 @@ TEST(KeepOnScreen, AcrossTwoMonitorsItMovesOntoTheOneShowingMostOfIt) {
 }
 
 }  // namespace
-}  // namespace engine
+}  // namespace plum

@@ -2,9 +2,9 @@
 
 #include <fruit/fruit.h>
 
-#include "engine/assets/image_cache.hpp"
+#include "plum/assets/image_cache.hpp"
 
-namespace engine::testing_support {
+namespace plum::testing_support {
 
 // An ImageCache wired to a (mock) renderer, the same way the composition root wires it.
 inline fruit::Component<IImageCache> getTestImageCacheComponent(IRenderer* renderer,
@@ -15,4 +15,4 @@ inline fruit::Component<IImageCache> getTestImageCacheComponent(IRenderer* rende
       .install(getImageCacheComponent);
 }
 
-}  // namespace engine::testing_support
+}  // namespace plum::testing_support

@@ -2,23 +2,23 @@
 
 #include <numbers>
 
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/interaction.hpp"
-#include "engine/ecs/scene.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/scene.hpp"
 
 namespace {
 
-using engine::BoxVisual;
-using engine::DrawOrder;
-using engine::Interactive;
-using engine::PointerState;
-using engine::Transform2D;
+using plum::BoxVisual;
+using plum::DrawOrder;
+using plum::Interactive;
+using plum::PointerState;
+using plum::Transform2D;
 
 class InteractionTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    engine::registerSceneComponents(world);
-    engine::registerInteractionComponents(world);
+    plum::registerSceneComponents(world);
+    plum::registerInteractionComponents(world);
     root = world.entity().set<Transform2D>({});
   }
 
@@ -32,8 +32,8 @@ class InteractionTest : public ::testing::Test {
   }
 
   flecs::entity pickAt(glm::vec2 point) {
-    engine::updateWorldTransforms(root);
-    return engine::pick(root, point);
+    plum::updateWorldTransforms(root);
+    return plum::pick(root, point);
   }
 
   flecs::world world;
@@ -71,7 +71,7 @@ TEST_F(InteractionTest, IgnoresNonInteractiveAndHiddenEntities) {
       {.size = {20.0F, 10.0F}});  // drawn on top but not interactive
   EXPECT_EQ(pickAt({50.0F, 50.0F}), below);
 
-  below.add<engine::Hidden>();
+  below.add<plum::Hidden>();
   EXPECT_FALSE(pickAt({50.0F, 50.0F}).is_valid());
 }
 
@@ -87,7 +87,7 @@ TEST_F(InteractionTest, ImagesAreHitWhenTheyHaveNoBox) {
   const flecs::entity icon = world.entity()
                                  .child_of(root)
                                  .set<Transform2D>({.position = {100.0F, 100.0F}})
-                                 .set<engine::ImageVisual>({.size = {32.0F, 32.0F}})
+                                 .set<plum::ImageVisual>({.size = {32.0F, 32.0F}})
                                  .add<Interactive>();
   EXPECT_EQ(pickAt({110.0F, 90.0F}), icon);
   EXPECT_FALSE(pickAt({120.0F, 100.0F}).is_valid());
@@ -103,12 +103,12 @@ TEST_F(InteractionTest, PivotMovesTheBoxRelativeToTheOrigin) {
 class PointerInteractionTest : public InteractionTest {
  protected:
   void frame(glm::vec2 position, bool down, bool inside = true) {
-    engine::updateWorldTransforms(root);
+    plum::updateWorldTransforms(root);
     interaction.update(root, PointerState{.position = position, .primaryDown = down,
                                           .inside = inside});
   }
 
-  engine::PointerInteraction interaction;
+  plum::PointerInteraction interaction;
 };
 
 TEST_F(PointerInteractionTest, MovesHoveredToTheEntityUnderThePointer) {
@@ -116,31 +116,31 @@ TEST_F(PointerInteractionTest, MovesHoveredToTheEntityUnderThePointer) {
   const flecs::entity b = button(root, {150.0F, 50.0F});
 
   frame({50.0F, 50.0F}, false);
-  EXPECT_TRUE(a.has<engine::Hovered>());
+  EXPECT_TRUE(a.has<plum::Hovered>());
   frame({150.0F, 50.0F}, false);
-  EXPECT_FALSE(a.has<engine::Hovered>());
-  EXPECT_TRUE(b.has<engine::Hovered>());
+  EXPECT_FALSE(a.has<plum::Hovered>());
+  EXPECT_TRUE(b.has<plum::Hovered>());
   frame({150.0F, 50.0F}, false, /*inside=*/false);
-  EXPECT_FALSE(b.has<engine::Hovered>());
+  EXPECT_FALSE(b.has<plum::Hovered>());
 }
 
 TEST_F(PointerInteractionTest, PressAndReleaseOnTheSameEntityClicksOnce) {
   const flecs::entity a = button(root, {50.0F, 50.0F});
   int clicks = 0;
   glm::vec2 where{0.0F};
-  a.observe<engine::Click>([&](engine::Click& click) {
+  a.observe<plum::Click>([&](plum::Click& click) {
     ++clicks;
     where = click.position;
   });
 
   frame({50.0F, 50.0F}, true);
-  EXPECT_TRUE(a.has<engine::Pressed>());
+  EXPECT_TRUE(a.has<plum::Pressed>());
   frame({52.0F, 51.0F}, true);  // held: no click yet
   EXPECT_EQ(clicks, 0);
   frame({52.0F, 51.0F}, false);
   EXPECT_EQ(clicks, 1);
   EXPECT_EQ(where, glm::vec2(52.0F, 51.0F));
-  EXPECT_FALSE(a.has<engine::Pressed>());
+  EXPECT_FALSE(a.has<plum::Pressed>());
   frame({52.0F, 51.0F}, false);
   EXPECT_EQ(clicks, 1);
 }
@@ -149,26 +149,26 @@ TEST_F(PointerInteractionTest, ReleasingElsewhereCancelsTheClick) {
   const flecs::entity a = button(root, {50.0F, 50.0F});
   const flecs::entity b = button(root, {150.0F, 50.0F});
   int clicks = 0;
-  a.observe<engine::Click>([&](engine::Click&) { ++clicks; });
-  b.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  a.observe<plum::Click>([&](plum::Click&) { ++clicks; });
+  b.observe<plum::Click>([&](plum::Click&) { ++clicks; });
 
   frame({50.0F, 50.0F}, true);
   frame({150.0F, 50.0F}, true);
   frame({150.0F, 50.0F}, false);
   EXPECT_EQ(clicks, 0);
-  EXPECT_FALSE(a.has<engine::Pressed>());
+  EXPECT_FALSE(a.has<plum::Pressed>());
 }
 
 TEST_F(PointerInteractionTest, APressActsWhereTheButtonWentDown) {
   const flecs::entity a = button(root, {50.0F, 50.0F});
   const flecs::entity b = button(root, {150.0F, 50.0F});
-  engine::updateWorldTransforms(root);
+  plum::updateWorldTransforms(root);
   // Pressed over a, the frame samples the pointer over b already.
   interaction.update(root, PointerState{.position = {150.0F, 50.0F}, .primaryDown = true,
                                         .inside = true, .pressPosition = glm::vec2{50.0F, 50.0F}});
-  EXPECT_TRUE(a.has<engine::Pressed>());
-  EXPECT_FALSE(b.has<engine::Pressed>());
-  EXPECT_TRUE(b.has<engine::Hovered>());  // hover follows the current position
+  EXPECT_TRUE(a.has<plum::Pressed>());
+  EXPECT_FALSE(b.has<plum::Pressed>());
+  EXPECT_TRUE(b.has<plum::Hovered>());  // hover follows the current position
   EXPECT_EQ(interaction.pressTarget(), a);
 }
 
@@ -176,21 +176,21 @@ TEST_F(PointerInteractionTest, APressActsWhereTheButtonWentDown) {
 TEST_F(PointerInteractionTest, AClickShorterThanAFrameStillClicks) {
   const flecs::entity a = button(root, {50.0F, 50.0F});
   int clicks = 0;
-  a.observe<engine::Click>([&](engine::Click&) { ++clicks; });
-  engine::updateWorldTransforms(root);
+  a.observe<plum::Click>([&](plum::Click&) { ++clicks; });
+  plum::updateWorldTransforms(root);
   interaction.update(root, PointerState{.position = {50.0F, 50.0F}, .primaryDown = false, .inside = true,
                                         .buttonEvents = {{true, {50.0F, 50.0F}}, {false, {50.0F, 50.0F}}}});
   EXPECT_EQ(clicks, 1);
   EXPECT_TRUE(interaction.pressedThisFrame());
   EXPECT_EQ(interaction.pressTarget(), a);
-  EXPECT_FALSE(a.has<engine::Pressed>());
+  EXPECT_FALSE(a.has<plum::Pressed>());
 }
 
 TEST_F(PointerInteractionTest, TwoClicksInOneFrameClickTwice) {
   const flecs::entity a = button(root, {50.0F, 50.0F});
   int clicks = 0;
-  a.observe<engine::Click>([&](engine::Click&) { ++clicks; });
-  engine::updateWorldTransforms(root);
+  a.observe<plum::Click>([&](plum::Click&) { ++clicks; });
+  plum::updateWorldTransforms(root);
   const glm::vec2 p{50.0F, 50.0F};
   interaction.update(root, PointerState{.position = p, .inside = true,
                                         .buttonEvents = {{true, p}, {false, p}, {true, p}, {false, p}}});
@@ -202,8 +202,8 @@ TEST_F(PointerInteractionTest, AReleaseActsWhereItHappened) {
   const flecs::entity b = button(root, {150.0F, 50.0F});
   int clicksA = 0;
   int clicksB = 0;
-  a.observe<engine::Click>([&](engine::Click&) { ++clicksA; });
-  b.observe<engine::Click>([&](engine::Click&) { ++clicksB; });
+  a.observe<plum::Click>([&](plum::Click&) { ++clicksA; });
+  b.observe<plum::Click>([&](plum::Click&) { ++clicksB; });
   frame({50.0F, 50.0F}, true);
   // Released over a, then moved over b before the frame sampled the pointer.
   interaction.update(root, PointerState{.position = {150.0F, 50.0F}, .inside = true,
@@ -213,12 +213,12 @@ TEST_F(PointerInteractionTest, AReleaseActsWhereItHappened) {
 }
 
 TEST_F(PointerInteractionTest, ADragWithinOneFrameMovesToTheReleasePoint) {
-  const flecs::entity a = button(root, {50.0F, 50.0F}).set<engine::Draggable>({});
+  const flecs::entity a = button(root, {50.0F, 50.0F}).set<plum::Draggable>({});
   int clicks = 0;
   int ends = 0;
-  a.observe<engine::Click>([&](engine::Click&) { ++clicks; });
-  a.observe<engine::DragEnd>([&](engine::DragEnd&) { ++ends; });
-  engine::updateWorldTransforms(root);
+  a.observe<plum::Click>([&](plum::Click&) { ++clicks; });
+  a.observe<plum::DragEnd>([&](plum::DragEnd&) { ++ends; });
+  plum::updateWorldTransforms(root);
   interaction.update(root, PointerState{.position = {90.0F, 70.0F}, .inside = true,
                                         .buttonEvents = {{true, {50.0F, 50.0F}}, {false, {80.0F, 60.0F}}}});
   EXPECT_EQ(a.get<Transform2D>().position, glm::vec2(80.0F, 60.0F));

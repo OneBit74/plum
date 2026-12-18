@@ -44,7 +44,7 @@ engine does the same.
 
 ## Design
 
-### 1. A settings store (module `engine/settings`)
+### 1. A settings store (module `plum/settings`)
 
 - `SettingsStore`: string keys to string values in memory, loaded from a backend when made
   and written back by `flush()`. Keys are paths by convention (`window/main/size`,
@@ -60,12 +60,12 @@ engine does the same.
   - **web**: the same text in one `localStorage` item named after the application,
     written at once (`flushDelay` 0): a closing tab runs no more code, so the store must not
     hold anything back. `localStorage` writes of a few kilobytes are cheap.
-  - **none**: memory only (tests; `ENGINE_SETTINGS_PATH=none`).
+  - **none**: memory only (tests; `PLUM_SETTINGS_PATH=none`).
 - The text format: one `key=value` per line, `#` comments, `\\`, `\n`, `\r` escaped (and
   `=` in keys). Readable and editable by hand; lines it cannot read are skipped. No
   versioning: a value that no longer decodes is ignored and the default used.
 - Fruit: `getSettingsComponent()` binds `SettingsStore`, requiring a `SettingsConfig`
-  (application name; optional path). `ENGINE_SETTINGS_PATH` overrides the file
+  (application name; optional path). `PLUM_SETTINGS_PATH` overrides the file
   (`none`: nothing is read or written), for tests and for starting a program fresh.
 
 ### 2. States kept in the store: `persistent<T>`
@@ -139,7 +139,7 @@ run); `SettingsStore::clear()` or `remove(prefix...)` forgets them.
 
 ## Implementation order
 
-1. `engine/settings`: `SettingsStore`, file/web/memory backends, text format,
+1. `plum/settings`: `SettingsStore`, file/web/memory backends, text format,
    `SettingCodec`, `persistent<T>`, Fruit component; tests with the memory backend and a
    temporary file.
 2. `Persist` for native windows (and the main window), free-standing windows, scroll

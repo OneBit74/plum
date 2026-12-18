@@ -2,19 +2,19 @@
 
 #include <vector>
 
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/focus.hpp"
-#include "engine/ecs/interaction.hpp"
-#include "engine/ecs/modal.hpp"
-#include "engine/ecs/scene.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/modal.hpp"
+#include "plum/ecs/scene.hpp"
 #include "mocks.hpp"
 
 namespace {
 
-using engine::BoxVisual;
-using engine::DrawOrder;
-using engine::StackingContext;
-using engine::Transform2D;
+using plum::BoxVisual;
+using plum::DrawOrder;
+using plum::StackingContext;
+using plum::Transform2D;
 using ::testing::_;
 using ::testing::NiceMock;
 
@@ -23,14 +23,14 @@ using ::testing::NiceMock;
 class StackingTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    engine::registerSceneComponents(world);
-    engine::registerInteractionComponents(world);
+    plum::registerSceneComponents(world);
+    plum::registerInteractionComponents(world);
     root = world.entity().set<Transform2D>({});
     a = window({100, 100});
     b = window({200, 200});
     aChild = button(a, {70, 70}, /*z=*/50.0F);  // at (170, 170): inside B (100..300)
     bChild = button(b, {0, 0}, 0.0F);
-    ON_CALL(renderer, drawBox(_)).WillByDefault([this](const engine::Box& box) { boxes.push_back(box); });
+    ON_CALL(renderer, drawBox(_)).WillByDefault([this](const plum::Box& box) { boxes.push_back(box); });
   }
 
   flecs::entity window(glm::vec2 center) {
@@ -47,17 +47,17 @@ class StackingTest : public ::testing::Test {
         .set<Transform2D>({.position = at})
         .set<BoxVisual>({.size = {20, 20}})
         .set<DrawOrder>({.layer = 9, .z = z})  // the window's layer wins
-        .add<engine::Interactive>();
+        .add<plum::Interactive>();
   }
   void frame(glm::vec2 at, bool down) {
-    engine::updateWorldTransforms(root);
+    plum::updateWorldTransforms(root);
     pointer.update(root, {.position = at, .primaryDown = down, .inside = true});
   }
 
   flecs::world world;
-  NiceMock<engine::testing_support::MockRenderer> renderer;
-  std::vector<engine::Box> boxes;
-  engine::PointerInteraction pointer;
+  NiceMock<plum::testing_support::MockRenderer> renderer;
+  std::vector<plum::Box> boxes;
+  plum::PointerInteraction pointer;
   flecs::entity root, a, b, aChild, bChild;
 };
 
@@ -66,9 +66,9 @@ TEST_F(StackingTest, NewWindowsOpenInFront) {
 }
 
 TEST_F(StackingTest, AWindowAndItsChildrenDrawAsOneUnit) {
-  engine::renderScene(root, renderer);
+  plum::renderScene(root, renderer);
   ASSERT_EQ(boxes.size(), 4U);
-  for (const engine::Box& box : boxes) {
+  for (const plum::Box& box : boxes) {
     EXPECT_EQ(box.layer, 3U);  // the children's own layer 9 is replaced
   }
   // Everything of A sorts before everything of B, although A's child has z 50.
@@ -78,7 +78,7 @@ TEST_F(StackingTest, AWindowAndItsChildrenDrawAsOneUnit) {
   EXPECT_EQ(boxes[1].stack, stackA);
   EXPECT_EQ(boxes[3].stack, stackB);
   EXPECT_EQ(boxes[1].z, 50.0F);
-  const engine::EffectiveDrawOrder order = engine::effectiveDrawOrder(aChild);
+  const plum::EffectiveDrawOrder order = plum::effectiveDrawOrder(aChild);
   EXPECT_EQ(order.layer, 3U);
   EXPECT_EQ(order.stack, stackA);
   EXPECT_EQ(order.z, 50.0F);
@@ -86,17 +86,17 @@ TEST_F(StackingTest, AWindowAndItsChildrenDrawAsOneUnit) {
 
 TEST_F(StackingTest, AWindowInFrontBlocksThePointer) {
   // aChild sits at (170, 170), inside B (100..300): B is in front, so it cannot be hit.
-  engine::updateWorldTransforms(root);
-  EXPECT_FALSE(engine::pick(root, {170, 170}).is_valid());
-  EXPECT_EQ(engine::pickTopmost(root, {170, 170}), b);
-  EXPECT_EQ(engine::pick(root, {200, 200}), bChild);
+  plum::updateWorldTransforms(root);
+  EXPECT_FALSE(plum::pick(root, {170, 170}).is_valid());
+  EXPECT_EQ(plum::pickTopmost(root, {170, 170}), b);
+  EXPECT_EQ(plum::pick(root, {200, 200}), bChild);
   // Outside B, A's area is still A's.
-  EXPECT_EQ(engine::stackingContextOf(engine::pickTopmost(root, {50, 50})), a);
+  EXPECT_EQ(plum::stackingContextOf(plum::pickTopmost(root, {50, 50})), a);
 }
 
 TEST_F(StackingTest, PressingAWindowBringsItToTheFront) {
   int clicks = 0;
-  aChild.observe<engine::Click>([&](engine::Click&) { ++clicks; });
+  aChild.observe<plum::Click>([&](plum::Click&) { ++clicks; });
   frame({50, 50}, true);  // on A's own area (outside B)
   frame({50, 50}, false);
   EXPECT_GT(a.get<StackingContext>().order, b.get<StackingContext>().order);
@@ -115,7 +115,7 @@ TEST_F(StackingTest, RaiseOnPressCanBeTurnedOff) {
 
 TEST_F(StackingTest, OrdersAreRenumberedBeforeTheyRunOut) {
   a.ensure<StackingContext>().order = 0xFFFE;
-  engine::bringToFront(b);
+  plum::bringToFront(b);
   EXPECT_GT(b.get<StackingContext>().order, a.get<StackingContext>().order);
   EXPECT_LT(b.get<StackingContext>().order, 0xFFFF);
 }
@@ -138,7 +138,7 @@ class NestedStackingTest : public StackingTest {
         .set<DrawOrder>({.layer = 7})  // the outer window's layer wins
         .set<StackingContext>({});
   }
-  std::uint16_t stackOf(flecs::entity e) { return engine::effectiveDrawOrder(e).stack; }
+  std::uint16_t stackOf(flecs::entity e) { return plum::effectiveDrawOrder(e).stack; }
 
   flecs::entity n1, n2, n1Child;
 };
@@ -150,22 +150,22 @@ TEST_F(NestedStackingTest, NestedWindowsDrawInFrontOfTheirParentAndBehindTheNext
   // aChild's z 50 does not lift it over the nested windows.
   EXPECT_LT(stackOf(aChild), stackOf(n1));
   boxes.clear();
-  engine::renderScene(root, renderer);
-  for (const engine::Box& box : boxes) {
+  plum::renderScene(root, renderer);
+  for (const plum::Box& box : boxes) {
     EXPECT_EQ(box.layer, 3U);
   }
-  const engine::EffectiveDrawOrder child = engine::effectiveDrawOrder(n1Child);
+  const plum::EffectiveDrawOrder child = plum::effectiveDrawOrder(n1Child);
   EXPECT_EQ(child.layer, 3U);
   EXPECT_EQ(child.stack, stackOf(n1));
 }
 
 TEST_F(NestedStackingTest, ANestedWindowBlocksItsParentsContent) {
   b.set<Transform2D>({.position = {600, 600}});  // out of the way
-  engine::updateWorldTransforms(root);
+  plum::updateWorldTransforms(root);
   // aChild spans (160..180); N2 covers it.
-  EXPECT_FALSE(engine::pick(root, {175, 175}).is_valid());
-  EXPECT_EQ(engine::pickTopmost(root, {175, 175}), n2);
-  EXPECT_EQ(engine::pick(root, {150, 150}), n1Child);
+  EXPECT_FALSE(plum::pick(root, {175, 175}).is_valid());
+  EXPECT_EQ(plum::pickTopmost(root, {175, 175}), n2);
+  EXPECT_EQ(plum::pick(root, {150, 150}), n1Child);
 }
 
 TEST_F(NestedStackingTest, PressingANestedWindowRaisesItAndItsParent) {
@@ -179,21 +179,21 @@ TEST_F(NestedStackingTest, PressingANestedWindowRaisesItAndItsParent) {
 }
 
 TEST_F(NestedStackingTest, RaisingTheParentKeepsTheOrderInside) {
-  engine::bringToFront(b);
-  engine::bringToFront(a);
+  plum::bringToFront(b);
+  plum::bringToFront(a);
   EXPECT_LT(stackOf(n1), stackOf(n2));
   EXPECT_LT(stackOf(b), stackOf(a));
 }
 
 TEST_F(NestedStackingTest, BringToFrontRaisesTheContextsAroundIt) {
-  engine::bringToFront(n1);
+  plum::bringToFront(n1);
   EXPECT_GT(stackOf(n1), stackOf(n2));
   EXPECT_GT(stackOf(n1), stackOf(b));
 }
 
 TEST_F(NestedStackingTest, NestedOrdersAreRenumberedAmongSiblingsOnly) {
   n2.ensure<StackingContext>().order = 0xFFFE;
-  engine::bringToFront(n1);
+  plum::bringToFront(n1);
   EXPECT_GT(n1.get<StackingContext>().order, n2.get<StackingContext>().order);
   EXPECT_LT(n1.get<StackingContext>().order, 0xFFFF);
 }
@@ -207,15 +207,15 @@ TEST_F(NestedStackingTest, ReparentingMovesAWindowIntoAnotherTree) {
 }
 
 TEST_F(NestedStackingTest, AModalInsideAWindowIsNotNested) {
-  const flecs::entity modal = world.entity().child_of(a).set<Transform2D>({}).set<DrawOrder>({.layer = 3}).add<engine::Modal>();
+  const flecs::entity modal = world.entity().child_of(a).set<Transform2D>({}).set<DrawOrder>({.layer = 3}).add<plum::Modal>();
   modal.set<StackingContext>({});
   EXPECT_GT(stackOf(modal), stackOf(b));
 }
 
 TEST_F(StackingTest, FocusMovingIntoAWindowBringsItToTheFront) {
-  engine::FocusManager focus;
-  aChild.add<engine::Focusable>();
-  bChild.add<engine::Focusable>();
+  plum::FocusManager focus;
+  aChild.add<plum::Focusable>();
+  bChild.add<plum::Focusable>();
   ASSERT_LT(a.get<StackingContext>().order, b.get<StackingContext>().order);
   focus.focus(aChild);  // Tab or code: no press
   EXPECT_GT(a.get<StackingContext>().order, b.get<StackingContext>().order);

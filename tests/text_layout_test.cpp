@@ -4,67 +4,67 @@
 #include <memory>
 #include <tuple>
 
-#include "engine/text/text_editor.hpp"
-#include "engine/text/text_layout.hpp"
-#include "engine/text/utf8.hpp"
+#include "plum/text/text_editor.hpp"
+#include "plum/text/text_layout.hpp"
+#include "plum/text/utf8.hpp"
 
 namespace {
 
-const std::filesystem::path kFonts = ENGINE_TEST_ASSETS_DIR "/fonts";
+const std::filesystem::path kFonts = PLUM_TEST_ASSETS_DIR "/fonts";
 
 TEST(Utf8Test, DecodesOneToFourByteSequences) {
-  EXPECT_EQ(engine::decodeUtf8("A\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80"), U"Aé€\U0001F600");
+  EXPECT_EQ(plum::decodeUtf8("A\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80"), U"Aé€\U0001F600");
 }
 
 TEST(Utf8Test, ReplacesMalformedInput) {
-  EXPECT_EQ(engine::decodeUtf8("\x80"), U"�");                // stray continuation
-  EXPECT_EQ(engine::decodeUtf8("\xC0\xAF"), U"�");            // overlong
-  EXPECT_EQ(engine::decodeUtf8("\xED\xA0\x80"), U"�");        // surrogate
-  EXPECT_EQ(engine::decodeUtf8("\xE2\x82"), U"�");            // truncated
-  EXPECT_EQ(engine::decodeUtf8("\xE2\x82" "A"), U"�A");       // cut short, A survives
-  EXPECT_EQ(engine::decodeUtf8("\xF4\x90\x80\x80"), U"�");    // past U+10FFFF
+  EXPECT_EQ(plum::decodeUtf8("\x80"), U"�");                // stray continuation
+  EXPECT_EQ(plum::decodeUtf8("\xC0\xAF"), U"�");            // overlong
+  EXPECT_EQ(plum::decodeUtf8("\xED\xA0\x80"), U"�");        // surrogate
+  EXPECT_EQ(plum::decodeUtf8("\xE2\x82"), U"�");            // truncated
+  EXPECT_EQ(plum::decodeUtf8("\xE2\x82" "A"), U"�A");       // cut short, A survives
+  EXPECT_EQ(plum::decodeUtf8("\xF4\x90\x80\x80"), U"�");    // past U+10FFFF
 }
 
 TEST(Utf8Test, EncodesAndRoundTrips) {
   std::string text;
   for (const char32_t c : U"A\u00E9\u20AC\U0001F600") {
     if (c != 0) {
-      engine::appendUtf8(text, c);
+      plum::appendUtf8(text, c);
     }
   }
   EXPECT_EQ(text, "A\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80");
-  EXPECT_EQ(engine::decodeUtf8(text), U"A\u00E9\u20AC\U0001F600");
+  EXPECT_EQ(plum::decodeUtf8(text), U"A\u00E9\u20AC\U0001F600");
 
   std::string bad;
-  engine::appendUtf8(bad, 0xD800);
-  EXPECT_EQ(engine::decodeUtf8(bad), U"\uFFFD");
+  plum::appendUtf8(bad, 0xD800);
+  EXPECT_EQ(plum::decodeUtf8(bad), U"\uFFFD");
 }
 
 TEST(Utf8Test, PopBackRemovesWholeCodePoints) {
   std::string text = "a\xC3\xA9\xF0\x9F\x98\x80";
-  engine::popBackUtf8(text);
+  plum::popBackUtf8(text);
   EXPECT_EQ(text, "a\xC3\xA9");
-  engine::popBackUtf8(text);
+  plum::popBackUtf8(text);
   EXPECT_EQ(text, "a");
-  engine::popBackUtf8(text);
-  engine::popBackUtf8(text);  // empty: no-op
+  plum::popBackUtf8(text);
+  plum::popBackUtf8(text);  // empty: no-op
   EXPECT_EQ(text, "");
 }
 
 class TextLayoutTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    font = std::make_unique<engine::SlugFont>(engine::FontFace{kFonts / "Inter-Regular.ttf"},
+    font = std::make_unique<plum::SlugFont>(plum::FontFace{kFonts / "Inter-Regular.ttf"},
                                               std::u32string_view{U"Hi Ab"});
   }
   // Pen advance of `text` as shaped (kerning included), in pixels.
   float shapedWidth(std::string_view text, float size) { return font->shape(text)->width * size; }
-  std::unique_ptr<engine::SlugFont> font;
+  std::unique_ptr<plum::SlugFont> font;
 };
 
 TEST_F(TextLayoutTest, AdvancesThePenAndSkipsEmptyGlyphs) {
   constexpr float kSize = 20.0F;
-  const auto quads = engine::layoutText(*font, "Hi H", {100.0F, 50.0F}, kSize);
+  const auto quads = plum::layoutText(*font, "Hi H", {100.0F, 50.0F}, kSize);
   ASSERT_EQ(quads.size(), 3U);  // the space advances but draws nothing
   // The third glyph starts where the shaped "Hi " ends (its own bounds offset aside).
   EXPECT_NEAR(quads[2].screenMin.x - quads[0].screenMin.x, shapedWidth("Hi ", kSize), 1e-3F);
@@ -73,9 +73,9 @@ TEST_F(TextLayoutTest, AdvancesThePenAndSkipsEmptyGlyphs) {
 TEST_F(TextLayoutTest, MapsEmSpaceToPixelsWithDilation) {
   constexpr float kSize = 32.0F;
   const glm::vec2 origin{10.0F, 100.0F};
-  const auto quads = engine::layoutText(*font, "H", origin, kSize);
+  const auto quads = plum::layoutText(*font, "H", origin, kSize);
   ASSERT_EQ(quads.size(), 1U);
-  const engine::GlyphQuad& q = quads[0];
+  const plum::GlyphQuad& q = quads[0];
 
   // Corners satisfy screen = origin + em * size, with y flipped.
   EXPECT_FLOAT_EQ(q.screenMin.x, origin.x + (q.emMin.x * kSize));
@@ -84,25 +84,25 @@ TEST_F(TextLayoutTest, MapsEmSpaceToPixelsWithDilation) {
   EXPECT_FLOAT_EQ(q.screenMax.y, origin.y - (q.emMin.y * kSize));
   // The quad is the glyph bounds grown by kGlyphDilationPixels on every side.
   const glm::vec4& b = q.glyph->bounds;
-  EXPECT_NEAR((b.x - q.emMin.x) * kSize, engine::kGlyphDilationPixels, 1e-4F);
-  EXPECT_NEAR((q.emMax.y - b.w) * kSize, engine::kGlyphDilationPixels, 1e-4F);
+  EXPECT_NEAR((b.x - q.emMin.x) * kSize, plum::kGlyphDilationPixels, 1e-4F);
+  EXPECT_NEAR((q.emMax.y - b.w) * kSize, plum::kGlyphDilationPixels, 1e-4F);
 }
 
 TEST_F(TextLayoutTest, DilationGrowsWhenTheTextWillBeShrunk) {
   constexpr float kSize = 32.0F;
-  const auto normal = engine::layoutText(*font, "H", {0.0F, 0.0F}, kSize);
-  const auto shrunk = engine::layoutText(*font, "H", {0.0F, 0.0F}, kSize, /*minScale=*/0.25F);
+  const auto normal = plum::layoutText(*font, "H", {0.0F, 0.0F}, kSize);
+  const auto shrunk = plum::layoutText(*font, "H", {0.0F, 0.0F}, kSize, /*minScale=*/0.25F);
   const glm::vec4& b = normal[0].glyph->bounds;
   // Drawn at a quarter size, 4 layout pixels are needed for 1 pixel on screen.
-  EXPECT_NEAR((b.x - shrunk[0].emMin.x) * kSize * 0.25F, engine::kGlyphDilationPixels, 1e-4F);
+  EXPECT_NEAR((b.x - shrunk[0].emMin.x) * kSize * 0.25F, plum::kGlyphDilationPixels, 1e-4F);
   EXPECT_LT(shrunk[0].emMin.x, normal[0].emMin.x);
 }
 
 TEST_F(TextLayoutTest, NewlineReturnsToOriginOneLineLower) {
   constexpr float kSize = 10.0F;
-  const auto quads = engine::layoutText(*font, "H\nH", {5.0F, 20.0F}, kSize);
+  const auto quads = plum::layoutText(*font, "H\nH", {5.0F, 20.0F}, kSize);
   ASSERT_EQ(quads.size(), 2U);
-  const engine::FontMetrics& m = font->metrics();
+  const plum::FontMetrics& m = font->metrics();
   EXPECT_FLOAT_EQ(quads[1].screenMin.x, quads[0].screenMin.x);
   EXPECT_NEAR(quads[1].screenMin.y - quads[0].screenMin.y,
               (m.ascender - m.descender + m.lineGap) * kSize, 1e-4F);
@@ -110,18 +110,18 @@ TEST_F(TextLayoutTest, NewlineReturnsToOriginOneLineLower) {
 
 TEST_F(TextLayoutTest, MeasuresWhatLayoutPlaces) {
   constexpr float kSize = 20.0F;
-  const engine::TextMetrics m = engine::measureText(*font, "Hi H", kSize);
+  const plum::TextMetrics m = plum::measureText(*font, "Hi H", kSize);
   EXPECT_FLOAT_EQ(m.width, shapedWidth("Hi H", kSize));
   EXPECT_FLOAT_EQ(m.ascent, font->metrics().ascender * kSize);
   EXPECT_FLOAT_EQ(m.height, m.lineHeight);
 
-  const engine::TextMetrics two = engine::measureText(*font, "Hi\nH", kSize);
+  const plum::TextMetrics two = plum::measureText(*font, "Hi\nH", kSize);
   EXPECT_FLOAT_EQ(two.height, 2.0F * two.lineHeight);
   EXPECT_FLOAT_EQ(two.width, shapedWidth("Hi", kSize));
 }
 
 TEST_F(TextLayoutTest, CharactersTheFontLacksShowNotdef) {
-  const auto quads = engine::layoutText(*font, "\xF4\x8F\xBF\xBD", {0.0F, 0.0F}, 16.0F);  // U+10FFFD
+  const auto quads = plum::layoutText(*font, "\xF4\x8F\xBF\xBD", {0.0F, 0.0F}, 16.0F);  // U+10FFFD
   ASSERT_EQ(quads.size(), 1U);
   EXPECT_EQ(quads[0].glyph, font->data().findGlyph(0));
 }
@@ -130,7 +130,7 @@ TEST_F(TextLayoutTest, CharactersTheFontLacksShowNotdef) {
 
 TEST_F(TextLayoutTest, KerningPullsPairsTogether) {
   // Inter kerns "AV" (and "To"): the pair is narrower than its letters' plain advances.
-  const engine::FontFace face{kFonts / "Inter-Regular.ttf"};
+  const plum::FontFace face{kFonts / "Inter-Regular.ttf"};
   for (const auto& [pair, a, b] : {std::tuple{"AV", U'A', U'V'}, std::tuple{"To", U'T', U'o'}}) {
     const float plain = face.loadGlyph(face.glyphIndex(a)).advance + face.loadGlyph(face.glyphIndex(b)).advance;
     EXPECT_LT(font->shape(pair)->width, plain - 0.01F) << pair;
@@ -141,7 +141,7 @@ TEST_F(TextLayoutTest, BuildsTheGlyphsShapingPicks) {
   const std::uint64_t before = font->version();
   const auto run = font->shape("Zebra");
   EXPECT_GT(font->version(), before);
-  for (const engine::ShapedGlyph& g : run->glyphs) {
+  for (const plum::ShapedGlyph& g : run->glyphs) {
     EXPECT_NE(font->data().findGlyph(g.glyph), nullptr);
   }
   EXPECT_EQ(font->shape("Zebra"), run);  // cached
@@ -152,7 +152,7 @@ TEST_F(TextLayoutTest, CountsShapeCacheHitsAndMisses) {
   (void)font->shape("cache me");
   (void)font->shape("cache me");
   (void)font->shape("cache me", "tnum");  // other features: another entry
-  const engine::ShapeCacheStats stats = font->shapeCacheStats();
+  const plum::ShapeCacheStats stats = font->shapeCacheStats();
   EXPECT_EQ(stats.hits, 1U);
   EXPECT_EQ(stats.misses, 2U);
   EXPECT_GE(stats.entries, 2U);
@@ -201,7 +201,7 @@ TEST_F(TextLayoutTest, OpenTypeFeaturesChangeTheShaping) {
   // Several features, spaces allowed; garbage is ignored.
   EXPECT_EQ(font->shape("a->b", " tnum , -calt,%%")->glyphs.size(), 4U);
   // Measuring and layout take the same features.
-  EXPECT_FLOAT_EQ(engine::measureText(*font, "1111", 10.0F, "tnum").width,
+  EXPECT_FLOAT_EQ(plum::measureText(*font, "1111", 10.0F, "tnum").width,
                   font->shape("1111", "tnum")->width * 10.0F);
 }
 
@@ -211,12 +211,12 @@ class FallbackTest : public TextLayoutTest {
  protected:
   void SetUp() override {
     TextLayoutTest::SetUp();
-    hebrew = std::make_shared<engine::SlugFont>(engine::FontFace{kFonts / "NotoSansHebrew-Regular.ttf"});
-    arabic = std::make_shared<engine::SlugFont>(engine::FontFace{kFonts / "NotoSansArabic-Regular.ttf"});
+    hebrew = std::make_shared<plum::SlugFont>(plum::FontFace{kFonts / "NotoSansHebrew-Regular.ttf"});
+    arabic = std::make_shared<plum::SlugFont>(plum::FontFace{kFonts / "NotoSansArabic-Regular.ttf"});
     font->setFallbacks({hebrew, arabic});
   }
-  std::shared_ptr<engine::SlugFont> hebrew;
-  std::shared_ptr<engine::SlugFont> arabic;
+  std::shared_ptr<plum::SlugFont> hebrew;
+  std::shared_ptr<plum::SlugFont> arabic;
 };
 
 TEST_F(FallbackTest, CharactersTheFontLacksComeFromTheFirstFallbackThatHasThem) {
@@ -226,8 +226,8 @@ TEST_F(FallbackTest, CharactersTheFontLacksComeFromTheFirstFallbackThatHasThem) 
   int latin = 0;
   int fromHebrew = 0;
   int fromArabic = 0;
-  for (const engine::ShapedGlyph& g : run->glyphs) {
-    engine::SlugFont* source = font->chainFont(g.font);
+  for (const plum::ShapedGlyph& g : run->glyphs) {
+    plum::SlugFont* source = font->chainFont(g.font);
     ASSERT_NE(source, nullptr);
     EXPECT_NE(source->data().findGlyph(g.glyph), nullptr);  // built in its own font
     EXPECT_NE(g.glyph, 0U);                                  // nothing missing
@@ -238,7 +238,7 @@ TEST_F(FallbackTest, CharactersTheFontLacksComeFromTheFirstFallbackThatHasThem) 
   EXPECT_GE(fromArabic, 1);  // joined letters (the font may use ligatures)
   // Each script run is shaped right to left on its own: its clusters run backwards.
   std::vector<std::uint32_t> hebrewClusters;
-  for (const engine::ShapedGlyph& g : run->glyphs) {
+  for (const plum::ShapedGlyph& g : run->glyphs) {
     if (g.font == 1 && g.cluster < 11) {
       hebrewClusters.push_back(g.cluster);
     }
@@ -249,7 +249,7 @@ TEST_F(FallbackTest, CharactersTheFontLacksComeFromTheFirstFallbackThatHasThem) 
 TEST_F(FallbackTest, SpacesJoinAFallbackRunOnlyBetweenItsCharacters) {
   // shalom olam (two Hebrew words): one Hebrew run, its space included.
   const auto inside = font->shape("\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D");
-  for (const engine::ShapedGlyph& g : inside->glyphs) {
+  for (const plum::ShapedGlyph& g : inside->glyphs) {
     EXPECT_EQ(g.font, 1U);
   }
 }
@@ -262,7 +262,7 @@ TEST_F(FallbackTest, MissingEverywhereShowsThePrimaryNotdef) {
 }
 
 TEST_F(FallbackTest, LayoutTagsQuadsWithTheirFont) {
-  const auto quads = engine::layoutText(*font, "a\xD7\xA9", {0, 0}, 20.0F);  // a + shin
+  const auto quads = plum::layoutText(*font, "a\xD7\xA9", {0, 0}, 20.0F);  // a + shin
   ASSERT_EQ(quads.size(), 2U);
   EXPECT_EQ(quads[0].font, 0U);
   EXPECT_EQ(quads[1].font, 1U);
@@ -286,9 +286,9 @@ TEST_F(FallbackTest, ChangingTheChainReshapes) {
 constexpr std::string_view kShalom = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D";  // 4 letters, 8 bytes
 constexpr std::string_view kOlam = "\xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D";
 
-std::vector<std::uint32_t> clustersOf(const engine::ShapedRun& run) {
+std::vector<std::uint32_t> clustersOf(const plum::ShapedRun& run) {
   std::vector<std::uint32_t> out;
-  for (const engine::ShapedGlyph& g : run.glyphs) {
+  for (const plum::ShapedGlyph& g : run.glyphs) {
     out.push_back(g.cluster);
   }
   return out;
@@ -337,10 +337,10 @@ TEST_F(FallbackTest, LatinInsideAHebrewParagraphAndNumbersKeepTheirOrder) {
 
 TEST_F(FallbackTest, WrappingRightToLeftTextUsesPositiveWidths) {
   const std::string text = std::string{kShalom} + " " + std::string{kOlam};
-  const auto lines = engine::wrapLines(*font, text, 20.0F, 0.0F);
+  const auto lines = plum::wrapLines(*font, text, 20.0F, 0.0F);
   ASSERT_EQ(lines.size(), 1U);
   EXPECT_NEAR(lines[0].width, font->shape(text)->width * 20.0F, 1e-3F);
-  const auto wrapped = engine::wrapLines(*font, text, 20.0F, font->shape(kShalom)->width * 25.0F);
+  const auto wrapped = plum::wrapLines(*font, text, 20.0F, font->shape(kShalom)->width * 25.0F);
   ASSERT_EQ(wrapped.size(), 2U);
   EXPECT_EQ(wrapped[1].start, kShalom.size() + 1);
 }

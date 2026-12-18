@@ -1,0 +1,766 @@
+#include "plum/ecs/scene.hpp"
+
+#include "plum/ecs/frames.hpp"
+
+#include "clipping.hpp"
+#include "stacking.hpp"
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <optional>
+#include <utility>
+#include <vector>
+#include <limits>
+
+#include "plum/core/profiling.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/modal.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/theme.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/text/text_editor.hpp"
+#include "plum/render/affine2d.hpp"
+
+namespace plum {
+namespace detail {
+
+namespace {
+
+std::uint8_t ownLayer(flecs::entity entity) {
+  return entity.has<DrawOrder>() ? entity.get<DrawOrder>().layer : std::uint8_t{0};
+}
+
+void rebuildRanks(flecs::world world, StackRanks& ranks) {
+  struct Node {
+    flecs::entity entity;
+    std::uint16_t order;
+    flecs::entity_t parent;
+  };
+  std::vector<Node> nodes;
+  world.each([&](flecs::entity e, const StackingContext& c) {
+    nodes.push_back({e, c.order, parentContext(e).id()});
+  });
+  std::ranges::sort(nodes, [](const Node& x, const Node& y) {
+    return std::tie(x.order, x.entity) < std::tie(y.order, y.entity);
+  });
+  std::unordered_map<flecs::entity_t, std::vector<std::size_t>> children;
+  for (std::size_t i = 0; i < nodes.size(); ++i) {
+    children[nodes[i].parent].push_back(i);
+  }
+  ranks.ranks.clear();
+  int next = 1;
+  // Pre-order: a context, then its nested contexts (each with theirs), then its next sibling.
+  const auto visit = [&](const auto& self, flecs::entity_t parent) -> void {
+    const auto found = children.find(parent);
+    if (found == children.end()) {
+      return;
+    }
+    for (const std::size_t i : found->second) {
+      ranks.ranks[nodes[i].entity.id()] = {static_cast<std::uint16_t>(std::min(next++, 0xFFFF)), parent == 0};
+      self(self, nodes[i].entity.id());
+    }
+  };
+  visit(visit, 0);
+  // Contexts whose parent context is not itself reachable (cannot happen in a tree, but
+  // keep every context ranked).
+  for (const Node& node : nodes) {
+    if (!ranks.ranks.contains(node.entity.id())) {
+      ranks.ranks[node.entity.id()] = {static_cast<std::uint16_t>(std::min(next++, 0xFFFF)), true};
+    }
+  }
+  ranks.dirty = false;
+}
+
+}  // namespace
+
+flecs::entity parentContext(flecs::entity entity) {
+  if (entity.has<Modal>()) {
+    return {};
+  }
+  for (flecs::entity p = entity.parent(); p.id() != 0; p = p.parent()) {
+    if (p.has<StackingContext>()) {
+      return p;
+    }
+  }
+  return {};
+}
+
+StackRank stackRank(flecs::entity context) {
+  flecs::world world = context.world().get_world();
+  StackRanks* ranks = world.try_get_mut<StackRanks>();
+  StackRanks local;
+  if (ranks == nullptr) {
+    ranks = &local;  // not registered: rank from scratch
+  }
+  if (ranks->dirty) {
+    rebuildRanks(world, *ranks);
+  }
+  auto found = ranks->ranks.find(context.id());
+  if (found == ranks->ranks.end()) {
+    rebuildRanks(world, *ranks);  // a change no observer saw
+    found = ranks->ranks.find(context.id());
+  }
+  return found != ranks->ranks.end() ? found->second : StackRank{};
+}
+
+void markStackingChanged(flecs::world world) {
+  if (StackRanks* ranks = world.get_world().try_get_mut<StackRanks>()) {
+    ranks->dirty = true;
+  }
+}
+
+void raiseAmongSiblings(flecs::entity context) {
+  if (context.id() == 0 || !context.is_alive() || !context.has<StackingContext>()) {
+    return;
+  }
+  flecs::world world = context.world();
+  const flecs::entity parent = parentContext(context);
+  std::vector<std::pair<std::uint16_t, flecs::entity>> siblings;
+  world.each([&](flecs::entity e, const StackingContext& c) {
+    if (parentContext(e) == parent) {
+      siblings.emplace_back(c.order, e);
+    }
+  });
+  std::uint16_t highest = 0;
+  for (const auto& [order, e] : siblings) {
+    if (e != context) {
+      highest = std::max(highest, order);
+    }
+  }
+  if (context.get<StackingContext>().order > highest) {
+    return;  // already in front
+  }
+  if (highest >= 0xFFFE) {
+    // Out of orders: renumber the siblings 0, 1, 2... keeping their sequence.
+    std::ranges::stable_sort(siblings, {}, &std::pair<std::uint16_t, flecs::entity>::first);
+    std::uint16_t next = 0;
+    for (const auto& [order, e] : siblings) {
+      if (e != context) {
+        e.ensure<StackingContext>().order = next++;
+      }
+    }
+    highest = static_cast<std::uint16_t>(next - 1);
+  }
+  context.ensure<StackingContext>().order = static_cast<std::uint16_t>(highest + 1);
+  markStackingChanged(world);
+}
+
+StackScope enterScope(flecs::entity entity, StackScope scope) {
+  if (entity.has<StackingContext>()) {
+    const StackRank rank = stackRank(entity);
+    const std::uint8_t layer = !scope.active || rank.root ? ownLayer(entity) : scope.layer;
+    scope = {.active = true, .layer = layer, .stack = rank.rank, .zBoost = scope.zBoost};
+  }
+  if ((entity.has<BeingDragged>() || entity.has<CarriedByDrag>()) && scope.zBoost == 0.0F) {
+    scope.zBoost = kDraggedZBoost;
+  }
+  return scope;
+}
+
+EffectiveDrawOrder orderIn(flecs::entity entity, StackScope scope) {
+  const DrawOrder own = entity.has<DrawOrder>() ? entity.get<DrawOrder>() : DrawOrder{};
+  return scope.active ? EffectiveDrawOrder{scope.layer, scope.stack, own.z + scope.zBoost}
+                      : EffectiveDrawOrder{own.layer, 0, own.z + scope.zBoost};
+}
+
+}  // namespace detail
+
+namespace {
+
+// World singleton: where ImageVisual paths are loaded from.
+struct ImageAssets {
+  IImageCache* cache{};
+};
+
+// World singleton: where text fonts come from.
+struct FontAssets {
+  IFontCache* cache{};
+  FontHandle defaultFont;
+};
+
+// Path first, then a font given directly, then the world's default.
+void resolveFont(flecs::entity entity, const std::string& path, FontHandle& font) {
+  const FontAssets* assets = entity.world().try_get<FontAssets>();
+  if (!path.empty()) {
+    if (assets == nullptr || assets->cache == nullptr) {
+      std::fprintf(stderr, "ecs: no font cache registered, cannot load %s\n", path.c_str());
+      font = {};
+    } else {
+      font = assets->cache->load(path);  // empty if the file cannot be loaded (logged)
+    }
+  } else if (!font && assets != nullptr) {
+    font = assets->defaultFont;
+  }
+}
+
+// OnSet of ImageVisual: turns its path into a handle and fills in a default size.
+void resolveImage(flecs::entity entity, ImageVisual& visual) {
+  if (!visual.path.empty()) {
+    const ImageAssets* assets = entity.world().try_get<ImageAssets>();
+    if (assets == nullptr || assets->cache == nullptr) {
+      std::fprintf(stderr, "ecs: no image cache registered, cannot load %s\n", visual.path.c_str());
+      visual.image = {};
+    } else {
+      visual.image = assets->cache->load(visual.path);  // placeholder if missing
+    }
+  }
+  if (visual.size == glm::vec2{0.0F} && visual.image) {
+    visual.size = glm::vec2{visual.image.size()};
+  }
+}
+
+// An image path through the world's image cache (empty path: keep the handle).
+void resolveImagePath(flecs::entity entity, const std::string& path, ImageHandle& image) {
+  if (path.empty()) {
+    return;
+  }
+  const ImageAssets* assets = entity.world().try_get<ImageAssets>();
+  if (assets == nullptr || assets->cache == nullptr) {
+    std::fprintf(stderr, "ecs: no image cache registered, cannot load %s\n", path.c_str());
+    image = {};
+  } else {
+    image = assets->cache->load(path);  // placeholder if missing
+  }
+}
+
+// The entity's PathVisual, PathImageVisual and ChainVisual in its own coordinates.
+void submitPathVisuals(flecs::entity entity, const glm::mat3& world, const EffectiveDrawOrder& order,
+                       const detail::SceneClip& clip, IRenderer& renderer) {
+  const PathVisual* visual = entity.try_get<PathVisual>();
+  if (visual == nullptr) {
+    return;
+  }
+  if (visual->fill || visual->stroke) {
+    renderer.drawPath({.path = &visual->path, .fill = visual->fill, .stroke = visual->stroke, .transform = world,
+                       .layer = order.layer, .z = order.z, .stack = order.stack, .clip = clip.rect, .clipId = clip.id});
+  }
+  if (const PathImageVisual* bent = entity.try_get<PathImageVisual>(); bent != nullptr && bent->image) {
+    renderer.drawPathImage({.path = &visual->path, .image = bent->image.id(), .width = bent->width,
+                            .repeat = bent->repeat, .offset = bent->offset, .tint = bent->tint, .transform = world,
+                            .layer = order.layer, .z = order.z, .stack = order.stack, .clip = clip.rect,
+                            .clipId = clip.id});
+  }
+  if (const ChainVisual* chain = entity.try_get<ChainVisual>(); chain != nullptr && chain->image) {
+    for (const PathPlacement& item : placeAlongPath(visual->path, chain->along)) {
+      const ImageHandle& image = item.index % 2 != 0 && chain->alternate ? chain->alternate : chain->image;
+      renderer.drawImage({.image = image.id(), .center = item.position, .size = chain->size, .rotation = item.rotation,
+                          .tint = chain->tint, .layer = order.layer, .z = order.z, .stack = order.stack,
+                          .transform = world, .clip = clip.rect, .clipId = clip.id});
+    }
+  }
+}
+
+void updateSubtree(flecs::entity entity, const glm::mat3& parent) {
+  glm::mat3 world = parent;
+  if (const Transform2D* local = entity.try_get<Transform2D>()) {
+    world = parent * affine2D(local->position, local->rotation, local->scale);
+    entity.set<WorldTransform2D>({world});
+  }
+  entity.children([&world](flecs::entity child) { updateSubtree(child, world); });
+}
+
+// Selection, text (or placeholder) and caret of a laid-out text field, line by line,
+// clipped to the field inside its padding (horizontally only for single-line fields).
+void submitTextField(flecs::entity entity, const TextField& field, const LayoutRect& rect,
+                     const glm::mat3& world, const EffectiveDrawOrder& order,
+                     const detail::SceneClip& inherited, IRenderer& renderer) {
+  const flecs::world ecs = entity.world();
+  const Theme& theme = themeOf(ecs);
+  const struct {
+    glm::vec4 text, placeholder, selection, caret, scrollbar;
+  } colors{field.color.value_or(theme[ThemeColor::Text]), field.placeholderColor.value_or(theme[ThemeColor::TextDim]),
+           field.selectionColor.value_or(theme[ThemeColor::Selection]), field.caretColor.value_or(theme[ThemeColor::Text]),
+           field.scrollbarColor.value_or(theme[ThemeColor::Scrollbar])};
+  const auto slugFont = renderer.font(field.font.id());
+  if (slugFont == nullptr || field.lines.empty()) {
+    return;
+  }
+  const SlugFontData* font = &slugFont->data();
+  const glm::vec2 clipLo{field.padding.x, field.multiline ? field.padding.y : 0.0F};
+  const glm::vec2 clipHi{rect.size.x - field.padding.x,
+                         field.multiline ? rect.size.y - field.padding.y : rect.size.y};
+  const detail::SceneClip clip = detail::clipInside(inherited, detail::containerClip(world, clipLo, clipHi), renderer);
+  const float lineHeight = textFieldLineHeight(field, *font);
+  const float ascent = font->metrics.ascender * field.size;
+  const float textHeight = (font->metrics.ascender - font->metrics.descender) * field.size;
+  const float top = textFieldTextTop(field, *font, rect.size);
+  const float left = field.padding.x - field.scroll.x;
+  const std::string_view text = textFieldDisplayText(field);  // bullets in password fields
+  const bool focused = entity.has<Focused>();
+
+  if (text.empty()) {
+    // Multi-line placeholders wrap like the text.
+    const std::vector<TextLine> hint =
+        wrapLines(*slugFont, field.placeholder, field.size, field.multiline ? field.wrapWidth : 0.0F,
+                  field.features);
+    for (std::size_t i = 0; i < hint.size(); ++i) {
+      const std::string_view hintLine =
+          std::string_view{field.placeholder}.substr(hint[i].start, hint[i].end - hint[i].start);
+      renderer.drawText({.font = field.font.id(), .utf8 = hintLine,
+                         .position = {left + textFieldLineStart(field, hintLine),
+                                      top + ascent + (static_cast<float>(i) * lineHeight)},
+                         .size = field.size, .color = colors.placeholder, .layer = order.layer,
+                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.features});
+    }
+  }
+  if (const glm::vec4 thumb = textFieldScrollbarThumb(field, rect.size); thumb.w > 0.0F) {
+    const detail::SceneClip bounds =
+        detail::clipInside(inherited, detail::containerClip(world, glm::vec2{0.0F}, rect.size), renderer);
+    renderer.drawBox({.center = glm::vec2{thumb.x, thumb.y} + (glm::vec2{thumb.z, thumb.w} * 0.5F),
+                      .size = {thumb.z, thumb.w}, .color = colors.scrollbar,
+                      .layer = order.layer, .z = order.z, .stack = order.stack,
+                      .transform = world, .clip = bounds.rect, .clipId = bounds.id,
+                      .cornerRadii = glm::vec4{std::min(thumb.z, thumb.w) * 0.5F}});  // a pill
+  }
+  const std::size_t selStart = textFieldToDisplay(field, field.editor.selectionStart());
+  const std::size_t selEnd = textFieldToDisplay(field, field.editor.selectionEnd());
+  for (std::size_t i = 0; i < field.lines.size(); ++i) {
+    const TextLine& line = field.lines[i];
+    const float y = top + (static_cast<float>(i) * lineHeight);
+    if (y + lineHeight < clipLo.y || y > clipHi.y) {
+      continue;  // scrolled out of view
+    }
+    const std::string_view content = text.substr(line.start, line.end - line.start);
+    const float lineLeft = left + textFieldLineStart(field, content);
+    if (focused && field.editor.hasSelection() && selStart <= line.end && selEnd >= line.start &&
+        !(selEnd == line.start && i > 0)) {
+      const std::size_t from = std::max(selStart, line.start) - line.start;
+      const std::size_t to = std::min(selEnd, line.end) - line.start;
+      // One box per visual span: a selection across a direction change has several.
+      const auto run = slugFont->shape(content, field.features);
+      std::vector<glm::vec2> spans = run->spans(from, to);
+      if (selEnd > line.end) {
+        // The selection continues past this line's end: show it at the line's end side.
+        const float end = run->caretAt(content.size());
+        const float extra = 0.3F;
+        spans.push_back(run->rtl ? glm::vec2{end - extra, end} : glm::vec2{end, end + extra});
+      }
+      for (const glm::vec2 span : spans) {
+        const float x0 = lineLeft + (span.x * field.size);
+        const float x1 = lineLeft + (span.y * field.size);
+        if (x1 > x0) {
+          renderer.drawBox({.center = {(x0 + x1) * 0.5F, y + (textHeight * 0.5F)},
+                            .size = {x1 - x0, textHeight}, .color = colors.selection,
+                            .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
+        }
+      }
+    }
+    if (!content.empty()) {
+      renderer.drawText({.font = field.font.id(), .utf8 = content, .position = {lineLeft, y + ascent},
+                         .size = field.size, .color = colors.text, .layer = order.layer,
+                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.features});
+    }
+  }
+  if (field.caretVisible) {
+    const std::size_t caret = textFieldToDisplay(field, field.editor.caret());
+    const std::size_t index = lineOf(field.lines, caret);
+    const TextLine& line = field.lines[index];
+    const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;
+    const std::string_view caretLine = text.substr(line.start, line.end - line.start);
+    const float x = std::round((left + textFieldLineStart(field, caretLine) +
+                                caretX(*slugFont, caretLine, field.size, caret - line.start, field.features)) *
+                               scale) / scale;
+    const float y = top + (static_cast<float>(index) * lineHeight);
+    renderer.drawBox({.center = {x + 0.75F, y + (textHeight * 0.5F)}, .size = {1.5F, textHeight},
+                      .color = colors.caret, .layer = order.layer, .z = order.z, .stack = order.stack,
+                      .transform = world, .clip = clip.rect, .clipId = clip.id});
+  }
+}
+
+// The box color for the entity's state (InteractiveColors), else the box's own.
+glm::vec4 boxColor(flecs::entity entity, const BoxVisual& box) {
+  const Themed* themed = entity.try_get<Themed>();
+  std::optional<InteractiveColors> fromTheme;
+  if (themed != nullptr && themed->box) {
+    const flecs::world ecs = entity.world();
+    const Theme& theme = themeOf(ecs);
+    const glm::vec4 base = theme[*themed->box];
+    if (!themed->interactive) {
+      return base;
+    }
+    fromTheme = InteractiveColors::fromBase(base, theme[ThemeColor::Accent]);
+  }
+  const InteractiveColors* colors = fromTheme ? &*fromTheme : entity.try_get<InteractiveColors>();
+  if (colors == nullptr) {
+    return box.color;
+  }
+  flecs::entity state = entity;
+  if (const StateFrom* from = entity.try_get<StateFrom>(); from != nullptr && from->source.id() != 0 && from->source.is_alive()) {
+    state = from->source;
+  }
+  if (state.has<BeingDragged>()) {
+    return colors->dragging;
+  }
+  if (state.has<DropHovered>() || state.has<SnapHovered>()) {
+    return colors->dropTarget;
+  }
+  if (state.has<Pressed>()) {
+    return colors->pressed;
+  }
+  if (state.has<Hovered>()) {
+    return colors->hovered;
+  }
+  return colors->normal;
+}
+
+// The border's color (theme role if any), or nullopt when there is nothing to draw.
+std::optional<glm::vec4> borderColor(flecs::entity entity, const BorderVisual& border) {
+  glm::vec4 color = border.color;
+  if (const Themed* themed = entity.try_get<Themed>(); themed != nullptr && themed->border) {
+    color = themeOf(entity.world())[*themed->border];
+  }
+  if (color.a <= 0.0F || border.width <= 0.0F) {
+    return std::nullopt;
+  }
+  return color;
+}
+
+// Line by line: wrapped to the rect when asked, each line aligned in the rect (or around
+// the pen when not laid out). Laid-out text starts at the first baseline below the top.
+void submitTextVisual(const TextVisual& text, glm::vec4 color, const LayoutRect* rect, const glm::mat3& world,
+                      const EffectiveDrawOrder& order, const detail::SceneClip& clip, IRenderer& renderer) {
+  const auto font = renderer.font(text.font.id());
+  if (font == nullptr) {
+    // No font data to wrap or align with: hand the text over as it is (the renderer
+    // decides what to do with an unknown font).
+    renderer.drawText({.font = text.font.id(), .utf8 = text.text, .position = {0.0F, 0.0F},
+                       .size = text.size, .color = color, .layer = order.layer, .z = order.z, .stack = order.stack,
+                       .transform = world, .clip = clip.rect, .clipId = clip.id, .features = text.features});
+    return;
+  }
+  if (rect != nullptr && clip.rect) {
+    // Laid-out text stays near its rect: skip shaping and layout when the rect, with an
+    // em of room for glyphs reaching past it, is outside the clip (scrolled out of view).
+    const glm::vec2 room{text.size};
+    const ClipRect bounds = transformedBounds(world, -room, rect->size + room);
+    if (intersect(bounds, *clip.rect).empty()) {
+      return;
+    }
+  }
+  const FontMetrics& m = font->metrics();
+  const float lineHeight = (m.ascender - m.descender + m.lineGap) * text.size;
+  const float boxWidth = rect != nullptr ? rect->size.x : 0.0F;
+  const float top = rect != nullptr ? m.ascender * text.size : 0.0F;
+  const std::vector<TextLine> lines =
+      wrapLines(*font, text.text, text.size, text.wrap && rect != nullptr ? boxWidth : 0.0F, text.features);
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    std::string_view line = std::string_view{text.text}.substr(lines[i].start, lines[i].end - lines[i].start);
+    // Spaces a wrap broke after do not count for alignment.
+    std::string_view visible = line;
+    while (!visible.empty() && visible.back() == ' ') {
+      visible.remove_suffix(1);
+    }
+    const auto run = font->shape(visible, text.features);
+    const float x = alignedLineStart(text.align, run->rtl, boxWidth, run->width * text.size);
+    renderer.drawText({.font = text.font.id(), .utf8 = line,
+                       .position = {x, top + (static_cast<float>(i) * lineHeight)}, .size = text.size,
+                       .color = color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world,
+                       .clip = clip.rect, .clipId = clip.id, .features = text.features});
+  }
+}
+
+void submitSubtree(flecs::entity entity, const glm::mat3& parent,
+                   const detail::SceneClip& clip, IRenderer& renderer, detail::StackScope scope) {
+  if (entity.has<Hidden>() || clip.empty()) {
+    return;
+  }
+  const WorldTransform2D* own = entity.try_get<WorldTransform2D>();
+  const glm::mat3& world = own != nullptr ? own->matrix : parent;
+  scope = detail::enterScope(entity, scope);
+  const EffectiveDrawOrder order = detail::orderIn(entity, scope);
+
+  // Layouted entities fill their LayoutRect from the origin (their top-left corner).
+  const LayoutRect* rect = entity.try_get<LayoutRect>();
+  const BoxVisual* box = entity.try_get<BoxVisual>();
+  const GradientVisual* gradient = entity.try_get<GradientVisual>();
+  const BorderVisual* border = entity.try_get<BorderVisual>();
+  const std::optional<glm::vec4> borderTint = border != nullptr ? borderColor(entity, *border) : std::nullopt;
+  const CornerRadii radii = cornerRadiiOf(entity);
+  if (const Modal* modal = entity.try_get<Modal>(); modal != nullptr && modal->dim > 0.0F) {
+    // The backdrop: the whole window, under the modal and everything in it.
+    const glm::vec2 viewport = renderer.viewportSize();
+    renderer.drawBox({.center = viewport * 0.5F, .size = viewport,
+                      .color = {0.0F, 0.0F, 0.0F, std::min(modal->dim, 1.0F)}, .layer = order.layer,
+                      .z = -std::numeric_limits<float>::max(), .stack = order.stack});
+  }
+  if (const ShadowVisual* shadow = entity.try_get<ShadowVisual>()) {
+    // The box's rectangle (laid out, else its own), blurred, under everything else.
+    std::optional<std::pair<glm::vec2, glm::vec2>> area;  // center, size
+    if (rect != nullptr) {
+      area = std::pair{rect->size * 0.5F, rect->size};
+    } else if (box != nullptr) {
+      area = std::pair{localCenter(*box), box->size};
+    }
+    const glm::vec4 color = shadow->color.value_or(themeOf(entity.world())[ThemeColor::Shadow]);
+    if (area && color.a > 0.0F) {
+      const glm::vec2 size = glm::max(area->second + (2.0F * shadow->spread), glm::vec2{0.0F});
+      // Rounded corners grow with the spread (as in CSS); square ones stay square.
+      const CornerRadii fitted = fitCornerRadii(area->second, radii);
+      const CornerRadii grown = glm::mix(fitted, glm::max(fitted + shadow->spread, CornerRadii{0.0F}),
+                                         glm::greaterThan(fitted, CornerRadii{0.0F}));
+      renderer.drawBox({.center = area->first + shadow->offset, .size = size, .color = color,
+                        .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world,
+                        .clip = clip.rect, .clipId = clip.id, .cornerRadii = grown, .blur = shadow->blur});
+    }
+  }
+  // A box with a border and nothing between them is one quad: no fill color fringe
+  // under the border's antialiased edge.
+  const bool combined = box != nullptr && borderTint && gradient == nullptr &&
+                        (rect != nullptr || (border->size == box->size && box->pivot == glm::vec2{0.0F})) &&
+                        (!border->cornerRadii || *border->cornerRadii == radii);
+  if (box != nullptr) {
+    const glm::vec4 color = boxColor(entity, *box);
+    const glm::vec2 size = rect != nullptr ? rect->size : box->size;
+    const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*box);
+    if (color.a > 0.0F || combined) {
+      renderer.drawBox({.center = center, .size = size, .color = color, .layer = order.layer,
+                        .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id,
+                        .cornerRadii = radii, .borderWidth = combined ? border->width : 0.0F,
+                        .borderColor = combined ? *borderTint : glm::vec4{0.0F}});
+    }
+  }
+  if (gradient != nullptr) {
+    const glm::vec2 size = rect != nullptr ? rect->size : gradient->size;
+    const glm::vec4 a = gradient->from;
+    const glm::vec4 b = gradient->to;
+    // Corners: top-left, top-right, bottom-right, bottom-left.
+    const std::array<glm::vec4, 4> corners =
+        gradient->vertical ? std::array<glm::vec4, 4>{a, a, b, b} : std::array<glm::vec4, 4>{a, b, b, a};
+    renderer.drawBox({.center = size * 0.5F, .size = size, .layer = order.layer, .z = order.z,
+                      .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .cornerColors = corners,
+                      .cornerRadii = gradient->cornerRadii.value_or(radii)});
+  }
+  if (borderTint && !combined) {
+    const glm::vec2 size = rect != nullptr ? rect->size : border->size;
+    renderer.drawBox({.center = size * 0.5F, .size = size, .color = glm::vec4{0.0F}, .layer = order.layer,
+                      .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id,
+                      .cornerRadii = border->cornerRadii.value_or(radii),
+                      .borderWidth = border->width, .borderColor = *borderTint});
+  }
+  if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
+    const glm::vec2 size = rect != nullptr ? rect->size : image->size;
+    const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*image);
+    renderer.drawImage({.image = image->image.id(), .center = center, .size = size,
+                        .uv = image->uv, .tint = image->tint, .layer = order.layer,
+                        .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
+  }
+  submitPathVisuals(entity, world, order, clip, renderer);
+  if (const AtlasPageVisual* atlas = entity.try_get<AtlasPageVisual>()) {
+    renderer.debugDrawAtlasPage(atlas->page, glm::vec2{world * glm::vec3{0.0F, 0.0F, 1.0F}}, atlas->size,
+                                order.layer);
+  }
+  if (const TextVisual* text = entity.try_get<TextVisual>()) {
+    const Themed* themed = entity.try_get<Themed>();
+    const glm::vec4 color = themed != nullptr && themed->text ? themeOf(entity.world())[*themed->text] : text->color;
+    submitTextVisual(*text, color, rect, world, order, clip, renderer);
+  }
+  if (const TextField* field = entity.try_get<TextField>(); field != nullptr && rect != nullptr) {
+    submitTextField(entity, *field, *rect, world, order, clip, renderer);
+  }
+  // A scroll container (or ClipsChildren) clips everything inside it to its rectangle; a
+  // scroll container then draws its bars. Rotated or rounded ones clip exactly (their
+  // shape), the others to their rect.
+  detail::SceneClip childClip = clip;
+  const ScrollContainer* scroll = entity.try_get<ScrollContainer>();
+  if (const std::optional<glm::vec2> clipSize = detail::childClipSize(entity)) {
+    childClip = detail::clipInside(clip, detail::containerClip(world, glm::vec2{0.0F}, *clipSize, radii), renderer);
+  }
+  entity.children([&](flecs::entity child) { submitSubtree(child, world, childClip, renderer, scope); });
+  if (scroll != nullptr && rect != nullptr && scroll->showScrollbars) {
+    for (int axis = 0; axis < 2; ++axis) {
+      const glm::vec4 thumb = scrollbarThumb(*scroll, axis);
+      if (thumb.z > 0.0F && thumb.w > 0.0F) {
+        renderer.drawBox({.center = glm::vec2{thumb.x, thumb.y} + (glm::vec2{thumb.z, thumb.w} * 0.5F),
+                          .size = {thumb.z, thumb.w},
+                          .color = scroll->scrollbarColor.value_or(themeOf(entity.world())[ThemeColor::Scrollbar]),
+                          .layer = order.layer, .z = order.z + 1000.0F, .stack = order.stack, .transform = world,
+                          .clip = childClip.rect, .clipId = childClip.id, .cornerRadii = glm::vec4{std::min(thumb.z, thumb.w) * 0.5F}});
+      }
+    }
+  }
+}
+
+}  // namespace
+
+void registerSceneComponents(flecs::world& world) {
+  world.component<FrameDemand>();
+  if (!world.has<FrameDemand>()) {
+    world.set<FrameDemand>({});
+  }
+  world.component<Transform2D>().add(flecs::With, flecs::OrderedChildren);
+  world.component<WorldTransform2D>();
+  world.component<DrawOrder>();
+  world.component<StackingContext>();
+  world.component<detail::StackRanks>();
+  if (!world.has<detail::StackRanks>()) {
+    world.set<detail::StackRanks>({});  // present from the start: marking it is never structural
+  }
+  // New windows open in front of their siblings, which also gives every context its own order.
+  world.observer<StackingContext>("NewStackingContextsInFront")
+      .event(flecs::OnSet)
+      .each([](flecs::iter& it, std::size_t row, StackingContext& context) {
+        detail::markStackingChanged(it.world());
+        if (context.order == 0) {
+          detail::raiseAmongSiblings(it.world().get_world().entity(it.entity(row).id()));
+        }
+      });
+  // The context tree changes with contexts (and modals) coming and going and with reparenting.
+  world.observer("StackingTreeChanged")
+      .with<StackingContext>()
+      .event(flecs::OnRemove)
+      .each([](flecs::iter& it, std::size_t) { detail::markStackingChanged(it.world()); });
+  world.observer("StackingTreeChangedByModal")
+      .with<Modal>()
+      .event(flecs::OnAdd)
+      .event(flecs::OnRemove)
+      .each([](flecs::iter& it, std::size_t) { detail::markStackingChanged(it.world()); });
+  world.observer("StackingTreeChangedByParent")
+      .with(flecs::ChildOf, flecs::Wildcard)
+      .event(flecs::OnAdd)
+      .event(flecs::OnRemove)
+      .each([](flecs::iter& it, std::size_t) { detail::markStackingChanged(it.world()); });
+  // Visuals bring a Transform2D along (flecs With): an entity that draws something needs no
+  // empty Transform2D of its own, and inside a LayoutContainer it is laid out.
+  const flecs::entity transform = world.component<Transform2D>();
+  world.component<BoxVisual>().add(flecs::With, transform);
+  world.component<ShadowVisual>();
+  world.component<BorderVisual>().add(flecs::With, transform);
+  world.component<GradientVisual>().add(flecs::With, transform);
+  world.component<ClipsChildren>();
+  world.component<InteractiveColors>();
+  registerThemeComponents(world);
+  world.component<ImageVisual>().add(flecs::With, transform);
+  world.component<AtlasPageVisual>().add(flecs::With, transform);
+  world.component<PathVisual>().add(flecs::With, transform);
+  world.component<PathThrough>().add(flecs::With, transform);
+  world.component<PathImageVisual>();
+  world.component<ChainVisual>();
+  world.observer<PathImageVisual>("ResolvePathImage")
+      .event(flecs::OnSet)
+      .each([](flecs::entity entity, PathImageVisual& visual) { resolveImagePath(entity, visual.imagePath, visual.image); });
+  world.observer<ChainVisual>("ResolveChainImages")
+      .event(flecs::OnSet)
+      .each([](flecs::entity entity, ChainVisual& visual) {
+        resolveImagePath(entity, visual.imagePath, visual.image);
+        resolveImagePath(entity, visual.alternatePath, visual.alternate);
+      });
+  world.component<ImageAssets>();
+  world.observer<ImageVisual>("ResolveImageVisual").event(flecs::OnSet).each(resolveImage);
+  world.component<FontAssets>();
+  world.observer<TextVisual>("ResolveTextFont")
+      .event(flecs::OnSet)
+      .each([](flecs::entity entity, TextVisual& text) { resolveFont(entity, text.fontPath, text.font); });
+  world.observer<TextField>("ResolveTextFieldFont")
+      .event(flecs::OnSet)
+      .each([](flecs::entity entity, TextField& field) { resolveFont(entity, field.fontPath, field.font); });
+  world.component<TextVisual>().add(flecs::With, transform);
+  world.component<Hidden>();
+}
+
+void registerFontAssets(flecs::world& world, IFontCache& cache,
+                        const std::filesystem::path& defaultFontPath) {
+  world.set<FontAssets>({&cache, defaultFontPath.empty() ? FontHandle{} : cache.load(defaultFontPath)});
+}
+
+void registerImageAssets(flecs::world& world, IImageCache& cache) {
+  world.set<ImageAssets>({&cache});
+}
+
+void updateWorldTransforms(flecs::entity root) {
+  PLUM_ZONE_SCOPED;
+  updateSubtree(root, glm::mat3{1.0F});
+}
+
+void updateWorldTransforms(flecs::entity entity, const glm::mat3& parentWorld) {
+  updateSubtree(entity, parentWorld);
+}
+
+namespace {
+
+void placeNextTo(flecs::entity child, flecs::entity sibling, bool after) {
+  const flecs::entity parent = sibling.parent();
+  if (child == sibling || parent.id() == 0) {
+    return;
+  }
+  if (child.parent() != parent) {
+    child.child_of(parent);
+  }
+  std::vector<flecs::entity_t> order;
+  parent.children([&](flecs::entity c) {
+    if (c != child) {
+      if (c == sibling && !after) {
+        order.push_back(child.id());
+      }
+      order.push_back(c.id());
+      if (c == sibling && after) {
+        order.push_back(child.id());
+      }
+    }
+  });
+  const flecs::world world = parent.world().get_world();
+  ecs_set_child_order(world.c_ptr(), parent.id(), order.data(), static_cast<std::int32_t>(order.size()));
+  markLayoutDirty(parent);  // a new order: no event tells layout
+}
+
+}  // namespace
+
+flecs::entity stackingContextOf(flecs::entity entity) {
+  flecs::entity outermost;
+  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+    if (e.has<StackingContext>()) {
+      outermost = e;
+    }
+  }
+  return outermost;
+}
+
+flecs::entity nearestStackingContext(flecs::entity entity) {
+  for (flecs::entity e = entity; e.id() != 0 && e.is_alive(); e = e.parent()) {
+    if (e.has<StackingContext>()) {
+      return e;
+    }
+  }
+  return {};
+}
+
+void bringToFront(flecs::entity context) {
+  for (flecs::entity c = context; c.id() != 0; c = detail::parentContext(c)) {
+    detail::raiseAmongSiblings(c);
+  }
+}
+
+EffectiveDrawOrder effectiveDrawOrder(flecs::entity entity) {
+  detail::StackScope scope;
+  const flecs::entity context = nearestStackingContext(entity);
+  if (context.id() != 0) {
+    // The layer of the root of its context tree, the stack of the nearest context.
+    flecs::entity treeRoot = context;
+    for (flecs::entity p = detail::parentContext(treeRoot); p.id() != 0; p = detail::parentContext(p)) {
+      treeRoot = p;
+    }
+    scope = {.active = true, .layer = treeRoot.has<DrawOrder>() ? treeRoot.get<DrawOrder>().layer : std::uint8_t{0},
+             .stack = detail::stackRank(context).rank};
+  }
+  return detail::orderIn(entity, scope);
+}
+
+void placeBefore(flecs::entity child, flecs::entity sibling) { placeNextTo(child, sibling, false); }
+void placeAfter(flecs::entity child, flecs::entity sibling) { placeNextTo(child, sibling, true); }
+
+void submitDrawables(flecs::entity root, IRenderer& renderer) {
+  PLUM_ZONE_SCOPED;
+  submitSubtree(root, glm::mat3{1.0F}, detail::SceneClip{}, renderer, detail::StackScope{});
+}
+
+void renderScene(flecs::entity root, IRenderer& renderer) {
+  updateWorldTransforms(root);
+  submitDrawables(root, renderer);
+}
+
+}  // namespace plum

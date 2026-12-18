@@ -21,7 +21,7 @@
 #include <string_view>
 #include <vector>
 
-namespace engine::guide {
+namespace plum::guide {
 
 inline std::vector<std::string> splitLines(std::string_view text) {
   std::vector<std::string> lines;
@@ -142,4 +142,4 @@ inline std::string updateGuide(std::string_view guide, const std::map<std::strin
   return text;
 }
 
-}  // namespace engine::guide
+}  // namespace plum::guide

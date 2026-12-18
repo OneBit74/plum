@@ -7,18 +7,18 @@
 
 #include <gtest/gtest.h>
 
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/frames.hpp"
-#include "engine/ecs/layout.hpp"
-#include "engine/ecs/persistence.hpp"
-#include "engine/ecs/scroll.hpp"
-#include "engine/ecs/text_field.hpp"
-#include "engine/ecs/ui.hpp"
-#include "engine/ecs/widgets.hpp"
-#include "engine/settings/settings_store.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/frames.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/persistence.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/ecs/ui.hpp"
+#include "plum/ecs/widgets.hpp"
+#include "plum/settings/settings_store.hpp"
 #include "mocks.hpp"
 
-namespace engine {
+namespace plum {
 namespace {
 
 using ::testing::_;
@@ -588,4 +588,4 @@ TEST_F(PersistenceTest, ATextFieldKeepsItsDraftButAPasswordFieldNever) {
 }
 
 }  // namespace
-}  // namespace engine
+}  // namespace plum

@@ -6,27 +6,27 @@
 #include <string>
 #include <vector>
 
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/interaction.hpp"
-#include "engine/ecs/scene.hpp"
-#include "engine/ecs/ui.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/ui.hpp"
 #include "mocks.hpp"
 
 namespace {
 
-using engine::BoxVisual;
-using engine::Draggable;
-using engine::PointerState;
-using engine::SnapPoint;
-using engine::Transform2D;
+using plum::BoxVisual;
+using plum::Draggable;
+using plum::PointerState;
+using plum::SnapPoint;
+using plum::Transform2D;
 
 constexpr float kQuarterTurn = std::numbers::pi_v<float> * 0.5F;
 
 class SnapTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    engine::registerSceneComponents(world);
-    engine::registerInteractionComponents(world);
+    plum::registerSceneComponents(world);
+    plum::registerInteractionComponents(world);
     root = world.entity().set<Transform2D>({});
   }
 
@@ -46,7 +46,7 @@ class SnapTest : public ::testing::Test {
   }
 
   void frame(glm::vec2 position, bool down) {
-    engine::updateWorldTransforms(root);
+    plum::updateWorldTransforms(root);
     interaction.update(root, PointerState{.position = position, .primaryDown = down, .inside = true});
   }
   // Presses at `from`, moves to `to` and, when `release`, lets go there.
@@ -60,7 +60,7 @@ class SnapTest : public ::testing::Test {
 
   static glm::vec2 positionOf(flecs::entity e) { return e.get<Transform2D>().position; }
   static glm::vec2 worldOf(flecs::entity e, glm::vec2 local = {0, 0}) {
-    return glm::vec2{e.get<engine::WorldTransform2D>().matrix * glm::vec3{local, 1.0F}};
+    return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{local, 1.0F}};
   }
   static void expectNear(glm::vec2 actual, glm::vec2 expected) {
     EXPECT_NEAR(actual.x, expected.x, 1e-3F);
@@ -69,32 +69,32 @@ class SnapTest : public ::testing::Test {
 
   flecs::world world;
   flecs::entity root;
-  engine::PointerInteraction interaction;
+  plum::PointerInteraction interaction;
 };
 
 TEST_F(SnapTest, TheAnchorSnapsOntoAPointInReachAndLetsGoOutOfReach) {
   const flecs::entity a = peg(root, {50, 50});
   const flecs::entity p = point(root, {200, 50});
   std::vector<std::string> events;
-  p.observe<engine::SnapEnter>([&](engine::SnapEnter& e) {
+  p.observe<plum::SnapEnter>([&](plum::SnapEnter& e) {
     EXPECT_EQ(e.dragged, a);
     events.push_back("enter");
   });
-  p.observe<engine::SnapLeave>([&](engine::SnapLeave&) { events.push_back("leave"); });
+  p.observe<plum::SnapLeave>([&](plum::SnapLeave&) { events.push_back("leave"); });
   flecs::entity moveSnap;
-  a.observe<engine::DragMove>([&](engine::DragMove& move) { moveSnap = move.snapPoint; });
+  a.observe<plum::DragMove>([&](plum::DragMove& move) { moveSnap = move.snapPoint; });
 
   drag({50, 50}, {190, 58}, false);  // 12.8 px away, radius 16
   EXPECT_EQ(positionOf(a), glm::vec2(200, 50));
   expectNear(worldOf(a), {200, 50});  // shown in the same frame
-  EXPECT_TRUE(p.has<engine::SnapHovered>());
+  EXPECT_TRUE(p.has<plum::SnapHovered>());
   EXPECT_EQ(moveSnap, p);
   frame({230, 50}, true);  // 30 px away: back under the pointer
   EXPECT_EQ(positionOf(a), glm::vec2(230, 50));
-  EXPECT_FALSE(p.has<engine::SnapHovered>());
+  EXPECT_FALSE(p.has<plum::SnapHovered>());
   EXPECT_FALSE(moveSnap.is_valid());
   frame({230, 50}, false);
-  EXPECT_FALSE(a.has<engine::SnappedTo>(flecs::Wildcard));
+  EXPECT_FALSE(a.has<plum::SnappedTo>(flecs::Wildcard));
   EXPECT_EQ(events, (std::vector<std::string>{"enter", "leave"}));
 }
 
@@ -102,23 +102,23 @@ TEST_F(SnapTest, ReleasedOnAPointTheItemIsSnappedToIt) {
   const flecs::entity a = peg(root, {50, 50}, {.dropKind = "peg", .returnUnlessDropped = true});
   const flecs::entity p = point(root, {200, 50});
   std::vector<std::string> events;
-  p.observe<engine::SnapLeave>([&](engine::SnapLeave&) { events.push_back("leave"); });
-  p.observe<engine::Snapped>([&](engine::Snapped& e) {
+  p.observe<plum::SnapLeave>([&](plum::SnapLeave&) { events.push_back("leave"); });
+  p.observe<plum::Snapped>([&](plum::Snapped& e) {
     EXPECT_EQ(e.dragged, a);
     EXPECT_EQ(e.handle, a);
     events.push_back("snapped");
   });
-  a.observe<engine::DragEnd>([&](engine::DragEnd& end) {
+  a.observe<plum::DragEnd>([&](plum::DragEnd& end) {
     EXPECT_EQ(end.snapPoint, p);
     EXPECT_EQ(end.position, glm::vec2(200, 50));
     events.push_back("end");
   });
   drag({50, 50}, {195, 45});
-  EXPECT_TRUE(a.has<engine::SnappedTo>(p));
-  EXPECT_EQ(a.target<engine::SnappedTo>(), p);
+  EXPECT_TRUE(a.has<plum::SnappedTo>(p));
+  EXPECT_EQ(a.target<plum::SnappedTo>(), p);
   EXPECT_EQ(a.parent(), root);  // moved onto the point, not reparented
   EXPECT_EQ(positionOf(a), glm::vec2(200, 50));  // a snap counts as taken: no return
-  EXPECT_FALSE(p.has<engine::SnapHovered>());
+  EXPECT_FALSE(p.has<plum::SnapHovered>());
   EXPECT_EQ(events, (std::vector<std::string>{"snapped", "end"}));
 }
 
@@ -133,7 +133,7 @@ TEST_F(SnapTest, OnlyAcceptedKindsSnap) {
   EXPECT_EQ(positionOf(kindless), glm::vec2(195, 150));  // no dropKind: nothing snaps
   const flecs::entity card = peg(root, {50, 250}, {.dropKind = "card"});
   drag({50, 250}, {195, 155});
-  EXPECT_TRUE(card.has<engine::SnappedTo>(any));  // empty accepts: any kind
+  EXPECT_TRUE(card.has<plum::SnappedTo>(any));  // empty accepts: any kind
 }
 
 TEST_F(SnapTest, TheNearestPointWins) {
@@ -141,7 +141,7 @@ TEST_F(SnapTest, TheNearestPointWins) {
   point(root, {200, 50});
   const flecs::entity near = point(root, {215, 50});
   drag({50, 50}, {210, 50});
-  EXPECT_TRUE(a.has<engine::SnappedTo>(near));
+  EXPECT_TRUE(a.has<plum::SnappedTo>(near));
   EXPECT_EQ(positionOf(a), glm::vec2(215, 50));
 }
 
@@ -154,7 +154,7 @@ TEST_F(SnapTest, TheRadiusIsMeasuredInTheTurnedAndScaledPointsOwnCoordinates) {
   drag({50, 50}, {225, 50}, false);  // 25 px along the point's y: 25 units, out of reach
   EXPECT_EQ(positionOf(a), glm::vec2(225, 50));
   frame({200, 75}, true);  // 25 px along its x: 12.5 units, in reach
-  EXPECT_TRUE(p.has<engine::SnapHovered>());
+  EXPECT_TRUE(p.has<plum::SnapHovered>());
   expectNear(positionOf(a), {200, 50});
   frame({200, 75}, false);
 }
@@ -165,13 +165,13 @@ TEST_F(SnapTest, AnOwnAnchorOfATurnedItemUnderATurnedParentLandsOnThePoint) {
   const flecs::entity tray = holder(root, {.position = {100, 100}, .rotation = kQuarterTurn});
   const flecs::entity a = peg(tray, {0, 0});
   a.ensure<Transform2D>().rotation = 0.3F;
-  a.set<engine::SnapAnchor>({{10, 0}});
+  a.set<plum::SnapAnchor>({{10, 0}});
   const flecs::entity p = point(root, {200, 50});
-  engine::updateWorldTransforms(root);
+  plum::updateWorldTransforms(root);
   const glm::vec2 grab = worldOf(a);
   const glm::vec2 anchor = worldOf(a, {10, 0});
   drag(grab, grab + (glm::vec2{204, 47} - anchor));  // the free anchor 5 px from the point
-  ASSERT_TRUE(a.has<engine::SnappedTo>(p));
+  ASSERT_TRUE(a.has<plum::SnappedTo>(p));
   expectNear(worldOf(a, {10, 0}), {200, 50});
   EXPECT_FLOAT_EQ(a.get<Transform2D>().rotation, 0.3F);  // keeps its own turn
 }
@@ -181,20 +181,20 @@ TEST_F(SnapTest, ADescendantsPointIsTheAnchor) {
   const flecs::entity a = peg(root, {50, 50});
   const flecs::entity arm = holder(a, {.position = {10, 0}, .rotation = kQuarterTurn});
   const flecs::entity tip = holder(arm, {.position = {20, 0}});
-  a.set<engine::SnapAnchor>({.local = {2, 0}, .entity = tip});
+  a.set<plum::SnapAnchor>({.local = {2, 0}, .entity = tip});
   const flecs::entity p = point(root, {200, 50});
-  engine::updateWorldTransforms(root);
-  expectNear(engine::snapAnchorOf(a), {10, 22});  // (10, 0) + quarter turn of (22, 0)
+  plum::updateWorldTransforms(root);
+  expectNear(plum::snapAnchorOf(a), {10, 22});  // (10, 0) + quarter turn of (22, 0)
   const glm::vec2 grab = worldOf(a);
   drag(grab, grab + (glm::vec2{204, 47} - worldOf(tip, {2, 0})));
-  ASSERT_TRUE(a.has<engine::SnappedTo>(p));
+  ASSERT_TRUE(a.has<plum::SnappedTo>(p));
   expectNear(worldOf(tip, {2, 0}), {200, 50});
   expectNear(positionOf(a), {190, 28});
 
   // The arm turns back after the snap: following keeps the tip on the point, the item moves.
   arm.ensure<Transform2D>().rotation = 0.0F;
-  engine::updateWorldTransforms(root);
-  engine::updateSnapAttachments(world);
+  plum::updateWorldTransforms(root);
+  plum::updateSnapAttachments(world);
   expectNear(worldOf(tip, {2, 0}), {200, 50});
   expectNear(positionOf(a), {168, 50});
 }
@@ -202,20 +202,20 @@ TEST_F(SnapTest, ADescendantsPointIsTheAnchor) {
 TEST_F(SnapTest, AnAnchorEntityOutsideTheItemFallsBackToTheCentre) {
   const flecs::entity a = peg(root, {50, 50});
   const flecs::entity elsewhere = holder(root, {.position = {300, 300}});
-  a.set<engine::SnapAnchor>({.local = {5, 5}, .entity = elsewhere});
-  engine::updateWorldTransforms(root);
-  EXPECT_EQ(engine::snapAnchorOf(a), glm::vec2(0, 0));  // the box's centre
-  a.set<engine::SnapAnchor>({.local = {5, 5}, .entity = a});  // the item itself: its own point
-  EXPECT_EQ(engine::snapAnchorOf(a), glm::vec2(5, 5));
+  a.set<plum::SnapAnchor>({.local = {5, 5}, .entity = elsewhere});
+  plum::updateWorldTransforms(root);
+  EXPECT_EQ(plum::snapAnchorOf(a), glm::vec2(0, 0));  // the box's centre
+  a.set<plum::SnapAnchor>({.local = {5, 5}, .entity = a});  // the item itself: its own point
+  EXPECT_EQ(plum::snapAnchorOf(a), glm::vec2(5, 5));
 }
 
 TEST_F(SnapTest, AConfinedItemDoesNotSnapOutOfItsArea) {
-  const flecs::entity area = holder(root, {}).set<engine::ClipsChildren>({.size = {200, 100}});
+  const flecs::entity area = holder(root, {}).set<plum::ClipsChildren>({.size = {200, 100}});
   point(area, {195, 50});  // the 20 x 20 peg there would reach x 205
   const flecs::entity inside = point(area, {160, 50}, {.accepts = "peg", .radius = 40});
   const flecs::entity a = peg(area, {50, 50}, {.dropKind = "peg", .confine = true});
   drag({50, 50}, {200, 50});
-  EXPECT_TRUE(a.has<engine::SnappedTo>(inside));  // the farther point that keeps it inside
+  EXPECT_TRUE(a.has<plum::SnappedTo>(inside));  // the farther point that keeps it inside
 }
 
 TEST_F(SnapTest, TheDefaultAnchorIsTheCentre) {
@@ -224,7 +224,7 @@ TEST_F(SnapTest, TheDefaultAnchorIsTheCentre) {
                               .set<Transform2D>({.position = {40, 40}})
                               .set<BoxVisual>({.size = {20, 10}, .pivot = {0, 0}})
                               .set<Draggable>({.dropKind = "peg"});
-  EXPECT_EQ(engine::snapAnchorOf(a), glm::vec2(10, 5));
+  EXPECT_EQ(plum::snapAnchorOf(a), glm::vec2(10, 5));
   point(root, {200, 50});
   drag({45, 45}, {193, 48});  // the centre 2 px off the point
   EXPECT_EQ(positionOf(a), glm::vec2(190, 45));
@@ -235,14 +235,14 @@ TEST_F(SnapTest, AFullPointDoesNotCapture) {
   const flecs::entity a = peg(root, {50, 50});
   const flecs::entity b = peg(root, {50, 150});
   drag({50, 50}, {200, 50});
-  ASSERT_TRUE(a.has<engine::SnappedTo>(p));
+  ASSERT_TRUE(a.has<plum::SnappedTo>(p));
   drag({50, 150}, {195, 55});
-  EXPECT_FALSE(b.has<engine::SnappedTo>(p));
+  EXPECT_FALSE(b.has<plum::SnappedTo>(p));
   EXPECT_EQ(positionOf(b), glm::vec2(195, 55));
 
   p.ensure<SnapPoint>().capacity = 0;  // no limit
   drag({195, 55}, {198, 52});
-  EXPECT_TRUE(b.has<engine::SnappedTo>(p));
+  EXPECT_TRUE(b.has<plum::SnappedTo>(p));
 }
 
 TEST_F(SnapTest, DraggingASnappedItemAwayUnsnapsIt) {
@@ -250,29 +250,29 @@ TEST_F(SnapTest, DraggingASnappedItemAwayUnsnapsIt) {
   const flecs::entity a = peg(root, {50, 50});
   drag({50, 50}, {200, 50});
   int unsnapped = 0;
-  p.observe<engine::Unsnapped>([&](engine::Unsnapped& e) {
+  p.observe<plum::Unsnapped>([&](plum::Unsnapped& e) {
     EXPECT_EQ(e.dragged, a);
     ++unsnapped;
   });
   drag({200, 50}, {300, 80});
-  EXPECT_FALSE(a.has<engine::SnappedTo>(flecs::Wildcard));
+  EXPECT_FALSE(a.has<plum::SnappedTo>(flecs::Wildcard));
   EXPECT_EQ(unsnapped, 1);
   EXPECT_EQ(positionOf(a), glm::vec2(300, 80));
 }
 
 TEST_F(SnapTest, HiddenAndClippedAwayPointsDoNotCapture) {
   const flecs::entity clipper =
-      holder(root, {.position = {300, 0}}).set<engine::ClipsChildren>({.size = {50, 50}});
+      holder(root, {.position = {300, 0}}).set<plum::ClipsChildren>({.size = {50, 50}});
   point(clipper, {60, 25});  // outside the clip: (360, 25)
   const flecs::entity inside = point(clipper, {25, 25});
-  point(root, {200, 50}).add<engine::Hidden>();
+  point(root, {200, 50}).add<plum::Hidden>();
   const flecs::entity a = peg(root, {50, 50});
   drag({50, 50}, {200, 50});
-  EXPECT_FALSE(a.has<engine::SnappedTo>(flecs::Wildcard));
+  EXPECT_FALSE(a.has<plum::SnappedTo>(flecs::Wildcard));
   drag({200, 50}, {358, 25});
-  EXPECT_FALSE(a.has<engine::SnappedTo>(flecs::Wildcard));
+  EXPECT_FALSE(a.has<plum::SnappedTo>(flecs::Wildcard));
   drag({358, 25}, {330, 25});
-  EXPECT_TRUE(a.has<engine::SnappedTo>(inside));
+  EXPECT_TRUE(a.has<plum::SnappedTo>(inside));
 }
 
 TEST_F(SnapTest, PositionsBreakingAxisLocksOrLimitsAreLeftOut) {
@@ -300,16 +300,16 @@ TEST_F(SnapTest, ASnappedItemFollowsItsPoint) {
   const flecs::entity p = point(board, {50, 50});
   const flecs::entity a = peg(root, {50, 50});
   drag({50, 50}, {200, 50});
-  ASSERT_TRUE(a.has<engine::SnappedTo>(p));
+  ASSERT_TRUE(a.has<plum::SnappedTo>(p));
   board.ensure<Transform2D>() = {.position = {150, 100}, .rotation = kQuarterTurn};
-  engine::updateWorldTransforms(root);
-  engine::updateSnapAttachments(world);
+  plum::updateWorldTransforms(root);
+  plum::updateSnapAttachments(world);
   expectNear(positionOf(a), {100, 150});
   expectNear(worldOf(a), {100, 150});
   // Deleting the point ends the attachment.
   p.destruct();
-  EXPECT_FALSE(a.has<engine::SnappedTo>(flecs::Wildcard));
-  engine::updateSnapAttachments(world);
+  EXPECT_FALSE(a.has<plum::SnappedTo>(flecs::Wildcard));
+  plum::updateSnapAttachments(world);
   expectNear(positionOf(a), {100, 150});
 }
 
@@ -320,10 +320,10 @@ TEST_F(SnapTest, ChainsOfAttachmentsSettleInOnePass) {
   const flecs::entity node = peg(root, {0, 0});
   const flecs::entity socket = point(node, {30, 0}, {.accepts = "other"});
   const flecs::entity wire = peg(root, {0, 0});
-  node.add<engine::SnappedTo>(p);
-  wire.add<engine::SnappedTo>(socket);
-  engine::updateWorldTransforms(root);
-  engine::updateSnapAttachments(world);
+  node.add<plum::SnappedTo>(p);
+  wire.add<plum::SnappedTo>(socket);
+  plum::updateWorldTransforms(root);
+  plum::updateSnapAttachments(world);
   expectNear(positionOf(node), {100, 100});
   expectNear(positionOf(wire), {130, 100});
 }
@@ -332,8 +332,8 @@ TEST_F(SnapTest, ChainsOfAttachmentsSettleInOnePass) {
 // frame, though the item is no child of the node.
 TEST(SnapUiTest, DraggingANodeCarriesItsSnappedItemsInTheSameFrame) {
   flecs::world world;
-  engine::UiSystem ui{world};
-  ::testing::NiceMock<engine::testing_support::MockRenderer> renderer;
+  plum::UiSystem ui{world};
+  ::testing::NiceMock<plum::testing_support::MockRenderer> renderer;
   ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 600}));
   const flecs::entity root = world.entity().set<Transform2D>({});
   const flecs::entity node = world.entity()
@@ -348,7 +348,7 @@ TEST(SnapUiTest, DraggingANodeCarriesItsSnappedItemsInTheSameFrame) {
                                 .set<Transform2D>({.position = {0, 0}})
                                 .set<BoxVisual>({.size = {8, 8}})
                                 .set<Draggable>({.dropKind = "wire"});
-  end.add<engine::SnappedTo>(socket);
+  end.add<plum::SnappedTo>(socket);
   ui.update(root, {.pointer = {.inside = true}}, renderer);
   EXPECT_EQ(end.get<Transform2D>().position, glm::vec2(120, 100));
 
@@ -356,35 +356,35 @@ TEST(SnapUiTest, DraggingANodeCarriesItsSnappedItemsInTheSameFrame) {
   ui.update(root, {.pointer = {.position = {145, 130}, .primaryDown = true, .inside = true}}, renderer);
   EXPECT_EQ(node.get<Transform2D>().position, glm::vec2(150, 130));
   EXPECT_EQ(end.get<Transform2D>().position, glm::vec2(170, 130));
-  EXPECT_EQ(glm::vec2(end.get<engine::WorldTransform2D>().matrix[2]), glm::vec2(170, 130));
+  EXPECT_EQ(glm::vec2(end.get<plum::WorldTransform2D>().matrix[2]), glm::vec2(170, 130));
 }
 
 // A laid-out descendant: its place comes from layout, and that place is what snaps.
 TEST(SnapUiTest, ALaidOutDescendantCanBeTheAnchor) {
   flecs::world world;
-  engine::UiSystem ui{world};
-  ::testing::NiceMock<engine::testing_support::MockRenderer> renderer;
+  plum::UiSystem ui{world};
+  ::testing::NiceMock<plum::testing_support::MockRenderer> renderer;
   ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 600}));
   const flecs::entity root = world.entity().set<Transform2D>({});
   const flecs::entity point = world.entity().child_of(root).set<Transform2D>({.position = {300, 300}}).set<SnapPoint>({});
   const flecs::entity item = world.entity()
                                  .child_of(root)
                                  .set<Transform2D>({.position = {100, 100}})
-                                 .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row,
+                                 .set<plum::LayoutContainer>({.direction = plum::LayoutDirection::Row,
                                                                 .padding = {4, 4, 4, 4}, .gap = 6})
-                                 .set<engine::LayoutItem>({});
+                                 .set<plum::LayoutItem>({});
   const auto cell = [&] {
-    return world.entity().child_of(item).set<engine::LayoutItem>(
-        {engine::SizeRule::fixed(20), engine::SizeRule::fixed(20)});
+    return world.entity().child_of(item).set<plum::LayoutItem>(
+        {plum::SizeRule::fixed(20), plum::SizeRule::fixed(20)});
   };
   cell();
   const flecs::entity plug = cell();  // at (30, 4) in the item
-  item.set<engine::SnapAnchor>({.local = {10, 10}, .entity = plug});  // the plug's centre
-  item.add<engine::SnappedTo>(point);
+  item.set<plum::SnapAnchor>({.local = {10, 10}, .entity = plug});  // the plug's centre
+  item.add<plum::SnappedTo>(point);
   ui.update(root, {.pointer = {.inside = true}}, renderer);
   EXPECT_EQ(plug.get<Transform2D>().position, glm::vec2(30, 4));
   EXPECT_EQ(item.get<Transform2D>().position, glm::vec2(260, 286));
-  EXPECT_EQ(glm::vec2(plug.get<engine::WorldTransform2D>().matrix * glm::vec3{10, 10, 1}), glm::vec2(300, 300));
+  EXPECT_EQ(glm::vec2(plug.get<plum::WorldTransform2D>().matrix * glm::vec3{10, 10, 1}), glm::vec2(300, 300));
 }
 
 // While a node is dragged it draws above its siblings; what it carries (an end snapped to
@@ -392,15 +392,15 @@ TEST(SnapUiTest, ALaidOutDescendantCanBeTheAnchor) {
 // the node never covers them. Unrelated items stay where they are.
 TEST(SnapUiTest, WhatADragCarriesDrawsLiftedWithIt) {
   flecs::world world;
-  engine::UiSystem ui{world};
-  ::testing::NiceMock<engine::testing_support::MockRenderer> renderer;
+  plum::UiSystem ui{world};
+  ::testing::NiceMock<plum::testing_support::MockRenderer> renderer;
   ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 600}));
-  std::vector<engine::Box> boxes;
+  std::vector<plum::Box> boxes;
   std::vector<float> pathZ;
-  ON_CALL(renderer, drawBox(::testing::_)).WillByDefault([&](const engine::Box& box) { boxes.push_back(box); });
-  ON_CALL(renderer, drawPath(::testing::_)).WillByDefault([&](const engine::PathDraw& path) { pathZ.push_back(path.z); });
+  ON_CALL(renderer, drawBox(::testing::_)).WillByDefault([&](const plum::Box& box) { boxes.push_back(box); });
+  ON_CALL(renderer, drawPath(::testing::_)).WillByDefault([&](const plum::PathDraw& path) { pathZ.push_back(path.z); });
   const auto zOfBox = [&](float width) {
-    for (const engine::Box& box : boxes) {
+    for (const plum::Box& box : boxes) {
       if (box.size.x == width) {
         return box.z;
       }
@@ -418,29 +418,29 @@ TEST(SnapUiTest, WhatADragCarriesDrawsLiftedWithIt) {
                                 .child_of(root)
                                 .set<Transform2D>({})
                                 .set<BoxVisual>({.size = {8, 8}})
-                                .set<engine::DrawOrder>({.z = 2});
+                                .set<plum::DrawOrder>({.z = 2});
   const flecs::entity cap = world.entity().child_of(end).set<Transform2D>({.position = {0, 3}});
   const flecs::entity onCap = world.entity().child_of(root).set<Transform2D>({}).set<BoxVisual>({.size = {6, 6}});
   const flecs::entity other = world.entity().child_of(root).set<Transform2D>({.position = {10, 10}}).set<BoxVisual>({.size = {7, 7}});
-  end.add<engine::SnappedTo>(socket);
-  onCap.add<engine::SnappedTo>(cap);
+  end.add<plum::SnappedTo>(socket);
+  onCap.add<plum::SnappedTo>(cap);
   const auto line = [](std::span<const glm::vec2> p) {
-    engine::Path path;
+    plum::Path path;
     path.moveTo(p.front()).lineTo(p.back() + glm::vec2{1, 0});
-    return engine::PathVisual{.path = path, .stroke = engine::Stroke{.width = 2}};
+    return plum::PathVisual{.path = path, .stroke = plum::Stroke{.width = 2}};
   };
-  const flecs::entity wire = world.entity().child_of(root).set<engine::PathThrough>({.points = {other, end}, .build = line});
-  const flecs::entity unrelated = world.entity().child_of(root).set<engine::PathThrough>({.points = {other}, .build = line});
+  const flecs::entity wire = world.entity().child_of(root).set<plum::PathThrough>({.points = {other, end}, .build = line});
+  const flecs::entity unrelated = world.entity().child_of(root).set<plum::PathThrough>({.points = {other}, .build = line});
   ui.update(root, {.pointer = {.inside = true}}, renderer);
   ui.update(root, {.pointer = {.position = {95, 100}, .primaryDown = true, .inside = true}}, renderer);
   ui.update(root, {.pointer = {.position = {145, 130}, .primaryDown = true, .inside = true}}, renderer);
-  ASSERT_TRUE(node.has<engine::BeingDragged>());
+  ASSERT_TRUE(node.has<plum::BeingDragged>());
   for (const flecs::entity carried : {end, onCap, wire}) {
-    EXPECT_TRUE(carried.has<engine::CarriedByDrag>());
+    EXPECT_TRUE(carried.has<plum::CarriedByDrag>());
   }
-  EXPECT_FALSE(other.has<engine::CarriedByDrag>());
-  EXPECT_FALSE(unrelated.has<engine::CarriedByDrag>());
-  EXPECT_FALSE(cap.has<engine::CarriedByDrag>());  // lifted as part of its carried parent
+  EXPECT_FALSE(other.has<plum::CarriedByDrag>());
+  EXPECT_FALSE(unrelated.has<plum::CarriedByDrag>());
+  EXPECT_FALSE(cap.has<plum::CarriedByDrag>());  // lifted as part of its carried parent
   ui.draw(root, renderer);
   EXPECT_GT(zOfBox(8), zOfBox(40));  // the end over the dragged node
   EXPECT_GT(zOfBox(6), zOfBox(7));   // carried further down the chain
@@ -451,7 +451,7 @@ TEST(SnapUiTest, WhatADragCarriesDrawsLiftedWithIt) {
 
   ui.update(root, {.pointer = {.position = {145, 130}, .inside = true}}, renderer);
   for (const flecs::entity carried : {end, onCap, wire}) {
-    EXPECT_FALSE(carried.has<engine::CarriedByDrag>());
+    EXPECT_FALSE(carried.has<plum::CarriedByDrag>());
   }
   boxes.clear();
   ui.draw(root, renderer);

@@ -3,39 +3,39 @@
 #include <memory>
 #include <numbers>
 
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/interaction.hpp"
-#include "engine/ecs/layout.hpp"
-#include "engine/ecs/scene.hpp"
-#include "engine/ecs/scroll.hpp"
-#include "engine/ecs/text_field.hpp"
-#include "engine/text/utf8.hpp"
-#include "engine/text/text_editor.hpp"
-#include "engine/text/text_layout.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/text/utf8.hpp"
+#include "plum/text/text_editor.hpp"
+#include "plum/text/text_layout.hpp"
 #include "mocks.hpp"
 
 namespace {
 
-using engine::LayoutAlign;
-using engine::LayoutContainer;
-using engine::LayoutDirection;
-using engine::LayoutItem;
-using engine::LayoutJustify;
-using engine::SizeRule;
-using engine::Transform2D;
+using plum::LayoutAlign;
+using plum::LayoutContainer;
+using plum::LayoutDirection;
+using plum::LayoutItem;
+using plum::LayoutJustify;
+using plum::SizeRule;
+using plum::Transform2D;
 using ::testing::_;
 using ::testing::NiceMock;
 
-const std::filesystem::path kFonts = ENGINE_TEST_ASSETS_DIR "/fonts";
+const std::filesystem::path kFonts = PLUM_TEST_ASSETS_DIR "/fonts";
 
 class LayoutTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    engine::registerSceneComponents(world);
-    engine::registerLayoutComponents(world);
+    plum::registerSceneComponents(world);
+    plum::registerLayoutComponents(world);
     const std::u32string text = U"OK Cancel Hello";
-    font = std::make_shared<engine::SlugFont>(engine::FontFace{kFonts / "Inter-Regular.ttf"}, text);
-    ON_CALL(renderer, font(_)).WillByDefault([this](engine::FontId) { return font; });
+    font = std::make_shared<plum::SlugFont>(plum::FontFace{kFonts / "Inter-Regular.ttf"}, text);
+    ON_CALL(renderer, font(_)).WillByDefault([this](plum::FontId) { return font; });
   }
 
   flecs::entity container(flecs::entity parent, LayoutContainer layout,
@@ -56,22 +56,22 @@ class LayoutTest : public ::testing::Test {
   }
 
   void layout(flecs::entity root, glm::vec2 available) {
-    engine::updateLayout(root, available, renderer);
+    plum::updateLayout(root, available, renderer);
   }
 
   static glm::vec2 position(flecs::entity e) { return e.get<Transform2D>().position; }
-  static glm::vec2 size(flecs::entity e) { return e.get<engine::LayoutRect>().size; }
+  static glm::vec2 size(flecs::entity e) { return e.get<plum::LayoutRect>().size; }
 
   flecs::world world;
-  NiceMock<engine::testing_support::MockRenderer> renderer;
-  std::shared_ptr<engine::SlugFont> font;
+  NiceMock<plum::testing_support::MockRenderer> renderer;
+  std::shared_ptr<plum::SlugFont> font;
 };
 
 // --- What takes part in a layout ---
 
 TEST_F(LayoutTest, VisualsAndLayoutComponentsBringATransform) {
-  const flecs::entity box = world.entity().set<engine::BoxVisual>({});
-  const flecs::entity text = world.entity().set<engine::TextVisual>({});
+  const flecs::entity box = world.entity().set<plum::BoxVisual>({});
+  const flecs::entity text = world.entity().set<plum::TextVisual>({});
   const flecs::entity item = world.entity().set<LayoutItem>({});
   const flecs::entity row = world.entity().set<LayoutContainer>({});
   for (const flecs::entity e : {box, text, item, row}) {
@@ -82,24 +82,24 @@ TEST_F(LayoutTest, VisualsAndLayoutComponentsBringATransform) {
 
 TEST_F(LayoutTest, ChildrenAreItemsUnlessFloatingOrWithoutATransform) {
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .gap = 10});
-  const flecs::entity a = world.entity().child_of(row).set<engine::TextVisual>({.text = "OK", .size = 20});
-  const flecs::entity free = world.entity().child_of(row).set<Transform2D>({.position = {7, 8}}).add<engine::Floating>();
+  const flecs::entity a = world.entity().child_of(row).set<plum::TextVisual>({.text = "OK", .size = 20});
+  const flecs::entity free = world.entity().child_of(row).set<Transform2D>({.position = {7, 8}}).add<plum::Floating>();
   const flecs::entity b = fixed(row, 30, 10);
   const flecs::entity plain = world.entity().child_of(row);  // no transform: not drawn, not laid out
   layout(row, {500, 100});
-  EXPECT_TRUE(a.has<engine::LayoutRect>());
+  EXPECT_TRUE(a.has<plum::LayoutRect>());
   EXPECT_NEAR(position(b).x, size(a).x + 10.0F, 0.5F);  // the floating child took no space (positions snap to pixels)
   EXPECT_EQ(position(free), glm::vec2(7, 8));
-  EXPECT_FALSE(free.has<engine::LayoutRect>());
-  EXPECT_FALSE(plain.has<engine::LayoutRect>());
-  EXPECT_TRUE(engine::isLayoutItem(a));
-  EXPECT_FALSE(engine::isLayoutItem(free));
-  EXPECT_FALSE(engine::isLayoutItem(plain));
-  EXPECT_EQ(engine::layoutItemOf(a).width.kind, SizeRule::Kind::Fit);  // the default rules
+  EXPECT_FALSE(free.has<plum::LayoutRect>());
+  EXPECT_FALSE(plain.has<plum::LayoutRect>());
+  EXPECT_TRUE(plum::isLayoutItem(a));
+  EXPECT_FALSE(plum::isLayoutItem(free));
+  EXPECT_FALSE(plum::isLayoutItem(plain));
+  EXPECT_EQ(plum::layoutItemOf(a).width.kind, SizeRule::Kind::Fit);  // the default rules
 
   // Becoming Floating later drops the rect layout gave it.
-  a.add<engine::Floating>();
-  EXPECT_FALSE(a.has<engine::LayoutRect>());
+  a.add<plum::Floating>();
+  EXPECT_FALSE(a.has<plum::LayoutRect>());
   layout(row, {500, 100});
   EXPECT_EQ(position(b).x, 0.0F);
 }
@@ -178,10 +178,10 @@ TEST_F(LayoutTest, JustifyDistributesItemsWhenNothingGrows) {
 TEST_F(LayoutTest, TextItemsAreSizedByTheirMeasuredText) {
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .padding = {6, 4, 6, 4}});
   row.set<LayoutItem>({});
-  const flecs::entity label = item(row, {}).set<engine::TextVisual>({.text = "Cancel", .size = 20});
+  const flecs::entity label = item(row, {}).set<plum::TextVisual>({.text = "Cancel", .size = 20});
   layout(row, {500, 500});
 
-  const engine::TextMetrics m = engine::measureText(*font, "Cancel", 20);
+  const plum::TextMetrics m = plum::measureText(*font, "Cancel", 20);
   EXPECT_FLOAT_EQ(size(label).x, m.width);
   EXPECT_FLOAT_EQ(size(label).y, m.height);
   EXPECT_FLOAT_EQ(size(row).x, m.width + 12);
@@ -190,30 +190,30 @@ TEST_F(LayoutTest, TextItemsAreSizedByTheirMeasuredText) {
 TEST_F(LayoutTest, TextIsMeasuredWithItsFeatures) {
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
   row.set<LayoutItem>({});
-  const flecs::entity plain = item(row, {}).set<engine::TextVisual>({.text = "111", .size = 20});
+  const flecs::entity plain = item(row, {}).set<plum::TextVisual>({.text = "111", .size = 20});
   const flecs::entity tabular =
-      item(row, {}).set<engine::TextVisual>({.text = "111", .size = 20, .features = "tnum"});
+      item(row, {}).set<plum::TextVisual>({.text = "111", .size = 20, .features = "tnum"});
   layout(row, {500, 500});
-  EXPECT_FLOAT_EQ(size(tabular).x, engine::measureText(*font, "111", 20, "tnum").width);
+  EXPECT_FLOAT_EQ(size(tabular).x, plum::measureText(*font, "111", 20, "tnum").width);
   EXPECT_GT(size(tabular).x, size(plain).x);  // tabular ones are wider than proportional ones
 }
 
 TEST_F(LayoutTest, MeasuresCharactersTheFontHasNotBuiltYet) {
-  const std::uint32_t enye = engine::FontFace{kFonts / "Inter-Regular.ttf"}.glyphIndex(U'\u00F1');
+  const std::uint32_t enye = plum::FontFace{kFonts / "Inter-Regular.ttf"}.glyphIndex(U'\u00F1');
   ASSERT_NE(enye, 0U);
   ASSERT_EQ(font->data().findGlyph(enye), nullptr);  // "ñ" is not in the initial set
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
   row.set<LayoutItem>({});
-  const flecs::entity label = item(row, {}).set<engine::TextVisual>({.text = "Se\xC3\xB1" "or", .size = 20});
+  const flecs::entity label = item(row, {}).set<plum::TextVisual>({.text = "Se\xC3\xB1" "or", .size = 20});
   layout(row, {500, 500});
   EXPECT_NE(font->data().findGlyph(enye), nullptr);  // built on demand by shaping
-  EXPECT_FLOAT_EQ(size(label).x, engine::measureText(*font, "Se\xC3\xB1" "or", 20).width);
+  EXPECT_FLOAT_EQ(size(label).x, plum::measureText(*font, "Se\xC3\xB1" "or", 20).width);
 }
 
 TEST_F(LayoutTest, ImagesFitToTheirSize) {
   const flecs::entity column = container({}, {});
   column.set<LayoutItem>({});
-  item(column, {}).set<engine::ImageVisual>({.size = {24, 16}});
+  item(column, {}).set<plum::ImageVisual>({.size = {24, 16}});
   layout(column, {500, 500});
   EXPECT_EQ(size(column), glm::vec2(24, 16));
 }
@@ -256,7 +256,7 @@ TEST_F(LayoutTest, KeepsRotationAndScaleOfItems) {
 
 TEST_F(LayoutTest, HiddenItemsTakeNoSpace) {
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
-  fixed(row, 30, 10).add<engine::Hidden>();
+  fixed(row, 30, 10).add<plum::Hidden>();
   const flecs::entity b = fixed(row, 30, 10);
   layout(row, {200, 50});
   EXPECT_EQ(position(b).x, 0.0F);
@@ -265,14 +265,14 @@ TEST_F(LayoutTest, HiddenItemsTakeNoSpace) {
 TEST_F(LayoutTest, LaidOutVisualsFillTheirRectFromTheTopLeft) {
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .padding = {10, 10, 0, 0}});
   item(row, {SizeRule::fixed(80), SizeRule::fixed(30)})
-      .set<engine::BoxVisual>({.size = {5, 5}, .pivot = {0.5F, 0.5F}})  // ignored when laid out
-      .set<engine::TextVisual>({.text = "OK", .size = 20});
-  engine::Box box;
-  engine::Text text;
-  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const engine::Box& b) { box = b; });
-  ON_CALL(renderer, drawText(_)).WillByDefault([&](const engine::Text& t) { text = t; });
+      .set<plum::BoxVisual>({.size = {5, 5}, .pivot = {0.5F, 0.5F}})  // ignored when laid out
+      .set<plum::TextVisual>({.text = "OK", .size = 20});
+  plum::Box box;
+  plum::Text text;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const plum::Box& b) { box = b; });
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const plum::Text& t) { text = t; });
   layout(row, {200, 100});
-  engine::renderScene(row, renderer);
+  plum::renderScene(row, renderer);
 
   EXPECT_EQ(box.size, glm::vec2(80, 30));
   EXPECT_EQ(box.center, glm::vec2(40, 15));
@@ -285,29 +285,29 @@ TEST_F(LayoutTest, LaidOutVisualsFillTheirRectFromTheTopLeft) {
 
 TEST_F(LayoutTest, WrappingTextTakesTheHeightOfItsLinesAndPushesTheContainer) {
   const flecs::entity column = container({}, {.direction = LayoutDirection::Column,
-                                              .align = engine::LayoutAlign::Stretch});
+                                              .align = plum::LayoutAlign::Stretch});
   column.set<LayoutItem>({SizeRule::fixed(120), SizeRule::fit()});
-  const flecs::entity label = item(column, {}).set<engine::TextVisual>(
+  const flecs::entity label = item(column, {}).set<plum::TextVisual>(
       {.text = "Hello Cancel Hello Cancel Hello", .size = 20, .wrap = true});
   const flecs::entity below = fixed(column, 50, 10);
   layout(column, {800, 600});
-  const float lineHeight = engine::measureText(*font, "Hello", 20).lineHeight;
-  const auto lines = engine::wrapLines(*font, "Hello Cancel Hello Cancel Hello", 20, 120);
+  const float lineHeight = plum::measureText(*font, "Hello", 20).lineHeight;
+  const auto lines = plum::wrapLines(*font, "Hello Cancel Hello Cancel Hello", 20, 120);
   ASSERT_GT(lines.size(), 1U);
   EXPECT_FLOAT_EQ(size(label).x, 120.0F);
   EXPECT_FLOAT_EQ(size(label).y, static_cast<float>(lines.size()) * lineHeight);
   EXPECT_NEAR(position(below).y, size(label).y, 0.5F);  // moved down by the second pass (whole pixels)
   EXPECT_FLOAT_EQ(size(column).y, size(label).y + 10.0F);
   // It can shrink to its widest word, not further.
-  EXPECT_FLOAT_EQ(label.get<engine::LayoutRect>().contentMin.x,
-                  engine::measureText(*font, "Cancel", 20).width);
+  EXPECT_FLOAT_EQ(label.get<plum::LayoutRect>().contentMin.x,
+                  plum::measureText(*font, "Cancel", 20).width);
 }
 
 TEST_F(LayoutTest, WrappingTextInAWideRowStaysOnOneLine) {
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
-  const flecs::entity label = item(row, {}).set<engine::TextVisual>({.text = "Hello Cancel", .size = 20, .wrap = true});
+  const flecs::entity label = item(row, {}).set<plum::TextVisual>({.text = "Hello Cancel", .size = 20, .wrap = true});
   layout(row, {800, 600});
-  const engine::TextMetrics m = engine::measureText(*font, "Hello Cancel", 20);
+  const plum::TextMetrics m = plum::measureText(*font, "Hello Cancel", 20);
   EXPECT_FLOAT_EQ(size(label).x, m.width);
   EXPECT_FLOAT_EQ(size(label).y, m.height);
 }
@@ -315,60 +315,60 @@ TEST_F(LayoutTest, WrappingTextInAWideRowStaysOnOneLine) {
 TEST_F(LayoutTest, AlignedTextIsPlacedInsideItsRect) {
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
   const flecs::entity centered = item(row, {SizeRule::fixed(200), SizeRule::fit()})
-      .set<engine::TextVisual>({.text = "OK", .size = 20, .align = engine::TextAlign::Center});
-  std::vector<engine::Text> texts;
-  ON_CALL(renderer, drawText(_)).WillByDefault([&](const engine::Text& t) { texts.push_back(t); });
+      .set<plum::TextVisual>({.text = "OK", .size = 20, .align = plum::TextAlign::Center});
+  std::vector<plum::Text> texts;
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const plum::Text& t) { texts.push_back(t); });
   layout(row, {800, 600});
-  engine::renderScene(row, renderer);
+  plum::renderScene(row, renderer);
   ASSERT_EQ(texts.size(), 1U);
-  const float width = engine::measureText(*font, "OK", 20).width;
+  const float width = plum::measureText(*font, "OK", 20).width;
   EXPECT_FLOAT_EQ(texts[0].position.x, (200.0F - width) * 0.5F);
 
   texts.clear();
-  centered.ensure<engine::TextVisual>().align = engine::TextAlign::End;
-  engine::renderScene(row, renderer);
+  centered.ensure<plum::TextVisual>().align = plum::TextAlign::End;
+  plum::renderScene(row, renderer);
   EXPECT_FLOAT_EQ(texts[0].position.x, 200.0F - width);
 }
 
 TEST_F(LayoutTest, WrappedLinesAreDrawnOneBelowTheOther) {
   const flecs::entity column = container({}, {.direction = LayoutDirection::Column,
-                                              .align = engine::LayoutAlign::Stretch});
+                                              .align = plum::LayoutAlign::Stretch});
   column.set<LayoutItem>({SizeRule::fixed(120), SizeRule::fit()});
-  item(column, {}).set<engine::TextVisual>(
-      {.text = "Hello Cancel Hello", .size = 20, .align = engine::TextAlign::Right, .wrap = true});
-  std::vector<engine::Text> texts;
-  ON_CALL(renderer, drawText(_)).WillByDefault([&](const engine::Text& t) { texts.push_back(t); });
+  item(column, {}).set<plum::TextVisual>(
+      {.text = "Hello Cancel Hello", .size = 20, .align = plum::TextAlign::Right, .wrap = true});
+  std::vector<plum::Text> texts;
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const plum::Text& t) { texts.push_back(t); });
   layout(column, {800, 600});
-  engine::renderScene(column, renderer);
+  plum::renderScene(column, renderer);
   ASSERT_GE(texts.size(), 2U);
-  const float lineHeight = engine::measureText(*font, "Hello", 20).lineHeight;
+  const float lineHeight = plum::measureText(*font, "Hello", 20).lineHeight;
   EXPECT_FLOAT_EQ(texts[1].position.y - texts[0].position.y, lineHeight);
   // Right aligned, trailing spaces not counted: each line ends at the right edge.
   const std::string_view first = texts[0].utf8;
-  EXPECT_NEAR(texts[0].position.x + engine::measureText(*font, first.substr(0, first.find_last_not_of(' ') + 1), 20).width,
+  EXPECT_NEAR(texts[0].position.x + plum::measureText(*font, first.substr(0, first.find_last_not_of(' ') + 1), 20).width,
               120.0F, 1e-3F);
 }
 
 TEST_F(LayoutTest, TextScrolledOutOfViewIsNotShapedOrDrawn) {
-  engine::registerScrollComponents(world);
+  plum::registerScrollComponents(world);
   const flecs::entity list = container({}, {.direction = LayoutDirection::Column});
-  list.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fixed(100)}).set<engine::ScrollContainer>({});
+  list.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fixed(100)}).set<plum::ScrollContainer>({});
   for (int i = 0; i < 20; ++i) {
-    item(list, {}).set<engine::TextVisual>({.text = "Hello " + std::to_string(i), .size = 20});
+    item(list, {}).set<plum::TextVisual>({.text = "Hello " + std::to_string(i), .size = 20});
   }
   std::vector<std::string> drawn;
-  ON_CALL(renderer, drawText(_)).WillByDefault([&](const engine::Text& t) { drawn.emplace_back(t.utf8); });
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const plum::Text& t) { drawn.emplace_back(t.utf8); });
   layout(list, {800, 600});
-  engine::renderScene(list, renderer);
+  plum::renderScene(list, renderer);
   // About 100 px of 24 px lines are visible, plus labels within an em of the edge.
   ASSERT_GE(drawn.size(), 5U);
   EXPECT_LE(drawn.size(), 6U);
   EXPECT_EQ(drawn.front(), "Hello 0");
 
   drawn.clear();
-  list.ensure<engine::ScrollContainer>().offset.y = 240;  // ten lines down
+  list.ensure<plum::ScrollContainer>().offset.y = 240;  // ten lines down
   layout(list, {800, 600});
-  engine::renderScene(list, renderer);
+  plum::renderScene(list, renderer);
   ASSERT_FALSE(drawn.empty());
   EXPECT_LE(drawn.size(), 7U);
   for (const std::string& text : drawn) {
@@ -379,27 +379,27 @@ TEST_F(LayoutTest, TextScrolledOutOfViewIsNotShapedOrDrawn) {
 }
 
 TEST_F(LayoutTest, StartAlignsRightToLeftTextRight) {
-  font->setFallbacks({std::make_shared<engine::SlugFont>(engine::FontFace{kFonts / "NotoSansHebrew-Regular.ttf"})});
+  font->setFallbacks({std::make_shared<plum::SlugFont>(plum::FontFace{kFonts / "NotoSansHebrew-Regular.ttf"})});
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
-  item(row, {SizeRule::fixed(200), SizeRule::fit()}).set<engine::TextVisual>(
+  item(row, {SizeRule::fixed(200), SizeRule::fit()}).set<plum::TextVisual>(
       {.text = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D", .size = 20});  // shalom; align Start
-  std::vector<engine::Text> texts;
-  ON_CALL(renderer, drawText(_)).WillByDefault([&](const engine::Text& t) { texts.push_back(t); });
+  std::vector<plum::Text> texts;
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const plum::Text& t) { texts.push_back(t); });
   layout(row, {800, 600});
-  engine::renderScene(row, renderer);
+  plum::renderScene(row, renderer);
   ASSERT_EQ(texts.size(), 1U);
   EXPECT_NEAR(texts[0].position.x + (font->shape(texts[0].utf8)->width * 20.0F), 200.0F, 1e-3F);
 }
 
 TEST_F(LayoutTest, LaidOutInteractiveItemsAreHitOnTheirRect) {
-  engine::registerInteractionComponents(world);
+  plum::registerInteractionComponents(world);
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .gap = 10});
   fixed(row, 30, 20);
-  const flecs::entity button = fixed(row, 50, 20).add<engine::Interactive>();
+  const flecs::entity button = fixed(row, 50, 20).add<plum::Interactive>();
   layout(row, {200, 50});
-  engine::updateWorldTransforms(row);
-  EXPECT_EQ(engine::pick(row, {45, 10}), button);
-  EXPECT_FALSE(engine::pick(row, {35, 10}).is_valid());  // in the gap
+  plum::updateWorldTransforms(row);
+  EXPECT_EQ(plum::pick(row, {45, 10}), button);
+  EXPECT_FALSE(plum::pick(row, {35, 10}).is_valid());  // in the gap
 }
 
 }  // namespace
@@ -436,17 +436,17 @@ TEST_F(LayoutTest, FixedSizesGrowWhenTheirContentNeedsMore) {
   // minimum), as a CSS box with min-width: auto would. Later, shorter text: back to 100.
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .padding = {5, 0, 5, 0}});
   row.set<LayoutItem>({SizeRule::fixed(100), SizeRule::fit()});
-  const flecs::entity label = item(row, {}).set<engine::TextVisual>({.text = "Hello Cancel Hello", .size = 20});
+  const flecs::entity label = item(row, {}).set<plum::TextVisual>({.text = "Hello Cancel Hello", .size = 20});
   layout(row, {800, 600});
-  const float text = engine::measureText(*font, "Hello Cancel Hello", 20).width;
+  const float text = plum::measureText(*font, "Hello Cancel Hello", 20).width;
   ASSERT_GT(text + 10.0F, 100.0F);
   EXPECT_FLOAT_EQ(size(row).x, text + 10.0F);
-  label.ensure<engine::TextVisual>().text = "OK";
+  label.ensure<plum::TextVisual>().text = "OK";
   layout(row, {800, 600});
   EXPECT_FLOAT_EQ(size(row).x, 100.0F);
   // With an explicit minimum the fixed size is kept (the content overflows).
   row.set<LayoutItem>({.width = SizeRule::fixed(100), .height = SizeRule::fit(), .minSize = {50, -1}});
-  label.ensure<engine::TextVisual>().text = "Hello Cancel Hello";
+  label.ensure<plum::TextVisual>().text = "Hello Cancel Hello";
   layout(row, {800, 600});
   EXPECT_FLOAT_EQ(size(row).x, 100.0F);
 }
@@ -465,11 +465,11 @@ TEST_F(LayoutTest, FixedSizesAndTextDoNotShrinkByDefault) {
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
   row.set<LayoutItem>({SizeRule::fixed(60), SizeRule::fixed(50)});
   const flecs::entity a = fixed(row, 50, 10);
-  const flecs::entity text = item(row, {}).set<engine::TextVisual>({.text = "Hello", .size = 20});
+  const flecs::entity text = item(row, {}).set<plum::TextVisual>({.text = "Hello", .size = 20});
   layout(row, {800, 600});
   EXPECT_FLOAT_EQ(size(a).x, 50.0F);
   EXPECT_FLOAT_EQ(size(text).x,
-                  engine::measureText(*font, "Hello", 20).width);  // overflows
+                  plum::measureText(*font, "Hello", 20).width);  // overflows
 }
 
 TEST_F(LayoutTest, TextFieldsShrinkToTheirRow) {
@@ -478,7 +478,7 @@ TEST_F(LayoutTest, TextFieldsShrinkToTheirRow) {
   row.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fit()});
   fixed(row, 40, 10);
   const flecs::entity field = item(row, {SizeRule::grow(), SizeRule::fit()})
-      .set<engine::TextField>({.size = 16, .placeholder = "Hello Cancel Hello Cancel Hello"});
+      .set<plum::TextField>({.size = 16, .placeholder = "Hello Cancel Hello Cancel Hello"});
   layout(row, {800, 600});
   EXPECT_FLOAT_EQ(size(field).x, 150.0F);
   // ...but not below one em plus padding.
@@ -486,7 +486,7 @@ TEST_F(LayoutTest, TextFieldsShrinkToTheirRow) {
   layout(row, {800, 600});
   EXPECT_FLOAT_EQ(size(field).x, 16.0F + 16.0F);
   // The row reports the narrowest its content can be: label + gap + one em + padding.
-  EXPECT_FLOAT_EQ(row.get<engine::LayoutRect>().contentMin.x, 40.0F + 10.0F + 32.0F);
+  EXPECT_FLOAT_EQ(row.get<plum::LayoutRect>().contentMin.x, 40.0F + 10.0F + 32.0F);
 }
 
 TEST_F(LayoutTest, MaxSizeCapsGrowingAndTheRestGoesToTheOthers) {
@@ -501,7 +501,7 @@ TEST_F(LayoutTest, MaxSizeCapsGrowingAndTheRestGoesToTheOthers) {
 
 TEST_F(LayoutTest, MinAndMaxClampFitAndStretch) {
   const flecs::entity column = container({}, {.direction = LayoutDirection::Column,
-                                              .align = engine::LayoutAlign::Stretch});
+                                              .align = plum::LayoutAlign::Stretch});
   column.set<LayoutItem>({SizeRule::fixed(300), SizeRule::fit()});
   const flecs::entity capped = item(column, {.maxSize = {100, 1e9F}});
   const flecs::entity raised = item(column, {.minSize = {-1, 30}});
@@ -524,25 +524,25 @@ TEST_F(LayoutTest, WideItemsAreNarrowedAcrossAndShrinkInside) {
 }
 
 TEST_F(LayoutTest, ScrollContainersShrinkAlongTheirAxisAndScrollTheRest) {
-  engine::registerScrollComponents(world);
+  plum::registerScrollComponents(world);
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
   row.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fixed(50)});
   const flecs::entity strip = container(row, {.direction = LayoutDirection::Row});
-  strip.set<engine::ScrollContainer>({.vertical = false, .horizontal = true});
+  strip.set<plum::ScrollContainer>({.vertical = false, .horizontal = true});
   fixed(strip, 300, 20);
   layout(row, {800, 600});
   EXPECT_FLOAT_EQ(size(strip).x, 200.0F);
-  EXPECT_EQ(strip.get<engine::ScrollContainer>().maxOffset(), glm::vec2(100, 0));
+  EXPECT_EQ(strip.get<plum::ScrollContainer>().maxOffset(), glm::vec2(100, 0));
 }
 
 class HiDpiLayoutTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    engine::registerSceneComponents(world);
-    engine::registerLayoutComponents(world);
+    plum::registerSceneComponents(world);
+    plum::registerLayoutComponents(world);
   }
   flecs::world world;
-  NiceMock<engine::testing_support::MockRenderer> renderer;
+  NiceMock<plum::testing_support::MockRenderer> renderer;
 };
 
 // Positions are rounded to physical pixels: at a content scale of 1.5 a logical position
@@ -553,7 +553,7 @@ TEST_F(HiDpiLayoutTest, RoundsToPhysicalPixels) {
       {.direction = LayoutDirection::Row, .align = LayoutAlign::Center, .justify = LayoutJustify::Center});
   const flecs::entity a = world.entity().child_of(row).set<Transform2D>({})
       .set<LayoutItem>({SizeRule::fixed(33), SizeRule::fixed(11)});
-  engine::updateLayout(row, {100, 50}, renderer);
+  plum::updateLayout(row, {100, 50}, renderer);
   // 33.5 * 1.5 = 50.25 -> 50 physical -> 33.333 logical; 19.5 * 1.5 = 29.25 -> 29 -> 19.333.
   const glm::vec2 p = a.get<Transform2D>().position;
   EXPECT_NEAR(p.x, 50.0F / 1.5F, 1e-4F);
@@ -566,7 +566,7 @@ TEST_F(HiDpiLayoutTest, ZeroScaleFromAMockMeansOne) {
       {.direction = LayoutDirection::Row, .justify = LayoutJustify::Center});
   const flecs::entity a = world.entity().child_of(row).set<Transform2D>({})
       .set<LayoutItem>({SizeRule::fixed(33), SizeRule::fixed(11)});
-  engine::updateLayout(row, {100, 50}, renderer);
+  plum::updateLayout(row, {100, 50}, renderer);
   EXPECT_EQ(a.get<Transform2D>().position.x, 34.0F);
 }
 
@@ -591,7 +591,7 @@ TEST_F(LayoutTest, WrappingRowsBreakItemsIntoLinesAndTakeTheirHeight) {
   EXPECT_EQ(size(row), glm::vec2(110, 5 + 30 + 10 + 10 + 10 + 20 + 5));
   EXPECT_EQ(position(below).y, size(row).y);  // the row's height pushes what follows
   // It can get as narrow as its widest item.
-  EXPECT_EQ(row.get<engine::LayoutRect>().contentMin.x, 5 + 60 + 5);
+  EXPECT_EQ(row.get<plum::LayoutRect>().contentMin.x, 5 + 60 + 5);
 }
 
 TEST_F(LayoutTest, ItemsAreAlignedAndStretchedWithinTheirLine) {
@@ -675,7 +675,7 @@ TEST_F(LayoutTest, PercentSizesAreSharesOfTheParentsInnerSize) {
   EXPECT_EQ(size(quarter).x, 100.0F);
 
   // Never below the content's automatic minimum.
-  const flecs::entity label = world.entity().child_of(row).set<engine::TextVisual>({.text = "Cancel", .size = 20});
+  const flecs::entity label = world.entity().child_of(row).set<plum::TextVisual>({.text = "Cancel", .size = 20});
   label.set<LayoutItem>({SizeRule::percent(1), SizeRule::fit()});
   layout(row, {420, 100});
   EXPECT_GT(size(label).x, 40.0F);

@@ -2,12 +2,12 @@
 
 #include <string>
 
-#include "engine/core/slot_map.hpp"
+#include "plum/core/slot_map.hpp"
 
 namespace {
 
 TEST(SlotMapTest, FindsInsertedValuesUntilRemoved) {
-  engine::SlotMap<std::string> map;
+  plum::SlotMap<std::string> map;
   const std::uint32_t a = *map.insert("a");
   const std::uint32_t b = *map.insert("b");
   ASSERT_NE(map.find(a), nullptr);
@@ -20,7 +20,7 @@ TEST(SlotMapTest, FindsInsertedValuesUntilRemoved) {
 }
 
 TEST(SlotMapTest, StaleIdsDoNotSeeTheNextValueInTheirSlot) {
-  engine::SlotMap<int> map;
+  plum::SlotMap<int> map;
   const std::uint32_t first = *map.insert(1);
   map.remove(first);
   const std::uint32_t second = *map.insert(2);
@@ -34,7 +34,7 @@ TEST(SlotMapTest, StaleIdsDoNotSeeTheNextValueInTheirSlot) {
 }
 
 TEST(SlotMapTest, UnknownIdsFindNothing) {
-  engine::SlotMap<int> map;
+  plum::SlotMap<int> map;
   EXPECT_EQ(map.find(12345), nullptr);
   EXPECT_FALSE(map.remove(0).has_value());
 }

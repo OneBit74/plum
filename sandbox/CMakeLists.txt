@@ -2,17 +2,17 @@
 # builds (see flake.nix) point it at the installed copy.
 if(EMSCRIPTEN)
   # Assets are preloaded into the browser's in-memory filesystem at /assets.
-  set(ENGINE_SANDBOX_ASSETS_DIR "/assets" CACHE PATH "Assets directory used by the sandbox")
+  set(PLUM_SANDBOX_ASSETS_DIR "/assets" CACHE PATH "Assets directory used by the sandbox")
 else()
-  set(ENGINE_SANDBOX_ASSETS_DIR "${PROJECT_SOURCE_DIR}/assets" CACHE PATH "Assets directory used by the sandbox")
+  set(PLUM_SANDBOX_ASSETS_DIR "${PROJECT_SOURCE_DIR}/assets" CACHE PATH "Assets directory used by the sandbox")
 endif()
 
 add_executable(sandbox
   main.cpp common.cpp background.cpp layout_panel.cpp scroll_list.cpp accent_picker.cpp settings.cpp
   widgets_window.cpp gallery.cpp)
-target_link_libraries(sandbox PRIVATE engine_accessibility engine_app engine_assets engine_ecs engine_platform engine_render engine_profile_memory)
-target_compile_definitions(sandbox PRIVATE ENGINE_SANDBOX_ASSETS_DIR="${ENGINE_SANDBOX_ASSETS_DIR}")
-engine_target_defaults(sandbox)
+target_link_libraries(sandbox PRIVATE plum_accessibility plum_app plum_assets plum_ecs plum_platform plum_render plum_profile_memory)
+target_compile_definitions(sandbox PRIVATE PLUM_SANDBOX_ASSETS_DIR="${PLUM_SANDBOX_ASSETS_DIR}")
+plum_target_defaults(sandbox)
 if(EMSCRIPTEN)
   set_target_properties(sandbox PROPERTIES SUFFIX ".html")
   target_link_options(sandbox PRIVATE
@@ -28,4 +28,4 @@ if(EMSCRIPTEN)
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/pre.js;${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
 endif()
 install(TARGETS sandbox RUNTIME DESTINATION bin)
-install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/ DESTINATION share/engine/assets)
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/ DESTINATION share/plum/assets)

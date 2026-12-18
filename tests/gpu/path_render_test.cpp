@@ -12,15 +12,15 @@
 #include <fruit/fruit.h>
 
 #include "curve_reference.hpp"
-#include "engine/platform/window_component.hpp"
-#include "engine/render/affine2d.hpp"
-#include "engine/render/image_data.hpp"
-#include "engine/render/renderer_component.hpp"
+#include "plum/platform/window_component.hpp"
+#include "plum/render/affine2d.hpp"
+#include "plum/render/image_data.hpp"
+#include "plum/render/renderer_component.hpp"
 
 namespace {
 
-using namespace engine;
-namespace ref = engine::curve_reference;
+using namespace plum;
+namespace ref = plum::curve_reference;
 
 fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent() {
   return fruit::createComponent()

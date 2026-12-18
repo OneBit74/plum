@@ -1,8 +1,10 @@
-# Engine
+# PLUM
+
+**PLUM** (Portable Layout & UI Machine): one UI engine for desktop applications and games.
 
 User guide (components, frame loop, recipes): [docs/GUIDE.md](docs/GUIDE.md).
 
-Cross-platform 2D engine. Stack: C++26, nix, CMake, bgfx, GLFW, glm, flecs, Tracy, Fruit, gtest.
+Cross-platform 2D engine. Code lives in the `plum::` namespace, headers under `<plum/...>`, CMake targets `plum_*`, build options and environment variables `PLUM_*`. Stack: C++26, nix, CMake, bgfx, GLFW, glm, flecs, Tracy, Fruit, gtest.
 
 ## Build
 
@@ -18,11 +20,11 @@ Or without a dev shell: `nix run` (builds and runs the tests, then the sandbox).
 
 ## Layout
 
-    engine/core      profiling macros, shared deps (glm, Fruit), C++26 requirement
-    engine/platform  IWindow + GLFW implementation
-    engine/render    IRenderer + bgfx implementation
-    engine/ecs       flecs components
-    engine/app       Application main loop (depends on interfaces only)
+    plum/core        profiling macros, shared deps (glm, Fruit), C++26 requirement
+    plum/platform    IWindow + GLFW implementation
+    plum/render      IRenderer + bgfx implementation
+    plum/ecs         flecs components
+    plum/app         Application main loop (depends on interfaces only)
     sandbox          composition root: wires implementations with Fruit
     examples         small complete programs (calculator, clock)
     tests            gtest/gmock; mocks replace the window and renderer

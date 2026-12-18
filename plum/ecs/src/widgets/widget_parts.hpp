@@ -1,0 +1,192 @@
+#pragma once
+
+// Internal to the widgets (plum/ecs/src/widgets/): what the widget files share, and the
+// set-up / update / placement steps that updateWidgets() (widgets.cpp) runs for each type.
+
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <flecs.h>
+#include <glm/glm.hpp>
+
+#include "plum/core/profiling.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/theme.hpp"
+#include "plum/ecs/widgets.hpp"
+#include "plum/render/renderer.hpp"
+
+namespace plum::detail {
+
+// Set-up markers, so each widget (or reorderable item) is configured once.
+struct ReorderItem {};
+struct HandleReady {};
+struct SliderReady {};
+struct DropdownReady {};
+struct ColorPickerReady {};
+struct CheckboxReady {};
+struct ToggleReady {};
+struct RadioReady {};
+
+inline constexpr std::string_view kCheck = "\xE2\x9C\x93";  // U+2713 check mark
+
+bool alive(flecs::entity e);
+
+// A part's box: an explicit color, or a theme role (resolved when drawing, so theme
+// changes show at once). `interactive`: state colors (hover, press...) from it.
+void styleBox(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColor role, bool interactive);
+// A part's corners: the theme's radius for `role` (resolved when drawing), unless the
+// part already has a radius role or its own BoxVisual::cornerRadii.
+void styleCorners(flecs::entity e, ThemeRadius role);
+// A part's text color: explicit, or a theme role.
+void styleText(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColor role);
+
+// Sets the text of a label part when it differs (no change notification otherwise), and
+// marks its layout root dirty. Widget updates that change another layout input in place
+// must call markLayoutDirty() too: UiSystem repeats layout after the widgets only for
+// marked roots (structural changes mark themselves), without comparing all inputs.
+void setLabel(flecs::entity label, const std::string& text);
+// Adds or removes Hidden.
+void setShown(flecs::entity e, bool shown);
+// Whether the entity or an ancestor is Hidden (popups of hidden widgets close).
+bool hiddenInTree(flecs::entity e);
+// Set when a widget component is set or marked modified (an OnSet observer per widget
+// type): a handler opened a menu, toggled a checkbox... UiSystem runs the widgets again
+// after the event handlers when it is set, so popups and parts follow in the same frame.
+struct WidgetsChanged {
+  bool pending{false};
+};
+// Returns and clears WidgetsChanged::pending.
+bool takeWidgetsChanged(flecs::world& world);
+// The animation clock's seconds (steady clock before the first animation update): what
+// widget delays and deadlines count in.
+float widgetSeconds(const flecs::world& world);
+
+// A Click observer that marks the click handled (it does not bubble on to the widget's
+// ancestors) and calls `act(self)`.
+template <typename Act>
+void onClick(flecs::entity e, Act act) {
+  e.observe<Click>([act](flecs::entity self, Click& click) {
+    click.handled = true;
+    act(self);
+  });
+}
+
+// --- Popups (popup.cpp): dropdown lists, context menus, tooltips ---
+
+// The scene's top entity above `e`: popups hang there, outside every panel and scroll list.
+flecs::entity topOf(flecs::entity e);
+
+// A popup window for `owner`: a column under topOf(owner), on the owner's layer and in
+// front of every window (its own StackingContext), Floating, KeepsFocus (presses on it leave
+// focus where it is), in the theme's Surface color (or `color`) with a border, Window
+// corners and a shadow. Lay it out with updateLayout(popup, ...), then placePopup().
+flecs::entity makePopup(flecs::entity owner, const std::optional<glm::vec4>& color);
+
+// Moves a laid-out popup so its top-left is at `below` (window pixels), or, when it would
+// leave the viewport at the bottom and fits above, so its bottom-left is at `above`.
+void placePopup(flecs::entity popup, glm::vec2 below, glm::vec2 above, const IRenderer& renderer);
+
+// Rows of a menu (a dropdown's list, a context menu): a check-mark column, then the text.
+struct MenuRowStyle {
+  float size{15.0F};  // text size
+  std::optional<glm::vec4> textColor{};       // unset: theme Text
+  std::optional<glm::vec4> rowColor{};        // unset: theme Surface
+  std::optional<glm::vec4> highlightColor{};  // unset: theme Accent (with TextOnAccent text)
+};
+flecs::entity makeMenuRow(flecs::entity popup, const std::string& text, bool checked, const MenuRowStyle& style);
+// A row's look: highlighted (keyboard or hover target), disabled (dim, no hover colors).
+void styleMenuRow(flecs::entity row, bool highlighted, bool enabled, const MenuRowStyle& style);
+// A group caption between rows: small dim text, not interactive.
+flecs::entity makeMenuHeader(flecs::entity popup, const std::string& text, const MenuRowStyle& style);
+// Shows or hides a row's check mark.
+void setMenuRowChecked(flecs::entity row, bool checked);
+
+// The per-frame pattern every widget type follows: collect the entities with `Widget`
+// first (set-up adds components and observers, which must not happen while a query is
+// iterated), set up those without the `Ready` marker (set-up adds it), then update each one
+// so changes made from code show.
+template <typename Widget, typename Ready, typename SetUp, typename Update>
+void forEachWidget(flecs::world& world, SetUp&& setUp, Update&& update) {
+  PLUM_ZONE_SCOPED_N("Widget type");
+  std::vector<flecs::entity> entities;
+  world.each([&](flecs::entity e, const Widget&) { entities.push_back(e); });
+  if constexpr (kProfilingEnabled) {
+    // The zone shows the widget type and how many there are.
+    const flecs::string_view name = world.component<Widget>().name();
+    PLUM_ZONE_NAME(name.c_str(), name.length());
+    PLUM_ZONE_VALUE(entities.size());
+  }
+  for (const flecs::entity e : entities) {
+    if (!e.has<Ready>()) {
+      PLUM_ZONE_SCOPED_N("Set up widget");
+      setUp(e);
+    }
+    update(e);
+  }
+}
+
+// --- Per widget type (one file each) ---
+
+// reorder_resize.cpp
+void setUpReorderItem(flecs::entity container, flecs::entity item, const std::string& kind);
+void setUpHandle(flecs::entity handle);
+void placeHandle(flecs::entity handle, const ResizeHandle& resize);
+
+// slider.cpp
+void setUpSlider(flecs::entity slider);
+void placeKnob(flecs::entity slider, const Slider& s);
+
+// dropdown.cpp
+void setUpDropdown(flecs::entity dropdown);
+void updateDropdown(flecs::entity dropdown, const IRenderer& renderer);
+
+// color_picker.cpp
+void setUpColorPicker(flecs::entity picker);
+void updateColorPicker(flecs::entity picker);
+
+// tabs.cpp, number_field.cpp, progress_bar.cpp
+struct TabsReady {};
+struct NumberFieldReady {};
+struct ProgressBarReady {};
+void setUpTabs(flecs::entity tabs);
+void updateTabs(flecs::entity tabs);
+/// Puts the tabs (labels and pages) in a new order: `order[i]` is the old index of the
+/// tab that becomes tab i (a permutation of all tabs; otherwise nothing changes). The
+/// selection stays on its tab. Used to restore a saved order.
+void reorderTabs(flecs::entity tabs, std::span<const int> order);
+void setUpNumberField(flecs::entity number);
+void updateNumberField(flecs::entity number);
+void setUpProgressBar(flecs::entity bar);
+void updateProgressBar(flecs::entity bar);
+
+// context_menu.cpp
+struct ContextMenuReady {};
+void setUpContextMenu(flecs::entity menu);
+void updateContextMenu(flecs::entity menu, const IRenderer& renderer);
+
+// tooltip.cpp: the tooltip shown now (a world singleton).
+struct TooltipState {
+  flecs::entity owner{};
+  flecs::entity popup{};
+  float since{0.0F};  // when the pointer came to the owner
+  bool suppressed{false};
+};
+void updateTooltips(flecs::world& world, const IRenderer& renderer);
+
+// choices.cpp
+void setUpCheckbox(flecs::entity e);
+void updateCheckbox(flecs::entity e);
+void setUpToggle(flecs::entity e);
+void updateToggle(flecs::entity e);
+void setUpRadioGroup(flecs::entity group);
+void updateRadioGroup(flecs::entity group);
+
+// The close button of a window made by detachTab() (an OS window's, or the x of its
+// in-canvas stand-in): asks to close each of its tabs, last first (TabCloseRequested, sent
+// where the tabs' requests go). The app's answer decides; the emptied window then closes.
+void requestClosingDetachedTabs(flecs::entity window);
+
+}  // namespace plum::detail

@@ -13,15 +13,15 @@
 
 #include <fruit/fruit.h>
 
-#include "engine/platform/window_component.hpp"
-#include "engine/render/image_data.hpp"
-#include "engine/render/renderer_component.hpp"
-#include "engine/text/font_face.hpp"
-#include "engine/text/slug_font_data.hpp"
+#include "plum/platform/window_component.hpp"
+#include "plum/render/image_data.hpp"
+#include "plum/render/renderer_component.hpp"
+#include "plum/text/font_face.hpp"
+#include "plum/text/slug_font_data.hpp"
 
 namespace {
 
-using namespace engine;
+using namespace plum;
 
 fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent() {
   return fruit::createComponent()
@@ -84,7 +84,7 @@ TEST(PartialRedrawTest, ChangedFramesLookLikeFullRedraws) {
   IWindow& window = *injector->get<IWindow*>();
   IRenderer& renderer = *injector->get<IRenderer*>();
   Scene scene;
-  scene.font = renderer.addFont(std::make_shared<SlugFont>(FontFace{ENGINE_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}));
+  scene.font = renderer.addFont(std::make_shared<SlugFont>(FontFace{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}));
   std::vector<std::uint8_t> pixels(16 * 16 * 4);
   for (std::size_t i = 0; i < pixels.size(); i += 4) {
     pixels[i] = static_cast<std::uint8_t>(i % 255);

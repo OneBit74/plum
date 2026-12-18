@@ -13,19 +13,19 @@
 #include <flecs.h>
 #include <glm/glm.hpp>
 
-#include "engine/accessibility/accessibility.hpp"
-#include "engine/assets/image_cache.hpp"
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/layout.hpp"
-#include "engine/ecs/persistence.hpp"
-#include "engine/ecs/text_field.hpp"
-#include "engine/platform/window.hpp"
-#include "engine/render/renderer.hpp"
-#include "engine/settings/settings_store.hpp"
+#include "plum/accessibility/accessibility.hpp"
+#include "plum/assets/image_cache.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/persistence.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/platform/window.hpp"
+#include "plum/render/renderer.hpp"
+#include "plum/settings/settings_store.hpp"
 
 namespace sandbox {
 
-using namespace engine;  // the sandbox is an application of the engine
+using namespace plum;  // the sandbox is an application of the engine
 
 // --- Helpers (common.cpp) ---
 
@@ -77,7 +77,7 @@ flecs::entity formRow(flecs::entity form, const char* caption, LayoutAlign align
 
 // background.cpp: the content outside the windows (images, overlapping boxes, text
 // samples, the dot grid, the stats line), the swaying ECS card, and the atlas view
-// (ENGINE_DEBUG_ATLAS=1).
+// (PLUM_DEBUG_ATLAS=1).
 void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images);
 flecs::entity buildCard(flecs::entity root);
 bool debugAtlasEnabled();

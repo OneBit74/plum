@@ -5,46 +5,46 @@
 #include <optional>
 #include <vector>
 
-#include "engine/assets/font_cache.hpp"
+#include "plum/assets/font_cache.hpp"
 #include "mocks.hpp"
 
 namespace {
 
-using engine::FontHandle;
+using plum::FontHandle;
 using ::testing::_;
 using ::testing::NiceMock;
 
-fruit::Component<engine::IFontCache> getTestFontCacheComponent(engine::IRenderer* renderer,
-                                                               engine::AssetConfig* config) {
+fruit::Component<plum::IFontCache> getTestFontCacheComponent(plum::IRenderer* renderer,
+                                                               plum::AssetConfig* config) {
   return fruit::createComponent()
       .bindInstance(*renderer)
       .bindInstance(*config)
-      .install(engine::getFontCacheComponent);
+      .install(plum::getFontCacheComponent);
 }
 
 class FontCacheTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    ON_CALL(renderer, addFont(_)).WillByDefault([this](std::shared_ptr<engine::SlugFont>) {
+    ON_CALL(renderer, addFont(_)).WillByDefault([this](std::shared_ptr<plum::SlugFont>) {
       ++added;
       return nextId++;
     });
-    ON_CALL(renderer, removeFont(_)).WillByDefault([this](engine::FontId id) {
+    ON_CALL(renderer, removeFont(_)).WillByDefault([this](plum::FontId id) {
       removed.push_back(id);
       return true;
     });
     injector.emplace(getTestFontCacheComponent, rendererInterface, &config);
-    cache = injector->get<engine::IFontCache*>();
+    cache = injector->get<plum::IFontCache*>();
   }
 
-  NiceMock<engine::testing_support::MockRenderer> renderer;
-  engine::IRenderer* rendererInterface = &renderer;
-  engine::AssetConfig config{ENGINE_TEST_ASSETS_DIR};
-  std::optional<fruit::Injector<engine::IFontCache>> injector;
-  engine::IFontCache* cache{};
-  engine::FontId nextId{3};
+  NiceMock<plum::testing_support::MockRenderer> renderer;
+  plum::IRenderer* rendererInterface = &renderer;
+  plum::AssetConfig config{PLUM_TEST_ASSETS_DIR};
+  std::optional<fruit::Injector<plum::IFontCache>> injector;
+  plum::IFontCache* cache{};
+  plum::FontId nextId{3};
   int added{0};
-  std::vector<engine::FontId> removed;
+  std::vector<plum::FontId> removed;
 };
 
 TEST_F(FontCacheTest, LoadsAFontOnceAndSharesIt) {
@@ -61,7 +61,7 @@ TEST_F(FontCacheTest, LoadsAFontOnceAndSharesIt) {
 TEST_F(FontCacheTest, FallbacksStayLoadedWithTheirFont) {
   std::optional<FontHandle> inter = cache->load("fonts/Inter-Regular.ttf");
   std::optional<FontHandle> hebrew = cache->load("fonts/NotoSansHebrew-Regular.ttf");
-  const engine::FontId hebrewId = hebrew->id();
+  const plum::FontId hebrewId = hebrew->id();
   inter->setFallbacks({*hebrew, *inter});  // a font is never its own fallback
   ASSERT_EQ(inter->font()->fallbacks().size(), 1U);
   EXPECT_EQ(inter->font()->fallbacks()[0], hebrew->font());
@@ -79,7 +79,7 @@ TEST_F(FontCacheTest, RemovesTheFontWhenTheLastHandleGoes) {
   first.reset();
   EXPECT_TRUE(removed.empty());
   second.reset();
-  EXPECT_EQ(removed, std::vector<engine::FontId>{3});
+  EXPECT_EQ(removed, std::vector<plum::FontId>{3});
   EXPECT_EQ(cache->loadedCount(), 0U);
   EXPECT_EQ(cache->load("fonts/Inter-Regular.ttf").id(), 4);  // loads again
 }
@@ -87,7 +87,7 @@ TEST_F(FontCacheTest, RemovesTheFontWhenTheLastHandleGoes) {
 TEST_F(FontCacheTest, MissingFilesGiveAnEmptyHandle) {
   const FontHandle missing = cache->load("fonts/missing.ttf");
   EXPECT_FALSE(missing);
-  EXPECT_EQ(missing.id(), engine::kNoFont);
+  EXPECT_EQ(missing.id(), plum::kNoFont);
   EXPECT_EQ(missing.font(), nullptr);
   EXPECT_EQ(added, 0);
   EXPECT_EQ(cache->loadedCount(), 0U);

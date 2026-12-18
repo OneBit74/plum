@@ -24,35 +24,35 @@
 #include <fruit/fruit.h>
 #include <zlib.h>
 
-#include "engine/assets/font_cache.hpp"
-#include "engine/assets/image_cache.hpp"
-#include "engine/ecs/animation.hpp"
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/focus.hpp"
-#include "engine/ecs/interaction.hpp"
-#include "engine/ecs/layout.hpp"
-#include "engine/ecs/scene.hpp"
-#include "engine/ecs/scroll.hpp"
-#include "engine/ecs/text_field.hpp"
-#include "engine/ecs/theme.hpp"
-#include "engine/ecs/ui.hpp"
-#include "engine/ecs/widgets.hpp"
-#include "engine/platform/window_component.hpp"
-#include "engine/render/image_data.hpp"
-#include "engine/render/renderer_component.hpp"
+#include "plum/assets/font_cache.hpp"
+#include "plum/assets/image_cache.hpp"
+#include "plum/ecs/animation.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/ecs/theme.hpp"
+#include "plum/ecs/ui.hpp"
+#include "plum/ecs/widgets.hpp"
+#include "plum/platform/window_component.hpp"
+#include "plum/render/image_data.hpp"
+#include "plum/render/renderer_component.hpp"
 #include "guide_examples.hpp"
 #include "guide_snippets.hpp"
 
 namespace {
 
-using namespace engine;
+using namespace plum;
 
 constexpr float kMargin = 32.0F;  // around what an example drew: room for shadows
 
 fruit::Component<IRenderer, IWindow, IImageCache, IFontCache> getComponent() {
   return fruit::createComponent()
       .registerProvider([] { return WindowConfig{.title = "guide images", .width = 960, .height = 640, .visible = false}; })
-      .registerProvider([] { return AssetConfig{.root = ENGINE_GUIDE_ASSETS_DIR}; })
+      .registerProvider([] { return AssetConfig{.root = PLUM_GUIDE_ASSETS_DIR}; })
       .install(getWindowComponent)
       .install(getRendererComponent)
       .install(getImageCacheComponent)
@@ -232,10 +232,10 @@ int render(const guide::Example& example, IWindow& window, IRenderer& renderer, 
 
 int main(int argc, char** argv) {
   try {
-    const std::filesystem::path guidePath = argc > 1 ? argv[1] : ENGINE_GUIDE_PATH;
+    const std::filesystem::path guidePath = argc > 1 ? argv[1] : PLUM_GUIDE_PATH;
     const std::filesystem::path imagesDir = guidePath.parent_path() / "images";
     std::filesystem::create_directories(imagesDir);
-    const std::map<std::string, std::string> snippets = guide::extractSnippets(readFile(ENGINE_GUIDE_EXAMPLES_SOURCE));
+    const std::map<std::string, std::string> snippets = guide::extractSnippets(readFile(PLUM_GUIDE_EXAMPLES_SOURCE));
 
     fruit::Injector<IRenderer, IWindow, IImageCache, IFontCache> injector(getComponent);
     std::map<std::string, guide::BlockContent> content;

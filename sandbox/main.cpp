@@ -17,26 +17,26 @@
 #include <flecs.h>
 #include <fruit/fruit.h>
 
-#include "engine/accessibility/accessibility_component.hpp"
-#include "engine/app/application.hpp"
-#include "engine/assets/font_cache.hpp"
-#include "engine/assets/image_cache.hpp"
-#include "engine/core/profiling.hpp"
-#include "engine/ecs/focus.hpp"
-#include "engine/ecs/scene.hpp"
-#include "engine/ecs/ui.hpp"
-#include "engine/ecs/widgets.hpp"
-#include "engine/platform/window_component.hpp"
-#include "engine/render/renderer_component.hpp"
+#include "plum/accessibility/accessibility_component.hpp"
+#include "plum/app/application.hpp"
+#include "plum/assets/font_cache.hpp"
+#include "plum/assets/image_cache.hpp"
+#include "plum/core/profiling.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/ui.hpp"
+#include "plum/ecs/widgets.hpp"
+#include "plum/platform/window_component.hpp"
+#include "plum/render/renderer_component.hpp"
 #include "sandbox.hpp"
 
 namespace {
 
-using namespace sandbox;  // and through it, engine
+using namespace sandbox;  // and through it, plum
 
 std::filesystem::path assetsDir() {
-  const char* overridden = std::getenv("ENGINE_ASSETS_DIR");
-  return overridden != nullptr ? overridden : ENGINE_SANDBOX_ASSETS_DIR;
+  const char* overridden = std::getenv("PLUM_ASSETS_DIR");
+  return overridden != nullptr ? overridden : PLUM_SANDBOX_ASSETS_DIR;
 }
 
 // The composition root: the only place that knows which implementations are used.
@@ -46,12 +46,12 @@ getRootComponent() {
   return fruit::createComponent()
       // The main window opens where and as large as it was left.
       .registerProvider([](SettingsStore* settings) {
-        return restoredWindowConfig(*settings, "window/main", {.title = "Engine sandbox", .width = 1280, .height = 720});
+        return restoredWindowConfig(*settings, "window/main", {.title = "PLUM sandbox", .width = 1280, .height = 720});
       })
       .registerProvider([] { return AssetConfig{.root = assetsDir()}; })
       // Settings and the layout kept between runs (a file per user; localStorage on the
-      // web; ENGINE_SETTINGS_PATH=none: a fresh start that saves nothing).
-      .registerProvider([] { return SettingsConfig{.saveBetweenRuns = true, .application = "Engine sandbox"}; })
+      // web; PLUM_SETTINGS_PATH=none: a fresh start that saves nothing).
+      .registerProvider([] { return SettingsConfig{.saveBetweenRuns = true, .application = "PLUM sandbox"}; })
       .install(getSettingsComponent)
       .install(getWindowComponent)
       .install(getRendererComponent)
@@ -74,7 +74,7 @@ void startCpuMeasurement() {
   const char* value = std::getenv("SANDBOX_REPORT_CPU");
   const bool print = value != nullptr && std::string_view{value} == "1";
   std::thread([print] {
-    ENGINE_THREAD_NAME("CPU measurement");
+    PLUM_THREAD_NAME("CPU measurement");
     const auto cpuSeconds = [] {
       rusage usage{};
       getrusage(RUSAGE_SELF, &usage);
@@ -89,8 +89,8 @@ void startCpuMeasurement() {
       const std::uint64_t frames = framesDrawn.load();
       cpuPercent = static_cast<float>((cpu - lastCpu) * 100.0);
       framesPerSecond = static_cast<float>(frames - lastFrames);
-      ENGINE_PLOT("Sandbox CPU %", static_cast<double>(cpuPercent.load()));
-      ENGINE_PLOT("Sandbox frames/s", static_cast<double>(framesPerSecond.load()));
+      PLUM_PLOT("Sandbox CPU %", static_cast<double>(cpuPercent.load()));
+      PLUM_PLOT("Sandbox frames/s", static_cast<double>(framesPerSecond.load()));
       if (print) {
         report("cpu %.1f%% of a core, %.0f frames/s", static_cast<double>(cpuPercent.load()),
                static_cast<double>(framesPerSecond.load()));
@@ -103,8 +103,8 @@ void startCpuMeasurement() {
 }
 
 int main() {
-  ENGINE_THREAD_NAME("Main");
-  ENGINE_PLOT_PERCENT("Sandbox CPU %");
+  PLUM_THREAD_NAME("Main");
+  PLUM_PLOT_PERCENT("Sandbox CPU %");
   try {
     fruit::Injector<Application, IRenderer, IWindow, IWindowSystem, IClipboard,
                     IImageCache, IFontCache, IAccessibility, SettingsStore>
@@ -194,7 +194,7 @@ int main() {
         fullscreenSwitch.modified<ToggleSwitch>();
       }
       ui.update(root, uiInput(*window, seconds), target);  // animations, layout, input, widgets
-      ENGINE_ZONE_SCOPED_N("Sandbox stats and draw");
+      PLUM_ZONE_SCOPED_N("Sandbox stats and draw");
       if (frame == 2) {  // after the first full layout (the frame counter counts from 0)
         logAnchors(world);
       }

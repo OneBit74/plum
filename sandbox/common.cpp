@@ -6,8 +6,8 @@
 #include <utility>
 #include <vector>
 
-#include "engine/ecs/animation.hpp"
-#include "engine/ecs/widgets.hpp"
+#include "plum/ecs/animation.hpp"
+#include "plum/ecs/widgets.hpp"
 
 namespace sandbox {
 

@@ -1,0 +1,24 @@
+add_library(plum_core INTERFACE)
+target_include_directories(plum_core INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_compile_features(plum_core INTERFACE cxx_std_26)
+target_link_libraries(plum_core INTERFACE glm::glm Fruit::fruit)
+
+if(PLUM_ENABLE_PROFILING)
+  target_compile_definitions(plum_core INTERFACE PLUM_PROFILING)
+  target_link_libraries(plum_core INTERFACE Tracy::TracyClient)
+endif()
+
+# Optional allocation tracking for Tracy: programs link plum_profile_memory, which is
+# empty unless PLUM_PROFILE_MEMORY is on (and profiling is available).
+add_library(plum_profile_memory INTERFACE)
+if(PLUM_ENABLE_PROFILING AND PLUM_PROFILE_MEMORY)
+  target_sources(plum_profile_memory INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/src/profile_memory.cpp)
+  target_link_libraries(plum_profile_memory INTERFACE plum_core)
+endif()
+
+if(EMSCRIPTEN)
+  # Emscripten's default stack is 64 KiB; the recursive scene passes, image decoding and
+  # large composition roots overflowed it (heap corruption, not a clean error, in release
+  # builds). Every program linking the engine gets 1 MiB.
+  target_link_options(plum_core INTERFACE -sSTACK_SIZE=1MB)
+endif()

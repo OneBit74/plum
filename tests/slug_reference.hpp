@@ -15,9 +15,9 @@
 #include <glm/glm.hpp>
 #include <glm/gtc/packing.hpp>
 
-#include "engine/text/slug_font_data.hpp"
+#include "plum/text/slug_font_data.hpp"
 
-namespace engine::slug_reference {
+namespace plum::slug_reference {
 
 constexpr int kLogBandTextureWidth = 12;
 static_assert((1 << kLogBandTextureWidth) == SlugFontData::kTextureWidth);
@@ -161,4 +161,4 @@ inline float render(const SlugFontData& font, const SlugGlyph& glyph, glm::vec2 
   return calcCoverage(xcov, ycov, xwgt, ywgt);
 }
 
-}  // namespace engine::slug_reference
+}  // namespace plum::slug_reference

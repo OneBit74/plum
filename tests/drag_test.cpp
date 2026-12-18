@@ -4,24 +4,24 @@
 #include <utility>
 #include <vector>
 
-#include "engine/ecs/components.hpp"
-#include "engine/ecs/interaction.hpp"
-#include "engine/ecs/layout.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
 #include "mocks.hpp"
-#include "engine/ecs/scene.hpp"
+#include "plum/ecs/scene.hpp"
 
 namespace {
 
-using engine::BoxVisual;
-using engine::Draggable;
-using engine::PointerState;
-using engine::Transform2D;
+using plum::BoxVisual;
+using plum::Draggable;
+using plum::PointerState;
+using plum::Transform2D;
 
 class DragTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    engine::registerSceneComponents(world);
-    engine::registerInteractionComponents(world);
+    plum::registerSceneComponents(world);
+    plum::registerInteractionComponents(world);
     root = world.entity().set<Transform2D>({});
   }
 
@@ -33,7 +33,7 @@ class DragTest : public ::testing::Test {
   }
 
   void frame(glm::vec2 position, bool down) {
-    engine::updateWorldTransforms(root);
+    plum::updateWorldTransforms(root);
     interaction.update(root, PointerState{.position = position, .primaryDown = down, .inside = true});
   }
 
@@ -41,44 +41,44 @@ class DragTest : public ::testing::Test {
 
   flecs::world world;
   flecs::entity root;
-  engine::PointerInteraction interaction;
+  plum::PointerInteraction interaction;
 };
 
 TEST_F(DragTest, AddingDraggableMakesTheEntityInteractive) {
   const flecs::entity a = box(root, {50, 50}).set<Draggable>({});
-  EXPECT_TRUE(a.has<engine::Interactive>());
+  EXPECT_TRUE(a.has<plum::Interactive>());
 }
 
 TEST_F(DragTest, TheEntityFollowsThePointerAndDoesNotClick) {
   const flecs::entity a = box(root, {50, 50}).set<Draggable>({});
   int clicks = 0;
   std::vector<std::string> events;
-  a.observe<engine::Click>([&](engine::Click&) { ++clicks; });
-  a.observe<engine::DragStart>([&](engine::DragStart& e) {
+  a.observe<plum::Click>([&](plum::Click&) { ++clicks; });
+  a.observe<plum::DragStart>([&](plum::DragStart& e) {
     events.push_back("start");
     EXPECT_EQ(e.target, a);
     EXPECT_EQ(e.position, glm::vec2(50, 50));
   });
-  a.observe<engine::DragMove>([&](engine::DragMove& e) {
+  a.observe<plum::DragMove>([&](plum::DragMove& e) {
     events.push_back("move");
     EXPECT_EQ(e.position, positionOf(a));
   });
-  a.observe<engine::DragEnd>([&](engine::DragEnd& e) {
+  a.observe<plum::DragEnd>([&](plum::DragEnd& e) {
     events.push_back("end");
     EXPECT_EQ(e.position, glm::vec2(80, 40));
   });
 
   frame({55, 52}, true);
   frame({70, 52}, true);
-  EXPECT_TRUE(a.has<engine::Dragging>());
+  EXPECT_TRUE(a.has<plum::Dragging>());
   EXPECT_EQ(interaction.dragging(), a);
   EXPECT_EQ(positionOf(a), glm::vec2(65, 50));
   // The world transform is updated in the same frame (no one-frame lag when drawing).
-  EXPECT_EQ(glm::vec2(a.get<engine::WorldTransform2D>().matrix[2]), glm::vec2(65, 50));
+  EXPECT_EQ(glm::vec2(a.get<plum::WorldTransform2D>().matrix[2]), glm::vec2(65, 50));
   frame({85, 42}, true);
   frame({85, 42}, false);
   EXPECT_EQ(positionOf(a), glm::vec2(80, 40));
-  EXPECT_FALSE(a.has<engine::Dragging>());
+  EXPECT_FALSE(a.has<plum::Dragging>());
   EXPECT_FALSE(interaction.dragging().is_valid());
   EXPECT_EQ(clicks, 0);
   EXPECT_EQ(events, (std::vector<std::string>{"start", "move", "move", "end"}));
@@ -89,11 +89,11 @@ TEST_F(DragTest, TheEntityFollowsThePointerAndDoesNotClick) {
 // follow the whole movement since the press.
 TEST_F(DragTest, AFastPressAndMoveStillGrabsTheHandle) {
   const flecs::entity a = box(root, {50, 50}).set<Draggable>({});
-  engine::updateWorldTransforms(root);
+  plum::updateWorldTransforms(root);
   interaction.update(root, PointerState{.position = {120, 90}, .primaryDown = true, .inside = true,
                                         .pressPosition = glm::vec2{52, 51}});
-  EXPECT_TRUE(a.has<engine::Pressed>());
-  EXPECT_TRUE(a.has<engine::Dragging>());
+  EXPECT_TRUE(a.has<plum::Pressed>());
+  EXPECT_TRUE(a.has<plum::Dragging>());
   EXPECT_EQ(positionOf(a), glm::vec2(118, 89));
   EXPECT_EQ(interaction.pressTarget(), a);
   frame({130, 90}, true);
@@ -105,8 +105,8 @@ TEST_F(DragTest, MovementBelowTheThresholdStillClicks) {
   const flecs::entity a = box(root, {50, 50}).set<Draggable>({.threshold = 5.0F});
   int clicks = 0;
   bool started = false;
-  a.observe<engine::Click>([&](engine::Click&) { ++clicks; });
-  a.observe<engine::DragStart>([&](engine::DragStart&) { started = true; });
+  a.observe<plum::Click>([&](plum::Click&) { ++clicks; });
+  a.observe<plum::DragStart>([&](plum::DragStart&) { started = true; });
 
   frame({50, 50}, true);
   frame({53, 53}, true);  // 4.2 px
@@ -123,7 +123,7 @@ TEST_F(DragTest, AHandleMovesItsTarget) {
   frame({130, 80}, true);
   EXPECT_EQ(positionOf(panel), glm::vec2(130, 120));
   EXPECT_EQ(positionOf(header), glm::vec2(0, -40));
-  EXPECT_TRUE(header.has<engine::Dragging>());
+  EXPECT_TRUE(header.has<plum::Dragging>());
   frame({130, 80}, false);
 }
 
@@ -145,11 +145,11 @@ TEST_F(DragTest, AxesAndLimitsConstrainThePosition) {
 class ConfineTest : public DragTest {
  protected:
   flecs::entity area() {
-    return world.entity().child_of(root).set<Transform2D>({}).set<engine::ClipsChildren>({.size = {200, 100}});
+    return world.entity().child_of(root).set<Transform2D>({}).set<plum::ClipsChildren>({.size = {200, 100}});
   }
   // The upright extent of `e`'s box in window pixels (its four corners through its world).
   static std::pair<glm::vec2, glm::vec2> extent(flecs::entity e) {
-    const glm::mat3 world = e.get<engine::WorldTransform2D>().matrix;
+    const glm::mat3 world = e.get<plum::WorldTransform2D>().matrix;
     const glm::vec2 half = e.get<BoxVisual>().size * 0.5F;
     glm::vec2 lo{1e9F};
     glm::vec2 hi{-1e9F};
@@ -163,8 +163,8 @@ class ConfineTest : public DragTest {
   // Drags `e` (grabbed at its centre) far towards `direction` and back far the other way,
   // returning the extents at both ends.
   std::pair<std::pair<glm::vec2, glm::vec2>, std::pair<glm::vec2, glm::vec2>> pushBothWays(flecs::entity e) {
-    engine::updateWorldTransforms(root);
-    const glm::vec2 grab{e.get<engine::WorldTransform2D>().matrix[2]};
+    plum::updateWorldTransforms(root);
+    const glm::vec2 grab{e.get<plum::WorldTransform2D>().matrix[2]};
     frame(grab, true);
     frame(grab + glm::vec2{500, 500}, true);
     const auto far = extent(e);
@@ -197,12 +197,12 @@ TEST_F(ConfineTest, ATurnedBoxStopsWithItsCornersAtTheEdges) {
 TEST_F(ConfineTest, AScaledBoxUnderALaidOutParentAndOwnLimits) {
   // A laid-out parent: its LayoutRect is the area (the box's own pivot is its top-left).
   const flecs::entity parent = world.entity().child_of(root).set<Transform2D>({.position = {10, 10}})
-                                   .set<engine::LayoutRect>({.size = {150, 80}});
+                                   .set<plum::LayoutRect>({.size = {150, 80}});
   const flecs::entity a = world.entity().child_of(parent)
                               .set<Transform2D>({.position = {20, 20}, .scale = {2, 1}})
                               .set<BoxVisual>({.size = {20, 10}, .pivot = {0, 0}})
                               .set<Draggable>({.max = {1000, 50}, .confine = true});
-  engine::updateWorldTransforms(root);
+  plum::updateWorldTransforms(root);
   frame({45, 35}, true);
   frame({545, 535}, true);
   EXPECT_EQ(positionOf(a), glm::vec2(110, 50));  // 150 - 2 x 20 across; max.y 50 is tighter than 70
@@ -240,7 +240,7 @@ TEST_F(DragTest, FollowsThePointerUnderARotatedScaledParent) {
   frame({220, 200}, true);
   EXPECT_NEAR(positionOf(a).x, 0.0F, 1e-4F);
   EXPECT_NEAR(positionOf(a).y, -10.0F, 1e-4F);
-  const glm::vec2 onScreen{a.get<engine::WorldTransform2D>().matrix[2]};
+  const glm::vec2 onScreen{a.get<plum::WorldTransform2D>().matrix[2]};
   EXPECT_NEAR(onScreen.x, 220.0F, 1e-3F);
   EXPECT_NEAR(onScreen.y, 200.0F, 1e-3F);
   frame({220, 200}, false);
@@ -248,7 +248,7 @@ TEST_F(DragTest, FollowsThePointerUnderARotatedScaledParent) {
 
 // The grabbed point on the target in screen space, given the grab in target-local space.
 glm::vec2 onScreen(flecs::entity e, glm::vec2 local) {
-  return glm::vec2{e.get<engine::WorldTransform2D>().matrix * glm::vec3{local, 1.0F}};
+  return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{local, 1.0F}};
 }
 
 TEST_F(DragTest, TheGrabbedPointStaysUnderThePointerWhileTheParentRotates) {
@@ -288,13 +288,13 @@ TEST_F(DragTest, DeletingTheTargetOrRemovingDraggableEndsTheDrag) {
   const flecs::entity target = box(root, {300, 300});
   const flecs::entity handle = box(root, {50, 50}).set<Draggable>({.target = target});
   int ends = 0;
-  handle.observe<engine::DragEnd>([&](engine::DragEnd&) { ++ends; });
+  handle.observe<plum::DragEnd>([&](plum::DragEnd&) { ++ends; });
   frame({50, 50}, true);
   frame({70, 50}, true);
   target.destruct();
   frame({90, 50}, true);  // must not touch the deleted target
   EXPECT_EQ(ends, 1);
-  EXPECT_FALSE(handle.has<engine::Dragging>());
+  EXPECT_FALSE(handle.has<plum::Dragging>());
   frame({90, 50}, false);
 
   const flecs::entity other = box(root, {150, 50}).set<Draggable>({});
@@ -303,7 +303,7 @@ TEST_F(DragTest, DeletingTheTargetOrRemovingDraggableEndsTheDrag) {
   other.remove<Draggable>();
   frame({190, 50}, true);
   EXPECT_EQ(positionOf(other), glm::vec2(170, 50));
-  EXPECT_FALSE(other.has<engine::Dragging>());
+  EXPECT_FALSE(other.has<plum::Dragging>());
   frame({190, 50}, false);
 }
 
@@ -311,47 +311,47 @@ TEST_F(DragTest, DeletingTheTargetOrRemovingDraggableEndsTheDrag) {
 
 TEST_F(DragTest, DropTargetsThatAcceptTheKindAreHoveredAndGetTheDrop) {
   const flecs::entity item = box(root, {50, 50}, {20, 20}).set<Draggable>({.dropKind = "card"});
-  const flecs::entity bin = box(root, {200, 50}, {60, 60}).set<engine::DropTarget>({.accepts = "card"});
-  const flecs::entity other = box(root, {300, 50}, {60, 60}).set<engine::DropTarget>({.accepts = "row"});
+  const flecs::entity bin = box(root, {200, 50}, {60, 60}).set<plum::DropTarget>({.accepts = "card"});
+  const flecs::entity other = box(root, {300, 50}, {60, 60}).set<plum::DropTarget>({.accepts = "row"});
   std::vector<std::string> events;
-  bin.observe<engine::DragEnter>([&](engine::DragEnter& e) {
+  bin.observe<plum::DragEnter>([&](plum::DragEnter& e) {
     events.push_back("enter");
     EXPECT_EQ(e.dragged, item);
   });
-  bin.observe<engine::DragLeave>([&](engine::DragLeave&) { events.push_back("leave"); });
-  bin.observe<engine::Drop>([&](engine::Drop& d) {
+  bin.observe<plum::DragLeave>([&](plum::DragLeave&) { events.push_back("leave"); });
+  bin.observe<plum::Drop>([&](plum::Drop& d) {
     events.push_back("drop");
     EXPECT_EQ(d.dragged, item);
     EXPECT_EQ(d.handle, item);
     EXPECT_EQ(d.local, glm::vec2(10, 5));  // relative to the bin's origin (its center here)
   });
   flecs::entity endedOn;
-  item.observe<engine::DragEnd>([&](engine::DragEnd& e) { endedOn = e.dropTarget; });
+  item.observe<plum::DragEnd>([&](plum::DragEnd& e) { endedOn = e.dropTarget; });
 
   frame({50, 50}, true);
   frame({300, 50}, true);  // over a target for another kind: nothing
-  EXPECT_FALSE(other.has<engine::DropHovered>());
+  EXPECT_FALSE(other.has<plum::DropHovered>());
   frame({210, 55}, true);
-  EXPECT_TRUE(bin.has<engine::DropHovered>());
-  EXPECT_TRUE(item.has<engine::BeingDragged>());
+  EXPECT_TRUE(bin.has<plum::DropHovered>());
+  EXPECT_TRUE(item.has<plum::BeingDragged>());
   frame({210, 55}, false);
-  EXPECT_FALSE(bin.has<engine::DropHovered>());
-  EXPECT_FALSE(item.has<engine::BeingDragged>());
+  EXPECT_FALSE(bin.has<plum::DropHovered>());
+  EXPECT_FALSE(item.has<plum::BeingDragged>());
   EXPECT_EQ(events, (std::vector<std::string>{"enter", "drop"}));
   EXPECT_EQ(endedOn, bin);
 }
 
 TEST_F(DragTest, LeavingATargetEmitsDragLeave) {
   const flecs::entity item = box(root, {50, 50}, {20, 20}).set<Draggable>({.dropKind = "card"});
-  const flecs::entity bin = box(root, {200, 50}, {60, 60}).set<engine::DropTarget>({});
+  const flecs::entity bin = box(root, {200, 50}, {60, 60}).set<plum::DropTarget>({});
   int leaves = 0;
-  bin.observe<engine::DragLeave>([&](engine::DragLeave&) { ++leaves; });
+  bin.observe<plum::DragLeave>([&](plum::DragLeave&) { ++leaves; });
   frame({50, 50}, true);
   frame({200, 50}, true);
-  EXPECT_TRUE(bin.has<engine::DropHovered>());  // the first drag frame already hovers
+  EXPECT_TRUE(bin.has<plum::DropHovered>());  // the first drag frame already hovers
   frame({100, 150}, true);
   EXPECT_EQ(leaves, 1);
-  EXPECT_FALSE(bin.has<engine::DropHovered>());
+  EXPECT_FALSE(bin.has<plum::DropHovered>());
   frame({100, 150}, false);
   EXPECT_EQ(positionOf(item), glm::vec2(100, 150));  // dropped nowhere: stays
 }
@@ -359,7 +359,7 @@ TEST_F(DragTest, LeavingATargetEmitsDragLeave) {
 TEST_F(DragTest, ReturnsUnlessDroppedOnATarget) {
   const flecs::entity item =
       box(root, {50, 50}, {20, 20}).set<Draggable>({.dropKind = "card", .returnUnlessDropped = true});
-  box(root, {200, 50}, {60, 60}).set<engine::DropTarget>({});
+  box(root, {200, 50}, {60, 60}).set<plum::DropTarget>({});
   frame({50, 50}, true);
   frame({120, 150}, true);
   frame({120, 150}, false);
@@ -373,17 +373,17 @@ TEST_F(DragTest, ReturnsUnlessDroppedOnATarget) {
 TEST_F(DragTest, TheDraggedItemIsNotItsOwnDropTargetAndKindlessDragsIgnoreTargets) {
   const flecs::entity row = box(root, {50, 50}, {40, 20})
                                 .set<Draggable>({.dropKind = "row"})
-                                .set<engine::DropTarget>({.accepts = "row"});
+                                .set<plum::DropTarget>({.accepts = "row"});
   frame({50, 50}, true);
   frame({60, 52}, true);
-  EXPECT_FALSE(row.has<engine::DropHovered>());
+  EXPECT_FALSE(row.has<plum::DropHovered>());
   frame({60, 52}, false);
 
   const flecs::entity plain = box(root, {300, 300}, {20, 20}).set<Draggable>({});
-  const flecs::entity bin = box(root, {400, 300}, {60, 60}).set<engine::DropTarget>({});
+  const flecs::entity bin = box(root, {400, 300}, {60, 60}).set<plum::DropTarget>({});
   frame({300, 300}, true);
   frame({400, 300}, true);
-  EXPECT_FALSE(bin.has<engine::DropHovered>());
+  EXPECT_FALSE(bin.has<plum::DropHovered>());
   frame({400, 300}, false);
   (void)plain;
 }
@@ -391,24 +391,24 @@ TEST_F(DragTest, TheDraggedItemIsNotItsOwnDropTargetAndKindlessDragsIgnoreTarget
 // Laid-out items can be dragged: layout keeps their slot but leaves their position to
 // the drag, and reorders them when placeBefore/placeAfter change the scene order.
 TEST_F(DragTest, LaidOutItemsDragAndReorder) {
-  engine::registerLayoutComponents(world);
-  ::testing::NiceMock<engine::testing_support::MockRenderer> renderer;
+  plum::registerLayoutComponents(world);
+  ::testing::NiceMock<plum::testing_support::MockRenderer> renderer;
   const flecs::entity list = world.entity().child_of(root).set<Transform2D>({})
-      .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Column});
+      .set<plum::LayoutContainer>({.direction = plum::LayoutDirection::Column});
   std::vector<flecs::entity> rows;
   for (int i = 0; i < 3; ++i) {
     rows.push_back(world.entity().child_of(list).set<Transform2D>({})
-                       .set<engine::LayoutItem>({engine::SizeRule::fixed(100), engine::SizeRule::fixed(20)})
+                       .set<plum::LayoutItem>({plum::SizeRule::fixed(100), plum::SizeRule::fixed(20)})
                        .set<BoxVisual>({})
                        .set<Draggable>({.dropKind = "row"})
-                       .set<engine::DropTarget>({.accepts = "row"}));
+                       .set<plum::DropTarget>({.accepts = "row"}));
   }
   // Dropping a row on another moves it after that one.
   for (const flecs::entity r : rows) {
-    r.observe<engine::Drop>([r](engine::Drop& drop) { engine::placeAfter(drop.dragged, r); });
+    r.observe<plum::Drop>([r](plum::Drop& drop) { plum::placeAfter(drop.dragged, r); });
   }
   auto step = [&](glm::vec2 at, bool down) {
-    engine::updateLayout(list, {500, 500}, renderer);
+    plum::updateLayout(list, {500, 500}, renderer);
     frame(at, down);
   };
   step({10, 10}, false);
@@ -434,13 +434,13 @@ TEST_F(DragTest, PlaceBeforeAndAfterReorderSiblings) {
     root.children([&](flecs::entity e) { out.push_back(e); });
     return out;
   };
-  engine::placeBefore(c, a);
+  plum::placeBefore(c, a);
   EXPECT_EQ(order(), (std::vector<flecs::entity>{c, a, b}));
-  engine::placeAfter(c, b);
+  plum::placeAfter(c, b);
   EXPECT_EQ(order(), (std::vector<flecs::entity>{a, b, c}));
   const flecs::entity other = world.entity().set<Transform2D>({});
   const flecs::entity d = box(other, {0, 0});
-  engine::placeAfter(d, a);  // from another parent
+  plum::placeAfter(d, a);  // from another parent
   EXPECT_EQ(order(), (std::vector<flecs::entity>{a, d, b, c}));
 }
 

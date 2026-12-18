@@ -1,0 +1,205 @@
+#pragma once
+
+#include <cstdint>
+#include <optional>
+#include <span>
+#include <unordered_map>
+#include <vector>
+
+#include "plum/render/box.hpp"
+#include "plum/render/clip_rect.hpp"
+#include "plum/render/image.hpp"
+#include "plum/render/path_chain.hpp"
+#include "plum/render/stroke.hpp"
+#include "plum/text/text_layout.hpp"
+
+namespace plum {
+
+/// The clip table the shaders read (one row of kClipTexels RGBA32F texels per clip, row 0
+/// = no clip): rect (min, max; window pixels, already cut to the parents' rects); the
+/// window-to-shape map's first row and the parent's row; its second row and 1 if there is
+/// a shape; the shape's half size; its corner radii.
+inline constexpr std::uint32_t kClipTexels = 5;
+/// Levels of a chain the shaders follow; deeper chains are cut (see IRenderer::addClip).
+inline constexpr int kMaxClipDepth = 8;
+
+/// Matches the bgfx box layout: Position, TexCoord0 (2 floats), TexCoord1 and TexCoord2
+/// (4 floats), Color0 and Color1 (4 normalized bytes). The quad is one pixel larger than
+/// the box on every side, for antialiasing (plus 1.5 x blur for blurred boxes); the shader
+/// draws the shape from `local`.
+struct BoxVertex {
+  float x{};
+  float y{};
+  glm::vec2 local{};      // position relative to the box center, in box units (TexCoord0)
+  glm::vec4 radii{};      // fitted corner radii (TexCoord1)
+  glm::vec4 shape{};      // half width, half height, border width, blur (TexCoord2)
+  std::uint32_t abgr{};   // fill, premultiplied; bytes in memory are R, G, B, A
+  std::uint32_t borderAbgr{};  // border, premultiplied
+  float clip{};                // row in the clip table (TexCoord3), 0: none
+};
+
+/// Matches the bgfx glyph layout. The per-glyph values are the same at all four corners.
+struct GlyphVertex {
+  float x{};
+  float y{};
+  float emX{};          // em-space sample position (TexCoord0)
+  float emY{};
+  glm::vec4 banding{};  // band scale and offset (TexCoord1)
+  glm::vec4 glyph{};    // band location x, y and band max x, y as floats (TexCoord2)
+  std::uint32_t abgr{};
+  float clip{};  // row in the clip table (TexCoord3), 0: none
+};
+
+/// Matches the bgfx image layout: Position, TexCoord0 and Color0 (premultiplied tint).
+struct ImageVertex {
+  float x{};
+  float y{};
+  float u{};
+  float v{};
+  std::uint32_t abgr{};
+  float clip{};  // row in the clip table (TexCoord3), 0: none
+};
+
+/// Matches the bgfx curve layout (stroke pieces, see stroke.hpp): Position, TexCoord0..2
+/// and 4..7, Normal, Tangent, Color0, Color1, TexCoord3. All values but the position and
+/// `local` are the same at the four corners. Lengths are in path units; cut lines and
+/// limits are half planes "keep where dot(local, xy) <= z", with w the kind (0: none, 1: a
+/// hard split between pieces at a joint, 2: antialiased).
+struct CurveVertex {
+  float x{};
+  float y{};
+  glm::vec2 local{};       // position relative to the piece's p0, in path units (TexCoord0)
+  glm::vec4 curve{};       // p1 and p2 relative to p0 (TexCoord1)
+  /// Half width at p0 and p2; z: end shapes (start + 2 x end; 0: round, 1: squared off,
+  /// measured from the end's tangent line); w: dash cap (0 butt, 1 round, 2 square).
+  glm::vec4 widths{};
+  glm::vec4 startCut{};    // TexCoord4
+  glm::vec4 endCut{};      // TexCoord5
+  glm::vec4 startLimit{};  // TexCoord6: bevels and miter limits (w: 0 none, 2 antialiased)
+  glm::vec4 endLimit{};    // TexCoord7
+  /// Dash position at p0 (arc length + dash offset), speed at p0 and p2, piece length
+  /// (Normal): arc length along the piece is the cubic Hermite through these.
+  glm::vec4 arc{};
+  glm::vec4 dashes{};      // dash, gap, dash, gap (Tangent); all 0: solid
+  std::uint32_t startAbgr{};  // premultiplied color at p0 (Color0)
+  std::uint32_t endAbgr{};    // at p2 (Color1)
+  float clip{};               // row in the clip table (TexCoord3), 0: none
+};
+
+enum class QuadKind : std::uint8_t { Box, Glyph, Image, Curve };
+
+/// A run of quads of one kind that shares one layer and one material. firstQuad indexes
+/// the vertex array of that kind (4 vertices per quad). Clips are per vertex, so quads with
+/// different clips share a batch.
+struct DrawBatch {
+  QuadKind kind{};
+  std::uint8_t layer{};
+  MaterialId material{};
+  std::uint32_t firstQuad{};
+  std::uint32_t quadCount{};
+  ClipRect bounds{};  // window pixels its quads may touch (union of their footprints)
+};
+
+/// What a quad leaves on screen, for comparing frames (partial redraws, see damage.hpp).
+struct QuadFootprint {
+  std::uint64_t hash{};  // of everything that decides its pixels: vertices, material, image, clip, layer, stack
+  ClipRect bounds{};     // window pixels (logical) it may touch, within its clip
+  /// Where it is fully opaque (an unrotated opaque box without blur: its inside, away from
+  /// rounded corners and the antialiased edge): what is drawn before it cannot show there.
+  std::optional<ClipRect> opaque{};
+};
+
+/// Collects boxes and glyphs for a frame and orders them for drawing. Pure CPU code, no
+/// bgfx, so the ordering and batching rules are unit-testable.
+class DrawList {
+ public:
+  /// 4 vertices per quad must stay addressable by 16-bit indices.
+  static constexpr std::uint32_t kMaxQuadsPerBatch = 65536 / 4;
+
+  void addBox(const Box& box);
+  /// `material` identifies the image's texture; images with the same one batch together.
+  void addImage(const Image& image, MaterialId material);
+  /// All glyphs share one layer, z and material (the font's), so they stay together.
+  /// `transform` maps the laid-out quads to the window (see affine2d.hpp).
+  void addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color, std::uint8_t layer,
+                 float z, MaterialId material, const glm::mat3& transform = glm::mat3{1.0F},
+                 std::optional<ClipRect> clip = std::nullopt, std::uint16_t stack = 0,
+                 ClipId clipId = kNoClipId);
+  /// Strokes `draw.path` with `draw.stroke` (nothing without either): one quad per
+  /// quadratic piece of the flattened path (see stroke.hpp). Ignores `draw.fill` (fills are
+  /// glyphs: PathFills, added with addGlyphs).
+  void addStroke(const PathDraw& draw);
+  /// An image bent along a path: `quads` (imageStripQuads) drawn with `draw`'s placement
+  /// and tint; their uv in [0, 1] map into `uvRect` (left, top, right, bottom) of the
+  /// texture `material` names.
+  void addImageStrip(std::span<const StripQuad> quads, const PathImage& draw, glm::vec4 uvRect, MaterialId material);
+  /// Registers a clip until clear(); equal clips share an id (see IRenderer::addClip).
+  ClipId addClip(const Clip& clip);
+  void clear();
+
+  /// Stable sort by (layer, stack, z, material), so submission order decides ties and
+  /// blending stays predictable. Batches break on kind, layer or material change.
+  void build();
+
+  [[nodiscard]] std::span<const BoxVertex> boxVertices() const { return boxVertices_; }
+  [[nodiscard]] std::span<const GlyphVertex> glyphVertices() const { return glyphVertices_; }
+  [[nodiscard]] std::span<const ImageVertex> imageVertices() const { return imageVertices_; }
+  [[nodiscard]] std::span<const CurveVertex> curveVertices() const { return curveVertices_; }
+  [[nodiscard]] std::span<const DrawBatch> batches() const { return batches_; }
+  /// One per quad, in drawing order (after build()).
+  [[nodiscard]] std::span<const QuadFootprint> footprints() const { return footprints_; }
+  /// The clip table for the shaders: kClipTexels texels per clip, row 0 = no clip.
+  [[nodiscard]] std::span<const glm::vec4> clipTexels() const { return clipTexels_; }
+  /// Window pixels a clip can leave visible (its rect cut to its parents'), if it clips.
+  [[nodiscard]] std::optional<ClipRect> clipBounds(ClipId clip) const;
+
+ private:
+  struct Item {
+    std::uint8_t layer;
+    std::uint16_t stack;
+    float z;
+    MaterialId material;
+    QuadKind kind;
+    std::uint32_t quad;  // index into the pending vertices of its kind
+    ClipId clip;
+    std::uint32_t image{};            // ImageId of an image quad (its pixels can change under the same uv)
+    std::optional<ClipRect> opaque{};  // see QuadFootprint
+  };
+
+  // A registered clip: what the CPU needs besides its texels.
+  struct ClipInfo {
+    Clip clip;
+    ClipRect bounds;          // rect cut to the parents' bounds
+    std::uint64_t hash{};     // of its rect, shape and parents: what it does to pixels
+    bool exact{true};         // no shape in the chain: bounds is exactly what it keeps
+  };
+  // The clip a draw ends up in: its own rect (if any) inside `parent`.
+  ClipId clipFor(const std::optional<ClipRect>& rect, ClipId parent);
+  // Writes the vertex clip index of the quad just appended; false if it lies outside.
+  template <typename Vertex>
+  bool placeInClip(std::vector<Vertex>& vertices, ClipId clip);
+
+  std::vector<ClipInfo> clips_{ClipInfo{}};  // row 0: no clip
+  std::vector<glm::vec4> clipTexels_ = std::vector<glm::vec4>(kClipTexels, glm::vec4{0.0F});
+  std::unordered_map<std::uint64_t, ClipId> clipIds_;  // by content, for equal clips
+  ClipId lastClip_{kNoClipId};
+  ClipRect lastClipRect_{};
+  ClipId lastClipParent_{kNoClipId};
+  std::vector<QuadFootprint> footprints_;
+  std::vector<Item> items_;
+  std::vector<BoxVertex> pendingBoxes_;
+  std::vector<GlyphVertex> pendingGlyphs_;
+  std::vector<ImageVertex> pendingImages_;
+  std::vector<CurveVertex> pendingCurves_;
+  std::vector<CurveVertex> strokeScratch_;  // one stroke's quads before clipping
+  std::vector<BoxVertex> boxVertices_;
+  std::vector<GlyphVertex> glyphVertices_;
+  std::vector<ImageVertex> imageVertices_;
+  std::vector<CurveVertex> curveVertices_;
+  std::vector<DrawBatch> batches_;
+};
+
+/// Converts straight RGBA in [0, 1] to premultiplied, packed for the vertex abgr fields.
+[[nodiscard]] std::uint32_t packPremultiplied(const glm::vec4& color);
+
+}  // namespace plum
