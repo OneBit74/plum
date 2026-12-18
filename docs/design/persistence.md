@@ -6,7 +6,8 @@ persistence.md and then start working on the steps"); all three steps implemente
 Differences from this proposal: `SettingsStore` is a concrete class over an
 `ISettingsBackend` (file, localStorage, none) instead of an interface; it has `forget()`
 (clear, write, stop saving for the run), since the UI would otherwise save its values again
-in the next frame; resize grips are excluded from position saving; only reorderable or
+in the next frame; saving is opt in (`SettingsConfig::saveBetweenRuns`, owner); only keys
+used in a run are written (owner: stale keys must not pile up); resize grips are excluded from position saving; only reorderable or
 detachable tabs save their order. The open questions at the end are for the owner.
 
 ## The question

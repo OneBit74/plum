@@ -51,7 +51,7 @@ getRootComponent() {
       .registerProvider([] { return AssetConfig{.root = assetsDir()}; })
       // Settings and the layout kept between runs (a file per user; localStorage on the
       // web; ENGINE_SETTINGS_PATH=none: a fresh start that saves nothing).
-      .registerProvider([] { return SettingsConfig{.application = "Engine sandbox"}; })
+      .registerProvider([] { return SettingsConfig{.saveBetweenRuns = true, .application = "Engine sandbox"}; })
       .install(getSettingsComponent)
       .install(getWindowComponent)
       .install(getRendererComponent)

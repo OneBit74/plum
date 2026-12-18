@@ -257,6 +257,9 @@ SettingsStore::~SettingsStore() {
 }
 
 std::optional<std::string> SettingsStore::value(std::string_view key) const {
+  if (!used_.contains(key)) {
+    used_.emplace(key);
+  }
   const auto it = values_.find(key);
   return it != values_.end() ? std::optional<std::string>{it->second} : std::nullopt;
 }
@@ -264,6 +267,9 @@ std::optional<std::string> SettingsStore::value(std::string_view key) const {
 bool SettingsStore::setValue(std::string_view key, std::string_view text) {
   if (forgotten_) {
     return false;
+  }
+  if (!used_.contains(key)) {
+    used_.emplace(key);
   }
   const auto it = values_.find(key);
   if (it != values_.end()) {
@@ -335,7 +341,14 @@ void SettingsStore::flush() {
   }
   dirty_ = false;
   if (backend_ != nullptr) {
-    backend_->save(values_);
+    // Only what this run used: values nothing asked for are not carried over.
+    SettingsValues used;
+    for (const auto& [key, text] : values_) {
+      if (used_.contains(key)) {
+        used.emplace(key, text);
+      }
+    }
+    backend_->save(used);
   }
 }
 
@@ -398,6 +411,9 @@ std::unique_ptr<ISettingsBackend> settingsBackend(const SettingsConfig& config) 
       return nullptr;
     }
     return fileSettingsBackend(overridden);
+  }
+  if (!config.saveBetweenRuns) {
+    return nullptr;  // opt in: no file, no localStorage
   }
 #if defined(__EMSCRIPTEN__)
   return webSettingsBackend(config.application + " settings");

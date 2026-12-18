@@ -229,7 +229,7 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 | `Application` | (injected constructor) | `IWindow`, `IRenderer` |
 
 `WindowConfig{title, width, height, visible}`, `AssetConfig{root}` and
-`SettingsConfig{application, path}` are plain structs you provide (`visible = false` opens a
+`SettingsConfig{saveBetweenRuns, application, path}` are plain structs you provide (`visible = false` opens a
 hidden window, for rendering without showing anything; see
 [Settings kept between runs](#settings-kept-between-runs) for the last).
 
@@ -253,7 +253,8 @@ getRootComponent() {
         return engine::restoredWindowConfig(*settings, "window/main", {.title = "My app", .width = 1280, .height = 720});
       })
       .registerProvider([] { return engine::AssetConfig{.root = "assets"}; })
-      .registerProvider([] { return engine::SettingsConfig{.application = "My app"}; })
+      // Opt in: without saveBetweenRuns nothing is written (no file, no localStorage).
+      .registerProvider([] { return engine::SettingsConfig{.saveBetweenRuns = true, .application = "My app"}; })
       .install(engine::getSettingsComponent)  // settings kept between runs
       .install(engine::getWindowComponent)
       .install(engine::getRendererComponent)
@@ -1652,7 +1653,11 @@ the same key and type returns the same State. `UiSystem::setSettings(&store)` ma
 | `flush()`, `flushIfDue(now)`, `dirty()` | Write now; write once the backend's delay has passed since the first unsaved change (returns the seconds left). The destructor writes what is left. |
 | `location()` | Where the values go (a path, `localStorage: name`, empty: memory only). |
 
-**Where they are kept.** `getSettingsComponent()` picks the backend from `SettingsConfig`:
+**Where they are kept.** Only programs that opt in keep settings between runs:
+`SettingsConfig{.saveBetweenRuns = true}`. Without it no file is made and nothing is
+written to `localStorage`; the store still holds values for the run, so `persistent` and
+`Persist` work the same way (they just start fresh every time). With it,
+`getSettingsComponent()` picks the backend:
 
 - Desktop: the file `settings.txt` in a per-user directory named after
   `SettingsConfig::application` (`~/Library/Application Support/<app>/` on macOS,
@@ -1662,7 +1667,8 @@ the same key and type returns the same State. `UiSystem::setSettings(&store)` ma
   crash while writing keeps the previous settings.
 - Web: one `localStorage` item named `<app> settings`, written at once (a closing tab runs
   no more code).
-- `ENGINE_SETTINGS_PATH=<file>` overrides the file; `ENGINE_SETTINGS_PATH=none` keeps
+- `ENGINE_SETTINGS_PATH=<file>` overrides the file (and saves there even without the opt
+  in); `ENGINE_SETTINGS_PATH=none` keeps
   everything in memory (a fresh start that saves nothing; tests). A store made without a
   backend (`SettingsStore store;`) is memory only too.
 
@@ -1687,6 +1693,12 @@ struct engine::SettingCodec<Volume> {
 
 Keys are the application's contract with its saved files: keep them stable, and rename a
 key to drop what older versions saved under it.
+
+**Only what a run uses is written.** A write keeps the keys this run read (`value`, `get`,
+`persistent`, a `Persist` entity restored) or set (`used(key)` tells); the others are
+dropped. So values of things that are gone (an entity removed in a new version, a renamed
+key) do not pile up in the file, but neither does the place of a dialog that was not
+opened in this run: read its keys at start-up (`store.value(...)`) if it should be kept.
 
 #### `Persist`
 
@@ -1720,8 +1732,8 @@ const flecs::entity inspector = engine::makeNativeWindow(world, {.title = "Inspe
 - `PersistRestored` (tag) marks entities whose state was applied; entities are saved only
   after that, so an entity made in the middle of a frame does not overwrite its saved state
   with its starting one.
-- Keys of entities that no longer exist stay saved (the entity may come back in the next
-  run); `store.removePrefix(key)` forgets them.
+- Keys of entities not made in a run are not written by it (see "Only what a run uses is
+  written" above).
 - On the web the store is `localStorage`: in-canvas native windows keep their places there
   too. A saved native window position may lie off screen after a monitor was unplugged
   (not checked yet).

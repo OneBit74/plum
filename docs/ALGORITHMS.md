@@ -514,6 +514,8 @@ in the same commit (see `CLAUDE.md`).
   writes once the backend's delay has passed from then (later changes do not push the write
   back, so a long drag still saves every second); the remaining time goes to the frame
   demand so idle on-demand loops wake for it.
+- **Used keys.** A set of the keys read or set in this run (filled by `value`/`setValue`,
+  not by listing); `flush` writes only those, so keys nothing asked for drop out.
 - **Atomic file writes.** The whole text is written to `<file>.tmp` and renamed over the
   file (rename replaces atomically on POSIX file systems).
 - **Text format.** One `key=value` line per entry, sorted; backslash escapes (`\\`, `\n`,
