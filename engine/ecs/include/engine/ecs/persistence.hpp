@@ -22,9 +22,11 @@ namespace engine {
 /// - ScrollContainer: `key/scroll`, its offset. Restored once the content is laid out and
 ///   large enough to scroll that far (a list filled later), in the frame that lays it out;
 ///   given up when the user or code scrolls first.
-/// - Tabs: `key/selected` (the selected tab's label) and, when reorderable, `key/order`
-///   (the labels in order). Matched by label: tabs not saved keep their order after the
-///   others, saved labels that are gone are ignored.
+/// - Tabs: `key/selected` (the selected tab's label) and, when reorderable or detachable,
+///   `key/order` (the labels in order). Matched by label: tabs not saved keep their order
+///   after the others, saved labels that are gone are ignored. Detachable tabs also keep
+///   the windows their tabs were torn off into (`key/detached/...`: labels, selection,
+///   place, size) and tear them off again when restored.
 /// - ResizeHandle: `key/size`, the size its target was dragged to (a fixed LayoutItem size
 ///   along the handle's axes).
 ///

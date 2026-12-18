@@ -549,3 +549,10 @@ in the same commit (see `CLAUDE.md`).
   position per window: a component value that differs is applied to the OS window; else
   the OS window's position, when it moved more than a quarter pixel, is written to the
   component (in-canvas windows: their `Transform2D` converted with `toScreen`).
+- **Torn-off tabs.** Saving finds every `Tabs` whose `TabsOrigin` chain ends at the
+  persisted bar and that sits in a `DetachedTabsWindow`, grouped by window; the wanted
+  `key/detached/...` values are compared with the stored keys under that prefix (stale
+  ones removed, the rest set, so an unchanged arrangement writes nothing). Restoring runs
+  after the bar's order: per saved window, the first label still in the bar is torn off
+  with `detachTab`, the others follow with `moveTab`, then the window's position, size and
+  selection are set before its OS window is made.

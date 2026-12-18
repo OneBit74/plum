@@ -60,8 +60,140 @@ std::vector<int> savedOrder(const std::vector<std::string>& labels, const std::v
   return order;
 }
 
+// The Tabs a torn-off Tabs' requests go to, at the end of its TabsOrigin chain.
+flecs::entity originOf(flecs::entity tabs) {
+  flecs::entity target = tabs;
+  for (int depth = 0; depth < 16; ++depth) {
+    const TabsOrigin* origin = target.try_get<TabsOrigin>();
+    if (origin == nullptr || !detail::alive(origin->origin)) {
+      break;
+    }
+    target = origin->origin;
+  }
+  return target;
+}
+
+// The window detachTab() made around `entity`, if it is in one.
+flecs::entity detachedWindowOf(flecs::entity entity) {
+  for (flecs::entity e = entity; e.is_valid(); e = e.parent()) {
+    if (e.has<DetachedTabsWindow>()) {
+      return e;
+    }
+  }
+  return {};
+}
+
+std::string detachedKey(const Persist& persist, std::size_t window, std::string_view part) {
+  return keyOf(persist, "detached/" + std::to_string(window) + "/" + std::string{part});
+}
+
+// Tears the tabs saved as torn off out of `origin` again, each window where it was.
+void restoreDetached(flecs::entity origin, const Persist& persist, const SettingsStore& store) {
+  const int count = store.get<int>(keyOf(persist, "detached/count")).value_or(0);
+  for (int w = 0; w < count; ++w) {
+    const auto i = static_cast<std::size_t>(w);
+    const auto labels = store.get<std::vector<std::string>>(detachedKey(persist, i, "labels"));
+    if (!labels) {
+      continue;
+    }
+    const auto position = store.get<glm::vec2>(detachedKey(persist, i, "position"));
+    flecs::entity window;
+    flecs::entity tabs;  // the Tabs in that window
+    for (const std::string& label : *labels) {
+      const std::vector<std::string>& left = origin.get<Tabs>().labels;
+      const auto found = std::ranges::find(left, label);
+      if (found == left.end() || left.size() < 2) {
+        continue;  // gone, or the last tab (a bar is never emptied into windows)
+      }
+      const int index = static_cast<int>(found - left.begin());
+      if (!window.is_valid()) {
+        window = detachTab(origin, index, position.value_or(glm::vec2{0.0F}));
+        if (!window.is_valid()) {
+          break;
+        }
+        window.children([&](flecs::entity c) {
+          if (c.has<Tabs>()) {
+            tabs = c;
+          }
+        });
+      } else if (tabs.is_valid()) {
+        moveTab(origin, index, tabs, static_cast<int>(tabs.get<Tabs>().labels.size()));
+      }
+    }
+    if (!window.is_valid()) {
+      continue;
+    }
+    NativeWindow& native = window.ensure<NativeWindow>();
+    if (position) {
+      native.position = *position;
+    }
+    if (const auto size = store.get<glm::vec2>(detachedKey(persist, i, "size")); size && size->x >= 1.0F && size->y >= 1.0F) {
+      native.size = *size;
+    }
+    window.modified<NativeWindow>();
+    if (const auto selected = store.value(detachedKey(persist, i, "selected")); selected && tabs.is_valid()) {
+      const std::vector<std::string>& shown = tabs.get<Tabs>().labels;
+      if (const auto at = std::ranges::find(shown, *selected); at != shown.end()) {
+        tabs.ensure<Tabs>().selected = static_cast<int>(at - shown.begin());
+        tabs.modified<Tabs>();
+      }
+    }
+  }
+}
+
+// Writes the windows torn off `origin` (their tabs, selection, place and size), replacing
+// what was saved before under key/detached/.
+void saveDetached(flecs::entity origin, const Persist& persist, SettingsStore& store) {
+  struct Detached {
+    flecs::entity window;
+    std::vector<std::string> labels;
+    std::string selected;
+  };
+  std::vector<Detached> windows;
+  origin.world().each([&](flecs::entity tabs, const Tabs& t) {
+    if (!tabs.has<TabsOrigin>() || originOf(tabs) != origin || t.labels.empty()) {
+      return;
+    }
+    const flecs::entity window = detachedWindowOf(tabs);
+    if (!window.is_valid() || !window.has<NativeWindow>()) {
+      return;
+    }
+    auto it = std::ranges::find(windows, window, &Detached::window);
+    if (it == windows.end()) {
+      windows.push_back({.window = window, .labels = {}, .selected = {}});
+      it = windows.end() - 1;
+    }
+    it->labels.insert(it->labels.end(), t.labels.begin(), t.labels.end());
+    if (it->selected.empty() && t.selected >= 0 && t.selected < static_cast<int>(t.labels.size())) {
+      it->selected = t.labels[static_cast<std::size_t>(t.selected)];
+    }
+  });
+  SettingsValues wanted;  // nothing when nothing is torn off
+  if (!windows.empty()) {
+    wanted[keyOf(persist, "detached/count")] = SettingCodec<int>::encode(static_cast<int>(windows.size()));
+  }
+  for (std::size_t i = 0; i < windows.size(); ++i) {
+    const NativeWindow& native = windows[i].window.get<NativeWindow>();
+    wanted[detachedKey(persist, i, "labels")] = SettingCodec<std::vector<std::string>>::encode(windows[i].labels);
+    wanted[detachedKey(persist, i, "selected")] = windows[i].selected;
+    if (native.position) {
+      wanted[detachedKey(persist, i, "position")] = SettingCodec<glm::vec2>::encode(*native.position);
+    }
+    wanted[detachedKey(persist, i, "size")] = SettingCodec<glm::vec2>::encode(native.size);
+  }
+  // Only real changes touch the store: keys no longer wanted go, the others are set.
+  for (const std::string& key : store.keys(keyOf(persist, "detached/"))) {
+    if (!wanted.contains(key)) {
+      store.remove(key);
+    }
+  }
+  for (const auto& [key, value] : wanted) {
+    store.setValue(key, value);
+  }
+}
+
 void restoreTabs(flecs::entity entity, const Persist& persist, const SettingsStore& store) {
-  const Tabs& tabs = entity.get<Tabs>();
+  const Tabs tabs = entity.get<Tabs>();  // a copy: restoring changes it
   if (tabs.reorderable || tabs.detachable) {
     if (const auto saved = store.get<std::vector<std::string>>(keyOf(persist, "order"))) {
       const std::vector<int> order = savedOrder(tabs.labels, *saved);
@@ -69,6 +201,9 @@ void restoreTabs(flecs::entity entity, const Persist& persist, const SettingsSto
         detail::reorderTabs(entity, order);
       }
     }
+  }
+  if (tabs.detachable) {
+    restoreDetached(entity, persist, store);
   }
   if (const auto selected = store.value(keyOf(persist, "selected"))) {
     const std::vector<std::string>& labels = entity.get<Tabs>().labels;
@@ -149,6 +284,9 @@ void saveEntity(flecs::entity entity, const Persist& persist, SettingsStore& sto
     }
     if (tabs->selected >= 0 && tabs->selected < static_cast<int>(tabs->labels.size())) {
       store.setValue(keyOf(persist, "selected"), tabs->labels[static_cast<std::size_t>(tabs->selected)]);
+    }
+    if (tabs->detachable) {
+      saveDetached(entity, persist, store);
     }
   }
   if (const ResizeHandle* resize = entity.try_get<ResizeHandle>(); resize != nullptr) {

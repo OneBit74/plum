@@ -338,5 +338,82 @@ TEST_F(PersistenceTest, TheMainWindowIsSavedUnderItsKeyAndOpensFromIt) {
   EXPECT_FALSE(fresh.position);
 }
 
+// Tabs A, B, C with a page each, detachable, kept under "tabs".
+flecs::entity makeDetachableTabs(flecs::entity root) {
+  const flecs::entity tabs = root.world().entity().child_of(makeWindow(root, {}))
+                                 .set<Tabs>({.labels = {"A", "B", "C"}, .detachable = true, .group = "g"})
+                                 .set<Persist>({"tabs"});
+  makeLabel(tabs, "page a");
+  makeLabel(tabs, "page b");
+  makeLabel(tabs, "page c");
+  return tabs;
+}
+
+// The Tabs inside each window detachTab() made, by the window's position.
+std::vector<std::pair<glm::vec2, std::vector<std::string>>> detachedWindows(flecs::world world) {
+  std::vector<std::pair<glm::vec2, std::vector<std::string>>> found;
+  world.each([&](flecs::entity window, const NativeWindow& native) {
+    if (!window.has<DetachedTabsWindow>()) {
+      return;
+    }
+    window.children([&](flecs::entity c) {
+      if (c.has<Tabs>()) {
+        found.emplace_back(native.position.value_or(glm::vec2{-1.0F}), c.get<Tabs>().labels);
+      }
+    });
+  });
+  return found;
+}
+
+TEST_F(PersistenceTest, TornOffTabsAreTornOffAgainIntoWindowsWhereTheyWere) {
+  SettingsStore store;
+  ui.setSettings(&store);
+  const flecs::entity tabs = makeDetachableTabs(root);
+  frame(0.0F);
+  // The user tears B off, then moves C into B's window and drags that window.
+  const flecs::entity window = detachTab(tabs, 1, {400, 300});
+  frame(0.1F);
+  flecs::entity tornOff;
+  window.children([&](flecs::entity c) {
+    if (c.has<Tabs>()) {
+      tornOff = c;
+    }
+  });
+  ASSERT_TRUE(moveTab(tabs, 1, tornOff, 1));
+  window.ensure<NativeWindow>().position = glm::vec2{500, 320};
+  window.ensure<NativeWindow>().size = glm::vec2{300, 220};
+  frame(0.2F);
+  EXPECT_EQ(store.value("tabs/detached/count"), "1");
+  EXPECT_EQ(store.get<std::vector<std::string>>("tabs/detached/0/labels"), (std::vector<std::string>{"B", "C"}));
+  EXPECT_EQ(store.value("tabs/detached/0/selected"), "C");
+  EXPECT_EQ(store.get<glm::vec2>("tabs/detached/0/position"), (glm::vec2{500, 320}));
+
+  // The next run builds all three tabs into the bar; B and C go back into their window.
+  flecs::world next;
+  UiSystem nextUi{next};
+  nextUi.setSettings(&store);
+  const flecs::entity nextRoot = next.entity().set<Transform2D>({});
+  const flecs::entity again = makeDetachableTabs(nextRoot);
+  nextUi.update(nextRoot, {}, renderer);
+  EXPECT_EQ(again.get<Tabs>().labels, (std::vector<std::string>{"A"}));
+  const auto windows = detachedWindows(next);
+  ASSERT_EQ(windows.size(), 1U);
+  EXPECT_EQ(windows[0].first, (glm::vec2{500, 320}));
+  EXPECT_EQ(windows[0].second, (std::vector<std::string>{"B", "C"}));
+
+  // Moved back into the bar: nothing is torn off any more, and nothing is saved as such.
+  next.each([&](flecs::entity w, const NativeWindow&) {
+    w.children([&](flecs::entity c) {
+      if (c.has<Tabs>()) {
+        moveTab(c, 0, again, 1);
+        moveTab(c, 0, again, 2);
+      }
+    });
+  });
+  nextUi.update(nextRoot, {}, renderer);
+  nextUi.update(nextRoot, {}, renderer);
+  EXPECT_TRUE(store.keys("tabs/detached/").empty());
+}
+
 }  // namespace
 }  // namespace engine
