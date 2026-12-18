@@ -513,8 +513,9 @@ layout components and widgets add it themselves; set it to place an entity by ha
 
 **data** · `ecs/components.hpp`
 
-Draw order of this entity's own visuals (not its children's). Without it the entity
-draws at layer 0, z 0. Ties keep scene order (parents before children, siblings in
+Draw order of this entity's own visuals (not its children's: they keep z 0 unless they
+have their own, so a parent with a higher z draws over its children; see
+[Pitfalls](#pitfalls)). Without it the entity draws at layer 0, z 0. Ties keep scene order (parents before children, siblings in
 creation order).
 
 | Field | Type | Default | Meaning |
@@ -3015,6 +3016,15 @@ Paths are relative to `AssetConfig::root`.
   flecs world) inside the injector's lifetime. Components hold their fonts and images;
   for immediate-mode `drawText`, a bare `FontId` does not keep a font alive, so hold the
   `FontHandle`.
+- **A layout root without a `LayoutItem` fills the window.** A container outside any
+  container (or `Floating` inside one) is a layout root, and without a `LayoutItem` it is
+  exactly the available size: the whole window. For a box that fits its content (a
+  floating tag, a plug), give it `LayoutItem{}` (fit), as `makeWindow` does.
+- **`z` is not inherited.** `DrawOrder` orders an entity's own visuals only; its children
+  keep z 0 unless they have their own. A parent at z 2 therefore draws over its own
+  children. To lift a whole subtree, give each child at least the parent's z, or make the
+  parent a `StackingContext` (which draws as one unit, but also blocks the pointer behind
+  its area).
 - **Laid-out entities ignore their visual's size and pivot**; set sizes through
   `LayoutItem`. Text fields are sized by placeholder and `rows`, not by their text.
 - **What cannot shrink overflows.** Text and images keep their size, and `fixed` sizes
