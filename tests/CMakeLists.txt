@@ -23,6 +23,7 @@ add_executable(engine_tests
   layout_test.cpp
   scene_test.cpp
   scroll_test.cpp
+  settings_test.cpp
   slot_map_test.cpp
   snap_test.cpp
   stacking_test.cpp
@@ -38,12 +39,13 @@ add_executable(engine_tests
   path_fill_test.cpp
   path_chain_test.cpp
   path_through_test.cpp
+  persistence_test.cpp
   stroke_test.cpp
   context_menu_test.cpp
   tooltip_test.cpp
   layout_verify_test.cpp
   ui_test.cpp)
-target_link_libraries(engine_tests PRIVATE engine_app engine_ecs engine_render_batching engine_text engine_assets GTest::gtest_main GTest::gmock)
+target_link_libraries(engine_tests PRIVATE engine_app engine_ecs engine_settings engine_render_batching engine_text engine_assets GTest::gtest_main GTest::gmock)
 engine_target_defaults(engine_tests)
 target_compile_definitions(engine_tests PRIVATE ENGINE_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
 # The guide's example pictures: their code and the guide must agree (guide_examples_test.cpp).

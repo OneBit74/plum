@@ -30,7 +30,7 @@ Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them fr
 
 ## Current state (2026-12-18)
 
-Builds warning-free and all tests pass (632 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free and all tests pass (648 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
 ```
 flake.nix              dev shells (default, gles, web), package, checks; pinned sources for bgfx/bx/bimg, Fruit, flecs, accesskit-c
@@ -38,6 +38,7 @@ nix/                   packages not in nixpkgs: fruit, flecs, bgfx (+ gles varia
 CMakePresets.json      presets: debug, release, gles, web (Ninja, build/<preset>)
 cmake/                 EngineTargets (warnings, engine_target_defaults), EngineDependencies (Fruit, AccessKit found by hand), EngineWebDependencies
 engine/core            profiling.hpp macros, State<T>, slot map; links glm + Fruit (+ Tracy), requires cxx_std_26
+engine/settings        SettingsStore (settings kept between runs: file per user, localStorage on the web), persistent<T>
 engine/platform        IWindow, IWindowSystem, IClipboard, input events; GLFW impl
 engine/render          IRenderer, DrawList, damage, clip chains, atlas packer; bgfx impl
 engine/text            FontFace (FreeType), SlugFont (on-demand glyphs), HarfBuzz shaping, bidi, text layout, TextEditor
@@ -104,6 +105,7 @@ Completed items are removed from this list (owner, 2026-12-17); what was built i
    2. *Embedding in games:* rendering the UI into a texture (world-space panels, in-game screens, post effects; the partial-redraw canvas is already a render target); the UI rendering into views the game chooses, between its own passes, instead of owning `bgfx::frame()`; custom shaders per UI element (materials).
    3. *Desktop:* sharper small text (snap baseline and x-height to the pixel grid, slight stem darkening at 11-13 px on 1x screens); native file dialogs, the macOS menu bar, files dropped from the OS, per-monitor DPI changes; virtualized lists (entities only for visible rows; build on `bindEach`, see "Keyed lists") and table/tree widgets.
    4. *Games:* gamepad input in the platform layer (buttons, sticks; drives the directional focus navigation).
+4. **Persistence** (owner, 2026-12-18; design and open questions in `docs/design/persistence.md`): `Persist{key}` for view state (native and main window geometry, free-standing window positions, scroll offsets, tab order and selection, resize grips), then torn-off tabs restored into their windows.
 
 Out of scope for now: font hinting (sharper small text is approached differently, 3.3); an asset pipeline.
 
@@ -179,6 +181,12 @@ Out of scope for now: font hinting (sharper small text is approached differently
 ### Event handlers and flecs
 
 flecs 4.2 cannot (1) create an observer for an event while that event is delivered, or (2) delete an ancestor of the entity an event is delivered on (crashes). Inside handlers flecs also defers operations (new entities have no components yet) and hands out stage-bound entities that must not be kept. Owner's decision: `afterEvents(world, fn)` runs such work at the end of `UiSystem::update`. **On every flecs upgrade (owner request):** check whether both cases still crash (a Click observer creating 100 Click observers with 200 existing; a child's observer deleting its parent); if fixed upstream, `afterEvents` becomes optional and the guide's pitfall can go.
+
+### Settings and persistence
+
+- `engine/settings` (`SettingsStore`, design `docs/design/persistence.md`): keys to text values, loaded from a backend at start, written by `flushIfDue` one second after the first change (file: temp file + rename, in the per-user directory of `SettingsConfig::application`) or at once (web: one `localStorage` item). `ENGINE_SETTINGS_PATH=<file|none>` overrides. `persistent(store, key, fallback)` gives a `State` that starts with the saved value; `UiSystem::setSettings` syncs them each update and asks for the frame that writes. `forget()` clears and stops saving for the run (the sandbox's Settings > Forget).
+- The engine saves view state and settings only; documents and game saves stay the application's (owner's question 2026-12-18, answered in the design note).
+- The sandbox's Settings window (sound, vsync, detail) is persistent; it reports `sandbox: settings in <location>` at start. The browser tests start with fresh profiles, so saved state does not leak between runs.
 
 ### Animation
 

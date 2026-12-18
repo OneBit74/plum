@@ -24,6 +24,7 @@
 #include "engine/platform/input.hpp"
 #include "engine/platform/window.hpp"
 #include "engine/render/renderer.hpp"
+#include "engine/settings/settings_store.hpp"
 
 namespace engine {
 
@@ -105,6 +106,13 @@ class UiSystem {
   /// tree at its end; while no screen reader is connected nothing is built.
   void setAccessibility(IAccessibility* access) { access_ = access; }
 
+  /// Keeps settings between runs in `store` (null: none): every update ends by saving the
+  /// persistent States that changed (SettingsStore::sync) and writes the store once its
+  /// backend's delay has passed (SettingsStore::flushIfDue with the update's `seconds`,
+  /// asking for the frame that writes, so an idle on-demand loop still saves).
+  void setSettings(SettingsStore* store) { settings_ = store; }
+  [[nodiscard]] SettingsStore* settings() const { return settings_; }
+
   /// The main window's.
   [[nodiscard]] PointerInteraction& pointer() { return main_.pointer; }
   [[nodiscard]] FocusManager& focus() { return main_.focus; }
@@ -163,6 +171,7 @@ class UiSystem {
   std::map<flecs::entity_t, Native> natives_;  // by NativeWindow entity
   IAccessibility* access_{nullptr};
   AccessTreeSender accessTree_;
+  SettingsStore* settings_{nullptr};
 };
 
 /// The layout roots under `root` (or `root` itself): LayoutContainers whose parent has no

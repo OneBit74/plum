@@ -41,13 +41,17 @@ std::filesystem::path assetsDir() {
 
 // The composition root: the only place that knows which implementations are used.
 fruit::Component<Application, IRenderer, IWindow, IWindowSystem, IClipboard,
-                 IImageCache, IFontCache, IAccessibility>
+                 IImageCache, IFontCache, IAccessibility, SettingsStore>
 getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] {
         return WindowConfig{.title = "Engine sandbox", .width = 1280, .height = 720};
       })
       .registerProvider([] { return AssetConfig{.root = assetsDir()}; })
+      // Settings and the layout kept between runs (a file per user; localStorage on the
+      // web; ENGINE_SETTINGS_PATH=none: a fresh start that saves nothing).
+      .registerProvider([] { return SettingsConfig{.application = "Engine sandbox"}; })
+      .install(getSettingsComponent)
       .install(getWindowComponent)
       .install(getRendererComponent)
       .install(getImageCacheComponent)
@@ -102,7 +106,7 @@ int main() {
   ENGINE_PLOT_PERCENT("Sandbox CPU %");
   try {
     fruit::Injector<Application, IRenderer, IWindow, IWindowSystem, IClipboard,
-                    IImageCache, IFontCache, IAccessibility>
+                    IImageCache, IFontCache, IAccessibility, SettingsStore>
         injector(getRootComponent);
     const IWindow* window = injector.get<IWindow*>();
     IImageCache* images = injector.get<IImageCache*>();
@@ -127,6 +131,10 @@ int main() {
     // Native windows (the Settings window's Inspector) get OS windows of their own.
     IWindowSystem* windows = injector.get<IWindowSystem*>();
     ui.setWindowSystem(windows, injector.get<IWindow*>());
+    // Persistent States (and view state, see Persist) are saved as they change.
+    SettingsStore* settings = injector.get<SettingsStore*>();
+    ui.setSettings(settings);
+    report("settings in %s", settings->location().empty() ? "memory only" : settings->location().c_str());
     registerImageAssets(world, *images);
     // Text in the scene without a font of its own uses this one.
     registerFontAssets(world, *injector.get<IFontCache*>(), "fonts/Inter-Regular.ttf");
@@ -143,7 +151,7 @@ int main() {
     child(panel).set<DrawOrder>({.z = 1.0F}).set<ResizeHandle>({.max = {640.0F, 0.0F}});
     buildScrollList(root);
     buildAccentPicker(root);
-    buildSettings(root);
+    buildSettings(root, *settings);
     buildWidgets(root);
     buildGallery(root);
     // A global shortcut: keys nobody focused handled reach the root. F5 puts the dragged

@@ -19,6 +19,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/render/renderer.hpp"
+#include "engine/settings/settings_store.hpp"
 
 namespace sandbox {
 
@@ -88,7 +89,7 @@ extern flecs::entity cpuLine;
 flecs::entity buildLayoutPanel(flecs::entity root);
 flecs::entity buildScrollList(flecs::entity root);
 flecs::entity buildAccentPicker(flecs::entity root);
-flecs::entity buildSettings(flecs::entity root);
+flecs::entity buildSettings(flecs::entity root, SettingsStore& store);
 flecs::entity buildWidgets(flecs::entity root);
 flecs::entity buildGallery(flecs::entity root);
 // gallery.cpp: the Screen reader page's lines (whether one is connected, the tree's size, the

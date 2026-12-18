@@ -499,3 +499,26 @@ in the same commit (see `CLAUDE.md`).
   images share one placeholder. GPU releases wait until after the frame that may use them.
 - **Dependency injection** with Fruit: services form a graph checked at compile time;
   per-entity data lives in flecs, never in services.
+
+## Settings kept between runs
+
+`engine/settings/src/settings_store.cpp`; design in `docs/design/persistence.md`
+
+- **Store.** A sorted map (`std::map` with a transparent comparator) of key to text; keys
+  by prefix are a `lower_bound` scan. A dirty flag is set only when a value really changes,
+  so code may write the same value every frame for free.
+- **Persistent States.** The store keeps, per tracked State, its key, the State's last seen
+  version and an encoder; `sync()` compares versions (no value comparisons) and encodes
+  only what moved.
+- **Batched writes.** `flushIfDue(now)` remembers when the store first became dirty and
+  writes once the backend's delay has passed from then (later changes do not push the write
+  back, so a long drag still saves every second); the remaining time goes to the frame
+  demand so idle on-demand loops wake for it.
+- **Atomic file writes.** The whole text is written to `<file>.tmp` and renamed over the
+  file (rename replaces atomically on POSIX file systems).
+- **Text format.** One `key=value` line per entry, sorted; backslash escapes (`\\`, `\n`,
+  `\r`, and `\=` in keys). Parsing splits at the first unescaped `=` and skips lines it
+  cannot read. Typed values go through `SettingCodec<T>`: integers with
+  `std::from_chars`, floating point through a classic-locale stream (Apple's older system
+  libraries lack floating `from_chars`), vectors space-separated, string lists with each
+  item terminated by `,` (so an empty list and a list of one empty item differ).

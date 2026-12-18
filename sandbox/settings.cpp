@@ -1,5 +1,5 @@
 // The Settings window: choices kept in States (one value, shown by a checkbox, a switch, a
-// radio row, a context menu and a summary line), the CPU line, a modal reset dialog, and an
+// radio row, a context menu and a summary line; saved between runs, Forget drops them), the CPU line, a modal reset dialog, and an
 // Inspector: a native window of its own (another OS window) showing the same States.
 #include "sandbox.hpp"
 
@@ -25,12 +25,29 @@ namespace sandbox {
 namespace {
 
 // The settings themselves: each widget, the context menu and the reset dialog show and
-// change these, and the bindings keep them all in step.
+// change these, and the bindings keep them all in step. Kept between runs in the settings
+// store (persistent): the next start shows them as they were left.
 struct Settings {
-  State<bool> sound{true};
-  State<bool> vsync{false};
-  State<int> detail{1};
+  State<bool> sound;
+  State<bool> vsync;
+  State<int> detail;
 };
+
+constexpr bool kDefaultSound = true;
+constexpr bool kDefaultVsync = false;
+constexpr int kDefaultDetail = 1;
+
+Settings loadSettings(SettingsStore& store) {
+  return {.sound = persistent(store, "settings/sound", kDefaultSound),
+          .vsync = persistent(store, "settings/vsync", kDefaultVsync),
+          .detail = persistent(store, "settings/detail", kDefaultDetail)};
+}
+
+void resetSettings(const Settings& settings) {
+  settings.sound.set(kDefaultSound);
+  settings.vsync.set(kDefaultVsync);
+  settings.detail.set(kDefaultDetail);
+}
 
 const char* detailName(int detail) {
   static constexpr const char* kNames[] = {"Low", "Mid", "High"};
@@ -59,10 +76,7 @@ void openResetDialog(flecs::entity root, const Settings& settings) {
       .observe<Click>([dialog, settings](Click&) {
         report("settings reset (sound was %s)", settings.sound.peek() ? "on" : "off");
         // Only the values: the checkbox, switch, radio row, menu and summary follow.
-        const Settings defaults;
-        settings.sound.set(defaults.sound.peek());
-        settings.vsync.set(defaults.vsync.peek());
-        settings.detail.set(defaults.detail.peek());
+        resetSettings(settings);
         afterEvents(dialog.world(), [dialog] { dialog.destruct(); });
       });
   dialog.observe<CloseRequested>([dialog](CloseRequested&) {
@@ -89,10 +103,7 @@ void openNativeResetDialog(flecs::world world, const Settings& settings) {
   };
   makeButton(buttons, "Cancel").observe<Click>([close](Click&) { close("cancelled"); });
   makeButton(buttons, "Reset", {.role = ThemeColor::Danger}).observe<Click>([close, settings](Click&) {
-    const Settings defaults;
-    settings.sound.set(defaults.sound.peek());
-    settings.vsync.set(defaults.vsync.peek());
-    settings.detail.set(defaults.detail.peek());
+    resetSettings(settings);
     close("done");
   });
   dialog.observe<CloseRequested>([close](CloseRequested&) { close("cancelled (window button)"); });
@@ -144,8 +155,8 @@ void openInspector(flecs::world world, const Settings& settings) {
 // Choices: a checkbox, a toggle switch and a radio group (the engine widgets), bound to the
 // Settings States. Each change by the user is reported, for tools/web-interaction-test.mjs.
 // "Reset..." asks first, in a modal dialog.
-flecs::entity buildSettings(flecs::entity root) {
-  const Settings settings;
+flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
+  const Settings settings = loadSettings(store);
   const flecs::entity window = makeWindow(root, {.position = {20.0F, 130.0F}, .layer = 3, .title = "Settings"});
   const flecs::entity sound = child(window).set<Checkbox>({.label = "Sound"}).set<Anchor>({"SoundCheckbox"});
   bind(sound, &Checkbox::checked, settings.sound);
@@ -193,6 +204,15 @@ flecs::entity buildSettings(flecs::entity root) {
       .set<Tooltip>({.text = "Puts Sound, Vsync and the detail level back to their defaults, after asking"})
       .observe<Click>([root, settings](Click&) {
         afterEvents(root.world(), [=] { openResetDialog(root, settings); });
+      });
+  // The settings, window places, tabs and scroll offsets are kept between runs; Forget
+  // drops them all, and the next start begins with the defaults.
+  makeButton(actions, "Forget")
+      .set<Anchor>({"ForgetButton"})
+      .set<Tooltip>({.text = "Forgets the saved settings and layout: the next start begins fresh"})
+      .observe<Click>([&store](Click&) {
+        store.forget();
+        report("settings forgotten");
       });
   // Right click in the window: the same settings from a menu with submenus, whose check
   // marks follow the States too.

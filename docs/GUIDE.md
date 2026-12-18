@@ -205,6 +205,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | Module (CMake target) | What it gives you |
 |---|---|
 | `engine_core` | Profiling macros (`ENGINE_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`. |
+| `engine_settings` | `SettingsStore`: settings kept between runs (a file per user; `localStorage` on the web), `persistent<T>` States. |
 | `engine_platform_api` / `engine_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. |
 | `engine_accessibility_api` / `engine_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now) and a hidden copy of the tree in the page (web). |
 | `engine_render_api` / `engine_render` | `IRenderer`: boxes, text, images, paths (curves, B-splines, strokes, fills, chains), fonts; bgfx implementation. |
@@ -224,10 +225,13 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 | `IImageCache` | `getImageCacheComponent()` | `IRenderer`, `AssetConfig` |
 | `IFontCache` | `getFontCacheComponent()` | `IRenderer`, `AssetConfig` |
 | `IAccessibility` | `getAccessibilityComponent()` | `IWindow`, `WindowConfig` |
+| `SettingsStore` | `getSettingsComponent()` | `SettingsConfig` |
 | `Application` | (injected constructor) | `IWindow`, `IRenderer` |
 
-`WindowConfig{title, width, height, visible}` and `AssetConfig{root}` are plain structs you
-provide (`visible = false` opens a hidden window, for rendering without showing anything).
+`WindowConfig{title, width, height, visible}`, `AssetConfig{root}` and
+`SettingsConfig{application, path}` are plain structs you provide (`visible = false` opens a
+hidden window, for rendering without showing anything; see
+[Settings kept between runs](#settings-kept-between-runs) for the last).
 
 ## Setting up an application
 
@@ -240,11 +244,14 @@ uses (a window, the renderer and fonts) and is a good starting point for a new a
 
 ```cpp
 fruit::Component<engine::Application, engine::IRenderer, engine::IWindow, engine::IWindowSystem,
-                 engine::IClipboard, engine::IImageCache, engine::IFontCache, engine::IAccessibility>
+                 engine::IClipboard, engine::IImageCache, engine::IFontCache, engine::IAccessibility,
+                 engine::SettingsStore>
 getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] { return engine::WindowConfig{.title = "My app", .width = 1280, .height = 720}; })
       .registerProvider([] { return engine::AssetConfig{.root = "assets"}; })
+      .registerProvider([] { return engine::SettingsConfig{.application = "My app"}; })
+      .install(engine::getSettingsComponent)  // settings kept between runs
       .install(engine::getWindowComponent)
       .install(engine::getRendererComponent)
       .install(engine::getImageCacheComponent)
@@ -254,7 +261,8 @@ getRootComponent() {
 
 int main() {
   fruit::Injector<engine::Application, engine::IRenderer, engine::IWindow, engine::IWindowSystem,
-                  engine::IClipboard, engine::IImageCache, engine::IFontCache, engine::IAccessibility>
+                  engine::IClipboard, engine::IImageCache, engine::IFontCache, engine::IAccessibility,
+                  engine::SettingsStore>
       injector(getRootComponent);
   engine::IWindow* window = injector.get<engine::IWindow*>();
 
@@ -269,6 +277,9 @@ int main() {
   // NativeWindow entities become OS windows of their own (dialogs, tool panels).
   engine::IWindowSystem* windows = injector.get<engine::IWindowSystem*>();
   ui.setWindowSystem(windows, window);
+  // Persistent States are saved as they change (see "Settings kept between runs").
+  engine::SettingsStore* settings = injector.get<engine::SettingsStore*>();
+  ui.setSettings(settings);
   engine::registerImageAssets(world, *injector.get<engine::IImageCache*>());
   // Text without its own font uses the default font.
   engine::registerFontAssets(world, *injector.get<engine::IFontCache*>(), "fonts/Inter-Regular.ttf");
@@ -427,6 +438,8 @@ engine::updateAnimationTargets(world);                    //    followed fields 
 engine::updateSnapAttachments(world);                     // 9. snapped items onto their points
                                                           //    (also after each step 3)
 engine::updatePathsThrough(world);                        // 10. PathThrough paths to their points
+settings.sync();                                          // 11. with setSettings: persistent States
+settings.flushIfDue(seconds);                             //     saved, the store written when due
 ```
 
 and `draw` is `engine::submitDrawables(root, renderer)`. Why this order: posted work,
@@ -479,6 +492,7 @@ Components by area:
 [scrolling](#scrolling) ·
 [animation](#animation) ·
 [state and bindings](#state-and-bindings) ·
+[settings kept between runs](#settings-kept-between-runs) ·
 [accessibility](#accessibility) ·
 [widgets](#widgets)
 
@@ -1594,6 +1608,76 @@ std::thread([poster, progress] {                          // progress: a State<i
 asleep: `setUiWakeup(world, [window] { window->wake(); })` lets each post wake it
 (`IWindow::wake()`: safe from any thread, ends `waitEvents()` and makes the next poll report
 input, so a frame is drawn). The web build has no threads.
+
+### Settings kept between runs
+
+`settings/settings_store.hpp` (module `engine_settings`). Settings the user chose (sound on,
+the theme, a volume) should be there again after a restart. `SettingsStore` keeps them:
+string keys to text values, read when the program starts and written back as they change.
+Keys are paths by convention (`audio/sound`, `window/main/size`). The design and what the
+engine does *not* save (documents, game saves: the application's own) are in
+`docs/design/persistence.md`.
+
+The easy way is a **persistent State**: it starts with the saved value and every change is
+saved. Bind it to widgets like any State:
+
+```cpp
+engine::SettingsStore& store = *injector.get<engine::SettingsStore*>();
+const engine::State<bool> sound = engine::persistent(store, "audio/sound", true);
+const engine::State<float> volume = engine::persistent(store, "audio/volume", 0.6F);
+engine::bind(soundCheckbox, &engine::Checkbox::checked, sound);  // as in "Settings kept in States"
+```
+
+`persistent(store, key, fallback)` returns the saved value when there is one that can be
+read, else `fallback` (which is not written until the State changes); a second call with
+the same key and type returns the same State. `UiSystem::setSettings(&store)` makes every
+`update` save the States that changed and write the store when it is due (below).
+
+| `SettingsStore` member | Meaning |
+|---|---|
+| `value(key)`, `setValue(key, text)` | The text under a key (`optional`); store text (returns whether it changed: only a change counts as unsaved). |
+| `get<T>(key)`, `set<T>(key, value)` | The same, converted by `SettingCodec<T>`. |
+| `remove(key)`, `removePrefix(prefix)`, `keys(prefix)`, `clear()` | Forget values; list keys. |
+| `forget()` | Forget everything, write that, and save nothing more in this run: the next start begins with the defaults (a "reset layout" command; without stopping, the UI's values would be saved again in the next frame). |
+| `track(key, state)`, `sync()` | What `persistent` uses: `sync()` writes tracked States whose version moved. |
+| `flush()`, `flushIfDue(now)`, `dirty()` | Write now; write once the backend's delay has passed since the first unsaved change (returns the seconds left). The destructor writes what is left. |
+| `location()` | Where the values go (a path, `localStorage: name`, empty: memory only). |
+
+**Where they are kept.** `getSettingsComponent()` picks the backend from `SettingsConfig`:
+
+- Desktop: the file `settings.txt` in a per-user directory named after
+  `SettingsConfig::application` (`~/Library/Application Support/<app>/` on macOS,
+  `$XDG_CONFIG_HOME/<app>/` or `~/.config/<app>/` on Linux, `%APPDATA%\<app>\` on Windows), or
+  `SettingsConfig::path`. Writes wait one second after the first change (a window dragged
+  for a while writes once) and go to a temporary file that is renamed over the old one, so a
+  crash while writing keeps the previous settings.
+- Web: one `localStorage` item named `<app> settings`, written at once (a closing tab runs
+  no more code).
+- `ENGINE_SETTINGS_PATH=<file>` overrides the file; `ENGINE_SETTINGS_PATH=none` keeps
+  everything in memory (a fresh start that saves nothing; tests). A store made without a
+  backend (`SettingsStore store;`) is memory only too.
+
+The file is text, one `key=value` per line (backslashes, newlines and `=` in keys are escaped
+with a backslash), so it can be read and edited by hand; lines it cannot read are skipped, and a value
+that no longer decodes gives the fallback.
+
+**Value types.** `SettingCodec<T>` converts values: built in for `bool`, integers, floating
+point, `std::string`, enums (their number), `glm` vectors (`"120 80"`) and
+`std::vector<std::string>` (`"General,Paths,"`). Specialize it for your own types:
+
+```cpp
+template <>
+struct engine::SettingCodec<Volume> {
+  static std::string encode(const Volume& v) { return SettingCodec<float>::encode(v.db); }
+  static std::optional<Volume> decode(std::string_view text) {
+    const auto db = SettingCodec<float>::decode(text);
+    return db ? std::optional<Volume>{Volume{*db}} : std::nullopt;
+  }
+};
+```
+
+Keys are the application's contract with its saved files: keep them stable, and rename a
+key to drop what older versions saved under it.
 
 ### Native windows
 

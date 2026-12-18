@@ -1,6 +1,7 @@
 #include "engine/ecs/ui.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <variant>
 #include <vector>
 
@@ -204,6 +205,13 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
     if (native.access != nullptr && native.access->active() && world.entity(id).is_alive()) {
       native.accessTree->send(world.entity(id), *native.access, native.window->contentScale(),
                               native.input->focus.focused());
+    }
+  }
+  if (settings_ != nullptr) {
+    settings_->sync();  // persistent States
+    const double left = settings_->flushIfDue(input.seconds);
+    if (std::isfinite(left)) {
+      requestFrame(world, static_cast<float>(left));  // the frame that writes
     }
   }
   ENGINE_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
