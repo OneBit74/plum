@@ -13,8 +13,12 @@ if(PLUM_ACCESSKIT AND TARGET accesskit::accesskit)
 endif()
 if(EMSCRIPTEN)
   # The browser side: a hidden copy of the tree in the page.
+  # Installed with the package (share/plum), where the installed target finds it.
   set(PLUM_ACCESSIBILITY_JS ${CMAKE_CURRENT_SOURCE_DIR}/src/accessibility_web.js)
-  target_link_options(plum_accessibility PUBLIC "--js-library=${PLUM_ACCESSIBILITY_JS}")
-  set_property(TARGET plum_accessibility APPEND PROPERTY INTERFACE_LINK_DEPENDS ${PLUM_ACCESSIBILITY_JS})
+  target_link_options(plum_accessibility PUBLIC
+    "$<BUILD_INTERFACE:--js-library=${PLUM_ACCESSIBILITY_JS}>"
+    "$<INSTALL_INTERFACE:--js-library=$<INSTALL_PREFIX>/share/plum/accessibility_web.js>")
+  set_property(TARGET plum_accessibility APPEND PROPERTY INTERFACE_LINK_DEPENDS
+    "$<BUILD_INTERFACE:${PLUM_ACCESSIBILITY_JS}>")
 endif()
 plum_target_defaults(plum_accessibility)

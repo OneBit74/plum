@@ -83,6 +83,12 @@ tools/serve-web.sh 9000       # another port
 tools/serve-web.sh --no-build # serve the last build
 ```
 
+The dependencies (flecs, Fruit, FreeType, HarfBuzz, glm, bgfx) are built from their
+pinned sources by `cmake/web-dependencies` into `build/web/web-dependencies/prefix` and
+found there with `find_package`, as in the native build. `cmake --preset web` does this the
+first time (a few minutes) and again only when a source or that project changes. To use a
+prefix built elsewhere: `-DPLUM_WEB_DEPENDENCIES_PREFIX=<prefix> -DPLUM_WEB_DEPENDENCIES_BUILD=OFF`.
+
 The page needs WebGL2. The canvas fills the browser window; logical pixels are CSS pixels and
 the framebuffer has `devicePixelRatio` physical pixels per CSS pixel. Assets are packed into `sandbox.data` and appear at `/assets` in the
 browser's in-memory filesystem. On the web, `Application::run` hands the loop to the browser
@@ -107,8 +113,9 @@ Chrome on macOS stops drawing frames.
 
 ### Using PLUM from another project
 
-The build installs a CMake package (`PLUM_INSTALL`, on except in the web build): static
-libraries, headers and `PlumConfig.cmake`.
+The build installs a CMake package (`PLUM_INSTALL`, on by default): static libraries,
+headers and `PlumConfig.cmake`. The native and web builds each install their own package;
+a package fits only the platform, compiler and dependencies it was built with.
 
 ```sh
 cmake --install build/release --prefix ~/opt/plum      # or: nix build (result/ is the prefix)
@@ -136,12 +143,20 @@ with `add_subdirectory` or `FetchContent` links the same targets.
   lacks libc++'s paths).
 - PLUM's warning flags and `-Werror` stay inside its build; your code is compiled with
   your own flags.
-- No web package yet: the web build compiles its dependencies inside the build, so a web
-  application adds PLUM's source tree instead.
+- The web package (`cmake --install build/web --prefix ...`) also contains its
+  dependencies and the accessibility JavaScript library, so one prefix is enough; your
+  project uses Emscripten's toolchain (the same Emscripten version) and lists the prefix in
+  `CMAKE_FIND_ROOT_PATH` (the toolchain searches only below it):
+  `cmake -DCMAKE_TOOLCHAIN_FILE=<Emscripten.cmake> -DCMAKE_FIND_ROOT_PATH=<prefix> ...`.
+  `Plum::plum` brings the link flags PLUM needs (`-fexceptions`, the GLFW port, the stack
+  size); page-specific ones (`--preload-file`, the shell page) stay yours. Set
+  `CMAKE_CXX_SCAN_FOR_MODULES OFF`: nixpkgs' Emscripten has no `emscan-deps`.
 
 The test `package_consumer` (label `package`) checks this: it installs the build into a
 prefix inside it, then builds `tests/package` (the calculator and a small program that
 shapes text and registers the ECS components) against that prefix and runs the program.
+`tools/web-package-test.sh` does the same for the web build (the program runs in node);
+CI runs both.
 
 ### Continuous integration
 

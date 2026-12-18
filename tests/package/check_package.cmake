@@ -5,9 +5,11 @@
 #   WORK_DIR          scratch directory          CONFIG           the build's configuration
 #   GENERATOR, CXX_COMPILER, PREFIX_PATH         as in the build, for the consumer project
 #   DEPENDENCY_DIRS   "<package>_DIR=<dir>" entries for the dependencies' CMake packages
+#   TOOLCHAIN_FILE    optional: the build's toolchain (the web: Emscripten's)
+#   RUNNER            optional: what runs package_check (the web: node)
 # Lists in PREFIX_PATH and DEPENDENCY_DIRS are separated by "|" (ctest splits arguments at ";").
 
-foreach(var PLUM_BINARY_DIR PLUM_SOURCE_DIR WORK_DIR GENERATOR CXX_COMPILER)
+foreach(var PLUM_BINARY_DIR PLUM_SOURCE_DIR WORK_DIR GENERATOR)
   if(NOT DEFINED ${var} OR "${${var}}" STREQUAL "")
     message(FATAL_ERROR "check_package.cmake: ${var} is not set")
   endif()
@@ -55,15 +57,25 @@ endforeach()
 string(REPLACE "|" ";" prefix_path "${PREFIX_PATH}")
 list(PREPEND prefix_path "${prefix}")
 
+set(toolchain_args)
+if(CXX_COMPILER)
+  list(APPEND toolchain_args "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}")
+endif()
+if(TOOLCHAIN_FILE)
+  # A cross build (the web) finds packages below CMAKE_FIND_ROOT_PATH only.
+  list(APPEND toolchain_args "-DCMAKE_TOOLCHAIN_FILE=${TOOLCHAIN_FILE}" "-DCMAKE_FIND_ROOT_PATH=${prefix}")
+endif()
+
 set(build_type)
 if(CONFIG)
   set(build_type "-DCMAKE_BUILD_TYPE=${CONFIG}")
 endif()
 run("configuring the consumer project" ${CMAKE_COMMAND}
   -S "${PLUM_SOURCE_DIR}/tests/package" -B "${consumer}" -G "${GENERATOR}"
-  "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}" "-DCMAKE_PREFIX_PATH=${prefix_path}"
-  "-DPLUM_SOURCE_DIR=${PLUM_SOURCE_DIR}" ${build_type} ${dependency_args})
+  "-DCMAKE_PREFIX_PATH=${prefix_path}"
+  "-DPLUM_SOURCE_DIR=${PLUM_SOURCE_DIR}" ${build_type} ${toolchain_args} ${dependency_args})
 run("building the consumer project" ${CMAKE_COMMAND} --build "${consumer}" ${config_args})
 
-find_program(check package_check PATHS "${consumer}" "${consumer}/${CONFIG}" NO_DEFAULT_PATH REQUIRED)
-run("package_check" "${check}" "${PLUM_SOURCE_DIR}/assets/fonts/Inter-Regular.ttf")
+find_file(check NAMES package_check package_check.js PATHS "${consumer}" "${consumer}/${CONFIG}"
+          NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+run("package_check" ${RUNNER} "${check}" "${PLUM_SOURCE_DIR}/assets/fonts/Inter-Regular.ttf")

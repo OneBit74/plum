@@ -15,9 +15,9 @@ if(Fruit_FOUND AND NOT TARGET Fruit::fruit)
   set_target_properties(Fruit::fruit PROPERTIES
     IMPORTED_LOCATION "${Fruit_LIBRARY}"
     INTERFACE_INCLUDE_DIRECTORIES "${Fruit_INCLUDE_DIR}")
-  if(APPLE)
+  if(APPLE OR EMSCRIPTEN)
     # Fruit 3.7.1's meta/wrappers.h uses std::is_abstract without including <type_traits>;
-    # libstdc++ pulls it in indirectly, libc++ (macOS, like the web build) does not.
+    # libstdc++ pulls it in indirectly, libc++ (macOS and the web) does not.
     set_property(TARGET Fruit::fruit PROPERTY INTERFACE_COMPILE_OPTIONS "SHELL:-include type_traits")
   endif()
 endif()

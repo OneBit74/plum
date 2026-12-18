@@ -7,6 +7,7 @@ endif()
 find_package(glfw3 3.4 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(flecs CONFIG REQUIRED)   # engine code assumes the flecs v4 API
+set(PLUM_FLECS_TARGET flecs::flecs)  # the web build links flecs::flecs_static
 if(PLUM_BUILD_TESTS)
   find_package(GTest CONFIG REQUIRED)
 endif()

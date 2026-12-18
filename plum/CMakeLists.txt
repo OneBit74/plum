@@ -28,8 +28,9 @@ foreach(target IN LISTS PLUM_EXPORTED_TARGETS)
   add_library(Plum::${export_name} ALIAS ${target})
 endforeach()
 
-# The installed package: libraries, headers, PlumConfig.cmake (find_package(Plum)).
-# Not for the web build: it compiles its dependencies inside this build.
+# The installed package: libraries, headers, PlumConfig.cmake (find_package(Plum)). The
+# web package also carries its dependencies (cmake/web-dependencies) and the accessibility
+# JavaScript library, so it is complete in one prefix.
 if(PLUM_INSTALL)
   include(GNUInstallDirs)
   include(CMakePackageConfigHelpers)
@@ -68,4 +69,10 @@ if(PLUM_INSTALL)
     ${PROJECT_SOURCE_DIR}/cmake/FindFruit.cmake
     ${PROJECT_SOURCE_DIR}/cmake/FindAccessKit.cmake
     DESTINATION ${PLUM_CMAKE_DIR})
+  if(EMSCRIPTEN)
+    # share/plum, as the installed plum_accessibility links it (plum/accessibility).
+    install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/accessibility/src/accessibility_web.js DESTINATION share/plum)
+    install(DIRECTORY ${PLUM_WEB_DEPENDENCIES_PREFIX}/ DESTINATION .
+      PATTERN plum-web-dependencies.stamp EXCLUDE)
+  endif()
 endif()

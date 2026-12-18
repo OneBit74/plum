@@ -21,4 +21,8 @@ if(EMSCRIPTEN)
   # large composition roots overflowed it (heap corruption, not a clean error, in release
   # builds). Every program linking the engine gets 1 MiB.
   target_link_options(plum_core INTERFACE -sSTACK_SIZE=1MB)
+  # PLUM throws and catches C++ exceptions; Emscripten disables them unless every object
+  # and the link ask for them, so programs using PLUM get the flag too.
+  target_compile_options(plum_core INTERFACE -fexceptions)
+  target_link_options(plum_core INTERFACE -fexceptions)
 endif()

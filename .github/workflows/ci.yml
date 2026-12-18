@@ -95,6 +95,12 @@ jobs:
       - name: Build (WebAssembly + WebGL2)
         run: nix develop .#web --command bash -c 'cmake --preset web && cmake --build --preset web && ccache --show-stats'
 
+      # The installed web package as another project uses it: install, build tests/package
+      # with Emscripten against it, run its check in node.
+      # The installed web package as another project uses it (find_package(Plum), node).
+      - name: Installed package (web)
+        run: nix develop .#web --command tools/web-package-test.sh
+
       - name: Accessibility in the page (fake DOM)
         run: nix develop .#web --command node tests/web/accessibility_web_test.js
 
