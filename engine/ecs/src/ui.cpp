@@ -344,6 +344,8 @@ void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
                                            .resizable = config.resizable,
                                            .decorated = config.decorated,
                                            .floating = config.floating,
+                                           .maximized = config.maximized,
+                                           .fullscreen = config.fullscreen,
                                            .owner = config.ownedByMain ? mainWindow_ : nullptr});
     if (native.window == nullptr) {
       continue;
@@ -391,6 +393,20 @@ void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
         entity.ensure<NativeWindow>().size = actual;
       }
     }
+    // Maximized and full screen: changed by code, the window follows; by the user, the
+    // component follows.
+    const auto follow = [&](bool NativeWindow::* flag, bool (IWindow::*get)() const, void (IWindow::*set)(bool)) {
+      const bool wanted = entity.get<NativeWindow>().*flag;
+      if (wanted != native.applied.*flag) {
+        (native.window.get()->*set)(wanted);
+        native.applied.*flag = wanted;
+      } else if (const bool actual = (native.window.get()->*get)(); actual != native.applied.*flag) {
+        native.applied.*flag = actual;
+        entity.ensure<NativeWindow>().*flag = actual;
+      }
+    };
+    follow(&NativeWindow::maximized, &IWindow::isMaximized, &IWindow::setMaximized);
+    follow(&NativeWindow::fullscreen, &IWindow::isFullscreen, &IWindow::setFullscreen);
     // Moved by code: the window follows; moved by the user: `position` follows.
     if (config.position && config.position != native.applied.position) {
       native.window->setScreenPosition(*config.position);

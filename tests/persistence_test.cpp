@@ -43,7 +43,8 @@ class PlacedWindow final : public IWindow {
  public:
   explicit PlacedWindow(const WindowConfig& config)
       : config(config), position(config.position.value_or(glm::vec2{0.0F})),
-        size(static_cast<float>(config.width), static_cast<float>(config.height)) {}
+        size(static_cast<float>(config.width), static_cast<float>(config.height)), maximized(config.maximized),
+        fullscreen(config.fullscreen) {}
   void pollEvents() override {}
   [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return {}; }
   [[nodiscard]] bool hadInput() const override { return false; }
@@ -62,12 +63,18 @@ class PlacedWindow final : public IWindow {
   [[nodiscard]] glm::vec2 screenPosition() const override { return position; }
   void setScreenPosition(glm::vec2 p) override { position = p; }
   void setSize(glm::vec2 s) override { size = s; }
+  [[nodiscard]] bool isMaximized() const override { return maximized; }
+  void setMaximized(bool m) override { maximized = m; }
+  [[nodiscard]] bool isFullscreen() const override { return fullscreen; }
+  void setFullscreen(bool f) override { fullscreen = f; }
   [[nodiscard]] glm::vec2 toScreen(glm::vec2 local) const override { return position + local; }
   [[nodiscard]] glm::vec2 toWindow(glm::vec2 screen) const override { return screen - position; }
 
   WindowConfig config;
   glm::vec2 position;
   glm::vec2 size;
+  bool maximized{false};
+  bool fullscreen{false};
   bool visible{true};
 };
 
@@ -314,6 +321,43 @@ TEST_F(PersistenceTest, NativeWindowsOpenWhereTheyWereAndFollowTheUsersMoves) {
   EXPECT_EQ(system.made[0]->position, (glm::vec2{10, 20}));
 }
 
+TEST_F(PersistenceTest, MaximizedAndFullScreenNativeWindowsComeBackSoAndKeepTheirNormalPlace) {
+  PlacedWindowSystem system;
+  NiceMock<testing_support::MockWindow> mainWindow;
+  ON_CALL(renderer, addSurface(_)).WillByDefault(Return(SurfaceId{1}));
+  ui.setWindowSystem(&system, &mainWindow);
+  SettingsStore store;
+  store.set("tool/position", glm::vec2{300, 200});
+  store.set("tool/size", glm::vec2{320, 240});
+  store.set("tool/maximized", true);
+  ui.setSettings(&store);
+  const flecs::entity tool = makeNativeWindow(world, {.title = "Tool"}).set<Persist>({"tool"});
+  frame(0.0F);
+  ASSERT_EQ(system.made.size(), 1U);
+  PlacedWindow& window = *system.made[0];
+  EXPECT_TRUE(window.config.maximized);  // opened maximized, over its normal place
+  EXPECT_EQ(window.config.position, (glm::vec2{300, 200}));
+  // Maximized, it shows another place and size: the normal ones stay saved.
+  window.position = {0, 25};
+  window.size = {1400, 850};
+  frame(0.1F);
+  EXPECT_EQ(tool.get<NativeWindow>().size, (glm::vec2{1400, 850}));
+  EXPECT_EQ(store.get<glm::vec2>("tool/position"), (glm::vec2{300, 200}));
+  EXPECT_EQ(store.get<glm::vec2>("tool/size"), (glm::vec2{320, 240}));
+  // The user leaves maximized: the component follows, the place is saved again.
+  window.maximized = false;
+  window.position = {300, 200};
+  window.size = {320, 240};
+  frame(0.2F);
+  EXPECT_FALSE(tool.get<NativeWindow>().maximized);
+  EXPECT_EQ(store.get<bool>("tool/maximized"), false);
+  // Code asks for full screen: the window follows, and it is saved.
+  tool.ensure<NativeWindow>().fullscreen = true;
+  frame(0.3F);
+  EXPECT_TRUE(window.fullscreen);
+  EXPECT_EQ(store.get<bool>("tool/fullscreen"), true);
+}
+
 TEST_F(PersistenceTest, TheMainWindowIsSavedUnderItsKeyAndOpensFromIt) {
   PlacedWindowSystem system;
   PlacedWindow mainWindow({.width = 1000, .height = 700, .position = glm::vec2{50, 60}});
@@ -327,12 +371,20 @@ TEST_F(PersistenceTest, TheMainWindowIsSavedUnderItsKeyAndOpensFromIt) {
   mainWindow.position = {-32000, -32000};
   frame(0.1F);
   EXPECT_EQ(store.get<glm::vec2>("window/main/position"), (glm::vec2{50, 60}));
+  mainWindow.visible = true;
+  mainWindow.maximized = true;  // the place it returns to stays saved
+  mainWindow.position = {0, 25};
+  frame(0.2F);
+  EXPECT_EQ(store.get<glm::vec2>("window/main/position"), (glm::vec2{50, 60}));
+  EXPECT_EQ(store.get<bool>("window/main/maximized"), true);
 
   const WindowConfig config = restoredWindowConfig(store, "window/main", {.title = "App", .width = 1280, .height = 720});
   EXPECT_EQ(config.title, "App");
   EXPECT_EQ(config.width, 1000);
   EXPECT_EQ(config.height, 700);
   EXPECT_EQ(config.position, (glm::vec2{50, 60}));
+  EXPECT_TRUE(config.maximized);
+  EXPECT_FALSE(config.fullscreen);
   const WindowConfig fresh = restoredWindowConfig(SettingsStore{}, "window/main", {.width = 1280, .height = 720});
   EXPECT_EQ(fresh.width, 1280);
   EXPECT_FALSE(fresh.position);

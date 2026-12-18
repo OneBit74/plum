@@ -15,8 +15,9 @@ namespace engine {
 /// UiSystem::setSettings, under keys starting with `key` (choose one per entity, stable
 /// across versions: "gallery/tabs"). What is kept depends on what the entity is:
 ///
-/// - NativeWindow: `key/position`, `key/size` (screen coordinates, logical pixels); applied
-///   before its OS window is made, so it opens in place.
+/// - NativeWindow: `key/position`, `key/size` (screen coordinates, logical pixels),
+///   `key/maximized`, `key/fullscreen`; applied before its OS window is made, so it opens in
+///   place. While maximized or in full screen the place and size it returns to stay saved.
 /// - Any other entity layout does not place (a makeWindow window, a Floating panel):
 ///   `key/position`, its Transform2D position; kept inside the main window when restored.
 /// - ScrollContainer: `key/scroll`, its offset. Restored once the content is laid out and
@@ -55,7 +56,8 @@ void registerPersistenceComponents(flecs::world& world);
 ///       return restoredWindowConfig(*store, "window/main", {.title = "My app", .width = 1280, .height = 720});
 ///     })
 [[nodiscard]] WindowConfig restoredWindowConfig(const SettingsStore& store, std::string_view key, WindowConfig config);
-/// Saves `window`'s position and size under `key` (skipped while it cannot be seen).
+/// Saves `window`'s position, size, maximized and full-screen state under `key` (skipped
+/// while it cannot be seen; position and size also while maximized or in full screen).
 void saveWindowGeometry(const IWindow& window, SettingsStore& store, std::string_view key);
 
 // The steps UiSystem::update runs with settings (see there).

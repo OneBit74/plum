@@ -393,6 +393,12 @@ in the same commit (see `CLAUDE.md`).
   then the position so that the rectangle lies inside it. Done once when a window is made
   at a given position (`GlfwWindow::place`).
 
+- **Animated window states** (`GlfwWindow::Pending`): macOS animates full screen and zoom,
+  so right after a request the window still reports the old state, which the two-way sync
+  in `syncNativeWindows` would take for the user changing it back. A request is remembered
+  with its time; until the window shows it (or two seconds pass) the requested state is
+  reported. A window in full screen is not counted as maximized (macOS reports it zoomed).
+
 ## Accessibility tree
 
 `engine/ecs/src/accessibility.cpp`, `engine/accessibility/src/accessibility.cpp`

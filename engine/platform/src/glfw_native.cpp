@@ -75,6 +75,36 @@ void glfwSetOwner(GLFWwindow* window, const NativeWindowHandle& owner) {
 #endif
 }
 
+bool glfwHasNativeFullscreen() {
+#if defined(__APPLE__)
+  return true;
+#else
+  return false;
+#endif
+}
+
+bool glfwInNativeFullscreen(GLFWwindow* window) {
+#if defined(__APPLE__)
+  constexpr unsigned long kNSWindowStyleMaskFullScreen = 1UL << 14U;
+  using StyleMask = unsigned long (*)(id, SEL);
+  const unsigned long mask =
+      reinterpret_cast<StyleMask>(objc_msgSend)(glfwGetCocoaWindow(window), sel_registerName("styleMask"));
+  return (mask & kNSWindowStyleMaskFullScreen) != 0;
+#else
+  (void)window;
+  return false;
+#endif
+}
+
+void glfwToggleNativeFullscreen(GLFWwindow* window) {
+#if defined(__APPLE__)
+  using Toggle = void (*)(id, SEL, id);
+  reinterpret_cast<Toggle>(objc_msgSend)(glfwGetCocoaWindow(window), sel_registerName("toggleFullScreen:"), nullptr);
+#else
+  (void)window;
+#endif
+}
+
 #if defined(__APPLE__)
 namespace {
 struct TrackingTimer {

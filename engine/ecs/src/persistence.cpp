@@ -220,7 +220,9 @@ void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::enti
   if (entity.has<NativeWindow>()) {
     const auto position = store.get<glm::vec2>(keyOf(persist, "position"));
     const auto size = store.get<glm::vec2>(keyOf(persist, "size"));
-    if (position || size) {
+    const auto maximized = store.get<bool>(keyOf(persist, "maximized"));
+    const auto fullscreen = store.get<bool>(keyOf(persist, "fullscreen"));
+    if (position || size || maximized || fullscreen) {
       NativeWindow& window = entity.ensure<NativeWindow>();
       if (position) {
         window.position = *position;
@@ -228,6 +230,8 @@ void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::enti
       if (size && size->x >= 1.0F && size->y >= 1.0F) {
         window.size = *size;
       }
+      window.maximized = maximized.value_or(window.maximized);
+      window.fullscreen = fullscreen.value_or(window.fullscreen);
       entity.modified<NativeWindow>();
     }
   } else if (entity.has<Transform2D>() && placedFreely(entity)) {
@@ -267,10 +271,17 @@ void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::enti
 
 void saveEntity(flecs::entity entity, const Persist& persist, SettingsStore& store) {
   if (const NativeWindow* window = entity.try_get<NativeWindow>(); window != nullptr) {
-    if (window->position) {
-      store.set(keyOf(persist, "position"), *window->position);
+    // Maximized or in full screen: the place and size it returns to stay saved.
+    if (!window->maximized && !window->fullscreen) {
+      if (window->position) {
+        store.set(keyOf(persist, "position"), *window->position);
+      }
+      store.set(keyOf(persist, "size"), window->size);
     }
-    store.set(keyOf(persist, "size"), window->size);
+    if (!window->fullscreen) {
+      store.set(keyOf(persist, "maximized"), window->maximized);  // what it returns to
+    }
+    store.set(keyOf(persist, "fullscreen"), window->fullscreen);
   } else if (const Transform2D* transform = entity.try_get<Transform2D>(); transform != nullptr && placedFreely(entity)) {
     store.set(keyOf(persist, "position"), transform->position);
   }
@@ -322,6 +333,8 @@ WindowConfig restoredWindowConfig(const SettingsStore& store, std::string_view k
   if (const auto position = store.get<glm::vec2>(prefix + "/position")) {
     config.position = *position;
   }
+  config.maximized = store.get<bool>(prefix + "/maximized").value_or(config.maximized);
+  config.fullscreen = store.get<bool>(prefix + "/fullscreen").value_or(config.fullscreen);
   return config;
 }
 
@@ -335,6 +348,15 @@ void saveWindowGeometry(const IWindow& window, SettingsStore& store, std::string
     return;
   }
   const std::string prefix{key};
+  const bool maximized = window.isMaximized();
+  const bool fullscreen = window.isFullscreen();
+  if (!fullscreen) {
+    store.set(prefix + "/maximized", maximized);  // what it returns to
+  }
+  store.set(prefix + "/fullscreen", fullscreen);
+  if (maximized || fullscreen) {
+    return;  // the place and size it returns to stay saved
+  }
   store.set(prefix + "/position", window.screenPosition());
   store.set(prefix + "/size",
             glm::round(glm::vec2{static_cast<float>(pixels.width), static_cast<float>(pixels.height)} / scale));

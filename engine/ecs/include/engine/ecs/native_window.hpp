@@ -30,6 +30,11 @@ struct NativeWindow {
   bool decorated{true};  // the window system's title bar and border
   bool floating{false};  // stays above all other windows
   bool ownedByMain{true};  // belongs to the main window: stays above it, minimizes with it (macOS)
+  /// Maximized / in full screen (see IWindow::setMaximized, setFullscreen). Follow the
+  /// window when the user changes them; set them to change the window. `position` and
+  /// `size` follow what the window shows meanwhile. Not for in-canvas windows (a browser).
+  bool maximized{false};
+  bool fullscreen{false};
 };
 
 /// The size of the window an entity tree is shown in, in logical pixels: set by UiSystem

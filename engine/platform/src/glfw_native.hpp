@@ -22,6 +22,13 @@ void glfwSetOwner(GLFWwindow* window, const NativeWindowHandle& owner);
 /// presented. False where the platform does not tell.
 bool glfwOccluded(GLFWwindow* window);
 
+/// The OS's own full screen for a window where there is one (macOS: a Space of its own,
+/// what the green title-bar button does): whether the platform has it, whether `window` is
+/// in it, and entering or leaving it (animated: the state changes when that ends).
+bool glfwHasNativeFullscreen();
+bool glfwInNativeFullscreen(GLFWwindow* window);
+void glfwToggleNativeFullscreen(GLFWwindow* window);
+
 /// Calls `tick` every `interval` seconds while the main thread runs an event loop of the
 /// OS's own instead of ours (macOS: the run loop in NSEventTrackingRunLoopMode, during a
 /// press held on a title-bar button, live resize, menu tracking). Returns a handle for

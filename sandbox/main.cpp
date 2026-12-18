@@ -132,6 +132,7 @@ int main() {
     // Native windows (the Settings window's Inspector) get OS windows of their own.
     IWindowSystem* windows = injector.get<IWindowSystem*>();
     windowSystem = windows;
+    mainWindow = injector.get<IWindow*>();
     for (const Monitor& monitor : windows->monitors()) {
       report("monitor %s%s %.0fx%.0f at %.0f,%.0f, work %.0fx%.0f at %.0f,%.0f, scale %.1f", monitor.primary ? "(primary) " : "",
              monitor.name.c_str(), static_cast<double>(monitor.size.x), static_cast<double>(monitor.size.y),
@@ -186,6 +187,12 @@ int main() {
       const auto seconds = static_cast<float>(app->seconds());
       ++frame;
       updateAccessView(root, *access, target.contentScale());  // the Gallery's screen-reader page
+      // The Full screen switch shows the window's state, whoever changed it.
+      if (const ToggleSwitch* toggle = fullscreenSwitch.try_get<ToggleSwitch>();
+          toggle != nullptr && toggle->on != window->isFullscreen()) {
+        fullscreenSwitch.ensure<ToggleSwitch>().on = window->isFullscreen();
+        fullscreenSwitch.modified<ToggleSwitch>();
+      }
       ui.update(root, uiInput(*window, seconds), target);  // animations, layout, input, widgets
       ENGINE_ZONE_SCOPED_N("Sandbox stats and draw");
       if (frame == 2) {  // after the first full layout (the frame counter counts from 0)

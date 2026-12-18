@@ -153,7 +153,8 @@ run); `SettingsStore::clear()` or `remove(prefix...)` forgets them.
 1. Keeping native windows on screen when a monitor is gone: answered (owner, 2026-12-18):
    `IWindowSystem::monitors()`, and windows made at a position are kept inside a work
    area.
-2. Maximized/fullscreen state of windows (`IWindow` cannot report or set it yet).
+2. Maximized/fullscreen state of windows: answered (owner, 2026-12-18): saved and restored
+   (`IWindow::setMaximized`/`setFullscreen`, `NativeWindow::maximized`/`fullscreen`).
 3. Tabs moved between two application-made bars of one group: saved per bar, a label that
    moved to the other bar is not moved back on restore (only torn-off windows are).
 4. Should text fields offer an opt-in draft keeping (unsent messages), or is that always

@@ -28,6 +28,11 @@ struct WindowConfig {
   bool resizable{true};
   bool decorated{true};  // title bar and border from the window system
   bool floating{false};  // stays above other windows (tool panels)
+  /// Opens maximized (filling the work area; `width`/`height` and `position` are the size
+  /// and place it returns to) or in full screen (macOS: a Space of its own; elsewhere the
+  /// whole monitor it opens on). Ignored where windows cannot do it (a browser).
+  bool maximized{false};
+  bool fullscreen{false};
   /// The window this one belongs to: it stays above it and moves to the background and
   /// minimizes with it (tool panels, dialogs). macOS so far; elsewhere it is ignored.
   const IWindow* owner{nullptr};
@@ -215,6 +220,15 @@ class IWindow {
   virtual void setVisible(bool /*visible*/) {}
   /// Brings the window to the front and gives it the keyboard focus.
   virtual void focus() {}
+  /// Maximized: filling the work area of its monitor (macOS: zoomed); false restores the
+  /// size and place it had before. Full screen: macOS's own (a Space of its own, as with
+  /// the green title-bar button), elsewhere the whole monitor the window is on. Changes
+  /// that the system animates report the requested state until they are done (at most
+  /// two seconds), so a request is not mistaken for the user changing it back.
+  [[nodiscard]] virtual bool isMaximized() const { return false; }
+  virtual void setMaximized(bool /*maximized*/) {}
+  [[nodiscard]] virtual bool isFullscreen() const { return false; }
+  virtual void setFullscreen(bool /*fullscreen*/) {}
   /// Whether the user asked to close the window (its close button, Cmd+W from the system
   /// menu) since the last call, and clears that. A window closes only when its owner
   /// destroys it; for the main window the Application ends instead (shouldClose()).

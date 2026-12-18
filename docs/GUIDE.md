@@ -336,7 +336,9 @@ edge, can be reached. `IWindowSystem::monitors()` lists the displays (`Monitor{n
 position, size, workPosition, workSize, contentScale, primary}`, screen coordinates; empty
 in a browser), and `keepOnScreen(ScreenRect, monitors)` is the placement rule on its own. An `IWindow` can be moved and resized
 (`screenPosition`/`setScreenPosition`, `setSize` and `setMinimumSize` in logical pixels), retitled, shown or
-hidden (`setVisible`), focused, and reports its close button through `takeCloseRequest()`
+hidden (`setVisible`), focused, maximized and put in full screen (`isMaximized`/`setMaximized`,
+`isFullscreen`/`setFullscreen`, also `WindowConfig::maximized`/`fullscreen`; macOS's full
+screen is its own, animated: until it is done the window reports the requested state), and reports its close button through `takeCloseRequest()`
 (it closes only when you destroy it). `toWindow(screen)`/`toScreen(local)` convert between
 screen coordinates (`IWindowSystem::cursorScreenPosition()`) and the window's UI space.
 GLFW delivers every window's events in one poll: `IWindowSystem::pollEvents()` (or any
@@ -1725,14 +1727,14 @@ const flecs::entity inspector = engine::makeNativeWindow(world, {.title = "Inspe
 
 | On | Kept under | Restored |
 |---|---|---|
-| `NativeWindow` | `key/position`, `key/size` (screen coordinates, logical pixels) | Before its OS window is made: it opens in place. |
+| `NativeWindow` | `key/position`, `key/size` (screen coordinates, logical pixels), `key/maximized`, `key/fullscreen` | Before its OS window is made: it opens in place (kept on screen, see [Native windows](#native-windows)), maximized or in full screen again. While maximized or in full screen the place and size it returns to stay saved (and while in full screen, whether it was maximized). |
 | any entity layout does not place (`makeWindow` windows, `Floating` panels, entities whose parent is no `LayoutContainer`) | `key/position` (its `Transform2D` position) | At its first update; a window directly under the main root is kept inside the main window (at least 48 px of it), which may be smaller than last time. |
 | `ScrollContainer` | `key/scroll` (where it is scrolled to, or heading) | Once its content is laid out and long enough to scroll that far (a list filled later, by a binding or a reply), in the frame that lays it out, so it never shows the top first. Given up if the user or code scrolls first. `PendingScroll` marks a container still waiting. |
 | `Tabs` | `key/selected` (the selected tab's **label**); with `reorderable` or `detachable` also `key/order` (the labels); with `detachable` the windows its tabs were torn off into: `key/detached/count`, and per window `key/detached/<i>/labels`, `selected`, `position`, `size` | At its first update. Matched by label: tabs not saved (new in this version) keep their order after the saved ones, saved labels that are gone are skipped. Pages move with their labels. Torn-off tabs are torn off again (`detachTab`, then `moveTab` for more tabs of the same window) into windows at their saved place and size: build every page into the bar as usual, the engine moves them. A bar is never emptied into windows (its last tab stays). |
 | `ResizeHandle` | `key/size`: the fixed size of its target along the grip's axes (0 for the other) | At its first update, within the grip's `min`/`max`. |
 
 - The main window has no entity: `ui.setSettings(&store, "window/main")` saves its
-  position and size (not while minimized), and `restoredWindowConfig(store, key, config)`
+  position, size, maximized and full-screen state (not while minimized), and `restoredWindowConfig(store, key, config)`
   opens it from them (see [Setting up an application](#setting-up-an-application)).
   `saveWindowGeometry(window, store, key)` does the saving for other `IWindow`s.
 - `PersistRestored` (tag) marks entities whose state was applied; entities are saved only
@@ -1769,6 +1771,7 @@ inspector.observe<engine::CloseRequested>([inspector](engine::CloseRequested&) {
 | `position` | Top-left in screen coordinates; unset: a little in from the main window's corner. Follows the window when the user moves it (in-canvas windows: when dragged); set it to move the window. |
 | `resizable`, `decorated`, `floating` | The user can resize it; the window system's title bar and border; stays above all windows. |
 | `ownedByMain` | Belongs to the main window (default): stays above it, follows it to the background and minimizes with it (macOS so far). |
+| `maximized`, `fullscreen` | Maximized (macOS: zoomed) and in full screen (macOS: a Space of its own, as with the green title-bar button; elsewhere the whole monitor). Follow the window when the user changes them; set them to change the window. Ignored by in-canvas windows. |
 
 - `makeNativeWindow(world, NativeWindow, NativeWindowStyle)` makes the entity: the theme's
   Window color fills the window, and its children are laid out in a column
