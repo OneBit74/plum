@@ -554,7 +554,10 @@ in the same commit (see `CLAUDE.md`).
   container's destination moved away from `shown`, someone scrolled first and the saved
   value is dropped; if `maxOffset()` (content − viewport, from that layout) reaches the
   saved offset, it is applied without smoothing, the root is marked dirty and layout runs
-  again in the same update. While pending, the container's offset is not saved.
+  again in the same update. The first update that sees it records its `seconds`; after
+  `kScrollWaitSeconds` without enough content the offset is applied clamped to
+  `maxOffset()` (a frame is requested for that moment). While pending, the container's
+  offset is not saved.
 - **Tab order by label.** The saved label list is matched greedily against the current
   labels (each matched once, in saved order); unmatched current tabs follow in their own
   order. The result is a permutation `order[new] = old`, applied to labels and pages

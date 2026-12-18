@@ -167,6 +167,19 @@ TEST_F(PersistenceTest, AFreeWindowComesBackWhereItWasKeptInsideTheMainWindow) {
   EXPECT_EQ(lost.get<Transform2D>().position, (glm::vec2{800 - 48, 0}));
 }
 
+TEST_F(PersistenceTest, TwoEntitiesWithOneKeyAreReported) {
+  SettingsStore store;
+  ui.setSettings(&store);
+  makeWindow(root, {}).set<Persist>({"panel"});
+  makeWindow(root, {}).set<Persist>({"other"});
+  frame(0.0F);
+  ::testing::internal::CaptureStderr();
+  makeWindow(root, {}).set<Persist>({"panel"});
+  frame(0.1F);
+  const std::string printed = ::testing::internal::GetCapturedStderr();
+  EXPECT_NE(printed.find("Persist key \"panel\" is on two entities"), std::string::npos) << printed;
+}
+
 TEST_F(PersistenceTest, NothingIsSavedBeforeAnEntityWasRestored) {
   SettingsStore store;
   store.set("panel/position", glm::vec2{300, 200});
@@ -211,6 +224,22 @@ TEST_F(PersistenceTest, AScrollOffsetWaitsForContentLongEnoughAndAppliesInThatFr
     }
   });
   EXPECT_FLOAT_EQ(first.get<Transform2D>().position.y, -150.0F);
+}
+
+TEST_F(PersistenceTest, AScrollOffsetThatContentNeverReachesScrollsAsFarAsItCanAfterAWhile) {
+  SettingsStore store;
+  store.set("list/scroll", glm::vec2{0, 500});  // the list was longer last time
+  ui.setSettings(&store);
+  const flecs::entity holder = world.entity().child_of(root).set<Transform2D>({});
+  const flecs::entity list = makeList(holder, 5).set<Persist>({"list"});  // 200 px: 100 to scroll
+  frame(10.0F);
+  EXPECT_TRUE(list.has<PendingScroll>());
+  EXPECT_FLOAT_EQ(UiSystem::nextFrameIn(world), kScrollWaitSeconds);  // asks for the frame that gives up
+  frame(10.0F + kScrollWaitSeconds - 0.1F);
+  EXPECT_EQ(list.get<ScrollContainer>().offset, glm::vec2(0));
+  frame(10.0F + kScrollWaitSeconds);
+  EXPECT_FALSE(list.has<PendingScroll>());
+  EXPECT_EQ(list.get<ScrollContainer>().offset, (glm::vec2{0, 100}));
 }
 
 TEST_F(PersistenceTest, AScrollOffsetIsGivenUpWhenTheUserScrollsFirst) {
@@ -357,6 +386,21 @@ TEST_F(PersistenceTest, MaximizedAndFullScreenNativeWindowsComeBackSoAndKeepThei
   frame(0.3F);
   EXPECT_TRUE(window.fullscreen);
   EXPECT_EQ(store.get<bool>("tool/fullscreen"), true);
+}
+
+TEST_F(PersistenceTest, AnInCanvasWindowSavedOutsideTheSmallerPageOpensInsideIt) {
+  SettingsStore store;  // no window system: native windows become windows in the page
+  store.set("tool/position", glm::vec2{1500, 900});
+  ui.setSettings(&store);
+  const flecs::entity tool = makeNativeWindow(world, {.title = "Tool", .size = {200, 100}}).set<Persist>({"tool"});
+  frame(0.0F);
+  ASSERT_TRUE(tool.has<InCanvasWindow>());
+  // Inside the 800 x 600 page (keep-in-view may pull it in further than the clamp).
+  const glm::vec2 at = tool.get<Transform2D>().position;
+  EXPECT_LE(at.x, 800.0F - 48.0F);
+  EXPECT_LE(at.y, 600.0F - 48.0F);
+  EXPECT_GE(at.x, 0.0F);
+  EXPECT_GE(at.y, 0.0F);
 }
 
 TEST_F(PersistenceTest, TheMainWindowIsSavedUnderItsKeyAndOpensFromIt) {

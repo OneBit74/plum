@@ -163,7 +163,8 @@ class UiSystem {
   // title and size changes and emits close requests.
   void syncNativeWindows(flecs::entity root, IRenderer& renderer);
   // Where no OS windows can be made: a NativeWindow becomes a window inside the main one.
-  void showInCanvas(flecs::entity root, flecs::entity window, int count);
+  // Placed inside `viewport` (the main window's size), so a saved place can be reached.
+  void showInCanvas(flecs::entity root, flecs::entity window, int count, glm::vec2 viewport);
   // Lays out the roots that are marked dirty or new, after comparing every laid-out
   // entity's layout inputs with its components when `detect` (detectLayoutChanges: the
   // costly part). Returns how many roots it laid out.

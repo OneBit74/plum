@@ -22,7 +22,8 @@ namespace engine {
 ///   `key/position`, its Transform2D position; kept inside the main window when restored.
 /// - ScrollContainer: `key/scroll`, its offset. Restored once the content is laid out and
 ///   large enough to scroll that far (a list filled later), in the frame that lays it out;
-///   given up when the user or code scrolls first.
+///   after kScrollWaitSeconds without that, as far as the content allows then. Given up
+///   when the user or code scrolls first.
 /// - Tabs: `key/selected` (the selected tab's label) and, when reorderable or detachable,
 ///   `key/order` (the labels in order). Matched by label: tabs not saved keep their order
 ///   after the others, saved labels that are gone are ignored. Detachable tabs also keep
@@ -35,7 +36,9 @@ namespace engine {
 ///   along the handle's axes).
 ///
 /// An entity is restored in the first update after it gets Persist (before anything is
-/// laid out or drawn) and saved at the end of every update after that.
+/// laid out or drawn) and saved at the end of every update after that. A key belongs to
+/// one entity: when a second one with the same key is restored, a warning is printed (they
+/// would overwrite each other's saved state).
 struct Persist {
   std::string key;
 };
@@ -44,11 +47,16 @@ struct Persist {
 struct PersistRestored {};
 
 /// On a ScrollContainer whose saved offset waits for its content (written by the engine):
-/// `offset` is the saved offset, `shown` the offset when it started waiting.
+/// `offset` is the saved offset, `shown` the offset when it started waiting, `since` the
+/// update's seconds then (negative: not yet known).
 struct PendingScroll {
   glm::vec2 offset{0.0F};
   glm::vec2 shown{0.0F};
+  float since{-1.0F};
 };
+
+/// How long a saved scroll offset waits for content long enough to reach it.
+inline constexpr float kScrollWaitSeconds = 2.0F;
 
 void registerPersistenceComponents(flecs::world& world);
 
@@ -68,9 +76,10 @@ void saveWindowGeometry(const IWindow& window, SettingsStore& store, std::string
 /// Applies the saved state of Persist entities not restored yet. `mainRoot` and
 /// `mainViewport`: the main window's root and size (restored positions stay inside it).
 void restorePersisted(flecs::world world, const SettingsStore& store, flecs::entity mainRoot, glm::vec2 mainViewport);
-/// Applies the pending scroll offsets whose content is now large enough; returns whether
-/// any was applied (their containers need layout again).
-bool applyPendingScrolls(flecs::world world);
+/// Applies the pending scroll offsets whose content is now large enough, or whose wait
+/// (kScrollWaitSeconds from `seconds` of the update that first saw them) is over; returns
+/// whether any was applied (their containers need layout again).
+bool applyPendingScrolls(flecs::world world, float seconds);
 /// Writes the view state of every restored Persist entity into `store`.
 void savePersisted(flecs::world world, SettingsStore& store);
 

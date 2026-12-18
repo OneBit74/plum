@@ -1734,7 +1734,7 @@ const flecs::entity inspector = engine::makeNativeWindow(world, {.title = "Inspe
 |---|---|---|
 | `NativeWindow` | `key/position`, `key/size` (screen coordinates, logical pixels), `key/maximized`, `key/fullscreen` | Before its OS window is made: it opens in place (kept on screen, see [Native windows](#native-windows)), maximized or in full screen again. While maximized or in full screen the place and size it returns to stay saved (and while in full screen, whether it was maximized). |
 | any entity layout does not place (`makeWindow` windows, `Floating` panels, entities whose parent is no `LayoutContainer`) | `key/position` (its `Transform2D` position) | At its first update; a window directly under the main root is kept inside the main window (at least 48 px of it), which may be smaller than last time. |
-| `ScrollContainer` | `key/scroll` (where it is scrolled to, or heading) | Once its content is laid out and long enough to scroll that far (a list filled later, by a binding or a reply), in the frame that lays it out, so it never shows the top first. Given up if the user or code scrolls first. `PendingScroll` marks a container still waiting. |
+| `ScrollContainer` | `key/scroll` (where it is scrolled to, or heading) | Once its content is laid out and long enough to scroll that far (a list filled later, by a binding or a reply), in the frame that lays it out, so it never shows the top first. If that has not happened `kScrollWaitSeconds` (2 s) after it started waiting, it scrolls as far as the content goes then (the list is shorter than last time). Given up if the user or code scrolls first. `PendingScroll` marks a container still waiting. |
 | `Tabs` | `key/selected` (the selected tab's **label**); with `reorderable` or `detachable` also `key/order` (the labels); with `detachable` the windows its tabs were torn off into: `key/detached/count`, and per window `key/detached/<i>/labels`, `selected`, `position`, `size` | At its first update. Matched by label: tabs not saved (new in this version) keep their order after the saved ones, saved labels that are gone are skipped. Pages move with their labels. Torn-off tabs are torn off again (`detachTab`, then `moveTab` for more tabs of the same window) into windows at their saved place and size: build every page into the bar as usual, the engine moves them. A tab the user moved into this bar from another detachable bar of the same `group` is moved back here (`moveTab`), unless that bar's own saved order lists it too. A bar is never emptied (its last tab stays). |
 | `TextField` | `key/text`: what was typed (a draft kept across a restart) | At its first update (no `TextChanged` is emitted). **Never for `password` fields**: nothing is saved, and a value saved under their key is neither read nor carried over. |
 | `ResizeHandle` | `key/size`: the fixed size of its target along the grip's axes (0 for the other) | At its first update, within the grip's `min`/`max`. |
@@ -1743,14 +1743,17 @@ const flecs::entity inspector = engine::makeNativeWindow(world, {.title = "Inspe
   position, size, maximized and full-screen state (not while minimized), and `restoredWindowConfig(store, key, config)`
   opens it from them (see [Setting up an application](#setting-up-an-application)).
   `saveWindowGeometry(window, store, key)` does the saving for other `IWindow`s.
+- **One key per entity.** Two entities with the same key would overwrite each other's
+  saved state; restoring the second prints a warning (`engine: Persist key "..." is on two
+  entities`).
 - `PersistRestored` (tag) marks entities whose state was applied; entities are saved only
   after that, so an entity made in the middle of a frame does not overwrite its saved state
   with its starting one.
 - Keys of entities not made in a run are not written by it (see "Only what a run uses is
   written" above).
 - On the web the store is `localStorage`: in-canvas native windows keep their places there
-  too. A saved native window position may lie off screen after a monitor was unplugged
-  (not checked yet).
+  too, and open with at least 48 px inside the page (it may be smaller than last time).
+  Native windows on the desktop are kept on screen (see [Native windows](#native-windows)).
 
 ### Native windows
 

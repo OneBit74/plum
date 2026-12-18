@@ -160,7 +160,7 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   // widgets: they place knobs, grips and popups from it.
   layOutAndPlaceWidgets(roots, renderer, true);
   // Saved scroll offsets whose content is now laid out: scrolled in this frame.
-  if (settings_ != nullptr && applyPendingScrolls(world)) {
+  if (settings_ != nullptr && applyPendingScrolls(world, input.seconds)) {
     layOutAndPlaceWidgets(roots, renderer, true);
   }
   (void)detail::takeWidgetsChanged(world);  // from here on: what event handlers change
@@ -231,10 +231,15 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   ENGINE_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
 }
 
-void UiSystem::showInCanvas(flecs::entity root, flecs::entity window, int count) {
+void UiSystem::showInCanvas(flecs::entity root, flecs::entity window, int count, glm::vec2 viewport) {
   const NativeWindow config = window.get<NativeWindow>();
-  const glm::vec2 at = config.position ? fromScreen(root, *config.position)
-                                       : glm::vec2{40.0F + (30.0F * static_cast<float>(count))};
+  glm::vec2 at = config.position ? fromScreen(root, *config.position)
+                                 : glm::vec2{40.0F + (30.0F * static_cast<float>(count))};
+  // At least kInCanvasVisible of it inside the page (a place saved in a larger window).
+  constexpr float kInCanvasVisible = 48.0F;
+  if (viewport.x > 0.0F && viewport.y > 0.0F) {
+    at = glm::clamp(at, glm::vec2{0.0F}, glm::max(viewport - kInCanvasVisible, glm::vec2{0.0F}));
+  }
   flecs::world world = root.world();
   // In front of everything, as an OS window opens: on the highest layer in use (set before
   // the StackingContext, whose new order then puts it in front on that layer).
@@ -319,7 +324,7 @@ void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
     }
     int count = shown;
     for (const flecs::entity entity : fresh) {
-      showInCanvas(root, entity, count++);
+      showInCanvas(root, entity, count++, renderer.viewportSize());
     }
     return;
   }

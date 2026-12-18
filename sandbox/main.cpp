@@ -160,8 +160,8 @@ int main() {
     // Resize grip (the engine widget): drag it to change the panel's width; its rows and
     // fields shrink with it, down to what their content needs.
     child(panel).set<DrawOrder>({.z = 1.0F}).set<ResizeHandle>({.max = {640.0F, 0.0F}}).set<Persist>({"layout panel/grip"});
-    buildScrollList(root);
-    buildAccentPicker(root);
+    buildScrollList(root, *settings);
+    buildAccentPicker(root, *settings);
     buildSettings(root, *settings);
     buildWidgets(root);
     buildGallery(root);

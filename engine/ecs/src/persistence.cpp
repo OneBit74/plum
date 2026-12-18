@@ -1,12 +1,14 @@
 #include "engine/ecs/persistence.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cmath>
 #include <optional>
 #include <string>
 #include <vector>
 
 #include "engine/ecs/components.hpp"
+#include "engine/ecs/frames.hpp"
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/native_window.hpp"
 #include "engine/ecs/scroll.hpp"
@@ -421,24 +423,39 @@ void restorePersisted(flecs::world world, const SettingsStore& store, flecs::ent
     }
   });
   for (const flecs::entity entity : fresh) {
+    // One key, one entity: two would overwrite each other's saved state every frame.
+    const std::string& key = entity.get<Persist>().key;
+    world.each([&](flecs::entity other, const Persist& persist) {
+      if (other != entity && other.has<PersistRestored>() && persist.key == key) {
+        std::fprintf(stderr, "engine: Persist key \"%s\" is on two entities (%llu and %llu); they overwrite each other's saved state\n",
+                     key.c_str(), static_cast<unsigned long long>(other.id()), static_cast<unsigned long long>(entity.id()));
+      }
+    });
     restoreEntity(entity, store, mainRoot, mainViewport);
     entity.add<PersistRestored>();
   }
 }
 
-bool applyPendingScrolls(flecs::world world) {
+bool applyPendingScrolls(flecs::world world, float seconds) {
   std::vector<flecs::entity> pending;
   world.each([&](flecs::entity entity, const PendingScroll&) { pending.push_back(entity); });
   bool applied = false;
   for (const flecs::entity entity : pending) {
-    const PendingScroll wait = entity.get<PendingScroll>();
+    PendingScroll wait = entity.get<PendingScroll>();
+    if (wait.since < 0.0F) {
+      wait.since = seconds;
+      entity.ensure<PendingScroll>().since = seconds;
+    }
     const ScrollContainer* scroll = entity.try_get<ScrollContainer>();
     if (scroll == nullptr || scroll->destination() != wait.shown) {
       entity.remove<PendingScroll>();  // scrolled by the user or code first: theirs wins
       continue;
     }
-    // Far enough to scroll there (half a pixel of rounding allowed).
-    if (glm::any(glm::lessThan(scroll->maxOffset() + 0.5F, wait.offset))) {
+    // Far enough to scroll there (half a pixel of rounding allowed), or waited long enough:
+    // as far as the content goes now.
+    const float waited = seconds - wait.since;
+    if (glm::any(glm::lessThan(scroll->maxOffset() + 0.5F, wait.offset)) && waited < kScrollWaitSeconds) {
+      requestFrame(world, kScrollWaitSeconds - waited);  // the frame that gives up waiting
       continue;
     }
     ScrollContainer& s = entity.ensure<ScrollContainer>();

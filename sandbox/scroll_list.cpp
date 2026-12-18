@@ -7,6 +7,7 @@
 
 #include "engine/ecs/after_events.hpp"
 #include "engine/ecs/animation.hpp"
+#include "engine/ecs/bindings.hpp"
 #include "engine/ecs/focus.hpp"
 #include "engine/ecs/interaction.hpp"
 #include "engine/ecs/modal.hpp"
@@ -20,19 +21,22 @@ namespace sandbox {
 // A scrolling list of 30 rows at the bottom left: wheel over it, or Tab through its rows
 // (focus scrolls them into view). Rows highlight on hover like the badges. Drag the window
 // by its title or padding (rows take their presses).
-flecs::entity buildScrollList(flecs::entity root) {
+flecs::entity buildScrollList(flecs::entity root, SettingsStore& store) {
   const flecs::entity frame = makeWindow(root, {.position = {20.0F, 535.0F}, .width = SizeRule::fixed(190),
                                                 .padding = {8, 6, 8, 8}, .gap = 6, .layer = 3,
                                                 .title = "Scroll list (drag rows to reorder)"});
   // Theme switch: every themed color (windows, widgets, focus ring, text fields) follows.
-  child(frame)
-      .set<Dropdown>({.options = {"Dark theme", "Light theme"}, .selected = 0, .size = 13.0F})
-      .observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
-        flecs::world ecs = self.world();
-        Theme theme = changed.index == 0 ? Theme::dark() : Theme::light();
-        theme.set(ThemeColor::Accent, themeOf(ecs)[ThemeColor::Accent]);  // keep the accent
-        ecs.set<Theme>(theme);
-      });
+  // The choice is a persistent State: the next start opens in the same theme.
+  const State<int> mode = persistent(store, "theme/mode", 0);
+  const flecs::entity themes =
+      child(frame).set<Dropdown>({.options = {"Dark theme", "Light theme"}, .selected = 0, .size = 13.0F});
+  bind(themes, &Dropdown::selected, mode);
+  effect(themes, [mode](flecs::entity self) {
+    flecs::world ecs = self.world();
+    Theme theme = mode.get() == 1 ? Theme::light() : Theme::dark();
+    theme.set(ThemeColor::Accent, themeOf(ecs)[ThemeColor::Accent]);  // keep the accent
+    ecs.set<Theme>(theme);
+  });
   // Rows reorder by drag and drop (the engine widget).
   const flecs::entity list =
       child(frame)

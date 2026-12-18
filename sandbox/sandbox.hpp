@@ -96,8 +96,8 @@ extern flecs::entity fullscreenSwitch;
 // One window each: layout_panel.cpp, scroll_list.cpp, accent_picker.cpp, settings.cpp,
 // widgets_window.cpp, gallery.cpp.
 flecs::entity buildLayoutPanel(flecs::entity root);
-flecs::entity buildScrollList(flecs::entity root);
-flecs::entity buildAccentPicker(flecs::entity root);
+flecs::entity buildScrollList(flecs::entity root, SettingsStore& store);
+flecs::entity buildAccentPicker(flecs::entity root, SettingsStore& store);
 flecs::entity buildSettings(flecs::entity root, SettingsStore& store);
 flecs::entity buildWidgets(flecs::entity root);
 flecs::entity buildGallery(flecs::entity root);
