@@ -19,6 +19,7 @@
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -316,6 +317,35 @@ flecs::entity recipePanel(flecs::entity root) {
   // A layout root: UiSystem::update lays it out every frame.
   // guide:end
   return panel;
+}
+
+flecs::entity recipeSpawn(flecs::entity root) {
+  // guide:begin recipe-spawn
+  // A bundle: components that go together, put on the entity in this order.
+  struct Caption : plum::Bundle {
+    plum::TextVisual text{.size = 13};
+    plum::Themed theme{.text = plum::ThemeColor::TextDim};
+  };
+  // spawn(parent, ...) makes a child with all of them; compose(entity, ...) adds to one.
+  // surface() is a bundle too: a BoxVisual in a theme color and radius.
+  const flecs::entity card =
+      plum::spawn(root, plum::Transform2D{.position = {40, 40}},
+                  plum::LayoutContainer{.padding = glm::vec4{12}, .gap = 6, .align = plum::LayoutAlign::Stretch},
+                  plum::LayoutItem{plum::SizeRule::fixed(220), plum::SizeRule::fit()},
+                  plum::surface(plum::ThemeColor::Raised, plum::ThemeRadius::Window));
+  plum::spawn(card, plum::TextVisual{.text = "Storage", .size = 16}, plum::Themed{.text = plum::ThemeColor::Text});
+  plum::spawn(card, Caption{.text = {.text = "38 GB of 64 GB used", .size = 13}});
+  const flecs::entity track =
+      plum::spawn(card, plum::LayoutContainer{}, plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fixed(6)},
+                  plum::surface(plum::ThemeColor::Field, plum::ThemeRadius::Round));
+  plum::spawn(track, plum::LayoutItem{plum::SizeRule::percent(60), plum::SizeRule::fixed(6)},
+              plum::surface(plum::ThemeColor::Accent, plum::ThemeRadius::Round));
+  // Placed by hand inside the laid-out card (Floating + Transform2D); an empty component
+  // such as plum::Floating{} is added as a tag.
+  plum::spawn(card, plum::floatingAt({200, 18}), plum::BoxVisual{.size = {8, 8}},
+              plum::Themed{.box = plum::ThemeColor::Accent, .radius = plum::ThemeRadius::Round});
+  // guide:end
+  return card;
 }
 
 flecs::entity recipeDragging(flecs::entity root) {
@@ -785,6 +815,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-button", .title = "A hand-built button and a makeButton one", .build = recipeButton},
       {.name = "recipe-theming", .title = "A themed panel with a brand accent color", .build = recipeTheming},
       {.name = "recipe-panel", .title = "A laid-out panel with a label and a value", .build = recipePanel},
+      {.name = "recipe-spawn", .title = "A storage card composed with spawn and bundles", .build = recipeSpawn},
       {.name = "recipe-dragging", .title = "A panel dragged by its header and a hand-made slider", .build = recipeDragging},
       {.name = "recipe-drag-drop", .title = "Rows reordered by drag and drop", .build = recipeDragAndDrop},
       {.name = "recipe-widgets", .title = "A slider, a dropdown, a reorderable list and a resize grip", .build = recipeWidgets},

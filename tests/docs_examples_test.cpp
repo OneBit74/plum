@@ -176,6 +176,29 @@ TEST_F(RecipeTest, ALaidOutPanelPushesTheValueRight) {
   EXPECT_NEAR(right, 300.0F - 24.0F, 1.0F);
 }
 
+TEST_F(RecipeTest, SpawnComposesACardFromComponentsAndBundles) {
+  const flecs::entity card = build("recipe-spawn");
+  EXPECT_EQ(card.get<plum::LayoutRect>().size.x, 220.0F);
+  EXPECT_EQ(card.get<plum::Themed>().box, plum::ThemeColor::Raised);
+  EXPECT_TRUE(card.has<plum::BoxVisual>());
+  // The Caption bundle put both its members: the text and its dim theme role.
+  const flecs::entity caption =
+      first([](flecs::entity e) { return e.has<plum::TextVisual>() && text(e) == "38 GB of 64 GB used"; });
+  ASSERT_TRUE(caption.is_valid());
+  EXPECT_EQ(caption.get<plum::TextVisual>().size, 13.0F);
+  EXPECT_EQ(caption.get<plum::Themed>().text, plum::ThemeColor::TextDim);
+  // The fill is 60 % of its track, which grows to the card's width inside the padding.
+  const flecs::entity fill = first([](flecs::entity e) {
+    return e.has<plum::Themed>() && e.get<plum::Themed>().box == plum::ThemeColor::Accent && !e.has<plum::Floating>();
+  });
+  ASSERT_TRUE(fill.is_valid());
+  EXPECT_NEAR(fill.get<plum::LayoutRect>().size.x, 0.6F * (220.0F - 24.0F), 1.0F);
+  // The dot stays where it was placed: layout leaves Floating entities alone.
+  const flecs::entity dot = first([](flecs::entity e) { return e.has<plum::Floating>(); });
+  ASSERT_TRUE(dot.is_valid());
+  EXPECT_EQ(dot.get<plum::Transform2D>().position, glm::vec2(200, 18));
+}
+
 TEST_F(RecipeTest, DraggingMovesThePanelAndTheKnob) {
   const flecs::entity panel = build("recipe-dragging");
   const flecs::entity header = first([](flecs::entity e) { return e.has<plum::Draggable>() && e.has<plum::TextVisual>(); });

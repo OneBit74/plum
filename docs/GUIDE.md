@@ -548,6 +548,20 @@ every visual (`BoxVisual`, `TextVisual`, `ImageVisual`, `BorderVisual`, `Gradien
 out without a `LayoutItem` of their own (see [Layout](#layout)); and inside a
 `StackingContext` the context's layer applies, so children need no `DrawOrder` layer.
 
+Several components at once: `spawn(parent, components...)` (`plum/ecs/spawn.hpp`) makes
+a child of `parent` and puts each argument on it, left to right, as `set<C>()` would (empty
+types, tags, are added); `compose(entity, components...)` does the same for an existing
+entity and returns it. A **bundle** is a struct derived from `plum::Bundle` whose data
+members (components or bundles, declared in the struct itself) are put one by one;
+`surface(color, radius)` (a `BoxVisual` with `Themed` box color and radius) and
+`floatingAt(position)` (`Floating` with a `Transform2D`) are bundles that come with the
+engine. See the recipe [Composing entities](#composing-entities-spawn-and-bundles).
+
+```cpp
+spawn(panel, LayoutItem{SizeRule::grow(), SizeRule::fixed(64)},
+      surface(ThemeColor::Raised, ThemeRadius::Window), ClipsChildren{});
+```
+
 How to read the field tables:
 
 - `vec2`, `vec4`, `bvec2`, `mat3` are the `glm::` types.
@@ -2551,6 +2565,42 @@ world.entity().child_of(row)
 ```
 
 <img src="images/recipe-panel.png" width="364" alt="A laid-out panel with a label and a value">
+<!-- /guide-example -->
+
+### Composing entities: spawn and bundles
+
+`spawn` and `compose` take component values instead of one `set<C>()` call each, and
+bundles name combinations used more than once (see the
+[Component reference](#component-reference) introduction).
+
+<!-- guide-example: recipe-spawn -->
+```cpp
+// A bundle: components that go together, put on the entity in this order.
+struct Caption : plum::Bundle {
+  plum::TextVisual text{.size = 13};
+  plum::Themed theme{.text = plum::ThemeColor::TextDim};
+};
+// spawn(parent, ...) makes a child with all of them; compose(entity, ...) adds to one.
+// surface() is a bundle too: a BoxVisual in a theme color and radius.
+const flecs::entity card =
+    plum::spawn(root, plum::Transform2D{.position = {40, 40}},
+                plum::LayoutContainer{.padding = glm::vec4{12}, .gap = 6, .align = plum::LayoutAlign::Stretch},
+                plum::LayoutItem{plum::SizeRule::fixed(220), plum::SizeRule::fit()},
+                plum::surface(plum::ThemeColor::Raised, plum::ThemeRadius::Window));
+plum::spawn(card, plum::TextVisual{.text = "Storage", .size = 16}, plum::Themed{.text = plum::ThemeColor::Text});
+plum::spawn(card, Caption{.text = {.text = "38 GB of 64 GB used", .size = 13}});
+const flecs::entity track =
+    plum::spawn(card, plum::LayoutContainer{}, plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fixed(6)},
+                plum::surface(plum::ThemeColor::Field, plum::ThemeRadius::Round));
+plum::spawn(track, plum::LayoutItem{plum::SizeRule::percent(60), plum::SizeRule::fixed(6)},
+            plum::surface(plum::ThemeColor::Accent, plum::ThemeRadius::Round));
+// Placed by hand inside the laid-out card (Floating + Transform2D); an empty component
+// such as plum::Floating{} is added as a tag.
+plum::spawn(card, plum::floatingAt({200, 18}), plum::BoxVisual{.size = {8, 8}},
+            plum::Themed{.box = plum::ThemeColor::Accent, .radius = plum::ThemeRadius::Round});
+```
+
+<img src="images/recipe-spawn.png" width="284" alt="A storage card composed with spawn and bundles">
 <!-- /guide-example -->
 
 ### Dragging: a movable panel and a slider

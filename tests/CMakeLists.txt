@@ -22,6 +22,7 @@ add_executable(plum_tests
   interaction_test.cpp
   layout_test.cpp
   scene_test.cpp
+  spawn_test.cpp
   scroll_test.cpp
   settings_test.cpp
   slot_map_test.cpp
