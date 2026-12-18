@@ -15,6 +15,7 @@ Cross-platform 2D engine. Code lives in the `plum::` namespace, headers under `<
     ./build/debug/sandbox/sandbox
     ./build/debug/examples/calculator/calculator   # a small complete app in one file
     ./build/debug/examples/clock/clock             # another: an analog clock
+    ./build/debug/examples/plum/plum_fruit         # a plum drawn from boxes and paths
 
 Or without a dev shell: `nix run` (builds and runs the tests, then the sandbox).
 
@@ -26,7 +27,7 @@ Or without a dev shell: `nix run` (builds and runs the tests, then the sandbox).
     plum/ecs         flecs components
     plum/app         Application main loop (depends on interfaces only)
     sandbox          composition root: wires implementations with Fruit
-    examples         small complete programs (calculator, clock)
+    examples         small complete programs (calculator, clock, plum)
     tests            gtest/gmock; mocks replace the window and renderer
 
 ## Dependencies from outside nixpkgs

@@ -51,6 +51,7 @@ ctest --preset debug                         # unit tests (+ GPU tests, label "g
 ./build/debug/sandbox/sandbox                # the demo application: every feature
 ./build/debug/examples/calculator/calculator # a small complete app (see below)
 ./build/debug/examples/clock/clock           # another one: an analog clock
+./build/debug/examples/plum/plum_fruit       # a plum drawn from boxes and paths
 ./build/release/bench/ui_bench [rows] [frames] [static] [ui]  # frame-phase timings of a realistic screen (GPU)
 nix build                                    # package build, runs the non-GPU tests
 ```
@@ -299,6 +300,12 @@ uses (a window, the renderer and fonts) and is a good starting point for a new a
 numerals as `TextVisual`s, hands as boxes turned by `Transform2D::rotation`, the numerals
 the hands point at in the accent color and the time as HH:MM:SS under the center. It
 draws on demand, one frame per second (`requestFrameIn` until the next whole second).
+`examples/plum/main.cpp` draws a plum from boxes and paths, no images: the fruit is a
+closed cubic outline (`PathVisual` fill) shaded by translucent copies shrunk towards the
+light, the shadow and shine are blurred boxes (`ShadowVisual` on a transparent circle,
+squashed by `Transform2D::scale`), the crease, stem and leaf veins are strokes tapered by
+width stops. Its parts carry rising `DrawOrder` z values: at equal z the renderer groups
+by material, which would draw every box under every path fill.
 `examples/` holds such small programs; the sandbox shows every feature at once.
 
 ```cpp
