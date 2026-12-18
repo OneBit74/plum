@@ -4,6 +4,7 @@
 #include "sandbox.hpp"
 
 #include <cmath>
+#include <cstdio>
 #include <string>
 #include <vector>
 
@@ -140,6 +141,16 @@ void openInspector(flecs::world world, const Settings& settings) {
     // Its own button deletes its window: after the click has been delivered.
     afterEvents(inspector.world(), [inspector] { inspector.destruct(); });
   };
+  // The displays the window system reports (IWindowSystem::monitors): saved windows are
+  // kept inside their work areas when they open again.
+  for (const Monitor& monitor : windowSystem != nullptr ? windowSystem->monitors() : std::vector<Monitor>{}) {
+    char line[160];
+    std::snprintf(line, sizeof line, "%s%s: %.0f×%.0f at %.0f, %.0f, scale %.1f", monitor.primary ? "★ " : "",
+                  monitor.name.c_str(), static_cast<double>(monitor.size.x), static_cast<double>(monitor.size.y),
+                  static_cast<double>(monitor.position.x), static_cast<double>(monitor.position.y),
+                  static_cast<double>(monitor.contentScale));
+    makeLabel(inspector, line, 12.0F, ThemeColor::TextDim);
+  }
   const flecs::entity buttons = child(inspector).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 6});
   // Asks in an application-modal OS window: neither this window nor the main one takes
   // input until it is answered.

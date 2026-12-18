@@ -131,6 +131,15 @@ int main() {
     ui.setAccessibility(access);
     // Native windows (the Settings window's Inspector) get OS windows of their own.
     IWindowSystem* windows = injector.get<IWindowSystem*>();
+    windowSystem = windows;
+    for (const Monitor& monitor : windows->monitors()) {
+      report("monitor %s%s %.0fx%.0f at %.0f,%.0f, work %.0fx%.0f at %.0f,%.0f, scale %.1f", monitor.primary ? "(primary) " : "",
+             monitor.name.c_str(), static_cast<double>(monitor.size.x), static_cast<double>(monitor.size.y),
+             static_cast<double>(monitor.position.x), static_cast<double>(monitor.position.y),
+             static_cast<double>(monitor.workSize.x), static_cast<double>(monitor.workSize.y),
+             static_cast<double>(monitor.workPosition.x), static_cast<double>(monitor.workPosition.y),
+             static_cast<double>(monitor.contentScale));
+    }
     ui.setWindowSystem(windows, injector.get<IWindow*>());
     // Persistent States (and view state, see Persist) are saved as they change.
     SettingsStore* settings = injector.get<SettingsStore*>();

@@ -51,6 +51,7 @@ flecs::entity spinning(flecs::entity e, float speed) {
 
 flecs::entity statsLine;
 flecs::entity cpuLine;
+IWindowSystem* windowSystem = nullptr;
 
 // The demo content outside the windows (images, overlapping boxes, text samples, the dot
 // grid), as entities under one group. The group is created before the windows and its

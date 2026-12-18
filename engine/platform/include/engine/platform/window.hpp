@@ -31,7 +31,65 @@ struct WindowConfig {
   /// The window this one belongs to: it stays above it and moves to the background and
   /// minimizes with it (tool panels, dialogs). macOS so far; elsewhere it is ignored.
   const IWindow* owner{nullptr};
+  /// With a `position`: the window, frame included, is kept inside the work area of the
+  /// monitor showing most of it (else the primary monitor), and made smaller if it does not
+  /// fit, so a window restored on a changed setup (a monitor unplugged) can be reached.
+  bool keepOnScreen{true};
 };
+
+/// A display, in screen coordinates (see IWindow::screenPosition()).
+struct Monitor {
+  std::string name;
+  glm::vec2 position{0.0F};  // top-left
+  glm::vec2 size{0.0F};
+  /// The part windows should use: without the menu bar, Dock or task bar.
+  glm::vec2 workPosition{0.0F};
+  glm::vec2 workSize{0.0F};
+  float contentScale{1.0F};  // physical pixels per logical pixel
+  bool primary{false};       // the main display (menu bar, task bar)
+};
+
+/// A rectangle in screen coordinates.
+struct ScreenRect {
+  glm::vec2 position{0.0F};
+  glm::vec2 size{0.0F};
+
+  friend bool operator==(const ScreenRect&, const ScreenRect&) = default;
+};
+
+/// `rect` moved (and made smaller if it does not fit) into the work area of the monitor
+/// whose work area it overlaps most; when it overlaps none, the primary monitor's (else
+/// the first's). Unchanged without monitors. A window lying across two monitors is moved
+/// onto the one showing most of it.
+[[nodiscard]] inline ScreenRect keepOnScreen(ScreenRect rect, std::span<const Monitor> monitors) {
+  if (monitors.empty()) {
+    return rect;
+  }
+  const Monitor* best = nullptr;
+  float bestArea = 0.0F;
+  for (const Monitor& monitor : monitors) {
+    const glm::vec2 low = glm::max(rect.position, monitor.workPosition);
+    const glm::vec2 high = glm::min(rect.position + rect.size, monitor.workPosition + monitor.workSize);
+    const glm::vec2 overlap = glm::max(high - low, glm::vec2{0.0F});
+    if (overlap.x * overlap.y > bestArea) {
+      bestArea = overlap.x * overlap.y;
+      best = &monitor;
+    }
+  }
+  if (best == nullptr) {
+    best = &monitors.front();
+    for (const Monitor& monitor : monitors) {
+      if (monitor.primary) {
+        best = &monitor;
+        break;
+      }
+    }
+  }
+  ScreenRect kept;
+  kept.size = glm::min(rect.size, best->workSize);
+  kept.position = glm::clamp(rect.position, best->workPosition, best->workPosition + best->workSize - kept.size);
+  return kept;
+}
 
 struct FramebufferSize {
   int width{};
@@ -192,6 +250,9 @@ class IWindowSystem {
   [[nodiscard]] virtual bool anyFocused() const = 0;
   /// The cursor in screen coordinates (where it is, over a window or not).
   [[nodiscard]] virtual glm::vec2 cursorScreenPosition() const = 0;
+  /// The displays (empty where the platform does not tell: a browser). The primary one is
+  /// marked; work areas leave out the menu bar, Dock and task bar.
+  [[nodiscard]] virtual std::vector<Monitor> monitors() const { return {}; }
   /// Called about 60 times a second while the OS keeps the thread in an event loop of its
   /// own, so pollEvents() and waitEvents() do not return (macOS: a press held on a title-bar
   /// button, resizing a window by its edge), after handing every window the input collected

@@ -150,9 +150,9 @@ run); `SettingsStore::clear()` or `remove(prefix...)` forgets them.
 
 ## Open questions (for the owner)
 
-1. Keeping native windows on screen when a monitor is gone (the roadmap's "keeping native
-   windows on screen", needs a monitor query in `IWindowSystem`): until then a restored
-   window can open off screen on a changed setup.
+1. Keeping native windows on screen when a monitor is gone: answered (owner, 2026-12-18):
+   `IWindowSystem::monitors()`, and windows made at a position are kept inside a work
+   area.
 2. Maximized/fullscreen state of windows (`IWindow` cannot report or set it yet).
 3. Tabs moved between two application-made bars of one group: saved per bar, a label that
    moved to the other bar is not moved back on restore (only torn-off windows are).

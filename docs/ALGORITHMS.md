@@ -387,6 +387,12 @@ in the same commit (see `CLAUDE.md`).
   FocusManager applies once. Both singletons exist from registration on, so writing them
   is never a structural change.
 
+- **Keeping windows on screen** (`keepOnScreen`, `platform/window.hpp`): the monitor is the
+  one whose work area overlaps the window's outer rectangle (frame included, from
+  `glfwGetWindowFrameSize`) most, else the primary; the size is clamped to its work area,
+  then the position so that the rectangle lies inside it. Done once when a window is made
+  at a given position (`GlfwWindow::place`).
+
 ## Accessibility tree
 
 `engine/ecs/src/accessibility.cpp`, `engine/accessibility/src/accessibility.cpp`

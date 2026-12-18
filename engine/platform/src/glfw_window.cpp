@@ -105,6 +105,7 @@ class GlfwWindowSystem final : public IWindowSystem {
   [[nodiscard]] bool anyVisible() const override;
   [[nodiscard]] bool anyFocused() const override;
   [[nodiscard]] glm::vec2 cursorScreenPosition() const override;
+  [[nodiscard]] std::vector<Monitor> monitors() const override;
   void setModalLoopFrame(std::function<void()> frame) override {
     detail::glfwRemoveTrackingTimer(trackingTimer_);
     trackingTimer_ = nullptr;
@@ -147,7 +148,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
       throw std::runtime_error("glfwCreateWindow failed");
     }
     if (config.position) {
-      glfwSetWindowPos(window_, static_cast<int>(config.position->x), static_cast<int>(config.position->y));
+      place(*config.position, config.keepOnScreen ? system.monitors() : std::vector<Monitor>{});
     }
     if (config.owner != nullptr) {
       detail::glfwSetOwner(window_, config.owner->nativeHandle());
@@ -411,6 +412,31 @@ class GlfwWindow final : public IWindow, public IClipboard {
 #endif
 
  private:
+  // Puts the content's top-left at `position`, moved and shrunk so the window with its
+  // frame stays inside a monitor's work area (none given: as it is).
+  void place(glm::vec2 position, const std::vector<Monitor>& monitors) {
+    int width = 0;
+    int height = 0;
+    glfwGetWindowSize(window_, &width, &height);
+    int left = 0;
+    int top = 0;
+    int right = 0;
+    int bottom = 0;
+    if (!monitors.empty()) {
+      glfwGetWindowFrameSize(window_, &left, &top, &right, &bottom);
+    }
+    const glm::vec2 before{static_cast<float>(left), static_cast<float>(top)};
+    const glm::vec2 frame = before + glm::vec2{static_cast<float>(right), static_cast<float>(bottom)};
+    const glm::vec2 content{static_cast<float>(width), static_cast<float>(height)};
+    const ScreenRect kept = keepOnScreen({.position = position - before, .size = content + frame}, monitors);
+    const glm::vec2 size = kept.size - frame;
+    if (size != content && size.x >= 1.0F && size.y >= 1.0F) {
+      glfwSetWindowSize(window_, static_cast<int>(size.x), static_cast<int>(size.y));
+    }
+    const glm::vec2 at = kept.position + before;
+    glfwSetWindowPos(window_, static_cast<int>(std::lround(at.x)), static_cast<int>(std::lround(at.y)));
+  }
+
   // Window coordinates per framebuffer pixel differ by platform (macOS and browsers:
   // logical; X11/Windows: physical), so go through physical pixels: (framebuffer / window
   // size) / content scale.
@@ -501,6 +527,43 @@ bool GlfwWindowSystem::anyVisible() const {
 bool GlfwWindowSystem::anyFocused() const {
   return std::ranges::any_of(windows_, [](const GlfwWindow* w) { return w->isFocused(); });
 }
+std::vector<Monitor> GlfwWindowSystem::monitors() const {
+  std::vector<Monitor> found;
+#if !defined(__EMSCRIPTEN__)
+  int count = 0;
+  GLFWmonitor** monitors = glfwGetMonitors(&count);
+  const GLFWmonitor* primary = glfwGetPrimaryMonitor();
+  for (int i = 0; i < count; ++i) {
+    GLFWmonitor* m = monitors[i];
+    Monitor monitor;
+    const char* name = glfwGetMonitorName(m);
+    monitor.name = name != nullptr ? name : "";
+    int x = 0;
+    int y = 0;
+    glfwGetMonitorPos(m, &x, &y);
+    monitor.position = {static_cast<float>(x), static_cast<float>(y)};
+    if (const GLFWvidmode* mode = glfwGetVideoMode(m); mode != nullptr) {
+      // In screen coordinates like the rest (macOS reports modes in points).
+      monitor.size = {static_cast<float>(mode->width), static_cast<float>(mode->height)};
+    }
+    float scaleX = 1.0F;
+    float scaleY = 1.0F;
+    glfwGetMonitorContentScale(m, &scaleX, &scaleY);
+    monitor.contentScale = scaleX;
+    int workX = 0;
+    int workY = 0;
+    int workWidth = 0;
+    int workHeight = 0;
+    glfwGetMonitorWorkarea(m, &workX, &workY, &workWidth, &workHeight);
+    monitor.workPosition = {static_cast<float>(workX), static_cast<float>(workY)};
+    monitor.workSize = {static_cast<float>(workWidth), static_cast<float>(workHeight)};
+    monitor.primary = m == primary;
+    found.push_back(std::move(monitor));
+  }
+#endif
+  return found;
+}
+
 glm::vec2 GlfwWindowSystem::cursorScreenPosition() const {
   return windows_.empty() ? glm::vec2{0.0F} : windows_.front()->cursorInScreen();
 }

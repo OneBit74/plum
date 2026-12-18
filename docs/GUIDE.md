@@ -328,7 +328,13 @@ makes more OS windows: `createWindow(WindowConfig)` returns an `IWindow` (null i
 where `supportsWindows()` is false), which you destroy before the injector goes.
 `WindowConfig` places it (`position` in screen coordinates, `resizable`, `decorated`,
 `floating`) and can make it belong to another window (`owner`: it stays above that window
-and minimizes with it; macOS so far). An `IWindow` can be moved and resized
+and minimizes with it; macOS so far). A window opened at a `position` is kept on screen
+(`keepOnScreen`, default on): with its frame inside the work area (no menu bar, Dock or
+task bar) of the monitor showing most of it, else of the primary monitor, and smaller if it
+does not fit; so a window restored after a monitor was unplugged, or torn off near an
+edge, can be reached. `IWindowSystem::monitors()` lists the displays (`Monitor{name,
+position, size, workPosition, workSize, contentScale, primary}`, screen coordinates; empty
+in a browser), and `keepOnScreen(ScreenRect, monitors)` is the placement rule on its own. An `IWindow` can be moved and resized
 (`screenPosition`/`setScreenPosition`, `setSize` and `setMinimumSize` in logical pixels), retitled, shown or
 hidden (`setVisible`), focused, and reports its close button through `takeCloseRequest()`
 (it closes only when you destroy it). `toWindow(screen)`/`toScreen(local)` convert between
