@@ -3,6 +3,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -165,6 +166,12 @@ struct SnapAnchor {
 /// Tag maintained by PointerInteraction on the SnapPoint a drag currently snaps to (state
 /// colors show it like DropHovered).
 struct SnapHovered {};
+/// Tag maintained by PointerInteraction while a drag lasts on what the drag carries along
+/// without being part of the dragged subtree: items snapped to a point inside it (and items
+/// snapped to those, and so on), and PathThrough entities running through any of them or
+/// through the dragged subtree. They draw lifted like the dragged subtree (in front of its
+/// siblings), so the dragged item never slides over its own wires and plugs.
+struct CarriedByDrag {};
 /// Relationship (SnappedTo, point) on an item released on a SnapPoint (exclusive: one point
 /// per item). While it lasts, updateSnapAttachments() keeps the item's anchor on the point
 /// as the point moves (scrolling, layout, a dragged parent). Remove it to let the item go;
@@ -301,6 +308,9 @@ class PointerInteraction {
   glm::vec2 dragGrabLocal_{0.0F};
   flecs::entity dropHover_;
   flecs::entity snapHover_;  // the SnapPoint the drag snaps to
+  std::vector<flecs::entity> carried_;  // CarriedByDrag entities of this drag
+  void liftCarried();
+  void dropCarried();
   flecs::entity root_;
   flecs::entity tracking_;  // a held TracksPointer entity
   void emitHeld(glm::vec2 at, bool released);

@@ -1,5 +1,6 @@
 #include "engine/ecs/interaction.hpp"
 
+#include <algorithm>
 #include <cmath>
 #include <cstdint>
 #include <optional>
@@ -177,6 +178,7 @@ void registerInteractionComponents(flecs::world& world) {
   }
   world.component<SnapHovered>();
   world.component<SnappedTo>().add(flecs::Exclusive);
+  world.component<CarriedByDrag>();
   world.component<SnapEnter>();
   world.component<SnapLeave>();
   world.component<Snapped>();
@@ -440,6 +442,7 @@ void PointerInteraction::updateDrag(glm::vec2 pointer) {
       endDrag();  // an observer deleted it
       return;
     }
+    liftCarried();
     dragHandle_.emit<DragStart>({dragTarget_, dragStartPosition_, dragPressPointer_});
     if (!alive(dragTarget_) || !dragTarget_.has<Transform2D>()) {
       endDrag();  // an observer deleted it
@@ -506,6 +509,55 @@ void PointerInteraction::setDropHover(flecs::entity target) {
   }
 }
 
+// What the drag carries: items snapped into the dragged subtree, repeated for items
+// snapped onto those, then paths running through any of it. Computed once at the start:
+// nothing attaches to the dragged subtree while it is being dragged.
+void PointerInteraction::liftCarried() {
+  dropCarried();
+  flecs::world world = dragTarget_.world();
+  const auto within = [](flecs::entity entity, const std::vector<flecs::entity>& roots) {
+    for (flecs::entity e = entity; e.id() != 0; e = e.parent()) {
+      if (std::ranges::find(roots, e) != roots.end()) {
+        return true;
+      }
+    }
+    return false;
+  };
+  std::vector<std::pair<flecs::entity, flecs::entity>> snapped;
+  world.query_builder().with<SnappedTo>(flecs::Wildcard).build().each([&](flecs::entity item) {
+    snapped.emplace_back(item, item.target<SnappedTo>());
+  });
+  std::vector<flecs::entity> roots{dragTarget_};
+  for (bool grew = !snapped.empty(); grew;) {
+    grew = false;
+    for (const auto& [item, point] : snapped) {
+      if (!within(item, roots) && within(point, roots)) {
+        roots.push_back(item);
+        carried_.push_back(item);
+        grew = true;
+      }
+    }
+  }
+  world.each([&](flecs::entity entity, const PathThrough& through) {
+    if (!within(entity, roots) &&
+        std::ranges::any_of(through.points, [&](flecs::entity point) { return point.is_alive() && within(point, roots); })) {
+      carried_.push_back(entity);
+    }
+  });
+  for (const flecs::entity entity : carried_) {
+    entity.add<CarriedByDrag>();
+  }
+}
+
+void PointerInteraction::dropCarried() {
+  for (const flecs::entity entity : carried_) {
+    if (alive(entity)) {
+      entity.remove<CarriedByDrag>();
+    }
+  }
+  carried_.clear();
+}
+
 void PointerInteraction::setSnapHover(flecs::entity point) {
   if (point == snapHover_) {
     return;
@@ -536,6 +588,7 @@ void PointerInteraction::endDrag(flecs::entity dropTarget, flecs::entity snapPoi
     }
   }
   dropHover_ = flecs::entity{};
+  dropCarried();
   if (alive(dragTarget_)) {
     dragTarget_.remove<BeingDragged>();
   }

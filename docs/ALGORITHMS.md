@@ -451,6 +451,12 @@ in the same commit (see `CLAUDE.md`).
   by the same equation, recomputing the item's subtree transforms; up to 4 rounds while
   something moved, so chains (an item on a socket of an item that is itself snapped)
   settle in one frame.
+- **What a drag carries.** At drag start, `PointerInteraction` takes the dragged subtree
+  as the first root, then adds every item whose `(SnappedTo, point)` lies under a root
+  (repeated until no root is added, for chains), then every `PathThrough` entity with a
+  point under a root; they get `CarriedByDrag` until the drag ends. The scene traversal
+  gives a `CarriedByDrag` subtree the same z boost as a `BeingDragged` one. Computed once:
+  nothing can snap to the dragged subtree while it is being dragged.
 - **Paths through entities** (`path_through.cpp`, `PathThrough`). Pull, not push: no event
   reports every way a position changes (code writes, animations, a moved ancestor writes
   nothing to the point itself), so `UiSystem::update`, after the frame's last transforms and snap attachments, takes each point's

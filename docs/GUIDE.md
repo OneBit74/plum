@@ -1071,6 +1071,7 @@ tags and emits the pointer events (see [Events](#events)).
 | `Dragging` | written by `PointerInteraction` | On a `Draggable` while its drag is active; `pointer.dragging()` returns it. |
 | `BeingDragged` | written by `PointerInteraction` | On the drag's target (what moves) while dragging; layout leaves its position alone. |
 | `DropHovered` | written by `PointerInteraction` | On the `DropTarget` under a droppable drag. |
+| `CarriedByDrag` | written by `PointerInteraction` | While a drag lasts, on what it carries without it being part of the dragged subtree: items snapped to a point inside it (and items snapped onto those), and `PathThrough` entities running through any of them. They draw lifted like the dragged subtree, so a dragged node never covers its own wire ends and wires. |
 | `SnapHovered` | written by `PointerInteraction` | On the `SnapPoint` a drag currently snaps to. State colors show it like `DropHovered` (the `dropTarget` color). |
 | `(SnappedTo, point)` | relationship, added by `PointerInteraction` | On an item released on a `SnapPoint` (exclusive: one point per item); the item follows the point. Remove it to let the item go. |
 
@@ -2393,7 +2394,8 @@ for (const char* item : {"Apples", "Bread", "Cheese", "Dates"}) {
 <img src="images/recipe-drag-drop.png" width="244" alt="Rows reordered by drag and drop">
 <!-- /guide-example -->
 
-A dragged entity and its children draw above their siblings by themselves. Highlight the
+A dragged entity and its children draw above their siblings by themselves, and so does
+what it carries: items snapped to it and paths running through them (`CarriedByDrag`). Highlight the
 row under a drag with `InteractiveColors` (its `dropTarget` color) or
 `has<engine::DropHovered>()`. Inside a scroll container, dragging near its edge scrolls it.
 

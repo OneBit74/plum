@@ -1,6 +1,8 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <numbers>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -374,6 +376,77 @@ TEST(SnapUiTest, ALaidOutDescendantCanBeTheAnchor) {
   EXPECT_EQ(plug.get<Transform2D>().position, glm::vec2(30, 4));
   EXPECT_EQ(item.get<Transform2D>().position, glm::vec2(260, 286));
   EXPECT_EQ(glm::vec2(plug.get<engine::WorldTransform2D>().matrix * glm::vec3{10, 10, 1}), glm::vec2(300, 300));
+}
+
+// While a node is dragged it draws above its siblings; what it carries (an end snapped to
+// its socket, an item snapped onto that end, the wire through the end) rises with it, so
+// the node never covers them. Unrelated items stay where they are.
+TEST(SnapUiTest, WhatADragCarriesDrawsLiftedWithIt) {
+  flecs::world world;
+  engine::UiSystem ui{world};
+  ::testing::NiceMock<engine::testing_support::MockRenderer> renderer;
+  ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 600}));
+  std::vector<engine::Box> boxes;
+  std::vector<float> pathZ;
+  ON_CALL(renderer, drawBox(::testing::_)).WillByDefault([&](const engine::Box& box) { boxes.push_back(box); });
+  ON_CALL(renderer, drawPath(::testing::_)).WillByDefault([&](const engine::PathDraw& path) { pathZ.push_back(path.z); });
+  const auto zOfBox = [&](float width) {
+    for (const engine::Box& box : boxes) {
+      if (box.size.x == width) {
+        return box.z;
+      }
+    }
+    return -1.0F;
+  };
+  const flecs::entity root = world.entity().set<Transform2D>({});
+  const flecs::entity node = world.entity()
+                                 .child_of(root)
+                                 .set<Transform2D>({.position = {100, 100}})
+                                 .set<BoxVisual>({.size = {40, 40}})
+                                 .set<Draggable>({});
+  const flecs::entity socket = world.entity().child_of(node).set<Transform2D>({.position = {20, 0}});
+  const flecs::entity end = world.entity()
+                                .child_of(root)
+                                .set<Transform2D>({})
+                                .set<BoxVisual>({.size = {8, 8}})
+                                .set<engine::DrawOrder>({.z = 2});
+  const flecs::entity cap = world.entity().child_of(end).set<Transform2D>({.position = {0, 3}});
+  const flecs::entity onCap = world.entity().child_of(root).set<Transform2D>({}).set<BoxVisual>({.size = {6, 6}});
+  const flecs::entity other = world.entity().child_of(root).set<Transform2D>({.position = {10, 10}}).set<BoxVisual>({.size = {7, 7}});
+  end.add<engine::SnappedTo>(socket);
+  onCap.add<engine::SnappedTo>(cap);
+  const auto line = [](std::span<const glm::vec2> p) {
+    engine::Path path;
+    path.moveTo(p.front()).lineTo(p.back() + glm::vec2{1, 0});
+    return engine::PathVisual{.path = path, .stroke = engine::Stroke{.width = 2}};
+  };
+  const flecs::entity wire = world.entity().child_of(root).set<engine::PathThrough>({.points = {other, end}, .build = line});
+  const flecs::entity unrelated = world.entity().child_of(root).set<engine::PathThrough>({.points = {other}, .build = line});
+  ui.update(root, {.pointer = {.inside = true}}, renderer);
+  ui.update(root, {.pointer = {.position = {95, 100}, .primaryDown = true, .inside = true}}, renderer);
+  ui.update(root, {.pointer = {.position = {145, 130}, .primaryDown = true, .inside = true}}, renderer);
+  ASSERT_TRUE(node.has<engine::BeingDragged>());
+  for (const flecs::entity carried : {end, onCap, wire}) {
+    EXPECT_TRUE(carried.has<engine::CarriedByDrag>());
+  }
+  EXPECT_FALSE(other.has<engine::CarriedByDrag>());
+  EXPECT_FALSE(unrelated.has<engine::CarriedByDrag>());
+  EXPECT_FALSE(cap.has<engine::CarriedByDrag>());  // lifted as part of its carried parent
+  ui.draw(root, renderer);
+  EXPECT_GT(zOfBox(8), zOfBox(40));  // the end over the dragged node
+  EXPECT_GT(zOfBox(6), zOfBox(7));   // carried further down the chain
+  ASSERT_EQ(pathZ.size(), 2U);
+  // The wire is lifted level with the node (both z 0), so scene order puts it on top.
+  EXPECT_GE(std::max(pathZ[0], pathZ[1]), zOfBox(40));
+  EXPECT_LT(std::min(pathZ[0], pathZ[1]), zOfBox(40));  // the unrelated path stays below
+
+  ui.update(root, {.pointer = {.position = {145, 130}, .inside = true}}, renderer);
+  for (const flecs::entity carried : {end, onCap, wire}) {
+    EXPECT_FALSE(carried.has<engine::CarriedByDrag>());
+  }
+  boxes.clear();
+  ui.draw(root, renderer);
+  EXPECT_EQ(zOfBox(8), 2.0F);
 }
 
 }  // namespace

@@ -157,7 +157,7 @@ StackScope enterScope(flecs::entity entity, StackScope scope) {
     const std::uint8_t layer = !scope.active || rank.root ? ownLayer(entity) : scope.layer;
     scope = {.active = true, .layer = layer, .stack = rank.rank, .zBoost = scope.zBoost};
   }
-  if (entity.has<BeingDragged>() && scope.zBoost == 0.0F) {
+  if ((entity.has<BeingDragged>() || entity.has<CarriedByDrag>()) && scope.zBoost == 0.0F) {
     scope.zBoost = kDraggedZBoost;
   }
   return scope;
