@@ -60,6 +60,27 @@ const send = (method, params = {}) =>
     ws.send(JSON.stringify({ id, method, params }));
   });
 
+// Waits until an element matching `selector` is in the page (the hidden accessibility copy
+// of the UI). A popup's element appears in the frame that builds it, and focus requests
+// are applied before the next frame's keys, so keys sent after this reach the popup; keys
+// sent in the frame that opens it still went to the old focus (slow SwiftShader frames).
+async function expectElement(selector, what, timeoutMs = 10000) {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const { result } = await send('Runtime.evaluate', {
+      expression: `document.querySelector(${JSON.stringify(selector)}) !== null`,
+      returnByValue: true,
+    });
+    if (result?.result?.value === true) {
+      return;
+    }
+    if (errors.length > 0 || Date.now() > deadline) {
+      throw new Error(`${what}: no element matching ${selector}`);
+    }
+    await sleep(50);
+  }
+}
+
 // Waits until a console line matches; returns the match.
 async function expectLine(pattern, what, timeoutMs = 10000) {
   const deadline = Date.now() + timeoutMs;
@@ -193,7 +214,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
   });
   await step('a right click opens a context menu that the keyboard can use', async () => {
     await rightClick(row3.x, row3.y);
-    await sleep(150);
+    await expectElement('[role=menu]', 'row menu');
     await key('ArrowDown', 'ArrowDown', 40, '');  // Move to top
     await key('ArrowDown', 'ArrowDown', 40, '');  // Move to bottom
     await key('ArrowDown', 'ArrowDown', 40, '');  // Rename is disabled: back to Move to top
@@ -244,6 +265,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
     // Sound is off. Sound > On in the window's menu only sets the State; the checkbox is
     // bound to it, so the next click turns it off again (it would turn it on otherwise).
     await rightClick(SoundCheckbox.x, SoundCheckbox.y);
+    await expectElement('[role=menu]', 'settings menu');
     await key('ArrowDown', 'ArrowDown', 40, '');
     await key('ArrowRight', 'ArrowRight', 39, '');
     await key('Enter', 'Enter', 13, '\r');
