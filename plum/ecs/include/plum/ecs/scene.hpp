@@ -38,7 +38,9 @@ void updateWorldTransforms(flecs::entity entity, const glm::mat3& parentWorld);
 void updatePathsThrough(flecs::world& world);
 
 /// Submits the visuals of `root`'s subtree depth-first (per entity: box, image, text): parents before children, siblings
-/// in creation order, so with equal DrawOrder later entities draw on top. Skips Hidden
+/// in creation order, so with equal DrawOrder later entities draw on top of earlier ones of
+/// the same kind (kinds sort before scene order: boxes and strokes, text, path fills,
+/// images; see DrawOrder). Skips Hidden
 /// subtrees. Uses the WorldTransform2D values from the last updateWorldTransforms().
 void submitDrawables(flecs::entity root, IRenderer& renderer);
 

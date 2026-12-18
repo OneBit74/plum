@@ -17,7 +17,9 @@ in the same commit (see `CLAUDE.md`).
   order. `placeBefore`/`placeAfter` reorder with `ecs_set_child_order`.
 - **Scene pass.** One depth-first traversal from the root (`updateWorldTransforms`,
   `submitDrawables`): world transform = parent × local (`glm::mat3` affine); draw order key
-  (layer, stack, z), ties broken by scene order through the renderer's stable sort. A
+  (layer, stack, z), then the material (boxes and strokes 0, fonts, path fills, image
+  textures: so equal z draws by kind), ties broken by scene order through the renderer's
+  stable sort. A
   stacking context (window) replaces its descendants' layer with the outermost context's and
   gives them its stack rank (`detail::StackScope`), so a window draws as one unit.
 - **Stack ranks** (`detail::StackRanks`, a world singleton). Contexts form a tree (parent =

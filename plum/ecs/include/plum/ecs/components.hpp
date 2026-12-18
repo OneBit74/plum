@@ -34,8 +34,10 @@ struct WorldTransform2D {
   glm::mat3 matrix{1.0F};
 };
 
-/// Draw order across the whole scene; without it an entity draws at layer 0, z 0 and
-/// ties keep scene order (parents before children, siblings in creation order).
+/// Draw order across the whole scene; without it an entity draws at layer 0, z 0. Ties
+/// go by kind of visual first (boxes and strokes, then text, path fills, images; the
+/// renderer batches by material) and only then by scene order (parents before children,
+/// siblings in creation order).
 struct DrawOrder {
   std::uint8_t layer{0};
   float z{0.0F};

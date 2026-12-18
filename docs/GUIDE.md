@@ -38,8 +38,10 @@ How the engine works inside (data structures and algorithms): [ALGORITHMS.md](AL
 - **Colors** are `glm::vec4` RGBA in [0, 1] with *straight* (not premultiplied) alpha. The
   renderer premultiplies internally; everything blends with premultiplied alpha.
 - **Text size** is pixels per em (roughly the font size in pixels).
-- **Draw order:** by `layer` (0-255), then `z`, then scene order (parents before children,
-  siblings in creation order). Later draws cover earlier ones.
+- **Draw order:** by `layer` (0-255), then `z`, then the kind of visual, then scene order
+  (parents before children, siblings in creation order). Later draws cover earlier ones.
+  At equal layer and `z` the kind wins over scene order: boxes and path strokes first,
+  then text, then path fills, then images (see [`DrawOrder`](#draworder)).
 - **Strings** are UTF-8 (`std::string`).
 
 ## Building and running
@@ -627,8 +629,23 @@ layout components and widgets add it themselves; set it to place an entity by ha
 
 Draw order of this entity's own visuals (not its children's: they keep z 0 unless they
 have their own, so a parent with a higher z draws over its children; see
-[Pitfalls](#pitfalls)). Without it the entity draws at layer 0, z 0. Ties keep scene order (parents before children, siblings in
-creation order).
+[Pitfalls](#pitfalls)). Without it the entity draws at layer 0, z 0.
+
+At equal layer and z (and in the same stacking context) the renderer groups quads by
+material so they batch, and only then keeps scene order (parents before children,
+siblings in creation order). Kinds of visual therefore draw in this order, whatever
+the entities' order in the scene:
+
+1. Boxes (`BoxVisual`, `ShadowVisual`, `GradientVisual`, `BorderVisual`) and path strokes
+   (`PathVisual::stroke`).
+2. Text, grouped by font.
+3. Path fills (`PathVisual::fill`).
+4. Images (`ImageVisual`, `PathImageVisual`, `ChainVisual`), grouped by texture.
+
+Within one kind (and one font or texture) scene order holds. So a label draws over its
+button's box at the same z, but a box or stroke made after a path fill still draws under
+it: give the later entity a higher z when kinds overlap (`examples/plum/main.cpp` gives
+each part a slightly higher z than the one before).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -3301,6 +3318,11 @@ Paths are relative to `AssetConfig::root`.
   children. To lift a whole subtree, give each child at least the parent's z, or make the
   parent a `StackingContext` (which draws as one unit, but also blocks the pointer behind
   its area).
+- **Scene order breaks ties only within one kind of visual.** At equal layer and `z`,
+  boxes and strokes draw before text, text before path fills, path fills before images,
+  whatever order the entities were created in: a highlight box made after a filled path
+  ends up under it. Give overlapping visuals of different kinds rising `z` values (see
+  [`DrawOrder`](#draworder)).
 - **Laid-out entities ignore their visual's size and pivot**; set sizes through
   `LayoutItem`. Text fields are sized by placeholder and `rows`, not by their text.
 - **What cannot shrink overflows.** Text and images keep their size, and `fixed` sizes
