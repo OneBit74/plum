@@ -172,6 +172,9 @@ void registerInteractionComponents(flecs::world& world) {
   world.component<Drop>();
   world.component<SnapPoint>().add(flecs::With, world.component<Transform2D>());
   world.component<SnapAnchor>();
+  if (!world.lookup("WarnForeignSnapAnchor").is_valid()) {
+    warnAboutForeignSnapAnchors(world);
+  }
   world.component<SnapHovered>();
   world.component<SnappedTo>().add(flecs::Exclusive);
   world.component<SnapEnter>();

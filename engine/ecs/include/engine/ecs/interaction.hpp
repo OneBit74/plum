@@ -151,11 +151,16 @@ struct SnapPoint {
   float radius{16.0F};    // capture distance, in the point's own units
   int capacity{1};        // items snapped to it at once; 0 = no limit
 };
-/// The point of an item (in its own coordinates) that goes onto a SnapPoint. Without it:
-/// the centre of the item's LayoutRect, else of its BoxVisual, else of its ImageVisual,
-/// else its origin (see snapAnchorOf()).
+/// The point of an item that goes onto a SnapPoint: `local` in the coordinates of `entity`,
+/// a descendant of the item at any depth (the tip of a plug, laid out, turned or animated:
+/// its current place counts), or in the item's own coordinates without one. An `entity`
+/// outside the item's subtree cannot be brought onto a point by moving the item: the item's
+/// centre is used then (and a warning logged when the component is set). Without
+/// SnapAnchor: the centre of the item's LayoutRect, else of its BoxVisual, else of its
+/// ImageVisual, else its origin (see snapAnchorOf()).
 struct SnapAnchor {
   glm::vec2 local{0.0F};
+  flecs::entity entity{};  // optional: the descendant whose point snaps
 };
 /// Tag maintained by PointerInteraction on the SnapPoint a drag currently snaps to (state
 /// colors show it like DropHovered).
@@ -187,8 +192,10 @@ struct Unsnapped {
   flecs::entity handle;
 };
 
-/// The point of `item` (in its own coordinates) that snaps onto a SnapPoint: SnapAnchor,
-/// else the centre of its LayoutRect, BoxVisual or ImageVisual, else its origin.
+/// The point of `item` (in its own coordinates) that snaps onto a SnapPoint: SnapAnchor
+/// (a descendant's point taken into the item's coordinates through the current
+/// WorldTransform2Ds), else the centre of its LayoutRect, BoxVisual or ImageVisual, else
+/// its origin.
 [[nodiscard]] glm::vec2 snapAnchorOf(flecs::entity item);
 
 /// Puts every item with (SnappedTo, point) where its anchor is on its point, keeping its

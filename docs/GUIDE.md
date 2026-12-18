@@ -1131,9 +1131,15 @@ drawn on top. Left out are points that are `Hidden`, clipped away by a scroll co
 `ClipsChildren`, below the active modal, inside the dragged item, full, or whose position
 would break the drag's axis locks or `min`/`max`.
 
-The item's anchor is `SnapAnchor{local}` (a point in the item's own coordinates, e.g. the
-tip of a plug) or, without it, the centre of its `LayoutRect`, `BoxVisual` or `ImageVisual`,
-else its origin; `snapAnchorOf(item)` returns it. Starting to drag a snapped item removes
+The item's anchor is `SnapAnchor{local, entity}` or, without it, the centre of its
+`LayoutRect`, `BoxVisual` or `ImageVisual`, else its origin; `snapAnchorOf(item)` returns it
+in the item's coordinates.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `local` | `vec2` | `{0, 0}` | The point, in `entity`'s coordinates (in the item's own without one). |
+| `entity` | `flecs::entity` | invalid | Optional: a descendant of the item at any depth whose point snaps (the tip of a plug). Its current place counts, laid out, turned or animated; if it moves relative to the item after the snap, the item moves so the point stays on the snap point. An entity outside the item's subtree cannot be brought onto a point by moving the item: the item's centre is used and a warning is logged when the component is set. |
+ Starting to drag a snapped item removes
 its `SnappedTo` (`Unsnapped` on the point); deleting the point ends it too.
 `updateSnapAttachments(world)` keeps snapped items on their points; `UiSystem::update`
 runs it after layout and again at the end of the frame (items being dragged and items a

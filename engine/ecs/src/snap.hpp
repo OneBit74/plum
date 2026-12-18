@@ -9,6 +9,11 @@
 
 #include "engine/ecs/interaction.hpp"
 
+namespace engine {
+// Logs when a SnapAnchor is set naming an entity outside its item's subtree.
+void warnAboutForeignSnapAnchors(flecs::world& world);
+}  // namespace engine
+
 namespace engine::detail {
 
 struct SnapChoice {

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstdio>
 #include <functional>
 #include <optional>
 #include <string_view>
@@ -126,9 +127,39 @@ void searchSubtree(flecs::entity entity, const glm::mat3& parent, std::vector<de
 
 }  // namespace
 
+namespace {
+
+bool isDescendant(flecs::entity entity, flecs::entity ancestor) {
+  for (flecs::entity e = entity; e.id() != 0; e = e.parent()) {
+    if (e == ancestor) {
+      return true;
+    }
+  }
+  return false;
+}
+
+}  // namespace
+
 glm::vec2 snapAnchorOf(flecs::entity item) {
   if (const SnapAnchor* anchor = item.try_get<SnapAnchor>()) {
-    return anchor->local;
+    const flecs::entity holder = anchor->entity;
+    if (holder.id() == 0 || holder == item) {
+      return anchor->local;
+    }
+    // A descendant's point, through both current world transforms (computed in the same
+    // pass, so their relation is the one the item's own transform gives it).
+    const WorldTransform2D* itemWorld = item.try_get<WorldTransform2D>();
+    if (holder.is_alive() && isDescendant(holder, item) && itemWorld != nullptr &&
+        std::abs(glm::determinant(itemWorld->matrix)) >= kDegenerate) {
+      glm::mat3 holderWorld = itemWorld->matrix;
+      for (flecs::entity e = holder; e != item; e = e.parent()) {
+        if (const WorldTransform2D* world = e.try_get<WorldTransform2D>()) {
+          holderWorld = world->matrix;
+          break;
+        }
+      }
+      return glm::vec2{glm::inverse(itemWorld->matrix) * holderWorld * glm::vec3{anchor->local, 1.0F}};
+    }
   }
   if (const LayoutRect* rect = item.try_get<LayoutRect>()) {
     return rect->size * 0.5F;
@@ -180,6 +211,17 @@ void updateSnapAttachments(flecs::world& world) {
       break;
     }
   }
+}
+
+void warnAboutForeignSnapAnchors(flecs::world& world) {
+  world.observer<const SnapAnchor>("WarnForeignSnapAnchor")
+      .event(flecs::OnSet)
+      .each([](flecs::entity item, const SnapAnchor& anchor) {
+        if (anchor.entity.id() != 0 && !isDescendant(anchor.entity, item)) {
+          std::fprintf(stderr, "ecs: SnapAnchor of entity %llu names an entity outside its subtree; its centre is used\n",
+                       static_cast<unsigned long long>(item.id()));
+        }
+      });
 }
 
 namespace detail {

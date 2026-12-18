@@ -605,7 +605,7 @@ void pathsPage(flecs::entity tabs) {
 // following the box when the box is dragged (one box is turned). An end is no child of its
 // socket's box, so the boxes' clipping never cuts it. A socket takes one end; the one an
 // end is about to snap to lights up. Each curve is a PathThrough its two ends, so it
-// follows them however they move.
+// follows them however they move. The plug snaps by its dot (SnapAnchor on a descendant).
 void snappingPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   hint(p, "Drag a curve's end onto a socket; drag a box and its curves follow.");
@@ -690,7 +690,25 @@ void snappingPage(flecs::entity tabs) {
   };
   edge(aOut, bIn, {}, {});
   edge(bOut, flecs::entity{}, {}, {196, 132});
-  edge(flecs::entity{}, flecs::entity{}, {20, 120}, {70, 80});
+  // A plug: a laid-out row whose dot (not its centre) goes onto a socket: SnapAnchor names
+  // the dot, a descendant, so the dot's laid-out place is what snaps.
+  const flecs::entity plug = child(canvas)
+                                 .set_name("plug")
+                                 .add<Floating>()
+                                 .set<Transform2D>({.position = {14, 112}})
+                                 .set<LayoutContainer>({.direction = LayoutDirection::Row, .padding = {4, 3, 8, 3},
+                                                        .gap = 5, .align = LayoutAlign::Center})
+                                 .set<LayoutItem>({})  // fits its content
+                                 .set<BoxVisual>({})
+                                 .set<Themed>({.box = ThemeColor::Surface, .interactive = true, .radius = ThemeRadius::Round})
+                                 .set<Draggable>({.min = {0, 0}, .max = {200, 140}, .dropKind = "edge"})
+                                 .set<Anchor>({"SnapPlug"});
+  const flecs::entity tip = child(plug)
+                                .set<LayoutItem>({SizeRule::fixed(8), SizeRule::fixed(8)})
+                                .set<BoxVisual>({})
+                                .set<Themed>({.box = ThemeColor::Accent, .radius = ThemeRadius::Round});
+  makeLabel(plug, "plug", 12.0F, ThemeColor::TextDim);
+  plug.set<SnapAnchor>({.local = {4, 4}, .entity = tip});  // the dot's centre
 }
 
 flecs::entity buildGallery(flecs::entity root) {

@@ -439,7 +439,9 @@ in the same commit (see `CLAUDE.md`).
   turn) on a stack and a point counts only if its world origin lies inside all of them, and
   points drawn below the active modal are left out. Distance is |inverse(point world) × A|,
   so the radius lives in the point's own units (an ellipse on screen under non-uniform
-  scale). Occupancy is counted once per update from the `(SnappedTo, *)` pairs, the dragged
+  scale). An anchor on a descendant is taken into the item's coordinates each time as
+  inverse(item world) × descendant world × local: both world transforms come from the same
+  pass, so their relation holds while the item itself moves. Occupancy is counted once per update from the `(SnappedTo, *)` pairs, the dragged
   item excluded. Best = smallest distance / radius, ties by draw order (layer, stack, z,
   scene order). The snapped position solves parent × (position + R·S·anchor) = point
   origin; a candidate whose position breaks the locks or limits is skipped. The free

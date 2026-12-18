@@ -174,6 +174,39 @@ TEST_F(SnapTest, AnOwnAnchorOfATurnedItemUnderATurnedParentLandsOnThePoint) {
   EXPECT_FLOAT_EQ(a.get<Transform2D>().rotation, 0.3F);  // keeps its own turn
 }
 
+// The anchor can be a point of a descendant at any depth, here the tip of a turned arm.
+TEST_F(SnapTest, ADescendantsPointIsTheAnchor) {
+  const flecs::entity a = peg(root, {50, 50});
+  const flecs::entity arm = holder(a, {.position = {10, 0}, .rotation = kQuarterTurn});
+  const flecs::entity tip = holder(arm, {.position = {20, 0}});
+  a.set<engine::SnapAnchor>({.local = {2, 0}, .entity = tip});
+  const flecs::entity p = point(root, {200, 50});
+  engine::updateWorldTransforms(root);
+  expectNear(engine::snapAnchorOf(a), {10, 22});  // (10, 0) + quarter turn of (22, 0)
+  const glm::vec2 grab = worldOf(a);
+  drag(grab, grab + (glm::vec2{204, 47} - worldOf(tip, {2, 0})));
+  ASSERT_TRUE(a.has<engine::SnappedTo>(p));
+  expectNear(worldOf(tip, {2, 0}), {200, 50});
+  expectNear(positionOf(a), {190, 28});
+
+  // The arm turns back after the snap: following keeps the tip on the point, the item moves.
+  arm.ensure<Transform2D>().rotation = 0.0F;
+  engine::updateWorldTransforms(root);
+  engine::updateSnapAttachments(world);
+  expectNear(worldOf(tip, {2, 0}), {200, 50});
+  expectNear(positionOf(a), {168, 50});
+}
+
+TEST_F(SnapTest, AnAnchorEntityOutsideTheItemFallsBackToTheCentre) {
+  const flecs::entity a = peg(root, {50, 50});
+  const flecs::entity elsewhere = holder(root, {.position = {300, 300}});
+  a.set<engine::SnapAnchor>({.local = {5, 5}, .entity = elsewhere});
+  engine::updateWorldTransforms(root);
+  EXPECT_EQ(engine::snapAnchorOf(a), glm::vec2(0, 0));  // the box's centre
+  a.set<engine::SnapAnchor>({.local = {5, 5}, .entity = a});  // the item itself: its own point
+  EXPECT_EQ(engine::snapAnchorOf(a), glm::vec2(5, 5));
+}
+
 TEST_F(SnapTest, TheDefaultAnchorIsTheCentre) {
   const flecs::entity a = world.entity()
                               .child_of(root)
@@ -313,6 +346,34 @@ TEST(SnapUiTest, DraggingANodeCarriesItsSnappedItemsInTheSameFrame) {
   EXPECT_EQ(node.get<Transform2D>().position, glm::vec2(150, 130));
   EXPECT_EQ(end.get<Transform2D>().position, glm::vec2(170, 130));
   EXPECT_EQ(glm::vec2(end.get<engine::WorldTransform2D>().matrix[2]), glm::vec2(170, 130));
+}
+
+// A laid-out descendant: its place comes from layout, and that place is what snaps.
+TEST(SnapUiTest, ALaidOutDescendantCanBeTheAnchor) {
+  flecs::world world;
+  engine::UiSystem ui{world};
+  ::testing::NiceMock<engine::testing_support::MockRenderer> renderer;
+  ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 600}));
+  const flecs::entity root = world.entity().set<Transform2D>({});
+  const flecs::entity point = world.entity().child_of(root).set<Transform2D>({.position = {300, 300}}).set<SnapPoint>({});
+  const flecs::entity item = world.entity()
+                                 .child_of(root)
+                                 .set<Transform2D>({.position = {100, 100}})
+                                 .set<engine::LayoutContainer>({.direction = engine::LayoutDirection::Row,
+                                                                .padding = {4, 4, 4, 4}, .gap = 6})
+                                 .set<engine::LayoutItem>({});
+  const auto cell = [&] {
+    return world.entity().child_of(item).set<engine::LayoutItem>(
+        {engine::SizeRule::fixed(20), engine::SizeRule::fixed(20)});
+  };
+  cell();
+  const flecs::entity plug = cell();  // at (30, 4) in the item
+  item.set<engine::SnapAnchor>({.local = {10, 10}, .entity = plug});  // the plug's centre
+  item.add<engine::SnappedTo>(point);
+  ui.update(root, {.pointer = {.inside = true}}, renderer);
+  EXPECT_EQ(plug.get<Transform2D>().position, glm::vec2(30, 4));
+  EXPECT_EQ(item.get<Transform2D>().position, glm::vec2(260, 286));
+  EXPECT_EQ(glm::vec2(plug.get<engine::WorldTransform2D>().matrix * glm::vec3{10, 10, 1}), glm::vec2(300, 300));
 }
 
 }  // namespace
