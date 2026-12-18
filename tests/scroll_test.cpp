@@ -116,15 +116,15 @@ TEST_F(ScrollTest, WheelScrollsTheContainerUnderThePointer) {
 TEST_F(ScrollTest, TheWheelMeetsATurnedListWhereItIsDrawn) {
   list.ensure<Transform2D>().rotation = 0.5F;
   frame();
-  const glm::mat3 world = list.get<plum::WorldTransform2D>().matrix;
-  const plum::ClipRect bounds = plum::transformedBounds(world, {0, 0}, {200, 100});
+  const glm::mat3 toWorld = list.get<plum::WorldTransform2D>().matrix;
+  const plum::ClipRect bounds = plum::transformedBounds(toWorld, {0, 0}, {200, 100});
   // A corner of the upright bounding box lies beside the turned list: no scrolling there.
   const glm::vec2 beside = bounds.min + glm::vec2{3.0F};
-  const glm::vec2 local{glm::inverse(world) * glm::vec3{beside, 1.0F}};
+  const glm::vec2 local{glm::inverse(toWorld) * glm::vec3{beside, 1.0F}};
   EXPECT_TRUE(local.x < 0.0F || local.y < 0.0F || local.x > 200.0F || local.y > 100.0F);
   frame({0, -1}, beside);
   EXPECT_EQ(state().offset.y, 0.0F);
-  frame({0, -1}, glm::vec2{world * glm::vec3{100.0F, 50.0F, 1.0F}});  // on the list
+  frame({0, -1}, glm::vec2{toWorld * glm::vec3{100.0F, 50.0F, 1.0F}});  // on the list
   EXPECT_EQ(state().offset.y, 48.0F);
 }
 
@@ -216,20 +216,20 @@ TEST_F(ScrollTest, RotatedContainersClipToTheirShape) {
   ASSERT_GE(boxes.size(), 10U);
   const std::optional<plum::ClipShape> shape = shapeOf(boxes[0].clipId);
   ASSERT_TRUE(shape.has_value());
-  const glm::mat3 world = list.get<plum::WorldTransform2D>().matrix;
+  const glm::mat3 toWorld = list.get<plum::WorldTransform2D>().matrix;
   // The container's corners lie on the shape's edge; its center at the shape's center.
-  const glm::vec3 corner = shape->toLocal * (world * glm::vec3{200.0F, 100.0F, 1.0F});
+  const glm::vec3 corner = shape->toLocal * (toWorld * glm::vec3{200.0F, 100.0F, 1.0F});
   EXPECT_NEAR(corner.x, 100.0F, 1e-3F);
   EXPECT_NEAR(corner.y, 50.0F, 1e-3F);
   // The window rect is the rotated container's bounding box, which contains the shape.
-  const plum::ClipRect bounds = plum::transformedBounds(world, {0, 0}, {200, 100});
+  const plum::ClipRect bounds = plum::transformedBounds(toWorld, {0, 0}, {200, 100});
   EXPECT_EQ(*boxes[0].clip, bounds);
   // Row 2 (y 100..140) lies below the turned viewport but inside its bounding box: not
   // picked there; row 1 inside the viewport is.
-  const glm::vec2 below = glm::vec2{world * glm::vec3{100.0F, 105.0F, 1.0F}};
+  const glm::vec2 below = glm::vec2{toWorld * glm::vec3{100.0F, 105.0F, 1.0F}};
   EXPECT_TRUE(bounds.min.y <= below.y && below.y <= bounds.max.y && bounds.min.x <= below.x && below.x <= bounds.max.x);
   EXPECT_FALSE(plum::pick(root, below).is_valid());
-  EXPECT_EQ(plum::pick(root, glm::vec2{world * glm::vec3{100.0F, 60.0F, 1.0F}}), rows[1]);
+  EXPECT_EQ(plum::pick(root, glm::vec2{toWorld * glm::vec3{100.0F, 60.0F, 1.0F}}), rows[1]);
 }
 
 TEST_F(ScrollTest, NestedContainersIntersectTheirClips) {

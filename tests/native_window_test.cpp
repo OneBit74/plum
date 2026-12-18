@@ -31,8 +31,8 @@ using ::testing::Return;
 // A window whose input and size the test sets.
 class FakeWindow final : public plum::IWindow {
  public:
-  explicit FakeWindow(plum::WindowConfig config, bool* destroyed = nullptr)
-      : config(std::move(config)), destroyed_(destroyed) {
+  explicit FakeWindow(plum::WindowConfig windowConfig, bool* destroyed = nullptr)
+      : config(std::move(windowConfig)), destroyed_(destroyed) {
     size = {this->config.width * 2, this->config.height * 2};  // a 2x screen
   }
   ~FakeWindow() override {

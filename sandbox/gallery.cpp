@@ -531,7 +531,8 @@ void pathsPage(flecs::entity tabs) {
   const flecs::entity zigzag = layer();
   const flecs::entity blob = layer();
 
-  const Theme& theme = themeOf(p.world());
+  const flecs::world world = p.world();
+  const Theme& theme = themeOf(world);
   const glm::vec4 accent = theme[ThemeColor::Accent];
   const glm::vec4 danger = theme[ThemeColor::Danger];
   const glm::vec4 dim = theme[ThemeColor::TextDim];
@@ -697,10 +698,10 @@ void snappingPage(flecs::entity tabs) {
     ++count;
     // A curve through its two ends, leaving to the right and arriving from the left, as in
     // node editors.
-    curve.set<PathThrough>({.points = {head, tail}, .build = [accent](std::span<const glm::vec2> p) {
-                              const float pull = std::max(24.0F, std::abs(p[1].x - p[0].x) * 0.5F);
+    curve.set<PathThrough>({.points = {head, tail}, .build = [accent](std::span<const glm::vec2> ends) {
+                              const float pull = std::max(24.0F, std::abs(ends[1].x - ends[0].x) * 0.5F);
                               Path path;
-                              path.moveTo(p[0]).cubicTo(p[0] + glm::vec2{pull, 0}, p[1] - glm::vec2{pull, 0}, p[1]);
+                              path.moveTo(ends[0]).cubicTo(ends[0] + glm::vec2{pull, 0}, ends[1] - glm::vec2{pull, 0}, ends[1]);
                               return PathVisual{.path = path,
                                                 .stroke = Stroke{.width = 2.5F, .color = accent, .cap = LineCap::Round}};
                             }});

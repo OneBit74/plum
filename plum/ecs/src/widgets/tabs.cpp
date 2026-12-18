@@ -319,12 +319,12 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
       }
       const Tabs& current = tabs.get<Tabs>();
       const int count = static_cast<int>(current.labels.size());
-      const int i = self.get<Tab>().index;
+      const int own = self.get<Tab>().index;
       // Arrows count from the selection, not from this tab: focus follows the selection
       // only in the next frame, so a second key in the same frame still arrives here.
       const int from = current.selected;
       const bool vertical = current.vertical;
-      int target = i;
+      int target = own;
       switch (input.event.key) {
         case Key::Left: target = from - 1; break;
         case Key::Right: target = from + 1; break;
@@ -345,7 +345,7 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
         case Key::Delete:
           if (current.closable) {
             input.handled = true;
-            request(tabs, TabCloseRequested{.index = i});
+            request(tabs, TabCloseRequested{.index = own});
           }
           return;
         default: return;
@@ -427,7 +427,7 @@ void updateTabs(flecs::entity tabs) {
     styleCorners(tab, ThemeRadius::Control);
     // Dragged far enough out to be torn off: outlined in the accent color (the pointer of
     // the last frame, in the tab's window).
-    const PointerPosition& pointer = tabs.world().get<PointerPosition>();
+    const PointerPosition pointer = tabs.world().get<PointerPosition>();
     const bool tearing = t.detachable && tab.has<Dragging>() && pointer.window == windowRootOf(tab).id() &&
                          tornOff(bar, pointer.position);
     if (tearing != tab.has<TearingOff>()) {

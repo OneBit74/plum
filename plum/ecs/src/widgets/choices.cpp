@@ -220,11 +220,11 @@ void buildRadioRows(flecs::entity group) {
         default: return;
       }
       input.handled = true;
-      const flecs::entity group = self.parent();
-      const int count = static_cast<int>(group.get<RadioGroup>().options.size());
+      const flecs::entity owner = self.parent();
+      const int count = static_cast<int>(owner.get<RadioGroup>().options.size());
       const int target = (self.get<RadioOption>().index + step + count) % count;
-      selectRadio(group, target);
-      group.children([&](flecs::entity other) {
+      selectRadio(owner, target);
+      owner.children([&](flecs::entity other) {
         if (const RadioOption* option = other.try_get<RadioOption>(); option != nullptr && option->index == target) {
           requestFocus(self.world(), other);
         }

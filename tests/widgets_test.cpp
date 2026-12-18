@@ -203,7 +203,7 @@ TEST_F(WidgetsTest, TheFocusRingRoundsAroundRoundedCorners) {
   ASSERT_TRUE(button.has<plum::Focused>());
   const plum::FocusRingStyle style{};
   const float out = style.gap + style.width;
-  const auto& ring = focus.ring().get<plum::BorderVisual>();
+  const plum::BorderVisual ring = focus.ring().get<plum::BorderVisual>();
   ASSERT_TRUE(ring.cornerRadii.has_value());
   // The 100 px corner shrinks to fit 40 px first (6 + 100 > 40 on the left: factor 40/106).
   const float fit = 40.0F / 106.0F;

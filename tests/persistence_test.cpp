@@ -42,10 +42,10 @@ class MapBackend final : public ISettingsBackend {
 // An OS window that remembers where it was put (screen units are logical pixels).
 class PlacedWindow final : public IWindow {
  public:
-  explicit PlacedWindow(const WindowConfig& config)
-      : config(config), position(config.position.value_or(glm::vec2{0.0F})),
-        size(static_cast<float>(config.width), static_cast<float>(config.height)), maximized(config.maximized),
-        fullscreen(config.fullscreen) {}
+  explicit PlacedWindow(const WindowConfig& windowConfig)
+      : config(windowConfig), position(windowConfig.position.value_or(glm::vec2{0.0F})),
+        size(static_cast<float>(windowConfig.width), static_cast<float>(windowConfig.height)), maximized(windowConfig.maximized),
+        fullscreen(windowConfig.fullscreen) {}
   void pollEvents() override {}
   [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return {}; }
   [[nodiscard]] bool hadInput() const override { return false; }

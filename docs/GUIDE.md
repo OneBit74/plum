@@ -2943,8 +2943,8 @@ field.observe<plum::TextSubmitted>([field, errands, nextId] {
 const flecs::entity list = world.entity().child_of(window).set<plum::LayoutContainer>(
     {.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch});
 plum::bindEach(list, errands, [](const Errand& e) { return e.id; },
-                 [errands](flecs::entity list, plum::State<Errand> errand) {
-  const flecs::entity row = list.world().entity().child_of(list).set<plum::LayoutContainer>(
+                 [errands](flecs::entity rows, plum::State<Errand> errand) {
+  const flecs::entity row = rows.world().entity().child_of(rows).set<plum::LayoutContainer>(
       {.direction = plum::LayoutDirection::Row, .gap = 6, .align = plum::LayoutAlign::Center});
   const flecs::entity check = row.world().entity().child_of(row).set<plum::Checkbox>({})
       .set<plum::LayoutItem>({plum::SizeRule::grow(), plum::SizeRule::fit()});
