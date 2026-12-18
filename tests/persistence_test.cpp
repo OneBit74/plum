@@ -12,6 +12,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/persistence.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "engine/ecs/text_field.hpp"
 #include "engine/ecs/ui.hpp"
 #include "engine/ecs/widgets.hpp"
 #include "engine/settings/settings_store.hpp"
@@ -522,6 +523,24 @@ TEST_F(PersistenceTest, ATabBothBarsClaimStaysWhereTheCodePutIt) {
   frame(0.0F);
   EXPECT_EQ(left.get<Tabs>().labels, (std::vector<std::string>{"a", "x"}));
   EXPECT_EQ(right.get<Tabs>().labels, (std::vector<std::string>{"c"}));
+}
+
+TEST_F(PersistenceTest, ATextFieldKeepsItsDraftButAPasswordFieldNever) {
+  // Saved by an older version: a draft, and a PIN it should not have kept.
+  saved = {{"note/text", "half a sentence\nand a line"}, {"pin/text", "1234"}};
+  SettingsStore store(std::make_unique<MapBackend>(&saved, 0.0));
+  ui.setSettings(&store);
+  const flecs::entity form = makeWindow(root, {});
+  const flecs::entity note = world.entity().child_of(form).set<TextField>({.multiline = true}).set<Persist>({"note"});
+  const flecs::entity pin = world.entity().child_of(form).set<TextField>({.password = true}).set<Persist>({"pin"});
+  frame(0.0F);
+  EXPECT_EQ(note.get<TextField>().text(), "half a sentence\nand a line");
+  EXPECT_EQ(pin.get<TextField>().text(), "");
+  note.ensure<TextField>().editor.setText("edited");
+  pin.ensure<TextField>().editor.setText("9876");
+  frame(0.1F);
+  // Written at once (no delay): the draft, and no PIN, old or new.
+  EXPECT_EQ(saved, (SettingsValues{{"note/text", "edited"}}));
 }
 
 }  // namespace

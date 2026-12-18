@@ -10,6 +10,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/native_window.hpp"
 #include "engine/ecs/scroll.hpp"
+#include "engine/ecs/text_field.hpp"
 #include "engine/ecs/widgets.hpp"
 #include "widgets/widget_parts.hpp"
 
@@ -291,6 +292,14 @@ void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::enti
   if (entity.has<Tabs>()) {
     restoreTabs(entity, persist, store);
   }
+  if (const TextField* field = entity.try_get<TextField>(); field != nullptr && !field->password) {
+    if (auto text = store.value(keyOf(persist, "text")); text && *text != field->text()) {
+      TextField& f = entity.ensure<TextField>();
+      f.editor.setText(std::move(*text));
+      f.revealCaret = true;
+      entity.modified<TextField>();
+    }
+  }
   if (const ResizeHandle* handle = entity.try_get<ResizeHandle>(); handle != nullptr) {
     const ResizeHandle resize = *handle;
     const flecs::entity target = resizeTarget(entity, resize);
@@ -338,6 +347,9 @@ void saveEntity(flecs::entity entity, const Persist& persist, SettingsStore& sto
     if (tabs->detachable) {
       saveDetached(entity, persist, store);
     }
+  }
+  if (const TextField* field = entity.try_get<TextField>(); field != nullptr && !field->password) {
+    store.setValue(keyOf(persist, "text"), field->text());  // never a password
   }
   if (const ResizeHandle* resize = entity.try_get<ResizeHandle>(); resize != nullptr) {
     const flecs::entity target = resizeTarget(entity, *resize);

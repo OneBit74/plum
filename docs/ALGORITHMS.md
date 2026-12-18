@@ -547,7 +547,8 @@ in the same commit (see `CLAUDE.md`).
   the saved one.
 - **What an entity keeps** is chosen by its components: `NativeWindow` (position, size),
   else a position when layout does not place it (no `LayoutContainer` parent, or
-  `Floating`; not a resize grip), plus `ScrollContainer`, `Tabs` and `ResizeHandle` values.
+  `Floating`; not a resize grip), plus `ScrollContainer`, `Tabs`, `TextField` (not
+  password fields) and `ResizeHandle` values.
 - **Pending scroll offsets.** A saved offset becomes `PendingScroll{offset, shown}`.
   `applyPendingScrolls` runs right after the first layout of the update: if the
   container's destination moved away from `shown`, someone scrolled first and the saved

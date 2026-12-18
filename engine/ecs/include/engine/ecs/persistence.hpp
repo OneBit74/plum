@@ -29,6 +29,8 @@ namespace engine {
 ///   the windows their tabs were torn off into (`key/detached/...`: labels, selection,
 ///   place, size) and tear them off again when restored; tabs saved in this bar's order
 ///   that the code built into another detachable bar of the same group are moved here.
+/// - TextField: `key/text`, what was typed (a draft kept across a restart; no TextChanged
+///   is emitted when it is restored). Never for password fields.
 /// - ResizeHandle: `key/size`, the size its target was dragged to (a fixed LayoutItem size
 ///   along the handle's axes).
 ///

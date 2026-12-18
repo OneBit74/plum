@@ -158,5 +158,5 @@ run); `SettingsStore::clear()` or `remove(prefix...)` forgets them.
 3. Tabs moved between two application-made bars of one group: answered (owner,
    2026-12-18): a bar takes back the labels of its saved order from the other bars of its
    group.
-4. Should text fields offer an opt-in draft keeping (unsent messages), or is that always
-   application state?
+4. Text field drafts: answered (owner, 2026-12-18): offered, through `Persist` on the
+   field (never for password fields).
