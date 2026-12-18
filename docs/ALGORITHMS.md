@@ -431,7 +431,11 @@ in the same commit (see `CLAUDE.md`).
   remembering across frames that the button is held so its release is dropped too.
 - **Drag.** The grabbed point is kept in the target's local space; each frame solves
   parent × (position + R·S·grab) = pointer for the new position, so it stays under the
-  pointer while parent or target move.
+  pointer while parent or target move. *Confined* drags (`Draggable::confine`) narrow the
+  limits each update: the target's rect corners through its current R·S give an upright
+  extent [lo, hi] relative to its position, and the position range becomes
+  [max(min, −lo), min(max, area − hi)] (an empty range collapses to its lower end); the
+  same limits filter snap candidates.
 - **Snapping** (`snap.cpp`). After the free position (and axis locks, limits), the item's
   anchor A = parent × (position + R·S·anchor) is tested against every `SnapPoint` in one
   walk down the window's scene that mirrors picking: `Hidden` subtrees and the dragged

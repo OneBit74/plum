@@ -1094,6 +1094,7 @@ while dragged and returns to it (or to its new slot if you reordered it) afterwa
 | `threshold` | `float` | `3` | Pointer movement before the drag starts; less is still a click, more suppresses the click. |
 | `dropKind` | `std::string` | empty | Non-empty: the drag can be dropped on `DropTarget`s that accept this kind. |
 | `returnUnlessDropped` | `bool` | `false` | Put the target back at its start position when no `DropTarget` took it. |
+| `confine` | `bool` | `false` | Keep the target's shape inside its parent's rect (the parent's `LayoutRect`, else its `ClipsChildren` size). The shape is the target's `LayoutRect`, else `BoxVisual`, else `ImageVisual`, turned and scaled as it is; the limits narrow so that its upright extent stays inside (a turned box stops with its outermost corner at the edge). Combined with `min`/`max`. A target larger than the parent keeps its left and top edges inside. Snapping skips points that would put it outside. |
 
 #### `DropTarget`
 

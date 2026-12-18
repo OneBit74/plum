@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include <numbers>
+#include <utility>
 #include <vector>
 
 #include "engine/ecs/components.hpp"
@@ -137,6 +138,96 @@ TEST_F(DragTest, AxesAndLimitsConstrainThePosition) {
   frame({-200, 90}, true);
   EXPECT_EQ(positionOf(knob), glm::vec2(0, 50));
   frame({-200, 90}, false);
+}
+
+// confine: the target's shape stays inside the parent's rect (here ClipsChildren 200 x 100
+// at the origin). The box is 40 x 20 around its centre (BoxVisual's default pivot).
+class ConfineTest : public DragTest {
+ protected:
+  flecs::entity area() {
+    return world.entity().child_of(root).set<Transform2D>({}).set<engine::ClipsChildren>({.size = {200, 100}});
+  }
+  // The upright extent of `e`'s box in window pixels (its four corners through its world).
+  static std::pair<glm::vec2, glm::vec2> extent(flecs::entity e) {
+    const glm::mat3 world = e.get<engine::WorldTransform2D>().matrix;
+    const glm::vec2 half = e.get<BoxVisual>().size * 0.5F;
+    glm::vec2 lo{1e9F};
+    glm::vec2 hi{-1e9F};
+    for (const glm::vec2 c : {glm::vec2{-1, -1}, glm::vec2{1, -1}, glm::vec2{1, 1}, glm::vec2{-1, 1}}) {
+      const glm::vec2 at{world * glm::vec3{c * half, 1.0F}};
+      lo = glm::min(lo, at);
+      hi = glm::max(hi, at);
+    }
+    return {lo, hi};
+  }
+  // Drags `e` (grabbed at its centre) far towards `direction` and back far the other way,
+  // returning the extents at both ends.
+  std::pair<std::pair<glm::vec2, glm::vec2>, std::pair<glm::vec2, glm::vec2>> pushBothWays(flecs::entity e) {
+    engine::updateWorldTransforms(root);
+    const glm::vec2 grab{e.get<engine::WorldTransform2D>().matrix[2]};
+    frame(grab, true);
+    frame(grab + glm::vec2{500, 500}, true);
+    const auto far = extent(e);
+    frame(grab + glm::vec2{-500, -500}, true);
+    const auto near = extent(e);
+    frame(grab + glm::vec2{-500, -500}, false);
+    return {far, near};
+  }
+};
+
+TEST_F(ConfineTest, AnUprightBoxStopsAtTheEdges) {
+  const flecs::entity a = box(area(), {100, 50}).set<Draggable>({.confine = true});
+  const auto [far, near] = pushBothWays(a);
+  EXPECT_EQ(far.second, glm::vec2(200, 100));
+  EXPECT_EQ(near.first, glm::vec2(0, 0));
+  EXPECT_EQ(positionOf(a), glm::vec2(20, 10));
+}
+
+// The turned box stops when its outermost corner reaches the edge, on every side.
+TEST_F(ConfineTest, ATurnedBoxStopsWithItsCornersAtTheEdges) {
+  const flecs::entity a = box(area(), {100, 50}).set<Draggable>({.confine = true});
+  a.ensure<Transform2D>().rotation = 0.35F;
+  const auto [far, near] = pushBothWays(a);
+  EXPECT_NEAR(far.second.x, 200.0F, 1e-3F);
+  EXPECT_NEAR(far.second.y, 100.0F, 1e-3F);
+  EXPECT_NEAR(near.first.x, 0.0F, 1e-3F);
+  EXPECT_NEAR(near.first.y, 0.0F, 1e-3F);
+}
+
+TEST_F(ConfineTest, AScaledBoxUnderALaidOutParentAndOwnLimits) {
+  // A laid-out parent: its LayoutRect is the area (the box's own pivot is its top-left).
+  const flecs::entity parent = world.entity().child_of(root).set<Transform2D>({.position = {10, 10}})
+                                   .set<engine::LayoutRect>({.size = {150, 80}});
+  const flecs::entity a = world.entity().child_of(parent)
+                              .set<Transform2D>({.position = {20, 20}, .scale = {2, 1}})
+                              .set<BoxVisual>({.size = {20, 10}, .pivot = {0, 0}})
+                              .set<Draggable>({.max = {1000, 50}, .confine = true});
+  engine::updateWorldTransforms(root);
+  frame({45, 35}, true);
+  frame({545, 535}, true);
+  EXPECT_EQ(positionOf(a), glm::vec2(110, 50));  // 150 - 2 x 20 across; max.y 50 is tighter than 70
+  frame({-500, -500}, true);
+  EXPECT_EQ(positionOf(a), glm::vec2(0, 0));
+  frame({-500, -500}, false);
+}
+
+TEST_F(ConfineTest, ATargetLargerThanTheAreaKeepsItsTopLeftInside) {
+  const flecs::entity a = world.entity().child_of(area())
+                              .set<Transform2D>({.position = {0, 0}})
+                              .set<BoxVisual>({.size = {300, 50}, .pivot = {0, 0}})
+                              .set<Draggable>({.confine = true});
+  frame({10, 10}, true);
+  frame({60, 30}, true);
+  EXPECT_EQ(positionOf(a), glm::vec2(0, 20));  // no room across: stays at the left edge
+  frame({60, 30}, false);
+}
+
+TEST_F(ConfineTest, WithoutAParentRectNothingIsConfined) {
+  const flecs::entity a = box(root, {50, 50}).set<Draggable>({.confine = true});
+  frame({50, 50}, true);
+  frame({-100, 400}, true);
+  EXPECT_EQ(positionOf(a), glm::vec2(-100, 400));
+  frame({-100, 400}, false);
 }
 
 TEST_F(DragTest, FollowsThePointerUnderARotatedScaledParent) {

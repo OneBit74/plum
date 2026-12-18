@@ -604,7 +604,8 @@ void pathsPage(flecs::entity tabs) {
 // sockets. Drag an end near a socket and it jumps onto it; let go there and it stays on it,
 // following the box when the box is dragged (one box is turned). An end is no child of its
 // socket's box, so the boxes' clipping never cuts it. A socket takes one end; the one an
-// end is about to snap to lights up. Each curve is a PathThrough its two ends, so it
+// end is about to snap to lights up. Boxes, ends and the plug stay inside the canvas
+// (Draggable::confine), the turned box too. Each curve is a PathThrough its two ends, so it
 // follows them however they move. The plug snaps by its dot (SnapAnchor on a descendant).
 void snappingPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
@@ -625,7 +626,7 @@ void snappingPage(flecs::entity tabs) {
                                   .set<LayoutItem>({SizeRule::fixed(nodeSize.x), SizeRule::fixed(nodeSize.y)})
                                   .set<BoxVisual>({})
                                   .set<Themed>({.box = ThemeColor::Raised, .interactive = true, .radius = ThemeRadius::Control})
-                                  .set<Draggable>({.min = {4, 4}, .max = {146, 114}})
+                                  .set<Draggable>({.confine = true})  // inside the canvas, turned or not
                                   .set<Anchor>({std::string{"SnapNode"} + name});
     makeLabel(box, name, 13.0F);
     box.observe<DragEnd>([name](DragEnd& end) { report("snap node %s at %.0f %.0f", name, end.position.x, end.position.y); });
@@ -665,7 +666,7 @@ void snappingPage(flecs::entity tabs) {
           .set<BoxVisual>({.size = {8, 8}})
           .set<Themed>({.box = ThemeColor::Accent, .interactive = true, .radius = ThemeRadius::Round})
           .set<DrawOrder>({.z = 2})
-          .set<Draggable>({.min = {0, 0}, .max = {210, 150}, .dropKind = "edge"})
+          .set<Draggable>({.dropKind = "edge", .confine = true})
           .set<Anchor>({"SnapEnd" + std::to_string(count) + side});
     };
     const flecs::entity head = end("from", fromAt);
@@ -701,7 +702,7 @@ void snappingPage(flecs::entity tabs) {
                                  .set<LayoutItem>({})  // fits its content
                                  .set<BoxVisual>({})
                                  .set<Themed>({.box = ThemeColor::Surface, .interactive = true, .radius = ThemeRadius::Round})
-                                 .set<Draggable>({.min = {0, 0}, .max = {200, 140}, .dropKind = "edge"})
+                                 .set<Draggable>({.dropKind = "edge", .confine = true})
                                  .set<Anchor>({"SnapPlug"});
   const flecs::entity tip = child(plug)
                                 .set<LayoutItem>({SizeRule::fixed(8), SizeRule::fixed(8)})

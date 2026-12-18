@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -150,6 +151,43 @@ glm::mat3 parentWorld(flecs::entity entity) {
     }
   }
   return glm::mat3{1.0F};
+}
+
+// The limits of a confined drag: `draggable`'s own, narrowed so that the target's shape,
+// turned and scaled as it is now, stays inside its parent's rect. Placement, not input,
+// so the upright extent of the turned shape is what counts.
+Draggable confinedLimits(flecs::entity target, Draggable draggable) {
+  const flecs::entity parent = target.parent();
+  if (!draggable.confine || parent.id() == 0) {
+    return draggable;
+  }
+  std::optional<glm::vec2> area;
+  if (const LayoutRect* rect = parent.try_get<LayoutRect>()) {
+    area = rect->size;
+  } else if (const ClipsChildren* clips = parent.try_get<ClipsChildren>()) {
+    area = clips->size;
+  }
+  const std::optional<HitArea> shape = hitArea(target);
+  if (!area || !shape) {
+    return draggable;
+  }
+  const Transform2D current = target.get<Transform2D>();
+  const glm::mat3 turn = affine2D(glm::vec2{0.0F}, current.rotation, current.scale);
+  glm::vec2 lo{std::numeric_limits<float>::infinity()};
+  glm::vec2 hi{-std::numeric_limits<float>::infinity()};
+  const glm::vec2 half = glm::abs(shape->size) * 0.5F;
+  for (const glm::vec2 corner : {glm::vec2{-1, -1}, glm::vec2{1, -1}, glm::vec2{1, 1}, glm::vec2{-1, 1}}) {
+    const glm::vec2 at{turn * glm::vec3{shape->center + (corner * half), 1.0F}};
+    lo = glm::min(lo, at);
+    hi = glm::max(hi, at);
+  }
+  // The position p keeps the shape inside when 0 <= p + lo and p + hi <= area.
+  glm::vec2 low = glm::max(draggable.min, -lo);
+  glm::vec2 high = glm::min(draggable.max, *area - hi);
+  high = glm::max(high, low);  // larger than the parent: its left and top edges stay inside
+  draggable.min = low;
+  draggable.max = high;
+  return draggable;
 }
 
 }  // namespace
@@ -422,7 +460,7 @@ void PointerInteraction::updateDrag(glm::vec2 pointer) {
   dragPointer_ = pointer;
   // A copy: adding tags or emitting events below moves entities between flecs tables,
   // which invalidates component pointers.
-  const Draggable draggable = dragHandle_.get<Draggable>();
+  const Draggable draggable = confinedLimits(dragTarget_, dragHandle_.get<Draggable>());
   const glm::vec2 moved = pointer - dragPressPointer_;
   if (!dragActive_) {
     if (glm::length(moved) < draggable.threshold) {

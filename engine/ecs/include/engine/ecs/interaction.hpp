@@ -84,6 +84,12 @@ struct Draggable {
   float threshold{3.0F};    // logical pixels the pointer moves before a drag starts
   std::string dropKind{};   // what is dragged, for DropTarget::accepts; empty = no dropping
   bool returnUnlessDropped{false};  // back to the start position when no target took it
+  /// Keeps the target's shape (its LayoutRect, else BoxVisual, else ImageVisual, turned
+  /// and scaled as it is) inside its parent's rect (the parent's LayoutRect, else its
+  /// ClipsChildren size): the limits narrow so that the shape's upright extent stays
+  /// inside, whatever the rotation. Combined with `min`/`max`; a target larger than the
+  /// parent keeps its left and top edges inside. No effect without a parent rect.
+  bool confine{false};
 };
 /// Tag maintained by PointerInteraction on the Draggable entity (the handle) while dragging.
 struct Dragging {};

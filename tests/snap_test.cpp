@@ -209,6 +209,15 @@ TEST_F(SnapTest, AnAnchorEntityOutsideTheItemFallsBackToTheCentre) {
   EXPECT_EQ(engine::snapAnchorOf(a), glm::vec2(5, 5));
 }
 
+TEST_F(SnapTest, AConfinedItemDoesNotSnapOutOfItsArea) {
+  const flecs::entity area = holder(root, {}).set<engine::ClipsChildren>({.size = {200, 100}});
+  point(area, {195, 50});  // the 20 x 20 peg there would reach x 205
+  const flecs::entity inside = point(area, {160, 50}, {.accepts = "peg", .radius = 40});
+  const flecs::entity a = peg(area, {50, 50}, {.dropKind = "peg", .confine = true});
+  drag({50, 50}, {200, 50});
+  EXPECT_TRUE(a.has<engine::SnappedTo>(inside));  // the farther point that keeps it inside
+}
+
 TEST_F(SnapTest, TheDefaultAnchorIsTheCentre) {
   const flecs::entity a = world.entity()
                               .child_of(root)
