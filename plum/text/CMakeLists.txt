@@ -10,6 +10,6 @@ add_library(plum_text STATIC
   src/text_editor.cpp
   src/text_layout.cpp
   src/utf8.cpp)
-target_include_directories(plum_text PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(plum_text PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_link_libraries(plum_text PUBLIC plum_core PRIVATE Freetype::Freetype harfbuzz::harfbuzz)
 plum_target_defaults(plum_text)

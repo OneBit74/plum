@@ -1,0 +1,69 @@
+# Installs PLUM from a finished build into a prefix inside that build, then configures and
+# builds tests/package (a separate project using find_package(Plum)) and runs its
+# package_check. Run by ctest (test "package_consumer"); cmake -P with:
+#   PLUM_BINARY_DIR   the build to install       PLUM_SOURCE_DIR  the source tree
+#   WORK_DIR          scratch directory          CONFIG           the build's configuration
+#   GENERATOR, CXX_COMPILER, PREFIX_PATH         as in the build, for the consumer project
+#   DEPENDENCY_DIRS   "<package>_DIR=<dir>" entries for the dependencies' CMake packages
+# Lists in PREFIX_PATH and DEPENDENCY_DIRS are separated by "|" (ctest splits arguments at ";").
+
+foreach(var PLUM_BINARY_DIR PLUM_SOURCE_DIR WORK_DIR GENERATOR CXX_COMPILER)
+  if(NOT DEFINED ${var} OR "${${var}}" STREQUAL "")
+    message(FATAL_ERROR "check_package.cmake: ${var} is not set")
+  endif()
+endforeach()
+
+function(run what)
+  execute_process(COMMAND ${ARGN} RESULT_VARIABLE result)
+  if(NOT result EQUAL 0)
+    message(FATAL_ERROR "${what} failed (${result})")
+  endif()
+endfunction()
+
+set(prefix "${WORK_DIR}/prefix")
+set(consumer "${WORK_DIR}/consumer")
+file(REMOVE_RECURSE "${prefix}" "${consumer}")
+
+set(config_args)
+if(CONFIG)
+  set(config_args --config "${CONFIG}")
+endif()
+run("installing PLUM" ${CMAKE_COMMAND} --install "${PLUM_BINARY_DIR}" --prefix "${prefix}" ${config_args})
+
+# Everything lands inside the prefix (absolute install directories would ignore --prefix).
+file(GLOB_RECURSE installed_config "${prefix}/*/PlumConfig.cmake")
+if(NOT installed_config)
+  message(FATAL_ERROR "PlumConfig.cmake was not installed into ${prefix}")
+endif()
+
+# Nothing of the build tree may leak into the package: the consumer sees only the prefix.
+file(GLOB_RECURSE config_files "${prefix}/*.cmake")
+foreach(file IN LISTS config_files)
+  file(READ "${file}" text)
+  string(FIND "${text}" "${PLUM_BINARY_DIR}" at_build)
+  string(FIND "${text}" "${PLUM_SOURCE_DIR}/plum" at_source)
+  if(NOT at_build EQUAL -1 OR NOT at_source EQUAL -1)
+    message(FATAL_ERROR "${file} refers to PLUM's build or source tree")
+  endif()
+endforeach()
+
+set(dependency_args)
+string(REPLACE "|" ";" dependency_dirs "${DEPENDENCY_DIRS}")
+foreach(entry IN LISTS dependency_dirs)
+  list(APPEND dependency_args "-D${entry}")
+endforeach()
+string(REPLACE "|" ";" prefix_path "${PREFIX_PATH}")
+list(PREPEND prefix_path "${prefix}")
+
+set(build_type)
+if(CONFIG)
+  set(build_type "-DCMAKE_BUILD_TYPE=${CONFIG}")
+endif()
+run("configuring the consumer project" ${CMAKE_COMMAND}
+  -S "${PLUM_SOURCE_DIR}/tests/package" -B "${consumer}" -G "${GENERATOR}"
+  "-DCMAKE_CXX_COMPILER=${CXX_COMPILER}" "-DCMAKE_PREFIX_PATH=${prefix_path}"
+  "-DPLUM_SOURCE_DIR=${PLUM_SOURCE_DIR}" ${build_type} ${dependency_args})
+run("building the consumer project" ${CMAKE_COMMAND} --build "${consumer}" ${config_args})
+
+find_program(check package_check PATHS "${consumer}" "${consumer}/${CONFIG}" NO_DEFAULT_PATH REQUIRED)
+run("package_check" "${check}" "${PLUM_SOURCE_DIR}/assets/fonts/Inter-Regular.ttf")

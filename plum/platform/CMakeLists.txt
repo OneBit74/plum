@@ -1,6 +1,6 @@
 # Interface only: what other modules (and tests) depend on.
 add_library(plum_platform_api INTERFACE)
-target_include_directories(plum_platform_api INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(plum_platform_api INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_link_libraries(plum_platform_api INTERFACE plum_core)  # plum_core brings glm
 
 # GLFW implementation of IWindow.

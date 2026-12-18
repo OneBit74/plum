@@ -47,7 +47,7 @@ How the engine works inside (data structures and algorithms): [ALGORITHMS.md](AL
 ```sh
 mkdir -p .nix-profiles && nix develop --profile .nix-profiles/dev  # GCC 16 (clang 22 on macOS), CMake, all dependencies
 cmake --preset debug && cmake --build --preset debug
-ctest --preset debug                         # unit tests (+ GPU tests, label "gpu")
+ctest --preset debug                         # unit tests (+ GPU tests, label "gpu"; the installed package, label "package")
 ./build/debug/sandbox/sandbox                # the demo application: every feature
 ./build/debug/examples/calculator/calculator # a small complete app (see below)
 ./build/debug/examples/clock/clock           # another one: an analog clock
@@ -104,6 +104,44 @@ On macOS (nixpkgs has no Chromium there) give it Chrome with `CHROMIUM=<path>`, 
 `NIXPKGS_ALLOW_UNFREE=1 nix build --impure --no-link --print-out-paths --inputs-from . nixpkgs#google-chrome`
 (`<out>/bin/google-chrome`); it runs Chrome in a window off screen there, because headless
 Chrome on macOS stops drawing frames.
+
+### Using PLUM from another project
+
+The build installs a CMake package (`PLUM_INSTALL`, on except in the web build): static
+libraries, headers and `PlumConfig.cmake`.
+
+```sh
+cmake --install build/release --prefix ~/opt/plum      # or: nix build (result/ is the prefix)
+```
+
+```cmake
+find_package(Plum 0.1 REQUIRED)  # CMAKE_PREFIX_PATH must include the prefix
+add_executable(my_app main.cpp)
+target_link_libraries(my_app PRIVATE Plum::plum)
+```
+
+`Plum::plum` brings everything an application needs (ECS, renderer, window, assets,
+accessibility, the main loop); each module is also a target of its own, named as in the
+[module table](#modules-and-services) without `plum_` (`Plum::ecs`, `Plum::render_api`, ...).
+The same `Plum::` names exist inside PLUM's build, so a project that adds PLUM's source
+with `add_subdirectory` or `FetchContent` links the same targets.
+
+- The libraries are static, so the dependencies PLUM was built with must be found again:
+  glm, GLFW 3.4, flecs, FreeType, HarfBuzz, bgfx (config packages), Fruit (found by the
+  `FindFruit.cmake` installed with the package), and Tracy and AccessKit when PLUM was built
+  with them (`PLUM_PROFILING` and `PLUM_ACCESSKIT` tell after `find_package`). The nix dev
+  shell provides all of them.
+- Your targets need C++26 (`Plum::core` requests `cxx_std_26`). On macOS under nix, set
+  `CMAKE_CXX_SCAN_FOR_MODULES OFF`, as PLUM's build does (the unwrapped `clang-scan-deps`
+  lacks libc++'s paths).
+- PLUM's warning flags and `-Werror` stay inside its build; your code is compiled with
+  your own flags.
+- No web package yet: the web build compiles its dependencies inside the build, so a web
+  application adds PLUM's source tree instead.
+
+The test `package_consumer` (label `package`) checks this: it installs the build into a
+prefix inside it, then builds `tests/package` (the calculator and a small program that
+shapes text and registers the ECS components) against that prefix and runs the program.
 
 ### Continuous integration
 
@@ -204,7 +242,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 
 ## Modules and services
 
-| Module (CMake target) | What it gives you |
+| Module (CMake target; `Plum::<name>` without `plum_`) | What it gives you |
 |---|---|
 | `plum_core` | Profiling macros (`PLUM_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`. |
 | `plum_settings` | `SettingsStore`: settings kept between runs (a file per user; `localStorage` on the web), `persistent<T>` States. |

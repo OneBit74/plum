@@ -36,7 +36,7 @@ Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset a
 flake.nix              dev shells (default, gles, web), package, checks; pinned sources for bgfx/bx/bimg, Fruit, flecs, accesskit-c
 nix/                   packages not in nixpkgs: fruit, flecs, bgfx (+ gles variant), accesskit-c
 CMakePresets.json      presets: debug, release, gles, web (Ninja, build/<preset>)
-cmake/                 PlumTargets (warnings, plum_target_defaults), PlumDependencies (Fruit, AccessKit found by hand), PlumWebDependencies
+cmake/                 PlumTargets (warnings, plum_target_defaults), PlumDependencies, FindFruit/FindAccessKit (no CMake packages upstream), PlumConfig.cmake.in (installed package), PlumWebDependencies
 plum/core              profiling.hpp macros, State<T>, slot map; links glm + Fruit (+ Tracy), requires cxx_std_26
 plum/settings          SettingsStore (settings kept between runs: file per user, localStorage on the web), persistent<T>
 plum/platform          IWindow, IWindowSystem, IClipboard, input events; GLFW impl
@@ -51,7 +51,7 @@ examples/              small complete programs (calculator/, clock/)
 bench/                 ui_bench: per-phase frame timings of an app screen (release build, needs a GPU)
 docs/                  GUIDE.md, ALGORITHMS.md, design/, examples/ (guide recipes and pictures)
 tools/                 browser smoke/interaction tests, profile.sh, serve-web.sh, test asset generators
-tests/                 unit tests (mocks, no GPU), gpu/ (real renderer, hidden windows), web/ (Node)
+tests/                 unit tests (mocks, no GPU), gpu/ (real renderer, hidden windows), web/ (Node), package/ (a project using the installed package)
 ```
 
 Architecture decisions to preserve:
@@ -73,7 +73,7 @@ Other shells: `nix develop .#web` + preset `web` (Emscripten), `nix develop .#gl
 
 Pitfalls found so far:
 
-- Use `nix develop --profile`: a plain shell is no GC root, and Determinate Nix's automatic GC deleted its packages mid-build.
+- Use `nix develop --profile`: a plain shell is no GC root, and Determinate Nix's automatic GC deleted its packages mid-build. `nix develop <profile>` reuses the saved environment: after the flake's shell changes (e.g. the PLUM rename of the `ENGINE_*` variables) refresh it with `nix develop .#<shell> --profile <profile>`.
 - The git repo must use SHA-1 objects (nix/libgit2 and GitHub cannot read SHA-256 repos).
 - Fruit 3.7.1: needs `-DCMAKE_POLICY_VERSION_MINIMUM=3.5` under CMake 4, ships no CMake/pkg-config files (found by hand), needs `-include type_traits` with libc++, and a patch for a missing move constructor (`nix/fruit-holder-move.patch`). Fruit component-function arguments must be hashable: pass pointers.
 - `Xlib.h` macros break Fruit headers: code including `glfw3native.h` lives in `platform/src/glfw_native.cpp` and never includes Fruit.
@@ -99,7 +99,7 @@ Completed items are removed from this list (owner, 2026-12-17); what was built i
    4. *Text and input:* IME composition, emacs-style Ctrl bindings on Mac text fields (Ctrl+A/E/K), explicit bidi controls (RLE, LRI, ...) and a forced paragraph direction, a caret affinity for soft-wrap boundaries, hit areas for text runs, kinetic (fling) scrolling for touch, key repeat acceleration for scrolling.
    5. *Paths:* hit tests on strokes and fills (a `PathVisual` does not take the pointer yet), layout measuring a `PathVisual` (now it needs a size given), a self-intersecting translucent stroke blends twice where it crosses, antialiased edges for bent images (the strip uses the image's own edges), a browser-test step for the Gallery's Paths page.
    6. *Rendering:* sRGB-correct blending and filtering, nine-slice images, resolution-aware (@2x) images, per-corner theme radius roles (the sandbox card's header takes `windowRadius` once, so it does not follow theme changes), rounded images (avatars), exact Gaussian shadow corners (the distance-based blur is a little fuller outside corners).
-   7. *Platforms and testing:* native Wayland (needs a `wl_egl_window` for bgfx), Windows and ARM builds with CI runners; a test on a real browser GPU, especially mobile (medium precision); the minimized-window pause on a desktop (owner); kept frames and partial redraws on Vulkan/OpenGL/X11; an engine-level `TestId` for UI tests if apps want the sandbox's anchor scheme; a radio group step in the browser interaction test.
+   7. *Platforms and testing:* native Wayland (needs a `wl_egl_window` for bgfx), Windows and ARM builds with CI runners; a test on a real browser GPU, especially mobile (medium precision); the minimized-window pause on a desktop (owner); kept frames and partial redraws on Vulkan/OpenGL/X11; an engine-level `TestId` for UI tests if apps want the sandbox's anchor scheme; a radio group step in the browser interaction test; the CMake package: no web (Emscripten) package (its dependencies are built inside PLUM's build), no shared libraries, no pkg-config file, not tried on Windows.
 3. **Desktop and games from one engine** (owner, 2026-12-17; order of the groups is the suggested order; IME and Windows builds are under 2.4 and 2.7):
    1. *Decide early (they shape the API; design note for the first two: `docs/design/accessibility-and-binding.md`, open questions at its end):* accessibility, the open parts (the tree, actions and the macOS adapter exist, see "Accessibility"): Windows and Linux adapters (`accesskit_windows_subclassing_adapter_new` on the HWND, `accesskit_unix_adapter_new`), text runs for character-wise reading of text fields, scroll actions, live regions for status text, a check with a screen reader in Safari and Chrome (Firefox done; CI checks Chromium's tree), editing text fields through the page's elements (mobile screen readers type into the focused element); native windows, the open parts (see "Several native windows"): owner windows on Windows/Linux (X11 transient hint compiled, not tried), checking on Vulkan/OpenGL/D3D that a window not drawn into keeps its picture while another presents (checked in bgfx's Metal source only), a preview of a torn-off tab following the pointer, a drop where windows overlap going to the bar in the window in front (now the first matching bar wins), keeping a native window on screen when the user resizes it or the monitors change while it is open (made windows are kept on screen, see "Several native windows"), trying by hand what the session has not driven yet (the native modal dialog's buttons, VoiceOver in a second window, right clicks and context menus in a native window), frames during live resize on Windows/X11 (GLFW blocks there too; only macOS is handled); directional focus navigation (arrow keys and gamepad move to the nearest control in that direction, in `FocusManager` next to the Tab order).
    2. *Embedding in games:* rendering the UI into a texture (world-space panels, in-game screens, post effects; the partial-redraw canvas is already a render target); the UI rendering into views the game chooses, between its own passes, instead of owning `bgfx::frame()`; custom shaders per UI element (materials).
@@ -131,6 +131,12 @@ Out of scope for now: font hinting (sharper small text is approached differently
 - The interaction test drives Chromium in real time over the DevTools protocol (Node's WebSocket). The sandbox logs `sandbox: anchor <name> x y w h` after its first frame and `sandbox: ...` lines from handlers (`report(...)`); the test waits for them. Don't use `--virtual-time-budget` (no frames between events). Chromium is started from its store path so `$!` is Chromium (killing the `nix shell` wrapper broke cleanup once).
 - On the Mac: `CHROMIUM=<path>` with nixpkgs' `google-chrome` (`NIXPKGS_ALLOW_UNFREE=1 nix build --impure`, store only, a GC removes it). Headless Chrome on macOS stops `requestAnimationFrame` after the first input, so on Darwin the script opens a window off screen instead.
 - Slow SwiftShader frames put several input events into one frame; widget code must not assume one key per frame (e.g. tab arrows count from `Tabs::selected`).
+
+### Installed package
+
+- `PLUM_INSTALL` (on except for the web) installs static libraries, headers and `lib/cmake/Plum` (`PlumConfig.cmake`, `PlumTargets.cmake`, version file with `SameMinorVersion`, and `FindFruit.cmake`/`FindAccessKit.cmake`). `Plum::plum` links what an app needs; every module is `Plum::<name>` (`EXPORT_NAME` without `plum_`), also as aliases in the build tree for `add_subdirectory`/`FetchContent`.
+- The config finds the dependencies again (`find_dependency`; Tracy and AccessKit only when the build had them, `PLUM_PROFILING`/`PLUM_ACCESSKIT` record that). Include paths are `BUILD_INTERFACE` only (installed: `include/`); `plum_render_pipelines`' `src/` is for the GPU tests only. Warning flags reach targets as compile options taken from `plum_warnings`, not as a link, so the export does not mention them.
+- Test `package_consumer` (`tests/package/check_package.cmake`): installs the build into `build/<preset>/tests/package/prefix`, fails if an installed `.cmake` file names the build or source tree, builds `tests/package` (the calculator and `package_check`, which shapes text and registers ECS components) against it with the build's compiler, generator, prefix path and dependency `_DIR`s, and runs `package_check`. Runs in `nix build` too.
 
 ### Platform and web
 

@@ -7,3 +7,65 @@ add_subdirectory(text)
 add_subdirectory(assets)
 add_subdirectory(ecs)
 add_subdirectory(app)
+
+# Everything an application links: Plum::plum. Every module is also available as
+# Plum::<module> (Plum::ecs, Plum::render_api, ...), the same names in this build (for
+# add_subdirectory/FetchContent) as in the installed package.
+add_library(plum INTERFACE)
+target_link_libraries(plum INTERFACE plum_accessibility plum_app plum_assets plum_ecs plum_platform plum_render)
+
+set(PLUM_EXPORTED_TARGETS
+  plum plum_core plum_settings plum_platform_api plum_platform plum_accessibility_api plum_accessibility
+  plum_text plum_image plum_render_api plum_render_batching plum_render_pipelines plum_render plum_assets
+  plum_ecs plum_app)
+foreach(target IN LISTS PLUM_EXPORTED_TARGETS)
+  if(target STREQUAL "plum")
+    set(export_name plum)
+  else()
+    string(REGEX REPLACE "^plum_" "" export_name ${target})
+  endif()
+  set_target_properties(${target} PROPERTIES EXPORT_NAME ${export_name})
+  add_library(Plum::${export_name} ALIAS ${target})
+endforeach()
+
+# The installed package: libraries, headers, PlumConfig.cmake (find_package(Plum)).
+# Not for the web build: it compiles its dependencies inside this build.
+if(PLUM_INSTALL)
+  include(GNUInstallDirs)
+  include(CMakePackageConfigHelpers)
+  # Destinations relative to the prefix, so the package can be moved (and
+  # `cmake --install --prefix` works): nix's CMake hook passes absolute directories inside
+  # the prefix.
+  foreach(kind LIBDIR INCLUDEDIR)
+    set(PLUM_INSTALL_${kind} ${CMAKE_INSTALL_${kind}})
+    if(IS_ABSOLUTE "${PLUM_INSTALL_${kind}}")
+      file(RELATIVE_PATH relative "${CMAKE_INSTALL_PREFIX}" "${PLUM_INSTALL_${kind}}")
+      if(NOT relative MATCHES "^\\.\\.")
+        set(PLUM_INSTALL_${kind} ${relative})
+      endif()
+    endif()
+  endforeach()
+  set(PLUM_CMAKE_DIR ${PLUM_INSTALL_LIBDIR}/cmake/Plum)
+
+  install(TARGETS ${PLUM_EXPORTED_TARGETS} EXPORT PlumTargets
+    ARCHIVE DESTINATION ${PLUM_INSTALL_LIBDIR}
+    LIBRARY DESTINATION ${PLUM_INSTALL_LIBDIR}
+    INCLUDES DESTINATION ${PLUM_INSTALL_INCLUDEDIR})
+  foreach(module core settings platform accessibility text render assets ecs app)
+    install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${module}/include/ DESTINATION ${PLUM_INSTALL_INCLUDEDIR})
+  endforeach()
+  install(EXPORT PlumTargets NAMESPACE Plum:: DESTINATION ${PLUM_CMAKE_DIR})
+
+  configure_package_config_file(${PROJECT_SOURCE_DIR}/cmake/PlumConfig.cmake.in
+    ${CMAKE_CURRENT_BINARY_DIR}/PlumConfig.cmake
+    INSTALL_DESTINATION ${PLUM_CMAKE_DIR})
+  # 0.x: a new minor version may break the API.
+  write_basic_package_version_file(${CMAKE_CURRENT_BINARY_DIR}/PlumConfigVersion.cmake
+    COMPATIBILITY SameMinorVersion)
+  install(FILES
+    ${CMAKE_CURRENT_BINARY_DIR}/PlumConfig.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/PlumConfigVersion.cmake
+    ${PROJECT_SOURCE_DIR}/cmake/FindFruit.cmake
+    ${PROJECT_SOURCE_DIR}/cmake/FindAccessKit.cmake
+    DESTINATION ${PLUM_CMAKE_DIR})
+endif()

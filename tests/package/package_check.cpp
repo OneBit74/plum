@@ -1,0 +1,63 @@
+// Uses PLUM through its installed package (see CMakeLists.txt next to this file), on the
+// CPU only: loads and shapes a font, edits text, registers the ECS components. Prints
+// "package check: ok" and exits with 0 when all of it works.
+
+#include <cstdio>
+#include <exception>
+#include <string>
+
+#include <flecs.h>
+
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/text/font_face.hpp"
+#include "plum/text/slug_font_data.hpp"
+#include "plum/text/text_editor.hpp"
+#include "plum/text/text_layout.hpp"
+
+namespace {
+
+bool check(bool ok, const char* what) {
+  if (!ok) {
+    std::fprintf(stderr, "package check: %s failed\n", what);
+  }
+  return ok;
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc != 2) {
+    std::fprintf(stderr, "usage: package_check <font file>\n");
+    return 2;
+  }
+  try {
+    bool ok = true;
+
+    // FreeType and HarfBuzz, linked through the package.
+    plum::SlugFont font{plum::FontFace{argv[1]}};
+    const plum::TextMetrics metrics = plum::measureText(font, "Hello, PLUM", 16.0F);
+    ok &= check(metrics.width > 40.0F && metrics.lineHeight > 10.0F, "measuring text");
+
+    plum::TextEditor editor;
+    editor.setText("PLUM");
+    editor.moveEnd(false);
+    editor.insert("!");
+    ok &= check(editor.text() == "PLUM!", "editing text");
+
+    // flecs and the ECS module.
+    flecs::world world;
+    plum::registerLayoutComponents(world);
+    const flecs::entity root = world.entity().set<plum::LayoutContainer>({.gap = 4});
+    ok &= check(root.has<plum::LayoutContainer>() && root.get<plum::LayoutContainer>().gap == 4.0F,
+                "the ECS components");
+
+    if (ok) {
+      std::printf("package check: ok\n");
+    }
+    return ok ? 0 : 1;
+  } catch (const std::exception& e) {
+    std::fprintf(stderr, "package check: %s\n", e.what());
+    return 1;
+  }
+}

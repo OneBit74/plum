@@ -2,7 +2,7 @@
 # implementation binds it to the window: AccessKit's adapter where the build has it, a
 # hidden copy of the tree in the page on the web, otherwise one that is never active.
 add_library(plum_accessibility_api INTERFACE)
-target_include_directories(plum_accessibility_api INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(plum_accessibility_api INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_link_libraries(plum_accessibility_api INTERFACE plum_core)
 
 add_library(plum_accessibility STATIC src/accessibility.cpp)

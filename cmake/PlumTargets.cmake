@@ -19,5 +19,7 @@ function(plum_target_defaults target)
     return()
   endif()
   set_target_properties(${target} PROPERTIES CXX_EXTENSIONS OFF)
-  target_link_libraries(${target} PRIVATE plum_warnings)
+  # Compile options rather than a link to plum_warnings, so the installed package does not
+  # mention it.
+  target_compile_options(${target} PRIVATE $<TARGET_PROPERTY:plum_warnings,INTERFACE_COMPILE_OPTIONS>)
 endfunction()

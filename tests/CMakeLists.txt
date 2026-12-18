@@ -97,3 +97,24 @@ if(PLUM_BUILD_GPU_TESTS)
       RESOURCE_LOCK window)
   endforeach()
 endif()
+
+# The installed package as another project uses it: installs this build into a prefix,
+# builds tests/package (find_package(Plum)) against it and runs its check. The consumer
+# finds the dependencies where this build found them.
+if(PLUM_INSTALL)
+  set(_plum_dependency_dirs)
+  foreach(package glm glfw3 flecs harfbuzz bgfx Tracy)
+    if(${package}_DIR)
+      list(APPEND _plum_dependency_dirs "${package}_DIR=${${package}_DIR}")
+    endif()
+  endforeach()
+  string(REPLACE ";" "|" _plum_dependency_dirs "${_plum_dependency_dirs}")
+  string(REPLACE ";" "|" _plum_prefix_path "${CMAKE_PREFIX_PATH}")
+  add_test(NAME package_consumer COMMAND ${CMAKE_COMMAND}
+    -DPLUM_BINARY_DIR=${PROJECT_BINARY_DIR} -DPLUM_SOURCE_DIR=${PROJECT_SOURCE_DIR}
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/package -DCONFIG=$<CONFIG>
+    "-DGENERATOR=${CMAKE_GENERATOR}" -DCXX_COMPILER=${CMAKE_CXX_COMPILER}
+    "-DPREFIX_PATH=${_plum_prefix_path}" "-DDEPENDENCY_DIRS=${_plum_dependency_dirs}"
+    -P ${CMAKE_CURRENT_SOURCE_DIR}/package/check_package.cmake)
+  set_tests_properties(package_consumer PROPERTIES LABELS package TIMEOUT 600)
+endif()

@@ -1,10 +1,10 @@
 add_library(plum_render_api INTERFACE)
-target_include_directories(plum_render_api INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(plum_render_api INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_link_libraries(plum_render_api INTERFACE plum_platform_api plum_text plum_image)
 
 # Image decoding (bimg, part of the bgfx package) and mipmaps; CPU only, unit-tested.
 add_library(plum_image STATIC src/atlas_packer.cpp src/image_data.cpp)
-target_include_directories(plum_image PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/include)
+target_include_directories(plum_image PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_link_libraries(plum_image PUBLIC plum_core PRIVATE bgfx::bimg_decode bgfx::bimg bgfx::bx)
 plum_target_defaults(plum_image)
 
@@ -35,7 +35,7 @@ bgfx_compile_shaders(
 add_library(plum_render_pipelines STATIC src/bgfx_quad_pipelines.cpp src/bgfx_image_atlas.cpp
   ${PLUM_VERTEX_SHADERS} ${PLUM_FRAGMENT_SHADERS})
 target_include_directories(plum_render_pipelines
-  PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src
+  PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>  # the GPU tests use its internals
   PRIVATE ${PLUM_SHADER_OUTPUT_DIR})
 # embedded_shader.h includes bx headers directly.
 target_link_libraries(plum_render_pipelines PUBLIC plum_render_batching bgfx::bgfx bgfx::bx)
