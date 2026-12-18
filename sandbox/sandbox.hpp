@@ -18,6 +18,7 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/persistence.hpp"
+#include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/platform/window.hpp"
 #include "plum/render/renderer.hpp"
@@ -60,12 +61,15 @@ struct ClickCounter {
 // Animated components and animations ask for no frames, so the UI can go idle).
 struct DemoMotion {};
 
-// A new child entity of `parent`: inside a layout container it is laid out (once a visual
-// or layout component gives it a Transform2D).
-flecs::entity child(flecs::entity parent);
-// An entity under `parent` at `position`, drawn at `z` on `layer` (not laid out).
-flecs::entity place(flecs::entity parent, glm::vec2 position, float z = 0.0F, std::uint8_t layer = 0,
-                    float rotation = 0.0F);
+// A bundle (see spawn): placed by hand at `position`, drawn at `z` on `layer`. Used for the
+// freely placed content outside the windows: spawn(root, placedAt({40, 60}, 2), BoxVisual{...}).
+struct PlacedAt : Bundle {
+  Transform2D transform{};
+  DrawOrder order{};
+};
+inline PlacedAt placedAt(glm::vec2 position, float z = 0.0F, std::uint8_t layer = 0, float rotation = 0.0F) {
+  return {.transform = {.position = position, .rotation = rotation}, .order = {.layer = layer, .z = z}};
+}
 // A caption and a control side by side (the control is added to the returned row).
 flecs::entity captioned(flecs::entity parent, const char* caption);
 // A form: a grid of a caption column and a growing control column.

@@ -53,34 +53,25 @@ void logAnchorsWhenLaidOut(flecs::entity window) {
 }
 
 flecs::entity remembered(flecs::entity window, const char* key) {
-  return window.set<Home>({window.get<Transform2D>().position}).set<Persist>({std::string{"windows/"} + key});
-}
-
-flecs::entity child(flecs::entity parent) { return parent.world().entity().child_of(parent); }
-
-flecs::entity place(flecs::entity parent, glm::vec2 position, float z, std::uint8_t layer, float rotation) {
-  return parent.world()
-      .entity()
-      .child_of(parent)
-      .set<Transform2D>({.position = position, .rotation = rotation})
-      .set<DrawOrder>({.layer = layer, .z = z});
+  return compose(window, Home{window.get<Transform2D>().position}, Persist{std::string{"windows/"} + key});
 }
 
 flecs::entity captioned(flecs::entity parent, const char* caption) {
-  const flecs::entity row = child(parent).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8,
-                                                                 .align = LayoutAlign::Center});
+  const flecs::entity row = spawn(parent,
+                                  LayoutContainer{.direction = LayoutDirection::Row, .gap = 8,
+                                                  .align = LayoutAlign::Center});
   makeLabel(row, caption, 14.0F, ThemeColor::TextDim).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
   return row;
 }
 
 flecs::entity makeForm(flecs::entity parent) {
-  return child(parent).set<LayoutContainer>(
-      {.gap = 8, .align = LayoutAlign::Center, .columns = {SizeRule::fit(), SizeRule::grow()}});
+  return spawn(parent,
+               LayoutContainer{.gap = 8, .align = LayoutAlign::Center, .columns = {SizeRule::fit(), SizeRule::grow()}});
 }
 
 flecs::entity formRow(flecs::entity form, const char* caption, LayoutAlign align, TextField field) {
   makeLabel(form, caption, 15.0F, ThemeColor::TextDim).set<LayoutItem>({.alignSelf = align});
-  return child(form).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()}).set<TextField>(std::move(field));
+  return spawn(form, LayoutItem{SizeRule::grow(), SizeRule::fit()}, std::move(field));
 }
 
 }  // namespace sandbox

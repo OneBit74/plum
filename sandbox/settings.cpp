@@ -66,8 +66,9 @@ void openResetDialog(flecs::entity root, const Settings& settings) {
   makeLabel(dialog, "Sound, Vsync and the detail level go back to their defaults.", 14.0F, ThemeColor::TextDim)
       .ensure<TextVisual>()
       .wrap = true;
-  const flecs::entity buttons = child(dialog).set<LayoutContainer>(
-      {.direction = LayoutDirection::Row, .gap = 8, .justify = LayoutJustify::End});
+  const flecs::entity buttons = spawn(
+      dialog,
+      LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .justify = LayoutJustify::End});
   makeButton(buttons, "Cancel").set<Anchor>({"ResetCancel"}).observe<Click>([dialog](Click&) {
     report("reset cancelled");
     afterEvents(dialog.world(), [dialog] { dialog.destruct(); });
@@ -96,8 +97,9 @@ void openNativeResetDialog(flecs::world world, const Settings& settings) {
   makeLabel(dialog, "Sound, Vsync and the detail level go back to their defaults.", 14.0F, ThemeColor::TextDim)
       .ensure<TextVisual>()
       .wrap = true;
-  const flecs::entity buttons = child(dialog).set<LayoutContainer>(
-      {.direction = LayoutDirection::Row, .gap = 8, .justify = LayoutJustify::End});
+  const flecs::entity buttons = spawn(
+      dialog,
+      LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .justify = LayoutJustify::End});
   const auto close = [dialog](const char* how) {
     report("native reset %s", how);
     afterEvents(dialog.world(), [dialog] { dialog.destruct(); });
@@ -128,13 +130,14 @@ void openInspector(flecs::world world, const Settings& settings) {
       .ensure<TextVisual>()
       .wrap = true;
   const flecs::entity sound =
-      child(inspector).set<Checkbox>({.label = "Sound", .size = 14.0F}).set<Anchor>({"InspectorSound"});
+      spawn(inspector, Checkbox{.label = "Sound", .size = 14.0F}, Anchor{"InspectorSound"});
   bind(sound, &Checkbox::checked, settings.sound);
   sound.observe<Toggled>([](Toggled& t) { report("sound %s (inspector)", t.on ? "on" : "off"); });
-  const flecs::entity vsync = child(inspector).set<ToggleSwitch>({.label = "Vsync", .size = 14.0F});
+  const flecs::entity vsync = spawn(inspector, ToggleSwitch{.label = "Vsync", .size = 14.0F});
   bind(vsync, &ToggleSwitch::on, settings.vsync);
-  const flecs::entity detail = child(inspector).set<RadioGroup>(
-      {.options = {"Low", "Mid", "High"}, .direction = LayoutDirection::Row, .size = 14.0F});
+  const flecs::entity detail = spawn(
+      inspector,
+      RadioGroup{.options = {"Low", "Mid", "High"}, .direction = LayoutDirection::Row, .size = 14.0F});
   bind(detail, &RadioGroup::selected, settings.detail);
   const auto close = [inspector](const char* how) {
     report("inspector closed (%s)", how);
@@ -151,7 +154,7 @@ void openInspector(flecs::world world, const Settings& settings) {
                   static_cast<double>(monitor.contentScale));
     makeLabel(inspector, line, 12.0F, ThemeColor::TextDim);
   }
-  const flecs::entity buttons = child(inspector).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 6});
+  const flecs::entity buttons = spawn(inspector, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6});
   // Asks in an application-modal OS window: neither this window nor the main one takes
   // input until it is answered.
   makeButton(buttons, "Reset\u2026").observe<Click>([world, settings](Click&) {
@@ -178,16 +181,18 @@ void openInspector(flecs::world world, const Settings& settings) {
 flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
   const Settings settings = loadSettings(store);
   const flecs::entity window = makeWindow(root, {.position = {20.0F, 130.0F}, .layer = 3, .title = "Settings"});
-  const flecs::entity sound = child(window).set<Checkbox>({.label = "Sound"}).set<Anchor>({"SoundCheckbox"});
+  const flecs::entity sound = spawn(window, Checkbox{.label = "Sound"}, Anchor{"SoundCheckbox"});
   bind(sound, &Checkbox::checked, settings.sound);
   sound.observe<Toggled>([](Toggled& t) { report("sound %s", t.on ? "on" : "off"); });
-  const flecs::entity vsync = child(window).set<ToggleSwitch>({.label = "Vsync"}).set<Anchor>({"VsyncToggle"});
+  const flecs::entity vsync = spawn(window, ToggleSwitch{.label = "Vsync"}, Anchor{"VsyncToggle"});
   bind(vsync, &ToggleSwitch::on, settings.vsync);
   vsync.observe<Toggled>([](Toggled& t) { report("vsync %s", t.on ? "on" : "off"); });
   // Pauses the decorative motion: with nothing moving, on-demand frames stop and the
   // stats line shows the idle CPU use.
-  child(window).set<ToggleSwitch>({.on = true, .label = "Demo motion"}).set<Anchor>({"DemoMotion"}).set<Tooltip>(
-      {.text = "Off: nothing moves by itself, so frames are drawn only on input"})
+  spawn(window,
+        ToggleSwitch{.on = true, .label = "Demo motion"},
+        Anchor{"DemoMotion"},
+        Tooltip{.text = "Off: nothing moves by itself, so frames are drawn only on input"})
       .observe<Toggled>([](flecs::entity self, Toggled& t) {
         self.world().query_builder<Animated>().with<DemoMotion>().build().each(
             [on = t.on](Animated& animated) { animated.paused = !on; });
@@ -197,10 +202,10 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
       });
   // The main window in full screen (macOS: a Space of its own); kept between runs with
   // the window's place (setSettings' main window key).
-  fullscreenSwitch = child(window)
-                         .set<ToggleSwitch>({.label = "Full screen"})
-                         .set<Anchor>({"FullscreenToggle"})
-                         .set<Tooltip>({.text = "The main window in full screen; it opens so again next time"});
+  fullscreenSwitch = spawn(window,
+                           ToggleSwitch{.label = "Full screen"},
+                           Anchor{"FullscreenToggle"},
+                           Tooltip{.text = "The main window in full screen; it opens so again next time"});
   fullscreenSwitch.observe<Toggled>([](Toggled& t) {
     if (mainWindow != nullptr) {
       mainWindow->setFullscreen(t.on);
@@ -210,7 +215,7 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
   cpuLine = makeLabel(window, "CPU", 13.0F, ThemeColor::TextDim);
   cpuLine.ensure<TextVisual>().features = "tnum";
   const flecs::entity detail =
-      child(window).set<RadioGroup>({.options = {"Low", "Mid", "High"}, .direction = LayoutDirection::Row});
+      spawn(window, RadioGroup{.options = {"Low", "Mid", "High"}, .direction = LayoutDirection::Row});
   bind(detail, &RadioGroup::selected, settings.detail);
   detail.observe<SelectionChanged>([](SelectionChanged& changed) { report("detail %s", detailName(changed.index)); });
   // Computed from all three: follows clicks, the menu and the reset alike. The effect
@@ -224,24 +229,21 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
     report("settings now: sound %s, vsync %s, detail %s", settings.sound.get() ? "on" : "off",
            settings.vsync.get() ? "on" : "off", detailName(settings.detail.get()));
   });
-  const flecs::entity actions = child(window).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 6});
-  makeButton(actions, "Inspector\u2026")
-      .set<Anchor>({"InspectorButton"})
-      .set<Tooltip>({.text = "The same settings in a window of its own"})
+  const flecs::entity actions = spawn(window, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6});
+  compose(makeButton(actions, "Inspector\u2026"), Anchor{"InspectorButton"},
+          Tooltip{.text = "The same settings in a window of its own"})
       .observe<Click>([root, settings](Click&) {
         afterEvents(root.world(), [=] { openInspector(root.world(), settings); });
       });
-  makeButton(actions, "Reset\u2026")
-      .set<Anchor>({"ResetButton"})
-      .set<Tooltip>({.text = "Puts Sound, Vsync and the detail level back to their defaults, after asking"})
+  compose(makeButton(actions, "Reset\u2026"), Anchor{"ResetButton"},
+          Tooltip{.text = "Puts Sound, Vsync and the detail level back to their defaults, after asking"})
       .observe<Click>([root, settings](Click&) {
         afterEvents(root.world(), [=] { openResetDialog(root, settings); });
       });
   // The settings, window places, tabs and scroll offsets are kept between runs; Forget
   // drops them all, and the next start begins with the defaults.
-  makeButton(actions, "Forget")
-      .set<Anchor>({"ForgetButton"})
-      .set<Tooltip>({.text = "Forgets the saved settings and layout: the next start begins fresh"})
+  compose(makeButton(actions, "Forget"), Anchor{"ForgetButton"},
+          Tooltip{.text = "Forgets the saved settings and layout: the next start begins fresh"})
       .observe<Click>([&store](Click&) {
         store.forget();
         report("settings forgotten");

@@ -18,6 +18,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/spawn.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -79,20 +80,21 @@ int segmentsOf(char c) {
 std::array<std::array<flecs::entity, 8>, kDigits> segments;  // [digit][segment]
 
 void buildDisplay(flecs::entity parent) {
-  const flecs::entity display = parent.world().entity().child_of(parent)
-      .set<LayoutContainer>({.direction = LayoutDirection::Row, .padding = glm::vec4{14}, .gap = 4,
-                             .justify = LayoutJustify::Center})
-      .set<BoxVisual>({.color = {0.05F, 0.03F, 0.03F, 1.0F}})
-      .set<Themed>({.radius = ThemeRadius::Control});
+  const flecs::entity display = spawn(
+      parent,
+      LayoutContainer{.direction = LayoutDirection::Row, .padding = glm::vec4{14}, .gap = 4,
+                      .justify = LayoutJustify::Center},
+      BoxVisual{.color = {0.05F, 0.03F, 0.03F, 1.0F}},
+      Themed{.radius = ThemeRadius::Control});
   for (auto& digit : segments) {
     // A fixed-size cell; the segments inside are Floating, placed by hand.
-    const flecs::entity cell = parent.world().entity().child_of(display).set<LayoutItem>(
-        {.width = SizeRule::fixed(kWidth + 3 + kThickness), .height = SizeRule::fixed(kHeight)});
+    const flecs::entity cell = spawn(
+        display,
+        LayoutItem{.width = SizeRule::fixed(kWidth + 3 + kThickness), .height = SizeRule::fixed(kHeight)});
     for (int s = 0; s < 8; ++s) {
-      digit[s] = parent.world().entity().child_of(cell).add<Floating>()
-          .set<Transform2D>({.position = kSegments[s][0]})
-          .set<BoxVisual>({.size = kSegments[s][1], .color = kUnlit, .pivot = {0, 0},
-                           .cornerRadii = glm::vec4{1.5F}});
+      digit[s] = spawn(cell, floatingAt(kSegments[s][0]),
+                       BoxVisual{.size = kSegments[s][1], .color = kUnlit, .pivot = {0, 0},
+                                 .cornerRadii = glm::vec4{1.5F}});
     }
   }
 }
@@ -175,9 +177,10 @@ void press(char key) {
 }
 
 void buildKeypad(flecs::entity parent) {
-  const flecs::entity pad = parent.world().entity().child_of(parent).set<LayoutContainer>(
-      {.gap = 8, .align = LayoutAlign::Stretch, .columns = {SizeRule::grow(), SizeRule::grow(),
-                                                            SizeRule::grow(), SizeRule::grow()}});
+  const flecs::entity pad = spawn(
+      parent,
+      LayoutContainer{.gap = 8, .align = LayoutAlign::Stretch, .columns = {SizeRule::grow(), SizeRule::grow(),
+                                                                           SizeRule::grow(), SizeRule::grow()}});
   for (const char key : std::string{"789/456*123-C0=+"}) {
     const bool isDigit = key >= '0' && key <= '9';
     const flecs::entity button = makeButton(pad, std::string(1, key),
@@ -212,10 +215,9 @@ int main() {
 
   const flecs::entity root = world.entity("scene").set<Transform2D>({});
   // A column that fills the window: the display on top, the keys below.
-  const flecs::entity panel = world.entity().child_of(root)
-      .set<LayoutContainer>({.padding = glm::vec4{16}, .gap = 16, .align = LayoutAlign::Stretch})
-      .set<BoxVisual>({})
-      .set<Themed>({.box = ThemeColor::Window});
+  const flecs::entity panel = spawn(root,
+                                    LayoutContainer{.padding = glm::vec4{16}, .gap = 16, .align = LayoutAlign::Stretch},
+                                    surface(ThemeColor::Window));
   buildDisplay(panel);
   buildKeypad(panel);
   show("0");

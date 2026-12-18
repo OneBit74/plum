@@ -33,6 +33,19 @@ The sandbox (`sandbox/`: one file per window, see `sandbox/sandbox.hpp`) demonst
 - Keep the sandbox tidy: group demos by topic in windows that fit the default window size,
   and rather add a page to a tabbed window than crowd the screen.
 
+## Best practices in examples
+
+The owner asked (2026-12-18) that the examples, the sandbox and the guide's recipes always
+demonstrate the engine's best practices; people copy from them. When a better way to do
+something is added, convert them in the same piece of work. Current conventions:
+
+- New entities: `spawn(parent, components...)` (`plum/ecs/spawn.hpp`), not
+  `world.entity().child_of(parent).set<...>(...)` chains; engine bundles (`surface`,
+  `floatingAt`) where they fit, own bundles (`struct X : plum::Bundle`) for combinations
+  used more than once.
+- Two or more components on an existing entity (e.g. what `makeButton` returns):
+  `compose(entity, components...)`; a single one may stay `set<C>(...)`.
+
 ## Algorithms and data structures
 
 `docs/ALGORITHMS.md` describes the engine's data structures and algorithms, with the files

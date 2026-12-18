@@ -31,24 +31,26 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
 
   // Header: icon, title, close button (pushed to the end). Dragging the header moves the panel.
   const flecs::entity header =
-      child(panel)
-          .set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center})
-          .set<Draggable>({.target = panel})
-          .set<Anchor>({"panelHeader"});
+      spawn(panel,
+            LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center},
+            Draggable{.target = panel},
+            Anchor{"panelHeader"});
   header.observe<DragStart>([](DragStart& start) { report("panel from %.1f %.1f", start.position.x, start.position.y); });
   header.observe<DragEnd>([](DragEnd& end) { report("panel at %.1f %.1f", end.position.x, end.position.y); });
-  child(header).set<ImageVisual>({.path = "images/icon-128.png", .size = {22, 22}});
+  spawn(header, ImageVisual{.path = "images/icon-128.png", .size = {22, 22}});
   makeLabel(header, "Layout panel", 19.0F, light);
-  makeButton(header, "", {.role = ThemeColor::Danger, .padding = glm::vec4{0.0F}, .radius = ThemeRadius::Round})
-      .set<LayoutItem>({.width = SizeRule::fixed(22), .height = SizeRule::fixed(22), .pushToEnd = true})
-      .set<Tooltip>({.text = "Hide the panel"});
+  const flecs::entity hide =
+      makeButton(header, "", {.role = ThemeColor::Danger, .padding = glm::vec4{0.0F}, .radius = ThemeRadius::Round});
+  compose(hide,
+          LayoutItem{.width = SizeRule::fixed(22), .height = SizeRule::fixed(22), .pushToEnd = true},
+          Tooltip{.text = "Hide the panel"});
 
   // Text fields: click or Tab into them; arrows, Ctrl+arrows, Shift to select, Home/End,
   // Ctrl+A/C/X/V, double click selects a word. Long text scrolls and is clipped. Enter
   // shows the submitted text in the status line below.
   // Created now (the fields' observers write to it), attached below them after the loop.
-  const flecs::entity status = panel.world().entity().set<TextVisual>({.text = "Enter submits a field", .size = 13.0F})
-                                   .set<Themed>({.text = dim});
+  const flecs::entity status =
+      compose(panel.world().entity(), TextVisual{.text = "Enter submits a field", .size = 13.0F}, Themed{.text = dim});
   // A grid: the captions form a column as wide as the widest of them.
   const flecs::entity form = makeForm(panel);
   // PIN: a password field (bullets, no copy) that takes at most 6 digits.
@@ -87,13 +89,13 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
 
   // The engine's slider widget: a track with a knob; drag the knob or click the track.
   const flecs::entity volume =
-      child(panel).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 12, .align = LayoutAlign::Center});
+      spawn(panel, LayoutContainer{.direction = LayoutDirection::Row, .gap = 12, .align = LayoutAlign::Center});
   makeLabel(volume, "Volume", 16.0F, light);
   const flecs::entity slider =
-      child(volume)
-          .set<LayoutItem>({.width = SizeRule::fixed(170), .height = SizeRule::fixed(6),
-                            .minSize = {60.0F, -1.0F}})  // may shrink to 60
-          .set<Slider>({.value = 50.0F, .min = 0.0F, .max = 100.0F, .step = 1.0F});
+      spawn(volume,
+            LayoutItem{.width = SizeRule::fixed(170), .height = SizeRule::fixed(6),
+                       .minSize = {60.0F, -1.0F}},  // may shrink to 60
+            Slider{.value = 50.0F, .min = 0.0F, .max = 100.0F, .step = 1.0F});
   const flecs::entity value = makeLabel(volume, "50 %", 16.0F, dim);
   value.ensure<TextVisual>().features = "tnum";  // the row does not reflow as digits change
   slider.observe<ValueChanged>([value](ValueChanged& changed) {
@@ -101,13 +103,15 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
   });
 
   // Footer: a dropdown, then the buttons; each button counts its clicks in its label.
-  const flecs::entity footer = child(panel).set<LayoutContainer>(
-      {.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center, .justify = LayoutJustify::End});
+  const flecs::entity footer = spawn(
+      panel,
+      LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center,
+                      .justify = LayoutJustify::End});
   // The engine's dropdown widget: its list opens above (no room below in the window).
-  child(footer)
-      .set<LayoutItem>({SizeRule::fixed(110), SizeRule::fit()})
-      .set<Dropdown>({.options = {"Low", "Medium", "High", "Ultra"}, .selected = 1})
-      .set<Anchor>({"QualityDropdown"})
+  spawn(footer,
+        LayoutItem{SizeRule::fixed(110), SizeRule::fit()},
+        Dropdown{.options = {"Low", "Medium", "High", "Ultra"}, .selected = 1},
+        Anchor{"QualityDropdown"})
       .observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
         report("quality %s", self.get<Dropdown>().options[static_cast<std::size_t>(changed.index)].c_str());
       });
@@ -117,9 +121,7 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
     if (base == "Cancel") {
       button.ensure<LayoutItem>().pushToEnd = true;  // the buttons sit at the right
     }
-    button
-        .set<ClickCounter>({})
-        .set<Anchor>({base})
+    compose(button, ClickCounter{}, Anchor{base})
         .observe<Click>([base](flecs::entity self, Click&) {
           const int clicks = ++self.ensure<ClickCounter>().clicks;
           self.get<Button>().label.ensure<TextVisual>().text = base + " (clicked " + std::to_string(clicks) + "x)";

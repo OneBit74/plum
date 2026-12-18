@@ -29,7 +29,7 @@ flecs::entity buildScrollList(flecs::entity root, SettingsStore& store) {
   // The choice is a persistent State: the next start opens in the same theme.
   const State<int> mode = persistent(store, "theme/mode", 0);
   const flecs::entity themes =
-      child(frame).set<Dropdown>({.options = {"Dark theme", "Light theme"}, .selected = 0, .size = 13.0F});
+      spawn(frame, Dropdown{.options = {"Dark theme", "Light theme"}, .selected = 0, .size = 13.0F});
   bind(themes, &Dropdown::selected, mode);
   effect(themes, [mode](flecs::entity self) {
     flecs::world ecs = self.world();
@@ -39,13 +39,13 @@ flecs::entity buildScrollList(flecs::entity root, SettingsStore& store) {
   });
   // Rows reorder by drag and drop (the engine widget).
   const flecs::entity list =
-      child(frame)
-          .set<LayoutContainer>({.direction = LayoutDirection::Column, .gap = 2, .align = LayoutAlign::Stretch})
-          .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(104)})
-          .set<ScrollContainer>({})
-          .set<Persist>({"list/rows"})  // scrolled where it was left, after a restart
-          .set<Themed>({.radius = ThemeRadius::Window})  // rows clip to its rounded corners
-          .set<ReorderableChildren>({.kind = "row"});
+      spawn(frame,
+            LayoutContainer{.direction = LayoutDirection::Column, .gap = 2, .align = LayoutAlign::Stretch},
+            LayoutItem{SizeRule::grow(), SizeRule::fixed(104)},
+            ScrollContainer{},
+            Persist{"list/rows"},  // scrolled where it was left, after a restart
+            Themed{.radius = ThemeRadius::Window},  // rows clip to its rounded corners
+            ReorderableChildren{.kind = "row"});
   // Logs the first rows' new order, for tools/web-interaction-test.mjs.
   list.observe<Reordered>([](flecs::entity self, Reordered&) {
     std::string order;

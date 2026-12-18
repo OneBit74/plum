@@ -24,9 +24,9 @@ flecs::entity buildAccentPicker(flecs::entity root, SettingsStore& store) {
   const flecs::entity window = makeWindow(root, {.position = {510.0F, 355.0F}, .align = LayoutAlign::Start, .layer = 3,
                                                  .title = "Accent color", .border = true});
   const State<glm::vec4> accent = persistent(store, "theme/accent", themeOf(window.world())[ThemeColor::Accent]);
-  const flecs::entity picker = child(window)
-                                   .set<ColorPicker>({.color = accent.peek(), .alpha = false, .size = 140.0F})
-                                   .set<Anchor>({"AccentPicker"});
+  const flecs::entity picker = spawn(window,
+                                     ColorPicker{.color = accent.peek(), .alpha = false, .size = 140.0F},
+                                     Anchor{"AccentPicker"});
   bind(picker, &ColorPicker::color, accent);
   effect(picker, [accent](flecs::entity self) {
     flecs::world ecs = self.world();

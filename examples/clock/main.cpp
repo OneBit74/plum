@@ -21,6 +21,7 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/spawn.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/platform/window_component.hpp"
@@ -79,59 +80,57 @@ glm::vec2 onDial(float fraction, float radius) {
 // A hand: a box standing on the dial's center (pivot at its bottom, a little tail below),
 // turned by its Transform2D.
 flecs::entity makeHand(flecs::entity center, glm::vec2 size, ThemeColor color) {
-  return center.world().entity().child_of(center)
-      .set<Transform2D>({})
-      .set<BoxVisual>({.size = size, .pivot = {0.5F, 1.0F - 14.0F / size.y},
-                       .cornerRadii = CornerRadii{size.x / 2}})
-      .set<Themed>({.box = color});
+  return spawn(center,
+               Transform2D{},
+               BoxVisual{.size = size, .pivot = {0.5F, 1.0F - 14.0F / size.y}, .cornerRadii = CornerRadii{size.x / 2}},
+               Themed{.box = color});
 }
 
 Clock buildClock(flecs::entity parent) {
-  flecs::world world = parent.world();
   Clock clock;
   // The face: a fixed-size circle (corner radii of half its size) with a rim.
-  const flecs::entity face = world.entity().child_of(parent)
-      .set<LayoutItem>({.width = SizeRule::fixed(kDial), .height = SizeRule::fixed(kDial)})
-      .set<BoxVisual>({.cornerRadii = CornerRadii{kRadius}})
-      .set<BorderVisual>({.width = 4})
-      .set<Themed>({.box = ThemeColor::Surface, .border = ThemeColor::Border});
+  const flecs::entity face = spawn(parent,
+                                   LayoutItem{.width = SizeRule::fixed(kDial), .height = SizeRule::fixed(kDial)},
+                                   BoxVisual{.cornerRadii = CornerRadii{kRadius}},
+                                   BorderVisual{.width = 4},
+                                   Themed{.box = ThemeColor::Surface, .border = ThemeColor::Border});
   // Everything on the face is Floating, placed by hand around its center.
-  const flecs::entity center = world.entity().child_of(face).add<Floating>()
-      .set<Transform2D>({.position = {kRadius, kRadius}});
+  const flecs::entity center = spawn(face, floatingAt({kRadius, kRadius}));
 
   // A tick per minute, longer and wider at the hours, each turned to face the center.
   for (int minute = 0; minute < 60; ++minute) {
     const bool hour = minute % 5 == 0;
     const float fraction = static_cast<float>(minute) / 60;
-    world.entity().child_of(center)
-        .set<Transform2D>({.position = onDial(fraction, kRadius - 10), .rotation = fraction * kTau})
-        .set<BoxVisual>({.size = hour ? glm::vec2{3, 10} : glm::vec2{1.5F, 5}, .pivot = {0.5F, 0.0F}})
-        .set<Themed>({.box = hour ? ThemeColor::Text : ThemeColor::TextDim});
+    spawn(center,
+          Transform2D{.position = onDial(fraction, kRadius - 10), .rotation = fraction * kTau},
+          BoxVisual{.size = hour ? glm::vec2{3, 10} : glm::vec2{1.5F, 5}, .pivot = {0.5F, 0.0F}},
+          Themed{.box = hour ? ThemeColor::Text : ThemeColor::TextDim});
   }
 
   // The numerals stand upright; the pen is on the baseline, so lower each by about half
   // the cap height to center it on its point.
   for (int i = 0; i < 12; ++i) {
     const glm::vec2 at = onDial(static_cast<float>(i) / 12, kNumeralRadius);
-    clock.numerals[i] = world.entity().child_of(center)
-        .set<Transform2D>({.position = at + glm::vec2{0, 0.36F * kNumeralSize}})
-        .set<TextVisual>({.text = kNumerals[i], .size = kNumeralSize, .align = TextAlign::Center})
-        .set<Themed>({.text = ThemeColor::Text});
+    clock.numerals[i] = spawn(center,
+                              Transform2D{.position = at + glm::vec2{0, 0.36F * kNumeralSize}},
+                              TextVisual{.text = kNumerals[i], .size = kNumeralSize, .align = TextAlign::Center},
+                              Themed{.text = ThemeColor::Text});
   }
 
   // The time in digits under the center ("tnum": all digits equally wide, so the text
   // does not shift as they change).
-  clock.digits = world.entity().child_of(center)
-      .set<Transform2D>({.position = {0, 58}})
-      .set<TextVisual>({.text = "00:00:00", .size = 26, .features = "tnum", .align = TextAlign::Center})
-      .set<Themed>({.text = ThemeColor::TextDim});
+  clock.digits = spawn(center,
+                       Transform2D{.position = {0, 58}},
+                       TextVisual{.text = "00:00:00", .size = 26, .features = "tnum", .align = TextAlign::Center},
+                       Themed{.text = ThemeColor::TextDim});
 
   // The hands over everything else (created last, so drawn last), and a cap on their axis.
   clock.hourHand = makeHand(center, {8, 76}, ThemeColor::Text);
   clock.minuteHand = makeHand(center, {5, 118}, ThemeColor::Text);
-  world.entity().child_of(center).set<Transform2D>({})
-      .set<BoxVisual>({.size = {14, 14}, .cornerRadii = CornerRadii{7}})
-      .set<Themed>({.box = ThemeColor::Accent});
+  spawn(center,
+        Transform2D{},
+        BoxVisual{.size = {14, 14}, .cornerRadii = CornerRadii{7}},
+        Themed{.box = ThemeColor::Accent});
   return clock;
 }
 
@@ -186,10 +185,9 @@ int main() {
 
   const flecs::entity root = world.entity("scene").set<Transform2D>({});
   // A panel that fills the window and keeps the dial in its middle.
-  const flecs::entity panel = world.entity().child_of(root)
-      .set<LayoutContainer>({.align = LayoutAlign::Center, .justify = LayoutJustify::Center})
-      .set<BoxVisual>({})
-      .set<Themed>({.box = ThemeColor::Window});
+  const flecs::entity panel = spawn(root,
+                                    LayoutContainer{.align = LayoutAlign::Center, .justify = LayoutJustify::Center},
+                                    surface(ThemeColor::Window));
   Clock clock = buildClock(panel);
 
   Application* app = injector.get<Application*>();

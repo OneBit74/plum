@@ -46,9 +46,9 @@ namespace {
 constexpr float kTextSize = 14.0F;
 
 flecs::entity page(flecs::entity tabs) {
-  return child(tabs)
-      .set<LayoutContainer>({.direction = LayoutDirection::Column, .gap = 8, .align = LayoutAlign::Stretch})
-      .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
+  return spawn(tabs,
+               LayoutContainer{.direction = LayoutDirection::Column, .gap = 8, .align = LayoutAlign::Stretch},
+               LayoutItem{SizeRule::grow(), SizeRule::fit()});
 }
 
 flecs::entity hint(flecs::entity parent, const char* text) {
@@ -63,19 +63,18 @@ flecs::entity hint(flecs::entity parent, const char* text) {
 void scrollingPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   hint(p, "Shift+wheel, drag the bar or Tab through the cards; hover a card.");
-  const flecs::entity strip = child(p)
-                                  .set<LayoutContainer>({.direction = LayoutDirection::Row, .padding = {4, 4, 4, 14},
-                                                         .gap = 6, .align = LayoutAlign::Center})
-                                  .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-                                  .set<ScrollContainer>({.vertical = false, .horizontal = true})
-                                  .set<BoxVisual>({})
-                                  .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control})
-                                  .set<Anchor>({"GalleryStrip"});
+  const flecs::entity strip = spawn(p,
+                                    LayoutContainer{.direction = LayoutDirection::Row, .padding = {4, 4, 4, 14},
+                                                    .gap = 6, .align = LayoutAlign::Center},
+                                    LayoutItem{SizeRule::grow(), SizeRule::fit()},
+                                    ScrollContainer{.vertical = false, .horizontal = true},
+                                    surface(ThemeColor::Field, ThemeRadius::Control),
+                                    Anchor{"GalleryStrip"});
   for (int i = 1; i <= 12; ++i) {
     const std::string name = std::to_string(i);
-    makeButton(strip, name, {.role = i % 2 == 0 ? ThemeColor::Raised : ThemeColor::Surface, .textSize = 18.0F})
-        .set<LayoutItem>({SizeRule::fixed(52), SizeRule::fixed(52)})
-        .set<Tooltip>({.text = "Card " + name + " follows the pointer", .delay = 0.3F, .followPointer = true})
+    compose(makeButton(strip, name, {.role = i % 2 == 0 ? ThemeColor::Raised : ThemeColor::Surface, .textSize = 18.0F}),
+            LayoutItem{SizeRule::fixed(52), SizeRule::fixed(52)},
+            Tooltip{.text = "Card " + name + " follows the pointer", .delay = 0.3F, .followPointer = true})
         .observe<Click>([name](Click&) { report("card %s", name.c_str()); });
   }
 }
@@ -85,16 +84,17 @@ void scrollingPage(flecs::entity tabs) {
 void dragAndDropPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   hint(p, "Drag tasks between the lists, or onto the trash.");
-  const flecs::entity columns = child(p).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8});
+  const flecs::entity columns = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8});
   const auto list = [&](const char* title) {
-    const flecs::entity column = child(columns)
-                                     .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {6, 6, 6, 6},
-                                                            .gap = 4, .align = LayoutAlign::Stretch})
-                                     .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(110)})
-                                     .set<BoxVisual>({})
-                                     // The drop target's highlight while a task is over it.
-                                     .set<Themed>({.box = ThemeColor::Field, .interactive = true, .radius = ThemeRadius::Control})
-                                     .set<DropTarget>({.accepts = "task"});
+    const flecs::entity column =
+        spawn(columns,
+              LayoutContainer{.direction = LayoutDirection::Column, .padding = {6, 6, 6, 6}, .gap = 4,
+                              .align = LayoutAlign::Stretch},
+              LayoutItem{SizeRule::grow(), SizeRule::fixed(110)},
+              BoxVisual{},
+              // The drop target's highlight while a task is over it.
+              Themed{.box = ThemeColor::Field, .interactive = true, .radius = ThemeRadius::Control},
+              DropTarget{.accepts = "task"});
     makeLabel(column, title, 13.0F, ThemeColor::TextDim);
     column.observe<Drop>([title](flecs::entity self, Drop& drop) {
       if (drop.dragged.parent() == self) {
@@ -112,11 +112,12 @@ void dragAndDropPage(flecs::entity tabs) {
     makeButton(todo, task, {.textSize = 13.0F, .padding = {8, 3, 8, 3}})
         .set<Draggable>({.dropKind = "task", .returnUnlessDropped = true});
   }
-  const flecs::entity trash = child(p)
-                                  .set<LayoutContainer>({.padding = {8, 6, 8, 6}, .justify = LayoutJustify::Center})
-                                  .set<BoxVisual>({})
-                                  .set<Themed>({.box = ThemeColor::Danger, .interactive = true, .radius = ThemeRadius::Control})
-                                  .set<DropTarget>({.accepts = "task"});
+  const flecs::entity trash = spawn(
+      p,
+      LayoutContainer{.padding = {8, 6, 8, 6}, .justify = LayoutJustify::Center},
+      BoxVisual{},
+      Themed{.box = ThemeColor::Danger, .interactive = true, .radius = ThemeRadius::Control},
+      DropTarget{.accepts = "task"});
   makeLabel(trash, "Trash", 13.0F, ThemeColor::TextOnAccent);
   trash.observe<Drop>([](flecs::entity self, Drop& drop) {
     report("task %s deleted", drop.dragged.get<Button>().label.get<TextVisual>().text.c_str());
@@ -127,44 +128,46 @@ void dragAndDropPage(flecs::entity tabs) {
 // Visuals beyond plain boxes, all from the theme or fixed colors.
 void shapesPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
-  const flecs::entity row = child(p).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8,
-                                                           .align = LayoutAlign::Center});
-  const auto shape = [&](float width, float height) {
-    return child(row).set<LayoutItem>({SizeRule::fixed(width), SizeRule::fixed(height)});
+  const flecs::entity row = spawn(p,
+                                  LayoutContainer{.direction = LayoutDirection::Row, .gap = 8,
+                                                  .align = LayoutAlign::Center});
+  const auto shape = [&](float width, float height, auto&&... components) {
+    return spawn(row, LayoutItem{SizeRule::fixed(width), SizeRule::fixed(height)}, components...);
   };
   // Gradients, across and down.
-  shape(36, 36).set<GradientVisual>({.from = {0.95F, 0.45F, 0.35F, 1}, .to = {0.95F, 0.8F, 0.3F, 1}})
-      .set<Themed>({.radius = ThemeRadius::Control});
-  shape(36, 36).set<GradientVisual>({.from = {0.35F, 0.6F, 1, 1}, .to = {0.55F, 0.3F, 0.9F, 1}, .vertical = true})
-      .set<Themed>({.radius = ThemeRadius::Control});
+  shape(36, 36, GradientVisual{.from = {0.95F, 0.45F, 0.35F, 1}, .to = {0.95F, 0.8F, 0.3F, 1}},
+        Themed{.radius = ThemeRadius::Control});
+  shape(36, 36, GradientVisual{.from = {0.35F, 0.6F, 1, 1}, .to = {0.55F, 0.3F, 0.9F, 1}, .vertical = true},
+        Themed{.radius = ThemeRadius::Control});
   // An outline only, a pill, and a box with a shadow.
-  shape(36, 36).set<BorderVisual>({.width = 2}).set<Themed>({.border = ThemeColor::Accent, .radius = ThemeRadius::Control});
-  shape(48, 22).set<BoxVisual>({}).set<Themed>({.box = ThemeColor::Accent, .radius = ThemeRadius::Round});
-  shape(36, 36).set<BoxVisual>({}).set<ShadowVisual>({.offset = {0, 4}, .blur = 12})
-      .set<Themed>({.box = ThemeColor::Raised, .radius = ThemeRadius::Control});
+  shape(36, 36, BorderVisual{.width = 2}, Themed{.border = ThemeColor::Accent, .radius = ThemeRadius::Control});
+  shape(48, 22, surface(ThemeColor::Accent, ThemeRadius::Round));
+  shape(36, 36, BoxVisual{}, ShadowVisual{.offset = {0, 4}, .blur = 12},
+        Themed{.box = ThemeColor::Raised, .radius = ThemeRadius::Control});
   // Rounded clipping: the icon is larger than the card and leaves it at the corners; the
   // card clips it to its rounded shape (ClipsChildren).
-  const flecs::entity card = child(p)
-                                 .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(64)})
-                                 .set<BoxVisual>({})
-                                 .set<Themed>({.box = ThemeColor::Raised, .radius = ThemeRadius::Window})
-                                 .set<ClipsChildren>({});
-  child(card).add<Floating>().set<Transform2D>({.position = {-24.0F, -30.0F}}).set<ImageVisual>(
-      {.path = "images/icon-128.png", .size = {120, 120}, .pivot = {0, 0}});
-  child(card).add<Floating>().set<Transform2D>({.position = {104.0F, 22.0F}})
-      .set<TextVisual>({.text = "ClipsChildren", .size = 13.0F})
-      .set<Themed>({.text = ThemeColor::TextDim});
+  const flecs::entity card = spawn(p,
+                                   LayoutItem{SizeRule::grow(), SizeRule::fixed(64)},
+                                   surface(ThemeColor::Raised, ThemeRadius::Window),
+                                   ClipsChildren{});
+  spawn(card,
+        floatingAt({-24.0F, -30.0F}),
+        ImageVisual{.path = "images/icon-128.png", .size = {120, 120}, .pivot = {0, 0}});
+  spawn(card,
+        floatingAt({104.0F, 22.0F}),
+        TextVisual{.text = "ClipsChildren", .size = 13.0F},
+        Themed{.text = ThemeColor::TextDim});
 }
 
 // Two tab bars of one group: tabs dragged from one into the other stay there, also after
 // a restart (Persist on both bars brings a moved tab back to the bar it was moved to).
 void pairedBars(flecs::entity parent) {
-  const flecs::entity row = child(parent).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8});
+  const flecs::entity row = spawn(parent, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8});
   const auto bar = [row](const char* key, std::vector<std::string> labels) {
-    const flecs::entity tabs = child(row)
-                                   .set<Tabs>({.labels = labels, .size = 12.0F, .detachable = true, .group = "pair"})
-                                   .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-                                   .set<Persist>({key});
+    const flecs::entity tabs = spawn(row,
+                                     Tabs{.labels = labels, .size = 12.0F, .detachable = true, .group = "pair"},
+                                     LayoutItem{SizeRule::grow(), SizeRule::fit()},
+                                     Persist{key});
     for (const std::string& label : labels) {
       makeLabel(tabs, label + " page", 12.0F, ThemeColor::TextDim);
     }
@@ -184,12 +187,11 @@ void pairedBars(flecs::entity parent) {
 void windowsPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   hint(p, "Drag the small windows; a press brings one to the front. Drag tabs between the bars below.");
-  const flecs::entity workspace = child(p)
-                                      .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(96)})
-                                      .set<BoxVisual>({})
-                                      .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control})
-                                      .set<ClipsChildren>({})
-                                      .set<Anchor>({"GalleryWorkspace"});
+  const flecs::entity workspace = spawn(p,
+                                        LayoutItem{SizeRule::grow(), SizeRule::fixed(96)},
+                                        surface(ThemeColor::Field, ThemeRadius::Control),
+                                        ClipsChildren{},
+                                        Anchor{"GalleryWorkspace"});
   const std::pair<const char*, glm::vec2> windows[] = {{"One", {8, 4}}, {"Two", {56, 16}}, {"Three", {104, 28}}};
   for (const auto& [name, at] : windows) {
     const flecs::entity w = makeWindow(workspace, {.position = at, .width = SizeRule::fixed(110), .gap = 4,
@@ -213,13 +215,12 @@ void layoutPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   p.ensure<LayoutContainer>().align = LayoutAlign::Start;
   hint(p, "Drag the grip: tags wrap into lines, bars keep their shares.");
-  const flecs::entity box = child(p)
-                                .set<LayoutContainer>({.padding = {6, 6, 6, 14}, .gap = 6, .align = LayoutAlign::Stretch})
-                                .set<LayoutItem>({SizeRule::fixed(240), SizeRule::fit()})
-                                .set<BoxVisual>({})
-                                .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control})
-                                .set<Anchor>({"GalleryLayoutBox"});
-  const flecs::entity toolbar = child(box).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 4});
+  const flecs::entity box = spawn(p,
+                                  LayoutContainer{.padding = {6, 6, 6, 14}, .gap = 6, .align = LayoutAlign::Stretch},
+                                  LayoutItem{SizeRule::fixed(240), SizeRule::fit()},
+                                  surface(ThemeColor::Field, ThemeRadius::Control),
+                                  Anchor{"GalleryLayoutBox"});
+  const flecs::entity toolbar = spawn(box, LayoutContainer{.direction = LayoutDirection::Row, .gap = 4});
   for (const char* name : {"New", "Open", "Help"}) {
     const flecs::entity button = makeButton(toolbar, name, {.textSize = 13.0F, .padding = {8, 2, 8, 2}});
     if (std::string_view{name} == "Help") {
@@ -227,20 +228,19 @@ void layoutPage(flecs::entity tabs) {
     }
     button.observe<Click>([name](Click&) { report("layout %s", name); });
   }
-  const flecs::entity tags = child(box).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 4,
-                                                              .wrap = true});
+  const flecs::entity tags = spawn(box,
+                                   LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .wrap = true});
   for (const char* name : {"red", "green", "blue", "cyan", "magenta", "yellow", "black", "white"}) {
     makeButton(tags, name, {.role = ThemeColor::Raised, .textSize = 12.0F, .padding = {6, 1, 6, 1},
                             .radius = ThemeRadius::Round})
         .observe<Click>([name](Click&) { report("tag %s", name); });
   }
-  const flecs::entity bars = child(box).set<LayoutContainer>({.direction = LayoutDirection::Row});
+  const flecs::entity bars = spawn(box, LayoutContainer{.direction = LayoutDirection::Row});
   for (const auto& [share, role] : {std::pair{25.0F, ThemeColor::Accent}, std::pair{50.0F, ThemeColor::Raised},
                                     std::pair{25.0F, ThemeColor::Accent}}) {
-    child(bars).set<LayoutItem>({SizeRule::percent(share), SizeRule::fixed(8)}).set<BoxVisual>({}).set<Themed>({.box = role});
+    spawn(bars, LayoutItem{SizeRule::percent(share), SizeRule::fixed(8)}, surface(role));
   }
-  child(box)
-      .set<ResizeHandle>({.min = {120.0F, 0.0F}, .max = {280.0F, 0.0F}})
+  spawn(box, ResizeHandle{.min = {120.0F, 0.0F}, .max = {280.0F, 0.0F}})
       .observe<DragEnd>([box](DragEnd&) { report("layout box %.0f wide", box.get<LayoutRect>().size.x); });
 }
 
@@ -249,15 +249,14 @@ void textPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   for (const auto& [name, align] : {std::pair{"Start", TextAlign::Start}, std::pair{"Center", TextAlign::Center},
                                     std::pair{"End", TextAlign::End}}) {
-    const flecs::entity box = child(p)
-                                  .set<LayoutContainer>({.padding = {6, 3, 6, 3}})
-                                  .set<BoxVisual>({})
-                                  .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control});
+    const flecs::entity box = spawn(p,
+                                    LayoutContainer{.padding = {6, 3, 6, 3}},
+                                    surface(ThemeColor::Field, ThemeRadius::Control));
     makeLabel(box, name, kTextSize).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()}).ensure<TextVisual>().align = align;
   }
-  child(p)
-      .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-      .set<TextField>({.size = kTextSize, .placeholder = "a centered field", .align = TextAlign::Center})
+  spawn(p,
+        LayoutItem{SizeRule::grow(), SizeRule::fit()},
+        TextField{.size = kTextSize, .placeholder = "a centered field", .align = TextAlign::Center})
       .observe<TextSubmitted>([](flecs::entity self) { report("centered \"%s\"", self.get<TextField>().text().c_str()); });
   // The same family from its CFF (cubic) file, by path; and Hebrew from its own font: a
   // right-to-left line, so Start is the right edge.
@@ -299,17 +298,15 @@ void animationPage(flecs::entity tabs) {
   constexpr float kMarker = 14.0F;
   // A track: markers inside are Floating (layout does not place them; animations move them).
   const auto track = [&](float height) {
-    return child(p)
-        .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(height)})
-        .set<BoxVisual>({})
-        .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control});
+    return spawn(p,
+                 LayoutItem{SizeRule::grow(), SizeRule::fixed(height)},
+                 surface(ThemeColor::Field, ThemeRadius::Control));
   };
   const auto marker = [&](flecs::entity parent, float y, ThemeColor role) {
-    return child(parent)
-        .add<Floating>()
-        .set<Transform2D>({.position = {2.0F, y}})
-        .set<BoxVisual>({.size = glm::vec2{kMarker}, .pivot = {0, 0}})
-        .set<Themed>({.box = role, .radius = ThemeRadius::Round});
+    return spawn(parent,
+                 floatingAt({2.0F, y}),
+                 BoxVisual{.size = glm::vec2{kMarker}, .pivot = {0, 0}},
+                 Themed{.box = role, .radius = ThemeRadius::Round});
   };
   // The far end of a track for a marker (its width once laid out).
   const auto farEnd = [](flecs::entity t) {
@@ -317,8 +314,9 @@ void animationPage(flecs::entity tabs) {
   };
   const AnimatedField position = field(&Transform2D::position);
 
-  const flecs::entity moveRow = child(p).set<LayoutContainer>(
-      {.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const flecs::entity moveRow = spawn(
+      p,
+      LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
   const flecs::entity move = makeButton(moveRow, "Move", {.textSize = 13.0F, .padding = {10, 3, 10, 3}})
                                  .set<Anchor>({"AnimationMove"});
   hint(moveRow, "Transition above, Spring below").ensure<LayoutItem>().width = SizeRule::grow();
@@ -339,18 +337,23 @@ void animationPage(flecs::entity tabs) {
     report("animation move %s", right ? "right" : "left");
   });
 
-  const flecs::entity tweenRow = child(p).set<LayoutContainer>(
-      {.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const flecs::entity tweenRow = spawn(
+      p,
+      LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
   const flecs::entity run = makeButton(tweenRow, "Tween", {.textSize = 13.0F, .padding = {10, 3, 10, 3}});
-  const flecs::entity easing = child(tweenRow).set<Dropdown>(
-      {.options = {"Linear", "Out cubic", "In-out cubic", "Out back", "CSS ease"}, .selected = 2, .size = 13.0F});
+  const flecs::entity easing = spawn(
+      tweenRow,
+      Dropdown{.options = {"Linear", "Out cubic", "In-out cubic", "Out back", "CSS ease"}, .selected = 2,
+               .size = 13.0F});
   // A square spinning at a constant rate; a click pauses or resumes it.
-  const flecs::entity holder = child(tweenRow)
-                                   .set<LayoutItem>({SizeRule::fixed(22), SizeRule::fixed(22)})
-                                   .add<Interactive>()
-                                   .set<Tooltip>({.text = "Rate: turns at a constant speed; click to pause"});
-  const flecs::entity square = child(holder).add<Floating>().set<Transform2D>({.position = {11, 11}})
-      .set<BoxVisual>({.size = {14, 14}}).set<Themed>({.box = ThemeColor::Accent, .radius = ThemeRadius::Control});
+  const flecs::entity holder = spawn(tweenRow,
+                                     LayoutItem{SizeRule::fixed(22), SizeRule::fixed(22)},
+                                     Interactive{},
+                                     Tooltip{.text = "Rate: turns at a constant speed; click to pause"});
+  const flecs::entity square = spawn(holder,
+                                     floatingAt({11, 11}),
+                                     BoxVisual{.size = {14, 14}},
+                                     Themed{.box = ThemeColor::Accent, .radius = ThemeRadius::Control});
   animate(square, spin(3.0F));
   holder.observe<Click>([square, paused = std::make_shared<bool>(false)](Click&) {
     *paused = !*paused;
@@ -380,15 +383,15 @@ void accessibilityPage(flecs::entity tabs) {
   accessStatus = makeLabel(p, "", kTextSize, ThemeColor::TextDim);
   accessFocus = makeLabel(p, "", kTextSize);
   accessFocus.ensure<TextVisual>().wrap = true;
-  const flecs::entity row = child(p).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8,
-                                                           .align = LayoutAlign::Center});
+  const flecs::entity row = spawn(p,
+                                  LayoutContainer{.direction = LayoutDirection::Row, .gap = 8,
+                                                  .align = LayoutAlign::Center});
   // A picture the engine cannot describe by itself, and a decoration screen readers skip.
-  child(row)
-      .set<BoxVisual>({.size = {32, 32}})
-      .set<Themed>({.box = ThemeColor::Accent, .radius = ThemeRadius::Control})
-      .set<Accessible>({.role = AccessRole::Image, .name = "Accent color sample"});
-  child(row).set<BoxVisual>({.size = {32, 2}}).set<Themed>({.box = ThemeColor::Border})
-      .set<Accessible>({.hidden = true});
+  spawn(row,
+        BoxVisual{.size = {32, 32}},
+        Themed{.box = ThemeColor::Accent, .radius = ThemeRadius::Control},
+        Accessible{.role = AccessRole::Image, .name = "Accent color sample"});
+  spawn(row, BoxVisual{.size = {32, 2}}, Themed{.box = ThemeColor::Border}, Accessible{.hidden = true});
   makeLabel(row, "an image (described) and a line (hidden)", 13.0F, ThemeColor::TextDim);
 }
 
@@ -407,12 +410,13 @@ void listPage(flecs::entity tabs) {
   const State<std::vector<TodoItem>> items{std::vector<TodoItem>{{1, "Milk"}, {2, "Bread"}, {3, "Apples"}}};
   const State<int> nextId{4};
 
-  const flecs::entity bar = child(p).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 6,
-                                                           .align = LayoutAlign::Center});
-  const flecs::entity field = child(bar)
-                                  .set<TextField>({.size = 13.0F, .placeholder = "New item"})
-                                  .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-                                  .set<Anchor>({"ListField"});
+  const flecs::entity bar = spawn(p,
+                                  LayoutContainer{.direction = LayoutDirection::Row, .gap = 6,
+                                                  .align = LayoutAlign::Center});
+  const flecs::entity field = spawn(bar,
+                                    TextField{.size = 13.0F, .placeholder = "New item"},
+                                    LayoutItem{SizeRule::grow(), SizeRule::fit()},
+                                    Anchor{"ListField"});
   const auto add = [items, nextId, field] {
     const std::string title = field.get<TextField>().text();
     if (title.empty()) {
@@ -436,18 +440,17 @@ void listPage(flecs::entity tabs) {
         report("list sorted");
       });
 
-  const flecs::entity list = child(p)
-                                 .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {4, 4, 4, 4},
-                                                        .gap = 2, .align = LayoutAlign::Stretch})
-                                 .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(96)})
-                                 .set<ScrollContainer>({})
-                                 .set<BoxVisual>({})
-                                 .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control});
+  const flecs::entity list = spawn(p,
+                                   LayoutContainer{.direction = LayoutDirection::Column, .padding = {4, 4, 4, 4},
+                                                   .gap = 2, .align = LayoutAlign::Stretch},
+                                   LayoutItem{SizeRule::grow(), SizeRule::fixed(96)},
+                                   ScrollContainer{},
+                                   surface(ThemeColor::Field, ThemeRadius::Control));
   bindEach(list, items, [](const TodoItem& i) { return i.id; }, [items](flecs::entity parent, State<TodoItem> item) {
-    const flecs::entity row = child(parent).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 6,
-                                                                  .align = LayoutAlign::Center});
-    const flecs::entity check = child(row).set<Checkbox>({.size = 13.0F})
-                                    .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
+    const flecs::entity row = spawn(parent,
+                                    LayoutContainer{.direction = LayoutDirection::Row, .gap = 6,
+                                                    .align = LayoutAlign::Center});
+    const flecs::entity check = spawn(row, Checkbox{.size = 13.0F}, LayoutItem{SizeRule::grow(), SizeRule::fit()});
     bindWith<Checkbox>(check, [item](Checkbox& c) {
       c.checked = item.get().done;
       c.label = item.get().title;
@@ -511,21 +514,21 @@ void updateAccessView(flecs::entity root, const IAccessibility& access, float co
 void pathsPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   const flecs::entity controls =
-      child(p).set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
-  const flecs::entity look = child(controls)
-                                 .set<Dropdown>({.options = {"Stroke", "Chain", "Rope", "Dots"}, .selected = 0, .size = 13.0F})
-                                 .set<Anchor>({"PathsLook"});
-  const flecs::entity join = child(controls)
-                                 .set<Dropdown>({.options = {"Miter", "Round", "Bevel"}, .selected = 0, .size = 13.0F})
-                                 .set<Anchor>({"PathsJoin"});
-  const flecs::entity move = child(controls).set<Checkbox>({.label = "Move", .size = 13.0F}).set<Anchor>({"PathsMove"});
-  const flecs::entity canvas = child(p)
-                                   .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(150)})
-                                   .set<BoxVisual>({})
-                                   .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control})
-                                   .set<ClipsChildren>({})
-                                   .set<Anchor>({"PathsCanvas"});
-  const auto layer = [&] { return child(canvas).add<Floating>().set<Transform2D>({}); };
+      spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const flecs::entity look = spawn(
+      controls,
+      Dropdown{.options = {"Stroke", "Chain", "Rope", "Dots"}, .selected = 0, .size = 13.0F},
+      Anchor{"PathsLook"});
+  const flecs::entity join = spawn(controls,
+                                   Dropdown{.options = {"Miter", "Round", "Bevel"}, .selected = 0, .size = 13.0F},
+                                   Anchor{"PathsJoin"});
+  const flecs::entity move = spawn(controls, Checkbox{.label = "Move", .size = 13.0F}, Anchor{"PathsMove"});
+  const flecs::entity canvas = spawn(p,
+                                     LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
+                                     surface(ThemeColor::Field, ThemeRadius::Control),
+                                     ClipsChildren{},
+                                     Anchor{"PathsCanvas"});
+  const auto layer = [&] { return spawn(canvas, Floating{}, Transform2D{}); };
   const flecs::entity polygon = layer();
   const flecs::entity curve = layer();
   const flecs::entity zigzag = layer();
@@ -545,14 +548,13 @@ void pathsPage(flecs::entity tabs) {
   const std::array<glm::vec2, 5> start{{{12, 120}, {34, 18}, {66, 132}, {96, 22}, {122, 112}}};
   std::vector<flecs::entity> handles;
   for (std::size_t i = 0; i < start.size(); ++i) {
-    const flecs::entity handle = child(canvas)
-                                     .add<Floating>()
-                                     .set<Transform2D>({.position = start[i]})
-                                     .set<BoxVisual>({.size = {10, 10}})
-                                     .set<Themed>({.box = ThemeColor::Accent, .radius = ThemeRadius::Round})
-                                     .set<DrawOrder>({.z = 1})
-                                     .set<Draggable>({.min = {4, 4}, .max = {128, 146}})
-                                     .set<Anchor>({"PathsHandle" + std::to_string(i)});
+    const flecs::entity handle = spawn(canvas,
+                                       floatingAt(start[i]),
+                                       BoxVisual{.size = {10, 10}},
+                                       Themed{.box = ThemeColor::Accent, .radius = ThemeRadius::Round},
+                                       DrawOrder{.z = 1},
+                                       Draggable{.min = {4, 4}, .max = {128, 146}},
+                                       Anchor{"PathsHandle" + std::to_string(i)});
     handle.observe<DragEnd>([i](DragEnd& end) { report("paths handle %zu at %.0f %.0f", i, end.position.x, end.position.y); });
     handles.push_back(handle);
   }
@@ -634,36 +636,35 @@ void pathsPage(flecs::entity tabs) {
 void snappingPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   hint(p, "Drag a curve's end onto a socket; drag a box and its curves follow.");
-  const flecs::entity canvas = child(p)
-                                   .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(150)})
-                                   .set<BoxVisual>({})
-                                   .set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Control})
-                                   .set<ClipsChildren>({})
-                                   .set<Anchor>({"SnapCanvas"});
+  const flecs::entity canvas = spawn(p,
+                                     LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
+                                     surface(ThemeColor::Field, ThemeRadius::Control),
+                                     ClipsChildren{},
+                                     Anchor{"SnapCanvas"});
   flecs::world world = p.world();
   const glm::vec2 nodeSize{56, 30};
   const auto node = [&](const char* name, glm::vec2 at, float rotation) {
-    const flecs::entity box = child(canvas)
-                                  .add<Floating>()
-                                  .set<Transform2D>({.position = at, .rotation = rotation})
-                                  .set<LayoutContainer>({.align = LayoutAlign::Center, .justify = LayoutJustify::Center})
-                                  .set<LayoutItem>({SizeRule::fixed(nodeSize.x), SizeRule::fixed(nodeSize.y)})
-                                  .set<BoxVisual>({})
-                                  .set<Themed>({.box = ThemeColor::Raised, .interactive = true, .radius = ThemeRadius::Control})
-                                  .set<Draggable>({.confine = true})  // inside the canvas, turned or not
-                                  .set<Anchor>({std::string{"SnapNode"} + name});
+    const flecs::entity box = spawn(
+        canvas,
+        Floating{},
+        Transform2D{.position = at, .rotation = rotation},
+        LayoutContainer{.align = LayoutAlign::Center, .justify = LayoutJustify::Center},
+        LayoutItem{SizeRule::fixed(nodeSize.x), SizeRule::fixed(nodeSize.y)},
+        BoxVisual{},
+        Themed{.box = ThemeColor::Raised, .interactive = true, .radius = ThemeRadius::Control},
+        Draggable{.confine = true},  // inside the canvas, turned or not
+        Anchor{std::string{"SnapNode"} + name});
     makeLabel(box, name, 13.0F);
     box.observe<DragEnd>([name](DragEnd& end) { report("snap node %s at %.0f %.0f", name, end.position.x, end.position.y); });
     return box;
   };
   const auto socket = [&](flecs::entity box, const std::string& name, float x) {
-    const flecs::entity s = child(box)
-                                .add<Floating>()
-                                .set<Transform2D>({.position = {x, nodeSize.y * 0.5F}})
-                                .set<BoxVisual>({.size = {10, 10}})
-                                .set<Themed>({.box = ThemeColor::TextDim, .interactive = true, .radius = ThemeRadius::Round})
-                                .set<SnapPoint>({.accepts = "edge", .radius = 14.0F})
-                                .set<Anchor>({"SnapSocket" + name});
+    const flecs::entity s = spawn(box,
+                                  floatingAt({x, nodeSize.y * 0.5F}),
+                                  BoxVisual{.size = {10, 10}},
+                                  Themed{.box = ThemeColor::TextDim, .interactive = true, .radius = ThemeRadius::Round},
+                                  SnapPoint{.accepts = "edge", .radius = 14.0F},
+                                  Anchor{"SnapSocket" + name});
     s.observe<Snapped>([name](Snapped& snapped) { report("snap %s on %s", snapped.dragged.name().c_str(), name.c_str()); });
     s.observe<Unsnapped>([name](Unsnapped& left) { report("snap %s off %s", left.dragged.name().c_str(), name.c_str()); });
     return s;
@@ -680,18 +681,17 @@ void snappingPage(flecs::entity tabs) {
   const glm::vec4 accent = themeOf(world)[ThemeColor::Accent];
   int count = 0;
   const auto edge = [&](flecs::entity from, flecs::entity to, glm::vec2 fromAt, glm::vec2 toAt) {
-    const flecs::entity curve = child(canvas).add<Floating>().set<Transform2D>({}).set<DrawOrder>({.z = 1});
+    const flecs::entity curve = spawn(canvas, Floating{}, Transform2D{}, DrawOrder{.z = 1});
     const auto end = [&](const char* side, glm::vec2 at) {
       // Named, so the report says which end snapped.
-      return child(canvas)
-          .set_name(("edge" + std::to_string(count) + side).c_str())
-          .add<Floating>()
-          .set<Transform2D>({.position = at})
-          .set<BoxVisual>({.size = {8, 8}})
-          .set<Themed>({.box = ThemeColor::Accent, .interactive = true, .radius = ThemeRadius::Round})
-          .set<DrawOrder>({.z = 2})
-          .set<Draggable>({.dropKind = "edge", .confine = true})
-          .set<Anchor>({"SnapEnd" + std::to_string(count) + side});
+      return spawn(canvas,
+                   floatingAt(at),
+                   BoxVisual{.size = {8, 8}},
+                   Themed{.box = ThemeColor::Accent, .interactive = true, .radius = ThemeRadius::Round},
+                   DrawOrder{.z = 2},
+                   Draggable{.dropKind = "edge", .confine = true},
+                   Anchor{"SnapEnd" + std::to_string(count) + side})
+          .set_name(("edge" + std::to_string(count) + side).c_str());
     };
     const flecs::entity head = end("from", fromAt);
     const flecs::entity tail = end("to", toAt);
@@ -717,21 +717,20 @@ void snappingPage(flecs::entity tabs) {
   edge(bOut, flecs::entity{}, {}, {196, 132});
   // A plug: a laid-out row whose dot (not its centre) goes onto a socket: SnapAnchor names
   // the dot, a descendant, so the dot's laid-out place is what snaps.
-  const flecs::entity plug = child(canvas)
-                                 .set_name("plug")
-                                 .add<Floating>()
-                                 .set<Transform2D>({.position = {14, 112}})
-                                 .set<LayoutContainer>({.direction = LayoutDirection::Row, .padding = {4, 3, 8, 3},
-                                                        .gap = 5, .align = LayoutAlign::Center})
-                                 .set<LayoutItem>({})  // fits its content
-                                 .set<BoxVisual>({})
-                                 .set<Themed>({.box = ThemeColor::Surface, .interactive = true, .radius = ThemeRadius::Round})
-                                 .set<Draggable>({.dropKind = "edge", .confine = true})
-                                 .set<Anchor>({"SnapPlug"});
-  const flecs::entity tip = child(plug)
-                                .set<LayoutItem>({SizeRule::fixed(8), SizeRule::fixed(8)})
-                                .set<BoxVisual>({})
-                                .set<Themed>({.box = ThemeColor::Accent, .radius = ThemeRadius::Round});
+  const flecs::entity plug =
+      spawn(canvas,
+            floatingAt({14, 112}),
+            LayoutContainer{.direction = LayoutDirection::Row, .padding = {4, 3, 8, 3}, .gap = 5,
+                            .align = LayoutAlign::Center},
+            LayoutItem{},  // fits its content
+            BoxVisual{},
+            Themed{.box = ThemeColor::Surface, .interactive = true, .radius = ThemeRadius::Round},
+            Draggable{.dropKind = "edge", .confine = true},
+            Anchor{"SnapPlug"})
+          .set_name("plug");
+  const flecs::entity tip = spawn(plug,
+                                  LayoutItem{SizeRule::fixed(8), SizeRule::fixed(8)},
+                                  surface(ThemeColor::Accent, ThemeRadius::Round));
   makeLabel(plug, "plug", 12.0F, ThemeColor::TextDim);
   plug.set<SnapAnchor>({.local = {4, 4}, .entity = tip});  // the dot's centre
 }
@@ -740,12 +739,14 @@ flecs::entity buildGallery(flecs::entity root) {
   const flecs::entity window = makeWindow(root, {.position = {250.0F, 28.0F}, .width = SizeRule::fixed(380.0F),
                                                  .gap = 8, .layer = 3, .title = "Gallery"});
   const flecs::entity tabs =
-      child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List", "Screen reader", "Animation", "Paths", "Snapping"}, .size = kTextSize,
-                               .vertical = true, .closable = true, .detachable = true, .group = "gallery"})
-          // One height for every page, so the window keeps its size when the tab changes.
-          .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(200)})
-          // The selected page and the tab order come back after a restart.
-          .set<Persist>({"gallery/tabs"});
+      spawn(window,
+            Tabs{.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List",
+                            "Screen reader", "Animation", "Paths", "Snapping"},
+                 .size = kTextSize, .vertical = true, .closable = true, .detachable = true, .group = "gallery"},
+            // One height for every page, so the window keeps its size when the tab changes.
+            LayoutItem{SizeRule::grow(), SizeRule::fixed(200)},
+            // The selected page and the tab order come back after a restart.
+            Persist{"gallery/tabs"});
   // Closing is the app's decision: here it always agrees (right click to reopen).
   // Requests of pages torn off into windows of their own arrive here too (request.tabs).
   tabs.observe<TabCloseRequested>([](TabCloseRequested& request) {
