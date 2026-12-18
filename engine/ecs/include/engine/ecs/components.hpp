@@ -1,9 +1,13 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <optional>
+#include <span>
 #include <string>
+#include <vector>
 
+#include <flecs.h>
 #include <glm/glm.hpp>
 
 #include "engine/assets/font_cache.hpp"
@@ -200,6 +204,21 @@ struct ChainVisual {
   glm::vec2 size{8.0F};
   AlongPath along{};
   glm::vec4 tint{1.0F};  // straight alpha
+};
+
+/// Keeps the entity's PathVisual running through other entities (wire ends, handles,
+/// sockets): every frame, after world transforms and snap attachments (see
+/// updatePathsThrough()), the origins of `points` are taken into this entity's own
+/// coordinates, and when one of them differs from the last frame, `build` makes the new
+/// PathVisual from them. So the path follows its points however they move: dragged,
+/// snapped, set by code, animated, or carried by a moved ancestor; an unchanged frame costs
+/// a comparison. While a point is deleted (or has no transform), the entity has no
+/// PathVisual; `build` always gets one position per point, in order. When `build` reads
+/// something else that changed (a style, an animated offset), clear `last` to rebuild.
+struct PathThrough {
+  std::vector<flecs::entity> points{};
+  std::function<PathVisual(std::span<const glm::vec2>)> build{};
+  std::vector<glm::vec2> last{};  // the positions of the last build (written by the engine)
 };
 
 /// A soft shadow under the entity's box: a blurred copy of its LayoutRect (else BoxVisual)

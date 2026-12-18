@@ -426,6 +426,7 @@ engine::updateAnimationTargets(world);                    //    followed fields 
 //    widgets, layout... until stable) and updateWorldTransforms, so draw() shows it
 engine::updateSnapAttachments(world);                     // 9. snapped items onto their points
                                                           //    (also after each step 3)
+engine::updatePathsThrough(world);                        // 10. PathThrough paths to their points
 ```
 
 and `draw` is `engine::submitDrawables(root, renderer)`. Why this order: posted work,
@@ -732,6 +733,28 @@ needs one. Replace the component (`set`) to change the path.
 | `path` | `Path` | empty | The geometry, in pixels of the entity. |
 | `fill` | optional color | none | Fills the inside (nonzero winding; open subpaths are closed). |
 | `stroke` | optional `Stroke` | none | Draws the outline over the fill: width, color, caps, joins, dashes, color and width stops. |
+
+#### `PathThrough`
+
+**data** · `ecs/components.hpp`
+
+Keeps the entity's `PathVisual` running through other entities: wire ends, handles,
+sockets. Every frame, after world transforms and snap attachments, the origins of
+`points` are taken into this entity's own coordinates (so the points may sit anywhere in
+the scene, under any parents); when one differs from the last frame, `build` makes the new
+`PathVisual` from them. The path therefore follows its points however they move: dragged,
+snapped, set by code, animated, or carried by a moved ancestor. A frame where nothing
+moved costs one comparison per point, and nothing is redrawn.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `points` | `std::vector<flecs::entity>` | empty | The entities the path runs through, in order. |
+| `build` | `std::function<PathVisual(std::span<const glm::vec2>)>` | empty | Makes the path from one position per point, in this entity's coordinates. |
+| `last` | `std::vector<glm::vec2>` | empty | The positions of the last build, written by the engine. Clear it to rebuild when `build` reads something else that changed (a style, an animated offset). |
+
+While a point is deleted or has no transform, the entity has no `PathVisual` (`build` never
+sees a missing point). `updatePathsThrough(world)` does the work; `UiSystem::update` runs
+it after the frame's last snap attachments.
 
 #### `PathImageVisual`
 
@@ -2520,7 +2543,8 @@ layer().set<engine::PathVisual>({.path = rope})
 
 Snap points (see [`SnapPoint`](#snappoint)) pull dragged items onto them: here the ends of a
 wire snap onto the sockets of two nodes, and a node dragged away carries the ends snapped
-to it. The wire is a `PathVisual` redrawn whenever one of its ends moves.
+to it. The wire is a [`PathThrough`](#paththrough) its two ends, so it follows them however
+they move.
 
 <!-- guide-example: recipe-snapping -->
 ```cpp
@@ -2546,28 +2570,22 @@ const flecs::entity out = node({12, 16}, 60);
 node({180, 58}, 0);
 // The wire's ends: dots that snap onto sockets by their centre. They stay children of
 // the canvas (never of a node), so no node's clipping cuts them.
-const flecs::entity wireEnd = world.entity();  // a tag for the observer below
 const auto end = [&](glm::vec2 at) {
-  return world.entity().child_of(canvas).add<engine::Floating>().add(wireEnd)
+  return world.entity().child_of(canvas).add<engine::Floating>()
       .set<engine::Transform2D>({.position = at})
       .set<engine::BoxVisual>({.size = {8, 8}, .color = {0.36F, 0.42F, 0.95F, 1}, .cornerRadii = glm::vec4{4}})
       .set<engine::Draggable>({.dropKind = "wire"});
 };
 const flecs::entity a = end({0, 0}).add<engine::SnappedTo>(out);  // starts on a socket
 const flecs::entity b = end({140, 92});                          // drag it onto the other
-// The curve between the ends, redrawn whenever an end moves: dragged, or carried along
-// by the node it is snapped to.
-const flecs::entity wire = world.entity().child_of(canvas).add<engine::Floating>();
-const auto redraw = [wire, a, b] {
-  const glm::vec2 p0 = a.get<engine::Transform2D>().position;
-  const glm::vec2 p1 = b.get<engine::Transform2D>().position;
-  engine::Path path;
-  path.moveTo(p0).cubicTo(p0 + glm::vec2{40, 0}, p1 - glm::vec2{40, 0}, p1);
-  wire.set<engine::PathVisual>({.path = path, .stroke = engine::Stroke{.width = 2.5F, .color = {0.36F, 0.42F, 0.95F, 1}}});
-};
-world.observer<const engine::Transform2D>().with(wireEnd).event(flecs::OnSet)
-    .each([redraw](const engine::Transform2D&) { redraw(); });
-redraw();
+// The wire runs through its ends: rebuilt whenever one moves (dragged, or carried along
+// by the node it is snapped to).
+world.entity().child_of(canvas).add<engine::Floating>().set<engine::PathThrough>(
+    {.points = {a, b}, .build = [](std::span<const glm::vec2> p) {
+       engine::Path path;
+       path.moveTo(p[0]).cubicTo(p[0] + glm::vec2{40, 0}, p[1] - glm::vec2{40, 0}, p[1]);
+       return engine::PathVisual{.path = path, .stroke = engine::Stroke{.width = 2.5F, .color = {0.36F, 0.42F, 0.95F, 1}}};
+     }});
 ```
 
 <img src="images/recipe-snapping.png" width="344" alt="A wire whose ends snap onto the sockets of two nodes">

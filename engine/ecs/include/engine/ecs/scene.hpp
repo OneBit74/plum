@@ -32,6 +32,11 @@ void updateWorldTransforms(flecs::entity root);
 /// (e.g. after moving one entity, without recomputing the whole scene).
 void updateWorldTransforms(flecs::entity entity, const glm::mat3& parentWorld);
 
+/// Rebuilds the PathVisual of every PathThrough entity whose points moved (see
+/// PathThrough). Call after the frame's last updateWorldTransforms() and
+/// updateSnapAttachments(); UiSystem::update does, after its last snap attachments.
+void updatePathsThrough(flecs::world& world);
+
 /// Submits the visuals of `root`'s subtree depth-first (per entity: box, image, text): parents before children, siblings
 /// in creation order, so with equal DrawOrder later entities draw on top. Skips Hidden
 /// subtrees. Uses the WorldTransform2D values from the last updateWorldTransforms().

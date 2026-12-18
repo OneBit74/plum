@@ -20,7 +20,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
-#include <functional>
+#include <span>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -479,7 +479,7 @@ void updateAccessView(flecs::entity root, const IAccessibility& access, float co
       "Focus: " + (node != nodes.end() ? describeAccessNode(*node) : std::string{"-"});
 }
 
-// Paths: drag the round handles and the B-spline through them follows. Look draws it as a
+// Paths: drag the round handles and the B-spline through them follows (PathThrough). Look draws it as a
 // stroke (tapered, with a color gradient, over its dashed control polygon), a chain of
 // links (ChainVisual, every other link edge-on), a rope (an image bent along it) or dots
 // (zero-length dashes with round caps); Move animates the dashes, links and rope along
@@ -518,49 +518,8 @@ void pathsPage(flecs::entity tabs) {
   blob.set<PathVisual>({.path = blobPath, .fill = glm::vec4{glm::vec3{accent}, 0.35F},
                         .stroke = Stroke{.width = 2.0F, .color = accent}});
 
-  struct Demo {
-    std::vector<flecs::entity> handles;
-    float offset{0.0F};
-  };
-  const auto demo = std::make_shared<Demo>();
-  // Rebuilds the drawings from the handles, the look and the join.
-  const auto update = [=] {
-    std::vector<glm::vec2> points;
-    for (const flecs::entity handle : demo->handles) {
-      points.push_back(handle.get<Transform2D>().position);
-    }
-    Path spline;
-    spline.bspline(points, 3);
-    Path control;
-    control.bspline(points, 1);
-    const int chosen = look.get<Dropdown>().selected;
-    polygon.set<PathVisual>({.path = control, .stroke = Stroke{.width = 1.0F, .color = dim, .dashes = {4, 4},
-                                                               .dashOffset = demo->offset * 0.5F}});
-    curve.remove<ChainVisual>().remove<PathImageVisual>();
-    PathVisual visual{.path = spline};
-    if (chosen == 0) {
-      visual.stroke = Stroke{.cap = LineCap::Round,
-                             .colors = {{0.0F, accent}, {1.0F, danger}},
-                             .widths = {{0.0F, 2.0F}, {0.5F, 10.0F}, {1.0F, 2.0F}}};
-    } else if (chosen == 3) {
-      visual.stroke = Stroke{.width = 6.0F, .color = accent, .cap = LineCap::Round, .dashes = {0, 10},
-                             .dashOffset = -demo->offset};
-    }
-    curve.set<PathVisual>(visual);
-    if (chosen == 1) {
-      curve.set<ChainVisual>({.imagePath = "images/chain-link.png", .alternatePath = "images/chain-link-edge.png",
-                              .size = {16, 8}, .along = {.spacing = 11.0F, .offset = demo->offset, .chord = true}});
-    } else if (chosen == 2) {
-      curve.set<PathImageVisual>({.imagePath = "images/rope.png", .width = 10.0F, .offset = demo->offset});
-    }
-    Path zig;
-    zig.moveTo({140, 14}).lineTo({158, 62}).lineTo({176, 20}).lineTo({206, 58});
-    zigzag.set<PathVisual>({.path = zig,
-                            .stroke = Stroke{.width = 12.0F, .color = glm::vec4{glm::vec3{danger}, 0.6F},
-                                             .join = static_cast<LineJoin>(std::clamp(join.get<Dropdown>().selected, 0, 2))}});
-  };
-
   const std::array<glm::vec2, 5> start{{{12, 120}, {34, 18}, {66, 132}, {96, 22}, {122, 112}}};
+  std::vector<flecs::entity> handles;
   for (std::size_t i = 0; i < start.size(); ++i) {
     const flecs::entity handle = child(canvas)
                                      .add<Floating>()
@@ -570,24 +529,69 @@ void pathsPage(flecs::entity tabs) {
                                      .set<DrawOrder>({.z = 1})
                                      .set<Draggable>({.min = {4, 4}, .max = {128, 146}})
                                      .set<Anchor>({"PathsHandle" + std::to_string(i)});
-    handle.observe<DragMove>([update](DragMove&) { update(); });
     handle.observe<DragEnd>([i](DragEnd& end) { report("paths handle %zu at %.0f %.0f", i, end.position.x, end.position.y); });
-    demo->handles.push_back(handle);
+    handles.push_back(handle);
   }
-  update();
 
-  look.observe<SelectionChanged>([update](flecs::entity self, SelectionChanged& changed) {
-    update();
+  // The control polygon and the spline run through the handles (PathThrough): they follow
+  // them by themselves. Their builds also read the look and the Move offset, so a change of
+  // those clears `last` to rebuild.
+  const auto offset = std::make_shared<float>(0.0F);
+  polygon.set<PathThrough>({.points = handles, .build = [offset, dim](std::span<const glm::vec2> points) {
+                              Path control;
+                              control.bspline(points, 1);
+                              return PathVisual{.path = control, .stroke = Stroke{.width = 1.0F, .color = dim, .dashes = {4, 4},
+                                                                                  .dashOffset = *offset * 0.5F}};
+                            }});
+  curve.set<PathThrough>({.points = handles, .build = [offset, look, accent, danger](std::span<const glm::vec2> points) {
+                            Path spline;
+                            spline.bspline(points, 3);
+                            PathVisual visual{.path = spline};
+                            const int chosen = look.get<Dropdown>().selected;
+                            if (chosen == 0) {
+                              visual.stroke = Stroke{.cap = LineCap::Round,
+                                                     .colors = {{0.0F, accent}, {1.0F, danger}},
+                                                     .widths = {{0.0F, 2.0F}, {0.5F, 10.0F}, {1.0F, 2.0F}}};
+                            } else if (chosen == 3) {
+                              visual.stroke = Stroke{.width = 6.0F, .color = accent, .cap = LineCap::Round, .dashes = {0, 10},
+                                                     .dashOffset = -*offset};
+                            }
+                            return visual;
+                          }});
+  // The look's chain or rope along the curve, and the rebuild of both drawings.
+  const auto restyle = [=] {
+    const int chosen = look.get<Dropdown>().selected;
+    curve.remove<ChainVisual>().remove<PathImageVisual>();
+    if (chosen == 1) {
+      curve.set<ChainVisual>({.imagePath = "images/chain-link.png", .alternatePath = "images/chain-link-edge.png",
+                              .size = {16, 8}, .along = {.spacing = 11.0F, .offset = *offset, .chord = true}});
+    } else if (chosen == 2) {
+      curve.set<PathImageVisual>({.imagePath = "images/rope.png", .width = 10.0F, .offset = *offset});
+    }
+    polygon.ensure<PathThrough>().last.clear();
+    curve.ensure<PathThrough>().last.clear();
+  };
+  const auto setJoin = [=] {
+    Path zig;
+    zig.moveTo({140, 14}).lineTo({158, 62}).lineTo({176, 20}).lineTo({206, 58});
+    zigzag.set<PathVisual>({.path = zig,
+                            .stroke = Stroke{.width = 12.0F, .color = glm::vec4{glm::vec3{danger}, 0.6F},
+                                             .join = static_cast<LineJoin>(std::clamp(join.get<Dropdown>().selected, 0, 2))}});
+  };
+  setJoin();
+
+  look.observe<SelectionChanged>([restyle](flecs::entity self, SelectionChanged& changed) {
+    restyle();
     report("paths look %s", self.get<Dropdown>().options[static_cast<std::size_t>(changed.index)].c_str());
   });
-  join.observe<SelectionChanged>([update](flecs::entity self, SelectionChanged& changed) {
-    update();
+  join.observe<SelectionChanged>([setJoin](flecs::entity self, SelectionChanged& changed) {
+    setJoin();
     report("paths join %s", self.get<Dropdown>().options[static_cast<std::size_t>(changed.index)].c_str());
   });
-  // Move: the offset runs while checked; the drawings take it on their next rebuild.
-  curve.set<Animated>({.update = [demo, update](flecs::entity, const AnimationTime& time) {
-                         demo->offset += time.delta * 24.0F;
-                         update();
+  // Move: the offset runs while checked; the drawings take it when they are rebuilt.
+  curve.set<Animated>({.update = [offset, restyle](flecs::entity, const AnimationTime& time) {
+                         *offset += time.delta * 24.0F;
+                         restyle();
                        },
                        .paused = true});
   move.observe<Toggled>([curve](Toggled& toggled) {
@@ -596,15 +600,12 @@ void pathsPage(flecs::entity tabs) {
   });
 }
 
-// Snapping: boxes with sockets (SnapPoints) joined by curves (PathVisual) whose ends snap
-// onto the sockets. Drag an end near a socket and it jumps onto it; let go there and it
-// stays on it, following the box when the box is dragged (one box is turned). An end is
-// no child of its socket's box, so the boxes' clipping never cuts it. A socket takes one
-// end; the one an end is about to snap to lights up.
-struct EdgeEnd {
-  std::function<void()> rebuild;  // redraws the end's curve
-};
-
+// Snapping: boxes with sockets (SnapPoints) joined by curves whose ends snap onto the
+// sockets. Drag an end near a socket and it jumps onto it; let go there and it stays on it,
+// following the box when the box is dragged (one box is turned). An end is no child of its
+// socket's box, so the boxes' clipping never cuts it. A socket takes one end; the one an
+// end is about to snap to lights up. Each curve is a PathThrough its two ends, so it
+// follows them however they move.
 void snappingPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   hint(p, "Drag a curve's end onto a socket; drag a box and its curves follow.");
@@ -615,13 +616,6 @@ void snappingPage(flecs::entity tabs) {
                                    .set<ClipsChildren>({})
                                    .set<Anchor>({"SnapCanvas"});
   flecs::world world = p.world();
-  // A curve follows its ends whenever one moves: dragged, or carried by its socket.
-  if (!world.lookup("SandboxEdgeEnds").is_valid()) {
-    world.observer<const Transform2D>("SandboxEdgeEnds")
-        .with<EdgeEnd>()
-        .event(flecs::OnSet)
-        .each([](flecs::entity end, const Transform2D&) { end.get<EdgeEnd>().rebuild(); });
-  }
   const glm::vec2 nodeSize{56, 30};
   const auto node = [&](const char* name, glm::vec2 at, float rotation) {
     const flecs::entity box = child(canvas)
@@ -677,17 +671,15 @@ void snappingPage(flecs::entity tabs) {
     const flecs::entity head = end("from", fromAt);
     const flecs::entity tail = end("to", toAt);
     ++count;
-    // A curve leaving to the right and arriving from the left, as in node editors.
-    const auto rebuild = [curve, head, tail, accent] {
-      const glm::vec2 p0 = head.get<Transform2D>().position;
-      const glm::vec2 p1 = tail.get<Transform2D>().position;
-      const float pull = std::max(24.0F, std::abs(p1.x - p0.x) * 0.5F);
-      Path path;
-      path.moveTo(p0).cubicTo(p0 + glm::vec2{pull, 0}, p1 - glm::vec2{pull, 0}, p1);
-      curve.set<PathVisual>({.path = path, .stroke = Stroke{.width = 2.5F, .color = accent, .cap = LineCap::Round}});
-    };
-    head.set<EdgeEnd>({rebuild});
-    tail.set<EdgeEnd>({rebuild});
+    // A curve through its two ends, leaving to the right and arriving from the left, as in
+    // node editors.
+    curve.set<PathThrough>({.points = {head, tail}, .build = [accent](std::span<const glm::vec2> p) {
+                              const float pull = std::max(24.0F, std::abs(p[1].x - p[0].x) * 0.5F);
+                              Path path;
+                              path.moveTo(p[0]).cubicTo(p[0] + glm::vec2{pull, 0}, p[1] - glm::vec2{pull, 0}, p[1]);
+                              return PathVisual{.path = path,
+                                                .stroke = Stroke{.width = 2.5F, .color = accent, .cap = LineCap::Round}};
+                            }});
     // Ends that start on a socket: put there by the first frame.
     if (from.is_valid()) {
       head.add<SnappedTo>(from);
@@ -695,7 +687,6 @@ void snappingPage(flecs::entity tabs) {
     if (to.is_valid()) {
       tail.add<SnappedTo>(to);
     }
-    rebuild();
   };
   edge(aOut, bIn, {}, {});
   edge(bOut, flecs::entity{}, {}, {196, 132});

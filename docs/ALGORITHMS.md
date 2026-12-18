@@ -291,7 +291,7 @@ in the same commit (see `CLAUDE.md`).
   world transforms once more, so the frame never draws a stale layout or a popup a frame
   late. Snapped items are put onto their points after every world-transform pass and once
   more at the very end (a node dragged in the pointer step carries its items in the same
-  frame).
+  frame); `PathThrough` paths follow their points after that (before the accessibility tree).
   Both times layout and widgets alternate until a layout pass finds nothing changed (at
   most 4 rounds), since widgets create parts (a rebuilt tab bar) that need layout. The
   repeats after widgets compare no inputs: they lay out only roots marked dirty
@@ -449,6 +449,13 @@ in the same commit (see `CLAUDE.md`).
   by the same equation, recomputing the item's subtree transforms; up to 4 rounds while
   something moved, so chains (an item on a socket of an item that is itself snapped)
   settle in one frame.
+- **Paths through entities** (`path_through.cpp`, `PathThrough`). Pull, not push: no event
+  reports every way a position changes (code writes, animations, a moved ancestor writes
+  nothing to the point itself), so `UiSystem::update`, after the frame's last transforms and snap attachments, takes each point's
+  final world origin into the path entity's coordinates (inverse of its world transform)
+  and compares the list exactly with the one of the last build. Only a difference calls
+  `build` and sets the `PathVisual`, so idle frames cause no damage. A missing point
+  removes the `PathVisual` instead of calling `build` with fewer points.
 - **Focus.** Tab order is the depth-first scene order (inside the modal when one is open).
   `OutOfTabOrder` entities are in that order but never a stop: Tab steps from the focused
   entity (stop or not) to the next stop, wrapping; with no stop at all it clears focus.

@@ -195,6 +195,8 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   }
   // Points moved by this frame's drags and handlers carry their snapped items along.
   updateSnapAttachments(world);
+  // Paths through entities follow wherever this frame put them.
+  updatePathsThrough(world);
   if (access_ != nullptr && access_->active()) {
     accessTree_.send(root, *access_, renderer.contentScale(), main_.focus.focused());
   }

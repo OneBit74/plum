@@ -638,6 +638,7 @@ void registerSceneComponents(flecs::world& world) {
   world.component<ImageVisual>().add(flecs::With, transform);
   world.component<AtlasPageVisual>().add(flecs::With, transform);
   world.component<PathVisual>().add(flecs::With, transform);
+  world.component<PathThrough>().add(flecs::With, transform);
   world.component<PathImageVisual>();
   world.component<ChainVisual>();
   world.observer<PathImageVisual>("ResolvePathImage")

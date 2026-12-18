@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -520,28 +521,22 @@ flecs::entity recipeSnapping(flecs::entity root) {
   node({180, 58}, 0);
   // The wire's ends: dots that snap onto sockets by their centre. They stay children of
   // the canvas (never of a node), so no node's clipping cuts them.
-  const flecs::entity wireEnd = world.entity();  // a tag for the observer below
   const auto end = [&](glm::vec2 at) {
-    return world.entity().child_of(canvas).add<engine::Floating>().add(wireEnd)
+    return world.entity().child_of(canvas).add<engine::Floating>()
         .set<engine::Transform2D>({.position = at})
         .set<engine::BoxVisual>({.size = {8, 8}, .color = {0.36F, 0.42F, 0.95F, 1}, .cornerRadii = glm::vec4{4}})
         .set<engine::Draggable>({.dropKind = "wire"});
   };
   const flecs::entity a = end({0, 0}).add<engine::SnappedTo>(out);  // starts on a socket
   const flecs::entity b = end({140, 92});                          // drag it onto the other
-  // The curve between the ends, redrawn whenever an end moves: dragged, or carried along
-  // by the node it is snapped to.
-  const flecs::entity wire = world.entity().child_of(canvas).add<engine::Floating>();
-  const auto redraw = [wire, a, b] {
-    const glm::vec2 p0 = a.get<engine::Transform2D>().position;
-    const glm::vec2 p1 = b.get<engine::Transform2D>().position;
-    engine::Path path;
-    path.moveTo(p0).cubicTo(p0 + glm::vec2{40, 0}, p1 - glm::vec2{40, 0}, p1);
-    wire.set<engine::PathVisual>({.path = path, .stroke = engine::Stroke{.width = 2.5F, .color = {0.36F, 0.42F, 0.95F, 1}}});
-  };
-  world.observer<const engine::Transform2D>().with(wireEnd).event(flecs::OnSet)
-      .each([redraw](const engine::Transform2D&) { redraw(); });
-  redraw();
+  // The wire runs through its ends: rebuilt whenever one moves (dragged, or carried along
+  // by the node it is snapped to).
+  world.entity().child_of(canvas).add<engine::Floating>().set<engine::PathThrough>(
+      {.points = {a, b}, .build = [](std::span<const glm::vec2> p) {
+         engine::Path path;
+         path.moveTo(p[0]).cubicTo(p[0] + glm::vec2{40, 0}, p[1] - glm::vec2{40, 0}, p[1]);
+         return engine::PathVisual{.path = path, .stroke = engine::Stroke{.width = 2.5F, .color = {0.36F, 0.42F, 0.95F, 1}}};
+       }});
   // guide:end
   return panel;
 }
