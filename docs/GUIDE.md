@@ -49,6 +49,7 @@ cmake --preset debug && cmake --build --preset debug
 ctest --preset debug                         # unit tests (+ GPU tests, label "gpu")
 ./build/debug/sandbox/sandbox                # the demo application: every feature
 ./build/debug/examples/calculator/calculator # a small complete app (see below)
+./build/debug/examples/clock/clock           # another one: an analog clock
 ./build/release/bench/ui_bench [rows] [frames] [static] [ui]  # frame-phase timings of a realistic screen (GPU)
 nix build                                    # package build, runs the non-GPU tests
 ```
@@ -240,6 +241,10 @@ with an eight-digit seven-segment display (each segment a `BoxVisual` whose colo
 switched) and a num pad of `makeButton`s in a four-column grid, also usable from the keyboard (observers
 on the root for typed characters and Enter/Escape). It sets up only what it
 uses (a window, the renderer and fonts) and is a good starting point for a new app.
+`examples/clock/main.cpp` is an analog clock: a round `BoxVisual` dial with Roman
+numerals as `TextVisual`s, hands as boxes turned by `Transform2D::rotation`, the numerals
+the hands point at in the accent color and the time as HH:MM:SS under the center. It
+draws on demand, one frame per second (`requestFrameIn` until the next whole second).
 `examples/` holds such small programs; the sandbox shows every feature at once.
 
 ```cpp
