@@ -23,7 +23,9 @@ namespace engine {
 struct NativeWindow {
   std::string title{"Window"};
   glm::vec2 size{360.0F, 240.0F};       // content size, logical pixels
-  std::optional<glm::vec2> position{};  // top-left in screen coordinates; unset: next to the main window
+  /// Top-left in screen coordinates; unset: next to the main window. Follows the window
+  /// when the user moves it; set it to move the window.
+  std::optional<glm::vec2> position{};
   bool resizable{true};
   bool decorated{true};  // the window system's title bar and border
   bool floating{false};  // stays above all other windows
@@ -42,9 +44,11 @@ struct WindowViewport {
 
 /// On a NativeWindow shown inside the main window instead (a browser page, or no window
 /// system): it became a window there (makeWindow's look, a title row with a close button,
-/// dragged by its background). `title`: the title row's label.
+/// dragged by its background). `title`: the title row's label; `position`: the
+/// NativeWindow::position last applied or written back (screen coordinates).
 struct InCanvasWindow {
   flecs::entity title{};
+  std::optional<glm::vec2> position{};
 };
 
 struct NativeWindowStyle {

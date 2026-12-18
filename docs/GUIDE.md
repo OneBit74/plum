@@ -248,7 +248,10 @@ fruit::Component<engine::Application, engine::IRenderer, engine::IWindow, engine
                  engine::SettingsStore>
 getRootComponent() {
   return fruit::createComponent()
-      .registerProvider([] { return engine::WindowConfig{.title = "My app", .width = 1280, .height = 720}; })
+      // The main window opens where and as large as the user left it.
+      .registerProvider([](engine::SettingsStore* settings) {
+        return engine::restoredWindowConfig(*settings, "window/main", {.title = "My app", .width = 1280, .height = 720});
+      })
       .registerProvider([] { return engine::AssetConfig{.root = "assets"}; })
       .registerProvider([] { return engine::SettingsConfig{.application = "My app"}; })
       .install(engine::getSettingsComponent)  // settings kept between runs
@@ -277,9 +280,10 @@ int main() {
   // NativeWindow entities become OS windows of their own (dialogs, tool panels).
   engine::IWindowSystem* windows = injector.get<engine::IWindowSystem*>();
   ui.setWindowSystem(windows, window);
-  // Persistent States are saved as they change (see "Settings kept between runs").
+  // Persistent States, Persist entities and the main window's place are saved as they
+  // change (see "Settings kept between runs").
   engine::SettingsStore* settings = injector.get<engine::SettingsStore*>();
-  ui.setSettings(settings);
+  ui.setSettings(settings, "window/main");
   engine::registerImageAssets(world, *injector.get<engine::IImageCache*>());
   // Text without its own font uses the default font.
   engine::registerFontAssets(world, *injector.get<engine::IFontCache*>(), "fonts/Inter-Regular.ttf");
@@ -416,6 +420,7 @@ them):
 engine::runPosted(world);                                 // 0. functions posted from other threads
 engine::updateAnimations(world, seconds);                 //    Animated callbacks, animate()
 engine::updateBindings(world);                            //    States -> widgets and labels
+engine::restorePersisted(world, settings, root, viewport); //    with setSettings: new Persist entities
 engine::updateModals(world);                              //    modals onto the top layer
 pointerState = contextClicks.filter(pointerState,         //    Ctrl+click -> right click
                                     engine::shortcutStyleOf(world));  //  (Mac style)
@@ -424,6 +429,8 @@ scrolling.update(root, pointerState, focus.focused(),    // 1. wheel, scrollbars
 engine::updateLayout(layoutRoot, viewport, renderer);     // 2. for each layout root
 engine::updateWidgets(world, renderer);                   //    widgets: knobs, handles...
                                                           //    (2 again while widgets made new parts)
+                                                          //    (with setSettings: applyPendingScrolls,
+                                                          //    and step 2 again if one was applied)
 engine::updateWorldTransforms(root);                      // 3. local -> world matrices
 pointer.update(root, pointerState);                       // 4. Hovered/Pressed, Click, drags
 focus.update(root, events, &pointer);                     // 5. focus, KeyInput/TextInput
@@ -438,7 +445,9 @@ engine::updateAnimationTargets(world);                    //    followed fields 
 engine::updateSnapAttachments(world);                     // 9. snapped items onto their points
                                                           //    (also after each step 3)
 engine::updatePathsThrough(world);                        // 10. PathThrough paths to their points
-settings.sync();                                          // 11. with setSettings: persistent States
+engine::savePersisted(world, settings);                   // 11. with setSettings: view state,
+engine::saveWindowGeometry(*window, settings, "window/main");  //  the main window,
+settings.sync();                                          //     persistent States
 settings.flushIfDue(seconds);                             //     saved, the store written when due
 ```
 
@@ -1679,6 +1688,44 @@ struct engine::SettingCodec<Volume> {
 Keys are the application's contract with its saved files: keep them stable, and rename a
 key to drop what older versions saved under it.
 
+#### `Persist`
+
+**data** · `ecs/persistence.hpp`. View state, the places the user left the UI in, comes
+back after a restart for entities with `Persist{key}`: nothing is kept without it. Choose
+one key per entity, stable across versions. With `ui.setSettings(&store, ...)`, each
+update restores the entities that got `Persist` since the last one (before anything is
+laid out or drawn, so nothing jumps) and saves the state of all of them at its end.
+
+```cpp
+const flecs::entity tools = engine::makeWindow(root, {.position = {20, 20}, .title = "Tools"})
+                                .set<engine::Persist>({"windows/tools"});    // where it was dragged
+tabs.set<engine::Persist>({"tools/tabs"});                                  // the page and the order
+list.set<engine::Persist>({"tools/list"});                                  // how far it was scrolled
+const flecs::entity inspector = engine::makeNativeWindow(world, {.title = "Inspector", .size = {260, 200}})
+                                    .set<engine::Persist>({"inspector"});  // place and size
+```
+
+| On | Kept under | Restored |
+|---|---|---|
+| `NativeWindow` | `key/position`, `key/size` (screen coordinates, logical pixels) | Before its OS window is made: it opens in place. |
+| any entity layout does not place (`makeWindow` windows, `Floating` panels, entities whose parent is no `LayoutContainer`) | `key/position` (its `Transform2D` position) | At its first update; a window directly under the main root is kept inside the main window (at least 48 px of it), which may be smaller than last time. |
+| `ScrollContainer` | `key/scroll` (where it is scrolled to, or heading) | Once its content is laid out and long enough to scroll that far (a list filled later, by a binding or a reply), in the frame that lays it out, so it never shows the top first. Given up if the user or code scrolls first. `PendingScroll` marks a container still waiting. |
+| `Tabs` | `key/selected` (the selected tab's **label**); with `reorderable` or `detachable` also `key/order` (the labels) | At its first update. Matched by label: tabs not saved (new in this version) keep their order after the saved ones, saved labels that are gone are skipped. Pages move with their labels. |
+| `ResizeHandle` | `key/size`: the fixed size of its target along the grip's axes (0 for the other) | At its first update, within the grip's `min`/`max`. |
+
+- The main window has no entity: `ui.setSettings(&store, "window/main")` saves its
+  position and size (not while minimized), and `restoredWindowConfig(store, key, config)`
+  opens it from them (see [Setting up an application](#setting-up-an-application)).
+  `saveWindowGeometry(window, store, key)` does the saving for other `IWindow`s.
+- `PersistRestored` (tag) marks entities whose state was applied; entities are saved only
+  after that, so an entity made in the middle of a frame does not overwrite its saved state
+  with its starting one.
+- Keys of entities that no longer exist stay saved (the entity may come back in the next
+  run); `store.removePrefix(key)` forgets them.
+- On the web the store is `localStorage`: in-canvas native windows keep their places there
+  too. A saved native window position may lie off screen after a monitor was unplugged
+  (not checked yet).
+
 ### Native windows
 
 `ecs/native_window.hpp`. A dialog or tool panel can be a window of the operating system:
@@ -1701,7 +1748,7 @@ inspector.observe<engine::CloseRequested>([inspector](engine::CloseRequested&) {
 | Field of `NativeWindow` | Meaning |
 |---|---|
 | `title`, `size` | The window's title and content size (logical pixels). Changes from code are applied; a size the user drags is written back. The window is kept at least as large as its content's minimum size (it grows when the content needs more, and the user cannot drag it smaller). |
-| `position` | Top-left in screen coordinates; unset: a little in from the main window's corner. |
+| `position` | Top-left in screen coordinates; unset: a little in from the main window's corner. Follows the window when the user moves it (in-canvas windows: when dragged); set it to move the window. |
 | `resizable`, `decorated`, `floating` | The user can resize it; the window system's title bar and border; stays above all windows. |
 | `ownedByMain` | Belongs to the main window (default): stays above it, follows it to the background and minimizes with it (macOS so far). |
 

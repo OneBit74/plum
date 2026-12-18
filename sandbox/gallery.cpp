@@ -719,7 +719,9 @@ flecs::entity buildGallery(flecs::entity root) {
       child(window).set<Tabs>({.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List", "Screen reader", "Animation", "Paths", "Snapping"}, .size = kTextSize,
                                .vertical = true, .closable = true, .detachable = true, .group = "gallery"})
           // One height for every page, so the window keeps its size when the tab changes.
-          .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(200)});
+          .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(200)})
+          // The selected page and the tab order come back after a restart.
+          .set<Persist>({"gallery/tabs"});
   // Closing is the app's decision: here it always agrees (right click to reopen).
   // Requests of pages torn off into windows of their own arrive here too (request.tabs).
   tabs.observe<TabCloseRequested>([](TabCloseRequested& request) {
@@ -764,7 +766,7 @@ flecs::entity buildGallery(flecs::entity root) {
           afterEvents(root.world(), [root] { openAbout(root); });
         }
       });
-  return remembered(window);
+  return remembered(window, "gallery");
 }
 
 }  // namespace sandbox

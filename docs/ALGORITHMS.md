@@ -522,3 +522,30 @@ in the same commit (see `CLAUDE.md`).
   `std::from_chars`, floating point through a classic-locale stream (Apple's older system
   libraries lack floating `from_chars`), vectors space-separated, string lists with each
   item terminated by `,` (so an empty list and a list of one empty item differ).
+
+`engine/ecs/src/persistence.cpp` (view state, `Persist`)
+
+- **Restore once, save always.** `restorePersisted` runs early in `UiSystem::update` (after
+  the first bindings, before native windows are made and before layout) for `Persist`
+  entities without the `PersistRestored` tag, then adds it; `savePersisted` at the end of
+  the update writes every tagged entity's values (the store ignores unchanged ones). An
+  entity is never saved before it was restored, so its starting state cannot overwrite
+  the saved one.
+- **What an entity keeps** is chosen by its components: `NativeWindow` (position, size),
+  else a position when layout does not place it (no `LayoutContainer` parent, or
+  `Floating`; not a resize grip), plus `ScrollContainer`, `Tabs` and `ResizeHandle` values.
+- **Pending scroll offsets.** A saved offset becomes `PendingScroll{offset, shown}`.
+  `applyPendingScrolls` runs right after the first layout of the update: if the
+  container's destination moved away from `shown`, someone scrolled first and the saved
+  value is dropped; if `maxOffset()` (content − viewport, from that layout) reaches the
+  saved offset, it is applied without smoothing, the root is marked dirty and layout runs
+  again in the same update. While pending, the container's offset is not saved.
+- **Tab order by label.** The saved label list is matched greedily against the current
+  labels (each matched once, in saved order); unmatched current tabs follow in their own
+  order. The result is a permutation `order[new] = old`, applied to labels and pages
+  (`detail::reorderTabs`, the same page moves as dragging a tab). The selection is saved
+  as a label and looked up after reordering.
+- **Native window position, both ways.** `syncNativeWindows` keeps the last applied
+  position per window: a component value that differs is applied to the OS window; else
+  the OS window's position, when it moved more than a quarter pixel, is written to the
+  component (in-canvas windows: their `Transform2D` converted with `toScreen`).

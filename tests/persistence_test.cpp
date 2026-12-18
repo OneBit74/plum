@@ -1,4 +1,7 @@
 #include <limits>
+#include <span>
+#include <utility>
+#include <vector>
 #include <memory>
 #include <string>
 
@@ -6,13 +9,18 @@
 
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/frames.hpp"
+#include "engine/ecs/layout.hpp"
+#include "engine/ecs/persistence.hpp"
+#include "engine/ecs/scroll.hpp"
 #include "engine/ecs/ui.hpp"
+#include "engine/ecs/widgets.hpp"
 #include "engine/settings/settings_store.hpp"
 #include "mocks.hpp"
 
 namespace engine {
 namespace {
 
+using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
 
@@ -28,6 +36,56 @@ class MapBackend final : public ISettingsBackend {
  private:
   SettingsValues* saved_;
   double delay_;
+};
+
+// An OS window that remembers where it was put (screen units are logical pixels).
+class PlacedWindow final : public IWindow {
+ public:
+  explicit PlacedWindow(const WindowConfig& config)
+      : config(config), position(config.position.value_or(glm::vec2{0.0F})),
+        size(static_cast<float>(config.width), static_cast<float>(config.height)) {}
+  void pollEvents() override {}
+  [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return {}; }
+  [[nodiscard]] bool hadInput() const override { return false; }
+  bool takeContentLost() override { return false; }
+  [[nodiscard]] bool shouldClose() const override { return false; }
+  [[nodiscard]] bool isVisible() const override { return visible; }
+  [[nodiscard]] bool isFocused() const override { return false; }
+  void waitEvents(double) override {}
+  void wake() override {}
+  [[nodiscard]] FramebufferSize framebufferSize() const override {
+    return {static_cast<int>(size.x), static_cast<int>(size.y)};
+  }
+  [[nodiscard]] float contentScale() const override { return 1.0F; }
+  [[nodiscard]] PointerState pointer() const override { return {}; }
+  [[nodiscard]] NativeWindowHandle nativeHandle() const override { return {}; }
+  [[nodiscard]] glm::vec2 screenPosition() const override { return position; }
+  void setScreenPosition(glm::vec2 p) override { position = p; }
+  void setSize(glm::vec2 s) override { size = s; }
+  [[nodiscard]] glm::vec2 toScreen(glm::vec2 local) const override { return position + local; }
+  [[nodiscard]] glm::vec2 toWindow(glm::vec2 screen) const override { return screen - position; }
+
+  WindowConfig config;
+  glm::vec2 position;
+  glm::vec2 size;
+  bool visible{true};
+};
+
+class PlacedWindowSystem final : public IWindowSystem {
+ public:
+  [[nodiscard]] bool supportsWindows() const override { return true; }
+  [[nodiscard]] std::unique_ptr<IWindow> createWindow(const WindowConfig& config) override {
+    auto window = std::make_unique<PlacedWindow>(config);
+    made.push_back(window.get());
+    return window;
+  }
+  void pollEvents() override {}
+  void waitEvents(double) override {}
+  [[nodiscard]] bool hadInput() const override { return false; }
+  [[nodiscard]] bool anyVisible() const override { return true; }
+  [[nodiscard]] bool anyFocused() const override { return true; }
+  [[nodiscard]] glm::vec2 cursorScreenPosition() const override { return {}; }
+  std::vector<PlacedWindow*> made;
 };
 
 class PersistenceTest : public ::testing::Test {
@@ -60,6 +118,224 @@ TEST_F(PersistenceTest, UpdateSavesPersistentStatesAfterTheBackendsDelay) {
   frame(6.0F);
   EXPECT_EQ(saved.at("detail"), "2");
   EXPECT_EQ(UiSystem::nextFrameIn(world), std::numeric_limits<float>::infinity());
+}
+
+// A scrolling list 100 px tall holding `rows` rows of 40 px.
+flecs::entity makeList(flecs::entity parent, int rows) {
+  const flecs::entity list = parent.world().entity().child_of(parent)
+      .set<Transform2D>({})
+      .set<LayoutContainer>({})
+      .set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(100)})
+      .set<ScrollContainer>({.smooth = false});
+  for (int i = 0; i < rows; ++i) {
+    parent.world().entity().child_of(list).set<BoxVisual>({.color = {1, 1, 1, 1}})
+        .set<LayoutItem>({SizeRule::fixed(100), SizeRule::fixed(40)});
+  }
+  return list;
+}
+
+TEST_F(PersistenceTest, AFreeWindowComesBackWhereItWasKeptInsideTheMainWindow) {
+  SettingsStore store;
+  ui.setSettings(&store);
+  const flecs::entity panel = makeWindow(root, {.position = {20, 30}}).set<Persist>({"panel"});
+  frame(0.0F);
+  panel.ensure<Transform2D>().position = {300, 200};  // dragged
+  frame(0.1F);
+  EXPECT_EQ(store.get<glm::vec2>("panel/position"), (glm::vec2{300, 200}));
+
+  // The next run: the same window code, placed where it was left.
+  flecs::world next;
+  UiSystem nextUi{next};
+  nextUi.setSettings(&store);
+  const flecs::entity nextRoot = next.entity().set<Transform2D>({});
+  const flecs::entity again = makeWindow(nextRoot, {.position = {20, 30}}).set<Persist>({"panel"});
+  nextUi.update(nextRoot, {}, renderer);
+  EXPECT_EQ(again.get<Transform2D>().position, (glm::vec2{300, 200}));
+
+  // Saved far outside a smaller window: pulled back so it can be reached.
+  store.set("lost/position", glm::vec2{5000, -40});
+  const flecs::entity lost = makeWindow(nextRoot, {}).set<Persist>({"lost"});
+  nextUi.update(nextRoot, {}, renderer);
+  EXPECT_EQ(lost.get<Transform2D>().position, (glm::vec2{800 - 48, 0}));
+}
+
+TEST_F(PersistenceTest, NothingIsSavedBeforeAnEntityWasRestored) {
+  SettingsStore store;
+  store.set("panel/position", glm::vec2{300, 200});
+  ui.setSettings(&store);
+  frame(0.0F);
+  // Made after this update's restore step: the next update restores it first, so its
+  // starting position never overwrites the saved one.
+  const flecs::entity panel = makeWindow(root, {.position = {20, 30}}).set<Persist>({"panel"});
+  EXPECT_EQ(store.get<glm::vec2>("panel/position"), (glm::vec2{300, 200}));
+  frame(0.1F);
+  EXPECT_EQ(panel.get<Transform2D>().position, (glm::vec2{300, 200}));
+}
+
+TEST_F(PersistenceTest, AScrollOffsetWaitsForContentLongEnoughAndAppliesInThatFrame) {
+  SettingsStore store;
+  store.set("list/scroll", glm::vec2{0, 150});
+  ui.setSettings(&store);
+  const flecs::entity holder = world.entity().child_of(root).set<Transform2D>({});
+  const flecs::entity list = makeList(holder, 2).set<Persist>({"list"});  // 80 px: nothing to scroll
+  frame(0.0F);
+  EXPECT_EQ(list.get<ScrollContainer>().offset, glm::vec2(0));
+  EXPECT_TRUE(list.has<PendingScroll>());
+  EXPECT_EQ(store.get<glm::vec2>("list/scroll"), (glm::vec2{0, 150}));  // kept while waiting
+
+  // The rows arrive (loaded later): 6 x 40 = 240, 140 to scroll... still short of 150.
+  for (int i = 0; i < 4; ++i) {
+    world.entity().child_of(list).set<BoxVisual>({.color = {1, 1, 1, 1}}).set<LayoutItem>(
+        {SizeRule::fixed(100), SizeRule::fixed(40)});
+  }
+  frame(0.1F);
+  EXPECT_EQ(list.get<ScrollContainer>().offset, glm::vec2(0));
+  world.entity().child_of(list).set<BoxVisual>({.color = {1, 1, 1, 1}}).set<LayoutItem>(
+      {SizeRule::fixed(100), SizeRule::fixed(40)});
+  frame(0.2F);
+  EXPECT_EQ(list.get<ScrollContainer>().offset, (glm::vec2{0, 150}));
+  EXPECT_FALSE(list.has<PendingScroll>());
+  // Laid out at the new offset in the same frame: the first row 150 px up.
+  flecs::entity first;
+  list.children([&](flecs::entity c) {
+    if (!first.is_valid() && c.has<BoxVisual>() && !c.has<ScrollbarTrack>()) {
+      first = c;
+    }
+  });
+  EXPECT_FLOAT_EQ(first.get<Transform2D>().position.y, -150.0F);
+}
+
+TEST_F(PersistenceTest, AScrollOffsetIsGivenUpWhenTheUserScrollsFirst) {
+  SettingsStore store;
+  store.set("list/scroll", glm::vec2{0, 150});
+  ui.setSettings(&store);
+  const flecs::entity holder = world.entity().child_of(root).set<Transform2D>({});
+  const flecs::entity list = makeList(holder, 3).set<Persist>({"list"});
+  frame(0.0F);
+  list.ensure<ScrollContainer>().offset = {0, 10};  // the user scrolled
+  frame(0.1F);
+  EXPECT_FALSE(list.has<PendingScroll>());
+  EXPECT_EQ(store.get<glm::vec2>("list/scroll"), (glm::vec2{0, 10}));
+}
+
+TEST_F(PersistenceTest, TabsComeBackInTheirOrderWithTheSameTabSelectedMatchedByLabel) {
+  SettingsStore store;
+  // Saved by an older version: "Old" is gone, "New" was added since.
+  store.set("tabs/order", std::vector<std::string>{"Paths", "Old", "General"});
+  store.setValue("tabs/selected", "General");
+  ui.setSettings(&store);
+  const flecs::entity tabs = world.entity().child_of(makeWindow(root, {}))
+                                 .set<Tabs>({.labels = {"General", "New", "Paths"}, .reorderable = true})
+                                 .set<Persist>({"tabs"});
+  const flecs::entity general = makeLabel(tabs, "general page");
+  const flecs::entity added = makeLabel(tabs, "new page");
+  const flecs::entity paths = makeLabel(tabs, "paths page");
+  frame(0.0F);
+  const Tabs& t = tabs.get<Tabs>();
+  EXPECT_EQ(t.labels, (std::vector<std::string>{"Paths", "General", "New"}));
+  EXPECT_EQ(t.selected, 1);
+  EXPECT_FALSE(general.has<Hidden>());  // pages followed their labels
+  EXPECT_TRUE(paths.has<Hidden>());
+  EXPECT_TRUE(added.has<Hidden>());
+  std::vector<flecs::entity> pages;
+  tabs.children([&](flecs::entity c) {
+    if (c == general || c == added || c == paths) {
+      pages.push_back(c);
+    }
+  });
+  EXPECT_EQ(pages, (std::vector<flecs::entity>{paths, general, added}));
+  // Saved back as shown.
+  frame(0.1F);
+  EXPECT_EQ(store.get<std::vector<std::string>>("tabs/order"), (std::vector<std::string>{"Paths", "General", "New"}));
+  tabs.ensure<Tabs>().selected = 2;
+  frame(0.2F);
+  EXPECT_EQ(store.value("tabs/selected"), "New");
+}
+
+TEST_F(PersistenceTest, TabsThatCannotBeReorderedKeepTheOrderOfTheCode) {
+  SettingsStore store;
+  store.set("tabs/order", std::vector<std::string>{"B", "A"});
+  store.setValue("tabs/selected", "B");
+  ui.setSettings(&store);
+  const flecs::entity tabs = world.entity().child_of(makeWindow(root, {}))
+                                 .set<Tabs>({.labels = {"A", "B"}})
+                                 .set<Persist>({"tabs"});
+  makeLabel(tabs, "a");
+  makeLabel(tabs, "b");
+  frame(0.0F);
+  EXPECT_EQ(tabs.get<Tabs>().labels, (std::vector<std::string>{"A", "B"}));
+  EXPECT_EQ(tabs.get<Tabs>().selected, 1);
+}
+
+TEST_F(PersistenceTest, AResizeGripRestoresTheSizeItsTargetWasDraggedTo) {
+  SettingsStore store;
+  store.set("panel/grip/size", glm::vec2{900, 0});  // more than the grip allows
+  ui.setSettings(&store);
+  const flecs::entity panel = makeWindow(root, {});
+  makeLabel(panel, "content");
+  const flecs::entity grip = world.entity().child_of(panel)
+                                 .set<ResizeHandle>({.max = {400, 0}})
+                                 .set<Persist>({"panel/grip"});
+  frame(0.0F);
+  EXPECT_EQ(panel.get<LayoutItem>().width, SizeRule::fixed(400));
+  panel.ensure<LayoutItem>().width = SizeRule::fixed(320);  // dragged
+  panel.modified<LayoutItem>();
+  frame(0.1F);
+  EXPECT_EQ(store.get<glm::vec2>("panel/grip/size"), (glm::vec2{320, 0}));
+  (void)grip;
+}
+
+TEST_F(PersistenceTest, NativeWindowsOpenWhereTheyWereAndFollowTheUsersMoves) {
+  PlacedWindowSystem system;
+  NiceMock<testing_support::MockWindow> mainWindow;
+  ON_CALL(mainWindow, isVisible()).WillByDefault(Return(true));
+  ON_CALL(renderer, addSurface(_)).WillByDefault(Return(SurfaceId{1}));
+  ui.setWindowSystem(&system, &mainWindow);
+  SettingsStore store;
+  store.set("inspector/position", glm::vec2{640, 120});
+  store.set("inspector/size", glm::vec2{320, 260});
+  ui.setSettings(&store);
+  const flecs::entity inspector =
+      makeNativeWindow(world, {.title = "Inspector", .size = {260, 200}}).set<Persist>({"inspector"});
+  frame(0.0F);
+  ASSERT_EQ(system.made.size(), 1U);
+  EXPECT_EQ(system.made[0]->config.position, (glm::vec2{640, 120}));  // opened in place
+  EXPECT_EQ(system.made[0]->config.width, 320);
+  // The user moves and resizes it: the component and the saved values follow.
+  system.made[0]->position = {700, 90};
+  system.made[0]->size = {400, 300};
+  frame(0.1F);
+  EXPECT_EQ(inspector.get<NativeWindow>().position, (glm::vec2{700, 90}));
+  EXPECT_EQ(store.get<glm::vec2>("inspector/position"), (glm::vec2{700, 90}));
+  EXPECT_EQ(store.get<glm::vec2>("inspector/size"), (glm::vec2{400, 300}));
+  // Code moves it: the OS window follows.
+  inspector.ensure<NativeWindow>().position = glm::vec2{10, 20};
+  frame(0.2F);
+  EXPECT_EQ(system.made[0]->position, (glm::vec2{10, 20}));
+}
+
+TEST_F(PersistenceTest, TheMainWindowIsSavedUnderItsKeyAndOpensFromIt) {
+  PlacedWindowSystem system;
+  PlacedWindow mainWindow({.width = 1000, .height = 700, .position = glm::vec2{50, 60}});
+  ui.setWindowSystem(&system, &mainWindow);
+  SettingsStore store;
+  ui.setSettings(&store, "window/main");
+  frame(0.0F);
+  EXPECT_EQ(store.get<glm::vec2>("window/main/position"), (glm::vec2{50, 60}));
+  EXPECT_EQ(store.get<glm::vec2>("window/main/size"), (glm::vec2{1000, 700}));
+  mainWindow.visible = false;  // minimized: what it reports then is not kept
+  mainWindow.position = {-32000, -32000};
+  frame(0.1F);
+  EXPECT_EQ(store.get<glm::vec2>("window/main/position"), (glm::vec2{50, 60}));
+
+  const WindowConfig config = restoredWindowConfig(store, "window/main", {.title = "App", .width = 1280, .height = 720});
+  EXPECT_EQ(config.title, "App");
+  EXPECT_EQ(config.width, 1000);
+  EXPECT_EQ(config.height, 700);
+  EXPECT_EQ(config.position, (glm::vec2{50, 60}));
+  const WindowConfig fresh = restoredWindowConfig(SettingsStore{}, "window/main", {.width = 1280, .height = 720});
+  EXPECT_EQ(fresh.width, 1280);
+  EXPECT_FALSE(fresh.position);
 }
 
 }  // namespace

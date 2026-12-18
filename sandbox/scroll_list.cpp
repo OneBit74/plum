@@ -39,6 +39,7 @@ flecs::entity buildScrollList(flecs::entity root) {
           .set<LayoutContainer>({.direction = LayoutDirection::Column, .gap = 2, .align = LayoutAlign::Stretch})
           .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(104)})
           .set<ScrollContainer>({})
+          .set<Persist>({"list/rows"})  // scrolled where it was left, after a restart
           .set<Themed>({.radius = ThemeRadius::Window})  // rows clip to its rounded corners
           .set<ReorderableChildren>({.kind = "row"});
   // Logs the first rows' new order, for tools/web-interaction-test.mjs.
@@ -81,7 +82,7 @@ flecs::entity buildScrollList(flecs::entity root) {
           });
         });
   }
-  return remembered(frame);
+  return remembered(frame, "list");
 }
 
 }  // namespace sandbox

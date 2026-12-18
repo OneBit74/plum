@@ -119,7 +119,9 @@ void openInspector(flecs::world world, const Settings& settings) {
     report("inspector already open");
     return;
   }
-  const flecs::entity inspector = makeNativeWindow(world, {.title = "Inspector", .size = {260.0F, 200.0F}});
+  // Opens where it was last closed (Persist: position and size, also across runs).
+  const flecs::entity inspector =
+      makeNativeWindow(world, {.title = "Inspector", .size = {260.0F, 200.0F}}).set<Persist>({"inspector"});
   open = inspector;
   makeLabel(inspector, "The Settings window's States, in a window of its own.", 13.0F, ThemeColor::TextDim)
       .ensure<TextVisual>()
@@ -240,7 +242,7 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
       menu.items[1].submenu[static_cast<std::size_t>(i)].checked = settings.detail.get() == i;
     }
   });
-  return remembered(window);
+  return remembered(window, "settings");
 }
 
 }  // namespace sandbox

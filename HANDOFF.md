@@ -30,7 +30,7 @@ Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them fr
 
 ## Current state (2026-12-18)
 
-Builds warning-free and all tests pass (648 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free and all tests pass (657 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
 ```
 flake.nix              dev shells (default, gles, web), package, checks; pinned sources for bgfx/bx/bimg, Fruit, flecs, accesskit-c
@@ -105,7 +105,7 @@ Completed items are removed from this list (owner, 2026-12-17); what was built i
    2. *Embedding in games:* rendering the UI into a texture (world-space panels, in-game screens, post effects; the partial-redraw canvas is already a render target); the UI rendering into views the game chooses, between its own passes, instead of owning `bgfx::frame()`; custom shaders per UI element (materials).
    3. *Desktop:* sharper small text (snap baseline and x-height to the pixel grid, slight stem darkening at 11-13 px on 1x screens); native file dialogs, the macOS menu bar, files dropped from the OS, per-monitor DPI changes; virtualized lists (entities only for visible rows; build on `bindEach`, see "Keyed lists") and table/tree widgets.
    4. *Games:* gamepad input in the platform layer (buttons, sticks; drives the directional focus navigation).
-4. **Persistence** (owner, 2026-12-18; design and open questions in `docs/design/persistence.md`): `Persist{key}` for view state (native and main window geometry, free-standing window positions, scroll offsets, tab order and selection, resize grips), then torn-off tabs restored into their windows.
+4. **Persistence** (owner, 2026-12-18; design and open questions in `docs/design/persistence.md`): torn-off tabs restored into their windows; keeping restored native windows on screen (needs a monitor query); maximized/fullscreen state; tabs moved between two app-made bars of one group; a browser-test step that reloads the page and checks restored state.
 
 Out of scope for now: font hinting (sharper small text is approached differently, 3.3); an asset pipeline.
 
@@ -186,6 +186,8 @@ flecs 4.2 cannot (1) create an observer for an event while that event is deliver
 
 - `engine/settings` (`SettingsStore`, design `docs/design/persistence.md`): keys to text values, loaded from a backend at start, written by `flushIfDue` one second after the first change (file: temp file + rename, in the per-user directory of `SettingsConfig::application`) or at once (web: one `localStorage` item). `ENGINE_SETTINGS_PATH=<file|none>` overrides. `persistent(store, key, fallback)` gives a `State` that starts with the saved value; `UiSystem::setSettings` syncs them each update and asks for the frame that writes. `forget()` clears and stops saving for the run (the sandbox's Settings > Forget).
 - The engine saves view state and settings only; documents and game saves stay the application's (owner's question 2026-12-18, answered in the design note).
+- `Persist{key}` (`ecs/persistence.cpp`): native windows (position, size; `NativeWindow::position` now follows the OS window both ways, in-canvas windows too), freely placed entities (position, kept inside the main window), scroll offsets (pending until the content reaches them, applied in that frame), tabs (selection and order by label), resize grips (target size). Restored at the entity's first update, before layout; saved after that only. The main window: `setSettings(store, "window/main")` + `restoredWindowConfig`.
+- The sandbox's windows (`remembered(window, key)`), the Gallery's and Widgets' tabs, the scroll list, the layout panel's grip, the Inspector and the main window persist; checked by hand on macOS with a hand-written settings file (2026-12-18): windows, tabs, scroll and settings came back, the main window's y moved by 1 px on the first restore only (GLFW/AppKit placement), then stayed.
 - The sandbox's Settings window (sound, vsync, detail) is persistent; it reports `sandbox: settings in <location>` at start. The browser tests start with fresh profiles, so saved state does not leak between runs.
 
 ### Animation

@@ -465,6 +465,47 @@ void updateTabs(flecs::entity tabs) {
   }
 }
 
+void reorderTabs(flecs::entity tabs, std::span<const int> order) {
+  Tabs& t = tabs.ensure<Tabs>();
+  const std::size_t count = t.labels.size();
+  const std::vector<flecs::entity> pages = pagesOf(tabs);
+  std::vector<bool> seen(count, false);
+  if (order.size() != count) {
+    return;
+  }
+  for (const int from : order) {
+    if (from < 0 || static_cast<std::size_t>(from) >= count || seen[static_cast<std::size_t>(from)]) {
+      return;
+    }
+    seen[static_cast<std::size_t>(from)] = true;
+  }
+  std::vector<std::string> labels;
+  int selected = t.selected;
+  for (std::size_t to = 0; to < count; ++to) {
+    labels.push_back(t.labels[static_cast<std::size_t>(order[to])]);
+    if (order[to] == t.selected) {
+      selected = static_cast<int>(to);
+    }
+  }
+  // Pages map to labels by order: the same permutation, where the pages are now.
+  if (pages.size() >= count && count > 0) {
+    flecs::entity previous;
+    for (const int from : order) {
+      const flecs::entity page = pages[static_cast<std::size_t>(from)];
+      if (previous.is_valid()) {
+        placeAfter(page, previous);
+      } else if (page != pages.front()) {
+        placeBefore(page, pages.front());
+      }
+      previous = page;
+    }
+  }
+  t.labels = std::move(labels);
+  t.selected = selected;
+  tabs.modified<Tabs>();
+  showSelected(tabs);
+}
+
 }  // namespace detail
 
 void closeTab(flecs::entity tabs, int index) {

@@ -4,6 +4,8 @@
 #include <map>
 #include <memory>
 #include <span>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include <flecs.h>
@@ -18,6 +20,7 @@
 #include "engine/ecs/layout.hpp"
 #include "engine/ecs/modal.hpp"
 #include "engine/ecs/native_window.hpp"
+#include "engine/ecs/persistence.hpp"
 #include "engine/ecs/scroll.hpp"
 #include "engine/ecs/ui_thread.hpp"
 #include "engine/platform/clipboard.hpp"
@@ -106,11 +109,18 @@ class UiSystem {
   /// tree at its end; while no screen reader is connected nothing is built.
   void setAccessibility(IAccessibility* access) { access_ = access; }
 
-  /// Keeps settings between runs in `store` (null: none): every update ends by saving the
-  /// persistent States that changed (SettingsStore::sync) and writes the store once its
-  /// backend's delay has passed (SettingsStore::flushIfDue with the update's `seconds`,
-  /// asking for the frame that writes, so an idle on-demand loop still saves).
-  void setSettings(SettingsStore* store) { settings_ = store; }
+  /// Keeps settings and view state between runs in `store` (null: none). Each update then
+  /// restores Persist entities new since the last one (before layout; saved scroll offsets
+  /// once their content is laid out, see Persist), and ends by saving the view state of
+  /// Persist entities and the main window (under `mainWindowKey`, if not empty: its
+  /// position and size, see restoredWindowConfig), the persistent States that changed
+  /// (SettingsStore::sync), and writing the store once its backend's delay has passed
+  /// (SettingsStore::flushIfDue with the update's `seconds`, asking for the frame that
+  /// writes, so an idle on-demand loop still saves).
+  void setSettings(SettingsStore* store, std::string mainWindowKey = {}) {
+    settings_ = store;
+    mainWindowKey_ = std::move(mainWindowKey);
+  }
   [[nodiscard]] SettingsStore* settings() const { return settings_; }
 
   /// The main window's.
@@ -172,6 +182,7 @@ class UiSystem {
   IAccessibility* access_{nullptr};
   AccessTreeSender accessTree_;
   SettingsStore* settings_{nullptr};
+  std::string mainWindowKey_;
 };
 
 /// The layout roots under `root` (or `root` itself): LayoutContainers whose parent has no

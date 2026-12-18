@@ -17,6 +17,7 @@
 #include "engine/assets/image_cache.hpp"
 #include "engine/ecs/components.hpp"
 #include "engine/ecs/layout.hpp"
+#include "engine/ecs/persistence.hpp"
 #include "engine/ecs/text_field.hpp"
 #include "engine/render/renderer.hpp"
 #include "engine/settings/settings_store.hpp"
@@ -46,7 +47,8 @@ void logAnchorsWhenLaidOut(flecs::entity window);
 struct Home {
   glm::vec2 position;
 };
-flecs::entity remembered(flecs::entity window);
+// Gives `window` a Home, and keeps its place between runs (Persist "windows/<key>").
+flecs::entity remembered(flecs::entity window, const char* key);
 
 // Counts the clicks a badge or button shows in its label (its Button::label).
 struct ClickCounter {

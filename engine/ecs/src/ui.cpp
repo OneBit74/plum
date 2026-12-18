@@ -71,6 +71,7 @@ UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard) {
   registerAccessibilityComponents(world);
   registerUiThreadComponents(world);
   registerNativeWindowComponents(world);
+  registerPersistenceComponents(world);
   containers_ = world.query_builder<const LayoutContainer>().cached().build();
 }
 
@@ -80,6 +81,11 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   runPosted(world);  // what other threads handed over (UiPoster)
   updateAnimations(world, input.seconds);
   updateBindings(world);  // States changed by code, posts and animations reach their widgets
+  if (settings_ != nullptr) {
+    // Saved view state onto new Persist entities: before their windows are made and before
+    // anything is laid out or drawn.
+    restorePersisted(world, *settings_, root, renderer.viewportSize());
+  }
   syncNativeWindows(root, renderer);
   updateModals(world);  // modals onto the top layer, before anything picks
 
@@ -153,6 +159,10 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   // Lay out the roots whose inputs changed (the others keep their last layout), then the
   // widgets: they place knobs, grips and popups from it.
   layOutAndPlaceWidgets(roots, renderer, true);
+  // Saved scroll offsets whose content is now laid out: scrolled in this frame.
+  if (settings_ != nullptr && applyPendingScrolls(world)) {
+    layOutAndPlaceWidgets(roots, renderer, true);
+  }
   (void)detail::takeWidgetsChanged(world);  // from here on: what event handlers change
   // Screen-reader requests act like the frame's input (clicks, focus, values).
   bool accessed = access_ != nullptr && applyAccessActions(root, access_->takeActions());
@@ -208,6 +218,10 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
     }
   }
   if (settings_ != nullptr) {
+    savePersisted(world, *settings_);  // view state of Persist entities
+    if (!mainWindowKey_.empty() && mainWindow_ != nullptr && system_ != nullptr && system_->supportsWindows()) {
+      saveWindowGeometry(*mainWindow_, *settings_, mainWindowKey_);
+    }
     settings_->sync();  // persistent States
     const double left = settings_->flushIfDue(input.seconds);
     if (std::isfinite(left)) {
@@ -255,7 +269,7 @@ void UiSystem::showInCanvas(flecs::entity root, flecs::entity window, int count)
   if (first.is_valid()) {
     placeBefore(row, first);
   }
-  window.set<InCanvasWindow>({title});
+  window.set<InCanvasWindow>({.title = title, .position = config.position});
 }
 
 void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
@@ -280,19 +294,32 @@ void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
     // No OS windows here: each NativeWindow becomes a window inside the main one; its
     // title follows the component.
     std::vector<flecs::entity> fresh;
-    int shown = 0;
-    world.each([&](flecs::entity entity, const NativeWindow& config) {
-      if (const InCanvasWindow* inCanvas = entity.try_get<InCanvasWindow>(); inCanvas != nullptr) {
-        ++shown;
-        if (inCanvas->title.is_alive() && inCanvas->title.get<TextVisual>().text != config.title) {
-          detail::setLabel(inCanvas->title, config.title);
-        }
-      } else {
-        fresh.push_back(entity);
-      }
+    std::vector<flecs::entity> shownWindows;
+    world.each([&](flecs::entity entity, const NativeWindow&) {
+      (entity.has<InCanvasWindow>() ? shownWindows : fresh).push_back(entity);
     });
+    const int shown = static_cast<int>(shownWindows.size());
+    for (const flecs::entity entity : shownWindows) {
+      const NativeWindow config = entity.get<NativeWindow>();
+      InCanvasWindow& inCanvas = entity.ensure<InCanvasWindow>();
+      if (inCanvas.title.is_alive() && inCanvas.title.get<TextVisual>().text != config.title) {
+        detail::setLabel(inCanvas.title, config.title);
+      }
+      // Moved by code: the window follows; dragged by the user: `position` follows.
+      if (config.position && config.position != inCanvas.position) {
+        inCanvas.position = config.position;
+        entity.ensure<Transform2D>().position = fromScreen(root, *config.position);
+      } else if (const Transform2D* transform = entity.try_get<Transform2D>(); transform != nullptr) {
+        const glm::vec2 screen = toScreen(root, transform->position);
+        if (screen != inCanvas.position) {
+          inCanvas.position = screen;
+          entity.ensure<NativeWindow>().position = screen;
+        }
+      }
+    }
+    int count = shown;
     for (const flecs::entity entity : fresh) {
-      showInCanvas(root, entity, shown++);
+      showInCanvas(root, entity, count++);
     }
     return;
   }
@@ -362,6 +389,17 @@ void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
       if (size.width > 0 && actual != native.applied.size) {
         native.applied.size = actual;
         entity.ensure<NativeWindow>().size = actual;
+      }
+    }
+    // Moved by code: the window follows; moved by the user: `position` follows.
+    if (config.position && config.position != native.applied.position) {
+      native.window->setScreenPosition(*config.position);
+      native.applied.position = config.position;
+    } else {
+      const glm::vec2 actual = native.window->screenPosition();
+      if (!native.applied.position || glm::any(glm::greaterThan(glm::abs(actual - *native.applied.position), glm::vec2{0.25F}))) {
+        native.applied.position = actual;
+        entity.ensure<NativeWindow>().position = actual;
       }
     }
     if (native.window->takeCloseRequest()) {

@@ -4,6 +4,7 @@
 // set-up / update / placement steps that updateWidgets() (widgets.cpp) runs for each type.
 
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -152,6 +153,10 @@ struct NumberFieldReady {};
 struct ProgressBarReady {};
 void setUpTabs(flecs::entity tabs);
 void updateTabs(flecs::entity tabs);
+/// Puts the tabs (labels and pages) in a new order: `order[i]` is the old index of the
+/// tab that becomes tab i (a permutation of all tabs; otherwise nothing changes). The
+/// selection stays on its tab. Used to restore a saved order.
+void reorderTabs(flecs::entity tabs, std::span<const int> order);
 void setUpNumberField(flecs::entity number);
 void updateNumberField(flecs::entity number);
 void setUpProgressBar(flecs::entity bar);

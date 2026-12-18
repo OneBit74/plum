@@ -44,8 +44,9 @@ fruit::Component<Application, IRenderer, IWindow, IWindowSystem, IClipboard,
                  IImageCache, IFontCache, IAccessibility, SettingsStore>
 getRootComponent() {
   return fruit::createComponent()
-      .registerProvider([] {
-        return WindowConfig{.title = "Engine sandbox", .width = 1280, .height = 720};
+      // The main window opens where and as large as it was left.
+      .registerProvider([](SettingsStore* settings) {
+        return restoredWindowConfig(*settings, "window/main", {.title = "Engine sandbox", .width = 1280, .height = 720});
       })
       .registerProvider([] { return AssetConfig{.root = assetsDir()}; })
       // Settings and the layout kept between runs (a file per user; localStorage on the
@@ -133,7 +134,7 @@ int main() {
     ui.setWindowSystem(windows, injector.get<IWindow*>());
     // Persistent States (and view state, see Persist) are saved as they change.
     SettingsStore* settings = injector.get<SettingsStore*>();
-    ui.setSettings(settings);
+    ui.setSettings(settings, "window/main");  // and the main window's place and size
     report("settings in %s", settings->location().empty() ? "memory only" : settings->location().c_str());
     registerImageAssets(world, *images);
     // Text in the scene without a font of its own uses this one.
@@ -144,11 +145,11 @@ int main() {
     if (debugAtlasEnabled()) {
       buildAtlasDebug(root);
     }
-    remembered(buildCard(root));
+    remembered(buildCard(root), "card");
     const flecs::entity panel = buildLayoutPanel(root);
     // Resize grip (the engine widget): drag it to change the panel's width; its rows and
     // fields shrink with it, down to what their content needs.
-    child(panel).set<DrawOrder>({.z = 1.0F}).set<ResizeHandle>({.max = {640.0F, 0.0F}});
+    child(panel).set<DrawOrder>({.z = 1.0F}).set<ResizeHandle>({.max = {640.0F, 0.0F}}).set<Persist>({"layout panel/grip"});
     buildScrollList(root);
     buildAccentPicker(root);
     buildSettings(root, *settings);

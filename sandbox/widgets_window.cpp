@@ -38,6 +38,7 @@ flecs::entity buildWidgets(flecs::entity root) {
                       .detachable = true,
                       .group = "widgets"})
           .set<Anchor>({"WidgetTabs"})
+          .set<Persist>({"widgets/tabs"})  // order and selection kept between runs
           .set<Tooltip>({.text = "Click a tab, or focus one and use Left/Right; drag tabs to reorder, or out "
                                  "into a window of their own"});
   tabs.observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
@@ -168,7 +169,7 @@ flecs::entity buildWidgets(flecs::entity root) {
         }
         report("channels %s", names.empty() ? "none" : names.c_str());
       });
-  return remembered(window);
+  return remembered(window, "widgets");
 }
 
 }  // namespace sandbox

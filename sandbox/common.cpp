@@ -52,7 +52,9 @@ void logAnchorsWhenLaidOut(flecs::entity window) {
   }});
 }
 
-flecs::entity remembered(flecs::entity window) { return window.set<Home>({window.get<Transform2D>().position}); }
+flecs::entity remembered(flecs::entity window, const char* key) {
+  return window.set<Home>({window.get<Transform2D>().position}).set<Persist>({std::string{"windows/"} + key});
+}
 
 flecs::entity child(flecs::entity parent) { return parent.world().entity().child_of(parent); }
 

@@ -123,7 +123,7 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
           report("%s clicked %dx", base.c_str(), clicks);
         });
   }
-  return remembered(panel);
+  return remembered(panel, "layout panel");
 }
 
 }  // namespace sandbox
