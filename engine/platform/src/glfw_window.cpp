@@ -32,7 +32,7 @@ extern "C" EMSCRIPTEN_KEEPALIVE void engine_paste_codepoint(void* window, unsign
 
 EM_JS(void, engine_install_paste_listener, (void* window), {
   document.addEventListener('paste', (event) => {
-    const text = (event.clipboardData && event.clipboardData.getData('text/plain')) || '';
+    const text = (event.clipboardData && event.clipboardData.getData('text/plain')) || String();
     // "\r\n" and "\r" become "\n" (written without backslashes: EM_JS bodies are C++ tokens).
     const lf = String.fromCharCode(10);
     const cr = String.fromCharCode(13);
