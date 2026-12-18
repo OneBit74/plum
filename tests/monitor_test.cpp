@@ -33,7 +33,8 @@ TEST(KeepOnScreen, PartlyUnderTheDockOrMenuBarItMovesInAndShrinksWhenTooLarge) {
   EXPECT_EQ(keepOnScreen({.position = {100, 500}, .size = {400, 500}}, setup()),
             (ScreenRect{.position = {100, 902 - 500}, .size = {400, 500}}));
   EXPECT_EQ(keepOnScreen({.position = {100, 0}, .size = {400, 300}}, setup()).position, (glm::vec2{100, 25}));
-  EXPECT_EQ(keepOnScreen({.position = {-50, 10}, .size = {3000, 2000}}, {setup().front()}),
+  const std::vector<Monitor> laptop{setup().front()};
+  EXPECT_EQ(keepOnScreen({.position = {-50, 10}, .size = {3000, 2000}}, laptop),
             (ScreenRect{.position = {0, 25}, .size = {1512, 877}}));
 }
 
