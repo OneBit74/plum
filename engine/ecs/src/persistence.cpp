@@ -192,11 +192,50 @@ void saveDetached(flecs::entity origin, const Persist& persist, SettingsStore& s
   }
 }
 
+// Tabs the user moved from another bar of the group into this one (saved in this bar's
+// order, now built into another bar): moved back here. Not from bars whose own saved
+// order lists the label too (they claim it), nor from torn-off windows.
+void takeBackMovedTabs(flecs::entity entity, const std::vector<std::string>& saved, const SettingsStore& store) {
+  const Tabs& own = entity.get<Tabs>();
+  if (!own.detachable || own.group.empty()) {
+    return;
+  }
+  const std::string group = own.group;
+  for (const std::string& label : saved) {
+    if (std::ranges::contains(entity.get<Tabs>().labels, label)) {
+      continue;
+    }
+    flecs::entity from;
+    int index = -1;
+    entity.world().each([&](flecs::entity other, const Tabs& tabs) {
+      if (from.is_valid() || other == entity || !tabs.detachable || tabs.group != group || other.has<TabsOrigin>()) {
+        return;
+      }
+      const auto found = std::ranges::find(tabs.labels, label);
+      if (found == tabs.labels.end() || tabs.labels.size() < 2) {
+        return;  // not there, or its last tab
+      }
+      if (const Persist* persist = other.try_get<Persist>(); persist != nullptr) {
+        const auto claimed = store.get<std::vector<std::string>>(keyOf(*persist, "order"));
+        if (claimed && std::ranges::contains(*claimed, label)) {
+          return;
+        }
+      }
+      from = other;
+      index = static_cast<int>(found - tabs.labels.begin());
+    });
+    if (from.is_valid()) {
+      moveTab(from, index, entity, static_cast<int>(entity.get<Tabs>().labels.size()));
+    }
+  }
+}
+
 void restoreTabs(flecs::entity entity, const Persist& persist, const SettingsStore& store) {
   const Tabs tabs = entity.get<Tabs>();  // a copy: restoring changes it
   if (tabs.reorderable || tabs.detachable) {
     if (const auto saved = store.get<std::vector<std::string>>(keyOf(persist, "order"))) {
-      const std::vector<int> order = savedOrder(tabs.labels, *saved);
+      takeBackMovedTabs(entity, *saved, store);
+      const std::vector<int> order = savedOrder(entity.get<Tabs>().labels, *saved);
       if (!std::ranges::is_sorted(order)) {
         detail::reorderTabs(entity, order);
       }

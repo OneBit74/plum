@@ -155,7 +155,8 @@ run); `SettingsStore::clear()` or `remove(prefix...)` forgets them.
    area.
 2. Maximized/fullscreen state of windows: answered (owner, 2026-12-18): saved and restored
    (`IWindow::setMaximized`/`setFullscreen`, `NativeWindow::maximized`/`fullscreen`).
-3. Tabs moved between two application-made bars of one group: saved per bar, a label that
-   moved to the other bar is not moved back on restore (only torn-off windows are).
+3. Tabs moved between two application-made bars of one group: answered (owner,
+   2026-12-18): a bar takes back the labels of its saved order from the other bars of its
+   group.
 4. Should text fields offer an opt-in draft keeping (unsent messages), or is that always
    application state?

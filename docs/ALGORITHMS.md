@@ -570,3 +570,8 @@ in the same commit (see `CLAUDE.md`).
   after the bar's order: per saved window, the first label still in the bar is torn off
   with `detachTab`, the others follow with `moveTab`, then the window's position, size and
   selection are set before its OS window is made.
+- **Tabs moved between bars.** Before the order is applied, each label of the saved order
+  missing from the bar is looked up in the other detachable bars of the same group (not
+  torn-off ones); one whose own saved order does not list it gives it up through
+  `moveTab`. Bars restore in any order: the bar restored first takes its tabs from the
+  other one, whose saved order then simply no longer finds them.

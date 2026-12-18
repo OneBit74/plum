@@ -467,5 +467,62 @@ TEST_F(PersistenceTest, TornOffTabsAreTornOffAgainIntoWindowsWhereTheyWere) {
   EXPECT_TRUE(store.keys("tabs/detached/").empty());
 }
 
+// A detachable bar of group "g" with a page per label, kept under `key`.
+flecs::entity makeBar(flecs::entity root, const char* key, std::vector<std::string> labels) {
+  const flecs::entity tabs = root.world().entity().child_of(makeWindow(root, {}))
+                                 .set<Tabs>({.labels = labels, .detachable = true, .group = "g"})
+                                 .set<Persist>({key});
+  for (const std::string& label : labels) {
+    makeLabel(tabs, "page " + label);
+  }
+  return tabs;
+}
+
+TEST_F(PersistenceTest, ATabMovedToAnotherBarOfTheGroupGoesBackThere) {
+  SettingsStore store;
+  // Last run, the user dragged "x" from the left bar into the right one.
+  store.set("left/order", std::vector<std::string>{"a", "b"});
+  store.set("right/order", std::vector<std::string>{"c", "x"});
+  store.setValue("right/selected", "c");
+  for (const bool rightFirst : {false, true}) {
+    flecs::world w;
+    UiSystem u{w};
+    u.setSettings(&store);
+    const flecs::entity r = w.entity().set<Transform2D>({});
+    // The code builds "x" into the left bar, as always.
+    flecs::entity left;
+    flecs::entity right;
+    if (rightFirst) {
+      right = makeBar(r, "right", {"c"});
+      left = makeBar(r, "left", {"a", "b", "x"});
+    } else {
+      left = makeBar(r, "left", {"a", "b", "x"});
+      right = makeBar(r, "right", {"c"});
+    }
+    u.update(r, {}, renderer);
+    EXPECT_EQ(left.get<Tabs>().labels, (std::vector<std::string>{"a", "b"})) << rightFirst;
+    EXPECT_EQ(right.get<Tabs>().labels, (std::vector<std::string>{"c", "x"})) << rightFirst;
+    EXPECT_EQ(right.get<Tabs>().selected, 0) << rightFirst;
+    // Its page went with it.
+    bool pageMoved = false;
+    right.children([&](flecs::entity c) {
+      pageMoved = pageMoved || (c.has<TextVisual>() && c.get<TextVisual>().text == "page x");
+    });
+    EXPECT_TRUE(pageMoved) << rightFirst;
+  }
+}
+
+TEST_F(PersistenceTest, ATabBothBarsClaimStaysWhereTheCodePutIt) {
+  SettingsStore store;
+  store.set("left/order", std::vector<std::string>{"a", "x"});
+  store.set("right/order", std::vector<std::string>{"c", "x"});
+  ui.setSettings(&store);
+  const flecs::entity left = makeBar(root, "left", {"a", "x"});
+  const flecs::entity right = makeBar(root, "right", {"c"});
+  frame(0.0F);
+  EXPECT_EQ(left.get<Tabs>().labels, (std::vector<std::string>{"a", "x"}));
+  EXPECT_EQ(right.get<Tabs>().labels, (std::vector<std::string>{"c"}));
+}
+
 }  // namespace
 }  // namespace engine
