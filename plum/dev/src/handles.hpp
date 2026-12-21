@@ -19,6 +19,7 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
 #include "plum/platform/input.hpp"
 #include "plum/render/renderer.hpp"
 
@@ -45,12 +46,19 @@ class SelectionOverlay {
 
   /// Outlines `target` with its handles (invalid: nothing). Call after the application's
   /// update (its world transforms and layout); `appRoot` is the application's root.
-  void show(flecs::entity target, flecs::entity appRoot, const IRenderer& renderer);
+  /// `view` maps the target's window pixels to where the overlay is drawn (the render
+  /// view's fit; identity in the application's window): every point the overlay takes or
+  /// gives is in those pixels, and the handles keep their size there.
+  void show(flecs::entity target, flecs::entity appRoot, const IRenderer& renderer,
+            const glm::mat3& view = glm::mat3{1.0F});
   void hide() { target_ = {}; }
-  /// Into the renderer's current surface.
+  /// Into the renderer's current surface, on the dev layer.
   void draw(IRenderer& renderer) const;
+  /// Into the renderer's current surface, flattened onto `order`, cut to `clip` (the
+  /// render view).
+  void draw(IRenderer& renderer, const ClipRect& clip, const EffectiveDrawOrder& order) const;
 
-  /// The handle under `point` (window coordinates of the target's window): the small
+  /// The handle under `point` (in the pixels the overlay is drawn in): the small
   /// handles first, then the move area (only where the target may be moved).
   [[nodiscard]] Handle hit(glm::vec2 point) const;
   /// A shown handle's center in window coordinates (Move: the area's center).
@@ -66,8 +74,10 @@ class SelectionOverlay {
   /// the origin for one a layout places (layout owns its position).
   [[nodiscard]] glm::vec2 pivot() const { return pivot_; }
   void setPivot(glm::vec2 local) { pivot_ = local; }
-  /// The target's world transform as last shown.
+  /// The target's world transform as last shown, the view's in front.
   [[nodiscard]] const glm::mat3& world() const { return world_; }
+  /// The view it was last shown through.
+  [[nodiscard]] const glm::mat3& view() const { return view_; }
 
  private:
   static constexpr std::size_t kSizeHandles = 8;
@@ -81,7 +91,8 @@ class SelectionOverlay {
   flecs::entity target_;
   HandleRules rules_;
   VisualArea area_;
-  glm::mat3 world_{1.0F};  // the target's, as shown
+  glm::mat3 world_{1.0F};  // the target's, as shown (view x world transform)
+  glm::mat3 view_{1.0F};
   glm::vec2 pivot_{0.0F};
   flecs::entity pivotFor_;  // the target the pivot was placed for
 };
@@ -91,8 +102,9 @@ class SelectionOverlay {
 /// observers); finish() records the whole drag as one undo step.
 class HandleDrag {
  public:
-  /// Starts dragging `handle` (not None) at `point` in window coordinates. Alt held makes
-  /// the size handles scale an entity they would resize.
+  /// Starts dragging `handle` (not None) at `point`, in the pixels the overlay is drawn in
+  /// (through its view, which must stay the same during the drag). Alt held makes the size
+  /// handles scale an entity they would resize.
   HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers);
 
   /// The pointer is at `point`: moves, turns, scales or resizes the target. Shift keeps the

@@ -258,9 +258,9 @@ TEST_F(DevModeTest, TheInspectorKeepsItsPlaceUnderItsOwnKeys) {
   ui.setSettings(&store, "window/main");
   dev::setEnabled(ui, true);
   frame();
-  dev::inspectorWindow(ui).ensure<NativeWindow>().size = {420, 300};
+  dev::inspectorWindow(ui).ensure<NativeWindow>().size = {420, 500};
   frame();
-  EXPECT_EQ(store.get<glm::vec2>("plum-dev/inspector/size"), (glm::vec2{420, 300}));
+  EXPECT_EQ(store.get<glm::vec2>("plum-dev/inspector/size"), (glm::vec2{420, 500}));
   dev::setEnabled(ui, false);
   frame();
 
@@ -1107,16 +1107,18 @@ TEST_F(DevModeTest, TheRenderViewDrawsTheSelectionFittedIntoItsPanel) {
   const ClipRect area =
       transformedBounds(panel.get<WorldTransform2D>().matrix, glm::vec2{0.0F}, panel.get<LayoutRect>().size);
   const ClipRect bounds = *drawnBounds(box);
+  // The room: the panel less 12 px on each side and 36 above (the rotate handle).
+  const glm::vec2 lo = area.min + glm::vec2{12, 36};
+  const glm::vec2 hi = area.max - glm::vec2{12, 12};
   const float zoom = (*view)[0][0];
   const glm::vec2 fitted = zoom * (bounds.max - bounds.min);
   EXPECT_LE(zoom, 4.0F);
-  EXPECT_LE(fitted.x, area.max.x - area.min.x - 15.9F);
-  EXPECT_LE(fitted.y, area.max.y - area.min.y - 15.9F);
-  EXPECT_TRUE(zoom == 4.0F || std::abs(fitted.x - (area.max.x - area.min.x - 16)) < 0.01F ||
-              std::abs(fitted.y - (area.max.y - area.min.y - 16)) < 0.01F);
+  EXPECT_LE(fitted.x, hi.x - lo.x + 0.01F);
+  EXPECT_LE(fitted.y, hi.y - lo.y + 0.01F);
+  EXPECT_TRUE(zoom == 4.0F || std::abs(fitted.x - (hi.x - lo.x)) < 0.01F || std::abs(fitted.y - (hi.y - lo.y)) < 0.01F);
   const glm::vec2 center = transformPoint(*view, (bounds.min + bounds.max) * 0.5F);
-  EXPECT_NEAR(center.x, (area.min.x + area.max.x) * 0.5F, 0.51F);
-  EXPECT_NEAR(center.y, (area.min.y + area.max.y) * 0.5F, 0.51F);
+  EXPECT_NEAR(center.x, (lo.x + hi.x) * 0.5F, 0.51F);
+  EXPECT_NEAR(center.y, (lo.y + hi.y) * 0.5F, 0.51F);
 
   // Drawn into the Inspector's surface (1), turned as in the application, cut to the panel,
   // over the backdrop's squares; the application's own draw of it stays in the main window.
@@ -1157,6 +1159,146 @@ TEST_F(DevModeTest, TheRenderViewDrawsTheSelectionFittedIntoItsPanel) {
   dev::setEnabled(ui, false);
   frame();
   EXPECT_FALSE(dev::renderView(ui).is_valid());
+}
+
+// The render view is where the selection can be picked and handled too (the basis of the
+// template editor): the pointer in the Inspector's window, mapped through the view's fit.
+class RenderViewTest : public DevModeTest {
+ protected:
+  // The Inspector's OS window gets the pointer at `at` (Inspector window pixels).
+  void inView(glm::vec2 at, bool down, KeyModifiers modifiers = {}) {
+    system.made.front()->pointerState = {.position = at, .primaryDown = down, .inside = true, .modifiers = modifiers};
+    frame();
+  }
+  void clickInView(glm::vec2 at) {
+    inView(at, true);
+    inView(at, false);
+  }
+  void dragInView(glm::vec2 from, glm::vec2 to, KeyModifiers modifiers = {}) {
+    inView(from, true, modifiers);
+    inView(glm::mix(from, to, 0.5F), true, modifiers);
+    inView(to, true, modifiers);
+    inView(to, false, modifiers);
+  }
+  // Where a point of the application's window is drawn in the view.
+  glm::vec2 shown(glm::vec2 at) {
+    const std::optional<glm::mat3> view = dev::renderViewTransform(ui);
+    EXPECT_TRUE(view.has_value());
+    return transformPoint(view.value_or(glm::mat3{1.0F}), at);
+  }
+  glm::vec2 viewHandle(dev::Handle which) {
+    const std::optional<glm::vec2> at = dev::renderViewHandlePosition(ui, which);
+    EXPECT_TRUE(at.has_value());
+    return at.value_or(glm::vec2{-1000.0F});
+  }
+  void selectAndShow(flecs::entity e) {
+    dev::setEnabled(ui, true);
+    dev::select(ui, e);
+    frame();
+    frame();
+  }
+};
+
+TEST_F(RenderViewTest, AClickSelectsWhatIsDrawnThereAndTheViewKeepsShowingItsRoot) {
+  const flecs::entity card = spawn(root, Transform2D{.position = {300, 200}}, BoxVisual{.size = {200, 100}, .pivot = {0, 0}});
+  const flecs::entity inner =
+      spawn(card, Transform2D{.position = {20, 20}, .rotation = 0.5F}, BoxVisual{.size = {40, 30}, .pivot = {0, 0}});
+  selectAndShow(card);
+  const glm::mat3 view = *dev::renderViewTransform(ui);
+  EXPECT_TRUE(dev::renderViewHandlePosition(ui, dev::Handle::Rotate));
+
+  // The turned inner box, where it is drawn in the view: selected; the view still shows the
+  // card, with the inner box's handles.
+  const glm::vec2 onInner = shown(transformPoint(inner.get<WorldTransform2D>().matrix, {30, 20}));
+  clickInView(onInner);
+  EXPECT_EQ(dev::selected(ui), inner);
+  EXPECT_EQ(*dev::renderViewTransform(ui), view);
+  const glm::vec2 corner = shown(transformPoint(inner.get<WorldTransform2D>().matrix, {40, 30}));
+  EXPECT_NEAR(glm::distance(viewHandle(dev::Handle::BottomRight), corner), 0.0F, 1.0e-3F);
+  // Inside the inner box's upright bounds but not on it (turned): the card.
+  clickInView(shown(transformPoint(inner.get<WorldTransform2D>().matrix, {-8, 34})));
+  EXPECT_EQ(dev::selected(ui), card);
+
+  // The same place again steps up: the inner box, then the card.
+  clickInView(onInner + glm::vec2{40, 0});
+  EXPECT_EQ(dev::selected(ui), card);  // on the card only
+  clickInView(onInner);
+  EXPECT_EQ(dev::selected(ui), inner);
+  clickInView(onInner);
+  EXPECT_EQ(dev::selected(ui), card);
+
+  // "Show the selection" makes the view show the inner box alone; selecting the card
+  // (outside it) shows the card again.
+  clickInView(onInner + glm::vec2{3, 3});
+  clickInView(onInner + glm::vec2{30, 30});  // elsewhere first: no step up
+  clickInView(onInner);
+  ASSERT_EQ(dev::selected(ui), inner);
+  flecs::entity button;
+  dev::inspectorWindow(ui).world().each([&](flecs::entity e, const TextVisual& text) {
+    if (text.text == "Show the selection") {
+      for (button = e; button.is_valid() && !button.has<Interactive>(); button = button.parent()) {
+      }
+    }
+  });
+  ASSERT_TRUE(button.is_alive());
+  clickInView(transformPoint(button.get<WorldTransform2D>().matrix, button.get<LayoutRect>().size * 0.5F));
+  frame();
+  EXPECT_NE(*dev::renderViewTransform(ui), view);
+  EXPECT_GT((*dev::renderViewTransform(ui))[0][0], 2.0F * view[0][0]);  // smaller: enlarged more
+  dev::select(ui, card);
+  frame();
+  frame();
+  EXPECT_EQ(*dev::renderViewTransform(ui), view);
+}
+
+TEST_F(RenderViewTest, HandlesInTheViewResizeTurnAndMoveWithTheFitHeldDuringTheDrag) {
+  const flecs::entity panel = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{},
+                                    LayoutContainer{}, LayoutItem{SizeRule::fixed(200), SizeRule::fixed(100)});
+  selectAndShow(panel);
+  const glm::mat3 view = *dev::renderViewTransform(ui);
+  const float zoom = view[0][0];
+
+  // The right edge, 40 view pixels to the right: 40 / zoom wider; the fit stays until the
+  // release, then fits the wider panel.
+  const glm::vec2 right = viewHandle(dev::Handle::Right);
+  inView(right, true);
+  inView(right + glm::vec2{20, 0}, true);
+  inView(right + glm::vec2{40, 0}, true);
+  EXPECT_EQ(*dev::renderViewTransform(ui), view);
+  EXPECT_EQ(panel.get<LayoutItem>().width, SizeRule::fixed(std::round(200 + (40 / zoom))));
+  EXPECT_NEAR(glm::distance(viewHandle(dev::Handle::Right), right + glm::vec2{40, 0}), 0.0F, zoom);
+  inView(right + glm::vec2{40, 0}, false);
+  frame();
+  EXPECT_NE(*dev::renderViewTransform(ui), view);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Resize Column");
+  EXPECT_EQ(dev::selected(ui), panel);
+  dev::undoStack(ui)->undo();
+  frame();
+  frame();
+  EXPECT_EQ(panel.get<LayoutItem>().width, SizeRule::fixed(200));
+  EXPECT_EQ(*dev::renderViewTransform(ui), view);
+
+  // The rotate handle a quarter turn about the pivot (the center), Shift snapping.
+  const glm::vec2 pivot = viewHandle(dev::Handle::Pivot);
+  const glm::vec2 rotate = viewHandle(dev::Handle::Rotate);
+  const glm::vec2 arm = rotate - pivot;
+  dragInView(rotate, pivot + glm::vec2{-arm.y, arm.x} + glm::vec2{0, 2}, {.shift = true});
+  EXPECT_NEAR(panel.get<Transform2D>().rotation, std::numbers::pi_v<float> / 2.0F, 1.0e-4F);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Turn Column");
+  dev::undoStack(ui)->undo();
+  frame();
+  frame();
+
+  // The area inside moves the panel by the view's pixels over the zoom; a short press is a
+  // click (it stays selected).
+  const glm::vec2 inside = viewHandle(dev::Handle::Move) + glm::vec2{20, 10};  // beside the pivot
+  dragInView(inside, inside + glm::vec2{30, 10});
+  EXPECT_NEAR(panel.get<Transform2D>().position.x, 100 + (30 / zoom), 1.0e-3F);
+  EXPECT_NEAR(panel.get<Transform2D>().position.y, 100 + (10 / zoom), 1.0e-3F);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Move Column");
+  frame();
+  clickInView(viewHandle(dev::Handle::Move) + glm::vec2{20, 10});
+  EXPECT_EQ(dev::selected(ui), panel);
 }
 
 TEST_F(DevModeTest, TheBreadcrumbSelectsAnAncestor) {

@@ -713,6 +713,17 @@ in the same commit (see `CLAUDE.md`).
   Writes go through `writeField` each frame (the engine's rules: modified, layout dirty);
   at the release the JSON of `Transform2D` (and `LayoutItem`) from the start and now
   become one undo step of `FieldChange`s in a group.
+- **Handles in the render view:** the same overlay and drag, shown through the view's fit V
+  (application window pixels to the Inspector's): the overlay's matrix is V x W, so its
+  handles and hit tests are in the Inspector's pixels with their usual size, and a drag
+  starts from W' = V x W and P' = W' x inverse(local); every formula above then holds in
+  those pixels (thresholds and snapping on screen), and what is written is still the
+  target's own fields. V must not change during a drag: the view keeps its fit from the
+  press to the release (`RenderView::freeze`). A click maps the point by V^-1 and picks
+  with `pickVisual` from the view's root. The view's panel tracks the pointer
+  (`TracksPointer`; `PointerHeld` carries the modifiers), so presses there are the
+  Inspector's like any widget's; the drags' writes happen in the Inspector's update and are
+  laid out by `applyDevChanges` (below) before the frame is drawn.
 - **Edits after the update:** the Inspector's world is updated after the application's,
   so its edits come after the application's layout. Each write (and each undo or redo of
   an Inspector step, wrapped in a counting command) increments a counter; when it moved,

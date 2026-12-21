@@ -113,15 +113,25 @@ void setSelectMode(UiSystem& ui, bool on);
 /// while dev mode is off, nothing is selected, or the selection has no such handle (a
 /// window root has none, an entity a layout places cannot be moved). Tests and tools.
 [[nodiscard]] std::optional<glm::vec2> handlePosition(const UiSystem& ui, Handle handle);
-/// The Inspector's render view: the selected entity and its subtree drawn on their own,
-/// fitted into a panel below the detail panel (enlarged at most 4 times) over checkered
-/// squares that show what is translucent, with the application's current layout. The panel
-/// is an entity in the Inspector's world (tests, tools), invalid while dev mode is off.
+/// The Inspector's render view: an entity and its subtree drawn on their own, fitted into a
+/// panel below the detail panel (enlarged at most 4 times) over checkered squares that show
+/// what is translucent, with the application's current layout. It shows the selection
+/// until something inside it is selected, which leaves it showing the same entity (a
+/// selection outside it, or its "Show the selection" button, makes it show the selection).
+/// A click in it selects what is drawn there (on the same place again: the selection's
+/// parent), and the selection's handles work there as in the application's windows (moving,
+/// resizing, turning, the pivot; one undo step per drag); the fit stays while a handle is
+/// dragged. The panel is an entity in the Inspector's world (tests, tools), invalid while
+/// dev mode is off.
 [[nodiscard]] flecs::entity renderView(const UiSystem& ui);
 /// The transform from the application's window pixels to the Inspector window's pixels
-/// that the render view last drew the selection with; nullopt when it drew nothing
-/// (nothing selected, hidden, nothing measurable drawn, dev mode off).
+/// that the render view last drew with; nullopt when it drew nothing (nothing selected,
+/// hidden, nothing measurable drawn, dev mode off).
 [[nodiscard]] std::optional<glm::mat3> renderViewTransform(const UiSystem& ui);
+/// Where a handle of the selection is drawn in the render view (Inspector window pixels;
+/// see handlePosition()); nullopt when the view does not show the selection or it has no
+/// such handle.
+[[nodiscard]] std::optional<glm::vec2> renderViewHandlePosition(const UiSystem& ui, Handle handle);
 /// The Inspector's undo stack: every edit it made to the application's world (detail panel
 /// fields, added and removed components, drags of the selection's handles), as undo steps.
 /// Null before dev tools are installed.
@@ -146,6 +156,9 @@ inline void select(UiSystem& /*ui*/, flecs::entity /*entity*/) {}
 [[nodiscard]] inline UndoStack* undoStack(const UiSystem& /*ui*/) { return nullptr; }
 [[nodiscard]] inline flecs::entity renderView(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline std::optional<glm::mat3> renderViewTransform(const UiSystem& /*ui*/) { return std::nullopt; }
+[[nodiscard]] inline std::optional<glm::vec2> renderViewHandlePosition(const UiSystem& /*ui*/, Handle /*handle*/) {
+  return std::nullopt;
+}
 inline void setSelectMode(UiSystem& /*ui*/, bool /*on*/) {}
 [[nodiscard]] inline bool selectMode(const UiSystem& /*ui*/) { return false; }
 [[nodiscard]] inline flecs::entity hovered(const UiSystem& /*ui*/) { return {}; }

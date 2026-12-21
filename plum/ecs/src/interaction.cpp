@@ -414,6 +414,7 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
     hovered_ = target;
   }
 
+  modifiers_ = pointer.modifiers;
   pressedThisFrame_ = false;
   pressTarget_ = flecs::entity{};
   pressTopmost_ = flecs::entity{};
@@ -456,7 +457,7 @@ void PointerInteraction::emitHeld(glm::vec2 at, bool released) {
                               ? glm::vec2{glm::inverse(world->matrix) * glm::vec3{at, 1.0F}}
                               : at;
   const flecs::entity target = tracking_;
-  target.emit<PointerHeld>({at, local, released});
+  target.emit<PointerHeld>({.position = at, .local = local, .released = released, .modifiers = modifiers_});
 }
 
 void emitUserAction(flecs::entity target) {

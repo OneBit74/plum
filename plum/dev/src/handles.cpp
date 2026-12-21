@@ -145,16 +145,18 @@ SelectionOverlay::SelectionOverlay(flecs::world& world) {
         on(3.0F));
 }
 
-void SelectionOverlay::show(flecs::entity target, flecs::entity appRoot, const IRenderer& renderer) {
+void SelectionOverlay::show(flecs::entity target, flecs::entity appRoot, const IRenderer& renderer,
+                            const glm::mat3& view) {
   const WorldTransform2D* world = target.is_alive() ? target.try_get<WorldTransform2D>() : nullptr;
   const std::optional<VisualArea> area = world != nullptr ? visualArea(target, &renderer) : std::nullopt;
-  if (!area || !invertible(world->matrix)) {
+  if (!area || !invertible(view * world->matrix)) {
     target_ = {};
     return;
   }
   target_ = target;
   area_ = *area;
-  world_ = world->matrix;
+  view_ = view;
+  world_ = view * world->matrix;
   rules_ = handleRules(target, appRoot);
   if (!rules_.move) {
     pivot_ = glm::vec2{0.0F};  // turned about its origin: layout owns its position
@@ -201,6 +203,12 @@ void SelectionOverlay::show(flecs::entity target, flecs::entity appRoot, const I
 void SelectionOverlay::draw(IRenderer& renderer) const {
   if (target_.is_alive()) {
     submitDrawables(root_, renderer);
+  }
+}
+
+void SelectionOverlay::draw(IRenderer& renderer, const ClipRect& clip, const EffectiveDrawOrder& order) const {
+  if (target_.is_alive()) {
+    drawSubtree(root_, renderer, {.clip = clip, .order = order});
   }
 }
 
@@ -270,7 +278,7 @@ HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point
     resizable_ = rules.resizable;
   }
   transform_ = entity_.get<Transform2D>();
-  world_ = entity_.get<WorldTransform2D>().matrix;
+  world_ = overlay.view() * entity_.get<WorldTransform2D>().matrix;
   const glm::mat3 local = affine2D(transform_.position, transform_.rotation, transform_.scale);
   parent_ = invertible(local) ? world_ * glm::inverse(local) : glm::mat3{1.0F};
   if (const LayoutRect* rect = entity_.try_get<LayoutRect>(); rect != nullptr) {

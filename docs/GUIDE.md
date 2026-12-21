@@ -1214,7 +1214,7 @@ tags and emits the pointer events (see [Events](#events)).
 | Tag | Kind | Meaning |
 |---|---|---|
 | `Interactive` | tag | Can be hovered, pressed and clicked. Hit area: its `LayoutRect`, else its `BoxVisual` (rounded corners respected), else its `ImageVisual` rectangle. |
-| `TracksPointer` | tag | While held, the entity gets `PointerHeld{position, local, released}` at the press, every frame and at the release: for areas that follow the pointer (color fields, canvases, custom sliders). |
+| `TracksPointer` | tag | While held, the entity gets `PointerHeld{position, local, released, modifiers}` at the press, every frame and at the release: for areas that follow the pointer (color fields, canvases, custom sliders). |
 | `Hovered` | written by `PointerInteraction` | The pointer is over it (topmost entity only). |
 | `Pressed` | written by `PointerInteraction` | The primary button went down on it and is still down. |
 | `PointerPosition{position, inside}` | world singleton, written by `PointerInteraction` | Where the pointer was at the last pointer update (window pixels). Widgets run before it in a frame, so they read the last frame's, matching the `Hovered` tag. |
@@ -3514,7 +3514,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 | `setSelectMode(ui, on)`, `selectMode(ui)` | Select mode (on whenever dev mode opens; `selectMode` is false while dev mode is off): clicks in the application's windows select what is drawn there and the entity under the pointer is outlined (below). |
 | `hovered(ui)` | The entity under the pointer in select mode, invalid when none. |
 | `handlePosition(ui, Handle)` | Where a handle of the selection is drawn (its center, in the coordinates of the application's window that shows the selection; `Handle::Move`: the center of the area that moves it; `Handle::Pivot`: the point turns go about); nullopt while off, with nothing selected, or when the selection has no such handle. For tests and tools. |
-| `renderView(ui)`, `renderViewTransform(ui)` | The render view's panel (in the Inspector's world; invalid while off) and the transform from the application's window pixels to the Inspector window's it last drew the selection with (nullopt when it drew nothing). For tests and tools. |
+| `renderView(ui)`, `renderViewTransform(ui)`, `renderViewHandlePosition(ui, Handle)` | The render view's panel (in the Inspector's world; invalid while off), the transform from the application's window pixels to the Inspector window's it last drew with (nullopt when it drew nothing), and where a handle of the selection is drawn in the view (Inspector window pixels; nullopt when the view does not show the selection). For tests and tools. |
 | `undoStack(ui)` | The Inspector's `UndoStack`: every change it made to the application's world, as undo steps (labels such as `Change BoxVisual.size.x`, `Add Tooltip`, `Turn Button`). Null before dev tools are installed. |
 | `kAvailable` | Whether this build has dev tools. |
 | `kDevLayer` | 255: the draw layer dev tools use in the application's window. |
@@ -3615,9 +3615,20 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   written through `writeField`, so layout and observers see every change as it happens.
   The overlays are drawn into the window's draw list like the application's quads, so
   partial redraws and kept frames cover them (GPU test `gpu_dev_overlay`).
-- **Render view:** below the detail panel the selected entity and its subtree are drawn
-  on their own, fitted into the panel (enlarged at most 4 times, centered, on whole
-  pixels) over checkered squares that show where it is translucent. It is the
+- **Render view:** below the detail panel an entity and its subtree are drawn on their
+  own, fitted into the panel (enlarged at most 4 times, centered, on whole pixels, with
+  room above for the rotate handle) over checkered squares that show where it is
+  translucent. Its header names the entity it shows (its *root*). The root is the
+  selection until something inside it is selected: then it stays, so the view works like
+  a small canvas of that entity. A selection outside it (in the tree, the breadcrumb, the
+  application) becomes the new root, and so does the selection when **Show the
+  selection** is pressed. A click in the view selects what is drawn there within the root
+  (on the same place again: the selection's parent, as select mode does; on nothing: the
+  root). The selection's handles are drawn over the view and work as in the
+  application's windows: move (by the area inside the outline), resize or scale (Alt,
+  Shift), turn (Shift: 15 degrees), the pivot (shared with the application's window),
+  each drag one undo step; the view keeps its fit while a handle is dragged and fits the
+  result at the release. It is the
   application's subtree drawn again into the Inspector's window after the Inspector's
   own scene (`drawSubtree`, below), with its current layout, so an edit shows there in
   the same frame as in the application. The clips of its ancestors are left out (a

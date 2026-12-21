@@ -7,7 +7,8 @@
 // The Inspector's panels so far: the entity tree (entity_tree.hpp), rebuilt from the
 // application's world after each of its updates, the selected entity's details
 // (detail_panel.hpp), whose edits go onto the Inspector's undo stack, and the selected
-// entity drawn on its own (render_view.hpp). In the application's
+// entity drawn on its own (render_view.hpp), where clicks select and the selection's
+// handles work as in the application's windows. In the application's
 // windows it outlines what the pointer is over in select mode (select_mode.hpp) and the
 // selection with handles that move, scale and turn it (handles.hpp).
 #include "plum/dev/dev_mode.hpp"
@@ -39,6 +40,7 @@
 #include "plum/ecs/ui_thread.hpp"
 #include "plum/ecs/undo.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "plum/render/affine2d.hpp"
 #include "detail_panel.hpp"
 #include "handles.hpp"
 #include "render_view.hpp"
@@ -173,6 +175,10 @@ class Inspector final : public DevHooks {
       laidOutWrites_ = writes_;
       ui.applyDevChanges(root, renderer);  // drawn with its new layout in this frame
     }
+    if (render_) {
+      const IWindow* os = ui_->nativeWindow(window_);
+      render_->fit(&renderer, os != nullptr ? os->contentScale() : renderer.contentScale());
+    }
     if (window_.is_valid()) {
       updateSelection(ui, root, renderer);
     }
@@ -232,25 +238,87 @@ class Inspector final : public DevHooks {
     renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
   }
 
-  // The selected entity on its own, into the Inspector's surface (its OS window's; the main
+  // The render view and the selection's handles over it, into the Inspector's surface (its OS window's; the main
   // window's where it is a window in the page), after the Inspector's scene.
   void drawRenderView(IRenderer& renderer) {
     if (!render_) {
       return;
     }
-    const flecs::entity target = selected();
     const std::optional<SurfaceId> surface = ui_->nativeSurface(window_);
     const IWindow* os = ui_->nativeWindow(window_);
+    const auto draw = [this](IRenderer& r) {
+      render_->draw(r);
+      if (viewSelection_->target().is_valid()) {  // the selection's handles over the view
+        EffectiveDrawOrder above = render_->order();
+        above.z += 1000.0F;
+        viewSelection_->draw(r, render_->area(), above);
+      }
+    };
     if (!surface || os == nullptr) {
-      render_->draw(target, renderer);  // in the page
+      draw(renderer);  // in the page
       return;
     }
     const SurfaceId before = renderer.currentSurface();
     const float mainScale = renderer.contentScale();
     const glm::vec2 mainSize = glm::round(renderer.viewportSize() * mainScale);
     renderer.beginSurface(*surface, os->framebufferSize(), os->contentScale());
-    render_->draw(target, renderer);
+    draw(renderer);
     renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
+  }
+
+  // A press, hold or release on the render view's panel (in the Inspector's update): a
+  // press on a handle of the selection drags it (the view's fit stays as it is until the
+  // release), anywhere else it selects what is drawn there in the view's root, as select
+  // mode does in the application's windows (again on the same place: the parent).
+  void onViewPointer(const PointerHeld& held) {
+    const std::optional<glm::mat3> view = render_ ? render_->transform() : std::nullopt;
+    if (!viewHeld_) {
+      viewHeld_ = true;
+      const Handle handle = viewSelection_->target().is_valid() ? viewSelection_->hit(held.position) : Handle::None;
+      if (handle != Handle::None && !drag_) {
+        viewDrag_.emplace(*viewSelection_, handle, held.position, held.modifiers);
+        render_->freeze(true);
+      } else if (view) {
+        selectInView(held.position, *view);
+      }
+    } else if (viewDrag_) {
+      viewDrag_->update(held.position, held.modifiers);
+      ++writes_;  // laid out after the Inspector's update, drawn in this frame
+    }
+    if (held.released) {
+      viewHeld_ = false;
+      endViewDrag();
+    }
+  }
+
+  void endViewDrag() {
+    if (!viewDrag_) {
+      return;
+    }
+    const bool moved = viewDrag_->finish(history_);
+    const Handle handle = viewDrag_->handle();
+    const glm::vec2 at = viewDrag_->startPoint();
+    const glm::mat3 view = viewSelection_->view();
+    viewDrag_.reset();
+    if (render_) {
+      render_->freeze(false);
+    }
+    if (handle == Handle::Move && !moved) {
+      selectInView(at, view);
+    } else {
+      viewPicker_.forget();
+    }
+  }
+
+  // What a click at `at` in the view (Inspector window pixels) selects: the topmost visual
+  // of the view's root there, or the root itself.
+  void selectInView(glm::vec2 at, const glm::mat3& view) {
+    const flecs::entity root = render_ ? render_->root() : flecs::entity{};
+    if (!root.is_valid() || std::abs(glm::determinant(view)) < 1.0e-12F) {
+      return;
+    }
+    const flecs::entity hit = viewPicker_.click(root, transformPoint(glm::inverse(view), at), selected(), renderer_);
+    select(hit.is_valid() ? hit : root);
   }
 
   void configure(const DevToolsConfig& config) { config_ = config; }
@@ -288,6 +356,9 @@ class Inspector final : public DevHooks {
   [[nodiscard]] std::optional<glm::vec2> handlePosition(Handle handle) const {
     return selection_ && window_.is_valid() ? selection_->position(handle) : std::nullopt;
   }
+  [[nodiscard]] std::optional<glm::vec2> viewHandlePosition(Handle handle) const {
+    return viewSelection_ && window_.is_valid() ? viewSelection_->position(handle) : std::nullopt;
+  }
 
  private:
   void close() {
@@ -295,8 +366,11 @@ class Inspector final : public DevHooks {
       drag_->finish(history_);
       drag_.reset();
     }
+    endViewDrag();
+    viewHeld_ = false;
     if (selection_) {
       selection_->hide();
+      viewSelection_->hide();
     }
     if (tree_.is_alive()) {
       keptExpanded_ = filter_.text.empty() ? tree_.get<TreeView>().expanded : unfilteredExpanded_;
@@ -386,6 +460,27 @@ class Inspector final : public DevHooks {
       selection_->hide();
     } else {
       selection_->show(target, root, renderer);
+    }
+    // In the render view too, when it shows the selection (its root or inside it).
+    const std::optional<glm::mat3> view = render_ ? render_->transform() : std::nullopt;
+    bool inView = false;
+    for (flecs::entity e = target; view && e.id() != 0; e = e.parent()) {
+      inView = inView || e == render_->root();
+    }
+    if (inView) {
+      viewSelection_->show(target, root, renderer, *view);
+      // One pivot for both: the one being dragged gives it to the other.
+      if (viewDrag_ && viewDrag_->handle() == Handle::Pivot) {
+        selection_->setPivot(viewSelection_->pivot());
+        if (selection_->target().is_valid()) {
+          selection_->show(target, root, renderer);
+        }
+      } else if (selection_->target() == target && viewSelection_->pivot() != selection_->pivot()) {
+        viewSelection_->setPivot(selection_->pivot());
+        viewSelection_->show(target, root, renderer, *view);
+      }
+    } else {
+      viewSelection_->hide();
     }
     if (selection_->target() != shownSelection_) {
       shownSelection_ = selection_->target();
@@ -501,6 +596,7 @@ class Inspector final : public DevHooks {
       useUndoStack(root_, history_);
       overlay_ = std::make_unique<HoverOverlay>(*world_, themeOf(*world_).smallTextSize);
       selection_ = std::make_unique<SelectionOverlay>(*world_);
+      viewSelection_ = std::make_unique<SelectionOverlay>(*world_);
     }
     selectMode_ = true;  // on when dev mode opens (D5)
     window_ = makeNativeWindow(*world_, {.title = "Inspector", .size = {760.0F, 680.0F}})
@@ -553,6 +649,7 @@ class Inspector final : public DevHooks {
               LayoutItem{SizeRule::grow(), SizeRule::grow()});
     detail_ = std::make_unique<DetailPanel>(right, history_, writes_, small, [this](flecs::entity e) { select(e); });
     render_ = std::make_unique<RenderView>(right, small);
+    render_->panel().observe<PointerHeld>([this](PointerHeld& held) { onViewPointer(held); });
     detail_->show(selected());
     count_ = makeLabel(window_, "", small, ThemeColor::TextDim);
     shownCount_ = std::numeric_limits<std::size_t>::max();
@@ -673,6 +770,12 @@ class Inspector final : public DevHooks {
   flecs::entity selectionWindow_;  // the application's window root that shows the selection
   flecs::entity shownSelection_;
   std::optional<HandleDrag> drag_;  // a handle being dragged
+  // The selection's handles in the render view (through its fit), a drag of one, and what
+  // clicks there select.
+  std::unique_ptr<SelectionOverlay> viewSelection_;
+  std::optional<HandleDrag> viewDrag_;
+  ClickPicker viewPicker_;
+  bool viewHeld_{false};  // a press on the view is held
   flecs::entity_t dragWindow_{0};   // ... in this window of the application
   flecs::entity selectSwitch_;
   const IRenderer* renderer_{nullptr};  // the application's, from the last update (measures text)
@@ -784,6 +887,11 @@ flecs::entity renderView(const UiSystem& ui) {
   const Inspector* inspector = inspectorOf(ui);
   const RenderView* view = inspector != nullptr ? inspector->renderView() : nullptr;
   return view != nullptr ? view->panel() : flecs::entity{};
+}
+
+std::optional<glm::vec2> renderViewHandlePosition(const UiSystem& ui, Handle handle) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr ? inspector->viewHandlePosition(handle) : std::nullopt;
 }
 
 std::optional<glm::mat3> renderViewTransform(const UiSystem& ui) {

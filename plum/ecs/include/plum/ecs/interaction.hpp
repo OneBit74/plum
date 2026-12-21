@@ -245,6 +245,7 @@ struct PointerHeld {
   glm::vec2 position{0.0F};  // logical window pixels
   glm::vec2 local{0.0F};
   bool released{false};
+  KeyModifiers modifiers{};  // held at that moment (Shift, Alt... while dragging)
 };
 
 /// Registers the interaction tags, Draggable and the Click and drag events.
@@ -366,6 +367,7 @@ class PointerInteraction {
   flecs::entity root_;
   flecs::entity tracking_;  // a held TracksPointer entity
   void emitHeld(glm::vec2 at, bool released);
+  KeyModifiers modifiers_{};  // held during this frame's pointer update
 
   flecs::entity hovered_;
   flecs::entity pressTarget_;
