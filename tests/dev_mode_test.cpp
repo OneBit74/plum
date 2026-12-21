@@ -1203,6 +1203,7 @@ TEST_F(RenderViewTest, AClickSelectsWhatIsDrawnThereAndOtherSelectionsAreShown) 
   const flecs::entity card = spawn(root, Transform2D{.position = {300, 200}}, BoxVisual{.size = {200, 100}, .pivot = {0, 0}});
   const flecs::entity inner =
       spawn(card, Transform2D{.position = {20, 20}, .rotation = 0.5F}, BoxVisual{.size = {40, 30}, .pivot = {0, 0}});
+  const flecs::entity dot = spawn(inner, Transform2D{.position = {25, 15}}, BoxVisual{.size = {6, 6}});
   selectAndShow(card);
   const glm::mat3 view = *dev::renderViewTransform(ui);
   EXPECT_TRUE(dev::renderViewHandlePosition(ui, dev::Handle::Rotate));
@@ -1219,13 +1220,24 @@ TEST_F(RenderViewTest, AClickSelectsWhatIsDrawnThereAndOtherSelectionsAreShown) 
   clickInView(shown(transformPoint(inner.get<WorldTransform2D>().matrix, {-8, 34})));
   EXPECT_EQ(dev::selected(ui), card);
 
-  // The same place again steps up: the inner box, then the card.
-  clickInView(onInner + glm::vec2{40, 0});
-  EXPECT_EQ(dev::selected(ui), card);  // on the card only
-  clickInView(onInner);
+  // As select mode in the application: the topmost visual, and on the same place again
+  // the parent, up to the view's root (the card), where it stays. The dot is small: its
+  // handles cover it, and clicks on them still count.
+  const glm::vec2 onDot = shown(transformPoint(dot.get<WorldTransform2D>().matrix, {0, 0}));
+  clickInView(onDot + glm::vec2{30, 30});  // elsewhere first
+  clickInView(onDot);
+  EXPECT_EQ(dev::selected(ui), dot);
+  clickInView(onDot);
   EXPECT_EQ(dev::selected(ui), inner);
-  clickInView(onInner);
+  clickInView(onDot);
   EXPECT_EQ(dev::selected(ui), card);
+  clickInView(onDot);
+  EXPECT_EQ(dev::selected(ui), card);  // not the card's parent: the view's root is the top
+  EXPECT_EQ(*dev::renderViewTransform(ui), view);  // the view kept showing the card
+  // Elsewhere and back: the topmost visual again.
+  clickInView(onDot + glm::vec2{30, 30});
+  clickInView(onDot);
+  EXPECT_EQ(dev::selected(ui), dot);
 
   // "Show the selection" makes the view show the inner box alone; selecting the card
   // (outside it) shows the card again.
@@ -1233,6 +1245,7 @@ TEST_F(RenderViewTest, AClickSelectsWhatIsDrawnThereAndOtherSelectionsAreShown) 
   clickInView(onInner + glm::vec2{30, 30});  // elsewhere first: no step up
   clickInView(onInner);
   ASSERT_EQ(dev::selected(ui), inner);
+  frame();  // the button shows (only while the selection is not the view's root) and is laid out
   flecs::entity button;
   dev::inspectorWindow(ui).world().each([&](flecs::entity e, const TextVisual& text) {
     if (text.text == "Show the selection") {

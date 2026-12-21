@@ -118,7 +118,8 @@ void setSelectMode(UiSystem& ui, bool on);
 /// what is translucent, with the application's current layout. It shows the selected
 /// entity (selected in the entity tree, the breadcrumb, the application or by select()).
 /// A click in it selects what is drawn there (on the same place again: the selection's
-/// parent) and keeps it showing the same entity ("Show the selection" then shows the
+/// parent, up to the entity it shows; a press on a handle released where it went down
+/// counts as a click) and keeps it showing the same entity ("Show the selection" then shows the
 /// selection alone), and the selection's handles work there as in the application's windows (moving,
 /// resizing, turning, the pivot; one undo step per drag); the fit stays while a handle is
 /// dragged. The panel is an entity in the Inspector's world (tests, tools), invalid while

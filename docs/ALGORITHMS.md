@@ -720,7 +720,10 @@ in the same commit (see `CLAUDE.md`).
   those pixels (thresholds and snapping on screen), and what is written is still the
   target's own fields. V must not change during a drag: the view keeps its fit from the
   press to the release (`RenderView::freeze`). A click maps the point by V^-1 and picks
-  with `pickVisual` from the view's root. The view's panel tracks the pointer
+  with the select mode's `ClickPicker` from the view's root (same place again: the
+  parent), a result outside the root's subtree (stepped past it) becoming the root; a
+  press on a handle other than the rotate handle released within 3 px of where it went
+  down is a click too. The view's panel tracks the pointer
   (`TracksPointer`; `PointerHeld` carries the modifiers), so presses there are the
   Inspector's like any widget's; the drags' writes happen in the Inspector's update and are
   laid out by `applyDevChanges` (below) before the frame is drawn.

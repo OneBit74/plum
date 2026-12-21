@@ -3621,9 +3621,11 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   translucent. Its header names the entity it shows (its *root*): the entity selected in
   the tree, the breadcrumb or the application. A click in the view selects what is drawn
   there and the view keeps showing its root, so it works like a small canvas of that
-  entity; **Show the selection** then shows the selection alone. A click in the view selects within the root
-  (on the same place again: the selection's parent, as select mode does; on nothing: the
-  root). The selection's handles are drawn over the view and work as in the
+  entity; **Show the selection** then shows the selection alone. A click in the view selects within the root as
+  select mode does in the application: what is drawn on top there, and on the same place
+  again the selection's parent, and so on up to the root, where it stops (on nothing: the
+  root). A press on one of the selection's handles that is released where it went down
+  counts as a click, so a small entity covered by its handles can still be clicked through. The selection's handles are drawn over the view and work as in the
   application's windows: move (by the area inside the outline), resize or scale (Alt,
   Shift), turn (Shift: 15 degrees), the pivot (shared with the application's window),
   each drag one undo step; the view keeps its fit while a handle is dragged and fits the

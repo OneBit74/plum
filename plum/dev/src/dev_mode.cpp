@@ -287,6 +287,7 @@ class Inspector final : public DevHooks {
     }
     if (held.released) {
       viewHeld_ = false;
+      viewReleasedAt_ = held.position;
       endViewDrag();
     }
   }
@@ -303,23 +304,33 @@ class Inspector final : public DevHooks {
     if (render_) {
       render_->freeze(false);
     }
-    if (handle == Handle::Move && !moved) {
+    // A press on the move area that did not move is a click there; so is one on another
+    // handle over the entity released where it went down (on a small entity the handles
+    // cover it, and clicks must still reach it).
+    const bool still = glm::distance(viewReleasedAt_, at) < kClickReach;
+    if ((handle == Handle::Move && !moved) || (handle != Handle::Move && handle != Handle::Rotate && still)) {
       selectInView(at, view);
     } else {
-      viewPicker_.forget();
+      viewPicker_.forget();  // the next click on the same place selects, it does not step up
     }
   }
 
-  // What a click at `at` in the view (Inspector window pixels) selects: the topmost visual
-  // of the view's root there, or the root itself.
+  // What a click at `at` in the view (Inspector window pixels) selects, as select mode in
+  // the application's windows: the topmost visual of the view's root there, and on the
+  // same place again the selection's parent, up to the view's root (the entity the view
+  // shows, which it keeps showing).
   void selectInView(glm::vec2 at, const glm::mat3& view) {
     const flecs::entity root = render_ ? render_->root() : flecs::entity{};
     if (!root.is_valid() || std::abs(glm::determinant(view)) < 1.0e-12F) {
       return;
     }
     const flecs::entity hit = viewPicker_.click(root, transformPoint(glm::inverse(view), at), selected(), renderer_);
-    const flecs::entity chosen = hit.is_valid() ? hit : root;
-    render_->pickedInView(chosen);  // the view keeps showing its root
+    bool inside = false;
+    for (flecs::entity e = hit; e.id() != 0 && !inside; e = e.parent()) {
+      inside = e == root;
+    }
+    const flecs::entity chosen = inside ? hit : root;  // nothing there, or stepped past the root
+    render_->pickedInView(chosen);
     select(chosen);
   }
 
@@ -777,6 +788,8 @@ class Inspector final : public DevHooks {
   std::unique_ptr<SelectionOverlay> viewSelection_;
   std::optional<HandleDrag> viewDrag_;
   ClickPicker viewPicker_;
+  glm::vec2 viewReleasedAt_{0.0F};  // where the last press on the view was released
+  static constexpr float kClickReach = 3.0F;  // pixels: a handle press released this close is a click
   bool viewHeld_{false};  // a press on the view is held
   flecs::entity_t dragWindow_{0};   // ... in this window of the application
   flecs::entity selectSwitch_;
