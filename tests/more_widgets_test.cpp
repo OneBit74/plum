@@ -316,6 +316,22 @@ TEST_F(EditableTabsTest, DraggingATabReordersLabelsPagesAndSelection) {
   EXPECT_FALSE(pages[1].has<plum::Hidden>());
 }
 
+TEST_F(EditableTabsTest, ADraggedTabStaysInsideItsBar) {
+  make({.labels = {"A", "B", "C"}, .reorderable = true});
+  const flecs::entity tab = tabEntities()[1];
+  const flecs::entity bar = tab.parent();
+  const float barWidth = bar.get<LayoutRect>().size.x;
+  const float width = tab.get<LayoutRect>().size.x;
+  const glm::vec2 from = center(tab);
+  frame({.position = from, .primaryDown = true});
+  frame({.position = from + glm::vec2{500, 0}, .primaryDown = true});  // far past the right end
+  EXPECT_NEAR(tab.get<Transform2D>().position.x, barWidth - width, 0.01F);
+  frame({.position = from - glm::vec2{500, 0}, .primaryDown = true});  // far past the left end
+  EXPECT_NEAR(tab.get<Transform2D>().position.x, 0.0F, 0.01F);
+  frame({.position = from - glm::vec2{500, 0}});
+  frame();
+}
+
 TEST_F(TabsTest, UpAndDownAreNotTakenByAHorizontalBar) {
   ui.focus().focus(tab(0));
   press(Key::Down);

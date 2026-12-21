@@ -309,6 +309,8 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
       Draggable& drag = tab.ensure<Draggable>();
       drag.horizontal = !t.vertical;  // along the bar only
       drag.vertical = t.vertical;
+      // The tab stays inside its bar; where the pointer goes decides a tear-off.
+      drag.confine = true;
     }
     if (t.detachable) {
       // Released far from the bar: asks to move it to the bar under the pointer, or into a
