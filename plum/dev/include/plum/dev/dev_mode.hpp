@@ -115,11 +115,11 @@ void setSelectMode(UiSystem& ui, bool on);
 [[nodiscard]] std::optional<glm::vec2> handlePosition(const UiSystem& ui, Handle handle);
 /// The Inspector's render view: an entity and its subtree drawn on their own, fitted into a
 /// panel below the detail panel (enlarged at most 4 times) over checkered squares that show
-/// what is translucent, with the application's current layout. It shows the selection
-/// until something inside it is selected, which leaves it showing the same entity (a
-/// selection outside it, or its "Show the selection" button, makes it show the selection).
+/// what is translucent, with the application's current layout. It shows the selected
+/// entity (selected in the entity tree, the breadcrumb, the application or by select()).
 /// A click in it selects what is drawn there (on the same place again: the selection's
-/// parent), and the selection's handles work there as in the application's windows (moving,
+/// parent) and keeps it showing the same entity ("Show the selection" then shows the
+/// selection alone), and the selection's handles work there as in the application's windows (moving,
 /// resizing, turning, the pivot; one undo step per drag); the fit stays while a handle is
 /// dragged. The panel is an entity in the Inspector's world (tests, tools), invalid while
 /// dev mode is off.

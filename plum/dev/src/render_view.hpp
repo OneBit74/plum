@@ -6,10 +6,10 @@
 // again from the application's world (drawSubtree), with its current layout, into the
 // Inspector's surface after the Inspector's own scene: no render target.
 //
-// The view shows a root: the selection, until something inside the root is selected (a
-// click in the view selects what is drawn there, see the Inspector), which leaves the root
-// as it is. A selection outside the root's subtree becomes the new root, and so does the
-// selection when the "Show the selection" button is pressed. The Inspector draws the
+// The view shows a root: the selected entity. A click in the view selects what is drawn
+// there (see the Inspector) and leaves the root as it is; every other new selection (the
+// entity tree, the breadcrumb, select mode in the application) becomes the root, and so
+// does the selection when the "Show the selection" button is pressed. The Inspector draws the
 // selection's handles over the view (handles.hpp, through transform()).
 
 #include <optional>
@@ -49,6 +49,9 @@ class RenderView {
   void freeze(bool frozen) { frozen_ = frozen; }
   /// The root becomes `entity` (the "Show the selection" button).
   void showOnly(flecs::entity entity) { root_ = entity; }
+  /// `entity` was selected by a click in the view: when it becomes the selection, the root
+  /// stays (it lies inside it).
+  void pickedInView(flecs::entity entity) { picked_ = entity; }
 
   /// The entity the view shows with its subtree (invalid: none).
   [[nodiscard]] flecs::entity root() const { return root_.is_alive() ? root_ : flecs::entity{}; }
@@ -80,6 +83,7 @@ class RenderView {
   flecs::entity note_;
   flecs::entity root_;  // in the application's world
   flecs::entity selection_;
+  flecs::entity picked_;  // selected by a click in the view
   bool frozen_{false};
   std::optional<glm::mat3> transform_;
   std::optional<ClipRect> fitted_;  // the root's drawn bounds through the transform

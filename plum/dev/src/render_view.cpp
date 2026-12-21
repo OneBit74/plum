@@ -75,10 +75,13 @@ RenderView::~RenderView() {
 }
 
 void RenderView::refresh(flecs::entity selection, const IRenderer* renderer) {
+  const flecs::entity before = selection_;
   selection_ = selection.is_alive() ? selection : flecs::entity{};
-  if (!root_.is_alive() || !selection_.is_valid() || !within(selection_, root_)) {
+  const bool keep = selection_ == before || (selection_ == picked_ && within(selection_, root_));
+  if (!root_.is_alive() || !selection_.is_valid() || !keep) {
     root_ = selection_;
   }
+  picked_ = {};
   setText(caption_, root_.is_valid() ? "Render view: " + entityShortLabel(root_) : "Render view");
   setShown(show_, selection_.is_valid() && selection_ != root_);
   std::string note;

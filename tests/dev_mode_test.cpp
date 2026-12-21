@@ -1199,7 +1199,7 @@ class RenderViewTest : public DevModeTest {
   }
 };
 
-TEST_F(RenderViewTest, AClickSelectsWhatIsDrawnThereAndTheViewKeepsShowingItsRoot) {
+TEST_F(RenderViewTest, AClickSelectsWhatIsDrawnThereAndOtherSelectionsAreShown) {
   const flecs::entity card = spawn(root, Transform2D{.position = {300, 200}}, BoxVisual{.size = {200, 100}, .pivot = {0, 0}});
   const flecs::entity inner =
       spawn(card, Transform2D{.position = {20, 20}, .rotation = 0.5F}, BoxVisual{.size = {40, 30}, .pivot = {0, 0}});
@@ -1249,6 +1249,21 @@ TEST_F(RenderViewTest, AClickSelectsWhatIsDrawnThereAndTheViewKeepsShowingItsRoo
   frame();
   frame();
   EXPECT_EQ(*dev::renderViewTransform(ui), view);
+
+  // Selected elsewhere (the entity tree, the application), the inner box is shown alone,
+  // although it lies inside the card.
+  const flecs::entity tree = dev::entityTree(ui);
+  inInspector(ui, [tree, inner] { tree.emit<TreeSelectionChanged>({.key = inner.id()}); });
+  frame();
+  frame();
+  EXPECT_EQ(dev::selected(ui), inner);
+  EXPECT_GT((*dev::renderViewTransform(ui))[0][0], 2.0F * view[0][0]);
+  dev::select(ui, card);
+  frame();
+  dev::select(ui, inner);
+  frame();
+  frame();
+  EXPECT_GT((*dev::renderViewTransform(ui))[0][0], 2.0F * view[0][0]);
 }
 
 TEST_F(RenderViewTest, HandlesInTheViewResizeTurnAndMoveWithTheFitHeldDuringTheDrag) {

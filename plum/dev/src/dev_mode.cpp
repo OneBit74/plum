@@ -318,7 +318,9 @@ class Inspector final : public DevHooks {
       return;
     }
     const flecs::entity hit = viewPicker_.click(root, transformPoint(glm::inverse(view), at), selected(), renderer_);
-    select(hit.is_valid() ? hit : root);
+    const flecs::entity chosen = hit.is_valid() ? hit : root;
+    render_->pickedInView(chosen);  // the view keeps showing its root
+    select(chosen);
   }
 
   void configure(const DevToolsConfig& config) { config_ = config; }

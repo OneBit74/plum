@@ -3618,11 +3618,10 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 - **Render view:** below the detail panel an entity and its subtree are drawn on their
   own, fitted into the panel (enlarged at most 4 times, centered, on whole pixels, with
   room above for the rotate handle) over checkered squares that show where it is
-  translucent. Its header names the entity it shows (its *root*). The root is the
-  selection until something inside it is selected: then it stays, so the view works like
-  a small canvas of that entity. A selection outside it (in the tree, the breadcrumb, the
-  application) becomes the new root, and so does the selection when **Show the
-  selection** is pressed. A click in the view selects what is drawn there within the root
+  translucent. Its header names the entity it shows (its *root*): the entity selected in
+  the tree, the breadcrumb or the application. A click in the view selects what is drawn
+  there and the view keeps showing its root, so it works like a small canvas of that
+  entity; **Show the selection** then shows the selection alone. A click in the view selects within the root
   (on the same place again: the selection's parent, as select mode does; on nothing: the
   root). The selection's handles are drawn over the view and work as in the
   application's windows: move (by the area inside the outline), resize or scale (Alt,
