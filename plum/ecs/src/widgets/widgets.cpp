@@ -110,6 +110,10 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<TreeExpanded>();
   world.component<TreeActivated>();
   world.component<Tooltip>();
+  // Widgets that make their parts at set-up (copies make them again: cloneSubtree).
+  const auto makesParts = [&world]<typename... C>() { (world.component<C>().template add<MakesParts>(), ...); };
+  makesParts.operator()<Checkbox, ToggleSwitch, RadioGroup, Slider, Dropdown, ColorPicker, Tabs, NumberField,
+                        ProgressBar, ContextMenu, SplitPane, DockSpace, TreeView, ResizeHandle>();
   world.component<TooltipPopup>();
   world.component<TooltipState>();
   if (!world.has<TooltipState>()) {

@@ -182,7 +182,7 @@ void scrollIntoView(flecs::entity entity) {
 }
 
 void registerScrollComponents(flecs::world& world) {
-  world.component<ScrollContainer>();
+  world.component<ScrollContainer>().add<MakesParts>();  // its scrollbar tracks
   world.component<ScrollIntoView>();
   world.component<ScrollbarTrack>();
   // Every scroll container gets its two scrollbar tracks as children; layout places them.

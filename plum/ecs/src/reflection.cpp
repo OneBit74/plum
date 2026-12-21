@@ -220,6 +220,7 @@ void registerSceneReflection(flecs::world& world) {
   as<ClipsChildren>(world, kEditable).member(&ClipsChildren::size, "size");
   as<Hidden>(world, kEditable);
   as<WidgetPart>(world, kComputed);
+  internal<MakesParts>(world);
   as<ThemeColor>(world, kValue);
   as<ThemeRadius>(world, kValue);
   reflectOptional<ThemeColor>(world);

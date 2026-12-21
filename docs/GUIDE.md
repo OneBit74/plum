@@ -746,6 +746,7 @@ modal)`. See the recipe [A modal dialog](#a-modal-dialog).
 | Tag | Header | Meaning |
 |---|---|---|
 | `Hidden` | `ecs/components.hpp` | The entity and its whole subtree are not drawn, picked, focused or laid out. |
+| `MakesParts` | `ecs/components.hpp` | Trait on a component's entity: entities with that component get their `WidgetPart` children from the engine, which makes them again when they are missing (the widgets, `ScrollContainer`). `cloneSubtree` leaves such parts out. |
 | `WidgetPart` | `ecs/components.hpp` | Set by the engine on the entities a widget or building block makes for itself (a button's label, a window's title, a dropdown's popup and rows, scrollbar tracks, the focus ring...). Tools such as the Inspector's entity tree hide them unless asked. Never on the application's own entities, also not on those it puts into a widget (tab pages). |
 | `ClipsChildren{size}` | `ecs/components.hpp` | What is below the entity (not its own visuals) is clipped to its rectangle, like CSS `overflow: hidden`: its `LayoutRect` when laid out, else `size` from its origin. Rounded by its corner radii (`Themed::radius` or `BoxVisual::cornerRadii`) and exact when rotated, like a scroll container; picking and `visibleClip` follow it. The color picker's bars use it for their rounded ends. |
 
@@ -2931,6 +2932,28 @@ plum::spawn(card, plum::floatingAt({200, 18}), plum::BoxVisual{.size = {8, 8}},
 
 <img src="images/recipe-spawn.png" width="284" alt="A storage card composed with spawn and bundles">
 <!-- /guide-example -->
+
+### Copying an entity with its subtree
+
+`cloneSubtree(source, parent)` (`ecs/clone.hpp`) copies an entity and its subtree as the
+last child of `parent` and returns the copy (invalid when either is not alive or `parent`
+lies inside `source`). The Inspector's Duplicate and Paste use it.
+
+```cpp
+const flecs::entity copy = plum::cloneSubtree(card, panel);
+```
+
+- Copied: every component the application sets, described or not, with its value; values
+  the engine computes (`LayoutRect`, a button's `Button`), which it recomputes. Left out:
+  the engine's bookkeeping (widgets set themselves up again in the copy) and state tags
+  (`Hovered`, `Focused`...).
+- Children are copied in order, except event handlers (observers are children of their
+  entity, and their functions cannot be copied: the copy has none) and the parts of
+  components with the `MakesParts` trait (widgets, `ScrollContainer`), which make them
+  again. Parts of building blocks (`makeButton`'s label) are copied.
+- References to entities of the subtree (`StateFrom::source`, `Button::label`) point at the
+  copies in described components; elsewhere they keep pointing at the originals.
+- The copy's root gets no name (names are unique among siblings); its descendants keep theirs.
 
 ### Dragging: a movable panel and a slider
 

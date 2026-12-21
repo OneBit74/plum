@@ -275,6 +275,11 @@ struct Hidden {};
 /// (the Inspector's entity tree) hide them unless asked. The application's own entities,
 /// also those it puts into a widget (tab pages, window contents), never have it.
 struct WidgetPart {};
+/// Trait on a component's entity: entities with that component get their WidgetPart
+/// children from the engine, which makes them again when they are missing (widgets such as
+/// Checkbox or TreeView, ScrollContainer's scrollbar tracks). Copies (cloneSubtree) leave
+/// such parts out. Parts of building blocks (makeButton's label) are made once and copied.
+struct MakesParts {};
 
 /// Clips what is below the entity (its children and their subtrees, not its own visuals)
 /// to its rectangle, like CSS `overflow: hidden`: its LayoutRect when it is laid out, else

@@ -568,6 +568,16 @@ in the same commit (see `CLAUDE.md`).
   compares the range too, so an idle tree still costs O(items) for the comparison only.
   Without a known `h` (the first update) the first 32 slots are made; the widgets' layout
   rounds measure them in the same frame.
+- **Copying a subtree** (`clone.cpp`). Depth first: each entity's ids are copied with
+  flecs' copy hooks (`ecs_set_id` with the source's value; tags added), skipping `ChildOf`
+  and names, flecs' own components, the engine's internal and event types and computed tags
+  (except `WidgetPart`); children follow in order, without observers and, below an entity
+  with a `MakesParts` component, without its parts. The pairs (source, copy) are recorded.
+  Then references are remapped: each copied described component is written to JSON
+  (entities as their paths), every quoted path of a source in the subtree is replaced by
+  its copy's, and the JSON is parsed back into a copy of the value (undescribed members
+  stay) only if something was replaced. O(entities x components x subtree size) in the
+  replace; fine for what a person copies by hand.
 - **Tree drop zones** (`widgets/tree_view.cpp`). While a row is dragged, the pointer is
   mapped into each existing row's own coordinates (inverse world transform) until one
   contains it: `y < h/4` is before it, `y > 3h/4` after it, else inside it. The target is

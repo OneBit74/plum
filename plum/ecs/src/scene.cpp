@@ -681,6 +681,7 @@ void registerSceneComponents(flecs::world& world) {
   world.component<TextVisual>().add(flecs::With, transform);
   world.component<Hidden>();
   world.component<WidgetPart>();
+  world.component<MakesParts>();
 }
 
 void registerFontAssets(flecs::world& world, IFontCache& cache,

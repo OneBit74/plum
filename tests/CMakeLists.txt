@@ -37,6 +37,7 @@ add_executable(plum_tests
   monitor_test.cpp
   more_widgets_test.cpp
   tree_view_test.cpp
+  clone_test.cpp
   split_pane_test.cpp
   dock_space_test.cpp
   native_window_test.cpp
