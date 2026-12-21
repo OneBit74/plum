@@ -523,6 +523,16 @@ in the same commit (see `CLAUDE.md`).
   p0 (along the axis, in the split's own coordinates) with pane sizes a, b at the press puts
   the boundary at a' = clamp(a + (p - p0), m, a + b - m) with m = min(minPane, (a + b) / 2)
   and rewrites only those two shares: r_a' = (r_a + r_b) a' / (a + b), r_b' = (r_a + r_b) - r_a'.
+- **Dock space** (`widgets/dock_space.cpp`). The tree is entities: DockSpace > SplitPane* >
+  Tabs (stacks). Drop zone: the point in the stack's own coordinates (inverse world
+  transform), skipped over the stack's bar; u = point / size; the smallest of u.x, 1 - u.x,
+  u.y, 1 - u.y picks Left, Right, Top, Bottom when below 0.25, else Center. Docking at a
+  side of stack S in split P: if P runs along that axis, a new stack N goes before or after
+  S in P with r_S, r_N = r_S / 2; else a split Q {r = 1, 1} takes S's place in P (same
+  index, so P's ratios hold) and holds S and N. Pruning (each widget update): an empty
+  stack in a split leaves (its ratio erased); a split left with one pane is replaced by it
+  (placed at the split's index, LayoutItem reset). Requests resolve TabsOrigin links, then
+  the stack's DockSpace (up through SplitPanes only).
 - **Tree view rows** (`widgets/tree_view.cpp`). The tree is a flat depth-first item list
   (`depth` per item; an item's subtree is the run of deeper items after it). Visible items:
   one pass with a hash set of expanded keys and a "hide below depth d" marker set at a

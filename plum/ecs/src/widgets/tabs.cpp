@@ -78,7 +78,8 @@ void select(flecs::entity tabs, int index) {
   tabs.emit<SelectionChanged>({index});
 }
 
-// A request about `tabs`: to the Tabs it came from (torn-off tabs), else to itself.
+// A request about `tabs`: to the Tabs it came from (torn-off tabs), else to itself; for a
+// stack of a dock space (or tabs torn off one) to the DockSpace.
 template <typename Request>
 void request(flecs::entity tabs, Request event) {
   event.tabs = tabs;
@@ -89,6 +90,9 @@ void request(flecs::entity tabs, Request event) {
       break;
     }
     target = origin->origin;
+  }
+  if (const flecs::entity dock = target.has<Tabs>() ? dockSpaceOf(target) : flecs::entity{}; dock.is_valid()) {
+    target = dock;
   }
   target.emit<Request>(event);
 }
@@ -307,9 +311,16 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
           const auto [to, at] = barAt(tabs, screen);
           if (to.is_valid()) {
             request(tabs, TabMoveRequested{.index = index, .to = to, .at = at});
-          } else {
-            request(tabs, TabDetachRequested{.index = index, .screenPosition = screen});
+            return;
           }
+          // Over a stack of a dock space of the group: docked there (beside it or into it).
+          if (const DockZone zone = dockZoneAt(tabs, screen); zone.stack.is_valid()) {
+            if (!zone.nothing) {
+              request(tabs, TabDockRequested{.index = index, .stack = zone.stack, .side = zone.side});
+            }
+            return;
+          }
+          request(tabs, TabDetachRequested{.index = index, .screenPosition = screen});
         });
       });
     }
@@ -371,6 +382,9 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
 }  // namespace
 
 namespace detail {
+
+std::vector<flecs::entity> tabPages(flecs::entity tabs) { return pagesOf(tabs); }
+flecs::entity tabBarOf(flecs::entity tabs) { return barOf(tabs); }
 
 void setUpTabs(flecs::entity tabs) {
   tabs.add<TabsReady>();
@@ -612,7 +626,10 @@ flecs::entity detachTab(flecs::entity tabs, int index, glm::vec2 screenPosition)
        .vertical = source.vertical, .closable = source.closable, .reorderable = true, .detachable = true,
        .group = source.group});
   copy.set<LayoutItem>({SizeRule::grow(), SizeRule::grow()});
-  copy.set<TabsOrigin>({flecs::entity{tabs.world().get_world().c_ptr(), tabs.id()}});
+  // Its requests go where this one's go: to a dock space for one of its stacks (the stack
+  // itself may be gone by then), else to these tabs.
+  const flecs::entity dock = dockSpaceOf(tabs);
+  copy.set<TabsOrigin>({flecs::entity{tabs.world().get_world().c_ptr(), dock.is_valid() ? dock.id() : tabs.id()}});
   page.child_of(copy);
   setShown(page, true);
   removeEntry(tabs, index, false);

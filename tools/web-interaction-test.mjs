@@ -418,17 +418,17 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: gallery Scrolling/, 'back to the first page');
     lines.length = 0;  // the pages passed on the way must not answer the next step's waits
   });
-  await step('split panes share their room by a dragged divider', async () => {
+  await step('split panes share their room by a dragged divider; a tab docks into another stack', async () => {
     // A card in the Gallery's first page, then back to its tab and down the bar to the last
-    // page, "Panes": a split of 2:3 beside a stacked split. The outer divider dragged 30 px
-    // to the right gives the left pane more.
+    // page, "Docking": a dock space whose split of 2:3 holds a stack beside a stacked split.
+    // The outer divider dragged 30 px to the right gives the left stack more.
     await click(GalleryStrip.x - (GalleryStrip.w / 2) + 30, GalleryStrip.y);
     await expectLine(/sandbox: card 1/, 'card');
     await shiftTab();
     for (let i = 0; i < 11; i++) {
       await key('ArrowDown', 'ArrowDown', 40, '');
     }
-    await expectLine(/sandbox: gallery Panes/, 'the Panes page');
+    await expectLine(/sandbox: gallery Docking/, 'the Docking page');
     const m = await expectLine(/sandbox: anchor GalleryPanes (\S+) (\S+) (\S+) (\S+)/, 'the split');
     const split = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
     const divider = [split.x - (split.w / 2) + (0.4 * (split.w - 6)) + 3, split.y];
@@ -437,6 +437,15 @@ if (results.every((r) => r.startsWith('PASS'))) {
     if (!(+shares[1] > 40 && +shares[1] + +shares[2] >= 99)) {
       throw new Error(`the left pane has ${shares[1]}% after the drag, not more than 40%`);
     }
+    // The left stack's first tab, Files, dragged off its bar into the lower right stack
+    // (Output): it joins it.
+    await sleep(200);
+    const left = split.x - (split.w / 2);
+    const top = split.y - (split.h / 2);
+    const rightWidth = (split.w - 6) * (+shares[2] / 100);
+    const output = [split.x + (split.w / 2) - (rightWidth / 2), split.y + (split.h / 4) + 6];
+    await drag([left + 22, top + 11], output, 10);
+    await expectLine(/sandbox: dock Files into Output/, 'a tab dropped inside another stack');
     await sleep(300);
     const panesShot = await send('Page.captureScreenshot', { format: 'png' });
     if (panesShot.result?.data) {

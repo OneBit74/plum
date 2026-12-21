@@ -2215,6 +2215,50 @@ dividers are `WidgetPart` children carrying `SplitDivider{before, after}` (the p
 around them, by index among all panes). After a move the split gets
 `SplitResized{before}`. With `Persist` the ratios are kept (`key/ratios`).
 
+#### `DockSpace`
+
+**data** · `ecs/widgets.hpp`
+
+A dock layout like an IDE's: panels as tabs in *stacks* (detachable `Tabs` of the dock's
+`group`), the stacks in `SplitPane`s. The application builds the tree, one child of the
+dock space: a stack, or a split of stacks and further splits. The user rearranges it:
+
+- A tab dragged off its bar and released over a stack (not over a bar) is asked to be
+  docked there: near an edge of the stack (its outer quarter) into a new stack beside it,
+  which takes half of the stack's room, elsewhere into the stack. While the tab is dragged,
+  the area it would take is shown in the accent color over the stack.
+- Released on a bar it moves into that bar (`TabMoveRequested`); away from every stack
+  it gets a window of its own (`TabDetachRequested`), which can be dragged back.
+- Stacks emptied by moves are removed; a split left with one pane gives its place to it.
+  The last stack stays.
+
+As with `Tabs`, nothing moves by itself: the requests of all its stacks (also of stacks
+made by docking, and of windows torn off them) arrive at the `DockSpace`, and the
+application agrees by calling the functions.
+
+```cpp
+const flecs::entity dock = plum::spawn(window, plum::DockSpace{.group = "editor"},
+                                       plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::grow()});
+const flecs::entity split = plum::spawn(dock, plum::SplitPane{.ratios = {1, 3}});
+const flecs::entity tools = plum::spawn(split, plum::Tabs{.labels = {"Files", "Search"}, .detachable = true, .group = "editor"});
+// ... one page per label as children of `tools`, and a second stack in `split`
+dock.observe<plum::TabDockRequested>([](plum::TabDockRequested& r) { plum::dockTab(r.tabs, r.index, r.stack, r.side); });
+dock.observe<plum::TabMoveRequested>([](plum::TabMoveRequested& r) { plum::moveTab(r.tabs, r.index, r.to, r.at); });
+dock.observe<plum::TabDetachRequested>([](plum::TabDetachRequested& r) { plum::detachTab(r.tabs, r.index, r.screenPosition); });
+```
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `group` | `string` | `"dock"` | Its stacks' `Tabs::group`: tabs dock only within one group. |
+
+`dockTab(tabs, index, stack, side)` docks tab `index` of `tabs` at `side` of `stack`
+(`DockSide::Center`, `Left`, `Right`, `Top`, `Bottom`): Center moves it into the stack as
+its last tab; a side makes a stack with `stack`'s options beside it, in `stack`'s split
+when that runs along the same axis (the two share `stack`'s share), else in a new split
+in `stack`'s place. Called inside an event handler, the work waits until the frame's
+events are delivered. The dock space writes its `LayoutContainer` and makes the tree's
+root grow; the preview is a `DockPreview` widget part.
+
 #### `ContextMenu`
 
 **data** · `ecs/widgets.hpp`
@@ -2727,9 +2771,10 @@ itself; capture only the other entities the callback changes.
 | `TreeSelectionChanged{key}` | `TreeView` | The user selected another item (click, arrow keys, typing). |
 | `TreeExpanded{key, expanded}` | `TreeView` | The user expanded or collapsed an item (its arrow, a double click, Right/Left). Add lazily loaded children here. |
 | `TreeActivated{key}` | `TreeView` | The user activated an item: Enter or a double click. |
+| `TabDockRequested{index, stack, side, tabs}` | `Tabs` in a `DockSpace` | Tab `index` of `tabs` was released over `stack` off the bars: dock it at `side` (`dockTab`). Arrives at the `DockSpace`. |
 | `SplitResized{before}` | `SplitPane` | The user moved the divider after pane `before` (pointer or arrow keys); `ratios` are written already. |
 | `TabCloseRequested{index, tabs}` | `Tabs` (`closable`) | The user asked to close tab `index` of `tabs` (its close button, or Delete while focused). `closeTab()` closes it. |
-| `TabDetachRequested{index, screenPosition, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged out of its bar onto no other bar. `detachTab()` gives it a window. |
+| `TabDetachRequested{index, screenPosition, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged out of its bar onto no other bar (nor a dock space's stack). `detachTab()` gives it a window. Requests of a dock space's stacks arrive at the `DockSpace`. |
 | `TabMoveRequested{index, to, at, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged onto the bar of `to`, to be its tab `at`. `moveTab()` moves it. |
 | `TabMoved{from, to}` | `Tabs` (`reorderable`) | The user dragged tab `from` to position `to` (labels, pages and selection already follow). |
 | `UserAction` | `PointerInteraction`, `FocusManager`, accessibility, `emitUserAction(target)` | One separate action of the user: a pointer press (primary or secondary; on what it hit, else the root), a key press that is not a repeat while no text field has focus (on the focused entity, else the modal or the root), a screen-reader action (on its entity), or the application's own input reported with `emitUserAction` (gamepad buttons, other devices). Delivered to the target and each of its ancestors (`interaction.hpp`). `useUndoStack` ends merging at each one inside its scope. |

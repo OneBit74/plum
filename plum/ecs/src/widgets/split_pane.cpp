@@ -27,17 +27,7 @@ constexpr float kKeyStep = 16.0F;  // pixels an arrow key moves a focused divide
 
 int axisOf(const SplitPane& split) { return split.vertical ? 1 : 0; }
 
-// The panes: the children that are not dividers and not Floating, Hidden ones included
-// (ratios are indexed by them, so hiding a pane does not shift the others' shares).
-std::vector<flecs::entity> panesOf(flecs::entity split) {
-  std::vector<flecs::entity> panes;
-  split.children([&panes](flecs::entity child) {
-    if (!child.has<SplitDivider>() && !child.has<Floating>() && child.has<Transform2D>()) {
-      panes.push_back(child);
-    }
-  });
-  return panes;
-}
+std::vector<flecs::entity> panesOf(flecs::entity split) { return splitPanes(split); }
 
 float ratioOf(const SplitPane& split, std::size_t pane) {
   const float r = pane < split.ratios.size() ? split.ratios[pane] : 1.0F;
@@ -158,6 +148,18 @@ flecs::entity makeDivider(flecs::entity split) {
 }  // namespace
 
 namespace detail {
+
+std::vector<flecs::entity> splitPanes(flecs::entity split) {
+  // Hidden ones included: ratios are indexed by them, so hiding a pane does not shift the
+  // others' shares.
+  std::vector<flecs::entity> panes;
+  split.children([&panes](flecs::entity child) {
+    if (!child.has<SplitDivider>() && !child.has<Floating>() && child.has<Transform2D>()) {
+      panes.push_back(child);
+    }
+  });
+  return panes;
+}
 
 void setUpSplitPane(flecs::entity split) { split.add<SplitPaneReady>(); }
 

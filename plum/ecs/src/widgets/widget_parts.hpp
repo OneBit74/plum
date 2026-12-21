@@ -174,6 +174,33 @@ struct DividerDrag {
 };
 // The line drawn in the middle of a divider (lighter while it is hovered or dragged).
 struct DividerLine {};
+// The panes of a split: its children that are not dividers and not Floating, Hidden ones
+// included (SplitPane::ratios is indexed by them).
+std::vector<flecs::entity> splitPanes(flecs::entity split);
+
+// dock_space.cpp
+struct DockSpaceReady {};
+// On a DockSpace: the preview it shows over a stack while a tab would be docked there.
+struct DockState {
+  flecs::entity preview{};
+};
+// Where a tab of `from` released at `screen` (screen coordinates) docks: the stack under it
+// in a DockSpace of `from`'s group and the side, off the stacks' bars. `nothing`: over the
+// one-tab stack it comes from (dropping it there changes nothing). Invalid stack: none.
+struct DockZone {
+  flecs::entity stack{};
+  DockSide side{DockSide::Center};
+  bool nothing{false};
+};
+DockZone dockZoneAt(flecs::entity from, glm::vec2 screen);
+// The DockSpace a stack belongs to (up through SplitPanes only; invalid: none).
+flecs::entity dockSpaceOf(flecs::entity stack);
+void setUpDockSpace(flecs::entity dock);
+void updateDockSpace(flecs::entity dock);
+// tabs.cpp: a Tabs' pages (its children other than the bar, not Floating), in tab order.
+std::vector<flecs::entity> tabPages(flecs::entity tabs);
+// The bar of a Tabs (invalid before it is set up).
+flecs::entity tabBarOf(flecs::entity tabs);
 void setUpSplitPane(flecs::entity split);
 void updateSplitPane(flecs::entity split);
 

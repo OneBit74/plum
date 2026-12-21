@@ -12,9 +12,9 @@
 // new value (Transition, Spring), a tween with a chosen easing, a spinner. Paths: a
 // B-spline through draggable handles drawn as a tapered gradient stroke, a chain, a rope or
 // dots; a translucent zigzag with the chosen join; a filled closed spline. Snapping: boxes
-// with sockets joined by curves whose ends snap onto the sockets. Panes: a split of a
-// list and a split of two more panes, their dividers dragged (or moved by the arrow keys)
-// and kept across a restart. Right click the
+// with sockets joined by curves whose ends snap onto the sockets. Docking: tabs in split
+// panes, dragged beside or into each other (DockSpace), dividers dragged or moved by the
+// arrow keys. Right click the
 // window: reopen closed pages, or an About dialog (dims the screen) that an outside click
 // closes; focus goes back to where it was.
 #include "sandbox.hpp"
@@ -769,16 +769,23 @@ void snappingPage(flecs::entity tabs) {
   plug.set<SnapAnchor>({.local = {4, 4}, .entity = tip});  // the dot's centre
 }
 
-// Panes: a SplitPane of a list beside a SplitPane of two panes stacked. Drag a divider
-// (or focus it with Tab and use the arrow keys); the shares come back after a restart.
-void panesPage(flecs::entity tabs) {
+// Docking: a DockSpace whose stacks (tabs) sit in SplitPanes. Drag a divider (or focus it
+// with Tab and use the arrow keys) to share the room; drag a tab off its bar onto another
+// stack: near its edge it gets a stack of its own beside it, inside it joins it. The area
+// it would take shows while dragging. Every request arrives at the dock, which agrees.
+void dockingPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
-  hint(p, "Drag the lines between the panes, or Tab to one and use the arrow keys.");
-  const auto pane = [](flecs::entity parent, const char* title, ThemeColor color) {
-    const flecs::entity box = spawn(parent, LayoutContainer{.padding = {8, 6, 8, 6}, .gap = 4}, BoxVisual{},
-                                    Themed{.box = color}, ClipsChildren{});
-    makeLabel(box, title, 13.0F, ThemeColor::TextDim);
-    return box;
+  hint(p, "Drag a tab onto a pane's edge or into it; drag the lines between panes.");
+  const flecs::entity dock = spawn(p, DockSpace{.group = "gallery-dock"}, LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
+                                   Anchor{"GalleryDock"});
+  const auto stack = [](flecs::entity parent, std::vector<std::string> labels) {
+    const flecs::entity s = spawn(parent, Tabs{.labels = labels, .size = 12.0F, .detachable = true, .group = "gallery-dock"});
+    for (const std::string& label : labels) {
+      const flecs::entity body = spawn(s, LayoutContainer{.padding = {6, 4, 6, 4}}, LayoutItem{SizeRule::grow(), SizeRule::grow()},
+                                       surface(ThemeColor::Field, ThemeRadius::Control), ClipsChildren{});
+      makeLabel(body, label == "Files" ? "main.cpp\nREADME.md" : label + "…", 12.0F, ThemeColor::TextDim);
+    }
+    return s;
   };
   const auto reportShares = [](flecs::entity self, SplitResized&) {
     std::string shares;
@@ -790,23 +797,28 @@ void panesPage(flecs::entity tabs) {
     for (const float r : split.ratios) {
       shares += (shares.empty() ? "" : " ") + std::to_string(static_cast<int>(std::lround(100.0F * r / total)));
     }
-    report("panes %s %s", self.get<Anchor>().name.c_str(), shares.c_str());
+    report("panes %s %s", self.has<Anchor>() ? self.get<Anchor>().name.c_str() : "new", shares.c_str());
   };
-  const flecs::entity outer = spawn(p, SplitPane{.ratios = {2, 3}, .minPane = 60}, LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
-                                    Persist{"gallery/panes"}, Anchor{"GalleryPanes"});
+  const flecs::entity outer = spawn(dock, SplitPane{.ratios = {2, 3}, .minPane = 50}, Anchor{"GalleryPanes"});
   outer.observe<SplitResized>(reportShares);
-  const flecs::entity files = pane(outer, "Files", ThemeColor::Surface);
-  for (const char* name : {"main.cpp", "panes.cpp", "README.md"}) {
-    makeLabel(files, name, 13.0F);
-  }
-  const flecs::entity right = spawn(outer, SplitPane{.vertical = true, .minPane = 36}, Persist{"gallery/panes/right"},
-                                    Anchor{"GalleryPanesRight"});
+  stack(outer, {"Files", "Search"});
+  const flecs::entity right = spawn(outer, SplitPane{.vertical = true, .minPane = 40});
   right.observe<SplitResized>(reportShares);
-  makeLabel(pane(right, "Editor", ThemeColor::Field), "int main() {}", 13.0F);
-  makeLabel(pane(right, "Output", ThemeColor::Raised), "Done.", 13.0F);
-  // Where the splits are once the page shows (for the browser test).
+  stack(right, {"Editor"});
+  stack(right, {"Output"});
+  // The app decides: here it always agrees.
+  dock.observe<TabDockRequested>([](TabDockRequested& request) {
+    static constexpr const char* kSides[] = {"into", "left of", "right of", "above", "below"};
+    report("dock %s %s %s", request.tabs.get<Tabs>().labels[static_cast<std::size_t>(request.index)].c_str(),
+           kSides[static_cast<int>(request.side)], request.stack.get<Tabs>().labels.front().c_str());
+    dockTab(request.tabs, request.index, request.stack, request.side);
+  });
+  dock.observe<TabMoveRequested>([](TabMoveRequested& request) { moveTab(request.tabs, request.index, request.to, request.at); });
+  dock.observe<TabDetachRequested>(
+      [](TabDetachRequested& request) { detachTab(request.tabs, request.index, request.screenPosition); });
+  // Where the dock is once the page shows (for the browser test).
   tabs.observe<SelectionChanged>([p](flecs::entity self, SelectionChanged& changed) {
-    if (self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)] == "Panes") {
+    if (self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)] == "Docking") {
       logAnchorsWhenLaidOut(p);
     }
   });
@@ -818,7 +830,7 @@ flecs::entity buildGallery(flecs::entity root) {
   const flecs::entity tabs =
       spawn(window,
             Tabs{.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List",
-                            "Screen reader", "Animation", "Paths", "Snapping", "Panes"},
+                            "Screen reader", "Animation", "Paths", "Snapping", "Docking"},
                  // A little smaller than the pages' text, so twelve tabs fit beside the other windows.
                  .size = 13.0F, .vertical = true, .closable = true, .detachable = true, .group = "gallery"},
             // One height for every page, so the window keeps its size when the tab changes.
@@ -855,7 +867,7 @@ flecs::entity buildGallery(flecs::entity root) {
   animationPage(tabs);
   pathsPage(tabs);
   snappingPage(tabs);
-  panesPage(tabs);
+  dockingPage(tabs);
   window.set<ContextMenu>({.items = {{.label = "Reopen closed pages"}, {.separator = true}, {.label = "About…"}},
                            .size = kTextSize})
       .observe<MenuChosen>([root](flecs::entity self, MenuChosen& chosen) {

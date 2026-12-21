@@ -229,7 +229,7 @@ struct Tabs {
   std::string group{};  // tabs move only between bars of the same group
 };
 /// Emitted on a Tabs entity: tab `index` of `tabs` was dragged out of its bar onto no
-/// other bar. `screenPosition`: where it was released, in screen coordinates (see
+/// other bar (nor a DockSpace's stack; the requests of a dock space's stacks arrive at it). `screenPosition`: where it was released, in screen coordinates (see
 /// detachTab()). Like TabCloseRequested, requests of torn-off tabs arrive at the Tabs they
 /// came from.
 struct TabDetachRequested {
@@ -319,6 +319,42 @@ struct SplitDivider {
 struct SplitResized {
   int before{-1};
 };
+
+// --- Dock space ---
+
+/// A dock layout: its one child is a stack (a Tabs) or a SplitPane of stacks and further
+/// SplitPanes, built by the application. Its stacks are detachable Tabs of `group`: a tab
+/// dragged off its bar and released over a stack of a dock space of its group (not on a bar)
+/// asks to be docked there (TabDockRequested): near an edge of the stack (its outer
+/// quarter) beside it, which splits the stack, elsewhere into it. While such a tab is dragged
+/// the area it would take is shown over the stack. Stacks emptied by moves are removed, and a
+/// SplitPane left with one pane gives its place to that pane, unless it is the dock space's
+/// last stack. The dock space fills its own LayoutItem (give it one; the root of its tree
+/// grows into it). The requests of its stacks' tabs (TabDockRequested, TabMoveRequested,
+/// TabDetachRequested, TabCloseRequested), also of stacks made by docking and of windows
+/// torn off them, arrive at the DockSpace: observe them there.
+struct DockSpace {
+  std::string group{"dock"};
+};
+/// Where a tab is docked relative to a stack.
+enum class DockSide : std::uint8_t { Center, Left, Right, Top, Bottom };
+/// Emitted where the requests of `tabs` go (its DockSpace): tab `index` of `tabs`
+/// was released over `stack` (a stack of a DockSpace of its group), to be docked at `side`
+/// of it. See dockTab().
+struct TabDockRequested {
+  int index{-1};
+  flecs::entity stack{};
+  DockSide side{DockSide::Center};
+  flecs::entity tabs{};
+};
+/// On the area shown over a stack while a tab would be docked there (a WidgetPart).
+struct DockPreview {};
+/// Docks tab `index` of `tabs` at `side` of `stack` (a stack in a DockSpace): Center moves it
+/// into `stack` (as its last tab, selected), a side puts it into a new stack beside `stack`,
+/// taking half of `stack`'s room (a SplitPane is made around `stack` unless it is already
+/// in one along that axis). The new stack has `stack`'s options. Inside an event handler the
+/// work waits until the frame's events are delivered. Returns false for bad arguments.
+bool dockTab(flecs::entity tabs, int index, flecs::entity stack, DockSide side);
 
 // --- Number field ---
 

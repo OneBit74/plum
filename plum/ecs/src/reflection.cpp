@@ -462,12 +462,14 @@ void registerWidgetReflection(flecs::world& world) {
       .member(&SplitPane::minPane, "minPane")
       .member(&SplitPane::divider, "divider");
   as<SplitDivider>(world, kComputed).member(&SplitDivider::before, "before").member(&SplitDivider::after, "after");
+  as<DockSpace>(world, kEditable).member(&DockSpace::group, "group");
+  as<DockSide>(world, kValue);
   as<ReorderableChildren>(world, kEditable).member(&ReorderableChildren::kind, "kind");
   as<Button>(world, kComputed).member(&Button::label, "label");
   events<Reordered, Toggled, ValueChanged, SelectionChanged, ColorChanged, TabCloseRequested, TabMoved,
-         TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeExpanded, TreeActivated, SplitResized>(world);
+         TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeExpanded, TreeActivated, SplitResized, TabDockRequested>(world);
   internal<RadioOption, SliderKnob, DropdownPopup, DropdownOption, TabBar, Tab, TabClose, TabsOrigin, TearingOff,
-           DetachedTabsWindow, ContextMenuPopup, ContextMenuItem, MenuSeparator, OpenSubmenu, TooltipPopup, TreeRow, TreeArrow>(world);
+           DetachedTabsWindow, ContextMenuPopup, ContextMenuItem, MenuSeparator, OpenSubmenu, TooltipPopup, TreeRow, TreeArrow, DockPreview>(world);
 }
 
 void registerOtherReflection(flecs::world& world) {

@@ -92,6 +92,12 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<SplitPaneReady>();
   world.component<DividerDrag>();
   world.component<DividerLine>();
+  world.component<DockSpace>().add(flecs::With, world.component<Transform2D>());
+  world.component<DockSide>();
+  world.component<TabDockRequested>();
+  world.component<DockPreview>();
+  world.component<DockState>();
+  world.component<DockSpaceReady>();
   world.component<TreeView>().add(flecs::With, world.component<Transform2D>());
   world.component<TreeRow>();
   world.component<TreeArrow>();
@@ -213,6 +219,7 @@ void updateWidgets(flecs::world& world, const IRenderer& renderer) {
   forEachWidget<NumberField, NumberFieldReady>(world, setUpNumberField, updateNumberField);
   forEachWidget<ProgressBar, ProgressBarReady>(world, setUpProgressBar, updateProgressBar);
   forEachWidget<TreeView, TreeViewReady>(world, setUpTreeView, updateTreeView);
+  forEachWidget<DockSpace, DockSpaceReady>(world, setUpDockSpace, updateDockSpace);  // before its splits
   forEachWidget<SplitPane, SplitPaneReady>(world, setUpSplitPane, updateSplitPane);
   forEachWidget<ContextMenu, ContextMenuReady>(world, setUpContextMenu,
                                                [&](flecs::entity e) { updateContextMenu(e, renderer); });
