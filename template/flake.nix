@@ -1,0 +1,80 @@
+{
+  description = "My PLUM application";
+
+  inputs = {
+    # While developing PLUM next to your project, point this at your checkout:
+    #   nix develop --override-input plum path:../plum
+    plum.url = "github:OneBit74/plum";
+    # One nixpkgs for everything: the engine and your program must share the toolchain.
+    nixpkgs.follows = "plum/nixpkgs";
+    flake-utils.follows = "plum/flake-utils";
+  };
+
+  outputs =
+    {
+      self,
+      nixpkgs,
+      flake-utils,
+      plum,
+    }:
+    flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-darwin" ] (
+      system:
+      let
+        pkgs = nixpkgs.legacyPackages.${system};
+        lib = pkgs.lib;
+        plumPackage = plum.packages.${system}.default;
+        # The compiler PLUM was built with (GCC 16 on Linux, clang 22 on macOS): C++ libraries
+        # must not be mixed across standard libraries.
+        stdenv = plumPackage.plumStdenv;
+        runtimeLibs = plumPackage.runtimeLibs;
+        isLinux = pkgs.stdenv.hostPlatform.isLinux;
+
+        my-app = stdenv.mkDerivation {
+          pname = "my-app";
+          version = "0.1.0";
+          src = lib.cleanSource ./.;
+
+          nativeBuildInputs = with pkgs; [
+            cmake
+            ninja
+            pkg-config
+            makeWrapper
+          ];
+          # PLUM and everything it was built with (flecs, Fruit, bgfx, GLFW, ...): its CMake
+          # package finds them again.
+          buildInputs = [ plumPackage ] ++ plumPackage.buildInputs;
+
+          # The program reads its font from the installed copy of assets/.
+          cmakeFlags = [ "-DMY_APP_ASSETS_DIR=${placeholder "out"}/share/my_app/assets" ];
+
+          # bgfx loads the GPU libraries with dlopen on Linux.
+          postFixup = lib.optionalString isLinux ''
+            wrapProgram $out/bin/my_app \
+              --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs}
+          '';
+        };
+      in
+      {
+        packages.default = my-app;
+        apps.default = {
+          type = "app";
+          program = "${my-app}/bin/my_app";
+        };
+
+        # `nix develop`, then: cmake --preset debug && cmake --build --preset debug
+        devShells.default = pkgs.mkShell.override { inherit stdenv; } {
+          inputsFrom = [ my-app ];
+          packages =
+            with pkgs;
+            [ clang-tools ]  # clangd for editors (compile_commands.json is written by the debug preset)
+            ++ lib.optionals isLinux [ gdb ];
+
+          # On non-NixOS Linux the GPU driver is not in the nix store: if bgfx finds no
+          # device, use nixGL or the host's driver directory.
+          shellHook = lib.optionalString isLinux ''
+            export LD_LIBRARY_PATH=${lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib:$LD_LIBRARY_PATH
+          '';
+        };
+      }
+    );
+}

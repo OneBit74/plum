@@ -61,7 +61,7 @@
       accesskit-c-src,
     }:
     # Linux x86 first; Apple Silicon macOS builds with clang (see `stdenv` below).
-    flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-darwin" ] (
+    (flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-darwin" ] (
       system:
       let
         pkgs = import nixpkgs { inherit system; };
@@ -161,6 +161,13 @@
 
           doCheck = true;
 
+          # For projects that use PLUM (template/flake.nix): the compiler environment the
+          # package was built with, and the libraries bgfx loads at run time.
+          passthru = {
+            plumStdenv = stdenv;
+            inherit runtimeLibs;
+          };
+
           postFixup = lib.optionalString isLinux ''
             wrapProgram $out/bin/sandbox \
               --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs}
@@ -226,5 +233,12 @@
           '';
         };
       }
-    );
+    ))
+    // {
+      # `nix flake init -t github:OneBit74/plum` copies template/ into a new project.
+      templates.default = {
+        path = ./template;
+        description = "A new application using the PLUM engine (CMake, nix flake, main.cpp)";
+      };
+    };
 }

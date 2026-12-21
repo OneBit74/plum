@@ -26,3 +26,8 @@ set(PLUM_SOURCE_DIR "" CACHE PATH "PLUM's source tree (for the calculator exampl
 add_executable(calculator ${PLUM_SOURCE_DIR}/examples/calculator/main.cpp)
 target_link_libraries(calculator PRIVATE Plum::plum)
 target_compile_definitions(calculator PRIVATE CALCULATOR_ASSETS_DIR="${PLUM_SOURCE_DIR}/assets")
+
+# The project template (template/), built as a new project would: its own find_package(Plum).
+if(PLUM_SOURCE_DIR AND EXISTS ${PLUM_SOURCE_DIR}/template/CMakeLists.txt)
+  add_subdirectory(${PLUM_SOURCE_DIR}/template template)
+endif()

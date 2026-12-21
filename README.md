@@ -19,6 +19,8 @@ Cross-platform 2D engine. Code lives in the `plum::` namespace, headers under `<
 
 Or without a dev shell: `nix run` (builds and runs the tests, then the sandbox).
 
+A new project: copy `template/` (or `nix flake init -t github:OneBit74/plum`).
+
 ## Layout
 
     plum/core        profiling macros, shared deps (glm, Fruit), C++26 requirement
@@ -28,6 +30,7 @@ Or without a dev shell: `nix run` (builds and runs the tests, then the sandbox).
     plum/app         Application main loop (depends on interfaces only)
     sandbox          composition root: wires implementations with Fruit
     examples         small complete programs (calculator, clock, plum)
+    template         a project to copy for a new application using PLUM
     tests            gtest/gmock; mocks replace the window and renderer
 
 ## Dependencies from outside nixpkgs

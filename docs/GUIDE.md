@@ -168,6 +168,11 @@ shapes text and registers the ECS components) against that prefix and runs the p
 `tools/web-package-test.sh` does the same for the web build (the program runs in node);
 CI runs both.
 
+A ready-made starting point is the `template/` directory: a `CMakeLists.txt`, a nix `flake.nix`
+(PLUM as a flake input), CMake presets, a `main.cpp` (window, button, counter) and a font.
+`nix flake init -t github:OneBit74/plum` copies it into a new project; its `README.md` explains
+the rest. The test `package_consumer` builds it against the installed package too.
+
 ### Continuous integration
 
 `.github/workflows/ci.yml` runs on pushes to `main`, on pull requests and on demand
