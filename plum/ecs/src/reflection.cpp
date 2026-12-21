@@ -405,7 +405,8 @@ void registerWidgetReflection(flecs::world& world) {
       .member(&Tabs::closable, "closable")
       .member(&Tabs::reorderable, "reorderable")
       .member(&Tabs::detachable, "detachable")
-      .member(&Tabs::group, "group");
+      .member(&Tabs::group, "group")
+      .member(&Tabs::keys, "keys");
   as<NumberField>(world, kEditable)
       .member(&NumberField::value, "value")
       .member(&NumberField::min, "min")

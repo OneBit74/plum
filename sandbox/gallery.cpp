@@ -772,12 +772,14 @@ void snappingPage(flecs::entity tabs) {
 // Docking: a DockSpace whose stacks (tabs) sit in SplitPanes. Drag a divider (or focus it
 // with Tab and use the arrow keys) to share the room; drag a tab off its bar onto another
 // stack: near its edge it gets a stack of its own beside it, inside it joins it. The area
-// it would take shows while dragging. Every request arrives at the dock, which agrees.
+// it would take shows while dragging. Every request arrives at the dock, which agrees. The
+// layout is kept across a restart.
 void dockingPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   hint(p, "Drag a tab onto a pane's edge or into it; drag the lines between panes.");
+  // Its layout comes back after a restart (Persist): stacks, shares and selections.
   const flecs::entity dock = spawn(p, DockSpace{.group = "gallery-dock"}, LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
-                                   Anchor{"GalleryDock"});
+                                   Persist{"gallery/dock"}, Anchor{"GalleryDock"});
   const auto stack = [](flecs::entity parent, std::vector<std::string> labels) {
     const flecs::entity s = spawn(parent, Tabs{.labels = labels, .size = 12.0F, .detachable = true, .group = "gallery-dock"});
     for (const std::string& label : labels) {

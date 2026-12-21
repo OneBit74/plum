@@ -227,7 +227,13 @@ struct Tabs {
   /// detachTab() to agree. A tab dragged that far is outlined (TearingOff).
   bool detachable{false};
   std::string group{};  // tabs move only between bars of the same group
+  /// Stable identities of the tabs, one per label (for saving and restoring their order,
+  /// selection and dock places; labels may repeat or be translated). They move with their
+  /// tabs. Empty (or another count than labels): the labels serve as keys.
+  std::vector<std::string> keys{};
 };
+/// The key of tab `index` of `tabs` (Tabs::keys, else its label).
+[[nodiscard]] const std::string& tabKey(const Tabs& tabs, std::size_t index);
 /// Emitted on a Tabs entity: tab `index` of `tabs` was dragged out of its bar onto no
 /// other bar (nor a DockSpace's stack; the requests of a dock space's stacks arrive at it). `screenPosition`: where it was released, in screen coordinates (see
 /// detachTab()). Like TabCloseRequested, requests of torn-off tabs arrive at the Tabs they

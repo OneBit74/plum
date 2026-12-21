@@ -42,6 +42,11 @@ flecs::entity resizeTarget(flecs::entity handle, const ResizeHandle& resize) {
   return detail::alive(resize.target) ? resize.target : handle.parent();
 }
 
+// The tabs' keys (Tabs::keys, else the labels): what saved tabs are matched by.
+std::vector<std::string> keysOf(const Tabs& tabs) {
+  return tabs.keys.size() == tabs.labels.size() ? tabs.keys : tabs.labels;
+}
+
 // The saved order applied to `labels`: saved labels first (in their order, each matched
 // once), then the rest in their current order. order[i] = current index of new tab i.
 std::vector<int> savedOrder(const std::vector<std::string>& labels, const std::vector<std::string>& saved) {
@@ -104,7 +109,7 @@ void restoreDetached(flecs::entity origin, const Persist& persist, const Setting
     flecs::entity window;
     flecs::entity tabs;  // the Tabs in that window
     for (const std::string& label : *labels) {
-      const std::vector<std::string>& left = origin.get<Tabs>().labels;
+      const std::vector<std::string> left = keysOf(origin.get<Tabs>());
       const auto found = std::ranges::find(left, label);
       if (found == left.end() || left.size() < 2) {
         continue;  // gone, or the last tab (a bar is never emptied into windows)
@@ -136,7 +141,7 @@ void restoreDetached(flecs::entity origin, const Persist& persist, const Setting
     }
     window.modified<NativeWindow>();
     if (const auto selected = store.value(detachedKey(persist, i, "selected")); selected && tabs.is_valid()) {
-      const std::vector<std::string>& shown = tabs.get<Tabs>().labels;
+      const std::vector<std::string> shown = keysOf(tabs.get<Tabs>());
       if (const auto at = std::ranges::find(shown, *selected); at != shown.end()) {
         tabs.ensure<Tabs>().selected = static_cast<int>(at - shown.begin());
         tabs.modified<Tabs>();
@@ -167,9 +172,10 @@ void saveDetached(flecs::entity origin, const Persist& persist, SettingsStore& s
       windows.push_back({.window = window, .labels = {}, .selected = {}});
       it = windows.end() - 1;
     }
-    it->labels.insert(it->labels.end(), t.labels.begin(), t.labels.end());
+    const std::vector<std::string> keys = keysOf(t);
+    it->labels.insert(it->labels.end(), keys.begin(), keys.end());
     if (it->selected.empty() && t.selected >= 0 && t.selected < static_cast<int>(t.labels.size())) {
-      it->selected = t.labels[static_cast<std::size_t>(t.selected)];
+      it->selected = tabKey(t, static_cast<std::size_t>(t.selected));
     }
   });
   SettingsValues wanted;  // nothing when nothing is torn off
@@ -206,7 +212,7 @@ void takeBackMovedTabs(flecs::entity entity, const std::vector<std::string>& sav
   }
   const std::string group = own.group;
   for (const std::string& label : saved) {
-    if (std::ranges::contains(entity.get<Tabs>().labels, label)) {
+    if (std::ranges::contains(keysOf(entity.get<Tabs>()), label)) {
       continue;
     }
     flecs::entity from;
@@ -215,8 +221,9 @@ void takeBackMovedTabs(flecs::entity entity, const std::vector<std::string>& sav
       if (from.is_valid() || other == entity || !tabs.detachable || tabs.group != group || other.has<TabsOrigin>()) {
         return;
       }
-      const auto found = std::ranges::find(tabs.labels, label);
-      if (found == tabs.labels.end() || tabs.labels.size() < 2) {
+      const std::vector<std::string> keys = keysOf(tabs);
+      const auto found = std::ranges::find(keys, label);
+      if (found == keys.end() || keys.size() < 2) {
         return;  // not there, or its last tab
       }
       if (const Persist* persist = other.try_get<Persist>(); persist != nullptr) {
@@ -226,7 +233,7 @@ void takeBackMovedTabs(flecs::entity entity, const std::vector<std::string>& sav
         }
       }
       from = other;
-      index = static_cast<int>(found - tabs.labels.begin());
+      index = static_cast<int>(found - keys.begin());
     });
     if (from.is_valid()) {
       moveTab(from, index, entity, static_cast<int>(entity.get<Tabs>().labels.size()));
@@ -239,7 +246,7 @@ void restoreTabs(flecs::entity entity, const Persist& persist, const SettingsSto
   if (tabs.reorderable || tabs.detachable) {
     if (const auto saved = store.get<std::vector<std::string>>(keyOf(persist, "order"))) {
       takeBackMovedTabs(entity, *saved, store);
-      const std::vector<int> order = savedOrder(entity.get<Tabs>().labels, *saved);
+      const std::vector<int> order = savedOrder(keysOf(entity.get<Tabs>()), *saved);
       if (!std::ranges::is_sorted(order)) {
         detail::reorderTabs(entity, order);
       }
@@ -249,10 +256,10 @@ void restoreTabs(flecs::entity entity, const Persist& persist, const SettingsSto
     restoreDetached(entity, persist, store);
   }
   if (const auto selected = store.value(keyOf(persist, "selected"))) {
-    const std::vector<std::string>& labels = entity.get<Tabs>().labels;
-    const auto found = std::ranges::find(labels, *selected);
-    if (found != labels.end()) {
-      entity.ensure<Tabs>().selected = static_cast<int>(found - labels.begin());
+    const std::vector<std::string> keys = keysOf(entity.get<Tabs>());
+    const auto found = std::ranges::find(keys, *selected);
+    if (found != keys.end()) {
+      entity.ensure<Tabs>().selected = static_cast<int>(found - keys.begin());
       entity.modified<Tabs>();
     }
   }
@@ -301,6 +308,11 @@ void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::enti
       f.editor.setText(std::move(*text));
       f.revealCaret = true;
       entity.modified<TextField>();
+    }
+  }
+  if (entity.has<DockSpace>()) {
+    if (const auto saved = store.get<std::vector<std::string>>(keyOf(persist, "layout")); saved && !saved->empty()) {
+      detail::restoreDockLayout(entity, *saved);
     }
   }
   if (entity.has<SplitPane>()) {
@@ -354,10 +366,10 @@ void saveEntity(flecs::entity entity, const Persist& persist, SettingsStore& sto
   }
   if (const Tabs* tabs = entity.try_get<Tabs>(); tabs != nullptr) {
     if (tabs->reorderable || tabs->detachable) {
-      store.set(keyOf(persist, "order"), tabs->labels);
+      store.set(keyOf(persist, "order"), keysOf(*tabs));
     }
     if (tabs->selected >= 0 && tabs->selected < static_cast<int>(tabs->labels.size())) {
-      store.setValue(keyOf(persist, "selected"), tabs->labels[static_cast<std::size_t>(tabs->selected)]);
+      store.setValue(keyOf(persist, "selected"), tabKey(*tabs, static_cast<std::size_t>(tabs->selected)));
     }
     if (tabs->detachable) {
       saveDetached(entity, persist, store);
@@ -365,6 +377,11 @@ void saveEntity(flecs::entity entity, const Persist& persist, SettingsStore& sto
   }
   if (const TextField* field = entity.try_get<TextField>(); field != nullptr && !field->password) {
     store.setValue(keyOf(persist, "text"), field->text());  // never a password
+  }
+  if (entity.has<DockSpace>()) {
+    if (const std::vector<std::string> layout = detail::saveDockLayout(entity); !layout.empty()) {
+      store.set(keyOf(persist, "layout"), layout);
+    }
   }
   if (const SplitPane* split = entity.try_get<SplitPane>(); split != nullptr && !split->ratios.empty()) {
     std::vector<std::string> ratios;

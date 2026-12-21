@@ -24,9 +24,9 @@ namespace plum {
 ///   large enough to scroll that far (a list filled later), in the frame that lays it out;
 ///   after kScrollWaitSeconds without that, as far as the content allows then. Given up
 ///   when the user or code scrolls first.
-/// - Tabs: `key/selected` (the selected tab's label) and, when reorderable or detachable,
-///   `key/order` (the labels in order). Matched by label: tabs not saved keep their order
-///   after the others, saved labels that are gone are ignored. Detachable tabs also keep
+/// - Tabs: `key/selected` (the selected tab's key: Tabs::keys, else its label) and, when
+///   reorderable or detachable, `key/order` (the keys in order). Matched by key: tabs not
+///   saved keep their order after the others, saved keys that are gone are ignored. Detachable tabs also keep
 ///   the windows their tabs were torn off into (`key/detached/...`: labels, selection,
 ///   place, size) and tear them off again when restored; tabs saved in this bar's order
 ///   that the code built into another detachable bar of the same group are moved here.
@@ -35,6 +35,10 @@ namespace plum {
 /// - ResizeHandle: `key/size`, the size its target was dragged to (a fixed LayoutItem size
 ///   along the handle's axes).
 /// - SplitPane: `key/ratios`, the panes' shares (once a divider was moved or they were set).
+/// - DockSpace: `key/layout`, its tree (splits with their shares, stacks with their tabs'
+///   keys and selection). Restored around the tabs the application built, matched by key
+///   (Tabs::keys, else labels): tabs not saved join the stack of a tab they were built beside (else the first stack), saved ones that are
+///   gone are skipped. Windows torn off its stacks are not kept.
 ///
 /// An entity is restored in the first update after it gets Persist (before anything is
 /// laid out or drawn) and saved at the end of every update after that. A key belongs to

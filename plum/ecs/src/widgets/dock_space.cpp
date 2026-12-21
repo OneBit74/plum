@@ -4,6 +4,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <vector>
 
 #include "plum/ecs/after_events.hpp"
@@ -267,6 +270,258 @@ void updateDockSpace(flecs::entity dock) {
     }
   });
   placePreview(dock, zoneStack, zoneSide);
+}
+
+}  // namespace detail
+
+namespace {
+
+void saveNode(flecs::entity node, std::vector<std::string>& out) {
+  if (const Tabs* tabs = node.try_get<Tabs>(); tabs != nullptr) {
+    out.emplace_back("stack");
+    const bool chosen = tabs->selected >= 0 && tabs->selected < static_cast<int>(tabs->labels.size());
+    out.push_back(chosen ? tabKey(*tabs, static_cast<std::size_t>(tabs->selected)) : std::string{});
+    out.push_back(std::to_string(tabs->labels.size()));
+    for (std::size_t i = 0; i < tabs->labels.size(); ++i) {
+      out.push_back(tabKey(*tabs, i));
+    }
+    return;
+  }
+  const std::vector<flecs::entity> panes = splitPanes(node);
+  const std::vector<float> ratios = fullRatios(node);
+  out.emplace_back("split");
+  out.emplace_back(node.get<SplitPane>().vertical ? "column" : "row");
+  out.push_back(std::to_string(panes.size()));
+  for (std::size_t i = 0; i < panes.size(); ++i) {
+    char share[32];
+    std::snprintf(share, sizeof share, "%.6g", static_cast<double>(ratios[i]));
+    out.emplace_back(share);
+    saveNode(panes[i], out);
+  }
+}
+
+// A parsed tree node: a stack (keys, selected key) or a split (vertical, shares, children).
+struct SavedNode {
+  bool split{false};
+  bool vertical{false};
+  std::vector<float> shares;
+  std::vector<SavedNode> children;
+  std::vector<std::string> keys;
+  std::string selected;
+};
+
+bool parseCount(const std::vector<std::string>& tokens, std::size_t& at, std::size_t& count) {
+  if (at >= tokens.size()) {
+    return false;
+  }
+  char* end = nullptr;
+  const long value = std::strtol(tokens[at].c_str(), &end, 10);
+  if (end == tokens[at].c_str() || *end != '\0' || value < 0 || value > 1000) {
+    return false;
+  }
+  count = static_cast<std::size_t>(value);
+  ++at;
+  return true;
+}
+
+bool parseNode(const std::vector<std::string>& tokens, std::size_t& at, SavedNode& node, int depth) {
+  if (at >= tokens.size() || depth > 32) {
+    return false;
+  }
+  const std::string kind = tokens[at++];
+  std::size_t count = 0;
+  if (kind == "stack") {
+    if (at >= tokens.size()) {
+      return false;
+    }
+    node.selected = tokens[at++];
+    if (!parseCount(tokens, at, count) || at + count > tokens.size()) {
+      return false;
+    }
+    node.keys.assign(tokens.begin() + static_cast<std::ptrdiff_t>(at), tokens.begin() + static_cast<std::ptrdiff_t>(at + count));
+    at += count;
+    return true;
+  }
+  if (kind != "split" || at >= tokens.size()) {
+    return false;
+  }
+  node.split = true;
+  node.vertical = tokens[at++] == "column";
+  if (!parseCount(tokens, at, count)) {
+    return false;
+  }
+  for (std::size_t i = 0; i < count; ++i) {
+    if (at >= tokens.size()) {
+      return false;
+    }
+    const float share = std::strtof(tokens[at++].c_str(), nullptr);
+    node.shares.push_back(std::isfinite(share) && share > 0.0F ? share : 1.0F);
+    node.children.emplace_back();
+    if (!parseNode(tokens, at, node.children.back(), depth + 1)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+// Where a tab of the application's tree is now.
+struct BuiltTab {
+  flecs::entity page;
+  std::string label;
+  std::string key;
+  flecs::entity stack;  // the stack it was built into (its options are copied)
+  bool placed{false};
+  flecs::entity placedIn;  // the restored stack it went to
+};
+
+flecs::entity freshStack(flecs::world& world, const Tabs& options) {
+  return world.entity().set<Tabs>({.size = options.size,
+                                   .vertical = options.vertical,
+                                   .closable = options.closable,
+                                   .reorderable = options.reorderable,
+                                   .detachable = true,
+                                   .group = options.group});
+}
+
+void addTab(flecs::entity stack, BuiltTab& tab) {
+  tab.page.child_of(stack);
+  setShown(tab.page, true);
+  Tabs& t = stack.ensure<Tabs>();
+  t.labels.push_back(tab.label);
+  t.keys.push_back(tab.key);
+  tab.placed = true;
+  tab.placedIn = stack;
+}
+
+// Builds `node` from the tabs in `built` (marking them placed); invalid when it holds none.
+// `share`: the node's share in its parent, set on the split around it by the caller.
+flecs::entity buildNode(flecs::world& world, const SavedNode& node, std::vector<BuiltTab>& built) {
+  if (!node.split) {
+    flecs::entity stack;
+    for (const std::string& key : node.keys) {
+      const auto found = std::ranges::find_if(built, [&key](const BuiltTab& t) { return !t.placed && t.key == key; });
+      if (found == built.end()) {
+        continue;  // gone from the application
+      }
+      if (!stack.is_valid()) {
+        stack = freshStack(world, found->stack.get<Tabs>());
+      }
+      addTab(stack, *found);
+    }
+    if (stack.is_valid()) {
+      Tabs& t = stack.ensure<Tabs>();
+      const auto chosen = std::ranges::find(t.keys, node.selected);
+      t.selected = chosen == t.keys.end() ? 0 : static_cast<int>(chosen - t.keys.begin());
+      stack.modified<Tabs>();
+      resetItem(stack);
+    }
+    return stack;
+  }
+  std::vector<flecs::entity> children;
+  std::vector<float> shares;
+  for (std::size_t i = 0; i < node.children.size(); ++i) {
+    const flecs::entity child = buildNode(world, node.children[i], built);
+    if (child.is_valid()) {
+      children.push_back(child);
+      shares.push_back(node.shares[i]);
+    }
+  }
+  if (children.size() == 1) {
+    return children.front();  // a split of one: the pane itself
+  }
+  if (children.empty()) {
+    return {};
+  }
+  const flecs::entity split = world.entity().set<SplitPane>({.vertical = node.vertical, .ratios = shares});
+  resetItem(split);
+  for (const flecs::entity child : children) {
+    child.child_of(split);
+  }
+  return split;
+}
+
+bool anyKey(const SavedNode& node, const std::vector<BuiltTab>& built) {
+  for (const std::string& key : node.keys) {
+    if (std::ranges::any_of(built, [&key](const BuiltTab& t) { return t.key == key; })) {
+      return true;
+    }
+  }
+  return std::ranges::any_of(node.children, [&built](const SavedNode& child) { return anyKey(child, built); });
+}
+
+}  // namespace
+
+namespace detail {
+
+std::vector<std::string> saveDockLayout(flecs::entity dock) {
+  std::vector<std::string> tokens;
+  dock.children([&tokens](flecs::entity child) {
+    if (tokens.empty() && (child.has<Tabs>() || child.has<SplitPane>()) && !child.has<Floating>()) {
+      saveNode(child, tokens);
+    }
+  });
+  return tokens;
+}
+
+void restoreDockLayout(flecs::entity dock, const std::vector<std::string>& tokens) {
+  SavedNode saved;
+  std::size_t at = 0;
+  if (!parseNode(tokens, at, saved, 0) || at != tokens.size()) {
+    return;
+  }
+  // The tabs as the application built them, and its tree's root.
+  std::vector<BuiltTab> built;
+  std::vector<flecs::entity> roots;
+  dock.children([&roots](flecs::entity child) {
+    if ((child.has<Tabs>() || child.has<SplitPane>()) && !child.has<Floating>()) {
+      roots.push_back(child);
+    }
+  });
+  for (const flecs::entity stack : stacksOf(dock)) {
+    const Tabs& tabs = stack.get<Tabs>();
+    const std::vector<flecs::entity> pages = tabPages(stack);
+    for (std::size_t i = 0; i < tabs.labels.size() && i < pages.size(); ++i) {
+      built.push_back({.page = pages[i], .label = tabs.labels[i], .key = tabKey(tabs, i), .stack = stack, .placedIn = {}});
+    }
+  }
+  if (built.empty() || !anyKey(saved, built)) {
+    return;
+  }
+  flecs::world world = dock.world().get_world();
+  const flecs::entity root = buildNode(world, saved, built);
+  if (!root.is_valid()) {
+    return;
+  }
+  // Tabs the saved layout does not know (new in this version) join the stack of the
+  // nearest tab they were built with (the one before them, else after them), else the
+  // first stack.
+  std::vector<flecs::entity> fresh;
+  collectStacks(root, fresh);
+  if (root.has<Tabs>()) {
+    fresh.insert(fresh.begin(), root);
+  }
+  for (std::size_t i = 0; i < built.size(); ++i) {
+    if (built[i].placed || fresh.empty()) {
+      continue;
+    }
+    flecs::entity near;
+    for (std::size_t j = i; j-- > 0 && !near.is_valid();) {
+      if (built[j].stack == built[i].stack && built[j].placed) {
+        near = built[j].placedIn;
+      }
+    }
+    for (std::size_t j = i + 1; j < built.size() && !near.is_valid(); ++j) {
+      if (built[j].stack == built[i].stack && built[j].placed) {
+        near = built[j].placedIn;
+      }
+    }
+    addTab(near.is_valid() ? near : fresh.front(), built[i]);
+  }
+  for (const flecs::entity old : roots) {
+    old.destruct();  // emptied: every page moved into the new tree
+  }
+  root.child_of(dock);
+  markLayoutDirty(dock);
 }
 
 }  // namespace detail

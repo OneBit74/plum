@@ -195,6 +195,15 @@ struct DockZone {
 DockZone dockZoneAt(flecs::entity from, glm::vec2 screen);
 // The DockSpace a stack belongs to (up through SplitPanes only; invalid: none).
 flecs::entity dockSpaceOf(flecs::entity stack);
+// The dock's tree as tokens, in prefix order: "split", "row" or "column", the pane count,
+// then per pane its share and its tokens; "stack", the selected tab's key, the tab count,
+// then the tabs' keys (Tabs::keys, else labels).
+std::vector<std::string> saveDockLayout(flecs::entity dock);
+// Rebuilds the dock's tree as `tokens` describe, around the tabs the application built,
+// matched by key; tabs not in the tokens join the stack of a tab they were built with
+// (else the first stack); keys that are gone are
+// skipped. Nothing changes when the tokens are malformed or match no tab.
+void restoreDockLayout(flecs::entity dock, const std::vector<std::string>& tokens);
 void setUpDockSpace(flecs::entity dock);
 void updateDockSpace(flecs::entity dock);
 // tabs.cpp: a Tabs' pages (its children other than the bar, not Floating), in tab order.

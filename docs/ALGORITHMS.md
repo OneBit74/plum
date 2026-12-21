@@ -532,7 +532,11 @@ in the same commit (see `CLAUDE.md`).
   index, so P's ratios hold) and holds S and N. Pruning (each widget update): an empty
   stack in a split leaves (its ratio erased); a split left with one pane is replaced by it
   (placed at the split's index, LayoutItem reset). Requests resolve TabsOrigin links, then
-  the stack's DockSpace (up through SplitPanes only).
+  the stack's DockSpace (up through SplitPanes only). Saved layout: prefix tokens, "split"
+  dir n (share node)^n or "stack" selected n key^n; restore parses them (depth and counts
+  bounded), builds fresh nodes bottom-up taking unplaced tabs by key (a split left with one
+  built child is that child; empty ones vanish), places unsaved tabs beside the nearest
+  placed tab of the stack they were built in, then deletes the built tree.
 - **Tree view rows** (`widgets/tree_view.cpp`). The tree is a flat depth-first item list
   (`depth` per item; an item's subtree is the run of deeper items after it). Visible items:
   one pass with a hash set of expanded keys and a "hide below depth d" marker set at a

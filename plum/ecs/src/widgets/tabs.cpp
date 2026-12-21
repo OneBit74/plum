@@ -167,6 +167,9 @@ void removeEntry(flecs::entity tabs, int index, bool destroyPage) {
   if (destroyPage && index < static_cast<int>(pages.size())) {
     pages[static_cast<std::size_t>(index)].destruct();
   }
+  if (t.keys.size() == t.labels.size()) {
+    t.keys.erase(t.keys.begin() + index);
+  }
   t.labels.erase(t.labels.begin() + index);
   if (index < t.selected || (index == t.selected && t.selected == count - 1)) {
     t.selected = std::max(t.selected - 1, 0);
@@ -218,10 +221,15 @@ void applyTabOrder(flecs::entity tabs, flecs::entity bar, flecs::entity moved) {
   }
   const std::vector<flecs::entity> pages = pagesOf(tabs);
   std::vector<std::string> labels;
+  std::vector<std::string> keys;
+  const bool keyed = t.keys.size() == t.labels.size();
   int selected = t.selected;
   for (std::size_t to = 0; to < order.size(); ++to) {
     const auto from = static_cast<std::size_t>(order[to]);
     labels.push_back(t.labels[from]);
+    if (keyed) {
+      keys.push_back(t.keys[from]);
+    }
     if (order[to] == t.selected) {
       selected = static_cast<int>(to);
     }
@@ -244,6 +252,9 @@ void applyTabOrder(flecs::entity tabs, flecs::entity bar, flecs::entity moved) {
     tab.ensure<Tab>().index = position++;
   }
   t.labels = std::move(labels);
+  if (keyed) {
+    t.keys = std::move(keys);
+  }
   t.selected = selected;
   tabs.modified<Tabs>();
   if (movedTo != movedFrom) {
@@ -497,9 +508,14 @@ void reorderTabs(flecs::entity tabs, std::span<const int> order) {
     seen[static_cast<std::size_t>(from)] = true;
   }
   std::vector<std::string> labels;
+  std::vector<std::string> keys;
+  const bool keyed = t.keys.size() == count;
   int selected = t.selected;
   for (std::size_t to = 0; to < count; ++to) {
     labels.push_back(t.labels[static_cast<std::size_t>(order[to])]);
+    if (keyed) {
+      keys.push_back(t.keys[static_cast<std::size_t>(order[to])]);
+    }
     if (order[to] == t.selected) {
       selected = static_cast<int>(to);
     }
@@ -518,12 +534,19 @@ void reorderTabs(flecs::entity tabs, std::span<const int> order) {
     }
   }
   t.labels = std::move(labels);
+  if (keyed) {
+    t.keys = std::move(keys);
+  }
   t.selected = selected;
   tabs.modified<Tabs>();
   showSelected(tabs);
 }
 
 }  // namespace detail
+
+const std::string& tabKey(const Tabs& tabs, std::size_t index) {
+  return tabs.keys.size() == tabs.labels.size() ? tabs.keys[index] : tabs.labels[index];
+}
 
 void closeTab(flecs::entity tabs, int index) {
   const int count = static_cast<int>(tabs.get<Tabs>().labels.size());
@@ -544,6 +567,7 @@ bool moveTab(flecs::entity from, int index, flecs::entity to, int at) {
   }
   const flecs::entity page = pages[static_cast<std::size_t>(index)];
   const std::string label = from.get<Tabs>().labels[static_cast<std::size_t>(index)];
+  const std::string key = tabKey(from.get<Tabs>(), static_cast<std::size_t>(index));
   removeEntry(from, index, false);
   // Into `to`: the page among its pages at `at`, the label at the same place, selected.
   const std::vector<flecs::entity> targetPages = pagesOf(to);
@@ -569,6 +593,12 @@ bool moveTab(flecs::entity from, int index, flecs::entity to, int at) {
     afterEvents(to.world(), place);
   } else {
     place();
+  }
+  if (t.keys.size() != t.labels.size() && key != label) {
+    t.keys = t.labels;  // keyed from now on: the labels were its keys so far
+  }
+  if (t.keys.size() == t.labels.size()) {
+    t.keys.insert(t.keys.begin() + at, key);
   }
   t.labels.insert(t.labels.begin() + at, label);
   t.selected = at;
@@ -624,7 +654,7 @@ flecs::entity detachTab(flecs::entity tabs, int index, glm::vec2 screenPosition)
   const flecs::entity copy = tabs.world().entity().child_of(window).set<Tabs>(
       {.labels = {source.labels[static_cast<std::size_t>(index)]}, .selected = 0, .size = source.size,
        .vertical = source.vertical, .closable = source.closable, .reorderable = true, .detachable = true,
-       .group = source.group});
+       .group = source.group, .keys = {tabKey(source, static_cast<std::size_t>(index))}});
   copy.set<LayoutItem>({SizeRule::grow(), SizeRule::grow()});
   // Its requests go where this one's go: to a dock space for one of its stacks (the stack
   // itself may be gone by then), else to these tabs.

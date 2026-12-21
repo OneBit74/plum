@@ -7,6 +7,8 @@
 
 #include <gtest/gtest.h>
 
+#include <map>
+
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/layout.hpp"
@@ -320,6 +322,94 @@ TEST_F(PersistenceTest, AResizeGripRestoresTheSizeItsTargetWasDraggedTo) {
   frame(0.1F);
   EXPECT_EQ(store.get<glm::vec2>("panel/grip/size"), (glm::vec2{320, 0}));
   (void)grip;
+}
+
+TEST_F(PersistenceTest, KeyedTabsAreMatchedByKeyNotByLabel) {
+  SettingsStore store;
+  store.set("docs/order", std::vector<std::string>{"notes", "second", "first"});
+  store.setValue("docs/selected", "second");
+  ui.setSettings(&store);
+  // Two tabs with the same label: only their keys tell them apart.
+  const flecs::entity tabs = world.entity().child_of(makeWindow(root, {}))
+                                 .set<Tabs>({.labels = {"Doc", "Doc", "Notes"}, .reorderable = true,
+                                             .keys = {"first", "second", "notes"}})
+                                 .set<Persist>({"docs"});
+  const flecs::entity first = makeLabel(tabs, "1");
+  const flecs::entity second = makeLabel(tabs, "2");
+  makeLabel(tabs, "3");
+  frame(0.0F);
+  EXPECT_EQ(tabs.get<Tabs>().keys, (std::vector<std::string>{"notes", "second", "first"}));
+  EXPECT_EQ(tabs.get<Tabs>().selected, 1);
+  // The pages went with their keys.
+  std::vector<flecs::entity> pages;
+  tabs.children([&pages](flecs::entity c) {
+    if (c.has<TextVisual>()) {
+      pages.push_back(c);
+    }
+  });
+  ASSERT_EQ(pages.size(), 3U);
+  EXPECT_EQ(pages[1], second);
+  EXPECT_EQ(pages[2], first);
+  // A moved tab takes its key along; a bar without keys gets them (its labels so far).
+  const flecs::entity other = world.entity().child_of(makeWindow(root, {})).set<Tabs>({.labels = {"Other"}});
+  makeLabel(other, "o");
+  frame(0.1F);
+  ASSERT_TRUE(moveTab(tabs, 2, other, 1));
+  EXPECT_EQ(other.get<Tabs>().keys, (std::vector<std::string>{"Other", "first"}));
+  EXPECT_EQ(tabs.get<Tabs>().keys, (std::vector<std::string>{"notes", "second"}));
+  frame(0.2F);
+  EXPECT_EQ(store.get<std::vector<std::string>>("docs/order"), (std::vector<std::string>{"notes", "second"}));
+  EXPECT_EQ(store.value("docs/selected"), "second");
+}
+
+TEST_F(PersistenceTest, ADockSpaceKeepsItsLayoutAroundTheTabsTheAppBuilds) {
+  // Saved: a column of (a2, then a split row of b1 | a1 and c-gone), b1 selected.
+  SettingsStore store;
+  store.set("dock/layout", std::vector<std::string>{"split", "column", "2", "1", "stack", "", "1", "a2",
+                                                    "3", "split", "row", "2", "1", "stack", "b1", "2", "b1",
+                                                    "gone", "2", "stack", "", "1", "a1"});
+  ui.setSettings(&store);
+  // As the application builds it: A (a1, a2) beside B (b1), and a new tab n1.
+  const flecs::entity dock = world.entity().child_of(root).set<DockSpace>({.group = "d"})
+                                 .set<LayoutItem>({SizeRule::fixed(600), SizeRule::fixed(400)})
+                                 .set<Persist>({"dock"});
+  const flecs::entity split = world.entity().child_of(dock).set<SplitPane>({});
+  std::map<std::string, flecs::entity> pages;
+  const auto stack = [&](std::vector<std::string> labels) {
+    const flecs::entity s = world.entity().child_of(split).set<Tabs>({.labels = labels, .detachable = true, .group = "d"});
+    for (const std::string& label : labels) {
+      pages[label] = makeLabel(s, label);
+    }
+    return s;
+  };
+  stack({"a1", "a2"});
+  stack({"b1", "n1"});
+  frame(0.0F);
+  frame(0.1F);
+  // The saved tree: a column whose top is a2, whose bottom is a row of (b1, n1) | a1.
+  flecs::entity top;
+  dock.children([&top](flecs::entity c) {
+    if (c.has<SplitPane>() || c.has<Tabs>()) {
+      top = c;
+    }
+  });
+  ASSERT_TRUE(top.has<SplitPane>());
+  EXPECT_TRUE(top.get<SplitPane>().vertical);
+  EXPECT_EQ(top.get<SplitPane>().ratios, (std::vector<float>{1, 3}));
+  EXPECT_FALSE(split.is_alive());  // the application's tree went
+  const flecs::entity upper = pages["a2"].parent();
+  EXPECT_EQ(upper.parent(), top);
+  EXPECT_EQ(upper.get<Tabs>().labels, (std::vector<std::string>{"a2"}));
+  const flecs::entity b = pages["b1"].parent();
+  EXPECT_EQ(b.get<Tabs>().keys, (std::vector<std::string>{"b1", "n1"}));  // not saved: beside b1, as built
+  EXPECT_EQ(b.get<Tabs>().selected, 0);
+  EXPECT_FALSE(b.parent().get<SplitPane>().vertical);
+  EXPECT_EQ(pages["a1"].parent().parent(), b.parent());
+  // Saved back as it is (n1 now in it).
+  frame(0.2F);
+  EXPECT_EQ(store.get<std::vector<std::string>>("dock/layout"),
+            (std::vector<std::string>{"split", "column", "2", "1", "stack", "a2", "1", "a2", "3", "split", "row", "2",
+                                      "1", "stack", "b1", "2", "b1", "n1", "2", "stack", "a1", "1", "a1"}));
 }
 
 TEST_F(PersistenceTest, ASplitPaneKeepsItsPanesShares) {
