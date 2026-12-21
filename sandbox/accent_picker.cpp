@@ -21,7 +21,7 @@ namespace sandbox {
 // buttons, highlights, the slider knob and the card header follow while you drag. The
 // color is a persistent State: the next start shows it again.
 flecs::entity buildAccentPicker(flecs::entity root, SettingsStore& store) {
-  const flecs::entity window = makeWindow(root, {.position = {510.0F, 355.0F}, .align = LayoutAlign::Start, .layer = 3,
+  const flecs::entity window = makeWindow(root, {.position = {562.0F, 420.0F}, .align = LayoutAlign::Start, .layer = 3,
                                                  .title = "Accent color", .border = true});
   const State<glm::vec4> accent = persistent(store, "theme/accent", themeOf(window.world())[ThemeColor::Accent]);
   const flecs::entity picker = spawn(window,

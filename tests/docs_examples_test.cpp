@@ -418,6 +418,40 @@ TEST_F(RecipeTest, SettingsKeptInStatesFollowCodeAndTheUser) {
   EXPECT_EQ(text(status), "Volume 60 %");
 }
 
+TEST_F(RecipeTest, TheTreeViewShowsTheSelectionAndLoadsAFolderWhenOpened) {
+  build("tree-view");
+  const flecs::entity tree = first([](flecs::entity e) { return e.has<plum::TreeView>(); });
+  ASSERT_TRUE(tree.is_valid());
+  const flecs::entity status = first([](flecs::entity e) {
+    return e.has<plum::TextVisual>() && !e.parent().has<plum::TreeRow>() && text(e) == "button.cpp";
+  });
+  ASSERT_TRUE(status.is_valid());
+  const auto labelOf = [](flecs::entity row) {
+    flecs::entity label;
+    row.children([&](flecs::entity c) {
+      if (c.has<plum::TextVisual>() && !c.has<plum::TreeArrow>()) {
+        label = c;
+      }
+    });
+    return label;
+  };
+  // A click selects; the label follows.
+  click(center(labelOf(plum::treeRow(tree, 2))));
+  EXPECT_EQ(tree.get<plum::TreeView>().selected, 2U);
+  EXPECT_EQ(text(status), "main.cpp");
+  // "assets" has an arrow but no items yet: Right opens it and the handler adds them.
+  step({press(plum::Key::Down), press(plum::Key::Down), press(plum::Key::Down), press(plum::Key::Down)});
+  EXPECT_EQ(tree.get<plum::TreeView>().selected, 6U);
+  step({press(plum::Key::Right)});
+  step({press(plum::Key::Right)});
+  EXPECT_EQ(tree.get<plum::TreeView>().selected, 8U);
+  EXPECT_EQ(text(status), "icon.png");
+  // Closed and opened again: loaded once.
+  step({press(plum::Key::Left), press(plum::Key::Left)});
+  step({press(plum::Key::Right)});
+  EXPECT_EQ(tree.get<plum::TreeView>().items.size(), 9U);
+}
+
 TEST_F(RecipeTest, AListKeptInAStateAddsChecksOffAndRemovesRowsByKey) {
   build("recipe-list");
   const auto checks = [&] { return all(root, [](flecs::entity e) { return e.has<plum::Checkbox>(); }); };

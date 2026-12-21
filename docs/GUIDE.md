@@ -2010,7 +2010,8 @@ group with a radio button per option, `Slider` and `NumberField` a slider and a 
 with value, range and step, `ProgressBar` a progress indicator, `Dropdown` a combo box with
 its shown choice and whether it is open, its open list a list box of options under it,
 `ContextMenu` popups menus under their owner with (checked) menu items, `Tabs` a tab list of
-tabs and a tab panel per page, `TextField` a text, multi-line or password input with its text
+tabs and a tab panel per page, `TreeView` a tree of tree items with their level, whether
+they are selected and (items with children) expanded, `TextField` a text, multi-line or password input with its text
 (not for passwords) and placeholder, `ColorPicker` a color well with its hex value), a
 `makeButton` button by its label, a `Modal` a modal dialog, a `makeWindow` window (a
 `StackingContext`) a group named by its title, a scroll container a scroll view, plain text a
@@ -2511,6 +2512,89 @@ plum::spawn(image, plum::ProgressBar{.value = 0.4F});
 <img src="images/tabs-number-progress.png" width="364" alt="Tabs, a number field and a progress bar">
 <!-- /guide-example -->
 
+#### `TreeView`
+
+**data** · `ecs/widgets.hpp`
+
+A tree of items: one row per visible item (a top-level item, or one whose ancestors are all
+expanded), indented by `indent` per depth, with an arrow before items that have children
+(› collapsed, ⌄ expanded). The entity becomes a column (unless it has a `LayoutContainer`)
+with a `Surface` box behind the rows (unless it has a `BoxVisual`); put it into a
+`ScrollContainer` for long trees, the focused row scrolls into view. Rows are
+`TreeRow{key, index}` entities with the menu-row look (`Surface`, the selected one `Accent`).
+
+`items` lists the tree depth first: an item's children follow it with `depth + 1`. An item
+with `hasChildren` shows its arrow although nothing follows it yet: add its children when
+`TreeExpanded` asks for them (lazy loading, e.g. a folder read on demand). Each item's `key`
+identifies it: rows, expansion and selection follow the key, not the position, so when
+`items` change, rows of items still shown stay the same entities (focus, hover) and only
+changed rows are touched. Keys are unique within a tree.
+
+- **Pointer:** a click on a row selects it (and focuses it), a click on its arrow expands
+  or collapses it (the press keeps focus in the tree), a double click expands or collapses
+  it and emits `TreeActivated`.
+- **Keyboard:** the tree is one Tab stop (the selected row, else the first). Up/Down select
+  the previous/next row, Home/End the first/last; Right expands a collapsed item or moves
+  to its first child; Left collapses an expanded item or moves to its parent; Enter emits
+  `TreeActivated`; typing jumps to the next row whose label starts with the typed letters
+  (letters within a second of each other form a prefix). Selection follows focus; several
+  keys in one frame each move one row.
+- Collapsing the item around the selected one (by the user) selects the collapsed item.
+- Changes from code (`items`, `expanded`, `selected`, `setTreeExpanded()`) emit nothing;
+  the user's emit `TreeSelectionChanged{key}` and `TreeExpanded{key, expanded}`.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `items` | `std::vector<TreeItem>` | empty | Depth first. `TreeItem{key, label, depth, hasChildren}`. |
+| `expanded` | `std::vector<std::uint64_t>` | empty | Keys of the expanded items. |
+| `selected` | `std::optional<std::uint64_t>` | none | The selected item's key. |
+| `size` | `float` | `0` | Text size, pixels per em. 0: the theme's `textSize`. |
+| `indent` | `float` | `16` | Pixels per depth level. |
+
+Functions: `treeExpanded(view, key)`; `setTreeExpanded(tree, key, expanded)` (expanding also
+expands the item's ancestors, so it is shown); `treeRow(tree, key)` (the row entity, invalid
+while the item is not shown; rows follow `items` at the next `updateWidgets`).
+
+<!-- guide-example: tree-view -->
+```cpp
+const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(240), .title = "Project"});
+const flecs::entity scroll = plum::spawn(
+    window,
+    plum::ScrollContainer{},
+    plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .align = plum::LayoutAlign::Stretch},
+    plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fixed(150)});
+// Items depth first; each one's key identifies it (a database id, an entity id...).
+const flecs::entity tree = plum::spawn(scroll,
+                                       plum::TreeView{.items = {{.key = 1, .label = "src"},
+                                                                {.key = 2, .label = "main.cpp", .depth = 1},
+                                                                {.key = 3, .label = "ui", .depth = 1},
+                                                                {.key = 4, .label = "button.cpp", .depth = 2},
+                                                                {.key = 5, .label = "tree.cpp", .depth = 2},
+                                                                {.key = 6, .label = "assets", .hasChildren = true},
+                                                                {.key = 7, .label = "README.md"}},
+                                                      .expanded = {1, 3},
+                                                      .selected = 4});
+const plum::State<std::string> chosen{"button.cpp"};
+plum::bindText(plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim), [chosen] { return chosen.get(); });
+tree.observe<plum::TreeSelectionChanged>([chosen](flecs::entity self, plum::TreeSelectionChanged& changed) {
+  const std::vector<plum::TreeItem>& items = self.get<plum::TreeView>().items;
+  chosen.set(std::ranges::find(items, changed.key, &plum::TreeItem::key)->label);
+});
+// "assets" has no items below it yet (hasChildren shows its arrow): they are added the
+// first time it opens.
+tree.observe<plum::TreeExpanded>([](flecs::entity self, plum::TreeExpanded& opened) {
+  plum::TreeView& view = self.ensure<plum::TreeView>();
+  const auto assets = std::ranges::find(view.items, std::uint64_t{6}, &plum::TreeItem::key);
+  if (opened.key == 6 && opened.expanded && (assets + 1 == view.items.end() || (assets + 1)->depth == 0)) {
+    view.items.insert(assets + 1, {{.key = 8, .label = "icon.png", .depth = 1}, {.key = 9, .label = "font.ttf", .depth = 1}});
+    self.modified<plum::TreeView>();
+  }
+});
+```
+
+<img src="images/tree-view.png" width="304" alt="A tree view with an expanded folder and a selected file">
+<!-- /guide-example -->
+
 #### `ReorderableChildren`
 
 **data** · `ecs/widgets.hpp`
@@ -2554,6 +2638,9 @@ itself; capture only the other entities the callback changes.
 | `TextSubmitted` | text field | Enter (single-line) or Ctrl+Enter (Mac: Cmd+Enter) (multi-line). |
 | `Toggled{on}` | `Checkbox`, `ToggleSwitch` | The user toggled it (click, Enter, Space). |
 | `SelectionChanged{index}` | `Dropdown`, `RadioGroup` | The user chose another option. |
+| `TreeSelectionChanged{key}` | `TreeView` | The user selected another item (click, arrow keys, typing). |
+| `TreeExpanded{key, expanded}` | `TreeView` | The user expanded or collapsed an item (its arrow, a double click, Right/Left). Add lazily loaded children here. |
+| `TreeActivated{key}` | `TreeView` | The user activated an item: Enter or a double click. |
 | `TabCloseRequested{index, tabs}` | `Tabs` (`closable`) | The user asked to close tab `index` of `tabs` (its close button, or Delete while focused). `closeTab()` closes it. |
 | `TabDetachRequested{index, screenPosition, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged out of its bar onto no other bar. `detachTab()` gives it a window. |
 | `TabMoveRequested{index, to, at, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged onto the bar of `to`, to be its tab `at`. `moveTab()` moves it. |

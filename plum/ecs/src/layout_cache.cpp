@@ -154,7 +154,8 @@ void markWithParent(flecs::entity e) {
 std::uint64_t layoutMismatchesInProcess() { return processMismatches.load(); }
 
 void markLayoutDirty(flecs::entity entity) {
-  if (!entity.is_valid() || !entity.is_alive()) {
+  // Not while the world is destroyed (see markStackingChanged): LayoutCache may be gone.
+  if (!entity.is_valid() || ecs_should_quit(entity.world().get_world().c_ptr()) || !entity.is_alive()) {
     return;
   }
   flecs::entity e{entity.world().get_world(), entity.id()};

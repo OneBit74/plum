@@ -1,6 +1,7 @@
 #include "guide_examples.hpp"
 
 #include <algorithm>
+#include <cstdint>
 #include <cmath>
 #include <span>
 #include <stdexcept>
@@ -75,6 +76,45 @@ flecs::entity choices(flecs::entity root) {
   plum::spawn(
       window,
       plum::RadioGroup{.options = {"Low", "Medium", "High"}, .selected = 1, .direction = plum::LayoutDirection::Row});
+  // guide:end
+  return window;
+}
+
+flecs::entity treeView(flecs::entity root) {
+  // guide:begin tree-view
+  const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(240), .title = "Project"});
+  const flecs::entity scroll = plum::spawn(
+      window,
+      plum::ScrollContainer{},
+      plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .align = plum::LayoutAlign::Stretch},
+      plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fixed(150)});
+  // Items depth first; each one's key identifies it (a database id, an entity id...).
+  const flecs::entity tree = plum::spawn(scroll,
+                                         plum::TreeView{.items = {{.key = 1, .label = "src"},
+                                                                  {.key = 2, .label = "main.cpp", .depth = 1},
+                                                                  {.key = 3, .label = "ui", .depth = 1},
+                                                                  {.key = 4, .label = "button.cpp", .depth = 2},
+                                                                  {.key = 5, .label = "tree.cpp", .depth = 2},
+                                                                  {.key = 6, .label = "assets", .hasChildren = true},
+                                                                  {.key = 7, .label = "README.md"}},
+                                                        .expanded = {1, 3},
+                                                        .selected = 4});
+  const plum::State<std::string> chosen{"button.cpp"};
+  plum::bindText(plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim), [chosen] { return chosen.get(); });
+  tree.observe<plum::TreeSelectionChanged>([chosen](flecs::entity self, plum::TreeSelectionChanged& changed) {
+    const std::vector<plum::TreeItem>& items = self.get<plum::TreeView>().items;
+    chosen.set(std::ranges::find(items, changed.key, &plum::TreeItem::key)->label);
+  });
+  // "assets" has no items below it yet (hasChildren shows its arrow): they are added the
+  // first time it opens.
+  tree.observe<plum::TreeExpanded>([](flecs::entity self, plum::TreeExpanded& opened) {
+    plum::TreeView& view = self.ensure<plum::TreeView>();
+    const auto assets = std::ranges::find(view.items, std::uint64_t{6}, &plum::TreeItem::key);
+    if (opened.key == 6 && opened.expanded && (assets + 1 == view.items.end() || (assets + 1)->depth == 0)) {
+      view.items.insert(assets + 1, {{.key = 8, .label = "icon.png", .depth = 1}, {.key = 9, .label = "font.ttf", .depth = 1}});
+      self.modified<plum::TreeView>();
+    }
+  });
   // guide:end
   return window;
 }
@@ -780,6 +820,7 @@ const std::vector<Example>& examples() {
       {.name = "buttons", .title = "Buttons in a window", .build = buttons},
       {.name = "form", .title = "A form with text fields, a checkbox and a button", .build = form},
       {.name = "choices", .title = "Checkboxes, toggle switches and a radio group", .build = choices},
+      {.name = "tree-view", .title = "A tree view with an expanded folder and a selected file", .build = treeView},
       {.name = "tabs-number-progress", .title = "Tabs, a number field and a progress bar", .build = tabsNumbersProgress},
       {.name = "tabs-vertical", .title = "Vertical tabs", .build = verticalTabs},
       {.name = "tabs-editable", .title = "Closable, reorderable tabs", .build = editableTabs},

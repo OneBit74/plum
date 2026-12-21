@@ -1,0 +1,485 @@
+// Tree view: rows for the visible items, kept per key; expand/collapse, selection, keyboard.
+#include "widget_parts.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <unordered_map>
+#include <unordered_set>
+
+#include "plum/core/profiling.hpp"
+#include "plum/ecs/bindings.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/theme.hpp"
+#include "plum/text/utf8.hpp"
+
+namespace plum {
+
+using namespace detail;  // the shared helpers and per-type steps (widget_parts.hpp)
+
+namespace {
+
+constexpr std::string_view kCollapsedArrow = "\xE2\x80\xBA";  // U+203A, as a submenu's arrow
+constexpr std::string_view kExpandedArrow = "\xE2\x8C\x84";   // U+2304, as a dropdown's arrow
+constexpr float kDoubleClickSeconds = 0.4F;
+constexpr float kSearchPause = 1.0F;  // seconds after which typing starts a new search
+constexpr float kRowPadding = 2.0F;
+constexpr float kRowLeft = 4.0F;
+
+// A row's parts and what they show now (so updates touch only what changed).
+struct TreeRowParts {
+  flecs::entity arrow;
+  flecs::entity label;
+  int depth{-1};
+  bool selected{false};
+};
+
+// What the rows were last built from: unchanged trees skip the rebuild.
+struct TreeViewSeen {
+  std::vector<TreeItem> items;
+  std::vector<std::uint64_t> expanded;
+  std::optional<std::uint64_t> selected;
+  float size{0.0F};
+  float indent{0.0F};
+  std::size_t rows{0};
+};
+
+float treeTextSize(const flecs::entity tree, float size) {
+  return size > 0.0F ? size : themeOf(tree.world()).textSize;
+}
+
+bool hasChildrenAt(const std::vector<TreeItem>& items, std::size_t i) {
+  return items[i].hasChildren || (i + 1 < items.size() && items[i + 1].depth > items[i].depth);
+}
+
+// Indices of the shown items: top-level ones and those whose ancestors are all expanded.
+std::vector<std::size_t> visibleItems(const TreeView& tree) {
+  const std::unordered_set<std::uint64_t> expanded(tree.expanded.begin(), tree.expanded.end());
+  std::vector<std::size_t> shown;
+  int hideBelow = -1;  // items deeper than this are inside a collapsed item
+  for (std::size_t i = 0; i < tree.items.size(); ++i) {
+    const TreeItem& item = tree.items[i];
+    if (hideBelow >= 0 && item.depth > hideBelow) {
+      continue;
+    }
+    hideBelow = -1;
+    shown.push_back(i);
+    if (hasChildrenAt(tree.items, i) && !expanded.contains(item.key)) {
+      hideBelow = item.depth;
+    }
+  }
+  return shown;
+}
+
+std::optional<std::size_t> indexOf(const TreeView& tree, std::uint64_t key) {
+  for (std::size_t i = 0; i < tree.items.size(); ++i) {
+    if (tree.items[i].key == key) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
+// The item `i` is nested in.
+std::optional<std::size_t> parentOf(const std::vector<TreeItem>& items, std::size_t i) {
+  for (std::size_t j = i; j-- > 0;) {
+    if (items[j].depth < items[i].depth) {
+      return j;
+    }
+  }
+  return std::nullopt;
+}
+
+bool isInside(const std::vector<TreeItem>& items, std::size_t item, std::size_t ancestor) {
+  for (std::optional<std::size_t> p = parentOf(items, item); p; p = parentOf(items, *p)) {
+    if (*p == ancestor) {
+      return true;
+    }
+  }
+  return false;
+}
+
+flecs::entity rowOf(flecs::entity tree, std::uint64_t key) {
+  flecs::entity found;
+  tree.children([&](flecs::entity child) {
+    if (const TreeRow* row = child.try_get<TreeRow>(); row != nullptr && row->key == key && !found.is_valid()) {
+      found = child;
+    }
+  });
+  return found;
+}
+
+void select(flecs::entity tree, std::uint64_t key, bool focus) {
+  TreeView& t = tree.ensure<TreeView>();
+  const bool changed = t.selected != key;
+  t.selected = key;
+  if (focus) {
+    t.pendingFocus = key;  // updateTreeView() asks for it once the row exists
+  }
+  tree.modified<TreeView>();
+  if (changed) {
+    tree.emit<TreeSelectionChanged>({key});
+  }
+}
+
+// Expands or collapses `key` for the user: emits TreeExpanded; collapsing the item around
+// the selected one selects it (the selected row would disappear).
+void setExpandedByUser(flecs::entity tree, std::uint64_t key, bool expanded) {
+  TreeView& t = tree.ensure<TreeView>();
+  if (treeExpanded(t, key) == expanded) {
+    return;
+  }
+  if (expanded) {
+    t.expanded.push_back(key);
+  } else {
+    std::erase(t.expanded, key);
+  }
+  bool selectCollapsed = false;
+  bool focusInside = false;
+  if (!expanded && t.selected) {
+    const std::optional<std::size_t> item = indexOf(t, key);
+    const std::optional<std::size_t> selected = indexOf(t, *t.selected);
+    selectCollapsed = item && selected && isInside(t.items, *selected, *item);
+    tree.children([&](flecs::entity row) { focusInside = focusInside || (row.has<TreeRow>() && row.has<Focused>()); });
+  }
+  tree.modified<TreeView>();
+  tree.emit<TreeExpanded>({key, expanded});
+  if (selectCollapsed) {
+    select(tree, key, focusInside);
+  }
+}
+
+// Whether a click at `pointer` (window pixels) is on the arrow: in the arrow's own
+// coordinates, against its laid-out rect.
+bool onArrow(flecs::entity arrow, glm::vec2 pointer) {
+  const WorldTransform2D* world = arrow.try_get<WorldTransform2D>();
+  const LayoutRect* rect = arrow.try_get<LayoutRect>();
+  if (world == nullptr || rect == nullptr || std::abs(glm::determinant(world->matrix)) < 1e-12F) {
+    return false;
+  }
+  const glm::vec2 local{glm::inverse(world->matrix) * glm::vec3{pointer, 1.0F}};
+  return local.x >= 0.0F && local.y >= 0.0F && local.x <= rect->size.x && local.y <= rect->size.y;
+}
+
+void onRowClick(flecs::entity row, Click& click) {
+  click.handled = true;
+  const flecs::entity tree = row.parent();
+  if (!tree.is_valid() || !tree.has<TreeView>()) {
+    return;
+  }
+  const std::uint64_t key = row.get<TreeRow>().key;
+  const TreeView& t = tree.get<TreeView>();
+  const std::optional<std::size_t> index = indexOf(t, key);
+  if (!index) {
+    return;
+  }
+  const bool parent = hasChildrenAt(t.items, *index);
+  // A pointer click on the arrow (keyboard and screen-reader clicks have no position over
+  // the row: only a hovered row is clicked by the pointer).
+  if (parent && row.has<Hovered>() && onArrow(row.get<TreeRowParts>().arrow, click.position)) {
+    tree.ensure<TreeView>().lastClickTime = -1.0F;  // two quick arrow clicks are no double click
+    setExpandedByUser(tree, key, !treeExpanded(t, key));
+    return;
+  }
+  const float now = widgetSeconds(tree.world());
+  const bool twice = t.lastClickKey == key && t.lastClickTime >= 0.0F && now - t.lastClickTime < kDoubleClickSeconds;
+  TreeView& state = tree.ensure<TreeView>();
+  state.lastClickKey = key;
+  state.lastClickTime = twice ? -1.0F : now;
+  select(tree, key, true);
+  if (twice) {
+    if (parent) {
+      setExpandedByUser(tree, key, !treeExpanded(tree.get<TreeView>(), key));
+    }
+    tree.emit<TreeActivated>({key});
+  }
+}
+
+// The item the keyboard acts on: the one focus is moving to, else the focused row's, else
+// the selected one.
+std::optional<std::uint64_t> currentKey(flecs::entity tree) {
+  std::optional<std::uint64_t> key = tree.get<TreeView>().pendingFocus;
+  if (key) {
+    return key;
+  }
+  tree.children([&](flecs::entity row) {
+    if (const TreeRow* r = row.try_get<TreeRow>(); r != nullptr && row.has<Focused>()) {
+      key = r->key;
+    }
+  });
+  return key ? key : tree.get<TreeView>().selected;
+}
+
+void onTreeKey(flecs::entity tree, KeyInput& input) {
+  if (input.event.action == KeyAction::Release || input.event.modifiers != KeyModifiers{}) {
+    return;
+  }
+  const TreeView& t = tree.get<TreeView>();
+  const std::vector<std::size_t> shown = visibleItems(t);
+  if (shown.empty()) {
+    return;
+  }
+  const std::optional<std::uint64_t> current = currentKey(tree);
+  const std::optional<std::size_t> index = current ? indexOf(t, *current) : std::nullopt;
+  const auto at = index ? std::ranges::find(shown, *index) : shown.end();
+  const std::ptrdiff_t pos = at == shown.end() ? -1 : at - shown.begin();
+  const auto count = static_cast<std::ptrdiff_t>(shown.size());
+  const auto keyAt = [&](std::ptrdiff_t p) { return t.items[shown[static_cast<std::size_t>(p)]].key; };
+  switch (input.event.key) {
+    case Key::Down: select(tree, keyAt(pos < 0 ? 0 : std::min(pos + 1, count - 1)), true); break;
+    case Key::Up: select(tree, keyAt(pos < 0 ? 0 : std::max(pos - 1, std::ptrdiff_t{0})), true); break;
+    case Key::Home: select(tree, keyAt(0), true); break;
+    case Key::End: select(tree, keyAt(count - 1), true); break;
+    case Key::Right:
+      if (pos >= 0 && hasChildrenAt(t.items, *index)) {
+        if (!treeExpanded(t, *current)) {
+          setExpandedByUser(tree, *current, true);
+        } else if (pos + 1 < count && t.items[shown[static_cast<std::size_t>(pos + 1)]].depth > t.items[*index].depth) {
+          select(tree, keyAt(pos + 1), true);  // the first child
+        }
+      }
+      break;
+    case Key::Left:
+      if (pos >= 0) {
+        if (hasChildrenAt(t.items, *index) && treeExpanded(t, *current)) {
+          setExpandedByUser(tree, *current, false);
+        } else if (const std::optional<std::size_t> parent = parentOf(t.items, *index)) {
+          select(tree, t.items[*parent].key, true);
+        }
+      }
+      break;
+    case Key::Enter:
+      if (pos >= 0) {
+        tree.emit<TreeActivated>({*current});
+      }
+      break;
+    case Key::Space:
+      if (pos >= 0) {
+        select(tree, *current, true);
+      }
+      break;
+    default: return;
+  }
+  input.handled = true;
+}
+
+std::string lowerAscii(std::string text) {
+  for (char& c : text) {
+    if (c >= 'A' && c <= 'Z') {
+      c = static_cast<char>(c - 'A' + 'a');
+    }
+  }
+  return text;
+}
+
+// Type-to-search: letters typed within a second of each other form a prefix; a new search
+// starts after the current row, a longer prefix may stay on it.
+void onTreeText(flecs::entity tree, TextInput& input) {
+  if (input.codepoint == U' ') {
+    return;  // Space selects (KeyInput)
+  }
+  TreeView& t = tree.ensure<TreeView>();
+  const float now = widgetSeconds(tree.world());
+  if (now - t.lastTyped > kSearchPause || t.lastTyped < 0.0F) {
+    t.search.clear();
+  }
+  t.lastTyped = now;
+  std::string letter;
+  appendUtf8(letter, input.codepoint);
+  t.search += lowerAscii(letter);
+  input.handled = true;
+  const std::vector<std::size_t> shown = visibleItems(t);
+  if (shown.empty()) {
+    return;
+  }
+  const std::optional<std::uint64_t> current = currentKey(tree);
+  const std::optional<std::size_t> index = current ? indexOf(t, *current) : std::nullopt;
+  const auto at = index ? std::ranges::find(shown, *index) : shown.end();
+  const std::size_t pos = at == shown.end() ? 0 : static_cast<std::size_t>(at - shown.begin());
+  const std::size_t first = at == shown.end() ? 0 : (t.search.size() > letter.size() ? pos : pos + 1);
+  for (std::size_t n = 0; n < shown.size(); ++n) {
+    const TreeItem& item = t.items[shown[(first + n) % shown.size()]];
+    if (lowerAscii(item.label).starts_with(t.search)) {
+      select(tree, item.key, true);
+      return;
+    }
+  }
+}
+
+flecs::entity makeRow(flecs::entity tree, std::uint64_t key, float size) {
+  flecs::world world = tree.world();
+  const flecs::entity row = world.entity()
+                                .child_of(tree)
+                                .set<TreeRow>({key, 0})
+                                .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+                                .set<LayoutContainer>({.direction = LayoutDirection::Row,
+                                                       .padding = {kRowLeft, kRowPadding, 8, kRowPadding},
+                                                       .gap = 4,
+                                                       .align = LayoutAlign::Center})
+                                .set<BoxVisual>({})
+                                .add<Interactive>()
+                                .add<Focusable>();
+  const flecs::entity arrow = world.entity()
+                                  .child_of(row)
+                                  .add<TreeArrow>()
+                                  // As high as the row: the whole height takes the click.
+                                  .set<LayoutItem>({.width = SizeRule::fixed(std::round(size)),
+                                                    .height = SizeRule::fit(),
+                                                    .alignSelf = LayoutAlign::Stretch})
+                                  .set<TextVisual>({.size = size, .align = TextAlign::Center});
+  const flecs::entity label = world.entity()
+                                  .child_of(row)
+                                  .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+                                  .set<TextVisual>({.size = size});
+  row.set<TreeRowParts>({.arrow = arrow, .label = label});
+  row.observe<Click>([](flecs::entity self, Click& click) { onRowClick(self, click); });
+  return row;
+}
+
+}  // namespace
+
+bool treeExpanded(const TreeView& tree, std::uint64_t key) { return std::ranges::contains(tree.expanded, key); }
+
+void setTreeExpanded(flecs::entity tree, std::uint64_t key, bool expanded) {
+  TreeView& t = tree.ensure<TreeView>();
+  if (expanded) {
+    // The item and its ancestors, so that it is shown.
+    if (const std::optional<std::size_t> index = indexOf(t, key)) {
+      for (std::optional<std::size_t> p = parentOf(t.items, *index); p; p = parentOf(t.items, *p)) {
+        if (!treeExpanded(t, t.items[*p].key)) {
+          t.expanded.push_back(t.items[*p].key);
+        }
+      }
+    }
+    if (!treeExpanded(t, key)) {
+      t.expanded.push_back(key);
+    }
+  } else {
+    std::erase(t.expanded, key);
+  }
+  tree.modified<TreeView>();
+}
+
+flecs::entity treeRow(flecs::entity tree, std::uint64_t key) { return rowOf(tree, key); }
+
+namespace detail {
+
+void setUpTreeView(flecs::entity tree) {
+  if (!tree.has<LayoutContainer>()) {
+    tree.set<LayoutContainer>({.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch});
+  }
+  // The rows' color behind them, so their rounded corners leave no seams.
+  if (!tree.has<BoxVisual>()) {
+    tree.set<BoxVisual>({});
+    styleBox(tree, std::nullopt, ThemeColor::Surface, false);
+    styleCorners(tree, ThemeRadius::Control);
+  }
+  // Added now: placing rows adds it otherwise, which would move the tree to another table
+  // while its TreeView is read.
+  tree.add(flecs::OrderedChildren);
+  tree.set<TreeViewSeen>({});  // now, for the same reason
+  tree.add<TreeViewReady>();
+  tree.observe<KeyInput>([](flecs::entity self, KeyInput& input) { onTreeKey(self, input); });
+  tree.observe<TextInput>([](flecs::entity self, TextInput& input) { onTreeText(self, input); });
+}
+
+void updateTreeView(flecs::entity tree) {
+  const TreeView& t = tree.get<TreeView>();
+  std::vector<flecs::entity> existing;
+  tree.children([&](flecs::entity child) {
+    if (child.has<TreeRow>()) {
+      existing.push_back(child);
+    }
+  });
+  if (const TreeViewSeen* seen = tree.try_get<TreeViewSeen>();
+      seen != nullptr && seen->rows == existing.size() && seen->items == t.items && seen->expanded == t.expanded &&
+      seen->selected == t.selected && seen->size == t.size && seen->indent == t.indent && !t.pendingFocus) {
+    return;
+  }
+  PLUM_ZONE_SCOPED_N("Tree rows");
+  const float size = treeTextSize(tree, t.size);
+  const MenuRowStyle style{.size = size};
+  std::unordered_map<std::uint64_t, flecs::entity> byKey;
+  for (const flecs::entity row : existing) {
+    byKey.emplace(row.get<TreeRow>().key, row);
+  }
+  std::vector<flecs::entity> rows;
+  const std::vector<std::size_t> shown = visibleItems(t);
+  rows.reserve(shown.size());
+  for (const std::size_t i : shown) {
+    const TreeItem& item = t.items[i];
+    flecs::entity row;
+    if (const auto found = byKey.find(item.key); found != byKey.end()) {
+      row = found->second;
+      byKey.erase(found);
+    } else {
+      row = makeRow(tree, item.key, size);
+      styleMenuRow(row, false, true, style);
+    }
+    rows.push_back(row);
+    if (row.get<TreeRow>().index != static_cast<int>(i)) {
+      row.set<TreeRow>({item.key, static_cast<int>(i)});
+    }
+    const TreeRowParts before = row.get<TreeRowParts>();
+    TreeRowParts parts = before;
+    if (parts.depth != item.depth) {
+      row.ensure<LayoutContainer>().padding.x = kRowLeft + (static_cast<float>(item.depth) * t.indent);
+      markLayoutDirty(row);
+      parts.depth = item.depth;
+    }
+    setLabel(parts.arrow, !hasChildrenAt(t.items, i) ? std::string{}
+                          : treeExpanded(t, item.key) ? std::string{kExpandedArrow}
+                                                      : std::string{kCollapsedArrow});
+    setLabel(parts.label, item.label);
+    const bool selected = t.selected == item.key;
+    if (parts.selected != selected) {
+      styleMenuRow(row, selected, true, style);
+      parts.selected = selected;
+    }
+    if (parts.depth != before.depth || parts.selected != before.selected) {
+      row.set<TreeRowParts>(parts);
+    }
+  }
+  std::vector<flecs::entity> removed;
+  bool focusLost = false;
+  for (const auto& [key, row] : byKey) {
+    focusLost = focusLost || row.has<Focused>();
+    removed.push_back(row);
+  }
+  // One Tab stop: the selected row, else the first.
+  flecs::entity stop = rows.empty() ? flecs::entity{} : rows.front();
+  for (const flecs::entity row : rows) {
+    if (t.selected == row.get<TreeRow>().key) {
+      stop = row;
+    }
+  }
+  for (const flecs::entity row : rows) {
+    if ((row == stop) == row.has<OutOfTabOrder>()) {
+      row == stop ? row.remove<OutOfTabOrder>() : row.add<OutOfTabOrder>();
+    }
+  }
+  // Focus stays in the tree when its row goes (an ancestor collapsed from code, items
+  // removed): on the Tab stop.
+  if (focusLost && stop.is_valid()) {
+    requestFocus(tree.world(), stop);
+  }
+  if (t.pendingFocus) {
+    for (const flecs::entity row : rows) {
+      if (row.get<TreeRow>().key == *t.pendingFocus) {
+        requestFocus(tree.world(), row);
+      }
+    }
+  }
+  // Asked for once: a row that is not shown is not focused later.
+  tree.ensure<TreeView>().pendingFocus.reset();
+  tree.ensure<TreeViewSeen>() = TreeViewSeen{.items = t.items, .expanded = t.expanded, .selected = t.selected, .size = t.size,
+                          .indent = t.indent, .rows = rows.size()};
+  placeRows(tree, rows, removed);
+}
+
+}  // namespace detail
+
+}  // namespace plum

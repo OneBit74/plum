@@ -72,6 +72,8 @@ const char* roleName(AccessRole role) {
     case AccessRole::ScrollView: return "ScrollView";
     case AccessRole::ColorWell: return "ColorWell";
     case AccessRole::Tooltip: return "Tooltip";
+    case AccessRole::Tree: return "Tree";
+    case AccessRole::TreeItem: return "TreeItem";
   }
   return "Unknown";
 }
@@ -131,6 +133,9 @@ std::string toJson(const AccessTreeUpdate& changes, const std::string& title) {
     flag("modal", n.modal);
     flag("focusable", std::ranges::find(n.actions, AccessAction::Focus) != n.actions.end() ||
                           std::ranges::find(n.actions, AccessAction::Click) != n.actions.end());
+    if (n.level) {
+      appendNumber(out, "level", *n.level);
+    }
     if (n.number) {
       appendNumber(out, "number", *n.number);
     }
@@ -230,6 +235,8 @@ accesskit_role roleOf(AccessRole role) {
     case AccessRole::ScrollView: return ACCESSKIT_ROLE_SCROLL_VIEW;
     case AccessRole::ColorWell: return ACCESSKIT_ROLE_COLOR_WELL;
     case AccessRole::Tooltip: return ACCESSKIT_ROLE_TOOLTIP;
+    case AccessRole::Tree: return ACCESSKIT_ROLE_TREE;
+    case AccessRole::TreeItem: return ACCESSKIT_ROLE_TREE_ITEM;
     case AccessRole::Unknown: break;
   }
   return ACCESSKIT_ROLE_GENERIC_CONTAINER;
@@ -281,6 +288,9 @@ accesskit_node* toAccessKit(const AccessNode& n) {
   }
   if (n.selected) {
     accesskit_node_set_selected(node, *n.selected);
+  }
+  if (n.level) {
+    accesskit_node_set_level(node, static_cast<std::size_t>(*n.level));
   }
   if (n.number) {
     accesskit_node_set_numeric_value(node, *n.number);

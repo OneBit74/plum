@@ -432,6 +432,90 @@ struct TooltipPopup {
 /// nothing else (a tooltip can be dismissed without moving the pointer or losing focus).
 void hideTooltip(flecs::world& world);
 
+// --- Tree view ---
+
+/// One item of a TreeView.
+struct TreeItem {
+  /// Identifies the item across changes of `TreeView::items`: its row (with focus and hover),
+  /// whether it is expanded and whether it is selected follow the key, not the position.
+  /// Keys are unique within a tree (an entity id, a database key...).
+  std::uint64_t key{0};
+  std::string label{};
+  /// 0 for a top-level item; an item's children follow it in `items` with depth + 1.
+  int depth{0};
+  /// Shows an expand arrow although no deeper items follow: the application adds the
+  /// children when TreeExpanded asks for them (lazy loading). Items followed by deeper
+  /// items have an arrow anyway.
+  bool hasChildren{false};
+
+  friend bool operator==(const TreeItem&, const TreeItem&) = default;
+};
+
+/// A tree of items: one row per visible item (a top-level item, or one whose ancestors are
+/// all expanded), indented by depth, with an arrow before items that have children. The
+/// entity becomes a column (unless it has a LayoutContainer) with the rows' Surface color
+/// behind them (unless it has a BoxVisual); put it into a ScrollContainer for long trees
+/// (the focused row scrolls into view).
+///
+/// Pointer: a click on a row selects it, a click on its arrow expands or collapses it, a
+/// double click expands or collapses it and emits TreeActivated. Keyboard (the tree is one
+/// Tab stop, the selected row): Up/Down select the previous/next row, Home/End the first/last;
+/// Right expands a collapsed item or goes to its first child; Left collapses an expanded item
+/// or goes to its parent; Enter emits TreeActivated; typing jumps to the next row whose
+/// label starts with the typed letters (within a second of each other). Selection follows
+/// focus. Collapsing the item around the selected one selects it.
+///
+/// Rows are kept per key: when `items` change, rows of items still shown stay the same
+/// entities (focus stays), only changed rows are updated. Set `items`, `expanded` and
+/// `selected` from code to change the tree; user changes emit TreeExpanded and
+/// TreeSelectionChanged.
+struct TreeView {
+  std::vector<TreeItem> items{};          // depth first (see TreeItem::depth)
+  std::vector<std::uint64_t> expanded{};  // keys of the expanded items
+  std::optional<std::uint64_t> selected{};
+  float size{0.0F};     // text size, pixels per em; 0: the theme's textSize
+  float indent{16.0F};  // per depth level, pixels
+
+  // Maintained by the widget.
+  std::string search{};     // type-to-search letters so far
+  float lastTyped{-1.0F};   // widget clock seconds of the last letter
+  std::uint64_t lastClickKey{0};
+  float lastClickTime{-1.0F};
+  /// The row to focus once it exists (focus follows the selection a frame later; further
+  /// keys in the same frame count from here).
+  std::optional<std::uint64_t> pendingFocus{};
+};
+/// Emitted on a TreeView when the user selected another item.
+struct TreeSelectionChanged {
+  std::uint64_t key{0};
+};
+/// Emitted on a TreeView when the user expanded or collapsed an item.
+struct TreeExpanded {
+  std::uint64_t key{0};
+  bool expanded{false};
+};
+/// Emitted on a TreeView when the user activated an item (Enter, double click): open it,
+/// show its details...
+struct TreeActivated {
+  std::uint64_t key{0};
+};
+/// On each row of a TreeView: its item's key and index in `TreeView::items`.
+struct TreeRow {
+  std::uint64_t key{0};
+  int index{0};
+};
+/// Tag on a row's expand arrow.
+struct TreeArrow {};
+
+/// Whether `key` is in `tree.expanded`.
+[[nodiscard]] bool treeExpanded(const TreeView& tree, std::uint64_t key);
+/// Expands or collapses `key` from code (emits nothing). Expanding also expands its
+/// ancestors, so the item is shown.
+void setTreeExpanded(flecs::entity tree, std::uint64_t key, bool expanded);
+/// The row of `key`, or an invalid entity when the item is not shown (an ancestor is
+/// collapsed) or not in the tree. Rows follow `items` at the next updateWidgets().
+[[nodiscard]] flecs::entity treeRow(flecs::entity tree, std::uint64_t key);
+
 // --- Building blocks: functions that create configured entities ---
 
 /// A text inside a layout: a child of `parent` with a TextVisual of `size` pixels per em

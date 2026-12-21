@@ -109,7 +109,17 @@ StackRank stackRank(flecs::entity context) {
   return found != ranks->ranks.end() ? found->second : StackRank{};
 }
 
+// Whether flecs is destroying the world: ecs_fini() sets the quit flag before it deletes
+// anything, the fini flag only later.
+static bool worldEnding(flecs::world world) { return ecs_should_quit(world.get_world().c_ptr()); }
+
 void markStackingChanged(flecs::world world) {
+  // Not while the world is destroyed (ecs_fini sets the quit flag first): contexts can go
+  // after the StackRanks component, and looking it up would register it again, which makes
+  // flecs abort.
+  if (worldEnding(world)) {
+    return;
+  }
   if (StackRanks* ranks = world.get_world().try_get_mut<StackRanks>()) {
     ranks->dirty = true;
   }

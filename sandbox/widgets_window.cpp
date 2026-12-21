@@ -1,5 +1,5 @@
 // The Widgets window: tabs with number fields, progress bars (one filled by a worker
-// thread through UiPoster) and dropdown variants.
+// thread through UiPoster), dropdown variants and a tree view.
 #include "sandbox.hpp"
 
 #include <algorithm>
@@ -24,15 +24,16 @@
 
 namespace sandbox {
 
-// The newer widgets on three tabs: number fields driving a progress bar, a filling and an
-// indeterminate progress bar, a dropdown with groups and a disabled option, a multi-select.
+// The newer widgets on four tabs: number fields driving a progress bar, a filling and an
+// indeterminate progress bar, a dropdown with groups and a disabled option, a multi-select,
+// a file tree that loads one folder lazily.
 // Changes are reported, for tools/web-interaction-test.mjs.
 flecs::entity buildWidgets(flecs::entity root) {
   const flecs::entity window = makeWindow(root, {.position = {250.0F, 355.0F}, .width = SizeRule::fixed(215.0F),
                                                  .gap = 8, .layer = 3, .title = "Widgets"});
   const flecs::entity tabs =
       spawn(window,
-            Tabs{.labels = {"Numbers", "Progress", "Lists"}, .size = 14.0F, .reorderable = true, .detachable = true,
+            Tabs{.labels = {"Numbers", "Progress", "Lists", "Tree"}, .size = 14.0F, .reorderable = true, .detachable = true,
                  .group = "widgets"},
             Anchor{"WidgetTabs"},
             Persist{"widgets/tabs"},  // order and selection kept between runs
@@ -165,6 +166,63 @@ flecs::entity buildWidgets(flecs::entity root) {
         }
         report("channels %s", names.empty() ? "none" : names.c_str());
       });
+
+  // Tree: a project's files; a click selects, the arrow or a double click opens a folder,
+  // arrow keys move and open, typing jumps. "Downloads" gets its children only when opened
+  // (lazy loading, hasChildren).
+  const flecs::entity treePage = page();
+  const flecs::entity treeScroll =
+      spawn(treePage,
+            LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
+            LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
+            ScrollContainer{},
+            Themed{.radius = ThemeRadius::Control});  // the tree clips to its rounded corners
+  const flecs::entity tree =
+      spawn(treeScroll,
+            TreeView{.items = {{.key = 1, .label = "src"},
+                               {.key = 2, .label = "main.cpp", .depth = 1},
+                               {.key = 3, .label = "widgets", .depth = 1},
+                               {.key = 4, .label = "button.cpp", .depth = 2},
+                               {.key = 5, .label = "tree.cpp", .depth = 2},
+                               {.key = 6, .label = "docs"},
+                               {.key = 7, .label = "guide.md", .depth = 1},
+                               {.key = 8, .label = "Downloads", .hasChildren = true},
+                               {.key = 9, .label = "README.md"}},
+                     .expanded = {1},
+                     .size = 14.0F},
+            Anchor{"FileTree"},
+            Tooltip{.text = "Click to select, the arrow or a double click opens a folder; arrow keys, "
+                            "Enter and typing work too"});
+  const State<std::string> chosen{"Nothing selected"};
+  bindText(makeLabel(treePage, "", 13.0F, ThemeColor::TextDim), [chosen] { return chosen.get(); });
+  const auto labelOf = [](flecs::entity self, std::uint64_t key) {
+    for (const TreeItem& item : self.get<TreeView>().items) {
+      if (item.key == key) {
+        return item.label;
+      }
+    }
+    return std::string{};
+  };
+  tree.observe<TreeSelectionChanged>([chosen, labelOf](flecs::entity self, TreeSelectionChanged& changed) {
+    chosen.set(labelOf(self, changed.key));
+    report("tree selected %s", labelOf(self, changed.key).c_str());
+  });
+  tree.observe<TreeExpanded>([labelOf](flecs::entity self, TreeExpanded& changed) {
+    report("tree %s %s", changed.expanded ? "expanded" : "collapsed", labelOf(self, changed.key).c_str());
+    // Lazy loading: Downloads' files are added the first time it opens.
+    TreeView& view = self.ensure<TreeView>();
+    if (changed.key == 8 && changed.expanded && std::ranges::none_of(view.items, [](const TreeItem& item) {
+          return item.key == 10;
+        })) {
+      const auto at = std::ranges::find(view.items, std::uint64_t{8}, &TreeItem::key) + 1;
+      view.items.insert(at, {{.key = 10, .label = "photo.png", .depth = 1}, {.key = 11, .label = "song.ogg", .depth = 1}});
+      self.modified<TreeView>();
+    }
+  });
+  tree.observe<TreeActivated>([chosen, labelOf](flecs::entity self, TreeActivated& activated) {
+    chosen.set("Opened " + labelOf(self, activated.key));
+    report("tree opened %s", labelOf(self, activated.key).c_str());
+  });
   return remembered(window, "widgets");
 }
 

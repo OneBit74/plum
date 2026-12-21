@@ -153,6 +153,24 @@ std::optional<Description> describe(flecs::entity e) {
     n.name = group->options[static_cast<std::size_t>(radio->index)];
     n.checked = group->selected == radio->index;
     n.actions.push_back(AccessAction::Click);
+  } else if (e.has<TreeView>()) {
+    n.role = AccessRole::Tree;
+    leaf = false;
+  } else if (const TreeRow* row = e.try_get<TreeRow>()) {
+    const TreeView* tree = parent.is_valid() ? parent.try_get<TreeView>() : nullptr;
+    if (tree == nullptr || row->index < 0 || row->index >= static_cast<int>(tree->items.size())) {
+      return std::nullopt;
+    }
+    const auto index = static_cast<std::size_t>(row->index);
+    const TreeItem& item = tree->items[index];
+    n.role = AccessRole::TreeItem;
+    n.name = item.label;
+    n.selected = tree->selected == item.key;
+    n.level = item.depth + 1;
+    if (item.hasChildren || (index + 1 < tree->items.size() && tree->items[index + 1].depth > item.depth)) {
+      n.expanded = treeExpanded(*tree, item.key);
+    }
+    n.actions.push_back(AccessAction::Click);
   } else if (const Slider* slider = e.try_get<Slider>()) {
     n.role = AccessRole::Slider;
     n.number = slider->value;
@@ -368,6 +386,8 @@ const char* roleName(AccessRole role) {
     case AccessRole::ScrollView: return "ScrollView";
     case AccessRole::ColorWell: return "ColorWell";
     case AccessRole::Tooltip: return "Tooltip";
+    case AccessRole::Tree: return "Tree";
+    case AccessRole::TreeItem: return "TreeItem";
   }
   return "?";
 }
@@ -520,6 +540,9 @@ std::string describeAccessNode(const AccessNode& node) {
   }
   if (node.expanded) {
     line += *node.expanded ? " expanded" : " collapsed";
+  }
+  if (node.level) {
+    line += std::format(" level {}", *node.level);
   }
   if (node.disabled) {
     line += " disabled";

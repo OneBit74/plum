@@ -63,6 +63,8 @@ class ReflectionTest : public ::testing::Test {
     spawn(window, ScrollContainer{}, LayoutItem{.height = SizeRule::fixed(40)});
     spawn(window, ResizeHandle{.target = window});
     spawn(window, ReorderableChildren{});
+    spawn(window, TreeView{.items = {{.key = 1, .label = "Root"}, {.key = 2, .label = "Leaf", .depth = 1}},
+                           .expanded = {1}, .selected = 2});
     makeNativeWindow(world, {.title = "Native"});
     for (int i = 0; i < 3; ++i) {
       frame();
@@ -174,6 +176,19 @@ TEST_F(ReflectionTest, EnumsOptionalsListsAndEntitiesHaveReadableJson) {
   EXPECT_THAT(e.get<RadioGroup>().options, ::testing::ElementsAre("X", "Y", "Z"));
   EXPECT_TRUE(writeField<Draggable>(e, "target", R"("target")"));
   EXPECT_EQ(e.get<Draggable>().target, target);
+}
+
+// Keys (std::uint64_t, which is flecs::entity_t) are numbers, not entity paths.
+TEST_F(ReflectionTest, TreeKeysAreNumbers) {
+  const flecs::entity e = spawn(root, TreeView{.items = {{.key = 7, .label = "Seven"}}, .expanded = {7, 9},
+                                               .selected = 7});
+  EXPECT_EQ(readField<TreeView>(e, "selected"), "[7]");
+  EXPECT_EQ(readField<TreeView>(e, "expanded"), "[7, 9]");
+  EXPECT_EQ(readField<TreeView>(e, "items"), R"([{"key":7, "label":"Seven", "depth":0, "hasChildren":false}])");
+  EXPECT_TRUE(writeField<TreeView>(e, "selected", "[12345678901]"));
+  EXPECT_EQ(e.get<TreeView>().selected, 12345678901U);
+  EXPECT_TRUE(writeField<TreeView>(e, "expanded", "[]"));
+  EXPECT_TRUE(e.get<TreeView>().expanded.empty());
 }
 
 // A write counts as set(): observers see it, and the layout follows in the next update.

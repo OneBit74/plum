@@ -239,6 +239,24 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('ArrowRight', 'ArrowRight', 39, '');
     await expectLine(/sandbox: tab Lists/, 'second tab by arrow');
   });
+  await step('the tree view moves, opens a lazily loaded folder and activates by keys', async () => {
+    await key('ArrowRight', 'ArrowRight', 39, '');
+    await expectLine(/sandbox: tab Tree/, 'the Tree tab');
+    // Tab goes from the tab bar to the tree's one Tab stop, its first row ("src", expanded).
+    await key('Tab', 'Tab', 9, '');
+    await key('ArrowDown', 'ArrowDown', 40, '');
+    await expectLine(/sandbox: tree selected main\.cpp/, 'Down');
+    await key('End', 'End', 35, '');
+    await expectLine(/sandbox: tree selected README\.md/, 'End');
+    await key('ArrowUp', 'ArrowUp', 38, '');
+    await expectLine(/sandbox: tree selected Downloads/, 'Up');
+    await key('ArrowRight', 'ArrowRight', 39, '');
+    await expectLine(/sandbox: tree expanded Downloads/, 'Right expands');
+    await key('ArrowRight', 'ArrowRight', 39, '');
+    await expectLine(/sandbox: tree selected photo\.png/, 'Right goes into the files loaded on opening');
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: tree opened photo\.png/, 'Enter activates');
+  });
   await step('a checkbox and a toggle switch flip by click and by Space', async () => {
     await click(SoundCheckbox.x, SoundCheckbox.y);
     await expectLine(/sandbox: sound off/, 'checkbox');

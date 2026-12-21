@@ -43,6 +43,12 @@ a.apply({focus: 6, nodes: [node(6, 'CheckBox', 'Sound', [], {checked: false, foc
 assert.equal(box.attrs['aria-checked'], 'false');
 assert.deepEqual(group.children.map((c) => c.dataset.engineNode), ['8', '6']);
 assert.ok(!a.nodes.has(7));
+// A tree item: role, level, expanded and selected state.
+a.apply({focus: 6, nodes: [node(5, 'Group', 'Settings', [8, 6, 9]),
+  node(9, 'TreeItem', 'src', [], {level: 2, expanded: true, selected: false, focusable: true})]});
+const item = group.children[2];
+assert.equal(item.attrs.role, 'treeitem'); assert.equal(item.attrs['aria-level'], '2');
+assert.equal(item.attrs['aria-expanded'], 'true'); assert.equal(item.attrs['aria-selected'], 'false');
 // Nested removal forgets subtrees.
 a.apply({focus: 0, nodes: [node(0, 'Window', '', [])]});
 assert.equal(a.nodes.size, 1); assert.equal(document.activeElement, null);

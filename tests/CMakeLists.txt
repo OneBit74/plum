@@ -36,6 +36,7 @@ add_executable(plum_tests
   modal_test.cpp
   monitor_test.cpp
   more_widgets_test.cpp
+  tree_view_test.cpp
   native_window_test.cpp
   path_test.cpp
   reflection_test.cpp

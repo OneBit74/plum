@@ -52,6 +52,56 @@ void registerValueTypes(flecs::world& world) {
   reflectVector<flecs::entity>(world);
 }
 
+// Keys (TreeItem::key...) are plain numbers, but std::uint64_t is flecs::entity_t, which
+// flecs describes as an entity (written as a path, and cleaned up as one when entities are
+// deleted). Members and containers of keys therefore name flecs::U64 explicitly.
+template <typename C, typename M>
+std::size_t offsetIn(M C::* member) {
+  const C probe{};
+  return static_cast<std::size_t>(reinterpret_cast<const char*>(&(probe.*member)) -
+                                  reinterpret_cast<const char*>(&probe));
+}
+
+void reflectKeys(flecs::world& world) {
+  using Keys = std::vector<std::uint64_t>;
+  using Key = std::optional<std::uint64_t>;
+  world.component<Keys>()
+      .opaque(world.vector(flecs::U64))
+      .serialize([](const flecs::serializer* s, const Keys* value) {
+        for (const std::uint64_t& key : *value) {
+          s->value(flecs::U64, &key);
+        }
+        return 0;
+      })
+      .count([](const Keys* value) { return value->size(); })
+      .resize([](Keys* value, std::size_t count) { value->resize(count); })
+      .ensure_element([](Keys* value, std::size_t index) -> void* {
+        if (value->size() <= index) {
+          value->resize(index + 1);
+        }
+        return &(*value)[index];
+      });
+  world.component<Key>()
+      .opaque(world.vector(flecs::U64))
+      .serialize([](const flecs::serializer* s, const Key* value) {
+        return value->has_value() ? s->value(flecs::U64, &**value) : 0;
+      })
+      .count([](const Key* value) -> std::size_t { return value->has_value() ? 1 : 0; })
+      .resize([](Key* value, std::size_t count) {
+        if (count == 0) {
+          value->reset();
+        } else if (!value->has_value()) {
+          value->emplace();
+        }
+      })
+      .ensure_element([](Key* value, std::size_t /*index*/) -> void* {
+        if (!value->has_value()) {
+          value->emplace();
+        }
+        return &**value;
+      });
+}
+
 // Gives a component its role and returns it for describing its members.
 template <typename C>
 flecs::component<C> as(flecs::world& world, ComponentRole role) {
@@ -381,6 +431,19 @@ void registerWidgetReflection(flecs::world& world) {
       .member(&Tooltip::delay, "delay")
       .member(&Tooltip::size, "size")
       .member(&Tooltip::followPointer, "followPointer");
+  reflectKeys(world);
+  as<TreeItem>(world, kValue)
+      .member(flecs::U64, "key", 0, offsetIn(&TreeItem::key))
+      .member(&TreeItem::label, "label")
+      .member(&TreeItem::depth, "depth")
+      .member(&TreeItem::hasChildren, "hasChildren");
+  reflectVector<TreeItem>(world);
+  as<TreeView>(world, kEditable)
+      .member(&TreeView::items, "items")
+      .member(&TreeView::expanded, "expanded")
+      .member(&TreeView::selected, "selected")
+      .member(&TreeView::size, "size")
+      .member(&TreeView::indent, "indent");
   as<ResizeHandle>(world, kEditable)
       .member(&ResizeHandle::target, "target")
       .member(&ResizeHandle::horizontal, "horizontal")
@@ -391,9 +454,9 @@ void registerWidgetReflection(flecs::world& world) {
   as<ReorderableChildren>(world, kEditable).member(&ReorderableChildren::kind, "kind");
   as<Button>(world, kComputed).member(&Button::label, "label");
   events<Reordered, Toggled, ValueChanged, SelectionChanged, ColorChanged, TabCloseRequested, TabMoved,
-         TabDetachRequested, TabMoveRequested, MenuChosen>(world);
+         TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeExpanded, TreeActivated>(world);
   internal<RadioOption, SliderKnob, DropdownPopup, DropdownOption, TabBar, Tab, TabClose, TabsOrigin, TearingOff,
-           DetachedTabsWindow, ContextMenuPopup, ContextMenuItem, MenuSeparator, OpenSubmenu, TooltipPopup>(world);
+           DetachedTabsWindow, ContextMenuPopup, ContextMenuItem, MenuSeparator, OpenSubmenu, TooltipPopup, TreeRow, TreeArrow>(world);
 }
 
 void registerOtherReflection(flecs::world& world) {

@@ -503,6 +503,22 @@ in the same commit (see `CLAUDE.md`).
   products): inside means it heads for the submenu, so a newly hovered row does not take
   the highlight, and the pending switch's clock re-arms. Hovering a row of a deeper
   level cancels the pending switch; keys and clicks clear it and act at once.
+- **Tree view rows** (`widgets/tree_view.cpp`). The tree is a flat depth-first item list
+  (`depth` per item; an item's subtree is the run of deeper items after it). Visible items:
+  one pass with a hash set of expanded keys and a "hide below depth d" marker set at a
+  collapsed item with children and cleared at the next item of depth <= d. Rows are
+  reconciled by key like `bindEach` (a hash map key -> row from the current rows, rows of
+  hidden or removed items deleted, then `detail::placeRows` for the order), and only rows
+  whose depth, arrow, label or selection changed are touched. A copy of what the rows were
+  built from (items, expanded, selected, size, indent, row count) is compared each frame:
+  O(items) when nothing changed, no entity work. Parents and the keyboard's "previous /
+  next / parent / first child" are walks over the visible list or backwards to the first
+  shallower item, O(items). Focus follows a key a frame later (the `FocusManager` applies
+  requests in its next update), so the widget keeps the key it is moving to
+  (`pendingFocus`) and further keys of the same frame count from it. Arrow clicks are
+  tested in the arrow's own coordinates (inverse world transform against its laid-out rect,
+  the row's full height) inside the row's `Click` handler, so a press on the arrow still
+  focuses the row (the arrow is not a separate `Interactive`).
 
 ## Reflection
 

@@ -41,6 +41,8 @@ enum class AccessRole : std::uint8_t {
   ScrollView,
   ColorWell,
   Tooltip,
+  Tree,
+  TreeItem,
 };
 
 /// What a screen reader can ask a node to do.
@@ -64,7 +66,8 @@ struct AccessNode {
   std::string placeholder{};  // an empty text field's hint
   std::optional<bool> checked{};   // checkbox, switch, radio button, checked menu item
   std::optional<bool> expanded{};  // dropdown, submenu row
-  std::optional<bool> selected{};  // tab, list option
+  std::optional<bool> selected{};  // tab, list option, tree item
+  std::optional<int> level{};      // tree item: 1 for a top-level item, 2 for its children...
   std::optional<double> number{};  // slider, number field, progress bar
   std::optional<double> minimum{};
   std::optional<double> maximum{};
