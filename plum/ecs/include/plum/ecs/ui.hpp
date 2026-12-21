@@ -228,6 +228,9 @@ class UiSystem {
   /// Dev tools (plum/dev) install their hook here; applications use plum/dev/dev_mode.hpp.
   void setDevHooks(std::unique_ptr<DevHooks> hooks) { dev_ = std::move(hooks); }
   [[nodiscard]] DevHooks* devHooks() const { return dev_.get(); }
+  /// Dev tools changed the world after update() (an Inspector edit, its undo): lays out
+  /// and places widgets again, so the next draw() shows the change with its layout.
+  void applyDevChanges(flecs::entity root, IRenderer& renderer);
 
  private:
   std::unique_ptr<DevHooks> dev_;

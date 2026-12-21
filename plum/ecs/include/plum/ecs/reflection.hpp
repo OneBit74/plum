@@ -41,6 +41,12 @@ struct Reflection {
   ComponentRole role{ComponentRole::Editable};
 };
 
+/// On the type entity of a described std::optional (reflectOptional()): the type of its
+/// value. Tools tell optionals (JSON [] or [value]) from lists by it.
+struct OptionalType {
+  flecs::entity_t value{0};
+};
+
 /// Describes the engine's components to flecs (idempotent; it adds nothing to a world that
 /// does not call it, and only tools need it). Also describes the value types used in them:
 /// glm vectors, std::string, std::optional (a list of zero or one values: [] or [value]),
@@ -107,6 +113,7 @@ bool writeField(flecs::entity entity, std::string_view path, std::string_view js
 template <typename T>
 flecs::entity reflectOptional(flecs::world& world) {
   flecs::component<std::optional<T>> type = world.component<std::optional<T>>();
+  type.template set<OptionalType>({world.component<T>().id()});
   type.opaque(world.vector<T>())
       .serialize([](const flecs::serializer* s, const std::optional<T>* value) {
         return value->has_value() ? s->value(**value) : 0;

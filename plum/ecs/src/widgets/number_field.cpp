@@ -90,7 +90,8 @@ void setUpNumberField(flecs::entity number) {
   }
   const NumberField n = number.get<NumberField>();
   const float size = n.size > 0.0F ? n.size : themeOf(number.world()).textSize;
-  const flecs::entity minus = stepper(number, "\xE2\x88\x92", -1.0F, size);  // U+2212 minus sign
+  const flecs::entity minus = n.buttons ? stepper(number, "\xE2\x88\x92", -1.0F, size)  // U+2212 minus sign
+                                        : flecs::entity{};
   const flecs::entity field =
       number.world().entity()
           .child_of(number)
@@ -100,7 +101,7 @@ void setUpNumberField(flecs::entity number) {
                            .accepts = n.decimals > 0 ? textFilters::decimal : [](char32_t c) {
                              return textFilters::digits(c) || c == U'-';
                            }});
-  const flecs::entity plus = stepper(number, "+", 1.0F, size);
+  const flecs::entity plus = n.buttons ? stepper(number, "+", 1.0F, size) : flecs::entity{};
   field.observe<TextSubmitted>([number] { apply(number); });
   field.observe<FocusLost>([number] { apply(number); });
   // Up/Down are not used by a single-line field, so they bubble here.

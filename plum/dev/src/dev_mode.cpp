@@ -5,7 +5,8 @@
 // renderer, settings store and screen-reader connection.
 //
 // The Inspector's panels so far: the entity tree (entity_tree.hpp), rebuilt from the
-// application's world after each of its updates.
+// application's world after each of its updates, and the selected entity's details
+// (detail_panel.hpp), whose edits go onto the Inspector's undo stack.
 #include "plum/dev/dev_mode.hpp"
 
 #include <cmath>
@@ -32,7 +33,9 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/ui_thread.hpp"
+#include "plum/ecs/undo.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "detail_panel.hpp"
 #include "entity_tree.hpp"
 
 namespace plum::dev {
@@ -108,7 +111,15 @@ class Inspector final : public DevHooks {
     appRoot_ = root;
     showCount(root.world());
     refreshTree();
+    if (detail_) {
+      detail_->show(selected());
+      detail_->refresh();
+    }
     ui_->update(root_, devInput_, renderer);
+    if (writes_ != laidOutWrites_) {  // the Inspector's update edited the application's world
+      laidOutWrites_ = writes_;
+      ui.applyDevChanges(root, renderer);  // drawn with its new layout in this frame
+    }
     if (closeRequested_) {  // the Inspector window's close button, seen by that update
       closeRequested_ = false;
       enabled_ = false;
@@ -141,6 +152,11 @@ class Inspector final : public DevHooks {
   }
   [[nodiscard]] flecs::entity selected() const { return selected_.is_alive() ? selected_ : flecs::entity{}; }
   [[nodiscard]] flecs::entity tree() const { return tree_; }
+  [[nodiscard]] UndoStack& history() { return history_; }
+  [[nodiscard]] flecs::entity detailEditor(flecs::entity component, std::string_view path) const {
+    return detail_ ? detail_->editor(component, path) : flecs::entity{};
+  }
+  [[nodiscard]] DetailPanel* detail() const { return detail_.get(); }
 
  private:
   void close() {
@@ -148,10 +164,10 @@ class Inspector final : public DevHooks {
       keptExpanded_ = filter_.text.empty() ? tree_.get<TreeView>().expanded : unfilteredExpanded_;
     }
     window_.destruct();  // its OS window closes in the Inspector's next update
+    detail_.reset();     // after its entities and their handlers are gone
     window_ = {};
     count_ = {};
     tree_ = {};
-    selection_ = {};
     filter_.text.clear();
     closing_ = true;
     holder_ = Holder::None;
@@ -195,16 +211,27 @@ class Inspector final : public DevHooks {
       // Where the Inspector is a window inside the page (no OS windows), it opens on the
       // highest layer in use in its world: the dev layer, above the application.
       root_ = world_->entity("plum-dev").set<Transform2D>({}).set<DrawOrder>({.layer = kDevLayer});
+      // The undo shortcuts with nothing focused in an in-page Inspector (keys then go to
+      // this root; an OS window's go to the window, see open()).
+      useUndoStack(root_, history_);
     }
-    window_ = makeNativeWindow(*world_, {.title = "Inspector", .size = {360.0F, 520.0F}})
+    window_ = makeNativeWindow(*world_, {.title = "Inspector", .size = {760.0F, 560.0F}})
                   .set<Persist>({"plum-dev/inspector"});
     window_.observe<CloseRequested>([this](CloseRequested&) { closeRequested_ = true; });
+    useUndoStack(window_, history_);  // Ctrl+Z / Ctrl+Shift+Z (Cmd on a Mac) in the Inspector
     const float small = themeOf(*world_).smallTextSize;
-    spawn(window_, TextField{.size = small, .placeholder = "Filter"}).observe<TextChanged>([this](flecs::entity field) {
+    // The entity tree on the left, the selected entity's details on the right.
+    const flecs::entity columns =
+        spawn(window_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 10, .align = LayoutAlign::Stretch},
+              LayoutItem{SizeRule::grow(), SizeRule::grow()});
+    const flecs::entity left =
+        spawn(columns, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch},
+              LayoutItem{SizeRule::fixed(320), SizeRule::grow()});
+    spawn(left, TextField{.size = small, .placeholder = "Filter"}).observe<TextChanged>([this](flecs::entity field) {
       setFilterText(field.get<TextField>().text());
     });
     const flecs::entity options =
-        spawn(window_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 16, .align = LayoutAlign::Center});
+        spawn(left, LayoutContainer{.direction = LayoutDirection::Row, .gap = 16, .align = LayoutAlign::Center});
     spawn(options, Checkbox{.checked = filter_.widgetParts, .label = "Widget parts", .size = small},
           Tooltip{.text = "Show the entities widgets make for themselves (labels, knobs, rows...)"})
         .observe<Toggled>([this](Toggled& toggled) {
@@ -218,17 +245,17 @@ class Inspector final : public DevHooks {
           refreshTree();
         });
     const flecs::entity scroll =
-        spawn(window_, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
+        spawn(left, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
               LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{}, BoxVisual{},
               Themed{.box = ThemeColor::Surface, .radius = ThemeRadius::Control});  // the tree's color below its rows
     tree_ = spawn(scroll, TreeView{.expanded = keptExpanded_, .size = small});
     tree_.observe<TreeExpanded>([this](TreeExpanded&) { refreshTree(); });
     tree_.observe<TreeSelectionChanged>([this](TreeSelectionChanged& changed) {
       selected_ = flecs::entity{appRoot_.world().c_ptr(), changed.key};
-      showSelection();
+      detail_->show(selected_);
     });
-    selection_ = makeLabel(window_, "", small, ThemeColor::Text);
-    shownSelection_.reset();
+    detail_ = std::make_unique<DetailPanel>(columns, history_, writes_, small);
+    detail_->show(selected());
     count_ = makeLabel(window_, "", small, ThemeColor::TextDim);
     shownCount_ = std::numeric_limits<std::size_t>::max();
     makeLabel(window_, "F12 or closing this window turns dev mode off.", small, ThemeColor::TextDim)
@@ -315,19 +342,6 @@ class Inspector final : public DevHooks {
       changed.selected = selected;
       tree_.modified<TreeView>();
     }
-    showSelection();
-  }
-
-  void showSelection() {
-    if (!selection_.is_alive()) {
-      return;
-    }
-    const std::string text = selected_.is_alive() ? "Selected: " + entityLabel(selected_) : "Nothing selected";
-    if (text != shownSelection_) {
-      shownSelection_ = text;
-      selection_.ensure<TextVisual>().text = text;
-      selection_.modified<TextVisual>();
-    }
   }
 
   // How many scene entities the application has: the Inspector looks into its world.
@@ -366,8 +380,6 @@ class Inspector final : public DevHooks {
   // The entity tree.
   flecs::entity appRoot_;  // the application's root (its world is the inspected one)
   flecs::entity tree_;
-  flecs::entity selection_;  // the selected entity's line
-  std::optional<std::string> shownSelection_;
   EntityTreeFilter filter_;
   flecs::entity selected_;  // in the application's world
   bool revealSelection_{false};  // selected from code: expand its ancestors at the next refresh
@@ -375,6 +387,12 @@ class Inspector final : public DevHooks {
   bool expandMatches_{false};    // the filter text changed: expand the paths to its matches
   std::vector<std::uint64_t> unfilteredExpanded_;  // expanded before the filter text was typed
   std::vector<std::uint64_t> keptExpanded_;        // expanded when the window last closed
+  // The detail panel and the undo stack of every edit the Inspector makes (kept while the
+  // window is closed: the shortcuts work again when it reopens).
+  UndoStack history_;
+  int writes_{0};         // changes the Inspector made to the application's world
+  int laidOutWrites_{0};  // ... of which the application was laid out again after
+  std::unique_ptr<DetailPanel> detail_;
 };
 
 Inspector* inspectorOf(const UiSystem& ui) { return dynamic_cast<Inspector*>(ui.devHooks()); }
@@ -416,6 +434,16 @@ void select(UiSystem& ui, flecs::entity entity) {
 flecs::entity selected(const UiSystem& ui) {
   const Inspector* inspector = inspectorOf(ui);
   return inspector != nullptr ? inspector->selected() : flecs::entity{};
+}
+
+UndoStack* undoStack(const UiSystem& ui) {
+  Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr ? &inspector->history() : nullptr;
+}
+
+flecs::entity detailEditor(const UiSystem& ui, flecs::entity component, std::string_view path) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr ? inspector->detailEditor(component, path) : flecs::entity{};
 }
 
 flecs::entity entityTree(const UiSystem& ui) {

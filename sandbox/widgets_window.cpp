@@ -94,6 +94,11 @@ flecs::entity buildWidgets(flecs::entity root) {
         NumberField{.value = 1, .min = 0.25F, .max = 4, .step = 0.25F, .decimals = 2, .width = 56, .size = 14.0F},
         Tooltip{.text = "Steps of 0.25 between 0.25 and 4"})
       .observe<ValueChanged>([](ValueChanged& changed) { report("scale %.2f", static_cast<double>(changed.value)); });
+  // Without buttons: a compact field (the Inspector's kind); keys and typing still step.
+  spawn(captioned(numbers, "Offset"),
+        NumberField{.min = -50, .max = 50, .buttons = false, .width = 48, .size = 14.0F},
+        Tooltip{.text = "No buttons: type a number or use Up/Down"})
+      .observe<ValueChanged>([](ValueChanged& changed) { report("offset %.0f", static_cast<double>(changed.value)); });
   placeAfter(fill, scaleRow);  // made first (Copies drives it), shown below the fields
 
   // Progress: one that fills and starts over, and one whose progress is unknown.

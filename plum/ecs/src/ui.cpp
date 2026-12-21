@@ -242,6 +242,21 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
 #endif
 }
 
+#if PLUM_DEV_TOOLS
+void UiSystem::applyDevChanges(flecs::entity root, IRenderer& renderer) {
+  PLUM_ZONE_SCOPED_N("Layout after dev changes");
+  flecs::world world = root.world();
+  std::vector<flecs::entity> roots{root};
+  for (const auto& [id, native] : natives_) {
+    roots.push_back(world.entity(id));
+  }
+  updateBindings(world);  // a bound widget's field changed: its State follows
+  layOutAndPlaceWidgets(roots, renderer, true);
+  updateSnapAttachments(world);
+  updatePathsThrough(world);
+}
+#endif
+
 void UiSystem::showInCanvas(flecs::entity root, flecs::entity window, int count, glm::vec2 viewport) {
   const NativeWindow config = window.get<NativeWindow>();
   glm::vec2 at = config.position ? fromScreen(root, *config.position)

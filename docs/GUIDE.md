@@ -2458,7 +2458,8 @@ plum::makeLabel(tabs, "Keyboard shortcuts");
 
 **data** · `ecs/widgets.hpp`
 
-A number entry: a right-aligned text field between a minus and a plus button. The field
+A number entry: a right-aligned text field between a minus and a plus button (or alone,
+with `buttons = false`, where space is short: the Inspector's fields). The field
 takes digits (plus a sign and a decimal separator when `decimals` > 0); typed text applies on
 Enter or when the field loses focus, and text that is not a number goes back to the value.
 Up/Down in the field and the buttons step. Values are clamped to `[min, max]` and snapped to
@@ -2471,9 +2472,10 @@ code unless it is being edited.
 | `min`, `max` | `float` | -inf, inf | Limits. |
 | `step` | `float` | `1` | Step of the buttons and keys, and the grid values snap to (0: no snapping). |
 | `decimals` | `int` | `0` | Digits after the separator, shown and kept. |
+| `buttons` | `bool` | `true` | The minus and plus buttons; `false`: the text field alone (typing and Up/Down still work). |
 | `width` | `float` | `72` | Width of the text field. |
 | `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
-| `field`, `minus`, `plus` | `flecs::entity` | | The parts (maintained by the widget). |
+| `field`, `minus`, `plus` | `flecs::entity` | | The parts (maintained by the widget; no `minus`/`plus` without buttons). |
 
 #### `ProgressBar`
 
@@ -3475,6 +3477,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 | `inspectorWindow(ui)` | The Inspector's `NativeWindow` entity, in the Inspector's own world; invalid while off. |
 | `select(ui, entity)`, `selected(ui)` | Selects an entity of the application's world in the Inspector (its entity tree opens the ancestors and marks the row), or clears the selection with an invalid entity; the selected entity, invalid when none is or it was deleted. The selection is kept while dev mode is off. |
 | `entityTree(ui)` | The entity tree's `TreeView` (in the Inspector's world; item keys are the application's entity ids), invalid while off. For tests and tools. |
+| `detailEditor(ui, component, path)` | The detail panel's editor of a field of the selected entity (in the Inspector's world): `component` is the application's, `path` as `readField` names it (`"size.x"`; an optional's presence checkbox `"color?"`). Invalid while the field is not shown. For tests and tools. |
+| `undoStack(ui)` | The Inspector's `UndoStack`: every change it made to the application's world, as undo steps (labels such as `Change BoxVisual.size.x`, `Add Tooltip`). Null before dev tools are installed. |
 | `kAvailable` | Whether this build has dev tools. |
 | `kDevLayer` | 255: the draw layer dev tools use in the application's window. |
 
@@ -3495,12 +3499,35 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   entities widgets made for themselves (tagged `WidgetPart`: a button's label, a slider's
   knob, a tree's rows; the application's entities inside them are listed either way);
   **Observers** shows flecs observers and systems (an entity's `observe` handlers are its
-  children). Below the tree: the selected entity's line and the number of scene entities.
+  children). Below the tree: the number of scene entities.
   The tree view makes rows only for what is in view, so a fully expanded tree of 1261
   entities adds about 0.6 ms per frame (ui_bench, an M-series Mac; 2461: 1 ms), mostly
   rebuilding the item list; collapsed, nothing measurable.
-- **Still to come:** the component editor, picking in the application's window, handles
-  and templates (see the design note).
+- **The detail panel** (right of the tree) shows the selected entity's components, one
+  section each, with a header that folds it (kept per component while other entities are
+  selected): first what the application sets, then what the engine computes (read only:
+  `LayoutRect`, `WorldTransform2D`, `Hovered`...), then components without a description
+  (by name and size; describe yours with `reflect<C>`, below). Internal components are
+  only counted. Each described field gets an editor by its type: numbers a `NumberField`
+  without buttons (2 decimals for floats; Up/Down step by 1), `bool` a `Checkbox`, enums a
+  `Dropdown` of their names, strings a text field (written as typed), small vectors
+  (`vec2`, `vec4`, padding) a number field per member, colors (`vec4` fields named
+  color, tint, a gradient's from/to) a swatch that opens a `ColorPicker`, structs such
+  as `SizeRule` their members indented below their name, `std::optional` a checkbox
+  (has a value) and the value's editor (editing it sets it), and everything else (lists,
+  entities, 64-bit keys) its JSON in a text field, applied on Enter or when it loses
+  focus (JSON that does not fit goes back). Editors follow the application's values every
+  frame, except a text being typed. An edit is laid out before the frame is drawn.
+  **Add component** lists the described components the entity lacks; each section of an
+  editable component has a remove button (×).
+- **Undo:** every edit, addition and removal is a step on the Inspector's undo stack
+  (`undoStack(ui)`): the Undo and Redo buttons above the panel (their tooltips name the
+  step) and Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y (Cmd on a Mac) in the Inspector go through it; a
+  drag on a color or a typing burst is one step. A text field with focus keeps the
+  shortcuts for its own text. Removing a widget's component (a `Checkbox`) leaves the parts
+  it made; adding it back makes new ones.
+- **Still to come:** picking in the application's window, handles and templates (see the
+  design note).
 - **On the web** (no OS windows) the Inspector is a window inside the page on
   `kDevLayer`, in front of the application; it can be dragged and closed like other
   in-page windows. The two worlds share the page's input: the Inspector gets the pointer
@@ -3538,7 +3565,7 @@ plum::reflect<Health>(world).member(&Health::value, "value").member(&Health::lab
 | `readField(entity, component, path)` | The field as JSON; `path` is a member, dotted for members of members, or empty for the whole component. `nullopt` when the entity lacks the component or the path names no described field. |
 | `writeField(entity, component, path, json)` | Writes an editable component's field. An object may name some members only (members the type no longer has are skipped). Nothing changes when the JSON does not fit. Applies the engine's rules: the component counts as set (observers such as asset loading and widget updates see it) and its layout root is laid out again. Typed forms `readField<C>(entity, path)`, `writeField<C>(...)`. |
 | `reflect<C>(world, role = Editable)` | Gives an application component its role and returns the flecs builder to describe its members with `.member(&C::field, "name")`. |
-| `reflectOptional<T>(world)`, `reflectVector<T>(world)` | Describe `std::optional<T>` and `std::vector<T>` of a described `T` for use in members. |
+| `reflectOptional<T>(world)`, `reflectVector<T>(world)` | Describe `std::optional<T>` and `std::vector<T>` of a described `T` for use in members. An optional's type entity carries `OptionalType{value}` (the type of its value), which tells tools an optional from a list. |
 
 - **JSON forms:** numbers and `true`/`false`; vectors `{"x":1, "y":2}` (and `z`, `w`);
   enums by name (`"Row"`); strings; `std::optional` as a list of zero or one values

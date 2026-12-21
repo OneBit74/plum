@@ -81,6 +81,7 @@ void reflectKeys(flecs::world& world) {
         }
         return &(*value)[index];
       });
+  world.component<Key>().set<OptionalType>({flecs::U64});
   world.component<Key>()
       .opaque(world.vector(flecs::U64))
       .serialize([](const flecs::serializer* s, const Key* value) {
@@ -409,6 +410,7 @@ void registerWidgetReflection(flecs::world& world) {
       .member(&NumberField::max, "max")
       .member(&NumberField::step, "step")
       .member(&NumberField::decimals, "decimals")
+      .member(&NumberField::buttons, "buttons")
       .member(&NumberField::width, "width")
       .member(&NumberField::size, "size");
   as<ProgressBar>(world, kEditable)
@@ -489,7 +491,7 @@ void registerOtherReflection(flecs::world& world) {
   internal<PersistRestored, PendingScroll>(world);
   as<Animated>(world, kEditable).member(&Animated::paused, "paused");
   events<AnimationFinished>(world);
-  internal<AnimationClock, Bindings, Reflection>(world);
+  internal<AnimationClock, Bindings, Reflection, OptionalType>(world);
 }
 
 void registerComponents(flecs::world& world) {
@@ -508,6 +510,7 @@ void registerReflection(flecs::world& world) {
     return;
   }
   world.component<Reflection>();
+  world.component<OptionalType>();
   world.add<ReflectionRegistered>();
   registerValueTypes(world);
   registerComponents(world);

@@ -417,6 +417,14 @@ if (results.every((r) => r.startsWith('PASS'))) {
     // Its entity tree lists the sandbox's world: a click on the first row selects the root.
     await click(rootRow.x, rootRow.y);
     await expectLine(/sandbox: inspector selected scene #\d+/, 'the root row in the entity tree');
+    // Its detail panel shows the root's components: Up in the x position's field moves the
+    // scene by a pixel (an undo step of the Inspector), Down moves it back (the same step).
+    const positionX = await anchorOf('InspectorPositionX');
+    await click(positionX.x, positionX.y);
+    await key('ArrowUp', 'ArrowUp', 38, '');
+    await expectLine(/sandbox: inspector can undo Change Transform2D\.position\.x/, 'a field edited in the detail panel');
+    await key('ArrowDown', 'ArrowDown', 40, '');
+    await sleep(100);
     // Dragged by its title, then closed by its own button where it went: both reach the
     // Inspector (its close button turns dev mode off, which the sandbox reports).
     await drag([title.x, title.y], [title.x + 400, title.y + 100]);  // it stays inside the page (keepInView)

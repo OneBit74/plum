@@ -233,6 +233,24 @@ int main() {
           logAnchorsWhenLaidOut(row);
         }
       }
+      // The detail panel's editor of the root's x position, once the root is selected (the
+      // browser test steps it), and the Inspector's undo steps.
+      static flecs::entity anchoredX;
+      if (const flecs::entity inspector = dev::inspectorWindow(ui);
+          inspector.is_valid() && inspector.has<InCanvasWindow>() && dev::selected(ui) == root) {
+        const flecs::entity x = dev::detailEditor(ui, world.component<Transform2D>(), "position.x");
+        if (x.is_valid() && x != anchoredX && x.get<NumberField>().field.is_valid()) {
+          anchoredX = x;
+          x.get<NumberField>().field.set<Anchor>({"InspectorPositionX"});
+          logAnchorsWhenLaidOut(x);
+        }
+      }
+      static std::string reportedUndo;
+      if (const UndoStack* history = dev::undoStack(ui);
+          history != nullptr && history->undoLabel().get() != reportedUndo) {
+        reportedUndo = history->undoLabel().get();
+        report("inspector can undo %s", reportedUndo.empty() ? "nothing" : reportedUndo.c_str());
+      }
       // What the Inspector selects (its entity tree; later picking in the window).
       static flecs::entity reportedSelection;
       if (const flecs::entity selected = dev::selected(ui); selected != reportedSelection) {

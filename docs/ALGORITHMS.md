@@ -584,7 +584,7 @@ in the same commit (see `CLAUDE.md`).
 
 ## Inspector
 
-`plum/dev/src/entity_tree.cpp`, `plum/dev/src/dev_mode.cpp`
+`plum/dev/src/entity_tree.cpp`, `plum/dev/src/detail_panel.cpp`, `plum/dev/src/dev_mode.cpp`
 
 - **Entity tree items** are rebuilt from the application's world after each application
   update: a depth-first walk from the roots (the main root, parentless `NativeWindow`s)
@@ -609,6 +609,28 @@ in the same commit (see `CLAUDE.md`).
   its parent chain that the tree lists (walk from the root down, skipping hidden parts,
   stopping at an internal); selecting from code adds its whole parent chain to the
   expanded set.
+- **Detail panel editors** are chosen from the field's flecs meta type, recursively: a
+  primitive gets a checkbox (bool) or a number field (up to 32-bit integers and floats;
+  64-bit ones would lose digits in a float and go to JSON), an enum a dropdown of its
+  constants (children of the enum's entity with a `(Constant, value)` pair), an opaque type
+  serialized as a string a text field, a struct a row of number fields when it has at most
+  four numeric members, a color picker when it is a `vec4` named like a color, otherwise
+  its members as rows; an optional (`OptionalType` on its type) a checkbox and its value's
+  editor; anything else a JSON text field. Each editor keeps a *field access* (component,
+  dotted path, and for optionals a path inside the value): reading an optional's part
+  parses the optional's JSON value into a scratch value of its type (`ecs_value_new`,
+  `ecs_ptr_from_json`) and serializes the member found by a meta cursor; writing replaces
+  that member in the scratch value and writes the whole optional back.
+- **Refresh:** the sections are rebuilt when the selected entity or its archetype (its
+  table pointer: any added or removed component) changes; otherwise each frame reads every
+  shown field as JSON (O(fields of the selected entity)) and updates an editor only when
+  the text differs from what it last showed; a text field with focus is skipped and
+  offered again next frame. A write clears the remembered text, so a value the
+  component did not take is shown again from the component.
+- **Edits after the update:** the Inspector's world is updated after the application's,
+  so its edits come after the application's layout. Each write (and each undo or redo of
+  an Inspector step, wrapped in a counting command) increments a counter; when it moved,
+  `UiSystem::applyDevChanges` lays out and places widgets again before the frame is drawn.
 
 ## Assets and services
 

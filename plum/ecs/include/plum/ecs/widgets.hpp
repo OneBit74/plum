@@ -305,6 +305,7 @@ struct NumberField {
   float max{std::numeric_limits<float>::infinity()};
   float step{1.0F};
   int decimals{0};      // digits after the decimal separator shown and kept
+  bool buttons{true};   // the minus and plus buttons; false: the text field alone (keys still step)
   float width{72.0F};   // of the text field
   float size{0.0F};     // text size, pixels per em; 0: the theme's textSize
 
