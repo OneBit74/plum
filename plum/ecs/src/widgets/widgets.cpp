@@ -116,6 +116,10 @@ void keepWindowsInView(flecs::world& world, glm::vec2 fallback) {
     if (!context.keepInView || e.has<BeingDragged>() || stackingContextOf(e) != e) {
       return;
     }
+    // A window a container places is where layout puts it (layout would undo the shift).
+    if (const flecs::entity parent = e.parent(); parent.id() != 0 && parent.has<LayoutContainer>() && isLayoutItem(e)) {
+      return;
+    }
     // The window it is shown in (several native windows), else the renderer's.
     glm::vec2 viewport = viewportOf(e);
     if (viewport.x <= 0.0F || viewport.y <= 0.0F) {

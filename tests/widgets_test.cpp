@@ -367,6 +367,16 @@ TEST_F(WidgetsTest, WindowsAreShiftedBackIntoTheViewport) {
   EXPECT_EQ(window.get<Transform2D>().position, glm::vec2(-50, -20));
 }
 
+// A window a container places stays where layout puts it, even past the viewport's edge:
+// shifting it would be undone by the next layout (and a reused layout would be stale).
+TEST_F(WidgetsTest, AWindowAContainerPlacesIsNotShiftedIntoView) {
+  item(root, {SizeRule::fixed(300), SizeRule::fixed(450)});
+  const flecs::entity window = item(root, {SizeRule::fixed(200), SizeRule::fixed(200)}).set<plum::StackingContext>({});
+  frame();
+  frame();
+  EXPECT_EQ(window.get<Transform2D>().position, glm::vec2(0, 450));  // its bottom at 750 > 600
+}
+
 // --- Focus ring ---
 
 TEST_F(WidgetsTest, TheFocusRingIsAnEntityAroundTheFocusedOne) {

@@ -259,7 +259,9 @@ void UiSystem::showInCanvas(flecs::entity root, flecs::entity window, int count,
   window.child_of(root)
       .set<Transform2D>({.position = at})
       .set<DrawOrder>({.layer = highest})
-      .set<LayoutItem>({SizeRule::fixed(config.size.x), SizeRule::fit()})
+      // `size` as an OS window's, with the title row inside it (at least the content's
+      // minimum, as layout keeps every container).
+      .set<LayoutItem>({SizeRule::fixed(config.size.x), SizeRule::fixed(config.size.y)})
       .set<Themed>({.box = ThemeColor::Window, .border = ThemeColor::Border, .radius = ThemeRadius::Window})
       .set<BorderVisual>({.width = 1.0F})
       .set<ShadowVisual>({})
@@ -320,6 +322,14 @@ void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
       InCanvasWindow& inCanvas = entity.ensure<InCanvasWindow>();
       if (inCanvas.title.is_alive() && inCanvas.title.get<TextVisual>().text != config.title) {
         detail::setLabel(inCanvas.title, config.title);
+      }
+      // Resized by code: the window follows.
+      if (const LayoutItem* item = entity.try_get<LayoutItem>();
+          item != nullptr && (item->width.value != config.size.x || item->height.value != config.size.y)) {
+        LayoutItem& resized = entity.ensure<LayoutItem>();
+        resized.width = SizeRule::fixed(config.size.x);
+        resized.height = SizeRule::fixed(config.size.y);
+        entity.modified<LayoutItem>();
       }
       // Moved by code: the window follows; dragged by the user: `position` follows.
       if (config.position && config.position != inCanvas.position) {

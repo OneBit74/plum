@@ -688,7 +688,7 @@ contexts only.
 |---|---|---|---|
 | `order` | `uint16_t` | `0` | Higher draws in front of its siblings. Setting the component with `0` puts it in front of its existing siblings (new windows open on top); give a value to place it yourself, with `set` (changing it in place through `ensure` is not seen). Equal orders: the older entity is behind. |
 | `raiseOnPress` | `bool` | `true` | A press anywhere inside brings it to the front of its siblings. |
-| `keepInView` | `bool` | `true` | `updateWidgets` shifts an outermost window back inside the viewport when it grew or was moved past an edge (not while it is dragged). Windows larger than the viewport keep their top-left corner in view. |
+| `keepInView` | `bool` | `true` | `updateWidgets` shifts an outermost window back inside the viewport when it grew or was moved past an edge (not while it is dragged, and not when its parent's `LayoutContainer` places it: layout decides there). Windows larger than the viewport keep their top-left corner in view. |
 
 Helpers: `bringToFront(entity)` (in front of its siblings, and every context around it in
 front of theirs); `stackingContextOf(entity)` (the outermost context around it);
@@ -1929,7 +1929,7 @@ palette.observe<plum::CloseRequested>([palette](plum::CloseRequested&) {
 
 | Field of `NativeWindow` | Meaning |
 |---|---|
-| `title`, `size` | The window's title and content size (logical pixels). Changes from code are applied; a size the user drags is written back. The window is kept at least as large as its content's minimum size (it grows when the content needs more, and the user cannot drag it smaller). |
+| `title`, `size` | The window's title and content size (logical pixels). Changes from code are applied; a size the user drags is written back. The window is kept at least as large as its content's minimum size (it grows when the content needs more, and the user cannot drag it smaller). An in-canvas window is `size` with its title row inside. |
 | `position` | Top-left in screen coordinates; unset: a little in from the main window's corner. Follows the window when the user moves it (in-canvas windows: when dragged); set it to move the window. |
 | `resizable`, `decorated`, `floating` | The user can resize it; the window system's title bar and border; stays above all windows. |
 | `ownedByMain` | Belongs to the main window (default): stays above it, follows it to the background and minimizes with it (macOS so far). |

@@ -589,8 +589,11 @@ TEST(NativeWindowWithoutSystemTest, BecomesAWindowInsideTheMainOne) {
   EXPECT_EQ(ui.nativeWindow(tool), nullptr);
   EXPECT_EQ(tool.parent(), root);  // part of the main window's scene
   ASSERT_TRUE(tool.has<plum::InCanvasWindow>());
-  EXPECT_EQ(tool.get<plum::LayoutRect>().size.x, 220.0F);
+  EXPECT_EQ(tool.get<plum::LayoutRect>().size, glm::vec2(220.0F, 120.0F));  // its size, title row inside
   EXPECT_TRUE(apply.has<plum::LayoutRect>());
+  tool.ensure<plum::NativeWindow>().size = {260, 150};  // resized from code
+  ui.update(root, {}, renderer);
+  EXPECT_EQ(tool.get<plum::LayoutRect>().size, glm::vec2(260.0F, 150.0F));
   const flecs::entity title = tool.get<plum::InCanvasWindow>().title;
   EXPECT_EQ(title.get<plum::TextVisual>().text, "Tool");
   tool.ensure<plum::NativeWindow>().title = "Renamed";
