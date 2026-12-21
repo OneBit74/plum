@@ -251,7 +251,12 @@ int main() {
         reportedUndo = history->undoLabel().get();
         report("inspector can undo %s", reportedUndo.empty() ? "nothing" : reportedUndo.c_str());
       }
-      // What the Inspector selects (its entity tree; later picking in the window).
+      static bool reportedSelectMode = false;
+      if (dev::selectMode(ui) != reportedSelectMode) {
+        reportedSelectMode = dev::selectMode(ui);
+        report("inspector select mode %s", reportedSelectMode ? "on" : "off");
+      }
+      // What the Inspector selects (its entity tree, or a click in select mode).
       static flecs::entity reportedSelection;
       if (const flecs::entity selected = dev::selected(ui); selected != reportedSelection) {
         reportedSelection = selected;

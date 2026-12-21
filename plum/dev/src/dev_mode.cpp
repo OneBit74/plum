@@ -13,6 +13,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -36,12 +37,21 @@
 #include "plum/ecs/undo.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "detail_panel.hpp"
+#include "select_mode.hpp"
 #include "entity_tree.hpp"
 
 namespace plum::dev {
 namespace {
 
 class Inspector final : public DevHooks {
+  // Select mode (D5, D6): what one of the application's windows' pointers did.
+  struct PointerUse {
+    bool wasDown{false};
+    bool devHolds{false};  // a press that selected is held: the application sees nothing of it
+    bool inside{false};
+    glm::vec2 position{0.0F};
+  };
+
  public:
   explicit Inspector(const DevToolsConfig& config) : config_(config) {}
 
@@ -50,11 +60,40 @@ class Inspector final : public DevHooks {
   // the design note): the Inspector takes the pointer while it is over it or while a press
   // that began on it is held, and the keys after a press on it, until a press elsewhere.
   // The application then sees the pointer away from everything, without buttons or wheel.
-  UiInput beforeUpdate(UiSystem& /*ui*/, flecs::entity /*root*/, const UiInput& input) override {
+  //
+  // Then select mode (and Alt+click) in the main window, where the pointer is not the
+  // Inspector's: see takePointer().
+  UiInput beforeUpdate(UiSystem& /*ui*/, flecs::entity root, const UiInput& input) override {
     if (pressed(input.events)) {
       enabled_ = !enabled_;
     }
+    if (window_.is_valid() && selectShortcut(input.events, shortcutStyleOf(root.world()))) {
+      setSelectMode(!selectMode_);
+    }
     devInput_ = {.seconds = input.seconds};
+    bool toInspector = false;
+    UiInput application = shareInPage(input, toInspector);
+    if (window_.is_valid() && !toInspector) {
+      application.pointer = takePointer(root, application.pointer, main_);
+    } else {
+      main_.wasDown = input.pointer.primaryDown;
+      main_.inside = false;
+    }
+    return application;
+  }
+
+  // The application's native windows: select mode and Alt+click there too.
+  PointerState windowPointer(UiSystem& /*ui*/, flecs::entity window, const PointerState& pointer) override {
+    if (!window_.is_valid()) {
+      natives_.clear();
+      return pointer;
+    }
+    return takePointer(window, pointer, natives_[window.id()]);
+  }
+
+  // The in-page Inspector's share of the page's input (see beforeUpdate); the rest is the
+  // application's.
+  UiInput shareInPage(const UiInput& input, bool& toInspector) {
     if (!window_.is_valid() || !window_.has<InCanvasWindow>()) {
       holder_ = Holder::None;
       keysToInspector_ = false;
@@ -74,8 +113,7 @@ class Inspector final : public DevHooks {
       keysToInspector_ = secondary;
     }
     const bool over = pointer.inside && onInspector(pointer.position);
-    const bool toInspector =
-        holder_ == Holder::Inspector || (holder_ == Holder::None && over) || secondary;
+    toInspector = holder_ == Holder::Inspector || (holder_ == Holder::None && over) || secondary;
     wasDown_ = pointer.primaryDown;
     if (!pointer.primaryDown) {
       holder_ = Holder::None;  // released (this frame's release went to the holder)
@@ -100,6 +138,9 @@ class Inspector final : public DevHooks {
     if (window_.is_valid() && pressed(windowEvents())) {  // in the Inspector's OS window
       enabled_ = !enabled_;
     }
+    if (window_.is_valid() && selectShortcutElsewhere(ui, root.world())) {
+      setSelectMode(!selectMode_);
+    }
     if (enabled_ && !window_.is_valid()) {
       open(ui, root.world());
     } else if (!enabled_ && window_.is_valid()) {
@@ -116,6 +157,10 @@ class Inspector final : public DevHooks {
       detail_->refresh();
     }
     ui_->update(root_, devInput_, renderer);
+    renderer_ = &renderer;
+    if (window_.is_valid()) {
+      updateHover(ui, root, renderer);
+    }
     if (writes_ != laidOutWrites_) {  // the Inspector's update edited the application's world
       laidOutWrites_ = writes_;
       ui.applyDevChanges(root, renderer);  // drawn with its new layout in this frame
@@ -135,10 +180,30 @@ class Inspector final : public DevHooks {
     }
   }
 
-  void afterDraw(UiSystem& /*ui*/, flecs::entity /*root*/, IRenderer& renderer) override {
-    if (window_.is_valid()) {
-      ui_->draw(root_, renderer);
+  void afterDraw(UiSystem& ui, flecs::entity root, IRenderer& renderer) override {
+    if (!window_.is_valid()) {
+      return;
     }
+    ui_->draw(root_, renderer);
+    if (!overlay_ || !overlay_->target().is_valid() || !hoverWindow_.is_alive()) {
+      return;
+    }
+    if (hoverWindow_ == root) {
+      overlay_->draw(renderer);  // the main window's surface is current
+      return;
+    }
+    // Into the native window that shows the entity, then back (as UiSystem::draw does).
+    const std::optional<SurfaceId> surface = ui.nativeSurface(hoverWindow_);
+    const IWindow* window = ui.nativeWindow(hoverWindow_);
+    if (!surface || window == nullptr) {
+      return;
+    }
+    const SurfaceId before = renderer.currentSurface();
+    const float mainScale = renderer.contentScale();
+    const glm::vec2 mainSize = glm::round(renderer.viewportSize() * mainScale);
+    renderer.beginSurface(*surface, window->framebufferSize(), window->contentScale());
+    overlay_->draw(renderer);
+    renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
   }
 
   void configure(const DevToolsConfig& config) { config_ = config; }
@@ -157,6 +222,21 @@ class Inspector final : public DevHooks {
     return detail_ ? detail_->editor(component, path) : flecs::entity{};
   }
   [[nodiscard]] DetailPanel* detail() const { return detail_.get(); }
+  void setSelectMode(bool on) {
+    selectMode_ = on;
+    if (selectSwitch_.is_alive() && selectSwitch_.get<ToggleSwitch>().on != on) {
+      selectSwitch_.ensure<ToggleSwitch>().on = on;
+      selectSwitch_.modified<ToggleSwitch>();
+    }
+    if (!on && overlay_) {
+      overlay_->hide();
+    }
+  }
+  [[nodiscard]] bool selectMode() const { return enabled_ && selectMode_; }
+  [[nodiscard]] flecs::entity hovered() const {
+    return overlay_ && window_.is_valid() ? overlay_->target() : flecs::entity{};
+  }
+  [[nodiscard]] const HoverOverlay* overlay() const { return overlay_.get(); }
 
  private:
   void close() {
@@ -172,6 +252,80 @@ class Inspector final : public DevHooks {
     closing_ = true;
     holder_ = Holder::None;
     keysToInspector_ = false;
+  }
+
+  // What the application's window whose scene is `windowRoot` gets of `pointer`: in select
+  // mode nothing (the pointer over nothing, no buttons or wheel), and a press selects what
+  // is drawn there (ClickPicker); outside it a press with Alt held does the same, and the
+  // application sees nothing of that press until its release.
+  PointerState takePointer(flecs::entity windowRoot, const PointerState& pointer, PointerUse& use) {
+    use.position = pointer.position;
+    use.inside = pointer.inside;
+    for (const PointerButtonEvent& change : buttonTransitions(pointer, use.wasDown)) {
+      if (change.down && (selectMode_ || pointer.modifiers.alt)) {
+        use.devHolds = true;
+        select(picker_.click(windowRoot, change.position, selected(), renderer_));
+      }
+    }
+    use.wasDown = pointer.primaryDown;
+    const bool take = selectMode_ || use.devHolds;
+    if (!pointer.primaryDown) {
+      use.devHolds = false;  // released (this frame's release is still taken)
+    }
+    return take ? PointerState{.position = glm::vec2{-1.0e6F}} : pointer;
+  }
+
+  // The entity under the pointer in select mode, outlined: in the main window or the
+  // application's native window the pointer is in.
+  void updateHover(UiSystem& ui, flecs::entity root, const IRenderer& renderer) {
+    flecs::entity target;
+    hoverWindow_ = {};
+    glm::vec2 size{0.0F};
+    if (selectMode_ && main_.inside) {
+      target = pickVisual(root, main_.position, &renderer);
+      hoverWindow_ = root;
+      const WindowViewport* viewport = root.try_get<WindowViewport>();
+      size = viewport != nullptr ? viewport->size : renderer.viewportSize();
+    }
+    for (auto it = natives_.begin(); it != natives_.end();) {
+      const flecs::entity window{root.world().c_ptr(), it->first};
+      if (!window.is_alive() || ui.nativeWindow(window) == nullptr) {
+        it = natives_.erase(it);
+        continue;
+      }
+      if (selectMode_ && !hoverWindow_.is_valid() && it->second.inside) {
+        target = pickVisual(window, it->second.position, &renderer);
+        hoverWindow_ = window;
+        const WindowViewport* viewport = window.try_get<WindowViewport>();
+        size = viewport != nullptr ? viewport->size : glm::vec2{0.0F};
+      }
+      ++it;
+    }
+    if (target != overlay_->target()) {
+      requestFrame(root.world());  // drawn where the pointer is now
+    }
+    overlay_->show(target, size, renderer);
+  }
+
+  [[nodiscard]] static bool selectShortcut(std::span<const InputEvent> events, ShortcutStyle style) {
+    return std::ranges::any_of(events, [style](const InputEvent& event) {
+      const auto* key = std::get_if<KeyEvent>(&event);
+      return key != nullptr && key->key == Key::C && key->action == KeyAction::Press && key->modifiers.shift &&
+             !key->modifiers.alt && primaryModifier(key->modifiers, style);
+    });
+  }
+
+  // The select-mode shortcut pressed in the Inspector's OS window or in one of the
+  // application's native windows (the main window's: beforeUpdate).
+  [[nodiscard]] bool selectShortcutElsewhere(UiSystem& ui, flecs::world app) const {
+    const ShortcutStyle style = shortcutStyleOf(app);
+    bool found = selectShortcut(windowEvents(), style);
+    app.each([&](flecs::entity window, const NativeWindow&) {
+      if (const IWindow* os = ui.nativeWindow(window); os != nullptr && selectShortcut(os->inputEvents(), style)) {
+        found = true;
+      }
+    });
+    return found;
   }
 
   [[nodiscard]] bool pressed(std::span<const InputEvent> events) const {
@@ -214,12 +368,19 @@ class Inspector final : public DevHooks {
       // The undo shortcuts with nothing focused in an in-page Inspector (keys then go to
       // this root; an OS window's go to the window, see open()).
       useUndoStack(root_, history_);
+      overlay_ = std::make_unique<HoverOverlay>(*world_, themeOf(*world_).smallTextSize);
     }
+    selectMode_ = true;  // on when dev mode opens (D5)
     window_ = makeNativeWindow(*world_, {.title = "Inspector", .size = {760.0F, 560.0F}})
                   .set<Persist>({"plum-dev/inspector"});
     window_.observe<CloseRequested>([this](CloseRequested&) { closeRequested_ = true; });
     useUndoStack(window_, history_);  // Ctrl+Z / Ctrl+Shift+Z (Cmd on a Mac) in the Inspector
     const float small = themeOf(*world_).smallTextSize;
+    selectSwitch_ = spawn(window_, ToggleSwitch{.on = selectMode_, .label = "Select in the application", .size = small},
+                          Tooltip{.text = "Clicks in the application select what is drawn there; a second click on the "
+                                          "same place selects its parent. Ctrl+Shift+C (Cmd+Shift+C on a Mac). Off: "
+                                          "Alt+click selects."});
+    selectSwitch_.observe<Toggled>([this](Toggled& toggled) { setSelectMode(toggled.on); });
     // The entity tree on the left, the selected entity's details on the right.
     const flecs::entity columns =
         spawn(window_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 10, .align = LayoutAlign::Stretch},
@@ -254,7 +415,7 @@ class Inspector final : public DevHooks {
       selected_ = flecs::entity{appRoot_.world().c_ptr(), changed.key};
       detail_->show(selected_);
     });
-    detail_ = std::make_unique<DetailPanel>(columns, history_, writes_, small);
+    detail_ = std::make_unique<DetailPanel>(columns, history_, writes_, small, [this](flecs::entity e) { select(e); });
     detail_->show(selected());
     count_ = makeLabel(window_, "", small, ThemeColor::TextDim);
     shownCount_ = std::numeric_limits<std::size_t>::max();
@@ -365,6 +526,14 @@ class Inspector final : public DevHooks {
   UiInput devInput_{};  // the Inspector's share of this frame's input (beforeUpdate)
   Holder holder_{Holder::None};
   bool wasDown_{false};
+  bool selectMode_{true};
+  PointerUse main_;
+  std::map<flecs::entity_t, PointerUse> natives_;  // the application's native windows
+  ClickPicker picker_;
+  std::unique_ptr<HoverOverlay> overlay_;  // in the Inspector's world (made with it)
+  flecs::entity hoverWindow_;  // the application's window root the overlay is drawn in
+  flecs::entity selectSwitch_;
+  const IRenderer* renderer_{nullptr};  // the application's, from the last update (measures text)
   bool keysToInspector_{false};
   bool enabled_{false};
   bool closeRequested_{false};
@@ -434,6 +603,23 @@ void select(UiSystem& ui, flecs::entity entity) {
 flecs::entity selected(const UiSystem& ui) {
   const Inspector* inspector = inspectorOf(ui);
   return inspector != nullptr ? inspector->selected() : flecs::entity{};
+}
+
+void setSelectMode(UiSystem& ui, bool on) {
+  if (inspectorOf(ui) == nullptr) {
+    install(ui);
+  }
+  inspectorOf(ui)->setSelectMode(on);
+}
+
+bool selectMode(const UiSystem& ui) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr && inspector->selectMode();
+}
+
+flecs::entity hovered(const UiSystem& ui) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr ? inspector->hovered() : flecs::entity{};
 }
 
 UndoStack* undoStack(const UiSystem& ui) {

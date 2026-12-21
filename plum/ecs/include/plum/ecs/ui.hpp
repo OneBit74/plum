@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <utility>
@@ -87,6 +88,11 @@ class DevHooks {
   virtual UiInput beforeUpdate(UiSystem& ui, flecs::entity root, const UiInput& input) = 0;
   /// At the end of UiSystem::update, with its arguments (the input as passed to update).
   virtual void afterUpdate(UiSystem& ui, flecs::entity root, const UiInput& input, IRenderer& renderer) = 0;
+  /// In UiSystem::update, for each native window: the pointer its scene gets this frame
+  /// (dev tools may keep it: the Inspector's select mode). After beforeUpdate.
+  virtual PointerState windowPointer(UiSystem& /*ui*/, flecs::entity /*window*/, const PointerState& pointer) {
+    return pointer;
+  }
   /// At the end of UiSystem::draw (the main window's surface is current again).
   virtual void afterDraw(UiSystem& ui, flecs::entity root, IRenderer& renderer) = 0;
 };
@@ -121,6 +127,8 @@ class UiSystem {
   }
   /// The OS window of a NativeWindow entity (null: none, or not made yet).
   [[nodiscard]] IWindow* nativeWindow(flecs::entity entity) const;
+  /// The renderer surface a NativeWindow entity is drawn into (nullopt: no OS window yet).
+  [[nodiscard]] std::optional<SurfaceId> nativeSurface(flecs::entity entity) const;
   /// The pointer, focus and scrolling of a NativeWindow entity's window (null: none).
   [[nodiscard]] FocusManager* focus(flecs::entity window);
 

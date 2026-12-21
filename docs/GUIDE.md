@@ -1292,6 +1292,14 @@ order (layer, stacking context, z, scene order), transforms, `Hidden` and scroll
 a stacking context's area in front of the point blocks it. `pickTopmost` also returns
 such blocking areas.
 
+For tools, `pickVisual(root, point, renderer)` returns the topmost entity *drawn* at a
+point, by the same rules but whether it is `Interactive` or not, and behind a modal too
+(the Inspector's select mode uses it). What counts as drawn is `visualArea(entity,
+renderer)`: a `VisualArea{center, size, radii}` in the entity's own coordinates: its
+`LayoutRect` (laid-out containers without a visual too), else its box, image, gradient or
+border, a text by its lines (needs the renderer for its font), a path by its control
+points plus half its stroke.
+
 A drag updates the target's `WorldTransform2D` in the same frame (through
 `updateWorldTransforms(entity, parentWorld)`, which recomputes one subtree), so dragged
 things do not lag a frame behind the pointer.
@@ -1944,7 +1952,8 @@ palette.observe<plum::CloseRequested>([palette](plum::CloseRequested&) {
   inside it, `keepInView` keeps windows inside it. `WindowViewport{size}` on every window
   root (the main root too) holds that size; `viewportOf(entity)` / `windowRootOf(entity)`
   find it from any entity. `ui.focus(window)` is a native window's `FocusManager`,
-  `ui.nativeWindow(entity)` its `IWindow`.
+  `ui.nativeWindow(entity)` its `IWindow`, `ui.nativeSurface(entity)` the renderer surface
+  it is drawn into.
 - **Closing.** The window's close button emits `CloseRequested{CloseReason::WindowButton}`
   on the entity; nothing closes by itself. Deleting the entity closes the window (from a
   handler of one of its own buttons, through `afterEvents`, like any window).
@@ -3478,6 +3487,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 | `select(ui, entity)`, `selected(ui)` | Selects an entity of the application's world in the Inspector (its entity tree opens the ancestors and marks the row), or clears the selection with an invalid entity; the selected entity, invalid when none is or it was deleted. The selection is kept while dev mode is off. |
 | `entityTree(ui)` | The entity tree's `TreeView` (in the Inspector's world; item keys are the application's entity ids), invalid while off. For tests and tools. |
 | `detailEditor(ui, component, path)` | The detail panel's editor of a field of the selected entity (in the Inspector's world): `component` is the application's, `path` as `readField` names it (`"size.x"`; an optional's presence checkbox `"color?"`). Invalid while the field is not shown. For tests and tools. |
+| `setSelectMode(ui, on)`, `selectMode(ui)` | Select mode (on whenever dev mode opens; `selectMode` is false while dev mode is off): clicks in the application's windows select what is drawn there and the entity under the pointer is outlined (below). |
+| `hovered(ui)` | The entity under the pointer in select mode, invalid when none. |
 | `undoStack(ui)` | The Inspector's `UndoStack`: every change it made to the application's world, as undo steps (labels such as `Change BoxVisual.size.x`, `Add Tooltip`). Null before dev tools are installed. |
 | `kAvailable` | Whether this build has dev tools. |
 | `kDevLayer` | 255: the draw layer dev tools use in the application's window. |
@@ -3526,8 +3537,21 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   drag on a color or a typing burst is one step. A text field with focus keeps the
   shortcuts for its own text. Removing a widget's component (a `Checkbox`) leaves the parts
   it made; adding it back makes new ones.
-- **Still to come:** picking in the application's window, handles and templates (see the
-  design note).
+- **Select mode** (the Inspector's "Select in the application" switch, Ctrl+Shift+C /
+  Cmd+Shift+C in any of the application's windows or the Inspector; on whenever dev mode
+  opens): the application's windows, its native windows included, get no pointer input
+  (no hover, clicks or wheel); keys still reach them. The entity drawn under the pointer
+  (`pickVisual`: interactive or not, in its own turned and scaled coordinates, behind
+  modals too) is tinted and outlined where it is drawn, with a label: its line from the
+  tree, its size, and the scale it is shown at when not 100%. A click selects it; a click
+  on the same place again (within 4 px) selects the selection's parent, up to the
+  window's root, so widget parts (a button's label) lead to their widget. With select
+  mode off the application works and **Alt+click** selects (the application sees nothing
+  of that press). Browsers may keep Ctrl+Shift+C for their own developer tools (Chrome):
+  use the switch there.
+- **Breadcrumb:** above the detail panel the selected entity's ancestors, from the
+  window's root; a click selects one.
+- **Still to come:** handles, the render view and templates (see the design note).
 - **On the web** (no OS windows) the Inspector is a window inside the page on
   `kDevLayer`, in front of the application; it can be dragged and closed like other
   in-page windows. The two worlds share the page's input: the Inspector gets the pointer

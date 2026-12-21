@@ -202,6 +202,13 @@ std::string entityLabel(flecs::entity entity) {
   return label + "  #" + std::to_string(indexOf(entity));
 }
 
+std::string entityShortLabel(flecs::entity entity) {
+  if (const char* name = entity.name().c_str(); name != nullptr && *name != '\0') {
+    return name;
+  }
+  return std::string{kindOf(entity).name};
+}
+
 std::vector<TreeItem> entityTreeItems(std::span<const flecs::entity> roots, std::span<const std::uint64_t> expanded,
                                       const EntityTreeFilter& filter) {
   Builder builder{.filter = filter, .expanded = {expanded.begin(), expanded.end()}, .items = {}};

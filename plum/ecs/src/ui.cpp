@@ -117,9 +117,15 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
     WindowViewport& viewport = entity.ensure<WindowViewport>();
     viewport.size = glm::vec2{static_cast<float>(size.width), static_cast<float>(size.height)} / (scale > 0.0F ? scale : 1.0F);
     place(viewport, *native.window);
+    PointerState pointer = native.window->pointer();
+#if PLUM_DEV_TOOLS
+    if (dev_ != nullptr) {
+      pointer = dev_->windowPointer(*this, entity, pointer);
+    }
+#endif
     frames.push_back({.root = entity,
                       .input = native.input.get(),
-                      .pointer = native.window->pointer(),
+                      .pointer = std::move(pointer),
                       .events = native.window->inputEvents(),
                       .withoutEscape = {},
                       .rawEvents = false,
@@ -478,6 +484,11 @@ void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
 IWindow* UiSystem::nativeWindow(flecs::entity entity) const {
   const auto it = natives_.find(entity.id());
   return it != natives_.end() ? it->second.window.get() : nullptr;
+}
+
+std::optional<SurfaceId> UiSystem::nativeSurface(flecs::entity entity) const {
+  const auto it = natives_.find(entity.id());
+  return it != natives_.end() ? std::optional{it->second.surface} : std::nullopt;
 }
 
 FocusManager* UiSystem::focus(flecs::entity window) {

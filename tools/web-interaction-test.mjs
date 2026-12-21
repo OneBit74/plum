@@ -425,6 +425,35 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: inspector can undo Change Transform2D\.position\.x/, 'a field edited in the detail panel');
     await key('ArrowDown', 'ArrowDown', 40, '');
     await sleep(100);
+    // Select mode is on while the Inspector is open: a click on the sandbox selects what is
+    // drawn there instead of reaching it, a second click on the same place its parent.
+    // Ctrl+Shift+C (Cmd on a Mac) turns it off.
+    await expectLine(/sandbox: inspector select mode on/, 'select mode on with the Inspector');
+    await click(panelHeader.x, panelHeader.y);
+    const picked = await expectLine(/sandbox: inspector selected .*#(\d+)/, 'a click in select mode');
+    await sleep(300);  // the pointer rests on it: outlined with its label
+    const outlined = await send('Page.captureScreenshot', { format: 'png' });
+    if (outlined.result?.data) {
+      fs.writeFileSync(screenshot.replace(/\.png$/, '-select-mode.png'), Buffer.from(outlined.result.data, 'base64'));
+    }
+    await click(panelHeader.x, panelHeader.y);
+    const parent = await expectLine(/sandbox: inspector selected .*#(\d+)/, 'the same place again');
+    if (parent[1] === picked[1]) {
+      throw new Error(`the second click selected #${parent[1]} again, not its parent`);
+    }
+    // The modifiers held as keys of their own, as a person presses them (the page tracks
+    // them from their key events).
+    const mac = process.platform === 'darwin';
+    const primary = mac ? { key: 'Meta', code: 'MetaLeft', vk: 91, bit: 4 } : { key: 'Control', code: 'ControlLeft', vk: 17, bit: 2 };
+    const keyEvent = (type, key, code, vk, modifiers) =>
+      send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers });
+    await keyEvent('keyDown', primary.key, primary.code, primary.vk, primary.bit);
+    await keyEvent('keyDown', 'Shift', 'ShiftLeft', 16, primary.bit | 8);
+    await keyEvent('keyDown', 'C', 'KeyC', 67, primary.bit | 8);
+    await keyEvent('keyUp', 'C', 'KeyC', 67, primary.bit | 8);
+    await keyEvent('keyUp', 'Shift', 'ShiftLeft', 16, primary.bit);
+    await keyEvent('keyUp', primary.key, primary.code, primary.vk, 0);
+    await expectLine(/sandbox: inspector select mode off/, 'Ctrl+Shift+C');
     // Dragged by its title, then closed by its own button where it went: both reach the
     // Inspector (its close button turns dev mode off, which the sandbox reports).
     await drag([title.x, title.y], [title.x + 400, title.y + 100]);  // it stays inside the page (keepInView)

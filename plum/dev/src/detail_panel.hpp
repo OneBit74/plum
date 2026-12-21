@@ -5,6 +5,7 @@
 // described field. Editors follow the application's values every frame (except a text
 // being typed); edits, and adding or removing components, are undo steps.
 
+#include <functional>
 #include <memory>
 #include <optional>
 #include <set>
@@ -47,8 +48,10 @@ class DetailPanel {
  public:
   /// Builds the panel as a child of `parent` (in the Inspector's world). Edits go onto
   /// `history`; `writes` counts every change the panel and its undo steps make to the
-  /// application's world (the Inspector then lays the application out again).
-  DetailPanel(flecs::entity parent, UndoStack& history, int& writes, float textSize);
+  /// application's world (the Inspector then lays the application out again). A click on
+  /// an ancestor in the breadcrumb calls `select` with it.
+  DetailPanel(flecs::entity parent, UndoStack& history, int& writes, float textSize,
+              std::function<void(flecs::entity)> select);
   DetailPanel(const DetailPanel&) = delete;
   DetailPanel& operator=(const DetailPanel&) = delete;
   DetailPanel(DetailPanel&&) = delete;
@@ -70,12 +73,15 @@ class DetailPanel {
   [[nodiscard]] flecs::entity removeButton(flecs::entity component) const;
   [[nodiscard]] flecs::entity undoButton() const { return undo_; }
   [[nodiscard]] flecs::entity redoButton() const { return redo_; }
+  /// The breadcrumb's button for `ancestor` of the shown entity (invalid: not shown).
+  [[nodiscard]] flecs::entity crumb(flecs::entity ancestor) const;
 
   struct Row;
   struct Section;
 
  private:
   void build();
+  void buildCrumbs();
   void addSection(flecs::entity component);
   void addField(flecs::entity parent, const FieldAccess& access, const std::string& name, flecs::entity type, int depth);
   void addReadOnly(flecs::entity parent, const FieldAccess& access, const std::string& name, int depth);
@@ -100,6 +106,10 @@ class DetailPanel {
   float size_;
   flecs::entity panel_;
   flecs::entity title_;
+  flecs::entity crumbs_;  // the shown entity's ancestors (buttons) and itself
+  std::vector<flecs::entity_t> crumbChain_;  // what crumbs_ shows, from the top
+  std::vector<std::pair<flecs::entity_t, flecs::entity>> crumbButtons_;
+  std::function<void(flecs::entity)> select_;
   flecs::entity undo_;
   flecs::entity redo_;
   flecs::entity scroll_;

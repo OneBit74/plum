@@ -415,20 +415,22 @@ bool FieldAccess::write(flecs::entity entity, std::string_view json) const {
 
 // --- DetailPanel ---
 
-DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, int& writes, float textSize)
-    : history_(history), writes_(writes), size_(textSize) {
+DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, int& writes, float textSize,
+                         std::function<void(flecs::entity)> select)
+    : history_(history), writes_(writes), size_(textSize), select_(std::move(select)) {
   panel_ = spawn(parent, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch},
                  LayoutItem{SizeRule::grow(), SizeRule::grow()});
   const flecs::entity top =
       spawn(panel_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center});
-  title_ = makeLabel(top, "Nothing selected", size_, ThemeColor::Text);
-  title_.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
-  title_.ensure<TextVisual>().wrap = true;
+  crumbs_ = spawn(top, LayoutContainer{.direction = LayoutDirection::Row, .gap = 2, .align = LayoutAlign::Center, .wrap = true},
+                  LayoutItem{SizeRule::grow(), SizeRule::fit()});
   const ButtonStyle small{.textSize = size_, .padding = {10.0F, 3.0F, 10.0F, 3.0F}};
   undo_ = compose(makeButton(top, "Undo", small), Tooltip{.text = "Nothing to undo"});
   redo_ = compose(makeButton(top, "Redo", small), Tooltip{.text = "Nothing to redo"});
   undo_.observe<Click>([this](Click&) { history_.undo(); });
   redo_.observe<Click>([this](Click&) { history_.redo(); });
+  title_ = makeLabel(panel_, "Nothing selected", size_, ThemeColor::Text);
+  title_.ensure<TextVisual>().wrap = true;
   scroll_ = spawn(panel_,
                   LayoutContainer{.direction = LayoutDirection::Column, .padding = {6, 6, 6, 6}, .align = LayoutAlign::Stretch},
                   LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{}, surface(ThemeColor::Surface, ThemeRadius::Control));
@@ -461,6 +463,7 @@ void DetailPanel::refresh() {
   if (target_.is_valid()) {
     setText(title_, entityLabel(target_));
   }
+  buildCrumbs();
   for (const std::unique_ptr<Row>& row : rows_) {
     std::optional<std::string> value = row->access.read(target_);
     if (value && value != row->shown && row->show(*value)) {
@@ -484,6 +487,56 @@ flecs::entity DetailPanel::editor(flecs::entity component, std::string_view path
     }
   }
   return {};
+}
+
+flecs::entity DetailPanel::crumb(flecs::entity ancestor) const {
+  for (const auto& [id, button] : crumbButtons_) {
+    if (id == ancestor.id()) {
+      return button;
+    }
+  }
+  return {};
+}
+
+// The shown entity's ancestors from the top as buttons that select them, then the entity:
+// rebuilt when the chain changes.
+void DetailPanel::buildCrumbs() {
+  std::vector<flecs::entity_t> chain;
+  for (flecs::entity e = target_; e.id() != 0 && e.is_alive(); e = e.parent()) {
+    chain.push_back(e.id());
+  }
+  std::ranges::reverse(chain);
+  if (chain == crumbChain_) {
+    return;
+  }
+  crumbChain_ = chain;
+  crumbButtons_.clear();
+  std::vector<flecs::entity> old;
+  crumbs_.children([&old](flecs::entity c) { old.push_back(c); });
+  for (const flecs::entity c : old) {
+    c.destruct();
+  }
+  if (chain.empty()) {
+    return;
+  }
+  const flecs::world app = target_.world();
+  for (std::size_t i = 0; i < chain.size(); ++i) {
+    const flecs::entity e = app.entity(chain[i]);
+    if (i + 1 == chain.size()) {
+      makeLabel(crumbs_, entityShortLabel(e), size_, ThemeColor::Text);
+      break;
+    }
+    const flecs::entity button =
+        compose(makeButton(crumbs_, entityShortLabel(e), {.role = ThemeColor::Surface, .textSize = size_, .padding = {4, 1, 4, 1}}),
+                Tooltip{.text = entityLabel(e)});
+    button.observe<Click>([this, e](Click&) {
+      if (select_) {
+        select_(e);
+      }
+    });
+    crumbButtons_.emplace_back(e.id(), button);
+    makeLabel(crumbs_, "\xE2\x80\xBA", size_, ThemeColor::TextDim);  // U+203A
+  }
 }
 
 flecs::entity DetailPanel::sectionHeader(flecs::entity component) const {

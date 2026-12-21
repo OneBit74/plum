@@ -1,6 +1,7 @@
 #pragma once
 
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -9,6 +10,8 @@
 #include <glm/glm.hpp>
 
 #include "plum/platform/window.hpp"
+#include "plum/render/box.hpp"
+#include "plum/render/renderer.hpp"
 
 namespace plum {
 
@@ -262,6 +265,28 @@ void registerInteractionComponents(flecs::world& world);
 /// the point blocks it (invalid entity). Uses WorldTransform2D from the last
 /// updateWorldTransforms().
 [[nodiscard]] flecs::entity pick(flecs::entity root, glm::vec2 point);
+
+/// Where an entity draws, in its own coordinates (tools: the Inspector picks and outlines
+/// any visual with it): a rectangle around `center`, `size` large, with the corners it is
+/// drawn with.
+struct VisualArea {
+  glm::vec2 center{0.0F};
+  glm::vec2 size{0.0F};
+  CornerRadii radii{0.0F};
+};
+
+/// The area of whatever `entity` draws: its LayoutRect when it is laid out (containers
+/// without a visual too), else its box, image, gradient or border; a text by its lines
+/// (needs `renderer` for the font: nullopt without it), a path by the bounds of its
+/// control points (strokes widen it). nullopt for an entity that draws nothing measurable.
+[[nodiscard]] std::optional<VisualArea> visualArea(flecs::entity entity, const IRenderer* renderer = nullptr);
+
+/// The topmost entity drawn at `point` (logical pixels) below `root`: like pick() (draw
+/// order, stacking contexts, scroll clips, each entity's own turned and scaled
+/// coordinates), but every entity with a visualArea() counts, Interactive or not, and
+/// what lies behind a modal too. For tools (the Inspector's select mode); invalid when
+/// nothing is drawn there.
+[[nodiscard]] flecs::entity pickVisual(flecs::entity root, glm::vec2 point, const IRenderer* renderer = nullptr);
 
 /// The Mac convention that Ctrl+click is a right click. With ShortcutStyle::Mac, filter()
 /// turns primary presses made with Ctrl held into secondaryPresses (context requests) and

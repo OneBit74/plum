@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <functional>
 #include <map>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -55,13 +56,19 @@ class DevModeTest : public ::testing::Test {
     ON_CALL(renderer, beginSurface(_, _, _)).WillByDefault([this](SurfaceId id, FramebufferSize, float) {
       current = id;
     });
-    ON_CALL(renderer, drawBox(_)).WillByDefault([this](const Box&) { ++boxes[current]; });
+    ON_CALL(renderer, drawBox(_)).WillByDefault([this](const Box& box) {
+      ++boxes[current];
+      if (box.layer == dev::kDevLayer) {
+        ++devBoxes[current];
+      }
+    });
     ui.setWindowSystem(&system, &mainWindow);
   }
 
   void frame(std::vector<InputEvent> events = {}, PointerState pointer = {}) {
     ui.update(root, {.pointer = pointer, .events = events}, renderer);
     boxes.clear();
+    devBoxes.clear();
     ui.draw(root, renderer);
   }
   static InputEvent press(Key key) { return KeyEvent{.key = key, .action = KeyAction::Press}; }
@@ -87,6 +94,7 @@ class DevModeTest : public ::testing::Test {
   SurfaceId lastSurface{0};
   SurfaceId current{kMainSurface};
   std::map<SurfaceId, int> boxes;  // drawn in the last frame, per surface
+  std::map<SurfaceId, int> devBoxes;  // ... of them on the dev layer
   flecs::world world;
   UiSystem ui{world};
   flecs::entity root = world.entity().set<Transform2D>({});
@@ -301,6 +309,7 @@ TEST_F(DevModeTest, AnInPageInspectorTakesThePointerOverItAndTheKeysAfterAPressO
   root.observe<KeyInput>([&](KeyInput&) { ++appKeys; });
   dev::setEnabled(ui, true);
   frame();
+  dev::setSelectMode(ui, false);  // the application gets its clicks (select mode: see below)
   frame();
   const flecs::entity window = dev::inspectorWindow(ui);
   ASSERT_TRUE(window.has<InCanvasWindow>());
@@ -310,10 +319,10 @@ TEST_F(DevModeTest, AnInPageInspectorTakesThePointerOverItAndTheKeysAfterAPressO
   };
 
   ASSERT_LT(60.0F, window.get<Transform2D>().position.y + window.get<LayoutRect>().size.y);
-  click({120, 60});  // on the Inspector, over the covered button
+  click({120, 52});  // on the Inspector's title row, over the covered button
   EXPECT_EQ(coveredClicks, 0);
   EXPECT_FALSE(covered.has<Hovered>());
-  frame({press(Key::A)}, {.position = {120, 60}, .inside = true});
+  frame({press(Key::A)}, {.position = {120, 52}, .inside = true});
   EXPECT_EQ(appKeys, 0);  // the keys went to the Inspector after the press on it
 
   click({20, 20});  // beside it
@@ -568,6 +577,122 @@ TEST_F(DevModeTest, TheDetailPanelAddsAndRemovesComponentsAsUndoSteps) {
   EXPECT_FALSE(box.has<Tooltip>());
 }
 
+// --- Select mode ---
+
+TEST_F(DevModeTest, InSelectModeClicksSelectWhatIsDrawnAndRepeatedClicksStepUp) {
+  const flecs::entity panel = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {200, 100}, .pivot = {0, 0}});
+  const flecs::entity button =
+      spawn(panel, Transform2D{.position = {20, 20}}, BoxVisual{.size = {60, 30}, .pivot = {0, 0}}, Interactive{});
+  int clicks = 0;
+  button.observe<Click>([&](Click&) { ++clicks; });
+  dev::setEnabled(ui, true);
+  frame();
+  EXPECT_TRUE(dev::selectMode(ui));  // on when dev mode opens
+  const auto click = [this](glm::vec2 at, KeyModifiers modifiers = {}) {
+    frame({}, {.position = at, .primaryDown = true, .inside = true, .modifiers = modifiers});
+    frame({}, {.position = at, .inside = true, .modifiers = modifiers});
+  };
+
+  click({130, 130});
+  EXPECT_EQ(dev::selected(ui), button);
+  EXPECT_EQ(clicks, 0);  // the application saw nothing
+  EXPECT_FALSE(button.has<Hovered>());
+  click({130, 130});  // the same place again: up to the parent, then the root, where it stays
+  EXPECT_EQ(dev::selected(ui), panel);
+  click({131, 129});
+  EXPECT_EQ(dev::selected(ui), root);
+  click({130, 130});
+  EXPECT_EQ(dev::selected(ui), root);
+  click({110, 180});  // elsewhere: what is drawn there
+  EXPECT_EQ(dev::selected(ui), panel);
+
+  // The entity under the pointer is outlined in the main window (the overlay's boxes are
+  // drawn into its surface after the application's).
+  frame({}, {.position = {-50, -50}, .inside = false});
+  EXPECT_EQ(devBoxes[kMainSurface], 0);
+  frame({}, {.position = {130, 130}, .inside = true});
+  EXPECT_EQ(dev::hovered(ui), button);
+  EXPECT_GT(devBoxes[kMainSurface], 0);  // in front of everything the application draws
+
+  // Ctrl+Shift+C (Cmd on a Mac) turns it off: the application gets its clicks again and
+  // Alt+click selects (the application sees nothing of that press).
+  const bool mac = hostShortcutStyle() == ShortcutStyle::Mac;
+  frame({KeyEvent{.key = Key::C, .action = KeyAction::Press, .modifiers = {.shift = true, .control = !mac, .alt = false, .super = mac}}});
+  EXPECT_FALSE(dev::selectMode(ui));
+  EXPECT_FALSE(dev::hovered(ui).is_valid());
+  click({130, 130});
+  EXPECT_EQ(clicks, 1);
+  EXPECT_EQ(dev::selected(ui), panel);
+  click({140, 140}, {.alt = true});
+  EXPECT_EQ(dev::selected(ui), button);
+  EXPECT_EQ(clicks, 1);
+}
+
+TEST_F(DevModeTest, SelectModePicksTurnedEntitiesWhereTheyAreDrawn) {
+  // An 80x20 bar turned 45 degrees, scaled by 2: a point inside its upright bounds but
+  // beside the bar selects what lies behind it.
+  const flecs::entity back = spawn(root, Transform2D{.position = {300, 300}}, BoxVisual{.size = {300, 300}});
+  const flecs::entity bar = spawn(back, Transform2D{.rotation = std::numbers::pi_v<float> / 4.0F, .scale = {2, 2}},
+                                  BoxVisual{.size = {80, 20}});
+  dev::setEnabled(ui, true);
+  frame();
+  const auto click = [this](glm::vec2 at) {
+    frame({}, {.position = at, .primaryDown = true, .inside = true});
+    frame({}, {.position = at, .inside = true});
+  };
+  click({350, 350});  // along the bar's axis, 70 px out
+  EXPECT_EQ(dev::selected(ui), bar);
+  click({350, 250});  // inside its upright bounds, across the axis
+  EXPECT_EQ(dev::selected(ui), back);
+  frame({}, {.position = {350, 350}, .inside = true});
+  EXPECT_EQ(dev::hovered(ui), bar);
+}
+
+TEST_F(DevModeTest, SelectModeWorksInTheApplicationsNativeWindows) {
+  const flecs::entity tools = makeNativeWindow(world, {.title = "Tools", .size = {300, 200}});
+  const flecs::entity box = spawn(tools, BoxVisual{}, LayoutItem{SizeRule::fixed(50), SizeRule::fixed(50)});
+  int clicks = 0;
+  box.add<Interactive>().observe<Click>([&](Click&) { ++clicks; });
+  dev::setEnabled(ui, true);
+  frame();
+  frame();
+  testing_support::FakeWindow* os = nullptr;
+  for (testing_support::FakeWindow* made : system.made) {
+    if (made->config.title == "Tools") {
+      os = made;
+    }
+  }
+  ASSERT_NE(os, nullptr);
+  const glm::vec2 center{box.get<WorldTransform2D>().matrix * glm::vec3{25, 25, 1}};
+  const SurfaceId toolsSurface = *ui.nativeSurface(tools);
+  frame();
+  EXPECT_EQ(devBoxes[toolsSurface], 0);
+  os->pointerState = {.position = center, .primaryDown = true, .inside = true};
+  frame();
+  os->pointerState = {.position = center, .inside = true};
+  frame();
+  EXPECT_EQ(dev::selected(ui), box);
+  EXPECT_EQ(clicks, 0);
+  EXPECT_EQ(dev::hovered(ui), box);
+  EXPECT_GT(devBoxes[toolsSurface], 0);  // outlined in its own window, on the dev layer
+  EXPECT_EQ(devBoxes[kMainSurface], 0);
+}
+
+TEST_F(DevModeTest, TheBreadcrumbSelectsAnAncestor) {
+  const flecs::entity panel = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {200, 100}});
+  const flecs::entity box = spawn(panel, Transform2D{}, BoxVisual{.size = {20, 20}});
+  dev::setEnabled(ui, true);
+  dev::select(ui, box);
+  frame();
+  frame();
+  const flecs::entity crumb =
+      findInInspector<Tooltip>(ui, [&](const Tooltip& t) { return t.text == dev::entityLabel(panel); });
+  ASSERT_TRUE(crumb.is_valid());
+  inInspector(ui, [crumb] { crumb.emit<Click>({}); });
+  frame();
+  EXPECT_EQ(dev::selected(ui), panel);
+}
+
 #else
 
 // Without dev tools the calls compile and do nothing (UiSystem has no dev hook at all).
@@ -582,6 +707,9 @@ TEST(DevModeStubsTest, CompileAndDoNothing) {
   dev::select(ui, world.entity());
   EXPECT_FALSE(dev::selected(ui).is_valid());
   EXPECT_FALSE(dev::entityTree(ui).is_valid());
+  dev::setSelectMode(ui, true);
+  EXPECT_FALSE(dev::selectMode(ui));
+  EXPECT_FALSE(dev::hovered(ui).is_valid());
 }
 
 #endif

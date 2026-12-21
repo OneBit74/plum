@@ -20,6 +20,8 @@
 #include "snap.hpp"
 #include "stacking.hpp"
 #include "plum/render/affine2d.hpp"
+#include "plum/render/path.hpp"
+#include "plum/text/text_editor.hpp"
 
 namespace plum {
 namespace {
@@ -39,11 +41,7 @@ struct Candidate {
 
 // Local-space rectangle an Interactive entity can be hit in: its box, else its image.
 // Rounded boxes leave their cut-off corners out.
-struct HitArea {
-  glm::vec2 center;
-  glm::vec2 size;
-  CornerRadii radii{0.0F};
-};
+using HitArea = VisualArea;
 
 std::optional<HitArea> hitArea(flecs::entity entity) {
   const BoxVisual* box = entity.try_get<BoxVisual>();
@@ -76,8 +74,36 @@ bool contains(const HitArea& area, const glm::mat3& world, glm::vec2 point) {
   return roundedBoxDistance(offset, half, fitCornerRadii(area.size, area.radii)) <= 0.0F;
 }
 
-// What a pick looks for: Interactive entities, or DropTargets accepting `kind`.
+// A text that is not laid out: its lines from the baseline of the first (as the scene
+// draws it), aligned around the origin.
+std::optional<VisualArea> textArea(const TextVisual& text, const IRenderer& renderer) {
+  const std::shared_ptr<SlugFont> font = renderer.font(text.font.id());
+  if (font == nullptr || text.text.empty()) {
+    return std::nullopt;
+  }
+  const FontMetrics& m = font->metrics();
+  const float lineHeight = (m.ascender - m.descender + m.lineGap) * text.size;
+  const std::vector<TextLine> lines = wrapLines(*font, text.text, text.size, 0.0F, text.features);
+  float width = 0.0F;
+  for (const TextLine& line : lines) {
+    width = std::max(width, line.width);
+  }
+  const float top = -m.ascender * text.size;
+  const float bottom = (static_cast<float>(std::max<std::size_t>(lines.size(), 1) - 1) * lineHeight) - (m.descender * text.size);
+  float left = 0.0F;
+  if (text.align == TextAlign::Center) {
+    left = -width * 0.5F;
+  } else if (text.align == TextAlign::Right || text.align == TextAlign::End) {
+    left = -width;
+  }
+  return VisualArea{.center = {left + (width * 0.5F), (top + bottom) * 0.5F}, .size = {width, bottom - top}, .radii = {}};
+}
+
+// What a pick looks for: Interactive entities, or DropTargets accepting `kind`, or (for
+// tools) anything drawn.
 struct PickFilter {
+  bool visuals{false};
+  const IRenderer* renderer{nullptr};  // visuals: measures text that is not laid out
   bool dropTargets{false};
   std::string_view kind{};
   flecs::entity skip{};  // subtree left out (the dragged entity)
@@ -85,6 +111,9 @@ struct PickFilter {
   std::optional<std::pair<std::uint8_t, std::uint16_t>> floor{};
 
   [[nodiscard]] bool accepts(flecs::entity entity) const {
+    if (visuals) {
+      return true;  // whatever has an area (see pickSubtree)
+    }
     if (!dropTargets) {
       return entity.has<Interactive>();
     }
@@ -107,8 +136,10 @@ void pickSubtree(flecs::entity entity, const glm::mat3& parent, glm::vec2 point,
   const std::uint32_t mySequence = sequence++;
 
   // A stacking context's own area blocks the pointer for what lies behind it.
-  const bool accepted = filter.accepts(entity);
-  const std::optional<HitArea> area = accepted || contextRoot ? hitArea(entity) : std::nullopt;
+  const std::optional<HitArea> area = filter.visuals                              ? visualArea(entity, filter.renderer)
+                                      : filter.accepts(entity) || contextRoot ? hitArea(entity)
+                                                                              : std::nullopt;
+  const bool accepted = filter.accepts(entity) && area.has_value();
   if (area && !clippedAway && contains(*area, world, point)) {
     const EffectiveDrawOrder order = detail::orderIn(entity, scope);
     const Candidate candidate{entity, order.layer, order.stack, order.z, mySequence, accepted};
@@ -234,6 +265,47 @@ void registerInteractionComponents(flecs::world& world) {
   if (!world.has<PointerPosition>()) {
     world.set<PointerPosition>({});  // present from the start: writing it is never structural
   }
+}
+
+std::optional<VisualArea> visualArea(flecs::entity entity, const IRenderer* renderer) {
+  if (const LayoutRect* rect = entity.try_get<LayoutRect>()) {
+    return VisualArea{rect->size * 0.5F, rect->size, cornerRadiiOf(entity)};
+  }
+  if (const BoxVisual* box = entity.try_get<BoxVisual>(); box != nullptr && box->size != glm::vec2{0.0F}) {
+    return VisualArea{localCenter(*box), box->size, cornerRadiiOf(entity)};
+  }
+  if (const ImageVisual* image = entity.try_get<ImageVisual>(); image != nullptr && image->size != glm::vec2{0.0F}) {
+    return VisualArea{localCenter(*image), image->size, {}};
+  }
+  // Gradients and borders without a layout: `size` from the origin.
+  if (const GradientVisual* gradient = entity.try_get<GradientVisual>(); gradient != nullptr && gradient->size != glm::vec2{0.0F}) {
+    return VisualArea{gradient->size * 0.5F, gradient->size, cornerRadiiOf(entity)};
+  }
+  if (const BorderVisual* border = entity.try_get<BorderVisual>(); border != nullptr && border->size != glm::vec2{0.0F}) {
+    return VisualArea{border->size * 0.5F, border->size, cornerRadiiOf(entity)};
+  }
+  if (const TextVisual* text = entity.try_get<TextVisual>(); text != nullptr && renderer != nullptr) {
+    return textArea(*text, *renderer);
+  }
+  if (const PathVisual* path = entity.try_get<PathVisual>(); path != nullptr && !path->path.empty()) {
+    auto [lo, hi] = path->path.controlBounds();
+    const float pad = path->stroke ? path->stroke->width * 0.5F : 0.0F;
+    lo -= pad;
+    hi += pad;
+    return VisualArea{(lo + hi) * 0.5F, hi - lo, {}};
+  }
+  return std::nullopt;
+}
+
+flecs::entity pickVisual(flecs::entity root, glm::vec2 point, const IRenderer* renderer) {
+  PLUM_ZONE_SCOPED;
+  std::uint32_t sequence = 0;
+  Candidate best;
+  bool found = false;
+  // No modal floor: tools reach what a dialog covers too.
+  pickSubtree(root, glm::mat3{1.0F}, point, false, sequence, best, found,
+              PickFilter{.visuals = true, .renderer = renderer}, {});
+  return found && best.accepted ? best.entity : flecs::entity{};
 }
 
 flecs::entity pickDropTarget(flecs::entity root, glm::vec2 point, std::string_view kind,

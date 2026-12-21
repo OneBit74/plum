@@ -584,7 +584,8 @@ in the same commit (see `CLAUDE.md`).
 
 ## Inspector
 
-`plum/dev/src/entity_tree.cpp`, `plum/dev/src/detail_panel.cpp`, `plum/dev/src/dev_mode.cpp`
+`plum/dev/src/entity_tree.cpp`, `plum/dev/src/detail_panel.cpp`, `plum/dev/src/select_mode.cpp`,
+`plum/dev/src/dev_mode.cpp`
 
 - **Entity tree items** are rebuilt from the application's world after each application
   update: a depth-first walk from the roots (the main root, parentless `NativeWindow`s)
@@ -627,6 +628,25 @@ in the same commit (see `CLAUDE.md`).
   the text differs from what it last showed; a text field with focus is skipped and
   offered again next frame. A write clears the remembered text, so a value the
   component did not take is shown again from the component.
+- **Select mode picking** is the scene pick (see "Picking") with another filter: every
+  entity with a `visualArea` is a candidate, and no modal floor; so draw order, stacking
+  contexts, scroll clips and the inverse world transform (the entity's own coordinates,
+  rounded corners included) are the same as for clicks. O(scene entities under the
+  window) per hover frame and per click. The dev hook takes the pointer of every
+  application window before its scene sees it (`beforeUpdate` for the main window,
+  `windowPointer` for native ones), remembering per window whether the button was down,
+  so presses are found with `buttonTransitions` as the scene finds them. Stepping up: the
+  last click's point and window are kept; a click within 4 px in the same window, while the
+  selection is the hit entity or one of its ancestors, selects the selection's parent.
+- **The hover overlay** is a small scene in the Inspector's world that no `UiSystem`
+  draws: its frame takes the target's world matrix decomposed into translation, rotation
+  and scale (x scale = length of the first column, y = determinant / x scale, so a
+  mirror stays; a skew is lost), with the target's visual area as a tinted box and a
+  border of 1.5 / sqrt(|det|) pixels so the line stays thin at any scale. The label is laid
+  out on its own (`updateLayout`) and placed above the area's upright bounds (below when
+  there is no room), clamped into the window. After the application's draw the overlay is
+  submitted into the surface of the window under the pointer (`beginSurface` again adds
+  to that surface's list), then the main surface is begun again.
 - **Edits after the update:** the Inspector's world is updated after the application's,
   so its edits come after the application's layout. Each write (and each undo or redo of
   an Inspector step, wrapped in a counting command) increments a counter; when it moved,

@@ -72,6 +72,16 @@ void select(UiSystem& ui, flecs::entity entity);
 /// Checkbox, Dropdown, TextField (strings; JSON for other types), ColorPicker, or a TextVisual
 /// for computed components.
 [[nodiscard]] flecs::entity detailEditor(const UiSystem& ui, flecs::entity component, std::string_view path);
+/// Select mode (on whenever dev mode opens): clicks in the application's windows select
+/// what is drawn there instead of reaching the application (a second click on the same
+/// place selects the selection's parent), and the entity under the pointer is outlined.
+/// Off, the application works and Alt+click selects. Ctrl+Shift+C (Cmd+Shift+C on a Mac)
+/// toggles it while dev mode is on.
+void setSelectMode(UiSystem& ui, bool on);
+[[nodiscard]] bool selectMode(const UiSystem& ui);  // false while dev mode is off
+/// The entity under the pointer in select mode (outlined in the application's window);
+/// invalid when none is or select mode is off.
+[[nodiscard]] flecs::entity hovered(const UiSystem& ui);
 /// The Inspector's undo stack: every edit it made to the application's world (detail panel
 /// fields, added and removed components), as undo steps. Null before dev tools are installed.
 [[nodiscard]] UndoStack* undoStack(const UiSystem& ui);
@@ -90,6 +100,9 @@ inline void select(UiSystem& /*ui*/, flecs::entity /*entity*/) {}
   return {};
 }
 [[nodiscard]] inline UndoStack* undoStack(const UiSystem& /*ui*/) { return nullptr; }
+inline void setSelectMode(UiSystem& /*ui*/, bool /*on*/) {}
+[[nodiscard]] inline bool selectMode(const UiSystem& /*ui*/) { return false; }
+[[nodiscard]] inline flecs::entity hovered(const UiSystem& /*ui*/) { return {}; }
 
 #endif
 

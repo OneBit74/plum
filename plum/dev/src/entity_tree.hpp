@@ -32,6 +32,9 @@ struct EntityTreeFilter {
 /// `Window`...; the most telling component), its text in quotes where it has one, and its
 /// index as `#123`.
 [[nodiscard]] std::string entityLabel(flecs::entity entity);
+/// A short name for breadcrumbs: the entity's name if it has one, else what it is
+/// (`Button`, `Column`...).
+[[nodiscard]] std::string entityShortLabel(flecs::entity entity);
 
 /// The items for `roots` and their shown descendants, depth first: children of the
 /// entities in `expanded` are listed, collapsed entities with shown children get

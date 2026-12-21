@@ -369,4 +369,10 @@ TEST_F(ModalTest, DimDrawsABackdropOverTheWindowJustBelowTheModal) {
   EXPECT_TRUE(clicked.empty());
 }
 
+TEST_F(ModalTest, PickVisualReachesWhatTheModalCovers) {
+  // Tools (the Inspector's select mode) select behind a dialog; the application cannot.
+  EXPECT_NE(plum::pick(root, centerOf(behindButton)), behindButton);
+  EXPECT_EQ(plum::pickVisual(root, centerOf(behindButton)), behindButton);
+}
+
 }  // namespace

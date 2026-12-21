@@ -4,7 +4,9 @@
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/render/path.hpp"
 
 namespace {
 
@@ -98,6 +100,46 @@ TEST_F(InteractionTest, PivotMovesTheBoxRelativeToTheOrigin) {
   corner.set<BoxVisual>({.size = {20.0F, 10.0F}, .pivot = {0.0F, 0.0F}});  // top-left at origin
   EXPECT_EQ(pickAt({15.0F, 5.0F}), corner);
   EXPECT_FALSE(pickAt({-5.0F, -2.0F}).is_valid());
+}
+
+// --- pickVisual: anything drawn, for tools ---
+
+TEST_F(InteractionTest, PickVisualFindsWhatIsDrawnInteractiveOrNot) {
+  const flecs::entity below = button(root, {50.0F, 50.0F}, {100.0F, 100.0F});
+  const flecs::entity plain = world.entity().child_of(root).set<Transform2D>({.position = {50.0F, 50.0F}}).set<BoxVisual>(
+      {.size = {20.0F, 10.0F}});  // drawn on top, not interactive
+  plum::updateWorldTransforms(root);
+  EXPECT_EQ(plum::pickVisual(root, {50.0F, 50.0F}), plain);
+  EXPECT_EQ(plum::pick(root, {50.0F, 50.0F}), below);
+  EXPECT_EQ(plum::pickVisual(root, {20.0F, 20.0F}), below);
+  // A laid-out container without a visual counts by its rectangle (top-left at its origin).
+  const flecs::entity column = world.entity().child_of(root).set<Transform2D>({.position = {200.0F, 0.0F}}).set<plum::LayoutRect>(
+      {.size = {50.0F, 80.0F}});
+  // A path by its control points, widened by half its stroke.
+  plum::Path line;
+  line.moveTo({0.0F, 0.0F}).lineTo({40.0F, 0.0F});
+  const flecs::entity path = world.entity().child_of(root).set<Transform2D>({.position = {300.0F, 100.0F}}).set<plum::PathVisual>(
+      {.path = line, .stroke = plum::Stroke{.width = 6.0F}});
+  plum::updateWorldTransforms(root);
+  EXPECT_EQ(plum::pickVisual(root, {240.0F, 70.0F}), column);
+  EXPECT_EQ(plum::pickVisual(root, {320.0F, 102.0F}), path);
+  EXPECT_FALSE(plum::pickVisual(root, {320.0F, 105.0F}).is_valid());
+  plain.add<plum::Hidden>();
+  EXPECT_EQ(plum::pickVisual(root, {50.0F, 50.0F}), below);
+}
+
+TEST_F(InteractionTest, PickVisualWorksInTheEntitysOwnTurnedAndScaledCoordinates) {
+  // A 40x10 bar turned a quarter inside a parent scaled by 2: on screen 20 wide, 80 tall.
+  const flecs::entity parent = world.entity().child_of(root).set<Transform2D>({.position = {100.0F, 100.0F}, .scale = {2.0F, 2.0F}});
+  const flecs::entity bar = world.entity().child_of(parent).set<Transform2D>(
+      {.rotation = std::numbers::pi_v<float> / 2.0F}).set<BoxVisual>({.size = {40.0F, 10.0F}});
+  plum::updateWorldTransforms(root);
+  EXPECT_EQ(plum::pickVisual(root, {100.0F, 138.0F}), bar);
+  EXPECT_FALSE(plum::pickVisual(root, {120.0F, 100.0F}).is_valid());  // inside its upright 40x40 bounds, not drawn
+  const std::optional<plum::VisualArea> area = plum::visualArea(bar);
+  ASSERT_TRUE(area.has_value());
+  EXPECT_EQ(area->size, (glm::vec2{40.0F, 10.0F}));  // its own coordinates
+  EXPECT_FALSE(plum::visualArea(parent).has_value());  // draws nothing
 }
 
 class PointerInteractionTest : public InteractionTest {
