@@ -104,6 +104,9 @@ bool isInside(const std::vector<TreeItem>& items, std::size_t item, std::size_t 
 
 flecs::entity rowOf(flecs::entity tree, std::uint64_t key) {
   flecs::entity found;
+  if (!tree.is_valid()) {
+    return found;
+  }
   tree.children([&](flecs::entity child) {
     if (const TreeRow* row = child.try_get<TreeRow>(); row != nullptr && row->key == key && !found.is_valid()) {
       found = child;

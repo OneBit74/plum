@@ -159,6 +159,9 @@ TEST_F(TreeViewTest, OnlyTopLevelItemsShowUntilExpandedAndChildrenAreIndented) {
   EXPECT_TRUE(expansions.empty());  // code changes emit nothing
 }
 
+// No tree (a tool's tree that is not open): no row, and no crash.
+TEST(TreeViewRowTest, AnInvalidTreeHasNoRows) { EXPECT_FALSE(plum::treeRow(flecs::entity{}, 1).is_valid()); }
+
 TEST_F(TreeViewTest, AClickOnTheArrowExpandsAndCollapsesAClickOnTheRowSelects) {
   click(center(arrow(1)));
   EXPECT_THAT(expansions, ElementsAre(1));

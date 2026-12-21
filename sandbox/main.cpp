@@ -224,11 +224,14 @@ int main() {
       }
       // The entity tree's first row (the sandbox's root), once the Inspector made it.
       static flecs::entity anchoredRow;
-      if (const flecs::entity row = treeRow(dev::entityTree(ui), root.id());
-          row.is_valid() && row != anchoredRow && anchoredInspector.has<InCanvasWindow>()) {
-        anchoredRow = row;
-        row.set<Anchor>({"InspectorRoot"});
-        logAnchorsWhenLaidOut(row);
+      if (const flecs::entity inspector = dev::inspectorWindow(ui);
+          inspector.is_valid() && inspector.has<InCanvasWindow>()) {  // dev mode on, in the page
+        const flecs::entity row = treeRow(dev::entityTree(ui), root.id());
+        if (row.is_valid() && row != anchoredRow) {
+          anchoredRow = row;
+          row.set<Anchor>({"InspectorRoot"});
+          logAnchorsWhenLaidOut(row);
+        }
       }
       // What the Inspector selects (its entity tree; later picking in the window).
       static flecs::entity reportedSelection;

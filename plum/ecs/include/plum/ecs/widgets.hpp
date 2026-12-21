@@ -513,7 +513,7 @@ struct TreeArrow {};
 /// ancestors, so the item is shown.
 void setTreeExpanded(flecs::entity tree, std::uint64_t key, bool expanded);
 /// The row of `key`, or an invalid entity when the item is not shown (an ancestor is
-/// collapsed) or not in the tree. Rows follow `items` at the next updateWidgets().
+/// collapsed) or not in the tree, or `tree` is invalid. Rows follow `items` at the next updateWidgets().
 [[nodiscard]] flecs::entity treeRow(flecs::entity tree, std::uint64_t key);
 
 // --- Building blocks: functions that create configured entities ---
