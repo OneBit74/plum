@@ -1768,14 +1768,19 @@ State back, the slider follows through its binding, and nothing records that aga
 | `UndoCommand` | Your own changes: `undo()`, `redo()`, and optionally `absorb(next)` to merge a later change of the same thing. |
 | `setState(stack, label, state, value, mergeable)`, `StateChange<T>` | A `State` change as a step (nothing when the value is the same). |
 | `writeField(stack, label, entity, component, path, json, mergeable)`, `FieldChange` | A component field written by name (see [Reflection](#reflection-fields-by-name)) as a step; undo writes the old value back with the same rules. Nothing happens once the entity is gone. |
-| `useUndoStack(scope, stack)` | The undo shortcuts inside `scope` (keys bubble up from the focused entity; with nothing focused they go to the root) undo and redo `stack`, in the world's shortcut style; a press on anything inside `scope` ends merging. |
+| `useUndoStack(scope, stack)` | The undo shortcuts inside `scope` (keys bubble up from the focused entity; with nothing focused they go to the root) undo and redo `stack`, in the world's shortcut style; every `UserAction` inside `scope` ends merging. |
 | `undoShortcut(key, style)` | Whether a key is undo or redo: Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y; on a Mac Cmd+Z and Cmd+Shift+Z. |
 
 - **Merging** makes one step of a continuous change: a change pushed with `mergeable`
   joins the previous step when that step is still open and its last command `absorb`s it
   (`StateChange` and `FieldChange` absorb changes of the same State or field). A step stays
   open until a push that does not merge, an undo, a redo, `markClean()` or `endMerge()`;
-  `useUndoStack` ends it with every press, so each drag is a step of its own.
+  `useUndoStack` ends it at every separate user action inside its scope (a `UserAction`:
+  a press, a key press outside text fields, a screen-reader step), so a drag, a held key
+  or a typing burst is one step and each click, key press or screen-reader step is its
+  own. Report your own input devices with `emitUserAction(entity)` to get the same.
+- **Any action can undo:** `undo()` and `redo()` are plain calls, for buttons, menu
+  items, a gamepad button or a command line, besides the shortcuts.
 - **Text fields** keep their own undo: a focused field takes Ctrl+Z for its text, and the
   stack gets the shortcut only when nothing below `scope` handled it.
 
@@ -2553,6 +2558,7 @@ itself; capture only the other entities the callback changes.
 | `TabDetachRequested{index, screenPosition, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged out of its bar onto no other bar. `detachTab()` gives it a window. |
 | `TabMoveRequested{index, to, at, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged onto the bar of `to`, to be its tab `at`. `moveTab()` moves it. |
 | `TabMoved{from, to}` | `Tabs` (`reorderable`) | The user dragged tab `from` to position `to` (labels, pages and selection already follow). |
+| `UserAction` | `PointerInteraction`, `FocusManager`, accessibility, `emitUserAction(target)` | One separate action of the user: a pointer press (primary or secondary; on what it hit, else the root), a key press that is not a repeat while no text field has focus (on the focused entity, else the modal or the root), a screen-reader action (on its entity), or the application's own input reported with `emitUserAction` (gamepad buttons, other devices). Delivered to the target and each of its ancestors (`interaction.hpp`). `useUndoStack` ends merging at each one inside its scope. |
 | `AnimationFinished{field}` | field animations | A `Tween` ended, or a `Transition` or `Spring` arrived (`event.is(field)`). See [Animation](#animation). |
 
 Events reach only observers registered *on that entity* (`entity.observe`); world-level

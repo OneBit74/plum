@@ -63,6 +63,20 @@ bool bubble(flecs::entity entity, E& event, flecs::entity last = {}) {
   return false;
 }
 
+/// Event: one separate action of the user that concerns this entity or something inside it
+/// (emitUserAction() delivers it to the entity and each of its ancestors). Continuous input
+/// (the moves of a drag, a held key's repeats, typing into a text field) is not one each.
+/// Undo stacks connected with useUndoStack() end merging at each one inside their scope.
+struct UserAction {};
+
+/// Reports a separate user action on `target` (the root for actions on the whole
+/// application): emits UserAction on it and its ancestors. The engine reports pointer
+/// presses (primary and secondary, on what they hit, else the root), key presses that are
+/// not repeats while no text field has focus (on the focused entity, else the modal or the
+/// root) and screen-reader actions (on their entity). Report the application's own input
+/// the same way: gamepad buttons, a MIDI controller, menu commands from another source.
+void emitUserAction(flecs::entity target);
+
 /// Pressing this entity and moving the pointer drags `target` (this entity when unset):
 /// the target's Transform2D::position follows the pointer, converted into the target
 /// parent's space (so it tracks exactly under rotated or scaled parents). Adding it adds

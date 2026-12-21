@@ -457,6 +457,7 @@ bool applyAccessActions(flecs::entity root, std::span<const AccessActionRequest>
     if (blockedByModal(e, activeModal(root))) {
       continue;
     }
+    emitUserAction(e);  // each screen-reader action is an action of its own
     switch (request.action) {
       case AccessAction::Click: {
         Click click{.position = centerOf(e)};

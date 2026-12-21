@@ -223,6 +223,7 @@ void registerInteractionComponents(flecs::world& world) {
   world.component<Unsnapped>();
   world.component<TracksPointer>();
   world.component<PointerHeld>();
+  world.component<UserAction>();
   world.component<ContextRequested>();
   registerModalComponents(world);
   world.component<AfterEventsQueue>();
@@ -332,6 +333,7 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
     if (!alive(asked) && !modal.is_valid()) {
       asked = root;
     }
+    emitUserAction(alive(asked) ? asked : root);
     if (alive(asked)) {
       ContextRequested request{at};
       bubble(asked, request, modal);
@@ -353,6 +355,12 @@ void PointerInteraction::emitHeld(glm::vec2 at, bool released) {
                               : at;
   const flecs::entity target = tracking_;
   target.emit<PointerHeld>({at, local, released});
+}
+
+void emitUserAction(flecs::entity target) {
+  for (flecs::entity e = target; e.id() != 0 && e.is_alive(); e = e.parent()) {
+    e.emit<UserAction>();
+  }
 }
 
 // A press acts on what was under the pointer when the button went down.
@@ -379,6 +387,7 @@ void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
   const flecs::entity pressedOn = pick(root, at);
   pressedThisFrame_ = true;
   pressTarget_ = pressedOn;
+  emitUserAction(alive(pressedOn) ? pressedOn : alive(pressTopmost_) ? pressTopmost_ : root);
   if (!alive(pressedOn)) {
     return;
   }

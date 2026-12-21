@@ -64,8 +64,10 @@ enum class UndoShortcut : std::uint8_t { Undo, Redo };
 /// - the undo shortcuts inside it undo and redo `stack`, in the world's shortcut style
 ///   (keys from the focused entity bubble up to `scope`; with nothing focused keys go to
 ///   the root). A focused text field handles them first, for its own text.
-/// - a press on anything inside it ends merging (UndoStack::endMerge), so every drag and
-///   every click starts a step of its own, however its changes were pushed.
+/// - every separate user action inside it (a UserAction: pointer presses, key presses
+///   outside text fields, screen-reader actions, and what the application reports with
+///   emitUserAction()) ends merging (UndoStack::endMerge). So a drag, a held key or a typing
+///   burst is one step, and each click, key press or screen-reader step starts a new one.
 /// `stack` must outlive `scope`; both connections end when `scope` is deleted.
 void useUndoStack(flecs::entity scope, UndoStack& stack);
 

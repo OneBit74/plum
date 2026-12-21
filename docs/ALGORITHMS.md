@@ -540,8 +540,10 @@ in the same commit (see `CLAUDE.md`).
   (only when that step is at the position and still open) to `absorb` it; the command
   checks that it changes the same thing (same State cell; same entity, component and path)
   and takes the new end value, keeping its old start. Any other push, undo, redo,
-  `markClean` or `endMerge` closes the step. `useUndoStack` closes it from an `OnAdd`
-  observer on `Pressed` whose entity lies inside the scope (walked up through parents).
+  `markClean` or `endMerge` closes the step. `useUndoStack` closes it when a `UserAction`
+  reaches the scope: `emitUserAction` emits it on the target and each ancestor (O(depth)),
+  from pointer presses, non-repeat key presses outside text fields, screen-reader actions
+  and the application's own input.
 - **Clean mark:** the saved position as an index, adjusted when the limit drops steps and
   invalidated when the steps it pointed at are erased or a merge changes the step at it.
 - **Reentrancy:** while commands run for undo or redo, pushes are ignored, so changes the

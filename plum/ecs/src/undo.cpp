@@ -74,20 +74,9 @@ void useUndoStack(flecs::entity scope, UndoStack& stack) {
     }
     input.handled = true;  // also when there is nothing to undo: the key was meant for this stack
   });
-  // A press inside the scope (Pressed is added to what the pointer pressed) ends merging.
-  scope.world()
-      .observer()
-      .with<Pressed>()
-      .event(flecs::OnAdd)
-      .each([&stack, scope](flecs::entity pressed) {
-        for (flecs::entity e = pressed; e.is_valid(); e = e.parent()) {
-          if (e == scope) {
-            stack.endMerge();
-            return;
-          }
-        }
-      })
-      .child_of(scope);
+  // Every separate user action inside the scope (a press, a key, a screen-reader action,
+  // the application's own; see emitUserAction) ends merging.
+  scope.observe<UserAction>([&stack] { stack.endMerge(); });
 }
 
 }  // namespace plum

@@ -205,6 +205,11 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
       // modal, else the root. They never pass a modal.
       KeyInput input{*key};
       const flecs::entity top = modal.is_valid() ? modal : root;
+      // A key press is a user action of its own; a held key's repeats and typing into a
+      // text field are continuous input.
+      if (key->action == KeyAction::Press && !(alive(focused_) && focused_.has<AcceptsText>())) {
+        emitUserAction(alive(focused_) ? focused_ : top);
+      }
       const bool handled = bubble(alive(focused_) ? focused_ : top, input, modal);
       if (!handled && modal.is_valid() && key->key == Key::Escape && key->action == KeyAction::Press) {
         if (alive(modal) && modal.get<Modal>().closeOnEscape) {

@@ -9,12 +9,15 @@
 #include <vector>
 
 #include "plum/core/undo.hpp"
+#include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
+#include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
+#include "plum/ecs/widgets.hpp"
 #include "plum/ecs/undo.hpp"
 #include "mocks.hpp"
 
@@ -372,6 +375,75 @@ TEST_F(UndoEcsTest, APressInsideTheScopeEndsMerging) {
   ui.update(root, {.pointer = {.position = {50, 50}, .inside = true}}, renderer);
   drag(6);
   EXPECT_EQ(stack.undoCount(), 2U);
+}
+
+// Each screen-reader step of a slider is an undo step of its own, though no press comes
+// between them (found driving the sandbox through macOS accessibility).
+TEST_F(UndoEcsTest, EachScreenReaderActionIsAStepOfItsOwn) {
+  useUndoStack(root, stack);
+  const State<float> volume{50.0F};
+  const flecs::entity slider = spawn(root, LayoutItem{.width = SizeRule::fixed(100), .height = SizeRule::fixed(6)},
+                                     Slider{.value = 50.0F, .min = 0.0F, .max = 100.0F, .step = 1.0F});
+  slider.observe<ValueChanged>([&](ValueChanged& changed) { setState(stack, "Volume", volume, changed.value, true); });
+  frame();
+  const AccessActionRequest increment{.action = AccessAction::Increment, .target = slider.id()};
+  applyAccessActions(root, {&increment, 1});
+  applyAccessActions(root, {&increment, 1});
+  EXPECT_EQ(volume.peek(), 52.0F);
+  EXPECT_EQ(stack.undoCount(), 2U);
+  stack.undo();
+  EXPECT_EQ(volume.peek(), 51.0F);
+}
+
+// A key press is an action of its own; its repeats (a held key) are not.
+TEST_F(UndoEcsTest, AKeyPressEndsMergingAndItsRepeatsDoNot) {
+  useUndoStack(root, stack);
+  const State<int> value{0};
+  const auto key = [](KeyAction action) { return InputEvent{KeyEvent{.key = Key::Right, .action = action}}; };
+  setState(stack, "Step", value, 1, true);
+  frame({key(KeyAction::Press)});
+  setState(stack, "Step", value, 2, true);
+  frame({key(KeyAction::Repeat)});
+  setState(stack, "Step", value, 3, true);
+  frame({key(KeyAction::Repeat), key(KeyAction::Release)});
+  setState(stack, "Step", value, 4, true);
+  EXPECT_EQ(stack.undoCount(), 2U);
+}
+
+// Typing into a text field is one burst: its key presses do not end merging.
+TEST_F(UndoEcsTest, TypingIntoATextFieldDoesNotEndMerging) {
+  useUndoStack(root, stack);
+  const flecs::entity field = spawn(root, TextField{}, LayoutItem{.width = SizeRule::fixed(100)});
+  requestFocus(world, field);
+  frame();
+  const State<std::string> draft{std::string{}};
+  for (const char c : std::string{"abc"}) {
+    frame({KeyEvent{.key = static_cast<Key>(static_cast<int>(Key::A) + (c - 'a')), .action = KeyAction::Press},
+           TextEvent{static_cast<char32_t>(c)}});
+    setState(stack, "Typing", draft, field.get<TextField>().text(), true);
+  }
+  EXPECT_EQ(draft.peek(), "abc");
+  EXPECT_EQ(stack.undoCount(), 1U);
+}
+
+// The application reports its own input (a gamepad button, a MIDI controller) the same way;
+// actions outside the scope leave its stack alone.
+TEST_F(UndoEcsTest, ApplicationActionsInsideTheScopeEndMerging) {
+  const flecs::entity panel = spawn(root, LayoutContainer{});
+  const flecs::entity knob = spawn(panel, Transform2D{});
+  const flecs::entity elsewhere = spawn(root, Transform2D{});
+  useUndoStack(panel, stack);
+  const State<int> value{0};
+  int actions = 0;
+  panel.observe<UserAction>([&] { ++actions; });
+  setState(stack, "Turn", value, 1, true);
+  emitUserAction(elsewhere);
+  setState(stack, "Turn", value, 2, true);
+  EXPECT_EQ(stack.undoCount(), 1U);
+  emitUserAction(knob);
+  setState(stack, "Turn", value, 3, true);
+  EXPECT_EQ(stack.undoCount(), 2U);
+  EXPECT_EQ(actions, 1);
 }
 
 }  // namespace
