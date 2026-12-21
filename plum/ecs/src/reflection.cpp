@@ -1,6 +1,7 @@
 // Reflection of the engine's components (flecs meta). See reflection.hpp.
 #include "plum/ecs/reflection.hpp"
 
+#include <algorithm>
 #include <array>
 #include <string>
 
@@ -491,7 +492,30 @@ void registerOtherReflection(flecs::world& world) {
   internal<PersistRestored, PendingScroll>(world);
   as<Animated>(world, kEditable).member(&Animated::paused, "paused");
   events<AnimationFinished>(world);
-  internal<AnimationClock, Bindings, Reflection, OptionalType>(world);
+  internal<AnimationClock, Bindings, Reflection, OptionalType, ColorMembers>(world);
+}
+
+// Every engine member that holds a color, by name: tools show a color picker for them.
+void registerColors(flecs::world& world) {
+  markColors(world.component<BoxVisual>(), {"color"});
+  markColors(world.component<BorderVisual>(), {"color"});
+  markColors(world.component<GradientVisual>(), {"from", "to"});
+  markColors(world.component<InteractiveColors>(), {"normal", "hovered", "pressed", "dropTarget", "dragging"});
+  markColors(world.component<ImageVisual>(), {"tint"});
+  markColors(world.component<TextVisual>(), {"color"});
+  markColors(world.component<ColorStop>(), {"color"});
+  markColors(world.component<Stroke>(), {"color"});
+  markColors(world.component<PathVisual>(), {"fill"});
+  markColors(world.component<PathImageVisual>(), {"tint"});
+  markColors(world.component<ChainVisual>(), {"tint"});
+  markColors(world.component<ShadowVisual>(), {"color"});
+  markColors(world.component<ScrollContainer>(), {"scrollbarColor"});
+  markColors(world.component<FocusRingStyle>(), {"color"});
+  markColors(world.component<TextField>(),
+             {"color", "placeholderColor", "selectionColor", "caretColor", "scrollbarColor"});
+  markColors(world.component<Slider>(), {"trackColor", "knobColor"});
+  markColors(world.component<Dropdown>(), {"color", "popupColor", "textColor", "highlightColor"});
+  markColors(world.component<ColorPicker>(), {"color"});
 }
 
 void registerComponents(flecs::world& world) {
@@ -501,6 +525,7 @@ void registerComponents(flecs::world& world) {
   registerFocusReflection(world);
   registerWidgetReflection(world);
   registerOtherReflection(world);
+  registerColors(world);
 }
 
 }  // namespace
@@ -511,9 +536,25 @@ void registerReflection(flecs::world& world) {
   }
   world.component<Reflection>();
   world.component<OptionalType>();
+  world.component<ColorMembers>();
   world.add<ReflectionRegistered>();
   registerValueTypes(world);
   registerComponents(world);
+}
+
+void markColors(flecs::entity type, std::initializer_list<std::string_view> members) {
+  ColorMembers& colors = type.ensure<ColorMembers>();
+  for (const std::string_view member : members) {
+    if (!std::ranges::contains(colors.names, member)) {
+      colors.names.emplace_back(member);
+    }
+  }
+  type.modified<ColorMembers>();
+}
+
+bool isColorMember(flecs::entity type, std::string_view member) {
+  const ColorMembers* colors = type.is_valid() ? type.try_get<ColorMembers>() : nullptr;
+  return colors != nullptr && std::ranges::contains(colors->names, member);
 }
 
 std::optional<ComponentRole> componentRole(flecs::entity component) {

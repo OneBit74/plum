@@ -110,6 +110,31 @@ TEST_F(ReflectionTest, EveryEngineComponentHasARoleAndTheShownOnesAreDescribed) 
   EXPECT_THAT(undescribed, ::testing::IsEmpty()) << "describe these fields in reflection.cpp";
 }
 
+// Tools offer a color picker for colors: every vec4 (or optional vec4) member of the
+// engine's described types is marked as a color, unless it is one of the vectors below.
+TEST_F(ReflectionTest, EveryColorMemberIsMarked) {
+  buildEverything();
+  const flecs::entity vec4 = world.component<glm::vec4>();
+  const flecs::entity optionalVec4 = world.component<std::optional<glm::vec4>>();
+  const std::set<std::string> notColors{"padding", "cornerRadii", "uv"};
+  std::vector<std::string> unmarked;
+  world.each([&](flecs::entity type, const EcsStruct&) {
+    const std::string path = type.path(".", "").c_str();
+    if (!path.starts_with("plum.")) {
+      return;
+    }
+    for (const FieldInfo& field : fieldsOf(type)) {
+      if ((field.type == vec4 || field.type == optionalVec4) && !isColorMember(type, field.name) &&
+          !notColors.contains(field.name)) {
+        unmarked.push_back(path + "." + field.name);
+      }
+    }
+  });
+  EXPECT_THAT(unmarked, ::testing::IsEmpty()) << "mark these with markColors in reflection.cpp (or list them here)";
+  EXPECT_TRUE(isColorMember(world.component<InteractiveColors>(), "hovered"));
+  EXPECT_FALSE(isColorMember(world.component<BoxVisual>(), "cornerRadii"));
+}
+
 // Every described field of every component on the entities of a full UI reads as JSON and
 // writes back unchanged, one field at a time and as a whole component.
 TEST_F(ReflectionTest, EveryDescribedFieldRoundTripsThroughJson) {
@@ -259,6 +284,10 @@ TEST_F(ReflectionTest, ApplicationComponentsAreDescribedWithReflect) {
   EXPECT_EQ(readField<Health>(e, ""), R"({"value":100, "label":"hero"})");
   EXPECT_TRUE(writeField<Health>(e, "value", "42.5"));
   EXPECT_EQ(e.get<Health>().value, 42.5F);
+
+  markColors(world.component<Health>(), {"label"});  // any member can be marked
+  EXPECT_TRUE(isColorMember(world.component<Health>(), "label"));
+  EXPECT_FALSE(isColorMember(world.component<Health>(), "value"));
 
   EXPECT_FALSE(componentRole(world.component<Unknown>())) << "not described: shown by name and size";
   EXPECT_FALSE(readField<Unknown>(e, ""));

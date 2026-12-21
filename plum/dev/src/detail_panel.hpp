@@ -83,8 +83,16 @@ class DetailPanel {
   void build();
   void buildCrumbs();
   void addSection(flecs::entity component);
-  void addField(flecs::entity parent, const FieldAccess& access, const std::string& name, flecs::entity type, int depth);
-  void addReadOnly(flecs::entity parent, const FieldAccess& access, const std::string& name, int depth);
+  // `owner`: the described type the member belongs to (the component, or a struct inside it).
+  void addField(flecs::entity parent, const FieldAccess& access, const std::string& name, flecs::entity type,
+                flecs::entity owner, int depth);
+  void addReadOnly(flecs::entity parent, const FieldAccess& access, const std::string& name, flecs::entity type,
+                   flecs::entity owner, int depth);
+  // A WorldTransform2D's matrix as the position, rotation and scale it places with.
+  void addTransformParts(flecs::entity parent, const FieldAccess& access);
+  // A read-only line for a field; `present` turns its JSON into the text shown.
+  void addReadOnlyLine(flecs::entity parent, const FieldAccess& access, const std::string& path, const std::string& name,
+                       int depth, std::function<std::string(const std::string&)> present);
   // Editors: each makes its entities inside `row` and returns the Row that keeps it current.
   Row& number(flecs::entity row, const FieldAccess& access, flecs::entity type, float width);
   Row& checkbox(flecs::entity row, const FieldAccess& access, std::string path);
@@ -93,7 +101,7 @@ class DetailPanel {
   Row& color(flecs::entity row, flecs::entity below, const FieldAccess& access);
   Row& json(flecs::entity row, const FieldAccess& access);
   void addEditor(flecs::entity row, flecs::entity below, const FieldAccess& access, flecs::entity type,
-                 const std::string& name);
+                 const std::string& name, flecs::entity owner);
   [[nodiscard]] flecs::entity fieldRow(flecs::entity parent, const std::string& name, int depth);
   Row& keep(std::unique_ptr<Row> row);
   // Writes a row's field and records the change as an undo step.

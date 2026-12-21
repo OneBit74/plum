@@ -25,6 +25,7 @@
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/undo.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "plum/render/affine2d.hpp"
 #include "entity_tree.hpp"
 
 namespace plum::dev {
@@ -216,6 +217,26 @@ std::string numberJson(float value, bool real) {
   return {text, result.ptr};
 }
 
+// A number as people write it: at most two decimals, no trailing zeros.
+std::string compactNumber(double value) {
+  if (std::isnan(value)) {
+    return "NaN";
+  }
+  if (std::isinf(value)) {
+    return value > 0 ? "\xE2\x88\x9E" : "-\xE2\x88\x9E";  // U+221E
+  }
+  char text[48];
+  std::snprintf(text, sizeof text, "%.2f", value);
+  std::string result = text;
+  while (result.back() == '0') {
+    result.pop_back();
+  }
+  if (result.back() == '.') {
+    result.pop_back();
+  }
+  return result == "-0" ? "0" : result;
+}
+
 std::string joined(std::string_view path, std::string_view member) {
   if (path.empty() || member.empty()) {
     return std::string{path.empty() ? member : path};
@@ -225,7 +246,7 @@ std::string joined(std::string_view path, std::string_view member) {
 
 // --- Which editor a type gets ---
 
-enum class Editor : std::uint8_t { Bool, Number, Enum, Text, Color, Inline, Struct, Json };
+enum class Editor : std::uint8_t { Bool, Number, Enum, Text, Color, Inline, Struct, Entity, Json };
 
 bool numeric(ecs_primitive_kind_t kind) {
   switch (kind) {
@@ -261,22 +282,26 @@ std::string lower(std::string_view text) {
   return result;
 }
 
-// A vec4 that holds a color: by its name (color, tint; a gradient's from and to).
-bool colorField(flecs::entity type, std::string_view name, flecs::entity component) {
+// A vec4 that holds a color: marked as one on the type it belongs to (markColors; the
+// engine marks its own), else by its name (color, tint) for undescribed habits.
+bool colorField(flecs::entity type, std::string_view name, flecs::entity owner) {
   if (type != type.world().component<glm::vec4>()) {
     return false;
   }
-  const std::string n = lower(name);
-  if (n.find("color") != std::string::npos || n.find("tint") != std::string::npos) {
+  if (isColorMember(owner, name)) {
     return true;
   }
-  return (n == "from" || n == "to") && component == component.world().component<GradientVisual>();
+  const std::string n = lower(name);
+  return n.find("color") != std::string::npos || n.find("tint") != std::string::npos;
 }
 
-Editor editorFor(flecs::entity type, std::string_view name, flecs::entity component) {
+Editor editorFor(flecs::entity type, std::string_view name, flecs::entity owner) {
   if (const EcsPrimitive* primitive = type.try_get<EcsPrimitive>()) {
     if (primitive->kind == EcsBool) {
       return Editor::Bool;
+    }
+    if (primitive->kind == EcsEntity) {
+      return Editor::Entity;  // edited as its path in JSON; shown by its line
     }
     return numeric(primitive->kind) ? Editor::Number : Editor::Json;
   }
@@ -284,10 +309,13 @@ Editor editorFor(flecs::entity type, std::string_view name, flecs::entity compon
     return Editor::Enum;
   }
   if (const EcsOpaque* opaque = type.try_get<EcsOpaque>()) {
+    if (opaque->as_type == flecs::Entity) {
+      return Editor::Entity;  // flecs::entity members
+    }
     return opaque->as_type == flecs::String ? Editor::Text : Editor::Json;
   }
   if (type.has<EcsStruct>()) {
-    if (colorField(type, name, component)) {
+    if (colorField(type, name, owner)) {
       return Editor::Color;
     }
     const std::vector<FieldInfo> members = fieldsOf(type);
@@ -296,6 +324,60 @@ Editor editorFor(flecs::entity type, std::string_view name, flecs::entity compon
     return small ? Editor::Inline : Editor::Struct;
   }
   return Editor::Json;
+}
+
+// A value as a line of text for a read-only row: numbers without JSON's noise, vectors as
+// their numbers ("350, 23"), enums and strings without quotes, colors as hex.
+std::string presentValue(const flecs::world& app, flecs::entity type, Editor kind, std::string_view json) {
+  switch (kind) {
+    case Editor::Number: {
+      const std::optional<double> value = numberFromJson(json);
+      return value ? compactNumber(*value) : std::string{json};
+    }
+    case Editor::Bool:
+      return trimmed(json) == "true" ? "yes" : "no";
+    case Editor::Enum: {
+      std::string_view name = trimmed(json);
+      if (name.size() >= 2 && name.front() == '"') {
+        name = name.substr(1, name.size() - 2);
+      }
+      return std::string{name};
+    }
+    case Editor::Text:
+      return stringFromJson(app, json).value_or(std::string{json});
+    case Editor::Color: {
+      glm::vec4 color{0.0F};
+      const std::string text{json};
+      return ecs_ptr_from_json(app, app.component<glm::vec4>(), &color, text.c_str(), nullptr) != nullptr
+                 ? colorToHex(color, color.a < 1.0F)
+                 : text;
+    }
+    case Editor::Inline: {
+      std::string line;
+      for (const FieldInfo& member : fieldsOf(type)) {
+        const std::optional<std::string> part = memberJson(app, type, json, member.name);
+        const std::optional<double> value = part ? numberFromJson(*part) : std::nullopt;
+        line += (line.empty() ? "" : ", ") + (value ? compactNumber(*value) : std::string{"?"});
+      }
+      return line;
+    }
+    case Editor::Entity: {
+      // A path, "#<id>" for unnamed ones; "#0": none.
+      std::string_view path = trimmed(json);
+      if (path.size() >= 2 && path.front() == '"') {
+        path = path.substr(1, path.size() - 2);
+      }
+      if (path.empty() || path == "#0" || path == "0") {
+        return "none";
+      }
+      const flecs::entity entity = app.lookup(std::string{path}.c_str());
+      return entity.is_valid() && entity.is_alive() ? entityLabel(entity) : std::string{path} + " (gone)";
+    }
+    case Editor::Struct:
+    case Editor::Json:
+      break;
+  }
+  return std::string{json};
 }
 
 // --- Undo steps ---
@@ -587,7 +669,9 @@ void DetailPanel::build() {
       return;
     }
     const flecs::entity component = id.entity();
-    if (componentRole(component) == ComponentRole::Internal) {
+    const std::string path = component.path(".", "").c_str();
+    const bool flecsOwn = path.starts_with("flecs.") && !componentRole(component);  // OrderedChildren...
+    if (componentRole(component) == ComponentRole::Internal || flecsOwn) {
       ++internal;
     } else {
       components.push_back(component);
@@ -689,9 +773,11 @@ void DetailPanel::addSection(flecs::entity component) {
   for (const FieldInfo& field : fields) {
     const FieldAccess access{.component = component, .field = field.name, .optionalOf = 0, .member = {}, .presence = false};
     if (role == ComponentRole::Editable) {
-      addField(body, access, field.name, field.type, 0);
+      addField(body, access, field.name, field.type, component, 0);
+    } else if (component == component.world().component<WorldTransform2D>() && field.name == "matrix") {
+      addTransformParts(body, access);
     } else {
-      addReadOnly(body, access, field.name, 0);
+      addReadOnly(body, access, field.name, field.type, component, 0);
     }
   }
   if (fields.empty()) {
@@ -710,7 +796,7 @@ flecs::entity DetailPanel::fieldRow(flecs::entity parent, const std::string& nam
 }
 
 void DetailPanel::addField(flecs::entity parent, const FieldAccess& access, const std::string& name, flecs::entity type,
-                           int depth) {
+                           flecs::entity owner, int depth) {
   const flecs::world world = type.world();
   if (const OptionalType* optional = type.try_get<OptionalType>()) {
     // A checkbox for whether it has a value, then the value's editor (the type's default
@@ -723,29 +809,29 @@ void DetailPanel::addField(flecs::entity parent, const FieldAccess& access, cons
     const flecs::entity value = world.entity(optional->value);
     FieldAccess inner = access;
     inner.optionalOf = optional->value;
-    const Editor kind = editorFor(value, name, access.component);
+    const Editor kind = editorFor(value, name, owner);
     if (kind == Editor::Struct || kind == Editor::Json) {
       json(row, access);  // the whole optional as JSON ([] or [value])
     } else {
-      addEditor(row, parent, inner, value, name);
+      addEditor(row, parent, inner, value, name, owner);
     }
     return;
   }
-  if (editorFor(type, name, access.component) == Editor::Struct && access.optionalOf == 0) {
+  if (editorFor(type, name, owner) == Editor::Struct && access.optionalOf == 0) {
     (void)fieldRow(parent, name, depth);  // a caption, its members below
     for (const FieldInfo& member : fieldsOf(type)) {
       FieldAccess part = access;
       part.field = joined(access.field, member.name);
-      addField(parent, part, member.name, member.type, depth + 1);
+      addField(parent, part, member.name, member.type, type, depth + 1);
     }
     return;
   }
-  addEditor(fieldRow(parent, name, depth), parent, access, type, name);
+  addEditor(fieldRow(parent, name, depth), parent, access, type, name, owner);
 }
 
 void DetailPanel::addEditor(flecs::entity row, flecs::entity below, const FieldAccess& access, flecs::entity type,
-                            const std::string& name) {
-  switch (editorFor(type, name, access.component)) {
+                            const std::string& name, flecs::entity owner) {
+  switch (editorFor(type, name, owner)) {
     case Editor::Bool: checkbox(row, access, joined(access.field, access.member)); break;
     case Editor::Number: number(row, access, type, 88.0F); break;
     case Editor::Enum: dropdown(row, access, type); break;
@@ -763,19 +849,90 @@ void DetailPanel::addEditor(flecs::entity row, flecs::entity below, const FieldA
       }
       break;
     case Editor::Struct:
+    case Editor::Entity:
     case Editor::Json: json(row, access); break;
   }
 }
 
-void DetailPanel::addReadOnly(flecs::entity parent, const FieldAccess& access, const std::string& name, int depth) {
+// What the engine computes, shown as the editors would show it, without editing: numbers
+// as numbers, vectors as their numbers, enums by name, colors as a swatch, structs as their
+// members; JSON only for what has no simpler form (lists, entities).
+void DetailPanel::addReadOnly(flecs::entity parent, const FieldAccess& access, const std::string& name,
+                              flecs::entity type, flecs::entity owner, int depth) {
+  const flecs::world app = type.world();
+  if (const OptionalType* optional = type.try_get<OptionalType>()) {
+    const flecs::entity value = app.entity(optional->value);
+    const Editor kind = editorFor(value, name, owner);
+    addReadOnlyLine(parent, access, access.field, name, depth, [app, value, kind](const std::string& json) {
+      const std::string inner = optionalValue(json);
+      return inner.empty() ? std::string{"unset"} : presentValue(app, value, kind, inner);
+    });
+    return;
+  }
+  const Editor kind = editorFor(type, name, owner);
+  if (kind == Editor::Struct) {
+    (void)fieldRow(parent, name, depth);  // a caption, its members below
+    for (const FieldInfo& member : fieldsOf(type)) {
+      FieldAccess part = access;
+      part.field = joined(access.field, member.name);
+      addReadOnly(parent, part, member.name, member.type, type, depth + 1);
+    }
+    return;
+  }
+  if (kind == Editor::Color) {
+    const flecs::entity row = fieldRow(parent, name, depth);
+    const flecs::entity swatch =
+        spawn(row, BoxVisual{}, BorderVisual{.width = 1.0F}, Themed{.border = ThemeColor::Border, .radius = ThemeRadius::Control},
+              LayoutItem{SizeRule::fixed(36), SizeRule::fixed(18)}, FieldEditor{access.component.id(), access.field});
+    const flecs::entity hex = makeLabel(row, "", size_, ThemeColor::Text);
+    hex.ensure<TextVisual>().features = "tnum";
+    Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = access.field, .editor = swatch, .show = {}, .shown = {}}));
+    r.show = [swatch, hex, app](const std::string& json) {
+      glm::vec4 color{0.0F};
+      if (ecs_ptr_from_json(app, app.component<glm::vec4>(), &color, json.c_str(), nullptr) != nullptr) {
+        swatch.ensure<BoxVisual>().color = color;
+        swatch.modified<BoxVisual>();
+        setText(hex, colorToHex(color, color.a < 1.0F));
+      }
+      return true;
+    };
+    return;
+  }
+  addReadOnlyLine(parent, access, access.field, name, depth,
+                  [app, type, kind](const std::string& json) { return presentValue(app, type, kind, json); });
+}
+
+void DetailPanel::addReadOnlyLine(flecs::entity parent, const FieldAccess& access, const std::string& path,
+                                  const std::string& name, int depth, std::function<std::string(const std::string&)> present) {
   const flecs::entity row = fieldRow(parent, name, depth);
-  const flecs::entity value = spawn(row, TextVisual{.size = size_, .wrap = true}, Themed{.text = ThemeColor::Text},
-                                    LayoutItem{SizeRule::grow(), SizeRule::fit()}, FieldEditor{access.component.id(), access.field});
-  Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = access.field, .editor = value, .show = {}, .shown = {}}));
-  r.show = [value](const std::string& json) {
-    setText(value, json);
+  const flecs::entity value = spawn(row, TextVisual{.size = size_, .features = "tnum", .wrap = true},
+                                    Themed{.text = ThemeColor::Text}, LayoutItem{SizeRule::grow(), SizeRule::fit()},
+                                    FieldEditor{access.component.id(), path});
+  Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = path, .editor = value, .show = {}, .shown = {}}));
+  r.show = [value, present = std::move(present)](const std::string& json) {
+    setText(value, present(json));
     return true;
   };
+}
+
+void DetailPanel::addTransformParts(flecs::entity parent, const FieldAccess& access) {
+  const flecs::world app = access.component.world();
+  const auto parts = [app](const std::string& json) {
+    glm::mat3 matrix{1.0F};
+    (void)ecs_ptr_from_json(app, app.component<glm::mat3>(), &matrix, json.c_str(), nullptr);
+    return decomposeAffine2D(matrix);
+  };
+  addReadOnlyLine(parent, access, "position", "position", 0, [parts](const std::string& json) {
+    const glm::vec2 p = parts(json).translation;
+    return compactNumber(p.x) + ", " + compactNumber(p.y);
+  });
+  addReadOnlyLine(parent, access, "rotation", "rotation", 0, [parts](const std::string& json) {
+    return compactNumber(glm::degrees(parts(json).rotation)) + "\xC2\xB0";  // degree sign
+  });
+  addReadOnlyLine(parent, access, "scale", "scale", 0, [parts](const std::string& json) {
+    const glm::vec2 s = parts(json).scale;
+    return compactNumber(s.x) + ", " + compactNumber(s.y);
+  });
 }
 
 DetailPanel::Row& DetailPanel::keep(std::unique_ptr<Row> row) {

@@ -3314,7 +3314,7 @@ the edges for shadows. `roundedBoxDistance` / `fitCornerRadii`
 (`render/box.hpp`) give the shape on the CPU, for hit tests.
 Each draw takes `layer`, `stack` (sorts between layer and z: everything with a lower stack
 draws first; the ECS uses it for stacking contexts), `z`, a `transform` (`glm::mat3`, see `affine2d.hpp`:
-`affine2D`, `rotationAround`), an optional `clip` rectangle (window pixels) and an optional
+`affine2D`, `rotationAround`; `decomposeAffine2D` gives back translation, rotation and scale), an optional `clip` rectangle (window pixels) and an optional
 `clipId`: a clip registered for this frame with `addClip(Clip{rect, shape, parent})`
 (`render/clip_rect.hpp`). A `Clip` keeps the pixels inside its `rect`, inside its
 `shape` if it has one (`ClipShape{toLocal, halfSize, radii}`: a rectangle in its own
@@ -3531,13 +3531,18 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   only counted. Each described field gets an editor by its type: numbers a `NumberField`
   without buttons (2 decimals for floats; Up/Down step by 1), `bool` a `Checkbox`, enums a
   `Dropdown` of their names, strings a text field (written as typed), small vectors
-  (`vec2`, `vec4`, padding) a number field per member, colors (`vec4` fields named
-  color, tint, a gradient's from/to) a swatch that opens a `ColorPicker`, structs such
+  (`vec2`, `vec4`, padding) a number field per member, colors (members marked with
+  `markColors`, which every engine color is, such as `InteractiveColors::hovered`; else
+  `vec4`s named like a color) a swatch that opens a `ColorPicker`, structs such
   as `SizeRule` their members indented below their name, `std::optional` a checkbox
   (has a value) and the value's editor (editing it sets it), and everything else (lists,
   entities, 64-bit keys) its JSON in a text field, applied on Enter or when it loses
   focus (JSON that does not fit goes back). Editors follow the application's values every
   frame, except a text being typed. An edit is laid out before the frame is drawn.
+  Computed values are shown the same way as text: numbers without JSON noise, vectors as
+  their numbers (`350, 23`), enums by name, colors as a swatch and hex, structs as their
+  members; a `WorldTransform2D`'s matrix as the position, rotation (degrees) and scale it
+  places with.
   **Add component** lists the described components the entity lacks; each section of an
   editable component has a remove button (×).
 - **Undo:** every edit, addition and removal is a step on the Inspector's undo stack
@@ -3598,6 +3603,7 @@ plum::reflect<Health>(world).member(&Health::value, "value").member(&Health::lab
 | `readField(entity, component, path)` | The field as JSON; `path` is a member, dotted for members of members, or empty for the whole component. `nullopt` when the entity lacks the component or the path names no described field. |
 | `writeField(entity, component, path, json)` | Writes an editable component's field. An object may name some members only (members the type no longer has are skipped). Nothing changes when the JSON does not fit. Applies the engine's rules: the component counts as set (observers such as asset loading and widget updates see it) and its layout root is laid out again. Typed forms `readField<C>(entity, path)`, `writeField<C>(...)`. |
 | `reflect<C>(world, role = Editable)` | Gives an application component its role and returns the flecs builder to describe its members with `.member(&C::field, "name")`. |
+| `markColors(type, {"member", ...})`, `isColorMember(type, member)` | Marks members of a described type (`vec4` in straight RGBA, or optionals of them) as colors, kept as `ColorMembers{names}` on the type's entity: tools offer a color picker for them. The engine's are marked (`BoxVisual::color`, `InteractiveColors::hovered`, `Stroke::color`...). |
 | `reflectOptional<T>(world)`, `reflectVector<T>(world)` | Describe `std::optional<T>` and `std::vector<T>` of a described `T` for use in members. An optional's type entity carries `OptionalType{value}` (the type of its value), which tells tools an optional from a list. |
 
 - **JSON forms:** numbers and `true`/`false`; vectors `{"x":1, "y":2}` (and `z`, `w`);

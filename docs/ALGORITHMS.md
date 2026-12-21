@@ -634,13 +634,20 @@ in the same commit (see `CLAUDE.md`).
   64-bit ones would lose digits in a float and go to JSON), an enum a dropdown of its
   constants (children of the enum's entity with a `(Constant, value)` pair), an opaque type
   serialized as a string a text field, a struct a row of number fields when it has at most
-  four numeric members, a color picker when it is a `vec4` named like a color, otherwise
+  four numeric members, a color picker when it is a `vec4` marked as a color on the type it
+  belongs to (`ColorMembers`, passed down as the owner while recursing into structs and
+  optionals; a name like color or tint as fallback), otherwise
   its members as rows; an optional (`OptionalType` on its type) a checkbox and its value's
   editor; anything else a JSON text field. Each editor keeps a *field access* (component,
   dotted path, and for optionals a path inside the value): reading an optional's part
   parses the optional's JSON value into a scratch value of its type (`ecs_value_new`,
   `ecs_ptr_from_json`) and serializes the member found by a meta cursor; writing replaces
   that member in the scratch value and writes the whole optional back.
+- **Read-only rows** (computed components) take the same choice, but turn the field's JSON
+  into text (numbers trimmed to two decimals, a small struct's members joined, enum and
+  string quotes dropped, colors as hex beside a swatch); a world matrix is split into
+  translation, rotation (atan2 of the first column) and scale (length of the first
+  column; determinant / that for y) with `decomposeAffine2D`.
 - **Refresh:** the sections are rebuilt when the selected entity or its archetype (its
   table pointer: any added or removed component) changes; otherwise each frame reads every
   shown field as JSON (O(fields of the selected entity)) and updates an editor only when

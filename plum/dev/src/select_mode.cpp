@@ -74,11 +74,11 @@ void HoverOverlay::show(flecs::entity target, glm::vec2 windowSize, const IRende
   // The frame takes the target's world transform (translation, rotation, scale: what
   // Transform2D chains make; a skew from non-uniform scales under turns is left out).
   const glm::mat3& m = world->matrix;
-  const glm::vec2 x{m[0][0], m[0][1]};
-  const float scaleX = glm::length(x);
-  const float det = glm::determinant(glm::mat2{m[0][0], m[0][1], m[1][0], m[1][1]});
-  const float scaleY = scaleX > 0.0F ? det / scaleX : 0.0F;
-  frame_.set<Transform2D>({.position = {m[2][0], m[2][1]}, .rotation = std::atan2(x.y, x.x), .scale = {scaleX, scaleY}});
+  const Affine2DParts parts = decomposeAffine2D(m);
+  const float scaleX = parts.scale.x;
+  const float scaleY = parts.scale.y;
+  const float det = scaleX * scaleY;
+  frame_.set<Transform2D>({.position = parts.translation, .rotation = parts.rotation, .scale = parts.scale});
   fill_.set<Transform2D>({.position = area->center});
   BoxVisual& box = fill_.ensure<BoxVisual>();
   box.size = area->size;

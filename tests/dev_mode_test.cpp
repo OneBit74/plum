@@ -415,7 +415,8 @@ TEST_F(DevModeTest, TheDetailPanelShowsTheSelectedEntitysComponents) {
   dev::setEnabled(ui, true);
   const flecs::entity column = spawn(root, LayoutContainer{.direction = LayoutDirection::Column, .gap = 4});
   const flecs::entity box = spawn(column, BoxVisual{.size = {40, 20}, .color = {1, 0, 0, 1}},
-                                  LayoutItem{SizeRule::fixed(40), SizeRule::fixed(20)});
+                                  LayoutItem{SizeRule::fixed(40), SizeRule::fixed(20)},
+                                  InteractiveColors::fromBase({0.2F, 0.4F, 0.6F, 1.0F}));
   frame();
   EXPECT_FALSE(dev::detailEditor(ui, world.component<BoxVisual>(), "size.x").is_valid());  // nothing selected
   dev::select(ui, box);
@@ -437,7 +438,17 @@ TEST_F(DevModeTest, TheDetailPanelShowsTheSelectedEntitysComponents) {
             (glm::vec4{1, 0, 0, 1}));
   const flecs::entity rect = dev::detailEditor(ui, world.component<LayoutRect>(), "size");
   ASSERT_TRUE(rect.is_valid());
-  EXPECT_THAT(rect.get<TextVisual>().text, ::testing::HasSubstr("40"));
+  EXPECT_EQ(rect.get<TextVisual>().text, "40, 20");  // computed: the numbers, read only
+  // A world transform as the position, rotation and scale it places with.
+  const glm::vec2 at{box.get<WorldTransform2D>().matrix[2]};
+  EXPECT_EQ(dev::detailEditor(ui, world.component<WorldTransform2D>(), "position").get<TextVisual>().text,
+            std::to_string(static_cast<int>(at.x)) + ", " + std::to_string(static_cast<int>(at.y)));
+  EXPECT_EQ(dev::detailEditor(ui, world.component<WorldTransform2D>(), "rotation").get<TextVisual>().text, "0\u00b0");
+  EXPECT_EQ(dev::detailEditor(ui, world.component<WorldTransform2D>(), "scale").get<TextVisual>().text, "1, 1");
+  // Colors marked as such get a picker whatever their name.
+  const flecs::entity hovered = dev::detailEditor(ui, world.component<InteractiveColors>(), "hovered");
+  ASSERT_TRUE(hovered.has<ColorPicker>());
+  EXPECT_EQ(hovered.get<ColorPicker>().color, box.get<InteractiveColors>().hovered);
   // Values the application changes follow.
   box.ensure<BoxVisual>().size.x = 55.0F;
   box.modified<BoxVisual>();
@@ -450,6 +461,14 @@ TEST_F(DevModeTest, TheDetailPanelShowsTheSelectedEntitysComponents) {
   EXPECT_FALSE(dev::detailEditor(ui, world.component<BoxVisual>(), "size.x").is_valid());
   EXPECT_TRUE(dev::detailEditor(ui, world.component<LayoutContainer>(), "gap").is_valid());
   EXPECT_EQ(dev::detailEditor(ui, world.component<LayoutContainer>(), "direction").get<Dropdown>().selected, 1);
+
+  // An entity reference reads as the entity's line from the tree.
+  const flecs::entity button = makeButton(column, "Apply");
+  dev::select(ui, button);
+  frame();
+  const flecs::entity label = dev::detailEditor(ui, world.component<Button>(), "label");
+  ASSERT_TRUE(label.is_valid());
+  EXPECT_EQ(label.get<TextVisual>().text, dev::entityLabel(button.get<Button>().label));
 }
 
 TEST_F(DevModeTest, AnEditChangesTheEntityAndItsLayoutInTheSameFrameAndUndoRestoresIt) {

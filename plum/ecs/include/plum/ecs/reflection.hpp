@@ -17,6 +17,7 @@
 // font handles, Path) are left out; their components keep a path field where one exists.
 
 #include <cstdint>
+#include <initializer_list>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -46,6 +47,18 @@ struct Reflection {
 struct OptionalType {
   flecs::entity_t value{0};
 };
+
+/// On a described type's entity: which of its members hold colors (glm::vec4 in straight
+/// RGBA, or optionals of them). Tools offer a color picker for them. See markColors().
+struct ColorMembers {
+  std::vector<std::string> names;
+};
+
+/// Marks members of a described type (a component or a value type such as Stroke) as
+/// colors; registerReflection() marks the engine's.
+void markColors(flecs::entity type, std::initializer_list<std::string_view> members);
+/// Whether `member` of `type` was marked as a color.
+[[nodiscard]] bool isColorMember(flecs::entity type, std::string_view member);
 
 /// Describes the engine's components to flecs (idempotent; it adds nothing to a world that
 /// does not call it, and only tools need it). Also describes the value types used in them:

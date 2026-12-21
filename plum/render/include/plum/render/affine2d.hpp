@@ -22,6 +22,23 @@ namespace plum {
           glm::vec3{translation, 1.0F}};
 }
 
+/// The translation, rotation (radians) and scale an affine2D() transform was made from
+/// (also of products of them, as world transforms are). A mirror shows as a negative y
+/// scale; a skew (a non-uniform scale under a turn) is lost.
+struct Affine2DParts {
+  glm::vec2 translation{0.0F};
+  float rotation{0.0F};
+  glm::vec2 scale{1.0F};
+};
+[[nodiscard]] inline Affine2DParts decomposeAffine2D(const glm::mat3& m) {
+  const glm::vec2 x{m[0][0], m[0][1]};
+  const float scaleX = glm::length(x);
+  const float det = (m[0][0] * m[1][1]) - (m[1][0] * m[0][1]);
+  return {.translation = {m[2][0], m[2][1]},
+          .rotation = std::atan2(x.y, x.x),
+          .scale = {scaleX, scaleX > 0.0F ? det / scaleX : 0.0F}};
+}
+
 /// Rotation (radians) around `pivot`.
 [[nodiscard]] inline glm::mat3 rotationAround(glm::vec2 pivot, float rotation) {
   return affine2D(pivot) * affine2D(glm::vec2{0.0F}, rotation) * affine2D(-pivot);
