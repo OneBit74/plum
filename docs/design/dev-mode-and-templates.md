@@ -2,9 +2,10 @@
 
 Status (2026-12-21): roadmap proposed by Claude at the owner's request ("create a design
 roadmap under docs. Identify subtasks and open design decisions. Lets create a sequence of
-managable work chunks"), from the owner's task description. Nothing is implemented yet. The
-decisions marked **D1–D14** are open and need the owner's answer before the chunk that
-depends on them starts. Each one comes with a recommendation.
+managable work chunks"), from the owner's task description. Nothing is implemented yet.
+The owner decided D1–D8 and D10–D14 on 2026-12-21 (see "Design decisions"); D9 (the
+template file format) waits for chunk 13. Where the parts below discuss options, the
+decided one is the one the table names.
 
 ## The request
 
@@ -56,8 +57,8 @@ Notes:
 
 ### A. The dev-mode switch and building without it (req. 1, 2, 3)
 
-- A CMake option `PLUM_DEV_TOOLS` (default ON for debug, OFF for release and `nix build`'s
-  package? see D1) builds a separate library `plum_dev` (`plum/dev/`) and defines
+- A CMake option `PLUM_DEV_TOOLS` (default ON for debug, OFF for release and the nix
+  package, D1) builds a separate library `plum_dev` (`plum/dev/`) and defines
   `PLUM_DEV_TOOLS=1` for code that links it.
 - API: `plum::dev::setEnabled(UiSystem&, bool)` / `isEnabled()`. Without dev tools the
   header has `inline` no-ops (D2), so application code compiles unchanged and the calls
@@ -170,8 +171,9 @@ inputs, `set` for `StackingContext::order`, reloading for `fontPath`/`path` fiel
   computed components (`WorldTransform2D`, `LayoutRect`).
 - Values the application changes (animations, layout) refresh every frame, except the
   field being edited.
-- Edits go through part C's write function and onto an **undo stack** in the dev UI
-  (Ctrl+Z/Ctrl+Shift+Z); all edits of one drag or one typing burst are one step.
+- Edits go through part C's write function and onto an **undo stack** (Ctrl+Z /
+  Ctrl+Shift+Z, Cmd on the Mac shortcut style); all edits of one drag or one typing burst
+  are one step. The stack is the engine's undo service (part P, D14), not a private one.
 - "Add component" / "Remove component" from the list of described components.
 
 ### G. Entity render (req. 4.3, D8)
@@ -262,7 +264,9 @@ templates.
 Templates nest (a toolbar template contains button instances); an instance inside a
 template is a reference, not a copy. Cycles are refused.
 
-### K. Wiring logic to templates (task question 1, D11)
+### K. Behaviors: connecting logic to templates (task question 1, D11)
+
+(The task called this "wiring"; the owner chose the name **behavior**, D13.)
 
 The application's code must find the template's parts and attach behaviour, and the
 template author must know which parts the code expects. Options, combinable:
@@ -270,18 +274,19 @@ template author must know which parts the code expects. Options, combinable:
 1. **Named parts** (recommended core): a template marks entities as parts
    (`Part{"clickSurface"}`); code gets them with `instance.part("clickSurface")`. Like WPF's
    `PART_` names in control templates and flecs slots.
-2. **Wiring contracts** (recommended on top): code declares what a behaviour needs,
-   `struct CounterWiring { PartRef clickSurface; PartRef label; }` registered as
-   `wiring<CounterWiring>("counter", fn)`; a template (or an instance) names its wiring,
-   which runs at instantiation. The dev UI lists the parts a wiring expects and marks the
-   missing ones as errors, so a designer can see that the template no longer fits the
-   code. Wirings are compiled in, matching the owner's idea of "compiled-in logic wirings".
+2. **Behavior contracts** (decided, on top of parts): code declares what a behavior needs,
+   `struct Counter { PartRef clickSurface; PartRef label; }` registered as
+   `behavior<Counter>("counter", fn)`; a template (or an instance) names its behaviors,
+   which run at instantiation. The inspector lists the parts a behavior expects and marks
+   the missing ones as errors, so a designer can see that the template no longer fits the
+   code. Behaviors are compiled in, matching the owner's idea of "compiled-in logic
+   wirings".
 3. **Bindings by name:** template fields bound to named States (`text: counter.value`)
    that the application provides (`provideState("counter.value", state)`), on top of
    `bind`. Gives simple templates logic without code; later.
 
-Events already bubble (`Click` with `handled`), so many wirings attach one observer to the
-instance root and look at which part was hit.
+Events already bubble (`Click` with `handled`), so many behaviors attach one observer to
+the instance root and look at which part was hit.
 
 ### L. Template storage (task question 2, D9)
 
@@ -339,34 +344,56 @@ anyway). This keeps the dev UI working while its templates are being changed.
 - **Guide/ALGORITHMS:** a guide chapter "Dev mode and templates", ALGORITHMS entries for
   dev picking, the template sync and the dock tree.
 
-## Open design decisions
+### P. Undo service (D14)
 
-| # | Question | Recommendation |
+The owner chose an engine-level undo service that applications can use for their own
+documents, rather than a stack private to the inspector. Sketch:
+
+- `UndoStack` (in `plum/core` or a small `plum/undo` module, no ECS dependency): commands
+  with `undo()`/`redo()` and a label ("Move Button", "Change color"); `group` scopes that
+  make one step from many changes (one drag, one typing burst); merging of consecutive
+  changes to the same target; a limit; `canUndo`/`canRedo` and labels as `State`s so menus
+  bind to them; a "clean" mark for unsaved-changes indicators.
+- Helpers for the common case: a command that records a component field's old and new
+  value (through part C's write function) and a command for a `State<T>` change.
+- Shortcuts: Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y, Cmd on the Mac style (`ShortcutStyle`).
+  Which stack a shortcut goes to is the app's choice (owner's principle "the app
+  decides"): one per document or window; text fields keep their own `TextEditor` undo
+  while focused.
+- The inspector owns one stack for its edits (detail panel, handles, tree, templates).
+- Sandbox: an undo/redo demo (e.g. the layout panel's values with Undo/Redo buttons and
+  the shortcuts); guide section; ALGORITHMS entry for merging and groups.
+
+## Design decisions
+
+Decided by the owner on 2026-12-21 unless marked open.
+
+| # | Question | Decision |
 |---|---|---|
-| D1 | `PLUM_DEV_TOOLS` default per preset: on for debug, off for release? In the installed package? | On in debug and web debug, off in release and the nix package; the installed package records it like `PLUM_ACCESSKIT`. |
-| D2 | Without dev tools, do dev calls compile to no-ops, or must the application guard them with `#if`? | No-ops (inline stubs in the header): requirement 2 says "compilable without dev mode". |
-| D3 | Dev UI in the application's world or in its own world? | Own world (spike first: two `UiSystem`s on one window system). |
-| D4 | Reflection: flecs meta, own descriptors, or wait for C++26 reflection in clang? | flecs meta, registered in one place, opaque types for handles/strings. |
-| D5 | Does dev mode take the application's clicks? | A select mode (button + shortcut), on by default when dev mode opens; Alt+click selects outside it. |
-| D6 | Which entity does a click select: topmost part, nearest non-part ancestor, or nearest template instance? | Topmost, breadcrumb to step up; second click steps to the parent. |
-| D7 | Tree size before virtualization is needed? | Build without virtualization, measure with `ui_bench`-sized worlds (1500 entities), virtualize if a full expand is above ~2 ms. |
-| D8 | Render view: redraw the subtree into the dev window, or render to texture first? | Redraw first; switch to render-to-texture with roadmap 3.2. |
-| D9 | Template file format: JSON via flecs, flecs script, own text format? | JSON through flecs meta, behind a codec interface, with a version. |
-| D10 | Handles on laid-out entities? | Move only on free (`Floating`) entities; laid-out ones resize through `LayoutItem`; rotate/scale everywhere. |
-| D11 | Template model and wiring: prefabs with inheritance vs engine templates with overrides; named parts + wiring contracts? | Engine templates with per-field overrides; parts + compiled-in wirings; bindings by name later. |
-| D12 | Is the dev UI built from (editable) templates itself? | Yes, after templates work; edited as files, not live through itself. |
-| D13 | Names. | See below. |
-| D14 | Undo: in the dev UI only, or an engine-level undo service applications can use too? | Dev UI only for now, written so it can move into the engine. |
+| D1 | `PLUM_DEV_TOOLS` default per preset | On in debug and web debug, off in release and the nix package; the installed package records it like `PLUM_ACCESSKIT`. |
+| D2 | Dev calls in a build without dev tools | Inline no-op stubs in the header: application code compiles unchanged. |
+| D3 | Where the inspector's entities live | Its own flecs world and `UiSystem` (spike first: two `UiSystem`s on one window system and renderer). |
+| D4 | Reflection | flecs meta, registered in one place; opaque types for strings, optionals, handles, paths. |
+| D5 | Does dev mode take the application's clicks? | A select mode (inspector button + Ctrl+Shift+C), on when dev mode opens: clicks select and the application sees nothing; off, the application works and Alt+click selects. |
+| D6 | Which entity a click selects | The topmost visual; a breadcrumb shows its ancestors, a second click on the same place steps to the parent. |
+| D7 | Virtualizing the entity tree | Build without, measure with a ~1500-entity world; virtualize if a full expand costs more than ~2 ms per frame. |
+| D8 | Render view | Redraw the subtree into the dev window first; render to texture once roadmap 3.2 exists. |
+| D9 | Template file format | **Open**, decided at chunk 13; templates are written in C++ until then. Candidates: JSON through flecs meta (behind a codec with a version), flecs script, an own text format. |
+| D10 | Handles on laid-out entities | Move only on free (`Floating`) entities; laid-out ones resize through `LayoutItem`; rotate and scale everywhere. |
+| D11 | Template model and logic | Engine templates over plain entities with per-field overrides and a dev-time sync; named parts + behavior contracts compiled in; bindings by name later. |
+| D12 | Inspector built from templates | Yes, once templates work; its templates are edited as files, not live through the running inspector. |
+| D13 | Names | See below. |
+| D14 | Undo | An engine undo service applications can use too (part P); the inspector is one user. |
 
 ### D13: names (task question 4)
 
-| Task's word | Concern | Suggestion |
+| Task's word | Concern | Decision |
 |---|---|---|
-| dev mode | Clear to developers; designers may not see themselves in it. | **dev mode** for the switch (`plum::dev`, `PLUM_DEV_TOOLS`), like browsers' "developer tools". |
-| dev UI | Not a known term. | **Inspector** for the window (Xcode, Safari, Godot use it); the sandbox's "Inspector" demo window gets renamed (e.g. "Settings mirror"). |
-| template | Fits; the alternatives are taken: "component" means an ECS component here, "prefab" is the flecs/Unity term (and in flecs it means something narrower), "blueprint" is Unreal's scripting. | **template**, instances are **instances**, local changes are **overrides**. |
+| dev mode | Clear to developers. | **dev mode** for the switch (`plum::dev`, `PLUM_DEV_TOOLS`), like browsers' "developer tools". |
+| dev UI | Not a known term. | **Inspector** (Xcode, Safari, Godot); the sandbox's current "Inspector" demo window gets another name. |
+| template | The alternatives are taken: "component" means an ECS component here, "prefab" is the flecs/Unity term (narrower in flecs), "blueprint" is Unreal's scripting. | **template**, **instance**, **override**. |
 | anchor | Already used twice (sandbox test anchors, `SnapAnchor`). | **part** (WPF/WinUI "template parts"): `Part{"clickSurface"}`, `instance.part(...)`. |
-| wiring | Descriptive but unusual; "binding" is taken by `bind`. | **behavior** or keep **wiring**; owner's call. "Behavior" is the term in Unity/Blend; "wiring" says better that it connects code to parts. |
+| wiring | Unusual; "binding" is taken by `bind`. | **behavior** (Unity/Blend): `behavior<T>("name", fn)`. |
 
 ## Work chunks
 
@@ -377,22 +404,22 @@ inspector, so each step is usable on its own.
 
 | # | Chunk | Needs | Delivers / tests |
 |---|---|---|---|
-| 0 | **Decisions**: owner answers D1–D14 (at least D1–D5 before chunk 1). | - | This note updated. |
-| 1 | **Spike: second world** (D3): two `UiSystem`s sharing one window system and renderer; a native window drawn from a second world. | D3 | A test with two worlds and two windows; a decision recorded here. |
-| 2 | **Dev module skeleton**: `PLUM_DEV_TOOLS`, `plum_dev`, `setEnabled`, the `DevHooks` point in `UiSystem`, an empty dev window that opens/closes and persists its place, F12. | 1, D1, D2 | Build without dev tools + symbol check; `ui_bench` unchanged; sandbox toggle. |
-| 3 | **Reflection**: flecs meta for every engine component, opaque types, the field read/write function with the engine's rules (`modified`, `markLayoutDirty`). | D4 | Test: every registered engine component is described or listed as not editable; round-trip of every field. |
-| 4 | **Tree view widget** (engine, general): expand/collapse, selection, keyboard, keyed rows. | - | Widget tests; Gallery page; guide section. |
-| 5 | **Entity tree panel**: the application world's hierarchy, name + id, filter, hide widget parts (`WidgetPart` tag added to widget-built entities). | 2, 4 | Tests on a world diff; sandbox. |
-| 6 | **Detail panel**: editors per field type, live refresh, add/remove component, undo stack. | 3, 5 | Tests: an edit changes the application's entity and its layout in the same frame. |
-| 7 | **Dev picking + select mode**: pick any visual in entity coordinates, hover outline and label, breadcrumb, input taken in select mode. | 5, D5, D6 | Pick tests incl. turned/scaled; browser test step. |
-| 8 | **Overlay and handles**: outline, move/scale/rotate handles, excluded from every pick, laid-out rule, undo. | 6, 7, D10 | Pointer tests incl. turned parent; sandbox. |
-| 9 | **Render view**: `drawSubtree` into the dev window, fitted, checkered background. | 2, D8 | GPU test (Metal) comparing with the subtree drawn in place. |
-| 10 | **Split panes + dock space** (engine, general): splits with handles, tab stacks, drop zones, persistence; the dev window's panels become docked tabs. | 4–6 for use; widget itself independent | Widget tests; Gallery page; dev window docked. Can run in parallel with 5–9. |
-| 11 | **Templates core**: definition, `instantiate`, `InstanceOf`, parts, nested templates, per-field overrides, value and structure propagation; templates written in C++ first. | 3, D11 | Unit tests (propagation, overrides, add/remove child, nested, no cycles); guide recipe. |
-| 12 | **Wiring**: `part()`, wiring contracts registered in code, run at instantiation, missing parts reported. | 11, D11, D13 | Tests; the sandbox's Templates page wires a counter. |
-| 13 | **Storage**: codec (D9), embedding at build time, loading from disk with hot reload in dev builds, saving. | 11, D9 | Round-trip tests; a file change updates running instances. |
-| 14 | **Template editing in the inspector**: template list, edit template vs instance, overrides shown and reset, make template from selection, structure editing from the tree. | 6, 8, 11–13 | Browser test: change a template, instances follow. |
-| 15 | **Inspector from templates** (D12) and the rename from D13 across code and docs. | 14, D12, D13 | The dev UI's panels are templates; guide chapter complete. |
+| 1 | **Spike: second world** (D3): two `UiSystem`s sharing one window system and renderer; a native window drawn from a second world. | - | A test with two worlds and two windows; the result recorded here. |
+| 2 | **Dev module skeleton**: `PLUM_DEV_TOOLS`, `plum_dev`, `setEnabled` (no-op stubs without it), the `DevHooks` point in `UiSystem`, an empty Inspector window in its own world that opens/closes and persists its place, F12; the sandbox's current "Inspector" demo window renamed (D13). | 1 | Build without dev tools + symbol check; `ui_bench` unchanged; sandbox toggle. |
+| 3 | **Reflection**: flecs meta for every engine component, opaque types, the field read/write function with the engine's rules (`modified`, `markLayoutDirty`). | - | Test: every registered engine component is described or listed as not editable; round-trip of every field. |
+| 4 | **Undo service** (part P, engine): `UndoStack`, groups, merging, field and `State` commands, shortcuts per shortcut style. | 3 for field commands | Unit tests; sandbox undo/redo demo; guide section. |
+| 5 | **Tree view widget** (engine, general): expand/collapse, selection, keyboard, keyed rows. | - | Widget tests; Gallery page; guide section. |
+| 6 | **Entity tree panel**: the application world's hierarchy, name + id, filter, hide widget parts (`WidgetPart` tag added to widget-built entities); measure for D7. | 2, 5 | Tests on a world diff; measurement recorded. |
+| 7 | **Detail panel**: editors per field type, live refresh, add/remove component, edits on the undo stack. | 3, 4, 6 | Tests: an edit changes the application's entity and its layout in the same frame; undo restores it. |
+| 8 | **Dev picking + select mode**: pick any visual in entity coordinates, hover outline and label, breadcrumb and step-up click, input taken in select mode, Alt+click outside it. | 6 | Pick tests incl. turned/scaled; browser test step. |
+| 9 | **Overlay and handles**: outline, move/scale/rotate handles, excluded from every pick, laid-out rule (D10), undo. | 7, 8 | Pointer tests incl. turned parent; sandbox. |
+| 10 | **Render view**: `drawSubtree` into the Inspector window, fitted, checkered background. | 2 | GPU test (Metal) comparing with the subtree drawn in place. |
+| 11 | **Split panes + dock space** (engine, general): splits with handles, tab stacks, drop zones, persistence; the Inspector's panels become docked tabs. | widget: -; use: 6, 7, 10 | Widget tests; Gallery page; Inspector docked. Can run in parallel with 6–10. |
+| 12 | **Templates core**: definition, `instantiate`, `InstanceOf`, parts, nested templates, per-field overrides, value and structure propagation; templates written in C++ first. | 3 | Unit tests (propagation, overrides, add/remove child, nested, no cycles); guide recipe. |
+| 13 | **Storage**: decide D9; codec, embedding at build time, loading from disk with hot reload in dev builds, saving. | 12 | Round-trip tests; a file change updates running instances. |
+| 14 | **Behaviors**: `part()`, behavior contracts registered in code, run at instantiation, missing parts reported. | 12 | Tests; the sandbox's Templates page has a counter behavior. |
+| 15 | **Template editing in the Inspector**: template list, edit template vs instance, overrides shown and reset, make template from selection, structure editing from the tree, undo. | 7, 9, 12–14 | Browser test: change a template, instances follow. |
+| 16 | **Inspector from templates** (D12). | 15 | The Inspector's panels are templates; guide chapter complete. |
 
 Things left for later: render-to-texture for the render view (roadmap 3.2), bindings by
 name in templates (K.3), virtualization of the tree (D7), inspecting another process's
