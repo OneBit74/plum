@@ -2366,7 +2366,7 @@ other). The selected option has a check mark.
 | `chosen` | `std::vector<int>` | `{}` | `multiple`: the chosen options, ascending. Set it from code to choose. |
 | `placeholder` | `std::string` | `"Select"` | Shown while nothing is selected. |
 | `size` | `float` | `15` | Text size, pixels per em. |
-| `maxVisible` | `int` | `6` | Rows the popup shows before it scrolls. |
+| `maxVisible` | `int` | `6` | Rows the popup shows before it scrolls (by the wheel, and to a newly highlighted option: on opening, by the arrow keys or typing). |
 | `color` | `optional<vec4>` | unset | Closed control; unset: theme `Raised`. |
 | `popupColor` | `optional<vec4>` | unset | Popup background; unset: theme `Surface`. |
 | `textColor` | `optional<vec4>` | unset | Unset: theme `Text`. |

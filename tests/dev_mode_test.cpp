@@ -1463,6 +1463,27 @@ TEST_F(RenderViewTest, SmallChangesOfWhatIsDrawnKeepTheFit) {
   EXPECT_LT((*dev::renderViewTransform(ui))[0][0], fitted[0][0] * 0.9F);
 }
 
+TEST_F(RenderViewTest, TheAddComponentListScrollsByTheWheel) {
+  const flecs::entity box = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {30, 30}});
+  selectAndShow(box);
+  const flecs::entity add =
+      findInInspector<Dropdown>(ui, [](const Dropdown& d) { return d.placeholder == "Add component"; });
+  ASSERT_TRUE(add.is_valid());
+  clickInView(transformPoint(add.get<WorldTransform2D>().matrix, add.get<LayoutRect>().size * 0.5F));
+  frame();
+  ASSERT_TRUE(add.get<Dropdown>().open);
+  const flecs::entity popup = add.get<Dropdown>().popup;
+  ASSERT_TRUE(popup.is_alive());
+  ASSERT_TRUE(popup.has<ScrollContainer>());
+  const glm::vec2 middle = transformPoint(popup.get<WorldTransform2D>().matrix, popup.get<LayoutRect>().size * 0.5F);
+  inView(middle, false);
+  wheelInView(middle, {0, -2});
+  frame();
+  frame();
+  // Two steps of 48 px, although the highlighted first option is out of view now.
+  EXPECT_FLOAT_EQ(popup.get<ScrollContainer>().offset.y, 96.0F) << "the wheel over the list scrolls it";
+}
+
 TEST_F(DevModeTest, TheBreadcrumbSelectsAnAncestor) {
   const flecs::entity panel = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {200, 100}});
   const flecs::entity box = spawn(panel, Transform2D{}, BoxVisual{.size = {20, 20}});

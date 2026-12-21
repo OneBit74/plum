@@ -320,10 +320,16 @@ void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
       updateLayout(popup, glm::vec2{0.0F}, renderer);
     }
   }
-  // Keep the highlighted option in view in a scrolling popup (laid out again when that
-  // scrolled, so it shows in this frame).
+  // A newly highlighted option is scrolled into view in a scrolling popup (laid out again
+  // when that scrolled, so it shows in this frame). Only when the highlight changed: the
+  // wheel may scroll it out of view afterwards.
   bool scrolled = false;
-  if (ScrollContainer* scroll = popup.try_get_mut<ScrollContainer>()) {
+  const bool newHighlight = !popup.has<DropdownShownHighlight>() || popup.get<DropdownShownHighlight>().index != d.highlighted;
+  if (newHighlight) {
+    popup.set<DropdownShownHighlight>({d.highlighted});
+  }
+  ScrollContainer* scroll = newHighlight ? popup.try_get_mut<ScrollContainer>() : nullptr;
+  if (scroll != nullptr) {
     popup.children([&](flecs::entity row) {
       const DropdownOption* option = row.try_get<DropdownOption>();
       const LayoutRect* rowRect = row.try_get<LayoutRect>();

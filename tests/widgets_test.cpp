@@ -1025,6 +1025,27 @@ TEST_F(DropdownTest, LongListsScrollToTheHighlight) {
   EXPECT_LE(rowTop + option(8).get<plum::LayoutRect>().size.y, scroll.viewport.y + 0.01F);
 }
 
+TEST_F(DropdownTest, TheWheelScrollsALongListPastTheHighlight) {
+  plum::Dropdown& d = dropdown.ensure<plum::Dropdown>();
+  d.options = {"1", "2", "3", "4", "5", "6", "7", "8", "9", "10"};
+  d.maxVisible = 3;
+  click(worldCenter(dropdown));  // open: the first option is highlighted
+  frame();
+  const flecs::entity popup = state().popup;
+  ASSERT_TRUE(popup.has<plum::ScrollContainer>());
+  // Scrolled down as the wheel does (ScrollInteraction, not run in this fixture).
+  popup.ensure<plum::ScrollContainer>().offset.y = 40.0F;
+  popup.modified<plum::ScrollContainer>();
+  frame();
+  frame();
+  EXPECT_FLOAT_EQ(popup.get<plum::ScrollContainer>().offset.y, 40.0F) << "not pulled back to the highlighted first option";
+  // A new highlight still scrolls the list to it: back up to the second option.
+  key(plum::Key::Down);
+  frame();
+  EXPECT_EQ(state().highlighted, 1);
+  EXPECT_LT(popup.get<plum::ScrollContainer>().offset.y, 40.0F);
+}
+
 TEST_F(DropdownTest, OpensUpwardWhenThereIsNoRoomBelow) {
   ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{800, 140}));
   click(worldCenter(dropdown));

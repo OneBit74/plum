@@ -60,6 +60,7 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<DropdownPopup>();
   world.component<DropdownOption>();
   world.component<DropdownReady>();
+  world.component<DropdownShownHighlight>();
   world.component<ColorPicker>().add(flecs::With, world.component<Transform2D>());
   world.component<ColorChanged>();
   world.component<ColorPickerReady>();

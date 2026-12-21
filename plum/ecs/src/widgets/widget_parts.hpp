@@ -140,6 +140,11 @@ void setUpSlider(flecs::entity slider);
 void placeKnob(flecs::entity slider, const Slider& s);
 
 // dropdown.cpp
+// On a dropdown's popup: the highlighted option it last scrolled into view. Only a new
+// highlight (opening, arrow keys, typing) scrolls the list; the wheel is left alone.
+struct DropdownShownHighlight {
+  int index{-2};
+};
 void setUpDropdown(flecs::entity dropdown);
 void updateDropdown(flecs::entity dropdown, const IRenderer& renderer);
 
