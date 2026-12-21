@@ -37,9 +37,10 @@ inline constexpr std::uint8_t kDevLayer = 255;
 
 /// The selection's handles in the application's window (design note, part H): the area
 /// inside the outline moves the entity (select mode only, and only an entity no layout
-/// places), the corners and edge middles scale it (laid-out entities: resize through their
-/// LayoutItem; Alt swaps the two), the round handle above the top edge turns it about its
-/// origin (the pivot dot; Shift: 15-degree steps).
+/// places), the corners and edge middles resize an entity with a layout size (the values of
+/// its LayoutItem's fixed and percent rules; fit and grow are never changed) and scale
+/// anything else (Alt: always scale), the round handle above the top edge turns it about
+/// its origin (the pivot dot; Shift: 15-degree steps).
 enum class Handle : std::uint8_t {
   None,
   Move,

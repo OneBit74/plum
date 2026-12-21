@@ -3578,12 +3578,15 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   outside it a press on a handle is the Inspector's (the application sees nothing of it):
   - the **round handle** above the top edge turns the entity about its origin (the dot;
     `Transform2D::rotation`); **Shift** turns in 15-degree steps;
-  - the **corners and edge middles** scale a free entity (`Transform2D::scale`; edges one
-    axis, **Shift** keeps the proportions) and keep the opposite corner or edge in place;
-    an entity a layout places they **resize** instead: its `LayoutItem` gets a fixed width
-    or height (one is added if it has none), and its container lays it out again.
-    **Alt** swaps the two (a laid-out entity scales about its origin; a free one with a
-    `LayoutRect` resizes);
+  - the **corners and edge middles** **resize** an entity with a layout size (a
+    `LayoutRect`: laid out, or a layout root such as a panel): the value of its
+    `LayoutItem` rule on the dragged axis changes, pixels for a fixed rule, the share for
+    a percent rule, and layout places everything again. A rule never changes its kind:
+    an axis whose rule is fit or grow (or that has no `LayoutItem`) stays as it is, and a
+    handle that only reaches such axes is drawn hollow; change the rule in the detail
+    panel first. Anything else they **scale** (`Transform2D::scale`; edges one axis,
+    **Shift** keeps the proportions). **Alt** always scales. A free entity keeps the
+    opposite corner or edge in place either way; a laid-out one scales about its origin;
   - the **area inside the outline** moves a free entity (`Transform2D::position`, in its
     parent's turned and scaled coordinates), in select mode only and once the pointer has
     gone 3 px: a press released before that is a click there (the first click after a

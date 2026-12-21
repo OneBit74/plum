@@ -22,6 +22,8 @@ namespace {
 
 constexpr glm::vec4 kOutline{0.30F, 0.62F, 1.0F, 1.0F};
 constexpr glm::vec4 kHandleFill{1.0F, 1.0F, 1.0F, 1.0F};
+// A size handle whose axes cannot be resized (fit or grow rules): only Alt (scale) works.
+constexpr glm::vec4 kHollowFill{0.12F, 0.13F, 0.16F, 1.0F};
 constexpr float kHandleSize = 8.0F;      // pixels on screen, drawn
 constexpr float kHandleReach = 7.0F;     // half the hit square: a little larger than drawn
 constexpr float kRotateDistance = 24.0F; // from the top edge to the rotate handle's center
@@ -87,7 +89,15 @@ std::string number(float value) {
 
 std::string vec2Json(glm::vec2 v) { return R"({"x":)" + number(v.x) + R"(, "y":)" + number(v.y) + "}"; }
 
-std::string fixedJson(float pixels) { return R"({"kind":"Fixed", "value":)" + number(pixels) + "}"; }
+// A size rule of the same kind with another value (only fixed and percent rules are resized).
+std::string ruleJson(const SizeRule& rule, float value) {
+  const char* kind = rule.kind == SizeRule::Kind::Percent ? "Percent" : "Fixed";
+  return std::string{R"({"kind":")"} + kind + R"(", "value":)" + number(value) + "}";
+}
+
+[[nodiscard]] bool isSize(const SizeRule& rule) {
+  return rule.kind == SizeRule::Kind::Fixed || rule.kind == SizeRule::Kind::Percent;
+}
 
 }  // namespace
 
@@ -97,7 +107,11 @@ HandleRules handleRules(flecs::entity entity, flecs::entity appRoot) {
   }
   const flecs::entity parent = entity.parent();
   const bool laidOut = parent.is_valid() && parent.has<LayoutContainer>() && isLayoutItem(entity);
-  return {.move = !laidOut, .turn = true, .laidOut = laidOut};
+  HandleRules rules{.move = !laidOut, .turn = true, .resize = entity.has<LayoutRect>()};
+  if (const LayoutItem* item = entity.try_get<LayoutItem>(); rules.resize && item != nullptr) {
+    rules.resizable = {isSize(item->width), isSize(item->height)};
+  }
+  return rules;
 }
 
 SelectionOverlay::SelectionOverlay(flecs::world& world) {
@@ -148,6 +162,14 @@ void SelectionOverlay::show(flecs::entity target, flecs::entity appRoot, const I
     sizes_[i].set<Transform2D>({.position = transformPoint(world_, pointOn(area_, kFractions[i])),
                                 .rotation = parts.rotation});
     setShown(sizes_[i], rules_.turn);
+    // Hollow where a drag would resize nothing (its axes fit or grow).
+    const glm::bvec2 along{kFractions[i].x != 0.5F, kFractions[i].y != 0.5F};
+    const bool resizes = (along.x && rules_.resizable.x) || (along.y && rules_.resizable.y);
+    const glm::vec4 fill = rules_.resize && !resizes ? kHollowFill : kHandleFill;
+    if (sizes_[i].get<BoxVisual>().color != fill) {
+      sizes_[i].ensure<BoxVisual>().color = fill;
+      sizes_[i].modified<BoxVisual>();
+    }
   }
   // The rotate handle above the middle of the top edge, as "up" is drawn on screen.
   const glm::vec2 top = transformPoint(world_, pointOn(area_, {0.5F, 0.0F}));
@@ -221,10 +243,10 @@ HandleDrag::HandleDrag(const SelectionOverlay& overlay, Handle handle, glm::vec2
   } else if (handle == Handle::Rotate) {
     mode_ = Mode::Turn;
   } else {
-    // A laid-out entity resizes (its LayoutItem; layout overwrites what scaling would move),
-    // a free one scales; Alt swaps them. Resizing needs a LayoutRect.
-    const bool resize = rules.laidOut != modifiers.alt;
-    mode_ = resize && entity_.has<LayoutRect>() ? Mode::Resize : Mode::Scale;
+    // An entity with a layout size resizes (the values of its LayoutItem's fixed and
+    // percent rules), anything else scales; Alt scales always.
+    mode_ = rules.resize && !modifiers.alt ? Mode::Resize : Mode::Scale;
+    resizable_ = rules.resizable;
   }
   transform_ = entity_.get<Transform2D>();
   world_ = entity_.get<WorldTransform2D>().matrix;
@@ -238,10 +260,8 @@ HandleDrag::HandleDrag(const SelectionOverlay& overlay, Handle handle, glm::vec2
     lastAngle_ = std::atan2(at.y, at.x);
   }
   transformBefore_ = readField<Transform2D>(entity_, "");
-  if (mode_ == Mode::Resize) {
-    if (!entity_.has<LayoutItem>()) {
-      entity_.set<LayoutItem>({});  // what layout used without one: fit x fit
-    }
+  if (const LayoutItem* item = entity_.try_get<LayoutItem>(); mode_ == Mode::Resize && item != nullptr) {
+    item_ = *item;
     layoutBefore_ = readField<LayoutItem>(entity_, "");
   }
   started_ = mode_ != Mode::Move;
@@ -324,16 +344,21 @@ void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
     return;
   }
 
-  // Resize: the LayoutRect grows by how far the pointer went along the handle's axes.
+  // Resize: the LayoutRect grows by how far the pointer went along the handle's axes whose
+  // rule is a size; fit and grow axes stay as they are.
+  const glm::bvec2 changes{along.x && resizable_.x, along.y && resizable_.y};
+  if (!changes.x && !changes.y) {
+    return;
+  }
   const glm::vec2 moved = q - transformPoint(toLocal, start_);
   glm::vec2 size = rectSize_;
   for (int axis = 0; axis < 2; ++axis) {
-    if (along[axis]) {
+    if (changes[axis]) {
       const float sign = fraction[axis] > 0.5F ? 1.0F : -1.0F;
       size[axis] = std::max(std::round(rectSize_[axis] + (sign * moved[axis])), 0.0F);
     }
   }
-  writeSize(size);
+  writeSize(size, changes);
   if (free_) {
     keepAnchor(anchorFraction * rectSize_, anchorFraction * size, transform_.scale);
     writeTransform(next);
@@ -346,14 +371,21 @@ void HandleDrag::writeTransform(const Transform2D& transform) const {
   writeField<Transform2D>(entity_, "", json);
 }
 
-void HandleDrag::writeSize(glm::vec2 size) const {
-  const glm::vec2 fraction = fractionOf(handle_);
+void HandleDrag::writeSize(glm::vec2 size, glm::bvec2 axes) const {
+  // A rule keeps its kind: fixed gets the new pixels, percent the share that gives the new
+  // size (scaled from the size it gave at the start).
+  const auto value = [&](const SizeRule& rule, int axis) {
+    if (rule.kind == SizeRule::Kind::Percent) {
+      return rectSize_[axis] > 0.0F ? rule.value * size[axis] / rectSize_[axis] : rule.value;
+    }
+    return size[axis];
+  };
   std::string json = "{";
-  if (fraction.x != 0.5F) {
-    json += R"("width":)" + fixedJson(size.x);
+  if (axes.x) {
+    json += R"("width":)" + ruleJson(item_.width, value(item_.width, 0));
   }
-  if (fraction.y != 0.5F) {
-    json += std::string{json.size() > 1 ? ", " : ""} + R"("height":)" + fixedJson(size.y);
+  if (axes.y) {
+    json += std::string{json.size() > 1 ? ", " : ""} + R"("height":)" + ruleJson(item_.height, value(item_.height, 1));
   }
   writeField<LayoutItem>(entity_, "", json + "}");
 }

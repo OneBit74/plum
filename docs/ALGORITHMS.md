@@ -694,8 +694,10 @@ in the same commit (see `CLAUDE.md`).
     position is then set so that A maps to the same parent point:
     position = (pos0 + R(S0 A)) - R(S A);
   - resize: the `LayoutRect` grows by the pointer's travel in own coordinates along the
-    handle's axes (rounded, at least 0), written as fixed `LayoutItem` sizes, with the
-    same anchor rule for free targets (anchor as a fraction of the old and new size).
+    handle's axes whose `LayoutItem` rule is fixed or percent (rounded, at least 0); the
+    rule keeps its kind: fixed takes the new size, percent value x new / old size (exact
+    while the rule alone decides the size). Fit and grow axes are skipped. Same anchor rule
+    for free targets (anchor as a fraction of the old and new size).
   Writes go through `writeField` each frame (the engine's rules: modified, layout dirty);
   at the release the JSON of `Transform2D` (and `LayoutItem`) from the start and now
   become one undo step of `FieldChange`s in a group.

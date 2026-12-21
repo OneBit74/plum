@@ -18,6 +18,7 @@
 #include "plum/dev/dev_mode.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
 #include "plum/platform/input.hpp"
 #include "plum/render/renderer.hpp"
 
@@ -25,9 +26,13 @@ namespace plum::dev {
 
 /// What the handles may do to an entity (D10).
 struct HandleRules {
-  bool move{false};     // free: not placed by its parent's LayoutContainer, not a window
-  bool turn{false};     // turn, scale and resize: an entity with a Transform2D, not a window
-  bool laidOut{false};  // placed by a layout: the size handles resize it (Alt: scale)
+  bool move{false};    // free: not placed by its parent's LayoutContainer, not a window
+  bool turn{false};    // turn, scale and resize: an entity with a Transform2D, not a window
+  bool resize{false};  // it has a layout size (LayoutRect): the size handles resize it (Alt: scale)
+  /// The axes a resize changes: those whose LayoutItem rule is a size (fixed pixels or a
+  /// percent). Fit and grow axes are never changed: resizing would have to change the
+  /// rule's kind, which is left to the user (the detail panel).
+  glm::bvec2 resizable{false};
 };
 
 /// The rules for `entity` of the application's world: windows (the application's root,
@@ -77,8 +82,8 @@ class SelectionOverlay {
 /// observers); finish() records the whole drag as one undo step.
 class HandleDrag {
  public:
-  /// Starts dragging `handle` (not None) at `point` in window coordinates. Alt held swaps
-  /// scaling and resizing for the size handles.
+  /// Starts dragging `handle` (not None) at `point` in window coordinates. Alt held makes
+  /// the size handles scale an entity they would resize.
   HandleDrag(const SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers);
 
   /// The pointer is at `point`: moves, turns, scales or resizes the target. Shift keeps the
@@ -98,7 +103,7 @@ class HandleDrag {
   enum class Mode : std::uint8_t { Move, Turn, Scale, Resize };
 
   void writeTransform(const Transform2D& transform) const;
-  void writeSize(glm::vec2 size) const;
+  void writeSize(glm::vec2 size, glm::bvec2 axes) const;
 
   flecs::entity entity_;
   Handle handle_;
@@ -111,6 +116,8 @@ class HandleDrag {
   glm::mat3 parent_{1.0F};     // the parent's part of it
   VisualArea area_{};          // the drawn area, own coordinates
   glm::vec2 rectSize_{0.0F};   // its LayoutRect (resize)
+  glm::bvec2 resizable_{false};  // the axes whose LayoutItem rule is a size
+  LayoutItem item_{};          // at the start (resize)
   float lastAngle_{0.0F};      // turning: the pointer's angle about the pivot so far
   float turned_{0.0F};
   std::optional<std::string> transformBefore_;

@@ -34,6 +34,7 @@
 #include "fake_windows.hpp"
 #if PLUM_DEV_TOOLS
 #include "entity_tree.hpp"
+#include "handles.hpp"
 #endif
 #include "mocks.hpp"
 
@@ -897,6 +898,70 @@ TEST_F(HandleTest, ALaidOutEntityResizesThroughItsLayoutItemAndDoesNotMove) {
   drag(handle(dev::Handle::BottomRight), anchor + ((handle(dev::Handle::BottomRight) - anchor) * 1.5F), {.alt = true});
   EXPECT_NEAR(box.get<Transform2D>().scale.x, 1.5F, 1.0e-3F);
   EXPECT_EQ(box.get<LayoutItem>().width, SizeRule::fixed(60));
+}
+
+TEST_F(HandleTest, AFreePanelWithALayoutSizeResizesAndKeepsItsOppositeEdge) {
+  const flecs::entity panel = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{},
+                                    LayoutContainer{}, LayoutItem{SizeRule::fixed(200), SizeRule::fixed(100)});
+  selectAndShow(panel);
+  EXPECT_TRUE(dev::handlePosition(ui, dev::Handle::Move));  // no layout places it
+  const glm::vec2 right = handle(dev::Handle::Right);
+  drag(handle(dev::Handle::Left), handle(dev::Handle::Left) - glm::vec2{30, 0});
+  EXPECT_EQ(panel.get<LayoutItem>().width, SizeRule::fixed(230));
+  EXPECT_EQ(panel.get<Transform2D>().scale, (glm::vec2{1, 1}));  // resized, not scaled
+  EXPECT_NEAR(panel.get<Transform2D>().position.x, 70.0F, 1.0e-3F);
+  frame();
+  EXPECT_NEAR(glm::distance(handle(dev::Handle::Right), right), 0.0F, 1.0e-3F);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Resize Column");
+  dev::undoStack(ui)->undo();  // one step: the size and the position
+  EXPECT_EQ(panel.get<LayoutItem>().width, SizeRule::fixed(200));
+  EXPECT_NEAR(panel.get<Transform2D>().position.x, 100.0F, 1.0e-3F);
+  // Alt scales it.
+  frame();
+  const glm::vec2 corner = handle(dev::Handle::BottomRight);
+  drag(corner, corner + glm::vec2{100, 50}, {.alt = true});
+  EXPECT_NEAR(panel.get<Transform2D>().scale.x, 1.5F, 1.0e-3F);
+  EXPECT_EQ(panel.get<LayoutItem>().width, SizeRule::fixed(200));
+}
+
+TEST_F(HandleTest, ResizingKeepsTheKindOfEachRule) {
+  const flecs::entity column =
+      spawn(root, Transform2D{.position = {100, 100}}, LayoutContainer{}, LayoutItem{SizeRule::fixed(400), SizeRule::fixed(300)});
+  const flecs::entity percent = spawn(column, BoxVisual{}, LayoutItem{SizeRule::percent(25), SizeRule::fixed(40)});
+  const flecs::entity grow = spawn(column, BoxVisual{}, LayoutItem{SizeRule::grow(), SizeRule::fixed(40)});
+  const flecs::entity fit = spawn(column, BoxVisual{}, LayoutContainer{.padding = glm::vec4{15.0F}});  // fit: 30 x 30
+
+  // A percent rule stays a percent: 100 px of 400 become 150 px, 37.5 percent.
+  selectAndShow(percent);
+  EXPECT_EQ(percent.get<LayoutRect>().size.x, 100.0F);
+  drag(handle(dev::Handle::Right), handle(dev::Handle::Right) + glm::vec2{50, 0});
+  EXPECT_EQ(percent.get<LayoutItem>().width, SizeRule::percent(37.5F));
+  EXPECT_EQ(percent.get<LayoutRect>().size.x, 150.0F);
+
+  // A grow width is never turned into a size: the right edge changes nothing (no undo
+  // step), a corner only the fixed height.
+  dev::select(ui, grow);
+  frame();
+  frame();
+  EXPECT_EQ(dev::handleRules(grow, root).resizable, (glm::bvec2{false, true}));
+  const std::string before = dev::undoStack(ui)->undoLabel().get();
+  drag(handle(dev::Handle::Right), handle(dev::Handle::Right) - glm::vec2{50, 0});
+  EXPECT_EQ(grow.get<LayoutItem>().width, SizeRule::grow());
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), before);
+  drag(handle(dev::Handle::BottomRight), handle(dev::Handle::BottomRight) + glm::vec2{-50, 20});
+  EXPECT_EQ(grow.get<LayoutItem>().width, SizeRule::grow());
+  EXPECT_EQ(grow.get<LayoutItem>().height, SizeRule::fixed(60));
+
+  // Without a LayoutItem (fit x fit) nothing is resized and none is added; Alt scales.
+  dev::select(ui, fit);
+  frame();
+  frame();
+  drag(handle(dev::Handle::BottomRight), handle(dev::Handle::BottomRight) + glm::vec2{20, 20});
+  EXPECT_FALSE(fit.has<LayoutItem>());
+  EXPECT_EQ(fit.get<Transform2D>().scale, (glm::vec2{1, 1}));
+  const glm::vec2 anchor = handle(dev::Handle::TopLeft);
+  drag(handle(dev::Handle::BottomRight), anchor + ((handle(dev::Handle::BottomRight) - anchor) * 2.0F), {.alt = true});
+  EXPECT_NEAR(fit.get<Transform2D>().scale.x, 2.0F, 1.0e-3F);
 }
 
 TEST_F(HandleTest, HandlesWorkOutsideSelectModeAndWindowsHaveNone) {
