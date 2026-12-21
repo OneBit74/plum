@@ -1486,6 +1486,13 @@ outside their clip are dropped before sorting.
 Methods: `maxOffset()` (content − viewport, at least 0), `destination()` (`target` while
 animating, else `offset`).
 
+`scrollIntoView(entity)` scrolls every scroll container around an entity so that it is in
+view, as focus does when it moves (smoothly where the container is smooth; a container
+already showing it does not move). It is a request (the `ScrollIntoView` tag) carried out
+by the next `ScrollInteraction::update` once the entity is laid out, so an entity made in
+this frame works too; it waits while the entity has no layout and goes with the entity.
+For selections made from code and search results; a `TreeView` uses it for its own.
+
 #### `ScrollbarTrack`
 
 **written by** the engine (created automatically) · `ecs/scroll.hpp`
@@ -2532,7 +2539,9 @@ A tree of items: one row per visible item (a top-level item, or one whose ancest
 expanded), indented by `indent` per depth, with an arrow before items that have children
 (› collapsed, ⌄ expanded). The entity becomes a column (unless it has a `LayoutContainer`)
 with a `Surface` box behind the rows (unless it has a `BoxVisual`); put it into a
-`ScrollContainer` for long trees, the focused row scrolls into view. Rows are
+`ScrollContainer` for long trees: the focused row scrolls into view, and so does a
+selection set from code (`selected`; through `scrollIntoView`), whose row is made first
+if the tree makes rows only for what is in view. Rows are
 `TreeRow{key, index}` entities with the menu-row look (`Surface`, the selected one `Accent`).
 
 `items` lists the tree depth first: an item's children follow it with `depth + 1`. An item

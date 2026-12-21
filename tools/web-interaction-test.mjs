@@ -151,6 +151,21 @@ async function type(text) {
   }
 }
 
+// The newest console line matching `pattern` (waits for one): for anchors reported again
+// after they moved (a page laid out when its tab first shows).
+async function latestLine(pattern, what) {
+  let match = await expectLine(pattern, what);
+  await sleep(300);  // a later report of the same frame or the next ones
+  for (const line of [...lines]) {
+    const later = line.match(pattern);
+    if (later) {
+      lines.splice(lines.indexOf(line), 1);
+      match = later;
+    }
+  }
+  return match;
+}
+
 const results = [];
 async function step(name, body) {
   try {
@@ -271,6 +286,19 @@ if (results.every((r) => r.startsWith('PASS'))) {
       await key('ArrowUp', 'ArrowUp', 38, '');
       await expectLine(new RegExp(`sandbox: tree selected ${name}$`), 'Up');
     }
+    // A selection made from code scrolls the tree to it: from the top (Home), the button
+    // selects README.md, 10 000 rows down; then the rows at the list's bottom are the last
+    // ones (the last numbers, Downloads and its files), and a click there selects one.
+    const list = await latestLine(/sandbox: anchor FileTreeView (\S+) (\S+) (\S+) (\S+)/, 'anchor FileTreeView');
+    const goTo = await latestLine(/sandbox: anchor TreeGoToReadme (\S+) (\S+)/, 'anchor TreeGoToReadme');
+    await key('Home', 'Home', 36, '');
+    await expectLine(/sandbox: tree selected src$/, 'Home');
+    await click(+goTo[1], +goTo[2]);
+    await expectLine(/sandbox: tree selected from code README\.md/, 'the button');
+    await sleep(600);  // the list scrolls smoothly
+    await click(+list[1], +list[2] + (+list[4] / 2) - 30);
+    await expectLine(/sandbox: tree selected (Number 99\d\d|Downloads|photo\.png|song\.ogg)$/,
+                     'a row near the end, scrolled into view');
   });
   await step('a checkbox and a toggle switch flip by click and by Space', async () => {
     await click(SoundCheckbox.x, SoundCheckbox.y);

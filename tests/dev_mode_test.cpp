@@ -23,6 +23,7 @@
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/reflection.hpp"
+#include "plum/ecs/scroll.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -358,6 +359,36 @@ TEST_F(DevModeTest, AnInPageInspectorTakesThePointerOverItAndTheKeysAfterAPressO
   click(again.get<Transform2D>().position + glm::vec2{60, 12});  // keys to the Inspector
   frame({press(Key::F12)});
   EXPECT_FALSE(dev::isEnabled(ui));
+}
+
+TEST_F(DevModeTest, TheEntityTreeScrollsToAnEntitySelectedElsewhere) {
+  // More entities than the tree shows at once; the last is selected from code (as a click
+  // in select mode does): its row is made and scrolled into view.
+  flecs::entity last;
+  for (int i = 0; i < 200; ++i) {
+    last = spawn(root, Transform2D{}, BoxVisual{.size = {10, 10}});
+  }
+  dev::setEnabled(ui, true);
+  frame();
+  dev::select(ui, last);
+  frame();
+  frame();
+  frame();
+  const flecs::entity tree = dev::entityTree(ui);
+  const flecs::entity row = treeRow(tree, last.id());
+  ASSERT_TRUE(row.is_valid());
+  const flecs::entity scroll = tree.parent();
+  ASSERT_TRUE(scroll.has<ScrollContainer>());
+  std::printf("DBG tag %d focused %d sel %llu viewport %f content %f\n", row.has<ScrollIntoView>(), row.has<Focused>(),
+              (unsigned long long)tree.get<TreeView>().selected.value_or(0), scroll.get<ScrollContainer>().viewport.y, scroll.get<ScrollContainer>().content.y);
+  // The list scrolls smoothly (and this test's clock stands still): where it is heading.
+  const ScrollContainer& view = scroll.get<ScrollContainer>();
+  const glm::mat3 toScroll = glm::inverse(scroll.get<WorldTransform2D>().matrix) * row.get<WorldTransform2D>().matrix;
+  const float top = glm::vec2{toScroll * glm::vec3{0, 0, 1}}.y - (view.destination().y - view.offset.y);
+  const float bottom = top + row.get<LayoutRect>().size.y;
+  EXPECT_GT(view.destination().y, 0.0F);
+  EXPECT_GE(top, -0.5F);
+  EXPECT_LE(bottom, scroll.get<LayoutRect>().size.y + 0.5F);
 }
 
 // --- The detail panel ---

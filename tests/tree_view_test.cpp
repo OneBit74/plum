@@ -487,6 +487,44 @@ TEST_F(LongTreeTest, TheSelectedRowStaysAndTheKeyboardReachesEveryItem) {
   EXPECT_EQ(focused(), row(kItems - 1));
 }
 
+// A selection made from code (an inspector selecting what was clicked elsewhere) is
+// scrolled into view like one made by keys: its row is made, laid out, then revealed.
+TEST_F(LongTreeTest, ASelectionFromCodeIsScrolledIntoView) {
+  makeLong();
+  const float height = row(1).get<LayoutRect>().size.y;
+  const auto selectFromCode = [this](std::uint64_t key) {
+    tree.ensure<TreeView>().selected = key;
+    tree.modified<TreeView>();
+    frame();  // the row is made and laid out
+    frame();  // revealed
+  };
+  selectFromCode(700);
+  ASSERT_TRUE(row(700).is_valid());
+  const plum::ScrollContainer& view = scroll.get<plum::ScrollContainer>();
+  const float top = topOf(row(700)) - view.offset.y;  // in the container's view
+  EXPECT_GE(top, -0.5F);
+  EXPECT_LE(top + height, 200.0F + 0.5F);
+  EXPECT_FALSE(row(1).is_valid());  // the rows around it, not the first ones
+  EXPECT_EQ(focused(), flecs::entity{});  // focus stays where it was
+  selectFromCode(3);  // back up: its top at the view's top
+  EXPECT_NEAR(topOf(row(3)) - view.offset.y, 0.0F, 0.5F);
+  EXPECT_FALSE(scroll.has<plum::ScrollIntoView>());
+  EXPECT_FALSE(row(3).has<plum::ScrollIntoView>());  // done: asked once
+}
+
+TEST_F(LongTreeTest, ASelectionFromCodeIsScrolledIntoViewInATurnedList) {
+  makeLong({.rotation = 0.4F, .scale = {1.5F, 1.5F}});
+  tree.ensure<TreeView>().selected = 400;
+  tree.modified<TreeView>();
+  frame();
+  frame();
+  ASSERT_TRUE(row(400).is_valid());
+  const float height = row(400).get<LayoutRect>().size.y;
+  const float top = topOf(row(400)) - scroll.get<plum::ScrollContainer>().offset.y;
+  EXPECT_GE(top, -0.5F);
+  EXPECT_LE(top + height, 200.0F + 0.5F);
+}
+
 // Virtualization works in the tree's own coordinates: a turned and scaled scroll container
 // gets the same rows.
 TEST_F(LongTreeTest, ATurnedListMakesTheSameRows) {

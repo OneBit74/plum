@@ -558,6 +558,25 @@ in the same commit (see `CLAUDE.md`).
   `markLayoutDirty` (the cache's input comparison would also see most in-place changes,
   but not all components are layout inputs).
 
+## Scrolling into view
+
+`plum/ecs/src/scroll.cpp` (`scrollIntoView`), `plum/ecs/src/widgets/tree_view.cpp`
+
+- **Reveal:** for each scroll container around the entity (walking up the parents), the
+  entity's rectangle is mapped into the container's own coordinates (inverse world
+  transform, upright bounds of the mapped corners) and the offset moves by the smallest
+  amount that brings it in, near edge first. Positions are taken relative to where the
+  container is heading (`destination`), so a reveal during a smooth scroll does not stop
+  short. Focus changes reveal at once (the focused entity is laid out).
+- **Requests** from code are a tag: each `ScrollInteraction::update` walks the tagged
+  entities of its window (`windowRootOf`), reveals those with a layout and removes their
+  tag; the others wait (an entity made this frame is laid out after the scroll update).
+  The update runs before layout, so the new offset shows in that frame.
+- **Tree selection from code:** the tree view compares the selection with the one its rows
+  were last built for; when it changed and no row focus is pending (keys and clicks focus
+  their row, which reveals it) and the row is not focused, it asks to reveal the selected
+  row, which always exists (virtualized trees keep it).
+
 ## Undo
 
 `plum/core/include/plum/core/undo.hpp`, `plum/ecs/src/undo.cpp`

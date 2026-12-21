@@ -16,6 +16,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/modal.hpp"
+#include "plum/ecs/native_window.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/render/affine2d.hpp"
@@ -158,8 +159,17 @@ ThumbTravel thumbTravel(const ScrollContainer& scroll, int axis) {
 
 }  // namespace
 
+void scrollIntoView(flecs::entity entity) {
+  if (!entity.is_alive()) {
+    return;
+  }
+  entity.add<ScrollIntoView>();
+  requestFrame(entity.world());
+}
+
 void registerScrollComponents(flecs::world& world) {
   world.component<ScrollContainer>();
+  world.component<ScrollIntoView>();
   world.component<ScrollbarTrack>();
   // Every scroll container gets its two scrollbar tracks as children; layout places them.
   world.observer().with<ScrollContainer>().event(flecs::OnAdd).each([](flecs::entity container) {
@@ -417,23 +427,44 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     }
   }
 
+  // Reveals `entity` in every scroll container around it; false while it is not laid out.
+  const auto reveal = [timed](flecs::entity entity) {
+    const LayoutRect* rect = entity.try_get<LayoutRect>();
+    const WorldTransform2D* world = entity.try_get<WorldTransform2D>();
+    if (rect == nullptr || world == nullptr) {
+      return false;
+    }
+    for (flecs::entity e = entity.parent(); e.is_valid(); e = e.parent()) {
+      const WorldTransform2D* containerWorld = e.try_get<WorldTransform2D>();
+      if (!e.has<ScrollContainer>() || containerWorld == nullptr) {
+        continue;
+      }
+      const ClipRect local = transformedBounds(glm::inverse(containerWorld->matrix) * world->matrix,
+                                               glm::vec2{0.0F}, rect->size);
+      ScrollContainer& scroll = e.ensure<ScrollContainer>();
+      scrollTo(scroll, scroll.destination() + revealDelta(scroll, local.min - (scroll.destination() - scroll.offset),
+                                                          local.max - (scroll.destination() - scroll.offset)),
+               timed);
+      e.modified<ScrollContainer>();
+    }
+    return true;
+  };
+  // Asked for from code (scrollIntoView), in this window: once laid out.
+  std::vector<flecs::entity> asked;
+  flecs::world world = root.world();
+  world.each(world.id<ScrollIntoView>(), [&](flecs::entity e) {  // a tag: by id, no data
+    if (windowRootOf(e) == root) {
+      asked.push_back(e);
+    }
+  });
+  for (const flecs::entity e : asked) {
+    if (reveal(e)) {
+      e.remove<ScrollIntoView>();
+    }
+  }
   // Focus moved: reveal the focused entity in every scroll container around it.
   if (focusAlive && focused != lastFocused_) {
-    const LayoutRect* rect = focused.try_get<LayoutRect>();
-    const WorldTransform2D* world = focused.try_get<WorldTransform2D>();
-    if (rect != nullptr && world != nullptr) {
-      for (flecs::entity e = focused.parent(); e.is_valid(); e = e.parent()) {
-        const WorldTransform2D* containerWorld = e.try_get<WorldTransform2D>();
-        if (!e.has<ScrollContainer>() || containerWorld == nullptr) {
-          continue;
-        }
-        const ClipRect local = transformedBounds(glm::inverse(containerWorld->matrix) * world->matrix,
-                                                 glm::vec2{0.0F}, rect->size);
-        ScrollContainer& scroll = e.ensure<ScrollContainer>();
-        scrollTo(scroll, scroll.offset + revealDelta(scroll, local.min, local.max), timed);
-        e.modified<ScrollContainer>();
-      }
-    }
+    (void)reveal(focused);
   }
   lastFocused_ = focusAlive ? focused : flecs::entity{};
 

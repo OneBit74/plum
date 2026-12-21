@@ -498,6 +498,9 @@ void updateTreeView(flecs::entity tree) {
     return;
   }
   PLUM_ZONE_SCOPED_N("Tree rows");
+  // Whether the selection changed since the last build (seen points into storage that the
+  // rebuild below may move).
+  const bool newSelection = seen == nullptr || seen->selected != t.selected;
   const MenuRowStyle style{.size = size};
   const std::vector<std::size_t> shown = visibleItems(t);
   const auto count = static_cast<std::ptrdiff_t>(shown.size());
@@ -650,6 +653,15 @@ void updateTreeView(flecs::entity tree) {
     for (const flecs::entity row : rows) {
       if (row.get<TreeRow>().key == *t.pendingFocus) {
         requestFocus(tree.world(), row);
+      }
+    }
+  }
+  // A selection made from code (not by keys or clicks, which focus its row: focus reveals
+  // it) is scrolled into view, also when the tree is built with one.
+  if (t.selected && !t.pendingFocus && newSelection) {
+    for (const flecs::entity row : rows) {
+      if (row.get<TreeRow>().key == *t.selected && !row.has<Focused>()) {
+        scrollIntoView(row);
       }
     }
   }

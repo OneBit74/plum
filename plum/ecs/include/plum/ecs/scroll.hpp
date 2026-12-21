@@ -52,6 +52,16 @@ struct ScrollbarTrack {
   int axis{1};  // 0 = horizontal bar (x), 1 = vertical bar (y)
 };
 
+/// Tag: the entity is to be scrolled into view (see scrollIntoView()); removed once done.
+struct ScrollIntoView {};
+
+/// Scrolls every scroll container around `entity` so that it is in view, as focus does
+/// when it moves (smoothly where the container scrolls smoothly): at the start of the next
+/// update, once the entity is laid out, so an entity made or moved this frame works too.
+/// For selections made from code (a list or tree row) and search results. The request
+/// waits while the entity has no layout yet and goes when it is deleted.
+void scrollIntoView(flecs::entity entity);
+
 void registerScrollComponents(flecs::world& world);
 
 /// Pointer and keyboard scrolling. Call once per frame before updateLayout(), so the new

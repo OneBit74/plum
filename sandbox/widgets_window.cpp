@@ -182,7 +182,14 @@ flecs::entity buildWidgets(flecs::entity root) {
             LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
             LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
             ScrollContainer{},
-            Themed{.radius = ThemeRadius::Control});  // the tree clips to its rounded corners
+            Themed{.radius = ThemeRadius::Control},  // the tree clips to its rounded corners
+            Anchor{"FileTreeView"});
+  // The page's anchors once it shows (hidden pages are not laid out at start).
+  tabs.observe<SelectionChanged>([treePage](flecs::entity self, SelectionChanged& changed) {
+    if (self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)] == "Tree") {
+      logAnchorsWhenLaidOut(treePage);
+    }
+  });
   const flecs::entity tree =
       spawn(treeScroll,
             TreeView{.items = {{.key = 1, .label = "src"},
@@ -201,7 +208,21 @@ flecs::entity buildWidgets(flecs::entity root) {
             Tooltip{.text = "Click to select, the arrow or a double click opens a folder; arrow keys, "
                             "Enter and typing work too"});
   const State<std::string> chosen{"Nothing selected"};
-  bindText(makeLabel(treePage, "", 13.0F, ThemeColor::TextDim), [chosen] { return chosen.get(); });
+  const flecs::entity treeFooter =
+      spawn(treePage, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const flecs::entity chosenLabel = makeLabel(treeFooter, "", 13.0F, ThemeColor::TextDim);
+  chosenLabel.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
+  bindText(chosenLabel, [chosen] { return chosen.get(); });
+  // A selection made from code is scrolled into view (open Numbers first: README.md is
+  // then 10 000 rows down).
+  compose(makeButton(treeFooter, "Go to README.md", {.textSize = 13.0F, .padding = {8, 2, 8, 2}}),
+          Anchor{"TreeGoToReadme"}, Tooltip{.text = "Selects README.md from code: the tree scrolls to it"})
+      .observe<Click>([tree, chosen](Click&) {
+        tree.ensure<TreeView>().selected = 9;
+        tree.modified<TreeView>();
+        chosen.set("README.md");
+        report("tree selected from code README.md");
+      });
   const auto labelOf = [](flecs::entity self, std::uint64_t key) {
     for (const TreeItem& item : self.get<TreeView>().items) {
       if (item.key == key) {

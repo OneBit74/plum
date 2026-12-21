@@ -273,7 +273,7 @@ void registerLayoutReflection(flecs::world& world) {
       .member(&ScrollContainer::scrollbarColor, "scrollbarColor")
       .member(&ScrollContainer::smooth, "smooth")
       .member(&ScrollContainer::offset, "offset");
-  internal<LayoutCache, LayoutCacheStats, ScrollbarTrack>(world);
+  internal<LayoutCache, LayoutCacheStats, ScrollbarTrack, ScrollIntoView>(world);
   // Declared only (defined where layout reuse lives): found by name once registered.
   if (const flecs::entity inputs = world.lookup("plum::LayoutInputs"); inputs.is_valid()) {
     inputs.set<Reflection>({ComponentRole::Internal});

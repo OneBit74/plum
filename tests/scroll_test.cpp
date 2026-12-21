@@ -103,6 +103,22 @@ TEST_F(ScrollTest, LayoutRecordsContentAndShiftsChildrenByTheOffset) {
   EXPECT_EQ(state().offset.y, 390.0F);
 }
 
+TEST_F(ScrollTest, ScrollIntoViewWaitsForTheLayoutThenRevealsTheEntityOnce) {
+  plum::scrollIntoView(rows[7]);  // not laid out yet: asked again next frame
+  frame();
+  EXPECT_EQ(state().offset.y, 0.0F);
+  EXPECT_TRUE(rows[7].has<plum::ScrollIntoView>());
+  frame();
+  EXPECT_EQ(state().offset.y, 290.0F);  // its bottom (7 * 50 + 40) at the view's bottom
+  EXPECT_FALSE(rows[7].has<plum::ScrollIntoView>());
+  plum::scrollIntoView(rows[1]);  // above the view: its top at the view's top
+  frame();
+  EXPECT_EQ(state().offset.y, 50.0F);
+  plum::scrollIntoView(rows[2]);  // already in view: nothing moves
+  frame();
+  EXPECT_EQ(state().offset.y, 50.0F);
+}
+
 TEST_F(ScrollTest, WheelScrollsTheContainerUnderThePointer) {
   frame();
   frame({0, -1});  // one step down
