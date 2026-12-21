@@ -295,10 +295,23 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: tree selected src$/, 'Home');
     await click(+goTo[1], +goTo[2]);
     await expectLine(/sandbox: tree selected from code README\.md/, 'the button');
-    await sleep(600);  // the list scrolls smoothly
-    await click(+list[1], +list[2] + (+list[4] / 2) - 30);
-    await expectLine(/sandbox: tree selected (Number 99\d\d|Downloads|photo\.png|song\.ogg)$/,
-                     'a row near the end, scrolled into view');
+    // The list scrolls smoothly, which can take longer on a slow runner (software WebGL):
+    // until a click there selects one of the last rows, wait and click again. A click
+    // before the scroll ended selects a row higher up (or README.md itself: no line).
+    const nearEnd = /sandbox: tree selected (Number 99\d\d|Downloads|photo\.png|song\.ogg)$/;
+    for (let attempt = 1; ; ++attempt) {
+      await sleep(600 * attempt);
+      await click(+list[1], +list[2] + (+list[4] / 2) - 30);
+      try {
+        await expectLine(nearEnd, 'a row near the end, scrolled into view', 1500);
+        break;
+      } catch (error) {
+        if (attempt === 4) {
+          throw error;
+        }
+        console.log(`a row near the end: not yet after attempt ${attempt}, again`);
+      }
+    }
   });
   await step('a checkbox and a toggle switch flip by click and by Space', async () => {
     await click(SoundCheckbox.x, SoundCheckbox.y);
