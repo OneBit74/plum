@@ -453,10 +453,12 @@ std::optional<ComponentRole> componentRole(flecs::entity component) {
   if (const Reflection* reflection = component.try_get<Reflection>(); reflection != nullptr) {
     return reflection->role;
   }
-  // The engine's implementation details (plum::detail, anonymous namespaces).
+  // The engine's implementation details (plum::detail, anonymous namespaces: clang names
+  // them "(anonymous namespace)", GCC "{anonymous}").
   const std::string path = component.path(".", "").c_str();
   if (path.starts_with("plum.") &&
-      (path.find(".detail.") != std::string::npos || path.find("(anonymous namespace)") != std::string::npos)) {
+      (path.find(".detail.") != std::string::npos || path.find("(anonymous namespace)") != std::string::npos ||
+       path.find("{anonymous}") != std::string::npos)) {
     return ComponentRole::Internal;
   }
   return std::nullopt;
