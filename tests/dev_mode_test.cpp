@@ -790,7 +790,9 @@ TEST_F(HandleTest, TheAreaMovesAFreeEntityInATurnedScaledParentAsOneUndoStep) {
   EXPECT_FALSE(dev::handlePosition(ui, dev::Handle::None));
   const glm::vec2 center = handle(dev::Handle::Move);
   EXPECT_NEAR(glm::distance(center, glm::vec2{400, 320}), 0.0F, 1.0e-3F);
-  drag(center, center + glm::vec2{0, 40});
+  EXPECT_EQ(handle(dev::Handle::Pivot), center);  // a free entity's pivot starts at its center
+  const glm::vec2 grip = center + glm::vec2{0, 20};  // beside the pivot
+  drag(grip, grip + glm::vec2{0, 40});
   EXPECT_NEAR(box.get<Transform2D>().position.x, 30.0F, 1.0e-3F);
   EXPECT_NEAR(box.get<Transform2D>().position.y, 0.0F, 1.0e-3F);
   EXPECT_EQ(dev::selected(ui), box);  // the handles never change the selection
@@ -805,10 +807,10 @@ TEST_F(HandleTest, TheAreaMovesAFreeEntityInATurnedScaledParentAsOneUndoStep) {
   // A press on the area that does not move is a click: the first selects what is there,
   // the same place again the parent (D6).
   frame();
-  click(handle(dev::Handle::Move));
+  click(grip);
   EXPECT_EQ(dev::selected(ui), box);
   EXPECT_EQ(box.get<Transform2D>().position, (glm::vec2{10, 0}));
-  click(center);
+  click(grip);
   EXPECT_EQ(dev::selected(ui), parent);
   EXPECT_EQ(clicks, 0);
 }
@@ -964,6 +966,67 @@ TEST_F(HandleTest, ResizingKeepsTheKindOfEachRule) {
   EXPECT_NEAR(fit.get<Transform2D>().scale.x, 2.0F, 1.0e-3F);
 }
 
+TEST_F(HandleTest, AFreeEntityTurnsAboutItsPivotWhichCanBeDragged) {
+  // A panel's origin is its top-left corner; its pivot starts at its center.
+  const flecs::entity panel = spawn(root, Transform2D{.position = {200, 200}}, BoxVisual{}, LayoutContainer{},
+                                    LayoutItem{SizeRule::fixed(100), SizeRule::fixed(60)});
+  selectAndShow(panel);
+  const glm::vec2 center{250, 230};
+  EXPECT_EQ(handle(dev::Handle::Pivot), center);
+  const auto quarterTurn = [&](glm::vec2 pivot) {
+    const glm::vec2 from = handle(dev::Handle::Rotate);
+    frame({}, {.position = from, .primaryDown = true, .inside = true});
+    for (const float angle : {kPi * 0.25F, kPi * 0.5F}) {
+      frame({}, {.position = pivot + turned(from - pivot, angle), .primaryDown = true, .inside = true});
+    }
+    frame({}, {.position = pivot + turned(from - pivot, kPi * 0.5F), .inside = true});
+    frame();
+  };
+  quarterTurn(center);
+  EXPECT_NEAR(panel.get<Transform2D>().rotation, kPi * 0.5F, 1.0e-4F);
+  EXPECT_NEAR(glm::distance(handle(dev::Handle::Move), center), 0.0F, 1.0e-3F);  // turned in place
+  EXPECT_NEAR(glm::distance(panel.get<Transform2D>().position, glm::vec2{280, 180}), 0.0F, 1.0e-3F);
+  dev::undoStack(ui)->undo();  // the turn and the position, one step
+  EXPECT_EQ(panel.get<Transform2D>().position, (glm::vec2{200, 200}));
+  EXPECT_EQ(panel.get<Transform2D>().rotation, 0.0F);
+  frame();
+
+  // Dragged near a corner it snaps there (no undo step: it is the Inspector's); the panel
+  // then turns about that corner.
+  const std::string before = dev::undoStack(ui)->undoLabel().get();
+  drag(center, glm::vec2{203, 202});
+  EXPECT_EQ(handle(dev::Handle::Pivot), (glm::vec2{200, 200}));
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), before);
+  EXPECT_EQ(dev::selected(ui), panel);
+  quarterTurn({200, 200});
+  EXPECT_NEAR(glm::distance(panel.get<Transform2D>().position, glm::vec2{200, 200}), 0.0F, 1.0e-3F);
+  EXPECT_NEAR(glm::distance(handle(dev::Handle::TopLeft), glm::vec2{200, 200}), 0.0F, 1.0e-3F);
+
+  // An entity a layout places turns about its origin: its pivot stays there.
+  const flecs::entity item = spawn(panel, BoxVisual{}, LayoutItem{SizeRule::fixed(40), SizeRule::fixed(20)});
+  dev::select(ui, item);
+  frame();
+  frame();
+  EXPECT_NEAR(glm::distance(handle(dev::Handle::Pivot), handle(dev::Handle::TopLeft)), 0.0F, 1.0e-3F);
+}
+
+TEST_F(HandleTest, ShiftKeepsTheProportionsWhenResizing) {
+  const flecs::entity panel = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{}, LayoutContainer{},
+                                    LayoutItem{SizeRule::fixed(200), SizeRule::fixed(100)});
+  selectAndShow(panel);
+  // A corner: along the diagonal from the opposite corner.
+  drag(handle(dev::Handle::BottomRight), {400, 250}, {.shift = true});
+  EXPECT_EQ(panel.get<LayoutItem>().width, SizeRule::fixed(300));
+  EXPECT_EQ(panel.get<LayoutItem>().height, SizeRule::fixed(150));
+  EXPECT_EQ(panel.get<Transform2D>().position, (glm::vec2{100, 100}));
+  // An edge: the other axis grows from its middle.
+  frame();
+  drag(handle(dev::Handle::Right), handle(dev::Handle::Right) + glm::vec2{100, 0}, {.shift = true});
+  EXPECT_EQ(panel.get<LayoutItem>().width, SizeRule::fixed(400));
+  EXPECT_EQ(panel.get<LayoutItem>().height, SizeRule::fixed(200));
+  EXPECT_NEAR(glm::distance(panel.get<Transform2D>().position, glm::vec2{100, 75}), 0.0F, 1.0e-3F);
+}
+
 TEST_F(HandleTest, HandlesWorkOutsideSelectModeAndWindowsHaveNone) {
   const flecs::entity box = spawn(root, Transform2D{.position = {200, 200}}, BoxVisual{.size = {40, 40}}, Interactive{});
   int clicks = 0;
@@ -994,7 +1057,7 @@ TEST_F(HandleTest, TheHoverOutlineLeavesTheHandlesAlone) {
   const flecs::entity back = spawn(root, Transform2D{.position = {200, 200}}, BoxVisual{.size = {300, 300}});
   const flecs::entity box = spawn(back, Transform2D{}, BoxVisual{.size = {40, 40}});
   selectAndShow(box);
-  frame({}, {.position = {200, 200}, .inside = true});
+  frame({}, {.position = {212, 212}, .inside = true});  // beside the pivot in its center
   EXPECT_EQ(dev::hovered(ui), box);
   frame({}, {.position = handle(dev::Handle::Rotate), .inside = true});  // over the back box
   EXPECT_FALSE(dev::hovered(ui).is_valid());

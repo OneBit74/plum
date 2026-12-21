@@ -290,8 +290,9 @@ class Inspector final : public DevHooks {
   // application sees nothing of that press until its release.
   //
   // A press on a handle of the selection (in select mode or not) drags it instead. In select
-  // mode the area inside the selection's outline moves it, once the pointer has gone a few
-  // pixels; released before, the press counts as a click there.
+  // mode the pivot moves too, and the area inside the selection's outline moves the entity,
+  // once the pointer has gone a few pixels; released before, the press counts as a click
+  // there.
   PointerState takePointer(flecs::entity windowRoot, const PointerState& pointer, PointerUse& use) {
     use.position = pointer.position;
     use.inside = pointer.inside;
@@ -304,7 +305,10 @@ class Inspector final : public DevHooks {
         continue;
       }
       const Handle handle = selection_ && selectionWindow_ == windowRoot ? selection_->hit(change.position) : Handle::None;
-      if (handle != Handle::None && (handle != Handle::Move || selectMode_) && !drag_) {
+      // The move area and the pivot lie inside the entity: outside select mode they are
+      // the application's.
+      const bool inside = handle == Handle::Move || handle == Handle::Pivot;
+      if (handle != Handle::None && (!inside || selectMode_) && !drag_) {
         use.devHolds = true;
         drag_.emplace(*selection_, handle, change.position, pointer.modifiers);
         dragWindow_ = windowRoot.id();
@@ -370,7 +374,7 @@ class Inspector final : public DevHooks {
       return false;
     }
     const Handle handle = selection_->hit(point);
-    return handle != Handle::None && handle != Handle::Move;
+    return handle != Handle::None && handle != Handle::Move && (handle != Handle::Pivot || selectMode_);
   }
 
   // The entity under the pointer in select mode, outlined: in the main window or the

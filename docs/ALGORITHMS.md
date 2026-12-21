@@ -685,16 +685,22 @@ in the same commit (see `CLAUDE.md`).
   select-mode pick sees it. A drag keeps the target's `Transform2D`, world matrix W, and
   parent matrix P = W x inverse(local) from its start:
   - move: position += P^-1(pointer) - P^-1(start), after a 3 px threshold;
-  - turn: the pointer's angle about the origin in the parent's coordinates, accumulated
-    from wrapped increments (`remainder(a - last, 2 pi)`) so turns past 180 degrees do not
-    jump; Shift rounds the result to 15 degrees;
+  - turn: the pointer's angle about the pivot c (own coordinates; at the start it is at
+    C = pos0 + R0(S0 c) in the parent) in the parent's coordinates, accumulated from wrapped
+    increments (`remainder(a - last, 2 pi)`) so turns past 180 degrees do not jump; Shift
+    rounds the result to 15 degrees; a free target's position becomes C - R(S0 c), so the
+    pivot stays (a laid-out one's pivot is its origin, c = 0);
+  - pivot: the pointer mapped by W^-1, or the nearest of the eight handles and the center
+    when one is within 6 px on screen; kept by the overlay per selected entity;
   - scale: q = W^-1(pointer) in the start's own coordinates; per axis the handle moves
     factor = (q - A) / (H - A) of its span from the opposite handle A (Shift: the
     projection of q - A on H - A for corners), clamped to at least 0.01; a free target's
     position is then set so that A maps to the same parent point:
     position = (pos0 + R(S0 A)) - R(S A);
   - resize: the `LayoutRect` grows by the pointer's travel in own coordinates along the
-    handle's axes whose `LayoutItem` rule is fixed or percent (rounded, at least 0); the
+    handle's axes whose `LayoutItem` rule is fixed or percent (rounded, at least 0; with
+    Shift and both axes sized, one factor for both: the projection of q - A on H - A in
+    rect coordinates, an edge's own axis ratio); the
     rule keeps its kind: fixed takes the new size, percent value x new / old size (exact
     while the rule alone decides the size). Fit and grow axes are skipped. Same anchor rule
     for free targets (anchor as a fraction of the old and new size).

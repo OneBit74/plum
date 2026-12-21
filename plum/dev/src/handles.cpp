@@ -28,6 +28,8 @@ constexpr float kHandleSize = 8.0F;      // pixels on screen, drawn
 constexpr float kHandleReach = 7.0F;     // half the hit square: a little larger than drawn
 constexpr float kRotateDistance = 24.0F; // from the top edge to the rotate handle's center
 constexpr float kMoveThreshold = 3.0F;   // pixels before a press on the move area moves
+constexpr float kPivotReach = 5.0F;      // smaller: it lies on the move area
+constexpr float kPivotSnap = 6.0F;       // pixels: a dragged pivot snaps to a handle or the center
 constexpr float kTurnStep = std::numbers::pi_v<float> / 12.0F;  // Shift: 15 degrees
 constexpr float kSmallestFactor = 0.01F;
 // Drawn in front of the application (the dev layer) and of the hover outline's box, behind
@@ -135,8 +137,12 @@ SelectionOverlay::SelectionOverlay(flecs::world& world) {
     e = handle(1.0F);
   }
   rotate_ = handle(kHandleSize * 0.5F);
-  pivot_ = spawn(root_, Transform2D{},
-                 BoxVisual{.size = glm::vec2{6.0F}, .color = kOutline, .cornerRadii = CornerRadii{3.0F}}, on(2.0F));
+  // The pivot: a ring, so what lies under it stays visible.
+  pivotDot_ = spawn(root_, Transform2D{},
+                    BoxVisual{.size = glm::vec2{8.0F}, .color = kHandleFill, .cornerRadii = CornerRadii{4.0F}}, on(2.0F));
+  spawn(pivotDot_, Transform2D{.position = glm::vec2{-4.0F}},
+        BorderVisual{.size = glm::vec2{8.0F}, .width = 2.0F, .color = kOutline, .cornerRadii = CornerRadii{4.0F}},
+        on(3.0F));
 }
 
 void SelectionOverlay::show(flecs::entity target, flecs::entity appRoot, const IRenderer& renderer) {
@@ -150,6 +156,13 @@ void SelectionOverlay::show(flecs::entity target, flecs::entity appRoot, const I
   area_ = *area;
   world_ = world->matrix;
   rules_ = handleRules(target, appRoot);
+  if (!rules_.move) {
+    pivot_ = glm::vec2{0.0F};  // turned about its origin: layout owns its position
+    pivotFor_ = target;
+  } else if (pivotFor_ != target) {
+    pivot_ = area_.center;  // a new selection: its center
+    pivotFor_ = target;
+  }
   const Affine2DParts parts = decomposeAffine2D(world_);
   frame_.set<Transform2D>({.position = parts.translation, .rotation = parts.rotation, .scale = parts.scale});
   const float onScreen = std::max(std::sqrt(std::abs(parts.scale.x * parts.scale.y)), 1.0e-3F);
@@ -180,8 +193,8 @@ void SelectionOverlay::show(flecs::entity target, flecs::entity appRoot, const I
   stem_.set<Transform2D>({.position = top + (up * (kRotateDistance * 0.5F)), .rotation = upAngle});
   setShown(rotate_, rules_.turn);
   setShown(stem_, rules_.turn);
-  pivot_.set<Transform2D>({.position = parts.translation});
-  setShown(pivot_, rules_.turn);
+  pivotDot_.set<Transform2D>({.position = transformPoint(world_, pivot_)});
+  setShown(pivotDot_, rules_.turn);
   updateWorldTransforms(root_);
 }
 
@@ -197,6 +210,9 @@ Handle SelectionOverlay::hit(glm::vec2 point) const {
   }
   if (within(rotate_, point, kHandleReach)) {
     return Handle::Rotate;
+  }
+  if (rules_.move && within(pivotDot_, point, kPivotReach)) {  // only a free target's pivot moves
+    return Handle::Pivot;
   }
   // Corners before edge middles: on a small entity they come close.
   for (const Handle handle : {Handle::TopLeft, Handle::TopRight, Handle::BottomRight, Handle::BottomLeft, Handle::Top,
@@ -228,20 +244,25 @@ std::optional<glm::vec2> SelectionOverlay::position(Handle handle) const {
   if (handle == Handle::Rotate) {
     return rotate_.get<Transform2D>().position;
   }
+  if (handle == Handle::Pivot) {
+    return pivotDot_.get<Transform2D>().position;
+  }
   if (isSizeHandle(handle)) {
     return sizes_.at(sizeIndex(handle)).get<Transform2D>().position;
   }
   return std::nullopt;
 }
 
-HandleDrag::HandleDrag(const SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers)
-    : entity_(overlay.target()), handle_(handle), start_(point), area_(overlay.area()) {
+HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers)
+    : overlay_(&overlay), entity_(overlay.target()), handle_(handle), start_(point), area_(overlay.area()) {
   const HandleRules rules = overlay.rules();
   free_ = rules.move;
   if (handle == Handle::Move) {
     mode_ = Mode::Move;
   } else if (handle == Handle::Rotate) {
     mode_ = Mode::Turn;
+  } else if (handle == Handle::Pivot) {
+    mode_ = Mode::Pivot;
   } else {
     // An entity with a layout size resizes (the values of its LayoutItem's fixed and
     // percent rules), anything else scales; Alt scales always.
@@ -255,8 +276,9 @@ HandleDrag::HandleDrag(const SelectionOverlay& overlay, Handle handle, glm::vec2
   if (const LayoutRect* rect = entity_.try_get<LayoutRect>(); rect != nullptr) {
     rectSize_ = rect->size;
   }
+  pivot_ = overlay.pivot();
   if (mode_ == Mode::Turn && invertible(parent_)) {
-    const glm::vec2 at = transformPoint(glm::inverse(parent_), point) - transform_.position;
+    const glm::vec2 at = transformPoint(glm::inverse(parent_), point) - pivotInParent();
     lastAngle_ = std::atan2(at.y, at.x);
   }
   transformBefore_ = readField<Transform2D>(entity_, "");
@@ -285,10 +307,29 @@ void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
       writeTransform(next);
       return;
     }
+    case Mode::Pivot: {
+      // Where the pointer is, in the entity's own coordinates; near a handle or the
+      // center (on screen), there.
+      glm::vec2 local = transformPoint(glm::inverse(world_), point);
+      float nearest = kPivotSnap;
+      for (const glm::vec2 fraction : {kFractions[0], kFractions[1], kFractions[2], kFractions[3], kFractions[4],
+                                       kFractions[5], kFractions[6], kFractions[7], glm::vec2{0.5F}}) {
+        const glm::vec2 candidate = pointOn(area_, fraction);
+        const float distance = glm::distance(transformPoint(world_, candidate), point);
+        if (distance <= nearest) {
+          nearest = distance;
+          local = candidate;
+        }
+      }
+      overlay_->setPivot(local);
+      return;
+    }
     case Mode::Turn: {
-      // The pointer's angle about the pivot (the entity's origin) in the parent's
-      // coordinates, followed continuously so that it can go round more than once.
-      const glm::vec2 at = transformPoint(toParent, point) - transform_.position;
+      // The pointer's angle about the pivot in the parent's coordinates, followed
+      // continuously so that it can go round more than once. The pivot stays where it is:
+      // position = pivot - R * (S * pivot').
+      const glm::vec2 center = pivotInParent();
+      const glm::vec2 at = transformPoint(toParent, point) - center;
       if (glm::length(at) > 1.0e-3F) {
         const float angle = std::atan2(at.y, at.x);
         turned_ += wrapAngle(angle - lastAngle_);
@@ -297,6 +338,9 @@ void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
       next.rotation = transform_.rotation + turned_;
       if (modifiers.shift) {
         next.rotation = std::round(next.rotation / kTurnStep) * kTurnStep;
+      }
+      if (free_) {
+        next.position = center - turn(transform_.scale * pivot_, next.rotation);
       }
       writeTransform(next);
       return;
@@ -352,17 +396,36 @@ void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
   }
   const glm::vec2 moved = q - transformPoint(toLocal, start_);
   glm::vec2 size = rectSize_;
-  for (int axis = 0; axis < 2; ++axis) {
-    if (changes[axis]) {
-      const float sign = fraction[axis] > 0.5F ? 1.0F : -1.0F;
-      size[axis] = std::max(std::round(rectSize_[axis] + (sign * moved[axis])), 0.0F);
+  glm::bvec2 written = changes;
+  if (modifiers.shift && resizable_.x && resizable_.y && rectSize_.x > 0.0F && rectSize_.y > 0.0F) {
+    // The proportions stay: one factor for both axes, from how far the dragged handle went
+    // from its anchor (a corner: along the diagonal; an edge: along its axis, the other axis
+    // growing from its middle).
+    const glm::vec2 anchor = anchorFraction * rectSize_;
+    const glm::vec2 span = (fraction * rectSize_) - anchor;
+    const glm::vec2 reach = q - anchor;
+    const float factor = along.x && along.y ? glm::dot(reach, span) / glm::dot(span, span)
+                         : along.x          ? reach.x / span.x
+                                            : reach.y / span.y;
+    size = glm::max(glm::round(rectSize_ * factor), glm::vec2{0.0F});
+    written = glm::bvec2{true, true};
+  } else {
+    for (int axis = 0; axis < 2; ++axis) {
+      if (changes[axis]) {
+        const float sign = fraction[axis] > 0.5F ? 1.0F : -1.0F;
+        size[axis] = std::max(std::round(rectSize_[axis] + (sign * moved[axis])), 0.0F);
+      }
     }
   }
-  writeSize(size, changes);
+  writeSize(size, written);
   if (free_) {
     keepAnchor(anchorFraction * rectSize_, anchorFraction * size, transform_.scale);
     writeTransform(next);
   }
+}
+
+glm::vec2 HandleDrag::pivotInParent() const {
+  return transform_.position + turn(transform_.scale * pivot_, transform_.rotation);
 }
 
 void HandleDrag::writeTransform(const Transform2D& transform) const {
@@ -393,6 +456,9 @@ void HandleDrag::writeSize(glm::vec2 size, glm::bvec2 axes) const {
 bool HandleDrag::finish(UndoStack& history) {
   if (!started_ || !entity_.is_alive()) {
     return started_;
+  }
+  if (mode_ == Mode::Pivot) {
+    return true;  // the Inspector's own state, not a change of the entity
   }
   const char* verb = mode_ == Mode::Move ? "Move" : mode_ == Mode::Turn ? "Turn" : mode_ == Mode::Scale ? "Scale" : "Resize";
   const std::string label = std::string{verb} + " " + entityShortLabel(entity_);

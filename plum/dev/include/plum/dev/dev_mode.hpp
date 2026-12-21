@@ -39,8 +39,10 @@ inline constexpr std::uint8_t kDevLayer = 255;
 /// inside the outline moves the entity (select mode only, and only an entity no layout
 /// places), the corners and edge middles resize an entity with a layout size (the values of
 /// its LayoutItem's fixed and percent rules; fit and grow are never changed) and scale
-/// anything else (Alt: always scale), the round handle above the top edge turns it about
-/// its origin (the pivot dot; Shift: 15-degree steps).
+/// anything else (Alt: always scale; Shift keeps the proportions), the round handle above
+/// the top edge turns it about the pivot (Shift: 15-degree steps). The pivot dot starts at
+/// the center of a free entity and can be dragged in select mode (it snaps to the handles
+/// and the center); an entity a layout places turns about its origin.
 enum class Handle : std::uint8_t {
   None,
   Move,
@@ -53,6 +55,7 @@ enum class Handle : std::uint8_t {
   BottomLeft,
   Left,
   Rotate,
+  Pivot,
 };
 
 struct DevToolsConfig {

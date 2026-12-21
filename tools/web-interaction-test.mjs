@@ -464,26 +464,36 @@ if (results.every((r) => r.startsWith('PASS'))) {
     if (outlined.result?.data) {
       fs.writeFileSync(screenshot.replace(/\.png$/, '-select-mode.png'), Buffer.from(outlined.result.data, 'base64'));
     }
-    // The selection's round handle turns it about its origin; Shift snaps to 15-degree
-    // steps: an eighth of a turn, a picture, and back to upright.
-    const rotate = await anchorOf('InspectorRotate');
-    const pivot = await anchorOf('InspectorPivot');
+    // The selection's handles, reported when the selection or the Inspector's last undo
+    // step changes (each report names all five; x -1: the selection has no such handle).
+    const handlesOf = async () => ({
+      rotate: await anchorOf('InspectorRotate'),
+      pivot: await anchorOf('InspectorPivot'),
+      move: await anchorOf('InspectorMove'),
+      right: await anchorOf('InspectorRight'),
+      bottomRight: await anchorOf('InspectorBottomRight'),  // unused: at the page's edge here
+    });
+    const modifier = (type, key, code, vk, bit) =>
+      send('Input.dispatchKeyEvent', { type, key, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk, modifiers: type === 'keyDown' ? bit : 0 });
+    // The round handle turns the selection about its pivot (a laid-out row: its origin);
+    // Shift snaps to 15-degree steps: an eighth of a turn and back to upright.
+    const row = await handlesOf();
     const turnedBy = (angle) => {
-      const [dx, dy] = [rotate.x - pivot.x, rotate.y - pivot.y];
-      return [pivot.x + (Math.cos(angle) * dx) - (Math.sin(angle) * dy), pivot.y + (Math.sin(angle) * dx) + (Math.cos(angle) * dy)];
+      const [dx, dy] = [row.rotate.x - row.pivot.x, row.rotate.y - row.pivot.y];
+      return [row.pivot.x + (Math.cos(angle) * dx) - (Math.sin(angle) * dy), row.pivot.y + (Math.sin(angle) * dx) + (Math.cos(angle) * dy)];
     };
     const eighth = turnedBy(Math.PI / 4);
-    const shift = (type) => send('Input.dispatchKeyEvent', { type, key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, nativeVirtualKeyCode: 16, modifiers: type === 'keyDown' ? 8 : 0 });
-    await shift('keyDown');
-    await drag([rotate.x, rotate.y], eighth);
+    await modifier('keyDown', 'Shift', 'ShiftLeft', 16, 8);
+    await drag([row.rotate.x, row.rotate.y], eighth);
     await expectLine(/sandbox: inspector can undo Turn /, 'a drag of the rotate handle');
+    await handlesOf();  // reported again after the step
     await sleep(300);
     const turnedShot = await send('Page.captureScreenshot', { format: 'png' });
     if (turnedShot.result?.data) {
       fs.writeFileSync(screenshot.replace(/\.png$/, '-handles.png'), Buffer.from(turnedShot.result.data, 'base64'));
     }
-    await drag(eighth, [rotate.x, rotate.y]);
-    await shift('keyUp');
+    await drag(eighth, [row.rotate.x, row.rotate.y]);
+    await modifier('keyUp', 'Shift', 'ShiftLeft', 16, 8);
     await sleep(100);
     // After a drag the next click selects what is there again; the one after it steps up.
     await click(panelHeader.x, panelHeader.y);
@@ -492,6 +502,39 @@ if (results.every((r) => r.startsWith('PASS'))) {
     const parent = await expectLine(/sandbox: inspector selected .*#(\d+)/, 'the same place again');
     if (parent[1] === picked[1]) {
       throw new Error(`the second click selected #${parent[1]} again, not its parent`);
+    }
+    // The panel (free, a fixed width and a fit height): the area beside the pivot moves it,
+    // the right edge resizes it (its width rule; the top and bottom handles are hollow: a
+    // fit height is never changed; wider, since its content keeps it from getting narrower
+    // than it is), Alt scales it. The Inspector's Undo button takes all three back.
+    const panel = await handlesOf();
+    await drag([panel.move.x, panel.move.y + 30], [panel.move.x - 60, panel.move.y + 30]);
+    await expectLine(/sandbox: inspector can undo Move Column/, 'a drag of the area inside the outline');
+    const moved = await handlesOf();
+    if (Math.abs(moved.right.x - (panel.right.x - 60)) > 1) {
+      throw new Error(`the panel's right edge is at ${moved.right.x}, not ${panel.right.x - 60}`);
+    }
+    await drag([moved.right.x, moved.right.y], [moved.right.x + 40, moved.right.y]);
+    await expectLine(/sandbox: inspector can undo Resize Column/, 'a drag of the right edge');
+    const resized = await handlesOf();
+    if (Math.abs(resized.right.x - (moved.right.x + 40)) > 1) {
+      throw new Error(`the resized panel's right edge is at ${resized.right.x}, not ${moved.right.x + 40}`);
+    }
+    await sleep(300);
+    const resizedShot = await send('Page.captureScreenshot', { format: 'png' });
+    if (resizedShot.result?.data) {
+      fs.writeFileSync(screenshot.replace(/\.png$/, '-resize.png'), Buffer.from(resizedShot.result.data, 'base64'));
+    }
+    await modifier('keyDown', 'Alt', 'AltLeft', 18, 1);
+    await drag([resized.right.x, resized.right.y], [resized.right.x - 30, resized.right.y]);
+    await modifier('keyUp', 'Alt', 'AltLeft', 18, 1);
+    await expectLine(/sandbox: inspector can undo Scale Column/, 'Alt and a drag of a corner');
+    await handlesOf();
+    const undo = await anchorOf('InspectorUndo');
+    for (const back of ['Resize Column', 'Move Column', 'Turn Row']) {
+      await click(undo.x, undo.y);
+      await expectLine(new RegExp(`sandbox: inspector can undo ${back}`), `Undo back to ${back}`);
+      await handlesOf();
     }
     // The modifiers held as keys of their own, as a person presses them (the page tracks
     // them from their key events).

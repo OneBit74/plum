@@ -61,13 +61,20 @@ class SelectionOverlay {
   /// The target's drawn area in its own coordinates, as last shown.
   [[nodiscard]] const VisualArea& area() const { return area_; }
   [[nodiscard]] flecs::entity root() const { return root_; }  // tests
+  /// The point turns go about, in the target's own coordinates: the area's center for a
+  /// free target until it is dragged elsewhere (kept while the same entity is selected),
+  /// the origin for one a layout places (layout owns its position).
+  [[nodiscard]] glm::vec2 pivot() const { return pivot_; }
+  void setPivot(glm::vec2 local) { pivot_ = local; }
+  /// The target's world transform as last shown.
+  [[nodiscard]] const glm::mat3& world() const { return world_; }
 
  private:
   static constexpr std::size_t kSizeHandles = 8;
   flecs::entity root_;   // not under the Inspector's root: drawn only by draw()
   flecs::entity frame_;  // the target's world transform
   flecs::entity border_;
-  flecs::entity pivot_;
+  flecs::entity pivotDot_;
   flecs::entity stem_;   // from the top edge to the rotate handle
   flecs::entity rotate_;
   std::array<flecs::entity, kSizeHandles> sizes_;  // in Handle order, TopLeft first
@@ -75,6 +82,8 @@ class SelectionOverlay {
   HandleRules rules_;
   VisualArea area_;
   glm::mat3 world_{1.0F};  // the target's, as shown
+  glm::vec2 pivot_{0.0F};
+  flecs::entity pivotFor_;  // the target the pivot was placed for
 };
 
 /// One drag of a handle of the overlay's target. The target's fields are written through
@@ -84,7 +93,7 @@ class HandleDrag {
  public:
   /// Starts dragging `handle` (not None) at `point` in window coordinates. Alt held makes
   /// the size handles scale an entity they would resize.
-  HandleDrag(const SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers);
+  HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers);
 
   /// The pointer is at `point`: moves, turns, scales or resizes the target. Shift keeps the
   /// aspect ratio when scaling and turns in 15-degree steps. A move starts only once the
@@ -100,11 +109,13 @@ class HandleDrag {
   [[nodiscard]] glm::vec2 startPoint() const { return start_; }
 
  private:
-  enum class Mode : std::uint8_t { Move, Turn, Scale, Resize };
+  enum class Mode : std::uint8_t { Move, Turn, Scale, Resize, Pivot };
 
+  [[nodiscard]] glm::vec2 pivotInParent() const;  // the pivot at the start, parent coordinates
   void writeTransform(const Transform2D& transform) const;
   void writeSize(glm::vec2 size, glm::bvec2 axes) const;
 
+  SelectionOverlay* overlay_;
   flecs::entity entity_;
   Handle handle_;
   Mode mode_{Mode::Move};
@@ -118,6 +129,7 @@ class HandleDrag {
   glm::vec2 rectSize_{0.0F};   // its LayoutRect (resize)
   glm::bvec2 resizable_{false};  // the axes whose LayoutItem rule is a size
   LayoutItem item_{};          // at the start (resize)
+  glm::vec2 pivot_{0.0F};      // turning: the pivot in own coordinates
   float lastAngle_{0.0F};      // turning: the pointer's angle about the pivot so far
   float turned_{0.0F};
   std::optional<std::string> transformBefore_;

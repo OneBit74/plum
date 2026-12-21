@@ -12,6 +12,7 @@
 #include <string>
 #include <string_view>
 #include <thread>
+#include <utility>
 
 #if !defined(__EMSCRIPTEN__)
 #include <sys/resource.h>
@@ -266,16 +267,35 @@ int main() {
                                                                   .c_str()
                                                             : "nothing");
       }
-      // The selection's rotate handle and pivot (its origin), whenever the selection
-      // changes: the browser test turns the selection with the handle.
+      // The selection's handles, whenever the selection or the Inspector's last undo step
+      // changes: the browser test turns, moves, resizes and scales the selection with them.
       static flecs::entity reportedHandles;
-      if (const flecs::entity selected = dev::selected(ui); selected != reportedHandles) {
+      static std::string reportedHandlesStep;
+      if (const flecs::entity selected = dev::selected(ui);
+          selected != reportedHandles || (dev::undoStack(ui) != nullptr && dev::undoStack(ui)->undoLabel().get() != reportedHandlesStep)) {
         if (const std::optional<glm::vec2> rotate = dev::handlePosition(ui, dev::Handle::Rotate); rotate) {
           reportedHandles = selected;
-          const glm::vec2 pivot{selected.get<WorldTransform2D>().matrix * glm::vec3{0.0F, 0.0F, 1.0F}};
-          report("anchor InspectorRotate %.1f %.1f 8 8", static_cast<double>(rotate->x), static_cast<double>(rotate->y));
-          report("anchor InspectorPivot %.1f %.1f 0 0", static_cast<double>(pivot.x), static_cast<double>(pivot.y));
+          reportedHandlesStep = dev::undoStack(ui)->undoLabel().get();
+          for (const auto& [name, which] : {std::pair{"Rotate", dev::Handle::Rotate}, std::pair{"Pivot", dev::Handle::Pivot},
+                                            std::pair{"Move", dev::Handle::Move}, std::pair{"Right", dev::Handle::Right},
+                                            std::pair{"BottomRight", dev::Handle::BottomRight}}) {
+            const glm::vec2 at = dev::handlePosition(ui, which).value_or(glm::vec2{-1.0F});  // -1: none
+            report("anchor Inspector%s %.1f %.1f 8 8", name, static_cast<double>(at.x), static_cast<double>(at.y));
+          }
         }
+      }
+      // The Inspector's Undo button (in the page), for the browser test.
+      static flecs::entity anchoredUndo;
+      if (const flecs::entity inspector = dev::inspectorWindow(ui);
+          inspector.is_valid() && inspector.has<InCanvasWindow>() && !anchoredUndo.is_alive()) {
+        inspector.world().each([&](flecs::entity button, const Button& b) {
+          const TextVisual* text = b.label.is_alive() ? b.label.try_get<TextVisual>() : nullptr;
+          if (text != nullptr && text->text == "Undo" && !anchoredUndo.is_alive()) {
+            anchoredUndo = button;
+            button.set<Anchor>({"InspectorUndo"});
+            logAnchorsWhenLaidOut(button);
+          }
+        });
       }
       PLUM_ZONE_SCOPED_N("Sandbox stats and draw");
       if (frame == 2) {  // after the first full layout (the frame counter counts from 0)

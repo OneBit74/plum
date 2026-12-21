@@ -112,6 +112,21 @@ if(PLUM_BUILD_GPU_TESTS)
       LABELS gpu ENVIRONMENT PLUM_BGFX_RENDERER=${backend} TIMEOUT 120
       RESOURCE_LOCK window)
   endforeach()
+
+  # The Inspector's overlays under partial redraws and kept frames (dev tools only).
+  if(PLUM_DEV_TOOLS)
+    add_executable(plum_gpu_dev_tests gpu/dev_overlay_test.cpp)
+    target_link_libraries(plum_gpu_dev_tests PRIVATE plum_dev plum_ecs plum_assets plum_platform plum_render
+      plum_render_batching plum_text GTest::gtest_main)
+    target_compile_definitions(plum_gpu_dev_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+    plum_target_defaults(plum_gpu_dev_tests)
+    foreach(backend IN LISTS PLUM_GPU_TEST_BACKENDS)
+      add_test(NAME gpu_dev_overlay_${backend} COMMAND plum_gpu_dev_tests)
+      set_tests_properties(gpu_dev_overlay_${backend} PROPERTIES
+        LABELS gpu ENVIRONMENT PLUM_BGFX_RENDERER=${backend} TIMEOUT 120
+        RESOURCE_LOCK window)
+    endforeach()
+  endif()
 endif()
 
 # The installed package as another project uses it: installs this build into a prefix,
