@@ -269,7 +269,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 
 | Module (CMake target; `Plum::<name>` without `plum_`) | What it gives you |
 |---|---|
-| `plum_core` | Profiling macros (`PLUM_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`. |
+| `plum_core` | Profiling macros (`PLUM_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`, `UndoStack`. |
 | `plum_settings` | `SettingsStore`: settings kept between runs (a file per user; `localStorage` on the web), `persistent<T>` States. |
 | `plum_platform_api` / `plum_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. |
 | `plum_accessibility_api` / `plum_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now) and a hidden copy of the tree in the page (web). |
@@ -277,7 +277,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `plum_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
 | `plum_image` | `ImageData`, image decoding, atlas packing. |
 | `plum_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets. |
-| `plum_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets, bindings, reflection (fields by name); `UiSystem` runs them per frame. |
+| `plum_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets, bindings, reflection (fields by name), undo of fields and the undo shortcuts; `UiSystem` runs them per frame. |
 | `plum_app` | `Application`: the main loop. |
 | `plum_dev` | Dev mode: the Inspector (`plum/dev/dev_mode.hpp`). Without `PLUM_DEV_TOOLS` only the header, whose functions do nothing. |
 
@@ -1729,6 +1729,55 @@ std::thread([poster, progress] {                          // progress: a State<i
 asleep: `setUiWakeup(world, [window] { window->wake(); })` lets each post wake it
 (`IWindow::wake()`: safe from any thread, ends `waitEvents()` and makes the next poll report
 input, so a frame is drawn). The web build has no threads.
+
+### Undo and redo
+
+**service** · `core/undo.hpp` (the stack, no ECS), `ecs/undo.hpp` (fields, shortcuts)
+
+An `UndoStack` holds steps; a step is the changes of one user action ("Move Button": every
+frame of a drag), undone and redone together. The application owns its stacks and decides
+which part of the UI uses which (one per document or window); the Inspector will keep one
+for its edits. The sandbox's layout panel records its volume and quality this way:
+
+```cpp
+plum::UndoStack history;                 // must outlive what uses it
+plum::useUndoStack(panel, history);      // Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y (Cmd on a Mac) inside the panel
+
+const plum::State<float> volume{50.0F};
+plum::bind(slider, &plum::Slider::value, volume);
+slider.observe<plum::ValueChanged>([volume, &history](plum::ValueChanged& changed) {
+  plum::setState(history, "Volume", volume, changed.value, true);  // a drag merges into one step
+});
+plum::bindText(undoLabel, [&history] { return "Undo " + history.undoLabel().get(); });
+undoButton.observe<plum::Click>([&history](plum::Click&) { history.undo(); });
+```
+
+Record user actions (the widget's event), not every change of a value: undoing sets the
+State back, the slider follows through its binding, and nothing records that again.
+
+| Member or function | Meaning |
+|---|---|
+| `push(label, command, mergeable)` | Records a change already made as a step (or into the open group). A new step drops what could be redone. |
+| `perform(label, command, mergeable)` | Makes the change (`command->redo()`), then records it. |
+| `undo()`, `redo()` | One step back or forward (a step's commands are undone in reverse order); false when there is none or a group is open. Changes recorded while undoing or redoing are ignored. |
+| `beginGroup(label)`/`endGroup()`, `UndoGroup{stack, label}` | Everything pushed in between is one step; nested groups add to the outermost; an empty group adds nothing. |
+| `endMerge()` | The next mergeable push starts a new step (see below). |
+| `markClean()`, `clean()` | Marks the saved position: `clean()` is true while the stack is back there (for an unsaved-changes mark). |
+| `setLimit(steps)`, `clear()` | Keep at most `steps` steps (0: no limit) by dropping the oldest; forget all. |
+| `canUndo()`, `canRedo()`, `undoLabel()`, `redoLabel()` | `State`s for menus and buttons (`bindText`, `bindShown`, `bindWith`), kept current. |
+| `UndoCommand` | Your own changes: `undo()`, `redo()`, and optionally `absorb(next)` to merge a later change of the same thing. |
+| `setState(stack, label, state, value, mergeable)`, `StateChange<T>` | A `State` change as a step (nothing when the value is the same). |
+| `writeField(stack, label, entity, component, path, json, mergeable)`, `FieldChange` | A component field written by name (see [Reflection](#reflection-fields-by-name)) as a step; undo writes the old value back with the same rules. Nothing happens once the entity is gone. |
+| `useUndoStack(scope, stack)` | The undo shortcuts inside `scope` (keys bubble up from the focused entity; with nothing focused they go to the root) undo and redo `stack`, in the world's shortcut style; a press on anything inside `scope` ends merging. |
+| `undoShortcut(key, style)` | Whether a key is undo or redo: Ctrl+Z, Ctrl+Shift+Z, Ctrl+Y; on a Mac Cmd+Z and Cmd+Shift+Z. |
+
+- **Merging** makes one step of a continuous change: a change pushed with `mergeable`
+  joins the previous step when that step is still open and its last command `absorb`s it
+  (`StateChange` and `FieldChange` absorb changes of the same State or field). A step stays
+  open until a push that does not merge, an undo, a redo, `markClean()` or `endMerge()`;
+  `useUndoStack` ends it with every press, so each drag is a step of its own.
+- **Text fields** keep their own undo: a focused field takes Ctrl+Z for its text, and the
+  stack gets the shortcut only when nothing below `scope` handled it.
 
 ### Settings kept between runs
 

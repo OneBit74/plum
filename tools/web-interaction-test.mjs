@@ -171,7 +171,7 @@ await step('the sandbox starts and reports its controls', async () => {
   await expectLine(/renderer: bgfx backend/, 'bgfx start', 60000);
   for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown', 'AccentPicker',
                       'SoundCheckbox', 'VsyncToggle', 'ResetButton', 'CopiesField', 'WidgetTabs', 'GalleryStrip',
-                      'MirrorButton', 'DevModeToggle']) {
+                      'MirrorButton', 'DevModeToggle', 'UndoButton', 'RedoButton']) {
     const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`, 30000);
     anchors[name] = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
   }
@@ -179,7 +179,8 @@ await step('the sandbox starts and reports its controls', async () => {
 
 if (results.every((r) => r.startsWith('PASS'))) {
   const { OK, panelHeader, NameField, row1, row3, QualityDropdown, AccentPicker, SoundCheckbox, VsyncToggle,
-          ResetButton, CopiesField, WidgetTabs, GalleryStrip, MirrorButton, DevModeToggle } = anchors;
+          ResetButton, CopiesField, WidgetTabs, GalleryStrip, MirrorButton, DevModeToggle, UndoButton,
+          RedoButton } = anchors;
   await step('a click clicks', async () => {
     await click(OK.x, OK.y);
     await expectLine(/sandbox: OK clicked 1x/, 'click');
@@ -200,6 +201,12 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('ArrowDown', 'ArrowDown', 40, '');      // Medium -> High
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: quality High/, 'dropdown');
+  });
+  await step('the layout panel undoes and redoes the quality change', async () => {
+    await click(UndoButton.x, UndoButton.y);
+    await expectLine(/sandbox: undo Quality, volume 50, quality 1/, 'undo');
+    await click(RedoButton.x, RedoButton.y);
+    await expectLine(/sandbox: redo Quality, volume 50, quality 2/, 'redo');
   });
   await step('dragging in the color picker changes the theme accent', async () => {
     // The saturation/value field is the picker's top square (as wide as the picker).

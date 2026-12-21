@@ -527,6 +527,28 @@ in the same commit (see `CLAUDE.md`).
   `markLayoutDirty` (the cache's input comparison would also see most in-place changes,
   but not all components are layout inputs).
 
+## Undo
+
+`plum/core/include/plum/core/undo.hpp`, `plum/ecs/src/undo.cpp`
+
+- **Steps** live in a deque with a position: steps before it can be undone, after it
+  redone; a new step erases those after the position. The limit drops from the front
+  (O(1) per step). A step is a label and a list of commands; undo runs them backwards.
+- **Groups** collect pushes into one pending step while a depth counter is above zero;
+  inner groups only count. The step is added when the outermost group ends, if not empty.
+- **Merging** is explicit: a mergeable push asks the last command of the newest step
+  (only when that step is at the position and still open) to `absorb` it; the command
+  checks that it changes the same thing (same State cell; same entity, component and path)
+  and takes the new end value, keeping its old start. Any other push, undo, redo,
+  `markClean` or `endMerge` closes the step. `useUndoStack` closes it from an `OnAdd`
+  observer on `Pressed` whose entity lies inside the scope (walked up through parents).
+- **Clean mark:** the saved position as an index, adjusted when the limit drops steps and
+  invalidated when the steps it pointed at are erased or a merge changes the step at it.
+- **Reentrancy:** while commands run for undo or redo, pushes are ignored, so changes the
+  commands cause (State setters, observers) are not recorded as new steps.
+- **Field commands** keep both values as JSON from `readField` and write them back with
+  `writeField`, so they work for any described component and apply the same rules.
+
 ## Assets and services
 
 `plum/assets/src/`, composition roots in `sandbox/main.cpp`, `bench/ui_bench.cpp`

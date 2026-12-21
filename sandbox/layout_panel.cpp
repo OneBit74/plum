@@ -1,4 +1,5 @@
-// The layout panel: a form built only from layout rules, with text fields, a slider and a dropdown.
+// The layout panel: a form built only from layout rules, with text fields, a slider and a
+// dropdown whose changes can be undone (Undo/Redo buttons and the shortcuts).
 #include "sandbox.hpp"
 
 #include <functional>
@@ -8,16 +9,27 @@
 #include <string>
 #include <vector>
 
+#include "plum/core/undo.hpp"
 #include "plum/ecs/animation.hpp"
+#include "plum/ecs/bindings.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/theme.hpp"
+#include "plum/ecs/undo.hpp"
 #include "plum/ecs/widgets.hpp"
 
 namespace sandbox {
+
+namespace {
+
+// The panel's undo history (the application chooses one stack per document or window).
+// Static: it outlives the panel, as useUndoStack() requires.
+UndoStack panelHistory;
+
+}  // namespace
 
 // A dialog-like panel built only from layout rules; no child has a hand-set position.
 // Clicking OK or Cancel lengthens its label, and the footer reflows around it.
@@ -28,6 +40,12 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
 
   const flecs::entity panel = makeWindow(root, {.position = {930.0F, 350.0F}, .width = SizeRule::fixed(320),
                                                 .padding = {14, 12, 14, 14}, .gap = 8, .layer = 3, .draggable = false});
+  // Undo: Ctrl+Z, Ctrl+Shift+Z / Ctrl+Y (Cmd on a Mac) inside the panel undo the volume and
+  // quality changes; a focused text field undoes its own typing first. A press ends the
+  // previous step, so each drag of the slider is one step.
+  useUndoStack(panel, panelHistory);
+  const State<float> volumeLevel{50.0F};
+  const State<int> quality{1};
 
   // Header: icon, title, close button (pushed to the end). Dragging the header moves the panel.
   const flecs::entity header =
@@ -96,10 +114,41 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
             LayoutItem{.width = SizeRule::fixed(170), .height = SizeRule::fixed(6),
                        .minSize = {60.0F, -1.0F}},  // may shrink to 60
             Slider{.value = 50.0F, .min = 0.0F, .max = 100.0F, .step = 1.0F});
-  const flecs::entity value = makeLabel(volume, "50 %", 16.0F, dim);
+  const flecs::entity value = makeLabel(volume, "", 16.0F, dim);
   value.ensure<TextVisual>().features = "tnum";  // the row does not reflow as digits change
-  slider.observe<ValueChanged>([value](ValueChanged& changed) {
-    value.ensure<TextVisual>().text = std::to_string(static_cast<int>(changed.value)) + " %";
+  bind(slider, &Slider::value, volumeLevel);
+  bindText(value, [volumeLevel] { return std::to_string(static_cast<int>(volumeLevel.get())) + " %"; });
+  // What the user changes goes into the history; the slider follows the State, also when
+  // a step is undone. A drag's values merge into one step.
+  slider.observe<ValueChanged>([volumeLevel](ValueChanged& changed) {
+    setState(panelHistory, "Volume", volumeLevel, changed.value, true);
+  });
+
+  // Undo and Redo buttons named after the step they would undo or redo; each takes half
+  // the row, so they stay in place while their labels change.
+  const flecs::entity history = spawn(panel, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8});
+  const auto historyReport = [volumeLevel, quality](const char* action, const std::string& step) {
+    report("%s %s, volume %d, quality %d", action, step.c_str(), static_cast<int>(volumeLevel.peek()), quality.peek());
+  };
+  const flecs::entity undo = makeButton(history, "Undo");
+  bindText(undo.get<Button>().label, [] {
+    return panelHistory.canUndo().get() ? "Undo " + panelHistory.undoLabel().get() : std::string{"Nothing to undo"};
+  });
+  compose(undo, LayoutItem{.width = SizeRule::grow()}, Anchor{"UndoButton"}).observe<Click>([historyReport](Click&) {
+    const std::string step = panelHistory.undoLabel().peek();
+    if (panelHistory.undo()) {
+      historyReport("undo", step);
+    }
+  });
+  const flecs::entity redo = makeButton(history, "Redo");
+  bindText(redo.get<Button>().label, [] {
+    return panelHistory.canRedo().get() ? "Redo " + panelHistory.redoLabel().get() : std::string{"Nothing to redo"};
+  });
+  compose(redo, LayoutItem{.width = SizeRule::grow()}, Anchor{"RedoButton"}).observe<Click>([historyReport](Click&) {
+    const std::string step = panelHistory.redoLabel().peek();
+    if (panelHistory.redo()) {
+      historyReport("redo", step);
+    }
   });
 
   // Footer: a dropdown, then the buttons; each button counts its clicks in its label.
@@ -108,13 +157,15 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
       LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center,
                       .justify = LayoutJustify::End});
   // The engine's dropdown widget: its list opens above (no room below in the window).
-  spawn(footer,
-        LayoutItem{SizeRule::fixed(110), SizeRule::fit()},
-        Dropdown{.options = {"Low", "Medium", "High", "Ultra"}, .selected = 1},
-        Anchor{"QualityDropdown"})
-      .observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
-        report("quality %s", self.get<Dropdown>().options[static_cast<std::size_t>(changed.index)].c_str());
-      });
+  const flecs::entity qualityDropdown = spawn(footer,
+                                              LayoutItem{SizeRule::fixed(110), SizeRule::fit()},
+                                              Dropdown{.options = {"Low", "Medium", "High", "Ultra"}},
+                                              Anchor{"QualityDropdown"});
+  bind(qualityDropdown, &Dropdown::selected, quality);
+  qualityDropdown.observe<SelectionChanged>([quality](flecs::entity self, SelectionChanged& changed) {
+    setState(panelHistory, "Quality", quality, changed.index);
+    report("quality %s", self.get<Dropdown>().options[static_cast<std::size_t>(changed.index)].c_str());
+  });
   for (const auto& [text, role] : {std::pair{"Cancel", ThemeColor::Raised}, std::pair{"OK", ThemeColor::Accent}}) {
     const std::string base = text;
     const flecs::entity button = makeButton(footer, text, {.role = role, .textSize = 16.0F});
