@@ -47,6 +47,7 @@
 #include "handles.hpp"
 #include "render_view.hpp"
 #include "select_mode.hpp"
+#include "tree_edit.hpp"
 #include "entity_tree.hpp"
 
 namespace plum::dev {
@@ -396,7 +397,9 @@ class Inspector final : public DevHooks {
     selected_ = entity;
     revealSelection_ = entity.is_valid();
   }
-  [[nodiscard]] flecs::entity selected() const { return selected_.is_alive() ? selected_ : flecs::entity{}; }
+  [[nodiscard]] flecs::entity selected() const {
+    return selected_.is_alive() && !isSetAside(selected_) ? selected_ : flecs::entity{};  // deleted: none
+  }
   [[nodiscard]] flecs::entity tree() const { return tree_; }
   [[nodiscard]] UndoStack& history() { return history_; }
   [[nodiscard]] flecs::entity detailEditor(flecs::entity component, std::string_view path) const {
@@ -756,8 +759,31 @@ class Inspector final : public DevHooks {
         spawn(left, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
               LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{}, BoxVisual{},
               Themed{.box = ThemeColor::Surface, .radius = ThemeRadius::Control});  // the tree's color below its rows
-    tree_ = spawn(scroll, TreeView{.expanded = keptExpanded_, .size = small});
+    tree_ = spawn(scroll, TreeView{.expanded = keptExpanded_, .size = small, .draggable = true},
+                  Tooltip{.text = "Drag an entity onto another to move it there (between two rows: beside it). Right "
+                                  "click for more: add, duplicate, copy and paste, delete. Keys: Delete, Ctrl+D, "
+                                  "Ctrl+C, Ctrl+X, Ctrl+V, Alt+Up and Alt+Down (Cmd on a Mac)."});
+    editor_ = std::make_unique<StructureEditor>(history_, writes_);
     tree_.observe<TreeExpanded>([this](TreeExpanded&) { refreshTree(); });
+    tree_.observe<TreeItemDropped>([this](TreeItemDropped& dropped) {
+      editor_->move(appEntity(dropped.key), appEntity(dropped.target), dropped.place);
+    });
+    // Structure editing (tree_edit.hpp): a right click selects the row under it and opens
+    // the menu (on the scroll area, around the tree's rows) for it.
+    scroll.set<ContextMenu>({.items = treeMenuItems({}, {}), .size = small});
+    tree_.observe<ContextRequested>([this, scroll](ContextRequested& request) {
+      if (const flecs::entity row = rowAt(request.position); row.is_valid()) {
+        select(appEntity(row.get<TreeRow>().key));
+      }
+      scroll.ensure<ContextMenu>().items = treeMenuItems(selected(), clipboard_);
+      scroll.modified<ContextMenu>();
+    });
+    scroll.observe<MenuChosen>([this](MenuChosen& chosen) {
+      if (const auto command = treeMenuCommand(chosen.path)) {
+        edit(command->first, command->second);
+      }
+    });
+    tree_.observe<KeyInput>([this](KeyInput& input) { onTreeKey(input); });
     tree_.observe<TreeSelectionChanged>([this](TreeSelectionChanged& changed) {
       selected_ = flecs::entity{appRoot_.world().c_ptr(), changed.key};
       detail_->show(selected_);
@@ -777,6 +803,98 @@ class Inspector final : public DevHooks {
         .wrap = true;
     revealSelection_ = selected_.is_valid();
     expandRoots_ = keptExpanded_.empty();  // first opened: one level shown
+  }
+
+  // The application's entity with id `key` (the tree's keys).
+  [[nodiscard]] flecs::entity appEntity(std::uint64_t key) const {
+    return appRoot_.is_valid() ? flecs::entity{appRoot_.world().c_ptr(), key} : flecs::entity{};
+  }
+
+  // The tree's row under `at` (Inspector window pixels), in each row's own coordinates.
+  [[nodiscard]] flecs::entity rowAt(glm::vec2 at) const {
+    flecs::entity found;
+    tree_.children([&](flecs::entity row) {
+      const WorldTransform2D* world = row.try_get<WorldTransform2D>();
+      const LayoutRect* rect = row.try_get<LayoutRect>();
+      if (found.is_valid() || !row.has<TreeRow>() || world == nullptr || rect == nullptr ||
+          std::abs(glm::determinant(world->matrix)) < 1e-12F) {
+        return;
+      }
+      const glm::vec2 local{glm::inverse(world->matrix) * glm::vec3{at, 1.0F}};
+      if (local.x >= 0.0F && local.y >= 0.0F && local.x <= rect->size.x && local.y <= rect->size.y) {
+        found = row;
+      }
+    });
+    return found;
+  }
+
+  // A structure edit of the selection (menu or key), then the selection where the edit went.
+  void edit(TreeMenu command, NewEntity kind) {
+    const flecs::entity target = selected();
+    flecs::entity next;
+    switch (command) {
+      case TreeMenu::AddChild: next = editor_->add(target, kind); break;
+      case TreeMenu::Duplicate: next = editor_->duplicate(target); break;
+      case TreeMenu::Copy:
+      case TreeMenu::Cut:
+        if (StructureEditor::canMove(target)) {
+          clipboard_ = target;
+          cut_ = command == TreeMenu::Cut;
+        }
+        break;
+      case TreeMenu::Paste:
+        if (cut_ && editor_->move(clipboard_, target, TreeDropPlace::Inside)) {
+          next = clipboard_;
+          cut_ = false;  // pasted again, it is copied
+        } else if (!cut_) {
+          next = editor_->paste(clipboard_, target);
+        }
+        break;
+      case TreeMenu::MoveUp: editor_->step(target, -1); break;
+      case TreeMenu::MoveDown: editor_->step(target, 1); break;
+      case TreeMenu::Delete: {
+        const flecs::entity parent = target.is_valid() ? target.parent() : flecs::entity{};
+        if (editor_->remove(target)) {
+          next = parent;  // before: the deleted entity is set aside elsewhere
+        }
+        break;
+      }
+    }
+    if (next.is_valid()) {
+      select(next);
+    }
+  }
+
+  // Keys on the tree for structure editing (Delete, and with the platform's primary
+  // modifier D, C, X, V; Alt+Up/Down move among the siblings).
+  void onTreeKey(KeyInput& input) {
+    const KeyEvent& key = input.event;
+    if (key.action == KeyAction::Release) {
+      return;
+    }
+    const ShortcutStyle style = shortcutStyleOf(*world_);
+    const bool primary = primaryModifier(key.modifiers, style) && !key.modifiers.alt && !key.modifiers.shift;
+    const bool alt = key.modifiers.alt && !key.modifiers.control && !key.modifiers.super && !key.modifiers.shift;
+    std::optional<TreeMenu> command;
+    if (key.key == Key::Delete && key.modifiers == KeyModifiers{}) {
+      command = TreeMenu::Delete;
+    } else if (primary && key.key == Key::D) {
+      command = TreeMenu::Duplicate;
+    } else if (primary && key.key == Key::C) {
+      command = TreeMenu::Copy;
+    } else if (primary && key.key == Key::X) {
+      command = TreeMenu::Cut;
+    } else if (primary && key.key == Key::V) {
+      command = TreeMenu::Paste;
+    } else if (alt && key.key == Key::Up) {
+      command = TreeMenu::MoveUp;
+    } else if (alt && key.key == Key::Down) {
+      command = TreeMenu::MoveDown;
+    }
+    if (command) {
+      input.handled = true;
+      edit(*command, NewEntity::Empty);
+    }
   }
 
   // The tree's top entities: the application's root and its native windows.
@@ -933,6 +1051,9 @@ class Inspector final : public DevHooks {
   int writes_{0};         // changes the Inspector made to the application's world
   int laidOutWrites_{0};  // ... of which the application was laid out again after
   std::unique_ptr<DetailPanel> detail_;
+  std::unique_ptr<StructureEditor> editor_;  // the tree's structure edits
+  flecs::entity clipboard_;  // copied or cut in the tree (application's world)
+  bool cut_{false};
   std::unique_ptr<RenderView> render_;
 };
 

@@ -1605,6 +1605,184 @@ TEST_F(RenderViewTest, TheDockKeepsItsArrangementWhenTheInspectorOpensAgain) {
   EXPECT_TRUE(render.parent().get<SplitPane>().vertical);
 }
 
+class StructureEditTest : public DevModeTest {
+ protected:
+  void SetUp() override {
+    DevModeTest::SetUp();
+    panel = spawn(root, Transform2D{}, LayoutContainer{.direction = LayoutDirection::Column, .gap = 4});
+    a = spawn(panel, BoxVisual{.size = {40, 20}}, LayoutItem{SizeRule::fixed(40), SizeRule::fixed(20)});
+    b = spawn(panel, BoxVisual{.size = {30, 30}}, LayoutItem{SizeRule::fixed(30), SizeRule::fixed(30)});
+    dev::setEnabled(ui, true);
+    frame();
+    frame();
+  }
+  void chooseInTree(flecs::entity e) {
+    dev::select(ui, e);
+    frame();
+    frame();
+  }
+  // The children the tree shows (no observers, no parts).
+  static std::vector<flecs::entity> shownChildren(flecs::entity e) {
+    std::vector<flecs::entity> found;
+    e.children([&](flecs::entity c) {
+      if (!c.has(flecs::Observer) && !c.has<WidgetPart>()) {
+        found.push_back(c);
+      }
+    });
+    return found;
+  }
+  void keyInTree(Key key, KeyModifiers modifiers = {}) {
+    const flecs::entity tree = dev::entityTree(ui);
+    inInspector(ui, [tree, key, modifiers] {
+      KeyInput input{.event = {.key = key, .action = KeyAction::Press, .modifiers = modifiers}};
+      tree.emit<KeyInput>(input);
+    });
+    frame();
+    frame();
+  }
+  KeyModifiers primary() const {
+    return shortcutStyleOf(dev::inspectorWindow(ui).world()) == ShortcutStyle::Mac ? KeyModifiers{.super = true}
+                                                                                    : KeyModifiers{.control = true};
+  }
+  void choose(std::vector<int> path) {
+    const flecs::entity menu = dev::entityTree(ui).parent();
+    inInspector(ui, [menu, path] { menu.emit<MenuChosen>({.index = path.back(), .path = path}); });
+    frame();
+    frame();
+  }
+  void undo() {
+    dev::undoStack(ui)->undo();
+    frame();
+  }
+  void redo() {
+    dev::undoStack(ui)->redo();
+    frame();
+  }
+
+  flecs::entity panel;
+  flecs::entity a;
+  flecs::entity b;
+};
+
+TEST_F(StructureEditTest, AddDeleteAndTheirUndoKeepTheEntityWithItsHandlers) {
+  // Add child > Box (the menu's first item, its second kind): the new box is selected.
+  chooseInTree(panel);
+  choose({0, 1});
+  ASSERT_EQ(shownChildren(panel).size(), 3U);
+  const flecs::entity added = shownChildren(panel)[2];
+  EXPECT_TRUE(added.has<BoxVisual>());
+  EXPECT_EQ(dev::selected(ui), added);
+  EXPECT_THAT(dev::undoStack(ui)->undoLabel().get(), ::testing::StartsWith("Add "));
+  undo();
+  EXPECT_EQ(shownChildren(panel).size(), 2U);
+  EXPECT_FALSE(dev::selected(ui).is_valid()) << "a deleted entity is not selected";
+  redo();
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{a, b, added}));
+
+  // Delete (the key): set aside and disabled, with its handler; undo puts it back in its place.
+  int clicks = 0;
+  a.observe<Click>([&clicks](Click&) { ++clicks; });
+  chooseInTree(a);
+  keyInTree(Key::Delete);
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{b, added}));
+  EXPECT_TRUE(a.is_alive());
+  EXPECT_TRUE(a.has(flecs::Disabled));
+  EXPECT_EQ(dev::selected(ui), panel) << "the parent is selected";
+  undo();
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{a, b, added}));
+  EXPECT_FALSE(a.has(flecs::Disabled));
+  a.emit<Click>({});
+  EXPECT_EQ(clicks, 1);
+
+  // The tree's roots stay: the application's root cannot be deleted.
+  chooseInTree(root);
+  keyInTree(Key::Delete);
+  EXPECT_TRUE(root.is_alive());
+  EXPECT_FALSE(root.has(flecs::Disabled));
+}
+
+TEST_F(StructureEditTest, DuplicateCopyCutAndPaste) {
+  chooseInTree(a);
+  keyInTree(Key::D, primary());
+  ASSERT_EQ(shownChildren(panel).size(), 3U);
+  const flecs::entity twin = shownChildren(panel)[1];
+  EXPECT_NE(twin, a);
+  EXPECT_EQ(twin.get<BoxVisual>().size, (glm::vec2{40, 20})) << "right after the original";
+  EXPECT_EQ(dev::selected(ui), twin);
+
+  // Copy b, paste into a: a copy of b becomes a's child.
+  chooseInTree(b);
+  keyInTree(Key::C, primary());
+  chooseInTree(a);
+  keyInTree(Key::V, primary());
+  ASSERT_EQ(shownChildren(a).size(), 1U);
+  EXPECT_EQ(shownChildren(a)[0].get<BoxVisual>().size, (glm::vec2{30, 30}));
+  EXPECT_EQ(shownChildren(panel).size(), 3U) << "b stays";
+
+  // Cut b, paste into the twin: b itself moves; undo moves it back.
+  chooseInTree(b);
+  keyInTree(Key::X, primary());
+  chooseInTree(twin);
+  keyInTree(Key::V, primary());
+  EXPECT_EQ(b.parent(), twin);
+  undo();
+  EXPECT_EQ(b.parent(), panel);
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{a, twin, b}));
+}
+
+TEST_F(StructureEditTest, DragsAndAltArrowsMoveAmongSiblingsAndIntoOthers) {
+  chooseInTree(a);
+  keyInTree(Key::Down, {.alt = true});
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{b, a}));
+  keyInTree(Key::Down, {.alt = true});  // already last: nothing
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{b, a}));
+  keyInTree(Key::Up, {.alt = true});
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{a, b}));
+
+  // A drop from the tree: a into b, then b before a's old place... a after the panel.
+  const flecs::entity tree = dev::entityTree(ui);
+  const auto drop = [&](flecs::entity what, flecs::entity onto, TreeDropPlace place) {
+    inInspector(ui, [tree, what, onto, place] {
+      tree.emit<TreeItemDropped>({.key = what.id(), .target = onto.id(), .place = place});
+    });
+    frame();
+    frame();
+  };
+  drop(a, b, TreeDropPlace::Inside);
+  EXPECT_EQ(a.parent(), b);
+  drop(a, panel, TreeDropPlace::After);
+  EXPECT_EQ(a.parent(), root);
+  EXPECT_EQ(shownChildren(root).back(), a);
+  drop(a, b, TreeDropPlace::Before);
+  EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{a, b}));
+  drop(panel, a, TreeDropPlace::Inside);  // into its own subtree: refused
+  EXPECT_EQ(panel.parent(), root);
+  undo();  // the last move
+  EXPECT_EQ(a.parent(), root);
+}
+
+TEST_F(StructureEditTest, ARightClickSelectsTheRowAndTheMenuOffersWhatIsAllowed) {
+  chooseInTree(a);
+  const flecs::entity tree = dev::entityTree(ui);
+  const flecs::entity rootRow = treeRow(tree, root.id());
+  ASSERT_TRUE(rootRow.is_valid());
+  const glm::vec2 at = transformPoint(rootRow.get<WorldTransform2D>().matrix, rootRow.get<LayoutRect>().size * 0.5F);
+  inInspector(ui, [rootRow, at] {
+    ContextRequested request{.position = at};
+    bubble(rootRow, request);
+  });
+  frame();
+  frame();
+  EXPECT_EQ(dev::selected(ui), root);
+  const flecs::entity scroll = tree.parent();
+  const ContextMenu& menu = scroll.get<ContextMenu>();
+  EXPECT_TRUE(menu.open);
+  ASSERT_EQ(menu.items.size(), 11U);
+  EXPECT_TRUE(menu.items[0].enabled) << "Add child";
+  EXPECT_FALSE(menu.items[10].enabled) << "the root cannot be deleted";
+  EXPECT_FALSE(menu.items[2].enabled) << "nor duplicated";
+}
+
 struct Score {
   int points{0};
 };

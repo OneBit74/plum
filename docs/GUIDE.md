@@ -3671,6 +3671,23 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   knob, a tree's rows; the application's entities inside them are listed either way);
   **Observers** shows flecs observers and systems (an entity's `observe` handlers are its
   children). Below the tree: the number of scene entities.
+- **Editing the structure** in the entity tree, each change an undo step (`Add Box`,
+  `Delete Button`, `Move Column`...):
+  - *Drag* a row onto another: onto its middle to make it a child (the last), onto its
+    upper or lower edge to put it before or after it, also under another parent.
+  - *Right click* a row (it is selected) for a menu: **Add child** (Empty, Box, Text, Row,
+    Column, Button: the last child, then selected), **Duplicate**, **Copy**, **Cut**,
+    **Paste** (as the selection's last child; after Cut it moves the entity itself),
+    **Move up** / **Move down** (among the siblings the tree shows), **Delete** (the parent
+    is selected). Keys in the tree: Delete, Ctrl+D, Ctrl+C, Ctrl+X, Ctrl+V (Cmd on a Mac),
+    Alt+Up / Alt+Down.
+  - The tree's roots (the application's root, its native windows) and widget parts are
+    not moved, copied or deleted; nothing goes into its own subtree.
+  - Copies are made by `cloneSubtree` (see [Copying an entity with its
+    subtree](#copying-an-entity-with-its-subtree)): they have no event handlers. A
+    deleted entity is kept, disabled (`flecs::Disabled`), under `plum-dev-deleted` outside
+    the scene so undo brings it back whole, handlers included. Moves keep the entity's own
+    `Transform2D`, so a freely placed entity is placed relative to its new parent.
   The tree view makes rows only for what is in view, so a fully expanded tree of 1261
   entities adds about 0.6 ms per frame (ui_bench, an M-series Mac; 2461: 1 ms), mostly
   rebuilding the item list; collapsed, nothing measurable.
