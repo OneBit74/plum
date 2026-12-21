@@ -13,6 +13,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/scroll.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/text/utf8.hpp"
 
@@ -37,6 +38,22 @@ struct TreeRowParts {
   bool selected{false};
 };
 
+// Stands for rows a virtualized tree does not make (outside the scroll container's view):
+// as high as those rows with the gaps between them.
+struct TreeSpacer {};
+
+// Rows made around the view of a virtualized tree, above and below it.
+constexpr std::ptrdiff_t kOverscanRows = 8;
+// Rows made before their height is known (the first update of a virtualized tree).
+constexpr std::size_t kFirstRows = 32;
+
+// Which visible items (by position in the visible list: slots) get rows, end exclusive.
+struct SlotRange {
+  std::ptrdiff_t first{0};
+  std::ptrdiff_t end{-1};  // -1: all
+  friend bool operator==(const SlotRange&, const SlotRange&) = default;
+};
+
 // What the rows were last built from: unchanged trees skip the rebuild.
 struct TreeViewSeen {
   std::vector<TreeItem> items;
@@ -45,6 +62,8 @@ struct TreeViewSeen {
   float size{0.0F};
   float indent{0.0F};
   std::size_t rows{0};
+  SlotRange slots{};
+  float rowHeight{0.0F};  // measured from a laid-out row; 0: not yet
 };
 
 float treeTextSize(const flecs::entity tree, float size) {
@@ -312,6 +331,69 @@ void onTreeText(flecs::entity tree, TextInput& input) {
   }
 }
 
+// The part of the tree the nearest vertical scroll container around it shows, as a span of
+// y in the tree's own coordinates; nullopt outside one (or before it is laid out). Layout
+// writes children's positions shifted by the scroll offset, so the sum of positions up to
+// the container is where the tree is in the container's view.
+std::optional<glm::vec2> viewedSpan(flecs::entity tree) {
+  float y = 0.0F;
+  for (flecs::entity e = tree; e.is_valid() && e.id() != 0; e = e.parent()) {
+    if (e != tree) {
+      if (const ScrollContainer* scroll = e.try_get<ScrollContainer>(); scroll != nullptr && scroll->vertical) {
+        if (scroll->viewport.y <= 0.0F) {
+          return std::nullopt;
+        }
+        return glm::vec2{-y, scroll->viewport.y - y};
+      }
+    }
+    const Transform2D* transform = e.try_get<Transform2D>();
+    if (transform == nullptr) {
+      return std::nullopt;
+    }
+    y += transform->position.y;
+  }
+  return std::nullopt;
+}
+
+// The slots that get rows: those in view with kOverscanRows on each side (not clamped to
+// the number of visible items); all outside a scroll container; the first kFirstRows while
+// the row height is unknown.
+SlotRange slotsInView(flecs::entity tree, float rowHeight) {
+  const std::optional<glm::vec2> span = viewedSpan(tree);
+  if (!span) {
+    return {};
+  }
+  if (rowHeight <= 0.0F) {
+    return {.first = 0, .end = static_cast<std::ptrdiff_t>(kFirstRows)};
+  }
+  const LayoutContainer* layout = tree.try_get<LayoutContainer>();
+  const float top = layout != nullptr ? layout->padding.y : 0.0F;
+  const float pitch = rowHeight + (layout != nullptr ? layout->gap : 0.0F);
+  const auto first = static_cast<std::ptrdiff_t>(std::floor((span->x - top) / pitch)) - kOverscanRows;
+  const auto end = static_cast<std::ptrdiff_t>(std::ceil((span->y - top) / pitch)) + kOverscanRows;
+  return {.first = std::max(first, std::ptrdiff_t{0}), .end = std::max(end, std::ptrdiff_t{0})};
+}
+
+// The height of a laid-out row (all rows are one line of the same size), or 0.
+float measuredRowHeight(std::span<const flecs::entity> rows) {
+  for (const flecs::entity row : rows) {
+    if (const LayoutRect* rect = row.try_get<LayoutRect>(); rect != nullptr && rect->size.y > 0.0F) {
+      return rect->size.y;
+    }
+  }
+  return 0.0F;
+}
+
+flecs::entity makeSpacer(flecs::entity tree) {
+  return tree.world()
+      .entity()
+      .child_of(tree)
+      .add<WidgetPart>()
+      .add<TreeSpacer>()
+      .set<Transform2D>({})
+      .set<LayoutItem>({SizeRule::fixed(0.0F), SizeRule::fixed(0.0F)});
+}
+
 flecs::entity makeRow(flecs::entity tree, std::uint64_t key, float size) {
   flecs::world world = tree.world();
   const flecs::entity row = world.entity()
@@ -395,38 +477,126 @@ void setUpTreeView(flecs::entity tree) {
 void updateTreeView(flecs::entity tree) {
   const TreeView& t = tree.get<TreeView>();
   std::vector<flecs::entity> existing;
+  std::vector<flecs::entity> spacers;
   tree.children([&](flecs::entity child) {
     if (child.has<TreeRow>()) {
       existing.push_back(child);
+    } else if (child.has<TreeSpacer>()) {
+      spacers.push_back(child);
     }
   });
-  if (const TreeViewSeen* seen = tree.try_get<TreeViewSeen>();
-      seen != nullptr && seen->rows == existing.size() && seen->items == t.items && seen->expanded == t.expanded &&
-      seen->selected == t.selected && seen->size == t.size && seen->indent == t.indent && !t.pendingFocus) {
+  const float size = treeTextSize(tree, t.size);
+  const TreeViewSeen* seen = tree.try_get<TreeViewSeen>();
+  float rowHeight = seen != nullptr && seen->size == size ? seen->rowHeight : 0.0F;
+  if (rowHeight <= 0.0F) {
+    rowHeight = measuredRowHeight(existing);
+  }
+  const SlotRange slots = slotsInView(tree, rowHeight);
+  if (seen != nullptr && seen->rows == existing.size() && seen->items == t.items && seen->expanded == t.expanded &&
+      seen->selected == t.selected && seen->size == size && seen->indent == t.indent && !t.pendingFocus &&
+      seen->slots == slots && seen->rowHeight == rowHeight) {
     return;
   }
   PLUM_ZONE_SCOPED_N("Tree rows");
-  const float size = treeTextSize(tree, t.size);
   const MenuRowStyle style{.size = size};
+  const std::vector<std::size_t> shown = visibleItems(t);
+  const auto count = static_cast<std::ptrdiff_t>(shown.size());
+
+  // Which visible items get rows: the slots in view, and always the selected item, the one
+  // focus moves to and the focused one (they may be scrolled away: focus and the Tab stop
+  // stay on rows that exist).
+  std::vector<bool> made(shown.size(), slots.end < 0);
+  if (slots.end >= 0) {
+    for (std::ptrdiff_t s = slots.first; s < std::min(slots.end, count); ++s) {
+      made[static_cast<std::size_t>(s)] = true;
+    }
+    std::unordered_set<std::uint64_t> kept;
+    if (t.selected) {
+      kept.insert(*t.selected);
+    }
+    if (t.pendingFocus) {
+      kept.insert(*t.pendingFocus);
+    }
+    for (const flecs::entity row : existing) {
+      if (row.has<Focused>()) {
+        kept.insert(row.get<TreeRow>().key);
+      }
+    }
+    for (std::size_t s = 0; s < shown.size() && !kept.empty(); ++s) {
+      if (kept.erase(t.items[shown[s]].key) > 0) {
+        made[s] = true;
+      }
+    }
+  }
+
+  // Rows are kept per key. In a virtualized tree, rows of items no longer made are used for
+  // new ones (fewer entities made and deleted while scrolling), except a focused row.
   std::unordered_map<std::uint64_t, flecs::entity> byKey;
   for (const flecs::entity row : existing) {
     byKey.emplace(row.get<TreeRow>().key, row);
   }
+  std::vector<flecs::entity> spare;
+  if (slots.end >= 0) {
+    std::unordered_set<std::uint64_t> needed;
+    for (std::size_t s = 0; s < shown.size(); ++s) {
+      if (made[s]) {
+        needed.insert(t.items[shown[s]].key);
+      }
+    }
+    for (auto it = byKey.begin(); it != byKey.end();) {
+      if (!needed.contains(it->first) && !it->second.has<Focused>()) {
+        spare.push_back(it->second);
+        it = byKey.erase(it);
+      } else {
+        ++it;
+      }
+    }
+  }
+
+  const LayoutContainer* layout = tree.try_get<LayoutContainer>();
+  const float gap = layout != nullptr ? layout->gap : 0.0F;
+  std::vector<flecs::entity> children;  // rows and spacers in order
   std::vector<flecs::entity> rows;
-  const std::vector<std::size_t> shown = visibleItems(t);
+  std::size_t usedSpacers = 0;
+  std::ptrdiff_t skipped = 0;  // slots without rows since the last row
+  const auto addSpacer = [&] {
+    if (skipped == 0) {
+      return;
+    }
+    const flecs::entity spacer = usedSpacers < spacers.size() ? spacers[usedSpacers] : makeSpacer(tree);
+    ++usedSpacers;
+    const float height = (static_cast<float>(skipped) * rowHeight) + (static_cast<float>(skipped - 1) * gap);
+    if (spacer.get<LayoutItem>().height.value != height) {
+      spacer.ensure<LayoutItem>().height = SizeRule::fixed(height);
+      spacer.modified<LayoutItem>();
+      markLayoutDirty(spacer);
+    }
+    children.push_back(spacer);
+    skipped = 0;
+  };
   rows.reserve(shown.size());
-  for (const std::size_t i : shown) {
+  for (std::size_t s = 0; s < shown.size(); ++s) {
+    if (!made[s]) {
+      ++skipped;
+      continue;
+    }
+    addSpacer();
+    const std::size_t i = shown[s];
     const TreeItem& item = t.items[i];
     flecs::entity row;
     if (const auto found = byKey.find(item.key); found != byKey.end()) {
       row = found->second;
       byKey.erase(found);
+    } else if (!spare.empty()) {
+      row = spare.back();
+      spare.pop_back();
     } else {
       row = makeRow(tree, item.key, size);
       styleMenuRow(row, false, true, style);
     }
     rows.push_back(row);
-    if (row.get<TreeRow>().index != static_cast<int>(i)) {
+    children.push_back(row);
+    if (const TreeRow& r = row.get<TreeRow>(); r.key != item.key || r.index != static_cast<int>(i)) {
       row.set<TreeRow>({item.key, static_cast<int>(i)});
     }
     const TreeRowParts before = row.get<TreeRowParts>();
@@ -449,12 +619,16 @@ void updateTreeView(flecs::entity tree) {
       row.set<TreeRowParts>(parts);
     }
   }
+  addSpacer();
   std::vector<flecs::entity> removed;
   bool focusLost = false;
   for (const auto& [key, row] : byKey) {
     focusLost = focusLost || row.has<Focused>();
     removed.push_back(row);
   }
+  removed.insert(removed.end(), spare.begin(), spare.end());
+  removed.insert(removed.end(), spacers.begin() + static_cast<std::ptrdiff_t>(std::min(usedSpacers, spacers.size())),
+                 spacers.end());
   // One Tab stop: the selected row, else the first.
   flecs::entity stop = rows.empty() ? flecs::entity{} : rows.front();
   for (const flecs::entity row : rows) {
@@ -481,9 +655,10 @@ void updateTreeView(flecs::entity tree) {
   }
   // Asked for once: a row that is not shown is not focused later.
   tree.ensure<TreeView>().pendingFocus.reset();
-  tree.ensure<TreeViewSeen>() = TreeViewSeen{.items = t.items, .expanded = t.expanded, .selected = t.selected, .size = t.size,
-                          .indent = t.indent, .rows = rows.size()};
-  placeRows(tree, rows, removed);
+  tree.ensure<TreeViewSeen>() = TreeViewSeen{.items = t.items, .expanded = t.expanded, .selected = t.selected,
+                                             .size = size, .indent = t.indent, .rows = rows.size(),
+                                             .slots = slots, .rowHeight = rowHeight};
+  placeRows(tree, children, removed);
 }
 
 }  // namespace detail

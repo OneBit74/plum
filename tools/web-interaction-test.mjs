@@ -256,6 +256,21 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: tree selected photo\.png/, 'Right goes into the files loaded on opening');
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: tree opened photo\.png/, 'Enter activates');
+    // "Numbers" holds 10 000 items: rows exist only around the view; the keys reach them all.
+    await key('ArrowLeft', 'ArrowLeft', 37, '');
+    await expectLine(/sandbox: tree selected Downloads/, 'Left goes to the folder');
+    await key('ArrowUp', 'ArrowUp', 38, '');
+    await expectLine(/sandbox: tree selected Numbers/, 'Up');
+    await key('ArrowRight', 'ArrowRight', 39, '');
+    await expectLine(/sandbox: tree expanded Numbers/, 'Right loads 10 000 items');
+    await key('ArrowDown', 'ArrowDown', 40, '');
+    await expectLine(/sandbox: tree selected Number 0$/, 'Down into them');
+    await key('End', 'End', 35, '');
+    await expectLine(/sandbox: tree selected README\.md/, 'End, past them');
+    for (const name of ['song\\.ogg', 'photo\\.png', 'Downloads', 'Number 9999']) {
+      await key('ArrowUp', 'ArrowUp', 38, '');
+      await expectLine(new RegExp(`sandbox: tree selected ${name}$`), 'Up');
+    }
   });
   await step('a checkbox and a toggle switch flip by click and by Space', async () => {
     await click(SoundCheckbox.x, SoundCheckbox.y);

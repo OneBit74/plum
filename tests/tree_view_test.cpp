@@ -11,6 +11,7 @@
 #include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
+#include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -52,7 +53,7 @@ class TreeViewTest : public ::testing::Test {
     // Real text sizes, so rows and arrows have their real heights.
     font = std::make_shared<plum::SlugFont>(plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR "/fonts"} /
                                                            "Inter-Regular.ttf"},
-                                            U"FruitApplePearVegetablesLeekBreadCheeseGreensRye\u203A\u2304");
+                                            U"FruitApplePearVegetablesLeekBreadCheeseGreensRyeItem 0123456789\u203A\u2304");
     ON_CALL(renderer, font(_)).WillByDefault([this](plum::FontId) { return font; });
     make({});
   }
@@ -376,6 +377,135 @@ TEST_F(TreeViewTest, ScreenReadersSeeATreeOfItemsWithLevelAndState) {
   EXPECT_THAT(lines, ElementsAre("Tree", "TreeItem \"Fruit\" expanded level 1",
                                  "TreeItem \"Apple\" selected level 2", "TreeItem \"Pear\" level 2",
                                  "TreeItem \"Vegetables\" collapsed level 1", "TreeItem \"Bread\" level 1"));
+}
+
+// --- Virtualization: inside a scroll container, rows only for the items in view ---
+
+class LongTreeTest : public TreeViewTest {
+ protected:
+  static constexpr int kItems = 1000;
+
+  // A tree of kItems top-level items ("Item 0"...) in a 200 px high scroll container.
+  void makeLong(Transform2D placement = {}) {
+    tree.parent().destruct();
+    placement.position += glm::vec2{50, 50};
+    scroll = plum::spawn(root, placement,
+                         LayoutContainer{.direction = plum::LayoutDirection::Column, .align = plum::LayoutAlign::Stretch},
+                         LayoutItem{SizeRule::fixed(300), SizeRule::fixed(200)}, plum::ScrollContainer{.smooth = false});
+    std::vector<TreeItem> items;
+    for (int i = 0; i < kItems; ++i) {
+      items.push_back({.key = static_cast<std::uint64_t>(i + 1), .label = "Item " + std::to_string(i)});
+    }
+    tree = plum::spawn(scroll, TreeView{.items = std::move(items)});
+    frame();
+    frame();
+  }
+  int rowCount() {
+    int n = 0;
+    tree.children([&](flecs::entity c) { n += c.has<plum::TreeRow>() ? 1 : 0; });
+    return n;
+  }
+  // The tree's own y of a row's top.
+  float topOf(flecs::entity r) {
+    const glm::mat3 toTree = glm::inverse(tree.get<plum::WorldTransform2D>().matrix);
+    return glm::vec2{toTree * r.get<plum::WorldTransform2D>().matrix * glm::vec3{0.0F, 0.0F, 1.0F}}.y;
+  }
+  void scrollTo(float y) {
+    scroll.ensure<plum::ScrollContainer>().offset.y = y;
+    scroll.modified<plum::ScrollContainer>();
+    frame();
+  }
+
+  flecs::entity scroll;
+};
+
+TEST_F(LongTreeTest, MakesRowsForTheItemsInViewAndKeepsTheFullHeight) {
+  makeLong();
+  const float height = row(1).get<LayoutRect>().size.y;
+  ASSERT_GT(height, 0.0F);
+  const int inView = static_cast<int>(std::ceil(200.0F / height));
+  EXPECT_LE(rowCount(), inView + 9);  // the view and the rows kept below it
+  EXPECT_GE(rowCount(), inView);
+  // The scroll range is the whole list's: the rows not made are spacers of their height.
+  EXPECT_FLOAT_EQ(scroll.get<plum::ScrollContainer>().content.y, kItems * height);
+
+  scrollTo(500.0F * height);  // the middle
+  EXPECT_FALSE(row(1).is_valid());
+  ASSERT_TRUE(row(501).is_valid());
+  EXPECT_NEAR(topOf(row(501)), 500.0F * height, 0.5F);  // where it would be without virtualization
+  ASSERT_TRUE(row(508).is_valid());
+  EXPECT_NEAR(topOf(row(508)), 507.0F * height, 0.5F);
+  EXPECT_LE(rowCount(), inView + 18);
+  EXPECT_FLOAT_EQ(scroll.get<plum::ScrollContainer>().content.y, kItems * height);
+
+  scrollTo(1.0e6F);  // clamped to the end
+  EXPECT_TRUE(row(kItems).is_valid());
+  EXPECT_LE(rowCount(), inView + 18);
+}
+
+// Rows scrolled out of view are used for the items scrolled in: the number of entities
+// stays the same while scrolling (within one row: a view whose edges fall between rows
+// shows one more).
+TEST_F(LongTreeTest, ScrollingReusesRows) {
+  makeLong();
+  const float height = row(1).get<LayoutRect>().size.y;
+  scrollTo(100.0F * height);
+  const auto entities = world.count<Transform2D>();
+  for (int step = 1; step <= 20; ++step) {
+    scrollTo((100.0F + (37.0F * static_cast<float>(step))) * height);
+    EXPECT_LE(std::abs(world.count<Transform2D>() - entities), 3);  // a row is 3 entities
+  }
+  // A click on a reused row selects its new item.
+  const std::uint64_t key = 100 + (37 * 20) + 3;
+  ASSERT_TRUE(row(key).is_valid());
+  click(center(row(key)));
+  EXPECT_EQ(selected(), key);
+}
+
+// The selected row stays (focus and the Tab stop need it) when scrolled away; End selects
+// the last item, whose row is made and scrolled into view.
+TEST_F(LongTreeTest, TheSelectedRowStaysAndTheKeyboardReachesEveryItem) {
+  makeLong();
+  click(center(row(2)));
+  ASSERT_EQ(focused(), row(2));
+  const flecs::entity second = row(2);
+  scrollTo(400.0F * second.get<LayoutRect>().size.y);
+  EXPECT_EQ(row(2), second);
+  EXPECT_EQ(focused(), second);
+  EXPECT_NEAR(topOf(second), second.get<LayoutRect>().size.y, 0.5F);  // still in its place
+
+  press(Key::End);
+  frame();
+  frame();
+  EXPECT_EQ(selected(), static_cast<std::uint64_t>(kItems));
+  ASSERT_TRUE(row(kItems).is_valid());
+  EXPECT_EQ(focused(), row(kItems));
+  const plum::ScrollContainer& view = scroll.get<plum::ScrollContainer>();
+  EXPECT_FLOAT_EQ(view.offset.y, view.maxOffset().y);  // revealed
+  press(Key::Up);
+  frame();
+  EXPECT_EQ(focused(), row(kItems - 1));
+}
+
+// Virtualization works in the tree's own coordinates: a turned and scaled scroll container
+// gets the same rows.
+TEST_F(LongTreeTest, ATurnedListMakesTheSameRows) {
+  makeLong({.rotation = 0.4F, .scale = {1.5F, 1.5F}});
+  const float height = row(1).get<LayoutRect>().size.y;
+  scrollTo(300.0F * height);
+  ASSERT_TRUE(row(301).is_valid());
+  EXPECT_NEAR(topOf(row(301)), 300.0F * height, 0.5F);
+  EXPECT_FALSE(row(250).is_valid());
+  click(center(row(305)));
+  EXPECT_EQ(selected(), 305U);
+}
+
+// Outside a scroll container every visible item has a row.
+TEST_F(TreeViewTest, OutsideAScrollContainerEveryItemHasARow) {
+  plum::setTreeExpanded(tree, 1, true);
+  plum::setTreeExpanded(tree, 4, true);
+  frame();
+  EXPECT_EQ(shown().size(), food().size());
 }
 
 }  // namespace

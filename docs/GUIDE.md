@@ -2531,6 +2531,14 @@ identifies it: rows, expansion and selection follow the key, not the position, s
 `items` change, rows of items still shown stay the same entities (focus, hover) and only
 changed rows are touched. Keys are unique within a tree.
 
+- **Long trees:** inside a vertical `ScrollContainer` (the nearest one around it) the tree
+  makes rows only for the items in view and 8 more above and below; the items in between
+  are stood in for by spacer entities as high as their rows, so the scroll range, the
+  scrollbar and every row's place are as if all rows existed. Rows scrolled out of view are
+  reused for the items scrolled in. The selected row and the focused one always exist (focus
+  and the Tab stop stay; keys reach every item, and the row focus moves to scrolls into
+  view). This needs rows of one height: one line of text each, the same `size`. Outside a
+  scroll container every visible item has a row. 10 000 items cost what about 30 rows do.
 - **Pointer:** a click on a row selects it (and focuses it), a click on its arrow expands
   or collapses it (the press keeps focus in the tree), a double click expands or collapses
   it and emits `TreeActivated`.
@@ -2554,7 +2562,8 @@ changed rows are touched. Keys are unique within a tree.
 
 Functions: `treeExpanded(view, key)`; `setTreeExpanded(tree, key, expanded)` (expanding also
 expands the item's ancestors, so it is shown); `treeRow(tree, key)` (the row entity, invalid
-while the item is not shown; rows follow `items` at the next `updateWidgets`).
+while the item is not shown, scrolled away in a long tree, or `tree` is invalid; rows follow
+`items` and scrolling at the next `updateWidgets`).
 
 <!-- guide-example: tree-view -->
 ```cpp
@@ -3487,8 +3496,9 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   knob, a tree's rows; the application's entities inside them are listed either way);
   **Observers** shows flecs observers and systems (an entity's `observe` handlers are its
   children). Below the tree: the selected entity's line and the number of scene entities.
-  Fully expanded, the tree costs about 3.6 µs per row per frame (ui_bench, an M-series
-  Mac): about 4 ms for 1200 rows; collapsed, nothing measurable.
+  The tree view makes rows only for what is in view, so a fully expanded tree of 1261
+  entities adds about 0.6 ms per frame (ui_bench, an M-series Mac; 2461: 1 ms), mostly
+  rebuilding the item list; collapsed, nothing measurable.
 - **Still to come:** the component editor, picking in the application's window, handles
   and templates (see the design note).
 - **On the web** (no OS windows) the Inspector is a window inside the page on

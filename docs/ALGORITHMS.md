@@ -519,6 +519,21 @@ in the same commit (see `CLAUDE.md`).
   tested in the arrow's own coordinates (inverse world transform against its laid-out rect,
   the row's full height) inside the row's `Click` handler, so a press on the arrow still
   focuses the row (the arrow is not a separate `Interactive`).
+- **Tree view virtualization** (`widgets/tree_view.cpp`). Inside a vertical scroll
+  container, the visible items are slots of one row height `h` (measured from a laid-out
+  row, kept per text size) and the container's `gap` apart. The view in the tree's own
+  coordinates is the sum of the `Transform2D` positions from the tree up to the container
+  (layout writes them shifted by the scroll offset), so the slot range is
+  `[floor((top - pad) / pitch) - 8, ceil((bottom - pad) / pitch) + 8)`, O(depth) to find.
+  Slots outside it get no row; each run of `n` of them is one spacer entity `n·h + (n-1)·gap`
+  high, so every row stands where it would without virtualization and the content height is
+  unchanged (the range depends only on the offset, never on the rows: layout is stable).
+  The selected, focus-pending and focused items' slots are always made. Rows of items no
+  longer made are reassigned to new keys before new rows are created (not the focused one),
+  so scrolling touches labels instead of making and deleting entities. The unchanged check
+  compares the range too, so an idle tree still costs O(items) for the comparison only.
+  Without a known `h` (the first update) the first 32 slots are made; the widgets' layout
+  rounds measure them in the same frame.
 
 ## Reflection
 
@@ -588,6 +603,8 @@ in the same commit (see `CLAUDE.md`).
   (case-insensitive substring search). When the text changes, the expanded set becomes
   every listed item followed by a deeper one; the set from before the filter is kept and
   restored when it is cleared.
+- The tree view makes rows only for the items in view (see Tree view virtualization), so
+  a fully expanded world costs the item rebuild (about 0.4 µs per item) plus ~30 rows.
 - **Selection** is an entity of the application's world. Its row is the nearest entity of
   its parent chain that the tree lists (walk from the root down, skipping hidden parts,
   stopping at an internal); selecting from code adds its whole parent chain to the

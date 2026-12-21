@@ -423,7 +423,7 @@ Decided by the owner on 2026-12-21 unless marked open.
 | D4 | Reflection | flecs meta, registered in one place; opaque types for strings, optionals, handles, paths. |
 | D5 | Does dev mode take the application's clicks? | A select mode (inspector button + Ctrl+Shift+C), on when dev mode opens: clicks select and the application sees nothing; off, the application works and Alt+click selects. |
 | D6 | Which entity a click selects | The topmost visual; a breadcrumb shows its ancestors, a second click on the same place steps to the parent. |
-| D7 | Virtualizing the entity tree | Build without, measure with a ~1500-entity world; virtualize if a full expand costs more than ~2 ms per frame. Measured in chunk 6: 4.4 ms for 1516 entities, so virtualize. |
+| D7 | Virtualizing the entity tree | Build without, measure with a ~1500-entity world; virtualize if a full expand costs more than ~2 ms per frame. Measured in chunk 6: 4.4 ms for 1516 entities, so virtualize. Done 2026-12-21: the tree view makes rows only for the items in view; fully expanded, 0.6 ms (1516 entities), 1.0 ms (2916). |
 | D8 | Render view | Redraw the subtree into the dev window first; render to texture once roadmap 3.2 exists. |
 | D9 | Template file format | **Open**, decided at chunk 13; templates are written in C++ until then. Candidates: JSON through flecs meta (behind a codec with a version), flecs script, an own text format. |
 | D10 | Handles on laid-out entities | Move only on free (`Floating`) entities; laid-out ones resize through `LayoutItem`; rotate and scale everywhere. |
@@ -470,5 +470,5 @@ inspector, so each step is usable on its own.
 | 17 | **Inspector on the web**. Done 2026-12-21 (pulled forward by the owner): `DevHooks::beforeUpdate` splits the page's input between the two worlds as item 4 of part B describes; `InCanvasWindow::close`. Open: screen-reader access to the in-page Inspector. | 2 | `DevModeTest.AnInPageInspectorTakesThePointerOverItAndTheKeysAfterAPressOnIt`; browser test step (drag, close button, F12). |
 
 Things left for later: render-to-texture for the render view (roadmap 3.2), bindings by
-name in templates (K.3), virtualization of the tree (D7), inspecting another process's
+name in templates (K.3), inspecting another process's
 world, editing on the web with saving to a server.

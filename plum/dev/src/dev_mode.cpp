@@ -219,7 +219,8 @@ class Inspector final : public DevHooks {
         });
     const flecs::entity scroll =
         spawn(window_, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
-              LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{}, Themed{.radius = ThemeRadius::Control});
+              LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{}, BoxVisual{},
+              Themed{.box = ThemeColor::Surface, .radius = ThemeRadius::Control});  // the tree's color below its rows
     tree_ = spawn(scroll, TreeView{.expanded = keptExpanded_, .size = small});
     tree_.observe<TreeExpanded>([this](TreeExpanded&) { refreshTree(); });
     tree_.observe<TreeSelectionChanged>([this](TreeSelectionChanged& changed) {

@@ -169,7 +169,8 @@ flecs::entity buildWidgets(flecs::entity root) {
 
   // Tree: a project's files; a click selects, the arrow or a double click opens a folder,
   // arrow keys move and open, typing jumps. "Downloads" gets its children only when opened
-  // (lazy loading, hasChildren).
+  // (lazy loading, hasChildren); so does "Numbers", 10 000 of them: in a scroll container
+  // the tree makes rows only for the items in view.
   const flecs::entity treePage = page();
   const flecs::entity treeScroll =
       spawn(treePage,
@@ -186,6 +187,7 @@ flecs::entity buildWidgets(flecs::entity root) {
                                {.key = 5, .label = "tree.cpp", .depth = 2},
                                {.key = 6, .label = "docs"},
                                {.key = 7, .label = "guide.md", .depth = 1},
+                               {.key = 12, .label = "Numbers", .hasChildren = true},
                                {.key = 8, .label = "Downloads", .hasChildren = true},
                                {.key = 9, .label = "README.md"}},
                      .expanded = {1},
@@ -216,6 +218,18 @@ flecs::entity buildWidgets(flecs::entity root) {
         })) {
       const auto at = std::ranges::find(view.items, std::uint64_t{8}, &TreeItem::key) + 1;
       view.items.insert(at, {{.key = 10, .label = "photo.png", .depth = 1}, {.key = 11, .label = "song.ogg", .depth = 1}});
+      self.modified<TreeView>();
+    }
+    constexpr std::uint64_t kFirstNumber = 100;
+    if (changed.key == 12 && changed.expanded && std::ranges::none_of(view.items, [](const TreeItem& item) {
+          return item.key == kFirstNumber;
+        })) {
+      std::vector<TreeItem> loaded;
+      for (std::uint64_t i = 0; i < 10000; ++i) {
+        loaded.push_back({.key = kFirstNumber + i, .label = "Number " + std::to_string(i), .depth = 1});
+      }
+      const auto at = std::ranges::find(view.items, std::uint64_t{12}, &TreeItem::key) + 1;
+      view.items.insert(at, loaded.begin(), loaded.end());
       self.modified<TreeView>();
     }
   });
