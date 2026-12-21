@@ -5,8 +5,9 @@
 // renderer, settings store and screen-reader connection.
 //
 // The Inspector's panels so far: the entity tree (entity_tree.hpp), rebuilt from the
-// application's world after each of its updates, and the selected entity's details
-// (detail_panel.hpp), whose edits go onto the Inspector's undo stack. In the application's
+// application's world after each of its updates, the selected entity's details
+// (detail_panel.hpp), whose edits go onto the Inspector's undo stack, and the selected
+// entity drawn on its own (render_view.hpp). In the application's
 // windows it outlines what the pointer is over in select mode (select_mode.hpp) and the
 // selection with handles that move, scale and turn it (handles.hpp).
 #include "plum/dev/dev_mode.hpp"
@@ -40,6 +41,7 @@
 #include "plum/ecs/widgets.hpp"
 #include "detail_panel.hpp"
 #include "handles.hpp"
+#include "render_view.hpp"
 #include "select_mode.hpp"
 #include "entity_tree.hpp"
 
@@ -159,6 +161,9 @@ class Inspector final : public DevHooks {
       detail_->show(selected());
       detail_->refresh();
     }
+    if (render_) {
+      render_->refresh(selected(), &renderer);
+    }
     ui_->update(root_, devInput_, renderer);
     renderer_ = &renderer;
     if (window_.is_valid()) {
@@ -191,6 +196,7 @@ class Inspector final : public DevHooks {
       return;
     }
     ui_->draw(root_, renderer);
+    drawRenderView(renderer);
     // The selection's handles, then the hover outline, each into the application's window
     // that shows its entity.
     if (selection_ && selection_->target().is_valid()) {
@@ -226,6 +232,27 @@ class Inspector final : public DevHooks {
     renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
   }
 
+  // The selected entity on its own, into the Inspector's surface (its OS window's; the main
+  // window's where it is a window in the page), after the Inspector's scene.
+  void drawRenderView(IRenderer& renderer) {
+    if (!render_) {
+      return;
+    }
+    const flecs::entity target = selected();
+    const std::optional<SurfaceId> surface = ui_->nativeSurface(window_);
+    const IWindow* os = ui_->nativeWindow(window_);
+    if (!surface || os == nullptr) {
+      render_->draw(target, renderer);  // in the page
+      return;
+    }
+    const SurfaceId before = renderer.currentSurface();
+    const float mainScale = renderer.contentScale();
+    const glm::vec2 mainSize = glm::round(renderer.viewportSize() * mainScale);
+    renderer.beginSurface(*surface, os->framebufferSize(), os->contentScale());
+    render_->draw(target, renderer);
+    renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
+  }
+
   void configure(const DevToolsConfig& config) { config_ = config; }
   void setEnabled(bool enabled) { enabled_ = enabled; }
   [[nodiscard]] bool enabled() const { return enabled_; }
@@ -242,6 +269,7 @@ class Inspector final : public DevHooks {
     return detail_ ? detail_->editor(component, path) : flecs::entity{};
   }
   [[nodiscard]] DetailPanel* detail() const { return detail_.get(); }
+  [[nodiscard]] const RenderView* renderView() const { return window_.is_valid() ? render_.get() : nullptr; }
   void setSelectMode(bool on) {
     selectMode_ = on;
     if (selectSwitch_.is_alive() && selectSwitch_.get<ToggleSwitch>().on != on) {
@@ -275,6 +303,7 @@ class Inspector final : public DevHooks {
     }
     window_.destruct();  // its OS window closes in the Inspector's next update
     detail_.reset();     // after its entities and their handlers are gone
+    render_.reset();
     window_ = {};
     count_ = {};
     tree_ = {};
@@ -474,7 +503,7 @@ class Inspector final : public DevHooks {
       selection_ = std::make_unique<SelectionOverlay>(*world_);
     }
     selectMode_ = true;  // on when dev mode opens (D5)
-    window_ = makeNativeWindow(*world_, {.title = "Inspector", .size = {760.0F, 560.0F}})
+    window_ = makeNativeWindow(*world_, {.title = "Inspector", .size = {760.0F, 680.0F}})
                   .set<Persist>({"plum-dev/inspector"});
     window_.observe<CloseRequested>([this](CloseRequested&) { closeRequested_ = true; });
     useUndoStack(window_, history_);  // Ctrl+Z / Ctrl+Shift+Z (Cmd on a Mac) in the Inspector
@@ -484,7 +513,8 @@ class Inspector final : public DevHooks {
                                           "same place selects its parent. Ctrl+Shift+C (Cmd+Shift+C on a Mac). Off: "
                                           "Alt+click selects."});
     selectSwitch_.observe<Toggled>([this](Toggled& toggled) { setSelectMode(toggled.on); });
-    // The entity tree on the left, the selected entity's details on the right.
+    // The entity tree on the left; on the right the selected entity's details and, below
+    // them, the entity drawn on its own.
     const flecs::entity columns =
         spawn(window_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 10, .align = LayoutAlign::Stretch},
               LayoutItem{SizeRule::grow(), SizeRule::grow()});
@@ -518,7 +548,11 @@ class Inspector final : public DevHooks {
       selected_ = flecs::entity{appRoot_.world().c_ptr(), changed.key};
       detail_->show(selected_);
     });
-    detail_ = std::make_unique<DetailPanel>(columns, history_, writes_, small, [this](flecs::entity e) { select(e); });
+    const flecs::entity right =
+        spawn(columns, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch},
+              LayoutItem{SizeRule::grow(), SizeRule::grow()});
+    detail_ = std::make_unique<DetailPanel>(right, history_, writes_, small, [this](flecs::entity e) { select(e); });
+    render_ = std::make_unique<RenderView>(right, small);
     detail_->show(selected());
     count_ = makeLabel(window_, "", small, ThemeColor::TextDim);
     shownCount_ = std::numeric_limits<std::size_t>::max();
@@ -670,6 +704,7 @@ class Inspector final : public DevHooks {
   int writes_{0};         // changes the Inspector made to the application's world
   int laidOutWrites_{0};  // ... of which the application was laid out again after
   std::unique_ptr<DetailPanel> detail_;
+  std::unique_ptr<RenderView> render_;
 };
 
 Inspector* inspectorOf(const UiSystem& ui) { return dynamic_cast<Inspector*>(ui.devHooks()); }
@@ -743,6 +778,18 @@ UndoStack* undoStack(const UiSystem& ui) {
 flecs::entity detailEditor(const UiSystem& ui, flecs::entity component, std::string_view path) {
   const Inspector* inspector = inspectorOf(ui);
   return inspector != nullptr ? inspector->detailEditor(component, path) : flecs::entity{};
+}
+
+flecs::entity renderView(const UiSystem& ui) {
+  const Inspector* inspector = inspectorOf(ui);
+  const RenderView* view = inspector != nullptr ? inspector->renderView() : nullptr;
+  return view != nullptr ? view->panel() : flecs::entity{};
+}
+
+std::optional<glm::mat3> renderViewTransform(const UiSystem& ui) {
+  const Inspector* inspector = inspectorOf(ui);
+  const RenderView* view = inspector != nullptr ? inspector->renderView() : nullptr;
+  return view != nullptr ? view->transform() : std::nullopt;
 }
 
 flecs::entity entityTree(const UiSystem& ui) {

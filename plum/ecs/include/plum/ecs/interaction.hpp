@@ -281,6 +281,13 @@ struct VisualArea {
 /// control points (strokes widen it). nullopt for an entity that draws nothing measurable.
 [[nodiscard]] std::optional<VisualArea> visualArea(flecs::entity entity, const IRenderer* renderer = nullptr);
 
+/// The upright window-pixel rectangle around what `entity` and its subtree draw: the union
+/// of their visualArea()s through their world transforms, with what a clipping entity
+/// (scroll container, ClipsChildren) holds counted as its clip rectangle. Hidden subtrees
+/// are left out, and so are shadows. nullopt when nothing in it draws anything measurable.
+/// For placing (the Inspector's render view fits it into its panel), not for input.
+[[nodiscard]] std::optional<ClipRect> drawnBounds(flecs::entity entity, const IRenderer* renderer = nullptr);
+
 /// The topmost entity drawn at `point` (logical pixels) below `root`: like pick() (draw
 /// order, stacking contexts, scroll clips, each entity's own turned and scaled
 /// coordinates), but every entity with a visualArea() counts, Interactive or not, and

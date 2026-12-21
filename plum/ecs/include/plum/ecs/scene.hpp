@@ -75,6 +75,26 @@ struct EffectiveDrawOrder {
 };
 [[nodiscard]] EffectiveDrawOrder effectiveDrawOrder(flecs::entity entity);
 
+/// How drawSubtree() draws a subtree somewhere else than where the scene draws it.
+struct SubtreeView {
+  /// Applied after the entities' world transforms (window pixels to where it is drawn).
+  glm::mat3 transform{1.0F};
+  /// Window pixels everything is cut to (nullopt: nothing more than the subtree's own clips).
+  std::optional<ClipRect> clip{};
+  /// Every visual is drawn on this layer and stack, its own z added to this z: the
+  /// subtree's layers and stacking contexts are flattened, so within it only z and the
+  /// scene order decide what is in front.
+  EffectiveDrawOrder order{};
+};
+
+/// Submits the visuals of `entity` and its subtree as submitDrawables() does, but through
+/// `view` (tools: the Inspector's render view draws the selected entity on its own into its
+/// own window). Uses the WorldTransform2D values from the last updateWorldTransforms() and
+/// the subtree's current layout; the clips of `entity`'s ancestors, a modal's backdrop and
+/// popups that belong to the subtree but are not in it are left out. Nothing is drawn for a
+/// Hidden `entity`.
+void drawSubtree(flecs::entity entity, IRenderer& renderer, const SubtreeView& view);
+
 /// updateWorldTransforms() followed by submitDrawables().
 void renderScene(flecs::entity root, IRenderer& renderer);
 

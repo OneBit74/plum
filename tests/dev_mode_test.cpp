@@ -30,6 +30,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "plum/render/affine2d.hpp"
 #include "plum/settings/settings_store.hpp"
 #include "fake_windows.hpp"
 #if PLUM_DEV_TOOLS
@@ -1063,6 +1064,101 @@ TEST_F(HandleTest, TheHoverOutlineLeavesTheHandlesAlone) {
   EXPECT_FALSE(dev::hovered(ui).is_valid());
 }
 
+// The render view: the selection drawn on its own into the Inspector's window, fitted
+// into its panel (at most 4 times enlarged) over a checkered backdrop, as it is now in the
+// application; what it says when it cannot draw.
+TEST_F(DevModeTest, TheRenderViewDrawsTheSelectionFittedIntoItsPanel) {
+  const glm::vec4 red{0.9F, 0.1F, 0.1F, 0.5F};
+  const flecs::entity box = spawn(root, Transform2D{.position = {400, 300}, .rotation = 0.3F},
+                                  BoxVisual{.size = {60, 40}, .color = red});
+  struct Drawn {
+    SurfaceId surface;
+    Box box;
+  };
+  std::vector<Drawn> drawn;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const Box& b) { drawn.push_back({current, b}); });
+  const auto draw = [&] {
+    drawn.clear();
+    frame();
+  };
+  // What the panel says (its label, while shown).
+  const auto has = [&](const std::string& text) {
+    bool found = false;
+    dev::renderView(ui).children([&](flecs::entity label) {
+      found = found || (!label.has<Hidden>() && label.has<TextVisual>() && label.get<TextVisual>().text == text);
+    });
+    return found;
+  };
+  dev::setEnabled(ui, true);
+  frame();
+  frame();
+  const flecs::entity panel = dev::renderView(ui);
+  ASSERT_TRUE(panel.is_alive());
+  EXPECT_TRUE(has("Nothing selected"));
+  EXPECT_FALSE(dev::renderViewTransform(ui).has_value());
+
+  dev::select(ui, box);
+  frame();
+  draw();
+  EXPECT_FALSE(has("Nothing selected"));
+  const std::optional<glm::mat3> view = dev::renderViewTransform(ui);
+  ASSERT_TRUE(view.has_value());
+  // Fitted: the entity's upright bounds, centered in the panel, as large as fits (at most 4x).
+  const ClipRect area =
+      transformedBounds(panel.get<WorldTransform2D>().matrix, glm::vec2{0.0F}, panel.get<LayoutRect>().size);
+  const ClipRect bounds = *drawnBounds(box);
+  const float zoom = (*view)[0][0];
+  const glm::vec2 fitted = zoom * (bounds.max - bounds.min);
+  EXPECT_LE(zoom, 4.0F);
+  EXPECT_LE(fitted.x, area.max.x - area.min.x - 15.9F);
+  EXPECT_LE(fitted.y, area.max.y - area.min.y - 15.9F);
+  EXPECT_TRUE(zoom == 4.0F || std::abs(fitted.x - (area.max.x - area.min.x - 16)) < 0.01F ||
+              std::abs(fitted.y - (area.max.y - area.min.y - 16)) < 0.01F);
+  const glm::vec2 center = transformPoint(*view, (bounds.min + bounds.max) * 0.5F);
+  EXPECT_NEAR(center.x, (area.min.x + area.max.x) * 0.5F, 0.51F);
+  EXPECT_NEAR(center.y, (area.min.y + area.max.y) * 0.5F, 0.51F);
+
+  // Drawn into the Inspector's surface (1), turned as in the application, cut to the panel,
+  // over the backdrop's squares; the application's own draw of it stays in the main window.
+  // (The detail panel's color swatch has the same color: the view draws above the panel.)
+  const auto inInspector = [&](glm::vec4 color) {
+    return std::ranges::find_if(
+        drawn, [&](const Drawn& d) { return d.surface == 1 && d.box.color == color && d.box.clip == area; });
+  };
+  const auto it = inInspector(red);
+  ASSERT_NE(it, drawn.end());
+  const glm::mat3 expected = *view * box.get<WorldTransform2D>().matrix;
+  for (int c = 0; c < 3; ++c) {
+    for (int r = 0; r < 3; ++r) {
+      EXPECT_NEAR(it->box.transform[c][r], expected[c][r], 1e-3F);
+    }
+  }
+  EXPECT_EQ(it->box.clip, area);
+  const auto backdrop = std::ranges::count_if(drawn, [&](const Drawn& d) {
+    return d.surface == 1 && d.box.clip == area && d.box.color != red && d.box.z <= it->box.z;
+  });
+  EXPECT_GT(backdrop, 10);
+  EXPECT_TRUE(std::ranges::any_of(drawn, [&](const Drawn& d) { return d.surface == kMainSurface && d.box.color == red; }));
+
+  // A change in the application shows in the view in the same frame.
+  const glm::vec4 blue{0.1F, 0.2F, 0.9F, 1.0F};
+  box.ensure<BoxVisual>().color = blue;
+  box.modified<BoxVisual>();
+  draw();
+  EXPECT_NE(inInspector(blue), drawn.end());
+
+  // Hidden: nothing drawn, and the panel says why.
+  box.add<Hidden>();
+  draw();
+  frame();
+  EXPECT_EQ(inInspector(blue), drawn.end());
+  EXPECT_FALSE(dev::renderViewTransform(ui).has_value());
+  EXPECT_TRUE(has("Hidden"));
+  dev::setEnabled(ui, false);
+  frame();
+  EXPECT_FALSE(dev::renderView(ui).is_valid());
+}
+
 TEST_F(DevModeTest, TheBreadcrumbSelectsAnAncestor) {
   const flecs::entity panel = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {200, 100}});
   const flecs::entity box = spawn(panel, Transform2D{}, BoxVisual{.size = {20, 20}});
@@ -1095,6 +1191,8 @@ TEST(DevModeStubsTest, CompileAndDoNothing) {
   dev::setSelectMode(ui, true);
   EXPECT_FALSE(dev::selectMode(ui));
   EXPECT_FALSE(dev::hovered(ui).is_valid());
+  EXPECT_FALSE(dev::renderView(ui).is_valid());
+  EXPECT_FALSE(dev::renderViewTransform(ui).has_value());
 }
 
 #endif

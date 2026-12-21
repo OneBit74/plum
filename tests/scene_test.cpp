@@ -1,10 +1,12 @@
 #include <gtest/gtest.h>
 
 #include <numbers>
+#include <optional>
 #include <string>
 #include <vector>
 
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/render/affine2d.hpp"
 #include "mocks.hpp"
@@ -225,6 +227,65 @@ TEST_F(SceneTest, HiddenSkipsTheWholeSubtree) {
 
   plum::renderScene(root, renderer);
   EXPECT_EQ(recorder.order(), (std::vector<std::string>{"box 9"}));
+}
+
+// drawSubtree (the Inspector's render view): the subtree alone, through the view's
+// transform, cut to its clip, every visual on the view's layer and stack with its own z
+// added; the subtree's own layers and stacking contexts are flattened, a modal's backdrop
+// and what is outside the subtree are left out.
+TEST_F(SceneTest, DrawSubtreeDrawsTheSubtreeAloneThroughTheView) {
+  const flecs::entity turned = child(root, {.position = {50.0F, 20.0F}, .rotation = 0.5F});
+  const flecs::entity panel = child(turned, {.position = {10.0F, 0.0F}}).set<BoxVisual>({.size = {7.0F, 1.0F}});
+  child(panel, {.position = {1.0F, 2.0F}})
+      .set<BoxVisual>({.size = {8.0F, 1.0F}})
+      .set<plum::DrawOrder>({.layer = 9, .z = 3.0F})
+      .set<plum::StackingContext>({})
+      .set<plum::Modal>({.dim = 0.5F});
+  // No transform of its own: drawn where its parent is.
+  world.entity().child_of(panel).set<BoxVisual>({.size = {6.0F, 1.0F}});
+  child(panel).set<BoxVisual>({.size = {5.0F, 1.0F}}).add<plum::Hidden>();
+  child(root).set<BoxVisual>({.size = {9.0F, 1.0F}});  // not in the subtree
+  plum::updateWorldTransforms(root);
+
+  struct Drawn {
+    int width;
+    glm::mat3 transform;
+    std::uint8_t layer;
+    std::uint16_t stack;
+    float z;
+    std::optional<plum::ClipRect> clip;
+  };
+  std::vector<Drawn> drawn;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&drawn](const plum::Box& box) {
+    drawn.push_back({static_cast<int>(box.size.x), box.transform, box.layer, box.stack, box.z, box.clip});
+  });
+  glm::mat3 view{2.0F};
+  view[2] = glm::vec3{300.0F, 400.0F, 1.0F};
+  const plum::ClipRect clip{{300.0F, 400.0F}, {500.0F, 600.0F}};
+  plum::drawSubtree(panel, renderer, {.transform = view, .clip = clip, .order = {.layer = 4, .stack = 7, .z = 100.0F}});
+
+  ASSERT_EQ(drawn.size(), 3U);  // no backdrop, nothing hidden, nothing outside the subtree
+  EXPECT_EQ(drawn[0].width, 7);
+  EXPECT_EQ(drawn[1].width, 8);
+  EXPECT_EQ(drawn[2].width, 6);
+  for (const Drawn& d : drawn) {
+    EXPECT_EQ(d.layer, 4);
+    EXPECT_EQ(d.stack, 7);
+    EXPECT_EQ(d.clip, clip);
+  }
+  EXPECT_EQ(drawn[0].z, 100.0F);
+  EXPECT_EQ(drawn[1].z, 103.0F);  // its own z on top of the view's
+  EXPECT_EQ(drawn[2].z, 100.0F);
+  expectPoint(drawn[0].transform, {0.0F, 0.0F},
+              plum::transformPoint(view, plum::transformPoint(panel.get<plum::WorldTransform2D>().matrix, {0.0F, 0.0F})));
+  expectPoint(drawn[2].transform, {1.0F, 0.0F},
+              plum::transformPoint(view, plum::transformPoint(panel.get<plum::WorldTransform2D>().matrix, {1.0F, 0.0F})));
+
+  // A hidden entity draws nothing.
+  drawn.clear();
+  panel.add<plum::Hidden>();
+  plum::drawSubtree(panel, renderer, {.transform = view});
+  EXPECT_TRUE(drawn.empty());
 }
 
 TEST_F(SceneTest, MovingAParentMovesItsChildrenOnTheNextUpdate) {

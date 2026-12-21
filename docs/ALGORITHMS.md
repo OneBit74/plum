@@ -22,6 +22,12 @@ in the same commit (see `CLAUDE.md`).
   stable sort. A
   stacking context (window) replaces its descendants' layer with the outermost context's and
   gives them its stack rank (`detail::StackScope`), so a window draws as one unit.
+  `drawSubtree` (tools: the Inspector's render view) runs the same traversal from one
+  entity with a view matrix multiplied in front of every world transform, a starting clip
+  rectangle, and one (layer, stack) for everything (z = the view's z + the entity's own), so
+  the copy sorts as a unit wherever it is put; `drawnBounds` is the matching union of
+  `visualArea`s through world transforms, stopping at clipping containers (their clip
+  rectangle stands for their content).
 - **Stack ranks** (`detail::StackRanks`, a world singleton). Contexts form a tree (parent =
   nearest context above; a `Modal` is always a root). The tree is flattened in pre-order,
   siblings sorted by (`order`, entity id), into ranks 1, 2, 3...: a nested context comes

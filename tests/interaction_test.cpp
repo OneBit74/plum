@@ -142,6 +142,34 @@ TEST_F(InteractionTest, PickVisualWorksInTheEntitysOwnTurnedAndScaledCoordinates
   EXPECT_FALSE(plum::visualArea(parent).has_value());  // draws nothing
 }
 
+// drawnBounds (placing, e.g. the Inspector's render view): the upright window rectangle
+// around everything a subtree draws, turned children by their turned corners, what a
+// clipping container holds only as far as its clip, hidden subtrees left out.
+TEST_F(InteractionTest, DrawnBoundsSpanTheSubtreeAsDrawn) {
+  const flecs::entity panel = world.entity().child_of(root).set<Transform2D>({.position = {100.0F, 100.0F}});
+  EXPECT_FALSE(plum::drawnBounds(panel).has_value());  // draws nothing
+  world.entity().child_of(panel).set<Transform2D>({.position = {10.0F, 0.0F}}).set<BoxVisual>({.size = {20.0F, 10.0F}});
+  // A 40x10 bar turned a quarter about its center at (0, 50): upright 10 wide, 40 tall.
+  world.entity().child_of(panel).set<Transform2D>(
+      {.position = {0.0F, 50.0F}, .rotation = std::numbers::pi_v<float> / 2.0F}).set<BoxVisual>({.size = {40.0F, 10.0F}});
+  // Hidden: left out.
+  world.entity().child_of(panel).set<Transform2D>({.position = {500.0F, 0.0F}}).set<BoxVisual>({.size = {4.0F, 4.0F}}).add<plum::Hidden>();
+  // A clipping container 30x30 at (-50, 0) whose content reaches far outside it.
+  const flecs::entity clips = world.entity().child_of(panel).set<Transform2D>({.position = {-50.0F, 0.0F}})
+      .set<plum::ClipsChildren>({.size = {30.0F, 30.0F}});
+  world.entity().child_of(clips).set<Transform2D>({.position = {0.0F, -400.0F}}).set<BoxVisual>({.size = {10.0F, 10.0F}});
+  plum::updateWorldTransforms(root);
+
+  const std::optional<plum::ClipRect> bounds = plum::drawnBounds(panel);
+  ASSERT_TRUE(bounds.has_value());
+  // Boxes are centered on their origin: the box spans 100..120 x 95..105, the bar
+  // 95..105 x 130..170, the clip 50..80 x 100..130.
+  EXPECT_NEAR(bounds->min.x, 50.0F, 1e-3F);   // the clip's left edge
+  EXPECT_NEAR(bounds->min.y, 95.0F, 1e-3F);   // the box's top
+  EXPECT_NEAR(bounds->max.x, 120.0F, 1e-3F);  // the box's right edge
+  EXPECT_NEAR(bounds->max.y, 170.0F, 1e-3F);  // the turned bar's bottom: 150 + 20
+}
+
 class PointerInteractionTest : public InteractionTest {
  protected:
   void frame(glm::vec2 position, bool down, bool inside = true) {

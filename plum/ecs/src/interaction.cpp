@@ -297,6 +297,36 @@ std::optional<VisualArea> visualArea(flecs::entity entity, const IRenderer* rend
   return std::nullopt;
 }
 
+namespace {
+
+void addDrawnBounds(flecs::entity entity, const glm::mat3& parent, const IRenderer* renderer,
+                    std::optional<ClipRect>& bounds) {
+  if (entity.has<Hidden>()) {
+    return;
+  }
+  const WorldTransform2D* own = entity.try_get<WorldTransform2D>();
+  const glm::mat3& world = own != nullptr ? own->matrix : parent;
+  const auto add = [&bounds](const ClipRect& more) {
+    bounds = bounds ? ClipRect{glm::min(bounds->min, more.min), glm::max(bounds->max, more.max)} : more;
+  };
+  if (const std::optional<VisualArea> area = visualArea(entity, renderer)) {
+    add(transformedBounds(world, area->center - (area->size * 0.5F), area->center + (area->size * 0.5F)));
+  }
+  if (const std::optional<glm::vec2> clip = detail::childClipSize(entity)) {
+    add(transformedBounds(world, glm::vec2{0.0F}, *clip));  // what it holds shows only in there
+    return;
+  }
+  entity.children([&](flecs::entity child) { addDrawnBounds(child, world, renderer, bounds); });
+}
+
+}  // namespace
+
+std::optional<ClipRect> drawnBounds(flecs::entity entity, const IRenderer* renderer) {
+  std::optional<ClipRect> bounds;
+  addDrawnBounds(entity, parentWorld(entity), renderer, bounds);
+  return bounds;
+}
+
 flecs::entity pickVisual(flecs::entity root, glm::vec2 point, const IRenderer* renderer) {
   PLUM_ZONE_SCOPED;
   std::uint32_t sequence = 0;

@@ -113,9 +113,9 @@ if(PLUM_BUILD_GPU_TESTS)
       RESOURCE_LOCK window)
   endforeach()
 
-  # The Inspector's overlays under partial redraws and kept frames (dev tools only).
+  # The Inspector's overlays under partial redraws and kept frames, its render view (dev tools only).
   if(PLUM_DEV_TOOLS)
-    add_executable(plum_gpu_dev_tests gpu/dev_overlay_test.cpp)
+    add_executable(plum_gpu_dev_tests gpu/dev_overlay_test.cpp gpu/render_view_test.cpp)
     target_link_libraries(plum_gpu_dev_tests PRIVATE plum_dev plum_ecs plum_assets plum_platform plum_render
       plum_render_batching plum_text GTest::gtest_main)
     target_compile_definitions(plum_gpu_dev_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")

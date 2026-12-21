@@ -556,6 +556,16 @@ page, a new label text, a closed tab) is laid out again in step 8, or the frame 
 never shown before would flash with all its content at its origin); drawing comes last. `renderScene(root, renderer)` is step 3 plus drawing in one call when
 you need neither input nor layout.
 
+For tools, `drawSubtree(entity, renderer, SubtreeView{transform, clip, order})` submits one
+entity's subtree again somewhere else: through `transform` (applied after the world
+transforms), cut to `clip` (window pixels), every visual on `order`'s layer and stack with
+its own z added to `order.z`. It uses the last world transforms and layout; the
+ancestors' clips and a modal's backdrop are left out, nothing is drawn for a `Hidden`
+entity. `drawnBounds(entity, renderer)` (`ecs/interaction.hpp`) is the upright rectangle
+around what a subtree draws (each `visualArea` through its world transform; a clipping
+container's content only as far as its clip; shadows not counted), for placing such a
+copy. The Inspector's render view uses both.
+
 ## Component reference
 
 Each component has a heading, its **kind**, the header that declares it, what it does, and
@@ -3504,6 +3514,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 | `setSelectMode(ui, on)`, `selectMode(ui)` | Select mode (on whenever dev mode opens; `selectMode` is false while dev mode is off): clicks in the application's windows select what is drawn there and the entity under the pointer is outlined (below). |
 | `hovered(ui)` | The entity under the pointer in select mode, invalid when none. |
 | `handlePosition(ui, Handle)` | Where a handle of the selection is drawn (its center, in the coordinates of the application's window that shows the selection; `Handle::Move`: the center of the area that moves it; `Handle::Pivot`: the point turns go about); nullopt while off, with nothing selected, or when the selection has no such handle. For tests and tools. |
+| `renderView(ui)`, `renderViewTransform(ui)` | The render view's panel (in the Inspector's world; invalid while off) and the transform from the application's window pixels to the Inspector window's it last drew the selection with (nullopt when it drew nothing). For tests and tools. |
 | `undoStack(ui)` | The Inspector's `UndoStack`: every change it made to the application's world, as undo steps (labels such as `Change BoxVisual.size.x`, `Add Tooltip`, `Turn Button`). Null before dev tools are installed. |
 | `kAvailable` | Whether this build has dev tools. |
 | `kDevLayer` | 255: the draw layer dev tools use in the application's window. |
@@ -3604,7 +3615,17 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   written through `writeField`, so layout and observers see every change as it happens.
   The overlays are drawn into the window's draw list like the application's quads, so
   partial redraws and kept frames cover them (GPU test `gpu_dev_overlay`).
-- **Still to come:** the render view and templates (see the design note).
+- **Render view:** below the detail panel the selected entity and its subtree are drawn
+  on their own, fitted into the panel (enlarged at most 4 times, centered, on whole
+  pixels) over checkered squares that show where it is translucent. It is the
+  application's subtree drawn again into the Inspector's window after the Inspector's
+  own scene (`drawSubtree`, below), with its current layout, so an edit shows there in
+  the same frame as in the application. The clips of its ancestors are left out (a
+  scrolled-away row shows whole), and so are a modal's backdrop and popups that belong to
+  it but live elsewhere; the subtree's own layers and stacking contexts are flattened
+  (only z and scene order decide inside it). The panel says "Nothing selected",
+  "Hidden" or "Draws nothing" when there is nothing to draw.
+- **Still to come:** templates (see the design note).
 - **On the web** (no OS windows) the Inspector is a window inside the page on
   `kDevLayer`, in front of the application; it can be dragged and closed like other
   in-page windows. The two worlds share the page's input: the Inspector gets the pointer

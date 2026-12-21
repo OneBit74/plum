@@ -475,15 +475,24 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const LayoutRect*
   }
 }
 
-void submitSubtree(flecs::entity entity, const glm::mat3& parent,
-                   const detail::SceneClip& clip, IRenderer& renderer, detail::StackScope scope) {
+// drawSubtree(): a transform after the world transforms and one draw order for all.
+struct SubtreePass {
+  glm::mat3 view{1.0F};
+  EffectiveDrawOrder order{};
+};
+
+void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::SceneClip& clip,
+                   IRenderer& renderer, detail::StackScope scope, const SubtreePass* pass = nullptr) {
   if (entity.has<Hidden>() || clip.empty()) {
     return;
   }
   const WorldTransform2D* own = entity.try_get<WorldTransform2D>();
-  const glm::mat3& world = own != nullptr ? own->matrix : parent;
+  const glm::mat3 world = own == nullptr ? parent : pass != nullptr ? pass->view * own->matrix : own->matrix;
   scope = detail::enterScope(entity, scope);
-  const EffectiveDrawOrder order = detail::orderIn(entity, scope);
+  EffectiveDrawOrder order = detail::orderIn(entity, scope);
+  if (pass != nullptr) {  // flattened: the subtree's own order only by z and scene order
+    order = {.layer = pass->order.layer, .stack = pass->order.stack, .z = pass->order.z + order.z};
+  }
 
   // Layouted entities fill their LayoutRect from the origin (their top-left corner).
   const LayoutRect* rect = entity.try_get<LayoutRect>();
@@ -492,7 +501,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
   const BorderVisual* border = entity.try_get<BorderVisual>();
   const std::optional<glm::vec4> borderTint = border != nullptr ? borderColor(entity, *border) : std::nullopt;
   const CornerRadii radii = cornerRadiiOf(entity);
-  if (const Modal* modal = entity.try_get<Modal>(); modal != nullptr && modal->dim > 0.0F) {
+  if (const Modal* modal = entity.try_get<Modal>(); modal != nullptr && modal->dim > 0.0F && pass == nullptr) {
     // The backdrop: the whole window, under the modal and everything in it.
     const glm::vec2 viewport = renderer.viewportSize();
     renderer.drawBox({.center = viewport * 0.5F, .size = viewport,
@@ -581,7 +590,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent,
   if (const std::optional<glm::vec2> clipSize = detail::childClipSize(entity)) {
     childClip = detail::clipInside(clip, detail::containerClip(world, glm::vec2{0.0F}, *clipSize, radii), renderer);
   }
-  entity.children([&](flecs::entity child) { submitSubtree(child, world, childClip, renderer, scope); });
+  entity.children([&](flecs::entity child) { submitSubtree(child, world, childClip, renderer, scope, pass); });
   if (scroll != nullptr && rect != nullptr && scroll->showScrollbars) {
     for (int axis = 0; axis < 2; ++axis) {
       const glm::vec4 thumb = scrollbarThumb(*scroll, axis);
@@ -776,6 +785,20 @@ void placeAfter(flecs::entity child, flecs::entity sibling) { placeNextTo(child,
 void submitDrawables(flecs::entity root, IRenderer& renderer) {
   PLUM_ZONE_SCOPED;
   submitSubtree(root, glm::mat3{1.0F}, detail::SceneClip{}, renderer, detail::StackScope{});
+}
+
+void drawSubtree(flecs::entity entity, IRenderer& renderer, const SubtreeView& view) {
+  PLUM_ZONE_SCOPED;
+  glm::mat3 parent{1.0F};
+  for (flecs::entity p = entity.parent(); p.id() != 0; p = p.parent()) {
+    if (const WorldTransform2D* world = p.try_get<WorldTransform2D>()) {
+      parent = world->matrix;
+      break;
+    }
+  }
+  const SubtreePass pass{.view = view.transform, .order = view.order};
+  submitSubtree(entity, view.transform * parent, detail::SceneClip{.rect = view.clip}, renderer, detail::StackScope{},
+                &pass);
 }
 
 void renderScene(flecs::entity root, IRenderer& renderer) {
