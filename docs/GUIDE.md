@@ -76,7 +76,7 @@ Environment variables:
 | `PLUM_ASSETS_DIR=<dir>` | Sandbox only: where `fonts/` and `images/` are found. |
 | `PLUM_DEBUG_ATLAS=1` | Sandbox only: shows image atlas page 0 on a checkerboard. |
 
-Dev mode (`PLUM_DEV_TOOLS`, on in the debug and gles presets, off in release, web and
+Dev mode (`PLUM_DEV_TOOLS`, on in the debug, gles and web presets, off in release and
 `nix build`) builds the Inspector into the program; see
 [Dev mode and the Inspector](#dev-mode-and-the-inspector).
 
@@ -3306,7 +3306,7 @@ Paths are relative to `AssetConfig::root`.
 
 `dev/dev_mode.hpp` (`Plum::dev`; design: `docs/design/dev-mode-and-templates.md`). Dev
 mode opens the **Inspector**, a window of its own that looks into the application's UI.
-It is built only with the CMake option `PLUM_DEV_TOOLS` (on in the debug and gles
+It is built only with the CMake option `PLUM_DEV_TOOLS` (on in the debug, gles and web
 presets); without it every function below is an empty inline function and `UiSystem` has no
 dev hook, so the same application code builds and costs nothing:
 
@@ -3334,8 +3334,11 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   tree, the component editor, picking in the application's window and templates follow
   (see the design note).
 - **On the web** (no OS windows) the Inspector is a window inside the page on
-  `kDevLayer`, but it does not take the pointer yet; F12 still closes it. Release builds,
-  the web build included, have no dev tools.
+  `kDevLayer`, in front of the application, but it does not take the pointer yet (clicks
+  reach the application under it); the toggle key or `setEnabled` close it. The web preset
+  builds dev tools for now; the release preset and `nix build` do not. Browsers may keep
+  F12 for their own developer tools when the user presses it (Chrome on Windows and
+  Linux): offer another way too (the sandbox has a switch) or pick another `toggleKey`.
 
 ## Pitfalls
 

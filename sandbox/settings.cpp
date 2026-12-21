@@ -216,7 +216,7 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
   });
   // Dev mode (plum/dev): opens the Inspector, a window of its own looking into this UI. F12
   // toggles it too; the frame loop keeps the switch showing whether it is on. Builds without
-  // dev tools (release, web) keep it off.
+  // dev tools (the release preset) keep it off.
   devModeSwitch = spawn(window,
                         ToggleSwitch{.label = "Dev mode"},
                         Anchor{"DevModeToggle"},

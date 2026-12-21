@@ -417,7 +417,7 @@ Decided by the owner on 2026-12-21 unless marked open.
 
 | # | Question | Decision |
 |---|---|---|
-| D1 | `PLUM_DEV_TOOLS` default per preset | On in debug and web debug, off in release and the nix package; the installed package records it like `PLUM_ACCESSKIT`. |
+| D1 | `PLUM_DEV_TOOLS` default per preset | On in debug (and gles), off in release and the nix package; the installed package records it like `PLUM_ACCESSKIT`. The web preset (a release build, the only web preset) has it on for now (owner, 2026-12-21), so the Inspector can be tried in a browser. |
 | D2 | Dev calls in a build without dev tools | Inline no-op stubs in the header: application code compiles unchanged. |
 | D3 | Where the inspector's entities live | Its own flecs world and `UiSystem` (spike first: two `UiSystem`s on one window system and renderer). |
 | D4 | Reflection | flecs meta, registered in one place; opaque types for strings, optionals, handles, paths. |

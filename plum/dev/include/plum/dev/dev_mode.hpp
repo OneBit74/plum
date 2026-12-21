@@ -6,9 +6,9 @@
 //     plum::dev::install(ui, {.clipboard = clipboard});  // F12 toggles dev mode
 //     plum::dev::setEnabled(ui, true);                   // or from code: opens the Inspector
 //
-// Dev tools exist in builds with the CMake option PLUM_DEV_TOOLS (on in the debug presets).
-// Without it every function here is an empty inline function and UiSystem has no dev hook,
-// so the same application code builds and costs nothing.
+// Dev tools exist in builds with the CMake option PLUM_DEV_TOOLS (on in the debug, gles and
+// web presets). Without it every function here is an empty inline function and UiSystem has
+// no dev hook, so the same application code builds and costs nothing.
 
 #include <cstdint>
 

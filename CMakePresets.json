@@ -54,7 +54,8 @@
         "CMAKE_BUILD_TYPE": "Release",
         "PLUM_BUILD_TESTS": "OFF",
         "PLUM_ENABLE_PROFILING": "OFF",
-        "CMAKE_CXX_SCAN_FOR_MODULES": "OFF"
+        "CMAKE_CXX_SCAN_FOR_MODULES": "OFF",
+        "PLUM_DEV_TOOLS": "ON"
       }
     }
   ],

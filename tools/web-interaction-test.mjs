@@ -356,12 +356,19 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await click(close.x, close.y);
     await expectLine(/sandbox: mirror closed \(button\)/, 'close');
   });
-  await step('the Dev mode switch stays off in a build without dev tools', async () => {
-    // The web build is a release build: PLUM_DEV_TOOLS is off, dev::setEnabled does nothing,
-    // and the frame loop puts the switch back.
+  await step('dev mode opens the Inspector in the page and F12 closes it', async () => {
+    // The web build has dev tools (PLUM_DEV_TOOLS in the web preset). Without OS windows the
+    // Inspector is a window in the page on the dev layer; it takes no pointer yet, so the
+    // switch under it still works. F12 reaches the page through the DevTools protocol.
     await click(DevModeToggle.x, DevModeToggle.y);
-    await expectLine(/sandbox: dev mode on \(not in this build\)/, 'the switch');
-    await expectLine(/sandbox: dev mode off/, 'put back');
+    await expectLine(/sandbox: dev mode on$/, 'the switch');
+    await sleep(300);
+    const shot = await send('Page.captureScreenshot', { format: 'png' });
+    if (shot.result?.data) {
+      fs.writeFileSync(screenshot.replace(/\.png$/, '-dev-mode.png'), Buffer.from(shot.result.data, 'base64'));
+    }
+    await key('F12', 'F12', 123);
+    await expectLine(/sandbox: dev mode off/, 'F12');
   });
   await step('dragging the header moves the panel by the same distance', async () => {
     await drag([panelHeader.x, panelHeader.y], [panelHeader.x - 300, panelHeader.y - 150]);
