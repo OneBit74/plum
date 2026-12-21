@@ -19,6 +19,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/persistence.hpp"
+#include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/ui_thread.hpp"
@@ -154,6 +155,7 @@ class Inspector final : public DevHooks {
 
   void open(UiSystem& ui, flecs::world app) {
     if (world_ == nullptr) {
+      registerReflection(app);  // the Inspector reads and edits the application's fields by name
       world_ = std::make_unique<flecs::world>();
       ui_ = std::make_unique<UiSystem>(*world_, config_.clipboard);
       ui_->setWindowSystem(ui.windowSystem(), ui.mainWindow());

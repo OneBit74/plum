@@ -277,7 +277,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `plum_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
 | `plum_image` | `ImageData`, image decoding, atlas packing. |
 | `plum_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets. |
-| `plum_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets, bindings; `UiSystem` runs them per frame. |
+| `plum_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets, bindings, reflection (fields by name); `UiSystem` runs them per frame. |
 | `plum_app` | `Application`: the main loop. |
 | `plum_dev` | Dev mode: the Inspector (`plum/dev/dev_mode.hpp`). Without `PLUM_DEV_TOOLS` only the header, whose functions do nothing. |
 
@@ -3343,6 +3343,43 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   builds dev tools for now; the release preset and `nix build` do not. Browsers may keep
   F12 for their own developer tools when the user presses it (Chrome on Windows and
   Linux): offer another way too (the sandbox has a switch) or pick another `toggleKey`.
+
+### Reflection: fields by name
+
+`ecs/reflection.hpp` (in `Plum::ecs`, every build) describes the engine's components field
+by field (flecs meta), so tools read and write any field by name without knowing its C++
+type: the Inspector's component editor, and later templates and undo. Values travel as JSON
+text. The Inspector calls `registerReflection` for the application's world when dev mode
+first turns on; a world that never calls it carries no descriptions.
+
+```cpp
+plum::registerReflection(world);
+plum::readField<plum::BoxVisual>(box, "size");             // {"x":40, "y":20}
+plum::writeField<plum::BoxVisual>(box, "size.x", "60");     // dotted paths reach into members
+plum::writeField<plum::LayoutItem>(box, "width", R"({"kind":"Fixed", "value":120})");
+
+// An application component for the Inspector: without this it shows by name and size only.
+plum::reflect<Health>(world).member(&Health::value, "value").member(&Health::label, "label");
+```
+
+| Function | Meaning |
+|---|---|
+| `registerReflection(world)` | Describes the engine's components and the value types in them; once per world (a second call does nothing). |
+| `componentRole(component)` | `Editable` (set by the application; shown and edited), `Computed` (written by the engine, such as `LayoutRect`, `WorldTransform2D`, `Hovered`: shown, not edited), `Internal` (widget parts and state, singletons: not shown), `Event`, `Value` (a type of fields such as `SizeRule`); `nullopt` for undescribed components. Stored as a `Reflection` component on the component's entity. |
+| `fieldsOf(component)` | The described members (`FieldInfo{name, type}`), in declaration order. |
+| `readField(entity, component, path)` | The field as JSON; `path` is a member, dotted for members of members, or empty for the whole component. `nullopt` when the entity lacks the component or the path names no described field. |
+| `writeField(entity, component, path, json)` | Writes an editable component's field. An object may name some members only (members the type no longer has are skipped). Nothing changes when the JSON does not fit. Applies the engine's rules: the component counts as set (observers such as asset loading and widget updates see it) and its layout root is laid out again. Typed forms `readField<C>(entity, path)`, `writeField<C>(...)`. |
+| `reflect<C>(world, role = Editable)` | Gives an application component its role and returns the flecs builder to describe its members with `.member(&C::field, "name")`. |
+| `reflectOptional<T>(world)`, `reflectVector<T>(world)` | Describe `std::optional<T>` and `std::vector<T>` of a described `T` for use in members. |
+
+- **JSON forms:** numbers and `true`/`false`; vectors `{"x":1, "y":2}` (and `z`, `w`);
+  enums by name (`"Row"`); strings; `std::optional` as a list of zero or one values
+  (`[]`, `["Center"]`); lists as lists; entities by their path (`"window.title"`);
+  infinity as `"Inf"`.
+- **Left out:** the engine's bookkeeping inside components (a dropdown's open state, a text
+  field's editor) and types JSON cannot carry: callbacks, image and font handles (their
+  components keep a path field: `ImageVisual::path`, `TextVisual::fontPath`), `Path`.
+  A text field's text is not a field yet.
 
 ## Pitfalls
 

@@ -17,6 +17,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/native_window.hpp"
+#include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -159,6 +160,17 @@ TEST_F(DevModeTest, TheInspectorReadsTheApplicationsWorld) {
   makeWindow(root);
   frame();
   EXPECT_NE(countLine(), before);
+}
+
+// The application's components are described for the Inspector once dev mode first turns
+// on; a world that never turns it on gets no descriptions.
+TEST_F(DevModeTest, TurningDevModeOnDescribesTheApplicationsComponents) {
+  frame();
+  EXPECT_FALSE(componentRole(world.component<BoxVisual>()));
+  dev::setEnabled(ui, true);
+  frame();
+  EXPECT_EQ(componentRole(world.component<BoxVisual>()), ComponentRole::Editable);
+  EXPECT_FALSE(fieldsOf(world.component<BoxVisual>()).empty());
 }
 
 TEST_F(DevModeTest, TheInspectorKeepsItsPlaceUnderItsOwnKeys) {

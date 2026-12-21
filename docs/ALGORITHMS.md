@@ -504,6 +504,29 @@ in the same commit (see `CLAUDE.md`).
   the highlight, and the pending switch's clock re-arms. Hovering a row of a deeper
   level cancels the pending switch; keys and clicks clear it and act at once.
 
+## Reflection
+
+`plum/ecs/src/reflection.cpp`, `plum/ecs/include/plum/ecs/reflection.hpp`
+
+- **Descriptions** are flecs meta on each component's entity: an `EcsStruct` member list
+  (name, type entity, offset, taken from pointers to members), so a component can be
+  described in part (bookkeeping members are simply not listed). Types flecs cannot lay
+  out are *opaque*: `std::string` serializes as a string, `std::optional<T>` and
+  `std::vector<T>` as vectors through count/resize/element hooks (an optional is a list of
+  zero or one values). A recursive type (`MenuItem::submenu`) gets its other members first,
+  then its list type, then the recursive member.
+- **Roles** (`Reflection` component on the component's entity) classify every engine
+  component; components in `plum::detail` and anonymous namespaces count as internal by
+  their path. A test walks all components under `plum.` after building every widget and
+  fails on one without a role or a shown one without fields.
+- **Field access.** A flecs meta cursor walks a dotted path (`ecs_meta_try_dotmember`) to
+  the field's address and type; reading serializes from there (`ecs_ptr_to_json`).
+- **Writes are all or nothing:** the field is copied (`ecs_value_init`, using the type's
+  copy hook), the JSON parsed into the copy, and only a parse that consumed the whole text
+  is copied back. Then `modified` (OnSet observers run as after `set`) and
+  `markLayoutDirty` (the cache's input comparison would also see most in-place changes,
+  but not all components are layout inputs).
+
 ## Assets and services
 
 `plum/assets/src/`, composition roots in `sandbox/main.cpp`, `bench/ui_bench.cpp`

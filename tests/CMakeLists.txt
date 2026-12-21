@@ -38,6 +38,7 @@ add_executable(plum_tests
   more_widgets_test.cpp
   native_window_test.cpp
   path_test.cpp
+  reflection_test.cpp
   path_fill_test.cpp
   path_chain_test.cpp
   path_through_test.cpp
