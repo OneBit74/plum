@@ -200,12 +200,14 @@ flecs::entity createPopup(flecs::entity menu, std::size_t level) {
     if (item.separator) {
       const flecs::entity line = menu.world().entity()
                                      .child_of(popup)
+                                     .add<WidgetPart>()
                                      .set<LayoutContainer>({.padding = {8, 4, 8, 4}})
                                      .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
                                      .set<ContextMenuItem>({i, static_cast<int>(level)})
                                      .add<MenuSeparator>();
       menu.world().entity()
           .child_of(line)
+          .add<WidgetPart>()
           .set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(1)})
           .set<BoxVisual>({})
           .set<Themed>({.box = ThemeColor::Border});
@@ -216,6 +218,7 @@ flecs::entity createPopup(flecs::entity menu, std::size_t level) {
     if (!item.submenu.empty()) {
       // A column of its own, so the arrow stands apart from the longest label.
       const flecs::entity arrow = menu.world().entity().child_of(row)
+          .add<WidgetPart>()
           .set<LayoutItem>({SizeRule::fixed(std::round(style.size * 1.5F)), SizeRule::fit()})
           .set<TextVisual>({.text = std::string{kSubmenuArrow}, .size = style.size, .align = TextAlign::End});
       styleText(arrow, std::nullopt, ThemeColor::Text);

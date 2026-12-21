@@ -48,6 +48,7 @@ add_executable(plum_tests
   stroke_test.cpp
   context_menu_test.cpp
   dev_mode_test.cpp
+  entity_tree_test.cpp
   tooltip_test.cpp
   layout_verify_test.cpp
   two_worlds_test.cpp
@@ -63,6 +64,8 @@ target_compile_definitions(plum_tests PRIVATE
 # The GLFW key mapping is tested directly; it only needs GLFW's constants.
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/platform/src)
 target_link_libraries(plum_tests PRIVATE glfw)
+# The Inspector's internals (entity_tree_test.cpp).
+target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/dev/src)
 
 # Every reused layout is checked against a fresh one (layout_verify_test.cpp fails the run
 # when one was stale).

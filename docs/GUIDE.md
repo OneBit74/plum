@@ -731,6 +731,7 @@ modal)`. See the recipe [A modal dialog](#a-modal-dialog).
 | Tag | Header | Meaning |
 |---|---|---|
 | `Hidden` | `ecs/components.hpp` | The entity and its whole subtree are not drawn, picked, focused or laid out. |
+| `WidgetPart` | `ecs/components.hpp` | Set by the engine on the entities a widget or building block makes for itself (a button's label, a window's title, a dropdown's popup and rows, scrollbar tracks, the focus ring...). Tools such as the Inspector's entity tree hide them unless asked. Never on the application's own entities, also not on those it puts into a widget (tab pages). |
 | `ClipsChildren{size}` | `ecs/components.hpp` | What is below the entity (not its own visuals) is clipped to its rectangle, like CSS `overflow: hidden`: its `LayoutRect` when laid out, else `size` from its origin. Rounded by its corner radii (`Themed::radius` or `BoxVisual::cornerRadii`) and exact when rotated, like a scroll container; picking and `visibleClip` follow it. The color picker's bars use it for their rounded ends. |
 
 ### Visuals
@@ -3463,6 +3464,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 | `install(ui, DevToolsConfig{toggleKey, clipboard})` | Connects dev tools to `ui` with dev mode off; from then on `toggleKey` (default F12, `Key::Unknown`: none) pressed in the main window or the Inspector toggles it. A second call changes the configuration. |
 | `setEnabled(ui, on)`, `isEnabled(ui)` | Turns dev mode on (the Inspector opens in the next update) or off (it closes). The Inspector's close button turns it off too. Installs with the defaults if needed. |
 | `inspectorWindow(ui)` | The Inspector's `NativeWindow` entity, in the Inspector's own world; invalid while off. |
+| `select(ui, entity)`, `selected(ui)` | Selects an entity of the application's world in the Inspector (its entity tree opens the ancestors and marks the row), or clears the selection with an invalid entity; the selected entity, invalid when none is or it was deleted. The selection is kept while dev mode is off. |
+| `entityTree(ui)` | The entity tree's `TreeView` (in the Inspector's world; item keys are the application's entity ids), invalid while off. For tests and tools. |
 | `kAvailable` | Whether this build has dev tools. |
 | `kDevLayer` | 255: the draw layer dev tools use in the application's window. |
 
@@ -3472,9 +3475,22 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   store (its keys start with `plum-dev/`; the Inspector keeps its place and size) and
   screen-reader connection (its window only, `AccessWindows::NativeOnly`). Its frame
   demands are passed to the application's world, so `nextFrameIn(world)` covers them.
-- **So far** the Inspector shows how many scene entities the application has; the entity
-  tree, the component editor, picking in the application's window and templates follow
-  (see the design note).
+- **The entity tree** lists the application's root and its native windows with their
+  descendants, one row per entity: its name if it has one, what it is (`Button "OK"`,
+  `Text "Volume"`, `Column`, `Window "Tools"`...) and its index (`#543`). It is rebuilt
+  from the application's world after each application update, for the expanded entities
+  only (collapsed ones cost nothing but a check for children), so it follows additions,
+  deletions and moves in the same frame. A click selects an entity (`selected(ui)`).
+  **Filter** lists every entity whose line contains the typed text (any case) with its
+  ancestors, opened; clearing it restores what was open. **Widget parts** shows the
+  entities widgets made for themselves (tagged `WidgetPart`: a button's label, a slider's
+  knob, a tree's rows; the application's entities inside them are listed either way);
+  **Observers** shows flecs observers and systems (an entity's `observe` handlers are its
+  children). Below the tree: the selected entity's line and the number of scene entities.
+  Fully expanded, the tree costs about 3.6 µs per row per frame (ui_bench, an M-series
+  Mac): about 4 ms for 1200 rows; collapsed, nothing measurable.
+- **Still to come:** the component editor, picking in the application's window, handles
+  and templates (see the design note).
 - **On the web** (no OS windows) the Inspector is a window inside the page on
   `kDevLayer`, in front of the application; it can be dragged and closed like other
   in-page windows. The two worlds share the page's input: the Inspector gets the pointer

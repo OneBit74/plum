@@ -3,6 +3,9 @@
 // after each application update the Inspector's world is updated (while dev mode is on),
 // after each draw it is drawn. Its native window shares the application's window system,
 // renderer, settings store and screen-reader connection.
+//
+// The Inspector's panels so far: the entity tree (entity_tree.hpp), rebuilt from the
+// application's world after each of its updates.
 #include "plum/dev/dev_mode.hpp"
 
 #include <cmath>
@@ -10,10 +13,13 @@
 #include <cstdint>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <variant>
+#include <vector>
 
+#include "plum/core/profiling.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -21,9 +27,13 @@
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/spawn.hpp"
+#include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/ui_thread.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "entity_tree.hpp"
 
 namespace plum::dev {
 namespace {
@@ -95,7 +105,9 @@ class Inspector final : public DevHooks {
     if (!window_.is_valid() && !closing_) {
       return;  // dev mode off: nothing runs
     }
+    appRoot_ = root;
     showCount(root.world());
+    refreshTree();
     ui_->update(root_, devInput_, renderer);
     if (closeRequested_) {  // the Inspector window's close button, seen by that update
       closeRequested_ = false;
@@ -123,11 +135,24 @@ class Inspector final : public DevHooks {
   [[nodiscard]] bool enabled() const { return enabled_; }
   [[nodiscard]] flecs::entity window() const { return window_; }
 
+  void select(flecs::entity entity) {
+    selected_ = entity;
+    revealSelection_ = entity.is_valid();
+  }
+  [[nodiscard]] flecs::entity selected() const { return selected_.is_alive() ? selected_ : flecs::entity{}; }
+  [[nodiscard]] flecs::entity tree() const { return tree_; }
+
  private:
   void close() {
+    if (tree_.is_alive()) {
+      keptExpanded_ = filter_.text.empty() ? tree_.get<TreeView>().expanded : unfilteredExpanded_;
+    }
     window_.destruct();  // its OS window closes in the Inspector's next update
     window_ = {};
     count_ = {};
+    tree_ = {};
+    selection_ = {};
+    filter_.text.clear();
     closing_ = true;
     holder_ = Holder::None;
     keysToInspector_ = false;
@@ -171,16 +196,137 @@ class Inspector final : public DevHooks {
       // highest layer in use in its world: the dev layer, above the application.
       root_ = world_->entity("plum-dev").set<Transform2D>({}).set<DrawOrder>({.layer = kDevLayer});
     }
-    window_ = makeNativeWindow(*world_, {.title = "Inspector", .size = {360.0F, 240.0F}})
+    window_ = makeNativeWindow(*world_, {.title = "Inspector", .size = {360.0F, 520.0F}})
                   .set<Persist>({"plum-dev/inspector"});
     window_.observe<CloseRequested>([this](CloseRequested&) { closeRequested_ = true; });
-    makeLabel(window_, "Inspector", 0.0F, ThemeColor::Text);
-    count_ = makeLabel(window_, "", themeOf(*world_).smallTextSize, ThemeColor::TextDim);
+    const float small = themeOf(*world_).smallTextSize;
+    spawn(window_, TextField{.size = small, .placeholder = "Filter"}).observe<TextChanged>([this](flecs::entity field) {
+      setFilterText(field.get<TextField>().text());
+    });
+    const flecs::entity options =
+        spawn(window_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 16, .align = LayoutAlign::Center});
+    spawn(options, Checkbox{.checked = filter_.widgetParts, .label = "Widget parts", .size = small},
+          Tooltip{.text = "Show the entities widgets make for themselves (labels, knobs, rows...)"})
+        .observe<Toggled>([this](Toggled& toggled) {
+          filter_.widgetParts = toggled.on;
+          refreshTree();
+        });
+    spawn(options, Checkbox{.checked = filter_.internals, .label = "Observers", .size = small},
+          Tooltip{.text = "Show flecs observers and systems (an entity's event handlers are its children)"})
+        .observe<Toggled>([this](Toggled& toggled) {
+          filter_.internals = toggled.on;
+          refreshTree();
+        });
+    const flecs::entity scroll =
+        spawn(window_, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
+              LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{}, Themed{.radius = ThemeRadius::Control});
+    tree_ = spawn(scroll, TreeView{.expanded = keptExpanded_, .size = small});
+    tree_.observe<TreeExpanded>([this](TreeExpanded&) { refreshTree(); });
+    tree_.observe<TreeSelectionChanged>([this](TreeSelectionChanged& changed) {
+      selected_ = flecs::entity{appRoot_.world().c_ptr(), changed.key};
+      showSelection();
+    });
+    selection_ = makeLabel(window_, "", small, ThemeColor::Text);
+    shownSelection_.reset();
+    count_ = makeLabel(window_, "", small, ThemeColor::TextDim);
     shownCount_ = std::numeric_limits<std::size_t>::max();
-    makeLabel(window_, "F12 or closing this window turns dev mode off.", themeOf(*world_).smallTextSize,
-              ThemeColor::TextDim)
+    makeLabel(window_, "F12 or closing this window turns dev mode off.", small, ThemeColor::TextDim)
         .ensure<TextVisual>()
         .wrap = true;
+    revealSelection_ = selected_.is_valid();
+    expandRoots_ = keptExpanded_.empty();  // first opened: one level shown
+  }
+
+  // The tree's top entities: the application's root and its native windows.
+  [[nodiscard]] std::vector<flecs::entity> treeRoots() const {
+    std::vector<flecs::entity> roots{appRoot_};
+    appRoot_.world().each([&roots](flecs::entity window, const NativeWindow&) {
+      if (window.parent().id() == 0) {
+        roots.push_back(window);
+      }
+    });
+    return roots;
+  }
+
+  void setFilterText(const std::string& text) {
+    if (text == filter_.text || !tree_.is_alive()) {
+      return;
+    }
+    TreeView& view = tree_.ensure<TreeView>();
+    if (filter_.text.empty()) {
+      unfilteredExpanded_ = view.expanded;  // given back when the filter is cleared
+    }
+    filter_.text = text;
+    if (text.empty()) {
+      view.expanded = unfilteredExpanded_;
+      revealSelection_ = selected_.is_alive();  // what was found stays in sight
+    }
+    tree_.modified<TreeView>();
+    expandMatches_ = !text.empty();
+    refreshTree();
+  }
+
+  // Rebuilds the tree's items from the application's world (expanded entities only; with
+  // a filter, every match). Changes the TreeView only when something differs.
+  void refreshTree() {
+    if (!tree_.is_alive() || !appRoot_.is_alive()) {
+      return;
+    }
+    PLUM_ZONE_SCOPED_N("Inspector entity tree");
+    const std::vector<flecs::entity> roots = treeRoots();
+    const TreeView& view = tree_.get<TreeView>();
+    std::vector<std::uint64_t> expanded = view.expanded;
+    if (!selected_.is_alive()) {
+      selected_ = {};
+      revealSelection_ = false;
+    }
+    if (expandRoots_) {
+      expandRoots_ = false;
+      for (const flecs::entity top : roots) {
+        expanded.push_back(top.id());
+      }
+    }
+    if (revealSelection_) {  // selected from code: open its ancestors
+      for (flecs::entity e = selected_.parent(); e.id() != 0; e = e.parent()) {
+        if (!std::ranges::contains(expanded, e.id())) {
+          expanded.push_back(e.id());
+        }
+      }
+      revealSelection_ = false;
+    }
+    std::vector<TreeItem> items = entityTreeItems(roots, expanded, filter_);
+    if (expandMatches_) {  // a new filter text: open everything that leads to a match
+      expandMatches_ = false;
+      expanded.clear();
+      for (std::size_t i = 0; i + 1 < items.size(); ++i) {
+        if (items[i + 1].depth > items[i].depth) {
+          expanded.push_back(items[i].key);
+        }
+      }
+    }
+    const flecs::entity shown = shownInTree(selected_, roots, filter_);
+    const std::optional<std::uint64_t> selected =
+        shown.is_valid() ? std::optional{shown.id()} : std::optional<std::uint64_t>{};
+    if (items != view.items || expanded != view.expanded || selected != view.selected) {
+      TreeView& changed = tree_.ensure<TreeView>();
+      changed.items = std::move(items);
+      changed.expanded = std::move(expanded);
+      changed.selected = selected;
+      tree_.modified<TreeView>();
+    }
+    showSelection();
+  }
+
+  void showSelection() {
+    if (!selection_.is_alive()) {
+      return;
+    }
+    const std::string text = selected_.is_alive() ? "Selected: " + entityLabel(selected_) : "Nothing selected";
+    if (text != shownSelection_) {
+      shownSelection_ = text;
+      selection_.ensure<TextVisual>().text = text;
+      selection_.modified<TextVisual>();
+    }
   }
 
   // How many scene entities the application has: the Inspector looks into its world.
@@ -216,6 +362,18 @@ class Inspector final : public DevHooks {
   flecs::entity window_;
   flecs::entity count_;
   std::size_t shownCount_{0};
+  // The entity tree.
+  flecs::entity appRoot_;  // the application's root (its world is the inspected one)
+  flecs::entity tree_;
+  flecs::entity selection_;  // the selected entity's line
+  std::optional<std::string> shownSelection_;
+  EntityTreeFilter filter_;
+  flecs::entity selected_;  // in the application's world
+  bool revealSelection_{false};  // selected from code: expand its ancestors at the next refresh
+  bool expandRoots_{false};      // opened without kept expansion: expand the top entities
+  bool expandMatches_{false};    // the filter text changed: expand the paths to its matches
+  std::vector<std::uint64_t> unfilteredExpanded_;  // expanded before the filter text was typed
+  std::vector<std::uint64_t> keptExpanded_;        // expanded when the window last closed
 };
 
 Inspector* inspectorOf(const UiSystem& ui) { return dynamic_cast<Inspector*>(ui.devHooks()); }
@@ -245,6 +403,23 @@ bool isEnabled(const UiSystem& ui) {
 flecs::entity inspectorWindow(const UiSystem& ui) {
   const Inspector* inspector = inspectorOf(ui);
   return inspector != nullptr ? inspector->window() : flecs::entity{};
+}
+
+void select(UiSystem& ui, flecs::entity entity) {
+  if (inspectorOf(ui) == nullptr) {
+    install(ui);
+  }
+  inspectorOf(ui)->select(entity);
+}
+
+flecs::entity selected(const UiSystem& ui) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr ? inspector->selected() : flecs::entity{};
+}
+
+flecs::entity entityTree(const UiSystem& ui) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr ? inspector->tree() : flecs::entity{};
 }
 
 }  // namespace plum::dev

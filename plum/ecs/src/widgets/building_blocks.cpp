@@ -42,7 +42,7 @@ flecs::entity makeButton(flecs::entity parent, std::string text, const ButtonSty
   flecs::entity label;
   if (!text.empty()) {
     const bool onAccent = style.role == ThemeColor::Accent || style.role == ThemeColor::Danger;
-    label = makeLabel(button, std::move(text), style.textSize, onAccent ? ThemeColor::TextOnAccent : ThemeColor::Text);
+    label = makeLabel(button, std::move(text), style.textSize, onAccent ? ThemeColor::TextOnAccent : ThemeColor::Text).add<WidgetPart>();
   }
   return button.set<Button>({label});
 }
@@ -75,7 +75,7 @@ flecs::entity makeWindow(flecs::entity parent, const WindowStyle& style) {
   }
   window.set<StackingContext>({});
   if (!style.title.empty()) {
-    makeLabel(window, style.title, themeOf(world).smallTextSize, ThemeColor::TextDim);
+    makeLabel(window, style.title, themeOf(world).smallTextSize, ThemeColor::TextDim).add<WidgetPart>();
   }
   return window;
 }

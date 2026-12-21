@@ -51,6 +51,17 @@ void setEnabled(UiSystem& ui, bool enabled);
 /// The Inspector's window: an entity in the Inspector's own world (not the application's),
 /// or an invalid entity while dev mode is off or before the update that opens it.
 [[nodiscard]] flecs::entity inspectorWindow(const UiSystem& ui);
+/// Selects an entity of the application's world in the Inspector: its entity tree opens
+/// the entity's ancestors and marks its row (its nearest listed ancestor's, when the
+/// entity is a widget part or an observer the tree hides). An invalid entity clears the
+/// selection. Kept while dev mode is off.
+void select(UiSystem& ui, flecs::entity entity);
+/// The entity selected in the Inspector (in the entity tree, or by select()); an invalid
+/// entity when none is or it was deleted.
+[[nodiscard]] flecs::entity selected(const UiSystem& ui);
+/// The entity tree's TreeView: an entity in the Inspector's world (tests, tools), invalid
+/// while dev mode is off. Its item keys are the ids of the application's entities.
+[[nodiscard]] flecs::entity entityTree(const UiSystem& ui);
 
 #else
 
@@ -58,6 +69,9 @@ inline void install(UiSystem& /*ui*/, const DevToolsConfig& /*config*/ = {}) {}
 inline void setEnabled(UiSystem& /*ui*/, bool /*enabled*/) {}
 [[nodiscard]] inline bool isEnabled(const UiSystem& /*ui*/) { return false; }
 [[nodiscard]] inline flecs::entity inspectorWindow(const UiSystem& /*ui*/) { return {}; }
+inline void select(UiSystem& /*ui*/, flecs::entity /*entity*/) {}
+[[nodiscard]] inline flecs::entity selected(const UiSystem& /*ui*/) { return {}; }
+[[nodiscard]] inline flecs::entity entityTree(const UiSystem& /*ui*/) { return {}; }
 
 #endif
 

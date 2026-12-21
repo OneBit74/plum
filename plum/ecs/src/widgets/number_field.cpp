@@ -74,7 +74,7 @@ void apply(flecs::entity number) {
 }
 
 flecs::entity stepper(flecs::entity number, const char* text, float steps, float size) {
-  const flecs::entity button = makeButton(number, text, {.textSize = size, .padding = {9, 3, 9, 3}});
+  const flecs::entity button = makeButton(number, text, {.textSize = size, .padding = {9, 3, 9, 3}}).add<WidgetPart>();
   onClick(button, [number, steps](flecs::entity) { stepBy(number, steps); });
   return button;
 }
@@ -94,6 +94,7 @@ void setUpNumberField(flecs::entity number) {
   const flecs::entity field =
       number.world().entity()
           .child_of(number)
+          .add<WidgetPart>()
           .set<LayoutItem>({SizeRule::fixed(n.width), SizeRule::fit()})
           .set<TextField>({.size = size, .align = TextAlign::Right,
                            .accepts = n.decimals > 0 ? textFilters::decimal : [](char32_t c) {

@@ -26,7 +26,7 @@ namespace {
 constexpr float kBarHeight = 12.0F;
 
 flecs::entity part(flecs::entity parent, const DrawOrder& order) {
-  return parent.world().entity().child_of(parent).set<Transform2D>({}).set<DrawOrder>(order);
+  return parent.world().entity().child_of(parent).add<WidgetPart>().set<Transform2D>({}).set<DrawOrder>(order);
 }
 
 // A bar's colors are built from several boxes (gradient segments, checker cells); they sit

@@ -313,6 +313,7 @@ flecs::entity makeRow(flecs::entity tree, std::uint64_t key, float size) {
   flecs::world world = tree.world();
   const flecs::entity row = world.entity()
                                 .child_of(tree)
+                                .add<WidgetPart>()
                                 .set<TreeRow>({key, 0})
                                 .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
                                 .set<LayoutContainer>({.direction = LayoutDirection::Row,
@@ -324,6 +325,7 @@ flecs::entity makeRow(flecs::entity tree, std::uint64_t key, float size) {
                                 .add<Focusable>();
   const flecs::entity arrow = world.entity()
                                   .child_of(row)
+                                  .add<WidgetPart>()
                                   .add<TreeArrow>()
                                   // As high as the row: the whole height takes the click.
                                   .set<LayoutItem>({.width = SizeRule::fixed(std::round(size)),
@@ -332,6 +334,7 @@ flecs::entity makeRow(flecs::entity tree, std::uint64_t key, float size) {
                                   .set<TextVisual>({.size = size, .align = TextAlign::Center});
   const flecs::entity label = world.entity()
                                   .child_of(row)
+                                  .add<WidgetPart>()
                                   .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
                                   .set<TextVisual>({.size = size});
   row.set<TreeRowParts>({.arrow = arrow, .label = label});

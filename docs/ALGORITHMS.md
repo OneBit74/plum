@@ -567,6 +567,32 @@ in the same commit (see `CLAUDE.md`).
 - **Field commands** keep both values as JSON from `readField` and write them back with
   `writeField`, so they work for any described component and apply the same rules.
 
+## Inspector
+
+`plum/dev/src/entity_tree.cpp`, `plum/dev/src/dev_mode.cpp`
+
+- **Entity tree items** are rebuilt from the application's world after each application
+  update: a depth-first walk from the roots (the main root, parentless `NativeWindow`s)
+  that descends only into entities whose id is in the TreeView's expanded set (a hash
+  set); a collapsed entity gets `hasChildren` from a scan of its children that stops
+  doing work at the first listed one. Cost: O(listed rows + children of the listed
+  collapsed entities), nothing for the hidden part of the world. Hidden widget parts are
+  replaced by their own listed children (recursively), so application entities inside a
+  part move up; observers, systems and queries are skipped with their subtrees. The new
+  list is compared with the TreeView's items, expanded and selected and written only when
+  one differs, so the widget's own "nothing changed" check (see Tree view rows) keeps an
+  idle tree free of entity work. Keys are full entity ids (with generation): a recycled
+  index is a new key.
+- **Filter:** the walk descends everywhere, appends each entity, and truncates the list
+  back to where it was when neither the entity's label nor anything below it matched
+  (case-insensitive substring search). When the text changes, the expanded set becomes
+  every listed item followed by a deeper one; the set from before the filter is kept and
+  restored when it is cleared.
+- **Selection** is an entity of the application's world. Its row is the nearest entity of
+  its parent chain that the tree lists (walk from the root down, skipping hidden parts,
+  stopping at an internal); selecting from code adds its whole parent chain to the
+  expanded set.
+
 ## Assets and services
 
 `plum/assets/src/`, composition roots in `sandbox/main.cpp`, `bench/ui_bench.cpp`

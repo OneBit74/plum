@@ -92,6 +92,7 @@ void updateTooltips(flecs::world& world, const IRenderer& renderer) {
     state.popup.ensure<LayoutItem>().maxSize.x = kMaxWidth;
     styleCorners(state.popup, ThemeRadius::Control);
     const flecs::entity label = world.entity().child_of(state.popup)
+        .add<WidgetPart>()
         .set<TextVisual>({.text = tip.text, .size = size, .wrap = true});
     styleText(label, std::nullopt, ThemeColor::Text);
   }

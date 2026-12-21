@@ -216,6 +216,7 @@ void registerSceneReflection(flecs::world& world) {
   as<AtlasPageVisual>(world, kEditable).member(&AtlasPageVisual::page, "page").member(&AtlasPageVisual::size, "size");
   as<ClipsChildren>(world, kEditable).member(&ClipsChildren::size, "size");
   as<Hidden>(world, kEditable);
+  as<WidgetPart>(world, kComputed);
   as<ThemeColor>(world, kValue);
   as<ThemeRadius>(world, kValue);
   reflectOptional<ThemeColor>(world);

@@ -7,6 +7,8 @@
 #include <cstdlib>
 #include <exception>
 #include <filesystem>
+#include <cstdint>
+#include <string>
 #include <string_view>
 #include <thread>
 
@@ -219,6 +221,23 @@ int main() {
         inPage.title.set<Anchor>({"InspectorTitle"});
         inPage.close.set<Anchor>({"InspectorClose"});
         logAnchorsWhenLaidOut(inspector);
+      }
+      // The entity tree's first row (the sandbox's root), once the Inspector made it.
+      static flecs::entity anchoredRow;
+      if (const flecs::entity row = treeRow(dev::entityTree(ui), root.id());
+          row.is_valid() && row != anchoredRow && anchoredInspector.has<InCanvasWindow>()) {
+        anchoredRow = row;
+        row.set<Anchor>({"InspectorRoot"});
+        logAnchorsWhenLaidOut(row);
+      }
+      // What the Inspector selects (its entity tree; later picking in the window).
+      static flecs::entity reportedSelection;
+      if (const flecs::entity selected = dev::selected(ui); selected != reportedSelection) {
+        reportedSelection = selected;
+        report("inspector selected %s", selected.is_valid() ? (std::string{selected.name().c_str()} + " #" +
+                                                               std::to_string(static_cast<std::uint32_t>(selected.id())))
+                                                                  .c_str()
+                                                            : "nothing");
       }
       PLUM_ZONE_SCOPED_N("Sandbox stats and draw");
       if (frame == 2) {  // after the first full layout (the frame counter counts from 0)

@@ -1,0 +1,50 @@
+#pragma once
+
+// The Inspector's entity tree (design note, part E): the application world's entities as
+// TreeView items, built from the world each frame for the expanded entities only.
+
+#include <cstdint>
+#include <span>
+#include <string>
+#include <vector>
+
+#include <flecs.h>
+
+#include "plum/ecs/widgets.hpp"
+
+namespace plum::dev {
+
+/// What the entity tree shows.
+struct EntityTreeFilter {
+  /// Entities with WidgetPart. Hidden ones are left out with their parts, but the
+  /// application's entities inside them (a detached tab's page) move up to the nearest
+  /// shown ancestor.
+  bool widgetParts{false};
+  /// flecs observers and systems (an entity's `observe` handlers are its children), with
+  /// their subtrees.
+  bool internals{false};
+  /// Case-insensitive part of a label: only matching entities and their ancestors are
+  /// listed, all of them, whether expanded or not. Empty: no filtering.
+  std::string text{};
+};
+
+/// One line for an entity: its name if it has one, what it is (`Button`, `Text`, `Column`,
+/// `Window`...; the most telling component), its text in quotes where it has one, and its
+/// index as `#123`.
+[[nodiscard]] std::string entityLabel(flecs::entity entity);
+
+/// The items for `roots` and their shown descendants, depth first: children of the
+/// entities in `expanded` are listed, collapsed entities with shown children get
+/// `hasChildren`. Keys are the entities' ids. With a filter text, every match and its
+/// ancestors are listed instead (expand those with children to see them).
+[[nodiscard]] std::vector<TreeItem> entityTreeItems(std::span<const flecs::entity> roots,
+                                                    std::span<const std::uint64_t> expanded,
+                                                    const EntityTreeFilter& filter);
+
+/// Where `entity` is in the tree: itself, or its nearest ancestor that is listed when the
+/// entity itself is hidden (a widget part, an observer); an invalid entity when it lies
+/// outside `roots`.
+[[nodiscard]] flecs::entity shownInTree(flecs::entity entity, std::span<const flecs::entity> roots,
+                                        const EntityTreeFilter& filter);
+
+}  // namespace plum::dev

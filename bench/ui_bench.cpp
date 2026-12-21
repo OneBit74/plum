@@ -1,7 +1,7 @@
 // Measures a realistic application screen: per-phase CPU time of the frame loop, draw calls,
 // quads and shaped-run cache hits. Needs a GPU (the window stays hidden), like guide_images:
 //
-//   ./build/release/bench/ui_bench [rows] [frames] [static] [ui]
+//   ./build/release/bench/ui_bench [rows] [frames] [static] [ui] [inspector]
 //
 // The screen: a sidebar of navigation buttons, a toolbar (title, dropdown, search field,
 // buttons), a scrolling list of `rows` rows (default 200; each a box with a name, a detail
@@ -12,6 +12,11 @@
 // layout), so the layouts are reused.
 //
 // endFrame() waits for vsync, so its time is reported apart from the CPU phases.
+//
+// "inspector" (implies "ui"; needs a build with PLUM_DEV_TOOLS, e.g. the release preset
+// configured with -DPLUM_DEV_TOOLS=ON) turns dev mode on and expands the Inspector's whole
+// entity tree during the warm-up: the Inspector's update and draw then count in the
+// UiSystem::update and submit phases (design note decision D7: is a virtualized tree needed?).
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
@@ -27,6 +32,7 @@
 #include <fruit/fruit.h>
 
 #include "plum/assets/font_cache.hpp"
+#include "plum/dev/dev_mode.hpp"
 #include "plum/assets/image_cache.hpp"
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/components.hpp"
@@ -179,6 +185,28 @@ double percentile(std::vector<double> values, double p) {
   return values[index];
 }
 
+// Expands every item of the Inspector's entity tree that has children (one level deeper
+// per frame, as the tree lists the children of expanded entities in the next update).
+void expandEntityTree(UiSystem& ui) {
+  const flecs::entity tree = dev::entityTree(ui);
+  if (!tree.is_valid()) {
+    return;
+  }
+  TreeView& view = tree.ensure<TreeView>();
+  bool more = false;
+  for (std::size_t i = 0; i < view.items.size(); ++i) {
+    const bool parent = view.items[i].hasChildren ||
+                        (i + 1 < view.items.size() && view.items[i + 1].depth > view.items[i].depth);
+    if (parent && !treeExpanded(view, view.items[i].key)) {
+      view.expanded.push_back(view.items[i].key);
+      more = true;
+    }
+  }
+  if (more) {
+    tree.modified<TreeView>();
+  }
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -187,10 +215,17 @@ int main(int argc, char** argv) {
     const int frames = argc > 2 ? std::max(10, std::atoi(argv[2])) : 600;
     bool still = false;
     bool viaUi = false;  // "ui": UiSystem::update instead of the steps one by one
+    bool inspector = false;
     for (int i = 3; i < argc; ++i) {
       still = still || std::string_view{argv[i]} == "static";
       viaUi = viaUi || std::string_view{argv[i]} == "ui";
+      inspector = inspector || std::string_view{argv[i]} == "inspector";
     }
+    if (inspector && !dev::kAvailable) {
+      std::fprintf(stderr, "ui_bench: \"inspector\" needs a build with PLUM_DEV_TOOLS=ON\n");
+      return EXIT_FAILURE;
+    }
+    viaUi = viaUi || inspector;
     fruit::Injector<IRenderer, IWindow, IImageCache, IFontCache> injector(getComponent);
     IWindow& window = *injector.get<IWindow*>();
     IRenderer& renderer = *injector.get<IRenderer*>();
@@ -216,6 +251,9 @@ int main(int argc, char** argv) {
 
     const flecs::entity root = world.entity().set<Transform2D>({});
     const Screen screen = buildScreen(root, rows);
+    if (inspector) {
+      dev::setEnabled(*ui, true);
+    }
 
     PointerInteraction interaction;
     FocusManager focus;
@@ -252,6 +290,9 @@ int main(int argc, char** argv) {
         phase[p] = std::chrono::duration<double, std::milli>(now - mark).count();
         mark = now;
       };
+      if (inspector && frame < kWarmupFrames) {
+        expandEntityTree(*ui);
+      }
       if (ui) {
         ui->update(root, {.pointer = pointer, .events = window.inputEvents(), .seconds = seconds}, renderer);
         lap(kUi);
@@ -324,6 +365,11 @@ int main(int argc, char** argv) {
     const ScrollContainer& scroll = screen.list.get<ScrollContainer>();
     std::printf("list viewport %.0f x %.0f, content %.0f x %.0f\n", static_cast<double>(scroll.viewport.x),
                 static_cast<double>(scroll.viewport.y), static_cast<double>(scroll.content.x), static_cast<double>(scroll.content.y));
+    if (inspector) {
+      const flecs::entity tree = dev::entityTree(*ui);
+      std::printf("Inspector entity tree: %zu items, all expanded\n",
+                  tree.is_valid() ? tree.get<TreeView>().items.size() : std::size_t{0});
+    }
     std::printf("shaped runs: %.1f per frame, %.2f%% cache hits, %zu cached strings\n", shapes / frames,
                 shapes > 0 ? 100.0 * static_cast<double>(shaping.hits) / shapes : 0.0, shaping.entries);
     return EXIT_SUCCESS;

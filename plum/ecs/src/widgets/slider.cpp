@@ -57,6 +57,7 @@ void setUpSlider(flecs::entity slider) {
   const flecs::entity knob = slider.world()
                                  .entity()
                                  .child_of(slider)
+                                 .add<WidgetPart>()
                                  .add<SliderKnob>()
                                  .add<Floating>()
                                  .set<Transform2D>({})

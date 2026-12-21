@@ -259,6 +259,7 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
   for (int i = 0; i < static_cast<int>(t.labels.size()); ++i) {
     const flecs::entity tab = tabs.world().entity()
                                   .child_of(bar)
+                                  .add<WidgetPart>()
                                   .set<LayoutContainer>({.direction = LayoutDirection::Row,
                                                          .padding = {12, 6, t.closable ? 6.0F : 12.0F, 6},
                                                          .gap = 6,
@@ -267,20 +268,21 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
                                   .set<Tab>({i})
                                   .add<Interactive>()
                                   .add<Focusable>();
-    tabs.world().entity().child_of(tab).set<TextVisual>({.text = t.labels[static_cast<std::size_t>(i)], .size = size});
+    tabs.world().entity().child_of(tab).add<WidgetPart>().set<TextVisual>({.text = t.labels[static_cast<std::size_t>(i)], .size = size});
     // Handlers read the tab's index when they run: reordering renumbers the tabs.
     onClick(tab, [tabs](flecs::entity self) { select(tabs, self.get<Tab>().index); });
     if (t.closable) {
       const float side = std::round(size * 1.1F);
       const flecs::entity close = tabs.world().entity()
                                       .child_of(tab)
+                                      .add<WidgetPart>()
                                       .set<LayoutContainer>({.align = LayoutAlign::Center, .justify = LayoutJustify::Center})
                                       .set<LayoutItem>({SizeRule::fixed(side), SizeRule::fixed(side)})
                                       .set<BoxVisual>({})
                                       .set<Themed>({.radius = ThemeRadius::Round})  // colors: updateTabs
                                       .add<TabClose>()
                                       .add<Interactive>();
-      makeLabel(close, "\xC3\x97", std::round(size * 0.9F), ThemeColor::TextDim);  // U+00D7 multiplication sign
+      makeLabel(close, "\xC3\x97", std::round(size * 0.9F), ThemeColor::TextDim).add<WidgetPart>();  // U+00D7 multiplication sign
       onClick(close, [tabs, tab](flecs::entity) { request(tabs, TabCloseRequested{.index = tab.get<Tab>().index}); });
     }
     if (t.reorderable || t.detachable) {
@@ -381,6 +383,7 @@ void setUpTabs(flecs::entity tabs) {
   const flecs::entity bar =
       tabs.world().entity()
           .child_of(tabs)
+          .add<WidgetPart>()
           .set<TabBar>({tabs})
           .set<LayoutContainer>(vertical ? LayoutContainer{.direction = LayoutDirection::Column, .gap = 2, .align = LayoutAlign::Stretch}
                                          : LayoutContainer{.direction = LayoutDirection::Row, .gap = 2});

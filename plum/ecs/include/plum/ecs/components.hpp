@@ -269,6 +269,12 @@ struct StackingContext {
 /// Tag: the entity and its whole subtree are not drawn.
 struct Hidden {};
 
+/// Tag on the entities a widget or building block made for itself: a button's label, a
+/// slider's knob, a dropdown's popup and its rows, a tree's rows, scrollbar tracks... Tools
+/// (the Inspector's entity tree) hide them unless asked. The application's own entities,
+/// also those it puts into a widget (tab pages, window contents), never have it.
+struct WidgetPart {};
+
 /// Clips what is below the entity (its children and their subtrees, not its own visuals)
 /// to its rectangle, like CSS `overflow: hidden`: its LayoutRect when it is laid out, else
 /// `size` from its origin. Rounded by its corner radii (Themed::radius or

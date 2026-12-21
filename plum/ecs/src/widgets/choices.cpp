@@ -44,7 +44,7 @@ constexpr float kSlideSeconds = 0.15F;
 
 float choiceTextSize(flecs::entity e, float size) { return size > 0.0F ? size : themeOf(e.world()).textSize; }
 
-flecs::entity newChild(flecs::entity parent) { return parent.world().entity().child_of(parent); }
+flecs::entity newChild(flecs::entity parent) { return parent.world().entity().child_of(parent).add<WidgetPart>(); }
 
 // A focusable row: indicator, then label.
 void setUpChoiceRow(flecs::entity e) {
@@ -92,8 +92,8 @@ void setUpCheckbox(flecs::entity e) {
           .set<Themed>({.box = ThemeColor::Field, .border = ThemeColor::Border, .interactive = true,
                         .radius = ThemeRadius::Control})
           .set<StateFrom>({e});  // lighter while the row is hovered, darker while pressed
-  const flecs::entity mark = makeLabel(box, std::string{kCheck}, std::round(size * 0.85F), ThemeColor::TextOnAccent);
-  const flecs::entity label = makeLabel(e, c.label, size, ThemeColor::Text);
+  const flecs::entity mark = makeLabel(box, std::string{kCheck}, std::round(size * 0.85F), ThemeColor::TextOnAccent).add<WidgetPart>();
+  const flecs::entity label = makeLabel(e, c.label, size, ThemeColor::Text).add<WidgetPart>();
   e.set<ChoiceParts>({box, mark, label}).add<CheckboxReady>();
   observeToggle(e, &Checkbox::checked);
 }
@@ -120,7 +120,7 @@ void setUpToggle(flecs::entity e) {
                                  .add<Floating>()
                                  .set<BoxVisual>({.size = glm::vec2{height - 4.0F}, .pivot = glm::vec2{0.0F}})
                                  .set<Themed>({.box = ThemeColor::TextOnAccent, .radius = ThemeRadius::Round});
-  const flecs::entity label = makeLabel(e, t.label, t.size > 0.0F ? t.size : 0.0F, ThemeColor::Text);
+  const flecs::entity label = makeLabel(e, t.label, t.size > 0.0F ? t.size : 0.0F, ThemeColor::Text).add<WidgetPart>();
   e.set<ChoiceParts>({track, knob, label}).set<KnobSlide>({}).add<ToggleReady>();
   observeToggle(e, &ToggleSwitch::on);
 }
@@ -203,7 +203,7 @@ void buildRadioRows(flecs::entity group) {
                                   .set<LayoutItem>({SizeRule::fixed(dotSide), SizeRule::fixed(dotSide)})
                                   .set<BoxVisual>({})
                                   .set<Themed>({.box = ThemeColor::Accent, .radius = ThemeRadius::Round});
-    const flecs::entity label = makeLabel(row, g.options[static_cast<std::size_t>(i)], size, ThemeColor::Text);
+    const flecs::entity label = makeLabel(row, g.options[static_cast<std::size_t>(i)], size, ThemeColor::Text).add<WidgetPart>();
     row.set<ChoiceParts>({circle, dot, label});
     onClick(row, [](flecs::entity self) { selectRadio(self.parent(), self.get<RadioOption>().index); });
     // Arrow keys choose the next or previous option (wrapping) and take focus along.

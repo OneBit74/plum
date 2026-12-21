@@ -255,7 +255,7 @@ void FocusManager::updateRing(flecs::world world) {
   const FocusRingStyle style = world.has<FocusRingStyle>() ? world.get<FocusRingStyle>() : FocusRingStyle{};
   // The ring is a child of the focused entity, so it is deleted with it: make a new one.
   if (!alive(ring_)) {
-    ring_ = world.entity().add<FocusRing>().add<Floating>().set<Transform2D>({}).set<BorderVisual>({}).add<Hidden>();
+    ring_ = world.entity().add<FocusRing>().add<WidgetPart>().add<Floating>().set<Transform2D>({}).set<BorderVisual>({}).add<Hidden>();
   }
   // Where the focused entity is drawn: its laid-out rect, else its box or image.
   std::optional<glm::vec4> area;  // top-left x, y, width, height in its local space

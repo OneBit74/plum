@@ -266,10 +266,10 @@ void UiSystem::showInCanvas(flecs::entity root, flecs::entity window, int count,
       .set<Draggable>({})  // by its background and title (its controls keep their presses)
       .set<StackingContext>({});
   // A title row first: the title and a close button that asks like an OS window's.
-  const flecs::entity row = world.entity().child_of(window).set<LayoutContainer>(
+  const flecs::entity row = world.entity().child_of(window).add<WidgetPart>().set<LayoutContainer>(
       {.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center});
-  const flecs::entity title = makeLabel(row, config.title, themeOf(world).smallTextSize, ThemeColor::TextDim);
-  const flecs::entity close = makeButton(row, "\u00d7", {.role = ThemeColor::Surface, .padding = {6.0F, 0.0F, 6.0F, 0.0F}});
+  const flecs::entity title = makeLabel(row, config.title, themeOf(world).smallTextSize, ThemeColor::TextDim).add<WidgetPart>();
+  const flecs::entity close = makeButton(row, "\u00d7", {.role = ThemeColor::Surface, .padding = {6.0F, 0.0F, 6.0F, 0.0F}}).add<WidgetPart>();
   close.ensure<LayoutItem>().pushToEnd = true;
   close.observe<Click>([window](Click& click) {
     click.handled = true;

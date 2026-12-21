@@ -393,11 +393,15 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: dev mode on$/, 'the switch');
     const title = await anchorOf('InspectorTitle');
     const close = await anchorOf('InspectorClose');
+    const rootRow = await anchorOf('InspectorRoot');
     await sleep(300);
     const shot = await send('Page.captureScreenshot', { format: 'png' });
     if (shot.result?.data) {
       fs.writeFileSync(screenshot.replace(/\.png$/, '-dev-mode.png'), Buffer.from(shot.result.data, 'base64'));
     }
+    // Its entity tree lists the sandbox's world: a click on the first row selects the root.
+    await click(rootRow.x, rootRow.y);
+    await expectLine(/sandbox: inspector selected scene #\d+/, 'the root row in the entity tree');
     // Dragged by its title, then closed by its own button where it went: both reach the
     // Inspector (its close button turns dev mode off, which the sandbox reports).
     await drag([title.x, title.y], [title.x + 400, title.y + 250]);

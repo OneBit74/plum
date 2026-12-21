@@ -149,6 +149,7 @@ void setUpDropdown(flecs::entity dropdown) {
   flecs::world world = dropdown.world();
   const flecs::entity label = world.entity()
                                   .child_of(dropdown)
+                                  .add<WidgetPart>()
                                   .set<Transform2D>({})
                                   .set<DrawOrder>(order)
                                   .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
@@ -156,6 +157,7 @@ void setUpDropdown(flecs::entity dropdown) {
   styleText(label, d.textColor, ThemeColor::Text);
   const flecs::entity arrow = world.entity()
                                   .child_of(dropdown)
+                                  .add<WidgetPart>()
                                   .set<Transform2D>({})
                                   .set<DrawOrder>(order)
                                   .set<LayoutItem>({})

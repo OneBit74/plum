@@ -167,6 +167,7 @@ void registerScrollComponents(flecs::world& world) {
       container.world()
           .entity()
           .child_of(container)
+          .add<WidgetPart>()
           .set<ScrollbarTrack>({axis})
           .add<Floating>()
           .set<Transform2D>({})

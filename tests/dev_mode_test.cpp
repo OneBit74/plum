@@ -23,12 +23,16 @@
 #include "plum/ecs/widgets.hpp"
 #include "plum/settings/settings_store.hpp"
 #include "fake_windows.hpp"
+#if PLUM_DEV_TOOLS
+#include "entity_tree.hpp"
+#endif
 #include "mocks.hpp"
 
 namespace {
 
 using namespace plum;
 using ::testing::_;
+using ::testing::ElementsAre;
 using ::testing::NiceMock;
 using ::testing::Return;
 
@@ -162,6 +166,64 @@ TEST_F(DevModeTest, TheInspectorReadsTheApplicationsWorld) {
   EXPECT_NE(countLine(), before);
 }
 
+// The entity tree lists the application's root and native windows, follows the world after
+// each application update, and keeps the selection in step with dev::select/selected.
+TEST_F(DevModeTest, TheEntityTreeFollowsTheApplicationsWorldAndTheSelection) {
+  const flecs::entity tools = makeNativeWindow(world, {.title = "Tools"});
+  dev::setEnabled(ui, true);
+  frame();
+  const flecs::entity tree = dev::entityTree(ui);
+  ASSERT_TRUE(tree.is_alive());
+  EXPECT_NE(tree.world().c_ptr(), world.c_ptr());
+  const auto keys = [&] {
+    std::vector<std::uint64_t> out;
+    for (const TreeItem& item : tree.get<TreeView>().items) {
+      out.push_back(item.key);
+    }
+    return out;
+  };
+  EXPECT_THAT(keys(), ElementsAre(root.id(), tools.id()));
+
+  // Selecting from code opens the ancestors and marks the row.
+  const flecs::entity panel = makeWindow(root);
+  const flecs::entity button = makeButton(panel, "Apply");
+  dev::select(ui, button);
+  frame();
+  EXPECT_EQ(dev::selected(ui), button);
+  EXPECT_THAT(keys(), ElementsAre(root.id(), panel.id(), button.id(), tools.id()));
+  EXPECT_EQ(tree.get<TreeView>().selected, button.id());
+  EXPECT_TRUE(treeRow(tree, button.id()).is_valid());
+  const auto texts = inspectorTexts();
+  EXPECT_NE(std::ranges::find(texts, "Selected: " + dev::entityLabel(button)), texts.end());
+
+  // A widget part selected: its nearest listed ancestor's row is marked.
+  dev::select(ui, button.get<Button>().label);
+  frame();
+  EXPECT_EQ(dev::selected(ui), button.get<Button>().label);
+  EXPECT_EQ(tree.get<TreeView>().selected, button.id());
+
+  // The user selects a row (the widget emits TreeSelectionChanged).
+  tree.emit<TreeSelectionChanged>({panel.id()});
+  EXPECT_EQ(dev::selected(ui), panel);
+
+  // The application changes its world: the tree follows in the same frame.
+  const flecs::entity status = makeLabel(panel, "Saved");
+  frame();
+  EXPECT_THAT(keys(), ElementsAre(root.id(), panel.id(), button.id(), status.id(), tools.id()));
+  panel.destruct();
+  frame();
+  EXPECT_FALSE(dev::selected(ui).is_valid());
+  EXPECT_THAT(keys(), ElementsAre(root.id(), tools.id()));
+  EXPECT_FALSE(tree.get<TreeView>().selected.has_value());
+
+  // Without dev mode the selection is kept and the tree is gone.
+  dev::select(ui, tools);
+  dev::setEnabled(ui, false);
+  frame();
+  EXPECT_FALSE(dev::entityTree(ui).is_valid());
+  EXPECT_EQ(dev::selected(ui), tools);
+}
+
 // The application's components are described for the Inspector once dev mode first turns
 // on; a world that never turns it on gets no descriptions.
 TEST_F(DevModeTest, TurningDevModeOnDescribesTheApplicationsComponents) {
@@ -199,10 +261,10 @@ TEST_F(DevModeTest, ScreenReadersGetTheInspectorInItsWindowAndTheMainTreeStaysTh
   frame();
   ASSERT_EQ(access.others.size(), 1U);
   EXPECT_EQ(access.others[0]->title, "Inspector");
-  EXPECT_NE(std::ranges::find(access.others[0]->names, std::string{"Inspector"}), access.others[0]->names.end());
+  EXPECT_NE(std::ranges::find(access.others[0]->names, std::string{"Widget parts"}), access.others[0]->names.end());
   // The main window's tree is the application's: never replaced by the Inspector's world.
   EXPECT_NE(std::ranges::find(access.names, std::string{"Apply"}), access.names.end());
-  EXPECT_EQ(std::ranges::find(access.names, std::string{"Inspector"}), access.names.end());
+  EXPECT_EQ(std::ranges::find(access.names, std::string{"Widget parts"}), access.names.end());
 }
 
 TEST_F(DevModeTest, WithoutOsWindowsTheInspectorIsAWindowInThePageOnTheDevLayer) {
@@ -296,6 +358,9 @@ TEST(DevModeStubsTest, CompileAndDoNothing) {
   dev::setEnabled(ui, true);
   EXPECT_FALSE(dev::isEnabled(ui));
   EXPECT_FALSE(dev::inspectorWindow(ui).is_valid());
+  dev::select(ui, world.entity());
+  EXPECT_FALSE(dev::selected(ui).is_valid());
+  EXPECT_FALSE(dev::entityTree(ui).is_valid());
 }
 
 #endif

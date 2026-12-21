@@ -39,6 +39,7 @@ void setUpProgressBar(flecs::entity bar) {
   bar.set<Themed>({.box = ThemeColor::Field, .radius = ThemeRadius::Round});
   const flecs::entity fill = bar.world().entity()
                                  .child_of(bar)
+                                 .add<WidgetPart>()
                                  .set<Transform2D>({})
                                  .set<BoxVisual>({.pivot = {0.0F, 0.0F}})
                                  .set<Themed>({.box = ThemeColor::Accent, .radius = ThemeRadius::Round})

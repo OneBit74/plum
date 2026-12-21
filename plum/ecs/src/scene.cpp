@@ -671,6 +671,7 @@ void registerSceneComponents(flecs::world& world) {
       .each([](flecs::entity entity, TextField& field) { resolveFont(entity, field.fontPath, field.font); });
   world.component<TextVisual>().add(flecs::With, transform);
   world.component<Hidden>();
+  world.component<WidgetPart>();
 }
 
 void registerFontAssets(flecs::world& world, IFontCache& cache,

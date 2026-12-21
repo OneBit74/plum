@@ -28,6 +28,7 @@ flecs::entity makePopup(flecs::entity owner, const std::optional<glm::vec4>& col
   const flecs::entity popup =
       owner.world().entity()
           .child_of(topOf(owner))
+          .add<WidgetPart>()
           .set<Transform2D>({})
           .set<DrawOrder>({.layer = effectiveDrawOrder(owner).layer})
           .set<LayoutContainer>({.direction = LayoutDirection::Column, .padding = {2, 2, 2, 2},
@@ -66,6 +67,7 @@ flecs::entity makeMenuRow(flecs::entity popup, const std::string& text, bool che
   flecs::world world = popup.world();
   const flecs::entity row = world.entity()
                                 .child_of(popup)
+                                .add<WidgetPart>()
                                 .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
                                 .set<LayoutContainer>({.direction = LayoutDirection::Row,
                                                        .padding = {8, kRowPadding, 8, kRowPadding}, .gap = 6,
@@ -74,10 +76,12 @@ flecs::entity makeMenuRow(flecs::entity popup, const std::string& text, bool che
                                 .add<Interactive>();
   // A check mark column (filled when checked), then the text.
   const flecs::entity mark = world.entity().child_of(row)
+      .add<WidgetPart>()
       .set<LayoutItem>({SizeRule::fixed(style.size), SizeRule::fit()})
       .set<TextVisual>({.text = checked ? std::string{kCheck} : std::string{}, .size = style.size});
   styleText(mark, style.textColor, ThemeColor::Text);
   const flecs::entity label = world.entity().child_of(row)
+      .add<WidgetPart>()
       .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
       .set<TextVisual>({.text = text, .size = style.size});
   styleText(label, style.textColor, ThemeColor::Text);
@@ -103,9 +107,11 @@ void styleMenuRow(flecs::entity row, bool highlighted, bool enabled, const MenuR
 flecs::entity makeMenuHeader(flecs::entity popup, const std::string& text, const MenuRowStyle& style) {
   const flecs::entity header = popup.world().entity()
       .child_of(popup)
+      .add<WidgetPart>()
       .set<LayoutContainer>({.padding = {8, 6, 8, 2}})
       .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
   const flecs::entity label = popup.world().entity().child_of(header)
+      .add<WidgetPart>()
       .set<TextVisual>({.text = text, .size = std::round(style.size * 0.8F)});
   styleText(label, std::nullopt, ThemeColor::TextDim);
   return header;

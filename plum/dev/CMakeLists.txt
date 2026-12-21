@@ -2,7 +2,7 @@
 # library; without, only the header remains, whose functions are empty inline stubs, so
 # applications build unchanged and link nothing of it.
 if(PLUM_DEV_TOOLS)
-  add_library(plum_dev STATIC src/dev_mode.cpp)
+  add_library(plum_dev STATIC src/dev_mode.cpp src/entity_tree.cpp)
   target_include_directories(plum_dev PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
   target_link_libraries(plum_dev PUBLIC plum_ecs)
   plum_target_defaults(plum_dev)
