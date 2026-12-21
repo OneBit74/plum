@@ -284,6 +284,7 @@ void registerLayoutReflection(flecs::world& world) {
 void registerInteractionReflection(flecs::world& world) {
   as<Interactive>(world, kEditable);
   as<TracksPointer>(world, kEditable);
+  as<TakesWheel>(world, kEditable);
   as<StateFrom>(world, kEditable).member(&StateFrom::source, "source");
   as<Draggable>(world, kEditable)
       .member(&Draggable::target, "target")
@@ -314,7 +315,7 @@ void registerInteractionReflection(flecs::world& world) {
       .member(&Modal::closeOnEscape, "closeOnEscape")
       .member(&Modal::closeOnOutsideClick, "closeOnOutsideClick")
       .member(&Modal::dim, "dim");
-  events<Click, ContextRequested, PointerHeld, DragStart, DragMove, DragEnd, DragEnter, DragLeave, Drop, SnapEnter,
+  events<Click, ContextRequested, PointerHeld, WheelTurned, DragStart, DragMove, DragEnd, DragEnter, DragLeave, Drop, SnapEnter,
          SnapLeave, Snapped, Unsnapped, CloseRequested, UserAction>(world);
   internal<PointerPosition, AfterEventsQueue>(world);
 }

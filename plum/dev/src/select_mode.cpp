@@ -63,7 +63,8 @@ HoverOverlay::HoverOverlay(flecs::world& world, float textSize) : textSize_(text
   text_ = spawn(tag_, TextVisual{.size = textSize_, .color = kTagText, .features = "tnum"}, on(13.0F));
 }
 
-void HoverOverlay::show(flecs::entity target, glm::vec2 windowSize, const IRenderer& renderer) {
+void HoverOverlay::show(flecs::entity target, const ClipRect& within, const IRenderer& renderer,
+                        const glm::mat3& view) {
   const WorldTransform2D* world = target.is_alive() ? target.try_get<WorldTransform2D>() : nullptr;
   const std::optional<VisualArea> area = world != nullptr ? visualArea(target, &renderer) : std::nullopt;
   if (!area) {
@@ -73,7 +74,7 @@ void HoverOverlay::show(flecs::entity target, glm::vec2 windowSize, const IRende
   target_ = target;
   // The frame takes the target's world transform (translation, rotation, scale: what
   // Transform2D chains make; a skew from non-uniform scales under turns is left out).
-  const glm::mat3& m = world->matrix;
+  const glm::mat3 m = view * world->matrix;
   const Affine2DParts parts = decomposeAffine2D(m);
   const float scaleX = parts.scale.x;
   const float scaleY = parts.scale.y;
@@ -102,14 +103,14 @@ void HoverOverlay::show(flecs::entity target, glm::vec2 windowSize, const IRende
     text_.ensure<TextVisual>().text = text;
     text_.modified<TextVisual>();
   }
-  updateLayout(tag_, windowSize, renderer);
+  updateLayout(tag_, within.max - within.min, renderer);
   const glm::vec2 tagSize = tag_.get<LayoutRect>().size;
   const ClipRect bounds = transformedBounds(m, area->center - (area->size * 0.5F), area->center + (area->size * 0.5F));
   glm::vec2 at{bounds.min.x, bounds.min.y - kTagGap - tagSize.y};
-  if (at.y < 0.0F) {
+  if (at.y < within.min.y) {
     at.y = bounds.max.y + kTagGap;
   }
-  at = glm::clamp(at, glm::vec2{0.0F}, glm::max(windowSize - tagSize, glm::vec2{0.0F}));
+  at = glm::clamp(at, within.min, glm::max(within.max - tagSize, within.min));
   tag_.set<Transform2D>({.position = glm::round(at)});
   updateWorldTransforms(root_);
 }
@@ -117,6 +118,12 @@ void HoverOverlay::show(flecs::entity target, glm::vec2 windowSize, const IRende
 void HoverOverlay::draw(IRenderer& renderer) const {
   if (target_.is_alive()) {
     submitDrawables(root_, renderer);
+  }
+}
+
+void HoverOverlay::draw(IRenderer& renderer, const ClipRect& clip, const EffectiveDrawOrder& order) const {
+  if (target_.is_alive()) {
+    drawSubtree(root_, renderer, {.clip = clip, .order = order});
   }
 }
 

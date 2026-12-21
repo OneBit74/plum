@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include <glm/gtc/constants.hpp>
+
 #include <limits>
 #include <memory>
 #include <optional>
@@ -609,6 +611,40 @@ TEST_F(ScrollInteractionTest, RemovingScrollContainerRemovesItsTracks) {
   hover({0, 0});
   list.destruct();  // and deleting a container with tracks is fine
   hover({0, 0});
+}
+
+// A TakesWheel entity under the pointer gets the wheel as WheelTurned instead of the list
+// around it scrolling; a list inside a TakesWheel entity still scrolls itself. The canvas is
+// turned: `local` is the pointer in its own coordinates.
+TEST_F(ScrollTest, TakesWheelGetsTheWheelInsteadOfTheListAroundIt) {
+  const flecs::entity canvas = world.entity()
+                                   .child_of(rows[1])
+                                   .set<Transform2D>({.position = {100, 20}, .rotation = glm::half_pi<float>()})
+                                   .set<plum::BoxVisual>({.size = {60, 20}})
+                                   .add<plum::Interactive>()
+                                   .add<plum::TakesWheel>();
+  std::vector<plum::WheelTurned> turned;
+  canvas.observe<plum::WheelTurned>([&turned](plum::WheelTurned& wheel) { turned.push_back(wheel); });
+  frame();
+  // The canvas's middle is at (150, 120); 20 px further down is 20 px along its x axis.
+  frame({0.5F, -2.0F}, {150, 140});
+  ASSERT_EQ(turned.size(), 1U);
+  EXPECT_EQ(turned[0].steps, glm::vec2(0.5F, -2.0F));
+  EXPECT_EQ(turned[0].position, glm::vec2(150, 140));
+  EXPECT_NEAR(turned[0].local.x, 20.0F, 1e-3F);
+  EXPECT_NEAR(turned[0].local.y, 0.0F, 1e-3F);
+  EXPECT_EQ(state().offset.y, 0.0F) << "the canvas took the wheel";
+  frame({0, -1}, {150, 60});  // beside the canvas: the list scrolls
+  EXPECT_EQ(turned.size(), 1U);
+  EXPECT_GT(state().offset.y, 0.0F);
+  // Around the list: the list comes first and scrolls.
+  root.add<plum::TakesWheel>();
+  std::vector<plum::WheelTurned> atRoot;
+  root.observe<plum::WheelTurned>([&atRoot](plum::WheelTurned& wheel) { atRoot.push_back(wheel); });
+  const float before = state().offset.y;
+  frame({0, -1}, {80, 60});  // left of the canvas, which has moved up with the rows
+  EXPECT_TRUE(atRoot.empty());
+  EXPECT_GT(state().offset.y, before);
 }
 
 }  // namespace

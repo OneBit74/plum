@@ -501,6 +501,12 @@ in the same commit (see `CLAUDE.md`).
   down the scene that enters a clipping entity (scroll container or `ClipsChildren`) only
   when its exact clip contains the point (its rect and rounded corners through its world
   transform, as picking tests them), so a turned list is not hit beside it.
+- **Wheel to a canvas** (`takesWheelAt` in `scroll.cpp`). Before the container chain: a walk
+  up from the topmost `Interactive` entity under the pointer (`pickTopmost`, so modals and
+  windows in front count) that returns the first `TakesWheel` entity, or nothing when a
+  `ScrollContainer` comes first; a found one gets `WheelTurned` (the pointer mapped by its
+  inverse world transform for `local`) and the chain is skipped for that frame. A text
+  field under the pointer that can still scroll keeps the wheel.
 - **Submenu aim** (`widgets/context_menu.cpp`). Hover moves a menu's highlight at once;
   a submenu switch (open another, or close the open one) waits as a pending (level, item)
   until the pointer rested `submenuDelay` on the clock, with a frame requested for the
@@ -727,6 +733,18 @@ in the same commit (see `CLAUDE.md`).
   (`TracksPointer`; `PointerHeld` carries the modifiers), so presses there are the
   Inspector's like any widget's; the drags' writes happen in the Inspector's update and are
   laid out by `applyDevChanges` (below) before the frame is drawn.
+- **Render view fit, zoom and pan** (`render_view.cpp`). The fit: zoom z = min(room /
+  drawn size, 4), offset centring the drawn bounds, rounded to physical pixels. It is kept
+  (no new fit) while the new one would move the bounds' two corners by at most 2 px and the
+  root and panel area are the same, so a caret or a changing digit does not make the view
+  wobble by a pixel every frame. Wheel steps n over the panel: pan by 48 n px, or with
+  Ctrl / the primary modifier zoom by 1.25^n about the pointer a: V' = T(a) S(k) T(-a) V,
+  k clamped so the zoom stays within 1/32..64. A view set by hand is stored relative to
+  the panel's top-left (T(-panel) V') and applied as T(panel) H each frame, so it moves
+  with the panel (an in-page Inspector dragged, a taller window); Fit or a new root drops
+  it. The hover outline in the view picks with `pickVisual` from the root at V^-1 p, except
+  over a handle of the selection (other than the inside area), while the panel is pressed
+  or during a drag; its label is kept inside the panel.
 - **Edits after the update:** the Inspector's world is updated after the application's,
   so its edits come after the application's layout. Each write (and each undo or redo of
   an Inspector step, wrapped in a counting command) increments a counter; when it moved,

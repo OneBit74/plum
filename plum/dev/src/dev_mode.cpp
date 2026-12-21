@@ -181,6 +181,7 @@ class Inspector final : public DevHooks {
     }
     if (window_.is_valid()) {
       updateSelection(ui, root, renderer);
+      updateViewHover(root, renderer);
     }
     if (closeRequested_) {  // the Inspector window's close button, seen by that update
       closeRequested_ = false;
@@ -248,10 +249,13 @@ class Inspector final : public DevHooks {
     const IWindow* os = ui_->nativeWindow(window_);
     const auto draw = [this](IRenderer& r) {
       render_->draw(r);
+      EffectiveDrawOrder above = render_->order();
+      above.z += 1000.0F;
       if (viewSelection_->target().is_valid()) {  // the selection's handles over the view
-        EffectiveDrawOrder above = render_->order();
-        above.z += 1000.0F;
         viewSelection_->draw(r, render_->area(), above);
+      }
+      if (viewHover_->target().is_valid()) {  // then the hover outline and its label
+        viewHover_->draw(r, render_->area(), above);
       }
     };
     if (!surface || os == nullptr) {
@@ -289,6 +293,45 @@ class Inspector final : public DevHooks {
       viewHeld_ = false;
       viewReleasedAt_ = held.position;
       endViewDrag();
+    }
+  }
+
+  // The wheel over the render view's panel: pans it; with Ctrl (a pinch in browsers) or the
+  // platform's primary modifier, zooms it about the pointer. Not while a handle is dragged.
+  void onViewWheel(const WheelTurned& wheel) {
+    if (!render_ || viewDrag_) {
+      return;
+    }
+    const ShortcutStyle style = shortcutStyleOf(*world_);
+    if (wheel.modifiers.control || primaryModifier(wheel.modifiers, style)) {
+      render_->zoomAt(wheel.position, std::pow(kWheelZoom, wheel.steps.y));
+    } else {
+      render_->pan(wheel.steps * kWheelPan);
+    }
+    viewPicker_.forget();  // the same place in the view is now another place
+  }
+
+  // The entity under the pointer in the render view, outlined there as select mode does in
+  // the application's windows (not over a handle, not while the view is pressed).
+  void updateViewHover(flecs::entity appRoot, const IRenderer& renderer) {
+    flecs::entity target;
+    const std::optional<glm::mat3> view = render_ ? render_->transform() : std::nullopt;
+    const PointerPosition* pointer = world_->try_get<PointerPosition>();
+    if (view && pointer != nullptr && pointer->inside && render_->panel().has<Hovered>() && !viewHeld_ &&
+        !viewDrag_) {
+      const Handle handle =
+          viewSelection_->target().is_valid() ? viewSelection_->hit(pointer->position) : Handle::None;
+      if (handle == Handle::None || handle == Handle::Move) {
+        target = pickVisual(render_->root(), transformPoint(glm::inverse(*view), pointer->position), &renderer);
+      }
+    }
+    if (target != viewHover_->target()) {
+      requestFrame(appRoot.world());  // drawn where the pointer is now
+    }
+    if (view) {
+      viewHover_->show(target, render_->area(), renderer, *view);
+    } else {
+      viewHover_->hide();
     }
   }
 
@@ -366,6 +409,9 @@ class Inspector final : public DevHooks {
     return overlay_ && window_.is_valid() ? overlay_->target() : flecs::entity{};
   }
   [[nodiscard]] const HoverOverlay* overlay() const { return overlay_.get(); }
+  [[nodiscard]] flecs::entity viewHovered() const {
+    return viewHover_ && window_.is_valid() ? viewHover_->target() : flecs::entity{};
+  }
   [[nodiscard]] std::optional<glm::vec2> handlePosition(Handle handle) const {
     return selection_ && window_.is_valid() ? selection_->position(handle) : std::nullopt;
   }
@@ -384,6 +430,7 @@ class Inspector final : public DevHooks {
     if (selection_) {
       selection_->hide();
       viewSelection_->hide();
+      viewHover_->hide();
     }
     if (tree_.is_alive()) {
       keptExpanded_ = filter_.text.empty() ? tree_.get<TreeView>().expanded : unfilteredExpanded_;
@@ -543,7 +590,7 @@ class Inspector final : public DevHooks {
     if (target != overlay_->target()) {
       requestFrame(root.world());  // drawn where the pointer is now
     }
-    overlay_->show(target, size, renderer);
+    overlay_->show(target, ClipRect{glm::vec2{0.0F}, size}, renderer);
   }
 
   [[nodiscard]] static bool selectShortcut(std::span<const InputEvent> events, ShortcutStyle style) {
@@ -610,6 +657,7 @@ class Inspector final : public DevHooks {
       overlay_ = std::make_unique<HoverOverlay>(*world_, themeOf(*world_).smallTextSize);
       selection_ = std::make_unique<SelectionOverlay>(*world_);
       viewSelection_ = std::make_unique<SelectionOverlay>(*world_);
+      viewHover_ = std::make_unique<HoverOverlay>(*world_, themeOf(*world_).smallTextSize);
     }
     selectMode_ = true;  // on when dev mode opens (D5)
     window_ = makeNativeWindow(*world_, {.title = "Inspector", .size = {760.0F, 680.0F}})
@@ -663,6 +711,7 @@ class Inspector final : public DevHooks {
     detail_ = std::make_unique<DetailPanel>(right, history_, writes_, small, [this](flecs::entity e) { select(e); });
     render_ = std::make_unique<RenderView>(right, small);
     render_->panel().observe<PointerHeld>([this](PointerHeld& held) { onViewPointer(held); });
+    render_->panel().observe<WheelTurned>([this](WheelTurned& wheel) { onViewWheel(wheel); });
     detail_->show(selected());
     count_ = makeLabel(window_, "", small, ThemeColor::TextDim);
     shownCount_ = std::numeric_limits<std::size_t>::max();
@@ -787,9 +836,12 @@ class Inspector final : public DevHooks {
   // clicks there select.
   std::unique_ptr<SelectionOverlay> viewSelection_;
   std::optional<HandleDrag> viewDrag_;
+  std::unique_ptr<HoverOverlay> viewHover_;  // the hover outline in the render view
   ClickPicker viewPicker_;
   glm::vec2 viewReleasedAt_{0.0F};  // where the last press on the view was released
   static constexpr float kClickReach = 3.0F;  // pixels: a handle press released this close is a click
+  static constexpr float kWheelZoom = 1.25F;  // the render view's zoom per wheel step
+  static constexpr float kWheelPan = 48.0F;   // pixels it pans per wheel step (a list's wheelStep)
   bool viewHeld_{false};  // a press on the view is held
   flecs::entity_t dragWindow_{0};   // ... in this window of the application
   flecs::entity selectSwitch_;
@@ -913,6 +965,11 @@ std::optional<glm::mat3> renderViewTransform(const UiSystem& ui) {
   const Inspector* inspector = inspectorOf(ui);
   const RenderView* view = inspector != nullptr ? inspector->renderView() : nullptr;
   return view != nullptr ? view->transform() : std::nullopt;
+}
+
+flecs::entity renderViewHovered(const UiSystem& ui) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr ? inspector->viewHovered() : flecs::entity{};
 }
 
 flecs::entity entityTree(const UiSystem& ui) {

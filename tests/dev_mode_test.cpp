@@ -1174,6 +1174,35 @@ class RenderViewTest : public DevModeTest {
     inView(at, true);
     inView(at, false);
   }
+  // The wheel turned `steps` over `at` for one frame.
+  void wheelInView(glm::vec2 at, glm::vec2 steps, KeyModifiers modifiers = {}) {
+    system.made.front()->pointerState = {.position = at, .inside = true, .wheel = steps, .modifiers = modifiers};
+    frame();
+    system.made.front()->pointerState.wheel = {};
+  }
+  // The Inspector's interactive entity (a button) whose text is `text`, or an invalid one.
+  flecs::entity buttonWith(std::string_view text) {
+    flecs::entity button;
+    dev::inspectorWindow(ui).world().each([&](flecs::entity e, const TextVisual& visual) {
+      if (visual.text == text) {
+        for (button = e; button.is_valid() && !button.has<Interactive>(); button = button.parent()) {
+        }
+      }
+    });
+    return button;
+  }
+  // Whether the Inspector shows a text `text` (not hidden, nor inside something hidden).
+  bool showsText(std::string_view text) {
+    bool found = false;
+    dev::inspectorWindow(ui).world().each([&](flecs::entity e, const TextVisual& visual) {
+      bool hidden = false;
+      for (flecs::entity p = e; p.is_valid(); p = p.parent()) {
+        hidden = hidden || p.has<Hidden>();
+      }
+      found = found || (visual.text == text && !hidden);
+    });
+    return found;
+  }
   void dragInView(glm::vec2 from, glm::vec2 to, KeyModifiers modifiers = {}) {
     inView(from, true, modifiers);
     inView(glm::mix(from, to, 0.5F), true, modifiers);
@@ -1329,6 +1358,111 @@ TEST_F(RenderViewTest, HandlesInTheViewResizeTurnAndMoveWithTheFitHeldDuringTheD
   EXPECT_EQ(dev::selected(ui), panel);
 }
 
+TEST_F(RenderViewTest, TheWheelPansAndZoomsTheViewAndWhatIsUnderThePointerIsOutlined) {
+  const flecs::entity card = spawn(root, Transform2D{.position = {300, 200}}, BoxVisual{.size = {200, 100}, .pivot = {0, 0}});
+  const flecs::entity inner =
+      spawn(card, Transform2D{.position = {20, 20}, .rotation = 0.5F}, BoxVisual{.size = {40, 30}, .pivot = {0, 0}});
+  const flecs::entity other = spawn(root, Transform2D{.position = {50, 50}}, BoxVisual{.size = {20, 20}});
+  selectAndShow(card);
+  const glm::mat3 fitted = *dev::renderViewTransform(ui);
+  const float zoom = fitted[0][0];
+  EXPECT_FALSE(showsText("Fit"));
+
+  // The hover outline follows the pointer in the view: the turned inner box where it is
+  // drawn, the card inside the inner box's upright bounds but beside it, nothing over a
+  // handle of the selection.
+  const auto onInnerAt = [&] { return shown(transformPoint(inner.get<WorldTransform2D>().matrix, {30, 20})); };
+  inView(onInnerAt(), false);
+  EXPECT_EQ(dev::renderViewHovered(ui), inner);
+  inView(shown(transformPoint(card.get<WorldTransform2D>().matrix, {40, 25})), false);
+  EXPECT_EQ(dev::renderViewHovered(ui), card);
+  inView(viewHandle(dev::Handle::Rotate), false);
+  EXPECT_FALSE(dev::renderViewHovered(ui).is_valid());
+  EXPECT_FALSE(dev::hovered(ui).is_valid()) << "the application's own outline is not involved";
+
+  // The wheel pans by 48 pixels a step; the zoom stays, and a Fit button appears.
+  const glm::vec2 middle = shown({400, 250});
+  wheelInView(middle, {0.5F, -1.0F});
+  glm::mat3 view = *dev::renderViewTransform(ui);
+  EXPECT_EQ(view[0][0], zoom);
+  EXPECT_NEAR(view[2].x - fitted[2].x, 24.0F, 1.0e-3F);
+  EXPECT_NEAR(view[2].y - fitted[2].y, -48.0F, 1.0e-3F);
+  frame();
+  EXPECT_TRUE(showsText("Fit"));
+
+  // Ctrl+wheel zooms about the pointer: the point under it stays there.
+  const glm::vec2 at = middle + glm::vec2{-30, 10};
+  const glm::vec2 under = transformPoint(glm::inverse(view), at);
+  wheelInView(at, {0, 2}, {.control = true});
+  view = *dev::renderViewTransform(ui);
+  EXPECT_NEAR(view[0][0], zoom * 1.25F * 1.25F, 1.0e-4F);
+  EXPECT_NEAR(glm::distance(shown(under), at), 0.0F, 1.0e-3F);
+  frame();
+  char percent[32];
+  std::snprintf(percent, sizeof percent, "%.0f%%", static_cast<double>(view[0][0] * 100.0F));
+  EXPECT_TRUE(showsText(percent)) << percent;
+  // The handles follow the view, and clicks select through it; the view stays as it is.
+  inView(onInnerAt(), true);
+  inView(onInnerAt(), false);
+  EXPECT_EQ(dev::selected(ui), inner);
+  frame();
+  EXPECT_EQ(*dev::renderViewTransform(ui), view);
+  const glm::vec2 corner = shown(transformPoint(inner.get<WorldTransform2D>().matrix, {40, 30}));
+  EXPECT_NEAR(glm::distance(viewHandle(dev::Handle::BottomRight), corner), 0.0F, 1.0e-3F);
+  // The view zoomed by hand moves with its panel (a taller Inspector window places the
+  // panel lower; an in-page Inspector moves as a whole).
+  const glm::vec2 panelAt = transformPoint(dev::renderView(ui).get<WorldTransform2D>().matrix, {0, 0});
+  system.made.front()->setSize({760, 800});
+  frame();
+  frame();
+  const glm::vec2 panelMoved = transformPoint(dev::renderView(ui).get<WorldTransform2D>().matrix, {0, 0}) - panelAt;
+  EXPECT_GT(panelMoved.y, 50.0F);
+  const glm::mat3 movedView = *dev::renderViewTransform(ui);
+  EXPECT_EQ(movedView[0][0], view[0][0]);
+  EXPECT_NEAR(glm::distance(glm::vec2{movedView[2]} - glm::vec2{view[2]}, panelMoved), 0.0F, 1.0e-3F);
+  // Zooming has limits.
+  wheelInView(at, {0, 100}, {.control = true});
+  EXPECT_NEAR((*dev::renderViewTransform(ui))[0][0], 64.0F, 1.0e-3F);
+  wheelInView(at, {0, -200}, {.control = true});
+  EXPECT_NEAR((*dev::renderViewTransform(ui))[0][0], 1.0F / 32.0F, 1.0e-6F);
+
+  // Fit fits the card again and goes.
+  frame();
+  const flecs::entity fit = buttonWith("Fit");
+  ASSERT_TRUE(fit.is_alive());
+  clickInView(transformPoint(fit.get<WorldTransform2D>().matrix, fit.get<LayoutRect>().size * 0.5F));
+  frame();
+  const glm::mat3 refitted = *dev::renderViewTransform(ui);  // as before, in the moved panel
+  EXPECT_EQ(refitted[0][0], fitted[0][0]);
+  EXPECT_NEAR(glm::distance(glm::vec2{refitted[2]} - glm::vec2{fitted[2]}, panelMoved), 0.0F, 1.0e-3F);
+  EXPECT_FALSE(showsText("Fit"));
+  // A new entity shown is fitted, whatever the view was before.
+  wheelInView(shown({400, 250}), {0, -1});
+  EXPECT_NE(*dev::renderViewTransform(ui), refitted);
+  dev::select(ui, other);
+  frame();
+  frame();
+  EXPECT_EQ((*dev::renderViewTransform(ui))[0][0], 4.0F);
+  EXPECT_FALSE(showsText("Fit"));
+}
+
+TEST_F(RenderViewTest, SmallChangesOfWhatIsDrawnKeepTheFit) {
+  const flecs::entity card = spawn(root, Transform2D{.position = {300, 200}}, BoxVisual{.size = {200, 100}, .pivot = {0, 0}});
+  const flecs::entity caret = spawn(card, Transform2D{.position = {199, 10}}, BoxVisual{.size = {2, 16}, .pivot = {0, 0}});
+  selectAndShow(card);
+  const glm::mat3 fitted = *dev::renderViewTransform(ui);
+  // Something at the edge that comes and goes by a pixel (a caret): the view stays put.
+  for (int i = 0; i < 4; ++i) {
+    caret.set<BoxVisual>({.size = {i % 2 == 0 ? 3.0F : 2.0F, 16}, .pivot = {0, 0}});
+    frame();
+    EXPECT_EQ(*dev::renderViewTransform(ui), fitted);
+  }
+  // Grown well past the card: fitted anew.
+  caret.set<BoxVisual>({.size = {2, 150}, .pivot = {0, 0}});
+  frame();
+  EXPECT_LT((*dev::renderViewTransform(ui))[0][0], fitted[0][0] * 0.9F);
+}
+
 TEST_F(DevModeTest, TheBreadcrumbSelectsAnAncestor) {
   const flecs::entity panel = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {200, 100}});
   const flecs::entity box = spawn(panel, Transform2D{}, BoxVisual{.size = {20, 20}});
@@ -1363,6 +1497,7 @@ TEST(DevModeStubsTest, CompileAndDoNothing) {
   EXPECT_FALSE(dev::hovered(ui).is_valid());
   EXPECT_FALSE(dev::renderView(ui).is_valid());
   EXPECT_FALSE(dev::renderViewTransform(ui).has_value());
+  EXPECT_FALSE(dev::renderViewHovered(ui).is_valid());
 }
 
 #endif

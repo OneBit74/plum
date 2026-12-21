@@ -157,6 +157,20 @@ ThumbTravel thumbTravel(const ScrollContainer& scroll, int axis) {
   return {kBarInset, scroll.viewport[axis] - (2.0F * kBarInset) - length};
 }
 
+// The TakesWheel entity that takes the wheel at `point` (TakesWheel): the innermost one
+// around the topmost Interactive entity there, unless a ScrollContainer comes first.
+flecs::entity takesWheelAt(flecs::entity root, glm::vec2 point) {
+  for (flecs::entity e = pickTopmost(root, point); e.id() != 0 && e.is_alive(); e = e.parent()) {
+    if (e.has<TakesWheel>()) {
+      return e;
+    }
+    if (e.has<ScrollContainer>()) {
+      return {};
+    }
+  }
+  return {};
+}
+
 }  // namespace
 
 void scrollIntoView(flecs::entity entity) {
@@ -324,7 +338,16 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
       pointer.inside && pointer.wheel != glm::vec2{0.0F} ? pick(root, pointer.position) : flecs::entity{};
   const TextField* fieldUnder = alive(underPointer) ? underPointer.try_get<TextField>() : nullptr;
   const bool fieldTakesWheel = fieldUnder != nullptr && textFieldCanScroll(*fieldUnder, -pointer.wheel.y);
-  if (pointer.inside && pointer.wheel != glm::vec2{0.0F} && !fieldTakesWheel) {
+  const flecs::entity wheelTaker =
+      alive(underPointer) && !fieldTakesWheel ? takesWheelAt(root, pointer.position) : flecs::entity{};
+  if (wheelTaker.is_valid()) {
+    const WorldTransform2D* world = wheelTaker.try_get<WorldTransform2D>();
+    const glm::vec2 local = world != nullptr && std::abs(glm::determinant(world->matrix)) > 1e-12F
+                                ? glm::vec2{glm::inverse(world->matrix) * glm::vec3{pointer.position, 1.0F}}
+                                : pointer.position;
+    wheelTaker.emit<WheelTurned>(
+        {.steps = pointer.wheel, .position = pointer.position, .local = local, .modifiers = pointer.modifiers});
+  } else if (pointer.inside && pointer.wheel != glm::vec2{0.0F} && !fieldTakesWheel) {
     std::vector<flecs::entity> chain;
     containersAt(root, pointer.position, chain);
     std::reverse(chain.begin(), chain.end());

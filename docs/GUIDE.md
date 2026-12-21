@@ -1215,6 +1215,7 @@ tags and emits the pointer events (see [Events](#events)).
 |---|---|---|
 | `Interactive` | tag | Can be hovered, pressed and clicked. Hit area: its `LayoutRect`, else its `BoxVisual` (rounded corners respected), else its `ImageVisual` rectangle. |
 | `TracksPointer` | tag | While held, the entity gets `PointerHeld{position, local, released, modifiers}` at the press, every frame and at the release: for areas that follow the pointer (color fields, canvases, custom sliders). |
+| `TakesWheel` | tag | The wheel over the entity is its own: it gets `WheelTurned{steps, position, local, modifiers}` instead of a scroll container around it scrolling (zoomable canvases, maps, views that pan). Needs `Interactive`. See [What scrolls a container](#what-scrolls-a-container). |
 | `Hovered` | written by `PointerInteraction` | The pointer is over it (topmost entity only). |
 | `Pressed` | written by `PointerInteraction` | The primary button went down on it and is still down. |
 | `PointerPosition{position, inside}` | world singleton, written by `PointerInteraction` | Where the pointer was at the last pointer update (window pixels). Widgets run before it in a frame, so they read the last frame's, matching the `Hovered` tag. |
@@ -1529,7 +1530,12 @@ All in `ScrollInteraction::update`:
   ones (chaining). "Under the pointer" is exact, as for clicks: a turned or rounded
   container takes the wheel only over its drawn shape, and content clipped away by an
   outer container or `ClipsChildren` takes none. Shift+wheel scrolls sideways. A multi-line text field under the
-  pointer that can still scroll takes the wheel first.
+  pointer that can still scroll takes the wheel first. A `TakesWheel` entity around the
+  topmost `Interactive` one under the pointer, with no scroll container in between, takes
+  it instead: it gets `WheelTurned` and nothing scrolls. Conventionally the wheel pans
+  such a canvas and Ctrl+wheel (`modifiers.control`, which a browser also sets for a
+  touchpad pinch; or `primaryModifier(modifiers, style)`, Cmd on a Mac) zooms it about
+  `local`; the Gallery's Scrolling page has one.
 - **Scrollbars:** drag the thumb (the content follows at once), or press the track beside
   it to page towards the pointer.
 - **Keys** (`events`): arrows by `wheelStep`, PageUp/PageDown by 7/8 of the viewport,
@@ -2671,6 +2677,7 @@ itself; capture only the other entities the callback changes.
 | `DragMove{target, position, pointer, snapPoint}` | `PointerInteraction` | Each frame the target moves; `position` is the new (already written) position; `snapPoint`: the `SnapPoint` it sits on, if any. |
 | `DragEnd{target, position, dropTarget, pointer, snapPoint}` | `PointerInteraction` | Release, or the target was deleted / `Draggable` removed mid-drag. `dropTarget`: the `DropTarget` that got the `Drop`, if any; `pointer`: where the pointer was at the end (window pixels, possibly outside the window); `snapPoint`: the `SnapPoint` it was snapped to, if any. |
 | `DragEnter{dragged, handle}`, `DragLeave{dragged, handle}` | `PointerInteraction` | On a `DropTarget` when a droppable drag moves onto / off it. `dragged` is what moves, `handle` the `Draggable`. |
+| `WheelTurned{steps, position, local, modifiers}` | `ScrollInteraction` | On a `TakesWheel` entity when the wheel turns over it, once per frame. `steps` as `PointerState::wheel` (y > 0: away from the user; Shift+wheel arrives as x); `local`: the pointer in its own space. |
 | `Drop{dragged, handle, position, local}` | `PointerInteraction` | On the `DropTarget` under the pointer at release (before `DragEnd`). `local`: in the target's space (top-left origin if laid out). |
 | `SnapEnter{dragged, handle}`, `SnapLeave{dragged, handle}` | `PointerInteraction` | On a `SnapPoint` when a drag starts / stops snapping to it. |
 | `Snapped{dragged, handle}` | `PointerInteraction` | On the `SnapPoint` an item was released on (before `Drop` and `DragEnd`); the item now has `(SnappedTo, point)`. |
@@ -3514,7 +3521,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 | `setSelectMode(ui, on)`, `selectMode(ui)` | Select mode (on whenever dev mode opens; `selectMode` is false while dev mode is off): clicks in the application's windows select what is drawn there and the entity under the pointer is outlined (below). |
 | `hovered(ui)` | The entity under the pointer in select mode, invalid when none. |
 | `handlePosition(ui, Handle)` | Where a handle of the selection is drawn (its center, in the coordinates of the application's window that shows the selection; `Handle::Move`: the center of the area that moves it; `Handle::Pivot`: the point turns go about); nullopt while off, with nothing selected, or when the selection has no such handle. For tests and tools. |
-| `renderView(ui)`, `renderViewTransform(ui)`, `renderViewHandlePosition(ui, Handle)` | The render view's panel (in the Inspector's world; invalid while off), the transform from the application's window pixels to the Inspector window's it last drew with (nullopt when it drew nothing), and where a handle of the selection is drawn in the view (Inspector window pixels; nullopt when the view does not show the selection). For tests and tools. |
+| `renderView(ui)`, `renderViewTransform(ui)`, `renderViewHandlePosition(ui, Handle)`, `renderViewHovered(ui)` | The render view's panel (in the Inspector's world; invalid while off), the transform from the application's window pixels to the Inspector window's it last drew with (nullopt when it drew nothing; its scale is the zoom), where a handle of the selection is drawn in the view (Inspector window pixels; nullopt when the view does not show the selection), and the entity outlined under the pointer in the view. For tests and tools. |
 | `undoStack(ui)` | The Inspector's `UndoStack`: every change it made to the application's world, as undo steps (labels such as `Change BoxVisual.size.x`, `Add Tooltip`, `Turn Button`). Null before dev tools are installed. |
 | `kAvailable` | Whether this build has dev tools. |
 | `kDevLayer` | 255: the draw layer dev tools use in the application's window. |
@@ -3629,7 +3636,12 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   application's windows: move (by the area inside the outline), resize or scale (Alt,
   Shift), turn (Shift: 15 degrees), the pivot (shared with the application's window),
   each drag one undo step; the view keeps its fit while a handle is dragged and fits the
-  result at the release. It is the
+  result at the release. The entity under the pointer is outlined in the view with its
+  label, as in select mode. The wheel pans the view and Ctrl+wheel (Cmd+wheel on a Mac, a
+  pinch in a browser) zooms it about the pointer (1/32 to 64 times; the header shows the
+  zoom); from then on it keeps that view, moving with its panel, until **Fit** or another
+  entity shown fits it again. A fit also stays while what is drawn changes by a pixel or
+  two (a caret, a counter's digits), so the view does not wobble. It is the
   application's subtree drawn again into the Inspector's window after the Inspector's
   own scene (`drawSubtree`, below), with its current layout, so an edit shows there in
   the same frame as in the application. The clips of its ancestors are left out (a

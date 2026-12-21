@@ -284,6 +284,32 @@ int main() {
           }
         }
       }
+      // The render view: its zoom and the selection's handles in it whenever they move (a
+      // new selection, an undo step, a zoom or pan), and what is under the pointer in it.
+      static std::optional<glm::mat3> reportedView;
+      static flecs::entity reportedViewSelection;
+      static std::string reportedViewStep;
+      if (const std::optional<glm::mat3> view = dev::renderViewTransform(ui);
+          view != reportedView || dev::selected(ui) != reportedViewSelection ||
+          (dev::undoStack(ui) != nullptr && dev::undoStack(ui)->undoLabel().get() != reportedViewStep)) {
+        reportedView = view;
+        reportedViewSelection = dev::selected(ui);
+        reportedViewStep = dev::undoStack(ui) != nullptr ? dev::undoStack(ui)->undoLabel().get() : std::string{};
+        if (view) {
+          report("inspector view zoom %.0f%%", static_cast<double>(glm::length(glm::vec2{(*view)[0]}) * 100.0F));
+          for (const auto& [name, which] : {std::pair{"Move", dev::Handle::Move}, std::pair{"Right", dev::Handle::Right}}) {
+            const glm::vec2 at = dev::renderViewHandlePosition(ui, which).value_or(glm::vec2{-1.0F});  // -1: none
+            report("anchor InspectorView%s %.1f %.1f 8 8", name, static_cast<double>(at.x), static_cast<double>(at.y));
+          }
+        }
+      }
+      static flecs::entity reportedViewHover;
+      if (const flecs::entity hovered = dev::renderViewHovered(ui); hovered != reportedViewHover) {
+        reportedViewHover = hovered;
+        if (hovered.is_valid()) {
+          report("inspector view hovers #%u", static_cast<std::uint32_t>(hovered.id()));
+        }
+      }
       // The Inspector's Undo button (in the page), for the browser test.
       static flecs::entity anchoredUndo;
       if (const flecs::entity inspector = dev::inspectorWindow(ui);

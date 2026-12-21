@@ -117,6 +117,10 @@ void setSelectMode(UiSystem& ui, bool on);
 /// panel below the detail panel (enlarged at most 4 times) over checkered squares that show
 /// what is translucent, with the application's current layout. It shows the selected
 /// entity (selected in the entity tree, the breadcrumb, the application or by select()).
+/// The wheel over it pans it, Ctrl+wheel (Cmd+wheel on a Mac; a pinch in browsers) zooms
+/// it about the pointer (1/32 to 64 times); then it keeps that view, with a "Fit" button
+/// next to the zoom readout, until Fit or another entity shown fits it again. The entity
+/// under the pointer is outlined in it as select mode outlines it in the application.
 /// A click in it selects what is drawn there (on the same place again: the selection's
 /// parent, up to the entity it shows; a press on a handle released where it went down
 /// counts as a click) and keeps it showing the same entity ("Show the selection" then shows the
@@ -133,6 +137,8 @@ void setSelectMode(UiSystem& ui, bool on);
 /// see handlePosition()); nullopt when the view does not show the selection or it has no
 /// such handle.
 [[nodiscard]] std::optional<glm::vec2> renderViewHandlePosition(const UiSystem& ui, Handle handle);
+/// The entity under the pointer in the render view (outlined there); invalid when none is.
+[[nodiscard]] flecs::entity renderViewHovered(const UiSystem& ui);
 /// The Inspector's undo stack: every edit it made to the application's world (detail panel
 /// fields, added and removed components, drags of the selection's handles), as undo steps.
 /// Null before dev tools are installed.
@@ -157,6 +163,7 @@ inline void select(UiSystem& /*ui*/, flecs::entity /*entity*/) {}
 [[nodiscard]] inline UndoStack* undoStack(const UiSystem& /*ui*/) { return nullptr; }
 [[nodiscard]] inline flecs::entity renderView(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline std::optional<glm::mat3> renderViewTransform(const UiSystem& /*ui*/) { return std::nullopt; }
+[[nodiscard]] inline flecs::entity renderViewHovered(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline std::optional<glm::vec2> renderViewHandlePosition(const UiSystem& /*ui*/, Handle /*handle*/) {
   return std::nullopt;
 }

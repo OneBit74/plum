@@ -1,7 +1,7 @@
 // The Gallery window: what the other windows do not show, on vertical, closable tabs that
 // can be torn off into windows of their own (drag a tab out of the bar) and dragged back.
 // Scrolling: a horizontal strip (Shift+wheel, its bar, Tab) with tooltips that follow the
-// pointer. Drag & drop: tasks moved between two lists and onto a trash target. Shapes:
+// pointer, and a pad that takes the wheel itself (TakesWheel): it pans, Ctrl+wheel zooms. Drag & drop: tasks moved between two lists and onto a trash target. Shapes:
 // gradients, an outline, a pill, a shadow and rounded clipping (ClipsChildren). Text:
 // alignment in labels and fields, a font by path, a right-to-left label. Windows: small
 // windows nested in a workspace (nested stacking contexts). Layout: a resizable box with
@@ -77,6 +77,38 @@ void scrollingPage(flecs::entity tabs) {
             Tooltip{.text = "Card " + name + " follows the pointer", .delay = 0.3F, .followPointer = true})
         .observe<Click>([name](Click&) { report("card %s", name.c_str()); });
   }
+
+  // A pad whose wheel is its own (TakesWheel): the wheel pans what it shows, Ctrl+wheel
+  // (Cmd+wheel on a Mac, a pinch in a browser) zooms it about the pointer, as maps and
+  // canvases do. The page around it does not scroll while the pointer is over it.
+  hint(p, "Over the pad: the wheel pans it, Ctrl+wheel (Cmd+wheel on a Mac) or a pinch zooms.");
+  const flecs::entity pad = spawn(p, LayoutItem{SizeRule::grow(), SizeRule::fixed(120)},
+                                  surface(ThemeColor::Field, ThemeRadius::Control), ClipsChildren{}, Interactive{},
+                                  TakesWheel{}, Anchor{"GalleryZoomPad"});
+  const flecs::entity content = spawn(pad, floatingAt({16.0F, 16.0F}));
+  for (int row = 0; row < 3; ++row) {
+    for (int column = 0; column < 8; ++column) {
+      spawn(content, Transform2D{.position = {static_cast<float>(column) * 44.0F, static_cast<float>(row) * 32.0F}},
+            BoxVisual{.size = {36, 24}, .pivot = {0, 0}, .cornerRadii = CornerRadii{4.0F}},
+            Themed{.box = (row + column) % 2 == 0 ? ThemeColor::Accent : ThemeColor::Raised});
+    }
+  }
+  pad.observe<WheelTurned>([content](flecs::entity self, WheelTurned& wheel) {
+    Transform2D placed = content.get<Transform2D>();
+    const ShortcutStyle style = shortcutStyleOf(self.world());
+    if (wheel.modifiers.control || primaryModifier(wheel.modifiers, style)) {
+      // The point under the pointer stays where it is.
+      const float scale = std::clamp(placed.scale.x * std::pow(1.25F, wheel.steps.y), 0.25F, 8.0F);
+      const glm::vec2 under = (wheel.local - placed.position) / placed.scale.x;
+      placed.scale = glm::vec2{scale};
+      placed.position = wheel.local - (under * scale);
+      report("zoom pad %.0f%%", static_cast<double>(scale * 100.0F));
+    } else {
+      placed.position += wheel.steps * 24.0F;
+      report("zoom pad panned");
+    }
+    content.set<Transform2D>(placed);
+  });
 }
 
 // Two lists of tasks: drag a task onto the other list to move it, onto the trash to delete

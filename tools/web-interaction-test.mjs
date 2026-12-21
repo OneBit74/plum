@@ -110,6 +110,15 @@ async function move(x, y) { await mouse('mouseMoved', x, y); await sleep(60); }
 async function down(x, y) { buttons = 1; await mouse('mousePressed', x, y); await sleep(60); }
 async function up(x, y) { buttons = 0; await mouse('mouseReleased', x, y); await sleep(60); }
 async function click(x, y) { await move(x, y); await down(x, y); await up(x, y); }
+// The wheel at (x, y): `deltaY` < 0 turns it away from the user (as a browser reports it).
+// `modifiers`: the CDP bits of keys held (2: Ctrl), which must also be down as keys of
+// their own (the page tracks modifiers from their key events). The pointer moves there
+// first: the page takes the pointer's position from moves, not from wheel events.
+async function wheel(x, y, deltaY, modifiers = 0) {
+  await move(x, y);
+  await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY, modifiers, buttons: 0 });
+  await sleep(120);
+}
 async function drag(from, to, steps = 6) {
   await move(from[0], from[1]);
   await down(from[0], from[1]);
@@ -186,7 +195,7 @@ await step('the sandbox starts and reports its controls', async () => {
   await expectLine(/renderer: bgfx backend/, 'bgfx start', 60000);
   for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown', 'AccentPicker',
                       'SoundCheckbox', 'VsyncToggle', 'ResetButton', 'CopiesField', 'WidgetTabs', 'GalleryStrip',
-                      'MirrorButton', 'DevModeToggle', 'UndoButton', 'RedoButton']) {
+                      'MirrorButton', 'DevModeToggle', 'UndoButton', 'RedoButton', 'GalleryZoomPad']) {
     const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`, 30000);
     anchors[name] = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
   }
@@ -195,7 +204,7 @@ await step('the sandbox starts and reports its controls', async () => {
 if (results.every((r) => r.startsWith('PASS'))) {
   const { OK, panelHeader, NameField, row1, row3, QualityDropdown, AccentPicker, SoundCheckbox, VsyncToggle,
           ResetButton, CopiesField, WidgetTabs, GalleryStrip, MirrorButton, DevModeToggle, UndoButton,
-          RedoButton } = anchors;
+          RedoButton, GalleryZoomPad } = anchors;
   await step('a click clicks', async () => {
     await click(OK.x, OK.y);
     await expectLine(/sandbox: OK clicked 1x/, 'click');
@@ -373,6 +382,19 @@ if (results.every((r) => r.startsWith('PASS'))) {
     });
     await expectLine(/sandbox: sound on/, 'the press toggled the checkbox');
   });
+  await step('a pad that takes the wheel pans and zooms instead of scrolling the page', async () => {
+    // The Gallery's first page: the wheel over the pad pans what it shows, Ctrl+wheel zooms it.
+    await move(GalleryZoomPad.x, GalleryZoomPad.y);
+    await wheel(GalleryZoomPad.x, GalleryZoomPad.y, 100);
+    await expectLine(/sandbox: zoom pad panned/, 'the wheel over the pad');
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17, modifiers: 2 });
+    await wheel(GalleryZoomPad.x, GalleryZoomPad.y, -100, 2);
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17, modifiers: 0 });
+    const zoomed = await expectLine(/sandbox: zoom pad (\d+)%/, 'Ctrl+wheel over the pad');
+    if (+zoomed[1] <= 100) {
+      throw new Error(`Ctrl+wheel up zoomed the pad to ${zoomed[1]}%, not in`);
+    }
+  });
   await step('markers follow a new value with a Transition and a Spring', async () => {
     // A card in the Gallery's first page, then back to its tab and down the bar to the last
     // page, "Animation"; its first control is Move.
@@ -549,6 +571,53 @@ if (results.every((r) => r.startsWith('PASS'))) {
       await expectLine(new RegExp(`sandbox: inspector can undo ${back}`), `Undo back to ${back}`);
       await handlesOf();
     }
+    // The render view below the detail panel shows the panel (the selection) on its own:
+    // the pointer over it outlines what is drawn there, its right edge's handle resizes the
+    // panel there too, Ctrl+wheel zooms the view about the pointer and the wheel pans it.
+    const lastLine = async (pattern, what) => {  // the latest report (earlier ones are stale)
+      await sleep(300);
+      const matching = lines.filter((line) => pattern.test(line));
+      if (matching.length === 0) {
+        return expectLine(pattern, what);
+      }
+      for (const line of matching) {
+        lines.splice(lines.indexOf(line), 1);
+      }
+      return matching.at(-1).match(pattern);
+    };
+    const viewOf = async () => {
+      const zoom = await lastLine(/sandbox: inspector view zoom (\d+)%/, 'the render view\'s zoom');
+      const at = async (name) => {
+        const m = await lastLine(new RegExp(`sandbox: anchor InspectorView${name} (\\S+) (\\S+)`), `the view's ${name} handle`);
+        return { x: +m[1], y: +m[2] };
+      };
+      return { zoom: +zoom[1], move: await at('Move'), right: await at('Right') };
+    };
+    const shown = await viewOf();
+    await move(shown.move.x + 14, shown.move.y + 10);  // beside the pivot in the middle
+    await expectLine(/sandbox: inspector view hovers #\d+/, 'the pointer over the render view');
+    await drag([shown.right.x, shown.right.y], [shown.right.x + 30, shown.right.y]);
+    await expectLine(/sandbox: inspector can undo Resize Column/, 'a drag of the right handle in the render view');
+    await sleep(300);
+    const viewShot = await send('Page.captureScreenshot', { format: 'png' });
+    if (viewShot.result?.data) {
+      fs.writeFileSync(screenshot.replace(/\.png$/, '-render-view.png'), Buffer.from(viewShot.result.data, 'base64'));
+    }
+    await click(undo.x, undo.y);
+    await expectLine(/sandbox: inspector can undo Turn Row/, 'Undo of the resize in the render view');
+    const fitted = await viewOf();
+    await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17, modifiers: 2 });
+    await wheel(fitted.move.x, fitted.move.y, -100, 2);
+    await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17, modifiers: 0 });
+    const zoomed = await viewOf();
+    if (zoomed.zoom <= fitted.zoom) {
+      throw new Error(`Ctrl+wheel up left the render view at ${zoomed.zoom}%, from ${fitted.zoom}%`);
+    }
+    await wheel(fitted.move.x, fitted.move.y, 100);
+    const panned = await viewOf();
+    if (panned.zoom !== zoomed.zoom || !(panned.move.y < zoomed.move.y - 10)) {
+      throw new Error(`the wheel did not pan the render view up: ${JSON.stringify(zoomed)} -> ${JSON.stringify(panned)}`);
+    }
     // The modifiers held as keys of their own, as a person presses them (the page tracks
     // them from their key events).
     const mac = process.platform === 'darwin';
@@ -564,9 +633,10 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: inspector select mode off/, 'Ctrl+Shift+C');
     // Dragged by its title, then closed by its own button where it went: both reach the
     // Inspector (its close button turns dev mode off, which the sandbox reports).
-    await drag([title.x, title.y], [title.x + 400, title.y + 100]);  // it stays inside the page (keepInView)
+    // Sideways: it is nearly as tall as the page, which it stays inside (keepInView).
+    await drag([title.x, title.y], [title.x + 400, title.y]);
     await sleep(200);
-    await click(close.x + 400, close.y + 100);
+    await click(close.x + 400, close.y);
     await expectLine(/sandbox: dev mode off/, 'its close button, after the drag');
     // Again, and F12 closes it, also after a click on it gave it the keys.
     await click(DevModeToggle.x, DevModeToggle.y);

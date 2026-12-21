@@ -10,7 +10,12 @@
 // there (see the Inspector) and leaves the root as it is; every other new selection (the
 // entity tree, the breadcrumb, select mode in the application) becomes the root, and so
 // does the selection when the "Show the selection" button is pressed. The Inspector draws the
-// selection's handles over the view (handles.hpp, through transform()).
+// selection's handles and the hover outline over the view (handles.hpp, select_mode.hpp,
+// through transform()).
+//
+// The view fits the root until it is zoomed or panned by hand (zoomAt, pan; the Inspector
+// turns the wheel over the panel into these); then it keeps that view until the "Fit" button
+// or a new root fits it again. The header shows the zoom.
 
 #include <optional>
 
@@ -52,12 +57,29 @@ class RenderView {
   /// `entity` was selected by a click in the view: when it becomes the selection, the root
   /// stays (it lies inside it).
   void pickedInView(flecs::entity entity) { picked_ = entity; }
+  /// Zooms by `factor` about `at` (Inspector window pixels; it stays where it is), within
+  /// kMinHandZoom..kMaxHandZoom. From then on the view no longer fits the root by itself.
+  void zoomAt(glm::vec2 at, float factor);
+  /// Moves what the view shows by `by` (Inspector window pixels), as zoomAt.
+  void pan(glm::vec2 by);
+  /// Fits the root again (the "Fit" button).
+  void fitAgain() {
+    hand_.reset();
+    fittedRoot_ = {};  // fitted anew, not kept
+  }
+  /// Whether the view was zoomed or panned by hand.
+  [[nodiscard]] bool byHand() const { return hand_.has_value(); }
+  /// The current zoom (1: as large as in the application; 0: the view draws nothing).
+  [[nodiscard]] float zoom() const;
 
   /// The entity the view shows with its subtree (invalid: none).
   [[nodiscard]] flecs::entity root() const { return root_.is_alive() ? root_ : flecs::entity{}; }
   /// The panel: presses on it are the view's (it tracks the pointer).
   [[nodiscard]] flecs::entity panel() const { return panel_; }
   [[nodiscard]] flecs::entity showButton() const { return show_; }
+  [[nodiscard]] flecs::entity fitButton() const { return fitButton_; }
+  /// The zoom readout in the header ("250%").
+  [[nodiscard]] flecs::entity zoomLabel() const { return zoomLabel_; }
   /// From the application's window pixels to the Inspector window's; nullopt when the view
   /// draws nothing.
   [[nodiscard]] std::optional<glm::mat3> transform() const { return transform_; }
@@ -66,8 +88,14 @@ class RenderView {
   [[nodiscard]] const ClipRect& area() const { return area_; }
   [[nodiscard]] const EffectiveDrawOrder& order() const { return order_; }
 
-  /// How much the view may enlarge a small entity.
+  /// How much the fit may enlarge a small entity.
   static constexpr float kMaxZoom = 4.0F;
+  /// The fit stays while fitting anew would move the entity's corners at most this far
+  /// (Inspector pixels).
+  static constexpr float kKeepPixels = 2.0F;
+  /// How far the view may be zoomed by hand.
+  static constexpr float kMinHandZoom = 1.0F / 32.0F;
+  static constexpr float kMaxHandZoom = 64.0F;
   /// Room left free around the fitted entity, in the Inspector's pixels; more above it, for
   /// the selection's rotate handle.
   static constexpr float kMargin = 12.0F;
@@ -76,9 +104,13 @@ class RenderView {
   static constexpr float kCell = 8.0F;
 
  private:
+  void showZoom();  // the zoom readout and the Fit button
+
   flecs::entity header_;
   flecs::entity caption_;
   flecs::entity show_;
+  flecs::entity zoomLabel_;
+  flecs::entity fitButton_;
   flecs::entity panel_;
   flecs::entity note_;
   flecs::entity root_;  // in the application's world
@@ -86,7 +118,10 @@ class RenderView {
   flecs::entity picked_;  // selected by a click in the view
   bool frozen_{false};
   std::optional<glm::mat3> transform_;
+  std::optional<glm::mat3> hand_;  // zoomed or panned by hand, relative to the panel: kept instead of fitting
   std::optional<ClipRect> fitted_;  // the root's drawn bounds through the transform
+  flecs::entity fittedRoot_;        // what the last fit was for (kept within kKeepPixels)
+  ClipRect fittedArea_{};
   ClipRect area_{};
   EffectiveDrawOrder order_{};
 };

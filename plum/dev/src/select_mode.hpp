@@ -11,6 +11,7 @@
 #include <flecs.h>
 #include <glm/glm.hpp>
 
+#include "plum/ecs/scene.hpp"
 #include "plum/render/renderer.hpp"
 
 namespace plum::dev {
@@ -39,12 +40,19 @@ class HoverOverlay {
  public:
   HoverOverlay(flecs::world& world, float textSize);
 
-  /// Outlines `target` of the application's world (invalid: nothing), in a window
-  /// `windowSize` large; call after the application's update (its world transforms).
-  void show(flecs::entity target, glm::vec2 windowSize, const IRenderer& renderer);
+  /// Outlines `target` of the application's world (invalid: nothing), seen through `view`
+  /// (from the target's window pixels to where the overlay is drawn: the render view's
+  /// transform; identity in the application's window), with the label kept inside `within`
+  /// (the window; the render view's panel); call after the application's update (its world
+  /// transforms).
+  void show(flecs::entity target, const ClipRect& within, const IRenderer& renderer,
+            const glm::mat3& view = glm::mat3{1.0F});
   void hide() { target_ = {}; }
   /// Into the renderer's current surface.
   void draw(IRenderer& renderer) const;
+  /// Into the renderer's current surface on one layer and stack (`order`), clipped (over the
+  /// render view).
+  void draw(IRenderer& renderer, const ClipRect& clip, const EffectiveDrawOrder& order) const;
   [[nodiscard]] flecs::entity target() const { return target_; }
   /// The label's text (tests).
   [[nodiscard]] std::string label() const;

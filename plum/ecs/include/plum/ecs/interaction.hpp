@@ -248,6 +248,24 @@ struct PointerHeld {
   KeyModifiers modifiers{};  // held at that moment (Shift, Alt... while dragging)
 };
 
+/// Tag: the wheel over this entity is its own (zoomable canvases, views that pan): instead
+/// of scrolling, ScrollInteraction emits WheelTurned on it. The innermost TakesWheel entity
+/// around the topmost Interactive one under the pointer takes it, unless a ScrollContainer
+/// lies in between (that one scrolls, as before) or a text field under the pointer can
+/// still scroll. Needs Interactive (or something that makes it pickable).
+struct TakesWheel {};
+/// Emitted on a TakesWheel entity when the wheel turns over it (once per frame).
+struct WheelTurned {
+  /// Wheel steps as PointerState::wheel: y > 0 away from the user, x > 0 right (Shift+wheel
+  /// arrives as x; touchpads give fractions).
+  glm::vec2 steps{0.0F};
+  glm::vec2 position{0.0F};  // logical window pixels
+  glm::vec2 local{0.0F};     // in the entity's local space
+  /// Held at that moment: Ctrl (also a touchpad pinch in browsers) or the platform's
+  /// primary modifier usually zooms.
+  KeyModifiers modifiers{};
+};
+
 /// Registers the interaction tags, Draggable and the Click and drag events.
 void registerInteractionComponents(flecs::world& world);
 

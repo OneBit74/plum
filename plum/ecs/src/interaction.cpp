@@ -254,6 +254,8 @@ void registerInteractionComponents(flecs::world& world) {
   world.component<Unsnapped>();
   world.component<TracksPointer>();
   world.component<PointerHeld>();
+  world.component<TakesWheel>();
+  world.component<WheelTurned>();
   world.component<UserAction>();
   world.component<ContextRequested>();
   registerModalComponents(world);
