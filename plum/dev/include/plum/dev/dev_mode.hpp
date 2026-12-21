@@ -11,9 +11,11 @@
 // no dev hook, so the same application code builds and costs nothing.
 
 #include <cstdint>
+#include <optional>
 #include <string_view>
 
 #include <flecs.h>
+#include <glm/glm.hpp>
 
 #include "plum/core/undo.hpp"
 
@@ -27,10 +29,30 @@ namespace plum::dev {
 inline constexpr bool kAvailable = PLUM_DEV_TOOLS != 0;
 
 /// The draw layer dev tools draw on when they draw into the application's window (the
-/// Inspector as a window inside the page on the web; later the selection overlay). Above
+/// Inspector as a window inside the page on the web; the selection's handles and the hover
+/// outline, drawn into the application's windows after it). Above
 /// everything the application draws, as long as the application keeps its own layers
 /// below it.
 inline constexpr std::uint8_t kDevLayer = 255;
+
+/// The selection's handles in the application's window (design note, part H): the area
+/// inside the outline moves the entity (select mode only, and only an entity no layout
+/// places), the corners and edge middles scale it (laid-out entities: resize through their
+/// LayoutItem; Alt swaps the two), the round handle above the top edge turns it about its
+/// origin (the pivot dot; Shift: 15-degree steps).
+enum class Handle : std::uint8_t {
+  None,
+  Move,
+  TopLeft,
+  Top,
+  TopRight,
+  Right,
+  BottomRight,
+  Bottom,
+  BottomLeft,
+  Left,
+  Rotate,
+};
 
 struct DevToolsConfig {
   /// Turns dev mode on and off when pressed in the main window or the Inspector (the
@@ -82,8 +104,14 @@ void setSelectMode(UiSystem& ui, bool on);
 /// The entity under the pointer in select mode (outlined in the application's window);
 /// invalid when none is or select mode is off.
 [[nodiscard]] flecs::entity hovered(const UiSystem& ui);
+/// Where a handle of the selection is drawn (its center, in the coordinates of the
+/// application's window that shows the selection; Move: the selection's center); nullopt
+/// while dev mode is off, nothing is selected, or the selection has no such handle (a
+/// window root has none, an entity a layout places cannot be moved). Tests and tools.
+[[nodiscard]] std::optional<glm::vec2> handlePosition(const UiSystem& ui, Handle handle);
 /// The Inspector's undo stack: every edit it made to the application's world (detail panel
-/// fields, added and removed components), as undo steps. Null before dev tools are installed.
+/// fields, added and removed components, drags of the selection's handles), as undo steps.
+/// Null before dev tools are installed.
 [[nodiscard]] UndoStack* undoStack(const UiSystem& ui);
 
 #else
@@ -98,6 +126,9 @@ inline void select(UiSystem& /*ui*/, flecs::entity /*entity*/) {}
 [[nodiscard]] inline flecs::entity detailEditor(const UiSystem& /*ui*/, flecs::entity /*component*/,
                                                 std::string_view /*path*/) {
   return {};
+}
+[[nodiscard]] inline std::optional<glm::vec2> handlePosition(const UiSystem& /*ui*/, Handle /*handle*/) {
+  return std::nullopt;
 }
 [[nodiscard]] inline UndoStack* undoStack(const UiSystem& /*ui*/) { return nullptr; }
 inline void setSelectMode(UiSystem& /*ui*/, bool /*on*/) {}

@@ -25,6 +25,8 @@ class ClickPicker {
   /// (invalid: nothing is drawn there), given what is `selected` now.
   [[nodiscard]] flecs::entity click(flecs::entity windowRoot, glm::vec2 point, flecs::entity selected,
                                     const IRenderer* renderer);
+  /// The next click is not "the same place again" (after a drag of the selection).
+  void forget() { last_.reset(); }
 
  private:
   std::optional<glm::vec2> last_;

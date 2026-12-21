@@ -59,8 +59,8 @@ HoverOverlay::HoverOverlay(flecs::world& world, float textSize) : textSize_(text
   border_ = spawn(frame_, Transform2D{}, BorderVisual{.color = kOutline}, on(1.0F));
   tag_ = spawn(root_, Transform2D{}, BoxVisual{.color = kTagBox, .cornerRadii = CornerRadii{4.0F}},
                LayoutContainer{.direction = LayoutDirection::Row, .padding = {6, 3, 6, 3}},
-               LayoutItem{SizeRule::fit(), SizeRule::fit()}, on(2.0F));
-  text_ = spawn(tag_, TextVisual{.size = textSize_, .color = kTagText, .features = "tnum"}, on(3.0F));
+               LayoutItem{SizeRule::fit(), SizeRule::fit()}, on(12.0F));  // in front of the selection's handles
+  text_ = spawn(tag_, TextVisual{.size = textSize_, .color = kTagText, .features = "tnum"}, on(13.0F));
 }
 
 void HoverOverlay::show(flecs::entity target, glm::vec2 windowSize, const IRenderer& renderer) {

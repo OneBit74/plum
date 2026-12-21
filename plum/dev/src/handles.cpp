@@ -1,0 +1,383 @@
+// The Inspector's selection overlay and handle drags (handles.hpp).
+#include "handles.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <memory>
+#include <numbers>
+#include <utility>
+
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/native_window.hpp"
+#include "plum/ecs/reflection.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/spawn.hpp"
+#include "plum/ecs/undo.hpp"
+#include "plum/render/affine2d.hpp"
+#include "entity_tree.hpp"
+
+namespace plum::dev {
+namespace {
+
+constexpr glm::vec4 kOutline{0.30F, 0.62F, 1.0F, 1.0F};
+constexpr glm::vec4 kHandleFill{1.0F, 1.0F, 1.0F, 1.0F};
+constexpr float kHandleSize = 8.0F;      // pixels on screen, drawn
+constexpr float kHandleReach = 7.0F;     // half the hit square: a little larger than drawn
+constexpr float kRotateDistance = 24.0F; // from the top edge to the rotate handle's center
+constexpr float kMoveThreshold = 3.0F;   // pixels before a press on the move area moves
+constexpr float kTurnStep = std::numbers::pi_v<float> / 12.0F;  // Shift: 15 degrees
+constexpr float kSmallestFactor = 0.01F;
+// Drawn in front of the application (the dev layer) and of the hover outline's box, behind
+// its label (select_mode.cpp).
+constexpr float kZ = 4.0F;
+
+// Where each size handle sits on the area, as a fraction of its size (Handle order from
+// TopLeft).
+constexpr std::array<glm::vec2, 8> kFractions{
+    glm::vec2{0.0F, 0.0F}, glm::vec2{0.5F, 0.0F}, glm::vec2{1.0F, 0.0F}, glm::vec2{1.0F, 0.5F},
+    glm::vec2{1.0F, 1.0F}, glm::vec2{0.5F, 1.0F}, glm::vec2{0.0F, 1.0F}, glm::vec2{0.0F, 0.5F},
+};
+
+[[nodiscard]] bool isSizeHandle(Handle handle) { return handle >= Handle::TopLeft && handle <= Handle::Left; }
+[[nodiscard]] std::size_t sizeIndex(Handle handle) {
+  return static_cast<std::size_t>(handle) - static_cast<std::size_t>(Handle::TopLeft);
+}
+[[nodiscard]] glm::vec2 fractionOf(Handle handle) { return kFractions.at(sizeIndex(handle)); }
+[[nodiscard]] glm::vec2 pointOn(const VisualArea& area, glm::vec2 fraction) {
+  return area.center - (area.size * 0.5F) + (fraction * area.size);
+}
+[[nodiscard]] glm::vec2 turn(glm::vec2 v, float angle) {
+  const float c = std::cos(angle);
+  const float s = std::sin(angle);
+  return {(c * v.x) - (s * v.y), (s * v.x) + (c * v.y)};
+}
+[[nodiscard]] float wrapAngle(float angle) {
+  constexpr float pi = std::numbers::pi_v<float>;
+  return std::remainder(angle, 2.0F * pi);
+}
+[[nodiscard]] bool invertible(const glm::mat3& m) { return std::abs(glm::determinant(glm::mat2{m})) > 1.0e-8F; }
+
+// A point inside a square of `reach` around the origin of `handle`'s own coordinates.
+[[nodiscard]] bool within(flecs::entity handle, glm::vec2 point, float reach) {
+  if (handle.has<Hidden>()) {
+    return false;
+  }
+  const glm::mat3& m = handle.get<WorldTransform2D>().matrix;
+  if (!invertible(m)) {
+    return false;
+  }
+  const glm::vec2 local = transformPoint(glm::inverse(m), point);
+  return std::abs(local.x) <= reach && std::abs(local.y) <= reach;
+}
+
+void setShown(flecs::entity e, bool shown) {
+  if (shown) {
+    e.remove<Hidden>();
+  } else {
+    e.add<Hidden>();
+  }
+}
+
+std::string number(float value) {
+  char text[32];
+  std::snprintf(text, sizeof text, "%.9g", static_cast<double>(value));
+  return text;
+}
+
+std::string vec2Json(glm::vec2 v) { return R"({"x":)" + number(v.x) + R"(, "y":)" + number(v.y) + "}"; }
+
+std::string fixedJson(float pixels) { return R"({"kind":"Fixed", "value":)" + number(pixels) + "}"; }
+
+}  // namespace
+
+HandleRules handleRules(flecs::entity entity, flecs::entity appRoot) {
+  if (!entity.is_alive() || entity == appRoot || entity.has<NativeWindow>() || !entity.has<Transform2D>()) {
+    return {};
+  }
+  const flecs::entity parent = entity.parent();
+  const bool laidOut = parent.is_valid() && parent.has<LayoutContainer>() && isLayoutItem(entity);
+  return {.move = !laidOut, .turn = true, .laidOut = laidOut};
+}
+
+SelectionOverlay::SelectionOverlay(flecs::world& world) {
+  const auto on = [](float z) { return DrawOrder{.layer = kDevLayer, .z = kZ + z}; };
+  root_ = world.entity().set<Transform2D>({});
+  frame_ = spawn(root_, Transform2D{});
+  border_ = spawn(frame_, Transform2D{}, BorderVisual{.color = kOutline}, on(0.0F));
+  stem_ = spawn(root_, Transform2D{}, BoxVisual{.size = {1.5F, kRotateDistance}, .color = kOutline}, on(1.0F));
+  const auto handle = [&](float radius) {
+    const flecs::entity e = spawn(root_, Transform2D{},
+                                  BoxVisual{.size = glm::vec2{kHandleSize}, .color = kHandleFill,
+                                            .cornerRadii = CornerRadii{radius}},
+                                  on(2.0F));
+    spawn(e, Transform2D{.position = glm::vec2{-kHandleSize * 0.5F}},  // a border starts at its origin
+          BorderVisual{.size = glm::vec2{kHandleSize}, .width = 1.0F, .color = kOutline,
+                       .cornerRadii = CornerRadii{radius}},
+          on(3.0F));
+    return e;
+  };
+  for (flecs::entity& e : sizes_) {
+    e = handle(1.0F);
+  }
+  rotate_ = handle(kHandleSize * 0.5F);
+  pivot_ = spawn(root_, Transform2D{},
+                 BoxVisual{.size = glm::vec2{6.0F}, .color = kOutline, .cornerRadii = CornerRadii{3.0F}}, on(2.0F));
+}
+
+void SelectionOverlay::show(flecs::entity target, flecs::entity appRoot, const IRenderer& renderer) {
+  const WorldTransform2D* world = target.is_alive() ? target.try_get<WorldTransform2D>() : nullptr;
+  const std::optional<VisualArea> area = world != nullptr ? visualArea(target, &renderer) : std::nullopt;
+  if (!area || !invertible(world->matrix)) {
+    target_ = {};
+    return;
+  }
+  target_ = target;
+  area_ = *area;
+  world_ = world->matrix;
+  rules_ = handleRules(target, appRoot);
+  const Affine2DParts parts = decomposeAffine2D(world_);
+  frame_.set<Transform2D>({.position = parts.translation, .rotation = parts.rotation, .scale = parts.scale});
+  const float onScreen = std::max(std::sqrt(std::abs(parts.scale.x * parts.scale.y)), 1.0e-3F);
+  border_.set<Transform2D>({.position = area_.center - (area_.size * 0.5F)});
+  border_.set<BorderVisual>(
+      {.size = area_.size, .width = 1.5F / onScreen, .color = kOutline, .cornerRadii = area_.radii});
+
+  // The handles are as large on screen however the target is scaled, turned with it.
+  for (std::size_t i = 0; i < sizes_.size(); ++i) {
+    sizes_[i].set<Transform2D>({.position = transformPoint(world_, pointOn(area_, kFractions[i])),
+                                .rotation = parts.rotation});
+    setShown(sizes_[i], rules_.turn);
+  }
+  // The rotate handle above the middle of the top edge, as "up" is drawn on screen.
+  const glm::vec2 top = transformPoint(world_, pointOn(area_, {0.5F, 0.0F}));
+  const glm::vec2 down = transformPoint(world_, pointOn(area_, {0.5F, 1.0F})) - top;
+  const glm::vec2 up = glm::length(down) > 1.0e-4F ? -glm::normalize(down) : turn({0.0F, -1.0F}, parts.rotation);
+  const float upAngle = std::atan2(up.y, up.x) + (std::numbers::pi_v<float> * 0.5F);
+  rotate_.set<Transform2D>({.position = top + (up * kRotateDistance), .rotation = upAngle});
+  stem_.set<Transform2D>({.position = top + (up * (kRotateDistance * 0.5F)), .rotation = upAngle});
+  setShown(rotate_, rules_.turn);
+  setShown(stem_, rules_.turn);
+  pivot_.set<Transform2D>({.position = parts.translation});
+  setShown(pivot_, rules_.turn);
+  updateWorldTransforms(root_);
+}
+
+void SelectionOverlay::draw(IRenderer& renderer) const {
+  if (target_.is_alive()) {
+    submitDrawables(root_, renderer);
+  }
+}
+
+Handle SelectionOverlay::hit(glm::vec2 point) const {
+  if (!target_.is_alive()) {
+    return Handle::None;
+  }
+  if (within(rotate_, point, kHandleReach)) {
+    return Handle::Rotate;
+  }
+  // Corners before edge middles: on a small entity they come close.
+  for (const Handle handle : {Handle::TopLeft, Handle::TopRight, Handle::BottomRight, Handle::BottomLeft, Handle::Top,
+                              Handle::Right, Handle::Bottom, Handle::Left}) {
+    if (within(sizes_.at(sizeIndex(handle)), point, kHandleReach)) {
+      return handle;
+    }
+  }
+  if (rules_.move) {
+    const glm::vec2 local = transformPoint(glm::inverse(world_), point);
+    const glm::vec2 offset = glm::abs(local - area_.center);
+    if (offset.x <= area_.size.x * 0.5F && offset.y <= area_.size.y * 0.5F) {
+      return Handle::Move;
+    }
+  }
+  return Handle::None;
+}
+
+std::optional<glm::vec2> SelectionOverlay::position(Handle handle) const {
+  if (!target_.is_alive()) {
+    return std::nullopt;
+  }
+  if (handle == Handle::Move) {
+    return rules_.move ? std::optional{transformPoint(world_, area_.center)} : std::nullopt;
+  }
+  if (!rules_.turn) {
+    return std::nullopt;
+  }
+  if (handle == Handle::Rotate) {
+    return rotate_.get<Transform2D>().position;
+  }
+  if (isSizeHandle(handle)) {
+    return sizes_.at(sizeIndex(handle)).get<Transform2D>().position;
+  }
+  return std::nullopt;
+}
+
+HandleDrag::HandleDrag(const SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers)
+    : entity_(overlay.target()), handle_(handle), start_(point), area_(overlay.area()) {
+  const HandleRules rules = overlay.rules();
+  free_ = rules.move;
+  if (handle == Handle::Move) {
+    mode_ = Mode::Move;
+  } else if (handle == Handle::Rotate) {
+    mode_ = Mode::Turn;
+  } else {
+    // A laid-out entity resizes (its LayoutItem; layout overwrites what scaling would move),
+    // a free one scales; Alt swaps them. Resizing needs a LayoutRect.
+    const bool resize = rules.laidOut != modifiers.alt;
+    mode_ = resize && entity_.has<LayoutRect>() ? Mode::Resize : Mode::Scale;
+  }
+  transform_ = entity_.get<Transform2D>();
+  world_ = entity_.get<WorldTransform2D>().matrix;
+  const glm::mat3 local = affine2D(transform_.position, transform_.rotation, transform_.scale);
+  parent_ = invertible(local) ? world_ * glm::inverse(local) : glm::mat3{1.0F};
+  if (const LayoutRect* rect = entity_.try_get<LayoutRect>(); rect != nullptr) {
+    rectSize_ = rect->size;
+  }
+  if (mode_ == Mode::Turn && invertible(parent_)) {
+    const glm::vec2 at = transformPoint(glm::inverse(parent_), point) - transform_.position;
+    lastAngle_ = std::atan2(at.y, at.x);
+  }
+  transformBefore_ = readField<Transform2D>(entity_, "");
+  if (mode_ == Mode::Resize) {
+    if (!entity_.has<LayoutItem>()) {
+      entity_.set<LayoutItem>({});  // what layout used without one: fit x fit
+    }
+    layoutBefore_ = readField<LayoutItem>(entity_, "");
+  }
+  started_ = mode_ != Mode::Move;
+}
+
+void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
+  if (!entity_.is_alive() || !invertible(world_) || !invertible(parent_)) {
+    return;
+  }
+  if (!started_) {
+    if (glm::distance(point, start_) < kMoveThreshold) {
+      return;
+    }
+    started_ = true;
+  }
+  const glm::mat3 toParent = glm::inverse(parent_);
+  Transform2D next = transform_;
+  switch (mode_) {
+    case Mode::Move: {
+      next.position += transformPoint(toParent, point) - transformPoint(toParent, start_);
+      writeTransform(next);
+      return;
+    }
+    case Mode::Turn: {
+      // The pointer's angle about the pivot (the entity's origin) in the parent's
+      // coordinates, followed continuously so that it can go round more than once.
+      const glm::vec2 at = transformPoint(toParent, point) - transform_.position;
+      if (glm::length(at) > 1.0e-3F) {
+        const float angle = std::atan2(at.y, at.x);
+        turned_ += wrapAngle(angle - lastAngle_);
+        lastAngle_ = angle;
+      }
+      next.rotation = transform_.rotation + turned_;
+      if (modifiers.shift) {
+        next.rotation = std::round(next.rotation / kTurnStep) * kTurnStep;
+      }
+      writeTransform(next);
+      return;
+    }
+    case Mode::Scale:
+    case Mode::Resize:
+      break;
+  }
+  // Scale and resize keep the opposite handle where it is: in the entity's coordinates at
+  // the start, the pointer `q` is where the dragged handle should come to lie.
+  const glm::vec2 fraction = fractionOf(handle_);
+  const glm::vec2 anchorFraction = glm::vec2{1.0F} - fraction;
+  const glm::bvec2 along{fraction.x != 0.5F, fraction.y != 0.5F};  // the axes the handle changes
+  const glm::mat3 toLocal = glm::inverse(world_);
+  const glm::vec2 q = transformPoint(toLocal, point);
+  const glm::vec2 pivotInParent = transform_.position;
+  const auto keepAnchor = [&](glm::vec2 anchorBefore, glm::vec2 anchorAfter, glm::vec2 scale) {
+    // The anchor's place in the parent stays: position = anchor - R * (S * anchor').
+    const glm::vec2 anchorInParent = pivotInParent + turn(transform_.scale * anchorBefore, transform_.rotation);
+    next.position = anchorInParent - turn(scale * anchorAfter, transform_.rotation);
+  };
+
+  if (mode_ == Mode::Scale) {
+    const glm::vec2 anchor = pointOn(area_, anchorFraction);
+    const glm::vec2 handle = pointOn(area_, fraction);
+    const glm::vec2 span = handle - anchor;
+    glm::vec2 factor{1.0F};
+    for (int axis = 0; axis < 2; ++axis) {
+      if (along[axis] && std::abs(span[axis]) > 1.0e-4F) {
+        factor[axis] = (q[axis] - anchor[axis]) / span[axis];
+      }
+    }
+    if (modifiers.shift) {  // the same factor both ways
+      const float uniform = along.x && along.y ? glm::dot(q - anchor, span) / glm::dot(span, span)
+                            : along.x          ? factor.x
+                                               : factor.y;
+      factor = glm::vec2{uniform};
+    }
+    factor = glm::max(factor, glm::vec2{kSmallestFactor});
+    next.scale = transform_.scale * factor;
+    if (free_) {
+      keepAnchor(anchor, anchor, next.scale);
+    }
+    writeTransform(next);
+    return;
+  }
+
+  // Resize: the LayoutRect grows by how far the pointer went along the handle's axes.
+  const glm::vec2 moved = q - transformPoint(toLocal, start_);
+  glm::vec2 size = rectSize_;
+  for (int axis = 0; axis < 2; ++axis) {
+    if (along[axis]) {
+      const float sign = fraction[axis] > 0.5F ? 1.0F : -1.0F;
+      size[axis] = std::max(std::round(rectSize_[axis] + (sign * moved[axis])), 0.0F);
+    }
+  }
+  writeSize(size);
+  if (free_) {
+    keepAnchor(anchorFraction * rectSize_, anchorFraction * size, transform_.scale);
+    writeTransform(next);
+  }
+}
+
+void HandleDrag::writeTransform(const Transform2D& transform) const {
+  const std::string json = R"({"position":)" + vec2Json(transform.position) + R"(, "rotation":)" +
+                           number(transform.rotation) + R"(, "scale":)" + vec2Json(transform.scale) + "}";
+  writeField<Transform2D>(entity_, "", json);
+}
+
+void HandleDrag::writeSize(glm::vec2 size) const {
+  const glm::vec2 fraction = fractionOf(handle_);
+  std::string json = "{";
+  if (fraction.x != 0.5F) {
+    json += R"("width":)" + fixedJson(size.x);
+  }
+  if (fraction.y != 0.5F) {
+    json += std::string{json.size() > 1 ? ", " : ""} + R"("height":)" + fixedJson(size.y);
+  }
+  writeField<LayoutItem>(entity_, "", json + "}");
+}
+
+bool HandleDrag::finish(UndoStack& history) {
+  if (!started_ || !entity_.is_alive()) {
+    return started_;
+  }
+  const char* verb = mode_ == Mode::Move ? "Move" : mode_ == Mode::Turn ? "Turn" : mode_ == Mode::Scale ? "Scale" : "Resize";
+  const std::string label = std::string{verb} + " " + entityShortLabel(entity_);
+  const flecs::world world = entity_.world();
+  history.beginGroup(label);
+  const auto record = [&](flecs::entity component, const std::optional<std::string>& before) {
+    const std::optional<std::string> after = readField(entity_, component, "");
+    if (before && after && *before != *after) {
+      history.push(label, std::make_unique<FieldChange>(entity_, component, "", *before, *after));
+    }
+  };
+  record(world.component<Transform2D>(), transformBefore_);
+  if (layoutBefore_) {
+    record(world.component<LayoutItem>(), layoutBefore_);
+  }
+  history.endGroup();
+  return true;
+}
+
+}  // namespace plum::dev

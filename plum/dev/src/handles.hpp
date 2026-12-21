@@ -1,0 +1,120 @@
+#pragma once
+
+// The Inspector's selection overlay and its handles (design note, part H; decision D10): the
+// selected entity is outlined in the application's window that shows it, with handles that
+// move, scale, resize and turn it. Like the hover outline (select_mode.hpp) it is a small
+// scene in the Inspector's world, drawn over the application on the dev layer, so no pick,
+// focus, screen reader or persistence of the application ever sees it. Handle hit tests map
+// the pointer into each handle's own (turned) coordinates.
+
+#include <array>
+#include <optional>
+#include <string>
+
+#include <flecs.h>
+#include <glm/glm.hpp>
+
+#include "plum/core/undo.hpp"
+#include "plum/dev/dev_mode.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/platform/input.hpp"
+#include "plum/render/renderer.hpp"
+
+namespace plum::dev {
+
+/// What the handles may do to an entity (D10).
+struct HandleRules {
+  bool move{false};     // free: not placed by its parent's LayoutContainer, not a window
+  bool turn{false};     // turn, scale and resize: an entity with a Transform2D, not a window
+  bool laidOut{false};  // placed by a layout: the size handles resize it (Alt: scale)
+};
+
+/// The rules for `entity` of the application's world: windows (the application's root,
+/// native windows, in-page windows' roots) only get the outline.
+[[nodiscard]] HandleRules handleRules(flecs::entity entity, flecs::entity appRoot);
+
+class SelectionOverlay {
+ public:
+  explicit SelectionOverlay(flecs::world& world);
+
+  /// Outlines `target` with its handles (invalid: nothing). Call after the application's
+  /// update (its world transforms and layout); `appRoot` is the application's root.
+  void show(flecs::entity target, flecs::entity appRoot, const IRenderer& renderer);
+  void hide() { target_ = {}; }
+  /// Into the renderer's current surface.
+  void draw(IRenderer& renderer) const;
+
+  /// The handle under `point` (window coordinates of the target's window): the small
+  /// handles first, then the move area (only where the target may be moved).
+  [[nodiscard]] Handle hit(glm::vec2 point) const;
+  /// A shown handle's center in window coordinates (Move: the area's center).
+  [[nodiscard]] std::optional<glm::vec2> position(Handle handle) const;
+
+  [[nodiscard]] flecs::entity target() const { return target_.is_alive() ? target_ : flecs::entity{}; }
+  [[nodiscard]] const HandleRules& rules() const { return rules_; }
+  /// The target's drawn area in its own coordinates, as last shown.
+  [[nodiscard]] const VisualArea& area() const { return area_; }
+  [[nodiscard]] flecs::entity root() const { return root_; }  // tests
+
+ private:
+  static constexpr std::size_t kSizeHandles = 8;
+  flecs::entity root_;   // not under the Inspector's root: drawn only by draw()
+  flecs::entity frame_;  // the target's world transform
+  flecs::entity border_;
+  flecs::entity pivot_;
+  flecs::entity stem_;   // from the top edge to the rotate handle
+  flecs::entity rotate_;
+  std::array<flecs::entity, kSizeHandles> sizes_;  // in Handle order, TopLeft first
+  flecs::entity target_;
+  HandleRules rules_;
+  VisualArea area_;
+  glm::mat3 world_{1.0F};  // the target's, as shown
+};
+
+/// One drag of a handle of the overlay's target. The target's fields are written through
+/// reflection's writeField() as the pointer moves (so the engine's rules apply: layout,
+/// observers); finish() records the whole drag as one undo step.
+class HandleDrag {
+ public:
+  /// Starts dragging `handle` (not None) at `point` in window coordinates. Alt held swaps
+  /// scaling and resizing for the size handles.
+  HandleDrag(const SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers);
+
+  /// The pointer is at `point`: moves, turns, scales or resizes the target. Shift keeps the
+  /// aspect ratio when scaling and turns in 15-degree steps. A move starts only once the
+  /// pointer went a few pixels (a click on the move area still selects).
+  void update(glm::vec2 point, KeyModifiers modifiers);
+  /// Ends the drag: one undo step on `history` when a field changed. Returns whether the
+  /// drag started (for a move: the pointer went past its threshold).
+  bool finish(UndoStack& history);
+
+  [[nodiscard]] Handle handle() const { return handle_; }
+  [[nodiscard]] bool started() const { return started_; }
+  [[nodiscard]] flecs::entity entity() const { return entity_; }
+  [[nodiscard]] glm::vec2 startPoint() const { return start_; }
+
+ private:
+  enum class Mode : std::uint8_t { Move, Turn, Scale, Resize };
+
+  void writeTransform(const Transform2D& transform) const;
+  void writeSize(glm::vec2 size) const;
+
+  flecs::entity entity_;
+  Handle handle_;
+  Mode mode_{Mode::Move};
+  bool free_{false};  // the entity's position is its own (no layout places it)
+  bool started_{false};
+  glm::vec2 start_{0.0F};
+  Transform2D transform_{};    // at the start
+  glm::mat3 world_{1.0F};      // its world transform at the start
+  glm::mat3 parent_{1.0F};     // the parent's part of it
+  VisualArea area_{};          // the drawn area, own coordinates
+  glm::vec2 rectSize_{0.0F};   // its LayoutRect (resize)
+  float lastAngle_{0.0F};      // turning: the pointer's angle about the pivot so far
+  float turned_{0.0F};
+  std::optional<std::string> transformBefore_;
+  std::optional<std::string> layoutBefore_;
+};
+
+}  // namespace plum::dev

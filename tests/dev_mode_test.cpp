@@ -7,9 +7,12 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 #include <map>
 #include <numbers>
+#include <optional>
+#include <utility>
 #include <string>
 #include <vector>
 
@@ -657,12 +660,13 @@ TEST_F(DevModeTest, InSelectModeClicksSelectWhatIsDrawnAndRepeatedClicksStepUp) 
   EXPECT_EQ(dev::selected(ui), panel);
 
   // The entity under the pointer is outlined in the main window (the overlay's boxes are
-  // drawn into its surface after the application's).
+  // drawn into its surface after the application's, next to the selection's handles).
   frame({}, {.position = {-50, -50}, .inside = false});
-  EXPECT_EQ(devBoxes[kMainSurface], 0);
+  EXPECT_FALSE(dev::hovered(ui).is_valid());
+  const int selectionOnly = devBoxes[kMainSurface];
   frame({}, {.position = {130, 130}, .inside = true});
   EXPECT_EQ(dev::hovered(ui), button);
-  EXPECT_GT(devBoxes[kMainSurface], 0);  // in front of everything the application draws
+  EXPECT_GT(devBoxes[kMainSurface], selectionOnly);  // in front of everything the application draws
 
   // Ctrl+Shift+C (Cmd on a Mac) turns it off: the application gets its clicks again and
   // Alt+click selects (the application sees nothing of that press).
@@ -726,6 +730,209 @@ TEST_F(DevModeTest, SelectModeWorksInTheApplicationsNativeWindows) {
   EXPECT_EQ(dev::hovered(ui), box);
   EXPECT_GT(devBoxes[toolsSurface], 0);  // outlined in its own window, on the dev layer
   EXPECT_EQ(devBoxes[kMainSurface], 0);
+  // The selection's handles stay there when the pointer leaves, and they work there: the
+  // right edge resizes the laid-out box.
+  os->pointerState = {.position = {-10, -10}, .inside = false};
+  frame();
+  EXPECT_FALSE(dev::hovered(ui).is_valid());
+  EXPECT_GT(devBoxes[toolsSurface], 0);
+  const std::optional<glm::vec2> right = dev::handlePosition(ui, dev::Handle::Right);
+  ASSERT_TRUE(right);
+  for (const auto& [at, down] : {std::pair{*right, true}, std::pair{*right + glm::vec2{20, 0}, true},
+                                 std::pair{*right + glm::vec2{20, 0}, false}}) {
+    os->pointerState = {.position = at, .primaryDown = down, .inside = true};
+    frame();
+  }
+  EXPECT_EQ(box.get<LayoutItem>().width, SizeRule::fixed(70));
+  EXPECT_EQ(dev::selected(ui), box);
+}
+
+// The selection's handles (design note, part H; D10). The pointer goes down at `from`, moves
+// to `to` in two steps and comes up there.
+class HandleTest : public DevModeTest {
+ protected:
+  void drag(glm::vec2 from, glm::vec2 to, KeyModifiers modifiers = {}) {
+    frame({}, {.position = from, .primaryDown = true, .inside = true, .modifiers = modifiers});
+    frame({}, {.position = glm::mix(from, to, 0.5F), .primaryDown = true, .inside = true, .modifiers = modifiers});
+    frame({}, {.position = to, .primaryDown = true, .inside = true, .modifiers = modifiers});
+    frame({}, {.position = to, .inside = true, .modifiers = modifiers});
+  }
+  void click(glm::vec2 at) {
+    frame({}, {.position = at, .primaryDown = true, .inside = true});
+    frame({}, {.position = at, .inside = true});
+  }
+  glm::vec2 handle(dev::Handle which) {
+    const std::optional<glm::vec2> at = dev::handlePosition(ui, which);
+    EXPECT_TRUE(at.has_value());
+    return at.value_or(glm::vec2{-1000.0F});
+  }
+  void selectAndShow(flecs::entity e) {
+    dev::setEnabled(ui, true);
+    dev::select(ui, e);
+    frame();
+    frame();
+  }
+  static glm::vec2 turned(glm::vec2 v, float angle) {
+    return {(std::cos(angle) * v.x) - (std::sin(angle) * v.y), (std::sin(angle) * v.x) + (std::cos(angle) * v.y)};
+  }
+  static constexpr float kPi = std::numbers::pi_v<float>;
+};
+
+TEST_F(HandleTest, TheAreaMovesAFreeEntityInATurnedScaledParentAsOneUndoStep) {
+  // The parent is turned a quarter clockwise and doubled: 40 px down on screen are 20 units
+  // along its x axis.
+  const flecs::entity parent = spawn(root, Transform2D{.position = {400, 300}, .rotation = kPi / 2.0F, .scale = {2, 2}});
+  const flecs::entity box = spawn(parent, Transform2D{.position = {10, 0}}, BoxVisual{.size = {40, 20}}, Interactive{});
+  int clicks = 0;
+  box.observe<Click>([&](Click&) { ++clicks; });
+  selectAndShow(box);
+  EXPECT_FALSE(dev::handlePosition(ui, dev::Handle::None));
+  const glm::vec2 center = handle(dev::Handle::Move);
+  EXPECT_NEAR(glm::distance(center, glm::vec2{400, 320}), 0.0F, 1.0e-3F);
+  drag(center, center + glm::vec2{0, 40});
+  EXPECT_NEAR(box.get<Transform2D>().position.x, 30.0F, 1.0e-3F);
+  EXPECT_NEAR(box.get<Transform2D>().position.y, 0.0F, 1.0e-3F);
+  EXPECT_EQ(dev::selected(ui), box);  // the handles never change the selection
+  EXPECT_EQ(clicks, 0);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Move Box");
+  // The outline follows: the area is where the box went.
+  EXPECT_NEAR(glm::distance(handle(dev::Handle::Move), glm::vec2{400, 360}), 0.0F, 1.0e-3F);
+  dev::undoStack(ui)->undo();
+  EXPECT_NEAR(box.get<Transform2D>().position.x, 10.0F, 1.0e-3F);
+  EXPECT_FALSE(dev::undoStack(ui)->canUndo().get());
+
+  // A press on the area that does not move is a click: the first selects what is there,
+  // the same place again the parent (D6).
+  frame();
+  click(handle(dev::Handle::Move));
+  EXPECT_EQ(dev::selected(ui), box);
+  EXPECT_EQ(box.get<Transform2D>().position, (glm::vec2{10, 0}));
+  click(center);
+  EXPECT_EQ(dev::selected(ui), parent);
+  EXPECT_EQ(clicks, 0);
+}
+
+TEST_F(HandleTest, TheRoundHandleTurnsAboutTheOriginAndShiftSnaps) {
+  const flecs::entity parent = spawn(root, Transform2D{.position = {300, 300}, .rotation = 0.4F, .scale = {1.5F, 1.5F}});
+  const flecs::entity box = spawn(parent, Transform2D{.position = {20, 10}, .rotation = 0.1F}, BoxVisual{.size = {60, 40}});
+  selectAndShow(box);
+  const glm::vec2 pivot{box.get<WorldTransform2D>().matrix * glm::vec3{0, 0, 1}};
+  const glm::vec2 start = handle(dev::Handle::Rotate);
+  // Round a quarter and a half, through a point past the half-turn line: followed
+  // continuously, no jump at +-180 degrees.
+  const glm::vec2 arm = start - pivot;
+  frame({}, {.position = start, .primaryDown = true, .inside = true});
+  for (const float angle : {kPi * 0.5F, kPi * 0.95F, kPi * 1.25F}) {
+    frame({}, {.position = pivot + turned(arm, angle), .primaryDown = true, .inside = true});
+  }
+  frame({}, {.position = pivot + turned(arm, kPi * 1.25F), .inside = true});
+  EXPECT_NEAR(box.get<Transform2D>().rotation, 0.1F + (kPi * 1.25F), 1.0e-3F);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Turn Box");
+  EXPECT_EQ(box.get<Transform2D>().position, (glm::vec2{20, 10}));  // about its origin
+  // Shift: in steps of 15 degrees (0.1 + 50 degrees comes to 60).
+  frame();
+  const glm::vec2 again = handle(dev::Handle::Rotate);
+  const glm::vec2 pivotNow{box.get<WorldTransform2D>().matrix * glm::vec3{0, 0, 1}};
+  drag(again, pivotNow + turned(again - pivotNow, 50.0F * kPi / 180.0F), {.shift = true});
+  const float degrees = box.get<Transform2D>().rotation * 180.0F / kPi;
+  EXPECT_NEAR(std::remainder(degrees, 15.0F), 0.0F, 1.0e-3F) << degrees;
+}
+
+TEST_F(HandleTest, ACornerScalesATurnedEntityAndItsOppositeCornerStays) {
+  const flecs::entity parent = spawn(root, Transform2D{.position = {300, 250}, .rotation = 0.5F, .scale = {1.5F, 1.5F}});
+  const flecs::entity box = spawn(parent, Transform2D{.position = {30, 20}, .rotation = 0.3F}, BoxVisual{.size = {60, 40}});
+  selectAndShow(box);
+  const glm::vec2 anchor = handle(dev::Handle::TopLeft);
+  const glm::vec2 corner = handle(dev::Handle::BottomRight);
+  drag(corner, anchor + ((corner - anchor) * 2.0F));
+  EXPECT_NEAR(box.get<Transform2D>().scale.x, 2.0F, 1.0e-3F);
+  EXPECT_NEAR(box.get<Transform2D>().scale.y, 2.0F, 1.0e-3F);
+  EXPECT_NEAR(box.get<Transform2D>().rotation, 0.3F, 1.0e-6F);
+  frame();
+  EXPECT_NEAR(glm::distance(handle(dev::Handle::TopLeft), anchor), 0.0F, 1.0e-2F);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Scale Box");
+
+  // An edge scales one axis; the handles stay as large on screen.
+  const glm::vec2 top = handle(dev::Handle::Top);
+  const glm::vec2 bottom = handle(dev::Handle::Bottom);
+  drag(top, top + ((top - bottom) * 0.5F));
+  EXPECT_NEAR(box.get<Transform2D>().scale.x, 2.0F, 1.0e-3F);
+  EXPECT_NEAR(box.get<Transform2D>().scale.y, 3.0F, 1.0e-3F);
+  frame();
+  EXPECT_NEAR(glm::distance(handle(dev::Handle::Bottom), bottom), 0.0F, 1.0e-2F);
+}
+
+TEST_F(HandleTest, ALaidOutEntityResizesThroughItsLayoutItemAndDoesNotMove) {
+  const flecs::entity row = spawn(root, Transform2D{.position = {100, 100}},
+                                  LayoutContainer{.direction = LayoutDirection::Row, .gap = 10});
+  const flecs::entity box = spawn(row, BoxVisual{}, LayoutItem{SizeRule::fixed(60), SizeRule::fixed(30)});
+  const flecs::entity next = spawn(row, BoxVisual{}, LayoutItem{SizeRule::fixed(20), SizeRule::fixed(20)});
+  selectAndShow(box);
+  EXPECT_FALSE(dev::handlePosition(ui, dev::Handle::Move));  // layout places it (D10)
+  EXPECT_TRUE(dev::handlePosition(ui, dev::Handle::Rotate));
+
+  drag(handle(dev::Handle::Right), handle(dev::Handle::Right) + glm::vec2{25, 0});
+  EXPECT_EQ(box.get<LayoutItem>().width, SizeRule::fixed(85));
+  EXPECT_EQ(box.get<LayoutItem>().height, SizeRule::fixed(30));
+  EXPECT_EQ(box.get<LayoutRect>().size, (glm::vec2{85, 30}));
+  EXPECT_EQ(next.get<Transform2D>().position.x, 95.0F);  // the row laid out again
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Resize Box");
+  dev::undoStack(ui)->undo();
+  frame();
+  EXPECT_EQ(box.get<LayoutItem>().width, SizeRule::fixed(60));
+  EXPECT_EQ(box.get<LayoutRect>().size.x, 60.0F);
+
+  // A press inside it selects (here: steps up to the row), it never moves it.
+  const glm::vec2 inside{130, 115};
+  click(inside);
+  click(inside);
+  EXPECT_EQ(dev::selected(ui), row);
+  EXPECT_EQ(box.get<Transform2D>().position, (glm::vec2{0, 0}));
+
+  // Alt swaps resizing for scaling.
+  dev::select(ui, box);
+  frame();
+  frame();
+  const glm::vec2 anchor = handle(dev::Handle::TopLeft);
+  drag(handle(dev::Handle::BottomRight), anchor + ((handle(dev::Handle::BottomRight) - anchor) * 1.5F), {.alt = true});
+  EXPECT_NEAR(box.get<Transform2D>().scale.x, 1.5F, 1.0e-3F);
+  EXPECT_EQ(box.get<LayoutItem>().width, SizeRule::fixed(60));
+}
+
+TEST_F(HandleTest, HandlesWorkOutsideSelectModeAndWindowsHaveNone) {
+  const flecs::entity box = spawn(root, Transform2D{.position = {200, 200}}, BoxVisual{.size = {40, 40}}, Interactive{});
+  int clicks = 0;
+  box.observe<Click>([&](Click&) { ++clicks; });
+  selectAndShow(box);
+  dev::setSelectMode(ui, false);
+  frame();
+  // The area belongs to the application now: a click reaches it and nothing moves.
+  click({200, 200});
+  EXPECT_EQ(clicks, 1);
+  EXPECT_EQ(box.get<Transform2D>().position, (glm::vec2{200, 200}));
+  // The handles are the Inspector's: the application sees nothing of a drag of one.
+  const glm::vec2 corner = handle(dev::Handle::BottomRight);
+  drag(corner, corner + glm::vec2{20, 20});
+  EXPECT_NEAR(box.get<Transform2D>().scale.x, 1.5F, 1.0e-3F);
+  EXPECT_EQ(clicks, 1);
+  EXPECT_FALSE(box.has<Hovered>());
+
+  // The application's root is outlined only.
+  dev::select(ui, root);
+  frame();
+  frame();
+  EXPECT_FALSE(dev::handlePosition(ui, dev::Handle::Rotate));
+  EXPECT_FALSE(dev::handlePosition(ui, dev::Handle::Move));
+}
+
+TEST_F(HandleTest, TheHoverOutlineLeavesTheHandlesAlone) {
+  const flecs::entity back = spawn(root, Transform2D{.position = {200, 200}}, BoxVisual{.size = {300, 300}});
+  const flecs::entity box = spawn(back, Transform2D{}, BoxVisual{.size = {40, 40}});
+  selectAndShow(box);
+  frame({}, {.position = {200, 200}, .inside = true});
+  EXPECT_EQ(dev::hovered(ui), box);
+  frame({}, {.position = handle(dev::Handle::Rotate), .inside = true});  // over the back box
+  EXPECT_FALSE(dev::hovered(ui).is_valid());
 }
 
 TEST_F(DevModeTest, TheBreadcrumbSelectsAnAncestor) {

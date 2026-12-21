@@ -3503,7 +3503,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 | `detailEditor(ui, component, path)` | The detail panel's editor of a field of the selected entity (in the Inspector's world): `component` is the application's, `path` as `readField` names it (`"size.x"`; an optional's presence checkbox `"color?"`). Invalid while the field is not shown. For tests and tools. |
 | `setSelectMode(ui, on)`, `selectMode(ui)` | Select mode (on whenever dev mode opens; `selectMode` is false while dev mode is off): clicks in the application's windows select what is drawn there and the entity under the pointer is outlined (below). |
 | `hovered(ui)` | The entity under the pointer in select mode, invalid when none. |
-| `undoStack(ui)` | The Inspector's `UndoStack`: every change it made to the application's world, as undo steps (labels such as `Change BoxVisual.size.x`, `Add Tooltip`). Null before dev tools are installed. |
+| `handlePosition(ui, Handle)` | Where a handle of the selection is drawn (its center, in the coordinates of the application's window that shows the selection; `Handle::Move`: the center of the area that moves it); nullopt while off, with nothing selected, or when the selection has no such handle. For tests and tools. |
+| `undoStack(ui)` | The Inspector's `UndoStack`: every change it made to the application's world, as undo steps (labels such as `Change BoxVisual.size.x`, `Add Tooltip`, `Turn Button`). Null before dev tools are installed. |
 | `kAvailable` | Whether this build has dev tools. |
 | `kDevLayer` | 255: the draw layer dev tools use in the application's window. |
 
@@ -3570,7 +3571,28 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   use the switch there.
 - **Breadcrumb:** above the detail panel the selected entity's ancestors, from the
   window's root; a click selects one.
-- **Still to come:** handles, the render view and templates (see the design note).
+- **Handles:** the selection is outlined in the application's window that shows it, turned
+  and scaled as it is drawn, with handles as large on screen however it is scaled; drawn on
+  `kDevLayer` from the Inspector's world, so no pick, focus or screen reader of the
+  application sees them and dragging one never changes the selection. In select mode and
+  outside it a press on a handle is the Inspector's (the application sees nothing of it):
+  - the **round handle** above the top edge turns the entity about its origin (the dot;
+    `Transform2D::rotation`); **Shift** turns in 15-degree steps;
+  - the **corners and edge middles** scale a free entity (`Transform2D::scale`; edges one
+    axis, **Shift** keeps the proportions) and keep the opposite corner or edge in place;
+    an entity a layout places they **resize** instead: its `LayoutItem` gets a fixed width
+    or height (one is added if it has none), and its container lays it out again.
+    **Alt** swaps the two (a laid-out entity scales about its origin; a free one with a
+    `LayoutRect` resizes);
+  - the **area inside the outline** moves a free entity (`Transform2D::position`, in its
+    parent's turned and scaled coordinates), in select mode only and once the pointer has
+    gone 3 px: a press released before that is a click there (the first click after a
+    drag selects what is there, the next one steps up). Entities a `LayoutContainer`
+    places cannot be moved (layout writes their position; make one `Floating` to move it).
+    Windows (the application's root, native windows) are outlined only.
+  Each drag is one undo step (`Move Button`, `Turn Button`, `Scale Box`, `Resize Box`),
+  written through `writeField`, so layout and observers see every change as it happens.
+- **Still to come:** the render view and templates (see the design note).
 - **On the web** (no OS windows) the Inspector is a window inside the page on
   `kDevLayer`, in front of the application; it can be dragged and closed like other
   in-page windows. The two worlds share the page's input: the Inspector gets the pointer

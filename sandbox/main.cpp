@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
+#include <optional>
 #include <filesystem>
 #include <cstdint>
 #include <string>
@@ -264,6 +265,17 @@ int main() {
                                                                std::to_string(static_cast<std::uint32_t>(selected.id())))
                                                                   .c_str()
                                                             : "nothing");
+      }
+      // The selection's rotate handle and pivot (its origin), whenever the selection
+      // changes: the browser test turns the selection with the handle.
+      static flecs::entity reportedHandles;
+      if (const flecs::entity selected = dev::selected(ui); selected != reportedHandles) {
+        if (const std::optional<glm::vec2> rotate = dev::handlePosition(ui, dev::Handle::Rotate); rotate) {
+          reportedHandles = selected;
+          const glm::vec2 pivot{selected.get<WorldTransform2D>().matrix * glm::vec3{0.0F, 0.0F, 1.0F}};
+          report("anchor InspectorRotate %.1f %.1f 8 8", static_cast<double>(rotate->x), static_cast<double>(rotate->y));
+          report("anchor InspectorPivot %.1f %.1f 0 0", static_cast<double>(pivot.x), static_cast<double>(pivot.y));
+        }
       }
       PLUM_ZONE_SCOPED_N("Sandbox stats and draw");
       if (frame == 2) {  // after the first full layout (the frame counter counts from 0)

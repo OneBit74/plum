@@ -673,6 +673,32 @@ in the same commit (see `CLAUDE.md`).
   there is no room), clamped into the window. After the application's draw the overlay is
   submitted into the surface of the window under the pointer (`beginSurface` again adds
   to that surface's list), then the main surface is begun again.
+- **Selection handles** (`plum/dev/src/handles.cpp`): a second overlay scene like the hover
+  outline (same decomposed frame and border), plus handles placed directly in window
+  coordinates (the target's world matrix applied to the area's corners and edge middles),
+  turned with the target but never scaled, so they keep their size on screen; the rotate
+  handle sits 24 px beyond the top edge along the drawn "up" (the direction from the
+  bottom edge's middle to the top edge's). Hit tests map the pointer into each handle's
+  own coordinates (inverse of its world transform, a 14 px square), rotate first, then
+  corners, then edge middles, then the move area (the target's area in its own
+  coordinates). A press found by `buttonTransitions` on a handle starts a drag before the
+  select-mode pick sees it. A drag keeps the target's `Transform2D`, world matrix W, and
+  parent matrix P = W x inverse(local) from its start:
+  - move: position += P^-1(pointer) - P^-1(start), after a 3 px threshold;
+  - turn: the pointer's angle about the origin in the parent's coordinates, accumulated
+    from wrapped increments (`remainder(a - last, 2 pi)`) so turns past 180 degrees do not
+    jump; Shift rounds the result to 15 degrees;
+  - scale: q = W^-1(pointer) in the start's own coordinates; per axis the handle moves
+    factor = (q - A) / (H - A) of its span from the opposite handle A (Shift: the
+    projection of q - A on H - A for corners), clamped to at least 0.01; a free target's
+    position is then set so that A maps to the same parent point:
+    position = (pos0 + R(S0 A)) - R(S A);
+  - resize: the `LayoutRect` grows by the pointer's travel in own coordinates along the
+    handle's axes (rounded, at least 0), written as fixed `LayoutItem` sizes, with the
+    same anchor rule for free targets (anchor as a fraction of the old and new size).
+  Writes go through `writeField` each frame (the engine's rules: modified, layout dirty);
+  at the release the JSON of `Transform2D` (and `LayoutItem`) from the start and now
+  become one undo step of `FieldChange`s in a group.
 - **Edits after the update:** the Inspector's world is updated after the application's,
   so its edits come after the application's layout. Each write (and each undo or redo of
   an Inspector step, wrapped in a counting command) increments a counter; when it moved,

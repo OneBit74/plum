@@ -464,6 +464,30 @@ if (results.every((r) => r.startsWith('PASS'))) {
     if (outlined.result?.data) {
       fs.writeFileSync(screenshot.replace(/\.png$/, '-select-mode.png'), Buffer.from(outlined.result.data, 'base64'));
     }
+    // The selection's round handle turns it about its origin; Shift snaps to 15-degree
+    // steps: an eighth of a turn, a picture, and back to upright.
+    const rotate = await anchorOf('InspectorRotate');
+    const pivot = await anchorOf('InspectorPivot');
+    const turnedBy = (angle) => {
+      const [dx, dy] = [rotate.x - pivot.x, rotate.y - pivot.y];
+      return [pivot.x + (Math.cos(angle) * dx) - (Math.sin(angle) * dy), pivot.y + (Math.sin(angle) * dx) + (Math.cos(angle) * dy)];
+    };
+    const eighth = turnedBy(Math.PI / 4);
+    const shift = (type) => send('Input.dispatchKeyEvent', { type, key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, nativeVirtualKeyCode: 16, modifiers: type === 'keyDown' ? 8 : 0 });
+    await shift('keyDown');
+    await drag([rotate.x, rotate.y], eighth);
+    await expectLine(/sandbox: inspector can undo Turn /, 'a drag of the rotate handle');
+    await sleep(300);
+    const turnedShot = await send('Page.captureScreenshot', { format: 'png' });
+    if (turnedShot.result?.data) {
+      fs.writeFileSync(screenshot.replace(/\.png$/, '-handles.png'), Buffer.from(turnedShot.result.data, 'base64'));
+    }
+    await drag(eighth, [rotate.x, rotate.y]);
+    await shift('keyUp');
+    await sleep(100);
+    // After a drag the next click selects what is there again; the one after it steps up.
+    await click(panelHeader.x, panelHeader.y);
+    await sleep(100);
     await click(panelHeader.x, panelHeader.y);
     const parent = await expectLine(/sandbox: inspector selected .*#(\d+)/, 'the same place again');
     if (parent[1] === picked[1]) {
