@@ -75,8 +75,14 @@ UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard) {
   containers_ = world.query_builder<const LayoutContainer>().cached().build();
 }
 
-void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& renderer) {
+void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& renderer) {
   PLUM_ZONE_SCOPED_N("UiSystem::update");
+#if PLUM_DEV_TOOLS
+  // Dev tools see the input first and may keep part of it (the in-page Inspector).
+  const UiInput input = dev_ != nullptr ? dev_->beforeUpdate(*this, root, frameInput) : frameInput;
+#else
+  const UiInput& input = frameInput;
+#endif
   flecs::world world = root.world();
   runPosted(world);  // what other threads handed over (UiPoster)
   updateAnimations(world, input.seconds);
@@ -231,7 +237,7 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   PLUM_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
 #if PLUM_DEV_TOOLS
   if (dev_ != nullptr) {
-    dev_->afterUpdate(*this, root, input, renderer);
+    dev_->afterUpdate(*this, root, frameInput, renderer);
   }
 #endif
 }
@@ -279,7 +285,7 @@ void UiSystem::showInCanvas(flecs::entity root, flecs::entity window, int count,
   if (first.is_valid()) {
     placeBefore(row, first);
   }
-  window.set<InCanvasWindow>({.title = title, .position = config.position});
+  window.set<InCanvasWindow>({.title = title, .close = close, .position = config.position});
 }
 
 void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {

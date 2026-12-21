@@ -7,6 +7,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <limits>
 #include <memory>
 #include <span>
@@ -30,8 +31,59 @@ class Inspector final : public DevHooks {
  public:
   explicit Inspector(const DevToolsConfig& config) : config_(config) {}
 
+  // The toggle key, pressed in the main window; and where the Inspector is a window inside
+  // the page, which of the two worlds gets the frame's pointer and keys (part B, item 4 of
+  // the design note): the Inspector takes the pointer while it is over it or while a press
+  // that began on it is held, and the keys after a press on it, until a press elsewhere.
+  // The application then sees the pointer away from everything, without buttons or wheel.
+  UiInput beforeUpdate(UiSystem& /*ui*/, flecs::entity /*root*/, const UiInput& input) override {
+    if (pressed(input.events)) {
+      enabled_ = !enabled_;
+    }
+    devInput_ = {.seconds = input.seconds};
+    if (!window_.is_valid() || !window_.has<InCanvasWindow>()) {
+      holder_ = Holder::None;
+      keysToInspector_ = false;
+      return input;  // an OS window of its own (or none): the window system splits the input
+    }
+    const PointerState& pointer = input.pointer;
+    const auto onInspector = [this](glm::vec2 at) { return pickTopmost(root_, at).is_valid(); };
+    for (const PointerButtonEvent& change : buttonTransitions(pointer, wasDown_)) {
+      if (change.down) {
+        holder_ = onInspector(change.position) ? Holder::Inspector : Holder::Application;
+        keysToInspector_ = holder_ == Holder::Inspector;
+      }
+    }
+    bool secondary = false;  // a right click on the Inspector
+    for (const glm::vec2 at : pointer.secondaryPresses) {
+      secondary = onInspector(at);
+      keysToInspector_ = secondary;
+    }
+    const bool over = pointer.inside && onInspector(pointer.position);
+    const bool toInspector =
+        holder_ == Holder::Inspector || (holder_ == Holder::None && over) || secondary;
+    wasDown_ = pointer.primaryDown;
+    if (!pointer.primaryDown) {
+      holder_ = Holder::None;  // released (this frame's release went to the holder)
+    }
+
+    UiInput application = input;
+    const PointerState away{.position = glm::vec2{-1.0e6F}};  // over nothing: no hover
+    if (toInspector) {
+      devInput_.pointer = pointer;
+      application.pointer = away;
+    } else {
+      devInput_.pointer = away;
+    }
+    if (keysToInspector_) {
+      devInput_.events = input.events;
+      application.events = {};
+    }
+    return application;
+  }
+
   void afterUpdate(UiSystem& ui, flecs::entity root, const UiInput& input, IRenderer& renderer) override {
-    if (pressed(input.events) || (window_.is_valid() && pressed(windowEvents()))) {
+    if (window_.is_valid() && pressed(windowEvents())) {  // in the Inspector's OS window
       enabled_ = !enabled_;
     }
     if (enabled_ && !window_.is_valid()) {
@@ -43,7 +95,7 @@ class Inspector final : public DevHooks {
       return;  // dev mode off: nothing runs
     }
     showCount(root.world());
-    ui_->update(root_, {.seconds = input.seconds}, renderer);
+    ui_->update(root_, devInput_, renderer);
     if (closeRequested_) {  // the Inspector window's close button, seen by that update
       closeRequested_ = false;
       enabled_ = false;
@@ -76,6 +128,8 @@ class Inspector final : public DevHooks {
     window_ = {};
     count_ = {};
     closing_ = true;
+    holder_ = Holder::None;
+    keysToInspector_ = false;
   }
 
   [[nodiscard]] bool pressed(std::span<const InputEvent> events) const {
@@ -140,7 +194,15 @@ class Inspector final : public DevHooks {
     }
   }
 
+  // Who holds the primary button pressed (an in-page Inspector): the press's world keeps the
+  // pointer until the release.
+  enum class Holder : std::uint8_t { None, Application, Inspector };
+
   DevToolsConfig config_;
+  UiInput devInput_{};  // the Inspector's share of this frame's input (beforeUpdate)
+  Holder holder_{Holder::None};
+  bool wasDown_{false};
+  bool keysToInspector_{false};
   bool enabled_{false};
   bool closeRequested_{false};
   bool closing_{false};  // the window's entity is gone; one more update closes its OS window

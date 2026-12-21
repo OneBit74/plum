@@ -24,6 +24,7 @@
 #include "plum/core/profiling.hpp"
 #include "plum/dev/dev_mode.hpp"
 #include "plum/ecs/focus.hpp"
+#include "plum/ecs/native_window.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -207,6 +208,17 @@ int main() {
         devModeSwitch.ensure<ToggleSwitch>().on = dev::isEnabled(ui);
         devModeSwitch.modified<ToggleSwitch>();
         report("dev mode %s", dev::isEnabled(ui) ? "on" : "off");
+      }
+      // In a browser the Inspector is a window inside the page: its title and close button
+      // are reported like the sandbox's anchors, for the browser test.
+      static flecs::entity anchoredInspector;
+      if (const flecs::entity inspector = dev::inspectorWindow(ui);
+          inspector.is_valid() && inspector != anchoredInspector && inspector.has<InCanvasWindow>()) {
+        anchoredInspector = inspector;
+        const InCanvasWindow inPage = inspector.get<InCanvasWindow>();  // a copy: set() below may move it
+        inPage.title.set<Anchor>({"InspectorTitle"});
+        inPage.close.set<Anchor>({"InspectorClose"});
+        logAnchorsWhenLaidOut(inspector);
       }
       PLUM_ZONE_SCOPED_N("Sandbox stats and draw");
       if (frame == 2) {  // after the first full layout (the frame counter counts from 0)

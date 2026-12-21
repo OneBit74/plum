@@ -1915,7 +1915,7 @@ palette.observe<plum::CloseRequested>([palette](plum::CloseRequested&) {
   `ui.mainWindow()`, `ui.accessibility()` and `ui.settings()` return what a `UiSystem` was
   given, for setting up the second one alike. Dev mode works this way.
 - **In the browser** (and without a window system) there are no OS windows: a
-  `NativeWindow` becomes a window inside the main one instead (`InCanvasWindow{title}`):
+  `NativeWindow` becomes a window inside the main one instead (`InCanvasWindow{title, close}`: its title label and close button):
   it moves under the main root (at `position` converted from screen coordinates, else
   staggered from the top-left), gets the look of `makeWindow` with a border, a title row
   whose × button sends the same `CloseRequested{WindowButton}`, is dragged by its
@@ -3334,8 +3334,12 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   tree, the component editor, picking in the application's window and templates follow
   (see the design note).
 - **On the web** (no OS windows) the Inspector is a window inside the page on
-  `kDevLayer`, in front of the application, but it does not take the pointer yet (clicks
-  reach the application under it); the toggle key or `setEnabled` close it. The web preset
+  `kDevLayer`, in front of the application; it can be dragged and closed like other
+  in-page windows. The two worlds share the page's input: the Inspector gets the pointer
+  while it is over it or while a press that began on it is held (the application then sees
+  the pointer over nothing, without buttons or wheel, so nothing under the Inspector is
+  hovered or clicked), and the keys after a press on it, until a press elsewhere. The
+  toggle key works whichever has the keys. The web preset
   builds dev tools for now; the release preset and `nix build` do not. Browsers may keep
   F12 for their own developer tools when the user presses it (Chrome on Windows and
   Linux): offer another way too (the sandbox has a switch) or pick another `toggleKey`.

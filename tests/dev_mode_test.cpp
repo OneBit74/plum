@@ -13,6 +13,9 @@
 
 #include "plum/dev/dev_mode.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/spawn.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/ui.hpp"
@@ -47,8 +50,8 @@ class DevModeTest : public ::testing::Test {
     ui.setWindowSystem(&system, &mainWindow);
   }
 
-  void frame(std::vector<InputEvent> events = {}) {
-    ui.update(root, {.events = events}, renderer);
+  void frame(std::vector<InputEvent> events = {}, PointerState pointer = {}) {
+    ui.update(root, {.pointer = pointer, .events = events}, renderer);
     boxes.clear();
     ui.draw(root, renderer);
   }
@@ -198,6 +201,76 @@ TEST_F(DevModeTest, WithoutOsWindowsTheInspectorIsAWindowInThePageOnTheDevLayer)
   ASSERT_TRUE(window.is_alive());
   EXPECT_EQ(window.get<DrawOrder>().layer, dev::kDevLayer);
   EXPECT_GT(boxes[kMainSurface], 0);  // drawn into the main window
+}
+
+// Where the Inspector is a window inside the page, the two worlds share the main window's
+// input: the Inspector takes the pointer over it and while a press on it is held, the keys
+// after a press on it; the application gets the rest and nothing through the Inspector.
+TEST_F(DevModeTest, AnInPageInspectorTakesThePointerOverItAndTheKeysAfterAPressOnIt) {
+  ui.setWindowSystem(nullptr, &mainWindow);
+  // An application button that the Inspector covers (it opens at 40, 40; 48 px tall here,
+  // where text has no fonts), and one it does not.
+  const auto button = [this](glm::vec2 at) {
+    return spawn(root, Transform2D{.position = at}, BoxVisual{.size = {80, 40}, .pivot = {0, 0}}, Interactive{});
+  };
+  const flecs::entity covered = button({100, 50});
+  const flecs::entity free = button({600, 450});
+  int coveredClicks = 0;
+  int freeClicks = 0;
+  covered.observe<Click>([&](Click&) { ++coveredClicks; });
+  free.observe<Click>([&](Click&) { ++freeClicks; });
+  int appKeys = 0;
+  root.observe<KeyInput>([&](KeyInput&) { ++appKeys; });
+  dev::setEnabled(ui, true);
+  frame();
+  frame();
+  const flecs::entity window = dev::inspectorWindow(ui);
+  ASSERT_TRUE(window.has<InCanvasWindow>());
+  const auto click = [this](glm::vec2 at) {
+    frame({}, {.position = at, .primaryDown = true, .inside = true});
+    frame({}, {.position = at, .inside = true});
+  };
+
+  ASSERT_LT(60.0F, window.get<Transform2D>().position.y + window.get<LayoutRect>().size.y);
+  click({120, 60});  // on the Inspector, over the covered button
+  EXPECT_EQ(coveredClicks, 0);
+  EXPECT_FALSE(covered.has<Hovered>());
+  frame({press(Key::A)}, {.position = {120, 60}, .inside = true});
+  EXPECT_EQ(appKeys, 0);  // the keys went to the Inspector after the press on it
+
+  click({620, 470});  // beside it
+  EXPECT_EQ(freeClicks, 1);
+  frame({press(Key::A)}, {.position = {620, 470}, .inside = true});
+  EXPECT_EQ(appKeys, 1);  // back to the application
+
+  // A drag by the Inspector's title moves it, released over an application button: that
+  // button gets no click; a drag that began in the application keeps the pointer over the
+  // Inspector.
+  const glm::vec2 before = window.get<Transform2D>().position;
+  const glm::vec2 grab = before + glm::vec2{60, 12};
+  frame({}, {.position = grab, .primaryDown = true, .inside = true});
+  frame({}, {.position = grab + glm::vec2{300, 200}, .primaryDown = true, .inside = true});
+  frame({}, {.position = {620, 470}, .primaryDown = true, .inside = true});
+  frame({}, {.position = {620, 470}, .inside = true});
+  EXPECT_NE(window.get<Transform2D>().position, before);
+  EXPECT_EQ(freeClicks, 1);
+
+  // Its close button turns dev mode off; F12 works whichever world has the keys.
+  dev::setEnabled(ui, true);
+  frame();
+  const flecs::entity close = window.get<InCanvasWindow>().close;
+  const LayoutRect& rect = close.get<LayoutRect>();
+  click(glm::vec2{close.get<WorldTransform2D>().matrix * glm::vec3{rect.size * 0.5F, 1.0F}});
+  EXPECT_FALSE(dev::isEnabled(ui));
+  frame();
+  EXPECT_FALSE(dev::inspectorWindow(ui).is_valid());
+  dev::setEnabled(ui, true);
+  frame();
+  frame();
+  const flecs::entity again = dev::inspectorWindow(ui);
+  click(again.get<Transform2D>().position + glm::vec2{60, 12});  // keys to the Inspector
+  frame({press(Key::F12)});
+  EXPECT_FALSE(dev::isEnabled(ui));
 }
 
 #else

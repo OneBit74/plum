@@ -356,17 +356,34 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await click(close.x, close.y);
     await expectLine(/sandbox: mirror closed \(button\)/, 'close');
   });
-  await step('dev mode opens the Inspector in the page and F12 closes it', async () => {
+  await step('the Inspector in the page takes its own pointer input; F12 closes it', async () => {
     // The web build has dev tools (PLUM_DEV_TOOLS in the web preset). Without OS windows the
-    // Inspector is a window in the page on the dev layer; it takes no pointer yet, so the
-    // switch under it still works. F12 reaches the page through the DevTools protocol.
+    // Inspector is a window in the page on the dev layer, in a world of its own: over it the
+    // pointer goes to it, not to the sandbox under it.
+    const anchorOf = async (name) => {
+      const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+)`), `anchor ${name}`);
+      return { x: +m[1], y: +m[2] };
+    };
     await click(DevModeToggle.x, DevModeToggle.y);
     await expectLine(/sandbox: dev mode on$/, 'the switch');
+    const title = await anchorOf('InspectorTitle');
+    const close = await anchorOf('InspectorClose');
     await sleep(300);
     const shot = await send('Page.captureScreenshot', { format: 'png' });
     if (shot.result?.data) {
       fs.writeFileSync(screenshot.replace(/\.png$/, '-dev-mode.png'), Buffer.from(shot.result.data, 'base64'));
     }
+    // Dragged by its title, then closed by its own button where it went: both reach the
+    // Inspector (its close button turns dev mode off, which the sandbox reports).
+    await drag([title.x, title.y], [title.x + 400, title.y + 250]);
+    await sleep(200);
+    await click(close.x + 400, close.y + 250);
+    await expectLine(/sandbox: dev mode off/, 'its close button, after the drag');
+    // Again, and F12 closes it, also after a click on it gave it the keys.
+    await click(DevModeToggle.x, DevModeToggle.y);
+    await expectLine(/sandbox: dev mode on$/, 'the switch again');
+    const again = await anchorOf('InspectorTitle');
+    await click(again.x, again.y);
     await key('F12', 'F12', 123);
     await expectLine(/sandbox: dev mode off/, 'F12');
   });

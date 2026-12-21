@@ -49,10 +49,11 @@ struct WindowViewport {
 
 /// On a NativeWindow shown inside the main window instead (a browser page, or no window
 /// system): it became a window there (makeWindow's look, a title row with a close button,
-/// dragged by its background). `title`: the title row's label; `position`: the
-/// NativeWindow::position last applied or written back (screen coordinates).
+/// dragged by its background). `title`: the title row's label; `close`: its close button;
+/// `position`: the NativeWindow::position last applied or written back (screen coordinates).
 struct InCanvasWindow {
   flecs::entity title{};
+  flecs::entity close{};
   std::optional<glm::vec2> position{};
 };
 

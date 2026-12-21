@@ -122,7 +122,7 @@ What needs work (assigned to chunks below):
    windows. Rule: layer 255 is reserved for dev tools (the application's modals and
    in-canvas windows take the highest layer *in use*, which stays below it unless an
    application uses 255 itself; the guide will say so).
-4. **The web, no OS windows** (chunk 17): the Inspector becomes an in-canvas window under
+4. **The web, no OS windows** (chunk 17, done; see the chunk table): the Inspector becomes an in-canvas window under
    the second world's root, drawn into the main surface (on the dev layer, item 3). Both
    worlds then need the main window's pointer and keys, so input must be arbitrated: the
    Inspector's world goes first; while the pointer is over its window, or it holds a
@@ -467,7 +467,7 @@ inspector, so each step is usable on its own.
 | 14 | **Behaviors**: `part()`, behavior contracts registered in code, run at instantiation, missing parts reported. | 12 | Tests; the sandbox's Templates page has a counter behavior. |
 | 15 | **Template editing in the Inspector**: template list, edit template vs instance, overrides shown and reset, make template from selection, structure editing from the tree, undo. | 7, 9, 12–14 | Browser test: change a template, instances follow. |
 | 16 | **Inspector from templates** (D12). | 15 | The Inspector's panels are templates; guide chapter complete. |
-| 17 | **Inspector on the web**: the in-canvas Inspector on the dev layer, input arbitrated between the two worlds (part B, item 4). | 2, 9 | Unit tests with a window system without OS windows; browser test step. |
+| 17 | **Inspector on the web**. Done 2026-12-21 (pulled forward by the owner): `DevHooks::beforeUpdate` splits the page's input between the two worlds as item 4 of part B describes; `InCanvasWindow::close`. Open: screen-reader access to the in-page Inspector. | 2 | `DevModeTest.AnInPageInspectorTakesThePointerOverItAndTheKeysAfterAPressOnIt`; browser test step (drag, close button, F12). |
 
 Things left for later: render-to-texture for the render view (roadmap 3.2), bindings by
 name in templates (K.3), virtualization of the tree (D7), inspecting another process's

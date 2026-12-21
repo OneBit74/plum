@@ -81,7 +81,11 @@ class UiSystem;
 class DevHooks {
  public:
   virtual ~DevHooks() = default;
-  /// At the end of UiSystem::update, with its arguments.
+  /// At the start of UiSystem::update: the input the application's UI gets this frame (dev
+  /// tools may keep the pointer or the keys for themselves: the Inspector as a window inside
+  /// the page). `input`'s events stay valid for the update.
+  virtual UiInput beforeUpdate(UiSystem& ui, flecs::entity root, const UiInput& input) = 0;
+  /// At the end of UiSystem::update, with its arguments (the input as passed to update).
   virtual void afterUpdate(UiSystem& ui, flecs::entity root, const UiInput& input, IRenderer& renderer) = 0;
   /// At the end of UiSystem::draw (the main window's surface is current again).
   virtual void afterDraw(UiSystem& ui, flecs::entity root, IRenderer& renderer) = 0;
