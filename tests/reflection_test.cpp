@@ -110,6 +110,22 @@ TEST_F(ReflectionTest, EveryEngineComponentHasARoleAndTheShownOnesAreDescribed) 
   EXPECT_THAT(undescribed, ::testing::IsEmpty()) << "describe these fields in reflection.cpp";
 }
 
+// Tools list components by what they are for: every editable engine component is in one
+// of the engine's groups.
+TEST_F(ReflectionTest, EveryEditableEngineComponentHasAGroup) {
+  buildEverything();
+  std::vector<std::string> ungrouped;
+  for (const flecs::entity component : engineComponents()) {
+    if (componentRole(component) == ComponentRole::Editable &&
+        !std::ranges::contains(engineComponentGroups(), std::string_view{componentGroup(component)})) {
+      ungrouped.push_back(component.path(".", "").c_str());
+    }
+  }
+  EXPECT_THAT(ungrouped, ::testing::IsEmpty()) << "give these a group in registerGroups (reflection.cpp)";
+  EXPECT_EQ(componentGroup(world.component<BoxVisual>()), "Visuals");
+  EXPECT_EQ(componentGroup(world.component<LayoutRect>()), "") << "computed: not added by tools";
+}
+
 // Tools offer a color picker for colors: every vec4 (or optional vec4) member of the
 // engine's described types is marked as a color, unless it is one of the vectors below.
 TEST_F(ReflectionTest, EveryColorMemberIsMarked) {
@@ -281,6 +297,10 @@ TEST_F(ReflectionTest, ApplicationComponentsAreDescribedWithReflect) {
   reflect<Health>(world).member(&Health::value, "value").member(&Health::label, "label");
   const flecs::entity e = spawn(root, Health{.label = "hero"}, Unknown{});
   EXPECT_EQ(componentRole(world.component<Health>()), ComponentRole::Editable);
+  EXPECT_EQ(componentGroup(world.component<Health>()), "");
+  reflect<Unknown>(world, ComponentRole::Editable, "Gameplay");
+  EXPECT_EQ(componentGroup(world.component<Unknown>()), "Gameplay");
+  world.component<Unknown>().remove<Reflection>();
   EXPECT_EQ(readField<Health>(e, ""), R"({"value":100, "label":"hero"})");
   EXPECT_TRUE(writeField<Health>(e, "value", "42.5"));
   EXPECT_EQ(e.get<Health>().value, 42.5F);

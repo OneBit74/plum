@@ -1484,6 +1484,44 @@ TEST_F(RenderViewTest, TheAddComponentListScrollsByTheWheel) {
   EXPECT_FLOAT_EQ(popup.get<ScrollContainer>().offset.y, 96.0F) << "the wheel over the list scrolls it";
 }
 
+struct Score {
+  int points{0};
+};
+struct Lives {
+  int count{3};
+};
+
+TEST_F(DevModeTest, TheAddComponentListIsGroupedByWhatTheComponentsAreFor) {
+  reflect<Score>(world, ComponentRole::Editable, "Gameplay").member(&Score::points, "points");
+  reflect<Lives>(world).member(&Lives::count, "count");
+  const flecs::entity box = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {30, 30}});
+  dev::setEnabled(ui, true);
+  dev::select(ui, box);
+  frame();
+  frame();
+  const flecs::entity add =
+      findInInspector<Dropdown>(ui, [](const Dropdown& d) { return d.placeholder == "Add component"; });
+  ASSERT_TRUE(add.is_valid());
+  const Dropdown& list = add.get<Dropdown>();
+  std::vector<std::string> captions;
+  for (const DropdownGroup& group : list.groups) {
+    captions.push_back(group.label);
+  }
+  // The engine's groups in their order, then the application's, then those without a group.
+  std::vector<std::string> expected(engineComponentGroups().begin(), engineComponentGroups().end());
+  expected.emplace_back("Gameplay");
+  expected.emplace_back("Application");
+  EXPECT_EQ(captions, expected);
+  const auto optionAt = [&](std::string_view caption, int offset) {
+    const auto group = std::ranges::find(list.groups, caption, &DropdownGroup::label);
+    return list.options[static_cast<std::size_t>(group->first + offset)];
+  };
+  EXPECT_EQ(optionAt("Placement", 0), "ClipsChildren") << "by name within a group";
+  EXPECT_THAT(optionAt("Gameplay", 0), ::testing::HasSubstr("Score"));
+  EXPECT_THAT(optionAt("Application", 0), ::testing::HasSubstr("Lives"));
+  EXPECT_THAT(list.options, ::testing::Not(::testing::Contains("BoxVisual"))) << "the box has one";
+}
+
 TEST_F(DevModeTest, TheBreadcrumbSelectsAnAncestor) {
   const flecs::entity panel = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {200, 100}});
   const flecs::entity box = spawn(panel, Transform2D{}, BoxVisual{.size = {20, 20}});

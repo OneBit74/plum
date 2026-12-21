@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <functional>
 #include <limits>
+#include <span>
 #include <utility>
 
 #include <glm/glm.hpp>
@@ -691,21 +692,43 @@ void DetailPanel::build() {
     makeLabel(content_, "+ " + std::to_string(internal) + " internal component" + (internal == 1 ? "" : "s"), size_,
               ThemeColor::TextDim);
   }
-  // What can be added: the described components the application sets.
-  std::vector<std::pair<std::string, flecs::entity_t>> addable;
+  // What can be added: the described components the application sets, by what they are
+  // for (the engine's groups in their order, then the application's by name, then those
+  // without a group), by name within a group.
+  struct Addable {
+    std::size_t rank;
+    std::string group;
+    std::string name;
+    flecs::entity_t id;
+    auto operator<=>(const Addable&) const = default;
+  };
+  const std::span<const std::string_view> engineGroups = engineComponentGroups();
+  std::vector<Addable> addable;
   app.each([&](flecs::entity component, const Reflection& reflection) {
-    if (reflection.role == ComponentRole::Editable && !target_.has(component)) {
-      addable.emplace_back(nameOf(component), component.id());
+    if (reflection.role != ComponentRole::Editable || target_.has(component)) {
+      return;
     }
+    const auto engine = std::ranges::find(engineGroups, reflection.group);
+    const bool none = reflection.group.empty();
+    const std::size_t place = none ? engineGroups.size() + 1
+                             : engine != engineGroups.end()
+                                 ? static_cast<std::size_t>(engine - engineGroups.begin())
+                                 : engineGroups.size();
+    addable.push_back({place, none ? "Application" : reflection.group, nameOf(component), component.id()});
   });
   std::ranges::sort(addable);
   std::vector<std::string> names;
-  for (auto& [name, id] : addable) {
-    names.push_back(name);
-    addable_.push_back(id);
+  std::vector<DropdownGroup> groups;
+  for (const Addable& entry : addable) {
+    if (groups.empty() || groups.back().label != entry.group) {
+      groups.push_back({.label = entry.group, .first = static_cast<int>(names.size())});
+    }
+    names.push_back(entry.name);
+    addable_.push_back(entry.id);
   }
   add_ = spawn(content_,
-               Dropdown{.options = std::move(names), .placeholder = "Add component", .size = size_, .maxVisible = 12},
+               Dropdown{.options = std::move(names), .groups = std::move(groups), .placeholder = "Add component",
+                        .size = size_, .maxVisible = 12},
                LayoutItem{SizeRule::fixed(190), SizeRule::fit()});
   add_.observe<SelectionChanged>([this](SelectionChanged& changed) {
     if (changed.index >= 0 && static_cast<std::size_t>(changed.index) < addable_.size()) {

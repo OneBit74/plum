@@ -29,6 +29,7 @@
 #include "plum/dev/dev_mode.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/native_window.hpp"
+#include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -156,6 +157,9 @@ int main() {
     // settings and screen readers are set: the Inspector shares them. Nothing in builds
     // without dev tools.
     dev::install(ui, {.clipboard = injector.get<IClipboard*>()});
+    // The sandbox's own component for the Inspector: edited there, and listed under
+    // "Sandbox" in its Add component list.
+    reflect<ClickCounter>(world, ComponentRole::Editable, "Sandbox").member(&ClickCounter::clicks, "clicks");
     uiSystem = &ui;
     registerImageAssets(world, *images);
     // Text in the scene without a font of its own uses this one.

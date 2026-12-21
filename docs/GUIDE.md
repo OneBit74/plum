@@ -3652,7 +3652,11 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   their numbers (`350, 23`), enums by name, colors as a swatch and hex, structs as their
   members; a `WorldTransform2D`'s matrix as the position, rotation (degrees) and scale it
   places with.
-  **Add component** lists the described components the entity lacks; each section of an
+  **Add component** lists the described components the entity lacks, grouped by what
+  they are for (the engine's groups, `engineComponentGroups()`: Placement, Layout,
+  Visuals, Theme, Input, Focus and keys, Controls, Panels, Popups and windows, Other; then
+  the application's groups by name; then application components without a group, under
+  "Application"), by name within a group; each section of an
   editable component has a remove button (×).
 - **Undo:** every edit, addition and removal is a step on the Inspector's undo stack
   (`undoStack(ui)`): the Undo and Redo buttons above the panel (their tooltips name the
@@ -3762,16 +3766,19 @@ plum::writeField<plum::LayoutItem>(box, "width", R"({"kind":"Fixed", "value":120
 
 // An application component for the Inspector: without this it shows by name and size only.
 plum::reflect<Health>(world).member(&Health::value, "value").member(&Health::label, "label");
+// With a group, its Add component list shows it under that caption.
+plum::reflect<Score>(world, plum::ComponentRole::Editable, "Gameplay").member(&Score::points, "points");
 ```
 
 | Function | Meaning |
 |---|---|
 | `registerReflection(world)` | Describes the engine's components and the value types in them; once per world (a second call does nothing). |
-| `componentRole(component)` | `Editable` (set by the application; shown and edited), `Computed` (written by the engine, such as `LayoutRect`, `WorldTransform2D`, `Hovered`: shown, not edited), `Internal` (widget parts and state, singletons: not shown), `Event`, `Value` (a type of fields such as `SizeRule`); `nullopt` for undescribed components. Stored as a `Reflection` component on the component's entity. |
+| `componentRole(component)` | `Editable` (set by the application; shown and edited), `Computed` (written by the engine, such as `LayoutRect`, `WorldTransform2D`, `Hovered`: shown, not edited), `Internal` (widget parts and state, singletons: not shown), `Event`, `Value` (a type of fields such as `SizeRule`); `nullopt` for undescribed components. Stored as a `Reflection{role, group}` component on the component's entity. |
 | `fieldsOf(component)` | The described members (`FieldInfo{name, type}`), in declaration order. |
 | `readField(entity, component, path)` | The field as JSON; `path` is a member, dotted for members of members, or empty for the whole component. `nullopt` when the entity lacks the component or the path names no described field. |
 | `writeField(entity, component, path, json)` | Writes an editable component's field. An object may name some members only (members the type no longer has are skipped). Nothing changes when the JSON does not fit. Applies the engine's rules: the component counts as set (observers such as asset loading and widget updates see it) and its layout root is laid out again. Typed forms `readField<C>(entity, path)`, `writeField<C>(...)`. |
-| `reflect<C>(world, role = Editable)` | Gives an application component its role and returns the flecs builder to describe its members with `.member(&C::field, "name")`. |
+| `reflect<C>(world, role = Editable, group = "")` | Gives an application component its role (and a group, see below) and returns the flecs builder to describe its members with `.member(&C::field, "name")`. |
+| `componentGroup(component)`, `engineComponentGroups()` | What a component is for (`Reflection::group`; empty when none): tools list components by it, the engine's groups (`engineComponentGroups()`, in listing order) first. Every editable engine component is in one. |
 | `markColors(type, {"member", ...})`, `isColorMember(type, member)` | Marks members of a described type (`vec4` in straight RGBA, or optionals of them) as colors, kept as `ColorMembers{names}` on the type's entity: tools offer a color picker for them. The engine's are marked (`BoxVisual::color`, `InteractiveColors::hovered`, `Stroke::color`...). |
 | `reflectOptional<T>(world)`, `reflectVector<T>(world)` | Describe `std::optional<T>` and `std::vector<T>` of a described `T` for use in members. An optional's type entity carries `OptionalType{value}` (the type of its value), which tells tools an optional from a list. |
 

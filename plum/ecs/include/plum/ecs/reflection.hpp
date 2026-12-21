@@ -19,8 +19,10 @@
 #include <cstdint>
 #include <initializer_list>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <flecs.h>
@@ -40,7 +42,18 @@ enum class ComponentRole : std::uint8_t {
 /// components, reflect() for the application's).
 struct Reflection {
   ComponentRole role{ComponentRole::Editable};
+  /// What the component is for, for tools that list components (the Inspector's "Add
+  /// component" list groups by it): one of engineComponentGroups() for the engine's
+  /// editable components, any name for the application's; empty = none.
+  std::string group{};
 };
+
+/// The groups of the engine's editable components, in the order tools list them:
+/// Placement, Layout, Visuals, Theme, Input, Focus and keys, Controls, Panels, Popups and
+/// windows, Other.
+[[nodiscard]] std::span<const std::string_view> engineComponentGroups();
+/// The component's group (Reflection::group); empty when it has none.
+[[nodiscard]] std::string componentGroup(flecs::entity component);
 
 /// On the type entity of a described std::optional (reflectOptional()): the type of its
 /// value. Tools tell optionals (JSON [] or [value]) from lists by it.
@@ -75,12 +88,15 @@ flecs::entity reflectVector(flecs::world& world);
 
 /// An application component for tools: gives it `role` and returns the flecs builder to
 /// describe its fields with, e.g. reflect<Health>(world).member(&Health::value, "value").
+/// `group` sorts it in tools' lists (reflect<Health>(world, ComponentRole::Editable,
+/// "Gameplay")); without one it is listed under "Application".
 /// Runs registerReflection() first, so the engine's value types can be used.
 template <typename C>
-flecs::component<C> reflect(flecs::world& world, ComponentRole role = ComponentRole::Editable) {
+flecs::component<C> reflect(flecs::world& world, ComponentRole role = ComponentRole::Editable,
+                            std::string group = {}) {
   registerReflection(world);
   flecs::component<C> component = world.component<C>();
-  component.template set<Reflection>({role});
+  component.template set<Reflection>({role, std::move(group)});
   return component;
 }
 

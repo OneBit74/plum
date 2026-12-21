@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <string>
+#include <string_view>
 
 #include <glm/glm.hpp>
 
@@ -528,6 +529,34 @@ void registerColors(flecs::world& world) {
   markColors(world.component<ColorPicker>(), {"color"});
 }
 
+template <typename... C>
+void inGroup(flecs::world& world, std::string_view group) {
+  ((world.component<C>().template ensure<Reflection>().group = group), ...);
+}
+
+constexpr std::array<std::string_view, 10> kGroups{"Placement", "Layout",          "Visuals",           "Theme",
+                                                   "Input",     "Focus and keys", "Controls",          "Panels",
+                                                   "Popups and windows", "Other"};
+
+// What each editable engine component is for (engineComponentGroups(); the Inspector's
+// "Add component" list groups by it). A new editable component belongs in one.
+void registerGroups(flecs::world& world) {
+  inGroup<Transform2D, DrawOrder, StackingContext, ClipsChildren, Hidden>(world, kGroups[0]);
+  inGroup<LayoutItem, LayoutContainer, Floating, ScrollContainer>(world, kGroups[1]);
+  inGroup<BoxVisual, BorderVisual, GradientVisual, ShadowVisual, ImageVisual, TextVisual, PathVisual, PathThrough,
+          PathImageVisual, ChainVisual, AtlasPageVisual>(world, kGroups[2]);
+  inGroup<Theme, Themed, InteractiveColors>(world, kGroups[3]);
+  inGroup<Interactive, TracksPointer, TakesWheel, StateFrom, Draggable, DropTarget, SnapPoint, SnapAnchor>(world,
+                                                                                                      kGroups[4]);
+  inGroup<Focusable, OutOfTabOrder, AcceptsText, KeepsFocus, NoFocusRing, FocusRingStyle, KeyboardShortcuts>(
+      world, kGroups[5]);
+  inGroup<TextField, NumberField, Checkbox, ToggleSwitch, RadioGroup, Slider, Dropdown, ColorPicker, ProgressBar,
+          TreeView>(world, kGroups[6]);
+  inGroup<Tabs, SplitPane, DockSpace, ResizeHandle, ReorderableChildren>(world, kGroups[7]);
+  inGroup<ContextMenu, Tooltip, Modal, NativeWindow>(world, kGroups[8]);
+  inGroup<Accessible, Persist, Animated>(world, kGroups[9]);
+}
+
 void registerComponents(flecs::world& world) {
   registerSceneReflection(world);
   registerLayoutReflection(world);
@@ -536,6 +565,7 @@ void registerComponents(flecs::world& world) {
   registerWidgetReflection(world);
   registerOtherReflection(world);
   registerColors(world);
+  registerGroups(world);
 }
 
 }  // namespace
@@ -565,6 +595,13 @@ void markColors(flecs::entity type, std::initializer_list<std::string_view> memb
 bool isColorMember(flecs::entity type, std::string_view member) {
   const ColorMembers* colors = type.is_valid() ? type.try_get<ColorMembers>() : nullptr;
   return colors != nullptr && std::ranges::contains(colors->names, member);
+}
+
+std::span<const std::string_view> engineComponentGroups() { return kGroups; }
+
+std::string componentGroup(flecs::entity component) {
+  const Reflection* reflection = component.is_valid() ? component.try_get<Reflection>() : nullptr;
+  return reflection != nullptr ? reflection->group : std::string{};
 }
 
 std::optional<ComponentRole> componentRole(flecs::entity component) {
