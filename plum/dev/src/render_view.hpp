@@ -62,6 +62,8 @@ class RenderView {
   void zoomAt(glm::vec2 at, float factor);
   /// Moves what the view shows by `by` (Inspector window pixels), as zoomAt.
   void pan(glm::vec2 by);
+  /// Whether the panel shows (its tab is the selected one of its stack).
+  [[nodiscard]] bool shown() const;
   /// Fits the root again (the "Fit" button).
   void fitAgain() {
     hand_.reset();

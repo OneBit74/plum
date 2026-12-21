@@ -56,7 +56,8 @@ void setShown(flecs::entity e, bool shown) {
 }  // namespace
 
 RenderView::RenderView(flecs::entity parent, float textSize) {
-  header_ = spawn(parent, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center});
+  header_ = spawn(parent, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center},
+                  LayoutItem{.width = SizeRule::grow(), .height = SizeRule::fit(), .shrink = 0.0F});  // the panel gives up room
   caption_ = compose(makeLabel(header_, "Render view", textSize, ThemeColor::TextDim),
                      LayoutItem{SizeRule::grow(), SizeRule::fit()},
                      Tooltip{.text = "The entity drawn on its own, fitted (at most 4 times enlarged); checkered squares "
@@ -74,9 +75,20 @@ RenderView::RenderView(flecs::entity parent, float textSize) {
   panel_ = spawn(parent,
                  LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Center,
                                  .justify = LayoutJustify::Center},
-                 LayoutItem{SizeRule::grow(), SizeRule::fixed(200)}, surface(ThemeColor::Surface, ThemeRadius::Control),
+                 LayoutItem{.width = SizeRule::grow(), .height = SizeRule::grow(), .minSize = {0.0F, 80.0F}},
+                 surface(ThemeColor::Surface, ThemeRadius::Control),
                  Interactive{}, TracksPointer{}, TakesWheel{});
   note_ = makeLabel(panel_, "Nothing selected", textSize, ThemeColor::TextDim);
+}
+
+bool RenderView::shown() const {
+  // Its tab may be in the background of its stack: the page is Hidden, not the panel.
+  for (flecs::entity e = panel_; e.is_valid() && e.id() != 0; e = e.parent()) {
+    if (e.has<Hidden>()) {
+      return false;
+    }
+  }
+  return panel_.is_alive();
 }
 
 RenderView::~RenderView() {
@@ -117,7 +129,7 @@ void RenderView::refresh(flecs::entity selection, const IRenderer* renderer) {
 void RenderView::fit(const IRenderer* renderer, float contentScale) {
   const LayoutRect* rect = panel_.try_get<LayoutRect>();
   const WorldTransform2D* placed = panel_.try_get<WorldTransform2D>();
-  if (rect == nullptr || placed == nullptr) {
+  if (rect == nullptr || placed == nullptr || !shown()) {
     transform_.reset();
     return;
   }
@@ -215,7 +227,7 @@ void RenderView::showZoom() {
 void RenderView::draw(IRenderer& renderer) const {
   PLUM_ZONE_SCOPED_N("Inspector render view");
   const flecs::entity root = this->root();
-  if (!transform_ || !fitted_ || !root.is_valid() || root.has<Hidden>() || panel_.has<Hidden>()) {
+  if (!transform_ || !fitted_ || !root.is_valid() || root.has<Hidden>() || !shown()) {
     return;
   }
   // The backdrop: squares of two shades of the panel's color under the fitted entity.

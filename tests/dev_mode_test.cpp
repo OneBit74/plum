@@ -67,6 +67,9 @@ class DevModeTest : public ::testing::Test {
       if (box.layer == dev::kDevLayer) {
         ++devBoxes[current];
       }
+      if (box.z >= 1.0e4F) {  // the render view's (kViewZ above its panel)
+        ++viewBoxes[current];
+      }
     });
     ui.setWindowSystem(&system, &mainWindow);
   }
@@ -75,6 +78,7 @@ class DevModeTest : public ::testing::Test {
     ui.update(root, {.pointer = pointer, .events = events}, renderer);
     boxes.clear();
     devBoxes.clear();
+    viewBoxes.clear();
     ui.draw(root, renderer);
   }
   static InputEvent press(Key key) { return KeyEvent{.key = key, .action = KeyAction::Press}; }
@@ -101,6 +105,7 @@ class DevModeTest : public ::testing::Test {
   SurfaceId current{kMainSurface};
   std::map<SurfaceId, int> boxes;  // drawn in the last frame, per surface
   std::map<SurfaceId, int> devBoxes;  // ... of them on the dev layer
+  std::map<SurfaceId, int> viewBoxes;  // drawn by the render view, per surface
   flecs::world world;
   UiSystem ui{world};
   flecs::entity root = world.entity().set<Transform2D>({});
@@ -384,8 +389,6 @@ TEST_F(DevModeTest, TheEntityTreeScrollsToAnEntitySelectedElsewhere) {
   ASSERT_TRUE(row.is_valid());
   const flecs::entity scroll = tree.parent();
   ASSERT_TRUE(scroll.has<ScrollContainer>());
-  std::printf("DBG tag %d focused %d sel %llu viewport %f content %f\n", row.has<ScrollIntoView>(), row.has<Focused>(),
-              (unsigned long long)tree.get<TreeView>().selected.value_or(0), scroll.get<ScrollContainer>().viewport.y, scroll.get<ScrollContainer>().content.y);
   // The list scrolls smoothly (and this test's clock stands still): where it is heading.
   const ScrollContainer& view = scroll.get<ScrollContainer>();
   const glm::mat3 toScroll = glm::inverse(scroll.get<WorldTransform2D>().matrix) * row.get<WorldTransform2D>().matrix;
@@ -1389,6 +1392,7 @@ TEST_F(RenderViewTest, TheWheelPansAndZoomsTheViewAndWhatIsUnderThePointerIsOutl
   EXPECT_NEAR(view[2].y - fitted[2].y, -48.0F, 1.0e-3F);
   frame();
   EXPECT_TRUE(showsText("Fit"));
+  view = *dev::renderViewTransform(ui);  // the Fit button may have moved the panel: the view moved with it
 
   // Ctrl+wheel zooms about the pointer: the point under it stays there.
   const glm::vec2 at = middle + glm::vec2{-30, 10};
@@ -1432,9 +1436,17 @@ TEST_F(RenderViewTest, TheWheelPansAndZoomsTheViewAndWhatIsUnderThePointerIsOutl
   ASSERT_TRUE(fit.is_alive());
   clickInView(transformPoint(fit.get<WorldTransform2D>().matrix, fit.get<LayoutRect>().size * 0.5F));
   frame();
-  const glm::mat3 refitted = *dev::renderViewTransform(ui);  // as before, in the moved panel
-  EXPECT_EQ(refitted[0][0], fitted[0][0]);
-  EXPECT_NEAR(glm::distance(glm::vec2{refitted[2]} - glm::vec2{fitted[2]}, panelMoved), 0.0F, 1.0e-3F);
+  // Fitted into the panel, which grew with the window: larger than before, the card inside.
+  const glm::mat3 refitted = *dev::renderViewTransform(ui);
+  EXPECT_GT(refitted[0][0], fitted[0][0]);
+  const flecs::entity panel = dev::renderView(ui);
+  const glm::vec2 panelMin = transformPoint(panel.get<WorldTransform2D>().matrix, {0, 0});
+  const glm::vec2 panelMax = panelMin + panel.get<LayoutRect>().size;
+  for (const glm::vec2 cardCorner : {glm::vec2{300, 200}, glm::vec2{500, 300}}) {
+    const glm::vec2 drawn = transformPoint(refitted, cardCorner);
+    EXPECT_TRUE(glm::all(glm::greaterThanEqual(drawn, panelMin - 0.5F)) && glm::all(glm::lessThanEqual(drawn, panelMax + 0.5F)))
+        << drawn.x << ", " << drawn.y;
+  }
   EXPECT_FALSE(showsText("Fit"));
   // A new entity shown is fitted, whatever the view was before.
   wheelInView(shown({400, 250}), {0, -1});
@@ -1482,6 +1494,115 @@ TEST_F(RenderViewTest, TheAddComponentListScrollsByTheWheel) {
   frame();
   // Two steps of 48 px, although the highlighted first option is out of view now.
   EXPECT_FLOAT_EQ(popup.get<ScrollContainer>().offset.y, 96.0F) << "the wheel over the list scrolls it";
+}
+
+// The Inspector's dock: its stacks (Tabs) by their labels, and its windows.
+std::vector<flecs::entity> inspectorStacks(const UiSystem& ui) {
+  std::vector<flecs::entity> stacks;
+  dev::inspectorWindow(ui).world().each([&](flecs::entity e, const Tabs&) { stacks.push_back(e); });
+  return stacks;
+}
+flecs::entity stackWith(const UiSystem& ui, std::string_view label) {
+  for (const flecs::entity stack : inspectorStacks(ui)) {
+    if (std::ranges::contains(stack.get<Tabs>().labels, std::string{label})) {
+      return stack;
+    }
+  }
+  return {};
+}
+int inspectorWindows(const UiSystem& ui) {
+  int count = 0;
+  dev::inspectorWindow(ui).world().each([&](const NativeWindow&) { ++count; });
+  return count;
+}
+
+TEST_F(RenderViewTest, ThePanelsAreTabsOfADockAndTheRenderViewFollowsItsTab) {
+  const flecs::entity box = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {30, 30}});
+  selectAndShow(box);
+  // Three stacks of one panel each, in a dock space.
+  const flecs::entity entities = stackWith(ui, "Entities");
+  const flecs::entity details = stackWith(ui, "Details");
+  const flecs::entity render = stackWith(ui, "Render");
+  ASSERT_TRUE(entities.is_valid() && details.is_valid() && render.is_valid());
+  EXPECT_EQ(inspectorStacks(ui).size(), 3U);
+  EXPECT_TRUE(dev::renderViewTransform(ui).has_value());
+
+  // Docked into the Details stack: in the background there, the view is neither fitted
+  // nor drawn; its tab chosen, it shows again.
+  ASSERT_TRUE(dockTab(render, 0, details, DockSide::Center));
+  frame();
+  frame();
+  ASSERT_EQ(details.get<Tabs>().labels, (std::vector<std::string>{"Details", "Render"}));
+  details.ensure<Tabs>().selected = 0;
+  details.modified<Tabs>();
+  frame();
+  frame();
+  EXPECT_FALSE(dev::renderViewTransform(ui).has_value()) << "the Render tab is in the background";
+  details.ensure<Tabs>().selected = 1;
+  details.modified<Tabs>();
+  frame();
+  frame();
+  EXPECT_TRUE(dev::renderViewTransform(ui).has_value());
+
+  // Torn off into a window of its own, it draws into that window's surface.
+  ASSERT_EQ(inspectorWindows(ui), 1);
+  const flecs::entity torn = detachTab(details, 1, {900, 100});
+  ASSERT_TRUE(torn.is_valid());
+  frame();
+  frame();
+  ASSERT_EQ(inspectorWindows(ui), 2);
+  ASSERT_EQ(system.made.size(), 2U);
+  EXPECT_EQ(windowRootOf(dev::renderView(ui)), torn);
+  EXPECT_TRUE(dev::renderViewTransform(ui).has_value());
+  frame();
+  EXPECT_GT(viewBoxes[lastSurface], 0) << "the view's backdrop in the torn-off window";
+  EXPECT_EQ(viewBoxes[lastSurface - 1], 0) << "not in the Inspector's window";
+
+  // Its close button docks it back (the panels are never closed).
+  system.made[1]->closeRequested = true;
+  frame();
+  frame();
+  frame();
+  EXPECT_EQ(inspectorWindows(ui), 1);
+  EXPECT_TRUE(stackWith(ui, "Render").is_valid());
+  EXPECT_NE(windowRootOf(dev::renderView(ui)), torn);
+
+  // Torn off again, it closes with the Inspector.
+  detachTab(stackWith(ui, "Render"), 0, {900, 100});
+  frame();
+  frame();
+  ASSERT_EQ(inspectorWindows(ui), 2);
+  const flecs::world inspector = dev::inspectorWindow(ui).world();
+  dev::setEnabled(ui, false);
+  frame();
+  frame();
+  int left = 0;
+  inspector.each([&](const NativeWindow&) { ++left; });
+  EXPECT_EQ(left, 0);
+}
+
+TEST_F(RenderViewTest, TheDockKeepsItsArrangementWhenTheInspectorOpensAgain) {
+  SettingsStore store;
+  ui.setSettings(&store, "window/main");
+  dev::setEnabled(ui, true);
+  frame();
+  frame();
+  ASSERT_TRUE(dockTab(stackWith(ui, "Render"), 0, stackWith(ui, "Entities"), DockSide::Bottom));
+  frame();
+  frame();
+  ASSERT_TRUE(store.get<std::vector<std::string>>("plum-dev/dock/layout").has_value());
+  dev::setEnabled(ui, false);
+  frame();
+
+  dev::setEnabled(ui, true);  // opened again (or in the next run): as it was arranged
+  frame();
+  frame();
+  EXPECT_EQ(inspectorStacks(ui).size(), 3U);
+  const flecs::entity entities = stackWith(ui, "Entities");
+  const flecs::entity render = stackWith(ui, "Render");
+  ASSERT_TRUE(entities.is_valid() && render.is_valid());
+  EXPECT_EQ(entities.parent(), render.parent()) << "in one split, the Render panel below the tree";
+  EXPECT_TRUE(render.parent().get<SplitPane>().vertical);
 }
 
 struct Score {

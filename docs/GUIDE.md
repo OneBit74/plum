@@ -3617,6 +3617,14 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   store (its keys start with `plum-dev/`; the Inspector keeps its place and size) and
   screen-reader connection (its window only, `AccessWindows::NativeOnly`). Its frame
   demands are passed to the application's world, so `nextFrameIn(world)` covers them.
+- **Panels in a dock.** The entity tree (tab *Entities*), the detail panel (*Details*)
+  and the render view (*Render*) are tabs of a `DockSpace` (see `DockSpace`): drag a tab
+  onto an edge of another panel to put it beside, into the middle to stack it there, or
+  out of the window into a window of its own (in the page: a window on the dev layer).
+  Closing such a window puts its panels back into the dock; turning dev mode off closes
+  them with the Inspector. The arrangement is kept (`plum-dev/dock`); panels torn off into
+  windows come back docked. A panel in the background of its stack does no work (the
+  render view is not fitted or drawn).
 - **The entity tree** lists the application's root and its native windows with their
   descendants, one row per entity: its name if it has one, what it is (`Button "OK"`,
   `Text "Volume"`, `Column`, `Window "Tools"`...) and its index (`#543`). It is rebuilt
@@ -3711,7 +3719,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   written through `writeField`, so layout and observers see every change as it happens.
   The overlays are drawn into the window's draw list like the application's quads, so
   partial redraws and kept frames cover them (GPU test `gpu_dev_overlay`).
-- **Render view:** below the detail panel an entity and its subtree are drawn on their
+- **Render view:** (below the detail panel at first) an entity and its subtree are drawn on their
   own, fitted into the panel (enlarged at most 4 times, centered, on whole pixels, with
   room above for the rotate handle) over checkered squares that show where it is
   translucent. Its header names the entity it shows (its *root*): the entity selected in

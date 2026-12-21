@@ -16,12 +16,14 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <limits>
 #include <map>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <variant>
 #include <vector>
 
@@ -176,7 +178,7 @@ class Inspector final : public DevHooks {
       ui.applyDevChanges(root, renderer);  // drawn with its new layout in this frame
     }
     if (render_) {
-      const IWindow* os = ui_->nativeWindow(window_);
+      const IWindow* os = ui_->nativeWindow(renderWindow());
       render_->fit(&renderer, os != nullptr ? os->contentScale() : renderer.contentScale());
     }
     if (window_.is_valid()) {
@@ -239,14 +241,22 @@ class Inspector final : public DevHooks {
     renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
   }
 
+  // The Inspector window that shows the render view: the Inspector's own, or the window a
+  // torn-off Render tab went into.
+  [[nodiscard]] flecs::entity renderWindow() const {
+    const flecs::entity shownIn = render_ ? windowRootOf(render_->panel()) : flecs::entity{};
+    return shownIn.is_valid() && shownIn.has<NativeWindow>() ? shownIn : window_;
+  }
+
   // The render view and the selection's handles over it, into the Inspector's surface (its OS window's; the main
   // window's where it is a window in the page), after the Inspector's scene.
   void drawRenderView(IRenderer& renderer) {
     if (!render_) {
       return;
     }
-    const std::optional<SurfaceId> surface = ui_->nativeSurface(window_);
-    const IWindow* os = ui_->nativeWindow(window_);
+    const flecs::entity shownIn = renderWindow();
+    const std::optional<SurfaceId> surface = ui_->nativeSurface(shownIn);
+    const IWindow* os = ui_->nativeWindow(shownIn);
     const auto draw = [this](IRenderer& r) {
       render_->draw(r);
       EffectiveDrawOrder above = render_->order();
@@ -420,6 +430,30 @@ class Inspector final : public DevHooks {
   }
 
  private:
+  // Tab `index` of `tabs` (a panel in a window of its own, whose close button was pressed)
+  // goes back into the dock: into the first stack there.
+  void dockBack(flecs::entity tabs, int index) {
+    flecs::entity stack;
+    const std::function<void(flecs::entity)> find = [&](flecs::entity e) {
+      e.children([&](flecs::entity child) {
+        if (stack.is_valid()) {
+          return;
+        }
+        if (child.has<Tabs>()) {
+          stack = child;
+        } else if (child.has<SplitPane>()) {
+          find(child);
+        }
+      });
+    };
+    if (dock_.is_alive()) {
+      find(dock_);
+    }
+    if (stack.is_valid() && stack != tabs) {
+      dockTab(tabs, index, stack, DockSide::Center);
+    }
+  }
+
   void close() {
     if (drag_) {  // what was dragged so far stays, as an undo step
       drag_->finish(history_);
@@ -435,7 +469,18 @@ class Inspector final : public DevHooks {
     if (tree_.is_alive()) {
       keptExpanded_ = filter_.text.empty() ? tree_.get<TreeView>().expanded : unfilteredExpanded_;
     }
+    // Panels torn off into windows of their own go with it.
+    std::vector<flecs::entity> windows;
+    world_->each([this, &windows](flecs::entity window, const NativeWindow&) {
+      if (window != window_) {
+        windows.push_back(window);
+      }
+    });
+    for (const flecs::entity window : windows) {
+      window.destruct();
+    }
     window_.destruct();  // its OS window closes in the Inspector's next update
+    dock_ = {};
     detail_.reset();     // after its entities and their handlers are gone
     render_.reset();
     window_ = {};
@@ -670,14 +715,26 @@ class Inspector final : public DevHooks {
                                           "same place selects its parent. Ctrl+Shift+C (Cmd+Shift+C on a Mac). Off: "
                                           "Alt+click selects."});
     selectSwitch_.observe<Toggled>([this](Toggled& toggled) { setSelectMode(toggled.on); });
-    // The entity tree on the left; on the right the selected entity's details and, below
-    // them, the entity drawn on its own.
-    const flecs::entity columns =
-        spawn(window_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 10, .align = LayoutAlign::Stretch},
-              LayoutItem{SizeRule::grow(), SizeRule::grow()});
-    const flecs::entity left =
-        spawn(columns, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch},
-              LayoutItem{SizeRule::fixed(320), SizeRule::grow()});
+    // The panels are tabs of a dock (chunk 11): the entity tree on the left; on the right
+    // the selected entity's details and, below them, the entity drawn on its own. Each can
+    // be dragged beside or into another stack, or out into a window of its own; the
+    // arrangement is kept (Persist).
+    const flecs::entity dock = spawn(window_, DockSpace{.group = std::string{kDockGroup}},
+                                     LayoutItem{SizeRule::grow(), SizeRule::grow()}, Persist{"plum-dev/dock"});
+    dock_ = dock;
+    dock.observe<TabDockRequested>([](TabDockRequested& r) { dockTab(r.tabs, r.index, r.stack, r.side); });
+    dock.observe<TabMoveRequested>([](TabMoveRequested& r) { moveTab(r.tabs, r.index, r.to, r.at); });
+    dock.observe<TabDetachRequested>([](TabDetachRequested& r) { detachTab(r.tabs, r.index, r.screenPosition); });
+    // A panel's own window closed: the panel goes back into the dock (they are never closed).
+    dock.observe<TabCloseRequested>([this](TabCloseRequested& r) { dockBack(r.tabs, r.index); });
+    const flecs::entity columns = spawn(dock, SplitPane{.ratios = {320.0F, 430.0F}, .minPane = 120.0F});
+    const auto stack = [small](flecs::entity parent, const char* label, const char* key) {
+      const flecs::entity tabs = spawn(parent, Tabs{.labels = {label}, .size = small, .detachable = true,
+                                                    .group = std::string{kDockGroup}, .keys = {key}});
+      return spawn(tabs, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch},
+                   LayoutItem{SizeRule::grow(), SizeRule::grow()});
+    };
+    const flecs::entity left = stack(columns, "Entities", "entities");
     spawn(left, TextField{.size = small, .placeholder = "Filter"}).observe<TextChanged>([this](flecs::entity field) {
       setFilterText(field.get<TextField>().text());
     });
@@ -705,11 +762,11 @@ class Inspector final : public DevHooks {
       selected_ = flecs::entity{appRoot_.world().c_ptr(), changed.key};
       detail_->show(selected_);
     });
-    const flecs::entity right =
-        spawn(columns, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch},
-              LayoutItem{SizeRule::grow(), SizeRule::grow()});
+    const flecs::entity rightSplit = spawn(columns, SplitPane{.vertical = true, .ratios = {3.0F, 2.0F}, .minPane = 120.0F});
+    const flecs::entity right = stack(rightSplit, "Details", "details");
+    const flecs::entity below = stack(rightSplit, "Render", "render");
     detail_ = std::make_unique<DetailPanel>(right, history_, writes_, small, [this](flecs::entity e) { select(e); });
-    render_ = std::make_unique<RenderView>(right, small);
+    render_ = std::make_unique<RenderView>(below, small);
     render_->panel().observe<PointerHeld>([this](PointerHeld& held) { onViewPointer(held); });
     render_->panel().observe<WheelTurned>([this](WheelTurned& wheel) { onViewWheel(wheel); });
     detail_->show(selected());
@@ -856,6 +913,8 @@ class Inspector final : public DevHooks {
   std::unique_ptr<UiSystem> ui_;
   flecs::entity root_;
   flecs::entity window_;
+  flecs::entity dock_;  // the panels' dock space in the window
+  static constexpr std::string_view kDockGroup = "plum-dev";
   flecs::entity count_;
   std::size_t shownCount_{0};
   // The entity tree.
