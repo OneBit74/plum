@@ -1,6 +1,7 @@
 // The Settings window: choices kept in States (one value, shown by a checkbox, a switch, a
-// radio row, a context menu and a summary line; saved between runs, Forget drops them), the CPU line, a modal reset dialog, and an
-// Inspector: a native window of its own (another OS window) showing the same States.
+// radio row, a context menu and a summary line; saved between runs, Forget drops them), the CPU line, a modal reset dialog, a
+// Mirror: a native window of its own (another OS window) showing the same States, and the
+// Dev mode switch (the Inspector, plum/dev).
 #include "sandbox.hpp"
 
 #include <cmath>
@@ -10,6 +11,7 @@
 
 #include "plum/ecs/after_events.hpp"
 #include "plum/core/state.hpp"
+#include "plum/dev/dev_mode.hpp"
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/focus.hpp"
@@ -116,33 +118,33 @@ void openNativeResetDialog(flecs::world world, const Settings& settings) {
 // A tool window of its own (an OS window), bound to the same States as the Settings window:
 // a change in either shows in both. One at a time; its close button and Close close it.
 // Its Reset... asks in an application-modal native dialog.
-void openInspector(flecs::world world, const Settings& settings) {
+void openMirror(flecs::world world, const Settings& settings) {
   static flecs::entity open;
   if (open.id() != 0 && open.is_alive()) {
-    report("inspector already open");
+    report("mirror already open");
     return;
   }
   // Opens where it was last closed (Persist: position and size, also across runs).
-  const flecs::entity inspector =
-      makeNativeWindow(world, {.title = "Inspector", .size = {260.0F, 200.0F}}).set<Persist>({"inspector"});
-  open = inspector;
-  makeLabel(inspector, "The Settings window's States, in a window of its own.", 13.0F, ThemeColor::TextDim)
+  const flecs::entity mirror =
+      makeNativeWindow(world, {.title = "Mirror", .size = {260.0F, 200.0F}}).set<Persist>({"mirror"});
+  open = mirror;
+  makeLabel(mirror, "The Settings window's States, in a window of its own.", 13.0F, ThemeColor::TextDim)
       .ensure<TextVisual>()
       .wrap = true;
   const flecs::entity sound =
-      spawn(inspector, Checkbox{.label = "Sound", .size = 14.0F}, Anchor{"InspectorSound"});
+      spawn(mirror, Checkbox{.label = "Sound", .size = 14.0F}, Anchor{"MirrorSound"});
   bind(sound, &Checkbox::checked, settings.sound);
-  sound.observe<Toggled>([](Toggled& t) { report("sound %s (inspector)", t.on ? "on" : "off"); });
-  const flecs::entity vsync = spawn(inspector, ToggleSwitch{.label = "Vsync", .size = 14.0F});
+  sound.observe<Toggled>([](Toggled& t) { report("sound %s (mirror)", t.on ? "on" : "off"); });
+  const flecs::entity vsync = spawn(mirror, ToggleSwitch{.label = "Vsync", .size = 14.0F});
   bind(vsync, &ToggleSwitch::on, settings.vsync);
   const flecs::entity detail = spawn(
-      inspector,
+      mirror,
       RadioGroup{.options = {"Low", "Mid", "High"}, .direction = LayoutDirection::Row, .size = 14.0F});
   bind(detail, &RadioGroup::selected, settings.detail);
-  const auto close = [inspector](const char* how) {
-    report("inspector closed (%s)", how);
+  const auto close = [mirror](const char* how) {
+    report("mirror closed (%s)", how);
     // Its own button deletes its window: after the click has been delivered.
-    afterEvents(inspector.world(), [inspector] { inspector.destruct(); });
+    afterEvents(mirror.world(), [mirror] { mirror.destruct(); });
   };
   // The displays the window system reports (IWindowSystem::monitors): saved windows are
   // kept inside their work areas when they open again.
@@ -152,25 +154,25 @@ void openInspector(flecs::world world, const Settings& settings) {
                   monitor.name.c_str(), static_cast<double>(monitor.size.x), static_cast<double>(monitor.size.y),
                   static_cast<double>(monitor.position.x), static_cast<double>(monitor.position.y),
                   static_cast<double>(monitor.contentScale));
-    makeLabel(inspector, line, 12.0F, ThemeColor::TextDim);
+    makeLabel(mirror, line, 12.0F, ThemeColor::TextDim);
   }
-  const flecs::entity buttons = spawn(inspector, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6});
+  const flecs::entity buttons = spawn(mirror, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6});
   // Asks in an application-modal OS window: neither this window nor the main one takes
   // input until it is answered.
   makeButton(buttons, "Reset\u2026").observe<Click>([world, settings](Click&) {
     afterEvents(world, [=] { openNativeResetDialog(world, settings); });
   });
   // NativeWindow::maximized: the window follows, and it opens maximized again next time.
-  makeButton(buttons, "Maximize").observe<Click>([inspector](Click&) {
-    const bool maximized = !inspector.get<NativeWindow>().maximized;
-    inspector.ensure<NativeWindow>().maximized = maximized;
-    inspector.modified<NativeWindow>();
-    report("inspector %s", maximized ? "maximized" : "restored");
+  makeButton(buttons, "Maximize").observe<Click>([mirror](Click&) {
+    const bool maximized = !mirror.get<NativeWindow>().maximized;
+    mirror.ensure<NativeWindow>().maximized = maximized;
+    mirror.modified<NativeWindow>();
+    report("mirror %s", maximized ? "maximized" : "restored");
   });
-  makeButton(buttons, "Close").set<Anchor>({"InspectorClose"}).observe<Click>([close](Click&) { close("button"); });
-  inspector.observe<CloseRequested>([close](CloseRequested&) { close("window button"); });
-  logAnchorsWhenLaidOut(inspector);  // for the browser test (there it is a window in the page)
-  report("inspector opened");
+  makeButton(buttons, "Close").set<Anchor>({"MirrorClose"}).observe<Click>([close](Click&) { close("button"); });
+  mirror.observe<CloseRequested>([close](CloseRequested&) { close("window button"); });
+  logAnchorsWhenLaidOut(mirror);  // for the browser test (there it is a window in the page)
+  report("mirror opened");
 }
 
 }  // namespace
@@ -212,6 +214,20 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
     }
     report("full screen %s", t.on ? "on" : "off");
   });
+  // Dev mode (plum/dev): opens the Inspector, a window of its own looking into this UI. F12
+  // toggles it too; the frame loop keeps the switch showing whether it is on. Builds without
+  // dev tools (release, web) keep it off.
+  devModeSwitch = spawn(window,
+                        ToggleSwitch{.label = "Dev mode"},
+                        Anchor{"DevModeToggle"},
+                        Tooltip{.text = dev::kAvailable ? "Opens the Inspector (F12)"
+                                                        : "Not in this build (CMake option PLUM_DEV_TOOLS)"});
+  devModeSwitch.observe<Toggled>([](Toggled& t) {
+    if (uiSystem != nullptr) {
+      dev::setEnabled(*uiSystem, t.on);
+    }
+    report("dev mode %s%s", t.on ? "on" : "off", dev::kAvailable ? "" : " (not in this build)");
+  });
   cpuLine = makeLabel(window, "CPU", 13.0F, ThemeColor::TextDim);
   cpuLine.ensure<TextVisual>().features = "tnum";
   const flecs::entity detail =
@@ -230,10 +246,10 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
            settings.vsync.get() ? "on" : "off", detailName(settings.detail.get()));
   });
   const flecs::entity actions = spawn(window, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6});
-  compose(makeButton(actions, "Inspector\u2026"), Anchor{"InspectorButton"},
+  compose(makeButton(actions, "Mirror\u2026"), Anchor{"MirrorButton"},
           Tooltip{.text = "The same settings in a window of its own"})
       .observe<Click>([root, settings](Click&) {
-        afterEvents(root.world(), [=] { openInspector(root.world(), settings); });
+        afterEvents(root.world(), [=] { openMirror(root.world(), settings); });
       });
   compose(makeButton(actions, "Reset\u2026"), Anchor{"ResetButton"},
           Tooltip{.text = "Puts Sound, Vsync and the detail level back to their defaults, after asking"})

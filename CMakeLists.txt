@@ -10,6 +10,9 @@ option(PLUM_PROFILE_MEMORY "Report global new/delete to Tracy in the sandbox and
 option(PLUM_WARNINGS_AS_ERRORS "Treat warnings as errors in engine targets" OFF)
 option(PLUM_INSTALL "Install the libraries, headers and the CMake package (find_package(Plum))" ON)
 option(PLUM_BUILD_GPU_TESTS "Build tests that need a GPU and a display" OFF)
+# Dev mode and the Inspector (plum/dev; docs/design/dev-mode-and-templates.md). Off: the
+# dev API compiles to empty inline functions and UiSystem has no dev hook at all.
+option(PLUM_DEV_TOOLS "Build dev mode and the Inspector (plum/dev)" OFF)
 option(PLUM_ACCESSKIT "Expose the UI to screen readers through AccessKit when it is found (macOS for now)" ON)
 if(APPLE)
   set(_engine_default_gpu_backends "metal")

@@ -1,0 +1,218 @@
+// Dev mode (plum/dev): the toggle key and setEnabled() open and close the Inspector, a native
+// window of a world of its own; it keeps its place in the application's settings store,
+// serves screen readers in its own window without touching the main window's tree, opens on
+// the dev layer where there are no OS windows, and reads the application's world. Without
+// PLUM_DEV_TOOLS the same calls compile and do nothing.
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <map>
+#include <string>
+#include <vector>
+
+#include "plum/dev/dev_mode.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/native_window.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/ui.hpp"
+#include "plum/ecs/widgets.hpp"
+#include "plum/settings/settings_store.hpp"
+#include "fake_windows.hpp"
+#include "mocks.hpp"
+
+namespace {
+
+using namespace plum;
+using ::testing::_;
+using ::testing::NiceMock;
+using ::testing::Return;
+
+#if PLUM_DEV_TOOLS
+
+using testing_support::FakeAccess;
+using testing_support::FakeWindowSystem;
+
+class DevModeTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
+    ON_CALL(renderer, contentScale()).WillByDefault(Return(1.0F));
+    ON_CALL(renderer, addSurface(_)).WillByDefault([this](IWindow&) { return ++lastSurface; });
+    ON_CALL(renderer, currentSurface()).WillByDefault([this] { return current; });
+    ON_CALL(renderer, beginSurface(_, _, _)).WillByDefault([this](SurfaceId id, FramebufferSize, float) {
+      current = id;
+    });
+    ON_CALL(renderer, drawBox(_)).WillByDefault([this](const Box&) { ++boxes[current]; });
+    ui.setWindowSystem(&system, &mainWindow);
+  }
+
+  void frame(std::vector<InputEvent> events = {}) {
+    ui.update(root, {.events = events}, renderer);
+    boxes.clear();
+    ui.draw(root, renderer);
+  }
+  static InputEvent press(Key key) { return KeyEvent{.key = key, .action = KeyAction::Press}; }
+
+  // The text of the Inspector's labels.
+  [[nodiscard]] std::vector<std::string> inspectorTexts() const {
+    std::vector<std::string> found;
+    const flecs::entity window = dev::inspectorWindow(ui);
+    window.world().each([&](flecs::entity e, const TextVisual& text) {
+      for (flecs::entity p = e; p.is_valid(); p = p.parent()) {
+        if (p == window) {
+          found.push_back(text.text);
+          break;
+        }
+      }
+    });
+    return found;
+  }
+
+  NiceMock<testing_support::MockRenderer> renderer;
+  NiceMock<testing_support::MockWindow> mainWindow;
+  FakeWindowSystem system;
+  SurfaceId lastSurface{0};
+  SurfaceId current{kMainSurface};
+  std::map<SurfaceId, int> boxes;  // drawn in the last frame, per surface
+  flecs::world world;
+  UiSystem ui{world};
+  flecs::entity root = world.entity().set<Transform2D>({});
+};
+
+TEST_F(DevModeTest, TheToggleKeyOpensAndClosesTheInspectorInAWorldOfItsOwn) {
+  EXPECT_TRUE(dev::kAvailable);
+  dev::install(ui);
+  frame();
+  EXPECT_FALSE(dev::isEnabled(ui));
+  EXPECT_TRUE(system.made.empty());  // off: no window, nothing runs
+
+  frame({press(Key::F12)});
+  EXPECT_TRUE(dev::isEnabled(ui));
+  ASSERT_EQ(system.made.size(), 1U);
+  EXPECT_EQ(system.made[0]->config.title, "Inspector");
+  EXPECT_EQ(system.made[0]->config.owner, &mainWindow);
+  const flecs::entity window = dev::inspectorWindow(ui);
+  ASSERT_TRUE(window.is_alive());
+  EXPECT_NE(window.world().c_ptr(), world.c_ptr());  // not in the application's world
+  EXPECT_TRUE(world.lookup("plum-dev").id() == 0);
+  EXPECT_GT(boxes[1], 0);             // drawn into its own surface
+  EXPECT_EQ(boxes[kMainSurface], 0);  // nothing in the main window (the application has no boxes)
+
+  // F12 in the Inspector's own window closes it too.
+  EXPECT_CALL(renderer, removeSurface(1)).Times(1);
+  system.made[0]->events = {press(Key::F12)};
+  frame();
+  EXPECT_FALSE(dev::isEnabled(ui));
+  EXPECT_TRUE(system.destroyed);
+  EXPECT_FALSE(dev::inspectorWindow(ui).is_valid());
+
+  // And opens again (a new window in the same Inspector world).
+  frame({press(Key::F12)});
+  EXPECT_EQ(system.made.size(), 2U);
+}
+
+TEST_F(DevModeTest, SetEnabledAndTheWindowsCloseButton) {
+  dev::setEnabled(ui, true);  // installs with the defaults
+  frame();
+  ASSERT_EQ(system.made.size(), 1U);
+  system.made[0]->closeRequested = true;  // the user closes the window
+  frame();
+  EXPECT_FALSE(dev::isEnabled(ui));
+  EXPECT_TRUE(system.destroyed);
+
+  dev::setEnabled(ui, true);
+  frame();
+  EXPECT_EQ(system.made.size(), 2U);
+  dev::setEnabled(ui, false);
+  frame();
+  EXPECT_FALSE(dev::inspectorWindow(ui).is_valid());
+}
+
+TEST_F(DevModeTest, AnotherToggleKeyOrNone) {
+  dev::install(ui, {.toggleKey = Key::F9});
+  frame({press(Key::F12)});
+  EXPECT_FALSE(dev::isEnabled(ui));
+  frame({press(Key::F9)});
+  EXPECT_TRUE(dev::isEnabled(ui));
+  dev::install(ui, {.toggleKey = Key::Unknown});  // a second install reconfigures
+  frame({press(Key::F9)});
+  EXPECT_TRUE(dev::isEnabled(ui));
+}
+
+TEST_F(DevModeTest, TheInspectorReadsTheApplicationsWorld) {
+  dev::setEnabled(ui, true);
+  frame();
+  const auto countLine = [this] {
+    for (const std::string& text : inspectorTexts()) {
+      if (text.starts_with("Application: ")) {
+        return text;
+      }
+    }
+    return std::string{};
+  };
+  const std::string before = countLine();
+  EXPECT_TRUE(before.ends_with(" scene entities")) << before;
+  makeWindow(root);
+  frame();
+  EXPECT_NE(countLine(), before);
+}
+
+TEST_F(DevModeTest, TheInspectorKeepsItsPlaceUnderItsOwnKeys) {
+  SettingsStore store;
+  ui.setSettings(&store, "window/main");
+  dev::setEnabled(ui, true);
+  frame();
+  dev::inspectorWindow(ui).ensure<NativeWindow>().size = {420, 300};
+  frame();
+  EXPECT_EQ(store.get<glm::vec2>("plum-dev/inspector/size"), (glm::vec2{420, 300}));
+  dev::setEnabled(ui, false);
+  frame();
+
+  // Opened again (or in the next run): where it was.
+  dev::setEnabled(ui, true);
+  frame();
+  EXPECT_EQ(system.made.back()->config.width, 420);
+}
+
+TEST_F(DevModeTest, ScreenReadersGetTheInspectorInItsWindowAndTheMainTreeStaysTheApplications) {
+  FakeAccess access;
+  ui.setAccessibility(&access);
+  makeButton(makeWindow(root), "Apply");
+  dev::setEnabled(ui, true);
+  frame();
+  frame();
+  ASSERT_EQ(access.others.size(), 1U);
+  EXPECT_EQ(access.others[0]->title, "Inspector");
+  EXPECT_NE(std::ranges::find(access.others[0]->names, std::string{"Inspector"}), access.others[0]->names.end());
+  // The main window's tree is the application's: never replaced by the Inspector's world.
+  EXPECT_NE(std::ranges::find(access.names, std::string{"Apply"}), access.names.end());
+  EXPECT_EQ(std::ranges::find(access.names, std::string{"Inspector"}), access.names.end());
+}
+
+TEST_F(DevModeTest, WithoutOsWindowsTheInspectorIsAWindowInThePageOnTheDevLayer) {
+  ui.setWindowSystem(nullptr, &mainWindow);  // a browser: one canvas
+  dev::setEnabled(ui, true);
+  frame();
+  const flecs::entity window = dev::inspectorWindow(ui);
+  ASSERT_TRUE(window.is_alive());
+  EXPECT_EQ(window.get<DrawOrder>().layer, dev::kDevLayer);
+  EXPECT_GT(boxes[kMainSurface], 0);  // drawn into the main window
+}
+
+#else
+
+// Without dev tools the calls compile and do nothing (UiSystem has no dev hook at all).
+TEST(DevModeStubsTest, CompileAndDoNothing) {
+  flecs::world world;
+  UiSystem ui{world};
+  EXPECT_FALSE(dev::kAvailable);
+  dev::install(ui, {.toggleKey = Key::F9});
+  dev::setEnabled(ui, true);
+  EXPECT_FALSE(dev::isEnabled(ui));
+  EXPECT_FALSE(dev::inspectorWindow(ui).is_valid());
+}
+
+#endif
+
+}  // namespace

@@ -20,6 +20,7 @@
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
+#include "plum/ecs/ui.hpp"
 #include "plum/platform/window.hpp"
 #include "plum/render/renderer.hpp"
 #include "plum/settings/settings_store.hpp"
@@ -90,12 +91,16 @@ void buildAtlasDebug(flecs::entity root);
 // by the frame loop.
 extern flecs::entity statsLine;
 extern flecs::entity cpuLine;
-// The window system (main.cpp): the Inspector lists its monitors.
+// The window system (main.cpp): the Mirror window lists its monitors.
 extern IWindowSystem* windowSystem;
 // The main window (main.cpp), and the Settings window's Full screen switch, which the frame
 // loop keeps showing the window's state (the green title-bar button changes it too).
 extern IWindow* mainWindow;
 extern flecs::entity fullscreenSwitch;
+// The UiSystem (main.cpp), and the Settings window's Dev mode switch, which the frame loop
+// keeps showing whether dev mode is on (F12 and the Inspector's close button change it too).
+extern UiSystem* uiSystem;
+extern flecs::entity devModeSwitch;
 
 // One window each: layout_panel.cpp, scroll_list.cpp, accent_picker.cpp, settings.cpp,
 // widgets_window.cpp, gallery.cpp.

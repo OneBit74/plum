@@ -24,7 +24,8 @@ How the engine works inside (data structures and algorithms): [ALGORITHMS.md](AL
 8. [Recipes](#recipes)
 9. [Drawing without the ECS](#drawing-without-the-ecs)
 10. [Assets: images and fonts](#assets-images-and-fonts)
-11. [Pitfalls](#pitfalls)
+11. [Dev mode and the Inspector](#dev-mode-and-the-inspector)
+12. [Pitfalls](#pitfalls)
 
 ## Conventions
 
@@ -38,7 +39,8 @@ How the engine works inside (data structures and algorithms): [ALGORITHMS.md](AL
 - **Colors** are `glm::vec4` RGBA in [0, 1] with *straight* (not premultiplied) alpha. The
   renderer premultiplies internally; everything blends with premultiplied alpha.
 - **Text size** is pixels per em (roughly the font size in pixels).
-- **Draw order:** by `layer` (0-255), then `z`, then the kind of visual, then scene order
+- **Draw order:** by `layer` (0-254 for the application; 255 is the dev tools' layer,
+  [`dev::kDevLayer`](#dev-mode-and-the-inspector)), then `z`, then the kind of visual, then scene order
   (parents before children, siblings in creation order). Later draws cover earlier ones.
   At equal layer and `z` the kind wins over scene order: boxes and path strokes first,
   then text, then path fills, then images (see [`DrawOrder`](#draworder)).
@@ -73,6 +75,10 @@ Environment variables:
 | `PLUM_CONTENT_SCALE=<factor>` | Overrides the display's content scale, e.g. `2` to see the HiDPI path on an ordinary screen (the UI then appears twice as large). |
 | `PLUM_ASSETS_DIR=<dir>` | Sandbox only: where `fonts/` and `images/` are found. |
 | `PLUM_DEBUG_ATLAS=1` | Sandbox only: shows image atlas page 0 on a checkerboard. |
+
+Dev mode (`PLUM_DEV_TOOLS`, on in the debug and gles presets, off in release, web and
+`nix build`) builds the Inspector into the program; see
+[Dev mode and the Inspector](#dev-mode-and-the-inspector).
 
 The GPU tests (`PLUM_BUILD_GPU_TESTS`, on in the debug preset) render offscreen through
 the real shaders and need a GPU and a display (X11 on Linux). They run on Vulkan and OpenGL
@@ -139,7 +145,8 @@ with `add_subdirectory` or `FetchContent` links the same targets.
 - The libraries are static, so the dependencies PLUM was built with must be found again:
   glm, GLFW 3.4, flecs, FreeType, HarfBuzz, bgfx (config packages), Fruit (found by the
   `FindFruit.cmake` installed with the package), and Tracy and AccessKit when PLUM was built
-  with them (`PLUM_PROFILING` and `PLUM_ACCESSKIT` tell after `find_package`). The nix dev
+  with them (`PLUM_PROFILING` and `PLUM_ACCESSKIT` tell after `find_package`;
+  `PLUM_DEV_TOOLS` tells whether `Plum::dev` has dev mode or only its empty stubs). The nix dev
   shell provides all of them.
 - Your targets need C++26 (`Plum::core` requests `cxx_std_26`). On macOS under nix, set
   `CMAKE_CXX_SCAN_FOR_MODULES OFF`, as PLUM's build does (the unwrapped `clang-scan-deps`
@@ -272,6 +279,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `plum_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets. |
 | `plum_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets, bindings; `UiSystem` runs them per frame. |
 | `plum_app` | `Application`: the main loop. |
+| `plum_dev` | Dev mode: the Inspector (`plum/dev/dev_mode.hpp`). Without `PLUM_DEV_TOOLS` only the header, whose functions do nothing. |
 
 Services are composed with Google Fruit in one place, the *composition root* (see
 `sandbox/main.cpp`). Per-entity data lives in flecs, never in services.
@@ -353,6 +361,9 @@ int main() {
   // change (see "Settings kept between runs").
   plum::SettingsStore* settings = injector.get<plum::SettingsStore*>();
   ui.setSettings(settings, "window/main");
+  // Dev mode: F12 opens the Inspector (after the window system, screen readers and
+  // settings, which it shares). Compiles to nothing without PLUM_DEV_TOOLS.
+  plum::dev::install(ui, {.clipboard = injector.get<plum::IClipboard*>()});
   plum::registerImageAssets(world, *injector.get<plum::IImageCache*>());
   // Text without its own font uses the default font.
   plum::registerFontAssets(world, *injector.get<plum::IFontCache*>(), "fonts/Inter-Regular.ttf");
@@ -649,7 +660,7 @@ each part a slightly higher z than the one before).
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `layer` | `uint8_t` | `0` | 0-255; higher layers draw later (in front). Inside a stacking context, the context's layer is used instead. |
+| `layer` | `uint8_t` | `0` | 0-255; higher layers draw later (in front). Inside a stacking context, the context's layer is used instead. Keep to 0-254: 255 (`dev::kDevLayer`) is where dev tools draw into the application's window. |
 | `z` | `float` | `0` | Order within a layer (and within a stacking context); lower draws first. |
 
 #### `StackingContext`
@@ -1813,8 +1824,8 @@ const flecs::entity tools = plum::makeWindow(root, {.position = {20, 20}, .title
                                 .set<plum::Persist>({"windows/tools"});    // where it was dragged
 tabs.set<plum::Persist>({"tools/tabs"});                                  // the page and the order
 list.set<plum::Persist>({"tools/list"});                                  // how far it was scrolled
-const flecs::entity inspector = plum::makeNativeWindow(world, {.title = "Inspector", .size = {260, 200}})
-                                    .set<plum::Persist>({"inspector"});  // place and size
+const flecs::entity palette = plum::makeNativeWindow(world, {.title = "Palette", .size = {260, 200}})
+                                  .set<plum::Persist>({"palette"});  // place and size
 ```
 
 | On | Kept under | Restored |
@@ -1852,12 +1863,12 @@ user. With `ui.setWindowSystem(system, mainWindow)` (see
 scene (it has no parent).
 
 ```cpp
-const flecs::entity inspector = plum::makeNativeWindow(world, {.title = "Inspector", .size = {260, 200}});
-plum::makeLabel(inspector, "Shown in a window of its own");
-const flecs::entity sound = plum::spawn(inspector, plum::Checkbox{.label = "Sound"});
+const flecs::entity palette = plum::makeNativeWindow(world, {.title = "Palette", .size = {260, 200}});
+plum::makeLabel(palette, "Shown in a window of its own");
+const flecs::entity sound = plum::spawn(palette, plum::Checkbox{.label = "Sound"});
 plum::bind(sound, &plum::Checkbox::checked, settings.sound);  // States work across windows
-inspector.observe<plum::CloseRequested>([inspector](plum::CloseRequested&) {
-  plum::afterEvents(inspector.world(), [inspector] { inspector.destruct(); });  // closes the window
+palette.observe<plum::CloseRequested>([palette](plum::CloseRequested&) {
+  plum::afterEvents(palette.world(), [palette] { palette.destruct(); });  // closes the window
 });
 ```
 
@@ -1892,7 +1903,17 @@ inspector.observe<plum::CloseRequested>([inspector](plum::CloseRequested&) {
 - **Screen readers.** With `ui.setAccessibility(access)`, each native window gets its own
   connection (`IAccessibility::forWindow(window, title)`: on macOS another AccessKit
   adapter) and its own tree, rooted at a window node named by its title; actions apply to
-  that window's entities.
+  that window's entities. A second `UiSystem` whose root is not the main window's scene
+  (another world's windows, like the Inspector's) passes `AccessWindows::NativeOnly`: its
+  native windows get connections, and the main window's tree stays the first one's.
+- **Several worlds.** Each `UiSystem` handles the native windows of its own world; two of
+  them can share one window system, main window and renderer (`setWindowSystem` on both,
+  update and draw both each frame). Each takes only its own windows' input, an
+  application-modal window blocks only its own world's windows, and the loop asks for the
+  earlier frame of the two (`std::min` of their `nextFrameIn`). `shareAssets(from, to)`
+  gives the second world the first one's image and font caches; `ui.windowSystem()`,
+  `ui.mainWindow()`, `ui.accessibility()` and `ui.settings()` return what a `UiSystem` was
+  given, for setting up the second one alike. Dev mode works this way.
 - **In the browser** (and without a window system) there are no OS windows: a
   `NativeWindow` becomes a window inside the main one instead (`InCanvasWindow{title}`):
   it moves under the main root (at `position` converted from screen coordinates, else
@@ -3245,7 +3266,8 @@ change is not drawn into. `removeSurface(id)` before destroying the window.
   in one batch. Failures give the placeholder checkerboard.
 - **Fonts:** `IFontCache::load(path)` loads a TTF/OTF once per path and returns a
   `FontHandle`. In the ECS, give `TextVisual`/`TextField` a `fontPath` or a handle, or rely
-  on the default font (`registerFontAssets`); for `IRenderer::drawText` pass
+  on the default font (`registerFontAssets`; `shareAssets(from, to)` gives a second world
+  the same caches and default font); for `IRenderer::drawText` pass
   `handle.id()`. Fonts start with printable ASCII; any other glyph is built the first time
   text uses it (characters the font lacks show as a box). A missing font gives an empty
   handle, and its text is not drawn.
@@ -3279,6 +3301,41 @@ change is not drawn into. `removeSurface(id)` before destroying the window.
   `LICENSE-Noto.txt`; made by `tools/make_test_fonts.sh`).
 
 Paths are relative to `AssetConfig::root`.
+
+## Dev mode and the Inspector
+
+`dev/dev_mode.hpp` (`Plum::dev`; design: `docs/design/dev-mode-and-templates.md`). Dev
+mode opens the **Inspector**, a window of its own that looks into the application's UI.
+It is built only with the CMake option `PLUM_DEV_TOOLS` (on in the debug and gles
+presets); without it every function below is an empty inline function and `UiSystem` has no
+dev hook, so the same application code builds and costs nothing:
+
+```cpp
+plum::dev::install(ui, {.clipboard = clipboard});  // after setWindowSystem, setAccessibility, setSettings
+...
+plum::dev::setEnabled(ui, true);  // or press F12 in the main window
+```
+
+| Function | Meaning |
+|---|---|
+| `install(ui, DevToolsConfig{toggleKey, clipboard})` | Connects dev tools to `ui` with dev mode off; from then on `toggleKey` (default F12, `Key::Unknown`: none) pressed in the main window or the Inspector toggles it. A second call changes the configuration. |
+| `setEnabled(ui, on)`, `isEnabled(ui)` | Turns dev mode on (the Inspector opens in the next update) or off (it closes). The Inspector's close button turns it off too. Installs with the defaults if needed. |
+| `inspectorWindow(ui)` | The Inspector's `NativeWindow` entity, in the Inspector's own world; invalid while off. |
+| `kAvailable` | Whether this build has dev tools. |
+| `kDevLayer` | 255: the draw layer dev tools use in the application's window. |
+
+- **Its own world.** The Inspector's entities live in a flecs world of their own with its
+  own `UiSystem`: the application's queries never see them. It shares the application's
+  window system, main window, renderer, image and font caches (`shareAssets`), settings
+  store (its keys start with `plum-dev/`; the Inspector keeps its place and size) and
+  screen-reader connection (its window only, `AccessWindows::NativeOnly`). Its frame
+  demands are passed to the application's world, so `nextFrameIn(world)` covers them.
+- **So far** the Inspector shows how many scene entities the application has; the entity
+  tree, the component editor, picking in the application's window and templates follow
+  (see the design note).
+- **On the web** (no OS windows) the Inspector is a window inside the page on
+  `kDevLayer`, but it does not take the pointer yet; F12 still closes it. Release builds,
+  the web build included, have no dev tools.
 
 ## Pitfalls
 

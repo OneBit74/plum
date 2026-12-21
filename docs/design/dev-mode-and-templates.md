@@ -109,11 +109,11 @@ world with an empty root and no main-window input. What works unchanged:
 
 What needs work (assigned to chunks below):
 
-1. **Accessibility** (chunk 2): `setAccessibility` on the second `UiSystem` would also
+1. **Accessibility** (chunk 2, done: `AccessWindows::NativeOnly`): `setAccessibility` on the second `UiSystem` would also
    send its (empty) main-root tree to the main window's connection and replace the
    application's tree. The second `UiSystem` needs a mode that serves its native windows
    only (`forWindow` connections) and leaves the main window alone.
-2. **Wake-ups and posting** (chunk 2): `setUiWakeup` is per world; the Inspector's world
+2. **Wake-ups and posting** (chunk 2, done: the Inspector's world wakes the main window): `setUiWakeup` is per world; the Inspector's world
    needs one too, or work posted to it does not wake a sleeping loop.
 3. **Drawing into the main window from the second world** (chunk 9, and the web below):
    the overlay and handles are drawn into the application's window by the Inspector's
@@ -452,7 +452,7 @@ inspector, so each step is usable on its own.
 | # | Chunk | Needs | Delivers / tests |
 |---|---|---|---|
 | 1 | **Spike: second world** (D3). Done 2026-12-21: works on desktop without engine changes; findings in part B. | - | `tests/two_worlds_test.cpp`. |
-| 2 | **Dev module skeleton**: `PLUM_DEV_TOOLS`, `plum_dev`, `setEnabled` (no-op stubs without it), the `DevHooks` point in `UiSystem`, an empty Inspector window in its own world that opens/closes and persists its place, F12; accessibility for native windows only and a wake-up for the second world (part B, items 1–2); the sandbox's current "Inspector" demo window renamed (D13). | 1 | Build without dev tools + symbol check; `ui_bench` unchanged; sandbox toggle. |
+| 2 | **Dev module skeleton**. Done 2026-12-21: `plum/dev`, `PLUM_DEV_TOOLS`, the `DevHooks` point, the Inspector window in its own world (F12, close button, persisted place), `AccessWindows::NativeOnly`, a wake-up for its world, the dev layer for in-page windows, the sandbox's Dev mode switch and Mirror rename. Differences from the plan: `install(ui, config)` connects dev tools with dev mode off (so the toggle key works before any `setEnabled`); `ui_bench` was not rerun (a build without dev tools compiles the same code, the hook is removed by the preprocessor). | 1 | `tests/dev_mode_test.cpp`, `tests/check_no_dev_tools.cmake`. |
 | 3 | **Reflection**: flecs meta for every engine component, opaque types, the field read/write function with the engine's rules (`modified`, `markLayoutDirty`). | - | Test: every registered engine component is described or listed as not editable; round-trip of every field. |
 | 4 | **Undo service** (part P, engine): `UndoStack`, groups, merging, field and `State` commands, shortcuts per shortcut style. | 3 for field commands | Unit tests; sandbox undo/redo demo; guide section. |
 | 5 | **Tree view widget** (engine, general): expand/collapse, selection, keyboard, keyed rows. | - | Widget tests; Gallery page; guide section. |

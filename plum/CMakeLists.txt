@@ -7,17 +7,18 @@ add_subdirectory(text)
 add_subdirectory(assets)
 add_subdirectory(ecs)
 add_subdirectory(app)
+add_subdirectory(dev)
 
 # Everything an application links: Plum::plum. Every module is also available as
 # Plum::<module> (Plum::ecs, Plum::render_api, ...), the same names in this build (for
 # add_subdirectory/FetchContent) as in the installed package.
 add_library(plum INTERFACE)
-target_link_libraries(plum INTERFACE plum_accessibility plum_app plum_assets plum_ecs plum_platform plum_render)
+target_link_libraries(plum INTERFACE plum_accessibility plum_app plum_assets plum_dev plum_ecs plum_platform plum_render)
 
 set(PLUM_EXPORTED_TARGETS
   plum plum_core plum_settings plum_platform_api plum_platform plum_accessibility_api plum_accessibility
   plum_text plum_image plum_render_api plum_render_batching plum_render_pipelines plum_render plum_assets
-  plum_ecs plum_app)
+  plum_ecs plum_app plum_dev)
 foreach(target IN LISTS PLUM_EXPORTED_TARGETS)
   if(target STREQUAL "plum")
     set(export_name plum)
@@ -52,7 +53,7 @@ if(PLUM_INSTALL)
     ARCHIVE DESTINATION ${PLUM_INSTALL_LIBDIR}
     LIBRARY DESTINATION ${PLUM_INSTALL_LIBDIR}
     INCLUDES DESTINATION ${PLUM_INSTALL_INCLUDEDIR})
-  foreach(module core settings platform accessibility text render assets ecs app)
+  foreach(module core settings platform accessibility text render assets ecs app dev)
     install(DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}/${module}/include/ DESTINATION ${PLUM_INSTALL_INCLUDEDIR})
   endforeach()
   install(EXPORT PlumTargets NAMESPACE Plum:: DESTINATION ${PLUM_CMAKE_DIR})

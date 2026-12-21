@@ -10,7 +10,7 @@ endif()
 add_executable(sandbox
   main.cpp common.cpp background.cpp layout_panel.cpp scroll_list.cpp accent_picker.cpp settings.cpp
   widgets_window.cpp gallery.cpp)
-target_link_libraries(sandbox PRIVATE plum_accessibility plum_app plum_assets plum_ecs plum_platform plum_render plum_profile_memory)
+target_link_libraries(sandbox PRIVATE plum_accessibility plum_app plum_assets plum_dev plum_ecs plum_platform plum_render plum_profile_memory)
 target_compile_definitions(sandbox PRIVATE PLUM_SANDBOX_ASSETS_DIR="${PLUM_SANDBOX_ASSETS_DIR}")
 plum_target_defaults(sandbox)
 if(EMSCRIPTEN)

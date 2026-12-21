@@ -672,6 +672,15 @@ void registerImageAssets(flecs::world& world, IImageCache& cache) {
   world.set<ImageAssets>({&cache});
 }
 
+void shareAssets(flecs::world& from, flecs::world& to) {
+  if (const ImageAssets* images = from.try_get<ImageAssets>(); images != nullptr) {
+    to.set<ImageAssets>(*images);
+  }
+  if (const FontAssets* fonts = from.try_get<FontAssets>(); fonts != nullptr) {
+    to.set<FontAssets>(*fonts);
+  }
+}
+
 void updateWorldTransforms(flecs::entity root) {
   PLUM_ZONE_SCOPED;
   updateSubtree(root, glm::mat3{1.0F});

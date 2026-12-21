@@ -25,6 +25,11 @@ void registerImageAssets(flecs::world& world, IImageCache& cache);
 void registerFontAssets(flecs::world& world, IFontCache& cache,
                         const std::filesystem::path& defaultFontPath = {});
 
+/// Gives `to` the image and font caches and the default font registered in `from` (with
+/// registerImageAssets() / registerFontAssets()), for a second world drawn by the same
+/// renderer (the Inspector's). What `from` has not registered stays unregistered in `to`.
+void shareAssets(flecs::world& from, flecs::world& to);
+
 /// Computes WorldTransform2D for `root` and every entity below it. Entities without a
 /// Transform2D pass their parent's transform through unchanged.
 void updateWorldTransforms(flecs::entity root);

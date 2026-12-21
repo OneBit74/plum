@@ -22,7 +22,8 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "PLUM_BUILD_GPU_TESTS": "ON",
-        "PLUM_LINK_COMPILE_COMMANDS": "ON"
+        "PLUM_LINK_COMPILE_COMMANDS": "ON",
+        "PLUM_DEV_TOOLS": "ON"
       }
     },
     {
@@ -40,7 +41,8 @@
         "CMAKE_BUILD_TYPE": "Debug",
         "bgfx_DIR": "$env{PLUM_BGFX_GLES_DIR}",
         "PLUM_BUILD_GPU_TESTS": "ON",
-        "PLUM_GPU_TEST_BACKENDS": "gles"
+        "PLUM_GPU_TEST_BACKENDS": "gles",
+        "PLUM_DEV_TOOLS": "ON"
       }
     },
     {

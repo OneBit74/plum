@@ -165,7 +165,7 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   }
   (void)detail::takeWidgetsChanged(world);  // from here on: what event handlers change
   // Screen-reader requests act like the frame's input (clicks, focus, values).
-  bool accessed = access_ != nullptr && applyAccessActions(root, access_->takeActions());
+  bool accessed = access_ != nullptr && accessMain_ && applyAccessActions(root, access_->takeActions());
   for (auto& [id, native] : natives_) {
     if (native.access != nullptr) {
       accessed = applyAccessActions(world.entity(id), native.access->takeActions()) || accessed;
@@ -208,7 +208,7 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
   updateSnapAttachments(world);
   // Paths through entities follow wherever this frame put them.
   updatePathsThrough(world);
-  if (access_ != nullptr && access_->active()) {
+  if (access_ != nullptr && accessMain_ && access_->active()) {
     accessTree_.send(root, *access_, renderer.contentScale(), main_.focus.focused());
   }
   for (auto& [id, native] : natives_) {
@@ -229,6 +229,11 @@ void UiSystem::update(flecs::entity root, const UiInput& input, IRenderer& rende
     }
   }
   PLUM_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
+#if PLUM_DEV_TOOLS
+  if (dev_ != nullptr) {
+    dev_->afterUpdate(*this, root, input, renderer);
+  }
+#endif
 }
 
 void UiSystem::showInCanvas(flecs::entity root, flecs::entity window, int count, glm::vec2 viewport) {
@@ -507,6 +512,15 @@ int UiSystem::layOutChangedRoots(std::span<const flecs::entity> windows, IRender
 void UiSystem::draw(flecs::entity root, IRenderer& renderer) {
   PLUM_ZONE_SCOPED_N("UiSystem::draw");
   submitDrawables(root, renderer);
+  drawNativeWindows(root, renderer);
+#if PLUM_DEV_TOOLS
+  if (dev_ != nullptr) {
+    dev_->afterDraw(*this, root, renderer);
+  }
+#endif
+}
+
+void UiSystem::drawNativeWindows(flecs::entity root, IRenderer& renderer) {
   if (natives_.empty()) {
     return;
   }

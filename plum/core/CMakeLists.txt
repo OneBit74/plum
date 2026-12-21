@@ -3,6 +3,14 @@ target_include_directories(plum_core INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT
 target_compile_features(plum_core INTERFACE cxx_std_26)
 target_link_libraries(plum_core INTERFACE glm::glm Fruit::fruit)
 
+# 1 or 0 for every target using PLUM, so the engine's libraries and the application agree
+# on UiSystem's layout (its dev hook exists only with dev tools).
+if(PLUM_DEV_TOOLS)
+  target_compile_definitions(plum_core INTERFACE PLUM_DEV_TOOLS=1)
+else()
+  target_compile_definitions(plum_core INTERFACE PLUM_DEV_TOOLS=0)
+endif()
+
 if(PLUM_ENABLE_PROFILING)
   target_compile_definitions(plum_core INTERFACE PLUM_PROFILING)
   target_link_libraries(plum_core INTERFACE Tracy::TracyClient)

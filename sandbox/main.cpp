@@ -22,6 +22,7 @@
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"
 #include "plum/core/profiling.hpp"
+#include "plum/dev/dev_mode.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/ui.hpp"
@@ -129,7 +130,7 @@ int main() {
     setUiWakeup(world, [wakeable] { wakeable->wake(); });
     IAccessibility* access = injector.get<IAccessibility*>();
     ui.setAccessibility(access);
-    // Native windows (the Settings window's Inspector) get OS windows of their own.
+    // Native windows (the Settings window's Mirror, the Inspector) get OS windows of their own.
     IWindowSystem* windows = injector.get<IWindowSystem*>();
     windowSystem = windows;
     mainWindow = injector.get<IWindow*>();
@@ -146,6 +147,11 @@ int main() {
     SettingsStore* settings = injector.get<SettingsStore*>();
     ui.setSettings(settings, "window/main");  // and the main window's place and size
     report("settings in %s", settings->location().empty() ? "memory only" : settings->location().c_str());
+    // Dev mode: F12 (or Settings > Dev mode) opens the Inspector. After the window system,
+    // settings and screen readers are set: the Inspector shares them. Nothing in builds
+    // without dev tools.
+    dev::install(ui, {.clipboard = injector.get<IClipboard*>()});
+    uiSystem = &ui;
     registerImageAssets(world, *images);
     // Text in the scene without a font of its own uses this one.
     registerFontAssets(world, *injector.get<IFontCache*>(), "fonts/Inter-Regular.ttf");
@@ -194,6 +200,14 @@ int main() {
         fullscreenSwitch.modified<ToggleSwitch>();
       }
       ui.update(root, uiInput(*window, seconds), target);  // animations, layout, input, widgets
+      // The Dev mode switch shows whether dev mode is on, whoever changed it (F12, the
+      // Inspector's close button); shown from the next frame.
+      if (const ToggleSwitch* toggle = devModeSwitch.try_get<ToggleSwitch>();
+          toggle != nullptr && toggle->on != dev::isEnabled(ui)) {
+        devModeSwitch.ensure<ToggleSwitch>().on = dev::isEnabled(ui);
+        devModeSwitch.modified<ToggleSwitch>();
+        report("dev mode %s", dev::isEnabled(ui) ? "on" : "off");
+      }
       PLUM_ZONE_SCOPED_N("Sandbox stats and draw");
       if (frame == 2) {  // after the first full layout (the frame counter counts from 0)
         logAnchors(world);

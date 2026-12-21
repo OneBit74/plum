@@ -11,6 +11,7 @@ include(CMakeFindDependencyMacro)
 # How this PLUM was built.
 set(PLUM_PROFILING @PLUM_ENABLE_PROFILING@)  # Tracy zones in the headers' macros
 set(PLUM_ACCESSKIT @PLUM_ACCESSKIT@)         # screen readers through AccessKit
+set(PLUM_DEV_TOOLS @PLUM_DEV_TOOLS@)         # dev mode and the Inspector (Plum::dev)
 
 set(_plum_saved_module_path "${CMAKE_MODULE_PATH}")
 list(PREPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_LIST_DIR}")

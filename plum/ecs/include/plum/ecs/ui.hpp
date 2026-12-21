@@ -72,6 +72,28 @@ struct UiInput {
 ///
 /// Fonts and images by path still need registerFontAssets() / registerImageAssets(),
 /// which take the asset caches.
+class UiSystem;
+
+#if PLUM_DEV_TOOLS
+/// Dev tools (plum/dev) hook into a UiSystem through this; it exists only in builds with
+/// PLUM_DEV_TOOLS, so a build without them has no hook and no call to one. Applications use
+/// plum/dev/dev_mode.hpp, not this.
+class DevHooks {
+ public:
+  virtual ~DevHooks() = default;
+  /// At the end of UiSystem::update, with its arguments.
+  virtual void afterUpdate(UiSystem& ui, flecs::entity root, const UiInput& input, IRenderer& renderer) = 0;
+  /// At the end of UiSystem::draw (the main window's surface is current again).
+  virtual void afterDraw(UiSystem& ui, flecs::entity root, IRenderer& renderer) = 0;
+};
+#endif
+
+/// Which windows a UiSystem's screen-reader connection serves (setAccessibility).
+enum class AccessWindows : std::uint8_t {
+  All,          // the main window (`root` of update()) and every native window
+  NativeOnly,   // only native windows: a second UiSystem whose root is not the main window's scene
+};
+
 class UiSystem {
  public:
   /// Registers the scene, interaction, layout, focus, text field (with `clipboard`; null:
@@ -107,7 +129,16 @@ class UiSystem {
   /// Connects screen readers (null: none). While `access` is active, update() applies
   /// its requests with the frame's input and sends the changed parts of the accessibility
   /// tree at its end; while no screen reader is connected nothing is built.
-  void setAccessibility(IAccessibility* access) { access_ = access; }
+  /// With AccessWindows::NativeOnly the main window's tree is left alone (another UiSystem
+  /// sends it) and only native windows get connections (IAccessibility::forWindow).
+  void setAccessibility(IAccessibility* access, AccessWindows windows = AccessWindows::All) {
+    access_ = access;
+    accessMain_ = windows == AccessWindows::All;
+  }
+  [[nodiscard]] IAccessibility* accessibility() const { return access_; }
+  /// What setWindowSystem() was given (null: none).
+  [[nodiscard]] IWindowSystem* windowSystem() const { return system_; }
+  [[nodiscard]] IWindow* mainWindow() const { return mainWindow_; }
 
   /// Keeps settings and view state between runs in `store` (null: none). Each update then
   /// restores Persist entities new since the last one (before layout; saved scroll offsets
@@ -165,6 +196,8 @@ class UiSystem {
   // Where no OS windows can be made: a NativeWindow becomes a window inside the main one.
   // Placed inside `viewport` (the main window's size), so a saved place can be reached.
   void showInCanvas(flecs::entity root, flecs::entity window, int count, glm::vec2 viewport);
+  // Each native window's scene into its surface, then the main surface is current again.
+  void drawNativeWindows(flecs::entity root, IRenderer& renderer);
   // Lays out the roots that are marked dirty or new, after comparing every laid-out
   // entity's layout inputs with its components when `detect` (detectLayoutChanges: the
   // costly part). Returns how many roots it laid out.
@@ -184,6 +217,17 @@ class UiSystem {
   AccessTreeSender accessTree_;
   SettingsStore* settings_{nullptr};
   std::string mainWindowKey_;
+  bool accessMain_{true};
+
+#if PLUM_DEV_TOOLS
+ public:
+  /// Dev tools (plum/dev) install their hook here; applications use plum/dev/dev_mode.hpp.
+  void setDevHooks(std::unique_ptr<DevHooks> hooks) { dev_ = std::move(hooks); }
+  [[nodiscard]] DevHooks* devHooks() const { return dev_.get(); }
+
+ private:
+  std::unique_ptr<DevHooks> dev_;
+#endif
 };
 
 /// The layout roots under `root` (or `root` itself): LayoutContainers whose parent has no

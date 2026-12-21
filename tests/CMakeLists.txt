@@ -44,11 +44,12 @@ add_executable(plum_tests
   persistence_test.cpp
   stroke_test.cpp
   context_menu_test.cpp
+  dev_mode_test.cpp
   tooltip_test.cpp
   layout_verify_test.cpp
   two_worlds_test.cpp
   ui_test.cpp)
-target_link_libraries(plum_tests PRIVATE plum_app plum_ecs plum_settings plum_render_batching plum_text plum_assets GTest::gtest_main GTest::gmock)
+target_link_libraries(plum_tests PRIVATE plum_app plum_dev plum_ecs plum_settings plum_render_batching plum_text plum_assets GTest::gtest_main GTest::gmock)
 plum_target_defaults(plum_tests)
 target_compile_definitions(plum_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
 # The guide's example pictures: their code and the guide must agree (guide_examples_test.cpp).
@@ -63,6 +64,13 @@ target_link_libraries(plum_tests PRIVATE glfw)
 # Every reused layout is checked against a fresh one (layout_verify_test.cpp fails the run
 # when one was stale).
 gtest_discover_tests(plum_tests PROPERTIES ENVIRONMENT PLUM_VERIFY_LAYOUT=1)
+
+# A build without dev tools has none of their code: no Inspector in the sandbox's binary.
+if(NOT PLUM_DEV_TOOLS AND PLUM_BUILD_SANDBOX AND NOT EMSCRIPTEN)
+  add_test(NAME dev_tools_compiled_out
+    COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DBINARY=$<TARGET_FILE:sandbox>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_no_dev_tools.cmake)
+endif()
 
 # GPU tests render offscreen through the real bgfx pipeline and compare against the CPU
 # reference. They need a GPU and an X display, so they are opt-in (the debug preset

@@ -171,7 +171,7 @@ await step('the sandbox starts and reports its controls', async () => {
   await expectLine(/renderer: bgfx backend/, 'bgfx start', 60000);
   for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown', 'AccentPicker',
                       'SoundCheckbox', 'VsyncToggle', 'ResetButton', 'CopiesField', 'WidgetTabs', 'GalleryStrip',
-                      'InspectorButton']) {
+                      'MirrorButton', 'DevModeToggle']) {
     const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`, 30000);
     anchors[name] = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
   }
@@ -179,7 +179,7 @@ await step('the sandbox starts and reports its controls', async () => {
 
 if (results.every((r) => r.startsWith('PASS'))) {
   const { OK, panelHeader, NameField, row1, row3, QualityDropdown, AccentPicker, SoundCheckbox, VsyncToggle,
-          ResetButton, CopiesField, WidgetTabs, GalleryStrip, InspectorButton } = anchors;
+          ResetButton, CopiesField, WidgetTabs, GalleryStrip, MirrorButton, DevModeToggle } = anchors;
   await step('a click clicks', async () => {
     await click(OK.x, OK.y);
     await expectLine(/sandbox: OK clicked 1x/, 'click');
@@ -341,20 +341,27 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: list removed Apples/, 'remove');
   });
   await step('a native window opens inside the page and shares the Settings States', async () => {
-    // Browsers have one canvas: the Inspector (an OS window on the desktop) is a window in it.
+    // Browsers have one canvas: the Mirror (an OS window on the desktop) is a window in it.
     const anchorOf = async (name) => {
       const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+)`), `anchor ${name}`);
       return { x: +m[1], y: +m[2] };
     };
-    await click(InspectorButton.x, InspectorButton.y);
-    await expectLine(/sandbox: inspector opened/, 'inspector');
-    const sound = await anchorOf('InspectorSound');
-    const close = await anchorOf('InspectorClose');
+    await click(MirrorButton.x, MirrorButton.y);
+    await expectLine(/sandbox: mirror opened/, 'mirror');
+    const sound = await anchorOf('MirrorSound');
+    const close = await anchorOf('MirrorClose');
     await click(sound.x, sound.y);
-    await expectLine(/sandbox: sound (on|off) \(inspector\)/, 'its checkbox, bound to the Settings State');
+    await expectLine(/sandbox: sound (on|off) \(mirror\)/, 'its checkbox, bound to the Settings State');
     await expectLine(/sandbox: settings now: /, 'the Settings window followed');
     await click(close.x, close.y);
-    await expectLine(/sandbox: inspector closed \(button\)/, 'close');
+    await expectLine(/sandbox: mirror closed \(button\)/, 'close');
+  });
+  await step('the Dev mode switch stays off in a build without dev tools', async () => {
+    // The web build is a release build: PLUM_DEV_TOOLS is off, dev::setEnabled does nothing,
+    // and the frame loop puts the switch back.
+    await click(DevModeToggle.x, DevModeToggle.y);
+    await expectLine(/sandbox: dev mode on \(not in this build\)/, 'the switch');
+    await expectLine(/sandbox: dev mode off/, 'put back');
   });
   await step('dragging the header moves the panel by the same distance', async () => {
     await drag([panelHeader.x, panelHeader.y], [panelHeader.x - 300, panelHeader.y - 150]);
