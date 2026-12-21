@@ -218,6 +218,126 @@ TEST_F(TreeViewTest, ADoubleClickTogglesAndActivatesTwoArrowClicksDoNot) {
   EXPECT_THAT(activations, ElementsAre(4));
 }
 
+class DraggableTreeTest : public TreeViewTest {
+ protected:
+  void makeDraggable(Transform2D placement) {
+    make(placement);
+    tree.ensure<TreeView>().draggable = true;
+    tree.modified<TreeView>();
+    plum::setTreeExpanded(tree, 1, true);
+    tree.observe<plum::TreeItemDropped>([this](plum::TreeItemDropped& d) { drops.push_back(d); });
+    frame();
+    frame();
+  }
+  // A point of row `key` at `along` of its width and `down` of its height, in its own coordinates.
+  glm::vec2 inRow(std::uint64_t key, float down, float along = 0.5F) {
+    const flecs::entity r = row(key);
+    return glm::vec2{r.get<plum::WorldTransform2D>().matrix * glm::vec3{r.get<LayoutRect>().size * glm::vec2{along, down}, 1.0F}};
+  }
+  // Presses at `from`, moves to `to` and holds there (one frame), returns the marker.
+  flecs::entity dragTo(glm::vec2 from, glm::vec2 to) {
+    frame({.position = from});
+    frame({.position = from, .primaryDown = true});
+    frame({.position = glm::mix(from, to, 0.5F), .primaryDown = true});
+    frame({.position = to, .primaryDown = true});
+    return marker();
+  }
+  void release(glm::vec2 at) {
+    frame({.position = at});
+    frame({.position = at});
+  }
+  flecs::entity marker() {
+    flecs::entity found;
+    tree.children([&](flecs::entity c) { found = c.has<plum::TreeDropMarker>() ? c : found; });
+    return found;
+  }
+  static bool sameDrop(const plum::TreeItemDropped& a, const plum::TreeItemDropped& b) {
+    return a.key == b.key && a.target == b.target && a.place == b.place;
+  }
+
+  std::vector<plum::TreeItemDropped> drops;
+};
+
+TEST_F(DraggableTreeTest, ARowDroppedOnAnotherAsksToMoveItBeforeIntoOrAfterIt) {
+  for (const Transform2D placement : {Transform2D{}, Transform2D{.rotation = 0.6F, .scale = {1.5F, 1.5F}}}) {
+    makeDraggable(placement);
+    drops.clear();
+    // Pear into Bread (the middle of its row): the row is tinted while held there.
+    flecs::entity shown = dragTo(inRow(3, 0.5F), inRow(6, 0.5F));
+    ASSERT_TRUE(shown.is_valid());
+    EXPECT_FALSE(shown.has<plum::Hidden>());
+    EXPECT_EQ(shown.get<plum::BoxVisual>().size, row(6).get<LayoutRect>().size);
+    release(inRow(6, 0.5F));
+    ASSERT_EQ(drops.size(), 1U);
+    EXPECT_TRUE(sameDrop(drops[0], {.key = 3, .target = 6, .place = plum::TreeDropPlace::Inside}));
+    EXPECT_TRUE(marker().has<plum::Hidden>());
+    EXPECT_FALSE(selected()) << "a drag selects nothing";
+
+    // Leek before Vegetables (the upper quarter, checked in the row's own coordinates);
+    // a line shows there.
+    plum::setTreeExpanded(tree, 4, true);
+    frame();
+    frame();
+    shown = dragTo(inRow(5, 0.5F), inRow(4, 0.1F, 0.8F));
+    EXPECT_FALSE(shown.has<plum::Hidden>());
+    EXPECT_LT(shown.get<plum::BoxVisual>().size.y, 3.0F);
+    release(inRow(4, 0.1F, 0.8F));
+    // Apple after Bread (the lower quarter).
+    dragTo(inRow(2, 0.5F), inRow(6, 0.9F));
+    release(inRow(6, 0.9F));
+    ASSERT_EQ(drops.size(), 3U);
+    EXPECT_TRUE(sameDrop(drops[1], {.key = 5, .target = 4, .place = plum::TreeDropPlace::Before}));
+    EXPECT_TRUE(sameDrop(drops[2], {.key = 2, .target = 6, .place = plum::TreeDropPlace::After}));
+
+    // Not into its own subtree, nor onto itself: nothing shown, nothing asked.
+    shown = dragTo(inRow(1, 0.5F), inRow(2, 0.5F));
+    EXPECT_TRUE(shown.has<plum::Hidden>());
+    release(inRow(2, 0.5F));
+    dragTo(inRow(6, 0.5F), inRow(6, 0.6F, 0.9F));
+    release(inRow(6, 0.6F, 0.9F));
+    EXPECT_EQ(drops.size(), 3U);
+  }
+}
+
+TEST_F(TreeViewTest, MoveTreeItemMovesASubtreeAndItsDepthsFollow) {
+  // Fruit (Apple, Pear) into Vegetables, after Leek.
+  ASSERT_TRUE(plum::moveTreeItem(tree, 1, 4, plum::TreeDropPlace::Inside));
+  std::vector<std::pair<std::string, int>> now;
+  for (const TreeItem& item : tree.get<TreeView>().items) {
+    now.emplace_back(item.label, item.depth);
+  }
+  EXPECT_THAT(now, ElementsAre(std::pair{"Vegetables", 0}, std::pair{"Leek", 1}, std::pair{"Fruit", 1},
+                               std::pair{"Apple", 2}, std::pair{"Pear", 2}, std::pair{"Bread", 0}));
+  // Leek after Bread, at Bread's depth; Pear before Fruit.
+  ASSERT_TRUE(plum::moveTreeItem(tree, 5, 6, plum::TreeDropPlace::After));
+  ASSERT_TRUE(plum::moveTreeItem(tree, 3, 1, plum::TreeDropPlace::Before));
+  now.clear();
+  for (const TreeItem& item : tree.get<TreeView>().items) {
+    now.emplace_back(item.label, item.depth);
+  }
+  EXPECT_THAT(now, ElementsAre(std::pair{"Vegetables", 0}, std::pair{"Pear", 1}, std::pair{"Fruit", 1},
+                               std::pair{"Apple", 2}, std::pair{"Bread", 0}, std::pair{"Leek", 0}));
+  EXPECT_FALSE(plum::moveTreeItem(tree, 4, 2, plum::TreeDropPlace::Inside)) << "not into its own subtree";
+  EXPECT_FALSE(plum::moveTreeItem(tree, 99, 2, plum::TreeDropPlace::Inside));
+}
+
+TEST_F(DraggableTreeTest, OnlyADraggableTreeDragsAndShortMovesStayClicks) {
+  plum::setTreeExpanded(tree, 1, true);
+  tree.observe<plum::TreeItemDropped>([this](plum::TreeItemDropped& d) { drops.push_back(d); });
+  frame();
+  frame();
+  dragTo(inRow(3, 0.5F), inRow(6, 0.5F));
+  release(inRow(6, 0.5F));
+  EXPECT_TRUE(drops.empty());
+  EXPECT_FALSE(marker().is_valid()) << "no marker part without draggable";
+  makeDraggable({});
+  // Two pixels: still a click, which selects.
+  dragTo(inRow(3, 0.5F), inRow(3, 0.5F) + glm::vec2{2, 0});
+  release(inRow(3, 0.5F) + glm::vec2{2, 0});
+  EXPECT_TRUE(drops.empty());
+  EXPECT_EQ(selected(), 3U);
+}
+
 TEST_F(TreeViewTest, KeysMoveTheSelectionAndExpandOrCollapse) {
   plum::requestFocus(world, row(1));
   frame();

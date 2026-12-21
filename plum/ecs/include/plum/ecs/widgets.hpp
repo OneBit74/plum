@@ -549,6 +549,10 @@ struct TreeView {
   std::optional<std::uint64_t> selected{};
   float size{0.0F};     // text size, pixels per em; 0: the theme's textSize
   float indent{16.0F};  // per depth level, pixels
+  /// Rows can be dragged onto other rows: a line between rows or the row tinted shows
+  /// where the item would go, and the release asks for it (TreeItemDropped). Nothing moves
+  /// by itself: the application changes `items`.
+  bool draggable{false};
 
   // Maintained by the widget.
   std::string search{};     // type-to-search letters so far
@@ -573,6 +577,22 @@ struct TreeExpanded {
 struct TreeActivated {
   std::uint64_t key{0};
 };
+/// Where a dragged item would go, relative to the item it was dropped on.
+enum class TreeDropPlace : std::uint8_t { Before, After, Inside };
+/// Emitted on a draggable TreeView when the user dropped item `key` on item `target`: in
+/// the upper quarter of its row Before it, in the lower quarter After it, else Inside it
+/// (as its child). Never on the item itself or inside it.
+struct TreeItemDropped {
+  std::uint64_t key{0};
+  std::uint64_t target{0};
+  TreeDropPlace place{TreeDropPlace::Inside};
+};
+/// Tag on the part that shows where a dragged item would go.
+struct TreeDropMarker {};
+/// Moves item `key` with its subtree in `tree`'s items to `place` of `target` (Inside: as
+/// its last child), for a TreeItemDropped the application agrees to; depths follow. False
+/// (nothing changes) when either is missing or `target` is `key` or inside it.
+bool moveTreeItem(flecs::entity tree, std::uint64_t key, std::uint64_t target, TreeDropPlace place);
 /// On each row of a TreeView: its item's key and index in `TreeView::items`.
 struct TreeRow {
   std::uint64_t key{0};

@@ -249,6 +249,19 @@ void updateRadioGroup(flecs::entity group);
 
 // tree_view.cpp
 struct TreeViewReady {};
+// A drag of a row of a draggable TreeView, on the tree (always there, so handlers write it
+// in place): whether a press is held, the item, where the press was (window pixels),
+// whether it has moved far enough to be a drag, where it would go, and the marker part
+// (made by the update, shown by the handlers).
+struct TreeDrag {
+  bool held{false};
+  std::uint64_t key{0};
+  glm::vec2 start{0.0F};
+  bool dragging{false};
+  std::optional<std::uint64_t> target{};
+  TreeDropPlace place{TreeDropPlace::Inside};
+  flecs::entity marker{};
+};
 void setUpTreeView(flecs::entity tree);
 void updateTreeView(flecs::entity tree);
 

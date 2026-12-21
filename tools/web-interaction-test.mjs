@@ -321,6 +321,14 @@ if (results.every((r) => r.startsWith('PASS'))) {
         console.log(`a row near the end: not yet after attempt ${attempt}, again`);
       }
     }
+    // Drag and drop: back at the top, main.cpp (the second row, a file) dragged down onto
+    // a row near the list's bottom asks to move it there; the sandbox agrees.
+    await key('Home', 'Home', 36, '');
+    await expectLine(/sandbox: tree selected src$/, 'Home again');
+    await sleep(1500);  // the list scrolls back smoothly
+    const top = +list[2] - (+list[4] / 2);
+    await drag([+list[1], top + 30], [+list[1], top + (+list[4]) - 20], 8);
+    await expectLine(/sandbox: tree moved main\.cpp (before|after|into) /, 'a row dragged onto another');
   });
   await step('a checkbox and a toggle switch flip by click and by Space', async () => {
     await click(SoundCheckbox.x, SoundCheckbox.y);

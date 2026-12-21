@@ -203,10 +203,11 @@ flecs::entity buildWidgets(flecs::entity root) {
                                {.key = 8, .label = "Downloads", .hasChildren = true},
                                {.key = 9, .label = "README.md"}},
                      .expanded = {1},
-                     .size = 14.0F},
+                     .size = 14.0F,
+                     .draggable = true},
             Anchor{"FileTree"},
             Tooltip{.text = "Click to select, the arrow or a double click opens a folder; arrow keys, "
-                            "Enter and typing work too"});
+                            "Enter and typing work too. Drag a file onto a folder, or between two rows"});
   const State<std::string> chosen{"Nothing selected"};
   const flecs::entity treeFooter =
       spawn(treePage, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
@@ -258,6 +259,13 @@ flecs::entity buildWidgets(flecs::entity root) {
       view.items.insert(at, loaded.begin(), loaded.end());
       self.modified<TreeView>();
     }
+  });
+  // Drag and drop: the app decides; here it always agrees.
+  tree.observe<TreeItemDropped>([labelOf](flecs::entity self, TreeItemDropped& dropped) {
+    static constexpr const char* kPlaces[] = {"before", "after", "into"};
+    report("tree moved %s %s %s", labelOf(self, dropped.key).c_str(), kPlaces[static_cast<int>(dropped.place)],
+           labelOf(self, dropped.target).c_str());
+    moveTreeItem(self, dropped.key, dropped.target, dropped.place);
   });
   tree.observe<TreeActivated>([chosen, labelOf](flecs::entity self, TreeActivated& activated) {
     chosen.set("Opened " + labelOf(self, activated.key));

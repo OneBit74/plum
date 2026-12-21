@@ -29,6 +29,8 @@ constexpr float kDoubleClickSeconds = 0.4F;
 constexpr float kSearchPause = 1.0F;  // seconds after which typing starts a new search
 constexpr float kRowPadding = 2.0F;
 constexpr float kRowLeft = 4.0F;
+constexpr float kDragStart = 4.0F;   // pixels the pointer moves before a press drags its row
+constexpr float kDropLine = 2.0F;    // thickness of the line between rows that a drop goes to
 
 // A row's parts and what they show now (so updates touch only what changed).
 struct TreeRowParts {
@@ -394,6 +396,109 @@ flecs::entity makeSpacer(flecs::entity tree) {
       .set<LayoutItem>({SizeRule::fixed(0.0F), SizeRule::fixed(0.0F)});
 }
 
+// The row under `pointer` (window pixels) and where in it, in each row's own coordinates;
+// nullopt over no row.
+std::optional<std::pair<flecs::entity, TreeDropPlace>> dropAt(flecs::entity tree, glm::vec2 pointer) {
+  std::optional<std::pair<flecs::entity, TreeDropPlace>> found;
+  tree.children([&](flecs::entity row) {
+    const WorldTransform2D* world = row.try_get<WorldTransform2D>();
+    const LayoutRect* rect = row.try_get<LayoutRect>();
+    if (found || !row.has<TreeRow>() || world == nullptr || rect == nullptr ||
+        std::abs(glm::determinant(world->matrix)) < 1e-12F) {
+      return;
+    }
+    const glm::vec2 local{glm::inverse(world->matrix) * glm::vec3{pointer, 1.0F}};
+    if (local.x < 0.0F || local.y < 0.0F || local.x > rect->size.x || local.y > rect->size.y) {
+      return;
+    }
+    const float quarter = rect->size.y * 0.25F;
+    found.emplace(row, local.y < quarter                  ? TreeDropPlace::Before
+                       : local.y > rect->size.y - quarter ? TreeDropPlace::After
+                                                          : TreeDropPlace::Inside);
+  });
+  return found;
+}
+
+// Shows where the dragged item would go: a line above or below the target row (from its
+// indent), or the row tinted; hidden over no row. The marker is a part of the tree placed
+// in its coordinates (rows are its children), so it turns with it.
+void showDropMarker(flecs::entity tree, const TreeDrag& drag, flecs::entity row) {
+  if (!drag.marker.is_alive()) {
+    return;
+  }
+  if (!row.is_valid()) {
+    drag.marker.add<Hidden>();
+    return;
+  }
+  const flecs::world world = tree.world();
+  const Theme& theme = themeOf(world);
+  const glm::vec2 at = row.get<Transform2D>().position;
+  const glm::vec2 size = row.get<LayoutRect>().size;
+  const float indent = row.has<LayoutContainer>() ? row.get<LayoutContainer>().padding.x : 0.0F;
+  BoxVisual box{.pivot = {0.0F, 0.0F}};
+  glm::vec2 position = at;
+  if (drag.place == TreeDropPlace::Inside) {
+    box.size = size;
+    box.color = glm::vec4{glm::vec3{theme[ThemeColor::Accent]}, 0.3F};
+    box.cornerRadii = CornerRadii{theme.radius(ThemeRadius::Control)};
+  } else {
+    position = at + glm::vec2{indent, (drag.place == TreeDropPlace::Before ? 0.0F : size.y) - (kDropLine * 0.5F)};
+    box.size = {std::max(size.x - indent, 0.0F), kDropLine};
+    box.color = theme[ThemeColor::Accent];
+    box.cornerRadii = CornerRadii{kDropLine * 0.5F};
+  }
+  drag.marker.set<BoxVisual>(box);
+  drag.marker.set<Transform2D>({.position = position});
+  drag.marker.remove<Hidden>();
+}
+
+// A press held on a row of a draggable tree: past kDragStart pixels it drags the row's
+// item, showing where it would go; the release over a row asks for the move.
+void onRowHeld(flecs::entity row, const PointerHeld& held) {
+  const flecs::entity tree = row.parent();
+  if (!tree.is_valid() || !tree.has<TreeView>() || !tree.has<TreeDrag>() || !tree.get<TreeView>().draggable) {
+    return;
+  }
+  TreeDrag drag = tree.get<TreeDrag>();
+  if (!drag.held) {  // the press
+    drag = {.held = true, .key = row.get<TreeRow>().key, .start = held.position, .marker = drag.marker};
+  }
+  if (!drag.dragging && glm::distance(held.position, drag.start) >= kDragStart) {
+    drag.dragging = true;
+  }
+  if (drag.dragging) {
+    const TreeView& t = tree.get<TreeView>();
+    drag.target.reset();
+    flecs::entity over;
+    if (const auto at = dropAt(tree, held.position)) {
+      const std::uint64_t target = at->first.get<TreeRow>().key;
+      const std::optional<std::size_t> item = indexOf(t, drag.key);
+      const std::optional<std::size_t> onto = indexOf(t, target);
+      // Not onto itself nor into its own subtree.
+      if (item && onto && *item != *onto && !isInside(t.items, *onto, *item)) {
+        drag.target = target;
+        drag.place = at->second;
+        over = at->first;
+      }
+    }
+    showDropMarker(tree, drag, over);
+  }
+  if (!held.released) {
+    tree.set<TreeDrag>(drag);
+    return;
+  }
+  tree.set<TreeDrag>({.marker = drag.marker});
+  if (drag.marker.is_alive()) {
+    drag.marker.add<Hidden>();
+  }
+  if (drag.dragging) {
+    tree.ensure<TreeView>().lastClickTime = -1.0F;  // a drag is no first click
+    if (drag.target) {
+      tree.emit<TreeItemDropped>({.key = drag.key, .target = *drag.target, .place = drag.place});
+    }
+  }
+}
+
 flecs::entity makeRow(flecs::entity tree, std::uint64_t key, float size) {
   flecs::world world = tree.world();
   const flecs::entity row = world.entity()
@@ -407,6 +512,7 @@ flecs::entity makeRow(flecs::entity tree, std::uint64_t key, float size) {
                                                        .align = LayoutAlign::Center})
                                 .set<BoxVisual>({})
                                 .add<Interactive>()
+                                .add<TracksPointer>()  // presses held: dragging (TreeView::draggable)
                                 .add<Focusable>();
   const flecs::entity arrow = world.entity()
                                   .child_of(row)
@@ -424,6 +530,7 @@ flecs::entity makeRow(flecs::entity tree, std::uint64_t key, float size) {
                                   .set<TextVisual>({.size = size});
   row.set<TreeRowParts>({.arrow = arrow, .label = label});
   row.observe<Click>([](flecs::entity self, Click& click) { onRowClick(self, click); });
+  row.observe<PointerHeld>([](flecs::entity self, PointerHeld& held) { onRowHeld(self, held); });
   return row;
 }
 
@@ -453,6 +560,36 @@ void setTreeExpanded(flecs::entity tree, std::uint64_t key, bool expanded) {
 
 flecs::entity treeRow(flecs::entity tree, std::uint64_t key) { return rowOf(tree, key); }
 
+bool moveTreeItem(flecs::entity tree, std::uint64_t key, std::uint64_t target, TreeDropPlace place) {
+  TreeView& t = tree.ensure<TreeView>();
+  const std::optional<std::size_t> from = indexOf(t, key);
+  const std::optional<std::size_t> onto = indexOf(t, target);
+  if (!from || !onto || *from == *onto || isInside(t.items, *onto, *from)) {
+    return false;
+  }
+  // The item and its subtree (the items after it that are deeper).
+  const auto subtreeEnd = [&](std::size_t i) {
+    std::size_t end = i + 1;
+    while (end < t.items.size() && t.items[end].depth > t.items[i].depth) {
+      ++end;
+    }
+    return end;
+  };
+  const auto first = t.items.begin() + static_cast<std::ptrdiff_t>(*from);
+  std::vector<TreeItem> moved(first, t.items.begin() + static_cast<std::ptrdiff_t>(subtreeEnd(*from)));
+  t.items.erase(first, first + static_cast<std::ptrdiff_t>(moved.size()));
+  const std::size_t there = *indexOf(t, target);
+  const int depth = t.items[there].depth + (place == TreeDropPlace::Inside ? 1 : 0);
+  const std::size_t at = place == TreeDropPlace::Before ? there : subtreeEnd(there);
+  const int shift = depth - moved.front().depth;
+  for (TreeItem& item : moved) {
+    item.depth += shift;
+  }
+  t.items.insert(t.items.begin() + static_cast<std::ptrdiff_t>(at), moved.begin(), moved.end());
+  tree.modified<TreeView>();
+  return true;
+}
+
 namespace detail {
 
 void setUpTreeView(flecs::entity tree) {
@@ -469,12 +606,26 @@ void setUpTreeView(flecs::entity tree) {
   // while its TreeView is read.
   tree.add(flecs::OrderedChildren);
   tree.set<TreeViewSeen>({});  // now, for the same reason
+  tree.set<TreeDrag>({});
   tree.add<TreeViewReady>();
   tree.observe<KeyInput>([](flecs::entity self, KeyInput& input) { onTreeKey(self, input); });
   tree.observe<TextInput>([](flecs::entity self, TextInput& input) { onTreeText(self, input); });
 }
 
 void updateTreeView(flecs::entity tree) {
+  // The drop marker of a draggable tree, made here (handlers cannot build it at once).
+  if (tree.get<TreeView>().draggable && !tree.get<TreeDrag>().marker.is_alive()) {
+    tree.ensure<TreeDrag>().marker = tree.world()
+                                         .entity()
+                                         .child_of(tree)
+                                         .add<WidgetPart>()
+                                         .add<TreeDropMarker>()
+                                         .add<Floating>()
+                                         .add<Hidden>()
+                                         .set<Transform2D>({})
+                                         .set<BoxVisual>({.pivot = {0.0F, 0.0F}});
+    tree.modified<TreeDrag>();
+  }
   const TreeView& t = tree.get<TreeView>();
   std::vector<flecs::entity> existing;
   std::vector<flecs::entity> spacers;

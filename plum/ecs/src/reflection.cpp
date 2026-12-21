@@ -450,7 +450,9 @@ void registerWidgetReflection(flecs::world& world) {
       .member(&TreeView::expanded, "expanded")
       .member(&TreeView::selected, "selected")
       .member(&TreeView::size, "size")
-      .member(&TreeView::indent, "indent");
+      .member(&TreeView::indent, "indent")
+      .member(&TreeView::draggable, "draggable");
+  as<TreeDropPlace>(world, kValue);
   as<ResizeHandle>(world, kEditable)
       .member(&ResizeHandle::target, "target")
       .member(&ResizeHandle::horizontal, "horizontal")
@@ -469,9 +471,9 @@ void registerWidgetReflection(flecs::world& world) {
   as<ReorderableChildren>(world, kEditable).member(&ReorderableChildren::kind, "kind");
   as<Button>(world, kComputed).member(&Button::label, "label");
   events<Reordered, Toggled, ValueChanged, SelectionChanged, ColorChanged, TabCloseRequested, TabMoved,
-         TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeExpanded, TreeActivated, SplitResized, TabDockRequested>(world);
+         TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeExpanded, TreeActivated, TreeItemDropped, SplitResized, TabDockRequested>(world);
   internal<RadioOption, SliderKnob, DropdownPopup, DropdownOption, TabBar, Tab, TabClose, TabsOrigin, TearingOff,
-           DetachedTabsWindow, ContextMenuPopup, ContextMenuItem, MenuSeparator, OpenSubmenu, TooltipPopup, TreeRow, TreeArrow, DockPreview>(world);
+           DetachedTabsWindow, ContextMenuPopup, ContextMenuItem, MenuSeparator, OpenSubmenu, TooltipPopup, TreeRow, TreeArrow, TreeDropMarker, DockPreview>(world);
 }
 
 void registerOtherReflection(flecs::world& world) {

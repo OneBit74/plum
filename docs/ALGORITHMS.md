@@ -568,6 +568,13 @@ in the same commit (see `CLAUDE.md`).
   compares the range too, so an idle tree still costs O(items) for the comparison only.
   Without a known `h` (the first update) the first 32 slots are made; the widgets' layout
   rounds measure them in the same frame.
+- **Tree drop zones** (`widgets/tree_view.cpp`). While a row is dragged, the pointer is
+  mapped into each existing row's own coordinates (inverse world transform) until one
+  contains it: `y < h/4` is before it, `y > 3h/4` after it, else inside it. The target is
+  refused when it is the dragged item or inside it (walking the target's parents in the
+  depth-first item list, O(items)). `moveTreeItem` cuts the item's run (it and the deeper
+  items after it), finds the target again, inserts the run before the target or after the
+  target's own run, and shifts the run's depths by one difference.
 
 ## Reflection
 

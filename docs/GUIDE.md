@@ -2672,6 +2672,15 @@ changed rows are touched. Keys are unique within a tree.
   `TreeActivated`; typing jumps to the next row whose label starts with the typed letters
   (letters within a second of each other form a prefix). Selection follows focus; several
   keys in one frame each move one row.
+- **Drag and drop** (`draggable`): a row pressed and moved 4 px is dragged; over another
+  row (found in the row's own coordinates) its upper quarter means *before* it, its lower
+  quarter *after* it, the middle *inside* it (as its last child). A line between the rows
+  (from the target's indent) or the target row tinted in the accent color shows it; nothing
+  shows over the item itself or its own subtree. The release asks:
+  `TreeItemDropped{key, target, place}` (`TreeDropPlace::Before`, `After`, `Inside`).
+  Nothing moves by itself: the application moves its data, and `moveTreeItem(tree, key,
+  target, place)` moves an item with its subtree in `items` (depths follow). A drag
+  selects nothing; a press moved less than 4 px stays a click.
 - Collapsing the item around the selected one (by the user) selects the collapsed item.
 - Changes from code (`items`, `expanded`, `selected`, `setTreeExpanded()`) emit nothing;
   the user's emit `TreeSelectionChanged{key}` and `TreeExpanded{key, expanded}`.
@@ -2683,8 +2692,9 @@ changed rows are touched. Keys are unique within a tree.
 | `selected` | `std::optional<std::uint64_t>` | none | The selected item's key. |
 | `size` | `float` | `0` | Text size, pixels per em. 0: the theme's `textSize`. |
 | `indent` | `float` | `16` | Pixels per depth level. |
+| `draggable` | `bool` | `false` | Rows can be dragged onto other rows (`TreeItemDropped`, above). |
 
-Functions: `treeExpanded(view, key)`; `setTreeExpanded(tree, key, expanded)` (expanding also
+Functions: `moveTreeItem(tree, key, target, place)` (above); `treeExpanded(view, key)`; `setTreeExpanded(tree, key, expanded)` (expanding also
 expands the item's ancestors, so it is shown); `treeRow(tree, key)` (the row entity, invalid
 while the item is not shown, scrolled away in a long tree, or `tree` is invalid; rows follow
 `items` and scrolling at the next `updateWidgets`).
@@ -2776,6 +2786,7 @@ itself; capture only the other entities the callback changes.
 | `TreeSelectionChanged{key}` | `TreeView` | The user selected another item (click, arrow keys, typing). |
 | `TreeExpanded{key, expanded}` | `TreeView` | The user expanded or collapsed an item (its arrow, a double click, Right/Left). Add lazily loaded children here. |
 | `TreeActivated{key}` | `TreeView` | The user activated an item: Enter or a double click. |
+| `TreeItemDropped{key, target, place}` | `TreeView` (`draggable`) | The user dropped item `key` before, after or inside item `target` (never onto itself or into its own subtree). `moveTreeItem()` moves it in `items`. |
 | `TabDockRequested{index, stack, side, tabs}` | `Tabs` in a `DockSpace` | Tab `index` of `tabs` was released over `stack` off the bars: dock it at `side` (`dockTab`). Arrives at the `DockSpace`. |
 | `SplitResized{before}` | `SplitPane` | The user moved the divider after pane `before` (pointer or arrow keys); `ratios` are written already. |
 | `TabCloseRequested{index, tabs}` | `Tabs` (`closable`) | The user asked to close tab `index` of `tabs` (its close button, or Delete while focused). `closeTab()` closes it. |
