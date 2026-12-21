@@ -322,6 +322,19 @@ TEST_F(PersistenceTest, AResizeGripRestoresTheSizeItsTargetWasDraggedTo) {
   (void)grip;
 }
 
+TEST_F(PersistenceTest, ASplitPaneKeepsItsPanesShares) {
+  SettingsStore store;
+  store.set("split/ratios", std::vector<std::string>{"1", "3", "junk"});
+  ui.setSettings(&store);
+  const flecs::entity split = world.entity().child_of(root).set<SplitPane>({.ratios = {1, 1}}).set<Persist>({"split"});
+  frame(0.0F);
+  EXPECT_EQ(split.get<SplitPane>().ratios, (std::vector<float>{1, 3, 1}));  // unreadable: 1
+  split.ensure<SplitPane>().ratios = {0.25F, 1.75F};  // a divider moved
+  split.modified<SplitPane>();
+  frame(0.1F);
+  EXPECT_EQ(store.get<std::vector<std::string>>("split/ratios"), (std::vector<std::string>{"0.25", "1.75"}));
+}
+
 TEST_F(PersistenceTest, NativeWindowsOpenWhereTheyWereAndFollowTheUsersMoves) {
   PlacedWindowSystem system;
   NiceMock<testing_support::MockWindow> mainWindow;

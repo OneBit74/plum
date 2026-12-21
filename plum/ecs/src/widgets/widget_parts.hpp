@@ -162,6 +162,21 @@ void updateNumberField(flecs::entity number);
 void setUpProgressBar(flecs::entity bar);
 void updateProgressBar(flecs::entity bar);
 
+// split_pane.cpp
+struct SplitPaneReady {};
+// On a divider: where its drag started (the two panes' sizes and the pointer along the
+// axis, in the split's own coordinates) and whether it is held.
+struct DividerDrag {
+  float before{0.0F};
+  float after{0.0F};
+  float pointer{0.0F};
+  bool held{false};
+};
+// The line drawn in the middle of a divider (lighter while it is hovered or dragged).
+struct DividerLine {};
+void setUpSplitPane(flecs::entity split);
+void updateSplitPane(flecs::entity split);
+
 // context_menu.cpp
 struct ContextMenuReady {};
 void setUpContextMenu(flecs::entity menu);

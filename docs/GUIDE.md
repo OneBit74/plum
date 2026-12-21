@@ -1927,6 +1927,7 @@ const flecs::entity palette = plum::makeNativeWindow(world, {.title = "Palette",
 | `Tabs` | `key/selected` (the selected tab's **label**); with `reorderable` or `detachable` also `key/order` (the labels); with `detachable` the windows its tabs were torn off into: `key/detached/count`, and per window `key/detached/<i>/labels`, `selected`, `position`, `size` | At its first update. Matched by label: tabs not saved (new in this version) keep their order after the saved ones, saved labels that are gone are skipped. Pages move with their labels. Torn-off tabs are torn off again (`detachTab`, then `moveTab` for more tabs of the same window) into windows at their saved place and size: build every page into the bar as usual, the engine moves them. A tab the user moved into this bar from another detachable bar of the same `group` is moved back here (`moveTab`), unless that bar's own saved order lists it too. A bar is never emptied (its last tab stays). |
 | `TextField` | `key/text`: what was typed (a draft kept across a restart) | At its first update (no `TextChanged` is emitted). **Never for `password` fields**: nothing is saved, and a value saved under their key is neither read nor carried over. |
 | `ResizeHandle` | `key/size`: the fixed size of its target along the grip's axes (0 for the other) | At its first update, within the grip's `min`/`max`. |
+| `SplitPane` | `key/ratios`: the panes' shares | At its first update. |
 
 - The main window has no entity: `ui.setSettings(&store, "window/main")` saves its
   position, size, maximized and full-screen state (not while minimized), and `restoredWindowConfig(store, key, config)`
@@ -2180,6 +2181,39 @@ it sets the target's `LayoutItem` to fixed sizes along the enabled axes. Gets a
 | `min` | `vec2` | `{0, 0}` | Smallest size; never below the target's `LayoutRect::contentMin` either. |
 | `max` | `vec2` | infinity | Largest size. |
 | `size` | `float` | `12` | Side of the square grip. |
+
+#### `SplitPane`
+
+**data** · `ecs/widgets.hpp`
+
+Lays out its children (the *panes*) side by side, or stacked when `vertical`, filling the
+split, with a divider between each two. Dragging a divider (or focusing it with Tab and
+pressing the arrow keys along the axis, 16 px a press) shares the room between its two
+panes differently; the others keep their sizes. The panes' sizes along the axis, without
+the dividers, stay in the proportions of `ratios` as the split is resized.
+
+```cpp
+const flecs::entity split = plum::spawn(window, plum::SplitPane{.ratios = {1, 3}},
+                                        plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::grow()},
+                                        plum::Persist{"editor/split"});  // the shares come back
+plum::spawn(split, plum::surface(plum::ThemeColor::Surface));  // a quarter
+plum::spawn(split, plum::surface(plum::ThemeColor::Field));    // three quarters
+```
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `vertical` | `bool` | `false` | Panes stacked (a column) instead of side by side. |
+| `ratios` | `vector<float>` | empty | Each pane's share, in scene order; missing or non-positive entries count 1. Written by the widget when a divider moves. |
+| `minPane` | `float` | `48` | A divider is never moved so that a pane gets smaller than this along the axis. |
+| `divider` | `float` | `6` | The dividers' thickness: the area that can be grabbed. A 1 px line in the theme's `Border` color shows in its middle, lighter while hovered or dragged. |
+
+The widget writes the split's `LayoutContainer` and each pane's `LayoutItem` along the
+axis (a percent rule from its share, the minimum `minPane`, shrink 1); the rule across
+the axis is the pane's own (it stretches). Hidden panes take no room and get no divider,
+and keep their share for when they show again; `Floating` children are not panes. The
+dividers are `WidgetPart` children carrying `SplitDivider{before, after}` (the panes
+around them, by index among all panes). After a move the split gets
+`SplitResized{before}`. With `Persist` the ratios are kept (`key/ratios`).
 
 #### `ContextMenu`
 
@@ -2693,6 +2727,7 @@ itself; capture only the other entities the callback changes.
 | `TreeSelectionChanged{key}` | `TreeView` | The user selected another item (click, arrow keys, typing). |
 | `TreeExpanded{key, expanded}` | `TreeView` | The user expanded or collapsed an item (its arrow, a double click, Right/Left). Add lazily loaded children here. |
 | `TreeActivated{key}` | `TreeView` | The user activated an item: Enter or a double click. |
+| `SplitResized{before}` | `SplitPane` | The user moved the divider after pane `before` (pointer or arrow keys); `ratios` are written already. |
 | `TabCloseRequested{index, tabs}` | `Tabs` (`closable`) | The user asked to close tab `index` of `tabs` (its close button, or Delete while focused). `closeTab()` closes it. |
 | `TabDetachRequested{index, screenPosition, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged out of its bar onto no other bar. `detachTab()` gives it a window. |
 | `TabMoveRequested{index, to, at, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged onto the bar of `to`, to be its tab `at`. `moveTab()` moves it. |

@@ -34,6 +34,7 @@ namespace plum {
 ///   is emitted when it is restored). Never for password fields.
 /// - ResizeHandle: `key/size`, the size its target was dragged to (a fixed LayoutItem size
 ///   along the handle's axes).
+/// - SplitPane: `key/ratios`, the panes' shares (once a divider was moved or they were set).
 ///
 /// An entity is restored in the first update after it gets Persist (before anything is
 /// laid out or drawn) and saved at the end of every update after that. A key belongs to

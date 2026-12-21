@@ -291,6 +291,35 @@ struct Tab {
   int index{};
 };
 
+// --- Split pane ---
+
+/// Lays out its children (the panes) side by side, or stacked when `vertical`, filling it,
+/// with a divider between each two that the user drags (or moves with the arrow keys once
+/// focused) to share the room differently. The panes' sizes along the axis, without the
+/// dividers, are in the proportions of `ratios` (one per pane, in scene order; missing
+/// entries count 1), never below `minPane` while there is room; the widget writes each
+/// pane's LayoutItem along the axis (a percent rule; leave it alone) and its minimum size
+/// there, and the split's LayoutContainer. Hidden panes take no room and get no divider;
+/// Floating children are not panes. A drag writes `ratios` and emits SplitResized. With
+/// Persist the ratios are kept (`key/ratios`).
+struct SplitPane {
+  bool vertical{false};
+  std::vector<float> ratios{};
+  float minPane{48.0F};  // pixels along the axis
+  float divider{6.0F};   // the dividers' thickness, which is also what can be grabbed
+};
+/// On the dividers a SplitPane makes (its children, between the panes): between pane
+/// `before` and pane `after` (indices into the panes, Hidden ones included).
+struct SplitDivider {
+  int before{0};
+  int after{1};
+};
+/// Emitted on a SplitPane when the user moved the divider after pane `before` (its
+/// `ratios` are written already).
+struct SplitResized {
+  int before{-1};
+};
+
 // --- Number field ---
 
 /// A number entry: a text field that takes digits (and a sign and a decimal separator when

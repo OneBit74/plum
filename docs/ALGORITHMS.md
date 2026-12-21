@@ -515,6 +515,14 @@ in the same commit (see `CLAUDE.md`).
   products): inside means it heads for the submenu, so a newly hovered row does not take
   the highlight, and the pending switch's clock re-arms. Hovering a row of a deeper
   level cancels the pending switch; keys and clicks clear it and act at once.
+- **Split panes** (`widgets/split_pane.cpp`). Shares r_i of the shown panes become percent
+  rules p_i = 100 r_i / sum r (adding up to 100%), dividers fixed d each; the container
+  overflows by D = (n - 1) d and layout's shrink (in proportion to size x shrink, shrink 1)
+  takes D r_i / sum r from each pane, so pane i = r_i / sum r x (room - D) exactly, without
+  a layout rule of its own, until a pane reaches its minimum. A divider drag from pointer
+  p0 (along the axis, in the split's own coordinates) with pane sizes a, b at the press puts
+  the boundary at a' = clamp(a + (p - p0), m, a + b - m) with m = min(minPane, (a + b) / 2)
+  and rewrites only those two shares: r_a' = (r_a + r_b) a' / (a + b), r_b' = (r_a + r_b) - r_a'.
 - **Tree view rows** (`widgets/tree_view.cpp`). The tree is a flat depth-first item list
   (`depth` per item; an item's subtree is the run of deeper items after it). Visible items:
   one pass with a hash set of expanded keys and a "hide below depth d" marker set at a

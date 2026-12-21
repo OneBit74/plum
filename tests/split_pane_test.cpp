@@ -1,0 +1,159 @@
+// SplitPane: panes in proportion to their ratios, dividers that move them (pointer and keys).
+#include <gtest/gtest.h>
+
+#include <numbers>
+#include <vector>
+
+#include <glm/gtc/constants.hpp>
+
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/spawn.hpp"
+#include "plum/ecs/ui.hpp"
+#include "plum/ecs/widgets.hpp"
+#include "plum/render/affine2d.hpp"
+#include "mocks.hpp"
+
+namespace {
+
+using namespace plum;
+using ::testing::NiceMock;
+using ::testing::Return;
+
+class SplitPaneTest : public ::testing::Test {
+ protected:
+  void SetUp() override { ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{1000, 800})); }
+
+  // A split of `size` at (100, 100), `placement` applied on top, with `count` panes.
+  void make(SplitPane options, glm::vec2 size, int count, Transform2D placement = {}) {
+    placement.position += glm::vec2{100, 100};
+    split = spawn(root, placement, std::move(options), LayoutItem{SizeRule::fixed(size.x), SizeRule::fixed(size.y)});
+    panes.clear();
+    for (int i = 0; i < count; ++i) {
+      panes.push_back(spawn(split, BoxVisual{}));
+    }
+    split.observe<SplitResized>([this](SplitResized& resized) { resizes.push_back(resized.before); });
+    frame();
+    frame();
+  }
+  void frame(PointerState p = {}, std::vector<InputEvent> events = {}) {
+    p.inside = true;
+    ui.update(root, {.pointer = p, .events = events}, renderer);
+  }
+  [[nodiscard]] std::vector<flecs::entity> dividers() const {
+    std::vector<flecs::entity> found;
+    split.children([&found](flecs::entity c) {
+      if (c.has<SplitDivider>()) {
+        found.push_back(c);
+      }
+    });
+    return found;
+  }
+  [[nodiscard]] static glm::vec2 size(flecs::entity e) { return e.get<LayoutRect>().size; }
+  [[nodiscard]] static glm::vec2 center(flecs::entity e) {
+    return transformPoint(e.get<WorldTransform2D>().matrix, e.get<LayoutRect>().size * 0.5F);
+  }
+  void drag(glm::vec2 from, glm::vec2 to) {
+    frame({.position = from});
+    frame({.position = from, .primaryDown = true});
+    frame({.position = glm::mix(from, to, 0.5F), .primaryDown = true});
+    frame({.position = to, .primaryDown = true});
+    frame({.position = to});
+    frame({.position = to});
+  }
+
+  flecs::world world;
+  UiSystem ui{world};
+  NiceMock<testing_support::MockRenderer> renderer;
+  flecs::entity root = world.entity().set<Transform2D>({}).set<LayoutContainer>({});
+  flecs::entity split;
+  std::vector<flecs::entity> panes;
+  std::vector<int> resizes;
+};
+
+TEST_F(SplitPaneTest, PanesShareTheRoomWithoutTheDividersInTheirRatios) {
+  make({.ratios = {1, 3}, .divider = 6}, {406, 200}, 2);
+  ASSERT_EQ(dividers().size(), 1U);
+  EXPECT_FLOAT_EQ(size(panes[0]).x, 100.0F);
+  EXPECT_FLOAT_EQ(size(panes[1]).x, 300.0F);
+  EXPECT_FLOAT_EQ(size(panes[0]).y, 200.0F);  // across: the split's height
+  EXPECT_FLOAT_EQ(size(dividers()[0]).x, 6.0F);
+  // In order: pane, divider, pane.
+  std::vector<flecs::entity> order;
+  split.children([&order](flecs::entity c) {
+    if (c.has<Transform2D>()) {  // not the test's observer
+      order.push_back(c);
+    }
+  });
+  EXPECT_EQ(order, (std::vector<flecs::entity>{panes[0], dividers()[0], panes[1]}));
+  EXPECT_FLOAT_EQ(panes[1].get<Transform2D>().position.x, 106.0F);
+  // Missing ratios count 1; a pane with large content still gets its share.
+  make({.vertical = true}, {200, 512}, 3);
+  spawn(panes[0], LayoutItem{SizeRule::fixed(100), SizeRule::fixed(400)});
+  frame();
+  ASSERT_EQ(dividers().size(), 2U);
+  for (const flecs::entity pane : panes) {
+    EXPECT_FLOAT_EQ(size(pane).y, 500.0F / 3.0F);
+  }
+}
+
+TEST_F(SplitPaneTest, ADividerDraggedMovesTheBoundaryWithThePointerOnATurnedSplit) {
+  // Turned a quarter: the split's x axis points down the screen.
+  make({.ratios = {1, 1}, .minPane = 50, .divider = 6}, {406, 100}, 2,
+       {.rotation = std::numbers::pi_v<float> / 2.0F});
+  const glm::vec2 at = center(dividers()[0]);
+  drag(at, at + glm::vec2{8, 40});  // 40 along the split's axis (8 across: ignored)
+  EXPECT_NEAR(size(panes[0]).x, 240.0F, 1.0e-3F);
+  EXPECT_NEAR(size(panes[1]).x, 160.0F, 1.0e-3F);
+  const SplitPane& s = split.get<SplitPane>();
+  ASSERT_EQ(s.ratios.size(), 2U);
+  EXPECT_NEAR(s.ratios[0] / s.ratios[1], 240.0F / 160.0F, 1.0e-4F);
+  EXPECT_FALSE(resizes.empty());
+  EXPECT_EQ(resizes.back(), 0);
+  // Not past the other pane's minimum.
+  drag(center(dividers()[0]), center(dividers()[0]) + glm::vec2{0, 300});
+  EXPECT_NEAR(size(panes[1]).x, 50.0F, 1.0e-3F);
+  EXPECT_NEAR(size(panes[0]).x, 350.0F, 1.0e-3F);
+}
+
+TEST_F(SplitPaneTest, HiddenPanesTakeNoRoomAndKeepTheirShares) {
+  make({.ratios = {1, 2, 1}, .divider = 4}, {408, 100}, 3);
+  ASSERT_EQ(dividers().size(), 2U);
+  panes[1].add<Hidden>();
+  frame();
+  frame();
+  ASSERT_EQ(dividers().size(), 1U);
+  EXPECT_EQ(dividers()[0].get<SplitDivider>().before, 0);
+  EXPECT_EQ(dividers()[0].get<SplitDivider>().after, 2);
+  EXPECT_FLOAT_EQ(size(panes[0]).x, 202.0F);
+  EXPECT_FLOAT_EQ(size(panes[2]).x, 202.0F);
+  // Moving that divider changes panes 0 and 2 only.
+  drag(center(dividers()[0]), center(dividers()[0]) + glm::vec2{-42, 0});
+  EXPECT_NEAR(split.get<SplitPane>().ratios[1], 2.0F, 1.0e-6F);
+  panes[1].remove<Hidden>();
+  frame();
+  frame();
+  ASSERT_EQ(dividers().size(), 2U);
+  // Pane 0 keeps its share (2 x 160 / 404 of the two), pane 1 its 2 of now 4.
+  EXPECT_NEAR(size(panes[0]).x, 400.0F * (320.0F / 404.0F) / 4.0F, 1.0e-3F);
+  EXPECT_NEAR(size(panes[1]).x, 200.0F, 1.0e-3F);
+}
+
+TEST_F(SplitPaneTest, ArrowKeysMoveAFocusedDivider) {
+  make({.ratios = {1, 1}, .divider = 6}, {406, 100}, 2);
+  const flecs::entity divider = dividers()[0];
+  ASSERT_TRUE(divider.has<Focusable>());
+  ui.focus().focus(divider);
+  frame({}, {KeyEvent{.key = Key::Right, .action = KeyAction::Press}});
+  frame();
+  EXPECT_NEAR(size(panes[0]).x, 216.0F, 1.0e-3F);
+  frame({}, {KeyEvent{.key = Key::Left, .action = KeyAction::Press}});
+  frame({}, {KeyEvent{.key = Key::Left, .action = KeyAction::Repeat}});
+  frame();
+  EXPECT_NEAR(size(panes[0]).x, 184.0F, 1.0e-3F);
+  frame({}, {KeyEvent{.key = Key::Down, .action = KeyAction::Press}});  // across: nothing
+  frame();
+  EXPECT_NEAR(size(panes[0]).x, 184.0F, 1.0e-3F);
+}
+
+}  // namespace

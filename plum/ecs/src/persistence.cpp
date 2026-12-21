@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdio>
 #include <cmath>
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <vector>
@@ -302,6 +303,18 @@ void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::enti
       entity.modified<TextField>();
     }
   }
+  if (entity.has<SplitPane>()) {
+    if (const auto saved = store.get<std::vector<std::string>>(keyOf(persist, "ratios")); saved && !saved->empty()) {
+      std::vector<float> ratios;
+      for (const std::string& text : *saved) {
+        char* end = nullptr;
+        const float r = std::strtof(text.c_str(), &end);
+        ratios.push_back(end != text.c_str() && std::isfinite(r) && r > 0.0F ? r : 1.0F);
+      }
+      entity.ensure<SplitPane>().ratios = std::move(ratios);
+      entity.modified<SplitPane>();
+    }
+  }
   if (const ResizeHandle* handle = entity.try_get<ResizeHandle>(); handle != nullptr) {
     const ResizeHandle resize = *handle;
     const flecs::entity target = resizeTarget(entity, resize);
@@ -352,6 +365,15 @@ void saveEntity(flecs::entity entity, const Persist& persist, SettingsStore& sto
   }
   if (const TextField* field = entity.try_get<TextField>(); field != nullptr && !field->password) {
     store.setValue(keyOf(persist, "text"), field->text());  // never a password
+  }
+  if (const SplitPane* split = entity.try_get<SplitPane>(); split != nullptr && !split->ratios.empty()) {
+    std::vector<std::string> ratios;
+    for (const float r : split->ratios) {
+      char text[32];
+      std::snprintf(text, sizeof text, "%.6g", static_cast<double>(r));
+      ratios.emplace_back(text);
+    }
+    store.set(keyOf(persist, "ratios"), ratios);
   }
   if (const ResizeHandle* resize = entity.try_get<ResizeHandle>(); resize != nullptr) {
     const flecs::entity target = resizeTarget(entity, *resize);

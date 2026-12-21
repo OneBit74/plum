@@ -12,7 +12,9 @@
 // new value (Transition, Spring), a tween with a chosen easing, a spinner. Paths: a
 // B-spline through draggable handles drawn as a tapered gradient stroke, a chain, a rope or
 // dots; a translucent zigzag with the chosen join; a filled closed spline. Snapping: boxes
-// with sockets joined by curves whose ends snap onto the sockets. Right click the
+// with sockets joined by curves whose ends snap onto the sockets. Panes: a split of a
+// list and a split of two more panes, their dividers dragged (or moved by the arrow keys)
+// and kept across a restart. Right click the
 // window: reopen closed pages, or an About dialog (dims the screen) that an outside click
 // closes; focus goes back to where it was.
 #include "sandbox.hpp"
@@ -81,11 +83,11 @@ void scrollingPage(flecs::entity tabs) {
   // A pad whose wheel is its own (TakesWheel): the wheel pans what it shows, Ctrl+wheel
   // (Cmd+wheel on a Mac, a pinch in a browser) zooms it about the pointer, as maps and
   // canvases do. The page around it does not scroll while the pointer is over it.
-  hint(p, "Over the pad: the wheel pans it, Ctrl+wheel (Cmd+wheel on a Mac) or a pinch zooms.");
-  const flecs::entity pad = spawn(p, LayoutItem{SizeRule::grow(), SizeRule::fixed(120)},
+  hint(p, "Pad: wheel pans, Ctrl/Cmd+wheel zooms.");
+  const flecs::entity pad = spawn(p, LayoutItem{SizeRule::grow(), SizeRule::fixed(64)},
                                   surface(ThemeColor::Field, ThemeRadius::Control), ClipsChildren{}, Interactive{},
                                   TakesWheel{}, Anchor{"GalleryZoomPad"});
-  const flecs::entity content = spawn(pad, floatingAt({16.0F, 16.0F}));
+  const flecs::entity content = spawn(pad, floatingAt({8.0F, 8.0F}));
   for (int row = 0; row < 3; ++row) {
     for (int column = 0; column < 8; ++column) {
       spawn(content, Transform2D{.position = {static_cast<float>(column) * 44.0F, static_cast<float>(row) * 32.0F}},
@@ -767,14 +769,58 @@ void snappingPage(flecs::entity tabs) {
   plug.set<SnapAnchor>({.local = {4, 4}, .entity = tip});  // the dot's centre
 }
 
+// Panes: a SplitPane of a list beside a SplitPane of two panes stacked. Drag a divider
+// (or focus it with Tab and use the arrow keys); the shares come back after a restart.
+void panesPage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  hint(p, "Drag the lines between the panes, or Tab to one and use the arrow keys.");
+  const auto pane = [](flecs::entity parent, const char* title, ThemeColor color) {
+    const flecs::entity box = spawn(parent, LayoutContainer{.padding = {8, 6, 8, 6}, .gap = 4}, BoxVisual{},
+                                    Themed{.box = color}, ClipsChildren{});
+    makeLabel(box, title, 13.0F, ThemeColor::TextDim);
+    return box;
+  };
+  const auto reportShares = [](flecs::entity self, SplitResized&) {
+    std::string shares;
+    const SplitPane& split = self.get<SplitPane>();
+    float total = 0.0F;
+    for (const float r : split.ratios) {
+      total += r;
+    }
+    for (const float r : split.ratios) {
+      shares += (shares.empty() ? "" : " ") + std::to_string(static_cast<int>(std::lround(100.0F * r / total)));
+    }
+    report("panes %s %s", self.get<Anchor>().name.c_str(), shares.c_str());
+  };
+  const flecs::entity outer = spawn(p, SplitPane{.ratios = {2, 3}, .minPane = 60}, LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
+                                    Persist{"gallery/panes"}, Anchor{"GalleryPanes"});
+  outer.observe<SplitResized>(reportShares);
+  const flecs::entity files = pane(outer, "Files", ThemeColor::Surface);
+  for (const char* name : {"main.cpp", "panes.cpp", "README.md"}) {
+    makeLabel(files, name, 13.0F);
+  }
+  const flecs::entity right = spawn(outer, SplitPane{.vertical = true, .minPane = 36}, Persist{"gallery/panes/right"},
+                                    Anchor{"GalleryPanesRight"});
+  right.observe<SplitResized>(reportShares);
+  makeLabel(pane(right, "Editor", ThemeColor::Field), "int main() {}", 13.0F);
+  makeLabel(pane(right, "Output", ThemeColor::Raised), "Done.", 13.0F);
+  // Where the splits are once the page shows (for the browser test).
+  tabs.observe<SelectionChanged>([p](flecs::entity self, SelectionChanged& changed) {
+    if (self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)] == "Panes") {
+      logAnchorsWhenLaidOut(p);
+    }
+  });
+}
+
 flecs::entity buildGallery(flecs::entity root) {
   const flecs::entity window = makeWindow(root, {.position = {250.0F, 28.0F}, .width = SizeRule::fixed(380.0F),
                                                  .gap = 8, .layer = 3, .title = "Gallery"});
   const flecs::entity tabs =
       spawn(window,
             Tabs{.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List",
-                            "Screen reader", "Animation", "Paths", "Snapping"},
-                 .size = kTextSize, .vertical = true, .closable = true, .detachable = true, .group = "gallery"},
+                            "Screen reader", "Animation", "Paths", "Snapping", "Panes"},
+                 // A little smaller than the pages' text, so twelve tabs fit beside the other windows.
+                 .size = 13.0F, .vertical = true, .closable = true, .detachable = true, .group = "gallery"},
             // One height for every page, so the window keeps its size when the tab changes.
             LayoutItem{SizeRule::grow(), SizeRule::fixed(200)},
             // The selected page and the tab order come back after a restart.
@@ -809,6 +855,7 @@ flecs::entity buildGallery(flecs::entity root) {
   animationPage(tabs);
   pathsPage(tabs);
   snappingPage(tabs);
+  panesPage(tabs);
   window.set<ContextMenu>({.items = {{.label = "Reopen closed pages"}, {.separator = true}, {.label = "About…"}},
                            .size = kTextSize})
       .observe<MenuChosen>([root](flecs::entity self, MenuChosen& chosen) {

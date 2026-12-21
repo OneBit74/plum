@@ -86,6 +86,12 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<MenuSeparator>();
   world.component<OpenSubmenu>();
   world.component<ContextMenuReady>();
+  world.component<SplitPane>().add(flecs::With, world.component<Transform2D>());
+  world.component<SplitDivider>();
+  world.component<SplitResized>();
+  world.component<SplitPaneReady>();
+  world.component<DividerDrag>();
+  world.component<DividerLine>();
   world.component<TreeView>().add(flecs::With, world.component<Transform2D>());
   world.component<TreeRow>();
   world.component<TreeArrow>();
@@ -102,7 +108,7 @@ void registerWidgetComponents(flecs::world& world) {
   for (const auto watch : {watchWidget<Dropdown>, watchWidget<ContextMenu>, watchWidget<Checkbox>,
                            watchWidget<ToggleSwitch>, watchWidget<RadioGroup>, watchWidget<Tabs>,
                            watchWidget<NumberField>, watchWidget<Slider>, watchWidget<ColorPicker>,
-                           watchWidget<ProgressBar>, watchWidget<TreeView>}) {
+                           watchWidget<ProgressBar>, watchWidget<TreeView>, watchWidget<SplitPane>}) {
     watch(world);
   }
 }
@@ -207,6 +213,7 @@ void updateWidgets(flecs::world& world, const IRenderer& renderer) {
   forEachWidget<NumberField, NumberFieldReady>(world, setUpNumberField, updateNumberField);
   forEachWidget<ProgressBar, ProgressBarReady>(world, setUpProgressBar, updateProgressBar);
   forEachWidget<TreeView, TreeViewReady>(world, setUpTreeView, updateTreeView);
+  forEachWidget<SplitPane, SplitPaneReady>(world, setUpSplitPane, updateSplitPane);
   forEachWidget<ContextMenu, ContextMenuReady>(world, setUpContextMenu,
                                                [&](flecs::entity e) { updateContextMenu(e, renderer); });
   updateTooltips(world, renderer);

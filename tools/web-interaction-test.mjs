@@ -418,6 +418,38 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: gallery Scrolling/, 'back to the first page');
     lines.length = 0;  // the pages passed on the way must not answer the next step's waits
   });
+  await step('split panes share their room by a dragged divider', async () => {
+    // A card in the Gallery's first page, then back to its tab and down the bar to the last
+    // page, "Panes": a split of 2:3 beside a stacked split. The outer divider dragged 30 px
+    // to the right gives the left pane more.
+    await click(GalleryStrip.x - (GalleryStrip.w / 2) + 30, GalleryStrip.y);
+    await expectLine(/sandbox: card 1/, 'card');
+    await shiftTab();
+    for (let i = 0; i < 11; i++) {
+      await key('ArrowDown', 'ArrowDown', 40, '');
+    }
+    await expectLine(/sandbox: gallery Panes/, 'the Panes page');
+    const m = await expectLine(/sandbox: anchor GalleryPanes (\S+) (\S+) (\S+) (\S+)/, 'the split');
+    const split = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
+    const divider = [split.x - (split.w / 2) + (0.4 * (split.w - 6)) + 3, split.y];
+    await drag(divider, [divider[0] + 30, divider[1]]);
+    const shares = await expectLine(/sandbox: panes GalleryPanes (\d+) (\d+)/, 'a drag of the divider');
+    if (!(+shares[1] > 40 && +shares[1] + +shares[2] >= 99)) {
+      throw new Error(`the left pane has ${shares[1]}% after the drag, not more than 40%`);
+    }
+    await sleep(300);
+    const panesShot = await send('Page.captureScreenshot', { format: 'png' });
+    if (panesShot.result?.data) {
+      fs.writeFileSync(screenshot.replace(/\.png$/, '-panes.png'), Buffer.from(panesShot.result.data, 'base64'));
+    }
+    // The pressed divider has focus: back to the tab and up to the first page.
+    await shiftTab();
+    for (let i = 0; i < 11; i++) {
+      await key('ArrowUp', 'ArrowUp', 38, '');
+    }
+    await expectLine(/sandbox: gallery Scrolling/, 'back to the first page');
+    lines.length = 0;
+  });
   await step('a list bound to a State adds, sorts, checks off and removes rows by key', async () => {
     // A card in the Gallery's first page, then back to its tab and down the bar to "List".
     await click(GalleryStrip.x - (GalleryStrip.w / 2) + 30, GalleryStrip.y);
