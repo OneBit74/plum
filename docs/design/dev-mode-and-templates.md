@@ -80,12 +80,59 @@ the **application's world** or in a **world of their own**:
 - *Same world:* simplest (one `UiSystem`, native windows work as they do now). But the
   inspected tree contains the inspector, the application's own `world.each`/queries see
   dev entities, and editing the inspector through itself can break it.
-- *Own world* (recommended): a second `flecs::world` and `UiSystem` that draws into the dev
+- *Own world* (decided): a second `flecs::world` and `UiSystem` that draws into the dev
   window's surface; the inspected world is reached through a `flecs::world&` only. The
   tree and the queries stay clean, and the inspector could later inspect another
-  process's world. It needs a spike first: today `UiSystem` creates and polls native
-  windows for one world; two `UiSystem`s must share one `IWindowSystem` and one renderer
-  (one `bgfx::frame()`).
+  process's world.
+
+**Spike result (chunk 1, 2026-12-21; `tests/two_worlds_test.cpp`).** On desktop a second
+world needs no engine change. Both `UiSystem`s get the same `IWindowSystem` and main window
+(`setWindowSystem`); the loop updates and draws the application's world, then the second
+world with an empty root and no main-window input. What works unchanged:
+
+- The second world's `NativeWindow` gets an OS window (owned by the main window) and a
+  surface of its own, is laid out at its size and drawn only into its surface; the main
+  surface gets only the application's draws. Closing it removes its surface; the
+  application goes on. In the renderer, beginning a surface that was already begun in the
+  frame adds to its draw list (it is only cleared at the first begin), which is what lets
+  the second world's `draw` switch surfaces and return to the main one.
+- Input: each `UiSystem` reads its own windows' pointer and keys, so a click in the
+  Inspector never reaches the application and the other way round; focus is per window.
+- An application-modal `NativeWindow` blocks only its own world's windows: the Inspector
+  keeps working while the application shows a dialog (wanted: the dialog can be
+  inspected), and a press in the Inspector does not bring the dialog forward.
+- Frame demands are per world: the loop asks for
+  `std::min(UiSystem::nextFrameIn(app), UiSystem::nextFrameIn(dev))`.
+- One `SettingsStore` serves both (`setSettings` on each); keys must not collide, so
+  everything of the Inspector lives under `plum-dev/`, and its `UiSystem` gets no main
+  window key. `sync()` and `flushIfDue()` running twice a frame are harmless.
+
+What needs work (assigned to chunks below):
+
+1. **Accessibility** (chunk 2): `setAccessibility` on the second `UiSystem` would also
+   send its (empty) main-root tree to the main window's connection and replace the
+   application's tree. The second `UiSystem` needs a mode that serves its native windows
+   only (`forWindow` connections) and leaves the main window alone.
+2. **Wake-ups and posting** (chunk 2): `setUiWakeup` is per world; the Inspector's world
+   needs one too, or work posted to it does not wake a sleeping loop.
+3. **Drawing into the main window from the second world** (chunk 9, and the web below):
+   the overlay and handles are drawn into the application's window by the Inspector's
+   world. The draw list sorts by (layer, stack, z): the two worlds' layers and stacking
+   ranks are independent, so the overlay would interleave with the application's
+   windows. Rule: layer 255 is reserved for dev tools (the application's modals and
+   in-canvas windows take the highest layer *in use*, which stays below it unless an
+   application uses 255 itself; the guide will say so).
+4. **The web, no OS windows** (chunk 17): the Inspector becomes an in-canvas window under
+   the second world's root, drawn into the main surface (on the dev layer, item 3). Both
+   worlds then need the main window's pointer and keys, so input must be arbitrated: the
+   Inspector's world goes first; while the pointer is over its window, or it holds a
+   press, a drag or the keyboard focus, the application gets the pointer without buttons
+   and wheel and no keys (like a frame behind a modal window). That needs a small API on
+   `UiSystem` (what of the input the update used). Desktop does not need it.
+5. **Not tried on a GPU**: two `UiSystem`s drawing in one bgfx frame was checked with the
+   mock renderer and by reading the renderer (above), not on hardware: `NativeWindow` has
+   no hidden flag, so a GPU test would open visible windows. Chunk 2's sandbox toggle
+   shows it by hand on macOS.
 
 ### C. Reflection: which components, which fields (req. 4.2, D4)
 
@@ -404,15 +451,15 @@ inspector, so each step is usable on its own.
 
 | # | Chunk | Needs | Delivers / tests |
 |---|---|---|---|
-| 1 | **Spike: second world** (D3): two `UiSystem`s sharing one window system and renderer; a native window drawn from a second world. | - | A test with two worlds and two windows; the result recorded here. |
-| 2 | **Dev module skeleton**: `PLUM_DEV_TOOLS`, `plum_dev`, `setEnabled` (no-op stubs without it), the `DevHooks` point in `UiSystem`, an empty Inspector window in its own world that opens/closes and persists its place, F12; the sandbox's current "Inspector" demo window renamed (D13). | 1 | Build without dev tools + symbol check; `ui_bench` unchanged; sandbox toggle. |
+| 1 | **Spike: second world** (D3). Done 2026-12-21: works on desktop without engine changes; findings in part B. | - | `tests/two_worlds_test.cpp`. |
+| 2 | **Dev module skeleton**: `PLUM_DEV_TOOLS`, `plum_dev`, `setEnabled` (no-op stubs without it), the `DevHooks` point in `UiSystem`, an empty Inspector window in its own world that opens/closes and persists its place, F12; accessibility for native windows only and a wake-up for the second world (part B, items 1–2); the sandbox's current "Inspector" demo window renamed (D13). | 1 | Build without dev tools + symbol check; `ui_bench` unchanged; sandbox toggle. |
 | 3 | **Reflection**: flecs meta for every engine component, opaque types, the field read/write function with the engine's rules (`modified`, `markLayoutDirty`). | - | Test: every registered engine component is described or listed as not editable; round-trip of every field. |
 | 4 | **Undo service** (part P, engine): `UndoStack`, groups, merging, field and `State` commands, shortcuts per shortcut style. | 3 for field commands | Unit tests; sandbox undo/redo demo; guide section. |
 | 5 | **Tree view widget** (engine, general): expand/collapse, selection, keyboard, keyed rows. | - | Widget tests; Gallery page; guide section. |
 | 6 | **Entity tree panel**: the application world's hierarchy, name + id, filter, hide widget parts (`WidgetPart` tag added to widget-built entities); measure for D7. | 2, 5 | Tests on a world diff; measurement recorded. |
 | 7 | **Detail panel**: editors per field type, live refresh, add/remove component, edits on the undo stack. | 3, 4, 6 | Tests: an edit changes the application's entity and its layout in the same frame; undo restores it. |
 | 8 | **Dev picking + select mode**: pick any visual in entity coordinates, hover outline and label, breadcrumb and step-up click, input taken in select mode, Alt+click outside it. | 6 | Pick tests incl. turned/scaled; browser test step. |
-| 9 | **Overlay and handles**: outline, move/scale/rotate handles, excluded from every pick, laid-out rule (D10), undo. | 7, 8 | Pointer tests incl. turned parent; sandbox. |
+| 9 | **Overlay and handles**: outline, move/scale/rotate handles drawn from the Inspector's world on the reserved dev layer (part B, item 3), excluded from every pick, laid-out rule (D10), undo. | 7, 8 | Pointer tests incl. turned parent; sandbox. |
 | 10 | **Render view**: `drawSubtree` into the Inspector window, fitted, checkered background. | 2 | GPU test (Metal) comparing with the subtree drawn in place. |
 | 11 | **Split panes + dock space** (engine, general): splits with handles, tab stacks, drop zones, persistence; the Inspector's panels become docked tabs. | widget: -; use: 6, 7, 10 | Widget tests; Gallery page; Inspector docked. Can run in parallel with 6–10. |
 | 12 | **Templates core**: definition, `instantiate`, `InstanceOf`, parts, nested templates, per-field overrides, value and structure propagation; templates written in C++ first. | 3 | Unit tests (propagation, overrides, add/remove child, nested, no cycles); guide recipe. |
@@ -420,6 +467,7 @@ inspector, so each step is usable on its own.
 | 14 | **Behaviors**: `part()`, behavior contracts registered in code, run at instantiation, missing parts reported. | 12 | Tests; the sandbox's Templates page has a counter behavior. |
 | 15 | **Template editing in the Inspector**: template list, edit template vs instance, overrides shown and reset, make template from selection, structure editing from the tree, undo. | 7, 9, 12–14 | Browser test: change a template, instances follow. |
 | 16 | **Inspector from templates** (D12). | 15 | The Inspector's panels are templates; guide chapter complete. |
+| 17 | **Inspector on the web**: the in-canvas Inspector on the dev layer, input arbitrated between the two worlds (part B, item 4). | 2, 9 | Unit tests with a window system without OS windows; browser test step. |
 
 Things left for later: render-to-texture for the render view (roadmap 3.2), bindings by
 name in templates (K.3), virtualization of the tree (D7), inspecting another process's

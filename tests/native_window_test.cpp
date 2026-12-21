@@ -20,6 +20,7 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
+#include "fake_windows.hpp"
 #include "mocks.hpp"
 
 namespace {
@@ -28,100 +29,9 @@ using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
 
-// A window whose input and size the test sets.
-class FakeWindow final : public plum::IWindow {
- public:
-  explicit FakeWindow(plum::WindowConfig windowConfig, bool* destroyed = nullptr)
-      : config(std::move(windowConfig)), destroyed_(destroyed) {
-    size = {this->config.width * 2, this->config.height * 2};  // a 2x screen
-  }
-  ~FakeWindow() override {
-    if (destroyed_ != nullptr) {
-      *destroyed_ = true;
-    }
-  }
-  FakeWindow(const FakeWindow&) = delete;
-  FakeWindow& operator=(const FakeWindow&) = delete;
-
-  void pollEvents() override {}
-  [[nodiscard]] std::span<const plum::InputEvent> inputEvents() const override { return events; }
-  [[nodiscard]] bool hadInput() const override { return !events.empty(); }
-  bool takeContentLost() override { return false; }
-  [[nodiscard]] bool shouldClose() const override { return false; }
-  [[nodiscard]] bool isVisible() const override { return true; }
-  [[nodiscard]] bool isFocused() const override { return hasFocus; }
-  void waitEvents(double) override {}
-  void wake() override {}
-  [[nodiscard]] plum::FramebufferSize framebufferSize() const override { return size; }
-  [[nodiscard]] float contentScale() const override { return 2.0F; }
-  [[nodiscard]] plum::PointerState pointer() const override { return pointerState; }
-  [[nodiscard]] plum::NativeWindowHandle nativeHandle() const override { return {}; }
-  [[nodiscard]] glm::vec2 screenPosition() const override { return {100, 100}; }
-  // Screen units are logical pixels here (as on macOS); the main mock window maps 1:1.
-  [[nodiscard]] glm::vec2 toScreen(glm::vec2 local) const override { return screenPosition() + local; }
-  [[nodiscard]] glm::vec2 toWindow(glm::vec2 screen) const override { return screen - screenPosition(); }
-  void setTitle(std::string_view title) override { config.title = title; }
-  void setSize(glm::vec2 logical) override {
-    size = {static_cast<int>(logical.x * 2), static_cast<int>(logical.y * 2)};
-  }
-  void setMinimumSize(glm::vec2 logical) override { minimum = logical; }
-  bool takeCloseRequest() override { return std::exchange(closeRequested, false); }
-  void focus() override { ++focused; }
-
-  plum::WindowConfig config;
-  plum::FramebufferSize size{};
-  plum::PointerState pointerState{};
-  std::vector<plum::InputEvent> events;
-  bool closeRequested{false};
-  bool hasFocus{true};
-  int focused{0};
-  glm::vec2 minimum{0.0F};
-
- private:
-  bool* destroyed_;
-};
-
-class FakeWindowSystem final : public plum::IWindowSystem {
- public:
-  [[nodiscard]] bool supportsWindows() const override { return true; }
-  [[nodiscard]] std::unique_ptr<plum::IWindow> createWindow(const plum::WindowConfig& config) override {
-    auto window = std::make_unique<FakeWindow>(config, &destroyed);
-    made.push_back(window.get());
-    return window;
-  }
-  void pollEvents() override {}
-  void waitEvents(double) override {}
-  [[nodiscard]] bool hadInput() const override { return false; }
-  [[nodiscard]] bool anyVisible() const override { return true; }
-  [[nodiscard]] bool anyFocused() const override { return true; }
-  [[nodiscard]] glm::vec2 cursorScreenPosition() const override { return {}; }
-
-  std::vector<FakeWindow*> made;
-  bool destroyed{false};
-};
-
-// A screen-reader connection that is always active and keeps what it was sent.
-class FakeAccess final : public plum::IAccessibility {
- public:
-  [[nodiscard]] bool active() const override { return true; }
-  [[nodiscard]] std::uint64_t activations() const override { return 1; }
-  void update(const plum::AccessTreeUpdate& changes) override {
-    for (const plum::AccessNode& node : changes.nodes) {
-      names.push_back(node.name);
-    }
-  }
-  [[nodiscard]] std::vector<plum::AccessActionRequest> takeActions() override { return std::exchange(actions, {}); }
-  [[nodiscard]] std::unique_ptr<plum::IAccessibility> forWindow(plum::IWindow&, const std::string& name) override {
-    auto other = std::make_unique<FakeAccess>();
-    other->title = name;
-    others.push_back(other.get());
-    return other;
-  }
-  std::string title;
-  std::vector<std::string> names;
-  std::vector<plum::AccessActionRequest> actions;
-  std::vector<FakeAccess*> others;
-};
+using plum::testing_support::FakeAccess;
+using plum::testing_support::FakeWindow;
+using plum::testing_support::FakeWindowSystem;
 
 class NativeWindowTest : public ::testing::Test {
  protected:

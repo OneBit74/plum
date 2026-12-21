@@ -46,6 +46,7 @@ add_executable(plum_tests
   context_menu_test.cpp
   tooltip_test.cpp
   layout_verify_test.cpp
+  two_worlds_test.cpp
   ui_test.cpp)
 target_link_libraries(plum_tests PRIVATE plum_app plum_ecs plum_settings plum_render_batching plum_text plum_assets GTest::gtest_main GTest::gmock)
 plum_target_defaults(plum_tests)
