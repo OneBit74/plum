@@ -259,11 +259,13 @@ void updateDockSpace(flecs::entity dock) {
     }
     const flecs::entity bar = tab.parent();
     const TabBar* owner = bar.is_valid() ? bar.try_get<TabBar>() : nullptr;
-    if (owner == nullptr || !alive(owner->owner) || owner->owner.get<Tabs>().group != group ||
-        pointer.window != windowRootOf(tab).id()) {
+    // The pointer in whichever of the application's windows it is over (a tab dragged
+    // from a torn-off window over the dock's window shows the zone there).
+    const flecs::entity window{dock.world().get_world().c_ptr(), pointer.window};
+    if (owner == nullptr || !alive(owner->owner) || owner->owner.get<Tabs>().group != group || !window.is_alive()) {
       return;
     }
-    const DockZone zone = dockZoneAt(owner->owner, toScreen(tab, pointer.position));
+    const DockZone zone = dockZoneAt(owner->owner, toScreen(window, pointer.position));
     if (zone.stack.is_valid() && !zone.nothing && dockOf(zone.stack) == dock) {
       zoneStack = zone.stack;
       zoneSide = zone.side;

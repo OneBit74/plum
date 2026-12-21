@@ -811,8 +811,9 @@ void dockingPage(flecs::entity tabs) {
   // The app decides: here it always agrees.
   dock.observe<TabDockRequested>([](TabDockRequested& request) {
     static constexpr const char* kSides[] = {"into", "left of", "right of", "above", "below"};
+    const std::vector<std::string>& there = request.stack.get<Tabs>().labels;  // empty: the dock's last stack
     report("dock %s %s %s", request.tabs.get<Tabs>().labels[static_cast<std::size_t>(request.index)].c_str(),
-           kSides[static_cast<int>(request.side)], request.stack.get<Tabs>().labels.front().c_str());
+           kSides[static_cast<int>(request.side)], there.empty() ? "the empty stack" : there.front().c_str());
     dockTab(request.tabs, request.index, request.stack, request.side);
   });
   dock.observe<TabMoveRequested>([](TabMoveRequested& request) { moveTab(request.tabs, request.index, request.to, request.at); });

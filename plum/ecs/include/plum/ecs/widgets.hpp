@@ -224,7 +224,9 @@ struct Tabs {
   /// more than 40 px from the bar, the tab is asked to move, onto another detachable bar
   /// of the same `group` under the pointer (in any window: TabMoveRequested) or into a
   /// window of its own (TabDetachRequested). Nothing moves by itself: call moveTab() or
-  /// detachTab() to agree. A tab dragged that far is outlined (TearingOff).
+  /// detachTab() to agree. A tab dragged that far is outlined (TearingOff); over a bar it
+  /// would move into, a line marks where (a Tabs with no tabs left takes drops anywhere on
+  /// it, shown tinted).
   bool detachable{false};
   std::string group{};  // tabs move only between bars of the same group
   /// Stable identities of the tabs, one per label (for saving and restoring their order,

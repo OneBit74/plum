@@ -190,4 +190,76 @@ TEST_F(DockSpaceTest, ATabDraggedOverAStacksEdgeShowsWhereItGoesAndDocksThere) {
   EXPECT_EQ(labels(three[2]), (std::vector<std::string>{"a2"}));
 }
 
+TEST_F(DockSpaceTest, TabsTornOffUntilTheDockIsEmptyCanBeDockedBack) {
+  make();
+  std::vector<flecs::entity> windows;
+  dock.observe<TabDetachRequested>([&windows](TabDetachRequested& r) {
+    windows.push_back(detachTab(r.tabs, r.index, r.screenPosition));
+  });
+  // Every tab into a window of its own, by the API (as the dock's handler does).
+  windows.push_back(detachTab(a, 1, {900, 100}));
+  frame();
+  windows.push_back(detachTab(a, 0, {900, 300}));
+  frame();
+  windows.push_back(detachTab(b, 0, {900, 500}));
+  for (int i = 0; i < 3; ++i) {
+    frame();
+  }
+  ASSERT_TRUE(treeRoot().is_valid());
+  ASSERT_TRUE(treeRoot().has<Tabs>());  // the last stack stays, empty
+  EXPECT_TRUE(treeRoot().get<Tabs>().labels.empty());
+  const auto torn = [](flecs::entity window) {
+    flecs::entity found;
+    window.children([&found](flecs::entity c) {
+      if (c.has<Tabs>()) {
+        found = c;
+      }
+    });
+    return found;
+  };
+  // Back by dragging the first window's tab into the middle of the empty stack.
+  const flecs::entity copy = torn(windows[0]);
+  ASSERT_TRUE(copy.is_valid());
+  const flecs::entity tab = tabOf(copy, 0);
+  ASSERT_TRUE(tab.is_valid());
+  const glm::vec2 from = transformPoint(tab.get<WorldTransform2D>().matrix, tab.get<LayoutRect>().size * 0.5F);
+  const flecs::entity empty = treeRoot();
+  const glm::vec2 to = transformPoint(empty.get<WorldTransform2D>().matrix, empty.get<LayoutRect>().size * 0.5F);
+  frame({.position = from});
+  frame({.position = from, .primaryDown = true});
+  for (int i = 1; i <= 4; ++i) {
+    frame({.position = glm::mix(from, to, static_cast<float>(i) / 4.0F), .primaryDown = true});
+  }
+  frame({.position = to, .primaryDown = true});
+  // The preview covers the whole empty stack: dropped there, the tab goes into it.
+  flecs::entity preview;
+  dock.children([&preview](flecs::entity e) {
+    if (e.has<DockPreview>()) {
+      preview = e;
+    }
+  });
+  ASSERT_TRUE(preview.is_valid());
+  EXPECT_FALSE(preview.has<Hidden>());
+  EXPECT_EQ(preview.get<BoxVisual>().size, empty.get<LayoutRect>().size);
+  frame({.position = to});
+  for (int i = 0; i < 3; ++i) {
+    frame({.position = to});
+  }
+  ASSERT_FALSE(requests.empty());
+  EXPECT_EQ(requests.back().side, DockSide::Center);
+  EXPECT_EQ(treeRoot().get<Tabs>().labels, std::vector<std::string>{"a2"});
+  // The others by the API: beside and into.
+  ASSERT_TRUE(dockTab(torn(windows[1]), 0, treeRoot(), DockSide::Left));
+  for (int i = 0; i < 3; ++i) {
+    frame();
+  }
+  ASSERT_TRUE(treeRoot().has<SplitPane>());
+  const flecs::entity right = panes(treeRoot()).back();
+  ASSERT_TRUE(dockTab(torn(windows[2]), 0, right, DockSide::Center));
+  for (int i = 0; i < 3; ++i) {
+    frame();
+  }
+  EXPECT_EQ(right.get<Tabs>().labels, (std::vector<std::string>{"a2", "b1"}));
+}
+
 }  // namespace

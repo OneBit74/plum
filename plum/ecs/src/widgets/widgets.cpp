@@ -98,6 +98,7 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<DockPreview>();
   world.component<DockState>();
   world.component<DockSpaceReady>();
+  world.component<TabDropMarker>();
   world.component<TreeView>().add(flecs::With, world.component<Transform2D>());
   world.component<TreeRow>();
   world.component<TreeArrow>();
@@ -216,6 +217,7 @@ void updateWidgets(flecs::world& world, const IRenderer& renderer) {
   forEachWidget<ToggleSwitch, ToggleReady>(world, setUpToggle, updateToggle);
   forEachWidget<RadioGroup, RadioReady>(world, setUpRadioGroup, updateRadioGroup);
   forEachWidget<Tabs, TabsReady>(world, setUpTabs, updateTabs);
+  updateTabDropMarker(world);
   forEachWidget<NumberField, NumberFieldReady>(world, setUpNumberField, updateNumberField);
   forEachWidget<ProgressBar, ProgressBarReady>(world, setUpProgressBar, updateProgressBar);
   forEachWidget<TreeView, TreeViewReady>(world, setUpTreeView, updateTreeView);

@@ -210,6 +210,13 @@ void updateDockSpace(flecs::entity dock);
 std::vector<flecs::entity> tabPages(flecs::entity tabs);
 // The bar of a Tabs (invalid before it is set up).
 flecs::entity tabBarOf(flecs::entity tabs);
+// World singleton: the marker shown where a torn-off tab would land in another bar (or over
+// an empty Tabs), while it is dragged there.
+struct TabDropMarker {
+  flecs::entity marker{};
+};
+// Places (or hides) the TabDropMarker for the tab being torn off now; after the Tabs update.
+void updateTabDropMarker(flecs::world& world);
 void setUpSplitPane(flecs::entity split);
 void updateSplitPane(flecs::entity split);
 

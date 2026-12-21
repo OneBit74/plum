@@ -357,6 +357,125 @@ TEST_F(NativeWindowTest, ATabTornOffItsBarGetsAWindowAndCanBeDraggedBack) {
   EXPECT_TRUE(system.destroyed);
 }
 
+// Dragged from its own window over the main one, a torn-off tab shows where it would land:
+// a marker in the gap of the bar under the pointer, or over the whole of a Tabs whose bar
+// was emptied (which takes the drop there).
+TEST_F(NativeWindowTest, ATabDraggedFromItsWindowShowsWhereItLandsAlsoInAnEmptiedBar) {
+  const flecs::entity mainWindowEntity = plum::makeWindow(root, {.width = plum::SizeRule::fixed(400)});
+  const flecs::entity tabs = world.entity().child_of(mainWindowEntity).set<plum::Tabs>(
+      {.labels = {"One", "Two", "Three"}, .detachable = true, .group = "docs"});
+  for (const char* name : {"page one", "page two", "page three"}) {
+    plum::makeLabel(tabs, name).set<plum::LayoutItem>({plum::SizeRule::fixed(300), plum::SizeRule::fixed(120)});
+  }
+  int moves = 0;
+  tabs.observe<plum::TabMoveRequested>([&](plum::TabMoveRequested& r) {
+    ++moves;
+    plum::moveTab(r.tabs, r.index, r.to, r.at);
+  });
+  frame();
+  frame();
+  const auto tabEntities = [](flecs::entity owner) {
+    std::vector<flecs::entity> found;
+    owner.children([&](flecs::entity bar) {
+      if (bar.has<plum::TabBar>()) {
+        bar.children([&](flecs::entity tab) {
+          if (tab.has<plum::Tab>()) {
+            found.push_back(tab);
+          }
+        });
+      }
+    });
+    return found;
+  };
+  const auto center = [](flecs::entity e) {
+    return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{e.get<plum::LayoutRect>().size * 0.5F, 1.0F}};
+  };
+  const auto tornCopy = [](flecs::entity window) {
+    flecs::entity found;
+    window.children([&](flecs::entity c) {
+      if (c.has<plum::Tabs>()) {
+        found = c;
+      }
+    });
+    return found;
+  };
+  const auto marker = [&] {
+    flecs::entity found;
+    world.each([&found](flecs::entity e, const plum::BoxVisual&) {
+      if (e.has<plum::WidgetPart>() && e.has<plum::Floating>() && e.parent().is_valid() &&
+          (e.parent().has<plum::TabBar>() || e.parent().has<plum::Tabs>()) && e.get<plum::DrawOrder>().z == 100.0F) {
+        found = e;
+      }
+    });
+    return found;
+  };
+  // "Two" in a window of its own; dragged back over the main bar's gap after "One".
+  const flecs::entity detached = plum::detachTab(tabs, 1, {600, 300});
+  frame();
+  frame();
+  ASSERT_EQ(system.made.size(), 1U);
+  FakeWindow& window = *system.made[0];
+  const flecs::entity lone = tabEntities(tornCopy(detached)).at(0);
+  const glm::vec2 grab = center(lone);
+  const std::vector<flecs::entity> mainTabs = tabEntities(tabs);
+  const glm::vec2 target = center(mainTabs[0]) + glm::vec2{mainTabs[0].get<plum::LayoutRect>().size.x * 0.4F, 0};
+  const glm::vec2 there = target - window.screenPosition();
+  window.pointerState = {.position = grab, .primaryDown = true, .inside = true};
+  frame();
+  window.pointerState = {.position = grab + glm::vec2{20, 20}, .primaryDown = true, .inside = true};
+  frame();
+  // Over the main window now: there the pointer is inside.
+  window.pointerState = {.position = there, .primaryDown = true, .inside = false};
+  frame({}, {.position = target, .inside = true});
+  frame({}, {.position = target, .inside = true});
+  EXPECT_TRUE(lone.has<plum::TearingOff>()) << "out of its window: torn off";
+  const flecs::entity shown = marker();
+  ASSERT_TRUE(shown.is_valid());
+  EXPECT_FALSE(shown.has<plum::Hidden>());
+  EXPECT_TRUE(shown.parent().has<plum::TabBar>());
+  // In the gap between "One" and "Three", across the bar.
+  const float gapX = mainTabs[1].get<plum::Transform2D>().position.x;  // "Three" now second
+  EXPECT_NEAR(shown.get<plum::Transform2D>().position.x + 1.5F, gapX - 2.0F, 1.0F);
+  window.pointerState = {.position = there, .inside = false};
+  frame({}, {.position = target, .inside = true});
+  frame({}, {.position = target, .inside = true});
+  EXPECT_EQ(moves, 1);
+  EXPECT_EQ(tabs.get<plum::Tabs>().labels, (std::vector<std::string>{"One", "Two", "Three"}));
+  EXPECT_TRUE(shown.has<plum::Hidden>());
+
+  // Every tab torn off: the emptied Tabs takes a drop anywhere on it, highlighted whole.
+  const flecs::entity last = plum::detachTab(tabs, 2, {600, 100});
+  frame();
+  plum::detachTab(tabs, 1, {600, 500});
+  frame();
+  plum::detachTab(tabs, 0, {600, 700});
+  for (int i = 0; i < 3; ++i) {
+    frame();
+  }
+  ASSERT_TRUE(tabs.get<plum::Tabs>().labels.empty());
+  FakeWindow& third = *system.made.at(1);  // "Three"'s window
+  const flecs::entity three = tabEntities(tornCopy(last)).at(0);
+  const glm::vec2 grip = center(three);
+  const glm::vec2 onTabs = center(tabs);
+  third.pointerState = {.position = grip, .primaryDown = true, .inside = true};
+  frame();
+  third.pointerState = {.position = grip + glm::vec2{20, 20}, .primaryDown = true, .inside = true};
+  frame();
+  third.pointerState = {.position = onTabs - third.screenPosition(), .primaryDown = true, .inside = false};
+  frame({}, {.position = onTabs, .inside = true});
+  frame({}, {.position = onTabs, .inside = true});
+  const flecs::entity whole = marker();
+  ASSERT_TRUE(whole.is_valid());
+  EXPECT_FALSE(whole.has<plum::Hidden>());
+  EXPECT_EQ(whole.parent(), tabs);
+  EXPECT_EQ(whole.get<plum::BoxVisual>().size, tabs.get<plum::LayoutRect>().size);
+  third.pointerState = {.position = onTabs - third.screenPosition(), .inside = false};
+  frame({}, {.position = onTabs, .inside = true});
+  frame({}, {.position = onTabs, .inside = true});
+  EXPECT_EQ(moves, 2);
+  EXPECT_EQ(tabs.get<plum::Tabs>().labels, std::vector<std::string>{"Three"});
+}
+
 TEST_F(NativeWindowTest, AWindowIsKeptAtLeastAsLargeAsItsContentNeeds) {
   const flecs::entity tool = plum::makeNativeWindow(world, {.title = "Tool", .size = {300, 50}});
   world.entity().child_of(tool).set<plum::LayoutItem>(

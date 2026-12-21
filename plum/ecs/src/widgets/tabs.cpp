@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cmath>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -14,6 +15,7 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/theme.hpp"
 #include "plum/render/affine2d.hpp"
 
 namespace plum {
@@ -130,8 +132,10 @@ std::pair<flecs::entity, int> barAt(flecs::entity from, glm::vec2 screen) {
     if (!alive(bar)) {
       return;
     }
-    const WorldTransform2D* world = bar.try_get<WorldTransform2D>();
-    const LayoutRect* rect = bar.try_get<LayoutRect>();
+    // A bar without tabs has no size: then the whole Tabs takes the drop.
+    const flecs::entity area = t.labels.empty() && !dockSpaceOf(other).is_valid() ? other : bar;
+    const WorldTransform2D* world = area.try_get<WorldTransform2D>();
+    const LayoutRect* rect = area.try_get<LayoutRect>();
     if (world == nullptr || rect == nullptr) {
       return;
     }
@@ -395,6 +399,80 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
 namespace detail {
 
 std::vector<flecs::entity> tabPages(flecs::entity tabs) { return pagesOf(tabs); }
+
+void updateTabDropMarker(flecs::world& world) {
+  // Where the tab being torn off would land: a place in another bar of its group.
+  const PointerPosition pointer = world.get<PointerPosition>();
+  flecs::entity to;
+  int at = 0;
+  world.each([&](flecs::entity tab, const Tab&) {
+    if (to.is_valid() || !tab.has<TearingOff>() || !pointer.inside) {
+      return;
+    }
+    const TabBar* bar = tab.parent().is_valid() ? tab.parent().try_get<TabBar>() : nullptr;
+    const flecs::entity window{world.c_ptr(), pointer.window};
+    if (bar == nullptr || !alive(bar->owner) || !window.is_alive()) {
+      return;
+    }
+    std::tie(to, at) = barAt(bar->owner, toScreen(window, pointer.position));
+  });
+  TabDropMarker& state = world.ensure<TabDropMarker>();
+  if (!to.is_valid()) {
+    if (alive(state.marker) && !state.marker.has<Hidden>()) {
+      state.marker.add<Hidden>();
+    }
+    return;
+  }
+  if (!alive(state.marker)) {
+    state.marker = world.entity()
+                       .add<WidgetPart>()
+                       .add<Floating>()
+                       .set<Transform2D>({})
+                       .set<BoxVisual>({})
+                       .set<DrawOrder>({.z = 100.0F});
+  }
+  const flecs::entity marker = state.marker;
+  const glm::vec4 accent = themeOf(world)[ThemeColor::Accent];
+  const flecs::entity bar = barOf(to);
+  const std::vector<flecs::entity> tabs = tabsIn(bar);
+  const LayoutRect* barRect = bar.try_get<LayoutRect>();
+  if (tabs.empty() || barRect == nullptr) {
+    // An empty Tabs: all of it, as a dock space shows a stack.
+    const LayoutRect* rect = to.try_get<LayoutRect>();
+    if (rect == nullptr) {
+      return;
+    }
+    if (marker.parent() != to) {
+      marker.child_of(to);
+    }
+    marker.set<Transform2D>({});
+    marker.set<BoxVisual>({.size = rect->size, .color = {glm::vec3{accent}, 0.22F}, .pivot = {0.0F, 0.0F},
+                           .cornerRadii = CornerRadii{4.0F}});
+  } else {
+    // A line across the bar in the gap before tab `at` (after the last one at the end).
+    const int axis = to.get<Tabs>().vertical ? 1 : 0;
+    const auto start = [axis](flecs::entity tab) { return tab.get<Transform2D>().position[axis]; };
+    float along = 0.0F;
+    if (at < static_cast<int>(tabs.size())) {
+      along = start(tabs[static_cast<std::size_t>(at)]) - 2.0F;
+    } else {
+      const flecs::entity last = tabs.back();
+      along = start(last) + last.get<LayoutRect>().size[axis];
+    }
+    glm::vec2 position{0.0F};
+    glm::vec2 size = barRect->size;
+    position[axis] = along - 0.5F;
+    size[axis] = 3.0F;
+    if (marker.parent() != bar) {
+      marker.child_of(bar);
+    }
+    marker.set<Transform2D>({.position = position});
+    marker.set<BoxVisual>({.size = size, .color = accent, .pivot = {0.0F, 0.0F}, .cornerRadii = CornerRadii{1.5F}});
+  }
+  if (marker.has<Hidden>()) {
+    marker.remove<Hidden>();
+  }
+}
 flecs::entity tabBarOf(flecs::entity tabs) { return barOf(tabs); }
 
 void setUpTabs(flecs::entity tabs) {
@@ -454,10 +532,12 @@ void updateTabs(flecs::entity tabs) {
     styleBox(tab, std::nullopt, chosen ? ThemeColor::Raised : ThemeColor::Window, true);
     styleCorners(tab, ThemeRadius::Control);
     // Dragged far enough out to be torn off: outlined in the accent color (the pointer of
-    // the last frame, in the tab's window).
+    // the last frame; over another of the application's windows it is out of its bar).
     const PointerPosition pointer = tabs.world().get<PointerPosition>();
-    const bool tearing = t.detachable && tab.has<Dragging>() && pointer.window == windowRootOf(tab).id() &&
-                         tornOff(bar, pointer.position);
+    const bool elsewhere = pointer.inside && pointer.window != windowRootOf(tab).id();
+    const bool tearing =
+        t.detachable && tab.has<Dragging>() && (elsewhere || (pointer.window == windowRootOf(tab).id() &&
+                                                               tornOff(bar, pointer.position)));
     if (tearing != tab.has<TearingOff>()) {
       if (tearing) {
         tab.add<TearingOff>().set<BorderVisual>({.width = 2.0F});
