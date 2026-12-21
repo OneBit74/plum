@@ -1,7 +1,7 @@
 # Design note: several native windows
 
 Status (2026-12-17): accepted by the owner with the decisions below and implemented in
-the order at the end (HANDOFF.md, "Several native windows"; the guide, "Native windows").
+the order at the end (docs/NOTES.md, "Several native windows"; the guide, "Native windows").
 Differences from this proposal: requests of torn-off tabs go to the Tabs they came from
 (`TabsOrigin`, `request.tabs`), as the app cannot attach handlers to a Tabs the engine makes
 inside a handler; tear-off detection happens at the release (no insertion mark while

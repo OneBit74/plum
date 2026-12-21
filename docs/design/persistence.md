@@ -2,7 +2,7 @@
 
 Status (2026-12-18): proposed by Claude at the owner's request ("Go ahead with
 persistence.md and then start working on the steps"); all three steps implemented
-(HANDOFF.md, "Settings and persistence"; the guide, "Settings kept between runs").
+(docs/NOTES.md, "Settings and persistence"; the guide, "Settings kept between runs").
 Differences from this proposal: `SettingsStore` is a concrete class over an
 `ISettingsBackend` (file, localStorage, none) instead of an interface; it has `forget()`
 (clear, write, stop saving for the run), since the UI would otherwise save its values again

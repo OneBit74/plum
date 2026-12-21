@@ -1,8 +1,8 @@
 # Design note: accessibility tree and state binding
 
 Status (2026-12-17): Part 2 (state binding) is implemented, keyed lists included (see
-HANDOFF.md, "States and bindings" and "Keyed lists"; the user guide, "State and bindings"). Part 1: the
-tree, actions and the macOS adapter are implemented (HANDOFF.md, "Accessibility"; the guide,
+docs/NOTES.md, "States and bindings" and "Keyed lists"; the user guide, "State and bindings"). Part 1: the
+tree, actions and the macOS adapter are implemented (docs/NOTES.md, "Accessibility"; the guide,
 "Accessibility"); the web keeps a hidden copy of the tree in the page, always on (owner,
 2026-12-17); Windows/Linux adapters and text runs are open. Differences from
 this proposal: widgets do not write `Accessible` themselves; the tree builder describes them

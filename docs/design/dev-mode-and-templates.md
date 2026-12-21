@@ -445,7 +445,7 @@ Decided by the owner on 2026-12-21 unless marked open.
 ## Work chunks
 
 Each chunk is one or a few commits that build warning-free, pass the tests, and bring
-their guide section, sandbox demo and HANDOFF notes (CLAUDE.md). The order puts the
+their guide section, sandbox demo and notes in docs/NOTES.md (CLAUDE.md). The order puts the
 general engine pieces and the hard spikes early, and the template system after the
 inspector, so each step is usable on its own.
 

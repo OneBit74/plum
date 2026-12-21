@@ -1,6 +1,8 @@
 # CLAUDE.md
 
-Project context, decisions, current state and roadmap live in HANDOFF.md:
+Project context, decisions and current state live in HANDOFF.md; the roadmap is in
+`docs/ROADMAP.md` and notes per area (what was built and why) in `docs/NOTES.md`. Read the
+roadmap when choosing or planning work, and the notes for an area before changing it:
 
 @HANDOFF.md
 
@@ -55,10 +57,10 @@ structure or algorithm (new, replaced, or behaving differently) updates
 
 ## Roadmap
 
-The roadmap in HANDOFF.md ("Step 2: roadmap") lists open points only. The owner asked
+The roadmap (`docs/ROADMAP.md`) lists open points only. The owner asked
 (2026-12-17) for it to stay that way: when an item is finished, delete it from the roadmap
-in the same commit (no strikethrough, no "done" markers) and describe what was built in a
-notes section of HANDOFF.md instead. A partly finished item keeps only its open part.
+in the same commit (no strikethrough, no "done" markers) and describe what was built in
+the area's section of `docs/NOTES.md` instead. A partly finished item keeps only its open part.
 
 ## Pointer input
 
@@ -75,7 +77,7 @@ a turned case.
 
 Commit without asking for permission, whenever it makes sense: after a finished,
 tested piece of work (build warning-free, tests passing), one commit per logical change,
-with the guide and HANDOFF updates that belong to it. Do not commit half-done or failing
+with the guide, HANDOFF, roadmap and notes updates that belong to it. Do not commit half-done or failing
 work. This covers local commits only; pushing still needs the owner's go-ahead.
 
 ## CI

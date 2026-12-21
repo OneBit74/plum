@@ -2,8 +2,8 @@
 
 PLUM (Portable Layout & UI Machine) is a cross-platform 2D UI engine for desktop
 applications and games. This guide shows how to build an application with it: the
-services, the frame loop, the ECS components (flecs) and what each of them does. For the project's history, decisions and
-roadmap see `HANDOFF.md`; for build details see `README.md`.
+services, the frame loop, the ECS components (flecs) and what each of them does. For the project's history and decisions
+see `HANDOFF.md`, for its roadmap `docs/ROADMAP.md`; for build details see `README.md`.
 
 The code examples with pictures, the recipes included, come from
 `docs/examples/guide_examples.cpp`: each picture is rendered from exactly the code shown
