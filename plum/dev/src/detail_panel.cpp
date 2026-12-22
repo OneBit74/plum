@@ -30,6 +30,7 @@
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
 #include "entity_tree.hpp"
+#include "panel_parts.hpp"
 
 namespace plum::dev {
 
@@ -451,13 +452,6 @@ class ComponentPresence final : public UndoCommand {
 };
 
 std::string nameOf(flecs::entity component) { return component.name().c_str(); }
-
-void setText(flecs::entity label, const std::string& text) {
-  if (label.get<TextVisual>().text != text) {
-    label.ensure<TextVisual>().text = text;
-    label.modified<TextVisual>();
-  }
-}
 
 }  // namespace
 
@@ -1002,16 +996,14 @@ void DetailPanel::addReadOnly(flecs::entity parent, const FieldAccess& access, c
   if (kind == Editor::Color) {
     const flecs::entity row = fieldRow(parent, name, depth);
     const flecs::entity swatch =
-        spawn(row, BoxVisual{}, BorderVisual{.width = 1.0F}, Themed{.border = ThemeColor::Border, .radius = ThemeRadius::Control},
-              LayoutItem{SizeRule::fixed(36), SizeRule::fixed(18)}, FieldEditor{access.component.id(), access.field});
+        makeSwatch(row).set<FieldEditor>({access.component.id(), access.field});
     const flecs::entity hex = makeLabel(row, "", size_, ThemeColor::Text);
     hex.ensure<TextVisual>().features = "tnum";
     Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = access.field, .editor = swatch, .show = {}, .shown = {}}));
     r.show = [swatch, hex, app](const std::string& json) {
       glm::vec4 color{0.0F};
       if (ecs_ptr_from_json(app, app.component<glm::vec4>(), &color, json.c_str(), nullptr) != nullptr) {
-        swatch.ensure<BoxVisual>().color = color;
-        swatch.modified<BoxVisual>();
+        setSwatchColor(swatch, color);
         setText(hex, colorToHex(color, color.a < 1.0F));
       }
       return true;
@@ -1163,9 +1155,7 @@ DetailPanel::Row& DetailPanel::text(flecs::entity row, const FieldAccess& access
 
 DetailPanel::Row& DetailPanel::color(flecs::entity row, flecs::entity below, const FieldAccess& access) {
   const std::string path = joined(access.field, access.member);
-  const flecs::entity swatch =
-      spawn(row, BoxVisual{}, BorderVisual{.width = 1.0F}, Themed{.border = ThemeColor::Border, .radius = ThemeRadius::Control},
-            LayoutItem{SizeRule::fixed(36), SizeRule::fixed(18)}, Interactive{}, Tooltip{.text = "Pick a color"});
+  const flecs::entity swatch = compose(makeSwatch(row), Interactive{}, Tooltip{.text = "Pick a color"});
   const flecs::entity hex = makeLabel(row, "", size_, ThemeColor::Text);
   hex.ensure<TextVisual>().features = "tnum";
   const flecs::entity picker =
@@ -1188,8 +1178,7 @@ DetailPanel::Row& DetailPanel::color(flecs::entity row, flecs::entity below, con
     if (ecs_ptr_from_json(app, app.component<glm::vec4>(), &value, json.c_str(), nullptr) == nullptr) {
       return true;
     }
-    swatch.ensure<BoxVisual>().color = value;
-    swatch.modified<BoxVisual>();
+    setSwatchColor(swatch, value);
     setText(hex, colorToHex(value, value.a < 1.0F));
     if (picker.get<ColorPicker>().color != value) {
       picker.ensure<ColorPicker>().color = value;

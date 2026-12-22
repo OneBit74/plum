@@ -13,6 +13,8 @@
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
 
+#include "panel_parts.hpp"
+
 namespace plum::dev {
 namespace {
 
@@ -149,11 +151,6 @@ Kind kindOf(flecs::entity e) {
   return {"Entity", {}};
 }
 
-bool contains(std::string_view text, std::string_view part) {
-  const auto lower = [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); };
-  return !std::ranges::search(text, part, {}, lower, lower).empty();
-}
-
 std::uint32_t indexOf(flecs::entity e) { return static_cast<std::uint32_t>(e.id()); }
 
 struct Builder {
@@ -177,7 +174,7 @@ struct Builder {
   bool addMatching(flecs::entity e, int depth) {
     const std::size_t at = items.size();
     items.push_back({.key = e.id(), .label = entityLabel(e), .depth = depth});
-    bool listed = contains(items.back().label, filter.text);
+    bool listed = containsText(items.back().label, filter.text);
     auto child = [&](flecs::entity c) { listed = addMatching(c, depth + 1) || listed; };
     forShownChildren(e, filter, child);
     if (!listed) {

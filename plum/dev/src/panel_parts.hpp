@@ -3,6 +3,7 @@
 // Small things the Inspector's panels share.
 
 #include <string>
+#include <string_view>
 
 #include <flecs.h>
 
@@ -23,5 +24,19 @@ void setShown(flecs::entity e, bool shown);
 /// backdrop that shows where something drawn over it is translucent.
 void drawCheckers(IRenderer& renderer, const Theme& theme, const ClipRect& area, const ClipRect& clip,
                   const EffectiveDrawOrder& order);
+
+/// Whether `part` occurs in `text`, ASCII letters in either case (the filter fields).
+[[nodiscard]] bool containsText(std::string_view text, std::string_view part);
+/// The row of `tree` (a TreeView) under `at` (window pixels), found in each row's own
+/// coordinates; invalid: none.
+[[nodiscard]] flecs::entity treeRowAt(flecs::entity tree, glm::vec2 at);
+
+/// A box as a sample of a color (setSwatchColor): grey squares show behind a translucent one.
+[[nodiscard]] flecs::entity makeSwatch(flecs::entity parent);
+void setSwatchColor(flecs::entity swatch, const glm::vec4& color);
+/// The part that shows the color, over the squares.
+struct SwatchColor {};
+/// Its squares, Hidden behind an opaque color.
+struct SwatchSquares {};
 
 }  // namespace plum::dev

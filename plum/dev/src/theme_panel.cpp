@@ -229,9 +229,8 @@ void ThemePanel::addColor(flecs::entity parent, ThemeColor role) {
   const std::string name{themeColorName(role)};
   const flecs::entity row = addRow(parent, name);
   const flecs::entity swatch =
-      spawn(row, BoxVisual{}, BorderVisual{.width = 1.0F}, Themed{.border = ThemeColor::Border, .radius = ThemeRadius::Control},
-            LayoutItem{SizeRule::fixed(36), SizeRule::fixed(18)}, Interactive{}, Focusable{}, Tooltip{.text = "Pick a color"},
-            Accessible{.role = AccessRole::Button, .name = name + " color"});
+      compose(makeSwatch(row), Interactive{}, Focusable{}, Tooltip{.text = "Pick a color"},
+              Accessible{.role = AccessRole::Button, .name = name + " color"});
   const flecs::entity hex = makeLabel(row, "", size_, ThemeColor::Text);
   hex.ensure<TextVisual>().features = "tnum";
   const flecs::entity picker = spawn(parent, ColorPicker{.size = 150}, Hidden{});
@@ -352,8 +351,7 @@ void ThemePanel::refresh() {
   shown_ = theme;
   for (const ColorRow& row : colors_) {
     const glm::vec4 color = theme[row.role];
-    row.swatch.ensure<BoxVisual>().color = color;
-    row.swatch.modified<BoxVisual>();
+    setSwatchColor(row.swatch, color);
     setText(row.hex, colorToHex(color, color.a < 1.0F));
     if (row.picker.get<ColorPicker>().color != color) {
       row.picker.ensure<ColorPicker>().color = color;

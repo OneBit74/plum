@@ -16,6 +16,7 @@
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/themes.hpp"
@@ -23,6 +24,7 @@
 #include "plum/ecs/widgets.hpp"
 #include "fake_windows.hpp"
 #include "mocks.hpp"
+#include "panel_parts.hpp"
 #include "theme_panel.hpp"
 
 namespace {
@@ -165,6 +167,34 @@ TEST_F(ThemePanelTest, EveryValueHasAnEditorAndEditsAreUndoSteps) {
   EXPECT_EQ(*findTheme(world, "Dark"), Theme::dark());
   redo();
   EXPECT_EQ(themeOf(world)[ThemeColor::Accent], kRed);
+}
+
+TEST_F(ThemePanelTest, ATranslucentColorShowsSquaresBehindItsSwatch) {
+  const auto swatchOf = [&](glm::vec4 color) {
+    flecs::entity found;
+    dev::inspectorWindow(ui).world().query_builder().with<dev::SwatchColor>().build().each([&](flecs::entity e) {
+      if (e.get<BoxVisual>().color == color) {
+        found = e.parent();
+      }
+    });
+    return found;
+  };
+  const auto squares = [](flecs::entity inside) {
+    bool shown = false;
+    inside.children([&](flecs::entity c) { shown = shown || (c.has<dev::SwatchSquares>() && !c.has<Hidden>()); });
+    return shown;
+  };
+  constexpr glm::vec4 kOpaque{0.11F, 0.22F, 0.33F, 1.0F};
+  constexpr glm::vec4 kTranslucent{0.11F, 0.22F, 0.33F, 0.5F};
+  pick("Accent", kOpaque);
+  ASSERT_TRUE(swatchOf(kOpaque).is_valid());
+  EXPECT_FALSE(squares(swatchOf(kOpaque)));
+  pick("Accent", kTranslucent);
+  ASSERT_TRUE(swatchOf(kTranslucent).is_valid());
+  EXPECT_TRUE(squares(swatchOf(kTranslucent)));
+  // The color covers the swatch within its border.
+  const glm::vec2 size = swatchOf(kTranslucent).get<LayoutRect>().size;
+  EXPECT_EQ(size, (glm::vec2{34, 16}));
 }
 
 TEST_F(ThemePanelTest, ThemesAreAddedRenamedAndDeleted) {

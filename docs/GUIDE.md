@@ -4150,7 +4150,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   `Dropdown` of their names, strings a text field (written as typed), small vectors
   (`vec2`, `vec4`, padding) a number field per member, colors (members marked with
   `markColors`, which every engine color is, such as `InteractiveColors::hovered`; else
-  `vec4`s named like a color) a swatch that opens a `ColorPicker`, structs such
+  `vec4`s named like a color) a swatch (grey squares show behind a translucent color) that opens a `ColorPicker`, structs such
   as `SizeRule` their members indented below their name, `std::optional` a checkbox
   (has a value) and the value's editor (editing it sets it), and everything else (lists,
   entities, 64-bit keys) its JSON in a text field, applied on Enter or when it loses
