@@ -52,6 +52,7 @@ What was built, how and why, per area (moved out of `HANDOFF.md`, which links he
 - `TextEditor`: UTF-8 caret/selection, word moves, undo groups, max length, filters, multi-line with soft wraps and a goal column.
 - Test fonts: Inter (TTF + OTF, OFL), Noto Sans Hebrew/Arabic subsets (`tools/make_test_fonts.sh`).
 - Trailing spaces in right-to-left lines (2026-12-22): a line was aligned by its width without the spaces it broke at, but drawn with them; right to left they stand left of the words and pushed them past the right edge by a space. `TextVisual` lines are drawn without them; a text field keeps them (the caret is there) and starts the line that much earlier (`textFieldLineStart`, also used by carets, clicks and selections).
+- Ctrl+A/E/K in Mac text fields (2026-12-22, roadmap): line start, line end and erase to the line's end, as every native Mac field has them (Shift extends A and E). They act on the visual line, as Cmd+Left/Right do here (AppKit's A and E take the paragraph). Ctrl+K at a line's end takes the line break. Bug met on the way: Cmd+Delete at a line's end erased the character *before* the caret (it always ended in `backspace()`); both now share `eraseToLineEdge`. Tests: `MacTextFieldTest.CtrlAEKActOnTheLine`, `MultilineFieldTest.MacCtrlKErasesToTheLinesEndThenTheLineBreak`.
 
 ### ECS: scene, input and layout
 

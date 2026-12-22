@@ -135,6 +135,16 @@ void moveToLineEdge(TextField& field, bool home, bool wholeText, bool extend) {
   e.moveTo(home ? lines[line].start : visualLineEnd(field, lines, line), extend);
 }
 
+// Erases the selection, else to the start or end of the caret's visual line; at that edge
+// already, the character beyond it (the line break).
+bool eraseToLineEdge(TextField& field, bool backward) {
+  TextEditor& e = field.editor;
+  if (!e.hasSelection()) {
+    moveToLineEdge(field, backward, false, true);
+  }
+  return backward || e.hasSelection() ? e.backspace() : e.deleteForward();
+}
+
 // Applies a key to a focused field; returns whether the field used it (unused keys bubble
 // to its ancestors: Escape without a selection, Up/Down in single-line fields, command
 // shortcuts it does not know). The modifiers follow the world's ShortcutStyle: Ctrl, or
@@ -151,9 +161,23 @@ bool onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
   const bool lineJump = mac && key.modifiers.super;            // Cmd+arrows, Cmd+Backspace
   const bool extend = key.modifiers.shift;
   // A letter key without the command modifier is typing (TextInput follows), except
-  // Ctrl+letter on a Mac, which is no text and bubbles on.
+  // Ctrl+letter on a Mac, which is no text and (but for A, E and K) bubbles on.
   const bool typing = !command && !(mac && key.modifiers.control);
   bool changed = false;
+  if (mac && key.modifiers.control && !key.modifiers.super && !key.modifiers.alt &&
+      (key.key == Key::A || key.key == Key::E || key.key == Key::K)) {
+    // A Mac's Ctrl+A/E/K: line start, line end, erase to the line's end.
+    if (key.key == Key::K) {
+      changed = eraseToLineEdge(field, false);
+    } else {
+      moveToLineEdge(field, key.key == Key::A, false, extend);
+    }
+    touch(field);
+    if (changed) {
+      entity.emit<TextChanged>();
+    }
+    return true;
+  }
   switch (key.key) {
     case Key::Left:
     case Key::Right:
@@ -185,10 +209,7 @@ bool onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
     case Key::Delete: {
       const bool backward = key.key == Key::Backspace;
       if (lineJump) {  // Cmd+Backspace/Delete: to the line's start/end
-        if (!e.hasSelection()) {
-          moveToLineEdge(field, backward, false, true);
-        }
-        changed = e.backspace();  // erases the selection (one undo step)
+        changed = eraseToLineEdge(field, backward);
       } else {
         changed = backward ? e.backspace(word) : e.deleteForward(word);
       }

@@ -453,11 +453,10 @@ TEST_F(MacTextFieldTest, CmdDrivesClipboardSelectAllAndUndo) {
   EXPECT_EQ(state().text(), "hello world");
   frame({withMods(Key::Z, kCmdShift)});  // Cmd+Shift+Z redoes
   EXPECT_EQ(state().text(), "hello worldhello world");
-  // Ctrl+A is no command on a Mac: nothing selected, and it bubbles on.
+  // Ctrl+B is no command on a Mac: it bubbles on.
   int atRoot = 0;
   root.observe<plum::KeyInput>([&](plum::KeyInput&) { ++atRoot; });
-  frame({key(Key::A, /*control=*/true)});
-  EXPECT_FALSE(state().editor.hasSelection());
+  frame({key(Key::B, /*control=*/true)});
   EXPECT_EQ(atRoot, 1);
 }
 
@@ -481,6 +480,33 @@ TEST_F(MacTextFieldTest, OptionMovesAndDeletesByWordCmdByLine) {
   EXPECT_EQ(state().text(), "");
   frame({withMods(Key::Z, kCmd)});
   EXPECT_EQ(state().text(), "two ");
+}
+
+TEST_F(MacTextFieldTest, CtrlAEKActOnTheLine) {
+  constexpr plum::KeyModifiers kCtrlShift{.shift = true, .control = true};
+  type(U"one two");
+  frame({key(Key::A, /*control=*/true)});
+  EXPECT_EQ(state().editor.caret(), 0U);
+  EXPECT_FALSE(state().editor.hasSelection());
+  frame({key(Key::E, /*control=*/true)});
+  EXPECT_EQ(state().editor.caret(), 7U);
+  frame({withMods(Key::A, kCtrlShift)});
+  EXPECT_EQ(state().editor.selectedText(), "one two");
+  frame({key(Key::E, /*control=*/true), withMods(Key::Left, kOption), key(Key::K, /*control=*/true)});
+  EXPECT_EQ(state().text(), "one ");
+  frame({key(Key::K, /*control=*/true)});  // nothing after the caret
+  EXPECT_EQ(state().text(), "one ");
+  frame({withMods(Key::Delete, kCmd)});    // as Cmd+Delete: what stands before it stays
+  EXPECT_EQ(state().text(), "one ");
+  frame({withMods(Key::Z, kCmd)});         // one undo step
+  EXPECT_EQ(state().text(), "one two");
+  // Elsewhere Ctrl+E and Ctrl+K are the application's, and Ctrl+A selects all.
+  plum::setShortcutStyle(world, plum::ShortcutStyle::Standard);
+  int atRoot = 0;
+  root.observe<plum::KeyInput>([&](plum::KeyInput&) { ++atRoot; });
+  frame({key(Key::E, /*control=*/true), key(Key::K, /*control=*/true), key(Key::A, /*control=*/true)});
+  EXPECT_EQ(atRoot, 2);
+  EXPECT_EQ(state().editor.selectedText(), "one two");
 }
 
 TEST_F(MacTextFieldTest, OptionLettersTypeAndCmdShortcutsBubble) {
@@ -548,6 +574,19 @@ TEST_F(MultilineFieldTest, MacCmdArrowsJumpByLineAndTextAndCmdEnterSubmits) {
   EXPECT_EQ(submits, 0);
   frame({withMods(Key::Enter, kCmd)});
   EXPECT_EQ(submits, 1);
+}
+
+TEST_F(MultilineFieldTest, MacCtrlKErasesToTheLinesEndThenTheLineBreak) {
+  plum::setShortcutStyle(world, plum::ShortcutStyle::Mac);
+  type(U"abc");
+  frame({key(Key::Enter)});
+  type(U"def");
+  frame({key(Key::Up), key(Key::A, /*control=*/true), key(Key::Right), key(Key::K, /*control=*/true)});
+  EXPECT_EQ(state().text(), "a\ndef");
+  frame({key(Key::K, /*control=*/true)});
+  EXPECT_EQ(state().text(), "adef");
+  frame({key(Key::E, /*control=*/true)});
+  EXPECT_EQ(state().editor.caret(), 4U);
 }
 
 TEST_F(MultilineFieldTest, WrapsAtTheInnerWidth) {

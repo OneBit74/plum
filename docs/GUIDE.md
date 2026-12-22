@@ -1541,8 +1541,9 @@ Keys follow the world's **shortcut style** (`ShortcutStyle`, in `platform/input.
 - `Mac`: Cmd replaces Ctrl for A/C/X/V/Z, Cmd+Shift+Z redoes and Cmd+Enter submits;
   Option+arrows and Option+Backspace/Delete act on words; Cmd+Left/Right go to the
   start/end of the visual line, Cmd+Up/Down to the start/end of the text (Shift selects),
-  Cmd+Backspace/Delete erase to the line's start/end; Option+letters type (dead keys),
-  Ctrl+letters bubble on.
+  Cmd+Backspace/Delete erase to the line's start/end (at that edge already: the line break
+  beyond it); Ctrl+A and Ctrl+E go to the line's start and end, Ctrl+K erases to its end;
+  Option+letters type (dead keys), other Ctrl+letters bubble on.
 
 Mouse: click places the caret, drag selects, double click selects a word, Shift+click
 extends the selection.
