@@ -167,6 +167,87 @@ TEST_F(NativeWindowTest, TitleAndSizeFollowTheComponentAndAUserResizeReachesIt) 
   EXPECT_EQ(tool.get<plum::LayoutRect>().size, glm::vec2(400, 250));
 }
 
+TEST_F(NativeWindowTest, PositionFollowsTheComponentAndAUserMoveReachesIt) {
+  const flecs::entity tool = plum::makeNativeWindow(world, {.title = "Tool"});
+  frame();
+  frame();
+  FakeWindow& window = *system.made.at(0);
+  EXPECT_EQ(tool.get<plum::NativeWindow>().position, glm::vec2(100, 100));  // where it opened
+  tool.ensure<plum::NativeWindow>().position = glm::vec2{40, 60};
+  frame();
+  EXPECT_EQ(window.place, glm::vec2(40, 60));
+  window.place = {300, 220};  // the user drags its title bar
+  frame();
+  EXPECT_EQ(tool.get<plum::NativeWindow>().position, glm::vec2(300, 220));
+  frame();
+  EXPECT_EQ(window.place, glm::vec2(300, 220));  // and it is not moved back
+}
+
+TEST_F(NativeWindowTest, MaximizedAndFullscreenFollowBothWays) {
+  const flecs::entity tool = plum::makeNativeWindow(world, {.title = "Tool"});
+  frame();
+  FakeWindow& window = *system.made.at(0);
+  tool.ensure<plum::NativeWindow>().maximized = true;
+  frame();
+  EXPECT_TRUE(window.maximized);
+  window.maximized = false;  // the user restores it
+  window.fullscreen = true;  // ... and makes it full screen
+  frame();
+  EXPECT_FALSE(tool.get<plum::NativeWindow>().maximized);
+  EXPECT_TRUE(tool.get<plum::NativeWindow>().fullscreen);
+  frame();
+  EXPECT_FALSE(window.maximized);
+  EXPECT_TRUE(window.fullscreen);
+  tool.ensure<plum::NativeWindow>().fullscreen = false;
+  frame();
+  EXPECT_FALSE(window.fullscreen);
+}
+
+// A document window takes its tool windows with it: deleting other windows directly in a
+// close handler is allowed (only the emitting entity itself needs afterEvents).
+TEST_F(NativeWindowTest, ACloseHandlerMayDeleteOtherWindows) {
+  const flecs::entity before = plum::makeNativeWindow(world, {.title = "Before"});
+  const flecs::entity document = plum::makeNativeWindow(world, {.title = "Document"});
+  const flecs::entity after = plum::makeNativeWindow(world, {.title = "After"});
+  document.observe<plum::CloseRequested>([before, after](plum::CloseRequested&) {
+    before.destruct();
+    after.destruct();
+  });
+  frame();
+  ASSERT_EQ(system.made.size(), 3U);
+  system.made.at(1)->closeRequested = true;
+  EXPECT_CALL(renderer, removeSurface(_)).Times(2);
+  frame();
+  ui.draw(root, renderer);
+  frame();
+  EXPECT_FALSE(before.is_alive());
+  EXPECT_FALSE(after.is_alive());
+  EXPECT_NE(ui.nativeWindow(document), nullptr);
+  EXPECT_EQ(world.count<plum::WindowViewport>(), 2);  // the main window's and the document's
+}
+
+TEST_F(NativeWindowTest, AClickInOneWindowMayDeleteAnother) {
+  const flecs::entity tool = plum::makeNativeWindow(world, {.title = "Tool"});
+  plum::makeButton(tool, "Apply");
+  const flecs::entity window = plum::makeWindow(root, {});
+  const flecs::entity button = plum::makeButton(window, "Close the tool");
+  button.observe<plum::Click>([tool](plum::Click&) { tool.destruct(); });
+  frame();
+  frame();
+  const glm::vec2 at = plum::transformPoint(button.get<plum::WorldTransform2D>().matrix, {4, 4});
+  // The tool has input of its own in the same frame.
+  system.made.at(0)->pointerState = {.position = {20, 20}, .primaryDown = true, .inside = true};
+  system.made.at(0)->events = {press(plum::Key::Tab)};
+  frame({}, {.position = at, .primaryDown = true, .inside = true});
+  EXPECT_CALL(renderer, removeSurface(1)).Times(1);
+  frame({}, {.position = at, .inside = true});
+  EXPECT_FALSE(tool.is_alive());
+  ui.draw(root, renderer);
+  frame();
+  EXPECT_TRUE(system.destroyed);
+  EXPECT_EQ(world.count<plum::WindowViewport>(), 1);
+}
+
 TEST_F(NativeWindowTest, PopupsAreKeptInsideTheirOwnWindow) {
   // A dropdown near the bottom of a small tool window opens upward, although the main
   // window would have room below it.

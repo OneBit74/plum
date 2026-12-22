@@ -109,6 +109,9 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   }
   for (auto& [id, native] : natives_) {
     const flecs::entity entity = world.entity(id);
+    if (!entity.is_alive()) {
+      continue;  // deleted by a close handler just now; its window closes in the next update
+    }
     const FramebufferSize size = native.window->framebufferSize();
     const float scale = native.window->contentScale();
     WindowViewport& viewport = entity.ensure<WindowViewport>();
@@ -164,6 +167,9 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
       }
     }
     // Scrolling first, so new offsets show in this frame's layout.
+    if (!frame.root.is_alive()) {
+      continue;  // deleted by a handler of a window before it
+    }
     frame.input->scrolling.update(frame.root, frame.pointer, frame.input->focus.focused(), frame.events,
                                   input.seconds);
   }
@@ -181,11 +187,14 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   // Screen-reader requests act like the frame's input (clicks, focus, values).
   bool accessed = access_ != nullptr && accessMain_ && applyAccessActions(root, access_->takeActions());
   for (auto& [id, native] : natives_) {
-    if (native.access != nullptr) {
+    if (native.access != nullptr && world.entity(id).is_alive()) {
       accessed = applyAccessActions(world.entity(id), native.access->takeActions()) || accessed;
     }
   }
   for (Frame& frame : frames) {
+    if (!frame.root.is_alive()) {
+      continue;  // a handler of another window deleted it
+    }
     frame.input->pointer.update(frame.root, frame.pointer);
     frame.input->focus.update(frame.root, frame.events, &frame.input->pointer);
     updateTextFields(world, frame.input->pointer, frame.pointer, input.seconds, renderer,
@@ -414,6 +423,7 @@ void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
     natives_.emplace(entity.id(), std::move(native));
   }
   // Changes from code reach the window; a size the user dragged reaches the component.
+  std::vector<flecs::entity> closing;
   for (auto& [id, native] : natives_) {
     const flecs::entity entity = world.entity(id);
     // At least as large as its content needs (a torn-off tab whose page is taller than the
@@ -473,6 +483,12 @@ void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
       }
     }
     if (native.window->takeCloseRequest()) {
+      closing.push_back(entity);
+    }
+  }
+  // After the loop: a handler may delete other windows.
+  for (const flecs::entity entity : closing) {
+    if (entity.is_alive()) {
       entity.emit<CloseRequested>({.reason = CloseReason::WindowButton});
       detail::requestClosingDetachedTabs(entity);
     }
@@ -481,7 +497,7 @@ void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
   modalWindow_ = 0;
   for (auto& [id, native] : natives_) {
     const flecs::entity entity = world.entity(id);
-    native.modal = entity.has<Modal>() && !entity.has<Hidden>();
+    native.modal = entity.is_alive() && entity.has<Modal>() && !entity.has<Hidden>();
     if (native.modal) {
       modalWindow_ = id;
     }

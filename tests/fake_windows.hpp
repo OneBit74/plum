@@ -47,7 +47,12 @@ class FakeWindow final : public plum::IWindow {
   [[nodiscard]] float contentScale() const override { return 2.0F; }
   [[nodiscard]] plum::PointerState pointer() const override { return pointerState; }
   [[nodiscard]] plum::NativeWindowHandle nativeHandle() const override { return {}; }
-  [[nodiscard]] glm::vec2 screenPosition() const override { return {100, 100}; }
+  [[nodiscard]] glm::vec2 screenPosition() const override { return place; }
+  void setScreenPosition(glm::vec2 position) override { place = position; }
+  [[nodiscard]] bool isMaximized() const override { return maximized; }
+  void setMaximized(bool on) override { maximized = on; }
+  [[nodiscard]] bool isFullscreen() const override { return fullscreen; }
+  void setFullscreen(bool on) override { fullscreen = on; }
   // Screen units are logical pixels here (as on macOS); the main mock window maps 1:1.
   [[nodiscard]] glm::vec2 toScreen(glm::vec2 local) const override { return screenPosition() + local; }
   [[nodiscard]] glm::vec2 toWindow(glm::vec2 screen) const override { return screen - screenPosition(); }
@@ -67,6 +72,9 @@ class FakeWindow final : public plum::IWindow {
   bool hasFocus{true};
   int focused{0};
   glm::vec2 minimum{0.0F};
+  glm::vec2 place{100, 100};  // on screen, wherever it was asked to open
+  bool maximized{false};
+  bool fullscreen{false};
 
  private:
   bool* destroyed_;
