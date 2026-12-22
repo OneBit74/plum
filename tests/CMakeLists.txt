@@ -39,6 +39,7 @@ add_executable(plum_tests
   tree_view_test.cpp
   clone_test.cpp
   templates_test.cpp
+  template_format_test.cpp
   split_pane_test.cpp
   dock_space_test.cpp
   native_window_test.cpp
@@ -59,7 +60,8 @@ add_executable(plum_tests
   ui_test.cpp)
 target_link_libraries(plum_tests PRIVATE plum_app plum_dev plum_ecs plum_settings plum_render_batching plum_text plum_assets GTest::gtest_main GTest::gmock)
 plum_target_defaults(plum_tests)
-target_compile_definitions(plum_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+target_compile_definitions(plum_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets"
+  PLUM_TEMPLATE_FORMAT_DIR="${CMAKE_CURRENT_SOURCE_DIR}/template_format")
 # The guide's example pictures: their code and the guide must agree (guide_examples_test.cpp).
 target_link_libraries(plum_tests PRIVATE plum_guide_examples)
 target_compile_definitions(plum_tests PRIVATE
