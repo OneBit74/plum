@@ -4272,7 +4272,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     (`saveTemplate`: to its file, a new template to a file named after it in the first
     watched folder). A dot after the name: changed since it was saved. When saving would
     lose something (comments, what files cannot hold) it says what, and **Save anyway**
-    does it. The field below renames the selected template (code that calls
+    does it. **Save all** writes every template with a dot, but none that would lose
+    something: it names those and why, to be saved one by one. The field below renames the selected template (code that calls
     `findTemplate("Old")` has to follow).
   - **An instance** selected in the application or the entity tree says which template it
     is from in the detail panel. The names of fields it has a value of its own for (an

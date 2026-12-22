@@ -27,6 +27,7 @@
 #include "plum/ecs/ui_thread.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "template_file_types.hpp"
+#include "watched_directory.hpp"
 #include "testTemplates.hpp"
 
 namespace {
@@ -248,35 +249,7 @@ TEST_F(TemplateFolderTest, AnUpdateWithAnErrorChangesNothing) {
 
 #if PLUM_DEV_TOOLS
 
-// The files' folder. The first base of the fixture, so it goes after the world, whose end
-// stops the thread looking at the files: Windows deletes nothing that is open.
-struct WatchedDirectory {
-  WatchedDirectory() {
-    const auto* test = ::testing::UnitTest::GetInstance()->current_test_info();
-    directory = std::filesystem::path{::testing::TempDir()} /
-                ("plum_templates_" + std::string{test->name()} +
-                 std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())) /
-                u8"Vorlagen \u00FC \u65E5";  // names beyond Windows' code page
-    std::filesystem::create_directories(directory);
-    path = pathText(directory);
-  }
-  ~WatchedDirectory() { std::filesystem::remove_all(directory.parent_path()); }
-  WatchedDirectory(const WatchedDirectory&) = delete;
-  WatchedDirectory& operator=(const WatchedDirectory&) = delete;
-
-  std::filesystem::path directory;
-  std::string path;
-};
-
-struct TemplateWatchTest : WatchedDirectory, TemplateFolderTest {
-  void write(const std::string& file, const std::string& text) const {
-    std::filesystem::create_directories((directory / file).parent_path());
-    std::ofstream{directory / file, std::ios::binary} << text;
-  }
-  [[nodiscard]] std::string content(const std::string& file) const {
-    std::ifstream in{directory / file, std::ios::binary};
-    return {std::istreambuf_iterator<char>{in}, std::istreambuf_iterator<char>{}};
-  }
+struct TemplateWatchTest : testing_support::WatchedDirectory, TemplateFolderTest {
   void watch() {
     dev::watchTemplates(world, {.directory = path, .files = {}},
                         {.interval = std::chrono::milliseconds{5}, .reloaded = [this](const dev::TemplateReload& r) {

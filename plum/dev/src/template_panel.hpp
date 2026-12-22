@@ -44,6 +44,7 @@ class TemplatePanel {
  private:
   void refreshTree();
   void save(bool force);
+  void saveAll();
   void renameTo(const std::string& name);
 
   flecs::entity page_;

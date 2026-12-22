@@ -9,6 +9,7 @@
 #include <string>
 #include <vector>
 
+#include "plum/dev/template_files.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/text_field.hpp"
@@ -22,6 +23,7 @@
 #include "dev_mode_fixture.hpp"
 #include "entity_tree.hpp"
 #include "handles.hpp"
+#include "watched_directory.hpp"
 
 namespace plum {
 namespace {
@@ -265,6 +267,37 @@ class TemplateEditTest : public StructureEditTest {
   flecs::entity one;
   flecs::entity two;
 };
+
+// The directory first: it goes after the world, which stops watching it.
+struct TemplateSaveTest : testing_support::WatchedDirectory, TemplateEditTest {};
+
+TEST_F(TemplateSaveTest, SaveAllWritesWhatLosesNothingAndNamesTheRest) {
+  const std::string plain = "node(\"Plain\", TextVisual{.text = \"A\"})\n";
+  const std::string noted = "node(\"Noted\",\n  // About it.\n  TextVisual{.text = \"B\"})\n";
+  write("noted.plum", noted);
+  write("plain.plum", plain);
+  write("same.plum", "node(\"Same\")\n");
+  dev::watchTemplates(world, {.directory = path, .files = {}}, {.reloaded = [](const dev::TemplateReload&) {}});
+  const flecs::entity plainOne = findTemplate(world, "Plain");
+  const flecs::entity notedOne = findTemplate(world, "Noted");
+  ASSERT_TRUE(writeField<TextVisual>(plainOne, "text", "\"Edited\""));
+  ASSERT_TRUE(writeField<TextVisual>(notedOne, "text", "\"Edited\""));
+  chooseInTree(card);  // shows the panel; Card has no file yet
+  pressButton("Save all");
+  EXPECT_TRUE(says("Saved 2:")) << ::testing::PrintToString(inspectorTexts());
+  EXPECT_TRUE(says("Not saved, Noted (its file would lose):\n  comments"));
+  EXPECT_FALSE(says("same.plum")) << "it had no changes";
+  EXPECT_THAT(content("plain.plum"), ::testing::HasSubstr("Edited"));
+  EXPECT_THAT(content("card.plum"), ::testing::HasSubstr("Card"));
+  EXPECT_EQ(content("noted.plum"), noted);
+  EXPECT_FALSE(dev::hasUnsavedChanges(plainOne));
+  EXPECT_FALSE(dev::hasUnsavedChanges(card));
+  EXPECT_TRUE(dev::hasUnsavedChanges(notedOne));
+  // Once the last one is saved by force there is nothing left.
+  EXPECT_EQ(dev::saveTemplate(notedOne, {.force = true}).status, dev::SaveStatus::Saved);
+  pressButton("Save all");
+  EXPECT_TRUE(says("No unsaved changes"));
+}
 
 TEST_F(TemplateEditTest, AnEditOfATemplateReachesItsInstancesAndUndoTakesItBack) {
   EXPECT_THAT(templateRows(), ElementsAre("Card"));

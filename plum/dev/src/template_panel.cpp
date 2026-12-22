@@ -3,7 +3,9 @@
 
 #include <algorithm>
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "plum/dev/template_files.hpp"
 #include "plum/ecs/components.hpp"
@@ -51,6 +53,8 @@ TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float 
   });
   button("Delete", "Deletes the selected template; its instances stay, as plain entities", [this] { remove(current_); });
   button("Save", "Writes the selected template to its file, a new one to a file named after it", [this] { save(false); });
+  button("Save all", "Writes every template with unsaved changes to its file; one whose file would lose something is "
+                     "left as it is and named below", [this] { saveAll(); });
   saveAnyway_ = compose(makeButton(buttons, "Save anyway", small), Hidden{},
                         Tooltip{.text = "Writes the file although the things named below are lost"});
   saveAnyway_.observe<Click>([this](Click&) { save(true); });
@@ -178,6 +182,39 @@ void TemplatePanel::renameTo(const std::string& name) {
     say("Not a free name for a template (letters, digits and _)");
     shownName_.clear();  // shows the name it has
   }
+}
+
+void TemplatePanel::saveAll() {
+  std::vector<std::string> saved;
+  std::string problems;
+  if (root_.is_valid() && root_.is_alive()) {
+    flecs::world app = root_.world();
+    for (const flecs::entity templ : templatesOf(app)) {
+      if (!hasUnsavedChanges(templ)) {
+        continue;
+      }
+      const TemplateSave result = saveTemplate(templ);
+      if (result.status == SaveStatus::Saved) {
+        saved.push_back(result.file);
+      } else if (result.status != SaveStatus::Unchanged) {
+        problems += std::string{"\nNot saved, "} + templ.name().c_str() +
+                    (result.status == SaveStatus::Refused ? " (its file would lose):" : ":");
+        for (const std::string& reason : result.reasons) {
+          problems += "\n  " + reason;
+        }
+      }
+    }
+  }
+  seenWrites_ = -1;  // look again
+  if (saved.empty() && problems.empty()) {
+    say("No unsaved changes in a watched folder");
+    return;
+  }
+  std::string text = "Saved " + (saved.empty() ? "none" : std::to_string(saved.size()) + ":");
+  for (const std::string& file : saved) {
+    text += " " + file;
+  }
+  say(text + problems);
 }
 
 void TemplatePanel::save(bool force) {
