@@ -3,13 +3,21 @@
 //
 //   ./build/release/bench/template_bench [repeats]
 //
-// Each line is the median over the repeats (default 21), in microseconds. The template is
+// Each line is the median over the repeats (default 21), in microseconds and, on a Mac, in
+// thousands of instructions, which other programs and the processor's clock do not change:
+// compare those. The template is
 // a card of 12 entities; "unrelated" instances are of another template that never changes.
+#ifdef __APPLE__
+#include <libproc.h>
+#include <unistd.h>
+#endif
+
 #include <algorithm>
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <functional>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -30,18 +38,40 @@ using Clock = std::chrono::steady_clock;
 
 int repeats = 21;
 
-double microseconds(const std::function<void()>& run) {
+struct Cost {
+  double microseconds{0.0};
+  double instructions{0.0};  // thousands
+};
+
+double instructionsSoFar() {
+#ifdef __APPLE__
+  rusage_info_v4 usage{};
+  if (proc_pid_rusage(getpid(), RUSAGE_INFO_V4, reinterpret_cast<rusage_info_t*>(&usage)) == 0) {
+    return static_cast<double>(usage.ri_instructions) / 1000.0;
+  }
+#endif
+  return 0.0;
+}
+
+Cost costOf(const std::function<void()>& run) {
+  const double before = instructionsSoFar();
   const auto start = Clock::now();
   run();
-  return std::chrono::duration<double, std::micro>(Clock::now() - start).count();
+  const auto end = Clock::now();
+  return {.microseconds = std::chrono::duration<double, std::micro>(end - start).count(),
+          .instructions = instructionsSoFar() - before};
 }
 
-double median(std::vector<double> values) {
-  std::ranges::sort(values);
-  return values[values.size() / 2];
+// The median, for one of the `runs` each cost was measured over.
+void print(const std::string& what, const std::vector<Cost>& costs, double runs = 1.0) {
+  const auto median = [&](double Cost::* member) {
+    std::vector<double> values;
+    std::ranges::transform(costs, std::back_inserter(values), member);
+    std::ranges::sort(values);
+    return values[values.size() / 2] / runs;
+  };
+  std::printf("%-58s %12.3f us %12.3f k\n", what.c_str(), median(&Cost::microseconds), median(&Cost::instructions));
 }
-
-void print(const std::string& what, double value) { std::printf("%-58s %12.2f us\n", what.c_str(), value); }
 
 // 12 entities: the card, a header with a title and three buttons with labels, a text, a footer with a note.
 flecs::entity makeCard(flecs::world& world, const std::string& name) {
@@ -76,19 +106,19 @@ void change(flecs::entity templ, int step) {
 void measureInstances(const std::string& what, const std::function<flecs::entity(flecs::world&)>& make) {
   Scene scene;
   const flecs::entity templ = make(scene.world);
-  std::vector<double> times;
+  std::vector<Cost> times;
   for (int i = 0; i < repeats; ++i) {
     std::vector<flecs::entity> made;
-    times.push_back(microseconds([&] {
+    times.push_back(costOf([&] {
       for (int n = 0; n < 100; ++n) {
         made.push_back(instantiate(scene.root, templ));
       }
-    }) / 100.0);
+    }));
     for (const flecs::entity e : made) {
       e.destruct();
     }
   }
-  print("instantiate, " + what, median(times));
+  print("instantiate, " + what, times, 100.0);
 }
 
 void measureChange(int instances, int unrelated) {
@@ -101,13 +131,13 @@ void measureChange(int instances, int unrelated) {
   for (int i = 0; i < unrelated; ++i) {
     instantiate(scene.root, other);
   }
-  std::vector<double> times;
+  std::vector<Cost> times;
   for (int i = 0; i < repeats; ++i) {
     change(card, i);
-    times.push_back(microseconds([&] { syncTemplates(scene.world); }));
+    times.push_back(costOf([&] { syncTemplates(scene.world); }));
   }
   print("change, " + std::to_string(instances) + " instances, " + std::to_string(unrelated) + " unrelated",
-        median(times));
+        times);
 }
 
 // One change of a base with variants, each with an instance, among instances of another template.
@@ -121,13 +151,13 @@ void measureVariants(int variants, int unrelated) {
   for (int i = 0; i < unrelated; ++i) {
     instantiate(scene.root, other);
   }
-  std::vector<double> times;
+  std::vector<Cost> times;
   for (int i = 0; i < repeats; ++i) {
     change(card, i);
-    times.push_back(microseconds([&] { syncTemplates(scene.world); }));
+    times.push_back(costOf([&] { syncTemplates(scene.world); }));
   }
   print("change, " + std::to_string(variants) + " variants with an instance, " + std::to_string(unrelated) + " unrelated",
-        median(times));
+        times);
 }
 
 void measureIdle() {
@@ -137,30 +167,30 @@ void measureIdle() {
     instantiate(scene.root, card);
   }
   syncTemplates(scene.world);
-  std::vector<double> times;
+  std::vector<Cost> times;
   for (int i = 0; i < repeats; ++i) {
-    times.push_back(microseconds([&] {
+    times.push_back(costOf([&] {
       for (int n = 0; n < 100000; ++n) {
         syncTemplates(scene.world);
       }
-    }) / 100000.0);
+    }));
   }
-  std::printf("%-58s %12.5f us\n", "idle sync, 100 instances", median(times));
+  print("idle sync, 100 instances", times, 100000.0);
 }
 
 void measureMaking(bool variant) {
-  std::vector<double> times;
+  std::vector<Cost> times;
   for (int i = 0; i < repeats; ++i) {
     Scene scene;
     const flecs::entity base = makeCard(scene.world, "Base");
-    times.push_back(microseconds([&] {
+    times.push_back(costOf([&] {
       for (int n = 0; n < 50; ++n) {
         const std::string name = "Card" + std::to_string(n);
         variant ? makeVariant(scene.world, name, base) : makeCard(scene.world, name);
       }
-    }) / 50.0);
+    }));
   }
-  print(variant ? "make a variant" : "make a template", median(times));
+  print(variant ? "make a variant" : "make a template", times, 50.0);
 }
 
 }  // namespace

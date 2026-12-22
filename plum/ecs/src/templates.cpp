@@ -156,13 +156,21 @@ void setTargets(flecs::entity entity, flecs::entity component, std::string_view 
   entity.modified(component);
 }
 
-ComponentSnapshot snapshotComponent(flecs::entity node, flecs::entity component) {
+// The types of fields that refer to entities, looked up once per snapshot.
+struct ReferenceTypes {
+  explicit ReferenceTypes(const flecs::world& world)
+      : one{world.component<flecs::entity>()}, list{world.component<std::vector<flecs::entity>>()} {}
+  flecs::entity one;
+  flecs::entity list;
+};
+
+ComponentSnapshot snapshotComponent(flecs::entity node, flecs::entity component, const ReferenceTypes& references) {
   ComponentSnapshot snapshot{.id = component.id(), .described = false, .fields = {}};
   if (componentRole(component) != ComponentRole::Editable) {
     return snapshot;
   }
   for (const FieldInfo& field : fieldsOf(component)) {
-    if (isReference(component, field.name)) {
+    if (field.type == references.one || field.type == references.list) {
       snapshot.fields.push_back(
           {.name = field.name, .json = {}, .reference = true, .targets = targetsOf(node, component, field.name)});
     } else if (std::optional<std::string> json = readField(node, component, field.name)) {
@@ -173,12 +181,12 @@ ComponentSnapshot snapshotComponent(flecs::entity node, flecs::entity component)
   return snapshot;
 }
 
-void snapshotNode(flecs::entity node, flecs::entity_t parent, TemplateSnapshot& out) {
+void snapshotNode(flecs::entity node, flecs::entity_t parent, const ReferenceTypes& references, TemplateSnapshot& out) {
   NodeSnapshot snapshot{.node = node.id(), .parent = parent, .name = node.name().c_str(), .children = {},
                         .components = {}};
   node.each([&](flecs::id id) {
     if (!id.is_pair() && isTemplateData(id.entity())) {
-      snapshot.components.push_back(snapshotComponent(node, id.entity()));
+      snapshot.components.push_back(snapshotComponent(node, id.entity(), references));
     }
   });
   std::ranges::sort(snapshot.components, {}, &ComponentSnapshot::id);
@@ -188,13 +196,13 @@ void snapshotNode(flecs::entity node, flecs::entity_t parent, TemplateSnapshot& 
   }
   out.nodes.push_back(std::move(snapshot));
   for (const flecs::entity child : children) {
-    snapshotNode(child, node.id(), out);
+    snapshotNode(child, node.id(), references, out);
   }
 }
 
 TemplateSnapshot snapshotOf(flecs::entity root) {
   TemplateSnapshot snapshot;
-  snapshotNode(root, 0, snapshot);
+  snapshotNode(root, 0, ReferenceTypes{root.world()}, snapshot);
   return snapshot;
 }
 
@@ -262,10 +270,17 @@ InstancesByTemplate allInstancesOf(flecs::world& world, const std::vector<flecs:
   for (const flecs::entity_t root : roots) {
     instances.try_emplace(root);
   }
-  world.query_builder<const InstanceOf>()
-      .query_flags(EcsQueryMatchPrefab)
-      .build()
-      .each([&](flecs::entity entity, const InstanceOf& of) {
+  const auto query = world.query_builder<const InstanceOf>().query_flags(EcsQueryMatchPrefab).build();
+  if (roots.size() == 1) {  // the usual case, without a look into the map per entity
+    std::vector<flecs::entity>& only = instances.begin()->second;
+    query.each([&, root = roots.front()](flecs::entity entity, const InstanceOf& of) {
+      if (of.node == root) {
+        only.push_back(entity);
+      }
+    });
+    return instances;
+  }
+  query.each([&](flecs::entity entity, const InstanceOf& of) {
         if (const auto at = instances.find(of.node); at != instances.end()) {
           at->second.push_back(entity);
         }
@@ -408,6 +423,7 @@ flecs::entity copyNode(flecs::entity node, flecs::entity parent, const std::func
   detail::SubtreeCopy options{
       .prefab = prefab,
       .nameRoot = nameRoot,
+      .leaveOut = node.world().component<InstanceOf>().id(),
       .includeChild = include,
       .copied = [&](flecs::entity source, flecs::entity made) { copies.emplace_back(source, made); },
   };
@@ -495,11 +511,6 @@ bool reorder(flecs::entity parent, const std::vector<flecs::entity_t>& templateC
   return true;
 }
 
-const NodeSnapshot* findNode(const TemplateSnapshot& snapshot, flecs::entity_t node) {
-  const auto at = std::ranges::find(snapshot.nodes, node, &NodeSnapshot::node);
-  return at == snapshot.nodes.end() ? nullptr : &*at;
-}
-
 const ComponentSnapshot* findComponent(const NodeSnapshot& node, flecs::entity_t id) {
   const auto at = std::ranges::find(node.components, id, &ComponentSnapshot::id);
   return at == node.components.end() ? nullptr : &*at;
@@ -510,14 +521,81 @@ const FieldSnapshot* findField(const ComponentSnapshot& component, std::string_v
   return at == component.fields.end() ? nullptr : &*at;
 }
 
+// What changed in a template, found once and then applied to each of its instances.
+struct NodeChange {
+  const NodeSnapshot* now{nullptr};
+  const NodeSnapshot* old{nullptr};  // null: added
+  struct Component {
+    const ComponentSnapshot* now{nullptr};  // null: removed
+    const ComponentSnapshot* old{nullptr};  // null: added
+  };
+  std::vector<Component> components{};  // of an entity that was there
+};
+struct TemplateDiff {
+  std::unordered_set<flecs::entity_t> nodes;   // before and now
+  std::unordered_set<flecs::entity_t> before;
+  std::vector<flecs::entity_t> removed;
+  std::vector<NodeChange> changed;  // entities that differ or are new, in the template's order
+};
+
+TemplateDiff diffOf(const TemplateSnapshot& before, const TemplateSnapshot& now) {
+  TemplateDiff diff;
+  std::unordered_map<flecs::entity_t, const NodeSnapshot*> old;
+  for (const NodeSnapshot& n : before.nodes) {
+    old.emplace(n.node, &n);
+    diff.nodes.insert(n.node);
+    diff.before.insert(n.node);
+  }
+  std::unordered_set<flecs::entity_t> there;
+  for (const NodeSnapshot& n : now.nodes) {
+    diff.nodes.insert(n.node);
+    there.insert(n.node);
+    const auto at = old.find(n.node);
+    if (at == old.end()) {
+      diff.changed.push_back({.now = &n});
+      continue;
+    }
+    if (*at->second == n) {
+      continue;
+    }
+    NodeChange change{.now = &n, .old = at->second};
+    for (const ComponentSnapshot& component : n.components) {
+      if (const ComponentSnapshot* was = findComponent(*at->second, component.id); was == nullptr || *was != component) {
+        change.components.push_back({.now = &component, .old = was});
+      }
+    }
+    for (const ComponentSnapshot& component : at->second->components) {
+      if (findComponent(n, component.id) == nullptr) {
+        change.components.push_back({.old = &component});
+      }
+    }
+    diff.changed.push_back(std::move(change));
+  }
+  for (const NodeSnapshot& n : before.nodes) {
+    if (!there.contains(n.node)) {
+      diff.removed.push_back(n.node);
+    }
+  }
+  return diff;
+}
+
 // The component changes of one template entity into its instance entity.
-bool applyComponents(flecs::world& world, const NodeSnapshot& before, const NodeSnapshot& now, flecs::entity node,
+bool applyComponents(flecs::world& world, const NodeChange& change, flecs::entity node,
                      flecs::entity entity, const InstanceMap& map, const std::unordered_set<flecs::entity_t>& nodes,
                      PathMapper& paths) {
   bool changed = false;
-  for (const ComponentSnapshot& component : now.components) {
+  for (const NodeChange::Component& one : change.components) {
+    const ComponentSnapshot* old = one.old;
+    if (one.now == nullptr) {
+      if (const flecs::entity type = world.entity(old->id); entity.has(type)) {
+        entity.remove(type);
+        dropOverrides(entity, old->id);
+        changed = true;
+      }
+      continue;
+    }
+    const ComponentSnapshot& component = *one.now;
     const flecs::entity type = world.entity(component.id);
-    const ComponentSnapshot* old = findComponent(before, component.id);
     if (old == nullptr) {
       if (!entity.has(type)) {
         copyValue(world, node, entity, component.id);
@@ -568,85 +646,67 @@ bool applyComponents(flecs::world& world, const NodeSnapshot& before, const Node
       }
     }
   }
-  for (const ComponentSnapshot& old : before.components) {
-    if (findComponent(now, old.id) == nullptr && entity.has(world.entity(old.id))) {
-      entity.remove(world.entity(old.id));
-      dropOverrides(entity, old.id);
-      changed = true;
-    }
-  }
   return changed;
 }
 
-// Brings one instance from `before` to `now`.
-bool applyToInstance(flecs::world& world, flecs::entity root, const TemplateSnapshot& before,
-                     const TemplateSnapshot& now, flecs::entity instance) {
-  std::unordered_set<flecs::entity_t> nodes;
-  for (const NodeSnapshot& n : before.nodes) {
-    nodes.insert(n.node);
-  }
-  for (const NodeSnapshot& n : now.nodes) {
-    nodes.insert(n.node);
-  }
-  InstanceMap map = mapInstance(instance, root, nodes);
+// Brings one instance of `root` up to date.
+bool applyToInstance(flecs::world& world, flecs::entity root, const TemplateDiff& diff, flecs::entity instance) {
+  InstanceMap map = mapInstance(instance, root, diff.nodes);
   bool changed = false;
   // Removed template entities: their copies go (with what the application put into them).
-  for (const NodeSnapshot& old : before.nodes) {
-    if (findNode(now, old.node) != nullptr) {
-      continue;
-    }
-    const auto at = map.find(old.node);
+  for (const flecs::entity_t removed : diff.removed) {
+    const auto at = map.find(removed);
     if (at != map.end() && at->second.is_alive() && at->second != instance) {
       at->second.destruct();
       changed = true;
     }
-    map.erase(old.node);
+    map.erase(removed);
   }
   // Added ones: copied with their new descendants (those that existed are moved below).
-  for (const NodeSnapshot& added : now.nodes) {
-    if (findNode(before, added.node) != nullptr || map.contains(added.node)) {
+  for (const NodeChange& change : diff.changed) {
+    if (change.old != nullptr || map.contains(change.now->node)) {
       continue;
     }
-    const auto parent = map.find(added.parent);
+    const auto parent = map.find(change.now->parent);
     if (parent == map.end() || !parent->second.is_alive()) {
       continue;
     }
     copyNode(
-        world.entity(added.node), parent->second,
-        [&](flecs::entity child) { return findNode(before, child.id()) == nullptr; }, map, true);
+        world.entity(change.now->node), parent->second,
+        [&](flecs::entity child) { return !diff.before.contains(child.id()); }, map, true);
     changed = true;
   }
   // Moved ones, renamed ones and component changes.
   PathMapper paths{root, map};
-  for (const NodeSnapshot& n : now.nodes) {
-    const NodeSnapshot* old = findNode(before, n.node);
+  for (const NodeChange& change : diff.changed) {
+    const NodeSnapshot& n = *change.now;
     const auto at = map.find(n.node);
-    if (old == nullptr || at == map.end() || !at->second.is_alive()) {
+    if (change.old == nullptr || at == map.end() || !at->second.is_alive()) {
       continue;
     }
     const flecs::entity entity = at->second;
-    if (old->parent != n.parent) {
+    if (change.old->parent != n.parent) {
       const auto parent = map.find(n.parent);
       if (parent != map.end() && parent->second.is_alive()) {
         entity.child_of(parent->second);
         changed = true;
       }
     }
-    if (old->name != n.name && entity != instance && !n.name.empty() &&
+    if (change.old->name != n.name && entity != instance && !n.name.empty() &&
         !entity.parent().lookup(n.name.c_str()).is_valid()) {
       entity.set_name(n.name.c_str());
       changed = true;
     }
-    changed = applyComponents(world, *old, n, world.entity(n.node), entity, map, nodes, paths) || changed;
+    changed = applyComponents(world, change, world.entity(n.node), entity, map, diff.nodes, paths) || changed;
   }
   // Child order, where the template's changed.
-  for (const NodeSnapshot& n : now.nodes) {
-    const NodeSnapshot* old = findNode(before, n.node);
+  for (const NodeChange& change : diff.changed) {
+    const NodeSnapshot& n = *change.now;
     const auto at = map.find(n.node);
-    if ((old != nullptr && old->children == n.children) || at == map.end() || !at->second.is_alive()) {
+    if ((change.old != nullptr && change.old->children == n.children) || at == map.end() || !at->second.is_alive()) {
       continue;
     }
-    changed = reorder(at->second, n.children, old != nullptr ? old->children : n.children, map) || changed;
+    changed = reorder(at->second, n.children, change.old != nullptr ? change.old->children : n.children, map) || changed;
   }
   if (changed) {
     markLayoutDirty(instance);
@@ -671,11 +731,12 @@ bool syncTemplate(flecs::world& world, flecs::entity root,
     return false;
   }
   const TemplateSnapshot before = std::move(at->second);
+  const TemplateDiff diff = diffOf(before, now);
   at->second = now;
   bool changed = false;
   for (const flecs::entity instance : instances(root)) {
     if (instance.is_alive()) {  // else it went with another template's change
-      changed = applyToInstance(world, root, before, now, instance) || changed;
+      changed = applyToInstance(world, root, diff, instance) || changed;
     }
   }
   return changed;
@@ -863,7 +924,7 @@ flecs::entity templateFrom(flecs::entity source, std::string_view name, bool mak
   }
   syncTemplates(world);  // what is copied is up to date
   Copies copies;
-  detail::SubtreeCopy options{.prefab = true, .nameRoot = false, .includeChild = {}, .copied = [&](flecs::entity from, flecs::entity to) {
+  detail::SubtreeCopy options{.prefab = true, .nameRoot = false, .leaveOut = 0, .includeChild = {}, .copied = [&](flecs::entity from, flecs::entity to) {
                                 copies.emplace_back(from, to);
                               }};
   const flecs::entity made = detail::copySubtree(source, scope, options);
@@ -963,7 +1024,7 @@ flecs::entity copyIntoTemplate(flecs::entity source, flecs::entity parent) {
   };
   collect(into);
   Copies copies;
-  detail::SubtreeCopy options{.prefab = false, .nameRoot = false, .includeChild = {}, .copied = [&](flecs::entity from, flecs::entity to) {
+  detail::SubtreeCopy options{.prefab = false, .nameRoot = false, .leaveOut = 0, .includeChild = {}, .copied = [&](flecs::entity from, flecs::entity to) {
                                 copies.emplace_back(from, to);
                               }};
   const flecs::entity made = detail::copySubtree(source, parent, options);

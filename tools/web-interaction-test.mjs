@@ -511,6 +511,9 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('Tab', 'Tab', 9, '');  // Badge
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: templates badge on, 3 of 3 cards follow/, 'a badge on every card');
+    await expectLine(/sandbox: templates variant follows the badge, keeps its color/, 'the card made from a variant');
+    await pause(300);
+    await shoot('templates-page');
     for (let i = 0; i < 3; i++) {
       await key('Tab', 'Tab', 9, '');  // Add, Revert, Print
     }

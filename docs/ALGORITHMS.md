@@ -708,7 +708,9 @@ in the same commit (see `CLAUDE.md`).
 - **Template sync.** Per marked template: a snapshot (depth first: each entity's parent,
   name, ordered children and, per data component, the JSON of each described field of
   editable ones, or only its presence) is compared with the one taken at the last sync
-  (taken at the first `instantiate` or sync); equal snapshots end it. Otherwise the
+  (taken at the first `instantiate` or sync); equal snapshots end it. Otherwise
+  what differs is listed once (`TemplateDiff`: removed entities, and changed or added ones
+  with their changed components), so each instance costs its walk and these. The
   instances are found (one pass per round of the sync over all `InstanceOf` with
   `EcsQueryMatchPrefab`, so instances inside other templates count, grouped by the templates
   marked in that round and made only when one of them did change) and each is mapped template entity -> instance entity by a
