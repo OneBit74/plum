@@ -4085,7 +4085,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 | `hovered(ui)` | The entity under the pointer in select mode, invalid when none. |
 | `handlePosition(ui, Handle)` | Where a handle of the selection is drawn (its center, in the coordinates of the application's window that shows the selection; `Handle::Move`: the center of the area that moves it; `Handle::Pivot`: the point turns go about); nullopt while off, with nothing selected, or when the selection has no such handle. For tests and tools. |
 | `renderView(ui)`, `renderViewTransform(ui)`, `renderViewHandlePosition(ui, Handle)`, `renderViewHovered(ui)` | The render view's panel (in the Inspector's world; invalid while off), the transform from the application's window pixels to the Inspector window's it last drew with (nullopt when it drew nothing; its scale is the zoom), where a handle of the selection is drawn in the view (Inspector window pixels; nullopt when the view does not show the selection), and the entity outlined under the pointer in the view. For tests and tools. |
-| `selectAsset(ui, path)`, `selectedAsset(ui)` | Selects a file or folder in the Assets panel (relative to the asset root, `/` between folders; `""`: nothing) and opens the folders around it; what is selected there, empty when nothing is. A path that does not exist is dropped when the panel looks. Kept while dev mode is off. |
+| `selectAsset(ui, path)`, `selectedAsset(ui)` | Selects a file or folder in the Assets panel (relative to the asset root, `/` between folders; `""`: nothing), opens the folders around it and clears a filter that would hide it; what is selected there, empty when nothing is. A path that does not exist is dropped when the panel looks. Kept while dev mode is off. |
 | `assetTree(ui)`, `assetPreview(ui)` | The Assets panel's `TreeView` and its preview pane (in the Inspector's world), invalid while off. For tests and tools. |
 | `themeList(ui)`, `themeEditor(ui, name)` | The Theme panel's `Dropdown` of themes, and the editor of a value of the shown theme (a `ColorPicker` for `"Accent"`, a `NumberField` for `"windowRadius"`), in the Inspector's world; invalid while off. For tests and tools. |
 | `undoStack(ui)` | The Inspector's `UndoStack`: every change it made to the application's world, as undo steps (labels such as `Change BoxVisual.size.x`, `Add Tooltip`, `Turn Button`). Null before dev tools are installed. |
@@ -4291,13 +4291,19 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   the caches given to `registerImageAssets` / `registerFontAssets`; the tree's tooltip
   names it) as a tree, folders first, without hidden files (names starting with a dot). An
   icon tells by the extension what a file is: an image, a font, a sound (WAV, OGG, MP3, FLAC,
-  Opus, M4A, AAC, AIFF) or something else.
+  Opus, M4A, AAC, AIFF) or something else. The field above the tree filters: it lists the
+  files and folders with that text in their path (either case), in all folders, with the
+  folders that lead to them (the first 10,000 entries are searched, linked folders not).
+  *Copy path* in a row's right-click menu puts the path on the clipboard as
+  `ImageVisual::path` or `TextVisual::fontPath` take it (needs `DevToolsConfig::clipboard`).
   Below it a preview of the selected file, with its path as `ImageVisual::path` or
   `TextVisual::fontPath` take it and its size:
   - an **image** (PNG, JPEG, TGA, BMP), fitted into the pane (enlarged at most 16 times)
     over checkered squares that show where it is translucent;
   - a **font** (TTF, OTF) as sample lines of 12 to 56 px in a script it has (Latin, Hebrew,
     Arabic, Greek or Cyrillic), or the text typed into the field above them;
+  - a **text** (any file that is UTF-8: `.txt`, `.plum`, `.json`...), its first 200 lines or
+    16 KB;
   - other files have no preview, and a file that cannot be read says so.
 
   **Drag a file** out of the tree to use it; a label at the pointer says what letting it go

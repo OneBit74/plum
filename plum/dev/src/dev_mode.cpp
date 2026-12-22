@@ -1111,7 +1111,7 @@ class Inspector final : public DevHooks {
     tree_.observe<TreeExpanded>([this](TreeExpanded&) { refreshTree(); });
     templates_ = std::make_unique<TemplatePanel>(page(leftTabs), *editor_, small, keptTemplates_,
                                                  [this](flecs::entity e) { select(e); });
-    assets_ = std::make_unique<AssetBrowser>(page(leftTabs), assetRoot(app), shownAssets_, small);
+    assets_ = std::make_unique<AssetBrowser>(page(leftTabs), assetRoot(app), shownAssets_, config_.clipboard, small);
     theme_ = std::make_unique<ThemePanel>(page(leftTabs), app, history_, writes_, config_.clipboard, small);
     connectTree(tree_, scroll, small);
     connectTree(templates_->tree(), templates_->scroll(), small);
@@ -1141,7 +1141,7 @@ class Inspector final : public DevHooks {
     });
     scroll.set<ContextMenu>({.items = treeMenuItems({}, {}), .size = small});
     tree.observe<ContextRequested>([this, tree, scroll](ContextRequested& request) {
-      if (const flecs::entity row = rowAt(tree, request.position); row.is_valid()) {
+      if (const flecs::entity row = treeRowAt(tree, request.position); row.is_valid()) {
         select(appEntity(row.get<TreeRow>().key));
       }
       scroll.ensure<ContextMenu>().items = treeMenuItems(selected(), clipboard_);
@@ -1162,24 +1162,6 @@ class Inspector final : public DevHooks {
   // The application's entity with id `key` (the tree's keys).
   [[nodiscard]] flecs::entity appEntity(std::uint64_t key) const {
     return appRoot_.is_valid() ? flecs::entity{appRoot_.world().c_ptr(), key} : flecs::entity{};
-  }
-
-  // The row of `tree` under `at` (Inspector window pixels), in each row's own coordinates.
-  [[nodiscard]] static flecs::entity rowAt(flecs::entity tree, glm::vec2 at) {
-    flecs::entity found;
-    tree.children([&](flecs::entity row) {
-      const WorldTransform2D* world = row.try_get<WorldTransform2D>();
-      const LayoutRect* rect = row.try_get<LayoutRect>();
-      if (found.is_valid() || !row.has<TreeRow>() || world == nullptr || rect == nullptr ||
-          std::abs(glm::determinant(world->matrix)) < 1e-12F) {
-        return;
-      }
-      const glm::vec2 local{glm::inverse(world->matrix) * glm::vec3{at, 1.0F}};
-      if (local.x >= 0.0F && local.y >= 0.0F && local.x <= rect->size.x && local.y <= rect->size.y) {
-        found = row;
-      }
-    });
-    return found;
   }
 
   // A structure edit of the selection (menu or key), then the selection where the edit went.

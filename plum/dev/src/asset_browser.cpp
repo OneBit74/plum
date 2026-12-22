@@ -31,6 +31,7 @@ namespace fs = std::filesystem;
 constexpr float kReadInterval = 1.0F;  // seconds between two looks at the folders
 constexpr float kMargin = 12.0F;       // around the fitted image
 constexpr float kBackdropZ = 0.5F;     // between the pane's box (0) and the image (1)
+constexpr float kPaneTop = 4.0F;       // between the filter field and the tree
 constexpr std::array kSampleSizes{12.0F, 16.0F, 24.0F, 36.0F, 56.0F};
 
 // Tried in order: the first a font has every character of.
@@ -83,6 +84,54 @@ AssetKind assetKind(const fs::path& file) {
   return std::ranges::contains(kSounds, std::string_view{extension}) ? AssetKind::Sound : AssetKind::Other;
 }
 
+std::optional<TextStart> readTextStart(const fs::path& file, std::size_t maxBytes, int maxLines) {
+  std::FILE* in = openFile(file, "rb");
+  if (in == nullptr) {
+    return std::nullopt;
+  }
+  std::string bytes(maxBytes + 1, '\0');  // one more: is there more?
+  bytes.resize(std::fread(bytes.data(), 1, bytes.size(), in));
+  const bool failed = std::ferror(in) != 0;
+  (void)std::fclose(in);
+  if (failed) {
+    return std::nullopt;
+  }
+  TextStart start;
+  if (bytes.size() > maxBytes) {
+    start.cut = true;
+    // Not in the middle of a character: back to before its first byte.
+    std::size_t end = maxBytes;
+    while (end > 0 && maxBytes - end < 3 && (static_cast<unsigned char>(bytes[end]) & 0xC0U) == 0x80U) {
+      --end;
+    }
+    bytes.resize(end);
+  }
+  std::string_view rest{bytes};
+  if (rest.starts_with("\xEF\xBB\xBF")) {
+    rest.remove_prefix(3);
+  }
+  int lines = 1;
+  for (const char c : rest) {
+    if (c == '\n' && ++lines > maxLines) {
+      start.cut = true;
+      break;
+    }
+    if (c == '\t') {
+      start.text += "    ";
+    } else if (c == '\n' || static_cast<unsigned char>(c) >= 0x20U) {
+      start.text += c;
+    } else if (c != '\r') {
+      return std::nullopt;  // control characters: no text
+    }
+  }
+  // Decoding writes U+FFFD for what is no UTF-8 (a file that has that character itself is text).
+  std::string again;
+  for (const char32_t c : decodeUtf8(start.text)) {
+    appendUtf8(again, c);
+  }
+  return again == start.text ? std::optional{std::move(start)} : std::nullopt;
+}
+
 // Told apart by shape and by color.
 std::vector<TreeIcon> assetIcons() {
   Path image;  // a picture of hills under a sun
@@ -112,20 +161,37 @@ std::vector<TreeIcon> assetIcons() {
 void AssetBrowserState::select(std::string_view path) {
   const std::u8string normal = pathOf(path).lexically_normal().generic_u8string();
   selected.assign(normal.begin(), normal.end());
+  if (!containsText(selected, filter)) {
+    filter.clear();
+  }
   for (std::size_t at = selected.find('/'); at != std::string::npos; at = selected.find('/', at + 1)) {
     expanded.insert(selected.substr(0, at));
   }
   changed = true;
 }
 
-AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, AssetBrowserState& state, float textSize)
-    : root_(std::move(root)), state_(state) {
+AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, AssetBrowserState& state,
+                           IClipboard* clipboard, float textSize)
+    : root_(std::move(root)), state_(state), clipboard_(clipboard) {
   state_.changed = true;
   split_ = spawn(parent, SplitPane{.vertical = true, .ratios = {1.0F, 1.0F}, .minPane = 80.0F},
                  LayoutItem{SizeRule::grow(), SizeRule::grow()}, Persist{"plum-dev/assets"});
   // Sideways too, as the entity tree: a long name must not push the panel wider.
+  const flecs::entity top = spawn(
+      split_, LayoutContainer{.direction = LayoutDirection::Column, .gap = kPaneTop, .align = LayoutAlign::Stretch});
+  filter_ = spawn(top, TextField{.size = textSize, .placeholder = "Filter files"},
+                  Tooltip{.text = "Shows the files with this in their path, in all folders"});
+  filter_.observe<TextChanged>([this](flecs::entity field) {
+    state_.filter = field.get<TextField>().text();
+    closed_.clear();
+    state_.changed = true;
+    requestFrame(tree_.world());
+  });
+  found_ = makeLabel(top, "", textSize, ThemeColor::TextDim);
+  found_.ensure<TextVisual>().wrap = true;
+  found_.add<Hidden>();
   const flecs::entity scroll =
-      spawn(split_, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
+      spawn(top, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
             LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{.horizontal = true},
             surface(ThemeColor::Surface, ThemeRadius::Control));
   tree_ = spawn(scroll, TreeView{.size = textSize, .dragOut = true, .icons = assetIcons()});
@@ -133,8 +199,10 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
     std::error_code error;
     const fs::path absolute = fs::absolute(*root_, error);
     tree_.set<Tooltip>({.text = "The files in " + pathText(error ? *root_ : absolute) +
-                                  ". Drag an image or a font onto Details or Render to use it"});
+                                  ". Drag an image or a font onto Details or Render to use it; right click to copy "
+                                  "a path"});
   }
+  connectMenu(scroll, textSize);
   // The tree's handlers only note what to do: loading happens in refresh(), outside the
   // delivery of events.
   tree_.observe<TreeExpanded>([this](TreeExpanded& event) {
@@ -142,7 +210,13 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
       return;
     }
     const std::string& path = paths_[event.key - 1];
-    if (event.expanded) {
+    if (!state_.filter.empty()) {  // for as long as this filter stays
+      if (event.expanded) {
+        closed_.erase(path);
+      } else {
+        closed_.insert(path);
+      }
+    } else if (event.expanded) {
       state_.expanded.insert(path);
     } else {
       state_.expanded.erase(path);
@@ -193,7 +267,35 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
                                  .align = LayoutAlign::Stretch},
                  LayoutItem{.width = SizeRule::grow(), .height = SizeRule::grow(), .minSize = {0.0F, 0.0F}},
                  ScrollContainer{}, surface(ThemeColor::Surface, ThemeRadius::Control));
+  textPane_ = spawn(preview_,
+                    LayoutContainer{.direction = LayoutDirection::Column, .padding = {10.0F, 8.0F, 10.0F, 8.0F},
+                                    .align = LayoutAlign::Stretch},
+                    LayoutItem{.width = SizeRule::grow(), .height = SizeRule::grow(), .minSize = {0.0F, 40.0F}},
+                    ScrollContainer{}, surface(ThemeColor::Surface, ThemeRadius::Control), Hidden{});
+  text_ = makeLabel(textPane_, "", textSize);
+  text_.ensure<TextVisual>().wrap = true;
   clear();
+}
+
+// A right click selects the row under it and offers its path.
+void AssetBrowser::connectMenu(flecs::entity scroll, float textSize) {
+  scroll.set<ContextMenu>({.items = {{.label = "Copy path"}}, .size = textSize});
+  tree_.observe<ContextRequested>([this, scroll](ContextRequested& request) {
+    if (const flecs::entity row = treeRowAt(tree_, request.position); row.is_valid()) {
+      if (const std::uint64_t key = row.get<TreeRow>().key; key != 0 && key <= paths_.size()) {
+        state_.selected = paths_[key - 1];
+        state_.changed = true;
+        requestFrame(tree_.world());
+      }
+    }
+    scroll.ensure<ContextMenu>().items.front().enabled = clipboard_ != nullptr && !state_.selected.empty();
+    scroll.modified<ContextMenu>();
+  });
+  scroll.observe<MenuChosen>([this](MenuChosen&) {
+    if (clipboard_ != nullptr && !state_.selected.empty()) {
+      clipboard_->setClipboardText(state_.selected);
+    }
+  });
 }
 
 AssetBrowser::~AssetBrowser() {
@@ -223,38 +325,59 @@ std::uint64_t AssetBrowser::keyOf(const std::string& path) {
   return at->second;
 }
 
-// The entries of `folder` ("": the root), folders first, and those of its expanded folders.
-void AssetBrowser::list(const std::string& folder, int depth, std::vector<TreeItem>& items) {
+// A filter opens every folder that holds a match, until it is closed by hand.
+bool AssetBrowser::expandedNow(const std::string& path) const {
+  return state_.filter.empty() ? state_.expanded.contains(path) : !closed_.contains(path);
+}
+
+// The entries of `folder` ("": the root), folders first, and those of its expanded folders;
+// with a filter the matches in all folders instead, and the folders that hold them.
+bool AssetBrowser::list(const std::string& folder, int depth, std::vector<TreeItem>& items) {
   struct Entry {
     std::string name;
     std::string sortedBy;
     bool isFolder{false};
+    bool isLink{false};
   };
   std::vector<Entry> entries;
   std::error_code error;
   const fs::path directory = folder.empty() && root_->empty() ? fs::path{"."} : fileOf(folder);
+  const bool filtered = !state_.filter.empty();
   for (fs::directory_iterator at{directory, error}, end; !error && at != end; at.increment(error)) {
+    if (filtered && ++searched_ > kMaxSearched) {
+      break;
+    }
     std::string name = pathText(at->path().filename());
     if (name.starts_with('.')) {
       continue;  // .DS_Store, .git...
     }
     std::error_code unknown;
     const bool isFolder = at->is_directory(unknown);
-    entries.push_back({.name = name, .sortedBy = lower(name), .isFolder = isFolder});
+    entries.push_back({.name = name, .sortedBy = lower(name), .isFolder = isFolder, .isLink = at->is_symlink(unknown)});
   }
   std::ranges::sort(entries, [](const Entry& a, const Entry& b) {
     return a.isFolder != b.isFolder ? a.isFolder : std::tie(a.sortedBy, a.name) < std::tie(b.sortedBy, b.name);
   });
   constexpr int kFolderIcon = static_cast<int>(AssetKind::Other) + 1;
+  const std::size_t before = items.size();
   for (Entry& entry : entries) {
     const int icon = entry.isFolder ? kFolderIcon : static_cast<int>(assetKind(pathOf(entry.name)));
     const std::string path = folder.empty() ? entry.name : folder + "/" + entry.name;
     items.push_back({.key = keyOf(path), .label = std::move(entry.name), .depth = depth, .hasChildren = entry.isFolder,
                      .icon = icon});
-    if (entry.isFolder && state_.expanded.contains(path)) {
-      list(path, depth + 1, items);
+    if (!filtered) {
+      if (entry.isFolder && state_.expanded.contains(path)) {
+        list(path, depth + 1, items);
+      }
+      continue;
+    }
+    // A linked folder can lead back to one around it: it is not searched.
+    const bool holds = entry.isFolder && !entry.isLink && list(path, depth + 1, items);
+    if (!holds && !containsText(path, state_.filter)) {
+      items.pop_back();
     }
   }
+  return items.size() > before;
 }
 
 void AssetBrowser::readFolders() {
@@ -264,10 +387,18 @@ void AssetBrowser::readFolders() {
     state_.selected.clear();  // deleted or renamed
   }
   std::vector<TreeItem> items;
-  list({}, 0, items);
+  searched_ = 0;
+  const bool any = list({}, 0, items);
+  if (filter_.get<TextField>().text() != state_.filter) {  // cleared by a selection from code
+    filter_.ensure<TextField>().editor.setText(state_.filter);
+    filter_.modified<TextField>();
+  }
+  setText(found_, searched_ > kMaxSearched ? "Only the first " + std::to_string(kMaxSearched) + " files were searched"
+                                           : "No file has this in its path");
+  setShown(found_, !state_.filter.empty() && (!any || searched_ > kMaxSearched));
   std::vector<std::uint64_t> expanded;
   for (const TreeItem& item : items) {
-    if (item.hasChildren && state_.expanded.contains(paths_[item.key - 1])) {
+    if (item.hasChildren && expandedNow(paths_[item.key - 1])) {
       expanded.push_back(item.key);
     }
   }
@@ -320,7 +451,7 @@ void AssetBrowser::clear() {
   samples_.clear();
   setShown(nameRow_, false);
   setShown(facts_, false);
-  showNote("Select an image or a font to see it here");
+  showNote("Select an image, a font or a text to see it here");
 }
 
 void AssetBrowser::showNote(const std::string& text) {
@@ -328,6 +459,7 @@ void AssetBrowser::showNote(const std::string& text) {
   setShown(note_, true);
   setShown(area_, true);
   setShown(fontPane_, false);
+  setShown(textPane_, false);
 }
 
 void AssetBrowser::load() {
@@ -350,7 +482,7 @@ void AssetBrowser::load() {
     case AssetKind::Image: loadImage(); break;
     case AssetKind::Font: loadFont(); break;
     case AssetKind::Sound: showNote("A sound file: it cannot be played here"); break;
-    case AssetKind::Other: showNote("No preview for this kind of file"); break;
+    case AssetKind::Other: loadText(); break;
   }
 }
 
@@ -425,6 +557,25 @@ void AssetBrowser::loadFont() {
   setShown(fontPane_, true);
   lines_.ensure<ScrollContainer>().offset = {};
   showSample();
+}
+
+void AssetBrowser::loadText() {
+  const std::optional<TextStart> start = readTextStart(fileOf(loaded_));
+  if (!start) {
+    showNote("No preview for this kind of file");
+    return;
+  }
+  if (start->text.empty()) {
+    showNote("An empty file");
+    return;
+  }
+  setText(text_, start->text);
+  if (start->cut) {
+    setText(facts_, sizeText(loadedStamp_->size) + ", its start:");
+  }
+  setShown(area_, false);
+  setShown(textPane_, true);
+  textPane_.ensure<ScrollContainer>().offset = {};
 }
 
 void AssetBrowser::showSample() {

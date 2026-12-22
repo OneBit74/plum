@@ -475,7 +475,6 @@ TEST_F(AssetBrowserTest, AnImageIsFittedOverACheckeredBackdropInTheInspectorsWin
   EXPECT_TRUE(images.empty()) << "no placeholder";
   EXPECT_TRUE(says("cannot be read as an image"));
   select("readme.txt");
-  EXPECT_TRUE(says("No preview"));
   EXPECT_TRUE(says("5 bytes"));
 }
 
@@ -532,6 +531,167 @@ TEST_F(AssetBrowserTest, AFontShowsSampleLinesInAScriptItHasOrTheTypedText) {
   select("fonts/broken.otf");
   EXPECT_TRUE(says("cannot be read as a font"));
   EXPECT_FALSE(says("Hamburg"));
+}
+
+TEST_F(AssetBrowserTest, ATextFileShowsItsStart) {
+  registerCaches();
+  std::string longText;
+  for (int i = 1; i <= 300; ++i) {
+    longText += "line " + std::to_string(i) + "\n";
+  }
+  write("card.plum", "\xEF\xBB\xBFnode(\"Card\",\r\n\tfit)\r\n");
+  write("long.md", longText);
+  write("data.bin", std::string_view{"PK\x03\x04\0\0", 6});
+  write("empty.txt", "");
+  open();
+  select("card.plum");
+  EXPECT_TRUE(says("node(\"Card\",\n    fit)"));
+  EXPECT_FALSE(says("No preview"));
+  EXPECT_FALSE(says("its start"));
+  select("long.md");
+  EXPECT_TRUE(says("line 1\n"));
+  EXPECT_TRUE(says("line 200"));
+  EXPECT_FALSE(says("line 201"));
+  EXPECT_TRUE(says("its start"));
+  select("data.bin");
+  EXPECT_TRUE(says("No preview"));
+  EXPECT_FALSE(says("line 1"));
+  select("empty.txt");
+  EXPECT_TRUE(says("An empty file"));
+  // A change of the file shows.
+  select("readme.txt");
+  EXPECT_TRUE(says("hello"));
+  write("readme.txt", "goodbye");
+  frame(1.1F);
+  frame();
+  EXPECT_TRUE(says("goodbye"));
+}
+
+TEST_F(AssetBrowserTest, TextIsCutBetweenCharactersAndOnlyUtf8IsText) {
+  write("umlauts", "aäöü");  // 1 + 3 x 2 bytes
+  const auto start = [&](std::size_t bytes) { return dev::readTextStart(folder / "umlauts", bytes); };
+  EXPECT_EQ(start(7)->text, "aäöü");
+  EXPECT_FALSE(start(7)->cut);
+  EXPECT_EQ(start(6)->text, "aäö");
+  EXPECT_TRUE(start(6)->cut);
+  EXPECT_EQ(start(5)->text, "aäö");
+  EXPECT_EQ(start(4)->text, "aä");
+  write("latin1", "caf\xE9 au lait");
+  EXPECT_FALSE(dev::readTextStart(folder / "latin1").has_value());
+  EXPECT_FALSE(dev::readTextStart(folder / "missing").has_value());
+}
+
+// The filter field and the menu of the tree.
+class AssetFilterTest : public AssetBrowserTest {
+ protected:
+  void type(const std::string& text) {
+    filterField().ensure<TextField>().editor.setText(text);
+    filterField().emit<TextChanged>();
+    frame();
+    frame();
+  }
+  [[nodiscard]] flecs::entity filterField() const {
+    flecs::entity field;
+    dev::inspectorWindow(*ui).world().each([&](flecs::entity e, const TextField& f) {
+      if (f.placeholder == "Filter files") {
+        field = e;
+      }
+    });
+    return field;
+  }
+  [[nodiscard]] bool paneSays(std::string_view text) const {
+    std::vector<const TextVisual*> found;
+    collect(filterField().parent(), found);
+    return std::ranges::any_of(found, [text](const TextVisual* t) { return t->text.contains(text); });
+  }
+};
+
+TEST_F(AssetFilterTest, TheFilterListsMatchesInAllFoldersAndTheirFolders) {
+  registerCaches();
+  write("images/more/Icon-small.png", "");
+  open();
+  ASSERT_THAT(rows(), ElementsAre("fonts", "images", "readme.txt"));
+  type("ICON");
+  EXPECT_THAT(rows(), ElementsAre("images", "  more", "    Icon-small.png", "  icon.png"));
+  const flecs::entity tree = dev::assetTree(*ui);
+  EXPECT_EQ(tree.get<TreeView>().expanded.size(), 2U);  // open down to the matches
+  type("fonts/h");  // the path counts, so a folder's name lists what is in it
+  EXPECT_THAT(rows(), ElementsAre("fonts", "  hebrew.ttf"));
+  // A new file that matches shows at the next look.
+  write("fonts/hand.ttf", "");
+  frame(1.1F);
+  EXPECT_THAT(rows(), ElementsAre("fonts", "  hand.ttf", "  hebrew.ttf"));
+  // A folder closed by hand stays closed, until another text is typed.
+  tree.emit<TreeExpanded>({.key = tree.get<TreeView>().items[0].key, .expanded = false});
+  frame();
+  frame();
+  EXPECT_TRUE(tree.get<TreeView>().expanded.empty());
+  type("nothing like it");
+  EXPECT_TRUE(rows().empty());
+  EXPECT_TRUE(paneSays("No file has this"));
+  type("");  // the folders open before are, and no others
+  EXPECT_THAT(rows(), ElementsAre("fonts", "images", "readme.txt"));
+  EXPECT_FALSE(paneSays("No file has this"));
+}
+
+TEST_F(AssetFilterTest, AFileSelectedFromCodeIsShownInSpiteOfTheFilter) {
+  registerCaches();
+  open();
+  type("hebrew");
+  select("fonts/hebrew.ttf");
+  EXPECT_EQ(filterField().get<TextField>().text(), "hebrew");
+  select("images/icon.png");
+  EXPECT_EQ(filterField().get<TextField>().text(), "");
+  EXPECT_TRUE(std::ranges::contains(rows(), std::string{"  icon.png"}));
+}
+
+TEST_F(AssetFilterTest, ALinkBackToAFolderAroundItIsNotSearched) {
+  std::error_code error;
+  fs::create_directory_symlink(folder, folder / "images" / "loop", error);
+  if (error) {
+    GTEST_SKIP() << "no links here: " << error.message();
+  }
+  registerCaches();
+  open();
+  type("readme");
+  EXPECT_THAT(rows(), ElementsAre("readme.txt"));
+}
+
+TEST_F(AssetFilterTest, TheMenuCopiesTheFilesPath) {
+  class FakeClipboard final : public IClipboard {
+   public:
+    [[nodiscard]] std::string clipboardText() const override { return text; }
+    void setClipboardText(std::string_view copied) override { text = copied; }
+    std::string text;
+  } clipboard;
+  registerCaches();
+  dev::install(*ui, {.clipboard = &clipboard});
+  open();
+  select("images/icon.png");
+  const flecs::entity tree = dev::assetTree(*ui);
+  const auto item = std::ranges::find(tree.get<TreeView>().items, std::string{"broken.png"}, &TreeItem::label);
+  ASSERT_NE(item, tree.get<TreeView>().items.end());
+  const flecs::entity row = treeRow(tree, item->key);
+  const glm::vec2 at = transformPoint(row.get<WorldTransform2D>().matrix, row.get<LayoutRect>().size * 0.5F);
+  system.made.front()->pointerState = {.position = at, .inside = true};
+  frame();
+  system.made.front()->pointerState.secondaryPresses = {at};  // a right click selects the row
+  frame();
+  system.made.front()->pointerState.secondaryPresses.clear();
+  frame();
+  EXPECT_EQ(dev::selectedAsset(*ui), "images/broken.png");
+  flecs::entity menu;
+  dev::inspectorWindow(*ui).world().each([&](flecs::entity e, const ContextMenu& m) {
+    if (m.open) {
+      menu = e;
+    }
+  });
+  ASSERT_TRUE(menu.is_valid());
+  ASSERT_EQ(menu.get<ContextMenu>().items.size(), 1U);
+  EXPECT_EQ(menu.get<ContextMenu>().items[0].label, "Copy path");
+  EXPECT_TRUE(menu.get<ContextMenu>().items[0].enabled);
+  menu.emit<MenuChosen>({.index = 0, .path = {0}});
+  EXPECT_EQ(clipboard.text, "images/broken.png");
 }
 
 TEST_F(AssetBrowserTest, TheSelectionAndFoldersAreKeptWhileDevModeIsOff) {
