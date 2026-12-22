@@ -738,7 +738,7 @@ in the same commit (see `CLAUDE.md`).
   instance follows this chain to the first step whose instance root lies inside the copied
   subtree (`nestedNode`) and points there; entities without such a step are the new
   template's own. Cost: O(entities x depth).
-- **Template preview** (`plum/dev/src/dev_mode.cpp`, `showInView`). An entity of a template
+- **Template preview** (`plum/dev/src/template_preview.cpp`, `standInFor`). An entity of a template
   has no layout, so the Inspector's render view shows an instance under an entity outside
   the scene, laid out with it (`UiSystem::setDevRoots`). The selection is mapped to it by
   `InstanceOf` and clicks back the same way. A handle drag writes to the preview while it
@@ -785,7 +785,8 @@ in the same commit (see `CLAUDE.md`).
 ## Inspector
 
 `plum/dev/src/entity_tree.cpp`, `plum/dev/src/detail_panel.cpp`, `plum/dev/src/select_mode.cpp`,
-`plum/dev/src/dev_mode.cpp`
+`plum/dev/src/app_selection.cpp`, `plum/dev/src/view_interaction.cpp`,
+`plum/dev/src/entities_panel.cpp`, `plum/dev/src/dev_mode.cpp`
 
 - **Entity tree items** are rebuilt from the application's world after each application
   update: a depth-first walk from the roots (the main root, parentless `NativeWindow`s)

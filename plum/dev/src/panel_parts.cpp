@@ -71,6 +71,24 @@ bool isOnPanel(flecs::entity panel, glm::vec2 at) {
   return isShown(panel) && detail::localInRect(panel, at).has_value();
 }
 
+void showPage(flecs::entity page, std::string_view key) {
+  flecs::entity tabs = page.parent();
+  while (tabs.is_valid() && tabs.id() != 0 && !tabs.has<Tabs>()) {
+    tabs = tabs.parent();
+  }
+  if (!tabs.is_valid() || tabs.id() == 0) {
+    return;
+  }
+  const Tabs& shown = tabs.get<Tabs>();
+  for (std::size_t i = 0; i < shown.labels.size(); ++i) {
+    if (tabKey(shown, i) == key && shown.selected != static_cast<int>(i)) {
+      tabs.ensure<Tabs>().selected = static_cast<int>(i);
+      tabs.modified<Tabs>();
+      return;
+    }
+  }
+}
+
 void drawCheckers(IRenderer& renderer, const Theme& theme, const ClipRect& area, const ClipRect& clip,
                   const EffectiveDrawOrder& order) {
   const ClipRect shown{glm::max(area.min, clip.min), glm::min(area.max, clip.max)};

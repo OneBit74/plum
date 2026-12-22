@@ -23,6 +23,8 @@ struct InspectorState {
   flecs::entity selected{};  // as last chosen; it may be gone by now: see selection()
   /// Selects an entity as a click does: also brings the tree that lists it to the front.
   std::function<void(flecs::entity)> select{};
+  /// Selects an entity and leaves the panels in front as they are.
+  std::function<void(flecs::entity)> selectQuietly{};
   /// Every edit the Inspector makes (kept while its window is closed: the shortcuts work
   /// again when it reopens).
   UndoStack history{};

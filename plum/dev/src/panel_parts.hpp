@@ -23,6 +23,8 @@ void setShown(flecs::entity e, bool shown);
 /// Whether `at` (pixels of the window `panel` is in) is on `panel`, in its own coordinates, and
 /// the panel shows.
 [[nodiscard]] bool isOnPanel(flecs::entity panel, glm::vec2 at);
+/// Brings the tab `key` that `page` is in to the front of its stack.
+void showPage(flecs::entity page, std::string_view key);
 /// Squares of two shades of the theme's Surface color over `area` cut to `clip`: the
 /// backdrop that shows where something drawn over it is translucent.
 void drawCheckers(IRenderer& renderer, const Theme& theme, const ClipRect& area, const ClipRect& clip,

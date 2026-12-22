@@ -1,0 +1,142 @@
+#include "entities_panel.hpp"
+
+#include <algorithm>
+#include <optional>
+#include <utility>
+
+#include "plum/core/profiling.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/native_window.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/spawn.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/ecs/theme.hpp"
+#include "plum/ecs/widgets.hpp"
+#include "tree_edit.hpp"
+
+namespace plum::dev {
+
+void EntitiesPanel::open(flecs::entity page, float textSize) {
+  page_ = page;
+  spawn(page, TextField{.size = textSize, .placeholder = "Filter"}).observe<TextChanged>([this](flecs::entity field) {
+    setFilterText(field.get<TextField>().text());
+  });
+  const flecs::entity options =
+      spawn(page, LayoutContainer{.direction = LayoutDirection::Row, .gap = 16, .align = LayoutAlign::Center});
+  spawn(options, Checkbox{.checked = filter_.widgetParts, .label = "Widget parts", .size = textSize},
+        Tooltip{.text = "Show the entities widgets make for themselves (labels, knobs, rows...)"})
+      .observe<Toggled>([this](Toggled& toggled) {
+        filter_.widgetParts = toggled.on;
+        refresh();
+      });
+  spawn(options, Checkbox{.checked = filter_.internals, .label = "Observers", .size = textSize},
+        Tooltip{.text = "Show flecs observers and systems (an entity's event handlers are its children)"})
+      .observe<Toggled>([this](Toggled& toggled) {
+        filter_.internals = toggled.on;
+        refresh();
+      });
+  // Sideways too: along an axis that does not scroll, its content's minimum would be its
+  // own, and a long name would push it (clip and scrollbar with it) over the next pane.
+  scroll_ = spawn(page, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
+                  LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{.horizontal = true}, BoxVisual{},
+                  Themed{.box = ThemeColor::Surface, .radius = ThemeRadius::Control});  // the tree's color below its rows
+  tree_ = spawn(scroll_, TreeView{.expanded = keptExpanded_, .size = textSize, .draggable = true},
+                Tooltip{.text = "Drag an entity onto another to move it there (between two rows: beside it). Right "
+                                "click for more: add, duplicate, copy and paste, delete. Keys: Delete, Ctrl+D, "
+                                "Ctrl+C, Ctrl+X, Ctrl+V, Alt+Up and Alt+Down (Cmd on a Mac)."});
+  reveal_ = state_.selected.is_valid() && !templateHolding(state_.selected).is_valid();
+  expandRoots_ = keptExpanded_.empty();  // first opened: one level shown
+}
+
+void EntitiesPanel::keepExpanded() {
+  if (tree_.is_alive()) {
+    keptExpanded_ = filter_.text.empty() ? tree_.get<TreeView>().expanded : unfilteredExpanded_;
+  }
+}
+
+void EntitiesPanel::close() {
+  page_ = {};
+  scroll_ = {};
+  tree_ = {};
+  filter_.text.clear();
+}
+
+// The tree's top entities: the application's root and its native windows.
+std::vector<flecs::entity> EntitiesPanel::roots() const {
+  std::vector<flecs::entity> found{state_.appRoot};
+  state_.appRoot.world().each([&found](flecs::entity window, const NativeWindow&) {
+    if (window.parent().id() == 0) {
+      found.push_back(window);
+    }
+  });
+  return found;
+}
+
+void EntitiesPanel::setFilterText(const std::string& text) {
+  if (text == filter_.text || !tree_.is_alive()) {
+    return;
+  }
+  TreeView& view = tree_.ensure<TreeView>();
+  if (filter_.text.empty()) {
+    unfilteredExpanded_ = view.expanded;  // given back when the filter is cleared
+  }
+  filter_.text = text;
+  if (text.empty()) {
+    view.expanded = unfilteredExpanded_;
+    reveal_ = state_.selected.is_alive();  // what was found stays in sight
+  }
+  tree_.modified<TreeView>();
+  expandMatches_ = !text.empty();
+  refresh();
+}
+
+void EntitiesPanel::refresh() {
+  if (!tree_.is_alive() || !state_.appRoot.is_alive()) {
+    return;
+  }
+  PLUM_ZONE_SCOPED_N("Inspector entity tree");
+  const std::vector<flecs::entity> tops = roots();
+  const TreeView& view = tree_.get<TreeView>();
+  std::vector<std::uint64_t> expanded = view.expanded;
+  if (!state_.selected.is_alive()) {
+    state_.selected = {};
+    reveal_ = false;
+  }
+  if (expandRoots_) {
+    expandRoots_ = false;
+    for (const flecs::entity top : tops) {
+      expanded.push_back(top.id());
+    }
+  }
+  if (reveal_) {  // selected from code: open its ancestors
+    for (flecs::entity e = state_.selected.parent(); e.id() != 0; e = e.parent()) {
+      if (!std::ranges::contains(expanded, e.id())) {
+        expanded.push_back(e.id());
+      }
+    }
+    reveal_ = false;
+  }
+  std::vector<TreeItem> items = entityTreeItems(tops, expanded, filter_);
+  if (expandMatches_) {  // a new filter text: open everything that leads to a match
+    expandMatches_ = false;
+    expanded.clear();
+    for (std::size_t i = 0; i + 1 < items.size(); ++i) {
+      if (items[i + 1].depth > items[i].depth) {
+        expanded.push_back(items[i].key);
+      }
+    }
+  }
+  const flecs::entity shown = shownInTree(state_.selected, tops, filter_);
+  const std::optional<std::uint64_t> selected =
+      shown.is_valid() ? std::optional{shown.id()} : std::optional<std::uint64_t>{};
+  if (items != view.items || expanded != view.expanded || selected != view.selected) {
+    TreeView& changed = tree_.ensure<TreeView>();
+    changed.items = std::move(items);
+    changed.expanded = std::move(expanded);
+    changed.selected = selected;
+    tree_.modified<TreeView>();
+  }
+}
+
+}  // namespace plum::dev
