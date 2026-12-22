@@ -206,7 +206,7 @@ int main() {
     // fields shrink with it, down to what their content needs.
     spawn(panel, DrawOrder{.z = 1.0F}, ResizeHandle{.max = {640.0F, 0.0F}}, Persist{"layout panel/grip"});
     buildScrollList(root, *settings);
-    buildAccentPicker(root, *settings);
+    buildAccentPicker(root);
     buildSettings(root, *settings);
     buildWidgets(root);
     buildGallery(root);
@@ -408,6 +408,40 @@ int main() {
       }
       static flecs::entity anchoredAssetsTab;
       static flecs::entity anchoredAsset;
+      // The Theme tab and its New button.
+      static flecs::entity anchoredThemeTab;
+      static flecs::entity anchoredNewTheme;
+      if (const flecs::entity inspector = dev::inspectorWindow(ui);
+          inspector.is_valid() && inspector.has<InCanvasWindow>()) {
+        const auto anchorAs = [](flecs::entity& known, flecs::entity e, const char* name) {
+          known = e;
+          e.set<Anchor>({name});
+          logAnchorsWhenLaidOut(e);
+        };
+        if (!anchoredThemeTab.is_alive()) {
+          flecs::entity found;
+          inspector.world().each([&](flecs::entity tab, const Tab&) {
+            tab.children([&](flecs::entity label) {
+              const TextVisual* text = label.try_get<TextVisual>();
+              found = text != nullptr && text->text == "Theme" ? tab : found;
+            });
+          });
+          if (found.is_valid()) {
+            anchorAs(anchoredThemeTab, found, "InspectorThemeTab");
+          }
+        }
+        const flecs::entity page = dev::themeList(ui).parent();
+        if (!anchoredNewTheme.is_alive() && !page.has<Hidden>()) {
+          flecs::entity found;
+          inspector.world().each([&](flecs::entity e, const Button& button) {
+            const bool isNew = button.label.is_alive() && button.label.get<TextVisual>().text == "New";
+            found = isNew && e.parent().parent() == page ? e : found;
+          });
+          if (found.is_valid()) {
+            anchorAs(anchoredNewTheme, found, "InspectorNewTheme");
+          }
+        }
+      }
       if (const flecs::entity inspector = dev::inspectorWindow(ui);
           inspector.is_valid() && inspector.has<InCanvasWindow>()) {
         if (!anchoredAssetsTab.is_alive()) {

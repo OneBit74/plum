@@ -1046,7 +1046,8 @@ returns the current one.
 | `windowRadius` | `float` | `10` | Corner radius of the `Window` role; `0` for square windows. |
 | `controlRadius` | `float` | `5` | Corner radius of the `Control` role; `0` for square controls. |
 
-`theme.radius(role)` returns the radius of a `ThemeRadius` role.
+`theme.radius(role)` returns the radius of a `ThemeRadius` role. Text sizes reach widgets when
+they are made; those already there keep theirs.
 
 The `ThemeColor` roles:
 
@@ -1074,6 +1075,40 @@ The `ThemeRadius` roles:
 | `Window` | `windowRadius` | Windows, panels, popups. |
 | `Control` | `controlRadius` | Buttons, fields, dropdowns, list rows. |
 | `Round` | fully round | Pills and circles: slider tracks and knobs, markers. |
+
+#### `Themes`
+
+**world singleton** · `ecs/themes.hpp`
+
+The named themes to choose from, there from the start with "Dark" and "Light". `Theme` stays
+what everything is drawn with; using a named theme puts its values there.
+
+```cpp
+plum::Theme ocean = plum::Theme::dark();
+ocean.set(plum::ThemeColor::Accent, {0.1F, 0.5F, 0.7F, 1.0F});
+plum::setTheme(world, "Ocean", ocean);  // adds it
+plum::keepThemes(world, settings);      // changes and the choice come back in the next run
+plum::useTheme(world, "Ocean");         // everything themed follows
+```
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `list` | `vector<NamedTheme>` (`name`, `theme`) | Dark, Light | The themes, in the order they are offered; names are unique. |
+| `used` | `string` | `"Dark"` | The name last used. |
+
+| Function | Meaning |
+|---|---|
+| `themesOf(world)`, `findTheme(world, name)` | The `Themes`; a theme's values, null when there is none. |
+| `currentTheme(world)` | The name of the shown theme (the one last used, or another with the same values); empty when the application set a `Theme` that is none of them. |
+| `setTheme(world, name, theme)` | Adds a theme or gives it new values; the world follows when it is the shown one. |
+| `useTheme(world, name)` | Shows it. |
+| `changeCurrentTheme(world, theme)` | Changes what is shown, and the named theme it is, if it is one. |
+| `renameTheme(world, name, to)`, `removeTheme(world, name)` | False for a taken or missing name, and for removing the last theme. Removing the shown one shows the next. |
+| `keepThemes(world, store, key)` | Applies the themes saved in the `SettingsStore`, then saves every change. Call it once, after adding your own themes: those are the baseline, and unchanged ones are not saved, so new values in the code show up. Themes of the code that were removed or renamed are there again in the next run. |
+
+To follow changes (a list of themes in a menu), observe the component:
+`world.observer<const plum::Themes>().event(flecs::OnSet).each(...)`. The Inspector's *Theme*
+tab edits these themes ([Dev mode](#dev-mode-and-the-inspector)).
 
 #### `Themed`
 
@@ -4042,6 +4077,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 | `renderView(ui)`, `renderViewTransform(ui)`, `renderViewHandlePosition(ui, Handle)`, `renderViewHovered(ui)` | The render view's panel (in the Inspector's world; invalid while off), the transform from the application's window pixels to the Inspector window's it last drew with (nullopt when it drew nothing; its scale is the zoom), where a handle of the selection is drawn in the view (Inspector window pixels; nullopt when the view does not show the selection), and the entity outlined under the pointer in the view. For tests and tools. |
 | `selectAsset(ui, path)`, `selectedAsset(ui)` | Selects a file or folder in the Assets panel (relative to the asset root, `/` between folders; `""`: nothing) and opens the folders around it; what is selected there, empty when nothing is. A path that does not exist is dropped when the panel looks. Kept while dev mode is off. |
 | `assetTree(ui)`, `assetPreview(ui)` | The Assets panel's `TreeView` and its preview pane (in the Inspector's world), invalid while off. For tests and tools. |
+| `themeList(ui)`, `themeEditor(ui, name)` | The Theme panel's `Dropdown` of themes, and the editor of a value of the shown theme (a `ColorPicker` for `"Accent"`, a `NumberField` for `"windowRadius"`), in the Inspector's world; invalid while off. For tests and tools. |
 | `undoStack(ui)` | The Inspector's `UndoStack`: every change it made to the application's world, as undo steps (labels such as `Change BoxVisual.size.x`, `Add Tooltip`, `Turn Button`). Null before dev tools are installed. |
 | `kAvailable` | Whether this build has dev tools. |
 | `kDevLayer` | 255: the draw layer dev tools use in the application's window. |
@@ -4053,7 +4089,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   screen-reader connection (its window only, `AccessWindows::NativeOnly`). Its frame
   demands are passed to the application's world, so `nextFrameIn(world)` covers them.
 - **Panels in a dock.** The entity tree (tab *Entities*), the templates (*Templates*) and the
-  asset browser (*Assets*), both behind it at first, the detail panel (*Details*) and the render
+  asset browser (*Assets*) and the themes (*Theme*), behind it at first, the detail panel (*Details*) and the render
   view (*Render*) are tabs of a `DockSpace` (see `DockSpace`): drag a tab
   onto an edge of another panel to put it beside, into the middle to stack it there, or
   out of the window into a window of its own (in the page: a window on the dev layer).
@@ -4231,6 +4267,16 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     do not run, and `Persist`, `NativeWindow` and `Modal` are taken off it.
   - What keeps a template's [behaviors](#behaviors) from running (a missing part) is said
     above its components.
+- **Theme:** the application's named themes ([`Themes`](#themes)) and the values of the shown
+  one. The list switches the application's theme; **New** adds a copy of the shown theme and
+  shows it, **Delete** removes it, and the name field renames it. Below: every color role (a
+  click on its swatch opens a picker), the corner radii and the text sizes (for widgets made
+  afterwards). The application follows in the same frame, and every change is an undo step.
+  - A theme the application set itself (`world.set<Theme>`) that is none of the named ones is
+    shown as *The application's own*: it can be edited, and typing a name adds it to the list.
+  - Changes last until the application ends, unless it calls `keepThemes`. **Copy C++** puts
+    the theme on the clipboard as code (needs `DevToolsConfig::clipboard`).
+  - The Inspector itself keeps the dark theme, so it stays readable.
 - **Assets:** the files below the application's asset root (`assetRoot(world)`: the root of
   the caches given to `registerImageAssets` / `registerFontAssets`; the tree's tooltip
   names it) as a tree, folders first, without hidden files (names starting with a dot).

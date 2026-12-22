@@ -26,6 +26,7 @@
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
+#include "plum/ecs/themes.hpp"
 #include "plum/ecs/widgets.hpp"
 
 namespace plum {
@@ -242,7 +243,7 @@ void registerSceneReflection(flecs::world& world) {
       .member(&Themed::border, "border")
       .member(&Themed::interactive, "interactive")
       .member(&Themed::radius, "radius");
-  internal<FrameDemand>(world);
+  internal<FrameDemand, Themes>(world);
 }
 
 void registerLayoutReflection(flecs::world& world) {

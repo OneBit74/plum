@@ -922,6 +922,13 @@ in the same commit (see `CLAUDE.md`).
   an Inspector step, wrapped in a counting command) increments a counter; when it moved,
   `UiSystem::applyDevChanges` lays out and places widgets again before the frame is drawn.
 
+- **Theme panel** (`theme_panel.cpp`): each frame compares the shown `Theme` and the list of
+  names with what the panel last showed (nothing while its tab is in the background) and
+  writes only editors whose value differs. Which named theme is shown is found by value
+  (`currentTheme`, `plum/ecs/src/themes.cpp`): the one last used, else a linear search.
+  A list change is undone with copies of the whole list, a value with the value alone, set
+  in the theme of that name.
+
 ## Assets and services
 
 `plum/assets/src/`, composition roots in `sandbox/main.cpp`, `bench/ui_bench.cpp`

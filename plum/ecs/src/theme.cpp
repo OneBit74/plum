@@ -1,8 +1,17 @@
 #include "plum/ecs/theme.hpp"
 
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/themes.hpp"
 
 namespace plum {
+
+std::string_view themeColorName(ThemeColor role) {
+  constexpr std::array<std::string_view, static_cast<std::size_t>(ThemeColor::Count)> kNames{
+      "Window",       "Surface", "Raised",    "Field", "Border",    "Text",   "TextDim",
+      "TextOnAccent", "Accent",  "Selection", "Focus", "Scrollbar", "Danger", "Shadow"};
+  static_assert(!kNames.back().empty(), "a name for every role");
+  return role < ThemeColor::Count ? kNames[static_cast<std::size_t>(role)] : std::string_view{};
+}
 
 Theme Theme::dark() {
   Theme t;
@@ -58,6 +67,7 @@ CornerRadii cornerRadiiOf(flecs::entity entity) {
 void registerThemeComponents(flecs::world& world) {
   world.component<Theme>();
   world.component<Themed>();
+  registerNamedThemes(world);
 }
 
 }  // namespace plum

@@ -783,7 +783,8 @@ void DetailPanel::build() {
   const std::span<const std::string_view> engineGroups = engineComponentGroups();
   std::vector<Addable> addable;
   app.each([&](flecs::entity component, const Reflection& reflection) {
-    if (reflection.role != ComponentRole::Editable || target_.has(component)) {
+    if (reflection.role != ComponentRole::Editable || target_.has(component) ||
+        component == app.component<Theme>()) {  // the world's (the Theme panel), not an entity's
       return;
     }
     const auto engine = std::ranges::find(engineGroups, reflection.group);

@@ -23,6 +23,7 @@ add_executable(plum_tests
   layout_test.cpp
   scene_test.cpp
   spawn_test.cpp
+  themes_test.cpp
   scroll_test.cpp
   settings_test.cpp
   slot_map_test.cpp
@@ -55,6 +56,7 @@ add_executable(plum_tests
   stroke_test.cpp
   context_menu_test.cpp
   dev_mode_test.cpp
+  theme_panel_test.cpp
   asset_browser_test.cpp
   entity_tree_test.cpp
   tooltip_test.cpp

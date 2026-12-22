@@ -1855,7 +1855,11 @@ class TemplateEditTest : public StructureEditTest {
   void pressButton(const std::string& label) {
     flecs::entity found;
     dev::inspectorWindow(ui).world().each([&](flecs::entity e, const Button& button) {
-      if (!e.has<Hidden>() && button.label.is_alive() && button.label.get<TextVisual>().text == label) {
+      bool shown = true;  // not on a tab in the background either (other panels have a New too)
+      for (flecs::entity p = e; p.is_valid() && p.id() != 0; p = p.parent()) {
+        shown = shown && !p.has<Hidden>();
+      }
+      if (shown && button.label.is_alive() && button.label.get<TextVisual>().text == label) {
         found = e;
       }
     });
@@ -2049,7 +2053,8 @@ TEST_F(TemplateEditTest, TemplatesAreMadeNamedDuplicatedAndDeleted) {
   const auto rename = [&](const std::string& name) {
     flecs::entity field;
     dev::inspectorWindow(ui).world().each([&](flecs::entity e, const TextField& f) {
-      field = f.placeholder == "Name" ? e : field;
+      // On the tree's page: the Theme panel has a name field too.
+      field = f.placeholder == "Name" && e.parent() == dev::templateTree(ui).parent().parent() ? e : field;
     });
     inInspector(ui, [field, name] {
       field.ensure<TextField>().editor.setText(name);

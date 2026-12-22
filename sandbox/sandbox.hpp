@@ -106,7 +106,7 @@ extern flecs::entity devModeSwitch;
 // widgets_window.cpp, gallery.cpp.
 flecs::entity buildLayoutPanel(flecs::entity root);
 flecs::entity buildScrollList(flecs::entity root, SettingsStore& store);
-flecs::entity buildAccentPicker(flecs::entity root, SettingsStore& store);
+flecs::entity buildAccentPicker(flecs::entity root);
 flecs::entity buildSettings(flecs::entity root, SettingsStore& store);
 flecs::entity buildWidgets(flecs::entity root);
 flecs::entity buildGallery(flecs::entity root);

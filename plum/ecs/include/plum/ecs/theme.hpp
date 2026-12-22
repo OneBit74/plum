@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <string_view>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -31,6 +32,9 @@ enum class ThemeColor : std::uint8_t {
   Count,
 };
 
+/// A role's name as in the code ("TextDim").
+[[nodiscard]] std::string_view themeColorName(ThemeColor role);
+
 /// The corner radius roles of a theme (see Themed::radius).
 enum class ThemeRadius : std::uint8_t {
   Window,   // windows, panels, popups: Theme::windowRadius
@@ -41,7 +45,8 @@ enum class ThemeRadius : std::uint8_t {
 /// Colors (straight alpha), corner radii and text sizes shared by the engine's widgets and anything that
 /// uses Themed. A world singleton: `world.set<Theme>(Theme::light())`; without one the
 /// dark theme applies. Changes take effect in the next frame everywhere (colors are
-/// resolved when drawing).
+/// resolved when drawing), except text sizes: widgets take them when they are made. Named
+/// themes to choose from: themes.hpp.
 struct Theme {
   std::array<glm::vec4, static_cast<std::size_t>(ThemeColor::Count)> colors{};
   float textSize{15.0F};
@@ -61,6 +66,8 @@ struct Theme {
     }
     return 0.0F;
   }
+
+  bool operator==(const Theme&) const = default;
 
   [[nodiscard]] static Theme dark();
   [[nodiscard]] static Theme light();

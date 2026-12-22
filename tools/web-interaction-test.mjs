@@ -783,6 +783,17 @@ if (results.every((r) => r.startsWith('PASS'))) {
     if (assetShot.result?.data) {
       fs.writeFileSync(screenshot.replace(/\.png$/, '-assets.png'), Buffer.from(assetShot.result.data, 'base64'));
     }
+    // The Theme tab: a new theme, which the sandbox's own list of themes follows.
+    const themeTab = await anchorOf('InspectorThemeTab');
+    await click(themeTab.x, themeTab.y);
+    const newTheme = await anchorOf('InspectorNewTheme');
+    await click(newTheme.x, newTheme.y);
+    await expectLine(/sandbox: theme New theme of 4/, 'a theme added in the Theme panel');
+    await sleep(300);
+    const themeShot = await send('Page.captureScreenshot', { format: 'png' });
+    if (themeShot.result?.data) {
+      fs.writeFileSync(screenshot.replace(/\.png$/, '-theme.png'), Buffer.from(themeShot.result.data, 'base64'));
+    }
     // Dragged by its title, then closed by its own button where it went: both reach the
     // Inspector (its close button turns dev mode off, which the sandbox reports).
     // Sideways: it is nearly as tall as the page, which it stays inside (keepInView).

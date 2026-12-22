@@ -9,7 +9,7 @@
 // (detail_panel.hpp), whose edits go onto the Inspector's undo stack, and the selected
 // entity drawn on its own (render_view.hpp), where clicks select and the selection's
 // handles work as in the application's windows; and the files of the application's asset
-// folder with a preview (asset_browser.hpp). In the application's
+// folder with a preview (asset_browser.hpp); and its themes (theme_panel.hpp). In the application's
 // windows it outlines what the pointer is over in select mode (select_mode.hpp) and the
 // selection with handles that move, scale and turn it (handles.hpp).
 #include "plum/dev/dev_mode.hpp"
@@ -48,6 +48,7 @@
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
 #include "asset_browser.hpp"
+#include "theme_panel.hpp"
 #include "detail_panel.hpp"
 #include "handles.hpp"
 #include "render_view.hpp"
@@ -181,6 +182,9 @@ class Inspector final : public DevHooks {
     }
     if (assets_) {
       assets_->refresh(input.seconds);
+    }
+    if (theme_) {
+      theme_->refresh();
     }
     ui_->update(root_, devInput_, renderer);
     renderer_ = &renderer;
@@ -451,6 +455,10 @@ class Inspector final : public DevHooks {
   [[nodiscard]] const RenderView* renderView() const { return window_.is_valid() ? render_.get() : nullptr; }
   [[nodiscard]] flecs::entity assetTree() const { return assets_ ? assets_->tree() : flecs::entity{}; }
   [[nodiscard]] flecs::entity assetPreview() const { return assets_ ? assets_->preview() : flecs::entity{}; }
+  [[nodiscard]] flecs::entity themeList() const { return theme_ ? theme_->list() : flecs::entity{}; }
+  [[nodiscard]] flecs::entity themeEditor(std::string_view name) const {
+    return theme_ ? theme_->editor(name) : flecs::entity{};
+  }
   void selectAsset(std::string_view path) { shownAssets_.select(path); }
   [[nodiscard]] const std::string& selectedAsset() const { return shownAssets_.selected; }
   void setSelectMode(bool on) {
@@ -659,6 +667,7 @@ class Inspector final : public DevHooks {
     detail_.reset();     // after its entities and their handlers are gone
     render_.reset();
     assets_.reset();
+    theme_.reset();
     window_ = {};
     count_ = {};
     tree_ = {};
@@ -893,7 +902,7 @@ class Inspector final : public DevHooks {
                                           "Alt+click selects."});
     selectSwitch_.observe<Toggled>([this](Toggled& toggled) { setSelectMode(toggled.on); });
     // The panels are tabs of a dock (chunk 11): the entity tree on the left, the
-    // templates and the assets behind it; on the right the selected entity's details and, below them, the entity drawn on its own. Each can
+    // templates, the assets and the theme behind it; on the right the selected entity's details and, below them, the entity drawn on its own. Each can
     // be dragged beside or into another stack, or out into a window of its own; the
     // arrangement is kept (Persist).
     const flecs::entity dock = spawn(window_, DockSpace{.group = std::string{kDockGroup}},
@@ -914,7 +923,7 @@ class Inspector final : public DevHooks {
                                 .group = std::string{kDockGroup}, .keys = std::move(keys)});
     };
     const flecs::entity leftTabs =
-        stack(columns, {"Entities", "Templates", "Assets"}, {"entities", "templates", "assets"});
+        stack(columns, {"Entities", "Templates", "Assets", "Theme"}, {"entities", "templates", "assets", "theme"});
     const flecs::entity left = page(leftTabs);
     entitiesPage_ = left;
     spawn(left, TextField{.size = small, .placeholder = "Filter"}).observe<TextChanged>([this](flecs::entity field) {
@@ -949,6 +958,7 @@ class Inspector final : public DevHooks {
     templates_ = std::make_unique<TemplatePanel>(page(leftTabs), *editor_, small, keptTemplates_,
                                                  [this](flecs::entity e) { select(e); });
     assets_ = std::make_unique<AssetBrowser>(page(leftTabs), assetRoot(app), shownAssets_, small);
+    theme_ = std::make_unique<ThemePanel>(page(leftTabs), app, history_, writes_, config_.clipboard, small);
     connectTree(tree_, scroll, small);
     connectTree(templates_->tree(), templates_->scroll(), small);
     const flecs::entity rightSplit = spawn(columns, SplitPane{.vertical = true, .ratios = {3.0F, 2.0F}, .minPane = 120.0F});
@@ -1274,6 +1284,7 @@ class Inspector final : public DevHooks {
   // The Assets panel; its folders and selection outlive the window.
   AssetBrowserState shownAssets_;
   std::unique_ptr<AssetBrowser> assets_;
+  std::unique_ptr<ThemePanel> theme_;
 };
 
 Inspector* inspectorOf(const UiSystem& ui) { return dynamic_cast<Inspector*>(ui.devHooks()); }
@@ -1379,6 +1390,16 @@ flecs::entity renderViewHovered(const UiSystem& ui) {
 flecs::entity assetTree(const UiSystem& ui) {
   const Inspector* inspector = inspectorOf(ui);
   return inspector != nullptr ? inspector->assetTree() : flecs::entity{};
+}
+
+flecs::entity themeList(const UiSystem& ui) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr ? inspector->themeList() : flecs::entity{};
+}
+
+flecs::entity themeEditor(const UiSystem& ui, std::string_view name) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr ? inspector->themeEditor(name) : flecs::entity{};
 }
 
 flecs::entity assetPreview(const UiSystem& ui) {

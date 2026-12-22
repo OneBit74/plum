@@ -157,6 +157,12 @@ void selectAsset(UiSystem& ui, std::string_view path);
 /// tools), invalid while dev mode is off.
 [[nodiscard]] flecs::entity assetTree(const UiSystem& ui);
 [[nodiscard]] flecs::entity assetPreview(const UiSystem& ui);
+/// The Inspector's Theme panel (tests, tools), in the Inspector's world, invalid while dev
+/// mode is off: the Dropdown of the application's named themes, and the editor of a value
+/// of the shown theme: a ColorPicker for a role ("Accent"), a NumberField for a size
+/// ("windowRadius").
+[[nodiscard]] flecs::entity themeList(const UiSystem& ui);
+[[nodiscard]] flecs::entity themeEditor(const UiSystem& ui, std::string_view name);
 /// The Inspector's undo stack: every edit it made to the application's world (detail panel
 /// fields, added and removed components, drags of the selection's handles), as undo steps.
 /// Null before dev tools are installed.
@@ -183,6 +189,8 @@ inline void selectAsset(UiSystem& /*ui*/, std::string_view /*path*/) {}
 [[nodiscard]] inline std::string selectedAsset(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline flecs::entity assetTree(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline flecs::entity assetPreview(const UiSystem& /*ui*/) { return {}; }
+[[nodiscard]] inline flecs::entity themeList(const UiSystem& /*ui*/) { return {}; }
+[[nodiscard]] inline flecs::entity themeEditor(const UiSystem& /*ui*/, std::string_view /*name*/) { return {}; }
 [[nodiscard]] inline UndoStack* undoStack(const UiSystem& /*ui*/) { return nullptr; }
 [[nodiscard]] inline flecs::entity renderView(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline std::optional<glm::mat3> renderViewTransform(const UiSystem& /*ui*/) { return std::nullopt; }

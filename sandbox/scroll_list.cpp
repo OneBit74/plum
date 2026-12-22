@@ -14,6 +14,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/theme.hpp"
+#include "plum/ecs/themes.hpp"
 #include "plum/ecs/widgets.hpp"
 
 namespace sandbox {
@@ -26,16 +27,38 @@ flecs::entity buildScrollList(flecs::entity root, SettingsStore& store) {
                                                 .padding = {8, 6, 8, 8}, .gap = 6, .layer = 3,
                                                 .title = "Scroll list (drag rows to reorder)"});
   // Theme switch: every themed color (windows, widgets, focus ring, text fields) follows.
-  // The choice is a persistent State: the next start opens in the same theme.
-  const State<int> mode = persistent(store, "theme/mode", 0);
-  const flecs::entity themes =
-      spawn(frame, Dropdown{.options = {"Dark theme", "Light theme"}, .selected = 0, .size = 13.0F});
-  bind(themes, &Dropdown::selected, mode);
-  effect(themes, [mode](flecs::entity self) {
-    flecs::world ecs = self.world();
-    Theme theme = mode.get() == 1 ? Theme::light() : Theme::dark();
-    theme.set(ThemeColor::Accent, themeOf(ecs)[ThemeColor::Accent]);  // keep the accent
-    ecs.set<Theme>(theme);
+  // The list shows the world's named themes: one of the sandbox's own beside the engine's,
+  // and those added in the Inspector's Theme tab. Added and changed themes and the choice
+  // are kept: the next start opens in the same theme.
+  flecs::world ecs = root.world();
+  Theme forest = Theme::dark();
+  forest.set(ThemeColor::Window, {0.09F, 0.13F, 0.11F, 0.97F});
+  forest.set(ThemeColor::Surface, {0.12F, 0.18F, 0.15F, 1.0F});
+  forest.set(ThemeColor::Raised, {0.18F, 0.27F, 0.22F, 1.0F});
+  forest.set(ThemeColor::Accent, {0.16F, 0.52F, 0.34F, 1.0F});
+  setTheme(ecs, "Forest", forest);
+  keepThemes(ecs, store);
+  const flecs::entity themes = spawn(frame, Dropdown{.placeholder = "Theme", .size = 13.0F});
+  const auto showThemes = [themes] {
+    const std::string current = currentTheme(themes.world());
+    Dropdown& dropdown = themes.ensure<Dropdown>();
+    dropdown.options.clear();
+    dropdown.selected = -1;
+    for (const NamedTheme& theme : themesOf(themes.world()).list) {
+      if (theme.name == current) {
+        dropdown.selected = static_cast<int>(dropdown.options.size());
+      }
+      dropdown.options.push_back(theme.name);
+    }
+    themes.modified<Dropdown>();
+  };
+  showThemes();
+  ecs.observer<const Themes>().event(flecs::OnSet).each([showThemes](const Themes& changed) {
+    showThemes();
+    report("theme %s of %zu", changed.used.c_str(), changed.list.size());
+  });
+  themes.observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
+    useTheme(self.world(), std::string{self.get<Dropdown>().options[static_cast<std::size_t>(changed.index)]});
   });
   // Rows reorder by drag and drop (the engine widget).
   const flecs::entity list =

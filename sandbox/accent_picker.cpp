@@ -1,4 +1,4 @@
-// The accent color window: the color picker drives the theme's accent.
+// The accent color window: the color picker drives the shown theme's accent.
 #include "sandbox.hpp"
 
 #include <cmath>
@@ -13,29 +13,34 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/theme.hpp"
+#include "plum/ecs/themes.hpp"
 #include "plum/ecs/widgets.hpp"
 
 namespace sandbox {
 
-// A small window with the engine's color picker; it sets the theme's accent color, so
-// buttons, highlights, the slider knob and the card header follow while you drag. The
-// color is a persistent State: the next start shows it again.
-flecs::entity buildAccentPicker(flecs::entity root, SettingsStore& store) {
+// A small window with the engine's color picker; it changes the accent color of the shown
+// theme (named themes, see scroll_list.cpp), so buttons, highlights, the slider knob and the
+// card header follow while you drag. The picker follows the theme: another one chosen, or
+// the accent changed in the Inspector's Theme tab.
+flecs::entity buildAccentPicker(flecs::entity root) {
+  flecs::world ecs = root.world();
   const flecs::entity window = makeWindow(root, {.position = {562.0F, 420.0F}, .align = LayoutAlign::Start, .layer = 3,
                                                  .title = "Accent color", .border = true});
-  const State<glm::vec4> accent = persistent(store, "theme/accent", themeOf(window.world())[ThemeColor::Accent]);
   const flecs::entity picker = spawn(window,
-                                     ColorPicker{.color = accent.peek(), .alpha = false, .size = 140.0F},
+                                     ColorPicker{.color = themeOf(ecs)[ThemeColor::Accent], .alpha = false, .size = 140.0F},
                                      Anchor{"AccentPicker"});
-  bind(picker, &ColorPicker::color, accent);
-  effect(picker, [accent](flecs::entity self) {
-    flecs::world ecs = self.world();
-    Theme theme = themeOf(ecs);
-    theme.set(ThemeColor::Accent, accent.get());
-    ecs.set<Theme>(theme);
+  ecs.observer<const Theme>().event(flecs::OnSet).each([picker](const Theme& theme) {
+    if (picker.get<ColorPicker>().color != theme[ThemeColor::Accent]) {
+      picker.ensure<ColorPicker>().color = theme[ThemeColor::Accent];
+      picker.modified<ColorPicker>();
+    }
   });
-  picker.observe<ColorChanged>(
-      [](ColorChanged& changed) { report("accent %s", colorToHex(changed.color, false).c_str()); });
+  picker.observe<ColorChanged>([](flecs::entity self, ColorChanged& changed) {
+    Theme theme = themeOf(self.world());
+    theme.set(ThemeColor::Accent, changed.color);
+    changeCurrentTheme(self.world(), theme);
+    report("accent %s", colorToHex(changed.color, false).c_str());
+  });
   return remembered(window, "accent");
 }
 
