@@ -40,15 +40,15 @@ void NativeWindowHost::open(flecs::entity entity, const Services& services, IRen
   }
   Window native;
   native.window = services.system->createWindow({.title = config.title,
-                                                  .width = static_cast<int>(config.size.x),
-                                                  .height = static_cast<int>(config.size.y),
-                                                  .position = position,
-                                                  .resizable = config.resizable,
-                                                  .decorated = config.decorated,
-                                                  .floating = config.floating,
-                                                  .maximized = config.maximized,
-                                                  .fullscreen = config.fullscreen,
-                                                  .owner = config.ownedByMain ? services.main : nullptr});
+                                                 .width = static_cast<int>(config.size.x),
+                                                 .height = static_cast<int>(config.size.y),
+                                                 .position = position,
+                                                 .resizable = config.resizable,
+                                                 .decorated = config.decorated,
+                                                 .floating = config.floating,
+                                                 .maximized = config.maximized,
+                                                 .fullscreen = config.fullscreen,
+                                                 .owner = config.ownedByMain ? services.main : nullptr});
   if (native.window == nullptr) {
     return;
   }

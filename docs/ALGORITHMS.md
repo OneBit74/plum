@@ -359,7 +359,7 @@ in the same commit (see `CLAUDE.md`).
   calls `ecs_set_child_order` once, only when the order differs (then marks the layout
   dirty). Rows are made in `updateBindings`, outside event delivery, so deleting a row from
   its own button's click handler is safe.
-- **Several windows** (`ui.cpp`). The main window's root and each `NativeWindow` entity
+- **Several windows** (`ui.cpp`, `native_window_host.cpp`). The main window's root and each `NativeWindow` entity
   are window roots. `UiSystem::update` runs the world-wide steps once (posted functions,
   animations, bindings, modals, queued actions) and the per-window ones for each window
   with that window's input: the Ctrl+click filter, scrolling, pointer, focus and text
@@ -370,11 +370,12 @@ in the same commit (see `CLAUDE.md`).
   roots get its `WindowViewport` size, and widgets read the size of the window their entity
   is in (`viewportOf`: the top ancestor's), so popups flip and windows stay in view per
   window. `draw` submits each window's scene after `beginSurface` of its renderer surface.
-  `syncNativeWindows` makes OS windows and surfaces for new entities, removes those of
+  `NativeWindowHost::sync` makes OS windows and surfaces for new entities, removes those of
   deleted ones (surface first; the main window gets the focus back when the removed one
   had it), grows a window to its root's `LayoutRect::contentMin` from the last layout and
   gives that to the OS as the minimum size, applies title and size changes, writes back
-  user resizes and turns close buttons into `CloseRequested`. The newest shown `NativeWindow` with
+  user resizes and then, after that loop, turns close buttons into `CloseRequested` (the
+  handlers may delete other windows: every later step skips dead roots). The newest shown `NativeWindow` with
   `Modal` is application-modal: the other windows' frames get a pointer without buttons,
   wheel or `inside` and no events (their real button state is kept, so a held press
   brings the dialog forward once); removing it focuses the main window. Each native window
@@ -400,7 +401,7 @@ in the same commit (see `CLAUDE.md`).
   skips window roots deleted during the frame. The close button of a `DetachedTabsWindow`
   (OS window or in-page ×) sends `TabCloseRequested` for each `Tabs` under it from the last
   index to the first, so closing one leaves the indices still to come valid.
-- **Native windows without OS windows** (`UiSystem::showInCanvas`): when the window system
+- **Native windows without OS windows** (`in_page_windows.cpp`): when the window system
   cannot make windows (browser) or there is none, each new `NativeWindow` entity is
   reparented under the main root and given the in-page window's components and a title
   row (placed first) once; afterwards it is ordinary scene content. A torn-off tab's

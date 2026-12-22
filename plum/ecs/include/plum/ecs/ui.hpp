@@ -203,6 +203,19 @@ class UiSystem {
     bool blocked{false};    // behind an application-modal window
     bool rawDown{false};    // its button, held or not (the blocked pointer shows none)
   };
+  // The steps of update(), in their order (syncNativeWindows after the first; layout before
+  // applyAccessRequests, and again after endInput when something changed).
+  void updateWorldState(flecs::entity root, float seconds, IRenderer& renderer);
+  [[nodiscard]] std::vector<Frame> windowFrames(flecs::entity root, const UiInput& input, IRenderer& renderer);
+  void filterInput(Frame& frame, flecs::world& world);  // then the window scrolls
+  bool applyAccessRequests(flecs::entity root);
+  static void deliverInput(std::vector<Frame>& frames, flecs::world& world, float seconds, IRenderer& renderer);
+  static bool endInput(std::vector<Frame>& frames);
+  static void placeFollowers(flecs::world& world);
+  void sendAccessTrees(flecs::entity root, IRenderer& renderer);
+  void saveSettings(flecs::world& world, float seconds);
+  // Dev tools' own layout roots, if any (setDevRoots).
+  void addDevRoots(std::vector<flecs::entity>& roots) const;
   // NativeWindow entities get and keep their window: an OS window, or where none can be made
   // a window inside the main one.
   void syncNativeWindows(flecs::entity root, IRenderer& renderer);

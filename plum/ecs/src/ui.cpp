@@ -86,21 +86,87 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   const UiInput& input = frameInput;
 #endif
   flecs::world world = root.world();
+  updateWorldState(root, input.seconds, renderer);
+  syncNativeWindows(root, renderer);
+  updateModals(world);  // modals onto the top layer, before anything picks
+
+  std::vector<Frame> frames = windowFrames(root, input, renderer);
+  std::vector<flecs::entity> roots;
+  for (const Frame& frame : frames) {
+    roots.push_back(frame.root);
+  }
+  // One window after the other. Scrolling before layout, so new offsets show in it.
+  for (Frame& frame : frames) {
+    filterInput(frame, world);
+    if (frame.root.is_alive()) {  // else deleted by a handler of a window before it
+      frame.input->scrolling.update(frame.root, frame.pointer, frame.input->focus.focused(), frame.events,
+                                    input.seconds);
+    }
+  }
+  addDevRoots(roots);
+  // Lay out the roots whose inputs changed (the others keep their last layout), then the
+  // widgets: they place knobs, grips and popups from it.
+  layOutAndPlaceWidgets(roots, renderer, true);
+  // Saved scroll offsets whose content is now laid out: scrolled in this frame.
+  if (settings_ != nullptr && applyPendingScrolls(world, input.seconds)) {
+    layOutAndPlaceWidgets(roots, renderer, true);
+  }
+  (void)detail::takeWidgetsChanged(world);  // from here on: what event handlers change
+  const bool accessed = applyAccessRequests(root);
+  deliverInput(frames, world, input.seconds, renderer);
+  const bool queued = !world.get<AfterEventsQueue>().actions.empty();
+  runAfterEvents(world);  // what handlers queued with afterEvents()
+  const bool synced = syncTemplates(world);  // templates that handlers changed
+  const bool behaved = updateBehaviors(world);  // instances that handlers made
+  // The user changed bound widgets (States follow) or handlers set States (widgets follow).
+  const bool bound = updateBindings(world);
+  // Followed fields (Transition, Spring) that handlers or bindings set: they start moving
+  // from the value shown instead of showing the new one for a frame.
+  const bool followed = updateAnimationTargets(world);
+  // Handlers may have changed what layout reads (a tab shows another page, a click
+  // changes a label, a tab is closed): lay out and place widgets again now, or this frame
+  // would draw the old layout (a page never shown before: all its content at its origin)
+  // for one frame. Only input runs such handlers: frames with pointer motion alone, or
+  // only animations, skip the check.
+  const bool inputRan = endInput(frames);
+  // A handler changed a widget's state (opened a menu, toggled a switch): run the widgets
+  // again, or its popup or parts would follow one frame late.
+  const bool widgets = detail::takeWidgetsChanged(world);
+  if (widgets || queued || synced || behaved || bound || followed || accessed || inputRan) {
+    PLUM_ZONE_SCOPED_N("Layout after events");
+    layOutAndPlaceWidgets(roots, renderer, widgets || bound);
+  }
+  placeFollowers(world);
+  sendAccessTrees(root, renderer);
+  if (settings_ != nullptr) {
+    saveSettings(world, input.seconds);
+  }
+  PLUM_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
+#if PLUM_DEV_TOOLS
+  if (dev_ != nullptr) {
+    dev_->afterUpdate(*this, root, frameInput, renderer);
+  }
+#endif
+}
+
+// What changes the world before any window is looked at.
+void UiSystem::updateWorldState(flecs::entity root, float seconds, IRenderer& renderer) {
+  flecs::world world = root.world();
   runPosted(world);  // what other threads handed over (UiPoster)
   syncTemplates(world);  // template changes reach their instances before anything reads them
   updateBehaviors(world);  // code behind new and changed instances
-  updateAnimations(world, input.seconds);
+  updateAnimations(world, seconds);
   updateBindings(world);  // States changed by code, posts and animations reach their widgets
   if (settings_ != nullptr) {
     // Saved view state onto new Persist entities: before their windows are made and before
     // anything is laid out or drawn.
     restorePersisted(world, *settings_, root, renderer.viewportSize());
   }
-  syncNativeWindows(root, renderer);
-  updateModals(world);  // modals onto the top layer, before anything picks
+}
 
-  // Every window this frame: the main window, then the native ones, each with its input
-  // and its size (layout, popups and keep-in-view read it from the window's root).
+// The main window, then the native ones, each with its input and its size (layout, popups
+// and keep-in-view read it from the window's root).
+std::vector<UiSystem::Frame> UiSystem::windowFrames(flecs::entity root, const UiInput& input, IRenderer& renderer) {
   std::vector<Frame> frames;
   frames.push_back(
       {.root = root, .input = &main_, .pointer = input.pointer, .events = input.events, .withoutEscape = {},
@@ -114,7 +180,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   if (mainWindow_ != nullptr) {
     place(mainViewport, *mainWindow_);
   }
-  natives_->each(world, [&](flecs::entity entity, detail::NativeWindowHost::Window& native) {
+  natives_->each(root.world(), [&](flecs::entity entity, detail::NativeWindowHost::Window& native) {
     const FramebufferSize size = native.window->framebufferSize();
     const float scale = native.window->contentScale();
     WindowViewport& viewport = entity.ensure<WindowViewport>();
@@ -137,82 +203,65 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
                       .blocked = false,
                       .rawDown = false});
   });
-  std::vector<flecs::entity> roots;
-  for (Frame& frame : frames) {
-    roots.push_back(frame.root);
-    if (natives_->modal() != 0 && frame.root.id() != natives_->modal()) {
-      // Behind an application-modal window: no input; a press brings the dialog forward.
-      const bool pressed =
-          std::ranges::any_of(buttonTransitions(frame.pointer, frame.input->primaryWasDown), &PointerButtonEvent::down) ||
-          !frame.pointer.secondaryPresses.empty();
-      if (pressed) {
-        natives_->focusModal();
-      }
-      frame.blocked = true;
-      frame.rawDown = frame.pointer.primaryDown;
-      frame.pointer = {.position = frame.pointer.position};
-      frame.events = {};
+  return frames;
+}
+
+// Takes out of the window's input what its scene does not get to see.
+void UiSystem::filterInput(Frame& frame, flecs::world& world) {
+  if (natives_->modal() != 0 && frame.root.id() != natives_->modal()) {
+    // Behind an application-modal window: no input; a press brings the dialog forward.
+    const bool pressed =
+        std::ranges::any_of(buttonTransitions(frame.pointer, frame.input->primaryWasDown), &PointerButtonEvent::down) ||
+        !frame.pointer.secondaryPresses.empty();
+    if (pressed) {
+      natives_->focusModal();
     }
-    frame.rawEvents = !frame.events.empty();
-    // Ctrl+click on a Mac is a right click: before anything sees the buttons.
-    frame.pointer = frame.input->contextClicks.filter(frame.pointer, shortcutStyleOf(world));
-    // Escape while a tooltip is shown hides it and does nothing else.
-    if (tooltipShown(world)) {
-      const auto escape = std::ranges::find_if(frame.events, [](const InputEvent& event) {
-        const auto* key = std::get_if<KeyEvent>(&event);
-        return key != nullptr && key->key == Key::Escape && key->action == KeyAction::Press;
-      });
-      if (escape != frame.events.end()) {
-        hideTooltip(world);
-        frame.withoutEscape.assign(frame.events.begin(), escape);
-        frame.withoutEscape.insert(frame.withoutEscape.end(), escape + 1, frame.events.end());
-        frame.events = frame.withoutEscape;
-      }
-    }
-    // Scrolling first, so new offsets show in this frame's layout.
-    if (!frame.root.is_alive()) {
-      continue;  // deleted by a handler of a window before it
-    }
-    frame.input->scrolling.update(frame.root, frame.pointer, frame.input->focus.focused(), frame.events,
-                                  input.seconds);
+    frame.blocked = true;
+    frame.rawDown = frame.pointer.primaryDown;
+    frame.pointer = {.position = frame.pointer.position};
+    frame.events = {};
   }
-#if PLUM_DEV_TOOLS
-  std::ranges::copy_if(devRoots_, std::back_inserter(roots), [](flecs::entity e) { return e.is_alive(); });
-#endif
-  // Lay out the roots whose inputs changed (the others keep their last layout), then the
-  // widgets: they place knobs, grips and popups from it.
-  layOutAndPlaceWidgets(roots, renderer, true);
-  // Saved scroll offsets whose content is now laid out: scrolled in this frame.
-  if (settings_ != nullptr && applyPendingScrolls(world, input.seconds)) {
-    layOutAndPlaceWidgets(roots, renderer, true);
+  frame.rawEvents = !frame.events.empty();
+  // Ctrl+click on a Mac is a right click: before anything sees the buttons.
+  frame.pointer = frame.input->contextClicks.filter(frame.pointer, shortcutStyleOf(world));
+  // Escape while a tooltip is shown hides it and does nothing else.
+  if (tooltipShown(world)) {
+    const auto escape = std::ranges::find_if(frame.events, [](const InputEvent& event) {
+      const auto* key = std::get_if<KeyEvent>(&event);
+      return key != nullptr && key->key == Key::Escape && key->action == KeyAction::Press;
+    });
+    if (escape != frame.events.end()) {
+      hideTooltip(world);
+      frame.withoutEscape.assign(frame.events.begin(), escape);
+      frame.withoutEscape.insert(frame.withoutEscape.end(), escape + 1, frame.events.end());
+      frame.events = frame.withoutEscape;
+    }
   }
-  (void)detail::takeWidgetsChanged(world);  // from here on: what event handlers change
-  // Screen-reader requests act like the frame's input (clicks, focus, values).
-  bool accessed = access_ != nullptr && accessMain_ && applyAccessActions(root, access_->takeActions());
-  accessed = natives_->applyAccessRequests(world) || accessed;
+}
+
+// Screen-reader requests act like the frame's input (clicks, focus, values). Whether there
+// were any.
+bool UiSystem::applyAccessRequests(flecs::entity root) {
+  const bool main = access_ != nullptr && accessMain_ && applyAccessActions(root, access_->takeActions());
+  return natives_->applyAccessRequests(root.world()) || main;
+}
+
+// Pointer, focus and keys, text fields: from here event handlers run.
+void UiSystem::deliverInput(std::vector<Frame>& frames, flecs::world& world, float seconds, IRenderer& renderer) {
   for (Frame& frame : frames) {
     if (!frame.root.is_alive()) {
       continue;  // a handler of another window deleted it
     }
     frame.input->pointer.update(frame.root, frame.pointer);
     frame.input->focus.update(frame.root, frame.events, &frame.input->pointer);
-    updateTextFields(world, frame.input->pointer, frame.pointer, input.seconds, renderer,
+    updateTextFields(world, frame.input->pointer, frame.pointer, seconds, renderer,
                      frames.size() > 1 ? frame.root : flecs::entity{});
   }
-  const bool queued = !world.get<AfterEventsQueue>().actions.empty();
-  runAfterEvents(world);  // what handlers queued with afterEvents()
-  const bool synced = syncTemplates(world);  // templates that handlers changed
-  const bool behaved = updateBehaviors(world);  // instances that handlers made
-  // The user changed bound widgets (States follow) or handlers set States (widgets follow).
-  const bool bound = updateBindings(world);
-  // Followed fields (Transition, Spring) that handlers or bindings set: they start moving
-  // from the value shown instead of showing the new one for a frame.
-  const bool followed = updateAnimationTargets(world);
-  // Handlers may have changed what layout reads (a tab shows another page, a click
-  // changes a label, a tab is closed): lay out and place widgets again now, or this frame
-  // would draw the old layout (a page never shown before: all its content at its origin)
-  // for one frame. Only input runs such handlers: frames with pointer motion alone, or
-  // only animations, skip the check.
+}
+
+// Keeps the button states for the next frame; whether any window's input can have run
+// handlers.
+bool UiSystem::endInput(std::vector<Frame>& frames) {
   bool inputRan = false;
   for (Frame& frame : frames) {
     const PointerState& pointer = frame.pointer;
@@ -221,37 +270,39 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
     frame.input->primaryWasDown = frame.blocked ? frame.rawDown : pointer.primaryDown;
     inputRan = inputRan || buttons || frame.rawEvents || pointer.wheel != glm::vec2{0.0F};
   }
-  // A handler changed a widget's state (opened a menu, toggled a switch): run the widgets
-  // again, or its popup or parts would follow one frame late.
-  const bool widgets = detail::takeWidgetsChanged(world);
-  if (widgets || queued || synced || behaved || bound || followed || accessed || inputRan) {
-    PLUM_ZONE_SCOPED_N("Layout after events");
-    layOutAndPlaceWidgets(roots, renderer, widgets || bound);
-  }
-  // Points moved by this frame's drags and handlers carry their snapped items along.
+  return inputRan;
+}
+
+// What hangs on other entities follows them to where this frame put them: snapped items their
+// points, paths what they run through.
+void UiSystem::placeFollowers(flecs::world& world) {
   updateSnapAttachments(world);
-  // Paths through entities follow wherever this frame put them.
   updatePathsThrough(world);
+}
+
+void UiSystem::sendAccessTrees(flecs::entity root, IRenderer& renderer) {
   if (access_ != nullptr && accessMain_ && access_->active()) {
     accessTree_.send(root, *access_, renderer.contentScale(), main_.focus.focused());
   }
-  natives_->sendAccessTrees(world);
-  if (settings_ != nullptr) {
-    savePersisted(world, *settings_);  // view state of Persist entities
-    if (!mainWindowKey_.empty() && mainWindow_ != nullptr && system_ != nullptr && system_->supportsWindows()) {
-      saveWindowGeometry(*mainWindow_, *settings_, mainWindowKey_);
-    }
-    settings_->sync();  // persistent States
-    const double left = settings_->flushIfDue(input.seconds);
-    if (std::isfinite(left)) {
-      requestFrame(world, static_cast<float>(left));  // the frame that writes
-    }
+  natives_->sendAccessTrees(root.world());
+}
+
+// View state, the main window's place and the persistent States; writes the store when due.
+void UiSystem::saveSettings(flecs::world& world, float seconds) {
+  savePersisted(world, *settings_);  // view state of Persist entities
+  if (!mainWindowKey_.empty() && mainWindow_ != nullptr && system_ != nullptr && system_->supportsWindows()) {
+    saveWindowGeometry(*mainWindow_, *settings_, mainWindowKey_);
   }
-  PLUM_PLOT("Scene entities", static_cast<std::int64_t>(world.count<Transform2D>()));
+  settings_->sync();  // persistent States
+  const double left = settings_->flushIfDue(seconds);
+  if (std::isfinite(left)) {
+    requestFrame(world, static_cast<float>(left));  // the frame that writes
+  }
+}
+
+void UiSystem::addDevRoots([[maybe_unused]] std::vector<flecs::entity>& roots) const {
 #if PLUM_DEV_TOOLS
-  if (dev_ != nullptr) {
-    dev_->afterUpdate(*this, root, frameInput, renderer);
-  }
+  std::ranges::copy_if(devRoots_, std::back_inserter(roots), [](flecs::entity e) { return e.is_alive(); });
 #endif
 }
 
@@ -263,11 +314,10 @@ void UiSystem::applyDevChanges(flecs::entity root, IRenderer& renderer) {
   updateBehaviors(world);
   std::vector<flecs::entity> roots{root};
   natives_->each(world, [&roots](flecs::entity entity, const auto&) { roots.push_back(entity); });
-  std::ranges::copy_if(devRoots_, std::back_inserter(roots), [](flecs::entity e) { return e.is_alive(); });
+  addDevRoots(roots);
   updateBindings(world);  // a bound widget's field changed: its State follows
   layOutAndPlaceWidgets(roots, renderer, true);
-  updateSnapAttachments(world);
-  updatePathsThrough(world);
+  placeFollowers(world);
 }
 #endif
 
