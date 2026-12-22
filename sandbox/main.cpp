@@ -49,7 +49,7 @@ using namespace sandbox;  // and through it, plum
 std::filesystem::path assetsDir() {
   const char* overridden = std::getenv("PLUM_ASSETS_DIR");
   // An absolute directory, or (Windows) one next to the program.
-  return overridden != nullptr ? std::filesystem::path{overridden} : programDirectory() / PLUM_SANDBOX_ASSETS_DIR;
+  return overridden != nullptr ? std::filesystem::path{overridden} : programDirectory() / PLUM_APP_ASSETS_DIR;
 }
 
 // The composition root: the only place that knows which implementations are used.

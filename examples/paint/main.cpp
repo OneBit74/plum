@@ -192,7 +192,7 @@ void buildTools(flecs::entity parent, Paint& state) {
 fruit::Component<Application, IWindow, IRenderer, IClipboard, IFontCache> getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] { return WindowConfig{.title = "Paint", .width = 720, .height = 520}; })
-      .registerProvider([] { return AssetConfig{.root = programDirectory() / PAINT_ASSETS_DIR}; })
+      .registerProvider([] { return AssetConfig{.root = programDirectory() / PLUM_APP_ASSETS_DIR}; })
       .install(getWindowComponent)
       .install(getRendererComponent)
       .install(getFontCacheComponent);

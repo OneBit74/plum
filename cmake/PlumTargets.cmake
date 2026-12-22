@@ -24,9 +24,3 @@ function(plum_target_defaults target)
   # mention it.
   target_compile_options(${target} PRIVATE $<TARGET_PROPERTY:plum_warnings,INTERFACE_COMPILE_OPTIONS>)
 endfunction()
-
-# Copies an assets directory next to a program after linking it ("assets" beside the .exe).
-function(plum_copy_assets target directory)
-  add_custom_command(TARGET ${target} POST_BUILD
-    COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different "${directory}" "$<TARGET_FILE_DIR:${target}>/assets")
-endfunction()

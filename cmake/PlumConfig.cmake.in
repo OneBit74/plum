@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
 # PLUM's CMake package: find_package(Plum) gives the imported targets Plum::plum (everything
 # an application links) and Plum::<module> (Plum::ecs, Plum::render_api, ...), and the
-# function plum_add_templates() (PlumTemplates.cmake).
+# functions plum_add_templates() (PlumTemplates.cmake), plum_add_assets() and plum_package()
+# (PlumApp.cmake).
 #
 # The libraries are static, so the dependencies PLUM was built with are found again here.
 # Fruit and AccessKit ship no CMake package; the find modules next to this file find them.
@@ -9,6 +10,16 @@
 @PACKAGE_INIT@
 
 include(CMakeFindDependencyMacro)
+
+# What a program using PLUM has to pass on, for plum_package().
+set(PLUM_NOTICES "${PACKAGE_PREFIX_DIR}/share/doc/plum/licenses" "${PACKAGE_PREFIX_DIR}/share/doc/plum/LICENSE"
+  "${PACKAGE_PREFIX_DIR}/share/doc/plum/THIRD_PARTY.md" "${PACKAGE_PREFIX_DIR}/share/licenses/plum/libcxx.txt")
+
+# PLUM uses no C++ modules, and nix's clang on macOS and Emscripten cannot look for them (no
+# working clang-scan-deps). A project that uses modules sets this itself before find_package.
+if((APPLE OR EMSCRIPTEN) AND NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)
+  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
+endif()
 
 # How this PLUM was built.
 set(PLUM_PROFILING @PLUM_ENABLE_PROFILING@)  # Tracy zones in the headers' macros
@@ -61,4 +72,5 @@ unset(_plum_saved_module_path)
 
 include("${CMAKE_CURRENT_LIST_DIR}/PlumTargets.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/PlumTemplates.cmake")  # plum_add_templates()
+include("${CMAKE_CURRENT_LIST_DIR}/PlumApp.cmake")        # plum_add_assets(), plum_package()
 check_required_components(Plum)

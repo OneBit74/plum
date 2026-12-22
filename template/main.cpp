@@ -41,7 +41,7 @@ using Services = fruit::Component<plum::Application, plum::IWindow, plum::IWindo
 Services getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] { return plum::WindowConfig{.title = "My app", .width = 480, .height = 320}; })
-      .registerProvider([] { return plum::AssetConfig{.root = plum::programDirectory() / MY_APP_ASSETS_DIR}; })
+      .registerProvider([] { return plum::AssetConfig{.root = plum::programDirectory() / PLUM_APP_ASSETS_DIR}; })
       .install(plum::getWindowComponent)
       .install(plum::getRendererComponent)
       .install(plum::getFontCacheComponent);

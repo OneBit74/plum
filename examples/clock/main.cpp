@@ -169,7 +169,7 @@ void show(Clock& clock, LocalTime time) {
 fruit::Component<Application, IWindow, IRenderer, IClipboard, IFontCache> getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] { return WindowConfig{.title = "Clock", .width = 340, .height = 340}; })
-      .registerProvider([] { return AssetConfig{.root = programDirectory() / CLOCK_ASSETS_DIR}; })
+      .registerProvider([] { return AssetConfig{.root = programDirectory() / PLUM_APP_ASSETS_DIR}; })
       .install(getWindowComponent)
       .install(getRendererComponent)
       .install(getFontCacheComponent);
