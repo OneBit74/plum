@@ -8,7 +8,8 @@
 // application's world after each of its updates, the selected entity's details
 // (detail_panel.hpp), whose edits go onto the Inspector's undo stack, and the selected
 // entity drawn on its own (render_view.hpp), where clicks select and the selection's
-// handles work as in the application's windows. In the application's
+// handles work as in the application's windows; and the files of the application's asset
+// folder with a preview (asset_browser.hpp). In the application's
 // windows it outlines what the pointer is over in select mode (select_mode.hpp) and the
 // selection with handles that move, scale and turn it (handles.hpp).
 #include "plum/dev/dev_mode.hpp"
@@ -43,6 +44,7 @@
 #include "plum/ecs/undo.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
+#include "asset_browser.hpp"
 #include "detail_panel.hpp"
 #include "handles.hpp"
 #include "render_view.hpp"
@@ -169,8 +171,14 @@ class Inspector final : public DevHooks {
     if (render_) {
       render_->refresh(selected(), &renderer);
     }
+    if (assets_) {
+      assets_->refresh(input.seconds);
+    }
     ui_->update(root_, devInput_, renderer);
     renderer_ = &renderer;
+    if (assets_) {
+      assets_->fit();
+    }
     if (window_.is_valid()) {
       updateHover(ui, root, renderer);
     }
@@ -207,6 +215,9 @@ class Inspector final : public DevHooks {
     }
     ui_->draw(root_, renderer);
     drawRenderView(renderer);
+    if (assets_) {
+      drawIntoInspector(windowOf(assets_->preview()), renderer, [this](IRenderer& r) { assets_->draw(r); });
+    }
     // The selection's handles, then the hover outline, each into the application's window
     // that shows its entity.
     if (selection_ && selection_->target().is_valid()) {
@@ -242,34 +253,20 @@ class Inspector final : public DevHooks {
     renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
   }
 
-  // The Inspector window that shows the render view: the Inspector's own, or the window a
-  // torn-off Render tab went into.
-  [[nodiscard]] flecs::entity renderWindow() const {
-    const flecs::entity shownIn = render_ ? windowRootOf(render_->panel()) : flecs::entity{};
+  // The Inspector window that shows `panel`: the Inspector's own, or the window its
+  // torn-off tab went into.
+  [[nodiscard]] flecs::entity windowOf(flecs::entity panel) const {
+    const flecs::entity shownIn = panel.is_valid() ? windowRootOf(panel) : flecs::entity{};
     return shownIn.is_valid() && shownIn.has<NativeWindow>() ? shownIn : window_;
   }
+  [[nodiscard]] flecs::entity renderWindow() const { return windowOf(render_ ? render_->panel() : flecs::entity{}); }
 
-  // The render view and the selection's handles over it, into the Inspector's surface (its OS window's; the main
-  // window's where it is a window in the page), after the Inspector's scene.
-  void drawRenderView(IRenderer& renderer) {
-    if (!render_) {
-      return;
-    }
-    const flecs::entity shownIn = renderWindow();
+  // Draws into the surface of the Inspector's window `shownIn` (its OS window's; the main
+  // window's where it is a window in the page).
+  template <typename F>
+  void drawIntoInspector(flecs::entity shownIn, IRenderer& renderer, F draw) const {
     const std::optional<SurfaceId> surface = ui_->nativeSurface(shownIn);
     const IWindow* os = ui_->nativeWindow(shownIn);
-    const auto draw = [this](IRenderer& r) {
-      render_->draw(r);
-      EffectiveDrawOrder above = render_->order();
-      above.z += kSubtreeDepth;
-      if (viewSelection_->target().is_valid()) {  // the selection's handles over the view
-        viewSelection_->draw(r, render_->area(), above);
-      }
-      above.z += kSubtreeDepth;
-      if (viewHover_->target().is_valid()) {  // then the hover outline and its label
-        viewHover_->draw(r, render_->area(), above);
-      }
-    };
     if (!surface || os == nullptr) {
       draw(renderer);  // in the page
       return;
@@ -280,6 +277,25 @@ class Inspector final : public DevHooks {
     renderer.beginSurface(*surface, os->framebufferSize(), os->contentScale());
     draw(renderer);
     renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
+  }
+
+  // The render view and the selection's handles over it, after the Inspector's scene.
+  void drawRenderView(IRenderer& renderer) {
+    if (!render_) {
+      return;
+    }
+    drawIntoInspector(renderWindow(), renderer, [this](IRenderer& r) {
+      render_->draw(r);
+      EffectiveDrawOrder above = render_->order();
+      above.z += kSubtreeDepth;
+      if (viewSelection_->target().is_valid()) {  // the selection's handles over the view
+        viewSelection_->draw(r, render_->area(), above);
+      }
+      above.z += kSubtreeDepth;
+      if (viewHover_->target().is_valid()) {  // then the hover outline and its label
+        viewHover_->draw(r, render_->area(), above);
+      }
+    });
   }
 
   // A press, hold or release on the render view's panel (in the Inspector's update): a
@@ -408,6 +424,10 @@ class Inspector final : public DevHooks {
   }
   [[nodiscard]] DetailPanel* detail() const { return detail_.get(); }
   [[nodiscard]] const RenderView* renderView() const { return window_.is_valid() ? render_.get() : nullptr; }
+  [[nodiscard]] flecs::entity assetTree() const { return assets_ ? assets_->tree() : flecs::entity{}; }
+  [[nodiscard]] flecs::entity assetPreview() const { return assets_ ? assets_->preview() : flecs::entity{}; }
+  void selectAsset(std::string_view path) { shownAssets_.select(path); }
+  [[nodiscard]] const std::string& selectedAsset() const { return shownAssets_.selected; }
   void setSelectMode(bool on) {
     selectMode_ = on;
     if (selectSwitch_.is_alive() && selectSwitch_.get<ToggleSwitch>().on != on) {
@@ -487,6 +507,7 @@ class Inspector final : public DevHooks {
     dock_ = {};
     detail_.reset();     // after its entities and their handlers are gone
     render_.reset();
+    assets_.reset();
     window_ = {};
     count_ = {};
     tree_ = {};
@@ -719,7 +740,8 @@ class Inspector final : public DevHooks {
                                           "same place selects its parent. Ctrl+Shift+C (Cmd+Shift+C on a Mac). Off: "
                                           "Alt+click selects."});
     selectSwitch_.observe<Toggled>([this](Toggled& toggled) { setSelectMode(toggled.on); });
-    // The panels are tabs of a dock (chunk 11): the entity tree on the left; on the right
+    // The panels are tabs of a dock (chunk 11): the entity tree on the left, the assets
+    // behind it; on the right
     // the selected entity's details and, below them, the entity drawn on its own. Each can
     // be dragged beside or into another stack, or out into a window of its own; the
     // arrangement is kept (Persist).
@@ -732,13 +754,17 @@ class Inspector final : public DevHooks {
     // A panel's own window closed: the panel goes back into the dock (they are never closed).
     dock.observe<TabCloseRequested>([this](TabCloseRequested& r) { dockBack(r.tabs, r.index); });
     const flecs::entity columns = spawn(dock, SplitPane{.ratios = {320.0F, 430.0F}, .minPane = 120.0F});
-    const auto stack = [small](flecs::entity parent, const char* label, const char* key) {
-      const flecs::entity tabs = spawn(parent, Tabs{.labels = {label}, .size = small, .detachable = true,
-                                                    .group = std::string{kDockGroup}, .keys = {key}});
+    const auto page = [](flecs::entity tabs) {
       return spawn(tabs, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch},
                    LayoutItem{SizeRule::grow(), SizeRule::grow()});
     };
-    const flecs::entity left = stack(columns, "Entities", "entities");
+    const auto stack = [small](flecs::entity parent, std::vector<std::string> labels, std::vector<std::string> keys) {
+      return spawn(parent, Tabs{.labels = std::move(labels), .size = small, .detachable = true,
+                                .group = std::string{kDockGroup}, .keys = std::move(keys)});
+    };
+    const flecs::entity leftTabs = stack(columns, {"Entities", "Assets"}, {"entities", "assets"});
+    const flecs::entity left = page(leftTabs);
+    assets_ = std::make_unique<AssetBrowser>(page(leftTabs), assetRoot(app), shownAssets_, small);
     spawn(left, TextField{.size = small, .placeholder = "Filter"}).observe<TextChanged>([this](flecs::entity field) {
       setFilterText(field.get<TextField>().text());
     });
@@ -792,8 +818,8 @@ class Inspector final : public DevHooks {
       detail_->show(selected_);
     });
     const flecs::entity rightSplit = spawn(columns, SplitPane{.vertical = true, .ratios = {3.0F, 2.0F}, .minPane = 120.0F});
-    const flecs::entity right = stack(rightSplit, "Details", "details");
-    const flecs::entity below = stack(rightSplit, "Render", "render");
+    const flecs::entity right = page(stack(rightSplit, {"Details"}, {"details"}));
+    const flecs::entity below = page(stack(rightSplit, {"Render"}, {"render"}));
     detail_ = std::make_unique<DetailPanel>(right, history_, writes_, small, [this](flecs::entity e) { select(e); });
     render_ = std::make_unique<RenderView>(below, small);
     render_->panel().observe<PointerHeld>([this](PointerHeld& held) { onViewPointer(held); });
@@ -1058,6 +1084,9 @@ class Inspector final : public DevHooks {
   flecs::entity clipboard_;  // copied or cut in the tree (application's world)
   bool cut_{false};
   std::unique_ptr<RenderView> render_;
+  // The Assets panel; its folders and selection outlive the window.
+  AssetBrowserState shownAssets_;
+  std::unique_ptr<AssetBrowser> assets_;
 };
 
 Inspector* inspectorOf(const UiSystem& ui) { return dynamic_cast<Inspector*>(ui.devHooks()); }
@@ -1153,6 +1182,28 @@ std::optional<glm::mat3> renderViewTransform(const UiSystem& ui) {
 flecs::entity renderViewHovered(const UiSystem& ui) {
   const Inspector* inspector = inspectorOf(ui);
   return inspector != nullptr ? inspector->viewHovered() : flecs::entity{};
+}
+
+flecs::entity assetTree(const UiSystem& ui) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr ? inspector->assetTree() : flecs::entity{};
+}
+
+flecs::entity assetPreview(const UiSystem& ui) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr ? inspector->assetPreview() : flecs::entity{};
+}
+
+void selectAsset(UiSystem& ui, std::string_view path) {
+  if (inspectorOf(ui) == nullptr) {
+    install(ui);
+  }
+  inspectorOf(ui)->selectAsset(path);
+}
+
+std::string selectedAsset(const UiSystem& ui) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr ? inspector->selectedAsset() : std::string{};
 }
 
 flecs::entity entityTree(const UiSystem& ui) {

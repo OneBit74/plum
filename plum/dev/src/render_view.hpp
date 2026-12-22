@@ -102,8 +102,6 @@ class RenderView {
   /// the selection's rotate handle.
   static constexpr float kMargin = 12.0F;
   static constexpr float kTopMargin = 36.0F;
-  /// The backdrop's squares.
-  static constexpr float kCell = 8.0F;
 
  private:
   void showZoom();  // the zoom readout and the Fit button

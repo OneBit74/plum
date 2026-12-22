@@ -3959,7 +3959,7 @@ change is not drawn into. `removeSurface(id)` before destroying the window.
 - **Fonts:** `IFontCache::load(path)` loads a TTF/OTF once per path and returns a
   `FontHandle`. In the ECS, give `TextVisual`/`TextField` a `fontPath` or a handle, or rely
   on the default font (`registerFontAssets`; `shareAssets(from, to)` gives a second world
-  the same caches and default font); for `IRenderer::drawText` pass
+  the same caches and default font, `assetRoot(world)` tells their directory); for `IRenderer::drawText` pass
   `handle.id()`. Fonts start with printable ASCII; any other glyph is built the first time
   text uses it (characters the font lacks show as a box). A missing font gives an empty
   handle, and its text is not drawn.
@@ -4027,6 +4027,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 | `hovered(ui)` | The entity under the pointer in select mode, invalid when none. |
 | `handlePosition(ui, Handle)` | Where a handle of the selection is drawn (its center, in the coordinates of the application's window that shows the selection; `Handle::Move`: the center of the area that moves it; `Handle::Pivot`: the point turns go about); nullopt while off, with nothing selected, or when the selection has no such handle. For tests and tools. |
 | `renderView(ui)`, `renderViewTransform(ui)`, `renderViewHandlePosition(ui, Handle)`, `renderViewHovered(ui)` | The render view's panel (in the Inspector's world; invalid while off), the transform from the application's window pixels to the Inspector window's it last drew with (nullopt when it drew nothing; its scale is the zoom), where a handle of the selection is drawn in the view (Inspector window pixels; nullopt when the view does not show the selection), and the entity outlined under the pointer in the view. For tests and tools. |
+| `selectAsset(ui, path)`, `selectedAsset(ui)` | Selects a file or folder in the Assets panel (relative to the asset root, `/` between folders; `""`: nothing) and opens the folders around it; what is selected there, empty when nothing is. A path that does not exist is dropped when the panel looks. Kept while dev mode is off. |
+| `assetTree(ui)`, `assetPreview(ui)` | The Assets panel's `TreeView` and its preview pane (in the Inspector's world), invalid while off. For tests and tools. |
 | `undoStack(ui)` | The Inspector's `UndoStack`: every change it made to the application's world, as undo steps (labels such as `Change BoxVisual.size.x`, `Add Tooltip`, `Turn Button`). Null before dev tools are installed. |
 | `kAvailable` | Whether this build has dev tools. |
 | `kDevLayer` | 255: the draw layer dev tools use in the application's window. |
@@ -4037,8 +4039,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   store (its keys start with `plum-dev/`; the Inspector keeps its place and size) and
   screen-reader connection (its window only, `AccessWindows::NativeOnly`). Its frame
   demands are passed to the application's world, so `nextFrameIn(world)` covers them.
-- **Panels in a dock.** The entity tree (tab *Entities*), the detail panel (*Details*)
-  and the render view (*Render*) are tabs of a `DockSpace` (see `DockSpace`): drag a tab
+- **Panels in a dock.** The entity tree (tab *Entities*), the asset browser (*Assets*,
+  behind it at first), the detail panel (*Details*) and the render view (*Render*) are tabs of a `DockSpace` (see `DockSpace`): drag a tab
   onto an edge of another panel to put it beside, into the middle to stack it there, or
   out of the window into a window of its own (in the page: a window on the dev layer).
   Closing such a window puts its panels back into the dock; turning dev mode off closes
@@ -4183,6 +4185,21 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   it but live elsewhere. What is in front in the application (by layer, stacking context,
   z and scene order) is in front here too. The panel says "Nothing selected",
   "Hidden" or "Draws nothing" when there is nothing to draw.
+- **Assets:** the files below the application's asset root (`assetRoot(world)`: the root of
+  the caches given to `registerImageAssets` / `registerFontAssets`; the tree's tooltip
+  names it) as a tree, folders first, without hidden files (names starting with a dot).
+  Below it a preview of the selected file, with its path as `ImageVisual::path` or
+  `TextVisual::fontPath` take it and its size:
+  - an **image** (PNG, JPEG, TGA, BMP), fitted into the pane (enlarged at most 16 times)
+    over checkered squares that show where it is translucent;
+  - a **font** (TTF, OTF) as sample lines of 12 to 56 px in a script it has (Latin, Hebrew,
+    Arabic, Greek or Cyrillic), or the text typed into the field above them;
+  - other files have no preview, and a file that cannot be read says so.
+  Folders are read when they are opened and again at most once a second while frames are
+  drawn, so new files show up (at the latest when the pointer moves over the window) and a
+  previewed file that changed is loaded again. Previews go through the application's
+  caches: an image or font the application itself holds shows as the application loaded
+  it, also after its file changed. On the web the tree shows the preloaded files.
 - **Still to come:** editing templates in the Inspector (see the design note); template files
   can be edited while the application runs ([Template files](#template-files)).
 - **On the web** (no OS windows) the Inspector is a window inside the page on

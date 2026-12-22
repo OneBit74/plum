@@ -14,29 +14,13 @@
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
 #include "entity_tree.hpp"
+#include "panel_parts.hpp"
 
 namespace plum::dev {
 namespace {
 
 // Above the panel's background; the handles go above the drawn subtree.
 constexpr float kViewZ = 1.0e4F;
-
-void setText(flecs::entity label, const std::string& text) {
-  if (label.get<TextVisual>().text != text) {
-    label.ensure<TextVisual>().text = text;
-    label.modified<TextVisual>();
-  }
-}
-
-void setShown(flecs::entity e, bool shown) {
-  if (shown == e.has<Hidden>()) {
-    if (shown) {
-      e.remove<Hidden>();
-    } else {
-      e.add<Hidden>();
-    }
-  }
-}
 
 [[nodiscard]] glm::mat3 translation(glm::vec2 by) {
   glm::mat3 m{1.0F};
@@ -81,15 +65,7 @@ RenderView::RenderView(flecs::entity parent, float textSize) {
   note_ = makeLabel(panel_, "Nothing selected", textSize, ThemeColor::TextDim);
 }
 
-bool RenderView::shown() const {
-  // Its tab may be in the background of its stack: the page is Hidden, not the panel.
-  for (flecs::entity e = panel_; e.is_valid() && e.id() != 0; e = e.parent()) {
-    if (e.has<Hidden>()) {
-      return false;
-    }
-  }
-  return panel_.is_alive();
-}
+bool RenderView::shown() const { return isShown(panel_); }
 
 RenderView::~RenderView() {
   for (const flecs::entity e : {header_, panel_}) {  // their children with them
@@ -230,27 +206,7 @@ void RenderView::draw(IRenderer& renderer) const {
   if (!transform_ || !fitted_ || !root.is_valid() || root.has<Hidden>() || !shown()) {
     return;
   }
-  // The backdrop: squares of two shades of the panel's color under the fitted entity.
-  const flecs::world inspector = panel_.world();
-  const Theme& theme = themeOf(inspector);
-  const glm::vec4 light = theme[ThemeColor::Surface];
-  const glm::vec4 dark = glm::vec4{glm::mix(glm::vec3{light}, glm::vec3{theme[ThemeColor::Text]}, 0.12F), 1.0F};
-  const ClipRect fitted{glm::max(fitted_->min, area_.min), glm::min(fitted_->max, area_.max)};
-  if (!fitted.empty()) {
-    renderer.drawBox({.center = (fitted.min + fitted.max) * 0.5F, .size = fitted.max - fitted.min,
-                      .color = glm::vec4{glm::vec3{light}, 1.0F}, .layer = order_.layer, .z = order_.z,
-                      .stack = order_.stack, .clip = area_});
-    const auto columns = static_cast<int>(std::ceil((fitted.max.x - fitted.min.x) / kCell));
-    const auto rows = static_cast<int>(std::ceil((fitted.max.y - fitted.min.y) / kCell));
-    for (int row = 0; row < rows; ++row) {
-      for (int column = row % 2; column < columns; column += 2) {
-        const glm::vec2 lo = fitted.min + (glm::vec2{static_cast<float>(column), static_cast<float>(row)} * kCell);
-        const glm::vec2 hi = glm::min(lo + kCell, fitted.max);
-        renderer.drawBox({.center = (lo + hi) * 0.5F, .size = hi - lo, .color = dark, .layer = order_.layer,
-                          .z = order_.z, .stack = order_.stack, .clip = area_});
-      }
-    }
-  }
+  drawCheckers(renderer, themeOf(panel_.world()), *fitted_, area_, order_);
   drawSubtree(root, renderer, {.transform = *transform_, .clip = area_, .order = order_});
 }
 

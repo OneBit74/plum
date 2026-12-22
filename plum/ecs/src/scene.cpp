@@ -741,6 +741,16 @@ void shareAssets(flecs::world& from, flecs::world& to) {
   }
 }
 
+std::optional<std::filesystem::path> assetRoot(const flecs::world& world) {
+  if (const ImageAssets* images = world.try_get<ImageAssets>(); images != nullptr && images->cache != nullptr) {
+    return images->cache->root();
+  }
+  if (const FontAssets* fonts = world.try_get<FontAssets>(); fonts != nullptr && fonts->cache != nullptr) {
+    return fonts->cache->root();
+  }
+  return std::nullopt;
+}
+
 void updateWorldTransforms(flecs::entity root) {
   PLUM_ZONE_SCOPED;
   updateSubtree(root, glm::mat3{1.0F});

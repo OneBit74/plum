@@ -1905,6 +1905,10 @@ TEST(DevModeStubsTest, CompileAndDoNothing) {
   EXPECT_FALSE(dev::renderView(ui).is_valid());
   EXPECT_FALSE(dev::renderViewTransform(ui).has_value());
   EXPECT_FALSE(dev::renderViewHovered(ui).is_valid());
+  dev::selectAsset(ui, "fonts");
+  EXPECT_EQ(dev::selectedAsset(ui), "");
+  EXPECT_FALSE(dev::assetTree(ui).is_valid());
+  EXPECT_FALSE(dev::assetPreview(ui).is_valid());
 }
 
 #endif

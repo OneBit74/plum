@@ -882,6 +882,17 @@ in the same commit (see `CLAUDE.md`).
   it. The hover outline in the view picks with `pickVisual` from the root at V^-1 p, except
   over a handle of the selection (other than the inside area), while the panel is pressed
   or during a drag; its label is kept inside the panel.
+- **Asset browser** (`asset_browser.cpp`). The tree holds the entries of the root and of
+  the expanded folders only, read with one `directory_iterator` per folder: at once after an
+  expansion or selection, else when a frame comes at least 1 s after the last look (no
+  thread, no frames asked for). Each path keeps the number it got when first seen as its
+  tree key, so rows survive changes around them; `TreeView` is written only when the list
+  differs. The selected file's time and size are compared at each look; a difference drops
+  the preview's handles and loads again. An image is scaled by min(room / size, 16) after the
+  Inspector's layout and placed `Floating`, so it never holds the pane open; its checkered
+  squares are submitted after the scene with a z between the pane's box and the image. A
+  font's sample is the first of a list of pangrams whose characters it all has (`hasGlyph`,
+  fallbacks not counted).
 - **Edits after the update:** the Inspector's world is updated after the application's,
   so its edits come after the application's layout. Each write (and each undo or redo of
   an Inspector step, wrapped in a counting command) increments a counter; when it moved,
