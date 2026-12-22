@@ -871,8 +871,8 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: inspector can undo Add Image/, 'the image dropped on the render view');
     // Its handles in the view give it another size.
     await sleep(300);
-    const grip = await anchorOf('InspectorViewRight');
-    await drag([grip.x, grip.y], [grip.x + 60, grip.y + 40]);
+    const imageGrip = await anchorOf('InspectorViewRight');
+    await drag([imageGrip.x, imageGrip.y], [imageGrip.x + 60, imageGrip.y + 40]);
     await expectLine(/sandbox: inspector can undo Resize Image/, 'the dropped image resized by its handle');
     await sleep(300);
     const resizeShot = await send('Page.captureScreenshot', { format: 'png' });
