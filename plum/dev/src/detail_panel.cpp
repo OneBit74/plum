@@ -413,12 +413,14 @@ void DetailPanel::build() {
 }
 
 DetailPanel::Foldable DetailPanel::addFoldable(flecs::entity parent, flecs::entity_t key, const std::string& title) {
+  // The sections that are no component's stand out from the components' by a tint.
+  const ThemeColor color = key == kTagsKey || key == kComputedKey ? ThemeColor::Selection : ThemeColor::Raised;
   const flecs::entity section =
       spawn(parent, LayoutContainer{.direction = LayoutDirection::Column, .gap = 3, .align = LayoutAlign::Stretch});
   const flecs::entity header = spawn(
       section,
       LayoutContainer{.direction = LayoutDirection::Row, .padding = {6, 3, 4, 3}, .gap = 6, .align = LayoutAlign::Center},
-      BoxVisual{}, Themed{.box = ThemeColor::Raised, .interactive = true, .radius = ThemeRadius::Control}, Interactive{});
+      BoxVisual{}, Themed{.box = color, .interactive = true, .radius = ThemeRadius::Control}, Interactive{});
   const bool folded = folded_.contains(key);
   const flecs::entity arrow = makeLabel(header, std::string{folded ? kFolded : kUnfolded}, size_, ThemeColor::TextDim);
   arrow.set<LayoutItem>({SizeRule::fixed(std::round(size_)), SizeRule::fit()});

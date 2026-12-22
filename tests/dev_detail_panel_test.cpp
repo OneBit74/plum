@@ -16,6 +16,7 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/reflection.hpp"
+#include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "dev_mode_fixture.hpp"
 #include "entity_tree.hpp"
@@ -358,6 +359,11 @@ TEST_F(DetailPanelTest, TagsAndComputedComponentsHaveAFoldingSectionEach) {
   dev::undoStack(ui)->undo();
   frame();
   EXPECT_TRUE(box.has<KeepsFocus>());
+
+  // Their headers do not look like a component's.
+  EXPECT_EQ(label("Tags").parent().get<Themed>().box, ThemeColor::Selection);
+  EXPECT_EQ(label("Computed").parent().get<Themed>().box, ThemeColor::Selection);
+  EXPECT_EQ(label("LayoutRect").parent().get<Themed>().box, ThemeColor::Raised);
 
   // Each folds on its own, and stays folded for the next entity.
   const auto isFolded = [&](std::string_view title) {

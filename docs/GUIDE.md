@@ -4224,8 +4224,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   the entity's tags (components without data) as chips, with a remove button (×) on
   described ones the application sets (`KeepsFocus`) and dimmed when the engine sets them
   (`Hovered`); last a section **Computed**: what the engine computes (read only:
-  `LayoutRect`, `WorldTransform2D`...), a section each inside it. Both fold as a whole and
-  are left out when the entity has nothing for them. Internal components are
+  `LayoutRect`, `WorldTransform2D`...), a section each inside it. Both have a tinted
+  header, fold as a whole and are left out when the entity has nothing for them. Internal components are
   only counted. Each described field gets an editor by its type: numbers a `NumberField` (drag sideways on it to change the value)
   without buttons (2 decimals for floats; Up/Down step by 1), `bool` a `Checkbox`, enums a
   `Dropdown` of their names, strings a text field (written as typed), small vectors
