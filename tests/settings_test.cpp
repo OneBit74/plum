@@ -2,7 +2,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <limits>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -18,10 +20,11 @@ class RecordingBackend final : public ISettingsBackend {
  public:
   explicit RecordingBackend(SettingsValues* saved, int* saves, double delay = 1.0)
       : saved_(saved), saves_(saves), delay_(delay) {}
-  SettingsValues load() override { return *saved_; }
-  void save(const SettingsValues& values) override {
+  std::optional<SettingsValues> load() override { return *saved_; }
+  bool save(const SettingsValues& values) override {
     *saved_ = values;
     ++*saves_;
+    return true;
   }
   [[nodiscard]] double flushDelay() const override { return delay_; }
   [[nodiscard]] std::string location() const override { return "recorded"; }
@@ -30,6 +33,25 @@ class RecordingBackend final : public ISettingsBackend {
   SettingsValues* saved_;
   int* saves_;
   double delay_;
+};
+
+// A backend whose disk fails: what is saved cannot be read, or writing does not work.
+class FailingBackend final : public ISettingsBackend {
+ public:
+  FailingBackend(std::optional<SettingsValues> saved, const bool* writable, std::vector<SettingsValues>* tries)
+      : saved_(std::move(saved)), writable_(writable), tries_(tries) {}
+  std::optional<SettingsValues> load() override { return saved_; }
+  bool save(const SettingsValues& values) override {
+    tries_->push_back(values);
+    return *writable_;
+  }
+  [[nodiscard]] double flushDelay() const override { return 1.0; }
+  [[nodiscard]] std::string location() const override { return "failing"; }
+
+ private:
+  std::optional<SettingsValues> saved_;
+  const bool* writable_;
+  std::vector<SettingsValues>* tries_;
 };
 
 enum class Mode : std::uint8_t { Light, Dark, System };
@@ -197,6 +219,51 @@ TEST(SettingsStore, ForgetWritesNothingMoreInThisRun) {
   EXPECT_TRUE(saved.empty());
 }
 
+TEST(SettingsStore, AFailedWriteIsTriedAgain) {
+  bool writable = false;
+  std::vector<SettingsValues> tries;
+  SettingsStore store(std::make_unique<FailingBackend>(SettingsValues{}, &writable, &tries));
+  store.setValue("a", "1");
+  EXPECT_EQ(store.flushIfDue(100.0), 1.0);
+  EXPECT_EQ(store.flushIfDue(101.0), SettingsStore::kRetrySeconds) << "failed: the time of the next try";
+  EXPECT_TRUE(store.dirty());
+  EXPECT_EQ(store.flushIfDue(105.0), SettingsStore::kRetrySeconds - 4.0) << "not at every frame";
+  EXPECT_EQ(tries.size(), 1U);
+  writable = true;
+  EXPECT_EQ(store.flushIfDue(111.0), std::numeric_limits<double>::infinity());
+  EXPECT_FALSE(store.dirty());
+  ASSERT_EQ(tries.size(), 2U);
+  EXPECT_EQ(tries.back(), (SettingsValues{{"a", "1"}}));
+  store.setValue("a", "2");
+  EXPECT_EQ(store.flushIfDue(120.0), 1.0) << "the usual delay again";
+}
+
+TEST(SettingsStore, AFailedForgetIsTriedAgain) {
+  bool writable = false;
+  std::vector<SettingsValues> tries;
+  SettingsStore store(std::make_unique<FailingBackend>(SettingsValues{{"a", "1"}}, &writable, &tries));
+  store.forget();
+  store.setValue("a", "2");
+  writable = true;
+  store.flush();
+  ASSERT_EQ(tries.size(), 2U);
+  EXPECT_TRUE(tries.back().empty());
+  EXPECT_FALSE(store.dirty());
+}
+
+TEST(SettingsStore, WhatCannotBeReadIsNotReplaced) {
+  const bool writable = true;
+  std::vector<SettingsValues> tries;
+  {
+    SettingsStore store(std::make_unique<FailingBackend>(std::nullopt, &writable, &tries));
+    store.setValue("a", "1");
+    store.flush();
+    EXPECT_EQ(store.value("a"), "1") << "kept in memory";
+    EXPECT_EQ(store.location(), "") << "memory only";
+  }
+  EXPECT_TRUE(tries.empty());
+}
+
 class SettingsFile : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -221,6 +288,29 @@ TEST_F(SettingsFile, WritesIntoNewDirectoriesAndReadsBack) {
   SettingsStore again(fileSettingsBackend(path));
   EXPECT_EQ(again.get<glm::vec2>("window/main/size"), (glm::vec2{800.0F, 600.0F}));
   EXPECT_EQ(again.value("note"), "two\nlines");
+}
+
+TEST_F(SettingsFile, AMissingFileIsEmptyAndAnUnreadableOneIsNot) {
+  std::filesystem::create_directories(directory_);
+  EXPECT_EQ(fileSettingsBackend(directory_ / "none.txt")->load(), SettingsValues{});
+  // A directory in its place: there, but no program can read it as a file (file permissions
+  // would not stop root).
+  EXPECT_EQ(fileSettingsBackend(directory_)->load(), std::nullopt);
+}
+
+TEST_F(SettingsFile, IsWrittenOnceItsPlaceIsWritable) {
+  {
+    std::ofstream{directory_} << "a file where the directory should be";
+  }
+  const std::filesystem::path path = directory_ / "settings.txt";
+  SettingsStore store(fileSettingsBackend(path));
+  store.setValue("a", "1");
+  store.flush();
+  EXPECT_TRUE(store.dirty());
+  std::filesystem::remove(directory_);
+  store.flush();
+  EXPECT_FALSE(store.dirty());
+  EXPECT_EQ(SettingsStore{fileSettingsBackend(path)}.value("a"), "1");
 }
 
 // An empty value removes the variable.

@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/settings/settings_store.hpp"
 
+#include <algorithm>
+#include <cerrno>
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
@@ -60,10 +62,11 @@ std::size_t separator(std::string_view line) {
   return std::string_view::npos;
 }
 
+// The file's text, empty when there is no such file; nullopt when it cannot be read.
 std::optional<std::string> readFile(const std::filesystem::path& path) {
   std::FILE* file = openFile(path, "rb");
   if (file == nullptr) {
-    return std::nullopt;
+    return errno == ENOENT || errno == ENOTDIR ? std::optional{std::string{}} : std::nullopt;
   }
   std::string text;
   char buffer[4096];
@@ -71,20 +74,26 @@ std::optional<std::string> readFile(const std::filesystem::path& path) {
   while ((read = std::fread(buffer, 1, sizeof buffer, file)) > 0) {
     text.append(buffer, read);
   }
+  const bool failed = std::ferror(file) != 0;
   std::fclose(file);
-  return text;
+  return failed ? std::nullopt : std::optional{std::move(text)};
 }
 
 class FileBackend final : public ISettingsBackend {
  public:
   explicit FileBackend(std::filesystem::path path) : path_(std::move(path)) {}
 
-  SettingsValues load() override {
+  std::optional<SettingsValues> load() override {
     const std::optional<std::string> text = readFile(path_);
-    return text ? parseSettings(*text) : SettingsValues{};
+    if (!text) {
+      std::fprintf(stderr, "settings: cannot read %s; it is left as it is, this run saves no settings\n",
+                   pathText(path_).c_str());
+      return std::nullopt;
+    }
+    return parseSettings(*text);
   }
 
-  void save(const SettingsValues& values) override {
+  bool save(const SettingsValues& values) override {
     std::error_code error;
     if (path_.has_parent_path()) {
       std::filesystem::create_directories(path_.parent_path(), error);
@@ -102,9 +111,10 @@ class FileBackend final : public ISettingsBackend {
       written = !error;
     }
     if (!written && !warned_) {
-      warned_ = true;  // once: a read-only directory would otherwise warn every second
+      warned_ = true;  // once: a read-only directory would otherwise warn at every try
       std::fprintf(stderr, "settings: cannot write %s\n", pathText(path_).c_str());
     }
+    return written;
   }
 
   [[nodiscard]] double flushDelay() const override { return 1.0; }
@@ -116,14 +126,14 @@ class FileBackend final : public ISettingsBackend {
 };
 
 #if defined(__EMSCRIPTEN__)
-// localStorage may be unavailable (blocked storage, some private modes): reads give
-// nothing, writes are dropped.
+// localStorage may be unavailable (blocked storage, some private modes): the length is -2
+// then (-1: no such item), and writes fail (also when it is full).
 EM_JS(int, plum_settings_length, (const char* name), {
   try {
     const text = window.localStorage.getItem(UTF8ToString(name));
     return text === null ? -1 : lengthBytesUTF8(text);
   } catch (e) {
-    return -1;
+    return -2;
   }
 });
 EM_JS(void, plum_settings_read, (const char* name, char* buffer, int size), {
@@ -132,10 +142,12 @@ EM_JS(void, plum_settings_read, (const char* name, char* buffer, int size), {
   } catch (e) {
   }
 });
-EM_JS(void, plum_settings_write, (const char* name, const char* text), {
+EM_JS(int, plum_settings_write, (const char* name, const char* text), {
   try {
     window.localStorage.setItem(UTF8ToString(name), UTF8ToString(text));
+    return 1;
   } catch (e) {
+    return 0;
   }
 });
 
@@ -143,18 +155,18 @@ class WebBackend final : public ISettingsBackend {
  public:
   explicit WebBackend(std::string name) : name_(std::move(name)) {}
 
-  SettingsValues load() override {
+  std::optional<SettingsValues> load() override {
     const int length = plum_settings_length(name_.c_str());
     if (length < 0) {
-      return {};
+      return length == -1 ? std::optional{SettingsValues{}} : std::nullopt;
     }
     std::string text(static_cast<std::size_t>(length) + 1, '\0');
     plum_settings_read(name_.c_str(), text.data(), length + 1);
     text.resize(static_cast<std::size_t>(length));
     return parseSettings(text);
   }
-  void save(const SettingsValues& values) override {
-    plum_settings_write(name_.c_str(), formatSettings(values).c_str());
+  bool save(const SettingsValues& values) override {
+    return plum_settings_write(name_.c_str(), formatSettings(values).c_str()) != 0;
   }
   [[nodiscard]] double flushDelay() const override { return 0.0; }
   [[nodiscard]] std::string location() const override { return "localStorage: " + name_; }
@@ -170,9 +182,9 @@ std::unique_ptr<ISettingsBackend> fileSettingsBackend(std::filesystem::path path
   return std::make_unique<FileBackend>(std::move(path));
 }
 
-std::unique_ptr<ISettingsBackend> webSettingsBackend([[maybe_unused]] std::string name) {
+std::unique_ptr<ISettingsBackend> webSettingsBackend([[maybe_unused]] const std::string& name) {
 #if defined(__EMSCRIPTEN__)
-  return std::make_unique<WebBackend>(std::move(name));
+  return std::make_unique<WebBackend>(name);
 #else
   return nullptr;
 #endif
@@ -250,13 +262,21 @@ std::optional<std::vector<std::string>> SettingCodec<std::vector<std::string>>::
 
 SettingsStore::SettingsStore(std::unique_ptr<ISettingsBackend> backend) : backend_(std::move(backend)) {
   if (backend_ != nullptr) {
-    values_ = backend_->load();
+    if (std::optional<SettingsValues> saved = backend_->load()) {
+      values_ = std::move(*saved);
+    } else {
+      backend_.reset();  // memory only: saving would replace what could not be read
+    }
   }
 }
 
 SettingsStore::~SettingsStore() {
-  sync();
-  flush();
+  try {
+    sync();
+    flush();
+  } catch (...) {  // e.g. an application's codec: the program ends in order without the last changes
+    std::fputs("settings: the last changes were not saved (an exception)\n", stderr);
+  }
 }
 
 std::optional<std::string> SettingsStore::value(std::string_view key) const {
@@ -339,7 +359,7 @@ void SettingsStore::sync() {
 
 void SettingsStore::flush() {
   dirtySince_.reset();
-  if (!dirty_ || forgotten_) {
+  if (!dirty_) {
     return;
   }
   dirty_ = false;
@@ -351,8 +371,9 @@ void SettingsStore::flush() {
         used.emplace(key, text);
       }
     }
-    backend_->save(used);
+    dirty_ = !backend_->save(used);
   }
+  writeFailed_ = dirty_;
 }
 
 double SettingsStore::flushIfDue(double now) {
@@ -363,10 +384,17 @@ double SettingsStore::flushIfDue(double now) {
   if (!dirtySince_) {
     dirtySince_ = now;
   }
-  const double delay = backend_ != nullptr ? backend_->flushDelay() : 0.0;
+  double delay = backend_ != nullptr ? backend_->flushDelay() : 0.0;
+  if (writeFailed_) {
+    delay = std::max(delay, kRetrySeconds);
+  }
   const double left = *dirtySince_ + delay - now;
   if (left <= 0.0) {
     flush();
+    if (writeFailed_) {
+      dirtySince_ = now;
+      return std::max(delay, kRetrySeconds);
+    }
     return std::numeric_limits<double>::infinity();
   }
   return left;

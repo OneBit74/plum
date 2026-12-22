@@ -51,7 +51,8 @@ engine does the same.
   `gallery/tabs/selected`). `value(key)`, `setValue(key, value)` (marks the store dirty
   only when the value changed), `remove(key)`, `keys(prefix)`, `clear()`, `dirty()`,
   `flush()`. The destructor flushes. One thread (the UI thread), like `State`.
-- `ISettingsBackend`: `load() -> map`, `save(map)`, `flushDelay()`. Backends:
+- `ISettingsBackend`: `load() -> map` (nullopt: saved values that cannot be read),
+  `save(map) -> bool`, `flushDelay()`. Backends:
   - **file** (desktop): `settings.txt` in the platform's per-user directory
     (`~/Library/Application Support/<app>/`, `$XDG_CONFIG_HOME/<app>/` or
     `~/.config/<app>/`, `%APPDATA%\<app>\`), written to a temporary file and renamed over

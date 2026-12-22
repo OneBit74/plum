@@ -2431,8 +2431,8 @@ the same key and type returns the same State. `UiSystem::setSettings(&store)` ma
 | `remove(key)`, `removePrefix(prefix)`, `keys(prefix)`, `clear()` | Forget values; list keys. |
 | `forget()` | Forget everything, write that, and save nothing more in this run: the next start begins with the defaults (a "reset layout" command; without stopping, the UI's values would be saved again in the next frame). |
 | `track(key, state)`, `sync()` | What `persistent` uses: `sync()` writes tracked States whose version moved. |
-| `flush()`, `flushIfDue(now)`, `dirty()` | Write now; write once the backend's delay has passed since the first unsaved change (returns the seconds left). The destructor writes what is left. |
-| `location()` | Where the values go (a path, `localStorage: name`, empty: memory only). |
+| `flush()`, `flushIfDue(now)`, `dirty()` | Write now; write once the backend's delay has passed since the first unsaved change (returns the seconds left). A write that fails is tried again every 10 seconds (`dirty()` stays true). The destructor writes what is left. |
+| `location()` | Where the values go (a path, `localStorage: name`, empty: memory only, also when what is saved cannot be read: it is left alone and this run saves nothing). |
 
 **Where they are kept.** Only programs that opt in keep settings between runs:
 `SettingsConfig{.saveBetweenRuns = true}`. Without it no file is made and nothing is

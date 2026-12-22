@@ -1009,7 +1009,11 @@ in the same commit (see `CLAUDE.md`).
 - **Batched writes.** `flushIfDue(now)` remembers when the store first became dirty and
   writes once the backend's delay has passed from then (later changes do not push the write
   back, so a long drag still saves every second); the remaining time goes to the frame
-  demand so idle on-demand loops wake for it.
+  demand so idle on-demand loops wake for it. After a failed write the store stays dirty and
+  tries again every `kRetrySeconds` (10 s), not every frame.
+- **Unreadable is not empty.** A backend's `load()` tells "nothing saved" (no file) from
+  "cannot be read"; the store then drops the backend and keeps values in memory only, since
+  its next write would replace what is there.
 - **Used keys.** A set of the keys read or set in this run (filled by `value`/`setValue`,
   not by listing); `flush` writes only those, so keys nothing asked for drop out.
 - **Atomic file writes.** The whole text is written to `<file>.tmp` and renamed over the

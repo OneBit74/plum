@@ -35,8 +35,11 @@ using testing_support::FakeWindowSystem;
 class MapBackend final : public ISettingsBackend {
  public:
   MapBackend(SettingsValues* saved, double delay) : saved_(saved), delay_(delay) {}
-  SettingsValues load() override { return *saved_; }
-  void save(const SettingsValues& values) override { *saved_ = values; }
+  std::optional<SettingsValues> load() override { return *saved_; }
+  bool save(const SettingsValues& values) override {
+    *saved_ = values;
+    return true;
+  }
   [[nodiscard]] double flushDelay() const override { return delay_; }
   [[nodiscard]] std::string location() const override { return "map"; }
 
@@ -316,7 +319,7 @@ TEST_F(PersistenceTest, ADockSpaceKeepsItsLayoutAroundTheTabsTheAppBuilds) {
                                  .set<Persist>({"dock"});
   const flecs::entity split = world.entity().child_of(dock).set<SplitPane>({});
   std::map<std::string, flecs::entity> pages;
-  const auto stack = [&](std::vector<std::string> labels) {
+  const auto stack = [&](const std::vector<std::string>& labels) {
     const flecs::entity s = world.entity().child_of(split).set<Tabs>({.labels = labels, .detachable = true, .group = "d"});
     for (const std::string& label : labels) {
       pages[label] = makeLabel(s, label);
@@ -522,7 +525,7 @@ flecs::entity makeDetachableTabs(flecs::entity root) {
 }
 
 // The Tabs inside each window detachTab() made, by the window's position.
-std::vector<std::pair<glm::vec2, std::vector<std::string>>> detachedWindows(flecs::world world) {
+std::vector<std::pair<glm::vec2, std::vector<std::string>>> detachedWindows(const flecs::world& world) {
   std::vector<std::pair<glm::vec2, std::vector<std::string>>> found;
   world.each([&](flecs::entity window, const NativeWindow& native) {
     if (!window.has<DetachedTabsWindow>()) {
@@ -588,7 +591,7 @@ TEST_F(PersistenceTest, TornOffTabsAreTornOffAgainIntoWindowsWhereTheyWere) {
 }
 
 // A detachable bar of group "g" with a page per label, kept under `key`.
-flecs::entity makeBar(flecs::entity root, const char* key, std::vector<std::string> labels) {
+flecs::entity makeBar(flecs::entity root, const char* key, const std::vector<std::string>& labels) {
   const flecs::entity tabs = root.world().entity().child_of(makeWindow(root, {}))
                                  .set<Tabs>({.labels = labels, .detachable = true, .group = "g"})
                                  .set<Persist>({key});

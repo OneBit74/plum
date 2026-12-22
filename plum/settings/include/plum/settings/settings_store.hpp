@@ -33,10 +33,11 @@ using SettingsValues = std::map<std::string, std::string, std::less<>>;
 class ISettingsBackend {
  public:
   virtual ~ISettingsBackend() = default;
-  /// The values saved last time (empty when there are none or they cannot be read).
-  [[nodiscard]] virtual SettingsValues load() = 0;
-  /// Replaces what is saved with `values`.
-  virtual void save(const SettingsValues& values) = 0;
+  /// The values saved last time (empty when there are none); nullopt when there may be some
+  /// but they cannot be read: the store then saves nothing, so they are not lost.
+  [[nodiscard]] virtual std::optional<SettingsValues> load() = 0;
+  /// Replaces what is saved with `values`. False when that failed: the store tries again.
+  [[nodiscard]] virtual bool save(const SettingsValues& values) = 0;
   /// Seconds a change may wait before it is written (writes are batched: a window dragged
   /// for a second writes once). 0: at once.
   [[nodiscard]] virtual double flushDelay() const = 0;
@@ -46,11 +47,12 @@ class ISettingsBackend {
 
 /// A file in the settings text format (formatSettings), written to a temporary file next
 /// to it and renamed over it, so a crash while writing keeps the old file. Missing
-/// directories are made on the first write. Waits one second before writing.
+/// directories are made on the first write. Waits one second before writing. A file that is
+/// there but cannot be read is left alone (load() gives nullopt).
 [[nodiscard]] std::unique_ptr<ISettingsBackend> fileSettingsBackend(std::filesystem::path path);
 /// The browser's localStorage, one item named `name` holding the settings text. Writes at
 /// once (a closing page runs no more code). Only in the web build; elsewhere null.
-[[nodiscard]] std::unique_ptr<ISettingsBackend> webSettingsBackend(std::string name);
+[[nodiscard]] std::unique_ptr<ISettingsBackend> webSettingsBackend(const std::string& name);
 
 /// The text form of settings: one `key=value` per line, sorted by key, after a comment
 /// line. Backslash, newline and carriage return are escaped as \\, \n and \r; in keys
@@ -80,7 +82,9 @@ struct SettingCodec;
 ///
 /// Changes are kept in memory until flush(); flushIfDue() batches them by the backend's
 /// delay (UiSystem::setSettings calls it every frame), and the destructor writes what is
-/// left. Without a backend the store keeps its values in memory only (tests).
+/// left. A write that fails is tried again every kRetrySeconds and by the destructor. Without
+/// a backend, or when what it saved cannot be read, the store keeps its values in memory
+/// only.
 ///
 /// Only keys used in this run are written: read (value, get, persistent, a Persist entity
 /// restored) or set. Values of things that no longer exist (an entity removed in a new
@@ -90,6 +94,9 @@ struct SettingCodec;
 /// One thread: the UI thread, like State.
 class SettingsStore {
  public:
+  /// Seconds until a failed write is tried again.
+  static constexpr double kRetrySeconds = 10.0;
+
   explicit SettingsStore(std::unique_ptr<ISettingsBackend> backend = nullptr);
   ~SettingsStore();
   SettingsStore(const SettingsStore&) = delete;
@@ -125,7 +132,7 @@ class SettingsStore {
   /// next run starts with the defaults ("forget my layout"). Without stopping, the values
   /// the UI shows would be saved again in the next frame.
   void forget();
-  /// Whether forget() was called (setValue and flush do nothing then).
+  /// Whether forget() was called (setValue does nothing then).
   [[nodiscard]] bool forgotten() const { return forgotten_; }
   [[nodiscard]] const SettingsValues& values() const { return values_; }
 
@@ -156,11 +163,12 @@ class SettingsStore {
   /// Writes the values of tracked States that changed since the last sync.
   void sync();
 
-  /// Whether there are changes not written yet.
+  /// Whether there are changes not written yet (or not successfully).
   [[nodiscard]] bool dirty() const { return dirty_; }
   /// Writes the values to the backend now (if anything changed).
   void flush();
-  /// Writes once the backend's delay has passed since the first change not written yet;
+  /// Writes once the backend's delay has passed since the first change not written yet, or
+  /// kRetrySeconds since a failed write;
   /// `now` is a monotonic time in seconds. Returns the seconds until it will write
   /// (infinity: nothing to write), for on-demand frames.
   double flushIfDue(double now);
@@ -182,6 +190,7 @@ class SettingsStore {
   std::vector<Tracked> tracked_;
   bool dirty_{false};
   bool forgotten_{false};
+  bool writeFailed_{false};
   std::optional<double> dirtySince_;
 };
 
