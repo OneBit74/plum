@@ -1,7 +1,6 @@
 #pragma once
 
 #include <cstdint>
-#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -110,11 +109,26 @@ enum class AccessWindows : std::uint8_t {
   NativeOnly,   // only native windows: a second UiSystem whose root is not the main window's scene
 };
 
+namespace detail {
+class NativeWindowHost;  // the OS windows of NativeWindow entities
+/// What each window keeps of its input between frames.
+struct WindowInput {
+  bool primaryWasDown{false};  // for telling whether this frame's input can have run handlers
+  ContextClicks contextClicks;
+  PointerInteraction pointer;
+  FocusManager focus;
+  ScrollInteraction scrolling;
+};
+}  // namespace detail
+
 class UiSystem {
  public:
   /// Registers the scene, interaction, layout, focus, text field (with `clipboard`; null:
   /// no copy and paste), scroll, widget, animation, binding and UI-thread components.
   explicit UiSystem(flecs::world& world, IClipboard* clipboard = nullptr);
+  ~UiSystem();
+  UiSystem(UiSystem&&) noexcept;
+  UiSystem& operator=(UiSystem&&) noexcept;
 
   /// One frame of UI state, before draw(). Code that reacts to the frame (reads layout
   /// rects, hover, focus) goes between update() and draw(). What event handlers change
@@ -178,29 +192,10 @@ class UiSystem {
   [[nodiscard]] ScrollInteraction& scrolling() { return main_.scrolling; }
 
  private:
-  // What each window keeps of its input between frames.
-  struct WindowInput {
-    bool primaryWasDown{false};  // for telling whether this frame's input can have run handlers
-    ContextClicks contextClicks;
-    PointerInteraction pointer;
-    FocusManager focus;
-    ScrollInteraction scrolling;
-  };
-  struct Native {
-    std::unique_ptr<IWindow> window;
-    SurfaceId surface{kMainSurface};
-    NativeWindow applied;  // what the OS window was last set to
-    glm::vec2 minimum{0.0F};  // the content's minimum size, last given to the OS window
-    std::unique_ptr<WindowInput> input;
-    bool modal{false};     // had Modal at the last sync
-    // Screen readers in this window (after `window`: destroyed before it).
-    std::unique_ptr<IAccessibility> access;
-    std::unique_ptr<AccessTreeSender> accessTree;
-  };
   // One window in this frame.
   struct Frame {
     flecs::entity root;
-    WindowInput* input;
+    detail::WindowInput* input;
     PointerState pointer;
     std::span<const InputEvent> events;
     std::vector<InputEvent> withoutEscape;
@@ -208,14 +203,9 @@ class UiSystem {
     bool blocked{false};    // behind an application-modal window
     bool rawDown{false};    // its button, held or not (the blocked pointer shows none)
   };
-  // Makes OS windows for new NativeWindow entities, closes those of deleted ones, applies
-  // title and size changes and emits close requests.
+  // NativeWindow entities get and keep their window: an OS window, or where none can be made
+  // a window inside the main one.
   void syncNativeWindows(flecs::entity root, IRenderer& renderer);
-  // Where no OS windows can be made: a NativeWindow becomes a window inside the main one.
-  // Placed inside `viewport` (the main window's size), so a saved place can be reached.
-  void showInCanvas(flecs::entity root, flecs::entity window, int count, glm::vec2 viewport);
-  // Each native window's scene into its surface, then the main surface is current again.
-  void drawNativeWindows(flecs::entity root, IRenderer& renderer);
   // Lays out the roots that are marked dirty or new, after comparing every laid-out
   // entity's layout inputs with its components when `detect` (detectLayoutChanges: the
   // costly part). Returns how many roots it laid out.
@@ -226,11 +216,10 @@ class UiSystem {
   void layOutAndPlaceWidgets(std::span<const flecs::entity> windows, IRenderer& renderer, bool always);
 
   flecs::query<const LayoutContainer> containers_;
-  WindowInput main_;
+  detail::WindowInput main_;
   IWindowSystem* system_{nullptr};
   IWindow* mainWindow_{nullptr};
-  flecs::entity_t modalWindow_{0};  // a NativeWindow with Modal: the other windows take no input
-  std::map<flecs::entity_t, Native> natives_;  // by NativeWindow entity
+  std::unique_ptr<detail::NativeWindowHost> natives_;
   IAccessibility* access_{nullptr};
   AccessTreeSender accessTree_;
   SettingsStore* settings_{nullptr};

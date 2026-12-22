@@ -18,6 +18,8 @@
 #include "plum/ecs/widgets.hpp"
 #include "plum/ecs/theme.hpp"
 #include "entity_tree_walk.hpp"
+#include "in_page_windows.hpp"
+#include "native_window_host.hpp"
 #include "widgets/widget_parts.hpp"
 
 namespace plum {
@@ -52,7 +54,8 @@ std::vector<flecs::entity> layoutRoots(flecs::entity root) {
   return collectRoots(root.world().query<const LayoutContainer>(), root);
 }
 
-UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard) {
+UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard)
+    : natives_(std::make_unique<detail::NativeWindowHost>()) {
   registerSceneComponents(world);
   registerInteractionComponents(world);
   registerLayoutComponents(world);
@@ -69,6 +72,10 @@ UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard) {
   registerBehaviorComponents(world);
   containers_ = world.query_builder<const LayoutContainer>().cached().build();
 }
+
+UiSystem::~UiSystem() = default;
+UiSystem::UiSystem(UiSystem&&) noexcept = default;
+UiSystem& UiSystem::operator=(UiSystem&&) noexcept = default;
 
 void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& renderer) {
   PLUM_ZONE_SCOPED_N("UiSystem::update");
@@ -107,11 +114,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   if (mainWindow_ != nullptr) {
     place(mainViewport, *mainWindow_);
   }
-  for (auto& [id, native] : natives_) {
-    const flecs::entity entity = world.entity(id);
-    if (!entity.is_alive()) {
-      continue;  // deleted by a close handler just now; its window closes in the next update
-    }
+  natives_->each(world, [&](flecs::entity entity, detail::NativeWindowHost::Window& native) {
     const FramebufferSize size = native.window->framebufferSize();
     const float scale = native.window->contentScale();
     WindowViewport& viewport = entity.ensure<WindowViewport>();
@@ -133,17 +136,17 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
                       .rawEvents = false,
                       .blocked = false,
                       .rawDown = false});
-  }
+  });
   std::vector<flecs::entity> roots;
   for (Frame& frame : frames) {
     roots.push_back(frame.root);
-    if (modalWindow_ != 0 && frame.root.id() != modalWindow_) {
+    if (natives_->modal() != 0 && frame.root.id() != natives_->modal()) {
       // Behind an application-modal window: no input; a press brings the dialog forward.
       const bool pressed =
           std::ranges::any_of(buttonTransitions(frame.pointer, frame.input->primaryWasDown), &PointerButtonEvent::down) ||
           !frame.pointer.secondaryPresses.empty();
       if (pressed) {
-        natives_.at(modalWindow_).window->focus();
+        natives_->focusModal();
       }
       frame.blocked = true;
       frame.rawDown = frame.pointer.primaryDown;
@@ -186,11 +189,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   (void)detail::takeWidgetsChanged(world);  // from here on: what event handlers change
   // Screen-reader requests act like the frame's input (clicks, focus, values).
   bool accessed = access_ != nullptr && accessMain_ && applyAccessActions(root, access_->takeActions());
-  for (auto& [id, native] : natives_) {
-    if (native.access != nullptr && world.entity(id).is_alive()) {
-      accessed = applyAccessActions(world.entity(id), native.access->takeActions()) || accessed;
-    }
-  }
+  accessed = natives_->applyAccessRequests(world) || accessed;
   for (Frame& frame : frames) {
     if (!frame.root.is_alive()) {
       continue;  // a handler of another window deleted it
@@ -236,12 +235,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   if (access_ != nullptr && accessMain_ && access_->active()) {
     accessTree_.send(root, *access_, renderer.contentScale(), main_.focus.focused());
   }
-  for (auto& [id, native] : natives_) {
-    if (native.access != nullptr && native.access->active() && world.entity(id).is_alive()) {
-      native.accessTree->send(world.entity(id), *native.access, native.window->contentScale(),
-                              native.input->focus.focused());
-    }
-  }
+  natives_->sendAccessTrees(world);
   if (settings_ != nullptr) {
     savePersisted(world, *settings_);  // view state of Persist entities
     if (!mainWindowKey_.empty() && mainWindow_ != nullptr && system_ != nullptr && system_->supportsWindows()) {
@@ -268,9 +262,7 @@ void UiSystem::applyDevChanges(flecs::entity root, IRenderer& renderer) {
   syncTemplates(world);  // an edited template's instances follow
   updateBehaviors(world);
   std::vector<flecs::entity> roots{root};
-  for (const auto& [id, native] : natives_) {
-    roots.push_back(world.entity(id));
-  }
+  natives_->each(world, [&roots](flecs::entity entity, const auto&) { roots.push_back(entity); });
   std::ranges::copy_if(devRoots_, std::back_inserter(roots), [](flecs::entity e) { return e.is_alive(); });
   updateBindings(world);  // a bound widget's field changed: its State follows
   layOutAndPlaceWidgets(roots, renderer, true);
@@ -279,244 +271,30 @@ void UiSystem::applyDevChanges(flecs::entity root, IRenderer& renderer) {
 }
 #endif
 
-void UiSystem::showInCanvas(flecs::entity root, flecs::entity window, int count, glm::vec2 viewport) {
-  const NativeWindow config = window.get<NativeWindow>();
-  glm::vec2 at = config.position ? fromScreen(root, *config.position)
-                                 : glm::vec2{40.0F + (30.0F * static_cast<float>(count))};
-  // At least kInCanvasVisible of it inside the page (a place saved in a larger window).
-  constexpr float kInCanvasVisible = 48.0F;
-  if (viewport.x > 0.0F && viewport.y > 0.0F) {
-    at = glm::clamp(at, glm::vec2{0.0F}, glm::max(viewport - kInCanvasVisible, glm::vec2{0.0F}));
-  }
-  flecs::world world = root.world();
-  // In front of everything, as an OS window opens: on the highest layer in use (set before
-  // the StackingContext, whose new order then puts it in front on that layer).
-  std::uint8_t highest = 0;
-  world.each([&](const DrawOrder& order) { highest = std::max(highest, order.layer); });
-  window.child_of(root)
-      .set<Transform2D>({.position = at})
-      .set<DrawOrder>({.layer = highest})
-      // `size` as an OS window's, with the title row inside it (at least the content's
-      // minimum, as layout keeps every container).
-      .set<LayoutItem>({SizeRule::fixed(config.size.x), SizeRule::fixed(config.size.y)})
-      .set<Themed>({.box = ThemeColor::Window, .border = ThemeColor::Border, .radius = ThemeRadius::Window})
-      .set<BorderVisual>({.width = 1.0F})
-      .set<ShadowVisual>({})
-      .set<Draggable>({})  // by its background and title (its controls keep their presses)
-      .set<StackingContext>({});
-  // A title row first: the title and a close button that asks like an OS window's.
-  const flecs::entity row = world.entity().child_of(window).add<WidgetPart>().set<LayoutContainer>(
-      {.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center});
-  const flecs::entity title = makeLabel(row, config.title, themeOf(world).smallTextSize, ThemeColor::TextDim).add<WidgetPart>();
-  const flecs::entity close = makeButton(row, "\u00d7", {.role = ThemeColor::Surface, .padding = {6.0F, 0.0F, 6.0F, 0.0F}}).add<WidgetPart>();
-  close.ensure<LayoutItem>().pushToEnd = true;
-  close.observe<Click>([window](Click& click) {
-    click.handled = true;
-    window.emit<CloseRequested>({.reason = CloseReason::WindowButton});
-    detail::requestClosingDetachedTabs(window);
-  });
-  flecs::entity first;
-  window.children([&](flecs::entity c) {
-    if (!first.is_valid() && c != row && c.has<Transform2D>()) {
-      first = c;
-    }
-  });
-  if (first.is_valid()) {
-    placeBefore(row, first);
-  }
-  window.set<InCanvasWindow>({.title = title, .close = close, .position = config.position});
-}
-
 void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
   flecs::world world = root.world();
-  // Windows whose entity is gone (or no longer a NativeWindow): surface first, then window.
-  for (auto it = natives_.begin(); it != natives_.end();) {
-    const flecs::entity entity = world.entity(it->first);
-    if (entity.is_alive() && entity.has<NativeWindow>()) {
-      ++it;
-      continue;
-    }
-    renderer.removeSurface(it->second.surface);
-    // A dialog, or the window that had the keyboard, closed: back to the main window (and
-    // its focused control). macOS leaves no window key when a focused child window closes.
-    const bool refocus = it->second.modal || it->second.window->isFocused();
-    it = natives_.erase(it);
-    if (refocus && mainWindow_ != nullptr) {
-      mainWindow_->focus();
-    }
-  }
-  if (system_ == nullptr || !system_->supportsWindows()) {
-    // No OS windows here: each NativeWindow becomes a window inside the main one; its
-    // title follows the component.
-    std::vector<flecs::entity> fresh;
-    std::vector<flecs::entity> shownWindows;
-    world.each([&](flecs::entity entity, const NativeWindow&) {
-      (entity.has<InCanvasWindow>() ? shownWindows : fresh).push_back(entity);
-    });
-    const int shown = static_cast<int>(shownWindows.size());
-    for (const flecs::entity entity : shownWindows) {
-      const NativeWindow config = entity.get<NativeWindow>();
-      InCanvasWindow& inCanvas = entity.ensure<InCanvasWindow>();
-      if (inCanvas.title.is_alive() && inCanvas.title.get<TextVisual>().text != config.title) {
-        detail::setLabel(inCanvas.title, config.title);
-      }
-      // Resized by code: the window follows.
-      if (const LayoutItem* item = entity.try_get<LayoutItem>();
-          item != nullptr && (item->width.value != config.size.x || item->height.value != config.size.y)) {
-        LayoutItem& resized = entity.ensure<LayoutItem>();
-        resized.width = SizeRule::fixed(config.size.x);
-        resized.height = SizeRule::fixed(config.size.y);
-        entity.modified<LayoutItem>();
-      }
-      // Moved by code: the window follows; dragged by the user: `position` follows.
-      if (config.position && config.position != inCanvas.position) {
-        inCanvas.position = config.position;
-        entity.ensure<Transform2D>().position = fromScreen(root, *config.position);
-      } else if (const Transform2D* transform = entity.try_get<Transform2D>(); transform != nullptr) {
-        const glm::vec2 screen = toScreen(root, transform->position);
-        if (screen != inCanvas.position) {
-          inCanvas.position = screen;
-          entity.ensure<NativeWindow>().position = screen;
-        }
-      }
-    }
-    int count = shown;
-    for (const flecs::entity entity : fresh) {
-      showInCanvas(root, entity, count++, renderer.viewportSize());
-    }
-    return;
-  }
-  std::vector<flecs::entity> created;
-  world.each([&](flecs::entity entity, const NativeWindow&) {
-    if (!natives_.contains(entity.id())) {
-      created.push_back(entity);
-    }
-  });
-  for (const flecs::entity entity : created) {
-    const NativeWindow& config = entity.get<NativeWindow>();
-    std::optional<glm::vec2> position = config.position;
-    if (!position && mainWindow_ != nullptr) {
-      // Unplaced: a little in from the main window's top-left, staggered.
-      position = mainWindow_->screenPosition() + glm::vec2{60.0F + (30.0F * static_cast<float>(natives_.size()))};
-    }
-    Native native;
-    native.window = system_->createWindow({.title = config.title,
-                                           .width = static_cast<int>(config.size.x),
-                                           .height = static_cast<int>(config.size.y),
-                                           .position = position,
-                                           .resizable = config.resizable,
-                                           .decorated = config.decorated,
-                                           .floating = config.floating,
-                                           .maximized = config.maximized,
-                                           .fullscreen = config.fullscreen,
-                                           .owner = config.ownedByMain ? mainWindow_ : nullptr});
-    if (native.window == nullptr) {
-      continue;
-    }
-    native.surface = renderer.addSurface(*native.window);
-    native.applied = config;
-    native.input = std::make_unique<WindowInput>();
-    if (access_ != nullptr) {
-      native.access = access_->forWindow(*native.window, config.title);
-      native.accessTree = std::make_unique<AccessTreeSender>();
-    }
-    natives_.emplace(entity.id(), std::move(native));
-  }
-  // Changes from code reach the window; a size the user dragged reaches the component.
-  std::vector<flecs::entity> closing;
-  for (auto& [id, native] : natives_) {
-    const flecs::entity entity = world.entity(id);
-    // At least as large as its content needs (a torn-off tab whose page is taller than the
-    // one shown when it was torn off; content that grew): the OS stops resizes below that.
-    if (const LayoutRect* laid = entity.try_get<LayoutRect>(); laid != nullptr) {
-      const glm::vec2 minimum = glm::ceil(laid->contentMin);
-      if (minimum != native.minimum) {
-        native.minimum = minimum;
-        native.window->setMinimumSize(minimum);
-      }
-      const glm::vec2 size = entity.get<NativeWindow>().size;
-      if (size.x < minimum.x || size.y < minimum.y) {
-        entity.ensure<NativeWindow>().size = glm::max(size, minimum);
-      }
-    }
-    const NativeWindow& config = entity.get<NativeWindow>();
-    if (config.title != native.applied.title) {
-      native.window->setTitle(config.title);
-      native.applied.title = config.title;
-    }
-    if (config.size != native.applied.size) {
-      native.window->setSize(config.size);
-      native.applied.size = config.size;
-    } else {
-      const FramebufferSize size = native.window->framebufferSize();
-      const float scale = native.window->contentScale();
-      const glm::vec2 actual = glm::round(glm::vec2{static_cast<float>(size.width), static_cast<float>(size.height)} /
-                                          (scale > 0.0F ? scale : 1.0F));
-      if (size.width > 0 && actual != native.applied.size) {
-        native.applied.size = actual;
-        entity.ensure<NativeWindow>().size = actual;
-      }
-    }
-    // Maximized and full screen: changed by code, the window follows; by the user, the
-    // component follows.
-    const auto follow = [&](bool NativeWindow::* flag, bool (IWindow::*get)() const, void (IWindow::*set)(bool)) {
-      const bool wanted = entity.get<NativeWindow>().*flag;
-      if (wanted != native.applied.*flag) {
-        (native.window.get()->*set)(wanted);
-        native.applied.*flag = wanted;
-      } else if (const bool actual = (native.window.get()->*get)(); actual != native.applied.*flag) {
-        native.applied.*flag = actual;
-        entity.ensure<NativeWindow>().*flag = actual;
-      }
-    };
-    follow(&NativeWindow::maximized, &IWindow::isMaximized, &IWindow::setMaximized);
-    follow(&NativeWindow::fullscreen, &IWindow::isFullscreen, &IWindow::setFullscreen);
-    // Moved by code: the window follows; moved by the user: `position` follows.
-    if (config.position && config.position != native.applied.position) {
-      native.window->setScreenPosition(*config.position);
-      native.applied.position = config.position;
-    } else {
-      const glm::vec2 actual = native.window->screenPosition();
-      if (!native.applied.position || glm::any(glm::greaterThan(glm::abs(actual - *native.applied.position), glm::vec2{0.25F}))) {
-        native.applied.position = actual;
-        entity.ensure<NativeWindow>().position = actual;
-      }
-    }
-    if (native.window->takeCloseRequest()) {
-      closing.push_back(entity);
-    }
-  }
-  // After the loop: a handler may delete other windows.
-  for (const flecs::entity entity : closing) {
-    if (entity.is_alive()) {
-      entity.emit<CloseRequested>({.reason = CloseReason::WindowButton});
-      detail::requestClosingDetachedTabs(entity);
-    }
-  }
-  // The newest shown modal window blocks the others.
-  modalWindow_ = 0;
-  for (auto& [id, native] : natives_) {
-    const flecs::entity entity = world.entity(id);
-    native.modal = entity.is_alive() && entity.has<Modal>() && !entity.has<Hidden>();
-    if (native.modal) {
-      modalWindow_ = id;
-    }
+  const detail::NativeWindowHost::Services services{.system = system_, .main = mainWindow_, .access = access_};
+  if (system_ != nullptr && system_->supportsWindows()) {
+    natives_->sync(world, services, renderer);
+  } else {
+    natives_->closeGone(world, services, renderer);
+    detail::syncInPageWindows(root, renderer.viewportSize());
   }
 }
 
 IWindow* UiSystem::nativeWindow(flecs::entity entity) const {
-  const auto it = natives_.find(entity.id());
-  return it != natives_.end() ? it->second.window.get() : nullptr;
+  const detail::NativeWindowHost::Window* native = natives_->find(entity);
+  return native != nullptr ? native->window.get() : nullptr;
 }
 
 std::optional<SurfaceId> UiSystem::nativeSurface(flecs::entity entity) const {
-  const auto it = natives_.find(entity.id());
-  return it != natives_.end() ? std::optional{it->second.surface} : std::nullopt;
+  const detail::NativeWindowHost::Window* native = natives_->find(entity);
+  return native != nullptr ? std::optional{native->surface} : std::nullopt;
 }
 
 FocusManager* UiSystem::focus(flecs::entity window) {
-  const auto it = natives_.find(window.id());
-  return it != natives_.end() ? &it->second.input->focus : nullptr;
+  const detail::NativeWindowHost::Window* native = natives_->find(window);
+  return native != nullptr ? &native->input->focus : nullptr;
 }
 
 float UiSystem::nextFrameIn(flecs::world world) {
@@ -577,33 +355,12 @@ int UiSystem::layOutChangedRoots(std::span<const flecs::entity> windows, IRender
 void UiSystem::draw(flecs::entity root, IRenderer& renderer) {
   PLUM_ZONE_SCOPED_N("UiSystem::draw");
   submitDrawables(root, renderer);
-  drawNativeWindows(root, renderer);
+  natives_->draw(root.world(), renderer);
 #if PLUM_DEV_TOOLS
   if (dev_ != nullptr) {
     dev_->afterDraw(*this, root, renderer);
   }
 #endif
-}
-
-void UiSystem::drawNativeWindows(flecs::entity root, IRenderer& renderer) {
-  if (natives_.empty()) {
-    return;
-  }
-  // Each native window into its own surface, then back to the main window (the size it
-  // was begun with: viewport x scale).
-  const SurfaceId before = renderer.currentSurface();
-  const float mainScale = renderer.contentScale();
-  const glm::vec2 mainSize = glm::round(renderer.viewportSize() * mainScale);
-  flecs::world world = root.world();
-  for (auto& [id, native] : natives_) {
-    const flecs::entity window = world.entity(id);
-    if (!window.is_alive()) {
-      continue;  // deleted since the update; its window closes in the next one
-    }
-    renderer.beginSurface(native.surface, native.window->framebufferSize(), native.window->contentScale());
-    submitDrawables(window, renderer);
-  }
-  renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
 }
 
 }  // namespace plum
