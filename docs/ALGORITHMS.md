@@ -788,7 +788,8 @@ in the same commit (see `CLAUDE.md`).
 
 ## Inspector
 
-`plum/dev/src/entity_tree.cpp`, `plum/dev/src/detail_panel.cpp`, `plum/dev/src/select_mode.cpp`,
+`plum/dev/src/entity_tree.cpp`, `plum/dev/src/detail_panel.cpp`, `plum/dev/src/field_editors.cpp`,
+`plum/dev/src/field_access.cpp`, `plum/dev/src/select_mode.cpp`,
 `plum/dev/src/app_selection.cpp`, `plum/dev/src/view_interaction.cpp`,
 `plum/dev/src/entities_panel.cpp`, `plum/dev/src/dev_mode.cpp`
 
