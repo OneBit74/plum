@@ -43,9 +43,21 @@ std::shared_ptr<const BehaviorDefinition> find(const flecs::world& world, std::s
   return at != registry->definitions.end() ? *at : nullptr;
 }
 
-// The entity's behaviors, each name once.
+bool switchedOff(flecs::entity entity) {
+  for (flecs::entity e = entity; e.is_valid() && e.id() != 0; e = e.parent()) {
+    if (e.has<BehaviorsOff>()) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The entity's behaviors that are to run, each name once.
 std::vector<std::string> namesOn(flecs::entity entity) {
   std::vector<std::string> names;
+  if (switchedOff(entity)) {
+    return names;
+  }
   if (const Behaviors* behaviors = entity.try_get<Behaviors>()) {
     for (const std::string& name : behaviors->names) {
       if (!std::ranges::contains(names, name)) {
@@ -350,6 +362,7 @@ bool updateBehaviors(flecs::world& world) {
 
 void registerBehaviorComponents(flecs::world& world) {
   world.component<Behaviors>();
+  world.component<BehaviorsOff>();
   world.component<BehaviorErrors>();
   world.component<AttachedBehaviors>();
   if (world.has<BehaviorRegistry>()) {

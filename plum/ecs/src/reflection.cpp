@@ -521,7 +521,7 @@ void registerOtherReflection(flecs::world& world) {
   as<TemplateOverrides>(world, kComputed).member(&TemplateOverrides::fields, "fields");
   as<Behaviors>(world, kEditable).member(&Behaviors::names, "names");
   as<BehaviorErrors>(world, kComputed).member(&BehaviorErrors::messages, "messages");
-  internal<detail::AttachedBehaviors>(world);
+  internal<detail::AttachedBehaviors, BehaviorsOff>(world);
 }
 
 // Every engine member that holds a color, by name: tools show a color picker for them.

@@ -1891,11 +1891,15 @@ plum::writeField<plum::BoxVisual>(card, "color", R"({"x":1,"y":0,"z":0,"w":1})")
 | `makeTemplate(world, name, components...)` | A new template (invalid when the name is taken) with `components` on its root (`compose`). It is a hidden flecs prefab under `plum.templates`: its contents are made with `spawn(template, ...)`, `makeLabel(template, ...)` and the like, and the engine's systems, layout and widgets never run on it, so it holds a widget's component (`Checkbox{...}`), not the parts the widget makes. |
 | `findTemplate(world, name)`, `templatesOf(world)`, `templateScope(world)` | A template by name; all of them in the order made; the scope entity that holds them. |
 | `instantiate(parent, template, components...)` | An instance (with its [behaviors](#behaviors) run) as the last child of `parent`: copied by the rules of [`cloneSubtree`](#copying-an-entity-with-its-subtree) (root without a name, references inside the template pointing into the instance), each entity marked `InstanceOf`; `components` go on its root. Works in event handlers. Into a template's entity it makes a nested instance. Invalid when the template would end up inside itself (also through other templates). |
+| `makeTemplateFrom(source, name, makeInstance)` | A new template with a copy of `source`'s subtree: an entity of the scene, or a template to duplicate. Instances of other templates in it become nested instances; `Persist` is left out. With `makeInstance` the source becomes the first instance in place, keeping its handlers and state. Invalid when the name is empty or taken. |
+| `copyIntoTemplate(source, parent)` | A copy of `source` as the last child of a template's entity: nested instances stay instances, a template becomes a nested instance, part names already taken get a number. Invalid outside templates and when a template would contain itself. |
+| `renameTemplate(template, name)` | Another name; false when empty or taken. Instances and templates that use it follow, `findTemplate("old name")` in code does not. |
+| `instancesOf(template)`, `usesTemplate(template, other)` | The instances in the scene; whether a template is or contains `other`. |
 | `templateChanged(entity)` | Marks the template holding `entity` as changed. `writeField` on a template's entity does it (the Inspector's edits, their undo); after `set<C>()`, `spawn`, `destruct` or a new child order on a template's entities in code, call it. |
 | `syncTemplates(world)` | Brings the instances of changed templates up to date; `UiSystem::update` calls it at the start of the frame and after the event handlers (changes there show in the same frame). Not from event handlers. |
 | `part(instance, "name")`, `part(instance, "save.label")` | The instance's entity marked `Part{name}`; nested instances' parts only through a dotted path. Works on a template too. |
 | `templateOf(entity)`, `instanceRoot(entity)`, `isTemplateEntity(entity)` | The template an entity was made from; the root of its instance; whether it belongs to a template. |
-| `isOverridden<C>(entity, field)`, `revertOverride<C>(entity, field)` | Whether a field differs from the template (recorded, or another value now); give it the template's value again. |
+| `isOverridden<C>(entity, field)`, `revertOverride<C>(entity, field)` | Whether a field differs from the template (recorded, or another value now; a position layout wrote is none); give it the template's value again. |
 
 What a sync does, per template entity and instance entity:
 
@@ -1947,6 +1951,7 @@ plum::instantiate(panel, search);                     // the behavior has run on
 | Component | Kind | Meaning |
 |---|---|---|
 | `Behaviors{names}` | data | The behaviors of the entity, usually a template's root; they find their parts below it. Also works on an entity of no template, and on one instance (`instantiate(panel, search, Behaviors{{...}})` replaces the template's list). |
+| `BehaviorsOff` | tag | Behaviors on the entity and below do not run and report nothing: for previews. Set it before the instances are made. |
 | `BehaviorErrors{messages}` | written by the engine | On an entity some of whose behaviors cannot run: why. Shown in the Inspector; gone when all run. |
 
 | Function | Meaning |

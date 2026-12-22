@@ -10,6 +10,8 @@
 namespace plum::detail {
 
 struct SubtreeCopy {
+  /// The copy is a flecs prefab (its children then are too): a template's root.
+  bool prefab{false};
   /// Whether the copy's root takes the source's name (cloneSubtree: no, names are unique
   /// among siblings).
   bool nameRoot{false};

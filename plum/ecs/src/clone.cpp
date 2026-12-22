@@ -50,6 +50,9 @@ struct Cloner {
   flecs::entity copy(flecs::entity source, flecs::entity parent, bool root) {
     const flecs::entity made = world.entity().child_of(parent);
     copies.emplace_back(source, made);
+    if (root && options->prefab) {
+      made.add(flecs::Prefab);  // before its components: no query or observer sees them
+    }
     if (source.has(flecs::OrderedChildren)) {
       made.add(flecs::OrderedChildren);
     }

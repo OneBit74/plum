@@ -109,6 +109,26 @@ flecs::entity instantiate(flecs::entity parent, flecs::entity templ);
 template <class... Components>
 flecs::entity instantiate(flecs::entity parent, flecs::entity templ, Components&&... components);
 
+/// A new template named `name` with a copy of `source` and its subtree (an entity of the
+/// scene, or a template to duplicate; copied as cloneSubtree copies). Instances of other
+/// templates inside it become nested instances with the values they have now; Persist is
+/// left out (every instance would save to the same key). With `makeInstance`, `source` itself
+/// becomes the first instance, in place: its handlers and state stay. Returns an invalid
+/// entity when the name is empty or taken.
+flecs::entity makeTemplateFrom(flecs::entity source, std::string_view name, bool makeInstance = false);
+/// A copy of `source` (an entity of the scene or of a template) as the last child of
+/// `parent`, an entity of a template: instances in it become nested ones, a template becomes
+/// a nested instance, and part names the template already has get a number ("title2").
+/// Returns an invalid entity when `parent` is in no template or would contain its template.
+flecs::entity copyIntoTemplate(flecs::entity source, flecs::entity parent);
+/// Gives a template another name; false when it is empty or taken. Instances and templates
+/// that use it follow, but code that looks for the old name (findTemplate()) does not.
+bool renameTemplate(flecs::entity templ, std::string_view name);
+/// Whether `templ` is `other` or contains an instance of it, also through other templates.
+[[nodiscard]] bool usesTemplate(flecs::entity templ, flecs::entity other);
+/// The roots of the instances of `templ` in the scene (not those inside other templates).
+[[nodiscard]] std::vector<flecs::entity> instancesOf(flecs::entity templ);
+
 /// Marks the template that holds `entity` (any of its entities) as changed: the next
 /// syncTemplates() brings its instances up to date. No-op for entities in no template.
 void templateChanged(flecs::entity entity);
@@ -132,7 +152,8 @@ bool syncTemplates(flecs::world& world);
 [[nodiscard]] flecs::entity part(flecs::entity instance, std::string_view path);
 
 /// Whether `field` of `component` on the instance's `entity` differs from its template
-/// (recorded in TemplateOverrides, or another value now).
+/// (recorded in TemplateOverrides, or another value now). A position layout wrote is no
+/// override.
 [[nodiscard]] bool isOverridden(flecs::entity entity, flecs::entity component, std::string_view field);
 /// Gives `field` its template's value again and forgets the override. Returns whether the
 /// entity belongs to a template's instance.

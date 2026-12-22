@@ -707,6 +707,12 @@ in the same commit (see `CLAUDE.md`).
   nested instances (entities whose `InstanceOf` chain reaches a template root); a dotted
   path repeats the search from each found part.
 
+- **Copies for templates** (`makeTemplateFrom`, `copyIntoTemplate`). An entity of a scene
+  points with `InstanceOf` at the outermost template's node; that node, itself part of a
+  nested instance there, points on at the nested template's. A copy taken out of its
+  instance follows this chain to the first step whose instance root lies inside the copied
+  subtree (`nestedNode`) and points there; entities without such a step are the new
+  template's own. Cost: O(entities x depth).
 - **Behaviors** (`behaviors.cpp`). Definitions (name, part names, a type-erased function) in
   the singleton `detail::BehaviorRegistry`; the contract's `PartRef` members are listed with
   a C++26 structured binding pack, so a contract is written once. An observer on `Behaviors`

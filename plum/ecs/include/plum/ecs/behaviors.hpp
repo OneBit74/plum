@@ -55,6 +55,10 @@ struct Behaviors {
   std::vector<std::string> names;
 };
 
+/// Tag: Behaviors on the entity and below it do not run (a preview of a template, which must
+/// look like an instance but not act like one). Set it before they are made.
+struct BehaviorsOff {};
+
 /// Written by the engine on an entity some of whose Behaviors cannot run: why, one sentence
 /// each. Gone when all of them run.
 struct BehaviorErrors {

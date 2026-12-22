@@ -339,4 +339,14 @@ TEST_F(BehaviorsTest, ABehaviorMayDeleteItsInstanceLater) {
   frame();
 }
 
+TEST_F(BehaviorsTest, SwitchedOffTheyNeitherRunNorComplain) {
+  registerCounter();
+  const flecs::entity counter = makeTemplate(world, "Counter", Behaviors{{"counter", "nobody"}});
+  const flecs::entity off = spawn(root, BehaviorsOff{});
+  const flecs::entity a = instantiate(off, counter);
+  frame();
+  EXPECT_EQ(runs, 0);
+  EXPECT_FALSE(a.has<BehaviorErrors>());
+}
+
 }  // namespace

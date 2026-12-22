@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <variant>
 #include <vector>
 
@@ -173,6 +174,9 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
     frame.input->scrolling.update(frame.root, frame.pointer, frame.input->focus.focused(), frame.events,
                                   input.seconds);
   }
+#if PLUM_DEV_TOOLS
+  std::ranges::copy_if(devRoots_, std::back_inserter(roots), [](flecs::entity e) { return e.is_alive(); });
+#endif
   // Lay out the roots whose inputs changed (the others keep their last layout), then the
   // widgets: they place knobs, grips and popups from it.
   layOutAndPlaceWidgets(roots, renderer, true);
@@ -265,6 +269,7 @@ void UiSystem::applyDevChanges(flecs::entity root, IRenderer& renderer) {
   for (const auto& [id, native] : natives_) {
     roots.push_back(world.entity(id));
   }
+  std::ranges::copy_if(devRoots_, std::back_inserter(roots), [](flecs::entity e) { return e.is_alive(); });
   updateBindings(world);  // a bound widget's field changed: its State follows
   layOutAndPlaceWidgets(roots, renderer, true);
   updateSnapAttachments(world);

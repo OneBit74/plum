@@ -11,6 +11,7 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/persistence.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/templates.hpp"
@@ -344,6 +345,94 @@ TEST_F(TemplatesTest, ADeletedTemplateLeavesItsInstancesAsPlainEntities) {
   EXPECT_TRUE(a.is_alive());
   EXPECT_FALSE(templateOf(a).is_valid());
   EXPECT_THAT(texts(a), ElementsAre("Title", "Note"));
+  EXPECT_FALSE(findTemplate(world, "Card").is_valid());
+}
+
+TEST_F(TemplatesTest, AnEntityBecomesATemplateAndItsFirstInstance) {
+  const flecs::entity panel = spawn(root, LayoutContainer{}, BoxVisual{.color = {1, 0, 0, 1}}, Persist{"panel"});
+  const flecs::entity first = spawn(panel, TextVisual{.text = "First"}, Part{"first"});
+  const flecs::entity second = spawn(panel, TextVisual{.text = "Second"});
+  int clicks = 0;
+  panel.observe([&](Click&) { ++clicks; });
+  frame();
+
+  EXPECT_FALSE(makeTemplateFrom(panel, "").is_valid());
+  const flecs::entity templ = makeTemplateFrom(panel, "Panel", true);
+  ASSERT_TRUE(templ.is_valid());
+  EXPECT_FALSE(makeTemplateFrom(panel, "Panel").is_valid()) << "taken";
+  EXPECT_EQ(findTemplate(world, "Panel"), templ);
+  EXPECT_TRUE(isTemplateEntity(part(templ, "first")));
+  EXPECT_FALSE(templ.has<Persist>());
+  EXPECT_TRUE(panel.has<Persist>());
+  EXPECT_THAT(texts(templ), ElementsAre("First", "Second"));
+  EXPECT_EQ(templateOf(panel), templ);
+  EXPECT_EQ(instanceRoot(second), panel);
+  EXPECT_EQ(part(panel, "first"), first);
+  EXPECT_THAT(instancesOf(templ), ElementsAre(panel));
+  EXPECT_FALSE(isOverridden<Transform2D>(second, "position")) << "layout wrote it";
+  panel.emit<Click>({});
+  EXPECT_EQ(clicks, 1) << "the same entity";
+
+  // It follows, and so do others.
+  const flecs::entity other = instantiate(root, templ);
+  writeField<TextVisual>(part(templ, "first"), "text", "\"Changed\"");
+  frame();
+  EXPECT_EQ(first.get<TextVisual>().text, "Changed");
+  EXPECT_EQ(part(other, "first").get<TextVisual>().text, "Changed");
+}
+
+TEST_F(TemplatesTest, ATemplateMadeFromAnInstanceKeepsWhatWasNested) {
+  const flecs::entity card = makeCard();
+  const flecs::entity bar = makeTemplate(world, "Bar", LayoutContainer{});
+  instantiate(bar, card, Part{"card"});
+  const flecs::entity a = instantiate(root, bar);
+  part(a, "card.title").set<TextVisual>({.text = "Own"});
+  const flecs::entity copy = makeTemplateFrom(a, "Bar2", true);
+  ASSERT_TRUE(copy.is_valid());
+  EXPECT_FALSE(copy.has<InstanceOf>()) << "not an instance of Bar";
+  EXPECT_EQ(templateOf(part(copy, "card")), card);
+  EXPECT_EQ(templateOf(a), copy);
+  EXPECT_EQ(part(copy, "card.title").get<TextVisual>().text, "Own");
+  EXPECT_TRUE(isOverridden<TextVisual>(part(copy, "card.title"), "text"));
+  EXPECT_TRUE(usesTemplate(copy, card));
+  EXPECT_FALSE(usesTemplate(copy, bar));
+  frame();
+  // The nested template's change reaches the instance through the new one, and no longer Bar's.
+  writeField<TextVisual>(part(card, "note"), "text", "\"N\"");
+  spawn(bar, TextVisual{});
+  templateChanged(bar);
+  frame();
+  EXPECT_EQ(part(a, "card.note").get<TextVisual>().text, "N");
+  EXPECT_EQ(part(a, "card.title").get<TextVisual>().text, "Own");
+  EXPECT_EQ(childrenOf(a).size(), 1U);
+
+  // A duplicate of a template is one of its own.
+  const flecs::entity twin = makeTemplateFrom(copy, "Bar3");
+  EXPECT_EQ(templateOf(part(twin, "card")), card);
+  EXPECT_THAT(instancesOf(twin), ::testing::IsEmpty());
+}
+
+TEST_F(TemplatesTest, CopiesIntoATemplateKeepNestedInstancesAndNameTheirPartsAnew) {
+  const flecs::entity card = makeCard();
+  const flecs::entity bar = makeTemplate(world, "Bar", LayoutContainer{});
+  const flecs::entity shown = instantiate(root, bar);
+  const flecs::entity box = spawn(root, LayoutContainer{}, Part{"box"});
+  instantiate(box, card, Part{"card"});
+  ASSERT_TRUE(copyIntoTemplate(box, bar).is_valid());
+  const flecs::entity again = copyIntoTemplate(box, bar);
+  EXPECT_EQ(again.get<Part>().name, "box2");
+  EXPECT_EQ(templateOf(part(bar, "card")), card);
+  EXPECT_TRUE(part(bar, "card2.title").is_valid()) << "names inside a nested instance stay";
+  frame();
+  EXPECT_TRUE(part(shown, "card2.title").has<LayoutRect>());
+  EXPECT_FALSE(copyIntoTemplate(part(bar, "card"), card).is_valid()) << "Card in Card";
+  EXPECT_FALSE(copyIntoTemplate(bar, card).is_valid()) << "Bar uses Card";
+  EXPECT_FALSE(copyIntoTemplate(box, root).is_valid()) << "no template";
+  EXPECT_EQ(templateOf(copyIntoTemplate(card, bar)), card) << "a template: an instance of it";
+
+  EXPECT_FALSE(renameTemplate(card, "Bar"));
+  EXPECT_TRUE(renameTemplate(card, "Tile"));
+  EXPECT_EQ(findTemplate(world, "Tile"), card);
   EXPECT_FALSE(findTemplate(world, "Card").is_valid());
 }
 

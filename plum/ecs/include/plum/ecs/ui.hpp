@@ -239,9 +239,13 @@ class UiSystem {
   /// Dev tools changed the world after update() (an Inspector edit, its undo): lays out
   /// and places widgets again, so the next draw() shows the change with its layout.
   void applyDevChanges(flecs::entity root, IRenderer& renderer);
+  /// Entities outside the application's scene that are laid out with it (the Inspector's
+  /// preview of a template); not drawn, not picked.
+  void setDevRoots(std::vector<flecs::entity> roots) { devRoots_ = std::move(roots); }
 
  private:
   std::unique_ptr<DevHooks> dev_;
+  std::vector<flecs::entity> devRoots_;
 #endif
 };
 
