@@ -398,6 +398,10 @@ void makeTab(flecs::entity tabs, flecs::entity bar, int index, float size) {
   onClick(tab, [tabs](flecs::entity self) { select(tabs, self.get<Tab>().index); });
   if (t.closable) {
     makeCloseButton(tabs, tab, size);
+    tab.observe<MiddleClick>([tabs](flecs::entity self, MiddleClick& click) {
+      click.handled = true;
+      request(tabs, TabCloseRequested{.index = self.get<Tab>().index});
+    });
   }
   if (t.reorderable || t.detachable) {
     setUpReorderItem(bar, tab, "tab:" + std::to_string(tabs.id()));  // tabs move only within their bar

@@ -322,7 +322,7 @@ void registerInteractionReflection(flecs::world& world) {
       .member(&Modal::closeOnEscape, "closeOnEscape")
       .member(&Modal::closeOnOutsideClick, "closeOnOutsideClick")
       .member(&Modal::dim, "dim");
-  events<Click, ContextRequested, PointerHeld, WheelTurned, DragStart, DragMove, DragEnd, DragEnter, DragLeave, Drop, SnapEnter,
+  events<Click, MiddleClick, ContextRequested, PointerHeld, WheelTurned, DragStart, DragMove, DragEnd, DragEnter, DragLeave, Drop, SnapEnter,
          SnapLeave, Snapped, Unsnapped, CloseRequested, UserAction>(world);
   internal<PointerPosition, AfterEventsQueue>(world);
 }

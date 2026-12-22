@@ -2855,7 +2855,7 @@ leaves Up/Down to an outer scroll container).
 | `selected` | `int` | `0` | The shown page; set it to change it from code. |
 | `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
 | `vertical` | `bool` | `false` | The bar as a column left of the pages. Chosen when the tabs are set up. |
-| `closable` | `bool` | `false` | Each tab gets a close button (×). It, or Delete on a focused tab, emits `TabCloseRequested{index}`; nothing closes by itself: call `closeTab(tabs, index)` to agree. |
+| `closable` | `bool` | `false` | Each tab gets a close button (×). It, a middle click on the tab, or Delete on a focused tab, emits `TabCloseRequested{index}`; nothing closes by itself: call `closeTab(tabs, index)` to agree. |
 | `reorderable` | `bool` | `false` | Tabs can be dragged along the bar, and Ctrl+Shift+Left/Right (in a vertical bar also Up/Down) move the focused tab by one place (a dragged tab stays inside the bar; with `detachable`, where the pointer is released decides a tear-off); after a drop or a key, labels, pages and the selection follow the new order and `TabMoved{from, to}` is emitted. |
 | `keys` | `std::vector<std::string>` | `{}` | Stable identities, one per label, that move with their tabs: what saved orders, selections and dock layouts match (labels may repeat or be translated). Empty (or another count): the labels serve. `tabKey(tabs, i)` reads one. |
 | `detachable`, `group` | `bool`, `string` | `false`, `""` | Tear-off tabs (implies `reorderable`): a tab released more than 40 px from its bar asks to move onto the detachable bar of the same `group` under the pointer, in any window (`TabMoveRequested{index, to, at, tabs}`), or into a window of its own (`TabDetachRequested{index, screenPosition, tabs}`). A tab dragged that far (or over another of the application's windows) is outlined in the accent color (`TearingOff`); over a bar it would move into, an accent line shows the gap it would land in, and over a `Tabs` whose tabs are all gone (which takes drops anywhere on it) the whole of it is tinted. Nothing moves by itself (see below). |
@@ -3121,6 +3121,7 @@ itself; capture only the other entities the callback changes.
 | Event | Emitted by | When |
 |---|---|---|
 | `Click{position, handled}` | `PointerInteraction`, `FocusManager` | Pressed and released on the same `Interactive` entity, or Enter/Space while focused. Bubbles (see below). |
+| `MiddleClick{position, handled}` | `PointerInteraction` | The middle button was pressed and released on the same `Interactive` entity. Bubbles like `Click`; changes neither focus nor `Pressed`. A closable tab asks to be closed. |
 | `ContextRequested{position, handled}` | `PointerInteraction`, `FocusManager` | A right-button press (`PointerState::secondaryPresses`; with the Mac shortcut style also Ctrl+click: `UiSystem` runs the pointer through `ContextClicks` first, so the press, its release and the click never reach anything else), or Shift+F10 / the Menu key on the focused entity. Bubbles from the `Interactive` entity under the pointer, else the window there, else the root (not from behind a modal). `ContextMenu` handles it. |
 | `MenuChosen{index, path}` | `ContextMenu` | An enabled item without a submenu was chosen (click, Enter or Space). `index` within its own menu; `path` from the top menu down (`path.back() == index`). |
 | `DragStart{target, position, pointer}` | `PointerInteraction` | On a `Draggable` entity when the pointer has moved past its threshold. `position`: the target's position before the drag. |
@@ -4453,8 +4454,9 @@ plum::reflect<Score>(world, plum::ComponentRole::Editable, "Gameplay").member(&S
   get a knob child, and dropdowns a label and an arrow (their open popup hangs under the
   scene's top entity). Code that walks children should look for what it needs (e.g.
   `LayoutItem`) rather than count them.
-- **The middle button** is only sampled (`PointerState::middleDown`); the engine's widgets do
-  nothing with it, so it is free for panning a canvas.
+- **The middle button** clicks (`MiddleClick`): of the engine's widgets only closable tabs
+  use it. Its state (`PointerState::middleDown`) and changes (`middleEvents`) are free for
+  panning a canvas.
 - **Button changes are events, the position is a sample.** `PointerState::buttonEvents`
   lists every primary-button change of the last poll with the pointer position at that
   moment; `PointerInteraction` and `ScrollInteraction` replay them in order, so a click

@@ -247,6 +247,7 @@ void registerInteractionComponents(flecs::world& world) {
   world.component<TakesWheel>();
   world.component<WheelTurned>();
   world.component<UserAction>();
+  world.component<MiddleClick>();
   world.component<ContextRequested>();
   registerModalComponents(world);
   world.component<AfterEventsQueue>();
@@ -433,6 +434,19 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
       ContextRequested request{at};
       bubble(asked, request, modal);
     }
+  }
+  for (const PointerButtonEvent& event : pointer.middleEvents) {
+    const flecs::entity on = pointer.inside ? pick(root, event.position) : flecs::entity{};
+    if (event.down) {
+      middlePressed_ = on;
+      continue;
+    }
+    if (alive(on) && on == middlePressed_) {
+      emitUserAction(on);
+      MiddleClick click{event.position};
+      bubble(on, click, activeModal(root));
+    }
+    middlePressed_ = flecs::entity{};
   }
   if (alive(dragHandle_) && pointer.primaryDown) {
     updateDrag(pointer.position);

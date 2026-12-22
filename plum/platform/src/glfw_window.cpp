@@ -197,8 +197,12 @@ class GlfwWindow final : public IWindow, public IClipboard {
         glm::dvec2 cursor{0.0};
         glfwGetCursorPos(window, &cursor.x, &cursor.y);
         self->pendingSecondary_.emplace_back(cursor);
+      } else if (button == GLFW_MOUSE_BUTTON_MIDDLE) {
+        glm::dvec2 cursor{0.0};
+        glfwGetCursorPos(window, &cursor.x, &cursor.y);
+        self->pendingMiddle_.push_back({action == GLFW_PRESS, glm::vec2{cursor}, detail::modifiersFromGlfw(mods)});
       } else {
-        activity(window);  // the middle button is only sampled (pointer())
+        activity(window);
       }
     });
     // Anything else that may change what the UI shows (on-demand frames draw for it).
@@ -255,8 +259,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
     press_ = std::exchange(pendingPress_, std::nullopt);
     buttons_ = std::exchange(pendingButtons_, {});
     secondary_ = std::exchange(pendingSecondary_, {});
+    middle_ = std::exchange(pendingMiddle_, {});
     hadInput_ = woken_.exchange(false) || std::exchange(pendingActivity_, false) || !events_.empty() || wheel_ != glm::vec2{0.0F} ||
-                !buttons_.empty() || !secondary_.empty();
+                !buttons_.empty() || !secondary_.empty() || !middle_.empty();
   }
 
   [[nodiscard]] bool hadInput() const override { return hadInput_; }
@@ -363,6 +368,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
     }
     for (const glm::vec2 press : secondary_) {
       state.secondaryPresses.push_back(press * scale);
+    }
+    for (const PointerButtonEvent& event : middle_) {
+      state.middleEvents.push_back({event.down, event.position * scale, event.modifiers});
     }
     return state;
   }
@@ -597,6 +605,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
   std::optional<glm::vec2> pendingPress_;  // window coordinates
   std::optional<glm::vec2> press_;
   std::vector<PointerButtonEvent> pendingButtons_;  // window coordinates
+  std::vector<PointerButtonEvent> pendingMiddle_;    // middle-button changes, window coordinates
   std::vector<glm::vec2> pendingSecondary_;          // right-button presses, window coordinates
   bool pendingActivity_{false};  // motion, resize, focus, refresh since the last poll
   bool hadInput_{false};
@@ -604,6 +613,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
   bool contentLost_{true};  // refresh, resize, restore since takeContentLost(); nothing shown yet
   [[maybe_unused]] bool occluded_{true};  // not on screen at the last poll (macOS occlusion state)
   std::vector<glm::vec2> secondary_;
+  std::vector<PointerButtonEvent> middle_;
   std::vector<PointerButtonEvent> buttons_;
 };
 

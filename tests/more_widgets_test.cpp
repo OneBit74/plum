@@ -217,6 +217,29 @@ TEST_F(EditableTabsTest, CloseButtonsAskAndCloseTabClosesWithItsPage) {
   EXPECT_FALSE(pages[0].has<plum::Hidden>());
 }
 
+TEST_F(EditableTabsTest, AMiddleClickAsksToCloseATab) {
+  make({.labels = {"A", "B", "C"}, .closable = true});
+  // Turned: what is under the pointer counts, not an upright box around it.
+  tabs.parent().set<Transform2D>({.position = {200, 50}, .rotation = 0.6F});
+  frame();
+  const glm::vec2 b = center(tabEntities()[1]);
+  const glm::vec2 c = center(tabEntities()[2]);
+  const auto middle = [this](glm::vec2 down, glm::vec2 up) {
+    frame({.position = down, .middleDown = true, .middleEvents = {{.down = true, .position = down}}});
+    frame({.position = up, .middleEvents = {{.down = false, .position = up}}});
+  };
+  middle(b, b);
+  EXPECT_EQ(closeRequests, std::vector<int>{1});
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 0) << "it selects nothing";
+  EXPECT_FALSE(ui.focus().focused().is_valid());
+  middle(b, c);  // moved to another tab before letting go
+  EXPECT_EQ(closeRequests.size(), 1U);
+  // On the x, and shorter than a frame.
+  const glm::vec2 x = center(closeButton(tabEntities()[2]));
+  frame({.position = x, .middleEvents = {{.down = true, .position = x}, {.down = false, .position = x}}});
+  EXPECT_EQ(closeRequests, (std::vector<int>{1, 2}));
+}
+
 TEST_F(EditableTabsTest, TheRebuiltBarIsLaidOutInTheFrameOfTheClose) {
   make({.labels = {"A", "B", "C"}, .closable = true});
   tabs.observe<plum::TabCloseRequested>([](flecs::entity self, plum::TabCloseRequested& request) {
@@ -332,6 +355,9 @@ TEST_F(EditableTabsTest, TabsThatCannotBeReorderedStayWhereTheyAre) {
   press(Key::Right, {.shift = true, .control = true});
   EXPECT_EQ(tabs.get<plum::Tabs>().labels, (std::vector<std::string>{"A", "B", "C"}));
   EXPECT_TRUE(moves.empty());
+  const glm::vec2 at = center(tabEntities()[1]);
+  frame({.position = at, .middleEvents = {{.down = true, .position = at}, {.down = false, .position = at}}});
+  EXPECT_TRUE(closeRequests.empty()) << "not closable either";
 }
 
 TEST_F(EditableTabsTest, ADraggedTabStaysInsideItsBar) {

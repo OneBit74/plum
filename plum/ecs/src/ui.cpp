@@ -266,7 +266,7 @@ bool UiSystem::endInput(std::vector<Frame>& frames) {
   for (Frame& frame : frames) {
     const PointerState& pointer = frame.pointer;
     const bool buttons = !pointer.buttonEvents.empty() || pointer.primaryDown || frame.input->primaryWasDown ||
-                         !pointer.secondaryPresses.empty();
+                         !pointer.secondaryPresses.empty() || !pointer.middleEvents.empty();
     frame.input->primaryWasDown = frame.blocked ? frame.rawDown : pointer.primaryDown;
     inputRan = inputRan || buttons || frame.rawEvents || pointer.wheel != glm::vec2{0.0F};
   }

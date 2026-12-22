@@ -230,7 +230,7 @@ const anchors = {};
 await step('the sandbox starts and reports its controls', async () => {
   await expectLine(/renderer: bgfx backend/, 'bgfx start', 60000);
   for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown', 'AccentPicker',
-                      'SoundCheckbox', 'VsyncToggle', 'ResetButton', 'CopiesField', 'WidgetTabs', 'GalleryStrip',
+                      'SoundCheckbox', 'VsyncToggle', 'ResetButton', 'CopiesField', 'WidgetTabs', 'GalleryStrip', 'GalleryTabs',
                       'MirrorButton', 'DevModeToggle', 'DetailRadio', 'UndoButton', 'RedoButton', 'GalleryZoomPad']) {
     const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`, 30000);
     anchors[name] = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
@@ -239,7 +239,7 @@ await step('the sandbox starts and reports its controls', async () => {
 
 if (results.every((r) => r.startsWith('PASS'))) {
   const { OK, panelHeader, NameField, row1, row3, QualityDropdown, AccentPicker, SoundCheckbox, VsyncToggle,
-          ResetButton, CopiesField, WidgetTabs, GalleryStrip, MirrorButton, DevModeToggle, DetailRadio, UndoButton,
+          ResetButton, CopiesField, WidgetTabs, GalleryStrip, GalleryTabs, MirrorButton, DevModeToggle, DetailRadio, UndoButton,
           RedoButton, GalleryZoomPad } = anchors;
   await step('a click clicks', async () => {
     await click(OK.x, OK.y);
@@ -931,6 +931,16 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await click(again.x, again.y);
     await key('F12', 'F12', 123);
     await expectLine(/sandbox: dev mode off/, 'F12');
+  });
+  await step('a middle click on a closable tab closes it', async () => {
+    // The first tab of the Gallery's vertical bar.
+    const at = [GalleryTabs.x - (GalleryTabs.w / 2) + 25, GalleryTabs.y - (GalleryTabs.h / 2) + 12];
+    await move(...at);
+    for (const [type, held] of [['mousePressed', 4], ['mouseReleased', 0]]) {
+      await send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: 'middle', buttons: held, clickCount: 1 });
+      await sleep(60);
+    }
+    await expectLine(/sandbox: gallery closed Scrolling/, 'the tab closed');
   });
   await step('dragging the header moves the panel by the same distance', async () => {
     await drag([panelHeader.x, panelHeader.y], [panelHeader.x - 300, panelHeader.y - 150]);

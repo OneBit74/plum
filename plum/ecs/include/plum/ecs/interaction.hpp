@@ -39,6 +39,14 @@ struct Click {
   bool handled{false};
 };
 
+/// Event: the middle button was pressed and released on the entity (a Tabs' tab asks to be
+/// closed on it). Bubbles like Click from the Interactive entity under the pointer; nothing
+/// from behind a modal. The button changes no focus and no Pressed state.
+struct MiddleClick {
+  glm::vec2 position{0.0F};  // logical pixels
+  bool handled{false};       // set to stop it from bubbling
+};
+
 /// Event: the user asked for a context menu: a secondary (right) button press on the entity
 /// (with the Mac shortcut style also Ctrl+click, see ContextClicks), or Shift+F10 / the Menu
 /// key while it has focus. Bubbles like Click from the Interactive
@@ -388,6 +396,7 @@ class PointerInteraction {
   KeyModifiers modifiers_{};  // held during this frame's pointer update
 
   flecs::entity hovered_;
+  flecs::entity middlePressed_;  // what the middle button went down on
   flecs::entity pressTarget_;
   flecs::entity pressTopmost_;
   bool pressedThisFrame_{false};

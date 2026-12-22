@@ -997,8 +997,9 @@ flecs::entity buildGallery(flecs::entity root) {
             // One height for every page, so the window keeps its size when the tab changes.
             LayoutItem{SizeRule::grow(), SizeRule::fixed(200)},
             // The selected page and the tab order come back after a restart.
-            Persist{"gallery/tabs"});
-  // Closing is the app's decision: here it always agrees (right click to reopen).
+            Persist{"gallery/tabs"},
+            Anchor{"GalleryTabs"});
+  // Closing (the x, a middle click or Delete) is the app's decision: here it always agrees.
   // Requests of pages torn off into windows of their own arrive here too (request.tabs).
   tabs.observe<TabCloseRequested>([](TabCloseRequested& request) {
     report("gallery closed %s", request.tabs.get<Tabs>().labels[static_cast<std::size_t>(request.index)].c_str());

@@ -215,7 +215,8 @@ struct Tabs {
   /// The bar as a column of tabs left of the pages (the entity becomes a row; Up/Down move
   /// along it as well as Left/Right). The layout is chosen when the tabs are set up.
   bool vertical{false};
-  /// Each tab gets a close button; it (or Delete on a focused tab) emits
+  /// Each tab gets a close button; it (or a middle click on
+  /// the tab, or Delete on a focused one) emits
   /// TabCloseRequested. Nothing closes by itself: call closeTab() to agree.
   bool closable{false};
   /// Tabs can be dragged along the bar to reorder them, and Ctrl+Shift+Left/Right (vertical:

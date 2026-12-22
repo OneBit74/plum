@@ -114,7 +114,7 @@ struct PointerButtonEvent {
 struct PointerState {
   glm::vec2 position{0.0F};  // logical pixels, origin top-left, y down (the UI's space)
   bool primaryDown{false};   // left mouse button
-  bool middleDown{false};    // middle mouse button (the wheel pressed); the engine's widgets do not use it
+  bool middleDown{false};    // middle mouse button (the wheel pressed); its changes: middleEvents
   bool inside{false};        // cursor is over the window
   /// Mouse wheel / touchpad scrolling during the last pollEvents(), in wheel steps
   /// (touchpads give fractions). y > 0: scrolled up (away from the user); x > 0: right.
@@ -132,6 +132,8 @@ struct PointerState {
   /// Where the secondary (right) button went down during the last pollEvents(), in order
   /// (logical pixels). Context menus open on these.
   std::vector<glm::vec2> secondaryPresses{};
+  /// Every change of the middle button during the last pollEvents(), in order.
+  std::vector<PointerButtonEvent> middleEvents{};
   /// Keyboard modifiers held when the pointer was sampled (Shift+click, Ctrl+click...).
   KeyModifiers modifiers{};
 
