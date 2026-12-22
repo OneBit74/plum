@@ -487,8 +487,9 @@ ui.draw(root, renderer);                                       // submit the sce
 // overlays you draw yourself (visibleClip(entity), effectiveDrawOrder(entity))
 ```
 
-`UiInput{pointer, events, seconds}` is what the frame reacts to; `uiInput(window, seconds)`
-takes the window's pointer and the events of its last poll. `seconds` is a monotonic time
+`UiInput{pointer, events, seconds, window}` is what the frame reacts to; `uiInput(window, seconds)`
+takes the window's pointer and the events of its last poll. `window` is told where text is
+typed, for [input methods](#input-methods); leave it out in tests. `seconds` is a monotonic time
 (animations, caret blinking, smooth scrolling). `ui.pointer()`, `ui.focus()` and
 `ui.scrolling()` give the `PointerInteraction`, `FocusManager` and `ScrollInteraction`
 it drives (e.g. `ui.focus().focus(entity)`).
@@ -1426,7 +1427,7 @@ it opened (see [`Modal`](#modal)).
 | `KeepsFocus` | tag | Presses on it or anything inside it leave focus where it is (scrollbars, a dropdown's popup). |
 | `NoFocusRing` | tag | No focus ring while it has focus (a popup menu that shows its own highlight). |
 | `FocusRequest{target, pending}` | world singleton | Set by `requestFocus(world, entity)`: the `FocusManager` moves focus there at its next update (an invalid entity clears focus). For code without the `FocusManager`, such as widgets; safe inside event handlers. |
-| `Focused` | written by `FocusManager` | Has focus; receives `KeyInput` and `TextInput`. |
+| `Focused` | written by `FocusManager` | Has focus; receives `KeyInput`, `TextInput` and `TextComposition`. |
 | `FocusRing` | written by `FocusManager` | On the focus ring entity (see below). |
 
 A focused `Interactive` entity without `AcceptsText` is clicked by Enter or Space (a
@@ -1547,6 +1548,31 @@ Keys follow the world's **shortcut style** (`ShortcutStyle`, in `platform/input.
 
 Mouse: click places the caret, drag selects, double click selects a word, Shift+click
 extends the selection.
+
+#### Input methods
+
+Chinese, Japanese and Korean (and dead keys on macOS and the web) are typed through the
+system's input method, which shows text before it is accepted. A `TextField` draws that
+text underlined at its caret, in place of the selection, and the list of candidates opens
+next to it. Until it is accepted it is not in `text()` and there is no `TextChanged`;
+then it arrives like typed characters (`maxLength` and `accepts` apply). Keys the input
+method uses, such as the Enter that accepts, reach nobody. Pressing the mouse or leaving
+the field keeps what is shown.
+
+Input methods are on while an entity with `AcceptsText` has focus, except in password
+fields; everywhere else keys are plain keys. A text widget of your own gets the text being
+composed in `TextComposition` events; ignoring them is fine, what is accepted still
+arrives as `TextInput`. The font needs the characters: set fallbacks
+(`FontHandle::setFallbacks`).
+
+| Platform | |
+|---|---|
+| macOS, web, Windows | as described (Windows: not tried on a PC yet) |
+| Linux (X11) | accepted text arrives; the text being composed is not shown in the field |
+
+In code of your own that has no `UiSystem`: `IWindow::setTextInput(area)` turns input
+methods on (`area`: the caret, in logical pixels) or off, `CompositionEvent`s arrive among
+the `inputEvents()`, and `IWindow::cancelComposition()` drops what is being composed.
 
 ### Scrolling
 
@@ -3138,6 +3164,7 @@ itself; capture only the other entities the callback changes.
 | `CloseRequested{reason}` | `FocusManager`, `PointerInteraction` | On a `Modal` whose flags allow it: Escape (`CloseReason::Escape`) or a press outside it (`CloseReason::OutsideClick`). Observe it to close the modal. |
 | `KeyInput{event, handled}` | `FocusManager` | A key event (not Tab) for the focused entity, bubbling up; with nothing focused it goes to the root. `event.key`, `.action`, `.modifiers`. |
 | `TextInput{codepoint, handled}` | `FocusManager` | A typed character (keyboard layout applied), routed like `KeyInput`. |
+| `TextComposition{text, caret, handled}` | `FocusManager` | The text an [input method](#input-methods) is composing changed (empty: it ended), routed like `KeyInput`; not sent while nothing has focus. |
 | `TextChanged` | text field | After every edit. |
 | `TextSubmitted` | text field | Enter (single-line) or Ctrl+Enter (Mac: Cmd+Enter) (multi-line). |
 | `Toggled{on}` | `Checkbox`, `ToggleSwitch` | The user toggled it (click, Enter, Space). |
@@ -4052,7 +4079,7 @@ change is not drawn into. `removeSurface(id)` before destroying the window.
   runs by the first font that has each character (spaces join a run only between two of
   its characters; combining marks stay with their base), and the renderer draws each run
   from its own font. Characters no font has show the main font's box. Test fonts:
-  `assets/fonts/NotoSansHebrew-Regular.ttf`, `NotoSansArabic-Regular.ttf` (OFL, see
+  `assets/fonts/NotoSansHebrew-Regular.ttf`, `NotoSansArabic-Regular.ttf`, `NotoSansCJK-Regular.otf` (OFL, see
   `LICENSE-Noto.txt`; made by `tools/make_test_fonts.sh`).
 
 Paths are relative to `AssetConfig::root`. For assets shipped next to the program use

@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <string>
 #include <variant>
 
 #if defined(__EMSCRIPTEN__)
@@ -85,6 +87,17 @@ struct TextEvent {
   friend bool operator==(const TextEvent&, const TextEvent&) = default;
 };
 
-using InputEvent = std::variant<KeyEvent, TextEvent>;
+/// Text an input method (Chinese, Japanese, Korean, dead keys...) is composing: it is shown
+/// at the caret but not part of the text yet. Each event replaces the one before; an empty
+/// text ends the composition. What the user accepts then arrives as TextEvents. Keys the
+/// input method uses meanwhile (Enter, arrows...) are not reported.
+struct CompositionEvent {
+  std::string text;     // UTF-8
+  std::size_t caret{};  // the input method's caret, a byte offset into `text`
+
+  friend bool operator==(const CompositionEvent&, const CompositionEvent&) = default;
+};
+
+using InputEvent = std::variant<KeyEvent, TextEvent, CompositionEvent>;
 
 }  // namespace plum

@@ -20,6 +20,7 @@
 #include "plum/platform/window_component.hpp"
 #include "glfw_keys.hpp"
 #include "glfw_native.hpp"
+#include "text_input.hpp"
 
 namespace plum {
 namespace {
@@ -73,6 +74,7 @@ class GlfwWindowSystem final : public IWindowSystem {
     // TODO: native Wayland needs a wl_egl_window handed to bgfx.
     glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
 #endif
+    detail::prepareTextInput();
     if (glfwInit() != GLFW_TRUE) {
       throw std::runtime_error("glfwInit failed");
     }
@@ -219,6 +221,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
       auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
       self->pendingEvents_.emplace_back(TextEvent{static_cast<char32_t>(codepoint)});
     });
+    detail::connectTextInput(window_, &pendingEvents_);
 #if defined(__EMSCRIPTEN__)
     plum_install_paste_listener(this);
 #endif
@@ -232,6 +235,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
 
   ~GlfwWindow() override {
     system_->remove(this);
+    detail::disconnectTextInput(window_);
     glfwDestroyWindow(window_);
   }
 
@@ -401,6 +405,15 @@ class GlfwWindow final : public IWindow, public IClipboard {
   void setTitle(std::string_view title) override { glfwSetWindowTitle(window_, std::string{title}.c_str()); }
   void setVisible(bool visible) override { visible ? glfwShowWindow(window_) : glfwHideWindow(window_); }
   void focus() override { glfwFocusWindow(window_); }
+  void setTextInput(const std::optional<TextInputArea>& area) override {
+    if (!area) {
+      detail::setTextInput(window_, std::nullopt);
+      return;
+    }
+    const glm::vec2 scale = logicalPerWindowUnit();
+    detail::setTextInput(window_, TextInputArea{.position = area->position / scale, .size = area->size / scale});
+  }
+  void cancelComposition() override { detail::cancelComposition(window_); }
   [[nodiscard]] bool isMaximized() const override {
     // macOS reports a window in full screen as zoomed: that is not being maximized.
     const bool zoomed = glfwGetWindowAttrib(window_, GLFW_MAXIMIZED) == GLFW_TRUE && !actuallyFullscreen();

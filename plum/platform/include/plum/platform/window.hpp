@@ -158,6 +158,15 @@ struct PointerState {
   return {};
 }
 
+/// Where text is being typed: the caret's upright rectangle in logical pixels of the window.
+/// Input methods open their candidate list next to it.
+struct TextInputArea {
+  glm::vec2 position{0.0F};
+  glm::vec2 size{0.0F};
+
+  friend bool operator==(const TextInputArea&, const TextInputArea&) = default;
+};
+
 /// Opaque handles the renderer needs to attach to a window.
 struct NativeWindowHandle {
   void* window{};   // X11 Window / HWND / NSWindow*
@@ -205,6 +214,13 @@ class IWindow {
   [[nodiscard]] virtual float contentScale() const = 0;
   [[nodiscard]] virtual PointerState pointer() const = 0;
   [[nodiscard]] virtual NativeWindowHandle nativeHandle() const = 0;
+
+  /// Turns input methods on, with the caret at `area`, or off (unset: keys arrive as plain
+  /// keys and characters). Off until the first call. UiSystem calls it every frame for the
+  /// focused text field. Does nothing where input methods are not supported.
+  virtual void setTextInput(const std::optional<TextInputArea>& /*area*/) {}
+  /// Drops the text being composed, without any event: whoever showed it has dealt with it.
+  virtual void cancelComposition() {}
 
   // Placing and managing the window (dialogs, tool panels, tear-off tabs). Screen
   // coordinates are the window system's: logical points on macOS and in browsers, physical

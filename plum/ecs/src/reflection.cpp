@@ -342,7 +342,7 @@ void registerFocusReflection(flecs::world& world) {
       .member(&FocusRingStyle::zOffset, "zOffset");
   as<ShortcutStyle>(world, kValue);
   as<KeyboardShortcuts>(world, kEditable).member(&KeyboardShortcuts::style, "style");
-  events<FocusGained, FocusLost, KeyInput, TextInput, TextChanged, TextSubmitted>(world);
+  events<FocusGained, FocusLost, KeyInput, TextInput, TextComposition, TextChanged, TextSubmitted>(world);
   internal<FocusRing, FocusRequest>(world);
   as<TextField>(world, kEditable)
       .member(&TextField::fontPath, "fontPath")

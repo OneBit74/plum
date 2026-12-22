@@ -37,10 +37,13 @@ struct UiInput {
   std::span<const InputEvent> events{};  // valid for the call (IWindow keeps them until the next poll)
   /// A monotonic time in seconds: animations, caret blinking, smooth scrolling.
   float seconds{0.0F};
+  /// The window the input is from: told where text is typed, for input methods (null: the
+  /// one given to setWindowSystem(), if any).
+  IWindow* window{nullptr};
 };
 
 /// The window's pointer and the events of its last pollEvents(), at `seconds`.
-[[nodiscard]] UiInput uiInput(const IWindow& window, float seconds);
+[[nodiscard]] UiInput uiInput(IWindow& window, float seconds);
 
 /// The whole UI frame in one place: registers every UI component and runs the per-frame
 /// steps in the order they depend on each other, so applications need not know it:
@@ -118,6 +121,9 @@ struct WindowInput {
   PointerInteraction pointer;
   FocusManager focus;
   ScrollInteraction scrolling;
+  // Input methods: whether the window has them on, and the entity whose text it composes.
+  std::optional<bool> textInput;  // unset: not told yet
+  flecs::entity composing;
 };
 }  // namespace detail
 
@@ -196,6 +202,7 @@ class UiSystem {
   struct Frame {
     flecs::entity root;
     detail::WindowInput* input;
+    IWindow* window;  // null: unknown (the main one, without a window system)
     PointerState pointer;
     std::span<const InputEvent> events;
     std::vector<InputEvent> withoutEscape;
@@ -212,6 +219,7 @@ class UiSystem {
   static void deliverInput(std::vector<Frame>& frames, flecs::world& world, float seconds, IRenderer& renderer);
   static bool endInput(std::vector<Frame>& frames);
   static void placeFollowers(flecs::world& world);
+  static void updateTextInput(std::vector<Frame>& frames);
   void sendAccessTrees(flecs::entity root, IRenderer& renderer);
   void saveSettings(flecs::world& world, float seconds);
   // Dev tools' own layout roots, if any (setDevRoots).

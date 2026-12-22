@@ -8,6 +8,9 @@
 // canvas. Keys reach the engine as before (GLFW listens on the window), also while an
 // element has focus. A screen reader's activation (a click event on an element) and its
 // focus moves become action requests the engine polls (plum_a11y_take).
+//
+// While a text field has focus, the page's focus is in the <textarea> input methods type
+// into (plum/platform/src/text_input_web.cpp): it then speaks for the field's element.
 
 addToLibrary({
   $engineA11y: {
@@ -38,6 +41,7 @@ addToLibrary({
       if (!el) {
         el = document.createElement('div');
         el.dataset.engineNode = String(id);
+        el.id = 'plum-a11y-' + id;
         el.style.cssText = 'position:fixed;margin:0;padding:0;border:0;overflow:hidden;' +
                            'opacity:0;pointer-events:none;white-space:pre;font-size:1px;';
         // A screen reader's "press" arrives as a click; its focus moves as focus events.
@@ -125,6 +129,25 @@ addToLibrary({
       }
     },
 
+    // The textarea of the platform's text input, if it has the page's focus.
+    textInput: function() {
+      const input = document.getElementById('plum-text-input');
+      return input && document.activeElement === input ? input : null;
+    },
+
+    // Gives it the name of the focused field `el`; the field's text is its description (the
+    // textarea itself stays empty).
+    describeTextInput: function(input, el) {
+      for (const name of ['aria-label', 'aria-placeholder', 'aria-multiline']) {
+        if (el.hasAttribute(name)) {
+          input.setAttribute(name, el.getAttribute(name));
+        } else {
+          input.removeAttribute(name);
+        }
+      }
+      input.setAttribute('aria-describedby', el.id);
+    },
+
     apply: function(update) {
       if (!this.nodes) {
         this.nodes = new Map();
@@ -148,12 +171,19 @@ addToLibrary({
         this.focus = update.focus;
         const el = this.nodes.get(update.focus);
         this.focusing = true;
-        if (el && update.focus !== 0 && el.hasAttribute('tabindex')) {
+        if (el && this.textInput() && el.getAttribute('role') === 'textbox') {
+          // Focus is there already.
+        } else if (el && update.focus !== 0 && el.hasAttribute('tabindex')) {
           el.focus({ preventScroll: true });
         } else if (document.activeElement && this.root.contains(document.activeElement)) {
           document.activeElement.blur();
         }
         this.focusing = false;
+      }
+      const input = this.textInput();
+      const field = this.nodes.get(this.focus);
+      if (input && field && this.focus !== 0) {
+        this.describeTextInput(input, field);
       }
     },
   },

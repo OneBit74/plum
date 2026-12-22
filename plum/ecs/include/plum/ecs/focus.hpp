@@ -1,7 +1,9 @@
 #pragma once
 
+#include <cstddef>
 #include <optional>
 #include <span>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -53,6 +55,14 @@ struct KeyInput {
 /// A typed character while the entity has focus; bubbles like KeyInput.
 struct TextInput {
   char32_t codepoint{};
+  bool handled{false};
+};
+/// The text an input method is composing changed while the entity has focus (see
+/// CompositionEvent; empty: it ended); bubbles like KeyInput. Input methods are on
+/// while an AcceptsText entity has focus (not for password fields).
+struct TextComposition {
+  std::string text;
+  std::size_t caret{};
   bool handled{false};
 };
 

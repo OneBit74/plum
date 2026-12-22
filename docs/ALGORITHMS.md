@@ -514,6 +514,17 @@ in the same commit (see `CLAUDE.md`).
 - **Focus.** Tab order is the depth-first scene order (inside the modal when one is open).
   `OutOfTabOrder` entities are in that order but never a stop: Tab steps from the focused
   entity (stop or not) to the next stop, wrapping; with no stop at all it clears focus.
+- **Input methods** (`platform/src/text_input_*.cpp`, `text_field.cpp`). The platform turns
+  the system's UTF-16 compositions into `CompositionEvent`s (UTF-8, caret in bytes) in the
+  same queue as keys and characters. The text being composed is kept beside the
+  `TextEditor`; the *displayed* text is before-selection + composition + after-selection,
+  and lines, carets, clicks and wrapping work on it through one offset mapping (the one
+  password bullets use): offsets behind the selection shift by composition − selection,
+  offsets inside either map to its start. On macOS a key is reported before the input method
+  sees it, so after each key that began or ended with a composition the presses are taken
+  out of the queue again, or moved behind the accepted text when the input method passed the
+  key on (`settleKeyPresses`). At the end of an update each window is told the caret's
+  upright bounds, and a composition whose field already took its text is canceled.
 - **Focus around modals.** A stack of (modal, focus when it opened), checked each frame:
   closed modals are popped and focus returns to the earliest popped entry when nothing
   took focus since; a newly shown modal is pushed before focus moves into it. Every focus

@@ -74,6 +74,8 @@ class FakeWindow final : public plum::IWindow {
   void setMinimumSize(glm::vec2 logical) override { minimum = logical; }
   bool takeCloseRequest() override { return std::exchange(closeRequested, false); }
   void focus() override { ++focused; }
+  void setTextInput(const std::optional<plum::TextInputArea>& area) override { textInput = area; }
+  void cancelComposition() override { ++cancelled; }
 
   plum::WindowConfig config;
   plum::FramebufferSize size{};
@@ -82,6 +84,8 @@ class FakeWindow final : public plum::IWindow {
   bool closeRequested{false};
   bool hasFocus{true};
   int focused{0};
+  std::optional<plum::TextInputArea> textInput;  // where text is typed (unset: input methods off)
+  int cancelled{0};                              // compositions dropped
   glm::vec2 minimum{0.0F};
   glm::vec2 place;  // on screen
   bool maximized{false};

@@ -27,6 +27,8 @@ class MockWindow : public IWindow {
   MOCK_METHOD(PointerState, pointer, (), (const, override));
   MOCK_METHOD(NativeWindowHandle, nativeHandle, (), (const, override));
   MOCK_METHOD(void, focus, (), (override));
+  MOCK_METHOD(void, setTextInput, (const std::optional<TextInputArea>&), (override));
+  MOCK_METHOD(void, cancelComposition, (), (override));
 };
 
 class MockRenderer : public IRenderer {

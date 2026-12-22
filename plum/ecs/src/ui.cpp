@@ -46,8 +46,8 @@ std::vector<flecs::entity> collectRoots(const Query& containers, flecs::entity r
 
 }  // namespace
 
-UiInput uiInput(const IWindow& window, float seconds) {
-  return {.pointer = window.pointer(), .events = window.inputEvents(), .seconds = seconds};
+UiInput uiInput(IWindow& window, float seconds) {
+  return {.pointer = window.pointer(), .events = window.inputEvents(), .seconds = seconds, .window = &window};
 }
 
 std::vector<flecs::entity> layoutRoots(flecs::entity root) {
@@ -137,6 +137,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
     layOutAndPlaceWidgets(roots, renderer, widgets || bound);
   }
   placeFollowers(world);
+  updateTextInput(frames);
   sendAccessTrees(root, renderer);
   if (settings_ != nullptr) {
     saveSettings(world, input.seconds);
@@ -169,7 +170,8 @@ void UiSystem::updateWorldState(flecs::entity root, float seconds, IRenderer& re
 std::vector<UiSystem::Frame> UiSystem::windowFrames(flecs::entity root, const UiInput& input, IRenderer& renderer) {
   std::vector<Frame> frames;
   frames.push_back(
-      {.root = root, .input = &main_, .pointer = input.pointer, .events = input.events, .withoutEscape = {},
+      {.root = root, .input = &main_, .window = input.window != nullptr ? input.window : mainWindow_,
+       .pointer = input.pointer, .events = input.events, .withoutEscape = {},
        .rawEvents = false, .blocked = false, .rawDown = false});
   const auto place = [](WindowViewport& viewport, const IWindow& window) {
     viewport.screenOrigin = window.toScreen(glm::vec2{0.0F});
@@ -196,6 +198,7 @@ std::vector<UiSystem::Frame> UiSystem::windowFrames(flecs::entity root, const Ui
 #endif
     frames.push_back({.root = entity,
                       .input = native.input.get(),
+                      .window = native.window.get(),
                       .pointer = std::move(pointer),
                       .events = events,
                       .withoutEscape = {},
@@ -278,6 +281,46 @@ bool UiSystem::endInput(std::vector<Frame>& frames) {
 void UiSystem::placeFollowers(flecs::world& world) {
   updateSnapAttachments(world);
   updatePathsThrough(world);
+}
+
+// Input methods: on in each window while what has its focus takes text (no password field),
+// with the caret's place for their candidate lists. A composition whose field already took
+// what was shown (the user pressed the mouse or went elsewhere) is dropped.
+void UiSystem::updateTextInput(std::vector<Frame>& frames) {
+  for (Frame& frame : frames) {
+    if (frame.window == nullptr || !frame.root.is_alive()) {
+      continue;
+    }
+    detail::WindowInput& input = *frame.input;
+    const flecs::entity focused = input.focus.focused();
+    const bool alive = focused.id() != 0 && focused.is_alive();
+    for (const InputEvent& event : frame.events) {
+      if (const auto* composed = std::get_if<CompositionEvent>(&event)) {
+        input.composing = composed->text.empty() || !alive ? flecs::entity{} : focused;
+      }
+    }
+    const TextField* field = alive && !frame.blocked ? focused.try_get<TextField>() : nullptr;
+    if (input.composing.id() != 0 && (input.composing != focused || (field != nullptr && field->composition.empty()))) {
+      input.composing = {};
+      frame.window->cancelComposition();
+    }
+    std::optional<TextInputArea> area;
+    const bool takesText =
+        alive && !frame.blocked && focused.has<AcceptsText>() && (field == nullptr || !field->password);
+    const LayoutRect* rect = takesText ? focused.try_get<LayoutRect>() : nullptr;
+    const WorldTransform2D* placement = takesText ? focused.try_get<WorldTransform2D>() : nullptr;
+    if (takesText && rect != nullptr && placement != nullptr) {
+      const glm::vec4 all{0.0F, 0.0F, rect->size};
+      const glm::vec4 caret = field != nullptr ? textFieldCaretRect(*field, rect->size).value_or(all) : all;
+      const ClipRect bounds = transformedBounds(placement->matrix, glm::vec2{caret}, glm::vec2{caret.x + caret.z, caret.y + caret.w});
+      area = TextInputArea{.position = bounds.min, .size = bounds.max - bounds.min};
+    }
+    // Only the change to off: another UiSystem (an in-page Inspector) may share the window.
+    if (area || input.textInput.value_or(true)) {
+      frame.window->setTextInput(area);
+    }
+    input.textInput = area.has_value();
+  }
 }
 
 void UiSystem::sendAccessTrees(flecs::entity root, IRenderer& renderer) {

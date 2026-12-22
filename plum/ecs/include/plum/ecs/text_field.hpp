@@ -75,7 +75,10 @@ struct TextField {
   bool dragging{false};
   float lastPressTime{-1.0F};          // for double clicks
   bool revealCaret{true};              // scroll to the caret on the next update
-  std::string masked{};                // password fields: the bullets drawn instead
+  std::string shown{};                 // what is drawn when that is not the text: a password
+                                       // field's bullets, or the text with `composition` in it
+  std::string composition{};           // text an input method is composing at the caret
+  std::size_t compositionCaret{0};     // the input method's caret in it (bytes)
   float scrollRange{0.0F};             // how far a multi-line field can scroll (>= 0)
   bool barActive{false};               // scrollbar hovered or dragged: drawn wider
   bool barDragging{false};
@@ -106,12 +109,22 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
 /// Whether a multi-line field can scroll its text by `dy` (> 0: down) from where it is.
 [[nodiscard]] bool textFieldCanScroll(const TextField& field, float dy);
 
-/// The text as drawn: the typed text, or one bullet (U+2022) per character in password
-/// fields. Lines, carets and clicks of the field work on it.
+/// The text as drawn: the typed text, one bullet (U+2022) per character in password fields,
+/// or the text with what an input method is composing in place of the selection. Lines,
+/// carets and clicks of the field work on it.
 [[nodiscard]] std::string_view textFieldDisplayText(const TextField& field);
 /// Converts a byte offset of the typed text to the displayed text, and back.
 [[nodiscard]] std::size_t textFieldToDisplay(const TextField& field, std::size_t offset);
 [[nodiscard]] std::size_t textFieldFromDisplay(const TextField& field, std::size_t offset);
+
+/// The visual lines of the displayed text: those of the last update, or new ones when code
+/// changed the text's length since (a handler that ran after the fields).
+[[nodiscard]] std::vector<TextLine> textFieldLines(const TextField& field);
+/// The caret in the displayed text (while composing: the input method's).
+[[nodiscard]] std::size_t textFieldShownCaret(const TextField& field);
+/// The caret's rectangle in the field's local space (left, top, width, height), kept inside
+/// the field; unset before the field's first update.
+[[nodiscard]] std::optional<glm::vec4> textFieldCaretRect(const TextField& field, glm::vec2 rectSize);
 
 /// Where a visual line of the field starts, in pixels from the left of the text area (its
 /// alignment; 0 for lines wider than the field). Needs the field's font (after an update).

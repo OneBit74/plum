@@ -75,6 +75,7 @@ void registerFocusComponents(flecs::world& world) {
   world.component<FocusLost>();
   world.component<KeyInput>();
   world.component<TextInput>();
+  world.component<TextComposition>();
 }
 
 void FocusManager::focus(flecs::entity entity) {
@@ -229,6 +230,9 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
     } else if (const auto* text = std::get_if<TextEvent>(&event)) {
       TextInput input{text->codepoint};
       bubble(alive(focused_) ? focused_ : (modal.is_valid() ? modal : root), input, modal);
+    } else if (const auto* composed = std::get_if<CompositionEvent>(&event); composed != nullptr && alive(focused_)) {
+      TextComposition composition{composed->text, composed->caret};
+      bubble(focused_, composition, modal);
     }
   }
   updateRing(root.world());

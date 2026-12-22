@@ -292,6 +292,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
   if (slugFont == nullptr || field.lines.empty()) {
     return;
   }
+  const std::vector<TextLine> lines = textFieldLines(field);
   const SlugFontData* font = &slugFont->data();
   const glm::vec2 clipLo{field.padding.x, field.multiline ? field.padding.y : 0.0F};
   const glm::vec2 clipHi{rect.size.x - field.padding.x,
@@ -331,15 +332,16 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
   }
   const std::size_t selStart = textFieldToDisplay(field, field.editor.selectionStart());
   const std::size_t selEnd = textFieldToDisplay(field, field.editor.selectionEnd());
-  for (std::size_t i = 0; i < field.lines.size(); ++i) {
-    const TextLine& line = field.lines[i];
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    const TextLine& line = lines[i];
     const float y = top + (static_cast<float>(i) * lineHeight);
     if (y + lineHeight < clipLo.y || y > clipHi.y) {
       continue;  // scrolled out of view
     }
     const std::string_view content = text.substr(line.start, line.end - line.start);
     const float lineLeft = left + textFieldLineStart(field, content);
-    if (focused && field.editor.hasSelection() && selStart <= line.end && selEnd >= line.start &&
+    const bool composing = !field.composition.empty();  // it stands where the selection was
+    if (focused && !composing && field.editor.hasSelection() && selStart <= line.end && selEnd >= line.start &&
         !(selEnd == line.start && i > 0)) {
       const std::size_t from = std::max(selStart, line.start) - line.start;
       const std::size_t to = std::min(selEnd, line.end) - line.start;
@@ -367,11 +369,24 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
                          .size = field.size, .color = colors.text, .layer = order.layer,
                          .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.features});
     }
+    // What an input method is composing is underlined, below the baseline.
+    const std::size_t from = std::max(selStart, line.start);
+    const std::size_t to = std::min(selStart + field.composition.size(), line.end);
+    if (composing && from < to) {
+      const float thickness = std::max(1.0F, field.size / 14.0F);
+      const float under = y + ascent + (field.size * 0.12F) + (thickness * 0.5F);
+      for (const glm::vec2 span : slugFont->shape(content, field.features)->spans(from - line.start, to - line.start)) {
+        renderer.drawBox({.center = {lineLeft + ((span.x + span.y) * 0.5F * field.size), under},
+                          .size = {(span.y - span.x) * field.size, thickness}, .color = colors.text,
+                          .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world,
+                          .clip = clip.rect, .clipId = clip.id});
+      }
+    }
   }
   if (field.caretVisible) {
-    const std::size_t caret = textFieldToDisplay(field, field.editor.caret());
-    const std::size_t index = lineOf(field.lines, caret);
-    const TextLine& line = field.lines[index];
+    const std::size_t caret = textFieldShownCaret(field);
+    const std::size_t index = lineOf(lines, caret);
+    const TextLine& line = lines[index];
     const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;
     const std::string_view caretLine = text.substr(line.start, line.end - line.start);
     const float x = std::round((left + textFieldLineStart(field, caretLine) +

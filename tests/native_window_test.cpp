@@ -17,6 +17,8 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/native_window.hpp"
+#include "plum/ecs/spawn.hpp"
+#include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
@@ -128,6 +130,29 @@ TEST_F(NativeWindowTest, EachWindowTakesItsOwnPointerAndKeys) {
   frame({press(plum::Key::Tab)});  // Tab in the main window
   EXPECT_EQ(ui.focus().focused(), mainButton);
   EXPECT_TRUE(second.has<plum::Focused>());  // each window remembers its focus
+}
+
+TEST_F(NativeWindowTest, InputMethodsAreOnInTheWindowWhoseTextFieldHasFocus) {
+  const flecs::entity tool = plum::makeNativeWindow(world, {.title = "Tool", .size = {300, 200}});
+  const flecs::entity field = plum::spawn(tool, plum::TextField{});
+  const flecs::entity button = plum::makeButton(tool, "Apply").add<plum::Focusable>();
+  frame();
+  frame();
+  FakeWindow& window = *system.made.at(0);
+  EXPECT_FALSE(window.textInput.has_value());
+  EXPECT_CALL(mainWindow, setTextInput(_)).Times(0);  // told once that it is off, then left alone
+  ui.focus(tool)->focus(field);
+  frame();
+  ASSERT_TRUE(window.textInput.has_value());
+  window.events = {plum::CompositionEvent{"ni", 2}};
+  frame();
+  EXPECT_EQ(field.get<plum::TextField>().composition, "ni");
+  window.events.clear();
+  ui.focus(tool)->focus(button);
+  frame();
+  EXPECT_FALSE(window.textInput.has_value());
+  EXPECT_EQ(window.cancelled, 1);  // the field kept "ni"; the input method starts anew
+  EXPECT_EQ(field.get<plum::TextField>().text(), "ni");
 }
 
 TEST_F(NativeWindowTest, TheCloseButtonAsksAndDeletingTheEntityClosesTheWindow) {

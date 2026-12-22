@@ -267,6 +267,45 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: Name submitted "hi p\u00e4sted"/, 'submit');
   });
+  await step('an input method composes in a text field and commits', async () => {
+    // Under the pointer the caret's place: where a candidate list opens.
+    const textarea = async (expression) =>
+      (await send('Runtime.evaluate', { expression: `(() => { const el = document.getElementById('plum-text-input'); return ${expression}; })()`,
+                                        returnByValue: true })).result?.result?.value;
+    await click(NameField.x, NameField.y);
+    if (!(await textarea('document.activeElement === el'))) {
+      throw new Error('the text input element does not have the focus');
+    }
+    const before = await textarea('parseFloat(el.style.left)');
+    await send('Input.imeSetComposition', { text: 'k', selectionStart: 1, selectionEnd: 1 });
+    await send('Input.imeSetComposition', { text: '\u304b\u306a', selectionStart: 2, selectionEnd: 2 });
+    await sleep(150);
+    if (!((await textarea('parseFloat(el.style.left)')) > before)) {
+      throw new Error('the caret did not move behind the composition');
+    }
+    // A key of the input method: not the field's (it would submit).
+    await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Process', code: 'Enter', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
+    await send('Input.insertText', { text: '\u4eee\u540d' });
+    await sleep(100);
+    await key('Enter', 'Enter', 13, '\r');
+    const [, submitted] = await expectLine(/sandbox: Name submitted "(.*)"/, 'submit');
+    if (submitted !== 'hi p\u00e4sted\u4eee\u540d') {
+      throw new Error(`submitted "${submitted}"`);
+    }
+  });
+  await step('text that arrives without keys is typed; a button takes the focus back', async () => {
+    await click(NameField.x, NameField.y);
+    await send('Input.insertText', { text: '\u{1f600}!' });  // an emoji picker
+    await sleep(100);
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: Name submitted "hi p\u00e4sted\u4eee\u540d\u{1f600}!"/u, 'submit');
+    await click(OK.x, OK.y);
+    await expectLine(/sandbox: OK clicked 3x/, 'click');
+    const { result } = await send('Runtime.evaluate', { expression: 'document.activeElement.id', returnByValue: true });
+    if (result?.result?.value === 'plum-text-input') {
+      throw new Error('the text input element kept the focus');
+    }
+  });
   await step('a dropdown opens and picks an option with the keyboard', async () => {
     await click(QualityDropdown.x, QualityDropdown.y);  // opens it and focuses it
     await sleep(150);

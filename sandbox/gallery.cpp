@@ -300,6 +300,14 @@ void textPage(flecs::entity tabs) {
         LayoutItem{SizeRule::grow(), SizeRule::fit()},
         TextField{.size = kTextSize, .placeholder = "a centered field", .align = TextAlign::Center})
       .observe<TextSubmitted>([](flecs::entity self) { report("centered \"%s\"", self.get<TextField>().text().c_str()); });
+  // Input methods: what is being composed is underlined at the caret; Enter there accepts it
+  // and only the next one submits. (The placeholder says "Japanese, Korean, Chinese".)
+  spawn(p,
+        LayoutItem{SizeRule::grow(), SizeRule::fit()},
+        TextField{.size = kTextSize,
+                  .placeholder = "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E, \xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4, \xE4\xB8\xAD\xE6\x96\x87 (input method)"})
+      .observe<TextComposition>([](TextComposition& composition) { report("composing \"%s\"", composition.text.c_str()); })
+      .observe<TextSubmitted>([](flecs::entity self) { report("composed \"%s\"", self.get<TextField>().text().c_str()); });
   // The same family from its CFF (cubic) file, by path; and Hebrew from its own font: a
   // right-to-left line, so Start is the right edge.
   makeLabel(p, "Inter from its .otf file (fontPath)", kTextSize).ensure<TextVisual>().fontPath = "fonts/Inter-Regular.otf";

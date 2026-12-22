@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include <flecs.h>
 #include <fruit/fruit.h>
@@ -73,6 +74,7 @@ class GpuAppTest : public ::testing::Test {
   IRenderer* renderer{nullptr};
   UiSystem* ui{nullptr};
   flecs::entity root;
+  std::vector<InputEvent> events;  // the next frame's
 
  private:
   using Services = fruit::Injector<IRenderer, IWindow, IWindowSystem, IFontCache, IImageCache>;
@@ -93,7 +95,8 @@ class GpuAppTest : public ::testing::Test {
   void draw(const PointerState& pointer, const std::function<void()>& extra, const std::function<void()>& beforeEnd) {
     window->pollEvents();
     renderer->beginFrame(window->framebufferSize(), window->contentScale());
-    ui->update(root, {.pointer = pointer, .seconds = seconds_}, *renderer);
+    const std::vector<InputEvent> now = std::exchange(events, {});
+    ui->update(root, {.pointer = pointer, .events = now, .seconds = seconds_}, *renderer);
     ui->draw(root, *renderer);
     if (extra) {
       extra();

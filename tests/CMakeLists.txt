@@ -31,6 +31,7 @@ add_executable(plum_tests
   stacking_test.cpp
   widgets_test.cpp
   slug_font_data_test.cpp
+  text_composition_test.cpp
   text_editor_test.cpp
   text_field_test.cpp
   text_layout_test.cpp
@@ -149,7 +150,8 @@ if(PLUM_BUILD_GPU_TESTS)
 
   # The Inspector's overlays under partial redraws and kept frames, its render view (dev tools only).
   if(PLUM_DEV_TOOLS)
-    add_executable(plum_gpu_dev_tests gpu/asset_browser_test.cpp gpu/dev_overlay_test.cpp gpu/render_view_test.cpp)
+    add_executable(plum_gpu_dev_tests gpu/asset_browser_test.cpp gpu/dev_overlay_test.cpp gpu/render_view_test.cpp
+      gpu/text_composition_test.cpp)
     target_link_libraries(plum_gpu_dev_tests PRIVATE plum_dev plum_ecs plum_assets plum_platform plum_render
       plum_render_batching plum_text GTest::gtest_main)
     target_compile_definitions(plum_gpu_dev_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")

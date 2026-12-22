@@ -137,15 +137,17 @@ int main() {
     fruit::Injector<Application, IRenderer, IWindow, IWindowSystem, IClipboard,
                     IImageCache, IFontCache, IAccessibility, SettingsStore>
         injector(getRootComponent);
-    const IWindow* window = injector.get<IWindow*>();
+    IWindow* window = injector.get<IWindow*>();
     IImageCache* images = injector.get<IImageCache*>();
     // The font starts with ASCII; other characters get glyphs when text first uses them.
     const FontHandle fontHandle =
         injector.get<IFontCache*>()->load("fonts/Inter-Regular.ttf");
-    // Hebrew and Arabic come from fallback fonts (Inter has neither). The handle keeps
-    // them loaded; the scene's default font is the same cached font, so it gets them too.
+    // Hebrew, Arabic, Chinese, Japanese and Korean come from fallback fonts (Inter has none
+    // of them). The handle keeps them loaded; the scene's default font is the same cached
+    // font, so it gets them too.
     fontHandle.setFallbacks({injector.get<IFontCache*>()->load("fonts/NotoSansHebrew-Regular.ttf"),
-                             injector.get<IFontCache*>()->load("fonts/NotoSansArabic-Regular.ttf")});
+                             injector.get<IFontCache*>()->load("fonts/NotoSansArabic-Regular.ttf"),
+                             injector.get<IFontCache*>()->load("fonts/NotoSansCJK-Regular.otf")});
     const ImageHandle icon = images->load("images/icon-128.png");
     int frame = 0;
 
