@@ -12,6 +12,7 @@
 
 #include <cstdint>
 #include <optional>
+#include <string>
 #include <string_view>
 
 #include <flecs.h>
@@ -143,6 +144,19 @@ void setSelectMode(UiSystem& ui, bool on);
 [[nodiscard]] std::optional<glm::vec2> renderViewHandlePosition(const UiSystem& ui, Handle handle);
 /// The entity under the pointer in the render view (outlined there); invalid when none is.
 [[nodiscard]] flecs::entity renderViewHovered(const UiSystem& ui);
+/// The Inspector's Assets panel: the files below the asset root of the application's image
+/// and font caches (assetRoot()) as a tree, and a preview of the selected one: an image
+/// fitted over checkered squares, a font as sample lines in several sizes (or a text typed
+/// there). Selects `path` (relative to the root, '/' between folders; "" selects nothing)
+/// and opens the folders around it; a path that does not exist is dropped when the panel
+/// looks. Kept while dev mode is off, as is the user's selection.
+void selectAsset(UiSystem& ui, std::string_view path);
+/// The file or folder selected in the Assets panel; empty when none is.
+[[nodiscard]] std::string selectedAsset(const UiSystem& ui);
+/// The panel's TreeView and its preview pane: entities in the Inspector's world (tests,
+/// tools), invalid while dev mode is off.
+[[nodiscard]] flecs::entity assetTree(const UiSystem& ui);
+[[nodiscard]] flecs::entity assetPreview(const UiSystem& ui);
 /// The Inspector's undo stack: every edit it made to the application's world (detail panel
 /// fields, added and removed components, drags of the selection's handles), as undo steps.
 /// Null before dev tools are installed.
@@ -165,6 +179,10 @@ inline void select(UiSystem& /*ui*/, flecs::entity /*entity*/) {}
 [[nodiscard]] inline std::optional<glm::vec2> handlePosition(const UiSystem& /*ui*/, Handle /*handle*/) {
   return std::nullopt;
 }
+inline void selectAsset(UiSystem& /*ui*/, std::string_view /*path*/) {}
+[[nodiscard]] inline std::string selectedAsset(const UiSystem& /*ui*/) { return {}; }
+[[nodiscard]] inline flecs::entity assetTree(const UiSystem& /*ui*/) { return {}; }
+[[nodiscard]] inline flecs::entity assetPreview(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline UndoStack* undoStack(const UiSystem& /*ui*/) { return nullptr; }
 [[nodiscard]] inline flecs::entity renderView(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline std::optional<glm::mat3> renderViewTransform(const UiSystem& /*ui*/) { return std::nullopt; }

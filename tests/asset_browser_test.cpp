@@ -1,0 +1,342 @@
+// The Inspector's Assets panel (plum/dev/src/asset_browser.cpp): the application's asset
+// folder as a tree that reads folders as they are expanded, and previews of images (fitted,
+// over a checkered backdrop) and fonts (sample lines in a script the font has).
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+
+#include "plum/dev/dev_mode.hpp"
+
+#if PLUM_DEV_TOOLS
+
+#include <algorithm>
+#include <chrono>
+#include <filesystem>
+#include <fstream>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <fruit/fruit.h>
+
+#include "asset_browser.hpp"
+#include "plum/assets/font_cache.hpp"
+#include "plum/assets/image_cache.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/ecs/ui.hpp"
+#include "plum/ecs/widgets.hpp"
+#include "plum/render/affine2d.hpp"
+#include "fake_windows.hpp"
+#include "mocks.hpp"
+
+namespace {
+
+using namespace plum;
+using ::testing::_;
+using ::testing::ElementsAre;
+using ::testing::NiceMock;
+using ::testing::Return;
+namespace fs = std::filesystem;
+
+fruit::Component<IImageCache, IFontCache> getCaches(IRenderer* renderer, AssetConfig* config) {
+  return fruit::createComponent()
+      .bindInstance(*renderer)
+      .bindInstance(*config)
+      .install(getImageCacheComponent)
+      .install(getFontCacheComponent);
+}
+
+class AssetBrowserTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    // One folder per test: they run in parallel.
+    folder = fs::path{::testing::TempDir()} /
+             (std::string{"plum-assets-"} + ::testing::UnitTest::GetInstance()->current_test_info()->name());
+    fs::remove_all(folder);
+    fs::create_directories(folder / "images" / "more");
+    fs::create_directories(folder / "fonts");
+    const fs::path assets{PLUM_TEST_ASSETS_DIR};
+    fs::copy_file(assets / "images" / "icon-128.png", folder / "images" / "icon.png");
+    fs::copy_file(assets / "images" / "pixels-4x2.png", folder / "images" / "Pixels.PNG");
+    fs::copy_file(assets / "fonts" / "Inter-Regular.ttf", folder / "fonts" / "inter.ttf");
+    fs::copy_file(assets / "fonts" / "NotoSansHebrew-Regular.ttf", folder / "fonts" / "hebrew.ttf");
+    write("images/broken.png", "no image");
+    write("fonts/broken.otf", "no font");
+    write("readme.txt", "hello");
+    write(".hidden", "");
+
+    ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
+    ON_CALL(renderer, contentScale()).WillByDefault(Return(1.0F));
+    ON_CALL(renderer, addSurface(_)).WillByDefault([this](IWindow&) { return ++lastSurface; });
+    ON_CALL(renderer, currentSurface()).WillByDefault([this] { return current; });
+    ON_CALL(renderer, beginSurface(_, _, _)).WillByDefault([this](SurfaceId id, FramebufferSize, float) { current = id; });
+    ON_CALL(renderer, addImage(_)).WillByDefault([this](const ImageData&) { return ++lastImage; });
+    ON_CALL(renderer, addFont(_)).WillByDefault([this](std::shared_ptr<SlugFont>) { return ++lastFont; });
+    ON_CALL(renderer, drawBox(_)).WillByDefault([this](const Box& box) { boxes.push_back({current, box}); });
+    ON_CALL(renderer, drawImage(_)).WillByDefault([this](const Image& image) { images.push_back({current, image}); });
+
+    config.root = folder;
+    injector = std::make_unique<fruit::Injector<IImageCache, IFontCache>>(getCaches, static_cast<IRenderer*>(&renderer), &config);
+    world = std::make_unique<flecs::world>();
+    ui = std::make_unique<UiSystem>(*world);
+    ui->setWindowSystem(&system, &mainWindow);
+    root = world->entity().set<Transform2D>({});
+  }
+  void TearDown() override {
+    ui.reset();  // the Inspector's world and the application's hold handles of the caches
+    world.reset();
+    injector.reset();
+    fs::remove_all(folder);
+  }
+
+  void write(const std::string& path, std::string_view text) const { std::ofstream{folder / path} << text; }
+  void registerCaches() {
+    registerImageAssets(*world, *injector->get<IImageCache*>());
+    registerFontAssets(*world, *injector->get<IFontCache*>());
+  }
+  void frame(float passed = 0.016F) {
+    seconds += passed;
+    ui->update(root, {.seconds = seconds}, renderer);
+    boxes.clear();
+    images.clear();
+    ui->draw(root, renderer);
+  }
+  // Dev mode with the Assets tab in front.
+  void open() {
+    dev::setEnabled(*ui, true);
+    frame();
+    const flecs::entity tabs = assetTabs();
+    Tabs& bar = tabs.ensure<Tabs>();
+    bar.selected = static_cast<int>(std::ranges::find(bar.labels, std::string{"Assets"}) - bar.labels.begin());
+    tabs.modified<Tabs>();
+    frame();
+    frame();
+  }
+  [[nodiscard]] flecs::entity assetTabs() const {
+    flecs::entity found;
+    dev::inspectorWindow(*ui).world().each([&](flecs::entity e, const Tabs& tabs) {
+      if (std::ranges::contains(tabs.labels, std::string{"Assets"})) {
+        found = e;
+      }
+    });
+    return found;
+  }
+  void select(std::string_view path) {
+    dev::selectAsset(*ui, path);
+    frame();
+    frame();
+    frame();
+  }
+  // The tree's rows, indented by two spaces per level.
+  [[nodiscard]] std::vector<std::string> rows() const {
+    std::vector<std::string> found;
+    for (const TreeItem& item : dev::assetTree(*ui).get<TreeView>().items) {
+      found.push_back(std::string(static_cast<std::size_t>(item.depth) * 2, ' ') + item.label);
+    }
+    return found;
+  }
+  // The visible texts of the preview.
+  [[nodiscard]] std::vector<const TextVisual*> texts() const {
+    std::vector<const TextVisual*> found;
+    collect(dev::assetPreview(*ui), found);
+    return found;
+  }
+  static void collect(flecs::entity e, std::vector<const TextVisual*>& found) {
+    if (e.has<Hidden>()) {
+      return;
+    }
+    if (const TextVisual* text = e.try_get<TextVisual>()) {
+      found.push_back(text);
+    }
+    e.children([&](flecs::entity child) { collect(child, found); });
+  }
+  [[nodiscard]] bool says(std::string_view text) const {
+    return std::ranges::any_of(texts(), [text](const TextVisual* t) { return t->text.contains(text); });
+  }
+
+  struct DrawnBox {
+    SurfaceId surface;
+    Box box;
+  };
+  struct DrawnImage {
+    SurfaceId surface;
+    Image image;
+  };
+  fs::path folder;
+  NiceMock<testing_support::MockRenderer> renderer;
+  NiceMock<testing_support::MockWindow> mainWindow;
+  testing_support::FakeWindowSystem system;
+  AssetConfig config;
+  SurfaceId lastSurface{0};
+  SurfaceId current{kMainSurface};
+  ImageId lastImage{0};
+  FontId lastFont{0};
+  float seconds{0.0F};
+  std::vector<DrawnBox> boxes;
+  std::vector<DrawnImage> images;
+  std::unique_ptr<fruit::Injector<IImageCache, IFontCache>> injector;
+  std::unique_ptr<flecs::world> world;
+  std::unique_ptr<UiSystem> ui;
+  flecs::entity root;
+};
+
+TEST(AssetKindTest, FollowsTheExtensionInAnyCase) {
+  EXPECT_EQ(dev::assetKind("a/b.png"), dev::AssetKind::Image);
+  EXPECT_EQ(dev::assetKind("B.JPEG"), dev::AssetKind::Image);
+  EXPECT_EQ(dev::assetKind("x.Otf"), dev::AssetKind::Font);
+  EXPECT_EQ(dev::assetKind("png"), dev::AssetKind::Other);
+  EXPECT_EQ(dev::assetKind("shader.sc"), dev::AssetKind::Other);
+}
+
+TEST_F(AssetBrowserTest, FoldersAreReadWhenExpandedAndFollowTheDisk) {
+  registerCaches();
+  open();
+  EXPECT_THAT(rows(), ElementsAre("fonts", "images", "readme.txt"));  // folders first, no hidden files
+  const flecs::entity tree = dev::assetTree(*ui);
+  setTreeExpanded(tree, tree.get<TreeView>().items[1].key, true);
+  tree.emit<TreeExpanded>({.key = tree.get<TreeView>().items[1].key, .expanded = true});
+  frame();
+  EXPECT_THAT(rows(), ElementsAre("fonts", "images", "  more", "  broken.png", "  icon.png", "  Pixels.PNG", "readme.txt"));
+
+  // New and deleted files show at the next look, at most once a second.
+  write("images/new.png", "");
+  fs::remove(folder / "readme.txt");
+  frame();
+  EXPECT_FALSE(std::ranges::contains(rows(), std::string{"  new.png"}));
+  frame(1.1F);
+  EXPECT_THAT(rows(), ElementsAre("fonts", "images", "  more", "  broken.png", "  icon.png", "  new.png", "  Pixels.PNG"));
+
+  // Behind another tab the panel does not look at the disk.
+  const flecs::entity tabs = assetTabs();
+  tabs.ensure<Tabs>().selected = 0;
+  tabs.modified<Tabs>();
+  frame();
+  fs::remove(folder / "images" / "new.png");
+  frame(1.1F);
+  EXPECT_TRUE(std::ranges::contains(rows(), std::string{"  new.png"}));
+}
+
+TEST_F(AssetBrowserTest, AnImageIsFittedOverACheckeredBackdropInTheInspectorsWindow) {
+  registerCaches();
+  open();
+  select("images/icon.png");
+  EXPECT_EQ(dev::selectedAsset(*ui), "images/icon.png");
+  EXPECT_TRUE(std::ranges::contains(rows(), std::string{"  icon.png"})) << "its folder is opened";
+  EXPECT_TRUE(says("images/icon.png"));
+  EXPECT_TRUE(says("128 x 128 pixels"));
+
+  ASSERT_EQ(images.size(), 1U);
+  const Image drawn = images[0].image;
+  EXPECT_EQ(images[0].surface, 1U);
+  EXPECT_FLOAT_EQ(drawn.size.x, drawn.size.y);
+  const ClipRect pane = transformedBounds(dev::assetPreview(*ui).get<WorldTransform2D>().matrix, glm::vec2{0.0F},
+                                          dev::assetPreview(*ui).get<LayoutRect>().size);
+  const ClipRect at = transformedBounds(drawn.transform, drawn.center - (drawn.size * 0.5F), drawn.center + (drawn.size * 0.5F));
+  EXPECT_GT(at.min.x, pane.min.x);
+  EXPECT_GT(at.min.y, pane.min.y);
+  EXPECT_LT(at.max.x, pane.max.x);
+  EXPECT_LT(at.max.y, pane.max.y);
+  // The squares fill the image's place, below it in the draw order.
+  const auto squares = std::ranges::count_if(boxes, [&](const DrawnBox& b) {
+    return b.surface == 1U && b.box.stack == drawn.stack && b.box.z < drawn.z && b.box.z > 0.0F &&
+           b.box.center.x - (b.box.size.x * 0.5F) >= at.min.x - 0.01F && b.box.center.x + (b.box.size.x * 0.5F) <= at.max.x + 0.01F &&
+           b.box.center.y - (b.box.size.y * 0.5F) >= at.min.y - 0.01F && b.box.center.y + (b.box.size.y * 0.5F) <= at.max.y + 0.01F;
+  });
+  EXPECT_GT(squares, 10);
+
+  // Another file lets go of it; the preview's share was the only one.
+  EXPECT_CALL(renderer, removeImage(_)).Times(::testing::AnyNumber());  // the placeholder too
+  EXPECT_CALL(renderer, removeImage(drawn.image));
+  select("images/broken.png");
+  EXPECT_TRUE(images.empty()) << "no placeholder";
+  EXPECT_TRUE(says("cannot be read as an image"));
+  select("readme.txt");
+  EXPECT_TRUE(says("No preview"));
+  EXPECT_TRUE(says("5 bytes"));
+}
+
+TEST_F(AssetBrowserTest, AChangedImageIsLoadedAgainAndADeletedOneGoes) {
+  registerCaches();
+  open();
+  select("images/icon.png");
+  EXPECT_TRUE(says("128 x 128 pixels"));
+  fs::copy_file(folder / "images" / "Pixels.PNG", folder / "images" / "icon.png", fs::copy_options::overwrite_existing);
+  frame(1.1F);
+  frame();
+  EXPECT_TRUE(says("4 x 2 pixels"));
+  ASSERT_EQ(images.size(), 1U);
+  EXPECT_FLOAT_EQ(images[0].image.size.x, 4 * dev::AssetBrowser::kMaxZoom);
+  fs::remove(folder / "images" / "icon.png");
+  frame(1.1F);
+  EXPECT_EQ(dev::selectedAsset(*ui), "");
+  frame();
+  EXPECT_TRUE(images.empty());
+}
+
+TEST_F(AssetBrowserTest, AFontShowsSampleLinesInAScriptItHasOrTheTypedText) {
+  registerCaches();
+  open();
+  select("fonts/inter.ttf");
+  std::vector<const TextVisual*> lines;
+  std::ranges::copy_if(texts(), std::back_inserter(lines), [](const TextVisual* t) { return t->text.contains("quick brown fox"); });
+  ASSERT_EQ(lines.size(), 5U);
+  EXPECT_LT(lines.front()->size, lines.back()->size);
+  EXPECT_TRUE(lines.front()->font);
+  EXPECT_TRUE(std::ranges::all_of(lines, [&](const TextVisual* t) { return t->font == lines.front()->font; }));
+
+  select("fonts/hebrew.ttf");
+  EXPECT_FALSE(says("quick brown fox"));
+  EXPECT_TRUE(says("דג סקרן"));
+
+  // A text typed into the field replaces the samples, for the next font too.
+  flecs::entity field;
+  dev::inspectorWindow(*ui).world().each([&](flecs::entity e, const TextField& f) {
+    if (f.placeholder == "Type a sample text") {
+      field = e;
+    }
+  });
+  ASSERT_TRUE(field.is_valid());
+  field.ensure<TextField>().editor.setText("Hamburg");
+  field.emit<TextChanged>();
+  frame();
+  frame();
+  EXPECT_TRUE(says("Hamburg"));
+  select("fonts/inter.ttf");
+  EXPECT_TRUE(says("Hamburg"));
+  EXPECT_FALSE(says("quick brown fox"));
+
+  select("fonts/broken.otf");
+  EXPECT_TRUE(says("cannot be read as a font"));
+  EXPECT_FALSE(says("Hamburg"));
+}
+
+TEST_F(AssetBrowserTest, TheSelectionAndFoldersAreKeptWhileDevModeIsOff) {
+  registerCaches();
+  open();
+  select("images/icon.png");
+  dev::setEnabled(*ui, false);
+  frame();
+  frame();
+  EXPECT_FALSE(dev::assetTree(*ui).is_valid());
+  EXPECT_EQ(injector->get<IImageCache*>()->loadedCount(), 0U) << "the preview's share went with the window";
+  open();
+  EXPECT_EQ(dev::selectedAsset(*ui), "images/icon.png");
+  EXPECT_TRUE(std::ranges::contains(rows(), std::string{"  icon.png"}));
+  EXPECT_TRUE(says("128 x 128 pixels"));
+}
+
+TEST_F(AssetBrowserTest, WithoutCachesThePanelSaysSo) {
+  EXPECT_FALSE(assetRoot(*world).has_value());
+  open();
+  EXPECT_TRUE(rows().empty());
+  EXPECT_TRUE(says("registers no image or font cache"));
+  registerCaches();
+  EXPECT_EQ(assetRoot(*world), folder);
+}
+
+}  // namespace
+
+#endif

@@ -1,5 +1,8 @@
 #pragma once
 
+#include <filesystem>
+#include <optional>
+
 #include <flecs.h>
 
 #include "plum/assets/font_cache.hpp"
@@ -29,6 +32,10 @@ void registerFontAssets(flecs::world& world, IFontCache& cache,
 /// registerImageAssets() / registerFontAssets()), for a second world drawn by the same
 /// renderer (the Inspector's). What `from` has not registered stays unregistered in `to`.
 void shareAssets(flecs::world& from, flecs::world& to);
+
+/// The directory asset paths are relative to in this world: the root of its image cache,
+/// else of its font cache; nullopt when neither is registered.
+[[nodiscard]] std::optional<std::filesystem::path> assetRoot(const flecs::world& world);
 
 /// Computes WorldTransform2D for `root` and every entity below it. Entities without a
 /// Transform2D pass their parent's transform through unchanged.

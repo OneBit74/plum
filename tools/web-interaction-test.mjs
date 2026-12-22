@@ -767,6 +767,22 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await keyEvent('keyUp', 'Shift', 'ShiftLeft', 16, primary.bit);
     await keyEvent('keyUp', primary.key, primary.code, primary.vk, 0);
     await expectLine(/sandbox: inspector select mode off/, 'Ctrl+Shift+C');
+    // The Assets tab: the sandbox's asset folder. The first row is the fonts folder; Right
+    // opens it, Down selects its first font, which is previewed.
+    const assetsTab = await anchorOf('InspectorAssetsTab');
+    await click(assetsTab.x, assetsTab.y);
+    const folder = await anchorOf('InspectorAsset');
+    await click(folder.x, folder.y);
+    await expectLine(/sandbox: inspector asset fonts$/, 'the first folder in the Assets panel');
+    await key('ArrowRight', 'ArrowRight', 39, '');
+    await sleep(200);
+    await key('ArrowDown', 'ArrowDown', 40, '');
+    await expectLine(/sandbox: inspector asset fonts\/Inter-Regular\.otf$/, 'the first font in the folder');
+    await sleep(300);
+    const assetShot = await send('Page.captureScreenshot', { format: 'png' });
+    if (assetShot.result?.data) {
+      fs.writeFileSync(screenshot.replace(/\.png$/, '-assets.png'), Buffer.from(assetShot.result.data, 'base64'));
+    }
     // Dragged by its title, then closed by its own button where it went: both reach the
     // Inspector (its close button turns dev mode off, which the sandbox reports).
     // Sideways: it is nearly as tall as the page, which it stays inside (keepInView).

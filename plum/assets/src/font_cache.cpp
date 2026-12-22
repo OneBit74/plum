@@ -92,6 +92,8 @@ class FontCache final : public IFontCache {
 
   [[nodiscard]] std::size_t loadedCount() const override { return core_->loaded.size(); }
 
+  [[nodiscard]] const std::filesystem::path& root() const override { return root_; }
+
  private:
   std::shared_ptr<detail::FontCacheCore> core_;
   std::filesystem::path root_;

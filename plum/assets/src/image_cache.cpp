@@ -96,6 +96,8 @@ class ImageCache final : public IImageCache {
 
   [[nodiscard]] std::size_t loadedCount() const override { return core_->loaded.size(); }
 
+  [[nodiscard]] const std::filesystem::path& root() const override { return root_; }
+
  private:
   // Reading, decoding or uploading failed (the renderer throws for images it cannot take).
   ImageHandle failed(const std::exception& error) {

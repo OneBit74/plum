@@ -72,6 +72,9 @@ class IFontCache {
 
   /// Number of loaded fonts that still have handles.
   [[nodiscard]] virtual std::size_t loadedCount() const = 0;
+
+  /// The directory relative paths are looked up in (AssetConfig::root).
+  [[nodiscard]] virtual const std::filesystem::path& root() const = 0;
 };
 
 /// The renderer must outlive every handle released while the cache exists; handles

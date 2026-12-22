@@ -263,7 +263,8 @@ int main() {
       if (const flecs::entity inspector = dev::inspectorWindow(ui);
           inspector.is_valid() && inspector.has<InCanvasWindow>()) {  // dev mode on, in the page
         const flecs::entity row = treeRow(dev::entityTree(ui), root.id());
-        if (row.is_valid() && row != anchoredRow) {
+        // Only once laid out (its tab in front): the Inspector's anchors are logged together.
+        if (row.is_valid() && row != anchoredRow && row.has<LayoutRect>()) {
           anchoredRow = row;
           row.set<Anchor>({"InspectorRoot"});
           logAnchorsWhenLaidOut(row);
@@ -397,6 +398,38 @@ int main() {
         reportedViewHover = hovered;
         if (hovered.is_valid()) {
           report("inspector view hovers #%u", static_cast<std::uint32_t>(hovered.id()));
+        }
+      }
+      // The Assets panel: what is selected there, and (in the page) its tab and first row.
+      static std::string reportedAsset;
+      if (std::string asset = dev::selectedAsset(ui); asset != reportedAsset) {
+        reportedAsset = std::move(asset);
+        report("inspector asset %s", reportedAsset.empty() ? "nothing" : reportedAsset.c_str());
+      }
+      static flecs::entity anchoredAssetsTab;
+      static flecs::entity anchoredAsset;
+      if (const flecs::entity inspector = dev::inspectorWindow(ui);
+          inspector.is_valid() && inspector.has<InCanvasWindow>()) {
+        if (!anchoredAssetsTab.is_alive()) {
+          inspector.world().each([&](flecs::entity tab, const Tab&) {
+            tab.children([&](flecs::entity label) {
+              const TextVisual* text = label.try_get<TextVisual>();
+              if (text != nullptr && text->text == "Assets") {
+                anchoredAssetsTab = tab;
+              }
+            });
+          });
+          if (anchoredAssetsTab.is_alive()) {
+            anchoredAssetsTab.set<Anchor>({"InspectorAssetsTab"});
+            logAnchorsWhenLaidOut(anchoredAssetsTab);
+          }
+        }
+        const std::vector<TreeItem>& items = dev::assetTree(ui).get<TreeView>().items;
+        const flecs::entity row = items.empty() ? flecs::entity{} : treeRow(dev::assetTree(ui), items.front().key);
+        if (row.is_valid() && row != anchoredAsset && row.has<LayoutRect>()) {
+          anchoredAsset = row;
+          row.set<Anchor>({"InspectorAsset"});
+          logAnchorsWhenLaidOut(row);
         }
       }
       // The Inspector's Undo button (in the page), for the browser test.
