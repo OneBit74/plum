@@ -291,7 +291,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: tree selected Number 0$/, 'Down into them');
     await key('End', 'End', 35, '');
     await expectLine(/sandbox: tree selected README\.md/, 'End, past them');
-    for (const name of ['song\\.ogg', 'photo\\.png', 'Downloads', 'Number 9999']) {
+    for (const name of ['song\\.ogg', 'a recording .*', 'photo\\.png', 'Downloads', 'Number 9999']) {
       await key('ArrowUp', 'ArrowUp', 38, '');
       await expectLine(new RegExp(`sandbox: tree selected ${name}$`), 'Up');
     }
@@ -307,7 +307,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
     // The list scrolls smoothly, which can take longer on a slow runner (software WebGL):
     // until a click there selects one of the last rows, wait and click again. A click
     // before the scroll ended selects a row higher up (or README.md itself: no line).
-    const nearEnd = /sandbox: tree selected (Number 99\d\d|Downloads|photo\.png|song\.ogg)$/;
+    const nearEnd = /sandbox: tree selected (Number 99\d\d|Downloads|photo\.png|a recording .*|song\.ogg)$/;
     for (let attempt = 1; ; ++attempt) {
       await sleep(600 * attempt);
       await click(+list[1], +list[2] + (+list[4] / 2) - 30);

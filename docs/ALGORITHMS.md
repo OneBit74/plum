@@ -618,7 +618,8 @@ in the same commit (see `CLAUDE.md`).
 - **Reveal:** for each scroll container around the entity (walking up the parents), the
   entity's rectangle is mapped into the container's own coordinates (inverse world
   transform, upright bounds of the mapped corners) and the offset moves by the smallest
-  amount that brings it in, near edge first. Positions are taken relative to where the
+  amount that brings it in, near edge first; along an axis where the rectangle already
+  fills the view it does not move (a long row in a list scrolled sideways). Positions are taken relative to where the
   container is heading (`destination`), so a reveal during a smooth scroll does not stop
   short. Focus changes reveal at once (the focused entity is laid out).
 - **Requests** from code are a tag: each `ScrollInteraction::update` walks the tagged

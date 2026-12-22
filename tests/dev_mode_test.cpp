@@ -8,8 +8,10 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <functional>
 #include <map>
+#include <memory>
 #include <numbers>
 #include <optional>
 #include <utility>
@@ -32,6 +34,8 @@
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
 #include "plum/settings/settings_store.hpp"
+#include "plum/text/font_face.hpp"
+#include "plum/text/slug_font_data.hpp"
 #include "fake_windows.hpp"
 #if PLUM_DEV_TOOLS
 #include "entity_tree.hpp"
@@ -397,6 +401,51 @@ TEST_F(DevModeTest, TheEntityTreeScrollsToAnEntitySelectedElsewhere) {
   EXPECT_GT(view.destination().y, 0.0F);
   EXPECT_GE(top, -0.5F);
   EXPECT_LE(bottom, scroll.get<LayoutRect>().size.y + 0.5F);
+}
+
+TEST_F(DevModeTest, LongNamesInTheEntityTreeStayInTheirPane) {
+  const auto font = std::make_shared<SlugFont>(FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}},
+                                               U"an entity with very long name0123456789");
+  ON_CALL(renderer, font(_)).WillByDefault(Return(font));
+  const flecs::entity entity = spawn(root, Transform2D{});
+  entity.set_name("an entity with a very long name an entity with a very long name an entity with a very long name");
+  const flecs::entity shorter = spawn(root, Transform2D{});
+  dev::setEnabled(ui, true);
+  frame();
+  dev::select(ui, entity);
+  for (int i = 0; i < 4; ++i) {
+    frame();
+  }
+  const flecs::entity tree = dev::entityTree(ui);
+  const flecs::entity scroll = tree.parent();
+  const auto spanIn = [](flecs::entity inner, flecs::entity outer) {
+    const glm::mat3 to = glm::inverse(outer.get<WorldTransform2D>().matrix) * inner.get<WorldTransform2D>().matrix;
+    const float left = glm::vec2{to * glm::vec3{0, 0, 1}}.x;
+    return glm::vec2{left, left + inner.get<LayoutRect>().size.x};
+  };
+  // The scroll area (what clips the rows and holds the scrollbar) is as wide as its pane.
+  const flecs::entity pane = scroll.parent();
+  EXPECT_GE(spanIn(scroll, pane).x, -0.5F);
+  EXPECT_LE(spanIn(scroll, pane).y, pane.get<LayoutRect>().size.x + 0.5F);
+  flecs::entity split = pane;
+  while (!split.has<SplitPane>()) {
+    split = split.parent();
+  }
+  EXPECT_LE(spanIn(scroll, split).y, split.get<LayoutRect>().size.x * 0.6F) << "not into the Details";
+  // The rest of the name can be scrolled to; selecting the row does not do it.
+  const ScrollContainer& view = scroll.get<ScrollContainer>();
+  EXPECT_GT(view.maxOffset().x, 100.0F);
+  EXPECT_EQ(view.destination().x, 0.0F);
+  EXPECT_GE(treeRow(tree, shorter.id()).get<LayoutRect>().size.x, view.content.x - 0.5F)
+      << "rows are as wide as the longest: their highlight and clicks too";
+  // Scrolled sideways by the user, selecting another row leaves it there.
+  scroll.ensure<ScrollContainer>().offset.x = 60.0F;
+  frame();
+  dev::select(ui, shorter);
+  for (int i = 0; i < 3; ++i) {
+    frame();
+  }
+  EXPECT_EQ(scroll.get<ScrollContainer>().destination().x, 60.0F);
 }
 
 // --- The detail panel ---

@@ -755,9 +755,11 @@ class Inspector final : public DevHooks {
           filter_.internals = toggled.on;
           refreshTree();
         });
+    // Sideways too: along an axis that does not scroll, its content's minimum would be its
+    // own, and a long name would push it (clip and scrollbar with it) over the next pane.
     const flecs::entity scroll =
         spawn(left, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
-              LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{}, BoxVisual{},
+              LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{.horizontal = true}, BoxVisual{},
               Themed{.box = ThemeColor::Surface, .radius = ThemeRadius::Control});  // the tree's color below its rows
     tree_ = spawn(scroll, TreeView{.expanded = keptExpanded_, .size = small, .draggable = true},
                   Tooltip{.text = "Drag an entity onto another to move it there (between two rows: beside it). Right "

@@ -113,6 +113,9 @@ glm::vec2 revealDelta(const ScrollContainer& scroll, glm::vec2 lo, glm::vec2 hi)
     if (!axisEnabled(scroll, axis)) {
       continue;
     }
+    if (lo[axis] < 0.0F && hi[axis] >= scroll.viewport[axis] - 0.5F) {
+      continue;  // larger than the view and filling it: no other part is better (as in CSS)
+    }
     if (lo[axis] < 0.0F) {
       delta[axis] = lo[axis];
     } else if (hi[axis] > scroll.viewport[axis]) {

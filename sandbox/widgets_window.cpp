@@ -181,7 +181,7 @@ flecs::entity buildWidgets(flecs::entity root) {
       spawn(treePage,
             LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
             LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
-            ScrollContainer{},
+            ScrollContainer{.horizontal = true},  // sideways for long names (open Downloads)
             Themed{.radius = ThemeRadius::Control},  // the tree clips to its rounded corners
             Anchor{"FileTreeView"});
   // The page's anchors once it shows (hidden pages are not laid out at start).
@@ -244,7 +244,9 @@ flecs::entity buildWidgets(flecs::entity root) {
           return item.key == 10;
         })) {
       const auto at = std::ranges::find(view.items, std::uint64_t{8}, &TreeItem::key) + 1;
-      view.items.insert(at, {{.key = 10, .label = "photo.png", .depth = 1}, {.key = 11, .label = "song.ogg", .depth = 1}});
+      view.items.insert(at, {{.key = 10, .label = "photo.png", .depth = 1},
+                             {.key = 13, .label = "a recording with a name longer than the list is wide.ogg", .depth = 1},
+                             {.key = 11, .label = "song.ogg", .depth = 1}});
       self.modified<TreeView>();
     }
     constexpr std::uint64_t kFirstNumber = 100;

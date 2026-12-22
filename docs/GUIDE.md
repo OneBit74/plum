@@ -1543,7 +1543,7 @@ animating, else `offset`).
 
 `scrollIntoView(entity)` scrolls every scroll container around an entity so that it is in
 view, as focus does when it moves (smoothly where the container is smooth; a container
-already showing it does not move). It is a request (the `ScrollIntoView` tag) carried out
+already showing it, or filled by it, does not move). It is a request (the `ScrollIntoView` tag) carried out
 by the next `ScrollInteraction::update` once the entity is laid out, so an entity made in
 this frame works too; it waits while the entity has no layout and goes with the entity.
 For selections made from code and search results; a `TreeView` uses it for its own.
@@ -2900,6 +2900,9 @@ changed rows are touched. Keys are unique within a tree.
   and the Tab stop stay; keys reach every item, and the row focus moves to scrolls into
   view). This needs rows of one height: one line of text each, the same `size`. Outside a
   scroll container every visible item has a row. 10 000 items cost what about 30 rows do.
+- **Long names:** let the scroll container scroll sideways too
+  (`ScrollContainer{.horizontal = true}`). One that scrolls only vertically is never narrower
+  than its widest row and sticks out of a narrower pane, with its scrollbar.
 - **Pointer:** a click on a row selects it (and focuses it), a click on its arrow expands
   or collapses it (the press keeps focus in the tree), a double click expands or collapses
   it and emits `TreeActivated`.
