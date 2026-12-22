@@ -2394,7 +2394,8 @@ with value, range and step, `ProgressBar` a progress indicator, `Dropdown` a com
 its shown choice and whether it is open, its open list a list box of options under it,
 `ContextMenu` popups menus under their owner with (checked) menu items, `Tabs` a tab list of
 tabs and a tab panel per page, `TreeView` a tree of tree items with their level, whether
-they are selected and (items with children) expanded, `TextField` a text, multi-line or password input with its text
+they are selected and (items with children) expanded, the dividers of a `SplitPane`
+splitters with their position in percent, `TextField` a text, multi-line or password input with its text
 (not for passwords) and placeholder, `ColorPicker` a color well with its hex value), a
 `makeButton` button by its label, a `Modal` a modal dialog, a `makeWindow` window (a
 `StackingContext`) a group named by its title, a scroll container a scroll view, plain text a
@@ -2407,7 +2408,7 @@ children up to the nearest node. Bounds come from the world transform and the `L
 
 **What a screen reader can do:** Click (as a keyboard activation: a bubbling `Click`),
 Focus (`requestFocus`), Increment/Decrement and SetValue on sliders and number fields
-(clamped and snapped, emitting `ValueChanged`), SetValue on text fields (emitting
+(clamped and snapped, emitting `ValueChanged`) and on splitters (emitting `SplitResized`), SetValue on text fields (emitting
 `TextChanged`), ShowContextMenu (a `ContextRequested` at the entity's bottom-left). The
 requests are applied with the frame's input; those for entities behind a modal are ignored.
 
@@ -2533,7 +2534,9 @@ it sets the target's `LayoutItem` to fixed sizes along the enabled axes. Gets a
 Lays out its children (the *panes*) side by side, or stacked when `vertical`, filling the
 split, with a divider between each two. Dragging a divider (or focusing it with Tab and
 pressing the arrow keys along the axis, 16 px a press) shares the room between its two
-panes differently; the others keep their sizes. The panes' sizes along the axis, without
+panes differently; the others keep their sizes. A double click on a divider gives every
+pane its original share back: the `ratios` the application set last, also when saved ones
+replaced them. The panes' sizes along the axis, without
 the dividers, stay in the proportions of `ratios` as the split is resized.
 
 ```cpp
@@ -2557,7 +2560,9 @@ the axis is the pane's own (it stretches). Hidden panes take no room and get no 
 and keep their share for when they show again; `Floating` children are not panes. The
 dividers are `WidgetPart` children carrying `SplitDivider{before, after}` (the panes
 around them, by index among all panes). After a move the split gets
-`SplitResized{before}`. With `Persist` the ratios are kept (`key/ratios`).
+`SplitResized{before}`. With `Persist` the ratios are kept (`key/ratios`). For screen
+readers a divider is a splitter: its value is the share of the pane before it in percent of
+the two panes around it.
 
 #### `DockSpace`
 
@@ -3137,7 +3142,7 @@ itself; capture only the other entities the callback changes.
 | `TreeItemDragged{key, position, released}` | `TreeView` (`dragOut`) | The user drags item `key` (the pointer is at `position`), or let it go (`released`). |
 | `TreeItemDropped{key, target, place}` | `TreeView` (`draggable`) | The user dropped item `key` before, after or inside item `target` (never onto itself or into its own subtree). `moveTreeItem()` moves it in `items`. |
 | `TabDockRequested{index, stack, side, tabs}` | `Tabs` in a `DockSpace` | Tab `index` of `tabs` was released over `stack` off the bars: dock it at `side` (`dockTab`). Arrives at the `DockSpace`. |
-| `SplitResized{before}` | `SplitPane` | The user moved the divider after pane `before` (pointer or arrow keys); `ratios` are written already. |
+| `SplitResized{before}` | `SplitPane` | The user moved the divider after pane `before` (pointer, arrow keys, screen reader) or double-clicked it to bring the original shares back; `ratios` are written already. |
 | `TabCloseRequested{index, tabs}` | `Tabs` (`closable`) | The user asked to close tab `index` of `tabs` (its close button, or Delete while focused). `closeTab()` closes it. |
 | `TabDetachRequested{index, screenPosition, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged out of its bar onto no other bar (nor a dock space's stack). `detachTab()` gives it a window. Requests of a dock space's stacks arrive at the `DockSpace`. |
 | `TabMoveRequested{index, to, at, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged onto the bar of `to`, to be its tab `at`. `moveTab()` moves it. |

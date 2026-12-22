@@ -784,7 +784,7 @@ void snappingPage(flecs::entity tabs) {
 // layout is kept across a restart.
 void dockingPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
-  hint(p, "Drag a tab onto a pane's edge or into it; drag the lines between panes.");
+  hint(p, "Drag a tab onto a pane's edge or into it; drag the lines between panes (double click: as they were).");
   // Its layout comes back after a restart (Persist): stacks, shares and selections.
   const flecs::entity dock = spawn(p, DockSpace{.group = "gallery-dock"}, LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
                                    Persist{"gallery/dock"}, Anchor{"GalleryDock"});

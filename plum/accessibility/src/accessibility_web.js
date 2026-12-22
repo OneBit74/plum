@@ -25,11 +25,13 @@ addToLibrary({
       MenuItemCheckBox: 'menuitemcheckbox', TabList: 'tablist', Tab: 'tab', TabPanel: 'tabpanel',
       TextInput: 'textbox', MultilineTextInput: 'textbox', PasswordInput: 'textbox',
       ScrollView: 'group', ColorWell: 'img', Tooltip: 'tooltip', Tree: 'tree', TreeItem: 'treeitem',
+      Splitter: 'separator',
     },
     // Attributes written from a node; cleared before each write, so removed state goes too.
     attributes: ['role', 'aria-label', 'aria-description', 'aria-placeholder', 'aria-checked',
                  'aria-expanded', 'aria-selected', 'aria-valuenow', 'aria-valuemin', 'aria-valuemax',
-                 'aria-valuetext', 'aria-disabled', 'aria-modal', 'aria-multiline', 'aria-level', 'tabindex'],
+                 'aria-valuetext', 'aria-disabled', 'aria-modal', 'aria-multiline', 'aria-level', 'aria-orientation',
+                 'tabindex'],
 
     element: function(id) {
       let el = this.nodes.get(id);
@@ -80,6 +82,7 @@ addToLibrary({
       if ('expanded' in node) set('aria-expanded', node.expanded);
       if ('selected' in node) set('aria-selected', node.selected);
       if ('level' in node) set('aria-level', node.level);
+      if ('vertical' in node) set('aria-orientation', node.vertical ? 'vertical' : 'horizontal');
       if ('number' in node) {
         const percent = node.role === 'ProgressIndicator';
         set('aria-valuenow', percent ? Math.round(node.number * 100) : node.number);

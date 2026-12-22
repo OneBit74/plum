@@ -74,6 +74,7 @@ const char* roleName(AccessRole role) {
     case AccessRole::Tooltip: return "Tooltip";
     case AccessRole::Tree: return "Tree";
     case AccessRole::TreeItem: return "TreeItem";
+    case AccessRole::Splitter: return "Splitter";
   }
   return "Unknown";
 }
@@ -129,6 +130,7 @@ std::string toJson(const AccessTreeUpdate& changes, const std::string& title) {
     flag("checked", n.checked);
     flag("expanded", n.expanded);
     flag("selected", n.selected);
+    flag("vertical", n.vertical);
     flag("disabled", n.disabled);
     flag("modal", n.modal);
     flag("focusable", std::ranges::find(n.actions, AccessAction::Focus) != n.actions.end() ||
@@ -237,6 +239,7 @@ accesskit_role roleOf(AccessRole role) {
     case AccessRole::Tooltip: return ACCESSKIT_ROLE_TOOLTIP;
     case AccessRole::Tree: return ACCESSKIT_ROLE_TREE;
     case AccessRole::TreeItem: return ACCESSKIT_ROLE_TREE_ITEM;
+    case AccessRole::Splitter: return ACCESSKIT_ROLE_SPLITTER;
     case AccessRole::Unknown: break;
   }
   return ACCESSKIT_ROLE_GENERIC_CONTAINER;
@@ -303,6 +306,9 @@ accesskit_node* toAccessKit(const AccessNode& n) {
   }
   if (n.step) {
     accesskit_node_set_numeric_value_step(node, *n.step);
+  }
+  if (n.vertical) {
+    accesskit_node_set_orientation(node, *n.vertical ? ACCESSKIT_ORIENTATION_VERTICAL : ACCESSKIT_ORIENTATION_HORIZONTAL);
   }
   if (n.disabled) {
     accesskit_node_set_disabled(node);

@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 #include "plum/ecs/components.hpp"
@@ -24,6 +25,8 @@ using namespace detail;  // the shared helpers and per-type steps (widget_parts.
 namespace {
 
 constexpr float kKeyStep = 16.0F;  // pixels an arrow key moves a focused divider
+constexpr float kDoubleClickSeconds = 0.4F;
+constexpr float kClickWobble = 3.0F;  // pixels the pointer may move in a click
 
 int axisOf(const SplitPane& split) { return split.vertical ? 1 : 0; }
 
@@ -72,9 +75,35 @@ void moveDivider(flecs::entity split, flecs::entity divider, float before, float
   if (ratios == s.ratios) {
     return;
   }
+  split.ensure<SplitShares>().current = ratios;
   s.ratios = std::move(ratios);
   split.modified<SplitPane>();
   split.emit<SplitResized>({.before = between.before});
+}
+
+// The divider's two panes' sizes along the axis; nothing while a pane is missing.
+std::optional<glm::vec2> sizesBeside(flecs::entity split, flecs::entity divider) {
+  const SplitDivider& between = divider.get<SplitDivider>();
+  const std::vector<flecs::entity> panes = panesOf(split);
+  if (between.before < 0 || between.after >= static_cast<int>(panes.size())) {
+    return std::nullopt;
+  }
+  const int axis = axisOf(split.get<SplitPane>());
+  return glm::vec2{sizeAlong(panes[static_cast<std::size_t>(between.before)], axis),
+                   sizeAlong(panes[static_cast<std::size_t>(between.after)], axis)};
+}
+
+// A double click on a divider: every pane's share as the application made it.
+void resetShares(flecs::entity split, flecs::entity divider) {
+  const SplitShares& shares = split.get<SplitShares>();
+  SplitPane& s = split.ensure<SplitPane>();
+  if (s.ratios == shares.original) {
+    return;
+  }
+  s.ratios = shares.original;
+  split.ensure<SplitShares>().current = s.ratios;
+  split.modified<SplitPane>();
+  split.emit<SplitResized>({.before = divider.get<SplitDivider>().before});
 }
 
 flecs::entity makeDivider(flecs::entity split) {
@@ -99,23 +128,29 @@ flecs::entity makeDivider(flecs::entity split) {
       .set<Themed>({.box = ThemeColor::Border, .interactive = true});
   divider.set<DividerDrag>({});
   divider.observe<PointerHeld>([split, divider](PointerHeld& held) {
-    const SplitDivider& between = divider.get<SplitDivider>();
-    const std::vector<flecs::entity> panes = panesOf(split);
-    if (between.after >= static_cast<int>(panes.size())) {
+    const std::optional<glm::vec2> sizes = sizesBeside(split, divider);
+    if (!sizes) {
       return;
     }
-    const int axis = axisOf(split.get<SplitPane>());
-    const flecs::entity before = panes[static_cast<std::size_t>(between.before)];
-    const flecs::entity after = panes[static_cast<std::size_t>(between.after)];
     const float along = pointerAlong(split, held.position);
-    if (!divider.get<DividerDrag>().held) {  // the press: where it started
-      divider.set<DividerDrag>(
-          {.before = sizeAlong(before, axis), .after = sizeAlong(after, axis), .pointer = along, .held = true});
+    DividerDrag drag = divider.get<DividerDrag>();
+    if (!drag.held) {  // the press: where it started
+      drag = {.before = sizes->x, .after = sizes->y, .pointer = along, .held = true, .lastClick = drag.lastClick};
     }
-    const DividerDrag start = divider.get<DividerDrag>();
-    moveDivider(split, divider, start.before, start.after, start.before + (along - start.pointer));
+    const float travel = along - drag.pointer;
+    drag.moved = drag.moved || std::abs(travel) > kClickWobble;
+    bool twice = false;
     if (held.released) {
-      divider.ensure<DividerDrag>().held = false;
+      drag.held = false;
+      const float now = widgetSeconds(split.world());
+      twice = !drag.moved && drag.lastClick >= 0.0F && now - drag.lastClick < kDoubleClickSeconds;
+      drag.lastClick = drag.moved || twice ? -1.0F : now;
+    }
+    divider.ensure<DividerDrag>() = drag;
+    if (drag.moved) {
+      moveDivider(split, divider, drag.before, drag.after, drag.before + travel);
+    } else if (twice) {
+      resetShares(split, divider);
     }
   });
   divider.observe<KeyInput>([split, divider](KeyInput& input) {
@@ -132,15 +167,9 @@ flecs::entity makeDivider(flecs::entity split) {
       return;
     }
     input.handled = true;
-    const SplitDivider& between = divider.get<SplitDivider>();
-    const std::vector<flecs::entity> panes = panesOf(split);
-    if (between.after >= static_cast<int>(panes.size())) {
-      return;
+    if (const std::optional<glm::vec2> sizes = sizesBeside(split, divider)) {
+      moveDivider(split, divider, sizes->x, sizes->y, sizes->x + step);
     }
-    const int axis = vertical ? 1 : 0;
-    const float before = sizeAlong(panes[static_cast<std::size_t>(between.before)], axis);
-    const float after = sizeAlong(panes[static_cast<std::size_t>(between.after)], axis);
-    moveDivider(split, divider, before, after, before + step);
   });
   return divider;
 }
@@ -161,10 +190,57 @@ std::vector<flecs::entity> splitPanes(flecs::entity split) {
   return panes;
 }
 
-void setUpSplitPane(flecs::entity split) { split.add<SplitPaneReady>(); }
+void keepOriginalShares(flecs::entity split) {
+  if (!split.has<SplitShares>()) {
+    const std::vector<float> ratios = split.get<SplitPane>().ratios;
+    split.set<SplitShares>({.original = ratios, .current = ratios});
+  }
+}
+
+void restoreShares(flecs::entity split, std::vector<float> ratios) {
+  keepOriginalShares(split);
+  split.ensure<SplitShares>().current = ratios;
+  split.ensure<SplitPane>().ratios = std::move(ratios);
+  split.modified<SplitPane>();
+}
+
+std::optional<DividerPosition> dividerPosition(flecs::entity divider) {
+  const flecs::entity split = divider.parent();
+  if (!split.is_valid() || !split.has<SplitPane>()) {
+    return std::nullopt;
+  }
+  const std::optional<glm::vec2> sizes = sizesBeside(split, divider);
+  if (!sizes || sizes->x + sizes->y <= 0.0F) {
+    return std::nullopt;
+  }
+  const float total = sizes->x + sizes->y;
+  const float lowest = 100.0F * std::min(split.get<SplitPane>().minPane / total, 0.5F);
+  return DividerPosition{.percent = 100.0F * sizes->x / total,
+                         .lowest = lowest,
+                         .highest = 100.0F - lowest,
+                         .step = 100.0F * kKeyStep / total};
+}
+
+void setDividerPosition(flecs::entity divider, float percent) {
+  const flecs::entity split = divider.parent();
+  if (!split.is_valid() || !split.has<SplitPane>()) {
+    return;
+  }
+  if (const std::optional<glm::vec2> sizes = sizesBeside(split, divider)) {
+    moveDivider(split, divider, sizes->x, sizes->y, (sizes->x + sizes->y) * percent / 100.0F);
+  }
+}
+
+void setUpSplitPane(flecs::entity split) {
+  keepOriginalShares(split);
+  split.add<SplitPaneReady>();
+}
 
 void updateSplitPane(flecs::entity split) {
   const SplitPane s = split.get<SplitPane>();
+  if (split.get<SplitShares>().current != s.ratios) {  // set by code since
+    split.set<SplitShares>({.original = s.ratios, .current = s.ratios});
+  }
   const int axis = axisOf(s);
   const LayoutContainer container{.direction = s.vertical ? LayoutDirection::Column : LayoutDirection::Row,
                                   .align = LayoutAlign::Stretch};

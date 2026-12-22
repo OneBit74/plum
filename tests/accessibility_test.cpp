@@ -282,6 +282,40 @@ TEST_F(AccessibilityTest, RequestsActLikeTheUsersInput) {
   EXPECT_EQ(access.tree[box.id()].checked, true);  // and the screen reader hears it at once
 }
 
+TEST_F(AccessibilityTest, DividersAreSplittersThatMoveInPercentOfTheirTwoPanes) {
+  const flecs::entity split = add(window).set<plum::SplitPane>({.ratios = {1, 3}, .minPane = 40, .divider = 6});
+  split.set<plum::LayoutItem>({plum::SizeRule::fixed(406), plum::SizeRule::fixed(100)});
+  add(split).set<plum::Transform2D>({});
+  add(split).set<plum::Transform2D>({});
+  frame();
+  frame();
+  access.connect();
+  frame();
+  flecs::entity divider;
+  split.children([&](flecs::entity c) {
+    if (c.has<plum::SplitDivider>()) {
+      divider = c;
+    }
+  });
+  const AccessNode node = access.tree[divider.id()];
+  EXPECT_EQ(plum::describeAccessNode(node), "Splitter = 25");
+  EXPECT_EQ(node.minimum, 10.0);
+  EXPECT_EQ(node.maximum, 90.0);
+  EXPECT_EQ(node.vertical, true);  // the panes stand side by side: an upright line
+  EXPECT_TRUE(std::ranges::contains(node.actions, AccessAction::Focus));
+  int moves = 0;
+  split.observe<plum::SplitResized>([&](plum::SplitResized&) { ++moves; });
+  access.actions = {{.action = AccessAction::Increment, .target = divider.id()}};
+  frame();
+  frame();
+  EXPECT_EQ(access.tree[divider.id()].number, 29.0);  // 16 of 400 px, as an arrow key
+  access.actions = {{.action = AccessAction::SetValue, .target = divider.id(), .number = 99.0}};
+  frame();
+  frame();
+  EXPECT_EQ(access.tree[divider.id()].number, 90.0);  // not past the other pane's minimum
+  EXPECT_EQ(moves, 2);
+}
+
 TEST_F(AccessibilityTest, RequestsBehindAModalAreIgnored) {
   const flecs::entity box = add(window).set<plum::Checkbox>({.label = "Sound"});
   const flecs::entity dialog = plum::makeWindow(root, {.title = "Sure?"});

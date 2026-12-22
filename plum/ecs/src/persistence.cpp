@@ -323,8 +323,7 @@ void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::enti
         const float r = std::strtof(text.c_str(), &end);
         ratios.push_back(end != text.c_str() && std::isfinite(r) && r > 0.0F ? r : 1.0F);
       }
-      entity.ensure<SplitPane>().ratios = std::move(ratios);
-      entity.modified<SplitPane>();
+      detail::restoreShares(entity, std::move(ratios));
     }
   }
   if (const ResizeHandle* handle = entity.try_get<ResizeHandle>(); handle != nullptr) {

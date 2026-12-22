@@ -309,7 +309,8 @@ struct Tab {
 /// entries count 1), never below `minPane` while there is room; the widget writes each
 /// pane's LayoutItem along the axis (a percent rule; leave it alone) and its minimum size
 /// there, and the split's LayoutContainer. Hidden panes take no room and get no divider;
-/// Floating children are not panes. A drag writes `ratios` and emits SplitResized. With
+/// Floating children are not panes. A drag writes `ratios` and emits SplitResized; a double
+/// click on a divider brings back the ratios the application set last, and emits it too. With
 /// Persist the ratios are kept (`key/ratios`).
 struct SplitPane {
   bool vertical{false};

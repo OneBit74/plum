@@ -16,6 +16,7 @@
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "widgets/widget_parts.hpp"
 
 namespace plum {
 namespace {
@@ -236,6 +237,18 @@ std::optional<Description> describe(flecs::entity e) {
   } else if (e.has<ScrollContainer>()) {
     n.role = AccessRole::ScrollView;
     leaf = false;
+  } else if (e.has<SplitDivider>()) {
+    const std::optional<detail::DividerPosition> at = detail::dividerPosition(e);
+    if (!at) {
+      return std::nullopt;
+    }
+    n.role = AccessRole::Splitter;
+    n.vertical = !parent.get<SplitPane>().vertical;  // the line runs across the panes' axis
+    n.number = std::round(at->percent);
+    n.minimum = std::round(at->lowest);
+    n.maximum = std::round(at->highest);
+    n.step = at->step;
+    n.actions = {AccessAction::Increment, AccessAction::Decrement, AccessAction::SetValue};
   } else if (e.has<StackingContext>()) {
     // A window inside the main window (makeWindow): a group named by its title.
     n.role = AccessRole::Group;
@@ -388,6 +401,7 @@ const char* roleName(AccessRole role) {
     case AccessRole::Tooltip: return "Tooltip";
     case AccessRole::Tree: return "Tree";
     case AccessRole::TreeItem: return "TreeItem";
+    case AccessRole::Splitter: return "Splitter";
   }
   return "?";
 }
@@ -494,6 +508,8 @@ bool applyAccessActions(flecs::entity root, std::span<const AccessActionRequest>
           stepNumber<Slider>(e, direction);
         } else if (e.has<NumberField>()) {
           stepNumber<NumberField>(e, direction);
+        } else if (const auto at = e.has<SplitDivider>() ? detail::dividerPosition(e) : std::nullopt) {
+          detail::setDividerPosition(e, at->percent + (direction * at->step));
         }
         break;
       }
@@ -502,6 +518,8 @@ bool applyAccessActions(flecs::entity root, std::span<const AccessActionRequest>
           setNumber<Slider>(e, static_cast<float>(*request.number));
         } else if (request.number && e.has<NumberField>()) {
           setNumber<NumberField>(e, static_cast<float>(*request.number));
+        } else if (request.number && e.has<SplitDivider>()) {
+          detail::setDividerPosition(e, static_cast<float>(*request.number));
         } else if (e.has<TextField>()) {
           e.ensure<TextField>().editor.setText(request.text);
           e.modified<TextField>();

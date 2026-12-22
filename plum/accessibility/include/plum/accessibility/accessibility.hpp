@@ -43,15 +43,16 @@ enum class AccessRole : std::uint8_t {
   Tooltip,
   Tree,
   TreeItem,
+  Splitter,  // a divider between two panes that can be moved
 };
 
 /// What a screen reader can ask a node to do.
 enum class AccessAction : std::uint8_t {
   Click,           // the default action: press, toggle, choose
   Focus,
-  Increment,       // sliders, number fields
+  Increment,       // sliders, number fields, splitters
   Decrement,
-  SetValue,        // text fields (text), sliders and number fields (number)
+  SetValue,        // text fields (text), sliders, number fields and splitters (number)
   ShowContextMenu,
 };
 
@@ -68,10 +69,11 @@ struct AccessNode {
   std::optional<bool> expanded{};  // dropdown, submenu row
   std::optional<bool> selected{};  // tab, list option, tree item
   std::optional<int> level{};      // tree item: 1 for a top-level item, 2 for its children...
-  std::optional<double> number{};  // slider, number field, progress bar
+  std::optional<double> number{};  // slider, number field, progress bar, splitter (percent)
   std::optional<double> minimum{};
   std::optional<double> maximum{};
   std::optional<double> step{};
+  std::optional<bool> vertical{};  // splitter: its line runs up and down (panes side by side)
   bool disabled{false};
   bool modal{false};
   glm::vec2 min{0.0F};  // bounds in logical pixels, window coordinates, y down
@@ -95,7 +97,7 @@ struct AccessTreeUpdate {
 struct AccessActionRequest {
   AccessAction action{AccessAction::Click};
   std::uint64_t target{};
-  std::optional<double> number{};  // SetValue on a slider or number field
+  std::optional<double> number{};  // SetValue on a slider, number field or splitter
   std::string text{};              // SetValue on a text field
 };
 

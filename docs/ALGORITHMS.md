@@ -549,6 +549,9 @@ in the same commit (see `CLAUDE.md`).
   p0 (along the axis, in the split's own coordinates) with pane sizes a, b at the press puts
   the boundary at a' = clamp(a + (p - p0), m, a + b - m) with m = min(minPane, (a + b) / 2)
   and rewrites only those two shares: r_a' = (r_a + r_b) a' / (a + b), r_b' = (r_a + r_b) - r_a'.
+  `SplitShares{original, current}` on the split serves the double click: `current` is what the
+  widget itself wrote last (a move, saved ratios), so ratios that differ from it were set by
+  code and become `original`.
 - **Dock space** (`widgets/dock_space.cpp`). The tree is entities: DockSpace > SplitPane* >
   Tabs (stacks). Drop zone: the point in the stack's own coordinates (inverse world
   transform), skipped over the stack's bar; u = point / size; the smallest of u.x, 1 - u.x,

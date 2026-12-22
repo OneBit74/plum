@@ -176,7 +176,31 @@ struct DividerDrag {
   float after{0.0F};
   float pointer{0.0F};
   bool held{false};
+  bool moved{false};         // the pointer went further than a click's wobble
+  float lastClick{-1.0F};    // widget time of the last click (a press without a move), -1: none
 };
+// On a split: the shares it goes back to on a double click on a divider. `current` is what
+// the widget last saw or wrote itself; ratios that differ from it were set by code and
+// become the new original ones.
+struct SplitShares {
+  std::vector<float> original{};
+  std::vector<float> current{};
+};
+// Keeps the split's present ratios as its original ones, unless it has some already (before
+// saved ratios replace them).
+void keepOriginalShares(flecs::entity split);
+// The user's saved ratios (they do not become the original ones).
+void restoreShares(flecs::entity split, std::vector<float> ratios);
+// For screen readers: how much of its two panes' room the pane before a divider has, and the
+// least and the most it can have, in percent; `step`: an arrow key's.
+struct DividerPosition {
+  float percent{50.0F};
+  float lowest{0.0F};
+  float highest{100.0F};
+  float step{1.0F};
+};
+std::optional<DividerPosition> dividerPosition(flecs::entity divider);
+void setDividerPosition(flecs::entity divider, float percent);
 // The line drawn in the middle of a divider (lighter while it is hovered or dragged).
 struct DividerLine {};
 // The panes of a split: its children that are not dividers and not Floating, Hidden ones

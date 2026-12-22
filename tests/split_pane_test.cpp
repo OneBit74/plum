@@ -156,4 +156,64 @@ TEST_F(SplitPaneTest, ArrowKeysMoveAFocusedDivider) {
   EXPECT_NEAR(size(panes[0]).x, 184.0F, 1.0e-3F);
 }
 
+// A split at a time of its own choosing: clicks need a clock.
+class SplitPaneClickTest : public SplitPaneTest {
+ protected:
+  void at(float seconds, PointerState p) {
+    p.inside = true;
+    ui.update(root, {.pointer = p, .seconds = seconds}, renderer);
+  }
+  // Pressed and released in place, 0.05 s apart.
+  void click(float seconds, glm::vec2 where) {
+    at(seconds, {.position = where});
+    at(seconds + 0.02F, {.position = where, .primaryDown = true});
+    at(seconds + 0.05F, {.position = where});
+  }
+  [[nodiscard]] std::vector<float> ratios() const { return split.get<SplitPane>().ratios; }
+};
+
+TEST_F(SplitPaneClickTest, ADoubleClickOnADividerBringsTheOriginalSharesBackOnATurnedSplit) {
+  make({.ratios = {1, 2, 1}, .divider = 6}, {412, 100}, 3, {.rotation = std::numbers::pi_v<float> / 2.0F});
+  drag(center(dividers()[0]), center(dividers()[0]) + glm::vec2{0, 30});
+  drag(center(dividers()[1]), center(dividers()[1]) + glm::vec2{0, 20});
+  const std::vector<float> moved = ratios();
+  ASSERT_NE(moved, (std::vector<float>{1, 2, 1}));
+  resizes.clear();
+  click(10.0F, center(dividers()[1]));
+  EXPECT_EQ(ratios(), moved);  // one click changes nothing
+  click(11.0F, center(dividers()[1]));
+  EXPECT_EQ(ratios(), moved);  // too late for a double click
+  click(11.2F, center(dividers()[1]));
+  EXPECT_EQ(ratios(), (std::vector<float>{1, 2, 1}));  // every pane's share
+  EXPECT_EQ(resizes, (std::vector<int>{1}));
+  at(11.4F, {});
+  EXPECT_NEAR(size(panes[0]).x, 100.0F, 1.0e-3F);
+}
+
+TEST_F(SplitPaneClickTest, SharesSetByTheApplicationBecomeTheOriginalOnes) {
+  make({.divider = 6}, {406, 100}, 2);
+  split.ensure<SplitPane>().ratios = {1, 3};
+  split.modified<SplitPane>();
+  at(1.0F, {});
+  drag(center(dividers()[0]), center(dividers()[0]) + glm::vec2{60, 0});
+  ASSERT_GT(ratios()[0], 1.0F);
+  click(10.0F, center(dividers()[0]));
+  click(10.1F, center(dividers()[0]));
+  EXPECT_EQ(ratios(), (std::vector<float>{1, 3}));
+}
+
+TEST_F(SplitPaneClickTest, AMoveIsNoClickButAWobbleIs) {
+  make({.ratios = {1, 1}, .divider = 6}, {406, 100}, 2);
+  const glm::vec2 where = center(dividers()[0]);
+  at(1.0F, {.position = where});
+  at(1.1F, {.position = where, .primaryDown = true});
+  at(1.2F, {.position = where + glm::vec2{2, 0}, .primaryDown = true});
+  at(1.25F, {.position = where + glm::vec2{2, 0}});
+  EXPECT_EQ(ratios(), (std::vector<float>{1, 1}));  // within a click's wobble
+  at(1.3F, {.position = where, .primaryDown = true});
+  at(1.35F, {.position = where + glm::vec2{40, 0}, .primaryDown = true});
+  at(1.4F, {.position = where + glm::vec2{40, 0}});
+  EXPECT_GT(ratios()[0], ratios()[1]);  // the second press was a drag: it stays
+}
+
 }  // namespace

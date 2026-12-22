@@ -92,6 +92,7 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<SplitResized>();
   world.component<SplitPaneReady>();
   world.component<DividerDrag>();
+  world.component<SplitShares>();
   world.component<DividerLine>();
   world.component<DockSpace>().add(flecs::With, world.component<Transform2D>());
   world.component<DockSide>();
