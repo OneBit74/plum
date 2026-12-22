@@ -1,3 +1,4 @@
+# shellcheck shell=bash disable=SC2034 # the scripts that source it use the variables
 # Sourced by the browser tests: sets `chromium` (the browser's path) and `browser_mode`
 # (how to start it without a visible window).
 #

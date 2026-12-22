@@ -1,0 +1,9 @@
+# The style of the C++ code as it is written by hand. The pre-commit hook checks staged lines
+# only (guide, "Checking a commit"); there was no mass reformat.
+BasedOnStyle: Google
+# Line breaks are the author's: of the settings tried, this changes the least existing code.
+ColumnLimit: 0
+DerivePointerAlignment: false
+SortIncludes: Never
+AlignTrailingComments:
+  Kind: Leave
