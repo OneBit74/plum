@@ -211,41 +211,57 @@ class Layouter {
       return;
     }
     // A copy, like the items' rules below: components can move while items are arranged.
-    const LayoutContainer copy = *stored;
-    const LayoutContainer* const container = &copy;
-    // Scroll containers: remember content and viewport, keep the offset in range, and
-    // shift the children by it (whole pixels).
-    glm::vec2 scrollShift{0.0F};
-    if (ScrollContainer* scroll = trial_ ? nullptr : entity.try_get_mut<ScrollContainer>()) {
-      scroll->content = glm::max(sizesOf(node).content, size);
-      scroll->viewport = size;
-      scroll->offset = glm::clamp(scroll->offset, glm::vec2{0.0F}, scroll->maxOffset());
-      if (!scroll->horizontal) {
-        scroll->offset.x = 0.0F;
-      }
-      if (!scroll->vertical) {
-        scroll->offset.y = 0.0F;
-      }
-      scroll->target = glm::clamp(scroll->target, glm::vec2{0.0F}, scroll->maxOffset());
-      scrollShift = snap(scroll->offset);
-      detail::placeScrollbarTracks(entity, *scroll);
-    }
-
+    const LayoutContainer container = *stored;
+    const glm::vec2 scrollShift = trial_ ? glm::vec2{0.0F} : updateScroll(entity, node, size);
     const std::vector<flecs::entity> items = layoutChildren(entity);
     if (items.empty()) {
       return;
     }
-    if (!container->columns.empty()) {
-      arrangeGrid(sizesOf(node), *container, items, glm::max(size - paddingSize(*container), glm::vec2{0.0F}), scrollShift);
-      return;
+    const glm::vec2 inner = glm::max(size - paddingSize(container), glm::vec2{0.0F});
+    if (!container.columns.empty()) {
+      arrangeGrid(sizesOf(node), container, items, inner, scrollShift);
+    } else {
+      arrangeLines(node, container, items, inner, scrollShift);
     }
-    const int along = mainAxis(*container);
-    const int across = 1 - along;
-    const glm::vec2 inner = glm::max(size - paddingSize(*container), glm::vec2{0.0F});
-    if (container->wrap && trial_) {
+  }
+
+  // Scroll containers: remembers content and viewport and keeps the offset in range. Returns
+  // what the children are shifted by (whole pixels; others: nothing).
+  glm::vec2 updateScroll(flecs::entity entity, const LayoutNode& node, glm::vec2 size) const {
+    ScrollContainer* scroll = entity.try_get_mut<ScrollContainer>();
+    if (scroll == nullptr) {
+      return glm::vec2{0.0F};
+    }
+    scroll->content = glm::max(sizesOf(node).content, size);
+    scroll->viewport = size;
+    scroll->offset = glm::clamp(scroll->offset, glm::vec2{0.0F}, scroll->maxOffset());
+    if (!scroll->horizontal) {
+      scroll->offset.x = 0.0F;
+    }
+    if (!scroll->vertical) {
+      scroll->offset.y = 0.0F;
+    }
+    scroll->target = glm::clamp(scroll->target, glm::vec2{0.0F}, scroll->maxOffset());
+    const glm::vec2 shift = snap(scroll->offset);
+    detail::placeScrollbarTracks(entity, *scroll);
+    return shift;
+  }
+
+  // The items of one line (a slice of the container's), with their rules and the sizes they
+  // get.
+  struct LineItems {
+    std::span<const flecs::entity> items;
+    std::span<const LayoutItem> rules;
+    std::span<glm::vec2> sizes;
+  };
+
+  // A row or a column: one line of items, or several with wrapping.
+  void arrangeLines(LayoutNode& node, const LayoutContainer& container, const std::vector<flecs::entity>& items,
+                    glm::vec2 inner, glm::vec2 scrollShift) {
+    const int along = mainAxis(container);
+    if (container.wrap && trial_) {
       assignTrial(node.trialMain, inner[along]);  // where the second measure breaks lines
     }
-
     // The items' rules, read once (copies: arranging an item adds its LayoutRect, which
     // can move other entities' components in memory); basis sizes, percentages of the
     // inner size.
@@ -265,110 +281,118 @@ class Layouter {
       sizes.push_back(s);
     }
 
-    const glm::vec2 origin{container->padding.x, container->padding.y};
-    float linePosition = 0.0F;  // across, from the first line
     // One line without wrapping (no allocation: this runs for every container).
     const Line single{0, items.size()};
     std::vector<Line> wrapped;
-    if (container->wrap) {
-      wrapped = breakLines(sizes, along, inner[along], container->gap, true);
+    if (container.wrap) {
+      wrapped = breakLines(sizes, along, inner[along], container.gap, true);
     }
-    const std::span<const Line> lines = container->wrap ? std::span<const Line>{wrapped} : std::span<const Line>{&single, 1};
+    const std::span<const Line> lines = container.wrap ? std::span<const Line>{wrapped} : std::span<const Line>{&single, 1};
+    float linePosition = 0.0F;  // across, from the first line
     for (const Line& line : lines) {
       const std::size_t count = line.end - line.begin;
-      const flecs::entity* lineItems = items.data() + line.begin;
-      const LayoutItem* lineRules = rules.data() + line.begin;
-      glm::vec2* lineSizes = sizes.data() + line.begin;
-      const float gaps = container->gap * static_cast<float>(count - 1);
-
-      // Main axis: leftover space to the growing items by weight, or missing space taken
-      // from the shrinkable ones (both within their min/max).
-      resolveMainAxis(lineItems, lineRules, lineSizes, count, along, inner[along] - gaps);
-      float used = gaps;
-      for (std::size_t i = 0; i < count; ++i) {
-        used += lineSizes[i][along];
-      }
-      const float leftover = inner[along] - used;
-
-      // The line's size across: the whole inner size, or with wrapping its largest item.
-      float lineCross = inner[across];
-      if (container->wrap) {
-        lineCross = 0.0F;
-        for (std::size_t i = 0; i < count; ++i) {
-          const float minimum = sizesOf(lineItems[i]).minimum[across];
-          lineCross = std::max(lineCross, std::min(lineSizes[i][across], std::max(inner[across], minimum)));
-        }
-      }
-
-      // Start position and spacing along the main axis: pushed items take what is left,
-      // else justify spends it.
-      int pushed = 0;
-      for (std::size_t i = 0; i < count; ++i) {
-        pushed += lineRules[i].pushToEnd ? 1 : 0;
-      }
-      float position = 0.0F;
-      float spacing = container->gap;
-      float pushShare = 0.0F;
-      if (leftover > 0.01F && pushed > 0) {
-        pushShare = leftover / static_cast<float>(pushed);
-      } else if (leftover > 0.01F) {
-        switch (container->justify) {
-          case LayoutJustify::Start:
-            break;
-          case LayoutJustify::Center:
-            position = leftover * 0.5F;
-            break;
-          case LayoutJustify::End:
-            position = leftover;
-            break;
-          case LayoutJustify::SpaceBetween:
-            if (count > 1) {
-              spacing += leftover / static_cast<float>(count - 1);
-            }
-            break;
-        }
-      }
-
-      for (std::size_t i = 0; i < count; ++i) {
-        const flecs::entity item = lineItems[i];
-        const LayoutItem& rule = lineRules[i];
-        glm::vec2& itemSize = lineSizes[i];
-        // Cross axis: Grow items and Stretch alignment fill the line; others keep their
-        // size. A fixed or percentage size across is kept even under Stretch (like CSS's
-        // definite sizes).
-        const SizeRule acrossRule = across == 0 ? rule.width : rule.height;
-        const bool definite = acrossRule.kind == SizeRule::Kind::Fixed || acrossRule.kind == SizeRule::Kind::Percent;
-        const LayoutAlign align = rule.alignSelf.value_or(container->align);
-        const bool fills = (align == LayoutAlign::Stretch && !definite) || acrossRule.kind == SizeRule::Kind::Grow;
-        const glm::vec2 minimum = sizesOf(item).minimum;
-        const glm::vec2 maximum = sizesOf(item).maximum;
-        if (fills) {
-          itemSize[across] = std::clamp(lineCross, minimum[across], maximum[across]);
-        } else if (itemSize[across] > lineCross) {
-          itemSize[across] = std::max(lineCross, minimum[across]);  // narrowed to fit
-        }
-        float offset = 0.0F;
-        const float room = lineCross - itemSize[across];
-        if (align == LayoutAlign::Center) {
-          offset = room * 0.5F;
-        } else if (align == LayoutAlign::End) {
-          offset = room;
-        }
-        if (rule.pushToEnd) {
-          position += pushShare;
-        }
-
-        glm::vec2 topLeft = origin;
-        topLeft[along] += position;
-        topLeft[across] += linePosition + offset;
-        topLeft = snap(topLeft) - scrollShift;
-
-        place(item, topLeft);
-        arrange(item, itemSize);
-        position += itemSize[along] + spacing;
-      }
-      linePosition += lineCross + container->gap;
+      const LineItems slice{.items = std::span{items}.subspan(line.begin, count),
+                            .rules = std::span{rules}.subspan(line.begin, count),
+                            .sizes = std::span{sizes}.subspan(line.begin, count)};
+      linePosition += arrangeLine(container, slice, inner, linePosition, scrollShift) + container.gap;
     }
+  }
+
+  // Sizes and places the items of a line that starts at `linePosition` across; returns the
+  // line's size across.
+  float arrangeLine(const LayoutContainer& container, const LineItems& line, glm::vec2 inner, float linePosition,
+                    glm::vec2 scrollShift) {
+    const int along = mainAxis(container);
+    const int across = 1 - along;
+    const std::size_t count = line.items.size();
+    const float gaps = container.gap * static_cast<float>(count - 1);
+    // Main axis: leftover space to the growing items by weight, or missing space taken
+    // from the shrinkable ones (both within their min/max).
+    resolveMainAxis(line.items.data(), line.rules.data(), line.sizes.data(), count, along, inner[along] - gaps);
+    float used = gaps;
+    for (const glm::vec2& size : line.sizes) {
+      used += size[along];
+    }
+    // The line's size across: the whole inner size, or with wrapping its largest item.
+    float lineCross = inner[across];
+    if (container.wrap) {
+      lineCross = 0.0F;
+      for (std::size_t i = 0; i < count; ++i) {
+        const float minimum = sizesOf(line.items[i]).minimum[across];
+        lineCross = std::max(lineCross, std::min(line.sizes[i][across], std::max(inner[across], minimum)));
+      }
+    }
+    const Spread spread = spreadLeftover(container, line.rules, inner[along] - used);
+    float position = spread.start;
+    for (std::size_t i = 0; i < count; ++i) {
+      const flecs::entity item = line.items[i];
+      const LayoutItem& rule = line.rules[i];
+      glm::vec2& itemSize = line.sizes[i];
+      const float offset = alignAcross(container, rule, sizesOf(item), across, lineCross, itemSize);
+      if (rule.pushToEnd) {
+        position += spread.push;
+      }
+      glm::vec2 topLeft{container.padding.x, container.padding.y};
+      topLeft[along] += position;
+      topLeft[across] += linePosition + offset;
+      place(item, snap(topLeft) - scrollShift);
+      arrange(item, itemSize);
+      position += itemSize[along] + spread.between;
+    }
+    return lineCross;
+  }
+
+  // Where a line's leftover space along the main axis goes.
+  struct Spread {
+    float start{0.0F};    // before the first item
+    float between{0.0F};  // between items, the gap included
+    float push{0.0F};     // before each item with pushToEnd
+  };
+  // Pushed items take it, else justify spends it.
+  static Spread spreadLeftover(const LayoutContainer& container, std::span<const LayoutItem> rules, float leftover) {
+    Spread spread{.between = container.gap};
+    if (leftover <= 0.01F) {
+      return spread;
+    }
+    const auto pushed = std::ranges::count_if(rules, &LayoutItem::pushToEnd);
+    if (pushed > 0) {
+      spread.push = leftover / static_cast<float>(pushed);
+      return spread;
+    }
+    switch (container.justify) {
+      case LayoutJustify::Start:
+        break;
+      case LayoutJustify::Center:
+        spread.start = leftover * 0.5F;
+        break;
+      case LayoutJustify::End:
+        spread.start = leftover;
+        break;
+      case LayoutJustify::SpaceBetween:
+        if (rules.size() > 1) {
+          spread.between += leftover / static_cast<float>(rules.size() - 1);
+        }
+        break;
+    }
+    return spread;
+  }
+
+  // Cross axis: Grow items and Stretch alignment fill the line; others keep their size. A
+  // fixed or percentage size across is kept even under Stretch (like CSS's definite sizes).
+  // Sets the size across and returns the item's offset in the line.
+  static float alignAcross(const LayoutContainer& container, const LayoutItem& rule, const MeasuredSizes& limits,
+                           int across, float lineCross, glm::vec2& itemSize) {
+    const SizeRule acrossRule = across == 0 ? rule.width : rule.height;
+    const bool definite = acrossRule.kind == SizeRule::Kind::Fixed || acrossRule.kind == SizeRule::Kind::Percent;
+    const LayoutAlign align = rule.alignSelf.value_or(container.align);
+    const bool fills = (align == LayoutAlign::Stretch && !definite) || acrossRule.kind == SizeRule::Kind::Grow;
+    if (fills) {
+      itemSize[across] = std::clamp(lineCross, limits.minimum[across], limits.maximum[across]);
+    } else if (itemSize[across] > lineCross) {
+      itemSize[across] = std::max(lineCross, limits.minimum[across]);  // narrowed to fit
+    }
+    const float room = lineCross - itemSize[across];
+    return align == LayoutAlign::Center ? room * 0.5F : align == LayoutAlign::End ? room : 0.0F;
   }
 
   // A grid's content size: columns as wide as their widest cell (or their fixed size),
@@ -616,128 +640,168 @@ class Layouter {
     return size;
   }
 
+  // What content needs: its size, and the least it gets by with.
+  struct Needs {
+    glm::vec2 size{0.0F};
+    glm::vec2 minimum{0.0F};
+    void include(const Needs& other) {
+      size = glm::max(size, other.size);
+      minimum = glm::max(minimum, other.minimum);
+    }
+  };
+
   // What the entity's own content needs: its layout children (for containers), or its
   // text or image. Boxes have no content size of their own.
   // Records the automatic minimum (see LayoutItem::minSize) in `sizes`.
   glm::vec2 contentSize(flecs::entity entity, LayoutNode& node, MeasuredSizes& sizes) {
-    glm::vec2 size{0.0F};
-    glm::vec2 minimum{0.0F};
+    Needs needs;
     if (const LayoutContainer* container = entity.try_get<LayoutContainer>()) {
-      const int along = mainAxis(*container);
-      const int across = 1 - along;
-      const std::vector<flecs::entity> items = layoutChildren(entity);
-      std::vector<glm::vec2> extents;
-      if (!container->columns.empty()) {
-        measureGrid(node, sizes, *container, items, size, minimum);
-      }
-      for (const flecs::entity item : container->columns.empty() ? items : std::vector<flecs::entity>{}) {
-        const glm::vec2 child = measureItem(node, item);
-        extents.push_back(child);
-        size[along] += child[along];
-        size[across] = std::max(size[across], child[across]);
-        const glm::vec2 childMin = sizesOf(item).minimum;
-        if (container->wrap) {
-          // Each item can take a line of its own.
-          minimum[along] = std::max(minimum[along], childMin[along]);
-        } else {
-          minimum[along] += childMin[along];
-        }
-        minimum[across] = std::max(minimum[across], childMin[across]);
-      }
-      if (!items.empty() && container->columns.empty()) {
-        const float gaps = container->gap * static_cast<float>(items.size() - 1);
-        size[along] += gaps;
-        if (!container->wrap) {
-          minimum[along] += gaps;
-        }
-      }
-      if (container->wrap && container->columns.empty()) {
-        node.wraps = true;  // its size across depends on the size along
-        if (pass_ == 1 && !items.empty()) {
-          // Broken into lines at the size the last arrange gave it.
-          for (std::size_t i = 0; i < items.size(); ++i) {
-            if (const SizeRule rule = axisRule(items[i], along); rule.kind == SizeRule::Kind::Percent) {
-              const glm::vec2 lo = sizesOf(items[i]).minimum;
-              const glm::vec2 hi = sizesOf(items[i]).maximum;
-              extents[i][along] = std::clamp(rule.value * 0.01F * node.trialMain, lo[along], hi[along]);
-            }
-          }
-          size = glm::vec2{0.0F};
-          const std::vector<Line> lines = breakLines(extents, along, node.trialMain, container->gap, true);
-          for (const Line& line : lines) {
-            float extent = container->gap * static_cast<float>(line.end - line.begin - 1);
-            float cross = 0.0F;
-            for (std::size_t i = line.begin; i < line.end; ++i) {
-              extent += extents[i][along];
-              cross = std::max(cross, extents[i][across]);
-            }
-            size[along] = std::max(size[along], extent);
-            size[across] += cross;
-          }
-          size[across] += container->gap * static_cast<float>(lines.size() - 1);
-          minimum[across] = std::max(minimum[across], size[across]);
-        }
-      }
-      size += paddingSize(*container);
-      minimum += paddingSize(*container);
-      if (const ScrollContainer* scroll = entity.try_get<ScrollContainer>()) {
-        // Along a scrolling axis the content scrolls instead of needing room.
-        if (scroll->horizontal) {
-          minimum.x = paddingSize(*container).x;
-        }
-        if (scroll->vertical) {
-          minimum.y = paddingSize(*container).y;
-        }
-      }
+      needs = containerNeeds(entity, *container, node, sizes);
     }
     if (const TextVisual* text = entity.try_get<TextVisual>()) {
-      if (const auto font = renderer_.font(text->font.id())) {
-        // Shaped like drawing; builds the glyphs it needs (measures real glyphs, not .notdef).
-        const TextMetrics metrics = measureText(*font, text->text, text->size, text->features);
-        glm::vec2 natural{metrics.width, metrics.height};
-        glm::vec2 smallest = natural;
-        if (text->wrap) {
-          node.wraps = true;
-          // It can get as narrow as its widest word; with a width from the last arrange
-          // pass, its height is that of the wrapped lines.
-          smallest.x = widestWord(*font, *text);
-          if (pass_ == 1) {
-            const float width = std::max(node.trialWidth, smallest.x);
-            const auto lines = wrapLines(*font, text->text, text->size, width, text->features);
-            natural = {std::min(width, metrics.width), static_cast<float>(lines.size()) * metrics.lineHeight};
-          }
-          smallest.y = natural.y;
-        }
-        size = glm::max(size, natural);
-        minimum = glm::max(minimum, smallest);
-      } else {
-        node.transient = true;  // measured again until its font is there
-      }
+      needs.include(textNeeds(*text, node));
     }
     if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
-      size = glm::max(size, image->size);
-      minimum = glm::max(minimum, image->size);
+      needs.include({.size = image->size, .minimum = image->size});
     }
     if (const TextField* field = entity.try_get<TextField>()) {
-      // Sized by the placeholder, never by the typed text: a field that follows its text
-      // pushes its neighbours around while typing, and since layout runs before input
-      // each frame, its scroll would lag one frame behind its width (visible jitter).
-      if (const auto font = renderer_.font(field->font.id())) {
-        float placeholder = measureText(*font, field->placeholder, field->size, field->features).width;
-        if (field->multiline) {
-          placeholder = std::min(placeholder, 12.0F * field->size);  // it wraps
-        }
-        const float rows = field->multiline ? static_cast<float>(std::max(field->rows, 1)) : 1.0F;
-        const float height = rows * textFieldLineHeight(*field, font->data());
-        size = glm::max(size, glm::vec2{placeholder + 1.0F, height} + (2.0F * field->padding));
-        // Text fields scroll their text, so they can get as narrow as one em.
-        minimum = glm::max(minimum, glm::vec2{field->size, height} + (2.0F * field->padding));
-      } else {
-        node.transient = true;
+      needs.include(fieldNeeds(*field, node));
+    }
+    sizes.autoMinimum = glm::min(needs.minimum, needs.size);
+    return needs.size;
+  }
+
+  Needs containerNeeds(flecs::entity entity, const LayoutContainer& container, LayoutNode& node, MeasuredSizes& sizes) {
+    Needs needs;
+    const std::vector<flecs::entity> items = layoutChildren(entity);
+    if (!container.columns.empty()) {
+      measureGrid(node, sizes, container, items, needs.size, needs.minimum);
+    } else {
+      needs = lineNeeds(container, node, items);
+    }
+    needs.size += paddingSize(container);
+    needs.minimum += paddingSize(container);
+    if (const ScrollContainer* scroll = entity.try_get<ScrollContainer>()) {
+      // Along a scrolling axis the content scrolls instead of needing room.
+      if (scroll->horizontal) {
+        needs.minimum.x = paddingSize(container).x;
+      }
+      if (scroll->vertical) {
+        needs.minimum.y = paddingSize(container).y;
       }
     }
-    sizes.autoMinimum = glm::min(minimum, size);
+    return needs;
+  }
+
+  // A row or a column.
+  Needs lineNeeds(const LayoutContainer& container, LayoutNode& node, const std::vector<flecs::entity>& items) {
+    const int along = mainAxis(container);
+    const int across = 1 - along;
+    Needs needs;
+    std::vector<glm::vec2> extents;
+    for (const flecs::entity item : items) {
+      const glm::vec2 child = measureItem(node, item);
+      extents.push_back(child);
+      needs.size[along] += child[along];
+      needs.size[across] = std::max(needs.size[across], child[across]);
+      const glm::vec2 childMin = sizesOf(item).minimum;
+      if (container.wrap) {
+        // Each item can take a line of its own.
+        needs.minimum[along] = std::max(needs.minimum[along], childMin[along]);
+      } else {
+        needs.minimum[along] += childMin[along];
+      }
+      needs.minimum[across] = std::max(needs.minimum[across], childMin[across]);
+    }
+    if (!items.empty()) {
+      const float gaps = container.gap * static_cast<float>(items.size() - 1);
+      needs.size[along] += gaps;
+      if (!container.wrap) {
+        needs.minimum[along] += gaps;
+      }
+    }
+    if (container.wrap) {
+      node.wraps = true;  // its size across depends on the size along
+      if (pass_ == 1 && !items.empty()) {
+        needs.size = wrappedSize(container, node, items, extents);
+        needs.minimum[across] = std::max(needs.minimum[across], needs.size[across]);
+      }
+    }
+    return needs;
+  }
+
+  // The size of wrapping items (`extents`), broken into lines at the size the last arrange
+  // gave the container.
+  glm::vec2 wrappedSize(const LayoutContainer& container, const LayoutNode& node, const std::vector<flecs::entity>& items,
+                        std::vector<glm::vec2>& extents) {
+    const int along = mainAxis(container);
+    const int across = 1 - along;
+    for (std::size_t i = 0; i < items.size(); ++i) {
+      if (const SizeRule rule = axisRule(items[i], along); rule.kind == SizeRule::Kind::Percent) {
+        const glm::vec2 lo = sizesOf(items[i]).minimum;
+        const glm::vec2 hi = sizesOf(items[i]).maximum;
+        extents[i][along] = std::clamp(rule.value * 0.01F * node.trialMain, lo[along], hi[along]);
+      }
+    }
+    glm::vec2 size{0.0F};
+    const std::vector<Line> lines = breakLines(extents, along, node.trialMain, container.gap, true);
+    for (const Line& line : lines) {
+      float extent = container.gap * static_cast<float>(line.end - line.begin - 1);
+      float cross = 0.0F;
+      for (std::size_t i = line.begin; i < line.end; ++i) {
+        extent += extents[i][along];
+        cross = std::max(cross, extents[i][across]);
+      }
+      size[along] = std::max(size[along], extent);
+      size[across] += cross;
+    }
+    size[across] += container.gap * static_cast<float>(lines.size() - 1);
     return size;
+  }
+
+  Needs textNeeds(const TextVisual& text, LayoutNode& node) const {
+    const auto font = renderer_.font(text.font.id());
+    if (!font) {
+      node.transient = true;  // measured again until its font is there
+      return {};
+    }
+    // Shaped like drawing; builds the glyphs it needs (measures real glyphs, not .notdef).
+    const TextMetrics metrics = measureText(*font, text.text, text.size, text.features);
+    const glm::vec2 natural{metrics.width, metrics.height};
+    if (!text.wrap) {
+      return {.size = natural, .minimum = natural};
+    }
+    node.wraps = true;
+    // It can get as narrow as its widest word; with a width from the last arrange pass, its
+    // height is that of the wrapped lines.
+    Needs needs{.size = natural, .minimum = {widestWord(*font, text), natural.y}};
+    if (pass_ == 1) {
+      const float width = std::max(node.trialWidth, needs.minimum.x);
+      const auto lines = wrapLines(*font, text.text, text.size, width, text.features);
+      needs.size = {std::min(width, metrics.width), static_cast<float>(lines.size()) * metrics.lineHeight};
+      needs.minimum.y = needs.size.y;
+    }
+    return needs;
+  }
+
+  // Sized by the placeholder, never by the typed text: a field that follows its text pushes
+  // its neighbours around while typing, and since layout runs before input each frame, its
+  // scroll would lag one frame behind its width (visible jitter).
+  Needs fieldNeeds(const TextField& field, LayoutNode& node) const {
+    const auto font = renderer_.font(field.font.id());
+    if (!font) {
+      node.transient = true;
+      return {};
+    }
+    float placeholder = measureText(*font, field.placeholder, field.size, field.features).width;
+    if (field.multiline) {
+      placeholder = std::min(placeholder, 12.0F * field.size);  // it wraps
+    }
+    const float rows = field.multiline ? static_cast<float>(std::max(field.rows, 1)) : 1.0F;
+    const float height = rows * textFieldLineHeight(field, font->data());
+    // Text fields scroll their text, so they can get as narrow as one em.
+    return {.size = glm::vec2{placeholder + 1.0F, height} + (2.0F * field.padding),
+            .minimum = glm::vec2{field.size, height} + (2.0F * field.padding)};
   }
 
   LayoutStore& store_;
