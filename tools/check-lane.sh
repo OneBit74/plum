@@ -3,20 +3,20 @@
 # that says what a lane does: tools/check.sh runs them all on the Mac, hosted CI
 # (.github/workflows/ci.yml) runs `web` and `windows` through it.
 #
-#   tools/check-lane.sh mac|linux|web|windows|asan|template
+#   tools/check-lane.sh mac|tidy|linux|web|windows|asan|template
 #
 # PLUM_CHECK_PROFILES: where the dev shells' profiles go (GC roots; default .nix-profiles).
 # PLUM_SCREENSHOTS: where the web lane puts its screenshots (default build/web).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-lane="${1:?usage: tools/check-lane.sh mac|linux|web|windows|asan|template}"
+lane="${1:?usage: tools/check-lane.sh mac|tidy|linux|web|windows|asan|template}"
 profiles="${PLUM_CHECK_PROFILES:-$PWD/.nix-profiles}"
 mkdir -p "$profiles"
 
-# in_shell <flake shell> <profile name> <bash code>
+# in_shell <flake shell> <profile name> <bash code> [argument...]
 in_shell() {
-  nix develop ".#$1" --profile "$profiles/$2" --command bash -euo pipefail -c "$3"
+  nix develop ".#$1" --profile "$profiles/$2" --command bash -euo pipefail -c "$3" in_shell "${@:4}"
 }
 
 case "$lane" in
@@ -33,6 +33,26 @@ case "$lane" in
         echo "check: GPU tests were skipped (see above)" >&2
         exit 1
       fi'
+    ;;
+  tidy)
+    # clang-tidy (.clang-tidy) on the C++ files that differ from what is on origin/main. Older
+    # findings in a file show when it is touched.
+    base="$(git merge-base HEAD origin/main)"
+    changed=()
+    while IFS= read -r -d '' file; do
+      changed+=("$file")
+    done < <(git diff --name-only -z --diff-filter=d "$base" HEAD -- '*.cpp' '*.hpp')
+    echo "check: note: ${#changed[@]} files changed since $(git rev-parse --short "$base")"
+    if [[ ${#changed[@]} == 0 ]]; then
+      exit 0
+    fi
+    # Built first for the generated headers. Files without a compile command (headers, other
+    # platforms' sources) get one from a similar file.
+    in_shell default dev '
+      cmake --preset debug
+      cmake --build --preset debug
+      printf "%s\0" "$@" | xargs -0 -n 1 -P 4 \
+        clang-tidy -p build/debug --quiet --extra-arg=-Wno-pragma-once-outside-header' "${changed[@]}"
     ;;
   asan)
     # The preset leaves out one check, -fsanitize=function: flecs casts the typed callbacks of

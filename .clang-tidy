@@ -1,0 +1,13 @@
+# The `tidy` lane of tools/check.sh: files changed since origin/main (guide, "Checking a commit").
+# unchecked-optional-access is slow and does not see checks made elsewhere (most of its findings).
+# inefficient-vector-operation asks for reserve() before every loop that fills a vector.
+Checks: >-
+  -*,
+  bugprone-*,
+  performance-*,
+  -bugprone-easily-swappable-parameters,
+  -bugprone-unchecked-optional-access,
+  -performance-inefficient-vector-operation
+WarningsAsErrors: '*'
+# Only the file itself; changed headers are checked on their own.
+HeaderFilterRegex: '^$'
