@@ -11,6 +11,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <optional>
+#include <tuple>
 #include <utility>
 #include <vector>
 #include <limits>
@@ -475,10 +476,48 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const LayoutRect*
   }
 }
 
-// drawSubtree(): a transform after the world transforms and one draw order for all.
-struct SubtreePass {
-  glm::mat3 view{1.0F};
-  EffectiveDrawOrder order{};
+constexpr float kScrollbarZ = 1000.0F;  // a scroll container's bars above its content
+
+// drawSubtree(): a transform after the world transforms, and one layer and stack for all:
+// the subtree's own layers, stacking contexts and z become steps of z, in the same order.
+class SubtreePass {
+ public:
+  SubtreePass(flecs::entity entity, detail::StackScope scope, const SubtreeView& subtree)
+      : view{subtree.transform}, order_{subtree.order} {
+    collect(entity, scope);
+    std::ranges::sort(used_);
+    const auto twice = std::ranges::unique(used_);
+    used_.erase(twice.begin(), twice.end());
+    step_ = std::min(1.0F, kSubtreeDepth / static_cast<float>(used_.size() + 2));
+  }
+  [[nodiscard]] EffectiveDrawOrder operator()(const EffectiveDrawOrder& own) const {
+    const auto place = std::ranges::lower_bound(used_, key(own)) - used_.begin() + 1;
+    return {.layer = order_.layer, .stack = order_.stack, .z = order_.z + (static_cast<float>(place) * step_)};
+  }
+
+  glm::mat3 view;
+
+ private:
+  using Key = std::tuple<std::uint8_t, std::uint16_t, float>;
+  static Key key(const EffectiveDrawOrder& order) { return {order.layer, order.stack, order.z}; }
+  // The orders submitSubtree() draws with.
+  void collect(flecs::entity entity, detail::StackScope scope) {
+    if (entity.has<Hidden>()) {
+      return;
+    }
+    scope = detail::enterScope(entity, scope);
+    EffectiveDrawOrder own = detail::orderIn(entity, scope);
+    used_.push_back(key(own));
+    if (entity.has<ScrollContainer>()) {
+      own.z += kScrollbarZ;
+      used_.push_back(key(own));
+    }
+    entity.children([&](flecs::entity child) { collect(child, scope); });
+  }
+
+  EffectiveDrawOrder order_;
+  std::vector<Key> used_;
+  float step_{1.0F};
 };
 
 void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::SceneClip& clip,
@@ -486,13 +525,11 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
   if (entity.has<Hidden>() || clip.empty()) {
     return;
   }
-  const WorldTransform2D* own = entity.try_get<WorldTransform2D>();
-  const glm::mat3 world = own == nullptr ? parent : pass != nullptr ? pass->view * own->matrix : own->matrix;
+  const WorldTransform2D* placed = entity.try_get<WorldTransform2D>();
+  const glm::mat3 world = placed == nullptr ? parent : pass != nullptr ? pass->view * placed->matrix : placed->matrix;
   scope = detail::enterScope(entity, scope);
-  EffectiveDrawOrder order = detail::orderIn(entity, scope);
-  if (pass != nullptr) {  // flattened: the subtree's own order only by z and scene order
-    order = {.layer = pass->order.layer, .stack = pass->order.stack, .z = pass->order.z + order.z};
-  }
+  const EffectiveDrawOrder own = detail::orderIn(entity, scope);
+  const EffectiveDrawOrder order = pass != nullptr ? (*pass)(own) : own;
 
   // Layouted entities fill their LayoutRect from the origin (their top-left corner).
   const LayoutRect* rect = entity.try_get<LayoutRect>();
@@ -592,13 +629,15 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
   }
   entity.children([&](flecs::entity child) { submitSubtree(child, world, childClip, renderer, scope, pass); });
   if (scroll != nullptr && rect != nullptr && scroll->showScrollbars) {
+    const EffectiveDrawOrder above{.layer = own.layer, .stack = own.stack, .z = own.z + kScrollbarZ};
+    const EffectiveDrawOrder bar = pass != nullptr ? (*pass)(above) : above;
     for (int axis = 0; axis < 2; ++axis) {
       const glm::vec4 thumb = scrollbarThumb(*scroll, axis);
       if (thumb.z > 0.0F && thumb.w > 0.0F) {
         renderer.drawBox({.center = glm::vec2{thumb.x, thumb.y} + (glm::vec2{thumb.z, thumb.w} * 0.5F),
                           .size = {thumb.z, thumb.w},
                           .color = scroll->scrollbarColor.value_or(themeOf(entity.world())[ThemeColor::Scrollbar]),
-                          .layer = order.layer, .z = order.z + 1000.0F, .stack = order.stack, .transform = world,
+                          .layer = bar.layer, .z = bar.z, .stack = bar.stack, .transform = world,
                           .clip = childClip.rect, .clipId = childClip.id, .cornerRadii = glm::vec4{std::min(thumb.z, thumb.w) * 0.5F}});
       }
     }
@@ -765,7 +804,10 @@ void bringToFront(flecs::entity context) {
   }
 }
 
-EffectiveDrawOrder effectiveDrawOrder(flecs::entity entity) {
+namespace {
+
+// The scope `entity` is in, its own stacking context included.
+detail::StackScope scopeAt(flecs::entity entity) {
   detail::StackScope scope;
   const flecs::entity context = nearestStackingContext(entity);
   if (context.id() != 0) {
@@ -777,8 +819,12 @@ EffectiveDrawOrder effectiveDrawOrder(flecs::entity entity) {
     scope = {.active = true, .layer = treeRoot.has<DrawOrder>() ? treeRoot.get<DrawOrder>().layer : std::uint8_t{0},
              .stack = detail::stackRank(context).rank};
   }
-  return detail::orderIn(entity, scope);
+  return scope;
 }
+
+}  // namespace
+
+EffectiveDrawOrder effectiveDrawOrder(flecs::entity entity) { return detail::orderIn(entity, scopeAt(entity)); }
 
 void placeBefore(flecs::entity child, flecs::entity sibling) { placeNextTo(child, sibling, false); }
 void placeAfter(flecs::entity child, flecs::entity sibling) { placeNextTo(child, sibling, true); }
@@ -797,9 +843,10 @@ void drawSubtree(flecs::entity entity, IRenderer& renderer, const SubtreeView& v
       break;
     }
   }
-  const SubtreePass pass{.view = view.transform, .order = view.order};
-  submitSubtree(entity, view.transform * parent, detail::SceneClip{.rect = view.clip}, renderer, detail::StackScope{},
-                &pass);
+  // In the stacking context around it: nested ones keep that one's layer.
+  const detail::StackScope scope = scopeAt(entity.parent());
+  const SubtreePass pass{entity, scope, view};
+  submitSubtree(entity, view.transform * parent, detail::SceneClip{.rect = view.clip}, renderer, scope, &pass);
 }
 
 void renderScene(flecs::entity root, IRenderer& renderer) {

@@ -261,10 +261,11 @@ class Inspector final : public DevHooks {
     const auto draw = [this](IRenderer& r) {
       render_->draw(r);
       EffectiveDrawOrder above = render_->order();
-      above.z += 1000.0F;
+      above.z += kSubtreeDepth;
       if (viewSelection_->target().is_valid()) {  // the selection's handles over the view
         viewSelection_->draw(r, render_->area(), above);
       }
+      above.z += kSubtreeDepth;
       if (viewHover_->target().is_valid()) {  // then the hover outline and its label
         viewHover_->draw(r, render_->area(), above);
       }

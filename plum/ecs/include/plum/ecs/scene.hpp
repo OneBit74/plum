@@ -75,15 +75,18 @@ struct EffectiveDrawOrder {
 };
 [[nodiscard]] EffectiveDrawOrder effectiveDrawOrder(flecs::entity entity);
 
+/// drawSubtree() draws between its order's z and this much above it.
+inline constexpr float kSubtreeDepth = 1000.0F;
+
 /// How drawSubtree() draws a subtree somewhere else than where the scene draws it.
 struct SubtreeView {
   /// Applied after the entities' world transforms (window pixels to where it is drawn).
   glm::mat3 transform{1.0F};
   /// Window pixels everything is cut to (nullopt: nothing more than the subtree's own clips).
   std::optional<ClipRect> clip{};
-  /// Every visual is drawn on this layer and stack, its own z added to this z: the
-  /// subtree's layers and stacking contexts are flattened, so within it only z and the
-  /// scene order decide what is in front.
+  /// Every visual is drawn on this layer and stack, with a z above this one by less than
+  /// kSubtreeDepth: the subtree's own layers, stacking contexts and z become steps of z, so
+  /// what is in front in the scene is in front here too.
   EffectiveDrawOrder order{};
 };
 

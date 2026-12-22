@@ -1,13 +1,18 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <numbers>
 #include <optional>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/layout.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/scroll.hpp"
 #include "plum/render/affine2d.hpp"
 #include "mocks.hpp"
 #include "test_image_cache.hpp"
@@ -230,9 +235,9 @@ TEST_F(SceneTest, HiddenSkipsTheWholeSubtree) {
 }
 
 // drawSubtree (the Inspector's render view): the subtree alone, through the view's
-// transform, cut to its clip, every visual on the view's layer and stack with its own z
-// added; the subtree's own layers and stacking contexts are flattened, a modal's backdrop
-// and what is outside the subtree are left out.
+// transform, cut to its clip, every visual on the view's layer and stack, its own order
+// (layer, stacking context, z) as steps of z; a modal's backdrop and what is outside the
+// subtree are left out.
 TEST_F(SceneTest, DrawSubtreeDrawsTheSubtreeAloneThroughTheView) {
   const flecs::entity turned = child(root, {.position = {50.0F, 20.0F}, .rotation = 0.5F});
   const flecs::entity panel = child(turned, {.position = {10.0F, 0.0F}}).set<BoxVisual>({.size = {7.0F, 1.0F}});
@@ -273,9 +278,9 @@ TEST_F(SceneTest, DrawSubtreeDrawsTheSubtreeAloneThroughTheView) {
     EXPECT_EQ(d.stack, 7);
     EXPECT_EQ(d.clip, clip);
   }
-  EXPECT_EQ(drawn[0].z, 100.0F);
-  EXPECT_EQ(drawn[1].z, 103.0F);  // its own z on top of the view's
-  EXPECT_EQ(drawn[2].z, 100.0F);
+  EXPECT_EQ(drawn[0].z, 101.0F);
+  EXPECT_EQ(drawn[1].z, 102.0F);  // in front, by its layer
+  EXPECT_EQ(drawn[2].z, 101.0F);
   expectPoint(drawn[0].transform, {0.0F, 0.0F},
               plum::transformPoint(view, plum::transformPoint(panel.get<plum::WorldTransform2D>().matrix, {0.0F, 0.0F})));
   expectPoint(drawn[2].transform, {1.0F, 0.0F},
@@ -286,6 +291,58 @@ TEST_F(SceneTest, DrawSubtreeDrawsTheSubtreeAloneThroughTheView) {
   panel.add<plum::Hidden>();
   plum::drawSubtree(panel, renderer, {.transform = view});
   EXPECT_TRUE(drawn.empty());
+}
+
+// What is in front in the scene is in front in drawSubtree() too, whatever decides it there:
+// layers, stacking contexts (nested ones too), z, a scroll container's bars.
+TEST_F(SceneTest, DrawSubtreeKeepsTheOrderOfTheScene) {
+  // Widths tell them apart; the scrollbar (4 px) is one of them.
+  const auto box = [&](flecs::entity parent, float width, plum::DrawOrder order) {
+    return child(parent).set<BoxVisual>({.size = {width, 1.0F}}).set<plum::DrawOrder>(order);
+  };
+  const flecs::entity all = box(root, 21.0F, {.layer = 2});
+  box(all, 22.0F, {.layer = 5, .z = -50.0F});  // a high layer with a low z
+  const flecs::entity front = box(all, 23.0F, {.layer = 3}).set<plum::StackingContext>({});
+  const flecs::entity back = box(all, 24.0F, {.layer = 3}).set<plum::StackingContext>({});
+  box(back, 25.0F, {.z = 1.0e6F});  // high, but in the window behind
+  const flecs::entity nested = box(front, 26.0F, {.layer = 0, .z = -3.0F}).set<plum::StackingContext>({});
+  box(nested, 27.0F, {.z = 0.25F});
+  box(front, 28.0F, {.layer = 9, .z = 7.0F});  // inside a context the layer does not count
+  box(all, 29.0F, {.layer = 0, .z = 9.0F});
+  const flecs::entity scroll = box(front, 30.0F, {.z = 2.0F})
+                                   .set<plum::LayoutRect>({.size = {10.0F, 20.0F}})
+                                   .set<plum::ScrollContainer>({.content = {10.0F, 80.0F}, .viewport = {10.0F, 20.0F}});
+  box(scroll, 31.0F, {.z = 900.0F});
+  plum::bringToFront(front);
+  plum::updateWorldTransforms(root);
+
+  using Key = std::tuple<int, int, float>;
+  std::vector<std::pair<float, Key>> drawn;  // width, order; in submission order
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&drawn](const plum::Box& b) {
+    drawn.emplace_back(b.size.x, Key{b.layer, b.stack, b.z});
+  });
+  for (const flecs::entity entity : {all, front, nested, scroll}) {
+    drawn.clear();
+    plum::submitDrawables(root, renderer);
+    const auto scene = drawn;
+    drawn.clear();
+    plum::drawSubtree(entity, renderer, {.order = {.layer = 4, .stack = 7, .z = 1.0e4F}});
+    ASSERT_FALSE(drawn.empty());
+    for (const auto& [width, order] : drawn) {
+      EXPECT_EQ(std::get<0>(order), 4);
+      EXPECT_EQ(std::get<1>(order), 7);
+      EXPECT_GT(std::get<2>(order), 1.0e4F);
+      EXPECT_LT(std::get<2>(order), 1.0e4F + plum::kSubtreeDepth);
+    }
+    const auto inScene = [&](float width) {
+      return std::ranges::find(scene, width, [](const auto& d) { return d.first; })->second;
+    };
+    for (const auto& [a, orderA] : drawn) {
+      for (const auto& [b, orderB] : drawn) {
+        EXPECT_EQ(orderA < orderB, inScene(a) < inScene(b)) << "boxes " << a << " and " << b;
+      }
+    }
+  }
 }
 
 TEST_F(SceneTest, MovingAParentMovesItsChildrenOnTheNextUpdate) {

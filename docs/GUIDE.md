@@ -593,8 +593,9 @@ you need neither input nor layout.
 
 For tools, `drawSubtree(entity, renderer, SubtreeView{transform, clip, order})` submits one
 entity's subtree again somewhere else: through `transform` (applied after the world
-transforms), cut to `clip` (window pixels), every visual on `order`'s layer and stack with
-its own z added to `order.z`. It uses the last world transforms and layout; the
+transforms), cut to `clip` (window pixels), every visual on `order`'s layer and stack, with
+a z less than `kSubtreeDepth` (1000) above `order.z` that keeps the scene's order (its
+layers, stacking contexts and z). It uses the last world transforms and layout; the
 ancestors' clips and a modal's backdrop are left out, nothing is drawn for a `Hidden`
 entity. `drawnBounds(entity, renderer)` (`ecs/interaction.hpp`) is the upright rectangle
 around what a subtree draws (each `visualArea` through its world transform; a clipping
@@ -4075,8 +4076,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   own scene (`drawSubtree`, below), with its current layout, so an edit shows there in
   the same frame as in the application. The clips of its ancestors are left out (a
   scrolled-away row shows whole), and so are a modal's backdrop and popups that belong to
-  it but live elsewhere; the subtree's own layers and stacking contexts are flattened
-  (only z and scene order decide inside it). The panel says "Nothing selected",
+  it but live elsewhere. What is in front in the application (by layer, stacking context,
+  z and scene order) is in front here too. The panel says "Nothing selected",
   "Hidden" or "Draws nothing" when there is nothing to draw.
 - **Still to come:** editing templates in the Inspector (see the design note); template files
   can be edited while the application runs ([Template files](#template-files)).

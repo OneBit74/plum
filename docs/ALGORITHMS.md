@@ -24,8 +24,11 @@ in the same commit (see `CLAUDE.md`).
   gives them its stack rank (`detail::StackScope`), so a window draws as one unit.
   `drawSubtree` (tools: the Inspector's render view) runs the same traversal from one
   entity with a view matrix multiplied in front of every world transform, a starting clip
-  rectangle, and one (layer, stack) for everything (z = the view's z + the entity's own), so
-  the copy sorts as a unit wherever it is put; `drawnBounds` is the matching union of
+  rectangle, and one (layer, stack) for everything, so the copy sorts as a unit wherever it
+  is put. A walk before it collects the (layer, stack, z) the scene draws the subtree with
+  (from the scope of the stacking context around it), sorted without duplicates; an
+  entity's z is the view's z plus its place in that list (steps of 1, smaller when more
+  than `kSubtreeDepth` do not fit), found by binary search: O(n log n) per drawn subtree; `drawnBounds` is the matching union of
   `visualArea`s through world transforms, stopping at clipping containers (their clip
   rectangle stands for their content).
 - **Stack ranks** (`detail::StackRanks`, a world singleton). Contexts form a tree (parent =
