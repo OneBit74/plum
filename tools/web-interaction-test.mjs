@@ -292,6 +292,9 @@ if (results.every((r) => r.startsWith('PASS'))) {
     // The plus button is the field's rightmost part.
     await click(CopiesField.x + (CopiesField.w / 2) - 10, CopiesField.y);
     await expectLine(/sandbox: copies 2/, 'number field plus');
+    // Dragged sideways on its number (the middle of the field): a step per 4 pixels.
+    await drag([CopiesField.x, CopiesField.y], [CopiesField.x + 24, CopiesField.y], 6);
+    await expectLine(/sandbox: copies 7$/, 'the number dragged');
     // The first tab sits at the top left of the Tabs entity; clicking it focuses it.
     await click(WidgetTabs.x - (WidgetTabs.w / 2) + 30, WidgetTabs.y - (WidgetTabs.h / 2) + 14);
     await key('ArrowRight', 'ArrowRight', 39, '');

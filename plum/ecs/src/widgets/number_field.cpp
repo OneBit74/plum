@@ -5,6 +5,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <string>
 
 #include "plum/ecs/components.hpp"
@@ -79,12 +80,70 @@ flecs::entity stepper(flecs::entity number, const char* text, float steps, float
   return button;
 }
 
+constexpr float kScrubStart = 4.0F;     // pixels the pointer moves before a press drags the value
+constexpr float kScrubPerStep = 4.0F;   // pixels per step
+constexpr float kScrubFaster = 10.0F;   // with Shift; with Alt as much slower
+
+// A press held on the text field of a NumberField with `scrub`: moved sideways (in the field's
+// own coordinates) it changes the value, unless the text was being edited at the press.
+void onFieldHeld(flecs::entity number, const PointerHeld& held) {
+  if (!number.has<NumberField>() || !number.has<NumberScrub>()) {
+    return;
+  }
+  const NumberField& n = number.get<NumberField>();
+  NumberScrub& scrub = number.ensure<NumberScrub>();
+  if (!scrub.held) {  // the press
+    scrub = {.held = true, .editing = !n.scrub || n.field.has<Focused>(), .start = held.local.x, .last = held.local.x,
+             .from = n.value, .wanted = n.value};
+  }
+  if (!scrub.editing && !scrub.active && std::abs(held.local.x - scrub.start) >= kScrubStart) {
+    scrub.active = true;
+    // From where it began, however far the pointer went since the last frame.
+    scrub.last = scrub.start + std::copysign(kScrubStart, held.local.x - scrub.start);
+    n.field.ensure<TextField>().dragging = false;  // no selecting text
+  }
+  std::optional<float> value;
+  if (scrub.active && held.local.x != scrub.last) {
+    const float speed = held.modifiers.shift ? kScrubFaster : held.modifiers.alt ? 1.0F / kScrubFaster : 1.0F;
+    const float moved = (held.local.x - scrub.last) / kScrubPerStep * speed * (n.step > 0.0F ? n.step : 1.0F);
+    // Unrounded, so slow moves add up; within the limits, so turning back acts at once.
+    scrub.wanted = std::clamp(scrub.wanted + moved, n.min, n.max);
+    scrub.last = held.local.x;
+    value = scrub.wanted;
+  }
+  if (held.released) {
+    // Not left in the text: the next drag is to change the value again.
+    if (scrub.active) {
+      requestFocus(number.world(), {});
+    }
+    scrub = {};
+  }
+  if (value) {
+    setValue(number, *value);
+  }
+}
+
+// Escape: back to the value before the drag, whose press does nothing more. False without one.
+bool cancelScrub(flecs::entity number) {
+  NumberScrub* scrub = number.try_get_mut<NumberScrub>();
+  if (scrub == nullptr || !scrub->active) {
+    return false;
+  }
+  scrub->active = false;
+  scrub->editing = true;  // until the release
+  const float from = scrub->from;
+  requestFocus(number.world(), {});
+  setValue(number, from);
+  return true;
+}
+
 }  // namespace
 
 namespace detail {
 
 void setUpNumberField(flecs::entity number) {
   number.add<NumberFieldReady>();
+  number.set<NumberScrub>({});
   if (!number.has<LayoutContainer>()) {
     number.set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 4, .align = LayoutAlign::Center});
   }
@@ -96,6 +155,7 @@ void setUpNumberField(flecs::entity number) {
       number.world().entity()
           .child_of(number)
           .add<WidgetPart>()
+          .add<TracksPointer>()  // presses held: dragging the value (NumberField::scrub)
           .set<LayoutItem>({SizeRule::fixed(n.width), SizeRule::fit()})
           .set<TextField>({.size = size, .align = TextAlign::Right,
                            .accepts = n.decimals > 0 ? textFilters::decimal : [](char32_t c) {
@@ -104,6 +164,7 @@ void setUpNumberField(flecs::entity number) {
   const flecs::entity plus = n.buttons ? stepper(number, "+", 1.0F, size) : flecs::entity{};
   field.observe<TextSubmitted>([number] { apply(number); });
   field.observe<FocusLost>([number] { apply(number); });
+  field.observe<PointerHeld>([number](PointerHeld& held) { onFieldHeld(number, held); });
   // Up/Down are not used by a single-line field, so they bubble here.
   number.observe<KeyInput>([number](KeyInput& input) {
     if (input.event.action == KeyAction::Release) {
@@ -112,6 +173,11 @@ void setUpNumberField(flecs::entity number) {
     switch (input.event.key) {
       case Key::Up: stepBy(number, 1.0F); break;
       case Key::Down: stepBy(number, -1.0F); break;
+      case Key::Escape:
+        if (!cancelScrub(number)) {
+          return;
+        }
+        break;
       default: return;
     }
     input.handled = true;

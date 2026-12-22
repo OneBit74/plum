@@ -154,6 +154,19 @@ void updateColorPicker(flecs::entity picker);
 // tabs.cpp, number_field.cpp, progress_bar.cpp
 struct TabsReady {};
 struct NumberFieldReady {};
+// The press held on a NumberField's text (NumberField::scrub), on the NumberField: whether it
+// leaves the value alone (the text was being edited, or Escape ended the drag), whether it
+// drags the value, x at the press and of the last change (the field's coordinates), the value
+// at the press and the one dragged to, before rounding.
+struct NumberScrub {
+  bool held{false};
+  bool editing{false};
+  bool active{false};
+  float start{0.0F};
+  float last{0.0F};
+  float from{0.0F};
+  float wanted{0.0F};
+};
 struct ProgressBarReady {};
 void setUpTabs(flecs::entity tabs);
 void updateTabs(flecs::entity tabs);

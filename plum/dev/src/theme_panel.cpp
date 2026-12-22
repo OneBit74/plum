@@ -240,7 +240,7 @@ void ThemePanel::addColor(flecs::entity parent, ThemeColor role) {
 
 void ThemePanel::addSize(flecs::entity parent, const char* name, float Theme::*member, const char* tip) {
   const flecs::entity field = spawn(addRow(parent, name),
-                                    NumberField{.min = 0.0F, .max = 200.0F, .decimals = 1, .width = 60, .size = size_},
+                                    NumberField{.min = 0.0F, .max = 200.0F, .decimals = 1, .scrub = true, .width = 60, .size = size_},
                                     Tooltip{.text = tip});
   field.observe<ValueChanged>([this, name = std::string{name}, member](ValueChanged& changed) {
     edit(name, changed.value, [member](Theme& theme) -> float& { return theme.*member; });

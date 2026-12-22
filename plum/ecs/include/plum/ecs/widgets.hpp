@@ -383,6 +383,10 @@ struct NumberField {
   float step{1.0F};
   int decimals{0};      // digits after the decimal separator shown and kept
   bool buttons{true};   // the minus and plus buttons; false: the text field alone (keys still step)
+  /// Dragging sideways on the text changes the value: a step per 4 pixels, with Shift ten
+  /// times faster, with Alt ten times slower; Escape brings the old value back. A click still
+  /// edits the text, and while it is edited a drag selects text.
+  bool scrub{false};
   float width{72.0F};   // of the text field
   float size{0.0F};     // text size, pixels per em; 0: the theme's textSize
 

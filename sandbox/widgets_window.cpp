@@ -70,9 +70,10 @@ void numbersPage(flecs::entity page) {
   const flecs::entity fill = spawn(page, ProgressBar{});
   bindWith<ProgressBar>(fill, [copies](ProgressBar& bar) { bar.value = copies.get() / 20.0F; });
   const flecs::entity copiesField = spawn(captioned(page, "Copies"),
-                                          NumberField{.min = 1, .max = 20, .width = 48, .size = 14.0F},
+                                          NumberField{.min = 1, .max = 20, .scrub = true, .width = 48, .size = 14.0F},
                                           Anchor{"CopiesField"},
-                                          Tooltip{.text = "1 to 20: type, use Up/Down, or the buttons"});
+                                          Tooltip{.text = "1 to 20: type, use Up/Down or the buttons, or drag sideways on the number "
+                                                          "(Shift: faster, Alt: finer, Escape: back)"});
   bind(copiesField, &NumberField::value, copies);
   copiesField.observe<ValueChanged>([](ValueChanged& changed) {
     report("copies %.0f", static_cast<double>(changed.value));
@@ -84,8 +85,8 @@ void numbersPage(flecs::entity page) {
       .observe<ValueChanged>([](ValueChanged& changed) { report("scale %.2f", static_cast<double>(changed.value)); });
   // Without buttons: a compact field (the Inspector's kind); keys and typing still step.
   spawn(captioned(page, "Offset"),
-        NumberField{.min = -50, .max = 50, .buttons = false, .width = 48, .size = 14.0F},
-        Tooltip{.text = "No buttons: type a number or use Up/Down"})
+        NumberField{.min = -50, .max = 50, .buttons = false, .scrub = true, .width = 48, .size = 14.0F},
+        Tooltip{.text = "No buttons: type a number, use Up/Down or drag sideways"})
       .observe<ValueChanged>([](ValueChanged& changed) { report("offset %.0f", static_cast<double>(changed.value)); });
   placeAfter(fill, scaleRow);  // made first (Copies drives it), shown below the fields
 }

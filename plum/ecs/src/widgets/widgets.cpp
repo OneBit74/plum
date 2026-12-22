@@ -114,6 +114,7 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<TreeIconPart>();
   world.component<TreeDropMarker>();
   world.component<TreeDrag>();
+  world.component<NumberScrub>();
   world.component<TreeSelectionChanged>();
   world.component<TreeExpanded>();
   world.component<TreeActivated>();

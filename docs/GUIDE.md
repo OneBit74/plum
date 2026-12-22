@@ -2941,6 +2941,7 @@ code unless it is being edited.
 | `step` | `float` | `1` | Step of the buttons and keys, and the grid values snap to (0: no snapping). |
 | `decimals` | `int` | `0` | Digits after the separator, shown and kept. |
 | `buttons` | `bool` | `true` | The minus and plus buttons; `false`: the text field alone (typing and Up/Down still work). |
+| `scrub` | `bool` | `false` | Dragging sideways on the text changes the value: a `step` (1 without one) per 4 px, ten times faster with Shift, ten times slower with Alt; Escape brings the old value back. A click still edits the text, and while it is edited a drag selects text. The Inspector's number fields do this. |
 | `width` | `float` | `72` | Width of the text field. |
 | `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
 | `field`, `minus`, `plus` | `flecs::entity` | | The parts (maintained by the widget; no `minus`/`plus` without buttons). |
@@ -4154,7 +4155,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   selected): first what the application sets, then what the engine computes (read only:
   `LayoutRect`, `WorldTransform2D`, `Hovered`...), then components without a description
   (by name and size; describe yours with `reflect<C>`, below). Internal components are
-  only counted. Each described field gets an editor by its type: numbers a `NumberField`
+  only counted. Each described field gets an editor by its type: numbers a `NumberField` (drag sideways on it to change the value)
   without buttons (2 decimals for floats; Up/Down step by 1), `bool` a `Checkbox`, enums a
   `Dropdown` of their names, strings a text field (written as typed), small vectors
   (`vec2`, `vec4`, padding) a number field per member, colors (members marked with

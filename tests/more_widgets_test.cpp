@@ -488,6 +488,69 @@ TEST_F(NumberFieldTest, DecimalsAndChangesFromCode) {
   EXPECT_EQ(n.field.get<plum::TextField>().text(), "1.50");
 }
 
+TEST_F(NumberFieldTest, DraggingSidewaysChangesTheValueUnlessTheTextIsEdited) {
+  number.ensure<plum::NumberField>().scrub = true;
+  number.modified<plum::NumberField>();
+  number.parent().set<Transform2D>({.position = {200, 200}, .rotation = 0.6F, .scale = {1.5F, 1.5F}});
+  const flecs::entity field = state().field;
+  field.set<LayoutItem>({SizeRule::fixed(72), SizeRule::fixed(24)});  // no font here gives it a height
+  frame();
+  // A point of the text field, in its own coordinates from its middle.
+  const auto at = [field](float x, float y = 0.0F) {
+    return glm::vec2{field.get<plum::WorldTransform2D>().matrix *
+                     glm::vec3{(field.get<LayoutRect>().size * 0.5F) + glm::vec2{x, y}, 1.0F}};
+  };
+  const auto hold = [&](glm::vec2 p, plum::KeyModifiers modifiers = {}) {
+    frame({.position = p, .primaryDown = true, .modifiers = modifiers});
+  };
+  hold(at(0));
+  hold(at(2, 12));  // hardly sideways
+  EXPECT_TRUE(values.empty());
+  hold(at(5));   // the drag starts at 4
+  hold(at(13));  // two steps of 2 (4 px each)
+  EXPECT_EQ(state().value, 10.0F);
+  hold(at(60));
+  hold(at(56));  // turning back acts at once
+  EXPECT_EQ(state().value, 8.0F);
+  EXPECT_EQ(text(), "8");
+  frame({.position = at(56)});
+  EXPECT_EQ(state().value, 8.0F);
+  EXPECT_FALSE(ui.focus().focused().is_valid());
+  EXPECT_EQ(values, (std::vector<float>{10, 8}));
+
+  // Again, slower with Alt; Escape brings back what it was, whatever follows until the release.
+  hold(at(0));
+  hold(at(-5));
+  hold(at(-13), {.alt = true});  // a fifth of a step
+  EXPECT_EQ(state().value, 8.0F);
+  hold(at(-32));
+  EXPECT_LT(state().value, 6.0F);
+  frame({.position = at(-32), .primaryDown = true}, {KeyEvent{.key = Key::Escape, .action = KeyAction::Press}});
+  EXPECT_EQ(state().value, 8.0F);
+  hold(at(-60));
+  frame({.position = at(-60)});
+  EXPECT_EQ(state().value, 8.0F);
+
+  // A click edits; a drag then selects text and changes nothing.
+  click(at(0));
+  ASSERT_EQ(ui.focus().focused(), field);
+  hold(at(-30));
+  hold(at(35));
+  EXPECT_EQ(state().value, 8.0F);
+  frame({.position = at(35)});
+  EXPECT_EQ(ui.focus().focused(), field);
+}
+
+TEST_F(NumberFieldTest, ADragSelectsTextWithoutScrub) {
+  const glm::vec2 middle = center(state().field);
+  frame({.position = middle - glm::vec2{30, 0}, .primaryDown = true});
+  frame({.position = middle, .primaryDown = true});
+  frame({.position = middle + glm::vec2{35, 0}, .primaryDown = true});
+  frame({.position = middle + glm::vec2{35, 0}});
+  EXPECT_TRUE(values.empty());
+  EXPECT_EQ(ui.focus().focused(), state().field);
+}
+
 // --- Progress bar ---
 
 TEST_F(MoreWidgetsTest, AProgressBarFillsToItsValue) {

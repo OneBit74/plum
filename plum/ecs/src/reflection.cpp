@@ -421,6 +421,7 @@ void registerWidgetReflection(flecs::world& world) {
       .member(&NumberField::step, "step")
       .member(&NumberField::decimals, "decimals")
       .member(&NumberField::buttons, "buttons")
+      .member(&NumberField::scrub, "scrub")
       .member(&NumberField::width, "width")
       .member(&NumberField::size, "size");
   as<ProgressBar>(world, kEditable)

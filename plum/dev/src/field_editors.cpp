@@ -383,6 +383,7 @@ FieldEditors::Row& FieldEditors::number(flecs::entity row, const FieldAccess& ac
                         .step = real ? 0.0F : 1.0F,
                         .decimals = real ? 2 : 0,
                         .buttons = false,
+                        .scrub = true,
                         .width = width,
                         .size = size_},
             FieldEditor{access.component.id(), path});
