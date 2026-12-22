@@ -82,6 +82,7 @@ What was built, how and why, per area (moved out of `HANDOFF.md`, which links he
 
 ### ECS: scene, input and layout
 
+- Core and what is built on it (2026-12-23, roadmap 1.4): the core of `plum/ecs` (scene, layout, input, focus, scrolling, text fields, themes, animation, bindings) includes nothing of widgets, templates, reflection, persistence, native windows or `UiSystem`. The test `ecs_layers` (`tests/check_ecs_layers.cmake`, runs without a build) checks it and asks for a place for every new file. For it `Button` moved to `components.hpp` (`bindText` follows a button's label) and `WindowViewport`, `windowRootOf`, `viewportOf`, `toScreen`/`fromScreen` to `window_viewport.hpp`; the old headers include the new places.
 - Scene: `Transform2D` relative to the `ChildOf` parent, one depth-first pass (plain recursion, not flecs systems: cascade queries would break sibling draw order). Sibling order needs flecs `OrderedChildren` (added with every `Transform2D`). Visuals, layout and widget components bring a `Transform2D` (`With`).
 - Stacking contexts form a tree flattened into ranks (siblings by `order`, raised on press and on focus); a context's area blocks picking behind it; popups are outermost contexts; modals are roots. Change `order` with `set`, not `ensure`.
 - Picking and every pointer measurement work in the entity's own coordinates (inverse world transform), never upright bounding boxes (see CLAUDE.md "Pointer input").

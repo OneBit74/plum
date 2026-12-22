@@ -2560,6 +2560,7 @@ palette.observe<plum::CloseRequested>([palette](plum::CloseRequested&) {
   its size as the available space, popups (dropdown lists, menus, tooltips) open and flip
   inside it, `keepInView` keeps windows inside it. `WindowViewport{size}` on every window
   root (the main root too) holds that size; `viewportOf(entity)` / `windowRootOf(entity)`
+  (`ecs/window_viewport.hpp`)
   find it from any entity. `ui.focus(window)` is a native window's `FocusManager`,
   `ui.nativeWindow(entity)` its `IWindow`, `ui.nativeSurface(entity)` the renderer surface
   it is drawn into.

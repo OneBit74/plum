@@ -18,9 +18,9 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/modal.hpp"
-#include "plum/ecs/native_window.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/text_field.hpp"
+#include "plum/ecs/window_viewport.hpp"
 #include "plum/render/affine2d.hpp"
 
 namespace plum {

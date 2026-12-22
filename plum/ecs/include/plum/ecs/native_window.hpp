@@ -8,6 +8,7 @@
 #include <glm/glm.hpp>
 
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/window_viewport.hpp"
 
 namespace plum {
 
@@ -38,16 +39,6 @@ struct NativeWindow {
   bool fullscreen{false};
 };
 
-/// The size of the window an entity tree is shown in, in logical pixels: set by UiSystem
-/// on each window's root every frame (the main window's root and every NativeWindow).
-struct WindowViewport {
-  glm::vec2 size{0.0F};
-  /// Where the window is on screen: screen coordinates (IWindow::screenPosition()'s) of its
-  /// top-left, and screen units per logical pixel. Unknown windows map 1:1 from (0, 0).
-  glm::vec2 screenOrigin{0.0F};
-  glm::vec2 screenScale{1.0F};
-};
-
 /// On a NativeWindow shown inside the main window instead (a browser page, or no window
 /// system): it became a window there (makeWindow's look, a title row with a close button,
 /// dragged by its background). `title`: the title row's label; `close`: its close button;
@@ -68,16 +59,7 @@ struct NativeWindowStyle {
 /// window, and a column layout of its children. Returns it; add children like to any
 /// window. Observe CloseRequested (reason WindowButton) on it to close it (destruct()) when
 /// the user asks: nothing closes by itself.
-flecs::entity makeNativeWindow(flecs::world world, const NativeWindow& window, const NativeWindowStyle& style = {});
-
-/// The root of the window `entity` is shown in (its top ancestor).
-[[nodiscard]] flecs::entity windowRootOf(flecs::entity entity);
-/// The size of that window (WindowViewport); (0, 0) when unknown.
-[[nodiscard]] glm::vec2 viewportOf(flecs::entity entity);
-/// A point in the UI space of `entity`'s window as screen coordinates, and a screen point in
-/// the UI space of the window whose root is `windowRoot` (dragging between windows).
-[[nodiscard]] glm::vec2 toScreen(flecs::entity entity, glm::vec2 point);
-[[nodiscard]] glm::vec2 fromScreen(flecs::entity windowRoot, glm::vec2 screen);
+flecs::entity makeNativeWindow(const flecs::world& world, const NativeWindow& window, const NativeWindowStyle& style = {});
 
 void registerNativeWindowComponents(flecs::world& world);
 

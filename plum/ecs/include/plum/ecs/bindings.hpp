@@ -348,11 +348,11 @@ void bindWith(flecs::entity entity, std::function<void(C&)> fn) {
 /// follow changed fields, computed bindings whose States changed run again; repeated
 /// while bindings change States (at most 8 rounds). Returns whether any binding ran or
 /// wrote. UiSystem::update calls it; call it yourself when you run the frame by hand.
-bool updateBindings(flecs::world world);
+bool updateBindings(const flecs::world& world);
 
 /// Whether any State changed since the last updateBindings() (UiSystem::nextFrameIn asks
 /// for a frame then).
-[[nodiscard]] bool statesChangedSinceBindings(flecs::world world);
+[[nodiscard]] bool statesChangedSinceBindings(const flecs::world& world);
 
 /// Registers Bindings (UiSystem does).
 void registerBindingComponents(flecs::world& world);

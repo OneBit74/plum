@@ -282,6 +282,12 @@ struct WidgetPart {};
 /// such parts out. Parts of building blocks (makeButton's label) are made once and copied.
 struct MakesParts {};
 
+/// On a button made by makeButton() (widgets.hpp): its text entity (invalid for a button
+/// without text).
+struct Button {
+  flecs::entity label{};
+};
+
 /// Clips what is below the entity (its children and their subtrees, not its own visuals)
 /// to its rectangle, like CSS `overflow: hidden`: its LayoutRect when it is laid out, else
 /// `size` from its origin. Rounded by its corner radii (Themed::radius or

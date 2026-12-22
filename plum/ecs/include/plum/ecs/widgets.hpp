@@ -11,6 +11,7 @@
 #include <flecs.h>
 #include <glm/glm.hpp>
 
+#include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/render/path.hpp"
@@ -660,11 +661,6 @@ void setTreeExpanded(flecs::entity tree, std::uint64_t key, bool expanded);
 /// (0: the theme's textSize) in the theme color `role`. Returns the text entity.
 flecs::entity makeLabel(flecs::entity parent, std::string text, float size = 0.0F,
                         ThemeColor role = ThemeColor::Text);
-
-/// On a button made by makeButton(): its text entity (invalid for a button without text).
-struct Button {
-  flecs::entity label{};
-};
 
 struct ButtonStyle {
   ThemeColor role{ThemeColor::Raised};  // box color; Accent and Danger get TextOnAccent text

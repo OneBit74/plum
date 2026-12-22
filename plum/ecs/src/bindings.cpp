@@ -8,7 +8,6 @@
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
-#include "plum/ecs/widgets.hpp"
 
 namespace plum {
 namespace {
@@ -127,7 +126,7 @@ void bindShown(flecs::entity entity, std::function<bool()> shown) {
   });
 }
 
-bool updateBindings(flecs::world world) {
+bool updateBindings(const flecs::world& world) {
   PLUM_ZONE_SCOPED;
   flecs::world real = world.get_world();
   if (!real.has<BindingsRegistry>()) {
@@ -163,7 +162,7 @@ bool updateBindings(flecs::world world) {
   return any;
 }
 
-bool statesChangedSinceBindings(flecs::world world) {
+bool statesChangedSinceBindings(const flecs::world& world) {
   flecs::world real = world.get_world();
   if (!real.has<BindingsRegistry>()) {
     return false;
