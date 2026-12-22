@@ -476,10 +476,17 @@ class Inspector final : public DevHooks {
       inView_ = target;
       return;
     }
-    if (previewed_ != templ || !preview_.is_alive() || !previewRoot().is_valid()) {
+    // What takes part in layout is an item of a container around it, as in the application:
+    // alone it would be a layout root, which fills the window unless a rule says otherwise.
+    const bool inContainer = templ.has<LayoutContainer>() || templ.has<LayoutItem>();
+    if (previewed_ != templ || !preview_.is_alive() || !previewRoot().is_valid() ||
+        preview_.has<LayoutContainer>() != inContainer) {
       dropPreview(ui);
       previewed_ = templ;
       preview_ = target.world().entity(kPreviewName).set<Transform2D>({}).add<BehaviorsOff>();
+      if (inContainer) {
+        compose(preview_, LayoutContainer{.align = LayoutAlign::Start}, LayoutItem{SizeRule::fit(), SizeRule::fit()});
+      }
       instantiate(preview_, templ);
       ui.setDevRoots({preview_});
       ++writes_;  // laid out in this frame
@@ -503,6 +510,7 @@ class Inspector final : public DevHooks {
     }
     if (!shown) {
       render_->showOnly(previewRoot());  // the whole template, with the selection in it
+      render_->fitAgain();               // not as another one was zoomed or panned by hand
     }
     render_->pickedInView(inView_);
   }

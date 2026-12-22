@@ -2146,6 +2146,40 @@ TEST_F(TemplateEditTest, TheRenderViewShowsAnInstanceWhoseHandlesEditTheTemplate
   EXPECT_FALSE(preview().is_valid());
 }
 
+TEST_F(TemplateEditTest, ThePreviewIsAsLargeAsItsContentAndEachTemplateIsFitted) {
+  const auto zoom = [&] { return (*dev::renderViewTransform(ui))[0][0]; };
+  // Without a LayoutItem, and one that grows: in the application a container around them
+  // gives them their size; the preview must not fill the window (800 x 600) with them.
+  const flecs::entity bare = makeTemplate(world, "Bare", LayoutContainer{.padding = {5, 5, 5, 5}}, BoxVisual{});
+  spawn(bare, LayoutItem{SizeRule::fixed(40), SizeRule::fixed(20)}, BoxVisual{});
+  const flecs::entity growing = makeTemplate(world, "Growing", LayoutContainer{}, BoxVisual{},
+                                             LayoutItem{SizeRule::grow(), SizeRule::grow()});
+  spawn(growing, LayoutItem{SizeRule::fixed(40), SizeRule::fixed(20)}, BoxVisual{});
+  chooseInTree(bare);
+  EXPECT_EQ(preview().get<LayoutRect>().size, glm::vec2(50, 30));
+  const float fitted = zoom();
+  EXPECT_GT(fitted, 1.0F);
+  chooseInTree(growing);
+  EXPECT_EQ(preview().get<LayoutRect>().size, glm::vec2(40, 20));
+
+  // Zoomed out by hand; the next template is fitted, and the first again after it.
+  const flecs::entity view = dev::renderView(ui);
+  inInspector(ui, [view] {
+    WheelTurned wheel{.steps = {0, -10}, .position = {400, 400}, .local = {}, .modifiers = {.control = true}};
+    view.emit<WheelTurned>(wheel);
+  });
+  frame();
+  ASSERT_LT(zoom(), 1.0F);
+  chooseInTree(bare);
+  EXPECT_FLOAT_EQ(zoom(), fitted);
+
+  // Not laid out: as large as its visual says.
+  const flecs::entity box = makeTemplate(world, "Box", BoxVisual{.size = {60, 30}}, Transform2D{});
+  chooseInTree(box);
+  EXPECT_FALSE(preview().has<LayoutRect>());
+  EXPECT_GT(zoom(), 1.0F);
+}
+
 struct Score {
   int points{0};
 };
