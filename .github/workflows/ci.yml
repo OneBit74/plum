@@ -54,6 +54,11 @@ jobs:
       - name: nix build (compiles and runs the tests)
         run: nix build -L
 
+      # PLUM with dev tools (compiled by GCC only here), and the project template built
+      # against both packages as a new project would be.
+      - name: Project template (template/)
+        run: tools/starter-test.sh
+
   web:
     name: web build + browser smoke test
     needs: native  # restores the Nix store the native job saved (bgfx's shaderc, GCC)

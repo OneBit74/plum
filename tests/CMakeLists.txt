@@ -63,7 +63,8 @@ add_executable(plum_tests
 target_link_libraries(plum_tests PRIVATE plum_app plum_dev plum_ecs plum_settings plum_render_batching plum_text plum_assets GTest::gtest_main GTest::gmock)
 plum_target_defaults(plum_tests)
 target_compile_definitions(plum_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets"
-  PLUM_TEMPLATE_FILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/template_files")
+  PLUM_TEMPLATE_FILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/template_files"
+  PLUM_STARTER_DIR="${PROJECT_SOURCE_DIR}/template")
 # The same files through the CMake function (template_folder_test.cpp).
 plum_add_templates(plum_tests template_files NAME testTemplates INCLUDES template_file_types.hpp)
 # The guide's example pictures: their code and the guide must agree (guide_examples_test.cpp).

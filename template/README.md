@@ -2,14 +2,16 @@
 
 A starting point for an application built on the [PLUM](https://github.com/OneBit74/plum)
 engine (C++26, ECS UI, GPU rendering). It opens a window with a title, a counter and a
-button; replace the scene in `main.cpp` with your own.
+button; replace the scene in `main.cpp` with your own. How the counter looks is a template
+file, what it does is code.
 
 | File | What it is |
 |---|---|
-| `main.cpp` | The services (window, renderer, fonts), the scene and the frame loop |
+| `main.cpp` | The services (window, renderer, fonts), the counter's behavior, the scene and the frame loop |
+| `templates/` | Template files (`*.plum`), compiled into the program: `counter.plum` |
 | `CMakeLists.txt` | `find_package(Plum)` and one executable |
 | `CMakePresets.json` | `debug` and `release` presets (Ninja, `build/<preset>`) |
-| `flake.nix` | Dev shell and nix package; takes PLUM as a flake input |
+| `flake.nix` | Dev shell (PLUM with dev tools) and nix package (without); takes PLUM as a flake input |
 | `assets/` | The default font (Inter, OFL, see `assets/fonts/LICENSE.txt`) |
 
 ## Getting started
@@ -30,11 +32,27 @@ with the same command.
 Without a dev shell: `nix run` builds and runs the packaged program (`nix build` leaves it in
 `result/`).
 
+## Trying things while it runs
+
+With the program from the dev shell running:
+
+- change something in `templates/counter.plum` (a `.gap`, a `.size`, the button's text) and
+  save: the window follows, no rebuild. An error is printed with its line, and the program
+  keeps what it had;
+- press **F12** for the Inspector: click anything in the window to select it, edit its
+  values, and find the counter in the *Templates* tab, where **Save** writes the file.
+
+The `Counter` template names its behavior (`Behaviors{.names = {"counter"}}`), and
+`addCounter` in `main.cpp` gets the parts it asks for (`label`, `button`). When a part is
+missing, the program says so. The guide's sections "Templates", "Behaviors" and "Template
+files" have the rest. The nix package is built without dev tools: the files are compiled in
+and nothing looks at the disk.
+
 ## Renaming the project
 
 Replace `my_app` / `my-app` / `My app` in `CMakeLists.txt` (project, target, `MY_APP_ASSETS_DIR`,
-install paths), `flake.nix` (`pname`, `my_app` in the program paths, the assets path) and the
-window title in `main.cpp`.
+install paths), `flake.nix` (`pname`, `my_app` in the program paths, the assets path) and
+`main.cpp` (the window title, `my_app_templates`, which is named after the target).
 
 ## Updating PLUM
 
@@ -64,8 +82,10 @@ For Windows, use PLUM's Windows package and its toolchain file (PLUM's user guid
   provides only services, not entities. The PLUM user guide (`docs/GUIDE.md` in the engine)
   has recipes for everything: layout, text fields, scrolling, animation, state, dialogs.
 - **Observers run as `const`**: a lambda passed to `observe<...>` cannot be `mutable`; keep
-  changing state in a `std::shared_ptr`, a flecs component or a `State`.
-- **Dev mode**: `plum::dev::install(ui, {...})` (see the guide) gives an Inspector on F12.
+  changing state in a `State`, as the counter does, or a flecs component.
+- **Dev mode** exists only against PLUM's package with dev tools (`packages.dev`, used by the
+  dev shell; elsewhere build PLUM with `-DPLUM_DEV_TOOLS=ON`). Without it the `plum::dev`
+  calls compile to nothing.
 - **Assets**: `MY_APP_ASSETS_DIR` is compiled in. In the build tree it points at `assets/`;
   the nix package points it at the installed copy (`share/my_app/assets`).
 - **The web (Emscripten) build** is not set up here; it needs PLUM's web package and your own

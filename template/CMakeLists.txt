@@ -22,6 +22,8 @@ endif()
 
 add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE Plum::plum)  # C++26 comes with it
+# templates/*.plum, compiled in: how parts of the UI look (see main.cpp).
+plum_add_templates(my_app templates)
 target_compile_definitions(my_app PRIVATE MY_APP_ASSETS_DIR="${MY_APP_ASSETS_DIR}")
 
 include(GNUInstallDirs)

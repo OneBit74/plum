@@ -23,13 +23,15 @@
         pkgs = nixpkgs.legacyPackages.${system};
         lib = pkgs.lib;
         plumPackage = plum.packages.${system}.default;
+        # The same with dev tools (the Inspector, live template files), for the dev shell only.
+        plumDev = plum.packages.${system}.dev;
         # The compiler PLUM was built with (GCC 16 on Linux, clang 22 on macOS): C++ libraries
         # must not be mixed across standard libraries.
         stdenv = plumPackage.plumStdenv;
         runtimeLibs = plumPackage.runtimeLibs;
         isLinux = pkgs.stdenv.hostPlatform.isLinux;
 
-        my-app = stdenv.mkDerivation {
+        myApp = plumLibrary: stdenv.mkDerivation {
           pname = "my-app";
           version = "0.1.0";
           src = lib.cleanSource ./.;
@@ -42,7 +44,7 @@
           ];
           # PLUM and everything it was built with (flecs, Fruit, bgfx, GLFW, ...): its CMake
           # package finds them again.
-          buildInputs = [ plumPackage ] ++ plumPackage.buildInputs;
+          buildInputs = [ plumLibrary ] ++ plumLibrary.buildInputs;
 
           # The program reads its font from the installed copy of assets/.
           cmakeFlags = [ "-DMY_APP_ASSETS_DIR=${placeholder "out"}/share/my_app/assets" ];
@@ -53,6 +55,7 @@
               --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs}
           '';
         };
+        my-app = myApp plumPackage;
       in
       {
         packages.default = my-app;
@@ -63,7 +66,7 @@
 
         # `nix develop`, then: cmake --preset debug && cmake --build --preset debug
         devShells.default = pkgs.mkShell.override { inherit stdenv; } {
-          inputsFrom = [ my-app ];
+          inputsFrom = [ (myApp plumDev) ];
           packages =
             with pkgs;
             [ clang-tools ]  # clangd for editors (compile_commands.json is written by the debug preset)

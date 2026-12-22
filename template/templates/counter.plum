@@ -1,0 +1,16 @@
+// PLUM template 1
+// How the counter looks: edit and save this file while the debug build runs. What it does
+// is the behavior "counter" in main.cpp, which finds the parts "label" and "button" by name.
+node("Counter",
+  LayoutContainer{.gap = 16},
+  Behaviors{.names = {"counter"}},
+  node("label", TextVisual{.size = 16}, Themed{.text = ThemeColor::TextDim}),
+  node("button",
+    LayoutContainer{.direction = LayoutDirection::Row, .padding = {14, 6, 14, 6}},
+    BoxVisual{},
+    Themed{.box = ThemeColor::Raised, .interactive = true, .radius = ThemeRadius::Control},
+    Interactive{},
+    Focusable{},
+    Button{},
+    link<&Button::label>("buttonText"),
+    node("buttonText", TextVisual{.text = "Click me", .size = 16}, Themed{.text = ThemeColor::Text}, WidgetPart{})))

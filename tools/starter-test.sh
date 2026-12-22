@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+# Builds the project template (template/) as someone who just copied it would, but against
+# this PLUM: in a copy outside the repository, its dev shell with the debug preset (PLUM
+# with dev tools) and then its nix package (PLUM without). Needs nix; nothing is started.
+#
+#   tools/starter-test.sh
+set -euo pipefail
+
+plum="$(cd "$(dirname "$0")/.." && pwd)"
+project="$(mktemp -d)"
+trap 'rm -rf "$project"' EXIT
+cp -R "$plum/template/." "$project"
+chmod -R u+w "$project"
+cd "$project"
+rm -rf build
+git init -q && git add -A  # flakes only see files git knows
+
+override=(--override-input plum "git+file://$plum" --no-write-lock-file)
+nix develop "${override[@]}" --command bash -c 'cmake --preset debug && cmake --build --preset debug'
+grep -q "PLUM_DEV_TOOLS=1" build/debug/compile_commands.json || {
+  echo "starter: the dev shell's PLUM has no dev tools" >&2
+  exit 1
+}
+nix build -L "${override[@]}"
+# The dev build has the Inspector (a text of its window), the released program does not.
+inspector="Select in the application"
+if ! grep -aq "$inspector" build/debug/my_app; then
+  echo "starter: the dev build has no Inspector" >&2
+  exit 1
+fi
+if grep -aqr "$inspector" result/bin; then
+  echo "starter: the package was built with dev tools" >&2
+  exit 1
+fi
+echo "starter: ok"

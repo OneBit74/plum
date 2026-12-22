@@ -174,6 +174,20 @@
           '';
         };
 
+        # PLUM with dev tools (the Inspector, template files followed while the program runs):
+        # for the dev shells of projects that use PLUM (template/flake.nix), which build their
+        # programs against the plain package. The tests ran there; only the libraries here.
+        plum-dev = plum.overrideAttrs (old: {
+          pname = "plum-dev";
+          cmakeFlags = old.cmakeFlags ++ [
+            "-DPLUM_DEV_TOOLS=ON"
+            "-DPLUM_BUILD_TESTS=OFF"
+            "-DPLUM_BUILD_SANDBOX=OFF"
+          ];
+          doCheck = false;
+          postFixup = "";  # no sandbox to wrap
+        });
+
         # The cross builds (web, Windows) compile their dependencies from these pinned
         # sources (cmake/cross-dependencies); shaders are compiled by the native shaderc.
         crossSources = {
@@ -209,6 +223,7 @@
       in
       {
         packages.default = plum;
+        packages.dev = plum-dev;
         packages.fruit = fruit;
         packages.flecs = flecs;
         packages.bgfx = bgfx;

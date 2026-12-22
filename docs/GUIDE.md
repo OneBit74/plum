@@ -198,14 +198,23 @@ shapes text and registers the ECS components) against that prefix and runs the p
 CI runs both.
 
 A ready-made starting point is the `template/` directory: a `CMakeLists.txt`, a nix `flake.nix`
-(PLUM as a flake input), CMake presets, a `main.cpp` (window, button, counter) and a font.
+(PLUM as a flake input), CMake presets, a `main.cpp` (window, a counter's
+[behavior](#behaviors), F12 for the Inspector), a [template file](#template-files) for the
+counter's look and a font.
 `nix flake init -t github:OneBit74/plum` copies it into a new project; its `README.md` explains
-the rest. The test `package_consumer` builds it against the installed package too.
+the rest. The test `package_consumer` builds it against the installed package too, and
+`tools/starter-test.sh` (in CI) builds a copy of it with nix, as a new project would.
+
+The flake has two PLUM packages for such projects: `packages.default`, and `packages.dev`
+with dev tools (`PLUM_DEV_TOOLS`: the Inspector, template files followed while the program
+runs). The project template's dev shell uses the second and its package the first, so the
+program that is given away has no dev tools.
 
 ### Continuous integration
 
 `.github/workflows/ci.yml` runs on pushes to `main`, on pull requests and on demand
-(Markdown-only changes are skipped): `nix build` (builds and runs the non-GPU tests), then
+(Markdown-only changes are skipped): `nix build` (builds and runs the non-GPU tests) and the
+project template built with nix, then
 the web build, the browser smoke test and the browser interaction test (screenshots are
 uploaded as an artifact), and the Windows build with its tests in Wine (the sandbox is
 uploaded as the artifact `sandbox-windows-x86_64`). GPU

@@ -4,6 +4,8 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <fstream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -347,6 +349,28 @@ TEST_F(BehaviorsTest, SwitchedOffTheyNeitherRunNorComplain) {
   frame();
   EXPECT_EQ(runs, 0);
   EXPECT_FALSE(a.has<BehaviorErrors>());
+}
+
+// The project template's file (template/): compiled in there; read here, as its live reload does.
+TEST_F(BehaviorsTest, TheProjectTemplatesCounterFitsItsBehavior) {
+  struct Parts {  // as in template/main.cpp
+    PartRef label{"label"};
+    PartRef button{"button"};
+  };
+  behavior<Parts>(world, "counter", [this](flecs::entity, const Parts&) { ++runs; });
+  std::ifstream file{PLUM_STARTER_DIR "/templates/counter.plum"};
+  std::stringstream text;
+  text << file.rdbuf();
+  const auto counter = readTemplate(world, text.str());
+  ASSERT_TRUE(counter) << counter.error().line << ": " << counter.error().message;
+  EXPECT_THAT(behaviorProblems(*counter), IsEmpty());
+  const flecs::entity made = instantiate(root, *counter);
+  EXPECT_EQ(runs, 1);
+  int clicks = 0;
+  part(made, "button").observe([&](Click&) { ++clicks; });
+  frame();
+  click(part(made, "button"));
+  EXPECT_EQ(clicks, 1);
 }
 
 }  // namespace
