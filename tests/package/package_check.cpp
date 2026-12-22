@@ -10,10 +10,15 @@
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/template_folder.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/text/font_face.hpp"
 #include "plum/text/slug_font_data.hpp"
 #include "plum/text/text_editor.hpp"
 #include "plum/text/text_layout.hpp"
+
+#include "package_check_templates.hpp"
+#include "price.hpp"
 
 namespace {
 
@@ -51,6 +56,13 @@ int main(int argc, char** argv) {
     const flecs::entity root = world.entity().set<plum::LayoutContainer>({.gap = 4});
     ok &= check(root.has<plum::LayoutContainer>() && root.get<plum::LayoutContainer>().gap == 4.0F,
                 "the ECS components");
+
+    // Template files compiled in with the package's CMake function.
+    ok &= check(plum::defineTemplates(world, package_check_templates()).empty(), "defining templates");
+    const flecs::entity tag = plum::instantiate(root, plum::findTemplate(world, "Tag"));
+    ok &= check(tag.is_valid() && tag.has<package_check::Price>() && tag.get<package_check::Price>().cents == 250 &&
+                    plum::part(tag, "name").is_valid(),
+                "an instance of a template file");
 
     if (ok) {
       std::printf("package check: ok\n");

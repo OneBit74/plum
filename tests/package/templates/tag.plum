@@ -1,0 +1,6 @@
+// PLUM template 1
+// Compiled in by plum_add_templates of the installed package (package_check.cpp).
+node("Tag",
+  LayoutContainer{.gap = 4},
+  node("name", TextVisual{.text = "Tag"}),
+  package_check::Price{.cents = 250})

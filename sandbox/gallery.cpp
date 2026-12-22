@@ -15,8 +15,8 @@
 // with sockets joined by curves whose ends snap onto the sockets. Docking: tabs in split
 // panes, dragged beside or into each other (DockSpace), dividers dragged or moved by the
 // arrow keys. Templates: cards made from one template follow its color and a badge; one
-// keeps its own title (an override); Print writes the template as a file. Right click the
-// window: reopen closed pages, or an About dialog (dims the screen) that an outside click
+// keeps its own title (an override); Print writes the template as a file, Save into its file.
+// Right click the window: reopen closed pages, or an About dialog (dims the screen) that an outside click
 // closes; focus goes back to where it was.
 #include "sandbox.hpp"
 
@@ -31,6 +31,7 @@
 #include <utility>
 #include <vector>
 
+#include "plum/dev/template_files.hpp"
 #include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/animation.hpp"
@@ -834,26 +835,28 @@ void dockingPage(flecs::entity tabs) {
 
 namespace {
 
-// Templates: cards that are instances of one template (made once, from the template file
-// gallery_card.plum, compiled in; Print writes the template as such a file). The buttons
-// change the template: its color role (Themed) and a badge entity reach every card; the
-// second card keeps its own title (an override) until Revert. Add makes another instance.
-flecs::entity galleryCardTemplate(flecs::world world) {
-  if (const flecs::entity found = findTemplate(world, "GalleryCard"); found.is_valid()) {
-    return found;  // the Gallery is built again after "Reopen closed pages"
+// How saving a template ended, for the report.
+const char* saveResult(dev::SaveStatus status) {
+  switch (status) {
+    case dev::SaveStatus::Saved: return "saved";
+    case dev::SaveStatus::Unchanged: return "unchanged";
+    case dev::SaveStatus::Refused: return "not saved";
+    case dev::SaveStatus::Failed: return "cannot be saved";
   }
-  using namespace plum::template_file;  // the words of the file: node, use, with...
-  return *defineTemplate(world,
-#include "gallery_card.plum"
-  );
+  return "";
 }
 
 }  // namespace
 
+// Templates: cards that are instances of one template, from the template file
+// templates/gallery_card.plum (compiled in, see main.cpp). The buttons change the template:
+// its color role (Themed) and a badge entity reach every card; the second card keeps its own
+// title (an override) until Revert. Add makes another instance. Print writes the template as
+// a file's text, Save into its file (with dev tools, where the source tree is).
 void templatesPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   flecs::world world = tabs.world();
-  const flecs::entity card = galleryCardTemplate(world);
+  const flecs::entity card = findTemplate(world, "GalleryCard");
   hint(p, "Cards made from one template: change the template and every card follows. The second keeps its own "
           "title (an override).");
   const flecs::entity toolbar = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .wrap = true});
@@ -926,6 +929,14 @@ void templatesPage(flecs::entity tabs) {
     std::printf("%s", file.text.c_str());
     report("templates printed %d lines, %d things lost",
            static_cast<int>(std::ranges::count(file.text, '\n')), static_cast<int>(file.lost.size()));
+  });
+  makeButton(toolbar, "Save", {.textSize = 13.0F, .padding = {8, 2, 8, 2}}).observe<Click>([card](Click&) {
+    // Outside the click: saving brings other templates up to date first.
+    afterEvents(card.world(), [card] {
+      const dev::TemplateSave save = dev::saveTemplate(card);
+      report("templates %s %s%s", save.file.empty() ? "file" : save.file.c_str(), saveResult(save.status),
+             save.reasons.empty() ? "" : (": " + save.reasons.front()).c_str());
+    });
   });
 }
 

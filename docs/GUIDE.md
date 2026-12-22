@@ -284,7 +284,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `plum_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets. |
 | `plum_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets, bindings, reflection (fields by name), undo of fields and the undo shortcuts; `UiSystem` runs them per frame. |
 | `plum_app` | `Application`: the main loop. |
-| `plum_dev` | Dev mode: the Inspector (`plum/dev/dev_mode.hpp`). Without `PLUM_DEV_TOOLS` only the header, whose functions do nothing. |
+| `plum_dev` | Dev mode: the Inspector (`plum/dev/dev_mode.hpp`), and template files followed and saved while the application runs (`plum/dev/template_files.hpp`). Without `PLUM_DEV_TOOLS` only the headers, whose functions do nothing. |
 
 Services are composed with Google Fruit in one place, the *composition root* (see
 `sandbox/main.cpp`). Per-entity data lives in flecs, never in services.
@@ -1846,6 +1846,7 @@ plum::writeField<plum::BoxVisual>(card, "color", R"({"x":1,"y":0,"z":0,"w":1})")
 | `Template` | tag (engine) | On a template's root, made by `makeTemplate`. |
 | `InstanceOf{node}` | written by `instantiate` | On every entity of an instance: the template entity it was made from. Copies (`cloneSubtree`) keep it, so a copy of an instance is one too. |
 | `Part{name}` | data | Names a template entity for code: `part(instance, "name")` finds the instance's. |
+| `TemplateSource{directory, file}` | written by `defineTemplates` and `watchTemplates` | On the root of a template from a [folder of files](#a-folder-of-template-files): its file. |
 | `TemplateOverrides{fields}` | written by the template sync | The fields (`OverriddenField{component, field}`) an instance entity kept when its template changed them. |
 
 | Function | Meaning |
@@ -1933,6 +1934,7 @@ if (!card) {
 |---|---|
 | `defineTemplate(world, node(...))` | Makes the template of a compiled file. |
 | `readTemplate(world, text)` | Makes the template a text describes. |
+| `updateTemplate(template, text)` | Makes an existing template what a text describes, in place (`std::expected<void, TemplateFileError>`): its entities are found again by their `Part`, else by their contents or their place, so instances follow in the next sync and keep their overrides. What the text does not describe goes; event handlers and what files cannot hold stay. The name must stay the same. |
 | `writeTemplate(template)` | `TemplateText{text, lost}`: the template as a file, with the fields that differ from their defaults, and one sentence for everything the file does not hold. |
 
 Both makers return `std::expected<flecs::entity, TemplateFileError>` (`{line, message}`; line
@@ -1956,6 +1958,70 @@ What a file may hold, so that both ways accept it:
 handlers, entity names (parts are named by `Part`), references out of the template, and
 components or entities a nested instance lacks. Entities that others refer to and that have
 no `Part` get a part name in the file.
+
+#### A folder of template files
+
+`ecs/template_folder.hpp` · CMake function `plum_add_templates`
+
+An application's template files are best kept in one folder, which CMake compiles in as a
+whole:
+
+```cmake
+plum_add_templates(my_app templates INCLUDES components.hpp)  # templates/**/*.plum
+```
+
+```cpp
+#include "my_app_templates.hpp"  // made by plum_add_templates
+
+for (const plum::TemplateProblem& problem : plum::defineTemplates(world, my_app_templates())) {
+  log(problem.file + ": " + problem.message);
+}
+const flecs::entity card = plum::findTemplate(world, "Card");
+```
+
+- `plum_add_templates(<target> <directory> [NAME <name>] [INCLUDES <header>...])` gives the
+  target the header `<name>.hpp` (default `<target>_templates`) with the function
+  `const plum::TemplateFolder& <name>()`. `INCLUDES` are the headers with the application's
+  components the files name. It comes with `find_package(Plum)`. Added and removed files are
+  noticed by the next build; a changed file recompiles only itself.
+- `defineTemplates(world, folder)` makes all of them, whatever order they need, and returns a
+  `TemplateProblem{file, line, message}` for each file that made none. Each template's root
+  gets `TemplateSource{directory, file}`.
+
+#### Changing files while the application runs
+
+`dev/template_files.hpp` (`Plum::dev`; builds with `PLUM_DEV_TOOLS`)
+
+```cpp
+plum::dev::watchTemplates(world, my_app_templates());  // after defineTemplates
+```
+
+From then on a template file saved in an editor changes the running template and its
+instances, without a build. At the start the files in the source tree are taken too, so a
+program built before a change shows it.
+
+| Function | Meaning |
+|---|---|
+| `watchTemplates(world, folder, TemplateWatchConfig{interval, reloaded})` | Follows the folder's files. `reloaded` is called on the UI thread with a `TemplateReload{file, line, error, replacedChanges}` for each changed file; without it a line goes to stderr. |
+| `saveTemplate(template, SaveOptions{force})` | Writes a template changed in the application back to its file; returns `TemplateSave{status, file, reasons}`. A template without a file gets one in the first watched folder (`GalleryCard`: `gallery_card.plum`). |
+| `hasUnsavedChanges(template)` | Whether the template differs from its file (or has none yet). |
+
+- A file with an error leaves its template as it was, and is tried again when any file
+  changes. A new file makes a template; a deleted one leaves its template.
+- When a template changes, the files that use it are taken again, so an override of a part
+  that went and came back is there again; a file that does not fit any more is reported.
+- **The file wins:** it replaces changes made in the application that were not saved
+  (`replacedChanges` tells).
+- **Saving writes the file anew**; only comments before the first node are kept. When
+  something would be lost (other comments, what files cannot hold, a change of the file that
+  was not taken yet), `saveTemplate` returns `SaveStatus::Refused` with the `reasons` and
+  leaves the file alone; `{.force = true}` saves nevertheless. An unchanged template is not
+  written.
+- Call them outside event handlers (or in `afterEvents`). A thread looks at the files every
+  `interval` (200 ms) and wakes a sleeping loop through `setUiWakeup`.
+- Without dev tools, on the web, and where the source folder does not exist, nothing is
+  followed or saved: the templates are the compiled ones. Builds with dev tools contain the
+  source folder's path; others do not.
 
 ### Settings kept between runs
 
@@ -3967,7 +4033,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   it but live elsewhere; the subtree's own layers and stacking contexts are flattened
   (only z and scene order decide inside it). The panel says "Nothing selected",
   "Hidden" or "Draws nothing" when there is nothing to draw.
-- **Still to come:** templates (see the design note).
+- **Still to come:** editing templates in the Inspector (see the design note); template files
+  can be edited while the application runs ([Template files](#template-files)).
 - **On the web** (no OS windows) the Inspector is a window inside the page on
   `kDevLayer`, in front of the application; it can be dragged and closed like other
   in-page windows. The two worlds share the page's input: the Inspector gets the pointer

@@ -30,7 +30,16 @@ void TemplateBuilder::fail(std::string message) {
 }
 
 flecs::entity TemplateBuilder::root(const std::string& name) {
-  root_ = makeTemplate(world_, name);
+  if (replaces_.is_valid()) {
+    if (name != replaces_.name().c_str()) {
+      fail("the template is named '" + std::string{replaces_.name().c_str()} + "', not '" + name +
+           "' (a running application keeps its name)");
+      return {};
+    }
+    root_ = makeTemplate(world_, name + "__update");
+  } else {
+    root_ = makeTemplate(world_, name);
+  }
   if (!root_.is_valid()) {
     fail(name.empty() ? "a template needs a name" : "a template named '" + name + "' exists");
   }
@@ -49,6 +58,10 @@ flecs::entity TemplateBuilder::use(flecs::entity parent, const std::string& temp
   const flecs::entity source = findTemplate(world_, templ);
   if (!source.is_valid()) {
     fail("no template '" + templ + "'");
+    return {};
+  }
+  if (replaces_.is_valid() && templateUses(source, replaces_)) {
+    fail("the template would contain itself");
     return {};
   }
   const flecs::entity made = instantiate(parent, source);
@@ -129,7 +142,7 @@ std::expected<flecs::entity, TemplateFileError> TemplateBuilder::finish() {
   }
   if (failed_) {
     if (root_.is_valid()) {
-      root_.destruct();
+      dropTemplate(root_);
     }
     return std::unexpected{error_};
   }
@@ -141,24 +154,7 @@ std::expected<flecs::entity, TemplateFileError> TemplateBuilder::finish() {
 namespace {
 
 using detail::cppName;
-
-// A value of a described type, the type's default at first.
-class OwnedValue {
- public:
-  OwnedValue(const flecs::world& world, flecs::entity type) : world_{world}, value_{ecs_value_new(world, type)} {}
-  ~OwnedValue() { ecs_value_fini(world_, &value_); }
-  OwnedValue(const OwnedValue&) = delete;
-  OwnedValue& operator=(const OwnedValue&) = delete;
-  [[nodiscard]] void* get() const { return value_.ptr; }
-  void copyTo(void* target) const {
-    ecs_value_t to{.type = value_.type, .ptr = target};
-    ecs_value_copy(world_, &to, &value_);
-  }
-
- private:
-  flecs::world world_;
-  ecs_value_t value_;
-};
+using detail::OwnedValue;
 
 // What a file says, checked against the reflection but not yet against the templates and
 // parts it names. Building from it cannot fail halfway through a value.
@@ -788,10 +784,8 @@ void build(detail::TemplateBuilder& builder, flecs::world& world, flecs::entity 
   }
 }
 
-}  // namespace
-
-std::expected<flecs::entity, TemplateFileError> readTemplate(flecs::world& world, std::string_view text) {
-  PLUM_ZONE_SCOPED;
+std::expected<flecs::entity, TemplateFileError> read(flecs::world& world, std::string_view text,
+                                                     flecs::entity replaces) {
   registerReflection(world);
   Item file;
   try {
@@ -799,11 +793,32 @@ std::expected<flecs::entity, TemplateFileError> readTemplate(flecs::world& world
   } catch (const ParseError& stopped) {
     return std::unexpected{stopped.error};
   }
-  detail::TemplateBuilder builder{world};
+  detail::TemplateBuilder builder{world, replaces};
   builder.setLine(file.line);
   const flecs::entity root = builder.root(file.name);
   build(builder, world, root, file);
   return builder.finish();
+}
+
+}  // namespace
+
+std::expected<flecs::entity, TemplateFileError> readTemplate(flecs::world& world, std::string_view text) {
+  PLUM_ZONE_SCOPED;
+  return read(world, text, {});
+}
+
+std::expected<void, TemplateFileError> updateTemplate(flecs::entity templ, std::string_view text) {
+  PLUM_ZONE_SCOPED;
+  if (!templ.is_valid() || !templ.is_alive() || !templ.has<Template>()) {
+    return std::unexpected{TemplateFileError{.line = 0, .message = "not a template"}};
+  }
+  flecs::world world = templ.world();
+  const auto made = read(world, text, templ);
+  if (!made) {
+    return std::unexpected{made.error()};
+  }
+  detail::replaceTemplate(templ, *made);
+  return {};
 }
 
 }  // namespace plum

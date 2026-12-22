@@ -40,6 +40,7 @@ add_executable(plum_tests
   clone_test.cpp
   templates_test.cpp
   template_file_test.cpp
+  template_folder_test.cpp
   split_pane_test.cpp
   dock_space_test.cpp
   native_window_test.cpp
@@ -62,6 +63,8 @@ target_link_libraries(plum_tests PRIVATE plum_app plum_dev plum_ecs plum_setting
 plum_target_defaults(plum_tests)
 target_compile_definitions(plum_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets"
   PLUM_TEMPLATE_FILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/template_files")
+# The same files through the CMake function (template_folder_test.cpp).
+plum_add_templates(plum_tests template_files NAME testTemplates INCLUDES template_file_types.hpp)
 # The guide's example pictures: their code and the guide must agree (guide_examples_test.cpp).
 target_link_libraries(plum_tests PRIVATE plum_guide_examples)
 target_compile_definitions(plum_tests PRIVATE

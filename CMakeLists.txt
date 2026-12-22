@@ -37,6 +37,7 @@ if(APPLE)
 endif()
 
 include(PlumTargets)
+include(PlumTemplates)
 include(PlumDependencies)
 
 enable_testing()

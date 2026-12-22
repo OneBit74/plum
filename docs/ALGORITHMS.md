@@ -675,6 +675,28 @@ in the same commit (see `CLAUDE.md`).
   cycles are refused when instantiating: `contains` walks the templates a template's
   instances come from). Cost: O(template entities x fields) JSON per marked template, plus
   O(instance entities) per instance; nothing for unmarked templates.
+- **Template update** (`updateTemplate`, `ecs/src/template_update.cpp`). The text is built as
+  a template of its own under another name (so an error changes nothing; uses of the
+  template being replaced are refused as cycles), then the existing tree is made equal to
+  it. Pairing, new entity -> existing one, only between two plain entities or two instances
+  of the same template: first named parts by their `part()` path anywhere in the tree, then
+  top-down among the children of paired parents: a nested instance's entities by the
+  template entity they come from; equal part names; equal contents (the subtree's
+  components as text, without part names and references: finds renamed entities and unnamed
+  ones that others were inserted before); at last unnamed ones in order. References are
+  pointed at the paired entities; entities get their new parents, parents first (so an
+  entity never lands below itself, also when parent and child change places); paired ones
+  take the new values member by member (undescribed members stay), unpaired new entities
+  move over as they are; unpaired existing ones are deleted (not event handlers); child
+  order is set. The normal sync then compares the template's snapshots. Cost: O(entities x
+  fields), plus O(children²) among unpaired siblings.
+- **Following template files** (`plum/dev/src/template_files.cpp`). A thread compares the
+  files' times and sizes every interval and reads a file once they stayed the same for one
+  interval (not half written); contents go to the UI thread. There changed files, files
+  that failed before, and files whose templates use a changed one (not those with unsaved
+  changes) are taken in rounds until a round takes none, so any order works. "Unsaved" is a
+  comparison of `writeTemplate`'s text with the one when the file was last read or saved.
+  Contents equal to the last known ones are ignored, so a save is not taken as a change.
 - **Parts** (`part`). Depth-first search for `Part{name}` below the instance, not entering
   nested instances (entities whose `InstanceOf` chain reaches a template root); a dotted
   path repeats the search from each found part.

@@ -30,14 +30,7 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
-
-// An application's component, outside plum::.
-namespace template_file_test {
-struct Health {
-  int points{100};
-  std::string name{};
-};
-}  // namespace template_file_test
+#include "template_file_types.hpp"
 
 namespace {
 

@@ -60,6 +60,14 @@ struct TemplateFileError {
 /// exist. On an error nothing is made. Not from event handlers (see afterEvents()).
 std::expected<flecs::entity, TemplateFileError> readTemplate(flecs::world& world, std::string_view text);
 
+/// Makes `templ` what a file's `text` describes, in place: the entities the text still
+/// describes stay the same ones (found by their Part, else by their contents or their
+/// place), so instances follow in the next syncTemplates() and keep their overrides and
+/// state. What the text does not describe goes, also what code added to the template; its
+/// event handlers and components a file cannot hold stay. The name must stay the same. On an
+/// error nothing changes. Not from event handlers.
+std::expected<void, TemplateFileError> updateTemplate(flecs::entity templ, std::string_view text);
+
 /// A template as a file, and what the file does not hold.
 struct TemplateText {
   std::string text;
@@ -82,7 +90,9 @@ namespace detail {
 // later steps do nothing and entities it returns are invalid.
 class TemplateBuilder {
  public:
-  explicit TemplateBuilder(flecs::world& world) : world_{world} {}
+  /// `replaces`: the template the new one is to become (see updateTemplate): made under
+  /// another name, and refused if it used `replaces`.
+  explicit TemplateBuilder(flecs::world& world, flecs::entity replaces = {}) : world_{world}, replaces_{replaces} {}
 
   flecs::entity root(const std::string& name);
   flecs::entity node(flecs::entity parent, const std::string& part);
@@ -113,6 +123,7 @@ class TemplateBuilder {
     int line;
   };
   flecs::world world_;
+  flecs::entity replaces_;
   flecs::entity root_;
   std::vector<Link> links_;
   TemplateFileError error_;

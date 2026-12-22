@@ -489,7 +489,10 @@ if (results.every((r) => r.startsWith('PASS'))) {
     }
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: templates printed \d+ lines, 0 things lost/, 'the template as a file');
-    for (let i = 0; i < 3; i++) {
+    await key('Tab', 'Tab', 9, '');  // Save: a page has no source tree
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: templates file cannot be saved/, 'no saving on the web');
+    for (let i = 0; i < 4; i++) {
       await shiftTab();
     }
     await shiftTab();

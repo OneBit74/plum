@@ -14,6 +14,33 @@
 
 namespace plum::detail {
 
+// A value of a described type, the type's default at first.
+class OwnedValue {
+ public:
+  OwnedValue(const flecs::world& world, flecs::entity type) : world_{world}, value_{ecs_value_new(world, type)} {}
+  ~OwnedValue() { ecs_value_fini(world_, &value_); }
+  OwnedValue(const OwnedValue&) = delete;
+  OwnedValue& operator=(const OwnedValue&) = delete;
+  [[nodiscard]] void* get() const { return value_.ptr; }
+  void copyTo(void* target) const {
+    ecs_value_t to{.type = value_.type, .ptr = target};
+    ecs_value_copy(world_, &to, &value_);
+  }
+
+ private:
+  flecs::world world_;
+  ecs_value_t value_;
+};
+
+/// Whether `templ` is `target` or contains an instance of it, also through other templates
+/// (templates.cpp).
+bool templateUses(flecs::entity templ, flecs::entity target);
+/// Deletes a template no instance was made from, with what the sync knows of it (templates.cpp).
+void dropTemplate(flecs::entity templ);
+/// Turns `existing` into `made`, a template read under another name, and drops `made`
+/// (template_update.cpp; see updateTemplate()).
+void replaceTemplate(flecs::entity existing, flecs::entity made);
+
 inline constexpr int kTemplateFileVersion = 1;
 inline constexpr const char* kTemplateFileHeader = "// PLUM template ";
 

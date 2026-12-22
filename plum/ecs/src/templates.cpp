@@ -15,6 +15,7 @@
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/reflection.hpp"
+#include "template_types.hpp"
 
 namespace plum {
 
@@ -529,12 +530,27 @@ void registerTemplateComponents(flecs::world& world) {
   world.component<Part>();
   world.component<OverriddenField>();
   world.component<TemplateOverrides>();
+  world.component<TemplateSource>();
   world.component<TemplateRegistry>();
+}
+
+bool detail::templateUses(flecs::entity templ, flecs::entity target) {
+  std::unordered_set<flecs::entity_t> seen;
+  return templ == target || contains(templ, target, seen);
+}
+
+void detail::dropTemplate(flecs::entity templ) {
+  flecs::world world = templ.world();
+  TemplateRegistry& reg = registry(world);
+  reg.snapshots.erase(templ.id());
+  std::erase(reg.changed, templ.id());
+  templ.destruct();
 }
 
 flecs::entity templateScope(flecs::world& world) {
   registerTemplateComponents(world);
-  return world.entity("plum::templates");
+  // Ordered: templatesOf() gives them in the order they were made.
+  return world.entity("plum::templates").add(flecs::OrderedChildren);
 }
 
 flecs::entity detail::newTemplate(flecs::world& world, std::string_view name) {

@@ -1,5 +1,7 @@
 // PLUM template 1
-// The card of the Gallery's Templates page, compiled in by gallery.cpp.
+// The card of the Gallery's Templates page. Compiled in (plum_add_templates in
+// sandbox/CMakeLists.txt); with dev tools, saving this file changes the running sandbox's
+// cards, and the page's Save button writes the template here.
 node("GalleryCard",
   LayoutItem{.width = SizeRule::fixed(64)},
   LayoutContainer{

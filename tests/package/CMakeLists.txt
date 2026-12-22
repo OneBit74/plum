@@ -16,6 +16,7 @@ find_package(Plum 0.1 REQUIRED)
 # Runs on the CPU only: shapes and measures text, edits text, registers ECS components.
 add_executable(package_check package_check.cpp)
 target_link_libraries(package_check PRIVATE Plum::plum)
+plum_add_templates(package_check templates INCLUDES price.hpp)
 if(EMSCRIPTEN)
   # Run by node, reading the font from the real file system.
   target_link_options(package_check PRIVATE -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1)

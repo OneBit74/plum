@@ -27,15 +27,18 @@
 #include "plum/assets/image_cache.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/dev/dev_mode.hpp"
+#include "plum/dev/template_files.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/template_folder.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/platform/window_component.hpp"
 #include "plum/render/renderer_component.hpp"
 #include "sandbox.hpp"
+#include "sandbox_templates.hpp"
 
 namespace {
 
@@ -160,6 +163,16 @@ int main() {
     // The sandbox's own component for the Inspector: edited there, and listed under
     // "Sandbox" in its Add component list.
     reflect<ClickCounter>(world, ComponentRole::Editable, "Sandbox").member(&ClickCounter::clicks, "clicks");
+    // The template files of sandbox/templates, compiled in. With dev tools the running
+    // sandbox follows the files in the source tree: change gallery_card.plum and the
+    // Gallery's cards change.
+    for (const TemplateProblem& problem : defineTemplates(world, sandbox_templates())) {
+      report("template file %s: %s", problem.file.c_str(), problem.message.c_str());
+    }
+    dev::watchTemplates(world, sandbox_templates(), {.reloaded = [](const dev::TemplateReload& reload) {
+      report("template file %s %s", reload.file.c_str(),
+             reload.error.empty() ? "taken" : ("line " + std::to_string(reload.line) + ": " + reload.error).c_str());
+    }});
     uiSystem = &ui;
     registerImageAssets(world, *images);
     // Text in the scene without a font of its own uses this one.

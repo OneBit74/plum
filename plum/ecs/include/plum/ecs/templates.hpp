@@ -72,6 +72,12 @@ struct TemplateOverrides {
   std::vector<OverriddenField> fields;
 };
 
+/// On a template's root: the file it came from (template_folder.hpp, dev/template_files.hpp).
+struct TemplateSource {
+  std::string directory;  // the folder in the source tree; empty: not known to this build
+  std::string file;       // relative to it, "card.plum"
+};
+
 /// Registers the template components (makeTemplate() and instantiate() do it).
 void registerTemplateComponents(flecs::world& world);
 

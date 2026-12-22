@@ -12,6 +12,8 @@ add_executable(sandbox
   widgets_window.cpp gallery.cpp)
 target_link_libraries(sandbox PRIVATE plum_accessibility plum_app plum_assets plum_dev plum_ecs plum_platform plum_render plum_profile_memory)
 target_compile_definitions(sandbox PRIVATE PLUM_SANDBOX_ASSETS_DIR="${PLUM_SANDBOX_ASSETS_DIR}")
+# templates/*.plum, defined and followed by main.cpp.
+plum_add_templates(sandbox templates)
 plum_target_defaults(sandbox)
 if(EMSCRIPTEN)
   set_target_properties(sandbox PROPERTIES SUFFIX ".html")

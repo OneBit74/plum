@@ -509,7 +509,7 @@ void registerOtherReflection(flecs::world& world) {
   events<AnimationFinished>(world);
   internal<AnimationClock, Bindings, Reflection, OptionalType, ColorMembers>(world);
   registerTemplateComponents(world);
-  internal<Template>(world);
+  internal<Template, TemplateSource>(world);
   as<InstanceOf>(world, kComputed).member(&InstanceOf::node, "node");
   as<Part>(world, kEditable).member(&Part::name, "name");
   as<OverriddenField>(world, kValue)
