@@ -248,8 +248,10 @@ TEST_F(TemplateFolderTest, AnUpdateWithAnErrorChangesNothing) {
 
 #if PLUM_DEV_TOOLS
 
-struct TemplateWatchTest : TemplateFolderTest {
-  TemplateWatchTest() {
+// The files' folder. The first base of the fixture, so it goes after the world, whose end
+// stops the thread looking at the files: Windows deletes nothing that is open.
+struct WatchedDirectory {
+  WatchedDirectory() {
     const auto* test = ::testing::UnitTest::GetInstance()->current_test_info();
     directory = std::filesystem::path{::testing::TempDir()} /
                 ("plum_templates_" + std::string{test->name()} +
@@ -258,8 +260,15 @@ struct TemplateWatchTest : TemplateFolderTest {
     std::filesystem::create_directories(directory);
     path = pathText(directory);
   }
-  ~TemplateWatchTest() override { std::filesystem::remove_all(directory.parent_path()); }
+  ~WatchedDirectory() { std::filesystem::remove_all(directory.parent_path()); }
+  WatchedDirectory(const WatchedDirectory&) = delete;
+  WatchedDirectory& operator=(const WatchedDirectory&) = delete;
 
+  std::filesystem::path directory;
+  std::string path;
+};
+
+struct TemplateWatchTest : WatchedDirectory, TemplateFolderTest {
   void write(const std::string& file, const std::string& text) const {
     std::filesystem::create_directories((directory / file).parent_path());
     std::ofstream{directory / file, std::ios::binary} << text;
@@ -296,8 +305,6 @@ struct TemplateWatchTest : TemplateFolderTest {
     runPosted(world);
     syncTemplates(world);
   }
-  std::filesystem::path directory;
-  std::string path;
   std::vector<std::string> reports;
 };
 
