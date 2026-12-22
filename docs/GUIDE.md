@@ -3037,7 +3037,8 @@ changed rows are touched. Keys are unique within a tree.
 | `size` | `float` | `0` | Text size, pixels per em. 0: the theme's `textSize`. |
 | `indent` | `float` | `16` | Pixels per depth level. |
 | `draggable` | `bool` | `false` | Rows can be dragged onto other rows (`TreeItemDropped`, above). |
-| `icons` | `std::vector<TreeIcon>` | empty | Drawings shown before the labels. `TreeIcon{path, stroke, color}`: a `Path` on a 16 x 16 square (scaled to the text size), drawn as lines `stroke` wide or filled (`0`), in `color` or the theme's `TextDim`. |
+| `dragOut` | `bool` | `false` | Items can be dragged out of the tree: `TreeItemDragged{key, position, released}` in every update of such a drag (window pixels) and at its release. The application shows what would happen and does it. |
+| `icons` | `std::vector<TreeIcon>` | empty | Drawings shown before the labels. `TreeIcon{path, stroke, color}`: a `Path` on a 16 x 16 square (scaled to the text size), drawn as lines `stroke` wide or filled (`0`), in `color` or the theme's `TextDim`; on the selected row in `TextOnAccent`, as the label. |
 
 Functions: `moveTreeItem(tree, key, target, place)` (above); `treeExpanded(view, key)`; `setTreeExpanded(tree, key, expanded)` (expanding also
 expands the item's ancestors, so it is shown); `treeRow(tree, key)` (the row entity, invalid
@@ -3131,6 +3132,7 @@ itself; capture only the other entities the callback changes.
 | `TreeSelectionChanged{key}` | `TreeView` | The user selected another item (click, arrow keys, typing). |
 | `TreeExpanded{key, expanded}` | `TreeView` | The user expanded or collapsed an item (its arrow, a double click, Right/Left). Add lazily loaded children here. |
 | `TreeActivated{key}` | `TreeView` | The user activated an item: Enter or a double click. |
+| `TreeItemDragged{key, position, released}` | `TreeView` (`dragOut`) | The user drags item `key` (the pointer is at `position`), or let it go (`released`). |
 | `TreeItemDropped{key, target, place}` | `TreeView` (`draggable`) | The user dropped item `key` before, after or inside item `target` (never onto itself or into its own subtree). `moveTreeItem()` moves it in `items`. |
 | `TabDockRequested{index, stack, side, tabs}` | `Tabs` in a `DockSpace` | Tab `index` of `tabs` was released over `stack` off the bars: dock it at `side` (`dockTab`). Arrives at the `DockSpace`. |
 | `SplitResized{before}` | `SplitPane` | The user moved the divider after pane `before` (pointer or arrow keys); `ratios` are written already. |
@@ -4290,6 +4292,19 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   - a **font** (TTF, OTF) as sample lines of 12 to 56 px in a script it has (Latin, Hebrew,
     Arabic, Greek or Cyrillic), or the text typed into the field above them;
   - other files have no preview, and a file that cannot be read says so.
+
+  **Drag a file** out of the tree to use it; a label at the pointer says what letting it go
+  does, and every drop is an undo step:
+  - an image onto *Details*: the selected entity's image (`ImageVisual`, added or changed; an
+    image shown in its own size takes the new one's);
+  - an image onto *Render*: a new child of what is outlined there, the nearest container
+    around the pointer (which lays it out) or else the shown entity (then it is where it was
+    dropped). It is selected, and the Assets tab stays in front;
+  - a font onto *Details* or onto a text in *Render*: that text's font.
+
+  With a template selected the template gets it, and with it every instance. Panels torn off
+  into other windows than the Assets panel's take no drops.
+
   Folders are read when they are opened and again at most once a second while frames are
   drawn, so new files show up (at the latest when the pointer moves over the window) and a
   previewed file that changed is loaded again. Previews go through the application's

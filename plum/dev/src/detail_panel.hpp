@@ -68,6 +68,8 @@ class DetailPanel {
 
   /// The editor of `path` of `component` (see FieldEditor); invalid when not shown.
   [[nodiscard]] flecs::entity editor(flecs::entity component, std::string_view path) const;
+  /// The panel's area.
+  [[nodiscard]] flecs::entity panel() const { return panel_; }
   /// The "Add component" dropdown (invalid while nothing is shown).
   [[nodiscard]] flecs::entity addDropdown() const { return add_; }
   /// A component section's header row (a click folds the section) and remove button.

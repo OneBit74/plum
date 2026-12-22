@@ -17,6 +17,7 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <limits>
 #include <map>
@@ -51,6 +52,7 @@
 #include "theme_panel.hpp"
 #include "detail_panel.hpp"
 #include "handles.hpp"
+#include "panel_parts.hpp"
 #include "render_view.hpp"
 #include "select_mode.hpp"
 #include "template_panel.hpp"
@@ -188,6 +190,7 @@ class Inspector final : public DevHooks {
     }
     ui_->update(root_, devInput_, renderer);
     renderer_ = &renderer;
+    updateAssetDrag();
     if (render_) {
       showInView(ui);  // what that update selected
     }
@@ -342,6 +345,146 @@ class Inspector final : public DevHooks {
     }
   }
 
+  // --- Files dragged out of the Assets panel ---
+
+  // What letting the file go would do, and in the application which entity it concerns.
+  struct AssetDrop {
+    std::string says;
+    flecs::entity entity{};     // gets the image or font, or the new child; invalid: nothing happens
+    bool child{false};          // a new image in it
+    glm::vec2 position{0.0F};   // ... there, in its coordinates
+    flecs::entity outlined{};   // in the render view
+  };
+
+  // Whether `at` (Inspector window pixels) is on a panel that shows, in its own coordinates.
+  [[nodiscard]] bool isOnPanel(flecs::entity panel, glm::vec2 at) const {
+    if (!panel.is_valid() || !panel.is_alive() || !isShown(panel) || windowOf(panel) != windowOf(assets_->tree())) {
+      return false;
+    }
+    const WorldTransform2D* world = panel.try_get<WorldTransform2D>();
+    const LayoutRect* rect = panel.try_get<LayoutRect>();
+    if (world == nullptr || rect == nullptr || std::abs(glm::determinant(world->matrix)) < 1.0e-12F) {
+      return false;
+    }
+    const glm::vec2 local = transformPoint(glm::inverse(world->matrix), at);
+    return local.x >= 0.0F && local.y >= 0.0F && local.x <= rect->size.x && local.y <= rect->size.y;
+  }
+
+  [[nodiscard]] AssetDrop assetDropAt(const std::string& path, AssetKind kind, glm::vec2 at) const {
+    const bool onDetails = detail_ && isOnPanel(detail_->panel(), at);
+    const bool onRender = !onDetails && render_ && isOnPanel(render_->panel(), at);
+    const std::string file = path.substr(path.rfind('/') + 1);
+    if (!onDetails && !onRender) {
+      return {.says = file};
+    }
+    if (kind != AssetKind::Image && kind != AssetKind::Font) {
+      return {.says = file + ": only images and fonts can be used"};
+    }
+    if (!selected().is_valid()) {
+      return {.says = file + ": select an entity first"};
+    }
+    if (onDetails) {
+      const flecs::entity entity = selected();
+      if (!StructureEditor::canUseAsset(entity, kind)) {
+        return {.says = file + ": " + entityShortLabel(entity) + " has no text"};
+      }
+      return {.says = (kind == AssetKind::Font      ? "Font of "
+                       : entity.has<ImageVisual>() ? "New image of "
+                                                   : "Image of ") +
+                      entityShortLabel(entity),
+              .entity = entity};
+    }
+    const std::optional<glm::mat3> view = render_->transform();
+    const flecs::entity root = render_->root();
+    if (!view || !root.is_valid() || std::abs(glm::determinant(*view)) < 1.0e-12F) {
+      return {.says = file + ": nothing is drawn here"};
+    }
+    const glm::vec2 inApplication = transformPoint(glm::inverse(*view), at);
+    const flecs::entity hit = pickVisual(root, inApplication, renderer_);
+    // Up from what is drawn there to the first entity that can use it; for an image one that
+    // arranges its children, else the view's root.
+    for (flecs::entity e = hit.is_valid() ? hit : root; e.is_valid() && e.id() != 0; e = e.parent()) {
+      const flecs::entity standsFor = standsForTemplate(e);
+      const flecs::entity entity = standsFor.is_valid() ? standsFor : e;
+      if (kind == AssetKind::Font && StructureEditor::canUseAsset(e, kind)) {
+        return {.says = "Font of " + entityShortLabel(entity), .entity = entity, .outlined = e};
+      }
+      if (kind == AssetKind::Image && (e.has<LayoutContainer>() || e == root) && StructureEditor::canHoldChildren(entity) &&
+          (!standsFor.is_valid() || !e.has<WidgetPart>())) {
+        const WorldTransform2D* world = e.try_get<WorldTransform2D>();
+        const bool usable = world != nullptr && std::abs(glm::determinant(world->matrix)) >= 1.0e-12F;
+        return {.says = "Add to " + entityShortLabel(entity),
+                .entity = entity,
+                .child = true,
+                .position = usable ? transformPoint(glm::inverse(world->matrix), inApplication) : glm::vec2{0.0F},
+                .outlined = e};
+      }
+      if (e == root) {
+        break;
+      }
+    }
+    return {.says = file + (kind == AssetKind::Font ? ": no text here" : ": nothing here can hold it")};
+  }
+
+  // A file dragged from the Assets panel: a label at the pointer says what letting it go
+  // there does, and the release does it (after the Inspector's update, outside its events).
+  void updateAssetDrag() {
+    const std::optional<AssetBrowser::Drag> drag = assets_ ? assets_->takeDrag() : std::nullopt;
+    if (!drag) {
+      return;  // none, or the pointer rests: what is shown stays
+    }
+    const AssetKind kind = assetKind(std::filesystem::path{std::u8string{drag->path.begin(), drag->path.end()}});
+    const AssetDrop drop = assetDropAt(drag->path, kind, drag->position);
+    assetTarget_ = drag->released ? flecs::entity{} : drop.outlined;
+    if (!drag->released) {
+      showAssetLabel(drop.says, drag->position);
+      return;
+    }
+    hideAssetLabel();
+    if (!drop.entity.is_valid()) {
+      return;
+    }
+    if (!drop.child) {
+      editor_->useAsset(drop.entity, kind, drag->path);
+    } else if (const flecs::entity made = editor_->addImage(drop.entity, drag->path, drop.position); made.is_valid()) {
+      const flecs::entity shown = render_->root();
+      select(made, false);  // the Assets panel stays in front, for the next file
+      if (!templateHolding(made).is_valid() && shown.is_valid()) {
+        render_->pickedInView(made);  // the view stays on what it shows
+      }
+    }
+    viewPicker_.forget();
+  }
+
+  void showAssetLabel(const std::string& text, glm::vec2 at) {
+    const flecs::entity window = windowOf(assets_->tree());
+    if (!assetLabel_.is_valid() || !assetLabel_.is_alive()) {
+      assetLabel_ = spawn(window, floatingAt({0.0F, 0.0F}), DrawOrder{.z = kAssetLabelZ},
+                          LayoutContainer{.direction = LayoutDirection::Row, .padding = {8, 4, 8, 4}},
+                          LayoutItem{SizeRule::fit(), SizeRule::fit()}, surface(ThemeColor::Raised, ThemeRadius::Control),
+                          BorderVisual{.width = 1.0F}, ShadowVisual{});
+      assetLabel_.ensure<Themed>().border = ThemeColor::Accent;
+      makeLabel(assetLabel_, "", kAssetLabelSize).set<DrawOrder>({.z = kAssetLabelZ + 1.0F});  // z is not inherited
+    }
+    assetLabel_.children([&](flecs::entity label) {
+      if (label.has<TextVisual>()) {
+        setText(label, text);
+      }
+    });
+    const WorldTransform2D* world = window.try_get<WorldTransform2D>();
+    const glm::vec2 local = world != nullptr ? transformPoint(glm::inverse(world->matrix), at) : at;
+    assetLabel_.ensure<Transform2D>().position = local + glm::vec2{14.0F, 10.0F};  // clear of the pointer
+    assetLabel_.modified<Transform2D>();
+    requestFrame(*world_);
+  }
+  void hideAssetLabel() {
+    if (assetLabel_.is_valid() && assetLabel_.is_alive()) {
+      assetLabel_.destruct();
+      requestFrame(*world_);
+    }
+    assetLabel_ = {};
+  }
+
   // The wheel over the render view's panel: pans it; with Ctrl (a pinch in browsers) or the
   // platform's primary modifier, zooms it about the pointer. Not while a handle is dragged.
   void onViewWheel(const WheelTurned& wheel) {
@@ -370,6 +513,9 @@ class Inspector final : public DevHooks {
       if (handle == Handle::None || handle == Handle::Move) {
         target = pickVisual(render_->root(), transformPoint(glm::inverse(*view), pointer->position), &renderer);
       }
+    }
+    if (assetTarget_.is_valid()) {
+      target = assetTarget_.is_alive() ? assetTarget_ : flecs::entity{};  // where a dragged file would go
     }
     if (target != viewHover_->target()) {
       requestFrame(appRoot.world());  // drawn where the pointer is now
@@ -432,12 +578,18 @@ class Inspector final : public DevHooks {
   [[nodiscard]] bool enabled() const { return enabled_; }
   [[nodiscard]] flecs::entity window() const { return window_; }
 
-  void select(flecs::entity entity) {
+  // `showTree`: brings the tree that lists it to the front.
+  void select(flecs::entity entity, bool showTree = true) {
     selected_ = entity;
     const bool ofTemplate = templateHolding(entity).is_valid();
     revealSelection_ = entity.is_valid() && !ofTemplate;
     if (templates_ && ofTemplate) {
       templates_->reveal();
+    }
+    if (!showTree) {
+      return;
+    }
+    if (templates_ && ofTemplate) {
       showPage(templates_->page(), "templates");
     } else if (entity.is_valid() && entitiesPage_.is_alive()) {
       showPage(entitiesPage_, "entities");
@@ -663,6 +815,8 @@ class Inspector final : public DevHooks {
     dock_ = {};
     templates_.reset();
     entitiesPage_ = {};
+    assetLabel_ = {};
+    assetTarget_ = {};
     inView_ = {};
     detail_.reset();     // after its entities and their handlers are gone
     render_.reset();
@@ -1285,6 +1439,12 @@ class Inspector final : public DevHooks {
   AssetBrowserState shownAssets_;
   std::unique_ptr<AssetBrowser> assets_;
   std::unique_ptr<ThemePanel> theme_;
+  // A file being dragged out of it: the label at the pointer, and the entity outlined in the
+  // render view (in the application's world).
+  flecs::entity assetLabel_;
+  flecs::entity assetTarget_;
+  static constexpr float kAssetLabelZ = 3.0e4F;  // over the panels and what the render view draws
+  static constexpr float kAssetLabelSize = 13.0F;
 };
 
 Inspector* inspectorOf(const UiSystem& ui) { return dynamic_cast<Inspector*>(ui.devHooks()); }

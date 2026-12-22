@@ -15,6 +15,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <flecs.h>
@@ -65,6 +66,15 @@ class AssetBrowser {
   /// backdrop of the image (under it: it is part of the Inspector's scene).
   void draw(IRenderer& renderer) const;
 
+  /// A file being dragged out of the tree (Inspector window pixels), as of the last update;
+  /// taken once. A drag ends with `released`.
+  struct Drag {
+    std::string path;
+    glm::vec2 position{0.0F};
+    bool released{false};
+  };
+  [[nodiscard]] std::optional<Drag> takeDrag() { return std::exchange(drag_, std::nullopt); }
+
   [[nodiscard]] flecs::entity tree() const { return tree_; }
   /// The preview pane: the image, the sample lines or a note are in it.
   [[nodiscard]] flecs::entity preview() const { return preview_; }
@@ -113,6 +123,7 @@ class AssetBrowser {
   std::optional<float> readAt_;                // when the folders were last read
   std::string loaded_;                         // what the preview shows
   std::optional<Stamp> loadedStamp_;
+  std::optional<Drag> drag_;
 };
 
 }  // namespace plum::dev

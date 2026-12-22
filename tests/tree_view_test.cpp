@@ -299,6 +299,33 @@ TEST_F(DraggableTreeTest, ARowDroppedOnAnotherAsksToMoveItBeforeIntoOrAfterIt) {
   }
 }
 
+TEST_F(DraggableTreeTest, ItemsDraggedOutAreReportedUntilTheRelease) {
+  makeDraggable({});
+  tree.ensure<TreeView>().draggable = false;
+  tree.ensure<TreeView>().dragOut = true;
+  tree.modified<TreeView>();
+  std::vector<plum::TreeItemDragged> seen;
+  tree.observe<plum::TreeItemDragged>([&](plum::TreeItemDragged& e) { seen.push_back(e); });
+  const glm::vec2 from = inRow(6, 0.5F);
+  frame({.position = from});
+  frame({.position = from, .primaryDown = true});
+  frame({.position = from + glm::vec2{2, 0}, .primaryDown = true});
+  EXPECT_TRUE(seen.empty()) << "not a drag yet";
+  const glm::vec2 outside{700, 500};
+  frame({.position = outside, .primaryDown = true});
+  ASSERT_EQ(seen.size(), 1U);
+  EXPECT_EQ(seen[0].key, 6U);
+  EXPECT_EQ(seen[0].position, outside);
+  EXPECT_FALSE(seen[0].released);
+  release(outside);
+  ASSERT_EQ(seen.size(), 2U);
+  EXPECT_TRUE(seen[1].released);
+  // Over other rows nothing is offered: the tree does not take its items back.
+  dragTo(inRow(6, 0.5F), inRow(1, 0.5F));
+  release(inRow(1, 0.5F));
+  EXPECT_TRUE(drops.empty());
+}
+
 TEST_F(TreeViewTest, MoveTreeItemMovesASubtreeAndItsDepthsFollow) {
   // Fruit (Apple, Pear) into Vegetables, after Leek.
   ASSERT_TRUE(plum::moveTreeItem(tree, 1, 4, plum::TreeDropPlace::Inside));
@@ -442,6 +469,16 @@ TEST_F(TreeViewTest, IconsStandBeforeTheLabelAndFollowTheItems) {
   EXPECT_FLOAT_EQ(icon(4).get<plum::PathVisual>().stroke->width, 2.0F);
   EXPECT_EQ(icon(4).get<plum::PathVisual>().stroke->color, plum::Theme::dark()[plum::ThemeColor::TextDim]);
   EXPECT_FALSE(icon(6).is_valid());
+
+  // On the selected row in the label's color; its own again afterwards.
+  tree.ensure<TreeView>().selected = 1;
+  tree.modified<TreeView>();
+  frame();
+  EXPECT_EQ(icon(1).get<plum::PathVisual>().fill, plum::Theme::dark()[plum::ThemeColor::TextOnAccent]);
+  tree.ensure<TreeView>().selected.reset();
+  tree.modified<TreeView>();
+  frame();
+  EXPECT_EQ(icon(1).get<plum::PathVisual>().fill, kRed);
 
   // The theme, and an item that loses or changes its icon.
   world.set<plum::Theme>(plum::Theme::light());

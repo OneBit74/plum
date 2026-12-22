@@ -194,6 +194,36 @@ class Move final : public UndoCommand {
   int& writes_;
 };
 
+// A component's value before and after a change (nullopt: the entity had none). The values
+// themselves, not their JSON: with the shares of images and fonts given without a path.
+template <typename C>
+class ValueChange final : public UndoCommand {
+ public:
+  ValueChange(flecs::entity entity, std::optional<C> before, std::optional<C> after, int& writes)
+      : entity_(entity), before_(std::move(before)), after_(std::move(after)), writes_(writes) {}
+  void undo() override { put(before_); }
+  void redo() override { put(after_); }
+
+ private:
+  void put(const std::optional<C>& value) {
+    if (!entity_.is_alive()) {
+      return;
+    }
+    if (value) {
+      entity_.set<C>(*value);
+    } else {
+      entity_.remove<C>();
+    }
+    markLayoutDirty(entity_);
+    templateChanged(entity_);
+    ++writes_;
+  }
+  flecs::entity entity_;
+  std::optional<C> before_;
+  std::optional<C> after_;
+  int& writes_;
+};
+
 // What the entities of a subtree are instances of, before and after Make template.
 class Origins final : public UndoCommand {
  public:
@@ -478,6 +508,52 @@ flecs::entity StructureEditor::add(flecs::entity parent, NewEntity kind) {
       break;
     case NewEntity::Button: made = makeButton(parent, "Button"); break;
   }
+  markLayoutDirty(parent);
+  templateChanged(parent);
+  ++writes_;
+  history_.push("Add " + entityShortLabel(made),
+                std::make_unique<Presence>(made, parent, indexIn(parent, made), true, writes_));
+  return made;
+}
+
+bool StructureEditor::canUseAsset(flecs::entity entity, AssetKind kind) {
+  if (!entity.is_valid() || !entity.is_alive() || insideDeleted(entity)) {
+    return false;
+  }
+  return kind == AssetKind::Image || (kind == AssetKind::Font && entity.has<TextVisual>());
+}
+
+bool StructureEditor::useAsset(flecs::entity entity, AssetKind kind, const std::string& path) {
+  if (!canUseAsset(entity, kind)) {
+    return false;
+  }
+  if (kind == AssetKind::Image) {
+    const ImageVisual* had = entity.try_get<ImageVisual>();
+    const std::optional<ImageVisual> before = had != nullptr ? std::optional{*had} : std::nullopt;
+    ImageVisual image = before.value_or(ImageVisual{});
+    if (image.image && image.size == glm::vec2{image.image.size()}) {
+      image.size = {};  // its own size: the new image's
+    }
+    image.path = path;
+    history_.perform((before ? "Change image of " : "Add image to ") + entityShortLabel(entity),
+                     std::make_unique<ValueChange<ImageVisual>>(entity, before, image, writes_));
+    return true;
+  }
+  const TextVisual before = entity.get<TextVisual>();
+  TextVisual text = before;
+  text.fontPath = path;
+  history_.perform("Change font of " + entityShortLabel(entity),
+                   std::make_unique<ValueChange<TextVisual>>(entity, before, text, writes_));
+  return true;
+}
+
+flecs::entity StructureEditor::addImage(flecs::entity parent, const std::string& path, glm::vec2 position) {
+  if (!canHoldChildren(parent)) {
+    return {};
+  }
+  const bool placed = parent.has<LayoutContainer>();
+  const flecs::entity made =
+      spawn(parent, Transform2D{.position = placed ? glm::vec2{0.0F} : position}, ImageVisual{.path = path});
   markLayoutDirty(parent);
   templateChanged(parent);
   ++writes_;

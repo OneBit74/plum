@@ -128,11 +128,12 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
       spawn(split_, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
             LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{.horizontal = true},
             surface(ThemeColor::Surface, ThemeRadius::Control));
-  tree_ = spawn(scroll, TreeView{.size = textSize, .icons = assetIcons()});
+  tree_ = spawn(scroll, TreeView{.size = textSize, .dragOut = true, .icons = assetIcons()});
   if (root_) {
     std::error_code error;
     const fs::path absolute = fs::absolute(*root_, error);
-    tree_.set<Tooltip>({.text = "The files in " + pathText(error ? *root_ : absolute)});
+    tree_.set<Tooltip>({.text = "The files in " + pathText(error ? *root_ : absolute) +
+                                  ". Drag an image or a font onto Details or Render to use it"});
   }
   // The tree's handlers only note what to do: loading happens in refresh(), outside the
   // delivery of events.
@@ -153,6 +154,12 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
     if (event.key != 0 && event.key <= paths_.size()) {
       state_.selected = paths_[event.key - 1];
       requestFrame(tree_.world());
+    }
+  });
+
+  tree_.observe<TreeItemDragged>([this](TreeItemDragged& event) {
+    if (event.key != 0 && event.key <= paths_.size()) {
+      drag_ = Drag{.path = paths_[event.key - 1], .position = event.position, .released = event.released};
     }
   });
 

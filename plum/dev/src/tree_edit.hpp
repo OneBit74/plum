@@ -25,6 +25,7 @@
 
 #include "plum/core/undo.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "asset_browser.hpp"
 
 namespace plum::dev {
 
@@ -84,6 +85,16 @@ class StructureEditor {
   [[nodiscard]] static flecs::entity userOf(flecs::entity templ);
   /// Gives a field of an instance its template's value again; false when it has it.
   bool revert(flecs::entity entity, flecs::entity component, const std::string& field);
+
+  /// Whether `entity` can use a file of `kind`: an image anything, a font what has a text.
+  [[nodiscard]] static bool canUseAsset(flecs::entity entity, AssetKind kind);
+  /// Gives `entity` an image (its ImageVisual, added when it has none; an image shown in
+  /// its own size takes the new one's) or its text a font, by the asset path; false when
+  /// it cannot use it.
+  bool useAsset(flecs::entity entity, AssetKind kind, const std::string& path);
+  /// A new last child of `parent` that shows an image, at `position` (its center, in the
+  /// parent's coordinates) unless layout places it; invalid when not allowed.
+  flecs::entity addImage(flecs::entity parent, const std::string& path, glm::vec2 position);
 
  private:
   UndoStack& history_;

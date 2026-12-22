@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <fstream>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -25,6 +26,9 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/spawn.hpp"
+#include "plum/ecs/templates.hpp"
+#include "plum/ecs/undo.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -227,7 +231,7 @@ TEST_F(AssetBrowserTest, EveryRowHasTheIconOfItsKind) {
   open();
   setTreeExpanded(dev::assetTree(*ui), dev::assetTree(*ui).get<TreeView>().items[0].key, true);
   select("fonts/inter.ttf");
-  const TreeView& view = dev::assetTree(*ui).get<TreeView>();
+  const TreeView view = dev::assetTree(*ui).get<TreeView>();
   const std::vector<TreeIcon> icons = dev::assetIcons();
   EXPECT_EQ(view.icons, icons);
   const auto iconOf = [&](std::string_view label) {
@@ -242,6 +246,198 @@ TEST_F(AssetBrowserTest, EveryRowHasTheIconOfItsKind) {
             static_cast<int>(dev::AssetKind::Image));
   select("click.wav");
   EXPECT_TRUE(says("sound file"));
+}
+
+// Files dragged out of the tree, by the pointer in the Inspector's window.
+class AssetDragTest : public AssetBrowserTest {
+ protected:
+  void SetUp() override {
+    AssetBrowserTest::SetUp();
+    registerCaches();
+  }
+  void openWith(flecs::entity selected) {
+    open();
+    dev::selectAsset(*ui, "images/icon.png");  // opens the folder
+    dev::select(*ui, selected);
+    showAssets();
+  }
+  void showAssets() {
+    frame();
+    const flecs::entity tabs = assetTabs();
+    const Tabs bar = tabs.get<Tabs>();
+    tabs.ensure<Tabs>().selected = static_cast<int>(std::ranges::find(bar.labels, std::string{"Assets"}) - bar.labels.begin());
+    tabs.modified<Tabs>();
+    frame();
+    frame();
+    frame();
+  }
+  void pointer(glm::vec2 at, bool down) {
+    system.made.front()->pointerState = {.position = at, .primaryDown = down, .inside = true};
+    frame();
+  }
+  static glm::vec2 centerOf(flecs::entity e) {
+    return transformPoint(e.get<WorldTransform2D>().matrix, e.get<LayoutRect>().size * 0.5F);
+  }
+  // Holds the file `label` over `to`.
+  void drag(std::string_view label, glm::vec2 to) {
+    const flecs::entity tree = dev::assetTree(*ui);
+    const auto item = std::ranges::find(tree.get<TreeView>().items, std::string{label}, &TreeItem::label);
+    ASSERT_NE(item, tree.get<TreeView>().items.end()) << label;
+    const flecs::entity row = treeRow(tree, item->key);
+    ASSERT_TRUE(row.is_valid()) << label;
+    const glm::vec2 from = centerOf(row);
+    pointer(from, false);
+    pointer(from, true);
+    pointer(glm::mix(from, to, 0.5F), true);
+    pointer(to, true);
+    pointer(to, true);
+  }
+  void drop(std::string_view label, glm::vec2 to) {
+    drag(label, to);
+    pointer(to, false);
+    frame();
+  }
+  [[nodiscard]] glm::vec2 onDetails() const {
+    const flecs::entity x = dev::detailEditor(*ui, world->component<Transform2D>(), "position.x");
+    return centerOf(x);
+  }
+  [[nodiscard]] glm::vec2 inView(glm::vec2 at) const {
+    return transformPoint(dev::renderViewTransform(*ui).value_or(glm::mat3{1.0F}), at);
+  }
+  [[nodiscard]] bool inspectorSays(std::string_view text) const {
+    bool found = false;
+    dev::inspectorWindow(*ui).world().each([&](const TextVisual& visual) { found = found || visual.text.contains(text); });
+    return found;
+  }
+  static std::vector<flecs::entity> imagesIn(flecs::entity parent) {
+    std::vector<flecs::entity> found;
+    parent.children([&](flecs::entity c) {
+      if (c.has<ImageVisual>()) {
+        found.push_back(c);
+      }
+    });
+    return found;
+  }
+};
+
+TEST_F(AssetDragTest, AnImageDroppedOnTheDetailsIsTheSelectedEntitys) {
+  const flecs::entity box = spawn(root, Transform2D{.position = {50, 50}}, BoxVisual{.size = {60, 60}});
+  openWith(box);
+  std::optional<float> labelZ;
+  std::vector<Box> drawn;
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const Text& text) {
+    if (text.utf8.contains("Image of Box")) {
+      labelZ = text.z;
+    }
+  });
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const Box& b) { drawn.push_back(b); });
+  drag("icon.png", onDetails());
+  EXPECT_TRUE(inspectorSays("Image of Box"));
+  // The label is drawn in front of everything, its text in front of its box.
+  ASSERT_TRUE(labelZ.has_value());
+  for (const Box& b : drawn) {
+    EXPECT_GT(*labelZ, b.z);
+  }
+  EXPECT_FALSE(box.has<ImageVisual>()) << "only at the release";
+  pointer(onDetails(), false);
+  frame();
+  ASSERT_TRUE(box.has<ImageVisual>());
+  EXPECT_EQ(box.get<ImageVisual>().path, "images/icon.png");
+  EXPECT_EQ(box.get<ImageVisual>().size, glm::vec2(128, 128));
+  EXPECT_FALSE(inspectorSays("Image of Box"));
+  EXPECT_EQ(dev::selected(*ui), box);
+
+  // Another one in its place, with its own size; a size that was set stays.
+  drop("Pixels.PNG", onDetails());
+  EXPECT_EQ(box.get<ImageVisual>().path, "images/Pixels.PNG");
+  EXPECT_EQ(box.get<ImageVisual>().size, glm::vec2(4, 2));
+  box.ensure<ImageVisual>().size = {30, 30};
+  box.modified<ImageVisual>();
+  drop("icon.png", onDetails());
+  EXPECT_EQ(box.get<ImageVisual>().size, glm::vec2(30, 30));
+  dev::undoStack(*ui)->undo();
+  dev::undoStack(*ui)->undo();
+  EXPECT_EQ(box.get<ImageVisual>().path, "images/icon.png");
+  EXPECT_EQ(box.get<ImageVisual>().size, glm::vec2(128, 128));
+  dev::undoStack(*ui)->undo();
+  EXPECT_FALSE(box.has<ImageVisual>());
+}
+
+TEST_F(AssetDragTest, AnImageDroppedInTheRenderViewIsANewChildWhereItWasDropped) {
+  // Turned and scaled: the place is found in the parent's own coordinates.
+  const flecs::entity card = spawn(root, Transform2D{.position = {300, 200}, .rotation = 0.6F, .scale = {1.5F, 1.5F}},
+                                   BoxVisual{.size = {200, 100}, .pivot = {0, 0}});
+  openWith(card);
+  const glm::vec2 local{150, 30};
+  drop("icon.png", inView(transformPoint(card.get<WorldTransform2D>().matrix, local)));
+  ASSERT_EQ(imagesIn(card).size(), 1U);
+  const flecs::entity made = imagesIn(card)[0];
+  EXPECT_NEAR(made.get<Transform2D>().position.x, local.x, 0.01F);
+  EXPECT_NEAR(made.get<Transform2D>().position.y, local.y, 0.01F);
+  EXPECT_EQ(dev::selected(*ui), made);
+  EXPECT_TRUE(dev::assetTree(*ui).is_valid());
+  EXPECT_EQ(assetTabs().get<Tabs>().labels[static_cast<std::size_t>(assetTabs().get<Tabs>().selected)], "Assets");
+  dev::undoStack(*ui)->undo();
+  frame();
+  EXPECT_TRUE(imagesIn(card).empty());
+}
+
+TEST_F(AssetDragTest, InAContainerLayoutPlacesTheImage) {
+  const flecs::entity column = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{},
+                                     LayoutContainer{.direction = LayoutDirection::Column, .padding = glm::vec4{10}, .gap = 5},
+                                     LayoutItem{SizeRule::fixed(200), SizeRule::fit()});
+  const flecs::entity box = spawn(column, BoxVisual{}, LayoutItem{SizeRule::fixed(50), SizeRule::fixed(50)});
+  openWith(column);
+  // Over the box, which holds nothing itself: into the column around it.
+  drop("Pixels.PNG", inView(centerOf(box)));
+  ASSERT_EQ(imagesIn(column).size(), 1U);
+  EXPECT_TRUE(imagesIn(box).empty());
+  const flecs::entity made = imagesIn(column)[0];
+  frame();
+  ASSERT_TRUE(made.has<LayoutRect>());
+  EXPECT_EQ(made.get<LayoutRect>().size, glm::vec2(4, 2));
+  EXPECT_FLOAT_EQ(made.get<Transform2D>().position.y, 65);
+}
+
+TEST_F(AssetDragTest, AFontGoesToATextAndOtherFilesNowhere) {
+  const flecs::entity box = spawn(root, Transform2D{.position = {50, 50}}, BoxVisual{.size = {60, 60}});
+  const flecs::entity text = spawn(root, Transform2D{.position = {50, 200}}, TextVisual{.text = "Hello"});
+  openWith(box);
+  dev::selectAsset(*ui, "fonts/inter.ttf");
+  frame();
+  frame();
+  drop("inter.ttf", onDetails());
+  EXPECT_EQ(dev::undoStack(*ui)->undoCount(), 0U) << "a box has no text";
+  dev::select(*ui, text);
+  showAssets();
+  drop("inter.ttf", onDetails());
+  EXPECT_EQ(text.get<TextVisual>().fontPath, "fonts/inter.ttf");
+  dev::undoStack(*ui)->undo();
+  EXPECT_EQ(text.get<TextVisual>().fontPath, "");
+  drag("readme.txt", onDetails());
+  EXPECT_TRUE(inspectorSays("only images and fonts"));
+  pointer(onDetails(), false);
+  drop("icon.png", {5, 5});  // on neither panel
+  EXPECT_FALSE(text.has<ImageVisual>());
+  EXPECT_EQ(dev::undoStack(*ui)->undoCount(), 0U);
+}
+
+TEST_F(AssetDragTest, ATemplateGetsTheImageAndSoDoItsInstances) {
+  const flecs::entity card = makeTemplate(*world, "Card", BoxVisual{}, LayoutContainer{.padding = glm::vec4{20}},
+                                          LayoutItem{SizeRule::fixed(200), SizeRule::fixed(100)});
+  const flecs::entity one = instantiate(root, card);
+  openWith(card);
+  const ClipRect pane = transformedBounds(dev::renderView(*ui).get<WorldTransform2D>().matrix, glm::vec2{0.0F},
+                                          dev::renderView(*ui).get<LayoutRect>().size);
+  drop("icon.png", (pane.min + pane.max) * 0.5F);
+  frame();
+  EXPECT_EQ(imagesIn(card).size(), 1U);
+  ASSERT_EQ(imagesIn(one).size(), 1U);
+  EXPECT_EQ(imagesIn(one)[0].get<ImageVisual>().path, "images/icon.png");
+  dev::undoStack(*ui)->undo();
+  frame();
+  frame();
+  EXPECT_TRUE(imagesIn(one).empty());
 }
 
 TEST_F(AssetBrowserTest, AnImageIsFittedOverACheckeredBackdropInTheInspectorsWindow) {

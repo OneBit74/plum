@@ -783,6 +783,36 @@ if (results.every((r) => r.startsWith('PASS'))) {
     if (assetShot.result?.data) {
       fs.writeFileSync(screenshot.replace(/\.png$/, '-assets.png'), Buffer.from(assetShot.result.data, 'base64'));
     }
+    // An image dragged from the panel onto the render view: a new child of what is there.
+    await click(folder.x, folder.y);
+    await key('ArrowLeft', 'ArrowLeft', 37, '');
+    await key('ArrowDown', 'ArrowDown', 40, '');
+    await expectLine(/sandbox: inspector asset images$/, 'the images folder');
+    await key('ArrowRight', 'ArrowRight', 39, '');
+    await sleep(200);
+    // By its first letter: a tiny one, so the panel it goes into keeps its size and place.
+    await key('p', 'KeyP', 80, 'p');
+    await expectLine(/sandbox: inspector asset images\/pixels-4x2\.png$/, 'an image');
+    const imageRow = await anchorOf('InspectorAssetImage');
+    const target = { x: panned.move.x, y: panned.move.y + 60 };  // its middle is above the visible part
+    const mouse = (type, x, y, buttons) =>
+      send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: 1 });
+    await mouse('mouseMoved', imageRow.x, imageRow.y, 0);
+    await sleep(60);
+    await mouse('mousePressed', imageRow.x, imageRow.y, 1);
+    await sleep(60);
+    for (let i = 1; i <= 8; ++i) {
+      await mouse('mouseMoved', imageRow.x + ((target.x - imageRow.x) * i) / 8, imageRow.y + ((target.y - imageRow.y) * i) / 8, 1);
+      await sleep(40);
+    }
+    await sleep(200);
+    const dragShot = await send('Page.captureScreenshot', { format: 'png' });
+    if (dragShot.result?.data) {
+      fs.writeFileSync(screenshot.replace(/\.png$/, '-asset-drag.png'), Buffer.from(dragShot.result.data, 'base64'));
+    }
+    await mouse('mouseReleased', target.x, target.y, 0);
+    await expectLine(/sandbox: inspector can undo Add Image/, 'the image dropped on the render view');
+    await click(undo.x, undo.y);
     // The Theme tab: a new theme, which the sandbox's own list of themes follows.
     const themeTab = await anchorOf('InspectorThemeTab');
     await click(themeTab.x, themeTab.y);

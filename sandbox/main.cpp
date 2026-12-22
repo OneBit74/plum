@@ -465,6 +465,15 @@ int main() {
           row.set<Anchor>({"InspectorAsset"});
           logAnchorsWhenLaidOut(row);
         }
+        // The selected image's row: the browser test drags it onto the render view.
+        static flecs::entity anchoredImage;
+        const std::optional<std::uint64_t>& chosen = dev::assetTree(ui).get<TreeView>().selected;
+        if (const flecs::entity image = chosen ? treeRow(dev::assetTree(ui), *chosen) : flecs::entity{};
+            reportedAsset.ends_with(".png") && image.is_valid() && image != anchoredImage && image.has<LayoutRect>()) {
+          anchoredImage = image;
+          image.set<Anchor>({"InspectorAssetImage"});
+          logAnchorsWhenLaidOut(image);
+        }
       }
       // The Inspector's Undo button (in the page), for the browser test.
       static flecs::entity anchoredUndo;

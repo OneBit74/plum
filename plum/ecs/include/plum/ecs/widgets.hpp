@@ -533,7 +533,9 @@ struct TreeItem {
 struct TreeIcon {
   Path path{};
   float stroke{0.0F};  // line width in the same units; 0: the path is filled
-  std::optional<glm::vec4> color{};  // straight alpha; unset: the theme's TextDim color
+  /// Straight alpha; unset: the theme's TextDim color. The selected row's icon is drawn in
+  /// TextOnAccent, as its label.
+  std::optional<glm::vec4> color{};
 
   friend bool operator==(const TreeIcon&, const TreeIcon&) = default;
 };
@@ -566,6 +568,9 @@ struct TreeView {
   /// where the item would go, and the release asks for it (TreeItemDropped). Nothing moves
   /// by itself: the application changes `items`.
   bool draggable{false};
+  /// Items can be dragged out of the tree: while one is, and at its release, the tree emits
+  /// TreeItemDragged, and the application shows and does what it wants with it.
+  bool dragOut{false};
   std::vector<TreeIcon> icons{};  // what TreeItem::icon chooses from (kinds of files...)
 
   // Maintained by the widget.
@@ -600,6 +605,13 @@ struct TreeItemDropped {
   std::uint64_t key{0};
   std::uint64_t target{0};
   TreeDropPlace place{TreeDropPlace::Inside};
+};
+/// Emitted on a TreeView with `dragOut` in every update while the user drags item `key`
+/// (once the pointer moved 4 pixels), and once more when it is let go.
+struct TreeItemDragged {
+  std::uint64_t key{0};
+  glm::vec2 position{0.0F};  // the pointer, logical window pixels
+  bool released{false};
 };
 /// Tag on the part that shows where a dragged item would go.
 struct TreeDropMarker {};
