@@ -2,8 +2,9 @@
 
 // The Inspector's detail panel (design note, part F): the components of the selected
 // entity of the application's world, one collapsible section each, with an editor per
-// described field. Editors follow the application's values every frame (except a text
-// being typed); edits, and adding or removing components, are undo steps.
+// described field; tags and what the engine computes share a section below them. Editors
+// follow the application's values every frame (except a text being typed); edits, and
+// adding or removing components, are undo steps.
 
 #include <functional>
 #include <memory>
@@ -50,7 +51,8 @@ class DetailPanel {
   [[nodiscard]] flecs::entity panel() const { return panel_; }
   /// The "Add component" dropdown (invalid while nothing is shown).
   [[nodiscard]] flecs::entity addDropdown() const { return add_; }
-  /// A component section's header row (a click folds the section) and remove button.
+  /// A component section's header row (a click folds the section; a tag has none) and the
+  /// remove button of a component or tag.
   [[nodiscard]] flecs::entity sectionHeader(flecs::entity component) const;
   [[nodiscard]] flecs::entity removeButton(flecs::entity component) const;
   /// For an entity of an instance: the button that gives a field its template's value again
@@ -71,7 +73,19 @@ class DetailPanel {
   // Which template the entity belongs to, and which of its fields are its own.
   void showOrigin();
   void revertAll();
-  void addSection(flecs::entity component);
+  // A header row that folds the body below it; `key` remembers that in folded_.
+  struct Foldable {
+    flecs::entity header;
+    flecs::entity body;
+  };
+  Foldable addFoldable(flecs::entity parent, flecs::entity_t key, const std::string& title);
+  void addSection(flecs::entity parent, flecs::entity component);
+  // The section of the entity's tags (a chip each) and computed components.
+  void addTagsAndComputed(const std::vector<flecs::entity>& tags, const std::vector<flecs::entity>& computed);
+  void addTag(flecs::entity parent, flecs::entity tag);
+  // Whether the shown entity is an instance's and its template lacks `component`.
+  [[nodiscard]] bool isAddedHere(flecs::entity component) const;
+  flecs::entity addRemoveButton(flecs::entity parent, flecs::entity component);
   void addComponent(flecs::entity component);
   void removeComponent(flecs::entity component);
 
@@ -108,7 +122,8 @@ class DetailPanel {
   bool built_{false};
   FieldEditors fields_;
   std::vector<std::unique_ptr<Section>> sections_;
-  std::set<flecs::entity_t> folded_;    // components whose sections are folded (kept between entities)
+  // Components whose sections are folded (kept between entities); 0: tags and computed.
+  std::set<flecs::entity_t> folded_;
   std::vector<flecs::entity_t> addable_;  // the Add dropdown's components, in its order
 };
 

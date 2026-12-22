@@ -1,9 +1,11 @@
 // The Inspector's detail panel (detail_panel.hpp): a section per component of the selected
-// entity; its fields' rows are field_editors.cpp's.
+// entity, and one for its tags and computed components; the fields' rows are
+// field_editors.cpp's.
 #include "detail_panel.hpp"
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <functional>
 #include <span>
 #include <utility>
@@ -28,7 +30,7 @@ namespace plum::dev {
 
 struct DetailPanel::Section {
   flecs::entity component;  // the application's
-  flecs::entity header;
+  flecs::entity header;     // invalid: a tag
   flecs::entity remove;
 };
 
@@ -82,7 +84,11 @@ class ComponentPresence final : public UndoCommand {
   std::optional<std::string> value_;
 };
 
-std::string nameOf(flecs::entity component) { return component.name().c_str(); }
+// An entity without a name can be a tag too: its index then.
+std::string nameOf(flecs::entity component) {
+  const std::string name = component.name().c_str();
+  return name.empty() ? "#" + std::to_string(static_cast<std::uint32_t>(component.id())) : name;
+}
 
 }  // namespace
 
@@ -313,9 +319,11 @@ void DetailPanel::build() {
   const flecs::world app = target_.world();
   targetTable_ = ecs_get_table(app, target_);
   // Its components (pairs such as ChildOf and the name are the tree's business): what the
-  // application sets first, then what the engine computes, then components nobody
-  // described; by name within each. Internal ones are only counted.
+  // application sets first, then components nobody described, then a section with the tags
+  // and what the engine computes; by name within each. Internal ones are only counted.
   std::vector<flecs::entity> components;
+  std::vector<flecs::entity> tags;
+  std::vector<flecs::entity> computed;
   int internal = 0;
   target_.each([&](flecs::id id) {
     if (id.is_pair() || id.is_wildcard()) {
@@ -326,19 +334,23 @@ void DetailPanel::build() {
     const bool flecsOwn = path.starts_with("flecs.") && !componentRole(component);  // OrderedChildren...
     if (componentRole(component) == ComponentRole::Internal || flecsOwn) {
       ++internal;
+    } else if (!hasData(component)) {
+      tags.push_back(component);
+    } else if (componentRole(component) == ComponentRole::Computed) {
+      computed.push_back(component);
     } else {
       components.push_back(component);
     }
   });
-  const auto rank = [](flecs::entity c) {
-    const std::optional<ComponentRole> role = componentRole(c);
-    return !role ? 2 : role == ComponentRole::Editable ? 0 : 1;
-  };
-  std::ranges::sort(components, [&](flecs::entity a, flecs::entity b) {
-    return std::pair{rank(a), nameOf(a)} < std::pair{rank(b), nameOf(b)};
-  });
+  const auto order = [](flecs::entity c) { return std::pair{!componentRole(c).has_value(), nameOf(c)}; };
+  std::ranges::sort(components, {}, order);
+  std::ranges::sort(tags, {}, nameOf);
+  std::ranges::sort(computed, {}, nameOf);
   for (const flecs::entity component : components) {
-    addSection(component);
+    addSection(content_, component);
+  }
+  if (!tags.empty() || !computed.empty()) {
+    addTagsAndComputed(tags, computed);
   }
   if (internal > 0) {
     makeLabel(content_, "+ " + std::to_string(internal) + " internal component" + (internal == 1 ? "" : "s"), size_,
@@ -390,63 +402,109 @@ void DetailPanel::build() {
   });
 }
 
-void DetailPanel::addSection(flecs::entity component) {
-  const std::optional<ComponentRole> role = componentRole(component);
+DetailPanel::Foldable DetailPanel::addFoldable(flecs::entity parent, flecs::entity_t key, const std::string& title) {
   const flecs::entity section =
-      spawn(content_, LayoutContainer{.direction = LayoutDirection::Column, .gap = 3, .align = LayoutAlign::Stretch});
+      spawn(parent, LayoutContainer{.direction = LayoutDirection::Column, .gap = 3, .align = LayoutAlign::Stretch});
   const flecs::entity header = spawn(
       section,
       LayoutContainer{.direction = LayoutDirection::Row, .padding = {6, 3, 4, 3}, .gap = 6, .align = LayoutAlign::Center},
       BoxVisual{}, Themed{.box = ThemeColor::Raised, .interactive = true, .radius = ThemeRadius::Control}, Interactive{});
-  const bool folded = folded_.contains(component.id());
+  const bool folded = folded_.contains(key);
   const flecs::entity arrow = makeLabel(header, std::string{folded ? kFolded : kUnfolded}, size_, ThemeColor::TextDim);
   arrow.set<LayoutItem>({SizeRule::fixed(std::round(size_)), SizeRule::fit()});
-  makeLabel(header, nameOf(component), size_, ThemeColor::Text).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
+  makeLabel(header, title, size_, ThemeColor::Text).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
+  const flecs::entity body = spawn(
+      section, LayoutContainer{.direction = LayoutDirection::Column, .padding = {6, 0, 0, 4}, .gap = 3, .align = LayoutAlign::Stretch});
+  if (folded) {
+    body.add<Hidden>();
+  }
+  header.observe<Click>([this, key, body, arrow](Click& click) {
+    if (click.handled) {
+      return;
+    }
+    click.handled = true;
+    const bool fold = !folded_.contains(key);
+    if (fold) {
+      folded_.insert(key);
+      body.add<Hidden>();
+    } else {
+      folded_.erase(key);
+      body.remove<Hidden>();
+    }
+    setText(arrow, std::string{fold ? kFolded : kUnfolded});
+  });
+  return {.header = header, .body = body};
+}
+
+bool DetailPanel::isAddedHere(flecs::entity component) const {
+  return componentRole(component) == ComponentRole::Editable && templateOf(target_).is_valid() &&
+         !target_.world().entity(target_.get<InstanceOf>().node).has(component);
+}
+
+flecs::entity DetailPanel::addRemoveButton(flecs::entity parent, flecs::entity component) {
+  const flecs::entity remove =
+      compose(makeButton(parent, "×", {.role = ThemeColor::Raised, .textSize = size_, .padding = {6, 0, 6, 0}}),
+              Tooltip{.text = "Remove " + nameOf(component)});
+  remove.observe<Click>([this, component](Click& click) {
+    click.handled = true;
+    removeComponent(component);
+  });
+  return remove;
+}
+
+void DetailPanel::addTagsAndComputed(const std::vector<flecs::entity>& tags, const std::vector<flecs::entity>& computed) {
+  const flecs::entity body = addFoldable(content_, 0, "Tags and computed").body;
+  if (!tags.empty()) {
+    const flecs::entity chips =
+        spawn(body, LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .align = LayoutAlign::Center, .wrap = true});
+    for (const flecs::entity tag : tags) {
+      addTag(chips, tag);
+    }
+  }
+  for (const flecs::entity component : computed) {
+    addSection(body, component);
+  }
+}
+
+// A tag has no fields: its name, and a remove button when the application sets it (the
+// engine's own, such as Hovered, are dimmed).
+void DetailPanel::addTag(flecs::entity parent, flecs::entity tag) {
+  const bool computed = componentRole(tag) == ComponentRole::Computed;
+  const flecs::entity chip = spawn(
+      parent,
+      LayoutContainer{.direction = LayoutDirection::Row, .padding = {6, 2, 6, 2}, .gap = 4, .align = LayoutAlign::Center},
+      surface(ThemeColor::Raised, ThemeRadius::Control));
+  makeLabel(chip, nameOf(tag), size_, computed ? ThemeColor::TextDim : ThemeColor::Text);
+  if (isAddedHere(tag)) {
+    makeLabel(chip, "added here", size_, ThemeColor::Focus);  // the template has none
+  }
+  flecs::entity remove;
+  if (componentRole(tag) == ComponentRole::Editable) {
+    remove = addRemoveButton(chip, tag);
+  }
+  sections_.push_back(std::make_unique<Section>(Section{.component = tag, .header = {}, .remove = remove}));
+}
+
+void DetailPanel::addSection(flecs::entity parent, flecs::entity component) {
+  const std::optional<ComponentRole> role = componentRole(component);
+  const auto [header, body] = addFoldable(parent, component.id(), nameOf(component));
   if (role == ComponentRole::Computed) {
     makeLabel(header, "computed", size_, ThemeColor::TextDim);
-  } else if (role == ComponentRole::Editable && templateOf(target_).is_valid() &&
-             !target_.world().entity(target_.get<InstanceOf>().node).has(component)) {
+  } else if (isAddedHere(component)) {
     makeLabel(header, "added here", size_, ThemeColor::Focus);  // the template has none
   } else if (!role) {
     makeLabel(header, "not described", size_, ThemeColor::TextDim);
   }
   flecs::entity remove;
   if (role == ComponentRole::Editable) {
-    remove = compose(makeButton(header, "×", {.role = ThemeColor::Raised, .textSize = size_, .padding = {6, 0, 6, 0}}),
-                     Tooltip{.text = "Remove " + nameOf(component)});
-    remove.observe<Click>([this, component](Click& click) {
-      click.handled = true;
-      removeComponent(component);
-    });
+    remove = addRemoveButton(header, component);
   }
   sections_.push_back(std::make_unique<Section>(Section{.component = component, .header = header, .remove = remove}));
-
-  const flecs::entity body = spawn(
-      section, LayoutContainer{.direction = LayoutDirection::Column, .padding = {6, 0, 0, 4}, .gap = 3, .align = LayoutAlign::Stretch});
-  if (folded) {
-    body.add<Hidden>();
-  }
-  header.observe<Click>([this, component, body, arrow](Click& click) {
-    if (click.handled) {
-      return;
-    }
-    click.handled = true;
-    const bool fold = !folded_.contains(component.id());
-    if (fold) {
-      folded_.insert(component.id());
-      body.add<Hidden>();
-    } else {
-      folded_.erase(component.id());
-      body.remove<Hidden>();
-    }
-    setText(arrow, std::string{fold ? kFolded : kUnfolded});
-  });
 
   const std::vector<FieldInfo> fields = fieldsOf(component);
   if (!role) {
     const flecs::Component* info = component.try_get<flecs::Component>();
-    makeLabel(body, info != nullptr && info->size > 0 ? std::to_string(info->size) + " bytes" : "a tag", size_,
-              ThemeColor::TextDim);
+    makeLabel(body, std::to_string(info->size) + " bytes", size_, ThemeColor::TextDim);  // has data: no tag
     return;
   }
   for (const FieldInfo& field : fields) {
@@ -471,7 +529,7 @@ void DetailPanel::addSection(flecs::entity component) {
     }
   }
   if (fields.empty()) {
-    body.add<Hidden>();  // a tag: nothing to show below its header
+    body.add<Hidden>();  // only fields tools cannot show: nothing below its header
   }
 }
 

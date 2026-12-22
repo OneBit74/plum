@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/text_field.hpp"
@@ -301,6 +302,73 @@ TEST_F(DetailPanelTest, TheAddComponentListIsGroupedByWhatTheComponentsAreFor) {
   EXPECT_THAT(optionAt("Gameplay", 0), ::testing::HasSubstr("Score"));
   EXPECT_THAT(optionAt("Application", 0), ::testing::HasSubstr("Lives"));
   EXPECT_THAT(list.options, ::testing::Not(::testing::Contains("BoxVisual"))) << "the box has one";
+}
+
+TEST_F(DetailPanelTest, TagsAndComputedComponentsShareAFoldingSection) {
+  const flecs::entity column = spawn(root, LayoutContainer{.direction = LayoutDirection::Column});
+  const flecs::entity box = spawn(column, BoxVisual{.size = {40, 20}}, LayoutItem{SizeRule::fixed(40), SizeRule::fixed(20)},
+                                  KeepsFocus{});
+  box.add(world.entity("Marked"));  // an application's tag, not described
+  dev::setEnabled(ui, true);
+  dev::select(ui, box);
+  frame();
+  frame();
+  const auto label = [&](std::string_view text) {
+    return findInInspector<TextVisual>(ui, [text](const TextVisual& t) { return t.text == text; });
+  };
+  const auto isInside = [](flecs::entity e, flecs::entity ancestor) {
+    while (e.is_valid() && e != ancestor) {
+      e = e.parent();
+    }
+    return e.is_valid();
+  };
+  const flecs::entity title = label("Tags and computed");
+  ASSERT_TRUE(title.is_valid());
+  const flecs::entity header = title.parent();
+  const flecs::entity section = header.parent();
+  // The tags by name, those the application sets with a remove button; the computed
+  // components with their values; not what the application sets.
+  for (const std::string_view name : {"KeepsFocus", "Marked", "LayoutRect", "WorldTransform2D"}) {
+    ASSERT_TRUE(label(name).is_valid()) << name;
+    EXPECT_TRUE(isInside(label(name), section)) << name;
+  }
+  EXPECT_FALSE(isInside(label("BoxVisual"), section));
+  const flecs::entity size = dev::detailEditor(ui, world.component<LayoutRect>(), "size");
+  ASSERT_TRUE(size.is_valid());
+  EXPECT_TRUE(isInside(size, section));
+  const auto removeOf = [&](const std::string& name) {
+    return findInInspector<Tooltip>(ui, [&](const Tooltip& t) { return t.text == "Remove " + name; });
+  };
+  EXPECT_FALSE(removeOf("LayoutRect").is_valid());
+  EXPECT_FALSE(removeOf("Marked").is_valid());
+
+  // A tag is removed as an undo step.
+  const flecs::entity remove = removeOf("KeepsFocus");
+  ASSERT_TRUE(remove.is_valid());
+  inInspector(ui, [remove] { remove.emit<Click>({}); });
+  frame();
+  EXPECT_FALSE(box.has<KeepsFocus>());
+  frame();
+  EXPECT_FALSE(removeOf("KeepsFocus").is_valid());
+  dev::undoStack(ui)->undo();
+  frame();
+  EXPECT_TRUE(box.has<KeepsFocus>());
+
+  // Its header folds it, and it stays folded for the next entity.
+  const flecs::entity shown = label("Tags and computed").parent();
+  inInspector(ui, [shown] { shown.emit<Click>({}); });
+  frame();
+  dev::select(ui, column);
+  frame();
+  frame();
+  flecs::entity body = dev::detailEditor(ui, world.component<LayoutRect>(), "size");
+  ASSERT_TRUE(body.is_valid());
+  const flecs::entity next = label("Tags and computed").parent().parent();
+  while (body.parent() != next) {
+    body = body.parent();
+    ASSERT_TRUE(body.is_valid());
+  }
+  EXPECT_TRUE(body.has<Hidden>());
 }
 
 TEST_F(DetailPanelTest, TheBreadcrumbSelectsAnAncestor) {
