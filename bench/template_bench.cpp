@@ -1,0 +1,155 @@
+// Measures templates without a window or a GPU: what instances, template changes and idle
+// frames cost, and whether variants (makeVariant) add to it.
+//
+//   ./build/release/bench/template_bench [repeats]
+//
+// Each line is the median over the repeats (default 21), in microseconds. The template is
+// a card of 12 entities; "unrelated" instances are of another template that never changes.
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
+#include <functional>
+#include <string>
+#include <vector>
+
+#include <flecs.h>
+
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/spawn.hpp"
+#include "plum/ecs/templates.hpp"
+#include "plum/ecs/theme.hpp"
+#include "plum/ecs/ui.hpp"
+
+namespace {
+
+using namespace plum;
+using Clock = std::chrono::steady_clock;
+
+int repeats = 21;
+
+double microseconds(const std::function<void()>& run) {
+  const auto start = Clock::now();
+  run();
+  return std::chrono::duration<double, std::micro>(Clock::now() - start).count();
+}
+
+double median(std::vector<double> values) {
+  std::ranges::sort(values);
+  return values[values.size() / 2];
+}
+
+void print(const std::string& what, double value) { std::printf("%-58s %12.2f us\n", what.c_str(), value); }
+
+// 12 entities: the card, a header with a title and three buttons with labels, a text, a footer.
+flecs::entity makeCard(flecs::world& world, const std::string& name) {
+  const flecs::entity card =
+      makeTemplate(world, name, LayoutContainer{.direction = LayoutDirection::Column, .gap = 4.0F},
+                   BoxVisual{.size = {200, 120}}, Themed{.box = ThemeColor::Raised});
+  const flecs::entity header = spawn(card, LayoutContainer{.gap = 4.0F}, Part{"header"});
+  spawn(header, TextVisual{.text = "Title", .size = 14}, Themed{.text = ThemeColor::Text}, Part{"title"});
+  for (int i = 0; i < 3; ++i) {
+    const flecs::entity button = spawn(header, LayoutContainer{.padding = {8, 2, 8, 2}}, BoxVisual{},
+                                       Themed{.box = ThemeColor::Field, .interactive = true}, Interactive{},
+                                       Part{"button" + std::to_string(i)});
+    spawn(button, TextVisual{.text = "Go", .size = 13}, Themed{.text = ThemeColor::Text}, Part{"label" + std::to_string(i)});
+  }
+  spawn(card, TextVisual{.text = "Some text", .size = 13, .wrap = true}, Part{"text"});
+  const flecs::entity footer = spawn(card, LayoutContainer{}, Part{"footer"});
+  spawn(footer, TextVisual{.text = "Footer", .size = 11}, Part{"note"});
+  return card;
+}
+
+struct Scene {
+  flecs::world world;
+  UiSystem ui{world};
+  flecs::entity root = world.entity().set<Transform2D>({}).set<LayoutContainer>({});
+};
+
+void change(flecs::entity templ, int step) {
+  templ.ensure<BoxVisual>().size.x = 200.0F + static_cast<float>(step % 2 + 1);
+  templateChanged(templ);
+}
+
+void measureInstances(const std::string& what, const std::function<flecs::entity(flecs::world&)>& make) {
+  Scene scene;
+  const flecs::entity templ = make(scene.world);
+  std::vector<double> times;
+  for (int i = 0; i < repeats; ++i) {
+    std::vector<flecs::entity> made;
+    times.push_back(microseconds([&] {
+      for (int n = 0; n < 100; ++n) {
+        made.push_back(instantiate(scene.root, templ));
+      }
+    }) / 100.0);
+    for (const flecs::entity e : made) {
+      e.destruct();
+    }
+  }
+  print("instantiate, " + what, median(times));
+}
+
+void measureChange(int instances, int unrelated) {
+  Scene scene;
+  const flecs::entity card = makeCard(scene.world, "Card");
+  const flecs::entity other = makeCard(scene.world, "Other");
+  for (int i = 0; i < instances; ++i) {
+    instantiate(scene.root, card);
+  }
+  for (int i = 0; i < unrelated; ++i) {
+    instantiate(scene.root, other);
+  }
+  std::vector<double> times;
+  for (int i = 0; i < repeats; ++i) {
+    change(card, i);
+    times.push_back(microseconds([&] { syncTemplates(scene.world); }));
+  }
+  print("change, " + std::to_string(instances) + " instances, " + std::to_string(unrelated) + " unrelated",
+        median(times));
+}
+
+void measureIdle() {
+  Scene scene;
+  const flecs::entity card = makeCard(scene.world, "Card");
+  for (int i = 0; i < 100; ++i) {
+    instantiate(scene.root, card);
+  }
+  syncTemplates(scene.world);
+  std::vector<double> times;
+  for (int i = 0; i < repeats; ++i) {
+    times.push_back(microseconds([&] {
+      for (int n = 0; n < 100000; ++n) {
+        syncTemplates(scene.world);
+      }
+    }) / 100000.0);
+  }
+  std::printf("%-58s %12.5f us\n", "idle sync, 100 instances", median(times));
+}
+
+void measureMaking() {
+  std::vector<double> times;
+  for (int i = 0; i < repeats; ++i) {
+    Scene scene;
+    times.push_back(microseconds([&] {
+      for (int n = 0; n < 50; ++n) {
+        makeCard(scene.world, "Card" + std::to_string(n));
+      }
+    }) / 50.0);
+  }
+  print("make a template", median(times));
+}
+
+}  // namespace
+
+int main(int argc, char** argv) {
+  repeats = argc > 1 ? std::max(1, std::atoi(argv[1])) : repeats;
+  measureInstances("template", [](flecs::world& world) { return makeCard(world, "Card"); });
+  measureIdle();
+  measureChange(1, 0);
+  measureChange(100, 0);
+  measureChange(1, 1000);
+  measureMaking();
+  return EXIT_SUCCESS;
+}
