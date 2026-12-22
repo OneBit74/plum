@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 if(PLUM_CROSS_BUILT)
   # The cross builds compile their dependencies from source (see PlumCrossDependencies.cmake).
   include(PlumCrossDependencies)

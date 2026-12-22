@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // ColorPicker, and the HSV and hex helpers.
 #include "widget_parts.hpp"
 

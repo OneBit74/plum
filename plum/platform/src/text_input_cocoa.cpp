@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // macOS: GLFW's content view is an NSTextInputClient, but it keeps what is composed to
 // itself, puts the candidate list at the view's corner and reports the keys the input
 // method uses. Its methods are replaced here, once for the class, by ones that report and

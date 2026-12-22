@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's overlays (the selection's outline and handles, the hover outline) under
 // partial redraws and kept frames: they are drawn from the Inspector's world into the
 // application's surface after the application, so their quads must take part in damage

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT-0
 # Where the sandbox finds fonts at runtime. Dev builds read the source tree; packaged
 # builds (see flake.nix) point it at the installed copy. Windows and portable Linux programs run on another
 # machine than they were built on: their assets are next to them.

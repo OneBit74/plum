@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // The base of GPU tests that run a whole application: the real services, a hidden window, a

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // What the reader and the writer of template files (template_file.cpp, template_writer.cpp)

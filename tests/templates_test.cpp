@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Templates (plum/ecs/templates.hpp): instances are plain copies marked InstanceOf; template
 // changes reach them (values unless overridden, added/removed components, added, removed,
 // moved and reordered entities); nested templates pass changes on; cycles are refused;

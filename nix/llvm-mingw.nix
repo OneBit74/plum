@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # llvm-mingw: clang, lld, libc++ and mingw-w64 (UCRT) as a cross toolchain for Windows, from
 # the project's own release archives. nixpkgs' mingw cross compilers are not in its binary
 # cache (it would build GCC from source), and this one has the clang version the engine

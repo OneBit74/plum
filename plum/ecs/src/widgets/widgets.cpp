@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Registration and updateWidgets(): runs every widget type each frame.
 #include "widget_parts.hpp"
 #include "widget_kind.hpp"

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Asset services (Fruit components) on top of the render API. No GPU code here: tests use
 # a mock renderer.
 add_library(plum_assets STATIC src/font_cache.cpp src/image_cache.cpp src/program_directory.cpp)

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Two flecs worlds, each with its own UiSystem, sharing one window system and one renderer
 // (design note docs/design/dev-mode-and-templates.md, decision D3 and chunk 1: the
 // Inspector lives in a world of its own). The application's world draws into the main

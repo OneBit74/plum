@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 #pragma once
 
 // The examples shown with pictures in docs/GUIDE.md. Each one builds a small scene under

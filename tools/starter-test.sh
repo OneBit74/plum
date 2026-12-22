@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Builds the project template (template/) as someone who just copied it would, but against
 # this PLUM: in a copy outside the repository, its dev shell with the debug preset (PLUM
 # with dev tools) and then its nix package (PLUM without). Needs nix; nothing is started.

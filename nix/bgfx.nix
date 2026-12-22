@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # bgfx (with bx, bimg and the shaderc tool) is not packaged in nixpkgs, so we build it
 # ourselves through bgfx.cmake, which installs a CMake package (find_package(bgfx CONFIG),
 # targets bgfx::bgfx, bgfx::shaderc, ...) plus bgfxToolUtils.cmake for shader compilation.

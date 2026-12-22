@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // NumberField: a text field for numbers between a minus and a plus button.
 #include "widget_parts.hpp"
 

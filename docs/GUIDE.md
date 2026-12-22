@@ -255,6 +255,18 @@ with dev tools (`PLUM_DEV_TOOLS`: the Inspector, template files followed while t
 runs). The project template's dev shell uses the second and its package the first, so the
 program that is given away has no dev tools.
 
+### Licences: giving a program away
+
+PLUM is under the MPL-2.0: open and closed programs can use it, linked statically too, and
+your own files stay under your licence. The code in this guide, `template/`, `examples/` and
+`sandbox/` is under MIT-0, so copy it without a credit. When you give a program to others:
+
+- tell its users where to get the source of the PLUM version in it (a link is enough while it
+  works); if you changed PLUM's files, publish the changed files under the MPL-2.0;
+- include the notices of the libraries linked into it. `THIRD_PARTY.md` lists them and says
+  which builds contain which; it is installed with `LICENSE` and the licence texts
+  (`licenses/`) in the package's `share/doc/plum`.
+
 ### Checking a commit (tools/check.sh)
 
 ```sh

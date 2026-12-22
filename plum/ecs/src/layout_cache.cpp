@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Reusing layouts: dirty roots, and what each laid-out entity's last layout read.
 #include <atomic>
 #include <cmath>

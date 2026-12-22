@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // The layout panel: a form built only from layout rules, with text fields, a slider and a
 // dropdown whose changes can be undone (Undo/Redo buttons and the shortcuts).
 #include "sandbox.hpp"

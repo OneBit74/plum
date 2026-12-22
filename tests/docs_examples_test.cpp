@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The recipes from docs/GUIDE.md, compiled and run, so the guide stays true to the API.
 // When this file has to change, update the guide in the same commit.
 

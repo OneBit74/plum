@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "glfw_keys.hpp"
 
 #include <GLFW/glfw3.h>

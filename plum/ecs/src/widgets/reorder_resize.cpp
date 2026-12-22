@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // ReorderableChildren and ResizeHandle.
 #include "widget_parts.hpp"
 

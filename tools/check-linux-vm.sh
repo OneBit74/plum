@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Runs the `linux` lane (GCC 16, no GPU) of the commit checked out here in a Linux VM on
 # the Mac: a podman machine of its own, "plum-linux", and a nix container in it. The Nix
 # store, the sources and the build stay in volumes, so later runs only build what changed.

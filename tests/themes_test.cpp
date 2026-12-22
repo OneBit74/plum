@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Named themes (plum/ecs/themes.hpp): the list, switching, and keeping it between runs.
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>

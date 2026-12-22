@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Builds Linux programs for Debian 12 and newer distributions (glibc 2.36) with clang, lld, a
 # Debian 12 sysroot and libc++ inside the programs (nix/linux-portable.nix). Used by the
 # "linux-portable" CMake presets, on macOS and Linux, for x86_64 and ARM.

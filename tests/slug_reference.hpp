@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0 AND MIT
 #pragma once
 
 // CPU port of the Slug reference pixel shader (SlugPixelShader.hlsl), used to check that

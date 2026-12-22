@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Run by cpack after the archives (CPACK_POST_BUILD_SCRIPTS): installs the component "sandbox"
 # below /usr and packs it with dpkg-deb. Not cpack's own DEB generator, which CMake leaves out
 # on macOS.

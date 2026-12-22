@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Template files edited while the application runs (template_file.hpp, template_folder.hpp):

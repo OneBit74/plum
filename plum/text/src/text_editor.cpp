@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "plum/text/text_editor.hpp"
 #include "plum/core/profiling.hpp"
 

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Building blocks: makeLabel, makeButton, makeWindow.
 #include "widget_parts.hpp"
 

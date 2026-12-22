@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // The accent color window: the color picker drives the shown theme's accent.
 #include "sandbox.hpp"
 

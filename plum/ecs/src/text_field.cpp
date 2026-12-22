@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/text_field.hpp"
 
 #include <algorithm>

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # The installed web package as another project uses it: installs build/web into a prefix,
 # builds tests/package with Emscripten against it (find_package(Plum)) and runs its check
 # in node. Run inside `nix develop .#web` after `cmake --build --preset web`.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # The toolchain for Linux programs that run on Debian 12 and newer distributions (glibc 2.36),
 # not only where nix is: clang and lld from nixpkgs, and a sysroot with Debian 12's C library,
 # X11 and GL files plus libc++ as a static library, built here against them. Used by

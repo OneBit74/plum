@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The internal helpers for values as JSON (what fields, copies and the Inspector go through).
 #include "value_json.hpp"
 

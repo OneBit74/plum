@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Editing the application's entity tree and templates in the Inspector.
 #if PLUM_DEV_TOOLS
 

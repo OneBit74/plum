@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // The Inspector's select mode (design note, part D; decisions D5 and D6): clicks in the

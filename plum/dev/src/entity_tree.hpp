@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // The Inspector's entity tree (design note, part E): the application world's entities as

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // A minimal clock: an analog dial with Roman numerals and two hands, and the time as
 // HH:MM:SS under the center. Everything on screen is plain ECS: the dial is a round
 // BoxVisual, the hands are boxes turned by their Transform2D::rotation, and the numeral

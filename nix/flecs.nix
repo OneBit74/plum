@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # flecs (SanderMertens/flecs) is not packaged in nixpkgs, so we build it ourselves.
 #
 # Like Fruit, `src` is a non-flake flake input pinned by flake.lock, and the build uses

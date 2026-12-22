@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Fails when BINARY (built without PLUM_DEV_TOOLS) contains dev tools' code: the Inspector
 # (plum/dev/src) or UiSystem's dev hook. The empty inline stubs of plum/dev/dev_mode.hpp may
 # remain as symbols in unoptimized builds; they are not looked for.

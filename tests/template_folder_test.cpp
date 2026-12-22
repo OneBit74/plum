@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Folders of template files: compiled in by plum_add_templates (tests/CMakeLists.txt),
 // templates updated in place (updateTemplate), files followed and saved while the program
 // runs (plum/dev/template_files.hpp).

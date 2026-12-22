@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Behaviors: the application's code behind templates (templates.hpp; design:

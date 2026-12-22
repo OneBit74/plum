@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Reading template files and building templates from them: see template_file.hpp.
 #include "plum/ecs/template_file.hpp"
 

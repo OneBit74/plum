@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Measures templates without a window or a GPU: what instances, template changes and idle
 // frames cost, and whether variants (makeVariant) add to it.
 //

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The sandbox itself (sandbox/scene.hpp) with a fake window, a mock renderer and a clock of
 // its own: what its controls do, through the same input and the same "sandbox: ..." reports
 // as the browser test (tools/web-interaction-test.mjs), in milliseconds and with every frame

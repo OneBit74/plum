@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 add_subdirectory(core)
 add_subdirectory(settings)
 add_subdirectory(platform)
@@ -71,6 +72,9 @@ if(PLUM_INSTALL)
     ${PROJECT_SOURCE_DIR}/cmake/FindFruit.cmake
     ${PROJECT_SOURCE_DIR}/cmake/FindAccessKit.cmake
     DESTINATION ${PLUM_CMAKE_DIR})
+  # What a program built with PLUM has to pass on (THIRD_PARTY.md).
+  install(FILES ${PROJECT_SOURCE_DIR}/LICENSE ${PROJECT_SOURCE_DIR}/THIRD_PARTY.md DESTINATION share/doc/plum)
+  install(DIRECTORY ${PROJECT_SOURCE_DIR}/licenses DESTINATION share/doc/plum)
   if(EMSCRIPTEN)
     # share/plum, as the installed plum_accessibility links it (plum/accessibility).
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/accessibility/src/accessibility_web.js DESTINATION share/plum)

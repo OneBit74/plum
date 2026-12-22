@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // A file dragged out of the Inspector's Assets panel: onto the details, the selection uses it

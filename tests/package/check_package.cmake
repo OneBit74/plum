@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Installs PLUM from a finished build into a prefix inside that build, then configures and
 # builds tests/package (a separate project using find_package(Plum)) and runs its
 # package_check. Run by ctest (test "package_consumer"); cmake -P with:
@@ -38,6 +39,24 @@ file(GLOB_RECURSE installed_config "${prefix}/*/PlumConfig.cmake")
 if(NOT installed_config)
   message(FATAL_ERROR "PlumConfig.cmake was not installed into ${prefix}")
 endif()
+
+# The licence texts a program using PLUM has to pass on: every one THIRD_PARTY.md names.
+foreach(file LICENSE THIRD_PARTY.md licenses/MIT-0.txt)
+  if(NOT EXISTS "${prefix}/share/doc/plum/${file}")
+    message(FATAL_ERROR "share/doc/plum/${file} was not installed into ${prefix}")
+  endif()
+endforeach()
+file(READ "${prefix}/share/doc/plum/THIRD_PARTY.md" third_party)
+string(REGEX MATCHALL "`[A-Za-z0-9.-]+\\.txt`" license_texts "${third_party}")
+if(NOT license_texts)
+  message(FATAL_ERROR "THIRD_PARTY.md names no licence texts")
+endif()
+foreach(text IN LISTS license_texts)
+  string(REPLACE "`" "" text "${text}")
+  if(NOT EXISTS "${prefix}/share/doc/plum/licenses/${text}")
+    message(FATAL_ERROR "THIRD_PARTY.md names ${text}, which is not in licenses/")
+  endif()
+endforeach()
 
 # Nothing of the build tree may leak into the package: the consumer sees only the prefix.
 file(GLOB_RECURSE config_files "${prefix}/*.cmake")

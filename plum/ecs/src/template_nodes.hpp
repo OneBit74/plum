@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Internal: from an entity of a template's instance back to what it was made from
 // (templates.cpp, template_update.cpp, template_writer.cpp).
 #pragma once

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "in_page_windows.hpp"
 
 #include <algorithm>

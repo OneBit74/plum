@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // docs/GUIDE.md shows the code of docs/examples/guide_examples.cpp next to pictures rendered
 // from it (by guide_images, which needs a GPU and runs by hand). These tests keep them in
 // step without a GPU: the guide's code is the examples' code, every example has its block

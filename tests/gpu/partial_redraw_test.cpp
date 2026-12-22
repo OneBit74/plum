@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Partial redraws: after a sequence of changing frames drawn with partial redraws, the
 // window must show exactly what a full redraw of the last frame shows. Needs a GPU and a
 // display, like the other GPU tests (label "gpu").

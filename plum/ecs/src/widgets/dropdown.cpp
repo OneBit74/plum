@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Dropdown and its popup.
 #include "widget_parts.hpp"
 #include "ascii.hpp"

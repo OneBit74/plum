@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Text an input method is composing, drawn by the real renderer: its line lies under the
 // composed characters only, in the text's color, and is gone once they are accepted.
 #include <gtest/gtest.h>

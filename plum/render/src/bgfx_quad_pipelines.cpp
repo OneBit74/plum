@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "bgfx_quad_pipelines.hpp"
 
 #include <algorithm>

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's entity tree: TreeView items for the application's entities (entity_tree.hpp).
 #include "entity_tree.hpp"
 

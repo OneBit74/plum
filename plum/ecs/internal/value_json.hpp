@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Internal: values of types described to flecs meta as JSON and back, and where a described
 // member lies in one. Every reader and writer of such JSON (fields, copies, template files,
 // the Inspector) goes through here. Also used by plum/dev.

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # PLUM's dependencies for the cross builds (the web with Emscripten, Windows, portable Linux), built from their pinned sources and
 # installed into a prefix with CMake packages, so the build finds them with
 # find_package like the native one, and an installed cross-built PLUM's PlumConfig.cmake can find

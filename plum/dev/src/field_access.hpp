@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Fields of the application's components as the Inspector reads and writes them: their JSON

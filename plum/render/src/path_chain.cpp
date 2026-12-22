@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "plum/render/path_chain.hpp"
 #include "path_math.hpp"
 

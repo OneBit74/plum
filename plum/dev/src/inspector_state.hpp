@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // What the Inspector's parts share (dev_mode.cpp owns it): the selection, the undo stack of

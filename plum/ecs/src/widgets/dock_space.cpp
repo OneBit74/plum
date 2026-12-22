@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // DockSpace: a tree of SplitPanes whose leaves are stacks (detachable Tabs); tabs dropped
 // on a stack's edge split it, dropped inside join it; emptied stacks and one-pane splits go.
 #include "widget_parts.hpp"

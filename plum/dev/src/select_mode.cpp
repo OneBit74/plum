@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's select mode: what a click selects, and the hover outline (select_mode.hpp).
 #include "select_mode.hpp"
 

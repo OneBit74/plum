@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Dependencies for the cross builds: Emscripten (WebAssembly + WebGL2; "web" CMake preset
 # inside `nix develop .#web`), Windows ("windows" preset inside `nix develop .#windows`) and
 # Linux programs for other distributions ("linux-portable" inside `nix develop .#linux-portable`).

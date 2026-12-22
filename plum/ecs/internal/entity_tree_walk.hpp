@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Internal: questions about an entity and what is above it in the tree, and window points
 // taken into an entity's own coordinates (what every hit test and pointer measurement works
 // in). Also used by plum/dev.

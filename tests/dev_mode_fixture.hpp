@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // The base of the Inspector's tests: an application with a fake window system and a mock

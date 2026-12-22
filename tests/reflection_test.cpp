@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Reflection (plum/ecs/reflection.hpp): every engine component has a role and the editable
 // and computed ones are described; every described field reads as JSON and writes back
 // unchanged; writes follow the engine's rules (observers see them, layout follows in the

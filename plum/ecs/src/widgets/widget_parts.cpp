@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Helpers the widget files share.
 #include "widget_parts.hpp"
 

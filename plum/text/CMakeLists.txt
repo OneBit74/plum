@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # CPU side of the Slug text pipeline: font loading (FreeType), shaping (HarfBuzz) and
 # curve/band texture data.
 # No bgfx here, so everything is unit-testable without a GPU.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/animation.hpp"
 
 #include "plum/ecs/components.hpp"

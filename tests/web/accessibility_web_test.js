@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The browser side of accessibility (plum/accessibility/src/accessibility_web.js) against
 // a minimal fake DOM: elements, attributes, positions, order, removal, focus in both
 // directions and screen-reader clicks. Run: node tests/web/accessibility_web_test.js

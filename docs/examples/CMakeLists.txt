@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT-0
 # The guide's example pictures: the examples (also built into the tests, which check that
 # docs/GUIDE.md shows their code) and guide_images, which renders them and updates the guide.
 add_library(plum_guide_examples STATIC guide_examples.cpp)

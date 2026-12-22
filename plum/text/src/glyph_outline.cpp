@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "plum/text/glyph_outline.hpp"
 
 #include <algorithm>

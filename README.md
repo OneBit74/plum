@@ -39,3 +39,19 @@ A new project: copy `template/` (or `nix flake init -t github:OneBit74/plum`).
 Fruit, flecs and bgfx (via bgfx.cmake, plus bx/bimg/bgfx sources) are non-flake inputs
 in `flake.nix`, pinned by `flake.lock`. `nix/*.nix` builds them with the same stdenv as
 the engine (GCC 16 on Linux, clang 22 on Apple Silicon macOS). Build one alone with `nix build .#fruit`, `.#flecs` or `.#bgfx`.
+
+## License
+
+PLUM is licensed under the [Mozilla Public License 2.0](LICENSE) (MPL-2.0), except where
+listed below. You can use it in open and closed programs, linked statically or not. If you
+give a program away, tell its users where to get the source of the PLUM files in it, and
+publish the changes you made to those files under the MPL. Your own files stay yours.
+
+Code meant to be copied is under [MIT-0](licenses/MIT-0.txt) instead, which asks for nothing,
+not even a credit: `template/`, `examples/`, `sandbox/`, `docs/examples/` and the code shown
+in the guide (`docs/GUIDE.md`).
+
+Fonts, the Slug shader code and the libraries PLUM links have their own licences:
+[THIRD_PARTY.md](THIRD_PARTY.md).
+
+Copyright (c) 2026 OneBit74

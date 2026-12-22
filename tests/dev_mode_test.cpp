@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Dev mode (plum/dev): the toggle key and setEnabled() open and close the Inspector, a native
 // window of a world of its own; it keeps its place in the application's settings store,
 // serves screen readers in its own window without touching the main window's tree, opens on

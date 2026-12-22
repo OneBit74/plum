@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's detail panel: the selected entity's components, editing their fields, adding
 // and removing them, as undo steps.
 #if PLUM_DEV_TOOLS

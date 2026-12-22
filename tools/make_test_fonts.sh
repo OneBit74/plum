@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Writes the Noto fallback/RTL test fonts in assets/fonts from nixpkgs' Noto packages (OFL-1.1):
 # static Regular instances of the variable fonts, subset to the Hebrew and Arabic blocks
 # (all OpenType layout features kept: Arabic needs its joining forms), and the common

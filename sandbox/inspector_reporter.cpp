@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 #include "inspector_reporter.hpp"
 
 #include <algorithm>

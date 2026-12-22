@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/scene.hpp"
 
 #include "plum/ecs/frames.hpp"

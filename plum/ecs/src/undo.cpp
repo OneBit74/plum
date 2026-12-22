@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Undo for the ECS: field changes and shortcuts. See undo.hpp.
 #include "plum/ecs/undo.hpp"
 

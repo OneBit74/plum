@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Internal: how long after a click another one makes it a double click.
 #pragma once
 

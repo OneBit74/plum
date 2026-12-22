@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The selection's handles in the application's windows: moving, turning, scaling and resizing
 // by them and by the arrow keys.
 #if PLUM_DEV_TOOLS

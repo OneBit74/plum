@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The window system with several real (hidden) windows: creating and destroying them,
 // placing and sizing them, converting between screen and window coordinates, close
 // requests and polling. Needs a display, like the other windowed tests (label "gpu").

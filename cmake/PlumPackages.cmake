@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # The archives of a portable Linux build (`cpack --preset linux-portable`):
 #   plum-sandbox-<version>-linux-<processor>.tar.gz   unpack anywhere, run bin/plum-sandbox
 #   plum-sandbox_<version>_<arch>.deb                 the same for apt

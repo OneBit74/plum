@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's Theme panel: see theme_panel.hpp.
 #include "theme_panel.hpp"
 #include "counted_step.hpp"

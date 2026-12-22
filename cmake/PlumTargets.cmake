@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Warning flags and per-target defaults for engine code (not for third-party code).
 
 add_library(plum_warnings INTERFACE)

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Tests a portable Linux build where it has to run: in Debian containers without nix.
 # Run inside `nix develop .#linux-portable` (or -arm64) after building the preset:
 #

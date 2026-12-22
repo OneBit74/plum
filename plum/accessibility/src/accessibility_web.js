@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Screen readers in the browser: a hidden copy of the accessibility tree in the page
 // (Emscripten JS library, linked with --js-library by plum_accessibility).
 //

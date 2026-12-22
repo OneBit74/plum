@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Google Fruit installs neither a CMake package nor a pkg-config file, so it is found by
 # hand. Used by the build and, installed next to PlumConfig.cmake, by projects using PLUM.
 #

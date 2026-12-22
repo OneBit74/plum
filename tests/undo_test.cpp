@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Undo (plum/core/undo.hpp, plum/ecs/undo.hpp): steps, groups, merging, the limit and the
 // clean mark of UndoStack; State and component field changes as steps; the shortcuts per
 // shortcut style, with focused text fields keeping their own undo.

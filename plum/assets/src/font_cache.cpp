@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "plum/assets/font_cache.hpp"
 
 #include <cstdio>

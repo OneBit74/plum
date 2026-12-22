@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 {
   description = "PLUM (Portable Layout & UI Machine): cross-platform 2D UI engine (C++26, bgfx, flecs, Slug text)";
 
@@ -173,6 +174,8 @@
             plumStdenv = stdenv;
             inherit runtimeLibs;
           };
+
+          meta.license = lib.licenses.mpl20;  # template, examples, sandbox: MIT-0 (README)
 
           postFixup = lib.optionalString isLinux ''
             wrapProgram $out/bin/sandbox \

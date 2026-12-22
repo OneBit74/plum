@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # PLUM's CMake package: find_package(Plum) gives the imported targets Plum::plum (everything
 # an application links) and Plum::<module> (Plum::ecs, Plum::render_api, ...), and the
 # function plum_add_templates() (PlumTemplates.cmake).

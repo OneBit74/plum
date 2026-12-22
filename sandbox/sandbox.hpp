@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 #pragma once
 
 // What the sandbox's files share: small helpers, the sandbox-only components, and the

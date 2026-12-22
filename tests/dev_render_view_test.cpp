@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's render view (the selection drawn on its own, with handles) and the dock its
 // panels are in.
 #if PLUM_DEV_TOOLS

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // What layout keeps per entity between layouts, so that a change lays out only the subtrees
 // it touches (internal to layout.cpp and layout_cache.cpp).
 #pragma once

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Quick checks of what is staged (well under a second usually): whitespace errors and conflict
 # markers, the format of changed C++ lines (.clang-format), shell scripts (shellcheck). Changes
 # no files. Builds and tests are tools/check.sh's job. Skip it with `git commit --no-verify`.

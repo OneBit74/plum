@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Per-pixel clipping shared by the box, text and image shaders. Every vertex carries the
 // row of its clip in the clip table (see kClipTexels in render/draw_list.hpp); the shader
 // follows the chain of parents, so nested, rotated and rounded clips are exact at every

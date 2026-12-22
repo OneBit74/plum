@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's selection overlay and handle drags (handles.hpp).
 #include "handles.hpp"
 

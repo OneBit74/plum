@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Undo for the ECS: component field changes as undo steps (through reflection, see

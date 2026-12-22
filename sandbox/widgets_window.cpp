@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // The Widgets window: tabs with number fields, progress bars (one filled by a worker
 // thread through UiPoster), dropdown variants and a tree view.
 #include "sandbox.hpp"

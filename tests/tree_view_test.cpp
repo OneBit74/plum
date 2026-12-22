@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Tree view: rows for visible items, expand/collapse, selection, keyboard, keyed rows.
 #include <gtest/gtest.h>
 #include <gmock/gmock.h>

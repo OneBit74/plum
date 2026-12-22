@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MIT-0
 add_executable(clock main.cpp)
 target_link_libraries(clock PRIVATE plum_app plum_assets plum_ecs plum_platform plum_render)
 # The font is read from the source tree (the browser: preloaded at /assets; Windows and

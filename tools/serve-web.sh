@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Builds the web sandbox (WebAssembly + WebGL2) and serves it locally.
 #
 #   tools/serve-web.sh [port] [--no-build]

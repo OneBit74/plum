@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 #pragma once
 
 // For the browser test (tools/web-interaction-test.mjs), not something an application needs:

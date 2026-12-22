@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Sourced by the scripts that need Linux (check-linux-vm.sh, linux-portable-test.sh): starts
 # the podman machine "plum-linux" on a Mac and defines `linux_podman`. A machine started here
 # is stopped again when the script ends, which gives its memory back; one that was running

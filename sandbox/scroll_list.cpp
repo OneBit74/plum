@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // The scroll list: reorderable rows with context menus, and the theme switch.
 #include "sandbox.hpp"
 

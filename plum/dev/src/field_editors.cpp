@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "field_editors.hpp"
 
 #include <algorithm>

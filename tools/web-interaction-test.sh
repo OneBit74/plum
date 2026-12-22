@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Interaction test of the web sandbox: serves the last web build, starts headless
 # Chromium (software WebGL2) with remote debugging, and runs
 # tools/web-interaction-test.mjs (clicks, a sub-frame tap, typing, drag and drop, panel

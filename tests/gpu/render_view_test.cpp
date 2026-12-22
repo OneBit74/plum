@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's render view on a GPU: drawSubtree() draws a subtree elsewhere exactly as
 // the scene draws it in place (rounded corners, borders, shadows, text, turned and
 // translucent children, a clipping container), and the Inspector shows the selection in its

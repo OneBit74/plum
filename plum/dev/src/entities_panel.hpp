@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // The Inspector's Entities panel: the application's entities as a tree (entity_tree.hpp),

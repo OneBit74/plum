@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's Theme panel (plum/dev/src/theme_panel.cpp): the application's named
 // themes chosen, added, renamed, edited and deleted, each as an undo step.
 #include <gmock/gmock.h>
