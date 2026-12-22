@@ -69,6 +69,7 @@ class Inspector final : public DevHooks {
     bool devHolds{false};  // a press that selected is held: the application sees nothing of it
     bool inside{false};
     glm::vec2 position{0.0F};
+    std::vector<InputEvent> events;  // the window's, without what the Inspector took (this frame's)
   };
 
  public:
@@ -84,10 +85,7 @@ class Inspector final : public DevHooks {
   // Inspector's: see takePointer().
   UiInput beforeUpdate(UiSystem& /*ui*/, flecs::entity root, const UiInput& frameInput) override {
     UiInput input = frameInput;
-    if (dragging() && escapePressed(input.events)) {
-      cancelDrags(root);  // and nobody else sees that Escape
-      input.events = without(input.events, [](const KeyEvent& key) { return key.key == Key::Escape; });
-    }
+    input.events = withoutCancel(root, input.events, main_.events);
     if (pressed(input.events)) {
       enabled_ = !enabled_;
     }
@@ -103,13 +101,19 @@ class Inspector final : public DevHooks {
       main_.wasDown = input.pointer.primaryDown;
       main_.inside = false;
     }
-    if (window_.is_valid() && selectMode_ && !dragging()) {  // arrow keys move the selection
-      application.events = without(application.events, [this, root](const KeyEvent& key) {
-        const flecs::entity entity = selected();
-        return entity.is_valid() && handleRules(entity, root).move && nudgeKey(key, entity, entity);
-      });
-    }
+    application.events = withoutNudges(root, application.events, main_.events);
     return application;
+  }
+
+  // The application's native windows: Escape during a drag and the arrow keys are the
+  // Inspector's there too.
+  std::span<const InputEvent> windowEvents(UiSystem& /*ui*/, flecs::entity window,
+                                           std::span<const InputEvent> events) override {
+    if (!window_.is_valid() || !appRoot_.is_valid()) {
+      return events;
+    }
+    std::vector<InputEvent>& kept = natives_[window.id()].events;
+    return withoutNudges(appRoot_, withoutCancel(appRoot_, events, kept), kept);
   }
 
   // The application's native windows: select mode and Alt+click there too.
@@ -165,7 +169,7 @@ class Inspector final : public DevHooks {
   }
 
   void afterUpdate(UiSystem& ui, flecs::entity root, const UiInput& input, IRenderer& renderer) override {
-    if (window_.is_valid() && pressed(windowEvents())) {  // in the Inspector's OS window
+    if (window_.is_valid() && pressed(inspectorEvents())) {  // in the Inspector's OS window
       enabled_ = !enabled_;
     }
     if (window_.is_valid() && selectShortcutElsewhere(ui, root.world())) {
@@ -179,7 +183,7 @@ class Inspector final : public DevHooks {
     if (!window_.is_valid() && !closing_) {
       return;  // dev mode off: nothing runs
     }
-    if (dragging() && escapeElsewhere(ui, root.world())) {
+    if (dragging() && escapeInInspector()) {
       cancelDrags(root);
     }
     appRoot_ = root;
@@ -446,12 +450,32 @@ class Inspector final : public DevHooks {
     });
   }
 
-  // Escape pressed in a window other than the main one (whose keys beforeUpdate sees).
-  [[nodiscard]] bool escapeElsewhere(UiSystem& ui, flecs::world app) const {
+  // Escape pressed in the Inspector's OS window, or in the one the render view is in.
+  [[nodiscard]] bool escapeInInspector() const {
     const auto in = [](const IWindow* os) { return os != nullptr && escapePressed(os->inputEvents()); };
-    bool found = in(ui_->nativeWindow(window_)) || in(ui_->nativeWindow(renderWindow()));
-    app.each([&](flecs::entity window, const NativeWindow&) { found = found || in(ui.nativeWindow(window)); });
-    return found;
+    return in(ui_->nativeWindow(window_)) || in(ui_->nativeWindow(renderWindow()));
+  }
+
+  // An Escape among `events` of a window of the application cancels a drag; the rest is
+  // returned, so nobody else sees that Escape.
+  std::span<const InputEvent> withoutCancel(flecs::entity root, std::span<const InputEvent> events,
+                                            std::vector<InputEvent>& kept) {
+    if (!dragging() || !escapePressed(events)) {
+      return events;
+    }
+    cancelDrags(root);
+    return without(events, kept, [](const KeyEvent& key) { return key.key == Key::Escape; });
+  }
+
+  // In select mode arrow keys in a window of the application move the selection; the rest is
+  // returned.
+  std::span<const InputEvent> withoutNudges(flecs::entity root, std::span<const InputEvent> events,
+                                            std::vector<InputEvent>& kept) {
+    const flecs::entity entity = selected();
+    if (!window_.is_valid() || !selectMode_ || dragging() || !entity.is_valid() || !handleRules(entity, root).move) {
+      return events;
+    }
+    return without(events, kept, [this, entity](const KeyEvent& key) { return nudgeKey(key, entity, entity); });
   }
 
   // Everything is as it was before the drag. The button is still down: its release does
@@ -474,9 +498,9 @@ class Inspector final : public DevHooks {
     requestFrame(appRoot.world());
   }
 
-  // `events` without the keys `takes` says are taken (kept in takenFrom_ for the update).
+  // `events` (which may lie in `kept`) without the keys `takes` takes, held in `kept`.
   template <typename F>
-  std::span<const InputEvent> without(std::span<const InputEvent> events, F takes) {
+  static std::span<const InputEvent> without(std::span<const InputEvent> events, std::vector<InputEvent>& kept, F takes) {
     std::vector<InputEvent> rest;
     for (const InputEvent& event : events) {
       const auto* key = std::get_if<KeyEvent>(&event);
@@ -487,8 +511,8 @@ class Inspector final : public DevHooks {
     if (rest.size() == events.size()) {
       return events;
     }
-    takenFrom_ = std::move(rest);
-    return takenFrom_;
+    kept = std::move(rest);
+    return kept;
   }
 
   // --- Files dragged out of the Assets panel ---
@@ -1157,7 +1181,7 @@ class Inspector final : public DevHooks {
   // application's native windows (the main window's: beforeUpdate).
   [[nodiscard]] bool selectShortcutElsewhere(UiSystem& ui, flecs::world app) const {
     const ShortcutStyle style = shortcutStyleOf(app);
-    bool found = selectShortcut(windowEvents(), style);
+    bool found = selectShortcut(inspectorEvents(), style);
     app.each([&](flecs::entity window, const NativeWindow&) {
       if (const IWindow* os = ui.nativeWindow(window); os != nullptr && selectShortcut(os->inputEvents(), style)) {
         found = true;
@@ -1181,7 +1205,7 @@ class Inspector final : public DevHooks {
 
   // The keys the Inspector's own OS window received (none where it is a window in the page:
   // the application's main window gets them).
-  [[nodiscard]] std::span<const InputEvent> windowEvents() const {
+  [[nodiscard]] std::span<const InputEvent> inspectorEvents() const {
     const IWindow* window = ui_->nativeWindow(window_);
     return window != nullptr ? window->inputEvents() : std::span<const InputEvent>{};
   }
@@ -1545,7 +1569,6 @@ class Inspector final : public DevHooks {
   std::optional<glm::vec2> spacePan_;   // panning by such a drag: where the pointer was last
   std::optional<glm::vec2> middlePan_;  // ... by the middle button
   bool middleWasDown_{false};
-  std::vector<InputEvent> takenFrom_;  // the application's events without what the Inspector took
   static constexpr float kLargeNudge = 10.0F;  // pixels an arrow key moves with Shift held
   flecs::entity_t dragWindow_{0};   // ... in this window of the application
   flecs::entity selectSwitch_;

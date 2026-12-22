@@ -93,6 +93,12 @@ class DevHooks {
   virtual PointerState windowPointer(UiSystem& /*ui*/, flecs::entity /*window*/, const PointerState& pointer) {
     return pointer;
   }
+  /// The same for each native window's key and text events, before its windowPointer. What it
+  /// returns has to stay valid for the update.
+  virtual std::span<const InputEvent> windowEvents(UiSystem& /*ui*/, flecs::entity /*window*/,
+                                                   std::span<const InputEvent> events) {
+    return events;
+  }
   /// At the end of UiSystem::draw (the main window's surface is current again).
   virtual void afterDraw(UiSystem& ui, flecs::entity root, IRenderer& renderer) = 0;
 };

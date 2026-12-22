@@ -4222,7 +4222,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   sees nothing of that Escape.
   In select mode the **arrow keys** move a free entity by a pixel of the window, with
   **Shift** by ten (one a layout places stays, and the keys are the application's then). A
-  held key is one undo step.
+  held key is one undo step. Both work in the main window and in native windows.
   Each drag is one undo step (`Move Button`, `Turn Button`, `Scale Box`, `Resize Box`),
   written through `writeField`, so layout and observers see every change as it happens.
   The overlays are drawn into the window's draw list like the application's quads, so

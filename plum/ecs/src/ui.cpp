@@ -124,15 +124,17 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
     viewport.size = glm::vec2{static_cast<float>(size.width), static_cast<float>(size.height)} / (scale > 0.0F ? scale : 1.0F);
     place(viewport, *native.window);
     PointerState pointer = native.window->pointer();
+    std::span<const InputEvent> events = native.window->inputEvents();
 #if PLUM_DEV_TOOLS
     if (dev_ != nullptr) {
+      events = dev_->windowEvents(*this, entity, events);
       pointer = dev_->windowPointer(*this, entity, pointer);
     }
 #endif
     frames.push_back({.root = entity,
                       .input = native.input.get(),
                       .pointer = std::move(pointer),
-                      .events = native.window->inputEvents(),
+                      .events = events,
                       .withoutEscape = {},
                       .rawEvents = false,
                       .blocked = false,

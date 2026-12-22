@@ -804,6 +804,54 @@ TEST_F(DevModeTest, SelectModeWorksInTheApplicationsNativeWindows) {
   EXPECT_EQ(dev::selected(ui), box);
 }
 
+TEST_F(DevModeTest, EscapeAndArrowKeysAreTheInspectorsInNativeWindowsToo) {
+  const flecs::entity tools = makeNativeWindow(world, {.title = "Tools", .size = {300, 200}});
+  const flecs::entity box =
+      spawn(tools, floatingAt({40, 30}), BoxVisual{.color = {1, 0, 0, 1}}, LayoutContainer{},
+            LayoutItem{SizeRule::fixed(50), SizeRule::fixed(50)});
+  std::vector<Key> seen;
+  tools.observe<KeyInput>([&](KeyInput& input) { seen.push_back(input.event.key); });
+  dev::setEnabled(ui, true);
+  dev::select(ui, box);
+  frame();
+  frame();
+  testing_support::FakeWindow* os = nullptr;
+  for (testing_support::FakeWindow* made : system.made) {
+    os = made->config.title == "Tools" ? made : os;
+  }
+  ASSERT_NE(os, nullptr);
+  const auto keys = [&](std::vector<InputEvent> events) {
+    os->events = std::move(events);
+    frame();
+    os->events.clear();
+  };
+  const std::optional<glm::vec2> right = dev::handlePosition(ui, dev::Handle::Right);
+  ASSERT_TRUE(right);
+  os->pointerState = {.position = *right, .primaryDown = true, .inside = true};
+  frame();
+  os->pointerState.position += glm::vec2{20, 0};
+  frame();
+  EXPECT_EQ(box.get<LayoutItem>().width, SizeRule::fixed(70));
+  // The other keys of the same frame are still the application's.
+  keys({press(Key::Escape), press(Key::A)});
+  EXPECT_EQ(box.get<LayoutItem>().width, SizeRule::fixed(50));
+  EXPECT_EQ(box.get<LayoutRect>().size, (glm::vec2{50, 50}));
+  EXPECT_EQ(seen, (std::vector<Key>{Key::A}));
+  os->pointerState.primaryDown = false;
+  frame();
+  EXPECT_FALSE(dev::undoStack(ui)->canUndo().get());
+
+  keys({press(Key::Right), press(Key::B)});
+  EXPECT_EQ(box.get<Transform2D>().position, (glm::vec2{41, 30}));
+  EXPECT_EQ(seen, (std::vector<Key>{Key::A, Key::B}));
+  // Outside a drag Escape, and outside select mode the arrow keys, are the application's.
+  keys({press(Key::Escape)});
+  dev::setSelectMode(ui, false);
+  keys({press(Key::Right)});
+  EXPECT_EQ(box.get<Transform2D>().position, (glm::vec2{41, 30}));
+  EXPECT_EQ(seen, (std::vector<Key>{Key::A, Key::B, Key::Escape, Key::Right}));
+}
+
 // The selection's handles (design note, part H; D10). The pointer goes down at `from`, moves
 // to `to` in two steps and comes up there.
 class HandleTest : public DevModeTest {
