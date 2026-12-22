@@ -34,6 +34,8 @@ Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset a
 
 Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessibility, ecs, app, dev), `sandbox/`, `examples/`, `bench/`, `docs/`, `tools/`, `tests/`, `nix/`, `cmake/`; `ls` and the CMake files show the rest.
 
+Licence (owner, 2026-12-22): MPL-2.0 for the engine, MIT-0 for `template/`, `examples/`, `sandbox/`, `docs/examples/` and the guide's code; `THIRD_PARTY.md` lists the dependencies' licences and changes with them.
+
 Architecture decisions to preserve:
 
 - **Fruit for services, not entities.** Window, renderer, caches, accessibility are Fruit components; per-entity data lives in flecs. Constructors use `INJECT(Class(Dep* dep))` with pointer parameters; components are composed in the app's `main.cpp`.
@@ -86,7 +88,7 @@ Open points only, in `docs/ROADMAP.md` (read it when choosing or planning work; 
 
 ## Notes by area
 
-What was built and why, per area, is in `docs/NOTES.md` (sections: CI and browser tests, Installed package, Platform and web, Rendering, Text, ECS: scene, input and layout, ECS: widgets, Dev mode and templates, Settings and persistence, Animation, States and bindings, Keyed lists, Accessibility, Several native windows, Performance, Sandbox, guide and examples). Read the section for the area you work in before changing it; add notes for new work there.
+What was built and why, per area, is in `docs/NOTES.md` (sections: CI and browser tests, Installed package, Licences, Platform and web, Rendering, Text, ECS: scene, input and layout, ECS: widgets, Dev mode and templates, Settings and persistence, Animation, States and bindings, Keyed lists, Accessibility, Several native windows, Performance, Sandbox, guide and examples). Read the section for the area you work in before changing it; add notes for new work there.
 
 ### Event handlers and flecs
 

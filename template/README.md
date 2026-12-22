@@ -90,3 +90,11 @@ For Windows, use PLUM's Windows package and its toolchain file (PLUM's user guid
   the nix package points it at the installed copy (`share/my_app/assets`).
 - **The web (Emscripten) build** is not set up here; it needs PLUM's web package and your own
   `--preload-file` and shell page (see the guide, "Using PLUM from another project").
+
+## License
+
+The files of this template are under MIT-0: use them as you like, no credit needed, and choose
+your own licence for your project. The font keeps its own (`assets/fonts/LICENSE.txt`). A
+program you give away also has to say where PLUM's source is (PLUM is under the MPL-2.0) and
+carry the notices of the libraries in it: see `share/doc/plum/THIRD_PARTY.md` in PLUM's package
+and "Licences: giving a program away" in its user guide.
