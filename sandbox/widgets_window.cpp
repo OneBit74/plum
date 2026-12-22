@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <thread>
@@ -24,21 +25,10 @@
 
 namespace sandbox {
 
-// The newer widgets on four tabs: number fields driving a progress bar, a filling and an
-// indeterminate progress bar, a dropdown with groups and a disabled option, a multi-select,
-// a file tree that loads one folder lazily.
-// Changes are reported, for tools/web-interaction-test.mjs.
-flecs::entity buildWidgets(flecs::entity root) {
-  const flecs::entity window = makeWindow(root, {.position = {250.0F, 395.0F}, .width = SizeRule::fixed(215.0F),
-                                                 .gap = 8, .layer = 3, .title = "Widgets"});
-  const flecs::entity tabs =
-      spawn(window,
-            Tabs{.labels = {"Numbers", "Progress", "Lists", "Tree"}, .size = 14.0F, .reorderable = true, .detachable = true,
-                 .group = "widgets"},
-            Anchor{"WidgetTabs"},
-            Persist{"widgets/tabs"},  // order and selection kept between runs
-            Tooltip{.text = "Click a tab, or focus one and use Left/Right; drag tabs to reorder, or out "
-                            "into a window of their own"});
+namespace {
+
+// What the bar's tabs do: order and selection, and leaving into windows of their own.
+void connectTabs(flecs::entity tabs) {
   tabs.observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
     report("tab %s", self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)].c_str());
   });
@@ -72,16 +62,14 @@ flecs::entity buildWidgets(flecs::entity root) {
     report("widgets back %s", request.tabs.get<Tabs>().labels[static_cast<std::size_t>(request.index)].c_str());
     moveTab(request.tabs, request.index, self, returning->at);
   });
-  const auto page = [&tabs] {
-    return spawn(tabs, LayoutContainer{.direction = LayoutDirection::Column, .gap = 8, .align = LayoutAlign::Stretch});
-  };
+}
 
-  // Numbers: an integer and a decimal field; the copies (a State) fill the bar.
+// Numbers: an integer and a decimal field; the copies (a State) fill the bar.
+void numbersPage(flecs::entity page) {
   const State<float> copies{1.0F};
-  const flecs::entity numbers = page();
-  const flecs::entity fill = spawn(numbers, ProgressBar{});
+  const flecs::entity fill = spawn(page, ProgressBar{});
   bindWith<ProgressBar>(fill, [copies](ProgressBar& bar) { bar.value = copies.get() / 20.0F; });
-  const flecs::entity copiesField = spawn(captioned(numbers, "Copies"),
+  const flecs::entity copiesField = spawn(captioned(page, "Copies"),
                                           NumberField{.min = 1, .max = 20, .width = 48, .size = 14.0F},
                                           Anchor{"CopiesField"},
                                           Tooltip{.text = "1 to 20: type, use Up/Down, or the buttons"});
@@ -89,43 +77,32 @@ flecs::entity buildWidgets(flecs::entity root) {
   copiesField.observe<ValueChanged>([](ValueChanged& changed) {
     report("copies %.0f", static_cast<double>(changed.value));
   });
-  const flecs::entity scaleRow = captioned(numbers, "Scale");
+  const flecs::entity scaleRow = captioned(page, "Scale");
   spawn(scaleRow,
         NumberField{.value = 1, .min = 0.25F, .max = 4, .step = 0.25F, .decimals = 2, .width = 56, .size = 14.0F},
         Tooltip{.text = "Steps of 0.25 between 0.25 and 4"})
       .observe<ValueChanged>([](ValueChanged& changed) { report("scale %.2f", static_cast<double>(changed.value)); });
   // Without buttons: a compact field (the Inspector's kind); keys and typing still step.
-  spawn(captioned(numbers, "Offset"),
+  spawn(captioned(page, "Offset"),
         NumberField{.min = -50, .max = 50, .buttons = false, .width = 48, .size = 14.0F},
         Tooltip{.text = "No buttons: type a number or use Up/Down"})
       .observe<ValueChanged>([](ValueChanged& changed) { report("offset %.0f", static_cast<double>(changed.value)); });
   placeAfter(fill, scaleRow);  // made first (Copies drives it), shown below the fields
+}
 
-  // Progress: one that fills and starts over, and one whose progress is unknown.
-  const flecs::entity progress = page();
-  const flecs::entity percent = makeLabel(progress, "Download 0 %", 14.0F, ThemeColor::TextDim);
-  percent.ensure<TextVisual>().features = "tnum";
-  spawn(progress,
-        ProgressBar{},
-        Animated{[percent](flecs::entity self, const AnimationTime& time) {
-          const float value = std::fmod(time.seconds / 6.0F, 1.0F);
-          self.ensure<ProgressBar>().value = value;
-          percent.ensure<TextVisual>().text = "Download " + std::to_string(static_cast<int>(value * 100.0F)) + " %";
-        }});
-  makeLabel(progress, "Waiting for the server", 14.0F, ThemeColor::TextDim);
-  spawn(progress, ProgressBar{.indeterminate = true});
 #if !defined(__EMSCRIPTEN__)  // the web build has no threads
-  // Work on another thread: it posts each step to the UI thread (UiPoster), where it sets
-  // a State that the bar, the label and the button follow.
+// Work on another thread: it posts each step to the UI thread (UiPoster), where it sets a
+// State that the bar, the label and the button follow.
+void backgroundWork(flecs::entity page) {
   const State<int> work{-1};  // -1: not started; 0-100 while running and when done
-  const flecs::entity workLabel = makeLabel(progress, "", 14.0F, ThemeColor::TextDim);
+  const flecs::entity workLabel = makeLabel(page, "", 14.0F, ThemeColor::TextDim);
   workLabel.ensure<TextVisual>().features = "tnum";
   bindText(workLabel, [work] {
     return work.get() < 0 ? std::string{"Background work"} : "Background work " + std::to_string(work.get()) + " %";
   });
-  const flecs::entity workBar = spawn(progress, ProgressBar{});
+  const flecs::entity workBar = spawn(page, ProgressBar{});
   bindWith<ProgressBar>(workBar, [work](ProgressBar& bar) { bar.value = static_cast<float>(std::max(work.get(), 0)) / 100.0F; });
-  const flecs::entity start = makeButton(progress, "Start").set<Anchor>({"WorkButton"});
+  const flecs::entity start = makeButton(page, "Start").set<Anchor>({"WorkButton"});
   bindText(start, [work] { return work.get() >= 0 && work.get() < 100 ? "Working\u2026" : "Start"; });
   start.observe<Click>([work](flecs::entity self, Click&) {
     if (work.peek() >= 0 && work.peek() < 100) {
@@ -146,11 +123,31 @@ flecs::entity buildWidgets(flecs::entity root) {
       }
     }).detach();
   });
+}
 #endif
 
-  // Lists: groups and a disabled option; a multi-select.
-  const flecs::entity lists = page();
-  spawn(captioned(lists, "Format"),
+// Progress: one that fills and starts over, one whose progress is unknown, one filled by a
+// worker thread.
+void progressPage(flecs::entity page) {
+  const flecs::entity percent = makeLabel(page, "Download 0 %", 14.0F, ThemeColor::TextDim);
+  percent.ensure<TextVisual>().features = "tnum";
+  spawn(page,
+        ProgressBar{},
+        Animated{[percent](flecs::entity self, const AnimationTime& time) {
+          const float value = std::fmod(time.seconds / 6.0F, 1.0F);
+          self.ensure<ProgressBar>().value = value;
+          percent.ensure<TextVisual>().text = "Download " + std::to_string(static_cast<int>(value * 100.0F)) + " %";
+        }});
+  makeLabel(page, "Waiting for the server", 14.0F, ThemeColor::TextDim);
+  spawn(page, ProgressBar{.indeterminate = true});
+#if !defined(__EMSCRIPTEN__)
+  backgroundWork(page);
+#endif
+}
+
+// Lists: groups and a disabled option; a multi-select.
+void listsPage(flecs::entity page) {
+  spawn(captioned(page, "Format"),
         Dropdown{.options = {"PNG", "JPEG", "WebP", "AVIF", "TIFF"}, .selected = 0, .disabled = {3},
                  .groups = {{"Common", 0}, {"Modern", 2}, {"Archive", 4}}, .size = 14.0F},
         LayoutItem{SizeRule::fixed(110), SizeRule::fit()},
@@ -158,7 +155,7 @@ flecs::entity buildWidgets(flecs::entity root) {
       .observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
         report("format %s", self.get<Dropdown>().options[static_cast<std::size_t>(changed.index)].c_str());
       });
-  spawn(captioned(lists, "Channels"),
+  spawn(captioned(page, "Channels"),
         Dropdown{.options = {"Red", "Green", "Blue", "Alpha"}, .multiple = true, .chosen = {0, 1, 2},
                  .placeholder = "None", .size = 14.0F},
         LayoutItem{SizeRule::fixed(110), SizeRule::fit()},
@@ -171,54 +168,93 @@ flecs::entity buildWidgets(flecs::entity root) {
         }
         report("channels %s", names.empty() ? "none" : names.c_str());
       });
+}
 
-  // Tree: a project's files; a click selects, the arrow or a double click opens a folder,
-  // arrow keys move and open, typing jumps. "Downloads" gets its children only when opened
-  // (lazy loading, hasChildren); so does "Numbers", 10 000 of them: in a scroll container
-  // the tree makes rows only for the items in view.
-  const flecs::entity treePage = page();
-  const flecs::entity treeScroll =
-      spawn(treePage,
-            LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
-            LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
-            ScrollContainer{.horizontal = true},  // sideways for long names (open Downloads)
-            Themed{.radius = ThemeRadius::Control},  // the tree clips to its rounded corners
-            Anchor{"FileTreeView"});
-  // The page's anchors once it shows (hidden pages are not laid out at start).
-  tabs.observe<SelectionChanged>([treePage](flecs::entity self, SelectionChanged& changed) {
-    if (self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)] == "Tree") {
-      logAnchorsWhenLaidOut(treePage);
-    }
-  });
-  // Icons: a folder (0) and a file (1), chosen by TreeItem::icon.
+// A project's files. "Downloads" gets its children only when opened (lazy loading,
+// hasChildren); so does "Numbers", 10 000 of them: in a scroll container the tree makes rows
+// only for the items in view.
+constexpr std::uint64_t kDownloads = 8;
+constexpr std::uint64_t kReadme = 9;
+constexpr std::uint64_t kNumbers = 12;
+std::vector<TreeItem> projectFiles() {
+  return {{.key = 1, .label = "src", .icon = 0},
+          {.key = 2, .label = "main.cpp", .depth = 1, .icon = 1},
+          {.key = 3, .label = "widgets", .depth = 1, .icon = 0},
+          {.key = 4, .label = "button.cpp", .depth = 2, .icon = 1},
+          {.key = 5, .label = "tree.cpp", .depth = 2, .icon = 1},
+          {.key = 6, .label = "docs", .icon = 0},
+          {.key = 7, .label = "guide.md", .depth = 1, .icon = 1},
+          {.key = kNumbers, .label = "Numbers", .hasChildren = true},
+          {.key = kDownloads, .label = "Downloads", .hasChildren = true, .icon = 0},
+          {.key = kReadme, .label = "README.md", .icon = 1}};
+}
+
+// The tree's icons: a folder (0) and a file (1), chosen by TreeItem::icon.
+std::vector<TreeIcon> fileIcons() {
   Path folder;
   folder.moveTo({1.5F, 3.0F}).lineTo({6.0F, 3.0F}).lineTo({7.5F, 4.8F}).lineTo({14.5F, 4.8F}).lineTo({14.5F, 13.0F})
       .lineTo({1.5F, 13.0F}).close();
   Path file;
   file.moveTo({3.5F, 1.5F}).lineTo({9.5F, 1.5F}).lineTo({12.5F, 4.5F}).lineTo({12.5F, 14.5F}).lineTo({3.5F, 14.5F}).close();
+  return {{.path = folder, .color = glm::vec4{0.85F, 0.72F, 0.42F, 1.0F}}, {.path = file, .stroke = 1.4F}};
+}
+
+std::string labelOf(flecs::entity tree, std::uint64_t key) {
+  const std::vector<TreeItem>& items = tree.get<TreeView>().items;
+  const auto found = std::ranges::find(items, key, &TreeItem::key);
+  return found != items.end() ? found->label : std::string{};
+}
+
+// Lazy loading: the children of Downloads and Numbers are added the first time they open.
+void loadChildren(flecs::entity self, const TreeExpanded& changed) {
+  TreeView& view = self.ensure<TreeView>();
+  if (changed.key == kDownloads && changed.expanded && std::ranges::none_of(view.items, [](const TreeItem& item) {
+        return item.key == 10;
+      })) {
+    const auto at = std::ranges::find(view.items, kDownloads, &TreeItem::key) + 1;
+    view.items.insert(at, {{.key = 10, .label = "photo.png", .depth = 1, .icon = 1},
+                           {.key = 13, .label = "a recording with a name longer than the list is wide.ogg", .depth = 1,
+                            .icon = 1},
+                           {.key = 11, .label = "song.ogg", .depth = 1, .icon = 1}});
+    self.modified<TreeView>();
+  }
+  constexpr std::uint64_t kFirstNumber = 100;
+  if (changed.key == kNumbers && changed.expanded && std::ranges::none_of(view.items, [](const TreeItem& item) {
+        return item.key == kFirstNumber;
+      })) {
+    std::vector<TreeItem> loaded;
+    for (std::uint64_t i = 0; i < 10000; ++i) {
+      loaded.push_back({.key = kFirstNumber + i, .label = "Number " + std::to_string(i), .depth = 1});
+    }
+    const auto at = std::ranges::find(view.items, kNumbers, &TreeItem::key) + 1;
+    view.items.insert(at, loaded.begin(), loaded.end());
+    self.modified<TreeView>();
+  }
+}
+
+// Tree: a click selects, the arrow or a double click opens a folder, arrow keys move and
+// open, typing jumps.
+void treePage(flecs::entity page) {
+  const flecs::entity treeScroll =
+      spawn(page,
+            LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
+            LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
+            ScrollContainer{.horizontal = true},  // sideways for long names (open Downloads)
+            Themed{.radius = ThemeRadius::Control},  // the tree clips to its rounded corners
+            Anchor{"FileTreeView"});
   const flecs::entity tree =
       spawn(treeScroll,
-            TreeView{.items = {{.key = 1, .label = "src", .icon = 0},
-                               {.key = 2, .label = "main.cpp", .depth = 1, .icon = 1},
-                               {.key = 3, .label = "widgets", .depth = 1, .icon = 0},
-                               {.key = 4, .label = "button.cpp", .depth = 2, .icon = 1},
-                               {.key = 5, .label = "tree.cpp", .depth = 2, .icon = 1},
-                               {.key = 6, .label = "docs", .icon = 0},
-                               {.key = 7, .label = "guide.md", .depth = 1, .icon = 1},
-                               {.key = 12, .label = "Numbers", .hasChildren = true},
-                               {.key = 8, .label = "Downloads", .hasChildren = true, .icon = 0},
-                               {.key = 9, .label = "README.md", .icon = 1}},
+            TreeView{.items = projectFiles(),
                      .expanded = {1},
                      .size = 14.0F,
                      .draggable = true,
-                     .icons = {{.path = folder, .color = glm::vec4{0.85F, 0.72F, 0.42F, 1.0F}},
-                               {.path = file, .stroke = 1.4F}}},
+                     .icons = fileIcons()},
             Anchor{"FileTree"},
             Tooltip{.text = "Click to select, the arrow or a double click opens a folder; arrow keys, "
                             "Enter and typing work too. Drag a file onto a folder, or between two rows"});
   const State<std::string> chosen{"Nothing selected"};
   const flecs::entity treeFooter =
-      spawn(treePage, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+      spawn(page, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
   const flecs::entity chosenLabel = makeLabel(treeFooter, "", 13.0F, ThemeColor::TextDim);
   chosenLabel.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
   bindText(chosenLabel, [chosen] { return chosen.get(); });
@@ -227,60 +263,63 @@ flecs::entity buildWidgets(flecs::entity root) {
   compose(makeButton(treeFooter, "Go to README.md", {.textSize = 13.0F, .padding = {8, 2, 8, 2}}),
           Anchor{"TreeGoToReadme"}, Tooltip{.text = "Selects README.md from code: the tree scrolls to it"})
       .observe<Click>([tree, chosen](Click&) {
-        tree.ensure<TreeView>().selected = 9;
+        tree.ensure<TreeView>().selected = kReadme;
         tree.modified<TreeView>();
         chosen.set("README.md");
         report("tree selected from code README.md");
       });
-  const auto labelOf = [](flecs::entity self, std::uint64_t key) {
-    for (const TreeItem& item : self.get<TreeView>().items) {
-      if (item.key == key) {
-        return item.label;
-      }
-    }
-    return std::string{};
-  };
-  tree.observe<TreeSelectionChanged>([chosen, labelOf](flecs::entity self, TreeSelectionChanged& changed) {
+  tree.observe<TreeSelectionChanged>([chosen](flecs::entity self, TreeSelectionChanged& changed) {
     chosen.set(labelOf(self, changed.key));
     report("tree selected %s", labelOf(self, changed.key).c_str());
   });
-  tree.observe<TreeExpanded>([labelOf](flecs::entity self, TreeExpanded& changed) {
+  tree.observe<TreeExpanded>([](flecs::entity self, TreeExpanded& changed) {
     report("tree %s %s", changed.expanded ? "expanded" : "collapsed", labelOf(self, changed.key).c_str());
-    // Lazy loading: Downloads' files are added the first time it opens.
-    TreeView& view = self.ensure<TreeView>();
-    if (changed.key == 8 && changed.expanded && std::ranges::none_of(view.items, [](const TreeItem& item) {
-          return item.key == 10;
-        })) {
-      const auto at = std::ranges::find(view.items, std::uint64_t{8}, &TreeItem::key) + 1;
-      view.items.insert(at, {{.key = 10, .label = "photo.png", .depth = 1, .icon = 1},
-                             {.key = 13, .label = "a recording with a name longer than the list is wide.ogg", .depth = 1,
-                              .icon = 1},
-                             {.key = 11, .label = "song.ogg", .depth = 1, .icon = 1}});
-      self.modified<TreeView>();
-    }
-    constexpr std::uint64_t kFirstNumber = 100;
-    if (changed.key == 12 && changed.expanded && std::ranges::none_of(view.items, [](const TreeItem& item) {
-          return item.key == kFirstNumber;
-        })) {
-      std::vector<TreeItem> loaded;
-      for (std::uint64_t i = 0; i < 10000; ++i) {
-        loaded.push_back({.key = kFirstNumber + i, .label = "Number " + std::to_string(i), .depth = 1});
-      }
-      const auto at = std::ranges::find(view.items, std::uint64_t{12}, &TreeItem::key) + 1;
-      view.items.insert(at, loaded.begin(), loaded.end());
-      self.modified<TreeView>();
-    }
+    loadChildren(self, changed);
   });
   // Drag and drop: the app decides; here it always agrees.
-  tree.observe<TreeItemDropped>([labelOf](flecs::entity self, TreeItemDropped& dropped) {
+  tree.observe<TreeItemDropped>([](flecs::entity self, TreeItemDropped& dropped) {
     static constexpr const char* kPlaces[] = {"before", "after", "into"};
     report("tree moved %s %s %s", labelOf(self, dropped.key).c_str(), kPlaces[static_cast<int>(dropped.place)],
            labelOf(self, dropped.target).c_str());
     moveTreeItem(self, dropped.key, dropped.target, dropped.place);
   });
-  tree.observe<TreeActivated>([chosen, labelOf](flecs::entity self, TreeActivated& activated) {
+  tree.observe<TreeActivated>([chosen](flecs::entity self, TreeActivated& activated) {
     chosen.set("Opened " + labelOf(self, activated.key));
     report("tree opened %s", labelOf(self, activated.key).c_str());
+  });
+}
+
+}  // namespace
+
+// The newer widgets on four tabs: number fields driving a progress bar, a filling and an
+// indeterminate progress bar, a dropdown with groups and a disabled option, a multi-select,
+// a file tree that loads one folder lazily.
+// Changes are reported, for tools/web-interaction-test.mjs.
+flecs::entity buildWidgets(flecs::entity root) {
+  const flecs::entity window = makeWindow(root, {.position = {250.0F, 395.0F}, .width = SizeRule::fixed(215.0F),
+                                                 .gap = 8, .layer = 3, .title = "Widgets"});
+  const flecs::entity tabs =
+      spawn(window,
+            Tabs{.labels = {"Numbers", "Progress", "Lists", "Tree"}, .size = 14.0F, .reorderable = true, .detachable = true,
+                 .group = "widgets"},
+            Anchor{"WidgetTabs"},
+            Persist{"widgets/tabs"},  // order and selection kept between runs
+            Tooltip{.text = "Click a tab, or focus one and use Left/Right; drag tabs to reorder, or out "
+                            "into a window of their own"});
+  connectTabs(tabs);
+  const auto page = [&tabs] {
+    return spawn(tabs, LayoutContainer{.direction = LayoutDirection::Column, .gap = 8, .align = LayoutAlign::Stretch});
+  };
+  numbersPage(page());
+  progressPage(page());
+  listsPage(page());
+  const flecs::entity files = page();
+  treePage(files);
+  // The page's anchors once it shows (hidden pages are not laid out at start).
+  tabs.observe<SelectionChanged>([files](flecs::entity self, SelectionChanged& changed) {
+    if (self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)] == "Tree") {
+      logAnchorsWhenLaidOut(files);
+    }
   });
   return remembered(window, "widgets");
 }
