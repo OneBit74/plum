@@ -29,4 +29,10 @@ class Counted final : public UndoCommand {
   int& writes_;
 };
 
+/// A Command made from `args`, counted in `writes`.
+template <typename Command, typename... Args>
+[[nodiscard]] std::unique_ptr<UndoCommand> counted(int& writes, Args&&... args) {
+  return std::make_unique<Counted>(std::make_unique<Command>(std::forward<Args>(args)...), writes);
+}
+
 }  // namespace plum::dev

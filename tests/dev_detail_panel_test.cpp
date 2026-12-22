@@ -202,6 +202,26 @@ TEST_F(DetailPanelTest, TheDetailPanelEditsTextEnumsSwitchesOptionalsColorsAndJs
   EXPECT_EQ(labels.get<TextField>().text(), R"(["A", "B"])");
 }
 
+TEST_F(DetailPanelTest, ATextTypedForOneEntityIsNotAppliedToTheNextSelected) {
+  const flecs::entity first = spawn(root, Tabs{.labels = {"A"}});
+  const flecs::entity second = spawn(root, Tabs{.labels = {"Z"}});
+  dev::setEnabled(ui, true);
+  dev::select(ui, first);
+  frame();
+  const flecs::entity labels = dev::detailEditor(ui, world.component<Tabs>(), "labels");
+  ASSERT_TRUE(labels.is_valid());
+  // Typed, not applied with Enter; the field loses focus when another entity is selected.
+  inInspector(ui, [&] {
+    labels.ensure<TextField>().editor.setText(R"(["A", "B"])");
+    dev::select(ui, second);
+    labels.emit<FocusLost>();
+  });
+  frame();
+  frame();
+  EXPECT_EQ(first.get<Tabs>().labels, (std::vector<std::string>{"A", "B"}));
+  EXPECT_EQ(second.get<Tabs>().labels, (std::vector<std::string>{"Z"}));
+}
+
 TEST_F(DetailPanelTest, TheDetailPanelAddsAndRemovesComponentsAsUndoSteps) {
   dev::setEnabled(ui, true);
   const flecs::entity box = spawn(root, Transform2D{.position = {10, 10}}, BoxVisual{.size = {30, 30}, .color = {0, 1, 0, 1}});

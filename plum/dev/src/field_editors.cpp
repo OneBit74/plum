@@ -550,9 +550,7 @@ void FieldEditors::write(Row& row, std::string_view json, bool mergeable) {
   std::optional<std::string> after = readField(target_, access.component, access.field);
   if (after && *after != *before) {
     history_.push("Change " + std::string{access.component.name().c_str()} + "." + row.path,
-                  std::make_unique<Counted>(std::make_unique<FieldChange>(target_, access.component, access.field,
-                                                                          std::move(*before), std::move(*after)),
-                                            writes_),
+                  counted<FieldChange>(writes_, target_, access.component, access.field, std::move(*before), std::move(*after)),
                   mergeable);
   }
 }

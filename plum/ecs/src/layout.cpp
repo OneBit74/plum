@@ -50,14 +50,14 @@ struct Line {
 };
 
 // Breaks items into lines that fit `space` along the direction (each line takes at least
-// one item); without wrapping, everything is one line.
-std::vector<Line> breakLines(const std::vector<glm::vec2>& sizes, int along, float space, float gap, bool wrap) {
+// one item).
+std::vector<Line> breakLines(const std::vector<glm::vec2>& sizes, int along, float space, float gap) {
   std::vector<Line> lines;
   std::size_t begin = 0;
   float used = 0.0F;
   for (std::size_t i = 0; i < sizes.size(); ++i) {
     const float extent = sizes[i][along];
-    if (wrap && i > begin && used + gap + extent > space + 0.01F) {
+    if (i > begin && used + gap + extent > space + 0.01F) {
       lines.push_back({begin, i});
       begin = i;
       used = extent;
@@ -285,7 +285,7 @@ class Layouter {
     const Line single{0, items.size()};
     std::vector<Line> wrapped;
     if (container.wrap) {
-      wrapped = breakLines(sizes, along, inner[along], container.gap, true);
+      wrapped = breakLines(sizes, along, inner[along], container.gap);
     }
     const std::span<const Line> lines = container.wrap ? std::span<const Line>{wrapped} : std::span<const Line>{&single, 1};
     float linePosition = 0.0F;  // across, from the first line
@@ -308,7 +308,7 @@ class Layouter {
     const float gaps = container.gap * static_cast<float>(count - 1);
     // Main axis: leftover space to the growing items by weight, or missing space taken
     // from the shrinkable ones (both within their min/max).
-    resolveMainAxis(line.items.data(), line.rules.data(), line.sizes.data(), count, along, inner[along] - gaps);
+    resolveMainAxis(line, along, inner[along] - gaps);
     float used = gaps;
     for (const glm::vec2& size : line.sizes) {
       used += size[along];
@@ -562,27 +562,27 @@ class Layouter {
   // Flexible lengths along the main axis: grow into `space` by weight up to each item's
   // maximum, or shrink by shrink x basis down to each minimum. Items that hit a limit are
   // frozen and the rest is shared again.
-  void resolveMainAxis(const flecs::entity* items, const LayoutItem* rules, glm::vec2* sizes, std::size_t n, int along,
-                       float space) {
+  void resolveMainAxis(const LineItems& line, int along, float space) {
+    const std::size_t n = line.items.size();
     float basis = 0.0F;
     for (std::size_t i = 0; i < n; ++i) {
-      basis += sizes[i][along];
+      basis += line.sizes[i][along];
     }
     const bool growing = space > basis;
     std::vector<float> factor(n, 0.0F);
     for (std::size_t i = 0; i < n; ++i) {
-      const LayoutItem& item = rules[i];
+      const LayoutItem& item = line.rules[i];
       const SizeRule rule = along == 0 ? item.width : item.height;
       if (growing) {
         factor[i] = rule.kind == SizeRule::Kind::Grow ? rule.value : 0.0F;
       } else {
-        factor[i] = std::max(item.shrink, 0.0F) * sizes[i][along];
+        factor[i] = std::max(item.shrink, 0.0F) * line.sizes[i][along];
       }
     }
     std::vector<bool> frozen(n, false);
     std::vector<float> target(n);
     for (std::size_t i = 0; i < n; ++i) {
-      target[i] = sizes[i][along];
+      target[i] = line.sizes[i][along];
       frozen[i] = factor[i] <= 0.0F;
     }
     for (std::size_t round = 0; round <= n; ++round) {
@@ -593,7 +593,7 @@ class Layouter {
         if (frozen[i]) {
           fixedPart += target[i];
         } else {
-          flexBasis += sizes[i][along];
+          flexBasis += line.sizes[i][along];
           total += factor[i];
         }
       }
@@ -606,9 +606,9 @@ class Layouter {
         if (frozen[i]) {
           continue;
         }
-        const float wanted = sizes[i][along] + (free * factor[i] / total);
-        const float lo = sizesOf(items[i]).minimum[along];
-        const float hi = sizesOf(items[i]).maximum[along];
+        const float wanted = line.sizes[i][along] + (free * factor[i] / total);
+        const float lo = sizesOf(line.items[i]).minimum[along];
+        const float hi = sizesOf(line.items[i]).maximum[along];
         target[i] = std::clamp(wanted, lo, hi);
         if (target[i] != wanted) {
           frozen[i] = true;
@@ -620,7 +620,7 @@ class Layouter {
       }
     }
     for (std::size_t i = 0; i < n; ++i) {
-      sizes[i][along] = target[i];
+      line.sizes[i][along] = target[i];
     }
   }
 
@@ -744,7 +744,7 @@ class Layouter {
       }
     }
     glm::vec2 size{0.0F};
-    const std::vector<Line> lines = breakLines(extents, along, node.trialMain, container.gap, true);
+    const std::vector<Line> lines = breakLines(extents, along, node.trialMain, container.gap);
     for (const Line& line : lines) {
       float extent = container.gap * static_cast<float>(line.end - line.begin - 1);
       float cross = 0.0F;

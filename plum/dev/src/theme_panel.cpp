@@ -1,5 +1,6 @@
 // The Inspector's Theme panel: see theme_panel.hpp.
 #include "theme_panel.hpp"
+#include "counted_step.hpp"
 
 #include <algorithm>
 #include <array>
@@ -44,8 +45,8 @@ class ThemesChange final : public UndoCommand {
     Themes themes;
     Theme shown;
   };
-  ThemesChange(flecs::world app, int& writes, Snapshot before, Snapshot after)
-      : app_(std::move(app)), writes_(writes), before_(std::move(before)), after_(std::move(after)) {}
+  ThemesChange(flecs::world app, Snapshot before, Snapshot after)
+      : app_(std::move(app)), before_(std::move(before)), after_(std::move(after)) {}
   void undo() override { put(before_); }
   void redo() override { put(after_); }
 
@@ -55,10 +56,8 @@ class ThemesChange final : public UndoCommand {
     if (before_.shown != after_.shown) {
       app_.set<Theme>(snapshot.shown);
     }
-    ++writes_;
   }
   flecs::world app_;
-  int& writes_;
   Snapshot before_;
   Snapshot after_;
 };
@@ -68,9 +67,8 @@ class ThemesChange final : public UndoCommand {
 template <typename T, typename Access>
 class ThemeValueChange final : public UndoCommand {
  public:
-  ThemeValueChange(flecs::world app, int& writes, std::string theme, std::string value, Access access, T before, T after)
+  ThemeValueChange(flecs::world app, std::string theme, std::string value, Access access, T before, T after)
       : app_(std::move(app)),
-        writes_(writes),
         theme_(std::move(theme)),
         value_(std::move(value)),
         access_(access),
@@ -98,10 +96,8 @@ class ThemeValueChange final : public UndoCommand {
       access_(theme) = value;
       setTheme(app_, theme_, theme);
     }
-    ++writes_;
   }
   flecs::world app_;
-  int& writes_;
   std::string theme_;
   std::string value_;
   Access access_;
@@ -261,7 +257,7 @@ void ThemePanel::perform(const std::string& label, F change) {
     return;
   }
   ++writes_;
-  history_.push(label, std::make_unique<ThemesChange>(app_, writes_, std::move(before), std::move(after)));
+  history_.push(label, counted<ThemesChange>(writes_, app_, std::move(before), std::move(after)));
 }
 
 template <typename T, typename Access>
@@ -276,7 +272,7 @@ void ThemePanel::edit(const std::string& name, const T& value, Access access) {
   changeCurrentTheme(app_, theme);
   ++writes_;
   history_.push("Change " + (shown.empty() ? std::string{"theme"} : shown) + "." + name,
-                std::make_unique<ThemeValueChange<T, Access>>(app_, writes_, shown, name, access, before, value), true);
+                counted<ThemeValueChange<T, Access>>(writes_, app_, shown, name, access, before, value), true);
 }
 
 std::string ThemePanel::freeName(const std::string& base) const {

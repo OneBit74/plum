@@ -304,6 +304,21 @@ TEST_F(LayoutReuseTest, VerifyReportsAReusedLayoutThatIsWrong) {
 }
 
 // A popup opened or closed by a click or a key shows the change in that frame's drawing.
+TEST_F(UiSystemTest, AResizeHandleAClickChangesShowsItInThatFrame) {
+  const flecs::entity panel = window(root, {200, 200});
+  const flecs::entity grip = world.entity().child_of(panel).set<plum::ResizeHandle>({.size = 12.0F});
+  const flecs::entity button = plum::makeButton(root, "Larger grip");
+  button.observe<plum::Click>([grip](plum::Click&) {
+    grip.ensure<plum::ResizeHandle>().size = 20.0F;
+    grip.modified<plum::ResizeHandle>();
+  });
+  frame();
+  frame();
+  ASSERT_EQ(grip.get<plum::BoxVisual>().size, glm::vec2{12.0F});
+  click(center(button));
+  EXPECT_EQ(grip.get<plum::BoxVisual>().size, glm::vec2{20.0F});
+}
+
 TEST_F(UiSystemTest, PopupsOpenAndCloseInTheFrameOfTheClickOrKey) {
   const flecs::entity w = window(root, {10, 10});
   const flecs::entity dropdown = world.entity().child_of(w)

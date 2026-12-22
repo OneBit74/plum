@@ -1,5 +1,6 @@
 // The Inspector's structure editing; see tree_edit.hpp.
 #include "tree_edit.hpp"
+#include "counted_step.hpp"
 
 #include <algorithm>
 #include <array>
@@ -95,8 +96,8 @@ bool insideDeleted(flecs::entity entity) {
 // Entities of the subtree that were not disabled before are disabled while it is set aside.
 class Presence final : public UndoCommand {
  public:
-  Presence(flecs::entity entity, flecs::entity parent, int index, bool added, int& writes)
-      : entity_(entity), parent_(parent), index_(index), added_(added), writes_(writes) {}
+  Presence(flecs::entity entity, flecs::entity parent, int index, bool added)
+      : entity_(entity), parent_(parent), index_(index), added_(added) {}
   void undo() override { added_ ? setAside() : bringBack(); }
   void redo() override { added_ ? bringBack() : setAside(); }
 
@@ -121,7 +122,6 @@ class Presence final : public UndoCommand {
     placeAt(entity_, holder_, 0);
     markLayoutDirty(parent_);
     templateChanged(parent_);
-    ++writes_;
   }
   void bringBack() {
     if (!entity_.is_alive() || !parent_.is_alive()) {
@@ -142,7 +142,6 @@ class Presence final : public UndoCommand {
     }
     markLayoutDirty(entity_);
     templateChanged(parent_);
-    ++writes_;
   }
 
  private:
@@ -150,7 +149,6 @@ class Presence final : public UndoCommand {
   flecs::entity parent_;
   int index_;
   bool added_;
-  int& writes_;
   std::vector<flecs::entity> disabled_;
   flecs::entity holder_;
   bool template_{false};
@@ -163,8 +161,8 @@ class Move final : public UndoCommand {
     flecs::entity parent;
     int index;
   };
-  Move(flecs::entity entity, Place from, Place to, int& writes)
-      : entity_(entity), from_(from), to_(to), writes_(writes) {}
+  Move(flecs::entity entity, Place from, Place to)
+      : entity_(entity), from_(from), to_(to) {}
   void undo() override { go(from_, to_); }
   void redo() override { go(to_, from_); }
 
@@ -180,13 +178,11 @@ class Move final : public UndoCommand {
     }
     markLayoutDirty(entity_);
     templateChanged(there.parent);
-    ++writes_;
   }
 
   flecs::entity entity_;
   Place from_;
   Place to_;
-  int& writes_;
 };
 
 // A component's value before and after a change (nullopt: the entity had none). The values
@@ -194,8 +190,8 @@ class Move final : public UndoCommand {
 template <typename C>
 class ValueChange final : public UndoCommand {
  public:
-  ValueChange(flecs::entity entity, std::optional<C> before, std::optional<C> after, int& writes)
-      : entity_(entity), before_(std::move(before)), after_(std::move(after)), writes_(writes) {}
+  ValueChange(flecs::entity entity, std::optional<C> before, std::optional<C> after)
+      : entity_(entity), before_(std::move(before)), after_(std::move(after)) {}
   void undo() override { put(before_); }
   void redo() override { put(after_); }
 
@@ -211,12 +207,10 @@ class ValueChange final : public UndoCommand {
     }
     markLayoutDirty(entity_);
     templateChanged(entity_);
-    ++writes_;
   }
   flecs::entity entity_;
   std::optional<C> before_;
   std::optional<C> after_;
-  int& writes_;
 };
 
 // What the entities of a subtree are instances of, before and after Make template.
@@ -239,8 +233,8 @@ class Origins final : public UndoCommand {
     visit(entity);
     return found;
   }
-  Origins(std::vector<Origin> before, std::vector<Origin> after, int& writes)
-      : before_(std::move(before)), after_(std::move(after)), writes_(writes) {}
+  Origins(std::vector<Origin> before, std::vector<Origin> after)
+      : before_(std::move(before)), after_(std::move(after)) {}
   void undo() override { put(before_); }
   void redo() override { put(after_); }
 
@@ -257,17 +251,15 @@ class Origins final : public UndoCommand {
     if (!origins.empty()) {
       templateChanged(origins.front().entity);
     }
-    ++writes_;
   }
   std::vector<Origin> before_;
   std::vector<Origin> after_;
-  int& writes_;
 };
 
 class Rename final : public UndoCommand {
  public:
-  Rename(flecs::entity templ, std::string before, std::string after, int& writes)
-      : template_(templ), before_(std::move(before)), after_(std::move(after)), writes_(writes) {}
+  Rename(flecs::entity templ, std::string before, std::string after)
+      : template_(templ), before_(std::move(before)), after_(std::move(after)) {}
   void undo() override { go(before_); }
   void redo() override { go(after_); }
 
@@ -275,20 +267,18 @@ class Rename final : public UndoCommand {
   void go(const std::string& name) {
     if (template_.is_alive()) {
       (void)renameTemplate(template_, name);
-      ++writes_;
     }
   }
   flecs::entity template_;
   std::string before_;
   std::string after_;
-  int& writes_;
 };
 
 // An instance's field given back to the template.
 class Revert final : public UndoCommand {
  public:
-  Revert(flecs::entity entity, flecs::entity component, std::string field, int& writes)
-      : entity_(entity), component_(component), field_(std::move(field)), writes_(writes),
+  Revert(flecs::entity entity, flecs::entity component, std::string field)
+      : entity_(entity), component_(component), field_(std::move(field)),
         value_(readField(entity, component, field_)) {
     if (const TemplateOverrides* overrides = entity.try_get<TemplateOverrides>()) {
       overrides_ = *overrides;
@@ -302,18 +292,15 @@ class Revert final : public UndoCommand {
     if (overrides_) {
       entity_.set<TemplateOverrides>(*overrides_);
     }
-    ++writes_;
   }
   void redo() override {
     (void)revertOverride(entity_, component_, field_);
-    ++writes_;
   }
 
  private:
   flecs::entity entity_;
   flecs::entity component_;
   std::string field_;
-  int& writes_;
   std::optional<std::string> value_;
   std::optional<TemplateOverrides> overrides_;
 };
@@ -507,7 +494,7 @@ flecs::entity StructureEditor::add(flecs::entity parent, NewEntity kind) {
   templateChanged(parent);
   ++writes_;
   history_.push("Add " + entityShortLabel(made),
-                std::make_unique<Presence>(made, parent, indexIn(parent, made), true, writes_));
+                counted<Presence>(writes_, made, parent, indexIn(parent, made), true));
   return made;
 }
 
@@ -531,14 +518,14 @@ bool StructureEditor::useAsset(flecs::entity entity, AssetKind kind, const std::
     }
     image.path = path;
     history_.perform((before ? "Change image of " : "Add image to ") + entityShortLabel(entity),
-                     std::make_unique<ValueChange<ImageVisual>>(entity, before, image, writes_));
+                     counted<ValueChange<ImageVisual>>(writes_, entity, before, image));
     return true;
   }
   const TextVisual before = entity.get<TextVisual>();
   TextVisual text = before;
   text.fontPath = path;
   history_.perform("Change font of " + entityShortLabel(entity),
-                   std::make_unique<ValueChange<TextVisual>>(entity, before, text, writes_));
+                   counted<ValueChange<TextVisual>>(writes_, entity, before, text));
   return true;
 }
 
@@ -553,7 +540,7 @@ flecs::entity StructureEditor::addImage(flecs::entity parent, const std::string&
   templateChanged(parent);
   ++writes_;
   history_.push("Add " + entityShortLabel(made),
-                std::make_unique<Presence>(made, parent, indexIn(parent, made), true, writes_));
+                counted<Presence>(writes_, made, parent, indexIn(parent, made), true));
   return made;
 }
 
@@ -567,7 +554,7 @@ flecs::entity StructureEditor::addInstance(flecs::entity parent, flecs::entity t
   }
   ++writes_;
   history_.push("Add " + std::string{templ.name().c_str()},
-                std::make_unique<Presence>(made, parent, indexIn(parent, made), true, writes_));
+                counted<Presence>(writes_, made, parent, indexIn(parent, made), true));
   return made;
 }
 
@@ -578,7 +565,7 @@ flecs::entity StructureEditor::addTemplate(flecs::world app) {
   ++writes_;
   const flecs::entity scope = made.parent();
   history_.push("Add template",
-                std::make_unique<Presence>(made, scope, indexIn(scope, made), true, writes_));
+                counted<Presence>(writes_, made, scope, indexIn(scope, made), true));
   return made;
 }
 
@@ -595,8 +582,8 @@ flecs::entity StructureEditor::makeTemplate(flecs::entity entity) {
   const std::string label = "Make template " + std::string{made.name().c_str()};
   const flecs::entity scope = made.parent();
   history_.beginGroup(label);
-  history_.push(label, std::make_unique<Presence>(made, scope, indexIn(scope, made), true, writes_));
-  history_.push(label, std::make_unique<Origins>(std::move(before), Origins::in(entity), writes_));
+  history_.push(label, counted<Presence>(writes_, made, scope, indexIn(scope, made), true));
+  history_.push(label, counted<Origins>(writes_, std::move(before), Origins::in(entity)));
   history_.endGroup();
   return made;
 }
@@ -611,7 +598,7 @@ bool StructureEditor::rename(flecs::entity templ, const std::string& name) {
     return false;
   }
   ++writes_;
-  history_.push("Rename " + before, std::make_unique<Rename>(templ, before, name, writes_));
+  history_.push("Rename " + before, counted<Rename>(writes_, templ, before, name));
   return true;
 }
 
@@ -630,7 +617,7 @@ bool StructureEditor::revert(flecs::entity entity, flecs::entity component, cons
     return false;
   }
   history_.perform("Revert " + std::string{component.name().c_str()} + "." + field,
-                   std::make_unique<Revert>(entity, component, field, writes_));
+                   counted<Revert>(writes_, entity, component, field));
   return true;
 }
 
@@ -640,7 +627,7 @@ flecs::entity StructureEditor::duplicate(flecs::entity entity) {
     if (twin.is_valid()) {
       ++writes_;
       history_.push("Duplicate " + std::string{entity.name().c_str()},
-                    std::make_unique<Presence>(twin, twin.parent(), indexIn(twin.parent(), twin), true, writes_));
+                    counted<Presence>(writes_, twin, twin.parent(), indexIn(twin.parent(), twin), true));
     }
     return twin;
   }
@@ -656,7 +643,7 @@ flecs::entity StructureEditor::duplicate(flecs::entity entity) {
   placeAt(made, parent, indexIn(parent, entity) + 1);
   ++writes_;
   history_.push("Duplicate " + entityShortLabel(entity),
-                std::make_unique<Presence>(made, parent, indexIn(parent, made), true, writes_));
+                counted<Presence>(writes_, made, parent, indexIn(parent, made), true));
   return made;
 }
 
@@ -672,7 +659,7 @@ flecs::entity StructureEditor::paste(flecs::entity source, flecs::entity parent)
   }
   ++writes_;
   history_.push("Paste " + entityShortLabel(source),
-                std::make_unique<Presence>(made, parent, indexIn(parent, made), true, writes_));
+                counted<Presence>(writes_, made, parent, indexIn(parent, made), true));
   return made;
 }
 
@@ -683,7 +670,7 @@ bool StructureEditor::remove(flecs::entity entity) {
     return false;
   }
   const flecs::entity parent = entity.parent();
-  auto command = std::make_unique<Presence>(entity, parent, indexIn(parent, entity), false, writes_);
+  auto command = counted<Presence>(writes_, entity, parent, indexIn(parent, entity), false);
   history_.perform("Delete " + entityShortLabel(entity), std::move(command));
   return true;
 }
@@ -710,7 +697,7 @@ bool StructureEditor::move(flecs::entity entity, flecs::entity target, TreeDropP
   if (to.parent == from.parent && to.index == from.index) {
     return false;
   }
-  history_.perform("Move " + entityShortLabel(entity), std::make_unique<Move>(entity, from, to, writes_));
+  history_.perform("Move " + entityShortLabel(entity), counted<Move>(writes_, entity, from, to));
   return true;
 }
 

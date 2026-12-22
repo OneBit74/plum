@@ -482,8 +482,7 @@ void DetailPanel::addComponent(flecs::entity component) {
   putComponent(target_, component, std::nullopt);
   ++writes_;
   history_.push("Add " + nameOf(component),
-                std::make_unique<Counted>(
-                    std::make_unique<ComponentPresence>(target_, component, true, readField(target_, component, "")), writes_));
+                counted<ComponentPresence>(writes_, target_, component, true, readField(target_, component, "")));
 }
 
 void DetailPanel::removeComponent(flecs::entity component) {
@@ -494,8 +493,7 @@ void DetailPanel::removeComponent(flecs::entity component) {
   takeComponent(target_, component);
   ++writes_;
   history_.push("Remove " + nameOf(component),
-                std::make_unique<Counted>(std::make_unique<ComponentPresence>(target_, component, false, std::move(value)),
-                                          writes_));
+                counted<ComponentPresence>(writes_, target_, component, false, std::move(value)));
 }
 
 }  // namespace plum::dev
