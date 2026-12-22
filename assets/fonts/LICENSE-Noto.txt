@@ -1,8 +1,10 @@
 NotoSansHebrew-Regular.ttf: Copyright 2024 The Noto Project Authors (https://github.com/notofonts/hebrew)
 NotoSansArabic-Regular.ttf: Copyright 2022 The Noto Project Authors (https://github.com/notofonts/arabic)
+NotoSansCJK-Regular.otf: (c) 2014-2021 Adobe (http://www.adobe.com/), Noto Sans CJK (https://github.com/notofonts/noto-cjk)
 
-Both files are modified versions (static Regular instances, subset to the Hebrew/Arabic
-blocks) made by tools/make_test_fonts.sh from nixpkgs' noto-fonts. Noto declares no
+The files are modified versions (static Regular instances, subset to the Hebrew/Arabic
+blocks and to common Chinese, Japanese and Korean characters) made by
+tools/make_test_fonts.sh from nixpkgs' noto-fonts and noto-fonts-cjk-sans-static. Noto declares no
 Reserved Font Name.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
