@@ -21,6 +21,7 @@
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -507,6 +508,15 @@ void registerOtherReflection(flecs::world& world) {
   as<Animated>(world, kEditable).member(&Animated::paused, "paused");
   events<AnimationFinished>(world);
   internal<AnimationClock, Bindings, Reflection, OptionalType, ColorMembers>(world);
+  registerTemplateComponents(world);
+  internal<Template>(world);
+  as<InstanceOf>(world, kComputed).member(&InstanceOf::node, "node");
+  as<Part>(world, kEditable).member(&Part::name, "name");
+  as<OverriddenField>(world, kValue)
+      .member(&OverriddenField::component, "component")
+      .member(&OverriddenField::field, "field");
+  reflectVector<OverriddenField>(world);
+  as<TemplateOverrides>(world, kComputed).member(&TemplateOverrides::fields, "fields");
 }
 
 // Every engine member that holds a color, by name: tools show a color picker for them.
@@ -557,7 +567,7 @@ void registerGroups(flecs::world& world) {
           TreeView>(world, kGroups[6]);
   inGroup<Tabs, SplitPane, DockSpace, ResizeHandle, ReorderableChildren>(world, kGroups[7]);
   inGroup<ContextMenu, Tooltip, Modal, NativeWindow>(world, kGroups[8]);
-  inGroup<Accessible, Persist, Animated>(world, kGroups[9]);
+  inGroup<Accessible, Persist, Animated, Part>(world, kGroups[9]);
 }
 
 void registerComponents(flecs::world& world) {
@@ -720,6 +730,9 @@ bool writeField(flecs::entity entity, flecs::entity component, std::string_view 
   }
   entity.modified(component);
   markLayoutDirty(entity);
+  if (entity.has(flecs::Prefab)) {
+    templateChanged(entity);  // a template's entity: its instances follow
+  }
   return true;
 }
 

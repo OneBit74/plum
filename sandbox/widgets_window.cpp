@@ -29,7 +29,7 @@ namespace sandbox {
 // a file tree that loads one folder lazily.
 // Changes are reported, for tools/web-interaction-test.mjs.
 flecs::entity buildWidgets(flecs::entity root) {
-  const flecs::entity window = makeWindow(root, {.position = {250.0F, 355.0F}, .width = SizeRule::fixed(215.0F),
+  const flecs::entity window = makeWindow(root, {.position = {250.0F, 395.0F}, .width = SizeRule::fixed(215.0F),
                                                  .gap = 8, .layer = 3, .title = "Widgets"});
   const flecs::entity tabs =
       spawn(window,

@@ -1,0 +1,165 @@
+#pragma once
+
+// Templates: named entity trees from which instances are made. A change to a template
+// reaches its instances (design: docs/design/dev-mode-and-templates.md, part J):
+//
+//   const flecs::entity card = plum::makeTemplate(world, "Card", LayoutContainer{...}, surface(...));
+//   spawn(card, TextVisual{.text = "Title"}, Part{"title"});
+//   const flecs::entity first = plum::instantiate(list, card);           // plain entities
+//   plum::part(first, "title").set<TextVisual>({.text = "First"});       // an override
+//   plum::writeField<BoxVisual>(card, "color", "{...}");                 // every card follows
+//
+// A template is a hidden tree of flecs prefabs (under the scope `plum.templates`): the
+// engine's systems, layout and widgets never run on it, so it holds a widget's component
+// (Checkbox{...}) and not the parts the widget makes. instantiate() copies it with the
+// rules of cloneSubtree (clone.hpp) into ordinary entities, each marked InstanceOf{node}
+// with the template entity it was made from.
+//
+// Changes reach instances when the template is synced: UiSystem::update does it at the
+// start of the frame and after the event handlers, for templates marked changed. writeField
+// on a template entity marks it (the Inspector's edits and their undo go through it); after
+// changing a template's entities in code (set<C>, spawn, destruct), call
+// templateChanged(entity). Then, per template entity and instance:
+//
+// - a field (a described member of an editable component) the template changed is written
+//   into instances whose value is still the template's old one; an instance with another
+//   value keeps it, and the field is recorded as overridden (TemplateOverrides). Components
+//   nobody described are copied when added but their values do not follow.
+// - components added to or removed from a template entity are added to (with its value) or
+//   removed from the instances' entities;
+// - template entities added, removed, moved or reordered are added to, removed from, moved
+//   or reordered in each instance. Entities the application added to an instance stay.
+//
+// Templates nest: instantiate() into a template's entity puts an instance of another
+// template into it. Changes then travel on: the inner template's change updates the instance
+// inside the outer template, which counts as the outer template's change. A template cannot
+// contain itself, also not through others: such an instantiate() is refused.
+
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include <flecs.h>
+
+#include "plum/ecs/spawn.hpp"
+
+namespace plum {
+
+/// Tag on a template's root (made by makeTemplate()).
+struct Template {};
+
+/// On every entity made from a template: the template entity it was made from (its node).
+struct InstanceOf {
+  flecs::entity_t node{0};
+};
+
+/// A named part of a template, found in an instance with part(instance, "name").
+struct Part {
+  std::string name;
+};
+
+/// A field of a component (a described member) an instance keeps against its template.
+struct OverriddenField {
+  flecs::entity_t component{0};
+  std::string field;
+  bool operator==(const OverriddenField&) const = default;
+};
+
+/// On an entity of an instance: its fields recorded as overridden, i.e. that kept their
+/// own value when the template's value changed. See isOverridden().
+struct TemplateOverrides {
+  std::vector<OverriddenField> fields;
+};
+
+/// Registers the template components (makeTemplate() and instantiate() do it).
+void registerTemplateComponents(flecs::world& world);
+
+/// The scope entity that holds the world's templates (`plum.templates`).
+[[nodiscard]] flecs::entity templateScope(flecs::world& world);
+
+/// A new template named `name` with `components` on its root (see compose()); its contents
+/// are made with spawn(template, ...) like any entity's. Returns an invalid entity when a
+/// template of that name exists.
+template <class... Components>
+flecs::entity makeTemplate(flecs::world& world, std::string_view name, Components&&... components);
+
+/// The template named `name`, or an invalid entity.
+[[nodiscard]] flecs::entity findTemplate(flecs::world& world, std::string_view name);
+
+/// The world's templates, in the order they were made.
+[[nodiscard]] std::vector<flecs::entity> templatesOf(flecs::world& world);
+
+/// An instance of `templ` as the last child of `parent`: a copy of the template's entities
+/// (as cloneSubtree copies, root without a name), each with InstanceOf. `components` go on
+/// the instance's root (compose()), e.g. its place: instantiate(panel, card,
+/// floatingAt({20, 20})). Into a template's entity it makes a nested instance. Returns an
+/// invalid entity when `templ` is no template, `parent` is not alive, or the instance would
+/// put a template into itself.
+flecs::entity instantiate(flecs::entity parent, flecs::entity templ);
+template <class... Components>
+flecs::entity instantiate(flecs::entity parent, flecs::entity templ, Components&&... components);
+
+/// Marks the template that holds `entity` (any of its entities) as changed: the next
+/// syncTemplates() brings its instances up to date. No-op for entities in no template.
+void templateChanged(flecs::entity entity);
+
+/// Brings the instances of the templates marked changed up to date (see above); UiSystem::update
+/// calls it. Returns whether any instance or template changed. Not from event handlers.
+bool syncTemplates(flecs::world& world);
+
+/// Whether `entity` is a template's root or one of its entities.
+[[nodiscard]] bool isTemplateEntity(flecs::entity entity);
+/// The template whose entity `entity` was made from (InstanceOf), or an invalid entity.
+[[nodiscard]] flecs::entity templateOf(flecs::entity entity);
+/// The root of the instance `entity` belongs to (an entity made from a template's root), or
+/// an invalid entity.
+[[nodiscard]] flecs::entity instanceRoot(flecs::entity entity);
+
+/// The entity marked Part{name} in the instance (or template) `instance`; a dotted path goes
+/// through nested instances ("save.label": the part "label" of the nested instance that is
+/// the part "save"). Parts of nested instances are only found through such a path. Invalid
+/// when there is none.
+[[nodiscard]] flecs::entity part(flecs::entity instance, std::string_view path);
+
+/// Whether `field` of `component` on the instance's `entity` differs from its template
+/// (recorded in TemplateOverrides, or another value now).
+[[nodiscard]] bool isOverridden(flecs::entity entity, flecs::entity component, std::string_view field);
+/// Gives `field` its template's value again and forgets the override. Returns whether the
+/// entity belongs to a template's instance.
+bool revertOverride(flecs::entity entity, flecs::entity component, std::string_view field);
+
+template <class C>
+[[nodiscard]] bool isOverridden(flecs::entity entity, std::string_view field) {
+  return isOverridden(entity, entity.world().component<C>(), field);
+}
+template <class C>
+bool revertOverride(flecs::entity entity, std::string_view field) {
+  return revertOverride(entity, entity.world().component<C>(), field);
+}
+
+// --- Implementation ---
+
+namespace detail {
+flecs::entity newTemplate(flecs::world& world, std::string_view name);
+}  // namespace detail
+
+template <class... Components>
+flecs::entity makeTemplate(flecs::world& world, std::string_view name, Components&&... components) {
+  const flecs::entity root = detail::newTemplate(world, name);
+  if (!root.is_valid()) {
+    return root;
+  }
+  return compose(root, std::forward<Components>(components)...);
+}
+
+template <class... Components>
+flecs::entity instantiate(flecs::entity parent, flecs::entity templ, Components&&... components) {
+  const flecs::entity made = instantiate(parent, templ);
+  if (!made.is_valid()) {
+    return made;
+  }
+  return compose(made, std::forward<Components>(components)...);
+}
+
+}  // namespace plum

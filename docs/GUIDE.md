@@ -618,6 +618,8 @@ Components by area:
 [scrolling](#scrolling) ·
 [animation](#animation) ·
 [state and bindings](#state-and-bindings) ·
+[undo](#undo-and-redo) ·
+[templates](#templates) ·
 [settings kept between runs](#settings-kept-between-runs) ·
 [accessibility](#accessibility) ·
 [widgets](#widgets)
@@ -1822,6 +1824,63 @@ State back, the slider follows through its binding, and nothing records that aga
 - **Text fields** keep their own undo: a focused field takes Ctrl+Z for its text, and the
   stack gets the shortcut only when nothing below `scope` handled it.
 
+### Templates
+
+**data** · `ecs/templates.hpp`
+
+A template is a named tree of entities made once; **instances** of it are ordinary
+entities copied from it, and a change to the template reaches them. See the recipe
+[Templates](#templates-one-tag-many-instances).
+
+```cpp
+const flecs::entity card = plum::makeTemplate(world, "Card", plum::LayoutContainer{...}, plum::surface(...));
+plum::makeLabel(card, "Title").set<plum::Part>({"title"});       // its contents: spawn as usual
+const flecs::entity first = plum::instantiate(list, card);       // or instantiate(list, card, floatingAt(...))
+plum::part(first, "title").ensure<plum::TextVisual>().text = "First";  // the instance's own value
+plum::writeField<plum::BoxVisual>(card, "color", R"({"x":1,"y":0,"z":0,"w":1})");  // every card follows
+```
+
+| Component | Kind | Meaning |
+|---|---|---|
+| `Template` | tag (engine) | On a template's root, made by `makeTemplate`. |
+| `InstanceOf{node}` | written by `instantiate` | On every entity of an instance: the template entity it was made from. Copies (`cloneSubtree`) keep it, so a copy of an instance is one too. |
+| `Part{name}` | data | Names a template entity for code: `part(instance, "name")` finds the instance's. |
+| `TemplateOverrides{fields}` | written by the template sync | The fields (`OverriddenField{component, field}`) an instance entity kept when its template changed them. |
+
+| Function | Meaning |
+|---|---|
+| `makeTemplate(world, name, components...)` | A new template (invalid when the name is taken) with `components` on its root (`compose`). It is a hidden flecs prefab under `plum.templates`: its contents are made with `spawn(template, ...)`, `makeLabel(template, ...)` and the like, and the engine's systems, layout and widgets never run on it, so it holds a widget's component (`Checkbox{...}`), not the parts the widget makes. |
+| `findTemplate(world, name)`, `templatesOf(world)`, `templateScope(world)` | A template by name; all of them in the order made; the scope entity that holds them. |
+| `instantiate(parent, template, components...)` | An instance as the last child of `parent`: copied by the rules of [`cloneSubtree`](#copying-an-entity-with-its-subtree) (root without a name, references inside the template pointing into the instance), each entity marked `InstanceOf`; `components` go on its root. Works in event handlers. Into a template's entity it makes a nested instance. Invalid when the template would end up inside itself (also through other templates). |
+| `templateChanged(entity)` | Marks the template holding `entity` as changed. `writeField` on a template's entity does it (the Inspector's edits, their undo); after `set<C>()`, `spawn`, `destruct` or a new child order on a template's entities in code, call it. |
+| `syncTemplates(world)` | Brings the instances of changed templates up to date; `UiSystem::update` calls it at the start of the frame and after the event handlers (changes there show in the same frame). Not from event handlers. |
+| `part(instance, "name")`, `part(instance, "save.label")` | The instance's entity marked `Part{name}`; nested instances' parts only through a dotted path. Works on a template too. |
+| `templateOf(entity)`, `instanceRoot(entity)`, `isTemplateEntity(entity)` | The template an entity was made from; the root of its instance; whether it belongs to a template. |
+| `isOverridden<C>(entity, field)`, `revertOverride<C>(entity, field)` | Whether a field differs from the template (recorded, or another value now); give it the template's value again. |
+
+What a sync does, per template entity and instance entity:
+
+- **Values:** a field (a described member of an editable component, see
+  [Reflection](#reflection-fields-by-name)) the template changed is written into instances
+  that still have the template's old value; an instance with another value keeps it and the
+  field is recorded as overridden, also if the template later comes to the same value.
+  Values of components nobody described are copied when the component is added but do not
+  follow.
+- **Components** added to or removed from a template entity are added (with the template's
+  value) or removed in the instances.
+- **Entities** added to, removed from, moved within or reordered in the template are added,
+  removed (with what the application put under them), moved or reordered in every
+  instance; entities the application added to an instance stay where they are.
+- **Nested templates:** an instance inside a template is part of that template; a change of
+  the inner template reaches it, which counts as a change of the outer one, whose instances
+  follow in the same sync. The outer template's values for the inner instance (a toolbar's
+  "Save" label) are overrides there.
+- A deleted template leaves its instances as plain entities.
+- **Change what the engine derives from:** a field the engine writes in instances from
+  another component (`BoxVisual::color` under `Themed`) differs from the template's raw
+  value, so a template change of it meets "another value" and is kept as an override.
+  Change the source instead (`Themed::box`), as the recipe does.
+
 ### Settings kept between runs
 
 `settings/settings_store.hpp` (module `plum_settings`). Settings the user chose (sound on,
@@ -2931,6 +2990,41 @@ plum::spawn(card, plum::floatingAt({200, 18}), plum::BoxVisual{.size = {8, 8}},
 ```
 
 <img src="images/recipe-spawn.png" width="284" alt="A storage card composed with spawn and bundles">
+<!-- /guide-example -->
+
+### Templates: one tag, many instances
+
+A tag made once as a template; three instances whose names are their own values
+(overrides); a change to the template's dot reaches all three (see
+[Templates](#templates)).
+
+<!-- guide-example: recipe-templates -->
+```cpp
+flecs::world world = root.world();
+// The template: a tag with a dot and a name, made once (a hidden prefab tree).
+const flecs::entity tag = plum::makeTemplate(
+    world, "Tag",
+    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = {10, 4, 10, 4}, .gap = 6,
+                          .align = plum::LayoutAlign::Center},
+    plum::surface(plum::ThemeColor::Raised, plum::ThemeRadius::Round));
+plum::spawn(tag, plum::LayoutItem{plum::SizeRule::fixed(8), plum::SizeRule::fixed(8)},
+            plum::surface(plum::ThemeColor::TextDim, plum::ThemeRadius::Round), plum::Part{"dot"});
+plum::makeLabel(tag, "Tag").set<plum::Part>({"name"});
+
+// Instances: plain entities; code finds their parts by name and may override values.
+const flecs::entity row = plum::spawn(
+    root, plum::Transform2D{.position = {20, 20}},
+    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = glm::vec4{12}, .gap = 8},
+    plum::LayoutItem{plum::SizeRule::fit(), plum::SizeRule::fit()});
+for (const char* name : {"family", "work", "sports"}) {
+  plum::part(plum::instantiate(row, tag), "name").ensure<plum::TextVisual>().text = name;
+}
+// A change to the template reaches every instance (writeField marks the template changed;
+// after set<C>() on a template's entity, call plum::templateChanged(entity)).
+plum::writeField<plum::Themed>(plum::part(tag, "dot"), "box", R"(["Accent"])");
+```
+
+<img src="images/recipe-templates.png" width="329" alt="Three tags made from one template">
 <!-- /guide-example -->
 
 ### Copying an entity with its subtree

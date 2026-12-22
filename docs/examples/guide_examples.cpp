@@ -19,7 +19,9 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
@@ -813,6 +815,34 @@ flecs::entity layoutGridWrap(flecs::entity root) {
   return window;
 }
 
+flecs::entity recipeTemplates(flecs::entity root) {
+  // guide:begin recipe-templates
+  flecs::world world = root.world();
+  // The template: a tag with a dot and a name, made once (a hidden prefab tree).
+  const flecs::entity tag = plum::makeTemplate(
+      world, "Tag",
+      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = {10, 4, 10, 4}, .gap = 6,
+                            .align = plum::LayoutAlign::Center},
+      plum::surface(plum::ThemeColor::Raised, plum::ThemeRadius::Round));
+  plum::spawn(tag, plum::LayoutItem{plum::SizeRule::fixed(8), plum::SizeRule::fixed(8)},
+              plum::surface(plum::ThemeColor::TextDim, plum::ThemeRadius::Round), plum::Part{"dot"});
+  plum::makeLabel(tag, "Tag").set<plum::Part>({"name"});
+
+  // Instances: plain entities; code finds their parts by name and may override values.
+  const flecs::entity row = plum::spawn(
+      root, plum::Transform2D{.position = {20, 20}},
+      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = glm::vec4{12}, .gap = 8},
+      plum::LayoutItem{plum::SizeRule::fit(), plum::SizeRule::fit()});
+  for (const char* name : {"family", "work", "sports"}) {
+    plum::part(plum::instantiate(row, tag), "name").ensure<plum::TextVisual>().text = name;
+  }
+  // A change to the template reaches every instance (writeField marks the template changed;
+  // after set<C>() on a template's entity, call plum::templateChanged(entity)).
+  plum::writeField<plum::Themed>(plum::part(tag, "dot"), "box", R"(["Accent"])");
+  // guide:end
+  return row;
+}
+
 }  // namespace
 
 const std::vector<Example>& examples() {
@@ -835,6 +865,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-theming", .title = "A themed panel with a brand accent color", .build = recipeTheming},
       {.name = "recipe-panel", .title = "A laid-out panel with a label and a value", .build = recipePanel},
       {.name = "recipe-spawn", .title = "A storage card composed with spawn and bundles", .build = recipeSpawn},
+      {.name = "recipe-templates", .title = "Three tags made from one template", .build = recipeTemplates},
       {.name = "recipe-dragging", .title = "A panel dragged by its header and a hand-made slider", .build = recipeDragging},
       {.name = "recipe-drag-drop", .title = "Rows reordered by drag and drop", .build = recipeDragAndDrop},
       {.name = "recipe-widgets", .title = "A slider, a dropdown, a reorderable list and a resize grip", .build = recipeWidgets},

@@ -19,7 +19,9 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
 #include "guide_examples.hpp"
@@ -197,6 +199,24 @@ TEST_F(RecipeTest, SpawnComposesACardFromComponentsAndBundles) {
   const flecs::entity dot = first([](flecs::entity e) { return e.has<plum::Floating>(); });
   ASSERT_TRUE(dot.is_valid());
   EXPECT_EQ(dot.get<plum::Transform2D>().position, glm::vec2(200, 18));
+}
+
+TEST_F(RecipeTest, TemplateInstancesKeepTheirNamesAndFollowTheTemplate) {
+  const flecs::entity row = build("recipe-templates");
+  const flecs::entity tag = plum::findTemplate(world, "Tag");
+  ASSERT_TRUE(tag.is_valid());
+  const auto tags = all(row, [&](flecs::entity e) { return plum::templateOf(e) == tag && plum::instanceRoot(e) == e; });
+  ASSERT_EQ(tags.size(), 3U);
+  EXPECT_EQ(text(plum::part(tags[0], "name")), "family");
+  EXPECT_EQ(text(plum::part(tags[2], "name")), "sports");
+  for (const flecs::entity t : tags) {
+    EXPECT_EQ(plum::part(t, "dot").get<plum::Themed>().box, plum::ThemeColor::Accent) << "the template's change";
+  }
+  // The names are overrides: a new template name reaches none of them.
+  plum::writeField<plum::TextVisual>(plum::part(tag, "name"), "text", "\"New\"");
+  step();
+  EXPECT_EQ(text(plum::part(tags[1], "name")), "work");
+  EXPECT_TRUE(plum::isOverridden<plum::TextVisual>(plum::part(tags[1], "name"), "text"));
 }
 
 TEST_F(RecipeTest, DraggingMovesThePanelAndTheKnob) {

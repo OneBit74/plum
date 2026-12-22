@@ -1,6 +1,8 @@
 // cloneSubtree: see clone.hpp.
 #include "plum/ecs/clone.hpp"
 
+#include "clone_detail.hpp"
+
 #include <cstring>
 #include <string>
 #include <unordered_map>
@@ -29,8 +31,20 @@ bool isStateTag(flecs::entity component) {
   return componentRole(component) == ComponentRole::Computed && (info == nullptr || info->size == 0);
 }
 
+}  // namespace
+
+bool detail::isCopiedComponent(flecs::entity component) {
+  if (isEngineInternal(component)) {
+    return false;
+  }
+  return !isStateTag(component) || component == component.world().component<WidgetPart>();
+}
+
+namespace {
+
 struct Cloner {
   flecs::world world;
+  const detail::SubtreeCopy* options;
   std::vector<std::pair<flecs::entity, flecs::entity>> copies;  // source, copy
 
   flecs::entity copy(flecs::entity source, flecs::entity parent, bool root) {
@@ -52,10 +66,7 @@ struct Cloner {
       }
       const flecs::entity component = id.entity();
       managed = managed || component.has<MakesParts>();
-      if (isEngineInternal(component)) {
-        return;
-      }
-      if (isStateTag(component) && component != world.component<WidgetPart>()) {
+      if (!detail::isCopiedComponent(component)) {
         return;
       }
       const ecs_type_info_t* info = ecs_get_type_info(world, id);
@@ -65,8 +76,11 @@ struct Cloner {
         ecs_add_id(world, made, id);
       }
     });
-    if (!root && source.name().length() > 0) {
+    if ((!root || options->nameRoot) && source.name().length() > 0 && !parent.lookup(source.name().c_str())) {
       made.set_name(source.name().c_str());
+    }
+    if (options->copied) {
+      options->copied(source, made);
     }
     std::vector<flecs::entity> children;
     source.children([&](flecs::entity child) {
@@ -75,6 +89,9 @@ struct Cloner {
       }
       if (managed && child.has<WidgetPart>()) {
         return;  // made again by its widget or system
+      }
+      if (options->includeChild && !options->includeChild(child)) {
+        return;
       }
       children.push_back(child);
     });
@@ -133,6 +150,16 @@ struct Cloner {
 
 }  // namespace
 
+flecs::entity detail::copySubtree(flecs::entity source, flecs::entity parent, const SubtreeCopy& options) {
+  flecs::world world = source.world();
+  registerReflection(world);  // roles and descriptions decide what is copied
+  Cloner cloner{.world = world, .options = &options, .copies = {}};
+  const flecs::entity made = cloner.copy(source, parent, true);
+  cloner.remap();
+  markLayoutDirty(parent);
+  return made;
+}
+
 flecs::entity cloneSubtree(flecs::entity source, flecs::entity parent) {
   if (!source.is_valid() || !source.is_alive() || !parent.is_valid() || !parent.is_alive()) {
     return {};
@@ -142,13 +169,7 @@ flecs::entity cloneSubtree(flecs::entity source, flecs::entity parent) {
       return {};
     }
   }
-  flecs::world world = source.world();
-  registerReflection(world);  // roles and descriptions decide what is copied
-  Cloner cloner{.world = world, .copies = {}};
-  const flecs::entity made = cloner.copy(source, parent, true);
-  cloner.remap();
-  markLayoutDirty(parent);
-  return made;
+  return detail::copySubtree(source, parent, {});
 }
 
 }  // namespace plum

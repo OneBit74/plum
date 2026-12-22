@@ -14,7 +14,8 @@
 // dots; a translucent zigzag with the chosen join; a filled closed spline. Snapping: boxes
 // with sockets joined by curves whose ends snap onto the sockets. Docking: tabs in split
 // panes, dragged beside or into each other (DockSpace), dividers dragged or moved by the
-// arrow keys. Right click the
+// arrow keys. Templates: cards made from one template follow its color and a badge; one
+// keeps its own title (an override). Right click the
 // window: reopen closed pages, or an About dialog (dims the screen) that an outside click
 // closes; focus goes back to where it was.
 #include "sandbox.hpp"
@@ -36,7 +37,9 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/modal.hpp"
+#include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -827,14 +830,106 @@ void dockingPage(flecs::entity tabs) {
   });
 }
 
+namespace {
+
+// Templates: cards that are instances of one template (made once, in code). The buttons
+// change the template: its color role (Themed) and a badge entity reach every card; the
+// second card keeps its own title (an override) until Revert. Add makes another instance.
+flecs::entity galleryCardTemplate(flecs::world world) {
+  if (const flecs::entity found = findTemplate(world, "GalleryCard"); found.is_valid()) {
+    return found;  // the Gallery is built again after "Reopen closed pages"
+  }
+  const flecs::entity card =
+      makeTemplate(world, "GalleryCard",
+                   LayoutContainer{.direction = LayoutDirection::Row, .padding = glm::vec4{8}, .gap = 6,
+                                   .align = LayoutAlign::Center},
+                   LayoutItem{SizeRule::fixed(64), SizeRule::fit()}, surface(ThemeColor::Raised, ThemeRadius::Control));
+  makeLabel(card, "Card", 13.0F).set<Part>({"title"});
+  return card;
+}
+
+}  // namespace
+
+void templatesPage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  flecs::world world = tabs.world();
+  const flecs::entity card = galleryCardTemplate(world);
+  hint(p, "Cards made from one template: change the template and every card follows. The second keeps its own "
+          "title (an override).");
+  const flecs::entity toolbar = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 4});
+  const flecs::entity cards = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .wrap = true});
+  for (int i = 0; i < 3; ++i) {
+    instantiate(cards, card);
+  }
+  std::vector<flecs::entity> made;
+  cards.children([&](flecs::entity c) { made.push_back(c); });
+  part(made[1], "title").ensure<TextVisual>().text = "Own";
+  // The report counts the cards that look like the template (its color role, its badge or
+  // none), once the change has reached them.
+  const auto reportFollowing = [cards, card](std::string what) {
+    afterEvents(cards.world(), [cards, card, what] {
+      flecs::world w = cards.world();
+      syncTemplates(w);
+      const bool badge = part(card, "badge").is_valid();
+      int following = 0;
+      int count = 0;
+      cards.children([&](flecs::entity c) {
+        ++count;
+        following += c.get<Themed>().box == card.get<Themed>().box && part(c, "badge").is_valid() == badge ? 1 : 0;
+      });
+      report("templates %s, %d of %d cards follow", what.c_str(), following, count);
+    });
+  };
+  const std::array roles{std::pair{ThemeColor::Raised, "Raised"}, std::pair{ThemeColor::Accent, "Accent"},
+                         std::pair{ThemeColor::Field, "Field"}};
+  const flecs::entity color = makeButton(toolbar, "Color", {.textSize = 13.0F, .padding = {8, 2, 8, 2}});
+  color.set<Anchor>({"TemplatesColor"});
+  color.observe<Click>([card, roles, reportFollowing](Click&) {
+    // The template's color role, written as the Inspector writes fields (writeField marks
+    // the template changed; code that sets components itself calls templateChanged).
+    const std::optional<ThemeColor> now = card.get<Themed>().box;
+    const auto at = std::ranges::find(roles, now, [](const auto& r) { return std::optional{r.first}; });
+    const auto& next = roles[at == roles.end() ? 0 : static_cast<std::size_t>(at - roles.begin() + 1) % roles.size()];
+    writeField<Themed>(card, "box", std::string{"[\""} + next.second + "\"]");
+    reportFollowing(std::string{"color "} + next.second);
+  });
+  makeButton(toolbar, "Badge", {.textSize = 13.0F, .padding = {8, 2, 8, 2}})
+      .observe<Click>([card, reportFollowing](Click&) {
+        // A change of the template's structure: added to (or removed from) every card.
+        if (const flecs::entity badge = part(card, "badge"); badge.is_valid()) {
+          badge.destruct();
+          reportFollowing("badge off");
+        } else {
+          spawn(card, LayoutItem{SizeRule::fixed(8), SizeRule::fixed(8)}, surface(ThemeColor::Accent, ThemeRadius::Round),
+                Part{"badge"});
+          reportFollowing("badge on");
+        }
+        templateChanged(card);
+      });
+  makeButton(toolbar, "Add", {.textSize = 13.0F, .padding = {8, 2, 8, 2}})
+      .observe<Click>([cards, card, reportFollowing](Click&) {
+        instantiate(cards, card);
+        reportFollowing("added");
+      });
+  makeButton(toolbar, "Revert", {.textSize = 13.0F, .padding = {8, 2, 8, 2}})
+      .observe<Click>([cards](Click&) {
+        cards.children([](flecs::entity c) {
+          if (const flecs::entity title = part(c, "title"); isOverridden<TextVisual>(title, "text")) {
+            revertOverride<TextVisual>(title, "text");
+            report("templates reverted %s", title.get<TextVisual>().text.c_str());
+          }
+        });
+      });
+}
+
 flecs::entity buildGallery(flecs::entity root) {
   const flecs::entity window = makeWindow(root, {.position = {250.0F, 28.0F}, .width = SizeRule::fixed(380.0F),
                                                  .gap = 8, .layer = 3, .title = "Gallery"});
   const flecs::entity tabs =
       spawn(window,
             Tabs{.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List",
-                            "Screen reader", "Animation", "Paths", "Snapping", "Docking"},
-                 // A little smaller than the pages' text, so twelve tabs fit beside the other windows.
+                            "Screen reader", "Animation", "Paths", "Snapping", "Docking", "Templates"},
+                 // A little smaller than the pages' text, so thirteen tabs fit beside the other windows.
                  .size = 13.0F, .vertical = true, .closable = true, .detachable = true, .group = "gallery"},
             // One height for every page, so the window keeps its size when the tab changes.
             LayoutItem{SizeRule::grow(), SizeRule::fixed(200)},
@@ -871,6 +966,7 @@ flecs::entity buildGallery(flecs::entity root) {
   pathsPage(tabs);
   snappingPage(tabs);
   dockingPage(tabs);
+  templatesPage(tabs);
   window.set<ContextMenu>({.items = {{.label = "Reopen closed pages"}, {.separator = true}, {.label = "About…"}},
                            .size = kTextSize})
       .observe<MenuChosen>([root](flecs::entity self, MenuChosen& chosen) {

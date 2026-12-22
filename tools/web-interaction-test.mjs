@@ -467,6 +467,31 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: gallery Scrolling/, 'back to the first page');
     lines.length = 0;
   });
+  await step('a template change reaches every card made from it', async () => {
+    // A card in the Gallery's first page, then back to its tab and down the bar to the last
+    // page, "Templates": three cards made from one template. Color changes the template's
+    // color role, Badge adds an entity to it; every card follows.
+    await click(GalleryStrip.x - (GalleryStrip.w / 2) + 30, GalleryStrip.y);
+    await expectLine(/sandbox: card 1/, 'card');
+    await shiftTab();
+    for (let i = 0; i < 12; i++) {
+      await key('ArrowDown', 'ArrowDown', 40, '');
+    }
+    await expectLine(/sandbox: gallery Templates/, 'the Templates page');
+    await key('Tab', 'Tab', 9, '');  // Color
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: templates color \S+, 3 of 3 cards follow/, 'a new color role on every card');
+    await key('Tab', 'Tab', 9, '');  // Badge
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: templates badge on, 3 of 3 cards follow/, 'a badge on every card');
+    await shiftTab();
+    await shiftTab();
+    for (let i = 0; i < 12; i++) {
+      await key('ArrowUp', 'ArrowUp', 38, '');
+    }
+    await expectLine(/sandbox: gallery Scrolling/, 'back to the first page');
+    lines.length = 0;
+  });
   await step('a list bound to a State adds, sorts, checks off and removes rows by key', async () => {
     // A card in the Gallery's first page, then back to its tab and down the bar to "List".
     await click(GalleryStrip.x - (GalleryStrip.w / 2) + 30, GalleryStrip.y);

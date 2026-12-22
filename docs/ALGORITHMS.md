@@ -628,6 +628,45 @@ in the same commit (see `CLAUDE.md`).
   their row, which reveals it) and the row is not focused, it asks to reveal the selected
   row, which always exists (virtualized trees keep it).
 
+## Templates
+
+- **Template storage** (`templates.cpp`). A template is a flecs prefab tree under the scope
+  `plum.templates` (flecs makes children of prefabs prefabs, so every query, observer and
+  system skips them); instances are plain entities copied with the subtree copier of
+  `cloneSubtree`, each with `InstanceOf{node}` (set after the copy's reference remapping,
+  which would otherwise point it at the copy itself). No flecs `IsA`: shared components
+  would need every engine query to handle inherited values.
+- **Change detection.** Explicit: `templateChanged(entity)` puts the template's root on a
+  list in the singleton `detail::TemplateRegistry`; `writeField` on a prefab calls it. A
+  wildcard `OnSet` observer on prefabs would mark changes by itself but costs about 50 ns on
+  every `set` in the application (measured with flecs 4.2: 15 -> 65 ms per million sets,
+  the same for an observer per component), so it was not used. `syncTemplates` costs one
+  empty-list check per call when nothing is marked.
+- **Template sync.** Per marked template: a snapshot (depth first: each entity's parent,
+  name, ordered children and, per data component, the JSON of each described field of
+  editable ones, or only its presence) is compared with the one taken at the last sync
+  (taken at the first `instantiate` or sync); equal snapshots end it. Otherwise the
+  instances are found (a query over `InstanceOf` with `EcsQueryMatchPrefab`, so instances
+  inside other templates count) and each is mapped template entity -> instance entity by a
+  walk below its root that stops at other instances of the same template. Per instance, in
+  this order: entities of removed template entities are deleted; added template entities
+  are copied under their parent's instance entity (with their new descendants only);
+  moved ones are reparented; renames applied; component changes applied; children whose
+  template order changed are put in it within the slots the template's entities occupy
+  (so the application's own children keep their places), then `ecs_set_child_order`.
+  Field rule: unchanged in the template -> nothing; recorded override -> nothing; the
+  instance's value equals the new one -> nothing; equals the old one -> written with
+  `writeField` (observers, layout); anything else -> recorded in `TemplateOverrides`.
+  Entity paths of the template inside JSON are replaced by the instance's (longest first)
+  before comparing and writing. A changed instance that is itself a prefab marks its own
+  template, so nested templates settle in further rounds of the same call (at most 64;
+  cycles are refused when instantiating: `contains` walks the templates a template's
+  instances come from). Cost: O(template entities x fields) JSON per marked template, plus
+  O(instance entities) per instance; nothing for unmarked templates.
+- **Parts** (`part`). Depth-first search for `Part{name}` below the instance, not entering
+  nested instances (entities whose `InstanceOf` chain reaches a template root); a dotted
+  path repeats the search from each found part.
+
 ## Undo
 
 `plum/core/include/plum/core/undo.hpp`, `plum/ecs/src/undo.cpp`

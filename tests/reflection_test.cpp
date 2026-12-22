@@ -20,6 +20,7 @@
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/ui.hpp"
@@ -66,6 +67,10 @@ class ReflectionTest : public ::testing::Test {
     spawn(window, TreeView{.items = {{.key = 1, .label = "Root"}, {.key = 2, .label = "Leaf", .depth = 1}},
                            .expanded = {1}, .selected = 2});
     makeNativeWindow(world, {.title = "Native"});
+    const flecs::entity card = makeTemplate(world, "Card", BoxVisual{.size = {10, 10}});
+    spawn(card, TextVisual{.text = "Title"}, Part{"title"});
+    part(instantiate(window, card), "title").set<TextVisual>({.text = "Own"});
+    writeField<TextVisual>(part(card, "title"), "text", "\"New\"");  // the instance keeps "Own": an override
     for (int i = 0; i < 3; ++i) {
       frame();
     }
