@@ -15,7 +15,8 @@ cd "$project"
 rm -rf build
 git init -q && git add -A  # flakes only see files git knows
 
-override=(--override-input plum "git+file://$plum" --no-write-lock-file)
+# shallow=1: CI checks the repository out without its history, which nix refuses otherwise.
+override=(--override-input plum "git+file://$plum?shallow=1" --no-write-lock-file)
 nix develop "${override[@]}" --command bash -c 'cmake --preset debug && cmake --build --preset debug'
 grep -q "PLUM_DEV_TOOLS=1" build/debug/compile_commands.json || {
   echo "starter: the dev shell's PLUM has no dev tools" >&2
