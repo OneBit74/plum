@@ -4,6 +4,8 @@
 // on or off, and the keys are makeButton()s in a four-column grid. The keyboard works too.
 #include <array>
 #include <cstdio>
+#include <cstdlib>
+#include <exception>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -169,7 +171,7 @@ void press(char key) {
     case '/': total /= value; break;  // x / 0 is inf: shown as Error
     default: total = value; break;
   }
-  pending = key == '=' ? 0 : key;
+  pending = key == '=' ? '\0' : key;
   typing = false;
   entry = format(total);
   show(entry);
@@ -207,7 +209,7 @@ fruit::Component<Application, IWindow, IRenderer, IClipboard, IFontCache> getRoo
 
 }  // namespace
 
-int main() {
+int main() try {
   fruit::Injector<Application, IWindow, IRenderer, IClipboard, IFontCache> injector(getRootComponent);
   IWindow* window = injector.get<IWindow*>();
 
@@ -250,4 +252,7 @@ int main() {
     ui.draw(root, renderer);
     app->requestFrameIn(UiSystem::nextFrameIn(world));
   });
+} catch (const std::exception& error) {
+  std::fprintf(stderr, "calculator: %s\n", error.what());
+  return EXIT_FAILURE;
 }

@@ -9,7 +9,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <ctime>
+#include <exception>
 #include <numbers>
 #include <string>
 
@@ -177,7 +179,7 @@ fruit::Component<Application, IWindow, IRenderer, IClipboard, IFontCache> getRoo
 
 }  // namespace
 
-int main() {
+int main() try {
   fruit::Injector<Application, IWindow, IRenderer, IClipboard, IFontCache> injector(getRootComponent);
   IWindow* window = injector.get<IWindow*>();
 
@@ -200,4 +202,7 @@ int main() {
     ui.draw(root, renderer);
     app->requestFrameIn(std::min<double>(UiSystem::nextFrameIn(world), untilNextSecond()));
   });
+} catch (const std::exception& error) {
+  std::fprintf(stderr, "clock: %s\n", error.what());
+  return EXIT_FAILURE;
 }

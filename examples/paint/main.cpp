@@ -5,6 +5,9 @@
 // positions) below the canvas, which clips it. White paints over, so it is the eraser.
 #include <array>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
 #include <string>
 #include <vector>
 
@@ -200,7 +203,7 @@ fruit::Component<Application, IWindow, IRenderer, IClipboard, IFontCache> getRoo
 
 }  // namespace
 
-int main() {
+int main() try {
   fruit::Injector<Application, IWindow, IRenderer, IClipboard, IFontCache> injector(getRootComponent);
   IWindow* window = injector.get<IWindow*>();
 
@@ -224,4 +227,7 @@ int main() {
     ui.draw(root, renderer);
     app->requestFrameIn(UiSystem::nextFrameIn(world));
   });
+} catch (const std::exception& error) {
+  std::fprintf(stderr, "paint: %s\n", error.what());
+  return EXIT_FAILURE;
 }
