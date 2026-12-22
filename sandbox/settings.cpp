@@ -231,7 +231,7 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
   cpuLine = makeLabel(window, "CPU", 13.0F, ThemeColor::TextDim);
   cpuLine.ensure<TextVisual>().features = "tnum";
   const flecs::entity detail =
-      spawn(window, RadioGroup{.options = {"Low", "Mid", "High"}, .direction = LayoutDirection::Row});
+      spawn(window, RadioGroup{.options = {"Low", "Mid", "High"}, .direction = LayoutDirection::Row}, Anchor{"DetailRadio"});
   bind(detail, &RadioGroup::selected, settings.detail);
   detail.observe<SelectionChanged>([](SelectionChanged& changed) { report("detail %s", detailName(changed.index)); });
   // Computed from all three: follows clicks, the menu and the reset alike. The effect

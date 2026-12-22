@@ -154,6 +154,18 @@ async function shiftTab() {
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, nativeVirtualKeyCode: 16 });
   await sleep(40);
 }
+// Ctrl+Shift+key, each held as its own key, as a person presses them.
+async function ctrlShift(keyName, code, vk) {
+  const event = (type, k, c, v, modifiers) =>
+    send('Input.dispatchKeyEvent', { type, key: k, code: c, windowsVirtualKeyCode: v, nativeVirtualKeyCode: v, modifiers });
+  await event('keyDown', 'Control', 'ControlLeft', 17, 2);
+  await event('keyDown', 'Shift', 'ShiftLeft', 16, 10);
+  await event('keyDown', keyName, code, vk, 10);
+  await event('keyUp', keyName, code, vk, 10);
+  await event('keyUp', 'Shift', 'ShiftLeft', 16, 2);
+  await event('keyUp', 'Control', 'ControlLeft', 17, 0);
+  await sleep(40);
+}
 async function type(text) {
   for (const ch of text) {
     await key(ch, `Key${ch.toUpperCase()}`, ch.toUpperCase().charCodeAt(0), ch);
@@ -219,7 +231,7 @@ await step('the sandbox starts and reports its controls', async () => {
   await expectLine(/renderer: bgfx backend/, 'bgfx start', 60000);
   for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown', 'AccentPicker',
                       'SoundCheckbox', 'VsyncToggle', 'ResetButton', 'CopiesField', 'WidgetTabs', 'GalleryStrip',
-                      'MirrorButton', 'DevModeToggle', 'UndoButton', 'RedoButton', 'GalleryZoomPad']) {
+                      'MirrorButton', 'DevModeToggle', 'DetailRadio', 'UndoButton', 'RedoButton', 'GalleryZoomPad']) {
     const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`, 30000);
     anchors[name] = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
   }
@@ -227,7 +239,7 @@ await step('the sandbox starts and reports its controls', async () => {
 
 if (results.every((r) => r.startsWith('PASS'))) {
   const { OK, panelHeader, NameField, row1, row3, QualityDropdown, AccentPicker, SoundCheckbox, VsyncToggle,
-          ResetButton, CopiesField, WidgetTabs, GalleryStrip, MirrorButton, DevModeToggle, UndoButton,
+          ResetButton, CopiesField, WidgetTabs, GalleryStrip, MirrorButton, DevModeToggle, DetailRadio, UndoButton,
           RedoButton, GalleryZoomPad } = anchors;
   await step('a click clicks', async () => {
     await click(OK.x, OK.y);
@@ -286,6 +298,10 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: tab Progress/, 'tab by arrow');
     await key('ArrowRight', 'ArrowRight', 39, '');
     await expectLine(/sandbox: tab Lists/, 'second tab by arrow');
+    await ctrlShift('ArrowLeft', 'ArrowLeft', 37);
+    await expectLine(/sandbox: tab Lists moved to 1/, 'the tab moved by keyboard');
+    await ctrlShift('ArrowRight', 'ArrowRight', 39);
+    await expectLine(/sandbox: tab Lists moved to 2/, 'and back');
   });
   await step('the tree view moves, opens a lazily loaded folder and activates by keys', async () => {
     await key('ArrowRight', 'ArrowRight', 39, '');
@@ -294,6 +310,8 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('Tab', 'Tab', 9, '');
     await key('ArrowDown', 'ArrowDown', 40, '');
     await expectLine(/sandbox: tree selected main\.cpp/, 'Down');
+    await key('*', 'NumpadMultiply', 106, '*');  // the folder beside main.cpp
+    await expectLine(/sandbox: tree expanded widgets/, '*');
     await key('End', 'End', 35, '');
     await expectLine(/sandbox: tree selected README\.md/, 'End');
     await key('ArrowUp', 'ArrowUp', 38, '');
@@ -354,6 +372,12 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: vsync on/, 'toggle click');
     await key(' ', 'Space', 32, ' ');
     await expectLine(/sandbox: vsync off/, 'toggle Space');
+  });
+  await step('a radio group picks an option by click and by arrow keys', async () => {
+    await click(DetailRadio.x - (DetailRadio.w / 2) + 8, DetailRadio.y);  // the first option's circle
+    await expectLine(/sandbox: detail Low$/, 'click');
+    await key('ArrowRight', 'ArrowRight', 39, '');
+    await expectLine(/sandbox: detail Mid$/, 'Right');
   });
   await step('a modal dialog blocks the window behind it until it is answered', async () => {
     const dialogAnchor = async (name) => {
@@ -917,6 +941,29 @@ if (results.every((r) => r.startsWith('PASS'))) {
     if (Math.abs(dx + 300) > 1 || Math.abs(dy + 150) > 1) {
       throw new Error(`moved by ${dx}, ${dy} instead of -300, -150`);
     }
+  });
+  await step('settings and the selected tab are back after a reload', async () => {
+    // Away from the defaults (sound on, vsync off, Mid, the Numbers tab), whatever the steps
+    // before left; the Tree tab is still selected from the tree's step.
+    const set = async (toggle, name, wanted) => {
+      await click(toggle.x, toggle.y);
+      const now = await expectLine(new RegExp(`sandbox: ${name} (on|off)$`), name);
+      if (now[1] !== wanted) {
+        await click(toggle.x, toggle.y);
+        await expectLine(new RegExp(`sandbox: ${name} ${wanted}$`), `${name} again`);
+      }
+    };
+    await set(SoundCheckbox, 'sound', 'off');
+    await set(VsyncToggle, 'vsync', 'on');
+    await click(DetailRadio.x - (DetailRadio.w / 2) + 8, DetailRadio.y);
+    await key('ArrowRight', 'ArrowRight', 39, '');
+    await key('ArrowRight', 'ArrowRight', 39, '');
+    await expectLine(/sandbox: detail High$/, 'detail');
+    await sleep(2000);  // changes are written up to a second later
+    lines.length = 0;
+    await send('Page.reload');
+    await expectLine(/sandbox: settings now: sound off, vsync on, detail High/, 'the saved settings', 60000);
+    await expectElement('[role=tab][aria-label="Tree"][aria-selected="true"]', 'the saved tab', 30000);
   });
 }
 
