@@ -620,6 +620,7 @@ Components by area:
 [state and bindings](#state-and-bindings) ·
 [undo](#undo-and-redo) ·
 [templates](#templates) ·
+[template files](#template-files) ·
 [settings kept between runs](#settings-kept-between-runs) ·
 [accessibility](#accessibility) ·
 [widgets](#widgets)
@@ -1880,6 +1881,81 @@ What a sync does, per template entity and instance entity:
   another component (`BoxVisual::color` under `Themed`) differs from the template's raw
   value, so a template change of it meets "another value" and is kept as an override.
   Change the source instead (`Themed::box`), as the recipe does.
+
+### Template files
+
+**function** · `ecs/template_file.hpp`
+
+A template can be written as a file: a small subset of C++ that is either compiled into the
+application or read at run time. Both make the same template.
+
+```cpp
+// PLUM template 1
+node("Card",                                          // the template's name
+  LayoutContainer{.padding = glm::vec4{8}, .gap = 4.5F},
+  node("title", TextVisual{.text = "Title"}),         // a child, Part{"title"}
+  use("Button", "save",                               // an instance of another template
+    LayoutItem{.pushToEnd = true},                    // a component on its root
+    with<&TextVisual::text>("label", "Save"),         // a field of a part inside: an override
+    at("label", Hidden{})),                           // more on a part inside
+  node("grip", Draggable{}, link<&Draggable::target>("title")))  // refers to a part
+```
+
+Compiled in, the file costs no parsing and needs no file at run time (nor on the web), and
+the compiler reports a misspelled field or a wrong type at its line in the file:
+
+```cpp
+using namespace plum;
+using namespace plum::template_file;  // node, use, at, with, link, infinity
+const auto card = defineTemplate(world,
+#include "card.plum"
+);
+```
+
+Read at run time, it can change without a build:
+
+```cpp
+const auto card = plum::readTemplate(world, text);
+if (!card) {
+  log("card.plum:" + std::to_string(card.error().line) + ": " + card.error().message);
+}
+```
+
+| Word | Meaning |
+|---|---|
+| `node("part", ...)`, `node(...)` | An entity with its components and children; the string is its `Part` name (of the outermost one: the template's name). |
+| `use("Template", "part", ...)` | An instance of a template that exists already; `""` for no part name. A component in it replaces the template's whole value. |
+| `with<&C::field>("part", value)` | One field of a part of that instance, recorded as an override; `""` is the instance's root. |
+| `at("part", ...)` | Components and children for a part inside that instance. |
+| `link<&C::field>("part")` | Points an entity field (`Draggable::target`, `StateFrom::source`, `Button::label`...) at a part of the template, or a list of them (`PathThrough::points`) at several; `""` is the template's root. Written after the component. |
+
+| Function | Meaning |
+|---|---|
+| `defineTemplate(world, node(...))` | Makes the template of a compiled file. |
+| `readTemplate(world, text)` | Makes the template a text describes. |
+| `writeTemplate(template)` | `TemplateText{text, lost}`: the template as a file, with the fields that differ from their defaults, and one sentence for everything the file does not hold. |
+
+Both makers return `std::expected<flecs::entity, TemplateFileError>` (`{line, message}`; line
+0 for compiled files): a taken name, a missing template or part, and for texts everything a
+compiler would refuse. On an error nothing is made. Call them outside event handlers (or in
+`afterEvents`).
+
+What a file may hold, so that both ways accept it:
+
+- Components with named fields in declaration order (`LayoutItem{.width = ...}`, not
+  `LayoutItem{SizeRule::grow()}`); numbers, `infinity`, strings, `true`/`false`,
+  enumerators, braced values and lists, `SizeRule::fit()`, `fixed(8)`, `grow()`, `percent(50)`;
+  comments. An optional struct names its type: `.color = glm::vec4{0, 0, 0, 1}`.
+- No expressions, variables or helpers (`surface(...)`, `makeButton`): they compile, but
+  `readTemplate` refuses them. The same goes for fields without a description, such as
+  callbacks and `PathVisual::path`.
+- An application's components, described with `reflect<C>()`, by their qualified name
+  (`game::Health{...}`).
+
+`writeTemplate` does not keep comments. It lists as lost: components nobody described, event
+handlers, entity names (parts are named by `Part`), references out of the template, and
+components or entities a nested instance lacks. Entities that others refer to and that have
+no `Part` get a part name in the file.
 
 ### Settings kept between runs
 

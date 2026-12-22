@@ -484,6 +484,14 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('Tab', 'Tab', 9, '');  // Badge
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: templates badge on, 3 of 3 cards follow/, 'a badge on every card');
+    for (let i = 0; i < 3; i++) {
+      await key('Tab', 'Tab', 9, '');  // Add, Revert, Print
+    }
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: templates printed \d+ lines, 0 things lost/, 'the template as a file');
+    for (let i = 0; i < 3; i++) {
+      await shiftTab();
+    }
     await shiftTab();
     await shiftTab();
     for (let i = 0; i < 12; i++) {

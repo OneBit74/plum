@@ -50,6 +50,9 @@ struct Cloner {
   flecs::entity copy(flecs::entity source, flecs::entity parent, bool root) {
     const flecs::entity made = world.entity().child_of(parent);
     copies.emplace_back(source, made);
+    if (source.has(flecs::OrderedChildren)) {
+      made.add(flecs::OrderedChildren);
+    }
     bool managed = false;  // a system keeps state on it: its parts are made again
     source.each([&](flecs::id id) {
       if (id.is_pair()) {

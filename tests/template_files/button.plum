@@ -1,8 +1,9 @@
+// PLUM template 1
 // A nested template: used by card.plum.
 node("Button",
   LayoutContainer{.padding = {12, 6, 12, 6}, .align = LayoutAlign::Center},
   BoxVisual{.color = {0.36F, 0.42F, 0.95F, 1}, .cornerRadii = CornerRadii{6}},
   Interactive{},
-  node("label",
-    Part{.name = "label"},
-    TextVisual{.text = "Button", .size = 14}))
+  Button{},
+  link<&Button::label>("label"),
+  node("label", TextVisual{.text = "Button", .size = 14}, WidgetPart{}))

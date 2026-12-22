@@ -1,4 +1,4 @@
-// Compiled by the C++ compiler and read by the parser (template_format_test.cpp).
+// Compiled by the C++ compiler and read by the parser (template_file_test.cpp).
 node("Card",
   LayoutContainer{
     .direction = LayoutDirection::Column,
@@ -6,19 +6,24 @@ node("Card",
     .gap = 4.5F,
     .columns = {SizeRule::fixed(120), SizeRule::grow(), SizeRule{.kind = SizeRule::Kind::Percent, .value = 25}},
   },
-  LayoutItem{.width = SizeRule::grow(2), .minSize = {120, -1}, .alignSelf = LayoutAlign::Stretch},
+  LayoutItem{.width = SizeRule::grow(2), .minSize = {120, -1}, .maxSize = {480, infinity}, .alignSelf = LayoutAlign::Stretch},
   BoxVisual{.size = {240, 120}, .color = {0.1F, 0.1F, 0.12F, 1.0F}},
   ShadowVisual{.offset = {0, 2}, .color = glm::vec4{0, 0, 0, 0.5F}},
   Themed{.box = ThemeColor::Raised, .radius = ThemeRadius::Window},
+  template_file_test::Health{.points = 7, .name = "an application's component"},
   /* a node without a name */
   node(PathVisual{.stroke = Stroke{.width = 2, .cap = LineCap::Round, .dashes = {4, 2.5F},
                                    .colors = {{.offset = 0, .color = {1, 0, 0, 1}}, {.offset = 1}}}}),
   node("title",
-    Part{.name = "title"},
-    TextVisual{.text = "Quotes \" and\ttabs, \\ and \xC3\xBC, " "in two pieces", .wrap = true}),
-  node("choice", Dropdown{.options = {"One", "Two"}, .selected = 1}),
+    TextVisual{.text = "Quotes \" and\ttabs, \\, \001" "2 and \xC3\xBC, " "in pieces", .wrap = true}),
+  node("choice", Dropdown{.options = {"One", "Two"}, .selected = 1, .groups = {{.label = "All"}}}),
+  node("grip", Draggable{.vertical = false}, link<&Draggable::target>("")),
+  node(PathThrough{}, link<&PathThrough::points>("title", "save.label")),
+  node(),
   use("Button", "save",
     LayoutItem{.pushToEnd = true},
+    BoxVisual{.color = {0, 1, 0, 1}},      // over the template's
     with<&TextVisual::text>("label", "Save"),
     with<&TextVisual::size>("label", 14),  // the template's own value, still an override
-    with<&LayoutContainer::padding>("", {16, 8, 16, 8})))
+    with<&LayoutContainer::padding>("", {16, 8, 16, 8}),
+    at("label", Hidden{}, node("badge", BoxVisual{.size = glm::vec2{4}}))))

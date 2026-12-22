@@ -642,6 +642,18 @@ in the same commit (see `CLAUDE.md`).
   every `set` in the application (measured with flecs 4.2: 15 -> 65 ms per million sets,
   the same for an observer per component), so it was not used. `syncTemplates` costs one
   empty-list check per call when nothing is marked.
+- **Template files** (`template_file.hpp`, `template_file.cpp`, `template_writer.cpp`). One
+  text, two readers. Compiled: `node`, `use`, `at`, `with`, `link` are function templates
+  that return tuples of their arguments, applied to entities by overload resolution.
+  Parsed: recursive descent with the reflection (flecs meta) as its type information, into
+  a tree of items whose values are written straight into default-constructed components (not
+  through flecs' JSON, which loses large and tiny numbers and control characters); the tree
+  is applied after the whole text was accepted. Both use `detail::TemplateBuilder`, which
+  resolves `link` paths once all entities exist and destroys the template on an error. The
+  writer walks values in memory the same way, leaves out members equal to the default
+  (compared as written), and prints with a line-breaking document tree (one line when it
+  fits in 100 columns). Nested instances are written as their differences from the template:
+  recorded or differing fields, added components and children.
 - **Template sync.** Per marked template: a snapshot (depth first: each entity's parent,
   name, ordered children and, per data component, the JSON of each described field of
   editable ones, or only its presence) is compared with the one taken at the last sync

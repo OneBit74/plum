@@ -230,7 +230,8 @@ class PathMapper {
     prefix_ = "\"" + std::string{root.path(".", "").c_str()};
   }
   [[nodiscard]] std::string operator()(std::string json) {
-    if (json.find(prefix_) == std::string::npos) {
+    // Entities without a name (or below one) have the path "#id".
+    if (json.find(prefix_) == std::string::npos && json.find("\"#") == std::string::npos) {
       return json;
     }
     if (paths_.empty()) {
@@ -543,7 +544,8 @@ flecs::entity detail::newTemplate(flecs::world& world, std::string_view name) {
     return {};
   }
   registerReflection(world);  // fields are compared and copied through it
-  return world.prefab().child_of(scope).set_name(text.c_str()).add<Template>();
+  // Ordered: its children keep their order also without a Transform2D (see scene.hpp).
+  return world.prefab().child_of(scope).set_name(text.c_str()).add<Template>().add(flecs::OrderedChildren);
 }
 
 flecs::entity findTemplate(flecs::world& world, std::string_view name) {

@@ -15,7 +15,7 @@
 // with sockets joined by curves whose ends snap onto the sockets. Docking: tabs in split
 // panes, dragged beside or into each other (DockSpace), dividers dragged or moved by the
 // arrow keys. Templates: cards made from one template follow its color and a badge; one
-// keeps its own title (an override). Right click the
+// keeps its own title (an override); Print writes the template as a file. Right click the
 // window: reopen closed pages, or an About dialog (dims the screen) that an outside click
 // closes; focus goes back to where it was.
 #include "sandbox.hpp"
@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <span>
 #include <memory>
 #include <string>
@@ -39,6 +40,7 @@
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/template_file.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
@@ -832,20 +834,18 @@ void dockingPage(flecs::entity tabs) {
 
 namespace {
 
-// Templates: cards that are instances of one template (made once, in code). The buttons
+// Templates: cards that are instances of one template (made once, from the template file
+// gallery_card.plum, compiled in; Print writes the template as such a file). The buttons
 // change the template: its color role (Themed) and a badge entity reach every card; the
 // second card keeps its own title (an override) until Revert. Add makes another instance.
 flecs::entity galleryCardTemplate(flecs::world world) {
   if (const flecs::entity found = findTemplate(world, "GalleryCard"); found.is_valid()) {
     return found;  // the Gallery is built again after "Reopen closed pages"
   }
-  const flecs::entity card =
-      makeTemplate(world, "GalleryCard",
-                   LayoutContainer{.direction = LayoutDirection::Row, .padding = glm::vec4{8}, .gap = 6,
-                                   .align = LayoutAlign::Center},
-                   LayoutItem{SizeRule::fixed(64), SizeRule::fit()}, surface(ThemeColor::Raised, ThemeRadius::Control));
-  makeLabel(card, "Card", 13.0F).set<Part>({"title"});
-  return card;
+  using namespace plum::template_file;  // the words of the file: node, use, with...
+  return *defineTemplate(world,
+#include "gallery_card.plum"
+  );
 }
 
 }  // namespace
@@ -856,7 +856,7 @@ void templatesPage(flecs::entity tabs) {
   const flecs::entity card = galleryCardTemplate(world);
   hint(p, "Cards made from one template: change the template and every card follows. The second keeps its own "
           "title (an override).");
-  const flecs::entity toolbar = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 4});
+  const flecs::entity toolbar = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .wrap = true});
   const flecs::entity cards = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .wrap = true});
   for (int i = 0; i < 3; ++i) {
     instantiate(cards, card);
@@ -920,6 +920,13 @@ void templatesPage(flecs::entity tabs) {
           }
         });
       });
+  makeButton(toolbar, "Print", {.textSize = 13.0F, .padding = {8, 2, 8, 2}}).observe<Click>([card](Click&) {
+    // The template with its changes as a file's text; `lost` would list what it cannot hold.
+    const TemplateText file = writeTemplate(card);
+    std::printf("%s", file.text.c_str());
+    report("templates printed %d lines, %d things lost",
+           static_cast<int>(std::ranges::count(file.text, '\n')), static_cast<int>(file.lost.size()));
+  });
 }
 
 flecs::entity buildGallery(flecs::entity root) {

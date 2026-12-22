@@ -344,31 +344,25 @@ ids, no handles (paths instead of `ImageHandle`/`FontHandle`).
 - **Format** (D9, owner, 2026-12-22): a **small subset of C++**, so that one file can be
   compiled into an application (`#include`, no parsing and no file at run time, misspelled
   fields and wrong types are compiler errors) or read at run time by the engine's own
-  parser over the reflection (hot reload, the editor, skins). The developer chooses. The
-  prototype (`tests/template_format_test.cpp`, `tests/template_format/*.plum`) does both
-  and compares the results:
+  parser over the reflection (hot reload, the editor, skins). The developer chooses;
+  `tests/template_file_test.cpp` takes the same files both ways and compares the results:
 
       node("Card",
         LayoutContainer{.padding = glm::vec4{8}, .gap = 4.5F},
-        node("title", Part{.name = "title"}, TextVisual{.text = "Title"}),
+        node("title", TextVisual{.text = "Title"}),
         use("Button", "save",                              // a nested instance
           LayoutItem{.pushToEnd = true},
           with<&TextVisual::text>("label", "Save")))       // an override: part, value
 
-  Allowed are `node`, `use`, `with`, components with designated initializers, literals,
-  enumerators, braced values and lists, `SizeRule::grow()` and its siblings, and comments;
-  no expressions, variables or helper functions (`surface(...)`), which would compile but
-  not load. Overrides name their field, since compiled code cannot tell a field that was
-  written from one left at its default. Found by the prototype: every editable engine
-  component is an aggregate described in declaration order, as designated initializers
-  need (the test keeps it so); clang 22 and GCC 16 take the files without warnings; an
-  optional needs its value's type written out (`.color = glm::vec4{...}`, not `{...}`).
-  Open for the codec: a writer (only fields that differ from the defaults, comments kept
-  or lost), a format version, infinity (`LayoutItem::maxSize` with one axis unbounded),
-  references to entities of the template (`StateFrom::source`, `Draggable::target`,
-  `ResizeHandle::target`, `SnapAnchor::entity`, `PathThrough::points`), `Theme::colors` (an
-  array), application components outside `plum::` compiled and parsed, and fields without
-  a description (callbacks, `PathVisual::path`), which would compile but not load.
+  Allowed are `node`, `use`, `at`, `with`, `link`, components with designated initializers,
+  literals, enumerators, braced values and lists, `SizeRule::grow()` and its siblings, and
+  comments; no expressions, variables or helper functions (`surface(...)`), which would
+  compile but not load. Overrides name their field, since compiled code cannot tell a field
+  that was written from one left at its default. References to entities are `link<>`, since
+  the entity does not exist yet when the component's value is made. Names are part names
+  (`Part`), as code finds them. Every editable engine component is an aggregate described in
+  declaration order, as designated initializers need (a test keeps it so). Built 2026-12-22
+  as `plum/ecs/template_file.hpp`; what files cannot hold is in the roadmap.
   Considered: JSON through flecs meta (easy, but compiling it in needs a generator that
   knows the types), XML (fits the tree, but not nested values, lists and optionals; the
   same generator), flecs script (a second language with its own template semantics).
@@ -451,7 +445,7 @@ Decided by the owner on 2026-12-21 unless marked open.
 | D6 | Which entity a click selects | The topmost visual; a breadcrumb shows its ancestors, a second click on the same place steps to the parent. |
 | D7 | Virtualizing the entity tree | Build without, measure with a ~1500-entity world; virtualize if a full expand costs more than ~2 ms per frame. Measured in chunk 6: 4.4 ms for 1516 entities, so virtualize. Done 2026-12-21: the tree view makes rows only for the items in view; fully expanded, 0.6 ms (1516 entities), 1.0 ms (2916). |
 | D8 | Render view | Redraw the subtree into the dev window first; render to texture once roadmap 3.2 exists. |
-| D9 | Template file format | Owner, 2026-12-22: a small subset of C++ that can be compiled into the application or parsed at run time, as the developer chooses (part L); prototype in `tests/template_format_test.cpp`. |
+| D9 | Template file format | Owner, 2026-12-22: a small subset of C++ that can be compiled into the application or parsed at run time, as the developer chooses (part L). |
 | D10 | Handles on laid-out entities | Move only on free (`Floating`) entities; laid-out ones resize through `LayoutItem`; rotate and scale everywhere. Owner, 2026-12-21 (after chunk 9): every entity with a layout size, free ones such as panels too, resizes through its `LayoutItem` (Alt scales), and a resize never changes a rule's kind (fit and grow axes are left alone: the user might not expect the change and end up with bad scaling). |
 | D11 | Template model and logic | Engine templates over plain entities with per-field overrides and a dev-time sync; named parts + behavior contracts compiled in; bindings by name later. |
 | D12 | Inspector built from templates | Yes, once templates work; its templates are edited as files, not live through the running inspector. |
@@ -490,7 +484,7 @@ inspector, so each step is usable on its own.
 | 11 | **Split panes + dock space** (engine, general): splits with handles, tab stacks, drop zones, persistence; the Inspector's panels become docked tabs. Split panes done 2026-12-21: `SplitPane{vertical, ratios, minPane, divider}` (percent rules in proportion, dividers dragged or moved by arrow keys, `SplitResized`, persisted ratios), Gallery page (now Docking). Dock space done 2026-12-21: `DockSpace{group}` over SplitPanes and Tabs stacks, drop zones (edges: beside, middle: into) with a preview, `TabDockRequested` and `dockTab`, requests of a dock's stacks at the DockSpace, emptied stacks pruned and one-pane splits collapsed; Gallery page Docking. Persistence done 2026-12-21: `Tabs::keys`, Tabs saved by key, `DockSpace` layout saved and restored around the app's tabs (`key/layout`). Inspector docked done 2026-12-22: tabs Entities, Details and Render in a DockSpace (`plum-dev/dock`), panels torn off into windows of the Inspector's world (the render view draws into the window that shows it), closing such a window docks its panels back, dev mode off closes them. Chunk 11 done. | widget: -; use: 6, 7, 10 | Widget tests; Gallery page; Inspector docked. Can run in parallel with 6–10. |
 | 11b | **Structure editing in the entity tree** (owner, 2026-12-22). Done 2026-12-22: `TreeView::draggable` with `TreeItemDropped` and `moveTreeItem` (engine), `cloneSubtree` with the `MakesParts` trait (engine), the Inspector's `StructureEditor` (`plum/dev/src/tree_edit.cpp`): add child (Empty, Box, Text, Row, Column, Button), duplicate, copy, cut, paste, move up/down, delete, drag to move, each an undo step; deleted entities are set aside disabled for undo. | 5, 6, 7 | `DraggableTreeTest.*`, `CloneTest.*`, `StructureEditTest.*`; browser test step for the tree drag (sandbox Tree page). |
 | 12 | **Templates core**: definition, `instantiate`, `InstanceOf`, parts, nested templates, per-field overrides, value and structure propagation; templates written in C++ first. Done 2026-12-22: `plum/ecs/templates.hpp` (`makeTemplate`, `instantiate`, `InstanceOf`, `Part`/`part`, `TemplateOverrides`, `isOverridden`/`revertOverride`, `templateChanged`, `syncTemplates` in `UiSystem::update`); templates are flecs prefab trees, instances plain copies. Differences from the plan: the sync runs in `UiSystem::update` in every build (costs one check when nothing is marked) instead of a dev hook, and changes are marked explicitly (`templateChanged`; `writeField` does it) rather than detected, since an observer would cost every `set`; overrides are recorded when a template change meets an instance's own value (no override API needed); an instance inside a template is a live copy (the nested template's changes travel through it), written to files as a reference plus overrides in chunk 13. | 3 | Unit tests (propagation, overrides, add/remove child, nested, no cycles); guide recipe. |
-| 13 | **Storage** (D9 decided, prototype done; next the codec): codec (parser and writer), compiling template files in at build time, loading from disk with hot reload in dev builds, saving. | 12 | Round-trip tests; a file change updates running instances. |
+| 13 | **Storage** (D9 decided; parser, compiled form and writer done 2026-12-22, `plum/ecs/template_file.hpp`): compiling template files in at build time, loading from disk with hot reload in dev builds, saving. | 12 | Round-trip tests; a file change updates running instances. |
 | 14 | **Behaviors**: `part()`, behavior contracts registered in code, run at instantiation, missing parts reported. | 12 | Tests; the sandbox's Templates page has a counter behavior. |
 | 15 | **Template editing in the Inspector**: template list, edit template vs instance, overrides shown and reset, make template from selection, structure editing from the tree, undo. | 7, 9, 12–14 | Browser test: change a template, instances follow. |
 | 16 | **Inspector from templates** (D12). | 15 | The Inspector's panels are templates; guide chapter complete. |

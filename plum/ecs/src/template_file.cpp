@@ -1,0 +1,809 @@
+// Reading template files and building templates from them: see template_file.hpp.
+#include "plum/ecs/template_file.hpp"
+
+#include <algorithm>
+#include <array>
+#include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <cstring>
+#include <limits>
+#include <locale>
+#include <memory>
+#include <optional>
+#include <sstream>
+#include <system_error>
+
+#include "plum/core/profiling.hpp"
+#include "plum/ecs/reflection.hpp"
+#include "template_types.hpp"
+
+namespace plum {
+
+namespace detail {
+
+void TemplateBuilder::fail(std::string message) {
+  if (!failed_) {
+    failed_ = true;
+    error_ = {.line = line_, .message = std::move(message)};
+  }
+}
+
+flecs::entity TemplateBuilder::root(const std::string& name) {
+  root_ = makeTemplate(world_, name);
+  if (!root_.is_valid()) {
+    fail(name.empty() ? "a template needs a name" : "a template named '" + name + "' exists");
+  }
+  return root_;
+}
+
+flecs::entity TemplateBuilder::node(flecs::entity parent, const std::string& part) {
+  const flecs::entity made = spawn(parent).add(flecs::OrderedChildren);
+  if (!part.empty()) {
+    made.set<Part>({part});
+  }
+  return made;
+}
+
+flecs::entity TemplateBuilder::use(flecs::entity parent, const std::string& templ, const std::string& part) {
+  const flecs::entity source = findTemplate(world_, templ);
+  if (!source.is_valid()) {
+    fail("no template '" + templ + "'");
+    return {};
+  }
+  const flecs::entity made = instantiate(parent, source);
+  if (!made.is_valid()) {
+    fail("the template would contain itself");
+  } else if (!part.empty()) {
+    made.set<Part>({part});
+  }
+  return made;
+}
+
+flecs::entity TemplateBuilder::at(flecs::entity instance, const std::string& path) {
+  const flecs::entity found = path.empty() ? instance : part(instance, path);
+  if (!found.is_valid()) {
+    fail("no part '" + path + "'");
+  }
+  return found;
+}
+
+bool TemplateBuilder::hasComponent(flecs::entity entity, flecs::entity component) {
+  if (failed_) {
+    return false;
+  }
+  if (!entity.has(component)) {
+    fail("the entity has no " + cppName(component));
+    return false;
+  }
+  return true;
+}
+
+void TemplateBuilder::ownField(flecs::entity entity, flecs::entity component, std::size_t offset) {
+  const InstanceOf* of = entity.try_get<InstanceOf>();
+  const EcsStruct* description = component.try_get<EcsStruct>();
+  if (of == nullptr || description == nullptr || !world_.entity(of->node).has(component)) {
+    return;
+  }
+  const auto* members = static_cast<const ecs_member_t*>(description->members.array);
+  for (std::int32_t i = 0; i < description->members.count; ++i) {
+    if (static_cast<std::size_t>(members[i].offset) != offset) {
+      continue;
+    }
+    OverriddenField field{.component = component.id(), .field = members[i].name};
+    std::vector<OverriddenField>& fields = entity.ensure<TemplateOverrides>().fields;
+    if (!std::ranges::contains(fields, field)) {
+      fields.push_back(std::move(field));
+    }
+    entity.modified<TemplateOverrides>();
+    return;
+  }
+}
+
+void TemplateBuilder::link(flecs::entity entity, flecs::entity component, std::size_t offset, bool list,
+                           std::vector<std::string> paths) {
+  links_.push_back({entity, component, offset, list, std::move(paths), line_});
+}
+
+std::expected<flecs::entity, TemplateFileError> TemplateBuilder::finish() {
+  for (const Link& link : links_) {
+    if (failed_) {
+      break;
+    }
+    line_ = link.line;
+    std::vector<flecs::entity> targets;
+    for (const std::string& path : link.paths) {
+      targets.push_back(at(root_, path));
+    }
+    if (failed_) {
+      break;
+    }
+    char* component = static_cast<char*>(ecs_get_mut_id(world_, link.entity, link.component));
+    if (link.list) {
+      *reinterpret_cast<std::vector<flecs::entity>*>(component + link.offset) = targets;
+    } else {
+      *reinterpret_cast<flecs::entity*>(component + link.offset) = targets.front();
+    }
+    link.entity.modified(link.component);
+    ownField(link.entity, link.component, link.offset);
+  }
+  if (failed_) {
+    if (root_.is_valid()) {
+      root_.destruct();
+    }
+    return std::unexpected{error_};
+  }
+  return root_;
+}
+
+}  // namespace detail
+
+namespace {
+
+using detail::cppName;
+
+// A value of a described type, the type's default at first.
+class OwnedValue {
+ public:
+  OwnedValue(const flecs::world& world, flecs::entity type) : world_{world}, value_{ecs_value_new(world, type)} {}
+  ~OwnedValue() { ecs_value_fini(world_, &value_); }
+  OwnedValue(const OwnedValue&) = delete;
+  OwnedValue& operator=(const OwnedValue&) = delete;
+  [[nodiscard]] void* get() const { return value_.ptr; }
+  void copyTo(void* target) const {
+    ecs_value_t to{.type = value_.type, .ptr = target};
+    ecs_value_copy(world_, &to, &value_);
+  }
+
+ private:
+  flecs::world world_;
+  ecs_value_t value_;
+};
+
+// What a file says, checked against the reflection but not yet against the templates and
+// parts it names. Building from it cannot fail halfway through a value.
+struct Item {
+  enum class Kind : std::uint8_t { Node, Use, At, Component, With, Link };
+  Kind kind{Kind::Node};
+  int line{0};
+  std::string name;  // node: part, use: template, at and with: path
+  std::string part;  // use
+  flecs::entity component{};
+  std::size_t offset{0};  // with, link
+  bool list{false};       // link
+  std::shared_ptr<OwnedValue> value{};  // component, with; none for tags
+  std::vector<std::string> paths;  // link
+  std::vector<Item> items;
+};
+
+struct Field {
+  std::string name;
+  flecs::entity type;
+  std::size_t offset{0};
+  std::size_t index{0};
+};
+
+// ASCII only, whatever the locale: bytes of UTF-8 text are none of these.
+bool isDigit(char c) { return c >= '0' && c <= '9'; }
+bool isLetter(char c) { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_'; }
+bool isSpace(char c) { return c == ' ' || c == '\n' || c == '\t' || c == '\r'; }
+
+struct ParseError {
+  TemplateFileError error;
+};
+
+// Recursive descent over the text. Errors are thrown inside and end in readTemplate().
+class Parser {
+ public:
+  Parser(flecs::world& world, std::string_view text) : world_{world}, text_{text} {}
+
+  Item file() {
+    version();
+    skip();
+    const int line = lineHere();
+    if (word() != "node") {
+      fail("a template file starts with node(");
+    }
+    Item root;
+    root.line = line;
+    expect("(");
+    root.name = string();
+    items(root);
+    skip();
+    if (at_ != text_.size()) {
+      fail("text after the template");
+    }
+    return root;
+  }
+
+ private:
+  [[nodiscard]] int lineHere() const {
+    return 1 + static_cast<int>(std::ranges::count(text_.substr(0, at_), '\n'));
+  }
+  [[noreturn]] void fail(std::string message) const {
+    throw ParseError{{.line = lineHere(), .message = std::move(message)}};
+  }
+
+  // The optional first line: "// PLUM template 1".
+  void version() {
+    const std::string_view header{detail::kTemplateFileHeader};
+    if (!text_.starts_with(header)) {
+      return;
+    }
+    int number = 0;
+    std::from_chars(text_.data() + header.size(), text_.data() + text_.size(), number);
+    if (number < 1 || number > detail::kTemplateFileVersion) {
+      fail("template file version " + std::to_string(number) + " is not known to this engine");
+    }
+  }
+
+  // --- Tokens ---
+
+  void skip() {
+    while (at_ < text_.size()) {
+      if (isSpace(text_[at_])) {
+        ++at_;
+      } else if (text_.substr(at_, 2) == "//") {
+        at_ = std::min(text_.find('\n', at_), text_.size());
+      } else if (text_.substr(at_, 2) == "/*") {
+        const std::size_t end = text_.find("*/", at_ + 2);
+        if (end == std::string_view::npos) {
+          fail("a comment without end");
+        }
+        at_ = end + 2;
+      } else {
+        return;
+      }
+    }
+  }
+  bool peek(std::string_view token) {
+    skip();
+    return text_.substr(at_, token.size()) == token;
+  }
+  bool accept(std::string_view token) {
+    const bool there = peek(token);
+    at_ += there ? token.size() : 0;
+    return there;
+  }
+  void expect(std::string_view token) {
+    if (!accept(token)) {
+      fail("expected '" + std::string{token} + "'");
+    }
+  }
+  // A name, qualified or not (LayoutAlign::Center); empty when there is none.
+  std::string word() {
+    skip();
+    const std::size_t start = at_;
+    while (at_ < text_.size()) {
+      if (isLetter(text_[at_]) || (at_ > start && isDigit(text_[at_]))) {
+        ++at_;
+      } else if (at_ > start && text_.substr(at_, 2) == "::") {
+        at_ += 2;
+      } else {
+        break;
+      }
+    }
+    std::string name{text_.substr(start, at_ - start)};
+    return name.starts_with("plum::") ? name.substr(6) : name;
+  }
+  // Between the elements of a braced list: a comma, or the end next.
+  void separator() {
+    if (!accept(",") && !peek("}")) {
+      fail("expected ',' or '}'");
+    }
+  }
+
+  // Adjacent string literals, joined.
+  std::string string() {
+    if (!peek("\"")) {
+      fail("expected a string");
+    }
+    std::string value;
+    while (accept("\"")) {
+      while (at_ < text_.size() && text_[at_] != '"') {
+        if (text_[at_] == '\n') {
+          fail("a string must end on its line");
+        }
+        value += text_[at_] == '\\' ? escape() : text_[at_++];
+      }
+      if (at_ == text_.size()) {
+        fail("a string without end");
+      }
+      ++at_;
+    }
+    if (value.find('\0') != std::string::npos) {
+      fail("a string cannot hold a zero byte");
+    }
+    return value;
+  }
+  char escape() {
+    ++at_;
+    const char c = at_ < text_.size() ? text_[at_] : '\0';
+    const bool hex = c == 'x';
+    if (hex || (c >= '0' && c <= '7')) {
+      at_ += hex ? 1 : 0;
+      unsigned code = 0;
+      const char* start = text_.data() + at_;
+      const char* limit = hex ? text_.data() + text_.size() : start + std::min<std::size_t>(3, text_.size() - at_);
+      const auto [end, error] = std::from_chars(start, limit, code, hex ? 16 : 8);
+      if (error != std::errc{} || code > 0xFF) {
+        fail("bad escape in a string");
+      }
+      at_ += static_cast<std::size_t>(end - start);
+      return static_cast<char>(code);
+    }
+    ++at_;
+    switch (c) {
+      case 'n': return '\n';
+      case 't': return '\t';
+      case 'r': return '\r';
+      case '"':
+      case '\'':
+      case '\\': return c;
+      default: fail("unknown escape in a string");
+    }
+  }
+
+  // --- Structure ---
+
+  flecs::entity componentNamed(const std::string& name) {
+    if (!name.empty()) {
+      for (const std::string& path : {"plum::" + name, name}) {
+        if (const flecs::entity found = world_.lookup(path.c_str());
+            found.is_valid() && detail::isFileComponent(found)) {
+          return found;
+        }
+      }
+    }
+    fail(name.empty() ? "expected a component, node, use, at, with or link" : "no component '" + name + "'");
+  }
+  Field fieldNamed(flecs::entity type, const std::string& name) {
+    if (const EcsStruct* description = type.try_get<EcsStruct>()) {
+      const auto* members = static_cast<const ecs_member_t*>(description->members.array);
+      for (std::int32_t i = 0; i < description->members.count; ++i) {
+        if (name == members[i].name) {
+          return {.name = name,
+                  .type = world_.entity(members[i].type),
+                  .offset = static_cast<std::size_t>(members[i].offset),
+                  .index = static_cast<std::size_t>(i)};
+        }
+      }
+    }
+    fail(cppName(type) + " has no field '" + name + "'");
+  }
+  // <&Component::field>
+  Field memberArgument(flecs::entity& component) {
+    expect("<");
+    expect("&");
+    const std::string member = word();
+    const std::size_t split = member.rfind("::");
+    if (split == std::string::npos) {
+      fail("expected &Component::field");
+    }
+    component = componentNamed(member.substr(0, split));
+    Field field = fieldNamed(component, member.substr(split + 2));
+    expect(">");
+    return field;
+  }
+
+  // The rest of a call's arguments and its ')', after a first argument.
+  void items(Item& into) {
+    while (!accept(")")) {
+      expect(",");
+      into.items.push_back(item(into));
+    }
+  }
+  Item item(const Item& in) {
+    skip();
+    Item made;
+    made.line = lineHere();
+    const std::string name = word();
+    if (name == "node") {
+      expect("(");
+      if (peek("\"")) {
+        made.name = string();
+      } else if (peek(")")) {
+        // node(): nothing on it
+      } else {
+        made.items.push_back(item(made));
+      }
+      items(made);
+    } else if (name == "use") {
+      made.kind = Item::Kind::Use;
+      expect("(");
+      made.name = string();
+      expect(",");
+      made.part = string();
+      items(made);
+    } else if (name == "at") {
+      made.kind = Item::Kind::At;
+      expect("(");
+      made.name = string();
+      items(made);
+    } else if (name == "with") {
+      made.kind = Item::Kind::With;
+      const Field field = memberArgument(made.component);
+      made.offset = field.offset;
+      expect("(");
+      made.name = string();
+      expect(",");
+      made.value = std::make_shared<OwnedValue>(world_, field.type);
+      value(field.type, made.value->get());
+      expect(")");
+    } else if (name == "link") {
+      made.kind = Item::Kind::Link;
+      const Field field = memberArgument(made.component);
+      made.offset = field.offset;
+      if (!detail::isEntityField(field.type, made.list)) {
+        fail(field.name + " refers to no entity");
+      }
+      expect("(");
+      while (!accept(")")) {
+        if (!made.paths.empty()) {
+          expect(",");
+        }
+        made.paths.push_back(string());
+      }
+      if (!made.list && made.paths.size() != 1) {
+        fail(field.name + " refers to one entity");
+      }
+    } else {
+      made.kind = Item::Kind::Component;
+      made.component = componentNamed(name);
+      for (const Item& other : in.items) {
+        if (other.kind == Item::Kind::Component && other.component == made.component) {
+          fail(name + " twice on one entity");
+        }
+      }
+      expect("{");
+      if (made.component.has<EcsStruct>()) {
+        made.value = std::make_shared<OwnedValue>(world_, made.component);
+        fields(made.component, made.value->get());
+      } else {
+        expect("}");  // a tag
+      }
+    }
+    return made;
+  }
+
+  // --- Values, written to `into`, a value of the type ---
+  // Not through flecs' JSON, which does not carry every number and string.
+
+  // The designated initializers of a struct and its '}'. `into` holds the defaults.
+  void fields(flecs::entity type, void* into) {
+    std::optional<std::size_t> last;
+    while (!accept("}")) {
+      if (!accept(".")) {
+        fail("fields are written by name: .field = value");
+      }
+      const Field field = fieldNamed(type, word());
+      if (last && field.index <= *last) {
+        fail(cppName(type) + "::" + field.name + " is out of order (fields follow the declaration)");
+      }
+      last = field.index;
+      expect("=");
+      value(field.type, static_cast<char*>(into) + field.offset);
+      separator();
+    }
+  }
+
+  // `named`: a struct needs its type's name before the brace (as C++ does in an optional
+  // and in a std::array).
+  void value(flecs::entity type, void* into, bool named = false) {
+    if (bool list = false; detail::isEntityField(type, list)) {
+      fail("references to entities are written link<&Component::field>(\"part\")");
+    }
+    if (const OptionalType* optional = type.try_get<OptionalType>()) {
+      const EcsOpaque& opaque = type.get<EcsOpaque>();
+      opaque.resize(into, 0);
+      if (accept("std::nullopt")) {
+        return;
+      }
+      if (const std::size_t start = at_; accept("{")) {
+        if (accept("}")) {
+          return;
+        }
+        at_ = start;
+      }
+      value(world_.entity(optional->value), opaque.ensure_element(into, 0), true);
+      return;
+    }
+    if (const EcsArray* array = type.try_get<EcsArray>()) {
+      const flecs::entity of = world_.entity(array->type);
+      const auto size = static_cast<std::size_t>(ecs_get_type_info(world_, of)->size);
+      const auto count = static_cast<std::size_t>(array->count);
+      const std::size_t found = list([&](std::size_t i) {
+        if (i == count) {
+          fail("expected " + std::to_string(count) + " values");
+        }
+        value(of, static_cast<char*>(into) + (i * size), true);
+      });
+      if (found != count) {
+        fail("expected " + std::to_string(count) + " values");
+      }
+      return;
+    }
+    if (const EcsOpaque* opaque = type.try_get<EcsOpaque>()) {
+      if (type == world_.component<std::string>()) {
+        *static_cast<std::string*>(into) = string();
+        return;
+      }
+      if (const EcsVector* vector = world_.entity(opaque->as_type).try_get<EcsVector>()) {
+        opaque->resize(into, 0);
+        list([&](std::size_t i) { value(world_.entity(vector->type), opaque->ensure_element(into, i)); });
+        return;
+      }
+    }
+    if (type.has<EcsEnum>()) {
+      enumerator(type, into);
+    } else if (type.has<EcsStruct>()) {
+      structure(type, into, named);
+    } else if (const EcsPrimitive* primitive = type.try_get<EcsPrimitive>()) {
+      scalar(type, primitive->kind, into);
+    } else {
+      unsupported(type);
+    }
+  }
+  [[noreturn]] void unsupported(flecs::entity type) const {
+    fail("values of type " + cppName(type) + " cannot be written in a template file");
+  }
+
+  // {a, b, c}: calls `element(index)` at each; returns their number.
+  template <class F>
+  std::size_t list(const F& element) {
+    std::size_t found = 0;
+    expect("{");
+    while (!accept("}")) {
+      element(found++);
+      separator();
+    }
+    return found;
+  }
+
+  void enumerator(flecs::entity type, void* into) {
+    const std::string name = word();
+    const std::string prefix = cppName(type) + "::";
+    const std::string constant = name.starts_with(prefix) ? name.substr(prefix.size()) : "";
+    if (constant.empty() || !type.lookup(constant.c_str()).is_valid() ||
+        ecs_ptr_from_json(world_, type, into, ("\"" + constant + "\"").c_str(), nullptr) == nullptr) {
+      fail("'" + name + "' is no " + cppName(type));
+    }
+  }
+
+  void structure(flecs::entity type, void* into, bool named) {
+    const std::string name = word();
+    if (type == world_.component<SizeRule>() && name.starts_with("SizeRule::")) {
+      *static_cast<SizeRule*>(into) = sizeRule(name.substr(10));
+      return;
+    }
+    const std::string own = cppName(type);
+    if (name.empty() ? named : name != own && !(name == "CornerRadii" && own == "glm::vec4")) {
+      fail("expected " + own + "{...}");
+    }
+    if (!detail::isVector(type)) {
+      expect("{");
+      // The members left out have the type's defaults, as in C++, not those of the
+      // component the value is in.
+      OwnedValue{world_, type}.copyTo(into);
+      fields(type, into);
+      return;
+    }
+    const EcsStruct& description = type.get<EcsStruct>();
+    const auto* members = static_cast<const ecs_member_t*>(description.members.array);
+    const auto count = static_cast<std::size_t>(description.members.count);
+    const flecs::entity of = world_.entity(members[0].type);
+    const auto member = [&](std::size_t i) { return static_cast<char*>(into) + members[i].offset; };
+    const std::string wrong = own + " takes " + std::to_string(count) + " values, or one for all";
+    const std::size_t found = list([&](std::size_t i) {
+      if (i == count) {
+        fail(wrong);
+      }
+      value(of, member(i));
+    });
+    if (found == 1) {  // glm::vec4{8}: all four
+      const auto size = static_cast<std::size_t>(ecs_get_type_info(world_, of)->size);
+      for (std::size_t i = 1; i < count; ++i) {
+        std::memcpy(member(i), member(0), size);  // numbers
+      }
+    } else if (found != count) {
+      fail(wrong);
+    }
+  }
+
+  // SizeRule::fit(), fixed(8), grow(), grow(2), percent(50)
+  SizeRule sizeRule(const std::string& name) {
+    using Kind = SizeRule::Kind;
+    static constexpr std::array<std::pair<std::string_view, Kind>, 4> kKinds{
+        {{"fit", Kind::Fit}, {"fixed", Kind::Fixed}, {"grow", Kind::Grow}, {"percent", Kind::Percent}}};
+    const auto kind = std::ranges::find(kKinds, name, [](const auto& k) { return std::string{k.first}; });
+    if (kind == kKinds.end()) {
+      fail("no SizeRule::" + name);
+    }
+    expect("(");
+    float amount = name == "grow" ? 1.0F : 0.0F;
+    if (!peek(")")) {
+      if (name == "fit") {
+        fail("SizeRule::fit() takes no value");
+      }
+      amount = real<float>();
+    } else if (name == "fixed" || name == "percent") {
+      fail("SizeRule::" + name + " needs a value");
+    }
+    expect(")");
+    return {.kind = kind->second, .value = amount};
+  }
+
+  void scalar(flecs::entity type, ecs_primitive_kind_t kind, void* into) {
+    const auto put = [&]<class T>(T number) { *static_cast<T*>(into) = number; };
+    switch (kind) {
+      case EcsBool: {
+        const std::string name = word();
+        if (name != "true" && name != "false") {
+          fail("expected true or false");
+        }
+        return put(name == "true");
+      }
+      case EcsF32: return put(real<float>());
+      case EcsF64: return put(real<double>());
+      case EcsByte:
+      case EcsU8: return put(whole<std::uint8_t>());
+      case EcsU16: return put(whole<std::uint16_t>());
+      case EcsU32: return put(whole<std::uint32_t>());
+      case EcsU64: return put(whole<std::uint64_t>());
+      case EcsI8: return put(whole<std::int8_t>());
+      case EcsI16: return put(whole<std::int16_t>());
+      case EcsI32: return put(whole<std::int32_t>());
+      case EcsI64: return put(whole<std::int64_t>());
+      default: unsupported(type);
+    }
+  }
+  std::size_t digits() {
+    const std::size_t start = at_;
+    while (at_ < text_.size() && isDigit(text_[at_])) {
+      ++at_;
+    }
+    return at_ - start;
+  }
+  template <class T>
+  T real() {
+    skip();
+    const std::size_t start = at_;
+    const bool negative = text_.substr(at_, 1) == "-";
+    at_ += negative ? 1 : 0;
+    if (at_ < text_.size() && isLetter(text_[at_])) {
+      if (word() != "infinity") {
+        fail("expected a number");
+      }
+      return negative ? -std::numeric_limits<T>::infinity() : std::numeric_limits<T>::infinity();
+    }
+    const std::size_t first = at_;
+    std::size_t count = digits();
+    bool fraction = false;
+    if (at_ < text_.size() && text_[at_] == '.') {
+      ++at_;
+      fraction = true;
+      count += digits();
+    }
+    if (count == 0) {
+      fail("expected a number");
+    }
+    if (at_ < text_.size() && (text_[at_] == 'e' || text_[at_] == 'E')) {
+      ++at_;
+      fraction = true;
+      at_ += at_ < text_.size() && (text_[at_] == '-' || text_[at_] == '+') ? 1 : 0;
+      if (digits() == 0) {
+        fail("bad number");
+      }
+    }
+    if (!fraction && count > 1 && text_[first] == '0') {
+      fail("a number cannot start with 0 (C++ reads it as octal)");
+    }
+    // A stream with the classic locale: strtod follows the program's, and std::from_chars
+    // for floating point needs macOS 26.
+    std::istringstream stream{std::string{text_.substr(start, at_ - start)}};
+    stream.imbue(std::locale::classic());
+    T number{};
+    stream >> number;
+    if (std::isinf(number) || std::abs(number) == std::numeric_limits<T>::max()) {
+      // Out of range reads as the largest number: only that number itself may.
+      if (stream.fail()) {
+        fail("the number is out of range");
+      }
+    }
+    if (fraction && at_ < text_.size() && (text_[at_] == 'F' || text_[at_] == 'f')) {
+      ++at_;
+    }
+    endOfNumber();
+    return number;
+  }
+  template <class T>
+  T whole() {
+    skip();
+    const char* start = text_.data() + at_;
+    T number{};
+    const auto [end, error] = std::from_chars(start, text_.data() + text_.size(), number);
+    if (error == std::errc::result_out_of_range) {
+      fail("the number is out of range");
+    }
+    if (error != std::errc{}) {
+      fail("expected a whole number");
+    }
+    const std::string_view text{start, end};
+    if (text.size() > 1 && (text.front() == '0' || text.starts_with("-0"))) {
+      fail("a number cannot start with 0 (C++ reads it as octal)");
+    }
+    at_ += text.size();
+    while (at_ < text_.size() && (text_[at_] == 'U' || text_[at_] == 'L')) {
+      ++at_;
+    }
+    endOfNumber();
+    return number;
+  }
+  void endOfNumber() const {
+    if (at_ < text_.size() && (isLetter(text_[at_]) || isDigit(text_[at_]) || text_[at_] == '.')) {
+      fail("bad number");
+    }
+  }
+
+  flecs::world& world_;
+  std::string_view text_;
+  std::size_t at_{0};
+};
+
+void setComponent(flecs::world& world, flecs::entity entity, const Item& item) {
+  if (item.value == nullptr) {
+    entity.add(item.component);
+    return;
+  }
+  // As set<C>() with the whole value: also over the one a nested instance brought.
+  const auto size = static_cast<std::size_t>(ecs_get_type_info(world, item.component)->size);
+  ecs_set_id(world, entity, item.component, size, item.value->get());
+}
+
+void build(detail::TemplateBuilder& builder, flecs::world& world, flecs::entity entity, const Item& item) {
+  for (const Item& child : item.items) {
+    if (builder.failed()) {
+      return;
+    }
+    builder.setLine(child.line);
+    switch (child.kind) {
+      case Item::Kind::Node: build(builder, world, builder.node(entity, child.name), child); break;
+      case Item::Kind::Use: build(builder, world, builder.use(entity, child.name, child.part), child); break;
+      case Item::Kind::At: build(builder, world, builder.at(entity, child.name), child); break;
+      case Item::Kind::Component: setComponent(world, entity, child); break;
+      case Item::Kind::With:
+        if (const flecs::entity target = builder.at(entity, child.name);
+            builder.hasComponent(target, child.component)) {
+          child.value->copyTo(static_cast<char*>(ecs_get_mut_id(world, target, child.component)) + child.offset);
+          target.modified(child.component);
+          builder.ownField(target, child.component, child.offset);
+        }
+        break;
+      case Item::Kind::Link:
+        if (builder.hasComponent(entity, child.component)) {
+          builder.link(entity, child.component, child.offset, child.list, child.paths);
+        }
+        break;
+    }
+  }
+}
+
+}  // namespace
+
+std::expected<flecs::entity, TemplateFileError> readTemplate(flecs::world& world, std::string_view text) {
+  PLUM_ZONE_SCOPED;
+  registerReflection(world);
+  Item file;
+  try {
+    file = Parser{world, text}.file();
+  } catch (const ParseError& stopped) {
+    return std::unexpected{stopped.error};
+  }
+  detail::TemplateBuilder builder{world};
+  builder.setLine(file.line);
+  const flecs::entity root = builder.root(file.name);
+  build(builder, world, root, file);
+  return builder.finish();
+}
+
+}  // namespace plum
