@@ -29,11 +29,15 @@ namespace plum::dev {
 struct HandleRules {
   bool move{false};    // free: not placed by its parent's LayoutContainer, not a window
   bool turn{false};    // turn, scale and resize: an entity with a Transform2D, not a window
-  bool resize{false};  // it has a layout size (LayoutRect): the size handles resize it (Alt: scale)
+  /// It has a layout size (LayoutRect) or is an image: the size handles resize it (Alt: scale).
+  bool resize{false};
   /// The axes a resize changes: those whose LayoutItem rule is a size (fixed pixels or a
-  /// percent). Fit and grow axes are never changed: resizing would have to change the
-  /// rule's kind, which is left to the user (the detail panel).
+  /// percent), and those in `image`. Other fit and grow axes are never changed: resizing
+  /// would have to change the rule's kind, which is left to the user (the detail panel).
   glm::bvec2 resizable{false};
+  /// The axes on which ImageVisual::size is what a resize changes: both of an image no layout
+  /// sizes, and a laid-out image's fit axes, unless its container stretches it there.
+  glm::bvec2 image{false};
 };
 
 /// The rules for `entity` of the application's world: windows (the application's root,
@@ -145,6 +149,7 @@ class HandleDrag {
   [[nodiscard]] glm::vec2 pivotInParent() const;  // the pivot at the start, parent coordinates
   void writeTransform(const Transform2D& transform) const;
   void writeSize(glm::vec2 size, glm::bvec2 axes) const;
+  void writeImageSize(glm::vec2 size, glm::bvec2 axes) const;
 
   SelectionOverlay* overlay_;
   flecs::entity entity_;
@@ -158,14 +163,18 @@ class HandleDrag {
   glm::mat3 world_{1.0F};      // its world transform at the start
   glm::mat3 parent_{1.0F};     // the parent's part of it
   VisualArea area_{};          // the drawn area, own coordinates
-  glm::vec2 rectSize_{0.0F};   // its LayoutRect (resize)
-  glm::bvec2 resizable_{false};  // the axes whose LayoutItem rule is a size
+  glm::vec2 rectSize_{0.0F};   // its LayoutRect, else its image's size (resize)
+  glm::vec2 rectOrigin_{0.0F};  // where the entity's origin is on it, as a fraction (an image's pivot)
+  glm::bvec2 resizable_{false};  // the axes a resize changes, as in HandleRules
+  glm::bvec2 imageAxes_{false};  // ... through ImageVisual::size
+  std::optional<glm::vec2> imageSize_;  // at the start (resize)
   LayoutItem item_{};          // at the start (resize)
   glm::vec2 pivot_{0.0F};      // turning: the pivot in own coordinates
   float lastAngle_{0.0F};      // turning: the pointer's angle about the pivot so far
   float turned_{0.0F};
   std::optional<std::string> transformBefore_;
   std::optional<std::string> layoutBefore_;
+  std::optional<std::string> imageBefore_;  // ImageVisual::size
   // Every field of both components at the start: component, name, JSON.
   struct FieldBefore {
     flecs::entity component;

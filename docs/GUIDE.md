@@ -4205,10 +4205,12 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   - the **corners and edge middles** **resize** an entity with a layout size (a
     `LayoutRect`: laid out, or a layout root such as a panel): the value of its
     `LayoutItem` rule on the dragged axis changes, pixels for a fixed rule, the share for
-    a percent rule, and layout places everything again. A rule never changes its kind:
-    an axis whose rule is fit or grow (or that has no `LayoutItem`) stays as it is, and a
-    handle that only reaches such axes is drawn hollow; change the rule in the detail
-    panel first. **Shift** keeps the proportions when both axes have size rules (from an
+    a percent rule, and layout places everything again. An **image** without such rules
+    (one dropped from the Assets panel, laid out or free) gets another
+    `ImageVisual::size`. A rule never changes its kind:
+    any other axis whose rule is fit or grow (or that has no `LayoutItem`) stays as it is,
+    also an image's that its container stretches, and a handle that only reaches such axes is drawn hollow; change the rule in the detail
+    panel first. **Shift** keeps the proportions when both axes can be resized (from an
     edge, the other axis grows from its middle). Anything else they **scale**
     (`Transform2D::scale`; edges one axis, **Shift** keeps the proportions). **Alt**
     always scales. A free entity keeps the

@@ -701,6 +701,8 @@ in the same commit (see `CLAUDE.md`).
   Field rule: unchanged in the template -> nothing; recorded override -> nothing; the
   instance's value equals the new one -> nothing; equals the old one -> written with
   `writeField` (observers, layout); anything else -> recorded in `TemplateOverrides`.
+  An image whose template gives no size (0 x 0) counts as equal while it has its pixel size,
+  which the instance was given when it was set; a new path then brings the new image's.
   Entity paths of the template inside JSON are replaced by the instance's (longest first)
   before comparing and writing. A changed instance that is itself a prefab marks its own
   template, so nested templates settle in further rounds of the same call (at most 64;
@@ -865,7 +867,8 @@ in the same commit (see `CLAUDE.md`).
   bottom edge's middle to the top edge's). Hit tests map the pointer into each handle's
   own coordinates (inverse of its world transform, a 14 px square), rotate first, then
   corners, then edge middles, then the move area (the target's area in its own
-  coordinates). A press found by `buttonTransitions` on a handle starts a drag before the
+  coordinates). Of the corners within reach the nearest one, then of the edge middles: on
+  a small entity they overlap. A press found by `buttonTransitions` on a handle starts a drag before the
   select-mode pick sees it. A drag keeps the target's `Transform2D`, world matrix W, and
   parent matrix P = W x inverse(local) from its start:
   - move: position += P^-1(pointer) - P^-1(start), after a 3 px threshold;
@@ -886,10 +889,14 @@ in the same commit (see `CLAUDE.md`).
     Shift and both axes sized, one factor for both: the projection of q - A on H - A in
     rect coordinates, an edge's own axis ratio); the
     rule keeps its kind: fixed takes the new size, percent value x new / old size (exact
-    while the rule alone decides the size). Fit and grow axes are skipped. Same anchor rule
-    for free targets (anchor as a fraction of the old and new size).
+    while the rule alone decides the size). On an image's fit axes `ImageVisual::size` takes
+    the new size (at least 1), unless its container stretches it beyond that size; on its
+    axes with a rule the image's size is lowered to the new one where it is above it, as
+    layout takes it for the minimum. Other fit and grow axes are skipped. An image without a
+    `LayoutRect` is resized the same way. Same anchor rule for free targets (anchor as a
+    fraction of the old and new size, less the image's pivot without a `LayoutRect`).
   Writes go through `writeField` each frame (the engine's rules: modified, layout dirty);
-  at the release the JSON of `Transform2D` (and `LayoutItem`) from the start and now
+  at the release the JSON of `Transform2D` (`LayoutItem`, `ImageVisual::size`) from the start and now
   become one undo step of `FieldChange`s in a group.
 - **Handles in the render view:** the same overlay and drag, shown through the view's fit V
   (application window pixels to the Inspector's): the overlay's matrix is V x W, so its

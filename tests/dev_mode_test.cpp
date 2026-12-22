@@ -1114,6 +1114,121 @@ TEST_F(HandleTest, AFreeEntityTurnsAboutItsPivotWhichCanBeDragged) {
   EXPECT_NEAR(glm::distance(handle(dev::Handle::Pivot), handle(dev::Handle::TopLeft)), 0.0F, 1.0e-3F);
 }
 
+// An image without size rules, as one dropped into a container is: its own size changes.
+TEST_F(HandleTest, ALaidOutImageResizesThroughItsOwnSize) {
+  const flecs::entity row = spawn(root, Transform2D{.position = {100, 100}, .rotation = 0.5F, .scale = {2, 2}},
+                                  LayoutContainer{.direction = LayoutDirection::Row, .gap = 10});
+  const flecs::entity image = spawn(row, ImageVisual{.size = {80, 40}});
+  const flecs::entity next = spawn(row, BoxVisual{}, LayoutItem{SizeRule::fixed(20), SizeRule::fixed(20)});
+  selectAndShow(image);
+  EXPECT_EQ(dev::handleRules(image, root).resizable, (glm::bvec2{true, true}));
+  // 30 of its own pixels along its turned right edge, at scale 2.
+  const glm::vec2 right = handle(dev::Handle::Right);
+  drag(right, right + turned({60, 0}, 0.5F));
+  EXPECT_EQ(image.get<ImageVisual>().size, (glm::vec2{110, 40}));
+  EXPECT_EQ(image.get<LayoutRect>().size, (glm::vec2{110, 40}));
+  EXPECT_FALSE(image.has<LayoutItem>());
+  EXPECT_EQ(image.get<Transform2D>().scale, (glm::vec2{1, 1}));
+  EXPECT_EQ(next.get<Transform2D>().position.x, 120.0F);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Resize Image");
+  dev::undoStack(ui)->undo();
+  frame();
+  EXPECT_EQ(image.get<ImageVisual>().size, (glm::vec2{80, 40}));
+  EXPECT_FALSE(dev::undoStack(ui)->canUndo().get());
+  dev::undoStack(ui)->redo();
+  EXPECT_EQ(image.get<ImageVisual>().size, (glm::vec2{110, 40}));
+  dev::undoStack(ui)->undo();
+  frame();
+  frame();
+  // Shift keeps the proportions, and it gets smaller too, never to nothing (0 x 0 is the
+  // image's pixel size).
+  const glm::vec2 corner = handle(dev::Handle::BottomRight);
+  drag(corner, corner - turned({80, 40}, 0.5F), {.shift = true});
+  EXPECT_EQ(image.get<ImageVisual>().size, (glm::vec2{40, 20}));
+  const glm::vec2 smaller = handle(dev::Handle::BottomRight);
+  drag(smaller, smaller - turned({500, 500}, 0.5F));
+  EXPECT_EQ(image.get<ImageVisual>().size, (glm::vec2{1, 1}));
+}
+
+TEST_F(HandleTest, AFreeImageResizesAndKeepsItsOppositeCorner) {
+  for (const glm::vec2 pivot : {glm::vec2{0.5F}, glm::vec2{0.0F, 1.0F}}) {
+    const flecs::entity image = spawn(root, Transform2D{.position = {300, 250}, .rotation = 0.6F, .scale = {1.5F, 1.5F}},
+                                      ImageVisual{.size = {100, 60}, .pivot = pivot});
+    selectAndShow(image);
+    const glm::vec2 anchor = handle(dev::Handle::TopLeft);
+    const glm::vec2 corner = handle(dev::Handle::BottomRight);
+    drag(corner, corner + turned({30, 45}, 0.6F));
+    EXPECT_EQ(image.get<ImageVisual>().size, (glm::vec2{120, 90}));
+    EXPECT_EQ(image.get<Transform2D>().scale, (glm::vec2{1.5F, 1.5F}));
+    frame();
+    EXPECT_NEAR(glm::distance(handle(dev::Handle::TopLeft), anchor), 0.0F, 1.0e-2F);
+    dev::undoStack(ui)->undo();  // one step: the size and the position
+    EXPECT_EQ(image.get<ImageVisual>().size, (glm::vec2{100, 60}));
+    EXPECT_EQ(image.get<Transform2D>().position, (glm::vec2{300, 250}));
+    // Shift: one factor, from the opposite corner.
+    frame();
+    frame();
+    drag(handle(dev::Handle::BottomRight), anchor + ((corner - anchor) * 1.5F), {.shift = true});
+    EXPECT_EQ(image.get<ImageVisual>().size, (glm::vec2{150, 90}));
+    dev::undoStack(ui)->undo();
+    // Alt still scales.
+    frame();
+    frame();
+    drag(corner, anchor + ((corner - anchor) * 2.0F), {.alt = true});
+    EXPECT_NEAR(image.get<Transform2D>().scale.x, 3.0F, 1.0e-3F);
+    EXPECT_EQ(image.get<ImageVisual>().size, (glm::vec2{100, 60}));
+    image.destruct();
+  }
+}
+
+TEST_F(HandleTest, AnImagesRulesAndItsContainerDecideWhatAResizeChanges) {
+  const flecs::entity column =
+      spawn(root, Transform2D{.position = {100, 100}}, LayoutContainer{.align = LayoutAlign::Stretch},
+            LayoutItem{SizeRule::fixed(300), SizeRule::fixed(300)});
+  // Stretched to the column's width: its own width does not show.
+  const flecs::entity stretched = spawn(column, ImageVisual{.size = {80, 40}});
+  selectAndShow(stretched);
+  EXPECT_EQ(stretched.get<LayoutRect>().size, (glm::vec2{300, 40}));
+  EXPECT_EQ(dev::handleRules(stretched, root).resizable, (glm::bvec2{false, true}));
+  drag(handle(dev::Handle::BottomRight), handle(dev::Handle::BottomRight) + glm::vec2{20, 25});
+  EXPECT_EQ(stretched.get<ImageVisual>().size, (glm::vec2{80, 65}));
+  // A size rule stays the one that changes; below the image's own size that follows, or
+  // layout would keep the image from getting smaller.
+  const flecs::entity fixed =
+      spawn(column, ImageVisual{.size = {80, 40}}, LayoutItem{SizeRule::fixed(120), SizeRule::fit()});
+  selectAndShow(fixed);
+  drag(handle(dev::Handle::Right), handle(dev::Handle::Right) - glm::vec2{20, 0});
+  EXPECT_EQ(fixed.get<LayoutItem>().width, SizeRule::fixed(100));
+  EXPECT_EQ(fixed.get<ImageVisual>().size, (glm::vec2{80, 40}));
+  frame();
+  drag(handle(dev::Handle::Right), handle(dev::Handle::Right) - glm::vec2{70, 0});
+  EXPECT_EQ(fixed.get<LayoutItem>().width, SizeRule::fixed(30));
+  EXPECT_EQ(fixed.get<LayoutRect>().size, (glm::vec2{30, 40}));
+  dev::undoStack(ui)->undo();
+  frame();
+  EXPECT_EQ(fixed.get<ImageVisual>().size, (glm::vec2{80, 40}));
+  EXPECT_EQ(fixed.get<LayoutRect>().size, (glm::vec2{100, 40}));
+  // An image that grows is layout's.
+  const flecs::entity grow = spawn(column, ImageVisual{.size = {80, 40}}, LayoutItem{SizeRule::grow(), SizeRule::grow()});
+  EXPECT_EQ((selectAndShow(grow), dev::handleRules(grow, root).resizable), (glm::bvec2{false, false}));
+}
+
+TEST_F(HandleTest, EscapeGivesAnImageItsSizeBack) {
+  const flecs::entity row = spawn(root, Transform2D{.position = {100, 100}}, LayoutContainer{});
+  const flecs::entity image = spawn(row, ImageVisual{.size = {80, 40}});
+  selectAndShow(image);
+  const glm::vec2 right = handle(dev::Handle::Right);
+  frame({}, {.position = right, .primaryDown = true, .inside = true});
+  frame({}, {.position = right + glm::vec2{30, 0}, .primaryDown = true, .inside = true});
+  frame({}, {.position = right + glm::vec2{30, 0}, .primaryDown = true, .inside = true});
+  EXPECT_EQ(dev::handleReadout(ui), "110 \xC3\x97 40");
+  frame({press(Key::Escape)}, {.position = right + glm::vec2{30, 0}, .primaryDown = true, .inside = true});
+  EXPECT_EQ(image.get<ImageVisual>().size, (glm::vec2{80, 40}));
+  EXPECT_EQ(image.get<LayoutRect>().size, (glm::vec2{80, 40}));
+  frame({}, {.inside = true});
+  EXPECT_FALSE(dev::undoStack(ui)->canUndo().get());
+}
+
 TEST_F(HandleTest, ShiftKeepsTheProportionsWhenResizing) {
   const flecs::entity panel = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{}, LayoutContainer{},
                                     LayoutItem{SizeRule::fixed(200), SizeRule::fixed(100)});

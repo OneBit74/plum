@@ -248,6 +248,18 @@ bool writtenByLayout(flecs::entity entity, flecs::entity_t component, std::strin
   return component == entity.world().component<Transform2D>().id() && field == "position" && laidOut(entity);
 }
 
+// An image without a size gets its pixel size when it is set, but not in a template (the
+// observer that does it skips prefabs): there the size stays 0 x 0. That an instance has the
+// pixel size then says nothing about the instance.
+constexpr std::string_view kNoSize = R"({"x":0, "y":0})";
+bool hasPixelSize(flecs::entity entity, flecs::entity_t component) {
+  if (component != entity.world().component<ImageVisual>().id()) {
+    return false;
+  }
+  const ImageVisual* image = entity.try_get<ImageVisual>();
+  return image != nullptr && image->image && image->size == glm::vec2{image->image.size()};
+}
+
 bool hasOverride(flecs::entity entity, flecs::entity_t component, std::string_view field) {
   const TemplateOverrides* overrides = entity.try_get<TemplateOverrides>();
   return overrides != nullptr && std::ranges::any_of(overrides->fields, [&](const OverriddenField& f) {
@@ -383,6 +395,7 @@ bool applyComponents(flecs::world& world, const NodeSnapshot& before, const Node
     if (!component.described || !entity.has(type)) {
       continue;  // values not followed, or the instance removed the component
     }
+    const bool pixelSize = hasPixelSize(entity, component.id);
     for (const FieldSnapshot& field : component.fields) {
       const FieldSnapshot* oldField = findField(*old, field.name);
       if (oldField != nullptr && oldField->json == field.json) {
@@ -396,8 +409,13 @@ bool applyComponents(flecs::world& world, const NodeSnapshot& before, const Node
       if (!current || *current == wanted) {
         continue;
       }
-      if (oldField != nullptr && *current == paths(oldField->json)) {
+      const bool filledIn = pixelSize && field.name == "size" && oldField != nullptr && oldField->json == kNoSize;
+      if (filledIn || (oldField != nullptr && *current == paths(oldField->json))) {
         changed = writeField(entity, type, field.name, wanted) || changed;
+        if (const FieldSnapshot* size = findField(component, "size");
+            pixelSize && field.name == "path" && size != nullptr && size->json == kNoSize) {
+          (void)writeField(entity, type, "size", kNoSize);  // the new image's
+        }
       } else {
         addOverride(entity, component.id, field.name);
       }
@@ -927,7 +945,11 @@ bool isOverridden(flecs::entity entity, flecs::entity component, std::string_vie
   if (writtenByLayout(entity, component.id(), field)) {
     return false;
   }
-  return readField(entity, component, field) != templateValue(entity, node, component, field);
+  const std::optional<std::string> value = templateValue(entity, node, component, field);
+  if (field == "size" && value == kNoSize && hasPixelSize(entity, component.id())) {
+    return false;
+  }
+  return readField(entity, component, field) != value;
 }
 
 bool revertOverride(flecs::entity entity, flecs::entity component, std::string_view field) {

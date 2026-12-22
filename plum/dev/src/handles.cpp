@@ -113,6 +113,18 @@ std::string ruleJson(const SizeRule& rule, float value) {
   return rule.kind == SizeRule::Kind::Fixed || rule.kind == SizeRule::Kind::Percent;
 }
 
+// The axes on which `parent` makes a fit item as large as its line or cell.
+[[nodiscard]] glm::bvec2 stretchedBy(const LayoutContainer& parent, const LayoutItem& item) {
+  if (item.alignSelf.value_or(parent.align) != LayoutAlign::Stretch) {
+    return glm::bvec2{false};
+  }
+  if (!parent.columns.empty()) {
+    return glm::bvec2{true};
+  }
+  const bool row = parent.direction == LayoutDirection::Row;
+  return {!row, row};
+}
+
 }  // namespace
 
 HandleRules handleRules(flecs::entity entity, flecs::entity appRoot) {
@@ -122,8 +134,29 @@ HandleRules handleRules(flecs::entity entity, flecs::entity appRoot) {
   const flecs::entity parent = entity.parent();
   const bool laidOut = parent.is_valid() && parent.has<LayoutContainer>() && isLayoutItem(entity);
   HandleRules rules{.move = !laidOut, .turn = true, .resize = entity.has<LayoutRect>()};
-  if (const LayoutItem* item = entity.try_get<LayoutItem>(); rules.resize && item != nullptr) {
-    rules.resizable = {isSize(item->width), isSize(item->height)};
+  const ImageVisual* image = entity.try_get<ImageVisual>();
+  if (image != nullptr && image->size == glm::vec2{0.0F}) {
+    image = nullptr;  // not loaded: it draws nothing
+  }
+  if (!rules.resize) {
+    // Without a layout an image has its own size (a box behind it hides its area: scaled).
+    if (const BoxVisual* box = entity.try_get<BoxVisual>();
+        image != nullptr && (box == nullptr || box->size == glm::vec2{0.0F})) {
+      rules.resize = true;
+      rules.resizable = rules.image = glm::bvec2{true};
+    }
+    return rules;
+  }
+  const LayoutItem* own = entity.try_get<LayoutItem>();
+  const LayoutItem item = own != nullptr ? *own : LayoutItem{};
+  const glm::vec2 size = entity.get<LayoutRect>().size;
+  const glm::bvec2 stretched = laidOut ? stretchedBy(parent.get<LayoutContainer>(), item) : glm::bvec2{false};
+  for (int axis = 0; axis < 2; ++axis) {
+    const SizeRule& rule = axis == 0 ? item.width : item.height;
+    // Stretched beyond its own size, an image's size does not show.
+    rules.image[axis] = image != nullptr && rule.kind == SizeRule::Kind::Fit &&
+                        !(stretched[axis] && size[axis] > image->size[axis] + 0.5F);
+    rules.resizable[axis] = isSize(rule) || rules.image[axis];
   }
   return rules;
 }
@@ -266,11 +299,21 @@ Handle SelectionOverlay::hit(glm::vec2 point) const {
   if (rules_.move && within(pivotDot_, point, kPivotReach)) {  // only a free target's pivot moves
     return Handle::Pivot;
   }
-  // Corners before edge middles: on a small entity they come close.
-  for (const Handle handle : {Handle::TopLeft, Handle::TopRight, Handle::BottomRight, Handle::BottomLeft, Handle::Top,
-                              Handle::Right, Handle::Bottom, Handle::Left}) {
-    if (within(sizes_.at(sizeIndex(handle)), point, kHandleReach)) {
-      return handle;
+  // Corners before edge middles, and of each the nearest: on a small entity they overlap.
+  for (const auto& handles : {std::array{Handle::TopLeft, Handle::TopRight, Handle::BottomRight, Handle::BottomLeft},
+                              std::array{Handle::Top, Handle::Right, Handle::Bottom, Handle::Left}}) {
+    Handle nearest = Handle::None;
+    float least = 0.0F;
+    for (const Handle handle : handles) {
+      const flecs::entity shown = sizes_.at(sizeIndex(handle));
+      const float distance = glm::distance(shown.get<Transform2D>().position, point);
+      if (within(shown, point, kHandleReach) && (nearest == Handle::None || distance < least)) {
+        nearest = handle;
+        least = distance;
+      }
+    }
+    if (nearest != Handle::None) {
+      return nearest;
     }
   }
   if (rules_.move) {
@@ -317,9 +360,11 @@ HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point
     mode_ = Mode::Pivot;
   } else {
     // An entity with a layout size resizes (the values of its LayoutItem's fixed and
-    // percent rules), anything else scales; Alt scales always.
+    // percent rules, an image's own size), and so does an image without one; anything else
+    // scales; Alt scales always.
     mode_ = rules.resize && !modifiers.alt ? Mode::Resize : Mode::Scale;
     resizable_ = rules.resizable;
+    imageAxes_ = rules.image;
   }
   transform_ = entity_.get<Transform2D>();
   world_ = overlay.view() * entity_.get<WorldTransform2D>().matrix;
@@ -327,6 +372,9 @@ HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point
   parent_ = invertible(local) ? world_ * glm::inverse(local) : glm::mat3{1.0F};
   if (const LayoutRect* rect = entity_.try_get<LayoutRect>(); rect != nullptr) {
     rectSize_ = rect->size;
+  } else if (const ImageVisual* image = entity_.try_get<ImageVisual>(); image != nullptr) {
+    rectSize_ = image->size;
+    rectOrigin_ = image->pivot;
   }
   pivot_ = overlay.pivot();
   if (mode_ == Mode::Turn && invertible(parent_)) {
@@ -338,8 +386,13 @@ HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point
     item_ = *item;
     layoutBefore_ = readField<LayoutItem>(entity_, "");
   }
+  if (const ImageVisual* image = entity_.try_get<ImageVisual>(); mode_ == Mode::Resize && image != nullptr) {
+    imageSize_ = image->size;
+    imageBefore_ = readField<ImageVisual>(entity_, "size");
+  }
   for (const flecs::entity component :
-       {flecs::entity{entity_.world().component<Transform2D>()}, flecs::entity{entity_.world().component<LayoutItem>()}}) {
+       {flecs::entity{entity_.world().component<Transform2D>()}, flecs::entity{entity_.world().component<LayoutItem>()},
+        flecs::entity{entity_.world().component<ImageVisual>()}}) {
     for (const FieldInfo& field : fieldsOf(component)) {
       if (std::optional<std::string> json = readField(entity_, component, field.name)) {
         fieldsBefore_.push_back({.component = component, .name = field.name, .json = std::move(*json)});
@@ -449,8 +502,8 @@ void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
     return;
   }
 
-  // Resize: the LayoutRect grows by how far the pointer went along the handle's axes whose
-  // rule is a size; fit and grow axes stay as they are.
+  // Resize: the LayoutRect (an image without one: the image) grows by how far the pointer
+  // went along the handle's axes that are `resizable_`; the others stay as they are.
   const glm::bvec2 changes{along.x && resizable_.x, along.y && resizable_.y};
   if (!changes.x && !changes.y) {
     return;
@@ -462,8 +515,8 @@ void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
     // The proportions stay: one factor for both axes, from how far the dragged handle went
     // from its anchor (a corner: along the diagonal; an edge: along its axis, the other axis
     // growing from its middle).
-    const glm::vec2 anchor = anchorFraction * rectSize_;
-    const glm::vec2 span = (fraction * rectSize_) - anchor;
+    const glm::vec2 anchor = (anchorFraction - rectOrigin_) * rectSize_;
+    const glm::vec2 span = (fraction - anchorFraction) * rectSize_;
     const glm::vec2 reach = q - anchor;
     const float factor = along.x && along.y ? glm::dot(reach, span) / glm::dot(span, span)
                          : along.x          ? reach.x / span.x
@@ -478,9 +531,17 @@ void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
       }
     }
   }
-  writeSize(size, written);
+  for (int axis = 0; axis < 2; ++axis) {
+    if (written[axis] && imageAxes_[axis]) {
+      size[axis] = std::max(size[axis], 1.0F);  // 0 x 0 would mean the image's pixel size
+    }
+  }
+  if (imageSize_) {
+    writeImageSize(size, written);
+  }
+  writeSize(size, {written.x && !imageAxes_.x, written.y && !imageAxes_.y});
   if (free_) {
-    keepAnchor(anchorFraction * rectSize_, anchorFraction * size, transform_.scale);
+    keepAnchor((anchorFraction - rectOrigin_) * rectSize_, (anchorFraction - rectOrigin_) * size, transform_.scale);
     writeTransform(next);
   }
 }
@@ -495,7 +556,24 @@ void HandleDrag::writeTransform(const Transform2D& transform) const {
   writeField<Transform2D>(entity_, "", json);
 }
 
+void HandleDrag::writeImageSize(glm::vec2 size, glm::bvec2 axes) const {
+  // Where a LayoutItem rule decides, layout still makes the image no smaller than its own
+  // size: that gives way when the rule gets below it.
+  glm::vec2 image = *imageSize_;
+  for (int axis = 0; axis < 2; ++axis) {
+    if (axes[axis]) {
+      image[axis] = imageAxes_[axis] ? size[axis] : std::max(std::min(image[axis], size[axis]), 1.0F);
+    }
+  }
+  if (image != entity_.get<ImageVisual>().size) {
+    writeField<ImageVisual>(entity_, "size", vec2Json(image));
+  }
+}
+
 void HandleDrag::writeSize(glm::vec2 size, glm::bvec2 axes) const {
+  if (!axes.x && !axes.y) {
+    return;
+  }
   // A rule keeps its kind: fixed gets the new pixels, percent the share that gives the new
   // size (scaled from the size it gave at the start).
   const auto value = [&](const SizeRule& rule, int axis) {
@@ -531,6 +609,10 @@ void HandleDrag::cancel() {
   if (layoutBefore_ && entity_.has<LayoutItem>()) {
     entity_.set<LayoutItem>(item_);
   }
+  if (imageSize_ && entity_.has<ImageVisual>()) {
+    entity_.ensure<ImageVisual>().size = *imageSize_;
+    entity_.modified<ImageVisual>();
+  }
 }
 
 std::string HandleDrag::readout() const {
@@ -550,7 +632,12 @@ std::string HandleDrag::readout() const {
     }
     case Mode::Resize: {
       const LayoutRect* rect = entity_.try_get<LayoutRect>();
-      return rect != nullptr ? shortNumber(rect->size.x) + " \xC3\x97 " + shortNumber(rect->size.y) : std::string{};
+      const ImageVisual* image = entity_.try_get<ImageVisual>();
+      if (rect == nullptr && image == nullptr) {
+        return {};
+      }
+      const glm::vec2 size = rect != nullptr ? rect->size : image->size;
+      return shortNumber(size.x) + " \xC3\x97 " + shortNumber(size.y);
     }
   }
   return {};
@@ -578,15 +665,18 @@ bool HandleDrag::finish(UndoStack& history, flecs::entity instead) {
     history.endGroup();
     return true;
   }
-  const auto record = [&](flecs::entity component, const std::optional<std::string>& before) {
-    const std::optional<std::string> after = readField(entity_, component, "");
+  const auto record = [&](flecs::entity component, const std::optional<std::string>& before, const char* field = "") {
+    const std::optional<std::string> after = readField(entity_, component, field);
     if (before && after && *before != *after) {
-      history.push(label, std::make_unique<FieldChange>(entity_, component, "", *before, *after));
+      history.push(label, std::make_unique<FieldChange>(entity_, component, field, *before, *after));
     }
   };
   record(world.component<Transform2D>(), transformBefore_);
   if (layoutBefore_) {
     record(world.component<LayoutItem>(), layoutBefore_);
+  }
+  if (imageBefore_) {
+    record(world.component<ImageVisual>(), imageBefore_, "size");
   }
   history.endGroup();
   return true;

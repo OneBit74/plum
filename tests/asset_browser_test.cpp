@@ -397,6 +397,21 @@ TEST_F(AssetDragTest, InAContainerLayoutPlacesTheImage) {
   ASSERT_TRUE(made.has<LayoutRect>());
   EXPECT_EQ(made.get<LayoutRect>().size, glm::vec2(4, 2));
   EXPECT_FLOAT_EQ(made.get<Transform2D>().position.y, 65);
+
+  // The handles in the render view give it another size at once.
+  frame();
+  const std::optional<glm::vec2> corner = dev::renderViewHandlePosition(*ui, dev::Handle::BottomRight);
+  ASSERT_TRUE(corner.has_value());
+  const glm::vec2 to = inView(transformPoint(made.get<WorldTransform2D>().matrix, glm::vec2{60, 30}));
+  pointer(*corner, false);
+  pointer(*corner, true);
+  pointer(to, true);
+  pointer(to, false);
+  frame();
+  EXPECT_EQ(made.get<ImageVisual>().size, glm::vec2(60, 30));
+  EXPECT_EQ(made.get<LayoutRect>().size, glm::vec2(60, 30));
+  dev::undoStack(*ui)->undo();
+  EXPECT_EQ(made.get<ImageVisual>().size, glm::vec2(4, 2));
 }
 
 TEST_F(AssetDragTest, AFontGoesToATextAndOtherFilesNowhere) {
@@ -434,6 +449,41 @@ TEST_F(AssetDragTest, ATemplateGetsTheImageAndSoDoItsInstances) {
   EXPECT_EQ(imagesIn(card).size(), 1U);
   ASSERT_EQ(imagesIn(one).size(), 1U);
   EXPECT_EQ(imagesIn(one)[0].get<ImageVisual>().path, "images/icon.png");
+  // Its size is not given in the template: the image's own.
+  EXPECT_EQ(imagesIn(card)[0].get<ImageVisual>().size, glm::vec2(0, 0));
+  const flecs::entity own = instantiate(root, card);
+  frame();
+  ASSERT_EQ(imagesIn(own).size(), 1U);
+  imagesIn(own)[0].ensure<ImageVisual>().size = {30, 30};
+  imagesIn(own)[0].modified<ImageVisual>();
+  // Resized in the preview: the template's image, and so the instances'.
+  frame();
+  const std::optional<glm::vec2> corner = dev::renderViewHandlePosition(*ui, dev::Handle::BottomRight);
+  const std::optional<glm::vec2> anchor = dev::renderViewHandlePosition(*ui, dev::Handle::TopLeft);
+  ASSERT_TRUE(corner && anchor);
+  const glm::vec2 middle = (*corner + *anchor) * 0.5F;
+  pointer(*corner, false);
+  pointer(*corner, true);
+  pointer(middle, true);
+  pointer(middle, false);
+  frame();
+  EXPECT_EQ(imagesIn(card)[0].get<ImageVisual>().size, glm::vec2(64, 64));
+  EXPECT_EQ(imagesIn(one)[0].get<ImageVisual>().size, glm::vec2(64, 64));
+  EXPECT_EQ(imagesIn(own)[0].get<ImageVisual>().size, glm::vec2(30, 30)) << "a size of its own";
+  dev::undoStack(*ui)->undo();
+  frame();
+  EXPECT_EQ(imagesIn(one)[0].get<ImageVisual>().size, glm::vec2(128, 128));
+  EXPECT_FALSE(isOverridden<ImageVisual>(imagesIn(one)[0], "size"));
+  EXPECT_TRUE(isOverridden<ImageVisual>(imagesIn(own)[0], "size"));
+  // Another image in the template: its pixel size, where the size is not the instance's own.
+  drop("Pixels.PNG", onDetails());
+  frame();
+  EXPECT_EQ(imagesIn(one)[0].get<ImageVisual>().path, "images/Pixels.PNG");
+  EXPECT_EQ(imagesIn(one)[0].get<ImageVisual>().size, glm::vec2(4, 2));
+  EXPECT_EQ(imagesIn(own)[0].get<ImageVisual>().size, glm::vec2(30, 30));
+  dev::undoStack(*ui)->undo();
+  frame();
+  EXPECT_EQ(imagesIn(one)[0].get<ImageVisual>().size, glm::vec2(128, 128));
   dev::undoStack(*ui)->undo();
   frame();
   frame();

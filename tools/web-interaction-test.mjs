@@ -869,6 +869,18 @@ if (results.every((r) => r.startsWith('PASS'))) {
     }
     await mouse('mouseReleased', target.x, target.y, 0);
     await expectLine(/sandbox: inspector can undo Add Image/, 'the image dropped on the render view');
+    // Its handles in the view give it another size.
+    await sleep(300);
+    const grip = await anchorOf('InspectorViewRight');
+    await drag([grip.x, grip.y], [grip.x + 60, grip.y + 40]);
+    await expectLine(/sandbox: inspector can undo Resize Image/, 'the dropped image resized by its handle');
+    await sleep(300);
+    const resizeShot = await send('Page.captureScreenshot', { format: 'png' });
+    if (resizeShot.result?.data) {
+      fs.writeFileSync(screenshot.replace(/\.png$/, '-image-resize.png'), Buffer.from(resizeShot.result.data, 'base64'));
+    }
+    await click(undo.x, undo.y);
+    await expectLine(/sandbox: inspector can undo Add Image/, 'its size back');
     await click(undo.x, undo.y);
     // The Theme tab: a new theme, which the sandbox's own list of themes follows.
     const themeTab = await anchorOf('InspectorThemeTab');
