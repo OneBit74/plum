@@ -707,14 +707,17 @@ in the same commit (see `CLAUDE.md`).
   name, ordered children and, per data component, the JSON of each described field of
   editable ones, or only its presence) is compared with the one taken at the last sync
   (taken at the first `instantiate` or sync); equal snapshots end it. Otherwise the
-  instances are found (a query over `InstanceOf` with `EcsQueryMatchPrefab`, so instances
-  inside other templates count) and each is mapped template entity -> instance entity by a
+  instances are found (one pass per round of the sync over all `InstanceOf` with
+  `EcsQueryMatchPrefab`, so instances inside other templates count, grouped by the templates
+  marked in that round and made only when one of them did change) and each is mapped template entity -> instance entity by a
   walk below its root that stops at other instances of the same template. Per instance, in
   this order: entities of removed template entities are deleted; added template entities
   are copied under their parent's instance entity (with their new descendants only);
   moved ones are reparented; renames applied; component changes applied; children whose
   template order changed are put in it within the slots the template's entities occupy
-  (so the application's own children keep their places), then `ecs_set_child_order`.
+  (so the application's own children keep their places), then `ecs_set_child_order`. In an
+  instance that is itself part of a template, an added child instead stays before the
+  inherited sibling that followed it, else at the end (`anchoredOrder`): what a file says.
   Field rule: unchanged in the template -> nothing; recorded override -> nothing; the
   instance's value equals the new one -> nothing; equals the old one -> written with
   `writeField` (observers, layout); anything else -> recorded in `TemplateOverrides`.
@@ -725,7 +728,19 @@ in the same commit (see `CLAUDE.md`).
   template, so nested templates settle in further rounds of the same call (at most 64;
   cycles are refused when instantiating: `contains` walks the templates a template's
   instances come from). Cost: O(template entities x fields) JSON per marked template, plus
-  O(instance entities) per instance; nothing for unmarked templates.
+  O(instance entities) per instance and one pass over the world's instances per round;
+  nothing for unmarked templates.
+- **Template variants** (`makeVariant`). A variant's root has both `Template` and
+  `InstanceOf{base root}`: a copy of the base's prefab tree, resolved when it is made and by
+  the sync above, like an instance nested in a template. Instances are copied from the
+  variant's own tree, so nothing at run time walks from a variant to its base. What it
+  removed is what the base has and it lacks (nothing is recorded): a sync adds only entities
+  that are new in the base. A reference (`Button::label`) to an entity the instance lacks
+  keeps the template's path when mapped (`refersOutside`): it counts as following the
+  template, unless it points at another entity of the instance (`refersInside`).
+  `restorePart` copies the template's entity, orders the children and points such
+  references at the copy. `changesOf` walks instance and template together: O(entities x
+  fields) JSON, for tools.
 - **Template update** (`updateTemplate`, `ecs/src/template_update.cpp`). The text is built as
   a template of its own under another name (so an error changes nothing; uses of the
   template being replaced are refused as cycles), then the existing tree is made equal to

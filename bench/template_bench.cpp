@@ -43,7 +43,7 @@ double median(std::vector<double> values) {
 
 void print(const std::string& what, double value) { std::printf("%-58s %12.2f us\n", what.c_str(), value); }
 
-// 12 entities: the card, a header with a title and three buttons with labels, a text, a footer.
+// 12 entities: the card, a header with a title and three buttons with labels, a text, a footer with a note.
 flecs::entity makeCard(flecs::world& world, const std::string& name) {
   const flecs::entity card =
       makeTemplate(world, name, LayoutContainer{.direction = LayoutDirection::Column, .gap = 4.0F},
@@ -110,6 +110,26 @@ void measureChange(int instances, int unrelated) {
         median(times));
 }
 
+// One change of a base with variants, each with an instance, among instances of another template.
+void measureVariants(int variants, int unrelated) {
+  Scene scene;
+  const flecs::entity card = makeCard(scene.world, "Card");
+  const flecs::entity other = makeCard(scene.world, "Other");
+  for (int i = 0; i < variants; ++i) {
+    instantiate(scene.root, makeVariant(scene.world, "Variant" + std::to_string(i), card));
+  }
+  for (int i = 0; i < unrelated; ++i) {
+    instantiate(scene.root, other);
+  }
+  std::vector<double> times;
+  for (int i = 0; i < repeats; ++i) {
+    change(card, i);
+    times.push_back(microseconds([&] { syncTemplates(scene.world); }));
+  }
+  print("change, " + std::to_string(variants) + " variants with an instance, " + std::to_string(unrelated) + " unrelated",
+        median(times));
+}
+
 void measureIdle() {
   Scene scene;
   const flecs::entity card = makeCard(scene.world, "Card");
@@ -128,17 +148,19 @@ void measureIdle() {
   std::printf("%-58s %12.5f us\n", "idle sync, 100 instances", median(times));
 }
 
-void measureMaking() {
+void measureMaking(bool variant) {
   std::vector<double> times;
   for (int i = 0; i < repeats; ++i) {
     Scene scene;
+    const flecs::entity base = makeCard(scene.world, "Base");
     times.push_back(microseconds([&] {
       for (int n = 0; n < 50; ++n) {
-        makeCard(scene.world, "Card" + std::to_string(n));
+        const std::string name = "Card" + std::to_string(n);
+        variant ? makeVariant(scene.world, name, base) : makeCard(scene.world, name);
       }
     }) / 50.0);
   }
-  print("make a template", median(times));
+  print(variant ? "make a variant" : "make a template", median(times));
 }
 
 }  // namespace
@@ -146,10 +168,18 @@ void measureMaking() {
 int main(int argc, char** argv) {
   repeats = argc > 1 ? std::max(1, std::atoi(argv[1])) : repeats;
   measureInstances("template", [](flecs::world& world) { return makeCard(world, "Card"); });
+  measureInstances("variant", [](flecs::world& world) { return makeVariant(world, "V", makeCard(world, "Card")); });
+  measureInstances("variant of a variant of a variant", [](flecs::world& world) {
+    return makeVariant(world, "V3", makeVariant(world, "V2", makeVariant(world, "V", makeCard(world, "Card"))));
+  });
   measureIdle();
   measureChange(1, 0);
   measureChange(100, 0);
   measureChange(1, 1000);
-  measureMaking();
+  for (const int variants : {1, 10, 100}) {
+    measureVariants(variants, 1000);
+  }
+  measureMaking(false);
+  measureMaking(true);
   return EXIT_SUCCESS;
 }

@@ -844,6 +844,35 @@ flecs::entity recipeTemplates(flecs::entity root) {
   return row;
 }
 
+flecs::entity recipeVariants(flecs::entity root) {
+  // guide:begin recipe-variants
+  flecs::world world = root.world();
+  const flecs::entity tag = plum::makeTemplate(
+      world, "PlainTag",
+      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = {10, 4, 10, 4}, .gap = 6,
+                            .align = plum::LayoutAlign::Center},
+      plum::surface(plum::ThemeColor::Raised));
+  plum::makeLabel(tag, "Tag").set<plum::Part>({"name"});
+
+  // The variant: a template of its own that follows the tag, except for its color, its
+  // name and the mark it adds.
+  const flecs::entity urgent = plum::makeVariant(world, "UrgentTag", tag);
+  plum::writeField<plum::Themed>(urgent, "box", R"(["Danger"])");
+  plum::writeField<plum::TextVisual>(plum::part(urgent, "name"), "text", "\"Urgent\"");
+  plum::makeLabel(urgent, "!").set<plum::Part>({"mark"});
+
+  const flecs::entity row = plum::spawn(
+      root, plum::Transform2D{.position = {20, 20}},
+      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = glm::vec4{12}, .gap = 8},
+      plum::LayoutItem{plum::SizeRule::fit(), plum::SizeRule::fit()});
+  plum::instantiate(row, tag);
+  plum::instantiate(row, urgent);
+  // Round corners for the tag: the variant and its instances get them too.
+  plum::writeField<plum::Themed>(tag, "radius", R"(["Round"])");
+  // guide:end
+  return row;
+}
+
 flecs::entity recipeBehaviors(flecs::entity root) {
   // guide:begin recipe-behaviors
   flecs::world world = root.world();
@@ -909,6 +938,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-panel", .title = "A laid-out panel with a label and a value", .build = recipePanel},
       {.name = "recipe-spawn", .title = "A storage card composed with spawn and bundles", .build = recipeSpawn},
       {.name = "recipe-templates", .title = "Three tags made from one template", .build = recipeTemplates},
+      {.name = "recipe-variants", .title = "A tag and its variant", .build = recipeVariants},
       {.name = "recipe-behaviors", .title = "Two steppers whose buttons work through a behavior", .build = recipeBehaviors},
       {.name = "recipe-dragging", .title = "A panel dragged by its header and a hand-made slider", .build = recipeDragging},
       {.name = "recipe-drag-drop", .title = "Rows reordered by drag and drop", .build = recipeDragAndDrop},

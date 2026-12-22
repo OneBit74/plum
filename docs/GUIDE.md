@@ -2006,7 +2006,12 @@ plum::writeField<plum::BoxVisual>(card, "color", R"({"x":1,"y":0,"z":0,"w":1})")
 | `makeTemplate(world, name, components...)` | A new template (invalid when the name is taken) with `components` on its root (`compose`). It is a hidden flecs prefab under `plum.templates`: its contents are made with `spawn(template, ...)`, `makeLabel(template, ...)` and the like, and the engine's systems, layout and widgets never run on it, so it holds a widget's component (`Checkbox{...}`), not the parts the widget makes. |
 | `findTemplate(world, name)`, `templatesOf(world)`, `templateScope(world)` | A template by name; all of them in the order made; the scope entity that holds them. |
 | `instantiate(parent, template, components...)` | An instance (with its [behaviors](#behaviors) run) as the last child of `parent`: copied by the rules of [`cloneSubtree`](#copying-an-entity-with-its-subtree) (root without a name, references inside the template pointing into the instance), each entity marked `InstanceOf`; `components` go on its root. Works in event handlers. Into a template's entity it makes a nested instance. Invalid when the template would end up inside itself (also through other templates). |
-| `makeTemplateFrom(source, name, makeInstance)` | A new template with a copy of `source`'s subtree: an entity of the scene, or a template to duplicate. Instances of other templates in it become nested instances; `Persist` is left out. With `makeInstance` the source becomes the first instance in place, keeping its handlers and state. Invalid when the name is empty or taken. |
+| `makeTemplateFrom(source, name, makeInstance)` | A new template with a copy of `source`'s subtree: an entity of the scene, or a template to duplicate (a variant's copy is a variant of the same base). Instances of other templates in it become nested instances; `Persist` is left out. With `makeInstance` the source becomes the first instance in place, keeping its handlers and state. Invalid when the name is empty or taken. |
+| `makeVariant(world, name, base, components...)` | A [variant](#variants-a-template-based-on-another) of the template `base`, with `components` on its root. Invalid when the name is taken or `base` is no template. |
+| `makeVariantFrom(instance, name)` | A variant with what `instance` (an instance's root in the scene) changed, added and removed; the instance becomes its first one, in place, keeping its handlers, state, position and part name. |
+| `baseOf(template)`, `variantsOf(template)` | The template a variant is based on (invalid for others); the direct variants of a template. |
+| `changesOf(instance)` | What an instance or a variant does differently from its template, as `TemplateChange{kind, entity, component, field, node}`: a field, a component added or removed, an entity added or removed. For tools: it compares every field. |
+| `removedParts(entity)`, `restorePart(instance, node)` | The template's children an entity of an instance (or variant) lacks; puts one back in its place. |
 | `copyIntoTemplate(source, parent)` | A copy of `source` as the last child of a template's entity: nested instances stay instances, a template becomes a nested instance, part names already taken get a number. Invalid outside templates and when a template would contain itself. |
 | `renameTemplate(template, name)` | Another name; false when empty or taken. Instances and templates that use it follow, `findTemplate("old name")` in code does not. |
 | `instancesOf(template)`, `usesTemplate(template, other)` | The instances in the scene; whether a template is or contains `other`. |
@@ -2033,11 +2038,42 @@ What a sync does, per template entity and instance entity:
   the inner template reaches it, which counts as a change of the outer one, whose instances
   follow in the same sync. The outer template's values for the inner instance (a toolbar's
   "Save" label) are overrides there.
-- A deleted template leaves its instances as plain entities.
+- A deleted template leaves its instances as plain entities, and its variants as templates of
+  their own.
 - **Change what the engine derives from:** a field the engine writes in instances from
   another component (`BoxVisual::color` under `Themed`) differs from the template's raw
   value, so a template change of it meets "another value" and is kept as an override.
   Change the source instead (`Themed::box`), as the recipe does.
+
+#### Variants: a template based on another
+
+A variant is a template that follows another one, its **base**, except for what it changes:
+a danger button that gets every later change of the button but keeps its own color. See the
+recipe [Variants](#variants-one-template-based-on-another).
+
+```cpp
+const flecs::entity danger = plum::makeVariant(world, "DangerButton", button);
+plum::writeField<plum::Themed>(danger, "box", R"(["Danger"])");          // changes a value
+plum::spawn(danger, plum::TextVisual{.text = "!"}, plum::Part{"mark"});  // adds an entity
+plum::part(danger, "icon").destruct();                                   // removes one
+plum::templateChanged(danger);  // after spawn and destruct, when there are instances
+```
+
+- It can change, add and remove anything at any depth, also inside nested instances
+  (`part(danger, "save.label")`). What it did stays when the base changes; the rest follows,
+  in the same sync, as do the instances of the variant.
+- Instances of a variant are instances of the variant, not of the base: `templateOf` gives
+  the variant, `instancesOf(base)` does not list them. A variant can be the base of others.
+- `makeVariant(world, name, base, Themed{...})` replaces whole components, as `instantiate`
+  does: fields left at their defaults are the variant's own values too. Change a single
+  field with `writeField` or `ensure`.
+- A child the variant adds stays before the base's child that follows it, and at the end
+  when none does, whatever the base inserts. (The same holds for children a template adds to
+  an instance nested in it; children the application adds to an instance in the scene keep
+  their position by count.)
+- **Cost:** none for using one. A variant is a complete template, so making an instance of
+  it, laying it out and drawing it cost what they cost for a plain template. A change of the
+  base is synced into each variant once; each variant takes the memory of one more template.
 
 ### Behaviors
 
@@ -3392,6 +3428,42 @@ plum::writeField<plum::Themed>(plum::part(tag, "dot"), "box", R"(["Accent"])");
 ```
 
 <img src="images/recipe-templates.png" width="329" alt="Three tags made from one template">
+<!-- /guide-example -->
+
+### Variants: one template based on another
+
+A tag and a variant of it, which has a color of its own and a mark before the name. A
+change to the base (rounder, wider) reaches both (see
+[Variants](#variants-a-template-based-on-another)).
+
+<!-- guide-example: recipe-variants -->
+```cpp
+flecs::world world = root.world();
+const flecs::entity tag = plum::makeTemplate(
+    world, "PlainTag",
+    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = {10, 4, 10, 4}, .gap = 6,
+                          .align = plum::LayoutAlign::Center},
+    plum::surface(plum::ThemeColor::Raised));
+plum::makeLabel(tag, "Tag").set<plum::Part>({"name"});
+
+// The variant: a template of its own that follows the tag, except for its color, its
+// name and the mark it adds.
+const flecs::entity urgent = plum::makeVariant(world, "UrgentTag", tag);
+plum::writeField<plum::Themed>(urgent, "box", R"(["Danger"])");
+plum::writeField<plum::TextVisual>(plum::part(urgent, "name"), "text", "\"Urgent\"");
+plum::makeLabel(urgent, "!").set<plum::Part>({"mark"});
+
+const flecs::entity row = plum::spawn(
+    root, plum::Transform2D{.position = {20, 20}},
+    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = glm::vec4{12}, .gap = 8},
+    plum::LayoutItem{plum::SizeRule::fit(), plum::SizeRule::fit()});
+plum::instantiate(row, tag);
+plum::instantiate(row, urgent);
+// Round corners for the tag: the variant and its instances get them too.
+plum::writeField<plum::Themed>(tag, "radius", R"(["Round"])");
+```
+
+<img src="images/recipe-variants.png" width="221" alt="A tag and its variant">
 <!-- /guide-example -->
 
 ### Behaviors: code behind a template

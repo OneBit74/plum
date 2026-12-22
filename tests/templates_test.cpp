@@ -5,7 +5,10 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <iterator>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "plum/ecs/components.hpp"
@@ -428,6 +431,278 @@ TEST_F(TemplatesTest, CopiesIntoATemplateKeepNestedInstancesAndNameTheirPartsAne
   EXPECT_TRUE(renameTemplate(card, "Tile"));
   EXPECT_EQ(findTemplate(world, "Tile"), card);
   EXPECT_FALSE(findTemplate(world, "Card").is_valid());
+}
+
+// --- Variants ---
+
+class VariantTest : public TemplatesTest {
+ protected:
+  static std::string text(flecs::entity instance, std::string_view name) {
+    return part(instance, name).get<TextVisual>().text;
+  }
+  static void setText(flecs::entity instance, std::string_view name, const char* text) {
+    part(instance, name).ensure<TextVisual>().text = text;
+    templateChanged(instance);
+  }
+  // "Kind part.field" per change, to compare.
+  static std::vector<std::string> changes(flecs::entity instance) {
+    using Kind = TemplateChange::Kind;
+    const auto name = [&](flecs::entity e) {
+      const Part* p = e.try_get<Part>();
+      return e == instance ? "root" : p != nullptr ? p->name : "?";
+    };
+    std::vector<std::string> found;
+    for (const TemplateChange& c : changesOf(instance)) {
+      const std::string component = c.component.is_valid() ? c.component.name().c_str() : "";
+      switch (c.kind) {
+        case Kind::Field: found.push_back(name(c.entity) + "." + component + "." + c.field); break;
+        case Kind::ComponentAdded: found.push_back(name(c.entity) + " +" + component); break;
+        case Kind::ComponentRemoved: found.push_back(name(c.entity) + " -" + component); break;
+        case Kind::EntityAdded: found.push_back("+" + name(c.entity)); break;
+        case Kind::EntityRemoved: found.push_back("-" + name(c.node)); break;
+      }
+    }
+    return found;
+  }
+  // Component ids of an entity and what is below it, without the marks of a template.
+  static std::vector<std::vector<flecs::entity_t>> shape(flecs::entity e) {
+    std::vector<std::vector<flecs::entity_t>> found(1);
+    e.each([&](flecs::id id) {
+      if (!id.is_pair()) {
+        found[0].push_back(id.raw_id());
+      }
+    });
+    for (const flecs::entity c : childrenOf(e)) {
+      std::ranges::copy(shape(c), std::back_inserter(found));
+    }
+    return found;
+  }
+};
+
+TEST_F(VariantTest, AVariantFollowsItsBaseExceptForWhatItChanges) {
+  const flecs::entity card = makeCard();
+  const flecs::entity red = makeVariant(world, "RedCard", card);
+  ASSERT_TRUE(red.is_valid());
+  EXPECT_EQ(baseOf(red), card);
+  EXPECT_FALSE(baseOf(card).is_valid());
+  EXPECT_THAT(variantsOf(card), ElementsAre(red));
+  EXPECT_EQ(templateOf(red), card);
+  EXPECT_TRUE(usesTemplate(red, card));
+  EXPECT_FALSE(usesTemplate(card, red));
+  EXPECT_TRUE(red.has(flecs::Prefab));
+  EXPECT_THAT(changes(red), ElementsAre());
+  setText(red, "title", "Red");
+  EXPECT_THAT(changes(red), ElementsAre("title.TextVisual.text"));
+
+  const flecs::entity plain = instantiate(root, card);
+  const flecs::entity one = instantiate(root, red);
+  EXPECT_EQ(templateOf(one), red);
+  EXPECT_THAT(texts(one), ElementsAre("Red", "Note"));
+  EXPECT_THAT(instancesOf(card), ElementsAre(plain)) << "neither the variant nor its instances";
+
+  setText(card, "title", "Base");
+  setText(card, "note", "New note");
+  frame();
+  EXPECT_THAT(texts(plain), ElementsAre("Base", "New note"));
+  EXPECT_THAT(texts(red), ElementsAre("Red", "New note"));
+  EXPECT_THAT(texts(one), ElementsAre("Red", "New note")) << "in the same frame";
+
+  ASSERT_TRUE(revertOverride<TextVisual>(part(red, "title"), "text"));
+  frame();
+  EXPECT_THAT(texts(one), ElementsAre("Base", "New note"));
+}
+
+TEST_F(VariantTest, WhatAVariantAddsAndRemovesStaysWhenTheBaseChanges) {
+  const flecs::entity card = makeCard();
+  const flecs::entity variant = makeVariant(world, "Variant", card, Hidden{});
+  part(variant, "note").destruct();
+  part(variant, "title").remove<TextVisual>();
+  spawn(variant, TextVisual{.text = "Badge"}, Part{"badge"});
+  EXPECT_THAT(changes(variant), ElementsAre("root +Hidden", "-note", "title -TextVisual", "+badge"));
+  const flecs::entity one = instantiate(root, variant);
+
+  setText(card, "note", "Changed");
+  part(card, "title").ensure<TextVisual>().text = "Changed";
+  spawn(part(card, "note"), TextVisual{.text = "Below"});  // under what the variant left out
+  spawn(card, TextVisual{.text = "Footer"}, Part{"footer"});
+  templateChanged(card);
+  frame();
+  for (const flecs::entity e : {variant, one}) {
+    EXPECT_FALSE(part(e, "note").is_valid());
+    EXPECT_FALSE(part(e, "title").has<TextVisual>());
+    EXPECT_TRUE(e.has<Hidden>());
+    EXPECT_THAT(texts(e), ElementsAre("-", "Footer", "Badge")) << "what it adds comes last, as in a file";
+  }
+
+  const std::vector<flecs::entity> removed = removedParts(variant);
+  ASSERT_EQ(removed.size(), 1U);
+  EXPECT_EQ(removed[0], part(card, "note"));
+  ASSERT_TRUE(restorePart(variant, removed[0]).is_valid());
+  EXPECT_FALSE(restorePart(variant, removed[0]).is_valid()) << "it is there";
+  EXPECT_TRUE(removedParts(variant).empty());
+  ASSERT_TRUE(revertOverride<TextVisual>(part(variant, "title"), "text"));  // the component again
+  templateChanged(variant);
+  frame();
+  EXPECT_THAT(texts(one), ElementsAre("Changed", "Changed", "Footer", "Badge"));
+  EXPECT_THAT(texts(part(one, "note")), ElementsAre("Below"));
+}
+
+TEST_F(VariantTest, AddedChildrenKeepTheirPlaceBeforeWhatFollowsThem) {
+  const flecs::entity card = makeCard();
+  const flecs::entity variant = makeVariant(world, "Variant", card);
+  const flecs::entity icon = spawn(variant, TextVisual{.text = "Icon"}, Part{"icon"});
+  spawn(variant, TextVisual{.text = "Last"});
+  const auto order = [&](flecs::entity parent, std::vector<flecs::entity_t> ids) {
+    parent.add(flecs::OrderedChildren);
+    ecs_set_child_order(world.c_ptr(), parent.id(), ids.data(), static_cast<std::int32_t>(ids.size()));
+    templateChanged(parent);
+  };
+  order(variant, {part(variant, "title").id(), icon.id(), part(variant, "note").id(), childrenOf(variant).back().id()});
+  const flecs::entity one = instantiate(root, variant);
+  EXPECT_THAT(texts(one), ElementsAre("Title", "Icon", "Note", "Last"));
+
+  // The base puts something between: the icon stays with the note.
+  const flecs::entity middle = spawn(card, TextVisual{.text = "Middle"}, Part{"middle"});
+  order(card, {part(card, "title").id(), middle.id(), part(card, "note").id()});
+  frame();
+  EXPECT_THAT(texts(variant), ElementsAre("Title", "Middle", "Icon", "Note", "Last"));
+  EXPECT_THAT(texts(one), ElementsAre("Title", "Middle", "Icon", "Note", "Last"));
+
+  // It turns the order round, then drops the note.
+  order(card, {part(card, "note").id(), middle.id(), part(card, "title").id()});
+  frame();
+  EXPECT_THAT(texts(variant), ElementsAre("Icon", "Note", "Middle", "Title", "Last"));
+  part(card, "note").destruct();
+  templateChanged(card);
+  frame();
+  EXPECT_THAT(texts(one), ElementsAre("Icon", "Middle", "Title", "Last"));
+}
+
+TEST_F(VariantTest, VariantsOfVariantsAndTemplatesThatUseThemFollowInOneSync) {
+  const flecs::entity card = makeCard();
+  const flecs::entity second = makeVariant(world, "Second", card);
+  setText(second, "title", "Second");
+  const flecs::entity third = makeVariant(world, "Third", second);
+  setText(third, "note", "Third");
+  const flecs::entity panel = makeTemplate(world, "Panel", LayoutContainer{});
+  instantiate(panel, third, Part{"card"});
+  const flecs::entity one = instantiate(root, panel);
+  EXPECT_THAT(texts(part(one, "card")), ElementsAre("Second", "Third"));
+  EXPECT_THAT(variantsOf(card), ElementsAre(second));
+  EXPECT_TRUE(usesTemplate(panel, card));
+
+  writeField<BoxVisual>(card, "color", R"({"x":0, "y":1, "z":0, "w":1})");
+  setText(card, "title", "Base");
+  setText(second, "note", "Note 2");
+  frame();
+  EXPECT_THAT(texts(part(one, "card")), ElementsAre("Second", "Third"));
+  EXPECT_EQ(part(one, "card").get<BoxVisual>().color, (glm::vec4{0, 1, 0, 1}));
+  EXPECT_FALSE(syncTemplates(world)) << "nothing is left to do";
+
+  // No template gets into itself, through its variants neither.
+  EXPECT_FALSE(instantiate(card, third).is_valid());
+  EXPECT_FALSE(instantiate(second, panel).is_valid());
+  EXPECT_FALSE(makeVariant(world, "Third", card).is_valid()) << "the name is taken";
+  EXPECT_FALSE(makeVariant(world, "Fourth", one).is_valid()) << "no template";
+}
+
+TEST_F(VariantTest, AnInstanceOfAVariantIsNoLargerThanOneOfAPlainTemplate) {
+  const flecs::entity card = makeCard();
+  const flecs::entity variant = makeVariant(world, "Variant", makeVariant(world, "Between", card));
+  const flecs::entity flat = instantiate(root, card);
+  const flecs::entity one = instantiate(root, variant);
+  EXPECT_EQ(shape(one), shape(flat));
+  frame();
+  EXPECT_EQ(shape(one), shape(flat)) << "laid out, too";
+}
+
+TEST_F(VariantTest, ACopyOfAVariantIsAVariantOfTheSameBase) {
+  const flecs::entity card = makeCard();
+  const flecs::entity variant = makeVariant(world, "Variant", card);
+  setText(variant, "title", "Own");
+  part(variant, "note").destruct();
+  const flecs::entity twin = makeTemplateFrom(variant, "Twin");
+  EXPECT_EQ(baseOf(twin), card);
+  EXPECT_THAT(changes(twin), ElementsAre("-note", "title.TextVisual.text"));
+  setText(card, "title", "Base");
+  writeField<BoxVisual>(card, "color", R"({"x":0, "y":1, "z":0, "w":1})");
+  frame();
+  EXPECT_THAT(texts(twin), ElementsAre("Own"));
+  EXPECT_EQ(twin.get<BoxVisual>().color, (glm::vec4{0, 1, 0, 1}));
+}
+
+TEST_F(VariantTest, AnInstanceWithItsChangesBecomesAVariant) {
+  const flecs::entity card = makeCard();
+  const flecs::entity one = instantiate(root, card, Part{"mine"}, Floating{}, Transform2D{.position = {50, 60}});
+  int clicks = 0;
+  one.observe<Click>([&](Click&) { ++clicks; });
+  setText(one, "title", "Mine");
+  part(one, "note").destruct();
+  spawn(one, TextVisual{.text = "Badge"}, Part{"badge"});
+  frame();
+  const flecs::entity variant = makeVariantFrom(one, "Mine");
+  ASSERT_TRUE(variant.is_valid());
+  EXPECT_EQ(baseOf(variant), card);
+  EXPECT_THAT(texts(variant), ElementsAre("Mine", "Badge"));
+  EXPECT_FALSE(variant.has<Part>());
+  EXPECT_EQ(templateOf(one), variant);
+  EXPECT_EQ(templateOf(part(one, "badge")), variant);
+  EXPECT_EQ(one.get<Transform2D>().position, (glm::vec2{50, 60}));
+  one.emit<Click>({});
+  EXPECT_EQ(clicks, 1) << "in place: its handlers stay";
+
+  writeField<BoxVisual>(card, "color", R"({"x":0, "y":1, "z":0, "w":1})");
+  setText(variant, "badge", "New");
+  frame();
+  EXPECT_EQ(one.get<BoxVisual>().color, (glm::vec4{0, 1, 0, 1}));
+  EXPECT_THAT(texts(one), ElementsAre("Mine", "-", "New")) << "between them the event handler";
+  EXPECT_FALSE(makeVariantFrom(part(one, "title"), "Part").is_valid()) << "not an instance's root";
+  EXPECT_FALSE(makeVariantFrom(root, "Root").is_valid());
+}
+
+TEST_F(VariantTest, AReferenceToARemovedPartIsNoChangeOfItsOwn) {
+  const flecs::entity base = makeTemplate(world, "Pair", LayoutContainer{});
+  const flecs::entity grip = spawn(base, BoxVisual{}, Part{"grip"});
+  const flecs::entity target = spawn(base, BoxVisual{}, Part{"target"});
+  spawn(base, BoxVisual{}, Part{"other"});
+  grip.set<Draggable>({.target = target});
+  const flecs::entity variant = makeVariant(world, "Variant", base);
+  part(variant, "target").destruct();
+  EXPECT_THAT(changes(variant), ElementsAre("-target"));
+  const flecs::entity one = instantiate(root, variant);
+  ASSERT_TRUE(one.is_valid());
+  frame();
+
+  // The base refers to another part: the variant has that one and follows.
+  grip.ensure<Draggable>().target = part(base, "other");
+  templateChanged(base);
+  frame();
+  EXPECT_EQ(part(variant, "grip").get<Draggable>().target, part(variant, "other"));
+  EXPECT_EQ(part(one, "grip").get<Draggable>().target, part(one, "other"));
+  grip.ensure<Draggable>().target = target;
+  templateChanged(base);
+  frame();
+  EXPECT_FALSE(part(variant, "grip").get<Draggable>().target.is_valid()) << "not the base's";
+  EXPECT_THAT(changes(variant), ElementsAre("-target"));
+
+  ASSERT_TRUE(restorePart(variant, target).is_valid());
+  EXPECT_EQ(part(variant, "grip").get<Draggable>().target, part(variant, "target"));
+  EXPECT_THAT(changes(variant), ElementsAre());
+  frame();
+  EXPECT_TRUE(part(one, "target").is_valid());
+}
+
+TEST_F(VariantTest, WithoutItsBaseAVariantIsATemplateOfItsOwn) {
+  const flecs::entity card = makeCard();
+  const flecs::entity variant = makeVariant(world, "Variant", card);
+  const flecs::entity one = instantiate(root, variant);
+  card.destruct();
+  frame();
+  EXPECT_FALSE(baseOf(variant).is_valid());
+  EXPECT_THAT(texts(one), ElementsAre("Title", "Note"));
+  setText(variant, "title", "Own");
+  frame();
+  EXPECT_THAT(texts(one), ElementsAre("Own", "Note"));
 }
 
 }  // namespace

@@ -35,9 +35,17 @@
 // inside the outer template, which counts as the outer template's change. A template cannot
 // contain itself, also not through others: such an instantiate() is refused.
 //
+// A template can be a variant of another one: makeVariant(world, "DangerButton", button)
+// follows its base except for what it changes, adds or removes. A variant is a complete
+// template (a prefab tree of its own) whose root is also an instance of the base, so an
+// instance of it is made and used like any other: the base plays no part in that. Children
+// a template adds to an instance inside it (a variant's own, too) keep their place before
+// the inherited sibling that follows them.
+//
 // Code behind a template (what its buttons do) is a behavior, which the template names:
 // see behaviors.hpp.
 
+#include <cstdint>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -110,12 +118,30 @@ template <class... Components>
 flecs::entity instantiate(flecs::entity parent, flecs::entity templ, Components&&... components);
 
 /// A new template named `name` with a copy of `source` and its subtree (an entity of the
-/// scene, or a template to duplicate; copied as cloneSubtree copies). Instances of other
+/// scene, or a template to duplicate; copied as cloneSubtree copies). The copy of a variant
+/// is a variant of the same base. Instances of other
 /// templates inside it become nested instances with the values they have now; Persist is
 /// left out (every instance would save to the same key). With `makeInstance`, `source` itself
 /// becomes the first instance, in place: its handlers and state stay. Returns an invalid
 /// entity when the name is empty or taken.
 flecs::entity makeTemplateFrom(flecs::entity source, std::string_view name, bool makeInstance = false);
+/// A new template that is a variant of `base`: it follows the base's changes as an instance
+/// does, except where it was changed. `components` go on its root (compose()); the rest is
+/// changed like any template: part(variant, "label").set<...>(), spawn(variant, ...),
+/// destruct() on what it leaves out (then templateChanged() when it has instances). A
+/// variant can be the base of others. Returns an invalid entity when the name is empty or
+/// taken or `base` is no template.
+template <class... Components>
+flecs::entity makeVariant(flecs::world& world, std::string_view name, flecs::entity base, Components&&... components);
+/// A variant of the template `instance` was made from, with what the instance changed,
+/// added and removed; `instance` (its root) becomes the variant's first instance, in place.
+/// Its own position and part name stay its own. Returns an invalid entity when the name is
+/// empty or taken or `instance` is no instance's root.
+flecs::entity makeVariantFrom(flecs::entity instance, std::string_view name);
+/// The template `templ` is a variant of, or an invalid entity.
+[[nodiscard]] flecs::entity baseOf(flecs::entity templ);
+/// The variants of `templ` itself (not the variants of those), in the order they were made.
+[[nodiscard]] std::vector<flecs::entity> variantsOf(flecs::entity templ);
 /// A copy of `source` (an entity of the scene or of a template) as the last child of
 /// `parent`, an entity of a template: instances in it become nested ones, a template becomes
 /// a nested instance, and part names the template already has get a number ("title2").
@@ -159,6 +185,33 @@ bool syncTemplates(flecs::world& world);
 /// entity belongs to a template's instance.
 bool revertOverride(flecs::entity entity, flecs::entity component, std::string_view field);
 
+/// The entities of the template that `entity`, one of an instance (or a variant), lacks among
+/// its children: removed there, not moved elsewhere in the instance.
+[[nodiscard]] std::vector<flecs::entity> removedParts(flecs::entity entity);
+/// Puts a copy of the template's entity `node` back into `instance` (its root), in its place
+/// and with what the template has below it. Returns the copy, or an invalid entity when it
+/// is there already or its parent is missing.
+flecs::entity restorePart(flecs::entity instance, flecs::entity node);
+
+/// One thing an instance or a variant does differently from its template.
+struct TemplateChange {
+  enum class Kind : std::uint8_t {
+    Field,             // `field` of `component` on `entity` has a value of its own
+    ComponentAdded,    // `entity` has a `component` the template's lacks
+    ComponentRemoved,  // `entity` lacks a `component` the template's has
+    EntityAdded,       // `entity` is not from the template (with all below it)
+    EntityRemoved,     // `entity` lacks the template's entity `node` among its children
+  };
+  Kind kind{Kind::Field};
+  flecs::entity entity;
+  flecs::entity component{};
+  std::string field{};
+  flecs::entity node{};
+};
+/// Everything `instance` (an instance's root, or a variant) does differently, in the order of
+/// its tree. Leaves out what layout and widgets do to it. For tools: compares every field.
+[[nodiscard]] std::vector<TemplateChange> changesOf(flecs::entity instance);
+
 template <class C>
 [[nodiscard]] bool isOverridden(flecs::entity entity, std::string_view field) {
   return isOverridden(entity, entity.world().component<C>(), field);
@@ -172,6 +225,7 @@ bool revertOverride(flecs::entity entity, std::string_view field) {
 
 namespace detail {
 flecs::entity newTemplate(flecs::world& world, std::string_view name);
+flecs::entity newVariant(flecs::world& world, std::string_view name, flecs::entity base);
 // instantiate() without its behaviors, and these (behaviors.cpp).
 flecs::entity copyTemplate(flecs::entity parent, flecs::entity templ);
 void runBehaviors(flecs::entity instance);
@@ -180,6 +234,15 @@ void runBehaviors(flecs::entity instance);
 template <class... Components>
 flecs::entity makeTemplate(flecs::world& world, std::string_view name, Components&&... components) {
   const flecs::entity root = detail::newTemplate(world, name);
+  if (!root.is_valid()) {
+    return root;
+  }
+  return compose(root, std::forward<Components>(components)...);
+}
+
+template <class... Components>
+flecs::entity makeVariant(flecs::world& world, std::string_view name, flecs::entity base, Components&&... components) {
+  const flecs::entity root = detail::newVariant(world, name, base);
   if (!root.is_valid()) {
     return root;
   }
