@@ -81,18 +81,11 @@ tested piece of work (build warning-free, tests passing), one commit per logical
 with the guide, HANDOFF, roadmap and notes updates that belong to it. Do not commit half-done or failing
 work. This covers local commits only; pushing still needs the owner's go-ahead.
 
-## Checks and CI
+## Checks
 
-`tools/check.sh` decides whether a commit is good (guide, "Checking a commit"; owner,
-2026-12-22: depend less on hosted CI). Run it on the commit before pushing to `main`, in the
-background; the pre-push hook refuses commits that have not passed. Do not skip the hook
-(`--no-verify`) unless the owner says so. While working, single lanes or `ctest` are enough.
-A failure is a finding: look for the cause, do not just run it again.
-
-After every push, watch the CI run it starts (`.github/workflows/ci.yml`) until it
-finishes, e.g. `gh run list --branch <branch> --limit 1` to find it, then
-`gh run watch <id> --exit-status` (in the background; runs take several minutes). Report
-the result; if it fails, read the failing step's log (`gh run view <id> --log-failed`),
-fix the cause and push again. Never call work "pushed and done" while its run is pending.
-If the run could not start (billing, an outage; `gh run view <id>` says so), report that and
-rely on the local check: say which of its lanes passed.
+`tools/check.sh` decides whether a commit is good (guide, "Checking a commit"). Run it on the
+commit before pushing to `main`, in the background; the pre-push hook refuses commits that
+have not passed. Do not skip the hook (`--no-verify`) unless the owner says so. While working,
+single lanes (`tools/check.sh linux`) or `ctest` are enough. A failure is a finding: look for
+the cause, do not just run it again. Hosted CI is not part of verifying work at the moment
+(owner, 2026-12-22): no need to watch or wait for its runs.
