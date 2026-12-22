@@ -48,11 +48,13 @@
 #include "plum/ecs/undo.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
+#include "app_selection.hpp"
 #include "asset_browser.hpp"
 #include "theme_panel.hpp"
 #include "detail_panel.hpp"
 #include "entity_tree_walk.hpp"
 #include "handles.hpp"
+#include "inspector_state.hpp"
 #include "panel_parts.hpp"
 #include "render_view.hpp"
 #include "select_mode.hpp"
@@ -64,17 +66,10 @@ namespace plum::dev {
 namespace {
 
 class Inspector final : public DevHooks {
-  // Select mode (D5, D6): what one of the application's windows' pointers did.
-  struct PointerUse {
-    bool wasDown{false};
-    bool devHolds{false};  // a press that selected is held: the application sees nothing of it
-    bool inside{false};
-    glm::vec2 position{0.0F};
-    std::vector<InputEvent> events;  // the window's, without what the Inspector took (this frame's)
-  };
-
  public:
-  explicit Inspector(const DevToolsConfig& config) : config_(config) {}
+  explicit Inspector(const DevToolsConfig& config) : config_(config) {
+    state_.select = [this](flecs::entity entity) { select(entity); };
+  }
 
   // The toggle key, pressed in the main window; and where the Inspector is a window inside
   // the page, which of the two worlds gets the frame's pointer and keys (part B, item 4 of
@@ -83,26 +78,26 @@ class Inspector final : public DevHooks {
   // The application then sees the pointer away from everything, without buttons or wheel.
   //
   // Then select mode (and Alt+click) in the main window, where the pointer is not the
-  // Inspector's: see takePointer().
+  // Inspector's: see AppSelection::takePointer().
   UiInput beforeUpdate(UiSystem& /*ui*/, flecs::entity root, const UiInput& frameInput) override {
     UiInput input = frameInput;
-    input.events = withoutCancel(root, input.events, main_.events);
+    input.events = withoutCancel(root, input.events, app_.mainPointer().events);
     if (pressed(input.events)) {
       enabled_ = !enabled_;
     }
-    if (window_.is_valid() && selectShortcut(input.events, shortcutStyleOf(root.world()))) {
-      setSelectMode(!selectMode_);
+    if (state_.window.is_valid() && selectShortcut(input.events, shortcutStyleOf(root.world()))) {
+      setSelectMode(!app_.selectMode());
     }
     devInput_ = {.seconds = input.seconds};
     bool toInspector = false;
     UiInput application = shareInPage(input, toInspector);
-    if (window_.is_valid() && !toInspector) {
-      application.pointer = takePointer(root, application.pointer, main_);
+    if (state_.window.is_valid() && !toInspector) {
+      application.pointer = app_.takePointer(root, application.pointer, app_.mainPointer());
     } else {
-      main_.wasDown = input.pointer.primaryDown;
-      main_.inside = false;
+      app_.mainPointer().wasDown = input.pointer.primaryDown;
+      app_.mainPointer().inside = false;
     }
-    application.events = withoutNudges(root, application.events, main_.events);
+    application.events = withoutNudges(root, application.events, app_.mainPointer().events);
     return application;
   }
 
@@ -110,26 +105,26 @@ class Inspector final : public DevHooks {
   // Inspector's there too.
   std::span<const InputEvent> windowEvents(UiSystem& /*ui*/, flecs::entity window,
                                            std::span<const InputEvent> events) override {
-    if (!window_.is_valid() || !appRoot_.is_valid()) {
+    if (!state_.window.is_valid() || !state_.appRoot.is_valid()) {
       return events;
     }
-    std::vector<InputEvent>& kept = natives_[window.id()].events;
-    return withoutNudges(appRoot_, withoutCancel(appRoot_, events, kept), kept);
+    std::vector<InputEvent>& kept = app_.nativePointer(window).events;
+    return withoutNudges(state_.appRoot, withoutCancel(state_.appRoot, events, kept), kept);
   }
 
   // The application's native windows: select mode and Alt+click there too.
   PointerState windowPointer(UiSystem& /*ui*/, flecs::entity window, const PointerState& pointer) override {
-    if (!window_.is_valid()) {
-      natives_.clear();
+    if (!state_.window.is_valid()) {
+      app_.forgetNatives();
       return pointer;
     }
-    return takePointer(window, pointer, natives_[window.id()]);
+    return app_.takePointer(window, pointer, app_.nativePointer(window));
   }
 
   // The in-page Inspector's share of the page's input (see beforeUpdate); the rest is the
   // application's.
   UiInput shareInPage(const UiInput& input, bool& toInspector) {
-    if (!window_.is_valid() || !window_.has<InCanvasWindow>()) {
+    if (!state_.window.is_valid() || !state_.window.has<InCanvasWindow>()) {
       holder_ = Holder::None;
       keysToInspector_ = false;
       return input;  // an OS window of its own (or none): the window system splits the input
@@ -170,28 +165,28 @@ class Inspector final : public DevHooks {
   }
 
   void afterUpdate(UiSystem& ui, flecs::entity root, const UiInput& input, IRenderer& renderer) override {
-    if (window_.is_valid() && pressed(inspectorEvents())) {  // in the Inspector's OS window
+    if (state_.window.is_valid() && pressed(inspectorEvents())) {  // in the Inspector's OS window
       enabled_ = !enabled_;
     }
-    if (window_.is_valid() && selectShortcutElsewhere(ui, root.world())) {
-      setSelectMode(!selectMode_);
+    if (state_.window.is_valid() && selectShortcutElsewhere(ui, root.world())) {
+      setSelectMode(!app_.selectMode());
     }
-    if (enabled_ && !window_.is_valid()) {
+    if (enabled_ && !state_.window.is_valid()) {
       open(ui, root.world());
-    } else if (!enabled_ && window_.is_valid()) {
+    } else if (!enabled_ && state_.window.is_valid()) {
       close(ui);
     }
-    if (!window_.is_valid() && !closing_) {
+    if (!state_.window.is_valid() && !closing_) {
       return;  // dev mode off: nothing runs
     }
     if (dragging() && escapeInInspector()) {
       cancelDrags(root);
     }
-    appRoot_ = root;
+    state_.appRoot = root;
     showCount(root.world());
     refreshTree();
     if (templates_) {
-      templates_->refresh(root.world(), selected(), writes_, input.seconds);
+      templates_->refresh(root.world(), selected(), state_.writes, input.seconds);
     }
     if (detail_) {
       detail_->show(selected());
@@ -208,7 +203,7 @@ class Inspector final : public DevHooks {
       theme_->refresh();
     }
     ui_->update(root_, devInput_, renderer);
-    renderer_ = &renderer;
+    state_.renderer = &renderer;
     updateAssetDrag();
     updateMiddlePan();
     if (render_) {
@@ -217,18 +212,18 @@ class Inspector final : public DevHooks {
     if (assets_) {
       assets_->fit();
     }
-    if (window_.is_valid()) {
-      updateHover(ui, root, renderer);
+    if (state_.window.is_valid()) {
+      app_.updateHover(ui, renderer);
     }
-    if (writes_ != laidOutWrites_) {  // the Inspector's update edited the application's world
-      laidOutWrites_ = writes_;
+    if (state_.writes != laidOutWrites_) {  // the Inspector's update edited the application's world
+      laidOutWrites_ = state_.writes;
       ui.applyDevChanges(root, renderer);  // drawn with its new layout in this frame
     }
     if (render_) {
       const IWindow* os = ui_->nativeWindow(renderWindow());
       render_->fit(&renderer, os != nullptr ? os->contentScale() : renderer.contentScale());
     }
-    if (window_.is_valid()) {
+    if (state_.window.is_valid()) {
       updateSelection(ui, root, renderer);
       updateViewHover(root, renderer);
     }
@@ -247,75 +242,27 @@ class Inspector final : public DevHooks {
     }
   }
 
-  void afterDraw(UiSystem& ui, flecs::entity root, IRenderer& renderer) override {
-    if (!window_.is_valid()) {
+  void afterDraw(UiSystem& ui, flecs::entity /*root*/, IRenderer& renderer) override {
+    if (!state_.window.is_valid()) {
       return;
     }
     ui_->draw(root_, renderer);
     drawRenderView(renderer);
     if (assets_) {
-      drawIntoInspector(windowOf(assets_->preview()), renderer, [this](IRenderer& r) { assets_->draw(r); });
+      drawIntoInspector(state_.windowOf(assets_->preview()), renderer, [this](IRenderer& r) { assets_->draw(r); });
     }
-    // The selection's handles, then the hover outline, each into the application's window
-    // that shows its entity.
-    if (selection_ && selection_->target().is_valid()) {
-      drawInto(ui, root, selectionWindow_, renderer, [this](IRenderer& r) { selection_->draw(r); });
-    }
-    if (overlay_ && overlay_->target().is_valid()) {
-      drawInto(ui, root, hoverWindow_, renderer, [this](IRenderer& r) { overlay_->draw(r); });
-    }
+    app_.draw(ui, renderer);
   }
-
-  // Draws into the surface of the application's window whose scene is `window` (the main
-  // window's is current; a native window's is begun, then the main one again, as
-  // UiSystem::draw does).
-  template <typename F>
-  static void drawInto(UiSystem& ui, flecs::entity root, flecs::entity window, IRenderer& renderer, F draw) {
-    if (!window.is_alive()) {
-      return;
-    }
-    if (window == root) {
-      draw(renderer);
-      return;
-    }
-    const std::optional<SurfaceId> surface = ui.nativeSurface(window);
-    const IWindow* os = ui.nativeWindow(window);
-    if (!surface || os == nullptr) {
-      return;
-    }
-    const SurfaceId before = renderer.currentSurface();
-    const float mainScale = renderer.contentScale();
-    const glm::vec2 mainSize = glm::round(renderer.viewportSize() * mainScale);
-    renderer.beginSurface(*surface, os->framebufferSize(), os->contentScale());
-    draw(renderer);
-    renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
-  }
-
-  // The Inspector window that shows `panel`: the Inspector's own, or the window its
-  // torn-off tab went into.
-  [[nodiscard]] flecs::entity windowOf(flecs::entity panel) const {
-    const flecs::entity shownIn = panel.is_valid() ? windowRootOf(panel) : flecs::entity{};
-    return shownIn.is_valid() && shownIn.has<NativeWindow>() ? shownIn : window_;
-  }
-  [[nodiscard]] flecs::entity renderWindow() const { return windowOf(render_ ? render_->panel() : flecs::entity{}); }
 
   // Draws into the surface of the Inspector's window `shownIn` (its OS window's; the main
   // window's where it is a window in the page).
   template <typename F>
   void drawIntoInspector(flecs::entity shownIn, IRenderer& renderer, F draw) const {
-    const std::optional<SurfaceId> surface = ui_->nativeSurface(shownIn);
-    const IWindow* os = ui_->nativeWindow(shownIn);
-    if (!surface || os == nullptr) {
-      draw(renderer);  // in the page
-      return;
+    if (!drawInOsWindow(*ui_, shownIn, renderer, draw)) {
+      draw(renderer);
     }
-    const SurfaceId before = renderer.currentSurface();
-    const float mainScale = renderer.contentScale();
-    const glm::vec2 mainSize = glm::round(renderer.viewportSize() * mainScale);
-    renderer.beginSurface(*surface, os->framebufferSize(), os->contentScale());
-    draw(renderer);
-    renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
   }
+  [[nodiscard]] flecs::entity renderWindow() const { return state_.windowOf(render_ ? render_->panel() : flecs::entity{}); }
 
   // The render view and the selection's handles over it, after the Inspector's scene.
   void drawRenderView(IRenderer& renderer) {
@@ -347,12 +294,12 @@ class Inspector final : public DevHooks {
     const std::optional<glm::mat3> view = render_ ? render_->transform() : std::nullopt;
     if (!viewHeld_) {
       viewHeld_ = true;
-      if (viewSpace_ && !drag_) {
+      if (viewSpace_ && !app_.dragging()) {
         spacePan_ = held.position;
         return;
       }
       const Handle handle = viewSelection_->target().is_valid() ? viewSelection_->hit(held.position) : Handle::None;
-      if (handle != Handle::None && !drag_) {
+      if (handle != Handle::None && !app_.dragging()) {
         viewDrag_.emplace(*viewSelection_, handle, held.position, held.modifiers);
         render_->freeze(true);
       } else if (view) {
@@ -362,7 +309,7 @@ class Inspector final : public DevHooks {
       panView(*spacePan_, held.position);
     } else if (viewDrag_) {
       viewDrag_->update(held.position, held.modifiers);
-      ++writes_;  // laid out after the Inspector's update, drawn in this frame
+      ++state_.writes;  // laid out after the Inspector's update, drawn in this frame
     }
     if (held.released) {
       viewHeld_ = false;
@@ -383,34 +330,10 @@ class Inspector final : public DevHooks {
       input.handled = true;  // it canceled the drag: the focus stays
     } else if (!dragging() && inView_.is_alive()) {
       const flecs::entity standsFor = standsForTemplate(inView_);
-      if (handleRules(inView_, appRoot_).move && nudgeKey(key, standsFor.is_valid() ? standsFor : inView_, inView_)) {
+      if (handleRules(inView_, state_.appRoot).move && nudgeKey(state_, key, standsFor.is_valid() ? standsFor : inView_, inView_)) {
         input.handled = true;
       }
     }
-  }
-
-  // An arrow key moves `entity` by a pixel, with Shift by ten; a held key is one undo step.
-  bool nudgeKey(const KeyEvent& key, flecs::entity entity, flecs::entity shown) {
-    if (key.action == KeyAction::Release || (key.modifiers != KeyModifiers{} && key.modifiers != KeyModifiers{.shift = true})) {
-      return false;
-    }
-    const float step = key.modifiers.shift ? kLargeNudge : 1.0F;
-    glm::vec2 by{0.0F};
-    switch (key.key) {
-      case Key::Left: by.x = -step; break;
-      case Key::Right: by.x = step; break;
-      case Key::Up: by.y = -step; break;
-      case Key::Down: by.y = step; break;
-      default: return false;
-    }
-    if (key.action == KeyAction::Press) {
-      history_.endMerge();
-    }
-    if (!nudge(history_, entity, shown, by)) {
-      return false;
-    }
-    ++writes_;
-    return true;
   }
 
   // Panning by a drag: the view follows the pointer from `last`.
@@ -442,7 +365,7 @@ class Inspector final : public DevHooks {
 
   // --- Canceling a drag of a handle ---
 
-  [[nodiscard]] bool dragging() const { return drag_ || viewDrag_; }
+  [[nodiscard]] bool dragging() const { return app_.dragging() || viewDrag_; }
 
   [[nodiscard]] static bool escapePressed(std::span<const InputEvent> events) {
     return std::ranges::any_of(events, [](const InputEvent& event) {
@@ -454,7 +377,7 @@ class Inspector final : public DevHooks {
   // Escape pressed in the Inspector's OS window, or in the one the render view is in.
   [[nodiscard]] bool escapeInInspector() const {
     const auto in = [](const IWindow* os) { return os != nullptr && escapePressed(os->inputEvents()); };
-    return in(ui_->nativeWindow(window_)) || in(ui_->nativeWindow(renderWindow()));
+    return in(ui_->nativeWindow(state_.window)) || in(ui_->nativeWindow(renderWindow()));
   }
 
   // An Escape among `events` of a window of the application cancels a drag; the rest is
@@ -473,20 +396,14 @@ class Inspector final : public DevHooks {
   std::span<const InputEvent> withoutNudges(flecs::entity root, std::span<const InputEvent> events,
                                             std::vector<InputEvent>& kept) {
     const flecs::entity entity = selected();
-    if (!window_.is_valid() || !selectMode_ || dragging() || !entity.is_valid() || !handleRules(entity, root).move) {
+    if (!state_.window.is_valid() || !app_.selectMode() || dragging() || !entity.is_valid() || !handleRules(entity, root).move) {
       return events;
     }
-    return without(events, kept, [this, entity](const KeyEvent& key) { return nudgeKey(key, entity, entity); });
+    return without(events, kept, [this, entity](const KeyEvent& key) { return nudgeKey(state_, key, entity, entity); });
   }
 
-  // Everything is as it was before the drag. The button is still down: its release does
-  // nothing then, and the application still sees nothing of the press.
   void cancelDrags(flecs::entity appRoot) {
-    if (drag_) {
-      drag_->cancel();
-      drag_.reset();
-      picker_.forget();
-    }
+    app_.cancelDrag();
     if (viewDrag_) {
       viewDrag_->cancel();
       viewDrag_.reset();
@@ -495,7 +412,7 @@ class Inspector final : public DevHooks {
         render_->freeze(false);
       }
     }
-    ++writes_;
+    ++state_.writes;
     requestFrame(appRoot.world());
   }
 
@@ -529,7 +446,7 @@ class Inspector final : public DevHooks {
 
   // Whether `at` (Inspector window pixels) is on a panel that shows, in its own coordinates.
   [[nodiscard]] bool isOnPanel(flecs::entity panel, glm::vec2 at) const {
-    if (!panel.is_valid() || !panel.is_alive() || !isShown(panel) || windowOf(panel) != windowOf(assets_->tree())) {
+    if (!panel.is_valid() || !panel.is_alive() || !isShown(panel) || state_.windowOf(panel) != state_.windowOf(assets_->tree())) {
       return false;
     }
     return detail::localInRect(panel, at).has_value();
@@ -565,7 +482,7 @@ class Inspector final : public DevHooks {
     if (!inApplication || !root.is_valid()) {
       return {.says = file + ": nothing is drawn here"};
     }
-    const flecs::entity hit = pickVisual(root, *inApplication, renderer_);
+    const flecs::entity hit = pickVisual(root, *inApplication, state_.renderer);
     // Up from what is drawn there to the first entity that can use it; for an image one that
     // arranges its children, else the view's root.
     for (flecs::entity e = hit.is_valid() ? hit : root; e.is_valid() && e.id() != 0; e = e.parent()) {
@@ -620,7 +537,7 @@ class Inspector final : public DevHooks {
   }
 
   void showAssetLabel(const std::string& text, glm::vec2 at) {
-    const flecs::entity window = windowOf(assets_->tree());
+    const flecs::entity window = state_.windowOf(assets_->tree());
     if (!assetLabel_.is_valid() || !assetLabel_.is_alive()) {
       assetLabel_ = spawn(window, floatingAt({0.0F, 0.0F}), DrawOrder{.z = kAssetLabelZ},
                           LayoutContainer{.direction = LayoutDirection::Row, .padding = {8, 4, 8, 4}},
@@ -694,8 +611,8 @@ class Inspector final : public DevHooks {
       return;
     }
     const flecs::entity standsFor = standsForTemplate(viewDrag_->entity());
-    const bool moved = viewDrag_->finish(history_, standsFor);
-    ++writes_;
+    const bool moved = viewDrag_->finish(state_.history, standsFor);
+    ++state_.writes;
     const Handle handle = viewDrag_->handle();
     const glm::vec2 at = viewDrag_->startPoint();
     const glm::mat3 view = viewSelection_->view();
@@ -724,7 +641,7 @@ class Inspector final : public DevHooks {
     if (!root.is_valid() || !inApplication) {
       return;
     }
-    const flecs::entity hit = viewPicker_.click(root, *inApplication, inView_, renderer_);
+    const flecs::entity hit = viewPicker_.click(root, *inApplication, inView_, state_.renderer);
     const flecs::entity chosen = detail::isWithin(hit, root) ? hit : root;  // nothing there, or stepped past the root
     render_->pickedInView(chosen);
     const flecs::entity standsFor = standsForTemplate(chosen);
@@ -735,11 +652,11 @@ class Inspector final : public DevHooks {
   void configure(const DevToolsConfig& config) { config_ = config; }
   void setEnabled(bool enabled) { enabled_ = enabled; }
   [[nodiscard]] bool enabled() const { return enabled_; }
-  [[nodiscard]] flecs::entity window() const { return window_; }
+  [[nodiscard]] flecs::entity window() const { return state_.window; }
 
   // `showTree`: brings the tree that lists it to the front.
   void select(flecs::entity entity, bool showTree = true) {
-    selected_ = entity;
+    state_.selected = entity;
     const bool ofTemplate = templateHolding(entity).is_valid();
     revealSelection_ = entity.is_valid() && !ofTemplate;
     if (templates_ && ofTemplate) {
@@ -755,15 +672,15 @@ class Inspector final : public DevHooks {
     }
   }
   [[nodiscard]] flecs::entity selected() const {
-    return selected_.is_alive() && !isSetAside(selected_) ? selected_ : flecs::entity{};  // deleted: none
+    return state_.selection();
   }
   [[nodiscard]] flecs::entity tree() const { return tree_; }
-  [[nodiscard]] UndoStack& history() { return history_; }
+  [[nodiscard]] UndoStack& history() { return state_.history; }
   [[nodiscard]] flecs::entity detailEditor(flecs::entity component, std::string_view path) const {
     return detail_ ? detail_->editor(component, path) : flecs::entity{};
   }
   [[nodiscard]] DetailPanel* detail() const { return detail_.get(); }
-  [[nodiscard]] const RenderView* renderView() const { return window_.is_valid() ? render_.get() : nullptr; }
+  [[nodiscard]] const RenderView* renderView() const { return state_.window.is_valid() ? render_.get() : nullptr; }
   [[nodiscard]] flecs::entity assetTree() const { return assets_ ? assets_->tree() : flecs::entity{}; }
   [[nodiscard]] flecs::entity assetPreview() const { return assets_ ? assets_->preview() : flecs::entity{}; }
   [[nodiscard]] flecs::entity themeList() const { return theme_ ? theme_->list() : flecs::entity{}; }
@@ -773,42 +690,66 @@ class Inspector final : public DevHooks {
   void selectAsset(std::string_view path) { shownAssets_.select(path); }
   [[nodiscard]] const std::string& selectedAsset() const { return shownAssets_.selected; }
   void setSelectMode(bool on) {
-    selectMode_ = on;
+    app_.setSelectMode(on);
     if (selectSwitch_.is_alive() && selectSwitch_.get<ToggleSwitch>().on != on) {
       selectSwitch_.ensure<ToggleSwitch>().on = on;
       selectSwitch_.modified<ToggleSwitch>();
     }
-    if (!on && overlay_) {
-      overlay_->hide();
-    }
   }
-  [[nodiscard]] bool selectMode() const { return enabled_ && selectMode_; }
+  [[nodiscard]] bool selectMode() const { return enabled_ && app_.selectMode(); }
   [[nodiscard]] flecs::entity hovered() const {
-    return overlay_ && window_.is_valid() ? overlay_->target() : flecs::entity{};
+    return app_.hover() != nullptr && state_.window.is_valid() ? app_.hover()->target() : flecs::entity{};
   }
-  [[nodiscard]] const HoverOverlay* overlay() const { return overlay_.get(); }
   [[nodiscard]] flecs::entity viewHovered() const {
-    const flecs::entity target = viewHover_ && window_.is_valid() ? viewHover_->target() : flecs::entity{};
+    const flecs::entity target = viewHover_ && state_.window.is_valid() ? viewHover_->target() : flecs::entity{};
     const flecs::entity standsFor = standsForTemplate(target);
     return standsFor.is_valid() ? standsFor : target;
   }
   [[nodiscard]] std::optional<glm::vec2> handlePosition(Handle handle) const {
-    return selection_ && window_.is_valid() ? selection_->position(handle) : std::nullopt;
+    return app_.handles() != nullptr && state_.window.is_valid() ? app_.handles()->position(handle) : std::nullopt;
   }
   [[nodiscard]] std::string handleReadout() const {
-    if (!window_.is_valid() || !selection_) {
+    if (!state_.window.is_valid() || app_.handles() == nullptr) {
       return {};
     }
-    const std::string text = selection_->readout();
+    const std::string text = app_.handles()->readout();
     return text.empty() ? viewSelection_->readout() : text;
   }
   [[nodiscard]] std::optional<glm::vec2> viewHandlePosition(Handle handle) const {
-    return viewSelection_ && window_.is_valid() ? viewSelection_->position(handle) : std::nullopt;
+    return viewSelection_ && state_.window.is_valid() ? viewSelection_->position(handle) : std::nullopt;
   }
 
   [[nodiscard]] flecs::entity templateTree() const { return templates_ ? templates_->tree() : flecs::entity{}; }
 
  private:
+  // The selection outlined with its handles where the application shows it, and in the
+  // render view when that shows it (its root or inside it).
+  void updateSelection(UiSystem& ui, flecs::entity root, const IRenderer& renderer) {
+    const flecs::entity target = selected();
+    app_.showHandles(ui, renderer);
+    const std::optional<glm::mat3> view = render_ ? render_->transform() : std::nullopt;
+    const flecs::entity shown = inView_.is_alive() ? inView_ : flecs::entity{};
+    if (view && detail::isWithin(shown, render_->root())) {
+      viewSelection_->show(shown, root, renderer, *view);
+      // One pivot for both: the one being dragged gives it to the other.
+      const SelectionOverlay& inApplication = *app_.handles();
+      if (viewDrag_ && viewDrag_->handle() == Handle::Pivot) {
+        app_.setPivot(viewSelection_->pivot(), renderer);
+      } else if (target.is_valid() && inApplication.target() == target && shown == target &&
+                 viewSelection_->pivot() != inApplication.pivot()) {
+        viewSelection_->setPivot(inApplication.pivot());
+        viewSelection_->show(target, root, renderer, *view);
+      }
+    } else {
+      viewSelection_->hide();
+    }
+    app_.showReadout(renderer);
+    if (viewSelection_->target().is_valid()) {
+      viewSelection_->showReadout(viewDrag_ ? viewDrag_->readout() : "", viewDrag_ ? viewDrag_->point() : glm::vec2{0.0F},
+                                  render_->area(), renderer);
+    }
+  }
+
   // --- Templates in the render view ---
 
   // Sets inView_: the selection, or for an entity of a template the one that stands for it
@@ -835,7 +776,7 @@ class Inspector final : public DevHooks {
       }
       instantiate(preview_, templ);
       ui.setDevRoots({preview_});
-      ++writes_;  // laid out in this frame
+      ++state_.writes;  // laid out in this frame
     }
     const std::function<void(flecs::entity)> strip = [&strip](flecs::entity e) {
       e.remove<Persist>();
@@ -946,17 +887,13 @@ class Inspector final : public DevHooks {
 
   void close(UiSystem& ui) {
     dropPreview(ui);
-    if (drag_) {  // what was dragged so far stays, as an undo step
-      drag_->finish(history_);
-      drag_.reset();
-    }
+    app_.close();
     endViewDrag();
     viewHeld_ = false;
     viewSpace_ = false;
     spacePan_.reset();
     middlePan_.reset();
-    if (selection_) {
-      selection_->hide();
+    if (viewSelection_) {
       viewSelection_->hide();
       viewHover_->hide();
     }
@@ -969,14 +906,14 @@ class Inspector final : public DevHooks {
     // Panels torn off into windows of their own go with it.
     std::vector<flecs::entity> windows;
     world_->each([this, &windows](flecs::entity window, const NativeWindow&) {
-      if (window != window_) {
+      if (window != state_.window) {
         windows.push_back(window);
       }
     });
     for (const flecs::entity window : windows) {
       window.destruct();
     }
-    window_.destruct();  // its OS window closes in the Inspector's next update
+    state_.window.destruct();  // its OS window closes in the Inspector's next update
     dock_ = {};
     templates_.reset();
     entitiesPage_ = {};
@@ -987,167 +924,13 @@ class Inspector final : public DevHooks {
     render_.reset();
     assets_.reset();
     theme_.reset();
-    window_ = {};
+    state_.window = {};
     count_ = {};
     tree_ = {};
     filter_.text.clear();
     closing_ = true;
     holder_ = Holder::None;
     keysToInspector_ = false;
-  }
-
-  // What the application's window whose scene is `windowRoot` gets of `pointer`: in select
-  // mode nothing (the pointer over nothing, no buttons or wheel), and a press selects what
-  // is drawn there (ClickPicker); outside it a press with Alt held does the same, and the
-  // application sees nothing of that press until its release.
-  //
-  // A press on a handle of the selection (in select mode or not) drags it instead. In select
-  // mode the pivot moves too, and the area inside the selection's outline moves the entity,
-  // once the pointer has gone a few pixels; released before, the press counts as a click
-  // there.
-  PointerState takePointer(flecs::entity windowRoot, const PointerState& pointer, PointerUse& use) {
-    use.position = pointer.position;
-    use.inside = pointer.inside;
-    for (const PointerButtonEvent& change : buttonTransitions(pointer, use.wasDown)) {
-      if (!change.down) {
-        if (drag_ && dragWindow_ == windowRoot.id()) {
-          drag_->update(change.position, pointer.modifiers);
-          endDrag(windowRoot);
-        }
-        continue;
-      }
-      const Handle handle = selection_ && selectionWindow_ == windowRoot ? selection_->hit(change.position) : Handle::None;
-      // The move area and the pivot lie inside the entity: outside select mode they are
-      // the application's.
-      const bool inside = handle == Handle::Move || handle == Handle::Pivot;
-      if (handle != Handle::None && (!inside || selectMode_) && !drag_) {
-        use.devHolds = true;
-        drag_.emplace(*selection_, handle, change.position, pointer.modifiers);
-        dragWindow_ = windowRoot.id();
-      } else if (selectMode_ || pointer.modifiers.alt) {
-        use.devHolds = true;
-        select(picker_.click(windowRoot, change.position, selected(), renderer_));
-      }
-    }
-    if (drag_ && dragWindow_ == windowRoot.id()) {
-      drag_->update(pointer.position, pointer.modifiers);
-    }
-    use.wasDown = pointer.primaryDown;
-    const bool take = selectMode_ || use.devHolds;
-    if (!pointer.primaryDown) {
-      use.devHolds = false;  // released (this frame's release is still taken)
-    }
-    return take ? PointerState{.position = glm::vec2{-1.0e6F}} : pointer;
-  }
-
-  // A drag of a handle ended: one undo step. A press on the move area that did not move is
-  // a click there (what a click selects, see ClickPicker).
-  void endDrag(flecs::entity windowRoot) {
-    const bool moved = drag_->finish(history_);
-    const Handle handle = drag_->handle();
-    const glm::vec2 at = drag_->startPoint();
-    drag_.reset();
-    if (handle == Handle::Move && !moved) {
-      select(picker_.click(windowRoot, at, selected(), renderer_));
-    } else {
-      picker_.forget();  // the next click on the same place selects, it does not step up
-    }
-  }
-
-  // The selection outlined with its handles, in the application's window that shows it
-  // (none for an entity outside every window).
-  void updateSelection(UiSystem& ui, flecs::entity root, const IRenderer& renderer) {
-    const flecs::entity target = selected();
-    selectionWindow_ = {};
-    for (flecs::entity e = target; e.id() != 0; e = e.parent()) {
-      if (e == root || (e.has<NativeWindow>() && ui.nativeWindow(e) != nullptr)) {
-        selectionWindow_ = e;
-        break;
-      }
-    }
-    if (!selectionWindow_.is_valid()) {
-      selection_->hide();
-    } else {
-      selection_->show(target, root, renderer);
-    }
-    // In the render view too, when it shows the selection (its root or inside it).
-    const std::optional<glm::mat3> view = render_ ? render_->transform() : std::nullopt;
-    const flecs::entity shown = inView_.is_alive() ? inView_ : flecs::entity{};
-    if (view && detail::isWithin(shown, render_->root())) {
-      viewSelection_->show(shown, root, renderer, *view);
-      // One pivot for both: the one being dragged gives it to the other.
-      if (viewDrag_ && viewDrag_->handle() == Handle::Pivot) {
-        selection_->setPivot(viewSelection_->pivot());
-        if (selection_->target().is_valid()) {
-          selection_->show(target, root, renderer);
-        }
-      } else if (target.is_valid() && selection_->target() == target && shown == target && viewSelection_->pivot() != selection_->pivot()) {
-        viewSelection_->setPivot(selection_->pivot());
-        viewSelection_->show(target, root, renderer, *view);
-      }
-    } else {
-      viewSelection_->hide();
-    }
-    // What a drag has made of it so far, beside the pointer.
-    if (selection_->target().is_valid()) {
-      const WindowViewport* viewport = selectionWindow_.try_get<WindowViewport>();
-      const glm::vec2 size = viewport != nullptr ? viewport->size : renderer.viewportSize();
-      selection_->showReadout(drag_ ? drag_->readout() : "", drag_ ? drag_->point() : glm::vec2{0.0F},
-                              ClipRect{glm::vec2{0.0F}, size}, renderer);
-    }
-    if (viewSelection_->target().is_valid()) {
-      viewSelection_->showReadout(viewDrag_ ? viewDrag_->readout() : "", viewDrag_ ? viewDrag_->point() : glm::vec2{0.0F},
-                                  render_->area(), renderer);
-    }
-    if (selection_->target() != shownSelection_) {
-      shownSelection_ = selection_->target();
-      requestFrame(root.world());  // drawn (or gone) in the next frame
-    }
-  }
-
-  // Whether `point` in the window whose scene is `windowRoot` is on a handle of the
-  // selection (the hover outline leaves the handles alone), or a drag goes on.
-  [[nodiscard]] bool onHandle(flecs::entity windowRoot, glm::vec2 point) const {
-    if (drag_) {
-      return true;
-    }
-    if (!selection_ || selectionWindow_ != windowRoot) {
-      return false;
-    }
-    const Handle handle = selection_->hit(point);
-    return handle != Handle::None && handle != Handle::Move && (handle != Handle::Pivot || selectMode_);
-  }
-
-  // The entity under the pointer in select mode, outlined: in the main window or the
-  // application's native window the pointer is in.
-  void updateHover(UiSystem& ui, flecs::entity root, const IRenderer& renderer) {
-    flecs::entity target;
-    hoverWindow_ = {};
-    glm::vec2 size{0.0F};
-    if (selectMode_ && main_.inside && !onHandle(root, main_.position)) {
-      target = pickVisual(root, main_.position, &renderer);
-      hoverWindow_ = root;
-      const WindowViewport* viewport = root.try_get<WindowViewport>();
-      size = viewport != nullptr ? viewport->size : renderer.viewportSize();
-    }
-    for (auto it = natives_.begin(); it != natives_.end();) {
-      const flecs::entity window{root.world().c_ptr(), it->first};
-      if (!window.is_alive() || ui.nativeWindow(window) == nullptr) {
-        it = natives_.erase(it);
-        continue;
-      }
-      if (selectMode_ && !hoverWindow_.is_valid() && it->second.inside && !onHandle(window, it->second.position)) {
-        target = pickVisual(window, it->second.position, &renderer);
-        hoverWindow_ = window;
-        const WindowViewport* viewport = window.try_get<WindowViewport>();
-        size = viewport != nullptr ? viewport->size : glm::vec2{0.0F};
-      }
-      ++it;
-    }
-    if (target != overlay_->target()) {
-      requestFrame(root.world());  // drawn where the pointer is now
-    }
-    overlay_->show(target, ClipRect{glm::vec2{0.0F}, size}, renderer);
   }
 
   [[nodiscard]] static bool selectShortcut(std::span<const InputEvent> events, ShortcutStyle style) {
@@ -1187,7 +970,7 @@ class Inspector final : public DevHooks {
   // The keys the Inspector's own OS window received (none where it is a window in the page:
   // the application's main window gets them).
   [[nodiscard]] std::span<const InputEvent> inspectorEvents() const {
-    const IWindow* window = ui_->nativeWindow(window_);
+    const IWindow* window = ui_->nativeWindow(state_.window);
     return window != nullptr ? window->inputEvents() : std::span<const InputEvent>{};
   }
 
@@ -1210,19 +993,18 @@ class Inspector final : public DevHooks {
       root_ = world_->entity("plum-dev").set<Transform2D>({}).set<DrawOrder>({.layer = kDevLayer});
       // The undo shortcuts with nothing focused in an in-page Inspector (keys then go to
       // this root; an OS window's go to the window, see open()).
-      useUndoStack(root_, history_);
-      overlay_ = std::make_unique<HoverOverlay>(*world_, themeOf(*world_).smallTextSize);
-      selection_ = std::make_unique<SelectionOverlay>(*world_, themeOf(*world_).smallTextSize);
+      useUndoStack(root_, state_.history);
+      app_.makeOverlays(*world_, themeOf(*world_).smallTextSize);
       viewSelection_ = std::make_unique<SelectionOverlay>(*world_, themeOf(*world_).smallTextSize);
       viewHover_ = std::make_unique<HoverOverlay>(*world_, themeOf(*world_).smallTextSize);
     }
-    selectMode_ = true;  // on when dev mode opens (D5)
-    window_ = makeNativeWindow(*world_, {.title = "Inspector", .size = {760.0F, 680.0F}})
+    app_.setSelectMode(true);  // on when dev mode opens (D5)
+    state_.window = makeNativeWindow(*world_, {.title = "Inspector", .size = {760.0F, 680.0F}})
                   .set<Persist>({"plum-dev/inspector"});
-    window_.observe<CloseRequested>([this](CloseRequested&) { closeRequested_ = true; });
-    useUndoStack(window_, history_);  // Ctrl+Z / Ctrl+Shift+Z (Cmd on a Mac) in the Inspector
+    state_.window.observe<CloseRequested>([this](CloseRequested&) { closeRequested_ = true; });
+    useUndoStack(state_.window, state_.history);  // Ctrl+Z / Ctrl+Shift+Z (Cmd on a Mac) in the Inspector
     const float small = themeOf(*world_).smallTextSize;
-    selectSwitch_ = spawn(window_, ToggleSwitch{.on = selectMode_, .label = "Select in the application", .size = small},
+    selectSwitch_ = spawn(state_.window, ToggleSwitch{.on = app_.selectMode(), .label = "Select in the application", .size = small},
                           Tooltip{.text = "Clicks in the application select what is drawn there; a second click on the "
                                           "same place selects its parent. Ctrl+Shift+C (Cmd+Shift+C on a Mac). Off: "
                                           "Alt+click selects."});
@@ -1231,7 +1013,7 @@ class Inspector final : public DevHooks {
     // templates, the assets and the theme behind it; on the right the selected entity's details and, below them, the entity drawn on its own. Each can
     // be dragged beside or into another stack, or out into a window of its own; the
     // arrangement is kept (Persist).
-    const flecs::entity dock = spawn(window_, DockSpace{.group = std::string{kDockGroup}},
+    const flecs::entity dock = spawn(state_.window, DockSpace{.group = std::string{kDockGroup}},
                                      LayoutItem{SizeRule::grow(), SizeRule::grow()}, Persist{"plum-dev/dock"});
     dock_ = dock;
     dock.observe<TabDockRequested>([](TabDockRequested& r) { dockTab(r.tabs, r.index, r.stack, r.side); });
@@ -1279,30 +1061,30 @@ class Inspector final : public DevHooks {
                   Tooltip{.text = "Drag an entity onto another to move it there (between two rows: beside it). Right "
                                   "click for more: add, duplicate, copy and paste, delete. Keys: Delete, Ctrl+D, "
                                   "Ctrl+C, Ctrl+X, Ctrl+V, Alt+Up and Alt+Down (Cmd on a Mac)."});
-    editor_ = std::make_unique<StructureEditor>(history_, writes_);
+    editor_ = std::make_unique<StructureEditor>(state_.history, state_.writes);
     tree_.observe<TreeExpanded>([this](TreeExpanded&) { refreshTree(); });
     templates_ = std::make_unique<TemplatePanel>(page(leftTabs), *editor_, small, keptTemplates_,
                                                  [this](flecs::entity e) { select(e); });
     assets_ = std::make_unique<AssetBrowser>(page(leftTabs), assetRoot(app), shownAssets_, config_.clipboard, small);
-    theme_ = std::make_unique<ThemePanel>(page(leftTabs), app, history_, writes_, config_.clipboard, small);
+    theme_ = std::make_unique<ThemePanel>(page(leftTabs), app, state_.history, state_.writes, config_.clipboard, small);
     connectTree(tree_, scroll, small);
     connectTree(templates_->tree(), templates_->scroll(), small);
     const flecs::entity rightSplit = spawn(columns, SplitPane{.vertical = true, .ratios = {3.0F, 2.0F}, .minPane = 120.0F});
     const flecs::entity right = page(stack(rightSplit, {"Details"}, {"details"}));
     const flecs::entity below = page(stack(rightSplit, {"Render"}, {"render"}));
-    detail_ = std::make_unique<DetailPanel>(right, history_, *editor_, writes_, small, [this](flecs::entity e) { select(e); });
+    detail_ = std::make_unique<DetailPanel>(right, state_.history, *editor_, state_.writes, small, [this](flecs::entity e) { select(e); });
     render_ = std::make_unique<RenderView>(below, small);
     render_->panel().observe<PointerHeld>([this](PointerHeld& held) { onViewPointer(held); });
     render_->panel().observe<WheelTurned>([this](WheelTurned& wheel) { onViewWheel(wheel); });
     render_->panel().observe<KeyInput>([this](KeyInput& input) { onViewKey(input); });
     render_->panel().observe<FocusLost>([this] { viewSpace_ = false; });
     detail_->show(selected());
-    count_ = makeLabel(window_, "", small, ThemeColor::TextDim);
+    count_ = makeLabel(state_.window, "", small, ThemeColor::TextDim);
     shownCount_ = std::numeric_limits<std::size_t>::max();
-    makeLabel(window_, "F12 or closing this window turns dev mode off.", small, ThemeColor::TextDim)
+    makeLabel(state_.window, "F12 or closing this window turns dev mode off.", small, ThemeColor::TextDim)
         .ensure<TextVisual>()
         .wrap = true;
-    revealSelection_ = selected_.is_valid() && !templateHolding(selected_).is_valid();
+    revealSelection_ = state_.selected.is_valid() && !templateHolding(state_.selected).is_valid();
     expandRoots_ = keptExpanded_.empty();  // first opened: one level shown
   }
 
@@ -1328,14 +1110,14 @@ class Inspector final : public DevHooks {
     });
     tree.observe<KeyInput>([this](KeyInput& input) { onTreeKey(input); });
     tree.observe<TreeSelectionChanged>([this](TreeSelectionChanged& changed) {
-      selected_ = flecs::entity{appRoot_.world().c_ptr(), changed.key};
-      detail_->show(selected_);
+      state_.selected = flecs::entity{state_.appRoot.world().c_ptr(), changed.key};
+      detail_->show(state_.selected);
     });
   }
 
   // The application's entity with id `key` (the tree's keys).
   [[nodiscard]] flecs::entity appEntity(std::uint64_t key) const {
-    return appRoot_.is_valid() ? flecs::entity{appRoot_.world().c_ptr(), key} : flecs::entity{};
+    return state_.appRoot.is_valid() ? flecs::entity{state_.appRoot.world().c_ptr(), key} : flecs::entity{};
   }
 
   // A structure edit of the selection (menu or key), then the selection where the edit went.
@@ -1346,7 +1128,7 @@ class Inspector final : public DevHooks {
     switch (command) {
       case TreeMenu::AddChild: next = editor_->add(target, chosen.kind); break;
       case TreeMenu::AddInstance: {
-        flecs::world app = appRoot_.world();
+        flecs::world app = state_.appRoot.world();
         if (const std::vector<flecs::entity> all = templatesOf(app); chosen.index < all.size()) {
           next = editor_->addInstance(target, all[chosen.index]);
         }
@@ -1427,8 +1209,8 @@ class Inspector final : public DevHooks {
 
   // The tree's top entities: the application's root and its native windows.
   [[nodiscard]] std::vector<flecs::entity> treeRoots() const {
-    std::vector<flecs::entity> roots{appRoot_};
-    appRoot_.world().each([&roots](flecs::entity window, const NativeWindow&) {
+    std::vector<flecs::entity> roots{state_.appRoot};
+    state_.appRoot.world().each([&roots](flecs::entity window, const NativeWindow&) {
       if (window.parent().id() == 0) {
         roots.push_back(window);
       }
@@ -1447,7 +1229,7 @@ class Inspector final : public DevHooks {
     filter_.text = text;
     if (text.empty()) {
       view.expanded = unfilteredExpanded_;
-      revealSelection_ = selected_.is_alive();  // what was found stays in sight
+      revealSelection_ = state_.selected.is_alive();  // what was found stays in sight
     }
     tree_.modified<TreeView>();
     expandMatches_ = !text.empty();
@@ -1457,15 +1239,15 @@ class Inspector final : public DevHooks {
   // Rebuilds the tree's items from the application's world (expanded entities only; with
   // a filter, every match). Changes the TreeView only when something differs.
   void refreshTree() {
-    if (!tree_.is_alive() || !appRoot_.is_alive()) {
+    if (!tree_.is_alive() || !state_.appRoot.is_alive()) {
       return;
     }
     PLUM_ZONE_SCOPED_N("Inspector entity tree");
     const std::vector<flecs::entity> roots = treeRoots();
     const TreeView& view = tree_.get<TreeView>();
     std::vector<std::uint64_t> expanded = view.expanded;
-    if (!selected_.is_alive()) {
-      selected_ = {};
+    if (!state_.selected.is_alive()) {
+      state_.selected = {};
       revealSelection_ = false;
     }
     if (expandRoots_) {
@@ -1475,7 +1257,7 @@ class Inspector final : public DevHooks {
       }
     }
     if (revealSelection_) {  // selected from code: open its ancestors
-      for (flecs::entity e = selected_.parent(); e.id() != 0; e = e.parent()) {
+      for (flecs::entity e = state_.selected.parent(); e.id() != 0; e = e.parent()) {
         if (!std::ranges::contains(expanded, e.id())) {
           expanded.push_back(e.id());
         }
@@ -1492,7 +1274,7 @@ class Inspector final : public DevHooks {
         }
       }
     }
-    const flecs::entity shown = shownInTree(selected_, roots, filter_);
+    const flecs::entity shown = shownInTree(state_.selected, roots, filter_);
     const std::optional<std::uint64_t> selected =
         shown.is_valid() ? std::optional{shown.id()} : std::optional<std::uint64_t>{};
     if (items != view.items || expanded != view.expanded || selected != view.selected) {
@@ -1522,19 +1304,11 @@ class Inspector final : public DevHooks {
   enum class Holder : std::uint8_t { None, Application, Inspector };
 
   DevToolsConfig config_;
+  InspectorState state_;
+  AppSelection app_{state_};
   UiInput devInput_{};  // the Inspector's share of this frame's input (beforeUpdate)
   Holder holder_{Holder::None};
   bool wasDown_{false};
-  bool selectMode_{true};
-  PointerUse main_;
-  std::map<flecs::entity_t, PointerUse> natives_;  // the application's native windows
-  ClickPicker picker_;
-  std::unique_ptr<HoverOverlay> overlay_;  // in the Inspector's world (made with it)
-  flecs::entity hoverWindow_;  // the application's window root the overlay is drawn in
-  std::unique_ptr<SelectionOverlay> selection_;  // the selection's outline and handles
-  flecs::entity selectionWindow_;  // the application's window root that shows the selection
-  flecs::entity shownSelection_;
-  std::optional<HandleDrag> drag_;  // a handle being dragged
   // The selection's handles in the render view (through its fit), a drag of one, and what
   // clicks there select.
   std::unique_ptr<SelectionOverlay> viewSelection_;
@@ -1550,10 +1324,7 @@ class Inspector final : public DevHooks {
   std::optional<glm::vec2> spacePan_;   // panning by such a drag: where the pointer was last
   std::optional<glm::vec2> middlePan_;  // ... by the middle button
   bool middleWasDown_{false};
-  static constexpr float kLargeNudge = 10.0F;  // pixels an arrow key moves with Shift held
-  flecs::entity_t dragWindow_{0};   // ... in this window of the application
   flecs::entity selectSwitch_;
-  const IRenderer* renderer_{nullptr};  // the application's, from the last update (measures text)
   bool keysToInspector_{false};
   bool enabled_{false};
   bool closeRequested_{false};
@@ -1563,26 +1334,19 @@ class Inspector final : public DevHooks {
   std::unique_ptr<flecs::world> world_;
   std::unique_ptr<UiSystem> ui_;
   flecs::entity root_;
-  flecs::entity window_;
   flecs::entity dock_;  // the panels' dock space in the window
   static constexpr std::string_view kDockGroup = "plum-dev";
   flecs::entity count_;
   std::size_t shownCount_{0};
   // The entity tree.
-  flecs::entity appRoot_;  // the application's root (its world is the inspected one)
   flecs::entity tree_;
   EntityTreeFilter filter_;
-  flecs::entity selected_;  // in the application's world
   bool revealSelection_{false};  // selected from code: expand its ancestors at the next refresh
   bool expandRoots_{false};      // opened without kept expansion: expand the top entities
   bool expandMatches_{false};    // the filter text changed: expand the paths to its matches
   std::vector<std::uint64_t> unfilteredExpanded_;  // expanded before the filter text was typed
   std::vector<std::uint64_t> keptExpanded_;        // expanded when the window last closed
-  // The detail panel and the undo stack of every edit the Inspector makes (kept while the
-  // window is closed: the shortcuts work again when it reopens).
-  UndoStack history_;
-  int writes_{0};         // changes the Inspector made to the application's world
-  int laidOutWrites_{0};  // ... of which the application was laid out again after
+  int laidOutWrites_{0};  // the edits the application was laid out again after (InspectorState::writes)
   std::unique_ptr<DetailPanel> detail_;
   std::unique_ptr<StructureEditor> editor_;  // the tree's structure edits
   flecs::entity clipboard_;  // copied or cut in the tree (application's world)

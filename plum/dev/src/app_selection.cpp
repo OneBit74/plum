@@ -1,0 +1,198 @@
+#include "app_selection.hpp"
+
+#include <string>
+
+#include "plum/ecs/frames.hpp"
+#include "plum/ecs/native_window.hpp"
+
+namespace plum::dev {
+
+void AppSelection::makeOverlays(flecs::world& inspectorWorld, float textSize) {
+  hover_ = std::make_unique<HoverOverlay>(inspectorWorld, textSize);
+  handles_ = std::make_unique<SelectionOverlay>(inspectorWorld, textSize);
+}
+
+void AppSelection::setSelectMode(bool on) {
+  selectMode_ = on;
+  if (!on && hover_) {
+    hover_->hide();
+  }
+}
+
+// What the application's window whose scene is `windowRoot` gets of `pointer`: in select
+// mode nothing (the pointer over nothing, no buttons or wheel), and a press selects what
+// is drawn there (ClickPicker); outside it a press with Alt held does the same, and the
+// application sees nothing of that press until its release.
+//
+// A press on a handle of the selection (in select mode or not) drags it instead. In select
+// mode the pivot moves too, and the area inside the selection's outline moves the entity,
+// once the pointer has gone a few pixels; released before, the press counts as a click
+// there.
+PointerState AppSelection::takePointer(flecs::entity windowRoot, const PointerState& pointer, PointerUse& use) {
+  use.position = pointer.position;
+  use.inside = pointer.inside;
+  for (const PointerButtonEvent& change : buttonTransitions(pointer, use.wasDown)) {
+    if (!change.down) {
+      if (drag_ && dragWindow_ == windowRoot.id()) {
+        drag_->update(change.position, pointer.modifiers);
+        endDrag(windowRoot);
+      }
+      continue;
+    }
+    const Handle handle = handles_ && selectionWindow_ == windowRoot ? handles_->hit(change.position) : Handle::None;
+    // The move area and the pivot lie inside the entity: outside select mode they are
+    // the application's.
+    const bool inside = handle == Handle::Move || handle == Handle::Pivot;
+    if (handle != Handle::None && (!inside || selectMode_) && !drag_) {
+      use.devHolds = true;
+      drag_.emplace(*handles_, handle, change.position, pointer.modifiers);
+      dragWindow_ = windowRoot.id();
+    } else if (selectMode_ || pointer.modifiers.alt) {
+      use.devHolds = true;
+      state_.select(picker_.click(windowRoot, change.position, state_.selection(), state_.renderer));
+    }
+  }
+  if (drag_ && dragWindow_ == windowRoot.id()) {
+    drag_->update(pointer.position, pointer.modifiers);
+  }
+  use.wasDown = pointer.primaryDown;
+  const bool take = selectMode_ || use.devHolds;
+  if (!pointer.primaryDown) {
+    use.devHolds = false;  // released (this frame's release is still taken)
+  }
+  return take ? PointerState{.position = glm::vec2{-1.0e6F}} : pointer;
+}
+
+// A drag of a handle ended: one undo step. A press on the move area that did not move is
+// a click there (what a click selects, see ClickPicker).
+void AppSelection::endDrag(flecs::entity windowRoot) {
+  const bool moved = drag_->finish(state_.history);
+  const Handle handle = drag_->handle();
+  const glm::vec2 at = drag_->startPoint();
+  drag_.reset();
+  if (handle == Handle::Move && !moved) {
+    state_.select(picker_.click(windowRoot, at, state_.selection(), state_.renderer));
+  } else {
+    picker_.forget();  // the next click on the same place selects, it does not step up
+  }
+}
+
+// Whether `point` in the window whose scene is `windowRoot` is on a handle of the
+// selection (the hover outline leaves the handles alone), or a drag goes on.
+bool AppSelection::onHandle(flecs::entity windowRoot, glm::vec2 point) const {
+  if (drag_) {
+    return true;
+  }
+  if (!handles_ || selectionWindow_ != windowRoot) {
+    return false;
+  }
+  const Handle handle = handles_->hit(point);
+  return handle != Handle::None && handle != Handle::Move && (handle != Handle::Pivot || selectMode_);
+}
+
+// The entity under the pointer in select mode, outlined: in the main window or the
+// application's native window the pointer is in.
+void AppSelection::updateHover(UiSystem& ui, const IRenderer& renderer) {
+  const flecs::entity root = state_.appRoot;
+  flecs::entity target;
+  hoverWindow_ = {};
+  glm::vec2 size{0.0F};
+  if (selectMode_ && main_.inside && !onHandle(root, main_.position)) {
+    target = pickVisual(root, main_.position, &renderer);
+    hoverWindow_ = root;
+    const WindowViewport* viewport = root.try_get<WindowViewport>();
+    size = viewport != nullptr ? viewport->size : renderer.viewportSize();
+  }
+  for (auto it = natives_.begin(); it != natives_.end();) {
+    const flecs::entity window{root.world().c_ptr(), it->first};
+    if (!window.is_alive() || ui.nativeWindow(window) == nullptr) {
+      it = natives_.erase(it);
+      continue;
+    }
+    if (selectMode_ && !hoverWindow_.is_valid() && it->second.inside && !onHandle(window, it->second.position)) {
+      target = pickVisual(window, it->second.position, &renderer);
+      hoverWindow_ = window;
+      const WindowViewport* viewport = window.try_get<WindowViewport>();
+      size = viewport != nullptr ? viewport->size : glm::vec2{0.0F};
+    }
+    ++it;
+  }
+  if (target != hover_->target()) {
+    requestFrame(root.world());  // drawn where the pointer is now
+  }
+  hover_->show(target, ClipRect{glm::vec2{0.0F}, size}, renderer);
+}
+
+// The window is the one that shows the selection (none for an entity outside every window).
+void AppSelection::showHandles(UiSystem& ui, const IRenderer& renderer) {
+  const flecs::entity target = state_.selection();
+  selectionWindow_ = {};
+  for (flecs::entity e = target; e.id() != 0; e = e.parent()) {
+    if (e == state_.appRoot || (e.has<NativeWindow>() && ui.nativeWindow(e) != nullptr)) {
+      selectionWindow_ = e;
+      break;
+    }
+  }
+  if (!selectionWindow_.is_valid()) {
+    handles_->hide();
+  } else {
+    handles_->show(target, state_.appRoot, renderer);
+  }
+  if (handles_->target() != shownSelection_) {
+    shownSelection_ = handles_->target();
+    requestFrame(state_.appRoot.world());  // drawn (or gone) in the next frame
+  }
+}
+
+void AppSelection::setPivot(glm::vec2 local, const IRenderer& renderer) {
+  handles_->setPivot(local);
+  if (handles_->target().is_valid()) {
+    handles_->show(handles_->target(), state_.appRoot, renderer);
+  }
+}
+
+void AppSelection::showReadout(const IRenderer& renderer) {
+  if (!handles_->target().is_valid()) {
+    return;
+  }
+  const WindowViewport* viewport = selectionWindow_.try_get<WindowViewport>();
+  const glm::vec2 size = viewport != nullptr ? viewport->size : renderer.viewportSize();
+  handles_->showReadout(drag_ ? drag_->readout() : "", drag_ ? drag_->point() : glm::vec2{0.0F},
+                        ClipRect{glm::vec2{0.0F}, size}, renderer);
+}
+
+void AppSelection::cancelDrag() {
+  if (drag_) {
+    drag_->cancel();
+    drag_.reset();
+    picker_.forget();
+  }
+}
+
+void AppSelection::close() {
+  if (drag_) {
+    drag_->finish(state_.history);
+    drag_.reset();
+  }
+  if (handles_) {
+    handles_->hide();
+  }
+}
+
+void AppSelection::draw(const UiSystem& ui, IRenderer& renderer) const {
+  const auto drawIn = [&](flecs::entity window, const auto& overlay) {
+    if (window == state_.appRoot) {
+      overlay.draw(renderer);  // the main window's surface is current
+    } else if (window.is_alive()) {
+      drawInOsWindow(ui, window, renderer, [&overlay](IRenderer& r) { overlay.draw(r); });
+    }
+  };
+  if (handles_ && handles_->target().is_valid()) {
+    drawIn(selectionWindow_, *handles_);
+  }
+  if (hover_ && hover_->target().is_valid()) {
+    drawIn(hoverWindow_, *hover_);
+  }
+}
+
+}  // namespace plum::dev

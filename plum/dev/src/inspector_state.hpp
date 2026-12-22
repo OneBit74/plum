@@ -1,0 +1,64 @@
+#pragma once
+
+// What the Inspector's parts share (dev_mode.cpp owns it): the selection, the undo stack of
+// every edit, and where things are shown. The parts know this and each other as they need,
+// not the Inspector.
+
+#include <functional>
+#include <optional>
+
+#include <flecs.h>
+#include <glm/glm.hpp>
+
+#include "plum/core/undo.hpp"
+#include "plum/ecs/ui.hpp"
+#include "plum/platform/input.hpp"
+#include "plum/render/renderer.hpp"
+
+namespace plum::dev {
+
+struct InspectorState {
+  // --- The application's world ---
+  flecs::entity appRoot{};  // its root (its world is the inspected one)
+  flecs::entity selected{};  // as last chosen; it may be gone by now: see selection()
+  /// Selects an entity as a click does: also brings the tree that lists it to the front.
+  std::function<void(flecs::entity)> select{};
+  /// Every edit the Inspector makes (kept while its window is closed: the shortcuts work
+  /// again when it reopens).
+  UndoStack history{};
+  int writes{0};  // changes the Inspector made: the application is laid out again after them
+  const IRenderer* renderer{nullptr};  // the application's, from the last update (measures text)
+
+  // --- The Inspector's own world ---
+  flecs::entity window{};  // the Inspector's window; invalid while it is closed
+
+  /// The selected entity; invalid when it was deleted.
+  [[nodiscard]] flecs::entity selection() const;
+  /// The Inspector window that shows `panel`: the Inspector's own, or the window its
+  /// torn-off tab went into.
+  [[nodiscard]] flecs::entity windowOf(flecs::entity panel) const;
+};
+
+/// An arrow key moves `entity` by a pixel, with Shift by ten; a held key is one undo step.
+/// `shown`: see nudge(). Whether it did.
+bool nudgeKey(InspectorState& state, const KeyEvent& key, flecs::entity entity, flecs::entity shown);
+
+/// Draws into the surface of `window`'s OS window, then makes the surface before it current
+/// again (as UiSystem::draw does). False, and nothing drawn: it has no OS window.
+template <typename F>
+bool drawInOsWindow(const UiSystem& ui, flecs::entity window, IRenderer& renderer, F draw) {
+  const std::optional<SurfaceId> surface = ui.nativeSurface(window);
+  const IWindow* os = ui.nativeWindow(window);
+  if (!surface || os == nullptr) {
+    return false;
+  }
+  const SurfaceId before = renderer.currentSurface();
+  const float mainScale = renderer.contentScale();
+  const glm::vec2 mainSize = glm::round(renderer.viewportSize() * mainScale);
+  renderer.beginSurface(*surface, os->framebufferSize(), os->contentScale());
+  draw(renderer);
+  renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
+  return true;
+}
+
+}  // namespace plum::dev
