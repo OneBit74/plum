@@ -1836,6 +1836,28 @@ int inspectorWindows(const UiSystem& ui) {
   return count;
 }
 
+TEST_F(RenderViewTest, TheMiddleButtonPansTheViewInAWindowOfItsOwnToo) {
+  const flecs::entity card = spawn(root, Transform2D{.position = {300, 200}}, BoxVisual{.size = {200, 100}, .pivot = {0, 0}});
+  selectAndShow(card);
+  ASSERT_TRUE(detachTab(stackWith(ui, "Render"), 0, {900, 100}).is_valid());
+  frame();
+  frame();
+  ASSERT_EQ(system.made.size(), 2U);
+  testing_support::FakeWindow& window = *system.made.back();
+  const glm::vec2 on = shown({400, 250});
+  const auto middle = [&](glm::vec2 at, bool down) {
+    window.pointerState = {.position = at, .middleDown = down, .inside = true};
+    frame();
+  };
+  middle(on, false);
+  const glm::mat3 before = *dev::renderViewTransform(ui);
+  middle(on, true);
+  middle(on + glm::vec2{30, -12}, true);
+  const glm::vec2 panned = glm::vec2{(*dev::renderViewTransform(ui))[2]} - glm::vec2{before[2]};
+  EXPECT_NEAR(glm::distance(panned, glm::vec2{30, -12}), 0.0F, 1.0e-3F);
+  middle(on + glm::vec2{30, -12}, false);
+}
+
 TEST_F(RenderViewTest, ThePanelsAreTabsOfADockAndTheRenderViewFollowsItsTab) {
   const flecs::entity box = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {30, 30}});
   selectAndShow(box);

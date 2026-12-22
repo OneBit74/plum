@@ -20,6 +20,9 @@ void setShown(flecs::entity e, bool shown);
 /// Whether `e` shows: alive, and neither it nor anything around it is Hidden (the page of a
 /// tab in the background of its stack is).
 [[nodiscard]] bool isShown(flecs::entity e);
+/// Whether `at` (pixels of the window `panel` is in) is on `panel`, in its own coordinates, and
+/// the panel shows.
+[[nodiscard]] bool isOnPanel(flecs::entity panel, glm::vec2 at);
 /// Squares of two shades of the theme's Surface color over `area` cut to `clip`: the
 /// backdrop that shows where something drawn over it is translucent.
 void drawCheckers(IRenderer& renderer, const Theme& theme, const ClipRect& area, const ClipRect& clip,

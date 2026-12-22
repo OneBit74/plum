@@ -67,6 +67,10 @@ void setShown(flecs::entity e, bool shown) {
 
 bool isShown(flecs::entity e) { return e.is_valid() && e.is_alive() && !detail::hiddenInTree(e); }
 
+bool isOnPanel(flecs::entity panel, glm::vec2 at) {
+  return isShown(panel) && detail::localInRect(panel, at).has_value();
+}
+
 void drawCheckers(IRenderer& renderer, const Theme& theme, const ClipRect& area, const ClipRect& clip,
                   const EffectiveDrawOrder& order) {
   const ClipRect shown{glm::max(area.min, clip.min), glm::min(area.max, clip.max)};

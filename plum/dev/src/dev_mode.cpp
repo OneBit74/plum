@@ -444,17 +444,13 @@ class Inspector final : public DevHooks {
     flecs::entity outlined{};   // in the render view
   };
 
-  // Whether `at` (Inspector window pixels) is on a panel that shows, in its own coordinates.
-  [[nodiscard]] bool isOnPanel(flecs::entity panel, glm::vec2 at) const {
-    if (!panel.is_valid() || !panel.is_alive() || !isShown(panel) || state_.windowOf(panel) != state_.windowOf(assets_->tree())) {
-      return false;
-    }
-    return detail::localInRect(panel, at).has_value();
-  }
-
   [[nodiscard]] AssetDrop assetDropAt(const std::string& path, AssetKind kind, glm::vec2 at) const {
-    const bool onDetails = detail_ && isOnPanel(detail_->panel(), at);
-    const bool onRender = !onDetails && render_ && isOnPanel(render_->panel(), at);
+    // `at` is in the window of the Assets panel: a panel torn off into another is not there.
+    const auto isThere = [&](flecs::entity panel) {
+      return state_.windowOf(panel) == state_.windowOf(assets_->tree()) && isOnPanel(panel, at);
+    };
+    const bool onDetails = detail_ && isThere(detail_->panel());
+    const bool onRender = !onDetails && render_ && isThere(render_->panel());
     const std::string file = path.substr(path.rfind('/') + 1);
     if (!onDetails && !onRender) {
       return {.says = file};
