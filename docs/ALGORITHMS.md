@@ -634,7 +634,10 @@ in the same commit (see `CLAUDE.md`).
   their path. A test walks all components under `plum.` after building every widget and
   fails on one without a role or a shown one without fields.
 - **Field access.** A flecs meta cursor walks a dotted path (`ecs_meta_try_dotmember`) to
-  the field's address and type; reading serializes from there (`ecs_ptr_to_json`).
+  the field's address and type; reading serializes from there (`valueToJson`: a walk through
+  structs, arrays and lists that writes numbers itself, the shortest text that reads back the
+  same, and leaves the rest to `ecs_ptr_to_json`). Before parsing, one pass over the text
+  turns `\u` escapes into UTF-8 and drops the plus sign of exponents, which flecs does not read.
 - **Writes are all or nothing:** the field is copied (`ScratchValue`, using the type's
   copy hook), the JSON parsed into the copy, and only a parse that consumed the whole text
   is copied back. Then `modified` (OnSet observers run as after `set`) and
@@ -680,7 +683,7 @@ in the same commit (see `CLAUDE.md`).
   that return tuples of their arguments, applied to entities by overload resolution.
   Parsed: recursive descent with the reflection (flecs meta) as its type information, into
   a tree of items whose values are written straight into default-constructed components (not
-  through flecs' JSON, which loses large and tiny numbers and control characters); the tree
+  through JSON); the tree
   is applied after the whole text was accepted. Both use `detail::TemplateBuilder`, which
   resolves `link` paths once all entities exist and destroys the template on an error. The
   writer walks values in memory the same way, leaves out members equal to the default

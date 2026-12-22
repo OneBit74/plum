@@ -1,30 +1,186 @@
 #include "value_json.hpp"
 
 #include <charconv>
+#include <cmath>
+#include <cstdint>
+#include <system_error>
+#include <utility>
 
 namespace plum::detail {
 
-std::optional<std::string> valueToJson(const flecs::world& world, flecs::entity_t type, const void* value) {
+namespace {
+
+// The shortest text that reads back as the same number; JSON has no infinities (quoted, as
+// flecs reads them).
+template <typename T>
+std::string numberText(T value) {
+  if (std::isnan(value)) {
+    return R"("NaN")";
+  }
+  if (std::isinf(value)) {
+    return value < 0 ? R"("-Inf")" : R"("Inf")";
+  }
+  char text[32];
+  // flecs reads long digits without a point as an int64: large numbers with an exponent.
+  const std::to_chars_result result = std::abs(value) >= T{1e15}
+                                          ? std::to_chars(text, text + sizeof text, value, std::chars_format::scientific)
+                                          : std::to_chars(text, text + sizeof text, value);
+  return {text, result.ptr};
+}
+
+bool append(std::string& out, const flecs::world& world, flecs::entity_t type, const void* value);
+
+// "[a, b]" from `count` elements; `at(i)` is where element i lies.
+template <typename At>
+bool appendList(std::string& out, const flecs::world& world, flecs::entity_t type, std::size_t count, const At& at) {
+  out += '[';
+  for (std::size_t i = 0; i < count; ++i) {
+    out += i > 0 ? ", " : "";
+    if (!append(out, world, type, at(i))) {
+      return false;
+    }
+  }
+  out += ']';
+  return true;
+}
+
+bool appendArray(std::string& out, const flecs::world& world, flecs::entity_t type, std::size_t count, const void* first) {
+  const ecs_type_info_t* info = ecs_get_type_info(world, type);
+  return info != nullptr && appendList(out, world, type, count, [&](std::size_t i) {
+    return static_cast<const char*>(first) + (i * static_cast<std::size_t>(info->size));
+  });
+}
+
+// Walks the types that can hold numbers and writes those itself: flecs keeps ten decimals
+// (tiny numbers become 0) and drops the sign of -infinity. The rest is flecs' to write.
+bool append(std::string& out, const flecs::world& world, flecs::entity_t type, const void* value) {
+  const flecs::entity described = world.entity(type);
+  if (const EcsPrimitive* primitive = described.try_get<EcsPrimitive>();
+      primitive != nullptr && (primitive->kind == EcsF32 || primitive->kind == EcsF64)) {
+    out += primitive->kind == EcsF32 ? numberText(*static_cast<const float*>(value))
+                                     : numberText(*static_cast<const double*>(value));
+    return true;
+  }
+  if (const EcsOpaque* opaque = described.try_get<EcsOpaque>()) {
+    const EcsVector* list = world.entity(opaque->as_type).try_get<EcsVector>();
+    if (list != nullptr && opaque->count != nullptr && opaque->ensure_element != nullptr) {
+      return appendList(out, world, list->type, opaque->count(value), [&](std::size_t i) {
+        return opaque->ensure_element(const_cast<void*>(value), i);  // it exists: nothing changes
+      });
+    }
+  } else if (const EcsArray* array = described.try_get<EcsArray>()) {
+    return appendArray(out, world, array->type, static_cast<std::size_t>(array->count), value);
+  } else if (const EcsStruct* description = described.try_get<EcsStruct>()) {
+    const auto* members = static_cast<const ecs_member_t*>(description->members.array);
+    out += '{';
+    for (std::int32_t i = 0; i < description->members.count; ++i) {
+      const ecs_member_t& member = members[i];
+      const void* at = static_cast<const char*>(value) + member.offset;
+      out += i > 0 ? ", \"" : "\"";
+      out += member.name;
+      out += "\":";
+      if (!(member.count > 0 ? appendArray(out, world, member.type, static_cast<std::size_t>(member.count), at)
+                             : append(out, world, member.type, at))) {
+        return false;
+      }
+    }
+    out += '}';
+    return true;
+  }
   char* json = ecs_ptr_to_json(world, type, value);
   if (json == nullptr) {
+    return false;
+  }
+  out += json;
+  ecs_os_free(json);
+  return true;
+}
+
+void appendUtf8(std::string& out, std::uint32_t code) {
+  if (code < 0x80) {
+    out += static_cast<char>(code);
+  } else if (code < 0x800) {
+    out += static_cast<char>(0xC0U | (code >> 6U));
+    out += static_cast<char>(0x80U | (code & 0x3FU));
+  } else if (code < 0x10000) {
+    out += static_cast<char>(0xE0U | (code >> 12U));
+    out += static_cast<char>(0x80U | ((code >> 6U) & 0x3FU));
+    out += static_cast<char>(0x80U | (code & 0x3FU));
+  } else {
+    out += static_cast<char>(0xF0U | (code >> 18U));
+    out += static_cast<char>(0x80U | ((code >> 12U) & 0x3FU));
+    out += static_cast<char>(0x80U | ((code >> 6U) & 0x3FU));
+    out += static_cast<char>(0x80U | (code & 0x3FU));
+  }
+}
+
+// The four hex digits at `at`; nullopt when they are not there.
+std::optional<std::uint32_t> hexAt(std::string_view json, std::size_t at) {
+  std::uint32_t code = 0;
+  if (at + 4 > json.size()) {
     return std::nullopt;
   }
-  std::string text{json};
-  ecs_os_free(json);
-  return text;
+  const char* end = json.data() + at + 4;
+  const std::from_chars_result result = std::from_chars(json.data() + at, end, code, 16);
+  return result.ec == std::errc{} && result.ptr == end ? std::optional{code} : std::nullopt;
+}
+
+// The same JSON in the part of it that flecs reads: it knows no \u escapes (which it writes
+// itself for control characters) and no plus sign in an exponent. What is no JSON stays as
+// it is, for flecs to refuse.
+std::string forFlecs(std::string_view json) {
+  std::string out;
+  out.reserve(json.size() + 1);
+  bool inString = false;
+  for (std::size_t i = 0; i < json.size(); ++i) {
+    const char c = json[i];
+    if (!inString) {
+      inString = c == '"';
+      const bool plusOfExponent = c == '+' && i > 0 && (json[i - 1] == 'e' || json[i - 1] == 'E');
+      out += plusOfExponent ? "" : std::string_view{&c, 1};
+      continue;
+    }
+    if (c != '\\' || i + 1 == json.size()) {
+      inString = c != '"';
+      out += c;
+      continue;
+    }
+    const char escaped = json[++i];
+    std::optional<std::uint32_t> code = escaped == 'u' ? hexAt(json, i + 1) : std::nullopt;
+    if (!code || *code == 0) {  // zero would end the text
+      out += escaped == '/' ? "" : "\\";
+      out += escaped;
+      continue;
+    }
+    i += 4;
+    if (*code >= 0xD800 && *code < 0xDC00 && json.substr(i + 1, 2) == "\\u") {  // the first half of a pair
+      if (const std::optional<std::uint32_t> low = hexAt(json, i + 3); low && *low >= 0xDC00 && *low < 0xE000) {
+        code = 0x10000 + ((*code - 0xD800) << 10U) + (*low - 0xDC00);
+        i += 6;
+      }
+    }
+    if (*code == '"' || *code == '\\') {
+      out += '\\';
+    }
+    appendUtf8(out, *code);
+  }
+  return out;
+}
+
+}  // namespace
+
+std::optional<std::string> valueToJson(const flecs::world& world, flecs::entity_t type, const void* value) {
+  std::string text;
+  return append(text, world, type, value) ? std::optional{std::move(text)} : std::nullopt;
 }
 
 bool valueFromJson(const flecs::world& world, flecs::entity_t type, void* into, std::string_view json) {
-  const std::string text{json};  // ends with the zero flecs needs
+  const std::string text = forFlecs(json);  // ends with the zero flecs needs
   const char* end = ecs_ptr_from_json(world, type, into, text.c_str(), nullptr);
   return end != nullptr && *end == '\0';
 }
 
-std::string numberJson(float value) {
-  char text[32];
-  const std::to_chars_result result = std::to_chars(text, text + sizeof text, value);
-  return {text, result.ptr};
-}
+std::string numberJson(float value) { return numberText(value); }
 
 std::optional<ValueLocation> locateMember(const flecs::world& world, flecs::entity_t type, void* value,
                                           std::string_view path) {

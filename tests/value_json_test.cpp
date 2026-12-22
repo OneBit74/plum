@@ -1,6 +1,13 @@
 // The internal helpers for values as JSON (what fields, copies and the Inspector go through).
 #include "value_json.hpp"
 
+#include <cmath>
+#include <limits>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
 #include <gtest/gtest.h>
 
 #include "plum/ecs/components.hpp"
@@ -34,9 +41,52 @@ TEST_F(ValueJsonTest, OnlyAWholeTextFits) {
 }
 
 TEST_F(ValueJsonTest, NumbersReadBackAsTheSameFloat) {
-  for (const float value : {0.0F, 0.1F, -12.75F, 1.0F / 3.0F, 1234567.0F, 1e-7F}) {
+  using Limits = std::numeric_limits<float>;
+  for (const float value : {0.0F, 0.1F, -12.75F, 1.0F / 3.0F, 1234567.0F, 1e-7F, 1e9F, 1e15F, 1e20F, -2.5e25F, Limits::max(),
+                            Limits::min(), Limits::denorm_min(), Limits::infinity(), -Limits::infinity()}) {
     EXPECT_EQ(parseJson<float>(world, numberJson(value)), value) << numberJson(value);
+    // The same inside a component.
+    const Transform2D transform{.position = {value, 1.0F}};
+    const std::string json = valueToJson(world, world.component<Transform2D>(), &transform).value_or("");
+    const std::optional<Transform2D> back = parseJson<Transform2D>(world, json);
+    ASSERT_TRUE(back) << json;
+    EXPECT_EQ(back->position, transform.position) << json;
   }
+  const std::optional<float> nan = parseJson<float>(world, numberJson(Limits::quiet_NaN()));
+  EXPECT_TRUE(nan && std::isnan(*nan));
+  for (const double value : {0.1234567890123456, 123456789012345680000.0, 9007199254740993.0, 5e-324}) {
+    double back = 0.0;
+    const std::string json = valueToJson(world, flecs::F64, &value).value_or("");
+    EXPECT_TRUE(valueFromJson(world, flecs::F64, &back, json)) << json;
+    EXPECT_EQ(back, value) << json;
+  }
+}
+
+TEST_F(ValueJsonTest, ListsAndOptionalsKeepTheirNumbers) {
+  const std::vector<float> list{1e-20F, 1e20F, 3.0F};
+  const std::optional<std::string> json = valueToJson(world, world.component<std::vector<float>>(), &list);
+  EXPECT_EQ(json, "[1e-20, 1e+20, 3]");
+  EXPECT_EQ(parseJson<std::vector<float>>(world, *json), list);
+  const std::optional<float> none;
+  EXPECT_EQ(valueToJson(world, world.component<std::optional<float>>(), &none), "[]");
+}
+
+TEST_F(ValueJsonTest, EveryCharacterComesBack) {
+  for (int c = 1; c < 256; ++c) {
+    const std::string text = std::string{"e"} + static_cast<char>(c) + "+1";
+    const std::optional<std::string> json = valueToJson(world, world.component<std::string>(), &text);
+    ASSERT_TRUE(json);
+    EXPECT_EQ(parseJson<std::string>(world, *json), text) << c;
+  }
+}
+
+TEST_F(ValueJsonTest, EscapesAreReadAsJsonDefinesThem) {
+  const auto read = [this](std::string_view json) { return parseJson<std::string>(world, json); };
+  EXPECT_EQ(read(R"("\u00e9\u20AC\ud83d\ude00")"), "\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80");
+  EXPECT_EQ(read(R"("a\u0022b\u005cc\/d")"), "a\"b\\c/d");
+  EXPECT_EQ(read(R"("\\u0041")"), R"(\u0041)");  // an escaped backslash, no escape after it
+  EXPECT_FALSE(read(R"("\u00g1")"));
+  EXPECT_FALSE(read(R"("open)"));
 }
 
 TEST_F(ValueJsonTest, MembersAreFoundByTheirPath) {

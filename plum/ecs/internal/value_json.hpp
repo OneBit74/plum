@@ -25,7 +25,8 @@ template <typename T>
   return valueFromJson(world, world.component<T>(), &value, json) ? std::optional{value} : std::nullopt;
 }
 
-/// A JSON number that reads back as the same float.
+/// A JSON number that reads back as the same float (infinities and NaN: "Inf", "-Inf",
+/// "NaN" in quotes).
 [[nodiscard]] std::string numberJson(float value);
 
 /// Where a value or a part of it lies, and its type.
