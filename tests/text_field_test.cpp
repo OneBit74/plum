@@ -13,6 +13,7 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/text/text_layout.hpp"
+#include "fake_windows.hpp"
 #include "mocks.hpp"
 
 namespace {
@@ -27,12 +28,7 @@ using plum::TextField;
 using ::testing::_;
 using ::testing::NiceMock;
 
-class FakeClipboard : public plum::IClipboard {
- public:
-  [[nodiscard]] std::string clipboardText() const override { return text; }
-  void setClipboardText(std::string_view value) override { text = value; }
-  std::string text;
-};
+using plum::testing_support::FakeClipboard;
 
 KeyEvent key(Key k, bool control = false, bool shift = false) {
   return {k, KeyAction::Press, {.shift = shift, .control = control}};

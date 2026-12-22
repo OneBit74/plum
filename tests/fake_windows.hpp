@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -19,12 +20,22 @@
 
 namespace plum::testing_support {
 
-// A window whose input and size the test sets.
+// A clipboard of its own.
+class FakeClipboard final : public plum::IClipboard {
+ public:
+  [[nodiscard]] std::string clipboardText() const override { return text; }
+  void setClipboardText(std::string_view copied) override { text = copied; }
+  std::string text;
+};
+
+// A window whose input and size the test sets, on a screen with `contentScale` physical
+// pixels per logical one. It opens where, and maximized or full screen as, it was asked to.
 class FakeWindow final : public plum::IWindow {
  public:
-  explicit FakeWindow(plum::WindowConfig windowConfig, bool* destroyed = nullptr)
-      : config(std::move(windowConfig)), destroyed_(destroyed) {
-    size = {this->config.width * 2, this->config.height * 2};  // a 2x screen
+  explicit FakeWindow(plum::WindowConfig windowConfig, float contentScale = 2.0F, bool* destroyed = nullptr)
+      : config(std::move(windowConfig)), place(config.position.value_or(glm::vec2{100, 100})),
+        maximized(config.maximized), fullscreen(config.fullscreen), scale_(contentScale), destroyed_(destroyed) {
+    setSize({static_cast<float>(config.width), static_cast<float>(config.height)});
   }
   ~FakeWindow() override {
     if (destroyed_ != nullptr) {
@@ -39,12 +50,12 @@ class FakeWindow final : public plum::IWindow {
   [[nodiscard]] bool hadInput() const override { return !events.empty(); }
   bool takeContentLost() override { return false; }
   [[nodiscard]] bool shouldClose() const override { return false; }
-  [[nodiscard]] bool isVisible() const override { return true; }
+  [[nodiscard]] bool isVisible() const override { return visible; }
   [[nodiscard]] bool isFocused() const override { return hasFocus; }
   void waitEvents(double) override {}
   void wake() override {}
   [[nodiscard]] plum::FramebufferSize framebufferSize() const override { return size; }
-  [[nodiscard]] float contentScale() const override { return 2.0F; }
+  [[nodiscard]] float contentScale() const override { return scale_; }
   [[nodiscard]] plum::PointerState pointer() const override { return pointerState; }
   [[nodiscard]] plum::NativeWindowHandle nativeHandle() const override { return {}; }
   [[nodiscard]] glm::vec2 screenPosition() const override { return place; }
@@ -58,7 +69,7 @@ class FakeWindow final : public plum::IWindow {
   [[nodiscard]] glm::vec2 toWindow(glm::vec2 screen) const override { return screen - screenPosition(); }
   void setTitle(std::string_view title) override { config.title = title; }
   void setSize(glm::vec2 logical) override {
-    size = {static_cast<int>(logical.x * 2), static_cast<int>(logical.y * 2)};
+    size = {static_cast<int>(logical.x * scale_), static_cast<int>(logical.y * scale_)};
   }
   void setMinimumSize(glm::vec2 logical) override { minimum = logical; }
   bool takeCloseRequest() override { return std::exchange(closeRequested, false); }
@@ -72,19 +83,23 @@ class FakeWindow final : public plum::IWindow {
   bool hasFocus{true};
   int focused{0};
   glm::vec2 minimum{0.0F};
-  glm::vec2 place{100, 100};  // on screen, wherever it was asked to open
+  glm::vec2 place;  // on screen
   bool maximized{false};
   bool fullscreen{false};
+  bool visible{true};
 
  private:
+  float scale_;
   bool* destroyed_;
 };
 
 class FakeWindowSystem final : public plum::IWindowSystem {
  public:
+  explicit FakeWindowSystem(float contentScale = 2.0F) : scale_(contentScale) {}
   [[nodiscard]] bool supportsWindows() const override { return true; }
   [[nodiscard]] std::unique_ptr<plum::IWindow> createWindow(const plum::WindowConfig& config) override {
-    auto window = std::make_unique<FakeWindow>(config, &destroyed);
+    auto window = std::make_unique<FakeWindow>(config, scale_, &destroyed);
+    window->place = opensAt.value_or(window->place);
     made.push_back(window.get());
     return window;
   }
@@ -96,7 +111,11 @@ class FakeWindowSystem final : public plum::IWindowSystem {
   [[nodiscard]] glm::vec2 cursorScreenPosition() const override { return {}; }
 
   std::vector<FakeWindow*> made;
+  std::optional<glm::vec2> opensAt;  // the system puts windows there, wherever they asked to be
   bool destroyed{false};
+
+ private:
+  float scale_;
 };
 
 // A screen-reader connection that is always active and keeps what it was sent.

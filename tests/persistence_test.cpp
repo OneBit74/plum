@@ -18,6 +18,7 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/settings/settings_store.hpp"
+#include "fake_windows.hpp"
 #include "ui_fixture.hpp"
 
 namespace plum {
@@ -26,6 +27,8 @@ namespace {
 using ::testing::_;
 using ::testing::NiceMock;
 using ::testing::Return;
+using testing_support::FakeWindow;
+using testing_support::FakeWindowSystem;
 
 // Saves into a map, after `delay` seconds.
 class MapBackend final : public ISettingsBackend {
@@ -39,63 +42,6 @@ class MapBackend final : public ISettingsBackend {
  private:
   SettingsValues* saved_;
   double delay_;
-};
-
-// An OS window that remembers where it was put (screen units are logical pixels).
-class PlacedWindow final : public IWindow {
- public:
-  explicit PlacedWindow(const WindowConfig& windowConfig)
-      : config(windowConfig), position(windowConfig.position.value_or(glm::vec2{0.0F})),
-        size(static_cast<float>(windowConfig.width), static_cast<float>(windowConfig.height)), maximized(windowConfig.maximized),
-        fullscreen(windowConfig.fullscreen) {}
-  void pollEvents() override {}
-  [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return {}; }
-  [[nodiscard]] bool hadInput() const override { return false; }
-  bool takeContentLost() override { return false; }
-  [[nodiscard]] bool shouldClose() const override { return false; }
-  [[nodiscard]] bool isVisible() const override { return visible; }
-  [[nodiscard]] bool isFocused() const override { return false; }
-  void waitEvents(double) override {}
-  void wake() override {}
-  [[nodiscard]] FramebufferSize framebufferSize() const override {
-    return {static_cast<int>(size.x), static_cast<int>(size.y)};
-  }
-  [[nodiscard]] float contentScale() const override { return 1.0F; }
-  [[nodiscard]] PointerState pointer() const override { return {}; }
-  [[nodiscard]] NativeWindowHandle nativeHandle() const override { return {}; }
-  [[nodiscard]] glm::vec2 screenPosition() const override { return position; }
-  void setScreenPosition(glm::vec2 p) override { position = p; }
-  void setSize(glm::vec2 s) override { size = s; }
-  [[nodiscard]] bool isMaximized() const override { return maximized; }
-  void setMaximized(bool m) override { maximized = m; }
-  [[nodiscard]] bool isFullscreen() const override { return fullscreen; }
-  void setFullscreen(bool f) override { fullscreen = f; }
-  [[nodiscard]] glm::vec2 toScreen(glm::vec2 local) const override { return position + local; }
-  [[nodiscard]] glm::vec2 toWindow(glm::vec2 screen) const override { return screen - position; }
-
-  WindowConfig config;
-  glm::vec2 position;
-  glm::vec2 size;
-  bool maximized{false};
-  bool fullscreen{false};
-  bool visible{true};
-};
-
-class PlacedWindowSystem final : public IWindowSystem {
- public:
-  [[nodiscard]] bool supportsWindows() const override { return true; }
-  [[nodiscard]] std::unique_ptr<IWindow> createWindow(const WindowConfig& config) override {
-    auto window = std::make_unique<PlacedWindow>(config);
-    made.push_back(window.get());
-    return window;
-  }
-  void pollEvents() override {}
-  void waitEvents(double) override {}
-  [[nodiscard]] bool hadInput() const override { return false; }
-  [[nodiscard]] bool anyVisible() const override { return true; }
-  [[nodiscard]] bool anyFocused() const override { return true; }
-  [[nodiscard]] glm::vec2 cursorScreenPosition() const override { return {}; }
-  std::vector<PlacedWindow*> made;
 };
 
 class PersistenceTest : public testing_support::UiFixture {
@@ -451,7 +397,7 @@ TEST_F(PersistenceTest, SavedSharesAreNotTheOnesADoubleClickBringsBack) {
 }
 
 TEST_F(PersistenceTest, NativeWindowsOpenWhereTheyWereAndFollowTheUsersMoves) {
-  PlacedWindowSystem system;
+  FakeWindowSystem system{1.0F};
   NiceMock<testing_support::MockWindow> mainWindow;
   ON_CALL(mainWindow, isVisible()).WillByDefault(Return(true));
   ON_CALL(renderer, addSurface(_)).WillByDefault(Return(SurfaceId{1}));
@@ -467,7 +413,7 @@ TEST_F(PersistenceTest, NativeWindowsOpenWhereTheyWereAndFollowTheUsersMoves) {
   EXPECT_EQ(system.made[0]->config.position, (glm::vec2{640, 120}));  // opened in place
   EXPECT_EQ(system.made[0]->config.width, 320);
   // The user moves and resizes it: the component and the saved values follow.
-  system.made[0]->position = {700, 90};
+  system.made[0]->place = {700, 90};
   system.made[0]->size = {400, 300};
   frame(0.1F);
   EXPECT_EQ(inspector.get<NativeWindow>().position, (glm::vec2{700, 90}));
@@ -476,11 +422,11 @@ TEST_F(PersistenceTest, NativeWindowsOpenWhereTheyWereAndFollowTheUsersMoves) {
   // Code moves it: the OS window follows.
   inspector.ensure<NativeWindow>().position = glm::vec2{10, 20};
   frame(0.2F);
-  EXPECT_EQ(system.made[0]->position, (glm::vec2{10, 20}));
+  EXPECT_EQ(system.made[0]->place, (glm::vec2{10, 20}));
 }
 
 TEST_F(PersistenceTest, MaximizedAndFullScreenNativeWindowsComeBackSoAndKeepTheirNormalPlace) {
-  PlacedWindowSystem system;
+  FakeWindowSystem system{1.0F};
   NiceMock<testing_support::MockWindow> mainWindow;
   ON_CALL(renderer, addSurface(_)).WillByDefault(Return(SurfaceId{1}));
   ui.setWindowSystem(&system, &mainWindow);
@@ -492,11 +438,11 @@ TEST_F(PersistenceTest, MaximizedAndFullScreenNativeWindowsComeBackSoAndKeepThei
   const flecs::entity tool = makeNativeWindow(world, {.title = "Tool"}).set<Persist>({"tool"});
   frame(0.0F);
   ASSERT_EQ(system.made.size(), 1U);
-  PlacedWindow& window = *system.made[0];
+  FakeWindow& window = *system.made[0];
   EXPECT_TRUE(window.config.maximized);  // opened maximized, over its normal place
   EXPECT_EQ(window.config.position, (glm::vec2{300, 200}));
   // Maximized, it shows another place and size: the normal ones stay saved.
-  window.position = {0, 25};
+  window.place = {0, 25};
   window.size = {1400, 850};
   frame(0.1F);
   EXPECT_EQ(tool.get<NativeWindow>().size, (glm::vec2{1400, 850}));
@@ -504,7 +450,7 @@ TEST_F(PersistenceTest, MaximizedAndFullScreenNativeWindowsComeBackSoAndKeepThei
   EXPECT_EQ(store.get<glm::vec2>("tool/size"), (glm::vec2{320, 240}));
   // The user leaves maximized: the component follows, the place is saved again.
   window.maximized = false;
-  window.position = {300, 200};
+  window.place = {300, 200};
   window.size = {320, 240};
   frame(0.2F);
   EXPECT_FALSE(tool.get<NativeWindow>().maximized);
@@ -532,8 +478,8 @@ TEST_F(PersistenceTest, AnInCanvasWindowSavedOutsideTheSmallerPageOpensInsideIt)
 }
 
 TEST_F(PersistenceTest, TheMainWindowIsSavedUnderItsKeyAndOpensFromIt) {
-  PlacedWindowSystem system;
-  PlacedWindow mainWindow({.width = 1000, .height = 700, .position = glm::vec2{50, 60}});
+  FakeWindowSystem system{1.0F};
+  FakeWindow mainWindow({.width = 1000, .height = 700, .position = glm::vec2{50, 60}}, 1.0F);
   ui.setWindowSystem(&system, &mainWindow);
   SettingsStore store;
   ui.setSettings(&store, "window/main");
@@ -541,12 +487,12 @@ TEST_F(PersistenceTest, TheMainWindowIsSavedUnderItsKeyAndOpensFromIt) {
   EXPECT_EQ(store.get<glm::vec2>("window/main/position"), (glm::vec2{50, 60}));
   EXPECT_EQ(store.get<glm::vec2>("window/main/size"), (glm::vec2{1000, 700}));
   mainWindow.visible = false;  // minimized: what it reports then is not kept
-  mainWindow.position = {-32000, -32000};
+  mainWindow.place = {-32000, -32000};
   frame(0.1F);
   EXPECT_EQ(store.get<glm::vec2>("window/main/position"), (glm::vec2{50, 60}));
   mainWindow.visible = true;
   mainWindow.maximized = true;  // the place it returns to stays saved
-  mainWindow.position = {0, 25};
+  mainWindow.place = {0, 25};
   frame(0.2F);
   EXPECT_EQ(store.get<glm::vec2>("window/main/position"), (glm::vec2{50, 60}));
   EXPECT_EQ(store.get<bool>("window/main/maximized"), true);

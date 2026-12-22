@@ -168,6 +168,7 @@ TEST_F(NativeWindowTest, TitleAndSizeFollowTheComponentAndAUserResizeReachesIt) 
 }
 
 TEST_F(NativeWindowTest, PositionFollowsTheComponentAndAUserMoveReachesIt) {
+  system.opensAt = glm::vec2{100, 100};
   const flecs::entity tool = plum::makeNativeWindow(world, {.title = "Tool"});
   frame();
   frame();

@@ -708,12 +708,7 @@ TEST_F(AssetFilterTest, ALinkBackToAFolderAroundItIsNotSearched) {
 }
 
 TEST_F(AssetFilterTest, TheMenuCopiesTheFilesPath) {
-  class FakeClipboard final : public IClipboard {
-   public:
-    [[nodiscard]] std::string clipboardText() const override { return text; }
-    void setClipboardText(std::string_view copied) override { text = copied; }
-    std::string text;
-  } clipboard;
+  testing_support::FakeClipboard clipboard;
   registerCaches();
   dev::install(*ui, {.clipboard = &clipboard});
   open();

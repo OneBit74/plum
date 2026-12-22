@@ -1,0 +1,304 @@
+// The Inspector's detail panel: the selected entity's components, editing their fields, adding
+// and removing them, as undo steps.
+#if PLUM_DEV_TOOLS
+
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/ecs/spawn.hpp"
+#include "plum/ecs/reflection.hpp"
+#include "plum/ecs/widgets.hpp"
+#include "dev_mode_fixture.hpp"
+#include "entity_tree.hpp"
+
+namespace plum {
+namespace {
+
+using ::testing::ElementsAre;
+using testing_support::DevModeTest;
+using testing_support::findInInspector;
+using testing_support::inInspector;
+
+class DetailPanelTest : public DevModeTest {};
+
+TEST_F(DetailPanelTest, TheDetailPanelShowsTheSelectedEntitysComponents) {
+  dev::setEnabled(ui, true);
+  const flecs::entity column = spawn(root, LayoutContainer{.direction = LayoutDirection::Column, .gap = 4});
+  const flecs::entity box = spawn(column, BoxVisual{.size = {40, 20}, .color = {1, 0, 0, 1}},
+                                  LayoutItem{SizeRule::fixed(40), SizeRule::fixed(20)},
+                                  InteractiveColors::fromBase({0.2F, 0.4F, 0.6F, 1.0F}));
+  frame();
+  EXPECT_FALSE(dev::detailEditor(ui, world.component<BoxVisual>(), "size.x").is_valid());  // nothing selected
+  dev::select(ui, box);
+  frame();
+
+  // Numbers, a struct's members below its name, enums, colors; computed components read only.
+  const flecs::entity sizeX = dev::detailEditor(ui, world.component<BoxVisual>(), "size.x");
+  ASSERT_TRUE(sizeX.is_valid());
+  EXPECT_EQ(sizeX.get<NumberField>().value, 40.0F);
+  EXPECT_FALSE(sizeX.get<NumberField>().buttons);
+  EXPECT_EQ(dev::detailEditor(ui, world.component<BoxVisual>(), "size.y").get<NumberField>().value, 20.0F);
+  const flecs::entity kind = dev::detailEditor(ui, world.component<LayoutItem>(), "width.kind");
+  ASSERT_TRUE(kind.is_valid());
+  const Dropdown& kinds = kind.get<Dropdown>();
+  ASSERT_GE(kinds.selected, 0);
+  EXPECT_EQ(kinds.options[static_cast<std::size_t>(kinds.selected)], "Fixed");
+  EXPECT_EQ(dev::detailEditor(ui, world.component<LayoutItem>(), "width.value").get<NumberField>().value, 40.0F);
+  EXPECT_EQ(dev::detailEditor(ui, world.component<BoxVisual>(), "color").get<ColorPicker>().color,
+            (glm::vec4{1, 0, 0, 1}));
+  const flecs::entity rect = dev::detailEditor(ui, world.component<LayoutRect>(), "size");
+  ASSERT_TRUE(rect.is_valid());
+  EXPECT_EQ(rect.get<TextVisual>().text, "40, 20");  // computed: the numbers, read only
+  // A world transform as the position, rotation and scale it places with.
+  const glm::vec2 at{box.get<WorldTransform2D>().matrix[2]};
+  EXPECT_EQ(dev::detailEditor(ui, world.component<WorldTransform2D>(), "position").get<TextVisual>().text,
+            std::to_string(static_cast<int>(at.x)) + ", " + std::to_string(static_cast<int>(at.y)));
+  EXPECT_EQ(dev::detailEditor(ui, world.component<WorldTransform2D>(), "rotation").get<TextVisual>().text, "0\u00b0");
+  EXPECT_EQ(dev::detailEditor(ui, world.component<WorldTransform2D>(), "scale").get<TextVisual>().text, "1, 1");
+  // Colors marked as such get a picker whatever their name.
+  const flecs::entity hovered = dev::detailEditor(ui, world.component<InteractiveColors>(), "hovered");
+  ASSERT_TRUE(hovered.has<ColorPicker>());
+  EXPECT_EQ(hovered.get<ColorPicker>().color, box.get<InteractiveColors>().hovered);
+  // Values the application changes follow.
+  box.ensure<BoxVisual>().size.x = 55.0F;
+  box.modified<BoxVisual>();
+  frame();
+  EXPECT_EQ(sizeX.get<NumberField>().value, 55.0F);
+
+  // Another entity: its own sections (a removed component's editors go).
+  dev::select(ui, column);
+  frame();
+  EXPECT_FALSE(dev::detailEditor(ui, world.component<BoxVisual>(), "size.x").is_valid());
+  EXPECT_TRUE(dev::detailEditor(ui, world.component<LayoutContainer>(), "gap").is_valid());
+  EXPECT_EQ(dev::detailEditor(ui, world.component<LayoutContainer>(), "direction").get<Dropdown>().selected, 1);
+
+  // An entity reference reads as the entity's line from the tree.
+  const flecs::entity button = makeButton(column, "Apply");
+  dev::select(ui, button);
+  frame();
+  const flecs::entity label = dev::detailEditor(ui, world.component<Button>(), "label");
+  ASSERT_TRUE(label.is_valid());
+  EXPECT_EQ(label.get<TextVisual>().text, dev::entityLabel(button.get<Button>().label));
+}
+
+TEST_F(DetailPanelTest, AnEditChangesTheEntityAndItsLayoutInTheSameFrameAndUndoRestoresIt) {
+  dev::setEnabled(ui, true);
+  const flecs::entity column =
+      spawn(root, LayoutContainer{.direction = LayoutDirection::Column, .gap = 4}, LayoutItem{SizeRule::fit(), SizeRule::fit()});
+  const flecs::entity box = spawn(column, BoxVisual{}, LayoutItem{SizeRule::fixed(40), SizeRule::fixed(20)});
+  dev::select(ui, box);
+  frame();
+  frame();
+  ASSERT_EQ(column.get<LayoutRect>().size.x, 40.0F);
+  const flecs::entity width = dev::detailEditor(ui, world.component<LayoutItem>(), "width.value");
+  ASSERT_TRUE(width.is_valid());
+
+  inInspector(ui, [width] {
+    width.ensure<NumberField>().value = 70.0F;
+    width.emit<ValueChanged>({70.0F});
+  });
+  frame();
+  EXPECT_EQ(box.get<LayoutItem>().width.value, 70.0F);
+  EXPECT_EQ(box.get<LayoutRect>().size.x, 70.0F);
+  EXPECT_EQ(column.get<LayoutRect>().size.x, 70.0F);  // laid out before this frame's draw
+  UndoStack& history = *dev::undoStack(ui);
+  EXPECT_TRUE(history.canUndo().get());
+  EXPECT_EQ(history.undoLabel().get(), "Change LayoutItem.width.value");
+
+  // The Inspector's Undo button (its tooltip names the step), then the redo shortcut in
+  // its window.
+  frame();
+  const flecs::entity undo = findInInspector<Tooltip>(ui, [](const Tooltip& t) { return t.text.starts_with("Undo "); });
+  ASSERT_TRUE(undo.is_valid());
+  inInspector(ui, [undo] { undo.emit<Click>({}); });
+  frame();
+  EXPECT_EQ(box.get<LayoutItem>().width.value, 40.0F);
+  EXPECT_EQ(column.get<LayoutRect>().size.x, 40.0F);
+  frame();
+  EXPECT_EQ(width.get<NumberField>().value, 40.0F);  // the editor follows
+  const bool mac = hostShortcutStyle() == ShortcutStyle::Mac;
+  system.made[0]->events = {KeyEvent{.key = Key::Z,
+                                     .action = KeyAction::Press,
+                                     .modifiers = {.shift = true, .control = !mac, .alt = false, .super = mac}}};
+  frame();
+  system.made[0]->events = {};
+  EXPECT_EQ(box.get<LayoutItem>().width.value, 70.0F);
+  EXPECT_EQ(column.get<LayoutRect>().size.x, 70.0F);
+}
+
+TEST_F(DetailPanelTest, TheDetailPanelEditsTextEnumsSwitchesOptionalsColorsAndJson) {
+  dev::setEnabled(ui, true);
+  const flecs::entity row = spawn(root, LayoutContainer{.direction = LayoutDirection::Column});
+  const flecs::entity label = spawn(row, TextVisual{.text = "Hi"});
+  dev::select(ui, label);
+  frame();
+  // A string as it is typed.
+  const flecs::entity text = dev::detailEditor(ui, world.component<TextVisual>(), "text");
+  ASSERT_TRUE(text.is_valid());
+  EXPECT_EQ(text.get<TextField>().text(), "Hi");
+  inInspector(ui, [text] {
+    text.ensure<TextField>().editor.setText("Hello \"you\"");
+    text.emit<TextChanged>();
+  });
+  frame();
+  EXPECT_EQ(label.get<TextVisual>().text, "Hello \"you\"");
+  // A bool and an enum.
+  const flecs::entity wrap = dev::detailEditor(ui, world.component<TextVisual>(), "wrap");
+  inInspector(ui, [wrap] { wrap.emit<Toggled>({true}); });
+  frame();
+  EXPECT_TRUE(label.get<TextVisual>().wrap);
+  const flecs::entity align = dev::detailEditor(ui, world.component<TextVisual>(), "align");
+  const auto& options = align.get<Dropdown>().options;
+  const int center = static_cast<int>(std::ranges::find(options, std::string{"Center"}) - options.begin());
+  inInspector(ui, [align, center] { align.emit<SelectionChanged>({center}); });
+  frame();
+  EXPECT_EQ(label.get<TextVisual>().align, TextAlign::Center);
+
+  // An optional color: unset, set by its checkbox, then picked.
+  const flecs::entity field = spawn(row, TextField{}, LayoutItem{SizeRule::fixed(100), SizeRule::fit()});
+  dev::select(ui, field);
+  frame();
+  const flecs::entity has = dev::detailEditor(ui, world.component<TextField>(), "color?");
+  ASSERT_TRUE(has.is_valid());
+  EXPECT_FALSE(has.get<Checkbox>().checked);
+  inInspector(ui, [has] { has.emit<Toggled>({true}); });
+  frame();
+  ASSERT_TRUE(field.get<TextField>().color.has_value());
+  frame();
+  EXPECT_TRUE(has.get<Checkbox>().checked);
+  const flecs::entity picker = dev::detailEditor(ui, world.component<TextField>(), "color");
+  ASSERT_TRUE(picker.has<ColorPicker>());
+  inInspector(ui, [picker] { picker.emit<ColorChanged>({{0.0F, 0.5F, 1.0F, 1.0F}}); });
+  frame();
+  EXPECT_EQ(field.get<TextField>().color, (glm::vec4{0.0F, 0.5F, 1.0F, 1.0F}));
+  const flecs::entity tabs = spawn(row, Tabs{.labels = {"A"}});
+  dev::select(ui, tabs);
+  frame();
+  // A list as JSON, applied by Enter; text that is not JSON goes back.
+  const flecs::entity labels = dev::detailEditor(ui, world.component<Tabs>(), "labels");
+  ASSERT_TRUE(labels.has<TextField>());
+  EXPECT_EQ(labels.get<TextField>().text(), R"(["A"])");
+  inInspector(ui, [labels] {
+    labels.ensure<TextField>().editor.setText(R"(["A", "B"])");
+    labels.emit<TextSubmitted>();
+  });
+  frame();
+  EXPECT_THAT(tabs.get<Tabs>().labels, ElementsAre("A", "B"));
+  inInspector(ui, [labels] {
+    labels.ensure<TextField>().editor.setText("[oops");
+    labels.emit<TextSubmitted>();
+  });
+  frame();
+  frame();
+  EXPECT_THAT(tabs.get<Tabs>().labels, ElementsAre("A", "B"));
+  EXPECT_EQ(labels.get<TextField>().text(), R"(["A", "B"])");
+}
+
+TEST_F(DetailPanelTest, TheDetailPanelAddsAndRemovesComponentsAsUndoSteps) {
+  dev::setEnabled(ui, true);
+  const flecs::entity box = spawn(root, Transform2D{.position = {10, 10}}, BoxVisual{.size = {30, 30}, .color = {0, 1, 0, 1}});
+  dev::select(ui, box);
+  frame();
+  UndoStack& history = *dev::undoStack(ui);
+
+  const flecs::entity remove =
+      findInInspector<Tooltip>(ui, [](const Tooltip& t) { return t.text == "Remove BoxVisual"; });
+  ASSERT_TRUE(remove.is_valid());
+  inInspector(ui, [remove] { remove.emit<Click>({}); });
+  frame();
+  EXPECT_FALSE(box.has<BoxVisual>());
+  EXPECT_EQ(history.undoLabel().get(), "Remove BoxVisual");
+  frame();
+  EXPECT_FALSE(dev::detailEditor(ui, world.component<BoxVisual>(), "size.x").is_valid());
+  history.undo();  // back with its values
+  frame();
+  ASSERT_TRUE(box.has<BoxVisual>());
+  EXPECT_EQ(box.get<BoxVisual>().size, (glm::vec2{30, 30}));
+  EXPECT_EQ(box.get<BoxVisual>().color, (glm::vec4{0, 1, 0, 1}));
+  EXPECT_TRUE(dev::detailEditor(ui, world.component<BoxVisual>(), "size.x").is_valid());
+
+  // Added from the list of described components the entity lacks.
+  const flecs::entity add =
+      findInInspector<Dropdown>(ui, [](const Dropdown& d) { return d.placeholder == "Add component"; });
+  ASSERT_TRUE(add.is_valid());
+  const auto& options = add.get<Dropdown>().options;
+  EXPECT_EQ(std::ranges::find(options, std::string{"BoxVisual"}), options.end());  // has it
+  const auto tooltip = std::ranges::find(options, std::string{"Tooltip"});
+  ASSERT_NE(tooltip, options.end());
+  const int index = static_cast<int>(tooltip - options.begin());
+  inInspector(ui, [add, index] { add.emit<SelectionChanged>({index}); });
+  frame();
+  EXPECT_TRUE(box.has<Tooltip>());
+  EXPECT_EQ(history.undoLabel().get(), "Add Tooltip");
+  frame();
+  EXPECT_TRUE(dev::detailEditor(ui, world.component<Tooltip>(), "text").is_valid());
+  history.undo();
+  frame();
+  EXPECT_FALSE(box.has<Tooltip>());
+}
+
+struct Score {
+  int points{0};
+};
+struct Lives {
+  int count{3};
+};
+
+TEST_F(DetailPanelTest, TheAddComponentListIsGroupedByWhatTheComponentsAreFor) {
+  reflect<Score>(world, ComponentRole::Editable, "Gameplay").member(&Score::points, "points");
+  reflect<Lives>(world).member(&Lives::count, "count");
+  const flecs::entity box = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {30, 30}});
+  dev::setEnabled(ui, true);
+  dev::select(ui, box);
+  frame();
+  frame();
+  const flecs::entity add =
+      findInInspector<Dropdown>(ui, [](const Dropdown& d) { return d.placeholder == "Add component"; });
+  ASSERT_TRUE(add.is_valid());
+  const Dropdown& list = add.get<Dropdown>();
+  std::vector<std::string> captions;
+  for (const DropdownGroup& group : list.groups) {
+    captions.push_back(group.label);
+  }
+  // The engine's groups in their order, then the application's, then those without a group.
+  std::vector<std::string> expected(engineComponentGroups().begin(), engineComponentGroups().end());
+  expected.emplace_back("Gameplay");
+  expected.emplace_back("Application");
+  EXPECT_EQ(captions, expected);
+  const auto optionAt = [&](std::string_view caption, int offset) {
+    const auto group = std::ranges::find(list.groups, caption, &DropdownGroup::label);
+    return list.options[static_cast<std::size_t>(group->first + offset)];
+  };
+  EXPECT_EQ(optionAt("Placement", 0), "ClipsChildren") << "by name within a group";
+  EXPECT_THAT(optionAt("Gameplay", 0), ::testing::HasSubstr("Score"));
+  EXPECT_THAT(optionAt("Application", 0), ::testing::HasSubstr("Lives"));
+  EXPECT_THAT(list.options, ::testing::Not(::testing::Contains("BoxVisual"))) << "the box has one";
+}
+
+TEST_F(DetailPanelTest, TheBreadcrumbSelectsAnAncestor) {
+  const flecs::entity panel = spawn(root, Transform2D{.position = {100, 100}}, BoxVisual{.size = {200, 100}});
+  const flecs::entity box = spawn(panel, Transform2D{}, BoxVisual{.size = {20, 20}});
+  dev::setEnabled(ui, true);
+  dev::select(ui, box);
+  frame();
+  frame();
+  const flecs::entity crumb =
+      findInInspector<Tooltip>(ui, [&](const Tooltip& t) { return t.text == dev::entityLabel(panel); });
+  ASSERT_TRUE(crumb.is_valid());
+  inInspector(ui, [crumb] { crumb.emit<Click>({}); });
+  frame();
+  EXPECT_EQ(dev::selected(ui), panel);
+}
+
+}  // namespace
+}  // namespace plum
+
+#endif

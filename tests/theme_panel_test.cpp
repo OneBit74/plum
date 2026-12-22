@@ -36,12 +36,7 @@ using ::testing::ElementsAre;
 using ::testing::NiceMock;
 using ::testing::Return;
 
-class FakeClipboard final : public IClipboard {
- public:
-  [[nodiscard]] std::string clipboardText() const override { return text; }
-  void setClipboardText(std::string_view copied) override { text = copied; }
-  std::string text;
-};
+using testing_support::FakeClipboard;
 
 class ThemePanelTest : public ::testing::Test {
  protected:
