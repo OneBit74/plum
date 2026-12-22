@@ -46,6 +46,14 @@ TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float 
       select_(editor_.addTemplate(root_.world()));
     }
   });
+  button("New variant", "A template that follows the selected one except for what you change, add or delete in it", [this] {
+    if (!current_.is_valid()) {
+      say("Select the template the variant is to follow");
+    } else if (const flecs::entity made = editor_.variant(current_); made.is_valid()) {
+      select_(made);
+      nameNext_ = true;
+    }
+  });
   button("Duplicate", "A copy of the selected template, a template of its own", [this] {
     if (const flecs::entity twin = editor_.duplicate(current_); twin.is_valid()) {
       select_(twin);
@@ -72,8 +80,53 @@ TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float 
                   LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{.horizontal = true}, BoxVisual{},
                   Themed{.box = ThemeColor::Surface, .radius = ThemeRadius::Control});
   tree_ = spawn(scroll_, TreeView{.expanded = std::move(expanded), .size = textSize, .draggable = true, .icons = entityIcons()},
-                Tooltip{.text = "The application's templates; a dot: not saved to its file. Edits reach every "
-                                "instance. Drag, right click and the keys work as in the entity tree."});
+                Tooltip{.text = "The application's templates; a dot: not saved to its file; \"Danger : Button\": "
+                                "Danger is a variant of Button. In variants and nested instances what is as in "
+                                "their template is dimmed, what differs stands out, and + marks what was added. "
+                                "Edits reach every instance. Drag, right click and the keys work as in the entity "
+                                "tree."});
+}
+
+namespace {
+
+// The templates, each followed by its variants.
+std::vector<flecs::entity> inOrder(flecs::world& app) {
+  const std::vector<flecs::entity> all = templatesOf(app);
+  std::vector<flecs::entity> ordered;
+  const auto add = [&](this const auto& self, flecs::entity templ) -> void {
+    ordered.push_back(templ);
+    for (const flecs::entity other : all) {
+      if (baseOf(other) == templ) {
+        self(other);
+      }
+    }
+  };
+  for (const flecs::entity templ : all) {
+    if (!baseOf(templ).is_valid()) {
+      add(templ);
+    }
+  }
+  return ordered;
+}
+
+}  // namespace
+
+void TemplatePanel::findChanges(flecs::world app) {
+  changed_.clear();
+  const auto look = [this](this const auto& self, flecs::entity entity) -> void {
+    if (const InstanceOf* of = entity.try_get<InstanceOf>();
+        of != nullptr && entity.world().entity(of->node).is_alive() && entity.world().entity(of->node).has<Template>()) {
+      for (const TemplateChange& change : changesOf(entity)) {
+        changed_.insert(change.entity.id());
+      }
+    }
+    entity.children([&](flecs::entity child) { self(child); });
+  };
+  for (const flecs::entity templ : templatesOf(app)) {
+    if (std::ranges::contains(seenExpanded_, templ.id())) {
+      look(templ);
+    }
+  }
 }
 
 void TemplatePanel::say(const std::string& text) {
@@ -91,7 +144,9 @@ void TemplatePanel::refresh(flecs::world app, flecs::entity selected, int writes
   selected_ = selected;
   current_ = templateHolding(selected);
   sinceLook_ += seconds;
-  if (writes != seenWrites_ || sinceLook_ >= kLookEvery) {
+  const std::vector<std::uint64_t>& expanded = tree_.get<TreeView>().expanded;
+  if (writes != seenWrites_ || sinceLook_ >= kLookEvery || expanded != seenExpanded_) {
+    seenExpanded_ = expanded;
     seenWrites_ = writes;
     sinceLook_ = 0.0F;
     unsaved_.clear();
@@ -100,6 +155,7 @@ void TemplatePanel::refresh(flecs::world app, flecs::entity selected, int writes
         unsaved_.insert(templ.id());
       }
     }
+    findChanges(app);
   }
   const std::string name = current_.is_valid() ? current_.name().c_str() : "";
   if (current_ != named_ || (name != shownName_ && !name_.has<Focused>())) {
@@ -108,12 +164,16 @@ void TemplatePanel::refresh(flecs::world app, flecs::entity selected, int writes
     name_.ensure<TextField>().editor.setText(name);
     name_.modified<TextField>();
   }
+  if (std::exchange(nameNext_, false)) {
+    name_.ensure<TextField>().editor.selectAll();
+    requestFocus(name_.world(), name_);
+  }
   refreshTree();
 }
 
 void TemplatePanel::refreshTree() {
   flecs::world app = root_.world();
-  const std::vector<flecs::entity> roots = templatesOf(app);
+  const std::vector<flecs::entity> roots = inOrder(app);
   const TreeView& view = tree_.get<TreeView>();
   std::vector<std::uint64_t> expanded = view.expanded;
   if (std::exchange(reveal_, false) && current_.is_valid()) {
@@ -129,7 +189,9 @@ void TemplatePanel::refreshTree() {
   for (TreeItem& item : items) {
     const flecs::entity e = app.entity(item.key);
     if (e.has<Template>()) {
-      item.label = std::string{e.name().c_str()} + (unsaved_.contains(e.id()) ? " \xE2\x80\xA2" : "");  // U+2022
+      const flecs::entity base = baseOf(e);
+      item.label = std::string{e.name().c_str()} + (base.is_valid() ? " : " + std::string{base.name().c_str()} : "") +
+                   (unsaved_.contains(e.id()) ? " \xE2\x80\xA2" : "");  // U+2022
       continue;
     }
     if (const InstanceOf* of = e.try_get<InstanceOf>(); of != nullptr && app.entity(of->node).has<Template>()) {
@@ -137,6 +199,11 @@ void TemplatePanel::refreshTree() {
     }
     if (const Part* part = e.try_get<Part>(); part != nullptr && !part->name.empty()) {
       item.label = part->name + ": " + item.label;
+    }
+    if (isAddition(e)) {
+      item.label = "+ " + item.label;
+    } else if (isInherited(e)) {
+      item.color = changed_.contains(e.id()) ? ThemeColor::Focus : ThemeColor::TextDim;
     }
   }
   const flecs::entity shown = current_.is_valid() ? shownInTree(selected_, roots, filter) : flecs::entity{};
@@ -156,7 +223,9 @@ void TemplatePanel::remove(flecs::entity templ) {
     return;
   }
   if (const flecs::entity user = StructureEditor::userOf(templ); user.is_valid()) {
-    say(std::string{user.name().c_str()} + " uses " + templ.name().c_str() + ": take it out there first");
+    say(std::string{user.name().c_str()} +
+        (baseOf(user) == templ ? " is a variant of " + std::string{templ.name().c_str()} + ": delete it first"
+                               : " uses " + std::string{templ.name().c_str()} + ": take it out there first"));
     return;
   }
   const TemplateSource* source = templ.try_get<TemplateSource>();

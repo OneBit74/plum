@@ -364,16 +364,34 @@ std::vector<flecs::entity> applicationInstances(flecs::entity templ) {
   return found;
 }
 
+bool isInherited(flecs::entity entity) {
+  const InstanceOf* of = entity.is_valid() && entity.is_alive() ? entity.try_get<InstanceOf>() : nullptr;
+  if (of == nullptr || !templateHolding(entity).is_valid()) {
+    return false;
+  }
+  const flecs::entity node = entity.world().entity(of->node);
+  return node.is_alive() && !node.has<Template>();
+}
+
+bool isAddition(flecs::entity entity) {
+  if (!entity.is_valid() || !entity.is_alive() || entity.has<Template>() || isInherited(entity) ||
+      !templateHolding(entity).is_valid()) {
+    return false;
+  }
+  return templateOf(entity.parent()).is_valid();
+}
+
 bool isSetAside(flecs::entity entity) { return entity.is_valid() && entity.is_alive() && insideDeleted(entity); }
 
 namespace {
 // The menu's rows: index in the menu -> command (separators are -1).
-constexpr std::array<int, 15> kMenuRows{static_cast<int>(TreeMenu::AddChild),
+constexpr std::array<int, 16> kMenuRows{static_cast<int>(TreeMenu::AddChild),
                                         static_cast<int>(TreeMenu::AddInstance), -1,
                                         static_cast<int>(TreeMenu::Duplicate), static_cast<int>(TreeMenu::Copy),
                                         static_cast<int>(TreeMenu::Cut), static_cast<int>(TreeMenu::Paste), -1,
                                         static_cast<int>(TreeMenu::MoveUp), static_cast<int>(TreeMenu::MoveDown), -1,
                                         static_cast<int>(TreeMenu::MakeTemplate),
+                                        static_cast<int>(TreeMenu::MakeVariant),
                                         static_cast<int>(TreeMenu::EditTemplate), -1,
                                         static_cast<int>(TreeMenu::Delete)};
 constexpr std::array<const char*, 6> kNewNames{"Empty", "Box", "Text", "Row", "Column", "Button"};
@@ -381,6 +399,7 @@ constexpr std::array<const char*, 6> kNewNames{"Empty", "Box", "Text", "Row", "C
 
 std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipboard) {
   const bool movable = StructureEditor::canMove(selected);
+  const bool placeable = StructureEditor::canPlace(selected);
   const bool isTemplate = selected.is_valid() && selected.is_alive() && selected.has<Template>();
   std::vector<MenuItem> templates;
   if (selected.is_valid() && selected.is_alive()) {
@@ -402,13 +421,14 @@ std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipbo
           MenuItem{.separator = true},
           row("Duplicate", movable || isTemplate),
           row("Copy", movable || isTemplate),
-          row("Cut", movable),
+          row("Cut", placeable),
           row("Paste", holds && StructureEditor::canCopy(clipboard)),
           MenuItem{.separator = true},
-          row("Move up", movable),
-          row("Move down", movable),
+          row("Move up", placeable),
+          row("Move down", placeable),
           MenuItem{.separator = true},
           row("Make template", movable),
+          row(isTemplate ? "New variant" : "Make variant", StructureEditor::canVary(selected)),
           row("Edit template", templateOf(selected).is_valid()),
           MenuItem{.separator = true},
           row("Delete", movable || isTemplate)};
@@ -439,6 +459,16 @@ bool StructureEditor::canMove(flecs::entity entity) {
          !entity.has(flecs::Observer) && !insideDeleted(entity);
 }
 
+bool StructureEditor::canPlace(flecs::entity entity) { return canMove(entity) && !isInherited(entity); }
+
+bool StructureEditor::canVary(flecs::entity entity) {
+  if (!entity.is_valid() || !entity.is_alive() || insideDeleted(entity)) {
+    return false;
+  }
+  return entity.has<Template>() ||
+         (canMove(entity) && templateOf(entity).is_valid() && instanceRoot(entity) == entity);
+}
+
 bool StructureEditor::canCopy(flecs::entity entity) {
   return canMove(entity) || (entity.is_valid() && entity.is_alive() && entity.has<Template>());
 }
@@ -449,7 +479,7 @@ bool StructureEditor::canHoldChildren(flecs::entity entity) {
 }
 
 bool StructureEditor::canMoveTo(flecs::entity entity, flecs::entity target, TreeDropPlace place) {
-  if (!canMove(entity) || !target.is_valid() || !target.is_alive() || target == entity) {
+  if (!canPlace(entity) || !target.is_valid() || !target.is_alive() || target == entity) {
     return false;
   }
   for (flecs::entity p = target; p.id() != 0; p = p.parent()) {
@@ -588,6 +618,31 @@ flecs::entity StructureEditor::makeTemplate(flecs::entity entity) {
   return made;
 }
 
+flecs::entity StructureEditor::variant(flecs::entity entity) {
+  if (!canVary(entity)) {
+    return {};
+  }
+  flecs::world app = entity.world();
+  const bool ofInstance = !entity.has<Template>();
+  const flecs::entity base = ofInstance ? templateOf(entity) : entity;
+  const std::string name = freeTemplateName(app, std::string{base.name().c_str()} + "Variant");
+  std::vector<Origins::Origin> before = ofInstance ? Origins::in(entity) : std::vector<Origins::Origin>{};
+  const flecs::entity made = ofInstance ? makeVariantFrom(entity, name) : makeVariant(app, name, base);
+  if (!made.is_valid()) {
+    return {};
+  }
+  ++writes_;
+  const std::string label = (ofInstance ? "Make variant " : "New variant ") + name;
+  const flecs::entity scope = made.parent();
+  history_.beginGroup(label);
+  history_.push(label, counted<Presence>(writes_, made, scope, indexIn(scope, made), true));
+  if (ofInstance) {
+    history_.push(label, counted<Origins>(writes_, std::move(before), Origins::in(entity)));
+  }
+  history_.endGroup();
+  return made;
+}
+
 bool StructureEditor::rename(flecs::entity templ, const std::string& name) {
   const std::string before = templ.is_valid() && templ.is_alive() ? templ.name().c_str() : "";
   // What a path and a file's name can hold.
@@ -702,7 +757,7 @@ bool StructureEditor::move(flecs::entity entity, flecs::entity target, TreeDropP
 }
 
 bool StructureEditor::step(flecs::entity entity, int direction) {
-  if (!canMove(entity) || direction == 0) {
+  if (!canPlace(entity) || direction == 0) {
     return false;
   }
   // The neighbour the tree shows: not a widget part, not an event handler.

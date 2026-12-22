@@ -189,13 +189,18 @@ void DetailPanel::showOrigin() {
   std::string problems;
   if (templ.is_valid()) {
     const std::size_t count = applicationInstances(templ).size();
-    text = "In template " + std::string{templ.name().c_str()} + ", " + std::to_string(count) +
-           (count == 1 ? " instance" : " instances");
+    const flecs::entity base = baseOf(templ);
+    const std::size_t variants = variantsOf(templ).size();
+    text = "In template " + std::string{templ.name().c_str()} + ", " +
+           (base.is_valid() ? "a variant of " + std::string{base.name().c_str()} + ", " : "") + std::to_string(count) +
+           (count == 1 ? " instance" : " instances") +
+           (variants == 0 ? "" : ", " + std::to_string(variants) + (variants == 1 ? " variant" : " variants"));
     for (const BehaviorProblem& problem : behaviorProblems(templ)) {
       problems += (problems.empty() ? "" : "\n") + problem.message;
     }
   }
-  if (from.is_valid()) {
+  const bool fromBase = templ.is_valid() && from.is_valid() && baseOf(templ) == from;
+  if (from.is_valid() && !fromBase) {
     text += (text.empty() ? "From template " : "; from template ") + std::string{from.name().c_str()};
   }
   setShown(origin_, !text.empty());
@@ -203,6 +208,7 @@ void DetailPanel::showOrigin() {
   setShown(problems_, !problems.empty());
   setText(problems_, problems);
   setShown(editTemplate_, from.is_valid());
+  setText(editTemplate_.get<Button>().label, fromBase ? "Edit base" : "Edit template");
   bool any = false;
   for (const Mark& mark : marks_) {
     const bool own = from.is_valid() && isOverridden(target_, mark.component, mark.field);

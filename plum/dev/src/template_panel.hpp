@@ -1,8 +1,8 @@
 #pragma once
 
 // The Inspector's Templates panel (design note, part M): the application's templates with
-// their entities as a tree, and what is done with a whole template: new, duplicate, rename,
-// delete, save to its file. The tree's structure editing and the selection are the
+// their entities as a tree, and what is done with a whole template: new, variant, duplicate,
+// rename, delete, save to its file. The tree's structure editing and the selection are the
 // Inspector's (as for the entity tree); the selected entity's details are edited in the
 // detail panel, and every instance follows.
 
@@ -43,6 +43,7 @@ class TemplatePanel {
 
  private:
   void refreshTree();
+  void findChanges(flecs::world app);
   void save(bool force);
   void saveAll();
   void renameTo(const std::string& name);
@@ -61,9 +62,14 @@ class TemplatePanel {
   flecs::entity named_;     // the template name_ shows
   std::string shownName_;
   std::set<flecs::entity_t> unsaved_;
+  // Entities of the expanded templates that differ from what they were made from (in a
+  // variant or a nested instance), looked at with unsaved_.
+  std::set<flecs::entity_t> changed_;
+  std::vector<std::uint64_t> seenExpanded_;
   int seenWrites_{-1};
   float sinceLook_{0.0F};
   bool reveal_{false};
+  bool nameNext_{false};  // the name field takes the focus: a variant was just made
 };
 
 }  // namespace plum::dev

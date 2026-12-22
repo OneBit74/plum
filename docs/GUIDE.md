@@ -4294,8 +4294,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     Column, Button: the last child, then selected), **Duplicate**, **Copy**, **Cut**,
     **Paste** (as the selection's last child; after Cut it moves the entity itself),
     **Move up** / **Move down** (among the siblings the tree shows), **Delete** (the parent
-    is selected); **Add instance** (of a template), **Make template** and **Edit template**
-    (see *Editing templates*). Keys in the tree: Delete, Ctrl+D, Ctrl+C, Ctrl+X, Ctrl+V (Cmd on a Mac),
+    is selected); **Add instance** (of a template), **Make template**, **Make variant** and
+    **Edit template** (see *Editing templates*). Keys in the tree: Delete, Ctrl+D, Ctrl+C, Ctrl+X, Ctrl+V (Cmd on a Mac),
     Alt+Up / Alt+Down.
   - The tree's roots (the application's root, its native windows) and widget parts are
     not moved, copied or deleted; nothing goes into its own subtree.
@@ -4433,8 +4433,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   of another template), next to the entity tree and edited like it: select an entity and
   change its components in the detail panel, drag, use the menu and the keys. Every
   instance follows in the same frame, and every edit is an undo step.
-  - Buttons: **New** (an empty template), **Duplicate**, **Delete** (refused while another
-    template uses it; its instances stay as plain entities and its file stays), **Save**
+  - Buttons: **New** (an empty template), **New variant** (below), **Duplicate**, **Delete**
+    (refused while another template uses it or is a variant of it; its instances stay as plain entities and its file stays), **Save**
     (`saveTemplate`: to its file, a new template to a file named after it in the first
     watched folder). A dot after the name: changed since it was saved. When saving would
     lose something (comments, what files cannot hold) it says what, and **Save anyway**
@@ -4450,6 +4450,19 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     first instance it becomes; it keeps its event handlers and state. The template is named
     after it (its name, its part's name, or what it is). **Add instance** puts an instance
     of a template into the selected entity, also into another template's.
+  - **Composing [variants](#variants-a-template-based-on-another):** **New variant** (the
+    button, or the menu of a template) makes one of the selected template and puts the focus
+    on its name. **Make variant** (the menu of an instance in the application) turns what was
+    changed, added and deleted in that instance into a variant whose first instance it
+    becomes: try it out in the real screen, then keep it. **Duplicate** of a variant is
+    another variant of the same base. A variant is listed after its base as
+    `Danger : Button` and edited like any template: change values, add children or
+    instances, drag what you added before or after what the base has, delete what it should
+    leave out. In its rows, and in those of instances inside templates, what is as in the
+    base is dimmed, what differs is highlighted, and `+` marks what was added. **Edit base**
+    goes to the same entity of the base.
+  - What a variant or a nested instance has from its template stays where it is: a file could
+    not hold it moved, so drags, Alt+Up / Alt+Down and Cut are refused with a note.
   - Entities can be copied between the scene and a template, not moved. No template gets
     into itself.
   - For a template the **render view** shows an instance made for it: clicks in it select

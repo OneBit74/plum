@@ -48,6 +48,9 @@ class StructureEditor {
   /// Whether `entity` may be deleted, moved, cut or copied: not a root of the tree (the
   /// application's root, a window), not a native window, not a widget's part.
   [[nodiscard]] static bool canMove(flecs::entity entity);
+  /// Whether `entity` may be moved to another place: as canMove(), but not what an instance
+  /// or a variant inside a template has from its own template (isInherited()).
+  [[nodiscard]] static bool canPlace(flecs::entity entity);
   /// Whether `entity` may be copied or duplicated: what may be moved, and templates.
   [[nodiscard]] static bool canCopy(flecs::entity entity);
   /// Whether entities may be added under `entity` (not a widget's part, not disabled).
@@ -79,6 +82,11 @@ class StructureEditor {
   /// A template from `entity`'s subtree, whose first instance `entity` becomes; named after
   /// it. Invalid when not allowed.
   flecs::entity makeTemplate(flecs::entity entity);
+  /// Whether variant() makes one from `entity`: a template, or an instance's root in the scene.
+  [[nodiscard]] static bool canVary(flecs::entity entity);
+  /// A new variant: of the template `entity`, or of the template of the instance `entity`,
+  /// which takes its changes and becomes its first instance. Invalid when not allowed.
+  flecs::entity variant(flecs::entity entity);
   /// Renames a template; false when the name cannot be used.
   bool rename(flecs::entity templ, const std::string& name);
   /// The template that keeps `templ` from being deleted by using it, or an invalid entity.
@@ -101,14 +109,19 @@ class StructureEditor {
   int& writes_;
 };
 
+/// Whether `entity`, one of a template, is there because the template it is an instance of
+/// has it (a variant's base, a nested instance's template): template files cannot move it.
+[[nodiscard]] bool isInherited(flecs::entity entity);
+/// Whether `entity`, one of a template, was added to an instance in it, or by a variant.
+[[nodiscard]] bool isAddition(flecs::entity entity);
 /// Whether `entity` was deleted by the Inspector and waits for an undo.
 [[nodiscard]] bool isSetAside(flecs::entity entity);
 
 /// The items of the trees' context menu, in the order StructureEditor's callers read
 /// MenuChosen::path: Add child (submenu in NewEntity's order), Add instance (submenu: the
-/// templates), Duplicate, Copy, Cut, Paste, Move up, Move down, Make template, Edit
-/// template, Delete (separators between groups).
-enum class TreeMenu : std::uint8_t { AddChild, AddInstance, MakeTemplate, EditTemplate, Duplicate, Copy, Cut, Paste, MoveUp, MoveDown, Delete };
+/// templates), Duplicate, Copy, Cut, Paste, Move up, Move down, Make template, Make
+/// variant (New variant on a template), Edit template, Delete (separators between groups).
+enum class TreeMenu : std::uint8_t { AddChild, AddInstance, MakeTemplate, MakeVariant, EditTemplate, Duplicate, Copy, Cut, Paste, MoveUp, MoveDown, Delete };
 [[nodiscard]] std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipboard);
 /// The command of a chosen item's path; nullopt for none.
 struct TreeCommand {
