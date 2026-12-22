@@ -1083,6 +1083,139 @@ TEST_F(HandleTest, ShiftKeepsTheProportionsWhenResizing) {
   EXPECT_NEAR(glm::distance(panel.get<Transform2D>().position, glm::vec2{100, 75}), 0.0F, 1.0e-3F);
 }
 
+TEST_F(HandleTest, EscapeCancelsADragAsIfItHadNotBeen) {
+  int escapes = 0;
+  root.observe<KeyInput>([&](KeyInput& input) { escapes += input.event.key == Key::Escape ? 1 : 0; });
+  const flecs::entity parent = spawn(root, Transform2D{.position = {300, 200}, .rotation = 0.4F});
+  const flecs::entity box = spawn(parent, Transform2D{.position = {10, 0}, .rotation = 0.2F}, BoxVisual{.size = {80, 40}});
+  const flecs::entity column = spawn(root, Transform2D{.position = {100, 400}}, BoxVisual{}, LayoutContainer{},
+                                     LayoutItem{SizeRule::fixed(100), SizeRule::fixed(60)});
+  dev::setSelectMode(ui, true);
+  const Transform2D before = box.get<Transform2D>();
+  // Held at `from`, dragged by `by`, Escape there, then on and released.
+  const auto cancel = [&](glm::vec2 from, glm::vec2 by) {
+    frame({}, {.position = from, .primaryDown = true, .inside = true});
+    frame({}, {.position = from + by, .primaryDown = true, .inside = true});
+    EXPECT_NE(dev::handleReadout(ui), "");
+    frame({press(Key::Escape)}, {.position = from + by, .primaryDown = true, .inside = true});
+    EXPECT_EQ(dev::handleReadout(ui), "");
+    frame({}, {.position = from + (by * 2.0F), .primaryDown = true, .inside = true});
+    frame({}, {.position = from + (by * 2.0F), .inside = true});
+  };
+  selectAndShow(box);
+  for (const dev::Handle which : {dev::Handle::BottomRight, dev::Handle::Rotate, dev::Handle::Move}) {
+    const glm::vec2 from = handle(which) + (which == dev::Handle::Move ? glm::vec2{15, 5} : glm::vec2{0.0F});
+    cancel(from, {30, 25});
+    EXPECT_EQ(box.get<Transform2D>().position, before.position);
+    EXPECT_EQ(box.get<Transform2D>().rotation, before.rotation);
+    EXPECT_EQ(box.get<Transform2D>().scale, before.scale);
+    EXPECT_EQ(dev::selected(ui), box) << "the release is no click";
+  }
+  selectAndShow(column);
+  cancel(handle(dev::Handle::Right), {40, 0});
+  EXPECT_EQ(column.get<LayoutItem>().width, SizeRule::fixed(100));
+  EXPECT_EQ(column.get<LayoutRect>().size, (glm::vec2{100, 60}));
+  EXPECT_FALSE(dev::undoStack(ui)->canUndo().get());
+  EXPECT_EQ(escapes, 0) << "the application sees nothing of it";
+  // Nothing dragged: Escape is the application's again, and the next drag works.
+  frame({press(Key::Escape)}, {.inside = true});
+  EXPECT_EQ(escapes, 1);
+  const glm::vec2 right = handle(dev::Handle::Right);
+  drag(right, right + glm::vec2{40, 0});
+  EXPECT_EQ(column.get<LayoutItem>().width, SizeRule::fixed(140));
+}
+
+TEST_F(HandleTest, EscapePutsThePivotBack) {
+  const flecs::entity box = spawn(root, Transform2D{.position = {300, 200}}, BoxVisual{.size = {200, 100}});
+  dev::setSelectMode(ui, true);
+  selectAndShow(box);
+  const glm::vec2 pivot = handle(dev::Handle::Pivot);
+  frame({}, {.position = pivot, .primaryDown = true, .inside = true});
+  frame({}, {.position = pivot + glm::vec2{40, 20}, .primaryDown = true, .inside = true});
+  EXPECT_NE(handle(dev::Handle::Pivot), pivot);
+  frame({press(Key::Escape)}, {.position = pivot + glm::vec2{40, 20}, .primaryDown = true, .inside = true});
+  EXPECT_EQ(handle(dev::Handle::Pivot), pivot);
+}
+
+TEST_F(HandleTest, ALabelSaysWhatADragMakes) {
+  const flecs::entity box = spawn(root, Transform2D{.position = {300, 200}}, BoxVisual{.size = {200, 100}});
+  const flecs::entity column = spawn(root, Transform2D{.position = {100, 400}}, BoxVisual{}, LayoutContainer{},
+                                     LayoutItem{.width = SizeRule::fixed(100), .height = SizeRule::fixed(60), .minSize = {80, 0}});
+  dev::setSelectMode(ui, true);
+  const auto during = [&](glm::vec2 from, glm::vec2 to, KeyModifiers modifiers = {}) {
+    frame({}, {.position = from, .primaryDown = true, .inside = true, .modifiers = modifiers});
+    frame({}, {.position = to, .primaryDown = true, .inside = true, .modifiers = modifiers});
+    std::string text = dev::handleReadout(ui);
+    frame({}, {.position = to, .inside = true, .modifiers = modifiers});
+    EXPECT_EQ(dev::handleReadout(ui), "") << "gone with the drag";
+    dev::undoStack(ui)->undo();
+    frame();
+    frame();
+    return text;
+  };
+  selectAndShow(box);
+  EXPECT_EQ(dev::handleReadout(ui), "");
+  const glm::vec2 grip = handle(dev::Handle::Move) + glm::vec2{50, 20};
+  EXPECT_EQ(during(grip, grip + glm::vec2{12.5F, -7}), "312.5, 193");
+  EXPECT_EQ(during(grip, grip + glm::vec2{1, 1}), "") << "not a move yet";
+  const glm::vec2 right = handle(dev::Handle::Right);
+  EXPECT_EQ(during(right, right + glm::vec2{100, 0}), "150% \xC3\x97 100%");
+  EXPECT_EQ(during(right, right + glm::vec2{100, 0}, {.shift = true}), "150%");
+  const glm::vec2 pivot = handle(dev::Handle::Pivot);
+  const glm::vec2 arm = handle(dev::Handle::Rotate) - pivot;
+  EXPECT_EQ(during(pivot + arm, pivot + turned(arm, kPi / 4.0F)), "45\xC2\xB0");
+  EXPECT_EQ(during(pivot + arm, pivot + turned(arm, -kPi / 6.0F)), "-30\xC2\xB0");
+  selectAndShow(column);
+  const glm::vec2 edge = handle(dev::Handle::Right);
+  EXPECT_EQ(during(edge, edge + glm::vec2{25, 0}), "125 \xC3\x97 60");
+  EXPECT_EQ(during(edge, edge - glm::vec2{50, 0}), "80 \xC3\x97 60") << "the size it really gets";
+}
+
+TEST_F(HandleTest, InSelectModeArrowKeysMoveTheSelectionByScreenPixels) {
+  int keys = 0;
+  root.observe<KeyInput>([&](KeyInput&) { ++keys; });
+  // Turned a quarter and doubled: a pixel to the right on screen is half a unit up its y axis.
+  const flecs::entity parent = spawn(root, Transform2D{.position = {400, 300}, .rotation = kPi / 2.0F, .scale = {2, 2}});
+  const flecs::entity box = spawn(parent, Transform2D{.position = {10, 0}}, BoxVisual{.size = {40, 20}});
+  const flecs::entity row = spawn(root, Transform2D{}, LayoutContainer{}, LayoutItem{SizeRule::fixed(100), SizeRule::fixed(60)});
+  const flecs::entity placed = spawn(row, BoxVisual{}, LayoutItem{SizeRule::fixed(20), SizeRule::fixed(20)});
+  selectAndShow(box);
+  dev::setSelectMode(ui, false);
+  const glm::vec2 at{box.get<WorldTransform2D>().matrix[2]};
+  const auto moved = [&] { return glm::vec2{box.get<WorldTransform2D>().matrix[2]} - at; };
+  frame({press(Key::Right)});
+  EXPECT_NEAR(glm::distance(moved(), glm::vec2{0.0F}), 0.0F, 1.0e-3F) << "outside select mode keys are the application's";
+  EXPECT_EQ(keys, 1);
+
+  dev::setSelectMode(ui, true);
+  frame({press(Key::Right)});
+  frame();
+  EXPECT_NEAR(glm::distance(moved(), glm::vec2{1, 0}), 0.0F, 1.0e-3F);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Move Box");
+  // A held key is one step, a new press another; Shift goes by ten.
+  const KeyEvent down{.key = Key::Down, .action = KeyAction::Press, .modifiers = {.shift = true}};
+  KeyEvent held = down;
+  held.action = KeyAction::Repeat;
+  frame({down});
+  frame({held, held});
+  frame();
+  EXPECT_NEAR(glm::distance(moved(), glm::vec2{1, 30}), 0.0F, 1.0e-3F);
+  EXPECT_EQ(keys, 1);
+  dev::undoStack(ui)->undo();
+  frame();
+  EXPECT_NEAR(glm::distance(moved(), glm::vec2{1, 0}), 0.0F, 1.0e-3F);
+  dev::undoStack(ui)->undo();
+  frame();
+  EXPECT_NEAR(glm::distance(moved(), glm::vec2{0, 0}), 0.0F, 1.0e-3F);
+  // One a layout places stays where it is.
+  dev::select(ui, placed);
+  frame();
+  frame({press(Key::Right)});
+  frame();
+  EXPECT_EQ(placed.get<Transform2D>().position, (glm::vec2{0, 0}));
+  EXPECT_FALSE(dev::undoStack(ui)->canUndo().get());
+}
+
 TEST_F(HandleTest, HandlesWorkOutsideSelectModeAndWindowsHaveNone) {
   const flecs::entity box = spawn(root, Transform2D{.position = {200, 200}}, BoxVisual{.size = {40, 40}}, Interactive{});
   int clicks = 0;
@@ -1508,6 +1641,93 @@ TEST_F(RenderViewTest, TheWheelPansAndZoomsTheViewAndWhatIsUnderThePointerIsOutl
   frame();
   EXPECT_EQ((*dev::renderViewTransform(ui))[0][0], 4.0F);
   EXPECT_FALSE(showsText("Fit"));
+}
+
+TEST_F(RenderViewTest, AfterAClickArrowKeysMoveTheSelectionAndEscapeCancelsADrag) {
+  const flecs::entity card = spawn(root, Transform2D{.position = {300, 200}}, BoxVisual{.size = {200, 100}, .pivot = {0, 0}});
+  selectAndShow(card);
+  const auto key = [&](Key k) {
+    system.made.front()->events = {KeyEvent{.key = k, .action = KeyAction::Press}};
+    frame();
+    system.made.front()->events.clear();
+    frame();
+  };
+  clickInView(viewHandle(dev::Handle::Move) + glm::vec2{20, 10});
+  key(Key::Down);
+  EXPECT_EQ(card.get<Transform2D>().position, (glm::vec2{300, 201}));
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Move Box");
+  dev::undoStack(ui)->undo();
+  frame();
+  frame();
+  const glm::mat3 view = *dev::renderViewTransform(ui);
+
+  const glm::vec2 right = viewHandle(dev::Handle::Right);
+  inView(right, true);
+  inView(right + glm::vec2{30, 0}, true);
+  EXPECT_GT(card.get<Transform2D>().scale.x, 1.0F);
+  EXPECT_TRUE(dev::handleReadout(ui).contains("%")) << dev::handleReadout(ui);
+  key(Key::Escape);
+  EXPECT_EQ(card.get<Transform2D>().scale, (glm::vec2{1, 1}));
+  inView(right + glm::vec2{60, 0}, true);
+  inView(right + glm::vec2{60, 0}, false);
+  EXPECT_EQ(card.get<Transform2D>().scale, (glm::vec2{1, 1}));
+  EXPECT_FALSE(dev::undoStack(ui)->canUndo().get());
+  frame();
+  EXPECT_EQ(*dev::renderViewTransform(ui), view) << "fitted again";
+  key(Key::Down);  // the focus stayed
+  EXPECT_EQ(card.get<Transform2D>().position, (glm::vec2{300, 201}));
+}
+
+TEST_F(RenderViewTest, TheMiddleButtonAndSpacePanTheViewByADrag) {
+  const flecs::entity card = spawn(root, Transform2D{.position = {300, 200}}, BoxVisual{.size = {200, 100}, .pivot = {0, 0}});
+  const flecs::entity inner = spawn(card, Transform2D{.position = {20, 20}}, BoxVisual{.size = {40, 30}, .pivot = {0, 0}});
+  selectAndShow(card);
+  const auto panned = [&](glm::mat3 from) { return glm::vec2{(*dev::renderViewTransform(ui))[2]} - glm::vec2{from[2]}; };
+  testing_support::FakeWindow& window = *system.made.front();
+  const auto middle = [&](glm::vec2 at, bool down) {
+    window.pointerState = {.position = at, .middleDown = down, .inside = true};
+    frame();
+  };
+  wheelInView(shown({400, 250}), {0.1F, 0});  // now the Fit button is there, which moves the panel
+  frame();
+  frame();
+  glm::mat3 before = *dev::renderViewTransform(ui);
+  const glm::vec2 on = shown({340, 235});  // on the inner box
+  middle(on, false);
+  middle(on, true);
+  middle(on + glm::vec2{20, 0}, true);
+  middle(on + glm::vec2{30, -12}, true);
+  EXPECT_NEAR(glm::distance(panned(before), glm::vec2{30, -12}), 0.0F, 1.0e-3F);
+  middle(on + glm::vec2{30, -12}, false);
+  middle(on + glm::vec2{80, 0}, false);
+  EXPECT_EQ(dev::selected(ui), card) << "it selects nothing";
+  // Pressed elsewhere and moved onto the view: nothing.
+  frame();
+  before = *dev::renderViewTransform(ui);
+  middle({5, 5}, true);
+  middle(on, true);
+  middle(on + glm::vec2{10, 10}, true);
+  middle(on, false);
+  EXPECT_NEAR(glm::distance(panned(before), glm::vec2{0, 0}), 0.0F, 1.0e-3F);
+
+  // Space held after a click in the view: a drag pans, and neither selects nor moves.
+  clickInView(shown({450, 280}));  // the card, beside the inner box
+  ASSERT_EQ(dev::selected(ui), card);
+  frame();
+  before = *dev::renderViewTransform(ui);
+  window.events = {KeyEvent{.key = Key::Space, .action = KeyAction::Press}};
+  frame();
+  window.events.clear();
+  const glm::vec2 onInner = shown({340, 235});
+  dragInView(onInner, onInner + glm::vec2{-24, 16});
+  EXPECT_NEAR(glm::distance(panned(before), glm::vec2{-24, 16}), 0.0F, 1.0e-3F);
+  EXPECT_EQ(dev::selected(ui), card);
+  EXPECT_EQ(card.get<Transform2D>().position, (glm::vec2{300, 200}));
+  window.events = {KeyEvent{.key = Key::Space, .action = KeyAction::Release}};
+  frame();
+  window.events.clear();
+  clickInView(shown({340, 235}));  // a click again
+  EXPECT_EQ(dev::selected(ui), inner);
 }
 
 TEST_F(RenderViewTest, SmallChangesOfWhatIsDrawnKeepTheFit) {

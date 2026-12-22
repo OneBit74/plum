@@ -197,6 +197,8 @@ class GlfwWindow final : public IWindow, public IClipboard {
         glm::dvec2 cursor{0.0};
         glfwGetCursorPos(window, &cursor.x, &cursor.y);
         self->pendingSecondary_.emplace_back(cursor);
+      } else {
+        activity(window);  // the middle button is only sampled (pointer())
       }
     });
     // Anything else that may change what the UI shows (on-demand frames draw for it).
@@ -339,6 +341,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
     PointerState state;
     state.position = glm::vec2{static_cast<float>(x), static_cast<float>(y)} * scale;
     state.primaryDown = glfwGetMouseButton(window_, GLFW_MOUSE_BUTTON_LEFT) == GLFW_PRESS;
+    state.middleDown = glfwGetMouseButton(window_, GLFW_MOUSE_BUTTON_MIDDLE) == GLFW_PRESS;
 #if defined(__EMSCRIPTEN__)
     state.inside = true;  // the JavaScript GLFW port does not track hovering
 #else

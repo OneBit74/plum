@@ -458,10 +458,17 @@ if (results.every((r) => r.startsWith('PASS'))) {
     const split = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
     const divider = [split.x - (split.w / 2) + (0.4 * (split.w - 6)) + 3, split.y];
     await drag(divider, [divider[0] + 30, divider[1]]);
-    const shares = await expectLine(/sandbox: panes GalleryPanes (\d+) (\d+)/, 'a drag of the divider');
-    if (!(+shares[1] > 40 && +shares[1] + +shares[2] >= 99)) {
-      throw new Error(`the left pane has ${shares[1]}% after the drag, not more than 40%`);
+    const dragged = await expectLine(/sandbox: panes GalleryPanes (\d+) (\d+)/, 'a drag of the divider');
+    if (!(+dragged[1] > 40 && +dragged[1] + +dragged[2] >= 99)) {
+      throw new Error(`the left pane has ${dragged[1]}% after the drag, not more than 40%`);
     }
+    // For screen readers the divider is a separator with its position; a double click on it
+    // brings the original shares back.
+    await expectElement(`[role=separator][aria-orientation=vertical][aria-valuenow="${dragged[1]}"]`, 'the divider for screen readers');
+    lines.length = 0;
+    await click(divider[0] + 30, divider[1]);
+    await click(divider[0] + 30, divider[1]);
+    const shares = await expectLine(/sandbox: panes GalleryPanes (40) (60)/, 'a double click on the divider');
     // The left stack's first tab, Files, dragged off its bar into the lower right stack
     // (Output): it joins it.
     await sleep(200);
@@ -747,6 +754,32 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await click(undo.x, undo.y);
     await expectLine(/sandbox: inspector can undo Turn Row/, 'Undo of the resize in the render view');
     const fitted = await viewOf();
+    // The same drag canceled by Escape: a label says the size meanwhile, and nothing is left
+    // of it. The press gave the view the focus: an arrow key moves the panel.
+    const button = (type, name, buttons, x, y) =>
+      send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : name, buttons, clickCount: 1 });
+    await button('mouseMoved', 'left', 0, fitted.right.x, fitted.right.y);
+    await sleep(60);
+    await button('mousePressed', 'left', 1, fitted.right.x, fitted.right.y);
+    await sleep(60);
+    await button('mouseMoved', 'left', 1, fitted.right.x + 25, fitted.right.y);
+    await expectLine(/sandbox: inspector drag \d+ × \d+/, 'the size at the pointer');
+    await sleep(200);
+    const readoutShot = await send('Page.captureScreenshot', { format: 'png' });
+    if (readoutShot.result?.data) {
+      fs.writeFileSync(screenshot.replace(/\.png$/, '-readout.png'), Buffer.from(readoutShot.result.data, 'base64'));
+    }
+    await key('Escape', 'Escape', 27);
+    await expectLine(/sandbox: inspector drag over/, 'Escape during the drag');
+    await button('mouseReleased', 'left', 0, fitted.right.x + 25, fitted.right.y);
+    await sleep(200);
+    if (lines.some((line) => /inspector can undo Resize/.test(line))) {
+      throw new Error('the canceled drag left an undo step');
+    }
+    await key('ArrowDown', 'ArrowDown', 40, '');
+    await expectLine(/sandbox: inspector can undo Move Column/, 'an arrow key in the render view');
+    await click(undo.x, undo.y);
+    await expectLine(/sandbox: inspector can undo Turn Row/, 'Undo of the arrow key');
     await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17, modifiers: 2 });
     await wheel(fitted.move.x, fitted.move.y, -100, 2);
     await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Control', code: 'ControlLeft', windowsVirtualKeyCode: 17, nativeVirtualKeyCode: 17, modifiers: 0 });
@@ -755,9 +788,23 @@ if (results.every((r) => r.startsWith('PASS'))) {
       throw new Error(`Ctrl+wheel up left the render view at ${zoomed.zoom}%, from ${fitted.zoom}%`);
     }
     await wheel(fitted.move.x, fitted.move.y, 100);
-    const panned = await viewOf();
+    let panned = await viewOf();
     if (panned.zoom !== zoomed.zoom || !(panned.move.y < zoomed.move.y - 10)) {
       throw new Error(`the wheel did not pan the render view up: ${JSON.stringify(zoomed)} -> ${JSON.stringify(panned)}`);
+    }
+    // The middle button drags the view.
+    const grip = { x: panned.move.x, y: panned.move.y + 60 };
+    await button('mouseMoved', 'middle', 0, grip.x, grip.y);
+    await sleep(60);
+    await button('mousePressed', 'middle', 4, grip.x, grip.y);
+    await sleep(60);
+    await button('mouseMoved', 'middle', 4, grip.x + 12, grip.y + 6);
+    await sleep(60);
+    await button('mouseReleased', 'middle', 0, grip.x + 12, grip.y + 6);
+    const wheeled = panned;
+    panned = await viewOf();
+    if (Math.abs(panned.move.x - wheeled.move.x - 12) > 1 || Math.abs(panned.move.y - wheeled.move.y - 6) > 1) {
+      throw new Error(`the middle button did not drag the render view: ${JSON.stringify(wheeled)} -> ${JSON.stringify(panned)}`);
     }
     // The modifiers held as keys of their own, as a person presses them (the page tracks
     // them from their key events).

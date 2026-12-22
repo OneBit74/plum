@@ -4084,6 +4084,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 | `setSelectMode(ui, on)`, `selectMode(ui)` | Select mode (on whenever dev mode opens; `selectMode` is false while dev mode is off): clicks in the application's windows select what is drawn there and the entity under the pointer is outlined (below). |
 | `hovered(ui)` | The entity under the pointer in select mode, invalid when none. |
 | `handlePosition(ui, Handle)` | Where a handle of the selection is drawn (its center, in the coordinates of the application's window that shows the selection; `Handle::Move`: the center of the area that moves it; `Handle::Pivot`: the point turns go about); nullopt while off, with nothing selected, or when the selection has no such handle. For tests and tools. |
+| `handleReadout(ui)` | What the label beside the pointer says while a handle is dragged (`"120 × 80"`, `"45°"`), else `""`. For tests and tools. |
 | `renderView(ui)`, `renderViewTransform(ui)`, `renderViewHandlePosition(ui, Handle)`, `renderViewHovered(ui)` | The render view's panel (in the Inspector's world; invalid while off), the transform from the application's window pixels to the Inspector window's it last drew with (nullopt when it drew nothing; its scale is the zoom), where a handle of the selection is drawn in the view (Inspector window pixels; nullopt when the view does not show the selection), and the entity outlined under the pointer in the view. For tests and tools. |
 | `selectAsset(ui, path)`, `selectedAsset(ui)` | Selects a file or folder in the Assets panel (relative to the asset root, `/` between folders; `""`: nothing), opens the folders around it and clears a filter that would hide it; what is selected there, empty when nothing is. A path that does not exist is dropped when the panel looks. Kept while dev mode is off. |
 | `assetTree(ui)`, `assetPreview(ui)` | The Assets panel's `TreeView` and its preview pane (in the Inspector's world), invalid while off. For tests and tools. |
@@ -4215,6 +4216,13 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     drag selects what is there, the next one steps up). Entities a `LayoutContainer`
     places cannot be moved (layout writes their position; make one `Floating` to move it).
     Windows (the application's root, native windows) are outlined only.
+  While a handle is dragged a label beside the pointer says what comes of it: the position,
+  the angle in degrees, the size layout gives it, or the scale in percent. **Escape**
+  cancels the drag: everything is as before it, without an undo step, and the application
+  sees nothing of that Escape.
+  In select mode the **arrow keys** move a free entity by a pixel of the window, with
+  **Shift** by ten (one a layout places stays, and the keys are the application's then). A
+  held key is one undo step.
   Each drag is one undo step (`Move Button`, `Turn Button`, `Scale Box`, `Resize Box`),
   written through `writeField`, so layout and observers see every change as it happens.
   The overlays are drawn into the window's draw list like the application's quads, so
@@ -4234,7 +4242,9 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   Shift), turn (Shift: 15 degrees), the pivot (shared with the application's window),
   each drag one undo step; the view keeps its fit while a handle is dragged and fits the
   result at the release. The entity under the pointer is outlined in the view with its
-  label, as in select mode. The wheel pans the view and Ctrl+wheel (Cmd+wheel on a Mac, a
+  label, as in select mode. After a click in the view the arrow keys move the selection as
+  above. The wheel pans the view, and so does a drag with the middle button, or with the
+  left one while Space is held (after a click in the view); Ctrl+wheel (Cmd+wheel on a Mac, a
   pinch in a browser) zooms it about the pointer (1/32 to 64 times; the header shows the
   zoom); from then on it keeps that view, moving with its panel, until **Fit** or another
   entity shown fits it again. A fit also stays while what is drawn changes by a pixel or
@@ -4433,6 +4443,8 @@ plum::reflect<Score>(world, plum::ComponentRole::Editable, "Gameplay").member(&S
   get a knob child, and dropdowns a label and an arrow (their open popup hangs under the
   scene's top entity). Code that walks children should look for what it needs (e.g.
   `LayoutItem`) rather than count them.
+- **The middle button** is only sampled (`PointerState::middleDown`); the engine's widgets do
+  nothing with it, so it is free for panning a canvas.
 - **Button changes are events, the position is a sample.** `PointerState::buttonEvents`
   lists every primary-button change of the last poll with the pointer position at that
   moment; `PointerInteraction` and `ScrollInteraction` replay them in order, so a click

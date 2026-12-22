@@ -114,6 +114,7 @@ struct PointerButtonEvent {
 struct PointerState {
   glm::vec2 position{0.0F};  // logical pixels, origin top-left, y down (the UI's space)
   bool primaryDown{false};   // left mouse button
+  bool middleDown{false};    // middle mouse button (the wheel pressed); the engine's widgets do not use it
   bool inside{false};        // cursor is over the window
   /// Mouse wheel / touchpad scrolling during the last pollEvents(), in wheel steps
   /// (touchpads give fractions). y > 0: scrolled up (away from the user); x > 0: right.

@@ -118,6 +118,9 @@ void setSelectMode(UiSystem& ui, bool on);
 /// while dev mode is off, nothing is selected, or the selection has no such handle (a
 /// window root has none, an entity a layout places cannot be moved). Tests and tools.
 [[nodiscard]] std::optional<glm::vec2> handlePosition(const UiSystem& ui, Handle handle);
+/// What the label beside the pointer says while a handle is dragged ("120 × 80", "45°"), in
+/// the application's window or the render view; empty otherwise.
+[[nodiscard]] std::string handleReadout(const UiSystem& ui);
 /// The Inspector's render view: an entity and its subtree drawn on their own, fitted into a
 /// panel below the detail panel (enlarged at most 4 times) over checkered squares that show
 /// what is translucent, with the application's current layout. It shows the selected
@@ -195,6 +198,7 @@ inline void selectAsset(UiSystem& /*ui*/, std::string_view /*path*/) {}
 [[nodiscard]] inline flecs::entity renderView(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline std::optional<glm::mat3> renderViewTransform(const UiSystem& /*ui*/) { return std::nullopt; }
 [[nodiscard]] inline flecs::entity renderViewHovered(const UiSystem& /*ui*/) { return {}; }
+[[nodiscard]] inline std::string handleReadout(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline std::optional<glm::vec2> renderViewHandlePosition(const UiSystem& /*ui*/, Handle /*handle*/) {
   return std::nullopt;
 }

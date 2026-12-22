@@ -42,7 +42,7 @@ struct HandleRules {
 
 class SelectionOverlay {
  public:
-  explicit SelectionOverlay(flecs::world& world);
+  SelectionOverlay(flecs::world& world, float textSize);
 
   /// Outlines `target` with its handles (invalid: nothing). Call after the application's
   /// update (its world transforms and layout); `appRoot` is the application's root.
@@ -52,6 +52,11 @@ class SelectionOverlay {
   void show(flecs::entity target, flecs::entity appRoot, const IRenderer& renderer,
             const glm::mat3& view = glm::mat3{1.0F});
   void hide() { target_ = {}; }
+  /// After show(): a small label beside `at` that says `text` (what a drag does; empty:
+  /// none), kept inside `within`.
+  void showReadout(const std::string& text, glm::vec2 at, const ClipRect& within, const IRenderer& renderer);
+  /// What the label says ("": none).
+  [[nodiscard]] std::string readout() const;
   /// Into the renderer's current surface, on the dev layer.
   void draw(IRenderer& renderer) const;
   /// Into the renderer's current surface, flattened onto `order`, cut to `clip` (the
@@ -88,6 +93,8 @@ class SelectionOverlay {
   flecs::entity stem_;   // from the top edge to the rotate handle
   flecs::entity rotate_;
   std::array<flecs::entity, kSizeHandles> sizes_;  // in Handle order, TopLeft first
+  flecs::entity readout_;      // the label of a drag
+  flecs::entity readoutText_;
   flecs::entity target_;
   HandleRules rules_;
   VisualArea area_;
@@ -118,6 +125,15 @@ class HandleDrag {
   /// the fields the drag changed, and the dragged one its old values back.
   bool finish(UndoStack& history, flecs::entity instead = {});
 
+  /// Ends the drag as if it had not been: the target (or the pivot) is what it was at the
+  /// start, and nothing is recorded.
+  void cancel();
+  /// What the drag has made of the target so far, once laid out: its position, its angle in
+  /// degrees, its size, or its scale in percent. Empty before a drag starts and for the pivot.
+  [[nodiscard]] std::string readout() const;
+  /// Where the pointer was last.
+  [[nodiscard]] glm::vec2 point() const { return point_; }
+
   [[nodiscard]] Handle handle() const { return handle_; }
   [[nodiscard]] bool started() const { return started_; }
   [[nodiscard]] flecs::entity entity() const { return entity_; }
@@ -137,6 +153,7 @@ class HandleDrag {
   bool free_{false};  // the entity's position is its own (no layout places it)
   bool started_{false};
   glm::vec2 start_{0.0F};
+  glm::vec2 point_{0.0F};
   Transform2D transform_{};    // at the start
   glm::mat3 world_{1.0F};      // its world transform at the start
   glm::mat3 parent_{1.0F};     // the parent's part of it
@@ -157,5 +174,12 @@ class HandleDrag {
   };
   std::vector<FieldBefore> fieldsBefore_;
 };
+
+/// Moves `entity` by `by` window pixels (as they lie on screen, through its parent's turn
+/// and scale), as a step on `history` that merges with the one before (a held key; the
+/// caller ends merging with UndoStack::endMerge). `shown`: the entity whose place on screen
+/// counts, `entity` itself or what stands for it (a template's in its preview). Returns
+/// whether it moved.
+bool nudge(UndoStack& history, flecs::entity entity, flecs::entity shown, glm::vec2 by);
 
 }  // namespace plum::dev

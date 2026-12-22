@@ -6,7 +6,9 @@
 #include <string>
 
 #include "plum/core/profiling.hpp"
+#include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"
@@ -47,7 +49,9 @@ RenderView::RenderView(flecs::entity parent, float textSize) {
                      Tooltip{.text = "The entity drawn on its own, fitted (at most 4 times enlarged); checkered squares "
                                      "show where it is translucent. Click in it to select what is drawn there (again on "
                                      "the same place: its parent), drag the handles to move, resize and turn it. The "
-                                 "wheel pans the view, Ctrl+wheel (Cmd+wheel on a Mac) or a pinch zooms it."});
+                                 "wheel pans the view, and so does a drag with the middle button or with Space held after "
+                                 "a click in it; Ctrl+wheel (Cmd+wheel on a Mac) or a pinch zooms it. Arrow keys move "
+                                 "the selected entity by a pixel, with Shift by ten."});
   zoomLabel_ = makeLabel(header_, "", textSize, ThemeColor::TextDim).add<Hidden>();
   zoomLabel_.ensure<TextVisual>().features = "tnum";  // the digits keep their places
   fitButton_ = compose(makeButton(header_, "Fit", {.textSize = textSize, .padding = {10.0F, 3.0F, 10.0F, 3.0F}}),
@@ -61,7 +65,8 @@ RenderView::RenderView(flecs::entity parent, float textSize) {
                                  .justify = LayoutJustify::Center},
                  LayoutItem{.width = SizeRule::grow(), .height = SizeRule::grow(), .minSize = {0.0F, 80.0F}},
                  surface(ThemeColor::Surface, ThemeRadius::Control),
-                 Interactive{}, TracksPointer{}, TakesWheel{});
+                 Interactive{}, TracksPointer{}, TakesWheel{}, Focusable{},
+                 Accessible{.role = AccessRole::Group, .name = "Render view"});
   note_ = makeLabel(panel_, "Nothing selected", textSize, ThemeColor::TextDim);
 }
 

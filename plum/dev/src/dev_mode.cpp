@@ -82,7 +82,12 @@ class Inspector final : public DevHooks {
   //
   // Then select mode (and Alt+click) in the main window, where the pointer is not the
   // Inspector's: see takePointer().
-  UiInput beforeUpdate(UiSystem& /*ui*/, flecs::entity root, const UiInput& input) override {
+  UiInput beforeUpdate(UiSystem& /*ui*/, flecs::entity root, const UiInput& frameInput) override {
+    UiInput input = frameInput;
+    if (dragging() && escapePressed(input.events)) {
+      cancelDrags(root);  // and nobody else sees that Escape
+      input.events = without(input.events, [](const KeyEvent& key) { return key.key == Key::Escape; });
+    }
     if (pressed(input.events)) {
       enabled_ = !enabled_;
     }
@@ -97,6 +102,12 @@ class Inspector final : public DevHooks {
     } else {
       main_.wasDown = input.pointer.primaryDown;
       main_.inside = false;
+    }
+    if (window_.is_valid() && selectMode_ && !dragging()) {  // arrow keys move the selection
+      application.events = without(application.events, [this, root](const KeyEvent& key) {
+        const flecs::entity entity = selected();
+        return entity.is_valid() && handleRules(entity, root).move && nudgeKey(key, entity, entity);
+      });
     }
     return application;
   }
@@ -132,7 +143,7 @@ class Inspector final : public DevHooks {
       keysToInspector_ = secondary;
     }
     const bool over = pointer.inside && onInspector(pointer.position);
-    toInspector = holder_ == Holder::Inspector || (holder_ == Holder::None && over) || secondary;
+    toInspector = holder_ == Holder::Inspector || (holder_ == Holder::None && over) || secondary || middlePan_.has_value();
     wasDown_ = pointer.primaryDown;
     if (!pointer.primaryDown) {
       holder_ = Holder::None;  // released (this frame's release went to the holder)
@@ -168,6 +179,9 @@ class Inspector final : public DevHooks {
     if (!window_.is_valid() && !closing_) {
       return;  // dev mode off: nothing runs
     }
+    if (dragging() && escapeElsewhere(ui, root.world())) {
+      cancelDrags(root);
+    }
     appRoot_ = root;
     showCount(root.world());
     refreshTree();
@@ -191,6 +205,7 @@ class Inspector final : public DevHooks {
     ui_->update(root_, devInput_, renderer);
     renderer_ = &renderer;
     updateAssetDrag();
+    updateMiddlePan();
     if (render_) {
       showInView(ui);  // what that update selected
     }
@@ -327,6 +342,10 @@ class Inspector final : public DevHooks {
     const std::optional<glm::mat3> view = render_ ? render_->transform() : std::nullopt;
     if (!viewHeld_) {
       viewHeld_ = true;
+      if (viewSpace_ && !drag_) {
+        spacePan_ = held.position;
+        return;
+      }
       const Handle handle = viewSelection_->target().is_valid() ? viewSelection_->hit(held.position) : Handle::None;
       if (handle != Handle::None && !drag_) {
         viewDrag_.emplace(*viewSelection_, handle, held.position, held.modifiers);
@@ -334,15 +353,142 @@ class Inspector final : public DevHooks {
       } else if (view) {
         selectInView(held.position, *view);
       }
+    } else if (spacePan_) {
+      panView(*spacePan_, held.position);
     } else if (viewDrag_) {
       viewDrag_->update(held.position, held.modifiers);
       ++writes_;  // laid out after the Inspector's update, drawn in this frame
     }
     if (held.released) {
       viewHeld_ = false;
+      spacePan_.reset();
       viewReleasedAt_ = held.position;
       endViewDrag();
     }
+  }
+
+  // Keys while the render view has the focus (a click in it gives it): arrows move the
+  // selected entity, Space held turns a drag into panning.
+  void onViewKey(KeyInput& input) {
+    const KeyEvent& key = input.event;
+    if (key.key == Key::Space) {
+      viewSpace_ = key.action != KeyAction::Release;
+      input.handled = true;
+    } else if (key.key == Key::Escape && viewHeld_) {
+      input.handled = true;  // it canceled the drag: the focus stays
+    } else if (!dragging() && inView_.is_alive()) {
+      const flecs::entity standsFor = standsForTemplate(inView_);
+      if (handleRules(inView_, appRoot_).move && nudgeKey(key, standsFor.is_valid() ? standsFor : inView_, inView_)) {
+        input.handled = true;
+      }
+    }
+  }
+
+  // An arrow key moves `entity` by a pixel, with Shift by ten; a held key is one undo step.
+  bool nudgeKey(const KeyEvent& key, flecs::entity entity, flecs::entity shown) {
+    if (key.action == KeyAction::Release || (key.modifiers != KeyModifiers{} && key.modifiers != KeyModifiers{.shift = true})) {
+      return false;
+    }
+    const float step = key.modifiers.shift ? kLargeNudge : 1.0F;
+    glm::vec2 by{0.0F};
+    switch (key.key) {
+      case Key::Left: by.x = -step; break;
+      case Key::Right: by.x = step; break;
+      case Key::Up: by.y = -step; break;
+      case Key::Down: by.y = step; break;
+      default: return false;
+    }
+    if (key.action == KeyAction::Press) {
+      history_.endMerge();
+    }
+    if (!nudge(history_, entity, shown, by)) {
+      return false;
+    }
+    ++writes_;
+    return true;
+  }
+
+  // Panning by a drag: the view follows the pointer from `last`.
+  void panView(glm::vec2& last, glm::vec2 now) {
+    if (now != last) {
+      render_->pan(now - last);
+      last = now;
+      viewPicker_.forget();
+    }
+  }
+
+  // The middle button held over the render view pans it, from wherever the focus is. No
+  // widget gets that button, so it is read from the window that shows the view.
+  void updateMiddlePan() {
+    if (!render_) {
+      return;
+    }
+    const IWindow* os = ui_->nativeWindow(renderWindow());
+    const PointerState pointer = os != nullptr ? os->pointer() : devInput_.pointer;
+    if (!pointer.middleDown || viewDrag_) {
+      middlePan_.reset();
+    } else if (middlePan_) {
+      panView(*middlePan_, pointer.position);
+    } else if (!middleWasDown_ && pointer.inside && !viewHeld_ && isOnPanel(render_->panel(), pointer.position)) {
+      middlePan_ = pointer.position;
+    }
+    middleWasDown_ = pointer.middleDown;
+  }
+
+  // --- Canceling a drag of a handle ---
+
+  [[nodiscard]] bool dragging() const { return drag_ || viewDrag_; }
+
+  [[nodiscard]] static bool escapePressed(std::span<const InputEvent> events) {
+    return std::ranges::any_of(events, [](const InputEvent& event) {
+      const auto* key = std::get_if<KeyEvent>(&event);
+      return key != nullptr && key->key == Key::Escape && key->action == KeyAction::Press;
+    });
+  }
+
+  // Escape pressed in a window other than the main one (whose keys beforeUpdate sees).
+  [[nodiscard]] bool escapeElsewhere(UiSystem& ui, flecs::world app) const {
+    const auto in = [](const IWindow* os) { return os != nullptr && escapePressed(os->inputEvents()); };
+    bool found = in(ui_->nativeWindow(window_)) || in(ui_->nativeWindow(renderWindow()));
+    app.each([&](flecs::entity window, const NativeWindow&) { found = found || in(ui.nativeWindow(window)); });
+    return found;
+  }
+
+  // Everything is as it was before the drag. The button is still down: its release does
+  // nothing then, and the application still sees nothing of the press.
+  void cancelDrags(flecs::entity appRoot) {
+    if (drag_) {
+      drag_->cancel();
+      drag_.reset();
+      picker_.forget();
+    }
+    if (viewDrag_) {
+      viewDrag_->cancel();
+      viewDrag_.reset();
+      viewPicker_.forget();
+      if (render_) {
+        render_->freeze(false);
+      }
+    }
+    ++writes_;
+    requestFrame(appRoot.world());
+  }
+
+  // `events` without the keys `takes` says are taken (kept in takenFrom_ for the update).
+  template <typename F>
+  std::span<const InputEvent> without(std::span<const InputEvent> events, F takes) {
+    std::vector<InputEvent> rest;
+    for (const InputEvent& event : events) {
+      const auto* key = std::get_if<KeyEvent>(&event);
+      if (key == nullptr || !takes(*key)) {
+        rest.push_back(event);
+      }
+    }
+    if (rest.size() == events.size()) {
+      return events;
+    }
+    takenFrom_ = std::move(rest);
+    return takenFrom_;
   }
 
   // --- Files dragged out of the Assets panel ---
@@ -507,7 +653,7 @@ class Inspector final : public DevHooks {
     const std::optional<glm::mat3> view = render_ ? render_->transform() : std::nullopt;
     const PointerPosition* pointer = world_->try_get<PointerPosition>();
     if (view && pointer != nullptr && pointer->inside && render_->panel().has<Hovered>() && !viewHeld_ &&
-        !viewDrag_) {
+        !viewDrag_ && !middlePan_) {
       const Handle handle =
           viewSelection_->target().is_valid() ? viewSelection_->hit(pointer->position) : Handle::None;
       if (handle == Handle::None || handle == Handle::Move) {
@@ -635,6 +781,13 @@ class Inspector final : public DevHooks {
   }
   [[nodiscard]] std::optional<glm::vec2> handlePosition(Handle handle) const {
     return selection_ && window_.is_valid() ? selection_->position(handle) : std::nullopt;
+  }
+  [[nodiscard]] std::string handleReadout() const {
+    if (!window_.is_valid() || !selection_) {
+      return {};
+    }
+    const std::string text = selection_->readout();
+    return text.empty() ? viewSelection_->readout() : text;
   }
   [[nodiscard]] std::optional<glm::vec2> viewHandlePosition(Handle handle) const {
     return viewSelection_ && window_.is_valid() ? viewSelection_->position(handle) : std::nullopt;
@@ -790,6 +943,9 @@ class Inspector final : public DevHooks {
     }
     endViewDrag();
     viewHeld_ = false;
+    viewSpace_ = false;
+    spacePan_.reset();
+    middlePan_.reset();
     if (selection_) {
       selection_->hide();
       viewSelection_->hide();
@@ -927,6 +1083,17 @@ class Inspector final : public DevHooks {
     } else {
       viewSelection_->hide();
     }
+    // What a drag has made of it so far, beside the pointer.
+    if (selection_->target().is_valid()) {
+      const WindowViewport* viewport = selectionWindow_.try_get<WindowViewport>();
+      const glm::vec2 size = viewport != nullptr ? viewport->size : renderer.viewportSize();
+      selection_->showReadout(drag_ ? drag_->readout() : "", drag_ ? drag_->point() : glm::vec2{0.0F},
+                              ClipRect{glm::vec2{0.0F}, size}, renderer);
+    }
+    if (viewSelection_->target().is_valid()) {
+      viewSelection_->showReadout(viewDrag_ ? viewDrag_->readout() : "", viewDrag_ ? viewDrag_->point() : glm::vec2{0.0F},
+                                  render_->area(), renderer);
+    }
     if (selection_->target() != shownSelection_) {
       shownSelection_ = selection_->target();
       requestFrame(root.world());  // drawn (or gone) in the next frame
@@ -1040,8 +1207,8 @@ class Inspector final : public DevHooks {
       // this root; an OS window's go to the window, see open()).
       useUndoStack(root_, history_);
       overlay_ = std::make_unique<HoverOverlay>(*world_, themeOf(*world_).smallTextSize);
-      selection_ = std::make_unique<SelectionOverlay>(*world_);
-      viewSelection_ = std::make_unique<SelectionOverlay>(*world_);
+      selection_ = std::make_unique<SelectionOverlay>(*world_, themeOf(*world_).smallTextSize);
+      viewSelection_ = std::make_unique<SelectionOverlay>(*world_, themeOf(*world_).smallTextSize);
       viewHover_ = std::make_unique<HoverOverlay>(*world_, themeOf(*world_).smallTextSize);
     }
     selectMode_ = true;  // on when dev mode opens (D5)
@@ -1122,6 +1289,8 @@ class Inspector final : public DevHooks {
     render_ = std::make_unique<RenderView>(below, small);
     render_->panel().observe<PointerHeld>([this](PointerHeld& held) { onViewPointer(held); });
     render_->panel().observe<WheelTurned>([this](WheelTurned& wheel) { onViewWheel(wheel); });
+    render_->panel().observe<KeyInput>([this](KeyInput& input) { onViewKey(input); });
+    render_->panel().observe<FocusLost>([this] { viewSpace_ = false; });
     detail_->show(selected());
     count_ = makeLabel(window_, "", small, ThemeColor::TextDim);
     shownCount_ = std::numeric_limits<std::size_t>::max();
@@ -1372,6 +1541,12 @@ class Inspector final : public DevHooks {
   static constexpr float kWheelZoom = 1.25F;  // the render view's zoom per wheel step
   static constexpr float kWheelPan = 48.0F;   // pixels it pans per wheel step (a list's wheelStep)
   bool viewHeld_{false};  // a press on the view is held
+  bool viewSpace_{false};  // Space is held in the view: a drag pans
+  std::optional<glm::vec2> spacePan_;   // panning by such a drag: where the pointer was last
+  std::optional<glm::vec2> middlePan_;  // ... by the middle button
+  bool middleWasDown_{false};
+  std::vector<InputEvent> takenFrom_;  // the application's events without what the Inspector took
+  static constexpr float kLargeNudge = 10.0F;  // pixels an arrow key moves with Shift held
   flecs::entity_t dragWindow_{0};   // ... in this window of the application
   flecs::entity selectSwitch_;
   const IRenderer* renderer_{nullptr};  // the application's, from the last update (measures text)
@@ -1511,6 +1686,11 @@ flecs::entity renderView(const UiSystem& ui) {
   const Inspector* inspector = inspectorOf(ui);
   const RenderView* view = inspector != nullptr ? inspector->renderView() : nullptr;
   return view != nullptr ? view->panel() : flecs::entity{};
+}
+
+std::string handleReadout(const UiSystem& ui) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr ? inspector->handleReadout() : std::string{};
 }
 
 std::optional<glm::vec2> renderViewHandlePosition(const UiSystem& ui, Handle handle) {

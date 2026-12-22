@@ -374,6 +374,12 @@ int main() {
           }
         }
       }
+      // What the label at the pointer says while a handle is dragged.
+      static std::string reportedReadout;
+      if (std::string readout = dev::handleReadout(ui); readout != reportedReadout) {
+        reportedReadout = std::move(readout);
+        report("inspector drag %s", reportedReadout.empty() ? "over" : reportedReadout.c_str());
+      }
       // The render view: its zoom and the selection's handles in it whenever they move (a
       // new selection, an undo step, a zoom or pan), and what is under the pointer in it.
       static std::optional<glm::mat3> reportedView;

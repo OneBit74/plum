@@ -35,6 +35,9 @@ constexpr float kSmallestFactor = 0.01F;
 // Drawn in front of the application (the dev layer) and of the hover outline's box, behind
 // its label (select_mode.cpp).
 constexpr float kZ = 4.0F;
+constexpr glm::vec4 kReadoutBox{0.10F, 0.11F, 0.14F, 0.94F};
+constexpr glm::vec4 kReadoutText{0.92F, 0.94F, 0.98F, 1.0F};
+constexpr glm::vec2 kReadoutOffset{16.0F, 14.0F};  // from the pointer, clear of its arrow
 
 // Where each size handle sits on the area, as a fraction of its size (Handle order from
 // TopLeft).
@@ -89,6 +92,15 @@ std::string number(float value) {
   return text;
 }
 
+// At most one decimal: "12", "12.5".
+std::string shortNumber(float value) {
+  const float rounded = std::round(value * 10.0F) / 10.0F;
+  char text[32];
+  std::snprintf(text, sizeof text, rounded == std::round(rounded) ? "%.0f" : "%.1f",
+                static_cast<double>(rounded == 0.0F ? 0.0F : rounded));  // no "-0"
+  return text;
+}
+
 std::string vec2Json(glm::vec2 v) { return R"({"x":)" + number(v.x) + R"(, "y":)" + number(v.y) + "}"; }
 
 // A size rule of the same kind with another value (only fixed and percent rules are resized).
@@ -116,7 +128,7 @@ HandleRules handleRules(flecs::entity entity, flecs::entity appRoot) {
   return rules;
 }
 
-SelectionOverlay::SelectionOverlay(flecs::world& world) {
+SelectionOverlay::SelectionOverlay(flecs::world& world, float textSize) {
   const auto on = [](float z) { return DrawOrder{.layer = kDevLayer, .z = kZ + z}; };
   root_ = world.entity().set<Transform2D>({});
   frame_ = spawn(root_, Transform2D{});
@@ -143,6 +155,38 @@ SelectionOverlay::SelectionOverlay(flecs::world& world) {
   spawn(pivotDot_, Transform2D{.position = glm::vec2{-4.0F}},
         BorderVisual{.size = glm::vec2{8.0F}, .width = 2.0F, .color = kOutline, .cornerRadii = CornerRadii{4.0F}},
         on(3.0F));
+  readout_ = spawn(root_, Transform2D{}, BoxVisual{.color = kReadoutBox, .cornerRadii = CornerRadii{4.0F}},
+                   LayoutContainer{.direction = LayoutDirection::Row, .padding = {6, 3, 6, 3}},
+                   LayoutItem{SizeRule::fit(), SizeRule::fit()}, Hidden{}, on(10.0F));
+  readoutText_ = spawn(readout_, TextVisual{.size = textSize, .color = kReadoutText, .features = "tnum"}, on(11.0F));
+}
+
+void SelectionOverlay::showReadout(const std::string& text, glm::vec2 at, const ClipRect& within,
+                                   const IRenderer& renderer) {
+  setShown(readout_, !text.empty());
+  if (text.empty()) {
+    return;
+  }
+  if (readoutText_.get<TextVisual>().text != text) {
+    readoutText_.ensure<TextVisual>().text = text;
+    readoutText_.modified<TextVisual>();
+  }
+  updateLayout(readout_, within.max - within.min, renderer);
+  const glm::vec2 size = readout_.get<LayoutRect>().size;
+  // Beside the pointer; on its other side where there is no room.
+  glm::vec2 place = at + kReadoutOffset;
+  for (int axis = 0; axis < 2; ++axis) {
+    if (place[axis] + size[axis] > within.max[axis]) {
+      place[axis] = at[axis] - kReadoutOffset[axis] - size[axis];
+    }
+  }
+  place = glm::clamp(place, within.min, glm::max(within.max - size, within.min));
+  readout_.set<Transform2D>({.position = glm::round(place)});
+  updateWorldTransforms(root_);
+}
+
+std::string SelectionOverlay::readout() const {
+  return target_.is_alive() && !readout_.has<Hidden>() ? readoutText_.get<TextVisual>().text : std::string{};
 }
 
 void SelectionOverlay::show(flecs::entity target, flecs::entity appRoot, const IRenderer& renderer,
@@ -262,7 +306,7 @@ std::optional<glm::vec2> SelectionOverlay::position(Handle handle) const {
 }
 
 HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point, KeyModifiers modifiers)
-    : overlay_(&overlay), entity_(overlay.target()), handle_(handle), start_(point), area_(overlay.area()) {
+    : overlay_(&overlay), entity_(overlay.target()), handle_(handle), start_(point), point_(point), area_(overlay.area()) {
   const HandleRules rules = overlay.rules();
   free_ = rules.move;
   if (handle == Handle::Move) {
@@ -306,6 +350,7 @@ HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point
 }
 
 void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
+  point_ = point;
   if (!entity_.is_alive() || !invertible(world_) || !invertible(parent_)) {
     return;
   }
@@ -469,6 +514,48 @@ void HandleDrag::writeSize(glm::vec2 size, glm::bvec2 axes) const {
   writeField<LayoutItem>(entity_, "", json + "}");
 }
 
+void HandleDrag::cancel() {
+  if (!entity_.is_alive()) {
+    return;
+  }
+  if (mode_ == Mode::Pivot) {
+    overlay_->setPivot(pivot_);
+    return;
+  }
+  if (!started_) {
+    return;
+  }
+  if (entity_.has<Transform2D>()) {
+    entity_.set<Transform2D>(transform_);
+  }
+  if (layoutBefore_ && entity_.has<LayoutItem>()) {
+    entity_.set<LayoutItem>(item_);
+  }
+}
+
+std::string HandleDrag::readout() const {
+  if (!started_ || !entity_.is_alive()) {
+    return {};
+  }
+  const Transform2D& now = entity_.get<Transform2D>();
+  switch (mode_) {
+    case Mode::Pivot: return {};
+    case Mode::Move: return shortNumber(now.position.x) + ", " + shortNumber(now.position.y);
+    case Mode::Turn:
+      return shortNumber(std::remainder(now.rotation * 180.0F / std::numbers::pi_v<float>, 360.0F)) + "\xC2\xB0";
+    case Mode::Scale: {
+      const std::string x = shortNumber(now.scale.x * 100.0F) + "%";
+      const std::string y = shortNumber(now.scale.y * 100.0F) + "%";
+      return x == y ? x : x + " \xC3\x97 " + y;
+    }
+    case Mode::Resize: {
+      const LayoutRect* rect = entity_.try_get<LayoutRect>();
+      return rect != nullptr ? shortNumber(rect->size.x) + " \xC3\x97 " + shortNumber(rect->size.y) : std::string{};
+    }
+  }
+  return {};
+}
+
 bool HandleDrag::finish(UndoStack& history, flecs::entity instead) {
   if (!started_ || !entity_.is_alive()) {
     return started_;
@@ -503,6 +590,21 @@ bool HandleDrag::finish(UndoStack& history, flecs::entity instead) {
   }
   history.endGroup();
   return true;
+}
+
+bool nudge(UndoStack& history, flecs::entity entity, flecs::entity shown, glm::vec2 by) {
+  if (!entity.is_alive() || !entity.has<Transform2D>() || !shown.is_alive() || !shown.has<Transform2D>()) {
+    return false;
+  }
+  const WorldTransform2D* world = shown.try_get<WorldTransform2D>();
+  const Transform2D& own = shown.get<Transform2D>();
+  const glm::mat3 local = affine2D(own.position, own.rotation, own.scale);
+  if (world == nullptr || !invertible(world->matrix) || !invertible(local)) {
+    return false;
+  }
+  const glm::mat2 parent{world->matrix * glm::inverse(local)};
+  const glm::vec2 position = entity.get<Transform2D>().position + (glm::inverse(parent) * by);
+  return writeField<Transform2D>(history, "Move " + entityShortLabel(entity), entity, "position", vec2Json(position), true);
 }
 
 }  // namespace plum::dev
