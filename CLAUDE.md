@@ -63,6 +63,16 @@ The roadmap (`docs/ROADMAP.md`) lists open points only. The owner asked
 in the same commit (no strikethrough, no "done" markers) and describe what was built in
 the area's section of `docs/NOTES.md` instead. A partly finished item keeps only its open part.
 
+Every open point has one priority tag (owner, 2026-12-23): `P1` next, `P2` after that, `P3`
+when someone needs it; the roadmap's head says what counts as which (desktop before games).
+New points get a tag too. Existing item numbers stay: notes and design documents refer to them.
+
+The owner tries new features by hand in the desktop sandbox on the Mac but does not track it
+(2026-12-23). Do not record "not tried by hand" for those, in the roadmap, HANDOFF or notes.
+Instead, end a task that adds a user-visible feature with one or two lines on what to try in
+the sandbox; only problems the owner reports go into the roadmap. Checks the sandbox on the
+Mac does not cover (other systems and browsers, input methods, screen readers) are recorded.
+
 ## Pointer input
 
 Hit tests and pointer measurements (what is under the pointer, where along a widget, how

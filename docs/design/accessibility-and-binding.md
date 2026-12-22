@@ -282,7 +282,7 @@ virtualized lists (roadmap 3.3: only rows in view become entities). Implemented 
 2. `Accessible` component, widget descriptions and the tree builder with the debug view
    (engine only, fully testable).
 3. AccessKit package in nix and the macOS adapter; check with VoiceOver (owner).
-4. Windows and Linux adapters as those platforms get builds (roadmap 2.6).
+4. Windows and Linux adapters as those platforms get builds (roadmap 3.1).
 
 ## Decisions (owner, 2026-12-17)
 
