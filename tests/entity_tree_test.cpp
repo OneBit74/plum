@@ -67,6 +67,16 @@ TEST_F(EntityTreeTest, LabelsNameWhatAnEntityIsWithItsTextAndIndex) {
   EXPECT_TRUE(entityLabel(spawn(root, LayoutContainer{})).starts_with("Column  #"));
   EXPECT_TRUE(entityLabel(spawn(root, BoxVisual{})).starts_with("Box  #"));
   EXPECT_TRUE(entityLabel(spawn(root, Checkbox{.label = "Sound"})).starts_with("Checkbox \"Sound\"  #"));
+  EXPECT_TRUE(entityLabel(spawn(root, Slider{})).starts_with("Slider  #"));
+  EXPECT_TRUE(entityLabel(spawn(root, ToggleSwitch{.label = "Mute"})).starts_with("Switch \"Mute\"  #"));
+  // Widgets that are containers too, and something with a widget attached.
+  const flecs::entity dock = spawn(root, DockSpace{});
+  const flecs::entity split = spawn(dock, SplitPane{});
+  const flecs::entity box = spawn(root, BoxVisual{}, ContextMenu{});
+  frame();
+  EXPECT_TRUE(entityLabel(dock).starts_with("DockSpace  #"));
+  EXPECT_TRUE(entityLabel(split).starts_with("SplitPane  #"));
+  EXPECT_TRUE(entityLabel(box).starts_with("Box  #"));
   EXPECT_TRUE(entityLabel(world.entity("Toolbar").set<Transform2D>({})).starts_with("Toolbar Root  #"));
   EXPECT_TRUE(entityLabel(makeNativeWindow(world, {.title = "Tools"})).starts_with("Window \"Tools\"  #"));
   // Long text is cut (never inside a UTF-8 sequence: 24 bytes end in the 9th "é"), on one line.

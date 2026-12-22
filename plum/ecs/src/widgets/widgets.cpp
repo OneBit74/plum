@@ -1,9 +1,11 @@
 // Registration and updateWidgets(): runs every widget type each frame.
 #include "widget_parts.hpp"
+#include "widget_kind.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/components.hpp"
@@ -24,50 +26,60 @@ using namespace detail;  // the shared helpers and per-type steps (widget_parts.
 
 namespace {
 
-// Marks WidgetsChanged whenever a T is set or modified (the singleton exists from
-// registration on: only its data changes, safe while an event is delivered).
-template <typename T>
-void watchWidget(flecs::world& world) {
-  world.observer<const T>().event(flecs::OnSet).each([](flecs::entity e, const T&) {
-    e.world().get_world().ensure<WidgetsChanged>().pending = true;
+// What a widget's component is on: an entity that is the widget (a Slider), or any entity,
+// which gets something by it (a ContextMenu, a ResizeHandle).
+enum class WidgetUse : std::uint8_t { IsTheWidget, Attached };
+
+// Everything the engine has to know of a widget type, but for its step in updateWidgets()
+// (their order matters). `Ready`: its set-up marker.
+template <typename Widget, typename Ready>
+void registerWidget(flecs::world& world, WidgetUse use = WidgetUse::IsTheWidget) {
+  flecs::component<Widget> widget = world.component<Widget>();
+  widget.template add<MakesParts>();  // at set-up: copies make them again (cloneSubtree)
+  world.component<Ready>();
+  if (use == WidgetUse::IsTheWidget) {
+    widget.add(flecs::With, world.component<Transform2D>());
+    widget.template add<WidgetKind>();
+  }
+  // Marks WidgetsChanged whenever one is set or modified (the singleton exists from
+  // registration on: only its data changes, safe while an event is delivered).
+  world.observer<const Widget>().event(flecs::OnSet).each([](flecs::entity e, const Widget&) {
+    e.world().get_world().template ensure<WidgetsChanged>().pending = true;
   });
 }
 
 }  // namespace
 
 void registerWidgetComponents(flecs::world& world) {
+  world.component<WidgetKind>();
   world.component<WidgetsChanged>();
   if (!world.has<WidgetsChanged>()) {
     world.set<WidgetsChanged>({});
   }
   world.component<ReorderableChildren>();
   world.component<Reordered>();
+  registerWidget<ResizeHandle, HandleReady>(world, WidgetUse::Attached);
   world.component<ResizeHandle>().add(flecs::With, world.component<Floating>());  // never laid out
   world.component<Button>();
   world.component<Toggled>();
-  world.component<Checkbox>().add(flecs::With, world.component<Transform2D>());
-  world.component<ToggleSwitch>().add(flecs::With, world.component<Transform2D>());
-  world.component<RadioGroup>().add(flecs::With, world.component<Transform2D>());
+  registerWidget<Checkbox, CheckboxReady>(world);
+  registerWidget<ToggleSwitch, ToggleReady>(world);
+  registerWidget<RadioGroup, RadioReady>(world);
   world.component<RadioOption>();
-  world.component<Slider>().add(flecs::With, world.component<Transform2D>());
+  registerWidget<Slider, SliderReady>(world);
   world.component<SliderKnob>();
   world.component<ValueChanged>();
   world.component<ReorderItem>();
-  world.component<HandleReady>();
-  world.component<SliderReady>();
-  world.component<Dropdown>().add(flecs::With, world.component<Transform2D>());
+  registerWidget<Dropdown, DropdownReady>(world);
   world.component<SelectionChanged>();
   world.component<DropdownPopup>();
   world.component<DropdownOption>();
-  world.component<DropdownReady>();
   world.component<DropdownShownHighlight>();
-  world.component<ColorPicker>().add(flecs::With, world.component<Transform2D>());
+  registerWidget<ColorPicker, ColorPickerReady>(world);
   world.component<ColorChanged>();
-  world.component<ColorPickerReady>();
-  world.component<Tabs>().add(flecs::With, world.component<Transform2D>());
+  registerWidget<Tabs, TabsReady>(world);
   world.component<TabBar>();
   world.component<Tab>();
-  world.component<TabsReady>();
   world.component<TabCloseRequested>();
   world.component<TabMoved>();
   world.component<TabDetachRequested>();
@@ -76,56 +88,40 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<DetachedTabsWindow>();
   world.component<TabsOrigin>();
   world.component<TabClose>();
-  world.component<NumberField>().add(flecs::With, world.component<Transform2D>());
-  world.component<NumberFieldReady>();
-  world.component<ProgressBar>().add(flecs::With, world.component<Transform2D>());
-  world.component<ProgressBarReady>();
-  world.component<ContextMenu>();
+  registerWidget<NumberField, NumberFieldReady>(world);
+  registerWidget<ProgressBar, ProgressBarReady>(world);
+  registerWidget<ContextMenu, ContextMenuReady>(world, WidgetUse::Attached);
   world.component<MenuChosen>();
   world.component<ContextMenuPopup>();
   world.component<ContextMenuItem>();
   world.component<MenuSeparator>();
   world.component<OpenSubmenu>();
-  world.component<ContextMenuReady>();
-  world.component<SplitPane>().add(flecs::With, world.component<Transform2D>());
+  registerWidget<SplitPane, SplitPaneReady>(world);
   world.component<SplitDivider>();
   world.component<SplitResized>();
-  world.component<SplitPaneReady>();
   world.component<DividerDrag>();
   world.component<SplitShares>();
   world.component<DividerLine>();
-  world.component<DockSpace>().add(flecs::With, world.component<Transform2D>());
+  registerWidget<DockSpace, DockSpaceReady>(world);
   world.component<DockSide>();
   world.component<TabDockRequested>();
   world.component<DockPreview>();
   world.component<DockState>();
-  world.component<DockSpaceReady>();
   world.component<TabDropMarker>();
-  world.component<TreeView>().add(flecs::With, world.component<Transform2D>());
+  registerWidget<TreeView, TreeViewReady>(world);
   world.component<TreeRow>();
   world.component<TreeArrow>();
   world.component<TreeIconPart>();
   world.component<TreeDropMarker>();
   world.component<TreeDrag>();
-  world.component<TreeViewReady>();
   world.component<TreeSelectionChanged>();
   world.component<TreeExpanded>();
   world.component<TreeActivated>();
   world.component<Tooltip>();
-  // Widgets that make their parts at set-up (copies make them again: cloneSubtree).
-  const auto makesParts = [&world]<typename... C>() { (world.component<C>().template add<MakesParts>(), ...); };
-  makesParts.operator()<Checkbox, ToggleSwitch, RadioGroup, Slider, Dropdown, ColorPicker, Tabs, NumberField,
-                        ProgressBar, ContextMenu, SplitPane, DockSpace, TreeView, ResizeHandle>();
   world.component<TooltipPopup>();
   world.component<TooltipState>();
   if (!world.has<TooltipState>()) {
     world.set<TooltipState>({});
-  }
-  for (const auto watch : {watchWidget<Dropdown>, watchWidget<ContextMenu>, watchWidget<Checkbox>,
-                           watchWidget<ToggleSwitch>, watchWidget<RadioGroup>, watchWidget<Tabs>,
-                           watchWidget<NumberField>, watchWidget<Slider>, watchWidget<ColorPicker>,
-                           watchWidget<ProgressBar>, watchWidget<TreeView>, watchWidget<SplitPane>}) {
-    watch(world);
   }
 }
 

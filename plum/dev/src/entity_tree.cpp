@@ -4,8 +4,10 @@
 #include <algorithm>
 #include <cctype>
 #include <optional>
+#include <string>
 #include <string_view>
 #include <unordered_set>
+#include <utility>
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
@@ -15,6 +17,7 @@
 
 #include "asset_browser.hpp"
 #include "panel_parts.hpp"
+#include "widget_kind.hpp"
 
 namespace plum::dev {
 namespace {
@@ -68,7 +71,7 @@ std::string inQuotes(std::string_view text) {
 
 // What the entity is, and its text where it has one.
 struct Kind {
-  std::string_view name;
+  std::string name;
   std::optional<std::string> text;
   std::optional<EntityIcon> icon{};
 };
@@ -87,35 +90,14 @@ Kind kindOf(flecs::entity e) {
   if (const auto* toggle = e.try_get<ToggleSwitch>()) {
     return {"Switch", toggle->label, EntityIcon::Control};
   }
-  if (e.has<RadioGroup>()) {
-    return {"RadioGroup", {}, EntityIcon::Control};
-  }
-  if (e.has<Slider>()) {
-    return {"Slider", {}, EntityIcon::Control};
-  }
-  if (e.has<Dropdown>()) {
-    return {"Dropdown", {}, EntityIcon::Control};
-  }
-  if (e.has<NumberField>()) {
-    return {"NumberField", {}, EntityIcon::Control};
-  }
-  if (e.has<ProgressBar>()) {
-    return {"ProgressBar", {}, EntityIcon::Control};
-  }
-  if (e.has<ColorPicker>()) {
-    return {"ColorPicker", {}, EntityIcon::Control};
-  }
-  if (e.has<Tabs>()) {
-    return {"Tabs", {}, EntityIcon::Control};
+  if (std::optional<std::string> widget = detail::widgetNameOf(e)) {
+    return {std::move(*widget), {}, EntityIcon::Control};
   }
   if (e.has<TabBar>()) {
     return {"TabBar", {}, EntityIcon::Control};
   }
   if (e.has<Tab>()) {
     return {"Tab", {}, EntityIcon::Control};
-  }
-  if (e.has<TreeView>()) {
-    return {"TreeView", {}, EntityIcon::Control};
   }
   if (e.has<TextField>()) {
     return {"TextField", {}, EntityIcon::Control};
@@ -256,7 +238,7 @@ std::string entityShortLabel(flecs::entity entity) {
   if (const char* name = entity.name().c_str(); name != nullptr && *name != '\0') {
     return name;
   }
-  return std::string{kindOf(entity).name};
+  return kindOf(entity).name;
 }
 
 std::vector<TreeItem> entityTreeItems(std::span<const flecs::entity> roots, std::span<const std::uint64_t> expanded,
