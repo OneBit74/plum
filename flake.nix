@@ -212,10 +212,17 @@
         };
         llvm-mingw = pkgs.callPackage ./nix/llvm-mingw.nix { };
 
+        # What .githooks/pre-commit runs; `tools/check.sh --install-hook` links it.
+        hook-tools = pkgs.symlinkJoin {
+          name = "plum-hook-tools";
+          paths = [ pkgs.clang-tools pkgs.shellcheck-minimal ];
+        };
+
         devShell = pkgs.mkShell.override { inherit stdenv; } {
           inputsFrom = [ plum ];
           packages = with pkgs; [
             clang-tools
+            shellcheck
             gh  # GitHub CLI: CI runs and logs (`gh run watch`, `gh run view --log-failed`)
           ]
           ++ lib.optionals isLinux [ pkgs.gdb ];
@@ -235,6 +242,7 @@
         packages.bgfx = bgfx;
         packages.bgfx-gles = bgfx-gles;
         packages.accesskit-c = accesskit-c;
+        packages.hook-tools = hook-tools;
         checks.default = plum;
 
         apps.default = {

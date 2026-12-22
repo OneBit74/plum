@@ -218,7 +218,7 @@ program that is given away has no dev tools.
 tools/check.sh                 # HEAD: every lane it still needs
 tools/check.sh mac linux       # only these
 tools/check.sh --status        # what has passed
-tools/check.sh --install-hook  # once per clone: git push to main asks for a passed check
+tools/check.sh --install-hook  # once per clone: the pre-push and pre-commit hooks
 ```
 
 Builds and tests a commit on a Mac, without any hosted service:
@@ -247,8 +247,19 @@ a podman machine of its own, `plum-linux` (4 cores, 6 GB of memory, up to 40 GB 
 fills its Nix store; `podman machine rm plum-linux` removes it all. It is stopped after a check
 that started it.
 
-The hook refuses to push a commit to `main` that has not passed every lane; it builds nothing
-itself, and `git push --no-verify` skips it.
+The pre-push hook refuses to push a commit to `main` that has not passed every lane; it builds
+nothing itself, and `git push --no-verify` skips it.
+
+The pre-commit hook looks at what is staged, in about half a second, and changes no files:
+
+- whitespace errors and conflict markers (`git diff --check`; not in Markdown and patches);
+- the format of the C++ lines you changed, by `.clang-format`. The rest of a file does not
+  count, as the code was never reformatted as a whole. The hook shows the difference and the
+  command that applies it. Line breaks are yours: the style sets no line length;
+- shell scripts, with shellcheck.
+
+`--install-hook` builds its programs with nix (`.#hook-tools`, linked in `.nix-profiles`), so
+committing works outside the dev shell. `git commit --no-verify` skips the hook.
 
 ### Continuous integration
 

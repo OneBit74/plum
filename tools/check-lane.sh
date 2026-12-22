@@ -60,7 +60,8 @@ case "$lane" in
     # OpenGL: bgfx finds no context there and quietly takes Vulkan.
     nix build --inputs-from . nixpkgs#xvfb-run --out-link "$profiles/xvfb-run"
     nix build --inputs-from . nixpkgs#mesa --out-link "$profiles/mesa"
-    export VK_DRIVER_FILES="$(echo "$profiles"/mesa/share/vulkan/icd.d/lvp_icd.*.json)"
+    VK_DRIVER_FILES="$(echo "$profiles"/mesa/share/vulkan/icd.d/lvp_icd.*.json)"
+    export VK_DRIVER_FILES
     export XVFB_RUN="$profiles/xvfb-run/bin/xvfb-run"
     in_shell default dev '
       "$XVFB_RUN" -a -s "-screen 0 1280x1024x24" ctest --preset debug -L gpu -R _vulkan -V >build/debug/gpu-tests.log 2>&1 \

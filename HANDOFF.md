@@ -49,7 +49,7 @@ Architecture decisions to preserve:
     cmake --preset debug && cmake --build --preset debug && ctest --preset debug
     ./build/debug/sandbox/sandbox
 
-`tools/check.sh` checks a commit in every lane on the Mac (native, Linux in a VM, web, Windows, sanitizers, project template) and records what passed; `tools/check.sh --install-hook` makes `git push` to `main` ask for it (guide, "Checking a commit").
+`tools/check.sh` checks a commit in every lane on the Mac (native, Linux in a VM, web, Windows, sanitizers, project template) and records what passed; `tools/check.sh --install-hook` makes `git push` to `main` ask for it and `git commit` check the format of staged lines (guide, "Checking a commit").
 
 Other shells: `nix develop .#web` + preset `web` (Emscripten), `nix develop .#gles` + preset `gles` (Linux only, bgfx built for GLES through EGL). `nix develop .#windows` + preset `windows` (cross-compiles for Windows x86_64 with llvm-mingw; `PLUM_WINE` runs the tests). `tools/serve-web.sh` builds and serves the web sandbox.
 

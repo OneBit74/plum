@@ -89,3 +89,6 @@ have not passed. Do not skip the hook (`--no-verify`) unless the owner says so. 
 single lanes (`tools/check.sh linux`) or `ctest` are enough. A failure is a finding: look for
 the cause, do not just run it again. Hosted CI is not part of verifying work at the moment
 (owner, 2026-12-22): no need to watch or wait for its runs.
+
+The pre-commit hook checks staged lines (clang-format, shellcheck, whitespace; guide, same
+section). Fix what it reports; do not reformat lines a change does not touch.

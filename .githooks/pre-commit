@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Quick checks of what is staged (well under a second usually): whitespace errors and conflict
+# markers, the format of changed C++ lines (.clang-format), shell scripts (shellcheck). Changes
+# no files. Builds and tests are tools/check.sh's job. Skip it with `git commit --no-verify`.
+# `tools/check.sh --install-hook` installs it with its tools.
+set -euo pipefail
+
+common="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
+tools="$(dirname "$common")/.nix-profiles/hook-tools"
+failed=0
+
+need() {  # <program>
+  if [[ ! -x "$tools/bin/$1" ]]; then
+    echo "pre-commit: $1 is missing. Run  tools/check.sh --install-hook" >&2
+    exit 1
+  fi
+}
+
+# Markdown ends lines with two spaces on purpose, patches have context lines with one.
+git diff --cached --check -- . ':!*.md' ':!*.patch' >&2 || failed=1
+
+if ! git diff --cached --quiet --diff-filter=d -- '*.cpp' '*.hpp'; then
+  need git-clang-format
+  if ! changes="$("$tools/bin/git-clang-format" --binary "$tools/bin/clang-format" \
+      --staged --diff --extensions cpp,hpp 2>&1)"; then
+    echo "$changes" >&2
+    echo "pre-commit: staged lines are not formatted (.clang-format). To format them,"\
+      "then git add the files:" >&2
+    echo "pre-commit:   $tools/bin/git-clang-format --binary $tools/bin/clang-format" >&2
+    failed=1
+  fi
+fi
+
+while IFS= read -r -d '' script; do
+  # A shader include of bgfx, not a shell script.
+  [[ "$script" == plum/render/shaders/* ]] && continue
+  need shellcheck
+  if ! findings="$(git show ":$script" | "$tools/bin/shellcheck" -S warning -f gcc - 2>&1)"; then
+    sed "s|^-:|$script:|" <<<"$findings" >&2
+    echo "pre-commit: shellcheck: $script" >&2
+    failed=1
+  fi
+done < <(git diff --cached --name-only -z --diff-filter=d -- '*.sh' .githooks)
+
+if [[ "$failed" != 0 ]]; then
+  echo "pre-commit: not committed (git commit --no-verify skips these checks)" >&2
+  exit 1
+fi

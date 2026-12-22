@@ -7,7 +7,8 @@
 #   tools/check.sh --force [lane...]  # also lanes that passed already
 #   tools/check.sh --status [commit]  # what has passed (exit status 1: something is missing)
 #   tools/check.sh --commit <commit> [lane...]
-#   tools/check.sh --install-hook     # git push to main asks for a passed check
+#   tools/check.sh --install-hook     # git push to main asks for a passed check, git commit
+#                                     # checks format and scripts
 #
 # It checks the commit, not the working copy: a worktree of its own (build/check/tree in the
 # main checkout, shared by all worktrees) is moved to it, so unfinished edits do not count
@@ -55,13 +56,17 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --status) status "$(git rev-parse --verify "${2:-HEAD}^{commit}")"; exit ;;
     --install-hook)
+      # The pre-commit hook's programs, for commits outside the dev shell too.
+      mkdir -p "$(dirname "$common")/.nix-profiles"
+      nix build .#hook-tools --out-link "$(dirname "$common")/.nix-profiles/hook-tools"
       git config core.hooksPath .githooks
-      echo "git push to main now asks for a passed tools/check.sh (git push --no-verify skips it)"
+      echo "git push to main now asks for a passed tools/check.sh (git push --no-verify skips it),"
+      echo "git commit checks what is staged (git commit --no-verify skips it)"
       exit ;;
     --commit) commit="${2:?--commit needs a commit}"; shift ;;
     --force) force=1 ;;
     mac|linux|web|windows|asan|template) wanted="$wanted $1" ;;
-    *) sed -n '2,17s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,18s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
   esac
   shift
 done
