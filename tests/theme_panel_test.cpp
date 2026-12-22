@@ -17,6 +17,7 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/themes.hpp"
@@ -192,6 +193,16 @@ TEST_F(ThemePanelTest, ATranslucentColorShowsSquaresBehindItsSwatch) {
   pick("Accent", kTranslucent);
   ASSERT_TRUE(swatchOf(kTranslucent).is_valid());
   EXPECT_TRUE(squares(swatchOf(kTranslucent)));
+  // Drawn over the squares: at the same z a path would cover a box.
+  swatchOf(kTranslucent).children([&](flecs::entity part) {
+    if (part.has<dev::SwatchSquares>()) {
+      swatchOf(kTranslucent).children([&](flecs::entity color) {
+        if (color.has<dev::SwatchColor>()) {
+          EXPECT_GT(effectiveDrawOrder(color).z, effectiveDrawOrder(part).z);
+        }
+      });
+    }
+  });
   // The color covers the swatch within its border.
   const glm::vec2 size = swatchOf(kTranslucent).get<LayoutRect>().size;
   EXPECT_EQ(size, (glm::vec2{34, 16}));

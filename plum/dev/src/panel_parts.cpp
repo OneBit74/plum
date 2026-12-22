@@ -130,7 +130,8 @@ flecs::entity makeSwatch(flecs::entity parent) {
       spawn(swatch, BoxVisual{.color = kLightSquare}, Themed{.radius = ThemeRadius::Control}, ClipsChildren{},
             LayoutContainer{.align = LayoutAlign::Stretch}, LayoutItem{SizeRule::grow(), SizeRule::grow()});
   spawn(inside, SwatchSquares{}, floatingAt({0.0F, 0.0F}), PathVisual{.path = swatchSquares(), .fill = kDarkSquare}, Hidden{});
-  spawn(inside, SwatchColor{}, BoxVisual{}, LayoutItem{SizeRule::grow(), SizeRule::grow()});
+  // At the same z boxes are drawn before paths: the color would lie under the squares.
+  spawn(inside, SwatchColor{}, BoxVisual{}, LayoutItem{SizeRule::grow(), SizeRule::grow()}, DrawOrder{.z = 1.0F});
   return swatch;
 }
 

@@ -458,7 +458,12 @@ if (results.every((r) => r.startsWith('PASS'))) {
     const split = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
     const divider = [split.x - (split.w / 2) + (0.4 * (split.w - 6)) + 3, split.y];
     await drag(divider, [divider[0] + 30, divider[1]]);
-    const dragged = await expectLine(/sandbox: panes GalleryPanes (\d+) (\d+)/, 'a drag of the divider');
+    await expectLine(/sandbox: panes GalleryPanes (\d+) (\d+)/, 'a drag of the divider');
+    await sleep(300);  // each move of the drag reports: the last one counts
+    const dragged = lines.map((line) => line.match(/sandbox: panes GalleryPanes (\d+) (\d+)/)).filter(Boolean).at(-1);
+    if (!dragged) {
+      throw new Error('the drag of the divider reported only one move');
+    }
     if (!(+dragged[1] > 40 && +dragged[1] + +dragged[2] >= 99)) {
       throw new Error(`the left pane has ${dragged[1]}% after the drag, not more than 40%`);
     }
