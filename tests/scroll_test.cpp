@@ -539,6 +539,26 @@ TEST_F(ScrollInteractionTest, KeysScrollTheContainerAroundTheFocusedEntity) {
   EXPECT_EQ(state().offset.y, 0.0F);
 }
 
+TEST_F(ScrollInteractionTest, AHeldArrowKeyScrollsFasterTheLongerItIsHeld) {
+  const auto repeat = [](plum::Key k) { return plum::KeyEvent{k, plum::KeyAction::Repeat, {}}; };
+  list.ensure<plum::ScrollContainer>().smooth = false;
+  list.ensure<plum::ScrollContainer>().wheelStep = 10.0F;
+  hover({0, 0});
+  step({}, {key(plum::Key::Tab)}, 0.0F);
+  const auto moved = [&](plum::InputEvent event, float seconds) {
+    const float before = state().offset.y;
+    step({}, {event}, seconds);
+    return state().offset.y - before;
+  };
+  EXPECT_FLOAT_EQ(moved(key(plum::Key::Down), 1.0F), 10.0F);
+  EXPECT_FLOAT_EQ(moved(repeat(plum::Key::Down), 1.5F), 10.0F);  // a short hold: precise
+  EXPECT_FLOAT_EQ(moved(repeat(plum::Key::Down), 2.6F), 25.0F);  // halfway to full speed
+  EXPECT_FLOAT_EQ(moved(repeat(plum::Key::Down), 9.0F), 40.0F);  // four times, no more
+  EXPECT_FLOAT_EQ(moved(repeat(plum::Key::Up), 9.1F), -10.0F);   // another key starts over
+  EXPECT_FLOAT_EQ(moved(repeat(plum::Key::Up), 20.0F), -40.0F);
+  EXPECT_FLOAT_EQ(moved(key(plum::Key::Up), 20.1F), -10.0F);     // and so does a new press
+}
+
 TEST_F(ScrollInteractionTest, CmdUpAndDownJumpOnAMacAndOtherCommandKeysDoNothing) {
   const plum::KeyEvent cmdDown{plum::Key::Down, plum::KeyAction::Press, {.super = true}};
   const plum::KeyEvent cmdUp{plum::Key::Up, plum::KeyAction::Press, {.super = true}};

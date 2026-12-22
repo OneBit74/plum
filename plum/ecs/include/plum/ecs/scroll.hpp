@@ -25,7 +25,7 @@ namespace plum {
 struct ScrollContainer {
   bool vertical{true};
   bool horizontal{false};
-  float wheelStep{48.0F};  // pixels per wheel step and per arrow key
+  float wheelStep{48.0F};  // pixels per wheel step and per arrow key press
   bool showScrollbars{true};  // also makes the bars draggable
   std::optional<glm::vec4> scrollbarColor{};  // unset: the theme's Scrollbar color
   bool smooth{true};  // ease towards new offsets (needs `seconds` in ScrollInteraction::update)
@@ -72,7 +72,8 @@ class ScrollInteraction {
   ///   that direction (scroll chaining).
   /// - Scrollbars: dragging the thumb scrolls immediately; pressing the track beside the
   ///   thumb pages towards the pointer.
-  /// - Keys (`events`; press and repeat): arrows by `wheelStep`, PageUp/PageDown by most
+  /// - Keys (`events`; press and repeat): arrows by `wheelStep`, up to four times that the
+  ///   longer one is held (with `seconds`), PageUp/PageDown by most
   ///   of the viewport, Home/End to the ends, in the innermost container around the
   ///   focused entity that can move (or under the pointer when nothing is focused).
   ///   Ignored while a text field (AcceptsText) has focus.
@@ -96,6 +97,11 @@ class ScrollInteraction {
   flecs::entity barContainer_;  // thumb drag in progress
   int barAxis_{1};
   float barGrab_{0.0F};         // pointer - thumb start along the axis, at the press
+  // How much further than one step an arrow key goes that has been held (repeats).
+  float heldFactor(const KeyEvent& key, float seconds);
+
+  Key heldKey_{Key::Unknown};   // the arrow key being held, and since when
+  float heldSince_{0.0F};
   float lastSeconds_{std::numeric_limits<float>::quiet_NaN()};
 };
 

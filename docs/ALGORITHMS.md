@@ -517,6 +517,10 @@ in the same commit (see `CLAUDE.md`).
   closed modals are popped and focus returns to the earliest popped entry when nothing
   took focus since; a newly shown modal is pushed before focus moves into it. Every focus
   change raises the windows around the new focus (as a press does); popups never raise.
+- **Held arrow keys** (`ScrollInteraction::heldFactor`). A repeat t seconds after its press
+  scrolls wheelStep x (1 + 3 clamp((t - 0.6) / 2, 0, 1)): time since the press, not the
+  number of repeats, so the system's repeat rate only scales it. Another key or a new press
+  starts over.
 - **Smooth scrolling.** Exponential easing towards a target (rate 18/s); auto-scroll speed
   grows linearly with the distance past the edge.
 - **Containers under the pointer** (`containersAt`, for the wheel and scroll keys). A walk

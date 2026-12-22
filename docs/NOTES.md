@@ -67,6 +67,7 @@ What was built, how and why, per area (moved out of `HANDOFF.md`, which links he
 - Layout: flexbox-like (`LayoutContainer`/`LayoutItem`: fit/fixed/grow/percent, min/max, shrink, align/alignSelf, justify, `pushToEnd`, wrap) and grids (`columns`); wrapping text takes a second measure. Children with a `Transform2D` are laid out unless `Floating`. Layouts are reused per root until an input changes, then per subtree (`LayoutInputs` copies compared every frame, structural observers, `markLayoutDirty`). Not done: grid spans, separate row/column gaps, `align-content`.
 - Scrolling: `ScrollContainer` (wheel chaining, scrollbar track entities, smooth scrolling, scroll keys, auto-scroll while dragging, reveal on focus).
 - Frame order (`UiSystem::update`): posted work, animations, bindings, scrolling, layout + widgets until stable, world transforms, snap attachments, pointer, focus, text fields; then layout/widgets/bindings again when the frame's input may have run handlers (so a click shows its result in the same frame); snap attachments once more; `runAfterEvents`; `PathThrough` paths; accessibility. Code that runs the steps itself (`ui_bench`, the guide's step list) must do the same.
+- Held arrow keys scroll faster (2026-12-22, roadmap): up to four `wheelStep`s a repeat, by the time since the press; the first 0.6 s stay at one step so short holds are precise. PageUp/PageDown stay as they are. Without a clock (`seconds` NaN) nothing speeds up. Test: `ScrollInteractionTest.AHeldArrowKeyScrollsFasterTheLongerItIsHeld`.
 
 ### ECS: widgets
 

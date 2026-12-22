@@ -31,6 +31,10 @@ constexpr float kMinThumb = 16.0F;
 constexpr float kTrackWidth = 12.0F;         // hit strip along the edge
 constexpr float kBarZ = 1000.0F;             // above the container's content
 constexpr float kSmoothRate = 18.0F;         // 1/s: about 95% of the way in 0.17 s
+// A held arrow key: from one step a repeat to kHeldFastest of them.
+constexpr float kHeldSlow = 0.6F;            // s after the press: still one step
+constexpr float kHeldFast = 2.6F;            // s after the press: full speed
+constexpr float kHeldFastest = 4.0F;
 constexpr float kAutoScrollEdge = 16.0F;     // starts this far inside the edge
 constexpr float kAutoScrollSpeed = 12.0F;    // px/s per px past that line
 constexpr float kAutoScrollMaxDistance = 100.0F;
@@ -279,6 +283,19 @@ glm::vec4 scrollbarThumb(const ScrollContainer& scroll, int axis) {
   return {origin, size};
 }
 
+float ScrollInteraction::heldFactor(const KeyEvent& key, float seconds) {
+  if (key.action != KeyAction::Repeat || key.key != heldKey_) {
+    heldKey_ = key.key;
+    heldSince_ = seconds;
+  }
+  const float held = seconds - heldSince_;
+  if (!std::isfinite(held)) {
+    return 1.0F;  // no clock
+  }
+  const float t = std::clamp((held - kHeldSlow) / (kHeldFast - kHeldSlow), 0.0F, 1.0F);
+  return 1.0F + ((kHeldFastest - 1.0F) * t);
+}
+
 void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, flecs::entity focused,
                                std::span<const InputEvent> events, float seconds) {
   PLUM_ZONE_SCOPED_N("ScrollInteraction::update");
@@ -413,13 +430,14 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
         pressed = pressed == Key::Up ? Key::Home : Key::End;
       }
       const ScrollContainer& inner = chain.front().get<ScrollContainer>();
+      const float arrowStep = inner.wheelStep * heldFactor(*key, seconds);
       const int mainAxis = inner.vertical ? 1 : 0;
       glm::vec2 delta{0.0F};
       switch (pressed) {
-        case Key::Up: delta.y = -inner.wheelStep; break;
-        case Key::Down: delta.y = inner.wheelStep; break;
-        case Key::Left: delta.x = -inner.wheelStep; break;
-        case Key::Right: delta.x = inner.wheelStep; break;
+        case Key::Up: delta.y = -arrowStep; break;
+        case Key::Down: delta.y = arrowStep; break;
+        case Key::Left: delta.x = -arrowStep; break;
+        case Key::Right: delta.x = arrowStep; break;
         case Key::PageUp: delta[mainAxis] = -pageSize(inner, mainAxis); break;
         case Key::PageDown: delta[mainAxis] = pageSize(inner, mainAxis); break;
         case Key::Home: delta[mainAxis] = -1e9F; break;

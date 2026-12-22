@@ -1572,7 +1572,7 @@ outside their clip are dropped before sorting.
 |---|---|---|---|
 | `vertical` | `bool` | `true` | Scrolls up and down. |
 | `horizontal` | `bool` | `false` | Scrolls sideways. |
-| `wheelStep` | `float` | `48` | Pixels per wheel step and per arrow key. |
+| `wheelStep` | `float` | `48` | Pixels per wheel step and per arrow key press (a held key speeds up to four times that). |
 | `showScrollbars` | `bool` | `true` | Draws the scrollbars and makes them draggable. |
 | `scrollbarColor` | `optional<vec4>` | unset | Thumb color; unset: theme `Scrollbar`. |
 | `smooth` | `bool` | `true` | Ease towards new offsets (about 0.15 s); needs `seconds` in `ScrollInteraction::update`. |
@@ -1627,7 +1627,8 @@ All in `ScrollInteraction::update`:
   `local`; the Gallery's Scrolling page has one.
 - **Scrollbars:** drag the thumb (the content follows at once), or press the track beside
   it to page towards the pointer.
-- **Keys** (`events`): arrows by `wheelStep`, PageUp/PageDown by 7/8 of the viewport,
+- **Keys** (`events`): arrows by `wheelStep`, more the longer one is held (from 0.6 s after
+  the press, four times as much from 2.6 s; needs `seconds`), PageUp/PageDown by 7/8 of the viewport,
   Home/End to the ends, in the innermost container around the focused entity that can
   move, or the one under the pointer when nothing is focused. Not while a text field has
   focus; Ctrl/Alt/Super combinations are left alone, except Cmd+Up/Down, which jump to the
