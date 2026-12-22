@@ -130,7 +130,7 @@ TEST_F(TwoWorldsTest, TheSecondWorldsWindowGetsItsOwnSurfaceAndOnlyItsDraws) {
   EXPECT_CALL(renderer, removeSurface(1)).Times(1);
   inspector.destruct();
   frame();
-  EXPECT_TRUE(system.destroyed);
+  EXPECT_TRUE(system.destroyed());
   draw();
   EXPECT_NE(std::ranges::find(boxes[kMainSurface], kAppColor), boxes[kMainSurface].end());
 }

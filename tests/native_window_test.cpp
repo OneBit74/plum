@@ -167,12 +167,12 @@ TEST_F(NativeWindowTest, TheCloseButtonAsksAndDeletingTheEntityClosesTheWindow) 
   frame();
   EXPECT_EQ(asked, 1);
   EXPECT_TRUE(tool.is_alive());  // nothing closes by itself
-  EXPECT_FALSE(system.destroyed);
+  EXPECT_FALSE(system.destroyed());
 
   EXPECT_CALL(renderer, removeSurface(1)).Times(1);
   tool.destruct();
   frame();
-  EXPECT_TRUE(system.destroyed);
+  EXPECT_TRUE(system.destroyed());
   EXPECT_EQ(ui.nativeWindow(tool), nullptr);
 }
 
@@ -270,7 +270,7 @@ TEST_F(NativeWindowTest, AClickInOneWindowMayDeleteAnother) {
   EXPECT_FALSE(tool.is_alive());
   ui.draw(root, renderer);
   frame();
-  EXPECT_TRUE(system.destroyed);
+  EXPECT_TRUE(system.destroyed());
   EXPECT_EQ(world.count<plum::WindowViewport>(), 1);
 }
 
@@ -461,7 +461,7 @@ TEST_F(NativeWindowTest, ATabTornOffItsBarGetsAWindowAndCanBeDraggedBack) {
   frame();
   EXPECT_FALSE(detached.is_alive());  // the emptied window closed
   frame();
-  EXPECT_TRUE(system.destroyed);
+  EXPECT_TRUE(system.destroyed());
 }
 
 // Dragged from its own window over the main one, a torn-off tab shows where it would land:
@@ -658,7 +658,7 @@ TEST_F(NativeWindowTest, TheCloseButtonOfATornOffWindowAsksToCloseEachOfItsTabs)
   frame();
   EXPECT_FALSE(window.is_alive());
   frame();
-  EXPECT_TRUE(system.destroyed);
+  EXPECT_TRUE(system.destroyed());
 }
 
 TEST_F(NativeWindowTest, ATabCountsAsTornOffByItsDistanceFromTheTurnedBar) {

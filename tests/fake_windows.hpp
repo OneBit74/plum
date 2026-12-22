@@ -16,6 +16,7 @@
 #include <glm/glm.hpp>
 
 #include "plum/accessibility/accessibility.hpp"
+#include "plum/platform/clipboard.hpp"
 #include "plum/platform/window.hpp"
 
 namespace plum::testing_support {
@@ -32,9 +33,10 @@ class FakeClipboard final : public plum::IClipboard {
 // pixels per logical one. It opens where, and maximized or full screen as, it was asked to.
 class FakeWindow final : public plum::IWindow {
  public:
-  explicit FakeWindow(plum::WindowConfig windowConfig, float contentScale = 2.0F, bool* destroyed = nullptr)
+  explicit FakeWindow(plum::WindowConfig windowConfig, float contentScale = 2.0F,
+                      std::shared_ptr<bool> destroyed = nullptr)
       : config(std::move(windowConfig)), place(config.position.value_or(glm::vec2{100, 100})),
-        maximized(config.maximized), fullscreen(config.fullscreen), scale_(contentScale), destroyed_(destroyed) {
+        maximized(config.maximized), fullscreen(config.fullscreen), scale_(contentScale), destroyed_(std::move(destroyed)) {
     setSize({static_cast<float>(config.width), static_cast<float>(config.height)});
   }
   ~FakeWindow() override {
@@ -94,7 +96,7 @@ class FakeWindow final : public plum::IWindow {
 
  private:
   float scale_;
-  bool* destroyed_;
+  std::shared_ptr<bool> destroyed_;  // shared: a UiSystem may keep windows longer than the system lives
 };
 
 class FakeWindowSystem final : public plum::IWindowSystem {
@@ -102,7 +104,7 @@ class FakeWindowSystem final : public plum::IWindowSystem {
   explicit FakeWindowSystem(float contentScale = 2.0F) : scale_(contentScale) {}
   [[nodiscard]] bool supportsWindows() const override { return true; }
   [[nodiscard]] std::unique_ptr<plum::IWindow> createWindow(const plum::WindowConfig& config) override {
-    auto window = std::make_unique<FakeWindow>(config, scale_, &destroyed);
+    auto window = std::make_unique<FakeWindow>(config, scale_, destroyed_);
     window->place = opensAt.value_or(window->place);
     made.push_back(window.get());
     return window;
@@ -116,9 +118,11 @@ class FakeWindowSystem final : public plum::IWindowSystem {
 
   std::vector<FakeWindow*> made;
   std::optional<glm::vec2> opensAt;  // the system puts windows there, wherever they asked to be
-  bool destroyed{false};
+  /// Whether one of its windows is gone.
+  [[nodiscard]] bool destroyed() const { return *destroyed_; }
 
  private:
+  std::shared_ptr<bool> destroyed_ = std::make_shared<bool>(false);
   float scale_;
 };
 

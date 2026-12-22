@@ -68,7 +68,7 @@ TEST_F(DevModeTest, TheToggleKeyOpensAndClosesTheInspectorInAWorldOfItsOwn) {
   system.made[0]->events = {press(Key::F12)};
   frame();
   EXPECT_FALSE(dev::isEnabled(ui));
-  EXPECT_TRUE(system.destroyed);
+  EXPECT_TRUE(system.destroyed());
   EXPECT_FALSE(dev::inspectorWindow(ui).is_valid());
 
   // And opens again (a new window in the same Inspector world).
@@ -83,7 +83,7 @@ TEST_F(DevModeTest, SetEnabledAndTheWindowsCloseButton) {
   system.made[0]->closeRequested = true;  // the user closes the window
   frame();
   EXPECT_FALSE(dev::isEnabled(ui));
-  EXPECT_TRUE(system.destroyed);
+  EXPECT_TRUE(system.destroyed());
 
   dev::setEnabled(ui, true);
   frame();
