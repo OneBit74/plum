@@ -200,7 +200,12 @@ async function step(name, body) {
     await body();
     results.push(`PASS ${name}`);
   } catch (error) {
-    results.push(`FAIL ${name}: ${error.message}`);
+    // What has the keyboard, as screen readers see it: a lost or extra Tab shows here.
+    const focus = await send('Runtime.evaluate', {
+      expression: "document.activeElement ? document.activeElement.outerHTML.slice(0, 200) : 'nothing'",
+      returnByValue: true,
+    });
+    results.push(`FAIL ${name}: ${error.message} (focus: ${focus.result?.result?.value})`);
   }
 }
 
