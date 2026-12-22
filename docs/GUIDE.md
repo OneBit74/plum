@@ -58,6 +58,7 @@ ctest --preset debug                         # unit tests (+ GPU tests, label "g
 ./build/debug/examples/paint/paint           # a small paint program: brush strokes, palette, brush size
 ./build/debug/examples/plum/plum_fruit       # a plum drawn from boxes and paths
 ./build/release/bench/ui_bench [rows] [frames] [static] [ui]  # frame-phase timings of a realistic screen (GPU)
+./build/release/bench/template_bench                     # templates, variants and their instances (no GPU)
 nix build                                    # package build, runs the non-GPU tests
 ```
 
