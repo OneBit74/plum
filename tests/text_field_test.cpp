@@ -153,6 +153,14 @@ TEST_F(TextFieldTest, RightToLeftTextStartsAtTheRightEdge) {
   frame({}, {100.0F + 8.0F + inner - 1.0F, 110.0F}, /*down=*/true);
   frame({}, {100.0F + 8.0F + inner - 1.0F, 110.0F}, /*down=*/false);
   EXPECT_EQ(state().editor.caret(), 0U);
+
+  // A space typed after the word stands left of it: the word stays at the right edge.
+  frame({key(Key::End)});
+  type(U" ");
+  frame();
+  const float both = font->shape(state().text())->width * 16.0F;
+  EXPECT_GT(both, width);
+  EXPECT_NEAR(plum::textFieldLineStart(state(), state().text()), inner - both, 1e-3F);
 }
 
 TEST_F(TextFieldTest, UnusedShortcutsAndEscapeBubbleButTypingDoesNot) {

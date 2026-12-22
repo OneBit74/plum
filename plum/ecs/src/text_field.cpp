@@ -339,6 +339,7 @@ float textFieldLineStart(const TextField& field, std::string_view line) {
   if (field.fontData == nullptr) {
     return 0.0F;
   }
+  const std::string_view whole = line;
   while (!line.empty() && line.back() == ' ') {
     line.remove_suffix(1);  // spaces a wrap broke after do not count for alignment
   }
@@ -347,7 +348,14 @@ float textFieldLineStart(const TextField& field, std::string_view line) {
   if (width > field.wrapWidth) {
     return 0.0F;
   }
-  return alignedLineStart(field.align, run->rtl, field.wrapWidth, width);
+  const float start = alignedLineStart(field.align, run->rtl, field.wrapWidth, width);
+  if (!run->rtl || whole.size() == line.size()) {
+    return start;
+  }
+  // Right to left, those spaces stand left of the text: the line starts that much earlier. A
+  // single line shows them (the caret is there), so it does not start outside the field.
+  const float spaces = (field.fontData->shape(whole, field.features)->width * field.size) - width;
+  return field.multiline ? start - spaces : std::max(start - spaces, 0.0F);
 }
 
 float textFieldLineHeight(const TextField& field, const SlugFontData& font) {

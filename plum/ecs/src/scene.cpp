@@ -461,15 +461,15 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const LayoutRect*
   const std::vector<TextLine> lines =
       wrapLines(*font, text.text, text.size, text.wrap && rect != nullptr ? boxWidth : 0.0F, text.features);
   for (std::size_t i = 0; i < lines.size(); ++i) {
-    std::string_view line = std::string_view{text.text}.substr(lines[i].start, lines[i].end - lines[i].start);
-    // Spaces a wrap broke after do not count for alignment.
-    std::string_view visible = line;
+    // Without the spaces a wrap broke after: they do not count for alignment, and drawn in
+    // right-to-left text they would stand left of the line and push it to the right.
+    std::string_view visible = std::string_view{text.text}.substr(lines[i].start, lines[i].end - lines[i].start);
     while (!visible.empty() && visible.back() == ' ') {
       visible.remove_suffix(1);
     }
     const auto run = font->shape(visible, text.features);
     const float x = alignedLineStart(text.align, run->rtl, boxWidth, run->width * text.size);
-    renderer.drawText({.font = text.font.id(), .utf8 = line,
+    renderer.drawText({.font = text.font.id(), .utf8 = visible,
                        .position = {x, top + (static_cast<float>(i) * lineHeight)}, .size = text.size,
                        .color = color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world,
                        .clip = clip.rect, .clipId = clip.id, .features = text.features});

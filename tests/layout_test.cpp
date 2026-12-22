@@ -393,6 +393,31 @@ TEST_F(LayoutTest, StartAlignsRightToLeftTextRight) {
   EXPECT_NEAR(texts[0].position.x + (font->shape(texts[0].utf8)->width * 20.0F), 200.0F, 1e-3F);
 }
 
+TEST_F(LayoutTest, WrappedRightToLeftLinesEndAtTheRightEdge) {
+  font->setFallbacks({std::make_shared<plum::SlugFont>(plum::FontFace{kFonts / "NotoSansHebrew-Regular.ttf"})});
+  const std::string word = "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D";  // shalom
+  const float width = font->shape(word)->width * 20.0F;
+  const flecs::entity column = container({}, {.direction = LayoutDirection::Column, .align = plum::LayoutAlign::Stretch});
+  column.set<LayoutItem>({SizeRule::fixed(width * 1.5F), SizeRule::fit()});  // room for one word
+  item(column, {}).set<plum::TextVisual>({.text = word + " " + word, .size = 20, .wrap = true});
+  struct Line {
+    std::string utf8;
+    float x;
+  };
+  std::vector<Line> lines;
+  ON_CALL(renderer, drawText(_)).WillByDefault([&](const plum::Text& t) {
+    lines.push_back({std::string{t.utf8}, t.position.x});
+  });
+  layout(column, {800, 600});
+  plum::renderScene(column, renderer);
+  ASSERT_EQ(lines.size(), 2U);
+  for (const Line& line : lines) {
+    // Where the first letter (the rightmost glyph) ends, as it is drawn: a space the line
+    // broke at would stand left of the word and push it out.
+    EXPECT_NEAR(line.x + (font->shape(line.utf8)->width * 20.0F), width * 1.5F, 1e-3F) << line.utf8.size();
+  }
+}
+
 TEST_F(LayoutTest, LaidOutInteractiveItemsAreHitOnTheirRect) {
   plum::registerInteractionComponents(world);
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row, .gap = 10});

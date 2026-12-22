@@ -51,6 +51,7 @@ What was built, how and why, per area (moved out of `HANDOFF.md`, which links he
 - Shaping: HarfBuzz (private to `plum_text`), cached runs per (features, string); OpenType feature strings on text and fields; font fallback chains (itemized per code point); implicit bidi (UAX #9 without explicit embeddings, W4-W6, L3/L4) implemented on HarfBuzz's Unicode functions. Carets per character, also inside ligatures and RTL runs. Measuring, drawing, wrapping and editing all go through the same shaped runs.
 - `TextEditor`: UTF-8 caret/selection, word moves, undo groups, max length, filters, multi-line with soft wraps and a goal column.
 - Test fonts: Inter (TTF + OTF, OFL), Noto Sans Hebrew/Arabic subsets (`tools/make_test_fonts.sh`).
+- Trailing spaces in right-to-left lines (2026-12-22): a line was aligned by its width without the spaces it broke at, but drawn with them; right to left they stand left of the words and pushed them past the right edge by a space. `TextVisual` lines are drawn without them; a text field keeps them (the caret is there) and starts the line that much earlier (`textFieldLineStart`, also used by carets, clicks and selections).
 
 ### ECS: scene, input and layout
 
