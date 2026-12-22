@@ -142,9 +142,9 @@ with them.
   programs look next to themselves: `programDirectory()` (see [Assets](#assets-images-and-fonts)).
 - **Not on Windows yet:** screen readers, Tracy profiling, frames while a window is being
   moved or resized.
-- **Tests** (`ctest --preset windows`) run in Wine when `PLUM_WINE` names its program at
-  configure time. The shell sets it on Linux; on macOS nixpkgs has no Wine, so set it to an
-  installed one. The GPU tests are not built.
+- **Tests** (`ctest --preset windows`) run in Wine, which the shell brings along and names in
+  `PLUM_WINE`; on a Mac it is an Intel program and needs Rosetta
+  (`softwareupdate --install-rosetta`). The GPU tests are not built.
 
 ### Using PLUM from another project
 
@@ -227,11 +227,16 @@ Builds and tests a commit on a Mac, without any hosted service:
 | `mac` | the debug preset with all tests, the GPU tests on Metal included; fails if a GPU test skipped itself |
 | `linux` | GCC 16 and all tests in a Linux VM (ARM); the GPU tests with Vulkan in software (Mesa) |
 | `web` | the web build, the installed web package, the browser tests, once more with slow frames |
-| `windows` | the Windows cross build; its tests only with `PLUM_WINE` set |
+| `windows` | the Windows cross build and its tests in Wine |
 | `asan` | the tests with AddressSanitizer and UndefinedBehaviorSanitizer (preset `asan`) |
 | `template` | the project template, built with nix as a new project would |
 
-It checks the commit, not your working copy: unfinished edits do not count. Results are kept
+A lane by itself: `tools/check.sh web` for the commit, recorded like the rest (`--force` runs
+it even if it passed before, `--commit <commit>` checks another one). To try unfinished edits,
+`tools/check-lane.sh web` runs the lane right here in `build/`, without a record; `linux` always
+takes the last commit.
+
+`tools/check.sh` checks the commit, not your working copy: unfinished edits do not count. Results are kept
 per content (in `.git/plum-check`), so changing a commit message or a Markdown file other than
 this guide needs no new check. Logs are in `build/check/logs`. What a lane does is in
 `tools/check-lane.sh`, which hosted CI uses too.
@@ -251,7 +256,7 @@ itself, and `git push --no-verify` skips it.
 project template built with nix, then the `web` and `windows` lanes above, here with Chromium
 and with the Windows tests in Wine (the screenshots and the Windows sandbox are uploaded as the
 artifacts `web-screenshots` and `sandbox-windows-x86_64`). It adds what a Mac cannot check:
-x86_64 Linux, the clean nix package there, and the Windows tests. The repository is private, so
+x86_64 Linux and the clean nix package there. The repository is private, so
 runs use the account's Actions minutes; without them the jobs do not start, and
 `tools/check.sh` is what there is.
 

@@ -77,7 +77,7 @@ Open points only, in `docs/ROADMAP.md` (read it when choosing or planning work; 
 - `precision highp` requests are unverified on hardware that honours mediump.
 - Hidden-window rendering (guide pictures, GPU tests) is untried on Linux/X11 and Wayland.
 - The calculator, clock, paint and plum examples' web builds were not run in a browser (the clock's, paint's and plum's not even built for the web). The paint example was driven with scripted input only, not by hand. The sandbox's worker-thread demo, menu check marks, nested windows (presses/drags), the Gallery layout grip and the About dialog were not tried by hand.
-- The Windows build (cross-compiled on macOS, 2026-12-22) has not been run on a PC; its tests pass in Wine in hosted CI only (last 2026-12-22). Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
+- The Windows build (cross-compiled on macOS, 2026-12-22) has not been run on a PC; its tests pass in Wine (`tools/check.sh windows`). Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
 - `ui_bench` has not run on Linux/Vulkan or the web build.
 - The curve shader (strokes) and path fills ran on Metal and software Vulkan; not yet on OpenGL or in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums). The sandbox's Paths page was looked at on macOS (Stroke and Chain looks); dragging the handles, Rope, Dots and Move were not tried by hand.
 - The Inspector's render view ran on Metal (GPU test) and in Chrome on the Mac (browser test, in-page Inspector); not in the desktop sandbox by hand, not on Vulkan/OpenGL.

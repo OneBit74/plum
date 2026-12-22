@@ -5,6 +5,10 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     flake-utils.url = "github:numtide/flake-utils";
 
+    # Wine for the Windows tests on a Mac: the last nixpkgs with Intel Mac packages (they run
+    # in Rosetta). Only the Windows shell on macOS fetches it.
+    nixpkgs-wine.url = "github:NixOS/nixpkgs/nixpkgs-26.05-darwin";
+
     # bgfx is built by nix/bgfx.nix through bgfx.cmake, which also provides shaderc and the
     # shader-compilation CMake helpers. bgfx.cmake no longer vendors bx/bimg/bgfx as
     # submodules but FetchContents them, which the nix sandbox forbids. So they are inputs
@@ -51,6 +55,7 @@
     {
       self,
       nixpkgs,
+      nixpkgs-wine,
       flake-utils,
       bgfx-cmake,
       bx-src,
@@ -260,8 +265,8 @@
       # The Windows toolchain is a release archive, packaged for these systems only.
       (lib.optionalAttrs (system != "aarch64-linux") {
         packages.llvm-mingw = llvm-mingw;
-        # Windows x86_64, "windows" CMake preset. The tests run in Wine: nixpkgs has it for
-        # Linux; on macOS set PLUM_WINE to an installed one before configuring.
+        # Windows x86_64, "windows" CMake preset. The tests run in Wine; on macOS an
+        # Intel one in Rosetta (staging: the variant the binary cache has).
         devShells.windows = pkgs.mkShellNoCC (crossSources // {
           packages = with pkgs; [
             cmake
@@ -271,8 +276,11 @@
           PLUM_LLVM_MINGW = "${llvm-mingw}";
           PLUM_GLFW_SRC = "${pkgs.srcOnly pkgs.glfw}";
           PLUM_GTEST_SRC = "${pkgs.srcOnly pkgs.gtest}";
-        } // lib.optionalAttrs isLinux {
-          PLUM_WINE = "${pkgs.wine64}/bin/wine";
+          PLUM_WINE =
+            if isLinux then
+              "${pkgs.wine64}/bin/wine"
+            else
+              "${nixpkgs-wine.legacyPackages.x86_64-darwin.wineWow64Packages.staging}/bin/wine";
         });
       })
     ))

@@ -94,16 +94,17 @@ case "$lane" in
       fi'
     ;;
   windows)
+    # A Wine directory of its own, kept between runs, that shows no windows and offers no
+    # downloads (Mono, Gecko).
+    export WINEPREFIX="${WINEPREFIX:-$PWD/build/wine}" WINEDEBUG="${WINEDEBUG:--all}"
+    export WINEDLLOVERRIDES="${WINEDLLOVERRIDES:-mscoree,mshtml=;winemenubuilder.exe=d}"
+    mkdir -p build
     in_shell windows windows '
       cmake --preset windows
       cmake --build --preset windows
-      if [[ -n "${PLUM_WINE:-}" ]]; then
-        # The Wine prefix is made first, so the tests running side by side do not all make it.
-        "$PLUM_WINE" wineboot -i
-        ctest --preset windows -j 4
-      else
-        echo "check: note: built, not run (no Wine: set PLUM_WINE)"
-      fi'
+      # The directory is made first, so the tests running side by side do not all make it.
+      "$PLUM_WINE" wineboot -i
+      ctest --preset windows -j 4'
     ;;
   template)
     tools/starter-test.sh
