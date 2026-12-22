@@ -175,6 +175,25 @@ async function latestLine(pattern, what) {
   return match;
 }
 
+// Clicks at `point` until a console line matches, for something that is still moving there.
+// `again` runs before each further try and sets it moving once more.
+async function clickUntil(pattern, what, point, again, attempts = 6) {
+  for (let attempt = 1; ; ++attempt) {
+    await sleep(600 * attempt);
+    await click(...point);
+    try {
+      await expectLine(pattern, what, 1500);
+      return;
+    } catch (error) {
+      if (attempt === attempts) {
+        throw error;
+      }
+      console.log(`${what}: not yet after attempt ${attempt}, again`);
+      await again();
+    }
+  }
+}
+
 const results = [];
 async function step(name, body) {
   try {
@@ -304,29 +323,22 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: tree selected src$/, 'Home');
     await click(+goTo[1], +goTo[2]);
     await expectLine(/sandbox: tree selected from code README\.md/, 'the button');
-    // The list scrolls smoothly, which can take longer on a slow runner (software WebGL):
-    // until a click there selects one of the last rows, wait and click again. A click
-    // before the scroll ended selects a row higher up (or README.md itself: no line).
+    // The list scrolls smoothly, which can take longer on a slow runner (software WebGL).
+    // A click before the scroll ended selects the row passing by, and the list then stays
+    // there (it reveals the new selection): each further try starts the scroll again, from
+    // where the last one stopped.
     const nearEnd = /sandbox: tree selected (Number 99\d\d|Downloads|photo\.png|a recording .*|song\.ogg)$/;
-    for (let attempt = 1; ; ++attempt) {
-      await sleep(600 * attempt);
-      await click(+list[1], +list[2] + (+list[4] / 2) - 30);
-      try {
-        await expectLine(nearEnd, 'a row near the end, scrolled into view', 1500);
-        break;
-      } catch (error) {
-        if (attempt === 4) {
-          throw error;
-        }
-        console.log(`a row near the end: not yet after attempt ${attempt}, again`);
-      }
-    }
+    await clickUntil(nearEnd, 'a row near the end, scrolled into view', [+list[1], +list[2] + (+list[4] / 2) - 30],
+                     async () => { await click(+goTo[1], +goTo[2]); });
     // Drag and drop: back at the top, main.cpp (the second row, a file) dragged down onto
     // a row near the list's bottom asks to move it there; the sandbox agrees.
     await key('Home', 'Home', 36, '');
     await expectLine(/sandbox: tree selected src$/, 'Home again');
-    await sleep(1500);  // the list scrolls back smoothly
     const top = +list[2] - (+list[4] / 2);
+    // The list scrolls back smoothly; it is there once a click on the second row finds it.
+    await clickUntil(/sandbox: tree selected main\.cpp$/, 'main.cpp, scrolled back to', [+list[1], top + 30],
+                     async () => { await key('Home', 'Home', 36, ''); });
+    await sleep(600);  // the press of the drag is no double click
     await drag([+list[1], top + 30], [+list[1], top + (+list[4]) - 20], 8);
     await expectLine(/sandbox: tree moved main\.cpp (before|after|into) /, 'a row dragged onto another');
   });
