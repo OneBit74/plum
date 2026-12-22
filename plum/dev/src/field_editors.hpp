@@ -1,0 +1,85 @@
+#pragma once
+
+// The detail panel's editors: a row per described field of a component, with the editor its
+// flecs meta type calls for (number, checkbox, list, text, color, JSON), or its value as
+// text. They follow the application's values; edits are undo steps.
+
+#include <functional>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <flecs.h>
+
+#include "plum/core/undo.hpp"
+#include "field_access.hpp"
+
+namespace plum::dev {
+
+/// On an editor in the Inspector's world: the application's component and the field it
+/// edits or shows (dotted: "size.x"; an optional's presence checkbox: the field with "?",
+/// "color?"). Tests and tools find editors by it.
+struct FieldEditor {
+  flecs::entity_t component{0};
+  std::string path;
+};
+
+class FieldEditors {
+ public:
+  /// Edits go onto `history`; `writes` counts every change to the application's world, those
+  /// of the undo steps too.
+  FieldEditors(UndoStack& history, int& writes, float textSize);
+  FieldEditors(const FieldEditors&) = delete;
+  FieldEditors& operator=(const FieldEditors&) = delete;
+  FieldEditors(FieldEditors&&) = delete;
+  FieldEditors& operator=(FieldEditors&&) = delete;
+  ~FieldEditors();
+
+  /// Forgets all rows (their entities are the caller's to delete); the ones added from now on
+  /// are for `target`, an entity of the application's world.
+  void reset(flecs::entity target);
+  /// Brings the editors up to the application's values, except a text being typed.
+  void refresh();
+  /// The editor of `path` of `component` (see FieldEditor); invalid when there is none.
+  [[nodiscard]] flecs::entity editor(flecs::entity component, std::string_view path) const;
+
+  /// A row (and rows below it for a struct's members) that edits a field, in the column
+  /// `parent`; returns the row with the field's name. `owner`: the described type the member
+  /// belongs to (the component, or a struct inside it).
+  flecs::entity add(flecs::entity parent, const FieldAccess& access, const std::string& name, flecs::entity type,
+                    flecs::entity owner, int depth = 0);
+  /// The same without editing.
+  void addReadOnly(flecs::entity parent, const FieldAccess& access, const std::string& name, flecs::entity type,
+                   flecs::entity owner, int depth = 0);
+  /// A WorldTransform2D's matrix as the position, rotation and scale it places with.
+  void addTransformParts(flecs::entity parent, const FieldAccess& access);
+
+ private:
+  struct Row;
+
+  // A read-only line for a field; `present` turns its JSON into the text shown.
+  void addReadOnlyLine(flecs::entity parent, const FieldAccess& access, const std::string& path, const std::string& name,
+                       int depth, std::function<std::string(const std::string&)> present);
+  void addEditor(flecs::entity row, flecs::entity below, const FieldAccess& access, flecs::entity type,
+                 const std::string& name, flecs::entity owner);
+  // Each makes its entities inside `row` and returns the Row that keeps them current.
+  Row& number(flecs::entity row, const FieldAccess& access, flecs::entity type, float width);
+  Row& checkbox(flecs::entity row, const FieldAccess& access, std::string path);
+  Row& dropdown(flecs::entity row, const FieldAccess& access, flecs::entity type);
+  Row& text(flecs::entity row, const FieldAccess& access);
+  Row& color(flecs::entity row, flecs::entity below, const FieldAccess& access);
+  Row& json(flecs::entity row, const FieldAccess& access);
+  [[nodiscard]] flecs::entity fieldRow(flecs::entity parent, const std::string& name, int depth);
+  Row& keep(std::unique_ptr<Row> row);
+  // Writes a row's field and records the change as an undo step.
+  void write(Row& row, std::string_view json, bool mergeable);
+
+  UndoStack& history_;
+  int& writes_;
+  float size_;
+  flecs::entity target_;
+  std::vector<std::unique_ptr<Row>> rows_;
+};
+
+}  // namespace plum::dev
