@@ -1,6 +1,6 @@
 # Builds and tests what local development does not exercise every day: the nix package
-# (builds + runs the non-GPU tests) and the WebAssembly build with a headless-browser
-# smoke test. GPU tests need a GPU and stay local (see docs/GUIDE.md).
+# (builds + runs the non-GPU tests), the WebAssembly build with a headless-browser smoke
+# test, and the Windows cross build with its tests in Wine. GPU tests need a GPU and stay local (see docs/GUIDE.md).
 #
 # Runs on GitHub-hosted runners, so it uses the repository's Actions minutes. Caches keep
 # a typical run around 10-15 minutes: the nix store (bgfx, Fruit, flecs, toolchains),
@@ -120,3 +120,55 @@ jobs:
             ${{ runner.temp }}/web-smoke-test.png
             ${{ runner.temp }}/web-interaction-test.png
           if-no-files-found: ignore
+
+  windows:
+    name: Windows cross build + tests in Wine
+    needs: native  # restores the Nix store the native job saved (bgfx's shaderc)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 1G
+      CMAKE_C_COMPILER_LAUNCHER: ccache
+      CMAKE_CXX_COMPILER_LAUNCHER: ccache
+      WINEPREFIX: ${{ github.workspace }}/.wine
+      WINEDEBUG: -all
+      WINEDLLOVERRIDES: mscoree,mshtml=  # no offers to install Mono and Gecko
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: nixbuild/nix-quick-install-action@v36
+
+      # Only restores, like the web job; llvm-mingw and Wine are plain downloads.
+      - name: Restore the Nix store (saved by the native job)
+        uses: nix-community/cache-nix-action@v7
+        with:
+          primary-key: nix-native-${{ runner.os }}-${{ hashFiles('flake.lock', 'flake.nix', 'nix/**') }}
+          restore-prefixes-first-match: nix-native-${{ runner.os }}-
+          save: false
+
+      - name: ccache
+        uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: windows-${{ runner.os }}-${{ hashFiles('flake.lock') }}-${{ github.sha }}
+          restore-keys: windows-${{ runner.os }}-${{ hashFiles('flake.lock') }}-
+
+      - name: Windows shell (cached)
+        run: nix develop .#windows --profile "$RUNNER_TEMP/windows-profile" --command true
+
+      - name: Build (Windows x86_64)
+        run: nix develop .#windows --command bash -c 'cmake --preset windows && cmake --build --preset windows && ccache --show-stats'
+
+      # The Wine prefix is made first, so the tests running side by side do not all make it.
+      - name: Tests in Wine (unit tests, installed package)
+        run: nix develop .#windows --command bash -c '"$PLUM_WINE" wineboot -i && ctest --preset windows -j 4'
+
+      - name: Install (the sandbox with its assets in bin/)
+        run: nix develop .#windows --command cmake --install build/windows --prefix "$RUNNER_TEMP/plum-windows"
+
+      - name: Upload the sandbox for Windows
+        uses: actions/upload-artifact@v7
+        with:
+          name: sandbox-windows-x86_64
+          path: ${{ runner.temp }}/plum-windows/bin

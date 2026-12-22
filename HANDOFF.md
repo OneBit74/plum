@@ -8,13 +8,13 @@ A cross-platform **2D engine** named **PLUM** (Portable Layout & UI Machine; own
 
 - One UI system for **both desktop applications and games** (owner, 2026-12-17): people should learn one tool, not two. Features one side needs go into the shared engine, not a fork (see roadmap item 3).
 - Long-term targets: Linux, Windows, macOS, x86, ARM, WebGL (this is why bgfx was chosen).
-- First target was Linux x86_64 with GCC 16; macOS (Apple Silicon) and the web build work too.
+- First target was Linux x86_64 with GCC 16; macOS (Apple Silicon) and the web build work too; Windows x86_64 is cross-compiled.
 
 ## Chosen stack (decided by the owner, do not swap without asking)
 
 | Concern | Choice |
 |---|---|
-| Language | C++26 (GCC 16 on Linux, clang 22 on macOS and web) |
+| Language | C++26 (GCC 16 on Linux, clang 22 on macOS, web and Windows) |
 | Build / env | CMake (3.28+), nix flake |
 | Rendering | bgfx (nix package built via bgfx.cmake, includes shaderc) |
 | Windowing | GLFW 3.4 |
@@ -30,7 +30,7 @@ Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them fr
 
 ## Current state (2026-12-22)
 
-Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by CI's `nix build`) and all tests pass (861 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by CI's `nix build`) and all tests pass (863 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
 Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessibility, ecs, app, dev), `sandbox/`, `examples/`, `bench/`, `docs/`, `tools/`, `tests/`, `nix/`, `cmake/`; `ls` and the CMake files show the rest.
 
@@ -49,7 +49,7 @@ Architecture decisions to preserve:
     cmake --preset debug && cmake --build --preset debug && ctest --preset debug
     ./build/debug/sandbox/sandbox
 
-Other shells: `nix develop .#web` + preset `web` (Emscripten), `nix develop .#gles` + preset `gles` (Linux only, bgfx built for GLES through EGL). `tools/serve-web.sh` builds and serves the web sandbox.
+Other shells: `nix develop .#web` + preset `web` (Emscripten), `nix develop .#gles` + preset `gles` (Linux only, bgfx built for GLES through EGL). `nix develop .#windows` + preset `windows` (cross-compiles for Windows x86_64 with llvm-mingw; `PLUM_WINE` runs the tests). `tools/serve-web.sh` builds and serves the web sandbox.
 
 Pitfalls found so far:
 
@@ -74,7 +74,8 @@ Open points only, in `docs/ROADMAP.md` (read it when choosing or planning work; 
 - GPU tests run on Metal (recent features) and earlier on Vulkan/OpenGL/GLES (GTX 1070) for text, boxes and images; rounded corners, shadows, clip chains, partial redraws, kept frames and several surfaces only on Metal. No GPU tests in CI.
 - `precision highp` requests are unverified on hardware that honours mediump.
 - Hidden-window rendering (guide pictures, GPU tests) is untried on Linux/X11 and Wayland.
-- The calculator, clock and plum examples' web builds were not run in a browser (the clock's and plum's not even built for the web). The sandbox's worker-thread demo, menu check marks, nested windows (presses/drags), the Gallery layout grip and the About dialog were not tried by hand.
+- The calculator, clock, paint and plum examples' web builds were not run in a browser (the clock's, paint's and plum's not even built for the web). The paint example was driven with scripted input only, not by hand. The sandbox's worker-thread demo, menu check marks, nested windows (presses/drags), the Gallery layout grip and the About dialog were not tried by hand.
+- The Windows build (cross-compiled on macOS, 2026-12-22) has not been run at all: not the tests in Wine (CI's `windows` job does that; the job itself has not run yet, nor the shell's Linux side), not the sandbox on a PC. Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
 - `ui_bench` has not run on Linux/Vulkan or the web build.
 - The curve shader (strokes) and path fills ran on Metal only; not yet on Vulkan/OpenGL or in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums). The sandbox's Paths page was looked at on macOS (Stroke and Chain looks); dragging the handles, Rope, Dots and Move were not tried by hand.
 - The Inspector's render view ran on Metal (GPU test) and in Chrome on the Mac (browser test, in-page Inspector); not in the desktop sandbox by hand, not on Vulkan/OpenGL.

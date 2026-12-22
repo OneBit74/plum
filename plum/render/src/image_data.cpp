@@ -10,6 +10,8 @@
 #include <bimg/decode.h>
 #include <bx/allocator.h>
 
+#include "plum/core/file.hpp"
+
 namespace plum {
 namespace {
 
@@ -149,10 +151,10 @@ ImageData decodeImage(std::span<const std::byte> encoded) {
 ImageData loadImage(const std::filesystem::path& path) {
   // C stdio rather than iostreams: smaller in WebAssembly, and libc++'s basic_filebuf
   // trapped there ("null function") when constructed inside exception handling.
-  const std::unique_ptr<std::FILE, int (*)(std::FILE*)> file{std::fopen(path.c_str(), "rb"),
+  const std::unique_ptr<std::FILE, int (*)(std::FILE*)> file{openFile(path, "rb"),
                                                              &std::fclose};
   if (file == nullptr) {
-    throw std::runtime_error("cannot open image: " + path.string());
+    throw std::runtime_error("cannot open image: " + pathText(path));
   }
   std::vector<char> bytes;
   char chunk[64 * 1024];
@@ -162,7 +164,7 @@ ImageData loadImage(const std::filesystem::path& path) {
   try {
     return decodeImage(std::as_bytes(std::span{bytes}));
   } catch (const std::runtime_error& error) {
-    throw std::runtime_error(path.string() + ": " + error.what());
+    throw std::runtime_error(pathText(path) + ": " + error.what());
   }
 }
 

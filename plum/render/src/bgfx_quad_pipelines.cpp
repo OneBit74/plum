@@ -9,10 +9,10 @@
 #include <string>
 #include <vector>
 
-// embedded_shader.h assumes Linux also has D3D (DXBC) and WebGPU (WGSL) shaders. We only
-// compile the profiles bgfx_compile_shaders picks by default here: SPIR-V, GLSL and ESSL,
-// plus Metal on Apple platforms.
+// embedded_shader.h assumes Linux and Windows also have D3D (DXBC, DXIL) and WebGPU (WGSL)
+// shaders. We only compile SPIR-V, GLSL and ESSL, plus Metal on Apple platforms.
 #define BGFX_PLATFORM_SUPPORTS_DXBC 0
+#define BGFX_PLATFORM_SUPPORTS_DXIL 0
 #define BGFX_PLATFORM_SUPPORTS_WGSL 0
 #include <bgfx/embedded_shader.h>
 

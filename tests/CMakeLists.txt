@@ -78,7 +78,19 @@ target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/dev/src
 
 # Every reused layout is checked against a fresh one (layout_verify_test.cpp fails the run
 # when one was stale).
-gtest_discover_tests(plum_tests PROPERTIES ENVIRONMENT PLUM_VERIFY_LAYOUT=1)
+if(NOT CMAKE_CROSSCOMPILING)
+  gtest_discover_tests(plum_tests PROPERTIES ENVIRONMENT PLUM_VERIFY_LAYOUT=1)
+elseif(CMAKE_CROSSCOMPILING_EMULATOR)
+  # Windows programs in Wine: every start costs a second or so, so a few processes share the
+  # tests instead of one process per test.
+  set(_shards 4)
+  math(EXPR _last_shard "${_shards} - 1")
+  foreach(shard RANGE ${_last_shard})
+    add_test(NAME plum_tests_${shard} COMMAND plum_tests)
+    set_tests_properties(plum_tests_${shard} PROPERTIES TIMEOUT 600
+      ENVIRONMENT "PLUM_VERIFY_LAYOUT=1;GTEST_TOTAL_SHARDS=${_shards};GTEST_SHARD_INDEX=${shard}")
+  endforeach()
+endif()
 
 # A build without dev tools has none of their code: no Inspector in the sandbox's binary.
 if(NOT PLUM_DEV_TOOLS AND PLUM_BUILD_SANDBOX AND NOT EMSCRIPTEN)
@@ -141,20 +153,27 @@ endif()
 # The installed package as another project uses it: installs this build into a prefix,
 # builds tests/package (find_package(Plum)) against it and runs its check. The consumer
 # finds the dependencies where this build found them.
-if(PLUM_INSTALL)
+if(PLUM_INSTALL AND (NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR))
   set(_plum_dependency_dirs)
   foreach(package glm glfw3 flecs harfbuzz bgfx Tracy)
-    if(${package}_DIR)
+    if(${package}_DIR AND NOT PLUM_CROSS_BUILT)  # else they are in the installed prefix
       list(APPEND _plum_dependency_dirs "${package}_DIR=${${package}_DIR}")
     endif()
   endforeach()
   string(REPLACE ";" "|" _plum_dependency_dirs "${_plum_dependency_dirs}")
   string(REPLACE ";" "|" _plum_prefix_path "${CMAKE_PREFIX_PATH}")
+  set(_plum_cross_arguments)
+  if(PLUM_CROSS_BUILT)
+    set(_plum_prefix_path)
+    list(APPEND _plum_cross_arguments "-DTOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}"
+      "-DRUNNER=${CMAKE_CROSSCOMPILING_EMULATOR}")
+  endif()
   add_test(NAME package_consumer COMMAND ${CMAKE_COMMAND}
     -DPLUM_BINARY_DIR=${PROJECT_BINARY_DIR} -DPLUM_SOURCE_DIR=${PROJECT_SOURCE_DIR}
     -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/package -DCONFIG=$<CONFIG>
     "-DGENERATOR=${CMAKE_GENERATOR}" -DCXX_COMPILER=${CMAKE_CXX_COMPILER}
     "-DPREFIX_PATH=${_plum_prefix_path}" "-DDEPENDENCY_DIRS=${_plum_dependency_dirs}"
+    ${_plum_cross_arguments}
     -P ${CMAKE_CURRENT_SOURCE_DIR}/package/check_package.cmake)
   set_tests_properties(package_consumer PROPERTIES LABELS package TIMEOUT 600)
 endif()

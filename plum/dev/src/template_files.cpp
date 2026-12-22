@@ -19,6 +19,7 @@
 #include <thread>
 #include <utility>
 
+#include "plum/core/file.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/template_file.hpp"
 #include "plum/ecs/templates.hpp"
@@ -29,6 +30,9 @@ namespace {
 
 namespace fs = std::filesystem;
 
+// Folder and file names are UTF-8 (on Windows a path made from a std::string is not).
+fs::path pathOf(std::string_view name) { return {std::u8string{name.begin(), name.end()}}; }
+
 struct Stamp {
   fs::file_time_type time;
   std::uintmax_t size{0};
@@ -36,6 +40,12 @@ struct Stamp {
 };
 using Stamps = std::map<std::string, Stamp>;       // by path below the folder
 using Contents = std::map<std::string, std::string>;
+
+// With / between directories, as the build names files.
+std::string slashed(const fs::path& path) {
+  const std::u8string text = path.generic_u8string();
+  return {text.begin(), text.end()};
+}
 
 Stamps scan(const fs::path& directory) {
   Stamps found;
@@ -47,7 +57,7 @@ Stamps scan(const fs::path& directory) {
     }
     const Stamp stamp{.time = at->last_write_time(gone), .size = at->file_size(gone)};
     if (!gone) {
-      found.emplace(at->path().lexically_relative(directory).generic_string(), stamp);
+      found.emplace(slashed(at->path().lexically_relative(directory)), stamp);
     }
   }
   return found;
@@ -76,7 +86,7 @@ std::string writeFile(const fs::path& path, const std::string& text) {
   file.close();
   if (!file) {
     fs::remove(beside, error);
-    return "cannot write " + beside.string();
+    return "cannot write " + pathText(beside);
   }
   if (const fs::file_status status = fs::status(real, error); !error && fs::exists(status)) {
     fs::permissions(beside, status.permissions(), error);
@@ -123,7 +133,7 @@ class Watcher {
             previous == last.end() || previous->second != stamp) {
           continue;  // the same, or perhaps still being written
         }
-        if (std::optional<std::string> text = readFile(directory / file)) {
+        if (std::optional<std::string> text = readFile(directory / pathOf(file))) {
           known[file] = stamp;
           contents.emplace(file, std::move(*text));
         }
@@ -229,17 +239,17 @@ class Folder : public std::enable_shared_from_this<Folder> {
   // Takes the files as they are and watches them from there on.
   void follow(bool first) {
     watcher_.reset();
-    const Stamps stamps = scan(directory_);  // before reading: a change meanwhile is seen later
+    const Stamps stamps = scan(pathOf(directory_));  // before reading: a change meanwhile is seen later
     Contents contents;
     for (const auto& [file, stamp] : stamps) {
-      if (std::optional<std::string> text = readFile(fs::path{directory_} / file)) {
+      if (std::optional<std::string> text = readFile(pathOf(directory_) / pathOf(file))) {
         contents.emplace(file, std::move(*text));
       }
     }
     take(contents, first);
     const flecs::world world{world_};
     watcher_ = std::make_unique<Watcher>(
-        directory_, stamps, config_.interval, [weak = weak_from_this(), poster = uiPoster(world)](Contents changed) {
+        pathOf(directory_), stamps, config_.interval, [weak = weak_from_this(), poster = uiPoster(world)](Contents changed) {
           poster.post([weak, changed = std::move(changed)] {
             if (const std::shared_ptr<Folder> folder = weak.lock()) {
               folder->take(changed, false);
@@ -260,7 +270,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
     std::vector<std::string>& reasons = result.reasons;
     const auto known = std::ranges::find(files_, templ, [](const auto& f) { return f.second.templ; });
     result.file = known != files_.end() ? known->first : fileNameFor(templ.name().c_str());
-    const fs::path path = fs::path{directory_} / result.file;
+    const fs::path path = pathOf(directory_) / pathOf(result.file);
     const std::optional<std::string> onDisk = readFile(path);
     std::string text = written.text;
     if (known == files_.end()) {
@@ -458,7 +468,7 @@ std::shared_ptr<Folder> folderOf(const std::vector<std::shared_ptr<Folder>>& fol
 
 void watchTemplates(flecs::world& world, const TemplateFolder& folder, TemplateWatchConfig config) {
   std::error_code error;
-  if (folder.directory.empty() || !fs::is_directory(folder.directory, error)) {
+  if (folder.directory.empty() || !fs::is_directory(pathOf(folder.directory), error)) {
     return;  // the web, or the program runs where its source is not
   }
   registerUiThreadComponents(world);

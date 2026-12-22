@@ -222,6 +222,35 @@ TEST_F(SettingsFile, WritesIntoNewDirectoriesAndReadsBack) {
   EXPECT_EQ(again.value("note"), "two\nlines");
 }
 
+// An empty value removes the variable.
+void setVariable(const char* name, const char* value) {
+#if defined(_WIN32)
+  _putenv_s(name, value);
+#else
+  if (*value == '\0') {
+    ::unsetenv(name);
+  } else {
+    ::setenv(name, value, 1);
+  }
+#endif
+}
+
+TEST(SettingsPaths, FilesMayHaveAnyCharactersInTheirPath) {
+  const std::filesystem::path directory =
+      std::filesystem::path{::testing::TempDir()} / std::filesystem::path{u8"plum \u65E5\u672C \u00FC"};
+  std::filesystem::remove_all(directory);
+  const std::filesystem::path path = directory / "settings.txt";
+  {
+    SettingsStore store(fileSettingsBackend(path));
+    store.setValue("note", "kept");
+  }
+  EXPECT_TRUE(std::filesystem::exists(path));
+  SettingsStore again(fileSettingsBackend(path));
+  EXPECT_EQ(again.value("note"), "kept");
+  EXPECT_NE(again.location().find("\u65E5\u672C"), std::string::npos);  // UTF-8
+  std::filesystem::remove_all(directory);
+}
+
 TEST(SettingsPaths, DefaultPathIsPerApplicationAndSafeAsAFileName) {
   const std::filesystem::path path = defaultSettingsPath("My App: v2/beta");
   EXPECT_EQ(path.filename(), "settings.txt");
@@ -229,7 +258,7 @@ TEST(SettingsPaths, DefaultPathIsPerApplicationAndSafeAsAFileName) {
 }
 
 TEST(SettingsPaths, NothingIsSavedUnlessTheProgramOptsIn) {
-  ::unsetenv("PLUM_SETTINGS_PATH");
+  setVariable("PLUM_SETTINGS_PATH", "");
   EXPECT_EQ(settingsBackend({.application = "Test"}), nullptr);
   const auto backend = settingsBackend({.saveBetweenRuns = true, .application = "Test"});
   ASSERT_NE(backend, nullptr);
@@ -237,9 +266,9 @@ TEST(SettingsPaths, NothingIsSavedUnlessTheProgramOptsIn) {
 }
 
 TEST(SettingsPaths, EnvironmentCanTurnFilesOff) {
-  ::setenv("PLUM_SETTINGS_PATH", "none", 1);
+  setVariable("PLUM_SETTINGS_PATH", "none");
   EXPECT_EQ(settingsBackend({.saveBetweenRuns = true, .application = "Test"}), nullptr);
-  ::unsetenv("PLUM_SETTINGS_PATH");
+  setVariable("PLUM_SETTINGS_PATH", "");
 }
 
 }  // namespace

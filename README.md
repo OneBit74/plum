@@ -15,6 +15,7 @@ Cross-platform 2D engine. Code lives in the `plum::` namespace, headers under `<
     ./build/debug/sandbox/sandbox
     ./build/debug/examples/calculator/calculator   # a small complete app in one file
     ./build/debug/examples/clock/clock             # another: an analog clock
+    ./build/debug/examples/paint/paint             # a small paint program
     ./build/debug/examples/plum/plum_fruit         # a plum drawn from boxes and paths
 
 Or without a dev shell: `nix run` (builds and runs the tests, then the sandbox).
@@ -29,7 +30,7 @@ A new project: copy `template/` (or `nix flake init -t github:OneBit74/plum`).
     plum/ecs         flecs components
     plum/app         Application main loop (depends on interfaces only)
     sandbox          composition root: wires implementations with Fruit
-    examples         small complete programs (calculator, clock, plum)
+    examples         small complete programs (calculator, clock, paint, plum)
     template         a project to copy for a new application using PLUM
     tests            gtest/gmock; mocks replace the window and renderer
 

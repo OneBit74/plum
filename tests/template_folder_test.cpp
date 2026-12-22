@@ -14,6 +14,7 @@
 #include <utility>
 #include <vector>
 
+#include "plum/core/file.hpp"
 #include "plum/dev/template_files.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -252,11 +253,12 @@ struct TemplateWatchTest : TemplateFolderTest {
     const auto* test = ::testing::UnitTest::GetInstance()->current_test_info();
     directory = std::filesystem::path{::testing::TempDir()} /
                 ("plum_templates_" + std::string{test->name()} +
-                 std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+                 std::to_string(std::chrono::steady_clock::now().time_since_epoch().count())) /
+                u8"Vorlagen \u00FC \u65E5";  // names beyond Windows' code page
     std::filesystem::create_directories(directory);
-    path = directory.string();
+    path = pathText(directory);
   }
-  ~TemplateWatchTest() override { std::filesystem::remove_all(directory); }
+  ~TemplateWatchTest() override { std::filesystem::remove_all(directory.parent_path()); }
 
   void write(const std::string& file, const std::string& text) const {
     std::filesystem::create_directories((directory / file).parent_path());

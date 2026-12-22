@@ -5,6 +5,8 @@
 #include <limits>
 #include <utility>
 
+#include "plum/core/file.hpp"
+
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
 #endif
@@ -58,7 +60,7 @@ std::size_t separator(std::string_view line) {
 }
 
 std::optional<std::string> readFile(const std::filesystem::path& path) {
-  std::FILE* file = std::fopen(path.string().c_str(), "rb");
+  std::FILE* file = openFile(path, "rb");
   if (file == nullptr) {
     return std::nullopt;
   }
@@ -89,7 +91,7 @@ class FileBackend final : public ISettingsBackend {
     std::filesystem::path temporary = path_;
     temporary += ".tmp";
     const std::string text = formatSettings(values);
-    std::FILE* file = std::fopen(temporary.string().c_str(), "wb");
+    std::FILE* file = openFile(temporary, "wb");
     bool written = file != nullptr && std::fwrite(text.data(), 1, text.size(), file) == text.size();
     if (file != nullptr) {
       written = std::fclose(file) == 0 && written;
@@ -100,12 +102,12 @@ class FileBackend final : public ISettingsBackend {
     }
     if (!written && !warned_) {
       warned_ = true;  // once: a read-only directory would otherwise warn every second
-      std::fprintf(stderr, "settings: cannot write %s\n", path_.string().c_str());
+      std::fprintf(stderr, "settings: cannot write %s\n", pathText(path_).c_str());
     }
   }
 
   [[nodiscard]] double flushDelay() const override { return 1.0; }
-  [[nodiscard]] std::string location() const override { return path_.string(); }
+  [[nodiscard]] std::string location() const override { return pathText(path_); }
 
  private:
   std::filesystem::path path_;
@@ -383,14 +385,18 @@ std::filesystem::path defaultSettingsPath(std::string_view application) {
   if (name.empty() || name == "." || name == "..") {
     name = "PLUM";
   }
+  std::filesystem::path directory;
+#if defined(_WIN32)
+  // The wide variable: a user name may have characters outside the system's code page.
+  if (const wchar_t* appData = _wgetenv(L"APPDATA"); appData != nullptr) {
+    directory = appData;
+  }
+#else
   const auto env = [](const char* variable) -> std::filesystem::path {
     const char* value = std::getenv(variable);
     return value != nullptr && *value != '\0' ? std::filesystem::path{value} : std::filesystem::path{};
   };
-  std::filesystem::path directory;
-#if defined(_WIN32)
-  directory = env("APPDATA");
-#elif defined(__APPLE__)
+#if defined(__APPLE__)
   if (const std::filesystem::path home = env("HOME"); !home.empty()) {
     directory = home / "Library" / "Application Support";
   }
@@ -401,6 +407,7 @@ std::filesystem::path defaultSettingsPath(std::string_view application) {
       directory = home / ".config";
     }
   }
+#endif
 #endif
   return directory / name / "settings.txt";
 }

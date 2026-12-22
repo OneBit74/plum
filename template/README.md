@@ -54,6 +54,9 @@ The project needs only PLUM's CMake package and the libraries it was built with:
 PLUM's user guide, section "Using PLUM from another project", lists them. Your code needs a
 C++26 compiler; on macOS with nix's clang the CMake file already turns off module scanning.
 
+For Windows, use PLUM's Windows package and its toolchain file (PLUM's user guide, "Windows
+(cross-compiled)"); `assets/` is then copied next to `my_app.exe`.
+
 ## Things to know
 
 - **The scene is flecs entities**, built with `plum::spawn(parent, components...)`, widgets

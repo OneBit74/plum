@@ -15,12 +15,19 @@ plum_target_defaults(plum_render_batching)
 
 # Shaders compile for every backend this platform supports and are embedded as headers.
 set(PLUM_SHADER_OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
+set(PLUM_SHADER_PROFILES)
+if(WIN32)
+  # Without Direct3D (s_5_0, s_6_0): only a shaderc running on Windows can compile for it.
+  # The cross-built bgfx has no Direct3D either (cmake/cross-dependencies).
+  set(PLUM_SHADER_PROFILES PROFILES spirv 430 300_es)
+endif()
 bgfx_compile_shaders(
   TYPE VERTEX
   SHADERS shaders/vs_box.sc shaders/vs_text.sc shaders/vs_image.sc shaders/vs_curve.sc
   VARYING_DEF ${CMAKE_CURRENT_SOURCE_DIR}/shaders/varying.def.sc
   OUTPUT_DIR ${PLUM_SHADER_OUTPUT_DIR}
   OUT_FILES_VAR PLUM_VERTEX_SHADERS
+  ${PLUM_SHADER_PROFILES}
   AS_HEADERS)
 bgfx_compile_shaders(
   TYPE FRAGMENT
@@ -28,6 +35,7 @@ bgfx_compile_shaders(
   VARYING_DEF ${CMAKE_CURRENT_SOURCE_DIR}/shaders/varying.def.sc
   OUTPUT_DIR ${PLUM_SHADER_OUTPUT_DIR}
   OUT_FILES_VAR PLUM_FRAGMENT_SHADERS
+  ${PLUM_SHADER_PROFILES}
   AS_HEADERS)
 
 # bgfx implementation of IRenderer.

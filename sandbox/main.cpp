@@ -14,7 +14,11 @@
 #include <thread>
 #include <utility>
 
-#if !defined(__EMSCRIPTEN__)
+#if defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#elif !defined(__EMSCRIPTEN__)
 #include <sys/resource.h>
 #endif
 
@@ -25,6 +29,7 @@
 #include "plum/app/application.hpp"
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"
+#include "plum/assets/program_directory.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/dev/dev_mode.hpp"
 #include "plum/dev/template_files.hpp"
@@ -46,7 +51,8 @@ using namespace sandbox;  // and through it, plum
 
 std::filesystem::path assetsDir() {
   const char* overridden = std::getenv("PLUM_ASSETS_DIR");
-  return overridden != nullptr ? overridden : PLUM_SANDBOX_ASSETS_DIR;
+  // An absolute directory, or (Windows) one next to the program.
+  return overridden != nullptr ? std::filesystem::path{overridden} : programDirectory() / PLUM_SANDBOX_ASSETS_DIR;
 }
 
 // The composition root: the only place that knows which implementations are used.
@@ -86,10 +92,19 @@ void startCpuMeasurement() {
   std::thread([print] {
     PLUM_THREAD_NAME("CPU measurement");
     const auto cpuSeconds = [] {
+#if defined(_WIN32)
+      FILETIME created{}, exited{}, kernel{}, user{};
+      GetProcessTimes(GetCurrentProcess(), &created, &exited, &kernel, &user);
+      const auto seconds = [](FILETIME t) {  // counted in 100 ns
+        return ((static_cast<double>(t.dwHighDateTime) * 4294967296.0) + static_cast<double>(t.dwLowDateTime)) / 1e7;
+      };
+      return seconds(kernel) + seconds(user);
+#else
       rusage usage{};
       getrusage(RUSAGE_SELF, &usage);
       const auto seconds = [](timeval t) { return static_cast<double>(t.tv_sec) + (static_cast<double>(t.tv_usec) / 1e6); };
       return seconds(usage.ru_utime) + seconds(usage.ru_stime);
+#endif
     };
     double lastCpu = cpuSeconds();
     std::uint64_t lastFrames = framesDrawn.load();

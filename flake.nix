@@ -173,6 +173,23 @@
               --prefix LD_LIBRARY_PATH : ${lib.makeLibraryPath runtimeLibs}
           '';
         };
+
+        # The cross builds (web, Windows) compile their dependencies from these pinned
+        # sources (cmake/cross-dependencies); shaders are compiled by the native shaderc.
+        crossSources = {
+          PLUM_BGFX_CMAKE_SRC = "${bgfx-cmake}";
+          PLUM_BX_SRC = "${bx-src}";
+          PLUM_BIMG_SRC = "${bimg-src}";
+          PLUM_BGFX_SRC = "${bgfx-src}";
+          PLUM_FLECS_SRC = "${flecs-src}";
+          PLUM_FRUIT_SRC = "${fruitSrc}";
+          PLUM_FREETYPE_SRC = "${pkgs.srcOnly pkgs.freetype}";
+          PLUM_HARFBUZZ_SRC = "${pkgs.srcOnly pkgs.harfbuzz}";
+          PLUM_GLM_INCLUDE = "${pkgs.glm}/include";
+          PLUM_SHADERC = "${bgfx}/bin/shaderc";
+        };
+        llvm-mingw = pkgs.callPackage ./nix/llvm-mingw.nix { };
+
         devShell = pkgs.mkShell.override { inherit stdenv; } {
           inputsFrom = [ plum ];
           packages = with pkgs; [
@@ -195,6 +212,7 @@
         packages.bgfx = bgfx;
         packages.bgfx-gles = bgfx-gles;
         packages.accesskit-c = accesskit-c;
+        packages.llvm-mingw = llvm-mingw;
         checks.default = plum;
 
         apps.default = {
@@ -205,9 +223,8 @@
         devShells.default = devShell;
         # Same, plus the GLES build of bgfx for the "gles" CMake preset.
         devShells.gles = devShell.overrideAttrs { PLUM_BGFX_GLES_DIR = "${bgfx-gles}/lib/cmake/bgfx"; };
-        # Emscripten build (WebAssembly + WebGL2), "web" CMake preset. Dependencies build
-        # from these pinned sources; shaders are compiled by the native shaderc.
-        devShells.web = pkgs.mkShell {
+        # Emscripten build (WebAssembly + WebGL2), "web" CMake preset.
+        devShells.web = pkgs.mkShell (crossSources // {
           packages = with pkgs; [
             emscripten
             cmake
@@ -217,21 +234,25 @@
             ccache  # CI caches compiler output through it (bgfx is built here, not by nix)
           ];
           PLUM_EMSCRIPTEN_TOOLCHAIN = "${pkgs.emscripten}/share/emscripten/cmake/Modules/Platform/Emscripten.cmake";
-          PLUM_BGFX_CMAKE_SRC = "${bgfx-cmake}";
-          PLUM_BX_SRC = "${bx-src}";
-          PLUM_BIMG_SRC = "${bimg-src}";
-          PLUM_BGFX_SRC = "${bgfx-src}";
-          PLUM_FLECS_SRC = "${flecs-src}";
-          PLUM_FRUIT_SRC = "${fruitSrc}";
-          PLUM_FREETYPE_SRC = "${pkgs.srcOnly pkgs.freetype}";
-          PLUM_HARFBUZZ_SRC = "${pkgs.srcOnly pkgs.harfbuzz}";
-          PLUM_GLM_INCLUDE = "${pkgs.glm}/include";
-          PLUM_SHADERC = "${bgfx}/bin/shaderc";
           # Emscripten writes its compiled system libraries into this cache.
           shellHook = ''
             export EM_CACHE="$PWD/build/em-cache"
           '';
-        };
+        });
+        # Windows x86_64, "windows" CMake preset. The tests run in Wine: nixpkgs has it for
+        # Linux; on macOS set PLUM_WINE to an installed one before configuring.
+        devShells.windows = pkgs.mkShellNoCC (crossSources // {
+          packages = with pkgs; [
+            cmake
+            ninja
+            ccache
+          ];
+          PLUM_LLVM_MINGW = "${llvm-mingw}";
+          PLUM_GLFW_SRC = "${pkgs.srcOnly pkgs.glfw}";
+          PLUM_GTEST_SRC = "${pkgs.srcOnly pkgs.gtest}";
+        } // lib.optionalAttrs isLinux {
+          PLUM_WINE = "${pkgs.wine64}/bin/wine";
+        });
       }
     ))
     // {

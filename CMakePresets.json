@@ -57,6 +57,17 @@
         "CMAKE_CXX_SCAN_FOR_MODULES": "OFF",
         "PLUM_DEV_TOOLS": "ON"
       }
+    },
+    {
+      "name": "windows",
+      "inherits": "base",
+      "displayName": "Windows x86_64, cross-compiled with llvm-mingw; use `nix develop .#windows`",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/windows-x86_64.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PLUM_ENABLE_PROFILING": "OFF",
+        "PLUM_DEV_TOOLS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -75,6 +86,10 @@
     {
       "name": "web",
       "configurePreset": "web"
+    },
+    {
+      "name": "windows",
+      "configurePreset": "windows"
     }
   ],
   "testPresets": [
@@ -88,6 +103,13 @@
     {
       "name": "gles",
       "configurePreset": "gles",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "windows",
+      "configurePreset": "windows",
       "output": {
         "outputOnFailure": true
       }
