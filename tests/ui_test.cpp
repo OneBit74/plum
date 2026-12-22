@@ -15,7 +15,7 @@
 #include "plum/ecs/widgets.hpp"
 #include "plum/text/font_face.hpp"
 #include "plum/text/slug_font_data.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
@@ -23,13 +23,10 @@ using plum::LayoutContainer;
 using plum::LayoutItem;
 using plum::SizeRule;
 using plum::Transform2D;
-using ::testing::NiceMock;
 using ::testing::Return;
 
-class UiSystemTest : public ::testing::Test {
+class UiSystemTest : public plum::testing_support::UiFixture {
  protected:
-  void SetUp() override { ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600})); }
-
   // A column at `position` holding one fixed 40 x 20 box.
   flecs::entity window(flecs::entity parent, glm::vec2 position) {
     const flecs::entity w = world.entity().child_of(parent)
@@ -46,11 +43,6 @@ class UiSystemTest : public ::testing::Test {
   static bool contains(const std::vector<flecs::entity>& list, flecs::entity e) {
     return std::ranges::find(list, e) != list.end();
   }
-
-  flecs::world world;
-  plum::UiSystem ui{world};
-  NiceMock<plum::testing_support::MockRenderer> renderer;
-  flecs::entity root = world.entity().set<Transform2D>({});
 };
 
 TEST_F(UiSystemTest, FindsLayoutRootsWithoutBeingTold) {

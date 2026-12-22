@@ -5,20 +5,17 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
 using plum::Tooltip;
 using plum::TooltipPopup;
 using plum::Transform2D;
-using ::testing::NiceMock;
-using ::testing::Return;
 
-class TooltipTest : public ::testing::Test {
+class TooltipTest : public plum::testing_support::UiFixture {
  protected:
   void SetUp() override {
-    ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
     button = world.entity().child_of(root)
                  .set<Transform2D>({.position = {100, 100}})
                  .set<plum::BoxVisual>({.size = {80, 30}})
@@ -38,10 +35,6 @@ class TooltipTest : public ::testing::Test {
     return found;
   }
 
-  flecs::world world;
-  plum::UiSystem ui{world};
-  NiceMock<plum::testing_support::MockRenderer> renderer;
-  flecs::entity root = world.entity().set<Transform2D>({});
   flecs::entity button;
   const glm::vec2 over{100, 100};
   const glm::vec2 away{500, 500};

@@ -12,7 +12,7 @@
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
@@ -30,10 +30,9 @@ using ::testing::NiceMock;
 using ::testing::Return;
 
 // Boxes are centered on their position (nothing here is laid out).
-class ModalTest : public ::testing::Test {
+class ModalTest : public plum::testing_support::UiFixture {
  protected:
   void SetUp() override {
-    ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
     // A window on layer 3 with a button, behind the modal.
     behind = windowAt({200, 200}, 3);
     behindButton = button(behind, {0, 0});
@@ -63,20 +62,11 @@ class ModalTest : public ::testing::Test {
   }
   glm::vec2 centerOf(flecs::entity e) { return glm::vec2{e.get<plum::WorldTransform2D>().matrix[2]}; }
 
-  void frame(plum::PointerState pointer = {}, std::vector<plum::InputEvent> events = {}) {
-    pointer.inside = true;
-    ui.update(root, {.pointer = pointer, .events = events}, renderer);
-  }
   void clickAt(glm::vec2 at) {
     frame({.position = at, .primaryDown = true});
     frame({.position = at});
   }
-  void press(Key key) { frame({}, {KeyEvent{.key = key, .action = KeyAction::Press}}); }
 
-  flecs::world world;
-  plum::UiSystem ui{world};
-  NiceMock<plum::testing_support::MockRenderer> renderer;
-  flecs::entity root = world.entity().set<Transform2D>({});
   flecs::entity behind, behindButton, dialog, first, second;
   std::vector<flecs::entity> clicked;
   int rootKeys = 0;

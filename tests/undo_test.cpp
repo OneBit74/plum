@@ -19,13 +19,12 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/ecs/undo.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
 using namespace plum;
 using ::testing::ElementsAre;
-using ::testing::NiceMock;
 using ::testing::Return;
 
 // Appends to a log what it does.
@@ -252,10 +251,10 @@ TEST(UndoShortcutTest, ShortcutsFollowTheStyle) {
   EXPECT_FALSE(undoShortcut(release, ShortcutStyle::Standard));
 }
 
-class UndoEcsTest : public ::testing::Test {
+class UndoEcsTest : public plum::testing_support::UiFixture {
  protected:
+  UndoEcsTest() { root.set<LayoutContainer>({}); }
   void SetUp() override {
-    ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
     ON_CALL(renderer, contentScale()).WillByDefault(Return(1.0F));
     registerReflection(world);
     setShortcutStyle(world, ShortcutStyle::Standard);
@@ -266,10 +265,6 @@ class UndoEcsTest : public ::testing::Test {
     return KeyEvent{.key = key, .action = KeyAction::Press, .modifiers = {.shift = shift, .control = true}};
   }
 
-  flecs::world world;
-  NiceMock<testing_support::MockRenderer> renderer;
-  UiSystem ui{world};
-  flecs::entity root = spawn(world.entity(), LayoutContainer{});
   UndoStack stack;
 };
 

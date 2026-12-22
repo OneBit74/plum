@@ -18,19 +18,18 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/undo.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
 using namespace plum;
 using ::testing::ElementsAre;
-using ::testing::NiceMock;
 using ::testing::Return;
 
-class TemplatesTest : public ::testing::Test {
+class TemplatesTest : public plum::testing_support::UiFixture {
  protected:
+  TemplatesTest() { root.set<LayoutContainer>({.direction = LayoutDirection::Column}); }
   void SetUp() override {
-    ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
     ON_CALL(renderer, contentScale()).WillByDefault(Return(1.0F));
   }
   void frame() { ui.update(root, {}, renderer); }
@@ -56,11 +55,6 @@ class TemplatesTest : public ::testing::Test {
     spawn(card, TextVisual{.text = "Note"}, Part{"note"}).set_name("note");
     return card;
   }
-
-  flecs::world world;
-  UiSystem ui{world};
-  NiceMock<testing_support::MockRenderer> renderer;
-  flecs::entity root = spawn(world.entity(), LayoutContainer{.direction = LayoutDirection::Column});
 };
 
 TEST_F(TemplatesTest, AnInstanceIsAPlainCopyMarkedWithTheTemplateEntitiesItWasMadeFrom) {

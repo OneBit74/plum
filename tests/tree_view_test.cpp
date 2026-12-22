@@ -16,7 +16,7 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/text/text_layout.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
@@ -33,8 +33,6 @@ using plum::TreeItem;
 using plum::TreeView;
 using ::testing::_;
 using ::testing::ElementsAre;
-using ::testing::NiceMock;
-using ::testing::Return;
 
 // Keys: 1 Fruit (2 Apple, 3 Pear), 4 Vegetables (5 Leek), 6 Bread.
 std::vector<TreeItem> food() {
@@ -46,10 +44,9 @@ std::vector<TreeItem> food() {
           {.key = 6, .label = "Bread"}};
 }
 
-class TreeViewTest : public ::testing::Test {
+class TreeViewTest : public plum::testing_support::UiFixture {
  protected:
   void SetUp() override {
-    ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
     // Real text sizes, so rows and arrows have their real heights.
     font = std::make_shared<plum::SlugFont>(plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR "/fonts"} /
                                                            "Inter-Regular.ttf"},
@@ -94,9 +91,6 @@ class TreeViewTest : public ::testing::Test {
     }
     frame({}, events);
   }
-  static glm::vec2 center(flecs::entity e) {
-    return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{e.get<LayoutRect>().size * 0.5F, 1.0F}};
-  }
   flecs::entity row(std::uint64_t key) { return plum::treeRow(tree, key); }
   flecs::entity arrow(std::uint64_t key) {
     flecs::entity found;
@@ -129,11 +123,7 @@ class TreeViewTest : public ::testing::Test {
   std::optional<std::uint64_t> selected() { return tree.get<TreeView>().selected; }
   flecs::entity focused() { return ui.focus().focused(); }
 
-  flecs::world world;
-  plum::UiSystem ui{world};
-  NiceMock<plum::testing_support::MockRenderer> renderer;
   std::shared_ptr<plum::SlugFont> font;
-  flecs::entity root = world.entity().set<Transform2D>({});
   flecs::entity tree;
   float seconds{0.0F};
   std::vector<std::uint64_t> selections;

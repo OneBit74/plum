@@ -12,18 +12,15 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
 using namespace plum;
-using ::testing::NiceMock;
-using ::testing::Return;
 
-class SplitPaneTest : public ::testing::Test {
+class SplitPaneTest : public plum::testing_support::UiFixture {
  protected:
-  void SetUp() override { ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{1000, 800})); }
-
+  SplitPaneTest() : UiFixture{{1000, 800}} { root.set<LayoutContainer>({}); }
   // A split of `size` at (100, 100), `placement` applied on top, with `count` panes.
   void make(SplitPane options, glm::vec2 size, int count, Transform2D placement = {}) {
     placement.position += glm::vec2{100, 100};
@@ -36,10 +33,6 @@ class SplitPaneTest : public ::testing::Test {
     frame();
     frame();
   }
-  void frame(PointerState p = {}, std::vector<InputEvent> events = {}) {
-    p.inside = true;
-    ui.update(root, {.pointer = p, .events = events}, renderer);
-  }
   [[nodiscard]] std::vector<flecs::entity> dividers() const {
     std::vector<flecs::entity> found;
     split.children([&found](flecs::entity c) {
@@ -50,9 +43,6 @@ class SplitPaneTest : public ::testing::Test {
     return found;
   }
   [[nodiscard]] static glm::vec2 size(flecs::entity e) { return e.get<LayoutRect>().size; }
-  [[nodiscard]] static glm::vec2 center(flecs::entity e) {
-    return transformPoint(e.get<WorldTransform2D>().matrix, e.get<LayoutRect>().size * 0.5F);
-  }
   void drag(glm::vec2 from, glm::vec2 to) {
     frame({.position = from});
     frame({.position = from, .primaryDown = true});
@@ -62,10 +52,6 @@ class SplitPaneTest : public ::testing::Test {
     frame({.position = to});
   }
 
-  flecs::world world;
-  UiSystem ui{world};
-  NiceMock<testing_support::MockRenderer> renderer;
-  flecs::entity root = world.entity().set<Transform2D>({}).set<LayoutContainer>({});
   flecs::entity split;
   std::vector<flecs::entity> panes;
   std::vector<int> resizes;

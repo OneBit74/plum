@@ -13,22 +13,20 @@
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
 using namespace plum;
-using ::testing::NiceMock;
-using ::testing::Return;
 
 struct Health {  // an application component nobody described
   float value{100.0F};
   std::string label;
 };
 
-class CloneTest : public ::testing::Test {
+class CloneTest : public plum::testing_support::UiFixture {
  protected:
-  void SetUp() override { ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600})); }
+  CloneTest() { root.set<LayoutContainer>({.direction = LayoutDirection::Column}); }
   void frame() { ui.update(root, {}, renderer); }
   static std::vector<flecs::entity> childrenOf(flecs::entity e) {
     std::vector<flecs::entity> found;
@@ -44,11 +42,6 @@ class CloneTest : public ::testing::Test {
     e.children([&](flecs::entity c) { count += c.has<WidgetPart>() ? 1 : 0; });
     return count;
   }
-
-  flecs::world world;
-  UiSystem ui{world};
-  NiceMock<testing_support::MockRenderer> renderer;
-  flecs::entity root = spawn(world.entity(), LayoutContainer{.direction = LayoutDirection::Column});
 };
 
 TEST_F(CloneTest, ValuesAndChildrenAreCopiedButNotHandlersStateOrTheRootsName) {

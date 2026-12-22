@@ -13,13 +13,11 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/ui_thread.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
 using plum::State;
-using ::testing::NiceMock;
-using ::testing::Return;
 
 // --- State ---
 
@@ -64,10 +62,8 @@ TEST(StateTest, ReadsAreRecordedOnlyInsideAScopeAndNotByPeek) {
 
 // --- Bindings ---
 
-class BindingsTest : public ::testing::Test {
+class BindingsTest : public plum::testing_support::UiFixture {
  protected:
-  void SetUp() override { ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600})); }
-
   void frame(std::vector<plum::InputEvent> events = {}) {
     ui.update(root, {.pointer = {.inside = true}, .events = events}, renderer);
   }
@@ -75,10 +71,6 @@ class BindingsTest : public ::testing::Test {
     return plum::KeyEvent{.key = key, .action = plum::KeyAction::Press};
   }
 
-  flecs::world world;
-  plum::UiSystem ui{world};
-  NiceMock<plum::testing_support::MockRenderer> renderer;
-  flecs::entity root = world.entity().set<plum::Transform2D>({});
   flecs::entity window = plum::makeWindow(root, {});
 };
 

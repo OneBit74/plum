@@ -10,7 +10,7 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
@@ -23,32 +23,9 @@ using plum::LayoutItem;
 using plum::LayoutRect;
 using plum::SizeRule;
 using plum::Transform2D;
-using ::testing::NiceMock;
-using ::testing::Return;
 
-class MoreWidgetsTest : public ::testing::Test {
+class MoreWidgetsTest : public plum::testing_support::UiFixture {
  protected:
-  void SetUp() override { ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600})); }
-
-  void frame(plum::PointerState p = {}, std::vector<InputEvent> events = {}, float seconds = 0.0F) {
-    p.inside = true;
-    ui.update(root, {.pointer = p, .events = events, .seconds = seconds}, renderer);
-  }
-  void click(glm::vec2 at) {
-    frame({.position = at, .primaryDown = true});
-    frame({.position = at});
-  }
-  void press(Key key) { frame({}, {KeyEvent{.key = key, .action = KeyAction::Press}}); }
-  void type(const std::u32string& text) {
-    std::vector<InputEvent> events;
-    for (const char32_t c : text) {
-      events.emplace_back(plum::TextEvent{c});
-    }
-    frame({}, events);
-  }
-  static glm::vec2 center(flecs::entity e) {
-    return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{e.get<LayoutRect>().size * 0.5F, 1.0F}};
-  }
   flecs::entity window() {
     return world.entity().child_of(root)
         .set<Transform2D>({.position = {50, 50}})
@@ -57,10 +34,6 @@ class MoreWidgetsTest : public ::testing::Test {
   }
 
   using LayoutDirection = plum::LayoutDirection;
-  flecs::world world;
-  plum::UiSystem ui{world};
-  NiceMock<plum::testing_support::MockRenderer> renderer;
-  flecs::entity root = world.entity().set<Transform2D>({});
 };
 
 // --- Tabs ---

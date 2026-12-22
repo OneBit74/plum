@@ -8,7 +8,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
@@ -21,13 +21,11 @@ using plum::KeyAction;
 using plum::KeyEvent;
 using plum::MenuChosen;
 using plum::Transform2D;
-using ::testing::NiceMock;
 using ::testing::Return;
 
-class ContextMenuTest : public ::testing::Test {
+class ContextMenuTest : public plum::testing_support::UiFixture {
  protected:
   void SetUp() override {
-    ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
     // A row with the menu; its label is what the pointer hits.
     row = box({200, 200}, {200, 30}, root)
               .add<plum::Focusable>()
@@ -70,10 +68,6 @@ class ContextMenuTest : public ::testing::Test {
     return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{e.get<plum::LayoutRect>().size * 0.5F, 1.0F}};
   }
 
-  flecs::world world;
-  plum::UiSystem ui{world};
-  NiceMock<plum::testing_support::MockRenderer> renderer;
-  flecs::entity root = world.entity().set<Transform2D>({});
   flecs::entity row, other;
   std::vector<int> chosen_;
   float seconds = 1.0F;

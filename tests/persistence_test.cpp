@@ -18,7 +18,7 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/settings/settings_store.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace plum {
 namespace {
@@ -98,16 +98,10 @@ class PlacedWindowSystem final : public IWindowSystem {
   std::vector<PlacedWindow*> made;
 };
 
-class PersistenceTest : public ::testing::Test {
+class PersistenceTest : public testing_support::UiFixture {
  protected:
-  void SetUp() override { ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600})); }
-
   void frame(float seconds) { ui.update(root, {.seconds = seconds}, renderer); }
 
-  flecs::world world;
-  UiSystem ui{world};
-  NiceMock<testing_support::MockRenderer> renderer;
-  flecs::entity root = world.entity().set<Transform2D>({});
   SettingsValues saved;
 };
 

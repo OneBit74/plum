@@ -22,7 +22,7 @@
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
@@ -30,7 +30,6 @@ using namespace plum;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
-using ::testing::NiceMock;
 using ::testing::Return;
 
 struct CounterParts {
@@ -40,10 +39,10 @@ struct CounterParts {
 };
 struct NoParts {};
 
-class BehaviorsTest : public ::testing::Test {
+class BehaviorsTest : public plum::testing_support::UiFixture {
  protected:
+  BehaviorsTest() { root.set<LayoutContainer>({.direction = LayoutDirection::Column}); }
   void SetUp() override {
-    ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
     ON_CALL(renderer, contentScale()).WillByDefault(Return(1.0F));
   }
   void frame() { ui.update(root, {}, renderer); }
@@ -74,10 +73,6 @@ class BehaviorsTest : public ::testing::Test {
     return counter;
   }
 
-  flecs::world world;
-  UiSystem ui{world};
-  NiceMock<testing_support::MockRenderer> renderer;
-  flecs::entity root = spawn(world.entity(), LayoutContainer{.direction = LayoutDirection::Column});
   int runs = 0;
 };
 

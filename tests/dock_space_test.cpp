@@ -12,18 +12,15 @@
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
 using namespace plum;
-using ::testing::NiceMock;
-using ::testing::Return;
 
-class DockSpaceTest : public ::testing::Test {
+class DockSpaceTest : public plum::testing_support::UiFixture {
  protected:
-  void SetUp() override { ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{1200, 900})); }
-
+  DockSpaceTest() : UiFixture{{1200, 900}} { root.set<LayoutContainer>({}); }
   // A dock of 606 x 400 at (100, 100): stack A (a1, a2) beside stack B (b1).
   void make(Transform2D placement = {}) {
     placement.position += glm::vec2{100, 100};
@@ -45,10 +42,6 @@ class DockSpaceTest : public ::testing::Test {
       pages[label] = spawn(s, LayoutItem{SizeRule::grow(), SizeRule::grow()}, BoxVisual{});
     }
     return s;
-  }
-  void frame(PointerState p = {}) {
-    p.inside = true;
-    ui.update(root, {.pointer = p}, renderer);
   }
   [[nodiscard]] static std::vector<std::string> labels(flecs::entity tabs) { return tabs.get<Tabs>().labels; }
   [[nodiscard]] flecs::entity treeRoot() const {
@@ -83,10 +76,6 @@ class DockSpaceTest : public ::testing::Test {
     return found;
   }
 
-  flecs::world world;
-  UiSystem ui{world};
-  NiceMock<testing_support::MockRenderer> renderer;
-  flecs::entity root = world.entity().set<Transform2D>({}).set<LayoutContainer>({});
   flecs::entity dock;
   flecs::entity a;
   flecs::entity b;

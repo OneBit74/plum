@@ -12,14 +12,13 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
-#include "mocks.hpp"
+#include "ui_fixture.hpp"
 
 namespace {
 
 using plum::AccessAction;
 using plum::AccessNode;
 using plum::AccessRole;
-using ::testing::NiceMock;
 using ::testing::Return;
 
 // A screen-reader adapter that keeps the tree as AccessKit does (nodes by id, replaced
@@ -63,10 +62,9 @@ class FakeAccessibility final : public plum::IAccessibility {
   std::uint64_t activations_{0};
 };
 
-class AccessibilityTest : public ::testing::Test {
+class AccessibilityTest : public plum::testing_support::UiFixture {
  protected:
   void SetUp() override {
-    ON_CALL(renderer, viewportSize()).WillByDefault(Return(glm::vec2{800, 600}));
     ON_CALL(renderer, contentScale()).WillByDefault(Return(2.0F));
     ui.setAccessibility(&access);
   }
@@ -86,11 +84,7 @@ class AccessibilityTest : public ::testing::Test {
   }
   flecs::entity add(flecs::entity parent) { return world.entity().child_of(parent); }
 
-  flecs::world world;
-  plum::UiSystem ui{world};
-  NiceMock<plum::testing_support::MockRenderer> renderer;
   FakeAccessibility access;
-  flecs::entity root = world.entity().set<plum::Transform2D>({});
   flecs::entity window = plum::makeWindow(root, {.title = "Settings"});
 };
 
