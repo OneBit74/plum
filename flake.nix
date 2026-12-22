@@ -60,8 +60,9 @@
       flecs-src,
       accesskit-c-src,
     }:
-    # Linux x86 first; Apple Silicon macOS builds with clang (see `stdenv` below).
-    (flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-darwin" ] (
+    # Linux x86 first; ARM Linux is what the Mac's local check runs in a VM (tools/check.sh);
+    # Apple Silicon macOS builds with clang (see `stdenv` below).
+    (flake-utils.lib.eachSystem [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ] (
       system:
       let
         pkgs = import nixpkgs { inherit system; };
@@ -221,7 +222,7 @@
           '';
         };
       in
-      {
+      lib.recursiveUpdate {
         packages.default = plum;
         packages.dev = plum-dev;
         packages.fruit = fruit;
@@ -229,7 +230,6 @@
         packages.bgfx = bgfx;
         packages.bgfx-gles = bgfx-gles;
         packages.accesskit-c = accesskit-c;
-        packages.llvm-mingw = llvm-mingw;
         checks.default = plum;
 
         apps.default = {
@@ -256,6 +256,10 @@
             export EM_CACHE="$PWD/build/em-cache"
           '';
         });
+      }
+      # The Windows toolchain is a release archive, packaged for these systems only.
+      (lib.optionalAttrs (system != "aarch64-linux") {
+        packages.llvm-mingw = llvm-mingw;
         # Windows x86_64, "windows" CMake preset. The tests run in Wine: nixpkgs has it for
         # Linux; on macOS set PLUM_WINE to an installed one before configuring.
         devShells.windows = pkgs.mkShellNoCC (crossSources // {
@@ -270,7 +274,7 @@
         } // lib.optionalAttrs isLinux {
           PLUM_WINE = "${pkgs.wine64}/bin/wine";
         });
-      }
+      })
     ))
     // {
       # `nix flake init -t github:OneBit74/plum` copies template/ into a new project.

@@ -30,11 +30,9 @@ if(PLUM_LINK_COMPILE_COMMANDS AND PROJECT_IS_TOP_LEVEL)
   file(CREATE_LINK "${CMAKE_BINARY_DIR}/compile_commands.json"
        "${CMAKE_SOURCE_DIR}/compile_commands.json" SYMBOLIC)
 endif()
-if(APPLE)
-  # The engine uses no C++ modules. Under nix on macOS CMake finds the unwrapped
-  # clang-scan-deps, which lacks libc++'s include paths, so the scan step fails.
-  set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
-endif()
+# The engine uses no C++ modules: looking for them costs a step per file with GCC, and under
+# nix on macOS it fails (the unwrapped clang-scan-deps lacks libc++'s include paths).
+set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 
 # The web and Windows builds make their dependencies from source and install them with PLUM.
 if(EMSCRIPTEN OR (WIN32 AND CMAKE_CROSSCOMPILING))
