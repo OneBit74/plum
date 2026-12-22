@@ -74,7 +74,7 @@ Open points only, in `docs/ROADMAP.md` (read it when choosing or planning work; 
 - GPU tests run on Metal (recent features) and earlier on Vulkan/OpenGL/GLES (GTX 1070) for text, boxes and images; rounded corners, shadows, clip chains, partial redraws, kept frames and several surfaces only on Metal. No GPU tests in CI.
 - `precision highp` requests are unverified on hardware that honours mediump.
 - Hidden-window rendering (guide pictures, GPU tests) is untried on Linux/X11 and Wayland.
-- The calculator, clock and plum examples' web builds were not run in a browser (the clock's and plum's not even built for the web). The sandbox's worker-thread demo, menu check marks, nested windows (presses/drags), the Gallery layout grip and the About dialog were not tried by hand.
+- The calculator, clock, paint and plum examples' web builds were not run in a browser (the clock's, paint's and plum's not even built for the web). The paint example was driven with scripted input only, not by hand. The sandbox's worker-thread demo, menu check marks, nested windows (presses/drags), the Gallery layout grip and the About dialog were not tried by hand.
 - `ui_bench` has not run on Linux/Vulkan or the web build.
 - The curve shader (strokes) and path fills ran on Metal only; not yet on Vulkan/OpenGL or in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums). The sandbox's Paths page was looked at on macOS (Stroke and Chain looks); dragging the handles, Rope, Dots and Move were not tried by hand.
 - The Inspector's render view ran on Metal (GPU test) and in Chrome on the Mac (browser test, in-page Inspector); not in the desktop sandbox by hand, not on Vulkan/OpenGL.

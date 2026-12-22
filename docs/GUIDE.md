@@ -55,6 +55,7 @@ ctest --preset debug                         # unit tests (+ GPU tests, label "g
 ./build/debug/sandbox/sandbox                # the demo application: every feature
 ./build/debug/examples/calculator/calculator # a small complete app (see below)
 ./build/debug/examples/clock/clock           # another one: an analog clock
+./build/debug/examples/paint/paint           # a small paint program: brush strokes, palette, brush size
 ./build/debug/examples/plum/plum_fruit       # a plum drawn from boxes and paths
 ./build/release/bench/ui_bench [rows] [frames] [static] [ui]  # frame-phase timings of a realistic screen (GPU)
 nix build                                    # package build, runs the non-GPU tests
@@ -315,6 +316,11 @@ uses (a window, the renderer and fonts) and is a good starting point for a new a
 numerals as `TextVisual`s, hands as boxes turned by `Transform2D::rotation`, the numerals
 the hands point at in the accent color and the time as HH:MM:SS under the center. It
 draws on demand, one frame per second (`requestFrameIn` until the next whole second).
+`examples/paint/main.cpp` is a small paint program: the canvas is a `TracksPointer` entity
+with `ClipsChildren`, and its `PointerHeld` observer turns each drag into a child entity
+with a round-capped `PathVisual` stroke. A palette of `InteractiveColors` swatches and a
+`Slider` choose the color and size of the next stroke. Clear destroys the strokes by the
+ids it kept, not all children: an entity's observers are its children too.
 `examples/plum/main.cpp` draws a plum from boxes and paths, no images: the fruit is a
 closed cubic outline (`PathVisual` fill) shaded by translucent copies shrunk towards the
 light, the shadow and shine are blurred boxes (`ShadowVisual` on a transparent circle,
