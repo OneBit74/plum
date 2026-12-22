@@ -17,7 +17,7 @@ set -euo pipefail
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 
 # One at a time, in this order: the fastest answers first, and memory for one build.
-lanes="mac linux web windows asan template"
+lanes="mac linux web windows portable asan template"
 common="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
 home="$(dirname "$common")/build/check"
 records="$common/plum-check"
@@ -60,7 +60,7 @@ while [[ $# -gt 0 ]]; do
       exit ;;
     --commit) commit="${2:?--commit needs a commit}"; shift ;;
     --force) force=1 ;;
-    mac|linux|web|windows|asan|template) wanted="$wanted $1" ;;
+    mac|linux|web|windows|portable|asan|template) wanted="$wanted $1" ;;
     *) sed -n '2,17s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
   esac
   shift

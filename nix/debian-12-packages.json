@@ -1,0 +1,249 @@
+{
+ "snapshot": "20261201T000000Z",
+ "packages": {
+  "amd64": [
+   {
+    "path": "pool/main/g/glibc/libc6_2.36-9+deb12u14_amd64.deb",
+    "sha256": "ba4f88f73dbc3ae9055f3c20f4523bfdbaf1ad13ff95e258924f77d20b4fbedf"
+   },
+   {
+    "path": "pool/main/g/glibc/libc6-dev_2.36-9+deb12u14_amd64.deb",
+    "sha256": "0218fc2befcd784c1b0c6292c0a137ce89fad054efaa579ad083bee0f2c01aae"
+   },
+   {
+    "path": "pool/main/l/linux/linux-libc-dev_6.1.176-1_amd64.deb",
+    "sha256": "8bb258735b9dffbb111da778ebdd024750878e435ffd9dfcadcb6762ede6b4cf"
+   },
+   {
+    "path": "pool/main/g/gcc-12/libgcc-12-dev_12.2.0-14+deb12u1_amd64.deb",
+    "sha256": "d720259380a84f2ffc6fe516eff5cbe9c8a005138e8d6a5748747ba4b3404a82"
+   },
+   {
+    "path": "pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_amd64.deb",
+    "sha256": "3016e62cb4b7cd8038822870601f5ed131befe942774d0f745622cc77d8a88f7"
+   },
+   {
+    "path": "pool/main/libx/libx11/libx11-6_1.8.4-2+deb12u2_amd64.deb",
+    "sha256": "d88c973e79fd9b65838d77624142952757e47a6eb1a58602acf0911cf35989f4"
+   },
+   {
+    "path": "pool/main/libx/libx11/libx11-dev_1.8.4-2+deb12u2_amd64.deb",
+    "sha256": "8493220d4309af1907a1f2f6eeb204c8103dafcc368394fbc4a0858c28612ff9"
+   },
+   {
+    "path": "pool/main/x/xorgproto/x11proto-dev_2022.1-1_all.deb",
+    "sha256": "3cab66a6591774188a568f9b54c4e7956f18da76e0e0fc4a779db5f6bcc3f148"
+   },
+   {
+    "path": "pool/main/libx/libxcb/libxcb1_1.15-1_amd64.deb",
+    "sha256": "fdc61332a3892168f3cc9cfa1fe9cf11a91dc3e0acacbc47cbc50ebaa234cc71"
+   },
+   {
+    "path": "pool/main/libx/libxcb/libxcb1-dev_1.15-1_amd64.deb",
+    "sha256": "c078c024114fdada06d3158af1771d7ed8763ab434cfbcbe6a334aa8a9cae358"
+   },
+   {
+    "path": "pool/main/libx/libxau/libxau6_1.0.9-1_amd64.deb",
+    "sha256": "679db1c4579ec7c61079adeaae8528adeb2e4bf5465baa6c56233b995d714750"
+   },
+   {
+    "path": "pool/main/libx/libxdmcp/libxdmcp6_1.1.2-3_amd64.deb",
+    "sha256": "ecb8536f5fb34543b55bb9dc5f5b14c9dbb4150a7bddb3f2287b7cab6e9d25ef"
+   },
+   {
+    "path": "pool/main/libx/libxrandr/libxrandr-dev_1.5.2-2+b1_amd64.deb",
+    "sha256": "a0048d088226403419d9b0856e2d6d29a4facdd1708b6ceda095d7190f819ff3"
+   },
+   {
+    "path": "pool/main/libx/libxrender/libxrender-dev_0.9.10-1.1_amd64.deb",
+    "sha256": "51be2e92b7bb9a81f8dbcad7a0086a58c779761c17f8aa13893b843bced0ae9b"
+   },
+   {
+    "path": "pool/main/libx/libxext/libxext-dev_1.3.4-1+b1_amd64.deb",
+    "sha256": "591456aba90eeed7a1c1b044d469fd7704bf7d83af9dc574bbe2efc4a2fd1dba"
+   },
+   {
+    "path": "pool/main/libx/libxinerama/libxinerama-dev_1.1.4-3_amd64.deb",
+    "sha256": "6eef91a823011cfe8a082624deadc30ac9ce886827832fea482603b1fdc0bd25"
+   },
+   {
+    "path": "pool/main/libx/libxcursor/libxcursor-dev_1.2.1-1_amd64.deb",
+    "sha256": "9f9eb5d01049b81f13f34d2c54aa474cc649853c752eaa53aba5dcd846d18b1b"
+   },
+   {
+    "path": "pool/main/libx/libxi/libxi-dev_1.8-1+b1_amd64.deb",
+    "sha256": "80cd30f783e90a46b0190990d6194dc83d9c24d67a81cc2346f69b8e2ddc9590"
+   },
+   {
+    "path": "pool/main/libx/libxfixes/libxfixes-dev_6.0.0-2_amd64.deb",
+    "sha256": "75fd16d0f67f5d4eb718d81bfa15d0b2163637293e48f1e24e2c11f9af590dda"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libgl1_1.6.0-1_amd64.deb",
+    "sha256": "6f89b1702c48e9a2437bb3c1ffac8e1ab2d828fc28b3d14b2eecd4cc19b2c790"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libgl-dev_1.6.0-1_amd64.deb",
+    "sha256": "ebc12df48ae53924e114d9358ef3da4306d7ef8f7179300af52f1faef8b5db3e"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libglvnd0_1.6.0-1_amd64.deb",
+    "sha256": "b6da5b153dd62d8b5e5fbe25242db1fc05c068707c365db49abda8c2427c75f8"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libglx0_1.6.0-1_amd64.deb",
+    "sha256": "95f568df73dedf43ae66834a75502112e0d4f3ad7124f3dbfa790b739383b896"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libglx-dev_1.6.0-1_amd64.deb",
+    "sha256": "be1aa9b3a316aff17b912d473a8b2cba62620c9fcaa0102945f641981c3e2d5e"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libegl1_1.6.0-1_amd64.deb",
+    "sha256": "fe4d8b39f6e6fe1a32ab1efd85893553eaa9cf3866aa668ccf355f585b37d523"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libegl-dev_1.6.0-1_amd64.deb",
+    "sha256": "0ec9bffb024527dfb61eaeae44966e2b5b3114b3dc315b4117b0df95b1c96ef8"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libopengl0_1.6.0-1_amd64.deb",
+    "sha256": "dc71cb5aaddeb8b09b3d63b8426fd651d8c79ad55b23dbe640c1abbc94c85013"
+   },
+   {
+    "path": "pool/main/w/wayland/libwayland-client0_1.21.0-1_amd64.deb",
+    "sha256": "1f002d028b8b79eec9847c636d8886d10dfe8c884cc2bebe18086b1391c5a28d"
+   },
+   {
+    "path": "pool/main/w/wayland/libwayland-egl1_1.21.0-1_amd64.deb",
+    "sha256": "cb4225f0e15e00a3570d4cbc288c87ff477d73e741c3f1c5a6d47cf350d45378"
+   },
+   {
+    "path": "pool/main/w/wayland/libwayland-dev_1.21.0-1_amd64.deb",
+    "sha256": "063ac40e71069a1a92c2be32799f4a2d234f3d361ba98cea2e3137a7ab6804d1"
+   }
+  ],
+  "arm64": [
+   {
+    "path": "pool/main/g/glibc/libc6_2.36-9+deb12u14_arm64.deb",
+    "sha256": "01f4330719fd4f65580e16ea5a0527f372fca750e8f588d26deaf09f2d3b1cf4"
+   },
+   {
+    "path": "pool/main/g/glibc/libc6-dev_2.36-9+deb12u14_arm64.deb",
+    "sha256": "8bc395bf2ee9939f1a6ae395f974cffdcf541d98f99adfe89ce7e4bef36d159e"
+   },
+   {
+    "path": "pool/main/l/linux/linux-libc-dev_6.1.176-1_arm64.deb",
+    "sha256": "eeca5ec13bed7206f8171fab9a48e84119dcc20cc79557f104628447a524ad10"
+   },
+   {
+    "path": "pool/main/g/gcc-12/libgcc-12-dev_12.2.0-14+deb12u1_arm64.deb",
+    "sha256": "c83d28b7c3397c25f15ae17783fce78716a3d7cd415940940cc2af8dc4db8d6d"
+   },
+   {
+    "path": "pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_arm64.deb",
+    "sha256": "576926b283613db80168ddf76380a3bd877602778cf0d226caa7bfbfa71eacf3"
+   },
+   {
+    "path": "pool/main/libx/libx11/libx11-6_1.8.4-2+deb12u2_arm64.deb",
+    "sha256": "d1d533e983582282a9ea82c87ac5ce715a9b67bd6d1acbd2439a11c63c36549b"
+   },
+   {
+    "path": "pool/main/libx/libx11/libx11-dev_1.8.4-2+deb12u2_arm64.deb",
+    "sha256": "34bfc833561de983cfb4475523fedc13abb4faee14a876300de659591779add8"
+   },
+   {
+    "path": "pool/main/x/xorgproto/x11proto-dev_2022.1-1_all.deb",
+    "sha256": "3cab66a6591774188a568f9b54c4e7956f18da76e0e0fc4a779db5f6bcc3f148"
+   },
+   {
+    "path": "pool/main/libx/libxcb/libxcb1_1.15-1_arm64.deb",
+    "sha256": "041d9a68415c3ccf3ce8f4f8b88e4bbfb5dc1f0d97013c6ef8423e620ea50f84"
+   },
+   {
+    "path": "pool/main/libx/libxcb/libxcb1-dev_1.15-1_arm64.deb",
+    "sha256": "87b5c3f1bb130727df68295ecfaadc305ee10c150afeb1a183e95b9150e18db5"
+   },
+   {
+    "path": "pool/main/libx/libxau/libxau6_1.0.9-1_arm64.deb",
+    "sha256": "36c2bf400641a80521093771dc2562c903df4065f9eb03add50d90564337ea6c"
+   },
+   {
+    "path": "pool/main/libx/libxdmcp/libxdmcp6_1.1.2-3_arm64.deb",
+    "sha256": "e92569ac33247261aa09adfadc34ced3994ac301cf8b58de415a2d5dbf15ccfc"
+   },
+   {
+    "path": "pool/main/libx/libxrandr/libxrandr-dev_1.5.2-2+b1_arm64.deb",
+    "sha256": "f951a3813c525bc950e21e801837dfe447bdbef4d2610eddbd833d7d41f92c7c"
+   },
+   {
+    "path": "pool/main/libx/libxrender/libxrender-dev_0.9.10-1.1_arm64.deb",
+    "sha256": "26a3ef50910cae3422c20af90a4a4deb85e7da3680c9192e50efc01b7e1b2f8f"
+   },
+   {
+    "path": "pool/main/libx/libxext/libxext-dev_1.3.4-1+b1_arm64.deb",
+    "sha256": "07f5e3efeba9564071885b2d0d2ba277692fa309a9f05ef862688af0022b1fcf"
+   },
+   {
+    "path": "pool/main/libx/libxinerama/libxinerama-dev_1.1.4-3_arm64.deb",
+    "sha256": "64c758aef152615d99bceead07c86b03f3737dca190230b5dde1d79403288341"
+   },
+   {
+    "path": "pool/main/libx/libxcursor/libxcursor-dev_1.2.1-1_arm64.deb",
+    "sha256": "5d0a0e62fcb202d9afc08c95d6b44e28211e63a6f0763e05741561ac2580aaa1"
+   },
+   {
+    "path": "pool/main/libx/libxi/libxi-dev_1.8-1+b1_arm64.deb",
+    "sha256": "4a5e7bc3b4e55c23281b2e500b572a61ae8869b1bc03fe14b4ae5a4c9e3c295c"
+   },
+   {
+    "path": "pool/main/libx/libxfixes/libxfixes-dev_6.0.0-2_arm64.deb",
+    "sha256": "25266e1bd10c7624210abf3aa3eb85e3886b6c8c08b2ecc396b8a04f24c10082"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libgl1_1.6.0-1_arm64.deb",
+    "sha256": "f4043ab47f52325973d2b608514b3469b055b65c744861c7f378755a32e799d6"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libgl-dev_1.6.0-1_arm64.deb",
+    "sha256": "56add9e710c072cf56504beed50a639f9f7c64f4e31e66958fa65a566084888c"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libglvnd0_1.6.0-1_arm64.deb",
+    "sha256": "d5063205fab5322ee686f33f87c6315b3fcd1335ea4e7bc8202b48ed4f9c9e83"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libglx0_1.6.0-1_arm64.deb",
+    "sha256": "523f9b71f75e48ae605d8ef298a4b03ade26ade9a808a85329a3bd82a54b9b0d"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libglx-dev_1.6.0-1_arm64.deb",
+    "sha256": "f3d6fca16c259743208df6f845aee3189eb54fed00e159811135089c16d0ad9c"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libegl1_1.6.0-1_arm64.deb",
+    "sha256": "707097a275155c600e2e9251c4ee7cdfdb2d8f50a678a850a2526a7bc9664166"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libegl-dev_1.6.0-1_arm64.deb",
+    "sha256": "8a3004f892785a5fa4c9f969c116f567a36d1c8e9b3d5fd0403055151e36c7d3"
+   },
+   {
+    "path": "pool/main/libg/libglvnd/libopengl0_1.6.0-1_arm64.deb",
+    "sha256": "4b3c6b3bc25530290cf231acac4c85b8806dda53ab6376ab22b3ec511b4fb7a0"
+   },
+   {
+    "path": "pool/main/w/wayland/libwayland-client0_1.21.0-1_arm64.deb",
+    "sha256": "ae390cc04c2eb1de90b9a6373505b22c730ada5e72daa50c507b7f99c12faf06"
+   },
+   {
+    "path": "pool/main/w/wayland/libwayland-egl1_1.21.0-1_arm64.deb",
+    "sha256": "c08124a4d9af24f058b45c88867a84697882e755ea94965795d152fe26fe57c9"
+   },
+   {
+    "path": "pool/main/w/wayland/libwayland-dev_1.21.0-1_arm64.deb",
+    "sha256": "932405c58195d299495230792e374ad304adadf3d3ffdc07eda3466b756adc33"
+   }
+  ]
+ }
+}

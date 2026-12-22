@@ -147,10 +147,44 @@ with them.
   `PLUM_WINE`; on a Mac it is an Intel program and needs Rosetta
   (`softwareupdate --install-rosetta`). The GPU tests are not built.
 
+### Linux programs for other distributions
+
+```sh
+nix develop .#linux-portable --command bash -c \
+  'cmake --preset linux-portable && cmake --build --preset linux-portable && cpack --preset linux-portable'
+```
+
+What `nix build` makes runs only where nix is. The preset `linux-portable` makes x86_64
+programs for Debian 12 and other distributions with glibc 2.36 or newer (Ubuntu 24.04, for
+one), `linux-portable-arm64` (shell `.#linux-portable-arm64`) the same for ARM; both build on
+Linux and macOS. The packages are in `build/linux-portable/packages`:
+
+| Package | What it is |
+|---|---|
+| `plum-sandbox-<version>-linux-x86_64.tar.gz` | the sandbox: unpack anywhere, run `bin/plum-sandbox` |
+| `plum-sandbox_<version>_amd64.deb` | the same for `apt install ./plum-sandbox_....deb` |
+| `plum-sdk-<version>-linux-x86_64.tar.gz` | PLUM with its dependencies, for [other projects](#using-plum-from-another-project) |
+
+- **Compiler:** clang with libc++ and a Debian 12 sysroot (`nix/linux-portable.nix`), not the
+  dev shell's GCC. The dependencies are built from their pinned sources, as for Windows.
+- **What a program needs from the system:** the C library, X11 and OpenGL; GLFW and bgfx load
+  Vulkan and the other X11 libraries when they run. Everything else is inside the program.
+  Graphics drivers always are the system's, so there is no fully static program.
+- **Assets:** a relative directory is looked up next to the program, as on Windows
+  (`programDirectory()`, see [Assets](#assets-images-and-fonts)). It follows links, so a
+  package can have the program and its assets in `lib/<name>/` and a link in `bin/`.
+- **Not there yet:** Wayland (such desktops run the programs through XWayland), screen readers,
+  Tracy profiling.
+- **Licenses:** the packages carry those of the libraries inside the programs
+  (`share/licenses/plum` in the SDK); a program you give away needs them too.
+- **Tests:** `tools/linux-portable-test.sh <preset>`, inside the shell, installs the packages
+  in clean Debian 12 and 13 containers and runs the sandbox, the unit tests and the GPU tests there
+  (needs podman).
+
 ### Using PLUM from another project
 
 The build installs a CMake package (`PLUM_INSTALL`, on by default): static libraries,
-headers and `PlumConfig.cmake`. The native, web and Windows builds each install their own package;
+headers and `PlumConfig.cmake`. The native, web, Windows and portable Linux builds each install their own package;
 a package fits only the platform, compiler and dependencies it was built with.
 
 ```sh
@@ -192,6 +226,14 @@ with `add_subdirectory` or `FetchContent` links the same targets.
   dependencies too. Your project uses PLUM's toolchain file (inside `nix develop .#windows`,
   or with `PLUM_LLVM_MINGW` set to the same llvm-mingw release):
   `cmake -DCMAKE_TOOLCHAIN_FILE=<plum>/cmake/toolchains/windows-x86_64.cmake -DCMAKE_FIND_ROOT_PATH=<prefix> -DCMAKE_PREFIX_PATH=<prefix> ...`.
+- The portable Linux package (the `plum-sdk` archive) contains its dependencies too, and works
+  without nix, on Debian 13 with its own packages
+  (`apt install clang-22 libc++-22-dev libc++abi-22-dev cmake ninja-build libx11-dev libgl-dev`):
+  `cmake -DCMAKE_CXX_COMPILER=clang++-22 -DCMAKE_PREFIX_PATH=<prefix> ...`. `Plum::plum` brings
+  `-stdlib=libc++ -static-libstdc++` (libc++ inside the program); GCC and libstdc++ do not fit. A program built that way needs the
+  libraries of the system it was built on; for one that runs elsewhere, use
+  PLUM's toolchain file inside `nix develop .#linux-portable`:
+  `cmake -DCMAKE_TOOLCHAIN_FILE=<plum>/cmake/toolchains/linux-portable.cmake -DCMAKE_FIND_ROOT_PATH=<prefix> -DCMAKE_PREFIX_PATH=<prefix> ...`.
 
 The test `package_consumer` (label `package`) checks this: it installs the build into a
 prefix inside it, then builds `tests/package` (the calculator and a small program that
@@ -229,6 +271,7 @@ Builds and tests a commit on a Mac, without any hosted service:
 | `linux` | GCC 16 and all tests in a Linux VM (ARM); the GPU tests with Vulkan in software (Mesa) |
 | `web` | the web build, the installed web package, the browser tests, once more with slow frames |
 | `windows` | the Windows cross build and its tests in Wine |
+| `portable` | the x86_64 Linux packages for other distributions, installed and tested in Debian 12 and 13 containers |
 | `asan` | the tests with AddressSanitizer and UndefinedBehaviorSanitizer (preset `asan`) |
 | `template` | the project template, built with nix as a new project would |
 
@@ -242,7 +285,7 @@ per content (in `.git/plum-check`), so changing a commit message or a Markdown f
 this guide needs no new check. Logs are in `build/check/logs`. What a lane does is in
 `tools/check-lane.sh`, which hosted CI uses too.
 
-The `linux` lane needs [podman](https://podman.io) (`brew install podman`). The first run makes
+The `linux` and `portable` lanes need [podman](https://podman.io) (`brew install podman`). The first run makes
 a podman machine of its own, `plum-linux` (4 cores, 6 GB of memory, up to 40 GB of disk), and
 fills its Nix store; `podman machine rm plum-linux` removes it all. It is stopped after a check
 that started it.

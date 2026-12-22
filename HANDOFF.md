@@ -14,7 +14,7 @@ A cross-platform **2D engine** named **PLUM** (Portable Layout & UI Machine; own
 
 | Concern | Choice |
 |---|---|
-| Language | C++26 (GCC 16 on Linux, clang 22 on macOS, web and Windows) |
+| Language | C++26 (GCC 16 on Linux, clang 22 on macOS, web, Windows and for portable Linux programs) |
 | Build / env | CMake (3.28+), nix flake |
 | Rendering | bgfx (nix package built via bgfx.cmake, includes shaderc) |
 | Windowing | GLFW 3.4 |
@@ -49,9 +49,9 @@ Architecture decisions to preserve:
     cmake --preset debug && cmake --build --preset debug && ctest --preset debug
     ./build/debug/sandbox/sandbox
 
-`tools/check.sh` checks a commit in every lane on the Mac (native, Linux in a VM, web, Windows, sanitizers, project template) and records what passed; `tools/check.sh --install-hook` makes `git push` to `main` ask for it (guide, "Checking a commit").
+`tools/check.sh` checks a commit in every lane on the Mac (native, Linux in a VM, web, Windows, portable Linux programs in Debian, sanitizers, project template) and records what passed; `tools/check.sh --install-hook` makes `git push` to `main` ask for it (guide, "Checking a commit").
 
-Other shells: `nix develop .#web` + preset `web` (Emscripten), `nix develop .#gles` + preset `gles` (Linux only, bgfx built for GLES through EGL). `nix develop .#windows` + preset `windows` (cross-compiles for Windows x86_64 with llvm-mingw; `PLUM_WINE` runs the tests). `tools/serve-web.sh` builds and serves the web sandbox.
+Other shells: `nix develop .#web` + preset `web` (Emscripten), `nix develop .#gles` + preset `gles` (Linux only, bgfx built for GLES through EGL). `nix develop .#windows` + preset `windows` (cross-compiles for Windows x86_64 with llvm-mingw; `PLUM_WINE` runs the tests). `nix develop .#linux-portable` (or `-arm64`) + the preset of the same name (Linux programs and packages for Debian 12 and newer). `tools/serve-web.sh` builds and serves the web sandbox.
 
 Pitfalls found so far:
 
@@ -78,6 +78,7 @@ Open points only, in `docs/ROADMAP.md` (read it when choosing or planning work; 
 - Hidden-window rendering (guide pictures, GPU tests) is untried on Linux/X11 and Wayland.
 - The calculator, clock, paint and plum examples' web builds were not run in a browser (the clock's, paint's and plum's not even built for the web). The paint example was driven with scripted input only, not by hand. The sandbox's worker-thread demo, menu check marks, nested windows (presses/drags), the Gallery layout grip and the About dialog were not tried by hand.
 - The Windows build (cross-compiled on macOS, 2026-12-22) has not been run on a PC; its tests pass in Wine (`tools/check.sh windows`). Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
+- The portable Linux programs ran in Debian 12 and 13 containers only (software Vulkan, an X server without a screen): not on a PC with a GPU, a desktop, Wayland or another distribution.
 - `ui_bench` has not run on Linux/Vulkan or the web build.
 - The curve shader (strokes) and path fills ran on Metal and software Vulkan; not yet on OpenGL or in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums). The sandbox's Paths page was looked at on macOS (Stroke and Chain looks); dragging the handles, Rope, Dots and Move were not tried by hand.
 - The Inspector's render view ran on Metal (GPU test) and in Chrome on the Mac (browser test, in-page Inspector); not in the desktop sandbox by hand, not on Vulkan/OpenGL.

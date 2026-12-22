@@ -13,8 +13,8 @@ find_package(Plum 0.1 REQUIRED)
 
 # Where the program reads its font and other assets. Defaults to the source tree, which is
 # right for running from the build directory; the nix package points it at the installed copy.
-# A relative directory is looked up next to the program (Windows: built on another machine).
-if(WIN32)
+# A relative directory is looked up next to the program (Windows, portable Linux: built on another machine).
+if(WIN32 OR PLUM_LINUX_PORTABLE)
   set(MY_APP_ASSETS_DIR "assets" CACHE STRING "Directory with fonts/ and other assets")
 else()
   set(MY_APP_ASSETS_DIR "${PROJECT_SOURCE_DIR}/assets" CACHE PATH "Directory with fonts/ and other assets")
@@ -28,7 +28,7 @@ target_compile_definitions(my_app PRIVATE MY_APP_ASSETS_DIR="${MY_APP_ASSETS_DIR
 
 include(GNUInstallDirs)
 install(TARGETS my_app RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR})
-if(WIN32)
+if(WIN32 OR PLUM_LINUX_PORTABLE)
   add_custom_command(TARGET my_app POST_BUILD COMMAND ${CMAKE_COMMAND} -E copy_directory_if_different
     ${PROJECT_SOURCE_DIR}/assets $<TARGET_FILE_DIR:my_app>/assets)
   install(DIRECTORY assets/ DESTINATION ${CMAKE_INSTALL_BINDIR}/assets)

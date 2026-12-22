@@ -1,10 +1,10 @@
 # Where the sandbox finds fonts at runtime. Dev builds read the source tree; packaged
-# builds (see flake.nix) point it at the installed copy. Windows programs run on another
+# builds (see flake.nix) point it at the installed copy. Windows and portable Linux programs run on another
 # machine than they were built on: their assets are next to them.
 if(EMSCRIPTEN)
   # Assets are preloaded into the browser's in-memory filesystem at /assets.
   set(PLUM_SANDBOX_ASSETS_DIR "/assets" CACHE PATH "Assets directory used by the sandbox")
-elseif(WIN32)
+elseif(WIN32 OR PLUM_LINUX_PORTABLE)
   set(PLUM_SANDBOX_ASSETS_DIR "assets" CACHE STRING "Assets directory used by the sandbox")
 else()
   set(PLUM_SANDBOX_ASSETS_DIR "${PROJECT_SOURCE_DIR}/assets" CACHE PATH "Assets directory used by the sandbox")
@@ -37,6 +37,16 @@ if(EMSCRIPTEN)
     "--shell-file=${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
   set_target_properties(sandbox PROPERTIES
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/pre.js;${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
+endif()
+if(PLUM_LINUX_PORTABLE)
+  # Program and assets in a directory of their own, a link in bin/: works unpacked anywhere
+  # and as a .deb in /usr (programDirectory() follows the link). See PlumPackages.cmake.
+  plum_copy_assets(sandbox "${PROJECT_SOURCE_DIR}/assets")
+  file(CREATE_LINK ../lib/plum-sandbox/sandbox ${CMAKE_CURRENT_BINARY_DIR}/plum-sandbox SYMBOLIC)
+  install(TARGETS sandbox RUNTIME DESTINATION lib/plum-sandbox COMPONENT sandbox)
+  install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/ DESTINATION lib/plum-sandbox/assets COMPONENT sandbox)
+  install(FILES ${CMAKE_CURRENT_BINARY_DIR}/plum-sandbox DESTINATION bin COMPONENT sandbox)
+  return()
 endif()
 install(TARGETS sandbox RUNTIME DESTINATION bin)
 if(WIN32)

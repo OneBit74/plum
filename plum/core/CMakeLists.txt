@@ -24,6 +24,14 @@ if(PLUM_ENABLE_PROFILING AND PLUM_PROFILE_MEMORY)
   target_link_libraries(plum_profile_memory INTERFACE plum_core)
 endif()
 
+if(PLUM_LINUX_PORTABLE)
+  # The libraries are built with libc++; clang on Linux takes libstdc++ unless asked.
+  target_compile_options(plum_core INTERFACE "$<$<COMPILE_LANGUAGE:CXX>:-stdlib=libc++>")
+  # Static: programs run where there is no libc++, and Debian 13 pairs clang 22 with the
+  # shared libc++ 19, which lacks functions of 22's headers.
+  target_link_options(plum_core INTERFACE -stdlib=libc++ -static-libstdc++)
+endif()
+
 if(EMSCRIPTEN)
   # Emscripten's default stack is 64 KiB; the recursive scene passes, image decoding and
   # large composition roots overflowed it (heap corruption, not a clean error, in release

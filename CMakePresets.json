@@ -80,6 +80,30 @@
         "PLUM_ENABLE_PROFILING": "OFF",
         "PLUM_DEV_TOOLS": "ON"
       }
+    },
+    {
+      "name": "linux-portable",
+      "inherits": "base",
+      "displayName": "Linux x86_64 for Debian 12 and newer distributions; use `nix develop .#linux-portable`",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/linux-portable.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PLUM_ENABLE_PROFILING": "OFF",
+        "PLUM_BUILD_GPU_TESTS": "ON",
+        "PLUM_DEV_TOOLS": "ON"
+      }
+    },
+    {
+      "name": "linux-portable-arm64",
+      "inherits": "base",
+      "displayName": "Linux ARM for Debian 12 and newer distributions; use `nix develop .#linux-portable-arm64`",
+      "toolchainFile": "${sourceDir}/cmake/toolchains/linux-portable.cmake",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Release",
+        "PLUM_ENABLE_PROFILING": "OFF",
+        "PLUM_BUILD_GPU_TESTS": "ON",
+        "PLUM_DEV_TOOLS": "ON"
+      }
     }
   ],
   "buildPresets": [
@@ -106,6 +130,24 @@
     {
       "name": "windows",
       "configurePreset": "windows"
+    },
+    {
+      "name": "linux-portable",
+      "configurePreset": "linux-portable"
+    },
+    {
+      "name": "linux-portable-arm64",
+      "configurePreset": "linux-portable-arm64"
+    }
+  ],
+  "packagePresets": [
+    {
+      "name": "linux-portable",
+      "configurePreset": "linux-portable"
+    },
+    {
+      "name": "linux-portable-arm64",
+      "configurePreset": "linux-portable-arm64"
     }
   ],
   "testPresets": [
