@@ -81,11 +81,12 @@ class AssetBrowser {
   void draw(IRenderer& renderer) const;
 
   /// A file being dragged out of the tree (Inspector window pixels), as of the last update;
-  /// taken once. A drag ends with `released`.
+  /// taken once. A drag ends with `released`, or with `cancelled` (Escape: no drop).
   struct Drag {
     std::string path;
     glm::vec2 position{0.0F};
     bool released{false};
+    bool cancelled{false};
   };
   [[nodiscard]] std::optional<Drag> takeDrag() { return std::exchange(drag_, std::nullopt); }
 

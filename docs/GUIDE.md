@@ -3031,8 +3031,8 @@ changed rows are touched. Keys are unique within a tree.
   shows over the item itself or its own subtree. The release asks:
   `TreeItemDropped{key, target, place}` (`TreeDropPlace::Before`, `After`, `Inside`).
   Nothing moves by itself: the application moves its data, and `moveTreeItem(tree, key,
-  target, place)` moves an item with its subtree in `items` (depths follow). A drag
-  selects nothing; a press moved less than 4 px stays a click.
+  target, place)` moves an item with its subtree in `items` (depths follow). Escape cancels
+  the drag: the release then asks for nothing. A drag selects nothing; a press moved less than 4 px stays a click.
 - Collapsing the item around the selected one (by the user) selects the collapsed item.
 - Changes from code (`items`, `expanded`, `selected`, `setTreeExpanded()`) emit nothing;
   the user's emit `TreeSelectionChanged{key}` and `TreeExpanded{key, expanded}`.
@@ -3045,7 +3045,7 @@ changed rows are touched. Keys are unique within a tree.
 | `size` | `float` | `0` | Text size, pixels per em. 0: the theme's `textSize`. |
 | `indent` | `float` | `16` | Pixels per depth level. |
 | `draggable` | `bool` | `false` | Rows can be dragged onto other rows (`TreeItemDropped`, above). |
-| `dragOut` | `bool` | `false` | Items can be dragged out of the tree: `TreeItemDragged{key, position, released}` in every update of such a drag (window pixels) and at its release. The application shows what would happen and does it. |
+| `dragOut` | `bool` | `false` | Items can be dragged out of the tree: `TreeItemDragged{key, position, released, cancelled}` in every update of such a drag (window pixels), at its release and when Escape cancels it. The application shows what would happen and does it. |
 | `icons` | `std::vector<TreeIcon>` | empty | Drawings shown before the labels. `TreeIcon{path, stroke, color}`: a `Path` on a 16 x 16 square (scaled to the text size), drawn as lines `stroke` wide or filled (`0`), in `color` or the theme's `TextDim`; on the selected row in `TextOnAccent`, as the label. |
 
 Functions: `moveTreeItem(tree, key, target, place)` (above); `treeExpanded(view, key)`; `setTreeExpanded(tree, key, expanded)` (expanding also
@@ -3140,7 +3140,7 @@ itself; capture only the other entities the callback changes.
 | `TreeSelectionChanged{key}` | `TreeView` | The user selected another item (click, arrow keys, typing). |
 | `TreeExpanded{key, expanded}` | `TreeView` | The user expanded or collapsed an item (its arrow, a double click, Right/Left). Add lazily loaded children here. |
 | `TreeActivated{key}` | `TreeView` | The user activated an item: Enter or a double click. |
-| `TreeItemDragged{key, position, released}` | `TreeView` (`dragOut`) | The user drags item `key` (the pointer is at `position`), or let it go (`released`). |
+| `TreeItemDragged{key, position, released, cancelled}` | `TreeView` (`dragOut`) | The user drags item `key` (the pointer is at `position`), let it go (`released`) or pressed Escape (`cancelled`: take back what was shown; nothing more comes for this drag). |
 | `TreeItemDropped{key, target, place}` | `TreeView` (`draggable`) | The user dropped item `key` before, after or inside item `target` (never onto itself or into its own subtree). `moveTreeItem()` moves it in `items`. |
 | `TabDockRequested{index, stack, side, tabs}` | `Tabs` in a `DockSpace` | Tab `index` of `tabs` was released over `stack` off the bars: dock it at `side` (`dockTab`). Arrives at the `DockSpace`. |
 | `SplitResized{before}` | `SplitPane` | The user moved the divider after pane `before` (pointer, arrow keys, screen reader) or double-clicked it to bring the original shares back; `ratios` are written already. |

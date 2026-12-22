@@ -83,6 +83,11 @@ void AssetDrag::update() {
   if (!drag) {
     return;  // none, or the pointer rests: what is shown stays
   }
+  if (drag->cancelled) {
+    target_ = {};
+    hideLabel();
+    return;
+  }
   const AssetKind kind = assetKind(std::filesystem::path{std::u8string{drag->path.begin(), drag->path.end()}});
   const Drop drop = dropAt(drag->path, kind, drag->position);
   target_ = drag->released ? flecs::entity{} : drop.outlined;

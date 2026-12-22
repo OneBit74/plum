@@ -252,7 +252,8 @@ void treePage(flecs::entity page) {
             Anchor{"FileTree"},
             Tooltip{.text = "Click to select, the arrow or a double click opens a folder; arrow keys, "
                             "Enter and typing work too, * opens all folders beside the selected "
-                            "one. Drag a file onto a folder, or between two rows"});
+                            "one. Drag a file onto a folder, or between two rows; "
+                            "Escape cancels the drag"});
   const State<std::string> chosen{"Nothing selected"};
   const flecs::entity treeFooter =
       spawn(page, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});

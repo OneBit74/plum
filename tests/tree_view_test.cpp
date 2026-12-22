@@ -313,7 +313,44 @@ TEST_F(DraggableTreeTest, ARowDroppedOnAnotherAsksToMoveItBeforeIntoOrAfterIt) {
     dragTo(inRow(6, 0.5F), inRow(6, 0.6F, 0.9F));
     release(inRow(6, 0.6F, 0.9F));
     EXPECT_EQ(drops.size(), 3U);
+    EXPECT_FALSE(selected()) << "let go over its own row, a drag is no click";
+    click(inRow(6, 0.5F));
+    EXPECT_EQ(selected(), 6U);
   }
+}
+
+TEST_F(DraggableTreeTest, EscapeCancelsADragUntilTheNextPress) {
+  const auto escapeAt = [this](glm::vec2 at) {
+    frame({.position = at, .primaryDown = true}, {KeyEvent{.key = Key::Escape, .action = KeyAction::Press}});
+  };
+  for (const Transform2D placement : {Transform2D{}, Transform2D{.rotation = 0.6F, .scale = {1.5F, 1.5F}}}) {
+    makeDraggable(placement);
+    drops.clear();
+    const flecs::entity shown = dragTo(inRow(3, 0.5F), inRow(6, 0.5F));
+    ASSERT_FALSE(shown.has<plum::Hidden>());
+    escapeAt(inRow(6, 0.5F));
+    EXPECT_TRUE(marker().has<plum::Hidden>());
+    EXPECT_EQ(focused(), row(3)) << "the Escape did nothing else";
+    // Still held, over another row: nothing shows, nothing is asked at the release.
+    frame({.position = inRow(4, 0.5F), .primaryDown = true});
+    EXPECT_TRUE(marker().has<plum::Hidden>());
+    release(inRow(4, 0.5F));
+    EXPECT_TRUE(drops.empty());
+    // The next drag works as ever.
+    dragTo(inRow(3, 0.5F), inRow(6, 0.5F));
+    release(inRow(6, 0.5F));
+    EXPECT_EQ(drops.size(), 1U);
+    EXPECT_FALSE(selected());
+    // Let go over the row it began on: neither a drop nor a click.
+    dragTo(inRow(3, 0.5F), inRow(6, 0.5F));
+    escapeAt(inRow(6, 0.5F));
+    release(inRow(3, 0.5F));
+    EXPECT_EQ(drops.size(), 1U);
+    EXPECT_FALSE(selected());
+  }
+  // Without a drag Escape leaves the tree, as elsewhere.
+  press(Key::Escape);
+  EXPECT_FALSE(focused().is_valid());
 }
 
 TEST_F(DraggableTreeTest, ItemsDraggedOutAreReportedUntilTheRelease) {
@@ -337,6 +374,17 @@ TEST_F(DraggableTreeTest, ItemsDraggedOutAreReportedUntilTheRelease) {
   release(outside);
   ASSERT_EQ(seen.size(), 2U);
   EXPECT_TRUE(seen[1].released);
+  // Escape ends it at once, and nothing follows.
+  seen.clear();
+  dragTo(inRow(6, 0.5F), outside);
+  const std::size_t before = seen.size();
+  frame({.position = outside, .primaryDown = true}, {KeyEvent{.key = Key::Escape, .action = KeyAction::Press}});
+  release(outside);
+  // The frame's own report, then the cancel.
+  ASSERT_GT(seen.size(), before);
+  EXPECT_TRUE(seen.back().cancelled);
+  EXPECT_EQ(seen.back().position, outside);
+  EXPECT_FALSE(seen.back().released);
   // Over other rows nothing is offered: the tree does not take its items back.
   dragTo(inRow(6, 0.5F), inRow(1, 0.5F));
   release(inRow(1, 0.5F));

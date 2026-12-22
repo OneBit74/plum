@@ -363,6 +363,23 @@ TEST_F(AssetDragTest, AnImageDroppedOnTheDetailsIsTheSelectedEntitys) {
   EXPECT_FALSE(box.has<ImageVisual>());
 }
 
+TEST_F(AssetDragTest, EscapeCancelsTheDrag) {
+  const flecs::entity box = spawn(root, Transform2D{.position = {50, 50}}, BoxVisual{.size = {60, 60}});
+  openWith(box);
+  drag("icon.png", onDetails());
+  ASSERT_TRUE(inspectorSays("Image of Box"));
+  system.made.front()->events = {KeyEvent{.key = Key::Escape, .action = KeyAction::Press}};
+  pointer(onDetails(), true);
+  system.made.front()->events.clear();
+  EXPECT_FALSE(inspectorSays("Image of Box"));
+  pointer(onDetails(), true);
+  EXPECT_FALSE(inspectorSays("Image of Box"));
+  pointer(onDetails(), false);
+  frame();
+  EXPECT_FALSE(box.has<ImageVisual>());
+  EXPECT_EQ(dev::selected(*ui), box);
+}
+
 TEST_F(AssetDragTest, AnImageDroppedInTheRenderViewIsANewChildWhereItWasDropped) {
   // Turned and scaled: the place is found in the parent's own coordinates.
   const flecs::entity card = spawn(root, Transform2D{.position = {300, 200}, .rotation = 0.6F, .scale = {1.5F, 1.5F}},

@@ -227,7 +227,10 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
 
   tree_.observe<TreeItemDragged>([this](TreeItemDragged& event) {
     if (event.key != 0 && event.key <= paths_.size()) {
-      drag_ = Drag{.path = paths_[event.key - 1], .position = event.position, .released = event.released};
+      drag_ = Drag{.path = paths_[event.key - 1],
+                   .position = event.position,
+                   .released = event.released,
+                   .cancelled = event.cancelled};
     }
   });
 

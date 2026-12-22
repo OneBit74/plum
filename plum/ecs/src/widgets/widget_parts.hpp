@@ -276,13 +276,17 @@ void updateRadioGroup(flecs::entity group);
 struct TreeViewReady {};
 // A drag of a row of a draggable TreeView, on the tree (always there, so handlers write it
 // in place): whether a press is held, the item, where the press was (window pixels),
-// whether it has moved far enough to be a drag, where it would go, and the marker part
+// whether it has moved far enough to be a drag, whether Escape ended that drag (the press is
+// ignored until its release), whether a drag ended in this update (its release may click the
+// row it began on), where it would go, and the marker part
 // (made by the update, shown by the handlers).
 struct TreeDrag {
   bool held{false};
   std::uint64_t key{0};
   glm::vec2 start{0.0F};
   bool dragging{false};
+  bool cancelled{false};
+  bool ended{false};
   std::optional<std::uint64_t> target{};
   TreeDropPlace place{TreeDropPlace::Inside};
   flecs::entity marker{};

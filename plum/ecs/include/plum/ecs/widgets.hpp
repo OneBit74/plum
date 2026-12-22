@@ -567,7 +567,8 @@ struct TreeView {
   float size{0.0F};     // text size, pixels per em; 0: the theme's textSize
   float indent{16.0F};  // per depth level, pixels
   /// Rows can be dragged onto other rows: a line between rows or the row tinted shows
-  /// where the item would go, and the release asks for it (TreeItemDropped). Nothing moves
+  /// where the item would go, and the release asks for it (TreeItemDropped); Escape cancels
+  /// the drag. Nothing moves
   /// by itself: the application changes `items`.
   bool draggable{false};
   /// Items can be dragged out of the tree: while one is, and at its release, the tree emits
@@ -609,11 +610,13 @@ struct TreeItemDropped {
   TreeDropPlace place{TreeDropPlace::Inside};
 };
 /// Emitted on a TreeView with `dragOut` in every update while the user drags item `key`
-/// (once the pointer moved 4 pixels), and once more when it is let go.
+/// (once the pointer moved 4 pixels), and once more when it is let go or Escape cancels the
+/// drag (then nothing follows, also not at the release).
 struct TreeItemDragged {
   std::uint64_t key{0};
   glm::vec2 position{0.0F};  // the pointer, logical window pixels
   bool released{false};
+  bool cancelled{false};
 };
 /// Tag on the part that shows where a dragged item would go.
 struct TreeDropMarker {};

@@ -14,6 +14,7 @@
 
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/bindings.hpp"
+#include "plum/ecs/after_events.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -196,6 +197,9 @@ void onRowClick(flecs::entity row, Click& click) {
   if (!tree.is_valid() || !tree.has<TreeView>()) {
     return;
   }
+  if (const TreeDrag* drag = tree.try_get<TreeDrag>(); drag != nullptr && drag->ended) {
+    return;  // let go over the row the drag began on
+  }
   const std::uint64_t key = row.get<TreeRow>().key;
   const TreeView& t = tree.get<TreeView>();
   const std::optional<std::size_t> index = indexOf(t, key);
@@ -239,7 +243,31 @@ std::optional<std::uint64_t> currentKey(flecs::entity tree) {
   return key ? key : tree.get<TreeView>().selected;
 }
 
+// Escape: ends the drag of a row without a drop, though the button is still down. False if
+// none is dragged.
+bool cancelRowDrag(flecs::entity tree) {
+  TreeDrag* drag = tree.try_get_mut<TreeDrag>();
+  if (drag == nullptr || !drag->dragging) {
+    return false;
+  }
+  const std::uint64_t key = drag->key;
+  drag->dragging = false;
+  drag->cancelled = true;  // until the release
+  drag->target.reset();
+  if (drag->marker.is_alive()) {
+    drag->marker.add<Hidden>();
+  }
+  if (tree.get<TreeView>().dragOut) {
+    tree.emit<TreeItemDragged>({.key = key, .position = tree.world().get<PointerPosition>().position, .cancelled = true});
+  }
+  return true;
+}
+
 void onTreeKey(flecs::entity tree, KeyInput& input) {
+  if (input.event.key == Key::Escape && input.event.action == KeyAction::Press && cancelRowDrag(tree)) {
+    input.handled = true;
+    return;
+  }
   if (input.event.action == KeyAction::Release || input.event.modifiers != KeyModifiers{}) {
     return;
   }
@@ -480,7 +508,7 @@ void onRowHeld(flecs::entity row, const PointerHeld& held) {
   if (!drag.held) {  // the press
     drag = {.held = true, .key = row.get<TreeRow>().key, .start = held.position, .marker = drag.marker};
   }
-  if (!drag.dragging && glm::distance(held.position, drag.start) >= kDragStart) {
+  if (!drag.dragging && !drag.cancelled && glm::distance(held.position, drag.start) >= kDragStart) {
     drag.dragging = true;
   }
   if (drag.dragging) {
@@ -507,11 +535,17 @@ void onRowHeld(flecs::entity row, const PointerHeld& held) {
     tree.set<TreeDrag>(drag);
     return;
   }
-  tree.set<TreeDrag>({.marker = drag.marker});
+  const bool dragged = drag.dragging || drag.cancelled;
+  tree.set<TreeDrag>({.ended = dragged, .marker = drag.marker});
   if (drag.marker.is_alive()) {
     drag.marker.add<Hidden>();
   }
-  if (drag.dragging) {
+  if (dragged) {
+    afterEvents(tree.world(), [tree] {
+      if (alive(tree) && tree.has<TreeDrag>()) {
+        tree.ensure<TreeDrag>().ended = false;
+      }
+    });
     tree.ensure<TreeView>().lastClickTime = -1.0F;  // a drag is no first click
     if (drag.target) {
       tree.emit<TreeItemDropped>({.key = drag.key, .target = *drag.target, .place = drag.place});
