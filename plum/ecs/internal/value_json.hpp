@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
-// Internal: values of types described to flecs meta as JSON and back, and where a described
-// member lies in one. Every reader and writer of such JSON (fields, copies, template files,
+// Internal: values of types described to flecs meta as JSON and back, where a described
+// member lies in one, and the entities one refers to. Every reader and writer of such JSON (fields, copies, template files,
 // the Inspector) goes through here. Also used by plum/dev.
 #pragma once
 
+#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -40,6 +41,12 @@ struct ValueLocation {
 /// the type does not describe one.
 [[nodiscard]] std::optional<ValueLocation> locateMember(const flecs::world& world, flecs::entity_t type, void* value,
                                                         std::string_view path);
+
+/// Replaces every entity that `value` (a `type`) refers to, in nested structs, lists and
+/// optionals too, by what `redirect` returns for it (the same: it stays). Texts that read
+/// like an entity's path are no references. Whether anything changed.
+bool redirectEntities(const flecs::world& world, flecs::entity_t type, void* value,
+                      const std::function<flecs::entity_t(flecs::entity_t)>& redirect);
 
 /// A value of a described type that exists only for the time being, e.g. to parse into.
 class ScratchValue {

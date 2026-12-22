@@ -5,7 +5,6 @@
 #include "clone_detail.hpp"
 #include "value_json.hpp"
 
-#include <cstring>
 #include <optional>
 #include <string>
 #include <unordered_map>
@@ -110,14 +109,16 @@ struct Cloner {
     return made;
   }
 
-  // References inside the subtree point at the copies: described components are written
-  // as JSON (entities by their path), the originals' paths replaced by the copies'.
+  // References inside the subtree point at the copies, in described components.
   void remap() {
-    std::vector<std::pair<std::string, std::string>> paths;
+    std::unordered_map<flecs::entity_t, flecs::entity_t> copyOf;
     for (const auto& [source, made] : copies) {
-      paths.emplace_back("\"" + std::string{source.path(".", "").c_str()} + "\"",
-                         "\"" + std::string{made.path(".", "").c_str()} + "\"");
+      copyOf.emplace(source.id(), made.id());
     }
+    const auto redirect = [&copyOf](flecs::entity_t entity) {
+      const auto at = copyOf.find(entity);
+      return at != copyOf.end() ? at->second : entity;
+    };
     for (const auto& [source, made] : copies) {
       made.each([&](flecs::id id) {
         if (id.is_pair()) {
@@ -127,25 +128,7 @@ struct Cloner {
         if (!component.has<EcsStruct>() && !component.has<EcsOpaque>()) {
           return;
         }
-        void* value = ecs_get_mut_id(world, made, id);
-        std::optional<std::string> json = detail::valueToJson(world, component, value);
-        if (!json) {
-          return;
-        }
-        std::string& text = *json;
-        bool changed = false;
-        for (const auto& [from, to] : paths) {
-          for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) {
-            text.replace(at, from.size(), to);
-            changed = true;
-          }
-        }
-        if (!changed) {
-          return;
-        }
-        detail::ScratchValue parsed{world, {.pointer = value, .type = component.id()}};  // a copy: undescribed members stay
-        if (parsed.parse(text)) {
-          parsed.copyTo(value);
+        if (detail::redirectEntities(world, component, ecs_get_mut_id(world, made, id), redirect)) {
           made.modified(component);
         }
       });

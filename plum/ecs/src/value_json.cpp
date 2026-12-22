@@ -97,6 +97,23 @@ bool append(std::string& out, const flecs::world& world, flecs::entity_t type, c
   return true;
 }
 
+// The entity an opaque type that stands for one (flecs::entity) holds, as it tells flecs.
+flecs::entity_t opaqueEntity(const flecs::world& world, const EcsOpaque& opaque, const void* value) {
+  flecs::entity_t entity = 0;
+  ecs_serializer_t reader{};
+  reader.value_ = [](const ecs_serializer_t* self, ecs_entity_t type, const void* read) {
+    if (type == flecs::Entity) {
+      *static_cast<flecs::entity_t*>(self->ctx) = *static_cast<const flecs::entity_t*>(read);
+    }
+    return 0;
+  };
+  reader.member_ = [](const ecs_serializer_t*, const char*) { return 0; };
+  reader.world = world;
+  reader.ctx = &entity;
+  opaque.serialize(&reader, value);
+  return entity;
+}
+
 void appendUtf8(std::string& out, std::uint32_t code) {
   if (code < 0x80) {
     out += static_cast<char>(code);
@@ -179,6 +196,54 @@ bool valueFromJson(const flecs::world& world, flecs::entity_t type, void* into, 
   const std::string text = forFlecs(json);  // ends with the zero flecs needs
   const char* end = ecs_ptr_from_json(world, type, into, text.c_str(), nullptr);
   return end != nullptr && *end == '\0';
+}
+
+bool redirectEntities(const flecs::world& world, flecs::entity_t type, void* value,
+                      const std::function<flecs::entity_t(flecs::entity_t)>& redirect) {
+  const flecs::entity described = world.entity(type);
+  bool changed = false;
+  const auto elements = [&](flecs::entity_t element, std::size_t count, void* first) {
+    const ecs_type_info_t* info = ecs_get_type_info(world, element);
+    for (std::size_t i = 0; info != nullptr && i < count; ++i) {
+      void* at = static_cast<char*>(first) + (i * static_cast<std::size_t>(info->size));
+      changed = redirectEntities(world, element, at, redirect) || changed;
+    }
+  };
+  if (const EcsPrimitive* primitive = described.try_get<EcsPrimitive>()) {
+    if (primitive->kind == EcsEntity || primitive->kind == EcsId) {
+      auto& entity = *static_cast<flecs::entity_t*>(value);
+      const flecs::entity_t to = redirect(entity);
+      changed = to != entity;
+      entity = to;
+    }
+  } else if (const EcsOpaque* opaque = described.try_get<EcsOpaque>()) {
+    const EcsVector* list = world.entity(opaque->as_type).try_get<EcsVector>();
+    if (opaque->as_type == flecs::Entity && opaque->serialize != nullptr && opaque->assign_entity != nullptr) {
+      const flecs::entity_t from = opaqueEntity(world, *opaque, value);
+      if (const flecs::entity_t to = redirect(from); to != from) {
+        opaque->assign_entity(value, world, to);
+        changed = true;
+      }
+    } else if (list != nullptr && opaque->count != nullptr && opaque->ensure_element != nullptr) {
+      const std::size_t count = opaque->count(value);
+      for (std::size_t i = 0; i < count; ++i) {
+        changed = redirectEntities(world, list->type, opaque->ensure_element(value, i), redirect) || changed;
+      }
+    }
+  } else if (const EcsArray* array = described.try_get<EcsArray>()) {
+    elements(array->type, static_cast<std::size_t>(array->count), value);
+  } else if (const EcsVector* vector = described.try_get<EcsVector>()) {
+    const auto* list = static_cast<const ecs_vec_t*>(value);
+    elements(vector->type, static_cast<std::size_t>(ecs_vec_count(list)), ecs_vec_first(list));
+  } else if (const EcsStruct* description = described.try_get<EcsStruct>()) {
+    const auto* members = static_cast<const ecs_member_t*>(description->members.array);
+    for (std::int32_t i = 0; i < description->members.count; ++i) {
+      const ecs_member_t& member = members[i];
+      elements(member.type, member.count > 0 ? static_cast<std::size_t>(member.count) : 1,
+               static_cast<char*>(value) + member.offset);
+    }
+  }
+  return changed;
 }
 
 std::string numberJson(float value) { return numberText(value); }

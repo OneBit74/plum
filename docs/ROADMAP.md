@@ -17,10 +17,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` The rounded-corner and shadow GPU tests ran on Metal and software Vulkan only (needs hardware).
       - `P2` No real browser/mobile GPU test (see 2.7).
       - `P2` No Wayland build; the Windows build never ran on a real PC (see 2.7).
-   3. *Bugs* (2026-12-22, each reproduced; fix each with a test):
-      - `P1` Cloning can change texts: `Cloner::remap` (`ecs/src/clone.cpp`) redirects references by replacing entity paths in each component's JSON, so any string equal to the full path of a copied entity is replaced too (a top-level entity named `Save` with a label "Save": the copy's label reads `#681`). Redirecting entity fields directly, as 2.3 (a) plans for speed, fixes both.
-      - `P1` A failed settings write is not retried: `SettingsStore::flush` marks the store clean before saving and `ISettingsBackend::save` reports no result, so the changes wait until some setting changes again.
-      - `P1` An unreadable settings file is overwritten: `FileBackend::load` treats a read error as "no settings", and the next save replaces the file. A missing file and a failed read must differ.
+   3. *Bugs:* none known.
    4. *Splitting `plum/ecs`* (owner, 2026-12-22): about half of the engine's code is one CMake target, and nothing stops the core (scene, layout, input, focus, scrolling, text fields, themes, animation, bindings) from using what is built on it. It is still nearly clean, so in this order:
       1. `P1` A test that fails when core files include widgets, templates, persistence or native windows; before it, remove the two such includes there are (`bindings.cpp` -> `widgets.hpp`, `scroll.cpp` -> `native_window.hpp`).
       2. `P1` Every area describes its own components: `reflection.cpp` knows those of all areas, so templates and undo depend on every widget; `registerReflection` should only call the areas. Likewise the restoring of tabs and torn-off tab windows moves from `persistence.cpp` to the tabs.
@@ -49,10 +46,9 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    2. *Animation:*
       - `P3` Animating laid-out entities (layout overwrites positions and sizes it places; e.g. a layout transition that eases children to their new places).
       - `P3` Keyframe sequences of more than two values.
-   3. *Performance.* (a) to (d) are about making and changing instances of templates (collected 2026-12-22, owner; a profile of `instantiate` with `bench/template_bench`, about 0.2 ms for a card of 12 entities; compare its instruction counts, not times), in the suggested order:
-      - `P1` (a) `Cloner::remap` (`ecs/src/clone.cpp`; with its bug in 1.3) turns every described component of every copy into JSON and searches it for every copied entity's path, though few hold references: 48 % of `instantiate`, quadratic in the template's size, also in `cloneSubtree`; the template sync's reference handling (`targetsOf`, `setTargets` in `templates.cpp`) shows how to redirect entity fields directly, but references inside nested values (structs, lists of structs) must still be found.
-      - `P2` (b) `isCopiedComponent` builds a component's path as text each time it is asked: 8 %; the answer could be kept per component (with (a): one file, covered by the clone and template tests).
-      - `P3` (c) Components are set on a copy one by one, each moving the entity to another flecs table: about a third; adding them at once needs the observers to see them in the right order, so only if (a) and (b) are not enough.
+   3. *Performance.* (b) to (d) are about making and changing instances of templates (collected 2026-12-22, owner; a profile of `instantiate` with `bench/template_bench`, before references were remapped without JSON, 2026-12-23; compare its instruction counts, not times), in the suggested order:
+      - `P2` (b) `isCopiedComponent` builds a component's path as text each time it is asked: 8 %; the answer could be kept per component (`clone.cpp`, covered by the clone and template tests).
+      - `P3` (c) Components are set on a copy one by one, each moving the entity to another flecs table: about a third; adding them at once needs the observers to see them in the right order, so only if (b) is not enough.
       - `P2` (d) From reading, not measured: a template change checks every entity with `Behaviors` again (`checkAllBehaviors`), not only those of the changed templates; the Inspector's detail panel compares every field of an instance with its template in every frame.
       - `P3` Draw-call reduction only if measurements call for it (measured 2026-12-16: not needed; options in "Rendering": a shared box/image shader, overlap-aware reordering).
       - `P3` Per-rect view rects instead of scissors and damage for order-only changes (see "Rendering").

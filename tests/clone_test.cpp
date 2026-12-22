@@ -96,6 +96,19 @@ TEST_F(CloneTest, ReferencesInsideTheSubtreePointAtTheCopies) {
   EXPECT_EQ(follower.get<StateFrom>().source, button);
 }
 
+TEST_F(CloneTest, TextsThatReadLikeAnEntitysPathStay) {
+  const flecs::entity save = root.world().entity("Save").set<Transform2D>({});
+  const std::string path = "Save.icon";
+  spawn(save, TextVisual{.text = "Save"});
+  const flecs::entity icon = spawn(save, TextVisual{.text = path});
+  icon.set_name("icon");
+  ASSERT_STREQ(icon.path(".", "").c_str(), path.c_str());
+  const std::vector<flecs::entity> children = childrenOf(cloneSubtree(save, root));
+  ASSERT_EQ(children.size(), 2U);
+  EXPECT_EQ(children[0].get<TextVisual>().text, "Save");
+  EXPECT_EQ(children[1].get<TextVisual>().text, path);
+}
+
 TEST_F(CloneTest, WidgetsAndScrollContainersMakeTheirPartsAgainOnce) {
   const flecs::entity box = spawn(root, Checkbox{.label = "Sound"});
   const flecs::entity scroll = spawn(root, LayoutContainer{.direction = LayoutDirection::Column},

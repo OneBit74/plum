@@ -617,11 +617,11 @@ in the same commit (see `CLAUDE.md`).
   and names, flecs' own components, the engine's internal and event types and computed tags
   (except `WidgetPart`); children follow in order, without observers and, below an entity
   with a `MakesParts` component, without its parts. The pairs (source, copy) are recorded.
-  Then references are remapped: each copied described component is written to JSON
-  (entities as their paths), every quoted path of a source in the subtree is replaced by
-  its copy's, and the JSON is parsed back into a copy of the value (undescribed members
-  stay) only if something was replaced. O(entities x components x subtree size) in the
-  replace; fine for what a person copies by hand.
+  Then references are remapped (`redirectEntities` in `value_json.cpp`): each copied
+  described component is walked by its description (structs, arrays, lists, optionals), and
+  an entity in it that is a source in the subtree is replaced by its copy, looked up in a
+  hash map. Texts are never touched, also when they read like an entity's path. O(described
+  values in the subtree).
 - **Tree drop zones** (`widgets/tree_view.cpp`). While a row is dragged, the pointer is
   mapped into each existing row's own coordinates (inverse world transform) until one
   contains it: `y < h/4` is before it, `y > 3h/4` after it, else inside it. The target is
@@ -727,8 +727,9 @@ in the same commit (see `CLAUDE.md`).
   `writeField` (observers, layout); anything else -> recorded in `TemplateOverrides`.
   An image whose template gives no size (0 x 0) counts as equal while it has its pixel size,
   which the instance was given when it was set; a new path then brings the new image's.
-  Entity paths of the template inside JSON are replaced by the instance's (longest first)
-  before comparing and writing. A changed instance that is itself a prefab marks its own
+  Entities of the template inside such JSON (in lists of structs, say) become the
+  instance's before comparing and writing (`FieldMapper`): only JSON that holds something
+  like an entity's path is parsed, redirected as for copies and written again. A changed instance that is itself a prefab marks its own
   template, so nested templates settle in further rounds of the same call (at most 64;
   cycles are refused when instantiating: `contains` walks the templates a template's
   instances come from). Cost: O(template entities x fields) JSON per marked template, plus

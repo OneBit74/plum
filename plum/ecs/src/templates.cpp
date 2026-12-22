@@ -8,6 +8,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -23,6 +24,7 @@
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "template_types.hpp"
+#include "value_json.hpp"
 
 namespace plum {
 
@@ -289,39 +291,42 @@ InstancesByTemplate allInstancesOf(flecs::world& world, const std::vector<flecs:
   return instances;
 }
 
-// JSON with the template's entity paths replaced by the instance's (entity references
-// inside a template point into the same instance).
-class PathMapper {
+// Fields of a template's entities as they read in an instance: entities of the template
+// inside them (in lists of structs, say; whole fields are handled as Targets) are the
+// instance's.
+class FieldMapper {
  public:
-  PathMapper(flecs::entity root, const InstanceMap& map) : map_{&map} {
+  FieldMapper(flecs::entity root, const InstanceMap& map) : map_{&map} {
     prefix_ = "\"" + std::string{root.path(".", "").c_str()};
   }
-  [[nodiscard]] std::string operator()(std::string json) {
+  /// `json`: a value of `field` of `node`'s `component`.
+  [[nodiscard]] std::string operator()(std::string json, flecs::entity node, flecs::entity component,
+                                       std::string_view field) const {
     // Entities without a name (or below one) have the path "#id".
     if (json.find(prefix_) == std::string::npos && json.find("\"#") == std::string::npos) {
       return json;
     }
-    if (paths_.empty()) {
-      const flecs::world world = map_->begin()->second.world();
-      for (const auto& [node, entity] : *map_) {
-        paths_.emplace_back("\"" + std::string{world.entity(node).path(".", "").c_str()} + "\"",
-                            "\"" + std::string{entity.path(".", "").c_str()} + "\"");
-      }
-      // Longer paths first, so a parent's path does not replace part of a child's.
-      std::ranges::sort(paths_, std::ranges::greater{}, [](const auto& p) { return p.first.size(); });
+    const flecs::world world = node.world();
+    void* value = ecs_get_mut_id(world, node, component);
+    const std::optional<detail::ValueLocation> member =
+        value != nullptr ? detail::locateMember(world, component, value, field) : std::nullopt;
+    if (!member) {
+      return json;
     }
-    for (const auto& [from, to] : paths_) {
-      for (std::size_t at = json.find(from); at != std::string::npos; at = json.find(from, at + to.size())) {
-        json.replace(at, from.size(), to);
-      }
+    detail::ScratchValue mapped{world, member->type};
+    const auto redirect = [this](flecs::entity_t entity) {
+      const auto at = map_->find(entity);
+      return at != map_->end() ? at->second.id() : entity;
+    };
+    if (!mapped.parse(json) || !detail::redirectEntities(world, member->type, mapped.get(), redirect)) {
+      return json;
     }
-    return json;
+    return detail::valueToJson(world, member->type, mapped.get()).value_or(std::move(json));
   }
 
  private:
   const InstanceMap* map_;
   std::string prefix_;
-  std::vector<std::pair<std::string, std::string>> paths_;
 };
 
 // A template's reference as it is in an instance: to the instance's entities, without those
@@ -583,7 +588,7 @@ TemplateDiff diffOf(const TemplateSnapshot& before, const TemplateSnapshot& now)
 // The component changes of one template entity into its instance entity.
 bool applyComponents(flecs::world& world, const NodeChange& change, flecs::entity node,
                      flecs::entity entity, const InstanceMap& map, const std::unordered_set<flecs::entity_t>& nodes,
-                     PathMapper& paths) {
+                     const FieldMapper& mapped) {
   bool changed = false;
   for (const NodeChange::Component& one : change.components) {
     const ComponentSnapshot* old = one.old;
@@ -630,13 +635,13 @@ bool applyComponents(flecs::world& world, const NodeChange& change, flecs::entit
         }
         continue;
       }
-      const std::string wanted = paths(field.json);
+      const std::string wanted = mapped(field.json, node, type, field.name);
       const std::optional<std::string> current = readField(entity, type, field.name);
       if (!current || *current == wanted) {
         continue;
       }
       const bool filledIn = pixelSize && field.name == "size" && oldField != nullptr && oldField->json == kNoSize;
-      if (filledIn || (oldField != nullptr && *current == paths(oldField->json))) {
+      if (filledIn || (oldField != nullptr && *current == mapped(oldField->json, node, type, field.name))) {
         changed = writeField(entity, type, field.name, wanted) || changed;
         if (const FieldSnapshot* size = findField(component, "size");
             pixelSize && field.name == "path" && size != nullptr && size->json == kNoSize) {
@@ -678,7 +683,7 @@ bool applyToInstance(flecs::world& world, flecs::entity root, const TemplateDiff
     changed = true;
   }
   // Moved ones, renamed ones and component changes.
-  PathMapper paths{root, map};
+  const FieldMapper mapped{root, map};
   for (const NodeChange& change : diff.changed) {
     const NodeSnapshot& n = *change.now;
     const auto at = map.find(n.node);
@@ -698,7 +703,7 @@ bool applyToInstance(flecs::world& world, flecs::entity root, const TemplateDiff
       entity.set_name(n.name.c_str());
       changed = true;
     }
-    changed = applyComponents(world, change, world.entity(n.node), entity, map, diff.nodes, paths) || changed;
+    changed = applyComponents(world, change, world.entity(n.node), entity, map, diff.nodes, mapped) || changed;
   }
   // Child order, where the template's changed.
   for (const NodeChange& change : diff.changed) {
@@ -1244,8 +1249,7 @@ std::optional<std::string> templateValue(flecs::entity entity, flecs::entity nod
     return value;
   }
   const InstanceMap map = mapInstance(instance, root, nodesOf(root));
-  PathMapper paths{root, map};
-  return paths(std::move(*value));
+  return FieldMapper{root, map}(std::move(*value), node, component, field);
 }
 
 }  // namespace

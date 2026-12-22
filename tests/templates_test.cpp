@@ -281,6 +281,17 @@ TEST_F(TemplatesTest, ReferencesInsideATemplatePointIntoTheInstance) {
   EXPECT_EQ(first.get<ResizeHandle>().target, first.lookup("grip"));
 }
 
+TEST_F(TemplatesTest, TextsThatReadLikeAnEntitysPathFollowUnchanged) {
+  const flecs::entity card = makeTemplate(world, "Card", LayoutContainer{});
+  spawn(card, TextVisual{.text = "Title"}, Part{"title"});
+  const flecs::entity instance = instantiate(root, card);
+  writeField<TextVisual>(part(card, "title"), "text", "\"plum.templates.Card\"");
+  EXPECT_FALSE(isOverridden(part(card, "title"), world.component<TextVisual>(), "text"));
+  frame();
+  EXPECT_EQ(part(instance, "title").get<TextVisual>().text, "plum.templates.Card");
+  EXPECT_FALSE(isOverridden(part(instance, "title"), world.component<TextVisual>(), "text"));
+}
+
 TEST_F(TemplatesTest, WidgetsInATemplateAreSetUpInEachInstanceOnly) {
   const flecs::entity form = makeTemplate(world, "Form", LayoutContainer{.direction = LayoutDirection::Column});
   spawn(form, Checkbox{.label = "Agree"}, Part{"agree"});

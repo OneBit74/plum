@@ -19,6 +19,18 @@
 namespace plum::detail {
 namespace {
 
+struct Wire {
+  flecs::entity to;
+  std::string label;
+};
+struct Board {  // entities in every place a described value can have them
+  flecs::entity owner;
+  flecs::entity_t id{0};
+  std::vector<Wire> wires;
+  std::vector<flecs::entity> all;
+  std::optional<Wire> spare;
+};
+
 class ValueJsonTest : public ::testing::Test {
  protected:
   ValueJsonTest() {
@@ -100,6 +112,32 @@ TEST_F(ValueJsonTest, MembersAreFoundByTheirPath) {
   EXPECT_EQ(locateMember(world, type, &transform, "")->pointer, &transform);
   EXPECT_FALSE(locateMember(world, type, &transform, "position.w"));
   EXPECT_FALSE(locateMember(world, y->type, y->pointer, "x"));  // a float has no members
+}
+
+TEST_F(ValueJsonTest, EntitiesAreRedirectedWhereverTheyAre) {
+  world.component<Wire>().member(&Wire::to, "to").member(&Wire::label, "label");
+  reflectVector<Wire>(world);
+  reflectOptional<Wire>(world);
+  world.component<Board>()
+      .member(&Board::owner, "owner")
+      .member(&Board::id, "id")
+      .member(&Board::wires, "wires")
+      .member(&Board::all, "all")
+      .member(&Board::spare, "spare");
+  const flecs::entity from = world.entity("from");
+  const flecs::entity to = world.entity("to");
+  const flecs::entity other = world.entity("other");
+  Board board{.owner = from, .id = from.id(), .wires = {{from, "from"}, {other, "x"}}, .all = {other, from}, .spare = Wire{from, "from"}};
+  const auto redirect = [&](flecs::entity_t e) { return e == from.id() ? to.id() : e; };
+  EXPECT_TRUE(redirectEntities(world, world.component<Board>(), &board, redirect));
+  EXPECT_EQ(board.owner, to);
+  EXPECT_EQ(board.id, from.id()) << "a bare id: flecs describes it as a number";
+  EXPECT_EQ(board.wires[0].to, to);
+  EXPECT_EQ(board.wires[0].label, "from") << "a text is no reference";
+  EXPECT_EQ(board.wires[1].to, other);
+  EXPECT_EQ(board.all, (std::vector<flecs::entity>{other, to}));
+  EXPECT_EQ(board.spare->to, to);
+  EXPECT_FALSE(redirectEntities(world, world.component<Board>(), &board, redirect)) << "nothing left to change";
 }
 
 TEST_F(ValueJsonTest, AScratchValueLeavesItsSourceAlone) {
