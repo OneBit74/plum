@@ -23,6 +23,8 @@ browser=""
 # Cleanup must never decide the result: Chromium may still be writing its profile while
 # it shuts down, so wait for it, and ignore what cannot be removed.
 cleanup() {
+  # Started by `open`, the browser is not our child: found by its profile, which only it has.
+  pkill -f -- "--user-data-dir=$profile" 2>/dev/null
   [[ -n "$browser" ]] && kill "$browser" 2>/dev/null
   kill "$server" 2>/dev/null
   wait 2>/dev/null || true
@@ -33,7 +35,14 @@ trap cleanup EXIT
 # Started directly (not through `nix shell`), so $! is Chromium itself and the kill above
 # reaches it.
 source tools/web-browser.sh
-"$chromium" "${browser_mode[@]}" --no-sandbox \
+start=("$chromium")
+# On a Mac in the background and without a window, so that it does not come to the front and
+# take the screen and the keyboard from whoever works there; the test opens the window.
+app="$(dirname "$(dirname "$chromium")")/Applications/Google Chrome.app"
+if [[ "$(uname)" == Darwin && -d "$app" ]]; then
+  start=(open -g -n -W -a "$app" --args --no-startup-window)
+fi
+"${start[@]}" "${browser_mode[@]}" --no-sandbox \
   --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist \
   --window-size=1280,720 --user-data-dir="$profile" --remote-debugging-port="$devtools" \
   about:blank >/dev/null 2>&1 &

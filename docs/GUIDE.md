@@ -120,7 +120,8 @@ tested natively (`tests/sandbox_test.cpp`). It waits for drawn frames, not for f
 `sandbox: ...` lines its event handlers log, so it does not depend on pixel positions.
 On macOS (nixpkgs has no Chromium there) both take Google Chrome from nixpkgs (unfree; into the
 Nix store, nothing is installed); `CHROMIUM=<path>` names another browser. The interaction test
-runs it in a window off screen there, because headless Chrome on macOS stops drawing frames.
+runs it in a background window at the screen's edge there, because headless Chrome on macOS stops
+drawing frames.
 
 ### Windows (cross-compiled)
 

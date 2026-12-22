@@ -86,7 +86,7 @@ case "$lane" in
       tools/web-interaction-test.sh "$PLUM_SCREENSHOTS/web-interaction-test.png"
       # Again with frames as late as on a busy machine without a GPU: most failures of this
       # test came from slow frames. Hosted runners are that slow by themselves. Not at the same
-      # time: side by side on the Mac, runs lost the end of a drag.
+      # time, which would slow both down.
       if [[ "$(uname)" == Darwin ]]; then
         echo "--- the same with slow frames"
         PLUM_SLOW_FRAMES=100 PLUM_WEB_TEST_TIMEOUT=600 \

@@ -14,15 +14,29 @@ import fs from 'node:fs';
 const [port, url, screenshot] = process.argv.slice(2);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-let targets = null;
-for (let i = 0; i < 100 && !targets; ++i) {
-  try {
-    targets = await (await fetch(`http://127.0.0.1:${port}/json`)).json();
-  } catch {
-    await sleep(200);
+// Asks the browser until it answers (it is still starting), at most 20 seconds.
+async function ask(path) {
+  for (let i = 0; i < 100; ++i) {
+    try {
+      return await (await fetch(`http://127.0.0.1:${port}/json${path}`)).json();
+    } catch {
+      await sleep(200);
+    }
   }
+  return null;
 }
-const page = targets?.find((t) => t.type === 'page');
+const findPage = async () => (await ask(''))?.find((t) => t.type === 'page');
+let page = await findPage();
+if (!page) {
+  // Started without a window (macOS, web-interaction-test.sh): one that stays in the background.
+  const browser = new WebSocket((await ask('/version')).webSocketDebuggerUrl);
+  await new Promise((resolve) => browser.addEventListener('open', resolve));
+  browser.send(JSON.stringify({ id: 1, method: 'Target.createTarget',
+                                params: { url: 'about:blank', newWindow: true, background: true, width: 1280, height: 720 } }));
+  await new Promise((resolve) => browser.addEventListener('message', resolve));
+  browser.close();
+  page = await findPage();
+}
 if (!page) {
   console.error('FAIL: no browser page to drive');
   process.exit(1);
@@ -250,6 +264,20 @@ async function step(name, body) {
 
 await send('Runtime.enable');
 await send('Page.enable');
+if (process.platform === 'darwin') {
+  // The browser is a real window here (web-browser.sh), and the pointer of whoever uses the Mac
+  // reaches a page on the screen: a drag of theirs once changed a number field. macOS keeps a
+  // corner of every window visible: this one's is a pixel wide, at the bottom right.
+  const evaluate = async (expression) =>
+    (await send('Runtime.evaluate', { expression, returnByValue: true })).result?.result?.value;
+  const [width, height] = await evaluate('[screen.width, screen.height]');
+  const { result } = await send('Browser.getWindowForTarget');
+  await send('Browser.setWindowBounds', { windowId: result.windowId, bounds: { left: width - 1, top: height } });
+  await sleep(300);
+  if (!(await evaluate('screenX >= screen.width - 10'))) {
+    console.log('note: the page is on the screen: do not use the pointer during the test');
+  }
+}
 await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
 // PLUM_SLOW_FRAMES=<ms>: every frame comes that much later, as on a busy machine that draws
 // in software. Finds steps (and widgets) that count on fast frames. Up to about 180: slower

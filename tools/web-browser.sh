@@ -12,10 +12,11 @@ else
   chromium="$(nix build --no-link --print-out-paths --inputs-from . nixpkgs#chromium)/bin/chromium"
 fi
 # Headless Chrome on macOS gets no display link (CVDisplayLinkCreateWithCGDisplay fails), so
-# requestAnimationFrame stops soon after the first input; a window off screen gets one.
+# requestAnimationFrame stops soon after the first input; a window gets one
+# (web-interaction-test.mjs moves it off the screen).
 # Without vsync its frames go on too while the display sleeps or the screen is locked.
 if [[ "$(uname)" == Darwin ]]; then
-  browser_mode=(--window-position=3000,3000 --no-first-run --no-default-browser-check
+  browser_mode=(--no-first-run --no-default-browser-check
     --disable-gpu-vsync --disable-frame-rate-limit --disable-background-timer-throttling
     --disable-renderer-backgrounding --disable-backgrounding-occluded-windows)
 else
