@@ -190,21 +190,29 @@ flecs::entity buildWidgets(flecs::entity root) {
       logAnchorsWhenLaidOut(treePage);
     }
   });
+  // Icons: a folder (0) and a file (1), chosen by TreeItem::icon.
+  Path folder;
+  folder.moveTo({1.5F, 3.0F}).lineTo({6.0F, 3.0F}).lineTo({7.5F, 4.8F}).lineTo({14.5F, 4.8F}).lineTo({14.5F, 13.0F})
+      .lineTo({1.5F, 13.0F}).close();
+  Path file;
+  file.moveTo({3.5F, 1.5F}).lineTo({9.5F, 1.5F}).lineTo({12.5F, 4.5F}).lineTo({12.5F, 14.5F}).lineTo({3.5F, 14.5F}).close();
   const flecs::entity tree =
       spawn(treeScroll,
-            TreeView{.items = {{.key = 1, .label = "src"},
-                               {.key = 2, .label = "main.cpp", .depth = 1},
-                               {.key = 3, .label = "widgets", .depth = 1},
-                               {.key = 4, .label = "button.cpp", .depth = 2},
-                               {.key = 5, .label = "tree.cpp", .depth = 2},
-                               {.key = 6, .label = "docs"},
-                               {.key = 7, .label = "guide.md", .depth = 1},
+            TreeView{.items = {{.key = 1, .label = "src", .icon = 0},
+                               {.key = 2, .label = "main.cpp", .depth = 1, .icon = 1},
+                               {.key = 3, .label = "widgets", .depth = 1, .icon = 0},
+                               {.key = 4, .label = "button.cpp", .depth = 2, .icon = 1},
+                               {.key = 5, .label = "tree.cpp", .depth = 2, .icon = 1},
+                               {.key = 6, .label = "docs", .icon = 0},
+                               {.key = 7, .label = "guide.md", .depth = 1, .icon = 1},
                                {.key = 12, .label = "Numbers", .hasChildren = true},
-                               {.key = 8, .label = "Downloads", .hasChildren = true},
-                               {.key = 9, .label = "README.md"}},
+                               {.key = 8, .label = "Downloads", .hasChildren = true, .icon = 0},
+                               {.key = 9, .label = "README.md", .icon = 1}},
                      .expanded = {1},
                      .size = 14.0F,
-                     .draggable = true},
+                     .draggable = true,
+                     .icons = {{.path = folder, .color = glm::vec4{0.85F, 0.72F, 0.42F, 1.0F}},
+                               {.path = file, .stroke = 1.4F}}},
             Anchor{"FileTree"},
             Tooltip{.text = "Click to select, the arrow or a double click opens a folder; arrow keys, "
                             "Enter and typing work too. Drag a file onto a folder, or between two rows"});
@@ -244,9 +252,10 @@ flecs::entity buildWidgets(flecs::entity root) {
           return item.key == 10;
         })) {
       const auto at = std::ranges::find(view.items, std::uint64_t{8}, &TreeItem::key) + 1;
-      view.items.insert(at, {{.key = 10, .label = "photo.png", .depth = 1},
-                             {.key = 13, .label = "a recording with a name longer than the list is wide.ogg", .depth = 1},
-                             {.key = 11, .label = "song.ogg", .depth = 1}});
+      view.items.insert(at, {{.key = 10, .label = "photo.png", .depth = 1, .icon = 1},
+                             {.key = 13, .label = "a recording with a name longer than the list is wide.ogg", .depth = 1,
+                              .icon = 1},
+                             {.key = 11, .label = "song.ogg", .depth = 1, .icon = 1}});
       self.modified<TreeView>();
     }
     constexpr std::uint64_t kFirstNumber = 100;

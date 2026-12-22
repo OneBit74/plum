@@ -187,6 +187,8 @@ TEST(AssetKindTest, FollowsTheExtensionInAnyCase) {
   EXPECT_EQ(dev::assetKind("a/b.png"), dev::AssetKind::Image);
   EXPECT_EQ(dev::assetKind("B.JPEG"), dev::AssetKind::Image);
   EXPECT_EQ(dev::assetKind("x.Otf"), dev::AssetKind::Font);
+  EXPECT_EQ(dev::assetKind("a/Song.OGG"), dev::AssetKind::Sound);
+  EXPECT_EQ(dev::assetKind("a.wav"), dev::AssetKind::Sound);
   EXPECT_EQ(dev::assetKind("png"), dev::AssetKind::Other);
   EXPECT_EQ(dev::assetKind("shader.sc"), dev::AssetKind::Other);
 }
@@ -217,6 +219,29 @@ TEST_F(AssetBrowserTest, FoldersAreReadWhenExpandedAndFollowTheDisk) {
   fs::remove(folder / "images" / "new.png");
   frame(1.1F);
   EXPECT_TRUE(std::ranges::contains(rows(), std::string{"  new.png"}));
+}
+
+TEST_F(AssetBrowserTest, EveryRowHasTheIconOfItsKind) {
+  registerCaches();
+  write("click.wav", "");
+  open();
+  setTreeExpanded(dev::assetTree(*ui), dev::assetTree(*ui).get<TreeView>().items[0].key, true);
+  select("fonts/inter.ttf");
+  const TreeView& view = dev::assetTree(*ui).get<TreeView>();
+  const std::vector<TreeIcon> icons = dev::assetIcons();
+  EXPECT_EQ(view.icons, icons);
+  const auto iconOf = [&](std::string_view label) {
+    return std::ranges::find(view.items, std::string{label}, &TreeItem::label)->icon;
+  };
+  EXPECT_EQ(iconOf("inter.ttf"), static_cast<int>(dev::AssetKind::Font));
+  EXPECT_EQ(iconOf("click.wav"), static_cast<int>(dev::AssetKind::Sound));
+  EXPECT_EQ(iconOf("readme.txt"), static_cast<int>(dev::AssetKind::Other));
+  EXPECT_EQ(iconOf("images"), static_cast<int>(icons.size()) - 1);
+  select("images/icon.png");
+  EXPECT_EQ(std::ranges::find(dev::assetTree(*ui).get<TreeView>().items, std::string{"icon.png"}, &TreeItem::label)->icon,
+            static_cast<int>(dev::AssetKind::Image));
+  select("click.wav");
+  EXPECT_TRUE(says("sound file"));
 }
 
 TEST_F(AssetBrowserTest, AnImageIsFittedOverACheckeredBackdropInTheInspectorsWindow) {

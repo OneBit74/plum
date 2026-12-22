@@ -36,6 +36,8 @@ constexpr float kDropLine = 2.0F;    // thickness of the line between rows that 
 struct TreeRowParts {
   flecs::entity arrow;
   flecs::entity label;
+  flecs::entity icon{};  // made when needed
+  int shownIcon{-1};
   int depth{-1};
   bool selected{false};
 };
@@ -61,6 +63,8 @@ struct TreeViewSeen {
   std::vector<TreeItem> items;
   std::vector<std::uint64_t> expanded;
   std::optional<std::uint64_t> selected;
+  std::vector<TreeIcon> icons;
+  glm::vec4 iconColor{0.0F};  // the theme's, for icons without their own
   float size{0.0F};
   float indent{0.0F};
   std::size_t rows{0};
@@ -534,6 +538,63 @@ flecs::entity makeRow(flecs::entity tree, std::uint64_t key, float size) {
   return row;
 }
 
+constexpr float kIconUnits = 16.0F;  // TreeIcon's square
+
+// An icon's drawing at `size` pixels.
+PathVisual iconVisual(const TreeIcon& icon, float size, glm::vec4 themeColor) {
+  const float scale = size / kIconUnits;
+  PathVisual visual;
+  for (const Subpath& subpath : icon.path.subpaths()) {
+    for (std::size_t i = 0; i < subpath.segments.size(); ++i) {
+      const PathSegment& s = subpath.segments[i];
+      if (i == 0) {
+        visual.path.moveTo(s.p[0] * scale);
+      }
+      switch (s.kind) {
+        case PathSegment::Kind::Line: visual.path.lineTo(s.p[1] * scale); break;
+        case PathSegment::Kind::Quadratic: visual.path.quadTo(s.p[1] * scale, s.p[2] * scale); break;
+        case PathSegment::Kind::Cubic: visual.path.cubicTo(s.p[1] * scale, s.p[2] * scale, s.p[3] * scale); break;
+      }
+    }
+    if (subpath.closed) {
+      visual.path.close();
+    }
+  }
+  const glm::vec4 color = icon.color.value_or(themeColor);
+  if (icon.stroke > 0.0F) {
+    visual.stroke = Stroke{.width = icon.stroke * scale, .color = color, .cap = LineCap::Round, .join = LineJoin::Round};
+  } else {
+    visual.fill = color;
+  }
+  return visual;
+}
+
+// Shows icon `index` of the tree (-1: none) in a row. `restyle`: the icons, their size or
+// their color changed.
+void showIcon(flecs::entity row, TreeRowParts& parts, const TreeView& tree, int index, float size, glm::vec4 themeColor,
+              bool restyle) {
+  if (index < 0 || static_cast<std::size_t>(index) >= tree.icons.size()) {
+    index = -1;
+  }
+  if (index == parts.shownIcon && (index < 0 || !restyle)) {
+    return;
+  }
+  parts.shownIcon = index;
+  if (index < 0) {
+    parts.icon.add<Hidden>();
+    markLayoutDirty(row);
+    return;
+  }
+  if (!parts.icon.is_valid()) {
+    parts.icon = row.world().entity().child_of(row).add<WidgetPart>().add<TreeIconPart>().set<Transform2D>({});
+    placeBefore(parts.icon, parts.label);
+  }
+  parts.icon.remove<Hidden>();
+  parts.icon.set<LayoutItem>({SizeRule::fixed(size), SizeRule::fixed(size)});
+  parts.icon.set<PathVisual>(iconVisual(tree.icons[static_cast<std::size_t>(index)], size, themeColor));
+  markLayoutDirty(row);
+}
+
 }  // namespace
 
 bool treeExpanded(const TreeView& tree, std::uint64_t key) { return std::ranges::contains(tree.expanded, key); }
@@ -643,8 +704,11 @@ void updateTreeView(flecs::entity tree) {
     rowHeight = measuredRowHeight(existing);
   }
   const SlotRange slots = slotsInView(tree, rowHeight);
+  const glm::vec4 iconColor = t.icons.empty() ? glm::vec4{0.0F} : themeOf(tree.world())[ThemeColor::TextDim];
+  const bool restyleIcons =
+      seen == nullptr || seen->icons != t.icons || seen->size != size || seen->iconColor != iconColor;
   if (seen != nullptr && seen->rows == existing.size() && seen->items == t.items && seen->expanded == t.expanded &&
-      seen->selected == t.selected && seen->size == size && seen->indent == t.indent && !t.pendingFocus &&
+      seen->selected == t.selected && seen->size == size && seen->indent == t.indent && !t.pendingFocus && !restyleIcons &&
       seen->slots == slots && seen->rowHeight == rowHeight) {
     return;
   }
@@ -764,12 +828,14 @@ void updateTreeView(flecs::entity tree) {
                           : treeExpanded(t, item.key) ? std::string{kExpandedArrow}
                                                       : std::string{kCollapsedArrow});
     setLabel(parts.label, item.label);
+    showIcon(row, parts, t, item.icon, size, iconColor, restyleIcons);
     const bool selected = t.selected == item.key;
     if (parts.selected != selected) {
       styleMenuRow(row, selected, true, style);
       parts.selected = selected;
     }
-    if (parts.depth != before.depth || parts.selected != before.selected) {
+    if (parts.icon != before.icon || parts.shownIcon != before.shownIcon || parts.depth != before.depth ||
+        parts.selected != before.selected) {
       row.set<TreeRowParts>(parts);
     }
   }
@@ -819,6 +885,7 @@ void updateTreeView(flecs::entity tree) {
   // Asked for once: a row that is not shown is not focused later.
   tree.ensure<TreeView>().pendingFocus.reset();
   tree.ensure<TreeViewSeen>() = TreeViewSeen{.items = t.items, .expanded = t.expanded, .selected = t.selected,
+                                             .icons = t.icons, .iconColor = iconColor,
                                              .size = size, .indent = t.indent, .rows = rows.size(),
                                              .slots = slots, .rowHeight = rowHeight};
   placeRows(tree, children, removed);

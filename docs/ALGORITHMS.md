@@ -565,8 +565,9 @@ in the same commit (see `CLAUDE.md`).
   collapsed item with children and cleared at the next item of depth <= d. Rows are
   reconciled by key like `bindEach` (a hash map key -> row from the current rows, rows of
   hidden or removed items deleted, then `detail::placeRows` for the order), and only rows
-  whose depth, arrow, label or selection changed are touched. A copy of what the rows were
-  built from (items, expanded, selected, size, indent, row count) is compared each frame:
+  whose depth, arrow, icon, label or selection changed are touched (an icon's path is scaled
+  when its row first shows it, or when the icons, the text size or the theme color change). A copy of what the rows were
+  built from (items, expanded, selected, icons, size, indent, row count) is compared each frame:
   O(items) when nothing changed, no entity work. Parents and the keyboard's "previous /
   next / parent / first child" are walks over the visible list or backwards to the first
   shallower item, O(items). Focus follows a key a frame later (the `FocusManager` applies

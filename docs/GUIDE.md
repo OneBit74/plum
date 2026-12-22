@@ -3031,12 +3031,13 @@ changed rows are touched. Keys are unique within a tree.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `items` | `std::vector<TreeItem>` | empty | Depth first. `TreeItem{key, label, depth, hasChildren}`. |
+| `items` | `std::vector<TreeItem>` | empty | Depth first. `TreeItem{key, label, depth, hasChildren, icon}`; `icon` is an index into `icons` (`-1`: none). |
 | `expanded` | `std::vector<std::uint64_t>` | empty | Keys of the expanded items. |
 | `selected` | `std::optional<std::uint64_t>` | none | The selected item's key. |
 | `size` | `float` | `0` | Text size, pixels per em. 0: the theme's `textSize`. |
 | `indent` | `float` | `16` | Pixels per depth level. |
 | `draggable` | `bool` | `false` | Rows can be dragged onto other rows (`TreeItemDropped`, above). |
+| `icons` | `std::vector<TreeIcon>` | empty | Drawings shown before the labels. `TreeIcon{path, stroke, color}`: a `Path` on a 16 x 16 square (scaled to the text size), drawn as lines `stroke` wide or filled (`0`), in `color` or the theme's `TextDim`. |
 
 Functions: `moveTreeItem(tree, key, target, place)` (above); `treeExpanded(view, key)`; `setTreeExpanded(tree, key, expanded)` (expanding also
 expands the item's ancestors, so it is shown); `treeRow(tree, key)` (the row entity, invalid
@@ -4279,7 +4280,9 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   - The Inspector itself keeps the dark theme, so it stays readable.
 - **Assets:** the files below the application's asset root (`assetRoot(world)`: the root of
   the caches given to `registerImageAssets` / `registerFontAssets`; the tree's tooltip
-  names it) as a tree, folders first, without hidden files (names starting with a dot).
+  names it) as a tree, folders first, without hidden files (names starting with a dot). An
+  icon tells by the extension what a file is: an image, a font, a sound (WAV, OGG, MP3, FLAC,
+  Opus, M4A, AAC, AIFF) or something else.
   Below it a preview of the selected file, with its path as `ImageVisual::path` or
   `TextVisual::fontPath` take it and its size:
   - an **image** (PNG, JPEG, TGA, BMP), fitted into the pane (enlarged at most 16 times)

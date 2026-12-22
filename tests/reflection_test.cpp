@@ -230,7 +230,7 @@ TEST_F(ReflectionTest, TreeKeysAreNumbers) {
                                                .selected = 7});
   EXPECT_EQ(readField<TreeView>(e, "selected"), "[7]");
   EXPECT_EQ(readField<TreeView>(e, "expanded"), "[7, 9]");
-  EXPECT_EQ(readField<TreeView>(e, "items"), R"([{"key":7, "label":"Seven", "depth":0, "hasChildren":false}])");
+  EXPECT_EQ(readField<TreeView>(e, "items"), R"([{"key":7, "label":"Seven", "depth":0, "hasChildren":false, "icon":-1}])");
   EXPECT_TRUE(writeField<TreeView>(e, "selected", "[12345678901]"));
   EXPECT_EQ(e.get<TreeView>().selected, 12345678901U);
   EXPECT_TRUE(writeField<TreeView>(e, "expanded", "[]"));

@@ -103,6 +103,7 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<TreeView>().add(flecs::With, world.component<Transform2D>());
   world.component<TreeRow>();
   world.component<TreeArrow>();
+  world.component<TreeIconPart>();
   world.component<TreeDropMarker>();
   world.component<TreeDrag>();
   world.component<TreeViewReady>();

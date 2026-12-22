@@ -25,9 +25,13 @@
 
 namespace plum::dev {
 
-enum class AssetKind : std::uint8_t { Image, Font, Other };
-/// What a file is, by its extension (any case): PNG, JPEG, TGA and BMP images, TTF and OTF fonts.
+enum class AssetKind : std::uint8_t { Image, Font, Sound, Other };
+/// What a file is, by its extension (any case): PNG, JPEG, TGA and BMP images, TTF and OTF
+/// fonts, and the usual sound files (WAV, OGG, MP3, FLAC, Opus, M4A, AAC, AIFF).
 [[nodiscard]] AssetKind assetKind(const std::filesystem::path& file);
+
+/// The panel's tree icons: one per AssetKind, in its order, then the folder's.
+[[nodiscard]] std::vector<TreeIcon> assetIcons();
 
 /// What the panel shows, kept by the Inspector while its window is closed. Paths are UTF-8,
 /// relative to the asset root, with '/' between the folders.

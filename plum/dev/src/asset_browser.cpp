@@ -76,7 +76,37 @@ AssetKind assetKind(const fs::path& file) {
   if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".tga" || extension == ".bmp") {
     return AssetKind::Image;
   }
-  return extension == ".ttf" || extension == ".otf" ? AssetKind::Font : AssetKind::Other;
+  if (extension == ".ttf" || extension == ".otf") {
+    return AssetKind::Font;
+  }
+  constexpr std::array<std::string_view, 9> kSounds{".wav", ".ogg", ".mp3", ".flac", ".opus", ".m4a", ".aac", ".aif", ".aiff"};
+  return std::ranges::contains(kSounds, std::string_view{extension}) ? AssetKind::Sound : AssetKind::Other;
+}
+
+// Told apart by shape and by color.
+std::vector<TreeIcon> assetIcons() {
+  Path image;  // a picture of hills under a sun
+  image.addRoundedRect({1.5F, 2.5F}, {14.5F, 13.5F}, 1.5F);
+  image.moveTo({2.0F, 12.0F}).lineTo({6.0F, 7.5F}).lineTo({9.0F, 10.5F}).lineTo({11.0F, 8.5F}).lineTo({14.0F, 11.5F});
+  image.addCircle({10.8F, 5.6F}, 0.7F);
+  Path font;  // an A
+  font.moveTo({2.5F, 13.5F}).lineTo({8.0F, 2.5F}).lineTo({13.5F, 13.5F});
+  font.moveTo({4.6F, 9.5F}).lineTo({11.4F, 9.5F});
+  Path sound;  // two notes under a beam
+  sound.moveTo({6.0F, 12.0F}).lineTo({6.0F, 3.5F}).lineTo({13.5F, 2.0F}).lineTo({13.5F, 10.5F});
+  sound.addCircle({4.2F, 12.0F}, 1.8F).addCircle({11.7F, 10.5F}, 1.8F);
+  Path other;  // a page with a folded corner
+  other.moveTo({9.5F, 1.5F}).lineTo({3.5F, 1.5F}).lineTo({3.5F, 14.5F}).lineTo({12.5F, 14.5F}).lineTo({12.5F, 4.5F})
+      .lineTo({9.5F, 1.5F}).lineTo({9.5F, 4.5F}).lineTo({12.5F, 4.5F});
+  Path folder;
+  folder.moveTo({1.5F, 3.0F}).lineTo({6.0F, 3.0F}).lineTo({7.5F, 4.8F}).lineTo({14.5F, 4.8F}).lineTo({14.5F, 13.0F})
+      .lineTo({1.5F, 13.0F}).close();
+  constexpr float kLine = 1.4F;
+  return {{.path = image, .stroke = kLine, .color = glm::vec4{0.45F, 0.80F, 0.55F, 1.0F}},
+          {.path = font, .stroke = kLine, .color = glm::vec4{0.50F, 0.70F, 1.0F, 1.0F}},
+          {.path = sound, .stroke = kLine, .color = glm::vec4{0.95F, 0.60F, 0.40F, 1.0F}},
+          {.path = other, .stroke = kLine},
+          {.path = folder, .color = glm::vec4{0.85F, 0.72F, 0.42F, 1.0F}}};
 }
 
 void AssetBrowserState::select(std::string_view path) {
@@ -98,7 +128,7 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
       spawn(split_, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
             LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{.horizontal = true},
             surface(ThemeColor::Surface, ThemeRadius::Control));
-  tree_ = spawn(scroll, TreeView{.size = textSize});
+  tree_ = spawn(scroll, TreeView{.size = textSize, .icons = assetIcons()});
   if (root_) {
     std::error_code error;
     const fs::path absolute = fs::absolute(*root_, error);
@@ -208,9 +238,12 @@ void AssetBrowser::list(const std::string& folder, int depth, std::vector<TreeIt
   std::ranges::sort(entries, [](const Entry& a, const Entry& b) {
     return a.isFolder != b.isFolder ? a.isFolder : std::tie(a.sortedBy, a.name) < std::tie(b.sortedBy, b.name);
   });
+  constexpr int kFolderIcon = static_cast<int>(AssetKind::Other) + 1;
   for (Entry& entry : entries) {
+    const int icon = entry.isFolder ? kFolderIcon : static_cast<int>(assetKind(pathOf(entry.name)));
     const std::string path = folder.empty() ? entry.name : folder + "/" + entry.name;
-    items.push_back({.key = keyOf(path), .label = std::move(entry.name), .depth = depth, .hasChildren = entry.isFolder});
+    items.push_back({.key = keyOf(path), .label = std::move(entry.name), .depth = depth, .hasChildren = entry.isFolder,
+                     .icon = icon});
     if (entry.isFolder && state_.expanded.contains(path)) {
       list(path, depth + 1, items);
     }
@@ -309,6 +342,7 @@ void AssetBrowser::load() {
   switch (assetKind(pathOf(loaded_))) {
     case AssetKind::Image: loadImage(); break;
     case AssetKind::Font: loadFont(); break;
+    case AssetKind::Sound: showNote("A sound file: it cannot be played here"); break;
     case AssetKind::Other: showNote("No preview for this kind of file"); break;
   }
 }

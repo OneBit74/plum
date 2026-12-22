@@ -12,6 +12,7 @@
 
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/theme.hpp"
+#include "plum/render/path.hpp"
 #include "plum/render/renderer.hpp"
 
 namespace plum {
@@ -521,8 +522,20 @@ struct TreeItem {
   /// children when TreeExpanded asks for them (lazy loading). Items followed by deeper
   /// items have an arrow anyway.
   bool hasChildren{false};
+  /// Drawn before the label: an index into TreeView::icons; -1 (or out of range): none.
+  int icon{-1};
 
   friend bool operator==(const TreeItem&, const TreeItem&) = default;
+};
+
+/// A small drawing for TreeItem::icon, on a square of 16 x 16 units (y down) that is as
+/// large as the tree's text.
+struct TreeIcon {
+  Path path{};
+  float stroke{0.0F};  // line width in the same units; 0: the path is filled
+  std::optional<glm::vec4> color{};  // straight alpha; unset: the theme's TextDim color
+
+  friend bool operator==(const TreeIcon&, const TreeIcon&) = default;
 };
 
 /// A tree of items: one row per visible item (a top-level item, or one whose ancestors are
@@ -553,6 +566,7 @@ struct TreeView {
   /// where the item would go, and the release asks for it (TreeItemDropped). Nothing moves
   /// by itself: the application changes `items`.
   bool draggable{false};
+  std::vector<TreeIcon> icons{};  // what TreeItem::icon chooses from (kinds of files...)
 
   // Maintained by the widget.
   std::string search{};     // type-to-search letters so far
@@ -600,6 +614,8 @@ struct TreeRow {
 };
 /// Tag on a row's expand arrow.
 struct TreeArrow {};
+/// Tag on a row's icon (made for the first item with one that the row shows).
+struct TreeIconPart {};
 
 /// Whether `key` is in `tree.expanded`.
 [[nodiscard]] bool treeExpanded(const TreeView& tree, std::uint64_t key);

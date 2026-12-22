@@ -412,6 +412,52 @@ TEST_F(TreeViewTest, CollapsingAroundTheSelectionSelectsTheCollapsedItemAndKeeps
   EXPECT_EQ(focused(), row(1));
 }
 
+TEST_F(TreeViewTest, IconsStandBeforeTheLabelAndFollowTheItems) {
+  const auto icon = [&](std::uint64_t key) {
+    flecs::entity found;
+    row(key).children([&](flecs::entity c) { found = c.has<plum::TreeIconPart>() && !c.has<plum::Hidden>() ? c : found; });
+    return found;
+  };
+  EXPECT_FALSE(icon(1).is_valid());
+  const float without = label(1).get<Transform2D>().position.x;
+  plum::Path square;
+  square.addRoundedRect({0, 0}, {16, 16}, 0);
+  constexpr glm::vec4 kRed{1, 0, 0, 1};
+  TreeView& view = tree.ensure<TreeView>();
+  view.size = 20;
+  view.icons = {{.path = square, .color = kRed}, {.path = square, .stroke = 1.6F}};
+  view.items[0].icon = 0;
+  view.items[3].icon = 1;
+  view.items[5].icon = 7;  // there is none
+  tree.modified<TreeView>();
+  frame();
+  frame();
+  ASSERT_TRUE(icon(1).is_valid());
+  EXPECT_EQ(icon(1).get<LayoutRect>().size, glm::vec2(20, 20));
+  EXPECT_EQ(icon(1).get<plum::PathVisual>().path.controlBounds().second, glm::vec2(20, 20)) << "as large as the text";
+  EXPECT_EQ(icon(1).get<plum::PathVisual>().fill, kRed);
+  EXPECT_GE(label(1).get<Transform2D>().position.x, icon(1).get<Transform2D>().position.x + 20);
+  EXPECT_GT(label(1).get<Transform2D>().position.x, without);
+  ASSERT_TRUE(icon(4).get<plum::PathVisual>().stroke.has_value());
+  EXPECT_FLOAT_EQ(icon(4).get<plum::PathVisual>().stroke->width, 2.0F);
+  EXPECT_EQ(icon(4).get<plum::PathVisual>().stroke->color, plum::Theme::dark()[plum::ThemeColor::TextDim]);
+  EXPECT_FALSE(icon(6).is_valid());
+
+  // The theme, and an item that loses or changes its icon.
+  world.set<plum::Theme>(plum::Theme::light());
+  tree.ensure<TreeView>().items[0].icon = -1;
+  tree.modified<TreeView>();
+  frame();
+  frame();
+  EXPECT_EQ(icon(4).get<plum::PathVisual>().stroke->color, plum::Theme::light()[plum::ThemeColor::TextDim]);
+  EXPECT_FALSE(icon(1).is_valid());
+  EXPECT_EQ(label(1).get<Transform2D>().position.x, label(6).get<Transform2D>().position.x);
+  tree.ensure<TreeView>().items[0].icon = 1;
+  tree.modified<TreeView>();
+  frame();
+  EXPECT_TRUE(icon(1).get<plum::PathVisual>().stroke.has_value());
+}
+
 TEST_F(TreeViewTest, RowsAreKeptPerKeyWhenItemsChange) {
   click(center(label(4)));
   const flecs::entity vegetables = row(4);

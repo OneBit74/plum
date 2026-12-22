@@ -448,7 +448,8 @@ void registerWidgetReflection(flecs::world& world) {
       .member(flecs::U64, "key", 0, offsetIn(&TreeItem::key))
       .member(&TreeItem::label, "label")
       .member(&TreeItem::depth, "depth")
-      .member(&TreeItem::hasChildren, "hasChildren");
+      .member(&TreeItem::hasChildren, "hasChildren")
+      .member(&TreeItem::icon, "icon");
   reflectVector<TreeItem>(world);
   as<TreeView>(world, kEditable)
       .member(&TreeView::items, "items")
@@ -478,7 +479,7 @@ void registerWidgetReflection(flecs::world& world) {
   events<Reordered, Toggled, ValueChanged, SelectionChanged, ColorChanged, TabCloseRequested, TabMoved,
          TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeExpanded, TreeActivated, TreeItemDropped, SplitResized, TabDockRequested>(world);
   internal<RadioOption, SliderKnob, DropdownPopup, DropdownOption, TabBar, Tab, TabClose, TabsOrigin, TearingOff,
-           DetachedTabsWindow, ContextMenuPopup, ContextMenuItem, MenuSeparator, OpenSubmenu, TooltipPopup, TreeRow, TreeArrow, TreeDropMarker, DockPreview>(world);
+           DetachedTabsWindow, ContextMenuPopup, ContextMenuItem, MenuSeparator, OpenSubmenu, TooltipPopup, TreeRow, TreeArrow, TreeIconPart, TreeDropMarker, DockPreview>(world);
 }
 
 void registerOtherReflection(flecs::world& world) {
