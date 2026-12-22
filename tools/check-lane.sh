@@ -78,13 +78,15 @@ case "$lane" in
       ctest --preset debug -j "$(nproc)" -LE gpu'
     # The GPU tests with Mesa's Vulkan in software and an X server without a screen. Not
     # OpenGL: bgfx finds no context there and quietly takes Vulkan.
+    # -noreset: the server resets when its last client leaves, as after every test, and the
+    # next test may find no display meanwhile.
     nix build --inputs-from . nixpkgs#xvfb-run --out-link "$profiles/xvfb-run"
     nix build --inputs-from . nixpkgs#mesa --out-link "$profiles/mesa"
     VK_DRIVER_FILES="$(echo "$profiles"/mesa/share/vulkan/icd.d/lvp_icd.*.json)"
     export VK_DRIVER_FILES
     export XVFB_RUN="$profiles/xvfb-run/bin/xvfb-run"
     in_shell default dev '
-      "$XVFB_RUN" -a -s "-screen 0 1280x1024x24" ctest --preset debug -L gpu -R _vulkan -V >build/debug/gpu-tests.log 2>&1 \
+      "$XVFB_RUN" -a -s "-screen 0 1280x1024x24 -noreset" ctest --preset debug -L gpu -R _vulkan -V >build/debug/gpu-tests.log 2>&1 \
         || { cat build/debug/gpu-tests.log; exit 1; }
       tail -n 4 build/debug/gpu-tests.log
       if grep -F "[  SKIPPED ]" build/debug/gpu-tests.log || ! grep -q "backend Vulkan" build/debug/gpu-tests.log; then
