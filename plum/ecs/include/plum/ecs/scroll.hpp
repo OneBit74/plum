@@ -106,6 +106,10 @@ class ScrollInteraction {
 };
 
 namespace detail {
+/// Tag on a pressed entity that drags something by itself (a tree's row, without
+/// Draggable): the containers around it scroll at their edges as for Dragging.
+struct ScrollsAtEdges {};
+
 /// Places, sizes and shows/hides a container's ScrollbarTrack children (called by layout).
 void placeScrollbarTracks(flecs::entity container, const ScrollContainer& scroll);
 }  // namespace detail

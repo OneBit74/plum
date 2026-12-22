@@ -568,7 +568,8 @@ struct TreeView {
   float indent{16.0F};  // per depth level, pixels
   /// Rows can be dragged onto other rows: a line between rows or the row tinted shows
   /// where the item would go, and the release asks for it (TreeItemDropped); Escape cancels
-  /// the drag. Nothing moves
+  /// the drag. The scroll container around the tree scrolls while the pointer is at its
+  /// edge, and a collapsed item held over for 0.7 seconds opens. Nothing moves
   /// by itself: the application changes `items`.
   bool draggable{false};
   /// Items can be dragged out of the tree: while one is, and at its release, the tree emits

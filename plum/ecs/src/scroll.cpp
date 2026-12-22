@@ -186,6 +186,7 @@ void scrollIntoView(flecs::entity entity) {
 void registerScrollComponents(flecs::world& world) {
   world.component<ScrollContainer>().add<MakesParts>();  // its scrollbar tracks
   world.component<ScrollIntoView>();
+  world.component<detail::ScrollsAtEdges>();
   world.component<ScrollbarTrack>();
   // Every scroll container gets its two scrollbar tracks as children; layout places them.
   world.observer().with<ScrollContainer>().event(flecs::OnAdd).each([](flecs::entity container) {
@@ -443,7 +444,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
   // Auto-scroll while dragging or drag-selecting inside a container past its edge.
   if (pointer.primaryDown && !alive(barContainer_) && alive(pressTarget_)) {
     const TextField* field = pressTarget_.try_get<TextField>();
-    if (pressTarget_.has<Dragging>() || (field != nullptr && field->dragging)) {
+    if (pressTarget_.has<Dragging>() || pressTarget_.has<detail::ScrollsAtEdges>() || (field != nullptr && field->dragging)) {
       for (const flecs::entity e : containersAround(pressTarget_.parent())) {
         ScrollContainer& scroll = e.ensure<ScrollContainer>();
         const glm::vec2 local = detail::toLocal(e, pointer.position).value_or(kNowhere);

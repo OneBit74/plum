@@ -278,7 +278,7 @@ struct TreeViewReady {};
 // in place): whether a press is held, the item, where the press was (window pixels),
 // whether it has moved far enough to be a drag, whether Escape ended that drag (the press is
 // ignored until its release), whether a drag ended in this update (its release may click the
-// row it began on), where it would go, and the marker part
+// row it began on), the collapsed item it is held over and since when (it opens), where it would go, and the marker part
 // (made by the update, shown by the handlers).
 struct TreeDrag {
   bool held{false};
@@ -287,6 +287,8 @@ struct TreeDrag {
   bool dragging{false};
   bool cancelled{false};
   bool ended{false};
+  std::optional<std::uint64_t> over{};
+  float overSince{0.0F};
   std::optional<std::uint64_t> target{};
   TreeDropPlace place{TreeDropPlace::Inside};
   flecs::entity marker{};

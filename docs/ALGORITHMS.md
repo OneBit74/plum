@@ -597,6 +597,8 @@ in the same commit (see `CLAUDE.md`).
   longer made are reassigned to new keys before new rows are created (not the focused one),
   so scrolling touches labels instead of making and deleting entities. The unchanged check
   compares the range too, so an idle tree still costs O(items) for the comparison only.
+  A dragged row is the focused one, so it lasts while the list scrolls under the drag; drops
+  look only inside the view, not at the extra rows.
   Without a known `h` (the first update) the first 32 slots are made; the widgets' layout
   rounds measure them in the same frame.
 - **Copying a subtree** (`clone.cpp`). Depth first: each entity's ids are copied with

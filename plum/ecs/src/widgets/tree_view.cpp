@@ -17,6 +17,7 @@
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
+#include "plum/ecs/frames.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
@@ -36,6 +37,7 @@ constexpr float kSearchPause = 1.0F;  // seconds after which typing starts a new
 constexpr float kRowPadding = 2.0F;
 constexpr float kRowLeft = 4.0F;
 constexpr float kDragStart = 4.0F;   // pixels the pointer moves before a press drags its row
+constexpr float kOpenAfter = 0.7F;   // seconds a dragged item is held over a collapsed one until that opens
 constexpr float kDropLine = 2.0F;    // thickness of the line between rows that a drop goes to
 
 // A row's parts and what they show now (so updates touch only what changed).
@@ -254,9 +256,11 @@ bool cancelRowDrag(flecs::entity tree) {
   drag->dragging = false;
   drag->cancelled = true;  // until the release
   drag->target.reset();
+  drag->over.reset();
   if (drag->marker.is_alive()) {
     drag->marker.add<Hidden>();
   }
+  tree.children([](flecs::entity row) { row.remove<ScrollsAtEdges>(); });
   if (tree.get<TreeView>().dragOut) {
     tree.emit<TreeItemDragged>({.key = key, .position = tree.world().get<PointerPosition>().position, .cancelled = true});
   }
@@ -444,9 +448,22 @@ flecs::entity makeSpacer(flecs::entity tree) {
       .set<LayoutItem>({SizeRule::fixed(0.0F), SizeRule::fixed(0.0F)});
 }
 
+// Whether every scroll container around `tree` shows what is at `pointer` (window pixels).
+bool inScrolledView(flecs::entity tree, glm::vec2 pointer) {
+  for (flecs::entity e = tree.parent(); e.is_valid() && e.id() != 0; e = e.parent()) {
+    if (e.has<ScrollContainer>() && !localInRect(e, pointer)) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // The row under `pointer` (window pixels) and where in it, in each row's own coordinates;
-// nullopt over no row.
+// nullopt over no row. Rows scrolled out of view (some exist) take nothing.
 std::optional<std::pair<flecs::entity, TreeDropPlace>> dropAt(flecs::entity tree, glm::vec2 pointer) {
+  if (!inScrolledView(tree, pointer)) {
+    return std::nullopt;
+  }
   std::optional<std::pair<flecs::entity, TreeDropPlace>> found;
   tree.children([&](flecs::entity row) {
     const std::optional<glm::vec2> local =
@@ -496,6 +513,31 @@ void showDropMarker(flecs::entity tree, const TreeDrag& drag, flecs::entity row)
   drag.marker.remove<Hidden>();
 }
 
+// A dragged item held inside a collapsed item for kOpenAfter seconds: the item to open now.
+std::optional<std::uint64_t> itemToOpen(const flecs::world& world, const TreeView& t, TreeDrag& drag) {
+  std::optional<std::uint64_t> over;
+  if (drag.target && drag.place == TreeDropPlace::Inside && !treeExpanded(t, *drag.target)) {
+    if (const std::optional<std::size_t> index = indexOf(t, *drag.target); index && hasChildrenAt(t.items, *index)) {
+      over = drag.target;
+    }
+  }
+  const float now = widgetSeconds(world);
+  if (over != drag.over) {
+    drag.over = over;
+    drag.overSince = now;
+  }
+  if (!over) {
+    return std::nullopt;
+  }
+  const float left = kOpenAfter - (now - drag.overSince);
+  if (left > 0.0F) {
+    requestFrame(world, left);  // the pointer may rest until then
+    return std::nullopt;
+  }
+  drag.over.reset();
+  return over;
+}
+
 // A press held on a row of a draggable tree: past kDragStart pixels it drags the row's
 // item, showing where it would go; the release over a row asks for the move.
 void onRowHeld(flecs::entity row, const PointerHeld& held) {
@@ -510,7 +552,11 @@ void onRowHeld(flecs::entity row, const PointerHeld& held) {
   }
   if (!drag.dragging && !drag.cancelled && glm::distance(held.position, drag.start) >= kDragStart) {
     drag.dragging = true;
+    if (tree.get<TreeView>().draggable) {
+      row.add<ScrollsAtEdges>();
+    }
   }
+  std::optional<std::uint64_t> open;
   if (drag.dragging) {
     const TreeView& t = tree.get<TreeView>();
     drag.target.reset();
@@ -527,14 +573,21 @@ void onRowHeld(flecs::entity row, const PointerHeld& held) {
       }
     }
     showDropMarker(tree, drag, over);
+    if (!held.released) {
+      open = itemToOpen(tree.world(), t, drag);
+    }
   }
   if (drag.dragging && tree.get<TreeView>().dragOut) {
     tree.emit<TreeItemDragged>({.key = drag.key, .position = held.position, .released = held.released});
   }
   if (!held.released) {
     tree.set<TreeDrag>(drag);
+    if (open) {
+      setExpandedByUser(tree, *open, true);
+    }
     return;
   }
+  row.remove<ScrollsAtEdges>();
   const bool dragged = drag.dragging || drag.cancelled;
   tree.set<TreeDrag>({.ended = dragged, .marker = drag.marker});
   if (drag.marker.is_alive()) {

@@ -3031,7 +3031,10 @@ changed rows are touched. Keys are unique within a tree.
   shows over the item itself or its own subtree. The release asks:
   `TreeItemDropped{key, target, place}` (`TreeDropPlace::Before`, `After`, `Inside`).
   Nothing moves by itself: the application moves its data, and `moveTreeItem(tree, key,
-  target, place)` moves an item with its subtree in `items` (depths follow). Escape cancels
+  target, place)` moves an item with its subtree in `items` (depths follow). At the edge of
+  the scroll container around the tree the drag scrolls it, faster past the edge; a collapsed
+  item opens when the drag rests on the middle of its row for 0.7 seconds (`TreeExpanded`, so
+  lazy children load). Rows scrolled out of view take no drop. Escape cancels
   the drag: the release then asks for nothing. A drag selects nothing; a press moved less than 4 px stays a click.
 - Collapsing the item around the selected one (by the user) selects the collapsed item.
 - Changes from code (`items`, `expanded`, `selected`, `setTreeExpanded()`) emit nothing;

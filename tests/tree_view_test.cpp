@@ -83,6 +83,10 @@ class TreeViewTest : public plum::testing_support::UiFixture {
     frame({.position = at, .primaryDown = true});
     frame({.position = at});
   }
+  void release(glm::vec2 at) {
+    frame({.position = at});
+    frame({.position = at});
+  }
   void press(Key key) { frame({}, {KeyEvent{.key = key, .action = KeyAction::Press}}); }
   void type(const std::u32string& text) {
     std::vector<InputEvent> events;
@@ -258,10 +262,6 @@ class DraggableTreeTest : public TreeViewTest {
     frame({.position = glm::mix(from, to, 0.5F), .primaryDown = true});
     frame({.position = to, .primaryDown = true});
     return marker();
-  }
-  void release(glm::vec2 at) {
-    frame({.position = at});
-    frame({.position = at});
   }
   flecs::entity marker() {
     flecs::entity found;
@@ -807,6 +807,79 @@ TEST_F(LongTreeTest, ATurnedListMakesTheSameRows) {
 }
 
 // Outside a scroll container every visible item has a row.
+// Dragging Item 1 to the lower edge scrolls the list (turned too) as long as it is held there.
+TEST_F(LongTreeTest, ADragScrollsAtTheEdgesAndDropsOnlyInView) {
+  for (const Transform2D placement : {Transform2D{}, Transform2D{.position = {250, 0}, .rotation = 0.6F}}) {
+    makeLong(placement);
+    tree.ensure<TreeView>().draggable = true;
+    tree.modified<TreeView>();
+    std::vector<plum::TreeItemDropped> drops;
+    tree.observe<plum::TreeItemDropped>([&](plum::TreeItemDropped& d) { drops.push_back(d); });
+    frame();
+    const auto inView = [&](float y) {
+      return glm::vec2{scroll.get<plum::WorldTransform2D>().matrix * glm::vec3{100.0F, y, 1.0F}};
+    };
+    const auto hold = [&](glm::vec2 at) {
+      seconds += 0.1F;
+      frame({.position = at, .primaryDown = true});
+    };
+    const flecs::entity dragged = row(1);
+    frame({.position = inView(5)});
+    hold(inView(5));
+    hold(inView(100));
+    EXPECT_EQ(scroll.get<plum::ScrollContainer>().offset.y, 0.0F);
+    hold(inView(198));
+    for (int i = 0; i < 40; ++i) {
+      hold(inView(198));
+    }
+    const float scrolled = scroll.get<plum::ScrollContainer>().offset.y;
+    EXPECT_GT(scrolled, 400.0F);
+    EXPECT_EQ(row(1), dragged) << "kept, though far out of view";
+    hold(inView(100));
+    hold(inView(100));
+    EXPECT_EQ(scroll.get<plum::ScrollContainer>().offset.y, scrolled);
+    release(inView(100));
+    ASSERT_EQ(drops.size(), 1U);
+    EXPECT_EQ(drops[0].key, 1U);
+    EXPECT_GT(drops[0].target, 15U);
+    // Below the list there are rows, but not to be seen: no drop there.
+    seconds += 1.0F;
+    hold(inView(100));
+    hold(inView(150));
+    release(inView(230));
+    EXPECT_EQ(drops.size(), 1U);
+    // Nor does the list go on scrolling for a press that is no drag.
+    const float before = scroll.get<plum::ScrollContainer>().offset.y;
+    seconds += 1.0F;
+    hold(inView(195));
+    hold(inView(195));
+    release(inView(195));
+    EXPECT_EQ(scroll.get<plum::ScrollContainer>().offset.y, before);
+  }
+}
+
+TEST_F(DraggableTreeTest, ACollapsedItemHeldOverOpens) {
+  makeDraggable({.rotation = 0.6F});
+  expansions.clear();
+  dragTo(inRow(2, 0.5F), inRow(4, 0.1F));  // before Vegetables: that opens nothing
+  seconds += 2.0F;
+  frame({.position = inRow(4, 0.1F), .primaryDown = true});
+  EXPECT_TRUE(expansions.empty());
+  const glm::vec2 inside = inRow(4, 0.5F);
+  frame({.position = inside, .primaryDown = true});
+  seconds += 0.5F;
+  frame({.position = inside, .primaryDown = true});
+  EXPECT_TRUE(expansions.empty());
+  seconds += 0.3F;
+  frame({.position = inside, .primaryDown = true});
+  EXPECT_THAT(expansions, ElementsAre(4));
+  frame({.position = inside, .primaryDown = true});
+  frame({.position = inRow(5, 0.9F), .primaryDown = true});
+  release(inRow(5, 0.9F));
+  ASSERT_EQ(drops.size(), 1U);
+  EXPECT_TRUE(sameDrop(drops[0], {.key = 2, .target = 5, .place = plum::TreeDropPlace::After}));
+}
+
 TEST_F(TreeViewTest, OutsideAScrollContainerEveryItemHasARow) {
   plum::setTreeExpanded(tree, 1, true);
   plum::setTreeExpanded(tree, 4, true);
