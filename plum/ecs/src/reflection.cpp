@@ -42,7 +42,7 @@ void registerValueTypes(flecs::world& world) {
       .opaque(flecs::String)
       .serialize([](const flecs::serializer* s, const std::string* value) {
         const char* text = value->c_str();
-        return s->value(flecs::String, &text);
+        return s->value(flecs::String, static_cast<const void*>(&text));
       })
       .assign_string([](std::string* value, const char* text) { *value = text; })
       .assign_null([](std::string* value) { value->clear(); });

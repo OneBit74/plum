@@ -33,7 +33,7 @@ namespace {
 // Deleted entities wait here (with their subtrees) for an undo: outside every window, so
 // nothing draws or lays them out. Each in a holder of its own: names are unique among
 // siblings, and two deleted entities can have the same.
-flecs::entity holder(flecs::world world) {
+flecs::entity holder(const flecs::world& world) {
   const flecs::entity found = world.lookup("plum-dev-deleted");
   return world.entity().child_of(found.is_valid() ? found : world.entity("plum-dev-deleted"));
 }

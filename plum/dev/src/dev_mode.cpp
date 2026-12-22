@@ -496,7 +496,7 @@ class Inspector final : public DevHooks {
 
   // The select-mode shortcut pressed in the Inspector's OS window or in one of the
   // application's native windows (the main window's: beforeUpdate).
-  [[nodiscard]] bool selectShortcutElsewhere(UiSystem& ui, flecs::world app) const {
+  [[nodiscard]] bool selectShortcutElsewhere(UiSystem& ui, const flecs::world& app) const {
     const ShortcutStyle style = shortcutStyleOf(app);
     bool found = selectShortcut(inspectorEvents(), style);
     app.each([&](flecs::entity window, const NativeWindow&) {
@@ -608,7 +608,7 @@ class Inspector final : public DevHooks {
   }
 
   // How many scene entities the application has: the Inspector looks into its world.
-  void showCount(flecs::world app) {
+  void showCount(const flecs::world& app) {
     if (!count_.is_alive()) {
       return;
     }

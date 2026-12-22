@@ -196,7 +196,7 @@ void measureMaking(bool variant) {
 
 }  // namespace
 
-int main(int argc, char** argv) {
+int main(int argc, char** argv) try {
   repeats = argc > 1 ? std::max(1, std::atoi(argv[1])) : repeats;
   measureInstances("template", [](flecs::world& world) { return makeCard(world, "Card"); });
   measureInstances("variant", [](flecs::world& world) { return makeVariant(world, "V", makeCard(world, "Card")); });
@@ -213,4 +213,7 @@ int main(int argc, char** argv) {
   measureMaking(false);
   measureMaking(true);
   return EXIT_SUCCESS;
+} catch (...) {
+  std::fputs("template_bench: stopped by an exception\n", stderr);
+  return EXIT_FAILURE;
 }

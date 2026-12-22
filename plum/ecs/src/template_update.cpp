@@ -7,6 +7,7 @@
 #include <string>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include <flecs.h>
@@ -277,8 +278,9 @@ class Updater {
       to.modified(component);
     }
     if (from.has<TemplateOverrides>()) {
-      const TemplateOverrides overrides = from.get<TemplateOverrides>();
-      to.set<TemplateOverrides>(overrides);
+      // A copy: adding the component to `to` can move where `from`'s is stored.
+      TemplateOverrides overrides = from.get<TemplateOverrides>();
+      to.set<TemplateOverrides>(std::move(overrides));
     } else {
       to.remove<TemplateOverrides>();
     }

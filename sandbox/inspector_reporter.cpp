@@ -33,7 +33,7 @@ bool shown(flecs::entity e) {
   return true;
 }
 
-flecs::entity tabNamed(flecs::world world, std::string_view label) {
+flecs::entity tabNamed(const flecs::world& world, std::string_view label) {
   flecs::entity found;
   world.each([&](flecs::entity tab, const Tab&) {
     tab.children([&](flecs::entity child) { found = shows(child, label) ? tab : found; });
@@ -42,7 +42,7 @@ flecs::entity tabNamed(flecs::world world, std::string_view label) {
 }
 
 // The first button with this label, on `page` (a button's row lies on it) when one is given.
-flecs::entity buttonNamed(flecs::world world, std::string_view label, flecs::entity page = {}) {
+flecs::entity buttonNamed(const flecs::world& world, std::string_view label, flecs::entity page = {}) {
   flecs::entity found;
   world.each([&](flecs::entity e, const Button& button) {
     if (!found.is_valid() && shows(button.label, label) && (!page.is_valid() || e.parent().parent() == page)) {

@@ -281,7 +281,7 @@ Builds and tests a commit on a Mac, without any hosted service:
 | Lane | What it does |
 |---|---|
 | `mac` | the debug preset with all tests, the GPU tests on Metal included; fails if a GPU test skipped itself |
-| `tidy` | clang-tidy (`.clang-tidy`) on the C++ files changed since `origin/main`; findings are errors |
+| `tidy` | clang-tidy (`.clang-tidy`) on the C++ files changed since `origin/main` (not those where only the licence line did); findings are errors |
 | `linux` | GCC 16 and all tests in a Linux VM (ARM); the GPU tests with Vulkan in software (Mesa) |
 | `web` | the web build, the installed web package, the browser tests, once more with slow frames |
 | `windows` | the Windows cross build and its tests in Wine |
@@ -4070,7 +4070,7 @@ const flecs::entity list = plum::spawn(
     window,
     plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch});
 plum::bindEach(list, errands, [](const Errand& e) { return e.id; },
-                 [errands](flecs::entity rows, plum::State<Errand> errand) {
+                 [errands](flecs::entity rows, const plum::State<Errand>& errand) {
   const flecs::entity row = plum::spawn(
       rows,
       plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 6, .align = plum::LayoutAlign::Center});

@@ -73,9 +73,9 @@ class StructureEditTest : public DevModeTest {
     return shortcutStyleOf(dev::inspectorWindow(ui).world()) == ShortcutStyle::Mac ? KeyModifiers{.super = true}
                                                                                     : KeyModifiers{.control = true};
   }
-  void choose(std::vector<int> path) {
+  void choose(const std::vector<int>& path) {
     const flecs::entity menu = dev::entityTree(ui).parent();
-    inInspector(ui, [menu, path] { menu.emit<MenuChosen>({.index = path.back(), .path = path}); });
+    inInspector(ui, [menu, chosen = path] { menu.emit<MenuChosen>({.index = chosen.back(), .path = chosen}); });
     frame();
     frame();
   }
@@ -465,8 +465,8 @@ TEST_F(TemplateEditTest, TemplatesAreMadeNamedDuplicatedAndDeleted) {
       // On the tree's page: the Theme panel has a name field too.
       field = f.placeholder == "Name" && e.parent() == dev::templateTree(ui).parent().parent() ? e : field;
     });
-    inInspector(ui, [field, name] {
-      field.ensure<TextField>().editor.setText(name);
+    inInspector(ui, [field, text = name] {
+      field.ensure<TextField>().editor.setText(text);
       field.emit<TextSubmitted>();
     });
     frame();

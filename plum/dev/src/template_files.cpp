@@ -472,8 +472,7 @@ void watchTemplates(flecs::world& world, const TemplateFolder& folder, TemplateW
   std::vector<std::shared_ptr<Folder>>& folders = world.ensure<WatchedFolders>().folders;
   const auto same = std::ranges::find_if(folders, [&](const auto& f) { return f->directory() == folder.directory; });
   if (same != folders.end()) {
-    const std::shared_ptr<Folder> known = *same;
-    known->configure(std::move(config));
+    (*same)->configure(std::move(config));
     return;
   }
   const auto made = std::make_shared<Folder>(world, folder.directory, std::move(config));

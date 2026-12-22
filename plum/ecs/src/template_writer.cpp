@@ -169,7 +169,7 @@ class Writer {
     for (; above.is_valid() && above.id() != 0 && above != scope; above = above.parent()) {
       if (isInstanceRoot(above)) {
         given = given || names_.contains(above.id());
-        path = partName(above) + "." + path;
+        path.insert(0, partName(above) + ".");
       }
     }
     if (!above.is_valid() || above != scope || (!given && part(scope, path) != entity)) {

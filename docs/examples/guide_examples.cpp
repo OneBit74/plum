@@ -713,7 +713,7 @@ flecs::entity recipeList(flecs::entity root) {
       window,
       plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 2, .align = plum::LayoutAlign::Stretch});
   plum::bindEach(list, errands, [](const Errand& e) { return e.id; },
-                   [errands](flecs::entity rows, plum::State<Errand> errand) {
+                   [errands](flecs::entity rows, const plum::State<Errand>& errand) {
     const flecs::entity row = plum::spawn(
         rows,
         plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 6, .align = plum::LayoutAlign::Center});

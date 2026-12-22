@@ -86,7 +86,7 @@ void scrollingPage(flecs::entity tabs) {
     compose(makeButton(strip, name, {.role = i % 2 == 0 ? ThemeColor::Raised : ThemeColor::Surface, .textSize = 18.0F}),
             LayoutItem{SizeRule::fixed(52), SizeRule::fixed(52)},
             Tooltip{.text = "Card " + name + " follows the pointer", .delay = 0.3F, .followPointer = true})
-        .observe<Click>([name](Click&) { report("card %s", name.c_str()); });
+        .observe<Click>([card = name](Click&) { report("card %s", card.c_str()); });
   }
 
   // A pad whose wheel is its own (TakesWheel): the wheel pans what it shows, Ctrl+wheel
@@ -206,7 +206,7 @@ void shapesPage(flecs::entity tabs) {
 // a restart (Persist on both bars brings a moved tab back to the bar it was moved to).
 void pairedBars(flecs::entity parent) {
   const flecs::entity row = spawn(parent, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8});
-  const auto bar = [row](const char* key, std::vector<std::string> labels) {
+  const auto bar = [row](const char* key, const std::vector<std::string>& labels) {
     const flecs::entity tabs = spawn(row,
                                      Tabs{.labels = labels, .size = 12.0F, .detachable = true, .group = "pair"},
                                      LayoutItem{SizeRule::grow(), SizeRule::fit()},
@@ -497,7 +497,7 @@ void listPage(flecs::entity tabs) {
                                    LayoutItem{SizeRule::grow(), SizeRule::fixed(96)},
                                    ScrollContainer{},
                                    surface(ThemeColor::Field, ThemeRadius::Control));
-  bindEach(list, items, [](const TodoItem& i) { return i.id; }, [items](flecs::entity parent, State<TodoItem> item) {
+  bindEach(list, items, [](const TodoItem& i) { return i.id; }, [items](flecs::entity parent, const State<TodoItem>& item) {
     const flecs::entity row = spawn(parent,
                                     LayoutContainer{.direction = LayoutDirection::Row, .gap = 6,
                                                     .align = LayoutAlign::Center});
@@ -716,8 +716,8 @@ void snappingPage(flecs::entity tabs) {
                                   Themed{.box = ThemeColor::TextDim, .interactive = true, .radius = ThemeRadius::Round},
                                   SnapPoint{.accepts = "edge", .radius = 14.0F},
                                   Anchor{"SnapSocket" + name});
-    s.observe<Snapped>([name](Snapped& snapped) { report("snap %s on %s", snapped.dragged.name().c_str(), name.c_str()); });
-    s.observe<Unsnapped>([name](Unsnapped& left) { report("snap %s off %s", left.dragged.name().c_str(), name.c_str()); });
+    s.observe<Snapped>([on = name](Snapped& snapped) { report("snap %s on %s", snapped.dragged.name().c_str(), on.c_str()); });
+    s.observe<Unsnapped>([off = name](Unsnapped& left) { report("snap %s off %s", left.dragged.name().c_str(), off.c_str()); });
     return s;
   };
   const flecs::entity a = node("A", {14, 18}, 0.0F);
@@ -797,7 +797,7 @@ void dockingPage(flecs::entity tabs) {
   // Its layout comes back after a restart (Persist): stacks, shares and selections.
   const flecs::entity dock = spawn(p, DockSpace{.group = "gallery-dock"}, LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
                                    Persist{"gallery/dock"}, Anchor{"GalleryDock"});
-  const auto stack = [](flecs::entity parent, std::vector<std::string> labels) {
+  const auto stack = [](flecs::entity parent, const std::vector<std::string>& labels) {
     const flecs::entity s = spawn(parent, Tabs{.labels = labels, .size = 12.0F, .detachable = true, .group = "gallery-dock"});
     for (const std::string& label : labels) {
       const flecs::entity body = spawn(s, LayoutContainer{.padding = {6, 4, 6, 4}}, LayoutItem{SizeRule::grow(), SizeRule::grow()},
@@ -926,8 +926,8 @@ void templatesPage(flecs::entity tabs) {
   part(made[1], "title").ensure<TextVisual>().text = "Own";
   // The report counts the cards that look like the template (its color role, its badge or
   // none), once the change has reached them.
-  const auto reportFollowing = [cards, card, warned](std::string what) {
-    afterEvents(cards.world(), [cards, card, warned, what] {
+  const auto reportFollowing = [cards, card, warned](const std::string& change) {
+    afterEvents(cards.world(), [cards, card, warned, what = change] {
       flecs::world w = cards.world();
       syncTemplates(w);
       const bool badge = part(card, "badge").is_valid();

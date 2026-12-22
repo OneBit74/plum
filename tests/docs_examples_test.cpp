@@ -7,6 +7,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "plum/assets/font_cache.hpp"
@@ -69,7 +70,7 @@ class DocsExamplesTest : public ::testing::Test {
   // "The frame loop", with a scripted pointer and keyboard.
   // (Animations run in step(), with a time the tests choose.)
   void frame(std::vector<plum::InputEvent> events = {}, plum::PointerState pointerState = {}) {
-    ui->update(root, {.pointer = pointerState, .events = events, .seconds = seconds}, renderer);
+    ui->update(root, {.pointer = std::move(pointerState), .events = events, .seconds = seconds}, renderer);
     ui->draw(root, renderer);
     seconds += 0.016F;
   }
@@ -100,7 +101,7 @@ class RecipeTest : public DocsExamplesTest {
     return layoutRoot;
   }
   void step(std::vector<plum::InputEvent> events = {}, plum::PointerState pointer = {}) {
-    frame(std::move(events), pointer);
+    frame(std::move(events), std::move(pointer));
   }
   // The entities under `parent` (depth first) for which `test` holds.
   template <typename Test>
