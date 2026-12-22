@@ -1,0 +1,33 @@
+// PLUM template 1
+// The counters of the Gallery's Templates page. What the buttons do is the behavior
+// "counter" (gallery.cpp), which needs the parts "less", "value" and "more"; rename one
+// here while the sandbox runs and it says which part is missing.
+node("GalleryCounter",
+  LayoutContainer{
+    .direction = LayoutDirection::Row,
+    .padding = {4, 4, 4, 4},
+    .gap = 6,
+    .align = LayoutAlign::Center,
+  },
+  BoxVisual{},
+  Themed{.box = ThemeColor::Raised, .radius = ThemeRadius::Control},
+  Behaviors{.names = {"counter"}},
+  node("less",
+    LayoutContainer{.direction = LayoutDirection::Row, .padding = {8, 2, 8, 2}},
+    BoxVisual{},
+    Themed{.box = ThemeColor::Field, .interactive = true, .radius = ThemeRadius::Control},
+    Interactive{},
+    Focusable{},
+    Button{},
+    link<&Button::label>("lessLabel"),
+    node("lessLabel", TextVisual{.text = "-", .size = 13}, Themed{.text = ThemeColor::Text}, WidgetPart{})),
+  node("value", TextVisual{.text = "0", .size = 13}, Themed{.text = ThemeColor::Text}),
+  node("more",
+    LayoutContainer{.direction = LayoutDirection::Row, .padding = {8, 2, 8, 2}},
+    BoxVisual{},
+    Themed{.box = ThemeColor::Field, .interactive = true, .radius = ThemeRadius::Control},
+    Interactive{},
+    Focusable{},
+    Button{},
+    link<&Button::label>("moreLabel"),
+    node("moreLabel", TextVisual{.text = "+", .size = 13}, Themed{.text = ThemeColor::Text}, WidgetPart{})))

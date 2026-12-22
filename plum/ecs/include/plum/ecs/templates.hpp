@@ -34,6 +34,9 @@
 // template into it. Changes then travel on: the inner template's change updates the instance
 // inside the outer template, which counts as the outer template's change. A template cannot
 // contain itself, also not through others: such an instantiate() is refused.
+//
+// Code behind a template (what its buttons do) is a behavior, which the template names:
+// see behaviors.hpp.
 
 #include <string>
 #include <string_view>
@@ -99,8 +102,8 @@ flecs::entity makeTemplate(flecs::world& world, std::string_view name, Component
 /// An instance of `templ` as the last child of `parent`: a copy of the template's entities
 /// (as cloneSubtree copies, root without a name), each with InstanceOf. `components` go on
 /// the instance's root (compose()), e.g. its place: instantiate(panel, card,
-/// floatingAt({20, 20})). Into a template's entity it makes a nested instance. Returns an
-/// invalid entity when `templ` is no template, `parent` is not alive, or the instance would
+/// floatingAt({20, 20})). Its behaviors run at the end (behaviors.hpp). Into a template's
+/// entity it makes a nested instance. Returns an invalid entity when `templ` is no template, `parent` is not alive, or the instance would
 /// put a template into itself.
 flecs::entity instantiate(flecs::entity parent, flecs::entity templ);
 template <class... Components>
@@ -148,6 +151,9 @@ bool revertOverride(flecs::entity entity, std::string_view field) {
 
 namespace detail {
 flecs::entity newTemplate(flecs::world& world, std::string_view name);
+// instantiate() without its behaviors, and these (behaviors.cpp).
+flecs::entity copyTemplate(flecs::entity parent, flecs::entity templ);
+void runBehaviors(flecs::entity instance);
 }  // namespace detail
 
 template <class... Components>
@@ -161,11 +167,13 @@ flecs::entity makeTemplate(flecs::world& world, std::string_view name, Component
 
 template <class... Components>
 flecs::entity instantiate(flecs::entity parent, flecs::entity templ, Components&&... components) {
-  const flecs::entity made = instantiate(parent, templ);
+  const flecs::entity made = detail::copyTemplate(parent, templ);
   if (!made.is_valid()) {
     return made;
   }
-  return compose(made, std::forward<Components>(components)...);
+  compose(made, std::forward<Components>(components)...);
+  detail::runBehaviors(made);
+  return made;
 }
 
 }  // namespace plum

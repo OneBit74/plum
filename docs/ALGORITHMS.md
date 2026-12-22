@@ -707,6 +707,19 @@ in the same commit (see `CLAUDE.md`).
   nested instances (entities whose `InstanceOf` chain reaches a template root); a dotted
   path repeats the search from each found part.
 
+- **Behaviors** (`behaviors.cpp`). Definitions (name, part names, a type-erased function) in
+  the singleton `detail::BehaviorRegistry`; the contract's `PartRef` members are listed with
+  a C++26 structured binding pack, so a contract is written once. An observer on `Behaviors`
+  only marks its entity; a template sync that changed something, and a new definition, mark
+  all. `updateBehaviors` takes the marked entities, deepest first, and compares each one's
+  names and freshly found parts with those its behaviors ran with (`AttachedBehaviors`):
+  equal ones stay, the rest are detached and run again, in rounds until nothing is marked
+  (at most 16). To know what to detach, the subtree's entities and bindings are listed
+  before a behavior runs and compared after: the topmost new entities (event handlers are
+  entities in flecs) and the new bindings are its own; new `WidgetPart`s below an existing
+  entity belong to that widget. Cost: two walks of the subtree per run, a `part()` search
+  per contract part and marked entity, two checks per call when nothing is marked.
+
 ## Undo
 
 `plum/core/include/plum/core/undo.hpp`, `plum/ecs/src/undo.cpp`

@@ -504,7 +504,20 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('Tab', 'Tab', 9, '');  // Save: a page has no source tree
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: templates file cannot be saved/, 'no saving on the web');
-    for (let i = 0; i < 4; i++) {
+    // The counters below: what their buttons do is a behavior the template names. Break
+    // renames a part it needs and back.
+    await key('Tab', 'Tab', 9, '');  // the first counter's -
+    await key('Tab', 'Tab', 9, '');  // +
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: counter 1$/, 'the counter counts');
+    for (let i = 0; i < 3; i++) {
+      await key('Tab', 'Tab', 9, '');  // the second counter, Break
+    }
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: counters behavior "counter" needs the part "value", which is missing/, 'the missing part');
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: counters work/, 'the behavior again');
+    for (let i = 0; i < 9; i++) {
       await shiftTab();
     }
     await shiftTab();

@@ -30,6 +30,9 @@
 // infinity, braced values and lists, SizeRule::grow() and its siblings; comments. Other
 // C++ (expressions, helpers such as surface()) compiles but is refused here.
 //
+// What the entities do is code: a file names it with Behaviors{.names = {"..."}}
+// (behaviors.hpp).
+//
 // Paths ("label", "save.label") are those of part(); "" is the instance itself in with()
 // and at(), the template's root in link().
 
@@ -45,6 +48,7 @@
 
 #include <flecs.h>
 
+#include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/templates.hpp"
 

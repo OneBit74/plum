@@ -21,6 +21,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
@@ -217,6 +218,18 @@ TEST_F(RecipeTest, TemplateInstancesKeepTheirNamesAndFollowTheTemplate) {
   step();
   EXPECT_EQ(text(plum::part(tags[1], "name")), "work");
   EXPECT_TRUE(plum::isOverridden<plum::TextVisual>(plum::part(tags[1], "name"), "text"));
+}
+
+TEST_F(RecipeTest, EachStepperCountsThroughItsBehavior) {
+  const flecs::entity row = build("recipe-behaviors");
+  const auto steppers = all(row, [](flecs::entity e) { return plum::instanceRoot(e) == e; });
+  ASSERT_EQ(steppers.size(), 2U);
+  EXPECT_TRUE(plum::behaviorProblems(root).empty());
+  click(center(plum::part(steppers[0], "more")));
+  click(center(plum::part(steppers[0], "more")));
+  click(center(plum::part(steppers[1], "less")));
+  EXPECT_EQ(text(plum::part(steppers[0], "value")), "2");
+  EXPECT_EQ(text(plum::part(steppers[1], "value")), "-1");
 }
 
 TEST_F(RecipeTest, DraggingMovesThePanelAndTheKnob) {

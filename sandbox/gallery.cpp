@@ -16,6 +16,7 @@
 // panes, dragged beside or into each other (DockSpace), dividers dragged or moved by the
 // arrow keys. Templates: cards made from one template follow its color and a badge; one
 // keeps its own title (an override); Print writes the template as a file, Save into its file.
+// Two counters get what their buttons do from a behavior the template names.
 // Right click the window: reopen closed pages, or an About dialog (dims the screen) that an outside click
 // closes; focus goes back to where it was.
 #include "sandbox.hpp"
@@ -35,6 +36,7 @@
 #include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/animation.hpp"
+#include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -848,6 +850,48 @@ const char* saveResult(dev::SaveStatus status) {
 
 }  // namespace
 
+// The parts the behavior "counter" needs from a template (templates/gallery_counter.plum).
+struct CounterParts {
+  PartRef less{"less"};
+  PartRef value{"value"};
+  PartRef more{"more"};
+};
+
+// Counters: the template says how they look, the behavior it names what they do. Break
+// takes the name off the template's part "value": the behavior is detached from both and
+// says what is missing, until the name is back.
+void addCounters(flecs::entity p) {
+  flecs::world world = p.world();
+  behavior<CounterParts>(world, "counter", [](flecs::entity, const CounterParts& parts) {
+    const State<int> count{0};
+    bindText(parts.value, [count] { return std::to_string(count.get()); });
+    const auto step = [count](int by) {
+      count.set(count.peek() + by);
+      report("counter %d", count.peek());
+    };
+    parts.less->observe<Click>([step](Click&) { step(-1); });
+    parts.more->observe<Click>([step](Click&) { step(1); });
+  });
+  hint(p, "Counters: the template names a behavior, code that finds the parts it needs. Break renames one.");
+  const flecs::entity row = spawn(
+      p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center});
+  const flecs::entity counter = findTemplate(world, "GalleryCounter");
+  const flecs::entity first = instantiate(row, counter);
+  instantiate(row, counter);
+  const flecs::entity value = part(counter, "value");
+  makeButton(row, "Break", {.textSize = 13.0F, .padding = {8, 2, 8, 2}}).observe<Click>([first, value](Click&) {
+    const bool broken = value.get<Part>().name != "value";
+    writeField<Part>(value, "name", broken ? "\"value\"" : "\"renamed\"");
+    afterEvents(first.world(), [first] {
+      flecs::world w = first.world();
+      syncTemplates(w);
+      updateBehaviors(w);  // both run by themselves in the frame; here for the report
+      const BehaviorErrors* errors = first.try_get<BehaviorErrors>();
+      report("counters %s", errors != nullptr ? errors->messages.front().c_str() : "work");
+    });
+  });
+}
+
 // Templates: cards that are instances of one template, from the template file
 // templates/gallery_card.plum (compiled in, see main.cpp). The buttons change the template:
 // its color role (Themed) and a badge entity reach every card; the second card keeps its own
@@ -938,6 +982,7 @@ void templatesPage(flecs::entity tabs) {
              save.reasons.empty() ? "" : (": " + save.reasons.front()).c_str());
     });
   });
+  addCounters(p);
 }
 
 flecs::entity buildGallery(flecs::entity root) {

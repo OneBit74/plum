@@ -12,6 +12,7 @@
 #include "plum/ecs/after_events.hpp"
 #include "plum/core/state.hpp"
 #include "plum/ecs/animation.hpp"
+#include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
@@ -843,6 +844,48 @@ flecs::entity recipeTemplates(flecs::entity root) {
   return row;
 }
 
+flecs::entity recipeBehaviors(flecs::entity root) {
+  // guide:begin recipe-behaviors
+  flecs::world world = root.world();
+  // The parts the code needs, by name; a part may be optional.
+  struct StepperParts {
+    plum::PartRef less{"less"};
+    plum::PartRef value{"value"};
+    plum::PartRef more{"more"};
+    plum::PartRef reset{"reset", plum::PartRef::Optional};
+  };
+  // The behavior: runs once for every instance of a template that names it.
+  plum::behavior<StepperParts>(world, "stepper", [](flecs::entity, const StepperParts& parts) {
+    const plum::State<int> count{0};
+    plum::bindText(parts.value, [count] { return std::to_string(count.get()); });
+    parts.less->observe<plum::Click>([count](plum::Click&) { count.set(count.peek() - 1); });
+    parts.more->observe<plum::Click>([count](plum::Click&) { count.set(count.peek() + 1); });
+    if (parts.reset) {
+      parts.reset->observe<plum::Click>([count](plum::Click&) { count.set(0); });
+    }
+  });
+
+  // The template: how a stepper looks, and the behavior it wants.
+  const flecs::entity stepper = plum::makeTemplate(
+      world, "Stepper",
+      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = glm::vec4{6}, .gap = 8,
+                            .align = plum::LayoutAlign::Center},
+      plum::surface(plum::ThemeColor::Window, plum::ThemeRadius::Control), plum::Behaviors{{"stepper"}});
+  plum::makeButton(stepper, "-").set<plum::Part>({"less"});
+  plum::makeLabel(stepper, "0").set<plum::Part>({"value"});
+  plum::makeButton(stepper, "+").set<plum::Part>({"more"});
+
+  // Each instance counts on its own.
+  const flecs::entity row = plum::spawn(
+      root, plum::Transform2D{.position = {20, 20}},
+      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = glm::vec4{12}, .gap = 8},
+      plum::LayoutItem{plum::SizeRule::fit(), plum::SizeRule::fit()});
+  plum::instantiate(row, stepper);
+  plum::instantiate(row, stepper);
+  // guide:end
+  return row;
+}
+
 }  // namespace
 
 const std::vector<Example>& examples() {
@@ -866,6 +909,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-panel", .title = "A laid-out panel with a label and a value", .build = recipePanel},
       {.name = "recipe-spawn", .title = "A storage card composed with spawn and bundles", .build = recipeSpawn},
       {.name = "recipe-templates", .title = "Three tags made from one template", .build = recipeTemplates},
+      {.name = "recipe-behaviors", .title = "Two steppers whose buttons work through a behavior", .build = recipeBehaviors},
       {.name = "recipe-dragging", .title = "A panel dragged by its header and a hand-made slider", .build = recipeDragging},
       {.name = "recipe-drag-drop", .title = "Rows reordered by drag and drop", .build = recipeDragAndDrop},
       {.name = "recipe-widgets", .title = "A slider, a dropdown, a reorderable list and a resize grip", .build = recipeWidgets},

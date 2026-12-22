@@ -39,6 +39,7 @@ add_executable(plum_tests
   tree_view_test.cpp
   clone_test.cpp
   templates_test.cpp
+  behaviors_test.cpp
   template_file_test.cpp
   template_folder_test.cpp
   split_pane_test.cpp

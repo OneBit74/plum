@@ -11,6 +11,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "behaviors_detail.hpp"
 #include "clone_detail.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/layout.hpp"
@@ -581,6 +582,12 @@ std::vector<flecs::entity> templatesOf(flecs::world& world) {
 }
 
 flecs::entity instantiate(flecs::entity parent, flecs::entity templ) {
+  const flecs::entity made = detail::copyTemplate(parent, templ);
+  detail::runBehaviors(made);
+  return made;
+}
+
+flecs::entity detail::copyTemplate(flecs::entity parent, flecs::entity templ) {
   if (!parent.is_valid() || !parent.is_alive() || !templ.is_valid() || !templ.is_alive() || !templ.has<Template>()) {
     return {};
   }
@@ -641,6 +648,9 @@ bool syncTemplates(flecs::world& world) {
       }
       changed = syncTemplate(world, root) || changed;
     }
+  }
+  if (changed) {
+    detail::checkAllBehaviors(world);  // instances may have got or lost parts
   }
   return changed;
 }

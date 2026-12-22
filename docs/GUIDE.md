@@ -656,6 +656,7 @@ Components by area:
 [state and bindings](#state-and-bindings) ·
 [undo](#undo-and-redo) ·
 [templates](#templates) ·
+[behaviors](#behaviors) ·
 [template files](#template-files) ·
 [settings kept between runs](#settings-kept-between-runs) ·
 [accessibility](#accessibility) ·
@@ -1889,7 +1890,7 @@ plum::writeField<plum::BoxVisual>(card, "color", R"({"x":1,"y":0,"z":0,"w":1})")
 |---|---|
 | `makeTemplate(world, name, components...)` | A new template (invalid when the name is taken) with `components` on its root (`compose`). It is a hidden flecs prefab under `plum.templates`: its contents are made with `spawn(template, ...)`, `makeLabel(template, ...)` and the like, and the engine's systems, layout and widgets never run on it, so it holds a widget's component (`Checkbox{...}`), not the parts the widget makes. |
 | `findTemplate(world, name)`, `templatesOf(world)`, `templateScope(world)` | A template by name; all of them in the order made; the scope entity that holds them. |
-| `instantiate(parent, template, components...)` | An instance as the last child of `parent`: copied by the rules of [`cloneSubtree`](#copying-an-entity-with-its-subtree) (root without a name, references inside the template pointing into the instance), each entity marked `InstanceOf`; `components` go on its root. Works in event handlers. Into a template's entity it makes a nested instance. Invalid when the template would end up inside itself (also through other templates). |
+| `instantiate(parent, template, components...)` | An instance (with its [behaviors](#behaviors) run) as the last child of `parent`: copied by the rules of [`cloneSubtree`](#copying-an-entity-with-its-subtree) (root without a name, references inside the template pointing into the instance), each entity marked `InstanceOf`; `components` go on its root. Works in event handlers. Into a template's entity it makes a nested instance. Invalid when the template would end up inside itself (also through other templates). |
 | `templateChanged(entity)` | Marks the template holding `entity` as changed. `writeField` on a template's entity does it (the Inspector's edits, their undo); after `set<C>()`, `spawn`, `destruct` or a new child order on a template's entities in code, call it. |
 | `syncTemplates(world)` | Brings the instances of changed templates up to date; `UiSystem::update` calls it at the start of the frame and after the event handlers (changes there show in the same frame). Not from event handlers. |
 | `part(instance, "name")`, `part(instance, "save.label")` | The instance's entity marked `Part{name}`; nested instances' parts only through a dotted path. Works on a template too. |
@@ -1918,6 +1919,56 @@ What a sync does, per template entity and instance entity:
   another component (`BoxVisual::color` under `Themed`) differs from the template's raw
   value, so a template change of it meets "another value" and is kept as an override.
   Change the source instead (`Themed::box`), as the recipe does.
+
+### Behaviors
+
+**data** + **function** · `ecs/behaviors.hpp`
+
+A template says how something looks; what it does is code. A **behavior** is such code,
+registered under a name with a contract: the parts it needs. A template names its
+behaviors, and each runs once for every instance. See the recipe
+[Behaviors](#behaviors-code-behind-a-template).
+
+```cpp
+struct SearchParts {                                  // the contract: only PartRef members
+  plum::PartRef field{"field"};
+  plum::PartRef go{"actions.go"};                     // a part of a nested instance
+  plum::PartRef clear{"clear", plum::PartRef::Optional};
+};
+plum::behavior<SearchParts>(world, "search", [](flecs::entity search, const SearchParts& parts) {
+  parts.go->observe<plum::Click>([field = parts.field.entity](plum::Click&) { ... });
+  if (parts.clear) { ... }                            // an optional part may be missing
+});
+// in a template file: node("Search", Behaviors{.names = {"search"}}, ...)
+const flecs::entity search = plum::makeTemplate(world, "Search", plum::Behaviors{{"search"}}, ...);
+plum::instantiate(panel, search);                     // the behavior has run on return
+```
+
+| Component | Kind | Meaning |
+|---|---|---|
+| `Behaviors{names}` | data | The behaviors of the entity, usually a template's root; they find their parts below it. Also works on an entity of no template, and on one instance (`instantiate(panel, search, Behaviors{{...}})` replaces the template's list). |
+| `BehaviorErrors{messages}` | written by the engine | On an entity some of whose behaviors cannot run: why. Shown in the Inspector; gone when all run. |
+
+| Function | Meaning |
+|---|---|
+| `behavior<Contract>(world, name, run)` | Registers `run(entity, const Contract&)`. `Contract` is a struct whose members are all `PartRef{"name"}` or `PartRef{"name", PartRef::Optional}` (an empty struct: no parts). A `PartRef` converts to its entity, and `->` calls the entity. False when the name is empty or taken. Register before making instances; those made earlier get it in the next frame. |
+| `behaviorProblems(entity)` | The missing parts and unknown names (`BehaviorProblem{entity, behavior, part, message}`) at `entity` and below. Works on a template, so a test or the start of the application can check that templates and code fit: `for (auto t : templatesOf(world)) behaviorProblems(t)`. |
+| `behaviorNames(world)`, `behaviorParts(world, name)` | What is registered, and the parts of a contract (`BehaviorPart{name, optional}`), for tools. |
+| `updateBehaviors(world)` | Runs behaviors that are due; `UiSystem::update` calls it after `syncTemplates`. |
+
+- **When:** at the end of `instantiate`, after the components given to it are set; values the
+  code changes afterwards (`part(made, "name")...`) come later. Instances made in event
+  handlers, copies (`cloneSubtree`) and entities given `Behaviors` get theirs in the frame's
+  update. Inner instances come before those around them. Never on a template itself.
+- **A missing part:** the behavior does not run at all, the entity gets `BehaviorErrors`, and
+  the message goes to stderr once per template. It runs as soon as the part is there.
+- **Template changes while running** (a reloaded file, an Inspector edit): when an instance
+  gets other parts or names, the behavior is detached and run again; other changes leave it
+  alone. Detaching removes what the behavior added below its entity while it ran: event
+  handlers, bindings (with the rows of `bindEach`) and entities. Components it set, and what
+  it did elsewhere (a handler on the root, a posted task), stay. Its captured `State`s start
+  anew: keep what must survive in a component of the instance, or in the application's data.
+- Behaviors run outside event handlers, so they may create handlers and entities freely.
 
 ### Template files
 
@@ -3206,6 +3257,54 @@ plum::writeField<plum::Themed>(plum::part(tag, "dot"), "box", R"(["Accent"])");
 ```
 
 <img src="images/recipe-templates.png" width="329" alt="Three tags made from one template">
+<!-- /guide-example -->
+
+### Behaviors: code behind a template
+
+Two steppers from one template. The template names the behavior `stepper`; the code gets
+the parts it needs by name and runs for each instance (see [Behaviors](#behaviors)).
+
+<!-- guide-example: recipe-behaviors -->
+```cpp
+flecs::world world = root.world();
+// The parts the code needs, by name; a part may be optional.
+struct StepperParts {
+  plum::PartRef less{"less"};
+  plum::PartRef value{"value"};
+  plum::PartRef more{"more"};
+  plum::PartRef reset{"reset", plum::PartRef::Optional};
+};
+// The behavior: runs once for every instance of a template that names it.
+plum::behavior<StepperParts>(world, "stepper", [](flecs::entity, const StepperParts& parts) {
+  const plum::State<int> count{0};
+  plum::bindText(parts.value, [count] { return std::to_string(count.get()); });
+  parts.less->observe<plum::Click>([count](plum::Click&) { count.set(count.peek() - 1); });
+  parts.more->observe<plum::Click>([count](plum::Click&) { count.set(count.peek() + 1); });
+  if (parts.reset) {
+    parts.reset->observe<plum::Click>([count](plum::Click&) { count.set(0); });
+  }
+});
+
+// The template: how a stepper looks, and the behavior it wants.
+const flecs::entity stepper = plum::makeTemplate(
+    world, "Stepper",
+    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = glm::vec4{6}, .gap = 8,
+                          .align = plum::LayoutAlign::Center},
+    plum::surface(plum::ThemeColor::Window, plum::ThemeRadius::Control), plum::Behaviors{{"stepper"}});
+plum::makeButton(stepper, "-").set<plum::Part>({"less"});
+plum::makeLabel(stepper, "0").set<plum::Part>({"value"});
+plum::makeButton(stepper, "+").set<plum::Part>({"more"});
+
+// Each instance counts on its own.
+const flecs::entity row = plum::spawn(
+    root, plum::Transform2D{.position = {20, 20}},
+    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = glm::vec4{12}, .gap = 8},
+    plum::LayoutItem{plum::SizeRule::fit(), plum::SizeRule::fit()});
+plum::instantiate(row, stepper);
+plum::instantiate(row, stepper);
+```
+
+<img src="images/recipe-behaviors.png" width="317" alt="Two steppers whose buttons work through a behavior">
 <!-- /guide-example -->
 
 ### Copying an entity with its subtree

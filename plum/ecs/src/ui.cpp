@@ -8,6 +8,7 @@
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/animation.hpp"
+#include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
@@ -73,6 +74,7 @@ UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard) {
   registerUiThreadComponents(world);
   registerNativeWindowComponents(world);
   registerPersistenceComponents(world);
+  registerBehaviorComponents(world);
   containers_ = world.query_builder<const LayoutContainer>().cached().build();
 }
 
@@ -87,6 +89,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   flecs::world world = root.world();
   runPosted(world);  // what other threads handed over (UiPoster)
   syncTemplates(world);  // template changes reach their instances before anything reads them
+  updateBehaviors(world);  // code behind new and changed instances
   updateAnimations(world, input.seconds);
   updateBindings(world);  // States changed by code, posts and animations reach their widgets
   if (settings_ != nullptr) {
@@ -194,6 +197,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   const bool queued = !world.get<AfterEventsQueue>().actions.empty();
   runAfterEvents(world);  // what handlers queued with afterEvents()
   const bool synced = syncTemplates(world);  // templates that handlers changed
+  const bool behaved = updateBehaviors(world);  // instances that handlers made
   // The user changed bound widgets (States follow) or handlers set States (widgets follow).
   const bool bound = updateBindings(world);
   // Followed fields (Transition, Spring) that handlers or bindings set: they start moving
@@ -215,7 +219,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   // A handler changed a widget's state (opened a menu, toggled a switch): run the widgets
   // again, or its popup or parts would follow one frame late.
   const bool widgets = detail::takeWidgetsChanged(world);
-  if (widgets || queued || synced || bound || followed || accessed || inputRan) {
+  if (widgets || queued || synced || behaved || bound || followed || accessed || inputRan) {
     PLUM_ZONE_SCOPED_N("Layout after events");
     layOutAndPlaceWidgets(roots, renderer, widgets || bound);
   }
@@ -256,6 +260,7 @@ void UiSystem::applyDevChanges(flecs::entity root, IRenderer& renderer) {
   PLUM_ZONE_SCOPED_N("Layout after dev changes");
   flecs::world world = root.world();
   syncTemplates(world);  // an edited template's instances follow
+  updateBehaviors(world);
   std::vector<flecs::entity> roots{root};
   for (const auto& [id, native] : natives_) {
     roots.push_back(world.entity(id));

@@ -45,6 +45,8 @@ class Binding {
   virtual ~Binding() = default;
   /// Brings `entity` and the States up to date; returns whether it ran or wrote anything.
   virtual bool update(flecs::entity entity) = 0;
+  /// The binding is taken off its living entity (a behavior is detached, see behaviors.hpp).
+  virtual void ended() {}
 };
 
 /// Runs `fn` when a State it read last time changed (and on the first update).
@@ -128,6 +130,16 @@ class EachBinding final : public Binding {
       return any;
     }
     return reconcile(container) || any;
+  }
+
+  /// The rows go with their list.
+  void ended() override {
+    for (const Row& row : rows_) {
+      if (row.made && row.entity.is_alive()) {
+        row.entity.destruct();
+      }
+    }
+    rows_.clear();
   }
 
  private:

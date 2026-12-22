@@ -8,9 +8,11 @@
 
 #include <glm/glm.hpp>
 
+#include "behaviors_detail.hpp"
 #include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/animation.hpp"
+#include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
@@ -517,6 +519,9 @@ void registerOtherReflection(flecs::world& world) {
       .member(&OverriddenField::field, "field");
   reflectVector<OverriddenField>(world);
   as<TemplateOverrides>(world, kComputed).member(&TemplateOverrides::fields, "fields");
+  as<Behaviors>(world, kEditable).member(&Behaviors::names, "names");
+  as<BehaviorErrors>(world, kComputed).member(&BehaviorErrors::messages, "messages");
+  internal<detail::AttachedBehaviors>(world);
 }
 
 // Every engine member that holds a color, by name: tools show a color picker for them.
@@ -567,7 +572,7 @@ void registerGroups(flecs::world& world) {
           TreeView>(world, kGroups[6]);
   inGroup<Tabs, SplitPane, DockSpace, ResizeHandle, ReorderableChildren>(world, kGroups[7]);
   inGroup<ContextMenu, Tooltip, Modal, NativeWindow>(world, kGroups[8]);
-  inGroup<Accessible, Persist, Animated, Part>(world, kGroups[9]);
+  inGroup<Accessible, Persist, Animated, Part, Behaviors>(world, kGroups[9]);
 }
 
 void registerComponents(flecs::world& world) {
