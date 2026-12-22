@@ -304,7 +304,7 @@ TEST_F(DetailPanelTest, TheAddComponentListIsGroupedByWhatTheComponentsAreFor) {
   EXPECT_THAT(list.options, ::testing::Not(::testing::Contains("BoxVisual"))) << "the box has one";
 }
 
-TEST_F(DetailPanelTest, TagsAndComputedComponentsShareAFoldingSection) {
+TEST_F(DetailPanelTest, TagsAndComputedComponentsHaveAFoldingSectionEach) {
   const flecs::entity column = spawn(root, LayoutContainer{.direction = LayoutDirection::Column});
   const flecs::entity box = spawn(column, BoxVisual{.size = {40, 20}}, LayoutItem{SizeRule::fixed(40), SizeRule::fixed(20)},
                                   KeepsFocus{});
@@ -322,20 +322,25 @@ TEST_F(DetailPanelTest, TagsAndComputedComponentsShareAFoldingSection) {
     }
     return e.is_valid();
   };
-  const flecs::entity title = label("Tags and computed");
-  ASSERT_TRUE(title.is_valid());
-  const flecs::entity header = title.parent();
-  const flecs::entity section = header.parent();
+  ASSERT_TRUE(label("Tags").is_valid());
+  ASSERT_TRUE(label("Computed").is_valid());
+  const flecs::entity tags = label("Tags").parent().parent();  // label, header, section
+  const flecs::entity computed = label("Computed").parent().parent();
   // The tags by name, those the application sets with a remove button; the computed
   // components with their values; not what the application sets.
-  for (const std::string_view name : {"KeepsFocus", "Marked", "LayoutRect", "WorldTransform2D"}) {
+  for (const std::string_view name : {"KeepsFocus", "Marked"}) {
     ASSERT_TRUE(label(name).is_valid()) << name;
-    EXPECT_TRUE(isInside(label(name), section)) << name;
+    EXPECT_TRUE(isInside(label(name), tags)) << name;
   }
-  EXPECT_FALSE(isInside(label("BoxVisual"), section));
+  for (const std::string_view name : {"LayoutRect", "WorldTransform2D"}) {
+    ASSERT_TRUE(label(name).is_valid()) << name;
+    EXPECT_TRUE(isInside(label(name), computed)) << name;
+  }
+  EXPECT_FALSE(isInside(label("BoxVisual"), tags));
+  EXPECT_FALSE(isInside(label("BoxVisual"), computed));
   const flecs::entity size = dev::detailEditor(ui, world.component<LayoutRect>(), "size");
   ASSERT_TRUE(size.is_valid());
-  EXPECT_TRUE(isInside(size, section));
+  EXPECT_TRUE(isInside(size, computed));
   const auto removeOf = [&](const std::string& name) {
     return findInInspector<Tooltip>(ui, [&](const Tooltip& t) { return t.text == "Remove " + name; });
   };
@@ -354,21 +359,32 @@ TEST_F(DetailPanelTest, TagsAndComputedComponentsShareAFoldingSection) {
   frame();
   EXPECT_TRUE(box.has<KeepsFocus>());
 
-  // Its header folds it, and it stays folded for the next entity.
-  const flecs::entity shown = label("Tags and computed").parent();
-  inInspector(ui, [shown] { shown.emit<Click>({}); });
+  // Each folds on its own, and stays folded for the next entity.
+  const auto isFolded = [&](std::string_view title) {
+    const flecs::entity header = label(title).parent();
+    bool hidden = false;
+    header.parent().children([&](flecs::entity c) { hidden = hidden || (c != header && c.has<Hidden>()); });
+    return hidden;
+  };
   frame();
+  const flecs::entity header = label("Computed").parent();
+  inInspector(ui, [header] { header.emit<Click>({}); });
+  frame();
+  EXPECT_TRUE(isFolded("Computed"));
+  EXPECT_FALSE(isFolded("Tags"));
+  const flecs::entity other = spawn(column, BoxVisual{.size = {10, 10}}, LayoutItem{}, KeepsFocus{});
+  dev::select(ui, other);
+  frame();
+  frame();
+  EXPECT_TRUE(isFolded("Computed"));
+  EXPECT_FALSE(isFolded("Tags"));
+
+  // Left out when there is nothing for it.
   dev::select(ui, column);
   frame();
   frame();
-  flecs::entity body = dev::detailEditor(ui, world.component<LayoutRect>(), "size");
-  ASSERT_TRUE(body.is_valid());
-  const flecs::entity next = label("Tags and computed").parent().parent();
-  while (body.parent() != next) {
-    body = body.parent();
-    ASSERT_TRUE(body.is_valid());
-  }
-  EXPECT_TRUE(body.has<Hidden>());
+  EXPECT_FALSE(label("Tags").is_valid());
+  EXPECT_TRUE(label("Computed").is_valid());
 }
 
 TEST_F(DetailPanelTest, TheBreadcrumbSelectsAnAncestor) {

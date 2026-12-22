@@ -2,9 +2,9 @@
 
 // The Inspector's detail panel (design note, part F): the components of the selected
 // entity of the application's world, one collapsible section each, with an editor per
-// described field; tags and what the engine computes share a section below them. Editors
-// follow the application's values every frame (except a text being typed); edits, and
-// adding or removing components, are undo steps.
+// described field; below them a section with the tags and one with what the engine
+// computes. Editors follow the application's values every frame (except a text being
+// typed); edits, and adding or removing components, are undo steps.
 
 #include <functional>
 #include <memory>
@@ -80,8 +80,8 @@ class DetailPanel {
   };
   Foldable addFoldable(flecs::entity parent, flecs::entity_t key, const std::string& title);
   void addSection(flecs::entity parent, flecs::entity component);
-  // The section of the entity's tags (a chip each) and computed components.
-  void addTagsAndComputed(const std::vector<flecs::entity>& tags, const std::vector<flecs::entity>& computed);
+  // The section of the entity's tags, a chip each.
+  void addTags(const std::vector<flecs::entity>& tags);
   void addTag(flecs::entity parent, flecs::entity tag);
   // Whether the shown entity is an instance's and its template lacks `component`.
   [[nodiscard]] bool isAddedHere(flecs::entity component) const;
@@ -122,7 +122,7 @@ class DetailPanel {
   bool built_{false};
   FieldEditors fields_;
   std::vector<std::unique_ptr<Section>> sections_;
-  // Components whose sections are folded (kept between entities); 0: tags and computed.
+  // Components whose sections are folded (kept between entities), and kTagsKey, kComputedKey.
   std::set<flecs::entity_t> folded_;
   std::vector<flecs::entity_t> addable_;  // the Add dropdown's components, in its order
 };

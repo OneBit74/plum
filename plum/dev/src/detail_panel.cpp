@@ -1,6 +1,6 @@
 // The Inspector's detail panel (detail_panel.hpp): a section per component of the selected
-// entity, and one for its tags and computed components; the fields' rows are
-// field_editors.cpp's.
+// entity, those the engine computes inside one of their own, and one for its tags; the
+// fields' rows are field_editors.cpp's.
 #include "detail_panel.hpp"
 
 #include <algorithm>
@@ -35,6 +35,10 @@ struct DetailPanel::Section {
 };
 
 namespace {
+
+// folded_'s keys of the sections that are no component's (no entity has these ids).
+constexpr flecs::entity_t kTagsKey = 0;
+constexpr flecs::entity_t kComputedKey = ~flecs::entity_t{0};
 
 constexpr std::string_view kFolded = "\xE2\x80\xBA";    // U+203A, as the tree view's arrows
 constexpr std::string_view kUnfolded = "\xE2\x8C\x84";  // U+2304
@@ -320,7 +324,7 @@ void DetailPanel::build() {
   targetTable_ = ecs_get_table(app, target_);
   // Its components (pairs such as ChildOf and the name are the tree's business): what the
   // application sets first, then components nobody described, then a section with the tags
-  // and what the engine computes; by name within each. Internal ones are only counted.
+  // and one with what the engine computes; by name within each. Internal ones are only counted.
   std::vector<flecs::entity> components;
   std::vector<flecs::entity> tags;
   std::vector<flecs::entity> computed;
@@ -349,8 +353,14 @@ void DetailPanel::build() {
   for (const flecs::entity component : components) {
     addSection(content_, component);
   }
-  if (!tags.empty() || !computed.empty()) {
-    addTagsAndComputed(tags, computed);
+  if (!tags.empty()) {
+    addTags(tags);
+  }
+  if (!computed.empty()) {
+    const flecs::entity body = addFoldable(content_, kComputedKey, "Computed").body;
+    for (const flecs::entity component : computed) {
+      addSection(body, component);
+    }
   }
   if (internal > 0) {
     makeLabel(content_, "+ " + std::to_string(internal) + " internal component" + (internal == 1 ? "" : "s"), size_,
@@ -452,17 +462,12 @@ flecs::entity DetailPanel::addRemoveButton(flecs::entity parent, flecs::entity c
   return remove;
 }
 
-void DetailPanel::addTagsAndComputed(const std::vector<flecs::entity>& tags, const std::vector<flecs::entity>& computed) {
-  const flecs::entity body = addFoldable(content_, 0, "Tags and computed").body;
-  if (!tags.empty()) {
-    const flecs::entity chips =
-        spawn(body, LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .align = LayoutAlign::Center, .wrap = true});
-    for (const flecs::entity tag : tags) {
-      addTag(chips, tag);
-    }
-  }
-  for (const flecs::entity component : computed) {
-    addSection(body, component);
+void DetailPanel::addTags(const std::vector<flecs::entity>& tags) {
+  const flecs::entity chips =
+      spawn(addFoldable(content_, kTagsKey, "Tags").body,
+            LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .align = LayoutAlign::Center, .wrap = true});
+  for (const flecs::entity tag : tags) {
+    addTag(chips, tag);
   }
 }
 
@@ -488,9 +493,7 @@ void DetailPanel::addTag(flecs::entity parent, flecs::entity tag) {
 void DetailPanel::addSection(flecs::entity parent, flecs::entity component) {
   const std::optional<ComponentRole> role = componentRole(component);
   const auto [header, body] = addFoldable(parent, component.id(), nameOf(component));
-  if (role == ComponentRole::Computed) {
-    makeLabel(header, "computed", size_, ThemeColor::TextDim);
-  } else if (isAddedHere(component)) {
+  if (isAddedHere(component)) {
     makeLabel(header, "added here", size_, ThemeColor::Focus);  // the template has none
   } else if (!role) {
     makeLabel(header, "not described", size_, ThemeColor::TextDim);
