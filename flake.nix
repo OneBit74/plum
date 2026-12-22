@@ -194,7 +194,7 @@
           postFixup = "";  # no sandbox to wrap
         });
 
-        # The cross builds (web, Windows) compile their dependencies from these pinned
+        # The cross builds (web, Windows, portable Linux) compile their dependencies from these pinned
         # sources (cmake/cross-dependencies); shaders are compiled by the native shaderc.
         crossSources = {
           PLUM_BGFX_CMAKE_SRC = "${bgfx-cmake}";
@@ -233,6 +233,20 @@
             export LD_LIBRARY_PATH=${lib.makeLibraryPath runtimeLibs}:/run/opengl-driver/lib:$LD_LIBRARY_PATH
           '';
         };
+        # Linux programs that run without nix, on Debian 12 and newer (preset "linux-portable").
+        linuxPortable = debianArch: pkgs.callPackage ./nix/linux-portable.nix { inherit debianArch; };
+        linuxPortableShell = debianArch: pkgs.mkShellNoCC (crossSources // {
+          packages = with pkgs; [
+            cmake
+            ninja
+            ccache
+            dpkg  # the .deb (cmake/PlumDeb.cmake)
+          ];
+          PLUM_LINUX_TOOLCHAIN = "${linuxPortable debianArch}";
+          # Without nixpkgs' patches: they link the X11 libraries GLFW looks for at run time.
+          PLUM_GLFW_SRC = "${pkgs.glfw.src}";
+          PLUM_GTEST_SRC = "${pkgs.srcOnly pkgs.gtest}";
+        });
       in
       lib.recursiveUpdate {
         packages.default = plum;
@@ -250,7 +264,13 @@
           program = "${plum}/bin/sandbox";
         };
 
+        packages.linux-portable-toolchain = linuxPortable "amd64";
+        packages.linux-portable-toolchain-arm64 = linuxPortable "arm64";
+
         devShells.default = devShell;
+        # Linux programs for other distributions, x86_64 and ARM.
+        devShells.linux-portable = linuxPortableShell "amd64";
+        devShells.linux-portable-arm64 = linuxPortableShell "arm64";
         # Same, plus the GLES build of bgfx for the "gles" CMake preset.
         devShells.gles = devShell.overrideAttrs { PLUM_BGFX_GLES_DIR = "${bgfx-gles}/lib/cmake/bgfx"; };
         # Emscripten build (WebAssembly + WebGL2), "web" CMake preset.

@@ -3,14 +3,14 @@
 # that says what a lane does: tools/check.sh runs them all on the Mac, hosted CI
 # (.github/workflows/ci.yml) runs `web` and `windows` through it.
 #
-#   tools/check-lane.sh mac|tidy|linux|web|windows|asan|template
+#   tools/check-lane.sh mac|tidy|linux|web|windows|portable|asan|template
 #
 # PLUM_CHECK_PROFILES: where the dev shells' profiles go (GC roots; default .nix-profiles).
 # PLUM_SCREENSHOTS: where the web lane puts its screenshots (default build/web).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-lane="${1:?usage: tools/check-lane.sh mac|tidy|linux|web|windows|asan|template}"
+lane="${1:?usage: tools/check-lane.sh mac|tidy|linux|web|windows|portable|asan|template}"
 profiles="${PLUM_CHECK_PROFILES:-$PWD/.nix-profiles}"
 mkdir -p "$profiles"
 
@@ -128,6 +128,17 @@ case "$lane" in
       # The directory is made first, so the tests running side by side do not all make it.
       "$PLUM_WINE" wineboot -i
       ctest --preset windows -j 4'
+    ;;
+  portable)
+    # x86_64, what most people run; the programs run in Debian containers, emulated on this Mac.
+    in_shell linux-portable linux-portable '
+      # CMake keeps the compiler of the first run: begin anew when the toolchain changed.
+      cache=build/linux-portable/CMakeCache.txt
+      fresh=""
+      if [[ -f "$cache" ]] && ! grep -q "$PLUM_LINUX_TOOLCHAIN/" "$cache"; then fresh=--fresh; fi
+      cmake --preset linux-portable $fresh
+      cmake --build --preset linux-portable
+      tools/linux-portable-test.sh linux-portable'
     ;;
   template)
     tools/starter-test.sh

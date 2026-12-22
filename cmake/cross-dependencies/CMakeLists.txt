@@ -1,26 +1,27 @@
-# PLUM's dependencies for the cross builds (the web with Emscripten, Windows), built from their pinned sources and
+# PLUM's dependencies for the cross builds (the web with Emscripten, Windows, portable Linux), built from their pinned sources and
 # installed into a prefix with CMake packages, so the build finds them with
 # find_package like the native one, and an installed cross-built PLUM's PlumConfig.cmake can find
 # them again. cmake/PlumCrossDependencies.cmake configures, builds and installs this project
 # when the prefix is missing or its sources changed.
 #
-# Sources come from these variables (`nix develop .#web` and `.#windows` set them as environment
+# Sources come from these variables (`nix develop .#web`, `.#windows` and `.#linux-portable` set them as environment
 # variables; they can also be passed with -D): PLUM_FLECS_SRC, PLUM_FRUIT_SRC,
 # PLUM_FREETYPE_SRC, PLUM_HARFBUZZ_SRC, PLUM_GLM_INCLUDE, PLUM_BGFX_CMAKE_SRC, PLUM_BX_SRC,
-# PLUM_BIMG_SRC, PLUM_BGFX_SRC, and for Windows PLUM_GLFW_SRC.
+# PLUM_BIMG_SRC, PLUM_BGFX_SRC, and except for the web PLUM_GLFW_SRC.
 #
 # Installed packages: flecs, Fruit (headers and library; PLUM's FindFruit.cmake finds it),
-# freetype, harfbuzz, glm, bgfx (bgfx::bgfx, bx, bimg, bimg_decode), on Windows glfw3.
+# freetype, harfbuzz, glm, bgfx (bgfx::bgfx, bx, bimg, bimg_decode), except on the web glfw3; their licenses in
+# share/licenses/plum.
 cmake_minimum_required(VERSION 3.28)
 project(PlumCrossDependencies LANGUAGES C CXX)
 
-if(NOT EMSCRIPTEN AND NOT WIN32)
-  message(FATAL_ERROR "PlumCrossDependencies is for the web and Windows builds (use their toolchain files)")
+if(NOT EMSCRIPTEN AND NOT WIN32 AND NOT PLUM_LINUX_PORTABLE)
+  message(FATAL_ERROR "PlumCrossDependencies is for the web, Windows and portable Linux builds (use their toolchain files)")
 endif()
 
 set(source_vars PLUM_FLECS_SRC PLUM_FRUIT_SRC PLUM_FREETYPE_SRC PLUM_HARFBUZZ_SRC PLUM_GLM_INCLUDE
             PLUM_BGFX_CMAKE_SRC PLUM_BX_SRC PLUM_BIMG_SRC PLUM_BGFX_SRC)
-if(WIN32)
+if(NOT EMSCRIPTEN)
   list(APPEND source_vars PLUM_GLFW_SRC)
 endif()
 foreach(var IN LISTS source_vars)
@@ -78,6 +79,9 @@ set(BGFX_INSTALL ON CACHE BOOL "" FORCE)
 set(BGFX_CUSTOM_TARGETS OFF CACHE BOOL "" FORCE)
 if(EMSCRIPTEN)
   set(BGFX_OPENGLES_VERSION 30 CACHE STRING "" FORCE)
+elseif(PLUM_LINUX_PORTABLE)
+  # Vulkan and OpenGL are bgfx's own choice on Linux. PLUM's windows are X11 ones there.
+  set(BGFX_WITH_WAYLAND OFF CACHE BOOL "" FORCE)
 else()
   add_compile_definitions(BGFX_CONFIG_RENDERER_VULKAN=1 BGFX_CONFIG_RENDERER_OPENGL=43)
 endif()
@@ -111,9 +115,35 @@ install(TARGETS glm EXPORT glm-targets)
 install(EXPORT glm-targets NAMESPACE glm:: FILE glmConfig.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/glm)
 
 # GLFW: its own package (glfw3, target "glfw"). The web uses Emscripten's port.
-if(WIN32)
+if(NOT EMSCRIPTEN)
+  set(GLFW_BUILD_WAYLAND OFF CACHE BOOL "" FORCE)  # Linux: X11 (XWayland on Wayland desktops)
+  if(PLUM_LINUX_PORTABLE)
+    # Names, not the sysroot's files: GLFW's package mentions them to the projects using it.
+    set(RT_LIBRARY rt CACHE STRING "" FORCE)
+    set(MATH_LIBRARY m CACHE STRING "" FORCE)
+  endif()
   set(GLFW_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
   set(GLFW_BUILD_TESTS OFF CACHE BOOL "" FORCE)
   set(GLFW_BUILD_DOCS OFF CACHE BOOL "" FORCE)
   add_subdirectory("${PLUM_GLFW_SRC}" glfw SYSTEM)
+endif()
+
+# Programs contain these libraries, so what is given away needs their licenses (the ones of
+# what bgfx, bx and bimg bundle included).
+foreach(var IN LISTS source_vars)
+  if(var STREQUAL "PLUM_BGFX_CMAKE_SRC")
+    continue()
+  endif()
+  string(REGEX REPLACE "^PLUM_(.*)_(SRC|INCLUDE)$" "\\1" name ${var})
+  string(TOLOWER ${name} name)
+  file(GLOB_RECURSE files RELATIVE "${${var}}" "${${var}}/LICENSE*" "${${var}}/COPYING*" "${${var}}/copying.txt"
+    "${${var}}/FTL.TXT")
+  list(FILTER files EXCLUDE REGEX "(^|/)(examples|tests?|tools|perf|bazel)/")
+  foreach(file IN LISTS files)
+    get_filename_component(directory "${file}" DIRECTORY)
+    install(FILES "${${var}}/${file}" DESTINATION "share/licenses/plum/${name}/${directory}")
+  endforeach()
+endforeach()
+if(PLUM_LINUX_PORTABLE)
+  install(FILES "${PLUM_LINUX_TOOLCHAIN}/licenses/libcxx.txt" DESTINATION share/licenses/plum)
 endif()

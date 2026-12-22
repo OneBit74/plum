@@ -10,26 +10,14 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-machine=plum-linux
 image=docker.io/nixos/nix@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90  # 2.36.1
 commit="$(git rev-parse HEAD)"
 repository="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
 
-command -v podman >/dev/null || { echo "check-linux-vm: needs podman (brew install podman)" >&2; exit 1; }
-if ! podman machine inspect "$machine" >/dev/null 2>&1; then
-  podman machine init --cpus 4 --memory 6144 --disk-size 40 "$machine"
-fi
-started=0
-if [[ "$(podman machine inspect --format '{{.State}}' "$machine")" != running ]]; then
-  podman machine start "$machine"
-  started=1
-fi
-# Gives the memory back, but leaves a machine alone that was running already.
-cleanup() { [[ "$started" == 0 ]] || podman machine stop "$machine" >/dev/null || true; }
-trap cleanup EXIT
+source tools/linux-vm.sh
 
 [[ $# -gt 0 ]] || set -- tools/check-lane.sh linux
-podman --connection "$machine" run --rm --init \
+linux_podman run --rm --init \
   -v "$repository:/repository:ro" -v plum-nix:/nix -v plum-work:/work \
   -e COMMIT="$commit" -e PLUM_CHECK_PROFILES=/work/profiles \
   -e NIX_CONFIG="experimental-features = nix-command flakes" \

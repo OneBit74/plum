@@ -6,6 +6,7 @@
 #   GENERATOR, CXX_COMPILER, PREFIX_PATH         as in the build, for the consumer project
 #   DEPENDENCY_DIRS   "<package>_DIR=<dir>" entries for the dependencies' CMake packages
 #   TOOLCHAIN_FILE    optional: the build's toolchain (the web: Emscripten's; Windows)
+#   RELOCATABLE       optional: the package is for machines without nix, no path into its store
 #   RUNNER            optional: what runs package_check (the web: node; Windows programs: Wine)
 # Lists in PREFIX_PATH and DEPENDENCY_DIRS are separated by "|" (ctest splits arguments at ";").
 
@@ -46,6 +47,9 @@ foreach(file IN LISTS config_files)
   string(FIND "${text}" "${PLUM_SOURCE_DIR}/plum" at_source)
   if(NOT at_build EQUAL -1 OR NOT at_source EQUAL -1)
     message(FATAL_ERROR "${file} refers to PLUM's build or source tree")
+  endif()
+  if(RELOCATABLE AND text MATCHES "/nix/store/[^\n]*")
+    message(FATAL_ERROR "${file} refers to the nix store: ${CMAKE_MATCH_0}")
   endif()
 endforeach()
 
