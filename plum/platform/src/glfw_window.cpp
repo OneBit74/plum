@@ -37,7 +37,7 @@ EM_JS(void, plum_install_paste_listener, (void* window), {
     const lf = String.fromCharCode(10);
     const cr = String.fromCharCode(13);
     for (const ch of text.split(cr + lf).join(lf).split(cr).join(lf)) {
-      _engine_paste_codepoint(window, ch.codePointAt(0));
+      _plum_paste_codepoint(window, ch.codePointAt(0));
     }
     event.preventDefault();
   });

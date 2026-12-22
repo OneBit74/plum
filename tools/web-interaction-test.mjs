@@ -255,6 +255,18 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: Name submitted "hi"/, 'submit');
   });
+  await step('text pasted into a text field arrives', async () => {
+    await click(NameField.x, NameField.y);
+    await send('Runtime.evaluate', {
+      expression: `{
+        const data = new DataTransfer();
+        data.setData('text/plain', ' p\u00e4sted');
+        document.activeElement.dispatchEvent(new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }));
+      }`,
+    });
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: Name submitted "hi p\u00e4sted"/, 'submit');
+  });
   await step('a dropdown opens and picks an option with the keyboard', async () => {
     await click(QualityDropdown.x, QualityDropdown.y);  // opens it and focuses it
     await sleep(150);
