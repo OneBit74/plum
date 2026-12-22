@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Dev mode: the Inspector lives in a flecs world of its own with its own UiSystem (design
 // note, part B and decision D3), driven from the application's UiSystem through its dev hook:
 // after each application update the Inspector's world is updated (while dev mode is on),

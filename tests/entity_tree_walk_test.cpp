@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The internal helpers for walking up the tree and taking points into an entity's coordinates.
 #include "entity_tree_walk.hpp"
 

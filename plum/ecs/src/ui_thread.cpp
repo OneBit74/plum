@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/ui_thread.hpp"
 
 #include <mutex>

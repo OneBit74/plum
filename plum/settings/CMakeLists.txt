@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Settings kept between runs (SettingsStore): a file per user on the desktop, localStorage
 # in a browser. No third-party code; tests use it with the memory backend or a temporary file.
 add_library(plum_settings STATIC src/settings_store.cpp)

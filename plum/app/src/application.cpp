@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "plum/app/application.hpp"
 
 #include <algorithm>

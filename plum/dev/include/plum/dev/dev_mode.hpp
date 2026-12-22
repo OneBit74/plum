@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Dev mode: the Inspector, a window of its own that looks into the application's UI

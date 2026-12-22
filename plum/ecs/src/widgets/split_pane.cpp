@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // SplitPane: panes side by side or stacked, with dividers that share the room between them.
 //
 // The panes get percent rules in the proportions of the ratios that add up to 100%, and the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's Assets panel (plum/dev/src/asset_browser.cpp): the application's asset
 // folder as a tree that reads folders as they are expanded, and previews of images (fitted,
 // over a checkered backdrop) and fonts (sample lines in a script the font has).

@@ -1,4 +1,5 @@
 $input v_color0, v_color1, v_texcoord0, v_texcoord1, v_texcoord2, v_texcoord3
+// SPDX-License-Identifier: MPL-2.0
 
 // Rounded boxes with an optional border, antialiased from the signed distance to the
 // shape. Keep in step with roundedBoxDistance() in render/box.hpp.

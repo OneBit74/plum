@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 #pragma once
 
 // Moves example code from guide_examples.cpp into docs/GUIDE.md and checks it there.

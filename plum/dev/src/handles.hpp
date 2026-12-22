@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // The Inspector's selection overlay and its handles (design note, part H; decision D10): the

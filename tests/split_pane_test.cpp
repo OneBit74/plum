@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // SplitPane: panes in proportion to their ratios, dividers that move them (pointer and keys).
 #include <gtest/gtest.h>
 

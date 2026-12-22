@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Snapping dragged items onto SnapPoints: the search PointerInteraction runs every drag

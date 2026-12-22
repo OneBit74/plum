@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Templates: see templates.hpp. ALGORITHMS.md ("Template sync") describes the sync.
 #include "plum/ecs/templates.hpp"
 

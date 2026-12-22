@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # AccessKit's C binding (accesskit-c) is not packaged in nixpkgs, so we build it here from
 # the pinned flake input (see flake.nix). AccessKit is written in Rust: the Rust toolchain
 # is only needed inside this derivation; the engine links the resulting static library

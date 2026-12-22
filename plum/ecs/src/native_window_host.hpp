@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Internal: the OS windows of NativeWindow entities, with what each needs of its own (render
 // surface, input state, screen-reader connection). UiSystem owns one.
 #pragma once

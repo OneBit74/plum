@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // The Inspector's Theme panel: the application's named themes (plum/ecs/themes.hpp) to

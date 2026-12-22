@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // The Gallery window: what the other windows do not show, on vertical, closable tabs that
 // can be torn off into windows of their own (drag a tab out of the bar) and dragged back.
 // Scrolling: a horizontal strip (Shift+wheel, its bar, Tab) with tooltips that follow the

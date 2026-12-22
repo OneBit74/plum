@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Clipping by scroll containers (and text fields), shared by the scene pass and picking.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Tree view: rows for the visible items, kept per key; expand/collapse, selection, keyboard.
 #include "widget_parts.hpp"
 #include "../double_click.hpp"

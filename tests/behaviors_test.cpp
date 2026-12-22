@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Behaviors (plum/ecs/behaviors.hpp): code named by templates runs once per instance with
 // its parts, is reported when parts are missing, and is taken off and run again when a
 // template change gives the instance other parts.

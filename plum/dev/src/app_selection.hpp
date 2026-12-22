@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Selecting in the application's own windows (select mode, Alt+click), with the hover

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // Logs the stack of uncaught errors (including WebAssembly traps) on one line, which
 // browsers otherwise often report without one.
 function engineLogUncaught(error) {

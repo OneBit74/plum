@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "plum/render/draw_list.hpp"
 
 #include <algorithm>

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Reflection of the engine's components (flecs meta). See reflection.hpp.
 #include "plum/ecs/reflection.hpp"
 

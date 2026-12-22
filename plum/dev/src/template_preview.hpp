@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // An entity of a template has no place in the application: to look at it and to drag its

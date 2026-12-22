@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Tooltip: a small popup below the hovered entity after a delay.
 #include "widget_parts.hpp"
 

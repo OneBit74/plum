@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's structure editing; see tree_edit.hpp.
 #include "tree_edit.hpp"
 #include "counted_step.hpp"

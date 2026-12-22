@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Screen readers. The interface (types, IAccessibility) is what the ECS and tests use; the
 # implementation binds it to the window: AccessKit's adapter where the build has it, a
 # hidden copy of the tree in the page on the web, otherwise one that is never active.

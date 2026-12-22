@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # ui_bench: per-phase frame times on a realistic screen (needs a GPU, like the sandbox).
 # Run the release build for meaningful numbers:  ./build/release/bench/ui_bench [rows] [frames]
 add_executable(ui_bench ui_bench.cpp)

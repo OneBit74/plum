@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // What the Inspector's trees of entities (the scene's, the templates') do alike: structure

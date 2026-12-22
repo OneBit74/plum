@@ -1,4 +1,5 @@
 $input v_color0, v_color1, v_texcoord0, v_texcoord1, v_texcoord2, v_texcoord3, v_texcoord4, v_texcoord5, v_texcoord6, v_texcoord7, v_normal, v_tangent
+// SPDX-License-Identifier: MPL-2.0
 
 // One piece of a stroke: a band around a quadratic Bezier, antialiased from the distance to
 // the curve. Keep in step with tests/curve_reference.hpp (CPU port) and

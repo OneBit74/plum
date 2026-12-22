@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "entities_panel.hpp"
 
 #include <algorithm>

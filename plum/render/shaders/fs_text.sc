@@ -1,4 +1,5 @@
 $input v_color0, v_texcoord0, v_texcoord1, v_texcoord2, v_texcoord3
+// SPDX-License-Identifier: MPL-2.0 AND MIT
 
 // Slug glyph coverage. Port of the reference pixel shader (SlugPixelShader.hlsl) to bgfx's
 // shader language; keep it in step with the CPU port in tests/slug_reference.hpp.

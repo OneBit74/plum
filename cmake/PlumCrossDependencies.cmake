@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Dependencies for the cross builds: Emscripten (WebAssembly + WebGL2; "web" CMake preset
 # inside `nix develop .#web`) and Windows ("windows" preset inside `nix develop .#windows`).
 # Nothing comes from nixpkgs as a library: the dependencies are built from their pinned sources by cmake/cross-dependencies into a prefix

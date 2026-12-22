@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // NativeWindow entities through UiSystem: each gets an OS window (a fake here) and a render
 // surface, is laid out at its window's size, takes its own window's pointer and keys, is
 // drawn into its own surface, and reports its close button.

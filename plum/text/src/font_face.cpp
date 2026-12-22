@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "plum/text/font_face.hpp"
 
 #include <cstdio>

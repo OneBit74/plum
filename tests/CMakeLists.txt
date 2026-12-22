@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 include(GoogleTest)
 
 add_executable(plum_tests
@@ -110,6 +111,11 @@ elseif(CMAKE_CROSSCOMPILING_EMULATOR)
       ENVIRONMENT "PLUM_VERIFY_LAYOUT=1;GTEST_TOTAL_SHARDS=${_shards};GTEST_SHARD_INDEX=${shard}")
   endforeach()
 endif()
+
+# Every source file names its licence (SPDX header).
+add_test(NAME license_headers
+  COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/check_license_headers.cmake)
 
 # A build without dev tools has none of their code: no Inspector in the sandbox's binary.
 if(NOT PLUM_DEV_TOOLS AND PLUM_BUILD_SANDBOX AND NOT EMSCRIPTEN)

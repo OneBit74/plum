@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // X11: GLFW's own input context hands over what input methods commit, without showing the
 // text while it is composed.
 #include "text_input.hpp"

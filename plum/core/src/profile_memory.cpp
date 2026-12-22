@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Reports every global new/delete to Tracy (its Memory window and the "Memory" plot).
 // Linked into programs only with PLUM_PROFILE_MEMORY=ON: each allocation then costs a
 // Tracy event. Memory flecs, FreeType, HarfBuzz or bgfx get from malloc is not seen.

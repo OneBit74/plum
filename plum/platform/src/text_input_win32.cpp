@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Windows (IMM32): GLFW knows nothing of input methods, so the system draws what is
 // composed in a window of its own. The window's procedure is wrapped: compositions are
 // reported here, the keys the input method uses are not, and the candidate list opens at

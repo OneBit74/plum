@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "view_interaction.hpp"
 
 #include <cmath>

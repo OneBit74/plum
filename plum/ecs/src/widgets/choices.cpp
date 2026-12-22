@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Checkbox, toggle switch and radio group.
 #include "widget_parts.hpp"
 

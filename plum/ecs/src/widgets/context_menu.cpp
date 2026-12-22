@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // ContextMenu: a popup menu where the user asks for one (right click, Shift+F10, Menu key),
 // with separators and submenus.
 //

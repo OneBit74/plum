@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 add_library(plum_render_api INTERFACE)
 target_include_directories(plum_render_api INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_link_libraries(plum_render_api INTERFACE plum_platform_api plum_text plum_image)

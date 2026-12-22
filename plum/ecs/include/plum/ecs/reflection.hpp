@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Reflection: the engine's components described field by field, so tools (the Inspector,

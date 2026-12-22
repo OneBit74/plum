@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Checks a commit on this Mac, without hosted CI: builds and tests it in every lane
 # (tools/check-lane.sh) and records what passed. The pre-push hook asks for these records.
 #

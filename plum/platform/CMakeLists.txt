@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Interface only: what other modules (and tests) depend on.
 add_library(plum_platform_api INTERFACE)
 target_include_directories(plum_platform_api INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)

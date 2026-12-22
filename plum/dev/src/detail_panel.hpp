@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // The Inspector's detail panel (design note, part F): the components of the selected

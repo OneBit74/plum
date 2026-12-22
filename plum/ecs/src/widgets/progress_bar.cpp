@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // ProgressBar: a filled track, or a sweeping segment when indeterminate.
 #include "widget_parts.hpp"
 

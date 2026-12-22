@@ -32,6 +32,7 @@ What was built, how and why, per area (moved out of `HANDOFF.md`, which links he
 - Owner's decision (2026-12-22): MPL-2.0 for the engine (changes to PLUM's files stay open, closed apps and games may link it statically), MIT-0 for code people copy (`template/`, `examples/`, `sandbox/`, `docs/examples/`, the guide's code). MIT was too permissive for the owner; LGPL's relinking terms do not fit static libraries.
 - `LICENSE` is the unchanged MPL text; README's "License" section says what is under which licence. `template/` has no LICENSE file on purpose: it would be copied into new projects as theirs (its README says MIT-0).
 - `THIRD_PARTY.md` and `licenses/` come from the pinned sources' own licence files. The package installs them to `share/doc/plum` (the web and Windows packages contain the dependencies' binaries); `check_package.cmake` fails when a text `THIRD_PARTY.md` names is missing.
+- Every source file names its licence in its first lines (`SPDX-License-Identifier: MPL-2.0`; `MIT-0` in `examples/`, `sandbox/` and `docs/examples/`; `MPL-2.0 AND MIT` for the two ports of the Slug shader). The test `license_headers` (`tests/check_license_headers.cmake`, runs without a build) fails for a new file without one. In shaders the line comes after `$input`/`$output`. `template/` has none on purpose, as with its LICENSE; `.plum` and `.json` files have none either.
 
 ### Platform and web
 

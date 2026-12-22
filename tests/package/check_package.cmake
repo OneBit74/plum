@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Installs PLUM from a finished build into a prefix inside that build, then configures and
 # builds tests/package (a separate project using find_package(Plum)) and runs its
 # package_check. Run by ctest (test "package_consumer"); cmake -P with:

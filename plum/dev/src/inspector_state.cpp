@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "inspector_state.hpp"
 
 #include "plum/ecs/native_window.hpp"

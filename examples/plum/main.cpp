@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // A plum, drawn from boxes and paths only (no images): the fruit is a closed outline of
 // cubic Beziers, shaded by translucent copies of it shrunk towards the light; a soft shadow
 // under it and the shine on it are blurred boxes (ShadowVisual); the crease, stem and leaf

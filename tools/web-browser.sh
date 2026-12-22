@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Sourced by the browser tests: sets `chromium` (the browser's path) and `browser_mode`
 # (how to start it without a visible window).
 #

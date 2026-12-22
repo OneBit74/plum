@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 {
   description = "PLUM (Portable Layout & UI Machine): cross-platform 2D UI engine (C++26, bgfx, flecs, Slug text)";
 

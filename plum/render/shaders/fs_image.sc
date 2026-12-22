@@ -1,4 +1,5 @@
 $input v_color0, v_texcoord0, v_texcoord3
+// SPDX-License-Identifier: MPL-2.0
 
 #include <bgfx_shader.sh>
 

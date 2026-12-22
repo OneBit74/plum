@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Copying an entity with its subtree (the Inspector's Duplicate and Paste use it):

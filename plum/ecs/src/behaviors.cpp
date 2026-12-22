@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Behaviors: see behaviors.hpp. ALGORITHMS.md ("Behaviors") describes the checking.
 #include "plum/ecs/behaviors.hpp"
 

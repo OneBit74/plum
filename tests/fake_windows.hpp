@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Fake windows for UiSystem tests with several native windows: a window whose input and

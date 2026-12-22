@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Dev mode and the Inspector (docs/design/dev-mode-and-templates.md). With PLUM_DEV_TOOLS a
 # library; without, only the header remains, whose functions are empty inline stubs, so
 # applications build unchanged and link nothing of it.

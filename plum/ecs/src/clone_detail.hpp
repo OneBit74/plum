@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // The copier behind cloneSubtree (clone.hpp), shared with templates (templates.cpp), which

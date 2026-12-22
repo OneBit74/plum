@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Fruit (google/fruit) is not packaged in nixpkgs, so we build it ourselves.
 #
 # `src` comes from a non-flake flake input (see flake.nix), which means the exact

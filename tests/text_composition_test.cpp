@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Text composed by an input method: what windows report (UTF-16, keys the input method
 // used), and what a text field does with it: shown at the caret, in the text once accepted.
 #include <gtest/gtest.h>

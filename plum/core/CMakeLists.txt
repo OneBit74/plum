@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 add_library(plum_core INTERFACE)
 target_include_directories(plum_core INTERFACE $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
 target_compile_features(plum_core INTERFACE cxx_std_26)

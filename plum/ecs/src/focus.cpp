@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/focus.hpp"
 
 #include <algorithm>

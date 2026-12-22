@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 #pragma once
 
 // The whole sandbox without its services: main.cpp runs it with a window and a GPU,

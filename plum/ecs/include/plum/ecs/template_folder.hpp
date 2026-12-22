@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // A folder of template files (template_file.hpp) compiled into an application. In its

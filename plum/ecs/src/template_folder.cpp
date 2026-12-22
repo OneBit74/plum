@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/template_folder.hpp"
 
 #include <utility>

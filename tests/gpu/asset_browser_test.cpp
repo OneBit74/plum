@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's Assets panel on a GPU: a previewed image is drawn over its checkered
 // backdrop, a previewed font as text. The Inspector is a window in the page (no window
 // system), so no visible window opens. PLUM_ASSET_BROWSER_SHOTS=<directory> keeps the

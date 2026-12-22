@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Refuses to push a commit to main that has not passed tools/check.sh. Builds nothing itself.
 # Skip it with `git push --no-verify`. Installed by `tools/check.sh --install-hook`.
 set -euo pipefail

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // Helpers shared by the sandbox's windows.
 #include "sandbox.hpp"
 

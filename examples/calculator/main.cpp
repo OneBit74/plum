@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // A minimal calculator: an 8-digit seven-segment display and a num pad with + - * /.
 // Everything on screen is plain ECS: each segment is a BoxVisual whose color is switched
 // on or off, and the keys are makeButton()s in a four-column grid. The keyboard works too.

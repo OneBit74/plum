@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Internal: what the path files share.
 #pragma once
 

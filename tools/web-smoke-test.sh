@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Loads the built web sandbox in headless Chromium (software WebGL2 through SwiftShader)
 # and fails unless bgfx starts and the console shows no uncaught errors. Saves a
 # screenshot. Used by CI and tools/check.sh; works after a web build.

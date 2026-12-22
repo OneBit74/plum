@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: MPL-2.0
 """Writes the generated images in assets/images (standard library only, no PIL).
 
 pixels-4x2.png: known straight-alpha RGBA values for decoder tests.

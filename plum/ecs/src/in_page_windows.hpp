@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Internal: NativeWindow entities where no OS windows can be made (a browser page, no window
 // system): each becomes a window inside the main one (InCanvasWindow).
 #pragma once

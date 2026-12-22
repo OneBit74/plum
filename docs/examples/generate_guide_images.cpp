@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // Renders every example of guide_examples.cpp in a hidden window, writes docs/images/<name>.png
 // (cropped to what the example drew) and copies each example's code into its block in
 // docs/GUIDE.md. Needs a GPU, like the sandbox; run it by hand:

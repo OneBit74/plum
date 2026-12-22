@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // The Settings window: choices kept in States (one value, shown by a checkbox, a switch, a
 // radio row, a context menu and a summary line; saved between runs, Forget drops them), the CPU line, a modal reset dialog, a
 // Mirror: a native window of its own (another OS window) showing the same States, and the

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Hot reload and saving of template files: see template_files.hpp. A thread looks at the
 // files' times and posts changed contents to the UI thread (UiPoster); everything that
 // touches the world happens there.

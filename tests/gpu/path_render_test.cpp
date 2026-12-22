@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Strokes through the real renderer, compared with the CPU port of the curve shader
 // (curve_reference.hpp). Needs a GPU and a display, like the other GPU tests (label "gpu").
 #include <gtest/gtest.h>

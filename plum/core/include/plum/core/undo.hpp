@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Undo and redo for applications and tools (design: docs/design/dev-mode-and-templates.md,

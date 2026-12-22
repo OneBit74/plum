@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // The render view (render_view.hpp) as a place to work in: clicks select what is drawn

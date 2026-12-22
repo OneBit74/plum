@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Uses PLUM through its installed package (see CMakeLists.txt next to this file), on the
 // CPU only: loads and shapes a font, edits text, registers the ECS components. Prints
 // "package check: ok" and exits with 0 when all of it works.

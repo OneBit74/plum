@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Drives the web sandbox in headless Chromium in real time over the DevTools protocol and
 // checks what the engine reports on the console ("sandbox: ..." lines, see
 // sandbox/sandbox.hpp): clicks (including one shorter than a frame), typing into a text

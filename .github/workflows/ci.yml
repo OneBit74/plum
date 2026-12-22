@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Builds and tests what local development does not exercise every day: the nix package
 # (builds + runs the non-GPU tests), the WebAssembly build with a headless-browser smoke
 # test, and the Windows cross build with its tests in Wine. tools/check.sh checks a commit

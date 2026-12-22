@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Tabs, number field and progress bar.
 #include <gtest/gtest.h>
 

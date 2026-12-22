@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Internal to the widgets (plum/ecs/src/widgets/): what the widget files share, and the

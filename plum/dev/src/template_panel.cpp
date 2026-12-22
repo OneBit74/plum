@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's Templates panel: see template_panel.hpp.
 #include "template_panel.hpp"
 

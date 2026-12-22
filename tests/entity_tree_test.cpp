@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's entity tree (plum/dev/src/entity_tree.hpp): labels, the items built from
 // the application's world for the expanded entities, widget parts and observers left out
 // unless asked, the filter, and the items following the world as it changes.

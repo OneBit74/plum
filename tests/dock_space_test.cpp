@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // DockSpace: tabs docked beside or into stacks (dockTab, and by dragging with a preview),
 // emptied stacks removed and one-pane splits collapsed.
 #include <gtest/gtest.h>

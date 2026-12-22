@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "bgfx_image_atlas.hpp"
 
 #include <algorithm>

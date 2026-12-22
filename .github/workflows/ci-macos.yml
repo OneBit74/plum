@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # macOS (Apple Silicon) check: the nix package for aarch64-darwin, which compiles the
 # engine with clang 22 against the Metal backend and runs the non-GPU tests.
 #

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Writing templates as files: see template_file.hpp. The types' values are walked in
 // memory through the reflection, not through JSON.
 #include "plum/ecs/template_file.hpp"

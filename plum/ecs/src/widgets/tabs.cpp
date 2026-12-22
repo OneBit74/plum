@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Tabs: a tab bar over pages, one page shown.
 #include "widget_parts.hpp"
 

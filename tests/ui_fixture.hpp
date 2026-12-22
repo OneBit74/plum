@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // The base of tests that run a whole UiSystem: a world, a mock renderer and a scene root,

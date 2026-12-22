@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Renders glyphs with the real bgfx text pipeline into an offscreen target, reads the
 // pixels back and compares them with the CPU port of the Slug shader. Needs a GPU and a
 // display (for a hidden GLFW window), so it is opt-in: PLUM_BUILD_GPU_TESTS.

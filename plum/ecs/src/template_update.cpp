@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // updateTemplate: turns a template into a newly read one, keeping the entities both have.
 // ALGORITHMS.md ("Template update") describes the matching.
 #include <algorithm>

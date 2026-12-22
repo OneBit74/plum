@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # AccessKit (screen readers) from nix/accesskit-c.nix: a static library and one C header,
 # no CMake package. Used by the build and, installed next to PlumConfig.cmake, by projects
 # using a PLUM built with AccessKit. Only the macOS adapter is written so far.

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # One lane of the project's checks, for the source tree this script is in. The one place
 # that says what a lane does: tools/check.sh runs them all on the Mac, hosted CI
 # (.github/workflows/ci.yml) runs `web` and `windows` through it.

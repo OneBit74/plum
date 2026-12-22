@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // The demo content outside the windows, the swaying ECS card and the atlas view.
 #include "sandbox.hpp"
 

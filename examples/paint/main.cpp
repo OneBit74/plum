@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // A minimal paint program: a white canvas to draw on by dragging, a palette, a slider for
 // the brush size and a button that clears the canvas. The picture is plain ECS: each brush
 // stroke is an entity with a PathVisual (a round-capped line through the pointer's

@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: MPL-2.0
 # Builds a release build with Tracy, starts a program and the Tracy profiler connected to it.
 #
 #   tools/profile.sh [sandbox|bench] [--memory] [--no-build] [-- program arguments]

@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # plum_add_templates(<target> <directory> [NAME <name>] [INCLUDES <header>...])
 #
 # Compiles every template file (*.plum, subdirectories too) of <directory> into <target>

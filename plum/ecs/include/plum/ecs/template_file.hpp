@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Template files: a template (templates.hpp) written as text in a small subset of C++, so

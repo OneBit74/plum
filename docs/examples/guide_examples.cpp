@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 #include "guide_examples.hpp"
 
 #include <algorithm>

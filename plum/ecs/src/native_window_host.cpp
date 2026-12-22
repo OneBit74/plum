@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "native_window_host.hpp"
 
 #include <optional>

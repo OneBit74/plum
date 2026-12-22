@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // What templates.cpp, reflection.cpp and behaviors.cpp share about behaviors.

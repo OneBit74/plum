@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Measures a realistic application screen: per-phase CPU time of the frame loop, draw calls,
 // quads and shaped-run cache hits. Needs a GPU (the window stays hidden), like guide_images:
 //

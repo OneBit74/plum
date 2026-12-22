@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // The Inspector's detail panel (detail_panel.hpp): a section per component of the selected
 // entity, those the engine computes inside one of their own, and one for its tags; the
 // fields' rows are field_editors.cpp's.

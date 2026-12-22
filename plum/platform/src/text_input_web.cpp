@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Browsers run input methods only in editable elements: while text is typed, a transparent
 // <textarea> at the caret has the page's focus. What it composes is reported and it is
 // emptied after every input. Keys and ordinary characters still come from GLFW, which

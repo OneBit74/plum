@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Internal: which components are widgets, for code that treats them alike (plum/dev names
 // entities by them). Set by registerWidget() (widgets/widgets.cpp).
 #pragma once

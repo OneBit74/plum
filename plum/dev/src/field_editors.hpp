@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // The detail panel's editors: a row per described field of a component, with the editor its

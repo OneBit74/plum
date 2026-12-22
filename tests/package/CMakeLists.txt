@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # A project outside PLUM's build that uses its installed package, as an application would.
 # tests/package/check_package.cmake installs PLUM, configures and builds this, and runs
 # package_check.

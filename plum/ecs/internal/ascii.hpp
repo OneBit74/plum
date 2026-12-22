@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Internal: comparing texts without regard to the case of ASCII letters (typed searches,
 // filters, file extensions). Also used by plum/dev.
 #pragma once

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #pragma once
 
 // Thin wrapper over Tracy. Engine code uses only these macros, so profiling can be

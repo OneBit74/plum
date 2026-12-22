@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/native_window.hpp"
 
 #include "plum/ecs/components.hpp"

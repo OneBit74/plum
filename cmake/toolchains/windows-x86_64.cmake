@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: MPL-2.0
 # Cross-compiles for Windows x86_64 with llvm-mingw (clang, lld, libc++, the mingw-w64
 # headers and the UCRT). Used by the "windows" CMake preset, and by projects using a PLUM
 # built with it.

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Template files (plum/ecs/template_file.hpp): the same files (template_files/*.plum) are
 // compiled here with #include and read by the parser; both must make the same templates.
 // The writer's text must make them again; what it cannot hold it lists.

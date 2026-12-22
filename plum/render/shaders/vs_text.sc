@@ -1,5 +1,6 @@
 $input a_position, a_color0, a_texcoord0, a_texcoord1, a_texcoord2, a_texcoord3
 $output v_color0, v_texcoord0, v_texcoord1, v_texcoord2, v_texcoord3
+// SPDX-License-Identifier: MPL-2.0
 
 // Glyph quads arrive already dilated (see text_layout.hpp), so unlike the Slug reference
 // vertex shader this one only transforms and passes data through.

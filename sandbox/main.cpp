@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MIT-0
 // The sandbox's composition root and frame loop. The scene is in scene.hpp, built by the
 // other files (see sandbox.hpp): one per window, plus the background demo.
 #include <algorithm>

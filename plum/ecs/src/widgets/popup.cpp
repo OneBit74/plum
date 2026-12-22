@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: MPL-2.0
 // Popups (dropdown lists, context menus, tooltips) and menu rows.
 #include "widget_parts.hpp"
 
