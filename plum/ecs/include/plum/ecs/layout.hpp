@@ -128,7 +128,7 @@ void registerLayoutComponents(flecs::world& world);
 /// comes from its LayoutItem if it has one (Grow fills `available`), otherwise it is
 /// `available`. Writes Transform2D::position (rounded to whole physical pixels, using the
 /// renderer's content scale; rotation and scale are kept) and LayoutRect for every item, and LayoutRect for the root. Text is measured
-/// with the fonts known to `renderer`. Call before updateWorldTransforms().
+/// with the fonts known to `renderer`. Always lays out everything. Call before updateWorldTransforms().
 void updateLayout(flecs::entity root, glm::vec2 available, const IRenderer& renderer);
 
 // --- Reusing layouts ---
@@ -140,6 +140,9 @@ void updateLayout(flecs::entity root, glm::vec2 available, const IRenderer& rend
 // display scale. Values are compared with what the last layout read, so changes made in
 // place (entity.ensure<TextVisual>().text = ...) count too. Code that changes something
 // else layout depends on calls markLayoutDirty().
+//
+// Within a root only the way from the root to what changed is laid out again, and what gets
+// another size because of it: the results of other subtrees are kept.
 
 /// On a layout root that updateLayoutIfChanged() laid out: when, and whether it must be
 /// laid out again.
@@ -154,8 +157,9 @@ struct LayoutInputs;
 
 /// Settings and counters of layout reuse (a world singleton).
 struct LayoutCacheStats {
-  /// Lay clean roots out anyway and count roots whose result differed from the reused
-  /// one (a change the cache missed), printing the first difference of each to stderr.
+  /// Lay every root out from scratch as well and count roots whose result differed from the
+  /// reused or partly reused one (a change the cache missed), printing the first difference
+  /// of each to stderr.
   /// For tests and debugging; costs a full layout. PLUM_VERIFY_LAYOUT=1 turns it on.
   bool verify{false};
   /// Verify without printing or counting in layoutMismatchesInProcess() (a test that
@@ -163,14 +167,17 @@ struct LayoutCacheStats {
   bool quiet{false};
   std::uint64_t laidOut{0};     // roots laid out
   std::uint64_t reused{0};      // roots whose layout was reused
-  std::uint64_t mismatches{0};  // verify: reused layouts that were wrong
+  std::uint64_t mismatches{0};  // verify: layouts that differed from one from scratch
+  std::uint64_t measured{0};    // entities measured in the roots laid out; the rest was reused
+  std::uint64_t arranged{0};    // entities whose size was given and items placed, likewise
 };
 
 /// Mismatches verify found in this process, over all worlds (tests check it stays 0).
 [[nodiscard]] std::uint64_t layoutMismatchesInProcess();
 
-/// Marks the layout root around `entity` (the outermost LayoutContainer it is laid out
-/// by, or the entity itself when it is a root) to be laid out again. Safe in observers and
+/// Marks `entity`, the containers around it and their layout root (the outermost
+/// LayoutContainer it is laid out by, or the entity itself when it is a root) to be laid out
+/// again. Mark the entity that changed: other subtrees of the root keep their results. Safe in observers and
 /// event handlers.
 void markLayoutDirty(flecs::entity entity);
 
@@ -179,8 +186,8 @@ void markLayoutDirty(flecs::entity entity);
 /// updateLayoutIfChanged() (UiSystem::update does both).
 void detectLayoutChanges(flecs::world& world);
 
-/// Lays `root` out (updateLayout) when it is new, marked dirty, or `available` or the
-/// display scale changed; otherwise keeps the last result. Returns whether it laid out.
+/// Lays `root` out when it is new, marked dirty, or `available` or the display scale
+/// changed (reusing the results of unchanged subtrees); otherwise keeps the last result. Returns whether it laid out.
 bool updateLayoutIfChanged(flecs::entity root, glm::vec2 available, const IRenderer& renderer);
 
 }  // namespace plum

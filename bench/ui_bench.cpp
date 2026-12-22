@@ -1,7 +1,7 @@
 // Measures a realistic application screen: per-phase CPU time of the frame loop, draw calls,
 // quads and shaped-run cache hits. Needs a GPU (the window stays hidden), like guide_images:
 //
-//   ./build/release/bench/ui_bench [rows] [frames] [static] [ui] [inspector]
+//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll] [ui] [inspector]
 //
 // The screen: a sidebar of navigation buttons, a toolbar (title, dropdown, search field,
 // buttons), a scrolling list of `rows` rows (default 200; each a box with a name, a detail
@@ -10,6 +10,10 @@
 // pointer sweeps over the list, the list scrolls every half second and a clock label changes
 // every frame, as on a live screen. With "static" only the pointer moves (hover changes no
 // layout), so the layouts are reused.
+//
+// "row", "paragraph" and "scroll" change one other thing every frame instead of the clock
+// (and leave out the wheel): a label in a list row, the wrapping paragraph, the list's
+// scroll offset. They show what a small change costs in re-layout.
 //
 // endFrame() waits for vsync, so its time is reported apart from the CPU phases.
 //
@@ -88,6 +92,8 @@ struct Screen {
   flecs::entity layoutRoot;
   flecs::entity list;
   flecs::entity clock;
+  flecs::entity rowStatus;  // a label in the middle of the visible rows
+  flecs::entity paragraph;
   int entities{};
 };
 
@@ -142,6 +148,9 @@ Screen buildScreen(flecs::entity root, int rows) {
               ThemeColor::TextDim);
     const flecs::entity status = makeLabel(item, std::to_string((i * 37) % 100) + "%", 14.0F);
     status.get_mut<TextVisual>().features = "tnum";
+    if (i == std::min(5, rows - 1)) {
+      screen.rowStatus = status;
+    }
     makeButton(item, "Open", {.textSize = 13.0F, .padding = {10, 4, 10, 4}});
   }
 
@@ -163,7 +172,7 @@ Screen buildScreen(flecs::entity root, int rows) {
   }
   world.entity().child_of(settings).set<RadioGroup>({.options = {"Low", "Normal", "High"}, .selected = 1, .direction = LayoutDirection::Row});
   world.entity().child_of(settings).set<Slider>({.value = 0.4F}).set<LayoutItem>({.width = SizeRule::grow(), .height = SizeRule::fixed(20)});
-  world.entity().child_of(settings).set<TextVisual>(
+  screen.paragraph = world.entity().child_of(settings).set<TextVisual>(
       {.text = "Changes are saved automatically and shared with everyone on the project. Archived projects stay "
                "searchable for a year before they are removed.",
        .size = 13.0F,
@@ -216,10 +225,15 @@ int main(int argc, char** argv) {
     bool still = false;
     bool viaUi = false;  // "ui": UiSystem::update instead of the steps one by one
     bool inspector = false;
+    // What changes every frame (one of): "clock" (default), "row", "paragraph", "scroll".
+    std::string_view change = "clock";
     for (int i = 3; i < argc; ++i) {
       still = still || std::string_view{argv[i]} == "static";
       viaUi = viaUi || std::string_view{argv[i]} == "ui";
       inspector = inspector || std::string_view{argv[i]} == "inspector";
+      for (const std::string_view name : {"row", "paragraph", "scroll", "clock"}) {
+        change = argv[i] == name ? name : change;
+      }
     }
     if (inspector && !dev::kAvailable) {
       std::fprintf(stderr, "ui_bench: \"inspector\" needs a build with PLUM_DEV_TOOLS=ON\n");
@@ -274,13 +288,22 @@ int main(int argc, char** argv) {
       const float seconds = std::chrono::duration<float>(Clock::now() - start).count();
       // Live activity: the pointer sweeps down the list, a wheel step every 30 frames, a clock.
       PointerState pointer{.position = {500.0F, 80.0F + static_cast<float>((frame * 3) % 600)}, .inside = true};
-      if (frame % 30 == 29 && !still) {
+      if (frame % 30 == 29 && !still && change == "clock") {
         pointer.wheel.y = (frame / 30) % 8 < 4 ? -1.0F : 1.0F;
       }
       char clockText[32];
       std::snprintf(clockText, sizeof clockText, "%.2f s", static_cast<double>(seconds));
-      if (!still) {
+      if (!still && change == "clock") {
         screen.clock.get_mut<TextVisual>().text = clockText;
+      } else if (!still && change == "row") {
+        screen.rowStatus.get_mut<TextVisual>().text = std::to_string(frame % 1000) + "%";
+      } else if (!still && change == "paragraph") {
+        screen.paragraph.get_mut<TextVisual>().text =
+            "Saved " + std::to_string(frame % 1000) + " changes automatically and shared them with everyone on the project. "
+            "Archived projects stay searchable for a year before they are removed.";
+      } else if (!still && change == "scroll") {
+        ScrollContainer& view = screen.list.get_mut<ScrollContainer>();
+        view.offset.y = view.target.y = static_cast<float>((frame * 3) % 1500);
       }
 
       double phase[kPhases]{};

@@ -54,7 +54,7 @@ in the same commit (see `CLAUDE.md`).
 `plum/ecs/src/layout.cpp`, `layout_cache.cpp`
 
 - **Flexbox-like, two passes.** *Measure* bottom-up computes preferred, minimum and maximum
-  sizes per entity (hash maps keyed by entity id, alive for one `updateLayout` call);
+  sizes per entity (`LayoutNode`s in a hash map keyed by entity id, `layout_store.hpp`);
   *arrange* top-down writes positions (snapped to physical pixels) and `LayoutRect`s.
 - **Flexible lengths** follow the CSS algorithm: distribute the free space by grow weight
   (or shrink × basis), freeze items that hit their minimum or maximum, redistribute among
@@ -65,10 +65,12 @@ in the same commit (see `CLAUDE.md`).
   line takes at least one), then runs flexible lengths, justify and pushed items per line;
   a line is as large across as its largest item (narrowed to the container), and lines
   stack `gap` apart. Without `wrap` it is one line as large as the container.
-- **Wrapping text and wrapping containers** need a second measure/arrange pass: their
-  height depends on the width the first pass gave them (`assignedWidth_` for text,
-  `assignedMain_`, the inner size along, for containers, where the second measure breaks
-  lines the same way to get the height). In the first pass a wrapping container measures
+- **Wrapping text and wrapping containers** need a second measure: their height depends on
+  the width they get. After the first measure a *trial arrange* finds the widths
+  (`trialWidth` for text; `trialMain`, the inner size along, for containers, where the
+  second measure breaks lines the same way to get the height). It writes no components and
+  only visits subtrees in which something wraps (`LayoutNode::wraps`); the second measure
+  and one arrange follow. In the first measure a wrapping container measures
   as one line, with its widest item's minimum as its own.
 - **Percentages** resolve in arrange against the parent's inner size (the root: against
   the available size), clamped to the item's min/max; in measure they count as fit.
@@ -82,13 +84,28 @@ in the same commit (see `CLAUDE.md`).
   pushed item; justify only spends space when nothing is pushed.
 - **Layout reuse** (`updateLayoutIfChanged`): per root a `LayoutCache{dirty, available,
   contentScale}`. Each laid-out entity keeps `LayoutInputs`, a copy of the values layout read
-  (sizing rules, text, size, font, features, wrap, image size, scroll offset, text field
-  parameters). `detectLayoutChanges` compares copies and components through one cached
+  (sizing rules, text, size, font, features, wrap, image size, scroll settings and offset,
+  a scroll container's draw order, text field parameters). `detectLayoutChanges` compares copies and components through one cached
   query each frame (time proportional to the number of nodes, no text measuring), updates
   a differing copy and marks its root. Observers on OnAdd/OnRemove of `(ChildOf, *)`,
   `Hidden`, `Floating`, `BeingDragged` and the layout components catch structure changes.
   `markLayoutDirty` walks up to the root (stops at `Floating`) and sets `dirty`, data only.
-  Verification mode lays clean roots out anyway and compares positions and rects.
+- **Partial layout** (`LayoutStore`, one per world, `KeptLayouts`): the nodes live on
+  between layouts. `markLayoutDirty` invalidates the nodes from the entity up to its root.
+  Measure returns the kept sizes of a valid node without descending; arrange skips a node
+  that was arranged since it was measured and gets the same size, so the work is the way to
+  the change (each container there looks at all its items once) plus what gets another size.
+  Both measures are kept (`measured[2]`): the first knows no widths, the second depends only
+  on the trial widths (a new one invalidates the second along the path), so the result never
+  depends on earlier layouts and equals one from scratch. Subtrees without wrapping use the
+  first for both. A subtree measured without its font is `transient`: measured again by
+  every layout. Invalidations and removals that observers cause while a layout runs wait for
+  its end. From scratch: the first layout of a root, another content scale, and
+  `updateLayout` by hand (which also drops what was kept for that root). A node goes with
+  its entity (observer on `LayoutInputs`).
+- **Verification** (`LayoutCacheStats::verify`) lays every root out again in a store of its
+  own and compares positions and rects; the kept nodes stay in use, so long chains of
+  partial layouts are checked.
 
 ## Text
 

@@ -5,7 +5,6 @@
 #include <cmath>
 #include <limits>
 #include <span>
-#include <unordered_map>
 #include <vector>
 
 #include "plum/core/profiling.hpp"
@@ -15,12 +14,18 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/text/text_layout.hpp"
 #include "plum/text/utf8.hpp"
+#include "layout_store.hpp"
 
 namespace plum {
 namespace detail {
 void registerLayoutCache(flecs::world& world);  // layout_cache.cpp
 }  // namespace detail
 namespace {
+
+using detail::GridColumns;
+using detail::LayoutNode;
+using detail::LayoutStore;
+using detail::MeasuredSizes;
 
 int mainAxis(const LayoutContainer& c) { return c.direction == LayoutDirection::Row ? 0 : 1; }
 
@@ -66,8 +71,9 @@ std::vector<Line> breakLines(const std::vector<glm::vec2>& sizes, int along, flo
 
 class Layouter {
  public:
-  explicit Layouter(const IRenderer& renderer)
-      : renderer_(renderer),
+  Layouter(const IRenderer& renderer, LayoutStore& store)
+      : store_(store),
+        renderer_(renderer),
         scale_(renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F) {}
 
   // Rounds to whole physical pixels (logical pixels are 1 / scale of a physical one on
@@ -76,11 +82,25 @@ class Layouter {
 
   // Pass 1, bottom-up: the size each entity wants from its content (Fit and Grow
   // basis), or its fixed size.
-  // Also records the minimum and maximum size per axis.
+  // Also records the minimum and maximum size per axis. Sizes kept from an earlier layout
+  // are reused (whatever they depend on would have invalidated them).
   glm::vec2 measure(flecs::entity entity) {
-    glm::vec2 content = contentSize(entity);
-    content_[entity.id()] = content;
-    glm::vec2 minimum = autoMinimum_[entity.id()];
+    LayoutNode& node = store_.node(entity.id());
+    const bool usable = !node.transient || node.layout == store_.layout;
+    if (pass_ == 0 ? node.measured[0].valid && usable : sizesOf(node).valid) {
+      return sizesOf(node).preferred;
+    }
+    if (pass_ == 0) {
+      node.invalidate();
+      node.wraps = node.transient = false;
+      node.layout = store_.layout;
+      ++store_.measured;
+    }
+    node.arranged = false;
+    MeasuredSizes& sizes = node.measured[pass_];
+    glm::vec2 content = contentSize(entity, node, sizes);
+    sizes.content = content;
+    glm::vec2 minimum = sizes.autoMinimum;
     glm::vec2 maximum{std::numeric_limits<float>::infinity()};
     if (const LayoutItem* item = entity.try_get<LayoutItem>()) {
       for (int axis = 0; axis < 2; ++axis) {
@@ -105,42 +125,99 @@ class Layouter {
     }
     minimum = glm::min(minimum, maximum);
     content = glm::clamp(content, minimum, maximum);
-    preferred_[entity.id()] = content;
-    minimum_[entity.id()] = minimum;
-    maximum_[entity.id()] = maximum;
+    sizes.preferred = content;
+    sizes.minimum = minimum;
+    sizes.maximum = maximum;
+    sizes.valid = true;
     return content;
   }
 
-  /// Whether the last measure saw wrapping text or a wrapping container (whose height
-  /// depends on its width).
-  [[nodiscard]] bool needsSecondPass() const { return needsSecondPass_; }
-
-  /// Prepares a second measure: wrapping text and wrapping containers keep the sizes the
-  /// last arrange gave them.
-  void remeasureWithArrangedWidths() {
-    preferred_.clear();
-    content_.clear();
-    minimum_.clear();
-    maximum_.clear();
-    autoMinimum_.clear();
-    needsSecondPass_ = false;
+  /// After measure(root), when something wraps: arranges for its widths only (no component
+  /// is written), then measures again with them.
+  void measureWithArrangedWidths(flecs::entity root, glm::vec2 size) {
+    trial_ = true;
+    arrange(root, size);
+    trial_ = false;
+    pass_ = 1;
+    measure(root);
   }
 
-  // Pass 2, top-down: gives `entity` its final size and places its items inside it.
+  // Pass 2, top-down: gives `entity` its final size and places its items inside it. A
+  // subtree whose sizes and own size are those of the last time is already in place.
   void arrange(flecs::entity entity, glm::vec2 size) {
-    entity.set<LayoutRect>({size, autoMinimum_[entity.id()]});
-    if (const TextVisual* text = entity.try_get<TextVisual>(); text != nullptr && text->wrap) {
-      assignedWidth_[entity.id()] = size.x;
-    }
-    const LayoutContainer* container = entity.try_get<LayoutContainer>();
-    if (container == nullptr) {
+    LayoutNode& node = store_.node(entity.id());
+    if (trial_) {
+      if (!node.wraps || (node.trialArranged && node.trialSize == size)) {
+        return;
+      }
+      trialPath_.push_back(&node);
+      arrangeNow(entity, node, size);
+      trialPath_.pop_back();
+      node.trialArranged = true;
+      node.trialSize = size;
       return;
     }
+    if (node.arranged && node.size == size) {
+      return;
+    }
+    ++store_.arranged;
+    arrangeNow(entity, node, size);
+    node.arranged = true;
+    node.size = size;
+  }
+
+ private:
+  // The sizes the current pass works with: pass 1 has its own only where something wraps.
+  [[nodiscard]] const MeasuredSizes& sizesOf(const LayoutNode& node) const {
+    return node.measured[node.wraps ? pass_ : 0];
+  }
+  [[nodiscard]] const MeasuredSizes& sizesOf(flecs::entity entity) { return sizesOf(store_.node(entity.id())); }
+
+  // Trial arrange: the width (or size along) a wrapping entity got. When it is a new one,
+  // the sizes measured with the old one no longer hold, here and in all ancestors.
+  void assignTrial(float& assigned, float value) {
+    if (assigned == value) {
+      return;
+    }
+    assigned = value;
+    for (LayoutNode* node : trialPath_) {
+      node->measured[1].valid = false;
+    }
+  }
+
+  // Places an item, unless it is already there. One being dragged keeps its slot, but the
+  // drag decides where it is drawn.
+  void place(flecs::entity item, glm::vec2 topLeft) const {
+    if (trial_ || item.has<BeingDragged>()) {
+      return;
+    }
+    const Transform2D* current = item.try_get<Transform2D>();
+    if (current != nullptr && current->position == topLeft) {
+      return;
+    }
+    Transform2D transform = current != nullptr ? *current : Transform2D{};
+    transform.position = topLeft;
+    item.set<Transform2D>(transform);
+  }
+
+  void arrangeNow(flecs::entity entity, LayoutNode& node, glm::vec2 size) {
+    if (!trial_) {
+      entity.set<LayoutRect>({size, sizesOf(node).autoMinimum});
+    } else if (const TextVisual* text = entity.try_get<TextVisual>(); text != nullptr && text->wrap) {
+      assignTrial(node.trialWidth, size.x);
+    }
+    const LayoutContainer* stored = entity.try_get<LayoutContainer>();
+    if (stored == nullptr) {
+      return;
+    }
+    // A copy, like the items' rules below: components can move while items are arranged.
+    const LayoutContainer copy = *stored;
+    const LayoutContainer* const container = &copy;
     // Scroll containers: remember content and viewport, keep the offset in range, and
     // shift the children by it (whole pixels).
     glm::vec2 scrollShift{0.0F};
-    if (ScrollContainer* scroll = entity.try_get_mut<ScrollContainer>()) {
-      scroll->content = glm::max(content_[entity.id()], size);
+    if (ScrollContainer* scroll = trial_ ? nullptr : entity.try_get_mut<ScrollContainer>()) {
+      scroll->content = glm::max(sizesOf(node).content, size);
       scroll->viewport = size;
       scroll->offset = glm::clamp(scroll->offset, glm::vec2{0.0F}, scroll->maxOffset());
       if (!scroll->horizontal) {
@@ -159,14 +236,14 @@ class Layouter {
       return;
     }
     if (!container->columns.empty()) {
-      arrangeGrid(entity, *container, items, glm::max(size - paddingSize(*container), glm::vec2{0.0F}), scrollShift);
+      arrangeGrid(sizesOf(node), *container, items, glm::max(size - paddingSize(*container), glm::vec2{0.0F}), scrollShift);
       return;
     }
     const int along = mainAxis(*container);
     const int across = 1 - along;
     const glm::vec2 inner = glm::max(size - paddingSize(*container), glm::vec2{0.0F});
-    if (container->wrap) {
-      assignedMain_[entity.id()] = inner[along];  // where the second measure breaks lines
+    if (container->wrap && trial_) {
+      assignTrial(node.trialMain, inner[along]);  // where the second measure breaks lines
     }
 
     // The items' rules, read once (copies: arranging an item adds its LayoutRect, which
@@ -178,11 +255,11 @@ class Layouter {
     sizes.reserve(items.size());
     for (const flecs::entity item : items) {
       rules.push_back(layoutItemOf(item));
-      glm::vec2 s = preferred_[item.id()];
+      glm::vec2 s = sizesOf(item).preferred;
       for (int axis = 0; axis < 2; ++axis) {
         if (const SizeRule rule = axis == 0 ? rules.back().width : rules.back().height;
             rule.kind == SizeRule::Kind::Percent) {
-          s[axis] = std::clamp(rule.value * 0.01F * inner[axis], minimum_[item.id()][axis], maximum_[item.id()][axis]);
+          s[axis] = std::clamp(rule.value * 0.01F * inner[axis], sizesOf(item).minimum[axis], sizesOf(item).maximum[axis]);
         }
       }
       sizes.push_back(s);
@@ -218,7 +295,7 @@ class Layouter {
       if (container->wrap) {
         lineCross = 0.0F;
         for (std::size_t i = 0; i < count; ++i) {
-          const float minimum = minimum_[lineItems[i].id()][across];
+          const float minimum = sizesOf(lineItems[i]).minimum[across];
           lineCross = std::max(lineCross, std::min(lineSizes[i][across], std::max(inner[across], minimum)));
         }
       }
@@ -263,8 +340,8 @@ class Layouter {
         const bool definite = acrossRule.kind == SizeRule::Kind::Fixed || acrossRule.kind == SizeRule::Kind::Percent;
         const LayoutAlign align = rule.alignSelf.value_or(container->align);
         const bool fills = (align == LayoutAlign::Stretch && !definite) || acrossRule.kind == SizeRule::Kind::Grow;
-        const glm::vec2 minimum = minimum_[item.id()];
-        const glm::vec2 maximum = maximum_[item.id()];
+        const glm::vec2 minimum = sizesOf(item).minimum;
+        const glm::vec2 maximum = sizesOf(item).maximum;
         if (fills) {
           itemSize[across] = std::clamp(lineCross, minimum[across], maximum[across]);
         } else if (itemSize[across] > lineCross) {
@@ -286,12 +363,7 @@ class Layouter {
         topLeft[across] += linePosition + offset;
         topLeft = snap(topLeft) - scrollShift;
 
-        // An item being dragged keeps its slot, but the drag decides where it is drawn.
-        if (!item.has<BeingDragged>()) {
-          Transform2D transform = item.has<Transform2D>() ? item.get<Transform2D>() : Transform2D{};
-          transform.position = topLeft;
-          item.set<Transform2D>(transform);
-        }
+        place(item, topLeft);
         arrange(item, itemSize);
         position += itemSize[along] + spacing;
       }
@@ -299,16 +371,9 @@ class Layouter {
     }
   }
 
- private:
-  // What a grid's measure found per column: the widest cell and the widest cell minimum.
-  struct GridColumns {
-    std::vector<float> widths;
-    std::vector<float> minimums;
-  };
-
   // A grid's content size: columns as wide as their widest cell (or their fixed size),
   // rows as tall as their tallest cell, gaps between.
-  void measureGrid(flecs::entity entity, const LayoutContainer& container, const std::vector<flecs::entity>& items,
+  void measureGrid(LayoutNode& node, MeasuredSizes& sizes, const LayoutContainer& container, const std::vector<flecs::entity>& items,
                    glm::vec2& size, glm::vec2& minimum) {
     const std::size_t columns = container.columns.size();
     const std::size_t rows = (items.size() + columns - 1) / columns;
@@ -316,8 +381,8 @@ class Layouter {
     std::vector<float> heights(rows, 0.0F);
     std::vector<float> rowMinimums(rows, 0.0F);
     for (std::size_t i = 0; i < items.size(); ++i) {
-      const glm::vec2 child = measure(items[i]);
-      const glm::vec2 childMin = minimum_[items[i].id()];
+      const glm::vec2 child = measureItem(node, items[i]);
+      const glm::vec2 childMin = sizesOf(items[i]).minimum;
       const std::size_t c = i % columns;
       const std::size_t r = i / columns;
       grid.widths[c] = std::max(grid.widths[c], child.x);
@@ -343,7 +408,7 @@ class Layouter {
       size.y += heights[r];
       minimum.y += rowMinimums[r];
     }
-    gridColumns_[entity.id()] = std::move(grid);
+    sizes.grid = std::make_unique<GridColumns>(std::move(grid));
   }
 
   // Column widths in `width` (gaps excluded): basis by rule, then the leftover to grow
@@ -399,13 +464,13 @@ class Layouter {
     return widths;
   }
 
-  void arrangeGrid(flecs::entity entity, const LayoutContainer& container, const std::vector<flecs::entity>& items,
+  void arrangeGrid(const MeasuredSizes& measured, const LayoutContainer& container, const std::vector<flecs::entity>& items,
                    glm::vec2 inner, glm::vec2 scrollShift) {
     const std::size_t columns = container.columns.size();
     const std::size_t rows = (items.size() + columns - 1) / columns;
     const float columnGaps = container.gap * static_cast<float>(columns - 1);
     const std::vector<float> widths =
-        resolveColumns(container.columns, gridColumns_[entity.id()], std::max(inner.x - columnGaps, 0.0F));
+        resolveColumns(container.columns, *measured.grid, std::max(inner.x - columnGaps, 0.0F));
 
     // Cell sizes: widths by column; heights by rule, Stretch and Grow fill the row.
     std::vector<glm::vec2> sizes;
@@ -413,9 +478,9 @@ class Layouter {
     for (std::size_t i = 0; i < items.size(); ++i) {
       const flecs::entity item = items[i];
       const float cellWidth = widths[i % columns];
-      const glm::vec2 minimum = minimum_[item.id()];
-      const glm::vec2 maximum = maximum_[item.id()];
-      glm::vec2 s = preferred_[item.id()];
+      const glm::vec2 minimum = sizesOf(item).minimum;
+      const glm::vec2 maximum = sizesOf(item).maximum;
+      glm::vec2 s = sizesOf(item).preferred;
       const SizeRule width = axisRule(item, 0);
       const SizeRule height = axisRule(item, 1);
       const LayoutAlign align = layoutItemOf(item).alignSelf.value_or(container.align);
@@ -447,7 +512,7 @@ class Layouter {
         const LayoutAlign align = layoutItemOf(item).alignSelf.value_or(container.align);
         const bool definiteHeight = height.kind == SizeRule::Kind::Fixed || height.kind == SizeRule::Kind::Percent;
         if (height.kind == SizeRule::Kind::Grow || (align == LayoutAlign::Stretch && !definiteHeight)) {
-          itemSize.y = std::clamp(heights[r], minimum_[item.id()].y, maximum_[item.id()].y);
+          itemSize.y = std::clamp(heights[r], sizesOf(item).minimum.y, sizesOf(item).maximum.y);
         }
         glm::vec2 offset{0.0F};
         const glm::vec2 room{widths[c] - itemSize.x, heights[r] - itemSize.y};
@@ -462,11 +527,7 @@ class Layouter {
           offset.y = room.y;
         }
         const glm::vec2 topLeft = snap(origin + glm::vec2{x, y} + offset) - scrollShift;
-        if (!item.has<BeingDragged>()) {
-          Transform2D transform = item.has<Transform2D>() ? item.get<Transform2D>() : Transform2D{};
-          transform.position = topLeft;
-          item.set<Transform2D>(transform);
-        }
+        place(item, topLeft);
         arrange(item, itemSize);
         x += widths[c] + container.gap;
       }
@@ -522,8 +583,8 @@ class Layouter {
           continue;
         }
         const float wanted = sizes[i][along] + (free * factor[i] / total);
-        const float lo = minimum_[items[i].id()][along];
-        const float hi = maximum_[items[i].id()][along];
+        const float lo = sizesOf(items[i]).minimum[along];
+        const float hi = sizesOf(items[i]).maximum[along];
         target[i] = std::clamp(wanted, lo, hi);
         if (target[i] != wanted) {
           frozen[i] = true;
@@ -544,26 +605,37 @@ class Layouter {
     return axis == 0 ? item.width : item.height;
   }
 
+  // Measures an item; its container wraps, or is good for this layout only, when it does.
+  glm::vec2 measureItem(LayoutNode& container, flecs::entity item) {
+    const glm::vec2 size = measure(item);
+    if (pass_ == 0) {
+      const LayoutNode& node = store_.node(item.id());
+      container.wraps = container.wraps || node.wraps;
+      container.transient = container.transient || node.transient;
+    }
+    return size;
+  }
+
   // What the entity's own content needs: its layout children (for containers), or its
   // text or image. Boxes have no content size of their own.
-  // Records the automatic minimum (see LayoutItem::minSize) in autoMinimum_.
-  glm::vec2 contentSize(flecs::entity entity) {
+  // Records the automatic minimum (see LayoutItem::minSize) in `sizes`.
+  glm::vec2 contentSize(flecs::entity entity, LayoutNode& node, MeasuredSizes& sizes) {
     glm::vec2 size{0.0F};
     glm::vec2 minimum{0.0F};
     if (const LayoutContainer* container = entity.try_get<LayoutContainer>()) {
       const int along = mainAxis(*container);
       const int across = 1 - along;
       const std::vector<flecs::entity> items = layoutChildren(entity);
-      std::vector<glm::vec2> sizes;
+      std::vector<glm::vec2> extents;
       if (!container->columns.empty()) {
-        measureGrid(entity, *container, items, size, minimum);
+        measureGrid(node, sizes, *container, items, size, minimum);
       }
       for (const flecs::entity item : container->columns.empty() ? items : std::vector<flecs::entity>{}) {
-        const glm::vec2 child = measure(item);
-        sizes.push_back(child);
+        const glm::vec2 child = measureItem(node, item);
+        extents.push_back(child);
         size[along] += child[along];
         size[across] = std::max(size[across], child[across]);
-        const glm::vec2 childMin = minimum_[item.id()];
+        const glm::vec2 childMin = sizesOf(item).minimum;
         if (container->wrap) {
           // Each item can take a line of its own.
           minimum[along] = std::max(minimum[along], childMin[along]);
@@ -580,24 +652,24 @@ class Layouter {
         }
       }
       if (container->wrap && container->columns.empty()) {
-        needsSecondPass_ = true;  // its size across depends on the size along
-        if (const auto hint = assignedMain_.find(entity.id()); hint != assignedMain_.end() && !items.empty()) {
+        node.wraps = true;  // its size across depends on the size along
+        if (pass_ == 1 && !items.empty()) {
           // Broken into lines at the size the last arrange gave it.
           for (std::size_t i = 0; i < items.size(); ++i) {
             if (const SizeRule rule = axisRule(items[i], along); rule.kind == SizeRule::Kind::Percent) {
-              const glm::vec2 lo = minimum_[items[i].id()];
-              const glm::vec2 hi = maximum_[items[i].id()];
-              sizes[i][along] = std::clamp(rule.value * 0.01F * hint->second, lo[along], hi[along]);
+              const glm::vec2 lo = sizesOf(items[i]).minimum;
+              const glm::vec2 hi = sizesOf(items[i]).maximum;
+              extents[i][along] = std::clamp(rule.value * 0.01F * node.trialMain, lo[along], hi[along]);
             }
           }
           size = glm::vec2{0.0F};
-          const std::vector<Line> lines = breakLines(sizes, along, hint->second, container->gap, true);
+          const std::vector<Line> lines = breakLines(extents, along, node.trialMain, container->gap, true);
           for (const Line& line : lines) {
             float extent = container->gap * static_cast<float>(line.end - line.begin - 1);
             float cross = 0.0F;
             for (std::size_t i = line.begin; i < line.end; ++i) {
-              extent += sizes[i][along];
-              cross = std::max(cross, sizes[i][across]);
+              extent += extents[i][along];
+              cross = std::max(cross, extents[i][across]);
             }
             size[along] = std::max(size[along], extent);
             size[across] += cross;
@@ -625,12 +697,12 @@ class Layouter {
         glm::vec2 natural{metrics.width, metrics.height};
         glm::vec2 smallest = natural;
         if (text->wrap) {
-          needsSecondPass_ = true;
+          node.wraps = true;
           // It can get as narrow as its widest word; with a width from the last arrange
           // pass, its height is that of the wrapped lines.
           smallest.x = widestWord(*font, *text);
-          if (const auto hint = assignedWidth_.find(entity.id()); hint != assignedWidth_.end()) {
-            const float width = std::max(hint->second, smallest.x);
+          if (pass_ == 1) {
+            const float width = std::max(node.trialWidth, smallest.x);
             const auto lines = wrapLines(*font, text->text, text->size, width, text->features);
             natural = {std::min(width, metrics.width), static_cast<float>(lines.size()) * metrics.lineHeight};
           }
@@ -638,6 +710,8 @@ class Layouter {
         }
         size = glm::max(size, natural);
         minimum = glm::max(minimum, smallest);
+      } else {
+        node.transient = true;  // measured again until its font is there
       }
     }
     if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
@@ -658,23 +732,20 @@ class Layouter {
         size = glm::max(size, glm::vec2{placeholder + 1.0F, height} + (2.0F * field->padding));
         // Text fields scroll their text, so they can get as narrow as one em.
         minimum = glm::max(minimum, glm::vec2{field->size, height} + (2.0F * field->padding));
+      } else {
+        node.transient = true;
       }
     }
-    autoMinimum_[entity.id()] = glm::min(minimum, size);
+    sizes.autoMinimum = glm::min(minimum, size);
     return size;
   }
 
+  LayoutStore& store_;
   const IRenderer& renderer_;
   float scale_;
-  std::unordered_map<flecs::entity_t, glm::vec2> preferred_;
-  std::unordered_map<flecs::entity_t, glm::vec2> content_;  // before Fixed sizes override
-  std::unordered_map<flecs::entity_t, glm::vec2> minimum_;
-  std::unordered_map<flecs::entity_t, glm::vec2> maximum_;
-  std::unordered_map<flecs::entity_t, glm::vec2> autoMinimum_;
-  std::unordered_map<flecs::entity_t, float> assignedWidth_;  // wrapping text, from arrange
-  std::unordered_map<flecs::entity_t, float> assignedMain_;   // wrapping containers: inner size along
-  std::unordered_map<flecs::entity_t, GridColumns> gridColumns_;  // grids: from measure, for arrange
-  bool needsSecondPass_{false};
+  std::size_t pass_{0};  // 1: measured again with the widths the trial arrange gave
+  bool trial_{false};
+  std::vector<LayoutNode*> trialPath_;  // from the root to the entity being arranged
 
   // The widest space-separated word of the text (what wrapping cannot break up).
   static float widestWord(SlugFont& font, const TextVisual& text) {
@@ -718,40 +789,49 @@ void registerLayoutComponents(flecs::world& world) {
 }
 
 void updateLayout(flecs::entity root, glm::vec2 available, const IRenderer& renderer) {
+  // From scratch, whatever is kept (which this may overwrite, so it is dropped).
+  detail::dropKeptLayout(root);
+  LayoutStore store;
+  detail::layOut(root, available, renderer, store);
+}
+
+void detail::layOut(flecs::entity root, glm::vec2 available, const IRenderer& renderer, LayoutStore& store) {
   PLUM_ZONE_SCOPED;
   PLUM_ZONE_VALUE(root.id());
   if (const char* name = root.name().c_str(); name != nullptr && *name != '\0') {
     PLUM_ZONE_TEXT(name, std::strlen(name));
   }
-  Layouter layouter(renderer);
-  const auto pass = [&] {
-    glm::vec2 size{};
-    {
-      PLUM_ZONE_SCOPED_N("Measure");
-      size = layouter.measure(root);
+  const LayoutStore::Running running(store);
+  Layouter layouter(renderer, store);
+  const auto rootSize = [&] {
+    const LayoutItem* item = root.try_get<LayoutItem>();
+    if (item == nullptr) {
+      return available;
     }
-    if (const LayoutItem* item = root.try_get<LayoutItem>()) {
-      for (int axis = 0; axis < 2; ++axis) {
-        const SizeRule rule = axis == 0 ? item->width : item->height;
-        if (rule.kind == SizeRule::Kind::Grow) {
-          size[axis] = available[axis];
-        } else if (rule.kind == SizeRule::Kind::Percent) {
-          size[axis] = rule.value * 0.01F * available[axis];
-        }
+    glm::vec2 size = layouter.measure(root);
+    for (int axis = 0; axis < 2; ++axis) {
+      const SizeRule rule = axis == 0 ? item->width : item->height;
+      if (rule.kind == SizeRule::Kind::Grow) {
+        size[axis] = available[axis];
+      } else if (rule.kind == SizeRule::Kind::Percent) {
+        size[axis] = rule.value * 0.01F * available[axis];
       }
-    } else {
-      size = available;
     }
-    PLUM_ZONE_SCOPED_N("Arrange");
-    layouter.arrange(root, size);
+    return size;
   };
-  pass();
-  // Wrapping text and containers: their height follows the width the first pass gave
-  // them, so measure and arrange once more with those widths.
-  if (layouter.needsSecondPass()) {
-    PLUM_ZONE_SCOPED_N("Second pass (wrapping)");
-    layouter.remeasureWithArrangedWidths();
-    pass();
+  {
+    PLUM_ZONE_SCOPED_N("Measure");
+    layouter.measure(root);
+  }
+  // Wrapping text and containers: their height follows the width they get, so find the
+  // widths first and measure once more with them.
+  if (store.node(root.id()).wraps) {
+    PLUM_ZONE_SCOPED_N("Second measure (wrapping)");
+    layouter.measureWithArrangedWidths(root, rootSize());
+  }
+  {
+    PLUM_ZONE_SCOPED_N("Arrange");
+    layouter.arrange(root, rootSize());
   }
 }
 
