@@ -404,6 +404,26 @@ TEST_F(TemplateWatchTest, SavingRefusesToLoseSomething) {
   EXPECT_EQ(content("card.plum"), "node(\"Card\", Hiden{})");
 }
 
+TEST_F(TemplateWatchTest, AnOlderSaveSeenLateDoesNotUndoLaterEdits) {
+  write("card.plum", R"(node("Card", TextVisual{.text = "A"}))");
+  watch();
+  reports.clear();
+  const flecs::entity card = findTemplate(world, "Card");
+  ASSERT_TRUE(writeField<TextVisual>(card, "text", "\"First\""));
+  ASSERT_EQ(dev::saveTemplate(card).status, dev::SaveStatus::Saved);
+  // The watcher reads the first save (no frame takes it yet); then another one, and an edit.
+  std::this_thread::sleep_for(std::chrono::milliseconds{100});
+  ASSERT_TRUE(writeField<TextVisual>(card, "text", "\"Second\""));
+  ASSERT_EQ(dev::saveTemplate(card).status, dev::SaveStatus::Saved);
+  ASSERT_TRUE(writeField<TextVisual>(card, "text", "\"Unsaved\""));
+  EXPECT_THAT(settle(), IsEmpty());
+  EXPECT_EQ(card.get<TextVisual>().text, "Unsaved");
+  EXPECT_TRUE(dev::hasUnsavedChanges(card));
+  // A change by somebody else is still taken.
+  write("card.plum", R"(node("Card", TextVisual{.text = "B"}))");
+  EXPECT_THAT(next(), ElementsAre("card.plum ok over changes"));
+}
+
 TEST_F(TemplateWatchTest, AFileReplacesUnsavedChangesAndSaysSo) {
   write("card.plum", R"(node("Card", TextVisual{.text = "A"}))");
   watch();

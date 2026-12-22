@@ -252,10 +252,20 @@ class Folder : public std::enable_shared_from_this<Folder> {
         pathOf(directory_), stamps, config_.interval, [weak = weak_from_this(), poster = uiPoster(world)](Contents changed) {
           poster.post([weak, changed = std::move(changed)] {
             if (const std::shared_ptr<Folder> folder = weak.lock()) {
-              folder->take(changed, false);
+              folder->takeSeen(changed);
             }
           });
         });
+  }
+
+  // What the watcher read. By now a file may say something else (saved again meanwhile):
+  // then this is an older version, no change by somebody else, and the watcher brings the
+  // newer one.
+  void takeSeen(Contents contents) {
+    std::erase_if(contents, [this](const auto& seen) {
+      return readFile(pathOf(directory_) / pathOf(seen.first)) != seen.second;
+    });
+    take(contents, false);
   }
 
   [[nodiscard]] bool unsaved(flecs::entity templ) const {
