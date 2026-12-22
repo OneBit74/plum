@@ -5,6 +5,7 @@
 // the panes in proportion to their sizes (shrink 1), so each pane ends up exactly
 // ratio x (room - dividers) while no pane is at its minimum.
 #include "widget_parts.hpp"
+#include "../double_click.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -25,7 +26,6 @@ using namespace detail;  // the shared helpers and per-type steps (widget_parts.
 namespace {
 
 constexpr float kKeyStep = 16.0F;  // pixels an arrow key moves a focused divider
-constexpr float kDoubleClickSeconds = 0.4F;
 constexpr float kClickWobble = 3.0F;  // pixels the pointer may move in a click
 
 int axisOf(const SplitPane& split) { return split.vertical ? 1 : 0; }

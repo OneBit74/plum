@@ -10,12 +10,12 @@
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/theme.hpp"
+#include "double_click.hpp"
 #include "entity_tree_walk.hpp"
 
 namespace plum {
 namespace {
 
-constexpr float kDoubleClickSeconds = 0.4F;
 constexpr float kBlinkPeriod = 1.0F;
 
 // World singleton: services the text field observers need.
@@ -524,7 +524,7 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
       if (pointer.modifiers.shift) {
         field.editor.moveTo(offset, /*extend=*/true);  // Shift+click extends the selection
         field.dragging = true;
-      } else if (seconds - field.lastPressTime < kDoubleClickSeconds) {
+      } else if (seconds - field.lastPressTime < detail::kDoubleClickSeconds) {
         field.editor.selectWordAt(offset);
         field.dragging = false;
       } else {
