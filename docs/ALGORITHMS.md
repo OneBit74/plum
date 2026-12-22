@@ -713,6 +713,13 @@ in the same commit (see `CLAUDE.md`).
   instance follows this chain to the first step whose instance root lies inside the copied
   subtree (`nestedNode`) and points there; entities without such a step are the new
   template's own. Cost: O(entities x depth).
+- **Template preview** (`plum/dev/src/dev_mode.cpp`, `showInView`). An entity of a template
+  has no layout, so the Inspector's render view shows an instance under an entity outside
+  the scene, laid out with it (`UiSystem::setDevRoots`). The selection is mapped to it by
+  `InstanceOf` and clicks back the same way. A handle drag writes to the preview while it
+  goes on; at its end the changed fields get their old values back there and the new ones
+  are written to the template (`HandleDrag::finish`), whose sync brings them to every
+  instance, the preview included, without recording an override.
 - **Behaviors** (`behaviors.cpp`). Definitions (name, part names, a type-erased function) in
   the singleton `detail::BehaviorRegistry`; the contract's `PartRef` members are listed with
   a C++26 structured binding pack, so a contract is written once. An observer on `Behaviors`

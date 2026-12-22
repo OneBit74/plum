@@ -3,9 +3,11 @@
 
 #include <algorithm>
 #include <array>
+#include <cctype>
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -14,7 +16,9 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/reflection.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/ecs/theme.hpp"
 #include "entity_tree.hpp"
 
@@ -23,10 +27,11 @@ namespace plum::dev {
 namespace {
 
 // Deleted entities wait here (with their subtrees) for an undo: outside every window, so
-// nothing draws or lays them out.
+// nothing draws or lays them out. Each in a holder of its own: names are unique among
+// siblings, and two deleted entities can have the same.
 flecs::entity holder(flecs::world world) {
   const flecs::entity found = world.lookup("plum-dev-deleted");
-  return found.is_valid() ? found : world.entity("plum-dev-deleted");
+  return world.entity().child_of(found.is_valid() ? found : world.entity("plum-dev-deleted"));
 }
 
 // The children of `parent` in their order, observers included (they are children too and
@@ -43,9 +48,23 @@ int indexIn(flecs::entity parent, flecs::entity entity) {
   return at == children.end() ? -1 : static_cast<int>(at - children.begin());
 }
 
+// `name`, or with the first number that is not taken: "Card2".
+template <typename Taken>
+std::string freeName(const std::string& name, const Taken& taken) {
+  std::string free = name;
+  for (int number = 2; taken(free); ++number) {
+    free = name + std::to_string(number);
+  }
+  return free;
+}
+
 // Puts `entity` under `parent` at `index` among its children (the end when past it).
 void placeAt(flecs::entity entity, flecs::entity parent, int index) {
   if (entity.parent() != parent) {
+    const std::string name = entity.name().c_str();
+    if (!name.empty() && parent.lookup(name.c_str()).is_valid()) {
+      entity.set_name(freeName(name, [&](const std::string& n) { return parent.lookup(n.c_str()).is_valid(); }).c_str());
+    }
     entity.child_of(parent);
   }
   if (!parent.has(flecs::OrderedChildren)) {
@@ -65,7 +84,7 @@ void placeAt(flecs::entity entity, flecs::entity parent, int index) {
 }
 
 bool isRoot(flecs::entity entity) {
-  return entity.parent().id() == 0 || entity.has<NativeWindow>();
+  return entity.parent().id() == 0 || entity.has<NativeWindow>() || entity.has<Template>();
 }
 
 bool insideDeleted(flecs::entity entity) {
@@ -99,8 +118,14 @@ class Presence final : public UndoCommand {
       e.children(disable);
     };
     disable(entity_);
-    placeAt(entity_, holder(entity_.world()), 0);
+    template_ = entity_.has<Template>();
+    if (template_) {
+      entity_.remove<Template>();  // its instances are plain entities, and its name is free
+    }
+    holder_ = holder(entity_.world());
+    placeAt(entity_, holder_, 0);
     markLayoutDirty(parent_);
+    templateChanged(parent_);
     ++writes_;
   }
   void bringBack() {
@@ -114,7 +139,14 @@ class Presence final : public UndoCommand {
       }
     }
     disabled_.clear();
+    if (template_) {
+      entity_.add<Template>();
+    }
+    if (holder_.is_alive()) {
+      holder_.destruct();
+    }
     markLayoutDirty(entity_);
+    templateChanged(parent_);
     ++writes_;
   }
 
@@ -125,6 +157,8 @@ class Presence final : public UndoCommand {
   bool added_;
   int& writes_;
   std::vector<flecs::entity> disabled_;
+  flecs::entity holder_;
+  bool template_{false};
 };
 
 // An entity moved from one place (parent, index) to another.
@@ -147,8 +181,10 @@ class Move final : public UndoCommand {
     placeAt(entity_, there.parent, there.index);
     if (left.parent.is_alive()) {
       markLayoutDirty(left.parent);
+      templateChanged(left.parent);
     }
     markLayoutDirty(entity_);
+    templateChanged(there.parent);
     ++writes_;
   }
 
@@ -158,22 +194,191 @@ class Move final : public UndoCommand {
   int& writes_;
 };
 
+// What the entities of a subtree are instances of, before and after Make template.
+class Origins final : public UndoCommand {
+ public:
+  struct Origin {
+    flecs::entity entity;
+    std::optional<InstanceOf> of;
+    std::optional<TemplateOverrides> overrides;
+  };
+  static std::vector<Origin> in(flecs::entity entity) {
+    std::vector<Origin> found;
+    const std::function<void(flecs::entity)> visit = [&](flecs::entity e) {
+      const InstanceOf* of = e.try_get<InstanceOf>();
+      const TemplateOverrides* overrides = e.try_get<TemplateOverrides>();
+      found.push_back({.entity = e, .of = of != nullptr ? std::optional{*of} : std::nullopt,
+                       .overrides = overrides != nullptr ? std::optional{*overrides} : std::nullopt});
+      e.children(visit);
+    };
+    visit(entity);
+    return found;
+  }
+  Origins(std::vector<Origin> before, std::vector<Origin> after, int& writes)
+      : before_(std::move(before)), after_(std::move(after)), writes_(writes) {}
+  void undo() override { put(before_); }
+  void redo() override { put(after_); }
+
+ private:
+  void put(const std::vector<Origin>& origins) {
+    for (const Origin& origin : origins) {
+      if (!origin.entity.is_alive()) {
+        continue;
+      }
+      origin.of ? origin.entity.set<InstanceOf>(*origin.of) : origin.entity.remove<InstanceOf>();
+      origin.overrides ? origin.entity.set<TemplateOverrides>(*origin.overrides)
+                       : origin.entity.remove<TemplateOverrides>();
+    }
+    if (!origins.empty()) {
+      templateChanged(origins.front().entity);
+    }
+    ++writes_;
+  }
+  std::vector<Origin> before_;
+  std::vector<Origin> after_;
+  int& writes_;
+};
+
+class Rename final : public UndoCommand {
+ public:
+  Rename(flecs::entity templ, std::string before, std::string after, int& writes)
+      : template_(templ), before_(std::move(before)), after_(std::move(after)), writes_(writes) {}
+  void undo() override { go(before_); }
+  void redo() override { go(after_); }
+
+ private:
+  void go(const std::string& name) {
+    if (template_.is_alive()) {
+      (void)renameTemplate(template_, name);
+      ++writes_;
+    }
+  }
+  flecs::entity template_;
+  std::string before_;
+  std::string after_;
+  int& writes_;
+};
+
+// An instance's field given back to the template.
+class Revert final : public UndoCommand {
+ public:
+  Revert(flecs::entity entity, flecs::entity component, std::string field, int& writes)
+      : entity_(entity), component_(component), field_(std::move(field)), writes_(writes),
+        value_(readField(entity, component, field_)) {
+    if (const TemplateOverrides* overrides = entity.try_get<TemplateOverrides>()) {
+      overrides_ = *overrides;
+    }
+  }
+  void undo() override {
+    if (!entity_.is_alive() || !entity_.has(component_) || !value_) {
+      return;
+    }
+    (void)writeField(entity_, component_, field_, *value_);
+    if (overrides_) {
+      entity_.set<TemplateOverrides>(*overrides_);
+    }
+    ++writes_;
+  }
+  void redo() override {
+    (void)revertOverride(entity_, component_, field_);
+    ++writes_;
+  }
+
+ private:
+  flecs::entity entity_;
+  flecs::entity component_;
+  std::string field_;
+  int& writes_;
+  std::optional<std::string> value_;
+  std::optional<TemplateOverrides> overrides_;
+};
+
+// Whether putting `entity` into `templ` would put the template into itself.
+bool wouldNest(flecs::entity entity, flecs::entity templ) {
+  bool found = usesTemplate(templateOf(entity), templ);
+  entity.children([&](flecs::entity child) { found = found || wouldNest(child, templ); });
+  return found;
+}
+
+// A name for the template made from `entity`: its name, its part name or what it is, in the
+// letters a template file's name and a path can have, starting with a capital.
+std::string templateNameFor(flecs::entity entity) {
+  const Part* part = entity.try_get<Part>();
+  const std::string from = entity.name().length() == 0 && part != nullptr && !part->name.empty()
+                               ? part->name
+                               : entityShortLabel(entity);
+  std::string name;
+  bool capital = true;
+  for (const char c : from) {
+    const auto u = static_cast<unsigned char>(c);
+    if (std::isalnum(u) == 0 || (name.empty() && std::isdigit(u) != 0)) {
+      capital = true;
+      continue;
+    }
+    name += capital ? static_cast<char>(std::toupper(u)) : c;
+    capital = false;
+  }
+  return name.empty() ? "Template" : name;
+}
+
+std::string freeTemplateName(flecs::world world, const std::string& name) {
+  const flecs::entity scope = templateScope(world);
+  return freeName(name, [&](const std::string& n) { return scope.lookup(n.c_str()).is_valid(); });
+}
+
 }  // namespace
+
+flecs::entity templateHolding(flecs::entity entity) {
+  for (flecs::entity e = entity; e.is_valid() && e.id() != 0 && e.is_alive(); e = e.parent()) {
+    if (e.has<Template>()) {
+      return e;
+    }
+  }
+  return {};
+}
+
+bool isPreview(flecs::entity entity) {
+  for (flecs::entity e = entity; e.is_valid() && e.id() != 0; e = e.parent()) {
+    if (e.parent().id() == 0) {
+      return e.name() == kPreviewName;
+    }
+  }
+  return false;
+}
+
+std::vector<flecs::entity> applicationInstances(flecs::entity templ) {
+  std::vector<flecs::entity> found = instancesOf(templ);
+  std::erase_if(found, isPreview);
+  return found;
+}
 
 bool isSetAside(flecs::entity entity) { return entity.is_valid() && entity.is_alive() && insideDeleted(entity); }
 
 namespace {
 // The menu's rows: index in the menu -> command (separators are -1).
-constexpr std::array<int, 11> kMenuRows{static_cast<int>(TreeMenu::AddChild), -1,
+constexpr std::array<int, 15> kMenuRows{static_cast<int>(TreeMenu::AddChild),
+                                        static_cast<int>(TreeMenu::AddInstance), -1,
                                         static_cast<int>(TreeMenu::Duplicate), static_cast<int>(TreeMenu::Copy),
                                         static_cast<int>(TreeMenu::Cut), static_cast<int>(TreeMenu::Paste), -1,
                                         static_cast<int>(TreeMenu::MoveUp), static_cast<int>(TreeMenu::MoveDown), -1,
+                                        static_cast<int>(TreeMenu::MakeTemplate),
+                                        static_cast<int>(TreeMenu::EditTemplate), -1,
                                         static_cast<int>(TreeMenu::Delete)};
 constexpr std::array<const char*, 6> kNewNames{"Empty", "Box", "Text", "Row", "Column", "Button"};
 }  // namespace
 
 std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipboard) {
   const bool movable = StructureEditor::canMove(selected);
+  const bool isTemplate = selected.is_valid() && selected.is_alive() && selected.has<Template>();
+  std::vector<MenuItem> templates;
+  if (selected.is_valid() && selected.is_alive()) {
+    flecs::world app = selected.world();
+    const flecs::entity inside = templateHolding(selected);
+    for (const flecs::entity templ : templatesOf(app)) {
+      const bool fits = !inside.is_valid() || !usesTemplate(templ, inside);
+      templates.push_back({.label = templ.name().c_str(), .enabled = fits});
+    }
+  }
   const bool holds = StructureEditor::canHoldChildren(selected);
   std::vector<MenuItem> kinds;
   for (const char* name : kNewNames) {
@@ -181,36 +386,49 @@ std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipbo
   }
   const auto row = [](const char* label, bool enabled) { return MenuItem{.label = label, .enabled = enabled}; };
   return {MenuItem{.label = "Add child", .enabled = holds, .submenu = std::move(kinds)},
+          MenuItem{.label = "Add instance", .enabled = holds && !templates.empty(), .submenu = std::move(templates)},
           MenuItem{.separator = true},
-          row("Duplicate", movable),
-          row("Copy", movable),
+          row("Duplicate", movable || isTemplate),
+          row("Copy", movable || isTemplate),
           row("Cut", movable),
-          row("Paste", holds && StructureEditor::canMove(clipboard)),
+          row("Paste", holds && StructureEditor::canCopy(clipboard)),
           MenuItem{.separator = true},
           row("Move up", movable),
           row("Move down", movable),
           MenuItem{.separator = true},
-          row("Delete", movable)};
+          row("Make template", movable),
+          row("Edit template", templateOf(selected).is_valid()),
+          MenuItem{.separator = true},
+          row("Delete", movable || isTemplate)};
 }
 
-std::optional<std::pair<TreeMenu, NewEntity>> treeMenuCommand(const std::vector<int>& path) {
+std::optional<TreeCommand> treeMenuCommand(const std::vector<int>& path) {
   if (path.empty() || path.front() < 0 || path.front() >= static_cast<int>(kMenuRows.size()) ||
       kMenuRows[static_cast<std::size_t>(path.front())] < 0) {
     return std::nullopt;
   }
   const auto command = static_cast<TreeMenu>(kMenuRows[static_cast<std::size_t>(path.front())]);
+  if (command == TreeMenu::AddInstance) {
+    return path.size() < 2 || path[1] < 0
+               ? std::nullopt
+               : std::optional{TreeCommand{.command = command, .index = static_cast<std::size_t>(path[1])}};
+  }
   if (command != TreeMenu::AddChild) {
-    return std::pair{command, NewEntity::Empty};
+    return TreeCommand{.command = command};
   }
   if (path.size() < 2 || path[1] < 0 || path[1] >= static_cast<int>(kNewNames.size())) {
     return std::nullopt;
   }
-  return std::pair{command, static_cast<NewEntity>(path[1])};
+  return TreeCommand{.command = command, .kind = static_cast<NewEntity>(path[1])};
 }
 
 bool StructureEditor::canMove(flecs::entity entity) {
   return entity.is_valid() && entity.is_alive() && !isRoot(entity) && !entity.has<WidgetPart>() &&
          !entity.has(flecs::Observer) && !insideDeleted(entity);
+}
+
+bool StructureEditor::canCopy(flecs::entity entity) {
+  return canMove(entity) || (entity.is_valid() && entity.is_alive() && entity.has<Template>());
 }
 
 bool StructureEditor::canHoldChildren(flecs::entity entity) {
@@ -226,6 +444,12 @@ bool StructureEditor::canMoveTo(flecs::entity entity, flecs::entity target, Tree
     if (p == entity) {
       return false;  // into its own subtree
     }
+  }
+  // The scene's entities and a template's do not mix (a template's are flecs prefabs).
+  const flecs::entity from = templateHolding(entity);
+  const flecs::entity into = templateHolding(target);
+  if (from.is_valid() != into.is_valid() || (into.is_valid() && from != into && wouldNest(entity, into))) {
+    return false;
   }
   if (place == TreeDropPlace::Inside) {
     return canHoldChildren(target);
@@ -255,18 +479,106 @@ flecs::entity StructureEditor::add(flecs::entity parent, NewEntity kind) {
     case NewEntity::Button: made = makeButton(parent, "Button"); break;
   }
   markLayoutDirty(parent);
+  templateChanged(parent);
   ++writes_;
   history_.push("Add " + entityShortLabel(made),
                 std::make_unique<Presence>(made, parent, indexIn(parent, made), true, writes_));
   return made;
 }
 
+flecs::entity StructureEditor::addInstance(flecs::entity parent, flecs::entity templ) {
+  if (!canHoldChildren(parent)) {
+    return {};
+  }
+  const flecs::entity made = instantiate(parent, templ);
+  if (!made.is_valid()) {
+    return {};
+  }
+  ++writes_;
+  history_.push("Add " + std::string{templ.name().c_str()},
+                std::make_unique<Presence>(made, parent, indexIn(parent, made), true, writes_));
+  return made;
+}
+
+flecs::entity StructureEditor::addTemplate(flecs::world app) {
+  const flecs::entity made =
+      plum::makeTemplate(app, freeTemplateName(app, "Template"),
+                         LayoutContainer{.direction = LayoutDirection::Column, .gap = 6.0F});
+  ++writes_;
+  const flecs::entity scope = made.parent();
+  history_.push("Add template",
+                std::make_unique<Presence>(made, scope, indexIn(scope, made), true, writes_));
+  return made;
+}
+
+flecs::entity StructureEditor::makeTemplate(flecs::entity entity) {
+  if (!canMove(entity)) {
+    return {};
+  }
+  std::vector<Origins::Origin> before = Origins::in(entity);
+  const flecs::entity made = makeTemplateFrom(entity, freeTemplateName(entity.world(), templateNameFor(entity)), true);
+  if (!made.is_valid()) {
+    return {};
+  }
+  ++writes_;
+  const std::string label = "Make template " + std::string{made.name().c_str()};
+  const flecs::entity scope = made.parent();
+  history_.beginGroup(label);
+  history_.push(label, std::make_unique<Presence>(made, scope, indexIn(scope, made), true, writes_));
+  history_.push(label, std::make_unique<Origins>(std::move(before), Origins::in(entity), writes_));
+  history_.endGroup();
+  return made;
+}
+
+bool StructureEditor::rename(flecs::entity templ, const std::string& name) {
+  const std::string before = templ.is_valid() && templ.is_alive() ? templ.name().c_str() : "";
+  // What a path and a file's name can hold.
+  const bool plain = !name.empty() && std::ranges::all_of(name, [](char c) {
+    return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_';
+  }) && std::isdigit(static_cast<unsigned char>(name.front())) == 0;
+  if (!plain || !renameTemplate(templ, name)) {
+    return false;
+  }
+  ++writes_;
+  history_.push("Rename " + before, std::make_unique<Rename>(templ, before, name, writes_));
+  return true;
+}
+
+flecs::entity StructureEditor::userOf(flecs::entity templ) {
+  flecs::world app = templ.world();
+  for (const flecs::entity other : templatesOf(app)) {
+    if (other != templ && usesTemplate(other, templ)) {
+      return other;
+    }
+  }
+  return {};
+}
+
+bool StructureEditor::revert(flecs::entity entity, flecs::entity component, const std::string& field) {
+  if (!entity.is_alive() || !isOverridden(entity, component, field)) {
+    return false;
+  }
+  history_.perform("Revert " + std::string{component.name().c_str()} + "." + field,
+                   std::make_unique<Revert>(entity, component, field, writes_));
+  return true;
+}
+
 flecs::entity StructureEditor::duplicate(flecs::entity entity) {
+  if (entity.is_valid() && entity.is_alive() && entity.has<Template>()) {
+    const flecs::entity twin = makeTemplateFrom(entity, freeTemplateName(entity.world(), entity.name().c_str()));
+    if (twin.is_valid()) {
+      ++writes_;
+      history_.push("Duplicate " + std::string{entity.name().c_str()},
+                    std::make_unique<Presence>(twin, twin.parent(), indexIn(twin.parent(), twin), true, writes_));
+    }
+    return twin;
+  }
   if (!canMove(entity)) {
     return {};
   }
   const flecs::entity parent = entity.parent();
-  const flecs::entity made = cloneSubtree(entity, parent);
+  const flecs::entity made =
+      templateHolding(parent).is_valid() ? copyIntoTemplate(entity, parent) : cloneSubtree(entity, parent);
   if (!made.is_valid()) {
     return {};
   }
@@ -278,10 +590,12 @@ flecs::entity StructureEditor::duplicate(flecs::entity entity) {
 }
 
 flecs::entity StructureEditor::paste(flecs::entity source, flecs::entity parent) {
-  if (!canMove(source) || !canHoldChildren(parent)) {
+  if (!canCopy(source) || !canHoldChildren(parent)) {
     return {};
   }
-  const flecs::entity made = cloneSubtree(source, parent);
+  const flecs::entity made = templateHolding(parent).is_valid() ? copyIntoTemplate(source, parent)
+                             : source.has<Template>()           ? instantiate(parent, source)
+                                                                : cloneSubtree(source, parent);
   if (!made.is_valid()) {
     return {};
   }
@@ -292,7 +606,9 @@ flecs::entity StructureEditor::paste(flecs::entity source, flecs::entity parent)
 }
 
 bool StructureEditor::remove(flecs::entity entity) {
-  if (!canMove(entity)) {
+  const bool unusedTemplate =
+      entity.is_valid() && entity.is_alive() && entity.has<Template>() && !userOf(entity).is_valid();
+  if (!canMove(entity) && !unusedTemplate) {
     return false;
   }
   const flecs::entity parent = entity.parent();

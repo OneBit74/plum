@@ -14,6 +14,8 @@
 
 #include <glm/glm.hpp>
 
+#include "plum/ecs/behaviors.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/frames.hpp"
@@ -498,9 +500,9 @@ bool FieldAccess::write(flecs::entity entity, std::string_view json) const {
 
 // --- DetailPanel ---
 
-DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, int& writes, float textSize,
+DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, StructureEditor& editor, int& writes, float textSize,
                          std::function<void(flecs::entity)> select)
-    : history_(history), writes_(writes), size_(textSize), select_(std::move(select)) {
+    : history_(history), editor_(editor), writes_(writes), size_(textSize), select_(std::move(select)) {
   panel_ = spawn(parent, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch},
                  LayoutItem{SizeRule::grow(), SizeRule::grow()});
   const flecs::entity top =
@@ -514,6 +516,24 @@ DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, int& writes, 
   redo_.observe<Click>([this](Click&) { history_.redo(); });
   title_ = makeLabel(panel_, "Nothing selected", size_, ThemeColor::Text);
   title_.ensure<TextVisual>().wrap = true;
+  origin_ = spawn(panel_, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center},
+                  Hidden{});
+  originText_ = makeLabel(origin_, "", size_, ThemeColor::TextDim);
+  originText_.set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
+  originText_.ensure<TextVisual>().wrap = true;
+  editTemplate_ = compose(makeButton(origin_, "Edit template", small),
+                          Tooltip{.text = "Selects the template's entity: its changes reach every instance"});
+  editTemplate_.observe<Click>([this](Click&) {
+    if (const InstanceOf* of = target_.is_valid() && target_.is_alive() ? target_.try_get<InstanceOf>() : nullptr;
+        of != nullptr && select_) {
+      select_(target_.world().entity(of->node));
+    }
+  });
+  revertAll_ = compose(makeButton(origin_, "Revert all", small),
+                       Tooltip{.text = "Gives every field of this entity the template's value again"});
+  revertAll_.observe<Click>([this](Click&) { revertAll(); });
+  problems_ = makeLabel(panel_, "", size_, ThemeColor::Danger).add<Hidden>();
+  problems_.ensure<TextVisual>().wrap = true;
   scroll_ = spawn(panel_,
                   LayoutContainer{.direction = LayoutDirection::Column, .padding = {6, 6, 6, 6}, .align = LayoutAlign::Stretch},
                   LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{}, surface(ThemeColor::Surface, ThemeRadius::Control));
@@ -547,6 +567,7 @@ void DetailPanel::refresh() {
     setText(title_, entityLabel(target_));
   }
   buildCrumbs();
+  showOrigin();
   for (const std::unique_ptr<Row>& row : rows_) {
     std::optional<std::string> value = row->access.read(target_);
     if (value && value != row->shown && row->show(*value)) {
@@ -561,6 +582,59 @@ void DetailPanel::refresh() {
   if (redo_.get<Tooltip>().text != redo) {
     redo_.ensure<Tooltip>().text = redo;
   }
+}
+
+void DetailPanel::showOrigin() {
+  const auto setShown = [](flecs::entity e, bool shown) {
+    if (shown == e.has<Hidden>()) {
+      shown ? e.remove<Hidden>() : e.add<Hidden>();
+    }
+  };
+  const flecs::entity templ = templateHolding(target_);
+  const flecs::entity from = target_.is_valid() ? templateOf(target_) : flecs::entity{};
+  std::string text;
+  std::string problems;
+  if (templ.is_valid()) {
+    const std::size_t count = applicationInstances(templ).size();
+    text = "In template " + std::string{templ.name().c_str()} + ", " + std::to_string(count) +
+           (count == 1 ? " instance" : " instances");
+    for (const BehaviorProblem& problem : behaviorProblems(templ)) {
+      problems += (problems.empty() ? "" : "\n") + problem.message;
+    }
+  }
+  if (from.is_valid()) {
+    text += (text.empty() ? "From template " : "; from template ") + std::string{from.name().c_str()};
+  }
+  setShown(origin_, !text.empty());
+  setText(originText_, text);
+  setShown(problems_, !problems.empty());
+  setText(problems_, problems);
+  setShown(editTemplate_, from.is_valid());
+  bool any = false;
+  for (const Mark& mark : marks_) {
+    const bool own = from.is_valid() && isOverridden(target_, mark.component, mark.field);
+    any = any || own;
+    setShown(mark.revert, own);
+    const ThemeColor color = own ? ThemeColor::Focus : ThemeColor::TextDim;
+    if (mark.label.get<Themed>().text != color) {
+      mark.label.ensure<Themed>().text = color;
+      mark.label.modified<Themed>();
+    }
+  }
+  setShown(revertAll_, any);
+}
+
+void DetailPanel::revertAll() {
+  history_.beginGroup("Revert " + entityShortLabel(target_));
+  for (const Mark& mark : marks_) {
+    (void)editor_.revert(target_, mark.component, mark.field);
+  }
+  history_.endGroup();
+}
+
+flecs::entity DetailPanel::revertButton(flecs::entity component, std::string_view field) const {
+  const auto at = std::ranges::find_if(marks_, [&](const Mark& m) { return m.component == component && m.field == field; });
+  return at != marks_.end() ? at->revert : flecs::entity{};
 }
 
 flecs::entity DetailPanel::editor(flecs::entity component, std::string_view path) const {
@@ -587,6 +661,9 @@ void DetailPanel::buildCrumbs() {
   std::vector<flecs::entity_t> chain;
   for (flecs::entity e = target_; e.id() != 0 && e.is_alive(); e = e.parent()) {
     chain.push_back(e.id());
+    if (e.has<Template>()) {
+      break;  // above it is only the scope that holds the templates
+    }
   }
   std::ranges::reverse(chain);
   if (chain == crumbChain_) {
@@ -646,6 +723,7 @@ void DetailPanel::build() {
   }
   rows_.clear();
   sections_.clear();
+  marks_.clear();
   add_ = {};
   addable_.clear();
   built_ = true;
@@ -751,6 +829,9 @@ void DetailPanel::addSection(flecs::entity component) {
   makeLabel(header, nameOf(component), size_, ThemeColor::Text).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()});
   if (role == ComponentRole::Computed) {
     makeLabel(header, "computed", size_, ThemeColor::TextDim);
+  } else if (role == ComponentRole::Editable && templateOf(target_).is_valid() &&
+             !target_.world().entity(target_.get<InstanceOf>().node).has(component)) {
+    makeLabel(header, "added here", size_, ThemeColor::Focus);  // the template has none
   } else if (!role) {
     makeLabel(header, "not described", size_, ThemeColor::TextDim);
   }
@@ -796,7 +877,19 @@ void DetailPanel::addSection(flecs::entity component) {
   for (const FieldInfo& field : fields) {
     const FieldAccess access{.component = component, .field = field.name, .optionalOf = 0, .member = {}, .presence = false};
     if (role == ComponentRole::Editable) {
+      topRow_ = {};
       addField(body, access, field.name, field.type, component, 0);
+      if (!topRow_.is_valid() || !templateOf(target_).is_valid()) {
+        continue;
+      }
+      // An instance's own values stand out, with a button that gives them up.
+      flecs::entity label;
+      topRow_.children([&](flecs::entity child) { label = label.is_valid() ? label : child; });
+      const flecs::entity revert =
+          compose(makeButton(topRow_, "Revert", {.textSize = size_, .padding = {5, 1, 5, 1}}), Hidden{},
+                  Tooltip{.text = "This instance has a value of its own; give it the template's again"});
+      revert.observe<Click>([this, component, name = field.name](Click&) { (void)editor_.revert(target_, component, name); });
+      marks_.push_back({.component = component, .field = field.name, .label = label, .revert = revert});
     } else if (component == component.world().component<WorldTransform2D>() && field.name == "matrix") {
       addTransformParts(body, access);
     } else {
@@ -815,6 +908,9 @@ flecs::entity DetailPanel::fieldRow(flecs::entity parent, const std::string& nam
   const flecs::entity label = makeLabel(row, name, size_, ThemeColor::TextDim);
   label.set<LayoutItem>({SizeRule::fixed(kLabelWidth - indent), SizeRule::fit()});
   label.ensure<TextVisual>().wrap = true;
+  if (depth == 0) {
+    topRow_ = row;
+  }
   return row;
 }
 

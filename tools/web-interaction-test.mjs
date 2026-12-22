@@ -598,6 +598,32 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: inspector can undo Change Transform2D\.position\.x/, 'a field edited in the detail panel');
     await key('ArrowDown', 'ArrowDown', 40, '');
     await sleep(100);
+    // The Templates tab: the Gallery's card there, its gap edited in the detail panel; the
+    // cards follow (and the preview in the render view, an instance too).
+    const templatesTab = await anchorOf('InspectorTemplates');
+    await click(templatesTab.x, templatesTab.y);
+    const cardRow = await anchorOf('InspectorCard');
+    await click(cardRow.x, cardRow.y);
+    await expectLine(/sandbox: inspector selected GalleryCard #\d+/, 'a template in the Templates tab');
+    const below = await anchorOf('InspectorGap');  // under the detail panel's edge: scrolled up
+    await wheel(below.x, positionX.y + 60, 200);
+    await sleep(700);
+    const gapLine = lines.filter((line) => /sandbox: anchor InspectorGap /.test(line)).at(-1);
+    if (gapLine === undefined) {
+      throw new Error('the detail panel did not scroll');
+    }
+    const gap = gapLine.match(/InspectorGap (\S+) (\S+)/).slice(1).map(Number);
+    await click(gap[0], gap[1]);
+    await key('ArrowUp', 'ArrowUp', 38, '');
+    await expectLine(/sandbox: template GalleryCard gap 7, 4 of 4 cards follow/, 'every card with the template\'s new gap');
+    await expectLine(/sandbox: inspector can undo Change LayoutContainer\.gap/, 'an undo step for the template');
+    await sleep(300);
+    const templatesShot = await send('Page.captureScreenshot', { format: 'png' });
+    if (templatesShot.result?.data) {
+      fs.writeFileSync(screenshot.replace(/\.png$/, '-templates.png'), Buffer.from(templatesShot.result.data, 'base64'));
+    }
+    await key('ArrowDown', 'ArrowDown', 40, '');
+    await expectLine(/sandbox: template GalleryCard gap 6, 4 of 4 cards follow/, 'and back');
     // Select mode is on while the Inspector is open: a click on the sandbox selects what is
     // drawn there instead of reaching it, a second click on the same place its parent.
     // Ctrl+Shift+C (Cmd on a Mac) turns it off.

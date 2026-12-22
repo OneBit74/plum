@@ -13,6 +13,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #if defined(_WIN32)
 #define WIN32_LEAN_AND_MEAN
@@ -38,6 +39,7 @@
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/template_folder.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/platform/window_component.hpp"
@@ -278,6 +280,61 @@ int main() {
           x.get<NumberField>().field.set<Anchor>({"InspectorPositionX"});
           logAnchorsWhenLaidOut(x);
         }
+      }
+      // Its Templates tab, the Gallery's card in there and that template's gap (the browser
+      // test edits it), and whether the cards follow the template.
+      if (const flecs::entity inspector = dev::inspectorWindow(ui);
+          inspector.is_valid() && inspector.has<InCanvasWindow>()) {
+        const auto anchorOnce = [](flecs::entity& known, flecs::entity e, const char* name) {
+          for (flecs::entity p = e; p.is_valid() && p.id() != 0; p = p.parent()) {
+            if (p.has<Hidden>()) {
+              return;  // on a tab in the background
+            }
+          }
+          if (e.is_valid() && e != known) {
+            known = e;
+            e.set<Anchor>({name});
+            logAnchorsWhenLaidOut(e);
+          }
+        };
+        static flecs::entity anchoredTab;
+        inspector.world().each([&](flecs::entity tab, const Tab&) {
+          tab.children([&](flecs::entity label) {
+            if (const TextVisual* text = label.try_get<TextVisual>(); text != nullptr && text->text == "Templates") {
+              anchorOnce(anchoredTab, tab, "InspectorTemplates");
+            }
+          });
+        });
+        const flecs::entity card = findTemplate(world, "GalleryCard");
+        static flecs::entity anchoredCard;
+        static flecs::entity anchoredGap;
+        if (card.is_valid()) {
+          anchorOnce(anchoredCard, treeRow(dev::templateTree(ui), card.id()), "InspectorCard");
+          if (const flecs::entity gap = dev::detailEditor(ui, world.component<LayoutContainer>(), "gap");
+              gap.is_valid() && dev::selected(ui) == card && gap.get<NumberField>().field.is_valid()) {
+            const flecs::entity field = gap.get<NumberField>().field;
+            anchorOnce(anchoredGap, field, "InspectorGap");
+            // Again when the detail panel scrolls: it starts below the panel's edge.
+            static glm::vec2 reportedAt{0.0F};
+            if (const WorldTransform2D* placed = field.try_get<WorldTransform2D>();
+                placed != nullptr && glm::vec2{placed->matrix[2]} != reportedAt) {
+              reportedAt = glm::vec2{placed->matrix[2]};
+              logAnchorsWhenLaidOut(field);
+            }
+          }
+        }
+      }
+      static std::optional<float> reportedGap;
+      if (const flecs::entity card = findTemplate(world, "GalleryCard"); card.is_valid() && dev::isEnabled(ui)) {
+        const float gap = card.get<LayoutContainer>().gap;
+        if (reportedGap && gap != *reportedGap) {
+          const std::vector<flecs::entity> cards = instancesOf(card);
+          const auto following = std::ranges::count_if(
+              cards, [gap](flecs::entity c) { return c.get<LayoutContainer>().gap == gap; });
+          report("template GalleryCard gap %.0f, %d of %d cards follow", static_cast<double>(gap),
+                 static_cast<int>(following), static_cast<int>(cards.size()));
+        }
+        reportedGap = gap;
       }
       static std::string reportedUndo;
       if (const UndoStack* history = dev::undoStack(ui);

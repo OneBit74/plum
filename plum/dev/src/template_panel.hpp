@@ -1,0 +1,68 @@
+#pragma once
+
+// The Inspector's Templates panel (design note, part M): the application's templates with
+// their entities as a tree, and what is done with a whole template: new, duplicate, rename,
+// delete, save to its file. The tree's structure editing and the selection are the
+// Inspector's (as for the entity tree); the selected entity's details are edited in the
+// detail panel, and every instance follows.
+
+#include <cstdint>
+#include <functional>
+#include <set>
+#include <string>
+#include <vector>
+
+#include <flecs.h>
+
+#include "tree_edit.hpp"
+
+namespace plum::dev {
+
+class TemplatePanel {
+ public:
+  /// Builds the panel in `page` (in the Inspector's world). `select` is called with a
+  /// template the panel made, or an invalid entity for one it deleted.
+  TemplatePanel(flecs::entity page, StructureEditor& editor, float textSize, std::vector<std::uint64_t> expanded,
+                std::function<void(flecs::entity)> select);
+
+  /// Once per frame, before the Inspector's update: the application's templates, with
+  /// `selected` marked. `writes`: the Inspector's edits so far (what is unsaved is looked
+  /// at again after one, else about twice a second).
+  void refresh(flecs::world app, flecs::entity selected, int writes, float seconds);
+  /// The selection was made elsewhere: opens its ancestors in the next refresh.
+  void reveal() { reveal_ = true; }
+  /// A line below the buttons.
+  void say(const std::string& text);
+
+  [[nodiscard]] flecs::entity tree() const { return tree_; }
+  /// The area around the tree: its context menu is there.
+  [[nodiscard]] flecs::entity scroll() const { return scroll_; }
+  [[nodiscard]] flecs::entity page() const { return page_; }
+
+  void remove(flecs::entity templ);
+
+ private:
+  void refreshTree();
+  void save(bool force);
+  void renameTo(const std::string& name);
+
+  flecs::entity page_;
+  StructureEditor& editor_;
+  std::function<void(flecs::entity)> select_;
+  flecs::entity name_;  // the selected template's name, a text field
+  flecs::entity saveAnyway_;
+  flecs::entity status_;
+  flecs::entity scroll_;
+  flecs::entity tree_;
+  flecs::entity root_;      // the application's world, through its templates' scope
+  flecs::entity selected_;  // in the application's world
+  flecs::entity current_;   // the template holding it
+  flecs::entity named_;     // the template name_ shows
+  std::string shownName_;
+  std::set<flecs::entity_t> unsaved_;
+  int seenWrites_{-1};
+  float sinceLook_{0.0F};
+  bool reveal_{false};
+};
+
+}  // namespace plum::dev

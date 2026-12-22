@@ -91,6 +91,10 @@ void select(UiSystem& ui, flecs::entity entity);
 /// The entity tree's TreeView: an entity in the Inspector's world (tests, tools), invalid
 /// while dev mode is off. Its item keys are the ids of the application's entities.
 [[nodiscard]] flecs::entity entityTree(const UiSystem& ui);
+/// The tree of the Inspector's Templates panel (tests, tools), as entityTree(): select() with
+/// an entity of a template shows it there. The render view then shows an instance of the
+/// template, and what is edited is the template: every instance follows.
+[[nodiscard]] flecs::entity templateTree(const UiSystem& ui);
 /// The editor of a field in the Inspector's detail panel, which shows the selected entity:
 /// an entity in the Inspector's world (tests, tools), invalid while the field is not shown.
 /// `component` is the application's; `path` names the field as readField() does ("size.x"),
@@ -153,6 +157,7 @@ inline void setEnabled(UiSystem& /*ui*/, bool /*enabled*/) {}
 inline void select(UiSystem& /*ui*/, flecs::entity /*entity*/) {}
 [[nodiscard]] inline flecs::entity selected(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline flecs::entity entityTree(const UiSystem& /*ui*/) { return {}; }
+[[nodiscard]] inline flecs::entity templateTree(const UiSystem& /*ui*/) { return {}; }
 [[nodiscard]] inline flecs::entity detailEditor(const UiSystem& /*ui*/, flecs::entity /*component*/,
                                                 std::string_view /*path*/) {
   return {};

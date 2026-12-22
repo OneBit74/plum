@@ -413,7 +413,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
   std::optional<TemplateFileError> takeOne(const std::string& name, File& file) {
     flecs::world world{world_};
     std::optional<TemplateFileError> error;
-    if (file.templ.is_valid() && file.templ.is_alive()) {
+    if (file.templ.is_valid() && file.templ.is_alive() && file.templ.has<Template>()) {
       if (const auto updated = updateTemplate(file.templ, file.content); !updated) {
         error = updated.error();
       }

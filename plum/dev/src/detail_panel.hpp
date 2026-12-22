@@ -16,6 +16,7 @@
 #include <flecs.h>
 
 #include "plum/core/undo.hpp"
+#include "tree_edit.hpp"
 
 namespace plum::dev {
 
@@ -49,8 +50,9 @@ class DetailPanel {
   /// Builds the panel as a child of `parent` (in the Inspector's world). Edits go onto
   /// `history`; `writes` counts every change the panel and its undo steps make to the
   /// application's world (the Inspector then lays the application out again). A click on
-  /// an ancestor in the breadcrumb calls `select` with it.
-  DetailPanel(flecs::entity parent, UndoStack& history, int& writes, float textSize,
+  /// an ancestor in the breadcrumb calls `select` with it, one on "Edit template" with the
+  /// template's entity. `editor` reverts overrides.
+  DetailPanel(flecs::entity parent, UndoStack& history, StructureEditor& editor, int& writes, float textSize,
               std::function<void(flecs::entity)> select);
   DetailPanel(const DetailPanel&) = delete;
   DetailPanel& operator=(const DetailPanel&) = delete;
@@ -71,6 +73,11 @@ class DetailPanel {
   /// A component section's header row (a click folds the section) and remove button.
   [[nodiscard]] flecs::entity sectionHeader(flecs::entity component) const;
   [[nodiscard]] flecs::entity removeButton(flecs::entity component) const;
+  /// For an entity of an instance: the button that gives a field its template's value again
+  /// (hidden while it has it), and those for the whole entity.
+  [[nodiscard]] flecs::entity revertButton(flecs::entity component, std::string_view field) const;
+  [[nodiscard]] flecs::entity revertAllButton() const { return revertAll_; }
+  [[nodiscard]] flecs::entity editTemplateButton() const { return editTemplate_; }
   [[nodiscard]] flecs::entity undoButton() const { return undo_; }
   [[nodiscard]] flecs::entity redoButton() const { return redo_; }
   /// The breadcrumb's button for `ancestor` of the shown entity (invalid: not shown).
@@ -82,6 +89,9 @@ class DetailPanel {
  private:
   void build();
   void buildCrumbs();
+  // Which template the entity belongs to, and which of its fields are its own.
+  void showOrigin();
+  void revertAll();
   void addSection(flecs::entity component);
   // `owner`: the described type the member belongs to (the component, or a struct inside it).
   void addField(flecs::entity parent, const FieldAccess& access, const std::string& name, flecs::entity type,
@@ -110,6 +120,7 @@ class DetailPanel {
   void removeComponent(flecs::entity component);
 
   UndoStack& history_;
+  StructureEditor& editor_;
   int& writes_;
   float size_;
   flecs::entity panel_;
@@ -120,6 +131,20 @@ class DetailPanel {
   std::function<void(flecs::entity)> select_;
   flecs::entity undo_;
   flecs::entity redo_;
+  flecs::entity origin_;      // the line about the template
+  flecs::entity originText_;
+  flecs::entity problems_;    // what keeps the template's behaviors from running
+  flecs::entity editTemplate_;
+  flecs::entity revertAll_;
+  // A top-level field of an editable component: its name's label and its Revert button.
+  struct Mark {
+    flecs::entity component;
+    std::string field;
+    flecs::entity label;
+    flecs::entity revert;
+  };
+  std::vector<Mark> marks_;
+  flecs::entity topRow_;  // the row the last top-level field got
   flecs::entity scroll_;
   flecs::entity content_;  // rebuilt for each entity and each change of its components
   flecs::entity add_;

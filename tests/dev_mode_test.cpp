@@ -26,6 +26,9 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/behaviors.hpp"
+#include "plum/ecs/persistence.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
@@ -1826,10 +1829,321 @@ TEST_F(StructureEditTest, ARightClickSelectsTheRowAndTheMenuOffersWhatIsAllowed)
   const flecs::entity scroll = tree.parent();
   const ContextMenu& menu = scroll.get<ContextMenu>();
   EXPECT_TRUE(menu.open);
-  ASSERT_EQ(menu.items.size(), 11U);
+  ASSERT_EQ(menu.items.size(), 15U);
   EXPECT_TRUE(menu.items[0].enabled) << "Add child";
-  EXPECT_FALSE(menu.items[10].enabled) << "the root cannot be deleted";
-  EXPECT_FALSE(menu.items[2].enabled) << "nor duplicated";
+  EXPECT_FALSE(menu.items[1].enabled) << "Add instance: there is no template";
+  EXPECT_FALSE(menu.items[14].enabled) << "the root cannot be deleted";
+  EXPECT_FALSE(menu.items[3].enabled) << "nor duplicated";
+}
+
+// Templates in the Inspector (design note, part M): the Templates panel, what an instance
+// overrides, templates from entities, and the preview in the render view.
+class TemplateEditTest : public StructureEditTest {
+ protected:
+  void SetUp() override {
+    StructureEditTest::SetUp();
+    card = makeTemplate(world, "Card", LayoutContainer{.gap = 4}, BoxVisual{.color = {1, 0, 0, 1}});
+    spawn(card, TextVisual{.text = "Title"}, Part{"title"});
+    spawn(card, BoxVisual{.size = {30, 10}}, LayoutItem{SizeRule::fixed(30), SizeRule::fixed(10)}, Part{"bar"});
+    one = instantiate(root, card);
+    two = instantiate(root, card);
+    part(two, "title").set<TextVisual>({.text = "Own"});
+    frame();
+    frame();
+  }
+  // Presses the Inspector's button that says `label`.
+  void pressButton(const std::string& label) {
+    flecs::entity found;
+    dev::inspectorWindow(ui).world().each([&](flecs::entity e, const Button& button) {
+      if (!e.has<Hidden>() && button.label.is_alive() && button.label.get<TextVisual>().text == label) {
+        found = e;
+      }
+    });
+    ASSERT_TRUE(found.is_valid()) << label;
+    inInspector(ui, [found] { found.emit<Click>({}); });
+    frame();
+    frame();
+  }
+  [[nodiscard]] bool says(const std::string& text) const {
+    return std::ranges::any_of(inspectorTexts(), [&](const std::string& t) { return t.find(text) != std::string::npos; });
+  }
+  [[nodiscard]] std::vector<std::string> templateRows() const {
+    std::vector<std::string> rows;
+    for (const TreeItem& item : dev::templateTree(ui).get<TreeView>().items) {
+      rows.push_back(item.label.substr(0, item.label.find("  #")));
+    }
+    return rows;
+  }
+  // The instance the render view shows for a template (nothing: an invalid entity).
+  [[nodiscard]] flecs::entity preview() const {
+    const flecs::entity holder = world.lookup("plum-dev-preview");
+    flecs::entity found;
+    if (holder.is_valid()) {
+      holder.children([&](flecs::entity e) { found = e; });
+    }
+    return found;
+  }
+
+  flecs::entity card;
+  flecs::entity one;
+  flecs::entity two;
+};
+
+TEST_F(TemplateEditTest, AnEditOfATemplateReachesItsInstancesAndUndoTakesItBack) {
+  EXPECT_THAT(templateRows(), ElementsAre("Card"));
+  chooseInTree(one);
+  EXPECT_TRUE(says("From template Card"));
+  pressButton("Edit template");
+  EXPECT_EQ(dev::selected(ui), card);
+  EXPECT_TRUE(says("In template Card, 2 instances")) << "without the preview";
+  EXPECT_EQ(dev::templateTree(ui).get<TreeView>().selected, std::optional<std::uint64_t>{card.id()});
+  const flecs::entity tabs = dev::templateTree(ui).parent().parent().parent();
+  EXPECT_EQ(tabs.get<Tabs>().selected, 1) << "the Templates tab is shown";
+
+  chooseInTree(part(card, "title"));
+  EXPECT_FALSE(says("templates")) << "the breadcrumb starts at the template";
+  EXPECT_THAT(templateRows(), ElementsAre("Card", "title: Text \"Title\"", "bar: Box"));
+  const flecs::entity editor = dev::detailEditor(ui, world.component<TextVisual>(), "text");
+  ASSERT_TRUE(editor.is_valid());
+  inInspector(ui, [editor] {
+    editor.ensure<TextField>().editor.setText("Heading");
+    editor.emit<TextChanged>();
+  });
+  frame();
+  EXPECT_EQ(part(card, "title").get<TextVisual>().text, "Heading");
+  EXPECT_EQ(part(one, "title").get<TextVisual>().text, "Heading") << "in the same frame";
+  EXPECT_EQ(part(two, "title").get<TextVisual>().text, "Own");
+  undo();
+  EXPECT_EQ(part(one, "title").get<TextVisual>().text, "Title");
+
+  // An entity of the scene: back to the entity tree.
+  chooseInTree(a);
+  EXPECT_EQ(tabs.get<Tabs>().selected, 0);
+  EXPECT_FALSE(preview().is_valid());
+}
+
+TEST_F(TemplateEditTest, OverridesAreMarkedAndRevertedAsUndoSteps) {
+  chooseInTree(part(one, "title"));
+  EXPECT_FALSE(says("Own"));
+  const auto shownReverts = [&] {
+    int count = 0;
+    dev::inspectorWindow(ui).world().each([&](flecs::entity e, const Button& button) {
+      count += !e.has<Hidden>() && button.label.is_alive() && button.label.get<TextVisual>().text == "Revert" ? 1 : 0;
+    });
+    return count;
+  };
+  EXPECT_EQ(shownReverts(), 0);
+  chooseInTree(part(two, "title"));
+  EXPECT_EQ(shownReverts(), 1);
+  pressButton("Revert");
+  EXPECT_EQ(part(two, "title").get<TextVisual>().text, "Title");
+  EXPECT_EQ(shownReverts(), 0);
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Revert TextVisual.text");
+  undo();
+  frame();
+  EXPECT_EQ(part(two, "title").get<TextVisual>().text, "Own");
+  EXPECT_EQ(shownReverts(), 1);
+
+  part(two, "title").ensure<TextVisual>().size = 30;
+  part(two, "title").add<Interactive>();
+  frame();
+  frame();
+  EXPECT_EQ(shownReverts(), 2);
+  EXPECT_TRUE(says("added here"));
+  pressButton("Revert all");
+  EXPECT_FALSE(isOverridden<TextVisual>(part(two, "title"), "text"));
+  EXPECT_FALSE(isOverridden<TextVisual>(part(two, "title"), "size"));
+  undo();  // one step
+  EXPECT_EQ(part(two, "title").get<TextVisual>().text, "Own");
+  EXPECT_EQ(part(two, "title").get<TextVisual>().size, 30.0F);
+}
+
+TEST_F(TemplateEditTest, StructureEditsOfATemplateReachItsInstances) {
+  const flecs::entity title = part(card, "title");
+  const flecs::entity bar = part(card, "bar");
+  chooseInTree(card);
+  choose({0, 1});  // Add child > Box, in the menu of either tree
+  ASSERT_EQ(shownChildren(card).size(), 3U);
+  EXPECT_EQ(shownChildren(one).size(), 3U);
+  EXPECT_TRUE(dev::selected(ui).has(flecs::Prefab));
+  undo();
+  EXPECT_EQ(shownChildren(one).size(), 2U);
+
+  chooseInTree(bar);
+  keyInTree(Key::Up, {.alt = true});
+  EXPECT_EQ(shownChildren(card), (std::vector<flecs::entity>{bar, title}));
+  EXPECT_EQ(shownChildren(one)[0], part(one, "bar"));
+  keyInTree(Key::D, primary());
+  EXPECT_TRUE(part(one, "bar2").is_valid()) << "a name of its own";
+  keyInTree(Key::Delete);
+  EXPECT_FALSE(part(one, "bar2").is_valid());
+  chooseInTree(title);
+  keyInTree(Key::Delete);
+  EXPECT_FALSE(part(one, "title").is_valid());
+  undo();
+  EXPECT_EQ(part(one, "title").get<TextVisual>().text, "Title");
+
+  // Copies go both ways between the scene and a template, moves do not.
+  chooseInTree(a);
+  keyInTree(Key::C, primary());
+  chooseInTree(card);
+  keyInTree(Key::V, primary());
+  EXPECT_EQ(shownChildren(one).size(), 3U);
+  chooseInTree(a);
+  keyInTree(Key::X, primary());
+  chooseInTree(card);
+  keyInTree(Key::V, primary());
+  EXPECT_EQ(a.parent(), panel);
+  // A template copied into the scene is an instance; into itself nothing.
+  chooseInTree(card);
+  keyInTree(Key::C, primary());
+  keyInTree(Key::V, primary());
+  EXPECT_EQ(shownChildren(card).size(), 3U);
+  chooseInTree(panel);
+  keyInTree(Key::V, primary());
+  EXPECT_EQ(templateOf(shownChildren(panel).back()), card);
+  // Add instance > Card.
+  choose({1, 0});
+  EXPECT_EQ(templateOf(dev::selected(ui)), card);
+}
+
+TEST_F(TemplateEditTest, ASelectionBecomesATemplateAndUndoMakesItPlainAgain) {
+  int clicks = 0;
+  panel.observe([&](Click&) { ++clicks; });
+  chooseInTree(panel);
+  choose({11});  // Make template
+  const flecs::entity made = dev::selected(ui);
+  ASSERT_TRUE(made.has<Template>());
+  EXPECT_EQ(std::string{made.name().c_str()}, "Column");
+  EXPECT_EQ(templateOf(panel), made);
+  EXPECT_THAT(templateRows(), ElementsAre("Card", "Column"));
+  panel.emit<Click>({});
+  EXPECT_EQ(clicks, 1);
+  chooseInTree(panel);
+  choose({12});  // Edit template
+  EXPECT_EQ(dev::selected(ui), made);
+  undo();
+  EXPECT_FALSE(templateOf(panel).is_valid());
+  EXPECT_FALSE(a.has<InstanceOf>());
+  EXPECT_FALSE(findTemplate(world, "Column").is_valid());
+  redo();
+  EXPECT_EQ(templateOf(panel), made);
+  EXPECT_EQ(findTemplate(world, "Column"), made);
+}
+
+TEST_F(TemplateEditTest, TemplatesAreMadeNamedDuplicatedAndDeleted) {
+  chooseInTree(card);
+  pressButton("New");
+  const flecs::entity fresh = dev::selected(ui);
+  EXPECT_THAT(templateRows(), ElementsAre("Card", "Template"));
+  chooseInTree(fresh);
+  choose({1, 0});  // an instance of Card in it
+  EXPECT_EQ(templateOf(dev::selected(ui)), card);
+  chooseInTree(card);
+  pressButton("Delete");
+  EXPECT_TRUE(says("Template uses Card"));
+  EXPECT_TRUE(findTemplate(world, "Card").is_valid());
+
+  // Renaming, by the name field.
+  chooseInTree(fresh);
+  const auto rename = [&](const std::string& name) {
+    flecs::entity field;
+    dev::inspectorWindow(ui).world().each([&](flecs::entity e, const TextField& f) {
+      field = f.placeholder == "Name" ? e : field;
+    });
+    inInspector(ui, [field, name] {
+      field.ensure<TextField>().editor.setText(name);
+      field.emit<TextSubmitted>();
+    });
+    frame();
+    frame();
+  };
+  rename("Card");
+  EXPECT_TRUE(says("Not a free name"));
+  rename("Tool bar");
+  EXPECT_EQ(std::string{fresh.name().c_str()}, "Template");
+  rename("Toolbar");
+  EXPECT_EQ(findTemplate(world, "Toolbar"), fresh);
+  undo();
+  EXPECT_EQ(findTemplate(world, "Template"), fresh);
+  redo();
+
+  pressButton("Duplicate");
+  EXPECT_THAT(templateRows(), ElementsAre("Card", "Toolbar", "<Card> Column", "Toolbar2"));
+  pressButton("Delete");
+  chooseInTree(fresh);
+  pressButton("Delete");
+  chooseInTree(card);
+  pressButton("Delete");
+  EXPECT_THAT(templateRows(), ElementsAre());
+  EXPECT_FALSE(templateOf(one).is_valid());
+  EXPECT_TRUE(one.is_alive());
+  undo();
+  EXPECT_EQ(templateOf(one), card);
+  writeField<TextVisual>(part(card, "title"), "text", "\"Back\"");
+  frame();
+  EXPECT_EQ(part(one, "title").get<TextVisual>().text, "Back");
+}
+
+TEST_F(TemplateEditTest, ADeletedTemplatesNameTakenMeanwhileGetsANumber) {
+  chooseInTree(card);
+  pressButton("Delete");
+  const flecs::entity other = makeTemplate(world, "Card");
+  ASSERT_TRUE(other.is_valid());
+  undo();
+  EXPECT_EQ(std::string{card.name().c_str()}, "Card2");
+  EXPECT_EQ(findTemplate(world, "Card"), other);
+}
+
+TEST_F(TemplateEditTest, TheRenderViewShowsAnInstanceWhoseHandlesEditTheTemplate) {
+  int runs = 0;
+  struct Parts {
+    PartRef gone{"gone"};
+  };
+  behavior<Parts>(world, "b", [&](flecs::entity, const Parts&) { ++runs; });
+  card.set<Behaviors>({{"b"}}).set<Persist>({"card"});
+  templateChanged(card);
+  const flecs::entity bar = part(card, "bar");
+  chooseInTree(bar);
+  EXPECT_TRUE(says("needs the part \"gone\"")) << "problems of the template";
+  const flecs::entity shown = preview();
+  ASSERT_TRUE(shown.is_valid());
+  EXPECT_EQ(templateOf(shown), card);
+  EXPECT_FALSE(shown.has<Persist>());
+  EXPECT_FALSE(shown.has<BehaviorErrors>());
+  EXPECT_FALSE(dev::handlePosition(ui, dev::Handle::Right).has_value()) << "it is not in the application";
+  ASSERT_TRUE(dev::renderViewTransform(ui).has_value());
+  const std::optional<glm::vec2> right = dev::renderViewHandlePosition(ui, dev::Handle::Right);
+  ASSERT_TRUE(right.has_value());
+  const float zoom = (*dev::renderViewTransform(ui))[0][0];
+
+  const flecs::entity view = dev::renderView(ui);
+  const auto hold = [&](glm::vec2 at, bool released) {
+    inInspector(ui, [view, at, released] { view.emit<PointerHeld>({.position = at, .released = released}); });
+    frame();
+  };
+  hold(*right, false);
+  hold(*right + glm::vec2{10.0F * zoom, 0}, false);
+  EXPECT_EQ(part(shown, "bar").get<LayoutItem>().width.value, 40.0F) << "while dragging";
+  EXPECT_EQ(bar.get<LayoutItem>().width.value, 30.0F);
+  hold(*right + glm::vec2{10.0F * zoom, 0}, true);
+  frame();
+  EXPECT_EQ(dev::selected(ui), bar);
+  EXPECT_EQ(bar.get<LayoutItem>().width.value, 40.0F);
+  EXPECT_EQ(part(one, "bar").get<LayoutItem>().width.value, 40.0F);
+  EXPECT_EQ(part(shown, "bar").get<LayoutItem>().width.value, 40.0F);
+  EXPECT_FALSE(isOverridden<LayoutItem>(part(shown, "bar"), "width"));
+  undo();
+  frame();
+  EXPECT_EQ(part(one, "bar").get<LayoutItem>().width.value, 30.0F);
+  EXPECT_EQ(part(shown, "bar").get<LayoutItem>().width.value, 30.0F);
+  EXPECT_EQ(runs, 0);
+
+  // Closing the Inspector takes the preview away.
+  dev::setEnabled(ui, false);
+  frame();
+  frame();
+  EXPECT_FALSE(preview().is_valid());
 }
 
 struct Score {

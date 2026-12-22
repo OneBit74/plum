@@ -4022,6 +4022,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 | `inspectorWindow(ui)` | The Inspector's `NativeWindow` entity, in the Inspector's own world; invalid while off. |
 | `select(ui, entity)`, `selected(ui)` | Selects an entity of the application's world in the Inspector (its entity tree opens the ancestors and marks the row), or clears the selection with an invalid entity; the selected entity, invalid when none is or it was deleted. The selection is kept while dev mode is off. |
 | `entityTree(ui)` | The entity tree's `TreeView` (in the Inspector's world; item keys are the application's entity ids), invalid while off. For tests and tools. |
+| `templateTree(ui)` | The `TreeView` of the Templates panel, as `entityTree`. `select` with a template's entity shows it there. For tests and tools. |
 | `detailEditor(ui, component, path)` | The detail panel's editor of a field of the selected entity (in the Inspector's world): `component` is the application's, `path` as `readField` names it (`"size.x"`; an optional's presence checkbox `"color?"`). Invalid while the field is not shown. For tests and tools. |
 | `setSelectMode(ui, on)`, `selectMode(ui)` | Select mode (on whenever dev mode opens; `selectMode` is false while dev mode is off): clicks in the application's windows select what is drawn there and the entity under the pointer is outlined (below). |
 | `hovered(ui)` | The entity under the pointer in select mode, invalid when none. |
@@ -4037,8 +4038,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   store (its keys start with `plum-dev/`; the Inspector keeps its place and size) and
   screen-reader connection (its window only, `AccessWindows::NativeOnly`). Its frame
   demands are passed to the application's world, so `nextFrameIn(world)` covers them.
-- **Panels in a dock.** The entity tree (tab *Entities*), the detail panel (*Details*)
-  and the render view (*Render*) are tabs of a `DockSpace` (see `DockSpace`): drag a tab
+- **Panels in a dock.** The entity tree (tab *Entities*), the templates (*Templates*), the
+  detail panel (*Details*) and the render view (*Render*) are tabs of a `DockSpace` (see `DockSpace`): drag a tab
   onto an edge of another panel to put it beside, into the middle to stack it there, or
   out of the window into a window of its own (in the page: a window on the dev layer).
   Closing such a window puts its panels back into the dock; turning dev mode off closes
@@ -4065,7 +4066,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     Column, Button: the last child, then selected), **Duplicate**, **Copy**, **Cut**,
     **Paste** (as the selection's last child; after Cut it moves the entity itself),
     **Move up** / **Move down** (among the siblings the tree shows), **Delete** (the parent
-    is selected). Keys in the tree: Delete, Ctrl+D, Ctrl+C, Ctrl+X, Ctrl+V (Cmd on a Mac),
+    is selected); **Add instance** (of a template), **Make template** and **Edit template**
+    (see *Editing templates*). Keys in the tree: Delete, Ctrl+D, Ctrl+C, Ctrl+X, Ctrl+V (Cmd on a Mac),
     Alt+Up / Alt+Down.
   - The tree's roots (the application's root, its native windows) and widget parts are
     not moved, copied or deleted; nothing goes into its own subtree.
@@ -4183,8 +4185,36 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   it but live elsewhere. What is in front in the application (by layer, stacking context,
   z and scene order) is in front here too. The panel says "Nothing selected",
   "Hidden" or "Draws nothing" when there is nothing to draw.
-- **Still to come:** editing templates in the Inspector (see the design note); template files
-  can be edited while the application runs ([Template files](#template-files)).
+- **Editing templates:** the *Templates* tab lists the application's [templates](#templates)
+  with their entities (`title: Text "Card"`: the part's name first; `<Button>`: an instance
+  of another template), next to the entity tree and edited like it: select an entity and
+  change its components in the detail panel, drag, use the menu and the keys. Every
+  instance follows in the same frame, and every edit is an undo step.
+  - Buttons: **New** (an empty template), **Duplicate**, **Delete** (refused while another
+    template uses it; its instances stay as plain entities and its file stays), **Save**
+    (`saveTemplate`: to its file, a new template to a file named after it in the first
+    watched folder). A dot after the name: changed since it was saved. When saving would
+    lose something (comments, what files cannot hold) it says what, and **Save anyway**
+    does it. The field below renames the selected template (code that calls
+    `findTemplate("Old")` has to follow).
+  - **An instance** selected in the application or the entity tree says which template it
+    is from in the detail panel. The names of fields it has a value of its own for (an
+    override) are highlighted, with **Revert** beside them and **Revert all** above;
+    components the template lacks say *added here*. Edits there change this instance only;
+    **Edit template** goes to the template's entity.
+  - **Make template** (menu) turns an entity with what is in it into a template, whose
+    first instance it becomes; it keeps its event handlers and state. The template is named
+    after it (its name, its part's name, or what it is). **Add instance** puts an instance
+    of a template into the selected entity, also into another template's.
+  - Entities can be copied between the scene and a template, not moved. No template gets
+    into itself.
+  - For a template the **render view** shows an instance made for it: clicks in it select
+    the template's entities, and the handles change the template (at the release of the
+    drag). It lives in the application's world, outside its scene, so the application's own
+    queries can meet it (`BehaviorsOff` on its parent, `plum-dev-preview`); its behaviors
+    do not run, and `Persist`, `NativeWindow` and `Modal` are taken off it.
+  - What keeps a template's [behaviors](#behaviors) from running (a missing part) is said
+    above its components.
 - **On the web** (no OS windows) the Inspector is a window inside the page on
   `kDevLayer`, in front of the application; it can be dragged and closed like other
   in-page windows. The two worlds share the page's input: the Inspector gets the pointer

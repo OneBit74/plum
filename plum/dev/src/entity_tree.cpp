@@ -232,6 +232,9 @@ flecs::entity shownInTree(flecs::entity entity, std::span<const flecs::entity> r
   std::vector<flecs::entity> chain;  // the entity, its parent, ..., its top ancestor
   for (flecs::entity e = entity; e.id() != 0; e = e.parent()) {
     chain.push_back(e);
+    if (std::ranges::contains(roots, e)) {
+      break;  // a template: its scope above it is not listed
+    }
   }
   if (std::ranges::find(roots, chain.back()) == roots.end()) {
     return {};

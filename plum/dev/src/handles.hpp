@@ -113,7 +113,10 @@ class HandleDrag {
   void update(glm::vec2 point, KeyModifiers modifiers);
   /// Ends the drag: one undo step on `history` when a field changed. Returns whether the
   /// drag started (for a move: the pointer went past its threshold).
-  bool finish(UndoStack& history);
+  ///
+  /// `instead`: the entity to change (a template's, when its preview was dragged): it gets
+  /// the fields the drag changed, and the dragged one its old values back.
+  bool finish(UndoStack& history, flecs::entity instead = {});
 
   [[nodiscard]] Handle handle() const { return handle_; }
   [[nodiscard]] bool started() const { return started_; }
@@ -146,6 +149,13 @@ class HandleDrag {
   float turned_{0.0F};
   std::optional<std::string> transformBefore_;
   std::optional<std::string> layoutBefore_;
+  // Every field of both components at the start: component, name, JSON.
+  struct FieldBefore {
+    flecs::entity component;
+    std::string name;
+    std::string json;
+  };
+  std::vector<FieldBefore> fieldsBefore_;
 };
 
 }  // namespace plum::dev

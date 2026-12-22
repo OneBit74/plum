@@ -1,0 +1,207 @@
+// The Inspector's Templates panel: see template_panel.hpp.
+#include "template_panel.hpp"
+
+#include <algorithm>
+#include <optional>
+#include <utility>
+
+#include "plum/dev/template_files.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/spawn.hpp"
+#include "plum/ecs/templates.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/ecs/theme.hpp"
+#include "plum/ecs/widgets.hpp"
+#include "entity_tree.hpp"
+
+namespace plum::dev {
+
+namespace {
+constexpr float kLookEvery = 0.5F;  // seconds between looks at what is unsaved
+}
+
+TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float textSize,
+                             std::vector<std::uint64_t> expanded, std::function<void(flecs::entity)> select)
+    : page_(page), editor_(editor), select_(std::move(select)) {
+  const flecs::entity buttons = spawn(
+      page, LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .align = LayoutAlign::Center, .wrap = true});
+  const ButtonStyle small{.textSize = textSize, .padding = {8.0F, 3.0F, 8.0F, 3.0F}};
+  const auto button = [&](const char* label, const char* tip, auto run) {
+    const flecs::entity made = compose(makeButton(buttons, label, small), Tooltip{.text = tip});
+    made.observe<Click>([this, run](Click&) {
+      saveAnyway_.add<Hidden>();
+      say("");
+      run();
+    });
+    return made;
+  };
+  button("New", "An empty template", [this] {
+    if (root_.is_alive()) {
+      select_(editor_.addTemplate(root_.world()));
+    }
+  });
+  button("Duplicate", "A copy of the selected template, a template of its own", [this] {
+    if (const flecs::entity twin = editor_.duplicate(current_); twin.is_valid()) {
+      select_(twin);
+    }
+  });
+  button("Delete", "Deletes the selected template; its instances stay, as plain entities", [this] { remove(current_); });
+  button("Save", "Writes the selected template to its file, a new one to a file named after it", [this] { save(false); });
+  saveAnyway_ = compose(makeButton(buttons, "Save anyway", small), Hidden{},
+                        Tooltip{.text = "Writes the file although the things named below are lost"});
+  saveAnyway_.observe<Click>([this](Click&) { save(true); });
+
+  name_ = spawn(page, TextField{.size = textSize, .placeholder = "Name"},
+                Tooltip{.text = "The selected template's name; Enter renames it. Code that looks for the old name "
+                                "(findTemplate) has to be changed too."});
+  const auto apply = [this] { renameTo(name_.get<TextField>().text()); };
+  name_.observe<TextSubmitted>(apply);
+  name_.observe<FocusLost>(apply);
+  status_ = makeLabel(page, "", textSize, ThemeColor::TextDim);
+  status_.ensure<TextVisual>().wrap = true;
+  status_.add<Hidden>();
+  scroll_ = spawn(page, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
+                  LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{.horizontal = true}, BoxVisual{},
+                  Themed{.box = ThemeColor::Surface, .radius = ThemeRadius::Control});
+  tree_ = spawn(scroll_, TreeView{.expanded = std::move(expanded), .size = textSize, .draggable = true},
+                Tooltip{.text = "The application's templates; a dot: not saved to its file. Edits reach every "
+                                "instance. Drag, right click and the keys work as in the entity tree."});
+}
+
+void TemplatePanel::say(const std::string& text) {
+  if (status_.get<TextVisual>().text != text) {
+    status_.ensure<TextVisual>().text = text;
+    status_.modified<TextVisual>();
+  }
+  if (text.empty() != status_.has<Hidden>()) {
+    text.empty() ? status_.add<Hidden>() : status_.remove<Hidden>();
+  }
+}
+
+void TemplatePanel::refresh(flecs::world app, flecs::entity selected, int writes, float seconds) {
+  root_ = templateScope(app);
+  selected_ = selected;
+  current_ = templateHolding(selected);
+  sinceLook_ += seconds;
+  if (writes != seenWrites_ || sinceLook_ >= kLookEvery) {
+    seenWrites_ = writes;
+    sinceLook_ = 0.0F;
+    unsaved_.clear();
+    for (const flecs::entity templ : templatesOf(app)) {
+      if (hasUnsavedChanges(templ)) {
+        unsaved_.insert(templ.id());
+      }
+    }
+  }
+  const std::string name = current_.is_valid() ? current_.name().c_str() : "";
+  if (current_ != named_ || (name != shownName_ && !name_.has<Focused>())) {
+    named_ = current_;
+    shownName_ = name;
+    name_.ensure<TextField>().editor.setText(name);
+    name_.modified<TextField>();
+  }
+  refreshTree();
+}
+
+void TemplatePanel::refreshTree() {
+  flecs::world app = root_.world();
+  const std::vector<flecs::entity> roots = templatesOf(app);
+  const TreeView& view = tree_.get<TreeView>();
+  std::vector<std::uint64_t> expanded = view.expanded;
+  if (std::exchange(reveal_, false) && current_.is_valid()) {
+    for (flecs::entity e = selected_; e != current_;) {
+      e = e.parent();
+      if (!std::ranges::contains(expanded, e.id())) {
+        expanded.push_back(e.id());
+      }
+    }
+  }
+  const EntityTreeFilter filter{};
+  std::vector<TreeItem> items = entityTreeItems(roots, expanded, filter);
+  for (TreeItem& item : items) {
+    const flecs::entity e = app.entity(item.key);
+    if (e.has<Template>()) {
+      item.label = std::string{e.name().c_str()} + (unsaved_.contains(e.id()) ? " \xE2\x80\xA2" : "");  // U+2022
+      continue;
+    }
+    if (const InstanceOf* of = e.try_get<InstanceOf>(); of != nullptr && app.entity(of->node).has<Template>()) {
+      item.label = "<" + std::string{app.entity(of->node).name().c_str()} + "> " + item.label;  // a nested instance
+    }
+    if (const Part* part = e.try_get<Part>(); part != nullptr && !part->name.empty()) {
+      item.label = part->name + ": " + item.label;
+    }
+  }
+  const flecs::entity shown = current_.is_valid() ? shownInTree(selected_, roots, filter) : flecs::entity{};
+  const std::optional<std::uint64_t> selected =
+      shown.is_valid() ? std::optional{shown.id()} : std::optional<std::uint64_t>{};
+  if (items != view.items || expanded != view.expanded || selected != view.selected) {
+    TreeView& changed = tree_.ensure<TreeView>();
+    changed.items = std::move(items);
+    changed.expanded = std::move(expanded);
+    changed.selected = selected;
+    tree_.modified<TreeView>();
+  }
+}
+
+void TemplatePanel::remove(flecs::entity templ) {
+  if (!templ.is_valid() || !templ.is_alive()) {
+    return;
+  }
+  if (const flecs::entity user = StructureEditor::userOf(templ); user.is_valid()) {
+    say(std::string{user.name().c_str()} + " uses " + templ.name().c_str() + ": take it out there first");
+    return;
+  }
+  const TemplateSource* source = templ.try_get<TemplateSource>();
+  const std::string file = source != nullptr ? source->file : "";
+  if (editor_.remove(templ)) {
+    select_({});
+    if (!file.empty()) {
+      say("Its file stays: " + file);
+    }
+  }
+}
+
+void TemplatePanel::renameTo(const std::string& name) {
+  // Only what was typed here: losing the focus to another template must not name that one.
+  if (!named_.is_valid() || !named_.is_alive() || name == shownName_) {
+    return;
+  }
+  const std::string before = shownName_;
+  if (editor_.rename(named_, name)) {
+    shownName_ = name;
+    say("Code that looks for " + before + " has to look for " + name + " now");
+  } else {
+    say("Not a free name for a template (letters, digits and _)");
+    shownName_.clear();  // shows the name it has
+  }
+}
+
+void TemplatePanel::save(bool force) {
+  saveAnyway_.add<Hidden>();
+  if (!current_.is_valid()) {
+    say("Select a template to save");
+    return;
+  }
+  const TemplateSave result = saveTemplate(current_, {.force = force});
+  seenWrites_ = -1;  // look again
+  std::string text;
+  switch (result.status) {
+    case SaveStatus::Saved: text = "Saved to " + result.file; break;
+    case SaveStatus::Unchanged: text = result.file + " is up to date"; break;
+    case SaveStatus::Refused:
+      text = "Not saved, " + result.file + " would lose:";
+      saveAnyway_.remove<Hidden>();
+      break;
+    case SaveStatus::Failed: text = "Not saved:"; break;
+  }
+  for (const std::string& reason : result.reasons) {
+    text += "\n" + reason;
+  }
+  say(text);
+}
+
+}  // namespace plum::dev

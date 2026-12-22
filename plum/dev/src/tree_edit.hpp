@@ -9,6 +9,11 @@
 // brings it back with everything on it, also its event handlers. Copies have no event
 // handlers (cloneSubtree). Moves keep the entity's own Transform2D (local), not where it
 // was on screen.
+//
+// Templates (plum/ecs/templates.hpp) are edited the same way: their entities are added,
+// moved and deleted like the scene's, and every instance follows. Entities do not move
+// between the scene and a template (copies do), and no template gets into itself. A deleted
+// template is set aside like an entity; its instances stay as plain entities.
 
 #include <cstdint>
 #include <optional>
@@ -23,6 +28,14 @@
 
 namespace plum::dev {
 
+/// The template whose entity `entity` is, itself for a root; invalid for the scene's.
+[[nodiscard]] flecs::entity templateHolding(flecs::entity entity);
+/// The name of the Inspector's own entity that holds the preview of a template.
+inline constexpr const char* kPreviewName = "plum-dev-preview";
+[[nodiscard]] bool isPreview(flecs::entity entity);
+/// The instances of `templ` in the application, without the preview.
+[[nodiscard]] std::vector<flecs::entity> applicationInstances(flecs::entity templ);
+
 /// What "Add child" makes.
 enum class NewEntity : std::uint8_t { Empty, Box, Text, Row, Column, Button };
 
@@ -34,6 +47,8 @@ class StructureEditor {
   /// Whether `entity` may be deleted, moved, cut or copied: not a root of the tree (the
   /// application's root, a window), not a native window, not a widget's part.
   [[nodiscard]] static bool canMove(flecs::entity entity);
+  /// Whether `entity` may be copied or duplicated: what may be moved, and templates.
+  [[nodiscard]] static bool canCopy(flecs::entity entity);
   /// Whether entities may be added under `entity` (not a widget's part, not disabled).
   [[nodiscard]] static bool canHoldChildren(flecs::entity entity);
   /// Whether `entity` may go `place` of `target` (TreeView terms): allowed entities, not
@@ -46,13 +61,29 @@ class StructureEditor {
   flecs::entity duplicate(flecs::entity entity);
   /// A copy of `source` as the last child of `parent`; invalid when not allowed.
   flecs::entity paste(flecs::entity source, flecs::entity parent);
-  /// Deletes `entity` (see above); false when not allowed.
+  /// Deletes `entity` (see above), also a template no other one uses; false when not allowed.
   bool remove(flecs::entity entity);
   /// Moves `entity` `place` of `target`; false when not allowed or nothing changes.
   bool move(flecs::entity entity, flecs::entity target, TreeDropPlace place);
   /// Moves `entity` one place up (-1) or down (+1) among its siblings that the tree shows
   /// (widget parts and event handlers are passed over); false at the end.
   bool step(flecs::entity entity, int direction);
+
+
+  /// An instance of `templ` as the last child of `parent` (an entity of the scene or of a
+  /// template); invalid when not allowed.
+  flecs::entity addInstance(flecs::entity parent, flecs::entity templ);
+  /// A new, empty template.
+  flecs::entity addTemplate(flecs::world app);
+  /// A template from `entity`'s subtree, whose first instance `entity` becomes; named after
+  /// it. Invalid when not allowed.
+  flecs::entity makeTemplate(flecs::entity entity);
+  /// Renames a template; false when the name cannot be used.
+  bool rename(flecs::entity templ, const std::string& name);
+  /// The template that keeps `templ` from being deleted by using it, or an invalid entity.
+  [[nodiscard]] static flecs::entity userOf(flecs::entity templ);
+  /// Gives a field of an instance its template's value again; false when it has it.
+  bool revert(flecs::entity entity, flecs::entity component, const std::string& field);
 
  private:
   UndoStack& history_;
@@ -62,12 +93,18 @@ class StructureEditor {
 /// Whether `entity` was deleted by the Inspector and waits for an undo.
 [[nodiscard]] bool isSetAside(flecs::entity entity);
 
-/// The items of the entity tree's context menu, in the order StructureEditor's callers
-/// read MenuChosen::path: Add child (submenu in NewEntity's order), Duplicate, Copy, Cut,
-/// Paste, Move up, Move down, Delete (separators between groups).
-enum class TreeMenu : std::uint8_t { AddChild, Duplicate, Copy, Cut, Paste, MoveUp, MoveDown, Delete };
+/// The items of the trees' context menu, in the order StructureEditor's callers read
+/// MenuChosen::path: Add child (submenu in NewEntity's order), Add instance (submenu: the
+/// templates), Duplicate, Copy, Cut, Paste, Move up, Move down, Make template, Edit
+/// template, Delete (separators between groups).
+enum class TreeMenu : std::uint8_t { AddChild, AddInstance, MakeTemplate, EditTemplate, Duplicate, Copy, Cut, Paste, MoveUp, MoveDown, Delete };
 [[nodiscard]] std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipboard);
-/// The command of a chosen item's path, with the kind for Add child; nullopt for none.
-[[nodiscard]] std::optional<std::pair<TreeMenu, NewEntity>> treeMenuCommand(const std::vector<int>& path);
+/// The command of a chosen item's path; nullopt for none.
+struct TreeCommand {
+  TreeMenu command;
+  NewEntity kind{NewEntity::Empty};  // Add child
+  std::size_t index{0};              // Add instance: which of templatesOf()
+};
+[[nodiscard]] std::optional<TreeCommand> treeMenuCommand(const std::vector<int>& path);
 
 }  // namespace plum::dev

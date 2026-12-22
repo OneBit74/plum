@@ -37,6 +37,9 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/templates.hpp"
+#include "plum/ecs/behaviors.hpp"
+#include "plum/ecs/layout.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/ui_thread.hpp"
@@ -47,6 +50,7 @@
 #include "handles.hpp"
 #include "render_view.hpp"
 #include "select_mode.hpp"
+#include "template_panel.hpp"
 #include "tree_edit.hpp"
 #include "entity_tree.hpp"
 
@@ -154,7 +158,7 @@ class Inspector final : public DevHooks {
     if (enabled_ && !window_.is_valid()) {
       open(ui, root.world());
     } else if (!enabled_ && window_.is_valid()) {
-      close();
+      close(ui);
     }
     if (!window_.is_valid() && !closing_) {
       return;  // dev mode off: nothing runs
@@ -162,15 +166,22 @@ class Inspector final : public DevHooks {
     appRoot_ = root;
     showCount(root.world());
     refreshTree();
+    if (templates_) {
+      templates_->refresh(root.world(), selected(), writes_, input.seconds);
+    }
     if (detail_) {
       detail_->show(selected());
       detail_->refresh();
     }
     if (render_) {
-      render_->refresh(selected(), &renderer);
+      showInView(ui);
+      render_->refresh(inView_, &renderer);
     }
     ui_->update(root_, devInput_, renderer);
     renderer_ = &renderer;
+    if (render_) {
+      showInView(ui);  // what that update selected
+    }
     if (window_.is_valid()) {
       updateHover(ui, root, renderer);
     }
@@ -189,7 +200,7 @@ class Inspector final : public DevHooks {
     if (closeRequested_) {  // the Inspector window's close button, seen by that update
       closeRequested_ = false;
       enabled_ = false;
-      close();
+      close(ui);
       ui_->update(root_, {.seconds = input.seconds}, renderer);  // closes the OS window now
     }
     closing_ = false;
@@ -286,6 +297,9 @@ class Inspector final : public DevHooks {
   // press on a handle of the selection drags it (the view's fit stays as it is until the
   // release), anywhere else it selects what is drawn there in the view's root, as select
   // mode does in the application's windows (again on the same place: the parent).
+  //
+  // An entity of a template has no place in the application: the view shows an instance
+  // made for it (showInView), whose entities stand for the template's.
   void onViewPointer(const PointerHeld& held) {
     const std::optional<glm::mat3> view = render_ ? render_->transform() : std::nullopt;
     if (!viewHeld_) {
@@ -351,7 +365,9 @@ class Inspector final : public DevHooks {
     if (!viewDrag_) {
       return;
     }
-    const bool moved = viewDrag_->finish(history_);
+    const flecs::entity standsFor = standsForTemplate(viewDrag_->entity());
+    const bool moved = viewDrag_->finish(history_, standsFor);
+    ++writes_;
     const Handle handle = viewDrag_->handle();
     const glm::vec2 at = viewDrag_->startPoint();
     const glm::mat3 view = viewSelection_->view();
@@ -379,14 +395,16 @@ class Inspector final : public DevHooks {
     if (!root.is_valid() || std::abs(glm::determinant(view)) < 1.0e-12F) {
       return;
     }
-    const flecs::entity hit = viewPicker_.click(root, transformPoint(glm::inverse(view), at), selected(), renderer_);
+    const flecs::entity hit = viewPicker_.click(root, transformPoint(glm::inverse(view), at), inView_, renderer_);
     bool inside = false;
     for (flecs::entity e = hit; e.id() != 0 && !inside; e = e.parent()) {
       inside = e == root;
     }
     const flecs::entity chosen = inside ? hit : root;  // nothing there, or stepped past the root
     render_->pickedInView(chosen);
-    select(chosen);
+    const flecs::entity standsFor = standsForTemplate(chosen);
+    inView_ = chosen;
+    select(standsFor.is_valid() ? standsFor : chosen);
   }
 
   void configure(const DevToolsConfig& config) { config_ = config; }
@@ -396,7 +414,14 @@ class Inspector final : public DevHooks {
 
   void select(flecs::entity entity) {
     selected_ = entity;
-    revealSelection_ = entity.is_valid();
+    const bool ofTemplate = templateHolding(entity).is_valid();
+    revealSelection_ = entity.is_valid() && !ofTemplate;
+    if (templates_ && ofTemplate) {
+      templates_->reveal();
+      showPage(templates_->page(), "templates");
+    } else if (entity.is_valid() && entitiesPage_.is_alive()) {
+      showPage(entitiesPage_, "entities");
+    }
   }
   [[nodiscard]] flecs::entity selected() const {
     return selected_.is_alive() && !isSetAside(selected_) ? selected_ : flecs::entity{};  // deleted: none
@@ -424,7 +449,9 @@ class Inspector final : public DevHooks {
   }
   [[nodiscard]] const HoverOverlay* overlay() const { return overlay_.get(); }
   [[nodiscard]] flecs::entity viewHovered() const {
-    return viewHover_ && window_.is_valid() ? viewHover_->target() : flecs::entity{};
+    const flecs::entity target = viewHover_ && window_.is_valid() ? viewHover_->target() : flecs::entity{};
+    const flecs::entity standsFor = standsForTemplate(target);
+    return standsFor.is_valid() ? standsFor : target;
   }
   [[nodiscard]] std::optional<glm::vec2> handlePosition(Handle handle) const {
     return selection_ && window_.is_valid() ? selection_->position(handle) : std::nullopt;
@@ -433,7 +460,116 @@ class Inspector final : public DevHooks {
     return viewSelection_ && window_.is_valid() ? viewSelection_->position(handle) : std::nullopt;
   }
 
+  [[nodiscard]] flecs::entity templateTree() const { return templates_ ? templates_->tree() : flecs::entity{}; }
+
  private:
+  // --- Templates in the render view ---
+
+  // Sets inView_: the selection, or for an entity of a template the one that stands for it
+  // in an instance made to be looked at: outside the application's scene, laid out with it
+  // (setDevRoots), without behaviors and what would reach out of it.
+  void showInView(UiSystem& ui) {
+    const flecs::entity target = selected();
+    const flecs::entity templ = templateHolding(target);
+    if (!templ.is_valid()) {
+      dropPreview(ui);
+      inView_ = target;
+      return;
+    }
+    if (previewed_ != templ || !preview_.is_alive() || !previewRoot().is_valid()) {
+      dropPreview(ui);
+      previewed_ = templ;
+      preview_ = target.world().entity(kPreviewName).set<Transform2D>({}).add<BehaviorsOff>();
+      instantiate(preview_, templ);
+      ui.setDevRoots({preview_});
+      ++writes_;  // laid out in this frame
+    }
+    const std::function<void(flecs::entity)> strip = [&strip](flecs::entity e) {
+      e.remove<Persist>();
+      e.remove<NativeWindow>();
+      e.remove<Modal>();
+      e.children(strip);
+    };
+    strip(previewRoot());
+    // The nearest entity with one that stands for it (a part a widget makes again has none).
+    flecs::entity found;
+    for (flecs::entity node = target; !found.is_valid(); node = node.parent()) {
+      found = node == templ ? previewRoot() : standIn(previewRoot(), node);
+    }
+    inView_ = found;
+    bool shown = false;
+    for (flecs::entity e = inView_; e.is_valid() && e.id() != 0; e = e.parent()) {
+      shown = shown || e == render_->root();
+    }
+    if (!shown) {
+      render_->showOnly(previewRoot());  // the whole template, with the selection in it
+    }
+    render_->pickedInView(inView_);
+  }
+
+  void dropPreview(UiSystem& ui) {
+    if (preview_.is_valid() && preview_.is_alive()) {
+      preview_.destruct();
+    }
+    if (preview_.is_valid()) {
+      ui.setDevRoots({});
+    }
+    preview_ = {};
+    previewed_ = {};
+  }
+
+  [[nodiscard]] flecs::entity previewRoot() const {
+    flecs::entity found;
+    preview_.children([&](flecs::entity child) { found = child; });
+    return found;
+  }
+
+  static flecs::entity standIn(flecs::entity in, flecs::entity node) {
+    flecs::entity found;
+    in.children([&](flecs::entity child) {
+      if (found.is_valid()) {
+        return;
+      }
+      const InstanceOf* of = child.try_get<InstanceOf>();
+      found = of != nullptr && of->node == node.id() ? child : standIn(child, node);
+    });
+    return found;
+  }
+
+  // The template's entity that `entity` of the preview stands for (a widget's part: its
+  // widget's); invalid for the application's own entities.
+  [[nodiscard]] flecs::entity standsForTemplate(flecs::entity entity) const {
+    if (!preview_.is_valid() || !entity.is_valid() || !entity.is_alive() || !isPreview(entity)) {
+      return {};
+    }
+    for (flecs::entity e = entity; e.is_valid() && e.id() != 0; e = e.parent()) {
+      if (const InstanceOf* of = e.try_get<InstanceOf>()) {
+        const flecs::entity node = e.world().entity(of->node);
+        return node.is_alive() ? node : flecs::entity{};
+      }
+    }
+    return previewed_;
+  }
+
+  // Brings a panel's tab to the front of its stack.
+  static void showPage(flecs::entity page, std::string_view key) {
+    flecs::entity tabs = page.parent();
+    while (tabs.is_valid() && tabs.id() != 0 && !tabs.has<Tabs>()) {
+      tabs = tabs.parent();
+    }
+    if (!tabs.is_valid() || tabs.id() == 0) {
+      return;
+    }
+    const Tabs& shown = tabs.get<Tabs>();
+    for (std::size_t i = 0; i < shown.labels.size(); ++i) {
+      if (tabKey(shown, i) == key && shown.selected != static_cast<int>(i)) {
+        tabs.ensure<Tabs>().selected = static_cast<int>(i);
+        tabs.modified<Tabs>();
+        return;
+      }
+    }
+  }
+
   // Tab `index` of `tabs` (a panel in a window of its own, whose close button was pressed)
   // goes back into the dock: into the first stack there.
   void dockBack(flecs::entity tabs, int index) {
@@ -458,7 +594,8 @@ class Inspector final : public DevHooks {
     }
   }
 
-  void close() {
+  void close(UiSystem& ui) {
+    dropPreview(ui);
     if (drag_) {  // what was dragged so far stays, as an undo step
       drag_->finish(history_);
       drag_.reset();
@@ -469,6 +606,9 @@ class Inspector final : public DevHooks {
       selection_->hide();
       viewSelection_->hide();
       viewHover_->hide();
+    }
+    if (templates_) {
+      keptTemplates_ = templates_->tree().get<TreeView>().expanded;
     }
     if (tree_.is_alive()) {
       keptExpanded_ = filter_.text.empty() ? tree_.get<TreeView>().expanded : unfilteredExpanded_;
@@ -485,6 +625,9 @@ class Inspector final : public DevHooks {
     }
     window_.destruct();  // its OS window closes in the Inspector's next update
     dock_ = {};
+    templates_.reset();
+    entitiesPage_ = {};
+    inView_ = {};
     detail_.reset();     // after its entities and their handlers are gone
     render_.reset();
     window_ = {};
@@ -573,18 +716,19 @@ class Inspector final : public DevHooks {
     // In the render view too, when it shows the selection (its root or inside it).
     const std::optional<glm::mat3> view = render_ ? render_->transform() : std::nullopt;
     bool inView = false;
-    for (flecs::entity e = target; view && e.id() != 0; e = e.parent()) {
+    const flecs::entity shown = inView_.is_alive() ? inView_ : flecs::entity{};
+    for (flecs::entity e = shown; view && e.is_valid() && e.id() != 0; e = e.parent()) {
       inView = inView || e == render_->root();
     }
     if (inView) {
-      viewSelection_->show(target, root, renderer, *view);
+      viewSelection_->show(shown, root, renderer, *view);
       // One pivot for both: the one being dragged gives it to the other.
       if (viewDrag_ && viewDrag_->handle() == Handle::Pivot) {
         selection_->setPivot(viewSelection_->pivot());
         if (selection_->target().is_valid()) {
           selection_->show(target, root, renderer);
         }
-      } else if (selection_->target() == target && viewSelection_->pivot() != selection_->pivot()) {
+      } else if (target.is_valid() && selection_->target() == target && shown == target && viewSelection_->pivot() != selection_->pivot()) {
         viewSelection_->setPivot(selection_->pivot());
         viewSelection_->show(target, root, renderer, *view);
       }
@@ -732,13 +876,19 @@ class Inspector final : public DevHooks {
     // A panel's own window closed: the panel goes back into the dock (they are never closed).
     dock.observe<TabCloseRequested>([this](TabCloseRequested& r) { dockBack(r.tabs, r.index); });
     const flecs::entity columns = spawn(dock, SplitPane{.ratios = {320.0F, 430.0F}, .minPane = 120.0F});
-    const auto stack = [small](flecs::entity parent, const char* label, const char* key) {
-      const flecs::entity tabs = spawn(parent, Tabs{.labels = {label}, .size = small, .detachable = true,
-                                                    .group = std::string{kDockGroup}, .keys = {key}});
+    const auto page = [](flecs::entity tabs) {
       return spawn(tabs, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6, .align = LayoutAlign::Stretch},
                    LayoutItem{SizeRule::grow(), SizeRule::grow()});
     };
-    const flecs::entity left = stack(columns, "Entities", "entities");
+    const auto stack = [small, page](flecs::entity parent, const char* label, const char* key) {
+      return page(spawn(parent, Tabs{.labels = {label}, .size = small, .detachable = true,
+                                     .group = std::string{kDockGroup}, .keys = {key}}));
+    };
+    const flecs::entity leftTabs =
+        spawn(columns, Tabs{.labels = {"Entities", "Templates"}, .size = small, .detachable = true,
+                            .group = std::string{kDockGroup}, .keys = {"entities", "templates"}});
+    const flecs::entity left = page(leftTabs);
+    entitiesPage_ = left;
     spawn(left, TextField{.size = small, .placeholder = "Filter"}).observe<TextChanged>([this](flecs::entity field) {
       setFilterText(field.get<TextField>().text());
     });
@@ -768,33 +918,14 @@ class Inspector final : public DevHooks {
                                   "Ctrl+C, Ctrl+X, Ctrl+V, Alt+Up and Alt+Down (Cmd on a Mac)."});
     editor_ = std::make_unique<StructureEditor>(history_, writes_);
     tree_.observe<TreeExpanded>([this](TreeExpanded&) { refreshTree(); });
-    tree_.observe<TreeItemDropped>([this](TreeItemDropped& dropped) {
-      editor_->move(appEntity(dropped.key), appEntity(dropped.target), dropped.place);
-    });
-    // Structure editing (tree_edit.hpp): a right click selects the row under it and opens
-    // the menu (on the scroll area, around the tree's rows) for it.
-    scroll.set<ContextMenu>({.items = treeMenuItems({}, {}), .size = small});
-    tree_.observe<ContextRequested>([this, scroll](ContextRequested& request) {
-      if (const flecs::entity row = rowAt(request.position); row.is_valid()) {
-        select(appEntity(row.get<TreeRow>().key));
-      }
-      scroll.ensure<ContextMenu>().items = treeMenuItems(selected(), clipboard_);
-      scroll.modified<ContextMenu>();
-    });
-    scroll.observe<MenuChosen>([this](MenuChosen& chosen) {
-      if (const auto command = treeMenuCommand(chosen.path)) {
-        edit(command->first, command->second);
-      }
-    });
-    tree_.observe<KeyInput>([this](KeyInput& input) { onTreeKey(input); });
-    tree_.observe<TreeSelectionChanged>([this](TreeSelectionChanged& changed) {
-      selected_ = flecs::entity{appRoot_.world().c_ptr(), changed.key};
-      detail_->show(selected_);
-    });
+    templates_ = std::make_unique<TemplatePanel>(page(leftTabs), *editor_, small, keptTemplates_,
+                                                 [this](flecs::entity e) { select(e); });
+    connectTree(tree_, scroll, small);
+    connectTree(templates_->tree(), templates_->scroll(), small);
     const flecs::entity rightSplit = spawn(columns, SplitPane{.vertical = true, .ratios = {3.0F, 2.0F}, .minPane = 120.0F});
     const flecs::entity right = stack(rightSplit, "Details", "details");
     const flecs::entity below = stack(rightSplit, "Render", "render");
-    detail_ = std::make_unique<DetailPanel>(right, history_, writes_, small, [this](flecs::entity e) { select(e); });
+    detail_ = std::make_unique<DetailPanel>(right, history_, *editor_, writes_, small, [this](flecs::entity e) { select(e); });
     render_ = std::make_unique<RenderView>(below, small);
     render_->panel().observe<PointerHeld>([this](PointerHeld& held) { onViewPointer(held); });
     render_->panel().observe<WheelTurned>([this](WheelTurned& wheel) { onViewWheel(wheel); });
@@ -804,8 +935,35 @@ class Inspector final : public DevHooks {
     makeLabel(window_, "F12 or closing this window turns dev mode off.", small, ThemeColor::TextDim)
         .ensure<TextVisual>()
         .wrap = true;
-    revealSelection_ = selected_.is_valid();
+    revealSelection_ = selected_.is_valid() && !templateHolding(selected_).is_valid();
     expandRoots_ = keptExpanded_.empty();  // first opened: one level shown
+  }
+
+  // What both trees (the scene's entities, the templates) do: structure editing
+  // (tree_edit.hpp) by drags, keys and the menu on the scroll area around the rows, for the
+  // row a right click selects; and the selection.
+  void connectTree(flecs::entity tree, flecs::entity scroll, float small) {
+    tree.observe<TreeItemDropped>([this](TreeItemDropped& dropped) {
+      editor_->move(appEntity(dropped.key), appEntity(dropped.target), dropped.place);
+    });
+    scroll.set<ContextMenu>({.items = treeMenuItems({}, {}), .size = small});
+    tree.observe<ContextRequested>([this, tree, scroll](ContextRequested& request) {
+      if (const flecs::entity row = rowAt(tree, request.position); row.is_valid()) {
+        select(appEntity(row.get<TreeRow>().key));
+      }
+      scroll.ensure<ContextMenu>().items = treeMenuItems(selected(), clipboard_);
+      scroll.modified<ContextMenu>();
+    });
+    scroll.observe<MenuChosen>([this](MenuChosen& chosen) {
+      if (const auto command = treeMenuCommand(chosen.path)) {
+        edit(*command);
+      }
+    });
+    tree.observe<KeyInput>([this](KeyInput& input) { onTreeKey(input); });
+    tree.observe<TreeSelectionChanged>([this](TreeSelectionChanged& changed) {
+      selected_ = flecs::entity{appRoot_.world().c_ptr(), changed.key};
+      detail_->show(selected_);
+    });
   }
 
   // The application's entity with id `key` (the tree's keys).
@@ -813,10 +971,10 @@ class Inspector final : public DevHooks {
     return appRoot_.is_valid() ? flecs::entity{appRoot_.world().c_ptr(), key} : flecs::entity{};
   }
 
-  // The tree's row under `at` (Inspector window pixels), in each row's own coordinates.
-  [[nodiscard]] flecs::entity rowAt(glm::vec2 at) const {
+  // The row of `tree` under `at` (Inspector window pixels), in each row's own coordinates.
+  [[nodiscard]] static flecs::entity rowAt(flecs::entity tree, glm::vec2 at) {
     flecs::entity found;
-    tree_.children([&](flecs::entity row) {
+    tree.children([&](flecs::entity row) {
       const WorldTransform2D* world = row.try_get<WorldTransform2D>();
       const LayoutRect* rect = row.try_get<LayoutRect>();
       if (found.is_valid() || !row.has<TreeRow>() || world == nullptr || rect == nullptr ||
@@ -832,17 +990,31 @@ class Inspector final : public DevHooks {
   }
 
   // A structure edit of the selection (menu or key), then the selection where the edit went.
-  void edit(TreeMenu command, NewEntity kind) {
+  void edit(const TreeCommand& chosen) {
+    const TreeMenu command = chosen.command;
     const flecs::entity target = selected();
     flecs::entity next;
     switch (command) {
-      case TreeMenu::AddChild: next = editor_->add(target, kind); break;
+      case TreeMenu::AddChild: next = editor_->add(target, chosen.kind); break;
+      case TreeMenu::AddInstance: {
+        flecs::world app = appRoot_.world();
+        if (const std::vector<flecs::entity> all = templatesOf(app); chosen.index < all.size()) {
+          next = editor_->addInstance(target, all[chosen.index]);
+        }
+        break;
+      }
+      case TreeMenu::MakeTemplate: next = editor_->makeTemplate(target); break;
+      case TreeMenu::EditTemplate:
+        if (templateOf(target).is_valid()) {
+          next = target.world().entity(target.get<InstanceOf>().node);
+        }
+        break;
       case TreeMenu::Duplicate: next = editor_->duplicate(target); break;
       case TreeMenu::Copy:
       case TreeMenu::Cut:
-        if (StructureEditor::canMove(target)) {
+        if (StructureEditor::canCopy(target)) {
           clipboard_ = target;
-          cut_ = command == TreeMenu::Cut;
+          cut_ = command == TreeMenu::Cut && StructureEditor::canMove(target);
         }
         break;
       case TreeMenu::Paste:
@@ -856,6 +1028,10 @@ class Inspector final : public DevHooks {
       case TreeMenu::MoveUp: editor_->step(target, -1); break;
       case TreeMenu::MoveDown: editor_->step(target, 1); break;
       case TreeMenu::Delete: {
+        if (target.is_valid() && target.has<Template>()) {
+          templates_->remove(target);
+          break;
+        }
         const flecs::entity parent = target.is_valid() ? target.parent() : flecs::entity{};
         if (editor_->remove(target)) {
           next = parent;  // before: the deleted entity is set aside elsewhere
@@ -896,7 +1072,7 @@ class Inspector final : public DevHooks {
     }
     if (command) {
       input.handled = true;
-      edit(*command, NewEntity::Empty);
+      edit({.command = *command});
     }
   }
 
@@ -1057,6 +1233,14 @@ class Inspector final : public DevHooks {
   std::unique_ptr<StructureEditor> editor_;  // the tree's structure edits
   flecs::entity clipboard_;  // copied or cut in the tree (application's world)
   bool cut_{false};
+  std::unique_ptr<TemplatePanel> templates_;
+  flecs::entity entitiesPage_;
+  std::vector<std::uint64_t> keptTemplates_;  // expanded when the window last closed
+  // The render view's: what it shows as the selection, and the instance that stands for a
+  // template (in the application's world; see showInView).
+  flecs::entity inView_;
+  flecs::entity preview_;
+  flecs::entity previewed_;
   std::unique_ptr<RenderView> render_;
 };
 
@@ -1099,6 +1283,11 @@ void select(UiSystem& ui, flecs::entity entity) {
 flecs::entity selected(const UiSystem& ui) {
   const Inspector* inspector = inspectorOf(ui);
   return inspector != nullptr ? inspector->selected() : flecs::entity{};
+}
+
+flecs::entity templateTree(const UiSystem& ui) {
+  const Inspector* inspector = inspectorOf(ui);
+  return inspector != nullptr && inspector->window().is_valid() ? inspector->templateTree() : flecs::entity{};
 }
 
 void setSelectMode(UiSystem& ui, bool on) {

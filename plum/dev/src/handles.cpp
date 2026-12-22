@@ -294,6 +294,14 @@ HandleDrag::HandleDrag(SelectionOverlay& overlay, Handle handle, glm::vec2 point
     item_ = *item;
     layoutBefore_ = readField<LayoutItem>(entity_, "");
   }
+  for (const flecs::entity component :
+       {flecs::entity{entity_.world().component<Transform2D>()}, flecs::entity{entity_.world().component<LayoutItem>()}}) {
+    for (const FieldInfo& field : fieldsOf(component)) {
+      if (std::optional<std::string> json = readField(entity_, component, field.name)) {
+        fieldsBefore_.push_back({.component = component, .name = field.name, .json = std::move(*json)});
+      }
+    }
+  }
   started_ = mode_ != Mode::Move;
 }
 
@@ -461,7 +469,7 @@ void HandleDrag::writeSize(glm::vec2 size, glm::bvec2 axes) const {
   writeField<LayoutItem>(entity_, "", json + "}");
 }
 
-bool HandleDrag::finish(UndoStack& history) {
+bool HandleDrag::finish(UndoStack& history, flecs::entity instead) {
   if (!started_ || !entity_.is_alive()) {
     return started_;
   }
@@ -472,6 +480,17 @@ bool HandleDrag::finish(UndoStack& history) {
   const std::string label = std::string{verb} + " " + entityShortLabel(entity_);
   const flecs::world world = entity_.world();
   history.beginGroup(label);
+  if (instead.is_valid() && instead.is_alive()) {
+    for (const FieldBefore& before : fieldsBefore_) {
+      const std::optional<std::string> after = readField(entity_, before.component, before.name);
+      if (after && *after != before.json) {
+        (void)writeField(entity_, before.component, before.name, before.json);
+        (void)writeField(history, label, instead, before.component, before.name, *after);
+      }
+    }
+    history.endGroup();
+    return true;
+  }
   const auto record = [&](flecs::entity component, const std::optional<std::string>& before) {
     const std::optional<std::string> after = readField(entity_, component, "");
     if (before && after && *before != *after) {
