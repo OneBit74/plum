@@ -75,12 +75,11 @@ void setUpSlider(flecs::entity slider) {
   // A click on the track jumps there.
   slider.observe<Click>([slider](Click& click) {
     const LayoutRect* rect = slider.try_get<LayoutRect>();
-    const WorldTransform2D* world = slider.try_get<WorldTransform2D>();
-    if (rect == nullptr || world == nullptr || std::abs(glm::determinant(world->matrix)) < 1e-12F) {
+    const std::optional<glm::vec2> local = toLocal(slider, click.position);
+    if (rect == nullptr || !local) {
       return;
     }
-    const glm::vec2 local{glm::inverse(world->matrix) * glm::vec3{click.position, 1.0F}};
-    setSliderValue(slider, sliderValueAt(slider.get<Slider>(), local.x, rect->size.x));
+    setSliderValue(slider, sliderValueAt(slider.get<Slider>(), local->x, rect->size.x));
     click.handled = true;
   });
 }

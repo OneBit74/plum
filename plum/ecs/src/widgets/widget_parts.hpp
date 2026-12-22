@@ -17,6 +17,7 @@
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/renderer.hpp"
+#include "../entity_tree_walk.hpp"
 
 namespace plum::detail {
 
@@ -50,8 +51,6 @@ void styleText(flecs::entity e, const std::optional<glm::vec4>& color, ThemeColo
 void setLabel(flecs::entity label, const std::string& text);
 // Adds or removes Hidden.
 void setShown(flecs::entity e, bool shown);
-// Whether the entity or an ancestor is Hidden (popups of hidden widgets close).
-bool hiddenInTree(flecs::entity e);
 // Set when a widget component is set or marked modified (an OnSet observer per widget
 // type): a handler opened a menu, toggled a checkbox... UiSystem runs the widgets again
 // after the event handlers when it is set, so popups and parts follow in the same frame.

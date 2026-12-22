@@ -17,6 +17,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "clipping.hpp"
+#include "entity_tree_walk.hpp"
 #include "snap.hpp"
 #include "stacking.hpp"
 #include "plum/render/affine2d.hpp"
@@ -58,12 +59,11 @@ std::optional<HitArea> hitArea(flecs::entity entity) {
 }
 
 bool contains(const HitArea& area, const glm::mat3& world, glm::vec2 point) {
-  // Degenerate transforms (scale 0) have no area to hit.
-  if (std::abs(glm::determinant(world)) < 1e-12F) {
-    return false;
+  const std::optional<glm::vec2> local = detail::toLocal(world, point);
+  if (!local) {
+    return false;  // scale 0: no area to hit
   }
-  const glm::vec2 local{glm::inverse(world) * glm::vec3{point, 1.0F}};
-  const glm::vec2 offset = local - area.center;
+  const glm::vec2 offset = *local - area.center;
   const glm::vec2 half = glm::abs(area.size) * 0.5F;
   if (std::abs(offset.x) > half.x || std::abs(offset.y) > half.y) {
     return false;
@@ -173,16 +173,6 @@ PickFilter modalFloor(flecs::entity root, PickFilter filter) {
 }
 
 glm::mat3 localMatrix(const Transform2D& t) { return affine2D(t.position, t.rotation, t.scale); }
-
-// World transform of the nearest ancestor that has one (identity at the top).
-glm::mat3 parentWorld(flecs::entity entity) {
-  for (flecs::entity p = entity.parent(); p.id() != 0; p = p.parent()) {
-    if (const WorldTransform2D* world = p.try_get<WorldTransform2D>()) {
-      return world->matrix;
-    }
-  }
-  return glm::mat3{1.0F};
-}
 
 // The limits of a confined drag: `draggable`'s own, narrowed so that the target's shape,
 // turned and scaled as it is now, stays inside its parent's rect. Placement, not input,
@@ -325,7 +315,7 @@ void addDrawnBounds(flecs::entity entity, const glm::mat3& parent, const IRender
 
 std::optional<ClipRect> drawnBounds(flecs::entity entity, const IRenderer* renderer) {
   std::optional<ClipRect> bounds;
-  addDrawnBounds(entity, parentWorld(entity), renderer, bounds);
+  addDrawnBounds(entity, detail::parentWorld(entity), renderer, bounds);
   return bounds;
 }
 
@@ -454,10 +444,7 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
 }
 
 void PointerInteraction::emitHeld(glm::vec2 at, bool released) {
-  const WorldTransform2D* world = tracking_.try_get<WorldTransform2D>();
-  const glm::vec2 local = world != nullptr && std::abs(glm::determinant(world->matrix)) > 1e-12F
-                              ? glm::vec2{glm::inverse(world->matrix) * glm::vec3{at, 1.0F}}
-                              : at;
+  const glm::vec2 local = detail::toLocal(tracking_, at).value_or(at);
   const flecs::entity target = tracking_;
   target.emit<PointerHeld>({.position = at, .local = local, .released = released, .modifiers = modifiers_});
 }
@@ -510,12 +497,12 @@ void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
       dragActive_ = false;
       dragPressPointer_ = at;
       dragStartPosition_ = moved.get<Transform2D>().position;
-      const glm::mat3 targetWorld = parentWorld(moved) * localMatrix(moved.get<Transform2D>());
-      if (std::abs(glm::determinant(targetWorld)) < 1e-12F) {
+      const glm::mat3 targetWorld = detail::parentWorld(moved) * localMatrix(moved.get<Transform2D>());
+      if (const std::optional<glm::vec2> grab = detail::toLocal(targetWorld, dragPressPointer_)) {
+        dragGrabLocal_ = *grab;
+      } else {
         dragHandle_ = flecs::entity{};  // degenerate (scale 0): nothing to grab
         dragTarget_ = flecs::entity{};
-      } else {
-        dragGrabLocal_ = glm::vec2{glm::inverse(targetWorld) * glm::vec3{dragPressPointer_, 1.0F}};
       }
     }
   }
@@ -542,17 +529,14 @@ void PointerInteraction::release(flecs::entity root, glm::vec2 at) {
   flecs::entity dropped;
   if (dragged && alive(dropHover_) && alive(dragTarget_)) {
     dropped = dropHover_;
-    const WorldTransform2D* world = dropped.try_get<WorldTransform2D>();
-    const glm::vec2 local = world != nullptr && std::abs(glm::determinant(world->matrix)) > 1e-12F
-                                ? glm::vec2{glm::inverse(world->matrix) * glm::vec3{at, 1.0F}}
-                                : at;
+    const glm::vec2 local = detail::toLocal(dropped, at).value_or(at);
     dropped.emit<Drop>({dragTarget_, dragHandle_, at, local});
   } else if (dragged && !alive(snapped) && alive(dragTarget_) && dragTarget_.has<Transform2D>() &&
              alive(dragHandle_) && dragHandle_.has<Draggable>() &&
              dragHandle_.get<Draggable>().returnUnlessDropped) {
     dragTarget_.ensure<Transform2D>().position = dragStartPosition_;
     dragTarget_.modified<Transform2D>();
-    updateWorldTransforms(dragTarget_, parentWorld(dragTarget_));
+    updateWorldTransforms(dragTarget_, detail::parentWorld(dragTarget_));
   }
   endDrag(alive(dropped) ? dropped : flecs::entity{}, alive(snapped) ? snapped : flecs::entity{});
   if (alive(pressed_)) {
@@ -604,13 +588,12 @@ void PointerInteraction::updateDrag(glm::vec2 pointer) {
   // Place the target so the grabbed point is under the pointer, using this frame's parent
   // transform and the target's current rotation and scale:
   //   parent * (position + R*S * grab) = pointer
-  const glm::mat3 parent = parentWorld(dragTarget_);
-  if (std::abs(glm::determinant(parent)) >= 1e-12F) {
+  const glm::mat3 parent = detail::parentWorld(dragTarget_);
+  if (const std::optional<glm::vec2> pointerInParent = detail::toLocal(parent, pointer)) {
     const Transform2D current = dragTarget_.get<Transform2D>();
-    const glm::vec2 pointerInParent{glm::inverse(parent) * glm::vec3{pointer, 1.0F}};
     const glm::vec2 grabOffset{affine2D(glm::vec2{0.0F}, current.rotation, current.scale) *
                                glm::vec3{dragGrabLocal_, 1.0F}};
-    glm::vec2 position = pointerInParent - grabOffset;
+    glm::vec2 position = *pointerInParent - grabOffset;
     if (!draggable.horizontal) {
       position.x = dragStartPosition_.x;
     }

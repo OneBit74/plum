@@ -315,6 +315,25 @@ TEST_F(TextFieldTest, ClickPlacesTheCaretAndDragSelects) {
   EXPECT_FALSE(state().dragging);
 }
 
+// A field shrunk to nothing while its text is being selected (an animated panel closing):
+// no point is in its coordinates, so the selection stays as it is.
+TEST_F(TextFieldTest, ASelectionDragSurvivesScaleZero) {
+  frame({key(Key::Tab)});
+  type(U"abcdef");
+  const float afterB = plum::caretX(*font, "abcdef", 16, 2);
+  const float afterE = plum::caretX(*font, "abcdef", 16, 5);
+  frame({}, {108 + afterB, 110}, /*down=*/true);
+  frame({}, {108 + afterE, 110}, true);
+  ASSERT_EQ(state().editor.selectedText(), "cde");
+  root.ensure<plum::Transform2D>().scale = {0, 0};
+  frame({}, {108 + afterE, 110}, true);
+  EXPECT_EQ(state().editor.selectedText(), "cde");
+  EXPECT_TRUE(state().dragging);
+  root.ensure<plum::Transform2D>().scale = {1, 1};
+  frame({}, {108 + afterE, 110}, true);
+  EXPECT_EQ(state().editor.selectedText(), "cde");
+}
+
 TEST_F(TextFieldTest, DoubleClickSelectsAWord) {
   frame({key(Key::Tab)});
   type(U"ab cd");

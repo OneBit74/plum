@@ -4,6 +4,8 @@
 if(PLUM_DEV_TOOLS)
   add_library(plum_dev STATIC src/asset_browser.cpp src/dev_mode.cpp src/detail_panel.cpp src/entity_tree.cpp src/select_mode.cpp src/handles.cpp src/panel_parts.cpp src/render_view.cpp src/template_files.cpp src/template_panel.cpp src/theme_panel.cpp src/tree_edit.cpp)
   target_include_directories(plum_dev PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>)
+  # The ECS module's internal helpers (entity_tree_walk.hpp).
+  target_include_directories(plum_dev PRIVATE ${PROJECT_SOURCE_DIR}/plum/ecs/src)
   target_link_libraries(plum_dev PUBLIC plum_ecs)
   plum_target_defaults(plum_dev)
 else()

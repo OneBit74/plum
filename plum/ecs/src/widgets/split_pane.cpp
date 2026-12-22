@@ -44,12 +44,7 @@ float sizeAlong(flecs::entity e, int axis) {
 
 // The pointer along the split's axis in its own coordinates.
 float pointerAlong(flecs::entity split, glm::vec2 position) {
-  const WorldTransform2D* world = split.try_get<WorldTransform2D>();
-  if (world == nullptr || std::abs(glm::determinant(world->matrix)) < 1e-12F) {
-    return 0.0F;
-  }
-  const glm::vec2 local{glm::inverse(world->matrix) * glm::vec3{position, 1.0F}};
-  return local[axisOf(split.get<SplitPane>())];
+  return toLocal(split, position).value_or(glm::vec2{0.0F})[axisOf(split.get<SplitPane>())];
 }
 
 // Gives the divider's two panes the sizes `before` + `after` = their sum now, `before`

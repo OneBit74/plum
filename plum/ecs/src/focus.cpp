@@ -11,6 +11,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/theme.hpp"
+#include "entity_tree_walk.hpp"
 #include "stacking.hpp"
 
 namespace plum {
@@ -27,16 +28,6 @@ bool keepsFocus(flecs::entity entity) {
   return false;
 }
 
-// Visible means no Hidden on the entity or any ancestor.
-bool visible(flecs::entity entity) {
-  for (flecs::entity e = entity; e.is_valid(); e = e.parent()) {
-    if (e.has<Hidden>()) {
-      return false;
-    }
-  }
-  return true;
-}
-
 // Focusable entities in scene order, the same order submitDrawables() draws them in.
 void collectFocusable(flecs::entity entity, std::vector<flecs::entity>& out) {
   if (entity.has<Hidden>()) {
@@ -46,15 +37,6 @@ void collectFocusable(flecs::entity entity, std::vector<flecs::entity>& out) {
     out.push_back(entity);
   }
   entity.children([&](flecs::entity child) { collectFocusable(child, out); });
-}
-
-bool within(flecs::entity entity, flecs::entity ancestor) {
-  for (flecs::entity e = entity; e.is_valid(); e = e.parent()) {
-    if (e == ancestor) {
-      return true;
-    }
-  }
-  return false;
 }
 
 }  // namespace
@@ -122,7 +104,7 @@ void FocusManager::followModals(flecs::entity modal) {
   std::optional<flecs::entity> back;
   while (!modals_.empty()) {
     const flecs::entity top = modals_.back().first;
-    if (top == modal || (alive(top) && top.has<Modal>() && visible(top))) {
+    if (top == modal || (alive(top) && top.has<Modal>() && !detail::hiddenInTree(top))) {
       break;  // still shown (maybe under a newer one)
     }
     back = modals_.back().second;
@@ -131,7 +113,8 @@ void FocusManager::followModals(flecs::entity modal) {
   if (modal.is_valid() && (modals_.empty() || modals_.back().first != modal)) {
     modals_.emplace_back(modal, focused_);  // before focus moves into it
   }
-  if (back && !alive(focused_) && alive(*back) && visible(*back) && (!modal.is_valid() || within(*back, modal))) {
+  if (back && !alive(focused_) && alive(*back) && !detail::hiddenInTree(*back) &&
+      (!modal.is_valid() || detail::isWithin(*back, modal))) {
     focus(*back);
   }
 }
@@ -159,7 +142,7 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
                           const PointerInteraction* pointer) {
   PLUM_ZONE_SCOPED_N("FocusManager::update");
   // Deleted or hidden entities cannot keep focus.
-  if (focused_.is_valid() && (!alive(focused_) || !visible(focused_))) {
+  if (focused_.is_valid() && (!alive(focused_) || detail::hiddenInTree(focused_))) {
     focus({});
   }
 
@@ -172,15 +155,15 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
   // With several windows each has a FocusManager: the one whose window holds the target
   // takes the request.
   if (const FocusRequest* request = world.try_get<FocusRequest>();
-      request != nullptr && request->pending && (!alive(request->target) || within(request->target, root))) {
+      request != nullptr && request->pending && (!alive(request->target) || detail::isWithin(request->target, root))) {
     const flecs::entity target = request->target;
     world.ensure<FocusRequest>() = {};
-    focus(alive(target) && visible(target) ? target : flecs::entity{});
+    focus(alive(target) && !detail::hiddenInTree(target) ? target : flecs::entity{});
   }
 
   // A modal keeps focus inside it: focus moves to its first focusable when it opens (or
   // when code focused something behind it), and nothing outside can take it.
-  if (modal.is_valid() && !(alive(focused_) && within(focused_, modal))) {
+  if (modal.is_valid() && !(alive(focused_) && detail::isWithin(focused_, modal))) {
     std::vector<flecs::entity> inside;
     collectFocusable(modal, inside);
     focus(inside.empty() ? flecs::entity{} : inside.front());

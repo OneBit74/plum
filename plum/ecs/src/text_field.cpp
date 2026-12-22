@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/components.hpp"
@@ -9,6 +10,7 @@
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/theme.hpp"
+#include "entity_tree_walk.hpp"
 
 namespace plum {
 namespace {
@@ -281,10 +283,8 @@ bool onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
   return true;
 }
 
-// Byte offset under a window-space point.
-std::size_t offsetAtPoint(const TextField& field, glm::vec2 rectSize, const glm::mat3& world,
-                          glm::vec2 point) {
-  const glm::vec2 local{glm::inverse(world) * glm::vec3{point, 1.0F}};
+// Byte offset under a point in the field's own coordinates.
+std::size_t offsetAtPoint(const TextField& field, glm::vec2 rectSize, glm::vec2 local) {
   const float lineHeight = textFieldLineHeight(field, field.fontData->data());
   const float top = textFieldTextTop(field, field.fontData->data(), rectSize);
   const float row = std::floor((local.y - top) / lineHeight);
@@ -477,31 +477,32 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
       const float content = static_cast<float>(field.lines.size()) * lineHeight;
       field.scrollRange = std::max(0.0F, content - inner.y);
     }
-    const glm::vec2 local{glm::inverse(placement.matrix) * glm::vec3{pointer.position, 1.0F}};
-    const glm::vec2 pressLocal{glm::inverse(placement.matrix) * glm::vec3{pointer.pressPoint(), 1.0F}};
+    // Both nullopt at scale 0: the pointer then does nothing here (a drag waits).
+    const std::optional<glm::vec2> local = detail::toLocal(placement.matrix, pointer.position);
+    const std::optional<glm::vec2> pressLocal = detail::toLocal(placement.matrix, pointer.pressPoint());
     const bool hasBar = field.multiline && field.scrollRange > 0.0F;
-    const auto inStrip = [&](glm::vec2 p) {
-      return hasBar && p.x >= rect.size.x - kBarStrip && p.x <= rect.size.x && p.y >= 0.0F &&
-             p.y <= rect.size.y;
+    const auto inStrip = [&](const std::optional<glm::vec2>& p) {
+      return hasBar && p && p->x >= rect.size.x - kBarStrip && p->x <= rect.size.x && p->y >= 0.0F &&
+             p->y <= rect.size.y;
     };
 
     // Scrollbar: drag the thumb, or press beside it to page.
-    const bool pressedHere = interaction.pressedThisFrame() && interaction.pressTarget() == entity;
+    const bool pressedHere = pressLocal && interaction.pressedThisFrame() && interaction.pressTarget() == entity;
     if (pressedHere && inStrip(pressLocal)) {
       const glm::vec4 thumb = textFieldScrollbarThumb(field, rect.size);
-      if (pressLocal.y >= thumb.y && pressLocal.y <= thumb.y + thumb.w) {
+      if (pressLocal->y >= thumb.y && pressLocal->y <= thumb.y + thumb.w) {
         field.barDragging = true;
-        field.barGrab = pressLocal.y - thumb.y;
+        field.barGrab = pressLocal->y - thumb.y;
       } else {
         const float page = std::max(inner.y - lineHeight, lineHeight);
-        field.scroll.y += pressLocal.y < thumb.y ? -page : page;
+        field.scroll.y += pressLocal->y < thumb.y ? -page : page;
       }
       field.dragging = false;
-    } else if (field.barDragging && pointer.primaryDown) {
+    } else if (field.barDragging && pointer.primaryDown && local) {
       const glm::vec4 thumb = textFieldScrollbarThumb(field, rect.size);
       const float travel = rect.size.y - (2.0F * kBarInset) - thumb.w;
       if (travel > 0.0F) {
-        const float fraction = std::clamp((local.y - field.barGrab - kBarInset) / travel, 0.0F, 1.0F);
+        const float fraction = std::clamp((local->y - field.barGrab - kBarInset) / travel, 0.0F, 1.0F);
         field.scroll.y = fraction * field.scrollRange;
       }
     }
@@ -519,7 +520,7 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
     if (pressedHere && inStrip(pressLocal)) {
       // handled above: the press was on the scrollbar
     } else if (pressedHere) {
-      const std::size_t offset = offsetAtPoint(field, rect.size, placement.matrix, pointer.pressPoint());
+      const std::size_t offset = offsetAtPoint(field, rect.size, *pressLocal);
       if (pointer.modifiers.shift) {
         field.editor.moveTo(offset, /*extend=*/true);  // Shift+click extends the selection
         field.dragging = true;
@@ -532,8 +533,8 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
       }
       field.lastPressTime = seconds;
       touch(field);
-    } else if (field.dragging && pointer.primaryDown) {
-      const std::size_t offset = offsetAtPoint(field, rect.size, placement.matrix, pointer.position);
+    } else if (field.dragging && pointer.primaryDown && local) {
+      const std::size_t offset = offsetAtPoint(field, rect.size, *local);
       if (offset != field.editor.caret()) {
         field.editor.moveTo(offset, true);
         touch(field);

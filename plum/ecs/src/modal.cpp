@@ -7,30 +7,9 @@
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/scene.hpp"
+#include "entity_tree_walk.hpp"
 
 namespace plum {
-namespace {
-
-bool visible(flecs::entity entity) {
-  for (flecs::entity e = entity; e.is_valid(); e = e.parent()) {
-    if (e.has<Hidden>()) {
-      return false;
-    }
-  }
-  return true;
-}
-
-bool within(flecs::entity entity, flecs::entity root) {
-  for (flecs::entity e = entity; e.is_valid(); e = e.parent()) {
-    if (e == root) {
-      return true;
-    }
-  }
-  return false;
-}
-
-}  // namespace
-
 void registerModalComponents(flecs::world& world) {
   world.component<Modal>().add(flecs::With, world.component<StackingContext>());
   world.component<CloseRequested>();
@@ -43,7 +22,7 @@ flecs::entity activeModal(flecs::entity root) {
   flecs::entity best;
   EffectiveDrawOrder bestOrder{};
   root.world().each([&](flecs::entity e, const Modal&) {
-    if (!visible(e) || !within(e, root)) {
+    if (detail::hiddenInTree(e) || !detail::isWithin(e, root)) {
       return;
     }
     const EffectiveDrawOrder order = effectiveDrawOrder(e);
@@ -71,7 +50,7 @@ void updateModals(flecs::world& world) {
   PLUM_ZONE_SCOPED;
   std::vector<flecs::entity> modals;
   world.each([&](flecs::entity e, const Modal&) {
-    if (visible(e)) {
+    if (!detail::hiddenInTree(e)) {
       modals.push_back(e);
     }
   });

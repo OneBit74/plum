@@ -57,7 +57,7 @@ void placePopup(flecs::entity popup, glm::vec2 below, glm::vec2 above, const IRe
   const bool flip = viewport > 0.0F && below.y + height > viewport && above.y - height >= 0.0F;
   const glm::vec2 topLeft = flip ? glm::vec2{above.x, above.y - height} : below;
   const WorldTransform2D* topWorld = popup.parent().try_get<WorldTransform2D>();
-  const glm::mat3 toTop = topWorld != nullptr && std::abs(glm::determinant(topWorld->matrix)) > 1e-12F
+  const glm::mat3 toTop = topWorld != nullptr && invertible(topWorld->matrix)
                               ? glm::inverse(topWorld->matrix)
                               : glm::mat3{1.0F};
   popup.ensure<Transform2D>().position = glm::vec2{toTop * glm::vec3{topLeft, 1.0F}};

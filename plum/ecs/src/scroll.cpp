@@ -1,6 +1,7 @@
 #include "plum/ecs/scroll.hpp"
 
 #include "clipping.hpp"
+#include "entity_tree_walk.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -24,6 +25,8 @@
 namespace plum {
 namespace {
 
+// Where the pointer is for a container at scale 0: far outside.
+constexpr glm::vec2 kNowhere{-1e9F};
 constexpr float kBarThickness = 4.0F;
 constexpr float kActiveBarThickness = 8.0F;  // hovered or dragged
 constexpr float kBarInset = 2.0F;
@@ -128,14 +131,6 @@ glm::vec2 revealDelta(const ScrollContainer& scroll, glm::vec2 lo, glm::vec2 hi)
     }
   }
   return delta;
-}
-
-glm::vec2 toLocal(flecs::entity container, glm::vec2 point) {
-  const WorldTransform2D* world = container.try_get<WorldTransform2D>();
-  if (world == nullptr || std::abs(glm::determinant(world->matrix)) < 1e-12F) {
-    return glm::vec2{-1e9F};
-  }
-  return glm::vec2{glm::inverse(world->matrix) * glm::vec3{point, 1.0F}};
 }
 
 flecs::entity trackOf(flecs::entity container, int axis) {
@@ -318,7 +313,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     if (track != nullptr && container.has<ScrollContainer>()) {
       ScrollContainer& scroll = container.ensure<ScrollContainer>();
       const int axis = track->axis;
-      const float along = toLocal(container, event.position)[axis];
+      const float along = detail::toLocal(container, event.position).value_or(kNowhere)[axis];
       const glm::vec4 thumb = scrollbarThumb(scroll, axis);
       const float start = axis == 0 ? thumb.x : thumb.y;
       const float length = axis == 0 ? thumb.z : thumb.w;
@@ -343,7 +338,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
   } else {
     ScrollContainer& scroll = barContainer_.ensure<ScrollContainer>();
     const ThumbTravel travel = thumbTravel(scroll, barAxis_);
-    const float along = toLocal(barContainer_, pointer.position)[barAxis_];
+    const float along = detail::toLocal(barContainer_, pointer.position).value_or(kNowhere)[barAxis_];
     const float range = scroll.maxOffset()[barAxis_];
     if (travel.travel > 0.0F) {
       const float fraction = std::clamp((along - barGrab_ - travel.start) / travel.travel, 0.0F, 1.0F);
@@ -361,10 +356,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
   const flecs::entity wheelTaker =
       alive(underPointer) && !fieldTakesWheel ? takesWheelAt(root, pointer.position) : flecs::entity{};
   if (wheelTaker.is_valid()) {
-    const WorldTransform2D* world = wheelTaker.try_get<WorldTransform2D>();
-    const glm::vec2 local = world != nullptr && std::abs(glm::determinant(world->matrix)) > 1e-12F
-                                ? glm::vec2{glm::inverse(world->matrix) * glm::vec3{pointer.position, 1.0F}}
-                                : pointer.position;
+    const glm::vec2 local = detail::toLocal(wheelTaker, pointer.position).value_or(pointer.position);
     wheelTaker.emit<WheelTurned>(
         {.steps = pointer.wheel, .position = pointer.position, .local = local, .modifiers = pointer.modifiers});
   } else if (pointer.inside && pointer.wheel != glm::vec2{0.0F} && !fieldTakesWheel) {
@@ -454,7 +446,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     if (pressTarget_.has<Dragging>() || (field != nullptr && field->dragging)) {
       for (const flecs::entity e : containersAround(pressTarget_.parent())) {
         ScrollContainer& scroll = e.ensure<ScrollContainer>();
-        const glm::vec2 local = toLocal(e, pointer.position);
+        const glm::vec2 local = detail::toLocal(e, pointer.position).value_or(kNowhere);
         glm::vec2 velocity{0.0F};
         for (int axis = 0; axis < 2; ++axis) {
           const float low = kAutoScrollEdge - local[axis];

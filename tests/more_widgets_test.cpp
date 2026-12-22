@@ -481,4 +481,38 @@ TEST_F(MoreWidgetsTest, AnIndeterminateBarSweepsInsideItsTrack) {
   EXPECT_LT(starts.front(), starts.back());  // it moves to the right
 }
 
+// A Tabs shrunk to nothing has no place to drop on: a tab let go over it is torn off, not
+// moved into it.
+TEST_F(MoreWidgetsTest, ATabIsNotDroppedOnABarAtScaleZero) {
+  const flecs::entity from = world.entity().child_of(window()).set<plum::Tabs>(
+      {.labels = {"One", "Two"}, .detachable = true, .group = "docs"});
+  const flecs::entity shrunk = window();
+  shrunk.ensure<plum::Transform2D>() = {.position = {500, 400}, .scale = {0, 0}};
+  world.entity().child_of(shrunk).set<plum::Tabs>({.labels = {"Other"}, .detachable = true, .group = "docs"});
+  int moves = 0;
+  int detaches = 0;
+  from.observe<plum::TabMoveRequested>([&](plum::TabMoveRequested&) { ++moves; });
+  from.observe<plum::TabDetachRequested>([&](plum::TabDetachRequested&) { ++detaches; });
+  frame();
+  frame();
+  flecs::entity tab;
+  from.children([&](flecs::entity bar) {
+    if (bar.has<plum::TabBar>()) {
+      bar.children([&](flecs::entity c) { tab = c.has<plum::Tab>() && !tab.is_valid() ? c : tab; });
+    }
+  });
+  ASSERT_TRUE(tab.is_valid());
+  const glm::vec2 at = center(tab);
+  frame({.position = at});
+  frame({.position = at, .primaryDown = true});
+  for (int i = 1; i <= 4; ++i) {
+    frame({.position = glm::mix(at, glm::vec2{500, 400}, static_cast<float>(i) / 4.0F), .primaryDown = true});
+  }
+  frame({.position = {500, 400}, .primaryDown = true});
+  frame({.position = {500, 400}});
+  frame({.position = {500, 400}});
+  EXPECT_EQ(moves, 0);
+  EXPECT_EQ(detaches, 1);
+}
+
 }  // namespace

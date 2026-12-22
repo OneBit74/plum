@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <unordered_map>
 #include <unordered_set>
 
@@ -183,15 +184,7 @@ void setExpandedByUser(flecs::entity tree, std::uint64_t key, bool expanded) {
 
 // Whether a click at `pointer` (window pixels) is on the arrow: in the arrow's own
 // coordinates, against its laid-out rect.
-bool onArrow(flecs::entity arrow, glm::vec2 pointer) {
-  const WorldTransform2D* world = arrow.try_get<WorldTransform2D>();
-  const LayoutRect* rect = arrow.try_get<LayoutRect>();
-  if (world == nullptr || rect == nullptr || std::abs(glm::determinant(world->matrix)) < 1e-12F) {
-    return false;
-  }
-  const glm::vec2 local{glm::inverse(world->matrix) * glm::vec3{pointer, 1.0F}};
-  return local.x >= 0.0F && local.y >= 0.0F && local.x <= rect->size.x && local.y <= rect->size.y;
-}
+bool onArrow(flecs::entity arrow, glm::vec2 pointer) { return localInRect(arrow, pointer).has_value(); }
 
 void onRowClick(flecs::entity row, Click& click) {
   click.handled = true;
@@ -406,20 +399,16 @@ flecs::entity makeSpacer(flecs::entity tree) {
 std::optional<std::pair<flecs::entity, TreeDropPlace>> dropAt(flecs::entity tree, glm::vec2 pointer) {
   std::optional<std::pair<flecs::entity, TreeDropPlace>> found;
   tree.children([&](flecs::entity row) {
-    const WorldTransform2D* world = row.try_get<WorldTransform2D>();
-    const LayoutRect* rect = row.try_get<LayoutRect>();
-    if (found || !row.has<TreeRow>() || world == nullptr || rect == nullptr ||
-        std::abs(glm::determinant(world->matrix)) < 1e-12F) {
+    const std::optional<glm::vec2> local =
+        !found && row.has<TreeRow>() ? localInRect(row, pointer) : std::nullopt;
+    if (!local) {
       return;
     }
-    const glm::vec2 local{glm::inverse(world->matrix) * glm::vec3{pointer, 1.0F}};
-    if (local.x < 0.0F || local.y < 0.0F || local.x > rect->size.x || local.y > rect->size.y) {
-      return;
-    }
-    const float quarter = rect->size.y * 0.25F;
-    found.emplace(row, local.y < quarter                  ? TreeDropPlace::Before
-                       : local.y > rect->size.y - quarter ? TreeDropPlace::After
-                                                          : TreeDropPlace::Inside);
+    const float height = row.get<LayoutRect>().size.y;
+    const float quarter = height * 0.25F;
+    found.emplace(row, local->y < quarter            ? TreeDropPlace::Before
+                       : local->y > height - quarter ? TreeDropPlace::After
+                                                     : TreeDropPlace::Inside);
   });
   return found;
 }

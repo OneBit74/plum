@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -150,7 +151,7 @@ void placePreview(flecs::entity dock, flecs::entity stack, DockSide side) {
   // with it), outside the stacks' own children.
   const WorldTransform2D* dockWorld = dock.try_get<WorldTransform2D>();
   const WorldTransform2D* stackWorld = stack.try_get<WorldTransform2D>();
-  if (dockWorld == nullptr || stackWorld == nullptr || std::abs(glm::determinant(dockWorld->matrix)) < 1e-12F) {
+  if (dockWorld == nullptr || stackWorld == nullptr || !invertible(dockWorld->matrix)) {
     return;
   }
   const ClipRect area = zoneRect(side, rect->size);
@@ -180,27 +181,18 @@ DockZone dockZoneAt(flecs::entity from, glm::vec2 screen) {
       return;
     }
     for (const flecs::entity stack : stacksOf(dock)) {
-      const WorldTransform2D* world = stack.try_get<WorldTransform2D>();
-      const LayoutRect* rect = stack.try_get<LayoutRect>();
-      if (world == nullptr || rect == nullptr || hiddenInTree(stack) ||
-          std::abs(glm::determinant(world->matrix)) < 1e-12F) {
-        continue;
-      }
-      const glm::vec2 point{glm::inverse(world->matrix) * glm::vec3{fromScreen(windowRootOf(stack), screen), 1.0F}};
-      if (point.x < 0.0F || point.y < 0.0F || point.x > rect->size.x || point.y > rect->size.y) {
+      const glm::vec2 inWindow = fromScreen(windowRootOf(stack), screen);
+      const std::optional<glm::vec2> point = hiddenInTree(stack) ? std::nullopt : localInRect(stack, inWindow);
+      if (!point) {
         continue;
       }
       // On the bar: the bar's own drop (into it at a place) or a reorder decides.
       const flecs::entity bar = tabBarOf(stack);
-      if (const LayoutRect* barRect = alive(bar) ? bar.try_get<LayoutRect>() : nullptr; barRect != nullptr) {
-        const glm::vec2 inBar{glm::inverse(bar.get<WorldTransform2D>().matrix) *
-                              glm::vec3{fromScreen(windowRootOf(stack), screen), 1.0F}};
-        if (inBar.x >= 0.0F && inBar.y >= 0.0F && inBar.x <= barRect->size.x && inBar.y <= barRect->size.y) {
-          continue;
-        }
+      if (alive(bar) && localInRect(bar, inWindow)) {
+        continue;
       }
       // The nearest edge within its outer quarter, else the middle.
-      const glm::vec2 u = point / glm::max(rect->size, glm::vec2{1.0F});
+      const glm::vec2 u = *point / glm::max(stack.get<LayoutRect>().size, glm::vec2{1.0F});
       const float edges[4] = {u.x, 1.0F - u.x, u.y, 1.0F - u.y};
       const DockSide sides[4] = {DockSide::Left, DockSide::Right, DockSide::Top, DockSide::Bottom};
       DockSide side = DockSide::Center;

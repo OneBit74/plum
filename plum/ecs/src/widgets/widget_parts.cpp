@@ -98,15 +98,6 @@ void setLabel(flecs::entity label, const std::string& text) {
   }
 }
 
-bool hiddenInTree(flecs::entity e) {
-  for (; e.id() != 0 && e.is_alive(); e = e.parent()) {
-    if (e.has<Hidden>()) {
-      return true;
-    }
-  }
-  return false;
-}
-
 }  // namespace detail
 
 }  // namespace plum

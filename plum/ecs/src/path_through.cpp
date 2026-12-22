@@ -5,21 +5,12 @@
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/scene.hpp"
+#include "entity_tree_walk.hpp"
 
 namespace plum {
 namespace {
 
 bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
-
-// The entity's world transform, else its nearest ancestor's (identity at the top).
-glm::mat3 worldOf(flecs::entity entity) {
-  for (flecs::entity e = entity; e.id() != 0; e = e.parent()) {
-    if (const WorldTransform2D* world = e.try_get<WorldTransform2D>()) {
-      return world->matrix;
-    }
-  }
-  return glm::mat3{1.0F};
-}
 
 }  // namespace
 
@@ -33,8 +24,8 @@ void updatePathsThrough(flecs::world& world) {
       continue;  // a build deleted it
     }
     const PathThrough& through = owner.get<PathThrough>();
-    const glm::mat3 own = worldOf(owner);
-    if (std::abs(glm::determinant(own)) < 1e-12F) {
+    const glm::mat3 own = detail::nearestWorld(owner);
+    if (!detail::invertible(own)) {
       continue;  // scale 0: no coordinates to take the points into
     }
     const glm::mat3 toLocal = glm::inverse(own);

@@ -20,24 +20,13 @@
 #include "plum/ecs/theme.hpp"
 #include "plum/render/affine2d.hpp"
 #include "clipping.hpp"
+#include "entity_tree_walk.hpp"
 #include "stacking.hpp"
 
 namespace plum {
 namespace {
 
-constexpr float kDegenerate = 1e-12F;
-
 bool alive(flecs::entity entity) { return entity.id() != 0 && entity.is_alive(); }
-
-// World transform of the nearest ancestor that has one (identity at the top).
-glm::mat3 parentWorld(flecs::entity entity) {
-  for (flecs::entity p = entity.parent(); p.id() != 0; p = p.parent()) {
-    if (const WorldTransform2D* world = p.try_get<WorldTransform2D>()) {
-      return world->matrix;
-    }
-  }
-  return glm::mat3{1.0F};
-}
 
 glm::vec2 origin(const glm::mat3& world) { return glm::vec2{world[2]}; }
 
@@ -91,13 +80,13 @@ void searchSubtree(flecs::entity entity, const glm::mat3& parent, std::vector<de
   const std::uint32_t mySequence = sequence++;
 
   const SnapPoint* point = entity.try_get<SnapPoint>();
-  if (point != nullptr && accepts(*point, search.kind) && std::abs(glm::determinant(world)) >= kDegenerate) {
+  if (point != nullptr && accepts(*point, search.kind) && detail::invertible(world)) {
     const glm::vec2 at = origin(world);
     const auto full = [&] {
       const auto it = search.occupied.find(entity.id());
       return point->capacity > 0 && it != search.occupied.end() && it->second >= point->capacity;
     };
-    const glm::vec2 local{glm::inverse(world) * glm::vec3{search.anchorWorld, 1.0F}};
+    const glm::vec2 local = transformPoint(glm::inverse(world), search.anchorWorld);
     const float distance = glm::length(local);
     const EffectiveDrawOrder drawn = detail::orderIn(entity, scope);
     const bool belowModal = search.floor && std::pair{drawn.layer, drawn.stack} < *search.floor;
@@ -127,19 +116,6 @@ void searchSubtree(flecs::entity entity, const glm::mat3& parent, std::vector<de
 
 }  // namespace
 
-namespace {
-
-bool isDescendant(flecs::entity entity, flecs::entity ancestor) {
-  for (flecs::entity e = entity; e.id() != 0; e = e.parent()) {
-    if (e == ancestor) {
-      return true;
-    }
-  }
-  return false;
-}
-
-}  // namespace
-
 glm::vec2 snapAnchorOf(flecs::entity item) {
   if (const SnapAnchor* anchor = item.try_get<SnapAnchor>()) {
     const flecs::entity holder = anchor->entity;
@@ -149,8 +125,8 @@ glm::vec2 snapAnchorOf(flecs::entity item) {
     // A descendant's point, through both current world transforms (computed in the same
     // pass, so their relation is the one the item's own transform gives it).
     const WorldTransform2D* itemWorld = item.try_get<WorldTransform2D>();
-    if (holder.is_alive() && isDescendant(holder, item) && itemWorld != nullptr &&
-        std::abs(glm::determinant(itemWorld->matrix)) >= kDegenerate) {
+    if (holder.is_alive() && detail::isWithin(holder, item) && itemWorld != nullptr &&
+        detail::invertible(itemWorld->matrix)) {
       glm::mat3 holderWorld = itemWorld->matrix;
       for (flecs::entity e = holder; e != item; e = e.parent()) {
         if (const WorldTransform2D* world = e.try_get<WorldTransform2D>()) {
@@ -193,8 +169,8 @@ void updateSnapAttachments(flecs::world& world) {
         continue;  // layout places it
       }
       const WorldTransform2D* pointWorld = point.try_get<WorldTransform2D>();
-      const glm::mat3 parentMatrix = parentWorld(item);
-      if (pointWorld == nullptr || std::abs(glm::determinant(parentMatrix)) < kDegenerate) {
+      const glm::mat3 parentMatrix = detail::parentWorld(item);
+      if (pointWorld == nullptr || !detail::invertible(parentMatrix)) {
         continue;
       }
       const Transform2D current = item.get<Transform2D>();
@@ -217,7 +193,7 @@ void warnAboutForeignSnapAnchors(flecs::world& world) {
   world.observer<const SnapAnchor>("WarnForeignSnapAnchor")
       .event(flecs::OnSet)
       .each([](flecs::entity item, const SnapAnchor& anchor) {
-        if (anchor.entity.id() != 0 && !isDescendant(anchor.entity, item)) {
+        if (anchor.entity.id() != 0 && !detail::isWithin(anchor.entity, item)) {
           std::fprintf(stderr, "ecs: SnapAnchor of entity %llu names an entity outside its subtree; its centre is used\n",
                        static_cast<unsigned long long>(item.id()));
         }
@@ -229,7 +205,7 @@ namespace detail {
 std::optional<SnapChoice> findSnap(flecs::entity root, flecs::entity item, const Draggable& draggable,
                                    glm::vec2 freePosition, const glm::mat3& parentWorld, glm::vec2 startPosition) {
   PLUM_ZONE_SCOPED;
-  if (draggable.dropKind.empty() || std::abs(glm::determinant(parentWorld)) < kDegenerate) {
+  if (draggable.dropKind.empty() || !invertible(parentWorld)) {
     return std::nullopt;
   }
   const Transform2D current = item.get<Transform2D>();

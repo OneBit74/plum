@@ -51,6 +51,7 @@
 #include "asset_browser.hpp"
 #include "theme_panel.hpp"
 #include "detail_panel.hpp"
+#include "entity_tree_walk.hpp"
 #include "handles.hpp"
 #include "panel_parts.hpp"
 #include "render_view.hpp"
@@ -531,13 +532,7 @@ class Inspector final : public DevHooks {
     if (!panel.is_valid() || !panel.is_alive() || !isShown(panel) || windowOf(panel) != windowOf(assets_->tree())) {
       return false;
     }
-    const WorldTransform2D* world = panel.try_get<WorldTransform2D>();
-    const LayoutRect* rect = panel.try_get<LayoutRect>();
-    if (world == nullptr || rect == nullptr || std::abs(glm::determinant(world->matrix)) < 1.0e-12F) {
-      return false;
-    }
-    const glm::vec2 local = transformPoint(glm::inverse(world->matrix), at);
-    return local.x >= 0.0F && local.y >= 0.0F && local.x <= rect->size.x && local.y <= rect->size.y;
+    return detail::localInRect(panel, at).has_value();
   }
 
   [[nodiscard]] AssetDrop assetDropAt(const std::string& path, AssetKind kind, glm::vec2 at) const {
@@ -566,11 +561,11 @@ class Inspector final : public DevHooks {
     }
     const std::optional<glm::mat3> view = render_->transform();
     const flecs::entity root = render_->root();
-    if (!view || !root.is_valid() || std::abs(glm::determinant(*view)) < 1.0e-12F) {
+    const std::optional<glm::vec2> inApplication = view ? detail::toLocal(*view, at) : std::nullopt;
+    if (!inApplication || !root.is_valid()) {
       return {.says = file + ": nothing is drawn here"};
     }
-    const glm::vec2 inApplication = transformPoint(glm::inverse(*view), at);
-    const flecs::entity hit = pickVisual(root, inApplication, renderer_);
+    const flecs::entity hit = pickVisual(root, *inApplication, renderer_);
     // Up from what is drawn there to the first entity that can use it; for an image one that
     // arranges its children, else the view's root.
     for (flecs::entity e = hit.is_valid() ? hit : root; e.is_valid() && e.id() != 0; e = e.parent()) {
@@ -581,12 +576,10 @@ class Inspector final : public DevHooks {
       }
       if (kind == AssetKind::Image && (e.has<LayoutContainer>() || e == root) && StructureEditor::canHoldChildren(entity) &&
           (!standsFor.is_valid() || !e.has<WidgetPart>())) {
-        const WorldTransform2D* world = e.try_get<WorldTransform2D>();
-        const bool usable = world != nullptr && std::abs(glm::determinant(world->matrix)) >= 1.0e-12F;
         return {.says = "Add to " + entityShortLabel(entity),
                 .entity = entity,
                 .child = true,
-                .position = usable ? transformPoint(glm::inverse(world->matrix), inApplication) : glm::vec2{0.0F},
+                .position = detail::toLocal(e, *inApplication).value_or(glm::vec2{0.0F}),
                 .outlined = e};
       }
       if (e == root) {
@@ -641,8 +634,7 @@ class Inspector final : public DevHooks {
         setText(label, text);
       }
     });
-    const WorldTransform2D* world = window.try_get<WorldTransform2D>();
-    const glm::vec2 local = world != nullptr ? transformPoint(glm::inverse(world->matrix), at) : at;
+    const glm::vec2 local = detail::toLocal(window, at).value_or(at);
     assetLabel_.ensure<Transform2D>().position = local + glm::vec2{14.0F, 10.0F};  // clear of the pointer
     assetLabel_.modified<Transform2D>();
     requestFrame(*world_);
@@ -728,15 +720,12 @@ class Inspector final : public DevHooks {
   // shows, which it keeps showing).
   void selectInView(glm::vec2 at, const glm::mat3& view) {
     const flecs::entity root = render_ ? render_->root() : flecs::entity{};
-    if (!root.is_valid() || std::abs(glm::determinant(view)) < 1.0e-12F) {
+    const std::optional<glm::vec2> inApplication = detail::toLocal(view, at);
+    if (!root.is_valid() || !inApplication) {
       return;
     }
-    const flecs::entity hit = viewPicker_.click(root, transformPoint(glm::inverse(view), at), inView_, renderer_);
-    bool inside = false;
-    for (flecs::entity e = hit; e.id() != 0 && !inside; e = e.parent()) {
-      inside = e == root;
-    }
-    const flecs::entity chosen = inside ? hit : root;  // nothing there, or stepped past the root
+    const flecs::entity hit = viewPicker_.click(root, *inApplication, inView_, renderer_);
+    const flecs::entity chosen = detail::isWithin(hit, root) ? hit : root;  // nothing there, or stepped past the root
     render_->pickedInView(chosen);
     const flecs::entity standsFor = standsForTemplate(chosen);
     inView_ = chosen;
@@ -861,11 +850,7 @@ class Inspector final : public DevHooks {
       found = node == templ ? previewRoot() : standIn(previewRoot(), node);
     }
     inView_ = found;
-    bool shown = false;
-    for (flecs::entity e = inView_; e.is_valid() && e.id() != 0; e = e.parent()) {
-      shown = shown || e == render_->root();
-    }
-    if (!shown) {
+    if (!detail::isWithin(inView_, render_->root())) {
       render_->showOnly(previewRoot());  // the whole template, with the selection in it
       render_->fitAgain();               // not as another one was zoomed or panned by hand
     }
@@ -1087,12 +1072,8 @@ class Inspector final : public DevHooks {
     }
     // In the render view too, when it shows the selection (its root or inside it).
     const std::optional<glm::mat3> view = render_ ? render_->transform() : std::nullopt;
-    bool inView = false;
     const flecs::entity shown = inView_.is_alive() ? inView_ : flecs::entity{};
-    for (flecs::entity e = shown; view && e.is_valid() && e.id() != 0; e = e.parent()) {
-      inView = inView || e == render_->root();
-    }
-    if (inView) {
+    if (view && detail::isWithin(shown, render_->root())) {
       viewSelection_->show(shown, root, renderer, *view);
       // One pivot for both: the one being dragged gives it to the other.
       if (viewDrag_ && viewDrag_->handle() == Handle::Pivot) {

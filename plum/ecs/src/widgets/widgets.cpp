@@ -161,13 +161,7 @@ void keepWindowsInView(flecs::world& world, glm::vec2 fallback) {
       return;
     }
     // From the parent's world transform and this frame's local one (it may have moved).
-    glm::mat3 parent{1.0F};
-    for (flecs::entity p = e.parent(); p.id() != 0; p = p.parent()) {
-      if (const WorldTransform2D* w = p.try_get<WorldTransform2D>()) {
-        parent = w->matrix;
-        break;
-      }
-    }
+    const glm::mat3 parent = parentWorld(e);
     const ClipRect bounds =
         transformedBounds(parent * affine2D(transform.position, transform.rotation, transform.scale), lo, hi);
     glm::vec2 shift{0.0F};
@@ -182,7 +176,7 @@ void keepWindowsInView(flecs::world& world, glm::vec2 fallback) {
       return;
     }
     // The shift is in window pixels; the position is in the parent's space.
-    if (std::abs(glm::determinant(parent)) < 1e-12F) {
+    if (!invertible(parent)) {
       return;
     }
     transform.position += glm::vec2{glm::inverse(parent) * glm::vec3{shift, 0.0F}};

@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -109,11 +110,11 @@ constexpr float kDetachDistance = 40.0F;
 bool tornOff(flecs::entity bar, glm::vec2 point) {
   const WorldTransform2D* world = bar.try_get<WorldTransform2D>();
   const LayoutRect* rect = bar.try_get<LayoutRect>();
-  if (world == nullptr || rect == nullptr || std::abs(glm::determinant(world->matrix)) < 1e-12F) {
+  const std::optional<glm::vec2> local = toLocal(bar, point);
+  if (rect == nullptr || !local) {
     return false;
   }
-  const glm::vec2 local{glm::inverse(world->matrix) * glm::vec3{point, 1.0F}};
-  const glm::vec2 nearest{world->matrix * glm::vec3{glm::clamp(local, glm::vec2{0.0F}, rect->size), 1.0F}};
+  const glm::vec2 nearest = transformPoint(world->matrix, glm::clamp(*local, glm::vec2{0.0F}, rect->size));
   return glm::distance(point, nearest) > kDetachDistance;
 }
 
@@ -134,16 +135,11 @@ std::pair<flecs::entity, int> barAt(flecs::entity from, glm::vec2 screen) {
     }
     // A bar without tabs has no size: then the whole Tabs takes the drop.
     const flecs::entity area = t.labels.empty() && !dockSpaceOf(other).is_valid() ? other : bar;
-    const WorldTransform2D* world = area.try_get<WorldTransform2D>();
-    const LayoutRect* rect = area.try_get<LayoutRect>();
-    if (world == nullptr || rect == nullptr) {
+    const std::optional<glm::vec2> point = localInRect(area, fromScreen(windowRootOf(other), screen));
+    if (!point) {
       return;
     }
-    const glm::mat3 toBar = glm::inverse(world->matrix);
-    const glm::vec2 point{toBar * glm::vec3{fromScreen(windowRootOf(other), screen), 1.0F}};
-    if (point.x < 0.0F || point.y < 0.0F || point.x > rect->size.x || point.y > rect->size.y) {
-      return;
-    }
+    const glm::mat3 toBar = glm::inverse(area.get<WorldTransform2D>().matrix);
     // Before the first tab whose middle lies past the point, along the bar.
     int at = 0;
     for (const flecs::entity tab : tabsIn(bar)) {
@@ -153,7 +149,7 @@ std::pair<flecs::entity, int> barAt(flecs::entity from, glm::vec2 screen) {
         continue;
       }
       const glm::vec2 middle{toBar * tabWorld->matrix * glm::vec3{tabRect->size * 0.5F, 1.0F}};
-      if ((t.vertical ? point.y > middle.y : point.x > middle.x)) {
+      if ((t.vertical ? point->y > middle.y : point->x > middle.x)) {
         ++at;
       }
     }

@@ -16,6 +16,7 @@
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
 #include "entity_tree.hpp"
+#include "entity_tree_walk.hpp"
 #include "panel_parts.hpp"
 
 namespace plum::dev {
@@ -28,15 +29,6 @@ constexpr float kViewZ = 1.0e4F;
   glm::mat3 m{1.0F};
   m[2] = glm::vec3{by, 1.0F};
   return m;
-}
-
-[[nodiscard]] bool within(flecs::entity entity, flecs::entity root) {
-  for (flecs::entity e = entity; e.id() != 0; e = e.parent()) {
-    if (e == root) {
-      return true;
-    }
-  }
-  return false;
 }
 
 }  // namespace
@@ -83,7 +75,7 @@ RenderView::~RenderView() {
 void RenderView::refresh(flecs::entity selection, const IRenderer* renderer) {
   const flecs::entity before = selection_;
   selection_ = selection.is_alive() ? selection : flecs::entity{};
-  const bool keep = selection_ == before || (selection_ == picked_ && within(selection_, root_));
+  const bool keep = selection_ == before || (selection_ == picked_ && detail::isWithin(selection_, root_));
   if (!root_.is_alive() || !selection_.is_valid() || !keep) {
     if (root_ != selection_) {
       hand_.reset();  // a new root is fitted

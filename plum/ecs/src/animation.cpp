@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "plum/core/profiling.hpp"
+#include "entity_tree_walk.hpp"
 
 namespace plum {
 
@@ -132,15 +133,6 @@ AnimationTracks* tracksOf(flecs::world world) { return world.try_get_mut<Animati
 float now(const flecs::world& world) {
   const AnimationClock* clock = world.try_get<AnimationClock>();
   return clock != nullptr && clock->started ? clock->last.seconds : 0.0F;
-}
-
-bool hiddenInTree(flecs::entity e) {
-  for (flecs::entity a = e; a.id() != 0; a = a.parent()) {
-    if (a.has<Hidden>()) {
-      return true;
-    }
-  }
-  return false;
 }
 
 bool same(glm::vec4 a, glm::vec4 b, int size) {
@@ -339,7 +331,7 @@ void advanceTracks(flecs::world& world) {
     if (animations.paused) {
       continue;
     }
-    const bool hidden = hiddenInTree(e);
+    const bool hidden = detail::hiddenInTree(e);
     writes.clear();
     finished.clear();
     for (auto it = animations.tracks.begin(); it != animations.tracks.end();) {
@@ -525,7 +517,7 @@ void updateAnimations(flecs::world& world, float seconds) {
     if (animation == nullptr || !animation->update || animation->paused) {
       continue;
     }
-    if (!hiddenInTree(e)) {
+    if (!detail::hiddenInTree(e)) {
       requestFrame(world);  // it moves: keep frames coming
     }
     // A copy: the callback may replace or remove the component that holds it.
@@ -560,7 +552,7 @@ bool updateAnimationTargets(flecs::world& world) {
   // Applied after the walk: the writes run observers, which may start or stop animations.
   for (const auto& [e, field] : changed) {
     if (AnimationTrack* track = trackOf(e, field); track != nullptr && e.is_alive() && follow(e, *track, time, true)) {
-      if (!hiddenInTree(e)) {
+      if (!detail::hiddenInTree(e)) {
         requestFrame(world);
       }
     }

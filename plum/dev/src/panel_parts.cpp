@@ -8,6 +8,7 @@
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
+#include "entity_tree_walk.hpp"
 
 namespace plum::dev {
 namespace {
@@ -63,17 +64,7 @@ void setShown(flecs::entity e, bool shown) {
   }
 }
 
-bool isShown(flecs::entity e) {
-  if (!e.is_valid() || !e.is_alive()) {
-    return false;
-  }
-  for (flecs::entity at = e; at.is_valid() && at.id() != 0; at = at.parent()) {
-    if (at.has<Hidden>()) {
-      return false;
-    }
-  }
-  return true;
-}
+bool isShown(flecs::entity e) { return e.is_valid() && e.is_alive() && !detail::hiddenInTree(e); }
 
 void drawCheckers(IRenderer& renderer, const Theme& theme, const ClipRect& area, const ClipRect& clip,
                   const EffectiveDrawOrder& order) {
@@ -106,14 +97,7 @@ bool containsText(std::string_view text, std::string_view part) {
 flecs::entity treeRowAt(flecs::entity tree, glm::vec2 at) {
   flecs::entity found;
   tree.children([&](flecs::entity row) {
-    const WorldTransform2D* world = row.try_get<WorldTransform2D>();
-    const LayoutRect* rect = row.try_get<LayoutRect>();
-    if (found.is_valid() || !row.has<TreeRow>() || world == nullptr || rect == nullptr ||
-        std::abs(glm::determinant(world->matrix)) < 1e-12F) {
-      return;
-    }
-    const glm::vec2 local = transformPoint(glm::inverse(world->matrix), at);
-    if (local.x >= 0.0F && local.y >= 0.0F && local.x <= rect->size.x && local.y <= rect->size.y) {
+    if (!found.is_valid() && row.has<TreeRow>() && detail::localInRect(row, at)) {
       found = row;
     }
   });

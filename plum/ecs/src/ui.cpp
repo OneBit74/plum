@@ -17,20 +17,11 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/ecs/theme.hpp"
+#include "entity_tree_walk.hpp"
 #include "widgets/widget_parts.hpp"
 
 namespace plum {
 namespace {
-
-// Whether `entity` is `root` or below it.
-bool within(flecs::entity entity, flecs::entity root) {
-  for (flecs::entity e = entity; e.is_valid(); e = e.parent()) {
-    if (e == root) {
-      return true;
-    }
-  }
-  return false;
-}
 
 bool isLayoutRoot(flecs::entity container) {
   if (container.has<Hidden>()) {
@@ -44,7 +35,7 @@ template <typename Query>
 std::vector<flecs::entity> collectRoots(const Query& containers, flecs::entity root) {
   std::vector<flecs::entity> roots;
   containers.each([&](flecs::entity e, const LayoutContainer&) {
-    if (isLayoutRoot(e) && within(e, root)) {
+    if (isLayoutRoot(e) && detail::isWithin(e, root)) {
       roots.push_back(e);
     }
   });
