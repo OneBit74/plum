@@ -119,13 +119,103 @@ void setOpen(flecs::entity dropdown, bool open) {
   d.search.clear();  // opening or closing starts a new type-to-search
   dropdown.modified<Dropdown>();
 }
+
+// Type-to-search: letters typed within a second of each other form a prefix.
+void onDropdownText(flecs::entity dropdown, TextInput& input) {
+  Dropdown& state = dropdown.ensure<Dropdown>();
+  const double now = steadySeconds();
+  if (now - state.lastTyped > kSearchPause) {
+    state.search.clear();
+  }
+  if (input.codepoint == U' ' && state.search.empty()) {
+    return;  // Space opens and picks (KeyInput)
+  }
+  state.lastTyped = now;
+  std::string letter;
+  appendUtf8(letter, input.codepoint);
+  state.search += lowerAscii(letter);
+  input.handled = true;
+  for (std::size_t i = 0; i < state.options.size(); ++i) {
+    if (!isDisabled(state, static_cast<int>(i)) && lowerAscii(state.options[i]).starts_with(state.search)) {
+      if (state.open) {
+        state.highlighted = static_cast<int>(i);
+        dropdown.modified<Dropdown>();
+      } else if (!state.multiple) {  // a closed multi-select does not choose by typing
+        dropdown.modified<Dropdown>();
+        choose(dropdown, static_cast<int>(i));
+      }
+      return;
+    }
+  }
+  dropdown.modified<Dropdown>();
+}
+
+void onDropdownKey(flecs::entity dropdown, KeyInput& input) {
+  if (input.event.action == KeyAction::Release) {
+    return;
+  }
+  const Dropdown& now = dropdown.get<Dropdown>();
+  const int count = static_cast<int>(now.options.size());
+  switch (input.event.key) {
+    case Key::Escape:
+      if (!now.open) {
+        return;  // not ours: let it clear focus
+      }
+      setOpen(dropdown, false);
+      break;
+    case Key::Up:
+    case Key::Down: {
+      const int step = input.event.key == Key::Up ? -1 : 1;
+      if (now.open) {
+        Dropdown& state = dropdown.ensure<Dropdown>();
+        state.highlighted = std::clamp(nextEnabled(state, state.highlighted, step), 0, std::max(count - 1, 0));
+        dropdown.modified<Dropdown>();
+      } else if (!now.multiple) {
+        choose(dropdown, now.selected < 0 ? firstEnabled(now) : nextEnabled(now, now.selected, step));
+      } else {
+        return;  // a closed multi-select does not change by arrows
+      }
+      break;
+    }
+    case Key::Enter:
+    case Key::Space:
+      if (now.open && now.multiple) {
+        choose(dropdown, now.highlighted);  // toggle; the list stays open
+      } else if (now.open) {
+        const int picked = now.highlighted;
+        setOpen(dropdown, false);
+        choose(dropdown, picked);
+      } else {
+        setOpen(dropdown, true);
+      }
+      break;
+    default:
+      return;
+  }
+  input.handled = true;
+}
+
+// A text in the control: the choice, the arrow.
+flecs::entity controlText(flecs::entity dropdown, std::string text, SizeRule width) {
+  const Dropdown d = dropdown.get<Dropdown>();
+  const DrawOrder order = dropdown.has<DrawOrder>() ? dropdown.get<DrawOrder>() : DrawOrder{};
+  const flecs::entity part = dropdown.world()
+                                 .entity()
+                                 .child_of(dropdown)
+                                 .add<WidgetPart>()
+                                 .set<Transform2D>({})
+                                 .set<DrawOrder>(order)
+                                 .set<LayoutItem>({width, SizeRule::fit()})
+                                 .set<TextVisual>({.text = std::move(text), .size = d.size});
+  styleText(part, d.textColor, ThemeColor::Text);
+  return part;
+}
 }  // namespace
 
 namespace detail {
 
 void setUpDropdown(flecs::entity dropdown) {
   const Dropdown d = dropdown.get<Dropdown>();
-  const DrawOrder order = dropdown.has<DrawOrder>() ? dropdown.get<DrawOrder>() : DrawOrder{};
   if (!dropdown.has<BoxVisual>()) {
     dropdown.set<BoxVisual>({});
   }
@@ -138,105 +228,19 @@ void setUpDropdown(flecs::entity dropdown) {
                                    .align = LayoutAlign::Center});
   }
   dropdown.add<Interactive>().add<Focusable>().add<DropdownReady>();
-  flecs::world world = dropdown.world();
-  const flecs::entity label = world.entity()
-                                  .child_of(dropdown)
-                                  .add<WidgetPart>()
-                                  .set<Transform2D>({})
-                                  .set<DrawOrder>(order)
-                                  .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-                                  .set<TextVisual>({.text = d.placeholder, .size = d.size});
-  styleText(label, d.textColor, ThemeColor::Text);
-  const flecs::entity arrow = world.entity()
-                                  .child_of(dropdown)
-                                  .add<WidgetPart>()
-                                  .set<Transform2D>({})
-                                  .set<DrawOrder>(order)
-                                  .set<LayoutItem>({})
-                                  .set<TextVisual>({.text = std::string{kArrow}, .size = d.size});
-  styleText(arrow, d.textColor, ThemeColor::Text);
+  const flecs::entity label = controlText(dropdown, d.placeholder, SizeRule::grow());
+  controlText(dropdown, std::string{kArrow}, SizeRule::fit());
   dropdown.ensure<Dropdown>().label = label;
   dropdown.modified<Dropdown>();
   setDropdownText(dropdown);
 
   onClick(dropdown, [dropdown](flecs::entity) { setOpen(dropdown, !dropdown.get<Dropdown>().open); });
-  // Type-to-search: letters typed within a second of each other form a prefix.
-  dropdown.observe<TextInput>([dropdown](TextInput& input) {
-    Dropdown& state = dropdown.ensure<Dropdown>();
-    const double now = steadySeconds();
-    if (now - state.lastTyped > kSearchPause) {
-      state.search.clear();
-    }
-    if (input.codepoint == U' ' && state.search.empty()) {
-      return;  // Space opens and picks (KeyInput)
-    }
-    state.lastTyped = now;
-    std::string letter;
-    appendUtf8(letter, input.codepoint);
-    state.search += lowerAscii(letter);
-    input.handled = true;
-    for (std::size_t i = 0; i < state.options.size(); ++i) {
-      if (!isDisabled(state, static_cast<int>(i)) && lowerAscii(state.options[i]).starts_with(state.search)) {
-        if (state.open) {
-          state.highlighted = static_cast<int>(i);
-          dropdown.modified<Dropdown>();
-        } else if (!state.multiple) {  // a closed multi-select does not choose by typing
-          dropdown.modified<Dropdown>();
-          choose(dropdown, static_cast<int>(i));
-        }
-        return;
-      }
-    }
-    dropdown.modified<Dropdown>();
-  });
+  dropdown.observe<TextInput>([dropdown](TextInput& input) { onDropdownText(dropdown, input); });
+  dropdown.observe<KeyInput>([dropdown](KeyInput& input) { onDropdownKey(dropdown, input); });
   dropdown.observe<FocusLost>([dropdown] {
     if (dropdown.get<Dropdown>().open) {
       setOpen(dropdown, false);  // clicked or tabbed elsewhere
     }
-  });
-  dropdown.observe<KeyInput>([dropdown](KeyInput& input) {
-    if (input.event.action == KeyAction::Release) {
-      return;
-    }
-    const Dropdown& now = dropdown.get<Dropdown>();
-    const int count = static_cast<int>(now.options.size());
-    switch (input.event.key) {
-      case Key::Escape:
-        if (!now.open) {
-          return;  // not ours: let it clear focus
-        }
-        setOpen(dropdown, false);
-        break;
-      case Key::Up:
-      case Key::Down: {
-        const int step = input.event.key == Key::Up ? -1 : 1;
-        if (now.open) {
-          Dropdown& state = dropdown.ensure<Dropdown>();
-          state.highlighted = std::clamp(nextEnabled(state, state.highlighted, step), 0, std::max(count - 1, 0));
-          dropdown.modified<Dropdown>();
-        } else if (!now.multiple) {
-          choose(dropdown, now.selected < 0 ? firstEnabled(now) : nextEnabled(now, now.selected, step));
-        } else {
-          return;  // a closed multi-select does not change by arrows
-        }
-        break;
-      }
-      case Key::Enter:
-      case Key::Space:
-        if (now.open && now.multiple) {
-          choose(dropdown, now.highlighted);  // toggle; the list stays open
-        } else if (now.open) {
-          const int picked = now.highlighted;
-          setOpen(dropdown, false);
-          choose(dropdown, picked);
-        } else {
-          setOpen(dropdown, true);
-        }
-        break;
-      default:
-        return;
-    }
-    input.handled = true;
   });
 }
 }  // namespace detail

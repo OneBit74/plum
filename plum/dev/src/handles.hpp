@@ -146,6 +146,15 @@ class HandleDrag {
  private:
   enum class Mode : std::uint8_t { Move, Turn, Scale, Resize, Pivot };
 
+  // update(), one per mode.
+  void move(glm::vec2 point) const;
+  void movePivot(glm::vec2 point) const;
+  void turnTo(glm::vec2 point, bool inSteps);
+  void scaleTo(glm::vec2 point, bool proportional) const;
+  void resizeTo(glm::vec2 point, bool proportional) const;
+  // The position that keeps the handle opposite the dragged one in place.
+  [[nodiscard]] glm::vec2 keepingAnchor(glm::vec2 before, glm::vec2 after, glm::vec2 scale) const;
+
   [[nodiscard]] glm::vec2 pivotInParent() const;  // the pivot at the start, parent coordinates
   void writeTransform(const Transform2D& transform) const;
   void writeSize(glm::vec2 size, glm::bvec2 axes) const;

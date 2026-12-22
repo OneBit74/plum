@@ -59,29 +59,21 @@ glm::vec3 hsvKeepingHue(glm::vec3 rgb, glm::vec3 previous) {
   }
   return hsv;
 }
-}  // namespace
 
-namespace detail {
+// --- The parts, kept in `state` (the picker's own component) ---
 
-void setUpColorPicker(flecs::entity picker) {
-  const ColorPicker p = picker.get<ColorPicker>();
-  const DrawOrder order = picker.has<DrawOrder>() ? picker.get<DrawOrder>() : DrawOrder{};
-  if (!picker.has<LayoutContainer>()) {
-    picker.set<LayoutContainer>({.direction = LayoutDirection::Column, .gap = 6});
-  }
-  ColorPicker& state = picker.ensure<ColorPicker>();
-  state.hsv = rgbToHsv(glm::vec3{p.color});
-
-  // Saturation (left to right) and value (top to bottom) for the current hue: white -> hue,
-  // then transparent -> black over it.
+// Saturation (left to right) and value (top to bottom) for the current hue: white -> hue,
+// then transparent -> black over it.
+void makeField(flecs::entity picker, ColorPicker& state, const DrawOrder& order) {
+  const float size = state.size;
   state.field = part(picker, order)
-                    .set<LayoutItem>({SizeRule::fixed(p.size), SizeRule::fixed(p.size)})
+                    .set<LayoutItem>({SizeRule::fixed(size), SizeRule::fixed(size)})
                     .set<GradientVisual>({})
                     .add<Interactive>()
                     .add<TracksPointer>();
   styleCorners(state.field, ThemeRadius::Control);
   styleCorners(part(state.field, order).set<GradientVisual>({.from = {0, 0, 0, 0}, .to = {0, 0, 0, 1},
-                                                             .vertical = true, .size = glm::vec2{p.size}}),
+                                                             .vertical = true, .size = glm::vec2{size}}),
                ThemeRadius::Control);
   // The marker: a white ring with a thin dark ring around it (round, so it reads as a point).
   state.fieldMarker = part(state.field, order).set<BorderVisual>({.size = {12, 12}, .width = 2, .color = {1, 1, 1, 1}});
@@ -89,50 +81,56 @@ void setUpColorPicker(flecs::entity picker) {
   styleCorners(part(state.fieldMarker, order).set<Transform2D>({.position = {-1, -1}})
                    .set<BorderVisual>({.size = {14, 14}, .width = 1, .color = {0, 0, 0, 0.6F}}),
                ThemeRadius::Round);
+}
 
-  // Hue: six gradients around the color wheel.
+// Hue: six gradients around the color wheel.
+void makeHueBar(flecs::entity picker, ColorPicker& state, const DrawOrder& order) {
+  const float size = state.size;
   state.hueBar = part(picker, order)
-                     .set<LayoutItem>({SizeRule::fixed(p.size), SizeRule::fixed(kBarHeight)})
+                     .set<LayoutItem>({SizeRule::fixed(size), SizeRule::fixed(kBarHeight)})
                      .add<Interactive>()
                      .add<TracksPointer>();
-  const flecs::entity hueTrack = barTrack(state.hueBar, order, p.size);
+  const flecs::entity hueTrack = barTrack(state.hueBar, order, size);
   for (int i = 0; i < 6; ++i) {
     const float from = static_cast<float>(i) / 6.0F;
     const float to = static_cast<float>(i + 1) / 6.0F;
     part(hueTrack, order)
-        .set<Transform2D>({.position = {from * p.size, 0.0F}})
+        .set<Transform2D>({.position = {from * size, 0.0F}})
         .set<GradientVisual>({.from = glm::vec4{hsvToRgb({from, 1, 1}), 1}, .to = glm::vec4{hsvToRgb({to, 1, 1}), 1},
-                              .size = {(p.size / 6.0F) + (i < 5 ? 1.0F : 0.0F), kBarHeight}});
+                              .size = {(size / 6.0F) + (i < 5 ? 1.0F : 0.0F), kBarHeight}});
     // (Each segment reaches 1 px under the next: their antialiased fractional edges would
     // otherwise let the background show through as thin seams.)
   }
   state.hueMarker = part(state.hueBar, order).set<BorderVisual>({.size = {6, kBarHeight + 4}, .width = 2, .color = {1, 1, 1, 1}});
   styleCorners(state.hueMarker, ThemeRadius::Round);
+}
 
-  // Alpha: the color from transparent to opaque over a checkerboard.
-  if (p.alpha) {
-    state.alphaBar = part(picker, order)
-                         .set<LayoutItem>({SizeRule::fixed(p.size), SizeRule::fixed(kBarHeight)})
-                         .add<Interactive>()
-                         .add<TracksPointer>();
-    const flecs::entity alphaTrack = barTrack(state.alphaBar, order, p.size);
-    constexpr float kCell = 6.0F;
-    for (int y = 0; y < 2; ++y) {
-      for (int x = 0; x * kCell < p.size; ++x) {
-        const float light = (x + y) % 2 == 0 ? 0.85F : 0.6F;
-        part(alphaTrack, order)
-            .set<Transform2D>({.position = {static_cast<float>(x) * kCell, static_cast<float>(y) * kCell}})
-            .set<BoxVisual>({.size = {std::min(kCell, p.size - (static_cast<float>(x) * kCell)), kCell},
-                             .color = {light, light, light, 1}, .pivot = {0, 0}});
-      }
+// Alpha: the color from transparent to opaque over a checkerboard.
+void makeAlphaBar(flecs::entity picker, ColorPicker& state, const DrawOrder& order) {
+  const float size = state.size;
+  state.alphaBar = part(picker, order)
+                       .set<LayoutItem>({SizeRule::fixed(size), SizeRule::fixed(kBarHeight)})
+                       .add<Interactive>()
+                       .add<TracksPointer>();
+  const flecs::entity alphaTrack = barTrack(state.alphaBar, order, size);
+  constexpr float kCell = 6.0F;
+  for (int y = 0; y < 2; ++y) {
+    for (int x = 0; x * kCell < size; ++x) {
+      const float light = (x + y) % 2 == 0 ? 0.85F : 0.6F;
+      part(alphaTrack, order)
+          .set<Transform2D>({.position = {static_cast<float>(x) * kCell, static_cast<float>(y) * kCell}})
+          .set<BoxVisual>({.size = {std::min(kCell, size - (static_cast<float>(x) * kCell)), kCell},
+                           .color = {light, light, light, 1}, .pivot = {0, 0}});
     }
-    state.alphaFill = part(alphaTrack, order).set<GradientVisual>({.size = {p.size, kBarHeight}});
-    state.alphaMarker =
-        part(state.alphaBar, order).set<BorderVisual>({.size = {6, kBarHeight + 4}, .width = 2, .color = {1, 1, 1, 1}});
-    styleCorners(state.alphaMarker, ThemeRadius::Round);
   }
+  state.alphaFill = part(alphaTrack, order).set<GradientVisual>({.size = {size, kBarHeight}});
+  state.alphaMarker =
+      part(state.alphaBar, order).set<BorderVisual>({.size = {6, kBarHeight + 4}, .width = 2, .color = {1, 1, 1, 1}});
+  styleCorners(state.alphaMarker, ThemeRadius::Round);
+}
 
-  // Swatch and hex entry.
+// Swatch and hex entry.
+void makeSwatchAndHex(flecs::entity picker, ColorPicker& state, const DrawOrder& order) {
   const flecs::entity row = part(picker, order)
                                 .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
                                 .set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 8,
@@ -144,9 +142,39 @@ void setUpColorPicker(flecs::entity picker) {
                      .set<Themed>({.border = ThemeColor::Border, .radius = ThemeRadius::Control});
   state.hex = part(row, order)
                   .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-                  .set<TextField>({.size = 14.0F, .placeholder = p.alpha ? "#RRGGBBAA" : "#RRGGBB",
-                                   .padding = {6, 3}, .maxLength = p.alpha ? 9U : 7U,
+                  .set<TextField>({.size = 14.0F, .placeholder = state.alpha ? "#RRGGBBAA" : "#RRGGBB",
+                                   .padding = {6, 3}, .maxLength = state.alpha ? 9U : 7U,
                                    .accepts = textFilters::hexDigits});
+}
+
+// The hex entry's text, when it is a color.
+void applyHex(flecs::entity picker) {
+  const ColorPicker& now = picker.get<ColorPicker>();
+  if (const std::optional<glm::vec4> parsed = colorFromHex(now.hex.get<TextField>().text())) {
+    const glm::vec4 color = now.alpha ? *parsed : glm::vec4{glm::vec3{*parsed}, 1.0F};
+    if (color != now.color) {
+      pickerChanged(picker, hsvKeepingHue(glm::vec3{color}, now.hsv), color.a);
+    }
+  }
+}
+}  // namespace
+
+namespace detail {
+
+void setUpColorPicker(flecs::entity picker) {
+  const DrawOrder order = picker.has<DrawOrder>() ? picker.get<DrawOrder>() : DrawOrder{};
+  if (!picker.has<LayoutContainer>()) {
+    picker.set<LayoutContainer>({.direction = LayoutDirection::Column, .gap = 6});
+  }
+  ColorPicker& state = picker.ensure<ColorPicker>();
+  state.hsv = rgbToHsv(glm::vec3{state.color});
+
+  makeField(picker, state, order);
+  makeHueBar(picker, state, order);
+  if (state.alpha) {
+    makeAlphaBar(picker, state, order);
+  }
+  makeSwatchAndHex(picker, state, order);
   picker.modified<ColorPicker>();
   picker.add<ColorPickerReady>();
 
@@ -166,17 +194,8 @@ void setUpColorPicker(flecs::entity picker) {
       pickerChanged(picker, now.hsv, std::clamp(held.local.x / now.size, 0.0F, 1.0F));
     });
   }
-  const auto applyHex = [picker] {
-    const ColorPicker& now = picker.get<ColorPicker>();
-    if (const std::optional<glm::vec4> parsed = colorFromHex(now.hex.get<TextField>().text())) {
-      const glm::vec4 color = now.alpha ? *parsed : glm::vec4{glm::vec3{*parsed}, 1.0F};
-      if (color != now.color) {
-        pickerChanged(picker, hsvKeepingHue(glm::vec3{color}, now.hsv), color.a);
-      }
-    }
-  };
-  state.hex.observe<TextChanged>(applyHex);
-  state.hex.observe<TextSubmitted>(applyHex);
+  state.hex.observe<TextChanged>([picker] { applyHex(picker); });
+  state.hex.observe<TextSubmitted>([picker] { applyHex(picker); });
 }
 
 void updateColorPicker(flecs::entity picker) {

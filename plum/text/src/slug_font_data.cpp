@@ -6,6 +6,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #include <glm/gtc/packing.hpp>
 
@@ -250,6 +251,102 @@ class Builder {
   RowAllocator bands_;
 };
 
+// A part of a text with one font and one direction.
+struct Item {
+  std::size_t start{};
+  std::size_t end{};
+  std::uint8_t font{};   // in the fallback chain: 0 the font itself
+  std::uint8_t level{};  // bidi embedding level: odd = right to left
+};
+
+// The font of the chain for each character: the first that has it (`has(font, c)`; none has
+// it: the first of all). Spaces join a run only between two characters of it (else they stay
+// with the first font: a space between a right-to-left word and Latin text must not move to
+// the RTL run's far end); combining marks stay with their base.
+template <typename Has>
+std::vector<int> chooseFonts(std::u32string_view codepoints, int fonts, const Has& has) {
+  constexpr int kNeutral = -1;
+  std::vector<int> fontOf(codepoints.size(), 0);
+  for (std::size_t i = 0; i < codepoints.size(); ++i) {
+    const char32_t c = codepoints[i];
+    if (c == U' ') {
+      fontOf[i] = kNeutral;
+    } else if (Shaper::isMark(c) && i > 0 && fontOf[i - 1] >= 0 && has(fontOf[i - 1], c)) {
+      fontOf[i] = fontOf[i - 1];
+    } else {
+      for (int font = 0; font < fonts; ++font) {
+        if (has(font, c)) {
+          fontOf[i] = font;
+          break;
+        }
+      }
+    }
+  }
+  for (std::size_t i = 0; i < codepoints.size(); ++i) {
+    if (fontOf[i] != kNeutral) {
+      continue;
+    }
+    std::size_t next = i;
+    while (next < codepoints.size() && fontOf[next] == kNeutral) {
+      ++next;
+    }
+    const int before = i > 0 ? fontOf[i - 1] : 0;
+    const int after = next < codepoints.size() ? fontOf[next] : 0;
+    const int font = before == after ? before : 0;
+    for (std::size_t j = i; j < next; ++j) {
+      fontOf[j] = font;
+    }
+  }
+  return fontOf;
+}
+
+// Items of one font and one level each, in logical order; `end` and `start` in UTF-8 bytes.
+std::vector<Item> splitItems(std::u32string_view codepoints, const std::vector<int>& fontOf,
+                             const std::vector<std::uint8_t>& levels) {
+  std::vector<Item> items;
+  std::size_t byte = 0;
+  for (std::size_t i = 0; i < codepoints.size(); ++i) {
+    const char32_t c = codepoints[i];
+    const std::size_t length = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
+    const auto font = static_cast<std::uint8_t>(fontOf[i]);
+    if (!items.empty() && items.back().font == font && items.back().level == levels[i]) {
+      items.back().end = byte + length;
+    } else {
+      items.push_back({byte, byte + length, font, levels[i]});
+    }
+    byte += length;
+  }
+  return items;
+}
+
+// Logical to visual order (bidi rule L2): from the highest level down to the lowest odd one,
+// reverse every sequence of items at that level or higher (HarfBuzz orders the glyphs inside
+// a right-to-left item itself).
+void toVisualOrder(std::vector<Item>& items) {
+  std::uint8_t highest = 0;
+  std::uint8_t lowestOdd = 255;
+  for (const Item& item : items) {
+    highest = std::max(highest, item.level);
+    if ((item.level & 1U) != 0) {
+      lowestOdd = std::min(lowestOdd, item.level);
+    }
+  }
+  for (int level = highest; level >= lowestOdd && level > 0; --level) {
+    for (std::size_t i = 0; i < items.size();) {
+      if (items[i].level < level) {
+        ++i;
+        continue;
+      }
+      std::size_t end = i;
+      while (end < items.size() && items[end].level >= level) {
+        ++end;
+      }
+      std::reverse(items.begin() + static_cast<std::ptrdiff_t>(i), items.begin() + static_cast<std::ptrdiff_t>(end));
+      i = end;
+    }
+  }
+}
+
 }  // namespace
 
 const SlugGlyph* SlugFontData::find(char32_t codepoint) const {
@@ -416,91 +513,15 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
   PLUM_ZONE_SCOPED_N("Shape (cache miss)");
   PLUM_ZONE_TEXT(utf8.data(), utf8.size());
 
-  // Runs of characters by the first font of the chain that has them. Spaces join a run
-  // only between two characters of it (else they stay with this font: a space between a
-  // right-to-left word and Latin text must not move to the RTL run's far end); combining
-  // marks stay with their base.
-  struct Item {
-    std::size_t start{};
-    std::size_t end{};
-    std::uint8_t font{};
-    std::uint8_t level{};  // bidi embedding level: odd = right to left
-  };
-  constexpr int kNeutral = -1;
   const std::u32string codepoints = decodeUtf8(utf8);
-  std::vector<int> fontOf(codepoints.size(), 0);
-  for (std::size_t i = 0; i < codepoints.size(); ++i) {
-    const char32_t c = codepoints[i];
-    if (c == U' ') {
-      fontOf[i] = kNeutral;
-    } else if (Shaper::isMark(c) && i > 0 && fontOf[i - 1] >= 0 &&
-               chainFont(static_cast<std::uint8_t>(fontOf[i - 1]))->hasGlyph(c)) {
-      fontOf[i] = fontOf[i - 1];
-    } else if (!hasGlyph(c)) {
-      for (std::size_t f = 0; f < impl.fallbacks.size() && f < 254; ++f) {
-        if (impl.fallbacks[f]->hasGlyph(c)) {
-          fontOf[i] = static_cast<int>(f + 1);
-          break;
-        }
-      }
-    }
-  }
-  for (std::size_t i = 0; i < codepoints.size(); ++i) {
-    if (fontOf[i] != kNeutral) {
-      continue;
-    }
-    std::size_t next = i;
-    while (next < codepoints.size() && fontOf[next] == kNeutral) {
-      ++next;
-    }
-    const int before = i > 0 ? fontOf[i - 1] : 0;
-    const int after = next < codepoints.size() ? fontOf[next] : 0;
-    const int font = before == after ? before : 0;
-    for (std::size_t j = i; j < next; ++j) {
-      fontOf[j] = font;
-    }
-  }
+  const int fonts = 1 + static_cast<int>(std::min<std::size_t>(impl.fallbacks.size(), 254));
+  const std::vector<int> fontOf = chooseFonts(codepoints, fonts, [this](int font, char32_t c) {
+    return chainFont(static_cast<std::uint8_t>(font))->hasGlyph(c);
+  });
   // Bidi: direction runs (right-to-left words, numbers inside them...).
   bool rtlParagraph = false;
-  const std::vector<std::uint8_t> levels = Shaper::bidiLevels(codepoints, rtlParagraph);
-  std::vector<Item> items;  // logical order, one font and one level each
-  std::size_t byte = 0;
-  for (std::size_t i = 0; i < codepoints.size(); ++i) {
-    const char32_t c = codepoints[i];
-    const std::size_t length = c < 0x80 ? 1 : c < 0x800 ? 2 : c < 0x10000 ? 3 : 4;
-    const auto font = static_cast<std::uint8_t>(fontOf[i]);
-    if (!items.empty() && items.back().font == font && items.back().level == levels[i]) {
-      items.back().end = byte + length;
-    } else {
-      items.push_back({byte, byte + length, font, levels[i]});
-    }
-    byte += length;
-  }
-  // L2: from the highest level down to the lowest odd one, reverse every sequence of
-  // items at that level or higher; the items are then in visual order (HarfBuzz orders
-  // the glyphs inside a right-to-left item itself).
-  std::uint8_t highest = 0;
-  std::uint8_t lowestOdd = 255;
-  for (const Item& item : items) {
-    highest = std::max(highest, item.level);
-    if ((item.level & 1U) != 0) {
-      lowestOdd = std::min(lowestOdd, item.level);
-    }
-  }
-  for (int level = highest; level >= lowestOdd && level > 0; --level) {
-    for (std::size_t i = 0; i < items.size();) {
-      if (items[i].level < level) {
-        ++i;
-        continue;
-      }
-      std::size_t end = i;
-      while (end < items.size() && items[end].level >= level) {
-        ++end;
-      }
-      std::reverse(items.begin() + static_cast<std::ptrdiff_t>(i), items.begin() + static_cast<std::ptrdiff_t>(end));
-      i = end;
-    }
-  }
+  std::vector<Item> items = splitItems(codepoints, fontOf, Shaper::bidiLevels(codepoints, rtlParagraph));
+  toVisualOrder(items);
 
   auto run = std::make_shared<ShapedRun>();
   if (items.empty()) {

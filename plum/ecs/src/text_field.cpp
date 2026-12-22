@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
 #include <optional>
 
 #include "plum/core/profiling.hpp"
@@ -147,140 +148,179 @@ bool eraseToLineEdge(TextField& field, bool backward) {
   return backward || e.hasSelection() ? e.backspace() : e.deleteForward();
 }
 
+// What a field did with a key.
+enum class KeyUse : std::uint8_t {
+  Unused,   // the key bubbles to the field's ancestors
+  Used,     // nothing left to do
+  Moved,    // the caret or the selection (may have) moved
+  Changed,  // the text changed
+};
+KeyUse edited(bool changed) { return changed ? KeyUse::Changed : KeyUse::Moved; }
+
+// A key with what its modifiers mean in the world's ShortcutStyle.
+struct FieldKey {
+  const KeyEvent& event;
+  bool mac;
+  bool command;   // Ctrl, or Cmd
+  bool word;      // Ctrl, or Option
+  bool lineJump;  // Cmd+arrows, Cmd+Backspace
+  bool extend;    // Shift: the selection
+};
+
+// A Mac's Ctrl+A/E/K: line start, line end, erase to the line's end.
+bool isMacLineKey(const FieldKey& key) {
+  const KeyModifiers& held = key.event.modifiers;
+  return key.mac && held.control && !held.super && !held.alt &&
+         (key.event.key == Key::A || key.event.key == Key::E || key.event.key == Key::K);
+}
+KeyUse macLineKey(TextField& field, const FieldKey& key) {
+  if (key.event.key == Key::K) {
+    return edited(eraseToLineEdge(field, false));
+  }
+  moveToLineEdge(field, key.event.key == Key::A, false, key.extend);
+  return KeyUse::Moved;
+}
+
+KeyUse sideKey(TextField& field, const FieldKey& key) {
+  const bool left = key.event.key == Key::Left;
+  if (key.lineJump) {
+    moveToLineEdge(field, left, false, key.extend);
+  } else if (left) {
+    field.editor.moveLeft(key.word, key.extend);
+  } else {
+    field.editor.moveRight(key.word, key.extend);
+  }
+  return KeyUse::Moved;
+}
+
+KeyUse verticalKey(TextField& field, const FieldKey& key) {
+  const bool up = key.event.key == Key::Up;
+  if (key.lineJump) {  // Cmd+Up/Down: start or end of the text
+    moveToLineEdge(field, up, true, key.extend);
+    return KeyUse::Moved;
+  }
+  if (!field.multiline) {
+    return KeyUse::Unused;
+  }
+  moveVertically(field, up ? -1 : 1, key.extend);
+  return KeyUse::Used;  // it remembers the column, which Moved would forget
+}
+
+KeyUse eraseKey(TextField& field, const FieldKey& key) {
+  const bool backward = key.event.key == Key::Backspace;
+  if (key.lineJump) {  // Cmd+Backspace/Delete: to the line's start/end
+    return edited(eraseToLineEdge(field, backward));
+  }
+  return edited(backward ? field.editor.backspace(key.word) : field.editor.deleteForward(key.word));
+}
+
+KeyUse enterKey(flecs::entity entity, TextField& field, const FieldKey& key) {
+  if (field.multiline && !key.command) {
+    return edited(field.editor.insert(U'\n'));
+  }
+  if (key.event.action == KeyAction::Press) {
+    entity.emit<TextSubmitted>();
+  }
+  return KeyUse::Used;
+}
+
+// Copy, cut and paste.
+KeyUse clipboardKey(flecs::entity entity, TextField& field, const FieldKey& key) {
+  const TextFieldServices* services = entity.world().try_get<TextFieldServices>();
+  IClipboard* clipboard = services != nullptr ? services->clipboard : nullptr;
+  if (clipboard == nullptr) {
+    return KeyUse::Used;
+  }
+  TextEditor& e = field.editor;
+  if (key.event.key == Key::V) {
+    return edited(e.insert(clipboard->clipboardText()));
+  }
+  if (e.hasSelection() && !field.password) {  // passwords are not copied out
+    clipboard->setClipboardText(e.selectedText());
+    if (key.event.key == Key::X) {
+      return edited(e.backspace());
+    }
+  }
+  return KeyUse::Moved;
+}
+
+KeyUse useKey(flecs::entity entity, TextField& field, const FieldKey& key) {
+  if (isMacLineKey(key)) {
+    return macLineKey(field, key);
+  }
+  const KeyModifiers& held = key.event.modifiers;
+  TextEditor& e = field.editor;
+  switch (key.event.key) {
+    case Key::Left:
+    case Key::Right: return sideKey(field, key);
+    case Key::Up:
+    case Key::Down: return verticalKey(field, key);
+    case Key::Home:
+    case Key::End:
+      moveToLineEdge(field, key.event.key == Key::Home, key.mac ? held.super : held.control, key.extend);
+      return KeyUse::Moved;
+    case Key::Backspace:
+    case Key::Delete: return eraseKey(field, key);
+    case Key::Escape:
+      if (!e.hasSelection()) {
+        return KeyUse::Unused;  // nothing to cancel here: let it clear focus
+      }
+      e.moveTo(e.caret(), false);
+      return KeyUse::Moved;
+    case Key::Enter: return enterKey(entity, field, key);
+    case Key::A:
+    case Key::Z:
+    case Key::Y:
+    case Key::C:
+    case Key::X:
+    case Key::V:
+      if (!key.command) {
+        // Typing (TextInput follows), except Ctrl+letter on a Mac, which is no text.
+        return key.mac && held.control ? KeyUse::Unused : KeyUse::Used;
+      }
+      if (key.event.key == Key::A) {
+        e.selectAll();
+        return KeyUse::Moved;
+      }
+      if (key.event.key == Key::Z || key.event.key == Key::Y) {
+        // Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes (Cmd on a Mac).
+        return edited(key.event.key == Key::Z && !key.extend ? e.undo() : e.redo());
+      }
+      return clipboardKey(entity, field, key);
+    default: {
+      // Other keys: typing (TextInput follows) is the field's; shortcuts it does not know
+      // bubble on (e.g. Ctrl+S or Cmd+S to a global shortcut). On a Mac, Option+key types
+      // characters, so only Cmd and Ctrl combinations bubble.
+      const bool shortcut = held.control || (key.mac ? held.super : held.alt);
+      return shortcut ? KeyUse::Unused : KeyUse::Used;
+    }
+  }
+}
+
 // Applies a key to a focused field; returns whether the field used it (unused keys bubble
 // to its ancestors: Escape without a selection, Up/Down in single-line fields, command
 // shortcuts it does not know). The modifiers follow the world's ShortcutStyle: Ctrl, or
 // Cmd and Option on a Mac.
-bool onKey(flecs::entity entity, TextField& field, const KeyEvent& key) {
-  if (key.action == KeyAction::Release) {
+bool onKey(flecs::entity entity, TextField& field, const KeyEvent& event) {
+  if (event.action == KeyAction::Release) {
     return false;
   }
-  TextEditor& e = field.editor;
   const ShortcutStyle style = shortcutStyleOf(entity.world());
   const bool mac = style == ShortcutStyle::Mac;
-  const bool command = primaryModifier(key.modifiers, style);  // Ctrl, or Cmd
-  const bool word = wordModifier(key.modifiers, style);        // Ctrl, or Option
-  const bool lineJump = mac && key.modifiers.super;            // Cmd+arrows, Cmd+Backspace
-  const bool extend = key.modifiers.shift;
-  // A letter key without the command modifier is typing (TextInput follows), except
-  // Ctrl+letter on a Mac, which is no text and (but for A, E and K) bubbles on.
-  const bool typing = !command && !(mac && key.modifiers.control);
-  bool changed = false;
-  if (mac && key.modifiers.control && !key.modifiers.super && !key.modifiers.alt &&
-      (key.key == Key::A || key.key == Key::E || key.key == Key::K)) {
-    // A Mac's Ctrl+A/E/K: line start, line end, erase to the line's end.
-    if (key.key == Key::K) {
-      changed = eraseToLineEdge(field, false);
-    } else {
-      moveToLineEdge(field, key.key == Key::A, false, extend);
-    }
+  const KeyUse use = useKey(entity, field,
+                            {.event = event,
+                             .mac = mac,
+                             .command = primaryModifier(event.modifiers, style),
+                             .word = wordModifier(event.modifiers, style),
+                             .lineJump = mac && event.modifiers.super,
+                             .extend = event.modifiers.shift});
+  if (use == KeyUse::Moved || use == KeyUse::Changed) {
     touch(field);
-    if (changed) {
-      entity.emit<TextChanged>();
-    }
-    return true;
   }
-  switch (key.key) {
-    case Key::Left:
-    case Key::Right:
-      if (lineJump) {
-        moveToLineEdge(field, key.key == Key::Left, false, extend);
-      } else if (key.key == Key::Left) {
-        e.moveLeft(word, extend);
-      } else {
-        e.moveRight(word, extend);
-      }
-      break;
-    case Key::Up:
-    case Key::Down:
-      if (lineJump) {  // Cmd+Up/Down: start or end of the text
-        moveToLineEdge(field, key.key == Key::Up, true, extend);
-        break;
-      }
-      if (!field.multiline) {
-        return false;
-      }
-      moveVertically(field, key.key == Key::Up ? -1 : 1, extend);
-      return true;
-    case Key::Home:
-    case Key::End:
-      moveToLineEdge(field, key.key == Key::Home, mac ? key.modifiers.super : key.modifiers.control,
-                     extend);
-      break;
-    case Key::Backspace:
-    case Key::Delete: {
-      const bool backward = key.key == Key::Backspace;
-      if (lineJump) {  // Cmd+Backspace/Delete: to the line's start/end
-        changed = eraseToLineEdge(field, backward);
-      } else {
-        changed = backward ? e.backspace(word) : e.deleteForward(word);
-      }
-      break;
-    }
-    case Key::Escape:
-      if (!e.hasSelection()) {
-        return false;  // nothing to cancel here: let it clear focus
-      }
-      e.moveTo(e.caret(), false);
-      break;
-    case Key::Enter:
-      if (field.multiline && !command) {
-        changed = e.insert(U'\n');
-        break;
-      }
-      if (key.action == KeyAction::Press) {
-        entity.emit<TextSubmitted>();
-      }
-      return true;
-    case Key::A:
-      if (!command) {
-        return typing;
-      }
-      e.selectAll();
-      break;
-    case Key::Z:
-    case Key::Y:
-      if (!command) {
-        return typing;
-      }
-      // Ctrl+Z undoes, Ctrl+Y or Ctrl+Shift+Z redoes (Cmd on a Mac).
-      changed = key.key == Key::Z && !extend ? e.undo() : e.redo();
-      break;
-    case Key::C:
-    case Key::X:
-    case Key::V: {
-      if (!command) {
-        return typing;
-      }
-      const TextFieldServices* services = entity.world().try_get<TextFieldServices>();
-      IClipboard* clipboard = services != nullptr ? services->clipboard : nullptr;
-      if (clipboard == nullptr) {
-        return true;
-      }
-      if (key.key == Key::V) {
-        changed = e.insert(clipboard->clipboardText());
-      } else if (e.hasSelection() && !field.password) {  // passwords are not copied out
-        clipboard->setClipboardText(e.selectedText());
-        if (key.key == Key::X) {
-          changed = e.backspace();
-        }
-      }
-      break;
-    }
-    default:
-      // Other keys: typing (TextInput follows) is the field's; shortcuts it does not know
-      // bubble on (e.g. Ctrl+S or Cmd+S to a global shortcut). On a Mac, Option+key types
-      // characters, so only Cmd and Ctrl combinations bubble.
-      if (mac) {
-        return !(key.modifiers.super || key.modifiers.control);
-      }
-      return !(key.modifiers.control || key.modifiers.alt);
-  }
-  touch(field);
-  if (changed) {
+  if (use == KeyUse::Changed) {
     entity.emit<TextChanged>();
   }
-  return true;
+  return use != KeyUse::Unused;
 }
 
 // Byte offset under a point in the field's own coordinates.

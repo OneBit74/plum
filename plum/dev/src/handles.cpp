@@ -408,117 +408,123 @@ void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
     }
     started_ = true;
   }
+  switch (mode_) {
+    case Mode::Move: move(point); break;
+    case Mode::Pivot: movePivot(point); break;
+    case Mode::Turn: turnTo(point, modifiers.shift); break;
+    case Mode::Scale: scaleTo(point, modifiers.shift); break;
+    case Mode::Resize: resizeTo(point, modifiers.shift); break;
+  }
+}
+
+void HandleDrag::move(glm::vec2 point) const {
   const glm::mat3 toParent = glm::inverse(parent_);
   Transform2D next = transform_;
-  switch (mode_) {
-    case Mode::Move: {
-      next.position += transformPoint(toParent, point) - transformPoint(toParent, start_);
-      writeTransform(next);
-      return;
+  next.position += transformPoint(toParent, point) - transformPoint(toParent, start_);
+  writeTransform(next);
+}
+
+// Where the pointer is, in the entity's own coordinates; near a handle or the center (on
+// screen), there.
+void HandleDrag::movePivot(glm::vec2 point) const {
+  glm::vec2 local = transformPoint(glm::inverse(world_), point);
+  float nearest = kPivotSnap;
+  for (const glm::vec2 fraction : {kFractions[0], kFractions[1], kFractions[2], kFractions[3], kFractions[4],
+                                   kFractions[5], kFractions[6], kFractions[7], glm::vec2{0.5F}}) {
+    const glm::vec2 candidate = pointOn(area_, fraction);
+    const float distance = glm::distance(transformPoint(world_, candidate), point);
+    if (distance <= nearest) {
+      nearest = distance;
+      local = candidate;
     }
-    case Mode::Pivot: {
-      // Where the pointer is, in the entity's own coordinates; near a handle or the
-      // center (on screen), there.
-      glm::vec2 local = transformPoint(glm::inverse(world_), point);
-      float nearest = kPivotSnap;
-      for (const glm::vec2 fraction : {kFractions[0], kFractions[1], kFractions[2], kFractions[3], kFractions[4],
-                                       kFractions[5], kFractions[6], kFractions[7], glm::vec2{0.5F}}) {
-        const glm::vec2 candidate = pointOn(area_, fraction);
-        const float distance = glm::distance(transformPoint(world_, candidate), point);
-        if (distance <= nearest) {
-          nearest = distance;
-          local = candidate;
-        }
-      }
-      overlay_->setPivot(local);
-      return;
-    }
-    case Mode::Turn: {
-      // The pointer's angle about the pivot in the parent's coordinates, followed
-      // continuously so that it can go round more than once. The pivot stays where it is:
-      // position = pivot - R * (S * pivot').
-      const glm::vec2 center = pivotInParent();
-      const glm::vec2 at = transformPoint(toParent, point) - center;
-      if (glm::length(at) > 1.0e-3F) {
-        const float angle = std::atan2(at.y, at.x);
-        turned_ += wrapAngle(angle - lastAngle_);
-        lastAngle_ = angle;
-      }
-      next.rotation = transform_.rotation + turned_;
-      if (modifiers.shift) {
-        next.rotation = std::round(next.rotation / kTurnStep) * kTurnStep;
-      }
-      if (free_) {
-        next.position = center - turn(transform_.scale * pivot_, next.rotation);
-      }
-      writeTransform(next);
-      return;
-    }
-    case Mode::Scale:
-    case Mode::Resize:
-      break;
   }
-  // Scale and resize keep the opposite handle where it is: in the entity's coordinates at
-  // the start, the pointer `q` is where the dragged handle should come to lie.
+  overlay_->setPivot(local);
+}
+
+// The pointer's angle about the pivot in the parent's coordinates, followed continuously so
+// that it can go round more than once. The pivot stays where it is:
+// position = pivot - R * (S * pivot').
+void HandleDrag::turnTo(glm::vec2 point, bool inSteps) {
+  const glm::vec2 center = pivotInParent();
+  const glm::vec2 at = transformPoint(glm::inverse(parent_), point) - center;
+  if (glm::length(at) > 1.0e-3F) {
+    const float angle = std::atan2(at.y, at.x);
+    turned_ += wrapAngle(angle - lastAngle_);
+    lastAngle_ = angle;
+  }
+  Transform2D next = transform_;
+  next.rotation = transform_.rotation + turned_;
+  if (inSteps) {
+    next.rotation = std::round(next.rotation / kTurnStep) * kTurnStep;
+  }
+  if (free_) {
+    next.position = center - turn(transform_.scale * pivot_, next.rotation);
+  }
+  writeTransform(next);
+}
+
+// Scale and resize keep the opposite handle, the anchor, where it is in the parent:
+// position = anchor - R * (S * anchor'). `before` and `after`: the anchor in the entity's
+// own coordinates.
+glm::vec2 HandleDrag::keepingAnchor(glm::vec2 before, glm::vec2 after, glm::vec2 scale) const {
+  const glm::vec2 anchorInParent = transform_.position + turn(transform_.scale * before, transform_.rotation);
+  return anchorInParent - turn(scale * after, transform_.rotation);
+}
+
+void HandleDrag::scaleTo(glm::vec2 point, bool proportional) const {
+  const glm::vec2 fraction = fractionOf(handle_);
+  const glm::bvec2 along{fraction.x != 0.5F, fraction.y != 0.5F};  // the axes the handle changes
+  const glm::vec2 anchor = pointOn(area_, glm::vec2{1.0F} - fraction);
+  const glm::vec2 span = pointOn(area_, fraction) - anchor;
+  // Where the dragged handle should come to lie, in the entity's coordinates at the start.
+  const glm::vec2 reach = transformPoint(glm::inverse(world_), point) - anchor;
+  glm::vec2 factor{1.0F};
+  for (int axis = 0; axis < 2; ++axis) {
+    if (along[axis] && std::abs(span[axis]) > 1.0e-4F) {
+      factor[axis] = reach[axis] / span[axis];
+    }
+  }
+  if (proportional) {  // the same factor both ways
+    factor = glm::vec2{along.x && along.y ? glm::dot(reach, span) / glm::dot(span, span)
+                       : along.x          ? factor.x
+                                          : factor.y};
+  }
+  Transform2D next = transform_;
+  next.scale = transform_.scale * glm::max(factor, glm::vec2{kSmallestFactor});
+  if (free_) {
+    next.position = keepingAnchor(anchor, anchor, next.scale);
+  }
+  writeTransform(next);
+}
+
+// The LayoutRect (an image without one: the image) grows by how far the pointer went along
+// the handle's axes that are `resizable_`; the others stay as they are.
+void HandleDrag::resizeTo(glm::vec2 point, bool proportional) const {
   const glm::vec2 fraction = fractionOf(handle_);
   const glm::vec2 anchorFraction = glm::vec2{1.0F} - fraction;
   const glm::bvec2 along{fraction.x != 0.5F, fraction.y != 0.5F};  // the axes the handle changes
-  const glm::mat3 toLocal = glm::inverse(world_);
-  const glm::vec2 q = transformPoint(toLocal, point);
-  const glm::vec2 pivotInParent = transform_.position;
-  const auto keepAnchor = [&](glm::vec2 anchorBefore, glm::vec2 anchorAfter, glm::vec2 scale) {
-    // The anchor's place in the parent stays: position = anchor - R * (S * anchor').
-    const glm::vec2 anchorInParent = pivotInParent + turn(transform_.scale * anchorBefore, transform_.rotation);
-    next.position = anchorInParent - turn(scale * anchorAfter, transform_.rotation);
-  };
-
-  if (mode_ == Mode::Scale) {
-    const glm::vec2 anchor = pointOn(area_, anchorFraction);
-    const glm::vec2 handle = pointOn(area_, fraction);
-    const glm::vec2 span = handle - anchor;
-    glm::vec2 factor{1.0F};
-    for (int axis = 0; axis < 2; ++axis) {
-      if (along[axis] && std::abs(span[axis]) > 1.0e-4F) {
-        factor[axis] = (q[axis] - anchor[axis]) / span[axis];
-      }
-    }
-    if (modifiers.shift) {  // the same factor both ways
-      const float uniform = along.x && along.y ? glm::dot(q - anchor, span) / glm::dot(span, span)
-                            : along.x          ? factor.x
-                                               : factor.y;
-      factor = glm::vec2{uniform};
-    }
-    factor = glm::max(factor, glm::vec2{kSmallestFactor});
-    next.scale = transform_.scale * factor;
-    if (free_) {
-      keepAnchor(anchor, anchor, next.scale);
-    }
-    writeTransform(next);
-    return;
-  }
-
-  // Resize: the LayoutRect (an image without one: the image) grows by how far the pointer
-  // went along the handle's axes that are `resizable_`; the others stay as they are.
   const glm::bvec2 changes{along.x && resizable_.x, along.y && resizable_.y};
   if (!changes.x && !changes.y) {
     return;
   }
-  const glm::vec2 moved = q - transformPoint(toLocal, start_);
+  const glm::mat3 toLocal = glm::inverse(world_);
+  const glm::vec2 local = transformPoint(toLocal, point);
   glm::vec2 size = rectSize_;
   glm::bvec2 written = changes;
-  if (modifiers.shift && resizable_.x && resizable_.y && rectSize_.x > 0.0F && rectSize_.y > 0.0F) {
+  if (proportional && resizable_.x && resizable_.y && rectSize_.x > 0.0F && rectSize_.y > 0.0F) {
     // The proportions stay: one factor for both axes, from how far the dragged handle went
     // from its anchor (a corner: along the diagonal; an edge: along its axis, the other axis
     // growing from its middle).
     const glm::vec2 anchor = (anchorFraction - rectOrigin_) * rectSize_;
     const glm::vec2 span = (fraction - anchorFraction) * rectSize_;
-    const glm::vec2 reach = q - anchor;
+    const glm::vec2 reach = local - anchor;
     const float factor = along.x && along.y ? glm::dot(reach, span) / glm::dot(span, span)
                          : along.x          ? reach.x / span.x
                                             : reach.y / span.y;
     size = glm::max(glm::round(rectSize_ * factor), glm::vec2{0.0F});
     written = glm::bvec2{true, true};
   } else {
+    const glm::vec2 moved = local - transformPoint(toLocal, start_);
     for (int axis = 0; axis < 2; ++axis) {
       if (changes[axis]) {
         const float sign = fraction[axis] > 0.5F ? 1.0F : -1.0F;
@@ -536,7 +542,9 @@ void HandleDrag::update(glm::vec2 point, KeyModifiers modifiers) {
   }
   writeSize(size, {written.x && !imageAxes_.x, written.y && !imageAxes_.y});
   if (free_) {
-    keepAnchor((anchorFraction - rectOrigin_) * rectSize_, (anchorFraction - rectOrigin_) * size, transform_.scale);
+    Transform2D next = transform_;
+    next.position = keepingAnchor((anchorFraction - rectOrigin_) * rectSize_, (anchorFraction - rectOrigin_) * size,
+                                  transform_.scale);
     writeTransform(next);
   }
 }

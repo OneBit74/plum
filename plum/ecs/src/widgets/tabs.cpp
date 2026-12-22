@@ -262,6 +262,130 @@ void applyTabOrder(flecs::entity tabs, flecs::entity bar, flecs::entity moved) {
   }
 }
 
+// The x of a closable tab: asks to close it.
+void makeCloseButton(flecs::entity tabs, flecs::entity tab, float size) {
+  const float side = std::round(size * 1.1F);
+  const flecs::entity close = tabs.world().entity()
+                                  .child_of(tab)
+                                  .add<WidgetPart>()
+                                  .set<LayoutContainer>({.align = LayoutAlign::Center, .justify = LayoutJustify::Center})
+                                  .set<LayoutItem>({SizeRule::fixed(side), SizeRule::fixed(side)})
+                                  .set<BoxVisual>({})
+                                  .set<Themed>({.radius = ThemeRadius::Round})  // colors: updateTabs
+                                  .add<TabClose>()
+                                  .add<Interactive>();
+  makeLabel(close, "\xC3\x97", std::round(size * 0.9F), ThemeColor::TextDim).add<WidgetPart>();  // U+00D7 multiplication sign
+  onClick(close, [tabs, tab](flecs::entity) { request(tabs, TabCloseRequested{.index = tab.get<Tab>().index}); });
+}
+
+// Released far from the bar: asks to move the tab to the bar under the pointer, or into a
+// window of its own. Asked after the events, when a reorder has been applied.
+void onTabReleased(flecs::entity tabs, flecs::entity bar, flecs::entity self, const DragEnd& end) {
+  if (!tornOff(bar, end.pointer)) {
+    return;
+  }
+  const glm::vec2 screen = toScreen(self, end.pointer);
+  afterEvents(self.world(), [tabs, self, screen] {
+    if (!alive(self) || !alive(tabs) || !self.has<Tab>()) {
+      return;
+    }
+    const int index = self.get<Tab>().index;
+    const auto [to, at] = barAt(tabs, screen);
+    if (to.is_valid()) {
+      request(tabs, TabMoveRequested{.index = index, .to = to, .at = at});
+      return;
+    }
+    // Over a stack of a dock space of the group: docked there (beside it or into it).
+    if (const DockZone zone = dockZoneAt(tabs, screen); zone.stack.is_valid()) {
+      if (!zone.nothing) {
+        request(tabs, TabDockRequested{.index = index, .stack = zone.stack, .side = zone.side});
+      }
+      return;
+    }
+    request(tabs, TabDetachRequested{.index = index, .screenPosition = screen});
+  });
+}
+
+// Arrow keys move along the bar (selecting, and taking focus along); Delete asks to close a
+// closable tab.
+void onTabKey(flecs::entity tabs, flecs::entity bar, flecs::entity self, KeyInput& input) {
+  if (input.event.action == KeyAction::Release) {
+    return;
+  }
+  const Tabs& current = tabs.get<Tabs>();
+  const int count = static_cast<int>(current.labels.size());
+  const int own = self.get<Tab>().index;
+  // Arrows count from the selection, not from this tab: focus follows the selection
+  // only in the next frame, so a second key in the same frame still arrives here.
+  const int from = current.selected;
+  const bool vertical = current.vertical;
+  int target = own;
+  switch (input.event.key) {
+    case Key::Left: target = from - 1; break;
+    case Key::Right: target = from + 1; break;
+    case Key::Up:
+      if (!vertical) {
+        return;  // left to an outer scroll container
+      }
+      target = from - 1;
+      break;
+    case Key::Down:
+      if (!vertical) {
+        return;
+      }
+      target = from + 1;
+      break;
+    case Key::Home: target = 0; break;
+    case Key::End: target = count - 1; break;
+    case Key::Delete:
+      if (current.closable) {
+        input.handled = true;
+        request(tabs, TabCloseRequested{.index = own});
+      }
+      return;
+    default: return;
+  }
+  input.handled = true;
+  target = std::clamp(target, 0, std::max(count - 1, 0));
+  select(tabs, target);
+  if (const flecs::entity other = tabAt(bar, target); other.is_valid()) {
+    requestFocus(tabs.world(), other);
+  }
+}
+
+void makeTab(flecs::entity tabs, flecs::entity bar, int index, float size) {
+  const Tabs& t = tabs.get<Tabs>();
+  const flecs::entity tab = tabs.world().entity()
+                                .child_of(bar)
+                                .add<WidgetPart>()
+                                .set<LayoutContainer>({.direction = LayoutDirection::Row,
+                                                       .padding = {12, 6, t.closable ? 6.0F : 12.0F, 6},
+                                                       .gap = 6,
+                                                       .align = LayoutAlign::Center})
+                                .set<BoxVisual>({})
+                                .set<Tab>({index})
+                                .add<Interactive>()
+                                .add<Focusable>();
+  tabs.world().entity().child_of(tab).add<WidgetPart>().set<TextVisual>({.text = t.labels[static_cast<std::size_t>(index)], .size = size});
+  // Handlers read the tab's index when they run: reordering renumbers the tabs.
+  onClick(tab, [tabs](flecs::entity self) { select(tabs, self.get<Tab>().index); });
+  if (t.closable) {
+    makeCloseButton(tabs, tab, size);
+  }
+  if (t.reorderable || t.detachable) {
+    setUpReorderItem(bar, tab, "tab:" + std::to_string(tabs.id()));  // tabs move only within their bar
+    Draggable& drag = tab.ensure<Draggable>();
+    drag.horizontal = !t.vertical;  // along the bar only
+    drag.vertical = t.vertical;
+    // The tab stays inside its bar; where the pointer goes decides a tear-off.
+    drag.confine = true;
+  }
+  if (t.detachable) {
+    tab.observe<DragEnd>([tabs, bar](flecs::entity self, DragEnd& end) { onTabReleased(tabs, bar, self, end); });
+  }
+  tab.observe<KeyInput>([tabs, bar](flecs::entity self, KeyInput& input) { onTabKey(tabs, bar, self, input); });
+}
+
 void buildTabs(flecs::entity tabs, flecs::entity bar) {
   bool hadFocus = false;
   for (const flecs::entity tab : tabsIn(bar)) {
@@ -270,119 +394,9 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
   }
   const Tabs& t = tabs.get<Tabs>();
   const float size = t.size > 0.0F ? t.size : themeOf(tabs.world()).textSize;
-  const std::string kind = "tab:" + std::to_string(tabs.id());  // tabs move only within their bar
-  for (int i = 0; i < static_cast<int>(t.labels.size()); ++i) {
-    const flecs::entity tab = tabs.world().entity()
-                                  .child_of(bar)
-                                  .add<WidgetPart>()
-                                  .set<LayoutContainer>({.direction = LayoutDirection::Row,
-                                                         .padding = {12, 6, t.closable ? 6.0F : 12.0F, 6},
-                                                         .gap = 6,
-                                                         .align = LayoutAlign::Center})
-                                  .set<BoxVisual>({})
-                                  .set<Tab>({i})
-                                  .add<Interactive>()
-                                  .add<Focusable>();
-    tabs.world().entity().child_of(tab).add<WidgetPart>().set<TextVisual>({.text = t.labels[static_cast<std::size_t>(i)], .size = size});
-    // Handlers read the tab's index when they run: reordering renumbers the tabs.
-    onClick(tab, [tabs](flecs::entity self) { select(tabs, self.get<Tab>().index); });
-    if (t.closable) {
-      const float side = std::round(size * 1.1F);
-      const flecs::entity close = tabs.world().entity()
-                                      .child_of(tab)
-                                      .add<WidgetPart>()
-                                      .set<LayoutContainer>({.align = LayoutAlign::Center, .justify = LayoutJustify::Center})
-                                      .set<LayoutItem>({SizeRule::fixed(side), SizeRule::fixed(side)})
-                                      .set<BoxVisual>({})
-                                      .set<Themed>({.radius = ThemeRadius::Round})  // colors: updateTabs
-                                      .add<TabClose>()
-                                      .add<Interactive>();
-      makeLabel(close, "\xC3\x97", std::round(size * 0.9F), ThemeColor::TextDim).add<WidgetPart>();  // U+00D7 multiplication sign
-      onClick(close, [tabs, tab](flecs::entity) { request(tabs, TabCloseRequested{.index = tab.get<Tab>().index}); });
-    }
-    if (t.reorderable || t.detachable) {
-      setUpReorderItem(bar, tab, kind);
-      Draggable& drag = tab.ensure<Draggable>();
-      drag.horizontal = !t.vertical;  // along the bar only
-      drag.vertical = t.vertical;
-      // The tab stays inside its bar; where the pointer goes decides a tear-off.
-      drag.confine = true;
-    }
-    if (t.detachable) {
-      // Released far from the bar: asks to move it to the bar under the pointer, or into a
-      // window of its own. Asked after the events, when a reorder has been applied.
-      tab.observe<DragEnd>([tabs, bar](flecs::entity self, DragEnd& end) {
-        if (!tornOff(bar, end.pointer)) {
-          return;
-        }
-        const glm::vec2 screen = toScreen(self, end.pointer);
-        afterEvents(self.world(), [tabs, self, screen] {
-          if (!alive(self) || !alive(tabs) || !self.has<Tab>()) {
-            return;
-          }
-          const int index = self.get<Tab>().index;
-          const auto [to, at] = barAt(tabs, screen);
-          if (to.is_valid()) {
-            request(tabs, TabMoveRequested{.index = index, .to = to, .at = at});
-            return;
-          }
-          // Over a stack of a dock space of the group: docked there (beside it or into it).
-          if (const DockZone zone = dockZoneAt(tabs, screen); zone.stack.is_valid()) {
-            if (!zone.nothing) {
-              request(tabs, TabDockRequested{.index = index, .stack = zone.stack, .side = zone.side});
-            }
-            return;
-          }
-          request(tabs, TabDetachRequested{.index = index, .screenPosition = screen});
-        });
-      });
-    }
-    // Arrow keys move along the bar (selecting, and taking focus along); Delete asks to
-    // close a closable tab.
-    tab.observe<KeyInput>([tabs, bar](flecs::entity self, KeyInput& input) {
-      if (input.event.action == KeyAction::Release) {
-        return;
-      }
-      const Tabs& current = tabs.get<Tabs>();
-      const int count = static_cast<int>(current.labels.size());
-      const int own = self.get<Tab>().index;
-      // Arrows count from the selection, not from this tab: focus follows the selection
-      // only in the next frame, so a second key in the same frame still arrives here.
-      const int from = current.selected;
-      const bool vertical = current.vertical;
-      int target = own;
-      switch (input.event.key) {
-        case Key::Left: target = from - 1; break;
-        case Key::Right: target = from + 1; break;
-        case Key::Up:
-          if (!vertical) {
-            return;  // left to an outer scroll container
-          }
-          target = from - 1;
-          break;
-        case Key::Down:
-          if (!vertical) {
-            return;
-          }
-          target = from + 1;
-          break;
-        case Key::Home: target = 0; break;
-        case Key::End: target = count - 1; break;
-        case Key::Delete:
-          if (current.closable) {
-            input.handled = true;
-            request(tabs, TabCloseRequested{.index = own});
-          }
-          return;
-        default: return;
-      }
-      input.handled = true;
-      target = std::clamp(target, 0, std::max(count - 1, 0));
-      select(tabs, target);
-      if (const flecs::entity other = tabAt(bar, target); other.is_valid()) {
-        requestFocus(tabs.world(), other);
-      }
-    });
+  const int count = static_cast<int>(t.labels.size());
+  for (int i = 0; i < count; ++i) {
+    makeTab(tabs, bar, i, size);
   }
   if (hadFocus) {
     // The focused tab went with the rebuild (a tab was closed): focus the selected one.
