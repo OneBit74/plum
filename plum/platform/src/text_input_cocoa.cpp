@@ -86,6 +86,7 @@ struct Originals {
   CGRect (*firstRect)(id, SEL, Range, Range*);
   void (*doCommand)(id, SEL, SEL);
   void (*interpretKeyEvents)(id, SEL, id);  // NSResponder's
+  void (*updateLayer)(id, SEL);
 };
 Originals original;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
 
@@ -207,6 +208,14 @@ CGRect firstRect(id self, SEL command, Range range, Range* actual) {
   return sendRect(send<id>(self, "window"), "convertRectToScreen:", toWindowBase(self, inView));
 }
 
+// AppKit may keep a view after its window was closed and draw it once more. GLFW's method then
+// calls the callback of a window that is freed: a crash. Such a view has nothing to update.
+void updateLayer(id self, SEL command) {
+  if (stateOf(self) != nullptr) {
+    original.updateLayer(self, command);
+  }
+}
+
 template <typename F>
 void replace(Class type, const char* selector, F* with, F*& before) {
   const SEL name = sel_registerName(selector);
@@ -231,6 +240,7 @@ void replaceMethods(Class type) {
   replace(type, "doCommandBySelector:", doCommand, original.doCommand);
   replace(type, "markedRange", markedRange, original.markedRange);
   replace(type, "selectedRange", selectedRange, original.selectedRange);
+  replace(type, "updateLayer", updateLayer, original.updateLayer);
   replace(type, "firstRectForCharacterRange:actualRange:", firstRect, original.firstRect);
 }
 
