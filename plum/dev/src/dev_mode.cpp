@@ -190,7 +190,7 @@ class Inspector final : public DevHooks {
     }
     if (detail_) {
       detail_->show(selected());
-      detail_->refresh();
+      detail_->refresh(input.seconds);
     }
     if (RenderView* render = renderPanel()) {
       view_->showSelection(ui);

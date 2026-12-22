@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -256,6 +257,68 @@ class Origins final : public UndoCommand {
   std::vector<Origin> after_;
 };
 
+bool hasData(flecs::entity component) {
+  const flecs::Component* info = component.try_get<flecs::Component>();
+  return info != nullptr && info->size > 0;
+}
+
+void putComponent(flecs::entity entity, flecs::entity component, const std::optional<std::string>& value) {
+  if (!entity.is_alive() || entity.has(component)) {
+    return;
+  }
+  entity.add(component);
+  if (value && !value->empty()) {
+    (void)writeField(entity, component, "", *value);  // also counts as modified, lays out
+    return;
+  }
+  if (hasData(component)) {
+    entity.modified(component);
+  }
+  markLayoutDirty(entity);
+  templateChanged(entity);
+}
+
+void takeComponent(flecs::entity entity, flecs::entity component) {
+  if (!entity.is_alive() || !entity.has(component)) {
+    return;
+  }
+  entity.remove(component);
+  markLayoutDirty(entity);
+  templateChanged(entity);
+}
+
+// A component added to (or removed from) an entity, with its value.
+class ComponentPresence final : public UndoCommand {
+ public:
+  ComponentPresence(flecs::entity entity, flecs::entity component, bool added, std::optional<std::string> value)
+      : entity_(entity), component_(component), added_(added), value_(std::move(value)) {}
+  void undo() override { added_ ? takeComponent(entity_, component_) : putComponent(entity_, component_, value_); }
+  void redo() override { added_ ? putComponent(entity_, component_, value_) : takeComponent(entity_, component_); }
+
+ private:
+  flecs::entity entity_;
+  flecs::entity component_;
+  bool added_;
+  std::optional<std::string> value_;
+};
+
+// A component an instance had removed, there again with its template's value.
+class RestoredComponent final : public UndoCommand {
+ public:
+  RestoredComponent(flecs::entity entity, flecs::entity component) : entity_(entity), component_(component) {}
+  void undo() override { takeComponent(entity_, component_); }
+  void redo() override {
+    if (entity_.is_alive() && !entity_.has(component_) && revertOverride(entity_, component_, "")) {
+      markLayoutDirty(entity_);
+      templateChanged(entity_);
+    }
+  }
+
+ private:
+  flecs::entity entity_;
+  flecs::entity component_;
+};
+
 class Rename final : public UndoCommand {
  public:
   Rename(flecs::entity templ, std::string before, std::string after)
@@ -304,6 +367,12 @@ class Revert final : public UndoCommand {
   std::optional<std::string> value_;
   std::optional<TemplateOverrides> overrides_;
 };
+
+// An entity without a name can be a tag too: its index then.
+std::string componentName(flecs::entity component) {
+  const std::string name = component.name().c_str();
+  return name.empty() ? "#" + std::to_string(static_cast<std::uint32_t>(component.id())) : name;
+}
 
 // Whether putting `entity` into `templ` would put the template into itself.
 bool wouldNest(flecs::entity entity, flecs::entity templ) {
@@ -673,6 +742,65 @@ bool StructureEditor::revert(flecs::entity entity, flecs::entity component, cons
   }
   history_.perform("Revert " + std::string{component.name().c_str()} + "." + field,
                    counted<Revert>(writes_, entity, component, field));
+  return true;
+}
+
+bool StructureEditor::revert(const std::vector<TemplateChange>& changes) {
+  using Kind = TemplateChange::Kind;
+  int done = 0;
+  history_.beginGroup(changes.size() == 1 ? "Revert a change" : "Revert " + std::to_string(changes.size()) + " changes");
+  for (const TemplateChange& change : changes) {
+    if (!change.entity.is_valid() || !change.entity.is_alive() || insideDeleted(change.entity)) {
+      continue;  // gone with another one
+    }
+    bool did = false;
+    switch (change.kind) {
+      case Kind::Field: did = revert(change.entity, change.component, change.field); break;
+      case Kind::ComponentAdded: did = removeComponent(change.entity, change.component); break;
+      case Kind::ComponentRemoved:
+        did = !change.entity.has(change.component);
+        if (did) {
+          history_.perform("Restore " + componentName(change.component),
+                           counted<RestoredComponent>(writes_, change.entity, change.component));
+        }
+        break;
+      case Kind::EntityAdded: did = remove(change.entity); break;
+      case Kind::EntityRemoved:
+        if (const flecs::entity made = restorePart(instanceRoot(change.entity), change.node); made.is_valid()) {
+          ++writes_;
+          const flecs::entity parent = made.parent();
+          history_.push("Restore " + entityShortLabel(made),
+                        counted<Presence>(writes_, made, parent, indexIn(parent, made), true));
+          did = true;
+        }
+        break;
+    }
+    done += did ? 1 : 0;
+  }
+  history_.endGroup();
+  return done > 0;
+}
+
+bool StructureEditor::addComponent(flecs::entity entity, flecs::entity component) {
+  if (!entity.is_valid() || !entity.is_alive() || entity.has(component)) {
+    return false;
+  }
+  putComponent(entity, component, std::nullopt);
+  ++writes_;
+  history_.push("Add " + componentName(component),
+                counted<ComponentPresence>(writes_, entity, component, true, readField(entity, component, "")));
+  return true;
+}
+
+bool StructureEditor::removeComponent(flecs::entity entity, flecs::entity component) {
+  if (!entity.is_valid() || !entity.is_alive() || !entity.has(component)) {
+    return false;
+  }
+  std::optional<std::string> value = readField(entity, component, "");
+  takeComponent(entity, component);
+  ++writes_;
+  history_.push("Remove " + componentName(component),
+                counted<ComponentPresence>(writes_, entity, component, false, std::move(value)));
   return true;
 }
 

@@ -33,11 +33,14 @@ class InspectorReporter {
   void anchorThemePanel(flecs::entity inspector);
   void anchorAssetsPanel(flecs::entity inspector);
   void anchor(const std::string& name, flecs::entity e);
+  // Logged again whenever it is somewhere else (the detail panel scrolls).
+  void anchorMoving(const std::string& name, flecs::entity e);
   // Looks for the entity only while the one anchored last is gone.
   void anchorFound(const std::string& name, const std::function<flecs::entity()>& find);
 
   // Lines about changes since the last frame.
   void reportTemplateGap();
+  void reportVariant();
   void reportState();
   void reportHandles();
   void reportView();
@@ -46,8 +49,9 @@ class InspectorReporter {
   flecs::entity root_;
   std::map<std::string, flecs::entity> anchored_;  // by the anchor's name
   flecs::entity window_;
-  glm::vec2 gapAt_{0.0F};
+  std::map<std::string, glm::vec2> movedTo_;  // where anchorMoving() last logged them
   std::optional<float> gap_;
+  std::string variant_;  // what was reported of the selected one
   std::string undo_;
   bool selectMode_{false};
   flecs::entity selection_;

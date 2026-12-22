@@ -27,7 +27,7 @@ class TemplatePanel {
 
   /// Once per frame, before the Inspector's update: the application's templates, with
   /// `selected` marked. `writes`: the Inspector's edits so far (what is unsaved is looked
-  /// at again after one, else about twice a second).
+  /// at again after one, else about twice a second; `seconds`: the frame's time).
   void refresh(flecs::world app, flecs::entity selected, int writes, float seconds);
   /// The selection was made elsewhere: opens its ancestors in the next refresh.
   void reveal() { reveal_ = true; }
@@ -67,7 +67,7 @@ class TemplatePanel {
   std::set<flecs::entity_t> changed_;
   std::vector<std::uint64_t> seenExpanded_;
   int seenWrites_{-1};
-  float sinceLook_{0.0F};
+  float lookedAt_{0.0F};
   bool reveal_{false};
   bool nameNext_{false};  // the name field takes the focus: a variant was just made
 };

@@ -608,6 +608,30 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await shoot('templates');
     await key('ArrowDown', 'ArrowDown', 40, '');
     await expectLine(/sandbox: template GalleryCard gap 6, 4 of 4 cards follow/, 'and back');
+    // A variant of it: made, named at once, its gap changed (the cards keep theirs), and the
+    // change taken back in the list above the components.
+    const newVariant = await anchorOf('InspectorNewVariant');
+    await click(newVariant.x, newVariant.y);
+    await expectLine(/sandbox: inspector variant GalleryCardVariant of GalleryCard, 0 changes/, 'a new variant');
+    await type('Tight');
+    await key('Enter', 'Enter', 13);
+    await expectLine(/sandbox: inspector variant Tight of GalleryCard, 0 changes/, 'the name typed at once');
+    await pause(300);
+    const lastAnchor = (name) => {
+      const line = lines.filter((l) => l.includes(`sandbox: anchor ${name} `)).at(-1);
+      if (line === undefined) {
+        throw new Error(`no anchor ${name}`);
+      }
+      return line.match(new RegExp(`anchor ${name} (\\S+) (\\S+)`)).slice(1).map(Number);
+    };
+    await click(...lastAnchor('InspectorGap'));
+    await key('ArrowUp', 'ArrowUp', 38, '');
+    await expectLine(/sandbox: inspector variant Tight of GalleryCard, 1 changes/, 'the variant differs');
+    await wheel(below.x, positionX.y + 60, -2000);
+    await pause(700);
+    await shoot('variant');
+    await click(...lastAnchor('InspectorRevertChanges'));
+    await expectLine(/sandbox: inspector variant Tight of GalleryCard, 0 changes/, 'and follows its base again');
     // Select mode is on while the Inspector is open: a click on the sandbox selects what is
     // drawn there instead of reaching it, a second click on the same place its parent.
     // Ctrl+Shift+C (Cmd on a Mac) turns it off.

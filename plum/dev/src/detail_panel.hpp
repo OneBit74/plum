@@ -17,6 +17,7 @@
 #include <flecs.h>
 
 #include "plum/core/undo.hpp"
+#include "plum/ecs/templates.hpp"
 #include "field_editors.hpp"
 #include "tree_edit.hpp"
 
@@ -41,7 +42,9 @@ class DetailPanel {
   void show(flecs::entity entity);
   /// Once per frame, before the Inspector's update: rebuilds the sections when the entity
   /// gained or lost components, and brings the editors up to the application's values.
-  void refresh();
+  /// `seconds`: the frame's time (what an instance changed is looked at after an edit, else
+  /// about twice a second).
+  void refresh(float seconds);
 
   /// The editor of `path` of `component` (see FieldEditor); invalid when not shown.
   [[nodiscard]] flecs::entity editor(flecs::entity component, std::string_view path) const {
@@ -59,6 +62,14 @@ class DetailPanel {
   /// (hidden while it has it), and those for the whole entity.
   [[nodiscard]] flecs::entity revertButton(flecs::entity component, std::string_view field) const;
   [[nodiscard]] flecs::entity revertAllButton() const { return revertAll_; }
+  /// The rows of "Changes to ..." (an instance's root or a variant), or of what an entity
+  /// of an instance lacks: what each says, and its Revert, Remove or Restore button.
+  struct ChangeRow {
+    TemplateChange change;
+    std::string text;
+    flecs::entity button;
+  };
+  [[nodiscard]] const std::vector<ChangeRow>& changeRows() const { return changeRows_; }
   [[nodiscard]] flecs::entity editTemplateButton() const { return editTemplate_; }
   [[nodiscard]] flecs::entity undoButton() const { return undo_; }
   [[nodiscard]] flecs::entity redoButton() const { return redo_; }
@@ -73,6 +84,10 @@ class DetailPanel {
   // Which template the entity belongs to, and which of its fields are its own.
   void showOrigin();
   void revertAll();
+  void refreshChanges(float seconds);
+  void holdScroll();
+  void buildChanges(bool whole);
+  [[nodiscard]] std::string changeText(const TemplateChange& change) const;
   // A header row that folds the body below it; `key` remembers that in folded_.
   struct Foldable {
     flecs::entity header;
@@ -97,6 +112,7 @@ class DetailPanel {
   flecs::entity title_;
   flecs::entity crumbs_;  // the shown entity's ancestors (buttons) and itself
   std::vector<flecs::entity_t> crumbChain_;  // what crumbs_ shows, from the top
+  std::vector<std::string> crumbNames_;
   std::vector<std::pair<flecs::entity_t, flecs::entity>> crumbButtons_;
   std::function<void(flecs::entity)> select_;
   flecs::entity undo_;
@@ -115,6 +131,14 @@ class DetailPanel {
   };
   std::vector<Mark> marks_;
   flecs::entity scroll_;
+  flecs::entity changes_;  // above the components
+  std::vector<ChangeRow> changeRows_;
+  std::string changesTitle_;
+  flecs::entity changesOf_;  // what they were looked up for, after how many edits, and when
+  int changesAt_{-1};
+  float changesLooked_{0.0F};
+  float changesHeight_{0.0F};  // of the list when the scroll position was last held
+  flecs::entity heldFor_;
   flecs::entity content_;  // rebuilt for each entity and each change of its components
   flecs::entity add_;
   flecs::entity target_;                // in the application's world

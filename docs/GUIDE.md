@@ -4461,6 +4461,12 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     leave out. In its rows, and in those of instances inside templates, what is as in the
     base is dimmed, what differs is highlighted, and `+` marks what was added. **Edit base**
     goes to the same entity of the base.
+  - **Changes to Card (4)**, above the components when the root of a variant or an instance is
+    selected, lists everything it does differently: a field with its value, `+` for added and
+    `−` for removed components and entities. **Revert**, **Remove** or **Restore** takes one of
+    them back, **Revert all changes** all in one undo step; a click on a row selects the
+    entity. An entity inside an instance that lacks something shows only that (*Not here,
+    unlike in Card*).
   - What a variant or a nested instance has from its template stays where it is: a file could
     not hold it moved, so drags, Alt+Up / Alt+Down and Cut are refused with a note.
   - Entities can be copied between the scene and a template, not moved. No template gets

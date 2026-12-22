@@ -24,6 +24,7 @@
 #include <flecs.h>
 
 #include "plum/core/undo.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "asset_browser.hpp"
 
@@ -93,6 +94,16 @@ class StructureEditor {
   [[nodiscard]] static flecs::entity userOf(flecs::entity templ);
   /// Gives a field of an instance its template's value again; false when it has it.
   bool revert(flecs::entity entity, flecs::entity component, const std::string& field);
+
+  /// Undoes what an instance or a variant does differently (changesOf()), as one step: gives
+  /// fields their template's value, takes away what was added, brings back what was removed.
+  /// False when nothing is left to undo.
+  bool revert(const std::vector<TemplateChange>& changes);
+
+  /// Adds a component with its default value; false when the entity has it.
+  bool addComponent(flecs::entity entity, flecs::entity component);
+  /// Takes a component away; false when the entity has none.
+  bool removeComponent(flecs::entity entity, flecs::entity component);
 
   /// Whether `entity` can use a file of `kind`: an image anything, a font what has a text.
   [[nodiscard]] static bool canUseAsset(flecs::entity entity, AssetKind kind);

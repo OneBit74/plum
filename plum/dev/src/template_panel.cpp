@@ -143,12 +143,11 @@ void TemplatePanel::refresh(flecs::world app, flecs::entity selected, int writes
   root_ = templateScope(app);
   selected_ = selected;
   current_ = templateHolding(selected);
-  sinceLook_ += seconds;
   const std::vector<std::uint64_t>& expanded = tree_.get<TreeView>().expanded;
-  if (writes != seenWrites_ || sinceLook_ >= kLookEvery || expanded != seenExpanded_) {
+  if (writes != seenWrites_ || seconds < lookedAt_ || seconds - lookedAt_ >= kLookEvery || expanded != seenExpanded_) {
     seenExpanded_ = expanded;
     seenWrites_ = writes;
-    sinceLook_ = 0.0F;
+    lookedAt_ = seconds;
     unsaved_.clear();
     for (const flecs::entity templ : templatesOf(app)) {
       if (hasUnsavedChanges(templ)) {

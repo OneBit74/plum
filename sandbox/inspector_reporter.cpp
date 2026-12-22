@@ -78,6 +78,7 @@ void InspectorReporter::update() {
   }
   reportTemplateGap();
   reportState();
+  reportVariant();
   reportHandles();
   reportView();
   if (inPage) {
@@ -95,6 +96,18 @@ void InspectorReporter::anchor(const std::string& name, flecs::entity e) {
   if (e != known) {
     known = e;
     e.set<Anchor>({name});
+    logAnchorsWhenLaidOut(e);
+  }
+}
+
+void InspectorReporter::anchorMoving(const std::string& name, flecs::entity e) {
+  anchor(name, e);
+  const WorldTransform2D* placed = e.is_valid() ? e.try_get<WorldTransform2D>() : nullptr;
+  if (placed == nullptr || !shown(e)) {
+    return;
+  }
+  if (const glm::vec2 at{placed->matrix[2]}; at != movedTo_[name]) {
+    movedTo_[name] = at;
     logAnchorsWhenLaidOut(e);
   }
 }
@@ -124,7 +137,8 @@ void InspectorReporter::anchorPanels(flecs::entity inspector) {
   }
 }
 
-// The Templates tab, the Gallery's card in there, and that template's gap in the detail panel.
+// The Templates tab, the Gallery's card in there, that template's gap (or a variant's) in the
+// detail panel, and the buttons to make a variant and to take its changes back.
 void InspectorReporter::anchorTemplatePanel(flecs::entity inspector) {
   anchorFound("InspectorTemplates", [&] { return tabNamed(inspector.world(), "Templates"); });
   flecs::world world = root_.world();
@@ -133,20 +147,16 @@ void InspectorReporter::anchorTemplatePanel(flecs::entity inspector) {
     return;
   }
   anchor("InspectorCard", treeRow(dev::templateTree(*ui_), card.id()));
-  if (dev::selected(*ui_) != card) {
+  anchorFound("InspectorNewVariant", [&] { return buttonNamed(inspector.world(), "New variant"); });
+  anchorMoving("InspectorRevertChanges", buttonNamed(inspector.world(), "Revert all changes"));
+  if (dev::selected(*ui_) != card && baseOf(dev::selected(*ui_)) != card) {
     return;
   }
   const flecs::entity field = numberEditor(*ui_, world.component<LayoutContainer>(), "gap");
   if (!field.is_valid()) {
     return;
   }
-  anchor("InspectorGap", field);
-  // Again when the detail panel scrolls: it starts below the panel's edge.
-  if (const WorldTransform2D* placed = field.try_get<WorldTransform2D>();
-      placed != nullptr && glm::vec2{placed->matrix[2]} != gapAt_) {
-    gapAt_ = glm::vec2{placed->matrix[2]};
-    logAnchorsWhenLaidOut(field);
-  }
+  anchorMoving("InspectorGap", field);
 }
 
 // The Theme tab and its New button.
@@ -178,6 +188,21 @@ void InspectorReporter::anchorAssetsPanel(flecs::entity inspector) {
   if (chosen && asset_.ends_with(".png")) {
     anchorRow("InspectorAssetImage", *chosen);
   }
+}
+
+// The selected template when it is a variant, and how much it does differently.
+void InspectorReporter::reportVariant() {
+  const flecs::entity selected = dev::isEnabled(*ui_) ? dev::selected(*ui_) : flecs::entity{};
+  const flecs::entity base = selected.is_valid() ? baseOf(selected) : flecs::entity{};
+  std::string now;
+  if (base.is_valid()) {
+    now = std::string{selected.name().c_str()} + " of " + base.name().c_str() + ", " +
+          std::to_string(changesOf(selected).size()) + " changes";
+  }
+  if (now != variant_ && !now.empty()) {
+    report("inspector variant %s", now.c_str());
+  }
+  variant_ = std::move(now);
 }
 
 // Whether the Gallery's cards follow their template when its gap is edited.
