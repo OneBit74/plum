@@ -39,54 +39,17 @@ namespace {
 // folded_'s keys of the sections that are no component's (no entity has these ids).
 constexpr flecs::entity_t kTagsKey = 0;
 constexpr flecs::entity_t kComputedKey = ~flecs::entity_t{0};
+constexpr flecs::entity_t kChangesKey = kComputedKey - 1;
+
+constexpr float kLookEvery = 0.5F;  // seconds between looks at what an instance does differently
 
 constexpr std::string_view kFolded = "\xE2\x80\xBA";    // U+203A, as the tree view's arrows
 constexpr std::string_view kUnfolded = "\xE2\x8C\x84";  // U+2304
-
-// --- Undo steps ---
 
 bool hasData(flecs::entity component) {
   const flecs::Component* info = component.try_get<flecs::Component>();
   return info != nullptr && info->size > 0;
 }
-
-void putComponent(flecs::entity entity, flecs::entity component, const std::optional<std::string>& value) {
-  if (!entity.is_alive() || entity.has(component)) {
-    return;
-  }
-  entity.add(component);
-  if (value && !value->empty()) {
-    (void)writeField(entity, component, "", *value);  // also counts as modified, lays out
-    return;
-  }
-  if (hasData(component)) {
-    entity.modified(component);
-  }
-  markLayoutDirty(entity);
-}
-
-void takeComponent(flecs::entity entity, flecs::entity component) {
-  if (!entity.is_alive() || !entity.has(component)) {
-    return;
-  }
-  entity.remove(component);
-  markLayoutDirty(entity);
-}
-
-// A component added to (or removed from) an entity, with its value.
-class ComponentPresence final : public UndoCommand {
- public:
-  ComponentPresence(flecs::entity entity, flecs::entity component, bool added, std::optional<std::string> value)
-      : entity_(entity), component_(component), added_(added), value_(std::move(value)) {}
-  void undo() override { added_ ? takeComponent(entity_, component_) : putComponent(entity_, component_, value_); }
-  void redo() override { added_ ? putComponent(entity_, component_, value_) : takeComponent(entity_, component_); }
-
- private:
-  flecs::entity entity_;
-  flecs::entity component_;
-  bool added_;
-  std::optional<std::string> value_;
-};
 
 // An entity without a name can be a tag too: its index then.
 std::string nameOf(flecs::entity component) {
@@ -135,6 +98,7 @@ DetailPanel::DetailPanel(flecs::entity parent, UndoStack& history, StructureEdit
   scroll_ = spawn(panel_,
                   LayoutContainer{.direction = LayoutDirection::Column, .padding = {6, 6, 6, 6}, .align = LayoutAlign::Stretch},
                   LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{}, surface(ThemeColor::Surface, ThemeRadius::Control));
+  changes_ = spawn(scroll_, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch}, Hidden{});
 }
 
 DetailPanel::~DetailPanel() {
@@ -152,7 +116,7 @@ void DetailPanel::show(flecs::entity entity) {
   requestFrame(panel_.world());  // built before the Inspector's next update
 }
 
-void DetailPanel::refresh() {
+void DetailPanel::refresh(float seconds) {
   if (target_.is_valid() && !target_.is_alive()) {
     target_ = {};
     built_ = false;
@@ -166,6 +130,7 @@ void DetailPanel::refresh() {
   }
   buildCrumbs();
   showOrigin();
+  refreshChanges(seconds);
   fields_.refresh();
   const std::string undo = history_.canUndo().get() ? "Undo " + history_.undoLabel().get() : "Nothing to undo";
   const std::string redo = history_.canRedo().get() ? "Redo " + history_.redoLabel().get() : "Nothing to redo";
@@ -189,13 +154,18 @@ void DetailPanel::showOrigin() {
   std::string problems;
   if (templ.is_valid()) {
     const std::size_t count = applicationInstances(templ).size();
-    text = "In template " + std::string{templ.name().c_str()} + ", " + std::to_string(count) +
-           (count == 1 ? " instance" : " instances");
+    const flecs::entity base = baseOf(templ);
+    const std::size_t variants = variantsOf(templ).size();
+    text = "In template " + std::string{templ.name().c_str()} + ", " +
+           (base.is_valid() ? "a variant of " + std::string{base.name().c_str()} + ", " : "") + std::to_string(count) +
+           (count == 1 ? " instance" : " instances") +
+           (variants == 0 ? "" : ", " + std::to_string(variants) + (variants == 1 ? " variant" : " variants"));
     for (const BehaviorProblem& problem : behaviorProblems(templ)) {
       problems += (problems.empty() ? "" : "\n") + problem.message;
     }
   }
-  if (from.is_valid()) {
+  const bool fromBase = templ.is_valid() && from.is_valid() && baseOf(templ) == from;
+  if (from.is_valid() && !fromBase) {
     text += (text.empty() ? "From template " : "; from template ") + std::string{from.name().c_str()};
   }
   setShown(origin_, !text.empty());
@@ -203,6 +173,7 @@ void DetailPanel::showOrigin() {
   setShown(problems_, !problems.empty());
   setText(problems_, problems);
   setShown(editTemplate_, from.is_valid());
+  setText(editTemplate_.get<Button>().label, fromBase ? "Edit base" : "Edit template");
   bool any = false;
   for (const Mark& mark : marks_) {
     const bool own = from.is_valid() && isOverridden(target_, mark.component, mark.field);
@@ -214,7 +185,8 @@ void DetailPanel::showOrigin() {
       mark.label.modified<Themed>();
     }
   }
-  setShown(revertAll_, any);
+  // The list of changes has a button for a whole instance.
+  setShown(revertAll_, any && instanceRoot(target_) != target_);
 }
 
 void DetailPanel::revertAll() {
@@ -250,10 +222,15 @@ void DetailPanel::buildCrumbs() {
     }
   }
   std::ranges::reverse(chain);
-  if (chain == crumbChain_) {
+  std::vector<std::string> names;
+  for (const flecs::entity_t id : chain) {
+    names.push_back(entityShortLabel(target_.world().entity(id)));
+  }
+  if (chain == crumbChain_ && names == crumbNames_) {
     return;
   }
   crumbChain_ = chain;
+  crumbNames_ = std::move(names);
   crumbButtons_.clear();
   std::vector<flecs::entity> old;
   crumbs_.children([&old](flecs::entity c) { old.push_back(c); });
@@ -538,25 +515,154 @@ void DetailPanel::addSection(flecs::entity parent, flecs::entity component) {
   }
 }
 
-void DetailPanel::addComponent(flecs::entity component) {
-  if (!target_.is_alive() || target_.has(component)) {
+void DetailPanel::addComponent(flecs::entity component) { (void)editor_.addComponent(target_, component); }
+
+void DetailPanel::removeComponent(flecs::entity component) { (void)editor_.removeComponent(target_, component); }
+
+// --- What an instance or a variant does differently ---
+
+// What is in view below the list stays where it is when the list grows or shrinks above it.
+void DetailPanel::holdScroll() {
+  const LayoutRect* rect = changes_.has<Hidden>() ? nullptr : changes_.try_get<LayoutRect>();
+  const float height = rect != nullptr ? rect->size.y : 0.0F;
+  const float grown = height - changesHeight_;
+  changesHeight_ = height;
+  if (grown == 0.0F || heldFor_ != target_) {
+    heldFor_ = target_;
     return;
   }
-  putComponent(target_, component, std::nullopt);
-  ++writes_;
-  history_.push("Add " + nameOf(component),
-                counted<ComponentPresence>(writes_, target_, component, true, readField(target_, component, "")));
+  if (const ScrollContainer& view = scroll_.get<ScrollContainer>(); view.offset.y > 0.0F) {
+    ScrollContainer& moved = scroll_.ensure<ScrollContainer>();
+    moved.offset.y = std::max(0.0F, moved.offset.y + grown);
+    moved.target.y = std::max(0.0F, moved.target.y + grown);
+    scroll_.modified<ScrollContainer>();
+  }
 }
 
-void DetailPanel::removeComponent(flecs::entity component) {
-  if (!target_.is_alive() || !target_.has(component)) {
+void DetailPanel::refreshChanges(float seconds) {
+  holdScroll();
+  if (target_ == changesOf_ && writes_ == changesAt_ && seconds >= changesLooked_ &&
+      seconds - changesLooked_ < kLookEvery) {
     return;
   }
-  std::optional<std::string> value = readField(target_, component, "");
-  takeComponent(target_, component);
-  ++writes_;
-  history_.push("Remove " + nameOf(component),
-                counted<ComponentPresence>(writes_, target_, component, false, std::move(value)));
+  changesOf_ = target_;
+  changesAt_ = writes_;
+  changesLooked_ = seconds;
+  std::vector<TemplateChange> found;
+  const flecs::entity from = target_.is_valid() ? templateOf(target_) : flecs::entity{};
+  const bool whole = from.is_valid() && instanceRoot(target_) == target_;
+  if (from.is_valid()) {
+    found = changesOf(target_);
+  }
+  if (!whole) {
+    // An entity in an instance: what is gone from it, which no other row shows.
+    std::erase_if(found, [this](const TemplateChange& change) {
+      return change.entity != target_ || (change.kind != TemplateChange::Kind::ComponentRemoved &&
+                                          change.kind != TemplateChange::Kind::EntityRemoved);
+    });
+  }
+  std::vector<ChangeRow> rows;
+  std::ranges::transform(found, std::back_inserter(rows), [this](TemplateChange& change) {
+    std::string text = changeText(change);
+    return ChangeRow{.change = std::move(change), .text = std::move(text), .button = {}};
+  });
+  const std::string title =
+      (whole ? "Changes to " : "Not here, unlike in ") + (from.is_valid() ? std::string{from.name().c_str()} : "") +
+      " (" + std::to_string(rows.size()) + ")";
+  const auto same = [](const ChangeRow& a, const ChangeRow& b) {
+    return a.text == b.text && a.change.kind == b.change.kind && a.change.entity == b.change.entity &&
+           a.change.component == b.change.component && a.change.node == b.change.node;
+  };
+  if (title == changesTitle_ && std::ranges::equal(rows, changeRows_, same)) {
+    return;
+  }
+  changesTitle_ = title;
+  changeRows_ = std::move(rows);
+  buildChanges(whole);
+}
+
+std::string DetailPanel::changeText(const TemplateChange& change) const {
+  using Kind = TemplateChange::Kind;
+  const auto entityName = [](flecs::entity e) {
+    const Part* part = e.try_get<Part>();
+    return part != nullptr && !part->name.empty() ? part->name : entityShortLabel(e);
+  };
+  const std::string where = change.entity == target_ ? "" : entityName(change.entity) + ": ";
+  switch (change.kind) {
+    case Kind::Field: {
+      std::string value = readField(change.entity, change.component, change.field).value_or("");
+      constexpr std::size_t kLongest = 40;
+      if (value.size() > kLongest) {
+        std::size_t end = kLongest;
+        while (end > 0 && (static_cast<unsigned char>(value[end]) & 0xC0U) == 0x80U) {
+          --end;  // not inside a character
+        }
+        value = value.substr(0, end) + "\xE2\x80\xA6";  // U+2026
+      }
+      return where + nameOf(change.component) + "." + change.field + " = " + value;
+    }
+    case Kind::ComponentAdded: return "+ " + where + nameOf(change.component);
+    case Kind::ComponentRemoved: return "\xE2\x88\x92 " + where + nameOf(change.component);  // U+2212
+    case Kind::EntityAdded: return "+ " + entityName(change.entity);
+    case Kind::EntityRemoved: return "\xE2\x88\x92 " + where + entityName(change.node);
+  }
+  return {};
+}
+
+void DetailPanel::buildChanges(bool whole) {
+  using Kind = TemplateChange::Kind;
+  std::vector<flecs::entity> old;
+  changes_.children([&old](flecs::entity c) { old.push_back(c); });
+  for (const flecs::entity c : old) {
+    c.destruct();
+  }
+  // For a whole instance also when there are none: the first change then moves what is
+  // below, perhaps the field being edited, by a row only.
+  setShown(changes_, whole || !changeRows_.empty());
+  if (!whole && changeRows_.empty()) {
+    return;
+  }
+  const ButtonStyle small{.textSize = size_, .padding = {5, 1, 5, 1}};
+  const Foldable section = addFoldable(changes_, kChangesKey, changesTitle_);
+  if (whole && !changeRows_.empty()) {
+    const flecs::entity all = compose(makeButton(section.header, "Revert all changes", small),
+                                      Tooltip{.text = "Makes it what its template is, in one undo step"});
+    all.observe<Click>([this](Click& click) {
+      click.handled = true;
+      std::vector<TemplateChange> changes;
+      std::ranges::transform(changeRows_, std::back_inserter(changes), &ChangeRow::change);
+      (void)editor_.revert(changes);
+    });
+  }
+  constexpr std::size_t kMost = 60;
+  for (std::size_t i = 0; i < std::min(changeRows_.size(), kMost); ++i) {
+    ChangeRow& row = changeRows_[i];
+    const flecs::entity line = spawn(
+        section.body,
+        LayoutContainer{.direction = LayoutDirection::Row, .padding = {6, 1, 0, 1}, .gap = 6, .align = LayoutAlign::Center},
+        BoxVisual{}, Themed{.box = ThemeColor::Surface, .interactive = true, .radius = ThemeRadius::Control}, Interactive{});
+    makeLabel(line, row.text, size_, ThemeColor::Text).set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
+        .ensure<TextVisual>().wrap = true;
+    line.observe<Click>([this, entity = row.change.entity](Click& click) {
+      if (!click.handled && select_ && entity.is_alive()) {
+        click.handled = true;
+        select_(entity);
+      }
+    });
+    const Kind kind = row.change.kind;
+    const bool added = kind == Kind::ComponentAdded || kind == Kind::EntityAdded;
+    row.button = compose(makeButton(line, kind == Kind::Field ? "Revert" : added ? "Remove" : "Restore", small),
+                         Tooltip{.text = kind == Kind::Field ? "Gives it the template's value again"
+                                         : added             ? "Takes it away: the template has none"
+                                                             : "Brings it back as the template has it"});
+    row.button.observe<Click>([this, change = row.change](Click& click) {
+      click.handled = true;
+      (void)editor_.revert({change});
+    });
+  }
+  if (changeRows_.size() > kMost) {
+    makeLabel(section.body, "... and " + std::to_string(changeRows_.size() - kMost) + " more", size_, ThemeColor::TextDim);
+  }
 }
 
 }  // namespace plum::dev

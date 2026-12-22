@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -104,7 +105,12 @@ class Writer {
   TemplateText write() {
     nameReferences(root_);
     Doc doc{.head = call("node", root_.name().c_str()), .items = {}, .tail = ")", .continued = true};
-    nodeItems(root_, doc);
+    if (const flecs::entity base = baseOf(root_); base.is_valid()) {
+      doc.head = call("variant", root_.name().c_str()) + ", " + literal(base.name().c_str());
+      wholeInstance(root_, doc);
+    } else {
+      nodeItems(root_, doc);
+    }
     std::string text = detail::kTemplateFileHeader + std::to_string(detail::kTemplateFileVersion) + "\n";
     doc.print(text, 0, 0, 0);
     text += "\n";
@@ -264,8 +270,22 @@ class Writer {
     Doc doc{.head = call("use", templ.name().c_str()) + ", " + literal(same ? "" : part), .items = {}, .tail = ")",
             .continued = true};
     entityName(entity);
-    instanceItems(entity, entity, doc);
+    wholeInstance(entity, doc);
     return doc;
+  }
+
+  // What an instance leaves out: written first, while the paths are its template's.
+  struct Removed {
+    std::vector<Doc> parts;
+    std::vector<Doc> components;
+  };
+  // An instance (use(), or a variant's root) as its differences from its template.
+  void wholeInstance(flecs::entity instance, Doc& doc) {
+    Removed removed;
+    instanceItems(instance, instance, doc, removed);
+    std::ranges::move(removed.components, std::back_inserter(removed.parts));
+    doc.items.insert(doc.items.begin(), std::make_move_iterator(removed.parts.begin()),
+                     std::make_move_iterator(removed.parts.end()));
   }
 
   void entityName(flecs::entity entity) {
@@ -288,7 +308,7 @@ class Writer {
   }
 
   // What `entity`, part of the instance `scope`, has that its template does not give it.
-  void instanceItems(flecs::entity scope, flecs::entity entity, Doc& doc) {
+  void instanceItems(flecs::entity scope, flecs::entity entity, Doc& doc, Removed& removed) {
     const flecs::entity node = nodeOf(entity);
     const std::optional<std::string> path = pathFrom(scope, entity);
     Doc here{.head = call("at", path.value_or("")), .items = {}, .tail = ")", .continued = true};
@@ -296,8 +316,8 @@ class Writer {
     std::vector<Doc> fields;
     const std::vector<flecs::entity> components = componentsOf(entity);
     for (const flecs::entity component : components) {
-      if (component == world_.component<Part>() && entity == scope) {
-        continue;
+      if (component == world_.component<Part>() && entity == scope && entity != root_) {
+        continue;  // use()'s second argument
       }
       if (!node.has(component)) {
         whole(entity, component, additions);
@@ -322,21 +342,38 @@ class Writer {
       });
     }
     for (const flecs::entity component : componentsOf(node)) {
-      if (!std::ranges::contains(components, component)) {
+      if (std::ranges::contains(components, component)) {
+        continue;
+      }
+      if (path) {
+        removed.components.push_back(
+            {.head = "without<" + cppName(component) + ">(" + literal(*path) + ")"});
+      } else {
         lose("that " + label(entity) + " of an instance has no " + cppName(component));
       }
     }
 
     std::vector<flecs::entity> inherited;
-    std::vector<flecs::entity> added;
-    const std::vector<flecs::entity> children = childrenOf(entity);
-    for (const flecs::entity child : children) {
-      (isOwn(child) ? added : inherited).push_back(child);
+    std::vector<Doc> added;  // since the last inherited child
+    for (const flecs::entity child : childrenOf(entity)) {
+      if (isOwn(child)) {
+        added.push_back(own(child));
+        continue;
+      }
+      inherited.push_back(child);
+      if (added.empty()) {
+        continue;
+      }
+      if (const std::optional<std::string> next = pathFrom(entity, child)) {
+        additions.items.push_back(
+            {.head = call("before", *next), .items = std::exchange(added, {}), .tail = ")", .continued = true});
+      } else {
+        lose("the place of children added to " + label(entity) + " of an instance (before an entity without a Part)");
+        std::ranges::move(std::exchange(added, {}), std::back_inserter(additions.items));
+      }
     }
-    for (const flecs::entity child : added) {
-      additions.items.push_back(own(child));
-    }
-    checkChildren(entity, node, children, inherited);
+    std::ranges::move(added, std::back_inserter(additions.items));
+    checkChildren(scope, entity, inherited, removed);
 
     if (!path && (!fields.empty() || !here.items.empty())) {
       lose("changes to " + label(entity) + " inside an instance (parts are found by their Part)");
@@ -347,14 +384,15 @@ class Writer {
       }
     }
     for (const flecs::entity child : inherited) {
-      instanceItems(scope, child, doc);
+      instanceItems(scope, child, doc, removed);
     }
   }
-  // Removed and moved children of an instance: files have no words for them.
-  void checkChildren(flecs::entity entity, flecs::entity node, const std::vector<flecs::entity>& children,
-                     const std::vector<flecs::entity>& inherited) {
+  // Children of the template's entity that `entity` lacks (without()) or that are elsewhere,
+  // which files have no words for.
+  void checkChildren(flecs::entity scope, flecs::entity entity, const std::vector<flecs::entity>& inherited,
+                     Removed& removed) {
     std::vector<flecs::entity_t> wanted;
-    for (const flecs::entity child : childrenOf(node)) {
+    for (const flecs::entity child : childrenOf(nodeOf(entity))) {
       wanted.push_back(child.id());
     }
     std::vector<flecs::entity_t> there;
@@ -362,12 +400,19 @@ class Writer {
       there.push_back(child.get<InstanceOf>().node);
     }
     if (wanted == there) {
-      if (!std::ranges::equal(std::span{children}.first(inherited.size()), inherited)) {
-        lose("the place of children added to " + label(entity) + " of an instance (they come last)");
-      }
       return;
     }
-    lose("that children of " + label(entity) + " of an instance were removed or moved");
+    for (const flecs::entity gone : removedParts(entity)) {
+      std::erase(wanted, gone.id());
+      if (const std::optional<std::string> path = pathFrom(nodeOf(scope), gone)) {
+        removed.parts.push_back({.head = call("without", *path) + ")"});
+      } else {
+        lose("that a child of " + label(entity) + " of an instance was removed (it has no Part to name it by)");
+      }
+    }
+    if (wanted != there) {
+      lose("that children of " + label(entity) + " of an instance were moved");
+    }
   }
 
   // --- Components ---

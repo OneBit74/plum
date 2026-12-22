@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -256,6 +257,68 @@ class Origins final : public UndoCommand {
   std::vector<Origin> after_;
 };
 
+bool hasData(flecs::entity component) {
+  const flecs::Component* info = component.try_get<flecs::Component>();
+  return info != nullptr && info->size > 0;
+}
+
+void putComponent(flecs::entity entity, flecs::entity component, const std::optional<std::string>& value) {
+  if (!entity.is_alive() || entity.has(component)) {
+    return;
+  }
+  entity.add(component);
+  if (value && !value->empty()) {
+    (void)writeField(entity, component, "", *value);  // also counts as modified, lays out
+    return;
+  }
+  if (hasData(component)) {
+    entity.modified(component);
+  }
+  markLayoutDirty(entity);
+  templateChanged(entity);
+}
+
+void takeComponent(flecs::entity entity, flecs::entity component) {
+  if (!entity.is_alive() || !entity.has(component)) {
+    return;
+  }
+  entity.remove(component);
+  markLayoutDirty(entity);
+  templateChanged(entity);
+}
+
+// A component added to (or removed from) an entity, with its value.
+class ComponentPresence final : public UndoCommand {
+ public:
+  ComponentPresence(flecs::entity entity, flecs::entity component, bool added, std::optional<std::string> value)
+      : entity_(entity), component_(component), added_(added), value_(std::move(value)) {}
+  void undo() override { added_ ? takeComponent(entity_, component_) : putComponent(entity_, component_, value_); }
+  void redo() override { added_ ? putComponent(entity_, component_, value_) : takeComponent(entity_, component_); }
+
+ private:
+  flecs::entity entity_;
+  flecs::entity component_;
+  bool added_;
+  std::optional<std::string> value_;
+};
+
+// A component an instance had removed, there again with its template's value.
+class RestoredComponent final : public UndoCommand {
+ public:
+  RestoredComponent(flecs::entity entity, flecs::entity component) : entity_(entity), component_(component) {}
+  void undo() override { takeComponent(entity_, component_); }
+  void redo() override {
+    if (entity_.is_alive() && !entity_.has(component_) && revertOverride(entity_, component_, "")) {
+      markLayoutDirty(entity_);
+      templateChanged(entity_);
+    }
+  }
+
+ private:
+  flecs::entity entity_;
+  flecs::entity component_;
+};
+
 class Rename final : public UndoCommand {
  public:
   Rename(flecs::entity templ, std::string before, std::string after)
@@ -304,6 +367,12 @@ class Revert final : public UndoCommand {
   std::optional<std::string> value_;
   std::optional<TemplateOverrides> overrides_;
 };
+
+// An entity without a name can be a tag too: its index then.
+std::string componentName(flecs::entity component) {
+  const std::string name = component.name().c_str();
+  return name.empty() ? "#" + std::to_string(static_cast<std::uint32_t>(component.id())) : name;
+}
 
 // Whether putting `entity` into `templ` would put the template into itself.
 bool wouldNest(flecs::entity entity, flecs::entity templ) {
@@ -364,16 +433,34 @@ std::vector<flecs::entity> applicationInstances(flecs::entity templ) {
   return found;
 }
 
+bool isInherited(flecs::entity entity) {
+  const InstanceOf* of = entity.is_valid() && entity.is_alive() ? entity.try_get<InstanceOf>() : nullptr;
+  if (of == nullptr || !templateHolding(entity).is_valid()) {
+    return false;
+  }
+  const flecs::entity node = entity.world().entity(of->node);
+  return node.is_alive() && !node.has<Template>();
+}
+
+bool isAddition(flecs::entity entity) {
+  if (!entity.is_valid() || !entity.is_alive() || entity.has<Template>() || isInherited(entity) ||
+      !templateHolding(entity).is_valid()) {
+    return false;
+  }
+  return templateOf(entity.parent()).is_valid();
+}
+
 bool isSetAside(flecs::entity entity) { return entity.is_valid() && entity.is_alive() && insideDeleted(entity); }
 
 namespace {
 // The menu's rows: index in the menu -> command (separators are -1).
-constexpr std::array<int, 15> kMenuRows{static_cast<int>(TreeMenu::AddChild),
+constexpr std::array<int, 16> kMenuRows{static_cast<int>(TreeMenu::AddChild),
                                         static_cast<int>(TreeMenu::AddInstance), -1,
                                         static_cast<int>(TreeMenu::Duplicate), static_cast<int>(TreeMenu::Copy),
                                         static_cast<int>(TreeMenu::Cut), static_cast<int>(TreeMenu::Paste), -1,
                                         static_cast<int>(TreeMenu::MoveUp), static_cast<int>(TreeMenu::MoveDown), -1,
                                         static_cast<int>(TreeMenu::MakeTemplate),
+                                        static_cast<int>(TreeMenu::MakeVariant),
                                         static_cast<int>(TreeMenu::EditTemplate), -1,
                                         static_cast<int>(TreeMenu::Delete)};
 constexpr std::array<const char*, 6> kNewNames{"Empty", "Box", "Text", "Row", "Column", "Button"};
@@ -381,6 +468,7 @@ constexpr std::array<const char*, 6> kNewNames{"Empty", "Box", "Text", "Row", "C
 
 std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipboard) {
   const bool movable = StructureEditor::canMove(selected);
+  const bool placeable = StructureEditor::canPlace(selected);
   const bool isTemplate = selected.is_valid() && selected.is_alive() && selected.has<Template>();
   std::vector<MenuItem> templates;
   if (selected.is_valid() && selected.is_alive()) {
@@ -402,13 +490,14 @@ std::vector<MenuItem> treeMenuItems(flecs::entity selected, flecs::entity clipbo
           MenuItem{.separator = true},
           row("Duplicate", movable || isTemplate),
           row("Copy", movable || isTemplate),
-          row("Cut", movable),
+          row("Cut", placeable),
           row("Paste", holds && StructureEditor::canCopy(clipboard)),
           MenuItem{.separator = true},
-          row("Move up", movable),
-          row("Move down", movable),
+          row("Move up", placeable),
+          row("Move down", placeable),
           MenuItem{.separator = true},
           row("Make template", movable),
+          row(isTemplate ? "New variant" : "Make variant", StructureEditor::canVary(selected)),
           row("Edit template", templateOf(selected).is_valid()),
           MenuItem{.separator = true},
           row("Delete", movable || isTemplate)};
@@ -439,6 +528,16 @@ bool StructureEditor::canMove(flecs::entity entity) {
          !entity.has(flecs::Observer) && !insideDeleted(entity);
 }
 
+bool StructureEditor::canPlace(flecs::entity entity) { return canMove(entity) && !isInherited(entity); }
+
+bool StructureEditor::canVary(flecs::entity entity) {
+  if (!entity.is_valid() || !entity.is_alive() || insideDeleted(entity)) {
+    return false;
+  }
+  return entity.has<Template>() ||
+         (canMove(entity) && templateOf(entity).is_valid() && instanceRoot(entity) == entity);
+}
+
 bool StructureEditor::canCopy(flecs::entity entity) {
   return canMove(entity) || (entity.is_valid() && entity.is_alive() && entity.has<Template>());
 }
@@ -449,7 +548,7 @@ bool StructureEditor::canHoldChildren(flecs::entity entity) {
 }
 
 bool StructureEditor::canMoveTo(flecs::entity entity, flecs::entity target, TreeDropPlace place) {
-  if (!canMove(entity) || !target.is_valid() || !target.is_alive() || target == entity) {
+  if (!canPlace(entity) || !target.is_valid() || !target.is_alive() || target == entity) {
     return false;
   }
   for (flecs::entity p = target; p.id() != 0; p = p.parent()) {
@@ -588,6 +687,31 @@ flecs::entity StructureEditor::makeTemplate(flecs::entity entity) {
   return made;
 }
 
+flecs::entity StructureEditor::variant(flecs::entity entity) {
+  if (!canVary(entity)) {
+    return {};
+  }
+  flecs::world app = entity.world();
+  const bool ofInstance = !entity.has<Template>();
+  const flecs::entity base = ofInstance ? templateOf(entity) : entity;
+  const std::string name = freeTemplateName(app, std::string{base.name().c_str()} + "Variant");
+  std::vector<Origins::Origin> before = ofInstance ? Origins::in(entity) : std::vector<Origins::Origin>{};
+  const flecs::entity made = ofInstance ? makeVariantFrom(entity, name) : makeVariant(app, name, base);
+  if (!made.is_valid()) {
+    return {};
+  }
+  ++writes_;
+  const std::string label = (ofInstance ? "Make variant " : "New variant ") + name;
+  const flecs::entity scope = made.parent();
+  history_.beginGroup(label);
+  history_.push(label, counted<Presence>(writes_, made, scope, indexIn(scope, made), true));
+  if (ofInstance) {
+    history_.push(label, counted<Origins>(writes_, std::move(before), Origins::in(entity)));
+  }
+  history_.endGroup();
+  return made;
+}
+
 bool StructureEditor::rename(flecs::entity templ, const std::string& name) {
   const std::string before = templ.is_valid() && templ.is_alive() ? templ.name().c_str() : "";
   // What a path and a file's name can hold.
@@ -618,6 +742,65 @@ bool StructureEditor::revert(flecs::entity entity, flecs::entity component, cons
   }
   history_.perform("Revert " + std::string{component.name().c_str()} + "." + field,
                    counted<Revert>(writes_, entity, component, field));
+  return true;
+}
+
+bool StructureEditor::revert(const std::vector<TemplateChange>& changes) {
+  using Kind = TemplateChange::Kind;
+  int done = 0;
+  history_.beginGroup(changes.size() == 1 ? "Revert a change" : "Revert " + std::to_string(changes.size()) + " changes");
+  for (const TemplateChange& change : changes) {
+    if (!change.entity.is_valid() || !change.entity.is_alive() || insideDeleted(change.entity)) {
+      continue;  // gone with another one
+    }
+    bool did = false;
+    switch (change.kind) {
+      case Kind::Field: did = revert(change.entity, change.component, change.field); break;
+      case Kind::ComponentAdded: did = removeComponent(change.entity, change.component); break;
+      case Kind::ComponentRemoved:
+        did = !change.entity.has(change.component);
+        if (did) {
+          history_.perform("Restore " + componentName(change.component),
+                           counted<RestoredComponent>(writes_, change.entity, change.component));
+        }
+        break;
+      case Kind::EntityAdded: did = remove(change.entity); break;
+      case Kind::EntityRemoved:
+        if (const flecs::entity made = restorePart(instanceRoot(change.entity), change.node); made.is_valid()) {
+          ++writes_;
+          const flecs::entity parent = made.parent();
+          history_.push("Restore " + entityShortLabel(made),
+                        counted<Presence>(writes_, made, parent, indexIn(parent, made), true));
+          did = true;
+        }
+        break;
+    }
+    done += did ? 1 : 0;
+  }
+  history_.endGroup();
+  return done > 0;
+}
+
+bool StructureEditor::addComponent(flecs::entity entity, flecs::entity component) {
+  if (!entity.is_valid() || !entity.is_alive() || entity.has(component)) {
+    return false;
+  }
+  putComponent(entity, component, std::nullopt);
+  ++writes_;
+  history_.push("Add " + componentName(component),
+                counted<ComponentPresence>(writes_, entity, component, true, readField(entity, component, "")));
+  return true;
+}
+
+bool StructureEditor::removeComponent(flecs::entity entity, flecs::entity component) {
+  if (!entity.is_valid() || !entity.is_alive() || !entity.has(component)) {
+    return false;
+  }
+  std::optional<std::string> value = readField(entity, component, "");
+  takeComponent(entity, component);
+  ++writes_;
+  history_.push("Remove " + componentName(component),
+                counted<ComponentPresence>(writes_, entity, component, false, std::move(value)));
   return true;
 }
 
@@ -702,7 +885,7 @@ bool StructureEditor::move(flecs::entity entity, flecs::entity target, TreeDropP
 }
 
 bool StructureEditor::step(flecs::entity entity, int direction) {
-  if (!canMove(entity) || direction == 0) {
+  if (!canPlace(entity) || direction == 0) {
     return false;
   }
   // The neighbour the tree shows: not a widget part, not an event handler.

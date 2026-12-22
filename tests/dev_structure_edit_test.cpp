@@ -17,6 +17,7 @@
 #include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/reflection.hpp"
+#include "plum/ecs/template_file.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
@@ -204,10 +205,11 @@ TEST_F(StructureEditTest, ARightClickSelectsTheRowAndTheMenuOffersWhatIsAllowed)
   const flecs::entity scroll = tree.parent();
   const ContextMenu& menu = scroll.get<ContextMenu>();
   EXPECT_TRUE(menu.open);
-  ASSERT_EQ(menu.items.size(), 15U);
+  ASSERT_EQ(menu.items.size(), 16U);
   EXPECT_TRUE(menu.items[0].enabled) << "Add child";
   EXPECT_FALSE(menu.items[1].enabled) << "Add instance: there is no template";
-  EXPECT_FALSE(menu.items[14].enabled) << "the root cannot be deleted";
+  EXPECT_FALSE(menu.items[12].enabled) << "Make variant: no instance";
+  EXPECT_FALSE(menu.items[15].enabled) << "the root cannot be deleted";
   EXPECT_FALSE(menu.items[3].enabled) << "nor duplicated";
 }
 
@@ -430,7 +432,7 @@ TEST_F(TemplateEditTest, ASelectionBecomesATemplateAndUndoMakesItPlainAgain) {
   panel.emit<Click>({});
   EXPECT_EQ(clicks, 1);
   chooseInTree(panel);
-  choose({12});  // Edit template
+  choose({13});  // Edit template
   EXPECT_EQ(dev::selected(ui), made);
   undo();
   EXPECT_FALSE(templateOf(panel).is_valid());
@@ -494,6 +496,298 @@ TEST_F(TemplateEditTest, TemplatesAreMadeNamedDuplicatedAndDeleted) {
   writeField<TextVisual>(part(card, "title"), "text", "\"Back\"");
   frame();
   EXPECT_EQ(part(one, "title").get<TextVisual>().text, "Back");
+}
+
+TEST_F(TemplateEditTest, AVariantIsMadeOfATemplateNamedAndMarkedInTheTree) {
+  chooseInTree(card);
+  pressButton("New variant");
+  const flecs::entity variant = dev::selected(ui);
+  ASSERT_TRUE(variant.has<Template>());
+  EXPECT_EQ(baseOf(variant), card);
+  EXPECT_TRUE(says("In template CardVariant, a variant of Card, 0 instances"));
+  flecs::entity focused;
+  dev::inspectorWindow(ui).world().each([&](flecs::entity e, const TextField& field) {
+    focused = e.has<Focused>() && field.placeholder == "Name" ? e : focused;
+  });
+  ASSERT_TRUE(focused.is_valid()) << "its name can be typed at once";
+  EXPECT_EQ(focused.get<TextField>().text(), "CardVariant");
+
+  // What is as in the base is dimmed, what differs stands out, + is what it adds.
+  chooseInTree(part(variant, "bar"));
+  EXPECT_THAT(templateRows(),
+              ElementsAre("Card", "CardVariant : Card", "title: Text \"Title\"", "bar: Box"));
+  const auto colors = [&] {
+    std::vector<std::optional<ThemeColor>> found;
+    for (const TreeItem& item : dev::templateTree(ui).get<TreeView>().items) {
+      found.push_back(item.color);
+    }
+    return found;
+  };
+  EXPECT_THAT(colors(), ElementsAre(std::nullopt, std::nullopt, ThemeColor::TextDim, ThemeColor::TextDim));
+  const flecs::entity editor = dev::detailEditor(ui, world.component<BoxVisual>(), "size.x");
+  ASSERT_TRUE(editor.is_valid());
+  inInspector(ui, [editor] {
+    editor.ensure<NumberField>().value = 77;
+    editor.emit<ValueChanged>({77});
+  });
+  frame();
+  frame();
+  EXPECT_EQ(part(variant, "bar").get<BoxVisual>().size.x, 77.0F);
+  EXPECT_EQ(part(card, "bar").get<BoxVisual>().size.x, 30.0F);
+  EXPECT_THAT(colors(), ElementsAre(std::nullopt, std::nullopt, ThemeColor::TextDim, ThemeColor::Focus));
+  chooseInTree(variant);
+  choose({0, 2});  // Add child > Text
+  EXPECT_THAT(templateRows().back(), ::testing::StartsWith("+ Text"));
+  chooseInTree(card);
+  EXPECT_TRUE(says("In template Card, 2 instances, 1 variant"));
+
+  // The base cannot go while the variant is there; undo takes the variant back.
+  pressButton("Delete");
+  EXPECT_TRUE(says("CardVariant is a variant of Card: delete it first"));
+  undo();
+  undo();
+  undo();
+  EXPECT_THAT(templateRows(), ElementsAre("Card"));
+  redo();
+  EXPECT_EQ(findTemplate(world, "CardVariant"), variant);
+  writeField<TextVisual>(part(card, "title"), "text", "\"Base\"");
+  frame();
+  EXPECT_EQ(part(variant, "title").get<TextVisual>().text, "Base") << "back with its base";
+}
+
+TEST_F(TemplateEditTest, AnInstanceWithItsChangesBecomesAVariantAndUndoTakesItBack) {
+  chooseInTree(two);  // its title says "Own"
+  choose({12});       // Make variant
+  const flecs::entity variant = dev::selected(ui);
+  ASSERT_TRUE(variant.has<Template>());
+  EXPECT_EQ(baseOf(variant), card);
+  EXPECT_EQ(part(variant, "title").get<TextVisual>().text, "Own");
+  EXPECT_EQ(templateOf(two), variant);
+  undo();
+  EXPECT_EQ(templateOf(two), card);
+  EXPECT_FALSE(findTemplate(world, "CardVariant").is_valid());
+  EXPECT_TRUE(isOverridden<TextVisual>(part(two, "title"), "text"));
+  redo();
+  EXPECT_EQ(templateOf(two), variant);
+  pressButton("Edit base");
+  EXPECT_EQ(dev::selected(ui), card);
+  // Only an instance's root or a template.
+  chooseInTree(part(one, "title"));
+  choose({12});
+  EXPECT_EQ(dev::selected(ui), part(one, "title"));
+  EXPECT_THAT(templatesOf(world), ElementsAre(card, variant));
+}
+
+TEST_F(TemplateEditTest, AVariantIsArrangedAroundWhatItsBaseHas) {
+  const flecs::entity variant = makeVariant(world, "Red", card);
+  const flecs::entity title = part(variant, "title");
+  const flecs::entity bar = part(variant, "bar");
+  chooseInTree(variant);
+  choose({0, 1});  // Add child > Box
+  const flecs::entity added = dev::selected(ui);
+  keyInTree(Key::Up, {.alt = true});
+  keyInTree(Key::Up, {.alt = true});
+  EXPECT_EQ(shownChildren(variant), (std::vector<flecs::entity>{added, title, bar}));
+  EXPECT_THAT(writeTemplate(variant).lost, ::testing::IsEmpty());
+  EXPECT_THAT(writeTemplate(variant).text, ::testing::HasSubstr("before(\"title\""));
+
+  // What the base has stays where it has it, by keys, drags and Cut.
+  chooseInTree(bar);
+  keyInTree(Key::Up, {.alt = true});
+  EXPECT_EQ(shownChildren(variant), (std::vector<flecs::entity>{added, title, bar}));
+  EXPECT_TRUE(says("It stays where Card has it"));
+  const flecs::entity tree = dev::templateTree(ui);
+  inInspector(ui, [&] {
+    tree.emit<TreeItemDropped>({.key = bar.id(), .target = title.id(), .place = TreeDropPlace::Before});
+  });
+  frame();
+  EXPECT_EQ(shownChildren(variant), (std::vector<flecs::entity>{added, title, bar}));
+  keyInTree(Key::X, primary());
+  chooseInTree(added);
+  keyInTree(Key::V, primary());
+  EXPECT_EQ(bar.parent(), variant);
+
+  // It can be left out, and comes back.
+  chooseInTree(title);
+  keyInTree(Key::Delete);
+  EXPECT_EQ(shownChildren(variant).size(), 2U);
+  EXPECT_TRUE(part(card, "title").is_valid());
+  EXPECT_THAT(writeTemplate(variant).text, ::testing::HasSubstr("without(\"title\")"));
+  undo();
+  EXPECT_EQ(part(variant, "title"), title);
+}
+
+// The rows of the detail panel's list of changes, and pressing their buttons.
+class ChangesListTest : public TemplateEditTest {
+ protected:
+  [[nodiscard]] flecs::entity list() const {
+    flecs::entity found;
+    dev::inspectorWindow(ui).world().each([&](flecs::entity e, const TextVisual& text) {
+      if (text.text.starts_with("Changes to ") || text.text.starts_with("Not here, ")) {
+        found = e.parent().parent();
+      }
+    });
+    return found;
+  }
+  [[nodiscard]] std::vector<std::pair<std::string, flecs::entity>> rowsAndButtons() const {
+    std::vector<std::pair<std::string, flecs::entity>> rows;
+    const flecs::entity section = list();
+    if (!section.is_valid()) {
+      return rows;
+    }
+    shownChildren(section).back().children([&](flecs::entity row) {
+      const std::vector<flecs::entity> parts = shownChildren(row);
+      if (parts.size() == 2) {
+        rows.emplace_back(parts[0].get<TextVisual>().text, parts[1]);
+      }
+    });
+    return rows;
+  }
+  [[nodiscard]] std::vector<std::string> rows() const {
+    std::vector<std::string> texts;
+    for (const auto& [text, button] : rowsAndButtons()) {
+      texts.push_back(text + " [" + button.get<Button>().label.get<TextVisual>().text + "]");
+    }
+    return texts;
+  }
+  void press(std::size_t row) {
+    const flecs::entity button = rowsAndButtons().at(row).second;
+    inInspector(ui, [button] {
+      Click click{};
+      bubble(button, click);
+    });
+    frame();
+    frame();
+  }
+};
+
+TEST_F(ChangesListTest, AFreshInstanceOrVariantHasNone) {
+  chooseInTree(one);
+  EXPECT_THAT(rows(), ElementsAre());
+  EXPECT_THAT(changesOf(one), ::testing::IsEmpty()) << "nothing of what layout did to it";
+  chooseInTree(makeVariant(world, "Red", card));
+  EXPECT_THAT(rows(), ElementsAre());
+  EXPECT_TRUE(says("Changes to Card (0)"));
+}
+
+TEST_F(ChangesListTest, WhatIsInViewStaysThereWhenTheListGrows) {
+  compose(card, Transform2D{}, ShadowVisual{}, Themed{}, LayoutItem{}, DrawOrder{}, Draggable{}, TextVisual{});
+  templateChanged(card);  // more than fits the panel
+  frame();
+  chooseInTree(one);
+  const flecs::entity area = list().parent().parent();
+  ASSERT_TRUE(area.has<ScrollContainer>());
+  inInspector(ui, [area] {
+    ScrollContainer& view = area.ensure<ScrollContainer>();
+    view.offset.y = view.target.y = 40;
+    area.modified<ScrollContainer>();
+  });
+  frame();
+  frame();
+  const flecs::entity editor = dev::detailEditor(ui, world.component<LayoutContainer>(), "gap");
+  ASSERT_TRUE(editor.is_valid());
+  ASSERT_EQ(area.get<ScrollContainer>().offset.y, 40.0F);
+  const float before = editor.get<WorldTransform2D>().matrix[2].y;
+  inInspector(ui, [editor] {
+    editor.ensure<NumberField>().value = 9;
+    editor.emit<ValueChanged>({9});
+  });
+  frame();
+  frame();
+  frame();
+  frame();
+  EXPECT_EQ(rows().size(), 1U);
+  EXPECT_NEAR(editor.get<WorldTransform2D>().matrix[2].y, before, 1.0F) << "to the pixel";
+}
+
+TEST_F(ChangesListTest, EveryChangeOfAVariantIsListedAndTakenBackAsAStep) {
+  const flecs::entity variant = makeVariant(world, "Red", card);
+  const flecs::entity instance = instantiate(panel, variant);
+  chooseInTree(variant);
+  writeField<TextVisual>(part(variant, "title"), "text", "\"Red\"");
+  part(variant, "title").add<Interactive>();
+  variant.remove<BoxVisual>();
+  part(variant, "bar").destruct();
+  spawn(variant, TextVisual{.text = "!"}, Part{"mark"});
+  templateChanged(variant);
+  chooseInTree(card);
+  chooseInTree(variant);
+  EXPECT_TRUE(says("Changes to Card (5)"));
+  const std::vector<std::string> all{"\xE2\x88\x92 BoxVisual [Restore]", "\xE2\x88\x92 bar [Restore]",
+                                     "title: TextVisual.text = \"Red\" [Revert]", "+ title: Interactive [Remove]",
+                                     "+ mark [Remove]"};
+  EXPECT_THAT(rows(), ::testing::UnorderedElementsAreArray(all));
+  const auto pressRow = [&](std::string_view start) {
+    const auto shown = rowsAndButtons();
+    const auto at = std::ranges::find_if(shown, [&](const auto& row) { return row.first.starts_with(start); });
+    ASSERT_NE(at, shown.end()) << start;
+    press(static_cast<std::size_t>(at - shown.begin()));
+  };
+
+  pressRow("\xE2\x88\x92 bar");
+  EXPECT_TRUE(part(variant, "bar").is_valid());
+  EXPECT_EQ(shownChildren(variant)[1], part(variant, "bar")) << "in its place, before what was added";
+  EXPECT_TRUE(part(instance, "bar").is_valid()) << "in the instances, too";
+  pressRow("\xE2\x88\x92 BoxVisual");
+  EXPECT_EQ(variant.get<BoxVisual>().color, card.get<BoxVisual>().color);
+  EXPECT_TRUE(instance.has<BoxVisual>());
+  pressRow("title: ");
+  EXPECT_EQ(part(instance, "title").get<TextVisual>().text, "Title");
+  pressRow("+ title");
+  EXPECT_FALSE(part(instance, "title").has<Interactive>());
+  pressRow("+ mark");
+  EXPECT_FALSE(part(instance, "mark").is_valid());
+  EXPECT_THAT(rows(), ElementsAre());
+  EXPECT_THAT(changesOf(variant), ::testing::IsEmpty());
+
+  for (int i = 0; i < 5; ++i) {
+    undo();
+  }
+  frame();
+  EXPECT_THAT(rows(), ::testing::UnorderedElementsAreArray(all));
+  EXPECT_EQ(part(instance, "title").get<TextVisual>().text, "Red");
+  EXPECT_FALSE(part(instance, "bar").is_valid());
+
+  // All at once, one step.
+  pressButton("Revert all changes");
+  EXPECT_THAT(changesOf(variant), ::testing::IsEmpty());
+  EXPECT_THAT(shownChildren(variant), ::testing::SizeIs(2));
+  undo();
+  frame();
+  EXPECT_THAT(rows(), ::testing::UnorderedElementsAreArray(all));
+}
+
+TEST_F(ChangesListTest, ARowSelectsItsEntityWhichSaysWhatIsGoneFromIt) {
+  chooseInTree(two);
+  EXPECT_THAT(rows(), ElementsAre("title: TextVisual.text = \"Own\" [Revert]"));
+  const flecs::entity row = rowsAndButtons().at(0).second.parent();
+  inInspector(ui, [row] { row.emit<Click>({}); });
+  frame();
+  frame();
+  EXPECT_EQ(dev::selected(ui), part(two, "title"));
+  EXPECT_THAT(rows(), ElementsAre()) << "its fields are marked below";
+  part(two, "title").remove<TextVisual>();
+  chooseInTree(two);
+  chooseInTree(part(two, "title"));
+  EXPECT_TRUE(says("Not here, unlike in Card (1)"));
+  EXPECT_THAT(rows(), ElementsAre("\xE2\x88\x92 TextVisual [Restore]"));
+  press(0);
+  EXPECT_EQ(part(two, "title").get<TextVisual>().text, "Title");
+}
+
+TEST_F(TemplateEditTest, AComponentTakenFromATemplateLeavesItsInstancesInTheSameFrame) {
+  chooseInTree(card);
+  flecs::entity remove;
+  dev::inspectorWindow(ui).world().each([&](flecs::entity e, const Tooltip& tip) {
+    remove = tip.text == "Remove BoxVisual" ? e : remove;
+  });
+  ASSERT_TRUE(remove.is_valid());
+  inInspector(ui, [remove] { remove.emit<Click>({}); });
+  frame();
+  EXPECT_FALSE(card.has<BoxVisual>());
+  EXPECT_FALSE(one.has<BoxVisual>());
+  undo();
+  EXPECT_EQ(one.get<BoxVisual>().color, (glm::vec4{1, 0, 0, 1}));
 }
 
 TEST_F(TemplateEditTest, ADeletedTemplatesNameTakenMeanwhileGetsANumber) {

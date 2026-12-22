@@ -83,10 +83,24 @@ work. This covers local commits only; pushing still needs the owner's go-ahead.
 
 ## Checks
 
-`tools/check.sh` decides whether a commit is good (guide, "Checking a commit"). Run it on the
-commit before pushing to `main`, in the background; the pre-push hook refuses commits that
-have not passed. Do not skip the hook (`--no-verify`) unless the owner says so. While working,
-single lanes (`tools/check.sh linux`) or `ctest` are enough. A failure is a finding: look for
+Run the full check (`tools/check.sh`, every lane; guide, "Checking a commit") only for a
+`git push` (owner, 2026-12-22): on the commit to be pushed, in the background, before pushing
+to `main`; the pre-push hook refuses commits that have not passed. Do not skip the hook
+(`--no-verify`) unless the owner says so.
+
+Otherwise, also before local commits and at the end of a task, build incrementally in the nix
+dev shell and run the unit tests:
+
+    nix develop .nix-profiles/dev -c cmake --build --preset debug
+    nix develop .nix-profiles/dev -c ctest --preset debug
+
+While iterating, only the tests concerned
+(`./build/debug/tests/plum_tests --gtest_filter=...`). Run a single lane
+(`tools/check.sh linux`) only when the change strictly needs it, i.e. the local build cannot
+show the problem: code for one platform, a GCC-only error, the web page. In a worktree the
+profile is the main checkout's (`<main checkout>/.nix-profiles/dev`).
+
+A failure is a finding: look for
 the cause, do not just run it again. Hosted CI is not part of verifying work at the moment
 (owner, 2026-12-22): no need to watch or wait for its runs.
 

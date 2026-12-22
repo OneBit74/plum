@@ -16,6 +16,8 @@
 
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/reflection.hpp"
+#include "entity_tree_walk.hpp"
+#include "template_nodes.hpp"
 #include "template_types.hpp"
 #include "value_json.hpp"
 
@@ -30,21 +32,109 @@ void TemplateBuilder::fail(std::string message) {
   }
 }
 
-flecs::entity TemplateBuilder::root(const std::string& name) {
-  if (replaces_.is_valid()) {
-    if (name != replaces_.name().c_str()) {
-      fail("the template is named '" + std::string{replaces_.name().c_str()} + "', not '" + name +
-           "' (a running application keeps its name)");
-      return {};
-    }
-    root_ = makeTemplate(world_, name + "__update");
-  } else {
-    root_ = makeTemplate(world_, name);
+std::string TemplateBuilder::nameToMake(const std::string& name) {
+  if (name.empty()) {
+    fail("a template needs a name");
+    return {};
   }
-  if (!root_.is_valid()) {
-    fail(name.empty() ? "a template needs a name" : "a template named '" + name + "' exists");
+  if (!replaces_.is_valid()) {
+    return name;
+  }
+  if (name != replaces_.name().c_str()) {
+    fail("the template is named '" + std::string{replaces_.name().c_str()} + "', not '" + name +
+         "' (a running application keeps its name)");
+    return {};
+  }
+  return name + "__update";
+}
+
+flecs::entity TemplateBuilder::root(const std::string& name) {
+  if (const std::string made = nameToMake(name); !made.empty()) {
+    root_ = makeTemplate(world_, made);
+    if (!root_.is_valid()) {
+      fail("a template named '" + name + "' exists");
+    }
   }
   return root_;
+}
+
+flecs::entity TemplateBuilder::variant(const std::string& name, const std::string& base) {
+  const std::string made = nameToMake(name);
+  if (made.empty()) {
+    return {};
+  }
+  const flecs::entity source = findTemplate(world_, base);
+  if (!source.is_valid()) {
+    fail("no template '" + base + "'");
+    return {};
+  }
+  if (replaces_.is_valid() && templateUses(source, replaces_)) {
+    fail("the template would be based on itself");
+    return {};
+  }
+  root_ = makeVariant(world_, made, source);
+  if (!root_.is_valid()) {
+    fail("a template named '" + name + "' exists");
+  }
+  return root_;
+}
+
+void TemplateBuilder::without(flecs::entity instance, const std::string& path) {
+  if (failed_) {
+    return;
+  }
+  if (path.empty()) {
+    fail("without(\"\") names no part");
+    return;
+  }
+  const flecs::entity found = at(instance, path);
+  if (failed_) {
+    return;
+  }
+  if (const flecs::entity node = nodeOf(found); !node.is_valid() || node.has<Template>()) {
+    fail("the part '" + path + "' is not from the template: leave it out of the file");
+    return;
+  }
+  found.destruct();
+}
+
+void TemplateBuilder::without(flecs::entity instance, const std::string& path, flecs::entity component) {
+  if (failed_) {
+    return;
+  }
+  const flecs::entity found = at(instance, path);
+  if (!failed_ && hasComponent(found, component)) {
+    found.remove(component);
+  }
+}
+
+TemplateBuilder::Place TemplateBuilder::before(flecs::entity instance, const std::string& path) {
+  if (failed_) {
+    return {};
+  }
+  if (path.empty()) {
+    fail("before(\"\") names no part");
+    return {};
+  }
+  const flecs::entity sibling = at(instance, path);
+  if (failed_) {
+    return {};
+  }
+  const flecs::entity parent = sibling.parent();
+  parent.add(flecs::OrderedChildren);  // what is made next comes last
+  return {.parent = parent, .sibling = sibling, .count = childrenOf(parent).size()};
+}
+
+void TemplateBuilder::place(const Place& place) {
+  if (failed_) {
+    return;
+  }
+  std::vector<flecs::entity> children = childrenOf(place.parent);
+  const auto added = children.begin() + static_cast<std::ptrdiff_t>(place.count);
+  std::rotate(std::ranges::find(children, place.sibling), added, children.end());
+  std::vector<flecs::entity_t> order;
+  std::ranges::transform(children, std::back_inserter(order), [](flecs::entity e) { return e.id(); });
+  ecs_set_child_order(world_, place.parent, order.data(), static_cast<std::int32_t>(order.size()));
 }
 
 flecs::entity TemplateBuilder::node(flecs::entity parent, const std::string& part) {
@@ -124,6 +214,9 @@ std::expected<flecs::entity, TemplateFileError> TemplateBuilder::finish() {
     if (failed_) {
       break;
     }
+    if (!link.entity.is_alive()) {
+      continue;  // left out again, by without()
+    }
     line_ = link.line;
     std::vector<flecs::entity> targets;
     for (const std::string& path : link.paths) {
@@ -160,12 +253,12 @@ using detail::ScratchValue;
 // What a file says, checked against the reflection but not yet against the templates and
 // parts it names. Building from it cannot fail halfway through a value.
 struct Item {
-  enum class Kind : std::uint8_t { Node, Use, At, Component, With, Link };
+  enum class Kind : std::uint8_t { Node, Use, Variant, At, Component, With, Without, Before, Link };
   Kind kind{Kind::Node};
   int line{0};
-  std::string name;  // node: part, use: template, at and with: path
-  std::string part;  // use
-  flecs::entity component{};
+  std::string name;  // node: part, use: template, variant: its own; else a path
+  std::string part;  // use; variant: its base
+  flecs::entity component{};  // component, with, link; without: none for a whole part
   std::size_t offset{0};  // with, link
   bool list{false};       // link
   std::shared_ptr<ScratchValue> value{};  // component, with; none for tags
@@ -198,13 +291,19 @@ class Parser {
     version();
     skip();
     const int line = lineHere();
-    if (word() != "node") {
-      fail("a template file starts with node(");
+    const std::string start = word();
+    if (start != "node" && start != "variant") {
+      fail("a template file starts with node( or variant(");
     }
     Item root;
     root.line = line;
     expect("(");
     root.name = string();
+    if (start == "variant") {
+      root.kind = Item::Kind::Variant;
+      expect(",");
+      root.part = string();
+    }
     items(root);
     skip();
     if (at_ != text_.size()) {
@@ -417,6 +516,25 @@ class Parser {
       expect("(");
       made.name = string();
       items(made);
+    } else if (name == "before") {
+      made.kind = Item::Kind::Before;
+      expect("(");
+      made.name = string();
+      items(made);
+      if (made.items.empty() || !std::ranges::all_of(made.items, [](const Item& child) {
+            return child.kind == Item::Kind::Node || child.kind == Item::Kind::Use;
+          })) {
+        fail("before() takes node() and use()");
+      }
+    } else if (name == "without") {
+      made.kind = Item::Kind::Without;
+      if (accept("<")) {
+        made.component = componentNamed(word());
+        expect(">");
+      }
+      expect("(");
+      made.name = string();
+      expect(")");
     } else if (name == "with") {
       made.kind = Item::Kind::With;
       const Field field = memberArgument(made.component);
@@ -767,6 +885,17 @@ void build(detail::TemplateBuilder& builder, flecs::world& world, flecs::entity 
       case Item::Kind::Node: build(builder, world, builder.node(entity, child.name), child); break;
       case Item::Kind::Use: build(builder, world, builder.use(entity, child.name, child.part), child); break;
       case Item::Kind::At: build(builder, world, builder.at(entity, child.name), child); break;
+      case Item::Kind::Before: {
+        const detail::TemplateBuilder::Place place = builder.before(entity, child.name);
+        build(builder, world, place.parent, child);
+        builder.place(place);
+        break;
+      }
+      case Item::Kind::Without:
+        child.component.is_valid() ? builder.without(entity, child.name, child.component)
+                                   : builder.without(entity, child.name);
+        break;
+      case Item::Kind::Variant: break;  // only a file's root
       case Item::Kind::Component: setComponent(world, entity, child); break;
       case Item::Kind::With:
         if (const flecs::entity target = builder.at(entity, child.name);
@@ -796,7 +925,8 @@ std::expected<flecs::entity, TemplateFileError> read(flecs::world& world, std::s
   }
   detail::TemplateBuilder builder{world, replaces};
   builder.setLine(file.line);
-  const flecs::entity root = builder.root(file.name);
+  const flecs::entity root =
+      file.kind == Item::Kind::Variant ? builder.variant(file.name, file.part) : builder.root(file.name);
   build(builder, world, root, file);
   return builder.finish();
 }

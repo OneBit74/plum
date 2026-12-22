@@ -1,0 +1,11 @@
+// PLUM template 1
+// A variant of button.plum: what it leaves out, changes and adds.
+variant("DangerButton", "Button",
+  without<Interactive>(""),
+  with<&BoxVisual::color>("", {0.8F, 0.1F, 0.1F, 1}),
+  with<&TextVisual::text>("label", "Delete"),
+  at("label", Hidden{}),
+  before("label",
+    node("mark", TextVisual{.text = "!"}),
+    node(BoxVisual{.size = {1, 8}})),
+  node("badge", BoxVisual{.size = {4, 4}}))

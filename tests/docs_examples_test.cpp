@@ -220,6 +220,21 @@ TEST_F(RecipeTest, TemplateInstancesKeepTheirNamesAndFollowTheTemplate) {
   EXPECT_TRUE(plum::isOverridden<plum::TextVisual>(plum::part(tags[1], "name"), "text"));
 }
 
+TEST_F(RecipeTest, AVariantFollowsItsBaseExceptForWhatItChanges) {
+  const flecs::entity row = build("recipe-variants");
+  const flecs::entity tag = plum::findTemplate(world, "PlainTag");
+  const flecs::entity urgent = plum::findTemplate(world, "UrgentTag");
+  EXPECT_EQ(plum::baseOf(urgent), tag);
+  const auto tags = all(row, [](flecs::entity e) { return plum::instanceRoot(e) == e; });
+  ASSERT_EQ(tags.size(), 2U);
+  EXPECT_EQ(plum::templateOf(tags[1]), urgent);
+  EXPECT_EQ(tags[1].get<plum::Themed>().box, plum::ThemeColor::Danger);
+  EXPECT_EQ(tags[1].get<plum::Themed>().radius, plum::ThemeRadius::Round) << "the base's change";
+  EXPECT_EQ(text(plum::part(tags[1], "name")), "Urgent");
+  EXPECT_EQ(text(plum::part(tags[1], "mark")), "!");
+  EXPECT_FALSE(plum::part(tags[0], "mark").is_valid());
+}
+
 TEST_F(RecipeTest, EachStepperCountsThroughItsBehavior) {
   const flecs::entity row = build("recipe-behaviors");
   const auto steppers = all(row, [](flecs::entity e) { return plum::instanceRoot(e) == e; });

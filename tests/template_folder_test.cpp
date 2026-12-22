@@ -98,11 +98,11 @@ TEST_F(TemplateFolderTest, TemplatesAreListedInTheOrderTheyWereMade) {
 
 TEST_F(TemplateFolderTest, AFolderIsCompiledInAndDefinedInTheOrderItNeeds) {
   const TemplateFolder& folder = testTemplates();
-  ASSERT_THAT(folder.files, SizeIs(2));
+  ASSERT_THAT(folder.files, SizeIs(4));
   EXPECT_EQ(folder.files[0].file, "button.plum");
   EXPECT_EQ(folder.directory, PLUM_DEV_TOOLS != 0 ? PLUM_TEMPLATE_FILES_DIR : "");
-  // Card uses Button: also when it comes first.
-  const std::array reversed{folder.files[1], folder.files[0]};
+  // Panel uses a variant of Button and Card, which uses Button: also when they come first.
+  const std::array reversed{folder.files[3], folder.files[2], folder.files[1], folder.files[0]};
   EXPECT_THAT(defineTemplates(world, {.directory = "somewhere", .files = reversed}), IsEmpty());
   const flecs::entity card = findTemplate(world, "Card");
   ASSERT_TRUE(card.is_valid());
@@ -111,14 +111,16 @@ TEST_F(TemplateFolderTest, AFolderIsCompiledInAndDefinedInTheOrderItNeeds) {
   EXPECT_FALSE(instantiate(world.entity(), card).has<TemplateSource>());
 
   const std::vector<TemplateProblem> again = defineTemplates(world, folder);
-  ASSERT_THAT(again, SizeIs(2));
+  ASSERT_THAT(again, SizeIs(4));
   EXPECT_THAT(again[0].message, HasSubstr("exists"));
   // Alone, it says what it lacks.
   flecs::world other;
   const std::vector<TemplateProblem> lacking = defineTemplates(other, {.directory = {}, .files = folder.files.subspan(1)});
-  ASSERT_THAT(lacking, SizeIs(1));
+  ASSERT_THAT(lacking, SizeIs(3));
   EXPECT_EQ(lacking[0].file, "card.plum");
   EXPECT_EQ(lacking[0].message, "no template 'Button'");
+  EXPECT_EQ(lacking[1].file, "danger_button.plum") << "its base";
+  EXPECT_EQ(lacking[1].message, "no template 'Button'");
 }
 
 // --- updateTemplate ---------------------------------------------------------------------------
@@ -213,6 +215,40 @@ TEST_F(TemplateFolderTest, NestedInstancesGetAndLoseOverrides) {
   EXPECT_EQ(part(instance, "no.label").get<TextVisual>().text, "No");
 }
 
+TEST_F(TemplateFolderTest, AVariantIsUpdatedInPlaceAndCanChangeItsBase) {
+  const flecs::entity button = read(R"(node("Button", BoxVisual{}, node("icon", Hidden{}),
+    node("label", TextVisual{.text = "Button"})))");
+  const flecs::entity link = read(R"(node("Link", node("label", TextVisual{.text = "Link"})))");
+  const flecs::entity danger = read(R"(variant("Danger", "Button", without("icon"),
+    with<&TextVisual::text>("label", "Delete")))");
+  const flecs::entity instance = instantiate(world.entity(), danger);
+  const flecs::entity label = part(instance, "label");
+  EXPECT_FALSE(part(instance, "icon").is_valid());
+
+  // The icon again, a mark before the label, the label's own text gone.
+  update(danger, R"(variant("Danger", "Button", before("label", node("mark", TextVisual{.text = "!"}))))");
+  EXPECT_THAT(textsOf(instance), ElementsAre("-", "!", "Button"));
+  EXPECT_EQ(part(instance, "label"), label) << "the same entity";
+  ASSERT_TRUE(writeField<TextVisual>(part(button, "label"), "text", "\"Press\""));
+  syncTemplates(world);
+  EXPECT_THAT(textsOf(instance), ElementsAre("-", "!", "Press"));
+
+  // Another base, then none, then one again.
+  update(danger, R"(variant("Danger", "Link", before("label", node("mark", TextVisual{.text = "!"}))))");
+  EXPECT_EQ(baseOf(danger), link);
+  EXPECT_THAT(textsOf(instance), ElementsAre("!", "Link"));
+  ASSERT_TRUE(writeField<TextVisual>(part(link, "label"), "text", "\"Go\""));
+  syncTemplates(world);
+  EXPECT_THAT(textsOf(instance), ElementsAre("!", "Go"));
+  update(danger, R"(node("Danger", node("label", TextVisual{.text = "Alone"})))");
+  EXPECT_FALSE(baseOf(danger).is_valid());
+  EXPECT_THAT(textsOf(instance), ElementsAre("Alone"));
+  update(danger, R"(variant("Danger", "Button"))");
+  EXPECT_EQ(baseOf(danger), button);
+  EXPECT_THAT(textsOf(instance), ElementsAre("-", "Press"));
+  EXPECT_EQ(templateOf(instance), danger);
+}
+
 TEST_F(TemplateFolderTest, WhatFilesCannotHoldStays) {
   const flecs::entity card = read(R"(node("Card", node("title", TextVisual{.text = "Title"})))");
   struct Undescribed {
@@ -234,6 +270,7 @@ TEST_F(TemplateFolderTest, AnUpdateWithAnErrorChangesNothing) {
       {"node(\"Other\")", "is named 'Inner', not 'Other'"},
       {"node(\"Inner\", use(\"Inner\", \"\"))", "would contain itself"},
       {"node(\"Inner\", node(\"y\"),\n use(\"Outer\", \"\"))", "would contain itself"},
+      {"variant(\"Inner\", \"Outer\")", "would be based on itself"},
   };
   for (const auto& [text, message] : cases) {
     const auto updated = updateTemplate(inner, text);
@@ -325,6 +362,39 @@ TEST_F(TemplateWatchTest, FilesThatUseEachOtherAreTakenInAnyOrder) {
   write("parts/button.plum", kButton);
   EXPECT_THAT(next(2), ElementsAre("a_bar.plum ok", "parts/button.plum ok"));
   EXPECT_EQ(part(instance, "ok.label").get<TextVisual>().text, "OK");
+}
+
+TEST_F(TemplateWatchTest, AVariantFollowsTheFileOfItsBase) {
+  write("a_danger.plum", R"(variant("Danger", "Button", with<&TextVisual::text>("label", "Delete")))");
+  watch();
+  EXPECT_THAT(next(), ElementsAre("a_danger.plum:1: no template 'Button'"));
+  write("button.plum", R"(node("Button", node("icon", Hidden{}), node("label", TextVisual{.text = "Button"})))");
+  EXPECT_THAT(next(2), ElementsAre("a_danger.plum ok", "button.plum ok"));
+  const flecs::entity danger = findTemplate(world, "Danger");
+  const flecs::entity instance = instantiate(world.entity(), danger);
+  EXPECT_THAT(textsOf(instance), ElementsAre("-", "Delete"));
+  EXPECT_FALSE(dev::hasUnsavedChanges(danger));
+
+  // The base's file changes: the variant and its instance follow, its own file still fits.
+  write("button.plum", R"(node("Button", node("icon", Hidden{}), node("more", TextVisual{.text = "More"}),
+    node("label", TextVisual{.text = "Press", .size = 20})))");
+  EXPECT_THAT(next(), ElementsAre("button.plum ok"));
+  EXPECT_THAT(textsOf(instance), ElementsAre("-", "More", "Delete"));
+  EXPECT_EQ(part(instance, "label").get<TextVisual>().size, 20.0F);
+  EXPECT_FALSE(dev::hasUnsavedChanges(danger));
+
+  // Changed in the application and saved: only what differs from the base.
+  part(danger, "icon").destruct();
+  templateChanged(danger);
+  EXPECT_TRUE(dev::hasUnsavedChanges(danger));
+  EXPECT_EQ(dev::saveTemplate(danger).status, dev::SaveStatus::Saved);
+  EXPECT_THAT(content("a_danger.plum"),
+              HasSubstr(R"(variant("Danger", "Button", without("icon"), with<&TextVisual::text>("label", "Delete")))"));
+  EXPECT_THAT(settle(), IsEmpty());
+
+  // The base loses the label: the variant's file does not fit any more.
+  write("button.plum", R"(node("Button", node("icon", Hidden{})))");
+  EXPECT_THAT(next(2), ElementsAre("a_danger.plum:2: no part 'label'", "button.plum ok"));
 }
 
 TEST_F(TemplateWatchTest, ChangesAreSavedBackToTheFile) {

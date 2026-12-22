@@ -58,6 +58,7 @@ ctest --preset debug                         # unit tests (+ GPU tests, label "g
 ./build/debug/examples/paint/paint           # a small paint program: brush strokes, palette, brush size
 ./build/debug/examples/plum/plum_fruit       # a plum drawn from boxes and paths
 ./build/release/bench/ui_bench [rows] [frames] [static] [ui]  # frame-phase timings of a realistic screen (GPU)
+./build/release/bench/template_bench                     # templates, variants and their instances (no GPU)
 nix build                                    # package build, runs the non-GPU tests
 ```
 
@@ -2061,7 +2062,12 @@ plum::writeField<plum::BoxVisual>(card, "color", R"({"x":1,"y":0,"z":0,"w":1})")
 | `makeTemplate(world, name, components...)` | A new template (invalid when the name is taken) with `components` on its root (`compose`). It is a hidden flecs prefab under `plum.templates`: its contents are made with `spawn(template, ...)`, `makeLabel(template, ...)` and the like, and the engine's systems, layout and widgets never run on it, so it holds a widget's component (`Checkbox{...}`), not the parts the widget makes. |
 | `findTemplate(world, name)`, `templatesOf(world)`, `templateScope(world)` | A template by name; all of them in the order made; the scope entity that holds them. |
 | `instantiate(parent, template, components...)` | An instance (with its [behaviors](#behaviors) run) as the last child of `parent`: copied by the rules of [`cloneSubtree`](#copying-an-entity-with-its-subtree) (root without a name, references inside the template pointing into the instance), each entity marked `InstanceOf`; `components` go on its root. Works in event handlers. Into a template's entity it makes a nested instance. Invalid when the template would end up inside itself (also through other templates). |
-| `makeTemplateFrom(source, name, makeInstance)` | A new template with a copy of `source`'s subtree: an entity of the scene, or a template to duplicate. Instances of other templates in it become nested instances; `Persist` is left out. With `makeInstance` the source becomes the first instance in place, keeping its handlers and state. Invalid when the name is empty or taken. |
+| `makeTemplateFrom(source, name, makeInstance)` | A new template with a copy of `source`'s subtree: an entity of the scene, or a template to duplicate (a variant's copy is a variant of the same base). Instances of other templates in it become nested instances; `Persist` is left out. With `makeInstance` the source becomes the first instance in place, keeping its handlers and state. Invalid when the name is empty or taken. |
+| `makeVariant(world, name, base, components...)` | A [variant](#variants-a-template-based-on-another) of the template `base`, with `components` on its root. Invalid when the name is taken or `base` is no template. |
+| `makeVariantFrom(instance, name)` | A variant with what `instance` (an instance's root in the scene) changed, added and removed; the instance becomes its first one, in place, keeping its handlers, state, position and part name. |
+| `baseOf(template)`, `variantsOf(template)` | The template a variant is based on (invalid for others); the direct variants of a template. |
+| `changesOf(instance)` | What an instance or a variant does differently from its template, as `TemplateChange{kind, entity, component, field, node}`: a field, a component added or removed, an entity added or removed. For tools: it compares every field. |
+| `removedParts(entity)`, `restorePart(instance, node)` | The template's children an entity of an instance (or variant) lacks; puts one back in its place. |
 | `copyIntoTemplate(source, parent)` | A copy of `source` as the last child of a template's entity: nested instances stay instances, a template becomes a nested instance, part names already taken get a number. Invalid outside templates and when a template would contain itself. |
 | `renameTemplate(template, name)` | Another name; false when empty or taken. Instances and templates that use it follow, `findTemplate("old name")` in code does not. |
 | `instancesOf(template)`, `usesTemplate(template, other)` | The instances in the scene; whether a template is or contains `other`. |
@@ -2088,11 +2094,42 @@ What a sync does, per template entity and instance entity:
   the inner template reaches it, which counts as a change of the outer one, whose instances
   follow in the same sync. The outer template's values for the inner instance (a toolbar's
   "Save" label) are overrides there.
-- A deleted template leaves its instances as plain entities.
+- A deleted template leaves its instances as plain entities, and its variants as templates of
+  their own.
 - **Change what the engine derives from:** a field the engine writes in instances from
   another component (`BoxVisual::color` under `Themed`) differs from the template's raw
   value, so a template change of it meets "another value" and is kept as an override.
   Change the source instead (`Themed::box`), as the recipe does.
+
+#### Variants: a template based on another
+
+A variant is a template that follows another one, its **base**, except for what it changes:
+a danger button that gets every later change of the button but keeps its own color. See the
+recipe [Variants](#variants-one-template-based-on-another).
+
+```cpp
+const flecs::entity danger = plum::makeVariant(world, "DangerButton", button);
+plum::writeField<plum::Themed>(danger, "box", R"(["Danger"])");          // changes a value
+plum::spawn(danger, plum::TextVisual{.text = "!"}, plum::Part{"mark"});  // adds an entity
+plum::part(danger, "icon").destruct();                                   // removes one
+plum::templateChanged(danger);  // after spawn and destruct, when there are instances
+```
+
+- It can change, add and remove anything at any depth, also inside nested instances
+  (`part(danger, "save.label")`). What it did stays when the base changes; the rest follows,
+  in the same sync, as do the instances of the variant.
+- Instances of a variant are instances of the variant, not of the base: `templateOf` gives
+  the variant, `instancesOf(base)` does not list them. A variant can be the base of others.
+- `makeVariant(world, name, base, Themed{...})` replaces whole components, as `instantiate`
+  does: fields left at their defaults are the variant's own values too. Change a single
+  field with `writeField` or `ensure`.
+- A child the variant adds stays before the base's child that follows it, and at the end
+  when none does, whatever the base inserts. (The same holds for children a template adds to
+  an instance nested in it; children the application adds to an instance in the scene keep
+  their position by count.)
+- **Cost:** none for using one. A variant is a complete template, so making an instance of
+  it, laying it out and drawing it cost what they cost for a plain template. A change of the
+  base is synced into each variant once; each variant takes the memory of one more template.
 
 ### Behaviors
 
@@ -2164,12 +2201,25 @@ node("Card",                                          // the template's name
   node("grip", Draggable{}, link<&Draggable::target>("title")))  // refers to a part
 ```
 
+A file can also hold a [variant](#variants-a-template-based-on-another): what it says is done
+to a copy of the base, and the rest follows the base.
+
+```cpp
+// PLUM template 1
+variant("DangerButton", "Button",                     // its name, and its base's
+  without("icon"),                                    // leaves out a part
+  without<Tooltip>("label"),                          // leaves out a component of a part
+  with<&Themed::box>("", ThemeColor::Danger),         // changes a field
+  before("label", node("mark", TextVisual{.text = "!"})),  // more entities, before a part
+  node("badge", BoxVisual{.size = {8, 8}}))           // more entities, at the end
+```
+
 Compiled in, the file costs no parsing and needs no file at run time (nor on the web), and
 the compiler reports a misspelled field or a wrong type at its line in the file:
 
 ```cpp
 using namespace plum;
-using namespace plum::template_file;  // node, use, at, with, link, infinity
+using namespace plum::template_file;  // node, use, variant, at, with, without, before, link, infinity
 const auto card = defineTemplate(world,
 #include "card.plum"
 );
@@ -2188,15 +2238,18 @@ if (!card) {
 |---|---|
 | `node("part", ...)`, `node(...)` | An entity with its components and children; the string is its `Part` name (of the outermost one: the template's name). |
 | `use("Template", "part", ...)` | An instance of a template that exists already; `""` for no part name. A component in it replaces the template's whole value. |
-| `with<&C::field>("part", value)` | One field of a part of that instance, recorded as an override; `""` is the instance's root. |
+| `variant("Name", "Base", ...)` | Instead of the outermost `node`: a variant of the template `Base`, which exists already. Inside, everything that is allowed in `use`. |
+| `with<&C::field>("part", value)` | One field of a part of that instance (or variant), recorded as an override; `""` is the instance's root. |
 | `at("part", ...)` | Components and children for a part inside that instance. |
+| `without("part")`, `without<C>("part")` | Leaves out a part of that instance with all below it, or the component `C` of one (`""`: of the root). |
+| `before("part", node(...), use(...)...)` | Adds entities beside a part, before it; those written without `before` come last. |
 | `link<&C::field>("part")` | Points an entity field (`Draggable::target`, `StateFrom::source`, `Button::label`...) at a part of the template, or a list of them (`PathThrough::points`) at several; `""` is the template's root. Written after the component. |
 
 | Function | Meaning |
 |---|---|
-| `defineTemplate(world, node(...))` | Makes the template of a compiled file. |
+| `defineTemplate(world, node(...))`, `defineTemplate(world, variant(...))` | Makes the template of a compiled file. |
 | `readTemplate(world, text)` | Makes the template a text describes. |
-| `updateTemplate(template, text)` | Makes an existing template what a text describes, in place (`std::expected<void, TemplateFileError>`): its entities are found again by their `Part`, else by their contents or their place, so instances follow in the next sync and keep their overrides. What the text does not describe goes; event handlers and what files cannot hold stay. The name must stay the same. |
+| `updateTemplate(template, text)` | Makes an existing template what a text describes, in place (`std::expected<void, TemplateFileError>`): its entities are found again by their `Part`, else by their contents or their place, so instances follow in the next sync and keep their overrides. What the text does not describe goes; event handlers and what files cannot hold stay. A variant can get another base, or become a template of its own and back (entities from the old base are then replaced). The name must stay the same. |
 | `writeTemplate(template)` | `TemplateText{text, lost}`: the template as a file, with the fields that differ from their defaults, and one sentence for everything the file does not hold. |
 
 Both makers return `std::expected<flecs::entity, TemplateFileError>` (`{line, message}`; line
@@ -2217,8 +2270,10 @@ What a file may hold, so that both ways accept it:
   (`game::Health{...}`).
 
 `writeTemplate` does not keep comments. It lists as lost: components nobody described, event
-handlers, entity names (parts are named by `Part`), references out of the template, and
-components or entities a nested instance lacks. Entities that others refer to and that have
+handlers, entity names (parts are named by `Part`), references out of the template, and what
+an instance or variant did with entities that have no `Part` to name them by (changed or
+removed one, put something before it) or moved to another place. A variant is written as its
+differences from the base only. Entities that others refer to and that have
 no `Part` get a part name in the file.
 
 #### A folder of template files
@@ -3164,7 +3219,7 @@ changed rows are touched. Keys are unique within a tree.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `items` | `std::vector<TreeItem>` | empty | Depth first. `TreeItem{key, label, depth, hasChildren, icon}`; `icon` is an index into `icons` (`-1`: none). |
+| `items` | `std::vector<TreeItem>` | empty | Depth first. `TreeItem{key, label, depth, hasChildren, icon, color}`; `icon` is an index into `icons` (`-1`: none), `color` a `ThemeColor` for the label (unset: `Text`; say what it means in words too). |
 | `expanded` | `std::vector<std::uint64_t>` | empty | Keys of the expanded items. |
 | `selected` | `std::optional<std::uint64_t>` | none | The selected item's key. |
 | `size` | `float` | `0` | Text size, pixels per em. 0: the theme's `textSize`. |
@@ -3447,6 +3502,42 @@ plum::writeField<plum::Themed>(plum::part(tag, "dot"), "box", R"(["Accent"])");
 ```
 
 <img src="images/recipe-templates.png" width="329" alt="Three tags made from one template">
+<!-- /guide-example -->
+
+### Variants: one template based on another
+
+A tag and a variant of it, which has a color of its own and a mark before the name. A
+change to the base (rounder, wider) reaches both (see
+[Variants](#variants-a-template-based-on-another)).
+
+<!-- guide-example: recipe-variants -->
+```cpp
+flecs::world world = root.world();
+const flecs::entity tag = plum::makeTemplate(
+    world, "PlainTag",
+    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = {10, 4, 10, 4}, .gap = 6,
+                          .align = plum::LayoutAlign::Center},
+    plum::surface(plum::ThemeColor::Raised));
+plum::makeLabel(tag, "Tag").set<plum::Part>({"name"});
+
+// The variant: a template of its own that follows the tag, except for its color, its
+// name and the mark it adds.
+const flecs::entity urgent = plum::makeVariant(world, "UrgentTag", tag);
+plum::writeField<plum::Themed>(urgent, "box", R"(["Danger"])");
+plum::writeField<plum::TextVisual>(plum::part(urgent, "name"), "text", "\"Urgent\"");
+plum::makeLabel(urgent, "!").set<plum::Part>({"mark"});
+
+const flecs::entity row = plum::spawn(
+    root, plum::Transform2D{.position = {20, 20}},
+    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = glm::vec4{12}, .gap = 8},
+    plum::LayoutItem{plum::SizeRule::fit(), plum::SizeRule::fit()});
+plum::instantiate(row, tag);
+plum::instantiate(row, urgent);
+// Round corners for the tag: the variant and its instances get them too.
+plum::writeField<plum::Themed>(tag, "radius", R"(["Round"])");
+```
+
+<img src="images/recipe-variants.png" width="221" alt="A tag and its variant">
 <!-- /guide-example -->
 
 ### Behaviors: code behind a template
@@ -4259,8 +4350,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     Column, Button: the last child, then selected), **Duplicate**, **Copy**, **Cut**,
     **Paste** (as the selection's last child; after Cut it moves the entity itself),
     **Move up** / **Move down** (among the siblings the tree shows), **Delete** (the parent
-    is selected); **Add instance** (of a template), **Make template** and **Edit template**
-    (see *Editing templates*). Keys in the tree: Delete, Ctrl+D, Ctrl+C, Ctrl+X, Ctrl+V (Cmd on a Mac),
+    is selected); **Add instance** (of a template), **Make template**, **Make variant** and
+    **Edit template** (see *Editing templates*). Keys in the tree: Delete, Ctrl+D, Ctrl+C, Ctrl+X, Ctrl+V (Cmd on a Mac),
     Alt+Up / Alt+Down.
   - The tree's roots (the application's root, its native windows) and widget parts are
     not moved, copied or deleted; nothing goes into its own subtree.
@@ -4398,8 +4489,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   of another template), next to the entity tree and edited like it: select an entity and
   change its components in the detail panel, drag, use the menu and the keys. Every
   instance follows in the same frame, and every edit is an undo step.
-  - Buttons: **New** (an empty template), **Duplicate**, **Delete** (refused while another
-    template uses it; its instances stay as plain entities and its file stays), **Save**
+  - Buttons: **New** (an empty template), **New variant** (below), **Duplicate**, **Delete**
+    (refused while another template uses it or is a variant of it; its instances stay as plain entities and its file stays), **Save**
     (`saveTemplate`: to its file, a new template to a file named after it in the first
     watched folder). A dot after the name: changed since it was saved. When saving would
     lose something (comments, what files cannot hold) it says what, and **Save anyway**
@@ -4415,6 +4506,25 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     first instance it becomes; it keeps its event handlers and state. The template is named
     after it (its name, its part's name, or what it is). **Add instance** puts an instance
     of a template into the selected entity, also into another template's.
+  - **Composing [variants](#variants-a-template-based-on-another):** **New variant** (the
+    button, or the menu of a template) makes one of the selected template and puts the focus
+    on its name. **Make variant** (the menu of an instance in the application) turns what was
+    changed, added and deleted in that instance into a variant whose first instance it
+    becomes: try it out in the real screen, then keep it. **Duplicate** of a variant is
+    another variant of the same base. A variant is listed after its base as
+    `Danger : Button` and edited like any template: change values, add children or
+    instances, drag what you added before or after what the base has, delete what it should
+    leave out. In its rows, and in those of instances inside templates, what is as in the
+    base is dimmed, what differs is highlighted, and `+` marks what was added. **Edit base**
+    goes to the same entity of the base.
+  - **Changes to Card (4)**, above the components when the root of a variant or an instance is
+    selected, lists everything it does differently: a field with its value, `+` for added and
+    `−` for removed components and entities. **Revert**, **Remove** or **Restore** takes one of
+    them back, **Revert all changes** all in one undo step; a click on a row selects the
+    entity. An entity inside an instance that lacks something shows only that (*Not here,
+    unlike in Card*).
+  - What a variant or a nested instance has from its template stays where it is: a file could
+    not hold it moved, so drags, Alt+Up / Alt+Down and Cut are refused with a note.
   - Entities can be copied between the scene and a template, not moved. No template gets
     into itself.
   - For a template the **render view** shows an instance made for it: clicks in it select

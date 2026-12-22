@@ -560,6 +560,31 @@ TEST_F(TreeViewTest, IconsStandBeforeTheLabelAndFollowTheItems) {
   EXPECT_TRUE(icon(1).get<plum::PathVisual>().stroke.has_value());
 }
 
+TEST_F(TreeViewTest, AnItemsColorIsItsLabelsUnlessItIsSelected) {
+  const auto color = [&](std::uint64_t key) { return label(key).get<plum::Themed>().text; };
+  EXPECT_EQ(color(1), plum::ThemeColor::Text);
+  tree.ensure<TreeView>().items[0].color = plum::ThemeColor::Focus;
+  tree.modified<TreeView>();
+  frame();
+  EXPECT_EQ(color(1), plum::ThemeColor::Focus);
+  tree.ensure<TreeView>().selected = 1;
+  tree.modified<TreeView>();
+  frame();
+  EXPECT_EQ(color(1), plum::ThemeColor::TextOnAccent);
+  tree.ensure<TreeView>().items[0].color = plum::ThemeColor::TextDim;
+  tree.modified<TreeView>();
+  frame();
+  EXPECT_EQ(color(1), plum::ThemeColor::TextOnAccent) << "readable on the selection";
+  tree.ensure<TreeView>().selected.reset();
+  tree.modified<TreeView>();
+  frame();
+  EXPECT_EQ(color(1), plum::ThemeColor::TextDim);
+  tree.ensure<TreeView>().items[0].color.reset();
+  tree.modified<TreeView>();
+  frame();
+  EXPECT_EQ(color(1), plum::ThemeColor::Text);
+}
+
 TEST_F(TreeViewTest, RowsAreKeptPerKeyWhenItemsChange) {
   click(center(label(4)));
   const flecs::entity vegetables = row(4);

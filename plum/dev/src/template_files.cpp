@@ -197,20 +197,6 @@ std::string fileNameFor(std::string_view name) {
   return file + ".plum";
 }
 
-// Whether `templ` holds an instance of `used`, also inside those of other templates.
-bool uses(flecs::entity templ, flecs::entity used) {
-  bool found = false;
-  templ.children([&](flecs::entity child) {
-    if (found) {
-      return;
-    }
-    const flecs::entity from = templateOf(child);
-    found = from.is_valid() && (from == used || uses(from, used));
-    found = found || uses(child, used);
-  });
-  return found;
-}
-
 class Folder : public std::enable_shared_from_this<Folder> {
  public:
   Folder(flecs::world& world, std::string_view directory, TemplateWatchConfig config)
@@ -403,7 +389,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
         }
         for (const auto& [other, user] : files_) {
           if (other != name && user.problem.empty() && !edited.contains(other) && user.templ.is_valid() &&
-              user.templ.is_alive() && !std::ranges::contains(next, other) && uses(user.templ, file.templ)) {
+              user.templ.is_alive() && !std::ranges::contains(next, other) && usesTemplate(user.templ, file.templ)) {
             next.push_back(other);
           }
         }

@@ -531,6 +531,10 @@ struct TreeItem {
   bool hasChildren{false};
   /// Drawn before the label: an index into TreeView::icons; -1 (or out of range): none.
   int icon{-1};
+  /// The label's color role: a changed file, something ignored... Unset: Text. The selected
+  /// row's label keeps the color of the selection. Not the only sign of what it means:
+  /// screen readers and some eyes do not tell it.
+  std::optional<ThemeColor> color{};
 
   friend bool operator==(const TreeItem&, const TreeItem&) = default;
 };

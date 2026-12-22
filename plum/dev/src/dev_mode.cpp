@@ -190,7 +190,7 @@ class Inspector final : public DevHooks {
     }
     if (detail_) {
       detail_->show(selected());
-      detail_->refresh();
+      detail_->refresh(input.seconds);
     }
     if (RenderView* render = renderPanel()) {
       view_->showSelection(ui);
@@ -632,7 +632,8 @@ class Inspector final : public DevHooks {
   TemplatePreview preview_{state_};
   EntitiesPanel entities_{state_};
   TreeCommands commands_{state_, [this](flecs::entity templ) { templates_->remove(templ); },
-                         [this](flecs::entity picked) { detail_->show(picked); }};
+                         [this](flecs::entity picked) { detail_->show(picked); },
+                         [this](const std::string& why) { templates_->say(why); }};
   flecs::entity selectSwitch_;
   bool keysToInspector_{false};
   bool enabled_{false};

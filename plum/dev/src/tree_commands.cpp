@@ -12,7 +12,9 @@ namespace plum::dev {
 
 void TreeCommands::connect(flecs::entity tree, flecs::entity scroll, float textSize) {
   tree.observe<TreeItemDropped>([this](TreeItemDropped& dropped) {
-    editor_.move(appEntity(dropped.key), appEntity(dropped.target), dropped.place);
+    if (!refuseMove(appEntity(dropped.key))) {
+      editor_.move(appEntity(dropped.key), appEntity(dropped.target), dropped.place);
+    }
   });
   scroll.set<ContextMenu>({.items = treeMenuItems({}, {}), .size = textSize});
   tree.observe<ContextRequested>([this, tree, scroll](ContextRequested& request) {
@@ -39,6 +41,17 @@ flecs::entity TreeCommands::appEntity(std::uint64_t key) const {
   return state_.appRoot.is_valid() ? flecs::entity{state_.appRoot.world().c_ptr(), key} : flecs::entity{};
 }
 
+bool TreeCommands::refuseMove(flecs::entity entity) {
+  if (!isInherited(entity)) {
+    refused_("");
+    return false;
+  }
+  const flecs::entity from = templateOf(entity);
+  refused_("It stays where " + std::string{from.name().c_str()} + " has it: a template file cannot move it. "
+           "Move it there, or leave it out here (Delete) and add another.");
+  return true;
+}
+
 // A structure edit of the selection (menu or key), then the selection where the edit went.
 void TreeCommands::run(const TreeCommand& chosen) {
   const TreeMenu command = chosen.command;
@@ -54,6 +67,7 @@ void TreeCommands::run(const TreeCommand& chosen) {
       break;
     }
     case TreeMenu::MakeTemplate: next = editor_.makeTemplate(target); break;
+    case TreeMenu::MakeVariant: next = editor_.variant(target); break;
     case TreeMenu::EditTemplate:
       if (templateOf(target).is_valid()) {
         next = target.world().entity(target.get<InstanceOf>().node);
@@ -64,7 +78,7 @@ void TreeCommands::run(const TreeCommand& chosen) {
     case TreeMenu::Cut:
       if (StructureEditor::canCopy(target)) {
         clipboard_ = target;
-        cut_ = command == TreeMenu::Cut && StructureEditor::canMove(target);
+        cut_ = command == TreeMenu::Cut && !refuseMove(target) && StructureEditor::canPlace(target);
       }
       break;
     case TreeMenu::Paste:
@@ -75,8 +89,12 @@ void TreeCommands::run(const TreeCommand& chosen) {
         next = editor_.paste(clipboard_, target);
       }
       break;
-    case TreeMenu::MoveUp: editor_.step(target, -1); break;
-    case TreeMenu::MoveDown: editor_.step(target, 1); break;
+    case TreeMenu::MoveUp:
+    case TreeMenu::MoveDown:
+      if (!refuseMove(target)) {
+        editor_.step(target, command == TreeMenu::MoveUp ? -1 : 1);
+      }
+      break;
     case TreeMenu::Delete: {
       if (target.is_valid() && target.has<Template>()) {
         removeTemplate_(target);

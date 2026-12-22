@@ -74,7 +74,7 @@ struct Cloner {
       }
       const flecs::entity component = id.entity();
       managed = managed || component.has<MakesParts>();
-      if (!detail::isCopiedComponent(component)) {
+      if (id.raw_id() == options->leaveOut || !detail::isCopiedComponent(component)) {
         return;
       }
       const ecs_type_info_t* info = ecs_get_type_info(world, id);

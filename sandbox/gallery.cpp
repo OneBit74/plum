@@ -903,26 +903,30 @@ void addCounters(flecs::entity p) {
 // Templates: cards that are instances of one template, from the template file
 // templates/gallery_card.plum (compiled in, see main.cpp). The buttons change the template:
 // its color role (Themed) and a badge entity reach every card; the second card keeps its own
-// title (an override) until Revert. Add makes another instance. Print writes the template as
+// title (an override) until Revert. The warning card is made from a variant of the template
+// (templates/gallery_warning_card.plum): it follows, too, but keeps its color. Add makes another instance. Print writes the template as
 // a file's text, Save into its file (with dev tools, where the source tree is).
 void templatesPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   flecs::world world = tabs.world();
   const flecs::entity card = findTemplate(world, "GalleryCard");
+  const flecs::entity warning = findTemplate(world, "GalleryWarningCard");
   hint(p, "Cards made from one template: change the template and every card follows. The second keeps its own "
-          "title (an override).");
+          "title (an override), the last is from a variant with a color of its own.");
   const flecs::entity toolbar = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .wrap = true});
   const flecs::entity cards = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .wrap = true});
   for (int i = 0; i < 3; ++i) {
     instantiate(cards, card);
   }
+  const flecs::entity variants = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .wrap = true});
+  const flecs::entity warned = instantiate(variants, warning);
   std::vector<flecs::entity> made;
   cards.children([&](flecs::entity c) { made.push_back(c); });
   part(made[1], "title").ensure<TextVisual>().text = "Own";
   // The report counts the cards that look like the template (its color role, its badge or
   // none), once the change has reached them.
-  const auto reportFollowing = [cards, card](std::string what) {
-    afterEvents(cards.world(), [cards, card, what] {
+  const auto reportFollowing = [cards, card, warned](std::string what) {
+    afterEvents(cards.world(), [cards, card, warned, what] {
       flecs::world w = cards.world();
       syncTemplates(w);
       const bool badge = part(card, "badge").is_valid();
@@ -933,6 +937,8 @@ void templatesPage(flecs::entity tabs) {
         following += c.get<Themed>().box == card.get<Themed>().box && part(c, "badge").is_valid() == badge ? 1 : 0;
       });
       report("templates %s, %d of %d cards follow", what.c_str(), following, count);
+      report("templates variant %s the badge, %s", part(warned, "badge").is_valid() == badge ? "follows" : "misses",
+             warned.get<Themed>().box == ThemeColor::Danger ? "keeps its color" : "lost its color");
     });
   };
   const std::array roles{std::pair{ThemeColor::Raised, "Raised"}, std::pair{ThemeColor::Accent, "Accent"},

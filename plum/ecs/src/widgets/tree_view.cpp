@@ -48,6 +48,7 @@ struct TreeRowParts {
   int shownIcon{-1};
   int depth{-1};
   bool selected{false};
+  std::optional<ThemeColor> color{};  // the label's, as TreeItem::color
 };
 
 // Stands for rows a virtualized tree does not make (outside the scroll container's view):
@@ -873,12 +874,17 @@ void updateRow(flecs::entity row, const TreeView& t, std::size_t i, const RowLoo
   const bool selected = t.selected == item.key;
   showIcon(row, parts, t, item.icon, look.style.size, selected ? std::optional{look.selectedColor} : std::nullopt,
            look.iconColor, look.restyleIcons || parts.selected != selected);
-  if (parts.selected != selected) {
+  const bool restyled = parts.selected != selected;
+  if (restyled) {
     styleMenuRow(row, selected, true, look.style);
     parts.selected = selected;
   }
+  if ((restyled || parts.color != item.color) && !selected) {
+    styleText(parts.label, std::nullopt, item.color.value_or(ThemeColor::Text));
+  }
+  parts.color = item.color;
   if (parts.icon != before.icon || parts.shownIcon != before.shownIcon || parts.depth != before.depth ||
-      parts.selected != before.selected) {
+      parts.selected != before.selected || parts.color != before.color) {
     row.set<TreeRowParts>(parts);
   }
 }

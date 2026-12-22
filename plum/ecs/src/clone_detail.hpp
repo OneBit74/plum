@@ -15,6 +15,8 @@ struct SubtreeCopy {
   /// Whether the copy's root takes the source's name (cloneSubtree: no, names are unique
   /// among siblings).
   bool nameRoot{false};
+  /// A component the caller sets on every copy itself, not worth copying; 0: none.
+  flecs::entity_t leaveOut{0};
   /// Which children of a copied entity are copied (besides the built-in rules: no event
   /// handlers, no parts their widget makes again); empty: all.
   std::function<bool(flecs::entity child)> includeChild;

@@ -181,12 +181,12 @@ std::vector<TreeItem> projectFiles() {
   return {{.key = 1, .label = "src", .icon = 0},
           {.key = 2, .label = "main.cpp", .depth = 1, .icon = 1},
           {.key = 3, .label = "widgets", .depth = 1, .icon = 0},
-          {.key = 4, .label = "button.cpp", .depth = 2, .icon = 1},
+          {.key = 4, .label = "button.cpp (changed)", .depth = 2, .icon = 1, .color = ThemeColor::Focus},
           {.key = 5, .label = "tree.cpp", .depth = 2, .icon = 1},
           {.key = 6, .label = "docs", .icon = 0},
           {.key = 7, .label = "guide.md", .depth = 1, .icon = 1},
           {.key = kNumbers, .label = "Numbers", .hasChildren = true},
-          {.key = kDownloads, .label = "Downloads", .hasChildren = true, .icon = 0},
+          {.key = kDownloads, .label = "Downloads", .hasChildren = true, .icon = 0, .color = ThemeColor::TextDim},
           {.key = kReadme, .label = "README.md", .icon = 1}};
 }
 

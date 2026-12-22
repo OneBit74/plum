@@ -111,6 +111,12 @@ class Updater {
         entity.destruct();
       }
     }
+    // What it is a variant of, if anything.
+    if (const flecs::entity_t base = nodeIdOf(made_); base != 0) {
+      existing_.set<InstanceOf>({base});
+    } else {
+      existing_.remove<InstanceOf>();
+    }
     detail::dropTemplate(made_);
     for (std::size_t i = 0; i < parents.size(); ++i) {
       order(parents[i], wanted[i]);

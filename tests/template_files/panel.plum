@@ -1,0 +1,10 @@
+// PLUM template 1
+// Uses a variant, and changes what a nested instance has.
+node("Panel",
+  use("DangerButton", "delete",
+    without("mark"),
+    without<WidgetPart>("label"),
+    before("badge", node("dot", BoxVisual{.size = {2, 2}}))),
+  use("Card", "card",
+    without("title"),
+    at("save", without("badge"), before("label", node("icon", Hidden{})))))
