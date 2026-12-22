@@ -17,6 +17,7 @@
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "template_types.hpp"
+#include "value_json.hpp"
 
 namespace plum {
 
@@ -154,7 +155,7 @@ std::expected<flecs::entity, TemplateFileError> TemplateBuilder::finish() {
 namespace {
 
 using detail::cppName;
-using detail::OwnedValue;
+using detail::ScratchValue;
 
 // What a file says, checked against the reflection but not yet against the templates and
 // parts it names. Building from it cannot fail halfway through a value.
@@ -167,7 +168,7 @@ struct Item {
   flecs::entity component{};
   std::size_t offset{0};  // with, link
   bool list{false};       // link
-  std::shared_ptr<OwnedValue> value{};  // component, with; none for tags
+  std::shared_ptr<ScratchValue> value{};  // component, with; none for tags
   std::vector<std::string> paths;  // link
   std::vector<Item> items;
 };
@@ -423,7 +424,7 @@ class Parser {
       expect("(");
       made.name = string();
       expect(",");
-      made.value = std::make_shared<OwnedValue>(world_, field.type);
+      made.value = std::make_shared<ScratchValue>(world_, field.type);
       value(field.type, made.value->get());
       expect(")");
     } else if (name == "link") {
@@ -453,7 +454,7 @@ class Parser {
       }
       expect("{");
       if (made.component.has<EcsStruct>()) {
-        made.value = std::make_shared<OwnedValue>(world_, made.component);
+        made.value = std::make_shared<ScratchValue>(world_, made.component);
         fields(made.component, made.value->get());
       } else {
         expect("}");  // a tag
@@ -561,7 +562,7 @@ class Parser {
     const std::string prefix = cppName(type) + "::";
     const std::string constant = name.starts_with(prefix) ? name.substr(prefix.size()) : "";
     if (constant.empty() || !type.lookup(constant.c_str()).is_valid() ||
-        ecs_ptr_from_json(world_, type, into, ("\"" + constant + "\"").c_str(), nullptr) == nullptr) {
+        !detail::valueFromJson(world_, type, into, "\"" + constant + "\"")) {
       fail("'" + name + "' is no " + cppName(type));
     }
   }
@@ -580,7 +581,7 @@ class Parser {
       expect("{");
       // The members left out have the type's defaults, as in C++, not those of the
       // component the value is in.
-      OwnedValue{world_, type}.copyTo(into);
+      ScratchValue{world_, type}.copyTo(into);
       fields(type, into);
       return;
     }

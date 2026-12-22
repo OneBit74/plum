@@ -619,7 +619,8 @@ in the same commit (see `CLAUDE.md`).
 
 ## Reflection
 
-`plum/ecs/src/reflection.cpp`, `plum/ecs/include/plum/ecs/reflection.hpp`
+`plum/ecs/src/reflection.cpp`, `plum/ecs/include/plum/ecs/reflection.hpp`,
+`plum/ecs/internal/value_json.hpp`
 
 - **Descriptions** are flecs meta on each component's entity: an `EcsStruct` member list
   (name, type entity, offset, taken from pointers to members), so a component can be
@@ -634,7 +635,7 @@ in the same commit (see `CLAUDE.md`).
   fails on one without a role or a shown one without fields.
 - **Field access.** A flecs meta cursor walks a dotted path (`ecs_meta_try_dotmember`) to
   the field's address and type; reading serializes from there (`ecs_ptr_to_json`).
-- **Writes are all or nothing:** the field is copied (`ecs_value_init`, using the type's
+- **Writes are all or nothing:** the field is copied (`ScratchValue`, using the type's
   copy hook), the JSON parsed into the copy, and only a parse that consumed the whole text
   is copied back. Then `modified` (OnSet observers run as after `set`) and
   `markLayoutDirty` (the cache's input comparison would also see most in-place changes,

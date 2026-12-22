@@ -19,6 +19,7 @@
 #include "plum/ecs/reflection.hpp"
 #include "template_nodes.hpp"
 #include "template_types.hpp"
+#include "value_json.hpp"
 
 namespace plum {
 namespace {
@@ -434,17 +435,10 @@ class Writer {
     });
   }
 
-  [[nodiscard]] std::string jsonOf(flecs::entity type, const void* value) const {
-    char* json = ecs_ptr_to_json(world_, type, value);
-    std::string text = json != nullptr ? json : "";
-    ecs_os_free(json);
-    return text;
-  }
-
   // {.field = value, ...}: the fields that differ from the type's defaults.
   Doc structure(flecs::entity type, const void* value) {
     Doc doc{.head = "{", .items = {}, .tail = "}", .braces = true};
-    ecs_value_t defaults = ecs_value_new(world_, type);
+    const detail::ScratchValue defaults{world_, type};
     eachMember(type, [&](const ecs_member_t& member) {
       const flecs::entity memberType = world_.entity(member.type);
       const char* now = static_cast<const char*>(value) + member.offset;
@@ -455,14 +449,13 @@ class Writer {
       const std::vector<std::string> lost = lost_;
       Doc written = valueOf(memberType, now, false);
       if (written.flat() ==
-          valueOf(memberType, static_cast<const char*>(defaults.ptr) + member.offset, false).flat()) {
+          valueOf(memberType, static_cast<const char*>(defaults.get()) + member.offset, false).flat()) {
         lost_ = lost;
         return;
       }
       written.head = std::string{"."} + member.name + " = " + written.head;
       doc.items.push_back(std::move(written));
     });
-    ecs_value_fini(world_, &defaults);
     return doc;
   }
 
@@ -498,7 +491,7 @@ class Writer {
       }
     }
     if (type.has<EcsEnum>()) {
-      const std::string constant = jsonOf(type, value);
+      const std::string constant = detail::valueToJson(world_, type, value).value_or("");
       if (constant.size() > 2 && constant.front() == '"') {
         return {.head = cppName(type) + "::" + constant.substr(1, constant.size() - 2)};
       }

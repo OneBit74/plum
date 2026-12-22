@@ -17,7 +17,7 @@
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/renderer.hpp"
-#include "../entity_tree_walk.hpp"
+#include "entity_tree_walk.hpp"
 
 namespace plum::detail {
 

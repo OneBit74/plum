@@ -1,6 +1,6 @@
 // Tree view: rows for the visible items, kept per key; expand/collapse, selection, keyboard.
 #include "widget_parts.hpp"
-#include "../ascii.hpp"
+#include "ascii.hpp"
 
 #include <algorithm>
 #include <cmath>

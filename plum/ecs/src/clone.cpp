@@ -2,8 +2,10 @@
 #include "plum/ecs/clone.hpp"
 
 #include "clone_detail.hpp"
+#include "value_json.hpp"
 
 #include <cstring>
+#include <optional>
 #include <string>
 #include <unordered_map>
 #include <utility>
@@ -125,12 +127,11 @@ struct Cloner {
           return;
         }
         void* value = ecs_get_mut_id(world, made, id);
-        char* json = ecs_ptr_to_json(world, component, value);
-        if (json == nullptr) {
+        std::optional<std::string> json = detail::valueToJson(world, component, value);
+        if (!json) {
           return;
         }
-        std::string text{json};
-        ecs_os_free(json);
+        std::string& text = *json;
         bool changed = false;
         for (const auto& [from, to] : paths) {
           for (std::size_t at = text.find(from); at != std::string::npos; at = text.find(from, at + to.size())) {
@@ -141,14 +142,11 @@ struct Cloner {
         if (!changed) {
           return;
         }
-        ecs_value_t parsed = ecs_value_init(world, component, value);  // undescribed members stay
-        const char* end = ecs_ptr_from_json(world, component, parsed.ptr, text.c_str(), nullptr);
-        if (end != nullptr && *end == '\0') {
-          ecs_value_t target{.type = component, .ptr = value};
-          ecs_value_copy(world, &target, &parsed);
+        detail::ScratchValue parsed{world, {.pointer = value, .type = component.id()}};  // a copy: undescribed members stay
+        if (parsed.parse(text)) {
+          parsed.copyTo(value);
           made.modified(component);
         }
-        ecs_value_fini(world, &parsed);
       });
     }
   }

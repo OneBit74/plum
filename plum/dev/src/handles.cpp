@@ -16,6 +16,7 @@
 #include "plum/ecs/undo.hpp"
 #include "plum/render/affine2d.hpp"
 #include "entity_tree.hpp"
+#include "value_json.hpp"
 
 namespace plum::dev {
 namespace {
@@ -86,12 +87,6 @@ void setShown(flecs::entity e, bool shown) {
   }
 }
 
-std::string number(float value) {
-  char text[32];
-  std::snprintf(text, sizeof text, "%.9g", static_cast<double>(value));
-  return text;
-}
-
 // At most one decimal: "12", "12.5".
 std::string shortNumber(float value) {
   const float rounded = std::round(value * 10.0F) / 10.0F;
@@ -101,12 +96,12 @@ std::string shortNumber(float value) {
   return text;
 }
 
-std::string vec2Json(glm::vec2 v) { return R"({"x":)" + number(v.x) + R"(, "y":)" + number(v.y) + "}"; }
+std::string vec2Json(glm::vec2 v) { return R"({"x":)" + detail::numberJson(v.x) + R"(, "y":)" + detail::numberJson(v.y) + "}"; }
 
 // A size rule of the same kind with another value (only fixed and percent rules are resized).
 std::string ruleJson(const SizeRule& rule, float value) {
   const char* kind = rule.kind == SizeRule::Kind::Percent ? "Percent" : "Fixed";
-  return std::string{R"({"kind":")"} + kind + R"(", "value":)" + number(value) + "}";
+  return std::string{R"({"kind":")"} + kind + R"(", "value":)" + detail::numberJson(value) + "}";
 }
 
 [[nodiscard]] bool isSize(const SizeRule& rule) {
@@ -552,7 +547,7 @@ glm::vec2 HandleDrag::pivotInParent() const {
 
 void HandleDrag::writeTransform(const Transform2D& transform) const {
   const std::string json = R"({"position":)" + vec2Json(transform.position) + R"(, "rotation":)" +
-                           number(transform.rotation) + R"(, "scale":)" + vec2Json(transform.scale) + "}";
+                           detail::numberJson(transform.rotation) + R"(, "scale":)" + vec2Json(transform.scale) + "}";
   writeField<Transform2D>(entity_, "", json);
 }
 

@@ -3,7 +3,6 @@
 #include "detail_panel.hpp"
 
 #include <algorithm>
-#include <charconv>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -32,6 +31,7 @@
 #include "entity_tree.hpp"
 #include "panel_parts.hpp"
 #include "ascii.hpp"
+#include "value_json.hpp"
 
 namespace plum::dev {
 
@@ -53,6 +53,8 @@ struct DetailPanel::Section {
 
 namespace {
 
+using namespace detail;  // the ECS module's internal helpers
+
 constexpr std::string_view kFolded = "\xE2\x80\xBA";    // U+203A, as the tree view's arrows
 constexpr std::string_view kUnfolded = "\xE2\x8C\x84";  // U+2304
 constexpr float kLabelWidth = 112.0F;
@@ -60,104 +62,39 @@ constexpr float kIndent = 12.0F;
 
 // --- JSON values through flecs meta (in the application's world) ---
 
-std::string ownedJson(char* json) {
-  if (json == nullptr) {
-    return {};
-  }
-  std::string text{json};
-  ecs_os_free(json);
-  return text;
-}
-
-std::optional<std::string> toJson(const flecs::world& world, flecs::entity_t type, const void* value) {
-  char* json = ecs_ptr_to_json(world, type, value);
-  if (json == nullptr) {
-    return std::nullopt;
-  }
-  return ownedJson(json);
-}
-
-// A default-constructed value of a described type, for parsing into.
-class Scratch {
- public:
-  Scratch(const flecs::world& world, flecs::entity_t type) : world_(world), value_(ecs_value_new(world, type)) {}
-  Scratch(const Scratch&) = delete;
-  Scratch& operator=(const Scratch&) = delete;
-  Scratch(Scratch&&) = delete;
-  Scratch& operator=(Scratch&&) = delete;
-  ~Scratch() {
-    if (value_.ptr != nullptr) {
-      ecs_value_fini(world_, &value_);
-    }
-  }
-  [[nodiscard]] bool parse(std::string_view json) {
-    if (value_.ptr == nullptr) {
-      return false;
-    }
-    const std::string text{json};
-    const char* end = ecs_ptr_from_json(world_, value_.type, value_.ptr, text.c_str(), nullptr);
-    return end != nullptr && *end == '\0';
-  }
-  [[nodiscard]] void* get() const { return value_.ptr; }
-  [[nodiscard]] const ecs_value_t& value() const { return value_; }
-  [[nodiscard]] flecs::entity_t type() const { return value_.type; }
-
- private:
-  flecs::world world_;
-  ecs_value_t value_;
-};
-
-struct Located {
-  void* pointer;
-  flecs::entity_t type;
-};
-
-std::optional<Located> locate(const flecs::world& world, flecs::entity_t type, void* value, std::string_view member) {
-  ecs_meta_cursor_t cursor = ecs_meta_cursor(world, type, value);
-  if (ecs_meta_push(&cursor) != 0) {
-    return std::nullopt;
-  }
-  const std::string dotted{member};
-  if (ecs_meta_try_dotmember(&cursor, dotted.c_str()) != 0) {
-    return std::nullopt;
-  }
-  return Located{.pointer = ecs_meta_get_ptr(&cursor), .type = ecs_meta_get_type(&cursor)};
-}
-
 std::string defaultJson(const flecs::world& world, flecs::entity_t type) {
-  const Scratch value{world, type};
-  return value.get() != nullptr ? toJson(world, type, value.get()).value_or("") : std::string{};
+  const ScratchValue value{world, type};
+  return value.valid() ? valueToJson(world, type, value.get()).value_or("") : std::string{};
 }
 
 // `member` of a `type` value given as JSON.
 std::optional<std::string> memberJson(const flecs::world& world, flecs::entity_t type, std::string_view json,
                                       std::string_view member) {
-  Scratch value{world, type};
+  ScratchValue value{world, type};
   if (!value.parse(json)) {
     return std::nullopt;
   }
-  const std::optional<Located> at = locate(world, type, value.get(), member);
-  return at ? toJson(world, at->type, at->pointer) : std::nullopt;
+  const std::optional<ValueLocation> at = locateMember(world, type, value.get(), member);
+  return at ? valueToJson(world, at->type, at->pointer) : std::nullopt;
 }
 
 // A `type` value given as JSON with `member` set to `memberValue`.
 std::optional<std::string> withMember(const flecs::world& world, flecs::entity_t type, std::string_view json,
                                       std::string_view member, std::string_view memberValue) {
-  Scratch value{world, type};
+  ScratchValue value{world, type};
   if (!value.parse(json)) {
     return std::nullopt;
   }
-  const std::optional<Located> at = locate(world, type, value.get(), member);
+  const std::optional<ValueLocation> at = locateMember(world, type, value.get(), member);
   if (!at) {
     return std::nullopt;
   }
-  Scratch part{world, at->type};
+  ScratchValue part{world, at->type};
   if (!part.parse(memberValue)) {
     return std::nullopt;
   }
-  ecs_value_t target{.type = at->type, .ptr = at->pointer};
-  ecs_value_copy(world, &target, &part.value());
-  return toJson(world, type, value.get());
+  part.copyTo(at->pointer);
+  return valueToJson(world, type, value.get());
 }
 
 std::string_view trimmed(std::string_view text) {
@@ -181,15 +118,13 @@ std::string optionalValue(std::string_view json) {
 
 std::string jsonString(const flecs::world& world, const std::string& text) {
   const char* chars = text.c_str();
-  return toJson(world, flecs::String, static_cast<const void*>(&chars)).value_or("\"\"");
+  return valueToJson(world, flecs::String, static_cast<const void*>(&chars)).value_or("\"\"");
 }
 
 std::optional<std::string> stringFromJson(const flecs::world& world, std::string_view json) {
   char* chars = nullptr;
-  const std::string text{json};
-  const char* end = ecs_ptr_from_json(world, flecs::String, static_cast<void*>(&chars), text.c_str(), nullptr);
   std::optional<std::string> result;
-  if (end != nullptr && *end == '\0') {
+  if (valueFromJson(world, flecs::String, static_cast<void*>(&chars), json)) {
     result = chars != nullptr ? std::string{chars} : std::string{};
   }
   if (chars != nullptr) {
@@ -211,15 +146,6 @@ std::optional<double> numberFromJson(std::string_view json) {
     return std::nullopt;
   }
   return value;
-}
-
-std::string numberJson(float value, bool real) {
-  if (!real) {
-    return std::to_string(std::llround(value));
-  }
-  char text[32];
-  const std::to_chars_result result = std::to_chars(text, text + sizeof text, value);
-  return {text, result.ptr};
 }
 
 // A number as people write it: at most two decimals, no trailing zeros.
@@ -345,11 +271,8 @@ std::string presentValue(const flecs::world& app, flecs::entity type, Editor kin
     case Editor::Text:
       return stringFromJson(app, json).value_or(std::string{json});
     case Editor::Color: {
-      glm::vec4 color{0.0F};
-      const std::string text{json};
-      return ecs_ptr_from_json(app, app.component<glm::vec4>(), &color, text.c_str(), nullptr) != nullptr
-                 ? colorToHex(color, color.a < 1.0F)
-                 : text;
+      const std::optional<glm::vec4> color = parseJson<glm::vec4>(app, json);
+      return color ? colorToHex(*color, color->a < 1.0F) : std::string{json};
     }
     case Editor::Inline: {
       std::string line;
@@ -996,10 +919,9 @@ void DetailPanel::addReadOnly(flecs::entity parent, const FieldAccess& access, c
     hex.ensure<TextVisual>().features = "tnum";
     Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = access.field, .editor = swatch, .show = {}, .shown = {}}));
     r.show = [swatch, hex, app](const std::string& json) {
-      glm::vec4 color{0.0F};
-      if (ecs_ptr_from_json(app, app.component<glm::vec4>(), &color, json.c_str(), nullptr) != nullptr) {
-        setSwatchColor(swatch, color);
-        setText(hex, colorToHex(color, color.a < 1.0F));
+      if (const std::optional<glm::vec4> color = parseJson<glm::vec4>(app, json)) {
+        setSwatchColor(swatch, *color);
+        setText(hex, colorToHex(*color, color->a < 1.0F));
       }
       return true;
     };
@@ -1025,9 +947,7 @@ void DetailPanel::addReadOnlyLine(flecs::entity parent, const FieldAccess& acces
 void DetailPanel::addTransformParts(flecs::entity parent, const FieldAccess& access) {
   const flecs::world app = access.component.world();
   const auto parts = [app](const std::string& json) {
-    glm::mat3 matrix{1.0F};
-    (void)ecs_ptr_from_json(app, app.component<glm::mat3>(), &matrix, json.c_str(), nullptr);
-    return decomposeAffine2D(matrix);
+    return decomposeAffine2D(parseJson<glm::mat3>(app, json).value_or(glm::mat3{1.0F}));
   };
   addReadOnlyLine(parent, access, "position", "position", 0, [parts](const std::string& json) {
     const glm::vec2 p = parts(json).translation;
@@ -1061,7 +981,9 @@ DetailPanel::Row& DetailPanel::number(flecs::entity row, const FieldAccess& acce
                         .size = size_},
             FieldEditor{access.component.id(), path});
   Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = path, .editor = editor, .show = {}, .shown = {}}));
-  editor.observe<ValueChanged>([this, &r, real](ValueChanged& changed) { write(r, numberJson(changed.value, real), true); });
+  editor.observe<ValueChanged>([this, &r, real](ValueChanged& changed) {
+    write(r, real ? numberJson(changed.value) : std::to_string(std::llround(changed.value)), true);
+  });
   r.show = [editor](const std::string& json) {
     const std::optional<double> value = numberFromJson(json);
     if (!value) {
@@ -1166,17 +1088,17 @@ DetailPanel::Row& DetailPanel::color(flecs::entity row, flecs::entity below, con
   Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = path, .editor = picker, .show = {}, .shown = {}}));
   const flecs::world app = access.component.world();
   picker.observe<ColorChanged>([this, &r, app](ColorChanged& changed) {
-    write(r, toJson(app, app.component<glm::vec4>(), &changed.color).value_or(""), true);
+    write(r, valueToJson(app, app.component<glm::vec4>(), &changed.color).value_or(""), true);
   });
   r.show = [swatch, hex, picker, app](const std::string& json) {
-    glm::vec4 value{0.0F};
-    if (ecs_ptr_from_json(app, app.component<glm::vec4>(), &value, json.c_str(), nullptr) == nullptr) {
+    const std::optional<glm::vec4> value = parseJson<glm::vec4>(app, json);
+    if (!value) {
       return true;
     }
-    setSwatchColor(swatch, value);
-    setText(hex, colorToHex(value, value.a < 1.0F));
-    if (picker.get<ColorPicker>().color != value) {
-      picker.ensure<ColorPicker>().color = value;
+    setSwatchColor(swatch, *value);
+    setText(hex, colorToHex(*value, value->a < 1.0F));
+    if (picker.get<ColorPicker>().color != *value) {
+      picker.ensure<ColorPicker>().color = *value;
       picker.modified<ColorPicker>();
     }
     return true;

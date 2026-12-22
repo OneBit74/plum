@@ -15,24 +15,6 @@
 
 namespace plum::detail {
 
-// A value of a described type, the type's default at first.
-class OwnedValue {
- public:
-  OwnedValue(const flecs::world& world, flecs::entity type) : world_{world}, value_{ecs_value_new(world, type)} {}
-  ~OwnedValue() { ecs_value_fini(world_, &value_); }
-  OwnedValue(const OwnedValue&) = delete;
-  OwnedValue& operator=(const OwnedValue&) = delete;
-  [[nodiscard]] void* get() const { return value_.ptr; }
-  void copyTo(void* target) const {
-    ecs_value_t to{.type = value_.type, .ptr = target};
-    ecs_value_copy(world_, &to, &value_);
-  }
-
- private:
-  flecs::world world_;
-  ecs_value_t value_;
-};
-
 /// Whether `templ` is `target` or contains an instance of it, also through other templates
 /// (templates.cpp).
 bool templateUses(flecs::entity templ, flecs::entity target);

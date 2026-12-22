@@ -60,6 +60,7 @@ add_executable(plum_tests
   asset_browser_test.cpp
   entity_tree_test.cpp
   entity_tree_walk_test.cpp
+  value_json_test.cpp
   tooltip_test.cpp
   layout_verify_test.cpp
   two_worlds_test.cpp
@@ -81,8 +82,8 @@ target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/platfor
 target_link_libraries(plum_tests PRIVATE glfw)
 # The Inspector's internals (entity_tree_test.cpp).
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/dev/src)
-# The ECS module's internal helpers (entity_tree_walk_test.cpp).
-target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/ecs/src)
+# The ECS module's internal helpers (entity_tree_walk_test.cpp, value_json_test.cpp).
+target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/ecs/internal)
 
 # Every reused layout is checked against a fresh one (layout_verify_test.cpp fails the run
 # when one was stale).

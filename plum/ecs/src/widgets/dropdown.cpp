@@ -1,6 +1,6 @@
 // Dropdown and its popup.
 #include "widget_parts.hpp"
-#include "../ascii.hpp"
+#include "ascii.hpp"
 
 #include <algorithm>
 #include <chrono>

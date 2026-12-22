@@ -16,6 +16,7 @@
 #include "plum/ecs/templates.hpp"
 #include "template_nodes.hpp"
 #include "template_types.hpp"
+#include "value_json.hpp"
 
 namespace plum {
 namespace {
@@ -23,7 +24,7 @@ namespace {
 using detail::childrenOf;
 using detail::eachMember;
 using detail::isInstanceRoot;
-using detail::OwnedValue;
+using detail::ScratchValue;
 
 // The id of the entity it was made from, also when that is gone; 0 without one.
 flecs::entity_t nodeIdOf(flecs::entity entity) {
@@ -254,10 +255,7 @@ class Updater {
       }
       if (!to.has(component)) {
         // Through a copy: adding the component can move the one it is taken from.
-        const OwnedValue value{world_, component};
-        ecs_value_t into{.type = component, .ptr = value.get()};
-        const ecs_value_t source{.type = component, .ptr = ecs_get_mut_id(world_, from, component)};
-        ecs_value_copy(world_, &into, &source);
+        const ScratchValue value{world_, {.pointer = ecs_get_mut_id(world_, from, component), .type = component.id()}};
         ecs_set_id(world_, to, component, static_cast<std::size_t>(info->size), value.get());
         continue;
       }

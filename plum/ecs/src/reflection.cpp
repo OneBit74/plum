@@ -9,6 +9,7 @@
 #include <glm/glm.hpp>
 
 #include "behaviors_detail.hpp"
+#include "value_json.hpp"
 #include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/animation.hpp"
@@ -654,36 +655,6 @@ std::vector<FieldInfo> fieldsOf(flecs::entity component) {
   return fields;
 }
 
-namespace {
-
-// Where the field at `path` of `value` (a `component`) lies, and its type: a cursor walk
-// through the described members.
-struct FieldLocation {
-  void* pointer{nullptr};
-  flecs::entity_t type{0};
-};
-
-std::optional<FieldLocation> locate(const flecs::world& world, flecs::entity component, void* value,
-                                    std::string_view path) {
-  if (path.empty()) {
-    return FieldLocation{.pointer = value, .type = component.id()};
-  }
-  if (!component.has<EcsStruct>()) {
-    return std::nullopt;
-  }
-  ecs_meta_cursor_t cursor = ecs_meta_cursor(world, component.id(), value);
-  if (ecs_meta_push(&cursor) != 0) {
-    return std::nullopt;
-  }
-  const std::string dotted{path};
-  if (ecs_meta_try_dotmember(&cursor, dotted.c_str()) != 0) {
-    return std::nullopt;
-  }
-  return FieldLocation{.pointer = ecs_meta_get_ptr(&cursor), .type = ecs_meta_get_type(&cursor)};
-}
-
-}  // namespace
-
 std::optional<std::string> readField(flecs::entity entity, flecs::entity component, std::string_view path) {
   if (!entity.is_alive() || !component.is_valid() || !entity.has(component)) {
     return std::nullopt;
@@ -695,17 +666,8 @@ std::optional<std::string> readField(flecs::entity entity, flecs::entity compone
   }
   // Reading through a cursor needs a mutable pointer; the value is not changed.
   void* value = const_cast<void*>(entity.get(component));
-  const std::optional<FieldLocation> field = locate(world, component, value, path);
-  if (!field) {
-    return std::nullopt;
-  }
-  char* json = ecs_ptr_to_json(world, field->type, field->pointer);
-  if (json == nullptr) {
-    return std::nullopt;
-  }
-  std::string text{json};
-  ecs_os_free(json);
-  return text;
+  const std::optional<detail::ValueLocation> field = detail::locateMember(world, component, value, path);
+  return field ? detail::valueToJson(world, field->type, field->pointer) : std::nullopt;
 }
 
 bool writeField(flecs::entity entity, flecs::entity component, std::string_view path, std::string_view json) {
@@ -715,27 +677,17 @@ bool writeField(flecs::entity entity, flecs::entity component, std::string_view 
   }
   const flecs::world world = entity.world();
   void* value = ecs_get_mut_id(world, entity, component);
-  const std::optional<FieldLocation> field = locate(world, component, value, path);
+  const std::optional<detail::ValueLocation> field = detail::locateMember(world, component, value, path);
   if (!field) {
     return false;
   }
   // Parse into a copy and move it in only when the whole text fit: a failed parse leaves
   // the field as it was.
-  ecs_value_t copy = ecs_value_init(world, field->type, field->pointer);
-  if (copy.ptr == nullptr) {
+  detail::ScratchValue copy{world, *field};
+  if (!copy.parse(json)) {
     return false;
   }
-  const std::string text{json};
-  const char* end = ecs_ptr_from_json(world, field->type, copy.ptr, text.c_str(), nullptr);
-  const bool parsed = end != nullptr && *end == '\0';
-  if (parsed) {
-    ecs_value_t target{.type = field->type, .ptr = field->pointer};
-    ecs_value_copy(world, &target, &copy);
-  }
-  ecs_value_fini(world, &copy);
-  if (!parsed) {
-    return false;
-  }
+  copy.copyTo(field->pointer);
   entity.modified(component);
   markLayoutDirty(entity);
   if (entity.has(flecs::Prefab)) {
