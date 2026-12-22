@@ -13,6 +13,7 @@
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
 
+#include "asset_browser.hpp"
 #include "panel_parts.hpp"
 
 namespace plum::dev {
@@ -69,57 +70,58 @@ std::string inQuotes(std::string_view text) {
 struct Kind {
   std::string_view name;
   std::optional<std::string> text;
+  std::optional<EntityIcon> icon{};
 };
 
 Kind kindOf(flecs::entity e) {
   if (const auto* window = e.try_get<NativeWindow>()) {
-    return {"Window", window->title};
+    return {"Window", window->title, EntityIcon::Window};
   }
   if (const auto* button = e.try_get<Button>()) {
     const auto* label = button->label.is_alive() ? button->label.try_get<TextVisual>() : nullptr;
-    return {"Button", label != nullptr ? std::optional{label->text} : std::nullopt};
+    return {"Button", label != nullptr ? std::optional{label->text} : std::nullopt, EntityIcon::Button};
   }
   if (const auto* checkbox = e.try_get<Checkbox>()) {
-    return {"Checkbox", checkbox->label};
+    return {"Checkbox", checkbox->label, EntityIcon::Control};
   }
   if (const auto* toggle = e.try_get<ToggleSwitch>()) {
-    return {"Switch", toggle->label};
+    return {"Switch", toggle->label, EntityIcon::Control};
   }
   if (e.has<RadioGroup>()) {
-    return {"RadioGroup", {}};
+    return {"RadioGroup", {}, EntityIcon::Control};
   }
   if (e.has<Slider>()) {
-    return {"Slider", {}};
+    return {"Slider", {}, EntityIcon::Control};
   }
   if (e.has<Dropdown>()) {
-    return {"Dropdown", {}};
+    return {"Dropdown", {}, EntityIcon::Control};
   }
   if (e.has<NumberField>()) {
-    return {"NumberField", {}};
+    return {"NumberField", {}, EntityIcon::Control};
   }
   if (e.has<ProgressBar>()) {
-    return {"ProgressBar", {}};
+    return {"ProgressBar", {}, EntityIcon::Control};
   }
   if (e.has<ColorPicker>()) {
-    return {"ColorPicker", {}};
+    return {"ColorPicker", {}, EntityIcon::Control};
   }
   if (e.has<Tabs>()) {
-    return {"Tabs", {}};
+    return {"Tabs", {}, EntityIcon::Control};
   }
   if (e.has<TabBar>()) {
-    return {"TabBar", {}};
+    return {"TabBar", {}, EntityIcon::Control};
   }
   if (e.has<Tab>()) {
-    return {"Tab", {}};
+    return {"Tab", {}, EntityIcon::Control};
   }
   if (e.has<TreeView>()) {
-    return {"TreeView", {}};
+    return {"TreeView", {}, EntityIcon::Control};
   }
   if (e.has<TextField>()) {
-    return {"TextField", {}};
+    return {"TextField", {}, EntityIcon::Control};
   }
   if (e.has<ResizeHandle>()) {
-    return {"ResizeHandle", {}};
+    return {"ResizeHandle", {}, EntityIcon::Control};
   }
   if (e.has<ScrollContainer>()) {
     return {"ScrollContainer", {}};
@@ -128,13 +130,13 @@ Kind kindOf(flecs::entity e) {
     return {e.has(flecs::Observer) ? "Observer" : e.has(flecs::System) ? "System" : "Query", {}};
   }
   if (const auto* text = e.try_get<TextVisual>()) {
-    return {"Text", text->text};
+    return {"Text", text->text, EntityIcon::Text};
   }
   if (e.has<ImageVisual>()) {
-    return {"Image", {}};
+    return {"Image", {}, EntityIcon::Image};
   }
   if (e.has<PathVisual>() || e.has<ChainVisual>()) {
-    return {"Path", {}};
+    return {"Path", {}, EntityIcon::Path};
   }
   if (const auto* container = e.try_get<LayoutContainer>()) {
     if (!container->columns.empty()) {
@@ -143,7 +145,7 @@ Kind kindOf(flecs::entity e) {
     return {container->direction == LayoutDirection::Row ? "Row" : "Column", {}};
   }
   if (e.has<BoxVisual>()) {
-    return {"Box", {}};
+    return {"Box", {}, EntityIcon::Box};
   }
   if (e.parent().id() == 0 && e.has<Transform2D>()) {
     return {"Root", {}};
@@ -153,13 +155,18 @@ Kind kindOf(flecs::entity e) {
 
 std::uint32_t indexOf(flecs::entity e) { return static_cast<std::uint32_t>(e.id()); }
 
+int iconIndex(flecs::entity e) {
+  const std::optional<EntityIcon> icon = entityIcon(e);
+  return icon ? static_cast<int>(*icon) : -1;
+}
+
 struct Builder {
   const EntityTreeFilter& filter;
   std::unordered_set<std::uint64_t> expanded;
   std::vector<TreeItem> items;
 
   void add(flecs::entity e, int depth) {
-    TreeItem item{.key = e.id(), .label = entityLabel(e), .depth = depth};
+    TreeItem item{.key = e.id(), .label = entityLabel(e), .depth = depth, .icon = iconIndex(e)};
     if (!expanded.contains(e.id())) {
       item.hasChildren = anyShownChild(e, filter);
       items.push_back(std::move(item));
@@ -173,7 +180,7 @@ struct Builder {
   // Lists `e` if it or a descendant matches the filter text; returns whether it did.
   bool addMatching(flecs::entity e, int depth) {
     const std::size_t at = items.size();
-    items.push_back({.key = e.id(), .label = entityLabel(e), .depth = depth});
+    items.push_back({.key = e.id(), .label = entityLabel(e), .depth = depth, .icon = iconIndex(e)});
     bool listed = containsText(items.back().label, filter.text);
     auto child = [&](flecs::entity c) { listed = addMatching(c, depth + 1) || listed; };
     forShownChildren(e, filter, child);
@@ -185,6 +192,52 @@ struct Builder {
 };
 
 }  // namespace
+
+// Told apart by shape and by color; pictures and text as in the Assets panel.
+std::vector<TreeIcon> entityIcons() {
+  const std::vector<TreeIcon> assets = assetIcons();
+  Path window;  // with its title bar
+  window.addRoundedRect({1.5F, 2.5F}, {14.5F, 13.5F}, 1.5F).moveTo({1.5F, 5.8F}).lineTo({14.5F, 5.8F});
+  Path button;  // with its label
+  button.addRoundedRect({1.0F, 4.0F}, {15.0F, 12.0F}, 3.0F).moveTo({5.0F, 8.0F}).lineTo({11.0F, 8.0F});
+  Path control;  // two sliders
+  control.moveTo({1.5F, 5.0F}).lineTo({8.0F, 5.0F}).moveTo({12.0F, 5.0F}).lineTo({14.5F, 5.0F});
+  control.moveTo({1.5F, 11.0F}).lineTo({4.0F, 11.0F}).moveTo({8.0F, 11.0F}).lineTo({14.5F, 11.0F});
+  control.addCircle({10.0F, 5.0F}, 2.0F).addCircle({6.0F, 11.0F}, 2.0F);
+  Path path;  // a curve between two points
+  path.moveTo({3.6F, 11.2F}).cubicTo({5.0F, 4.0F}, {11.0F, 12.0F}, {12.4F, 4.8F});
+  path.addCircle({3.2F, 12.8F}, 1.6F).addCircle({12.8F, 3.2F}, 1.6F);
+  Path box;
+  box.addRoundedRect({2.5F, 2.5F}, {13.5F, 13.5F}, 2.0F);
+  constexpr float kLine = 1.4F;
+  return {{.path = window, .stroke = kLine, .color = glm::vec4{0.45F, 0.80F, 0.85F, 1.0F}},
+          {.path = button, .stroke = kLine, .color = glm::vec4{0.72F, 0.60F, 1.0F, 1.0F}},
+          {.path = control, .stroke = kLine, .color = glm::vec4{0.95F, 0.60F, 0.40F, 1.0F}},
+          assets[static_cast<std::size_t>(AssetKind::Font)],
+          assets[static_cast<std::size_t>(AssetKind::Image)],
+          {.path = path, .stroke = kLine, .color = glm::vec4{0.95F, 0.55F, 0.75F, 1.0F}},
+          {.path = box}};
+}
+
+std::optional<EntityIcon> entityIcon(flecs::entity entity) {
+  if (const std::optional<EntityIcon> icon = kindOf(entity).icon) {
+    return icon;
+  }
+  // Named for something else (a column, a scroll area, the root), but it draws.
+  if (entity.has<TextVisual>()) {
+    return EntityIcon::Text;
+  }
+  if (entity.has<ImageVisual>()) {
+    return EntityIcon::Image;
+  }
+  if (entity.has<PathVisual>() || entity.has<ChainVisual>() || entity.has<PathImageVisual>()) {
+    return EntityIcon::Path;
+  }
+  if (entity.has<BoxVisual>() || entity.has<BorderVisual>() || entity.has<GradientVisual>() || entity.has<ShadowVisual>()) {
+    return EntityIcon::Box;
+  }
+  return std::nullopt;
+}
 
 std::string entityLabel(flecs::entity entity) {
   std::string label;

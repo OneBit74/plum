@@ -4110,7 +4110,10 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   render view is not fitted or drawn).
 - **The entity tree** lists the application's root and its native windows with their
   descendants, one row per entity: its name if it has one, what it is (`Button "OK"`,
-  `Text "Volume"`, `Column`, `Window "Tools"`...) and its index (`#543`). It is rebuilt
+  `Text "Volume"`, `Column`, `Window "Tools"`...) and its index (`#543`). An icon before it
+  says what shows on screen: a window, a button, another widget, a text, an image, a path
+  or a box (also a container with a background); entities that draw nothing have none. The
+  templates' tree has the same icons. It is rebuilt
   from the application's world after each application update, for the expanded entities
   only (collapsed ones cost nothing but a check for children), so it follows additions,
   deletions and moves in the same frame. A click selects an entity (`selected(ui)`).

@@ -101,6 +101,38 @@ TEST_F(EntityTreeTest, ListsTheChildrenOfExpandedEntitiesOnlyAndLeavesOutWidgetP
   EXPECT_TRUE(std::ranges::any_of(all, [](const TreeItem& item) { return item.label.starts_with("Observer"); }));
 }
 
+TEST_F(EntityTreeTest, WhatDrawsHasTheIconOfItsKind) {
+  using dev::EntityIcon;
+  using dev::entityIcon;
+  EXPECT_EQ(entityIcon(makeLabel(root, "Status")), EntityIcon::Text);
+  EXPECT_EQ(entityIcon(spawn(root, ImageVisual{.size = {4, 4}})), EntityIcon::Image);
+  EXPECT_EQ(entityIcon(spawn(root, PathVisual{})), EntityIcon::Path);
+  EXPECT_EQ(entityIcon(spawn(root, PathImageVisual{})), EntityIcon::Path);
+  EXPECT_EQ(entityIcon(spawn(root, BoxVisual{})), EntityIcon::Box);
+  EXPECT_EQ(entityIcon(spawn(root, BorderVisual{})), EntityIcon::Box);
+  EXPECT_EQ(entityIcon(makeButton(root, "Apply")), EntityIcon::Button);
+  EXPECT_EQ(entityIcon(spawn(root, Slider{})), EntityIcon::Control);
+  EXPECT_EQ(entityIcon(makeNativeWindow(world, {.title = "Tools"})), EntityIcon::Window);
+  // Containers and scroll areas: by what they draw themselves.
+  EXPECT_EQ(entityIcon(spawn(root, LayoutContainer{})), std::nullopt);
+  EXPECT_EQ(entityIcon(spawn(root, LayoutContainer{}, BoxVisual{})), EntityIcon::Box);
+  EXPECT_EQ(entityIcon(spawn(root, LayoutContainer{}, ScrollContainer{})), std::nullopt);
+  EXPECT_EQ(entityIcon(spawn(root, LayoutContainer{}, ScrollContainer{}, BoxVisual{})), EntityIcon::Box);
+  EXPECT_EQ(entityIcon(root), std::nullopt);
+
+  // In the rows, listed by expansion or by the filter; every icon has a drawing.
+  const std::vector<TreeIcon> icons = dev::entityIcons();
+  ASSERT_EQ(icons.size(), static_cast<std::size_t>(EntityIcon::Box) + 1);
+  for (const TreeIcon& icon : icons) {
+    EXPECT_FALSE(icon.path.empty());
+  }
+  const std::vector<TreeItem> listed = items({root.id()});
+  EXPECT_EQ(listed[0].icon, -1);
+  EXPECT_EQ(listed[1].icon, static_cast<int>(EntityIcon::Text));
+  EXPECT_EQ(listed[2].icon, static_cast<int>(EntityIcon::Image));
+  EXPECT_EQ(items({}, {.text = "Status"})[1].icon, static_cast<int>(EntityIcon::Text));
+}
+
 // A widget part hidden from the tree does not hide the application's entities inside it:
 // they are listed under the part's nearest listed ancestor.
 TEST_F(EntityTreeTest, ApplicationEntitiesInsideAHiddenPartMoveUp) {

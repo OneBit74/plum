@@ -67,7 +67,7 @@ TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float 
   scroll_ = spawn(page, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
                   LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{.horizontal = true}, BoxVisual{},
                   Themed{.box = ThemeColor::Surface, .radius = ThemeRadius::Control});
-  tree_ = spawn(scroll_, TreeView{.expanded = std::move(expanded), .size = textSize, .draggable = true},
+  tree_ = spawn(scroll_, TreeView{.expanded = std::move(expanded), .size = textSize, .draggable = true, .icons = entityIcons()},
                 Tooltip{.text = "The application's templates; a dot: not saved to its file. Edits reach every "
                                 "instance. Drag, right click and the keys work as in the entity tree."});
 }

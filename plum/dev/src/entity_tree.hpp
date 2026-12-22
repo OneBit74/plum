@@ -4,6 +4,7 @@
 // TreeView items, built from the world each frame for the expanded entities only.
 
 #include <cstdint>
+#include <optional>
 #include <span>
 #include <string>
 #include <vector>
@@ -28,6 +29,17 @@ struct EntityTreeFilter {
   std::string text{};
 };
 
+/// What a tree row's icon says an entity is: the place in entityIcons(). `Control`: any
+/// widget but a button.
+enum class EntityIcon : std::uint8_t { Window, Button, Control, Text, Image, Path, Box };
+
+/// For TreeView::icons of a tree with entityTreeItems(): one per EntityIcon, in its order.
+[[nodiscard]] std::vector<TreeIcon> entityIcons();
+
+/// The icon of an entity that is a window or a widget, or draws something (a container with
+/// a background: a box); nullopt for one that shows nothing itself.
+[[nodiscard]] std::optional<EntityIcon> entityIcon(flecs::entity entity);
+
 /// One line for an entity: its name if it has one, what it is (`Button`, `Text`, `Column`,
 /// `Window`...; the most telling component), its text in quotes where it has one, and its
 /// index as `#123`.
@@ -38,7 +50,7 @@ struct EntityTreeFilter {
 
 /// The items for `roots` and their shown descendants, depth first: children of the
 /// entities in `expanded` are listed, collapsed entities with shown children get
-/// `hasChildren`. Keys are the entities' ids. With a filter text, every match and its
+/// `hasChildren`. Keys are the entities' ids, icons those of entityIcon(). With a filter text, every match and its
 /// ancestors are listed instead (expand those with children to see them).
 [[nodiscard]] std::vector<TreeItem> entityTreeItems(std::span<const flecs::entity> roots,
                                                     std::span<const std::uint64_t> expanded,

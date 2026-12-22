@@ -794,7 +794,8 @@ in the same commit (see `CLAUDE.md`).
   that descends only into entities whose id is in the TreeView's expanded set (a hash
   set); a collapsed entity gets `hasChildren` from a scan of its children that stops
   doing work at the first listed one. Cost: O(listed rows + children of the listed
-  collapsed entities), nothing for the hidden part of the world. Hidden widget parts are
+  collapsed entities), nothing for the hidden part of the world. `kindOf` finds a row's
+  words and icon together. Hidden widget parts are
   replaced by their own listed children (recursively), so application entities inside a
   part move up; observers, systems and queries are skipped with their subtrees. The new
   list is compared with the TreeView's items, expanded and selected and written only when
