@@ -1,6 +1,6 @@
-if(EMSCRIPTEN)
-  # The web build compiles its dependencies from source (see PlumWebDependencies.cmake).
-  include(PlumWebDependencies)
+if(PLUM_CROSS_BUILT)
+  # The cross builds compile their dependencies from source (see PlumCrossDependencies.cmake).
+  include(PlumCrossDependencies)
   return()
 endif()
 

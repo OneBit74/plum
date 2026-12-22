@@ -71,12 +71,12 @@ Environment variables:
 
 | Variable | Effect |
 |---|---|
-| `PLUM_BGFX_RENDERER=vulkan\|opengl\|gles\|metal` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux, Metal on macOS). Also used by the GPU tests. `gles` needs the GLES build below. |
+| `PLUM_BGFX_RENDERER=vulkan\|opengl\|gles\|metal` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux and Windows, Metal on macOS). Also used by the GPU tests. `gles` needs the GLES build below. |
 | `PLUM_CONTENT_SCALE=<factor>` | Overrides the display's content scale, e.g. `2` to see the HiDPI path on an ordinary screen (the UI then appears twice as large). |
 | `PLUM_ASSETS_DIR=<dir>` | Sandbox only: where `fonts/` and `images/` are found. |
 | `PLUM_DEBUG_ATLAS=1` | Sandbox only: shows image atlas page 0 on a checkerboard. |
 
-Dev mode (`PLUM_DEV_TOOLS`, on in the debug, gles and web presets, off in release and
+Dev mode (`PLUM_DEV_TOOLS`, on in the debug, gles, web and windows presets, off in release and
 `nix build`) builds the Inspector into the program; see
 [Dev mode and the Inspector](#dev-mode-and-the-inspector).
 
@@ -93,10 +93,10 @@ tools/serve-web.sh --no-build # serve the last build
 ```
 
 The dependencies (flecs, Fruit, FreeType, HarfBuzz, glm, bgfx) are built from their
-pinned sources by `cmake/web-dependencies` into `build/web/web-dependencies/prefix` and
+pinned sources by `cmake/cross-dependencies` into `build/web/cross-dependencies/prefix` and
 found there with `find_package`, as in the native build. `cmake --preset web` does this the
 first time (a few minutes) and again only when a source or that project changes. To use a
-prefix built elsewhere: `-DPLUM_WEB_DEPENDENCIES_PREFIX=<prefix> -DPLUM_WEB_DEPENDENCIES_BUILD=OFF`.
+prefix built elsewhere: `-DPLUM_CROSS_DEPENDENCIES_PREFIX=<prefix> -DPLUM_CROSS_DEPENDENCIES_BUILD=OFF`.
 
 The page needs WebGL2. The canvas fills the browser window; logical pixels are CSS pixels and
 the framebuffer has `devicePixelRatio` physical pixels per CSS pixel. Assets are packed into `sandbox.data` and appear at `/assets` in the
@@ -120,10 +120,34 @@ On macOS (nixpkgs has no Chromium there) give it Chrome with `CHROMIUM=<path>`, 
 (`<out>/bin/google-chrome`); it runs Chrome in a window off screen there, because headless
 Chrome on macOS stops drawing frames.
 
+### Windows (cross-compiled)
+
+```sh
+nix develop .#windows --command bash -c 'cmake --preset windows && cmake --build --preset windows'
+cmake --install build/windows --prefix ~/plum-windows   # bin/sandbox.exe with bin/assets/
+```
+
+Builds 64-bit Windows programs on Linux or macOS with llvm-mingw (clang and libc++; Windows
+10 or later). The dependencies are built from their pinned sources like the web build's, into
+`build/windows/cross-dependencies/prefix`. The programs need no DLLs beyond Windows' own:
+copy `build/windows/sandbox/sandbox.exe` with the `assets/` directory next to it (or the
+installed `bin/`) to a Windows PC. They are console programs, so a terminal window opens
+with them.
+
+- **Rendering** uses Vulkan, or OpenGL 4.3 without a Vulkan driver. There is no Direct3D:
+  its shaders need Microsoft's compiler, which bgfx's `shaderc` has only on Windows.
+- **Assets:** a path compiled in on the build machine means nothing on another one, so the
+  programs look next to themselves: `programDirectory()` (see [Assets](#assets-images-and-fonts)).
+- **Not on Windows yet:** screen readers, Tracy profiling, frames while a window is being
+  moved or resized.
+- **Tests** (`ctest --preset windows`) run in Wine when `PLUM_WINE` names its program at
+  configure time. The shell sets it on Linux; on macOS nixpkgs has no Wine, so set it to an
+  installed one. The GPU tests are not built.
+
 ### Using PLUM from another project
 
 The build installs a CMake package (`PLUM_INSTALL`, on by default): static libraries,
-headers and `PlumConfig.cmake`. The native and web builds each install their own package;
+headers and `PlumConfig.cmake`. The native, web and Windows builds each install their own package;
 a package fits only the platform, compiler and dependencies it was built with.
 
 ```sh
@@ -161,6 +185,10 @@ with `add_subdirectory` or `FetchContent` links the same targets.
   `Plum::plum` brings the link flags PLUM needs (`-fexceptions`, the GLFW port, the stack
   size); page-specific ones (`--preload-file`, the shell page) stay yours. Set
   `CMAKE_CXX_SCAN_FOR_MODULES OFF`: nixpkgs' Emscripten has no `emscan-deps`.
+- The Windows package (`cmake --install build/windows --prefix ...`) contains its
+  dependencies too. Your project uses PLUM's toolchain file (inside `nix develop .#windows`,
+  or with `PLUM_LLVM_MINGW` set to the same llvm-mingw release):
+  `cmake -DCMAKE_TOOLCHAIN_FILE=<plum>/cmake/toolchains/windows-x86_64.cmake -DCMAKE_FIND_ROOT_PATH=<prefix> -DCMAKE_PREFIX_PATH=<prefix> ...`.
 
 The test `package_consumer` (label `package`) checks this: it installs the build into a
 prefix inside it, then builds `tests/package` (the calculator and a small program that
@@ -178,7 +206,8 @@ the rest. The test `package_consumer` builds it against the installed package to
 `.github/workflows/ci.yml` runs on pushes to `main`, on pull requests and on demand
 (Markdown-only changes are skipped): `nix build` (builds and runs the non-GPU tests), then
 the web build, the browser smoke test and the browser interaction test (screenshots are
-uploaded as an artifact). GPU
+uploaded as an artifact), and the Windows build with its tests in Wine (the sandbox is
+uploaded as the artifact `sandbox-windows-x86_64`). GPU
 tests need a GPU and are run locally. The repository is private, so runs use the account's
 Actions minutes; caches (nix store, Emscripten libraries, ccache) keep runs short.
 
@@ -281,7 +310,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `plum_render_api` / `plum_render` | `IRenderer`: boxes, text, images, paths (curves, B-splines, strokes, fills, chains), fonts; bgfx implementation. |
 | `plum_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
 | `plum_image` | `ImageData`, image decoding, atlas packing. |
-| `plum_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets. |
+| `plum_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets; `programDirectory()`. |
 | `plum_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets, bindings, reflection (fields by name), undo of fields and the undo shortcuts; `UiSystem` runs them per frame. |
 | `plum_app` | `Application`: the main loop. |
 | `plum_dev` | Dev mode: the Inspector (`plum/dev/dev_mode.hpp`). Without `PLUM_DEV_TOOLS` only the header, whose functions do nothing. |
@@ -333,7 +362,7 @@ getRootComponent() {
       .registerProvider([](plum::SettingsStore* settings) {
         return plum::restoredWindowConfig(*settings, "window/main", {.title = "My app", .width = 1280, .height = 720});
       })
-      .registerProvider([] { return plum::AssetConfig{.root = "assets"}; })
+      .registerProvider([] { return plum::AssetConfig{.root = plum::programDirectory() / "assets"}; })
       // Opt in: without saveBetweenRuns nothing is written (no file, no localStorage).
       .registerProvider([] { return plum::SettingsConfig{.saveBetweenRuns = true, .application = "My app"}; })
       .install(plum::getSettingsComponent)  // settings kept between runs
@@ -3783,7 +3812,14 @@ change is not drawn into. `removeSurface(id)` before destroying the window.
   `assets/fonts/NotoSansHebrew-Regular.ttf`, `NotoSansArabic-Regular.ttf` (OFL, see
   `LICENSE-Noto.txt`; made by `tools/make_test_fonts.sh`).
 
-Paths are relative to `AssetConfig::root`.
+Paths are relative to `AssetConfig::root`. For assets shipped next to the program use
+`programDirectory()` (`plum/assets/program_directory.hpp`: the directory of the running
+program's file, empty in a browser); an absolute path after the `/` replaces it, so one line
+serves both kinds of build:
+
+```cpp
+plum::AssetConfig{.root = plum::programDirectory() / MY_APP_ASSETS_DIR}  // "assets", or an absolute path
+```
 
 ## Dev mode and the Inspector
 

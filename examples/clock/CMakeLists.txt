@@ -1,12 +1,16 @@
 add_executable(clock main.cpp)
 target_link_libraries(clock PRIVATE plum_app plum_assets plum_ecs plum_platform plum_render)
-# The font is read from the source tree (the browser: preloaded at /assets).
+# The font is read from the source tree (the browser: preloaded at /assets; Windows, where
+# the program runs on another machine than it was built on: next to the program).
 if(EMSCRIPTEN)
   target_compile_definitions(clock PRIVATE CLOCK_ASSETS_DIR="/assets")
   set_target_properties(clock PROPERTIES SUFFIX ".html")
   target_link_options(clock PRIVATE -sALLOW_MEMORY_GROWTH=1 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
     "--preload-file=${PROJECT_SOURCE_DIR}/assets/fonts/Inter-Regular.ttf@/assets/fonts/Inter-Regular.ttf"
     "--shell-file=${PROJECT_SOURCE_DIR}/sandbox/web/shell.html")
+elseif(WIN32)
+  target_compile_definitions(clock PRIVATE CLOCK_ASSETS_DIR="assets")
+  plum_copy_assets(clock "${PROJECT_SOURCE_DIR}/assets")
 else()
   target_compile_definitions(clock PRIVATE CLOCK_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
 endif()

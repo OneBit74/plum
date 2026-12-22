@@ -36,6 +36,13 @@ if(APPLE)
   set(CMAKE_CXX_SCAN_FOR_MODULES OFF)
 endif()
 
+# The web and Windows builds make their dependencies from source and install them with PLUM.
+if(EMSCRIPTEN OR (WIN32 AND CMAKE_CROSSCOMPILING))
+  set(PLUM_CROSS_BUILT ON)
+else()
+  set(PLUM_CROSS_BUILT OFF)
+endif()
+
 include(PlumTargets)
 include(PlumDependencies)
 

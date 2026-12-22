@@ -18,6 +18,7 @@
 #include "plum/app/application.hpp"
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"  // AssetConfig
+#include "plum/assets/program_directory.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
@@ -167,7 +168,7 @@ void show(Clock& clock, LocalTime time) {
 fruit::Component<Application, IWindow, IRenderer, IClipboard, IFontCache> getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] { return WindowConfig{.title = "Clock", .width = 340, .height = 340}; })
-      .registerProvider([] { return AssetConfig{.root = CLOCK_ASSETS_DIR}; })
+      .registerProvider([] { return AssetConfig{.root = programDirectory() / CLOCK_ASSETS_DIR}; })
       .install(getWindowComponent)
       .install(getRendererComponent)
       .install(getFontCacheComponent);

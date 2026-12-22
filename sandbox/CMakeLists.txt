@@ -1,8 +1,11 @@
 # Where the sandbox finds fonts at runtime. Dev builds read the source tree; packaged
-# builds (see flake.nix) point it at the installed copy.
+# builds (see flake.nix) point it at the installed copy. Windows programs run on another
+# machine than they were built on: their assets are next to them.
 if(EMSCRIPTEN)
   # Assets are preloaded into the browser's in-memory filesystem at /assets.
   set(PLUM_SANDBOX_ASSETS_DIR "/assets" CACHE PATH "Assets directory used by the sandbox")
+elseif(WIN32)
+  set(PLUM_SANDBOX_ASSETS_DIR "assets" CACHE STRING "Assets directory used by the sandbox")
 else()
   set(PLUM_SANDBOX_ASSETS_DIR "${PROJECT_SOURCE_DIR}/assets" CACHE PATH "Assets directory used by the sandbox")
 endif()
@@ -28,4 +31,9 @@ if(EMSCRIPTEN)
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/pre.js;${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
 endif()
 install(TARGETS sandbox RUNTIME DESTINATION bin)
-install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/ DESTINATION share/plum/assets)
+if(WIN32)
+  plum_copy_assets(sandbox "${PROJECT_SOURCE_DIR}/assets")
+  install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/ DESTINATION bin/assets)
+else()
+  install(DIRECTORY ${PROJECT_SOURCE_DIR}/assets/ DESTINATION share/plum/assets)
+endif()

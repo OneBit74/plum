@@ -30,8 +30,8 @@ foreach(target IN LISTS PLUM_EXPORTED_TARGETS)
 endforeach()
 
 # The installed package: libraries, headers, PlumConfig.cmake (find_package(Plum)). The
-# web package also carries its dependencies (cmake/web-dependencies) and the accessibility
-# JavaScript library, so it is complete in one prefix.
+# web and Windows packages also carry their dependencies (cmake/cross-dependencies), the web
+# one the accessibility JavaScript library too, so they are complete in one prefix.
 if(PLUM_INSTALL)
   include(GNUInstallDirs)
   include(CMakePackageConfigHelpers)
@@ -73,7 +73,9 @@ if(PLUM_INSTALL)
   if(EMSCRIPTEN)
     # share/plum, as the installed plum_accessibility links it (plum/accessibility).
     install(FILES ${CMAKE_CURRENT_SOURCE_DIR}/accessibility/src/accessibility_web.js DESTINATION share/plum)
-    install(DIRECTORY ${PLUM_WEB_DEPENDENCIES_PREFIX}/ DESTINATION .
-      PATTERN plum-web-dependencies.stamp EXCLUDE)
+  endif()
+  if(PLUM_CROSS_BUILT)
+    install(DIRECTORY ${PLUM_CROSS_DEPENDENCIES_PREFIX}/ DESTINATION .
+      PATTERN plum-cross-dependencies.stamp EXCLUDE)
   endif()
 endif()

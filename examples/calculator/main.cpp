@@ -13,6 +13,7 @@
 #include "plum/app/application.hpp"
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"  // AssetConfig
+#include "plum/assets/program_directory.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -197,7 +198,7 @@ void buildKeypad(flecs::entity parent) {
 fruit::Component<Application, IWindow, IRenderer, IClipboard, IFontCache> getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] { return WindowConfig{.title = "Calculator", .width = 340, .height = 344}; })
-      .registerProvider([] { return AssetConfig{.root = CALCULATOR_ASSETS_DIR}; })
+      .registerProvider([] { return AssetConfig{.root = programDirectory() / CALCULATOR_ASSETS_DIR}; })
       .install(getWindowComponent)
       .install(getRendererComponent)
       .install(getFontCacheComponent);

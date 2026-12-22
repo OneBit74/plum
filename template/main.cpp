@@ -9,6 +9,7 @@
 #include "plum/app/application.hpp"
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"  // AssetConfig
+#include "plum/assets/program_directory.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
@@ -28,7 +29,7 @@ fruit::Component<plum::Application, plum::IWindow, plum::IRenderer, plum::IClipb
 getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] { return plum::WindowConfig{.title = "My app", .width = 480, .height = 320}; })
-      .registerProvider([] { return plum::AssetConfig{.root = MY_APP_ASSETS_DIR}; })
+      .registerProvider([] { return plum::AssetConfig{.root = plum::programDirectory() / MY_APP_ASSETS_DIR}; })
       .install(plum::getWindowComponent)
       .install(plum::getRendererComponent)
       .install(plum::getFontCacheComponent);

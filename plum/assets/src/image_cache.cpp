@@ -4,6 +4,7 @@
 #include <stdexcept>
 #include <vector>
 
+#include "plum/core/file.hpp"
 #include "plum/core/profiling.hpp"
 
 namespace plum {
@@ -67,9 +68,9 @@ class ImageCache final : public IImageCache {
 
   ImageHandle load(const std::filesystem::path& path) override {
     PLUM_ZONE_SCOPED_N("ImageCache::load");
-    PLUM_ZONE_TEXT(path.string().c_str(), path.string().size());
+    PLUM_ZONE_TEXT(pathText(path).c_str(), pathText(path).size());
     const std::filesystem::path file = (path.is_absolute() ? path : root_ / path).lexically_normal();
-    const std::string key = file.string();
+    const std::string key = pathText(file);
     if (const auto it = core_->loaded.find(key); it != core_->loaded.end()) {
       if (auto live = it->second.lock()) {
         return ImageHandle{std::move(live)};

@@ -10,6 +10,8 @@
 #include FT_OUTLINE_H
 #include FT_TRUETYPE_TABLES_H
 
+#include "plum/core/file.hpp"
+
 namespace plum {
 namespace {
 
@@ -101,7 +103,7 @@ FontFace::FontFace(const std::filesystem::path& path) : impl_(std::make_unique<I
   impl_->library.reset(library);
 
   // C stdio: libc++'s ifstream traps in WebAssembly builds (see loadImage).
-  if (std::FILE* file = std::fopen(path.string().c_str(), "rb")) {
+  if (std::FILE* file = openFile(path, "rb")) {
     unsigned char chunk[65536];
     std::size_t read = 0;
     while ((read = std::fread(chunk, 1, sizeof(chunk), file)) > 0) {
@@ -113,11 +115,11 @@ FontFace::FontFace(const std::filesystem::path& path) : impl_(std::make_unique<I
   if (impl_->bytes.empty() ||
       FT_New_Memory_Face(library, impl_->bytes.data(), static_cast<FT_Long>(impl_->bytes.size()), 0,
                          &face) != 0) {
-    throw std::runtime_error("cannot load font: " + path.string());
+    throw std::runtime_error("cannot load font: " + pathText(path));
   }
   impl_->face.reset(face);
   if (!FT_IS_SCALABLE(face) || face->units_per_EM == 0) {
-    throw std::runtime_error("not an outline font: " + path.string());
+    throw std::runtime_error("not an outline font: " + pathText(path));
   }
 
   const auto unitsPerEm = static_cast<float>(face->units_per_EM);
