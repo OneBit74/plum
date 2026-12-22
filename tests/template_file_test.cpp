@@ -55,6 +55,14 @@ void defineCompiled(flecs::world& world) {
 #include "template_files/card.plum"
   );
   ASSERT_TRUE(card) << card.error().message;
+  const auto danger = defineTemplate(world,
+#include "template_files/danger_button.plum"
+  );
+  ASSERT_TRUE(danger) << danger.error().message;
+  const auto panel = defineTemplate(world,
+#include "template_files/panel.plum"
+  );
+  ASSERT_TRUE(panel) << panel.error().message;
 }
 
 std::string fileText(const std::string& name) {
@@ -113,6 +121,8 @@ struct TemplateWorld {
   void readFiles() {
     read(fileText("button.plum"));
     read(fileText("card.plum"));
+    read(fileText("danger_button.plum"));
+    read(fileText("panel.plum"));
   }
   // "line: message", and that nothing was made.
   std::string errorOf(const std::string& text) {
@@ -159,6 +169,26 @@ TEST(TemplateFileTest, CompiledAndReadFilesMakeTheSameTemplates) {
         EXPECT_THAT(through->points, ElementsAre(title, label));
       }
     });
+
+    const auto parts = [](flecs::entity entity) {
+      std::vector<std::string> names;
+      entity.children([&](flecs::entity child) { names.push_back(child.has<Part>() ? child.get<Part>().name : "-"); });
+      return names;
+    };
+    const flecs::entity danger = made->get("DangerButton");
+    ASSERT_TRUE(danger.is_valid());
+    EXPECT_EQ(baseOf(danger), made->get("Button"));
+    EXPECT_FALSE(danger.has<Interactive>());
+    EXPECT_EQ(danger.get<BoxVisual>().cornerRadii, glm::vec4(6)) << "one field changed, the rest is the base's";
+    EXPECT_THAT(parts(danger), ElementsAre("mark", "-", "label", "badge"));
+    EXPECT_EQ(danger.get<Button>().label, part(danger, "label"));
+    EXPECT_EQ(part(danger, "label").get<TextVisual>().text, "Delete");
+    const flecs::entity panel = made->get("Panel");
+    EXPECT_THAT(parts(part(panel, "delete")), ElementsAre("-", "label", "dot", "badge"));
+    EXPECT_FALSE(part(panel, "delete.label").has<WidgetPart>());
+    EXPECT_FALSE(part(panel, "card.title").is_valid());
+    EXPECT_FALSE(part(panel, "card.save.badge").is_valid());
+    EXPECT_THAT(parts(part(panel, "card.save")), ElementsAre("icon", "label"));
   }
 }
 
@@ -302,11 +332,26 @@ TEST(TemplateFileTest, TheWriterListsWhatAFileCannotHold) {
   nested.remove<Interactive>();
   part(nested, "label").destruct();
   const TemplateText text = writeTemplate(lossy);
-  EXPECT_THAT(text.lost,
-              ::testing::IsSupersetOf({HasSubstr("Undescribed"), HasSubstr("Draggable::target of the root"),
-                                       HasSubstr("event handlers of the root"), HasSubstr("entity name 'other'"),
-                                       HasSubstr("'b' of an instance has no Interactive"),
-                                       HasSubstr("children of 'b' of an instance were removed")}));
+  EXPECT_THAT(text.lost, ::testing::UnorderedElementsAre(
+                             HasSubstr("Undescribed"), HasSubstr("Draggable::target of the root"),
+                             HasSubstr("Draggable::target of the root (cleared)"),
+                             HasSubstr("event handlers of the root"), HasSubstr("entity name 'other'")));
+  EXPECT_THAT(text.text, HasSubstr(R"(use("Button", "b", without("label"), without<Interactive>("")))"));
+
+  // Of an instance: what has no Part to name it by, and what was moved.
+  const flecs::entity base = makeTemplate(made.world, "Base", LayoutContainer{});
+  spawn(base, Hidden{});
+  const flecs::entity box = spawn(base, LayoutContainer{}, Part{"box"});
+  spawn(base, Hidden{});
+  spawn(box, Hidden{}, Part{"inner"});
+  const flecs::entity variant = makeVariant(made.world, "Variant", base);
+  std::vector<flecs::entity> children;
+  variant.children([&](flecs::entity child) { children.push_back(child); });
+  children.at(0).destruct();
+  part(variant, "inner").child_of(variant);
+  EXPECT_THAT(writeTemplate(variant).lost,
+              ElementsAre(HasSubstr("a child of the root of an instance was removed (it has no Part"),
+                          HasSubstr("children of 'box' of an instance were moved")));
   EXPECT_THAT(writeTemplate(outside).lost, ElementsAre("not a template"));
   // What is left is still a file.
   TemplateWorld second;
@@ -358,12 +403,22 @@ TEST(TemplateFileTest, ErrorsNameTheLineAndMakeNothing) {
       {"node(\"A\", use(\"Button\", \"x\", with<&TextVisual::size>(\"icon\", 1)))", "no part 'icon'"},
       {"node(\"A\", use(\"Button\", \"x\", with<&Slider::value>(\"label\", 1)))", "has no Slider"},
       {"node(\"A\", use(\"A\", \"\"))", "would contain itself"},
+      {"variant(\"A\",\n \"Missing\")", "no template 'Missing'"},
+      {"variant(\"A\")", "expected ','"},
+      {"variant(\"Button\", \"Button\")", "'Button' exists"},
+      {"variant(\"A\", \"Button\",\n without(\"icon\"))", "2: no part 'icon'"},
+      {"variant(\"A\", \"Button\", without(\"\"))", "names no part"},
+      {"variant(\"A\", \"Button\", without<Slider>(\"label\"))", "has no Slider"},
+      {"variant(\"A\", \"Button\", node(\"b\"), without(\"b\"))", "not from the template"},
+      {"variant(\"A\", \"Button\", before(\"icon\", node()))", "no part 'icon'"},
+      {"variant(\"A\", \"Button\", before(\"label\", Hidden{}))", "before() takes node() and use()"},
+      {"variant(\"A\", \"Button\", before(\"label\"))", "before() takes node() and use()"},
       {"node(\"Button\")", "'Button' exists"},
       {"node(\"A\"", "expected ','"},
       {"node(\"A\") node(\"B\")", "text after the template"},
       {"node(\"A)", "a string without end"},
       {"node(\"A\") /* ", "a comment without end"},
-      {"", "starts with node("},
+      {"", "starts with node( or variant("},
       {"// PLUM template 2\nnode(\"A\")", "version 2 is not known"},
   };
   for (const auto& [text, message] : cases) {

@@ -31,6 +31,8 @@ namespace detail {
 struct FieldSnapshot {
   std::string name;
   std::string json;
+  bool reference{false};  // refers to entities: `targets`, no json
+  std::vector<flecs::entity_t> targets{};
   bool operator==(const FieldSnapshot&) const = default;
 };
 struct ComponentSnapshot {
@@ -95,13 +97,75 @@ bool isTemplateData(flecs::entity component) {
   return detail::isCopiedComponent(component);
 }
 
+// The described member `field` of `component` when it refers to entities (flecs::entity, or
+// a vector of them), else null; `list`: to several.
+const ecs_member_t* referenceMember(flecs::entity component, std::string_view field, bool& list) {
+  const ecs_member_t* found = nullptr;
+  detail::eachMember(component, [&](const ecs_member_t& member) {
+    if (field == member.name && detail::isEntityField(component.world().entity(member.type), list)) {
+      found = &member;
+    }
+  });
+  return found;
+}
+bool isReference(flecs::entity component, std::string_view field) {
+  bool list = false;
+  return referenceMember(component, field, list) != nullptr;
+}
+
+// What a reference refers to, without nothing.
+using Targets = std::vector<flecs::entity_t>;
+Targets targetsOf(flecs::entity entity, flecs::entity component, std::string_view field) {
+  Targets targets;
+  bool list = false;
+  const ecs_member_t* member = referenceMember(component, field, list);
+  const void* value = member != nullptr ? ecs_get_id(entity.world(), entity, component) : nullptr;
+  if (value == nullptr) {
+    return targets;
+  }
+  const char* at = static_cast<const char*>(value) + member->offset;
+  const auto add = [&](flecs::entity target) {
+    if (target.id() != 0) {
+      targets.push_back(target.id());
+    }
+  };
+  if (list) {
+    std::ranges::for_each(*reinterpret_cast<const std::vector<flecs::entity>*>(at), add);
+  } else {
+    add(*reinterpret_cast<const flecs::entity*>(at));
+  }
+  return targets;
+}
+void setTargets(flecs::entity entity, flecs::entity component, std::string_view field, const Targets& targets) {
+  bool list = false;
+  const ecs_member_t* member = referenceMember(component, field, list);
+  void* value = member != nullptr ? ecs_get_mut_id(entity.world(), entity, component) : nullptr;
+  if (value == nullptr) {
+    return;
+  }
+  char* at = static_cast<char*>(value) + member->offset;
+  std::vector<flecs::entity> entities;
+  for (const flecs::entity_t target : targets) {
+    entities.emplace_back(entity.world().c_ptr(), target);
+  }
+  if (list) {
+    *reinterpret_cast<std::vector<flecs::entity>*>(at) = std::move(entities);
+  } else {
+    *reinterpret_cast<flecs::entity*>(at) = entities.empty() ? flecs::entity{} : entities.front();
+  }
+  entity.modified(component);
+}
+
 ComponentSnapshot snapshotComponent(flecs::entity node, flecs::entity component) {
   ComponentSnapshot snapshot{.id = component.id(), .described = false, .fields = {}};
   if (componentRole(component) != ComponentRole::Editable) {
     return snapshot;
   }
   for (const FieldInfo& field : fieldsOf(component)) {
-    if (std::optional<std::string> json = readField(node, component, field.name)) {
+    if (isReference(component, field.name)) {
+      snapshot.fields.push_back(
+          {.name = field.name, .json = {}, .reference = true, .targets = targetsOf(node, component, field.name)});
+    } else if (std::optional<std::string> json = readField(node, component, field.name)) {
       snapshot.fields.push_back({.name = field.name, .json = std::move(*json)});
     }
   }
@@ -244,44 +308,34 @@ class PathMapper {
   std::vector<std::pair<std::string, std::string>> paths_;
 };
 
-// Whether a value of a template's field refers to an entity the instance has no copy of:
-// `mapped` is the value after PathMapper, which left the template's path in it.
-bool refersOutside(const std::string& json, const std::string& mapped) {
-  return json == mapped &&
-         (json.find("\"plum.templates.") != std::string::npos || json.find("\"#") != std::string::npos);
+// A template's reference as it is in an instance: to the instance's entities, without those
+// it lacks. `nodes`: the template's entities.
+Targets mappedTargets(const flecs::world& world, const Targets& targets, const InstanceMap& map,
+                      const std::unordered_set<flecs::entity_t>& nodes) {
+  Targets mapped;
+  for (const flecs::entity_t target : targets) {
+    if (const auto at = map.find(target); at != map.end()) {
+      mapped.push_back(at->second.id());
+    } else if (!nodes.contains(target) && world.is_alive(target)) {
+      mapped.push_back(target);  // outside the template: the same one
+    }
+  }
+  return mapped;
 }
-
-// Calls `visit(entity&)` for each entity `field` of `component` refers to; none when it is
-// no reference.
-template <class F>
-void eachReference(flecs::entity entity, flecs::entity component, std::string_view field, const F& visit) {
+// What a reference of an instance refers to, without entities that are gone and copies the
+// instance no longer has (deleted ones the Inspector keeps for undo).
+Targets currentTargets(flecs::entity entity, flecs::entity component, std::string_view field, const InstanceMap& map,
+                       const std::unordered_set<flecs::entity_t>& nodes) {
   const flecs::world world = entity.world();
-  detail::eachMember(component, [&](const ecs_member_t& member) {
-    bool list = false;
-    if (field != member.name || !detail::isEntityField(world.entity(member.type), list)) {
-      return;
+  Targets targets = targetsOf(entity, component, field);
+  std::erase_if(targets, [&](flecs::entity_t id) {
+    if (!world.is_alive(id)) {
+      return true;
     }
-    char* value = static_cast<char*>(ecs_get_mut_id(world, entity, component));
-    if (value == nullptr) {
-      return;
-    }
-    if (list) {
-      std::ranges::for_each(*reinterpret_cast<std::vector<flecs::entity>*>(value + member.offset), visit);
-    } else {
-      visit(*reinterpret_cast<flecs::entity*>(value + member.offset));
-    }
+    const InstanceOf* of = world.entity(id).try_get<InstanceOf>();
+    return of != nullptr && nodes.contains(of->node) && !map.contains(of->node);
   });
-}
-
-bool isIn(flecs::entity target, flecs::entity instance) {
-  return target.is_valid() && target.is_alive() && detail::isWithin(target, instance);
-}
-
-// Whether `field` of `component` refers to an entity in `instance`, one that is there.
-bool refersInside(flecs::entity instance, flecs::entity entity, flecs::entity component, std::string_view field) {
-  bool inside = false;
-  eachReference(entity, component, field, [&](flecs::entity target) { inside = inside || isIn(target, instance); });
-  return inside;
+  return targets;
 }
 
 // Whether layout writes the entity's position: it says nothing about the template.
@@ -456,24 +510,10 @@ const FieldSnapshot* findField(const ComponentSnapshot& component, std::string_v
   return at == component.fields.end() ? nullptr : &*at;
 }
 
-// Gives the instance's field the template's value: `wanted`, with the instance's entities in
-// it. A reference to an entity the instance lacks refers to nothing there.
-bool follow(flecs::entity entity, flecs::entity instance, flecs::entity type, const FieldSnapshot& field,
-            const std::string& wanted) {
-  const bool written = writeField(entity, type, field.name, wanted);
-  if (refersOutside(field.json, wanted)) {
-    eachReference(entity, type, field.name, [&](flecs::entity& target) {
-      if (!isIn(target, instance)) {
-        target = {};
-      }
-    });
-  }
-  return written;
-}
-
 // The component changes of one template entity into its instance entity.
 bool applyComponents(flecs::world& world, const NodeSnapshot& before, const NodeSnapshot& now, flecs::entity node,
-                     flecs::entity entity, flecs::entity instance, PathMapper& paths) {
+                     flecs::entity entity, const InstanceMap& map, const std::unordered_set<flecs::entity_t>& nodes,
+                     PathMapper& paths) {
   bool changed = false;
   for (const ComponentSnapshot& component : now.components) {
     const flecs::entity type = world.entity(component.id);
@@ -491,26 +531,34 @@ bool applyComponents(flecs::world& world, const NodeSnapshot& before, const Node
     const bool pixelSize = hasPixelSize(entity, component.id);
     for (const FieldSnapshot& field : component.fields) {
       const FieldSnapshot* oldField = findField(*old, field.name);
-      if (oldField != nullptr && oldField->json == field.json) {
+      if (oldField != nullptr && *oldField == field) {
         continue;
       }
       if (hasOverride(entity, component.id, field.name) || writtenByLayout(entity, component.id, field.name)) {
         continue;
       }
-      const std::string wanted = paths(field.json);
-      if (oldField != nullptr && refersOutside(oldField->json, paths(oldField->json)) &&
-          !refersInside(instance, entity, type, field.name)) {
-        // It referred to an entity this instance removed: nothing of its own to keep.
-        changed = follow(entity, instance, type, field, wanted) || changed;
+      if (field.reference) {
+        const Targets current = currentTargets(entity, type, field.name, map, nodes);
+        const Targets wanted = mappedTargets(world, field.targets, map, nodes);
+        if (current == wanted) {
+          continue;
+        }
+        if (oldField != nullptr && current == mappedTargets(world, oldField->targets, map, nodes)) {
+          setTargets(entity, type, field.name, wanted);
+          changed = true;
+        } else {
+          addOverride(entity, component.id, field.name);
+        }
         continue;
       }
+      const std::string wanted = paths(field.json);
       const std::optional<std::string> current = readField(entity, type, field.name);
       if (!current || *current == wanted) {
         continue;
       }
       const bool filledIn = pixelSize && field.name == "size" && oldField != nullptr && oldField->json == kNoSize;
       if (filledIn || (oldField != nullptr && *current == paths(oldField->json))) {
-        changed = follow(entity, instance, type, field, wanted) || changed;
+        changed = writeField(entity, type, field.name, wanted) || changed;
         if (const FieldSnapshot* size = findField(component, "size");
             pixelSize && field.name == "path" && size != nullptr && size->json == kNoSize) {
           (void)writeField(entity, type, "size", kNoSize);  // the new image's
@@ -589,7 +637,7 @@ bool applyToInstance(flecs::world& world, flecs::entity root, const TemplateSnap
       entity.set_name(n.name.c_str());
       changed = true;
     }
-    changed = applyComponents(world, *old, n, world.entity(n.node), entity, instance, paths) || changed;
+    changed = applyComponents(world, *old, n, world.entity(n.node), entity, map, nodes, paths) || changed;
   }
   // Child order, where the template's changed.
   for (const NodeSnapshot& n : now.nodes) {
@@ -1096,6 +1144,31 @@ std::unordered_set<flecs::entity_t> nodesOf(flecs::entity root) {
   return nodes;
 }
 
+// The references of an instance's entity and of the template's `node` it was made from.
+class References {
+ public:
+  References(flecs::entity entity, flecs::entity node) : entity_{entity}, node_{node} {
+    const flecs::entity root = templateRootOf(node);
+    const flecs::entity instance = instanceRoot(entity);
+    if (root.is_valid() && instance.is_valid()) {
+      nodes_ = nodesOf(root);
+      map_ = mapInstance(instance, root, nodes_);
+    }
+  }
+  [[nodiscard]] Targets current(flecs::entity component, std::string_view field) const {
+    return currentTargets(entity_, component, field, map_, nodes_);
+  }
+  [[nodiscard]] Targets wanted(flecs::entity component, std::string_view field) const {
+    return mappedTargets(node_.world(), targetsOf(node_, component, field), map_, nodes_);
+  }
+
+ private:
+  flecs::entity entity_;
+  flecs::entity node_;
+  std::unordered_set<flecs::entity_t> nodes_;
+  InstanceMap map_;
+};
+
 // The template entity's value of `field` as it reads in `entity`'s instance.
 std::optional<std::string> templateValue(flecs::entity entity, flecs::entity node, flecs::entity component,
                                          std::string_view field) {
@@ -1129,10 +1202,11 @@ bool isOverridden(flecs::entity entity, flecs::entity component, std::string_vie
   if (writtenByLayout(entity, component.id(), field)) {
     return false;
   }
-  const std::optional<std::string> value = templateValue(entity, node, component, field);
-  if (value && refersOutside(readField(node, component, field).value_or(""), *value)) {
-    return refersInside(instanceRoot(entity), entity, component, field);  // else the removal is the change
+  if (isReference(component, field)) {
+    const References references{entity, node};
+    return references.current(component, field) != references.wanted(component, field);
   }
+  const std::optional<std::string> value = templateValue(entity, node, component, field);
   if (field == "size" && value == kNoSize && hasPixelSize(entity, component.id())) {
     return false;
   }
@@ -1156,7 +1230,10 @@ bool revertOverride(flecs::entity entity, flecs::entity component, std::string_v
     copyValue(world, node, entity, component.id());
     return true;
   }
-  if (const std::optional<std::string> value = templateValue(entity, node, component, field)) {
+  if (isReference(component, field)) {
+    setTargets(entity, component, field, References{entity, node}.wanted(component, field));
+    templateChanged(entity);
+  } else if (const std::optional<std::string> value = templateValue(entity, node, component, field)) {
     writeField(entity, component, field, *value);
   }
   return true;
@@ -1209,12 +1286,37 @@ flecs::entity restorePart(flecs::entity instance, flecs::entity node) {
     return {};
   }
   flecs::world world = instance.world();
-  InstanceMap map = mapInstance(instance, root, nodesOf(root));
+  const std::unordered_set<flecs::entity_t> nodes = nodesOf(root);
+  InstanceMap map = mapInstance(instance, root, nodes);
   const auto parent = map.find(node.parent().id());
   if (map.contains(node.id()) || parent == map.end()) {
     return {};
   }
   const flecs::entity into = parent->second;
+  // The references that follow the template, although it may refer to what is missing.
+  struct Reference {
+    flecs::entity entity;
+    flecs::entity component;
+    std::string field;
+    Targets targets;  // the template's
+  };
+  std::vector<Reference> following;
+  for (const auto& [id, entity] : map) {
+    const flecs::entity from = world.entity(id);
+    from.each([&](flecs::id c) {
+      if (c.is_pair() || componentRole(c.entity()) != ComponentRole::Editable || !entity.has(c.entity())) {
+        return;
+      }
+      for (const FieldInfo& field : fieldsOf(c.entity())) {
+        Targets targets = targetsOf(from, c.entity(), field.name);
+        if (!targets.empty() && !hasOverride(entity, c.entity().id(), field.name) &&
+            currentTargets(entity, c.entity(), field.name, map, nodes) == mappedTargets(world, targets, map, nodes)) {
+          following.push_back(
+              {.entity = entity, .component = c.entity(), .field = field.name, .targets = std::move(targets)});
+        }
+      }
+    });
+  }
   InstanceMap copies;
   const flecs::entity made =
       copyNode(node, into, [&](flecs::entity child) { return !map.contains(child.id()); }, copies, true);
@@ -1228,28 +1330,11 @@ flecs::entity restorePart(flecs::entity instance, flecs::entity node) {
     }
   }
   (void)reorder(into, order, before, map);
-  // What referred to it in the template does here again.
-  PathMapper paths{root, map};
-  PathMapper restored{root, copies};
-  for (const auto& [id, entity] : map) {
-    const flecs::entity from = world.entity(id);
-    std::vector<flecs::entity> components;
-    from.each([&](flecs::id c) {
-      if (!c.is_pair() && isTemplateData(c.entity()) && componentRole(c.entity()) == ComponentRole::Editable) {
-        components.push_back(c.entity());
-      }
-    });
-    for (const flecs::entity component : components) {
-      if (!entity.has(component)) {
-        continue;
-      }
-      for (const FieldInfo& field : fieldsOf(component)) {
-        const std::optional<std::string> value = readField(from, component, field.name);
-        if (value && restored(*value) != *value && !hasOverride(entity, component.id(), field.name) &&
-            !refersInside(instance, entity, component, field.name)) {
-          (void)writeField(entity, component, field.name, paths(*value));
-        }
-      }
+  // What refers to it in the template does here again.
+  for (const Reference& reference : following) {
+    if (Targets wanted = mappedTargets(world, reference.targets, map, nodes);
+        wanted != targetsOf(reference.entity, reference.component, reference.field)) {
+      setTargets(reference.entity, reference.component, reference.field, wanted);
     }
   }
   markLayoutDirty(instance);

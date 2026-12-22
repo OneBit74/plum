@@ -692,7 +692,7 @@ in the same commit (see `CLAUDE.md`).
   the same for an observer per component), so it was not used. `syncTemplates` costs one
   empty-list check per call when nothing is marked.
 - **Template files** (`template_file.hpp`, `template_file.cpp`, `template_writer.cpp`). One
-  text, two readers. Compiled: `node`, `use`, `at`, `with`, `link` are function templates
+  text, two readers. Compiled: `node`, `use`, `variant`, `at`, `with`, `without`, `before`, `link` are function templates
   that return tuples of their arguments, applied to entities by overload resolution.
   Parsed: recursive descent with the reflection (flecs meta) as its type information, into
   a tree of items whose values are written straight into default-constructed components (not
@@ -701,8 +701,10 @@ in the same commit (see `CLAUDE.md`).
   resolves `link` paths once all entities exist and destroys the template on an error. The
   writer walks values in memory the same way, leaves out members equal to the default
   (compared as written), and prints with a line-breaking document tree (one line when it
-  fits in 100 columns). Nested instances are written as their differences from the template:
-  recorded or differing fields, added components and children.
+  fits in 100 columns). Nested instances and variants are written as their differences from the
+  template: what is removed first (`without`, by the paths of the template, which are the
+  ones that hold when the file is applied), then recorded or differing fields, added
+  components and children, these by the inherited child that follows them (`before`).
 - **Template sync.** Per marked template: a snapshot (depth first: each entity's parent,
   name, ordered children and, per data component, the JSON of each described field of
   editable ones, or only its presence) is compared with the one taken at the last sync
@@ -735,11 +737,13 @@ in the same commit (see `CLAUDE.md`).
   the sync above, like an instance nested in a template. Instances are copied from the
   variant's own tree, so nothing at run time walks from a variant to its base. What it
   removed is what the base has and it lacks (nothing is recorded): a sync adds only entities
-  that are new in the base. A reference (`Button::label`) to an entity the instance lacks
-  keeps the template's path when mapped (`refersOutside`): it counts as following the
-  template, unless it points at another entity of the instance (`refersInside`).
-  `restorePart` copies the template's entity, orders the children and points such
-  references at the copy. `changesOf` walks instance and template together: O(entities x
+  that are new in the base. References (`Button::label`, lists
+  of entities) are compared and written as entities, not as JSON: the template's targets
+  mapped to the instance's, leaving out those it lacks (`mappedTargets`), against what the
+  instance refers to, leaving out what is gone (`currentTargets`), so removing a part does
+  not make what refers to it an override. `restorePart` copies the template's entity,
+  orders the children and lets the references that followed the template refer to it again.
+  `changesOf` walks instance and template together: O(entities x
   fields) JSON, for tools.
 - **Template update** (`updateTemplate`, `ecs/src/template_update.cpp`). The text is built as
   a template of its own under another name (so an error changes nothing; uses of the

@@ -15,6 +15,17 @@
 //       at("label", Hidden{})),                           // more on a part inside it
 //     node("grip", Draggable{}, link<&Draggable::target>("title")))  // refers to a part
 //
+// A file can also make a variant (makeVariant): what it says is done to a copy of the base.
+//
+//   variant("DangerButton", "Button",                    // its name, its base's
+//     without("icon"),                                   // a part it leaves out
+//     without<Tooltip>("label"),                         // a component of a part; "": of the root
+//     with<&Themed::box>("", ThemeColor::Danger),        // a field, as in use()
+//     before("label", node("mark", TextVisual{.text = "!"})),  // more children, before a part
+//     node("badge", BoxVisual{}))                        // more children, at the end
+//
+// without() and before() also work inside use() and at().
+//
 // Compiled in: no parsing and no file at run time; misspelled fields and wrong types are
 // compiler errors in the file:
 //
@@ -25,7 +36,8 @@
 //   );
 //
 // Read at run time: readTemplate(world, text). It takes components described to the
-// reflection (engine components, reflect<C>()) and only this: node, use, at, with, link;
+// reflection (engine components, reflect<C>()) and only this: node, use, variant, at, with,
+// without, before, link;
 // components with designated initializers, in declaration order; literals, enumerators,
 // infinity, braced values and lists, SizeRule::grow() and its siblings; comments. Other
 // C++ (expressions, helpers such as surface()) compiles but is refused here.
@@ -33,8 +45,8 @@
 // What the entities do is code: a file names it with Behaviors{.names = {"..."}}
 // (behaviors.hpp).
 //
-// Paths ("label", "save.label") are those of part(); "" is the instance itself in with()
-// and at(), the template's root in link().
+// Paths ("label", "save.label") are those of part(); "" is the instance itself in with(),
+// at() and without<>(), the template's root in link().
 
 #include <cstddef>
 #include <expected>
@@ -99,9 +111,22 @@ class TemplateBuilder {
   explicit TemplateBuilder(flecs::world& world, flecs::entity replaces = {}) : world_{world}, replaces_{replaces} {}
 
   flecs::entity root(const std::string& name);
+  flecs::entity variant(const std::string& name, const std::string& base);
   flecs::entity node(flecs::entity parent, const std::string& part);
   flecs::entity use(flecs::entity parent, const std::string& templ, const std::string& part);
   flecs::entity at(flecs::entity instance, const std::string& path);
+  /// Removes the template's entity at `path` from the instance `instance`.
+  void without(flecs::entity instance, const std::string& path);
+  /// Removes `component` from the entity at `path`.
+  void without(flecs::entity instance, const std::string& path, flecs::entity component);
+  /// Children to come before `sibling`: make them under `parent`, then call place().
+  struct Place {
+    flecs::entity parent;
+    flecs::entity sibling;
+    std::size_t count{0};  // the children there before
+  };
+  Place before(flecs::entity instance, const std::string& path);
+  void place(const Place& place);
   /// Whether `entity` has `component`; an error otherwise.
   bool hasComponent(flecs::entity entity, flecs::entity component);
   /// Records the field at `offset` as the instance's own, if `entity` is one's.
@@ -126,6 +151,9 @@ class TemplateBuilder {
     std::vector<std::string> paths;
     int line;
   };
+  // The name the template is made under; empty after an error.
+  std::string nameToMake(const std::string& name);
+
   flecs::world world_;
   flecs::entity replaces_;
   flecs::entity root_;
@@ -162,6 +190,24 @@ struct Use {
   std::tuple<Items...> items;
 };
 template <class... Items>
+struct Variant {
+  std::string name;
+  std::string base;
+  std::tuple<Items...> items;
+};
+struct WithoutPart {
+  std::string path;
+};
+template <class C>
+struct WithoutComponent {
+  std::string path;
+};
+template <class... Items>
+struct Before {
+  std::string path;
+  std::tuple<Items...> items;
+};
+template <class... Items>
 struct At {
   std::string path;
   std::tuple<Items...> items;
@@ -190,6 +236,30 @@ template <class First, class... Items>
 template <class... Items>
 [[nodiscard]] Use<std::remove_cvref_t<Items>...> use(const char* templ, const char* part, Items&&... items) {
   return {templ, part, {std::forward<Items>(items)...}};
+}
+/// The file's template `name`, a variant of the template `base`.
+template <class... Items>
+[[nodiscard]] Variant<std::remove_cvref_t<Items>...> variant(const char* name, const char* base, Items&&... items) {
+  return {name, base, {std::forward<Items>(items)...}};
+}
+/// Leaves out a part of the instance.
+[[nodiscard]] inline WithoutPart without(const char* path) { return {path}; }
+/// Leaves out the component C of a part of the instance.
+template <class C>
+[[nodiscard]] WithoutComponent<C> without(const char* path) {
+  return {path};
+}
+template <class T>
+inline constexpr bool isChild = false;
+template <class... Items>
+inline constexpr bool isChild<Node<Items...>> = true;
+template <class... Items>
+inline constexpr bool isChild<Use<Items...>> = true;
+/// Children (node(), use()) before the part `path`, beside it.
+template <class... Items>
+[[nodiscard]] Before<std::remove_cvref_t<Items>...> before(const char* path, Items&&... items) {
+  static_assert(sizeof...(Items) > 0 && (isChild<std::remove_cvref_t<Items>> && ...), "before() takes node() and use()");
+  return {path, {std::forward<Items>(items)...}};
 }
 template <class... Items>
 [[nodiscard]] At<std::remove_cvref_t<Items>...> at(const char* path, Items&&... items) {
@@ -230,6 +300,15 @@ template <class... Items>
 void applyItem(TemplateBuilder& builder, flecs::entity parent, const template_file::Use<Items...>& use);
 template <class... Items>
 void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_file::At<Items...>& at);
+template <class... Items>
+void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_file::Before<Items...>& before);
+inline void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_file::WithoutPart& without) {
+  builder.without(instance, without.path);
+}
+template <class C>
+void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_file::WithoutComponent<C>& without) {
+  builder.without(instance, without.path, instance.world().component<C>());
+}
 template <auto Member>
 void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_file::With<Member>& with) {
   using C = MemberOf<Member>::Component;
@@ -275,6 +354,12 @@ template <class... Items>
 void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_file::At<Items...>& at) {
   applyItems(builder, builder.at(instance, at.path), at.items);
 }
+template <class... Items>
+void applyItem(TemplateBuilder& builder, flecs::entity instance, const template_file::Before<Items...>& before) {
+  const TemplateBuilder::Place place = builder.before(instance, before.path);
+  applyItems(builder, place.parent, before.items);
+  builder.place(place);
+}
 
 }  // namespace detail
 
@@ -285,6 +370,13 @@ std::expected<flecs::entity, TemplateFileError> defineTemplate(flecs::world& wor
                                                                const template_file::Node<Items...>& node) {
   detail::TemplateBuilder builder{world};
   detail::applyItems(builder, builder.root(node.part), node.items);
+  return builder.finish();
+}
+template <class... Items>
+std::expected<flecs::entity, TemplateFileError> defineTemplate(flecs::world& world,
+                                                               const template_file::Variant<Items...>& variant) {
+  detail::TemplateBuilder builder{world};
+  detail::applyItems(builder, builder.variant(variant.name, variant.base), variant.items);
   return builder.finish();
 }
 

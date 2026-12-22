@@ -2145,12 +2145,25 @@ node("Card",                                          // the template's name
   node("grip", Draggable{}, link<&Draggable::target>("title")))  // refers to a part
 ```
 
+A file can also hold a [variant](#variants-a-template-based-on-another): what it says is done
+to a copy of the base, and the rest follows the base.
+
+```cpp
+// PLUM template 1
+variant("DangerButton", "Button",                     // its name, and its base's
+  without("icon"),                                    // leaves out a part
+  without<Tooltip>("label"),                          // leaves out a component of a part
+  with<&Themed::box>("", ThemeColor::Danger),         // changes a field
+  before("label", node("mark", TextVisual{.text = "!"})),  // more entities, before a part
+  node("badge", BoxVisual{.size = {8, 8}}))           // more entities, at the end
+```
+
 Compiled in, the file costs no parsing and needs no file at run time (nor on the web), and
 the compiler reports a misspelled field or a wrong type at its line in the file:
 
 ```cpp
 using namespace plum;
-using namespace plum::template_file;  // node, use, at, with, link, infinity
+using namespace plum::template_file;  // node, use, variant, at, with, without, before, link, infinity
 const auto card = defineTemplate(world,
 #include "card.plum"
 );
@@ -2169,15 +2182,18 @@ if (!card) {
 |---|---|
 | `node("part", ...)`, `node(...)` | An entity with its components and children; the string is its `Part` name (of the outermost one: the template's name). |
 | `use("Template", "part", ...)` | An instance of a template that exists already; `""` for no part name. A component in it replaces the template's whole value. |
-| `with<&C::field>("part", value)` | One field of a part of that instance, recorded as an override; `""` is the instance's root. |
+| `variant("Name", "Base", ...)` | Instead of the outermost `node`: a variant of the template `Base`, which exists already. Inside, everything that is allowed in `use`. |
+| `with<&C::field>("part", value)` | One field of a part of that instance (or variant), recorded as an override; `""` is the instance's root. |
 | `at("part", ...)` | Components and children for a part inside that instance. |
+| `without("part")`, `without<C>("part")` | Leaves out a part of that instance with all below it, or the component `C` of one (`""`: of the root). |
+| `before("part", node(...), use(...)...)` | Adds entities beside a part, before it; those written without `before` come last. |
 | `link<&C::field>("part")` | Points an entity field (`Draggable::target`, `StateFrom::source`, `Button::label`...) at a part of the template, or a list of them (`PathThrough::points`) at several; `""` is the template's root. Written after the component. |
 
 | Function | Meaning |
 |---|---|
-| `defineTemplate(world, node(...))` | Makes the template of a compiled file. |
+| `defineTemplate(world, node(...))`, `defineTemplate(world, variant(...))` | Makes the template of a compiled file. |
 | `readTemplate(world, text)` | Makes the template a text describes. |
-| `updateTemplate(template, text)` | Makes an existing template what a text describes, in place (`std::expected<void, TemplateFileError>`): its entities are found again by their `Part`, else by their contents or their place, so instances follow in the next sync and keep their overrides. What the text does not describe goes; event handlers and what files cannot hold stay. The name must stay the same. |
+| `updateTemplate(template, text)` | Makes an existing template what a text describes, in place (`std::expected<void, TemplateFileError>`): its entities are found again by their `Part`, else by their contents or their place, so instances follow in the next sync and keep their overrides. What the text does not describe goes; event handlers and what files cannot hold stay. A variant can get another base, or become a template of its own and back (entities from the old base are then replaced). The name must stay the same. |
 | `writeTemplate(template)` | `TemplateText{text, lost}`: the template as a file, with the fields that differ from their defaults, and one sentence for everything the file does not hold. |
 
 Both makers return `std::expected<flecs::entity, TemplateFileError>` (`{line, message}`; line
@@ -2198,8 +2214,10 @@ What a file may hold, so that both ways accept it:
   (`game::Health{...}`).
 
 `writeTemplate` does not keep comments. It lists as lost: components nobody described, event
-handlers, entity names (parts are named by `Part`), references out of the template, and
-components or entities a nested instance lacks. Entities that others refer to and that have
+handlers, entity names (parts are named by `Part`), references out of the template, and what
+an instance or variant did with entities that have no `Part` to name them by (changed or
+removed one, put something before it) or moved to another place. A variant is written as its
+differences from the base only. Entities that others refer to and that have
 no `Part` get a part name in the file.
 
 #### A folder of template files
