@@ -1,0 +1,100 @@
+#include "scene.hpp"
+
+#include "plum/dev/dev_mode.hpp"
+#include "plum/dev/template_files.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/reflection.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/template_folder.hpp"
+#include "plum/ecs/templates.hpp"
+#include "plum/ecs/widgets.hpp"
+#include "sandbox.hpp"
+#include "sandbox_templates.hpp"
+
+namespace sandbox {
+
+Scene::Scene(flecs::world& world, UiSystem& ui, const SceneServices& services) : ui_(&ui), access_(services.access) {
+  // The font starts with ASCII; other characters get glyphs when text first uses them.
+  font_ = services.fonts->load("fonts/Inter-Regular.ttf");
+  // Hebrew, Arabic, Chinese, Japanese and Korean come from fallback fonts (Inter has none
+  // of them). The handle keeps them loaded; the scene's default font is the same cached
+  // font, so it gets them too.
+  font_.setFallbacks({services.fonts->load("fonts/NotoSansHebrew-Regular.ttf"),
+                      services.fonts->load("fonts/NotoSansArabic-Regular.ttf"),
+                      services.fonts->load("fonts/NotoSansCJK-Regular.otf")});
+  icon_ = services.images->load("images/icon-128.png");
+  // Dev mode: F12 (or Settings > Dev mode) opens the Inspector. After the window system,
+  // settings and screen readers are set: the Inspector shares them. Nothing in builds
+  // without dev tools.
+  dev::install(ui, {.clipboard = services.clipboard});
+  // The sandbox's own component for the Inspector: edited there, and listed under
+  // "Sandbox" in its Add component list.
+  reflect<ClickCounter>(world, ComponentRole::Editable, "Sandbox").member(&ClickCounter::clicks, "clicks");
+  // The template files of sandbox/templates, compiled in. With dev tools the running
+  // sandbox follows the files in the source tree: change gallery_card.plum and the
+  // Gallery's cards change.
+  for (const TemplateProblem& problem : defineTemplates(world, sandbox_templates())) {
+    report("template file %s: %s", problem.file.c_str(), problem.message.c_str());
+  }
+  dev::watchTemplates(world, sandbox_templates(), {.reloaded = [](const dev::TemplateReload& reload) {
+    report("template file %s %s", reload.file.c_str(),
+           reload.error.empty() ? "taken" : ("line " + std::to_string(reload.line) + ": " + reload.error).c_str());
+  }});
+  uiSystem = &ui;
+  registerImageAssets(world, *services.images);
+  // Text in the scene without a font of its own uses this one.
+  registerFontAssets(world, *services.fonts, "fonts/Inter-Regular.ttf");
+  root_ = world.entity("scene").set<Transform2D>({});
+  // First, so its entities draw before the windows' where layer and z are equal.
+  buildDemo(root_, icon_, *services.images);
+  if (debugAtlasEnabled()) {
+    buildAtlasDebug(root_);
+  }
+  remembered(buildCard(root_), "card");
+  const flecs::entity panel = buildLayoutPanel(root_);
+  // Resize grip (the engine widget): drag it to change the panel's width; its rows and
+  // fields shrink with it, down to what their content needs.
+  spawn(panel, DrawOrder{.z = 1.0F}, ResizeHandle{.max = {640.0F, 0.0F}}, Persist{"layout panel/grip"});
+  buildScrollList(root_, *services.settings);
+  buildAccentPicker(root_);
+  buildSettings(root_, *services.settings);
+  buildWidgets(root_);
+  buildGallery(root_);
+  // A global shortcut: keys nobody focused handled reach the root. F5 puts the dragged
+  // panel, card and list back where they started (their Home).
+  root_.observe<KeyInput>([](flecs::entity self, KeyInput& input) {
+    if (input.event.key == Key::F5 && input.event.action == KeyAction::Press) {
+      self.world().each([](const Home& home, Transform2D& transform) { transform.position = home.position; });
+      input.handled = true;
+    }
+  });
+
+  inspectorReporter_.emplace(ui, root_);
+}
+
+void Scene::update(IWindow& window, float seconds, IRenderer& target) {
+  ++frame_;
+  updateAccessView(root_, *access_, target.contentScale());  // the Gallery's screen-reader page
+  // The Full screen switch shows the window's state, whoever changed it.
+  if (const ToggleSwitch* toggle = fullscreenSwitch.try_get<ToggleSwitch>();
+      toggle != nullptr && toggle->on != window.isFullscreen()) {
+    fullscreenSwitch.ensure<ToggleSwitch>().on = window.isFullscreen();
+    fullscreenSwitch.modified<ToggleSwitch>();
+  }
+  ui_->update(root_, uiInput(window, seconds), target);  // animations, layout, input, widgets
+  // The Dev mode switch shows whether dev mode is on, whoever changed it (F12, the
+  // Inspector's close button); shown from the next frame.
+  if (const ToggleSwitch* toggle = devModeSwitch.try_get<ToggleSwitch>();
+      toggle != nullptr && toggle->on != dev::isEnabled(*ui_)) {
+    devModeSwitch.ensure<ToggleSwitch>().on = dev::isEnabled(*ui_);
+    devModeSwitch.modified<ToggleSwitch>();
+    report("dev mode %s", dev::isEnabled(*ui_) ? "on" : "off");
+  }
+  inspectorReporter_->update();  // for the browser test
+  if (frame_ == 2) {  // after the first full layout (the frame counter counts from 0)
+    flecs::world world = root_.world();
+    logAnchors(world);
+  }
+}
+
+}  // namespace sandbox

@@ -82,6 +82,11 @@ target_link_libraries(plum_tests PRIVATE plum_guide_examples)
 target_compile_definitions(plum_tests PRIVATE
   PLUM_GUIDE_PATH="${PROJECT_SOURCE_DIR}/docs/GUIDE.md"
   PLUM_GUIDE_EXAMPLES_SOURCE="${PROJECT_SOURCE_DIR}/docs/examples/guide_examples.cpp")
+# The sandbox without its window and GPU (sandbox_test.cpp).
+if(TARGET sandbox_scene)
+  target_sources(plum_tests PRIVATE sandbox_test.cpp)
+  target_link_libraries(plum_tests PRIVATE sandbox_scene)
+endif()
 # The GLFW key mapping is tested directly; it only needs GLFW's constants.
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/platform/src)
 target_link_libraries(plum_tests PRIVATE glfw)

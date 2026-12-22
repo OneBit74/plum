@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Loads the built web sandbox in headless Chromium (software WebGL2 through SwiftShader)
 # and fails unless bgfx starts and the console shows no uncaught errors. Saves a
-# screenshot. Used by CI; works locally after a web build (tools/serve-web.sh builds).
+# screenshot. Used by CI and tools/check.sh; works after a web build.
 #
 #   tools/web-smoke-test.sh [screenshot.png]
 set -euo pipefail
@@ -20,7 +20,9 @@ sleep 1
 
 log="$(mktemp)"
 # --virtual-time-budget lets the page load, compile the wasm and render before the shot.
-nix shell --inputs-from . nixpkgs#chromium --command chromium --headless=new --no-sandbox \
+# Headless on macOS too: this page gets no input, so its frames do not stop.
+source tools/web-browser.sh
+"$chromium" --headless=new --no-sandbox \
   --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist \
   --window-size=1280,720 --virtual-time-budget=15000 --user-data-dir="$profile" \
   --enable-logging=stderr --v=0 --screenshot="$screenshot" \

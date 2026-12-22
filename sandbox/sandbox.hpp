@@ -8,6 +8,7 @@
 // for, and controls the test needs carry an Anchor.
 
 #include <cstdint>
+#include <functional>
 #include <string>
 
 #include <flecs.h>
@@ -34,6 +35,8 @@ using namespace plum;  // the sandbox is an application of the engine
 // Prints "sandbox: <message>" and flushes, for tools/web-interaction-test.mjs, which waits
 // for these lines.
 [[gnu::format(printf, 1, 2)]] void report(const char* format, ...);
+// When set, gets the messages instead (tests/sandbox_test.cpp).
+extern std::function<void(const std::string&)> onReport;
 
 // Marks a control whose screen position the sandbox logs once after the first frame
 // ("sandbox: anchor <name> <x> <y> <w> <h>", center and size in logical pixels), so

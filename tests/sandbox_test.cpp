@@ -1,0 +1,519 @@
+// The sandbox itself (sandbox/scene.hpp) with a fake window, a mock renderer and a clock of
+// its own: what its controls do, through the same input and the same "sandbox: ..." reports
+// as the browser test (tools/web-interaction-test.mjs), in milliseconds and with every frame
+// where the test wants it. What needs a real page (DOM events, paste, the page's copy for
+// screen readers, localStorage, slow frames) stays in the browser test.
+
+#include <algorithm>
+#include <cstddef>
+#include <memory>
+#include <optional>
+#include <regex>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <flecs.h>
+#include <fruit/fruit.h>
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+#include <glm/glm.hpp>
+
+#include "plum/assets/font_cache.hpp"
+#include "plum/assets/image_cache.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/render/affine2d.hpp"
+#include "fake_windows.hpp"
+#include "mocks.hpp"
+#include "sandbox.hpp"
+#include "scene.hpp"
+
+namespace {
+
+using namespace plum;
+using namespace plum::testing_support;
+using ::testing::_;
+
+constexpr float kFrame = 1.0F / 60.0F;
+constexpr KeyModifiers kControl{.control = true};
+
+fruit::Component<IFontCache, IImageCache> getCaches(IRenderer* renderer, AssetConfig* config) {
+  return fruit::createComponent()
+      .bindInstance(*renderer)
+      .bindInstance(*config)
+      .install(getFontCacheComponent)
+      .install(getImageCacheComponent);
+}
+
+class SandboxTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ON_CALL(renderer, addFont(_)).WillByDefault([this](std::shared_ptr<SlugFont> f) {
+      fonts.push_back(std::move(f));
+      return static_cast<FontId>(fonts.size() - 1);
+    });
+    ON_CALL(renderer, font(_)).WillByDefault([this](FontId id) { return id < fonts.size() ? fonts[id] : nullptr; });
+    ON_CALL(renderer, addImage(_)).WillByDefault([](const ImageData&) { return 1U; });
+    ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(glm::vec2{1280, 720}));
+    ON_CALL(renderer, contentScale()).WillByDefault(::testing::Return(1.0F));
+    sandbox::onReport = [this](const std::string& line) { reports.push_back(line); };
+    caches.emplace(getCaches, static_cast<IRenderer*>(&renderer), &config);
+    ui.emplace(world, &clipboard);
+    setShortcutStyle(world, ShortcutStyle::Standard);
+    ui->setAccessibility(&access);
+    ui->setSettings(&settings, "window/main");
+    scene.emplace(world, *ui,
+                  sandbox::SceneServices{.images = caches->get<IImageCache*>(), .fonts = caches->get<IFontCache*>(),
+                                         .settings = &settings, .access = &access, .clipboard = &clipboard});
+    window.pointerState.inside = true;
+    frames(4);
+  }
+  void TearDown() override {
+    scene.reset();
+    sandbox::onReport = {};
+    sandbox::uiSystem = nullptr;
+  }
+
+  // One frame, drawn too; the events of the window are over after it.
+  void frame() {
+    seconds += kFrame;
+    scene->update(window, seconds, renderer);
+    ui->draw(scene->root(), renderer);
+    window.events.clear();
+    window.pointerState.buttonEvents.clear();
+    window.pointerState.secondaryPresses.clear();
+    window.pointerState.middleEvents.clear();
+    window.pointerState.wheel = {};
+  }
+  void frames(int count) {
+    for (int i = 0; i < count; ++i) {
+      frame();
+    }
+  }
+
+  // The next report matching `pattern` (from its start), running up to `wait` seconds of the
+  // test's clock for it. Reports before it are passed over.
+  std::smatch expectReport(const std::string& pattern, float wait = 3.0F) {
+    const std::regex wanted{pattern};
+    for (float until = seconds + wait;;) {
+      for (; next < reports.size(); ++next) {
+        if (std::smatch match; std::regex_search(reports[next], match, wanted, std::regex_constants::match_continuous)) {
+          ++next;
+          return match;
+        }
+      }
+      if (seconds >= until) {
+        std::string last;
+        for (std::size_t i = reports.size() - std::min<std::size_t>(reports.size(), 8); i < reports.size(); ++i) {
+          last += "\n  " + reports[i];
+        }
+        ADD_FAILURE() << "no report matching " << pattern << "; the last ones:" << last;
+        return {};
+      }
+      frame();
+    }
+  }
+  bool reported(const std::string& pattern) const {
+    const std::regex wanted{pattern};
+    return std::ranges::any_of(reports, [&](const std::string& line) { return std::regex_search(line, wanted); });
+  }
+
+  // Where the control with the Anchor `name` is now, `from` its middle (in halves of its size).
+  glm::vec2 at(const std::string& name, glm::vec2 from = {0.0F, 0.0F}) {
+    std::optional<glm::vec2> found;
+    world.each([&](const sandbox::Anchor& anchor, const LayoutRect& rect, const WorldTransform2D& placed) {
+      if (anchor.name == name) {
+        found = transformPoint(placed.matrix, rect.size * (glm::vec2{0.5F} + (from * 0.5F)));
+      }
+    });
+    EXPECT_TRUE(found) << "no anchor " << name;
+    return found.value_or(glm::vec2{0.0F});
+  }
+  // The same for the Inspector's parts, which live in its own world: where they were reported.
+  glm::vec2 inspectorAt(const std::string& name) {
+    for (int waited = 0; waited < 60; ++waited) {
+      for (std::size_t i = reports.size(); i-- > 0;) {
+        std::smatch match;
+        if (std::regex_match(reports[i], match, std::regex{"anchor Inspector" + name + " (\\S+) (\\S+) \\S+ \\S+"})) {
+          return {std::stof(match[1]), std::stof(match[2])};
+        }
+      }
+      frame();
+    }
+    ADD_FAILURE() << "the Inspector's " << name << " was not reported";
+    return {};
+  }
+
+  void move(glm::vec2 to) {
+    window.pointerState.position = to;
+    frame();
+  }
+  void button(bool down) {
+    window.pointerState.primaryDown = down;
+    window.pointerState.buttonEvents.push_back({down, window.pointerState.position, window.pointerState.modifiers});
+    frame();
+  }
+  void click(glm::vec2 where) {
+    move(where);
+    button(true);
+    button(false);
+    frame();
+  }
+  void click(const std::string& name) { click(at(name)); }
+  void drag(glm::vec2 from, glm::vec2 to, int steps = 6) {
+    move(from);
+    button(true);
+    for (int i = 1; i <= steps; ++i) {
+      move(from + ((to - from) * (static_cast<float>(i) / static_cast<float>(steps))));
+    }
+    button(false);
+    frame();
+  }
+  void rightClick(glm::vec2 where) {
+    move(where);
+    window.pointerState.secondaryPresses.push_back(where);
+    frames(2);
+  }
+  void wheel(glm::vec2 where, float steps, KeyModifiers modifiers = {}) {
+    move(where);
+    window.pointerState.wheel = {0.0F, steps};
+    window.pointerState.modifiers = modifiers;
+    frame();
+    window.pointerState.modifiers = {};
+    frame();
+  }
+  void press(Key key, KeyModifiers modifiers = {}, int times = 1) {
+    for (int i = 0; i < times; ++i) {
+      window.events = {KeyEvent{.key = key, .action = KeyAction::Press, .modifiers = modifiers}};
+      frame();
+      window.events = {KeyEvent{.key = key, .action = KeyAction::Release, .modifiers = modifiers}};
+      frame();
+    }
+  }
+  void type(const std::u32string& text) {
+    for (const char32_t c : text) {
+      window.events = {TextEvent{c}};
+      frame();
+    }
+  }
+  // The first tab of the Widgets window, which the Gallery covers in part until it is raised.
+  void focusWidgetTabs() {
+    click("CopiesField");
+    click(at("WidgetTabs", {-1.0F, -1.0F}) + glm::vec2{30, 14});
+  }
+  // The Gallery's page `down` steps below the first, its tab bar focused.
+  void galleryPage(int down, const std::string& name) {
+    click(at("GalleryTabs", {-1.0F, -1.0F}) + glm::vec2{25, 12});
+    press(Key::Down, {}, down);
+    expectReport("gallery " + name + "$");
+  }
+  // The Inspector, opened by the Settings window's switch, with what is under `picked` selected.
+  void inspect(glm::vec2 picked) {
+    click("DevModeToggle");
+    expectReport("dev mode on$");
+    frames(3);
+    click(picked);
+    expectReport("inspector selected .*#\\d+");
+    frames(3);
+  }
+
+  ::testing::NiceMock<MockRenderer> renderer;
+  AssetConfig config{PLUM_TEST_ASSETS_DIR};
+  std::vector<std::shared_ptr<SlugFont>> fonts;
+  std::optional<fruit::Injector<IFontCache, IImageCache>> caches;
+  FakeClipboard clipboard;
+  FakeAccess access;
+  FakeWindow window{{.title = "sandbox", .width = 1280, .height = 720}, 1.0F};
+  SettingsStore settings;
+  std::vector<std::string> reports;
+  std::size_t next{0};
+  float seconds{0.0F};
+  flecs::world world;
+  std::optional<UiSystem> ui;
+  std::optional<sandbox::Scene> scene;
+};
+
+TEST_F(SandboxTest, AClickClicksAndSoDoesOneShorterThanAFrame) {
+  click("OK");
+  expectReport("OK clicked 1x");
+  window.pointerState.buttonEvents = {{true, at("OK"), {}}, {false, at("OK"), {}}};
+  frame();
+  expectReport("OK clicked 2x");
+}
+
+TEST_F(SandboxTest, EnterSubmitsATextField) {
+  click("NameField");
+  type(U"hi");
+  press(Key::Enter);
+  expectReport("Name submitted \"hi\"");
+}
+
+TEST_F(SandboxTest, ADropdownPicksByKeyAndTheChangeCanBeUndone) {
+  click("QualityDropdown");
+  press(Key::Down);
+  press(Key::Enter);
+  expectReport("quality High");
+  click("UndoButton");
+  expectReport("undo Quality, volume 50, quality 1");
+  click("RedoButton");
+  expectReport("redo Quality, volume 50, quality 2");
+}
+
+TEST_F(SandboxTest, TheColorPickerSetsTheThemesAccent) {
+  const glm::vec2 corner = at("AccentPicker", {-1.0F, -1.0F});
+  drag(corner + glm::vec2{120, 20}, corner + glm::vec2{30, 100});
+  expectReport("accent #[0-9A-F]{6}");
+}
+
+TEST_F(SandboxTest, ARowDroppedOnAnotherReordersTheList) {
+  drag(at("row1"), at("row3", {0.0F, 0.5F}));
+  expectReport("rows Row 2,Row 3,Row 1,Row 4");
+}
+
+TEST_F(SandboxTest, ARowsContextMenuSkipsWhatIsDisabled) {
+  rightClick(at("row3"));
+  press(Key::Down, {}, 3);  // top, bottom, past the disabled Rename to the first
+  press(Key::Enter);
+  expectReport("menu Move to top on Row \\d+");
+}
+
+TEST_F(SandboxTest, ANumberFieldStepsByItsButtonAndByADragOnItsNumber) {
+  click(at("CopiesField", {1.0F, 0.0F}) - glm::vec2{10, 0});
+  expectReport("copies 2$");
+  drag(at("CopiesField"), at("CopiesField") + glm::vec2{24, 0});
+  expectReport("copies 7$");
+}
+
+TEST_F(SandboxTest, TabsSwitchAndMoveByKeys) {
+  focusWidgetTabs();
+  press(Key::Right);
+  expectReport("tab Progress");
+  press(Key::Right);
+  expectReport("tab Lists");
+  press(Key::Left, {.shift = true, .control = true});
+  expectReport("tab Lists moved to 1");
+  press(Key::Right, {.shift = true, .control = true});
+  expectReport("tab Lists moved to 2");
+}
+
+class SandboxTreeTest : public SandboxTest {
+ protected:
+  void SetUp() override {
+    SandboxTest::SetUp();
+    focusWidgetTabs();
+    press(Key::Right, {}, 3);
+    expectReport("tab Tree");
+    press(Key::Tab);
+  }
+};
+
+TEST_F(SandboxTreeTest, KeysReachLazilyLoadedItemsAndTenThousandRows) {
+  press(Key::Down);
+  expectReport("tree selected main\\.cpp");
+  press(Key::End);
+  expectReport("tree selected README\\.md");
+  press(Key::Up);
+  expectReport("tree selected Downloads");
+  press(Key::Right);
+  expectReport("tree expanded Downloads");
+  press(Key::Right);
+  expectReport("tree selected photo\\.png");
+  press(Key::Enter);
+  expectReport("tree opened photo\\.png");
+  press(Key::Left);
+  press(Key::Up);
+  expectReport("tree selected Numbers");
+  press(Key::Right);
+  expectReport("tree expanded Numbers");
+  press(Key::Down);
+  expectReport("tree selected Number 0$");
+  press(Key::End);
+  expectReport("tree selected README\\.md");
+}
+
+TEST_F(SandboxTreeTest, ASelectionFromCodeScrollsThereAndRowsThereTakeClicks) {
+  press(Key::Down);
+  press(Key::End);
+  press(Key::Up, {}, 2);
+  expectReport("tree selected Numbers");
+  press(Key::Right);
+  expectReport("tree expanded Numbers");
+  press(Key::Home);
+  click("TreeGoToReadme");
+  expectReport("tree selected from code README\\.md");
+  frames(120);  // the smooth scroll
+  click(at("FileTreeView", {0.0F, 1.0F}) - glm::vec2{0, 30});
+  expectReport("tree selected (Number 99\\d\\d|Downloads)$");
+}
+
+TEST_F(SandboxTreeTest, ARowDraggedOntoAnotherMoves) {
+  const glm::vec2 top = at("FileTreeView", {0.0F, -1.0F});
+  drag(top + glm::vec2{0, 30}, at("FileTreeView", {0.0F, 1.0F}) - glm::vec2{0, 20}, 8);
+  expectReport("tree moved main\\.cpp (before|after|into) ");
+}
+
+TEST_F(SandboxTest, SettingsControlsFollowClicksAndKeys) {
+  click("SoundCheckbox");
+  expectReport("sound off");
+  click("VsyncToggle");
+  expectReport("vsync on");
+  press(Key::Space);
+  expectReport("vsync off");
+  click(at("DetailRadio", {-1.0F, 0.0F}) + glm::vec2{8, 0});
+  expectReport("detail Low$");
+  press(Key::Right);
+  expectReport("detail Mid$");
+}
+
+TEST_F(SandboxTest, AModalDialogBlocksTheWindowBehindItUntilAnswered) {
+  click("SoundCheckbox");
+  expectReport("sound off");
+  click("ResetButton");
+  frames(2);
+  click("SoundCheckbox");  // behind the dialog
+  click("ResetConfirm");
+  expectReport("settings reset \\(sound was off\\)");
+  click("ResetButton");
+  frames(2);
+  press(Key::Escape);
+  expectReport("reset cancelled \\(escape\\)");
+  click("SoundCheckbox");
+  expectReport("sound off");
+}
+
+TEST_F(SandboxTest, ACheckboxFollowsTheStateASubmenuSets) {
+  click("SoundCheckbox");
+  expectReport("sound off");
+  rightClick(at("SoundCheckbox"));
+  press(Key::Down);
+  press(Key::Right);
+  press(Key::Enter);
+  expectReport("sound on \\(menu\\)");
+  click("SoundCheckbox");
+  expectReport("sound off");
+}
+
+TEST_F(SandboxTest, TheZoomPadPansByWheelAndZoomsWithControl) {
+  wheel(at("GalleryZoomPad"), -1.0F);
+  expectReport("zoom pad panned");
+  wheel(at("GalleryZoomPad"), 1.0F, kControl);
+  const std::smatch zoom = expectReport("zoom pad (\\d+)%");
+  ASSERT_FALSE(zoom.empty());
+  EXPECT_GT(std::stoi(zoom[1]), 100);
+}
+
+TEST_F(SandboxTest, MarkersArriveByTransitionAndSpring) {
+  galleryPage(8, "Animation");
+  press(Key::Tab);
+  press(Key::Enter);
+  expectReport("animation move right");
+  expectReport("animation transition arrived");
+  next = 0;  // in either order
+  expectReport("animation spring arrived", 10.0F);
+}
+
+TEST_F(SandboxTest, AListBoundToAStateAddsSortsAndRemovesByKey) {
+  galleryPage(6, "List");
+  press(Key::Tab);
+  type(U"Eggs");
+  press(Key::Enter);
+  expectReport("list added Eggs");
+  press(Key::Tab, {}, 2);  // Add, Sort
+  press(Key::Enter);
+  expectReport("list sorted");
+  press(Key::Tab);
+  press(Key::Space);
+  expectReport("list Apples done");
+  press(Key::Tab);
+  press(Key::Enter);
+  expectReport("list removed Apples");
+}
+
+TEST_F(SandboxTest, ATemplateChangeReachesEveryCardMadeFromIt) {
+  galleryPage(12, "Templates");
+  press(Key::Tab);
+  press(Key::Enter);
+  expectReport("templates color \\S+, 3 of 3 cards follow");
+  press(Key::Tab);
+  press(Key::Enter);
+  expectReport("templates badge on, 3 of 3 cards follow");
+  press(Key::Tab, {}, 3);
+  press(Key::Enter);
+  expectReport("templates printed \\d+ lines, 0 things lost");
+}
+
+TEST_F(SandboxTest, TheMirrorWindowSharesTheSettingsStates) {
+  click("MirrorButton");
+  expectReport("mirror opened");
+  frames(3);
+  click("MirrorSound");
+  expectReport("sound off \\(mirror\\)");
+  click("MirrorClose");
+  expectReport("mirror closed \\(button\\)");
+}
+
+TEST_F(SandboxTest, AMiddleClickClosesAClosableTab) {
+  const glm::vec2 tab = at("GalleryTabs", {-1.0F, -1.0F}) + glm::vec2{25, 12};
+  move(tab);
+  window.pointerState.middleEvents = {{true, tab, {}}, {false, tab, {}}};
+  frame();
+  expectReport("gallery closed Scrolling");
+}
+
+TEST_F(SandboxTest, ThePanelMovesAsFarAsItsHeaderIsDragged) {
+  const glm::vec2 before = at("panelHeader");
+  drag(before, before - glm::vec2{300, 150});
+  const glm::vec2 moved = at("panelHeader") - before;
+  EXPECT_NEAR(moved.x, -300.0F, 1.0F);
+  EXPECT_NEAR(moved.y, -150.0F, 1.0F);
+  press(Key::F5);
+  frames(2);
+  EXPECT_NEAR(at("panelHeader").x, before.x, 1.0F) << "F5 puts it back";
+}
+
+#if PLUM_DEV_TOOLS
+TEST_F(SandboxTest, TheInspectorSelectsUndoesAndCloses) {
+  inspect(at("panelHeader"));
+  const std::string first = reports[next - 1];
+  frames(30);  // no double click
+  click("panelHeader");
+  expectReport("inspector selected .*#\\d+");
+  EXPECT_NE(reports[next - 1], first) << "the second click selects the parent";
+  const glm::vec2 before = at("panelHeader");
+  const glm::vec2 inside = inspectorAt("Move") + glm::vec2{0, 30};
+  drag(inside, inside - glm::vec2{60, 0});
+  expectReport("inspector can undo Move Column");
+  frames(3);
+  EXPECT_NEAR(at("panelHeader").x, before.x - 60.0F, 1.0F);
+  click(inspectorAt("Undo"));
+  frames(3);
+  EXPECT_NEAR(at("panelHeader").x, before.x, 1.0F);
+  press(Key::F12);
+  expectReport("dev mode off");
+}
+
+// Failed now and then in the browser test, where the end of the drag got lost.
+TEST_F(SandboxTest, AnImageDraggedFromTheInspectorsAssetsOntoTheRenderViewIsAdded) {
+  inspect(at("panelHeader"));
+  frames(30);
+  click("panelHeader");  // the panel itself: it holds children
+  expectReport("inspector selected .*#\\d+");
+  click(inspectorAt("AssetsTab"));
+  click(inspectorAt("Asset"));
+  expectReport("inspector asset fonts$");
+  press(Key::Down);
+  expectReport("inspector asset images$");
+  press(Key::Right);
+  frames(5);
+  type(U"p");
+  expectReport("inspector asset images/pixels-4x2\\.png$");
+  frames(3);
+  drag(inspectorAt("AssetImage"), inspectorAt("ViewMove") + glm::vec2{0, 20}, 8);
+  expectReport("inspector can undo Add Image");
+}
+#endif
+
+}  // namespace

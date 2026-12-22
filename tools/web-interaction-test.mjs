@@ -2,8 +2,10 @@
 // checks what the engine reports on the console ("sandbox: ..." lines, see
 // sandbox/sandbox.hpp): clicks (including one shorter than a frame), typing into a text
 // field, reordering list rows by drag and drop, and dragging the layout panel. Fails on
-// uncaught page errors. Synthetic DOM events with --virtual-time-budget do not work for
-// this: the page renders no frames between them, so frame-polled input never sees them.
+// uncaught page errors. Only what needs a real page: what the controls themselves do is
+// tested natively, in milliseconds (tests/sandbox_test.cpp). Synthetic DOM events with
+// --virtual-time-budget do not work for this: the page renders no frames between them, so
+// frame-polled input never sees them.
 //
 //   node tools/web-interaction-test.mjs <devtools-port> <page-url> <screenshot.png>
 // (tools/web-interaction-test.sh starts the server and Chromium.)
@@ -99,16 +101,47 @@ async function expectLine(pattern, what, timeoutMs = 10000) {
   }
 }
 
-// Input. Frames are ~16 ms; the pauses let the engine see each step.
+// Waits until the page has drawn `count` more frames. The engine runs inside animation
+// frames, so after two the input sent before has been handled by one whole engine frame, and
+// after three what it opened has been built and focused, however slow the frames are.
+async function frames(count = 3) {
+  const { result } = await send('Runtime.evaluate', {
+    expression: `new Promise((resolve) => {
+      let left = ${count};
+      const next = () => (left-- > 0 ? requestAnimationFrame(next) : resolve(true));
+      next();
+      setTimeout(() => resolve(false), ${count * 5000});
+    })`,
+    awaitPromise: true,
+    returnByValue: true,
+  });
+  if (result?.result?.value !== true) {
+    throw new Error('the page draws no frames (display asleep, or the engine is stuck)');
+  }
+}
+// For what takes time rather than frames (smooth scrolling, a pointer resting, animations).
+async function pause(ms) {
+  await sleep(ms);
+  await frames();
+}
+// Saves a picture of the page next to the last one: <screenshot>-<name>.png.
+async function shoot(name) {
+  const shot = await send('Page.captureScreenshot', { format: 'png' });
+  if (shot.result?.data) {
+    fs.writeFileSync(name ? screenshot.replace(/\.png$/, `-${name}.png`) : screenshot, Buffer.from(shot.result.data, 'base64'));
+  }
+}
+
+// Input. Each step waits for the frames that handle it.
 let buttons = 0;
 const mouse = (type, x, y) =>
   send('Input.dispatchMouseEvent', {
     type, x, y, buttons, clickCount: 1,
     button: type === 'mouseMoved' && buttons === 0 ? 'none' : 'left',
   });
-async function move(x, y) { await mouse('mouseMoved', x, y); await sleep(60); }
-async function down(x, y) { buttons = 1; await mouse('mousePressed', x, y); await sleep(60); }
-async function up(x, y) { buttons = 0; await mouse('mouseReleased', x, y); await sleep(60); }
+async function move(x, y) { await mouse('mouseMoved', x, y); await frames(2); }
+async function down(x, y) { buttons = 1; await mouse('mousePressed', x, y); await frames(2); }
+async function up(x, y) { buttons = 0; await mouse('mouseReleased', x, y); await frames(2); }
 async function click(x, y) { await move(x, y); await down(x, y); await up(x, y); }
 // The wheel at (x, y): `deltaY` < 0 turns it away from the user (as a browser reports it).
 // `modifiers`: the CDP bits of keys held (2: Ctrl), which must also be down as keys of
@@ -117,7 +150,7 @@ async function click(x, y) { await move(x, y); await down(x, y); await up(x, y);
 async function wheel(x, y, deltaY, modifiers = 0) {
   await move(x, y);
   await send('Input.dispatchMouseEvent', { type: 'mouseWheel', x, y, deltaX: 0, deltaY, modifiers, buttons: 0 });
-  await sleep(120);
+  await frames();
 }
 async function drag(from, to, steps = 6) {
   await move(from[0], from[1]);
@@ -131,7 +164,7 @@ async function rightClick(x, y) {
   await move(x, y);
   await send('Input.dispatchMouseEvent', { type: 'mousePressed', x, y, button: 'right', buttons: 2, clickCount: 1 });
   await send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'right', buttons: 0, clickCount: 1 });
-  await sleep(100);
+  await frames();
 }
 // Press and release back to back, before a frame can run in between.
 async function tap(x, y) {
@@ -139,12 +172,25 @@ async function tap(x, y) {
   mouse('mousePressed', x, y);
   buttons = 0;
   await mouse('mouseReleased', x, y);
-  await sleep(100);
+  await frames();
+}
+// Two clicks as few frames apart as the engine needs to tell them apart: they must come
+// within 0.4 s of its clock, so this works with frames up to about 180 ms.
+async function doubleClick(x, y) {
+  await move(x, y);
+  for (let i = 0; i < 2; ++i) {
+    buttons = 1;
+    mouse('mousePressed', x, y);
+    buttons = 0;
+    await mouse('mouseReleased', x, y);
+    await frames(2);
+  }
+  await frames();
 }
 async function key(keyName, code, vk, text) {
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: keyName, code, text, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: keyName, code, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
-  await sleep(40);
+  await frames();
 }
 // Shift+Tab: Shift is held as its own key, as a person presses it.
 async function shiftTab() {
@@ -152,7 +198,7 @@ async function shiftTab() {
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9, modifiers: 8 });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9, nativeVirtualKeyCode: 9, modifiers: 8 });
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Shift', code: 'ShiftLeft', windowsVirtualKeyCode: 16, nativeVirtualKeyCode: 16 });
-  await sleep(40);
+  await frames();
 }
 // Ctrl+Shift+key, each held as its own key, as a person presses them.
 async function ctrlShift(keyName, code, vk) {
@@ -164,7 +210,7 @@ async function ctrlShift(keyName, code, vk) {
   await event('keyUp', keyName, code, vk, 10);
   await event('keyUp', 'Shift', 'ShiftLeft', 16, 2);
   await event('keyUp', 'Control', 'ControlLeft', 17, 0);
-  await sleep(40);
+  await frames();
 }
 async function type(text) {
   for (const ch of text) {
@@ -176,7 +222,7 @@ async function type(text) {
 // after they moved (a page laid out when its tab first shows).
 async function latestLine(pattern, what) {
   let match = await expectLine(pattern, what);
-  await sleep(300);  // a later report of the same frame or the next ones
+  await frames(4);  // a later report of the same frame or the next ones
   for (const line of [...lines]) {
     const later = line.match(pattern);
     if (later) {
@@ -185,25 +231,6 @@ async function latestLine(pattern, what) {
     }
   }
   return match;
-}
-
-// Clicks at `point` until a console line matches, for something that is still moving there.
-// `again` runs before each further try and sets it moving once more.
-async function clickUntil(pattern, what, point, again, attempts = 6) {
-  for (let attempt = 1; ; ++attempt) {
-    await sleep(600 * attempt);
-    await click(...point);
-    try {
-      await expectLine(pattern, what, 1500);
-      return;
-    } catch (error) {
-      if (attempt === attempts) {
-        throw error;
-      }
-      console.log(`${what}: not yet after attempt ${attempt}, again`);
-      await again();
-    }
-  }
 }
 
 const results = [];
@@ -224,23 +251,35 @@ async function step(name, body) {
 await send('Runtime.enable');
 await send('Page.enable');
 await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+// PLUM_SLOW_FRAMES=<ms>: every frame comes that much later, as on a busy machine that draws
+// in software. Finds steps (and widgets) that count on fast frames. Up to about 180: slower
+// ones leave no time for a double click.
+const slow = Number(process.env.PLUM_SLOW_FRAMES ?? 0);
+if (slow > 0) {
+  await send('Page.addScriptToEvaluateOnNewDocument', {
+    source: `{
+      const frame = window.requestAnimationFrame.bind(window);
+      window.requestAnimationFrame = (callback) => frame(() => setTimeout(() => callback(performance.now()), ${slow}));
+    }`,
+  });
+}
 await send('Page.navigate', { url });
 
 const anchors = {};
 await step('the sandbox starts and reports its controls', async () => {
   await expectLine(/renderer: bgfx backend/, 'bgfx start', 60000);
-  for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown', 'AccentPicker',
-                      'SoundCheckbox', 'VsyncToggle', 'ResetButton', 'CopiesField', 'WidgetTabs', 'GalleryStrip', 'GalleryTabs',
-                      'MirrorButton', 'DevModeToggle', 'DetailRadio', 'UndoButton', 'RedoButton', 'GalleryZoomPad']) {
+  for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown', 'SoundCheckbox', 'VsyncToggle',
+                      'CopiesField', 'WidgetTabs', 'GalleryStrip', 'GalleryTabs', 'MirrorButton', 'DevModeToggle',
+                      'DetailRadio', 'GalleryZoomPad']) {
     const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`, 30000);
     anchors[name] = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
   }
 });
 
 if (results.every((r) => r.startsWith('PASS'))) {
-  const { OK, panelHeader, NameField, row1, row3, QualityDropdown, AccentPicker, SoundCheckbox, VsyncToggle,
-          ResetButton, CopiesField, WidgetTabs, GalleryStrip, GalleryTabs, MirrorButton, DevModeToggle, DetailRadio, UndoButton,
-          RedoButton, GalleryZoomPad } = anchors;
+  const { OK, panelHeader, NameField, row1, row3, QualityDropdown, SoundCheckbox, VsyncToggle,
+          CopiesField, WidgetTabs, GalleryStrip, GalleryTabs, MirrorButton, DevModeToggle, DetailRadio,
+          GalleryZoomPad } = anchors;
   await step('a click clicks', async () => {
     await click(OK.x, OK.y);
     await expectLine(/sandbox: OK clicked 1x/, 'click');
@@ -279,14 +318,14 @@ if (results.every((r) => r.startsWith('PASS'))) {
     const before = await textarea('parseFloat(el.style.left)');
     await send('Input.imeSetComposition', { text: 'k', selectionStart: 1, selectionEnd: 1 });
     await send('Input.imeSetComposition', { text: '\u304b\u306a', selectionStart: 2, selectionEnd: 2 });
-    await sleep(150);
+    await frames();
     if (!((await textarea('parseFloat(el.style.left)')) > before)) {
       throw new Error('the caret did not move behind the composition');
     }
     // A key of the input method: not the field's (it would submit).
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Process', code: 'Enter', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
     await send('Input.insertText', { text: '\u4eee\u540d' });
-    await sleep(100);
+    await frames();
     await key('Enter', 'Enter', 13, '\r');
     const [, submitted] = await expectLine(/sandbox: Name submitted "(.*)"/, 'submit');
     if (submitted !== 'hi p\u00e4sted\u4eee\u540d') {
@@ -296,7 +335,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
   await step('text that arrives without keys is typed; a button takes the focus back', async () => {
     await click(NameField.x, NameField.y);
     await send('Input.insertText', { text: '\u{1f600}!' });  // an emoji picker
-    await sleep(100);
+    await frames();
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: Name submitted "hi p\u00e4sted\u4eee\u540d\u{1f600}!"/u, 'submit');
     await click(OK.x, OK.y);
@@ -308,23 +347,10 @@ if (results.every((r) => r.startsWith('PASS'))) {
   });
   await step('a dropdown opens and picks an option with the keyboard', async () => {
     await click(QualityDropdown.x, QualityDropdown.y);  // opens it and focuses it
-    await sleep(150);
+    await frames();
     await key('ArrowDown', 'ArrowDown', 40, '');      // Medium -> High
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: quality High/, 'dropdown');
-  });
-  await step('the layout panel undoes and redoes the quality change', async () => {
-    await click(UndoButton.x, UndoButton.y);
-    await expectLine(/sandbox: undo Quality, volume 50, quality 1/, 'undo');
-    await click(RedoButton.x, RedoButton.y);
-    await expectLine(/sandbox: redo Quality, volume 50, quality 2/, 'redo');
-  });
-  await step('dragging in the color picker changes the theme accent', async () => {
-    // The saturation/value field is the picker's top square (as wide as the picker).
-    const left = AccentPicker.x - (AccentPicker.w / 2);
-    const top = AccentPicker.y - (AccentPicker.h / 2);
-    await drag([left + 120, top + 20], [left + 30, top + 100]);
-    await expectLine(/sandbox: accent #[0-9A-F]{6}/, 'accent');
   });
   await step('dropping a row on another reorders the list', async () => {
     await drag([row1.x, row1.y], [row3.x, row3.y + (row3.h * 0.25)]);
@@ -339,85 +365,17 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: menu Move to top on Row \d+/, 'context menu');
   });
-  await step('a number field steps by its button; tabs switch by arrow keys', async () => {
-    // The plus button is the field's rightmost part.
+  await step('tabs switch by arrow keys', async () => {
+    // The number field's plus button (its rightmost part) also brings the window to the front.
     await click(CopiesField.x + (CopiesField.w / 2) - 10, CopiesField.y);
     await expectLine(/sandbox: copies 2/, 'number field plus');
-    // Dragged sideways on its number (the middle of the field): a step per 4 pixels.
-    await drag([CopiesField.x, CopiesField.y], [CopiesField.x + 24, CopiesField.y], 6);
-    await expectLine(/sandbox: copies 7$/, 'the number dragged');
-    // The first tab sits at the top left of the Tabs entity; clicking it focuses it.
+    // The first tab sits at the top left of the Tabs entity; clicking it focuses it. The last
+    // one, Tree, must be back after the reload at the end.
     await click(WidgetTabs.x - (WidgetTabs.w / 2) + 30, WidgetTabs.y - (WidgetTabs.h / 2) + 14);
-    await key('ArrowRight', 'ArrowRight', 39, '');
-    await expectLine(/sandbox: tab Progress/, 'tab by arrow');
-    await key('ArrowRight', 'ArrowRight', 39, '');
-    await expectLine(/sandbox: tab Lists/, 'second tab by arrow');
-    await ctrlShift('ArrowLeft', 'ArrowLeft', 37);
-    await expectLine(/sandbox: tab Lists moved to 1/, 'the tab moved by keyboard');
-    await ctrlShift('ArrowRight', 'ArrowRight', 39);
-    await expectLine(/sandbox: tab Lists moved to 2/, 'and back');
-  });
-  await step('the tree view moves, opens a lazily loaded folder and activates by keys', async () => {
-    await key('ArrowRight', 'ArrowRight', 39, '');
-    await expectLine(/sandbox: tab Tree/, 'the Tree tab');
-    // Tab goes from the tab bar to the tree's one Tab stop, its first row ("src", expanded).
-    await key('Tab', 'Tab', 9, '');
-    await key('ArrowDown', 'ArrowDown', 40, '');
-    await expectLine(/sandbox: tree selected main\.cpp/, 'Down');
-    await key('*', 'NumpadMultiply', 106, '*');  // the folder beside main.cpp
-    await expectLine(/sandbox: tree expanded widgets/, '*');
-    await key('End', 'End', 35, '');
-    await expectLine(/sandbox: tree selected README\.md/, 'End');
-    await key('ArrowUp', 'ArrowUp', 38, '');
-    await expectLine(/sandbox: tree selected Downloads/, 'Up');
-    await key('ArrowRight', 'ArrowRight', 39, '');
-    await expectLine(/sandbox: tree expanded Downloads/, 'Right expands');
-    await key('ArrowRight', 'ArrowRight', 39, '');
-    await expectLine(/sandbox: tree selected photo\.png/, 'Right goes into the files loaded on opening');
-    await key('Enter', 'Enter', 13, '\r');
-    await expectLine(/sandbox: tree opened photo\.png/, 'Enter activates');
-    // "Numbers" holds 10 000 items: rows exist only around the view; the keys reach them all.
-    await key('ArrowLeft', 'ArrowLeft', 37, '');
-    await expectLine(/sandbox: tree selected Downloads/, 'Left goes to the folder');
-    await key('ArrowUp', 'ArrowUp', 38, '');
-    await expectLine(/sandbox: tree selected Numbers/, 'Up');
-    await key('ArrowRight', 'ArrowRight', 39, '');
-    await expectLine(/sandbox: tree expanded Numbers/, 'Right loads 10 000 items');
-    await key('ArrowDown', 'ArrowDown', 40, '');
-    await expectLine(/sandbox: tree selected Number 0$/, 'Down into them');
-    await key('End', 'End', 35, '');
-    await expectLine(/sandbox: tree selected README\.md/, 'End, past them');
-    for (const name of ['song\\.ogg', 'a recording .*', 'photo\\.png', 'Downloads', 'Number 9999']) {
-      await key('ArrowUp', 'ArrowUp', 38, '');
-      await expectLine(new RegExp(`sandbox: tree selected ${name}$`), 'Up');
+    for (const tab of ['Progress', 'Lists', 'Tree']) {
+      await key('ArrowRight', 'ArrowRight', 39, '');
+      await expectLine(new RegExp(`sandbox: tab ${tab}`), 'tab by arrow');
     }
-    // A selection made from code scrolls the tree to it: from the top (Home), the button
-    // selects README.md, 10 000 rows down; then the rows at the list's bottom are the last
-    // ones (the last numbers, Downloads and its files), and a click there selects one.
-    const list = await latestLine(/sandbox: anchor FileTreeView (\S+) (\S+) (\S+) (\S+)/, 'anchor FileTreeView');
-    const goTo = await latestLine(/sandbox: anchor TreeGoToReadme (\S+) (\S+)/, 'anchor TreeGoToReadme');
-    await key('Home', 'Home', 36, '');
-    await expectLine(/sandbox: tree selected src$/, 'Home');
-    await click(+goTo[1], +goTo[2]);
-    await expectLine(/sandbox: tree selected from code README\.md/, 'the button');
-    // The list scrolls smoothly, which can take longer on a slow runner (software WebGL).
-    // A click before the scroll ended selects the row passing by, and the list then stays
-    // there (it reveals the new selection): each further try starts the scroll again, from
-    // where the last one stopped.
-    const nearEnd = /sandbox: tree selected (Number 99\d\d|Downloads|photo\.png|a recording .*|song\.ogg)$/;
-    await clickUntil(nearEnd, 'a row near the end, scrolled into view', [+list[1], +list[2] + (+list[4] / 2) - 30],
-                     async () => { await click(+goTo[1], +goTo[2]); });
-    // Drag and drop: back at the top, main.cpp (the second row, a file) dragged down onto
-    // a row near the list's bottom asks to move it there; the sandbox agrees.
-    await key('Home', 'Home', 36, '');
-    await expectLine(/sandbox: tree selected src$/, 'Home again');
-    const top = +list[2] - (+list[4] / 2);
-    // The list scrolls back smoothly; it is there once a click on the second row finds it.
-    await clickUntil(/sandbox: tree selected main\.cpp$/, 'main.cpp, scrolled back to', [+list[1], top + 30],
-                     async () => { await key('Home', 'Home', 36, ''); });
-    await sleep(600);  // the press of the drag is no double click
-    await drag([+list[1], top + 30], [+list[1], top + (+list[4]) - 20], 8);
-    await expectLine(/sandbox: tree moved main\.cpp (before|after|into) /, 'a row dragged onto another');
   });
   await step('a checkbox and a toggle switch flip by click and by Space', async () => {
     await click(SoundCheckbox.x, SoundCheckbox.y);
@@ -426,45 +384,6 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: vsync on/, 'toggle click');
     await key(' ', 'Space', 32, ' ');
     await expectLine(/sandbox: vsync off/, 'toggle Space');
-  });
-  await step('a radio group picks an option by click and by arrow keys', async () => {
-    await click(DetailRadio.x - (DetailRadio.w / 2) + 8, DetailRadio.y);  // the first option's circle
-    await expectLine(/sandbox: detail Low$/, 'click');
-    await key('ArrowRight', 'ArrowRight', 39, '');
-    await expectLine(/sandbox: detail Mid$/, 'Right');
-  });
-  await step('a modal dialog blocks the window behind it until it is answered', async () => {
-    const dialogAnchor = async (name) => {
-      const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+)`), `anchor ${name}`);
-      return { x: +m[1], y: +m[2] };
-    };
-    await click(ResetButton.x, ResetButton.y);
-    await dialogAnchor('ResetCancel');
-    const confirm = await dialogAnchor('ResetConfirm');
-    // Sound is off (the checkbox step); this click behind the dialog must not reach it.
-    await click(SoundCheckbox.x, SoundCheckbox.y);
-    await click(confirm.x, confirm.y);
-    await expectLine(/sandbox: settings reset \(sound was off\)/, 'reset (a blocked click would have turned sound on)');
-    // Escape closes it only because the sandbox's dialog asks for that (Modal::closeOnEscape).
-    await click(ResetButton.x, ResetButton.y);
-    await dialogAnchor('ResetCancel');
-    await key('Escape', 'Escape', 27, '');
-    await expectLine(/sandbox: reset cancelled \(escape\)/, 'escape');
-    // Closed: the checkbox takes clicks again (reset turned sound back on).
-    await click(SoundCheckbox.x, SoundCheckbox.y);
-    await expectLine(/sandbox: sound off/, 'checkbox after the dialog');
-  });
-  await step('the context menu sets a State that the checkbox follows', async () => {
-    // Sound is off. Sound > On in the window's menu only sets the State; the checkbox is
-    // bound to it, so the next click turns it off again (it would turn it on otherwise).
-    await rightClick(SoundCheckbox.x, SoundCheckbox.y);
-    await expectElement('[role=menu]', 'settings menu');
-    await key('ArrowDown', 'ArrowDown', 40, '');
-    await key('ArrowRight', 'ArrowRight', 39, '');
-    await key('Enter', 'Enter', 13, '\r');
-    await expectLine(/sandbox: sound on \(menu\)/, 'menu choice');
-    await click(SoundCheckbox.x, SoundCheckbox.y);
-    await expectLine(/sandbox: sound off/, 'the checkbox followed the State');
   });
   await step('screen readers find the checkbox in the page and can press it', async () => {
     // The browser's own accessibility tree (what screen readers read), built from the
@@ -498,29 +417,6 @@ if (results.every((r) => r.startsWith('PASS'))) {
       throw new Error(`Ctrl+wheel up zoomed the pad to ${zoomed[1]}%, not in`);
     }
   });
-  await step('markers follow a new value with a Transition and a Spring', async () => {
-    // A card in the Gallery's first page, then back to its tab and down the bar to the last
-    // page, "Animation"; its first control is Move.
-    await click(GalleryStrip.x - (GalleryStrip.w / 2) + 30, GalleryStrip.y);
-    await expectLine(/sandbox: card 1/, 'card');
-    await shiftTab();
-    for (let i = 0; i < 8; i++) {
-      await key('ArrowDown', 'ArrowDown', 40, '');
-    }
-    await expectLine(/sandbox: gallery Animation/, 'animation page');
-    await key('Tab', 'Tab', 9, '');
-    await key('Enter', 'Enter', 13, '\r');
-    await expectLine(/sandbox: animation move right/, 'move');
-    await expectLine(/sandbox: animation transition arrived/, 'the transition arrives');
-    await expectLine(/sandbox: animation spring arrived/, 'the spring comes to rest');
-    // Back to the first page for the next step.
-    await shiftTab();
-    for (let i = 0; i < 8; i++) {
-      await key('ArrowUp', 'ArrowUp', 38, '');
-    }
-    await expectLine(/sandbox: gallery Scrolling/, 'back to the first page');
-    lines.length = 0;  // the pages passed on the way must not answer the next step's waits
-  });
   await step('split panes share their room by a dragged divider; a tab docks into another stack', async () => {
     // A card in the Gallery's first page, then back to its tab and down the bar to the last
     // page, "Docking": a dock space whose split of 2:3 holds a stack beside a stacked split.
@@ -537,7 +433,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
     const divider = [split.x - (split.w / 2) + (0.4 * (split.w - 6)) + 3, split.y];
     await drag(divider, [divider[0] + 30, divider[1]]);
     await expectLine(/sandbox: panes GalleryPanes (\d+) (\d+)/, 'a drag of the divider');
-    await sleep(300);  // each move of the drag reports: the last one counts
+    await pause(300);  // each move of the drag reports: the last one counts
     const dragged = lines.map((line) => line.match(/sandbox: panes GalleryPanes (\d+) (\d+)/)).filter(Boolean).at(-1);
     if (!dragged) {
       throw new Error('the drag of the divider reported only one move');
@@ -549,23 +445,19 @@ if (results.every((r) => r.startsWith('PASS'))) {
     // brings the original shares back.
     await expectElement(`[role=separator][aria-orientation=vertical][aria-valuenow="${dragged[1]}"]`, 'the divider for screen readers');
     lines.length = 0;
-    await click(divider[0] + 30, divider[1]);
-    await click(divider[0] + 30, divider[1]);
+    await doubleClick(divider[0] + 30, divider[1]);
     const shares = await expectLine(/sandbox: panes GalleryPanes (40) (60)/, 'a double click on the divider');
     // The left stack's first tab, Files, dragged off its bar into the lower right stack
     // (Output): it joins it.
-    await sleep(200);
+    await pause(200);
     const left = split.x - (split.w / 2);
     const top = split.y - (split.h / 2);
     const rightWidth = (split.w - 6) * (+shares[2] / 100);
     const output = [split.x + (split.w / 2) - (rightWidth / 2), split.y + (split.h / 4) + 6];
     await drag([left + 22, top + 11], output, 10);
     await expectLine(/sandbox: dock Files into Output/, 'a tab dropped inside another stack');
-    await sleep(300);
-    const panesShot = await send('Page.captureScreenshot', { format: 'png' });
-    if (panesShot.result?.data) {
-      fs.writeFileSync(screenshot.replace(/\.png$/, '-panes.png'), Buffer.from(panesShot.result.data, 'base64'));
-    }
+    await pause(300);
+    await shoot('panes');
     // The pressed divider has focus: back to the tab and up to the first page.
     await shiftTab();
     for (let i = 0; i < 11; i++) {
@@ -623,31 +515,6 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: gallery Scrolling/, 'back to the first page');
     lines.length = 0;
   });
-  await step('a list bound to a State adds, sorts, checks off and removes rows by key', async () => {
-    // A card in the Gallery's first page, then back to its tab and down the bar to "List".
-    await click(GalleryStrip.x - (GalleryStrip.w / 2) + 30, GalleryStrip.y);
-    await expectLine(/sandbox: card 1/, 'card');
-    await shiftTab();
-    for (let i = 0; i < 6; i++) {
-      await key('ArrowDown', 'ArrowDown', 40, '');
-    }
-    await expectLine(/sandbox: gallery List/, 'list page');
-    await key('Tab', 'Tab', 9, '');  // the page's text field
-    await type('Eggs');
-    await key('Enter', 'Enter', 13, '\r');
-    await expectLine(/sandbox: list added Eggs/, 'add');
-    await key('Tab', 'Tab', 9, '');  // Add
-    await key('Tab', 'Tab', 9, '');  // Sort
-    await key('Enter', 'Enter', 13, '\r');
-    await expectLine(/sandbox: list sorted/, 'sort');
-    // Sorted: Apples, Bread, Eggs, Milk. Tab reaches the rows in their new order.
-    await key('Tab', 'Tab', 9, '');
-    await key(' ', 'Space', 32, ' ');
-    await expectLine(/sandbox: list Apples done/, 'check off the first row after sorting');
-    await key('Tab', 'Tab', 9, '');  // its delete button
-    await key('Enter', 'Enter', 13, '\r');
-    await expectLine(/sandbox: list removed Apples/, 'remove');
-  });
   await step('a native window opens inside the page and shares the Settings States', async () => {
     // Browsers have one canvas: the Mirror (an OS window on the desktop) is a window in it.
     const anchorOf = async (name) => {
@@ -677,11 +544,8 @@ if (results.every((r) => r.startsWith('PASS'))) {
     const title = await anchorOf('InspectorTitle');
     const close = await anchorOf('InspectorClose');
     const rootRow = await anchorOf('InspectorRoot');
-    await sleep(300);
-    const shot = await send('Page.captureScreenshot', { format: 'png' });
-    if (shot.result?.data) {
-      fs.writeFileSync(screenshot.replace(/\.png$/, '-dev-mode.png'), Buffer.from(shot.result.data, 'base64'));
-    }
+    await pause(300);
+    await shoot('dev-mode');
     // Its entity tree lists the sandbox's world: a click on the first row selects the root.
     await click(rootRow.x, rootRow.y);
     await expectLine(/sandbox: inspector selected scene #\d+/, 'the root row in the entity tree');
@@ -692,7 +556,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('ArrowUp', 'ArrowUp', 38, '');
     await expectLine(/sandbox: inspector can undo Change Transform2D\.position\.x/, 'a field edited in the detail panel');
     await key('ArrowDown', 'ArrowDown', 40, '');
-    await sleep(100);
+    await frames();
     // The Templates tab: the Gallery's card there, its gap edited in the detail panel; the
     // cards follow (and the preview in the render view, an instance too).
     const templatesTab = await anchorOf('InspectorTemplates');
@@ -702,7 +566,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: inspector selected GalleryCard #\d+/, 'a template in the Templates tab');
     const below = await anchorOf('InspectorGap');  // under the detail panel's edge: scrolled up
     await wheel(below.x, positionX.y + 60, 200);
-    await sleep(700);
+    await pause(700);
     const gapLine = lines.filter((line) => /sandbox: anchor InspectorGap /.test(line)).at(-1);
     if (gapLine === undefined) {
       throw new Error('the detail panel did not scroll');
@@ -712,11 +576,8 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('ArrowUp', 'ArrowUp', 38, '');
     await expectLine(/sandbox: template GalleryCard gap 7, 4 of 4 cards follow/, 'every card with the template\'s new gap');
     await expectLine(/sandbox: inspector can undo Change LayoutContainer\.gap/, 'an undo step for the template');
-    await sleep(300);
-    const templatesShot = await send('Page.captureScreenshot', { format: 'png' });
-    if (templatesShot.result?.data) {
-      fs.writeFileSync(screenshot.replace(/\.png$/, '-templates.png'), Buffer.from(templatesShot.result.data, 'base64'));
-    }
+    await pause(300);
+    await shoot('templates');
     await key('ArrowDown', 'ArrowDown', 40, '');
     await expectLine(/sandbox: template GalleryCard gap 6, 4 of 4 cards follow/, 'and back');
     // Select mode is on while the Inspector is open: a click on the sandbox selects what is
@@ -725,11 +586,8 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: inspector select mode on/, 'select mode on with the Inspector');
     await click(panelHeader.x, panelHeader.y);
     const picked = await expectLine(/sandbox: inspector selected .*#(\d+)/, 'a click in select mode');
-    await sleep(300);  // the pointer rests on it: outlined with its label
-    const outlined = await send('Page.captureScreenshot', { format: 'png' });
-    if (outlined.result?.data) {
-      fs.writeFileSync(screenshot.replace(/\.png$/, '-select-mode.png'), Buffer.from(outlined.result.data, 'base64'));
-    }
+    await pause(300);  // the pointer rests on it: outlined with its label
+    await shoot('select-mode');
     // The selection's handles, reported when the selection or the Inspector's last undo
     // step changes (each report names all five; x -1: the selection has no such handle).
     const handlesOf = async () => ({
@@ -753,17 +611,14 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await drag([row.rotate.x, row.rotate.y], eighth);
     await expectLine(/sandbox: inspector can undo Turn /, 'a drag of the rotate handle');
     await handlesOf();  // reported again after the step
-    await sleep(300);
-    const turnedShot = await send('Page.captureScreenshot', { format: 'png' });
-    if (turnedShot.result?.data) {
-      fs.writeFileSync(screenshot.replace(/\.png$/, '-handles.png'), Buffer.from(turnedShot.result.data, 'base64'));
-    }
+    await pause(300);
+    await shoot('handles');
     await drag(eighth, [row.rotate.x, row.rotate.y]);
     await modifier('keyUp', 'Shift', 'ShiftLeft', 16, 8);
-    await sleep(100);
+    await frames();
     // After a drag the next click selects what is there again; the one after it steps up.
     await click(panelHeader.x, panelHeader.y);
-    await sleep(100);
+    await frames();
     await click(panelHeader.x, panelHeader.y);
     const parent = await expectLine(/sandbox: inspector selected .*#(\d+)/, 'the same place again');
     if (parent[1] === picked[1]) {
@@ -786,11 +641,8 @@ if (results.every((r) => r.startsWith('PASS'))) {
     if (Math.abs(resized.right.x - (moved.right.x + 40)) > 1) {
       throw new Error(`the resized panel's right edge is at ${resized.right.x}, not ${moved.right.x + 40}`);
     }
-    await sleep(300);
-    const resizedShot = await send('Page.captureScreenshot', { format: 'png' });
-    if (resizedShot.result?.data) {
-      fs.writeFileSync(screenshot.replace(/\.png$/, '-resize.png'), Buffer.from(resizedShot.result.data, 'base64'));
-    }
+    await pause(300);
+    await shoot('resize');
     await modifier('keyDown', 'Alt', 'AltLeft', 18, 1);
     await drag([resized.right.x, resized.right.y], [resized.right.x - 30, resized.right.y]);
     await modifier('keyUp', 'Alt', 'AltLeft', 18, 1);
@@ -806,7 +658,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
     // the pointer over it outlines what is drawn there, its right edge's handle resizes the
     // panel there too, Ctrl+wheel zooms the view about the pointer and the wheel pans it.
     const lastLine = async (pattern, what) => {  // the latest report (earlier ones are stale)
-      await sleep(300);
+      await pause(300);
       const matching = lines.filter((line) => pattern.test(line));
       if (matching.length === 0) {
         return expectLine(pattern, what);
@@ -829,11 +681,8 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: inspector view hovers #\d+/, 'the pointer over the render view');
     await drag([shown.right.x, shown.right.y], [shown.right.x + 30, shown.right.y]);
     await expectLine(/sandbox: inspector can undo Resize Column/, 'a drag of the right handle in the render view');
-    await sleep(300);
-    const viewShot = await send('Page.captureScreenshot', { format: 'png' });
-    if (viewShot.result?.data) {
-      fs.writeFileSync(screenshot.replace(/\.png$/, '-render-view.png'), Buffer.from(viewShot.result.data, 'base64'));
-    }
+    await pause(300);
+    await shoot('render-view');
     await click(undo.x, undo.y);
     await expectLine(/sandbox: inspector can undo Turn Row/, 'Undo of the resize in the render view');
     const fitted = await viewOf();
@@ -842,20 +691,17 @@ if (results.every((r) => r.startsWith('PASS'))) {
     const button = (type, name, buttons, x, y) =>
       send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : name, buttons, clickCount: 1 });
     await button('mouseMoved', 'left', 0, fitted.right.x, fitted.right.y);
-    await sleep(60);
+    await frames(2);
     await button('mousePressed', 'left', 1, fitted.right.x, fitted.right.y);
-    await sleep(60);
+    await frames(2);
     await button('mouseMoved', 'left', 1, fitted.right.x + 25, fitted.right.y);
     await expectLine(/sandbox: inspector drag \d+ × \d+/, 'the size at the pointer');
-    await sleep(200);
-    const readoutShot = await send('Page.captureScreenshot', { format: 'png' });
-    if (readoutShot.result?.data) {
-      fs.writeFileSync(screenshot.replace(/\.png$/, '-readout.png'), Buffer.from(readoutShot.result.data, 'base64'));
-    }
+    await pause(200);
+    await shoot('readout');
     await key('Escape', 'Escape', 27);
     await expectLine(/sandbox: inspector drag over/, 'Escape during the drag');
     await button('mouseReleased', 'left', 0, fitted.right.x + 25, fitted.right.y);
-    await sleep(200);
+    await pause(200);
     if (lines.some((line) => /inspector can undo Resize/.test(line))) {
       throw new Error('the canceled drag left an undo step');
     }
@@ -878,11 +724,11 @@ if (results.every((r) => r.startsWith('PASS'))) {
     // The middle button drags the view.
     const grip = { x: panned.move.x, y: panned.move.y + 60 };
     await button('mouseMoved', 'middle', 0, grip.x, grip.y);
-    await sleep(60);
+    await frames(2);
     await button('mousePressed', 'middle', 4, grip.x, grip.y);
-    await sleep(60);
+    await frames(2);
     await button('mouseMoved', 'middle', 4, grip.x + 12, grip.y + 6);
-    await sleep(60);
+    await frames(2);
     await button('mouseReleased', 'middle', 0, grip.x + 12, grip.y + 6);
     const wheeled = panned;
     panned = await viewOf();
@@ -910,21 +756,18 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await click(folder.x, folder.y);
     await expectLine(/sandbox: inspector asset fonts$/, 'the first folder in the Assets panel');
     await key('ArrowRight', 'ArrowRight', 39, '');
-    await sleep(200);
+    await pause(200);
     await key('ArrowDown', 'ArrowDown', 40, '');
     await expectLine(/sandbox: inspector asset fonts\/Inter-Regular\.otf$/, 'the first font in the folder');
-    await sleep(300);
-    const assetShot = await send('Page.captureScreenshot', { format: 'png' });
-    if (assetShot.result?.data) {
-      fs.writeFileSync(screenshot.replace(/\.png$/, '-assets.png'), Buffer.from(assetShot.result.data, 'base64'));
-    }
+    await pause(300);
+    await shoot('assets');
     // An image dragged from the panel onto the render view: a new child of what is there.
     await click(folder.x, folder.y);
     await key('ArrowLeft', 'ArrowLeft', 37, '');
     await key('ArrowDown', 'ArrowDown', 40, '');
     await expectLine(/sandbox: inspector asset images$/, 'the images folder');
     await key('ArrowRight', 'ArrowRight', 39, '');
-    await sleep(200);
+    await pause(200);
     // By its first letter: a tiny one, so the panel it goes into keeps its size and place.
     await key('p', 'KeyP', 80, 'p');
     await expectLine(/sandbox: inspector asset images\/pixels-4x2\.png$/, 'an image');
@@ -933,30 +776,24 @@ if (results.every((r) => r.startsWith('PASS'))) {
     const mouse = (type, x, y, buttons) =>
       send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: 1 });
     await mouse('mouseMoved', imageRow.x, imageRow.y, 0);
-    await sleep(60);
+    await frames(2);
     await mouse('mousePressed', imageRow.x, imageRow.y, 1);
-    await sleep(60);
+    await frames(2);
     for (let i = 1; i <= 8; ++i) {
       await mouse('mouseMoved', imageRow.x + ((target.x - imageRow.x) * i) / 8, imageRow.y + ((target.y - imageRow.y) * i) / 8, 1);
-      await sleep(40);
+      await frames(2);
     }
-    await sleep(200);
-    const dragShot = await send('Page.captureScreenshot', { format: 'png' });
-    if (dragShot.result?.data) {
-      fs.writeFileSync(screenshot.replace(/\.png$/, '-asset-drag.png'), Buffer.from(dragShot.result.data, 'base64'));
-    }
+    await pause(200);
+    await shoot('asset-drag');
     await mouse('mouseReleased', target.x, target.y, 0);
     await expectLine(/sandbox: inspector can undo Add Image/, 'the image dropped on the render view');
     // Its handles in the view give it another size.
-    await sleep(300);
+    await pause(300);
     const imageGrip = await anchorOf('InspectorViewRight');
     await drag([imageGrip.x, imageGrip.y], [imageGrip.x + 60, imageGrip.y + 40]);
     await expectLine(/sandbox: inspector can undo Resize Image/, 'the dropped image resized by its handle');
-    await sleep(300);
-    const resizeShot = await send('Page.captureScreenshot', { format: 'png' });
-    if (resizeShot.result?.data) {
-      fs.writeFileSync(screenshot.replace(/\.png$/, '-image-resize.png'), Buffer.from(resizeShot.result.data, 'base64'));
-    }
+    await pause(300);
+    await shoot('image-resize');
     await click(undo.x, undo.y);
     await expectLine(/sandbox: inspector can undo Add Image/, 'its size back');
     await click(undo.x, undo.y);
@@ -966,16 +803,13 @@ if (results.every((r) => r.startsWith('PASS'))) {
     const newTheme = await anchorOf('InspectorNewTheme');
     await click(newTheme.x, newTheme.y);
     await expectLine(/sandbox: theme New theme of 4/, 'a theme added in the Theme panel');
-    await sleep(300);
-    const themeShot = await send('Page.captureScreenshot', { format: 'png' });
-    if (themeShot.result?.data) {
-      fs.writeFileSync(screenshot.replace(/\.png$/, '-theme.png'), Buffer.from(themeShot.result.data, 'base64'));
-    }
+    await pause(300);
+    await shoot('theme');
     // Dragged by its title, then closed by its own button where it went: both reach the
     // Inspector (its close button turns dev mode off, which the sandbox reports).
     // Sideways: it is nearly as tall as the page, which it stays inside (keepInView).
     await drag([title.x, title.y], [title.x + 400, title.y]);
-    await sleep(200);
+    await pause(200);
     await click(close.x + 400, close.y);
     await expectLine(/sandbox: dev mode off/, 'its close button, after the drag');
     // Again, and F12 closes it, also after a click on it gave it the keys.
@@ -992,7 +826,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await move(...at);
     for (const [type, held] of [['mousePressed', 4], ['mouseReleased', 0]]) {
       await send('Input.dispatchMouseEvent', { type, x: at[0], y: at[1], button: 'middle', buttons: held, clickCount: 1 });
-      await sleep(60);
+      await frames(2);
     }
     await expectLine(/sandbox: gallery closed Scrolling/, 'the tab closed');
   });
@@ -1008,7 +842,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
   });
   await step('settings and the selected tab are back after a reload', async () => {
     // Away from the defaults (sound on, vsync off, Mid, the Numbers tab), whatever the steps
-    // before left; the Tree tab is still selected from the tree's step.
+    // before left; the Tree tab is still selected from the tabs' step.
     const set = async (toggle, name, wanted) => {
       await click(toggle.x, toggle.y);
       const now = await expectLine(new RegExp(`sandbox: ${name} (on|off)$`), name);
@@ -1023,7 +857,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await key('ArrowRight', 'ArrowRight', 39, '');
     await key('ArrowRight', 'ArrowRight', 39, '');
     await expectLine(/sandbox: detail High$/, 'detail');
-    await sleep(2000);  // changes are written up to a second later
+    await pause(2000);  // changes are written up to a second later
     lines.length = 0;
     await send('Page.reload');
     await expectLine(/sandbox: settings now: sound off, vsync on, detail High/, 'the saved settings', 60000);
@@ -1031,11 +865,8 @@ if (results.every((r) => r.startsWith('PASS'))) {
   });
 }
 
-await sleep(300);
-const shot = await send('Page.captureScreenshot', { format: 'png' });
-if (shot.result?.data) {
-  fs.writeFileSync(screenshot, Buffer.from(shot.result.data, 'base64'));
-}
+await pause(300);
+await shoot();
 if (errors.length > 0) {
   results.push(`FAIL no uncaught errors: ${errors[0]}`);
 }

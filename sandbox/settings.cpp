@@ -115,19 +115,23 @@ void openNativeResetDialog(flecs::world world, const Settings& settings) {
   report("native reset dialog opened");
 }
 
+// The world's Mirror window, once one was opened.
+struct OpenMirror {
+  flecs::entity window;
+};
+
 // A tool window of its own (an OS window), bound to the same States as the Settings window:
 // a change in either shows in both. One at a time; its close button and Close close it.
 // Its Reset... asks in an application-modal native dialog.
 void openMirror(flecs::world world, const Settings& settings) {
-  static flecs::entity open;
-  if (open.id() != 0 && open.is_alive()) {
+  if (const OpenMirror* open = world.try_get<OpenMirror>(); open != nullptr && open->window.is_alive()) {
     report("mirror already open");
     return;
   }
   // Opens where it was last closed (Persist: position and size, also across runs).
   const flecs::entity mirror =
       makeNativeWindow(world, {.title = "Mirror", .size = {260.0F, 200.0F}}).set<Persist>({"mirror"});
-  open = mirror;
+  world.set<OpenMirror>({mirror});
   makeLabel(mirror, "The Settings window's States, in a window of its own.", 13.0F, ThemeColor::TextDim)
       .ensure<TextVisual>()
       .wrap = true;

@@ -10,13 +10,19 @@ else()
   set(PLUM_SANDBOX_ASSETS_DIR "${PROJECT_SOURCE_DIR}/assets" CACHE PATH "Assets directory used by the sandbox")
 endif()
 
-add_executable(sandbox
-  main.cpp common.cpp background.cpp layout_panel.cpp scroll_list.cpp accent_picker.cpp settings.cpp
+# Everything on the screen, without a window or a GPU: tests/sandbox_test.cpp runs it too.
+add_library(sandbox_scene STATIC
+  scene.cpp common.cpp background.cpp layout_panel.cpp scroll_list.cpp accent_picker.cpp settings.cpp
   widgets_window.cpp gallery.cpp inspector_reporter.cpp)
-target_link_libraries(sandbox PRIVATE plum_accessibility plum_app plum_assets plum_dev plum_ecs plum_platform plum_render plum_profile_memory)
+target_include_directories(sandbox_scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(sandbox_scene PUBLIC plum_accessibility_api plum_assets plum_dev plum_ecs plum_settings)
+# templates/*.plum, defined and followed by scene.cpp.
+plum_add_templates(sandbox_scene templates NAME sandbox_templates)
+plum_target_defaults(sandbox_scene)
+
+add_executable(sandbox main.cpp)
+target_link_libraries(sandbox PRIVATE sandbox_scene plum_accessibility plum_app plum_assets plum_dev plum_ecs plum_platform plum_render plum_profile_memory)
 target_compile_definitions(sandbox PRIVATE PLUM_SANDBOX_ASSETS_DIR="${PLUM_SANDBOX_ASSETS_DIR}")
-# templates/*.plum, defined and followed by main.cpp.
-plum_add_templates(sandbox templates)
 plum_target_defaults(sandbox)
 if(EMSCRIPTEN)
   set_target_properties(sandbox PROPERTIES SUFFIX ".html")

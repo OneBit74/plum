@@ -1,5 +1,5 @@
-// The sandbox's composition root and frame loop. The scene is built by the other files
-// (see sandbox.hpp): one per window, plus the background demo.
+// The sandbox's composition root and frame loop. The scene is in scene.hpp, built by the
+// other files (see sandbox.hpp): one per window, plus the background demo.
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -32,21 +32,14 @@
 #include "plum/assets/image_cache.hpp"
 #include "plum/assets/program_directory.hpp"
 #include "plum/core/profiling.hpp"
-#include "plum/dev/dev_mode.hpp"
-#include "plum/dev/template_files.hpp"
-#include "plum/ecs/focus.hpp"
 #include "plum/ecs/native_window.hpp"
-#include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scene.hpp"
-#include "plum/ecs/template_folder.hpp"
-#include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/platform/window_component.hpp"
 #include "plum/render/renderer_component.hpp"
-#include "inspector_reporter.hpp"
 #include "sandbox.hpp"
-#include "sandbox_templates.hpp"
+#include "scene.hpp"
 
 namespace {
 
@@ -139,18 +132,6 @@ int main() {
         injector(getRootComponent);
     IWindow* window = injector.get<IWindow*>();
     IImageCache* images = injector.get<IImageCache*>();
-    // The font starts with ASCII; other characters get glyphs when text first uses them.
-    const FontHandle fontHandle =
-        injector.get<IFontCache*>()->load("fonts/Inter-Regular.ttf");
-    // Hebrew, Arabic, Chinese, Japanese and Korean come from fallback fonts (Inter has none
-    // of them). The handle keeps them loaded; the scene's default font is the same cached
-    // font, so it gets them too.
-    fontHandle.setFallbacks({injector.get<IFontCache*>()->load("fonts/NotoSansHebrew-Regular.ttf"),
-                             injector.get<IFontCache*>()->load("fonts/NotoSansArabic-Regular.ttf"),
-                             injector.get<IFontCache*>()->load("fonts/NotoSansCJK-Regular.otf")});
-    const ImageHandle icon = images->load("images/icon-128.png");
-    int frame = 0;
-
     flecs::world world;
     // Every UI component, and the per-frame steps in their order (see the loop below).
     UiSystem ui(world, injector.get<IClipboard*>());
@@ -162,7 +143,7 @@ int main() {
     // Native windows (the Settings window's Mirror, the Inspector) get OS windows of their own.
     IWindowSystem* windows = injector.get<IWindowSystem*>();
     windowSystem = windows;
-    mainWindow = injector.get<IWindow*>();
+    mainWindow = window;
     for (const Monitor& monitor : windows->monitors()) {
       report("monitor %s%s %.0fx%.0f at %.0f,%.0f, work %.0fx%.0f at %.0f,%.0f, scale %.1f", monitor.primary ? "(primary) " : "",
              monitor.name.c_str(), static_cast<double>(monitor.size.x), static_cast<double>(monitor.size.y),
@@ -176,53 +157,10 @@ int main() {
     SettingsStore* settings = injector.get<SettingsStore*>();
     ui.setSettings(settings, "window/main");  // and the main window's place and size
     report("settings in %s", settings->location().empty() ? "memory only" : settings->location().c_str());
-    // Dev mode: F12 (or Settings > Dev mode) opens the Inspector. After the window system,
-    // settings and screen readers are set: the Inspector shares them. Nothing in builds
-    // without dev tools.
-    dev::install(ui, {.clipboard = injector.get<IClipboard*>()});
-    // The sandbox's own component for the Inspector: edited there, and listed under
-    // "Sandbox" in its Add component list.
-    reflect<ClickCounter>(world, ComponentRole::Editable, "Sandbox").member(&ClickCounter::clicks, "clicks");
-    // The template files of sandbox/templates, compiled in. With dev tools the running
-    // sandbox follows the files in the source tree: change gallery_card.plum and the
-    // Gallery's cards change.
-    for (const TemplateProblem& problem : defineTemplates(world, sandbox_templates())) {
-      report("template file %s: %s", problem.file.c_str(), problem.message.c_str());
-    }
-    dev::watchTemplates(world, sandbox_templates(), {.reloaded = [](const dev::TemplateReload& reload) {
-      report("template file %s %s", reload.file.c_str(),
-             reload.error.empty() ? "taken" : ("line " + std::to_string(reload.line) + ": " + reload.error).c_str());
-    }});
-    uiSystem = &ui;
-    registerImageAssets(world, *images);
-    // Text in the scene without a font of its own uses this one.
-    registerFontAssets(world, *injector.get<IFontCache*>(), "fonts/Inter-Regular.ttf");
-    const flecs::entity root = world.entity("scene").set<Transform2D>({});
-    // First, so its entities draw before the windows' where layer and z are equal.
-    buildDemo(root, icon, *images);
-    if (debugAtlasEnabled()) {
-      buildAtlasDebug(root);
-    }
-    remembered(buildCard(root), "card");
-    const flecs::entity panel = buildLayoutPanel(root);
-    // Resize grip (the engine widget): drag it to change the panel's width; its rows and
-    // fields shrink with it, down to what their content needs.
-    spawn(panel, DrawOrder{.z = 1.0F}, ResizeHandle{.max = {640.0F, 0.0F}}, Persist{"layout panel/grip"});
-    buildScrollList(root, *settings);
-    buildAccentPicker(root);
-    buildSettings(root, *settings);
-    buildWidgets(root);
-    buildGallery(root);
-    // A global shortcut: keys nobody focused handled reach the root. F5 puts the dragged
-    // panel, card and list back where they started (their Home).
-    root.observe<KeyInput>([](flecs::entity self, KeyInput& input) {
-      if (input.event.key == Key::F5 && input.event.action == KeyAction::Press) {
-        self.world().each([](const Home& home, Transform2D& transform) { transform.position = home.position; });
-        input.handled = true;
-      }
-    });
-
-    InspectorReporter inspectorReporter{ui, root};
+    // Everything on the screen (scene.cpp). After the window system, settings and screen
+    // readers are set: the Inspector shares them.
+    Scene scene{world, ui, {.images = images, .fonts = injector.get<IFontCache*>(), .settings = settings,
+                     .access = access, .clipboard = injector.get<IClipboard*>()}};
     startCpuMeasurement();
     // Frames only when something changes (input, motion, a blinking caret...);
     // SANDBOX_CONTINUOUS=1 draws every display refresh instead.
@@ -234,28 +172,8 @@ int main() {
       // The application's clock stops while it is paused (minimized, a hidden page), so
       // animations continue where they were.
       const auto seconds = static_cast<float>(app->seconds());
-      ++frame;
-      updateAccessView(root, *access, target.contentScale());  // the Gallery's screen-reader page
-      // The Full screen switch shows the window's state, whoever changed it.
-      if (const ToggleSwitch* toggle = fullscreenSwitch.try_get<ToggleSwitch>();
-          toggle != nullptr && toggle->on != window->isFullscreen()) {
-        fullscreenSwitch.ensure<ToggleSwitch>().on = window->isFullscreen();
-        fullscreenSwitch.modified<ToggleSwitch>();
-      }
-      ui.update(root, uiInput(*window, seconds), target);  // animations, layout, input, widgets
-      // The Dev mode switch shows whether dev mode is on, whoever changed it (F12, the
-      // Inspector's close button); shown from the next frame.
-      if (const ToggleSwitch* toggle = devModeSwitch.try_get<ToggleSwitch>();
-          toggle != nullptr && toggle->on != dev::isEnabled(ui)) {
-        devModeSwitch.ensure<ToggleSwitch>().on = dev::isEnabled(ui);
-        devModeSwitch.modified<ToggleSwitch>();
-        report("dev mode %s", dev::isEnabled(ui) ? "on" : "off");
-      }
-      inspectorReporter.update();  // for the browser test
+      scene.update(*window, seconds, target);
       PLUM_ZONE_SCOPED_N("Sandbox stats and draw");
-      if (frame == 2) {  // after the first full layout (the frame counter counts from 0)
-        logAnchors(world);
-      }
       // Statistics of the previous frame, the CPU use and the frame rate (web: no CPU figure).
       const RenderStats stats = target.stats();
       char line[160];
@@ -278,7 +196,7 @@ int main() {
                     static_cast<double>(framesPerSecond.load()));
 #endif
       cpuLine.ensure<TextVisual>().text = line;
-      ui.draw(root, target);  // focus ring included (an entity)
+      ui.draw(scene.root(), target);  // focus ring included (an entity)
       ++framesDrawn;
       // On-demand frames: the next one when the UI needs it, and at least once a second so
       // the stats line stays current.

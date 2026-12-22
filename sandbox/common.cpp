@@ -1,8 +1,11 @@
 // Helpers shared by the sandbox's windows.
 #include "sandbox.hpp"
 
+#include <algorithm>
 #include <cstdarg>
 #include <cstdio>
+#include <functional>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -11,14 +14,23 @@
 
 namespace sandbox {
 
+std::function<void(const std::string&)> onReport;
+
 void report(const char* format, ...) {
   std::va_list args;
   va_start(args, format);
-  std::printf("sandbox: ");
-  std::vprintf(format, args);
-  std::printf("\n");
-  std::fflush(stdout);
+  std::va_list again;
+  va_copy(again, args);
+  std::string line(static_cast<std::size_t>(std::max(std::vsnprintf(nullptr, 0, format, args), 0)), '\0');
+  std::vsnprintf(line.data(), line.size() + 1, format, again);
+  va_end(again);
   va_end(args);
+  if (onReport) {
+    onReport(line);
+    return;
+  }
+  std::printf("sandbox: %s\n", line.c_str());
+  std::fflush(stdout);
 }
 
 void logAnchors(flecs::world& world) {
