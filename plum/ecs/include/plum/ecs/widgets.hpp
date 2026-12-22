@@ -552,7 +552,7 @@ struct TreeIcon {
 /// double click expands or collapses it and emits TreeActivated. Keyboard (the tree is one
 /// Tab stop, the selected row): Up/Down select the previous/next row, Home/End the first/last;
 /// Right expands a collapsed item or goes to its first child; Left collapses an expanded item
-/// or goes to its parent; Enter emits TreeActivated; typing jumps to the next row whose
+/// or goes to its parent; `*` expands all items beside it; Enter emits TreeActivated; typing jumps to the next row whose
 /// label starts with the typed letters (within a second of each other). Selection follows
 /// focus. Collapsing the item around the selected one selects it.
 ///

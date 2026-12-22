@@ -292,11 +292,38 @@ void onTreeKey(flecs::entity tree, KeyInput& input) {
   input.handled = true;
 }
 
+// "*": expands the current item's siblings and itself, those that are collapsed.
+void expandSiblings(flecs::entity tree) {
+  const std::optional<std::uint64_t> current = currentKey(tree);
+  const TreeView& t = tree.get<TreeView>();
+  const std::optional<std::size_t> index = current ? indexOf(t, *current) : std::nullopt;
+  if (!index) {
+    return;
+  }
+  // Collected first: a TreeExpanded handler may load children into `items`.
+  const std::optional<std::size_t> parent = parentOf(t.items, *index);
+  const int depth = t.items[*index].depth;
+  std::vector<std::uint64_t> keys;
+  for (std::size_t i = parent ? *parent + 1 : 0; i < t.items.size() && t.items[i].depth >= depth; ++i) {
+    if (t.items[i].depth == depth && hasChildrenAt(t.items, i) && !treeExpanded(t, t.items[i].key)) {
+      keys.push_back(t.items[i].key);
+    }
+  }
+  for (const std::uint64_t key : keys) {
+    setExpandedByUser(tree, key, true);
+  }
+}
+
 // Type-to-search: letters typed within a second of each other form a prefix; a new search
 // starts after the current row, a longer prefix may stay on it.
 void onTreeText(flecs::entity tree, TextInput& input) {
   if (input.codepoint == U' ') {
     return;  // Space selects (KeyInput)
+  }
+  if (input.codepoint == U'*') {  // as a character: where the key is depends on the keyboard
+    expandSiblings(tree);
+    input.handled = true;
+    return;
   }
   TreeView& t = tree.ensure<TreeView>();
   const float now = widgetSeconds(tree.world());

@@ -208,6 +208,33 @@ TEST_F(TreeViewTest, ADoubleClickTogglesAndActivatesTwoArrowClicksDoNot) {
   EXPECT_THAT(activations, ElementsAre(4));
 }
 
+TEST_F(TreeViewTest, AStarExpandsTheItemAndItsSiblings) {
+  // Vegetables loads another item with children when it is expanded.
+  tree.observe<plum::TreeExpanded>([](flecs::entity self, plum::TreeExpanded& e) {
+    if (e.key == 4) {
+      std::vector<TreeItem>& items = self.ensure<TreeView>().items;
+      items.insert(items.begin() + 4, {{.key = 7, .label = "Greens", .depth = 1, .hasChildren = true},
+                                       {.key = 8, .label = "Rye", .depth = 1, .hasChildren = true}});
+      self.modified<TreeView>();
+    }
+  });
+  ui.focus().focus(row(6));  // Bread, on the top level
+  type(U"*");
+  EXPECT_THAT(expansions, ElementsAre(1, 4));
+  EXPECT_THAT(tree.get<TreeView>().expanded, ElementsAre(1, 4)) << "not what is inside them";
+  frame();
+  frame();
+  // One level down: only the items under the same parent; expanded ones stay as they are.
+  ui.focus().focus(row(5));
+  type(U"*");
+  EXPECT_THAT(expansions, ElementsAre(1, 4, 7, 8));
+  type(U"*");
+  EXPECT_THAT(expansions, ElementsAre(1, 4, 7, 8));
+  // It is no search text: a letter after it searches by itself.
+  type(U"b");
+  EXPECT_EQ(selected(), 6U);
+}
+
 class DraggableTreeTest : public TreeViewTest {
  protected:
   void makeDraggable(Transform2D placement) {

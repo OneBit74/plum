@@ -3019,7 +3019,8 @@ changed rows are touched. Keys are unique within a tree.
   it and emits `TreeActivated`.
 - **Keyboard:** the tree is one Tab stop (the selected row, else the first). Up/Down select
   the previous/next row, Home/End the first/last; Right expands a collapsed item or moves
-  to its first child; Left collapses an expanded item or moves to its parent; Enter emits
+  to its first child; Left collapses an expanded item or moves to its parent; `*` expands the
+  item and all its siblings that are collapsed (each emits `TreeExpanded`); Enter emits
   `TreeActivated`; typing jumps to the next row whose label starts with the typed letters
   (letters within a second of each other form a prefix). Selection follows focus; several
   keys in one frame each move one row.
