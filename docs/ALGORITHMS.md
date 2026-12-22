@@ -164,7 +164,9 @@ in the same commit (see `CLAUDE.md`).
   along the chord around the control points, grown by the half width, the reach of its
   ends (miter tip, square cap) and a pixel. The fragment shader computes the distance to
   the quadratic and the parameter t of the nearest point in closed form (the cubic
-  equation, Inigo Quilez's formulation; nearly straight pieces use their chord), the half
+  equation, Inigo Quilez's formulation; pieces whose bend |p0 − 2 p1 + p2|² is under
+  3 % of the squared chord take three Newton steps from the chord's nearest point instead,
+  as the cubic loses its precision when a curve straightens), the half
   width at t, and coverage as the overlap of the pixel's footprint with the band
   [−w, w] (thin strokes fade with their width). Pixels past a squared-off end (butt or
   square cap, miter or bevel join) measure from the end's tangent line instead. Joints

@@ -361,16 +361,26 @@ std::pair<QuadCurve, QuadCurve> splitQuadratic(const QuadCurve& q, float t) {
 
 CurveDistance quadraticDistance(glm::vec2 p, const QuadCurve& q) {
   // Keep in step with curveDistance() in shaders/fs_curve.sc: the nearest point solves a
-  // cubic (Inigo Quilez's closed form); nearly straight curves are treated as their chord.
+  // cubic (Inigo Quilez's closed form). The cubic loses its precision as the curve
+  // straightens (it divides by |b|^2), so gently bent curves take Newton steps from the
+  // nearest point of their chord instead, which is exact for straight ones.
   const glm::vec2 a = q.p1 - q.p0;
   const glm::vec2 b = q.p0 - (2.0F * q.p1) + q.p2;
   const glm::vec2 chord = q.p2 - q.p0;
   const glm::vec2 d = q.p0 - p;
   const float chord2 = glm::dot(chord, chord);
   const float bb = glm::dot(b, b);
-  if (bb <= 1e-6F * chord2 || bb < 1e-12F) {
-    const float t = chord2 > 0.0F ? std::clamp(glm::dot(p - q.p0, chord) / chord2, 0.0F, 1.0F) : 0.0F;
-    return {glm::length(p - (q.p0 + (chord * t))), t};
+  if (bb <= 0.03F * chord2 || bb < 1e-12F) {
+    float t = chord2 > 0.0F ? std::clamp(-glm::dot(d, chord) / chord2, 0.0F, 1.0F) : 0.0F;
+    for (int i = 0; i < 3 && chord2 > 0.0F; ++i) {
+      const glm::vec2 v = d + (((a * 2.0F) + (b * t)) * t);
+      const glm::vec2 speed = (a + (b * t)) * 2.0F;
+      const float speed2 = glm::dot(speed, speed);
+      // Far on the inner side of the bend the slope can vanish: keep the steps bounded.
+      const float slope = std::max(speed2 + (2.0F * glm::dot(v, b)), 0.25F * speed2);
+      t = std::clamp(t - (glm::dot(v, speed) / slope), 0.0F, 1.0F);
+    }
+    return {glm::length(d + (((a * 2.0F) + (b * t)) * t)), t};
   }
   const glm::vec2 c = a * 2.0F;
   const float kk = 1.0F / bb;
