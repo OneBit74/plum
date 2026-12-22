@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <string_view>
+#include <memory>
 #include <optional>
 #include <string>
 #include <vector>
@@ -14,6 +15,7 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
+#include "layout_store.hpp"
 
 namespace plum {
 
@@ -32,6 +34,8 @@ struct LayoutInputs {
   glm::vec2 scrollOffset{0.0F};
   bool scrollVertical{false};
   bool scrollHorizontal{false};
+  bool showScrollbars{false};
+  DrawOrder scrollOrder;  // the scrollbar tracks follow the container's
   bool hasField{false};
   std::string placeholder;
   float fieldSize{0.0F};
@@ -49,12 +53,20 @@ std::atomic<std::uint64_t> processMismatches{0};
 // The cached query that compares inputs (a world singleton).
 struct LayoutInputsQuery {
   flecs::query<LayoutInputs, const LayoutItem*, const LayoutContainer*, const TextVisual*,
-               const ImageVisual*, const ScrollContainer*, const TextField*>
+               const ImageVisual*, const ScrollContainer*, const TextField*, const DrawOrder*>
       query;
 };
 
+// What the world keeps between layouts (a world singleton).
+struct KeptLayouts {
+  std::shared_ptr<detail::LayoutStore> store;
+};
+
+DrawOrder orderOf(const DrawOrder* order) { return order != nullptr ? *order : DrawOrder{}; }
+
 bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer* container, const TextVisual* text,
-          const ImageVisual* image, const ScrollContainer* scroll, const TextField* field) {
+          const ImageVisual* image, const ScrollContainer* scroll, const TextField* field,
+          const DrawOrder* order) {
   if (in.item.has_value() != (item != nullptr) || (item != nullptr && *in.item != *item)) {
     return false;
   }
@@ -71,7 +83,8 @@ bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer*
   }
   if (in.hasScroll != (scroll != nullptr) ||
       (scroll != nullptr && (in.scrollOffset != scroll->offset || in.scrollVertical != scroll->vertical ||
-                             in.scrollHorizontal != scroll->horizontal))) {
+                             in.scrollHorizontal != scroll->horizontal || in.showScrollbars != scroll->showScrollbars ||
+                             in.scrollOrder.layer != orderOf(order).layer || in.scrollOrder.z != orderOf(order).z))) {
     return false;
   }
   return in.hasField == (field != nullptr) &&
@@ -81,7 +94,8 @@ bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer*
 }
 
 LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, const TextVisual* text,
-                     const ImageVisual* image, const ScrollContainer* scroll, const TextField* field) {
+                     const ImageVisual* image, const ScrollContainer* scroll, const TextField* field,
+          const DrawOrder* order) {
   LayoutInputs in;
   if (item != nullptr) {
     in.item = *item;
@@ -105,6 +119,8 @@ LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, c
     in.scrollOffset = scroll->offset;
     in.scrollVertical = scroll->vertical;
     in.scrollHorizontal = scroll->horizontal;
+    in.showScrollbars = scroll->showScrollbars;
+    in.scrollOrder = orderOf(order);
   }
   if (field != nullptr) {
     in.hasField = true;
@@ -121,7 +137,7 @@ LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, c
 
 LayoutInputs capture(flecs::entity e) {
   return capture(e.try_get<LayoutItem>(), e.try_get<LayoutContainer>(), e.try_get<TextVisual>(),
-                 e.try_get<ImageVisual>(), e.try_get<ScrollContainer>(), e.try_get<TextField>());
+                 e.try_get<ImageVisual>(), e.try_get<ScrollContainer>(), e.try_get<TextField>(), e.try_get<DrawOrder>());
 }
 
 // The entities a root's layout reads: the root and, through containers, the children it
@@ -159,7 +175,11 @@ void markLayoutDirty(flecs::entity entity) {
     return;
   }
   flecs::entity e{entity.world().get_world(), entity.id()};
+  const KeptLayouts* kept = e.world().try_get<KeptLayouts>();
   for (;;) {
+    if (kept != nullptr) {
+      kept->store->invalidate(e.id());  // everything around the change; the rest is reused
+    }
     const flecs::entity parent = e.parent();
     if (!parent.is_valid() || !parent.has<LayoutContainer>() || e.has<Floating>()) {
       break;
@@ -182,9 +202,9 @@ void detectLayoutChanges(flecs::world& world) {
   // and reads exactly these values.
   inputs->query.each([&](flecs::entity e, LayoutInputs& in, const LayoutItem* item, const LayoutContainer* container,
                          const TextVisual* text, const ImageVisual* image, const ScrollContainer* scroll,
-                         const TextField* field) {
-    if (!same(in, item, container, text, image, scroll, field)) {
-      in = capture(item, container, text, image, scroll, field);
+                         const TextField* field, const DrawOrder* order) {
+    if (!same(in, item, container, text, image, scroll, field, order)) {
+      in = capture(item, container, text, image, scroll, field, order);
       changed.push_back(e);
     }
   });
@@ -193,12 +213,92 @@ void detectLayoutChanges(flecs::world& world) {
   }
 }
 
+void detail::dropKeptLayout(flecs::entity root) {
+  const KeptLayouts* kept = root.world().try_get<KeptLayouts>();
+  if (kept == nullptr || kept->store->find(root.id()) == nullptr) {
+    return;
+  }
+  LayoutStore& store = *kept->store;
+  walkLaidOut(root, [&](flecs::entity e) { store.invalidate(e.id()); });
+  for (flecs::entity e = root.parent(); e.is_valid(); e = e.parent()) {
+    store.invalidate(e.id());
+  }
+}
+
+namespace {
+
+struct Placed {
+  flecs::entity e;
+  glm::vec2 position;
+  LayoutRect rect;
+};
+
+bool differs(glm::vec2 a, glm::vec2 b) { return glm::any(glm::greaterThan(glm::abs(a - b), glm::vec2{1e-3F})); }
+
+// Compares the layout in place (reused, or partly) with one from scratch.
+void verifyLayout(flecs::entity root, glm::vec2 available, const IRenderer& renderer, LayoutCacheStats& stats) {
+  std::vector<Placed> before;
+  walkLaidOut(root, [&](flecs::entity e) {
+    const LayoutRect* rect = e.try_get<LayoutRect>();
+    if (rect != nullptr && !e.has<Hidden>() && !e.has<BeingDragged>()) {
+      before.push_back({e, e.get<Transform2D>().position, *rect});
+    }
+  });
+  // In a store of its own: what the world keeps goes on being used, and so being checked,
+  // over many partial layouts.
+  detail::LayoutStore fresh;
+  detail::layOut(root, available, renderer, fresh);
+  for (const Placed& p : before) {
+    const glm::vec2 position = p.e.get<Transform2D>().position;
+    const LayoutRect rect = p.e.get<LayoutRect>();
+    if (!differs(position, p.position) && !differs(rect.size, p.rect.size) &&
+        !differs(rect.contentMin, p.rect.contentMin)) {
+      continue;
+    }
+    ++stats.mismatches;
+    detail::dropKeptLayout(root);  // the fresh layout is in place now
+    if (!stats.quiet) {
+      ++processMismatches;
+      std::fprintf(stderr,
+                   "layout cache: stale layout under root %llu: entity %llu at (%.1f, %.1f) size (%.1f, %.1f), "
+                   "fresh (%.1f, %.1f) size (%.1f, %.1f)\n",
+                   static_cast<unsigned long long>(root.id()), static_cast<unsigned long long>(p.e.id()),
+                   static_cast<double>(p.position.x), static_cast<double>(p.position.y),
+                   static_cast<double>(p.rect.size.x), static_cast<double>(p.rect.size.y),
+                   static_cast<double>(position.x), static_cast<double>(position.y), static_cast<double>(rect.size.x),
+                   static_cast<double>(rect.size.y));
+    }
+    break;  // one line per stale root
+  }
+}
+
+// Copies of what layout read, for entities that have none yet (detectLayoutChanges() keeps
+// the others up to date). A layout reads the values detection saw this frame; changes made
+// after it are found next frame. New entities are items of containers measured just now.
+void captureNew(flecs::entity e, const detail::LayoutStore& store) {
+  if (!e.has<LayoutInputs>()) {
+    e.set<LayoutInputs>(capture(e));
+  }
+  const detail::LayoutNode* node = store.find(e.id());
+  if (node == nullptr || node->layout != store.layout || !e.has<LayoutContainer>()) {
+    return;
+  }
+  e.children([&](flecs::entity child) {
+    if ((child.has<Transform2D>() || child.has<LayoutItem>()) && !child.has<Floating>()) {
+      captureNew(child, store);
+    }
+  });
+}
+
+}  // namespace
+
 bool updateLayoutIfChanged(flecs::entity root, glm::vec2 available, const IRenderer& renderer) {
   flecs::world world = root.world();
   const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;
   const LayoutCache* cache = root.try_get<LayoutCache>();
-  const bool due = cache == nullptr || cache->dirty || cache->available != available || cache->contentScale != scale ||
-                   !root.has<LayoutRect>();
+  // From scratch the first time, and when positions round to other pixels.
+  const bool full = cache == nullptr || cache->contentScale != scale || !root.has<LayoutRect>();
+  const bool due = full || cache->dirty || cache->available != available;
   LayoutCacheStats& stats = world.ensure<LayoutCacheStats>();
   if (!due && !stats.verify) {
     ++stats.reused;
@@ -206,57 +306,25 @@ bool updateLayoutIfChanged(flecs::entity root, glm::vec2 available, const IRende
   }
   PLUM_ZONE_SCOPED_N("Lay out root");
   PLUM_ZONE_TEXT(due ? "changed" : "verify", due ? 7U : 6U);
-  // Verify: the reused result, to compare with a fresh layout.
-  struct Placed {
-    flecs::entity e;
-    glm::vec2 position;
-    glm::vec2 size;
-  };
-  std::vector<Placed> before;
-  if (!due) {
-    walkLaidOut(root, [&](flecs::entity e) {
-      const LayoutRect* rect = e.try_get<LayoutRect>();
-      if (rect != nullptr && !e.has<Hidden>() && !e.has<BeingDragged>()) {
-        before.push_back({e, e.get<Transform2D>().position, rect->size});
-      }
-    });
-  }
-  updateLayout(root, available, renderer);
-  root.set<LayoutCache>({.dirty = false, .available = available, .contentScale = scale});
-  // Copies of what layout read, for entities that have none yet (detectLayoutChanges()
-  // keeps the others up to date). A layout reads the values detection saw this frame;
-  // changes made after it are found next frame.
-  walkLaidOut(root, [](flecs::entity e) {
-    if (!e.has<LayoutInputs>()) {
-      e.set<LayoutInputs>(capture(e));
-    }
-  });
   if (due) {
-    ++stats.laidOut;
-    return true;
-  }
-  ++stats.reused;
-  for (const Placed& p : before) {
-    const glm::vec2 position = p.e.get<Transform2D>().position;
-    const glm::vec2 size = p.e.get<LayoutRect>().size;
-    if (glm::any(glm::greaterThan(glm::abs(position - p.position), glm::vec2{1e-3F})) ||
-        glm::any(glm::greaterThan(glm::abs(size - p.size), glm::vec2{1e-3F}))) {
-      ++stats.mismatches;
-      if (stats.quiet) {
-        break;
-      }
-      ++processMismatches;
-      std::fprintf(stderr,
-                   "layout cache: stale layout under root %llu: entity %llu at (%.1f, %.1f) size (%.1f, %.1f), "
-                   "fresh (%.1f, %.1f) size (%.1f, %.1f)\n",
-                   static_cast<unsigned long long>(root.id()), static_cast<unsigned long long>(p.e.id()),
-                   static_cast<double>(p.position.x), static_cast<double>(p.position.y), static_cast<double>(p.size.x),
-                   static_cast<double>(p.size.y), static_cast<double>(position.x), static_cast<double>(position.y),
-                   static_cast<double>(size.x), static_cast<double>(size.y));
-      break;  // one line per stale root
+    if (full) {
+      detail::dropKeptLayout(root);
     }
+    const std::shared_ptr<detail::LayoutStore> store = world.get<KeptLayouts>().store;
+    detail::layOut(root, available, renderer, *store);
+    root.set<LayoutCache>({.dirty = false, .available = available, .contentScale = scale});
+    captureNew(root, *store);
+    ++stats.laidOut;
+    stats.measured += store->measured;
+    stats.arranged += store->arranged;
+  } else {
+    ++stats.reused;
   }
-  return false;
+  if (stats.verify) {
+    verifyLayout(root, available, renderer, stats);
+    root.set<LayoutCache>({.dirty = false, .available = available, .contentScale = scale});
+  }
+  return due;
 }
 
 namespace detail {
@@ -270,10 +338,18 @@ void registerLayoutCache(flecs::world& world) {
     const char* verify = std::getenv("PLUM_VERIFY_LAYOUT");
     world.set<LayoutCacheStats>({.verify = verify != nullptr && std::string_view{verify} == "1"});
   }
+  world.component<KeptLayouts>();
+  if (!world.has<KeptLayouts>()) {
+    world.set<KeptLayouts>({std::make_shared<LayoutStore>()});
+  }
+  // An entity's results go with it (every entity with results has a copy of its inputs).
+  world.observer<const LayoutInputs>("LayoutResultsDropped")
+      .event(flecs::OnRemove)
+      .each([store = world.get<KeptLayouts>().store](flecs::entity e, const LayoutInputs&) { store->erase(e.id()); });
   world.component<LayoutInputsQuery>();
   world.set<LayoutInputsQuery>(
       {world.query_builder<LayoutInputs, const LayoutItem*, const LayoutContainer*, const TextVisual*,
-                           const ImageVisual*, const ScrollContainer*, const TextField*>()
+                           const ImageVisual*, const ScrollContainer*, const TextField*, const DrawOrder*>()
            .cached()
            .build()});
   // Structure changes that values cannot show: children added or removed, and what makes

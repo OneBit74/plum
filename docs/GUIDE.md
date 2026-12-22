@@ -1122,13 +1122,16 @@ children it arranges (added, removed, reordered with `placeBefore`/`placeAfter`,
 `Floating`, dragged), the available size or the display scale. Values are compared with
 copies of what the last layout read (`detectLayoutChanges`), so changes made in place
 (`entity.ensure<TextVisual>().text = ...`, no `modified()`) are seen too; each frame then
-costs a comparison instead of a layout (a 200-row screen: about 0.08 ms instead of 2.7 ms).
-Other changes layout depends on call `markLayoutDirty(entity)`; `updateLayoutIfChanged`
-is the cached form of `updateLayout`. Positions layout writes stay until the root is laid
-out again: move laid-out items through their sizing rules, not their `Transform2D`.
-`LayoutCacheStats` (world singleton) counts roots laid out and reused; with `verify` (or
-`PLUM_VERIFY_LAYOUT=1`, which the tests use) every reused layout is compared with a
-fresh one and a difference is printed as `layout cache: stale ...`.
+costs a comparison instead of a layout. Within a root only the way from the root to the
+change is laid out again, and what gets another size because of it; the results of other
+subtrees are kept (a label changing on a 200-row screen: about 0.04 ms instead of 1.8 ms).
+Other changes layout depends on call `markLayoutDirty(entity)` with the entity that
+changed (its siblings are not looked at); `updateLayoutIfChanged` is the cached form of
+`updateLayout`, which always lays out everything. Positions layout writes stay until the
+item's container is laid out again: move laid-out items through their sizing rules, not their `Transform2D`.
+`LayoutCacheStats` (world singleton) counts roots laid out and reused, and the entities
+`measured` and `arranged` in them; with `verify` (or `PLUM_VERIFY_LAYOUT=1`, which the
+tests use) every reused or partly reused layout is compared with one from scratch and a difference is printed as `layout cache: stale ...`.
 
 #### `LayoutContainer`
 

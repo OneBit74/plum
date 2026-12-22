@@ -30,7 +30,7 @@ Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them fr
 
 ## Current state (2026-12-22)
 
-Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by CI's `nix build`) and all tests pass (865 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by CI's `nix build`) and all tests pass (872 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
 Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessibility, ecs, app, dev), `sandbox/`, `examples/`, `bench/`, `docs/`, `tools/`, `tests/`, `nix/`, `cmake/`; `ls` and the CMake files show the rest.
 
@@ -63,7 +63,7 @@ Pitfalls found so far:
 - Linux/X11: `glfwCreateWindow` blocks until the window is visible; from the Claude Code session it spun in `waitForVisibilityNotify` (hidden windows are fine). GPU access outside NixOS may need nixGL.
 - Debug preset links `compile_commands.json` into the source root for clangd.
 - Sanitizers: an ASan+UBSan build by hand (`-fsanitize=address,undefined` in C/CXX/linker flags, `-B build/asan`) ran the whole suite clean; flecs itself is uninstrumented.
-- `PLUM_VERIFY_LAYOUT=1` (set for all ctest runs) re-lays out cached roots and counts mismatches; it must stay 0.
+- `PLUM_VERIFY_LAYOUT=1` (set for all ctest runs) lays every root out from scratch as well and counts results that differ from the reused or partly reused ones; it must stay 0.
 
 ## Roadmap
 

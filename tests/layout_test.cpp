@@ -2,6 +2,8 @@
 
 #include <memory>
 #include <numbers>
+#include <random>
+#include <vector>
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -753,6 +755,292 @@ TEST_F(LayoutTest, AlignSelfOverridesTheContainersAlign) {
   EXPECT_EQ(position(top).y, 0.0F);
   EXPECT_EQ(size(stretched).y, 40.0F);
   EXPECT_EQ(position(centered).y, 15.0F);
+}
+
+}  // namespace
+
+namespace {
+
+// --- Partial layouts: only what a change touches is laid out again ---
+
+class PartialLayoutTest : public LayoutTest {
+ protected:
+  void SetUp() override {
+    LayoutTest::SetUp();
+    plum::registerScrollComponents(world);
+    world.ensure<plum::LayoutCacheStats>().verify = false;
+  }
+  void update(flecs::entity root) {
+    plum::detectLayoutChanges(world);
+    plum::updateLayoutIfChanged(root, available, renderer);
+  }
+  // What the next update does.
+  struct Work {
+    std::uint64_t measured;
+    std::uint64_t arranged;
+  };
+  Work work(flecs::entity root) {
+    const plum::LayoutCacheStats before = world.get<plum::LayoutCacheStats>();
+    update(root);
+    const plum::LayoutCacheStats after = world.get<plum::LayoutCacheStats>();
+    return {after.measured - before.measured, after.arranged - before.arranged};
+  }
+  flecs::entity text(flecs::entity parent, const char* content, bool wrap = false) {
+    return world.entity().child_of(parent).set<plum::TextVisual>({.text = content, .wrap = wrap});
+  }
+  void verify() {
+    world.ensure<plum::LayoutCacheStats>().verify = true;
+    world.ensure<plum::LayoutCacheStats>().quiet = true;  // counted here, not for the process
+  }
+  std::uint64_t mismatches() { return world.get<plum::LayoutCacheStats>().mismatches; }
+
+  glm::vec2 available{400, 300};
+};
+
+TEST_F(PartialLayoutTest, AChangeLaysOutItsAncestorsAndWhatGetsAnotherSize) {
+  const flecs::entity root = container({}, {.direction = LayoutDirection::Column});
+  std::vector<flecs::entity> rows;
+  for (int i = 0; i < 20; ++i) {
+    rows.push_back(container(root, {.direction = LayoutDirection::Row}, {SizeRule::grow(), SizeRule::fit()}));
+    fixed(rows.back(), 10, 10);
+    fixed(rows.back(), 20, 10);
+  }
+  const Work first = work(root);
+  EXPECT_EQ(first.measured, 61U);
+  EXPECT_EQ(first.arranged, 61U);
+  const flecs::entity box = fixed(rows[3], 5, 10);
+  (void)work(root);
+  box.ensure<LayoutItem>().width = SizeRule::fixed(7);
+  const Work narrow = work(root);
+  EXPECT_EQ(narrow.measured, 3U);  // the box, its row, the root
+  EXPECT_EQ(narrow.arranged, 3U);
+  // A taller row moves the ones below it, but nothing inside them.
+  box.ensure<LayoutItem>().height = SizeRule::fixed(30);
+  const Work tall = work(root);
+  EXPECT_EQ(tall.measured, 3U);
+  EXPECT_EQ(tall.arranged, 3U);
+  EXPECT_EQ(position(rows[4]).y, 60.0F);
+  EXPECT_EQ(position(rows[19]).y, 210.0F);
+  // Another width available: nothing to measure, every row gets another size.
+  available.x = 300;
+  const Work wide = work(root);
+  EXPECT_EQ(wide.measured, 0U);
+  EXPECT_EQ(wide.arranged, 21U);
+  EXPECT_EQ(size(rows[19]).x, 300.0F);
+}
+
+TEST_F(PartialLayoutTest, WrappingTextElsewhereIsNotMeasuredAgain) {
+  const flecs::entity root = container({}, {.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch});
+  const flecs::entity label = text(root, "Hello");
+  const flecs::entity side = container(root, {.align = LayoutAlign::Stretch}, {.width = SizeRule::fixed(60)});
+  const flecs::entity paragraph = text(side, "Hello Hello Hello Hello", true);
+  update(root);
+  const glm::vec2 wrapped = size(paragraph);
+  EXPECT_GT(wrapped.y, 2.0F * size(label).y);
+  label.ensure<plum::TextVisual>().text = "OK";
+  const Work changed = work(root);
+  EXPECT_EQ(changed.measured, 2U);
+  EXPECT_EQ(changed.arranged, 2U);
+  EXPECT_EQ(size(paragraph), wrapped);
+  // Its own width does change its lines.
+  side.ensure<LayoutItem>().width = SizeRule::fixed(300);
+  update(root);
+  EXPECT_EQ(size(paragraph).y, size(label).y);
+}
+
+TEST_F(PartialLayoutTest, AContentScaleChangeRoundsEveryPositionAgain) {
+  const flecs::entity root = container({}, {.direction = LayoutDirection::Row, .gap = 0.5F});
+  const flecs::entity row = container(root, {.direction = LayoutDirection::Row});
+  fixed(row, 10.5F, 10);
+  const flecs::entity second = fixed(row, 10, 10);
+  update(root);
+  EXPECT_EQ(position(second).x, 11.0F);
+  ON_CALL(renderer, contentScale()).WillByDefault(::testing::Return(2.0F));
+  update(root);
+  EXPECT_EQ(position(second).x, 10.5F);
+}
+
+TEST_F(PartialLayoutTest, TextWhoseFontCameLaterIsMeasuredThen) {
+  const flecs::entity root = container({}, {.direction = LayoutDirection::Column});
+  const flecs::entity label = text(container(root, {}), "Hello");
+  const flecs::entity other = fixed(root, 10, 10);
+  std::shared_ptr<plum::SlugFont> loaded;
+  loaded.swap(font);
+  update(root);
+  EXPECT_EQ(size(label).x, 0.0F);
+  font = loaded;
+  other.ensure<LayoutItem>().width = SizeRule::fixed(20);  // a change somewhere else
+  update(root);
+  EXPECT_GT(size(label).x, 0.0F);
+}
+
+TEST_F(PartialLayoutTest, AByHandLayoutInBetweenIsNotTakenForTheKeptOne) {
+  const flecs::entity root = container({}, {.direction = LayoutDirection::Column});
+  const flecs::entity row = container(root, {}, {.width = SizeRule::grow()});
+  const flecs::entity box = item(row, {SizeRule::grow(), SizeRule::fixed(10)});
+  update(root);
+  layout(root, {100, 100});
+  EXPECT_EQ(size(box).x, 100.0F);
+  plum::markLayoutDirty(root);
+  update(root);
+  EXPECT_EQ(size(box).x, 400.0F);
+}
+
+// The pass that only finds widths must not touch the scroll offset: there the wrapping text
+// is one line high and the content seems to fit.
+TEST_F(PartialLayoutTest, AListScrolledToTheEndOfWrappingTextStaysThere) {
+  const flecs::entity root = container({}, {.align = LayoutAlign::Stretch}, {});
+  root.set<LayoutItem>({SizeRule::fixed(60), SizeRule::fixed(40)}).set<plum::ScrollContainer>({});
+  text(root, "Hello Hello Hello Hello Hello Hello", true);
+  layout(root, available);
+  const float end = root.get<plum::ScrollContainer>().maxOffset().y;
+  ASSERT_GT(end, 20.0F);
+  root.ensure<plum::ScrollContainer>().offset.y = end;
+  layout(root, available);
+  EXPECT_EQ(root.get<plum::ScrollContainer>().offset.y, end);
+}
+
+// Any mix of changes: every partial layout is compared with one from scratch, while the kept
+// results live on through all steps.
+TEST_F(PartialLayoutTest, RandomChangesGiveWhatAFullLayoutGives) {
+  verify();
+  const std::vector<const char*> words{"OK", "Hello", "Cancel Hello", "Hello OK Cancel Hello OK", "Hello Hello Hello Hello Cancel OK"};
+  for (unsigned seed = 1; seed <= 12; ++seed) {
+    std::mt19937 random{seed};
+    const auto pick = [&](std::size_t n) { return static_cast<std::size_t>(random() % n); };
+    const auto chance = [&](unsigned percent) { return random() % 100 < percent; };
+    const auto rule = [&]() -> SizeRule {
+      switch (pick(6)) {
+        case 0: return SizeRule::fixed(static_cast<float>(5 + pick(120)));
+        case 1: return SizeRule::percent(static_cast<float>(10 + pick(90)));
+        case 2:
+        case 3: return SizeRule::grow(static_cast<float>(1 + pick(3)));
+        default: return SizeRule::fit();
+      }
+    };
+    const auto rules = [&] {
+      LayoutItem result{.width = rule(), .height = rule()};
+      result.shrink = chance(20) ? 0.0F : 1.0F;
+      result.pushToEnd = chance(10);
+      if (chance(15)) {
+        result.minSize = {static_cast<float>(pick(50)), -1.0F};
+      }
+      if (chance(15)) {
+        result.maxSize = {60.0F + static_cast<float>(pick(100)), 40.0F + static_cast<float>(pick(100))};
+      }
+      if (chance(15)) {
+        result.alignSelf = LayoutAlign::Stretch;
+      }
+      return result;
+    };
+    const auto arrangement = [&] {
+      LayoutContainer result{.direction = chance(50) ? LayoutDirection::Row : LayoutDirection::Column};
+      result.gap = static_cast<float>(pick(9)) * 0.5F;
+      result.padding = glm::vec4{static_cast<float>(pick(5))};
+      result.align = chance(40) ? LayoutAlign::Stretch : chance(50) ? LayoutAlign::Center : LayoutAlign::Start;
+      result.justify = chance(20) ? LayoutJustify::SpaceBetween : LayoutJustify::Start;
+      result.wrap = chance(25);
+      if (chance(20)) {
+        result.columns = {rule(), rule()};
+      }
+      return result;
+    };
+    const flecs::entity root = container({}, {.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch});
+    std::vector<flecs::entity> all{root};
+    const auto grow = [&] {
+      std::vector<flecs::entity> parents;
+      for (const flecs::entity e : all) {
+        if (e.has<LayoutContainer>()) {
+          parents.push_back(e);
+        }
+      }
+      const flecs::entity e = world.entity().child_of(parents[pick(parents.size())]).set<LayoutItem>(rules());
+      if (chance(45)) {
+        e.set<LayoutContainer>(arrangement());
+        if (chance(20)) {
+          e.set<plum::ScrollContainer>({});
+        }
+      } else if (chance(70)) {
+        e.set<plum::TextVisual>({.text = words[pick(words.size())], .wrap = chance(50)});
+      }
+      all.push_back(e);
+    };
+    for (int i = 0; i < 40; ++i) {
+      grow();
+    }
+    available = {400, 300};
+    update(root);
+    for (int step = 0; step < 250; ++step) {
+      for (std::size_t changes = 1 + pick(3); changes > 0; --changes) {
+        const flecs::entity e = all[pick(all.size())];
+        switch (pick(12)) {
+          case 0:
+            grow();
+            break;
+          case 1:
+            if (e != root) {
+              e.set<LayoutItem>(rules());
+            }
+            break;
+          case 2:
+            if (e.has<LayoutContainer>()) {
+              e.set<LayoutContainer>(arrangement());
+            }
+            break;
+          case 3:
+          case 4:
+            if (e.has<plum::TextVisual>()) {
+              e.ensure<plum::TextVisual>().text = words[pick(words.size())];
+            }
+            break;
+          case 5:
+            if (e.has<plum::TextVisual>()) {
+              e.ensure<plum::TextVisual>().wrap = chance(50);
+            }
+            break;
+          case 6:
+            if (e != root) {
+              e.has<plum::Hidden>() ? e.remove<plum::Hidden>() : e.add<plum::Hidden>();
+            }
+            break;
+          case 7:
+            if (e != root) {
+              e.has<plum::Floating>() ? e.remove<plum::Floating>() : e.add<plum::Floating>();
+            }
+            break;
+          case 8:
+            if (plum::ScrollContainer* scroll = e.try_get_mut<plum::ScrollContainer>()) {
+              scroll->offset.y = static_cast<float>(pick(100));
+            }
+            break;
+          case 9:
+            available = {150.0F + static_cast<float>(pick(400)), 100.0F + static_cast<float>(pick(400))};
+            break;
+          case 10:
+            if (e != root) {  // elsewhere, unless that is inside itself
+              const flecs::entity to = all[pick(all.size())];
+              bool inside = !to.has<LayoutContainer>();
+              for (flecs::entity up = to; up.is_valid(); up = up.parent()) {
+                inside = inside || up == e;
+              }
+              if (!inside) {
+                e.child_of(to);
+              }
+            }
+            break;
+          default:
+            if (e != root && all.size() > 30) {
+              e.destruct();
+              std::erase_if(all, [](flecs::entity each) { return !each.is_alive(); });
+            }
+            break;
+        }
+      }
+      update(root);
+      ASSERT_EQ(mismatches(), 0U) << "seed " << seed << ", step " << step;
+    }
+    root.destruct();
+  }
 }
 
 }  // namespace
