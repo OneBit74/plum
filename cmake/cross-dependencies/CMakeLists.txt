@@ -105,7 +105,8 @@ install(EXPORT harfbuzz-targets NAMESPACE harfbuzz:: FILE harfbuzzConfig.cmake
 # glm: header-only. Package glm, target glm::glm.
 add_library(glm INTERFACE)
 target_include_directories(glm INTERFACE $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-install(DIRECTORY "${PLUM_GLM_INCLUDE}/glm" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(DIRECTORY "${PLUM_GLM_INCLUDE}/glm" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}
+  PATTERN CMakeLists.txt EXCLUDE)
 install(TARGETS glm EXPORT glm-targets)
 install(EXPORT glm-targets NAMESPACE glm:: FILE glmConfig.cmake DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/glm)
 
