@@ -69,6 +69,8 @@ if(PLUM_INSTALL)
     ${CMAKE_CURRENT_BINARY_DIR}/PlumConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/PlumConfigVersion.cmake
     ${PROJECT_SOURCE_DIR}/cmake/PlumTemplates.cmake
+    ${PROJECT_SOURCE_DIR}/cmake/PlumApp.cmake
+    ${PROJECT_SOURCE_DIR}/cmake/PlumDeb.cmake
     ${PROJECT_SOURCE_DIR}/cmake/FindFruit.cmake
     ${PROJECT_SOURCE_DIR}/cmake/FindAccessKit.cmake
     DESTINATION ${PLUM_CMAKE_DIR})

@@ -171,13 +171,10 @@ Linux and macOS. The packages are in `build/linux-portable/packages`:
 - **What a program needs from the system:** the C library, X11 and OpenGL; GLFW and bgfx load
   Vulkan and the other X11 libraries when they run. Everything else is inside the program.
   Graphics drivers always are the system's, so there is no fully static program.
-- **Assets:** a relative directory is looked up next to the program, as on Windows
-  (`programDirectory()`, see [Assets](#assets-images-and-fonts)). It follows links, so a
-  package can have the program and its assets in `lib/<name>/` and a link in `bin/`.
+- **Your own program:** the same packages with two CMake functions, see
+  [Packages of your own program](#packages-of-your-own-program).
 - **Not there yet:** Wayland (such desktops run the programs through XWayland), screen readers,
   Tracy profiling.
-- **Licenses:** the packages carry those of the libraries inside the programs
-  (`share/licenses/plum` in the SDK); a program you give away needs them too.
 - **Tests:** `tools/linux-portable-test.sh <preset>`, inside the shell, installs the packages
   in clean Debian 12 and 13 containers and runs the sandbox, the unit tests and the GPU tests there
   (needs podman).
@@ -210,9 +207,9 @@ with `add_subdirectory` or `FetchContent` links the same targets.
   with them (`PLUM_PROFILING` and `PLUM_ACCESSKIT` tell after `find_package`;
   `PLUM_DEV_TOOLS` tells whether `Plum::dev` has dev mode or only its empty stubs). The nix dev
   shell provides all of them.
-- Your targets need C++26 (`Plum::core` requests `cxx_std_26`). On macOS under nix, set
-  `CMAKE_CXX_SCAN_FOR_MODULES OFF`, as PLUM's build does (the unwrapped `clang-scan-deps`
-  lacks libc++'s paths).
+- Your targets need C++26 (`Plum::core` requests `cxx_std_26`). On macOS and the web,
+  `find_package(Plum)` turns the scan for C++ modules off (nix's clang and Emscripten have no
+  working `clang-scan-deps`), unless you set `CMAKE_CXX_SCAN_FOR_MODULES` before it.
 - PLUM's warning flags and `-Werror` stay inside its build; your code is compiled with
   your own flags.
 - The web package (`cmake --install build/web --prefix ...`) also contains its
@@ -221,8 +218,7 @@ with `add_subdirectory` or `FetchContent` links the same targets.
   `CMAKE_FIND_ROOT_PATH` (the toolchain searches only below it):
   `cmake -DCMAKE_TOOLCHAIN_FILE=<Emscripten.cmake> -DCMAKE_FIND_ROOT_PATH=<prefix> ...`.
   `Plum::plum` brings the link flags PLUM needs (`-fexceptions`, the GLFW port, the stack
-  size); page-specific ones (`--preload-file`, the shell page) stay yours. Set
-  `CMAKE_CXX_SCAN_FOR_MODULES OFF`: nixpkgs' Emscripten has no `emscan-deps`.
+  size) and `plum_add_assets` the `--preload-file`; the shell page stays yours.
 - The Windows package (`cmake --install build/windows --prefix ...`) contains its
   dependencies too. Your project uses PLUM's toolchain file (inside `nix develop .#windows`,
   or with `PLUM_LLVM_MINGW` set to the same llvm-mingw release):
@@ -255,6 +251,57 @@ with dev tools (`PLUM_DEV_TOOLS`: the Inspector, template files followed while t
 runs). The project template's dev shell uses the second and its package the first, so the
 program that is given away has no dev tools.
 
+### Packages of your own program
+
+The project template's whole `CMakeLists.txt`:
+
+```cmake
+project(my_app VERSION 0.1.0 LANGUAGES CXX)
+find_package(Plum 0.1 REQUIRED)
+
+add_executable(my_app main.cpp)
+target_link_libraries(my_app PRIVATE Plum::plum)
+plum_add_templates(my_app templates)
+plum_add_assets(my_app assets)
+plum_package(my_app
+  DESCRIPTION "My PLUM application"
+  MAINTAINER "Your Name <you@example.com>")
+```
+
+- `plum_add_assets(<target> <directory> [FILES <file>...])` lets the program find its fonts
+  and images on every platform: next to itself on Windows and for portable Linux programs,
+  packed into the page's data on the web, in `<directory>` otherwise. The code uses
+  `plum::programDirectory() / PLUM_APP_ASSETS_DIR` (see [Assets](#assets-images-and-fonts)).
+  `FILES` takes only some files. The CMake variable `PLUM_APP_ASSETS_DIR` overrides the
+  place, as the template's `flake.nix` does for its installed copy.
+- `plum_package(<target> [NAME <name>] [DESCRIPTION <text>] [MAINTAINER <"Name <address>">] [DEPENDS <package>...])`
+  adds the install rules (`cmake --install`) and sets up `cpack`. Call it once per project.
+  `NAME` defaults to the target's name with `-` for `_`; `DEPENDS` names Debian packages the
+  program needs besides PLUM's. PLUM's licence and the libraries' notices are included.
+
+`cpack` makes, in `packages/` of the build directory:
+
+| Built with | Packages |
+|---|---|
+| the portable Linux package and toolchain | `my-app-0.1.0-linux-x86_64.tar.gz`, `my-app_0.1.0_amd64.deb` |
+| the Windows package and toolchain | `my-app-0.1.0-windows-x86_64.zip` |
+| anything else | none: such a program needs the libraries of the machine that built it |
+
+For a `.deb` for Debian 12 and newer, with the `plum-sdk` archive unpacked in `<sdk>`:
+
+```sh
+nix develop <plum>#linux-portable --command bash -c '
+  cmake -S . -B build/linux -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE=<plum>/cmake/toolchains/linux-portable.cmake \
+    -DCMAKE_PREFIX_PATH=<sdk> -DCMAKE_FIND_ROOT_PATH=<sdk>
+  cmake --build build/linux
+  cd build/linux && cpack'
+```
+
+It installs a command `my-app`. Built on Debian itself (without the toolchain file), the `.deb`
+asks for that Debian's C library or newer. There is no desktop entry or icon yet, so the
+program does not show up in the desktop's menu.
+
 ### Licences: giving a program away
 
 PLUM is under the MPL-2.0: open and closed programs can use it, linked statically too, and
@@ -265,7 +312,8 @@ your own files stay under your licence. The code in this guide, `template/`, `ex
   works); if you changed PLUM's files, publish the changed files under the MPL-2.0;
 - include the notices of the libraries linked into it. `THIRD_PARTY.md` lists them and says
   which builds contain which; it is installed with `LICENSE` and the licence texts
-  (`licenses/`) in the package's `share/doc/plum`.
+  (`licenses/`) in the package's `share/doc/plum`, and `plum_package` puts them all into
+  your program's packages.
 
 ### Checking a commit (tools/check.sh)
 
@@ -4286,7 +4334,7 @@ program's file, empty in a browser); an absolute path after the `/` replaces it,
 serves both kinds of build:
 
 ```cpp
-plum::AssetConfig{.root = plum::programDirectory() / MY_APP_ASSETS_DIR}  // "assets", or an absolute path
+plum::AssetConfig{.root = plum::programDirectory() / PLUM_APP_ASSETS_DIR}  // "assets", or an absolute path
 ```
 
 ## Dev mode and the Inspector

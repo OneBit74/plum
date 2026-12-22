@@ -47,7 +47,7 @@
           buildInputs = [ plumLibrary ] ++ plumLibrary.buildInputs;
 
           # The program reads its font from the installed copy of assets/.
-          cmakeFlags = [ "-DMY_APP_ASSETS_DIR=${placeholder "out"}/share/my_app/assets" ];
+          cmakeFlags = [ "-DPLUM_APP_ASSETS_DIR=${placeholder "out"}/share/my_app/assets" ];
 
           # bgfx loads the GPU libraries with dlopen on Linux.
           postFixup = lib.optionalString isLinux ''

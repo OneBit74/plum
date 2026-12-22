@@ -162,7 +162,7 @@
 
           # The sandbox reads its fonts from the installed copy of assets/.
           cmakeFlags = [
-            "-DPLUM_SANDBOX_ASSETS_DIR=${placeholder "out"}/share/plum/assets"
+            "-DPLUM_APP_ASSETS_DIR=${placeholder "out"}/share/sandbox/assets"
             "-DPLUM_WARNINGS_AS_ERRORS=ON"
           ];
 

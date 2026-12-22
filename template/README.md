@@ -9,7 +9,7 @@ file, what it does is code.
 |---|---|
 | `main.cpp` | The services (window, renderer, fonts), the counter's behavior, the scene and the frame loop |
 | `templates/` | Template files (`*.plum`), compiled into the program: `counter.plum` |
-| `CMakeLists.txt` | `find_package(Plum)` and one executable |
+| `CMakeLists.txt` | One executable with its templates, assets and packages |
 | `CMakePresets.json` | `debug` and `release` presets (Ninja, `build/<preset>`) |
 | `flake.nix` | Dev shell (PLUM with dev tools) and nix package (without); takes PLUM as a flake input |
 | `assets/` | The default font (Inter, OFL, see `assets/fonts/LICENSE.txt`) |
@@ -50,8 +50,8 @@ and nothing looks at the disk.
 
 ## Renaming the project
 
-Replace `my_app` / `my-app` / `My app` in `CMakeLists.txt` (project, target, `MY_APP_ASSETS_DIR`,
-install paths), `flake.nix` (`pname`, `my_app` in the program paths, the assets path) and
+Replace `my_app` / `my-app` / `My app` in `CMakeLists.txt` (project, target,
+description, maintainer), `flake.nix` (`pname`, `my_app` in the program paths, the assets path) and
 `main.cpp` (the window title, `my_app_templates`, which is named after the target).
 
 ## Updating PLUM
@@ -70,10 +70,17 @@ The project needs only PLUM's CMake package and the libraries it was built with:
     cmake -S . -B build -DCMAKE_PREFIX_PATH=<prefix with PLUM and its dependencies>
 
 PLUM's user guide, section "Using PLUM from another project", lists them. Your code needs a
-C++26 compiler; on macOS with nix's clang the CMake file already turns off module scanning.
+C++26 compiler.
 
 For Windows, use PLUM's Windows package and its toolchain file (PLUM's user guide, "Windows
 (cross-compiled)"); `assets/` is then copied next to `my_app.exe`.
+
+## Giving it away
+
+For Linux without nix, build with PLUM's portable Linux package (`plum-sdk-...tar.gz`) and
+its toolchain; `cpack` in the build directory then makes a `.deb` and a `.tar.gz` for Debian
+12 and newer. With PLUM's Windows package it makes a `.zip`. The commands are in PLUM's user
+guide, "Packages of your own program". Set `MAINTAINER` in `CMakeLists.txt` first.
 
 ## Things to know
 
@@ -86,7 +93,7 @@ For Windows, use PLUM's Windows package and its toolchain file (PLUM's user guid
 - **Dev mode** exists only against PLUM's package with dev tools (`packages.dev`, used by the
   dev shell; elsewhere build PLUM with `-DPLUM_DEV_TOOLS=ON`). Without it the `plum::dev`
   calls compile to nothing.
-- **Assets**: `MY_APP_ASSETS_DIR` is compiled in. In the build tree it points at `assets/`;
+- **Assets**: `plum_add_assets` compiles in `PLUM_APP_ASSETS_DIR`. In the build tree it points at `assets/`;
   the nix package points it at the installed copy (`share/my_app/assets`).
 - **The web (Emscripten) build** is not set up here; it needs PLUM's web package and your own
   `--preload-file` and shell page (see the guide, "Using PLUM from another project").

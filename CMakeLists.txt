@@ -43,13 +43,18 @@ else()
   set(PLUM_CROSS_BUILT OFF)
 endif()
 
-if(PLUM_LINUX_PORTABLE)
-  set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME sdk)  # see PlumPackages.cmake
-endif()
+# What has no component of its own is for projects using PLUM; the sandbox has one
+# (plum_package in sandbox/CMakeLists.txt).
+set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME plum-sdk)
 
 include(PlumTargets)
 include(PlumTemplates)
+include(PlumApp)
 include(PlumDependencies)
+
+# What a program using PLUM has to pass on (plum_package; PlumConfig.cmake has the same list).
+set(PLUM_NOTICES "${PROJECT_SOURCE_DIR}/licenses" "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/THIRD_PARTY.md"
+  "${PLUM_CROSS_DEPENDENCIES_PREFIX}/share/licenses/plum/libcxx.txt")
 
 enable_testing()
 
@@ -66,8 +71,4 @@ endif()
 
 if(PLUM_BUILD_TESTS)
   add_subdirectory(tests)
-endif()
-
-if(PLUM_LINUX_PORTABLE AND PLUM_INSTALL AND PLUM_BUILD_SANDBOX)
-  include(PlumPackages)
 endif()

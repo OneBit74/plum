@@ -113,6 +113,7 @@ finish() {
 
 sdk() {
   # The program is built here and run in Debian.
+  # shellcheck disable=SC2154  # machine: tools/linux-vm.sh
   cat >"$logs/run-in-debian" <<EOF
 #!/usr/bin/env bash
 $(declare -f linux_podman)
@@ -123,6 +124,41 @@ EOF
   cmake -DPLUM_BINARY_DIR="$build" -DPLUM_SOURCE_DIR="$PWD" -DWORK_DIR="$build/portable-test/package" \
     -DCONFIG=Release -DGENERATOR=Ninja -DTOOLCHAIN_FILE="$PWD/cmake/toolchains/linux-portable.cmake" \
     -DRELOCATABLE=ON -DRUNNER="$logs/run-in-debian" -P tests/package/check_package.cmake
+}
+
+# The project template as a project of its own: built against the SDK archive, packed by
+# cpack, installed in Debian 12, where nothing of the build is.
+template() {
+  local work="$logs/template"
+  rm -rf "$work"
+  mkdir -p "$work/sdk"
+  cp -R template "$work/project"
+  tar xzf "$build"/packages/plum-sdk-*.tar.gz -C "$work/sdk" --strip-components=1
+  cmake -S "$work/project" -B "$work/build" -G Ninja -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_TOOLCHAIN_FILE="$PWD/cmake/toolchains/linux-portable.cmake" \
+    -DCMAKE_PREFIX_PATH="$work/sdk" -DCMAKE_FIND_ROOT_PATH="$work/sdk"
+  cmake --build "$work/build"
+  (cd "$work/build" && cpack)
+  tar tzf "$work"/build/packages/my-app-0.1.0-linux-*.tar.gz
+  # shellcheck disable=SC2016  # expanded in the container
+  in_debian 12 '
+    apt-get update -q && apt-get install -y -q --no-install-recommends "$BUILD"/portable-test/template/build/packages/my-app_*.deb
+    dpkg -s my-app
+    test -f /usr/share/doc/my-app/plum/THIRD_PARTY.md
+    test -f /usr/lib/my-app/assets/fonts/Inter-Regular.ttf
+    cd /
+    Xvfb :7 -screen 0 1280x1024x24 -noreset >/dev/null 2>&1 &
+    until [[ -S /tmp/.X11-unix/X7 ]]; do sleep 0.2; done
+    DISPLAY=:7 stdbuf -oL my-app >/tmp/out 2>&1 &
+    app=$!
+    for ((i = 0; i < 300; i++)); do
+      ! grep -q "^renderer:" /tmp/out || break
+      kill -0 $app || { cat /tmp/out; exit 1; }
+      sleep 1
+    done
+    sleep 10
+    cat /tmp/out
+    grep -q "^renderer:" /tmp/out && kill -0 $app'
 }
 
 # Installed by apt, which checks that the packages it depends on exist. It must draw its first
@@ -151,6 +187,7 @@ sandbox_code='
 
 echo "--- in Debian"
 part sdk sdk
+part template template
 # The SDK as the guide says to use it on Debian 13: with Debian's own clang, without nix.
 part sdk-without-nix in_debian sdk '
   mkdir /tmp/plum && tar xzf "$BUILD"/packages/plum-sdk-*.tar.gz -C /tmp/plum --strip-components=1
