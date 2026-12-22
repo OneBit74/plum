@@ -296,7 +296,7 @@ TEST_F(DetailPanelTest, TheAddComponentListIsGroupedByWhatTheComponentsAreFor) {
   EXPECT_EQ(captions, expected);
   const auto optionAt = [&](std::string_view caption, int offset) {
     const auto group = std::ranges::find(list.groups, caption, &DropdownGroup::label);
-    return list.options[static_cast<std::size_t>(group->first + offset)];
+    return list.options[static_cast<std::size_t>(group->first) + static_cast<std::size_t>(offset)];
   };
   EXPECT_EQ(optionAt("Placement", 0), "ClipsChildren") << "by name within a group";
   EXPECT_THAT(optionAt("Gameplay", 0), ::testing::HasSubstr("Score"));
