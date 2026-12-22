@@ -74,4 +74,17 @@ struct Affine2DParts {
   return std::sqrt(std::max((sumSquares - root) * 0.5F, 0.0F));
 }
 
+/// Largest factor by which the transform stretches any direction (the larger singular value
+/// of its linear part): how finely curves are divided for the screen.
+[[nodiscard]] inline float maxScale(const glm::mat3& m) {
+  const float a = m[0][0];
+  const float b = m[1][0];
+  const float c = m[0][1];
+  const float d = m[1][1];
+  const float sumSquares = (a * a) + (b * b) + (c * c) + (d * d);
+  const float det = (a * d) - (b * c);
+  const float root = std::sqrt(std::max((sumSquares * sumSquares) - (4.0F * det * det), 0.0F));
+  return std::sqrt(std::max((sumSquares + root) * 0.5F, 0.0F));
+}
+
 }  // namespace plum

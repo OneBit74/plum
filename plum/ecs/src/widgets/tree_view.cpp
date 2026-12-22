@@ -1,5 +1,6 @@
 // Tree view: rows for the visible items, kept per key; expand/collapse, selection, keyboard.
 #include "widget_parts.hpp"
+#include "../ascii.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -286,15 +287,6 @@ void onTreeKey(flecs::entity tree, KeyInput& input) {
     default: return;
   }
   input.handled = true;
-}
-
-std::string lowerAscii(std::string text) {
-  for (char& c : text) {
-    if (c >= 'A' && c <= 'Z') {
-      c = static_cast<char>(c - 'A' + 'a');
-    }
-  }
-  return text;
 }
 
 // Type-to-search: letters typed within a second of each other form a prefix; a new search

@@ -11,22 +11,28 @@
 #include <flecs.h>
 
 #include "clone_detail.hpp"
+#include "entity_tree_walk.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/templates.hpp"
+#include "template_nodes.hpp"
 #include "template_types.hpp"
 
 namespace plum {
 namespace {
 
+using detail::childrenOf;
+using detail::eachMember;
+using detail::isInstanceRoot;
 using detail::OwnedValue;
 
-flecs::entity_t nodeOf(flecs::entity entity) {
+// The id of the entity it was made from, also when that is gone; 0 without one.
+flecs::entity_t nodeIdOf(flecs::entity entity) {
   const InstanceOf* of = entity.try_get<InstanceOf>();
   return of != nullptr ? of->node : 0;
 }
 // Part of a nested instance, which its own template makes; not the root of one (use()).
 bool isInherited(flecs::entity entity) {
-  const flecs::entity_t node = nodeOf(entity);
+  const flecs::entity_t node = nodeIdOf(entity);
   return node != 0 && !entity.world().entity(node).has<Template>();
 }
 std::string partName(flecs::entity entity) {
@@ -34,22 +40,6 @@ std::string partName(flecs::entity entity) {
   return part != nullptr ? part->name : "";
 }
 bool isHandler(flecs::entity entity) { return entity.has(flecs::Observer) || entity.has(flecs::System); }
-
-std::vector<flecs::entity> childrenOf(flecs::entity entity) {
-  std::vector<flecs::entity> children;
-  entity.children([&](flecs::entity child) { children.push_back(child); });
-  return children;
-}
-
-template <class F>
-void eachMember(flecs::entity component, const F& visit) {
-  if (const EcsStruct* description = component.try_get<EcsStruct>()) {
-    const auto* members = static_cast<const ecs_member_t*>(description->members.array);
-    for (std::int32_t i = 0; i < description->members.count; ++i) {
-      visit(members[i]);
-    }
-  }
-}
 
 // The components of `entity` that files hold.
 std::vector<flecs::entity> fileComponents(flecs::entity entity) {
@@ -141,7 +131,7 @@ class Updater {
   }
   // Both free, and both plain or instances of the same template.
   [[nodiscard]] bool fits(flecs::entity made, flecs::entity existing) const {
-    return !targets_.contains(made.id()) && !taken_.contains(existing.id()) && nodeOf(made) == nodeOf(existing);
+    return !targets_.contains(made.id()) && !taken_.contains(existing.id()) && nodeIdOf(made) == nodeIdOf(existing);
   }
 
   // The template's own named entities by the path part() finds them by, the first of a path.
@@ -152,7 +142,7 @@ class Updater {
       if (!name.empty() && !isInherited(child)) {
         visit(scope + name, child);
       }
-      const bool instance = nodeOf(child) != 0 && isInstanceRoot(child);
+      const bool instance = nodeIdOf(child) != 0 && isInstanceRoot(child);
       if (!instance) {
         eachPart(child, scope, visit);
       } else if (!name.empty()) {
@@ -160,18 +150,6 @@ class Updater {
       }
     }
   }
-  [[nodiscard]] bool isInstanceRoot(flecs::entity entity) const {
-    flecs::entity_t node = nodeOf(entity);
-    for (int guard = 0; node != 0 && guard < 64; ++guard) {
-      const flecs::entity from = world_.entity(node);
-      if (from.has<Template>()) {
-        return true;
-      }
-      node = nodeOf(from);
-    }
-    return false;
-  }
-
   // The children of matched parents: those of nested instances by the entity they come
   // from, then by part, by equal contents (renamed, or without a name with others added
   // before them), and what has no name by its place.
@@ -204,7 +182,7 @@ class Updater {
     if (const auto known = contents_.find(entity.id()); known != contents_.end()) {
       return known->second;
     }
-    std::string text = std::to_string(nodeOf(entity)) + "{";
+    std::string text = std::to_string(nodeIdOf(entity)) + "{";
     for (const flecs::entity component : fileComponents(entity)) {
       if (component == world_.component<Part>()) {
         continue;

@@ -10,18 +10,6 @@
 namespace plum {
 namespace {
 
-// Largest singular value of the transform's linear part.
-float maxScale(const glm::mat3& m) {
-  const float a = m[0][0];
-  const float b = m[1][0];
-  const float c = m[0][1];
-  const float d = m[1][1];
-  const float sumSquares = (a * a) + (b * b) + (c * c) + (d * d);
-  const float det = (a * d) - (b * c);
-  const float root = std::sqrt(std::max((sumSquares * sumSquares) - (4.0F * det * det), 0.0F));
-  return std::sqrt(std::max((sumSquares + root) * 0.5F, 0.0F));
-}
-
 std::uint64_t hashOutline(const GlyphOutline& outline) {
   std::uint64_t hash = 14695981039346656037ULL;
   for (const auto& contour : outline.contours) {

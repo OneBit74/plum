@@ -8,6 +8,7 @@
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
+#include "ascii.hpp"
 #include "entity_tree_walk.hpp"
 
 namespace plum::dev {
@@ -90,7 +91,7 @@ void drawCheckers(IRenderer& renderer, const Theme& theme, const ClipRect& area,
 }
 
 bool containsText(std::string_view text, std::string_view part) {
-  const auto lower = [](char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; };
+  const auto lower = [](char c) { return detail::lowerAscii(c); };
   return !std::ranges::search(text, part, {}, lower, lower).empty();
 }
 

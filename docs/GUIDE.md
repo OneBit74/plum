@@ -2424,7 +2424,7 @@ widget (a "×" button that should be read as "Close").
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `role` | `AccessRole` | `Unknown` | Unknown: keep the role the engine finds. Set on an entity without one (a `BoxVisual` picture: `AccessRole::Image`), it makes it a node. |
+| `role` | `AccessRole` | `Unknown` | Unknown: keep the role the engine finds. Set on an entity without one (a `BoxVisual` picture: `AccessRole::Image`), it makes it a node. `accessRoleName(role)` gives its name as text. |
 | `name` | `std::string` | `""` | Empty: the name the engine finds. |
 | `description` | `std::string` | `""` | Empty: the entity's `Tooltip` text, if any. |
 | `hidden` | `bool` | `false` | Leaves the entity and its subtree out (decoration). |
@@ -3891,7 +3891,7 @@ the edges for shadows. `roundedBoxDistance` / `fitCornerRadii`
 (`render/box.hpp`) give the shape on the CPU, for hit tests.
 Each draw takes `layer`, `stack` (sorts between layer and z: everything with a lower stack
 draws first; the ECS uses it for stacking contexts), `z`, a `transform` (`glm::mat3`, see `affine2d.hpp`:
-`affine2D`, `rotationAround`; `decomposeAffine2D` gives back translation, rotation and scale), an optional `clip` rectangle (window pixels) and an optional
+`affine2D`, `rotationAround`; `decomposeAffine2D` gives back translation, rotation and scale, `minScale` and `maxScale` the least and most it stretches any direction), an optional `clip` rectangle (window pixels) and an optional
 `clipId`: a clip registered for this frame with `addClip(Clip{rect, shape, parent})`
 (`render/clip_rect.hpp`). A `Clip` keeps the pixels inside its `rect`, inside its
 `shape` if it has one (`ClipShape{toLocal, halfSize, radii}`: a rectangle in its own

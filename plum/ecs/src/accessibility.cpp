@@ -368,44 +368,6 @@ class TreeBuilder {
   std::vector<std::pair<flecs::entity, flecs::entity>> deferred_;
 };
 
-const char* roleName(AccessRole role) {
-  switch (role) {
-    case AccessRole::Unknown: return "Unknown";
-    case AccessRole::Window: return "Window";
-    case AccessRole::Dialog: return "Dialog";
-    case AccessRole::Group: return "Group";
-    case AccessRole::Label: return "Label";
-    case AccessRole::Image: return "Image";
-    case AccessRole::Button: return "Button";
-    case AccessRole::CheckBox: return "CheckBox";
-    case AccessRole::Switch: return "Switch";
-    case AccessRole::RadioGroup: return "RadioGroup";
-    case AccessRole::RadioButton: return "RadioButton";
-    case AccessRole::Slider: return "Slider";
-    case AccessRole::SpinButton: return "SpinButton";
-    case AccessRole::ProgressIndicator: return "ProgressIndicator";
-    case AccessRole::ComboBox: return "ComboBox";
-    case AccessRole::ListBox: return "ListBox";
-    case AccessRole::ListBoxOption: return "ListBoxOption";
-    case AccessRole::Menu: return "Menu";
-    case AccessRole::MenuItem: return "MenuItem";
-    case AccessRole::MenuItemCheckBox: return "MenuItemCheckBox";
-    case AccessRole::TabList: return "TabList";
-    case AccessRole::Tab: return "Tab";
-    case AccessRole::TabPanel: return "TabPanel";
-    case AccessRole::TextInput: return "TextInput";
-    case AccessRole::MultilineTextInput: return "MultilineTextInput";
-    case AccessRole::PasswordInput: return "PasswordInput";
-    case AccessRole::ScrollView: return "ScrollView";
-    case AccessRole::ColorWell: return "ColorWell";
-    case AccessRole::Tooltip: return "Tooltip";
-    case AccessRole::Tree: return "Tree";
-    case AccessRole::TreeItem: return "TreeItem";
-    case AccessRole::Splitter: return "Splitter";
-  }
-  return "?";
-}
-
 glm::vec2 centerOf(flecs::entity e) {
   AccessNode bounds;
   setBounds(e, bounds);
@@ -540,7 +502,7 @@ bool applyAccessActions(flecs::entity root, std::span<const AccessActionRequest>
 }
 
 std::string describeAccessNode(const AccessNode& node) {
-  std::string line = roleName(node.role);
+  std::string line = accessRoleName(node.role);
   if (!node.name.empty()) {
     line += std::format(" \"{}\"", node.name);
   }

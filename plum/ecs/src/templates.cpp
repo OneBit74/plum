@@ -13,6 +13,8 @@
 
 #include "behaviors_detail.hpp"
 #include "clone_detail.hpp"
+#include "entity_tree_walk.hpp"
+#include "template_nodes.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/layout.hpp"
@@ -59,21 +61,14 @@ struct TemplateRegistry {
 
 namespace {
 
+using detail::childrenOf;
 using detail::ComponentSnapshot;
 using detail::FieldSnapshot;
+using detail::isInstanceRoot;
+using detail::nodeOf;
 using detail::NodeSnapshot;
 using detail::TemplateRegistry;
 using detail::TemplateSnapshot;
-
-// The entity's node (InstanceOf), or an invalid entity.
-flecs::entity nodeOf(flecs::entity entity) {
-  const InstanceOf* of = entity.try_get<InstanceOf>();
-  if (of == nullptr || of->node == 0) {
-    return {};
-  }
-  const flecs::entity node = entity.world().entity(of->node);
-  return node.is_alive() ? node : flecs::entity{};
-}
 
 // The template root holding `entity`, or an invalid entity.
 flecs::entity templateRootOf(flecs::entity entity) {
@@ -86,24 +81,6 @@ flecs::entity templateRootOf(flecs::entity entity) {
     }
   }
   return {};
-}
-
-// Whether `entity` was made from a template's root, directly or through the instance
-// inside another template it was made from.
-bool madeFromTemplateRoot(flecs::entity entity) {
-  int guard = 0;
-  for (flecs::entity node = nodeOf(entity); node.is_valid() && guard < 64; node = nodeOf(node), ++guard) {
-    if (node.has<Template>()) {
-      return true;
-    }
-  }
-  return false;
-}
-
-std::vector<flecs::entity> childrenOf(flecs::entity entity) {
-  std::vector<flecs::entity> children;
-  entity.children([&](flecs::entity child) { children.push_back(child); });
-  return children;
 }
 
 // Whether the instance data of an entity includes `component` (what copies take, minus
@@ -746,7 +723,7 @@ flecs::entity copyIntoTemplate(flecs::entity source, flecs::entity parent) {
       if (const Part* p = child.try_get<Part>()) {
         parts.insert(p->name);
       }
-      if (!madeFromTemplateRoot(child)) {
+      if (!isInstanceRoot(child)) {
         self(child);
       }
     });
@@ -760,7 +737,7 @@ flecs::entity copyIntoTemplate(flecs::entity source, flecs::entity parent) {
   settleCopies(copies, source, true);
   for (const auto& [from, to] : copies) {
     const Part* p = to.try_get<Part>();
-    if (p == nullptr || p->name.empty() || (nodeOf(to).is_valid() && !madeFromTemplateRoot(to))) {
+    if (p == nullptr || p->name.empty() || (nodeOf(to).is_valid() && !isInstanceRoot(to))) {
       continue;  // unnamed, or named by the nested template
     }
     std::string free = p->name;
@@ -893,7 +870,7 @@ flecs::entity part(flecs::entity instance, std::string_view path) {
           found = child;
           return;
         }
-        if (!madeFromTemplateRoot(child) && !child.has<Template>()) {
+        if (!isInstanceRoot(child) && !child.has<Template>()) {
           self(child);  // not into nested instances
         }
       });

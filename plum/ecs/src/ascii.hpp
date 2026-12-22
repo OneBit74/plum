@@ -1,0 +1,19 @@
+// Internal: comparing texts without regard to the case of ASCII letters (typed searches,
+// filters, file extensions). Also used by plum/dev.
+#pragma once
+
+#include <string>
+
+namespace plum::detail {
+
+[[nodiscard]] constexpr char lowerAscii(char c) { return c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c; }
+
+/// `text` with its ASCII letters in lower case; other bytes (UTF-8) stay.
+[[nodiscard]] inline std::string lowerAscii(std::string text) {
+  for (char& c : text) {
+    c = lowerAscii(c);
+  }
+  return text;
+}
+
+}  // namespace plum::detail

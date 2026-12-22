@@ -1,5 +1,6 @@
 // Dropdown and its popup.
 #include "widget_parts.hpp"
+#include "../ascii.hpp"
 
 #include <algorithm>
 #include <chrono>
@@ -28,15 +29,6 @@ constexpr double kSearchPause = 1.0;  // seconds after which typing starts a new
 
 double steadySeconds() {
   return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
-}
-
-std::string lowerAscii(std::string text) {
-  for (char& c : text) {
-    if (c >= 'A' && c <= 'Z') {
-      c = static_cast<char>(c - 'A' + 'a');
-    }
-  }
-  return text;
 }
 
 bool isDisabled(const Dropdown& d, int index) {

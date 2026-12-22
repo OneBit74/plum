@@ -3,6 +3,7 @@
 // What the reader and the writer of template files (template_file.cpp, template_writer.cpp)
 // share: names of described types as C++ spells them.
 
+#include <cstdint>
 #include <string>
 
 #include <flecs.h>
@@ -40,6 +41,17 @@ void dropTemplate(flecs::entity templ);
 /// Turns `existing` into `made`, a template read under another name, and drops `made`
 /// (template_update.cpp; see updateTemplate()).
 void replaceTemplate(flecs::entity existing, flecs::entity made);
+
+/// Calls `visit(member)` for each described member of the struct `type` (none for others).
+template <class F>
+void eachMember(flecs::entity type, const F& visit) {
+  if (const EcsStruct* description = type.try_get<EcsStruct>()) {
+    const auto* members = static_cast<const ecs_member_t*>(description->members.array);
+    for (std::int32_t i = 0; i < description->members.count; ++i) {
+      visit(members[i]);
+    }
+  }
+}
 
 inline constexpr int kTemplateFileVersion = 1;
 inline constexpr const char* kTemplateFileHeader = "// PLUM template ";

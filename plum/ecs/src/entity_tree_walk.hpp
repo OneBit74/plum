@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <optional>
+#include <vector>
 
 #include <flecs.h>
 #include <glm/glm.hpp>
@@ -33,6 +34,13 @@ namespace plum::detail {
     }
   }
   return false;
+}
+
+/// The children of `entity` in their order, event handlers included (they are children too).
+[[nodiscard]] inline std::vector<flecs::entity> childrenOf(flecs::entity entity) {
+  std::vector<flecs::entity> children;
+  entity.children([&children](flecs::entity child) { children.push_back(child); });
+  return children;
 }
 
 /// The entity's world transform, else its nearest ancestor's that has one (identity at the top).

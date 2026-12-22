@@ -17,12 +17,16 @@
 #include "clone_detail.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/reflection.hpp"
+#include "template_nodes.hpp"
 #include "template_types.hpp"
 
 namespace plum {
 namespace {
 
 using detail::cppName;
+using detail::eachMember;
+using detail::isInstanceRoot;
+using detail::nodeOf;
 
 // A piece of the file: `head`, items in between, `tail`. On one line when it fits, else
 // one item per line.
@@ -115,24 +119,6 @@ class Writer {
 
   // --- Entities ---
 
-  [[nodiscard]] static flecs::entity nodeOf(flecs::entity entity) {
-    const InstanceOf* of = entity.try_get<InstanceOf>();
-    if (of == nullptr || of->node == 0) {
-      return {};
-    }
-    const flecs::entity node = entity.world().entity(of->node);
-    return node.is_alive() ? node : flecs::entity{};
-  }
-  // Whether `entity` is the root of an instance (of a template, or of one nested in it).
-  [[nodiscard]] static bool isInstanceRoot(flecs::entity entity) {
-    int guard = 0;
-    for (flecs::entity node = nodeOf(entity); node.is_valid() && guard < 64; node = nodeOf(node), ++guard) {
-      if (node.has<Template>()) {
-        return true;
-      }
-    }
-    return false;
-  }
   // The template `entity` is directly an instance of: written use().
   [[nodiscard]] static flecs::entity usedTemplate(flecs::entity entity) {
     const flecs::entity node = nodeOf(entity);
@@ -385,17 +371,6 @@ class Writer {
 
   // --- Components ---
 
-  template <class F>
-  void eachMember(flecs::entity type, const F& visit) const {
-    const EcsStruct* description = type.try_get<EcsStruct>();
-    if (description == nullptr) {
-      return;
-    }
-    const auto* members = static_cast<const ecs_member_t*>(description->members.array);
-    for (std::int32_t i = 0; i < description->members.count; ++i) {
-      visit(members[i]);
-    }
-  }
 
   // The entities a member refers to; empty when it is no reference.
   [[nodiscard]] std::vector<flecs::entity> referencesIn(flecs::entity entity, flecs::entity component,

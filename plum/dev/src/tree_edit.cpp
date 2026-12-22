@@ -21,6 +21,7 @@
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/theme.hpp"
 #include "entity_tree.hpp"
+#include "entity_tree_walk.hpp"
 
 namespace plum::dev {
 
@@ -34,13 +35,7 @@ flecs::entity holder(flecs::world world) {
   return world.entity().child_of(found.is_valid() ? found : world.entity("plum-dev-deleted"));
 }
 
-// The children of `parent` in their order, observers included (they are children too and
-// keep their places).
-std::vector<flecs::entity> childrenOf(flecs::entity parent) {
-  std::vector<flecs::entity> found;
-  parent.children([&found](flecs::entity child) { found.push_back(child); });
-  return found;
-}
+using detail::childrenOf;
 
 int indexIn(flecs::entity parent, flecs::entity entity) {
   const std::vector<flecs::entity> children = childrenOf(parent);

@@ -1,15 +1,11 @@
 #include "plum/render/path_chain.hpp"
+#include "path_math.hpp"
 
 #include <algorithm>
 #include <cmath>
 
 namespace plum {
 namespace {
-
-glm::vec2 normalizeOr(glm::vec2 v, glm::vec2 fallback) {
-  const float length = glm::length(v);
-  return length > 1e-12F ? v / length : fallback;
-}
 
 glm::vec2 tangentAt(const QuadCurve& q, float t) {
   return normalizeOr(quadraticDerivative(q, t), normalizeOr(q.p2 - q.p0, {1.0F, 0.0F}));

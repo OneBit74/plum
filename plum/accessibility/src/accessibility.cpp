@@ -41,44 +41,6 @@ class NoAccessibility final : public IAccessibility {
 
 #if defined(__EMSCRIPTEN__)
 
-const char* roleName(AccessRole role) {
-  switch (role) {
-    case AccessRole::Unknown: return "Unknown";
-    case AccessRole::Window: return "Window";
-    case AccessRole::Dialog: return "Dialog";
-    case AccessRole::Group: return "Group";
-    case AccessRole::Label: return "Label";
-    case AccessRole::Image: return "Image";
-    case AccessRole::Button: return "Button";
-    case AccessRole::CheckBox: return "CheckBox";
-    case AccessRole::Switch: return "Switch";
-    case AccessRole::RadioGroup: return "RadioGroup";
-    case AccessRole::RadioButton: return "RadioButton";
-    case AccessRole::Slider: return "Slider";
-    case AccessRole::SpinButton: return "SpinButton";
-    case AccessRole::ProgressIndicator: return "ProgressIndicator";
-    case AccessRole::ComboBox: return "ComboBox";
-    case AccessRole::ListBox: return "ListBox";
-    case AccessRole::ListBoxOption: return "ListBoxOption";
-    case AccessRole::Menu: return "Menu";
-    case AccessRole::MenuItem: return "MenuItem";
-    case AccessRole::MenuItemCheckBox: return "MenuItemCheckBox";
-    case AccessRole::TabList: return "TabList";
-    case AccessRole::Tab: return "Tab";
-    case AccessRole::TabPanel: return "TabPanel";
-    case AccessRole::TextInput: return "TextInput";
-    case AccessRole::MultilineTextInput: return "MultilineTextInput";
-    case AccessRole::PasswordInput: return "PasswordInput";
-    case AccessRole::ScrollView: return "ScrollView";
-    case AccessRole::ColorWell: return "ColorWell";
-    case AccessRole::Tooltip: return "Tooltip";
-    case AccessRole::Tree: return "Tree";
-    case AccessRole::TreeItem: return "TreeItem";
-    case AccessRole::Splitter: return "Splitter";
-  }
-  return "Unknown";
-}
-
 void appendJsonString(std::string& out, std::string_view text) {
   out += '"';
   for (const char c : text) {
@@ -114,7 +76,7 @@ std::string toJson(const AccessTreeUpdate& changes, const std::string& title) {
   for (const AccessNode& n : changes.nodes) {
     out += first ? "{" : ",{";
     first = false;
-    out += "\"id\":" + std::to_string(n.id) + ",\"role\":\"" + roleName(n.role) + "\",\"name\":";
+    out += "\"id\":" + std::to_string(n.id) + ",\"role\":\"" + accessRoleName(n.role) + "\",\"name\":";
     appendJsonString(out, n.id == kAccessWindowNode && n.name.empty() ? title : n.name);
     out += ",\"value\":";
     appendJsonString(out, n.value);

@@ -22,6 +22,7 @@
 #include "plum/text/slug_font_data.hpp"
 #include "plum/text/utf8.hpp"
 #include "panel_parts.hpp"
+#include "ascii.hpp"
 
 namespace plum::dev {
 namespace {
@@ -47,13 +48,6 @@ constexpr std::array<std::string_view, 6> kSamples{
 // File names are UTF-8 (on Windows a path made from a std::string is not).
 fs::path pathOf(std::string_view name) { return {std::u8string{name.begin(), name.end()}}; }
 
-std::string lower(std::string text) {
-  for (char& c : text) {
-    c = c >= 'A' && c <= 'Z' ? static_cast<char>(c - 'A' + 'a') : c;
-  }
-  return text;
-}
-
 std::string sizeText(std::uintmax_t bytes) {
   char text[32];
   if (bytes < 1024) {
@@ -73,7 +67,7 @@ bool covers(const SlugFont& font, std::string_view text) {
 }  // namespace
 
 AssetKind assetKind(const fs::path& file) {
-  const std::string extension = lower(pathText(file.extension()));
+  const std::string extension = detail::lowerAscii(pathText(file.extension()));
   if (extension == ".png" || extension == ".jpg" || extension == ".jpeg" || extension == ".tga" || extension == ".bmp") {
     return AssetKind::Image;
   }
@@ -353,7 +347,7 @@ bool AssetBrowser::list(const std::string& folder, int depth, std::vector<TreeIt
     }
     std::error_code unknown;
     const bool isFolder = at->is_directory(unknown);
-    entries.push_back({.name = name, .sortedBy = lower(name), .isFolder = isFolder, .isLink = at->is_symlink(unknown)});
+    entries.push_back({.name = name, .sortedBy = detail::lowerAscii(name), .isFolder = isFolder, .isLink = at->is_symlink(unknown)});
   }
   std::ranges::sort(entries, [](const Entry& a, const Entry& b) {
     return a.isFolder != b.isFolder ? a.isFolder : std::tie(a.sortedBy, a.name) < std::tie(b.sortedBy, b.name);

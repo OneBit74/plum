@@ -1,4 +1,5 @@
 #include "plum/render/path.hpp"
+#include "path_math.hpp"
 
 #include <algorithm>
 #include <array>
@@ -11,11 +12,6 @@ namespace {
 constexpr float kKappa = 0.5522847498F;  // cubic control distance for a quarter circle
 
 float cross(glm::vec2 a, glm::vec2 b) { return (a.x * b.y) - (a.y * b.x); }
-
-glm::vec2 normalizeOr(glm::vec2 v, glm::vec2 fallback) {
-  const float length = glm::length(v);
-  return length > 1e-12F ? v / length : fallback;
-}
 
 // The direction a quadratic leaves p0 (at = 0) or arrives at p2 (at = 1), robust to a
 // control point on an end.

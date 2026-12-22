@@ -31,6 +31,7 @@
 #include "plum/render/affine2d.hpp"
 #include "entity_tree.hpp"
 #include "panel_parts.hpp"
+#include "ascii.hpp"
 
 namespace plum::dev {
 
@@ -280,12 +281,6 @@ bool numericType(flecs::entity type) {
   return primitive != nullptr && numeric(primitive->kind);
 }
 
-std::string lower(std::string_view text) {
-  std::string result{text};
-  std::ranges::transform(result, result.begin(), [](char c) { return static_cast<char>(std::tolower(static_cast<unsigned char>(c))); });
-  return result;
-}
-
 // A vec4 that holds a color: marked as one on the type it belongs to (markColors; the
 // engine marks its own), else by its name (color, tint) for undescribed habits.
 bool colorField(flecs::entity type, std::string_view name, flecs::entity owner) {
@@ -295,7 +290,7 @@ bool colorField(flecs::entity type, std::string_view name, flecs::entity owner) 
   if (isColorMember(owner, name)) {
     return true;
   }
-  const std::string n = lower(name);
+  const std::string n = detail::lowerAscii(std::string{name});
   return n.find("color") != std::string::npos || n.find("tint") != std::string::npos;
 }
 

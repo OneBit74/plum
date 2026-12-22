@@ -4,6 +4,7 @@
 
 #include "plum/render/affine2d.hpp"
 #include "stroke_geometry.hpp"
+#include "path_math.hpp"
 
 namespace plum {
 namespace {
@@ -13,26 +14,9 @@ constexpr float kBevelMinAngle = 0.1745F;  // 10 degrees: smaller corners bevel 
 float cross(glm::vec2 a, glm::vec2 b) { return (a.x * b.y) - (a.y * b.x); }
 glm::vec2 perp(glm::vec2 v) { return {-v.y, v.x}; }
 
-glm::vec2 normalizeOr(glm::vec2 v, glm::vec2 fallback) {
-  const float length = glm::length(v);
-  return length > 1e-12F ? v / length : fallback;
-}
-
 glm::vec2 tangentAt(const QuadCurve& q, int at) {
   const glm::vec2 chord = normalizeOr(q.p2 - q.p0, {1.0F, 0.0F});
   return at == 0 ? normalizeOr(q.p1 - q.p0, chord) : normalizeOr(q.p2 - q.p1, chord);
-}
-
-// Larger singular value of the transform's linear part: how much it stretches at most.
-float maxScale(const glm::mat3& m) {
-  const float a = m[0][0];
-  const float b = m[1][0];
-  const float c = m[0][1];
-  const float d = m[1][1];
-  const float sumSquares = (a * a) + (b * b) + (c * c) + (d * d);
-  const float det = (a * d) - (b * c);
-  const float root = std::sqrt(std::max((sumSquares * sumSquares) - (4.0F * det * det), 0.0F));
-  return std::sqrt(std::max((sumSquares + root) * 0.5F, 0.0F));
 }
 
 // The shape of one end of a piece, in path coordinates (made local when written).
