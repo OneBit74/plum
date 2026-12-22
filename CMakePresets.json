@@ -34,6 +34,18 @@
       }
     },
     {
+      "name": "asan",
+      "inherits": "base",
+      "displayName": "Debug with AddressSanitizer and UndefinedBehaviorSanitizer, without the GPU tests",
+      "cacheVariables": {
+        "CMAKE_BUILD_TYPE": "Debug",
+        "CMAKE_C_FLAGS": "-fsanitize=address,undefined -fno-sanitize=function -fno-omit-frame-pointer -fno-sanitize-recover=undefined",
+        "CMAKE_CXX_FLAGS": "-fsanitize=address,undefined -fno-sanitize=function -fno-omit-frame-pointer -fno-sanitize-recover=undefined",
+        "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
+        "PLUM_DEV_TOOLS": "ON"
+      }
+    },
+    {
       "name": "gles",
       "inherits": "base",
       "displayName": "Debug against bgfx built for OpenGL ES 3.0 (WebGL2 shader path); use `nix develop .#gles`",
@@ -80,6 +92,10 @@
       "configurePreset": "release"
     },
     {
+      "name": "asan",
+      "configurePreset": "asan"
+    },
+    {
       "name": "gles",
       "configurePreset": "gles"
     },
@@ -96,6 +112,13 @@
     {
       "name": "debug",
       "configurePreset": "debug",
+      "output": {
+        "outputOnFailure": true
+      }
+    },
+    {
+      "name": "asan",
+      "configurePreset": "asan",
       "output": {
         "outputOnFailure": true
       }

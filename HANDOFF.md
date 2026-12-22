@@ -30,7 +30,7 @@ Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them fr
 
 ## Current state (2026-12-22)
 
-Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by CI's `nix build`) and all tests pass (1006 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1029 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
 Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessibility, ecs, app, dev), `sandbox/`, `examples/`, `bench/`, `docs/`, `tools/`, `tests/`, `nix/`, `cmake/`; `ls` and the CMake files show the rest.
 
@@ -49,6 +49,8 @@ Architecture decisions to preserve:
     cmake --preset debug && cmake --build --preset debug && ctest --preset debug
     ./build/debug/sandbox/sandbox
 
+`tools/check.sh` checks a commit in every lane on the Mac (native, Linux in a VM, web, Windows, sanitizers, project template) and records what passed; `tools/check.sh --install-hook` makes `git push` to `main` ask for it (guide, "Checking a commit").
+
 Other shells: `nix develop .#web` + preset `web` (Emscripten), `nix develop .#gles` + preset `gles` (Linux only, bgfx built for GLES through EGL). `nix develop .#windows` + preset `windows` (cross-compiles for Windows x86_64 with llvm-mingw; `PLUM_WINE` runs the tests). `tools/serve-web.sh` builds and serves the web sandbox.
 
 Pitfalls found so far:
@@ -62,7 +64,7 @@ Pitfalls found so far:
 - GPU tests run one at a time (`RESOURCE_LOCK window`): on macOS `glfwInit` sometimes hangs when two processes start together. A skipped GPU run still counts as passed in ctest: check for `[ gpu      ] backend ...` lines. `PLUM_BGFX_RENDERER` and `PLUM_GPU_TEST_BACKENDS` select backends.
 - Linux/X11: `glfwCreateWindow` blocks until the window is visible; from the Claude Code session it spun in `waitForVisibilityNotify` (hidden windows are fine). GPU access outside NixOS may need nixGL.
 - Debug preset links `compile_commands.json` into the source root for clangd.
-- Sanitizers: an ASan+UBSan build by hand (`-fsanitize=address,undefined` in C/CXX/linker flags, `-B build/asan`) ran the whole suite clean; flecs itself is uninstrumented.
+- Sanitizers: preset `asan` (ASan+UBSan, the `asan` lane); flecs itself is uninstrumented.
 - `PLUM_VERIFY_LAYOUT=1` (set for all ctest runs) re-lays out cached roots and counts mismatches; it must stay 0.
 
 ## Roadmap
@@ -71,13 +73,13 @@ Open points only, in `docs/ROADMAP.md` (read it when choosing or planning work; 
 
 ## Not verified (beyond the roadmap)
 
-- GPU tests run on Metal (recent features) and earlier on Vulkan/OpenGL/GLES (GTX 1070) for text, boxes and images; rounded corners, shadows, clip chains, partial redraws, kept frames and several surfaces only on Metal. No GPU tests in CI.
+- GPU tests run on Metal (recent features) and earlier on Vulkan/OpenGL/GLES (GTX 1070) for text, boxes and images; rounded corners, shadows, clip chains, partial redraws, kept frames and several surfaces on Metal and on software Vulkan (`tools/check.sh linux`), not on OpenGL or a real Linux GPU since. No GPU tests in hosted CI.
 - `precision highp` requests are unverified on hardware that honours mediump.
 - Hidden-window rendering (guide pictures, GPU tests) is untried on Linux/X11 and Wayland.
 - The calculator, clock, paint and plum examples' web builds were not run in a browser (the clock's, paint's and plum's not even built for the web). The paint example was driven with scripted input only, not by hand. The sandbox's worker-thread demo, menu check marks, nested windows (presses/drags), the Gallery layout grip and the About dialog were not tried by hand.
-- The Windows build (cross-compiled on macOS, 2026-12-22) has not been run at all: not the tests in Wine (CI's `windows` job does that; the job itself has not run yet, nor the shell's Linux side), not the sandbox on a PC. Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
+- The Windows build (cross-compiled on macOS, 2026-12-22) has not been run on a PC; its tests pass in Wine in hosted CI only (last 2026-12-22). Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
 - `ui_bench` has not run on Linux/Vulkan or the web build.
-- The curve shader (strokes) and path fills ran on Metal only; not yet on Vulkan/OpenGL or in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums). The sandbox's Paths page was looked at on macOS (Stroke and Chain looks); dragging the handles, Rope, Dots and Move were not tried by hand.
+- The curve shader (strokes) and path fills ran on Metal and software Vulkan; not yet on OpenGL or in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums). The sandbox's Paths page was looked at on macOS (Stroke and Chain looks); dragging the handles, Rope, Dots and Move were not tried by hand.
 - The Inspector's render view ran on Metal (GPU test) and in Chrome on the Mac (browser test, in-page Inspector); not in the desktop sandbox by hand, not on Vulkan/OpenGL.
 - Input methods (IME) were not typed with by hand anywhere. Tests call the macOS view as an input method would, and Chrome's composition is driven by the browser test; real Japanese, Pinyin and Korean input, dead keys, the candidate list's place and Safari/Firefox are open. The Windows code (`text_input_win32.cpp`) is only compiled. Try the field "input method" on the Gallery's Text page.
 - `Application::seconds()` across a real minimize or a background browser tab was not tried by hand (unit-tested with a fake clock).

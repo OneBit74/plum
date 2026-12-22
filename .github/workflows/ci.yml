@@ -1,6 +1,7 @@
 # Builds and tests what local development does not exercise every day: the nix package
 # (builds + runs the non-GPU tests), the WebAssembly build with a headless-browser smoke
-# test, and the Windows cross build with its tests in Wine. GPU tests need a GPU and stay local (see docs/GUIDE.md).
+# test, and the Windows cross build with its tests in Wine. tools/check.sh checks a commit
+# without it, on the Mac; both take what a lane does from tools/check-lane.sh. GPU tests need a GPU and stay local (see docs/GUIDE.md).
 #
 # Runs on GitHub-hosted runners, so it uses the repository's Actions minutes. Caches keep
 # a typical run around 10-15 minutes: the nix store (bgfx, Fruit, flecs, toolchains),
@@ -65,6 +66,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
+      PLUM_SCREENSHOTS: ${{ github.workspace }}/web-screenshots
       CCACHE_DIR: ${{ github.workspace }}/.ccache
       CCACHE_MAXSIZE: 1G
       CMAKE_C_COMPILER_LAUNCHER: ccache
@@ -92,38 +94,19 @@ jobs:
           key: web-${{ runner.os }}-${{ hashFiles('flake.lock') }}-${{ github.sha }}
           restore-keys: web-${{ runner.os }}-${{ hashFiles('flake.lock') }}-
 
-      - name: Web shell and Chromium (cached)
+      # The same steps as on a developer's machine: web build, installed web package,
+      # accessibility in the page, browser smoke and interaction tests.
+      - name: Web lane (tools/check-lane.sh)
         run: |
-          nix develop .#web --profile "$RUNNER_TEMP/web-profile" --command true
-          nix build --inputs-from . nixpkgs#chromium --out-link "$RUNNER_TEMP/chromium"
-
-      - name: Build (WebAssembly + WebGL2)
-        run: nix develop .#web --command bash -c 'cmake --preset web && cmake --build --preset web && ccache --show-stats'
-
-      # The installed web package as another project uses it: install, build tests/package
-      # with Emscripten against it, run its check in node.
-      # The installed web package as another project uses it (find_package(Plum), node).
-      - name: Installed package (web)
-        run: nix develop .#web --command tools/web-package-test.sh
-
-      - name: Accessibility in the page (fake DOM)
-        run: nix develop .#web --command node tests/web/accessibility_web_test.js
-
-      - name: Browser smoke test
-        run: nix develop .#web --command tools/web-smoke-test.sh "$RUNNER_TEMP/web-smoke-test.png"
-
-      # Clicks (incl. one shorter than a frame), typing, drag and drop, panel drag.
-      - name: Browser interaction test
-        run: nix develop .#web --command tools/web-interaction-test.sh "$RUNNER_TEMP/web-interaction-test.png"
+          mkdir -p "$PLUM_SCREENSHOTS"
+          tools/check-lane.sh web
 
       - name: Upload the screenshots
         if: always()
         uses: actions/upload-artifact@v7
         with:
           name: web-screenshots
-          path: |
-            ${{ runner.temp }}/web-smoke-test.png
-            ${{ runner.temp }}/web-interaction-test.png
+          path: web-screenshots
           if-no-files-found: ignore
 
   windows:
@@ -159,15 +142,8 @@ jobs:
           key: windows-${{ runner.os }}-${{ hashFiles('flake.lock') }}-${{ github.sha }}
           restore-keys: windows-${{ runner.os }}-${{ hashFiles('flake.lock') }}-
 
-      - name: Windows shell (cached)
-        run: nix develop .#windows --profile "$RUNNER_TEMP/windows-profile" --command true
-
-      - name: Build (Windows x86_64)
-        run: nix develop .#windows --command bash -c 'cmake --preset windows && cmake --build --preset windows && ccache --show-stats'
-
-      # The Wine prefix is made first, so the tests running side by side do not all make it.
-      - name: Tests in Wine (unit tests, installed package)
-        run: nix develop .#windows --command bash -c '"$PLUM_WINE" wineboot -i && ctest --preset windows -j 4'
+      - name: Windows lane (build, tests in Wine; tools/check-lane.sh)
+        run: tools/check-lane.sh windows
 
       - name: Install (the sandbox with its assets in bin/)
         run: nix develop .#windows --command cmake --install build/windows --prefix "$RUNNER_TEMP/plum-windows"

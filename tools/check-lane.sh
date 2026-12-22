@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# One lane of the project's checks, for the source tree this script is in. The one place
+# that says what a lane does: tools/check.sh runs them all on the Mac, hosted CI
+# (.github/workflows/ci.yml) runs `web` and `windows` through it.
+#
+#   tools/check-lane.sh mac|linux|web|windows|asan|template
+#
+# PLUM_CHECK_PROFILES: where the dev shells' profiles go (GC roots; default .nix-profiles).
+# PLUM_SCREENSHOTS: where the web lane puts its screenshots (default build/web).
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+lane="${1:?usage: tools/check-lane.sh mac|linux|web|windows|asan|template}"
+profiles="${PLUM_CHECK_PROFILES:-$PWD/.nix-profiles}"
+mkdir -p "$profiles"
+
+# in_shell <flake shell> <profile name> <bash code>
+in_shell() {
+  nix develop ".#$1" --profile "$profiles/$2" --command bash -euo pipefail -c "$3"
+}
+
+case "$lane" in
+  mac)
+    in_shell default dev '
+      cmake --preset debug
+      cmake --build --preset debug
+      ctest --preset debug -j 8 -LE gpu
+      # A GPU test without a GPU or display skips itself and still counts as passed.
+      log=build/debug/gpu-tests.log
+      ctest --preset debug -L gpu -V >"$log" 2>&1 || { cat "$log"; exit 1; }
+      tail -n 4 "$log"
+      if grep -F "[  SKIPPED ]" "$log"; then
+        echo "check: GPU tests were skipped (see above)" >&2
+        exit 1
+      fi'
+    ;;
+  asan)
+    # The preset leaves out one check, -fsanitize=function: flecs casts the typed callbacks of
+    # its C++ API for opaque types (reflection) to ones that take void*. The package test
+    # builds a program without the sanitizers, which cannot link this build's libraries.
+    in_shell default dev '
+      cmake --preset asan
+      cmake --build --preset asan
+      # Off by default on macOS; finds uses of local variables that are gone.
+      ASAN_OPTIONS=detect_stack_use_after_return=1 ctest --preset asan -j 8 -LE package'
+    ;;
+  linux)
+    # Runs on Linux itself or, from the Mac, through tools/check-linux-vm.sh.
+    if [[ "$(uname)" != Linux ]]; then
+      exec tools/check-linux-vm.sh
+    fi
+    in_shell default dev '
+      cmake --preset debug -DPLUM_LINK_COMPILE_COMMANDS=OFF
+      # GCC takes up to 2 GB for a test file: as many jobs as fit, not as there are cores.
+      memory=$(($(sed -n "s/^MemTotal: *\([0-9]*\) kB/\1/p" /proc/meminfo) / 1900000))
+      jobs=$((memory < $(nproc) ? memory : $(nproc)))
+      cmake --build --preset debug -j "$((jobs > 0 ? jobs : 1))"
+      ctest --preset debug -j "$(nproc)" -LE gpu'
+    # The GPU tests with Mesa's Vulkan in software and an X server without a screen. Not
+    # OpenGL: bgfx finds no context there and quietly takes Vulkan.
+    nix build --inputs-from . nixpkgs#xvfb-run --out-link "$profiles/xvfb-run"
+    nix build --inputs-from . nixpkgs#mesa --out-link "$profiles/mesa"
+    export VK_DRIVER_FILES="$(echo "$profiles"/mesa/share/vulkan/icd.d/lvp_icd.*.json)"
+    export XVFB_RUN="$profiles/xvfb-run/bin/xvfb-run"
+    in_shell default dev '
+      "$XVFB_RUN" -a -s "-screen 0 1280x1024x24" ctest --preset debug -L gpu -R _vulkan -V >build/debug/gpu-tests.log 2>&1 \
+        || { cat build/debug/gpu-tests.log; exit 1; }
+      tail -n 4 build/debug/gpu-tests.log
+      if grep -F "[  SKIPPED ]" build/debug/gpu-tests.log || ! grep -q "backend Vulkan" build/debug/gpu-tests.log; then
+        echo "check: the GPU tests did not run on Vulkan" >&2
+        exit 1
+      fi'
+    ;;
+  web)
+    export PLUM_SCREENSHOTS="${PLUM_SCREENSHOTS:-$PWD/build/web}"
+    in_shell web web '
+      cmake --preset web
+      cmake --build --preset web
+      tools/web-package-test.sh
+      node tests/web/accessibility_web_test.js'
+    # Awake while the browser runs: a sleeping display stops its frames.
+    awake=()
+    [[ "$(uname)" == Darwin ]] && awake=(caffeinate -dimsu)
+    ${awake[@]+"${awake[@]}"} nix develop .#web --profile "$profiles/web" --command bash -euo pipefail -c '
+      tools/web-smoke-test.sh "$PLUM_SCREENSHOTS/web-smoke-test.png"
+      tools/web-interaction-test.sh "$PLUM_SCREENSHOTS/web-interaction-test.png"
+      # Again with frames as late as on a busy machine without a GPU: most failures of this
+      # test came from slow frames. Hosted runners are that slow by themselves. Not at the same
+      # time: side by side on the Mac, runs lost the end of a drag.
+      if [[ "$(uname)" == Darwin ]]; then
+        echo "--- the same with slow frames"
+        PLUM_SLOW_FRAMES=100 PLUM_WEB_TEST_TIMEOUT=600 \
+          tools/web-interaction-test.sh "$PLUM_SCREENSHOTS/web-interaction-slow.png"
+      fi'
+    ;;
+  windows)
+    in_shell windows windows '
+      cmake --preset windows
+      cmake --build --preset windows
+      if [[ -n "${PLUM_WINE:-}" ]]; then
+        # The Wine prefix is made first, so the tests running side by side do not all make it.
+        "$PLUM_WINE" wineboot -i
+        ctest --preset windows -j 4
+      else
+        echo "check: note: built, not run (no Wine: set PLUM_WINE)"
+      fi'
+    ;;
+  template)
+    tools/starter-test.sh
+    ;;
+  *)
+    echo "check-lane: no lane '$lane'" >&2
+    exit 2
+    ;;
+esac

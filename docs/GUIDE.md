@@ -112,14 +112,15 @@ with their stack (`sandbox/web/pre.js`).
 (software WebGL2) and fails unless bgfx starts without uncaught errors.
 `nix develop .#web --command tools/web-interaction-test.sh [screenshot.png]` drives the
 sandbox in real time over Chromium's DevTools protocol (`tools/web-interaction-test.mjs`):
-a click, a click shorter than a frame, typing and Enter in a text field, reordering list
-rows by drag and drop, and dragging the panel. It finds the controls through the
+what needs a real page, such as a click shorter than a frame, pasting, input methods, the
+page's copy for screen readers and settings after a reload. What the sandbox's controls do is
+tested natively (`tests/sandbox_test.cpp`). It waits for drawn frames, not for fixed times;
+`PLUM_SLOW_FRAMES=100` makes every frame 100 ms late, as on a busy machine. It finds the controls through the
 `sandbox: anchor ...` lines the sandbox logs after its first frame and checks the
 `sandbox: ...` lines its event handlers log, so it does not depend on pixel positions.
-On macOS (nixpkgs has no Chromium there) give it Chrome with `CHROMIUM=<path>`, e.g. from
-`NIXPKGS_ALLOW_UNFREE=1 nix build --impure --no-link --print-out-paths --inputs-from . nixpkgs#google-chrome`
-(`<out>/bin/google-chrome`); it runs Chrome in a window off screen there, because headless
-Chrome on macOS stops drawing frames.
+On macOS (nixpkgs has no Chromium there) both take Google Chrome from nixpkgs (unfree; into the
+Nix store, nothing is installed); `CHROMIUM=<path>` names another browser. The interaction test
+runs it in a window off screen there, because headless Chrome on macOS stops drawing frames.
 
 ### Windows (cross-compiled)
 
@@ -210,16 +211,49 @@ with dev tools (`PLUM_DEV_TOOLS`: the Inspector, template files followed while t
 runs). The project template's dev shell uses the second and its package the first, so the
 program that is given away has no dev tools.
 
+### Checking a commit (tools/check.sh)
+
+```sh
+tools/check.sh                 # HEAD: every lane it still needs
+tools/check.sh mac linux       # only these
+tools/check.sh --status        # what has passed
+tools/check.sh --install-hook  # once per clone: git push to main asks for a passed check
+```
+
+Builds and tests a commit on a Mac, without any hosted service:
+
+| Lane | What it does |
+|---|---|
+| `mac` | the debug preset with all tests, the GPU tests on Metal included; fails if a GPU test skipped itself |
+| `linux` | GCC 16 and all tests in a Linux VM (ARM); the GPU tests with Vulkan in software (Mesa) |
+| `web` | the web build, the installed web package, the browser tests, once more with slow frames |
+| `windows` | the Windows cross build; its tests only with `PLUM_WINE` set |
+| `asan` | the tests with AddressSanitizer and UndefinedBehaviorSanitizer (preset `asan`) |
+| `template` | the project template, built with nix as a new project would |
+
+It checks the commit, not your working copy: unfinished edits do not count. Results are kept
+per content (in `.git/plum-check`), so changing a commit message or a Markdown file other than
+this guide needs no new check. Logs are in `build/check/logs`. What a lane does is in
+`tools/check-lane.sh`, which hosted CI uses too.
+
+The `linux` lane needs [podman](https://podman.io) (`brew install podman`). The first run makes
+a podman machine of its own, `plum-linux` (4 cores, 6 GB of memory, up to 40 GB of disk), and
+fills its Nix store; `podman machine rm plum-linux` removes it all. It is stopped after a check
+that started it.
+
+The hook refuses to push a commit to `main` that has not passed every lane; it builds nothing
+itself, and `git push --no-verify` skips it.
+
 ### Continuous integration
 
 `.github/workflows/ci.yml` runs on pushes to `main`, on pull requests and on demand
 (Markdown-only changes are skipped): `nix build` (builds and runs the non-GPU tests) and the
-project template built with nix, then
-the web build, the browser smoke test and the browser interaction test (screenshots are
-uploaded as an artifact), and the Windows build with its tests in Wine (the sandbox is
-uploaded as the artifact `sandbox-windows-x86_64`). GPU
-tests need a GPU and are run locally. The repository is private, so runs use the account's
-Actions minutes; caches (nix store, Emscripten libraries, ccache) keep runs short.
+project template built with nix, then the `web` and `windows` lanes above, here with Chromium
+and with the Windows tests in Wine (the screenshots and the Windows sandbox are uploaded as the
+artifacts `web-screenshots` and `sandbox-windows-x86_64`). It adds what a Mac cannot check:
+x86_64 Linux, the clean nix package there, and the Windows tests. The repository is private, so
+runs use the account's Actions minutes; without them the jobs do not start, and
+`tools/check.sh` is what there is.
 
 ### Profiling with Tracy
 

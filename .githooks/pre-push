@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Refuses to push a commit to main that has not passed tools/check.sh. Builds nothing itself.
+# Skip it with `git push --no-verify`. Installed by `tools/check.sh --install-hook`.
+set -euo pipefail
+
+while read -r _ local_commit remote_ref _; do
+  [[ "$remote_ref" == refs/heads/main ]] || continue
+  [[ "$local_commit" =~ ^0+$ ]] && continue  # deletes the branch
+  if ! tools/check.sh --status "$local_commit" >&2; then
+    echo "pre-push: not checked yet. Run  tools/check.sh --commit ${local_commit:0:12}" >&2
+    echo "pre-push: or skip this with  git push --no-verify" >&2
+    exit 1
+  fi
+done

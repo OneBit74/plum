@@ -30,7 +30,8 @@ The sandbox (`sandbox/`: one file per window, see `sandbox/sandbox.hpp`) demonst
 - A new or changed user-visible feature (component, widget, widget option, event-driven
   behavior, theme role, input convention) gets a demo in the sandbox in the same commit,
   one a person can try by hand. Its actions are reported with `report(...)` like the rest
-  (`sandbox: ...` lines), so `tools/web-interaction-test.mjs` can drive them.
+  (`sandbox: ...` lines), so tests can drive them: `tests/sandbox_test.cpp`, and
+  `tools/web-interaction-test.mjs` for what needs a real page.
 - A removed or renamed feature is removed or renamed in the sandbox too.
 - Keep the sandbox tidy: group demos by topic in windows that fit the default window size,
   and rather add a page to a tabbed window than crowd the screen.
@@ -80,10 +81,18 @@ tested piece of work (build warning-free, tests passing), one commit per logical
 with the guide, HANDOFF, roadmap and notes updates that belong to it. Do not commit half-done or failing
 work. This covers local commits only; pushing still needs the owner's go-ahead.
 
-## CI
+## Checks and CI
+
+`tools/check.sh` decides whether a commit is good (guide, "Checking a commit"; owner,
+2026-12-22: depend less on hosted CI). Run it on the commit before pushing to `main`, in the
+background; the pre-push hook refuses commits that have not passed. Do not skip the hook
+(`--no-verify`) unless the owner says so. While working, single lanes or `ctest` are enough.
+A failure is a finding: look for the cause, do not just run it again.
 
 After every push, watch the CI run it starts (`.github/workflows/ci.yml`) until it
 finishes, e.g. `gh run list --branch <branch> --limit 1` to find it, then
 `gh run watch <id> --exit-status` (in the background; runs take several minutes). Report
 the result; if it fails, read the failing step's log (`gh run view <id> --log-failed`),
 fix the cause and push again. Never call work "pushed and done" while its run is pending.
+If the run could not start (billing, an outage; `gh run view <id>` says so), report that and
+rely on the local check: say which of its lanes passed.
