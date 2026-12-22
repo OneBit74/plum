@@ -453,6 +453,18 @@ void openContextMenu(flecs::entity menu, glm::vec2 at) {
 
 namespace detail {
 
+const MenuItem* menuItemOf(flecs::entity row) {
+  const ContextMenuItem* at = row.try_get<ContextMenuItem>();
+  const flecs::entity popup = row.parent();
+  const ContextMenuPopup* owner = popup.is_valid() ? popup.try_get<ContextMenuPopup>() : nullptr;
+  if (at == nullptr || owner == nullptr || !alive(owner->owner) || !owner->owner.has<ContextMenu>()) {
+    return nullptr;
+  }
+  const std::vector<MenuItem>* items = itemsAt(owner->owner.get<ContextMenu>(), static_cast<std::size_t>(at->level));
+  const bool there = items != nullptr && at->index >= 0 && at->index < static_cast<int>(items->size());
+  return there ? &(*items)[static_cast<std::size_t>(at->index)] : nullptr;
+}
+
 void setUpContextMenu(flecs::entity menu) {
   menu.add<ContextMenuReady>();
   menu.observe<ContextRequested>([menu](ContextRequested& request) {

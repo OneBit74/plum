@@ -250,6 +250,8 @@ void updateSplitPane(flecs::entity split);
 
 // context_menu.cpp
 struct ContextMenuReady {};
+// The item a row of an open menu shows (null when the menu no longer has it).
+const MenuItem* menuItemOf(flecs::entity row);
 void setUpContextMenu(flecs::entity menu);
 void updateContextMenu(flecs::entity menu, const IRenderer& renderer);
 

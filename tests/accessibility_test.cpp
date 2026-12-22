@@ -168,7 +168,10 @@ TEST_F(AccessibilityTest, TabsAreATabListWithSelectedTabsAndPanels) {
 
 TEST_F(AccessibilityTest, OpenPopupsAreChildrenOfTheirOwner) {
   const flecs::entity dropdown = add(window).set<plum::Dropdown>({.options = {"A", "B"}, .selected = 0});
-  window.set<plum::ContextMenu>({.items = {{.label = "Sound", .checked = true}, {.label = "Quit"}}});
+  window.set<plum::ContextMenu>({.items = {{.label = "Sound", .checked = true},
+                                         {.separator = true},
+                                         {.label = "\xE2\x9C\x93", .enabled = false},  // a check mark as its text
+                                         {.label = "More", .submenu = {{.label = "Inner"}}}}});
   frame();
   dropdown.ensure<plum::Dropdown>().open = true;
   dropdown.modified<plum::Dropdown>();
@@ -186,9 +189,14 @@ TEST_F(AccessibilityTest, OpenPopupsAreChildrenOfTheirOwner) {
   const auto menu = std::ranges::find(nodes, AccessRole::Menu, &AccessNode::role);
   ASSERT_NE(menu, nodes.end());
   EXPECT_TRUE(std::ranges::contains(node(nodes, window).children, menu->id));
-  ASSERT_EQ(menu->children.size(), 2U);
-  EXPECT_EQ(plum::describeAccessNode(*std::ranges::find(nodes, menu->children[0], &AccessNode::id)),
-            "MenuItemCheckBox \"Sound\" checked");
+  ASSERT_EQ(menu->children.size(), 3U);  // without the separator
+  const auto item = [&](std::size_t i) { return *std::ranges::find(nodes, menu->children[i], &AccessNode::id); };
+  EXPECT_EQ(plum::describeAccessNode(item(0)), "MenuItemCheckBox \"Sound\" checked");
+  EXPECT_EQ(item(1).role, AccessRole::MenuItem);
+  EXPECT_TRUE(item(1).disabled);
+  EXPECT_EQ(item(1).expanded, std::nullopt);
+  EXPECT_EQ(item(2).name, "More");
+  EXPECT_EQ(item(2).expanded, false);
 }
 
 TEST_F(AccessibilityTest, BoundsAreWindowCoordinatesOfTheLaidOutRect) {

@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <cmath>
 #include <format>
-#include <limits>
 #include <optional>
 #include <utility>
 
@@ -16,12 +15,11 @@
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "plum/render/affine2d.hpp"
 #include "widgets/widget_parts.hpp"
 
 namespace plum {
 namespace {
-
-constexpr std::string_view kCheckMark = "✓";
 
 // The first text in `e`'s subtree (depth first, skipping hidden parts).
 std::string firstText(flecs::entity e) {
@@ -40,41 +38,27 @@ std::string firstText(flecs::entity e) {
   return found;
 }
 
-// The texts of `e`'s direct children, in order.
-std::vector<std::string> childTexts(flecs::entity e) {
-  std::vector<std::string> texts;
-  e.children([&](flecs::entity child) {
-    if (const TextVisual* text = child.try_get<TextVisual>()) {
-      texts.push_back(text->text);
-    }
-  });
-  return texts;
+// Where the entity is, in window pixels: its upright bounds.
+std::optional<ClipRect> boundsOf(flecs::entity e) {
+  const WorldTransform2D* world = e.try_get<WorldTransform2D>();
+  if (world == nullptr) {
+    return std::nullopt;
+  }
+  if (const LayoutRect* rect = e.try_get<LayoutRect>()) {
+    return transformedBounds(world->matrix, glm::vec2{0.0F}, rect->size);
+  }
+  if (const BoxVisual* box = e.try_get<BoxVisual>()) {
+    const glm::vec2 topLeft = -box->pivot * box->size;
+    return transformedBounds(world->matrix, topLeft, topLeft + box->size);
+  }
+  return std::nullopt;
 }
 
 void setBounds(flecs::entity e, AccessNode& node) {
-  const WorldTransform2D* world = e.try_get<WorldTransform2D>();
-  if (world == nullptr) {
-    return;
+  if (const std::optional<ClipRect> bounds = boundsOf(e)) {
+    node.min = bounds->min;
+    node.max = bounds->max;
   }
-  glm::vec2 lo{0.0F};
-  glm::vec2 hi{0.0F};
-  if (const LayoutRect* rect = e.try_get<LayoutRect>()) {
-    hi = rect->size;
-  } else if (const BoxVisual* box = e.try_get<BoxVisual>()) {
-    lo = -box->pivot * box->size;
-    hi = lo + box->size;
-  } else {
-    return;
-  }
-  glm::vec2 min{std::numeric_limits<float>::infinity()};
-  glm::vec2 max{-std::numeric_limits<float>::infinity()};
-  for (const glm::vec2 corner : {lo, glm::vec2{hi.x, lo.y}, hi, glm::vec2{lo.x, hi.y}}) {
-    const glm::vec2 p{world->matrix * glm::vec3{corner, 1.0F}};
-    min = glm::min(min, p);
-    max = glm::max(max, p);
-  }
-  node.min = min;
-  node.max = max;
 }
 
 void addFocusAction(flecs::entity e, AccessNode& node) {
@@ -88,184 +72,278 @@ struct Description {
   bool leaf{true};  // its parts are not nodes of their own
 };
 
-// What the engine knows `e` to be, from its components.
-std::optional<Description> describe(flecs::entity e) {
-  AccessNode n{.id = e.id()};
-  bool leaf = true;
-  const flecs::entity parent = e.parent();
-  if (e.has<Modal>()) {
-    n.role = AccessRole::Dialog;
-    n.modal = true;
-    n.name = firstText(e);
-    leaf = false;
-  } else if (e.has<DropdownPopup>()) {
-    n.role = AccessRole::ListBox;
-    leaf = false;
-  } else if (e.has<ContextMenuPopup>()) {
-    n.role = AccessRole::Menu;
-    leaf = false;
-  } else if (const DropdownOption* option = e.try_get<DropdownOption>()) {
-    const DropdownPopup* popup = parent.is_valid() ? parent.try_get<DropdownPopup>() : nullptr;
-    const Dropdown* d = popup != nullptr && popup->owner.is_alive() ? popup->owner.try_get<Dropdown>() : nullptr;
-    if (d == nullptr || option->index < 0 || option->index >= static_cast<int>(d->options.size())) {
-      return std::nullopt;
-    }
-    n.role = AccessRole::ListBoxOption;
-    n.name = d->options[static_cast<std::size_t>(option->index)];
-    n.selected = d->multiple ? std::ranges::contains(d->chosen, option->index) : d->selected == option->index;
-    n.disabled = std::ranges::contains(d->disabled, option->index);
-    n.actions.push_back(AccessAction::Click);
-  } else if (e.has<ContextMenuItem>()) {
-    if (e.has<MenuSeparator>()) {
-      return std::nullopt;
-    }
-    // Rows are a check column, the label and (with a submenu) an arrow.
-    const std::vector<std::string> texts = childTexts(e);
-    const bool checked = !texts.empty() && texts[0] == kCheckMark;
-    n.role = checked ? AccessRole::MenuItemCheckBox : AccessRole::MenuItem;
-    n.name = texts.size() > 1 ? texts[1] : std::string{};
-    if (checked) {
-      n.checked = true;
-    }
-    if (texts.size() > 2) {
-      n.expanded = false;  // has a submenu (opened by Click)
-    }
-    n.disabled = !e.has<Interactive>();
-    n.actions.push_back(AccessAction::Click);
-  } else if (const Checkbox* checkbox = e.try_get<Checkbox>()) {
-    n.role = AccessRole::CheckBox;
-    n.name = checkbox->label;
-    n.checked = checkbox->checked;
-    n.actions.push_back(AccessAction::Click);
-  } else if (const ToggleSwitch* toggle = e.try_get<ToggleSwitch>()) {
-    n.role = AccessRole::Switch;
-    n.name = toggle->label;
-    n.checked = toggle->on;
-    n.actions.push_back(AccessAction::Click);
-  } else if (e.has<RadioGroup>()) {
-    n.role = AccessRole::RadioGroup;
-    leaf = false;
-  } else if (const RadioOption* radio = e.try_get<RadioOption>()) {
-    const RadioGroup* group = parent.is_valid() ? parent.try_get<RadioGroup>() : nullptr;
-    if (group == nullptr || radio->index < 0 || radio->index >= static_cast<int>(group->options.size())) {
-      return std::nullopt;
-    }
-    n.role = AccessRole::RadioButton;
-    n.name = group->options[static_cast<std::size_t>(radio->index)];
-    n.checked = group->selected == radio->index;
-    n.actions.push_back(AccessAction::Click);
-  } else if (e.has<TreeView>()) {
-    n.role = AccessRole::Tree;
-    leaf = false;
-  } else if (const TreeRow* row = e.try_get<TreeRow>()) {
-    const TreeView* tree = parent.is_valid() ? parent.try_get<TreeView>() : nullptr;
-    if (tree == nullptr || row->index < 0 || row->index >= static_cast<int>(tree->items.size())) {
-      return std::nullopt;
-    }
-    const auto index = static_cast<std::size_t>(row->index);
-    const TreeItem& item = tree->items[index];
-    n.role = AccessRole::TreeItem;
-    n.name = item.label;
-    n.selected = tree->selected == item.key;
-    n.level = item.depth + 1;
-    if (item.hasChildren || (index + 1 < tree->items.size() && tree->items[index + 1].depth > item.depth)) {
-      n.expanded = treeExpanded(*tree, item.key);
-    }
-    n.actions.push_back(AccessAction::Click);
-  } else if (const Slider* slider = e.try_get<Slider>()) {
-    n.role = AccessRole::Slider;
-    n.number = slider->value;
-    n.minimum = slider->min;
-    n.maximum = slider->max;
-    if (slider->step > 0.0F) {
-      n.step = slider->step;
-    }
-    n.actions = {AccessAction::Increment, AccessAction::Decrement, AccessAction::SetValue};
-  } else if (const NumberField* number = e.try_get<NumberField>()) {
-    n.role = AccessRole::SpinButton;
-    n.number = number->value;
-    if (std::isfinite(number->min)) {
-      n.minimum = number->min;
-    }
-    if (std::isfinite(number->max)) {
-      n.maximum = number->max;
-    }
-    n.step = number->step;
-    n.actions = {AccessAction::Increment, AccessAction::Decrement, AccessAction::SetValue};
-  } else if (const ProgressBar* progress = e.try_get<ProgressBar>()) {
-    n.role = AccessRole::ProgressIndicator;
-    if (!progress->indeterminate) {
-      n.number = progress->value;
-      n.minimum = 0.0;
-      n.maximum = 1.0;
-    }
-  } else if (const Dropdown* dropdown = e.try_get<Dropdown>()) {
-    n.role = AccessRole::ComboBox;
-    n.value = firstText(e);  // what the control shows: the choice, "N selected" or the placeholder
-    n.expanded = dropdown->open;
-    n.actions.push_back(AccessAction::Click);
-  } else if (e.has<TabBar>()) {
-    n.role = AccessRole::TabList;
-    leaf = false;
-  } else if (const Tab* tab = e.try_get<Tab>()) {
-    const TabBar* bar = parent.is_valid() ? parent.try_get<TabBar>() : nullptr;
-    const Tabs* tabs = bar != nullptr && bar->owner.is_alive() ? bar->owner.try_get<Tabs>() : nullptr;
-    n.role = AccessRole::Tab;
-    n.name = firstText(e);
-    n.selected = tabs != nullptr && tabs->selected == tab->index;
-    n.actions.push_back(AccessAction::Click);
-  } else if (parent.is_valid() && parent.has<Tabs>() && !e.has<TabBar>() && !e.has<Floating>() &&
-             e.has<Transform2D>()) {
-    n.role = AccessRole::TabPanel;
-    leaf = false;
-  } else if (const TextField* field = e.try_get<TextField>()) {
-    n.role = field->password ? AccessRole::PasswordInput
-             : field->multiline ? AccessRole::MultilineTextInput
-                                : AccessRole::TextInput;
-    if (!field->password) {
-      n.value = field->editor.text();
-    }
-    n.placeholder = field->placeholder;
-    n.actions.push_back(AccessAction::SetValue);
-  } else if (const ColorPicker* picker = e.try_get<ColorPicker>()) {
-    n.role = AccessRole::ColorWell;
-    n.value = colorToHex(picker->color, picker->alpha);
-  } else if (e.has<Button>()) {
-    n.role = AccessRole::Button;
-    n.name = firstText(e);
-    n.actions.push_back(AccessAction::Click);
-  } else if (e.has<ScrollContainer>()) {
-    n.role = AccessRole::ScrollView;
-    leaf = false;
-  } else if (e.has<SplitDivider>()) {
-    const std::optional<detail::DividerPosition> at = detail::dividerPosition(e);
-    if (!at) {
-      return std::nullopt;
-    }
-    n.role = AccessRole::Splitter;
-    n.vertical = !parent.get<SplitPane>().vertical;  // the line runs across the panes' axis
-    n.number = std::round(at->percent);
-    n.minimum = std::round(at->lowest);
-    n.maximum = std::round(at->highest);
-    n.step = at->step;
-    n.actions = {AccessAction::Increment, AccessAction::Decrement, AccessAction::SetValue};
-  } else if (e.has<StackingContext>()) {
-    // A window inside the main window (makeWindow): a group named by its title.
-    n.role = AccessRole::Group;
-    n.name = firstText(e);
-    leaf = false;
-  } else if (e.has<Interactive>() && e.has<Focusable>()) {
-    n.role = AccessRole::Button;
-    n.name = firstText(e);
-    n.actions.push_back(AccessAction::Click);
-  } else if (const TextVisual* text = e.try_get<TextVisual>(); text != nullptr && !text->text.empty()) {
-    n.role = AccessRole::Label;
-    n.name = text->text;
-  } else {
+// A node whose parts are not nodes of their own.
+Description leaf(flecs::entity e, AccessRole role, std::string name = {}) {
+  return {.node = {.id = e.id(), .role = role, .name = std::move(name)}, .leaf = true};
+}
+// ... that is pressed.
+Description pressed(flecs::entity e, AccessRole role, std::string name) {
+  Description d = leaf(e, role, std::move(name));
+  d.node.actions.push_back(AccessAction::Click);
+  return d;
+}
+// A node with the nodes below it as its children.
+Description group(flecs::entity e, AccessRole role, std::string name = {}) {
+  return {.node = {.id = e.id(), .role = role, .name = std::move(name)}, .leaf = false};
+}
+// A leaf with a number that steps and can be set.
+Description adjustable(flecs::entity e, AccessRole role) {
+  Description d = leaf(e, role);
+  d.node.actions = {AccessAction::Increment, AccessAction::Decrement, AccessAction::SetValue};
+  return d;
+}
+
+// `items[index]` when there is one.
+template <typename Item>
+const Item* itemAt(const std::vector<Item>& items, int index) {
+  return index >= 0 && index < static_cast<int>(items.size()) ? &items[static_cast<std::size_t>(index)] : nullptr;
+}
+
+// The component of the widget a part belongs to (null: it is gone).
+template <typename Widget>
+const Widget* widgetOf(flecs::entity owner) {
+  return owner.is_valid() && owner.is_alive() ? owner.try_get<Widget>() : nullptr;
+}
+
+// --- One function per kind of entity; nullopt: no node ---
+
+std::optional<Description> describeDropdownOption(flecs::entity e, const DropdownOption& option) {
+  const DropdownPopup* popup = widgetOf<DropdownPopup>(e.parent());
+  const Dropdown* dropdown = popup != nullptr ? widgetOf<Dropdown>(popup->owner) : nullptr;
+  const std::string* text = dropdown != nullptr ? itemAt(dropdown->options, option.index) : nullptr;
+  if (text == nullptr) {
     return std::nullopt;
   }
-  addFocusAction(e, n);
-  return Description{std::move(n), leaf};
+  Description d = pressed(e, AccessRole::ListBoxOption, *text);
+  d.node.selected = dropdown->multiple ? std::ranges::contains(dropdown->chosen, option.index)
+                                       : dropdown->selected == option.index;
+  d.node.disabled = std::ranges::contains(dropdown->disabled, option.index);
+  return d;
+}
+
+std::optional<Description> describeMenuItem(flecs::entity e) {
+  const MenuItem* item = detail::menuItemOf(e);
+  if (item == nullptr || item->separator) {
+    return std::nullopt;
+  }
+  Description d = pressed(e, item->checked ? AccessRole::MenuItemCheckBox : AccessRole::MenuItem, item->label);
+  if (item->checked) {
+    d.node.checked = true;
+  }
+  if (!item->submenu.empty()) {
+    d.node.expanded = false;  // opened by Click
+  }
+  d.node.disabled = !item->enabled;
+  return d;
+}
+
+std::optional<Description> describeRadioOption(flecs::entity e, const RadioOption& option) {
+  const RadioGroup* radios = widgetOf<RadioGroup>(e.parent());
+  const std::string* text = radios != nullptr ? itemAt(radios->options, option.index) : nullptr;
+  if (text == nullptr) {
+    return std::nullopt;
+  }
+  Description d = pressed(e, AccessRole::RadioButton, *text);
+  d.node.checked = radios->selected == option.index;
+  return d;
+}
+
+std::optional<Description> describeTreeRow(flecs::entity e, const TreeRow& row) {
+  const TreeView* tree = widgetOf<TreeView>(e.parent());
+  const TreeItem* item = tree != nullptr ? itemAt(tree->items, row.index) : nullptr;
+  if (item == nullptr) {
+    return std::nullopt;
+  }
+  Description d = pressed(e, AccessRole::TreeItem, item->label);
+  d.node.selected = tree->selected == item->key;
+  d.node.level = item->depth + 1;
+  const TreeItem* next = itemAt(tree->items, row.index + 1);
+  if (item->hasChildren || (next != nullptr && next->depth > item->depth)) {
+    d.node.expanded = treeExpanded(*tree, item->key);
+  }
+  return d;
+}
+
+Description describeTab(flecs::entity e, const Tab& tab) {
+  const TabBar* bar = widgetOf<TabBar>(e.parent());
+  const Tabs* tabs = bar != nullptr ? widgetOf<Tabs>(bar->owner) : nullptr;
+  Description d = pressed(e, AccessRole::Tab, firstText(e));
+  d.node.selected = tabs != nullptr && tabs->selected == tab.index;
+  return d;
+}
+
+Description describeSlider(flecs::entity e, const Slider& slider) {
+  Description d = adjustable(e, AccessRole::Slider);
+  d.node.number = slider.value;
+  d.node.minimum = slider.min;
+  d.node.maximum = slider.max;
+  if (slider.step > 0.0F) {
+    d.node.step = slider.step;
+  }
+  return d;
+}
+
+Description describeNumberField(flecs::entity e, const NumberField& number) {
+  Description d = adjustable(e, AccessRole::SpinButton);
+  d.node.number = number.value;
+  if (std::isfinite(number.min)) {
+    d.node.minimum = number.min;
+  }
+  if (std::isfinite(number.max)) {
+    d.node.maximum = number.max;
+  }
+  d.node.step = number.step;
+  return d;
+}
+
+Description describeProgressBar(flecs::entity e, const ProgressBar& progress) {
+  Description d = leaf(e, AccessRole::ProgressIndicator);
+  if (!progress.indeterminate) {
+    d.node.number = progress.value;
+    d.node.minimum = 0.0;
+    d.node.maximum = 1.0;
+  }
+  return d;
+}
+
+Description describeDropdown(flecs::entity e, const Dropdown& dropdown) {
+  Description d = pressed(e, AccessRole::ComboBox, {});
+  d.node.value = firstText(e);  // what the control shows: the choice, "N selected" or the placeholder
+  d.node.expanded = dropdown.open;
+  return d;
+}
+
+Description describeTextField(flecs::entity e, const TextField& field) {
+  Description d = leaf(e, field.password    ? AccessRole::PasswordInput
+                          : field.multiline ? AccessRole::MultilineTextInput
+                                            : AccessRole::TextInput);
+  if (!field.password) {
+    d.node.value = field.editor.text();
+  }
+  d.node.placeholder = field.placeholder;
+  d.node.actions.push_back(AccessAction::SetValue);
+  return d;
+}
+
+std::optional<Description> describeDivider(flecs::entity e) {
+  const std::optional<detail::DividerPosition> at = detail::dividerPosition(e);
+  if (!at) {
+    return std::nullopt;
+  }
+  Description d = adjustable(e, AccessRole::Splitter);
+  d.node.vertical = !e.parent().get<SplitPane>().vertical;  // the line runs across the panes' axis
+  d.node.number = std::round(at->percent);
+  d.node.minimum = std::round(at->lowest);
+  d.node.maximum = std::round(at->highest);
+  d.node.step = at->step;
+  return d;
+}
+
+bool isTabPage(flecs::entity e) {
+  const flecs::entity parent = e.parent();
+  return parent.is_valid() && parent.has<Tabs>() && !e.has<Floating>() && e.has<Transform2D>();
+}
+
+// The first kind that fits: parts of widgets, then widgets, then what the entity is by its
+// visuals and input. The order matters (a tab's page may be a scroll container).
+std::optional<Description> describeKind(flecs::entity e) {
+  if (e.has<Modal>()) {
+    Description d = group(e, AccessRole::Dialog, firstText(e));
+    d.node.modal = true;
+    return d;
+  }
+  if (e.has<DropdownPopup>()) {
+    return group(e, AccessRole::ListBox);
+  }
+  if (e.has<ContextMenuPopup>()) {
+    return group(e, AccessRole::Menu);
+  }
+  if (const DropdownOption* option = e.try_get<DropdownOption>()) {
+    return describeDropdownOption(e, *option);
+  }
+  if (e.has<ContextMenuItem>()) {
+    return describeMenuItem(e);
+  }
+  if (const Checkbox* checkbox = e.try_get<Checkbox>()) {
+    Description d = pressed(e, AccessRole::CheckBox, checkbox->label);
+    d.node.checked = checkbox->checked;
+    return d;
+  }
+  if (const ToggleSwitch* toggle = e.try_get<ToggleSwitch>()) {
+    Description d = pressed(e, AccessRole::Switch, toggle->label);
+    d.node.checked = toggle->on;
+    return d;
+  }
+  if (e.has<RadioGroup>()) {
+    return group(e, AccessRole::RadioGroup);
+  }
+  if (const RadioOption* radio = e.try_get<RadioOption>()) {
+    return describeRadioOption(e, *radio);
+  }
+  if (e.has<TreeView>()) {
+    return group(e, AccessRole::Tree);
+  }
+  if (const TreeRow* row = e.try_get<TreeRow>()) {
+    return describeTreeRow(e, *row);
+  }
+  if (const Slider* slider = e.try_get<Slider>()) {
+    return describeSlider(e, *slider);
+  }
+  if (const NumberField* number = e.try_get<NumberField>()) {
+    return describeNumberField(e, *number);
+  }
+  if (const ProgressBar* progress = e.try_get<ProgressBar>()) {
+    return describeProgressBar(e, *progress);
+  }
+  if (const Dropdown* dropdown = e.try_get<Dropdown>()) {
+    return describeDropdown(e, *dropdown);
+  }
+  if (e.has<TabBar>()) {
+    return group(e, AccessRole::TabList);
+  }
+  if (const Tab* tab = e.try_get<Tab>()) {
+    return describeTab(e, *tab);
+  }
+  if (isTabPage(e)) {
+    return group(e, AccessRole::TabPanel);
+  }
+  if (const TextField* field = e.try_get<TextField>()) {
+    return describeTextField(e, *field);
+  }
+  if (const ColorPicker* picker = e.try_get<ColorPicker>()) {
+    Description d = leaf(e, AccessRole::ColorWell);
+    d.node.value = colorToHex(picker->color, picker->alpha);
+    return d;
+  }
+  if (e.has<Button>()) {
+    return pressed(e, AccessRole::Button, firstText(e));
+  }
+  if (e.has<ScrollContainer>()) {
+    return group(e, AccessRole::ScrollView);
+  }
+  if (e.has<SplitDivider>()) {
+    return describeDivider(e);
+  }
+  if (e.has<StackingContext>()) {
+    // A window inside the main window (makeWindow): a group named by its title.
+    return group(e, AccessRole::Group, firstText(e));
+  }
+  if (e.has<Interactive>() && e.has<Focusable>()) {
+    return pressed(e, AccessRole::Button, firstText(e));
+  }
+  if (const TextVisual* text = e.try_get<TextVisual>(); text != nullptr && !text->text.empty()) {
+    return leaf(e, AccessRole::Label, text->text);
+  }
+  return std::nullopt;
+}
+
+// What the engine knows `e` to be, from its components.
+std::optional<Description> describe(flecs::entity e) {
+  std::optional<Description> description = describeKind(e);
+  if (description) {
+    addFocusAction(e, description->node);
+  }
+  return description;
 }
 
 // Engine overlays that are not content.
@@ -369,8 +447,7 @@ class TreeBuilder {
 };
 
 glm::vec2 centerOf(flecs::entity e) {
-  AccessNode bounds;
-  setBounds(e, bounds);
+  const ClipRect bounds = boundsOf(e).value_or(ClipRect{glm::vec2{0.0F}, glm::vec2{0.0F}});
   return (bounds.min + bounds.max) * 0.5F;
 }
 
