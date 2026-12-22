@@ -37,11 +37,13 @@ case "$lane" in
     ;;
   tidy)
     # clang-tidy (.clang-tidy) on the C++ files that differ from what is on origin/main. Older
-    # findings in a file show when it is touched.
+    # findings in a file show when it is touched; a new licence line alone does not count.
     base="$(git merge-base HEAD origin/main)"
     changed=()
     while IFS= read -r -d '' file; do
-      changed+=("$file")
+      if [[ -n "$(git diff -I'^// SPDX-License-Identifier: ' "$base" HEAD -- "$file")" ]]; then
+        changed+=("$file")
+      fi
     done < <(git diff --name-only -z --diff-filter=d "$base" HEAD -- '*.cpp' '*.hpp')
     echo "check: note: ${#changed[@]} files changed since $(git rev-parse --short "$base")"
     if [[ ${#changed[@]} == 0 ]]; then
