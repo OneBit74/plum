@@ -426,7 +426,7 @@ in the same commit (see `CLAUDE.md`).
 
 - **Animated window states** (`GlfwWindow::Pending`): macOS animates full screen and zoom,
   so right after a request the window still reports the old state, which the two-way sync
-  in `syncNativeWindows` would take for the user changing it back. A request is remembered
+  in `NativeWindowHost::applyChanges` would take for the user changing it back. A request is remembered
   with its time; until the window shows it (or two seconds pass) the requested state is
   reported. A window in full screen is not counted as maximized (macOS reports it zoomed).
 
@@ -1000,7 +1000,7 @@ in the same commit (see `CLAUDE.md`).
   order. The result is a permutation `order[new] = old`, applied to labels and pages
   (`detail::reorderTabs`, the same page moves as dragging a tab). The selection is saved
   as a label and looked up after reordering.
-- **Native window position, both ways.** `syncNativeWindows` keeps the last applied
+- **Native window position, both ways.** `NativeWindowHost::applyChanges` keeps the last applied
   position per window: a component value that differs is applied to the OS window; else
   the OS window's position, when it moved more than a quarter pixel, is written to the
   component (in-canvas windows: their `Transform2D` converted with `toScreen`).
