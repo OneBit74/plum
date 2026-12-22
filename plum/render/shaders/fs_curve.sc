@@ -26,8 +26,9 @@ vec2 safeNormalize(vec2 v, vec2 fallback)
 }
 
 // Distance from p to the quadratic (0, b1, c1) and the parameter of the nearest point:
-// the nearest point solves a cubic (Inigo Quilez's closed form); nearly straight curves
-// are measured from their chord.
+// the nearest point solves a cubic (Inigo Quilez's closed form). The cubic loses its
+// precision as the curve straightens (it divides by |b|^2), so gently bent curves take
+// Newton steps from the nearest point of their chord, which is exact for straight ones.
 vec2 curveDistance(vec2 p, vec2 b1, vec2 c1)
 {
 	vec2 a = b1;
@@ -35,9 +36,20 @@ vec2 curveDistance(vec2 p, vec2 b1, vec2 c1)
 	vec2 d = -p;
 	float chord2 = dot(c1, c1);
 	float bb = dot(b, b);
-	if (bb <= 1e-6 * chord2 || bb < 1e-12) {
-		float t = chord2 > 0.0 ? clamp(dot(p, c1) / chord2, 0.0, 1.0) : 0.0;
-		return vec2(length(p - c1 * t), t);
+	if (bb <= 0.03 * chord2 || bb < 1e-12) {
+		if (chord2 <= 0.0) {
+			return vec2(length(p), 0.0);
+		}
+		float t = clamp(dot(p, c1) / chord2, 0.0, 1.0);
+		for (int i = 0; i < 3; ++i) {
+			vec2 v = d + (2.0 * a + b * t) * t;
+			vec2 speed = 2.0 * (a + b * t);
+			float speed2 = dot(speed, speed);
+			// Far on the inner side of the bend the slope can vanish: keep the steps bounded.
+			float slope = max(speed2 + 2.0 * dot(v, b), 0.25 * speed2);
+			t = clamp(t - dot(v, speed) / slope, 0.0, 1.0);
+		}
+		return vec2(length(d + (2.0 * a + b * t) * t), t);
 	}
 	vec2 c = a * 2.0;
 	float kk = 1.0 / bb;

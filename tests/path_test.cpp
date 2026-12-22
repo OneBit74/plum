@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <cmath>
 #include <numbers>
 #include <random>
@@ -206,6 +207,33 @@ TEST(PathTest, QuadraticDistanceMatchesBruteForce) {
   const auto straight = plum::quadraticDistance({5, 3}, QuadCurve{{0, 0}, {5, 0}, {10, 0}});
   EXPECT_FLOAT_EQ(straight.distance, 3.0F);
   EXPECT_FLOAT_EQ(straight.t, 0.5F);
+}
+
+// Hand-drawn lines are made of these: the closed form alone was off by many pixels for some
+// points (specks in the stroke). Every bend from straight to clearly curved.
+TEST(PathTest, NearlyStraightQuadraticsHaveExactDistances) {
+  std::mt19937 random(1);  // only few points were wrong: many random ones, the same every run
+  const auto uniform = [&random](float lo, float hi) {
+    return lo + ((hi - lo) * static_cast<float>(random()) / static_cast<float>(std::mt19937::max()));
+  };
+  const auto direction = [&uniform] {
+    const float angle = uniform(0.0F, 2.0F * std::numbers::pi_v<float>);
+    return glm::vec2{std::cos(angle), std::sin(angle)};
+  };
+  float worst = 0.0F;
+  for (int i = 0; i < 100'000; ++i) {
+    const float length = uniform(2.0F, 42.0F);
+    const float bend = std::pow(10.0F, uniform(-4.0F, -0.5F));  // |p0 - 2 p1 + p2| / length
+    const glm::vec2 end = length * direction();
+    const QuadCurve q{{0, 0}, (end - (length * bend * direction())) * 0.5F, end};
+    const float t = uniform(0.0F, 1.0F);
+    const glm::vec2 tangent = glm::normalize(plum::quadraticDerivative(q, t));
+    // Beside the curve, well within the radius of its bend: the point at `t` is the nearest.
+    const float offset = uniform(-1.0F, 1.0F) * std::min(20.0F, 0.1F * length / bend);
+    const glm::vec2 p = plum::quadraticPoint(q, t) + (offset * glm::vec2{-tangent.y, tangent.x});
+    worst = std::max(worst, std::abs(plum::quadraticDistance(p, q).distance - std::abs(offset)));
+  }
+  EXPECT_LT(worst, 0.05F);  // pixels
 }
 
 TEST(PathTest, RoundedRectIsClosedAndControlBoundsCoverIt) {
