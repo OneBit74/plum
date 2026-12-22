@@ -18,9 +18,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` No real browser/mobile GPU test (see 2.7).
       - `P2` No Wayland build; the Windows build never ran on a real PC (see 2.7).
    3. *Bugs:* none known.
-   4. *Splitting `plum/ecs`* (owner, 2026-12-22): about half of the engine's code is one CMake target, with the core kept apart by a test (`ecs_layers`). Next, in this order:
-      1. `P1` Every area describes its own components: `reflection.cpp` knows those of all areas, so templates and undo depend on every widget; `registerReflection` should only call the areas. Likewise the restoring of tabs and torn-off tab windows moves from `persistence.cpp` to the tabs.
-      2. `P2` Separate targets, e.g. `plum_ui_core`, `plum_widgets`, `plum_templates` (names and cut open), so that a program can leave out templates or widgets. `UiSystem` names every feature in its constructor and in `update`: it needs optional steps, as the dev tools have, with their order still explicit (no general plugin system). Best done with embedding in games (3.2), which shows the cut that is needed.
+   4. *Splitting `plum/ecs`* (owner, 2026-12-22): about half of the engine's code is one CMake target, with the core kept apart by a test (`ecs_layers`) and every area describing its own components. Open:
+      1. `P2` Separate targets, e.g. `plum_ui_core`, `plum_widgets`, `plum_templates` (names and cut open), so that a program can leave out templates or widgets. `registerReflection` calls every area by name, and `writeField` calls `templateChanged`: both need a way to register. `UiSystem` names every feature in its constructor and in `update`: it needs optional steps, as the dev tools have, with their order still explicit (no general plugin system). Best done with embedding in games (3.2), which shows the cut that is needed.
 2. **Open points** (collected 2026-12-13 at the owner's request):
    1. *Widgets:*
       - `P2` Tree view: multi-selection (Ctrl/Shift).

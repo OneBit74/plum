@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/native_window.hpp"
 
+#include "describe.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/theme.hpp"
 
@@ -21,6 +22,24 @@ void registerNativeWindowComponents(flecs::world& world) {
   world.component<NativeWindow>();
   world.component<WindowViewport>();
   world.component<InCanvasWindow>();
+}
+
+void detail::describeNativeWindows(flecs::world& world) {
+  as<NativeWindow>(world, kEditable)
+      .member(&NativeWindow::title, "title")
+      .member(&NativeWindow::size, "size")
+      .member(&NativeWindow::position, "position")
+      .member(&NativeWindow::resizable, "resizable")
+      .member(&NativeWindow::decorated, "decorated")
+      .member(&NativeWindow::floating, "floating")
+      .member(&NativeWindow::ownedByMain, "ownedByMain")
+      .member(&NativeWindow::maximized, "maximized")
+      .member(&NativeWindow::fullscreen, "fullscreen");
+  as<InCanvasWindow>(world, kComputed)
+      .member(&InCanvasWindow::title, "title")
+      .member(&InCanvasWindow::close, "close")
+      .member(&InCanvasWindow::position, "position");
+  inGroup<NativeWindow>(world, ComponentGroup::PopupsAndWindows);
 }
 
 }  // namespace plum

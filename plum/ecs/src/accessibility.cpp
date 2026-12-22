@@ -7,6 +7,7 @@
 #include <optional>
 #include <utility>
 
+#include "describe.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
@@ -609,5 +610,15 @@ std::string describeAccessNode(const AccessNode& node) {
 }
 
 void registerAccessibilityComponents(flecs::world& world) { world.component<Accessible>(); }
+
+void detail::describeAccessibility(flecs::world& world) {
+  as<AccessRole>(world, kValue);
+  as<Accessible>(world, kEditable)
+      .member(&Accessible::role, "role")
+      .member(&Accessible::name, "name")
+      .member(&Accessible::description, "description")
+      .member(&Accessible::hidden, "hidden");
+  inGroup<Accessible>(world, ComponentGroup::Other);
+}
 
 }  // namespace plum

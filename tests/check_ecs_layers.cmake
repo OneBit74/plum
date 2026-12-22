@@ -10,9 +10,9 @@ set(core
   frames interaction layout layout_cache layout_store modal path_through scene scroll snap spawn
   stacking text_field theme themes ui_thread window_viewport)
 set(above
-  accessibility behaviors behaviors_detail clone clone_detail in_page_windows native_window
-  native_window_host persistence reflection template_file template_folder template_nodes
-  template_types template_update template_writer templates ui undo value_json widget_kind widgets)
+  accessibility behaviors behaviors_detail clone clone_detail core_reflection describe in_page_windows
+  native_window native_window_host persistence reflection template_file template_folder template_nodes
+  template_types template_update template_writer templates templates_reflection ui undo value_json widget_kind widgets)
 
 file(GLOB_RECURSE files RELATIVE ${ROOT}/plum/ecs ${ROOT}/plum/ecs/*.hpp ${ROOT}/plum/ecs/*.cpp)
 set(names "")

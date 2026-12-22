@@ -81,12 +81,12 @@ void saveWindowGeometry(const IWindow& window, SettingsStore& store, std::string
 
 /// Applies the saved state of Persist entities not restored yet. `mainRoot` and
 /// `mainViewport`: the main window's root and size (restored positions stay inside it).
-void restorePersisted(flecs::world world, const SettingsStore& store, flecs::entity mainRoot, glm::vec2 mainViewport);
+void restorePersisted(const flecs::world& world, const SettingsStore& store, flecs::entity mainRoot, glm::vec2 mainViewport);
 /// Applies the pending scroll offsets whose content is now large enough, or whose wait
 /// (kScrollWaitSeconds from `seconds` of the update that first saw them) is over; returns
 /// whether any was applied (their containers need layout again).
-bool applyPendingScrolls(flecs::world world, float seconds);
+bool applyPendingScrolls(const flecs::world& world, float seconds);
 /// Writes the view state of every restored Persist entity into `store`.
-void savePersisted(flecs::world world, SettingsStore& store);
+void savePersisted(const flecs::world& world, SettingsStore& store);
 
 }  // namespace plum

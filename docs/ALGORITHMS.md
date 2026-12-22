@@ -632,7 +632,8 @@ in the same commit (see `CLAUDE.md`).
 
 ## Reflection
 
-`plum/ecs/src/reflection.cpp`, `plum/ecs/include/plum/ecs/reflection.hpp`,
+`plum/ecs/src/reflection.cpp`, `plum/ecs/internal/describe.hpp` (the areas' descriptions),
+`plum/ecs/include/plum/ecs/reflection.hpp`,
 `plum/ecs/internal/value_json.hpp`
 
 - **Descriptions** are flecs meta on each component's entity: an `EcsStruct` member list
