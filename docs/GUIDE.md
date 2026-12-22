@@ -3163,7 +3163,7 @@ changed rows are touched. Keys are unique within a tree.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `items` | `std::vector<TreeItem>` | empty | Depth first. `TreeItem{key, label, depth, hasChildren, icon}`; `icon` is an index into `icons` (`-1`: none). |
+| `items` | `std::vector<TreeItem>` | empty | Depth first. `TreeItem{key, label, depth, hasChildren, icon, color}`; `icon` is an index into `icons` (`-1`: none), `color` a `ThemeColor` for the label (unset: `Text`; say what it means in words too). |
 | `expanded` | `std::vector<std::uint64_t>` | empty | Keys of the expanded items. |
 | `selected` | `std::optional<std::uint64_t>` | none | The selected item's key. |
 | `size` | `float` | `0` | Text size, pixels per em. 0: the theme's `textSize`. |

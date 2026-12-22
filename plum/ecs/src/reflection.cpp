@@ -451,7 +451,8 @@ void registerWidgetReflection(flecs::world& world) {
       .member(&TreeItem::label, "label")
       .member(&TreeItem::depth, "depth")
       .member(&TreeItem::hasChildren, "hasChildren")
-      .member(&TreeItem::icon, "icon");
+      .member(&TreeItem::icon, "icon")
+      .member(&TreeItem::color, "color");
   reflectVector<TreeItem>(world);
   as<TreeView>(world, kEditable)
       .member(&TreeView::items, "items")
