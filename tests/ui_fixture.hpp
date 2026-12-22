@@ -40,7 +40,9 @@ class UiFixture : public ::testing::Test {
     frame({.position = at, .primaryDown = true});
     frame({.position = at});
   }
-  void press(Key key) { frame({}, {KeyEvent{.key = key, .action = KeyAction::Press}}); }
+  void press(Key key, KeyModifiers modifiers = {}) {
+    frame({}, {KeyEvent{.key = key, .action = KeyAction::Press, .modifiers = modifiers}});
+  }
   void type(const std::u32string& text) {
     std::vector<InputEvent> events;
     for (const char32_t c : text) {

@@ -304,7 +304,8 @@ flecs::entity buildWidgets(flecs::entity root) {
                  .group = "widgets"},
             Anchor{"WidgetTabs"},
             Persist{"widgets/tabs"},  // order and selection kept between runs
-            Tooltip{.text = "Click a tab, or focus one and use Left/Right; drag tabs to reorder, or out "
+            Tooltip{.text = "Click a tab, or focus one and use Left/Right; drag tabs or press "
+                            "Ctrl+Shift+Left/Right to reorder them, or drag them out "
                             "into a window of their own"});
   connectTabs(tabs);
   const auto page = [&tabs] {

@@ -218,7 +218,8 @@ struct Tabs {
   /// Each tab gets a close button; it (or Delete on a focused tab) emits
   /// TabCloseRequested. Nothing closes by itself: call closeTab() to agree.
   bool closable{false};
-  /// Tabs can be dragged along the bar to reorder them; labels, pages and the selection
+  /// Tabs can be dragged along the bar to reorder them, and Ctrl+Shift+Left/Right (vertical:
+  /// also Up/Down) move the focused one by a place; labels, pages and the selection
   /// follow, and TabMoved is emitted. Read when the tabs are set up and when labels change.
   bool reorderable{false};
   /// Tabs can also be dragged out of the bar (tear-off tabs; implies reorderable): released

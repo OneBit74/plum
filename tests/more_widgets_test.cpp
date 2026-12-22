@@ -289,6 +289,51 @@ TEST_F(EditableTabsTest, DraggingATabReordersLabelsPagesAndSelection) {
   EXPECT_FALSE(pages[1].has<plum::Hidden>());
 }
 
+TEST_F(EditableTabsTest, CtrlShiftArrowsMoveTheFocusedTab) {
+  make({.labels = {"A", "B", "C"}, .selected = 0, .reorderable = true, .keys = {"a", "b", "c"}});
+  const flecs::entity moved = tabEntities()[0];
+  ui.focus().focus(moved);
+  constexpr plum::KeyModifiers kMove{.shift = true, .control = true};
+  const auto labels = [this] { return tabs.get<plum::Tabs>().labels; };
+  press(Key::Left, kMove);  // already first
+  EXPECT_TRUE(moves.empty());
+  press(Key::Down, kMove);  // not along this bar
+  EXPECT_TRUE(moves.empty());
+  press(Key::Right, kMove);
+  EXPECT_EQ(labels(), (std::vector<std::string>{"B", "A", "C"}));
+  EXPECT_EQ(tabs.get<plum::Tabs>().keys, (std::vector<std::string>{"b", "a", "c"}));
+  EXPECT_EQ(tabs.get<plum::Tabs>().selected, 1);
+  EXPECT_FALSE(pages[0].has<plum::Hidden>()) << "still A's page";
+  frame();
+  EXPECT_EQ(ui.focus().focused(), moved);
+  EXPECT_LT(tabEntities()[0].get<Transform2D>().position.x, moved.get<Transform2D>().position.x);
+  // Two presses in one frame move two places; one more at the end does nothing.
+  const KeyEvent left{.key = Key::Left, .action = KeyAction::Press, .modifiers = kMove};
+  const KeyEvent right{.key = Key::Right, .action = KeyAction::Press, .modifiers = kMove};
+  frame({}, {right, right});
+  EXPECT_EQ(labels(), (std::vector<std::string>{"B", "C", "A"}));
+  frame({}, {left, left});
+  EXPECT_EQ(labels(), (std::vector<std::string>{"A", "B", "C"}));
+  EXPECT_EQ(moves, (std::vector<std::pair<int, int>>{{0, 1}, {1, 2}, {2, 1}, {1, 0}}));
+}
+
+TEST_F(EditableTabsTest, CtrlShiftUpAndDownMoveATabOfAVerticalBar) {
+  make({.labels = {"A", "B", "C"}, .selected = 1, .vertical = true, .reorderable = true});
+  ui.focus().focus(tabEntities()[1]);
+  press(Key::Up, {.shift = true, .control = true});
+  EXPECT_EQ(tabs.get<plum::Tabs>().labels, (std::vector<std::string>{"B", "A", "C"}));
+  press(Key::Down, {.shift = true, .control = true});
+  EXPECT_EQ(tabs.get<plum::Tabs>().labels, (std::vector<std::string>{"A", "B", "C"}));
+}
+
+TEST_F(EditableTabsTest, TabsThatCannotBeReorderedStayWhereTheyAre) {
+  make({.labels = {"A", "B", "C"}});
+  ui.focus().focus(tabEntities()[0]);
+  press(Key::Right, {.shift = true, .control = true});
+  EXPECT_EQ(tabs.get<plum::Tabs>().labels, (std::vector<std::string>{"A", "B", "C"}));
+  EXPECT_TRUE(moves.empty());
+}
+
 TEST_F(EditableTabsTest, ADraggedTabStaysInsideItsBar) {
   make({.labels = {"A", "B", "C"}, .reorderable = true});
   const flecs::entity tab = tabEntities()[1];

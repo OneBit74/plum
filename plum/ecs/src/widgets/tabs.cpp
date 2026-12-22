@@ -306,8 +306,25 @@ void onTabReleased(flecs::entity tabs, flecs::entity bar, flecs::entity self, co
   });
 }
 
-// Arrow keys move along the bar (selecting, and taking focus along); Delete asks to close a
-// closable tab.
+// Moves the selected tab one place along its bar (`by`: -1 or 1), after the events: siblings
+// cannot be moved while handlers run. It keeps the focus.
+void moveSelectedTab(flecs::entity tabs, flecs::entity bar, int by) {
+  const flecs::entity moved = tabAt(bar, tabs.get<Tabs>().selected);
+  afterEvents(tabs.world(), [tabs, bar, moved, by] {
+    if (!alive(tabs) || !alive(bar) || !alive(moved) || moved.parent() != bar) {
+      return;
+    }
+    const flecs::entity other = tabAt(bar, moved.get<Tab>().index + by);
+    if (!other.is_valid()) {
+      return;  // at the end of the bar
+    }
+    by < 0 ? placeBefore(moved, other) : placeAfter(moved, other);
+    applyTabOrder(tabs, bar, moved);
+  });
+}
+
+// Arrow keys move along the bar (selecting, and taking focus along), with Ctrl+Shift they
+// move the tab itself if it is reorderable; Delete asks to close a closable tab.
 void onTabKey(flecs::entity tabs, flecs::entity bar, flecs::entity self, KeyInput& input) {
   if (input.event.action == KeyAction::Release) {
     return;
@@ -319,8 +336,18 @@ void onTabKey(flecs::entity tabs, flecs::entity bar, flecs::entity self, KeyInpu
   // only in the next frame, so a second key in the same frame still arrives here.
   const int from = current.selected;
   const bool vertical = current.vertical;
+  const Key key = input.event.key;
+  if (input.event.modifiers == KeyModifiers{.shift = true, .control = true} && (current.reorderable || current.detachable)) {
+    const bool back = key == Key::Left || (vertical && key == Key::Up);
+    const bool on = key == Key::Right || (vertical && key == Key::Down);
+    if (back || on) {
+      input.handled = true;
+      moveSelectedTab(tabs, bar, back ? -1 : 1);
+      return;
+    }
+  }
   int target = own;
-  switch (input.event.key) {
+  switch (key) {
     case Key::Left: target = from - 1; break;
     case Key::Right: target = from + 1; break;
     case Key::Up:
