@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <optional>
@@ -131,6 +132,8 @@ enum class AccessAction : std::uint8_t {
   ScrollLeft,
   ScrollRight,
   SetScrollOffset,  // ... to a place (AccessActionRequest::offset)
+  SetTextSelection,  // a text field with `text`: caret and selection (AccessActionRequest::selection)
+  ReplaceSelectedText,  // ... types AccessActionRequest::text over the selection
 };
 
 /// Something only this kind of node can do, by the name a screen reader lists it under
@@ -156,6 +159,45 @@ struct AccessScroll {
   glm::vec2 range{0.0F};  // the furthest it goes; 0: not along this axis
 
   friend bool operator==(const AccessScroll&, const AccessScroll&) = default;
+};
+
+/// A stretch of a text field's text on one visual line, in one writing direction. Coordinates
+/// are the text's own (AccessNode::textPlace). A character is what readers see as one: an
+/// accented letter, an emoji of several code points.
+struct AccessTextRun {
+  std::string text{};                      // a line break at the end of its line belongs to it
+  std::vector<std::uint8_t> lengths{};     // each character's bytes of `text`
+  std::vector<float> positions{};          // where each starts, from the run's start in its direction
+  std::vector<float> widths{};
+  std::vector<std::uint8_t> wordStarts{};  // the characters words start with
+  bool rtl{false};
+  bool startsLine{false};  // the first of its visual line
+  bool endsLine{false};    // the last
+  glm::vec2 min{0.0F};
+  glm::vec2 max{0.0F};
+
+  friend bool operator==(const AccessTextRun&, const AccessTextRun&) = default;
+};
+
+/// What a text field shows, for reading it character by character: its runs in the order of
+/// the text, which is theirs joined. Of a password only the bullets. Runs that stayed the same
+/// are the same objects in the next one.
+struct AccessText {
+  std::vector<std::shared_ptr<const AccessTextRun>> runs{};
+};
+
+struct AccessTextPosition {
+  std::size_t run{0};
+  std::size_t character{0};  // before it; as many as the run has: at its end
+
+  friend bool operator==(const AccessTextPosition&, const AccessTextPosition&) = default;
+};
+/// The caret (`focus`) and where the selection was begun; equal: nothing is selected.
+struct AccessTextSelection {
+  AccessTextPosition anchor{};
+  AccessTextPosition focus{};
+
+  friend bool operator==(const AccessTextSelection&, const AccessTextSelection&) = default;
 };
 
 /// How the rows of a table are sorted by a column.
@@ -204,6 +246,11 @@ struct AccessNode {
   std::vector<std::uint64_t> children{};
   std::vector<AccessAction> actions{};
   std::vector<AccessCustomAction> customActions{};
+  /// A text field's text in runs, for adapters that take it (IAccessibility::takesText);
+  /// another object when anything in it changed.
+  std::shared_ptr<const AccessText> text{};
+  glm::mat3 textPlace{1.0F};  // from the text's coordinates to the window's: its scrolling is in it
+  std::optional<AccessTextSelection> textSelection{};
   /// Keys that work while the node has the focus, for readers to tell ("Alt+ArrowUp
   /// Alt+ArrowDown": as ARIA's aria-keyshortcuts). In a browser the page takes them, so that
   /// Alt+ArrowLeft does not go back in the history.
@@ -227,6 +274,7 @@ inline constexpr std::uint64_t kAccessWindowNode = 0;
 struct AccessTreeUpdate {
   std::vector<AccessNode> nodes{};
   std::uint64_t focus{0};  // a node in the tree (0: the window)
+  std::vector<std::uint64_t> removed{};  // nodes that are gone
 };
 
 /// A request from a screen reader.
@@ -234,10 +282,11 @@ struct AccessActionRequest {
   AccessAction action{AccessAction::Click};
   std::uint64_t target{};
   std::optional<double> number{};  // SetValue on a slider, number field or splitter
-  std::string text{};              // SetValue on a text field
+  std::string text{};              // SetValue on a text field, ReplaceSelectedText
   int custom{0};                   // Custom: AccessCustomAction::id
   bool byStep{false};              // ScrollUp...: a step (a line or an item) instead of a page
   std::optional<glm::vec2> offset{};  // SetScrollOffset: logical pixels, as AccessScroll::offset
+  std::optional<AccessTextSelection> selection{};  // SetTextSelection
 };
 
 class IWindow;
@@ -252,6 +301,9 @@ class IAccessibility {
   [[nodiscard]] virtual bool active() const = 0;
   /// How many times the adapter became active (a new connection needs the whole tree).
   [[nodiscard]] virtual std::uint64_t activations() const = 0;
+  /// Whether text fields should have their AccessNode::text: not made for an adapter that does
+  /// nothing with it (the web's).
+  [[nodiscard]] virtual bool takesText() const { return true; }
   /// Sends changes (while active).
   virtual void update(const AccessTreeUpdate& changes) = 0;
   /// The requests that arrived since the last call, in order.

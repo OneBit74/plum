@@ -2,10 +2,12 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -149,6 +151,7 @@ class WebAccessibility final : public IAccessibility {
 
   [[nodiscard]] bool active() const override { return true; }
   [[nodiscard]] std::uint64_t activations() const override { return 1; }
+  [[nodiscard]] bool takesText() const override { return false; }  // no way to tell a browser
   void update(const AccessTreeUpdate& changes) override {
     if (changes.nodes.empty() && changes.focus == sentFocus_) {
       return;
@@ -268,6 +271,10 @@ accesskit_action actionOf(AccessAction action) {
       return ACCESSKIT_ACTION_SCROLL_RIGHT;
     case AccessAction::SetScrollOffset:
       return ACCESSKIT_ACTION_SET_SCROLL_OFFSET;
+    case AccessAction::SetTextSelection:
+      return ACCESSKIT_ACTION_SET_TEXT_SELECTION;
+    case AccessAction::ReplaceSelectedText:
+      return ACCESSKIT_ACTION_REPLACE_SELECTED_TEXT;
   }
   return ACCESSKIT_ACTION_CLICK;
 }
@@ -298,6 +305,10 @@ std::optional<AccessAction> fromAccessKit(accesskit_action action) {
       return AccessAction::ScrollRight;
     case ACCESSKIT_ACTION_SET_SCROLL_OFFSET:
       return AccessAction::SetScrollOffset;
+    case ACCESSKIT_ACTION_SET_TEXT_SELECTION:
+      return AccessAction::SetTextSelection;
+    case ACCESSKIT_ACTION_REPLACE_SELECTED_TEXT:
+      return AccessAction::ReplaceSelectedText;
     default: return std::nullopt;
   }
 }
@@ -348,6 +359,66 @@ void setScroll(accesskit_node* node, const AccessScroll& scroll) {
   }
 }
 
+// The nodes of a text field's text: AccessKit wants one per run (a child of the field, of the
+// role TextRun), and a group around them, which says where the text stands. Their ids are the
+// field's with a number in the bits flecs does not use (32 of an entity's number, 16 of its
+// generation): 0 for the group, then the runs.
+constexpr std::uint64_t kTextNode = std::uint64_t{1} << 63U;
+constexpr unsigned kRunShift = 48;
+constexpr std::uint64_t kFieldBits = (std::uint64_t{1} << kRunShift) - 1;
+constexpr std::size_t kMostRuns = (std::size_t{1} << (63U - kRunShift)) - 1;
+
+std::uint64_t textNodeId(std::uint64_t field, std::size_t number) {
+  return kTextNode | (static_cast<std::uint64_t>(number) << kRunShift) | field;
+}
+std::uint64_t runNodeId(std::uint64_t field, std::size_t run) { return textNodeId(field, run + 1); }
+bool isTextNode(std::uint64_t id) { return (id & kTextNode) != 0; }
+
+// Longer texts are read as a whole only, by the field's value.
+bool sendsText(const AccessNode& n) { return n.text != nullptr && n.text->runs.size() <= kMostRuns; }
+
+accesskit_text_position toAccessKit(std::uint64_t field, const AccessTextPosition& position) {
+  return {.node = runNodeId(field, position.run), .character_index = position.character};
+}
+
+AccessTextPosition fromAccessKit(const accesskit_text_position& position) {
+  const auto number = static_cast<std::size_t>((position.node & ~kTextNode) >> kRunShift);
+  return {.run = std::max<std::size_t>(number, 1) - 1, .character = position.character_index};
+}
+
+accesskit_node* toAccessKit(const AccessTextRun& run, std::uint64_t field, std::size_t number) {
+  accesskit_node* node = accesskit_node_new(ACCESSKIT_ROLE_TEXT_RUN);
+  accesskit_node_set_value_with_length(node, run.text.data(), run.text.size());
+  accesskit_node_set_character_lengths(node, run.lengths.size(), run.lengths.data());
+  accesskit_node_set_character_positions(node, run.positions.size(), run.positions.data());
+  accesskit_node_set_character_widths(node, run.widths.size(), run.widths.data());
+  accesskit_node_set_word_starts(node, run.wordStarts.size(), run.wordStarts.data());
+  accesskit_node_set_text_direction(
+      node, run.rtl ? ACCESSKIT_TEXT_DIRECTION_RIGHT_TO_LEFT : ACCESSKIT_TEXT_DIRECTION_LEFT_TO_RIGHT);
+  accesskit_node_set_bounds(node, {run.min.x, run.min.y, run.max.x, run.max.y});
+  if (!run.startsLine) {
+    accesskit_node_set_previous_on_line(node, runNodeId(field, number - 1));
+  }
+  if (!run.endsLine) {
+    accesskit_node_set_next_on_line(node, runNodeId(field, number + 1));
+  }
+  return node;
+}
+
+// The group around the runs of the text field `n`.
+accesskit_node* textGroup(const AccessNode& n) {
+  accesskit_node* node = accesskit_node_new(ACCESSKIT_ROLE_GENERIC_CONTAINER);
+  std::vector<std::uint64_t> runs;
+  runs.reserve(n.text->runs.size());
+  for (std::size_t i = 0; i < n.text->runs.size(); ++i) {
+    runs.push_back(runNodeId(n.id, i));
+  }
+  accesskit_node_set_children(node, runs.size(), runs.data());
+  const glm::dmat3 m{n.textPlace};
+  accesskit_node_set_transform(node, {{m[0].x, m[0].y, m[1].x, m[1].y, m[2].x, m[2].y}});
+  return node;
+}
+
 // What a request brings with it.
 void readData(const accesskit_action_data& data, AccessActionRequest& request) {
   switch (data.tag) {
@@ -367,6 +438,10 @@ void readData(const accesskit_action_data& data, AccessActionRequest& request) {
       break;
     case ACCESSKIT_ACTION_DATA_SET_SCROLL_OFFSET:
       request.offset = glm::vec2{glm::dvec2{data.set_scroll_offset.x, data.set_scroll_offset.y}};
+      break;
+    case ACCESSKIT_ACTION_DATA_SET_TEXT_SELECTION:
+      request.selection = {.anchor = fromAccessKit(data.set_text_selection.anchor),
+                           .focus = fromAccessKit(data.set_text_selection.focus)};
       break;
     default:
       break;
@@ -437,6 +512,13 @@ accesskit_node* toAccessKit(const AccessNode& n, std::string_view title) {
   if (!n.children.empty()) {
     accesskit_node_set_children(node, n.children.size(), n.children.data());
   }
+  if (sendsText(n)) {
+    accesskit_node_push_child(node, textNodeId(n.id, 0));
+    if (n.textSelection) {
+      accesskit_node_set_text_selection(node, {.anchor = toAccessKit(n.id, n.textSelection->anchor),
+                                               .focus = toAccessKit(n.id, n.textSelection->focus)});
+    }
+  }
   for (const AccessAction action : n.actions) {
     accesskit_node_add_action(node, actionOf(action));
   }
@@ -501,6 +583,9 @@ class AccessKitAccessibility final : public IAccessibility {
       return;
     }
     sentFocus_ = changes.focus;
+    for (const std::uint64_t id : changes.removed) {
+      sentTexts_.erase(id);
+    }
     pending_ = &changes;
     raise(accesskit_macos_subclassing_adapter_update_if_active(adapter_, &factory, this));
     pending_ = nullptr;
@@ -529,6 +614,7 @@ class AccessKitAccessibility final : public IAccessibility {
     self->active_ = true;
     ++self->activations_;
     self->sentFocus_ = kAccessWindowNode;
+    self->sentTexts_.clear();
     self->window_->wake();
     accesskit_tree_update* update = accesskit_tree_update_with_focus(kAccessWindowNode);
     accesskit_tree_info* tree = accesskit_tree_info_new(kAccessWindowNode);
@@ -540,19 +626,38 @@ class AccessKitAccessibility final : public IAccessibility {
   }
 
   static accesskit_tree_update* factory(void* userdata) {
-    const auto* self = static_cast<const AccessKitAccessibility*>(userdata);
+    auto* self = static_cast<AccessKitAccessibility*>(userdata);
     const AccessTreeUpdate& changes = *self->pending_;
     accesskit_tree_update* update = accesskit_tree_update_with_capacity_and_focus(changes.nodes.size(), changes.focus);
     for (const AccessNode& node : changes.nodes) {
       accesskit_tree_update_push_node(update, node.id, toAccessKit(node, self->title_));
+      self->pushText(update, node);
     }
     return update;
+  }
+
+  // The nodes of a field's text; of its runs only those AccessKit does not have yet.
+  void pushText(accesskit_tree_update* update, const AccessNode& node) {
+    if (!sendsText(node)) {
+      sentTexts_.erase(node.id);
+      return;
+    }
+    accesskit_tree_update_push_node(update, textNodeId(node.id, 0), textGroup(node));
+    std::shared_ptr<const AccessText>& sent = sentTexts_[node.id];
+    for (std::size_t i = 0; i < node.text->runs.size(); ++i) {
+      const std::shared_ptr<const AccessTextRun>& run = node.text->runs[i];
+      if (sent == nullptr || i >= sent->runs.size() || sent->runs[i] != run) {
+        accesskit_tree_update_push_node(update, runNodeId(node.id, i), toAccessKit(*run, node.id, i));
+      }
+    }
+    sent = node.text;
   }
 
   static void act(accesskit_action_request* request, void* userdata) {
     auto* self = static_cast<AccessKitAccessibility*>(userdata);
     if (const std::optional<AccessAction> action = fromAccessKit(request->action)) {
-      AccessActionRequest r{.action = *action, .target = request->target_node};
+      const std::uint64_t target = request->target_node;
+      AccessActionRequest r{.action = *action, .target = isTextNode(target) ? target & kFieldBits : target};
       if (request->data.has_value) {
         readData(request->data.value, r);
       }
@@ -573,6 +678,7 @@ class AccessKitAccessibility final : public IAccessibility {
   bool windowFocused_{false};
   std::uint64_t sentFocus_{kAccessWindowNode};
   const AccessTreeUpdate* pending_{nullptr};
+  std::unordered_map<std::uint64_t, std::shared_ptr<const AccessText>> sentTexts_;  // by field: what AccessKit has
   std::mutex mutex_;
   std::vector<AccessActionRequest> actions_;
 };

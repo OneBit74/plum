@@ -533,6 +533,24 @@ std::optional<glm::vec4> textFieldCaretRect(const TextField& field, glm::vec2 re
   return glm::vec4{low, high - low};
 }
 
+void detail::selectInField(TextField& field, std::size_t anchor, std::size_t caret, bool lineEnd) {
+  if (composing(field)) {
+    return;
+  }
+  field.editor.moveTo(textFieldFromDisplay(field, anchor), false);
+  field.editor.moveTo(textFieldFromDisplay(field, caret), true);
+  field.caretLineEnd = lineEnd ? field.editor.caret() : TextField::kNoLineEnd;
+  touch(field);
+}
+
+bool detail::insertInField(TextField& field, std::string_view text) {
+  if (composing(field) || !field.editor.insert(text)) {
+    return false;
+  }
+  touch(field);
+  return true;
+}
+
 void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard) {
   world.component<TextChanged>();
   world.component<TextSubmitted>();

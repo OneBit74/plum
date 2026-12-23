@@ -231,10 +231,10 @@ TEST_F(PastTheLastRowTest, InATable) {
     return found;
   };
   walk(301, rowsIn, [](const AccessNode& n) { return n.rowIndex.value_or(0); });
-  const AccessNode& node = access.tree.at(table.id());
-  ASSERT_TRUE(node.scroll.has_value());
-  EXPECT_EQ(node.scroll->offset.y, node.scroll->range.y);
-  EXPECT_THAT(node.actions, Contains(AccessAction::ScrollUp));
+  const AccessNode& whole = access.tree.at(table.id());
+  ASSERT_TRUE(whole.scroll.has_value());
+  EXPECT_EQ(whole.scroll->offset.y, whole.scroll->range.y);
+  EXPECT_THAT(whole.actions, Contains(AccessAction::ScrollUp));
   access.actions = {{.action = AccessAction::SetScrollOffset, .target = table.id(), .offset = glm::vec2{0.0F}}};
   frames();
   EXPECT_EQ(rowsIn().front().rowIndex, 2);

@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <span>
 #include <memory>
+#include <numeric>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -539,7 +540,13 @@ void accessibilityPage(flecs::entity tabs) {
   bindText(status, [saved] {
     return saved.get() == 0 ? std::string{"Not saved (read out when it changes)"} : "Saved " + std::to_string(saved.get());
   });
-  readersList(spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 12}));
+  const flecs::entity reading = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 12});
+  readersList(reading);
+  // Read by character, word and line: the line above says where the caret stands.
+  TextField text{.size = 14.0F, .multiline = true, .rows = 4};
+  text.editor.setText("Readers hear this by characters, words and lines.\nCafe\u0301 is four letters.");
+  spawn(reading, std::move(text), LayoutItem{SizeRule::grow(), SizeRule::fixed(84)}, Accessible{.name = "Text to read"},
+        Anchor{"AccessText"});
 }
 
 // A to-do list kept in one State; the rows follow it by key (bindEach), so sorting moves
@@ -693,6 +700,29 @@ void listPage(flecs::entity tabs) {
 
 }  // namespace
 
+namespace {
+
+// Where the caret of the text field `node` stands, as readers are told it; empty: no text field.
+std::string caretAsRead(const AccessNode& node) {
+  if (node.text == nullptr || !node.textSelection) {
+    return {};
+  }
+  const AccessTextPosition& caret = node.textSelection->focus;
+  const auto& runs = node.text->runs;
+  const auto startsLine = [](const std::shared_ptr<const AccessTextRun>& run) { return run->startsLine; };
+  const auto line = std::count_if(runs.begin(), runs.begin() + static_cast<std::ptrdiff_t>(caret.run) + 1, startsLine);
+  const AccessTextRun& run = *runs[caret.run];
+  std::string next = "end of the line";
+  if (caret.character < run.lengths.size()) {
+    const auto start = std::accumulate(run.lengths.begin(), run.lengths.begin() + static_cast<std::ptrdiff_t>(caret.character), std::size_t{0});
+    next = "\"" + run.text.substr(start, run.lengths[caret.character]) + "\"";
+    next = next == "\"\n\"" ? "line break" : next;
+  }
+  return "line " + std::to_string(line) + " of " + std::to_string(std::ranges::count_if(runs, startsLine)) + ", at " + next;
+}
+
+}  // namespace
+
 void updateAccessView(flecs::entity root, const IAccessibility& access, float contentScale) {
   // Native: active once a screen reader connected; web: always (the page holds a copy).
   static bool connected = false;
@@ -718,6 +748,14 @@ void updateAccessView(flecs::entity root, const IAccessibility& access, float co
                                            std::to_string(nodes.size()) + " nodes";
   accessFocus.ensure<TextVisual>().text =
       "Focus: " + (node != nodes.end() ? describeAccessNode(*node) : std::string{"-"});
+  static std::string lastCaret;
+  if (const std::string caret = node != nodes.end() ? caretAsRead(*node) : std::string{}; !caret.empty()) {
+    accessFocus.ensure<TextVisual>().text += " \u00b7 " + caret;
+    if (caret != lastCaret) {
+      lastCaret = caret;
+      report("accessibility caret %s", caret.c_str());
+    }
+  }
 }
 
 // Paths: drag the round handles and the B-spline through them follows (PathThrough). Look draws it as a

@@ -551,6 +551,26 @@ in the same commit (see `CLAUDE.md`).
   Bringing the last existing row of a virtualized list into view moves the view on, so that
   `rowsInView` makes the 8 after it; the asked-for row stays among those in view and so
   keeps its entity.
+- **Text by characters** (`access_text.cpp`). A text field's displayed text (bullets of a
+  password, a composition in it) as runs: per visual line the shaped line's characters in text
+  order, those inside a grapheme joined to the one before (at most 255 bytes, a length is a
+  byte), a new run where the direction changes, where the next character does not stand beside the
+  last one, and after 255 characters (a word's start is a byte). Positions count from the run's
+  start in its direction. The runs' texts joined are the text, so that a place in it is found by
+  adding up lengths; a run keeps no offsets and stays equal when text before it on other lines of
+  the same height changes. A line break is the last character of its line, without width. At a soft
+  wrap without a space the caret's side comes from `caretLineEnd`, as in drawing.
+- **Its cost.** The world keeps each field's runs with what they were made from (text, lines, font,
+  size, width, features, alignment): one comparison per field and frame. When they are made
+  again, runs equal to the one at the same place before are the same objects, and a node compares
+  its text by pointer. Runs are in the text's own coordinates and one matrix places them, so
+  scrolling or moving a field sends one node.
+- **Ids of runs.** Only the adapter makes nodes of them (AccessKit: a `TextRun` child per run,
+  linked along the line, in a plain container that has the matrix). Bit 63 marks them, bits 48
+  to 62 number them, the lower 48 are the field's entity (flecs uses 32 for the number and 16
+  for the generation); a text of more than 32767 runs is told as a whole only. The adapter
+  remembers per field which run objects AccessKit has and sends the others; the sender's
+  `removed` list makes it forget fields that left the tree, as AccessKit does.
 - **Requests.** The adapter queues requests (a mutex; other platforms call from other
   threads) and wakes the window; `UiSystem::update` turns them into the frame's input before
   pointer handling.

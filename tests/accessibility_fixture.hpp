@@ -41,9 +41,13 @@ class FakeAccessibility final : public IAccessibility {
         EXPECT_TRUE(tree.contains(child)) << "unknown child " << child << " of " << describeAccessNode(node);
       }
     }
+    for (const std::uint64_t id : changes.removed) {
+      EXPECT_EQ(tree.erase(id), 1U) << "told as gone, but never known";
+    }
     EXPECT_TRUE(tree.contains(changes.focus)) << "unknown focus " << changes.focus;
     focus = changes.focus;
   }
+  [[nodiscard]] bool takesText() const override { return wantsText; }
   [[nodiscard]] std::vector<AccessActionRequest> takeActions() override { return std::exchange(actions, {}); }
 
   void connect() {
@@ -58,6 +62,7 @@ class FakeAccessibility final : public IAccessibility {
   std::uint64_t focus{0};
   std::size_t lastSent{0};
   int updates{0};
+  bool wantsText{true};
 
  private:
   bool active_{false};

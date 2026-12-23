@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "access_kinds.hpp"
+#include "access_text.hpp"
 #include "describe.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/components.hpp"
@@ -72,6 +73,27 @@ AccessDescription describeTextField(flecs::entity e, const TextField& field) {
   d.node.placeholder = field.placeholder;
   d.node.actions.push_back(AccessAction::SetValue);
   return d;
+}
+
+// The field's text for reading by character, where it stands, and its selection.
+void describeText(flecs::entity e, AccessTexts& texts, AccessNode& node) {
+  const TextField* field = e.try_get<TextField>();
+  const LayoutRect* rect = e.try_get<LayoutRect>();
+  const WorldTransform2D* world = e.try_get<WorldTransform2D>();
+  if (field == nullptr || rect == nullptr || world == nullptr) {
+    return;
+  }
+  node.text = texts.of(e, *field);
+  if (node.text == nullptr) {
+    return;  // no font yet
+  }
+  const glm::vec2 origin{field->padding.x - field->scroll.x,
+                         textFieldTextTop(*field, field->fontData->data(), rect->size)};
+  node.textPlace = world->matrix;
+  node.textPlace[2] = world->matrix * glm::vec3{origin, 1.0F};
+  node.textSelection = accessSelection(*field, *node.text);
+  node.actions.push_back(AccessAction::SetTextSelection);
+  node.actions.push_back(AccessAction::ReplaceSelectedText);
 }
 
 // The kind of an entity among those added (null: none of them).
@@ -175,7 +197,12 @@ bool skipped(flecs::entity e) {
 
 class TreeBuilder {
  public:
-  TreeBuilder(const flecs::world& world, float contentScale) : kinds_(world.try_get<AccessKinds>()) {
+  // `texts`: also the text fields' texts.
+  TreeBuilder(const flecs::world& world, float contentScale, bool texts)
+      : kinds_(world.try_get<AccessKinds>()), texts_(texts ? world.try_get_mut<AccessTexts>() : nullptr) {
+    if (texts_ != nullptr) {
+      texts_->prune(world);
+    }
     nodes_.push_back({.id = kAccessWindowNode, .role = AccessRole::Window, .scale = contentScale});
   }
 
@@ -224,6 +251,9 @@ class TreeBuilder {
       }
     }
     setBounds(e, node);
+    if (texts_ != nullptr) {
+      describeText(e, *texts_, node);
+    }
     if (scrolled) {
       node.actions.push_back(AccessAction::ScrollIntoView);
     }
@@ -279,6 +309,7 @@ class TreeBuilder {
   };
 
   const AccessKinds* kinds_;  // null: none added
+  AccessTexts* texts_;        // null: not asked for
   AccessBuild build_;
   std::vector<AccessNode> nodes_;
   std::unordered_map<std::uint64_t, std::size_t> index_;
@@ -352,6 +383,24 @@ void actAsUsual(const flecs::world& world, flecs::entity e, const AccessActionRe
       bubble(e, context);
       break;
     }
+    case AccessAction::SetTextSelection: {
+      AccessTexts* texts = world.try_get_mut<AccessTexts>();
+      if (texts == nullptr || !request.selection || !e.has<TextField>()) {
+        break;
+      }
+      TextField& field = e.ensure<TextField>();
+      if (const std::shared_ptr<const AccessText> text = texts->of(e, field); text != nullptr) {
+        selectAsAsked(field, *text, *request.selection);
+        e.modified<TextField>();
+      }
+      break;
+    }
+    case AccessAction::ReplaceSelectedText:
+      if (e.has<TextField>() && insertInField(e.ensure<TextField>(), request.text)) {
+        e.modified<TextField>();
+        e.emit<TextChanged>();
+      }
+      break;
     case AccessAction::ScrollIntoView:
       scrollIntoView(e);
       break;
@@ -407,9 +456,9 @@ bool detail::accessConnected(const flecs::world& world) {
 }
 
 std::vector<AccessNode> buildAccessTree(flecs::entity root, float contentScale, flecs::entity focused,
-                                        std::uint64_t* focusNode) {
+                                        std::uint64_t* focusNode, bool texts) {
   PLUM_ZONE_SCOPED;
-  TreeBuilder builder(root.world(), contentScale);
+  TreeBuilder builder(root.world(), contentScale, texts);
   root.children([&](flecs::entity child) { builder.visit(child, 0); });
   builder.finish();
   if (focusNode != nullptr) {
@@ -429,7 +478,7 @@ std::size_t AccessTreeSender::send(flecs::entity root, IAccessibility& access, f
     sent_.clear();  // a new connection knows only the window node: send everything
   }
   AccessTreeUpdate update;
-  std::vector<AccessNode> nodes = buildAccessTree(root, contentScale, focused, &update.focus);
+  std::vector<AccessNode> nodes = buildAccessTree(root, contentScale, focused, &update.focus, access.takesText());
   std::unordered_map<std::uint64_t, AccessNode> now;
   now.reserve(nodes.size());
   for (AccessNode& node : nodes) {
@@ -439,6 +488,11 @@ std::size_t AccessTreeSender::send(flecs::entity root, IAccessibility& access, f
     }
     const std::uint64_t id = node.id;
     now.emplace(id, std::move(node));
+  }
+  for (const auto& [id, node] : sent_) {
+    if (!now.contains(id)) {
+      update.removed.push_back(id);
+    }
   }
   sent_ = std::move(now);
   access.update(update);
@@ -497,6 +551,9 @@ std::string describeAccessNode(const AccessNode& node) {
 
 void registerAccessibilityComponents(flecs::world& world) {
   world.component<Accessible>();
+  if (!world.has<AccessTexts>()) {
+    world.set<AccessTexts>({});
+  }
   if (!world.has<AccessConnection>()) {
     world.set<AccessConnection>({});
   }

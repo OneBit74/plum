@@ -3139,7 +3139,19 @@ is scrolled. A web page is not told of any of it: a browser scrolls a page's own
 screen reader, not what is drawn in a canvas. There the reader's cursor ends at the last row there
 is, and the list's keys go on (arrows, PageDown, End).
 
-Not yet: Windows and Linux adapters, character-wise reading of text fields.
+**Text fields are read by characters, words and lines** on the desktop. Beside its text as a
+whole, a field's node has it in runs (`AccessNode::text`: a visual line, or a part of one in one
+writing direction) with each character's length, place and width, the starts of words (those of
+Ctrl+arrows), and the caret and selection (`AccessNode::textSelection`), which a reader can set
+(`AccessAction::SetTextSelection`) and write over (`ReplaceSelectedText`, with the field's rules for
+what it accepts, emitting `TextChanged`). A character is what readers see as one: an accented letter, an
+emoji of several code points. A password field tells its bullets only, neither the text nor where
+its words start. While an input method composes, what it shows is part of the text and the selection
+stays the input method's. The runs are made only while a reader is connected, and again only for
+fields whose text, width or font changed. An adapter that cannot use them says so
+(`IAccessibility::takesText`): the browser's copy has the text as a whole only.
+
+Not yet: Windows and Linux adapters, reading by character in a browser.
 
 #### `Accessible`
 
@@ -3158,7 +3170,8 @@ widget (a "×" button that should be read as "Close").
 
 `buildAccessTree(root, contentScale, focused)` returns the tree as it would be sent and
 `describeAccessNode(node)` one line per node (`CheckBox "Sound" checked`), for debug views
-and tests; the sandbox's Gallery has a "Screen reader" page that shows the focused node.
+and tests; the sandbox's Gallery has a "Screen reader" page that shows the focused node, a text
+field's caret as readers are told it, and a list that scrolls as a reader asks.
 
 ### Widgets
 

@@ -91,8 +91,9 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` The cross-built dependencies as a nix derivation (would cache them in the store, but CI's web and Windows jobs save no store, so they are built through ccache for now).
 3. **Desktop and games from one engine** (owner, 2026-12-17; input methods and Windows are under 2.4 and 2.7):
    1. *Decide early* (they shape the API; design note for the first two: `docs/design/accessibility-and-binding.md`, open questions at its end). Accessibility: the tree, actions and the macOS adapter exist, see "Accessibility"; native windows: see "Several native windows".
-      - `P2` Accessibility: Windows and Linux adapters (`accesskit_windows_subclassing_adapter_new` on the HWND, `accesskit_unix_adapter_new`).
-      - `P2` Accessibility: text runs for character-wise reading of text fields.
+      - `P2` Accessibility: Windows and Linux adapters (`accesskit_windows_subclassing_adapter_new` on the HWND, `accesskit_unix_adapter_new`). With them: scroll actions for multi-line text fields, which scroll without a `ScrollContainer` (macOS moves the caret instead).
+      - `P2` Accessibility: hearing VoiceOver read text fields by character, word and line (by hand; Gallery, Screen reader page).
+      - `P3` Accessibility: reading text fields by character on the web: ARIA has no text runs, a browser reads the content of a real field. The `<textarea>` input methods type into (empty now, the field's text is its description) would hold the field's text and selection, kept in step both ways; goes with editing through the page's elements (below).
       - `P2` Accessibility: hearing VoiceOver go through a long list, tree and table past the rows that exist (by hand; Gallery, Lists page, 10000 rows).
       - `P3` Accessibility: a reader's cursor past the last existing row on the web, where a page hears nothing of a reader's scrolling (the lists' keys go on; perhaps an element behind the last row that asks for more when the cursor comes to it).
       - `P2` Accessibility: hearing a live region with VoiceOver and in a browser (Gallery, Screen reader page).

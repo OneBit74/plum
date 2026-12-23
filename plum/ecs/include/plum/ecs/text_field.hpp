@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <flecs.h>
@@ -143,5 +144,16 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
 /// Top of the first visual line in the field's local space (after scrolling).
 [[nodiscard]] float textFieldTextTop(const TextField& field, const SlugFontData& font,
                                      glm::vec2 rectSize);
+
+namespace detail {
+/// Puts the caret and the selection's start at offsets of the displayed text, as the user's
+/// selecting does. `lineEnd`: the caret stays at the end of a line that wraps there. Nothing
+/// while an input method composes.
+void selectInField(TextField& field, std::size_t anchor, std::size_t caret, bool lineEnd);
+/// Puts `text` in place of the selection, or at the caret, as pasting does (what the field
+/// accepts of it). Returns whether the text changed: tell with TextChanged. Nothing while an
+/// input method composes.
+bool insertInField(TextField& field, std::string_view text);
+}  // namespace detail
 
 }  // namespace plum

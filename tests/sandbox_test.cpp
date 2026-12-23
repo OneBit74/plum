@@ -533,6 +533,16 @@ TEST_F(SandboxTest, AStatusLineIsALiveRegionThatChanges) {
   expectReport("accessibility status \"Saved 2\"");
 }
 
+TEST_F(SandboxTest, TheScreenReaderPageTellsWhereTheCaretStands) {
+  galleryPage(7, "Screen reader");
+  frames(3);
+  click(at("AccessText", {-0.9F, -0.8F}));
+  press(Key::Home, kControl);
+  expectReport("accessibility caret line 1 of \\d+, at \"R\"");
+  press(Key::End, kControl);
+  expectReport("accessibility caret line (\\d+) of \\1, at end of the line");
+}
+
 TEST_F(SandboxTest, AListScrollsByPagesAsAScreenReaderAsks) {
   galleryPage(7, "Screen reader");
   frames(3);
