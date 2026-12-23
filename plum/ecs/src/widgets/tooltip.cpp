@@ -58,7 +58,7 @@ void updateTooltips(flecs::world& world, const IRenderer& renderer) {
   flecs::entity hovered;
   world.query_builder().with<Hovered>().build().each([&](flecs::entity e) { hovered = e; });  // a tag: no data
   const flecs::entity owner = tooltipOwner(hovered);
-  const float time = widgetSeconds(world);
+  const double time = widgetSeconds(world);
   if (owner != state.owner) {
     if (alive(state.popup)) {
       state.popup.destruct();
@@ -84,7 +84,7 @@ void updateTooltips(flecs::world& world, const IRenderer& renderer) {
       return;
     }
     if (time - state.since < tip.delay) {
-      requestFrame(world, tip.delay - (time - state.since));  // show it on time
+      requestFrame(world, tip.delay - static_cast<float>(time - state.since));  // show it on time
       return;
     }
     const float size = tip.size > 0.0F ? tip.size : themeOf(world).smallTextSize;

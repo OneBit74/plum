@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <functional>
@@ -17,9 +18,15 @@ namespace plum {
 
 /// The time an Animated callback runs at.
 struct AnimationTime {
-  float seconds{0.0F};      // as passed to updateAnimations (a monotonic clock)
+  /// Exact for years, unlike a float, whose steps show after a day: turn it into a float only
+  /// after fmod() or a subtraction, or use phase().
+  double seconds{0.0};      // as passed to updateAnimations (a monotonic clock)
   float delta{0.0F};        // seconds since the previous update (0 on the first)
   std::uint64_t frame{0};   // number of earlier updates: 0 on the first
+
+  /// How far into the current one of the cycles of `period` seconds it is, from 0 up to 1: for
+  /// motion that repeats, `std::sin(time.phase(2.0F) * 2.0F * std::numbers::pi_v<float>)`.
+  [[nodiscard]] float phase(float period) const { return static_cast<float>(std::fmod(seconds / period, 1.0)); }
 };
 
 /// Per-frame behavior of one entity: `update(entity, time)` runs in every
@@ -245,7 +252,7 @@ void registerAnimationComponents(flecs::world& world);
 /// so the changes show in the same frame. `seconds` is a monotonic time; with
 /// Application::seconds() it stops while the application is paused, so animations continue
 /// where they were instead of jumping ahead.
-void updateAnimations(flecs::world& world, float seconds);
+void updateAnimations(flecs::world& world, double seconds);
 
 /// Catches the changes code made to followed fields (Transition, Spring) since
 /// updateAnimations, so they start moving from the value shown instead of jumping for one

@@ -66,7 +66,7 @@ struct WidgetsChanged {
 bool takeWidgetsChanged(flecs::world& world);
 // The animation clock's seconds (steady clock before the first animation update): what
 // widget delays and deadlines count in.
-float widgetSeconds(const flecs::world& world);
+double widgetSeconds(const flecs::world& world);
 
 // A Click observer that marks the click handled (it does not bubble on to the widget's
 // ancestors) and calls `act(self)`.
@@ -281,7 +281,7 @@ struct DividerDrag {
   float pointer{0.0F};
   bool held{false};
   bool moved{false};         // the pointer went further than a click's wobble
-  float lastClick{-1.0F};    // widget time of the last click (a press without a move), -1: none
+  double lastClick{-1.0};    // widget time of the last click (a press without a move), -1: none
 };
 // On a split: the shares it goes back to on a double click on a divider. `current` is what
 // the widget last saw or wrote itself; ratios that differ from it were set by code and
@@ -369,7 +369,7 @@ void updateContextMenu(flecs::entity menu, const IRenderer& renderer);
 struct TooltipState {
   flecs::entity owner{};
   flecs::entity popup{};
-  float since{0.0F};  // when the pointer came to the owner
+  double since{0.0};  // when the pointer came to the owner
   bool suppressed{false};
 };
 void updateTooltips(flecs::world& world, const IRenderer& renderer);
@@ -399,7 +399,7 @@ struct TreeDrag {
   bool cancelled{false};
   bool ended{false};
   std::optional<std::uint64_t> over{};
-  float overSince{0.0F};
+  double overSince{0.0};
   std::optional<std::uint64_t> target{};
   TreeDropPlace place{TreeDropPlace::Inside};
   flecs::entity marker{};

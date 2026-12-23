@@ -19,9 +19,9 @@ namespace {
 constexpr float kSegment = 0.3F;  // indeterminate segment, as a fraction of the track
 constexpr float kSweepSeconds = 1.4F;
 
-float clockSeconds(const flecs::world& world) {
+double clockSeconds(const flecs::world& world) {
   const AnimationClock* clock = world.try_get<AnimationClock>();
-  return clock != nullptr ? clock->last.seconds : 0.0F;
+  return clock != nullptr ? clock->last.seconds : 0.0;
 }
 
 }  // namespace
@@ -63,7 +63,7 @@ void updateProgressBar(flecs::entity bar) {
   }
   if (p.indeterminate) {
     // A segment entering on the left and leaving on the right, cut to the track.
-    const float phase = std::fmod(clockSeconds(bar.world()), kSweepSeconds) / kSweepSeconds;
+    const float phase = static_cast<float>(std::fmod(clockSeconds(bar.world()), double{kSweepSeconds})) / kSweepSeconds;
     const float start = ((phase * (1.0F + kSegment)) - kSegment) * width;
     from = std::max(start, 0.0F);
     to = std::min(start + (kSegment * width), width);

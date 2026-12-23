@@ -258,7 +258,7 @@ void followHover(flecs::entity menu) {
   flecs::entity hovered;
   world.query_builder().with<Hovered>().build().each([&](flecs::entity e) { hovered = e; });
   const glm::vec2 pointer = world.has<PointerPosition>() ? world.get<PointerPosition>().position : glm::vec2{0.0F};
-  const float now = widgetSeconds(world);
+  const double now = widgetSeconds(world);
   ContextMenu& m = menu.ensure<ContextMenu>();
   const glm::vec2 from = m.aimFrom;
   m.aimFrom = pointer;
@@ -300,7 +300,7 @@ void followHover(flecs::entity menu) {
   if (aimingAtSubmenu(m, level, from, pointer)) {
     m.pendingSince = now;  // still heading for the submenu
   }
-  const float waited = now - m.pendingSince;
+  const auto waited = static_cast<float>(now - m.pendingSince);
   if (waited < m.submenuDelay) {
     requestFrame(world, m.submenuDelay - waited);
     return;

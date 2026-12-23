@@ -61,7 +61,7 @@ struct PersistRestored {};
 struct PendingScroll {
   glm::vec2 offset{0.0F};
   glm::vec2 shown{0.0F};
-  float since{-1.0F};
+  double since{-1.0};
 };
 
 /// How long a saved scroll offset waits for content long enough to reach it.
@@ -89,7 +89,7 @@ void restorePersisted(const flecs::world& world, const SettingsStore& store, fle
 /// Applies the pending scroll offsets whose content is now large enough, or whose wait
 /// (kScrollWaitSeconds from `seconds` of the update that first saw them) is over; returns
 /// whether any was applied (their containers need layout again).
-bool applyPendingScrolls(const flecs::world& world, float seconds);
+bool applyPendingScrolls(const flecs::world& world, double seconds);
 /// Writes the view state of every restored Persist entity into `store`.
 void savePersisted(const flecs::world& world, SettingsStore& store);
 

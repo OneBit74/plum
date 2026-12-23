@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <numbers>
 #include <string>
 #include <vector>
 
@@ -19,6 +20,8 @@
 namespace sandbox {
 
 namespace {
+
+constexpr float kTurn = 2.0F * std::numbers::pi_v<float>;  // a full cycle of std::sin
 
 // A soft disc of `size` pixels in a hue picked by `index`.
 ImageData makeDot(int index, std::uint32_t size) {
@@ -169,7 +172,7 @@ void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images)
             if (time.frame % 8 == 0 && step * 37 % 64 == i) {
               dot.image = images.add(makeDot(step, static_cast<std::uint32_t>(12 + (step * 13 % 49))));
             }
-            dot.size = glm::vec2{18.0F * (1.0F + (0.25F * std::sin(time.seconds * 2.0F + column * 0.4F + row)))};
+            dot.size = glm::vec2{18.0F * (1.0F + (0.25F * std::sin(time.phase(3.0F) * kTurn + column * 0.4F + row)))};
           }});
   }
   // The last frame's renderer statistics, the CPU use and frames per second (filled in by
@@ -201,8 +204,8 @@ flecs::entity buildCard(flecs::entity root) {
                                    DemoMotion{},
                                    Animated{[](flecs::entity e, const AnimationTime& time) {
                                      Transform2D& transform = e.ensure<Transform2D>();
-                                     transform.rotation = 0.12F * std::sin(time.seconds);
-                                     transform.scale = glm::vec2{1.0F + (0.05F * std::sin(time.seconds * 1.3F))};
+                                     transform.rotation = 0.12F * std::sin(time.phase(6.0F) * kTurn);
+                                     transform.scale = glm::vec2{1.0F + (0.05F * std::sin(time.phase(4.8F) * kTurn))};
                                      e.modified<Transform2D>();
                                    }})
                                  .set_name("card");

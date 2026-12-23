@@ -439,7 +439,7 @@ void AssetBrowser::readFolders() {
   }
 }
 
-void AssetBrowser::refresh(float seconds) {
+void AssetBrowser::refresh(double seconds) {
   if (!isShown(split_)) {
     return;
   }

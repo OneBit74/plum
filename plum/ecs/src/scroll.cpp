@@ -330,12 +330,12 @@ glm::vec4 scrollbarThumb(const ScrollContainer& scroll, int axis) {
   return {origin, size};
 }
 
-float ScrollInteraction::heldFactor(const KeyEvent& key, float seconds) {
+float ScrollInteraction::heldFactor(const KeyEvent& key, double seconds) {
   if (key.action != KeyAction::Repeat || key.key != heldKey_) {
     heldKey_ = key.key;
     heldSince_ = seconds;
   }
-  const float held = seconds - heldSince_;
+  const auto held = static_cast<float>(seconds - heldSince_);
   if (!std::isfinite(held)) {
     return 1.0F;  // no clock
   }
@@ -344,12 +344,12 @@ float ScrollInteraction::heldFactor(const KeyEvent& key, float seconds) {
 }
 
 void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, flecs::entity focused,
-                               std::span<const InputEvent> events, float seconds) {
+                               std::span<const InputEvent> events, double seconds) {
   PLUM_ZONE_SCOPED_N("ScrollInteraction::update");
   const bool timed = !std::isnan(seconds);
   float dt = 1.0F / 60.0F;
   if (timed) {
-    dt = std::isnan(lastSeconds_) ? 0.0F : std::clamp(seconds - lastSeconds_, 0.0F, 0.1F);
+    dt = std::isnan(lastSeconds_) ? 0.0F : std::clamp(static_cast<float>(seconds - lastSeconds_), 0.0F, 0.1F);
     lastSeconds_ = seconds;
   }
   // Button changes in order (a tap shorter than a frame still pages): a press on a

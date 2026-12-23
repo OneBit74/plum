@@ -36,11 +36,11 @@ bool takeWidgetsChanged(flecs::world& world) {
   return pending;
 }
 
-float widgetSeconds(const flecs::world& world) {
+double widgetSeconds(const flecs::world& world) {
   if (const AnimationClock* clock = world.try_get<AnimationClock>(); clock != nullptr && clock->started) {
     return clock->last.seconds;
   }
-  return std::chrono::duration<float>(std::chrono::steady_clock::now().time_since_epoch()).count();
+  return std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
 }
 
 // A part's box: an explicit color, or a theme role (resolved when drawing, so theme

@@ -372,11 +372,11 @@ void onRowClick(flecs::entity row, Click& click) {
   }
   const SelectionGesture gesture = choosesSeveral(t) ? selectionGesture(click.modifiers, shortcutStyleOf(tree.world())) : SelectionGesture{};
   const bool plain = gesture == SelectionGesture{};
-  const float now = widgetSeconds(tree.world());
-  const bool twice = plain && t.lastClickKey == key && t.lastClickTime >= 0.0F && now - t.lastClickTime < kDoubleClickSeconds;
+  const double now = widgetSeconds(tree.world());
+  const bool twice = plain && t.lastClickKey == key && t.lastClickTime >= 0.0 && now - t.lastClickTime < kDoubleClickSeconds;
   TreeView& state = tree.ensure<TreeView>();
   state.lastClickKey = key;
-  state.lastClickTime = twice || !plain ? -1.0F : now;
+  state.lastClickTime = twice || !plain ? -1.0 : now;
   select(tree, key, true, gesture);
   if (twice) {
     if (parent) {
@@ -692,8 +692,8 @@ void onTreeText(flecs::entity tree, TextInput& input) {
     return;
   }
   TreeView& t = tree.ensure<TreeView>();
-  const float now = widgetSeconds(tree.world());
-  if (now - t.lastTyped > kSearchPause || t.lastTyped < 0.0F) {
+  const double now = widgetSeconds(tree.world());
+  if (now - t.lastTyped > kSearchPause || t.lastTyped < 0.0) {
     t.search.clear();
   }
   t.lastTyped = now;
@@ -792,7 +792,7 @@ std::optional<std::uint64_t> itemToOpen(const flecs::world& world, const TreeVie
       over = drag.target;
     }
   }
-  const float now = widgetSeconds(world);
+  const double now = widgetSeconds(world);
   if (over != drag.over) {
     drag.over = over;
     drag.overSince = now;
@@ -800,7 +800,7 @@ std::optional<std::uint64_t> itemToOpen(const flecs::world& world, const TreeVie
   if (!over) {
     return std::nullopt;
   }
-  const float left = kOpenAfter - (now - drag.overSince);
+  const float left = kOpenAfter - static_cast<float>(now - drag.overSince);
   if (left > 0.0F) {
     requestFrame(world, left);  // the pointer may rest until then
     return std::nullopt;

@@ -100,11 +100,11 @@ PointerState carriedOver(const PointerState& pointer, Held held, const Hit& hit,
 
 }  // namespace
 
-UiInput uiInput(IWindow& window, float seconds) {
+UiInput uiInput(IWindow& window, double seconds) {
   return {.pointer = window.pointer(), .events = window.inputEvents(), .gamepads = window.gamepads(), .seconds = seconds, .window = &window};
 }
 
-UiInput uiInput(const HostInput& input, float seconds) {
+UiInput uiInput(const HostInput& input, double seconds) {
   return {.pointer = input.pointer(), .events = input.events(), .gamepads = input.gamepads(), .seconds = seconds};
 }
 
@@ -231,7 +231,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
 }
 
 // What changes the world before any window is looked at.
-void UiSystem::updateWorldState(flecs::entity root, float seconds, IRenderer& renderer) {
+void UiSystem::updateWorldState(flecs::entity root, double seconds, IRenderer& renderer) {
   flecs::world world = root.world();
   runPosted(world);  // what other threads handed over (UiPoster)
   updateTemplates(world);  // changes reach the instances before anything reads them
@@ -388,7 +388,7 @@ void UiSystem::sendMenus(flecs::world& world, IWindow* window) const {
 }
 
 // Pointer, focus and keys, text fields: from here event handlers run.
-void UiSystem::deliverInput(std::vector<Frame>& frames, flecs::world& world, float seconds, IRenderer& renderer) {
+void UiSystem::deliverInput(std::vector<Frame>& frames, flecs::world& world, double seconds, IRenderer& renderer) {
   for (Frame& frame : frames) {
     if (!frame.root.is_alive()) {
       continue;  // a handler of another window deleted it
@@ -479,7 +479,7 @@ void UiSystem::sendAccessTrees(flecs::entity root, IRenderer& renderer) {
 }
 
 // View state, the main window's place and the persistent States; writes the store when due.
-void UiSystem::saveSettings(flecs::world& world, float seconds) {
+void UiSystem::saveSettings(flecs::world& world, double seconds) {
   savePersisted(world, *settings_);  // view state of Persist entities
   if (!mainWindowKey_.empty() && mainWindow_ != nullptr && system_ != nullptr && system_->supportsWindows()) {
     saveWindowGeometry(*mainWindow_, *settings_, mainWindowKey_, system_->placesWindows());

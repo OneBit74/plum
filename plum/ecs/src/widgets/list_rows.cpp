@@ -66,7 +66,7 @@ struct ListData {
   std::optional<std::uint64_t> reveal;
   // The last click, for double clicks.
   std::uint64_t clicked{0};
-  float clickedAt{-1.0F};
+  double clickedAt{-1.0};
 };
 
 // On the widget (the list, the table), which outlives its rows.
@@ -137,11 +137,11 @@ void onRowClick(flecs::entity row, Click& click) {
   click.handled = true;
   const auto [key, index] = row.get<ListRow>();
   const SelectionGesture gesture = selectionGesture(click.modifiers, shortcutStyleOf(list.world()));
-  const float now = widgetSeconds(list.world());
+  const double now = widgetSeconds(list.world());
   const bool plain = gesture == SelectionGesture{};
-  const bool twice = plain && data->clicked == key && data->clickedAt >= 0.0F && now - data->clickedAt < kDoubleClickSeconds;
+  const bool twice = plain && data->clicked == key && data->clickedAt >= 0.0 && now - data->clickedAt < kDoubleClickSeconds;
   data->clicked = key;
-  data->clickedAt = twice || !plain ? -1.0F : now;
+  data->clickedAt = twice || !plain ? -1.0 : now;
   selectByUser(list, *data, key, gesture);
   if (twice && alive(list)) {
     list.emit<ListActivated>({.key = key, .index = index});

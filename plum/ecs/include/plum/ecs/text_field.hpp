@@ -75,10 +75,10 @@ struct TextField {
   static constexpr std::size_t kNoLineEnd = static_cast<std::size_t>(-1);
   std::size_t caretLineEnd{kNoLineEnd};  // the caret, when it stands at the end of a line that
                                          // wraps there, not at the start of the next
-  float lastActivity{0.0F};            // seconds of the last edit or caret move
+  double lastActivity{0.0};            // seconds of the last edit or caret move
   bool caretVisible{false};
   bool dragging{false};
-  float lastPressTime{-1.0F};          // for double clicks
+  double lastPressTime{-1.0};          // for double clicks
   bool revealCaret{true};              // scroll to the caret on the next update
   std::string shown{};                 // what is drawn when that is not the text: a password
                                        // field's bullets, or the text with `composition` in it
@@ -107,7 +107,7 @@ void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard);
 /// from the mouse, blinks the caret and scrolls to keep it in view. With `root` (several
 /// windows: the pointer is one window's), only the fields under it.
 void updateTextFields(flecs::world& world, const PointerInteraction& interaction,
-                      const PointerState& pointer, float seconds, const IRenderer& renderer,
+                      const PointerState& pointer, double seconds, const IRenderer& renderer,
                       flecs::entity root = {});
 
 /// The scrollbar thumb of a multi-line field in its local space (left, top, width,

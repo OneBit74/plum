@@ -46,7 +46,7 @@ class DetailPanel {
   /// gained or lost components, and brings the editors up to the application's values.
   /// `seconds`: the frame's time (the template and what an instance does differently are
   /// looked at after an edit, else about twice a second).
-  void refresh(float seconds);
+  void refresh(double seconds);
 
   /// The editor of `path` of `component` (see FieldEditor); invalid when not shown.
   [[nodiscard]] flecs::entity editor(flecs::entity component, std::string_view path) const {
@@ -154,7 +154,7 @@ class DetailPanel {
   // edits, and when.
   flecs::entity lookedFor_;
   int lookedAfter_{-1};
-  float lookedAt_{0.0F};
+  double lookedAt_{0.0};
   float changesHeight_{0.0F};  // of the list when the scroll position was last held
   flecs::entity heldFor_;
   flecs::entity content_;  // rebuilt for each entity and each change of its components

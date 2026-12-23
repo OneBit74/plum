@@ -76,7 +76,7 @@ Scene::Scene(flecs::world& world, UiSystem& ui, const SceneServices& services) :
   inspectorReporter_.emplace(ui, root_);
 }
 
-void Scene::update(IWindow& window, float seconds, IRenderer& target) {
+void Scene::update(IWindow& window, double seconds, IRenderer& target) {
   ++frame_;
   updateAccessView(root_, *access_, target.contentScale());  // the Gallery's screen-reader page
   // The Full screen switch shows the window's state, whoever changed it.

@@ -703,7 +703,7 @@ int main() {
   app->setWindowSystem(windows);  // input in any window wakes the loop
   app->run([&](plum::IRenderer& renderer) {
     // The application's clock: it stops while the app is paused (see "The frame loop").
-    const auto seconds = static_cast<float>(app->seconds());
+    const double seconds = app->seconds();
     ui.update(root, plum::uiInput(*window, seconds), renderer);
     // your logic: react to tags, change components (see the frame loop below)
     ui.draw(root, renderer);
@@ -2408,7 +2408,10 @@ own included, or delete entities.
 | `paused` | `bool` | `false` | Not called, and asks for no frames. An `Animated` that is not paused asks for a frame every frame (see [On-demand frames](#on-demand-frames)), except inside a `Hidden` subtree. |
 
 `AnimationTime{seconds, delta, frame}`: the `seconds` given to `updateAnimations`, the
-seconds since the previous call (0 on the first) and the number of earlier calls. The
+seconds since the previous call (0 on the first) and the number of earlier calls.
+`seconds` is a `double`: a `float` counts in steps of 8 ms after a day and 62 ms after a week,
+which shows in a program left open. For motion that repeats, `time.phase(period)` is how far
+into its cycle it is, 0 to 1, as a `float`. The
 world singleton `AnimationClock` keeps the last time.
 
 ### State and bindings

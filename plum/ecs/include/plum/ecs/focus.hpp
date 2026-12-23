@@ -120,7 +120,7 @@ struct FocusNavigation {
 /// What FocusManager::update() needs of the gamepads besides their events.
 struct GamepadsNow {
   std::span<const Gamepad> gamepads{};  // for the left stick
-  float seconds{std::numeric_limits<float>::quiet_NaN()};  // monotonic; NaN: held ones do not repeat
+  double seconds{std::numeric_limits<double>::quiet_NaN()};  // monotonic; NaN: held ones do not repeat
 };
 
 enum class FocusDirection : std::uint8_t { Left,
@@ -180,13 +180,13 @@ class FocusManager {
   void deliverGamepad(flecs::entity root, flecs::entity modal, const GamepadEvent& event);
   void followStick(flecs::entity root, flecs::entity modal, std::span<const Gamepad> gamepads);
   void moveByGamepad(flecs::entity root, flecs::entity modal, FocusDirection direction, KeyAction action);
-  void repeatHeldGamepad(flecs::entity root, flecs::entity modal, float seconds);
+  void repeatHeldGamepad(flecs::entity root, flecs::entity modal, double seconds);
 
   // The direction a gamepad holds, and when it moves the focus again (NaN: unset yet).
   struct PadHeld {
     FocusDirection direction{FocusDirection::Down};
     bool stick{false};  // else the D-pad
-    float next{std::numeric_limits<float>::quiet_NaN()};
+    double next{std::numeric_limits<double>::quiet_NaN()};
   };
   std::optional<PadHeld> padHeld_;
   std::optional<FocusDirection> stick_;  // where the left stick is pushed

@@ -38,7 +38,7 @@ struct ChoiceParts {
 // animation clock.
 struct KnobSlide {
   float at{-1.0F};       // -1: not placed yet (the first update puts it in place)
-  float seen{0.0F};      // clock seconds of the last update
+  double seen{0.0};      // clock seconds of the last update
   bool moving{false};    // sliding since an earlier frame
 };
 constexpr float kSlideSeconds = 0.15F;
@@ -134,14 +134,14 @@ void updateToggle(flecs::entity e) {
   // the first time) it jumps.
   KnobSlide& slide = e.ensure<KnobSlide>();
   const AnimationClock* clock = e.world().try_get<AnimationClock>();
-  const float now = clock != nullptr && clock->started ? clock->last.seconds : 0.0F;
+  const double now = clock != nullptr && clock->started ? clock->last.seconds : 0.0;
   const float target = t.on ? 1.0F : 0.0F;
   if (slide.at < 0.0F || clock == nullptr || !clock->started || hiddenInTree(e)) {
     slide.at = target;
     slide.moving = false;
   } else if (slide.at != target) {
     if (slide.moving) {
-      const float step = std::max(now - slide.seen, 0.0F) / kSlideSeconds;
+      const float step = std::max(static_cast<float>(now - slide.seen), 0.0F) / kSlideSeconds;
       slide.at = slide.at < target ? std::min(slide.at + step, target) : std::max(slide.at - step, target);
     }
     // Starting from rest, the slide counts from this frame (the previous one may have been

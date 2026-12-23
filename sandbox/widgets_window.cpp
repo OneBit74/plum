@@ -139,7 +139,7 @@ void progressPage(flecs::entity page) {
   spawn(page,
         ProgressBar{},
         Animated{[percent](flecs::entity self, const AnimationTime& time) {
-          const float value = std::fmod(time.seconds / 6.0F, 1.0F);
+          const float value = time.phase(6.0F);
           self.ensure<ProgressBar>().value = value;
           percent.ensure<TextVisual>().text = "Download " + std::to_string(static_cast<int>(value * 100.0F)) + " %";
         }});

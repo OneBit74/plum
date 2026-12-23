@@ -45,16 +45,16 @@ struct UiInput {
   std::span<const InputEvent> events{};  // valid for the call (IWindow keeps them until the next poll)
   std::span<const Gamepad> gamepads{};   // valid as long; their buttons' changes are in `events`
   /// A monotonic time in seconds: animations, caret blinking, smooth scrolling.
-  float seconds{0.0F};
+  double seconds{0.0};
   /// The window the input is from: told where text is typed, for input methods (null: the
   /// one given to setWindowSystem(), if any).
   IWindow* window{nullptr};
 };
 
 /// The window's pointer and the events of its last pollEvents(), at `seconds`.
-[[nodiscard]] UiInput uiInput(IWindow& window, float seconds);
+[[nodiscard]] UiInput uiInput(IWindow& window, double seconds);
 /// What a program with windows of its own collected (valid until `input`'s nextFrame()).
-[[nodiscard]] UiInput uiInput(const HostInput& input, float seconds);
+[[nodiscard]] UiInput uiInput(const HostInput& input, double seconds);
 
 /// The whole UI frame in one place: registers every UI component and runs the per-frame
 /// steps in the order they depend on each other, so applications need not know it:
@@ -271,7 +271,7 @@ class UiSystem {
   };
   // The steps of update(), in their order (syncNativeWindows after the first; layout before
   // applyAccessRequests, and again after endInput when something changed).
-  void updateWorldState(flecs::entity root, float seconds, IRenderer& renderer);
+  void updateWorldState(flecs::entity root, double seconds, IRenderer& renderer);
   // Changed templates to their instances, then the behaviors of new and changed ones; whether
   // there were any (false without templates).
   bool updateTemplates(flecs::world& world) const;
@@ -283,13 +283,13 @@ class UiSystem {
   void sendMenus(flecs::world& world, IWindow* window) const;
   // The input state of the window or texture that `entity` is in.
   [[nodiscard]] const detail::WindowInput& inputOf(flecs::entity entity) const;
-  static void deliverInput(std::vector<Frame>& frames, flecs::world& world, float seconds, IRenderer& renderer);
+  static void deliverInput(std::vector<Frame>& frames, flecs::world& world, double seconds, IRenderer& renderer);
   static bool endInput(std::vector<Frame>& frames);
   static void placeFollowers(flecs::world& world);
   static void updateTextInput(std::vector<Frame>& frames);
   [[nodiscard]] bool accessConnected() const;
   void sendAccessTrees(flecs::entity root, IRenderer& renderer);
-  void saveSettings(flecs::world& world, float seconds);
+  void saveSettings(flecs::world& world, double seconds);
   // Dev tools' own layout roots, if any (setDevRoots).
   void addDevRoots(std::vector<flecs::entity>& roots) const;
   // NativeWindow entities get and keep their window: an OS window, or where none can be made

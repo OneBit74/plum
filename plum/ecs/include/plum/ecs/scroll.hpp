@@ -87,7 +87,7 @@ class ScrollInteraction {
   /// (the default) turns smoothing off: new offsets apply at once.
   void update(flecs::entity root, const PointerState& pointer, flecs::entity focused,
               std::span<const InputEvent> events = {},
-              float seconds = std::numeric_limits<float>::quiet_NaN());
+              double seconds = std::numeric_limits<double>::quiet_NaN());
 
   /// The container whose scrollbar thumb is being dragged, or an invalid entity.
   [[nodiscard]] flecs::entity draggingBar() const { return barContainer_; }
@@ -100,11 +100,11 @@ class ScrollInteraction {
   int barAxis_{1};
   float barGrab_{0.0F};         // pointer - thumb start along the axis, at the press
   // How much further than one step an arrow key goes that has been held (repeats).
-  float heldFactor(const KeyEvent& key, float seconds);
+  float heldFactor(const KeyEvent& key, double seconds);
 
   Key heldKey_{Key::Unknown};   // the arrow key being held, and since when
-  float heldSince_{0.0F};
-  float lastSeconds_{std::numeric_limits<float>::quiet_NaN()};
+  double heldSince_{0.0};
+  double lastSeconds_{std::numeric_limits<double>::quiet_NaN()};
 };
 
 namespace detail {

@@ -270,7 +270,7 @@ void submitMaterial(flecs::entity entity, const MaterialVisual& visual, const Bo
   float time = 0.0F;
   if (material.usesTime) {
     const AnimationClock* clock = world.try_get<AnimationClock>();
-    time = clock != nullptr ? clock->last.seconds : 0.0F;
+    time = clock != nullptr ? static_cast<float>(std::fmod(clock->last.seconds, double{kMaterialTimePeriod})) : 0.0F;
     // It moves: frames, as long as some of it is in the window and its clips.
     const glm::vec2 half = box.size * 0.5F;
     ClipRect shown = intersect(transformedBounds(box.transform, box.center - half, box.center + half),

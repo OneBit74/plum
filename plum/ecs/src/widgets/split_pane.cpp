@@ -174,9 +174,9 @@ flecs::entity makeDivider(flecs::entity split) {
     bool twice = false;
     if (held.released) {
       drag.held = false;
-      const float now = widgetSeconds(split.world());
-      twice = !drag.moved && drag.lastClick >= 0.0F && now - drag.lastClick < kDoubleClickSeconds;
-      drag.lastClick = drag.moved || twice ? -1.0F : now;
+      const double now = widgetSeconds(split.world());
+      twice = !drag.moved && drag.lastClick >= 0.0 && now - drag.lastClick < kDoubleClickSeconds;
+      drag.lastClick = drag.moved || twice ? -1.0 : now;
     }
     divider.ensure<DividerDrag>() = drag;
     if (drag.moved) {

@@ -125,7 +125,7 @@ void DetailPanel::show(flecs::entity entity) {
   requestFrame(panel_.world());  // built before the Inspector's next update
 }
 
-void DetailPanel::refresh(float seconds) {
+void DetailPanel::refresh(double seconds) {
   if (target_.is_valid() && !target_.is_alive()) {
     target_ = {};
     built_ = false;

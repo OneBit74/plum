@@ -140,7 +140,7 @@ void TemplatePanel::say(const std::string& text) {
   }
 }
 
-void TemplatePanel::refresh(flecs::world app, flecs::entity selected, int writes, float seconds) {
+void TemplatePanel::refresh(flecs::world app, flecs::entity selected, int writes, double seconds) {
   root_ = templateScope(app);
   selected_ = selected;
   current_ = templateHolding(selected);

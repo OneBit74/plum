@@ -40,6 +40,22 @@ TEST_F(AnimationTest, CallbacksRunEveryUpdateWithTheClock) {
   EXPECT_FLOAT_EQ(spinner.get<plum::Transform2D>().rotation, 2.5F);
 }
 
+TEST_F(AnimationTest, StaysSmoothInAProgramLeftOpenForAMonth) {
+  constexpr double kMonth = 30.0 * 24.0 * 3600.0;
+  std::vector<plum::AnimationTime> seen;
+  world.entity().set<plum::Animated>({[&](flecs::entity, const plum::AnimationTime& time) { seen.push_back(time); }});
+  const flecs::entity moving = world.entity().set<plum::Transform2D>({});
+  plum::animate(moving, plum::Tween{.field = plum::field(&plum::Transform2D::rotation), .to = 1.0F, .seconds = 1.0F, .ease = plum::ease::linear});
+  for (int i = 0; i <= 30; ++i) {
+    plum::updateAnimations(world, kMonth + (i / 60.0));
+    EXPECT_NEAR(moving.get<plum::Transform2D>().rotation, static_cast<float>(i) / 60.0F, 1e-4F);
+    EXPECT_NEAR(seen.back().phase(2.0F), static_cast<float>(i) / 120.0F, 1e-4F);
+    if (i > 0) {
+      EXPECT_NEAR(seen.back().delta, 1.0F / 60.0F, 1e-5F);
+    }
+  }
+}
+
 TEST_F(AnimationTest, CallbacksMayChangeComponentsAndDeleteEntities) {
   int victimRuns = 0;
   const flecs::entity victim =

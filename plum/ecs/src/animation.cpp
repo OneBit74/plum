@@ -43,8 +43,8 @@ struct AnimationTrack {
   AnimatedField field{};
   std::variant<Tween, Rate, Transition, Spring> spec{};
   bool started{false};    // has seen an update (Tween: its start time; Rate/Spring: `last`)
-  float start{0.0F};      // Tween, Transition: when the run started (clock seconds)
-  float last{0.0F};       // Rate, Spring: the time of the last step
+  double start{0.0};      // Tween, Transition: when the run started (clock seconds)
+  double last{0.0};       // Rate, Spring: the time of the last step
   glm::vec4 from{0.0F};   // Tween, Transition: where the move started
   glm::vec4 to{0.0F};     // Tween: the end value; Transition, Spring: the target
   glm::vec4 shown{0.0F};  // Transition, Spring: the value last written (or seen)
@@ -55,7 +55,7 @@ struct AnimationTrack {
 struct EntityAnimations {
   std::vector<AnimationTrack> tracks{};
   bool paused{false};
-  float pausedAt{0.0F};
+  double pausedAt{0.0};
 };
 
 // Every entity's field animations (a world singleton). Kept outside the entities so that
@@ -131,9 +131,9 @@ constexpr float kSpringMaxGap = 1.0F;
 
 AnimationTracks* tracksOf(flecs::world world) { return world.try_get_mut<AnimationTracks>(); }
 
-float now(const flecs::world& world) {
+double now(const flecs::world& world) {
   const AnimationClock* clock = world.try_get<AnimationClock>();
-  return clock != nullptr && clock->started ? clock->last.seconds : 0.0F;
+  return clock != nullptr && clock->started ? clock->last.seconds : 0.0;
 }
 
 bool same(glm::vec4 a, glm::vec4 b, int size) {
@@ -193,7 +193,7 @@ glm::vec4 valueFor(const FieldValue& value, const AnimatedField& field) {
 
 // A change code made to a followed field: move from what is shown towards it. `writeBack`:
 // put the shown value back at once (otherwise the caller writes the next value).
-bool follow(flecs::entity e, AnimationTrack& track, float time, bool writeBack) {
+bool follow(flecs::entity e, AnimationTrack& track, double time, bool writeBack) {
   const glm::vec4 value = track.field.read(e);
   if (same(value, track.shown, track.field.size())) {
     return false;
@@ -218,12 +218,12 @@ struct Step {
   float frameIn{-1.0F};  // asks for a frame in this many seconds (< 0: none)
 };
 
-Step stepTween(const Tween& tween, AnimationTrack& track, float time) {
+Step stepTween(const Tween& tween, AnimationTrack& track, double time) {
   if (!track.started) {
     track.started = true;
     track.start = time;
   }
-  const float local = time - track.start - std::max(tween.delay, 0.0F);
+  const auto local = static_cast<float>(time - track.start - std::max(tween.delay, 0.0F));
   if (local < 0.0F) {
     return {.frameIn = -local};
   }
@@ -241,23 +241,23 @@ Step stepTween(const Tween& tween, AnimationTrack& track, float time) {
   return {.write = glm::mix(track.from, track.to, eased), .frameIn = 0.0F};
 }
 
-Step stepRate(flecs::entity e, const Rate& rate, AnimationTrack& track, float time) {
+Step stepRate(flecs::entity e, const Rate& rate, AnimationTrack& track, double time) {
   if (!track.started) {
     track.started = true;
     track.last = time;
     return {.frameIn = 0.0F};
   }
-  const float delta = time - track.last;
+  const auto delta = static_cast<float>(time - track.last);
   track.last = time;
   return {.write = track.field.read(e) + (valueFor(rate.perSecond, track.field) * delta), .frameIn = 0.0F};
 }
 
-Step stepTransition(flecs::entity e, const Transition& transition, AnimationTrack& track, float time) {
+Step stepTransition(flecs::entity e, const Transition& transition, AnimationTrack& track, double time) {
   follow(e, track, time, false);
   if (!track.moving) {
     return {};
   }
-  const float progress = transition.seconds > 0.0F ? (time - track.start) / transition.seconds : 1.0F;
+  const float progress = transition.seconds > 0.0F ? static_cast<float>(time - track.start) / transition.seconds : 1.0F;
   if (progress >= 1.0F) {
     track.moving = false;
     track.shown = track.to;
@@ -267,13 +267,13 @@ Step stepTransition(flecs::entity e, const Transition& transition, AnimationTrac
   return {.write = track.shown, .frameIn = 0.0F};
 }
 
-Step stepSpring(flecs::entity e, const Spring& spring, AnimationTrack& track, float time) {
+Step stepSpring(flecs::entity e, const Spring& spring, AnimationTrack& track, double time) {
   follow(e, track, time, false);
   if (!track.moving) {
     return {};
   }
   const int size = track.field.size();
-  float gap = time - track.last;
+  auto gap = static_cast<float>(time - track.last);
   track.last = time;
   glm::vec4 x = track.shown;
   glm::vec4 v = track.velocity;
@@ -305,7 +305,7 @@ void advanceTracks(flecs::world& world) {
   if (all == nullptr || all->entities.empty()) {
     return;
   }
-  const float time = now(world);
+  const double time = now(world);
   // Keys first: writes run observers, and those may start or stop animations anywhere.
   std::vector<flecs::entity_t> ids;
   ids.reserve(all->entities.size());
@@ -447,14 +447,14 @@ void pauseAnimations(flecs::entity e, bool paused) {
   if (animations.paused == paused) {
     return;
   }
-  const float time = now(e.world());
+  const double time = now(e.world());
   animations.paused = paused;
   if (paused) {
     animations.pausedAt = time;
     return;
   }
   // Resumed: the time spent paused does not count.
-  const float pause = time - animations.pausedAt;
+  const double pause = time - animations.pausedAt;
   for (AnimationTrack& track : animations.tracks) {
     track.start += pause;
     track.last += pause;
@@ -497,12 +497,12 @@ void registerAnimationComponents(flecs::world& world) {
   }
 }
 
-void updateAnimations(flecs::world& world, float seconds) {
+void updateAnimations(flecs::world& world, double seconds) {
   PLUM_ZONE_SCOPED;
   AnimationClock& clock = world.ensure<AnimationClock>();
   AnimationTime time{.seconds = seconds};
   if (clock.started) {
-    time.delta = seconds - clock.last.seconds;
+    time.delta = static_cast<float>(seconds - clock.last.seconds);
     time.frame = clock.last.frame + 1;
   }
   clock.last = time;
@@ -534,7 +534,7 @@ bool updateAnimationTargets(flecs::world& world) {
   if (all == nullptr) {
     return false;
   }
-  const float time = now(world);
+  const double time = now(world);
   std::vector<std::pair<flecs::entity, AnimatedField>> changed;
   for (auto& [id, animations] : all->entities) {
     const flecs::entity e{world, id};

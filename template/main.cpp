@@ -105,7 +105,7 @@ int main() {
   app->setWindowSystem(windows);  // input in any window wakes the loop
   app->setOnDemand(true);  // draw only when something changes
   app->run([&](plum::IRenderer& renderer) {
-    ui.update(root, plum::uiInput(*window, static_cast<float>(app->seconds())), renderer);
+    ui.update(root, plum::uiInput(*window, app->seconds()), renderer);
     ui.draw(root, renderer);
     app->requestFrameIn(plum::UiSystem::nextFrameIn(world));
   });

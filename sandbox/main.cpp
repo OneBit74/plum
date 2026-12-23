@@ -175,7 +175,7 @@ int main() {
     app->run([&](IRenderer& target) {
       // The application's clock stops while it is paused (minimized, a hidden page), so
       // animations continue where they were.
-      const auto seconds = static_cast<float>(app->seconds());
+      const double seconds = app->seconds();
       scene.update(*window, seconds, target);
       PLUM_ZONE_SCOPED_N("Sandbox stats and draw");
       // Statistics of the previous frame, the CPU use and the frame rate (web: no CPU figure).
@@ -186,10 +186,10 @@ int main() {
 #if defined(__EMSCRIPTEN__)
       // No CPU figure in a browser; frames per second counted here.
       static int counted = 0;
-      static float countStart = seconds;
+      static double countStart = seconds;
       ++counted;
-      if (seconds - countStart >= 1.0F) {
-        framesPerSecond = static_cast<float>(counted) / (seconds - countStart);
+      if (seconds - countStart >= 1.0) {
+        framesPerSecond = static_cast<float>(counted / (seconds - countStart));
         counted = 0;
         countStart = seconds;
       }

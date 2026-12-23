@@ -435,7 +435,7 @@ void FocusManager::followStick(flecs::entity root, flecs::entity modal, std::spa
   }
 }
 
-void FocusManager::repeatHeldGamepad(flecs::entity root, flecs::entity modal, float seconds) {
+void FocusManager::repeatHeldGamepad(flecs::entity root, flecs::entity modal, double seconds) {
   constexpr float kDelay = 0.4F;      // s until the first repeat
   constexpr float kInterval = 0.11F;  // s between two
   if (!padHeld_ || std::isnan(seconds)) {
@@ -452,7 +452,7 @@ void FocusManager::repeatHeldGamepad(flecs::entity root, flecs::entity modal, fl
     movedByHeld_ = true;
     moveByGamepad(root, modal, padHeld_->direction, KeyAction::Repeat);
   }
-  requestFrame(root.world(), padHeld_->next - seconds);
+  requestFrame(root.world(), static_cast<float>(padHeld_->next - seconds));
 }
 
 void FocusManager::updateRing(const flecs::world& world) {

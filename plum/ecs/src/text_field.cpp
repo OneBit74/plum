@@ -612,7 +612,7 @@ void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard) {
 }
 
 void updateTextFields(flecs::world& world, const PointerInteraction& interaction,
-                      const PointerState& pointer, float seconds, const IRenderer& renderer,
+                      const PointerState& pointer, double seconds, const IRenderer& renderer,
                       flecs::entity root) {
   PLUM_ZONE_SCOPED;
   // A press in the field being composed in keeps what is shown (before the loop: a handler
@@ -728,11 +728,11 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
       field.lastActivity = seconds;
     }
     field.caretVisible = entity.has<Focused>() &&
-                         std::fmod(seconds - field.lastActivity, kBlinkPeriod) < kBlinkPeriod * 0.5F;
+                         std::fmod(static_cast<float>(seconds - field.lastActivity), kBlinkPeriod) < kBlinkPeriod * 0.5F;
     if (entity.has<Focused>()) {
       // The next blink: when the caret turns on or off.
       const float half = kBlinkPeriod * 0.5F;
-      requestFrame(world, half - std::fmod(seconds - field.lastActivity, half));
+      requestFrame(world, half - std::fmod(static_cast<float>(seconds - field.lastActivity), half));
     }
 
     // After edits and caret moves, scroll so the caret is in view (multi-line fields can

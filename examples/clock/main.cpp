@@ -200,7 +200,7 @@ int main() try {
   app->setOnDemand(true);  // draw only when something changes: here, once a second
   app->run([&](IRenderer& renderer) {
     show(clock, now());
-    ui.update(root, uiInput(*window, static_cast<float>(app->seconds())), renderer);
+    ui.update(root, uiInput(*window, app->seconds()), renderer);
     ui.draw(root, renderer);
     app->requestFrameIn(std::min<double>(UiSystem::nextFrameIn(world), untilNextSecond()));
   });

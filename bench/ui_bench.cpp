@@ -388,7 +388,7 @@ int main(int argc, char** argv) {
         renderer.setPartialRedraw(true);  // forgets the last frame
       }
       renderer.beginFrame(window.framebufferSize(), window.contentScale());
-      const float seconds = std::chrono::duration<float>(Clock::now() - start).count();
+      const double seconds = std::chrono::duration<double>(Clock::now() - start).count();
       // Live activity: the pointer sweeps down the list, a wheel step every 30 frames, a clock.
       PointerState pointer{.position = {500.0F, 80.0F + static_cast<float>((frame * 3) % 600)}, .inside = true};
       if (frame % 30 == 29 && !still && change == "clock") {

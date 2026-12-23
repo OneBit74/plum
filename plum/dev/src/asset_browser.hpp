@@ -74,7 +74,7 @@ class AssetBrowser {
 
   /// Before the Inspector's update: reads the folders and loads the preview when needed.
   /// Nothing while the panel's tab is in the background.
-  void refresh(float seconds);
+  void refresh(double seconds);
   /// After the Inspector's update: fits the image into its area.
   void fit();
   /// After the Inspector's draw, with the surface that shows the panel current: the
@@ -152,7 +152,7 @@ class AssetBrowser {
   std::vector<std::string> paths_;             // by key - 1
   std::set<std::string> closed_;               // folders closed by hand while a filter opens all
   int searched_{0};                            // files and folders the filter looked at
-  std::optional<float> readAt_;                // when the folders were last read
+  std::optional<double> readAt_;               // when the folders were last read
   std::string loaded_;                         // what the preview shows
   std::optional<Stamp> loadedStamp_;
   FontId loadedFont_{kNoFont};  // another one once the font was loaded again

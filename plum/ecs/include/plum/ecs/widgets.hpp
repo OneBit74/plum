@@ -470,7 +470,7 @@ struct ContextMenu {
   flecs::entity lastHovered{};   // hover changes move the highlight
   int pendingLevel{-1};          // a submenu switch waiting for submenuDelay: at this level,
   int pendingItem{-1};           // to this item (opens its submenu, or closes the open one)
-  float pendingSince{0.0F};      // widget clock seconds; re-armed while aiming at a submenu
+  double pendingSince{0.0};       // widget clock seconds; re-armed while aiming at a submenu
   glm::vec2 aimFrom{0.0F};       // the pointer one frame earlier (the safe triangle's apex)
 };
 /// Emitted on a ContextMenu or MenuBar when an item was chosen: `index` in its own (sub)menu,
@@ -655,9 +655,9 @@ struct TreeView {
 
   // Maintained by the widget.
   std::string search{};     // type-to-search letters so far
-  float lastTyped{-1.0F};   // widget clock seconds of the last letter
+  double lastTyped{-1.0};   // widget clock seconds of the last letter
   std::uint64_t lastClickKey{0};
-  float lastClickTime{-1.0F};
+  double lastClickTime{-1.0};
   /// The row to focus once it exists (focus follows the selection a frame later; further
   /// keys in the same frame count from here).
   std::optional<std::uint64_t> pendingFocus{};

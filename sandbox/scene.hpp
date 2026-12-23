@@ -38,7 +38,7 @@ class Scene {
   Scene& operator=(const Scene&) = delete;
 
   /// One frame with the input of `window`, up to drawing.
-  void update(plum::IWindow& window, float seconds, plum::IRenderer& target);
+  void update(plum::IWindow& window, double seconds, plum::IRenderer& target);
   [[nodiscard]] flecs::entity root() const { return root_; }
 
  private:

@@ -206,7 +206,7 @@ int main() try {
   Application* app = injector.get<Application*>();
   app->setOnDemand(true);  // a still picture: draw on input and resizes only
   app->run([&](IRenderer& renderer) {
-    ui.update(root, uiInput(*window, static_cast<float>(app->seconds())), renderer);
+    ui.update(root, uiInput(*window, app->seconds()), renderer);
     ui.draw(root, renderer);
     app->requestFrameIn(UiSystem::nextFrameIn(world));
   });

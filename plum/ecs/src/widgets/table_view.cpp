@@ -68,7 +68,7 @@ struct TableDivider {
   float pointer{0.0F};
   bool held{false};
   bool moved{false};       // the pointer went further than a click's wobble
-  float lastClick{-1.0F};  // widget time of the last click, -1: none
+  double lastClick{-1.0};  // widget time of the last click, -1: none
 };
 // A divider's line.
 struct TableDividerLine {};
@@ -160,9 +160,9 @@ void onDividerHeld(flecs::entity divider, const PointerHeld& held) {
   bool twice = false;
   if (held.released) {
     drag.held = false;
-    const float now = widgetSeconds(table.world());
-    twice = !drag.moved && drag.lastClick >= 0.0F && now - drag.lastClick < kDoubleClickSeconds;
-    drag.lastClick = drag.moved || twice ? -1.0F : now;
+    const double now = widgetSeconds(table.world());
+    twice = !drag.moved && drag.lastClick >= 0.0 && now - drag.lastClick < kDoubleClickSeconds;
+    drag.lastClick = drag.moved || twice ? -1.0 : now;
   }
   divider.ensure<TableDivider>() = drag;
   if (drag.moved) {
