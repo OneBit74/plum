@@ -544,6 +544,13 @@ in the same commit (see `CLAUDE.md`).
   the position differs) and removes unlisted children with their subtrees (forgotten from
   the Map). Engine focus is applied with `focus()` under a flag, so the focus listener
   reports only focus moves made by the screen reader. Requests are polled as text lines.
+- **Scrolling.** Each entity that scrolls (or whose widget has a scrolling part:
+  `AccessKind::scroller`, a table's body) tells offset and range in whole pixels, and only the
+  ways it can still go; the walk carries down whether it is inside a scroll container, whose
+  nodes offer `ScrollIntoView`. A page is PageDown's (`scrollByPages`), a step the wheel's.
+  Bringing the last existing row of a virtualized list into view moves the view on, so that
+  `rowsInView` makes the 8 after it; the asked-for row stays among those in view and so
+  keeps its entity.
 - **Requests.** The adapter queues requests (a mutex; other platforms call from other
   threads) and wakes the window; `UiSystem::update` turns them into the frame's input before
   pointer handling.

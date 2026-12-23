@@ -547,6 +547,9 @@ std::optional<AccessDescription> describeTable(flecs::entity table, AccessBuild&
   return d;
 }
 
+// The header goes sideways with the rows, not by itself.
+flecs::entity nothingOf(flecs::entity /*header*/) { return {}; }
+
 std::optional<AccessDescription> describeHeader(flecs::entity header, AccessBuild& /*build*/) {
   AccessDescription d = accessGroup(header, AccessRole::Row);
   d.node.rowIndex = 1;
@@ -571,7 +574,16 @@ std::optional<AccessDescription> describeHeaderCell(flecs::entity cell, AccessBu
   return d;
 }
 
-// The part with the rows is no node: they are the table's.
+// The part with the rows is no node: they are the table's, and so is their scrolling.
+flecs::entity rowsPartOf(flecs::entity table) {
+  flecs::entity rows;
+  table.children([&rows](flecs::entity child) {
+    if (child.has<TableRowsPart>()) {
+      rows = child;
+    }
+  });
+  return rows;
+}
 std::optional<AccessDescription> describeRowsPart(flecs::entity /*rows*/, AccessBuild& /*build*/) { return std::nullopt; }
 
 bool isTableRow(flecs::entity e) { return e.has<ListRow>() && e.parent().has<TableRowsPart>(); }
@@ -659,8 +671,8 @@ void registerTableView(flecs::world& world) {
   world.component<TableDividerLine>();
   persistComponent<TableView>(world, restoreTable, saveTable);
   // Before the list's: a table's rows have ListRow too.
-  addAccessKind(world, {.matches = isAccessKind<TableView>, .describe = describeTable});
-  addAccessKind(world, {.matches = isAccessKind<TableHeaderPart>, .describe = describeHeader});
+  addAccessKind(world, {.matches = isAccessKind<TableView>, .describe = describeTable, .scroller = rowsPartOf});
+  addAccessKind(world, {.matches = isAccessKind<TableHeaderPart>, .describe = describeHeader, .scroller = nothingOf});
   addAccessKind(world, {.matches = isAccessKind<TableHeaderCell>, .describe = describeHeaderCell});
   addAccessKind(world, {.matches = isAccessKind<TableRowsPart>, .describe = describeRowsPart});
   addAccessKind(world, {.matches = isTableRow, .describe = describeTableRow});

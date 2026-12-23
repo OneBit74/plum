@@ -256,6 +256,18 @@ accesskit_action actionOf(AccessAction action) {
       return ACCESSKIT_ACTION_COLLAPSE;
     case AccessAction::Custom:
       return ACCESSKIT_ACTION_CUSTOM_ACTION;
+    case AccessAction::ScrollIntoView:
+      return ACCESSKIT_ACTION_SCROLL_INTO_VIEW;
+    case AccessAction::ScrollUp:
+      return ACCESSKIT_ACTION_SCROLL_UP;
+    case AccessAction::ScrollDown:
+      return ACCESSKIT_ACTION_SCROLL_DOWN;
+    case AccessAction::ScrollLeft:
+      return ACCESSKIT_ACTION_SCROLL_LEFT;
+    case AccessAction::ScrollRight:
+      return ACCESSKIT_ACTION_SCROLL_RIGHT;
+    case AccessAction::SetScrollOffset:
+      return ACCESSKIT_ACTION_SET_SCROLL_OFFSET;
   }
   return ACCESSKIT_ACTION_CLICK;
 }
@@ -274,6 +286,18 @@ std::optional<AccessAction> fromAccessKit(accesskit_action action) {
       return AccessAction::Collapse;
     case ACCESSKIT_ACTION_CUSTOM_ACTION:
       return AccessAction::Custom;
+    case ACCESSKIT_ACTION_SCROLL_INTO_VIEW:
+      return AccessAction::ScrollIntoView;
+    case ACCESSKIT_ACTION_SCROLL_UP:
+      return AccessAction::ScrollUp;
+    case ACCESSKIT_ACTION_SCROLL_DOWN:
+      return AccessAction::ScrollDown;
+    case ACCESSKIT_ACTION_SCROLL_LEFT:
+      return AccessAction::ScrollLeft;
+    case ACCESSKIT_ACTION_SCROLL_RIGHT:
+      return AccessAction::ScrollRight;
+    case ACCESSKIT_ACTION_SET_SCROLL_OFFSET:
+      return AccessAction::SetScrollOffset;
     default: return std::nullopt;
   }
 }
@@ -311,6 +335,44 @@ void setPlace(accesskit_node* node, const AccessNode& n) {
   }
 }
 
+void setScroll(accesskit_node* node, const AccessScroll& scroll) {
+  if (scroll.range.x > 0.0F) {
+    accesskit_node_set_scroll_x(node, scroll.offset.x);
+    accesskit_node_set_scroll_x_min(node, 0.0);
+    accesskit_node_set_scroll_x_max(node, scroll.range.x);
+  }
+  if (scroll.range.y > 0.0F) {
+    accesskit_node_set_scroll_y(node, scroll.offset.y);
+    accesskit_node_set_scroll_y_min(node, 0.0);
+    accesskit_node_set_scroll_y_max(node, scroll.range.y);
+  }
+}
+
+// What a request brings with it.
+void readData(const accesskit_action_data& data, AccessActionRequest& request) {
+  switch (data.tag) {
+    case ACCESSKIT_ACTION_DATA_VALUE:
+      if (data.value != nullptr) {
+        request.text = data.value;
+      }
+      break;
+    case ACCESSKIT_ACTION_DATA_NUMERIC_VALUE:
+      request.number = data.numeric_value;
+      break;
+    case ACCESSKIT_ACTION_DATA_CUSTOM_ACTION:
+      request.custom = data.custom_action;
+      break;
+    case ACCESSKIT_ACTION_DATA_SCROLL_UNIT:
+      request.byStep = data.scroll_unit == ACCESSKIT_SCROLL_UNIT_ITEM;
+      break;
+    case ACCESSKIT_ACTION_DATA_SET_SCROLL_OFFSET:
+      request.offset = glm::vec2{glm::dvec2{data.set_scroll_offset.x, data.set_scroll_offset.y}};
+      break;
+    default:
+      break;
+  }
+}
+
 accesskit_node* toAccessKit(const AccessNode& n, std::string_view title) {
   accesskit_node* node = accesskit_node_new(roleOf(n.role));
   if (const std::string_view name = accessNodeName(n, title); !name.empty()) {
@@ -338,6 +400,9 @@ accesskit_node* toAccessKit(const AccessNode& n, std::string_view title) {
     accesskit_node_set_multiselectable(node);
   }
   setPlace(node, n);
+  if (n.scroll) {
+    setScroll(node, *n.scroll);
+  }
   if (n.live != AccessLive::Off) {  // else as the node around it
     accesskit_node_set_live(node, n.live == AccessLive::Polite ? ACCESSKIT_LIVE_POLITE : ACCESSKIT_LIVE_ASSERTIVE);
   }
@@ -489,14 +554,7 @@ class AccessKitAccessibility final : public IAccessibility {
     if (const std::optional<AccessAction> action = fromAccessKit(request->action)) {
       AccessActionRequest r{.action = *action, .target = request->target_node};
       if (request->data.has_value) {
-        const accesskit_action_data& data = request->data.value;
-        if (data.tag == ACCESSKIT_ACTION_DATA_VALUE && data.value != nullptr) {
-          r.text = data.value;
-        } else if (data.tag == ACCESSKIT_ACTION_DATA_NUMERIC_VALUE) {
-          r.number = data.numeric_value;
-        } else if (data.tag == ACCESSKIT_ACTION_DATA_CUSTOM_ACTION) {
-          r.custom = data.custom_action;
-        }
+        readData(request->data.value, r);
       }
       {
         const std::scoped_lock lock(self->mutex_);

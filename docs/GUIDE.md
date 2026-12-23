@@ -3099,7 +3099,13 @@ Focus (`requestFocus`), Increment/Decrement and SetValue on sliders and number f
 `TextChanged`), ShowContextMenu (a `ContextRequested` at the entity's bottom-left), Expand and
 Collapse on tree items with children (`TreeExpanded`), and on the items of a `draggable` tree
 "Move up", "Move down", "Move out of the item around it" and "Move into the item before it"
-(`AccessNode::customActions`; `TreeItemDropped`, as Alt+arrows). The
+(`AccessNode::customActions`; `TreeItemDropped`, as Alt+arrows). What
+scrolls (a scroll view, a list, a table) tells how far it is scrolled and how far it goes
+(`AccessNode::scroll`), and is scrolled by pages or steps (`ScrollUp`, `ScrollDown`, `ScrollLeft`,
+`ScrollRight`, offered while it can go that way) and to a place (`SetScrollOffset`); everything in
+a scroll container can be brought into view (`ScrollIntoView`). That is also the way past the last
+row of a list, table or tree that makes rows only for what is in view: asking for the last one
+there is makes the next ones, and the row that was asked for stays the same node. The
 requests are applied with the frame's input; those for entities behind a modal are ignored.
 
 **Text that is read out when it changes** (a live region): give the status line or error
@@ -3127,7 +3133,13 @@ keys do it (Right and Left, Alt+arrows), which work while the reader is on the i
 tells them (`aria-expanded`, `aria-keyshortcuts` from `AccessNode::keyShortcuts`) and keeps
 those keys from the browser, where Alt+Left would go back a page.
 
-Not yet: Windows and Linux adapters, character-wise reading of text fields, scroll actions.
+Of the scrolling, AccessKit's adapter for macOS passes on only the bringing into view (VoiceOver
+does it as its cursor moves); it tells neither the pages, steps and places nor how far something
+is scrolled. A web page is not told of any of it: a browser scrolls a page's own elements for a
+screen reader, not what is drawn in a canvas. There the reader's cursor ends at the last row there
+is, and the list's keys go on (arrows, PageDown, End).
+
+Not yet: Windows and Linux adapters, character-wise reading of text fields.
 
 #### `Accessible`
 

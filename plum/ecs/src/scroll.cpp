@@ -247,14 +247,23 @@ void registerScrollComponents(flecs::world& world) {
 
 namespace detail {
 
-bool scrollBySteps(flecs::entity container, glm::vec2 steps) {
-  ScrollContainer& scroll = container.ensure<ScrollContainer>();
-  if (!scrollTo(scroll, scroll.destination() + (steps * scroll.wheelStep), true)) {
+bool scrollToOffset(flecs::entity container, glm::vec2 offset) {
+  if (!scrollTo(container.ensure<ScrollContainer>(), offset, true)) {
     return false;
   }
   container.modified<ScrollContainer>();
   requestFrame(container.world());
   return true;
+}
+
+bool scrollBySteps(flecs::entity container, glm::vec2 steps) {
+  const ScrollContainer& scroll = container.get<ScrollContainer>();
+  return scrollToOffset(container, scroll.destination() + (steps * scroll.wheelStep));
+}
+
+bool scrollByPages(flecs::entity container, glm::vec2 pages) {
+  const ScrollContainer& scroll = container.get<ScrollContainer>();
+  return scrollToOffset(container, scroll.destination() + (pages * glm::vec2{pageSize(scroll, 0), pageSize(scroll, 1)}));
 }
 
 void placeScrollbarTracks(flecs::entity container, const ScrollContainer& scroll) {

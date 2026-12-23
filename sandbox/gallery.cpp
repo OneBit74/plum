@@ -473,6 +473,38 @@ void animationPage(flecs::entity tabs) {
   });
 }
 
+// A list of 1000 rows of which only those in view exist, and a button that asks for its next page
+// the way a screen reader does.
+void readersList(flecs::entity parent) {
+  const flecs::entity column = spawn(parent, LayoutContainer{.direction = LayoutDirection::Column, .gap = 6});
+  const flecs::entity list = spawn(column,
+                                   LayoutContainer{.direction = LayoutDirection::Column, .padding = {4, 4, 4, 4}, .align = LayoutAlign::Stretch},
+                                   LayoutItem{SizeRule::fixed(130), SizeRule::fixed(84)},
+                                   ScrollContainer{},
+                                   surface(ThemeColor::Field, ThemeRadius::Control),
+                                   ListView{},
+                                   Accessible{.name = "Rows"},
+                                   Anchor{"AccessList"});
+  const State<std::vector<int>> numbers;
+  numbers.mutate([](std::vector<int>& v) {
+    for (int i = 1; i <= 1000; ++i) {
+      v.push_back(i);
+    }
+  });
+  bindList(list, numbers, [](int i) { return i; }, [](flecs::entity rows, const State<int>& number) {
+    const flecs::entity row = spawn(rows, LayoutContainer{.padding = {6, 2, 6, 2}});
+    makeLabel(row, "Row " + std::to_string(number.peek()), 13.0F);
+    return row; });
+  makeButton(column, "Next page, as readers ask", {.textSize = 13.0F, .padding = {8, 2, 8, 2}})
+      .set<Anchor>({"AccessPage"})
+      .observe<Click>([list](Click&) {
+        const AccessActionRequest next{.action = AccessAction::ScrollDown, .target = list.id()};
+        applyAccessActions(windowRootOf(list), {&next, 1});
+        const ScrollContainer& scroll = list.get<ScrollContainer>();
+        report("accessibility list to %.0f of %.0f", scroll.destination().y, scroll.maxOffset().y);
+      });
+}
+
 // Screen readers: the page shows what the engine tells them (the same tree, built here for
 // display); an entity described with Accessible, one left out, and a status line that is
 // spoken when it changes.
@@ -507,6 +539,7 @@ void accessibilityPage(flecs::entity tabs) {
   bindText(status, [saved] {
     return saved.get() == 0 ? std::string{"Not saved (read out when it changes)"} : "Saved " + std::to_string(saved.get());
   });
+  readersList(spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 12}));
 }
 
 // A to-do list kept in one State; the rows follow it by key (bindEach), so sorting moves

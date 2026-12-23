@@ -19,6 +19,7 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "accessibility_fixture.hpp"
 #include "ui_fixture.hpp"
 
 namespace {
@@ -26,78 +27,7 @@ namespace {
 using plum::AccessAction;
 using plum::AccessNode;
 using plum::AccessRole;
-using ::testing::Return;
-
-// A screen-reader adapter that keeps the tree as AccessKit does (nodes by id, replaced
-// when sent again) and checks every update: each listed child and the focus must be a
-// known node (AccessKit aborts the process otherwise).
-class FakeAccessibility final : public plum::IAccessibility {
- public:
-  [[nodiscard]] bool active() const override { return active_; }
-  [[nodiscard]] std::uint64_t activations() const override { return activations_; }
-  void update(const plum::AccessTreeUpdate& changes) override {
-    ++updates;
-    lastSent = changes.nodes.size();
-    for (const AccessNode& node : changes.nodes) {
-      const auto known = tree.find(node.id);
-      if (known != tree.end() && node.role == AccessRole::TreeItem) {
-        EXPECT_EQ(known->second.name, node.name) << "a tree item became another one";
-      }
-      tree[node.id] = node;
-    }
-    for (const AccessNode& node : changes.nodes) {
-      for (const std::uint64_t child : node.children) {
-        EXPECT_TRUE(tree.contains(child)) << "unknown child " << child << " of " << plum::describeAccessNode(node);
-      }
-    }
-    EXPECT_TRUE(tree.contains(changes.focus)) << "unknown focus " << changes.focus;
-    focus = changes.focus;
-  }
-  [[nodiscard]] std::vector<plum::AccessActionRequest> takeActions() override { return std::exchange(actions, {}); }
-
-  void connect() {
-    active_ = true;
-    ++activations_;
-    tree.clear();
-    tree[plum::kAccessWindowNode] = {.id = plum::kAccessWindowNode, .role = AccessRole::Window};
-  }
-
-  std::map<std::uint64_t, AccessNode> tree;
-  std::vector<plum::AccessActionRequest> actions;
-  std::uint64_t focus{0};
-  std::size_t lastSent{0};
-  int updates{0};
-
- private:
-  bool active_{false};
-  std::uint64_t activations_{0};
-};
-
-class AccessibilityTest : public plum::testing_support::UiFixture {
- protected:
-  void SetUp() override {
-    ON_CALL(renderer, contentScale()).WillByDefault(Return(2.0F));
-    ui.setAccessibility(&access);
-  }
-  void frame(std::vector<plum::InputEvent> events = {}) {
-    ui.update(root, {.pointer = {.inside = true}, .events = events}, renderer);
-  }
-  std::vector<AccessNode> tree() { return plum::buildAccessTree(root, 2.0F, ui.focus().focused()); }
-  static const AccessNode& node(const std::vector<AccessNode>& nodes, flecs::entity e) {
-    const auto found = std::ranges::find(nodes, e.id(), &AccessNode::id);
-    if (found == nodes.end()) {
-      throw std::runtime_error("no node");
-    }
-    return *found;
-  }
-  static bool has(const std::vector<AccessNode>& nodes, flecs::entity e) {
-    return std::ranges::contains(nodes, e.id(), &AccessNode::id);
-  }
-  flecs::entity add(flecs::entity parent) { return world.entity().child_of(parent); }
-
-  FakeAccessibility access;
-  flecs::entity window = plum::makeWindow(root, {.title = "Settings"});
-};
+using plum::testing_support::AccessibilityTest;
 
 TEST_F(AccessibilityTest, WidgetsDescribeThemselvesAndTheirPartsAreNoNodes) {
   const flecs::entity label = plum::makeLabel(window, "Hello");

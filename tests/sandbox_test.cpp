@@ -533,6 +533,18 @@ TEST_F(SandboxTest, AStatusLineIsALiveRegionThatChanges) {
   expectReport("accessibility status \"Saved 2\"");
 }
 
+TEST_F(SandboxTest, AListScrollsByPagesAsAScreenReaderAsks) {
+  galleryPage(7, "Screen reader");
+  frames(3);
+  click("AccessPage");
+  const std::smatch first = expectReport("accessibility list to (\\d+) of (\\d+)");
+  ASSERT_FALSE(first.empty());
+  EXPECT_GT(std::stoi(first[1]), 0);
+  EXPECT_GT(std::stoi(first[2]), 10000);
+  click("AccessPage");
+  EXPECT_GT(std::stoi(expectReport("accessibility list to (\\d+) of")[1]), std::stoi(first[1]));
+}
+
 TEST_F(SandboxTest, TheSmallTextSizesFitTheTextPage) {
   galleryPage(3, "Text");
   frame();

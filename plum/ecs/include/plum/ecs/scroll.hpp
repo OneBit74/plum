@@ -131,6 +131,10 @@ struct FollowsScroll {};
 /// Scrolls a container by `steps` of its wheelStep (x > 0: right, y > 0: down), smoothly where
 /// it does. Returns whether it could go that way.
 bool scrollBySteps(flecs::entity container, glm::vec2 steps);
+/// ... by `pages`, as PageUp and PageDown do: a little less than what is shown.
+bool scrollByPages(flecs::entity container, glm::vec2 pages);
+/// ... to `offset`, as far as it goes; along the axes it scrolls.
+bool scrollToOffset(flecs::entity container, glm::vec2 offset);
 
 /// Places, sizes and shows/hides a container's ScrollbarTrack children (called by layout).
 void placeScrollbarTracks(flecs::entity container, const ScrollContainer& scroll);

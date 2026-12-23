@@ -126,6 +126,44 @@ std::optional<AccessDescription> describe(flecs::entity e, const AccessKind* kin
   return description;
 }
 
+// What an entity's node scrolls: a part of the widget, or the entity itself; invalid: nothing.
+flecs::entity scrollerOf(flecs::entity e, const AccessKind* kind) {
+  const flecs::entity scroller = kind != nullptr && kind->scroller != nullptr ? kind->scroller(e) : e;
+  return scroller.is_valid() && scroller.has<ScrollContainer>() ? scroller : flecs::entity{};
+}
+
+// How far a scroll container goes, in whole pixels; 0 along an axis it does not scroll.
+glm::vec2 scrollRange(const ScrollContainer& scroll) {
+  return glm::floor(scroll.maxOffset() * glm::vec2{scroll.horizontal ? 1.0F : 0.0F, scroll.vertical ? 1.0F : 0.0F});
+}
+
+// Whether something in `e` may have to be scrolled into view.
+bool scrollsWhatIsInIt(flecs::entity e) {
+  const ScrollContainer* scroll = e.try_get<ScrollContainer>();
+  return scroll != nullptr && scrollRange(*scroll) != glm::vec2{0.0F};
+}
+
+// How far `scroller` is scrolled, and the ways it can still go.
+void describeScroll(flecs::entity scroller, AccessNode& node) {
+  const ScrollContainer& scroll = scroller.get<ScrollContainer>();
+  const glm::vec2 range = scrollRange(scroll);
+  if (range == glm::vec2{0.0F}) {
+    return;  // everything is in view
+  }
+  const glm::vec2 offset = glm::clamp(glm::round(scroll.offset), glm::vec2{0.0F}, range);
+  node.scroll = AccessScroll{.offset = offset, .range = range};
+  const auto offer = [&node](bool possible, AccessAction action) {
+    if (possible) {
+      node.actions.push_back(action);
+    }
+  };
+  offer(offset.y > 0.0F, AccessAction::ScrollUp);
+  offer(offset.y < range.y, AccessAction::ScrollDown);
+  offer(offset.x > 0.0F, AccessAction::ScrollLeft);
+  offer(offset.x < range.x, AccessAction::ScrollRight);
+  node.actions.push_back(AccessAction::SetScrollOffset);
+}
+
 // Engine overlays that are not content.
 bool skipped(flecs::entity e) {
   if (e.has<Hidden>() || e.has<FocusRing>() || e.has<ScrollbarTrack>()) {
@@ -141,7 +179,8 @@ class TreeBuilder {
     nodes_.push_back({.id = kAccessWindowNode, .role = AccessRole::Window, .scale = contentScale});
   }
 
-  void visit(flecs::entity e, std::size_t parent) {
+  // `scrolled`: in a scroll container, so that it can be brought into view.
+  void visit(flecs::entity e, std::size_t parent, bool scrolled = false) {
     if (skipped(e)) {
       return;
     }
@@ -155,6 +194,7 @@ class TreeBuilder {
       return;
     }
     std::optional<AccessDescription> description = describe(e, kind, build_);
+    const bool inside = scrolled || scrollsWhatIsInIt(e);
     const Accessible* accessible = e.try_get<Accessible>();
     if (!description && accessible != nullptr &&
         (accessible->role != AccessRole::Unknown || accessible->live != AccessLive::Off)) {
@@ -162,7 +202,7 @@ class TreeBuilder {
       description = AccessDescription{AccessNode{.id = e.id(), .role = AccessRole::Group}, false};
     }
     if (!description) {
-      e.children([&](flecs::entity child) { visit(child, parent); });
+      e.children([&](flecs::entity child) { visit(child, parent, inside); });
       return;
     }
     AccessNode& node = description->node;
@@ -184,9 +224,15 @@ class TreeBuilder {
       }
     }
     setBounds(e, node);
+    if (scrolled) {
+      node.actions.push_back(AccessAction::ScrollIntoView);
+    }
+    if (const flecs::entity scroller = scrollerOf(e, kind); scroller.is_valid()) {
+      describeScroll(scroller, node);
+    }
     const std::size_t index = add(std::move(node), parent);
     if (!description->leaf) {
-      e.children([&](flecs::entity child) { visit(child, index); });
+      e.children([&](flecs::entity child) { visit(child, index, inside); });
     }
   }
 
@@ -202,7 +248,7 @@ class TreeBuilder {
       }
       setBounds(popup, description->node);
       const std::size_t index = add(std::move(description->node), parent);
-      popup.children([&](flecs::entity child) { visit(child, index); });
+      popup.children([&](flecs::entity child) { visit(child, index, scrollsWhatIsInIt(popup)); });
     }
   }
 
@@ -244,6 +290,43 @@ glm::vec2 centerOf(flecs::entity e) {
   return (bounds.min + bounds.max) * 0.5F;
 }
 
+// Scrolls as a screen reader asks for; returns whether that is what it asked for.
+bool scrollAsAsked(flecs::entity e, const AccessKind* kind, const AccessActionRequest& request) {
+  glm::vec2 direction{0.0F};
+  switch (request.action) {
+    case AccessAction::ScrollUp:
+      direction.y = -1.0F;
+      break;
+    case AccessAction::ScrollDown:
+      direction.y = 1.0F;
+      break;
+    case AccessAction::ScrollLeft:
+      direction.x = -1.0F;
+      break;
+    case AccessAction::ScrollRight:
+      direction.x = 1.0F;
+      break;
+    case AccessAction::SetScrollOffset:
+      break;
+    default:
+      return false;
+  }
+  const flecs::entity scroller = scrollerOf(e, kind);
+  if (!scroller.is_valid()) {
+    return true;
+  }
+  if (request.action == AccessAction::SetScrollOffset) {
+    if (request.offset) {
+      scrollToOffset(scroller, *request.offset);
+    }
+  } else if (request.byStep) {
+    scrollBySteps(scroller, direction);
+  } else {
+    scrollByPages(scroller, direction);
+  }
+  return true;
+}
+
 // What a request does to an entity whose kind does not see to it.
 void actAsUsual(const flecs::world& world, flecs::entity e, const AccessActionRequest& request) {
   switch (request.action) {
@@ -269,12 +352,11 @@ void actAsUsual(const flecs::world& world, flecs::entity e, const AccessActionRe
       bubble(e, context);
       break;
     }
-    case AccessAction::Increment:
-    case AccessAction::Decrement:
-    case AccessAction::Expand:
-    case AccessAction::Collapse:
-    case AccessAction::Custom:
+    case AccessAction::ScrollIntoView:
+      scrollIntoView(e);
       break;
+    default:
+      break;  // only some kinds do it (sliders, tree items)
   }
 }
 
@@ -299,7 +381,8 @@ std::string detail::firstText(flecs::entity e) {
 void detail::addAccessKind(flecs::world& world, const AccessKind& kind) {
   std::vector<AccessKind>& kinds = world.ensure<AccessKinds>().kinds;
   if (std::ranges::none_of(kinds, [&](const AccessKind& k) {
-        return k.matches == kind.matches && k.describe == kind.describe && k.owner == kind.owner && k.act == kind.act;
+        return k.matches == kind.matches && k.describe == kind.describe && k.owner == kind.owner && k.act == kind.act &&
+               k.scroller == kind.scroller;
       })) {
     kinds.push_back(kind);
   }
@@ -375,7 +458,7 @@ bool applyAccessActions(flecs::entity root, std::span<const AccessActionRequest>
     }
     emitUserAction(e);  // each screen-reader action is an action of its own
     const AccessKind* kind = kindIn(world.try_get<AccessKinds>(), e);
-    if (kind == nullptr || kind->act == nullptr || !kind->act(e, request)) {
+    if (!scrollAsAsked(e, kind, request) && (kind == nullptr || kind->act == nullptr || !kind->act(e, request))) {
       actAsUsual(world, e, request);
     }
     applied = true;

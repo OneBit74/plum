@@ -56,6 +56,9 @@ struct AccessKind {
   /// Does what a screen reader asks for; false: not this kind's, the usual happens (a click,
   /// focus, a context menu).
   bool (*act)(flecs::entity entity, const AccessActionRequest& request){nullptr};
+  /// For a widget whose ScrollContainer is a part of it: that part, which its node's scroll
+  /// actions move. Without a function the entity itself, if it scrolls.
+  flecs::entity (*scroller)(flecs::entity entity){nullptr};
 };
 
 /// Adds a kind (once: adding it again changes nothing).

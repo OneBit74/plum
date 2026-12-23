@@ -125,6 +125,12 @@ enum class AccessAction : std::uint8_t {
   Expand,          // offered while it is collapsed: a tree item with children
   Collapse,        // ... expanded
   Custom,          // one of the node's own (AccessNode::customActions)
+  ScrollIntoView,  // what is in a scroll container
+  ScrollUp,        // a scroll container, offered while it can go that way: by a page, or by a step
+  ScrollDown,      // (AccessActionRequest::byStep)
+  ScrollLeft,
+  ScrollRight,
+  SetScrollOffset,  // ... to a place (AccessActionRequest::offset)
 };
 
 /// Something only this kind of node can do, by the name a screen reader lists it under
@@ -142,6 +148,14 @@ enum class AccessLive : std::uint8_t {
   Off,
   Polite,     // after what it is saying
   Assertive,  // at once, interrupting: for what cannot wait
+};
+
+/// How far a scroll container is scrolled, in logical pixels.
+struct AccessScroll {
+  glm::vec2 offset{0.0F};
+  glm::vec2 range{0.0F};  // the furthest it goes; 0: not along this axis
+
+  friend bool operator==(const AccessScroll&, const AccessScroll&) = default;
 };
 
 /// How the rows of a table are sorted by a column.
@@ -180,6 +194,7 @@ struct AccessNode {
   std::optional<double> maximum{};
   std::optional<double> step{};
   std::optional<bool> vertical{};  // splitter: its line runs up and down (panes side by side)
+  std::optional<AccessScroll> scroll{};  // what scrolls (a list, a table, a scroll view)
   bool multiselectable{false};     // list box, tree, grid: several items may be selected at once
   bool disabled{false};
   bool modal{false};
@@ -221,6 +236,8 @@ struct AccessActionRequest {
   std::optional<double> number{};  // SetValue on a slider, number field or splitter
   std::string text{};              // SetValue on a text field
   int custom{0};                   // Custom: AccessCustomAction::id
+  bool byStep{false};              // ScrollUp...: a step (a line or an item) instead of a page
+  std::optional<glm::vec2> offset{};  // SetScrollOffset: logical pixels, as AccessScroll::offset
 };
 
 class IWindow;

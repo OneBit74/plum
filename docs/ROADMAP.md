@@ -24,7 +24,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 2. **Open points** (collected 2026-12-13 at the owner's request):
    1. *Widgets:*
       - `P2` Tree view: expanding, collapsing and moving as actions of VoiceOver (AccessKit's macOS adapter passes on neither Expand/Collapse nor custom actions, no adapter the latter; the engine's nodes have them, the keys work).
-      - `P2` Tree, list and table view: screen readers past the last row that exists in a virtualized one (rows tell their place among all items; going on needs the scroll actions, 3.1).
       - `P2` Tree view: the size of an item's set on Windows and Linux: with their adapters (3.1), let accesskit_consumer's `size_of_set_from_container` ask the item itself first (why no groups: notes, Accessibility).
       - `P3` Tree view: persisting expanded items and selection (`Persist`); the selection of a `ListView` or `TableView` too.
       - `P3` List view: rows of different heights; typing to jump to an item.
@@ -94,7 +93,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    1. *Decide early* (they shape the API; design note for the first two: `docs/design/accessibility-and-binding.md`, open questions at its end). Accessibility: the tree, actions and the macOS adapter exist, see "Accessibility"; native windows: see "Several native windows".
       - `P2` Accessibility: Windows and Linux adapters (`accesskit_windows_subclassing_adapter_new` on the HWND, `accesskit_unix_adapter_new`).
       - `P2` Accessibility: text runs for character-wise reading of text fields.
-      - `P2` Accessibility: scroll actions.
+      - `P2` Accessibility: hearing VoiceOver go through a long list, tree and table past the rows that exist (by hand; Gallery, Lists page, 10000 rows).
+      - `P3` Accessibility: a reader's cursor past the last existing row on the web, where a page hears nothing of a reader's scrolling (the lists' keys go on; perhaps an element behind the last row that asks for more when the cursor comes to it).
       - `P2` Accessibility: hearing a live region with VoiceOver and in a browser (Gallery, Screen reader page).
       - `P2` Accessibility: a check with a screen reader in Safari and Chrome (Firefox done; CI checks Chromium's tree).
       - `P3` Accessibility: editing text fields through the page's elements (mobile screen readers type into the focused element).
