@@ -118,6 +118,12 @@ if(UNIX AND NOT EMSCRIPTEN)
     ${PROJECT_SOURCE_DIR}/plum/platform/src/file_dialog_linux.cpp)
   target_link_libraries(plum_tests PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
 endif()
+# What the AccessKit adapters of all systems share, without a window or a reader.
+if(TARGET accesskit::accesskit)
+  target_sources(plum_tests PRIVATE accesskit_window_test.cpp)
+  target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/accessibility/src)
+  target_link_libraries(plum_tests PRIVATE plum_accessibility accesskit::accesskit)
+endif()
 # The Inspector's internals (entity_tree_test.cpp).
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/dev/src)
 # The ECS module's internal helpers (entity_tree_walk_test.cpp, value_json_test.cpp,

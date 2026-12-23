@@ -17,8 +17,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` The rounded-corner and shadow GPU tests ran on Metal and software Vulkan only (needs hardware).
       - `P2` No real browser/mobile GPU test (see 2.7).
       - `P2` No Wayland build; the Windows build never ran on a real PC (see 2.7).
-   3. *Bugs* (found by reading the code, 2026-12-23):
-      - `P2` Accessibility: the adapter's handlers write plain members and ask GLFW; on Linux AccessKit calls them from other threads, so this comes before the Linux adapter (3.1).
+   3. *Bugs* (found by reading the code, 2026-12-23): none open.
    4. *Splitting `plum/ecs`* (owner, 2026-12-22): about half of the engine's code is one CMake target, in layers kept by a test (`ecs_layers`: core, services, widgets and templates, `UiSystem`), with descriptions, screen-reader kinds and saved state registered in the world. Open:
       1. `P2` Separate targets, e.g. `plum_ui_core`, `plum_widgets`, `plum_templates` (names and cut open), so that a program can leave out templates or widgets. `areas.cpp` names the areas for `registerReflection` (also for worlds without a `UiSystem`): that list has to come from the program's targets then. `UiSystem` names every feature in its constructor and in `update`: it needs optional steps, as the dev tools have, with their order still explicit (no general plugin system). What embedding showed about the cut is in the notes (Rendering, "Embedding").
 2. **Open points** (collected 2026-12-13 at the owner's request):

@@ -473,11 +473,11 @@ std::size_t AccessTreeSender::send(flecs::entity root, IAccessibility& access, f
     return 0;
   }
   PLUM_ZONE_SCOPED;
-  if (access.activations() != activations_) {
-    activations_ = access.activations();
+  if (const std::uint64_t now = access.activations(); now != activations_) {
+    activations_ = now;
     sent_.clear();  // a new connection knows only the window node: send everything
   }
-  AccessTreeUpdate update;
+  AccessTreeUpdate update{.activation = activations_};
   std::vector<AccessNode> nodes = buildAccessTree(root, contentScale, focused, &update.focus, access.takesText());
   std::unordered_map<std::uint64_t, AccessNode> now;
   now.reserve(nodes.size());

@@ -275,6 +275,9 @@ struct AccessTreeUpdate {
   std::vector<AccessNode> nodes{};
   std::uint64_t focus{0};  // a node in the tree (0: the window)
   std::vector<std::uint64_t> removed{};  // nodes that are gone
+  /// IAccessibility::activations() when the changes were found: an adapter another reader
+  /// connected to since (from a thread of its own) leaves them out, as it knows only the window.
+  std::uint64_t activation{0};
 };
 
 /// A request from a screen reader.
