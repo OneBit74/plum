@@ -230,6 +230,8 @@
           PLUM_SHADERC = "${bgfx}/bin/shaderc";
         };
         llvm-mingw = pkgs.callPackage ./nix/llvm-mingw.nix { };
+        wine =
+          if isLinux then pkgs.wine64 else nixpkgs-wine.legacyPackages.x86_64-darwin.wineWow64Packages.staging;
 
         # What .githooks/pre-commit runs; `tools/check.sh --install-hook` links it.
         hook-tools = pkgs.symlinkJoin {
@@ -316,6 +318,13 @@
       # The Windows toolchain is a release archive, packaged for these systems only.
       (lib.optionalAttrs (system != "aarch64-linux") {
         packages.llvm-mingw = llvm-mingw;
+        # Makes Direct3D 11 shaders (tools/d3d-shaders.sh); no build or shell needs it.
+        packages.shaderc-d3d = pkgs.callPackage ./nix/shaderc-d3d.nix {
+          inherit llvm-mingw wine;
+          bxSrc = bx-src;
+          bimgSrc = bimg-src;
+          bgfxSrc = bgfx-src;
+        };
         # Windows x86_64, "windows" CMake preset. The tests run in Wine; on macOS an
         # Intel one in Rosetta (staging: the variant the binary cache has).
         devShells.windows = pkgs.mkShellNoCC (crossSources // {
@@ -327,11 +336,7 @@
           PLUM_LLVM_MINGW = "${llvm-mingw}";
           PLUM_GLFW_SRC = "${pkgs.srcOnly pkgs.glfw}";
           PLUM_GTEST_SRC = "${pkgs.srcOnly pkgs.gtest}";
-          PLUM_WINE =
-            if isLinux then
-              "${pkgs.wine64}/bin/wine"
-            else
-              "${nixpkgs-wine.legacyPackages.x86_64-darwin.wineWow64Packages.staging}/bin/wine";
+          PLUM_WINE = "${wine}/bin/wine";
         });
       })
     ))

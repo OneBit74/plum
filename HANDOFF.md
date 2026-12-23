@@ -30,7 +30,7 @@ Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them fr
 
 ## Current state (2026-12-22)
 
-Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1469 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1471 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
 Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessibility, ecs, app, dev), `sandbox/`, `examples/`, `bench/`, `docs/`, `tools/`, `tests/`, `nix/`, `cmake/`; `ls` and the CMake files show the rest.
 
@@ -53,7 +53,7 @@ Architecture decisions to preserve:
 
 `tools/check.sh` checks a commit in every lane on the Mac (native, clang-tidy on changed files, Linux in a VM, web, Windows, portable Linux programs in Debian, sanitizers, project template) and records what passed; `tools/check.sh --install-hook` makes `git push` to `main` ask for it and `git commit` check the format of staged lines (guide, "Checking a commit").
 
-Other shells: `nix develop .#web` + preset `web` (Emscripten), `nix develop .#gles` + preset `gles` (Linux only, bgfx built for GLES through EGL). `nix develop .#windows` + preset `windows` (cross-compiles for Windows x86_64 with llvm-mingw; `PLUM_WINE` runs the tests). `nix develop .#linux-portable` (or `-arm64`) + the preset of the same name (Linux programs and packages for Debian 12 and newer). `tools/serve-web.sh` builds and serves the web sandbox.
+Other shells: `nix develop .#web` + preset `web` (Emscripten), `nix develop .#gles` + preset `gles` (Linux only, bgfx built for GLES through EGL). `nix develop .#windows` + preset `windows` (cross-compiles for Windows x86_64 with llvm-mingw; `PLUM_WINE` runs the tests). After changing the engine's shaders run `tools/d3d-shaders.sh` (Direct3D versions in git, compiled in Wine; the test `d3d_shaders` asks for it). `nix develop .#linux-portable` (or `-arm64`) + the preset of the same name (Linux programs and packages for Debian 12 and newer). `tools/serve-web.sh` builds and serves the web sandbox.
 
 Pitfalls found so far:
 
@@ -85,6 +85,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 - The calculator, clock, paint and plum examples' web builds were not run in a browser (the clock's, paint's and plum's not even built for the web). The paint example was driven with scripted input only, not by hand.
 - Embedding (`examples/embedded`, the embedded renderer) ran on macOS (Metal) only, and never in a host whose bgfx has a render thread or draws into an sRGB or multisampled frame buffer of its own.
 - The Windows build (cross-compiled on macOS, 2026-12-22) has not been run on a PC; its tests pass in Wine (`tools/check.sh windows`). Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
+- Direct3D 11 on Windows (after Vulkan, before OpenGL; `PLUM_BGFX_RENDERER=direct3d11`) has not run anywhere: Wine on the Mac cannot start it. The shaders compile and their stages fit together; the rest is read from bgfx's source.
 - The portable Linux programs ran in Debian 12 and 13 containers only (software Vulkan, an X server without a screen): not on a PC with a GPU, a desktop, Wayland or another distribution.
 - `ui_bench` has not run on Linux/Vulkan or the web build.
 - The curve shader (strokes) and path fills ran on Metal and on software Vulkan and OpenGL; not yet in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums).

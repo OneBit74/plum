@@ -120,13 +120,24 @@ Game::~Game() {
 }
 
 void Game::startGraphics() {
-  bgfx::renderFrame();  // no render thread
   bgfx::Init init;
   init.reset = kReset;
   init.swapChain.width = static_cast<std::uint32_t>(pixels_.x);
   init.swapChain.height = static_cast<std::uint32_t>(pixels_.y);
   setNativeWindow(window_, init.swapChain);
-  if (!bgfx::init(init)) {
+#if defined(_WIN32)
+  // bgfx would take Direct3D first, and there are no shaders for it here.
+  init.fallback = false;
+  constexpr std::array kBackends{bgfx::RendererType::Vulkan, bgfx::RendererType::OpenGL};
+#else
+  constexpr std::array kBackends{bgfx::RendererType::Count};  // bgfx's choice
+#endif
+  const bool started = std::ranges::any_of(kBackends, [&init](bgfx::RendererType::Enum backend) {
+    init.type = backend;
+    bgfx::renderFrame();  // no render thread
+    return bgfx::init(init);
+  });
+  if (!started) {
     throw std::runtime_error("bgfx does not start");
   }
   // A render target's bottom row comes first on OpenGL.

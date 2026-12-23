@@ -13,6 +13,7 @@ add_executable(plum_tests
   docs_examples_test.cpp
   drag_test.cpp
   damage_test.cpp
+  d3d_shaders_test.cpp
   draw_list_test.cpp
   ecs_smoke_test.cpp
   guide_examples_test.cpp
@@ -96,6 +97,7 @@ plum_target_defaults(plum_tests)
 target_compile_definitions(plum_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets"
   PLUM_TEMPLATE_FILES_DIR="${CMAKE_CURRENT_SOURCE_DIR}/template_files"
   PLUM_STARTER_DIR="${PROJECT_SOURCE_DIR}/template")
+target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/render/shaders)  # dxbc/
 # The same files through the CMake function (template_folder_test.cpp).
 plum_add_templates(plum_tests template_files NAME testTemplates INCLUDES template_file_types.hpp)
 # The guide's example pictures: their code and the guide must agree (guide_examples_test.cpp).
@@ -154,6 +156,10 @@ add_test(NAME notices_current
 add_test(NAME ecs_layers
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
           -P ${CMAKE_CURRENT_SOURCE_DIR}/check_ecs_layers.cmake)
+
+# The shaders compiled ahead for Direct3D are those of the current sources.
+add_test(NAME d3d_shaders
+  COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -DCHECK=ON -P ${PROJECT_SOURCE_DIR}/tools/d3d-shaders.cmake)
 
 # Shaders of a program that do not compile (plum_add_shaders).
 if(NOT CMAKE_CROSSCOMPILING)

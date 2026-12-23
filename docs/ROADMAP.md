@@ -76,7 +76,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    7. *Platforms and testing* (Windows: cross-compiled, tests in Wine; see "Platform and web"):
       - `P2` Windows: how the icon looks in Explorer and the task bar, and output in real terminals (cmd, PowerShell, Windows Terminal), tried in Wine only (needs hardware).
       - `P2` Windows: trying it on a real PC, Vulkan and OpenGL (needs hardware).
-      - `P2` Windows: Direct3D shaders (need a Windows machine or `d3dcompiler_47.dll` in Wine for `shaderc`).
+      - `P2` Windows: Direct3D 11 has never run (Wine on the Mac offers it only feature level 9_3): the GPU tests on a PC (`-DPLUM_BUILD_GPU_TESTS=ON -DPLUM_GPU_TEST_BACKENDS=direct3d11`, with `PLUM_SHADERC_D3D` for their materials; the fonts' path is compiled in), the sandbox with `PLUM_BGFX_RENDERER=direct3d11`, and then whether it or Vulkan should be the default (needs hardware).
       - `P2` Portable Linux programs (`linux-portable`): trying them on a PC with a GPU and a desktop (needs hardware).
       - `P2` Portable Linux programs: the menu entry and the icon of their windows on real desktops, GNOME and KDE (needs hardware).
       - `P3` PLUM's own icon (`sandbox/icon` and `template/icon` hold a stand-in).

@@ -21,7 +21,7 @@ else()
   set(_engine_default_gpu_backends "vulkan;opengl")
 endif()
 set(PLUM_GPU_TEST_BACKENDS "${_engine_default_gpu_backends}" CACHE STRING
-    "bgfx backends the GPU tests run on (vulkan, opengl, gles, metal; gles needs the bgfx-gles build)")
+    "bgfx backends the GPU tests run on (vulkan, opengl, gles, metal, direct3d11; gles needs the bgfx-gles build)")
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 # Editors and clangd look for compile_commands.json in the source root. The debug preset

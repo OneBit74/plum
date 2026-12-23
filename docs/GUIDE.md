@@ -82,7 +82,7 @@ Environment variables:
 
 | Variable | Effect |
 |---|---|
-| `PLUM_BGFX_RENDERER=vulkan\|opengl\|gles\|metal` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux and Windows, Metal on macOS). A backend named here that cannot start is an error, not replaced by another one. Also used by the GPU tests. `gles` needs the GLES build below. |
+| `PLUM_BGFX_RENDERER=vulkan\|opengl\|gles\|metal\|direct3d11` | Picks the bgfx backend (default: Vulkan on Linux and Windows, Metal on macOS; where Vulkan does not start, Windows tries Direct3D 11, then OpenGL, and Linux OpenGL). A backend named here that cannot start is an error, not replaced by another one. Also used by the GPU tests. `gles` needs the GLES build below. |
 | `PLUM_COLOR_BLENDING=srgb\|linear` | How colors mix, whatever the program asks for; see [Color blending](#color-blending). |
 | `PLUM_CONTENT_SCALE=<factor>` | Overrides the display's content scale, e.g. `2` to see the HiDPI path on an ordinary screen (the UI then appears twice as large). |
 | `PLUM_ASSETS_DIR=<dir>` | Sandbox only: where `fonts/` and `images/` are found. |
@@ -154,8 +154,14 @@ copy `build/windows/sandbox/sandbox.exe` with the `assets/` directory next to it
 installed `bin/`) to a Windows PC. They open no console window; started from a terminal, they
 print there (see `plum_program` in [Packages of your own program](#packages-of-your-own-program)).
 
-- **Rendering** uses Vulkan, or OpenGL 4.3 without a Vulkan driver. There is no Direct3D:
-  its shaders need Microsoft's compiler, which bgfx's `shaderc` has only on Windows.
+- **Rendering** uses Vulkan. Where that does not start, it uses Direct3D 11, which Windows can
+  also do in software, and then OpenGL 4.3. `PLUM_BGFX_RENDERER=direct3d11` picks Direct3D by name.
+  It has not run on a real PC yet, which is why Vulkan comes first.
+- **Shaders for Direct3D** need Microsoft's compiler. The engine's own are in the repository,
+  compiled (`plum/render/shaders/dxbc`), so no build needs it. After a change to the engine's
+  shaders, or another bgfx version, the test `d3d_shaders` fails until `tools/d3d-shaders.sh`
+  has compiled them again: with nix, on a Mac or x86_64 Linux, in Wine. For shaders of your own
+  see [Materials](#materials-shaders-of-your-own).
 - **Assets:** a path compiled in on the build machine means nothing on another one, so the
   programs look next to themselves: `programDirectory()` (see [Assets](#assets-images-and-fonts)).
 - **Not on Windows yet:** screen readers, Tracy profiling, frames while a window is being
@@ -845,7 +851,9 @@ copy. The Inspector's render view uses both.
 A program that already has a window, bgfx and a main loop can use the engine for its UI
 alone: `plum_ecs`, `plum_render` and `plum_assets`, without `Application` and
 `plum_platform`. `examples/embedded/` does it: `game.cpp` is the program, `main.cpp` what the
-UI adds. The program and the engine have to use the same bgfx library.
+UI adds. The program and the engine have to use the same bgfx library. Any of its backends will
+do for the engine; on Windows, `bgfx::Init::type` left alone gives Direct3D 11, so a program
+without shaders for that names another one, as the example does.
 
 **The renderer** (`render/embedded_renderer.hpp`) gets views and a frame buffer from the
 program and only submits: it never calls `bgfx::init`, `shutdown`, `reset` or `frame`.
@@ -5450,6 +5458,17 @@ and puts it into the program. A shader that does not compile fails the
 build with its name and the compiler's message. It takes bgfx's `shaderc`, which PLUM's native
 package brings; for the web, Windows and portable Linux set `PLUM_SHADERC` (environment or CMake
 variable) to a native one of the same bgfx version, as PLUM's `nix develop` shells do.
+
+A Windows program can also run on Direct3D 11 (see [Windows](#windows-cross-compiled)), whose
+shaders need Microsoft's compiler. Set `PLUM_SHADERC_D3D` as well, to a `shaderc` that has it;
+in PLUM's repository `nix build .#shaderc-d3d` makes one that runs in Wine:
+
+```sh
+export PLUM_SHADERC_D3D="$(nix build .#shaderc-d3d --print-out-paths)/bin/shaderc-d3d"
+```
+
+Without it the program builds all the same (CMake prints a line about it). On Direct3D its
+materials then show the checkerboard, and an error names `PLUM_SHADERC_D3D`.
 
 **Time.** A material with `MATERIAL_USES_TIME` changes by itself, so its place is drawn again
 every frame and it asks for those [frames](#on-demand-frames), but only while some of it is
