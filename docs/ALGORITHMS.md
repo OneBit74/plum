@@ -582,8 +582,7 @@ in the same commit (see `CLAUDE.md`).
   (`depth` per item; an item's subtree is the run of deeper items after it). Visible items:
   one pass with a hash set of expanded keys and a "hide below depth d" marker set at a
   collapsed item with children and cleared at the next item of depth <= d. Rows are
-  reconciled by key like `bindEach` (a hash map key -> row from the current rows, rows of
-  hidden or removed items deleted, then `detail::placeRows` for the order), and only rows
+  reconciled by key like `bindEach` (`buildVirtualRows`, next entry), and only rows
   whose depth, arrow, icon, label or selection changed are touched (an icon's path is scaled
   when its row first shows it, or when the icons, the text size or the theme color change). A copy of what the rows were
   built from (items, expanded, selected, icons, size, indent, row count) is compared each frame:
@@ -595,18 +594,22 @@ in the same commit (see `CLAUDE.md`).
   tested in the arrow's own coordinates (inverse world transform against its laid-out rect,
   the row's full height) inside the row's `Click` handler, so a press on the arrow still
   focuses the row (the arrow is not a separate `Interactive`).
-- **Tree view virtualization** (`widgets/tree_view.cpp`). Inside a vertical scroll
-  container, the visible items are slots of one row height `h` (measured from a laid-out
-  row, kept per text size) and the container's `gap` apart. The view in the tree's own
-  coordinates is the sum of the `Transform2D` positions from the tree up to the container
+- **Virtualized rows** (`widgets/virtual_rows.hpp`; used by the tree view, meant for lists and
+  tables too). Inside a vertical scroll
+  container, the items (a tree's visible ones) are slots of one row height `h` (measured from
+  a laid-out row; the tree keeps it per text size) and the container's `gap` apart. The view in the rows' container's own
+  coordinates is the sum of the `Transform2D` positions from it up to the scroll container
   (layout writes them shifted by the scroll offset), so the slot range is
   `[floor((top - pad) / pitch) - 8, ceil((bottom - pad) / pitch) + 8)`, O(depth) to find.
   Slots outside it get no row; each run of `n` of them is one spacer entity `n·h + (n-1)·gap`
   high, so every row stands where it would without virtualization and the content height is
   unchanged (the range depends only on the offset, never on the rows: layout is stable).
-  The selected, focus-pending and focused items' slots are always made. Rows of items no
-  longer made are reassigned to new keys before new rows are created (not the focused one),
-  so scrolling touches labels instead of making and deleting entities. The unchanged check
+  The slots of the keys the widget asks for (the tree: the selected and the focus-pending item)
+  and of the row that has or holds the focus are always made. Existing rows are matched by key
+  (a hash map). With `RowReuse::ForOtherItems` (the tree), rows of items no longer made are reassigned to new keys before new rows are
+  created (not the focused one), so scrolling touches labels instead of making and deleting
+  entities; with `RowReuse::Never` (rows with handlers or typed text of their own) they are
+  deleted. Then `detail::placeRows` orders rows and spacers. The tree's unchanged check
   compares the range too, so an idle tree still costs O(items) for the comparison only.
   A dragged row is the focused one, so it lasts while the list scrolls under the drag; drops
   look only inside the view, not at the extra rows.

@@ -40,6 +40,7 @@ add_executable(plum_tests
   monitor_test.cpp
   more_widgets_test.cpp
   tree_view_test.cpp
+  virtual_rows_test.cpp
   clone_test.cpp
   templates_test.cpp
   behaviors_test.cpp
@@ -93,8 +94,9 @@ target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/platfor
 target_link_libraries(plum_tests PRIVATE glfw)
 # The Inspector's internals (entity_tree_test.cpp).
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/dev/src)
-# The ECS module's internal helpers (entity_tree_walk_test.cpp, value_json_test.cpp).
-target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/ecs/internal)
+# The ECS module's internal helpers (entity_tree_walk_test.cpp, value_json_test.cpp;
+# virtual_rows_test.cpp).
+target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/ecs/internal ${PROJECT_SOURCE_DIR}/plum/ecs/src)
 
 # Every reused layout is checked against a fresh one (layout_verify_test.cpp fails the run
 # when one was stale).
