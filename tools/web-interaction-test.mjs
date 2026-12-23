@@ -190,29 +190,17 @@ async function tap(x, y) {
   await mouse('mouseReleased', x, y);
   await frames();
 }
-// Two clicks as few frames apart as the engine needs to tell them apart. They must come within
-// 0.4 s of its clock, which works with frames up to about 180 ms. A busy machine may have a
-// slower one just then: clicks that were too far apart to count are made again. A double click
-// made in time is not, whatever came of it.
+// Two clicks sent at once: they must come within 0.4 s of the engine's clock, which a busy
+// machine's frames between them could take. The engine handles all of a frame's buttons in order.
 async function doubleClick(x, y) {
   await move(x, y);
-  for (let attempt = 0; attempt < 5; ++attempt) {
-    const start = performance.now();
-    for (let i = 0; i < 2; ++i) {
-      buttons = 1;
-      mouse('mousePressed', x, y);
-      buttons = 0;
-      await mouse('mouseReleased', x, y);
-      await frames(i === 0 ? 2 : 1);
-    }
-    const took = performance.now() - start;  // the engine saw them this far apart at most
-    await frames();
-    if (took < 400) {
-      return;
-    }
-    console.log(`note: a double click took ${Math.round(took)} ms, once more`);
-    await sleep(600);
+  for (let i = 0; i < 2; ++i) {
+    buttons = 1;
+    mouse('mousePressed', x, y);
+    buttons = 0;
+    mouse('mouseReleased', x, y);
   }
+  await frames(4);
 }
 async function key(keyName, code, vk, text) {
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: keyName, code, text, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
@@ -271,7 +259,13 @@ async function step(name, body) {
       expression: "document.activeElement ? document.activeElement.outerHTML.slice(0, 200) : 'nothing'",
       returnByValue: true,
     });
-    results.push(`FAIL ${name}: ${error.message} (focus: ${focus.result?.result?.value})`);
+    // How fast the page draws, and the last buttons it saw: a slow machine or a lost release.
+    const start = performance.now();
+    const drew = await frames(4).then(() => true, () => false);
+    const buttonsSeen = await send('Runtime.evaluate', { expression: '(window.plumButtonsSeen ?? []).join(", ")', returnByValue: true });
+    results.push(`FAIL ${name}: ${error.message} (${drew ? `${Math.round((performance.now() - start) / 4)} ms a frame` : 'no frames'}; ` +
+                 `buttons: ${buttonsSeen.result?.result?.value}; focus: ${focus.result?.result?.value})`);
+    await shoot(`failed-${results.length}`);
   }
 }
 
@@ -292,6 +286,16 @@ if (process.platform === 'darwin') {
   }
 }
 await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, deviceScaleFactor: 1, mobile: false });
+await send('Page.addScriptToEvaluateOnNewDocument', {
+  source: `{
+    window.plumButtonsSeen = [];
+    for (const type of ['mousedown', 'mouseup']) {
+      window.addEventListener(type, (e) => {
+        window.plumButtonsSeen = [...window.plumButtonsSeen.slice(-3), type + ' ' + Math.round(e.clientX) + ' ' + Math.round(e.clientY)];
+      }, true);
+    }
+  }`,
+});
 // PLUM_SLOW_FRAMES=<ms>: every frame comes that much later, as on a busy machine that draws
 // in software. Finds steps (and widgets) that count on fast frames. Up to about 180: slower
 // ones leave no time for a double click.
