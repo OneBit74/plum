@@ -4,6 +4,7 @@
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <string>
@@ -27,6 +28,7 @@
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
+#include "fake_file_dialogs.hpp"
 #include "guide_examples.hpp"
 #include "mocks.hpp"
 
@@ -445,6 +447,38 @@ TEST_F(RecipeTest, AnimatingValuesFollowsWhatTheHandlerSets) {
   const float stopped = spinner.get<plum::Transform2D>().rotation;
   step();
   EXPECT_EQ(spinner.get<plum::Transform2D>().rotation, stopped);
+}
+
+TEST_F(RecipeTest, FileDialogsOpenAndSaveANote) {
+  plum::testing_support::FakeFileDialogs dialogs;
+  plum::guide::dialogs = &dialogs;
+  build("recipe-file-dialogs");
+  const auto buttons = all(root, [](flecs::entity e) { return e.has<plum::Button>(); });
+  ASSERT_EQ(buttons.size(), 2U);
+  const auto shows = [this](const std::string& wanted) {
+    step();
+    return static_cast<bool>(first([&](flecs::entity e) { return e.has<plum::TextVisual>() && text(e) == wanted; }));
+  };
+  EXPECT_TRUE(shows("Not saved"));
+  click(center(buttons[0]));
+  EXPECT_EQ(dialogs.asked, plum::FileDialogKind::Open);
+  dialogs.cancel();
+  EXPECT_TRUE(shows("Not saved"));
+  click(center(buttons[0]));
+  dialogs.choose({"/x/list.md"});
+  EXPECT_TRUE(shows("Opened list.md"));
+
+  click(center(buttons[1]));
+  EXPECT_EQ(dialogs.askedFor.suggestedName, "note.txt");
+  const std::filesystem::path file = std::filesystem::path{::testing::TempDir()} / "plum recipe note.txt";
+  dialogs.choose({file});
+  EXPECT_TRUE(shows("Saved"));
+  EXPECT_GT(std::filesystem::file_size(file), 0U);
+  std::filesystem::remove(file);
+  click(center(buttons[1]));
+  dialogs.answer({.outcome = plum::FileDialogOutcome::Unavailable, .message = "none here"});
+  EXPECT_TRUE(shows("Cannot ask for a file: none here"));
+  plum::guide::dialogs = nullptr;
 }
 
 TEST_F(RecipeTest, SettingsKeptInStatesFollowCodeAndTheUser) {

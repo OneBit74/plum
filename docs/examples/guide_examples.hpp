@@ -13,6 +13,8 @@
 
 #include <flecs.h>
 
+#include "plum/platform/file_dialog.hpp"
+
 namespace plum::guide {
 
 struct Example {
@@ -21,6 +23,10 @@ struct Example {
   // Builds the scene; returns the layout root (updateLayout runs on it every frame).
   std::function<flecs::entity(flecs::entity root)> build;
 };
+
+/// What an application gets from getWindowComponent(), for the recipe with file dialogs. Null
+/// for the pictures, where nobody clicks.
+extern IFileDialogs* dialogs;
 
 [[nodiscard]] const std::vector<Example>& examples();
 /// The example called `name` (throws std::out_of_range for an unknown name).

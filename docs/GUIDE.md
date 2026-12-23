@@ -497,7 +497,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 |---|---|
 | `plum_core` | Profiling macros (`PLUM_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`, `UndoStack`. |
 | `plum_settings` | `SettingsStore`: settings kept between runs (a file per user; `localStorage` on the web), `persistent<T>` States. |
-| `plum_platform_api` / `plum_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. |
+| `plum_platform_api` / `plum_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. `IFileDialogs`: the system's dialogs for files and folders. |
 | `plum_accessibility_api` / `plum_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now) and a hidden copy of the tree in the page (web). |
 | `plum_render_api` / `plum_render` | `IRenderer`: boxes, text, images, paths (curves, B-splines, strokes, fills, chains), fonts; bgfx implementation. |
 | `plum_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
@@ -512,7 +512,7 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 
 | Service | Fruit component | Needs |
 |---|---|---|
-| `IWindow`, `IClipboard` (same object: the main window), `IWindowSystem` | `getWindowComponent()` | `WindowConfig` |
+| `IWindow`, `IClipboard` (same object: the main window), `IWindowSystem`, `IFileDialogs` | `getWindowComponent()` | `WindowConfig` |
 | `IRenderer` | `getRendererComponent()` | `IWindow` |
 | `IImageCache` | `getImageCacheComponent()` | `IRenderer`, `AssetConfig` |
 | `IFontCache` | `getFontCacheComponent()` | `IRenderer`, `AssetConfig` |
@@ -552,8 +552,8 @@ by material, which would draw every box under every path fill.
 
 ```cpp
 fruit::Component<plum::Application, plum::IRenderer, plum::IWindow, plum::IWindowSystem,
-                 plum::IClipboard, plum::IImageCache, plum::IFontCache, plum::IAccessibility,
-                 plum::SettingsStore>
+                 plum::IClipboard, plum::IFileDialogs, plum::IImageCache, plum::IFontCache,
+                 plum::IAccessibility, plum::SettingsStore>
 getRootComponent() {
   return fruit::createComponent()
       // The main window opens where and as large as the user left it.
@@ -573,8 +573,8 @@ getRootComponent() {
 
 int main() {
   fruit::Injector<plum::Application, plum::IRenderer, plum::IWindow, plum::IWindowSystem,
-                  plum::IClipboard, plum::IImageCache, plum::IFontCache, plum::IAccessibility,
-                  plum::SettingsStore>
+                  plum::IClipboard, plum::IFileDialogs, plum::IImageCache, plum::IFontCache,
+                  plum::IAccessibility, plum::SettingsStore>
       injector(getRootComponent);
   plum::IWindow* window = injector.get<plum::IWindow*>();
 
@@ -589,6 +589,8 @@ int main() {
   // NativeWindow entities become OS windows of their own (dialogs, tool panels).
   plum::IWindowSystem* windows = injector.get<plum::IWindowSystem*>();
   ui.setWindowSystem(windows, window);
+  // Results of the system's file dialogs arrive at the start of a frame.
+  ui.setFileDialogs(injector.get<plum::IFileDialogs*>());
   // Persistent States, Persist entities and the main window's place are saved as they
   // change (see "Settings kept between runs").
   plum::SettingsStore* settings = injector.get<plum::SettingsStore*>();
@@ -1687,6 +1689,59 @@ Which editing shortcuts widgets use (see [Text fields](#text-fields)).
 | `style` | `ShortcutStyle` | `hostShortcutStyle()` | `Standard` (Ctrl) or `Mac` (Cmd and Option). The default is `Mac` on macOS and, on the web, in browsers on a Mac, iPhone or iPad. |
 
 `setShortcutStyle(world, style)` sets it, `shortcutStyleOf(world)` reads it.
+
+### File dialogs
+
+**service** · `platform/file_dialog.hpp`
+
+`IFileDialogs` (from `getWindowComponent()`) shows the system's dialogs. Connect it once with
+`ui.setFileDialogs(dialogs)`; `ui.fileDialogs()` gives it back.
+
+| Function | Asks for |
+|---|---|
+| `open(options, callback)` | one file that exists |
+| `openSeveral(options, callback)` | one or more files that exist |
+| `save(options, callback)` | where to write a file; the system asks before an existing one is chosen |
+| `chooseFolder(options, callback)` | one folder that exists |
+| `show(kind, options, callback)` | the one named by `FileDialogKind` |
+| `supports(kind)`, `isOpen()`, `cancel()` | whether that kind can be there at all; whether one is open; closes it |
+
+| `FileDialogOptions` | Default | Meaning |
+|---|---|---|
+| `title` | the system's | What it is for. |
+| `filters` | every file | `FileFilter{name, extensions}` each; the first is chosen at the start. No extensions: every file. |
+| `folder` | the system's choice | Where it starts. |
+| `suggestedName` | empty | `save`: the file's name at the start. |
+| `owner` | null | The window it stays above and closes with (macOS: slides out of its title bar). A hidden or minimized one does not count. |
+
+Frames go on while a dialog is open. The callback gets a `FileDialogResult{outcome, paths, message}`
+once, on the UI thread at the start of a later frame:
+
+| `outcome` | |
+|---|---|
+| `Chosen` | `paths` has what was chosen (`result.chosen()`). Show names with `pathText(path)`, open them with `openFile(path, "rb")` (`core/file.hpp`). |
+| `Cancelled` | By the user, by `cancel()`, or because the owner window went. |
+| `Busy` | Another dialog of the program was open. It stays; there is one at a time. |
+| `Unavailable` | There is no such dialog here; `message` says why. |
+
+When the program ends with a dialog open, the callback is not called. What it captures may be gone
+by the time it runs (a window closed meanwhile): keep States or check `is_alive()`.
+
+The systems differ:
+
+- **macOS** shows the files of all filters together, since its dialogs have no choice of filter.
+  Names with accents may come decomposed (`u` and U+0308 for `ü`): do not compare them byte by byte.
+- **Windows** adds the first filter's first extension to a name typed without one.
+- **Linux** asks the desktop's portal (`org.freedesktop.portal.FileChooser`), else runs `kdialog` or
+  `zenity`; without any of them the result is `Unavailable`. libdbus is loaded at run time, so a
+  program needs nothing installed to start. A saved name may lack its extension: add it if you want
+  one. The owner window still takes input while the dialog is open.
+- **Browsers** open a dialog only as the answer to a click or a key press. The files are copies in the
+  page's own file system. `save` asks nothing: it gives a path there, and what the callback has written
+  to it when it returns is downloaded. There are no folders to choose.
+
+In tests, `tests/fake_file_dialogs.hpp` shows an `IFileDialogs` that the test answers. See the recipe
+[Opening and saving files](#opening-and-saving-files).
 
 ### Text fields
 
@@ -4185,6 +4240,47 @@ plum::makeButton(window, "Mute").observe<plum::Click>([sound](plum::Click&) { so
 ```
 
 <img src="images/recipe-bindings.png" width="304" alt="Audio settings kept in States">
+<!-- /guide-example -->
+
+### Opening and saving files
+
+The system's own dialogs (`IFileDialogs`, see [File dialogs](#file-dialogs)):
+
+<!-- guide-example: recipe-file-dialogs -->
+```cpp
+// `dialogs`: the program's plum::IFileDialogs*, connected with ui.setFileDialogs(dialogs).
+const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .title = "Note"});
+const plum::State<std::string> status{"Not saved"};
+plum::bindText(plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim), [status] { return status.get(); });
+const flecs::entity buttons = plum::spawn(
+    window, plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 6});
+
+plum::makeButton(buttons, "Open...").observe<plum::Click>([status](plum::Click&) {
+  dialogs->open({.title = "Open a note", .filters = {{"Notes", {"txt", "md"}}, {"All files", {}}}},
+                // Later, at the start of a frame. Nothing chosen: nothing to do.
+                [status](const plum::FileDialogResult& result) {
+                  if (result.chosen()) {
+                    status.set("Opened " + plum::pathText(result.paths.front().filename()));
+                  }
+                });
+});
+plum::makeButton(buttons, "Save...").observe<plum::Click>([status](plum::Click&) {
+  dialogs->save({.filters = {{"Notes", {"txt"}}}, .suggestedName = "note.txt"},
+                [status](const plum::FileDialogResult& result) {
+                  if (result.outcome == plum::FileDialogOutcome::Unavailable) {
+                    status.set("Cannot ask for a file: " + result.message);
+                  } else if (result.chosen()) {
+                    // Written before this returns: a browser downloads the file then.
+                    std::FILE* file = plum::openFile(result.paths.front(), "wb");
+                    const bool saved = file != nullptr && std::fputs("Dear diary\n", file) >= 0;
+                    const bool closed = file != nullptr && std::fclose(file) == 0;
+                    status.set(saved && closed ? "Saved" : "Could not save");
+                  }
+                });
+});
+```
+
+<img src="images/recipe-file-dialogs.png" width="324" alt="A note's window with buttons to open and save a file">
 <!-- /guide-example -->
 
 ### A list kept in a State

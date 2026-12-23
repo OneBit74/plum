@@ -12,6 +12,7 @@
 #include <optional>
 #include <regex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -28,6 +29,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/render/affine2d.hpp"
+#include "fake_file_dialogs.hpp"
 #include "fake_windows.hpp"
 #include "mocks.hpp"
 #include "sandbox.hpp"
@@ -66,6 +68,7 @@ class SandboxTest : public ::testing::Test {
     ui.emplace(world, &clipboard);
     setShortcutStyle(world, ShortcutStyle::Standard);
     ui->setAccessibility(&access);
+    ui->setFileDialogs(&dialogs);
     ui->setSettings(&settings, "window/main");
     scene.emplace(world, *ui,
                   sandbox::SceneServices{.images = caches->get<IImageCache*>(), .fonts = caches->get<IFontCache*>(),
@@ -226,6 +229,7 @@ class SandboxTest : public ::testing::Test {
   AssetConfig config{PLUM_TEST_ASSETS_DIR};
   std::vector<std::shared_ptr<SlugFont>> fonts;
   std::optional<fruit::Injector<IFontCache, IImageCache>> caches;
+  FakeFileDialogs dialogs;
   FakeClipboard clipboard;
   FakeAccess access;
   FakeWindow window{{.title = "sandbox", .width = 1280, .height = 720}, 1.0F};
@@ -318,6 +322,36 @@ TEST_F(SandboxTest, FilesDroppedOnTheFilesWindowAreNamed) {
   expectReport("files window closed$");
   click("FilesButton");  // and again
   expectReport("files window opened$");
+}
+
+TEST_F(SandboxTest, TheFilesWindowOpensTheSystemsDialogs) {
+  click("FilesButton");
+  frames(3);
+  click("FilesOpen");
+  EXPECT_EQ(dialogs.asked, FileDialogKind::Open);
+  click("FilesFolder");  // one at a time
+  expectReport("files folder busy$");
+  dialogs.choose({"/x/notes.txt"});
+  expectReport("files open notes\\.txt$");
+  click("FilesPictures");
+  EXPECT_EQ(dialogs.asked, FileDialogKind::OpenSeveral);
+  EXPECT_EQ(dialogs.askedFor.filters.size(), 2U);
+  dialogs.choose({"/x/a.png", "/x/b.jpg"});
+  expectReport("files pictures a\\.png, b\\.jpg$");
+  click("FilesFolder");
+  dialogs.cancel();
+  expectReport("files folder cancelled$");
+
+  click("FilesSave");
+  EXPECT_EQ(dialogs.askedFor.suggestedName, "status.txt");
+  const std::filesystem::path file = std::filesystem::path{::testing::TempDir()} / "plum sandbox status.txt";
+  dialogs.choose({file});
+  expectReport("files save plum sandbox status\\.txt$");
+  EXPECT_EQ(std::filesystem::file_size(file), std::string_view{"Cancelled."}.size());
+  std::filesystem::remove(file);
+  click("FilesSave");
+  dialogs.choose({"/no such folder/a.txt"});
+  expectReport("files save failed$");
 }
 
 class SandboxTreeTest : public SandboxTest {

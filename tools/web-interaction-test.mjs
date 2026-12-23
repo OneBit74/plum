@@ -11,6 +11,7 @@
 //   node tools/web-interaction-test.mjs <devtools-port> <page-url> <screenshot.png>
 // (tools/web-interaction-test.sh starts the server and Chromium.)
 import fs from 'node:fs';
+import os from 'node:os';
 
 const [port, url, screenshot] = process.argv.slice(2);
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -298,7 +299,7 @@ const anchors = {};
 await step('the sandbox starts and reports its controls', async () => {
   await expectLine(/renderer: bgfx backend/, 'bgfx start', 60000);
   for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown', 'SoundCheckbox', 'VsyncToggle',
-                      'CopiesField', 'WidgetTabs', 'GalleryStrip', 'GalleryTabs', 'MirrorButton', 'DevModeToggle',
+                      'CopiesField', 'WidgetTabs', 'GalleryStrip', 'GalleryTabs', 'MirrorButton', 'FilesButton', 'DevModeToggle',
                       'DetailRadio', 'GalleryZoomPad']) {
     const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`, 30000);
     anchors[name] = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
@@ -307,7 +308,7 @@ await step('the sandbox starts and reports its controls', async () => {
 
 if (results.every((r) => r.startsWith('PASS'))) {
   const { OK, panelHeader, NameField, row1, row3, QualityDropdown, SoundCheckbox, VsyncToggle,
-          CopiesField, WidgetTabs, GalleryStrip, GalleryTabs, MirrorButton, DevModeToggle, DetailRadio,
+          CopiesField, WidgetTabs, GalleryStrip, GalleryTabs, MirrorButton, FilesButton, DevModeToggle, DetailRadio,
           GalleryZoomPad } = anchors;
   await step('a click clicks', async () => {
     await click(OK.x, OK.y);
@@ -885,6 +886,80 @@ if (results.every((r) => r.startsWith('PASS'))) {
       await frames(2);
     }
     await expectLine(/sandbox: gallery closed Scrolling/, 'the tab closed');
+  });
+  await step('files are dropped, chosen and saved', async () => {
+    const anchorOf = async (name) => {
+      const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`);
+      return { x: +m[1], y: +m[2] };
+    };
+    const evaluate = async (expression) => {
+      const { result } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+      if (result.exceptionDetails) {
+        throw new Error(result.exceptionDetails.exception?.description ?? result.exceptionDetails.text);
+      }
+      return result.result.value;
+    };
+    const folder = fs.mkdtempSync(`${os.tmpdir()}/plum-files-`);
+    try {
+      await click(FilesButton.x, FilesButton.y);
+      const pictures = await anchorOf('DropPictures');
+      const several = await anchorOf('FilesPictures');
+      const save = await anchorOf('FilesSave');
+      const noFolder = await anchorOf('FilesFolder');
+      const close = await anchorOf('FilesClose');
+      // Twice the same name: both arrive.
+      await evaluate(`{
+        const data = new DataTransfer();
+        for (const [name, text] of [['a \u65E5.png', 'one'], ['a \u65E5.png', 'two'], ['b.txt', 'three']]) {
+          data.items.add(new File([text], name));
+        }
+        const at = { bubbles: true, cancelable: true, dataTransfer: data, clientX: ${pictures.x}, clientY: ${pictures.y} };
+        const canvas = document.querySelector('canvas');
+        if (canvas.dispatchEvent(new DragEvent('dragover', at))) {
+          throw new Error('the page refuses files');
+        }
+        canvas.dispatchEvent(new DragEvent('drop', at));
+      }`);
+      await expectLine(/sandbox: files dropped a \u65E5\.png, a \u65E5\.png without b\.txt$/, 'files dropped');
+
+      // The browser's dialog itself is not shown: its answer is given to the page.
+      await send('Page.setInterceptFileChooserDialog', { enabled: true });
+      const input = "document.getElementById('plum-file-input')";
+      const opened = async () => {
+        await click(several.x, several.y);
+        await expectElement('#plum-file-input', 'the file dialog');
+      };
+      await opened();
+      if (await evaluate(`${input}.accept + ' ' + ${input}.multiple`) !== '.png,.jpg,.jpeg,.png true') {
+        throw new Error('the dialog does not ask for several pictures');
+      }
+      const chosen = ['c.png', 'd.jpg'].map((name) => `${folder}/${name}`);
+      chosen.forEach((file) => fs.writeFileSync(file, 'x'));
+      const { result } = await send('Runtime.evaluate', { expression: input });
+      await send('DOM.setFileInputFiles', { files: chosen, objectId: result.result.objectId });
+      await expectLine(/sandbox: files pictures c\.png, d\.jpg$/, 'files chosen');
+      await opened();
+      await evaluate(`${input}.dispatchEvent(new Event('cancel'))`);
+      await expectLine(/sandbox: files pictures cancelled$/, 'the dialog cancelled');
+      await send('Page.setInterceptFileChooserDialog', { enabled: false });
+
+      await send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: folder });
+      await click(save.x, save.y);
+      await expectLine(/sandbox: files save status\.txt$/, 'a file saved');
+      for (let i = 0; i < 100 && !fs.existsSync(`${folder}/status.txt`); ++i) {
+        await sleep(100);
+      }
+      if (fs.readFileSync(`${folder}/status.txt`, 'utf8') !== 'Cancelled.') {
+        throw new Error('the download is not what was written');
+      }
+      await click(noFolder.x, noFolder.y);
+      await expectLine(/sandbox: files folder unavailable: /, 'no folders');
+      await shoot('files');
+      await click(close.x, close.y);
+      await expectLine(/sandbox: files window closed$/, 'the window closed');
+    } finally {
+      fs.rmSync(folder, { recursive: true, force: true });
+    }
   });
   await step('dragging the header moves the panel by the same distance', async () => {
     await drag([panelHeader.x, panelHeader.y], [panelHeader.x - 300, panelHeader.y - 150]);

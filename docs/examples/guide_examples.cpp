@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <cmath>
+#include <cstdio>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -11,6 +12,7 @@
 #include <vector>
 
 #include "plum/ecs/after_events.hpp"
+#include "plum/core/file.hpp"
 #include "plum/core/state.hpp"
 #include "plum/ecs/animation.hpp"
 #include "plum/ecs/behaviors.hpp"
@@ -691,6 +693,42 @@ struct Errand {
   bool operator==(const Errand&) const = default;
 };
 
+flecs::entity recipeFileDialogs(flecs::entity root) {
+  // guide:begin recipe-file-dialogs
+  // `dialogs`: the program's plum::IFileDialogs*, connected with ui.setFileDialogs(dialogs).
+  const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .title = "Note"});
+  const plum::State<std::string> status{"Not saved"};
+  plum::bindText(plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim), [status] { return status.get(); });
+  const flecs::entity buttons = plum::spawn(
+      window, plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 6});
+
+  plum::makeButton(buttons, "Open...").observe<plum::Click>([status](plum::Click&) {
+    dialogs->open({.title = "Open a note", .filters = {{"Notes", {"txt", "md"}}, {"All files", {}}}},
+                  // Later, at the start of a frame. Nothing chosen: nothing to do.
+                  [status](const plum::FileDialogResult& result) {
+                    if (result.chosen()) {
+                      status.set("Opened " + plum::pathText(result.paths.front().filename()));
+                    }
+                  });
+  });
+  plum::makeButton(buttons, "Save...").observe<plum::Click>([status](plum::Click&) {
+    dialogs->save({.filters = {{"Notes", {"txt"}}}, .suggestedName = "note.txt"},
+                  [status](const plum::FileDialogResult& result) {
+                    if (result.outcome == plum::FileDialogOutcome::Unavailable) {
+                      status.set("Cannot ask for a file: " + result.message);
+                    } else if (result.chosen()) {
+                      // Written before this returns: a browser downloads the file then.
+                      std::FILE* file = plum::openFile(result.paths.front(), "wb");
+                      const bool saved = file != nullptr && std::fputs("Dear diary\n", file) >= 0;
+                      const bool closed = file != nullptr && std::fclose(file) == 0;
+                      status.set(saved && closed ? "Saved" : "Could not save");
+                    }
+                  });
+  });
+  // guide:end
+  return window;
+}
+
 flecs::entity recipeList(flecs::entity root) {
   // guide:begin recipe-list
   // The list is application state; every row follows its item by key (`id`).
@@ -918,6 +956,8 @@ flecs::entity recipeBehaviors(flecs::entity root) {
 
 }  // namespace
 
+IFileDialogs* dialogs = nullptr;
+
 const std::vector<Example>& examples() {
   static const std::vector<Example> all{
       {.name = "buttons", .title = "Buttons in a window", .build = buttons},
@@ -954,6 +994,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-animation", .title = "A window with a spinning square and a progress bar", .build = recipeAnimation},
       {.name = "recipe-modal", .title = "A modal dialog over a status label", .build = recipeModal},
       {.name = "recipe-bindings", .title = "Audio settings kept in States", .build = recipeBindings},
+      {.name = "recipe-file-dialogs", .title = "A note's window with buttons to open and save a file", .build = recipeFileDialogs},
       {.name = "recipe-list", .title = "Errands kept in a State, one row per item", .build = recipeList},
   };
   return all;

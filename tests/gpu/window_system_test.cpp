@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // The window system with several real (hidden) windows: creating and destroying them,
 // placing and sizing them, converting between screen and window coordinates, close
-// requests, polling and files dropped on them. Where windows can be shown without getting in someone's way (Windows
+// requests, polling, files dropped on them, file dialogs. Where windows can be shown without getting in someone's way (Windows
 // in Wine, an X server of the tests' own): placing with the frame, maximizing, full screen.
 // Needs a display, like the GPU tests (label "gpu").
 #include <gtest/gtest.h>
@@ -10,9 +10,13 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if defined(__APPLE__)
@@ -143,9 +147,9 @@ Result send(void* object, const char* selector, Args... args) {
 }
 #endif
 
+// No letters with accents: macOS gives names decomposed.
 const char* const kDroppedNames[] = {"/tmp/plum drop/picture.png", "/tmp/plum drop/Stra\u00DFe \u65E5\u672C\u8A9E.txt"};
 
-// (No letters with accents: macOS gives names decomposed.)
 // Drops kDroppedNames 30, 40 screen units into the window, as the system does it.
 #if defined(__APPLE__)
 CGPoint draggedTo;             // in the window's own coordinates, y up
@@ -227,6 +231,142 @@ TEST(WindowSystemTest, FilesDroppedOnAWindowAreItsInputForOnePoll) {
   system.pollEvents();
   EXPECT_TRUE(tool->pointer().fileDrops.empty());
 }
+
+// ---- File dialogs ----------------------------------------------------------------------
+
+fruit::Component<IWindow, IWindowSystem, IFileDialogs> getDialogComponent() {
+  return fruit::createComponent()
+      .registerProvider([] { return WindowConfig{.title = "main", .width = 320, .height = 200, .visible = false}; })
+      .install(getWindowComponent);
+}
+
+class FileDialogSystemTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+#if defined(__linux__)
+    // Whatever the machine has: there is to be none (file_dialog_desktop_test.cpp has fakes).
+    setenv("PATH", "/nowhere", 1);
+    setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nowhere/bus", 1);
+#endif
+    dialogs.setPost([this](std::function<void()> action) {
+      const std::scoped_lock lock(mutex);
+      posted.push_back(std::move(action));
+    });
+  }
+  // Frames until `done` or `seconds` passed.
+  void run(double seconds, const std::function<bool()>& done) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+    while (!done() && std::chrono::steady_clock::now() < end) {
+      windows.waitEvents(0.02);
+      windows.pollEvents();
+      std::vector<std::function<void()>> actions;
+      {
+        const std::scoped_lock lock(mutex);
+        actions.swap(posted);
+      }
+      for (const std::function<void()>& action : actions) {
+        action();
+      }
+    }
+  }
+  FileDialogCallback note() {
+    return [this](const FileDialogResult& result) { outcomes.push_back(result.outcome); };
+  }
+
+  std::mutex mutex;
+  std::vector<std::function<void()>> posted;
+  std::vector<FileDialogOutcome> outcomes;
+  fruit::Injector<IWindow, IWindowSystem, IFileDialogs> injector{getDialogComponent};
+  IWindowSystem& windows = *injector.get<IWindowSystem*>();
+  IFileDialogs& dialogs = *injector.get<IFileDialogs*>();
+};
+
+#if defined(__APPLE__) || defined(_WIN32)
+// The Cancel button of the system's dialog; false: none is shown.
+bool pressCancel() {
+#if defined(__APPLE__)
+  const id all = send<id>(send<id>(objc_getClass("NSApplication"), "sharedApplication"), "windows");
+  for (unsigned long i = 0; i < send<unsigned long>(all, "count"); ++i) {
+    const id window = send<id>(all, "objectAtIndex:", i);
+    if (send<signed char>(window, "isKindOfClass:", objc_getClass("NSSavePanel")) != 0 &&
+        send<signed char>(window, "isVisible") != 0) {
+      send(window, "cancel:", static_cast<id>(nullptr));
+      return true;
+    }
+  }
+  return false;
+#else
+  HWND dialog = nullptr;
+  while ((dialog = FindWindowExW(nullptr, dialog, L"#32770", nullptr)) != nullptr) {
+    DWORD process = 0;
+    GetWindowThreadProcessId(dialog, &process);
+    if (process == GetCurrentProcessId() && IsWindowVisible(dialog) != 0) {
+      PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
+      return true;
+    }
+  }
+  return false;
+#endif
+}
+
+TEST_F(FileDialogSystemTest, EveryKindOpensAndIsCancelledByTheUser) {
+  const FileDialogOptions options{.title = "PLUM test (closes by itself)", .filters = {{"Pictures", {"png", "jpg"}}, {"Texts", {"txt"}}}, .folder = std::filesystem::temp_directory_path(), .suggestedName = "\u65E5.png"};
+  for (const FileDialogKind kind : {FileDialogKind::Open, FileDialogKind::OpenSeveral, FileDialogKind::Save, FileDialogKind::Folder}) {
+    outcomes.clear();
+    dialogs.show(kind, options, note());
+    EXPECT_TRUE(dialogs.isOpen());
+    bool pressed = false;
+    run(20, [&] {
+      pressed = pressed || pressCancel();
+      return !outcomes.empty();
+    });
+    EXPECT_TRUE(pressed);
+    EXPECT_EQ(outcomes, (std::vector{FileDialogOutcome::Cancelled})) << static_cast<int>(kind);
+    EXPECT_FALSE(dialogs.isOpen());
+  }
+}
+
+TEST_F(FileDialogSystemTest, TheProgramClosesADialogShownOrNot) {
+  for (const bool shown : {false, true}) {
+    outcomes.clear();
+    dialogs.open({.title = "PLUM test (closes by itself)"}, note());
+    if (shown) {
+      run(0.5, [] { return false; });
+    }
+    const auto before = std::chrono::steady_clock::now();
+    dialogs.cancel();
+    EXPECT_LT(std::chrono::steady_clock::now() - before, std::chrono::seconds(2));
+    EXPECT_FALSE(pressCancel());  // gone at once
+    run(5, [&] { return !outcomes.empty(); });
+    run(0.2, [] { return false; });
+    EXPECT_EQ(outcomes, (std::vector{FileDialogOutcome::Cancelled})) << shown;
+  }
+}
+#endif
+
+#if defined(_WIN32)
+TEST_F(FileDialogSystemTest, ADialogGoesWithItsOwner) {
+  std::unique_ptr<IWindow> owner = windows.createWindow({.title = "owner", .width = 300, .height = 200});
+  windows.pollEvents();
+  dialogs.save({.title = "PLUM test", .owner = owner.get()}, note());
+  run(1, [] { return false; });
+  EXPECT_TRUE(dialogs.isOpen());
+  owner.reset();
+  EXPECT_FALSE(dialogs.isOpen());
+  EXPECT_FALSE(pressCancel());
+  run(5, [&] { return !outcomes.empty(); });
+  EXPECT_EQ(outcomes, (std::vector{FileDialogOutcome::Cancelled}));
+}
+#endif
+
+#if defined(__linux__)
+TEST_F(FileDialogSystemTest, ADesktopWithoutAnyDialogSaysSo) {
+  std::unique_ptr<IWindow> owner = windows.createWindow({.title = "owner", .width = 300, .height = 200});
+  dialogs.open({.owner = owner.get()}, note());
+  run(10, [&] { return !outcomes.empty(); });
+  EXPECT_EQ(outcomes, (std::vector{FileDialogOutcome::Unavailable}));
+}
+#endif
 
 // Not on macOS: there these tests would flash windows and Spaces at whoever uses the Mac, and
 // full screen is the system's own.

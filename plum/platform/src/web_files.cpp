@@ -173,7 +173,7 @@ void prepareFiles() { plum_files_prepare(); }
 std::filesystem::path newFileFolder() {
   plum_files_prepare();
   char* name = plum_files_folder();
-  const std::filesystem::path folder = pathFromText(name);
+  std::filesystem::path folder = pathFromText(name);
   std::free(name);
   return folder;
 }

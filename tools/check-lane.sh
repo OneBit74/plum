@@ -39,14 +39,15 @@ case "$lane" in
     # clang-tidy (.clang-tidy) on the C++ files that differ from what is on origin/main. Older
     # findings in a file show when it is touched; a new licence line alone does not count.
     # template/ is a project of its own, without compile commands here (the template lane), and
-    # the Windows sources include windows.h, which only the cross build has.
+    # the sources for Windows, browsers and X11 include headers that only their builds have.
     base="$(git merge-base HEAD origin/main)"
     changed=()
     while IFS= read -r -d '' file; do
       if [[ -n "$(git diff -I'^// SPDX-License-Identifier: ' "$base" HEAD -- "$file")" ]]; then
         changed+=("$file")
       fi
-    done < <(git diff --name-only -z --diff-filter=d "$base" HEAD -- '*.cpp' '*.hpp' ':!template' ':!*win32*')
+    done < <(git diff --name-only -z --diff-filter=d "$base" HEAD -- '*.cpp' '*.hpp' ':!template' ':!*win32*' \
+      ':!*_web.cpp' ':!*/web_files.cpp' ':!tests/gpu/x11_drop.cpp')
     echo "check: note: ${#changed[@]} files changed since $(git rev-parse --short "$base")"
     if [[ ${#changed[@]} == 0 ]]; then
       exit 0
@@ -76,6 +77,12 @@ case "$lane" in
     if [[ "$(uname)" != Linux ]]; then
       exec tools/check-linux-vm.sh
     fi
+    # A message bus and its library for the tests of the desktop portal's file dialogs, which a
+    # portal of the tests' own answers (tests/file_dialog_desktop_test.cpp).
+    nix build --inputs-from . nixpkgs#dbus.out nixpkgs#dbus.lib --out-link "$profiles/dbus"
+    PLUM_TEST_DBUS_DAEMON="$(echo "$profiles"/dbus*/bin/dbus-daemon)"
+    PLUM_TEST_DBUS_LIBRARY="$(echo "$profiles"/dbus*/lib/libdbus-1.so.3)"
+    export PLUM_TEST_DBUS_DAEMON PLUM_TEST_DBUS_LIBRARY
     in_shell default dev '
       cmake --preset debug -DPLUM_LINK_COMPILE_COMMANDS=OFF
       # GCC takes up to 2 GB for a test file: as many jobs as fit, not as there are cores.

@@ -25,6 +25,7 @@
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/ui_thread.hpp"
 #include "plum/platform/clipboard.hpp"
+#include "plum/platform/file_dialog.hpp"
 #include "plum/platform/input.hpp"
 #include "plum/platform/window.hpp"
 #include "plum/render/renderer.hpp"
@@ -179,6 +180,11 @@ class UiSystem {
   [[nodiscard]] IWindowSystem* windowSystem() const { return system_; }
   [[nodiscard]] IWindow* mainWindow() const { return mainWindow_; }
 
+  /// The system's file dialogs (null: none; `dialogs` outlives this): their results then
+  /// arrive at the start of update() like everything posted (UiPoster).
+  void setFileDialogs(IFileDialogs* dialogs);
+  [[nodiscard]] IFileDialogs* fileDialogs() const { return dialogs_; }
+
   /// Keeps settings and view state between runs in `store` (null: none). Each update then
   /// restores Persist entities new since the last one (before layout; saved scroll offsets
   /// once their content is laid out, see Persist), and ends by saving the view state of
@@ -240,6 +246,8 @@ class UiSystem {
 
   flecs::query<const LayoutContainer> containers_;
   detail::WindowInput main_;
+  IFileDialogs* dialogs_{nullptr};
+  UiPoster poster_;  // the world's
   IWindowSystem* system_{nullptr};
   IWindow* mainWindow_{nullptr};
   std::unique_ptr<detail::NativeWindowHost> natives_;

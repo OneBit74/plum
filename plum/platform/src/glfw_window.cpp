@@ -25,6 +25,7 @@
 #include "plum/platform/window_component.hpp"
 #include "glfw_keys.hpp"
 #include "glfw_native.hpp"
+#include "file_dialogs.hpp"
 #include "text_input.hpp"
 #if defined(__EMSCRIPTEN__)
 #include "web_files.hpp"
@@ -140,6 +141,8 @@ class GlfwWindowSystem final : public IWindowSystem {
 
   void add(GlfwWindow* window) { windows_.push_back(window); }
   void remove(GlfwWindow* window);
+  void setMain(const GlfwWindow* window) { main_ = window; }
+  void setFileDialogs(detail::FileDialogs* dialogs) { dialogs_ = dialogs; }  // null: they go
   std::string applicationId;  // of the windows made from now on, see WindowConfig
 
  private:
@@ -150,6 +153,8 @@ class GlfwWindowSystem final : public IWindowSystem {
   static inline GlfwWindowSystem* listening_{nullptr};
 
   std::vector<GlfwWindow*> windows_;  // live windows, the main window first
+  const GlfwWindow* main_{nullptr};
+  detail::FileDialogs* dialogs_{nullptr};
   void* trackingTimer_{nullptr};      // see setModalLoopFrame()
   std::uint64_t monitorChanges_{0};
 };
@@ -157,7 +162,9 @@ class GlfwWindowSystem final : public IWindowSystem {
 class GlfwWindow final : public IWindow, public IClipboard {
  public:
   // The main window (Fruit).
-  INJECT(GlfwWindow(WindowConfig* config, GlfwWindowSystem* system)) : GlfwWindow(*config, *system) {}
+  INJECT(GlfwWindow(WindowConfig* config, GlfwWindowSystem* system)) : GlfwWindow(*config, *system) {
+    system->setMain(this);
+  }
 
   GlfwWindow(const WindowConfig& config, GlfwWindowSystem& system)
       : system_(&system), owner_(config.owner), keepOnScreen_(config.keepOnScreen) {
@@ -778,6 +785,12 @@ std::unique_ptr<IWindow> GlfwWindowSystem::createWindow(const WindowConfig& conf
 }
 
 void GlfwWindowSystem::remove(GlfwWindow* window) {
+  if (dialogs_ != nullptr) {
+    dialogs_->windowGoes(*window);
+    if (window == main_) {
+      dialogs_->end();  // results would wake a window that is gone
+    }
+  }
   std::erase(windows_, window);
   for (GlfwWindow* other : windows_) {
     other->beforeDestroyed(*window);
@@ -859,6 +872,20 @@ glm::vec2 GlfwWindowSystem::cursorScreenPosition() const {
   return windows_.empty() ? glm::vec2{0.0F} : windows_.front()->cursorInScreen();
 }
 
+// The system's file dialogs, which close before their owner window does.
+class GlfwFileDialogs final : public detail::FileDialogs {
+ public:
+  INJECT(GlfwFileDialogs(GlfwWindowSystem* system)) : FileDialogs(detail::makeSystemDialogs()), system_(system) {
+    system_->setFileDialogs(this);
+  }
+  GlfwFileDialogs(const GlfwFileDialogs&) = delete;
+  GlfwFileDialogs& operator=(const GlfwFileDialogs&) = delete;
+  ~GlfwFileDialogs() override { system_->setFileDialogs(nullptr); }
+
+ private:
+  GlfwWindowSystem* system_;
+};
+
 }  // namespace
 
 #if defined(__EMSCRIPTEN__)
@@ -867,12 +894,14 @@ extern "C" EMSCRIPTEN_KEEPALIVE void plum_paste_codepoint(void* window, unsigned
 }
 #endif
 
-fruit::Component<fruit::Required<WindowConfig>, IWindow, IClipboard, IWindowSystem> getWindowComponent() {
+fruit::Component<fruit::Required<WindowConfig>, IWindow, IClipboard, IWindowSystem, IFileDialogs>
+getWindowComponent() {
   // IWindow and IClipboard bind to the same GlfwWindow instance (the main window).
   return fruit::createComponent()
       .bind<IWindow, GlfwWindow>()
       .bind<IClipboard, GlfwWindow>()
-      .bind<IWindowSystem, GlfwWindowSystem>();
+      .bind<IWindowSystem, GlfwWindowSystem>()
+      .bind<IFileDialogs, GlfwFileDialogs>();
 }
 
 }  // namespace plum

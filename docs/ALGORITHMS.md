@@ -1037,6 +1037,12 @@ in the same commit (see `CLAUDE.md`).
   images share one placeholder. GPU releases wait until after the frame that may use them.
 - **Dependency injection** with Fruit: services form a graph checked at compile time;
   per-entity data lives in flecs, never in services.
+- **File dialogs** (`platform/src/file_dialogs.cpp`, `file_dialog_<system>.cpp`). At most one open
+  dialog, shared with the functions posted for it through weak pointers: a result counts only
+  while its dialog is still the open one, so one that comes after `cancel()`, twice, or after the
+  end of the service does nothing. Answers come from any thread and are posted to the UI thread.
+  Linux tries the portal, then `kdialog` and `zenity`, on a thread per dialog that waits on the
+  bus's socket (or the program's output) and a pipe whose closing ends it.
 
 ## Settings kept between runs
 
