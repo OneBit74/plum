@@ -11,5 +11,6 @@ node("GalleryCard",
     .align = LayoutAlign::Center,
   },
   BoxVisual{},
+  // The page's Color button changes the box; Save puts it here and leaves these lines alone.
   Themed{.box = ThemeColor::Raised, .radius = ThemeRadius::Control},
   node("title", TextVisual{.text = "Card", .size = 13}, Themed{.text = ThemeColor::Text}))

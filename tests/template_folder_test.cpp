@@ -395,7 +395,7 @@ TEST_F(TemplateWatchTest, AVariantFollowsTheFileOfItsBase) {
 
   // The base loses the label: the variant's file does not fit any more.
   write("button.plum", R"(node("Button", node("icon", Hidden{})))");
-  EXPECT_THAT(next(2), ElementsAre("a_danger.plum:2: no part 'label'", "button.plum ok"));
+  EXPECT_THAT(next(2), ElementsAre("a_danger.plum:1: no part 'label'", "button.plum ok"));
 }
 
 TEST_F(TemplateWatchTest, ChangesAreSavedBackToTheFile) {
@@ -424,17 +424,23 @@ TEST_F(TemplateWatchTest, ChangesAreSavedBackToTheFile) {
 }
 
 TEST_F(TemplateWatchTest, SavingRefusesToLoseSomething) {
-  const std::string text = "node(\"Card\",\n  // The title, not a // string.\n  node(\"title\", TextVisual{.text = \"Title\"}))\n";
+  const std::string text =
+      "node(\"Card\",\n  // The title.\n  node(\"title\", TextVisual{.text = \"Title\"}),\n"
+      "  node(\"old\", Hidden{} /* for now */))\n";
   write("card.plum", text);
   watch();
   const flecs::entity card = findTemplate(world, "Card");
-  ASSERT_TRUE(writeField<TextVisual>(part(card, "title"), "text", "\"http://edited\""));
+  part(card, "old").destruct();
+  templateChanged(card);
   const dev::TemplateSave refused = dev::saveTemplate(card);
   EXPECT_EQ(refused.status, dev::SaveStatus::Refused);
-  EXPECT_THAT(refused.reasons, ElementsAre(HasSubstr("comments")));
+  EXPECT_THAT(refused.reasons, ElementsAre(HasSubstr("removed or replaced: /* for now */")));
   EXPECT_EQ(content("card.plum"), text);
   EXPECT_EQ(dev::saveTemplate(card, {.force = true}).status, dev::SaveStatus::Saved);
-  EXPECT_THAT(content("card.plum"), HasSubstr("http://edited"));
+  EXPECT_EQ(content("card.plum"),
+            "node(\"Card\",\n  // The title.\n  node(\"title\", TextVisual{.text = \"Title\"}))\n");
+  ASSERT_TRUE(writeField<TextVisual>(part(card, "title"), "text", "\"http://edited\""));
+  EXPECT_EQ(dev::saveTemplate(card).status, dev::SaveStatus::Saved);
   // The address in the string is no comment.
   ASSERT_TRUE(writeField<TextVisual>(part(card, "title"), "size", "30"));
   EXPECT_EQ(dev::saveTemplate(card).status, dev::SaveStatus::Saved);
@@ -446,6 +452,33 @@ TEST_F(TemplateWatchTest, SavingRefusesToLoseSomething) {
   EXPECT_THAT(next(), ElementsAre("card.plum:1: no component 'Hiden'"));
   EXPECT_THAT(dev::saveTemplate(card).reasons, ElementsAre(HasSubstr("has an error")));
   EXPECT_EQ(content("card.plum"), "node(\"Card\", Hiden{})");
+}
+
+TEST_F(TemplateWatchTest, OnlyWhatChangedIsReplacedInTheFile) {
+  // What the writer would do otherwise: spaces, a number, line breaks (CRLF), comments.
+  const std::string text =
+      "/* Cards */\r\nnode( \"Card\", // here\r\n   node(\"title\", TextVisual{ .text=\"Title\",\r\n"
+      "     .size = 1.5e1 }),\r\n   /* a gap */\r\n   node(\"foot\"))\r\n// end";
+  write("card.plum", text);
+  watch();
+  reports.clear();
+  const flecs::entity card = findTemplate(world, "Card");
+  EXPECT_EQ(dev::saveTemplate(card).status, dev::SaveStatus::Unchanged);
+  EXPECT_EQ(content("card.plum"), text);
+  ASSERT_TRUE(writeField<TextVisual>(part(card, "title"), "text", "\"Edited\""));
+  EXPECT_EQ(dev::saveTemplate(card).status, dev::SaveStatus::Saved);
+  std::string expected = text;
+  expected.replace(expected.find("\"Title\""), 7, "\"Edited\"");
+  EXPECT_EQ(content("card.plum"), expected);
+  part(card, "foot").destruct();
+  templateChanged(card);
+  const dev::TemplateSave saved = dev::saveTemplate(card);
+  EXPECT_EQ(saved.status, dev::SaveStatus::Saved) << ::testing::PrintToString(saved.reasons);
+  EXPECT_THAT(saved.commentsLeft, ElementsAre("/* a gap */"));
+  EXPECT_THAT(content("card.plum"), HasSubstr("/* a gap */"));
+  EXPECT_THAT(settle(), IsEmpty());
+  // Back again: the file says what it says, no more is written.
+  EXPECT_EQ(dev::saveTemplate(card).status, dev::SaveStatus::Unchanged);
 }
 
 TEST_F(TemplateWatchTest, AnOlderSaveSeenLateDoesNotUndoLaterEdits) {

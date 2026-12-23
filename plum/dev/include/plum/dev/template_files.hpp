@@ -53,10 +53,13 @@ struct TemplateSave {
   SaveStatus status{SaveStatus::Failed};
   std::string file;                  // relative to the folder; empty when there is none
   std::vector<std::string> reasons;  // refused, failed; saved by force: what was lost
+  /// Saved: comments that stand beside something the template no longer has. They stay in the
+  /// file; whether they still say something is for a person to see.
+  std::vector<std::string> commentsLeft{};
 };
 
 struct SaveOptions {
-  /// Save although something is lost: comments between the file's nodes, what files cannot
+  /// Save although something is lost: comments inside what was removed, what files cannot
   /// hold (TemplateText::lost), a change of the file that was not taken.
   bool force{false};
 };
@@ -74,8 +77,10 @@ void watchTemplates(flecs::world& world, const TemplateFolder& folder, TemplateW
 
 /// Writes `templ` to the file it came from, if it was changed since; a template without a
 /// file gets one in the first watched folder ("GalleryCard": gallery_card.plum), which the
-/// next build compiles in. Comments before the first node are kept. The rest of the file is
-/// written anew, so it refuses when that would lose something (see SaveOptions).
+/// next build compiles in. Only the parts of the text that changed are replaced: comments
+/// and formatting stay. The result is read again before it is written; where the changes
+/// cannot be placed in the text, the file is written anew. It refuses when something would be
+/// lost (see SaveOptions). Outside event handlers.
 TemplateSave saveTemplate(flecs::entity templ, const SaveOptions& options = {});
 
 /// Whether `templ` was changed since its file was read or saved, or has no file yet. False

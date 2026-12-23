@@ -25,6 +25,7 @@
 #include "plum/ecs/template_file.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui_thread.hpp"
+#include "template_merge.hpp"
 
 namespace plum::dev {
 namespace {
@@ -270,6 +271,9 @@ class Folder : public std::enable_shared_from_this<Folder> {
     const fs::path path = pathOf(directory_) / pathOf(result.file);
     const std::optional<std::string> onDisk = readFile(path);
     std::string text = written.text;
+    if (!detail::canBeRead(templ, text)) {
+      reasons.emplace_back("what is written could not be read again");
+    }
     if (known == files_.end()) {
       if (std::error_code error; onDisk || files_.contains(result.file) || fs::exists(path, error)) {
         reasons.emplace_back("another file has this name");  // not the template's: never by force
@@ -289,18 +293,30 @@ class Folder : public std::enable_shared_from_this<Folder> {
         } else if (!file.problem.empty()) {
           reasons.push_back("the file has an error and was not taken: " + file.problem);
         }
-        const std::size_t start = skipComments(*onDisk, 0);
-        if (hasComments(std::string_view{*onDisk}.substr(start))) {
-          reasons.emplace_back("comments after the start of the first node");
-        }
-        if (start > 0) {
-          text = onDisk->substr(0, start) + text.substr(text.find('\n') + 1);  // its own first line
+        // Only what changed, in the text as it is.
+        const bool agreed = file.problem.empty() && *onDisk == file.content;
+        if (std::optional<detail::MergedText> merged =
+                detail::mergeTemplateText(templ, *onDisk, agreed ? file.saved : "", written.text)) {
+          text = std::move(merged->text);
+          for (const std::string& comment : merged->lost) {
+            reasons.push_back("a comment in what was removed or replaced: " + comment);
+          }
+          result.commentsLeft = std::move(merged->left);
+        } else {
+          const std::size_t start = skipComments(*onDisk, 0);
+          if (hasComments(std::string_view{*onDisk}.substr(start))) {
+            reasons.emplace_back("comments after the start of the first node");
+          }
+          if (start > 0) {
+            text = onDisk->substr(0, start) + text.substr(text.find('\n') + 1);  // its own first line
+          }
         }
       }
     }
     std::ranges::copy(written.lost, std::back_inserter(reasons));
     if (!reasons.empty() && !force) {
       result.status = SaveStatus::Refused;
+      result.commentsLeft.clear();
       return result;
     }
     if (std::string error = writeFile(path, text); !error.empty()) {

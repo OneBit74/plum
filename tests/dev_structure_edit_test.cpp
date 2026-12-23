@@ -286,7 +286,7 @@ struct TemplateSaveTest : testing_support::WatchedDirectory, TemplateEditTest {}
 
 TEST_F(TemplateSaveTest, SaveAllWritesWhatLosesNothingAndNamesTheRest) {
   const std::string plain = "node(\"Plain\", TextVisual{.text = \"A\"})\n";
-  const std::string noted = "node(\"Noted\",\n  // About it.\n  TextVisual{.text = \"B\"})\n";
+  const std::string noted = "node(\"Noted\",\n  // About it.\n  TextVisual{.text = \"B\"},\n  node(\"old\" /* why */))\n";
   write("noted.plum", noted);
   write("plain.plum", plain);
   write("same.plum", "node(\"Same\")\n");
@@ -294,11 +294,12 @@ TEST_F(TemplateSaveTest, SaveAllWritesWhatLosesNothingAndNamesTheRest) {
   const flecs::entity plainOne = findTemplate(world, "Plain");
   const flecs::entity notedOne = findTemplate(world, "Noted");
   ASSERT_TRUE(writeField<TextVisual>(plainOne, "text", "\"Edited\""));
-  ASSERT_TRUE(writeField<TextVisual>(notedOne, "text", "\"Edited\""));
+  part(notedOne, "old").destruct();
+  templateChanged(notedOne);
   chooseInTree(card);  // shows the panel; Card has no file yet
   pressButton("Save all");
   EXPECT_TRUE(says("Saved 2:")) << ::testing::PrintToString(inspectorTexts());
-  EXPECT_TRUE(says("Not saved, Noted (its file would lose):\n  comments"));
+  EXPECT_TRUE(says("Not saved, Noted (its file would lose):\n  a comment in what was removed or replaced: /* why */"));
   EXPECT_FALSE(says("same.plum")) << "it had no changes";
   EXPECT_THAT(content("plain.plum"), ::testing::HasSubstr("Edited"));
   EXPECT_THAT(content("card.plum"), ::testing::HasSubstr("Card"));
@@ -313,7 +314,7 @@ TEST_F(TemplateSaveTest, SaveAllWritesWhatLosesNothingAndNamesTheRest) {
 }
 
 TEST_F(TemplateSaveTest, WhatWasAppliedIsUnsavedUntilTheTemplateIsSaved) {
-  write("plain.plum", "node(\"Plain\", node(\"text\", TextVisual{.text = \"A\"}))\n");
+  write("plain.plum", "node(\"Plain\", /* all of it */ node(\"text\", TextVisual{.text = \"A\"}))\n// end\n");
   dev::watchTemplates(world, {.directory = path, .files = {}}, {.reloaded = [](const dev::TemplateReload&) {}});
   const flecs::entity plain = findTemplate(world, "Plain");
   const flecs::entity instance = instantiate(root, plain);
@@ -324,8 +325,17 @@ TEST_F(TemplateSaveTest, WhatWasAppliedIsUnsavedUntilTheTemplateIsSaved) {
   EXPECT_TRUE(dev::hasUnsavedChanges(plain));
   chooseInTree(plain);
   pressButton("Save");
-  EXPECT_THAT(content("plain.plum"), ::testing::HasSubstr("node(\"more\""));
+  EXPECT_EQ(content("plain.plum"),
+            "node(\"Plain\", /* all of it */ node(\"text\", TextVisual{.text = \"A\"}),\n"
+            "  node(\"more\", Transform2D{}, TextVisual{.text = \"New\"}))\n// end\n");
   EXPECT_FALSE(dev::hasUnsavedChanges(plain));
+  // What stands beside something that is deleted stays, and the panel says so.
+  part(plain, "text").destruct();
+  templateChanged(plain);
+  pressButton("Save");
+  EXPECT_THAT(content("plain.plum"), ::testing::HasSubstr("/* all of it */"));
+  EXPECT_TRUE(says("Comments left beside what was removed:\n/* all of it */"))
+      << ::testing::PrintToString(inspectorTexts());
 }
 
 TEST_F(TemplateEditTest, AnEditOfATemplateReachesItsInstancesAndUndoTakesItBack) {

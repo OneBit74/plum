@@ -20,6 +20,7 @@
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "template_nodes.hpp"
+#include "template_source.hpp"
 #include "template_types.hpp"
 #include "value_json.hpp"
 
@@ -102,6 +103,11 @@ std::string call(std::string_view name, const std::string& argument) {
 class Writer {
  public:
   explicit Writer(flecs::entity root) : world_{root.world()}, root_{root} {}
+
+  // For values alone.
+  explicit Writer(flecs::world& world) : world_{world} {}
+
+  [[nodiscard]] std::string spelled(flecs::entity type, const void* value) { return valueOf(type, value, false).flat(); }
 
   TemplateText write() {
     nameReferences(root_);
@@ -640,6 +646,10 @@ class Writer {
 };
 
 }  // namespace
+
+std::string detail::spelledValue(flecs::world& world, flecs::entity type, const void* value) {
+  return Writer{world}.spelled(type, value);
+}
 
 TemplateText writeTemplate(flecs::entity templ) {
   PLUM_ZONE_SCOPED;

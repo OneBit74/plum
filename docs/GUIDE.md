@@ -2767,7 +2767,7 @@ program built before a change shows it.
 | Function | Meaning |
 |---|---|
 | `watchTemplates(world, folder, TemplateWatchConfig{interval, reloaded})` | Follows the folder's files. `reloaded` is called on the UI thread with a `TemplateReload{file, line, error, replacedChanges}` for each changed file; without it a line goes to stderr. |
-| `saveTemplate(template, SaveOptions{force})` | Writes a template changed in the application back to its file; returns `TemplateSave{status, file, reasons}`. A template without a file gets one in the first watched folder (`GalleryCard`: `gallery_card.plum`). |
+| `saveTemplate(template, SaveOptions{force})` | Writes a template changed in the application back to its file; returns `TemplateSave{status, file, reasons, commentsLeft}`. A template without a file gets one in the first watched folder (`GalleryCard`: `gallery_card.plum`). |
 | `hasUnsavedChanges(template)` | Whether the template differs from its file (or has none yet). |
 
 - A file with an error leaves its template as it was, and is tried again when any file
@@ -2776,11 +2776,16 @@ program built before a change shows it.
   that went and came back is there again; a file that does not fit any more is reported.
 - **The file wins:** it replaces changes made in the application that were not saved
   (`replacedChanges` tells).
-- **Saving writes the file anew**; only comments before the first node are kept. When
-  something would be lost (other comments, what files cannot hold, a change of the file that
-  was not taken yet), `saveTemplate` returns `SaveStatus::Refused` with the `reasons` and
-  leaves the file alone; `{.force = true}` saves nevertheless. An unchanged template is not
-  written.
+- **Saving replaces only what changed** in the file's text: comments, line breaks, spaces
+  and the way numbers and strings are written stay. A child that moved among its siblings
+  takes the comments above it and behind it on its line along. The new text is read again
+  before it is written; if it does not make the same template, the file is written anew
+  instead. An unchanged template is not written.
+- Comments beside something that was removed stay in the file; `commentsLeft` lists them (the
+  Inspector shows them). When something would be lost (comments inside what was removed, what
+  files cannot hold, a change of the file that was not taken yet), `saveTemplate` returns
+  `SaveStatus::Refused` with the `reasons` and leaves the file alone; `{.force = true}` saves
+  nevertheless.
 - Call them outside event handlers (or in `afterEvents`). A thread looks at the files every
   `interval` (200 ms) and wakes a sleeping loop through `setUiWakeup`.
 - Without dev tools, on the web, and where the source folder does not exist, nothing is

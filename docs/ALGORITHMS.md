@@ -883,6 +883,24 @@ in the same commit (see `CLAUDE.md`).
   template: what is removed first (`without`, by the paths of the template, which are the
   ones that hold when the file is applied), then recorded or differing fields, added
   components and children, these by the inherited child that follows them (`before`).
+- **Saving into a template file** (`template_merge.cpp`). The parser can record where in the
+  text everything it reads stands (`SourceNode`, a tree of nodes, components, fields and
+  values with their brackets and a normal form of what they say). Three texts are parsed so:
+  the file, `writeTemplate`'s text when template and file last agreed, and its text now. The
+  three trees are walked together. What says the same before and after is copied from the
+  file; an atom that differs is replaced by the writer's text; between brackets the parts are
+  matched and each goes on on its own. Components, fields and the like are matched by key.
+  Children and list elements are matched by content, then by part name, then by content
+  without the name (renamed), then as the neighbor behind the last match. The parts between
+  brackets are cut into pieces (white space and comments before, the part, its comma,
+  comments behind it on the line), so parts can change places, go and come without touching
+  the others' comments; a new part is put on a line of its own when its neighbor has one. A
+  part that is still exactly as the writer formats it is formatted by the writer again.
+  Comparing before with after, not the file with after, keeps what the file says in words the
+  writer does not use. The result counts only if a template built from it is written exactly
+  like one built from the writer's text; else the file is compared with the new text directly,
+  and if that fails too, the file is written anew. Cost: a few parses and three template
+  builds per save.
 - **Template sync.** Per marked template: a snapshot (depth first: each entity's parent,
   name, ordered children and, per data component, the JSON of each described field of
   editable ones, or only its presence) is compared with the one taken at the last sync
