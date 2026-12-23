@@ -135,8 +135,8 @@ Builds 64-bit Windows programs on Linux or macOS with llvm-mingw (clang and libc
 10 or later). The dependencies are built from their pinned sources like the web build's, into
 `build/windows/cross-dependencies/prefix`. The programs need no DLLs beyond Windows' own:
 copy `build/windows/sandbox/sandbox.exe` with the `assets/` directory next to it (or the
-installed `bin/`) to a Windows PC. They are console programs, so a terminal window opens
-with them.
+installed `bin/`) to a Windows PC. They open no console window; started from a terminal, they
+print there (see `plum_program` in [Packages of your own program](#packages-of-your-own-program)).
 
 - **Rendering** uses Vulkan, or OpenGL 4.3 without a Vulkan driver. There is no Direct3D:
   its shaders need Microsoft's compiler, which bgfx's `shaderc` has only on Windows.
@@ -261,23 +261,45 @@ find_package(Plum 0.1 REQUIRED)
 
 add_executable(my_app main.cpp)
 target_link_libraries(my_app PRIVATE Plum::plum)
+plum_program(my_app ICON icon)
 plum_add_templates(my_app templates)
 plum_add_assets(my_app assets)
 plum_package(my_app
+  TITLE "My app"
   DESCRIPTION "My PLUM application"
   MAINTAINER "Your Name <you@example.com>")
 ```
 
+- `plum_program(<target> [ICON <file or directory>...] [ID <id>] [CONSOLE])` makes it a program
+  with a window, as the desktop sees it. Call it before `plum_package`.
+  - `ICON`: square PNG files in several sizes (16, 32, 48 and 256 are a good set) and an SVG file
+    if you have one; a directory stands for all of them in it. The icons in `template/icon` and
+    `sandbox/icon` are a stand-in drawn for PLUM (a plum, MIT-0): use your own.
+  - `ID`: the program's name for the desktop, the same in every version; by default the target's
+    name in small letters with `-` for `_`. Give it to the window, so that the desktop
+    finds the program's icon: `plum::WindowConfig{.title = "My app", .applicationId = PLUM_APP_ID}`.
+  - **On Windows** the icon is in the `.exe` and on its windows, and no console window opens.
+    `int main()` stays as it is. What the program prints still arrives: in the file or pipe it is
+    redirected to, else in the terminal that started it (which does not wait for the program:
+    its prompt comes back at once), else (started from Explorer) nowhere. `CONSOLE` makes a
+    program for the terminal instead, with a console and waited for. A manifest makes UTF-8 the
+    code page, so `std::fopen` and paths made from `char` strings take UTF-8 names (Windows 10
+    1903 and later), and asks for sharp windows on every monitor.
+  - **On Linux** see `plum_package`; elsewhere only `PLUM_APP_ID` is set.
 - `plum_add_assets(<target> <directory> [FILES <file>...])` lets the program find its fonts
   and images on every platform: next to itself on Windows and for portable Linux programs,
   packed into the page's data on the web, in `<directory>` otherwise. The code uses
   `plum::programDirectory() / PLUM_APP_ASSETS_DIR` (see [Assets](#assets-images-and-fonts)).
   `FILES` takes only some files. The CMake variable `PLUM_APP_ASSETS_DIR` overrides the
   place, as the template's `flake.nix` does for its installed copy.
-- `plum_package(<target> [NAME <name>] [DESCRIPTION <text>] [MAINTAINER <"Name <address>">] [DEPENDS <package>...])`
+- `plum_package(<target> [NAME <name>] [DESCRIPTION <text>] [MAINTAINER <"Name <address>">] [DEPENDS <package>...] [TITLE <text>] [CATEGORIES <category>...])`
   adds the install rules (`cmake --install`) and sets up `cpack`. Call it once per project.
-  `NAME` defaults to the target's name with `-` for `_`; `DEPENDS` names Debian packages the
+  `NAME` defaults to the ID of `plum_program`; `DEPENDS` names Debian packages the
   program needs besides PLUM's. PLUM's licence and the libraries' notices are included.
+  Portable Linux programs also get a `.desktop` file and their icons, so they are in
+  the desktop's menu: `TITLE` is the name shown there, `CATEGORIES` where
+  ([main categories](https://specifications.freedesktop.org/menu-spec/latest/category-registry.html);
+  default `Utility`). Programs made with `CONSOLE`, or without `plum_program`, get none.
 
 `cpack` makes, in `packages/` of the build directory:
 
@@ -299,8 +321,8 @@ nix develop <plum>#linux-portable --command bash -c '
 ```
 
 It installs a command `my-app`. Built on Debian itself (without the toolchain file), the `.deb`
-asks for that Debian's C library or newer. There is no desktop entry or icon yet, so the
-program does not show up in the desktop's menu.
+asks for that Debian's C library or newer. The `.tar.gz` runs from anywhere; for the menu entry,
+unpack it (without its top directory) into `~/.local`, with `~/.local/bin` in `PATH`.
 
 ### Licences: giving a program away
 
@@ -498,9 +520,10 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 | `SettingsStore` | `getSettingsComponent()` | `SettingsConfig` |
 | `Application` | (injected constructor) | `IWindow`, `IRenderer` |
 
-`WindowConfig{title, width, height, visible}`, `AssetConfig{root}` and
+`WindowConfig{title, width, height, visible, applicationId}`, `AssetConfig{root}` and
 `SettingsConfig{saveBetweenRuns, application, path}` are plain structs you provide (`visible = false` opens a
-hidden window, for rendering without showing anything; see
+hidden window, for rendering without showing anything; `applicationId` connects the windows with
+the program's icon on Linux, see [Packages of your own program](#packages-of-your-own-program); see
 [Settings kept between runs](#settings-kept-between-runs) for the last).
 
 ## Setting up an application
@@ -2435,7 +2458,7 @@ the same key and type returns the same State. `UiSystem::setSettings(&store)` ma
 | `remove(key)`, `removePrefix(prefix)`, `keys(prefix)`, `clear()` | Forget values; list keys. |
 | `forget()` | Forget everything, write that, and save nothing more in this run: the next start begins with the defaults (a "reset layout" command; without stopping, the UI's values would be saved again in the next frame). |
 | `track(key, state)`, `sync()` | What `persistent` uses: `sync()` writes tracked States whose version moved. |
-| `flush()`, `flushIfDue(now)`, `dirty()` | Write now; write once the backend's delay has passed since the first unsaved change (returns the seconds left). A write that fails is tried again every 10 seconds (`dirty()` stays true). The destructor writes what is left. |
+| `flush()`, `flushIfDue(now)`, `dirty()` | Write the changes now; write once the backend's delay has passed since the first unsaved change (returns the seconds left). A write that fails is tried again every 10 seconds (`dirty()` stays true). The destructor writes what is left. |
 | `location()` | Where the values go (a path, `localStorage: name`, empty: memory only, also when what is saved cannot be read: it is left alone and this run saves nothing). |
 
 **Where they are kept.** Only programs that opt in keep settings between runs:
@@ -2449,7 +2472,8 @@ written to `localStorage`; the store still holds values for the run, so `persist
   `$XDG_CONFIG_HOME/<app>/` or `~/.config/<app>/` on Linux, `%APPDATA%\<app>\` on Windows), or
   `SettingsConfig::path`. Writes wait one second after the first change (a window dragged
   for a while writes once) and go to a temporary file that is renamed over the old one, so a
-  crash while writing keeps the previous settings.
+  crash while writing keeps the previous settings. An empty file `settings.txt.lock` next to it
+  lets copies of the program take turns; leave it there.
 - Web: one `localStorage` item named `<app> settings`, written at once (a closing tab runs
   no more code).
 - `PLUM_SETTINGS_PATH=<file>` overrides the file (and saves there even without the opt
@@ -2460,6 +2484,13 @@ written to `localStorage`; the store still holds values for the run, so `persist
 The file is text, one `key=value` per line (backslashes, newlines and `=` in keys are escaped
 with a backslash), so it can be read and edited by hand; lines it cannot read are skipped, and a value
 that no longer decodes gives the fallback.
+
+**Several copies of the program**, or several browser tabs, share the settings. A write reads
+what is saved now and changes only the keys this copy set or removed, so nobody's changes are
+lost; for the same key the last change wins. A running copy does not see what the others change,
+the next start does. `forget()` and `clear()` forget what the others saved too, and what
+they change afterwards is saved again. A key this run did not use is dropped, unless another
+copy changed it since this one started.
 
 **Value types.** `SettingCodec<T>` converts values: built in for `bool`, integers, floating
 point, `std::string`, enums (their number), `glm` vectors (`"120 80"`) and

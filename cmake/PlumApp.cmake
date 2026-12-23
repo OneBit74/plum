@@ -1,6 +1,110 @@
 # SPDX-License-Identifier: MPL-2.0
-# CMake functions for programs using PLUM: assets and packages. Part of the installed package
-# (find_package(Plum)), like plum_add_templates (PlumTemplates.cmake).
+# CMake functions for programs using PLUM: icon and Windows settings, assets, packages. Part of
+# the installed package (find_package(Plum)), like plum_add_templates (PlumTemplates.cmake).
+
+# plum_program(<target> [ICON <file or directory>...] [ID <id>] [CONSOLE])
+#
+# Makes <target> a program with a window, as the desktop sees it. Call it before plum_package.
+#
+# ICON: PNG files, square and in several sizes (16, 32, 48 and 256 are a good set), and an SVG
+# file if there is one; a directory stands for all of them in it.
+# ID: the program's name for the desktop, the same in every version: it connects the program's
+# windows with its .desktop file. Default: the target's name in small letters with "-" for
+# "_". The code gets it as PLUM_APP_ID: plum::WindowConfig{.applicationId = PLUM_APP_ID}.
+#
+# On Windows the program opens no console window (its output still goes to the terminal that
+# started it), contains the icon, and asks for UTF-8 as its code page, sharp windows on every
+# monitor and the current look of the system's own controls. CONSOLE: a program for the
+# terminal, which waits for it; no .desktop file is made for it either.
+# On Linux plum_package installs the icon and a .desktop file. Elsewhere only PLUM_APP_ID is set.
+function(plum_program target)
+  cmake_parse_arguments(PARSE_ARGV 1 arg "CONSOLE" "ID" "ICON")
+  if(arg_UNPARSED_ARGUMENTS)
+    message(FATAL_ERROR "plum_program: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
+  endif()
+  set(id "${arg_ID}")
+  if(NOT id)
+    string(TOLOWER "${target}" id)
+    string(REPLACE "_" "-" id "${id}")
+  endif()
+  if(NOT id MATCHES "^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+    message(FATAL_ERROR "plum_program: \"${id}\" is no ID (letters, digits, - _ .): pass ID")
+  endif()
+
+  set(images)
+  foreach(icon IN LISTS arg_ICON)
+    get_filename_component(icon "${icon}" ABSOLUTE)
+    if(IS_DIRECTORY "${icon}")
+      file(GLOB found CONFIGURE_DEPENDS "${icon}/*.png" "${icon}/*.svg")
+      if(NOT found)
+        message(FATAL_ERROR "plum_program: no .png or .svg in ${icon}")
+      endif()
+      list(APPEND images ${found})
+    elseif(EXISTS "${icon}" AND icon MATCHES "\\.(png|svg)$")
+      list(APPEND images "${icon}")
+    else()
+      message(FATAL_ERROR "plum_program: no PNG or SVG file ${icon}")
+    endif()
+  endforeach()
+  set_target_properties(${target} PROPERTIES PLUM_APP_ID "${id}" PLUM_ICONS "${images}" PLUM_CONSOLE "${arg_CONSOLE}")
+  target_compile_definitions(${target} PRIVATE PLUM_APP_ID="${id}")
+  if(NOT WIN32)
+    return()
+  endif()
+
+  if(NOT arg_CONSOLE)
+    set_target_properties(${target} PROPERTIES WIN32_EXECUTABLE ON)
+    target_sources(${target} PRIVATE "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/PlumWindowsConsole.cpp")
+  endif()
+  # Resources: 24 is RT_MANIFEST, 3 RT_ICON (one image; PNG as it is), 14 RT_GROUP_ICON (the
+  # list of images). GLFW gives its windows the icon called GLFW_ICON, and Explorer shows it,
+  # the only one.
+  set(directory "${CMAKE_CURRENT_BINARY_DIR}/plum_program/${target}")
+  set(manifest "${CMAKE_CURRENT_FUNCTION_LIST_DIR}/PlumWindows.manifest")
+  set(resources "1 24 \"${manifest}\"\n")
+  set(entries)
+  set(count 0)
+  foreach(image IN LISTS images)
+    if(NOT image MATCHES "\\.png$")
+      continue()
+    endif()
+    _plum_png_size("${image}" size)
+    if(size GREATER 256)
+      continue()  # more than an icon can have
+    endif()
+    math(EXPR count "${count} + 1")
+    file(SIZE "${image}" bytes)
+    math(EXPR side "${size} % 256")          # 0 means 256
+    math(EXPR sides "${side} * 256 + ${side}")  # two bytes: width, height
+    string(APPEND resources "${count} 3 \"${image}\"\n")
+    string(APPEND entries ",\n  ${sides}, 0, 1, 32, ${bytes}L, ${count}")
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${image}")  # for its size
+  endforeach()
+  if(count GREATER 0)
+    string(APPEND resources "GLFW_ICON 14\n{\n  0, 1, ${count}${entries}\n}\n")
+  endif()
+  file(CONFIGURE OUTPUT "${directory}/program.rc" CONTENT "${resources}" @ONLY)
+  # Called by hand: CMake would pass the target's C++ compile options on to the resource compiler.
+  set(object "${directory}/program.rc.obj")
+  add_custom_command(OUTPUT "${object}"
+    COMMAND "${CMAKE_RC_COMPILER}" -O coff -i "${directory}/program.rc" -o "${object}"
+    DEPENDS "${directory}/program.rc" "${manifest}" ${images}
+    COMMENT "Icon and manifest of ${target}" VERBATIM)
+  target_sources(${target} PRIVATE "${object}")
+endfunction()
+
+# The width of a square PNG file, from its header.
+function(_plum_png_size file result)
+  file(READ "${file}" header LIMIT 24 HEX)
+  if(NOT header MATCHES "^89504e470d0a1a0a........49484452(........)(........)$")
+    message(FATAL_ERROR "plum_program: ${file} is no PNG file")
+  endif()
+  if(NOT CMAKE_MATCH_1 STREQUAL CMAKE_MATCH_2)
+    message(FATAL_ERROR "plum_program: the icon ${file} is not square")
+  endif()
+  math(EXPR size "0x${CMAKE_MATCH_1}")
+  set(${result} "${size}" PARENT_SCOPE)
+endfunction()
 
 # plum_add_assets(<target> <directory> [FILES <file>...])
 #
@@ -57,7 +161,7 @@ function(plum_add_assets target directory)
 endfunction()
 
 # plum_package(<target> [NAME <name>] [DESCRIPTION <text>] [MAINTAINER <"Name <address>">]
-#              [DEPENDS <Debian package>...])
+#              [DEPENDS <Debian package>...] [TITLE <text>] [CATEGORIES <category>...])
 #
 # Installs the program with its assets (plum_add_assets) and, for portable Linux programs and
 # on Windows, PLUM's licence and the notices of the libraries inside it. `cpack` in the build directory then
@@ -65,17 +169,26 @@ endfunction()
 #   portable Linux  <name>-<version>-linux-<processor>.tar.gz and <name>_<version>_<arch>.deb
 #   Windows         <name>-<version>-windows-<processor>.zip
 # Other builds only get the install rules: their programs need the libraries of the machine
-# that built them. Call it once per project. NAME: default is the target's name with "-" for
-# "_". The version is the project's. DEPENDS: what the .deb needs besides what PLUM does.
+# that built them. Call it once per project. NAME: default is the ID of plum_program, or the
+# target's name with "-" for "_". The version is the project's. DEPENDS: what the .deb needs
+# besides what PLUM does.
+#
+# Portable Linux programs with a window (plum_program) also get a .desktop file and their icon,
+# so they are in the desktop's menu. TITLE: the name shown there (default: NAME). CATEGORIES:
+# where in the menu, from the freedesktop.org menu specification (default: Utility).
 #
 # EXTRA_COMPONENTS (PLUM's own build): only the program's install rules go into its package,
 # and each of these install components gets an archive of its own.
 function(plum_package target)
-  cmake_parse_arguments(PARSE_ARGV 1 arg "" "NAME;DESCRIPTION;MAINTAINER" "DEPENDS;EXTRA_COMPONENTS")
+  cmake_parse_arguments(PARSE_ARGV 1 arg "" "NAME;DESCRIPTION;MAINTAINER;TITLE" "DEPENDS;CATEGORIES;EXTRA_COMPONENTS")
   if(arg_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "plum_package: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
   endif()
   set(name "${arg_NAME}")
+  get_target_property(id ${target} PLUM_APP_ID)
+  if(NOT name AND id)
+    set(name "${id}")
+  endif()
   if(NOT name)
     string(TOLOWER "${target}" name)
     string(REPLACE "_" "-" name "${name}")
@@ -101,6 +214,10 @@ function(plum_package target)
     endif()
     file(CREATE_LINK "../lib/${name}/${output}" "${link}" SYMBOLIC)
     install(FILES "${link}" DESTINATION bin ${component})
+    get_target_property(console ${target} PLUM_CONSOLE)
+    if(id AND NOT console)
+      _plum_install_desktop_entry()
+    endif()
   elseif(WIN32)
     set(program_directory bin)
     set(assets_directory bin/assets)
@@ -189,3 +306,43 @@ function(plum_package target)
   endif()
   include(CPack)
 endfunction()
+
+# The rest of plum_package for the desktop's menu, with its variables.
+macro(_plum_install_desktop_entry)
+  set(title "${arg_TITLE}")
+  if(NOT title)
+    set(title "${name}")
+  endif()
+  set(categories "${arg_CATEGORIES}")
+  if(NOT categories)
+    set(categories Utility)
+  endif()
+  foreach(text IN ITEMS "${title}" "${arg_DESCRIPTION}")
+    if(text MATCHES "[\\\n]")
+      message(FATAL_ERROR "plum_package: TITLE and DESCRIPTION are one line without backslashes: ${text}")
+    endif()
+  endforeach()
+  # The file is called like the windows' class (StartupWMClass, WindowConfig::applicationId):
+  # desktops use one or the other to find the icon of a window.
+  set(entry "[Desktop Entry]\nType=Application\nName=${title}\n")
+  if(arg_DESCRIPTION)
+    string(APPEND entry "Comment=${arg_DESCRIPTION}\n")
+  endif()
+  string(APPEND entry "Exec=${name}\n")
+  get_target_property(images ${target} PLUM_ICONS)
+  if(images)
+    string(APPEND entry "Icon=${id}\n")
+  endif()
+  list(JOIN categories ";" joined)
+  string(APPEND entry "Categories=${joined};\nTerminal=false\nStartupWMClass=${id}\n")
+  file(WRITE "${CMAKE_CURRENT_BINARY_DIR}/plum_package/${id}.desktop" "${entry}")
+  install(FILES "${CMAKE_CURRENT_BINARY_DIR}/plum_package/${id}.desktop" DESTINATION share/applications ${component})
+  foreach(image IN LISTS images)
+    if(image MATCHES "\\.svg$")
+      install(FILES "${image}" DESTINATION share/icons/hicolor/scalable/apps RENAME "${id}.svg" ${component})
+    elseif(image)
+      _plum_png_size("${image}" size)
+      install(FILES "${image}" DESTINATION "share/icons/hicolor/${size}x${size}/apps" RENAME "${id}.png" ${component})
+    endif()
+  endforeach()
+endmacro()

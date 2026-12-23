@@ -36,8 +36,8 @@ class MapBackend final : public ISettingsBackend {
  public:
   MapBackend(SettingsValues* saved, double delay) : saved_(saved), delay_(delay) {}
   std::optional<SettingsValues> load() override { return *saved_; }
-  bool save(const SettingsValues& values) override {
-    *saved_ = values;
+  bool update(const std::function<void(SettingsValues&)>& change) override {
+    change(*saved_);
     return true;
   }
   [[nodiscard]] double flushDelay() const override { return delay_; }

@@ -12,6 +12,7 @@ file, what it does is code.
 | `CMakeLists.txt` | One executable with its templates, assets and packages |
 | `CMakePresets.json` | `debug` and `release` presets (Ninja, `build/<preset>`) |
 | `flake.nix` | Dev shell (PLUM with dev tools) and nix package (without); takes PLUM as a flake input |
+| `icon/` | The program's icon (`plum_program`): a stand-in, put your own there |
 | `assets/` | The default font (Inter, OFL, see `assets/fonts/LICENSE.txt`) |
 
 ## Getting started
@@ -51,7 +52,7 @@ and nothing looks at the disk.
 ## Renaming the project
 
 Replace `my_app` / `my-app` / `My app` in `CMakeLists.txt` (project, target,
-description, maintainer), `flake.nix` (`pname`, `my_app` in the program paths, the assets path) and
+title, description, maintainer), `flake.nix` (`pname`, `my_app` in the program paths, the assets path) and
 `main.cpp` (the window title, `my_app_templates`, which is named after the target).
 
 ## Updating PLUM
@@ -73,7 +74,8 @@ PLUM's user guide, section "Using PLUM from another project", lists them. Your c
 C++26 compiler.
 
 For Windows, use PLUM's Windows package and its toolchain file (PLUM's user guide, "Windows
-(cross-compiled)"); `assets/` is then copied next to `my_app.exe`.
+(cross-compiled)"); `assets/` is then copied next to `my_app.exe`, which opens no console window
+and carries the icon.
 
 ## Giving it away
 

@@ -122,6 +122,7 @@ class GlfwWindowSystem final : public IWindowSystem {
 
   void add(GlfwWindow* window) { windows_.push_back(window); }
   void remove(GlfwWindow* window) { std::erase(windows_, window); }
+  std::string applicationId;  // of the windows made from now on, see WindowConfig
 
  private:
   void handOverAll();
@@ -147,6 +148,13 @@ class GlfwWindow final : public IWindow, public IClipboard {
     glfwWindowHint(GLFW_DECORATED, config.decorated ? GLFW_TRUE : GLFW_FALSE);
     glfwWindowHint(GLFW_FLOATING, config.floating ? GLFW_TRUE : GLFW_FALSE);
     glfwWindowHint(GLFW_MAXIMIZED, config.maximized ? GLFW_TRUE : GLFW_FALSE);
+#if !defined(__EMSCRIPTEN__)
+    if (!config.applicationId.empty()) {
+      system.applicationId = config.applicationId;
+    }
+    glfwWindowHintString(GLFW_X11_CLASS_NAME, system.applicationId.c_str());  // empty: the title
+    glfwWindowHintString(GLFW_X11_INSTANCE_NAME, system.applicationId.c_str());
+#endif
     window_ = glfwCreateWindow(config.width, config.height, config.title.c_str(), nullptr, nullptr);
     if (window_ == nullptr) {
       throw std::runtime_error("glfwCreateWindow failed");

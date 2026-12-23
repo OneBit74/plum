@@ -170,7 +170,9 @@ void show(Clock& clock, LocalTime time) {
 // The services: a window, its renderer and fonts.
 fruit::Component<Application, IWindow, IRenderer, IClipboard, IFontCache> getRootComponent() {
   return fruit::createComponent()
-      .registerProvider([] { return WindowConfig{.title = "Clock", .width = 340, .height = 340}; })
+      .registerProvider([] {
+        return WindowConfig{.title = "Clock", .width = 340, .height = 340, .applicationId = PLUM_APP_ID};
+      })
       .registerProvider([] { return AssetConfig{.root = programDirectory() / PLUM_APP_ASSETS_DIR}; })
       .install(getWindowComponent)
       .install(getRendererComponent)

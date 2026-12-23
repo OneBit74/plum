@@ -1013,6 +1013,15 @@ in the same commit (see `CLAUDE.md`).
   back, so a long drag still saves every second); the remaining time goes to the frame
   demand so idle on-demand loops wake for it. After a failed write the store stays dirty and
   tries again every `kRetrySeconds` (10 s), not every frame.
+- **Merged writes.** Several copies of a program share the file. The store keeps the set of keys
+  set or removed since its last successful write; `ISettingsBackend::update` reads what is saved
+  now, lets the store change those keys, and writes the result. Unused keys are dropped where
+  the saved text still is the loaded one (another copy changed it otherwise), once per run; one
+  used after that is put back if it is missing. Linear in the number of keys per write.
+- **Lock.** `file_lock.hpp`: an exclusive lock (`flock`, `LockFileEx`) on `<file>.lock` around
+  reading and writing, tried every 2 ms for at most 0.5 s; a busy lock counts as a failed write.
+  A file of its own, since the settings file is replaced by a rename. Temporary files have the
+  process ID and a counter in their names, for file systems without locks.
 - **Unreadable is not empty.** A backend's `load()` tells "nothing saved" (no file) from
   "cannot be read"; the store then drops the backend and keeps values in memory only, since
   its next write would replace what is there.

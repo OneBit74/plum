@@ -59,7 +59,8 @@ getRootComponent() {
   return fruit::createComponent()
       // The main window opens where and as large as it was left.
       .registerProvider([](SettingsStore* settings) {
-        return restoredWindowConfig(*settings, "window/main", {.title = "PLUM sandbox", .width = 1280, .height = 720});
+        return restoredWindowConfig(*settings, "window/main",
+                                    {.title = "PLUM sandbox", .width = 1280, .height = 720, .applicationId = PLUM_APP_ID});
       })
       .registerProvider([] { return AssetConfig{.root = assetsDir()}; })
       // Settings and the layout kept between runs (a file per user; localStorage on the

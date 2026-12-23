@@ -11,6 +11,7 @@ plum_target_defaults(sandbox_scene)
 
 add_executable(sandbox main.cpp)
 target_link_libraries(sandbox PRIVATE sandbox_scene plum_accessibility plum_app plum_assets plum_dev plum_ecs plum_platform plum_render plum_profile_memory)
+plum_program(sandbox ID plum-sandbox ICON icon)  # a stand-in icon: icon/plum.svg
 plum_add_assets(sandbox ${PROJECT_SOURCE_DIR}/assets)
 plum_target_defaults(sandbox)
 if(EMSCRIPTEN)
@@ -26,7 +27,7 @@ if(EMSCRIPTEN)
   set_target_properties(sandbox PROPERTIES
     LINK_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/web/pre.js;${CMAKE_CURRENT_SOURCE_DIR}/web/shell.html")
 endif()
-plum_package(sandbox NAME plum-sandbox
+plum_package(sandbox TITLE "PLUM sandbox" CATEGORIES Development
   DESCRIPTION "The sandbox of the PLUM UI engine: every widget and feature, to try by hand"
   MAINTAINER "PLUM <noreply@invalid>"
   EXTRA_COMPONENTS plum-sdk)

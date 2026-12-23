@@ -41,6 +41,11 @@ struct WindowConfig {
   /// monitor showing most of it (else the primary monitor), and made smaller if it does not
   /// fit, so a window restored on a changed setup (a monitor unplugged) can be reached.
   bool keepOnScreen{true};
+  /// The program's name for the desktop, the same in every version (plum_program's ID in
+  /// CMake, PLUM_APP_ID in the code). X11: the windows' class, by which the desktop finds
+  /// the program's .desktop file and icon. Windows made without one take the last one given,
+  /// so setting it for the main window is enough; without any the class is the title.
+  std::string applicationId{};
 };
 
 /// A display, in screen coordinates (see IWindow::screenPosition()).
@@ -292,6 +297,7 @@ class IWindowSystem {
   /// button, resizing a window by its edge), after handing every window the input collected
   /// so far (as pollEvents() does). Without it the program draws nothing meanwhile.
   /// Application sets it to keep drawing; empty removes it. Default: no such loops.
+  // NOLINTNEXTLINE(performance-unnecessary-value-param): implementations keep it
   virtual void setModalLoopFrame(std::function<void()> frame) { (void)frame; }
 };
 

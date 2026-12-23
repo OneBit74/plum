@@ -71,6 +71,8 @@ if(PLUM_INSTALL)
     ${PROJECT_SOURCE_DIR}/cmake/PlumTemplates.cmake
     ${PROJECT_SOURCE_DIR}/cmake/PlumApp.cmake
     ${PROJECT_SOURCE_DIR}/cmake/PlumDeb.cmake
+    ${PROJECT_SOURCE_DIR}/cmake/PlumWindows.manifest
+    ${PROJECT_SOURCE_DIR}/cmake/PlumWindowsConsole.cpp
     ${PROJECT_SOURCE_DIR}/cmake/FindFruit.cmake
     ${PROJECT_SOURCE_DIR}/cmake/FindAccessKit.cmake
     DESTINATION ${PLUM_CMAKE_DIR})

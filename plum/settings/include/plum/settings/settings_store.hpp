@@ -36,8 +36,11 @@ class ISettingsBackend {
   /// The values saved last time (empty when there are none); nullopt when there may be some
   /// but they cannot be read: the store then saves nothing, so they are not lost.
   [[nodiscard]] virtual std::optional<SettingsValues> load() = 0;
-  /// Replaces what is saved with `values`. False when that failed: the store tries again.
-  [[nodiscard]] virtual bool save(const SettingsValues& values) = 0;
+  /// Changes what is saved: reads it again (another running copy of the program may have
+  /// written since load()), lets `change` edit the values and writes them; no other copy
+  /// writes in between. `change` may run without its result being saved. False when that
+  /// failed: what was saved is as it was, and the store tries again.
+  [[nodiscard]] virtual bool update(const std::function<void(SettingsValues&)>& change) = 0;
   /// Seconds a change may wait before it is written (writes are batched: a window dragged
   /// for a second writes once). 0: at once.
   [[nodiscard]] virtual double flushDelay() const = 0;
@@ -48,7 +51,9 @@ class ISettingsBackend {
 /// A file in the settings text format (formatSettings), written to a temporary file next
 /// to it and renamed over it, so a crash while writing keeps the old file. Missing
 /// directories are made on the first write. Waits one second before writing. A file that is
-/// there but cannot be read is left alone (load() gives nullopt).
+/// there but cannot be read is left alone (load() gives nullopt). Processes take turns
+/// through a lock on `<path>.lock`, an empty file that stays; where the file system has no
+/// locks they write without.
 [[nodiscard]] std::unique_ptr<ISettingsBackend> fileSettingsBackend(std::filesystem::path path);
 /// The browser's localStorage, one item named `name` holding the settings text. Writes at
 /// once (a closing page runs no more code). Only in the web build; elsewhere null.
@@ -86,10 +91,15 @@ struct SettingCodec;
 /// a backend, or when what it saved cannot be read, the store keeps its values in memory
 /// only.
 ///
-/// Only keys used in this run are written: read (value, get, persistent, a Persist entity
-/// restored) or set. Values of things that no longer exist (an entity removed in a new
-/// version, a key renamed) are dropped with the next write instead of piling up; a value
-/// whose entity is merely not made in this run (a dialog not opened) is dropped too.
+/// Several copies of a program (or browser tabs) may share what is saved: a write changes only
+/// the keys this run set or removed and keeps what others wrote meanwhile. For one key the last
+/// change wins. A running store does not see the others' changes; the next run does.
+///
+/// Values nothing asked for in this run (read by value, get, persistent, a Persist entity
+/// restored; or set) are dropped with the next write instead of piling up: those of things that
+/// no longer exist (an entity removed in a new version, a key renamed), but also of an entity
+/// merely not made in this run (a dialog not opened). One that another copy changed since
+/// this run began stays.
 ///
 /// One thread: the UI thread, like State.
 class SettingsStore {
@@ -104,7 +114,7 @@ class SettingsStore {
 
   /// The text stored under `key`, if any. Marks the key as used (see used()).
   [[nodiscard]] std::optional<std::string> value(std::string_view key) const;
-  /// Whether `key` was read or set in this run: only such keys are written.
+  /// Whether `key` was read or set in this run: values of other keys are dropped.
   [[nodiscard]] bool used(std::string_view key) const { return used_.contains(key); }
   /// The value under `key` decoded as T, if there is one and it can be read.
   template <typename T>
@@ -112,8 +122,8 @@ class SettingsStore {
     const std::optional<std::string> text = value(key);
     return text ? SettingCodec<T>::decode(*text) : std::nullopt;
   }
-  /// Stores `text` under `key`. Returns whether it changed (only a change makes the store
-  /// dirty).
+  /// Stores `text` under `key`. Returns whether that changes what is saved (only then the
+  /// store is dirty).
   bool setValue(std::string_view key, std::string_view text);
   template <typename T>
   bool set(std::string_view key, const T& value) {
@@ -125,8 +135,8 @@ class SettingsStore {
   void removePrefix(std::string_view prefix);
   /// The keys starting with `prefix`, sorted (listing does not count as use).
   [[nodiscard]] std::vector<std::string> keys(std::string_view prefix = {}) const;
-  /// Forgets every value (persistent States keep theirs; they are written again when they
-  /// change). Written by the next flush.
+  /// Forgets every value, also those other running copies saved (persistent States keep
+  /// theirs; they are written again when they change). Written by the next flush.
   void clear();
   /// Forgets every value, writes that, and keeps nothing more until the program ends: the
   /// next run starts with the defaults ("forget my layout"). Without stopping, the values
@@ -165,7 +175,7 @@ class SettingsStore {
 
   /// Whether there are changes not written yet (or not successfully).
   [[nodiscard]] bool dirty() const { return dirty_; }
-  /// Writes the values to the backend now (if anything changed).
+  /// Writes the changes to the backend now (if there are any).
   void flush();
   /// Writes once the backend's delay has passed since the first change not written yet, or
   /// kRetrySeconds since a failed write;
@@ -184,9 +194,15 @@ class SettingsStore {
     std::uint64_t seen{0};
   };
 
+  using Keys = std::set<std::string, std::less<>>;
+  void applyChanges(SettingsValues& saved) const;
+
   std::unique_ptr<ISettingsBackend> backend_;
   SettingsValues values_;
-  mutable std::set<std::string, std::less<>> used_;  // keys read or set in this run
+  mutable Keys used_;    // keys read or set in this run
+  Keys changed_;         // keys set or removed and not written yet
+  Keys dropped_;         // keys in values_ whose saved value was dropped as unused
+  bool cleared_{false};  // everything was forgotten and that is not written yet
   std::vector<Tracked> tracked_;
   bool dirty_{false};
   bool forgotten_{false};

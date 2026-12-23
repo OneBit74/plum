@@ -78,12 +78,13 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Per-corner theme radius roles (the sandbox card's header takes `windowRadius` once, so it does not follow theme changes).
       - `P3` Exact Gaussian shadow corners (the distance-based blur is a little fuller outside corners).
    7. *Platforms and testing* (Windows: cross-compiled, tests in Wine; see "Platform and web"):
-      - `P1` Windows: a UTF-8 manifest and an icon for programs, programs without a console window.
+      - `P2` Windows: how the icon looks in Explorer and the task bar, and output in real terminals (cmd, PowerShell, Windows Terminal), tried in Wine only (needs hardware).
       - `P2` Windows: trying it on a real PC, Vulkan and OpenGL (needs hardware).
       - `P2` Windows: Direct3D shaders (need a Windows machine or `d3dcompiler_47.dll` in Wine for `shaderc`).
       - `P2` Windows: frames during moves and live resize.
       - `P2` Portable Linux programs (`linux-portable`): trying them on a PC with a GPU and a desktop (needs hardware).
-      - `P2` Portable Linux programs: a `.desktop` file and an icon.
+      - `P2` Portable Linux programs: the menu entry and the icon of their windows on real desktops, GNOME and KDE (needs hardware).
+      - `P3` PLUM's own icon (`sandbox/icon` and `template/icon` hold a stand-in).
       - `P2` Kept frames and partial redraws on Vulkan/OpenGL/X11 (needs hardware).
       - `P2` Native Wayland (bgfx makes its `wl_egl_window` itself; it needs the surface, the display and the handle type; programs cannot read or set window positions there).
       - `P2` A test on a real browser GPU, especially mobile (medium precision).
@@ -126,7 +127,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 4. **Persistence** (owner, 2026-12-18; design in `docs/design/persistence.md`; open points collected 2026-12-18):
    1. *Behaviour:*
       - `P2` Closed tabs come back (closing is not saved; the Gallery's closed pages reappear at the end).
-      - `P2` Two running copies of an app share one file (last write wins, no locking).
       - `P3` A dialog not opened in a run loses its saved place (only used keys are written; a `store.keep(prefix)` could keep them).
       - `P3` Text fields keep only their text (not caret, selection, scroll or undo).
       - `P3` A killed process loses up to a second of changes (the file's write delay).

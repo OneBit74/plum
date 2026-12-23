@@ -8,7 +8,9 @@ Differences from this proposal: `SettingsStore` is a concrete class over an
 (clear, write, stop saving for the run), since the UI would otherwise save its values again
 in the next frame; saving is opt in (`SettingsConfig::saveBetweenRuns`, owner); only keys
 used in a run are written (owner: stale keys must not pile up); resize grips are excluded from position saving; only reorderable or
-detachable tabs save their order. The open questions at the end are for the owner.
+detachable tabs save their order. Several running copies share the saved values: a write
+changes only the keys its run changed (`ISettingsBackend::update`, under a lock file, instead
+of `save`; 2026-12-23). The open questions at the end are for the owner.
 
 ## The question
 
@@ -52,7 +54,7 @@ engine does the same.
   only when the value changed), `remove(key)`, `keys(prefix)`, `clear()`, `dirty()`,
   `flush()`. The destructor flushes. One thread (the UI thread), like `State`.
 - `ISettingsBackend`: `load() -> map` (nullopt: saved values that cannot be read),
-  `save(map) -> bool`, `flushDelay()`. Backends:
+  `update(change) -> bool` (reads again, lets the store change its keys, writes), `flushDelay()`. Backends:
   - **file** (desktop): `settings.txt` in the platform's per-user directory
     (`~/Library/Application Support/<app>/`, `$XDG_CONFIG_HOME/<app>/` or
     `~/.config/<app>/`, `%APPDATA%\<app>\`), written to a temporary file and renamed over
@@ -127,8 +129,9 @@ value only changes the store when it differs), `store.sync()` for persistent Sta
 (`nextFrameIn` asks for the frame that flushes, so an idle on-demand loop still writes).
 The store's destructor writes what is left when the program ends.
 
-Keys of entities that no longer exist stay in the file (the entity may come back next
-run); `SettingsStore::clear()` or `remove(prefix...)` forgets them.
+Keys nothing used in a run are dropped with its first write (owner; see the status above),
+unless another running copy changed them. `SettingsStore::clear()` or `removePrefix` forgets
+values at once.
 
 ## What the application still does
 

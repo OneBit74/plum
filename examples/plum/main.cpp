@@ -6,6 +6,9 @@
 // the app sleeps (on-demand frames).
 #include <array>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
 #include <initializer_list>
 #include <span>
 
@@ -176,8 +179,8 @@ void buildPlum(flecs::entity parent) {
 fruit::Component<Application, IWindow, IRenderer, IClipboard> getRootComponent() {
   return fruit::createComponent()
       .registerProvider([] {
-        return WindowConfig{.title = "Plum", .width = static_cast<int>(kCanvas.x) + 40,
-                            .height = static_cast<int>(kCanvas.y) + 40};
+        const glm::ivec2 size = glm::ivec2{kCanvas} + 40;
+        return WindowConfig{.title = "Plum", .width = size.x, .height = size.y, .applicationId = PLUM_APP_ID};
       })
       .install(getWindowComponent)
       .install(getRendererComponent);
@@ -185,7 +188,7 @@ fruit::Component<Application, IWindow, IRenderer, IClipboard> getRootComponent()
 
 }  // namespace
 
-int main() {
+int main() try {
   fruit::Injector<Application, IWindow, IRenderer, IClipboard> injector(getRootComponent);
   IWindow* window = injector.get<IWindow*>();
 
@@ -207,4 +210,7 @@ int main() {
     ui.draw(root, renderer);
     app->requestFrameIn(UiSystem::nextFrameIn(world));
   });
+} catch (const std::exception& error) {
+  std::fprintf(stderr, "plum: %s\n", error.what());
+  return EXIT_FAILURE;
 }

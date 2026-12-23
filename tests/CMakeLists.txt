@@ -122,6 +122,26 @@ add_test(NAME ecs_layers
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
           -P ${CMAKE_CURRENT_SOURCE_DIR}/check_ecs_layers.cmake)
 
+# Programs as the desktop sees them (plum_program, plum_package).
+if(WIN32)
+  add_executable(windows_program program/windows_program.cpp)
+  plum_program(windows_program ICON ${PROJECT_SOURCE_DIR}/sandbox/icon)
+  target_compile_features(windows_program PRIVATE cxx_std_26)
+  plum_target_defaults(windows_program)
+  add_executable(windows_program_test program/windows_program_test.cpp)
+  target_link_libraries(windows_program_test PRIVATE plum_assets GTest::gtest_main)
+  add_dependencies(windows_program_test windows_program)
+  plum_target_defaults(windows_program_test)
+  if(NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
+    add_test(NAME windows_program COMMAND windows_program_test)
+    set_tests_properties(windows_program PROPERTIES TIMEOUT 120)
+  endif()
+elseif(NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME desktop_entry COMMAND ${CMAKE_COMMAND} -DPLUM_SOURCE_DIR=${PROJECT_SOURCE_DIR}
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/desktop_entry "-DGENERATOR=${CMAKE_GENERATOR}"
+    -DCXX_COMPILER=${CMAKE_CXX_COMPILER} -P ${CMAKE_CURRENT_SOURCE_DIR}/program/check_desktop_entry.cmake)
+endif()
+
 # A build without dev tools has none of their code: no Inspector in the sandbox's binary.
 if(NOT PLUM_DEV_TOOLS AND PLUM_BUILD_SANDBOX AND NOT EMSCRIPTEN)
   add_test(NAME dev_tools_compiled_out
