@@ -320,7 +320,7 @@ TEST_F(AssetWatchTest, AChangedImageIsLaidOutAndDrawnAnew) {
 
 TEST_F(AssetWatchTest, AChangedFontIsLaidOutAnew) {
   const flecs::entity text = spawn(root, TextVisual{.text = "Hello world", .size = 20}, LayoutItem{});
-  const flecs::entity field = spawn(root, TextField{.size = 20}, LayoutItem{.width = SizeRule::fixed(100)});
+  const flecs::entity field = spawn(root, TextField{.textSize = 20}, LayoutItem{.width = SizeRule::fixed(100)});
   watch();
   frame();
   frame();

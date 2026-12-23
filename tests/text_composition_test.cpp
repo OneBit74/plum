@@ -17,6 +17,7 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
+#include "plum/ecs/theme.hpp"
 #include "text_field_parts.hpp"
 #include "fake_windows.hpp"
 #include "text_input.hpp"
@@ -204,7 +205,7 @@ class TextCompositionTest : public testing_support::UiFixture {
     setShortcutStyle(world, ShortcutStyle::Standard);
   }
 
-  flecs::entity makeField(TextField field = {}) {
+  flecs::entity makeField(TextField field = {.textSize = 16}) {
     if (!box.is_valid()) {
       box = spawn(root, Transform2D{.position = {100, 100}}, LayoutContainer{});
     }
@@ -257,7 +258,7 @@ TEST_F(TextCompositionTest, IsShownAtTheCaretButNotInTheTextUntilAccepted) {
   EXPECT_EQ(detail::textFieldFromDisplay(view(field), 5), 2U);
   EXPECT_TRUE(std::ranges::contains(drawn, std::string{"axyzb"}));
   ASSERT_TRUE(underline().has_value());
-  EXPECT_NEAR(underline()->size.x, caretX(*font, "axyzb", field.get<TextField>().size, 4) - caretX(*font, "axyzb", field.get<TextField>().size, 1), 0.01F);
+  EXPECT_NEAR(underline()->size.x, caretX(*font, "axyzb", field.get<TextField>().textSize, 4) - caretX(*font, "axyzb", field.get<TextField>().textSize, 1), 0.01F);
 
   step({CompositionEvent{}, TextEvent{U'Q'}});
   EXPECT_EQ(text(field), "aQb");
@@ -334,7 +335,7 @@ TEST_F(TextCompositionTest, APressInATurnedFieldKeepsWhatIsShownAndPlacesTheCare
   step({CompositionEvent{"xyz", 3}});
   // On the boundary between "abx" and "yz", as drawn.
   const glm::vec4 caret = *detail::textFieldCaretRect(view(field), field.get<LayoutRect>().size);
-  const float back = caretX(*font, "abxyz", field.get<TextField>().size, 5) - caretX(*font, "abxyz", field.get<TextField>().size, 3);
+  const float back = caretX(*font, "abxyz", field.get<TextField>().textSize, 5) - caretX(*font, "abxyz", field.get<TextField>().textSize, 3);
   const glm::vec2 at = transformPoint(field.get<WorldTransform2D>().matrix, {caret.x - back, caret.y + (caret.w * 0.5F)});
   step({}, {.position = at, .primaryDown = true});
   EXPECT_EQ(text(field), "abxyz");
@@ -343,8 +344,23 @@ TEST_F(TextCompositionTest, APressInATurnedFieldKeepsWhatIsShownAndPlacesTheCare
   EXPECT_EQ(window.cancelled, 1);
 }
 
+TEST_F(TextCompositionTest, AFieldWithoutATextSizeHasTheThemes) {
+  const flecs::entity field = makeField({});
+  const flecs::entity own = makeField({.textSize = 15});
+  step();
+  const float before = field.get<LayoutRect>().size.y;
+  EXPECT_EQ(before, own.get<LayoutRect>().size.y);
+  Theme theme = themeOf(world);
+  ASSERT_EQ(theme.textSize, 15.0F);
+  theme.textSize = 30;
+  world.set<Theme>(theme);
+  step();
+  EXPECT_GT(field.get<LayoutRect>().size.y, before + 10);
+  EXPECT_EQ(own.get<LayoutRect>().size.y, before);
+}
+
 TEST_F(TextCompositionTest, TheClauseBeingConvertedIsUnderlinedThicker) {
-  const flecs::entity field = makeField({.size = 14});
+  const flecs::entity field = makeField({.textSize = 14});
   edit(field, "ab");
   field.ensure<TextFieldState>().editor.moveTo(1, false);
   step({CompositionEvent{.text = "vwxyz", .caret = 4, .clauseStart = 1, .clauseEnd = 4}});
@@ -439,7 +455,7 @@ TEST_F(TextCompositionTest, TheWindowKnowsTheCaretsPlaceInTurnedAndScrolledField
     return transformedBounds(field.get<WorldTransform2D>().matrix, glm::vec2{caret}, {caret.x + caret.z, caret.y + caret.w});
   };
   ASSERT_TRUE(window.textInput.has_value());
-  const float x = 100 + field.get<TextField>().padding.x + caretX(*font, "ab", field.get<TextField>().size, 2);
+  const float x = 100 + field.get<TextField>().padding.x + caretX(*font, "ab", field.get<TextField>().textSize, 2);
   EXPECT_NEAR(window.textInput->position.x, x, 0.01F);
   EXPECT_EQ(window.textInput->position, expected().min);
 

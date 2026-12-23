@@ -197,6 +197,11 @@ void onDropdownKey(flecs::entity dropdown, KeyInput& input) {
   input.handled = true;
 }
 
+float textSizeOf(flecs::entity dropdown) {
+  const float size = dropdown.get<Dropdown>().textSize;
+  return size > 0.0F ? size : themeOf(dropdown.world()).textSize;
+}
+
 // A text in the control: the choice, the arrow.
 flecs::entity controlText(flecs::entity dropdown, std::string text, SizeRule width) {
   const Dropdown d = dropdown.get<Dropdown>();
@@ -208,7 +213,7 @@ flecs::entity controlText(flecs::entity dropdown, std::string text, SizeRule wid
                                  .set<Transform2D>({})
                                  .set<DrawOrder>(order)
                                  .set<LayoutItem>({width, SizeRule::fit()})
-                                 .set<TextVisual>({.text = std::move(text), .size = d.size});
+                                 .set<TextVisual>({.text = std::move(text), .size = textSizeOf(dropdown)});
   styleText(part, d.textColor, ThemeColor::Text);
   return part;
 }
@@ -248,8 +253,9 @@ void setUpDropdown(flecs::entity dropdown) {
 
 namespace {
 
-MenuRowStyle menuStyle(const Dropdown& d) {
-  return {.size = d.size, .textColor = d.textColor, .rowColor = d.popupColor, .highlightColor = d.highlightColor};
+MenuRowStyle menuStyle(flecs::entity dropdown) {
+  const Dropdown& d = dropdown.get<Dropdown>();
+  return {.size = textSizeOf(dropdown), .textColor = d.textColor, .rowColor = d.popupColor, .highlightColor = d.highlightColor};
 }
 
 // Whether the open list was made for the dropdown's present options.
@@ -266,7 +272,7 @@ flecs::entity createPopup(flecs::entity dropdown) {
   if (count > d.maxVisible) {
     popup.set<ScrollContainer>({.smooth = false});
   }
-  const MenuRowStyle style = menuStyle(d);
+  const MenuRowStyle style = menuStyle(dropdown);
   for (int i = 0; i < count; ++i) {
     for (const DropdownGroup& group : d.groups) {
       if (group.first == i) {
@@ -300,7 +306,7 @@ void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
     return;
   }
   popup.ensure<LayoutItem>().width = SizeRule::fixed(rect->size.x);
-  const MenuRowStyle style = menuStyle(d);
+  const MenuRowStyle style = menuStyle(dropdown);
   popup.children([&](flecs::entity row) {
     if (const DropdownOption* option = row.try_get<DropdownOption>()) {
       styleMenuRow(row, option->index == list.highlighted, !isDisabled(d, option->index), style);  // the keyboard highlight

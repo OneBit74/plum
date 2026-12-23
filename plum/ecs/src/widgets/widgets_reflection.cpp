@@ -72,16 +72,16 @@ void describeWidgets(flecs::world& world) {
   as<Checkbox>(world, kEditable)
       .member(&Checkbox::checked, "checked")
       .member(&Checkbox::label, "label")
-      .member(&Checkbox::size, "size");
+      .member(&Checkbox::textSize, "textSize");
   as<ToggleSwitch>(world, kEditable)
       .member(&ToggleSwitch::on, "on")
       .member(&ToggleSwitch::label, "label")
-      .member(&ToggleSwitch::size, "size");
+      .member(&ToggleSwitch::textSize, "textSize");
   as<RadioGroup>(world, kEditable)
       .member(&RadioGroup::options, "options")
       .member(&RadioGroup::selected, "selected")
       .member(&RadioGroup::direction, "direction")
-      .member(&RadioGroup::size, "size");
+      .member(&RadioGroup::textSize, "textSize");
   as<Slider>(world, kEditable)
       .member(&Slider::value, "value")
       .member(&Slider::min, "min")
@@ -100,7 +100,7 @@ void describeWidgets(flecs::world& world) {
       .member(&Dropdown::multiple, "multiple")
       .member(&Dropdown::chosen, "chosen")
       .member(&Dropdown::placeholder, "placeholder")
-      .member(&Dropdown::size, "size")
+      .member(&Dropdown::textSize, "textSize")
       .member(&Dropdown::maxVisible, "maxVisible")
       .member(&Dropdown::color, "color")
       .member(&Dropdown::popupColor, "popupColor")
@@ -113,7 +113,7 @@ void describeWidgets(flecs::world& world) {
   as<Tabs>(world, kEditable)
       .member(&Tabs::labels, "labels")
       .member(&Tabs::selected, "selected")
-      .member(&Tabs::size, "size")
+      .member(&Tabs::textSize, "textSize")
       .member(&Tabs::vertical, "vertical")
       .member(&Tabs::closable, "closable")
       .member(&Tabs::reorderable, "reorderable")
@@ -130,7 +130,7 @@ void describeWidgets(flecs::world& world) {
       .member(&NumberField::buttons, "buttons")
       .member(&NumberField::scrub, "scrub")
       .member(&NumberField::width, "width")
-      .member(&NumberField::size, "size");
+      .member(&NumberField::textSize, "textSize");
   as<ProgressBar>(world, kEditable)
       .member(&ProgressBar::value, "value")
       .member(&ProgressBar::indeterminate, "indeterminate")
@@ -158,16 +158,16 @@ void describeWidgets(flecs::world& world) {
   world.entity(menuItems.get<EcsOpaque>().as_type).modified<flecs::Type>();
   as<ContextMenu>(world, kEditable)
       .member(&ContextMenu::items, "items")
-      .member(&ContextMenu::size, "size")
+      .member(&ContextMenu::textSize, "textSize")
       .member(&ContextMenu::submenuDelay, "submenuDelay");
   as<MenuBar>(world, kEditable)
       .member(&MenuBar::menus, "menus")
-      .member(&MenuBar::size, "size")
+      .member(&MenuBar::textSize, "textSize")
       .member(&MenuBar::inWindow, "inWindow");
   as<Tooltip>(world, kEditable)
       .member(&Tooltip::text, "text")
       .member(&Tooltip::delay, "delay")
-      .member(&Tooltip::size, "size")
+      .member(&Tooltip::textSize, "textSize")
       .member(&Tooltip::followPointer, "followPointer");
   reflectKeys(world);
   as<TreeItem>(world, kValue)
@@ -189,7 +189,7 @@ void describeWidgets(flecs::world& world) {
       .member(&TreeView::expanded, "expanded")
       .member(&TreeView::selected, "selected")
       .member(&TreeView::selection, "selection")
-      .member(&TreeView::size, "size")
+      .member(&TreeView::textSize, "textSize")
       .member(&TreeView::indent, "indent")
       .member(&TreeView::draggable, "draggable")
       .member(&TreeView::dragOut, "dragOut");
@@ -212,7 +212,7 @@ void describeWidgets(flecs::world& world) {
       .member(&TableView::selection, "selection")
       .member(&TableView::sort, "sort")
       .member(&TableView::rowHeight, "rowHeight")
-      .member(&TableView::size, "size")
+      .member(&TableView::textSize, "textSize")
       .member(&TableView::widths, "widths");
   as<ResizeHandle>(world, kEditable)
       .member(&ResizeHandle::target, "target")

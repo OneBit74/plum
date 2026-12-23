@@ -16,6 +16,7 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
+#include "plum/ecs/theme.hpp"
 #include "layout_store.hpp"
 
 namespace plum {
@@ -65,11 +66,14 @@ struct KeptLayouts {
 
 DrawOrder orderOf(const DrawOrder* order) { return order != nullptr ? *order : DrawOrder{}; }
 
+// A field without a size of its own has the theme's: another theme is another input.
+float sizeIn(const TextField& field, float themeSize) { return field.textSize > 0.0F ? field.textSize : themeSize; }
+
 glm::vec2 offsetOf(const ScrollState* scrolled) { return scrolled != nullptr ? scrolled->offset : glm::vec2{0.0F}; }
 
 bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer* container, const TextVisual* text,
           const ImageVisual* image, const ScrollContainer* scroll, const ScrollState* scrolled, const TextField* field,
-          const DrawOrder* order) {
+          const DrawOrder* order, float themeSize) {
   if (in.item.has_value() != (item != nullptr) || (item != nullptr && *in.item != *item)) {
     return false;
   }
@@ -91,14 +95,14 @@ bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer*
     return false;
   }
   return in.hasField == (field != nullptr) &&
-         (field == nullptr || (in.placeholder == field->placeholder && in.fieldSize == field->size &&
+         (field == nullptr || (in.placeholder == field->placeholder && in.fieldSize == sizeIn(*field, themeSize) &&
                                in.fieldFont == field->font.id() && in.fieldFeatures == field->features &&
                                in.multiline == field->multiline && in.rows == field->rows && in.padding == field->padding));
 }
 
 LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, const TextVisual* text,
                      const ImageVisual* image, const ScrollContainer* scroll, const ScrollState* scrolled, const TextField* field,
-                     const DrawOrder* order) {
+                     const DrawOrder* order, float themeSize) {
   LayoutInputs in;
   if (item != nullptr) {
     in.item = *item;
@@ -128,7 +132,7 @@ LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, c
   if (field != nullptr) {
     in.hasField = true;
     in.placeholder = field->placeholder;
-    in.fieldSize = field->size;
+    in.fieldSize = sizeIn(*field, themeSize);
     in.fieldFont = field->font.id();
     in.fieldFeatures = field->features;
     in.multiline = field->multiline;
@@ -140,7 +144,8 @@ LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, c
 
 LayoutInputs capture(flecs::entity e) {
   return capture(e.try_get<LayoutItem>(), e.try_get<LayoutContainer>(), e.try_get<TextVisual>(),
-                 e.try_get<ImageVisual>(), e.try_get<ScrollContainer>(), e.try_get<ScrollState>(), e.try_get<TextField>(), e.try_get<DrawOrder>());
+                 e.try_get<ImageVisual>(), e.try_get<ScrollContainer>(), e.try_get<ScrollState>(), e.try_get<TextField>(), e.try_get<DrawOrder>(),
+                 themeOf(e.world()).textSize);
 }
 
 // The entities a root's layout reads: the root and, through containers, the children it
@@ -203,11 +208,12 @@ void detectLayoutChanges(flecs::world& world) {
   std::vector<flecs::entity> changed;
   // A changed entity's copy is brought up to date here: its root is laid out this frame
   // and reads exactly these values.
+  const float themeSize = themeOf(world).textSize;
   inputs->query.each([&](flecs::entity e, LayoutInputs& in, const LayoutItem* item, const LayoutContainer* container,
                          const TextVisual* text, const ImageVisual* image, const ScrollContainer* scroll,
                          const ScrollState* scrolled, const TextField* field, const DrawOrder* order) {
-    if (!same(in, item, container, text, image, scroll, scrolled, field, order)) {
-      in = capture(item, container, text, image, scroll, scrolled, field, order);
+    if (!same(in, item, container, text, image, scroll, scrolled, field, order, themeSize)) {
+      in = capture(item, container, text, image, scroll, scrolled, field, order, themeSize);
       changed.push_back(e);
     }
   });

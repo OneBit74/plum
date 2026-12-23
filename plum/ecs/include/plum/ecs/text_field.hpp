@@ -46,7 +46,7 @@ struct TextField {
   std::string text{};
   std::string fontPath{};  // like TextVisual: path, else `font`, else the default font
   FontHandle font{};
-  float size{16.0F};  // pixels per em
+  float textSize{0.0F};  // pixels per em; 0: the theme's textSize
   std::string placeholder{};
   bool multiline{false};
   int rows{1};  // visible lines used for the fit height (multi-line fields)

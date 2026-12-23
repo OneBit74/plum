@@ -79,8 +79,7 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
                                               std::tuple{"PIN", "6 digits, hidden", true}}) {
     const flecs::entity field =
         formRow(form, caption, LayoutAlign::Center,
-                {.size = 15.0F, .placeholder = hint, .maxLength = secret ? 6U : 0U,
-                 .accepts = secret ? textFilters::digits : std::function<bool(char32_t)>{}, .password = secret});
+                {.placeholder = hint, .maxLength = secret ? 6U : 0U, .accepts = secret ? textFilters::digits : std::function<bool(char32_t)>{}, .password = secret});
     const std::string name = caption;
     field.set<Anchor>({name + "Field"});
     // What was typed comes back after a restart (Persist); the PIN never does (password).
@@ -95,7 +94,7 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
   // A multi-line field: Enter starts a new line, Ctrl+Enter submits; long lines wrap and
   // the field scrolls vertically.
   formRow(form, "Notes", LayoutAlign::Start,
-          {.size = 15.0F, .placeholder = "several lines (Ctrl+Enter submits)", .multiline = true, .rows = 3})
+          {.placeholder = "several lines (Ctrl+Enter submits)", .multiline = true, .rows = 3})
       .set<Persist>({"layout panel/Notes"})  // a draft kept across a restart
       .observe<TextSubmitted>([status](flecs::entity self) {
         const std::size_t lines = self.get<TextFieldState>().lines.size();

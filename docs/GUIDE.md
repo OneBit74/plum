@@ -1578,7 +1578,7 @@ Their color fields are `optional`: set one to override the theme for that part.
 world.set<plum::Theme>(plum::Theme::light());
 const flecs::entity window =
     plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .gap = 8, .title = "Light theme"});
-plum::spawn(window, plum::TextField{.size = 15, .placeholder = "Search"});
+plum::spawn(window, plum::TextField{.placeholder = "Search"});
 plum::spawn(window, plum::ToggleSwitch{.on = true, .label = "Notifications"});
 plum::makeButton(window, "Apply", {.role = plum::ThemeColor::Accent});
 ```
@@ -2117,7 +2117,7 @@ by `rows` lines, never the typed text. `text` is what is typed: read it, set it
 | `text` | `std::string` | empty | What is typed; follows every edit. Set from code, the caret goes to its end and the undo history starts anew (no `TextChanged`). |
 | `fontPath` | `std::string` | empty | Font file, as in `TextVisual`. |
 | `font` | `FontHandle` | empty | Font used when `fontPath` is empty; with neither, the default font. |
-| `size` | `float` | `16` | Text size, pixels per em. |
+| `textSize` | `float` | `0` | Pixels per em; `0` = the theme's `textSize`. |
 | `placeholder` | `std::string` | empty | Shown (dimmed) while the field is empty. |
 | `multiline` | `bool` | `false` | Enter inserts line breaks and long lines wrap at the field's width ([where](#line-breaking)). |
 | `rows` | `int` | `1` | Lines of height the field asks for (multi-line). |
@@ -2141,10 +2141,10 @@ update); the fields after it (`lines`, `scroll`, `scrollRange`, ...) are for rea
 ```cpp
 const flecs::entity window =
     plum::makeWindow(root, {.width = plum::SizeRule::fixed(300), .gap = 8, .title = "Profile"});
-plum::spawn(window, plum::TextField{.text = "Ada Lovelace", .size = 15, .placeholder = "Name"});
-plum::spawn(window, plum::TextField{.size = 15, .placeholder = "Password", .password = true});
+plum::spawn(window, plum::TextField{.text = "Ada Lovelace", .placeholder = "Name"});
+plum::spawn(window, plum::TextField{.placeholder = "Password", .password = true});
 plum::spawn(window,
-            plum::TextField{.size = 15, .placeholder = "About you (several lines)", .multiline = true, .rows = 3});
+            plum::TextField{.placeholder = "About you (several lines)", .multiline = true, .rows = 3});
 plum::spawn(window, plum::Checkbox{.checked = true, .label = "Remember me"});
 plum::makeButton(window, "Sign in", {.role = plum::ThemeColor::Accent});
 ```
@@ -3553,7 +3553,7 @@ Handlers that open a window or delete the row's ancestors queue that work with
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `items` | `std::vector<MenuItem>` | `{}` | `MenuItem{label, enabled, checked, separator, submenu, shortcut, id, role}` (`platform/menu.hpp`; the last three: see [`MenuBar`](#menubar), here a shortcut is only shown); disabled items are dim and cannot be chosen; a `checked` item shows a check mark (it follows the field while the menu is open, e.g. through `bindWith<ContextMenu>`); a `separator` is a line (its other fields are not used); a non-empty `submenu` makes the item open those items instead of being chosen. No items: no menu. |
-| `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
+| `textSize` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
 | `submenuDelay` | `float` | `0.25` | Seconds the pointer rests on a row before submenus open or close (animation clock; `0`: at once). |
 
 **State** (`ContextMenuState`): `open`, `at`, `highlighted`, `popup`, `submenus` (the open submenus from the top
@@ -3574,7 +3574,7 @@ followed by `modified<MenuBar>()`; `findMenuItem(menus, id)` finds an item. See 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `menus` | `std::vector<MenuItem>` | `{}` | The menus in the bar, each with its items in `submenu`. A disabled or empty menu does not open. |
-| `size` | `float` | `0` | Text size in the window; `0` = the theme's `textSize`. |
+| `textSize` | `float` | `0` | Text size in the window; `0` = the theme's `textSize`. |
 | `inWindow` | `bool` | `false` | In the window also where the system has a menu bar (games, tests). |
 
 **State** (`MenuBarState`): `titles` (one per menu; they carry `MenuBarTitle{bar, index}`), `restoreFocus`,
@@ -3639,7 +3639,7 @@ plum::makeButton(toolbar, "Save").set<plum::Tooltip>({.text = "Saves the file (C
 |---|---|---|---|
 | `text` | `std::string` | `""` | What it says; changes show while it is open. Empty: no tooltip. |
 | `delay` | `float` | `0.6` | Seconds of rest before it appears. |
-| `size` | `float` | `0` | Text size; `0` = the theme's `smallTextSize`. |
+| `textSize` | `float` | `0` | Text size; `0` = the theme's `smallTextSize`. |
 | `followPointer` | `bool` | `false` | At the pointer (20 px below it, or above it near the window's bottom) and following it while it moves over the entity, instead of below the entity. |
 
 The popup carries `TooltipPopup{owner}`.
@@ -3667,7 +3667,7 @@ other). The selected option has a check mark.
 | `multiple` | `bool` | `false` | Multi-select: a click or Enter/Space toggles an option in `chosen` (each emits `SelectionChanged` with it) and the list stays open; the control shows the chosen option or "N selected". Arrows and typing do not change a closed multi-select. |
 | `chosen` | `std::vector<int>` | `{}` | `multiple`: the chosen options, ascending. Set it from code to choose. |
 | `placeholder` | `std::string` | `"Select"` | Shown while nothing is selected. |
-| `size` | `float` | `15` | Text size, pixels per em. |
+| `textSize` | `float` | `0` | Pixels per em; `0` = the theme's `textSize`. |
 | `maxVisible` | `int` | `6` | Rows the popup shows before it scrolls (by the wheel, and to a newly highlighted option: on opening, by the arrow keys or typing). |
 | `color` | `optional<vec4>` | unset | Closed control; unset: theme `Raised`. |
 | `popupColor` | `optional<vec4>` | unset | Popup background; unset: theme `Surface`. |
@@ -3741,7 +3741,7 @@ from code shows (without an event).
 |---|---|---|---|
 | `checked` | `bool` | `false` | The state. Set it to change it from code. |
 | `label` | `std::string` | empty | The text after the box. |
-| `size` | `float` | `0` | Text size, pixels per em; the box is 1.1 em. 0: the theme's `textSize`. |
+| `textSize` | `float` | `0` | Text size, pixels per em; the box is 1.1 em. 0: the theme's `textSize`. |
 
 #### `ToggleSwitch`
 
@@ -3757,7 +3757,7 @@ moves); without an animation clock, while hidden and when it first appears it ju
 |---|---|---|---|
 | `on` | `bool` | `false` | The state. Set it to change it from code. |
 | `label` | `std::string` | empty | The text after the switch. |
-| `size` | `float` | `0` | Text size, pixels per em; the track is 1.3 em high. 0: the theme's `textSize`. |
+| `textSize` | `float` | `0` | Text size, pixels per em; the track is 1.3 em high. 0: the theme's `textSize`. |
 
 #### `RadioGroup`
 
@@ -3775,7 +3775,7 @@ Up/Left and Down/Right choose the previous or next option, wrapping, and focus m
 | `options` | `std::vector<std::string>` | empty | The choices; changing them rebuilds the rows. |
 | `selected` | `int` | `-1` | Index into `options`; -1: none. Set it to change it from code. |
 | `direction` | `LayoutDirection` | `Column` | `Column` (one below the other) or `Row`. |
-| `size` | `float` | `0` | Text size, pixels per em. 0: the theme's `textSize`. |
+| `textSize` | `float` | `0` | Text size, pixels per em. 0: the theme's `textSize`. |
 
 <!-- guide-example: choices -->
 ```cpp
@@ -3810,7 +3810,7 @@ leaves Up/Down to an outer scroll container).
 |---|---|---|---|
 | `labels` | `std::vector<std::string>` | `{}` | One tab each; changes rebuild the bar. |
 | `selected` | `int` | `0` | The shown page; set it to change it from code. |
-| `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
+| `textSize` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
 | `vertical` | `bool` | `false` | The bar as a column left of the pages. Chosen when the tabs are set up. |
 | `closable` | `bool` | `false` | Each tab gets a close button (×). It, a middle click on the tab, or Delete on a focused tab, emits `TabCloseRequested{index}`; nothing closes by itself: call `closeTab(tabs, index)` to agree. |
 | `reorderable` | `bool` | `false` | Tabs can be dragged along the bar, and Ctrl+Shift+Left/Right (in a vertical bar also Up/Down) move the focused tab by one place (a dragged tab stays inside the bar; with `detachable`, where the pointer is released decides a tear-off); after a drop or a key, labels, pages and the selection follow the new order and `TabMoved{from, to}` is emitted. |
@@ -3924,7 +3924,7 @@ code unless it is being edited.
 | `buttons` | `bool` | `true` | The minus and plus buttons; `false`: the text field alone (typing and Up/Down still work). |
 | `scrub` | `bool` | `false` | Dragging sideways on the text changes the value: a `step` (1 without one) per 4 px, ten times faster with Shift, ten times slower with Alt; Escape brings the old value back. A click still edits the text, and while it is edited a drag selects text. The Inspector's number fields do this. |
 | `width` | `float` | `72` | Width of the text field. |
-| `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
+| `textSize` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
 
 **State** (`NumberFieldState`): `field`, `minus`, `plus`, the parts (no `minus`/`plus` without buttons).
 
@@ -4052,7 +4052,7 @@ changed rows are touched. Keys are unique within a tree.
 | `expanded` | `std::vector<std::uint64_t>` | empty | Keys of the expanded items. |
 | `selected` | `std::optional<std::uint64_t>` | none | The selected item's key; with a `selection` mode, the current item's. |
 | `selection` | `ItemSelection` | mode `None` | Set its `mode` to let the user choose several items (above). |
-| `size` | `float` | `0` | Text size, pixels per em. 0: the theme's `textSize`. |
+| `textSize` | `float` | `0` | Text size, pixels per em. 0: the theme's `textSize`. |
 | `indent` | `float` | `16` | Pixels per depth level. |
 | `draggable` | `bool` | `false` | Rows can be dragged onto other rows (`TreeItemDropped`, above). |
 | `dragOut` | `bool` | `false` | Items can be dragged out of the tree: `TreeItemDragged{key, position, released, cancelled, keys}` (`keys` as in `TreeItemDropped`) in every update of such a drag (window pixels), at its release and when Escape cancels it. The application shows what would happen and does it. |
@@ -4193,7 +4193,7 @@ plum::bindTable(table, files, &File::id,
 | `selection` | `ItemSelection` | none | As in a list, with the same mouse and keys. |
 | `sort` | `TableSort{column, descending}` | none (`-1`) | Which column the header shows as sorted by. |
 | `rowHeight` | `float` | `0` | `0`: as high as the first rows are. |
-| `size` | `float` | `0` | Text size of titles and text cells; `0`: the theme's. |
+| `textSize` | `float` | `0` | Text size of titles and text cells; `0`: the theme's. |
 | `widths` | `std::vector<float>` | empty | The widths the user gave columns; `0` or missing: the column's own. |
 
 | `TableColumn` | Default | Meaning |
@@ -4681,7 +4681,7 @@ plum::spawn(panel, plum::ResizeHandle{});
 const flecs::entity panel = plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .gap = 8});
 const flecs::entity greeting = plum::makeLabel(panel, "What is your name?");
 const flecs::entity name =
-    plum::spawn(panel, plum::TextField{.size = 15.0F, .placeholder = "your name"});
+    plum::spawn(panel, plum::TextField{.placeholder = "your name"});
 // The observer gets the field itself as `self`; only the greeting is captured.
 name.observe<plum::TextSubmitted>([greeting](flecs::entity self) {  // Enter
   greeting.ensure<plum::TextVisual>().text = "Hello, " + self.get<plum::TextField>().text + "!";

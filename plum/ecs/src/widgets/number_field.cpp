@@ -151,17 +151,13 @@ void setUpNumberField(flecs::entity number) {
     number.set<LayoutContainer>({.direction = LayoutDirection::Row, .gap = 4, .align = LayoutAlign::Center});
   }
   const NumberField n = number.get<NumberField>();
-  const float size = n.size > 0.0F ? n.size : themeOf(number.world()).textSize;
+  const float size = n.textSize > 0.0F ? n.textSize : themeOf(number.world()).textSize;
   const flecs::entity minus = n.buttons ? stepper(number, "\xE2\x88\x92", -1.0F, size)  // U+2212 minus sign
                                         : flecs::entity{};
   const flecs::entity field =
-      number.world().entity()
-          .child_of(number)
-          .add<WidgetPart>()
-          .add<TracksPointer>()  // presses held: dragging the value (NumberField::scrub)
+      number.world().entity().child_of(number).add<WidgetPart>().add<TracksPointer>()  // presses held: dragging the value (NumberField::scrub)
           .set<LayoutItem>({SizeRule::fixed(n.width), SizeRule::fit()})
-          .set<TextField>({.size = size, .align = TextAlign::Right,
-                           .accepts = n.decimals > 0 ? textFilters::decimal : [](char32_t c) {
+          .set<TextField>({.textSize = size, .align = TextAlign::Right, .accepts = n.decimals > 0 ? textFilters::decimal : [](char32_t c) {
                              return textFilters::digits(c) || c == U'-';
                            }});
   const flecs::entity plus = n.buttons ? stepper(number, "+", 1.0F, size) : flecs::entity{};

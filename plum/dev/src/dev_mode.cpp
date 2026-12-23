@@ -556,7 +556,7 @@ class Inspector final : public DevHooks {
     state_.window.observe<CloseRequested>([this](CloseRequested&) { closeRequested_ = true; });
     useUndoStack(state_.window, state_.history);  // Ctrl+Z / Ctrl+Shift+Z (Cmd on a Mac) in the Inspector
     const float small = themeOf(*world_).smallTextSize;
-    selectSwitch_ = spawn(state_.window, ToggleSwitch{.on = app_.selectMode(), .label = "Select in the application", .size = small},
+    selectSwitch_ = spawn(state_.window, ToggleSwitch{.on = app_.selectMode(), .label = "Select in the application", .textSize = small},
                           Tooltip{.text = "Clicks in the application select what is drawn there; a second click on the "
                                           "same place selects its parent. Ctrl+Shift+C (Cmd+Shift+C on a Mac). Off: "
                                           "Alt+click selects."});
@@ -579,8 +579,7 @@ class Inspector final : public DevHooks {
                    LayoutItem{SizeRule::grow(), SizeRule::grow()});
     };
     const auto stack = [small](flecs::entity parent, std::vector<std::string> labels, std::vector<std::string> keys) {
-      return spawn(parent, Tabs{.labels = std::move(labels), .size = small, .detachable = true,
-                                .group = std::string{kDockGroup}, .keys = std::move(keys)});
+      return spawn(parent, Tabs{.labels = std::move(labels), .textSize = small, .detachable = true, .group = std::string{kDockGroup}, .keys = std::move(keys)});
     };
     const flecs::entity leftTabs =
         stack(columns, {"Entities", "Templates", "Assets", "Theme"}, {"entities", "templates", "assets", "theme"});

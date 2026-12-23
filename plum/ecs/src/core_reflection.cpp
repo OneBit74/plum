@@ -272,7 +272,7 @@ void describeFocusAndText(flecs::world& world) {
   as<TextField>(world, kEditable)
       .member(&TextField::text, "text")
       .member(&TextField::fontPath, "fontPath")
-      .member(&TextField::size, "size")
+      .member(&TextField::textSize, "textSize")
       .member(&TextField::placeholder, "placeholder")
       .member(&TextField::multiline, "multiline")
       .member(&TextField::rows, "rows")

@@ -52,7 +52,7 @@ class AccessTextTest : public testing_support::AccessibilityTest {
     setShortcutStyle(world, ShortcutStyle::Standard);
   }
   // A field of 120 pixels inside its padding, with a reader connected.
-  void makeField(const std::string& content, TextField options = {}, Transform2D place = {.position = {50, 60}}) {
+  void makeField(const std::string& content, TextField options = {.textSize = 16}, Transform2D place = {.position = {50, 60}}) {
     options.text = content;
     field = spawn(spawn(root, place, LayoutContainer{}), LayoutItem{SizeRule::fixed(136), SizeRule::fit()}, std::move(options));
     access.connect();

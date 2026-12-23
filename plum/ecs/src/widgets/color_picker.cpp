@@ -188,7 +188,7 @@ void makeSwatchAndHex(flecs::entity picker, ColorPickerState& state, const DrawO
                      .set<Themed>({.border = ThemeColor::Border, .radius = ThemeRadius::Control});
   state.hex = part(row, order)
                   .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
-                  .set<TextField>({.size = 14.0F, .placeholder = alpha ? "#RRGGBBAA" : "#RRGGBB", .padding = {6, 3}, .maxLength = alpha ? 9U : 7U, .accepts = textFilters::hexDigits});
+                  .set<TextField>({.textSize = 14.0F, .placeholder = alpha ? "#RRGGBBAA" : "#RRGGBB", .padding = {6, 3}, .maxLength = alpha ? 9U : 7U, .accepts = textFilters::hexDigits});
 }
 
 // The hex entry's text, when it is a color.

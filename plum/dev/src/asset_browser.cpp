@@ -186,7 +186,7 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
   // Sideways too, as the entity tree: a long name must not push the panel wider.
   const flecs::entity top = spawn(
       split_, LayoutContainer{.direction = LayoutDirection::Column, .gap = kPaneTop, .align = LayoutAlign::Stretch});
-  filter_ = spawn(top, TextField{.size = textSize, .placeholder = "Filter files"},
+  filter_ = spawn(top, TextField{.textSize = textSize, .placeholder = "Filter files"},
                   Tooltip{.text = "Shows the files with this in their path, in all folders"});
   filter_.observe<TextChanged>([this](flecs::entity field) {
     state_.filter = field.get<TextField>().text;
@@ -201,7 +201,7 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
       spawn(top, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
             LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{.horizontal = true},
             surface(ThemeColor::Surface, ThemeRadius::Control));
-  tree_ = spawn(scroll, TreeView{.size = textSize, .dragOut = true, .icons = assetIcons()});
+  tree_ = spawn(scroll, TreeView{.textSize = textSize, .dragOut = true, .icons = assetIcons()});
   if (root_) {
     std::error_code error;
     const fs::path absolute = fs::absolute(*root_, error);
@@ -266,7 +266,7 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
 
   fontPane_ = spawn(preview_, LayoutContainer{.direction = LayoutDirection::Column, .gap = 4, .align = LayoutAlign::Stretch},
                     LayoutItem{.width = SizeRule::grow(), .height = SizeRule::grow(), .minSize = {0.0F, 40.0F}}, Hidden{});
-  spawn(fontPane_, TextField{.size = textSize, .placeholder = "Type a sample text"})
+  spawn(fontPane_, TextField{.textSize = textSize, .placeholder = "Type a sample text"})
       .observe<TextChanged>([this](flecs::entity field) {
         typed_ = field.get<TextField>().text;
         typedChanged_ = true;
@@ -289,7 +289,7 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
 
 // A right click selects the row under it and offers its path.
 void AssetBrowser::connectMenu(flecs::entity scroll, float textSize) {
-  scroll.set<ContextMenu>({.items = {{.label = "Copy path"}}, .size = textSize});
+  scroll.set<ContextMenu>({.items = {{.label = "Copy path"}}, .textSize = textSize});
   tree_.observe<ContextRequested>([this, scroll](ContextRequested& request) {
     if (const flecs::entity row = treeRowAt(tree_, request.position); row.is_valid()) {
       if (const std::uint64_t key = row.get<TreeRow>().key; key != 0 && key <= paths_.size()) {

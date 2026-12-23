@@ -113,7 +113,7 @@ void activate(flecs::entity menu, std::size_t level, int index) {
 
 MenuRowStyle rowStyle(flecs::entity menu) {
   const ContextMenu& m = menu.get<ContextMenu>();
-  return {.size = m.size > 0.0F ? m.size : themeOf(menu.world()).textSize};
+  return {.size = m.textSize > 0.0F ? m.textSize : themeOf(menu.world()).textSize};
 }
 
 // A popup for `level` with a row per item.

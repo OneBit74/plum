@@ -522,7 +522,7 @@ TEST_F(LayoutTest, TextFieldsShrinkToTheirRow) {
   row.set<LayoutItem>({SizeRule::fixed(200), SizeRule::fit()});
   fixed(row, 40, 10);
   const flecs::entity field = item(row, {SizeRule::grow(), SizeRule::fit()})
-      .set<plum::TextField>({.size = 16, .placeholder = "Hello Cancel Hello Cancel Hello"});
+                                  .set<plum::TextField>({.textSize = 16, .placeholder = "Hello Cancel Hello Cancel Hello"});
   layout(row, {800, 600});
   EXPECT_FLOAT_EQ(size(field).x, 150.0F);
   // ...but not below one em plus padding.

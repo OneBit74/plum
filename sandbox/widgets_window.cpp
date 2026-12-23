@@ -74,7 +74,7 @@ void numbersPage(flecs::entity page) {
   const flecs::entity fill = spawn(page, ProgressBar{});
   bindWith<ProgressBar>(fill, [copies](ProgressBar& bar) { bar.value = copies.get() / 20.0F; });
   const flecs::entity copiesField = spawn(captioned(page, "Copies"),
-                                          NumberField{.min = 1, .max = 20, .scrub = true, .width = 48, .size = 14.0F},
+                                          NumberField{.min = 1, .max = 20, .scrub = true, .width = 48, .textSize = 14.0F},
                                           Anchor{"CopiesField"},
                                           Tooltip{.text = "1 to 20: type, use Up/Down or the buttons, or drag sideways on the number "
                                                           "(Shift: faster, Alt: finer, Escape: back)"});
@@ -84,12 +84,12 @@ void numbersPage(flecs::entity page) {
   });
   const flecs::entity scaleRow = captioned(page, "Scale");
   spawn(scaleRow,
-        NumberField{.value = 1, .min = 0.25F, .max = 4, .step = 0.25F, .decimals = 2, .width = 56, .size = 14.0F},
+        NumberField{.value = 1, .min = 0.25F, .max = 4, .step = 0.25F, .decimals = 2, .width = 56, .textSize = 14.0F},
         Tooltip{.text = "Steps of 0.25 between 0.25 and 4"})
       .observe<ValueChanged>([](ValueChanged& changed) { report("scale %.2f", static_cast<double>(changed.value)); });
   // Without buttons: a compact field (the Inspector's kind); keys and typing still step.
   spawn(captioned(page, "Offset"),
-        NumberField{.min = -50, .max = 50, .buttons = false, .scrub = true, .width = 48, .size = 14.0F},
+        NumberField{.min = -50, .max = 50, .buttons = false, .scrub = true, .width = 48, .textSize = 14.0F},
         Tooltip{.text = "No buttons: type a number, use Up/Down or drag sideways"})
       .observe<ValueChanged>([](ValueChanged& changed) { report("offset %.0f", static_cast<double>(changed.value)); });
   placeAfter(fill, scaleRow);  // made first (Copies drives it), shown below the fields
@@ -153,16 +153,14 @@ void progressPage(flecs::entity page) {
 // Lists: groups and a disabled option; a multi-select.
 void listsPage(flecs::entity page) {
   spawn(captioned(page, "Format"),
-        Dropdown{.options = {"PNG", "JPEG", "WebP", "AVIF", "TIFF"}, .selected = 0, .disabled = {3},
-                 .groups = {{"Common", 0}, {"Modern", 2}, {"Archive", 4}}, .size = 14.0F},
+        Dropdown{.options = {"PNG", "JPEG", "WebP", "AVIF", "TIFF"}, .selected = 0, .disabled = {3}, .groups = {{"Common", 0}, {"Modern", 2}, {"Archive", 4}}, .textSize = 14.0F},
         LayoutItem{SizeRule::fixed(110), SizeRule::fit()},
         Tooltip{.text = "AVIF is not supported yet"})
       .observe<SelectionChanged>([](flecs::entity self, SelectionChanged& changed) {
         report("format %s", self.get<Dropdown>().options[static_cast<std::size_t>(changed.index)].c_str());
       });
   spawn(captioned(page, "Channels"),
-        Dropdown{.options = {"Red", "Green", "Blue", "Alpha"}, .multiple = true, .chosen = {0, 1, 2},
-                 .placeholder = "None", .size = 14.0F},
+        Dropdown{.options = {"Red", "Green", "Blue", "Alpha"}, .multiple = true, .chosen = {0, 1, 2}, .placeholder = "None", .textSize = 14.0F},
         LayoutItem{SizeRule::fixed(110), SizeRule::fit()},
         Tooltip{.text = "Pick any number of channels"})
       .observe<SelectionChanged>([](flecs::entity self, SelectionChanged&) {
@@ -257,7 +255,7 @@ void treePage(flecs::entity page) {
             TreeView{.items = projectFiles(),
                      .expanded = {1},
                      .selection = {.mode = SelectionMode::Multiple},
-                     .size = 14.0F,
+                     .textSize = 14.0F,
                      .draggable = true,
                      .icons = fileIcons()},
             Anchor{"FileTree"},
@@ -345,7 +343,7 @@ void tablePage(flecs::entity page) {
                                   {.title = "Camera", .width = SizeRule::fixed(90), .sortable = true},
                                   {.title = "Keep", .width = SizeRule::fixed(48), .resizable = false, .align = LayoutJustify::Center}},
                       .selection = {.mode = SelectionMode::Multiple},
-                      .size = 13.0F},
+                      .textSize = 13.0F},
             LayoutItem{SizeRule::grow(), SizeRule::fixed(180)},
             surface(ThemeColor::Field, ThemeRadius::Control),
             Persist{"widgets/photos"},
@@ -353,7 +351,7 @@ void tablePage(flecs::entity page) {
   bindTable(
       table, photos, &Photo::id, &Photo::name, [](const Photo& p) { return std::to_string(p.kilobytes); }, &Photo::camera,
       [](flecs::entity cell, const State<Photo>& photo) {
-        const flecs::entity box = spawn(cell, Checkbox{.size = 13.0F});
+        const flecs::entity box = spawn(cell, Checkbox{.textSize = 13.0F});
         bindWith<Checkbox>(box, [photo](Checkbox& c) { c.checked = photo.get().keep; });
         box.observe<Toggled>([photo](Toggled& toggled) {
           photo.mutate([&](Photo& p) { p.keep = toggled.on; });
@@ -395,7 +393,7 @@ flecs::entity buildWidgets(flecs::entity root) {
                                                  .gap = 8, .layer = 3, .title = "Widgets"});
   const flecs::entity tabs =
       spawn(window,
-            Tabs{.labels = {"Numbers", "Progress", "Lists", "Tree", "Table"}, .size = 14.0F, .reorderable = true, .detachable = true, .group = "widgets"},
+            Tabs{.labels = {"Numbers", "Progress", "Lists", "Tree", "Table"}, .textSize = 14.0F, .reorderable = true, .detachable = true, .group = "widgets"},
             Anchor{"WidgetTabs"},
             Persist{"widgets/tabs"},  // order and selection kept between runs
             Tooltip{.text = "Click a tab, or focus one and use Left/Right; drag tabs or press "

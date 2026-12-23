@@ -163,14 +163,14 @@ TEST_F(MacReaderTest, TheSelectionGoesBothWays) {
 
 #if defined(__arm64__)  // large structs come back another way on x86_64
 TEST_F(MacReaderTest, CharactersStandWhereTheyAreDrawn) {
-  const flecs::entity field = makeField("abc def", {});
+  const flecs::entity field = makeField("abc def", {.textSize = 16});
   const id element = fieldElement("AXTextField");
   ASSERT_NE(element, nullptr);
   const auto whole = send<CGRect>(element, "accessibilityFrame");
   const auto word = send<CGRect>(element, "accessibilityFrameForRange:", Range{4, 3});
   const TextField& state = field.get<TextField>();
-  const float before = caretX(*font, state.text, state.size, 4);
-  const float after = caretX(*font, state.text, state.size, 7);
+  const float before = caretX(*font, state.text, state.textSize, 4);
+  const float after = caretX(*font, state.text, state.textSize, 7);
   EXPECT_NEAR(word.origin.x - whole.origin.x, state.padding.x + before, 1.0);
   EXPECT_NEAR(word.size.width, after - before, 1.0);
   EXPECT_GT(word.origin.y, whole.origin.y);

@@ -66,7 +66,7 @@ class TextFieldTest : public ::testing::Test {
                 .child_of(root)
                 .set<plum::Transform2D>({})
                 .set<LayoutItem>({SizeRule::fixed(120), SizeRule::fit()})
-                .set<TextField>({.size = 16, .placeholder = "name"});
+                .set<TextField>({.textSize = 16, .placeholder = "name"});
     field.observe<plum::TextChanged>([this] { ++changes; });
     field.observe<plum::TextSubmitted>([this] { ++submits; });
   }
@@ -550,7 +550,7 @@ class MultilineFieldTest : public TextFieldTest {
     f.rows = 4;
     frame({key(Key::Tab)});
   }
-  float lineHeight() { return plum::detail::textFieldLineHeight(field.get<TextField>(), font->data()); }
+  float lineHeight() { return plum::detail::textFieldLineHeight(field.get<TextField>(), view().size, font->data()); }
 };
 
 TEST_F(MultilineFieldTest, FitHeightIsRowsOfLines) {

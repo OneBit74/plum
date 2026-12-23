@@ -1287,7 +1287,7 @@ void updateTreeView(flecs::entity tree) {
       existingRows.push_back(child);
     }
   });
-  const float size = treeTextSize(tree, t.size);
+  const float size = treeTextSize(tree, t.textSize);
   const TreeViewSeen* seen = tree.try_get<TreeViewSeen>();
   const std::optional<std::uint64_t> pendingFocus = tree.get<TreeViewState>().pendingFocus;
   float rowHeight = seen != nullptr && seen->size == size ? seen->rowHeight : 0.0F;

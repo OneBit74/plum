@@ -21,18 +21,18 @@ namespace plum::dev {
 
 void EntitiesPanel::open(flecs::entity page, float textSize) {
   page_ = page;
-  spawn(page, TextField{.size = textSize, .placeholder = "Filter"}).observe<TextChanged>([this](flecs::entity field) {
+  spawn(page, TextField{.textSize = textSize, .placeholder = "Filter"}).observe<TextChanged>([this](flecs::entity field) {
     setFilterText(field.get<TextField>().text);
   });
   const flecs::entity options =
       spawn(page, LayoutContainer{.direction = LayoutDirection::Row, .gap = 16, .align = LayoutAlign::Center});
-  spawn(options, Checkbox{.checked = filter_.widgetParts, .label = "Widget parts", .size = textSize},
+  spawn(options, Checkbox{.checked = filter_.widgetParts, .label = "Widget parts", .textSize = textSize},
         Tooltip{.text = "Show the entities widgets make for themselves (labels, knobs, rows...)"})
       .observe<Toggled>([this](Toggled& toggled) {
         filter_.widgetParts = toggled.on;
         refresh();
       });
-  spawn(options, Checkbox{.checked = filter_.internals, .label = "Observers", .size = textSize},
+  spawn(options, Checkbox{.checked = filter_.internals, .label = "Observers", .textSize = textSize},
         Tooltip{.text = "Show flecs observers and systems (an entity's event handlers are its children)"})
       .observe<Toggled>([this](Toggled& toggled) {
         filter_.internals = toggled.on;
@@ -43,7 +43,7 @@ void EntitiesPanel::open(flecs::entity page, float textSize) {
   scroll_ = spawn(page, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
                   LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{.horizontal = true}, BoxVisual{},
                   Themed{.box = ThemeColor::Surface, .radius = ThemeRadius::Control});  // the tree's color below its rows
-  tree_ = spawn(scroll_, TreeView{.expanded = keptExpanded_, .size = textSize, .draggable = true, .icons = entityIcons()},
+  tree_ = spawn(scroll_, TreeView{.expanded = keptExpanded_, .textSize = textSize, .draggable = true, .icons = entityIcons()},
                 Tooltip{.text = "Drag an entity onto another to move it there (between two rows: beside it). Right "
                                 "click for more: add, duplicate, copy and paste, delete. Keys: Delete, Ctrl+D, "
                                 "Ctrl+C, Ctrl+X, Ctrl+V, Alt+Up and Alt+Down (Cmd on a Mac)."});

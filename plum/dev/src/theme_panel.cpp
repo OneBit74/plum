@@ -157,7 +157,7 @@ std::string themeCode(std::string_view name, const Theme& theme) {
 ThemePanel::ThemePanel(flecs::entity page, flecs::world app, UndoStack& history, int& writes, IClipboard* clipboard,
                        float textSize)
     : app_(std::move(app)), history_(history), writes_(writes), clipboard_(clipboard), size_(textSize) {
-  list_ = spawn(page, Dropdown{.placeholder = "The application's own", .size = size_, .maxVisible = 12},
+  list_ = spawn(page, Dropdown{.placeholder = "The application's own", .textSize = size_, .maxVisible = 12},
                 Tooltip{.text = "The theme the application shows"});
   list_.observe<SelectionChanged>([this](SelectionChanged& changed) {
     if (changed.index >= 0 && static_cast<std::size_t>(changed.index) < shownNames_.size()) {
@@ -194,7 +194,7 @@ ThemePanel::ThemePanel(flecs::entity page, flecs::world app, UndoStack& history,
     clipboard_->setClipboardText(themeCode(currentTheme(app_), themeOf(app_)));
     say("Copied");
   });
-  name_ = spawn(page, TextField{.size = size_, .placeholder = "Name"},
+  name_ = spawn(page, TextField{.textSize = size_, .placeholder = "Name"},
                 Tooltip{.text = "The shown theme's name; Enter renames it, or adds the application's own theme to the "
                                 "list. Code that uses the old name has to be changed too."});
   const auto apply = [this] { nameTo(name_.get<TextField>().text); };
@@ -241,7 +241,7 @@ void ThemePanel::addColor(flecs::entity parent, ThemeColor role) {
 
 void ThemePanel::addSize(flecs::entity parent, const char* name, float Theme::*member, const char* tip) {
   const flecs::entity field = spawn(addRow(parent, name),
-                                    NumberField{.min = 0.0F, .max = 200.0F, .decimals = 1, .scrub = true, .width = 60, .size = size_},
+                                    NumberField{.min = 0.0F, .max = 200.0F, .decimals = 1, .scrub = true, .width = 60, .textSize = size_},
                                     Tooltip{.text = tip});
   field.observe<ValueChanged>([this, name = std::string{name}, member](ValueChanged& changed) {
     edit(name, changed.value, [member](Theme& theme) -> float& { return theme.*member; });

@@ -525,7 +525,7 @@ TEST_F(TreeViewTest, IconsStandBeforeTheLabelAndFollowTheItems) {
   square.addRoundedRect({0, 0}, {16, 16}, 0);
   constexpr glm::vec4 kRed{1, 0, 0, 1};
   TreeView& view = tree.ensure<TreeView>();
-  view.size = 20;
+  view.textSize = 20;
   view.icons = {{.path = square, .color = kRed}, {.path = square, .stroke = 1.6F}};
   view.items[0].icon = 0;
   view.items[3].icon = 1;

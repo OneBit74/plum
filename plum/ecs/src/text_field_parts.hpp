@@ -18,14 +18,17 @@ namespace plum::detail {
 struct FieldView {
   const TextField& options;
   const TextFieldState& state;
+  float size;  // of the text: the options', or the theme's
 };
 /// ... and to change.
 struct FieldEdit {
   TextField& options;
   TextFieldState& state;
+  float size;
 
-  operator FieldView() const { return {options, state}; }
+  operator FieldView() const { return {options, state, size}; }
 };
+[[nodiscard]] float fieldTextSize(const flecs::world& world, const TextField& options);
 [[nodiscard]] std::optional<FieldView> viewField(flecs::entity entity);
 /// With the text code may have set since taken over (syncText).
 [[nodiscard]] std::optional<FieldEdit> editField(flecs::entity entity);
@@ -64,7 +67,7 @@ void syncText(FieldEdit field);
 [[nodiscard]] float textFieldLineStart(FieldView field, std::string_view line);
 
 /// Distance between baselines of a field's lines, in pixels.
-[[nodiscard]] float textFieldLineHeight(const TextField& options, const SlugFontData& font);
+[[nodiscard]] float textFieldLineHeight(const TextField& options, float size, const SlugFontData& font);
 /// Top of the first visual line in the field's local space (after scrolling).
 [[nodiscard]] float textFieldTextTop(FieldView field, const SlugFontData& font,
                                      glm::vec2 rectSize);

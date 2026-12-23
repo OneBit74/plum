@@ -67,7 +67,7 @@ struct TableView {
   TableSort sort{};           // shown in the header; sorting the items is the application's
   /// The rows' height in pixels; 0: as high as the first rows turn out.
   float rowHeight{0.0F};
-  float size{0.0F};  // of the titles and the text cells; 0: the theme's text size
+  float textSize{0.0F};  // of the titles and the text cells; 0: the theme's text size
   /// The widths the user gave columns, by column; 0 or missing: the column's own rule. Kept by
   /// Persist.
   std::vector<float> widths{};

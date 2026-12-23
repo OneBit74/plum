@@ -671,7 +671,7 @@ class Layouter {
       needs.include({.size = image->size, .minimum = image->size});
     }
     if (const TextField* field = entity.try_get<TextField>()) {
-      needs.include(fieldNeeds(*field, node));
+      needs.include(fieldNeeds(*field, detail::fieldTextSize(entity.world(), *field), node));
     }
     sizes.autoMinimum = glm::min(needs.minimum, needs.size);
     return needs.size;
@@ -793,21 +793,21 @@ class Layouter {
   // Sized by the placeholder, never by the typed text: a field that follows its text pushes
   // its neighbours around while typing, and since layout runs before input each frame, its
   // scroll would lag one frame behind its width (visible jitter).
-  Needs fieldNeeds(const TextField& field, LayoutNode& node) const {
+  Needs fieldNeeds(const TextField& field, float size, LayoutNode& node) const {
     const auto font = renderer_.font(field.font.id());
     if (!font) {
       node.transient = true;
       return {};
     }
-    float placeholder = measureText(*font, field.placeholder, field.size, field.features).width;
+    float placeholder = measureText(*font, field.placeholder, size, field.features).width;
     if (field.multiline) {
-      placeholder = std::min(placeholder, 12.0F * field.size);  // it wraps
+      placeholder = std::min(placeholder, 12.0F * size);  // it wraps
     }
     const float rows = field.multiline ? static_cast<float>(std::max(field.rows, 1)) : 1.0F;
-    const float height = rows * detail::textFieldLineHeight(field, font->data());
+    const float height = rows * detail::textFieldLineHeight(field, size, font->data());
     // Text fields scroll their text, so they can get as narrow as one em.
     return {.size = glm::vec2{placeholder + 1.0F, height} + (2.0F * field.padding),
-            .minimum = glm::vec2{field.size, height} + (2.0F * field.padding)};
+            .minimum = glm::vec2{size, height} + (2.0F * field.padding)};
   }
 
   LayoutStore& store_;

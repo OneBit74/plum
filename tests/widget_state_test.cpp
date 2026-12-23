@@ -159,7 +159,7 @@ TEST_F(WidgetStateTest, AMenuBarKeepsItsTitles) {
   const flecs::entity bar = spawn(box, MenuBar{.menus = menus});
   frames();
   const flecs::entity title = bar.get<MenuBarState>().titles.at(0);
-  expectTheSameParts(bar, MenuBar{.menus = menus, .size = 12}, MenuBar{.menus = menus});
+  expectTheSameParts(bar, MenuBar{.menus = menus, .textSize = 12}, MenuBar{.menus = menus});
   EXPECT_EQ(bar.get<MenuBarState>().titles.at(0), title);
 }
 

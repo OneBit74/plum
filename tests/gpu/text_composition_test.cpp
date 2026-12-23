@@ -25,7 +25,7 @@ TEST_F(GpuTextCompositionTest, IsUnderlinedUntilAccepted) {
   // Letters without descenders, so only the line is below them. The caret is black.
   const flecs::entity field = spawn(box, LayoutItem{SizeRule::fixed(300), SizeRule::fit()},
                                     BoxVisual{.color = {0, 0, 0, 1}},
-                                    TextField{.size = 40, .color = glm::vec4{1}, .caretColor = glm::vec4{0, 0, 0, 1}});
+                                    TextField{.textSize = 40, .color = glm::vec4{1}, .caretColor = glm::vec4{0, 0, 0, 1}});
   frame();
   field.ensure<TextField>().text = "nn";
   ui->focus().focus(field);
@@ -36,10 +36,10 @@ TEST_F(GpuTextCompositionTest, IsUnderlinedUntilAccepted) {
   const TextField& options = field.get<TextField>();
   const TextFieldState& state = field.get<TextFieldState>();
   const float left = 20 + options.padding.x;
-  const float start = left + caretX(*state.fontData, "nnmm", options.size, 2);
-  const float end = left + caretX(*state.fontData, "nnmm", options.size, 4);
-  const float baseline = 20 + detail::textFieldTextTop({options, state}, state.fontData->data(), field.get<LayoutRect>().size) +
-                         (state.fontData->data().metrics.ascender * options.size);
+  const float start = left + caretX(*state.fontData, "nnmm", options.textSize, 2);
+  const float end = left + caretX(*state.fontData, "nnmm", options.textSize, 4);
+  const float baseline = 20 + detail::textFieldTextTop({options, state, options.textSize}, state.fontData->data(), field.get<LayoutRect>().size) +
+                         (state.fontData->data().metrics.ascender * options.textSize);
   // White pixels below the baseline between two x positions, in rows of the picture.
   const auto lit = [&](const Screenshot& shot, float from, float to) {
     const float scale = window->contentScale();
@@ -61,7 +61,7 @@ TEST_F(GpuTextCompositionTest, IsUnderlinedUntilAccepted) {
   events = {CompositionEvent{.text = "mm", .caret = 2, .clauseStart = 1, .clauseEnd = 2}};
   frame();
   const Screenshot converting = capture();
-  const float middle = left + caretX(*state.fontData, "nnmm", options.size, 3);
+  const float middle = left + caretX(*state.fontData, "nnmm", options.textSize, 3);
   const auto rows = [&](float from, float to) {
     return static_cast<float>(lit(converting, from + 2, to - 2)) / ((to - from - 4) * window->contentScale());
   };

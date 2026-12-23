@@ -68,7 +68,7 @@ TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float 
                         Tooltip{.text = "Writes the file although the things named below are lost"});
   saveAnyway_.observe<Click>([this](Click&) { save(true); });
 
-  name_ = spawn(page, TextField{.size = textSize, .placeholder = "Name"},
+  name_ = spawn(page, TextField{.textSize = textSize, .placeholder = "Name"},
                 Tooltip{.text = "The selected template's name; Enter renames it. Code that looks for the old name "
                                 "(findTemplate) has to be changed too."});
   const auto apply = [this] { renameTo(name_.get<TextField>().text); };
@@ -80,7 +80,7 @@ TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float 
   scroll_ = spawn(page, LayoutContainer{.direction = LayoutDirection::Column, .align = LayoutAlign::Stretch},
                   LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{.horizontal = true}, BoxVisual{},
                   Themed{.box = ThemeColor::Surface, .radius = ThemeRadius::Control});
-  tree_ = spawn(scroll_, TreeView{.expanded = std::move(expanded), .size = textSize, .draggable = true, .icons = entityIcons()},
+  tree_ = spawn(scroll_, TreeView{.expanded = std::move(expanded), .textSize = textSize, .draggable = true, .icons = entityIcons()},
                 Tooltip{.text = "The application's templates; a dot: not saved to its file; \"Danger : Button\": "
                                 "Danger is a variant of Button. In variants and nested instances what is as in "
                                 "their template is dimmed, what differs stands out, and + marks what was added. "

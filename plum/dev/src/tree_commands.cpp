@@ -17,7 +17,7 @@ void TreeCommands::connect(flecs::entity tree, flecs::entity scroll, float textS
       editor_.move(appEntity(dropped.key), appEntity(dropped.target), dropped.place);
     }
   });
-  scroll.set<ContextMenu>({.items = treeMenuItems({}, {}), .size = textSize});
+  scroll.set<ContextMenu>({.items = treeMenuItems({}, {}), .textSize = textSize});
   tree.observe<ContextRequested>([this, tree, scroll](ContextRequested& request) {
     if (const flecs::entity row = treeRowAt(tree, request.position); row.is_valid()) {
       state_.select(appEntity(row.get<TreeRow>().key));

@@ -81,7 +81,7 @@ namespace detail {
 
 void setUpCheckbox(flecs::entity e) {
   const Checkbox c = e.get<Checkbox>();
-  const float size = choiceTextSize(e, c.size);
+  const float size = choiceTextSize(e, c.textSize);
   const float side = std::round(size * 1.1F);
   setUpChoiceRow(e);
   const flecs::entity box =
@@ -110,7 +110,7 @@ void updateCheckbox(flecs::entity e) {
 
 void setUpToggle(flecs::entity e) {
   const ToggleSwitch t = e.get<ToggleSwitch>();
-  const float height = std::round(choiceTextSize(e, t.size) * 1.3F);
+  const float height = std::round(choiceTextSize(e, t.textSize) * 1.3F);
   setUpChoiceRow(e);
   const flecs::entity track = newChild(e)
                                   .set<LayoutItem>({SizeRule::fixed(std::round(height * 1.7F)), SizeRule::fixed(height)})
@@ -121,7 +121,7 @@ void setUpToggle(flecs::entity e) {
                                  .add<Floating>()
                                  .set<BoxVisual>({.size = glm::vec2{height - 4.0F}, .pivot = glm::vec2{0.0F}})
                                  .set<Themed>({.box = ThemeColor::TextOnAccent, .radius = ThemeRadius::Round});
-  const flecs::entity label = makeLabel(e, t.label, t.size > 0.0F ? t.size : 0.0F, ThemeColor::Text).add<WidgetPart>();
+  const flecs::entity label = makeLabel(e, t.label, t.textSize > 0.0F ? t.textSize : 0.0F, ThemeColor::Text).add<WidgetPart>();
   e.set<ChoiceParts>({track, knob, label}).set<KnobSlide>({}).add<ToggleReady>();
   observeToggle(e, &ToggleSwitch::on);
 }
@@ -185,7 +185,7 @@ void buildRadioRows(flecs::entity group) {
     c.destruct();
   }
   const RadioGroup g = group.get<RadioGroup>();
-  const float size = choiceTextSize(group, g.size);
+  const float size = choiceTextSize(group, g.textSize);
   const float side = std::round(size * 1.1F);
   for (int i = 0; i < static_cast<int>(g.options.size()); ++i) {
     const flecs::entity row = newChild(group).set<RadioOption>({i});

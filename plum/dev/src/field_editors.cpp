@@ -386,7 +386,7 @@ FieldEditors::Row& FieldEditors::number(flecs::entity row, const FieldAccess& ac
                         .buttons = false,
                         .scrub = true,
                         .width = width,
-                        .size = size_},
+                        .textSize = size_},
             FieldEditor{access.component.id(), path});
   Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = path, .editor = editor, .show = {}, .shown = {}}));
   editor.observe<ValueChanged>([this, &r, real](ValueChanged& changed) {
@@ -408,7 +408,7 @@ FieldEditors::Row& FieldEditors::number(flecs::entity row, const FieldAccess& ac
 }
 
 FieldEditors::Row& FieldEditors::checkbox(flecs::entity row, const FieldAccess& access, std::string path) {
-  const flecs::entity editor = spawn(row, Checkbox{.size = size_}, FieldEditor{access.component.id(), path});
+  const flecs::entity editor = spawn(row, Checkbox{.textSize = size_}, FieldEditor{access.component.id(), path});
   Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = std::move(path), .editor = editor, .show = {}, .shown = {}}));
   editor.observe<Toggled>([this, &r](Toggled& toggled) { write(r, toggled.on ? "true" : "false", false); });
   r.show = [editor](const std::string& json) {
@@ -430,7 +430,7 @@ FieldEditors::Row& FieldEditors::dropdown(flecs::entity row, const FieldAccess& 
     }
   });
   const std::string path = joined(access.field, access.member);
-  const flecs::entity editor = spawn(row, Dropdown{.options = names, .size = size_, .maxVisible = 10},
+  const flecs::entity editor = spawn(row, Dropdown{.options = names, .textSize = size_, .maxVisible = 10},
                                      LayoutItem{SizeRule::fixed(150), SizeRule::fit()}, FieldEditor{access.component.id(), path});
   Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = path, .editor = editor, .show = {}, .shown = {}}));
   editor.observe<SelectionChanged>([this, &r, names](SelectionChanged& changed) {
@@ -453,7 +453,7 @@ FieldEditors::Row& FieldEditors::dropdown(flecs::entity row, const FieldAccess& 
 
 FieldEditors::Row& FieldEditors::text(flecs::entity row, const FieldAccess& access) {
   const std::string path = joined(access.field, access.member);
-  const flecs::entity editor = spawn(row, TextField{.size = size_}, LayoutItem{SizeRule::grow(), SizeRule::fit()},
+  const flecs::entity editor = spawn(row, TextField{.textSize = size_}, LayoutItem{SizeRule::grow(), SizeRule::fit()},
                                      FieldEditor{access.component.id(), path});
   Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = path, .editor = editor, .show = {}, .shown = {}}));
   const flecs::world app = access.component.world();
@@ -516,7 +516,7 @@ FieldEditors::Row& FieldEditors::json(flecs::entity row, const FieldAccess& acce
   whole.optionalOf = 0;
   whole.member.clear();
   whole.presence = false;
-  const flecs::entity editor = spawn(row, TextField{.size = size_}, LayoutItem{SizeRule::grow(), SizeRule::fit()},
+  const flecs::entity editor = spawn(row, TextField{.textSize = size_}, LayoutItem{SizeRule::grow(), SizeRule::fit()},
                                      FieldEditor{access.component.id(), whole.field},
                                      Tooltip{.text = "JSON; Enter applies"});
   Row& r = keep(std::make_unique<Row>(Row{.access = whole, .path = whole.field, .editor = editor, .show = {}, .shown = {}}));

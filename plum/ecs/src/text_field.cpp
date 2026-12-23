@@ -99,7 +99,7 @@ std::vector<TextLine> currentLines(FieldView field) {
   if (field.state.fontData == nullptr) {
     return {TextLine{0, shown.size(), 0.0F}};
   }
-  return wrapLines(*field.state.fontData, shown, field.options.size,
+  return wrapLines(*field.state.fontData, shown, field.size,
                    field.options.multiline && !field.options.password ? field.state.wrapWidth : 0.0F, field.options.features);
 }
 
@@ -113,7 +113,7 @@ float caretXInLine(FieldView field, const std::vector<TextLine>& lines) {
   const TextLine& line = lines[textFieldCaretLine(field, lines)];
   const std::string_view text = lineText(field, line);
   return textFieldLineStart(field, text) +
-         caretX(*field.state.fontData, text, field.options.size, shown - line.start, field.options.features);
+         caretX(*field.state.fontData, text, field.size, shown - line.start, field.options.features);
 }
 
 bool wrapsAfter(const std::vector<TextLine>& lines, std::size_t index) {
@@ -132,7 +132,7 @@ void moveOnLine(FieldEdit field, const std::vector<TextLine>& lines, std::size_t
 std::size_t offsetInLine(FieldView field, const TextLine& line, float x) {
   const std::string_view text = lineText(field, line);
   return textFieldFromDisplay(
-      field, line.start + offsetAtX(*field.state.fontData, text, field.options.size, x - textFieldLineStart(field, text),
+      field, line.start + offsetAtX(*field.state.fontData, text, field.size, x - textFieldLineStart(field, text),
                                     field.options.features));
 }
 
@@ -388,7 +388,7 @@ struct PlaceInText {
   std::size_t offset;  // in the typed text
 };
 PlaceInText placeAtPoint(FieldView field, glm::vec2 rectSize, glm::vec2 local) {
-  const float lineHeight = textFieldLineHeight(field.options, field.state.fontData->data());
+  const float lineHeight = textFieldLineHeight(field.options, field.size, field.state.fontData->data());
   const float top = textFieldTextTop(field, field.state.fontData->data(), rectSize);
   const float row = std::floor((local.y - top) / lineHeight);
   const auto index = static_cast<std::size_t>(
@@ -408,10 +408,15 @@ constexpr float kWheelLines = 3.0F;
 
 namespace detail {
 
+float fieldTextSize(const flecs::world& world, const TextField& options) {
+  return options.textSize > 0.0F ? options.textSize : themeOf(world).textSize;
+}
+
 std::optional<FieldView> viewField(flecs::entity entity) {
   const TextField* options = entity.try_get<TextField>();
   const TextFieldState* state = entity.try_get<TextFieldState>();
-  return options != nullptr && state != nullptr ? std::optional<FieldView>{{*options, *state}} : std::nullopt;
+  return options != nullptr && state != nullptr ? std::optional<FieldView>{{*options, *state, fieldTextSize(entity.world(), *options)}}
+                                                : std::nullopt;
 }
 
 std::optional<FieldEdit> editField(flecs::entity entity) {
@@ -420,7 +425,7 @@ std::optional<FieldEdit> editField(flecs::entity entity) {
   if (options == nullptr || state == nullptr) {
     return std::nullopt;
   }
-  const FieldEdit field{*options, *state};
+  const FieldEdit field{*options, *state, fieldTextSize(entity.world(), *options)};
   syncText(field);
   return field;
 }
@@ -534,7 +539,7 @@ float textFieldLineStart(FieldView field, std::string_view line) {
   const std::string_view whole = line;
   line = withoutTrailingSpaces(line);  // spaces a wrap broke after do not count for alignment
   const auto run = field.state.fontData->shape(line, field.options.features);
-  const float width = run->width * field.options.size;
+  const float width = run->width * field.size;
   if (width > field.state.wrapWidth) {
     return 0.0F;
   }
@@ -544,21 +549,21 @@ float textFieldLineStart(FieldView field, std::string_view line) {
   }
   // Right to left, those spaces stand left of the text: the line starts that much earlier. A
   // single line shows them (the caret is there), so it does not start outside the field.
-  const float spaces = (field.state.fontData->shape(whole, field.options.features)->width * field.options.size) - width;
+  const float spaces = (field.state.fontData->shape(whole, field.options.features)->width * field.size) - width;
   return field.options.multiline ? start - spaces : std::max(start - spaces, 0.0F);
 }
 
-float textFieldLineHeight(const TextField& options, const SlugFontData& font) {
+float textFieldLineHeight(const TextField& options, float size, const SlugFontData& font) {
   const FontMetrics& m = font.metrics;
   const float gap = options.multiline ? m.lineGap : 0.0F;
-  return (m.ascender - m.descender + gap) * options.size;
+  return (m.ascender - m.descender + gap) * size;
 }
 
 float textFieldTextTop(FieldView field, const SlugFontData& font, glm::vec2 rectSize) {
   if (field.options.multiline) {
     return field.options.padding.y - field.state.scroll.y;
   }
-  return std::round((rectSize.y - textFieldLineHeight(field.options, font)) * 0.5F);  // centered
+  return std::round((rectSize.y - textFieldLineHeight(field.options, field.size, font)) * 0.5F);  // centered
 }
 
 std::optional<glm::vec4> textFieldCaretRect(FieldView field, glm::vec2 rectSize) {
@@ -570,10 +575,10 @@ std::optional<glm::vec4> textFieldCaretRect(FieldView field, glm::vec2 rectSize)
   const auto line = static_cast<float>(textFieldCaretLine(field, lines));
   const glm::vec2 at{field.options.padding.x - field.state.scroll.x + caretXInLine(field, lines),
                      textFieldTextTop(field, field.state.fontData->data(), rectSize) +
-                         (line * textFieldLineHeight(field.options, field.state.fontData->data()))};
+                         (line * textFieldLineHeight(field.options, field.size, field.state.fontData->data()))};
   const glm::vec2 low = glm::clamp(at, glm::vec2{0.0F}, rectSize);
   const glm::vec2 high =
-      glm::clamp(at + glm::vec2{1.5F, (metrics.ascender - metrics.descender) * field.options.size}, low, glm::max(low, rectSize));
+      glm::clamp(at + glm::vec2{1.5F, (metrics.ascender - metrics.descender) * field.size}, low, glm::max(low, rectSize));
   return glm::vec4{low, high - low};
 }
 
@@ -611,7 +616,9 @@ void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard) {
   // A text set by code shows at once, also by a handler that runs after this frame's update.
   world.observer<TextField, TextFieldState>("TextFieldText")
       .event(flecs::OnSet)
-      .each([](TextField& options, TextFieldState& state) { syncText({options, state}); });
+      .each([](flecs::entity entity, TextField& options, TextFieldState& state) {
+        syncText({options, state, fieldTextSize(entity.world(), options)});
+      });
 
   // FocusManager emits KeyInput/TextInput on the entity itself (entity.emit without
   // component ids), which only entity observers receive, so each field gets its own.
@@ -674,7 +681,7 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
   }
   world.each([&](flecs::entity entity, TextField& options, TextFieldState& state, const LayoutRect& rect,
                  const WorldTransform2D& placement) {
-    const FieldEdit field{options, state};
+    const FieldEdit field{options, state, fieldTextSize(world, options)};
     if (root.id() != 0) {
       flecs::entity top = entity;
       while (top.parent().id() != 0) {
@@ -702,7 +709,7 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
     }
     field.state.wrapWidth = inner.x;
     field.state.lines = currentLines(field);
-    const float lineHeight = textFieldLineHeight(field.options, field.state.fontData->data());
+    const float lineHeight = textFieldLineHeight(field.options, field.size, field.state.fontData->data());
     if (field.options.multiline) {
       const float content = static_cast<float>(field.state.lines.size()) * lineHeight;
       field.state.scrollRange = std::max(0.0F, content - inner.y);

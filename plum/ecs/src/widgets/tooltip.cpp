@@ -87,7 +87,7 @@ void updateTooltips(flecs::world& world, const IRenderer& renderer) {
       requestFrame(world, tip.delay - static_cast<float>(time - state.since));  // show it on time
       return;
     }
-    const float size = tip.size > 0.0F ? tip.size : themeOf(world).smallTextSize;
+    const float size = tip.textSize > 0.0F ? tip.textSize : themeOf(world).smallTextSize;
     state.popup = makePopup(owner, std::nullopt).set<TooltipPopup>({owner}).remove<KeepsFocus>();
     state.popup.ensure<LayoutContainer>().padding = {8, 4, 8, 5};
     state.popup.ensure<LayoutItem>().maxSize.x = kMaxWidth;

@@ -105,7 +105,7 @@ struct Dropdown {
   bool multiple{false};
   std::vector<int> chosen{};  // multiple: the chosen options, ascending
   std::string placeholder{"Select"};
-  float size{15.0F};  // text size, pixels per em
+  float textSize{0.0F};  // pixels per em; 0: the theme's textSize
   int maxVisible{6};
   // Colors; unset ones come from the theme (Raised, Surface, Text, Accent).
   std::optional<glm::vec4> color{};  // the closed control
@@ -182,7 +182,7 @@ struct Toggled {
 struct Checkbox {
   bool checked{false};
   std::string label{};
-  float size{0.0F};  // text size, pixels per em; 0: the theme's textSize
+  float textSize{0.0F};  // pixels per em; 0: the theme's textSize
 };
 
 /// An on/off switch with a label: a pill-shaped track (theme Border off, Accent on) with a
@@ -192,7 +192,7 @@ struct Checkbox {
 struct ToggleSwitch {
   bool on{false};
   std::string label{};
-  float size{0.0F};  // text size, pixels per em; 0: the theme's textSize
+  float textSize{0.0F};  // pixels per em; 0: the theme's textSize
 };
 
 /// One choice out of `options`: a row per option (a round mark, then its text), laid out
@@ -206,7 +206,7 @@ struct RadioGroup {
   std::vector<std::string> options{};
   int selected{-1};  // index into options; -1: none
   LayoutDirection direction{LayoutDirection::Column};
-  float size{0.0F};  // text size, pixels per em; 0: the theme's textSize
+  float textSize{0.0F};  // pixels per em; 0: the theme's textSize
 };
 
 /// On each row of a RadioGroup.
@@ -225,7 +225,7 @@ struct RadioOption {
 struct Tabs {
   std::vector<std::string> labels{};
   int selected{0};
-  float size{0.0F};  // text size, pixels per em; 0: the theme's textSize
+  float textSize{0.0F};  // pixels per em; 0: the theme's textSize
   /// The bar as a column of tabs left of the pages (the entity becomes a row; Up/Down move
   /// along it as well as Left/Right). The layout is chosen when the tabs are set up.
   bool vertical{false};
@@ -418,7 +418,7 @@ struct NumberField {
   /// edits the text, and while it is edited a drag selects text.
   bool scrub{false};
   float width{72.0F};   // of the text field
-  float size{0.0F};     // text size, pixels per em; 0: the theme's textSize
+  float textSize{0.0F};     // pixels per em; 0: the theme's textSize
 };
 
 /// The parts of a NumberField (no `minus` and `plus` without buttons). Added with the
@@ -469,7 +469,7 @@ struct OpenSubmenu {
 /// openContextMenu() opens it from code.
 struct ContextMenu {
   std::vector<MenuItem> items{};
-  float size{0.0F};  // text size, pixels per em; 0: the theme's textSize
+  float textSize{0.0F};  // pixels per em; 0: the theme's textSize
   float submenuDelay{0.25F};  // seconds the pointer rests on a row before submenus switch
 };
 
@@ -538,7 +538,7 @@ void openContextMenu(flecs::entity menu, glm::vec2 at);
 /// with the keyboard (the first in it).
 struct MenuBar {
   std::vector<MenuItem> menus{};
-  float size{0.0F};      // text size, pixels per em; 0: the theme's textSize
+  float textSize{0.0F};      // pixels per em; 0: the theme's textSize
   bool inWindow{false};  // in the window also where the system has a menu bar
 };
 
@@ -570,7 +570,7 @@ struct MenuBarTitle {
 struct Tooltip {
   std::string text{};
   float delay{0.6F};  // seconds
-  float size{0.0F};   // text size, pixels per em; 0: the theme's smallTextSize
+  float textSize{0.0F};   // pixels per em; 0: the theme's smallTextSize
   /// Shown at the pointer (below it, or above near the window's bottom) and following it
   /// while it moves over the entity, instead of below the entity.
   bool followPointer{false};
@@ -657,7 +657,7 @@ struct TreeView {
   /// its mode is None (`selected` is the selection). Code may set either: a new `selected`
   /// chooses that item alone, a change here moves `selected` to its current item.
   ItemSelection selection{};
-  float size{0.0F};     // text size, pixels per em; 0: the theme's textSize
+  float textSize{0.0F};     // pixels per em; 0: the theme's textSize
   float indent{16.0F};  // per depth level, pixels
   /// Rows can be dragged onto other rows: a line between rows or the row tinted shows
   /// where the item would go, and the release asks for it (TreeItemDropped); Escape cancels

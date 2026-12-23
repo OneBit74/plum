@@ -104,7 +104,7 @@ flecs::entity tableOf(flecs::entity part) {
 
 float textSizeOf(flecs::entity table) {
   const TableView* view = alive(table) ? table.try_get<TableView>() : nullptr;
-  return view != nullptr && view->size > 0.0F ? view->size : themeOf(table.world()).textSize;
+  return view != nullptr && view->textSize > 0.0F ? view->textSize : themeOf(table.world()).textSize;
 }
 
 bool sideArrow(const KeyInput& input) { return input.event.key == Key::Left || input.event.key == Key::Right; }

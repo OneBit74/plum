@@ -439,7 +439,7 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
     tab.destruct();
   }
   const Tabs& t = tabs.get<Tabs>();
-  const float size = t.size > 0.0F ? t.size : themeOf(tabs.world()).textSize;
+  const float size = t.textSize > 0.0F ? t.textSize : themeOf(tabs.world()).textSize;
   const int count = static_cast<int>(t.labels.size());
   for (int i = 0; i < count; ++i) {
     makeTab(tabs, bar, i, size);
@@ -807,9 +807,7 @@ flecs::entity detachTab(flecs::entity tabs, int index, glm::vec2 screenPosition)
   // their components only when the handler returns.
   const flecs::entity page = pages[static_cast<std::size_t>(index)];
   const flecs::entity copy = tabs.world().entity().child_of(window).set<Tabs>(
-      {.labels = {source.labels[static_cast<std::size_t>(index)]}, .selected = 0, .size = source.size,
-       .vertical = source.vertical, .closable = source.closable, .reorderable = true, .detachable = true,
-       .group = source.group, .keys = {tabKey(source, static_cast<std::size_t>(index))}});
+      {.labels = {source.labels[static_cast<std::size_t>(index)]}, .selected = 0, .textSize = source.textSize, .vertical = source.vertical, .closable = source.closable, .reorderable = true, .detachable = true, .group = source.group, .keys = {tabKey(source, static_cast<std::size_t>(index))}});
   copy.set<LayoutItem>({SizeRule::grow(), SizeRule::grow()});
   // Its requests go where this one's go: to a dock space for one of its stacks (the stack
   // itself may be gone by then), else to these tabs.

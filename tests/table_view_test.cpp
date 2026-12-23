@@ -112,7 +112,7 @@ class TableViewTest : public testing_support::UiFixture {
         to, files, &File::id, [](const File& f) { return f.name; }, [](const File& f) { return std::to_string(f.size); },
         [this](flecs::entity cell, const State<File>& file) {
           ++made;
-          const flecs::entity box = spawn(cell, Checkbox{.size = 10});
+          const flecs::entity box = spawn(cell, Checkbox{.textSize = 10});
           bindWith<Checkbox>(box, [file](Checkbox& c) { c.checked = file.get().shared; });
           box.observe<Toggled>([file](Toggled& t) { file.mutate([&](File& f) { f.shared = t.on; }); });
         });
@@ -491,7 +491,7 @@ TEST_F(TableViewTest, ColumnsMayChangeWhileItIsShown) {
   view.columns[0].title = "File";
   view.columns[1].width = SizeRule::fixed(120);
   view.columns[1].align = LayoutJustify::Start;
-  view.size = 20.0F;
+  view.textSize = 20.0F;
   table.modified<TableView>();
   step();
   EXPECT_EQ(tableHeader(table, 0), name);

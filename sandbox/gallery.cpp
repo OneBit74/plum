@@ -253,7 +253,7 @@ void pairedBars(flecs::entity parent) {
   const flecs::entity row = spawn(parent, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8});
   const auto bar = [row](const char* key, const std::vector<std::string>& labels) {
     const flecs::entity tabs = spawn(row,
-                                     Tabs{.labels = labels, .size = 12.0F, .detachable = true, .group = "pair"},
+                                     Tabs{.labels = labels, .textSize = 12.0F, .detachable = true, .group = "pair"},
                                      LayoutItem{SizeRule::grow(), SizeRule::fit()},
                                      Persist{key});
     for (const std::string& label : labels) {
@@ -345,14 +345,14 @@ void textPage(flecs::entity tabs) {
   }
   spawn(p,
         LayoutItem{SizeRule::grow(), SizeRule::fit()},
-        TextField{.size = kTextSize, .placeholder = "a centered field", .align = TextAlign::Center})
+        TextField{.textSize = kTextSize, .placeholder = "a centered field", .align = TextAlign::Center})
       .observe<TextSubmitted>([](flecs::entity self) { report("centered \"%s\"", self.get<TextField>().text.c_str()); });
   // Input methods: what is being composed is underlined at the caret, the clause being
   // converted (Japanese: the space key) with a thicker line; Enter there accepts it
   // and only the next one submits. (The placeholder says "Japanese, Korean, Chinese".)
   spawn(p,
         LayoutItem{SizeRule::grow(), SizeRule::fit()},
-        TextField{.size = kTextSize,
+        TextField{.textSize = kTextSize,
                   .placeholder = "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E, \xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4, \xE4\xB8\xAD\xE6\x96\x87 (input method)"})
       .observe<TextComposition>(reportComposition)
       .observe<TextSubmitted>([](flecs::entity self) { report("composed \"%s\"", self.get<TextField>().text.c_str()); });
@@ -463,8 +463,7 @@ void animationPage(flecs::entity tabs) {
   const flecs::entity run = makeButton(tweenRow, "Tween", {.textSize = 13.0F, .padding = {10, 3, 10, 3}});
   const flecs::entity easing = spawn(
       tweenRow,
-      Dropdown{.options = {"Linear", "Out cubic", "In-out cubic", "Out back", "CSS ease"}, .selected = 2,
-               .size = 13.0F});
+      Dropdown{.options = {"Linear", "Out cubic", "In-out cubic", "Out back", "CSS ease"}, .selected = 2, .textSize = 13.0F});
   // A square spinning at a constant rate; a click pauses or resumes it.
   const flecs::entity holder = spawn(tweenRow,
                                      LayoutItem{SizeRule::fixed(22), SizeRule::fixed(22)},
@@ -566,7 +565,7 @@ void accessibilityPage(flecs::entity tabs) {
   // Read by character, word and line: the line above says where the caret stands.
   spawn(reading,
         TextField{.text = "Readers hear this by characters, words and lines.\nCafe\u0301 is four letters.",
-                  .size = 14.0F,
+                  .textSize = 14.0F,
                   .multiline = true,
                   .rows = 4},
         LayoutItem{SizeRule::grow(), SizeRule::fixed(84)}, Accessible{.name = "Text to read"},
@@ -590,7 +589,7 @@ void todoList(flecs::entity p) {
                                   LayoutContainer{.direction = LayoutDirection::Row, .gap = 6,
                                                   .align = LayoutAlign::Center});
   const flecs::entity field = spawn(bar,
-                                    TextField{.size = 13.0F, .placeholder = "New item"},
+                                    TextField{.textSize = 13.0F, .placeholder = "New item"},
                                     LayoutItem{SizeRule::grow(), SizeRule::fit()},
                                     Anchor{"ListField"});
   const auto add = [items, nextId, field] {
@@ -633,7 +632,7 @@ void todoList(flecs::entity p) {
     const flecs::entity row = spawn(parent,
                                     LayoutContainer{.direction = LayoutDirection::Row, .gap = 6,
                                                     .align = LayoutAlign::Center});
-    const flecs::entity check = spawn(row, Checkbox{.size = 13.0F}, LayoutItem{SizeRule::grow(), SizeRule::fit()});
+    const flecs::entity check = spawn(row, Checkbox{.textSize = 13.0F}, LayoutItem{SizeRule::grow(), SizeRule::fit()});
     bindWith<Checkbox>(check, [item](Checkbox& c) {
       c.checked = item.get().done;
       c.label = item.get().title;
@@ -675,7 +674,7 @@ void longList(flecs::entity p) {
   const flecs::entity modes = spawn(bar,
                                     RadioGroup{.options = {"None", "Single", "Multiple"},
                                                .direction = LayoutDirection::Row,
-                                               .size = 13.0F},
+                                               .textSize = 13.0F},
                                     LayoutItem{SizeRule::grow(), SizeRule::fit()},
                                     Anchor{"LongListModes"});
   bind(modes, &RadioGroup::selected, mode);
@@ -715,7 +714,7 @@ void listPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   const State<int> shown{0};
   const flecs::entity choice = spawn(p,
-                                     RadioGroup{.options = {"To-do", "10000 rows"}, .direction = LayoutDirection::Row, .size = 13.0F},
+                                     RadioGroup{.options = {"To-do", "10000 rows"}, .direction = LayoutDirection::Row, .textSize = 13.0F},
                                      Anchor{"ListChoice"});
   bind(choice, &RadioGroup::selected, shown);
   choice.observe<SelectionChanged>([](SelectionChanged& changed) {
@@ -801,12 +800,12 @@ void pathsPage(flecs::entity tabs) {
       spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
   const flecs::entity look = spawn(
       controls,
-      Dropdown{.options = {"Stroke", "Chain", "Rope", "Dots"}, .selected = 0, .size = 13.0F},
+      Dropdown{.options = {"Stroke", "Chain", "Rope", "Dots"}, .selected = 0, .textSize = 13.0F},
       Anchor{"PathsLook"});
   const flecs::entity join = spawn(controls,
-                                   Dropdown{.options = {"Miter", "Round", "Bevel"}, .selected = 0, .size = 13.0F},
+                                   Dropdown{.options = {"Miter", "Round", "Bevel"}, .selected = 0, .textSize = 13.0F},
                                    Anchor{"PathsJoin"});
-  const flecs::entity move = spawn(controls, Checkbox{.label = "Move", .size = 13.0F}, Anchor{"PathsMove"});
+  const flecs::entity move = spawn(controls, Checkbox{.label = "Move", .textSize = 13.0F}, Anchor{"PathsMove"});
   const flecs::entity canvas = spawn(p,
                                      LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
                                      surface(ThemeColor::Field, ThemeRadius::Control),
@@ -1031,7 +1030,7 @@ void dockingPage(flecs::entity tabs) {
   const flecs::entity dock = spawn(p, DockSpace{.group = "gallery-dock"}, LayoutItem{SizeRule::grow(), SizeRule::fixed(150)},
                                    Persist{"gallery/dock"}, Anchor{"GalleryDock"});
   const auto stack = [](flecs::entity parent, const std::vector<std::string>& labels) {
-    const flecs::entity s = spawn(parent, Tabs{.labels = labels, .size = 12.0F, .detachable = true, .group = "gallery-dock"});
+    const flecs::entity s = spawn(parent, Tabs{.labels = labels, .textSize = 12.0F, .detachable = true, .group = "gallery-dock"});
     for (const std::string& label : labels) {
       const flecs::entity body = spawn(s, LayoutContainer{.padding = {6, 4, 6, 4}}, LayoutItem{SizeRule::grow(), SizeRule::grow()},
                                        surface(ThemeColor::Field, ThemeRadius::Control), ClipsChildren{});
@@ -1319,7 +1318,7 @@ flecs::entity buildGalleryWindow(flecs::entity root, bool reopenClosed) {
             Tabs{.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List",
                             "Screen reader", "Animation", "Paths", "Snapping", "Docking", "Templates", "Materials"},
                  // Smaller than the pages' text, so fourteen tabs fit above the Widgets window.
-                 .size = 12.0F,
+                 .textSize = 12.0F,
                  .vertical = true,
                  .closable = true,
                  .detachable = true,
@@ -1367,7 +1366,7 @@ flecs::entity buildGalleryWindow(flecs::entity root, bool reopenClosed) {
   templatesPage(tabs);
   materialsPage(tabs);
   window.set<ContextMenu>({.items = {{.label = "Reopen closed pages"}, {.separator = true}, {.label = "About…"}},
-                           .size = kTextSize})
+                           .textSize = kTextSize})
       .observe<MenuChosen>([root, window](MenuChosen& chosen) {
         if (chosen.index == 0) {
           // A fresh gallery where this one was.

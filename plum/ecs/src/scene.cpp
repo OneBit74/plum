@@ -344,9 +344,9 @@ void submitTextField(flecs::entity entity, detail::FieldView field, const Layout
   const glm::vec2 clipHi{rect.size.x - field.options.padding.x,
                          field.options.multiline ? rect.size.y - field.options.padding.y : rect.size.y};
   const detail::SceneClip clip = detail::clipInside(inherited, detail::containerClip(world, clipLo, clipHi), renderer);
-  const float lineHeight = detail::textFieldLineHeight(field.options, *font);
-  const float ascent = font->metrics.ascender * field.options.size;
-  const float textHeight = (font->metrics.ascender - font->metrics.descender) * field.options.size;
+  const float lineHeight = detail::textFieldLineHeight(field.options, field.size, *font);
+  const float ascent = font->metrics.ascender * field.size;
+  const float textHeight = (font->metrics.ascender - font->metrics.descender) * field.size;
   const float top = detail::textFieldTextTop(field, *font, rect.size);
   const float left = field.options.padding.x - field.state.scroll.x;
   const std::string_view text = detail::textFieldDisplayText(field);  // bullets in password fields
@@ -355,12 +355,12 @@ void submitTextField(flecs::entity entity, detail::FieldView field, const Layout
   if (text.empty()) {
     // Multi-line placeholders wrap like the text.
     const std::vector<TextLine> hint =
-        wrapLines(*slugFont, field.options.placeholder, field.options.size, field.options.multiline ? field.state.wrapWidth : 0.0F,
+        wrapLines(*slugFont, field.options.placeholder, field.size, field.options.multiline ? field.state.wrapWidth : 0.0F,
                   field.options.features);
     for (std::size_t i = 0; i < hint.size(); ++i) {
       const std::string_view hintLine =
           std::string_view{field.options.placeholder}.substr(hint[i].start, hint[i].end - hint[i].start);
-      renderer.drawText({.font = field.options.font.id(), .utf8 = hintLine, .position = {left + detail::textFieldLineStart(field, hintLine), top + ascent + (static_cast<float>(i) * lineHeight)}, .size = field.options.size, .color = colors.placeholder, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.options.features});
+      renderer.drawText({.font = field.options.font.id(), .utf8 = hintLine, .position = {left + detail::textFieldLineStart(field, hintLine), top + ascent + (static_cast<float>(i) * lineHeight)}, .size = field.size, .color = colors.placeholder, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.options.features});
     }
   }
   if (const glm::vec4 thumb = detail::textFieldScrollbarThumb(field, rect.size); thumb.w > 0.0F) {
@@ -397,8 +397,8 @@ void submitTextField(flecs::entity entity, detail::FieldView field, const Layout
         spans.push_back(run->rtl ? glm::vec2{end - extra, end} : glm::vec2{end, end + extra});
       }
       for (const glm::vec2 span : spans) {
-        const float x0 = lineLeft + (span.x * field.options.size);
-        const float x1 = lineLeft + (span.y * field.options.size);
+        const float x0 = lineLeft + (span.x * field.size);
+        const float x1 = lineLeft + (span.y * field.size);
         if (x1 > x0) {
           renderer.drawBox({.center = {(x0 + x1) * 0.5F, y + (textHeight * 0.5F)},
                             .size = {x1 - x0, textHeight}, .color = colors.selection,
@@ -407,15 +407,15 @@ void submitTextField(flecs::entity entity, detail::FieldView field, const Layout
       }
     }
     if (!content.empty()) {
-      renderer.drawText({.font = field.options.font.id(), .utf8 = content, .position = {lineLeft, y + ascent}, .size = field.options.size, .color = colors.text, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.options.features});
+      renderer.drawText({.font = field.options.font.id(), .utf8 = content, .position = {lineLeft, y + ascent}, .size = field.size, .color = colors.text, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.options.features});
     }
     // What an input method is composing is underlined below the baseline, the clause being
     // converted twice as thick.
     if (composing) {
       const std::size_t clauseStart = selStart + field.state.clauseStart;
       const std::size_t clauseEnd = selStart + field.state.clauseEnd;
-      const float thin = std::max(1.0F, field.options.size / 14.0F);
-      const float under = y + ascent + (field.options.size * 0.12F);
+      const float thin = std::max(1.0F, field.size / 14.0F);
+      const float under = y + ascent + (field.size * 0.12F);
       const auto underline = [&](std::size_t from, std::size_t to, float thickness) {
         from = std::max(from, line.start);
         to = std::min(to, line.end);
@@ -423,8 +423,8 @@ void submitTextField(flecs::entity entity, detail::FieldView field, const Layout
           return;
         }
         for (const glm::vec2 span : slugFont->shape(content, field.options.features)->spans(from - line.start, to - line.start)) {
-          renderer.drawBox({.center = {lineLeft + ((span.x + span.y) * 0.5F * field.options.size), under + (thickness * 0.5F)},
-                            .size = {(span.y - span.x) * field.options.size, thickness},
+          renderer.drawBox({.center = {lineLeft + ((span.x + span.y) * 0.5F * field.size), under + (thickness * 0.5F)},
+                            .size = {(span.y - span.x) * field.size, thickness},
                             .color = colors.text,
                             .layer = order.layer,
                             .z = order.z,
@@ -446,7 +446,7 @@ void submitTextField(flecs::entity entity, detail::FieldView field, const Layout
     const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;
     const std::string_view caretLine = text.substr(line.start, line.end - line.start);
     const float x = std::round((left + detail::textFieldLineStart(field, caretLine) +
-                                caretX(*slugFont, caretLine, field.options.size, caret - line.start, field.options.features)) *
+                                caretX(*slugFont, caretLine, field.size, caret - line.start, field.options.features)) *
                                scale) /
                     scale;
     const float y = top + (static_cast<float>(index) * lineHeight);

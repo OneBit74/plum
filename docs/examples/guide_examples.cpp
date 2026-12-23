@@ -65,10 +65,10 @@ flecs::entity form(flecs::entity root) {
   // guide:begin form
   const flecs::entity window =
       plum::makeWindow(root, {.width = plum::SizeRule::fixed(300), .gap = 8, .title = "Profile"});
-  plum::spawn(window, plum::TextField{.text = "Ada Lovelace", .size = 15, .placeholder = "Name"});
-  plum::spawn(window, plum::TextField{.size = 15, .placeholder = "Password", .password = true});
+  plum::spawn(window, plum::TextField{.text = "Ada Lovelace", .placeholder = "Name"});
+  plum::spawn(window, plum::TextField{.placeholder = "Password", .password = true});
   plum::spawn(window,
-              plum::TextField{.size = 15, .placeholder = "About you (several lines)", .multiline = true, .rows = 3});
+              plum::TextField{.placeholder = "About you (several lines)", .multiline = true, .rows = 3});
   plum::spawn(window, plum::Checkbox{.checked = true, .label = "Remember me"});
   plum::makeButton(window, "Sign in", {.role = plum::ThemeColor::Accent});
   // guide:end
@@ -266,7 +266,7 @@ flecs::entity lightTheme(flecs::entity root) {
   world.set<plum::Theme>(plum::Theme::light());
   const flecs::entity window =
       plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .gap = 8, .title = "Light theme"});
-  plum::spawn(window, plum::TextField{.size = 15, .placeholder = "Search"});
+  plum::spawn(window, plum::TextField{.placeholder = "Search"});
   plum::spawn(window, plum::ToggleSwitch{.on = true, .label = "Notifications"});
   plum::makeButton(window, "Apply", {.role = plum::ThemeColor::Accent});
   // guide:end
@@ -469,7 +469,7 @@ flecs::entity recipeTextField(flecs::entity root) {
   const flecs::entity panel = plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .gap = 8});
   const flecs::entity greeting = plum::makeLabel(panel, "What is your name?");
   const flecs::entity name =
-      plum::spawn(panel, plum::TextField{.size = 15.0F, .placeholder = "your name"});
+      plum::spawn(panel, plum::TextField{.placeholder = "your name"});
   // The observer gets the field itself as `self`; only the greeting is captured.
   name.observe<plum::TextSubmitted>([greeting](flecs::entity self) {  // Enter
     greeting.ensure<plum::TextVisual>().text = "Hello, " + self.get<plum::TextField>().text + "!";

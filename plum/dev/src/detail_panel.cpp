@@ -447,8 +447,7 @@ void DetailPanel::build() {
     addable_.push_back(entry.id);
   }
   add_ = spawn(content_,
-               Dropdown{.options = std::move(names), .groups = std::move(groups), .placeholder = "Add component",
-                        .size = size_, .maxVisible = 12},
+               Dropdown{.options = std::move(names), .groups = std::move(groups), .placeholder = "Add component", .textSize = size_, .maxVisible = 12},
                LayoutItem{SizeRule::fixed(190), SizeRule::fit()});
   add_.observe<SelectionChanged>([this](SelectionChanged& changed) {
     if (changed.index >= 0 && static_cast<std::size_t>(changed.index) < addable_.size()) {

@@ -143,14 +143,14 @@ void openMirror(const flecs::world& world, const Settings& settings) {
       .ensure<TextVisual>()
       .wrap = true;
   const flecs::entity sound =
-      spawn(mirror, Checkbox{.label = "Sound", .size = 14.0F}, Anchor{"MirrorSound"});
+      spawn(mirror, Checkbox{.label = "Sound", .textSize = 14.0F}, Anchor{"MirrorSound"});
   bind(sound, &Checkbox::checked, settings.sound);
   sound.observe<Toggled>([](Toggled& t) { report("sound %s (mirror)", t.on ? "on" : "off"); });
-  const flecs::entity vsync = spawn(mirror, ToggleSwitch{.label = "Vsync", .size = 14.0F});
+  const flecs::entity vsync = spawn(mirror, ToggleSwitch{.label = "Vsync", .textSize = 14.0F});
   bind(vsync, &ToggleSwitch::on, settings.vsync);
   const flecs::entity detail = spawn(
       mirror,
-      RadioGroup{.options = {"Low", "Mid", "High"}, .direction = LayoutDirection::Row, .size = 14.0F});
+      RadioGroup{.options = {"Low", "Mid", "High"}, .direction = LayoutDirection::Row, .textSize = 14.0F});
   bind(detail, &RadioGroup::selected, settings.detail);
   const auto close = [mirror](const char* how) {
     report("mirror closed (%s)", how);
@@ -340,7 +340,7 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
                                    {.label = "Detail", .submenu = {{.label = "Low"}, {.label = "Mid"}, {.label = "High"}}},
                                    {.separator = true},
                                    {.label = "Reset\u2026"}},
-                         .size = 14.0F})
+                         .textSize = 14.0F})
       .observe<MenuChosen>([root, settings](MenuChosen& chosen) {
         if (chosen.path.front() == 0) {
           settings.sound.set(chosen.index == 0);

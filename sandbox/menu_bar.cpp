@@ -92,7 +92,7 @@ void choose(flecs::entity root, const std::string& id) {
 }  // namespace
 
 void buildMenuBar(flecs::entity root) {
-  menuBar = spawn(root, DrawOrder{.layer = 3}, Anchor{"MenuBar"}, MenuBar{.menus = sandboxMenus(), .size = 14.0F});
+  menuBar = spawn(root, DrawOrder{.layer = 3}, Anchor{"MenuBar"}, MenuBar{.menus = sandboxMenus(), .textSize = 14.0F});
   menuBar.observe<MenuChosen>([root](MenuChosen& chosen) {
     if (chosen.id.empty()) {
       report("menu: nothing to edit here");  // an edit command no field used

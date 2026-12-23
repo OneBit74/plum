@@ -78,8 +78,8 @@ class LineRuns {
     const std::shared_ptr<const ShapedRun> shaped = field_.state.fontData->shape(text, field_.options.features);
     const FontMetrics& metrics = field_.state.fontData->data().metrics;
     const float start = textFieldLineStart(field_, text);
-    const float top = static_cast<float>(index) * textFieldLineHeight(field_.options, field_.state.fontData->data());
-    const float bottom = top + ((metrics.ascender - metrics.descender) * field_.options.size);
+    const float top = static_cast<float>(index) * textFieldLineHeight(field_.options, field_.size, field_.state.fontData->data());
+    const float bottom = top + ((metrics.ascender - metrics.descender) * field_.size);
     const std::vector<Character> characters = charactersOf(*shaped);
     const std::size_t first = runs_.size();
     for (std::size_t from = 0; from < characters.size();) {
@@ -107,13 +107,13 @@ class LineRuns {
     const float left = run.rtl ? characters.back().left : characters.front().left;
     const float right = run.rtl ? characters.front().right : characters.back().right;
     run.text = shown_.substr(offset + characters.front().start, characters.back().end - characters.front().start);
-    run.min = {start + (left * field_.options.size), top};
-    run.max = {start + (right * field_.options.size), bottom};
+    run.min = {start + (left * field_.size), top};
+    run.max = {start + (right * field_.size), bottom};
     for (std::size_t i = 0; i < characters.size(); ++i) {
       const Character& c = characters[i];
       run.lengths.push_back(static_cast<std::uint8_t>(c.end - c.start));
-      run.positions.push_back((run.rtl ? right - c.right : c.left - left) * field_.options.size);
-      run.widths.push_back((c.right - c.left) * field_.options.size);
+      run.positions.push_back((run.rtl ? right - c.right : c.left - left) * field_.size);
+      run.widths.push_back((c.right - c.left) * field_.size);
       if (!field_.options.password && startsWord(shown_, offset + c.start)) {  // where they start is a secret too
         run.wordStarts.push_back(static_cast<std::uint8_t>(i));
       }
@@ -234,13 +234,13 @@ const std::shared_ptr<const AccessText>& AccessTexts::of(flecs::entity entity, F
   const std::string_view shown = textFieldDisplayText(field);
   std::vector<TextLine> lines = textFieldLines(field);
   const bool current = kept.text != nullptr && kept.shown == shown && sameLines(kept.lines, lines) &&
-                       kept.font == field.state.fontData && kept.size == field.options.size && kept.wrapWidth == field.state.wrapWidth &&
+                       kept.font == field.state.fontData && kept.size == field.size && kept.wrapWidth == field.state.wrapWidth &&
                        kept.features == field.options.features && kept.align == field.options.align;
   if (!current) {
     kept = {.shown = std::string{shown},
             .lines = std::move(lines),
             .font = field.state.fontData,
-            .size = field.options.size,
+            .size = field.size,
             .wrapWidth = field.state.wrapWidth,
             .features = field.options.features,
             .align = field.options.align,

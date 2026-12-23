@@ -39,7 +39,7 @@ flecs::entity buildScrollList(flecs::entity root, SettingsStore& store) {
   forest.set(ThemeColor::Accent, {0.16F, 0.52F, 0.34F, 1.0F});
   setTheme(ecs, "Forest", forest);
   keepThemes(ecs, store);
-  const flecs::entity themes = spawn(frame, Dropdown{.placeholder = "Theme", .size = 13.0F});
+  const flecs::entity themes = spawn(frame, Dropdown{.placeholder = "Theme", .textSize = 13.0F});
   const auto showThemes = [themes] {
     const std::string current = currentTheme(themes.world());
     Dropdown& dropdown = themes.ensure<Dropdown>();
@@ -91,7 +91,7 @@ flecs::entity buildScrollList(flecs::entity root, SettingsStore& store) {
     }
     // Right click (or Shift+F10 on a focused row): a context menu; Rename is not there yet.
     row.set<ContextMenu>({.items = {{"Move to top"}, {"Move to bottom"}, {.separator = true}, {"Rename", false}},
-                          .size = 14.0F})
+                          .textSize = 14.0F})
         .observe<MenuChosen>([list](flecs::entity self, MenuChosen& chosen) {
           const std::string name = self.get<Button>().label.get<TextVisual>().text;
           report("menu %s on %s", self.get<ContextMenu>().items[static_cast<std::size_t>(chosen.index)].label.c_str(),

@@ -225,7 +225,7 @@ void updateTitle(flecs::entity title, const MenuItem& menu, float size) {
   const float textSize = size > 0.0F ? size : themeOf(title.world()).textSize;
   setShown(title, !menu.separator);
   ContextMenu& own = title.ensure<ContextMenu>();
-  own.size = size;
+  own.textSize = size;
   if (own.items != menu.submenu) {
     own.items = menu.submenu;  // an open menu follows (updateContextMenu)
   }
@@ -454,7 +454,7 @@ void updateMenuBar(flecs::entity bar) {
     titles[i].ensure<MenuBarTitle>().index = static_cast<int>(i);
   }
   bar.ensure<MenuBarState>().titles = titles;
-  const float size = bar.get<MenuBar>().size;
+  const float size = bar.get<MenuBar>().textSize;
   followHover(bar);
   for (std::size_t i = 0; i < titles.size(); ++i) {
     updateTitle(titles[i], menus[i], size);
