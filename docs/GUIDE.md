@@ -1853,8 +1853,8 @@ All in `ScrollInteraction::update`:
   the press, four times as much from 2.6 s; needs `seconds`), PageUp/PageDown by 7/8 of the viewport,
   Home/End to the ends, in the innermost container around the focused entity that can
   move, or the one under the pointer when nothing is focused. Not while a text field has
-  focus, and (Left and Right apart) not while a `ListView` with a selection has it, which
-  uses them itself; Ctrl/Alt/Super combinations are left alone, except Cmd+Up/Down, which jump to the
+  focus, and (Left and Right apart) not while a `ListView` or `TableView` with a selection
+  has it, which uses them itself (a table's header uses Left, Right, Home and End); Ctrl/Alt/Super combinations are left alone, except Cmd+Up/Down, which jump to the
   ends with the `Mac` shortcut style.
 - **Auto-scroll:** while something inside is dragged (`Dragging`) or a text field inside
   is drag-selecting, the pointer near or past an edge scrolls, faster the further out.
@@ -2685,7 +2685,9 @@ tabs and a tab panel per page, `TreeView` a tree of tree items with their level,
 among their siblings ("3 of 12", items scrolled out of view counted too), whether
 they are selected and (items with children) expanded, `ListView` a list of list items or,
 with a selection, a list box of options that say whether they are selected, each with its
-place among all items, the dividers of a `SplitPane`
+place among all items, `TableView` a table (with a selection: a grid) with its numbers of rows
+and columns, whose column headers say how they are sorted, and whose rows and cells tell their
+place, the dividers of a `SplitPane`
 splitters with their position in percent, `TextField` a text, multi-line or password input with its text
 (not for passwords) and placeholder, `ColorPicker` a color well with its hex value), a
 `makeButton` button by its label, a `Modal` a modal dialog, a `makeWindow` window (a
@@ -3464,6 +3466,75 @@ ones a lighter one; every row has `ListRow{key, index}`.
 `ListActivated`, both `{key, index}`, on the list, for what the user did. The recipe
 [A long list](#a-long-list) shows it all.
 
+#### `TableView`
+
+**data** · `ecs/table_view.hpp`, `ecs/selection.hpp`
+
+A table: a row per item of a `State<std::vector<T>>` under a header, with rows only for what
+is in view, as in a [`ListView`](#listview). `bindTable` takes the items, their key and one
+function per column:
+
+```cpp
+plum::bindTable(table, files, &File::id,
+                &File::name,                                               // a text of the item
+                [](const File& f) { return std::to_string(f.size); },
+                [](flecs::entity cell, const plum::State<File>& file) {    // any widgets
+                  plum::spawn(cell, plum::Checkbox{.checked = file.peek().shared});
+                });
+```
+
+- A function of the item gives a text, which follows the item. One of `(cell, item)` or
+  `(cell, item, index)` fills the cell, a row that clips what does not fit; `item` is the row's
+  own `State`, as in `bindList`: what is written to it goes into the list.
+- The table scrolls in itself, both ways: give its `LayoutItem` a height, fixed or `grow()`
+  (without a `LayoutItem` it is as wide as its container and 200 pixels high). It has no box of
+  its own: add `surface(...)`.
+- **The header stays** while the rows scroll and follows them sideways.
+- What the list's section says about rows, keys, `makeRow`, equal heights, binding again and
+  copies holds here too.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `columns` | `std::vector<TableColumn>` | empty | See below; may change at any time. |
+| `selection` | `ItemSelection` | none | As in a list, with the same mouse and keys. |
+| `sort` | `TableSort{column, descending}` | none (`-1`) | Which column the header shows as sorted by. |
+| `rowHeight` | `float` | `0` | `0`: as high as the first rows are. |
+| `size` | `float` | `0` | Text size of titles and text cells; `0`: the theme's. |
+| `widths` | `std::vector<float>` | empty | The widths the user gave columns; `0` or missing: the column's own. |
+
+| `TableColumn` | Default | Meaning |
+|---|---|---|
+| `title` | empty | Shown in the header, cut off where it does not fit. |
+| `width` | `grow()` | `fixed(px)`, `percent(p)` of the table, or `grow(weight)`: a share of what is left. Never by the content of the cells: those change while scrolling (`fit()` counts as `minWidth`). |
+| `minWidth` | `40` | When the columns do not fit, the table scrolls sideways. |
+| `resizable` | `true` | The user may drag the line after it. |
+| `sortable` | `false` | Its header asks for sorting. |
+| `align` | `Start` | Of title and cells; `End` for numbers. |
+| `key` | empty | What [`Persist`](#settings-kept-between-runs) knows it by; empty: its title. |
+
+**Sorting is the application's.** A click on a sortable header (or Enter, Space or a screen
+reader's press) only emits `TableSortRequested{sort}`: rising first, falling when the table
+already shows that column rising. Sort the items and set `TableView::sort`; the selection stays
+with its items, by key.
+
+**Widths.** Dragging the line after a column sets its width and emits
+`TableColumnResized{column, width}`; growing columns before it keep the width they have then. A
+double click on the line gives a column its own width back. With `Persist` the widths come back
+at the next start, by the columns' keys, and so does where the table was scrolled to.
+
+**Keyboard.** The header is one Tab stop, the rows are the next (with a selection):
+
+| Key in the header | Effect |
+|---|---|
+| Left, Right, Home, End | To the next, first or last column that can be sorted or resized. |
+| Enter, Space | Asks for sorting. |
+| Shift+Left, Shift+Right | Makes the column 16 pixels narrower or wider. |
+
+Events: the two above, and `ListSelectionChanged` and `ListActivated` on the table.
+`scrollToItem(table, key)` and `listRow(table, key)` work as for lists;
+`tableCell(table, key, column)` and `tableHeader(table, column)` are the parts (the header
+takes a `Tooltip`). The recipe [A table](#a-table) shows it with sorting.
+
 #### `ReorderableChildren`
 
 **data** · `ecs/widgets.hpp`
@@ -3513,8 +3584,10 @@ itself; capture only the other entities the callback changes.
 | `TreeSelectionChanged{key}` | `TreeView` | The user selected another item (click, arrow keys, typing). |
 | `TreeExpanded{key, expanded}` | `TreeView` | The user expanded or collapsed an item (its arrow, a double click, Right/Left). Add lazily loaded children here. |
 | `TreeActivated{key}` | `TreeView` | The user activated an item: Enter or a double click. |
-| `ListSelectionChanged{key, index}` | `ListView` | The user changed what is selected; `ListView::selection` has it, the event the item clicked or gone to. |
-| `ListActivated{key, index}` | `ListView` | The user activated an item: Enter or a double click. |
+| `ListSelectionChanged{key, index}` | `ListView`, `TableView` | The user changed what is selected; the widget's `selection` has it, the event the item clicked or gone to. |
+| `ListActivated{key, index}` | `ListView`, `TableView` | The user activated an item: Enter or a double click. |
+| `TableSortRequested{sort}` | `TableView` | The user clicked or activated a sortable header. Sort the items and set `TableView::sort`. |
+| `TableColumnResized{column, width}` | `TableView` | The user set the width of a column (`0`: its own again); `TableView::widths` has it. |
 | `TreeItemDragged{key, position, released, cancelled}` | `TreeView` (`dragOut`) | The user drags item `key` (the pointer is at `position`), let it go (`released`) or pressed Escape (`cancelled`: take back what was shown; nothing more comes for this drag). |
 | `TreeItemDropped{key, target, place}` | `TreeView` (`draggable`) | The user dropped item `key` before, after or inside item `target` (never onto itself or into its own subtree). `moveTreeItem()` moves it in `items`. |
 | `TabDockRequested{index, stack, side, tabs}` | `Tabs` in a `DockSpace` | Tab `index` of `tabs` was released over `stack` off the bars: dock it at `side` (`dockTab`). Arrives at the `DockSpace`. |
@@ -3970,6 +4043,56 @@ plum::makeButton(window, "Delete").observe<plum::Click>([messages, selection](pl
 ```
 
 <img src="images/recipe-long-list.png" width="324" alt="A list of 10000 messages with a button to delete the selected ones">
+<!-- /guide-example -->
+
+### A table
+
+Sorted by the application when the user asks for it; see [`TableView`](#tableview).
+
+<!-- guide-example: recipe-table -->
+```cpp
+const plum::State<std::vector<Track>> tracks{{{1, "Nocturne", 271}, {2, "Overture", 402}, {3, "Etude", 154}}};
+
+const flecs::entity window =
+    plum::makeWindow(root, {.width = plum::SizeRule::fixed(300), .title = "Playlist"});
+const flecs::entity table = plum::spawn(
+    window,
+    plum::TableView{.columns = {{.title = "Title", .sortable = true},
+                                {.title = "Seconds",
+                                 .width = plum::SizeRule::fixed(90),
+                                 .sortable = true,
+                                 .align = plum::LayoutJustify::End}},
+                    .selection = {.mode = plum::SelectionMode::Single}},
+    plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fixed(130)},
+    plum::surface(plum::ThemeColor::Field, plum::ThemeRadius::Control),
+    plum::Persist{"playlist"});  // the widths the user gives the columns
+// One function per column. One that takes (cell, item) can put any widget into the cell.
+plum::bindTable(table, tracks, &Track::id, &Track::title,
+                [](const Track& t) { return std::to_string(t.seconds); });
+
+// The table only asks: sorting is the application's, and so is what the header shows.
+table.observe<plum::TableSortRequested>([tracks](flecs::entity self, plum::TableSortRequested& request) {
+  tracks.mutate([&](std::vector<Track>& all) {
+    if (request.sort.column == 0) {
+      std::ranges::stable_sort(all, {}, &Track::title);
+    } else {
+      std::ranges::stable_sort(all, {}, &Track::seconds);
+    }
+    if (request.sort.descending) {
+      std::ranges::reverse(all);
+    }
+  });
+  self.ensure<plum::TableView>().sort = request.sort;
+  self.modified<plum::TableView>();
+});
+const flecs::entity status = plum::makeLabel(window, "Nothing playing", 0.0F, plum::ThemeColor::TextDim);
+// Enter or a double click on a row.
+table.observe<plum::ListActivated>([tracks, status](plum::ListActivated& played) {
+  status.ensure<plum::TextVisual>().text = "Playing " + tracks.peek()[played.index].title;
+});
+```
+
+<img src="images/recipe-table.png" width="364" alt="A playlist in a table with sortable columns">
 <!-- /guide-example -->
 
 ### A scrolling list

@@ -24,6 +24,7 @@
 #include "plum/ecs/list_view.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/table_view.hpp"
 #include "plum/ecs/theme.hpp"
 
 namespace plum {
@@ -97,12 +98,17 @@ ItemSelection* selectionOf(flecs::entity widget) {
   if (ListView* list = widget.try_get_mut<ListView>()) {
     return &list->selection;
   }
+  if (TableView* table = widget.try_get_mut<TableView>()) {
+    return &table->selection;
+  }
   return nullptr;
 }
 
 void markSelectionChanged(flecs::entity widget) {
   if (widget.has<ListView>()) {
     widget.modified<ListView>();
+  } else if (widget.has<TableView>()) {
+    widget.modified<TableView>();
   }
 }
 

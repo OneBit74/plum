@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: MPL-2.0
+#pragma once
+
+#include <concepts>
+#include <cstddef>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include <flecs.h>
+
+#include "plum/core/state.hpp"
+#include "plum/ecs/bindings.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/list_view.hpp"
+#include "plum/ecs/selection.hpp"
+
+namespace plum {
+
+/// A column of a TableView.
+struct TableColumn {
+  std::string title{};
+  /// Fixed pixels, percent of the table's width, or grow: a share of what the others leave, by
+  /// weight. (Fit would follow the rows that happen to exist: it counts as `minWidth`.)
+  SizeRule width{SizeRule::grow()};
+  float minWidth{40.0F};
+  bool resizable{true};  // the user may drag the divider at its right edge
+  bool sortable{false};  // its header asks for sorting (TableSortRequested)
+  LayoutJustify align{LayoutJustify::Start};  // of the title and the cells: End for numbers
+  /// What Persist knows the column by; empty: its title.
+  std::string key{};
+
+  friend bool operator==(const TableColumn&, const TableColumn&) = default;
+};
+
+/// Which column a table shows as the one its rows are sorted by, and which way.
+struct TableSort {
+  int column{-1};  // -1: none
+  bool descending{false};
+
+  friend bool operator==(const TableSort&, const TableSort&) = default;
+};
+
+/// A table: one row per item of a State<std::vector<T>> with a cell per column, under a header
+/// that stays while the rows scroll and follows them sideways. Bind its items with
+/// bindTable(). Rows exist only for what is in view, all of one height, and are selected in as
+/// in a ListView, which says more about both; the events are the list's too
+/// (ListSelectionChanged, ListActivated, on the table), and so are ListRow and RowSelected on
+/// its rows, listRow() and scrollToItem().
+///
+/// The table scrolls in itself, so it needs a height from its LayoutItem, fixed or grow (without
+/// a LayoutItem it is as wide as its container and 200 pixels high); one that fits its content
+/// has a row for every item. It clips to its rounded corners, and has no box of its own: give it
+/// one (surface()).
+///
+/// The header is one Tab stop in which Left, Right, Home and End move; a click, Enter or Space
+/// on a sortable column asks for sorting. The user sets a column's width by dragging the divider
+/// after it or with Shift+Left and Shift+Right in the header, and gives it back its own by a
+/// double click on the divider. Growing columns before it keep the width they have then, so the
+/// divider stays under the pointer.
+struct TableView {
+  std::vector<TableColumn> columns{};
+  ItemSelection selection{};  // by itemKey(); a new current item set from code is scrolled into view
+  TableSort sort{};           // shown in the header; sorting the items is the application's
+  /// The rows' height in pixels; 0: as high as the first rows turn out.
+  float rowHeight{0.0F};
+  float size{0.0F};  // of the titles and the text cells; 0: the theme's text size
+  /// The widths the user gave columns, by column; 0 or missing: the column's own rule. Kept by
+  /// Persist.
+  std::vector<float> widths{};
+};
+
+/// Emitted on a TableView when the user asks to sort by a column (its header clicked or
+/// activated): by `sort.column`, descending when the table shows it ascending already. Sort the
+/// items and set TableView::sort to `sort`; nothing changes by itself.
+struct TableSortRequested {
+  TableSort sort{};
+};
+/// Emitted on a TableView when the user set the width of a column; TableView::widths has it.
+/// `width` 0: it has its own rule again.
+struct TableColumnResized {
+  int column{0};
+  float width{0.0F};
+};
+
+/// The header of a column (for a Tooltip, say); invalid before the table's first update.
+[[nodiscard]] flecs::entity tableHeader(flecs::entity table, int column);
+/// The cell of the (first) item with `key`; invalid while it has no row.
+[[nodiscard]] flecs::entity tableCell(flecs::entity table, std::uint64_t key, int column);
+
+namespace detail {
+
+/// An empty row of a table, and a cell in it for `column`.
+flecs::entity makeTableRow(flecs::entity rows);
+flecs::entity makeTableCell(flecs::entity row, int column);
+/// The text in a cell that shows one.
+flecs::entity makeTableText(flecs::entity cell);
+
+/// A cell function that gives the cell's text.
+template <typename Cell, typename T>
+concept TableText = std::invocable<const Cell&, const T&> &&
+                    std::convertible_to<std::invoke_result_t<const Cell&, const T&>, std::string>;
+template <typename Cell, typename T>
+concept TableCellMaker = TableText<Cell, T> || std::invocable<const Cell&, flecs::entity, State<T>> ||
+                         std::invocable<const Cell&, flecs::entity, State<T>, State<std::size_t>>;
+
+template <typename T, typename Cell>
+void fillTableCell(flecs::entity cell, const Cell& fill, const State<T>& item, const State<std::size_t>& index) {
+  if constexpr (TableText<Cell, T>) {
+    bindText(makeTableText(cell), [fill, item] { return std::string{std::invoke(fill, item.get())}; });
+  } else if constexpr (std::invocable<const Cell&, flecs::entity, State<T>, State<std::size_t>>) {
+    std::invoke(fill, cell, item, index);
+  } else {
+    std::invoke(fill, cell, item);
+  }
+}
+
+}  // namespace detail
+
+/// Shows `items` in a table (a TableView is added if missing), one function per column in the
+/// columns' order for what is in its cells:
+///
+///     bindTable(table, files, &File::id,
+///               [](const File& f) { return f.name; },                 // a text
+///               [](const File& f) { return std::to_string(f.size); },
+///               [](flecs::entity cell, const State<File>& file) {     // anything
+///                 const flecs::entity box = spawn(cell, Checkbox{});
+///                 ...
+///               });
+///
+/// A function of the item gives a text, which follows the item. A function (cell, item) or
+/// (cell, item, index) fills the cell, a row that clips what does not fit; its State is the row's
+/// own, as in bindList(), and what it writes to it goes into `items`. Columns without a function
+/// have empty cells. `key(item)` is anything itemKey() takes. Rows are made while widgets are
+/// updated, so with a UiSystem or updateWidgets() only. Binding again replaces what the table
+/// showed.
+template <typename T, typename KeyFn, typename... Cells>
+  requires std::invocable<KeyFn, const T&> && (sizeof...(Cells) > 0) && (detail::TableCellMaker<Cells, T> && ...)
+void bindTable(flecs::entity table, State<std::vector<T>> items, KeyFn key, Cells... cells) {
+  auto makeRow = [... cells = std::move(cells)](flecs::entity rows, const State<T>& item, const State<std::size_t>& index) {
+    const flecs::entity row = detail::makeTableRow(rows);
+    int column = 0;
+    (detail::fillTableCell(detail::makeTableCell(row, column++), cells, item, index), ...);
+    return row;
+  };
+  if (!table.has<TableView>()) {
+    table.add<TableView>();
+  }
+  detail::showItems(table, std::make_shared<detail::StateListItems<T, KeyFn, decltype(makeRow)>>(
+                               table, std::move(items), std::move(key), std::move(makeRow)));
+}
+
+}  // namespace plum

@@ -101,6 +101,9 @@ class Layouter {
     MeasuredSizes& sizes = node.measured[pass_];
     glm::vec2 content = contentSize(entity, node, sizes);
     sizes.content = content;
+    if (const detail::PreferredWidth* preferred = entity.try_get<detail::PreferredWidth>()) {
+      content.x = preferred->pixels;
+    }
     glm::vec2 minimum = sizes.autoMinimum;
     glm::vec2 maximum{std::numeric_limits<float>::infinity()};
     if (const LayoutItem* item = entity.try_get<LayoutItem>()) {
@@ -850,6 +853,7 @@ void registerLayoutComponents(flecs::world& world) {
   world.component<LayoutItem>().add(flecs::With, world.component<Transform2D>());
   world.component<LayoutContainer>().add(flecs::With, world.component<Transform2D>());
   world.component<LayoutRect>();
+  world.component<detail::PreferredWidth>();
   detail::registerLayoutCache(world);
 }
 

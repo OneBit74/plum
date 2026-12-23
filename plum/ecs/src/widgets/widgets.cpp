@@ -15,6 +15,7 @@
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/table_view.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/render/affine2d.hpp"
@@ -101,6 +102,7 @@ void registerWidgetComponents(flecs::world& world) {
   registerWidgetPersistence(world);
   registerWidgetAccess(world);
   registerTreeAccess(world);
+  registerTableView(world);  // before lists
   registerListView(world);
   registerTabPageAccess(world);  // last
 }
@@ -163,7 +165,8 @@ void keepWindowsInView(flecs::world& world, glm::vec2 fallback) {
 
 void updateWidgets(flecs::world& world, const IRenderer& renderer) {
   PLUM_ZONE_SCOPED;
-  // Before all others: its rows may hold any of them.
+  // Before all others: their rows may hold any of them.
+  forEachWidget<TableView, TableViewReady>(world, setUpTableView, updateTableView);
   forEachWidget<ListView, ListViewReady>(world, setUpListView, updateListView);
   // Set-up first (it adds components and observers), collected so no query is iterated
   // while entities change tables.

@@ -9,6 +9,7 @@
 #include "widget_parts.hpp"
 #include "plum/ecs/list_view.hpp"
 #include "plum/ecs/selection.hpp"
+#include "plum/ecs/table_view.hpp"
 #include "plum/ecs/widgets.hpp"
 
 namespace plum::detail {
@@ -177,6 +178,23 @@ void describeWidgets(flecs::world& world) {
   as<ListView>(world, kEditable)
       .member(&ListView::selection, "selection")
       .member(&ListView::rowHeight, "rowHeight");
+  as<TableColumn>(world, kValue)
+      .member(&TableColumn::title, "title")
+      .member(&TableColumn::width, "width")
+      .member(&TableColumn::minWidth, "minWidth")
+      .member(&TableColumn::resizable, "resizable")
+      .member(&TableColumn::sortable, "sortable")
+      .member(&TableColumn::align, "align")
+      .member(&TableColumn::key, "key");
+  reflectVector<TableColumn>(world);
+  as<TableSort>(world, kValue).member(&TableSort::column, "column").member(&TableSort::descending, "descending");
+  as<TableView>(world, kEditable)
+      .member(&TableView::columns, "columns")
+      .member(&TableView::selection, "selection")
+      .member(&TableView::sort, "sort")
+      .member(&TableView::rowHeight, "rowHeight")
+      .member(&TableView::size, "size")
+      .member(&TableView::widths, "widths");
   as<ResizeHandle>(world, kEditable)
       .member(&ResizeHandle::target, "target")
       .member(&ResizeHandle::horizontal, "horizontal")
@@ -194,13 +212,13 @@ void describeWidgets(flecs::world& world) {
   as<DockSide>(world, kValue);
   as<ReorderableChildren>(world, kEditable).member(&ReorderableChildren::kind, "kind");
   events<Reordered, Toggled, ValueChanged, SelectionChanged, ColorChanged, TabCloseRequested, TabMoved,
-         TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeExpanded, TreeActivated, TreeItemDropped, TreeItemDragged, SplitResized, TabDockRequested, ListSelectionChanged, ListActivated>(world);
+         TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeExpanded, TreeActivated, TreeItemDropped, TreeItemDragged, SplitResized, TabDockRequested, ListSelectionChanged, ListActivated, TableSortRequested, TableColumnResized>(world);
   internal<RadioOption, SliderKnob, DropdownPopup, DropdownOption, TabBar, Tab, TabClose, TabsOrigin, TearingOff,
            DetachedTabsWindow, ContextMenuPopup, ContextMenuItem, MenuSeparator, OpenSubmenu, TooltipPopup, TreeRow, TreeArrow, TreeIconPart, TreeDropMarker, DockPreview, ListRow, RowSelected>(world);
   markColors(world.component<Slider>(), {"trackColor", "knobColor"});
   markColors(world.component<Dropdown>(), {"color", "popupColor", "textColor", "highlightColor"});
   markColors(world.component<ColorPicker>(), {"color"});
-  inGroup<NumberField, Checkbox, ToggleSwitch, RadioGroup, Slider, Dropdown, ColorPicker, ProgressBar, TreeView, ListView>(
+  inGroup<NumberField, Checkbox, ToggleSwitch, RadioGroup, Slider, Dropdown, ColorPicker, ProgressBar, TreeView, ListView, TableView>(
       world, ComponentGroup::Controls);
   inGroup<Tabs, SplitPane, DockSpace, ResizeHandle, ReorderableChildren>(world, ComponentGroup::Panels);
   inGroup<ContextMenu, Tooltip>(world, ComponentGroup::PopupsAndWindows);

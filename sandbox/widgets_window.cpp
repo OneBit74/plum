@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT-0
 // The Widgets window: tabs with number fields, progress bars (one filled by a worker
-// thread through UiPoster), dropdown variants and a tree view.
+// thread through UiPoster), dropdown variants, a tree view and a table.
 #include "sandbox.hpp"
 
 #include <algorithm>
@@ -17,9 +17,12 @@
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
+#include "plum/ecs/list_view.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/selection.hpp"
+#include "plum/ecs/table_view.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/ui_thread.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -294,19 +297,97 @@ void treePage(flecs::entity page) {
   });
 }
 
+struct Photo {
+  int id{0};
+  std::string name{};
+  int kilobytes{0};
+  std::string camera{};
+  bool keep{false};
+  friend bool operator==(const Photo&, const Photo&) = default;
+};
+
+std::vector<Photo> photoRoll() {
+  static constexpr const char* kCameras[] = {"Phone", "Compact", "Mirrorless", "Drone"};
+  std::vector<Photo> photos;
+  for (int i = 1; i <= 10000; ++i) {
+    photos.push_back({.id = i, .name = "IMG " + std::to_string(10000 + i), .kilobytes = 400 + ((i * 7919) % 9000), .camera = kCameras[(i * 31) % 4], .keep = i % 3 == 0});
+  }
+  return photos;
+}
+
+void sortPhotos(std::vector<Photo>& photos, TableSort sort) {
+  std::ranges::stable_sort(photos, [sort](const Photo& a, const Photo& b) {
+    const Photo& first = sort.descending ? b : a;
+    const Photo& second = sort.descending ? a : b;
+    return sort.column == 0   ? first.name < second.name
+           : sort.column == 1 ? first.kilobytes < second.kilobytes
+                              : first.camera < second.camera;
+  });
+}
+
+// Table: 10000 rows under a header. A click on a title sorts (the last column cannot be sorted
+// by), dragging the line after one resizes, a double click on it gives the width back; rows are
+// selected in as in a list. The widths are kept between runs.
+void tablePage(flecs::entity page) {
+  const State<std::vector<Photo>> photos{photoRoll()};
+  const flecs::entity table =
+      spawn(page,
+            TableView{.columns = {{.title = "Name", .minWidth = 70, .sortable = true},
+                                  {.title = "KB", .width = SizeRule::fixed(62), .sortable = true, .align = LayoutJustify::End},
+                                  {.title = "Camera", .width = SizeRule::fixed(90), .sortable = true},
+                                  {.title = "Keep", .width = SizeRule::fixed(48), .resizable = false, .align = LayoutJustify::Center}},
+                      .selection = {.mode = SelectionMode::Multiple},
+                      .size = 13.0F},
+            LayoutItem{SizeRule::grow(), SizeRule::fixed(180)},
+            surface(ThemeColor::Field, ThemeRadius::Control),
+            Persist{"widgets/photos"},
+            Anchor{"PhotoTable"});
+  bindTable(
+      table, photos, &Photo::id, &Photo::name, [](const Photo& p) { return std::to_string(p.kilobytes); }, &Photo::camera,
+      [](flecs::entity cell, const State<Photo>& photo) {
+        const flecs::entity box = spawn(cell, Checkbox{.size = 13.0F});
+        bindWith<Checkbox>(box, [photo](Checkbox& c) { c.checked = photo.get().keep; });
+        box.observe<Toggled>([photo](Toggled& toggled) {
+          photo.mutate([&](Photo& p) { p.keep = toggled.on; });
+          report("table %s %s", photo.peek().name.c_str(), toggled.on ? "kept" : "not kept");
+        });
+      });
+  const State<std::size_t> chosen{0};
+  const flecs::entity status = makeLabel(page, "", 13.0F, ThemeColor::TextDim);
+  bindText(status, [photos, chosen] {
+    return std::to_string(photos.get().size()) + " photos, " + std::to_string(chosen.get()) + " selected";
+  });
+  // Sorting is the application's: it sorts and then shows what it did.
+  table.observe<TableSortRequested>([photos](flecs::entity self, TableSortRequested& request) {
+    photos.mutate([&](std::vector<Photo>& all) { sortPhotos(all, request.sort); });
+    self.ensure<TableView>().sort = request.sort;
+    self.modified<TableView>();
+    report("table sorted by %d %s", request.sort.column, request.sort.descending ? "falling" : "rising");
+  });
+  table.observe<TableColumnResized>([](TableColumnResized& resized) {
+    report("table column %d %.0f wide", resized.column, static_cast<double>(resized.width));
+  });
+  table.observe<ListSelectionChanged>([photos, chosen](flecs::entity self, ListSelectionChanged& changed) {
+    chosen.set(self.get<TableView>().selection.keys.size());
+    report("table %zu selected, at %s", chosen.peek(), photos.peek()[changed.index].name.c_str());
+  });
+  table.observe<ListActivated>([photos](ListActivated& opened) {
+    report("table opened %s", photos.peek()[opened.index].name.c_str());
+  });
+}
+
 }  // namespace
 
-// The newer widgets on four tabs: number fields driving a progress bar, a filling and an
+// The newer widgets on five tabs: number fields driving a progress bar, a filling and an
 // indeterminate progress bar, a dropdown with groups and a disabled option, a multi-select,
-// a file tree that loads one folder lazily.
+// a file tree that loads one folder lazily, a table of 10000 photos.
 // Changes are reported, for tools/web-interaction-test.mjs.
 flecs::entity buildWidgets(flecs::entity root) {
   const flecs::entity window = makeWindow(root, {.position = {250.0F, 395.0F}, .width = SizeRule::fixed(215.0F),
                                                  .gap = 8, .layer = 3, .title = "Widgets"});
   const flecs::entity tabs =
       spawn(window,
-            Tabs{.labels = {"Numbers", "Progress", "Lists", "Tree"}, .size = 14.0F, .reorderable = true, .detachable = true,
-                 .group = "widgets"},
+            Tabs{.labels = {"Numbers", "Progress", "Lists", "Tree", "Table"}, .size = 14.0F, .reorderable = true, .detachable = true, .group = "widgets"},
             Anchor{"WidgetTabs"},
             Persist{"widgets/tabs"},  // order and selection kept between runs
             Tooltip{.text = "Click a tab, or focus one and use Left/Right; drag tabs or press "
@@ -321,10 +402,13 @@ flecs::entity buildWidgets(flecs::entity root) {
   listsPage(page());
   const flecs::entity files = page();
   treePage(files);
+  const flecs::entity photos = page();
+  tablePage(photos);
   // The page's anchors once it shows (hidden pages are not laid out at start).
-  tabs.observe<SelectionChanged>([files](flecs::entity self, SelectionChanged& changed) {
-    if (self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)] == "Tree") {
-      logAnchorsWhenLaidOut(files);
+  tabs.observe<SelectionChanged>([files, photos](flecs::entity self, SelectionChanged& changed) {
+    const std::string& shown = self.get<Tabs>().labels[static_cast<std::size_t>(changed.index)];
+    if (shown == "Tree" || shown == "Table") {
+      logAnchorsWhenLaidOut(shown == "Tree" ? files : photos);
     }
   });
   return remembered(window, "widgets");

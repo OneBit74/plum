@@ -27,6 +27,7 @@
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/templates.hpp"
+#include "plum/ecs/table_view.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
 #include "guide_examples.hpp"
@@ -565,6 +566,24 @@ TEST_F(RecipeTest, ALongListMakesTheRowsInViewSelectsAndDeletes) {
   EXPECT_FALSE(plum::listRow(list, 3).is_valid());
   EXPECT_EQ(plum::listRow(list, 4).get<plum::ListRow>().index, 1U);
   EXPECT_LT(rows().size(), 30U);
+}
+
+TEST_F(RecipeTest, ATableSortsWhenAskedAndPlaysARow) {
+  build("recipe-table");
+  step();
+  const flecs::entity table = first([](flecs::entity e) { return e.has<plum::TableView>(); });
+  const auto place = [&](std::uint64_t key) { return plum::listRow(table, key).get<plum::ListRow>().index; };
+  EXPECT_EQ(place(3), 2U);
+  click(center(plum::tableHeader(table, 1)));
+  step();
+  EXPECT_EQ(place(3), 0U) << "the shortest first";
+  click(center(plum::tableHeader(table, 1)));
+  step();
+  EXPECT_EQ(place(2), 0U);
+  EXPECT_EQ(table.get<plum::TableView>().sort, (plum::TableSort{.column = 1, .descending = true}));
+  click(center(plum::tableCell(table, 1, 0)));
+  step({press(plum::Key::Enter)});
+  EXPECT_TRUE(first([&](flecs::entity e) { return e.has<plum::TextVisual>() && text(e) == "Playing Nocturne"; }).is_valid());
 }
 
 TEST_F(RecipeTest, AModalDialogBlocksWhatIsBehindItUntilClosed) {
