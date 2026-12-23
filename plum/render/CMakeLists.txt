@@ -32,7 +32,8 @@ bgfx_compile_shaders(
   AS_HEADERS)
 bgfx_compile_shaders(
   TYPE FRAGMENT
-  SHADERS shaders/fs_box.sc shaders/fs_text.sc shaders/fs_image.sc shaders/fs_curve.sc
+  SHADERS shaders/fs_box.sc shaders/fs_text.sc shaders/fs_image.sc shaders/fs_curve.sc shaders/fs_present.sc
+    shaders/fs_box_linear.sc shaders/fs_curve_linear.sc
   VARYING_DEF ${CMAKE_CURRENT_SOURCE_DIR}/shaders/varying.def.sc
   OUTPUT_DIR ${PLUM_SHADER_OUTPUT_DIR}
   OUT_FILES_VAR PLUM_FRAGMENT_SHADERS

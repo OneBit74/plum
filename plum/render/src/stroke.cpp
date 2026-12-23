@@ -173,7 +173,7 @@ float widthAt(const std::vector<WidthStop>& stops, float offset, float fallback)
 }
 
 void appendStrokeQuads(const Path& path, const Stroke& stroke, const glm::mat3& transform,
-                       std::vector<CurveVertex>& out) {
+                       std::vector<CurveVertex>& out, ColorBlending blending) {
   const float stretch = maxScale(transform);
   const float shrink = minScale(transform);
   if (stretch <= 1e-6F || shrink <= 1e-6F) {
@@ -239,6 +239,12 @@ void appendStrokeQuads(const Path& path, const Stroke& stroke, const glm::mat3& 
         return plane.w > 0.0F ? glm::vec4{plane.x, plane.y, plane.z - glm::dot(q.p0, glm::vec2{plane}), plane.w}
                               : glm::vec4{0.0F};
       };
+      const glm::vec4 startColor = colorAtLength(startLength);
+      std::uint32_t startAbgr = packPremultiplied(startColor);
+      std::uint32_t endAbgr = packPremultiplied(colorAtLength(endLength));
+      if (startAbgr == endAbgr) {
+        startAbgr = endAbgr = packPremultiplied(startColor, blending);  // no gradient
+      }
       CurveVertex vertex{
           .curve = {b, c},
           .widths = {w0, w1, start.mode + (2.0F * end.mode), dashCap},
@@ -248,8 +254,8 @@ void appendStrokeQuads(const Path& path, const Stroke& stroke, const glm::mat3& 
           .endLimit = local(end.limit),
           .arc = {startLength + stroke.dashOffset, 2.0F * glm::length(b), 2.0F * glm::length(q.p2 - q.p1), piece.length},
           .dashes = dashes,
-          .startAbgr = packPremultiplied(colorAtLength(startLength)),
-          .endAbgr = packPremultiplied(colorAtLength(endLength)),
+          .startAbgr = startAbgr,
+          .endAbgr = endAbgr,
       };
       for (const glm::vec2 corner : corners) {
         const glm::vec2 window = transformPoint(transform, q.p0 + corner);

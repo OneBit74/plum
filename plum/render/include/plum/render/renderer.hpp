@@ -8,6 +8,7 @@
 
 #include "plum/platform/window.hpp"
 #include "plum/render/box.hpp"
+#include "plum/render/color_blending.hpp"
 #include "plum/render/image.hpp"
 #include "plum/render/image_data.hpp"
 #include "plum/render/path_chain.hpp"
@@ -43,6 +44,8 @@ struct RenderStats {
   bool presented{true};
   /// Frames skipped that way so far.
   std::uint64_t keptFrames{};
+  /// How this renderer mixes colors (the same in every frame).
+  ColorBlending blending{ColorBlending::Srgb};
 };
 
 /// What the renderer draws into: the main window (kMainSurface, the window the renderer was

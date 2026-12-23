@@ -55,6 +55,11 @@ float stemDarkening(float physicalPixelsPerEm) {
   return kMaxDarkening * fadeOut(physicalPixelsPerEm, kDarkeningFullSize, kDarkeningEndSize);
 }
 
+float linearBlendingWeight(const glm::vec4& color) {
+  const float lightness = std::clamp(glm::dot(glm::vec3{color}, glm::vec3{0.2126F, 0.7152F, 0.0722F}), 0.0F, 1.0F);
+  return glm::mix(kLinearWeightDark, kLinearWeightLight, lightness);
+}
+
 TextMetrics measureText(SlugFont& font, std::string_view utf8, float pixelsPerEm,
                         std::string_view features) {
   const FontMetrics& m = font.metrics();

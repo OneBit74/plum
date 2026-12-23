@@ -68,7 +68,8 @@ std::size_t ImageAtlas::addPage() {
   // are filled slot by slot with updateTexture2D. Every level starts fully transparent,
   // so unused space never shows garbage.
   const bgfx::TextureHandle texture = bgfx::createTexture2D(
-      kPageSize, kPageSize, true, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_UVW_CLAMP);
+      kPageSize, kPageSize, true, 1, bgfx::TextureFormat::RGBA8,
+      BGFX_SAMPLER_UVW_CLAMP | (blending_ == ColorBlending::Linear ? BGFX_TEXTURE_SRGB : BGFX_TEXTURE_NONE));
   constexpr auto kLevels = static_cast<std::uint32_t>(std::bit_width(kPageSize));
   for (std::uint32_t level = 0; level < kLevels; ++level) {
     const std::uint32_t size = std::max(1U, kPageSize >> level);

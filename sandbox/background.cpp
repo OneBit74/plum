@@ -54,6 +54,7 @@ flecs::entity statsLine;
 flecs::entity cpuLine;
 IWindowSystem* windowSystem = nullptr;
 IWindow* mainWindow = nullptr;
+ColorBlending colorBlending = ColorBlending::Srgb;
 flecs::entity fullscreenSwitch;
 UiSystem* uiSystem = nullptr;
 flecs::entity devModeSwitch;

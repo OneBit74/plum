@@ -307,6 +307,55 @@ TEST_F(EmbeddedRendererTest, TexturesAreForTheHostsSceneAndItsFrameBuffersForThe
   bgfx::destroy(ownBuffer);
 }
 
+// Colors mix within the UI as its blending says and with the host's picture as the host's frame
+// buffer blends; opaque ones are the same everywhere.
+TEST_F(EmbeddedRendererTest, FitsTheFrameBuffersFormatWithEitherBlending) {
+  if (std::getenv("PLUM_COLOR_BLENDING") != nullptr) {
+    GTEST_SKIP() << "PLUM_COLOR_BLENDING decides, not the test";
+  }
+  constexpr glm::vec4 kBrown{0.8F, 0.3F, 0.1F, 1};
+  const float halfLight = linearToSrgb(0.5F);
+  for (const bool srgbBuffer : {false, true}) {
+    for (const ColorBlending blending : {ColorBlending::Srgb, ColorBlending::Linear}) {
+      SCOPED_TRACE(std::string{srgbBuffer ? "sRGB" : "plain"} + " frame buffer, " + (blending == ColorBlending::Linear ? "linear" : "sRGB") + " blending");
+      const bgfx::FrameBufferHandle buffer = bgfx::createFrameBuffer(
+          static_cast<std::uint16_t>(size.width), static_cast<std::uint16_t>(size.height), bgfx::TextureFormat::RGBA8,
+          BGFX_TEXTURE_RT | BGFX_SAMPLER_UVW_CLAMP | (srgbBuffer ? BGFX_TEXTURE_SRGB : BGFX_TEXTURE_NONE));
+      engine.reset();
+      embed({.views = {.first = 5, .count = 10}, .frameBuffer = buffer.idx, .srgbFrameBuffer = srgbBuffer, .blending = blending});
+      EXPECT_EQ(renderer->stats().blending, blending);
+      const auto width = static_cast<float>(size.width);
+      const auto height = static_cast<float>(size.height);
+      const HostCallbacks::Picture shot = capture([&] {
+        hostView(4, buffer);
+        bgfx::setViewClear(4, BGFX_CLEAR_COLOR, kGreenClear);
+        bgfx::touch(4);
+        draw([&] {
+          box({0, 0}, {60, 60}, kBrown);
+          box({100, 0}, {100, 60}, {0, 0, 0, 1});
+          box({100, 0}, {50, 60}, {1, 1, 1, 0.5F}, 1);
+          box({0, 60}, {200, 60}, {1, 0, 0, 0.5F});
+        });
+        hostView(40);
+        bgfx::setViewClear(40, BGFX_CLEAR_NONE);
+        if (srgbBuffer) {
+          hostDraws->submitConverted(40, bgfx::getTexture(buffer), width, height, true, false);
+        } else {
+          hostDraws->submitBlit(40, bgfx::getTexture(buffer), width, height);
+        }
+      });
+      expectPixel(shot, {30, 30}, kBrown);
+      expectPixel(shot, {80, 30}, kGreen);
+      const float mixed = srgbBuffer ? halfLight : 0.5F;
+      expectPixel(shot, {100, 90}, {mixed, mixed, 0}, 2);
+      expectPixel(shot, {125, 30}, glm::vec3{blending == ColorBlending::Linear ? halfLight : 0.5F}, 2);
+      expectPixel(shot, {175, 30}, {0, 0, 0});
+      engine.reset();
+      bgfx::destroy(buffer);
+    }
+  }
+}
+
 TEST_F(EmbeddedRendererTest, StaysWithinItsViewsAndGivesThemBack) {
   embed({.views = {.first = 5, .count = 2}});  // too few: a clear, a layer, no room to show it
   const Draws host = [&] {

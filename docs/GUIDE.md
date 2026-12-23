@@ -82,6 +82,7 @@ Environment variables:
 | Variable | Effect |
 |---|---|
 | `PLUM_BGFX_RENDERER=vulkan\|opengl\|gles\|metal` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux and Windows, Metal on macOS). A backend named here that cannot start is an error, not replaced by another one. Also used by the GPU tests. `gles` needs the GLES build below. |
+| `PLUM_COLOR_BLENDING=srgb\|linear` | How colors mix, whatever the program asks for; see [Color blending](#color-blending). |
 | `PLUM_CONTENT_SCALE=<factor>` | Overrides the display's content scale, e.g. `2` to see the HiDPI path on an ordinary screen (the UI then appears twice as large). |
 | `PLUM_ASSETS_DIR=<dir>` | Sandbox only: where `fonts/` and `images/` are found. |
 | `PLUM_DEBUG_ATLAS=1` | Sandbox only: shows image atlas page 0 on a checkerboard. |
@@ -527,7 +528,7 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 | Service | Fruit component | Needs |
 |---|---|---|
 | `IWindow`, `IClipboard` (same object: the main window), `IWindowSystem`, `IFileDialogs`, `ISystemMenu` | `getWindowComponent()` | `WindowConfig` |
-| `IRenderer` | `getRendererComponent()` | `IWindow` |
+| `IRenderer` | `getRendererComponent()`, or `getRendererComponentWith(ColorBlending)` (see [Color blending](#color-blending)) | `IWindow` |
 | `IRenderer`, `IEmbeddedRenderer` (same object) | `getEmbeddedRendererComponent()`, see [Embedding in a game](#embedding-in-a-game) | `EmbeddedRendererConfig`, a running bgfx |
 | `IImageCache` | `getImageCacheComponent()` | `IRenderer`, `AssetConfig` |
 | `IFontCache` | `getFontCacheComponent()` | `IRenderer`, `AssetConfig` |
@@ -915,9 +916,14 @@ ui.sendInput(screen, ui.pointerOnMesh(screen, input.pointer(), [&](glm::vec2 poi
 **What the program has to bring.** A clipboard for copy and paste: an `IClipboard` of its own,
 given to `UiSystem`. `NativeWindow`s become windows inside the frame, as there is no window
 system. Screenshots are the program's (`requestScreenshot` is ignored), `stats()` has no GPU
-time, and input methods need an `IWindow` in `UiInput::window`. With a frame buffer in an sRGB
-format blending happens in linear light and translucent edges look lighter: use one
-without.
+time, and input methods need an `IWindow` in `UiInput::window`.
+
+**Colors.** If the frame buffer (or the back buffer) is in an sRGB format, say so with
+`EmbeddedRendererConfig::srgbFrameBuffer`, else the UI's colors are too light. The UI and the
+game's picture then mix as light. How the UI's own layers mix with each other is
+`EmbeddedRendererConfig::blending` (see [Color blending](#color-blending)). With
+`ColorBlending::Linear` the texture behind `textureHandle` is in an sRGB format: sampling it
+gives light.
 
 ## Component reference
 
@@ -5190,6 +5196,35 @@ pending, or texture uploads or releases wait for a GPU frame. A presented frame 
 the screen within its own `bgfx::frame()` (the renderer sets `BGFX_RESET_FLIP_AFTER_RENDER`;
 bgfx otherwise shows a frame only at the next `bgfx::frame()`, which kept frames skip).
 
+<a id="color-blending"></a>
+**Color blending.** Where colors mix (translucent layers, antialiased edges, shadows, scaled
+images), the renderer calculates with their sRGB values, as browsers and most toolkits do, or
+with the light they stand for. A program chooses when it starts:
+
+```cpp
+.install(plum::getRendererComponentWith, plum::ColorBlending::Linear)  // instead of getRendererComponent
+```
+
+`PLUM_COLOR_BLENDING=linear` (or `srgb`) overrides that, to compare; `stats().blending` says
+what is used. Opaque colors, and gradients between them, look the same either way. With
+`Linear`:
+
+- Images drawn smaller keep their brightness (a fine black and white pattern turns into the
+  gray it looks like from afar, not a darker one), and edges between strong colors have no dark
+  fringe.
+- Translucent colors come out lighter: half white over black is `#bcbcbc`, not `#808080`. Light
+  layers on dark grounds are stronger, dark ones on light grounds weaker, so shadows and the
+  dimming behind modals are fainter. Alpha values chosen for `Srgb`, the built-in themes'
+  too, may need others.
+- Thin dark lines on light grounds look thinner, light ones on dark grounds stronger. Text is
+  corrected for that by its color (`linearBlendingWeight()`), on the assumption that dark text
+  stands on a light ground and light text on a dark one.
+- Colors shown by laying translucent ones over each other differ, which includes the
+  `ColorPicker`'s field: away from its upper edge its colors look lighter than the one picked.
+- It costs GPU time: on a Mac about 0.5 ms more for a whole 3840x2160 frame that took 2.9 ms.
+
+Colors in `Theme`, images and screenshots stay sRGB values. A GPU without sRGB textures keeps
+to `Srgb`, with a warning.
 
 **Several windows.** `addSurface(window)` (a window from `IWindowSystem::createWindow`)
 returns a `SurfaceId`; within a frame, `beginSurface(id, size, scale)` sends the following

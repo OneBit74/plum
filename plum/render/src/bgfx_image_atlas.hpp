@@ -30,7 +30,8 @@ class ImageAtlas {
     AtlasPacker::Rect slot{};  // texels reserved on the page, gutter included
   };
 
-  ImageAtlas() = default;
+  /// `blending`: what the images inserted are made for (ImageData::blending).
+  explicit ImageAtlas(ColorBlending blending = ColorBlending::Srgb) : blending_(blending) {}
   ~ImageAtlas();
   ImageAtlas(const ImageAtlas&) = delete;
   ImageAtlas& operator=(const ImageAtlas&) = delete;
@@ -55,6 +56,7 @@ class ImageAtlas {
   static void upload(const Page& page, const AtlasPacker::Rect& slot, const ImageData& padded);
   static void clear(const Page& page, const AtlasPacker::Rect& slot);
 
+  ColorBlending blending_;
   std::vector<Page> pages_;
 };
 

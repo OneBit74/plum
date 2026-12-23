@@ -27,7 +27,7 @@ fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent() {
   return fruit::createComponent()
       .registerProvider([] { return WindowConfig{.title = "path render test", .width = 320, .height = 240, .visible = false}; })
       .install(getWindowComponent)
-      .install(getRendererComponent);
+      .install(getRendererComponentWith, ColorBlending::Srgb);  // what the expected colors are mixed with
 }
 
 // Strokes with every feature: joins, caps, dashes, stops, a turned transform.

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
-// CPU port of the curve shader (render/shaders/fs_curve.sc) for tests: what one stroke
+// CPU port of the curve shader (render/shaders/curve_fragment.sh) for tests: what one stroke
 // piece adds at a point, and a whole draw list's curves composited into an image. Keep in
 // step with the shader.
 
@@ -144,7 +144,7 @@ struct Image {
   int width{};
   int height{};
   std::vector<glm::vec4> pixels;
-  [[nodiscard]] glm::vec4 at(int x, int y) const { return pixels[static_cast<std::size_t>((y * width) + x)]; }
+  [[nodiscard]] glm::vec4 at(int x, int y) const { return pixels[(static_cast<std::size_t>(y) * static_cast<std::size_t>(width)) + static_cast<std::size_t>(x)]; }
 };
 
 inline Image render(const DrawList& list, int width, int height, float contentScale = 1.0F) {
@@ -166,7 +166,7 @@ inline Image render(const DrawList& list, int width, int height, float contentSc
       for (int x = std::max(0, static_cast<int>(lx)); x < std::min(width, static_cast<int>(hx) + 1); ++x) {
         const glm::vec2 point = (glm::vec2{static_cast<float>(x), static_cast<float>(y)} + 0.5F) / contentScale;
         const glm::vec4 src = quadColor(quad, point, 1.0F / contentScale);
-        glm::vec4& dst = image.pixels[static_cast<std::size_t>((y * width) + x)];
+        glm::vec4& dst = image.pixels[(static_cast<std::size_t>(y) * static_cast<std::size_t>(width)) + static_cast<std::size_t>(x)];
         dst = src + (dst * (1.0F - src.a));
       }
     }

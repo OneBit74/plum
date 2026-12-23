@@ -215,7 +215,7 @@ if(PLUM_BUILD_GPU_TESTS)
 
   # Partial redraws through the real renderer (its own process: it starts bgfx itself).
   add_executable(plum_gpu_renderer_tests gpu/partial_redraw_test.cpp gpu/path_render_test.cpp gpu/texture_surface_test.cpp
-    gpu/embedded_renderer_test.cpp)
+    gpu/embedded_renderer_test.cpp gpu/linear_blending_test.cpp)
   target_include_directories(plum_gpu_renderer_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(plum_gpu_renderer_tests PRIVATE plum_platform plum_render plum_render_batching plum_render_pipelines
     plum_text GTest::gtest_main GTest::gmock)

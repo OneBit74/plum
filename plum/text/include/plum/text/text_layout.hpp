@@ -61,6 +61,17 @@ inline constexpr float kMaxDarkening = 0.4F;
 /// washed out; full and empty pixels stay as they are.
 [[nodiscard]] float stemDarkening(float physicalPixelsPerEm);
 
+/// For black and for white text; colors between take their lightness's share. Tuned by eye with
+/// Inter at 10 to 40 px, 1x and 2x, in the light and the dark theme.
+inline constexpr float kLinearWeightDark = 0.6F;
+inline constexpr float kLinearWeightLight = -0.4F;
+
+/// What text of `color` (straight sRGB) takes on top of stemDarkening() where the renderer
+/// blends light: light text on a dark ground comes out bolder that way and dark text on a light
+/// one thinner than designs expect, so light text loses some coverage and dark text gains some.
+/// The ground is not known: it is taken to be of the opposite lightness.
+[[nodiscard]] float linearBlendingWeight(const glm::vec4& color);
+
 /// Size of a block of text, in pixels, as layoutText() would place it.
 struct TextMetrics {
   float width{};       // widest line's advance

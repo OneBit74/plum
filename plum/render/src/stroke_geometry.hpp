@@ -13,8 +13,8 @@ namespace plum {
 
 /// Appends the quads (4 vertices each, clip 0) that stroke `path` with `stroke` under
 /// `transform`: one per quadratic piece, with the cuts that split joints between pieces,
-/// the caps, joins, dashes, widths and colors (see CurveVertex).
+/// the caps, joins, dashes, widths and colors (see CurveVertex), packed for `blending`.
 void appendStrokeQuads(const Path& path, const Stroke& stroke, const glm::mat3& transform,
-                       std::vector<CurveVertex>& out);
+                       std::vector<CurveVertex>& out, ColorBlending blending = ColorBlending::Srgb);
 
 }  // namespace plum

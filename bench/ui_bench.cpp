@@ -2,7 +2,7 @@
 // Measures a realistic application screen: per-phase CPU time of the frame loop, draw calls,
 // quads and shaped-run cache hits. Needs a GPU (the window stays hidden), like guide_images:
 //
-//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll] [ui] [list|table] [inspector]
+//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll] [ui] [list|table] [inspector] [size=WxH] [redraw]
 //
 // The screen: a sidebar of navigation buttons, a toolbar (title, dropdown, search field,
 // buttons), a scrolling list of `rows` rows (default 200; each a box with a name, a detail
@@ -15,6 +15,10 @@
 // "row", "paragraph" and "scroll" change one other thing every frame instead of the clock
 // (and leave out the wheel): a label in a list row, the wrapping paragraph, the list's
 // scroll offset. They show what a small change costs in re-layout.
+//
+// "size=1920x1080": the window in logical pixels (default 1280x800). "redraw": every frame is
+// drawn whole, though through the buffer of partial redraws, as when everything changes; for
+// the cost of filling pixels (e.g. PLUM_COLOR_BLENDING=linear against srgb).
 //
 // endFrame() waits for vsync, so its time is reported apart from the CPU phases.
 //
@@ -69,13 +73,13 @@ namespace {
 using namespace plum;
 using Clock = std::chrono::steady_clock;
 
-constexpr int kWidth = 1280;
-constexpr int kHeight = 800;
+int windowWidth = 1280;
+int windowHeight = 800;
 constexpr int kWarmupFrames = 30;
 
 fruit::Component<IRenderer, IWindow, IImageCache, IFontCache> getComponent() {
   return fruit::createComponent()
-      .registerProvider([] { return WindowConfig{.title = "ui bench", .width = kWidth, .height = kHeight, .visible = false}; })
+      .registerProvider([] { return WindowConfig{.title = "ui bench", .width = windowWidth, .height = windowHeight, .visible = false}; })
       .registerProvider([] { return AssetConfig{.root = PLUM_BENCH_ASSETS_DIR}; })
       .install(getWindowComponent)
       .install(getRendererComponent)
@@ -150,11 +154,7 @@ void buildTable(flecs::entity content, std::vector<int> numbers, flecs::entity& 
 Screen buildScreen(flecs::entity root, int rows, Rows kind) {
   flecs::world world = root.world();
   Screen screen;
-  screen.layoutRoot = world.entity().child_of(root)
-      .set<LayoutContainer>({.direction = LayoutDirection::Row, .align = LayoutAlign::Stretch})
-      .set<LayoutItem>({.width = SizeRule::fixed(kWidth), .height = SizeRule::fixed(kHeight)})
-      .set<BoxVisual>({})
-      .set<Themed>({.box = ThemeColor::Window});
+  screen.layoutRoot = world.entity().child_of(root).set<LayoutContainer>({.direction = LayoutDirection::Row, .align = LayoutAlign::Stretch}).set<LayoutItem>({.width = SizeRule::fixed(static_cast<float>(windowWidth)), .height = SizeRule::fixed(static_cast<float>(windowHeight))}).set<BoxVisual>({}).set<Themed>({.box = ThemeColor::Window});
 
   // Sidebar.
   const flecs::entity sidebar = column(screen.layoutRoot, {.width = SizeRule::fixed(200)}, 4.0F, {12, 12, 12, 12});
@@ -294,6 +294,7 @@ int main(int argc, char** argv) {
     bool still = false;
     bool viaUi = false;  // "ui": UiSystem::update instead of the steps one by one
     bool inspector = false;
+    bool redraw = false;
     Rows kind = Rows::All;  // "list", "table"
     // What changes every frame (one of): "clock" (default), "row", "paragraph", "scroll".
     std::string_view change = "clock";
@@ -301,6 +302,12 @@ int main(int argc, char** argv) {
       still = still || std::string_view{argv[i]} == "static";
       viaUi = viaUi || std::string_view{argv[i]} == "ui";
       inspector = inspector || std::string_view{argv[i]} == "inspector";
+      redraw = redraw || std::string_view{argv[i]} == "redraw";
+      if (std::string_view{argv[i]}.starts_with("size=") &&
+          (std::sscanf(argv[i], "size=%dx%d", &windowWidth, &windowHeight) != 2 || windowWidth < 1 || windowHeight < 1)) {
+        std::fprintf(stderr, "ui_bench: \"%s\" is not size=<width>x<height>\n", argv[i]);
+        return EXIT_FAILURE;
+      }
       kind = std::string_view{argv[i]} == "list" ? Rows::List : std::string_view{argv[i]} == "table" ? Rows::Table
                                                                                                      : kind;
       for (const std::string_view name : {"row", "paragraph", "scroll", "clock"}) {
@@ -362,6 +369,9 @@ int main(int argc, char** argv) {
         font.font()->resetShapeCacheStats();
       }
       window.pollEvents();
+      if (redraw) {
+        renderer.setPartialRedraw(true);  // forgets the last frame
+      }
       renderer.beginFrame(window.framebufferSize(), window.contentScale());
       const float seconds = std::chrono::duration<float>(Clock::now() - start).count();
       // Live activity: the pointer sweeps down the list, a wheel step every 30 frames, a clock.
@@ -456,6 +466,9 @@ int main(int argc, char** argv) {
 
     std::printf("ui_bench: %d list rows, %d entities with a transform, %d frames (after %d warm-up)\n", rows, entities,
                 frames, kWarmupFrames);
+    const FramebufferSize pixels = window.framebufferSize();
+    std::printf("framebuffer %dx%d, %s blending%s\n", pixels.width, pixels.height,
+                renderer.stats().blending == ColorBlending::Linear ? "linear" : "sRGB", redraw ? ", every frame drawn whole" : "");
     std::printf("%-20s %9s %9s %9s\n", "phase (ms)", "mean", "median", "p95");
     for (int p = 0; p < kPhases; ++p) {
       const auto& t = times[static_cast<std::size_t>(p)];

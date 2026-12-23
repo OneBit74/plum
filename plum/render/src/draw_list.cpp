@@ -37,7 +37,7 @@ std::array<glm::vec2, 4> placeCorners(glm::vec2 center, glm::vec2 size, float ro
   return corners;
 }
 
-void appendBox(const Box& box, std::vector<BoxVertex>& out) {
+void appendBox(const Box& box, ColorBlending blending, std::vector<BoxVertex>& out) {
   // One window pixel of margin, in box units, so the antialiased edge has room outside.
   const float scale = minScale(box.transform);
   const float blur = std::max(box.blur, 0.0F);
@@ -47,11 +47,10 @@ void appendBox(const Box& box, std::vector<BoxVertex>& out) {
   const std::array<glm::vec2, 4> signs{{{-1.0F, -1.0F}, {1.0F, -1.0F}, {1.0F, 1.0F}, {-1.0F, 1.0F}}};
   const glm::vec4 radii = fitCornerRadii(box.size, box.cornerRadii);
   const glm::vec4 shape{half, blur > 0.0F ? 0.0F : std::max(box.borderWidth, 0.0F), blur};
-  const std::uint32_t border = packPremultiplied(box.borderColor);
+  const std::uint32_t border = packPremultiplied(box.borderColor, blending);
   for (std::size_t i = 0; i < 4; ++i) {
     const glm::vec4 color = box.cornerColors ? (*box.cornerColors)[i] : box.color;
-    out.push_back({.x = corners[i].x, .y = corners[i].y, .local = signs[i] * (half + margin), .radii = radii,
-                   .shape = shape, .abgr = packPremultiplied(color), .borderAbgr = border});
+    out.push_back({.x = corners[i].x, .y = corners[i].y, .local = signs[i] * (half + margin), .radii = radii, .shape = shape, .abgr = packPremultiplied(color, blending), .borderAbgr = border});
   }
 }
 
@@ -292,8 +291,14 @@ bool DrawList::placeInClip(std::vector<Vertex>& vertices, ClipId clip) {
   return true;
 }
 
-std::uint32_t packPremultiplied(const glm::vec4& color) {
+std::uint32_t packPremultiplied(const glm::vec4& color, ColorBlending blending) {
   const float alpha = std::clamp(color.a, 0.0F, 1.0F);
+  if (blending == ColorBlending::Linear && alpha > 0.0F && alpha < 1.0F) {
+    const auto light = [&](float value) {
+      return toByte(linearToSrgb(srgbToLinear(std::clamp(value, 0.0F, 1.0F)) * alpha));
+    };
+    return (toByte(alpha) << 24U) | (light(color.b) << 16U) | (light(color.g) << 8U) | light(color.r);
+  }
   return (toByte(alpha) << 24U) | (toByte(color.b * alpha) << 16U) |
          (toByte(color.g * alpha) << 8U) | toByte(color.r * alpha);
 }
@@ -301,9 +306,15 @@ std::uint32_t packPremultiplied(const glm::vec4& color) {
 void DrawList::addBox(const Box& box) {
   const auto quad = static_cast<std::uint32_t>(pendingBoxes_.size() / 4);
   const ClipId clip = clipFor(box.clip, box.clipId);
-  appendBox(box, pendingBoxes_);
+  const bool linearGradient = box.cornerColors && blending_ == ColorBlending::Linear;
+  appendBox(box, linearGradient ? ColorBlending::Srgb : blending_, pendingBoxes_);
   if (!placeInClip(pendingBoxes_, clip)) {
     return;
+  }
+  if (linearGradient) {
+    for (std::size_t i = pendingBoxes_.size() - 4; i < pendingBoxes_.size(); ++i) {
+      pendingBoxes_[i].clip = -1.0F - pendingBoxes_[i].clip;
+    }
   }
   const bool exact = clip == kNoClipId || clips_[clip].exact;
   items_.push_back({box.layer, box.stack, box.z, box.material, QuadKind::Box, quad, clip, 0,
@@ -312,7 +323,7 @@ void DrawList::addBox(const Box& box) {
 
 void DrawList::addImage(const Image& image, MaterialId material, glm::vec4 uvRect) {
   const ClipId clip = clipFor(image.clip, image.clipId);
-  const std::uint32_t abgr = packPremultiplied(image.tint);
+  const std::uint32_t abgr = packPremultiplied(image.tint, blending_);
   const glm::vec2 origin{uvRect.x, uvRect.y};
   const glm::vec2 extent = glm::vec2{uvRect.z, uvRect.w} - origin;
   const glm::vec2 uvMin = origin + (glm::vec2{image.uv.x, image.uv.y} * extent);
@@ -364,7 +375,7 @@ void DrawList::addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& col
                          std::uint8_t layer, float z, MaterialId material,
                          const glm::mat3& transform, std::optional<ClipRect> clip,
                          std::uint16_t stack, ClipId clipId) {
-  const std::uint32_t abgr = packPremultiplied(color);
+  const std::uint32_t abgr = packPremultiplied(color, blending_);
   const ClipId inside = glyphs.empty() ? kNoClipId : clipFor(clip, clipId);
   for (const GlyphQuad& glyph : glyphs) {
     const auto quad = static_cast<std::uint32_t>(pendingGlyphs_.size() / 4);
@@ -382,7 +393,7 @@ void DrawList::addStroke(const PathDraw& draw) {
   }
   const ClipId clip = clipFor(draw.clip, draw.clipId);
   strokeScratch_.clear();
-  appendStrokeQuads(*draw.path, *draw.stroke, draw.transform, strokeScratch_);
+  appendStrokeQuads(*draw.path, *draw.stroke, draw.transform, strokeScratch_, blending_);
   for (std::size_t first = 0; first < strokeScratch_.size(); first += 4) {
     const auto quad = static_cast<std::uint32_t>(pendingCurves_.size() / 4);
     pendingCurves_.insert(pendingCurves_.end(), strokeScratch_.begin() + static_cast<std::ptrdiff_t>(first),
@@ -396,7 +407,7 @@ void DrawList::addStroke(const PathDraw& draw) {
 void DrawList::addImageStrip(std::span<const StripQuad> quads, const PathImage& draw, glm::vec4 uvRect,
                              MaterialId material) {
   const ClipId clip = clipFor(draw.clip, draw.clipId);
-  const std::uint32_t abgr = packPremultiplied(draw.tint);
+  const std::uint32_t abgr = packPremultiplied(draw.tint, blending_);
   const glm::vec2 origin{uvRect.x, uvRect.y};
   const glm::vec2 extent = glm::vec2{uvRect.z, uvRect.w} - origin;
   for (const StripQuad& strip : quads) {

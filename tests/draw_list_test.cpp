@@ -49,6 +49,54 @@ TEST(PackPremultipliedTest, ClampsOutOfRangeValues) {
   EXPECT_EQ(plum::packPremultiplied({2.0F, -1.0F, 0.0F, 3.0F}), 0xff0000ffU);
 }
 
+TEST(PackPremultipliedTest, ForLinearBlendingAlphaMultipliesLight) {
+  constexpr auto kLinear = plum::ColorBlending::Linear;
+  // Opaque and invisible colors: the same bytes.
+  for (const glm::vec4 color : {glm::vec4{0.2F, 0.5F, 0.9F, 1.0F}, glm::vec4{1.0F}, glm::vec4{0.3F, 0.6F, 0.1F, 0.0F}}) {
+    EXPECT_EQ(plum::packPremultiplied(color, kLinear), plum::packPremultiplied(color));
+  }
+  // Half the light of white is the sRGB value 188 (0xbc), not 128.
+  EXPECT_EQ(plum::packPremultiplied({1.0F, 1.0F, 0.0F, 0.5F}, kLinear), 0x8000bcbcU);
+  for (const float value : {0.0F, 0.02F, 0.3F, 0.7F, 1.0F}) {
+    EXPECT_NEAR(plum::linearToSrgb(plum::srgbToLinear(value)), value, 1e-5F);
+  }
+}
+
+TEST(DrawListTest, GradientsForLinearBlendingAreMarkedAndKeepTheirColors) {
+  const std::array<glm::vec4, 4> corners{{{1, 0, 0, 0.5F}, {0, 1, 0, 0.5F}, {0, 1, 0, 0.5F}, {1, 0, 0, 0.5F}}};
+  plum::DrawList linear{plum::ColorBlending::Linear};
+  plum::DrawList plain;
+  for (plum::DrawList* list : {&linear, &plain}) {
+    const plum::ClipId clip = list->addClip({.rect = {{0, 0}, {50, 50}}});
+    list->addBox({.center = {20, 20}, .size = {10, 10}, .cornerColors = corners});
+    list->addBox({.center = {20, 20}, .size = {10, 10}, .z = 1, .clipId = clip, .cornerColors = corners});
+    list->addBox({.center = {20, 20}, .size = {10, 10}, .color = {1, 1, 1, 0.5F}, .z = 2, .clipId = clip});
+    list->build();
+  }
+  const auto boxes = linear.boxVertices();
+  ASSERT_EQ(boxes.size(), 12U);
+  for (std::size_t i = 0; i < 4; ++i) {
+    EXPECT_EQ(boxes[i].clip, -1.0F);      // no clip
+    EXPECT_EQ(boxes[4 + i].clip, -2.0F);  // clip 1
+    EXPECT_EQ(boxes[8 + i].clip, 1.0F);
+    EXPECT_EQ(boxes[4 + i].abgr, plain.boxVertices()[4 + i].abgr);
+    EXPECT_EQ(plain.boxVertices()[4 + i].clip, 1.0F);
+    EXPECT_EQ(boxes[8 + i].abgr, 0x80bcbcbcU);
+  }
+  // Strokes: a piece between two colors keeps them, one of a single color is packed as light.
+  plum::Path line;
+  line.moveTo({0, 0});
+  line.lineTo({40, 0});
+  plum::DrawList strokes{plum::ColorBlending::Linear};
+  strokes.addStroke({.path = &line, .stroke = plum::Stroke{.colors = {{0, {1, 1, 1, 0.5F}}, {1, {0, 0, 0, 0.5F}}}}});
+  strokes.addStroke({.path = &line, .stroke = plum::Stroke{.color = {1, 1, 1, 0.5F}}, .z = 1});
+  strokes.build();
+  const auto pieces = strokes.curveVertices();
+  EXPECT_EQ(pieces.front().startAbgr, 0x80808080U);
+  EXPECT_EQ(pieces.back().startAbgr, 0x80bcbcbcU);
+  EXPECT_EQ(pieces.back().endAbgr, 0x80bcbcbcU);
+}
+
 TEST(DrawListTest, EmitsBoxCornersClockwiseFromTopLeft) {
   DrawList list;
   list.addBox(Box{.center = {10.0F, 20.0F}, .size = {4.0F, 2.0F}});

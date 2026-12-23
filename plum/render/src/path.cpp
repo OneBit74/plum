@@ -127,7 +127,7 @@ Path& Path::bspline(std::span<const glm::vec2> controlPoints, int degree, bool c
   const auto blossom = [&](int span, const std::array<float, 3>& args) {
     std::array<glm::vec2, 4> work{};
     for (int j = 0; j <= d; ++j) {
-      work[static_cast<std::size_t>(j)] = points[static_cast<std::size_t>(span - d + j)];
+      work[static_cast<std::size_t>(j)] = points[static_cast<std::size_t>(span) + static_cast<std::size_t>(j) - static_cast<std::size_t>(d)];
     }
     for (int r = 1; r <= d; ++r) {
       for (int j = d; j >= r; --j) {
@@ -145,7 +145,7 @@ Path& Path::bspline(std::span<const glm::vec2> controlPoints, int degree, bool c
   bool started = false;
   for (int span = firstSpan; span <= lastSpan; ++span) {
     const float lo = knots[static_cast<std::size_t>(span)];
-    const float hi = knots[static_cast<std::size_t>(span + 1)];
+    const float hi = knots[static_cast<std::size_t>(span) + 1];
     if (hi <= lo) {
       continue;
     }
@@ -357,7 +357,7 @@ std::pair<QuadCurve, QuadCurve> splitQuadratic(const QuadCurve& q, float t) {
 }
 
 CurveDistance quadraticDistance(glm::vec2 p, const QuadCurve& q) {
-  // Keep in step with curveDistance() in shaders/fs_curve.sc: the nearest point solves a
+  // Keep in step with curveDistance() in shaders/curve_fragment.sh: the nearest point solves a
   // cubic (Inigo Quilez's closed form). The cubic loses its precision as the curve
   // straightens (it divides by |b|^2), so gently bent curves take Newton steps from the
   // nearest point of their chord instead, which is exact for straight ones.
