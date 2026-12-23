@@ -56,18 +56,42 @@ inline void appendUtf8(std::string& out, char32_t c) {
   }
 }
 
-/// What systems tell about a composition (UTF-16, the caret in its units) as an event.
-inline CompositionEvent compositionEvent(std::u16string_view text, std::size_t caret) {
-  caret = std::min(caret, text.size());
-  if (caret > 0 && caret < text.size() && text[caret] >= 0xDC00 && text[caret] <= 0xDFFF) {
-    --caret;  // between the halves of a surrogate pair
-  }
+/// A part of UTF-16 text: [start, end).
+struct Utf16Range {
+  std::size_t start{};
+  std::size_t end{};
+};
+
+/// What systems tell about a composition (UTF-16; the caret and the clause being converted in
+/// its units) as an event.
+inline CompositionEvent compositionEvent(std::u16string_view text, std::size_t caret, Utf16Range clause = {}) {
   CompositionEvent event;
-  const auto append = [&event](char32_t c) { appendUtf8(event.text, c); };
-  eachCodepoint(text.substr(0, caret), append);
-  event.caret = event.text.size();
-  eachCodepoint(text.substr(caret), append);
+  // The UTF-8 offset; between the halves of a surrogate pair: before it.
+  const auto offset = [&text](std::size_t at) {
+    at = std::min(at, text.size());
+    if (at > 0 && at < text.size() && text[at] >= 0xDC00 && text[at] <= 0xDFFF) {
+      --at;
+    }
+    std::string before;
+    eachCodepoint(text.substr(0, at), [&before](char32_t c) { appendUtf8(before, c); });
+    return before.size();
+  };
+  eachCodepoint(text, [&event](char32_t c) { appendUtf8(event.text, c); });
+  event.caret = offset(caret);
+  if (clause.start < clause.end) {
+    event.clauseStart = offset(clause.start);
+    event.clauseEnd = offset(clause.end);
+  }
   return event;
+}
+
+/// The clause being converted from the attributes Windows gives per UTF-16 unit
+/// (GCS_COMPATTR): the first run of ATTR_TARGET_CONVERTED or ATTR_TARGET_NOTCONVERTED.
+inline Utf16Range targetClause(std::string_view attributes) {
+  const auto target = [](char attribute) { return attribute == 1 || attribute == 3; };
+  const auto first = std::ranges::find_if(attributes, target);
+  const auto last = std::find_if_not(first, attributes.end(), target);
+  return {static_cast<std::size_t>(first - attributes.begin()), static_cast<std::size_t>(last - attributes.begin())};
 }
 
 /// The input method used the key presses among the events from `since` on: they are taken

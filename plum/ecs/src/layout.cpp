@@ -778,7 +778,7 @@ class Layouter {
     node.wraps = true;
     // It can get as narrow as its widest word; with a width from the last arrange pass, its
     // height is that of the wrapped lines.
-    Needs needs{.size = natural, .minimum = {widestWord(*font, text), natural.y}};
+    Needs needs{.size = natural, .minimum = {narrowestWrap(*font, text.text, text.size, text.features), natural.y}};
     if (pass_ == 1) {
       const float width = std::max(node.trialWidth, needs.minimum.x);
       const auto lines = wrapLines(*font, text.text, text.size, width, text.features);
@@ -814,21 +814,6 @@ class Layouter {
   std::size_t pass_{0};  // 1: measured again with the widths the trial arrange gave
   bool trial_{false};
   std::vector<LayoutNode*> trialPath_;  // from the root to the entity being arranged
-
-  // The widest space-separated word of the text (what wrapping cannot break up).
-  static float widestWord(SlugFont& font, const TextVisual& text) {
-    float widest = 0.0F;
-    std::string_view rest = text.text;
-    while (!rest.empty()) {
-      const std::size_t end = rest.find_first_of(" \n");
-      const std::string_view word = rest.substr(0, end);
-      if (!word.empty()) {
-        widest = std::max(widest, font.shape(word, text.features)->width * text.size);
-      }
-      rest = end == std::string_view::npos ? std::string_view{} : rest.substr(end + 1);
-    }
-    return widest;
-  }
 };
 
 }  // namespace

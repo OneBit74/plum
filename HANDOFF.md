@@ -23,14 +23,14 @@ A cross-platform **2D engine** named **PLUM** (Portable Layout & UI Machine; own
 | Profiling | Tracy |
 | Module composition | Google Fruit (dependency injection) |
 | Tests | gtest / gmock |
-| Text rendering | **Slug algorithm** (GPU Bezier-curve text), not an MSDF atlas; FreeType outlines, HarfBuzz shaping |
+| Text rendering | **Slug algorithm** (GPU Bezier-curve text), not an MSDF atlas; FreeType outlines, HarfBuzz shaping, libunibreak line breaking |
 | Accessibility | AccessKit (`accesskit-c`, a Rust crate built from source by `nix/accesskit-c.nix`) |
 
 Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them from pinned flake inputs with the engine's stdenv. bgfx.cmake FetchContents bx/bimg/bgfx, which the nix sandbox forbids, so those three are separate flake inputs pinned to the commits the locked bgfx.cmake declares: bump all four together. Before bumping flecs, see "Event handlers and flecs".
 
 ## Current state (2026-12-22)
 
-Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1267 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1291 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
 Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessibility, ecs, app, dev), `sandbox/`, `examples/`, `bench/`, `docs/`, `tools/`, `tests/`, `nix/`, `cmake/`; `ls` and the CMake files show the rest.
 

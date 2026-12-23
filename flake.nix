@@ -139,6 +139,7 @@
             glm
             freetype
             harfbuzz
+            libunibreak
             tracy
             gtest
           ])
@@ -222,6 +223,7 @@
           PLUM_FRUIT_SRC = "${fruitSrc}";
           PLUM_FREETYPE_SRC = "${pkgs.srcOnly pkgs.freetype}";
           PLUM_HARFBUZZ_SRC = "${pkgs.srcOnly pkgs.harfbuzz}";
+          PLUM_LIBUNIBREAK_SRC = "${pkgs.srcOnly pkgs.libunibreak}";
           # The sources, not the package: on Linux nixpkgs patches glm to include <endian.h>,
           # which Windows does not have.
           PLUM_GLM_INCLUDE = "${pkgs.glm.src}";

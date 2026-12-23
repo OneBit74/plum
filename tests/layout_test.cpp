@@ -306,6 +306,22 @@ TEST_F(LayoutTest, WrappingTextTakesTheHeightOfItsLinesAndPushesTheContainer) {
                   plum::measureText(*font, "Cancel", 20).width);
 }
 
+TEST_F(LayoutTest, WrappingTextWithoutSpacesGetsAsNarrowAsItsWidestPiece) {
+  font->setFallbacks({std::make_shared<plum::SlugFont>(plum::FontFace{kFonts / "NotoSansCJK-Regular.otf"})});
+  // "Japanese is written without spaces." in Japanese; the full stop stays with its character.
+  const std::string text = "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E\xE3\x81\xAF\xE7\xA9\xBA\xE7\x99\xBD\xE3\x81\xAA\xE3\x81\x97\xE3\x80\x82";
+  const flecs::entity column = container({}, {.direction = LayoutDirection::Column, .align = plum::LayoutAlign::Stretch});
+  column.set<LayoutItem>({SizeRule::fixed(10), SizeRule::fit()});
+  const flecs::entity label = item(column, {}).set<plum::TextVisual>({.text = text, .size = 20, .wrap = true});
+  layout(column, {800, 600});
+  const float lineHeight = plum::measureText(*font, text, 20).lineHeight;
+  EXPECT_FLOAT_EQ(label.get<plum::LayoutRect>().contentMin.x, 40.0F);  // two characters of an em
+  EXPECT_FLOAT_EQ(size(label).y, 5.0F * lineHeight);  // two characters a line, the last with its stop
+  column.set<LayoutItem>({SizeRule::fixed(101), SizeRule::fit()});
+  layout(column, {800, 600});
+  EXPECT_FLOAT_EQ(size(label).y, 2.0F * lineHeight);
+}
+
 TEST_F(LayoutTest, WrappingTextInAWideRowStaysOnOneLine) {
   const flecs::entity row = container({}, {.direction = LayoutDirection::Row});
   const flecs::entity label = item(row, {}).set<plum::TextVisual>({.text = "Hello Cancel", .size = 20, .wrap = true});

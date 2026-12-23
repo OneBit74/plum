@@ -55,6 +55,17 @@ TEST_F(GpuTextCompositionTest, IsUnderlinedUntilAccepted) {
   EXPECT_EQ(lit(composing, left, start - 2), 0U);
   EXPECT_EQ(lit(composing, end + 2, end + 40), 0U);
 
+  // The second m is being converted: its line is twice as thick.
+  events = {CompositionEvent{.text = "mm", .caret = 2, .clauseStart = 1, .clauseEnd = 2}};
+  frame();
+  const Screenshot converting = capture();
+  const float middle = left + caretX(*state.fontData, "nnmm", state.size, 3);
+  const auto rows = [&](float from, float to) {
+    return static_cast<float>(lit(converting, from + 2, to - 2)) / ((to - from - 4) * window->contentScale());
+  };
+  EXPECT_NEAR(rows(middle, end), 2 * rows(start, middle), 1.0F);
+  EXPECT_GT(rows(middle, end), rows(start, middle) * 1.5F);
+
   events = {CompositionEvent{}, TextEvent{U'm'}, TextEvent{U'm'}};
   frame();
   EXPECT_EQ(state.text(), "nnmm");

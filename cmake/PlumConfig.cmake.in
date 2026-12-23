@@ -5,7 +5,8 @@
 # plum_package() (PlumApp.cmake).
 #
 # The libraries are static, so the dependencies PLUM was built with are found again here.
-# Fruit and AccessKit ship no CMake package; the find modules next to this file find them.
+# Fruit, libunibreak and AccessKit ship no CMake package; the find modules next to this file
+# find them.
 
 @PACKAGE_INIT@
 
@@ -44,6 +45,7 @@ if(PLUM_CROSS_BUILT)
   find_dependency(harfbuzz CONFIG)
   find_dependency(bgfx CONFIG)
   find_dependency(Fruit)
+  find_dependency(Libunibreak)
   if(NOT EMSCRIPTEN)
     find_dependency(glfw3 3.4 CONFIG)
   elseif(NOT TARGET glfw)
@@ -59,6 +61,7 @@ else()
   find_dependency(harfbuzz CONFIG)
   find_dependency(bgfx CONFIG)
   find_dependency(Fruit)
+  find_dependency(Libunibreak)
 endif()
 if(PLUM_ACCESSKIT)
   find_dependency(AccessKit)

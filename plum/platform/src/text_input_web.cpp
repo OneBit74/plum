@@ -21,11 +21,16 @@ extern "C" {
 EMSCRIPTEN_KEEPALIVE void plum_text_typed(void* events, unsigned int codepoint) {
   eventsOf(events).emplace_back(plum::TextEvent{static_cast<char32_t>(codepoint)});
 }
-// A composition: its characters one by one (`beforeCaret`: left of the caret), then the event.
-EMSCRIPTEN_KEEPALIVE void plum_text_compose(unsigned int codepoint, int beforeCaret) {
+// A composition: its characters one by one, then the event. Of the browser's selection each
+// is `before` the start, or before the end (`selected`): the caret is there, and what is
+// selected is the clause being converted.
+EMSCRIPTEN_KEEPALIVE void plum_text_compose(unsigned int codepoint, int before, int selected) {
   plum::detail::appendUtf8(composed.text, static_cast<char32_t>(codepoint));
-  if (beforeCaret != 0) {
-    composed.caret = composed.text.size();
+  if (before != 0) {
+    composed.clauseStart = composed.text.size();
+  }
+  if (before != 0 || selected != 0) {
+    composed.caret = composed.clauseEnd = composed.text.size();
   }
 }
 EMSCRIPTEN_KEEPALIVE void plum_text_composed(void* events) {
@@ -73,7 +78,7 @@ EM_JS(void, plum_text_input_connect, (void* events), {
     let at = 0;
     for (const ch of element.value) {
       at += ch.length;
-      _plum_text_compose(ch.codePointAt(0), at <= element.selectionEnd ? 1 : 0);
+      _plum_text_compose(ch.codePointAt(0), at <= element.selectionStart ? 1 : 0, at <= element.selectionEnd ? 1 : 0);
     }
     _plum_text_composed(state.events);
   };

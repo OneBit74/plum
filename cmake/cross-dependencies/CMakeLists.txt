@@ -7,10 +7,10 @@
 #
 # Sources come from these variables (`nix develop .#web`, `.#windows` and `.#linux-portable` set them as environment
 # variables; they can also be passed with -D): PLUM_FLECS_SRC, PLUM_FRUIT_SRC,
-# PLUM_FREETYPE_SRC, PLUM_HARFBUZZ_SRC, PLUM_GLM_INCLUDE, PLUM_BGFX_CMAKE_SRC, PLUM_BX_SRC,
-# PLUM_BIMG_SRC, PLUM_BGFX_SRC, and except for the web PLUM_GLFW_SRC.
+# PLUM_FREETYPE_SRC, PLUM_HARFBUZZ_SRC, PLUM_LIBUNIBREAK_SRC, PLUM_GLM_INCLUDE,
+# PLUM_BGFX_CMAKE_SRC, PLUM_BX_SRC, PLUM_BIMG_SRC, PLUM_BGFX_SRC, and except for the web PLUM_GLFW_SRC.
 #
-# Installed packages: flecs, Fruit (headers and library; PLUM's FindFruit.cmake finds it),
+# Installed packages: flecs, Fruit and libunibreak (headers and library; PLUM's Find<name>.cmake find them),
 # freetype, harfbuzz, glm, bgfx (bgfx::bgfx, bx, bimg, bimg_decode), except on the web glfw3; their licenses in
 # share/licenses/plum.
 cmake_minimum_required(VERSION 3.28)
@@ -20,8 +20,8 @@ if(NOT EMSCRIPTEN AND NOT WIN32 AND NOT PLUM_LINUX_PORTABLE)
   message(FATAL_ERROR "PlumCrossDependencies is for the web, Windows and portable Linux builds (use their toolchain files)")
 endif()
 
-set(source_vars PLUM_FLECS_SRC PLUM_FRUIT_SRC PLUM_FREETYPE_SRC PLUM_HARFBUZZ_SRC PLUM_GLM_INCLUDE
-            PLUM_BGFX_CMAKE_SRC PLUM_BX_SRC PLUM_BIMG_SRC PLUM_BGFX_SRC)
+set(source_vars PLUM_FLECS_SRC PLUM_FRUIT_SRC PLUM_FREETYPE_SRC PLUM_HARFBUZZ_SRC PLUM_LIBUNIBREAK_SRC
+            PLUM_GLM_INCLUDE PLUM_BGFX_CMAKE_SRC PLUM_BX_SRC PLUM_BIMG_SRC PLUM_BGFX_SRC)
 if(NOT EMSCRIPTEN)
   list(APPEND source_vars PLUM_GLFW_SRC)
 endif()
@@ -107,6 +107,17 @@ install(TARGETS harfbuzz EXPORT harfbuzz-targets ARCHIVE DESTINATION ${CMAKE_INS
 install(EXPORT harfbuzz-targets NAMESPACE harfbuzz:: FILE harfbuzzConfig.cmake
   DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/harfbuzz)
 
+# libunibreak has no CMake build: its library sources (src/Makefile.am), as a C library.
+set(unibreak_sources unibreakbase unibreakdef linebreak linebreakdata linebreakdef eastasianwidthdef emojidef
+  graphemebreak wordbreak)
+list(TRANSFORM unibreak_sources PREPEND "${PLUM_LIBUNIBREAK_SRC}/src/")
+list(TRANSFORM unibreak_sources APPEND ".c")
+add_library(unibreak STATIC ${unibreak_sources})
+foreach(header unibreakbase unibreakdef linebreak linebreakdef eastasianwidthdef graphemebreak wordbreak)
+  install(FILES "${PLUM_LIBUNIBREAK_SRC}/src/${header}.h" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+endforeach()
+install(TARGETS unibreak ARCHIVE DESTINATION ${CMAKE_INSTALL_LIBDIR})
+
 # glm: header-only. Package glm, target glm::glm.
 add_library(glm INTERFACE)
 target_include_directories(glm INTERFACE $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
@@ -137,7 +148,7 @@ foreach(var IN LISTS source_vars)
   endif()
   string(REGEX REPLACE "^PLUM_(.*)_(SRC|INCLUDE)$" "\\1" name ${var})
   string(TOLOWER ${name} name)
-  file(GLOB_RECURSE files RELATIVE "${${var}}" "${${var}}/LICENSE*" "${${var}}/COPYING*" "${${var}}/copying.txt"
+  file(GLOB_RECURSE files RELATIVE "${${var}}" "${${var}}/LICENSE*" "${${var}}/LICENCE*" "${${var}}/COPYING*" "${${var}}/copying.txt"
     "${${var}}/FTL.TXT")
   list(FILTER files EXCLUDE REGEX "(^|/)(examples|tests?|tools|perf|bazel)/")
   foreach(file IN LISTS files)

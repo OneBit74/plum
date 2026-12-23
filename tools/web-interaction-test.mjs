@@ -381,6 +381,9 @@ if (results.every((r) => r.startsWith('PASS'))) {
     if (!((await textarea('parseFloat(el.style.left)')) > before)) {
       throw new Error('the caret did not move behind the composition');
     }
+    // The clause being converted is what the browser selects.
+    await send('Input.imeSetComposition', { text: '\u4eee\u540d', selectionStart: 0, selectionEnd: 1 });
+    await expectLine(/sandbox: composing "\u4eee\u540d", clause "\u4eee"/, 'clause');
     // A key of the input method: not the field's (it would submit).
     await send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Process', code: 'Enter', windowsVirtualKeyCode: 229, nativeVirtualKeyCode: 229 });
     await send('Input.insertText', { text: '\u4eee\u540d' });

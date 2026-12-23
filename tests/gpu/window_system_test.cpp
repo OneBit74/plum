@@ -675,6 +675,18 @@ class InputMethod {
   void mark(const char* text, unsigned long caret) const {
     send(view_, "setMarkedText:selectedRange:replacementRange:", string(text), Range{caret, 0}, kNowhere);
   }
+  // As converting input methods do: attributed text, underlined, the clause `thick` thicker.
+  void markClause(const char* text, Range thick, Range selected) const {
+    const auto type = [](const char* name) { return reinterpret_cast<id>(objc_getClass(name)); };
+    const id attributed = send<id>(send<id>(type("NSMutableAttributedString"), "alloc"), "initWithString:", string(text));
+    const auto underline = [&](int style, Range range) {
+      send(attributed, "addAttribute:value:range:", string("NSUnderline"), send<id>(type("NSNumber"), "numberWithInt:", style), range);
+    };
+    underline(1, Range{0, send<unsigned long>(attributed, "length")});
+    underline(2, thick);
+    send(view_, "setMarkedText:selectedRange:replacementRange:", attributed, selected, kNowhere);
+    send(attributed, "release");
+  }
   void insert(const char* text) const { send(view_, "insertText:replacementRange:", string(text), kNowhere); }
   void unmark() const { send(view_, "unmarkText"); }
   [[nodiscard]] bool marked() const { return send<signed char>(view_, "hasMarkedText") != 0; }
@@ -727,6 +739,29 @@ TEST(MacTextInputTest, ReportsWhatAnInputMethodComposesAndCommits) {
   window.cancelComposition();
   EXPECT_FALSE(ime.marked());
   EXPECT_TRUE(polled(window).empty());
+}
+
+TEST(MacTextInputTest, ReportsTheClauseBeingConverted) {
+  fruit::Injector<IWindow, IWindowSystem> injector(getComponent);
+  IWindow& window = *injector.get<IWindow*>();
+  const InputMethod ime{window};
+  window.setTextInput(TextInputArea{.position = {40, 50}, .size = {2, 20}});
+  (void)polled(window);
+  const auto clause = [&window] {
+    const std::vector<InputEvent> events = polled(window);
+    const auto* event = events.size() == 1 ? std::get_if<CompositionEvent>(events.data()) : nullptr;
+    return event != nullptr ? std::pair{event->clauseStart, event->clauseEnd} : std::pair<std::size_t, std::size_t>{99, 99};
+  };
+  using Clause = std::pair<std::size_t, std::size_t>;
+  ime.markClause("abcde", {1, 2}, {3, 0});  // by its underline
+  EXPECT_EQ(clause(), (Clause{1, 3}));
+  ime.markClause("abcde", {3, 2}, {0, 1});  // which counts more than the selection
+  EXPECT_EQ(clause(), (Clause{3, 5}));
+  ime.markClause("abcde", {0, 0}, {1, 3});  // all the same: what is selected
+  EXPECT_EQ(clause(), (Clause{1, 4}));
+  ime.markClause("abcde", {0, 0}, {5, 0});
+  EXPECT_EQ(clause(), (Clause{0, 0}));
+  window.cancelComposition();
 }
 
 TEST(MacTextInputTest, TheCandidateListOpensAtTheCaret) {

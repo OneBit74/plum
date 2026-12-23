@@ -76,6 +76,32 @@ std::u16string textOf(id string) {
   return text;
 }
 
+// The clause being converted: input methods underline it thicker than the rest, or select it.
+Utf16Range clauseOf(id string, Range selected, std::size_t size) {
+  if (string != nullptr && send<signed char>(string, "isKindOfClass:", objc_getClass("NSAttributedString")) != 0) {
+    const id underline = send<id>(reinterpret_cast<id>(objc_getClass("NSString")), "stringWithUTF8String:",
+                                  static_cast<const char*>("NSUnderline"));  // NSUnderlineStyleAttributeName
+    Utf16Range clause;
+    for (std::size_t at = 0; at < size;) {
+      Range run{at, 1};
+      const id style = send<id>(string, "attribute:atIndex:effectiveRange:", underline, static_cast<unsigned long>(at), &run);
+      const std::size_t end = std::max<std::size_t>(run.location + run.length, at + 1);
+      const bool thick = style != nullptr && (send<int>(style, "intValue") & 0xF) > 1;  // NSUnderlineStyleThick
+      if (thick) {
+        clause = {clause.end > 0 ? clause.start : at, end};
+      } else if (clause.end > 0) {
+        break;
+      }
+      at = end;
+    }
+    if (clause.end > 0) {
+      return clause;
+    }
+  }
+  const std::size_t start = std::min<std::size_t>(selected.location, size);
+  return {start, start + std::min<std::size_t>(selected.length, size - start)};
+}
+
 // GLFW's methods, by what they are replaced with.
 struct Originals {
   void (*keyDown)(id, SEL, id);
@@ -148,7 +174,8 @@ void setMarkedText(id self, SEL command, id string, Range selected, Range replac
   state->marked = std::move(text);
   state->caret = std::min<std::size_t>(selected.location, state->marked.size());
   state->caret += std::min<std::size_t>(selected.length, state->marked.size() - state->caret);
-  state->events->emplace_back(compositionEvent(state->marked, state->caret));
+  state->events->emplace_back(
+      compositionEvent(state->marked, state->caret, clauseOf(string, selected, state->marked.size())));
 }
 
 // The system takes what is composed as it is (the window lost the keyboard...).

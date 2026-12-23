@@ -8,6 +8,7 @@
 #include <utility>
 #include <cmath>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "plum/core/undo.hpp"
@@ -84,10 +85,11 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
     field.set<Anchor>({name + "Field"});
     // What was typed comes back after a restart (Persist); the PIN never does (password).
     field.set<Persist>({"layout panel/" + name});
-    field.observe<TextSubmitted>([status, name](flecs::entity self) {
+    field.observe<TextComposition>(reportComposition);
+    field.observe<TextSubmitted>([status, name = caption](flecs::entity self) {
       const std::string& text = self.get<TextField>().text();
-      status.ensure<TextVisual>().text = name + " submitted: \"" + text + "\"";
-      report("%s submitted \"%s\"", name.c_str(), text.c_str());
+      status.ensure<TextVisual>().text = std::string{name}.append(" submitted: \"").append(text).append("\"");
+      report("%s submitted \"%s\"", name, text.c_str());
     });
   }
   // A multi-line field: Enter starts a new line, Ctrl+Enter submits; long lines wrap and
@@ -168,16 +170,15 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
     report("quality %s", self.get<Dropdown>().options[static_cast<std::size_t>(changed.index)].c_str());
   });
   for (const auto& [text, role] : {std::pair{"Cancel", ThemeColor::Raised}, std::pair{"OK", ThemeColor::Accent}}) {
-    const std::string base = text;
     const flecs::entity button = makeButton(footer, text, {.role = role, .textSize = 16.0F});
-    if (base == "Cancel") {
+    if (std::string_view{text} == "Cancel") {
       button.ensure<LayoutItem>().pushToEnd = true;  // the buttons sit at the right
     }
-    compose(button, ClickCounter{}, Anchor{base})
-        .observe<Click>([base](flecs::entity self, Click&) {
+    compose(button, ClickCounter{}, Anchor{text})
+        .observe<Click>([base = text](flecs::entity self, Click&) {
           const int clicks = ++self.ensure<ClickCounter>().clicks;
-          self.get<Button>().label.ensure<TextVisual>().text = base + " (clicked " + std::to_string(clicks) + "x)";
-          report("%s clicked %dx", base.c_str(), clicks);
+          self.get<Button>().label.ensure<TextVisual>().text = std::string{base} + " (clicked " + std::to_string(clicks) + "x)";
+          report("%s clicked %dx", base, clicks);
         });
   }
   return remembered(panel, "layout panel");

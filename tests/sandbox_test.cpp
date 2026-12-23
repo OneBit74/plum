@@ -259,6 +259,18 @@ TEST_F(SandboxTest, EnterSubmitsATextField) {
   expectReport("Name submitted \"hi\"");
 }
 
+TEST_F(SandboxTest, AnInputMethodsClauseIsReported) {
+  click("NameField");
+  window.events = {CompositionEvent{.text = "abc", .caret = 3, .clauseStart = 1, .clauseEnd = 3}};
+  frame();
+  expectReport("composing \"abc\", clause \"bc\"$");
+  window.events = {CompositionEvent{"abc", 3}};
+  frame();
+  expectReport("composing \"abc\"$");
+  window.events = {CompositionEvent{}};
+  frame();
+}
+
 TEST_F(SandboxTest, ADropdownPicksByKeyAndTheChangeCanBeUndone) {
   click("QualityDropdown");
   press(Key::Down);
@@ -515,6 +527,18 @@ TEST_F(SandboxTest, TheSmallTextSizesFitTheTextPage) {
   const glm::vec2 page = at("GalleryTabs", {1.0F, 1.0F});
   EXPECT_LE(end.x, page.x);
   EXPECT_LE(end.y, page.y);
+}
+
+TEST_F(SandboxTest, TextWithoutSpacesWrapsInTheBoxTheGripNarrows) {
+  galleryPage(3, "Text");
+  frame();
+  const float before = at("WrappedText", {1.0F, 1.0F}).y - at("WrappedText", {1.0F, -1.0F}).y;
+  const glm::vec2 grip = at("WrappedText", {1.0F, 1.0F}) - glm::vec2{5.0F, 5.0F};
+  drag(grip, grip - glm::vec2{100.0F, 0.0F});
+  expectReport("wrapped text 150 wide");
+  frame();
+  EXPECT_GT(at("WrappedText", {1.0F, 1.0F}).y - at("WrappedText", {1.0F, -1.0F}).y, before + 10.0F);
+  EXPECT_LE(at("TextSizes", {1.0F, 1.0F}).y, at("GalleryTabs", {1.0F, 1.0F}).y);
 }
 
 TEST_F(SandboxTest, TheImageForFineScreensFitsTheShapesPage) {

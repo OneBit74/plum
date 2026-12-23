@@ -20,6 +20,15 @@ struct ShapedGlyph {
   bool rtl{false};          // from a right-to-left run
 };
 
+/// A part of a shaped line that is not broken by wrapping: a word with the spaces behind it,
+/// a Chinese or Japanese character with the punctuation that belongs to it...
+struct ShapedPiece {
+  std::uint32_t end{};  // byte offset behind it: where the next piece starts
+  float width{};        // em, all of it
+  float body{};         // em, without the spaces at its end, which may hang over a line's end
+  float hyphen{};       // em, added when a line ends at the soft hyphen (U+00AD) it ends with
+};
+
 /// A line of text shaped by HarfBuzz (kerning, ligatures, marks, complex scripts) and
 /// ordered for display by the bidi algorithm (right-to-left runs, numbers inside them):
 /// glyphs in visual order, plus per character its caret, width and left edge, so editing
@@ -33,6 +42,11 @@ struct ShapedRun {
                                 // one is the last character's trailing edge
   std::vector<float> advances;  // em, per boundary: the character's width (0 for the end)
   std::vector<float> lefts;     // em, per boundary: the character's left edge
+  std::vector<ShapedPiece> pieces;  // in text order; lines break between them (Unicode's
+                                    // line breaking rules, UAX #14)
+  std::vector<bool> characterStarts;  // per boundary: not inside what readers see as one
+                                      // character (accents, emoji sequences)
+  float widestPiece{};          // em, the narrowest width that splits no piece
   float width{};                // em, sum of the advances
   bool rtl{false};              // paragraph direction: right to left
 
@@ -49,6 +63,12 @@ struct ShapedRun {
 
   /// Fills boundaries, carets, advances and lefts from `glyphs` for the shaped `text`.
   void computeCarets(std::string_view text);
+  /// Then: fills pieces, characterStarts and widestPiece. `hyphen`: a hyphen's width (em).
+  void computePieces(std::string_view text, float hyphen);
 };
+
+/// `line` without the spaces at its end that a line may break behind (also the wide one of
+/// Chinese and Japanese, U+3000, but no no-break spaces).
+[[nodiscard]] std::string_view withoutTrailingSpaces(std::string_view line);
 
 }  // namespace plum

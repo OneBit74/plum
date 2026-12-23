@@ -144,8 +144,24 @@ in the same commit (see `CLAUDE.md`).
 - **Bidi.** A subset of the Unicode bidi algorithm (UAX #9): classes from general category
   and script, rules P2/P3, W1–W3, W7, N1/N2, I1/I2, L1, then L2 (reversing runs per line).
   Not implemented: explicit embeddings and isolates, W4–W6, L3/L4.
-- **Line wrapping** (`wrapLines`): greedy, breaking after spaces, splitting words longer
-  than a line.
+- **Line breaking** (`line_break.cpp`). When a line is shaped, libunibreak applies the
+  Unicode line breaking algorithm (UAX #14, Unicode 15 data, strict: small kana do not start a
+  line) to its code points. The result is stored in the `ShapedRun` as *pieces* no break falls
+  into: end offset, width, and width without the spaces at the end (the body). Two
+  deviations: no break inside a glyph cluster (the arrow Inter makes of `->`), none behind
+  hyphens that start a word (`-5`, `--flag`; LB20a of Unicode 16). The widest body is stored
+  too. A soft hyphen adds the width of "-" to what must fit when a line ends there; a run
+  whose text ends with one is shaped with "-" in its place, so a wrapped line shows it.
+- **Line wrapping** (`wrapLines`): greedy over the pieces, so its cost for cached text is one
+  addition and comparison per word, not per character. A paragraph that fits takes none. A
+  piece goes on the line when its body fits; a line ends behind the last piece that may end
+  it. A body wider than the line is split between grapheme clusters (UAX #29, also
+  libunibreak). The minimum width of wrapping text (`narrowestWrap`) is the stored widest
+  body, the very number `wrapLines` compares, so at that width no word is split.
+- **The caret at a wrap.** Where a line wraps without a space, one offset is both its end and
+  the next line's start. `TextField::caretLineEnd` holds that offset after End, a click
+  behind the line or Up/Down to its end; while the caret is still there, `textFieldCaretLine`
+  answers with the first of the two lines.
 - **Carets.** Each cluster's edges from its glyphs; characters inside one cluster
   (ligatures, combining marks) share its width evenly. Hit testing picks the nearest caret
   (carets are not monotonic across direction changes).
@@ -586,7 +602,9 @@ in the same commit (see `CLAUDE.md`).
   entity (stop or not) to the next stop, wrapping; with no stop at all it clears focus.
 - **Input methods** (`platform/src/text_input_*.cpp`, `text_field.cpp`). The platform turns
   the system's UTF-16 compositions into `CompositionEvent`s (UTF-8, caret in bytes) in the
-  same queue as keys and characters. The text being composed is kept beside the
+  same queue as keys and characters, with the clause being converted: on macOS the part with a
+  thick underline (`NSUnderline` > 1), else the selected one; on Windows the first run of
+  target attributes (`GCS_COMPATTR`); on the web the textarea's selection. The text being composed is kept beside the
   `TextEditor`; the *displayed* text is before-selection + composition + after-selection,
   and lines, carets, clicks and wrapping work on it through one offset mapping (the one
   password bullets use): offsets behind the selection shift by composition − selection,

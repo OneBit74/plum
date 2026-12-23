@@ -366,23 +366,39 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
                          .size = field.size, .color = colors.text, .layer = order.layer,
                          .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.features});
     }
-    // What an input method is composing is underlined, below the baseline.
-    const std::size_t from = std::max(selStart, line.start);
-    const std::size_t to = std::min(selStart + field.composition.size(), line.end);
-    if (composing && from < to) {
-      const float thickness = std::max(1.0F, field.size / 14.0F);
-      const float under = y + ascent + (field.size * 0.12F) + (thickness * 0.5F);
-      for (const glm::vec2 span : slugFont->shape(content, field.features)->spans(from - line.start, to - line.start)) {
-        renderer.drawBox({.center = {lineLeft + ((span.x + span.y) * 0.5F * field.size), under},
-                          .size = {(span.y - span.x) * field.size, thickness}, .color = colors.text,
-                          .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world,
-                          .clip = clip.rect, .clipId = clip.id});
-      }
+    // What an input method is composing is underlined below the baseline, the clause being
+    // converted twice as thick.
+    if (composing) {
+      const std::size_t clauseStart = selStart + field.clauseStart;
+      const std::size_t clauseEnd = selStart + field.clauseEnd;
+      const float thin = std::max(1.0F, field.size / 14.0F);
+      const float under = y + ascent + (field.size * 0.12F);
+      const auto underline = [&](std::size_t from, std::size_t to, float thickness) {
+        from = std::max(from, line.start);
+        to = std::min(to, line.end);
+        if (from >= to) {
+          return;
+        }
+        for (const glm::vec2 span : slugFont->shape(content, field.features)->spans(from - line.start, to - line.start)) {
+          renderer.drawBox({.center = {lineLeft + ((span.x + span.y) * 0.5F * field.size), under + (thickness * 0.5F)},
+                            .size = {(span.y - span.x) * field.size, thickness},
+                            .color = colors.text,
+                            .layer = order.layer,
+                            .z = order.z,
+                            .stack = order.stack,
+                            .transform = world,
+                            .clip = clip.rect,
+                            .clipId = clip.id});
+        }
+      };
+      underline(selStart, clauseStart, thin);
+      underline(clauseStart, clauseEnd, 2.0F * thin);
+      underline(clauseEnd, selStart + field.composition.size(), thin);
     }
   }
   if (field.caretVisible) {
     const std::size_t caret = textFieldShownCaret(field);
-    const std::size_t index = lineOf(lines, caret);
+    const std::size_t index = textFieldCaretLine(field, lines);
     const TextLine& line = lines[index];
     const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;
     const std::string_view caretLine = text.substr(line.start, line.end - line.start);
@@ -475,10 +491,8 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const LayoutRect*
   for (std::size_t i = 0; i < lines.size(); ++i) {
     // Without the spaces a wrap broke after: they do not count for alignment, and drawn in
     // right-to-left text they would stand left of the line and push it to the right.
-    std::string_view visible = std::string_view{text.text}.substr(lines[i].start, lines[i].end - lines[i].start);
-    while (!visible.empty() && visible.back() == ' ') {
-      visible.remove_suffix(1);
-    }
+    const std::string_view visible =
+        withoutTrailingSpaces(std::string_view{text.text}.substr(lines[i].start, lines[i].end - lines[i].start));
     const auto run = font->shape(visible, text.features);
     const float x = alignedLineStart(text.align, run->rtl, boxWidth, run->width * text.size);
     renderer.drawText({.font = text.font.id(), .utf8 = visible,

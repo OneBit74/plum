@@ -35,8 +35,8 @@ endif()
 
 if(PLUM_CROSS_DEPENDENCIES_BUILD)
   set(_sources)
-  set(_source_vars PLUM_FLECS_SRC PLUM_FRUIT_SRC PLUM_FREETYPE_SRC PLUM_HARFBUZZ_SRC PLUM_GLM_INCLUDE
-               PLUM_BGFX_CMAKE_SRC PLUM_BX_SRC PLUM_BIMG_SRC PLUM_BGFX_SRC)
+  set(_source_vars PLUM_FLECS_SRC PLUM_FRUIT_SRC PLUM_FREETYPE_SRC PLUM_HARFBUZZ_SRC PLUM_LIBUNIBREAK_SRC
+               PLUM_GLM_INCLUDE PLUM_BGFX_CMAKE_SRC PLUM_BX_SRC PLUM_BIMG_SRC PLUM_BGFX_SRC)
   if(NOT EMSCRIPTEN)
     list(APPEND _source_vars PLUM_GLFW_SRC)  # the web uses Emscripten's port
   endif()
@@ -86,6 +86,7 @@ set(PLUM_FLECS_TARGET flecs::flecs_static)  # flecs' own package names its stati
 find_package(Freetype REQUIRED)
 find_package(harfbuzz CONFIG REQUIRED)
 find_package(Fruit REQUIRED)
+find_package(Libunibreak REQUIRED)
 
 # Shaders are compiled at build time by the native shaderc from the bgfx package. Defined
 # before find_package(bgfx), which otherwise looks for a shaderc to run on this machine.

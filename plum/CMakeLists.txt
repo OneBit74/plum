@@ -74,6 +74,7 @@ if(PLUM_INSTALL)
     ${PROJECT_SOURCE_DIR}/cmake/PlumWindows.manifest
     ${PROJECT_SOURCE_DIR}/cmake/PlumWindowsConsole.cpp
     ${PROJECT_SOURCE_DIR}/cmake/FindFruit.cmake
+    ${PROJECT_SOURCE_DIR}/cmake/FindLibunibreak.cmake
     ${PROJECT_SOURCE_DIR}/cmake/FindAccessKit.cmake
     DESTINATION ${PLUM_CMAKE_DIR})
   # What a program built with PLUM has to pass on (THIRD_PARTY.md).

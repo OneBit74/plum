@@ -104,7 +104,7 @@ tools/serve-web.sh 9000       # another port
 tools/serve-web.sh --no-build # serve the last build
 ```
 
-The dependencies (flecs, Fruit, FreeType, HarfBuzz, glm, bgfx) are built from their
+The dependencies (flecs, Fruit, FreeType, HarfBuzz, libunibreak, glm, bgfx) are built from their
 pinned sources by `cmake/cross-dependencies` into `build/web/cross-dependencies/prefix` and
 found there with `find_package`, as in the native build. `cmake --preset web` does this the
 first time (a few minutes) and again only when a source or that project changes. To use a
@@ -216,8 +216,8 @@ The same `Plum::` names exist inside PLUM's build, so a project that adds PLUM's
 with `add_subdirectory` or `FetchContent` links the same targets.
 
 - The libraries are static, so the dependencies PLUM was built with must be found again:
-  glm, GLFW 3.4, flecs, FreeType, HarfBuzz, bgfx (config packages), Fruit (found by the
-  `FindFruit.cmake` installed with the package), and Tracy and AccessKit when PLUM was built
+  glm, GLFW 3.4, flecs, FreeType, HarfBuzz, bgfx (config packages), Fruit and libunibreak
+  (found by the `Find<name>.cmake` installed with the package), and Tracy and AccessKit when PLUM was built
   with them (`PLUM_PROFILING` and `PLUM_ACCESSKIT` tell after `find_package`;
   `PLUM_DEV_TOOLS` tells whether `Plum::dev` has dev mode or only its empty stubs). The nix dev
   shell provides all of them.
@@ -514,7 +514,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `plum_platform_api` / `plum_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. `IFileDialogs`: the system's dialogs for files and folders. `ISystemMenu`: the system's menu bar (macOS); `platform/menu.hpp`: menu items and shortcuts. |
 | `plum_accessibility_api` / `plum_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now) and a hidden copy of the tree in the page (web). |
 | `plum_render_api` / `plum_render` | `IRenderer`: boxes, text, images, paths (curves, B-splines, strokes, fills, chains), fonts; bgfx implementation. |
-| `plum_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
+| `plum_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), line breaking (libunibreak), UTF-8, text layout and editing (`TextEditor`). |
 | `plum_image` | `ImageData`, image decoding, atlas packing. |
 | `plum_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets; `programDirectory()`. |
 | `plum_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets, bindings, reflection (fields by name), undo of fields and the undo shortcuts; `UiSystem` runs them per frame. |
@@ -1235,7 +1235,7 @@ baseline sits below the rect's top-left corner. Holds its font alive.
 | `color` | color | white | Replaced by `Themed::text` when set. |
 | `features` | `std::string` | empty | OpenType features, comma-separated: `"tnum"` (equal-width digits), `"-calt"` (no contextual alternates), `"ss01"`... |
 | `align` | `TextAlign` | `Start` | `Start`, `Left`, `Center`, `Right`, `End`. `Start`/`End` follow the paragraph direction, so right-to-left text aligns right by default. Places each line inside the `LayoutRect`, or around the pen when not laid out. |
-| `wrap` | `bool` | `false` | Laid out only: breaks lines at the rect's width. Layout then gives the text the height of its lines and lets it narrow down to its widest word. |
+| `wrap` | `bool` | `false` | Laid out only: breaks lines at the rect's width, [where the text allows it](#line-breaking). Layout then gives the text the height of its lines and lets it narrow down to its widest word. |
 
 #### `PathVisual`
 
@@ -1888,7 +1888,7 @@ with `ensure<TextField>().editor.setText(...)`.
 | `font` | `FontHandle` | empty | Font used when `fontPath` is empty; with neither, the default font. |
 | `size` | `float` | `16` | Text size, pixels per em. |
 | `placeholder` | `std::string` | empty | Shown (dimmed) while the field is empty. |
-| `multiline` | `bool` | `false` | Enter inserts line breaks and long lines wrap at the field's width. |
+| `multiline` | `bool` | `false` | Enter inserts line breaks and long lines wrap at the field's width ([where](#line-breaking)). |
 | `rows` | `int` | `1` | Lines of height the field asks for (multi-line). |
 | `padding` | `vec2` | `{8, 5}` | Space between the edges and the text: horizontal, vertical. |
 | `color` | `optional<vec4>` | unset | Text; unset: theme `Text`. |
@@ -1954,14 +1954,16 @@ extends the selection.
 Chinese, Japanese and Korean (and dead keys on macOS and the web) are typed through the
 system's input method, which shows text before it is accepted. A `TextField` draws that
 text underlined at its caret, in place of the selection, and the list of candidates opens
-next to it. Until it is accepted it is not in `text()` and there is no `TextChanged`;
+next to it. The clause being converted has a line twice as thick, where the system tells
+which one it is (macOS, Windows, and browsers that select it, such as Chrome). Until it is accepted it is not in `text()` and there is no `TextChanged`;
 then it arrives like typed characters (`maxLength` and `accepts` apply). Keys the input
 method uses, such as the Enter that accepts, reach nobody. Pressing the mouse or leaving
 the field keeps what is shown.
 
 Input methods are on while an entity with `AcceptsText` has focus, except in password
 fields; everywhere else keys are plain keys. A text widget of your own gets the text being
-composed in `TextComposition` events; ignoring them is fine, what is accepted still
+composed in `TextComposition` events (`caret`, and the clause from `clauseStart` to
+`clauseEnd`, as byte offsets; equal: no clause); ignoring them is fine, what is accepted still
 arrives as `TextInput`. The font needs the characters: set fallbacks
 (`FontHandle::setFallbacks`).
 
@@ -3884,7 +3886,7 @@ itself; capture only the other entities the callback changes.
 | `CloseRequested{reason}` | `FocusManager`, `PointerInteraction` | On a `Modal` whose flags allow it: Escape (`CloseReason::Escape`) or a press outside it (`CloseReason::OutsideClick`). Observe it to close the modal. |
 | `KeyInput{event, handled}` | `FocusManager` | A key event (not Tab) for the focused entity, bubbling up; with nothing focused it goes to the root. `event.key`, `.action`, `.modifiers`. |
 | `TextInput{codepoint, handled}` | `FocusManager` | A typed character (keyboard layout applied), routed like `KeyInput`. |
-| `TextComposition{text, caret, handled}` | `FocusManager` | The text an [input method](#input-methods) is composing changed (empty: it ended), routed like `KeyInput`; not sent while nothing has focus. |
+| `TextComposition{text, caret, clauseStart, clauseEnd, handled}` | `FocusManager` | The text an [input method](#input-methods) is composing changed (empty: it ended), routed like `KeyInput`; not sent while nothing has focus. |
 | `TextChanged` | text field | After every edit. |
 | `TextSubmitted` | text field | Enter (single-line) or Ctrl+Enter (Mac: Cmd+Enter) (multi-line). |
 | `Toggled{on}` | `Checkbox`, `ToggleSwitch` | The user toggled it (click, Enter, Space). |
@@ -5059,6 +5061,17 @@ frame. `beginSurface` with another size resizes it; the image's id stays.
   logically (through the text order), as in most editors. Not supported: explicit
   direction controls (RLE, LRI and friends), a forced paragraph direction, and
   right-aligning right-to-left paragraphs (text starts at the left like all text).
+- <a id="line-breaking"></a>**Line breaking:** wrapped text (`TextVisual::wrap`, multi-line
+  fields, `wrapLines`) breaks by Unicode's rules (UAX #14), whatever the font: behind spaces,
+  hyphens and slashes, and between Chinese, Japanese and Korean characters, but not before
+  closing punctuation, a small kana or a long sound mark, nor behind an opening bracket.
+  Spaces at a line's end hang over it. `\n` always breaks. A no-break space (U+00A0) and a
+  no-break hyphen (U+2011) hold together what they join; a zero width space (U+200B) allows a
+  break; a soft hyphen (U+00AD) does too and is only visible, as a hyphen, where a line ends
+  with it. A word wider than the line starts a line of its own and is split between
+  characters (accents and joined emoji stay whole); Thai and other scripts that write words
+  without spaces are treated as such words. Layout never makes text narrower than its widest
+  unbreakable part (`narrowestWrap`), so it is split only where a fixed width forces it.
 - **Fallback fonts:** `fontHandle.setFallbacks({hebrew, arabic})` gives a font a chain of
   fonts for characters it lacks (the handle keeps them loaded; it applies wherever the
   cached font is used, including the scene's default font). Shaping splits each line into

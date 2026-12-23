@@ -7,6 +7,7 @@
 #include <string>
 #include <vector>
 
+#include "plum/render/affine2d.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/layout.hpp"
@@ -777,6 +778,100 @@ TEST_F(MultilineFieldTest, ClickingPicksTheLineAndColumn) {
   const float afterE = plum::caretX(*font, "de", 16, 2);
   frame({}, {108 + afterE, 100 + top + (1.5F * lineHeight())}, /*down=*/true);
   EXPECT_EQ(state().editor.caret(), 6U);  // "abc\nde|f"
+}
+
+// Text without spaces: a line's end is where the next one starts, so the caret has to
+// remember which of the two it was put at.
+class UnspacedFieldTest : public MultilineFieldTest {
+ protected:
+  void SetUp() override {
+    MultilineFieldTest::SetUp();
+    font->setFallbacks({std::make_shared<plum::SlugFont>(
+        plum::FontFace{std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts/NotoSansCJK-Regular.otf"})});
+    std::u32string text;
+    for (int i = 0; i < 20; ++i) {
+      text += U'\u65E5';  // 16 px each: 8 on a line of 134 px
+    }
+    type(text);
+    frame();
+    ASSERT_EQ(state().lines.size(), 3U);
+    ASSERT_EQ(state().lines[0].end, 8U * 3);
+  }
+  std::size_t caret() { return state().editor.caret(); }
+  std::size_t caretLine() { return plum::textFieldCaretLine(state(), state().lines); }
+  // Left, top, width, height in the field.
+  glm::vec4 caretRect() { return *plum::textFieldCaretRect(state(), field.get<plum::LayoutRect>().size); }
+  // In the window, a point given in the field.
+  glm::vec2 at(glm::vec2 local) { return plum::transformPoint(field.get<plum::WorldTransform2D>().matrix, local); }
+};
+
+TEST_F(UnspacedFieldTest, EndStaysOnItsLine) {
+  frame({key(Key::Home, /*control=*/true), key(Key::Down)});
+  EXPECT_EQ(caret(), 24U);  // the second line's start
+  EXPECT_EQ(caretLine(), 1U);
+  EXPECT_NEAR(caretRect().x, 8.0F, 0.01F);
+  frame({key(Key::Home, /*control=*/true), key(Key::End)});
+  EXPECT_EQ(caret(), 24U);  // the same place in the text, at the first line's end
+  EXPECT_EQ(caretLine(), 0U);
+  EXPECT_NEAR(caretRect().x, 8.0F + (8 * 16.0F), 0.01F);
+  frame({key(Key::End)});
+  EXPECT_EQ(caretLine(), 0U);
+  frame({key(Key::Down)});  // keeps the column: the second line's end
+  EXPECT_EQ(caret(), 48U);
+  EXPECT_EQ(caretLine(), 1U);
+  frame({key(Key::Up)});
+  EXPECT_EQ(caret(), 24U);
+  EXPECT_EQ(caretLine(), 0U);
+  frame({key(Key::Home)});
+  EXPECT_EQ(caret(), 0U);
+  // Moving on from there, the next line's start.
+  frame({key(Key::End), key(Key::Left), key(Key::Right)});
+  EXPECT_EQ(caret(), 24U);
+  EXPECT_EQ(caretLine(), 1U);
+  frame({key(Key::End, false, /*shift=*/true)});
+  EXPECT_EQ(state().editor.selectionStart(), 24U);
+  EXPECT_EQ(caret(), 48U);
+}
+
+TEST_F(UnspacedFieldTest, TheCaretIsDrawnOnTheLineItIsOn) {
+  std::vector<plum::Box> boxes;
+  ON_CALL(renderer, drawBox(_)).WillByDefault([&](const plum::Box& b) { boxes.push_back(b); });
+  frame({key(Key::Home, /*control=*/true), key(Key::End)});
+  plum::submitDrawables(root, renderer);
+  const auto drawn = std::ranges::find_if(boxes, [](const plum::Box& b) { return b.size.x == 1.5F; });
+  ASSERT_NE(drawn, boxes.end());
+  EXPECT_NEAR(drawn->center.x, caretRect().x + 0.75F, 0.51F);  // on a whole pixel
+  EXPECT_LT(drawn->center.y, 5.0F + lineHeight());
+}
+
+TEST_F(UnspacedFieldTest, AClickBehindALineStaysOnIt) {
+  for (const float turn : {0.0F, 0.7F}) {
+    root.ensure<plum::Transform2D>().rotation = turn;
+    frame();
+    frame();
+    const float top = plum::textFieldTextTop(state(), font->data(), field.get<plum::LayoutRect>().size);
+    frame({}, at({8.0F + 132.0F, top + (0.5F * lineHeight())}), true);
+    EXPECT_EQ(caret(), 24U) << turn;
+    EXPECT_EQ(caretLine(), 0U) << turn;
+    // Dragged to the start of the next line: the same offset, shown there.
+    frame({}, at({9.0F, top + (1.5F * lineHeight())}), true);
+    EXPECT_EQ(caret(), 24U) << turn;
+    EXPECT_EQ(caretLine(), 1U) << turn;
+    frame({}, at({9.0F + 32.0F, top + (1.5F * lineHeight())}), true);
+    EXPECT_EQ(caret(), 30U) << turn;
+    EXPECT_EQ(state().editor.selectionStart(), 24U) << turn;
+    frame({}, at({9.0F, top}));
+    time += 5.0F;  // no double click
+  }
+}
+
+TEST_F(UnspacedFieldTest, TypingAtALinesEndGoesThere) {
+  frame({key(Key::Home, /*control=*/true), key(Key::End)});
+  type(U"\u672C");
+  frame();
+  EXPECT_EQ(caret(), 27U);
+  EXPECT_EQ(state().text().substr(24, 3), "\xE6\x9C\xAC");
+  EXPECT_EQ(caretLine(), 1U);  // it wrapped to the second line
 }
 
 TEST_F(MultilineFieldTest, DrawsOneClippedTextPerLine) {

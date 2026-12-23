@@ -514,7 +514,20 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
   PLUM_ZONE_SCOPED_N("Shape (cache miss)");
   PLUM_ZONE_TEXT(utf8.data(), utf8.size());
 
-  const std::u32string codepoints = decodeUtf8(utf8);
+  // Soft hyphens are invisible (HarfBuzz hides them), except where a line ends with one.
+  constexpr std::string_view kSoftHyphen = "\xC2\xAD";
+  std::string hyphenated;
+  std::string_view shown = utf8;
+  float hyphen = 0.0F;
+  if (utf8.ends_with(kSoftHyphen)) {
+    hyphenated = std::string{utf8.substr(0, utf8.size() - kSoftHyphen.size())} + "-";
+    shown = hyphenated;
+  }
+  if (utf8.contains(kSoftHyphen)) {
+    hyphen = shape("-", features)->width;
+  }
+
+  const std::u32string codepoints = decodeUtf8(shown);
   const int fonts = 1 + static_cast<int>(std::min<std::size_t>(impl.fallbacks.size(), 254));
   const std::vector<int> fontOf = chooseFonts(codepoints, fonts, [this](int font, char32_t c) {
     return chainFont(static_cast<std::uint8_t>(font))->hasGlyph(c);
@@ -526,11 +539,11 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
 
   auto run = std::make_shared<ShapedRun>();
   if (items.empty()) {
-    items.push_back({0, utf8.size(), 0, 0});
+    items.push_back({0, shown.size(), 0, 0});
   }
   for (const Item& item : items) {
     SlugFont& font = *chainFont(item.font);
-    font.impl_->shaper.shapeItem(utf8, item.start, item.end - item.start, features, item.font,
+    font.impl_->shaper.shapeItem(shown, item.start, item.end - item.start, features, item.font,
                                  (item.level & 1U) != 0, run->glyphs);
   }
   for (const ShapedGlyph& g : run->glyphs) {
@@ -538,6 +551,7 @@ std::shared_ptr<const ShapedRun> SlugFont::shape(std::string_view utf8, std::str
   }
   run->rtl = rtlParagraph;
   run->computeCarets(utf8);
+  run->computePieces(utf8, hyphen);
   if (impl.runs.size() >= Impl::kMaxCachedRuns) {
     PLUM_MESSAGE_L("text: shaped-run cache full, cleared");
     impl.runs.clear();
