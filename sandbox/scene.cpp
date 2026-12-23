@@ -91,6 +91,7 @@ void Scene::update(IWindow& window, float seconds, IRenderer& target) {
     devModeSwitch.modified<ToggleSwitch>();
     report("dev mode %s", dev::isEnabled(*ui_) ? "on" : "off");
   }
+  updateMirror(root_.world());
   inspectorReporter_->update();  // for the browser test
   if (frame_ == 2) {  // after the first full layout (the frame counter counts from 0)
     flecs::world world = root_.world();

@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -35,11 +37,13 @@ struct WindowConfig {
   bool maximized{false};
   bool fullscreen{false};
   /// The window this one belongs to: it stays above it and moves to the background and
-  /// minimizes with it (tool panels, dialogs). macOS so far; elsewhere it is ignored.
+  /// minimizes with it (tool panels, dialogs). Ignored in a browser; on X11 the window
+  /// manager decides what it means.
   const IWindow* owner{nullptr};
   /// With a `position`: the window, frame included, is kept inside the work area of the
   /// monitor showing most of it (else the primary monitor), and made smaller if it does not
   /// fit, so a window restored on a changed setup (a monitor unplugged) can be reached.
+  /// Also without a `position`: whether moveOntoScreen() moves the window later.
   bool keepOnScreen{true};
   /// The program's name for the desktop, the same in every version (plum_program's ID in
   /// CMake, PLUM_APP_ID in the code). X11: the windows' class, by which the desktop finds
@@ -100,6 +104,24 @@ struct ScreenRect {
   kept.size = glm::min(rect.size, best->workSize);
   kept.position = glm::clamp(rect.position, best->workPosition, best->workPosition + best->workSize - kept.size);
   return kept;
+}
+
+/// Whether enough of a title bar at `title` (screen coordinates) to take hold of lies in some
+/// monitor's work area: half its height, over a width of at least its height. True without
+/// monitors and for an empty rectangle: nothing known.
+[[nodiscard]] inline bool titleBarInReach(const ScreenRect& title, std::span<const Monitor> monitors) {
+  if (monitors.empty() || title.size.x <= 0.0F || title.size.y <= 0.0F) {
+    return true;
+  }
+  const glm::vec2 needed{glm::min(title.size.x, title.size.y), title.size.y * 0.5F};
+  for (const Monitor& monitor : monitors) {
+    const glm::vec2 low = glm::max(title.position, monitor.workPosition);
+    const glm::vec2 high = glm::min(title.position + title.size, monitor.workPosition + monitor.workSize);
+    if (high.x - low.x >= needed.x && high.y - low.y >= needed.y) {
+      return true;
+    }
+  }
+  return false;
 }
 
 struct FramebufferSize {
@@ -258,6 +280,15 @@ class IWindow {
   /// menu) since the last call, and clears that. A window closes only when its owner
   /// destroys it; for the main window the Application ends instead (shouldClose()).
   virtual bool takeCloseRequest() { return false; }
+  /// The strip at the window's top the user takes hold of to move it, in screen coordinates:
+  /// the title bar; without one the top of the content. Empty where windows have no place.
+  [[nodiscard]] virtual ScreenRect titleBar() const { return {}; }
+  /// Whether the user may be moving or resizing the window right now (macOS, X11: a mouse
+  /// button is down anywhere; Windows: the system's own move and resize loop runs).
+  [[nodiscard]] virtual bool isHeldByUser() const { return false; }
+  /// Moves (and shrinks) the window into a work area, by the rule of keepOnScreen(), its
+  /// frame included. Does nothing without monitors or with WindowConfig::keepOnScreen off.
+  virtual void moveOntoScreen(std::span<const Monitor> /*monitors*/) {}
   /// A point in screen coordinates as a point in the window's UI space (logical pixels,
   /// origin at the content's top-left), and back.
   [[nodiscard]] virtual glm::vec2 toWindow(glm::vec2 screen) const { return screen; }
@@ -294,11 +325,60 @@ class IWindowSystem {
   [[nodiscard]] virtual std::vector<Monitor> monitors() const { return {}; }
   /// Called about 60 times a second while the OS keeps the thread in an event loop of its
   /// own, so pollEvents() and waitEvents() do not return (macOS: a press held on a title-bar
-  /// button, resizing a window by its edge), after handing every window the input collected
+  /// button, resizing a window by its edge; Windows: moving and resizing a window, its
+  /// system menu), after handing every window the input collected
   /// so far (as pollEvents() does). Without it the program draws nothing meanwhile.
   /// Application sets it to keep drawing; empty removes it. Default: no such loops.
   // NOLINTNEXTLINE(performance-unnecessary-value-param): implementations keep it
-  virtual void setModalLoopFrame(std::function<void()> frame) { (void)frame; }
+  virtual void setModalLoopFrame(std::function<void()> /*frame*/) {}
+  /// Goes up whenever a display was connected or disconnected (see ScreenGuard).
+  [[nodiscard]] virtual std::uint64_t monitorChanges() const { return 0; }
+};
+
+/// Keeps one window reachable while it is open: call update() once per frame. The window is
+/// moved onto a screen (IWindow::moveOntoScreen) when the displays are others than before (not
+/// when they only slept: then there are none, or fewer, for a while), or when it was
+/// moved or resized and its title bar is out of reach, and never while the user still holds
+/// it. One pushed partly off a screen stays where it is. UiSystem has one for the main window
+/// and one per NativeWindow.
+class ScreenGuard {
+ public:
+  /// Whether it waits for the user to let go (nothing reports that everywhere): call again
+  /// soon, also without input.
+  bool update(IWindow& window, const IWindowSystem& system) {
+    if (!window.isVisible() || window.isMaximized() || window.isFullscreen()) {
+      return false;  // looked at once it is an ordinary window again
+    }
+    const std::uint64_t changes = system.monitorChanges();
+    const ScreenRect title = window.titleBar();
+    if (changes == changes_ && title == title_) {
+      return false;
+    }
+    if (window.isHeldByUser()) {
+      return true;
+    }
+    const std::vector<Monitor> monitors = system.monitors();
+    if (monitors.empty()) {
+      return false;  // nothing known, or all displays asleep: looked at again when there are some
+    }
+    std::vector<ScreenRect> areas;
+    for (const Monitor& monitor : monitors) {
+      areas.push_back({.position = monitor.workPosition, .size = monitor.workSize});
+    }
+    const bool othersThanBefore = changes_ && changes != *changes_ && areas != areas_;
+    if (othersThanBefore || !titleBarInReach(title, monitors)) {
+      window.moveOntoScreen(monitors);
+    }
+    changes_ = changes;
+    areas_ = std::move(areas);
+    title_ = window.titleBar();
+    return false;
+  }
+
+ private:
+  std::optional<std::uint64_t> changes_;  // IWindowSystem::monitorChanges() last acted on
+  std::vector<ScreenRect> areas_;         // the displays' work areas then
+  std::optional<ScreenRect> title_;       // the title bar last looked at
 };
 
 }  // namespace plum

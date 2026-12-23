@@ -151,6 +151,24 @@ if(NOT PLUM_DEV_TOOLS AND PLUM_BUILD_SANDBOX AND NOT EMSCRIPTEN)
             -P ${CMAKE_CURRENT_SOURCE_DIR}/check_no_dev_tools.cmake)
 endif()
 
+# The window system with real windows: needs a display (Wine makes one up), no GPU, but the
+# label and the lock of the GPU tests, as it must not run beside them. On Linux without a
+# window manager some of it skips itself; with PLUM_TEST_WINDOW_MANAGER=1 it waits for one and
+# fails without.
+if(PLUM_BUILD_GPU_TESTS OR (WIN32 AND CMAKE_CROSSCOMPILING_EMULATOR))
+  add_executable(plum_window_tests gpu/window_system_test.cpp)
+  target_include_directories(plum_window_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/platform/src)
+  target_link_libraries(plum_window_tests PRIVATE plum_platform glfw GTest::gtest_main)
+  if(APPLE)
+    target_link_libraries(plum_window_tests PRIVATE "-framework CoreGraphics" objc)
+  elseif(WIN32)
+    target_compile_definitions(plum_window_tests PRIVATE _WIN32_WINNT=0x0A00)
+  endif()
+  plum_target_defaults(plum_window_tests)
+  add_test(NAME window_system COMMAND plum_window_tests)
+  set_tests_properties(window_system PROPERTIES LABELS gpu TIMEOUT 120 RESOURCE_LOCK window)
+endif()
+
 # GPU tests render offscreen through the real bgfx pipeline and compare against the CPU
 # reference. They need a GPU and an X display, so they are opt-in (the debug preset
 # enables them; nix builds do not) and labelled "gpu".
@@ -173,7 +191,7 @@ if(PLUM_BUILD_GPU_TESTS)
   endforeach()
 
   # Partial redraws through the real renderer (its own process: it starts bgfx itself).
-  add_executable(plum_gpu_renderer_tests gpu/partial_redraw_test.cpp gpu/window_system_test.cpp gpu/path_render_test.cpp)
+  add_executable(plum_gpu_renderer_tests gpu/partial_redraw_test.cpp gpu/path_render_test.cpp)
   target_include_directories(plum_gpu_renderer_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(plum_gpu_renderer_tests PRIVATE plum_platform plum_render plum_render_batching plum_text
     GTest::gtest_main)

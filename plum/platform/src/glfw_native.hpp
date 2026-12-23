@@ -2,6 +2,7 @@
 #pragma once
 
 #include <functional>
+#include <optional>
 
 #include "plum/platform/window.hpp"
 
@@ -14,8 +15,26 @@ namespace plum::detail {
 NativeWindowHandle glfwNativeHandle(GLFWwindow* window);
 
 /// Makes `window` belong to `owner` (it stays above it, follows it to the background and
-/// minimizes with it): a child window on macOS, WM_TRANSIENT_FOR on X11; nothing elsewhere.
+/// minimizes with it): a child window on macOS, the owner window on Windows, WM_TRANSIENT_FOR
+/// on X11; nothing in a browser. An empty handle: to none any more, which it must be before
+/// its owner is destroyed (Windows destroys owned windows with their owner).
 void glfwSetOwner(GLFWwindow* window, const NativeWindowHandle& owner);
+
+/// What the system tells about a window that GLFW leaves out: call connect after making the
+/// window and disconnect before destroying it. `released` is called when the user has let go
+/// of the window after moving or resizing it (Windows; elsewhere nothing reports it).
+/// On Windows it also keeps the logical size exact on the way to a monitor with another
+/// scale, and runs the tracking timer.
+void connectWindow(GLFWwindow* window, std::function<void()> released);
+void disconnectWindow(GLFWwindow* window);
+
+/// See IWindow::isHeldByUser().
+bool glfwHeldByUser(GLFWwindow* window);
+
+/// The scale the window has its size for, where that can differ from what GLFW tells (the
+/// scale of the monitor showing most of the window: on Windows a window takes on a
+/// monitor's scale at a moment of the system's choosing). Unset: GLFW's.
+std::optional<float> glfwWindowScale(GLFWwindow* window);
 
 /// Whether nothing of the window is on screen as far as the window system knows (macOS
 /// occlusion state: hidden, fully covered, on another Space, or just opened and not
@@ -32,8 +51,9 @@ void glfwToggleNativeFullscreen(GLFWwindow* window);
 
 /// Calls `tick` every `interval` seconds while the main thread runs an event loop of the
 /// OS's own instead of ours (macOS: the run loop in NSEventTrackingRunLoopMode, during a
-/// press held on a title-bar button, live resize, menu tracking). Returns a handle for
-/// glfwRemoveTrackingTimer(); null where there is no such loop.
+/// press held on a title-bar button, live resize, menu tracking; Windows: moving, resizing
+/// and the menus of connected windows). Returns a handle for glfwRemoveTrackingTimer(); null
+/// where there is no such loop. One at a time.
 void* glfwAddTrackingTimer(double interval, std::function<void()> tick);
 void glfwRemoveTrackingTimer(void* timer);
 

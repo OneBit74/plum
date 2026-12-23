@@ -81,7 +81,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Windows: how the icon looks in Explorer and the task bar, and output in real terminals (cmd, PowerShell, Windows Terminal), tried in Wine only (needs hardware).
       - `P2` Windows: trying it on a real PC, Vulkan and OpenGL (needs hardware).
       - `P2` Windows: Direct3D shaders (need a Windows machine or `d3dcompiler_47.dll` in Wine for `shaderc`).
-      - `P2` Windows: frames during moves and live resize.
       - `P2` Portable Linux programs (`linux-portable`): trying them on a PC with a GPU and a desktop (needs hardware).
       - `P2` Portable Linux programs: the menu entry and the icon of their windows on real desktops, GNOME and KDE (needs hardware).
       - `P3` PLUM's own icon (`sandbox/icon` and `template/icon` hold a stand-in).
@@ -104,11 +103,11 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Accessibility: a check with a screen reader in Safari and Chrome (Firefox done; CI checks Chromium's tree).
       - `P3` Accessibility: editing text fields through the page's elements (mobile screen readers type into the focused element).
       - `P2` Directional focus navigation (arrow keys and gamepad move to the nearest control in that direction, in `FocusManager` next to the Tab order).
-      - `P2` Native windows: owner windows on Windows/Linux (X11 transient hint compiled, not tried; needs hardware).
+      - `P2` Native windows: how owner windows stack and minimize on a real Windows and Linux desktop (the owner is set and tested in Wine; needs hardware).
       - `P2` Native windows: checking on Vulkan/OpenGL/D3D that a window not drawn into keeps its picture while another presents (checked in bgfx's Metal source only).
-      - `P2` Native windows: keeping one on screen when the user resizes it or the monitors change while it is open (made windows are kept on screen, see "Several native windows").
+      - `P2` Native windows: unplugging a monitor with windows on it, by hand (needs hardware: a second monitor).
       - `P2` Native windows: VoiceOver in a second window, by hand.
-      - `P2` Native windows: frames during live resize on Windows (GLFW blocks there too; only macOS is handled). X11 does not block; how smooth it looks is unchecked.
+      - `P2` Native windows: how smooth moves and live resize look on a Windows PC (frames come from a timer meanwhile; tested in Wine) and on X11, which does not block (needs hardware).
       - `P3` Native windows: a preview of a torn-off tab following the pointer.
       - `P3` Native windows: a drop where windows overlap going to the bar in the window in front (now the first matching bar wins).
    2. *Embedding in games:*
@@ -120,7 +119,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P1` Files dropped from the OS.
       - `P1` The macOS menu bar.
       - `P1` Virtualized lists (entities only for visible rows; build on `bindEach`, see "Keyed lists"), then table widgets.
-      - `P1` Per-monitor DPI changes.
+      - `P2` Per-monitor DPI on a Windows PC with two monitors of different scales: dragging a window across, opening one on the other monitor, its smallest size there (needs hardware; Wine has one scale for all).
+      - `P3` Per-monitor scale on X11: the scale is read once at start there; left to native Wayland.
       - `P1` Sharper small text (snap baseline and x-height to the pixel grid, slight stem darkening at 11-13 px on 1x screens).
    4. *Games:*
       - `P2` Gamepad input in the platform layer (buttons, sticks; drives the directional focus navigation).
@@ -131,7 +131,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Text fields keep only their text (not caret, selection, scroll or undo).
       - `P3` A killed process loses up to a second of changes (the file's write delay).
    2. *Not tried:*
-      - `P2` Full screen and window placement on Windows/X11 (`glfwSetWindowMonitor`, frame sizes, monitor sizes in physical pixels; needs hardware).
+      - `P2` Full screen and window placement on Windows/X11 with several real monitors (`window_system_test.cpp` covers one, in Wine and on X11 with openbox; needs hardware).
       - `P3` Maximize and full screen of an owned (child) window such as the sandbox's Mirror on macOS (full screen may be refused for child windows).
       - `P3` The macOS full screen at start-up shows the window first, then animates into full screen.
 5. **Dev mode, Inspector and templates** (owner, 2026-12-21; design, decisions and work chunks 1-18 in `docs/design/dev-mode-and-templates.md`): a dev mode switched by a function and compiled out without overhead; an Inspector in a native window (own flecs world) with dockable tabs; a select mode picking any visual in the application's UI; move/scale/rotate handles; an engine undo service; templates whose changes reach their instances at once, with named parts and compiled-in behaviors. Open:

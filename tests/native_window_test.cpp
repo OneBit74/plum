@@ -9,6 +9,7 @@
 #include <map>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include <glm/gtc/constants.hpp>
@@ -51,7 +52,7 @@ class NativeWindowTest : public ::testing::Test {
   }
 
   void frame(std::vector<plum::InputEvent> events = {}, plum::PointerState pointer = {}) {
-    ui.update(root, {.pointer = pointer, .events = events}, renderer);
+    ui.update(root, {.pointer = std::move(pointer), .events = events}, renderer);
   }
   static plum::InputEvent press(plum::Key key) {
     return plum::KeyEvent{.key = key, .action = plum::KeyAction::Press};
@@ -208,6 +209,126 @@ TEST_F(NativeWindowTest, PositionFollowsTheComponentAndAUserMoveReachesIt) {
   EXPECT_EQ(tool.get<plum::NativeWindow>().position, glm::vec2(300, 220));
   frame();
   EXPECT_EQ(window.place, glm::vec2(300, 220));  // and it is not moved back
+}
+
+// Two monitors side by side: a 2x one with a menu bar, a 1x one to its right.
+std::vector<plum::Monitor> twoDisplays() {
+  return {{.name = "Built-in", .position = {0, 0}, .size = {1500, 1000}, .workPosition = {0, 25}, .workSize = {1500, 975}, .contentScale = 2.0F, .primary = true},
+          {.name = "External", .position = {1500, 0}, .size = {2000, 1200}, .workPosition = {1500, 0}, .workSize = {2000, 1200}, .contentScale = 1.0F, .primary = false}};
+}
+
+TEST_F(NativeWindowTest, AMonitorWithAnotherScaleKeepsTheLogicalSize) {
+  const flecs::entity tool = plum::makeNativeWindow(world, {.title = "Tool", .size = {301, 201}});
+  frame();
+  FakeWindow& window = *system.made.at(0);
+  for (const float scale : {1.0F, 1.25F, 1.5F, 2.0F}) {
+    window.moveToScale(scale);
+    frame();
+    frame();
+    EXPECT_EQ(window.contentScale(), scale);
+    EXPECT_EQ(tool.get<plum::NativeWindow>().size, glm::vec2(301, 201)) << scale;
+    // Laid out for the pixels the window has there.
+    EXPECT_EQ(tool.get<plum::WindowViewport>().size, window.logicalSize()) << scale;
+  }
+}
+
+TEST_F(NativeWindowTest, SizeAndScaleThatDisagreeForAFrameAreNoResize) {
+  const flecs::entity tool = plum::makeNativeWindow(world, {.title = "Tool", .size = {300, 200}});
+  frame();
+  (void)ui.nextFrameIn(world);
+  FakeWindow& window = *system.made.at(0);
+  window.scale = 1.0F;  // 600 x 400 pixels still: twice as large for a moment
+  frame();
+  EXPECT_EQ(tool.get<plum::NativeWindow>().size, glm::vec2(300, 200));
+  EXPECT_EQ(ui.nextFrameIn(world), 0.0F);  // looks again without input
+  window.setSize({300, 200});
+  frame();
+  EXPECT_EQ(tool.get<plum::NativeWindow>().size, glm::vec2(300, 200));
+  EXPECT_EQ(window.size, (plum::FramebufferSize{300, 200}));
+  // The system gave it another size there: that is its size now.
+  window.scale = 2.0F;
+  frame();
+  frame();
+  EXPECT_EQ(tool.get<plum::NativeWindow>().size, glm::vec2(150, 100));
+  // A size set by code goes to the window at the new scale at once.
+  window.scale = 1.0F;
+  tool.ensure<plum::NativeWindow>().size = {320, 240};
+  frame();
+  EXPECT_EQ(window.size, (plum::FramebufferSize{320, 240}));
+}
+
+TEST_F(NativeWindowTest, WindowsOnAnUnpluggedMonitorComeBackOnceTheyAreLetGo) {
+  FakeWindow main{{.width = 800, .height = 600, .position = glm::vec2{2000, 100}}, 1.0F};
+  ui.setWindowSystem(&system, &main);
+  system.setDisplays(twoDisplays());
+  const flecs::entity tool = plum::makeNativeWindow(
+      world, {.title = "Tool", .size = {300, 200}, .position = glm::vec2{2500, 300}});
+  frame();
+  FakeWindow& window = *system.made.at(0);
+  frame();
+  EXPECT_EQ(window.movedOntoScreen + main.movedOntoScreen, 0);
+
+  window.held = true;
+  (void)ui.nextFrameIn(world);
+  system.setDisplays({twoDisplays().front()});
+  frame();
+  EXPECT_EQ(main.place, glm::vec2(1500 - 800, 100));
+  EXPECT_EQ(window.place, glm::vec2(2500, 300));  // not out of the user's hand
+  EXPECT_LE(ui.nextFrameIn(world), 0.25F);         // asks again: letting go may be no event
+  window.held = false;
+  frame();
+  EXPECT_EQ(window.place, glm::vec2(1500 - 300, 300));
+  EXPECT_EQ(tool.get<plum::NativeWindow>().position, glm::vec2(1500 - 300, 300));  // the component follows
+  EXPECT_EQ(tool.get<plum::NativeWindow>().size, glm::vec2(300, 200));
+  frame();
+  EXPECT_EQ(window.movedOntoScreen, 1);  // once per change
+  EXPECT_EQ(main.movedOntoScreen, 1);
+}
+
+TEST_F(NativeWindowTest, DisplaysThatOnlySleptMoveNoWindow) {
+  system.setDisplays(twoDisplays());
+  plum::makeNativeWindow(world, {.title = "Tool", .size = {300, 200}, .position = glm::vec2{400, 300}});
+  frame();
+  FakeWindow& window = *system.made.at(0);
+  window.place = {-200, 900};  // partly off screen on purpose
+  frame();
+  system.setDisplays({});  // asleep
+  frame();
+  system.setDisplays(twoDisplays());
+  frame();
+  frame();
+  EXPECT_EQ(window.place, glm::vec2(-200, 900));
+  EXPECT_EQ(window.movedOntoScreen, 0);
+  system.setDisplays({});
+  frame();
+  system.setDisplays({twoDisplays().back()});  // woke up without the one it was on
+  frame();
+  EXPECT_EQ(window.place, glm::vec2(1500, 900));
+}
+
+TEST_F(NativeWindowTest, AWindowPushedPartlyOffScreenStaysUnlessItsTitleBarIsGone) {
+  system.setDisplays(twoDisplays());
+  plum::makeNativeWindow(world, {.title = "Tool", .size = {300, 200}, .position = glm::vec2{400, 300}});
+  frame();
+  FakeWindow& window = *system.made.at(0);
+  window.place = {-200, 900};  // on purpose: most of it hidden, its title bar in reach
+  frame();
+  EXPECT_EQ(window.place, glm::vec2(-200, 900));
+  window.held = true;
+  window.place = {400, 20};  // the title bar under the menu bar, still held
+  frame();
+  EXPECT_EQ(window.place, glm::vec2(400, 20));
+  window.held = false;
+  frame();
+  EXPECT_EQ(window.place, glm::vec2(400, 25 + FakeWindow::kTitleBar));
+  // Maximized, full screen or minimized the system has it; back from there it is looked at.
+  window.maximized = true;
+  window.place = {400, 0};
+  frame();
+  EXPECT_EQ(window.place, glm::vec2(400, 0));
+  window.maximized = false;
+  frame();
+  EXPECT_EQ(window.place, glm::vec2(400, 25 + FakeWindow::kTitleBar));
 }
 
 TEST_F(NativeWindowTest, MaximizedAndFullscreenFollowBothWays) {

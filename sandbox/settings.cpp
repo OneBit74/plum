@@ -93,7 +93,7 @@ void openResetDialog(flecs::entity root, const Settings& settings) {
 
 // The same question as an OS window of its own, application-modal (Modal on a
 // NativeWindow): no other window takes input until it is answered or closed.
-void openNativeResetDialog(flecs::world world, const Settings& settings) {
+void openNativeResetDialog(const flecs::world& world, const Settings& settings) {
   const flecs::entity dialog =
       makeNativeWindow(world, {.title = "Reset settings?", .size = {300.0F, 130.0F}, .resizable = false});
   dialog.add<Modal>();
@@ -119,12 +119,16 @@ void openNativeResetDialog(flecs::world world, const Settings& settings) {
 // The world's Mirror window, once one was opened.
 struct OpenMirror {
   flecs::entity window;
+  flecs::entity place{};  // the line that says where it is
+  bool away{false};       // sent off every screen, not back yet
 };
+// Where "Send away" puts it: on no screen.
+constexpr glm::vec2 kAway{20000.0F, 20000.0F};
 
 // A tool window of its own (an OS window), bound to the same States as the Settings window:
 // a change in either shows in both. One at a time; its close button and Close close it.
 // Its Reset... asks in an application-modal native dialog.
-void openMirror(flecs::world world, const Settings& settings) {
+void openMirror(const flecs::world& world, const Settings& settings) {
   if (const OpenMirror* open = world.try_get<OpenMirror>(); open != nullptr && open->window.is_alive()) {
     report("mirror already open");
     return;
@@ -161,6 +165,10 @@ void openMirror(flecs::world world, const Settings& settings) {
                   static_cast<double>(monitor.contentScale));
     makeLabel(mirror, line, 12.0F, ThemeColor::TextDim);
   }
+  const bool ownWindow = windowSystem != nullptr && windowSystem->supportsWindows();
+  if (ownWindow) {
+    world.ensure<OpenMirror>().place = makeLabel(mirror, "This window", 12.0F, ThemeColor::TextDim);  // see updateMirror
+  }
   const flecs::entity buttons = spawn(mirror, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6});
   // Asks in an application-modal OS window: neither this window nor the main one takes
   // input until it is answered.
@@ -174,6 +182,14 @@ void openMirror(flecs::world world, const Settings& settings) {
     mirror.modified<NativeWindow>();
     report("mirror %s", maximized ? "maximized" : "restored");
   });
+  // A window whose title bar is out of reach comes back by itself (ScreenGuard).
+  if (ownWindow) {
+    makeButton(buttons, "Send away").set<Anchor>({"MirrorAway"}).observe<Click>([mirror](Click&) {
+      mirror.ensure<NativeWindow>().position = kAway;
+      mirror.world().ensure<OpenMirror>().away = true;
+      report("mirror sent away");
+    });
+  }
   makeButton(buttons, "Close").set<Anchor>({"MirrorClose"}).observe<Click>([close](Click&) { close("button"); });
   mirror.observe<CloseRequested>([close](CloseRequested&) { close("window button"); });
   logAnchorsWhenLaidOut(mirror);  // for the browser test (there it is a window in the page)
@@ -181,6 +197,29 @@ void openMirror(flecs::world world, const Settings& settings) {
 }
 
 }  // namespace
+
+void updateMirror(const flecs::world& world) {
+  const OpenMirror* open = world.try_get<OpenMirror>();
+  if (open == nullptr || !open->window.is_alive() || !open->place.is_valid() || uiSystem == nullptr) {
+    return;
+  }
+  const IWindow* window = uiSystem->nativeWindow(open->window);
+  if (window == nullptr) {
+    return;
+  }
+  const glm::vec2 at = window->screenPosition();
+  char line[96];
+  std::snprintf(line, sizeof line, "This window: at %.0f, %.0f, scale %.2f", static_cast<double>(at.x),
+                static_cast<double>(at.y), static_cast<double>(window->contentScale()));
+  if (open->place.get<TextVisual>().text != line) {
+    open->place.ensure<TextVisual>().text = line;
+    requestFrame(world);
+  }
+  if (open->away && open->window.get<NativeWindow>().position != kAway) {
+    world.ensure<OpenMirror>().away = false;
+    report("mirror back on screen at %.0f, %.0f", static_cast<double>(at.x), static_cast<double>(at.y));
+  }
+}
 
 // Choices: a checkbox, a toggle switch and a radio group (the engine widgets), bound to the
 // Settings States. Each change by the user is reported, for tools/web-interaction-test.mjs.

@@ -1,17 +1,29 @@
 // SPDX-License-Identifier: MPL-2.0
 // The window system with several real (hidden) windows: creating and destroying them,
 // placing and sizing them, converting between screen and window coordinates, close
-// requests and polling. Needs a display, like the other windowed tests (label "gpu").
+// requests and polling. Where windows can be shown without getting in someone's way (Windows
+// in Wine, an X server of the tests' own): placing with the frame, maximizing, full screen.
+// Needs a display, like the GPU tests (label "gpu").
 #include <gtest/gtest.h>
 
+#include <algorithm>
+#include <chrono>
+#include <cstdio>
+#include <cstdlib>
 #include <memory>
 #include <optional>
+#include <string>
 #include <vector>
 
 #if defined(__APPLE__)
 #include <CoreGraphics/CoreGraphics.h>
 #include <objc/message.h>
 #include <objc/runtime.h>
+#endif
+
+#if defined(_WIN32)
+#include "glfw_native.hpp"
+#include "win32_window.hpp"
 #endif
 
 #include <fruit/fruit.h>
@@ -42,6 +54,7 @@ TEST(WindowSystemTest, MakesMoreWindowsThatAreSizedPlacedAndPolledTogether) {
   EXPECT_EQ(tool->screenPosition(), glm::vec2(120, 140));
   // Framebuffers are physical pixels: logical size x content scale.
   const float scale = tool->contentScale();
+  std::printf("[ window   ] content scale %.2f\n", static_cast<double>(scale));
   EXPECT_EQ(tool->framebufferSize().width, static_cast<int>(200 * scale));
   EXPECT_EQ(main.framebufferSize().width, static_cast<int>(320 * main.contentScale()));
 
@@ -72,6 +85,322 @@ TEST(WindowSystemTest, MakesMoreWindowsThatAreSizedPlacedAndPolledTogether) {
   main.pollEvents();
   EXPECT_FALSE(system.hadInput());
 }
+
+TEST(WindowSystemTest, AWindowOutOfReachMovesOntoAScreen) {
+  fruit::Injector<IWindow, IWindowSystem> injector(getComponent);
+  IWindowSystem& system = *injector.get<IWindowSystem*>();
+  // Made up: the real ones are missing from the list while they sleep (macOS).
+  const std::vector<Monitor> monitors{
+      {.name = "made up", .size = {1000, 800}, .workPosition = {0, 40}, .workSize = {1000, 760}, .primary = true}};
+  const WindowConfig config{.title = "away", .width = 200, .height = 150, .visible = false, .position = glm::vec2{-9000, -9000}, .keepOnScreen = false};
+  const std::unique_ptr<IWindow> free = system.createWindow(config);
+  system.pollEvents();
+  EXPECT_FALSE(titleBarInReach(free->titleBar(), monitors));
+  free->moveOntoScreen(monitors);  // it asked to be left alone
+  system.pollEvents();
+  EXPECT_FALSE(titleBarInReach(free->titleBar(), monitors));
+
+  WindowConfig keptConfig = config;
+  keptConfig.keepOnScreen = true;
+  const std::unique_ptr<IWindow> kept = system.createWindow(keptConfig);
+  system.pollEvents();
+  EXPECT_TRUE(titleBarInReach(kept->titleBar(), system.monitors()));
+  const FramebufferSize size = kept->framebufferSize();
+  kept->setScreenPosition({-9000, -9000});
+  system.pollEvents();
+  EXPECT_FALSE(titleBarInReach(kept->titleBar(), monitors));
+  kept->moveOntoScreen(monitors);
+  system.pollEvents();
+  EXPECT_TRUE(titleBarInReach(kept->titleBar(), monitors));
+  EXPECT_EQ(kept->framebufferSize(), size);
+  EXPECT_EQ(system.monitorChanges(), 0U);
+}
+
+TEST(WindowSystemTest, AnOwnedWindowOutlivesItsOwner) {
+  fruit::Injector<IWindow, IWindowSystem> injector(getComponent);
+  IWindowSystem& system = *injector.get<IWindowSystem*>();
+  std::unique_ptr<IWindow> owner = system.createWindow({.title = "owner", .width = 200, .height = 150, .visible = false});
+  const std::unique_ptr<IWindow> tool =
+      system.createWindow({.title = "tool", .width = 200, .height = 150, .visible = false, .owner = owner.get()});
+  system.pollEvents();
+  owner.reset();
+  system.pollEvents();
+  tool->setSize({240, 100});
+  system.pollEvents();
+  EXPECT_EQ(tool->framebufferSize().width, static_cast<int>(240 * tool->contentScale()));
+}
+
+// Not on macOS: there these tests would flash windows and Spaces at whoever uses the Mac, and
+// full screen is the system's own.
+#if !defined(__APPLE__)
+class ShownWindowTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    window = system.createWindow({.title = "shown", .width = 320, .height = 200, .position = kPlace});
+    ASSERT_NE(window, nullptr);
+    // Frames, maximizing and full screen are a window manager's work on X11. Seen by the
+    // title bar it gives the window.
+    const bool required = std::getenv("PLUM_TEST_WINDOW_MANAGER") != nullptr;
+    const bool framed = eventually([&] { return window->titleBar().position.y < window->screenPosition().y; },
+                                   std::chrono::seconds{required ? 10 : 1});
+    if (!framed && !required) {
+      GTEST_SKIP() << "no window manager: nothing frames, maximizes or restores windows here";
+    }
+    ASSERT_TRUE(framed) << "PLUM_TEST_WINDOW_MANAGER is set, but no window manager gave the window a frame";
+  }
+
+  // Polls until `done` (window managers answer when they get to it).
+  template <typename F>
+  bool eventually(const F& done, std::chrono::milliseconds patience = std::chrono::seconds{5}) {
+    const auto end = std::chrono::steady_clock::now() + patience;
+    while (!done()) {
+      if (std::chrono::steady_clock::now() > end) {
+        return false;
+      }
+      system.waitEvents(0.02);
+      system.pollEvents();
+    }
+    return true;
+  }
+  [[nodiscard]] bool isAt(glm::vec2 position, FramebufferSize size) const {
+    return window->screenPosition() == position && window->framebufferSize() == size;
+  }
+  [[nodiscard]] FramebufferSize pixels(glm::vec2 logical) const {
+    const glm::vec2 size = logical * window->contentScale();
+    return {static_cast<int>(size.x), static_cast<int>(size.y)};
+  }
+  [[nodiscard]] Monitor primary() const {
+    const std::vector<Monitor> monitors = system.monitors();
+    return *std::ranges::find_if(monitors, &Monitor::primary);
+  }
+
+  static constexpr glm::vec2 kPlace{150, 160};
+  fruit::Injector<IWindow, IWindowSystem> injector{getComponent};
+  IWindowSystem& system = *injector.get<IWindowSystem*>();
+  std::unique_ptr<IWindow> window;
+};
+
+TEST_F(ShownWindowTest, TheContentIsWhereItWasAskedToBeWithTheFrameAroundIt) {
+  EXPECT_TRUE(eventually([&] { return isAt(kPlace, pixels({320, 200})); }));
+  EXPECT_EQ(window->screenPosition(), kPlace);
+  EXPECT_EQ(window->titleBar().position.y + window->titleBar().size.y, kPlace.y);
+  window->setScreenPosition({210, 190});
+  EXPECT_TRUE(eventually([&] { return isAt({210, 190}, pixels({320, 200})); }));
+  EXPECT_EQ(window->screenPosition(), glm::vec2(210, 190));
+  // The frame counts: the title bar ends up inside, not just the content.
+  window->setScreenPosition(primary().workPosition);
+  EXPECT_TRUE(eventually([&] { return window->screenPosition() == primary().workPosition; }));
+  window->moveOntoScreen(system.monitors());
+  EXPECT_TRUE(eventually([&] { return window->titleBar().position == primary().workPosition; }));
+  EXPECT_EQ(window->titleBar().position, primary().workPosition);
+}
+
+TEST_F(ShownWindowTest, MaximizedAndBack) {
+  ASSERT_TRUE(eventually([&] { return isAt(kPlace, pixels({320, 200})); }));
+  window->setMaximized(true);
+  EXPECT_TRUE(window->isMaximized());  // at once, however long the window manager takes
+  const float wide = primary().workSize.x * 0.9F;
+  EXPECT_TRUE(eventually([&] { return static_cast<float>(window->framebufferSize().width) > wide; }));
+  EXPECT_TRUE(window->isMaximized());
+  EXPECT_FALSE(window->isFullscreen());
+  EXPECT_LE(static_cast<float>(window->framebufferSize().height), primary().workSize.y);
+  window->setMaximized(false);
+  EXPECT_TRUE(eventually([&] { return isAt(kPlace, pixels({320, 200})); }));
+  EXPECT_EQ(window->screenPosition(), kPlace);
+  EXPECT_FALSE(window->isMaximized());
+}
+
+TEST_F(ShownWindowTest, FullScreenAndBack) {
+  ASSERT_TRUE(eventually([&] { return isAt(kPlace, pixels({320, 200})); }));
+  const Monitor monitor = primary();
+  const FramebufferSize whole{static_cast<int>(monitor.size.x), static_cast<int>(monitor.size.y)};
+  window->setFullscreen(true);
+  EXPECT_TRUE(window->isFullscreen());
+  EXPECT_TRUE(eventually([&] { return isAt(monitor.position, whole); }));
+  EXPECT_EQ(window->framebufferSize(), whole);
+  EXPECT_FALSE(window->isMaximized());
+  window->setFullscreen(false);
+  EXPECT_TRUE(eventually([&] { return isAt(kPlace, pixels({320, 200})); }));
+  EXPECT_EQ(window->screenPosition(), kPlace);
+  EXPECT_EQ(window->framebufferSize(), pixels({320, 200}));
+  EXPECT_FALSE(window->isFullscreen());
+  EXPECT_LT(window->titleBar().position.y, kPlace.y);  // its frame is back
+}
+#endif
+
+#if defined(_WIN32)
+HWND handleOf(const IWindow& window) { return static_cast<HWND>(window.nativeHandle().window); }
+
+TEST(Win32WindowTest, WindowsBelongToTheirOwnerUntilItGoes) {
+  fruit::Injector<IWindow, IWindowSystem> injector(getComponent);
+  IWindow& main = *injector.get<IWindow*>();
+  IWindowSystem& system = *injector.get<IWindowSystem*>();
+  std::unique_ptr<IWindow> document =
+      system.createWindow({.title = "document", .width = 200, .height = 150, .visible = false, .owner = &main});
+  const std::unique_ptr<IWindow> tool =
+      system.createWindow({.title = "tool", .width = 200, .height = 150, .visible = false, .owner = document.get()});
+  EXPECT_EQ(GetWindow(handleOf(*document), GW_OWNER), handleOf(main));
+  EXPECT_EQ(GetWindow(handleOf(*tool), GW_OWNER), handleOf(*document));
+  document.reset();
+  EXPECT_NE(IsWindow(handleOf(*tool)), 0);  // Windows destroys what is still owned
+  EXPECT_EQ(GetWindow(handleOf(*tool), GW_OWNER), nullptr);
+}
+
+TEST(Win32WindowTest, HooksComeAndGoInAnyOrder) {
+  fruit::Injector<IWindow, IWindowSystem> injector(getComponent);
+  const HWND window = handleOf(*injector.get<IWindow*>());
+  constexpr UINT kMessage = WM_APP + 1;
+  std::string calls;
+  detail::MessageHookId second = 0;
+  bool removeSecond = false;
+  const auto hook = [&calls](char name) {
+    return [&calls, name](HWND, UINT message, WPARAM, LPARAM&) -> std::optional<LRESULT> {
+      if (message == kMessage) {
+        calls += name;
+      }
+      return std::nullopt;
+    };
+  };
+  const auto send = [&] {
+    calls.clear();
+    SendMessageW(window, kMessage, 0, 0);
+    return calls;
+  };
+  const detail::MessageHookId first = detail::addMessageHook(window, hook('1'));
+  second = detail::addMessageHook(window, hook('2'));
+  const detail::MessageHookId third =
+      detail::addMessageHook(window, [&](HWND at, UINT message, WPARAM, LPARAM&) -> std::optional<LRESULT> {
+        if (message == kMessage && removeSecond) {
+          detail::removeMessageHook(at, second);  // while the message is on its way to it
+        }
+        return message == kMessage + 1 ? std::optional<LRESULT>{42} : std::nullopt;
+      });
+  EXPECT_EQ(send(), "21");
+  EXPECT_EQ(SendMessageW(window, kMessage + 1, 0, 0), 42);
+  removeSecond = true;
+  EXPECT_EQ(send(), "1");
+
+  // Another wrapper on top (as a screen-reader library adds): ours must stay below it, also
+  // without any hooks of ours, and work again when it is gone.
+  static WNDPROC below;
+  below = reinterpret_cast<WNDPROC>(GetWindowLongPtrW(window, GWLP_WNDPROC));  // NOLINT(performance-no-int-to-ptr)
+  const WNDPROC other = [](HWND at, UINT message, WPARAM w, LPARAM l) { return CallWindowProcW(below, at, message, w, l); };
+  SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(other));
+  detail::removeMessageHook(window, first);
+  EXPECT_EQ(send(), "");
+  detail::removeMessageHook(window, third);
+  EXPECT_EQ(SendMessageW(window, kMessage + 1, 0, 0), 0);
+  EXPECT_EQ(reinterpret_cast<WNDPROC>(GetWindowLongPtrW(window, GWLP_WNDPROC)), other);  // NOLINT(performance-no-int-to-ptr)
+  SetWindowLongPtrW(window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(below));
+  const detail::MessageHookId last = detail::addMessageHook(window, hook('4'));
+  EXPECT_EQ(send(), "4");
+  detail::removeMessageHook(window, last);
+}
+
+TEST(Win32WindowTest, FramesKeepComingInTheSystemsLoops) {
+  fruit::Injector<IWindow, IWindowSystem> injector(getComponent);
+  IWindow& main = *injector.get<IWindow*>();
+  IWindowSystem& system = *injector.get<IWindowSystem*>();
+  const HWND window = handleOf(main);
+  int frames = 0;
+  system.setModalLoopFrame([&frames] { ++frames; });
+  // What such a loop does: dispatches messages, and never returns to pollEvents().
+  const auto framesDuring = [&frames](std::chrono::milliseconds time) {
+    frames = 0;
+    const auto end = std::chrono::steady_clock::now() + time;
+    while (std::chrono::steady_clock::now() < end) {
+      MSG message{};
+      while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE) != 0) {
+        DispatchMessageW(&message);
+      }
+      Sleep(1);
+    }
+    return frames;
+  };
+  constexpr std::chrono::milliseconds kTime{300};
+  EXPECT_EQ(framesDuring(kTime), 0);
+  EXPECT_FALSE(main.isHeldByUser());
+  SendMessageW(window, WM_ENTERSIZEMOVE, 0, 0);
+  EXPECT_TRUE(main.isHeldByUser());
+  EXPECT_GE(framesDuring(kTime), 5);
+  system.pollEvents();
+  SendMessageW(window, WM_EXITSIZEMOVE, 0, 0);
+  EXPECT_FALSE(main.isHeldByUser());
+  system.pollEvents();
+  EXPECT_TRUE(main.hadInput());  // a frame that sees the window let go
+  EXPECT_EQ(framesDuring(kTime), 0);
+
+  // "Move" from the system menu: the menu's loop may end after the other began.
+  SendMessageW(window, WM_ENTERMENULOOP, 0, 0);
+  EXPECT_FALSE(main.isHeldByUser());
+  EXPECT_GE(framesDuring(kTime), 5);
+  SendMessageW(window, WM_ENTERSIZEMOVE, 0, 0);
+  SendMessageW(window, WM_EXITMENULOOP, 0, 0);
+  EXPECT_GE(framesDuring(kTime), 5);
+  SendMessageW(window, WM_EXITSIZEMOVE, 0, 0);
+  EXPECT_EQ(framesDuring(kTime), 0);
+
+  // The frame may close the window whose loop it runs in, and end the calls altogether.
+  std::unique_ptr<IWindow> tool = system.createWindow({.title = "tool", .width = 200, .height = 150, .visible = false});
+  system.setModalLoopFrame([&] {
+    ++frames;
+    tool.reset();
+    system.setModalLoopFrame({});
+  });
+  SendMessageW(handleOf(*tool), WM_ENTERSIZEMOVE, 0, 0);
+  EXPECT_EQ(framesDuring(kTime), 1);
+  EXPECT_EQ(tool, nullptr);
+}
+
+TEST(Win32WindowTest, AMonitorWithAnotherScaleGetsExactlyTheLogicalSize) {
+  fruit::Injector<IWindow, IWindowSystem> injector(getComponent);
+  IWindowSystem& system = *injector.get<IWindowSystem*>();
+  const std::unique_ptr<IWindow> tool = system.createWindow({.title = "tool", .width = 301, .height = 201, .visible = false});
+  const HWND window = handleOf(*tool);
+  EXPECT_EQ(tool->contentScale(), static_cast<float>(GetDpiForWindow(window)) / 96.0F);
+  for (const UINT dpi : {96U, 120U, 144U, 192U}) {
+    SIZE size{};
+    EXPECT_NE(SendMessageW(window, WM_GETDPISCALEDSIZE, dpi, reinterpret_cast<LPARAM>(&size)), 0);
+    RECT frame{};
+    AdjustWindowRectExForDpi(&frame, static_cast<DWORD>(GetWindowLongPtrW(window, GWL_STYLE)), FALSE,
+                             static_cast<DWORD>(GetWindowLongPtrW(window, GWL_EXSTYLE)), dpi);
+    const glm::vec2 content{static_cast<float>(size.cx - (frame.right - frame.left)),
+                            static_cast<float>(size.cy - (frame.bottom - frame.top))};
+    const float scale = static_cast<float>(dpi) / 96.0F;
+    EXPECT_EQ(content, glm::round(glm::vec2{301, 201} * scale)) << dpi;
+    EXPECT_EQ(glm::round(content / scale), glm::vec2(301, 201)) << dpi;
+  }
+}
+
+TEST(Win32WindowTest, TheSmallestSizeOfTheOldScaleDoesNotHoldBackTheNewOne) {
+  fruit::Injector<IWindow, IWindowSystem> injector(getComponent);
+  IWindowSystem& system = *injector.get<IWindowSystem*>();
+  const std::unique_ptr<IWindow> tool = system.createWindow({.title = "tool", .width = 300, .height = 200, .visible = false});
+  tool->setMinimumSize({300, 200});
+  const HWND window = handleOf(*tool);
+  // Half as large, as a monitor with half the scale asks for. A hook sees what GLFW made of
+  // it before the smallest size is set anew (which makes it larger again: in Wine the window's
+  // scale stays as it was).
+  int smallest = 100000;
+  const detail::MessageHookId hook =
+      detail::addMessageHook(window, [&smallest](HWND at, UINT message, WPARAM, LPARAM&) -> std::optional<LRESULT> {
+        if (message == WM_SIZE) {
+          RECT content{};
+          GetClientRect(at, &content);
+          smallest = std::min(smallest, static_cast<int>(content.right));
+        }
+        return std::nullopt;
+      });
+  RECT outer{};
+  GetWindowRect(window, &outer);
+  RECT suggested{outer.left, outer.top, outer.left + ((outer.right - outer.left) / 2), outer.top + ((outer.bottom - outer.top) / 2)};
+  SendMessageW(window, WM_DPICHANGED, MAKEWPARAM(96, 96), reinterpret_cast<LPARAM>(&suggested));
+  detail::removeMessageHook(window, hook);
+  EXPECT_LT(smallest, static_cast<int>(200 * tool->contentScale()));
+  system.pollEvents();
+  EXPECT_GE(tool->framebufferSize().width, static_cast<int>(300 * tool->contentScale()));
+}
+#endif
 
 #if defined(__APPLE__)
 template <typename Result = void, typename... Args>

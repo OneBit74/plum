@@ -465,6 +465,28 @@ TEST_F(SandboxTest, TheMirrorWindowSharesTheSettingsStates) {
   expectReport("mirror closed \\(button\\)");
 }
 
+TEST_F(SandboxTest, TheMirrorSentOffTheScreenComesBack) {
+  testing_support::FakeWindowSystem system{1.0F};
+  system.setDisplays({{.name = "Screen", .size = {1500, 1000}, .workPosition = {0, 25}, .workSize = {1500, 975}, .primary = true}});
+  sandbox::windowSystem = &system;
+  ui->setWindowSystem(&system, &window);
+  click("MirrorButton");
+  expectReport("mirror opened");
+  frames(3);
+  testing_support::FakeWindow& mirror = *system.made.at(0);
+  mirror.pointerState = {.position = at("MirrorAway"), .primaryDown = true, .inside = true};
+  frame();
+  mirror.pointerState.primaryDown = false;
+  frame();
+  expectReport("mirror sent away");
+  expectReport("mirror back on screen at \\d+, \\d+");
+  EXPECT_EQ(mirror.movedOntoScreen, 1);
+  EXPECT_LE(mirror.place.x + mirror.logicalSize().x, 1500.0F);
+  sandbox::windowSystem = nullptr;
+  scene.reset();  // before the window system goes
+  ui.reset();
+}
+
 TEST_F(SandboxTest, AMiddleClickClosesAClosableTab) {
   const glm::vec2 tab = at("GalleryTabs", {-1.0F, -1.0F}) + glm::vec2{25, 12};
   move(tab);

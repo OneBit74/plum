@@ -46,7 +46,7 @@ class Application {
   /// input, pauses only when none can be seen and limits the frame rate by whether any has
   /// the focus. The main window still ends the loop when it closes. While the OS runs an
   /// event loop of its own (macOS: a press held on a window's close button, resizing by an
-  /// edge), the window system calls back and run() keeps drawing frames from there.
+  /// edge; Windows: moving and resizing, the system menu), the window system calls back and run() keeps drawing frames from there.
   void setWindowSystem(IWindowSystem* system);
 
   void setOnDemand(bool onDemand) { onDemand_ = onDemand; }
