@@ -114,7 +114,7 @@ void TreeCommands::run(const TreeCommand& chosen) {
 }
 
 // Keys on the tree for structure editing (Delete, and with the platform's primary
-// modifier D, C, X, V; Alt+Up/Down move among the siblings).
+// modifier D, C, X, V). Alt+arrows are the tree's own: they come as TreeItemDropped.
 void TreeCommands::onKey(KeyInput& input) {
   const KeyEvent& key = input.event;
   if (key.action == KeyAction::Release) {
@@ -122,7 +122,6 @@ void TreeCommands::onKey(KeyInput& input) {
   }
   const ShortcutStyle style = shortcutStyleOf(state_.window.world());
   const bool primary = primaryModifier(key.modifiers, style) && !key.modifiers.alt && !key.modifiers.shift;
-  const bool alt = key.modifiers.alt && !key.modifiers.control && !key.modifiers.super && !key.modifiers.shift;
   std::optional<TreeMenu> command;
   if (key.key == Key::Delete && key.modifiers == KeyModifiers{}) {
     command = TreeMenu::Delete;
@@ -134,10 +133,6 @@ void TreeCommands::onKey(KeyInput& input) {
     command = TreeMenu::Cut;
   } else if (primary && key.key == Key::V) {
     command = TreeMenu::Paste;
-  } else if (alt && key.key == Key::Up) {
-    command = TreeMenu::MoveUp;
-  } else if (alt && key.key == Key::Down) {
-    command = TreeMenu::MoveDown;
   }
   if (command) {
     input.handled = true;

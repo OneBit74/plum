@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -13,6 +14,7 @@
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/selection.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/platform/menu.hpp"
 #include "plum/render/path.hpp"
@@ -601,6 +603,12 @@ struct TreeIcon {
 /// label starts with the typed letters (within a second of each other). Selection follows
 /// focus. Collapsing the item around the selected one selects it.
 ///
+/// Several items (`selection.mode` Multiple), as in a ListView: Ctrl (Cmd on a Mac) with a
+/// click adds or removes an item, Shift takes all rows from the anchor; Shift with
+/// Up/Down/Home/End extends, Ctrl with them only goes there (not on a Mac), Space adds or
+/// removes, Ctrl+A takes every shown item. Items that a collapse by the user hides leave the
+/// selection, the collapsed one takes their place.
+///
 /// Rows are kept per key: when `items` change, rows of items still shown stay the same
 /// entities (focus stays), only changed rows are updated. Set `items`, `expanded` and
 /// `selected` from code to change the tree; user changes emit TreeExpanded and
@@ -608,14 +616,20 @@ struct TreeIcon {
 struct TreeView {
   std::vector<TreeItem> items{};          // depth first (see TreeItem::depth)
   std::vector<std::uint64_t> expanded{};  // keys of the expanded items
-  std::optional<std::uint64_t> selected{};
+  std::optional<std::uint64_t> selected{};  // the current item: where the user is
+  /// Which items are chosen besides `selected`, which is its current item then; unused while
+  /// its mode is None (`selected` is the selection). Code may set either: a new `selected`
+  /// chooses that item alone, a change here moves `selected` to its current item.
+  ItemSelection selection{};
   float size{0.0F};     // text size, pixels per em; 0: the theme's textSize
   float indent{16.0F};  // per depth level, pixels
   /// Rows can be dragged onto other rows: a line between rows or the row tinted shows
   /// where the item would go, and the release asks for it (TreeItemDropped); Escape cancels
   /// the drag. The scroll container around the tree scrolls while the pointer is at its
-  /// edge, and a collapsed item held over for 0.7 seconds opens. Nothing moves
-  /// by itself: the application changes `items`.
+  /// edge, and a collapsed item held over for 0.7 seconds opens. Alt+Up/Down ask to move
+  /// the current item past the one before or after it, Alt+Left out of its parent and
+  /// Alt+Right into the item before it, with the same event. A chosen item takes all
+  /// chosen ones along. Nothing moves by itself: the application changes `items`.
   bool draggable{false};
   /// Items can be dragged out of the tree: while one is, and at its release, the tree emits
   /// TreeItemDragged, and the application shows and does what it wants with it.
@@ -631,7 +645,8 @@ struct TreeView {
   /// keys in the same frame count from here).
   std::optional<std::uint64_t> pendingFocus{};
 };
-/// Emitted on a TreeView when the user selected another item.
+/// Emitted on a TreeView when the user selected another item, or (`selection`) changed which
+/// are chosen: `key` is where, TreeView::selection has them all.
 struct TreeSelectionChanged {
   std::uint64_t key{0};
 };
@@ -649,11 +664,16 @@ struct TreeActivated {
 enum class TreeDropPlace : std::uint8_t { Before, After, Inside };
 /// Emitted on a draggable TreeView when the user dropped item `key` on item `target`: in
 /// the upper quarter of its row Before it, in the lower quarter After it, else Inside it
-/// (as its child). Never on the item itself or inside it.
+/// (as its child). Never on an item that is moved or inside one. Alt+arrows and screen readers
+/// ask for the same.
 struct TreeItemDropped {
   std::uint64_t key{0};
   std::uint64_t target{0};
   TreeDropPlace place{TreeDropPlace::Inside};
+  /// All items to move, from the top of the tree down: `key` alone, or every chosen item when
+  /// `key` is one (without those inside another of them, which go along with it). Trees
+  /// without several chosen items need `key` only.
+  std::vector<std::uint64_t> keys{};
 };
 /// Emitted on a TreeView with `dragOut` in every update while the user drags item `key`
 /// (once the pointer moved 4 pixels), and once more when it is let go or Escape cancels the
@@ -663,6 +683,7 @@ struct TreeItemDragged {
   glm::vec2 position{0.0F};  // the pointer, logical window pixels
   bool released{false};
   bool cancelled{false};
+  std::vector<std::uint64_t> keys{};  // all items that are dragged, as TreeItemDropped::keys
 };
 /// Tag on the part that shows where a dragged item would go.
 struct TreeDropMarker {};
@@ -670,6 +691,9 @@ struct TreeDropMarker {};
 /// its last child), for a TreeItemDropped the application agrees to; depths follow. False
 /// (nothing changes) when either is missing or `target` is `key` or inside it.
 bool moveTreeItem(flecs::entity tree, std::uint64_t key, std::uint64_t target, TreeDropPlace place);
+/// ... several (TreeItemDropped::keys), which stand together there in the order they had.
+/// Keys that are no items are passed over, items inside another of them go along with it.
+bool moveTreeItems(flecs::entity tree, std::span<const std::uint64_t> keys, std::uint64_t target, TreeDropPlace place);
 /// On each row of a TreeView: its item's key and index in `TreeView::items`.
 struct TreeRow {
   std::uint64_t key{0};

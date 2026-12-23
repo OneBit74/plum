@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
-// Tree view: rows for the visible items, kept per key; expand/collapse, selection, keyboard.
+// Tree view: rows for the visible items, kept per key; expand/collapse, selection, keyboard,
+// moving items by dragging, by keys and for screen readers.
 #include "widget_parts.hpp"
 #include "../double_click.hpp"
 #include "access_kinds.hpp"
@@ -8,7 +9,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <optional>
+#include <span>
 #include <unordered_set>
 #include <utility>
 
@@ -21,6 +24,7 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/selection.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/text/utf8.hpp"
 
@@ -55,6 +59,7 @@ struct TreeViewSeen {
   std::vector<TreeItem> items;
   std::vector<std::uint64_t> expanded;
   std::optional<std::uint64_t> selected;
+  ItemSelection selection;
   std::vector<TreeIcon> icons;
   glm::vec4 iconColor{0.0F};      // the theme's, for icons without their own
   glm::vec4 selectedColor{0.0F};  // ... for the selected row's icon
@@ -120,6 +125,136 @@ bool isInside(const std::vector<TreeItem>& items, std::size_t item, std::size_t 
   return false;
 }
 
+// The end of item `i` with its subtree (the items after it that are deeper).
+std::size_t subtreeEnd(const std::vector<TreeItem>& items, std::size_t i) {
+  std::size_t end = i + 1;
+  while (end < items.size() && items[end].depth > items[i].depth) {
+    ++end;
+  }
+  return end;
+}
+
+// The keys of the shown items, in order.
+std::vector<std::uint64_t> shownKeys(const TreeView& tree) {
+  std::vector<std::uint64_t> keys;
+  for (const std::size_t i : visibleItems(tree)) {
+    keys.push_back(tree.items[i].key);
+  }
+  return keys;
+}
+
+// --- Several chosen items (TreeView::selection) ---
+
+bool choosesSeveral(const TreeView& tree) { return tree.selection.mode == SelectionMode::Multiple; }
+
+// Those of `keys` that are items, as they are listed, without those inside another of them.
+std::vector<std::uint64_t> outermost(const std::vector<TreeItem>& items, std::span<const std::uint64_t> keys) {
+  const std::unordered_set<std::uint64_t> wanted(keys.begin(), keys.end());
+  std::vector<std::uint64_t> found;
+  for (std::size_t i = 0; i < items.size();) {
+    if (wanted.contains(items[i].key)) {
+      found.push_back(items[i].key);
+      i = subtreeEnd(items, i);
+    } else {
+      ++i;
+    }
+  }
+  return found;
+}
+
+// What moves when the user moves `key`: all chosen items when it is one of them, else it alone.
+std::vector<std::uint64_t> movedWith(const TreeView& tree, std::uint64_t key) {
+  if (choosesSeveral(tree) && isSelected(tree.selection, key)) {
+    return outermost(tree.items, tree.selection.keys);
+  }
+  return outermost(tree.items, std::span{&key, 1});
+}
+
+// The item of `moved` that `item` is or is inside of.
+std::optional<std::size_t> movedAround(const std::vector<TreeItem>& items, std::size_t item, const std::vector<std::uint64_t>& moved) {
+  for (std::optional<std::size_t> i = item; i; i = parentOf(items, *i)) {
+    if (std::ranges::contains(moved, items[*i].key)) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
+// `selected` and the current item of `selection` are one: code may have set either since the
+// rows were built for `seen`.
+void followSelection(TreeView& t, const TreeViewSeen& seen) {
+  if (t.selection.mode == SelectionMode::None) {
+    return;
+  }
+  const bool empty = t.selection.keys.empty() && !t.selection.current;
+  const bool newSelected = t.selected != seen.selected;
+  if (t.selection != seen.selection && !(empty && newSelected && t.selected)) {
+    t.selected = currentItem(t.selection);
+  } else if (newSelected) {
+    t.selection.current = t.selected;
+    t.selection.anchor = t.selected;
+    t.selection.keys.clear();
+    if (t.selected) {
+      t.selection.keys.push_back(*t.selected);
+    }
+  }
+}
+
+// The current item of several is gone from the tree: the next one that was shown after it and
+// still is there takes its place, else the last before it.
+void replaceCurrent(TreeView& t, const TreeViewSeen& seen) {
+  if (t.selection.mode == SelectionMode::None || !t.selected || indexOf(t, *t.selected) || t.items == seen.items) {
+    return;
+  }
+  const std::vector<std::uint64_t> before = shownKeys({.items = seen.items, .expanded = seen.expanded});
+  const std::vector<std::uint64_t> now = shownKeys(t);
+  const std::unordered_set<std::uint64_t> still(now.begin(), now.end());
+  const auto isThere = [&](std::uint64_t key) { return still.contains(key); };
+  const auto at = std::ranges::find(before, *t.selected);
+  if (at == before.end()) {
+    return;  // it never was one (yet)
+  }
+  std::optional<std::uint64_t> next;
+  if (const auto after = std::find_if(at, before.end(), isThere); after != before.end()) {
+    next = *after;
+  } else if (const auto last = std::find_if(std::make_reverse_iterator(at), before.rend(), isThere); last != before.rend()) {
+    next = *last;
+  }
+  if (next) {
+    t.selected = next;
+    t.selection.current = next;
+  }
+}
+
+// `key` was collapsed by the user: chosen items inside it are out of sight now, and it is
+// chosen in their place (an action on them all would reach what is not seen). Returns whether
+// what is chosen changed.
+bool chooseCollapsed(TreeView& t, std::uint64_t key) {
+  const std::optional<std::size_t> item = indexOf(t, key);
+  if (!item) {
+    return false;
+  }
+  std::unordered_set<std::uint64_t> hidden;
+  for (std::size_t i = *item + 1; i < subtreeEnd(t.items, *item); ++i) {
+    hidden.insert(t.items[i].key);
+  }
+  const auto isHidden = [&](std::uint64_t k) { return hidden.contains(k); };
+  if (t.selected && isHidden(*t.selected)) {
+    t.selected = key;
+    t.selection.current = key;
+  }
+  if (t.selection.anchor && isHidden(*t.selection.anchor)) {
+    t.selection.anchor = key;
+  }
+  if (std::erase_if(t.selection.keys, isHidden) == 0) {
+    return false;
+  }
+  if (!isSelected(t.selection, key)) {
+    t.selection.keys.push_back(key);
+  }
+  return true;
+}
+
 flecs::entity rowOf(flecs::entity tree, std::uint64_t key) {
   flecs::entity found;
   if (!tree.is_valid()) {
@@ -133,9 +268,31 @@ flecs::entity rowOf(flecs::entity tree, std::uint64_t key) {
   return found;
 }
 
-void select(flecs::entity tree, std::uint64_t key, bool focus) {
+// The item the keyboard acts on: the one focus is moving to, else the focused row's, else
+// the selected one.
+std::optional<std::uint64_t> currentKey(flecs::entity tree) {
+  std::optional<std::uint64_t> key = tree.get<TreeView>().pendingFocus;
+  if (key) {
+    return key;
+  }
+  tree.children([&](flecs::entity row) {
+    if (const TreeRow* r = row.try_get<TreeRow>(); r != nullptr && row.has<Focused>()) {
+      key = r->key;
+    }
+  });
+  return key ? key : tree.get<TreeView>().selected;
+}
+
+// `gesture` counts in a tree that lets the user choose several.
+void select(flecs::entity tree, std::uint64_t key, bool focus, SelectionGesture gesture = {}) {
   TreeView& t = tree.ensure<TreeView>();
-  const bool changed = t.selected != key;
+  bool changed = t.selected != key;
+  if (t.selection.mode != SelectionMode::None) {
+    if (gesture.extend && !t.selection.anchor && !currentItem(t.selection)) {
+      t.selection.anchor = currentKey(tree);  // the focused row, where nothing is selected yet
+    }
+    changed = selectItem(t.selection, gesture.extend ? shownKeys(t) : std::vector<std::uint64_t>{}, key, gesture);
+  }
   t.selected = key;
   if (focus) {
     t.pendingFocus = key;  // updateTreeView() asks for it once the row exists
@@ -147,7 +304,7 @@ void select(flecs::entity tree, std::uint64_t key, bool focus) {
 }
 
 // Expands or collapses `key` for the user: emits TreeExpanded; collapsing the item around
-// the selected one selects it (the selected row would disappear).
+// a selected one selects it (the selected row would disappear).
 void setExpandedByUser(flecs::entity tree, std::uint64_t key, bool expanded) {
   TreeView& t = tree.ensure<TreeView>();
   if (treeExpanded(t, key) == expanded) {
@@ -159,6 +316,7 @@ void setExpandedByUser(flecs::entity tree, std::uint64_t key, bool expanded) {
     std::erase(t.expanded, key);
   }
   bool selectCollapsed = false;
+  bool chosenChanged = false;
   bool focusInside = false;
   if (!expanded && t.selected) {
     const std::optional<std::size_t> item = indexOf(t, key);
@@ -166,10 +324,22 @@ void setExpandedByUser(flecs::entity tree, std::uint64_t key, bool expanded) {
     selectCollapsed = item && selected && isInside(t.items, *selected, *item);
     tree.children([&](flecs::entity row) { focusInside = focusInside || (row.has<TreeRow>() && row.has<Focused>()); });
   }
+  if (!expanded && t.selection.mode != SelectionMode::None) {
+    chosenChanged = chooseCollapsed(t, key);
+    if (selectCollapsed && focusInside) {
+      t.pendingFocus = key;
+    }
+    selectCollapsed = false;  // that was it
+  }
   tree.modified<TreeView>();
   tree.emit<TreeExpanded>({key, expanded});
+  if (!alive(tree)) {
+    return;
+  }
   if (selectCollapsed) {
     select(tree, key, focusInside);
+  } else if (chosenChanged) {
+    tree.emit<TreeSelectionChanged>({key});
   }
 }
 
@@ -200,33 +370,20 @@ void onRowClick(flecs::entity row, Click& click) {
     setExpandedByUser(tree, key, !treeExpanded(t, key));
     return;
   }
+  const SelectionGesture gesture = choosesSeveral(t) ? selectionGesture(click.modifiers, shortcutStyleOf(tree.world())) : SelectionGesture{};
+  const bool plain = gesture == SelectionGesture{};
   const float now = widgetSeconds(tree.world());
-  const bool twice = t.lastClickKey == key && t.lastClickTime >= 0.0F && now - t.lastClickTime < kDoubleClickSeconds;
+  const bool twice = plain && t.lastClickKey == key && t.lastClickTime >= 0.0F && now - t.lastClickTime < kDoubleClickSeconds;
   TreeView& state = tree.ensure<TreeView>();
   state.lastClickKey = key;
-  state.lastClickTime = twice ? -1.0F : now;
-  select(tree, key, true);
+  state.lastClickTime = twice || !plain ? -1.0F : now;
+  select(tree, key, true, gesture);
   if (twice) {
     if (parent) {
       setExpandedByUser(tree, key, !treeExpanded(tree.get<TreeView>(), key));
     }
     tree.emit<TreeActivated>({key});
   }
-}
-
-// The item the keyboard acts on: the one focus is moving to, else the focused row's, else
-// the selected one.
-std::optional<std::uint64_t> currentKey(flecs::entity tree) {
-  std::optional<std::uint64_t> key = tree.get<TreeView>().pendingFocus;
-  if (key) {
-    return key;
-  }
-  tree.children([&](flecs::entity row) {
-    if (const TreeRow* r = row.try_get<TreeRow>(); r != nullptr && row.has<Focused>()) {
-      key = r->key;
-    }
-  });
-  return key ? key : tree.get<TreeView>().selected;
 }
 
 // Escape: ends the drag of a row without a drop, though the button is still down. False if
@@ -246,9 +403,165 @@ bool cancelRowDrag(flecs::entity tree) {
   }
   tree.children([](flecs::entity row) { row.remove<ScrollsAtEdges>(); });
   if (tree.get<TreeView>().dragOut) {
-    tree.emit<TreeItemDragged>({.key = key, .position = tree.world().get<PointerPosition>().position, .cancelled = true});
+    tree.emit<TreeItemDragged>({.key = key, .position = tree.world().get<PointerPosition>().position, .cancelled = true, .keys = drag->keys});
   }
   return true;
+}
+
+// --- Moving items by keys and for screen readers ---
+
+enum class MoveTo : std::uint8_t { Before,
+                                   After,
+                                   Out,
+                                   Into };  // as TreeItemDropped, relative to where it is
+
+// The item next to `i` with the same parent, before (`step` -1) or after it (1), that is
+// none of `moved`.
+std::optional<std::size_t> siblingBeside(const std::vector<TreeItem>& items, std::size_t i, int step, const std::vector<std::uint64_t>& moved) {
+  const int depth = items[i].depth;
+  const auto count = static_cast<std::ptrdiff_t>(items.size());
+  for (std::ptrdiff_t j = static_cast<std::ptrdiff_t>(i) + step; j >= 0 && j < count; j += step) {
+    const TreeItem& item = items[static_cast<std::size_t>(j)];
+    if (item.depth < depth) {
+      break;
+    }
+    if (item.depth == depth && !std::ranges::contains(moved, item.key)) {
+      return static_cast<std::size_t>(j);
+    }
+  }
+  return std::nullopt;
+}
+
+// The drop that moves `key` (with all that go with it) one place that way; nullopt: there is
+// none.
+std::optional<TreeItemDropped> dropFor(const TreeView& t, std::uint64_t key, MoveTo to) {
+  const std::optional<std::size_t> item = indexOf(t, key);
+  if (!item) {
+    return std::nullopt;
+  }
+  std::vector<std::uint64_t> moved = movedWith(t, key);
+  const std::optional<std::size_t> top = movedAround(t.items, *item, moved);
+  if (!top) {
+    return std::nullopt;
+  }
+  std::optional<std::size_t> target;
+  TreeDropPlace place = TreeDropPlace::After;
+  switch (to) {
+    case MoveTo::Before:
+      target = siblingBeside(t.items, *top, -1, moved);
+      place = TreeDropPlace::Before;
+      break;
+    case MoveTo::After:
+      target = siblingBeside(t.items, *top, 1, moved);
+      break;
+    case MoveTo::Out:
+      target = parentOf(t.items, *top);
+      break;
+    case MoveTo::Into:
+      target = siblingBeside(t.items, *top, -1, moved);
+      place = TreeDropPlace::Inside;
+      break;
+  }
+  if (!target) {
+    return std::nullopt;
+  }
+  return TreeItemDropped{.key = key, .target = t.items[*target].key, .place = place, .keys = std::move(moved)};
+}
+
+// Asks for that move, as the drag there would.
+void moveByUser(flecs::entity tree, std::uint64_t key, MoveTo to) {
+  if (!tree.get<TreeView>().draggable || tree.get<TreeDrag>().dragging) {
+    return;
+  }
+  std::optional<TreeItemDropped> drop = dropFor(tree.get<TreeView>(), key, to);
+  if (drop && drop->place == TreeDropPlace::Inside) {
+    // The item stays in sight: what it goes into is open, as a drag held over it opens it.
+    const TreeView& t = tree.get<TreeView>();
+    const std::optional<std::size_t> onto = indexOf(t, drop->target);
+    if (onto && hasChildrenAt(t.items, *onto)) {
+      setExpandedByUser(tree, drop->target, true);
+      if (!alive(tree)) {
+        return;
+      }
+      drop = dropFor(tree.get<TreeView>(), key, to);  // the handler may have changed the items
+    } else if (!treeExpanded(t, drop->target)) {
+      tree.ensure<TreeView>().expanded.push_back(drop->target);  // no news: it shows no arrow yet
+      tree.modified<TreeView>();
+    }
+  }
+  if (!drop) {
+    return;
+  }
+  tree.ensure<TreeDrag>().reveal = key;
+  tree.emit<TreeItemDropped>(*drop);
+}
+
+std::optional<MoveTo> moveOfKey(const KeyEvent& key) {
+  if (key.modifiers != KeyModifiers{.alt = true}) {
+    return std::nullopt;
+  }
+  switch (key.key) {
+    case Key::Up:
+      return MoveTo::Before;
+    case Key::Down:
+      return MoveTo::After;
+    case Key::Left:
+      return MoveTo::Out;
+    case Key::Right:
+      return MoveTo::Into;
+    default:
+      return std::nullopt;
+  }
+}
+
+// --- Keyboard ---
+
+// A key as the tree takes it.
+struct TreeKey {
+  Key key{};
+  SelectionGesture gesture{};
+};
+
+// nullopt: with these modifiers it is someone else's shortcut.
+std::optional<TreeKey> treeKey(const TreeView& t, const KeyEvent& event, ShortcutStyle style) {
+  KeyModifiers held = event.modifiers;
+  if (!choosesSeveral(t)) {
+    return held == KeyModifiers{} ? std::optional{TreeKey{.key = event.key}} : std::nullopt;
+  }
+  const bool mac = style == ShortcutStyle::Mac;
+  if (held.alt || (mac ? held.control : held.super)) {
+    return std::nullopt;
+  }
+  Key key = event.key;
+  if (mac && held.super && (key == Key::Up || key == Key::Down)) {
+    key = key == Key::Up ? Key::Home : Key::End;
+    held.super = false;
+  }
+  return TreeKey{.key = key, .gesture = selectionGesture(held, style)};
+}
+
+// Goes to `key` and selects it as `gesture` says; Ctrl alone only goes there.
+void goTo(flecs::entity tree, std::uint64_t key, SelectionGesture gesture) {
+  if (!gesture.toggle || gesture.extend) {
+    select(tree, key, true, gesture);
+    return;
+  }
+  TreeView& t = tree.ensure<TreeView>();
+  t.selected = key;
+  t.selection.current = key;
+  t.pendingFocus = key;
+  tree.modified<TreeView>();
+}
+
+void selectAll(flecs::entity tree) {
+  TreeView& t = tree.ensure<TreeView>();
+  if (selectAllItems(t.selection, shownKeys(t))) {
+    const std::uint64_t current = t.selected.value_or(t.selection.keys.front());
+    t.selected = current;
+    t.selection.current = current;
+    tree.modified<TreeView>();
+    tree.emit<TreeSelectionChanged>({current});
+  }
 }
 
 void onTreeKey(flecs::entity tree, KeyInput& input) {
@@ -256,10 +569,24 @@ void onTreeKey(flecs::entity tree, KeyInput& input) {
     input.handled = true;
     return;
   }
-  if (input.event.action == KeyAction::Release || input.event.modifiers != KeyModifiers{}) {
+  if (input.event.action == KeyAction::Release) {
     return;
   }
   const TreeView& t = tree.get<TreeView>();
+  if (const std::optional<MoveTo> to = t.draggable ? moveOfKey(input.event) : std::nullopt) {
+    input.handled = true;
+    // The selected item, also when code selected another than the focused row's.
+    if (const std::optional<std::uint64_t> current = t.selected ? t.selected : currentKey(tree)) {
+      moveByUser(tree, *current, *to);
+    }
+    return;
+  }
+  const std::optional<TreeKey> pressed = treeKey(t, input.event, shortcutStyleOf(tree.world()));
+  if (!pressed) {
+    return;
+  }
+  const auto [key, gesture] = *pressed;
+  const bool plain = gesture == SelectionGesture{};
   const std::vector<std::size_t> shown = visibleItems(t);
   if (shown.empty()) {
     return;
@@ -270,12 +597,23 @@ void onTreeKey(flecs::entity tree, KeyInput& input) {
   const std::ptrdiff_t pos = at == shown.end() ? -1 : at - shown.begin();
   const auto count = static_cast<std::ptrdiff_t>(shown.size());
   const auto keyAt = [&](std::ptrdiff_t p) { return t.items[shown[static_cast<std::size_t>(p)]].key; };
-  switch (input.event.key) {
-    case Key::Down: select(tree, keyAt(pos < 0 ? 0 : std::min(pos + 1, count - 1)), true); break;
-    case Key::Up: select(tree, keyAt(pos < 0 ? 0 : std::max(pos - 1, std::ptrdiff_t{0})), true); break;
-    case Key::Home: select(tree, keyAt(0), true); break;
-    case Key::End: select(tree, keyAt(count - 1), true); break;
+  switch (key) {
+    case Key::Down:
+      goTo(tree, keyAt(pos < 0 ? 0 : std::min(pos + 1, count - 1)), gesture);
+      break;
+    case Key::Up:
+      goTo(tree, keyAt(pos < 0 ? 0 : std::max(pos - 1, std::ptrdiff_t{0})), gesture);
+      break;
+    case Key::Home:
+      goTo(tree, keyAt(0), gesture);
+      break;
+    case Key::End:
+      goTo(tree, keyAt(count - 1), gesture);
+      break;
     case Key::Right:
+      if (!plain) {
+        return;
+      }
       if (pos >= 0 && hasChildrenAt(t.items, *index)) {
         if (!treeExpanded(t, *current)) {
           setExpandedByUser(tree, *current, true);
@@ -285,6 +623,9 @@ void onTreeKey(flecs::entity tree, KeyInput& input) {
       }
       break;
     case Key::Left:
+      if (!plain) {
+        return;
+      }
       if (pos >= 0) {
         if (hasChildrenAt(t.items, *index) && treeExpanded(t, *current)) {
           setExpandedByUser(tree, *current, false);
@@ -299,9 +640,18 @@ void onTreeKey(flecs::entity tree, KeyInput& input) {
       }
       break;
     case Key::Space:
-      if (pos >= 0) {
+      if (pos >= 0 && !choosesSeveral(t)) {
         select(tree, *current, true);
+      } else if (pos >= 0 && input.event.action == KeyAction::Press) {
+        // Also without Ctrl: Ctrl+Space and Cmd+Space are the system's on a Mac.
+        select(tree, *current, true, {.toggle = !gesture.extend, .extend = gesture.extend});
       }
+      break;
+    case Key::A:
+      if (!gesture.toggle || gesture.extend) {
+        return;
+      }
+      selectAll(tree);
       break;
     default: return;
   }
@@ -473,6 +823,7 @@ void onRowHeld(flecs::entity row, const PointerHeld& held) {
   }
   if (!drag.dragging && !drag.cancelled && glm::distance(held.position, drag.start) >= kDragStart) {
     drag.dragging = true;
+    drag.keys = movedWith(tree.get<TreeView>(), drag.key);
     if (tree.get<TreeView>().draggable) {
       row.add<ScrollsAtEdges>();
     }
@@ -486,8 +837,8 @@ void onRowHeld(flecs::entity row, const PointerHeld& held) {
       const std::uint64_t target = at->first.get<TreeRow>().key;
       const std::optional<std::size_t> item = indexOf(t, drag.key);
       const std::optional<std::size_t> onto = indexOf(t, target);
-      // Not onto itself nor into its own subtree.
-      if (item && onto && *item != *onto && !isInside(t.items, *onto, *item)) {
+      // Not onto what is moved nor into its subtree.
+      if (item && onto && !movedAround(t.items, *onto, drag.keys)) {
         drag.target = target;
         drag.place = at->second;
         over = at->first;
@@ -499,7 +850,7 @@ void onRowHeld(flecs::entity row, const PointerHeld& held) {
     }
   }
   if (drag.dragging && tree.get<TreeView>().dragOut) {
-    tree.emit<TreeItemDragged>({.key = drag.key, .position = held.position, .released = held.released});
+    tree.emit<TreeItemDragged>({.key = drag.key, .position = held.position, .released = held.released, .keys = drag.keys});
   }
   if (!held.released) {
     tree.set<TreeDrag>(drag);
@@ -522,7 +873,8 @@ void onRowHeld(flecs::entity row, const PointerHeld& held) {
     });
     tree.ensure<TreeView>().lastClickTime = -1.0F;  // a drag is no first click
     if (drag.target) {
-      tree.emit<TreeItemDropped>({.key = drag.key, .target = *drag.target, .place = drag.place});
+      // (Items may have gone since the drag began.)
+      tree.emit<TreeItemDropped>({.key = drag.key, .target = *drag.target, .place = drag.place, .keys = outermost(tree.get<TreeView>().items, drag.keys)});
     }
   }
 }
@@ -641,6 +993,7 @@ struct RowLook {
   glm::vec4 iconColor{0.0F};      // for icons without their own
   glm::vec4 selectedColor{0.0F};  // on the selected row's accent color, where its own might not be seen
   bool restyleIcons{false};
+  const std::unordered_set<std::uint64_t>* chosen{nullptr};  // TreeView::selection's; null: TreeView::selected is
 };
 
 // Brings a row up to item `i`, touching only what changed.
@@ -660,7 +1013,7 @@ void updateRow(flecs::entity row, const TreeView& t, std::size_t i, const RowLoo
                         : treeExpanded(t, item.key) ? std::string{kExpandedArrow}
                                                     : std::string{kCollapsedArrow});
   setLabel(parts.label, item.label);
-  const bool selected = t.selected == item.key;
+  const bool selected = look.chosen != nullptr ? look.chosen->contains(item.key) : t.selected == item.key;
   showIcon(row, parts, t, item.icon, look.style.size, selected ? std::optional{look.selectedColor} : std::nullopt,
            look.iconColor, look.restyleIcons || parts.selected != selected);
   const bool restyled = parts.selected != selected;
@@ -742,8 +1095,39 @@ TreeSets treeSets(const std::vector<TreeItem>& items) {
   return sets;
 }
 
+// What all rows of a tree need.
+struct TreeAccess {
+  TreeSets sets;
+  std::unordered_set<std::uint64_t> chosen;  // unused without TreeView::selection
+};
+
+TreeAccess treeAccess(const TreeView& tree) {
+  return {.sets = treeSets(tree.items), .chosen = {tree.selection.keys.begin(), tree.selection.keys.end()}};
+}
+
 std::optional<AccessDescription> describeTree(flecs::entity tree, AccessBuild& /*build*/) {
-  return accessGroup(tree, AccessRole::Tree);
+  AccessDescription d = accessGroup(tree, AccessRole::Tree);
+  d.node.multiselectable = choosesSeveral(tree.get<TreeView>());
+  return d;
+}
+
+// The moves of an item that is `position` of `size` among its siblings, `depth` deep. (Beside
+// others that would move with it, one may turn out to lead nowhere.)
+void addMoves(AccessNode& node, int position, int size, int depth) {
+  const auto offer = [&](MoveTo to, const char* name) { node.customActions.push_back({.id = static_cast<int>(to), .name = name}); };
+  if (position > 1) {
+    offer(MoveTo::Before, "Move up");
+  }
+  if (position < size) {
+    offer(MoveTo::After, "Move down");
+  }
+  if (depth > 0) {
+    offer(MoveTo::Out, "Move out of the item around it");
+  }
+  if (position > 1) {
+    offer(MoveTo::Into, "Move into the item before it");
+  }
+  node.keyShortcuts = "Alt+ArrowUp Alt+ArrowDown Alt+ArrowLeft Alt+ArrowRight";
 }
 
 std::optional<AccessDescription> describeTreeRow(flecs::entity e, AccessBuild& build) {
@@ -754,16 +1138,45 @@ std::optional<AccessDescription> describeTreeRow(flecs::entity e, AccessBuild& b
     return std::nullopt;
   }
   const auto index = static_cast<std::size_t>(row.index);
-  const TreeSets& sets = build.once<TreeSets>(e.parent(), [&] { return treeSets(tree->items); });
+  const auto& [sets, chosen] = build.once<TreeAccess>(e.parent(), [&] { return treeAccess(*tree); });
   AccessDescription d = accessPressed(e, AccessRole::TreeItem, item->label);
-  d.node.selected = tree->selected == item->key;
+  d.node.selected = tree->selection.mode == SelectionMode::None ? tree->selected == item->key : chosen.contains(item->key);
   d.node.level = item->depth + 1;
   d.node.setPosition = sets.position[index];
   d.node.setSize = sets.sizes[sets.setOf[index]];
   if (hasChildrenAt(tree->items, index)) {
     d.node.expanded = treeExpanded(*tree, item->key);
+    d.node.actions.push_back(*d.node.expanded ? AccessAction::Collapse : AccessAction::Expand);
+  }
+  if (tree->draggable) {
+    addMoves(d.node, *d.node.setPosition, *d.node.setSize, item->depth);
   }
   return d;
+}
+
+bool actOnTreeRow(flecs::entity row, const AccessActionRequest& request) {
+  const flecs::entity tree = row.parent();
+  if (widgetOf<TreeView>(tree) == nullptr) {
+    return false;
+  }
+  const std::uint64_t key = row.get<TreeRow>().key;
+  switch (request.action) {
+    case AccessAction::Expand:
+    case AccessAction::Collapse: {
+      const TreeView& t = tree.get<TreeView>();
+      if (const std::optional<std::size_t> index = indexOf(t, key); index && hasChildrenAt(t.items, *index)) {
+        setExpandedByUser(tree, key, request.action == AccessAction::Expand);
+      }
+      return true;
+    }
+    case AccessAction::Custom:
+      if (request.custom >= static_cast<int>(MoveTo::Before) && request.custom <= static_cast<int>(MoveTo::Into)) {
+        moveByUser(tree, key, static_cast<MoveTo>(request.custom));
+      }
+      return true;
+    default:
+      return false;
+  }
 }
 
 }  // namespace
@@ -793,31 +1206,37 @@ void setTreeExpanded(flecs::entity tree, std::uint64_t key, bool expanded) {
 flecs::entity treeRow(flecs::entity tree, std::uint64_t key) { return rowOf(tree, key); }
 
 bool moveTreeItem(flecs::entity tree, std::uint64_t key, std::uint64_t target, TreeDropPlace place) {
+  return moveTreeItems(tree, std::span{&key, 1}, target, place);
+}
+
+bool moveTreeItems(flecs::entity tree, std::span<const std::uint64_t> keys, std::uint64_t target, TreeDropPlace place) {
   TreeView& t = tree.ensure<TreeView>();
-  const std::optional<std::size_t> from = indexOf(t, key);
+  const std::vector<std::uint64_t> moving = outermost(t.items, keys);
   const std::optional<std::size_t> onto = indexOf(t, target);
-  if (!from || !onto || *from == *onto || isInside(t.items, *onto, *from)) {
+  if (moving.empty() || !onto || movedAround(t.items, *onto, moving)) {
     return false;
   }
-  // The item and its subtree (the items after it that are deeper).
-  const auto subtreeEnd = [&](std::size_t i) {
-    std::size_t end = i + 1;
-    while (end < t.items.size() && t.items[end].depth > t.items[i].depth) {
-      ++end;
+  const std::unordered_set<std::uint64_t> wanted(moving.begin(), moving.end());
+  const int depth = t.items[*onto].depth + (place == TreeDropPlace::Inside ? 1 : 0);
+  std::vector<TreeItem> moved;
+  std::vector<TreeItem> rest;
+  rest.reserve(t.items.size());
+  for (std::size_t i = 0; i < t.items.size();) {
+    if (!wanted.contains(t.items[i].key)) {
+      rest.push_back(std::move(t.items[i++]));
+      continue;
     }
-    return end;
-  };
-  const auto first = t.items.begin() + static_cast<std::ptrdiff_t>(*from);
-  std::vector<TreeItem> moved(first, t.items.begin() + static_cast<std::ptrdiff_t>(subtreeEnd(*from)));
-  t.items.erase(first, first + static_cast<std::ptrdiff_t>(moved.size()));
-  const std::size_t there = *indexOf(t, target);
-  const int depth = t.items[there].depth + (place == TreeDropPlace::Inside ? 1 : 0);
-  const std::size_t at = place == TreeDropPlace::Before ? there : subtreeEnd(there);
-  const int shift = depth - moved.front().depth;
-  for (TreeItem& item : moved) {
-    item.depth += shift;
+    const std::size_t end = subtreeEnd(t.items, i);
+    for (const int shift = depth - t.items[i].depth; i < end; ++i) {
+      moved.push_back(std::move(t.items[i]));
+      moved.back().depth += shift;
+    }
   }
-  t.items.insert(t.items.begin() + static_cast<std::ptrdiff_t>(at), moved.begin(), moved.end());
+  const auto there = static_cast<std::size_t>(std::ranges::find(rest, target, &TreeItem::key) - rest.begin());
+  const std::size_t at = place == TreeDropPlace::Before ? there : subtreeEnd(rest, there);
+  rest.insert(rest.begin() + static_cast<std::ptrdiff_t>(at), std::make_move_iterator(moved.begin()),
+              std::make_move_iterator(moved.end()));
+  t.items = std::move(rest);
   tree.modified<TreeView>();
   return true;
 }
@@ -826,7 +1245,7 @@ namespace detail {
 
 void registerTreeAccess(flecs::world& world) {
   addAccessKind(world, {.matches = isAccessKind<TreeView>, .describe = describeTree});
-  addAccessKind(world, {.matches = isAccessKind<TreeRow>, .describe = describeTreeRow});
+  addAccessKind(world, {.matches = isAccessKind<TreeRow>, .describe = describeTreeRow, .act = actOnTreeRow});
 }
 
 void setUpTreeView(flecs::entity tree) {
@@ -853,6 +1272,11 @@ void updateTreeView(flecs::entity tree) {
   if (tree.get<TreeView>().draggable && !tree.get<TreeDrag>().marker.is_alive()) {
     makeDropMarker(tree);
   }
+  if (const TreeViewSeen* before = tree.try_get<TreeViewSeen>()) {
+    TreeView& view = tree.ensure<TreeView>();
+    followSelection(view, *before);
+    replaceCurrent(view, *before);
+  }
   const TreeView& t = tree.get<TreeView>();
   KeyedRows<std::uint64_t> existing;
   std::vector<flecs::entity> existingRows;
@@ -877,7 +1301,7 @@ void updateTreeView(flecs::entity tree) {
   look.restyleIcons = seen == nullptr || seen->icons != t.icons || seen->size != size ||
                       seen->iconColor != look.iconColor || seen->selectedColor != look.selectedColor;
   if (seen != nullptr && seen->rows == existing.size() && seen->items == t.items && seen->expanded == t.expanded &&
-      seen->selected == t.selected && seen->size == size && seen->indent == t.indent && !t.pendingFocus &&
+      seen->selected == t.selected && seen->selection == t.selection && seen->size == size && seen->indent == t.indent && !t.pendingFocus &&
       !look.restyleIcons && seen->slots == slots && seen->rowHeight == rowHeight) {
     return;
   }
@@ -886,12 +1310,19 @@ void updateTreeView(flecs::entity tree) {
   // rebuild below may move).
   const bool newSelection = seen == nullptr || seen->selected != t.selected;
 
+  std::unordered_set<std::uint64_t> chosen;
+  if (t.selection.mode != SelectionMode::None) {
+    chosen.insert(t.selection.keys.begin(), t.selection.keys.end());
+    look.chosen = &chosen;
+  }
+  const std::optional<std::uint64_t> moved = std::exchange(tree.ensure<TreeDrag>().reveal, std::nullopt);
+
   const std::vector<std::size_t> shown = visibleItems(t);
   const LayoutContainer* layout = tree.try_get<LayoutContainer>();
-  // Always rows for the selected item and the one focus moves to (they may be scrolled away:
+  // Always rows for the current item, the one focus moves to and the one a key moved (they may be scrolled away:
   // focus and the Tab stop stay on rows that exist).
   RowsWanted<std::uint64_t> wanted{.count = shown.size(), .slots = slots, .keep = {}, .rowHeight = rowHeight, .gap = layout != nullptr ? layout->gap : 0.0F};
-  for (const std::optional<std::uint64_t>& key : {t.selected, t.pendingFocus}) {
+  for (const std::optional<std::uint64_t>& key : {t.selected, t.pendingFocus, moved}) {
     if (key) {
       wanted.keep.push_back(*key);
     }
@@ -917,12 +1348,14 @@ void updateTreeView(flecs::entity tree) {
       scrollIntoView(row);
     }
   }
+  if (moved) {
+    if (const flecs::entity row = rowIn(rows, *moved); row.is_valid()) {
+      scrollIntoView(row);
+    }
+  }
   // Asked for once: a row that is not shown is not focused later.
   tree.ensure<TreeView>().pendingFocus.reset();
-  tree.ensure<TreeViewSeen>() = TreeViewSeen{.items = t.items, .expanded = t.expanded, .selected = t.selected,
-                                             .icons = t.icons, .iconColor = look.iconColor,
-                                             .selectedColor = look.selectedColor, .size = size, .indent = t.indent,
-                                             .rows = rows.size(), .slots = slots, .rowHeight = rowHeight};
+  tree.ensure<TreeViewSeen>() = TreeViewSeen{.items = t.items, .expanded = t.expanded, .selected = t.selected, .selection = t.selection, .icons = t.icons, .iconColor = look.iconColor, .selectedColor = look.selectedColor, .size = size, .indent = t.indent, .rows = rows.size(), .slots = slots, .rowHeight = rowHeight};
   placeVirtualRows(tree, made);
 }
 

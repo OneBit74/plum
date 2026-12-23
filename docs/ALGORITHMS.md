@@ -657,6 +657,19 @@ in the same commit (see `CLAUDE.md`).
   tested in the arrow's own coordinates (inverse world transform against its laid-out rect,
   the row's full height) inside the row's `Click` handler, so a press on the arrow still
   focuses the row (the arrow is not a separate `Interactive`).
+- **Several chosen tree items** (`TreeView::selection`; `selection.hpp`). The model is the
+  list's; the order for ranges is the keys of the visible items, collected only when Shift is
+  held. `selected` and the selection's current item are kept as one: each update compares both
+  with what the rows were built from and carries over the one that code changed. When the
+  current item is no longer among the items, the visible items before the change are walked from
+  it to the first that is still visible, else back: O(items), only then. Rows look their key
+  up in a hash set made per rebuild. *What moves* (`outermost`) is one pass over the items that
+  jumps over the subtree of each chosen one, so items inside another chosen one are left out;
+  a target is allowed when neither it nor an ancestor is among them. `moveTreeItems` is one
+  pass as well: moved subtrees go to one list with their depths shifted, the others to another,
+  then the first is inserted at the target. Alt+arrows and a screen reader's moves look for the
+  next sibling (same depth, before a shallower item) that does not move itself and send the
+  drop; the key is remembered, and the rebuild for the changed items scrolls its row into view.
 - **Virtualized rows** (`widgets/virtual_rows.hpp`; used by the tree view, `ListView` and
   `TableView`). Inside a vertical scroll
   container, the items (a tree's visible ones) are slots of one row height `h` (measured from

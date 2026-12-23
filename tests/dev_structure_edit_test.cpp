@@ -60,8 +60,10 @@ class StructureEditTest : public DevModeTest {
     });
     return found;
   }
+  // In the tree that shows the selection: the scene's or the templates'.
   void keyInTree(Key key, KeyModifiers modifiers = {}) {
-    const flecs::entity tree = dev::entityTree(ui);
+    const bool inTemplate = dev::selected(ui).is_valid() && dev::selected(ui).has(flecs::Prefab);
+    const flecs::entity tree = inTemplate ? dev::templateTree(ui) : dev::entityTree(ui);
     inInspector(ui, [tree, key, modifiers] {
       KeyInput input{.event = {.key = key, .action = KeyAction::Press, .modifiers = modifiers}};
       tree.emit<KeyInput>(input);
@@ -167,6 +169,14 @@ TEST_F(StructureEditTest, DragsAndAltArrowsMoveAmongSiblingsAndIntoOthers) {
   EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{b, a}));
   keyInTree(Key::Up, {.alt = true});
   EXPECT_EQ(shownChildren(panel), (std::vector<flecs::entity>{a, b}));
+
+  // Out of its parent.
+  keyInTree(Key::Left, {.alt = true});
+  EXPECT_EQ(a.parent(), panel.parent());
+  undo();
+  frame();
+  EXPECT_EQ(a.parent(), panel);
+  frame();
 
   // A drop from the tree: a into b, then b before a's old place... a after the panel.
   const flecs::entity tree = dev::entityTree(ui);

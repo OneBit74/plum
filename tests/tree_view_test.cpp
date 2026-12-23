@@ -5,15 +5,20 @@
 
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
 #include "plum/ecs/accessibility.hpp"
+#include "plum/ecs/after_events.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
+#include "plum/ecs/interaction.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/selection.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/text/text_layout.hpp"
@@ -89,6 +94,9 @@ class TreeViewTest : public plum::testing_support::UiFixture {
     frame({.position = at});
   }
   void press(Key key) { frame({}, {KeyEvent{.key = key, .action = KeyAction::Press}}); }
+  void press(Key key, plum::KeyModifiers modifiers) {
+    frame({}, {KeyEvent{.key = key, .action = KeyAction::Press, .modifiers = modifiers}});
+  }
   void type(const std::u32string& text) {
     std::vector<InputEvent> events;
     for (const char32_t c : text) {
@@ -911,6 +919,632 @@ TEST_F(TreeViewTest, OutsideAScrollContainerEveryItemHasARow) {
   plum::setTreeExpanded(tree, 4, true);
   frame();
   EXPECT_EQ(shown().size(), food().size());
+}
+
+// --- Several chosen items (TreeView::selection) ---
+
+constexpr plum::KeyModifiers kShift{.shift = true};
+constexpr plum::KeyModifiers kCtrl{.control = true};
+constexpr plum::KeyModifiers kAlt{.alt = true};
+constexpr plum::KeyModifiers kCmd{.super = true};
+constexpr Transform2D kTurned{.rotation = 0.6F, .scale = {1.5F, 1.5F}};
+
+class SeveralInTreeTest : public DraggableTreeTest {
+ protected:
+  void SetUp() override {
+    DraggableTreeTest::SetUp();
+    plum::setShortcutStyle(world, plum::ShortcutStyle::Standard);
+  }
+  // Every item shown: Fruit 1 (Apple 2, Pear 3), Vegetables 4 (Leek 5), Bread 6.
+  void makeSeveral(Transform2D placement = {}) {
+    makeDraggable(placement);
+    tree.ensure<TreeView>().selection.mode = plum::SelectionMode::Multiple;
+    plum::setTreeExpanded(tree, 4, true);
+    frame();
+    frame();
+    clear();
+  }
+  void clear() {
+    selections.clear();
+    expansions.clear();
+    drops.clear();
+  }
+  void clickWith(std::uint64_t key, plum::KeyModifiers modifiers = {}) {
+    seconds += 1.0F;  // no double clicks
+    const glm::vec2 at = center(label(key));
+    frame({.position = at, .modifiers = modifiers});
+    frame({.position = at, .primaryDown = true, .modifiers = modifiers});
+    frame({.position = at, .modifiers = modifiers});
+  }
+  std::vector<std::uint64_t> chosen() {
+    std::vector<std::uint64_t> keys = tree.get<TreeView>().selection.keys;
+    std::ranges::sort(keys);
+    return keys;
+  }
+  // What the rows show as chosen, by what screen readers are told.
+  std::vector<std::string> chosenRows() {
+    std::vector<std::string> names;
+    for (const plum::AccessNode& node : plum::buildAccessTree(root, 1.0F, focused())) {
+      if (node.role == plum::AccessRole::TreeItem && node.selected.value_or(false)) {
+        names.push_back(node.name);
+      }
+    }
+    return names;
+  }
+  void change(const std::function<void(TreeView&)>& edit) {
+    edit(tree.ensure<TreeView>());
+    tree.modified<TreeView>();
+    frame();
+  }
+};
+
+TEST_F(SeveralInTreeTest, CtrlClickAddsAndRemovesShiftClickTakesTheRowsBetween) {
+  for (const Transform2D& placement : {Transform2D{}, kTurned}) {
+    makeSeveral(placement);
+    clickWith(2);
+    EXPECT_THAT(chosen(), ElementsAre(2));
+    clickWith(5, kCtrl);
+    EXPECT_THAT(chosen(), ElementsAre(2, 5));
+    EXPECT_EQ(selected(), 5U) << "the current item";
+    EXPECT_THAT(chosenRows(), ElementsAre("Apple", "Leek"));
+    clickWith(2, kCtrl);
+    EXPECT_THAT(chosen(), ElementsAre(5));
+    EXPECT_EQ(selected(), 2U);
+    EXPECT_EQ(focused(), row(2));
+    EXPECT_THAT(chosenRows(), ElementsAre("Leek"));
+    // From the anchor (the last one clicked alone or with Ctrl), both ways.
+    clickWith(4, kShift);
+    EXPECT_THAT(chosen(), ElementsAre(2, 3, 4));
+    clickWith(1, kShift);
+    EXPECT_THAT(chosen(), ElementsAre(1, 2));
+    clickWith(3);
+    EXPECT_THAT(chosen(), ElementsAre(3));
+    EXPECT_THAT(selections, ElementsAre(2, 5, 2, 4, 1, 3));
+  }
+}
+
+TEST_F(SeveralInTreeTest, KeysExtendGoWithoutChoosingAddAndTakeAll) {
+  makeSeveral();
+  ui.focus().focus(row(1));
+  press(Key::Down, kShift);
+  EXPECT_THAT(chosen(), ElementsAre(1, 2)) << "from the focused row, though nothing was chosen";
+  press(Key::Down, kShift);
+  EXPECT_THAT(chosen(), ElementsAre(1, 2, 3));
+  press(Key::Up, kShift);
+  EXPECT_THAT(chosen(), ElementsAre(1, 2));
+  selections.clear();
+  press(Key::Down, kCtrl);
+  press(Key::Down, kCtrl);
+  frame();
+  EXPECT_THAT(chosen(), ElementsAre(1, 2)) << "only goes there";
+  EXPECT_THAT(selections, ElementsAre());
+  EXPECT_EQ(focused(), row(4));
+  press(Key::Space);
+  EXPECT_THAT(chosen(), ElementsAre(1, 2, 4));
+  press(Key::Space);
+  EXPECT_THAT(chosen(), ElementsAre(1, 2));
+  press(Key::End, kShift);
+  EXPECT_THAT(chosen(), ElementsAre(4, 5, 6)) << "from the anchor, where Space was";
+  press(Key::A, kCtrl);
+  EXPECT_THAT(chosen(), ElementsAre(1, 2, 3, 4, 5, 6));
+  press(Key::Home);
+  EXPECT_THAT(chosen(), ElementsAre(1));
+  type(U"l");
+  EXPECT_THAT(chosen(), ElementsAre(5));
+}
+
+TEST_F(SeveralInTreeTest, OnAMacCmdDoesWhatCtrlDoesElsewhere) {
+  makeSeveral();
+  plum::setShortcutStyle(world, plum::ShortcutStyle::Mac);
+  clickWith(2);
+  clickWith(6, kCmd);
+  EXPECT_THAT(chosen(), ElementsAre(2, 6));
+  press(Key::Up, {.shift = true, .super = true});
+  EXPECT_THAT(chosen(), ElementsAre(1, 2, 3, 4, 5, 6)) << "to the first";
+  press(Key::Down, kCmd);
+  EXPECT_THAT(chosen(), ElementsAre(6)) << "the last";
+  press(Key::Up, kCtrl);
+  EXPECT_THAT(chosen(), ElementsAre(6)) << "the system's";
+}
+
+TEST_F(SeveralInTreeTest, WithoutItTheTreeHasOneSelectedItem) {
+  makeDraggable({});
+  clickWith(2);
+  clickWith(3, kCtrl);
+  EXPECT_EQ(selected(), 3U);
+  EXPECT_TRUE(chosen().empty());
+  EXPECT_THAT(chosenRows(), ElementsAre("Pear"));
+  press(Key::Down, kShift);
+  press(Key::A, kCtrl);
+  EXPECT_EQ(selected(), 3U);
+  EXPECT_THAT(selections, ElementsAre(2, 3));
+}
+
+TEST_F(SeveralInTreeTest, SingleKeepsOneItemInTheSelection) {
+  makeSeveral();
+  change([](TreeView& t) { t.selection.mode = plum::SelectionMode::Single; });
+  clickWith(2);
+  clickWith(3, kCtrl);
+  EXPECT_THAT(chosen(), ElementsAre(3));
+  press(Key::Down);
+  EXPECT_THAT(chosen(), ElementsAre(4));
+  EXPECT_THAT(selections, ElementsAre(2, 3, 4));
+}
+
+TEST_F(SeveralInTreeTest, CollapsingChoosesTheCollapsedItemForThoseItHides) {
+  makeSeveral();
+  clickWith(2);
+  clickWith(6, kCtrl);
+  clickWith(3, kCtrl);
+  clear();
+  seconds += 1.0F;
+  click(center(arrow(1)));
+  EXPECT_THAT(chosen(), ElementsAre(1, 6));
+  EXPECT_EQ(selected(), 1U);
+  EXPECT_THAT(selections, ElementsAre(1)) << "told once";
+  frame();
+  EXPECT_EQ(focused(), row(1));
+  // Nothing chosen inside: nothing changes, but the current item is where it can be seen.
+  clickWith(6);
+  press(Key::Up, kCtrl);
+  frame();
+  EXPECT_EQ(selected(), 5U);
+  selections.clear();
+  press(Key::Left);  // to Vegetables
+  EXPECT_EQ(selected(), 4U);
+  clickWith(6);
+  press(Key::Up, kCtrl);
+  selections.clear();
+  click(center(arrow(4)));
+  EXPECT_THAT(chosen(), ElementsAre(6));
+  EXPECT_EQ(selected(), 4U);
+  EXPECT_TRUE(selections.empty());
+  // Collapsed from code, the choice is the application's to keep.
+  plum::setTreeExpanded(tree, 1, true);
+  frame();
+  frame();
+  clickWith(2);
+  plum::setTreeExpanded(tree, 1, false);
+  frame();
+  EXPECT_THAT(chosen(), ElementsAre(2));
+}
+
+TEST_F(SeveralInTreeTest, CodeSetsTheSelectedItemOrTheSelection) {
+  makeSeveral();
+  change([](TreeView& t) { t.selected = 3; });
+  EXPECT_THAT(chosen(), ElementsAre(3));
+  change([](TreeView& t) { t.selection.keys = {5, 6}; t.selection.current = 6; });
+  EXPECT_EQ(selected(), 6U);
+  EXPECT_THAT(chosenRows(), ElementsAre("Leek", "Bread"));
+  change([](TreeView& t) { t.selected.reset(); });
+  EXPECT_TRUE(chosen().empty());
+  change([](TreeView& t) { t.selection.keys = {2}; });
+  EXPECT_EQ(selected(), 2U);
+  change([](TreeView& t) { t.selection = {.mode = plum::SelectionMode::Multiple}; });
+  EXPECT_FALSE(selected());
+  EXPECT_TRUE(selections.empty());
+  // Built with a selected item.
+  const flecs::entity other = plum::spawn(tree.parent(), TreeView{.items = food(), .selected = 4, .selection = {.mode = plum::SelectionMode::Multiple}});
+  frame();
+  EXPECT_THAT(other.get<TreeView>().selection.keys, ElementsAre(4));
+}
+
+TEST_F(SeveralInTreeTest, RemovedAndFilteredItemsLeaveNoGap) {
+  makeSeveral();
+  clickWith(2);
+  clickWith(5, kCtrl);
+  // The current item goes, with what is around it: the next one shown is current.
+  change([](TreeView& t) { std::erase_if(t.items, [](const TreeItem& i) { return i.key == 4 || i.key == 5; }); });
+  EXPECT_EQ(selected(), 6U);
+  frame();
+  EXPECT_EQ(focused(), row(6));
+  EXPECT_THAT(chosenRows(), ElementsAre("Apple"));
+  // A filter's items: what is chosen and not among them comes back with it, and is not dragged.
+  change([](TreeView& t) { t.items = food(); });
+  EXPECT_THAT(chosenRows(), ElementsAre("Apple", "Leek"));
+  change([](TreeView& t) { t.items = {{.key = 4, .label = "Vegetables"}, {.key = 5, .label = "Leek", .depth = 1}, {.key = 1, .label = "Fruit"}}; });
+  frame();
+  dragTo(inRow(5, 0.5F), inRow(1, 0.5F));
+  release(inRow(1, 0.5F));
+  ASSERT_EQ(drops.size(), 1U);
+  EXPECT_THAT(drops[0].keys, ElementsAre(5));
+  // The last one goes: the one before it.
+  clickWith(1);
+  change([](TreeView& t) { t.items.pop_back(); });
+  EXPECT_EQ(selected(), 5U);
+  change([](TreeView& t) { t.items.clear(); });
+  EXPECT_TRUE(shown().empty());
+}
+
+TEST_F(SeveralInTreeTest, AChosenItemTakesTheOthersAlongWhenDragged) {
+  for (const Transform2D& placement : {Transform2D{}, kTurned}) {
+    makeSeveral(placement);
+    clickWith(5);
+    clickWith(1, kCtrl);
+    clickWith(3, kCtrl);  // inside Fruit: goes along with it
+    // Not onto one of them, nor into one.
+    EXPECT_TRUE(dragTo(inRow(5, 0.5F), inRow(1, 0.5F)).has<plum::Hidden>());
+    release(inRow(1, 0.5F));
+    EXPECT_TRUE(dragTo(inRow(5, 0.5F), inRow(2, 0.5F)).has<plum::Hidden>());
+    release(inRow(2, 0.5F));
+    EXPECT_TRUE(drops.empty());
+    dragTo(inRow(5, 0.5F), inRow(6, 0.9F));
+    release(inRow(6, 0.9F));
+    ASSERT_EQ(drops.size(), 1U);
+    EXPECT_TRUE(sameDrop(drops[0], {.key = 5, .target = 6, .place = plum::TreeDropPlace::After}));
+    EXPECT_THAT(drops[0].keys, ElementsAre(1, 5)) << "as they are listed";
+    EXPECT_THAT(chosen(), ElementsAre(1, 3, 5)) << "a drag changes no selection";
+    ASSERT_TRUE(plum::moveTreeItems(tree, drops[0].keys, drops[0].target, drops[0].place));
+    frame();
+    frame();
+    EXPECT_THAT(shown(), ElementsAre("Vegetables", "Bread", "Fruit", "Apple", "Pear", "Leek"));
+    // One that is not chosen goes alone.
+    dragTo(inRow(6, 0.5F), inRow(4, 0.1F));
+    release(inRow(4, 0.1F));
+    ASSERT_EQ(drops.size(), 2U);
+    EXPECT_THAT(drops[1].keys, ElementsAre(6));
+  }
+}
+
+TEST_F(SeveralInTreeTest, DragsOutSayAllKeys) {
+  makeSeveral();
+  std::vector<std::vector<std::uint64_t>> dragged;
+  tree.observe<plum::TreeItemDragged>([&](plum::TreeItemDragged& d) { dragged.push_back(d.keys); });
+  change([](TreeView& t) { t.dragOut = true; t.selection.keys = {6, 2}; });
+  dragTo(inRow(2, 0.5F), inRow(4, 0.5F));
+  release(inRow(4, 0.5F));
+  ASSERT_FALSE(dragged.empty());
+  EXPECT_THAT(dragged, ::testing::Each(ElementsAre(2, 6)));
+}
+
+TEST_F(TreeViewTest, MoveTreeItemsKeepsTheirOrderAndRefusesTheirOwnInside) {
+  const auto labels = [this] {
+    std::string text;
+    for (const TreeItem& item : tree.get<TreeView>().items) {
+      text += std::string(static_cast<std::size_t>(item.depth), '-') + item.label[0];
+    }
+    return text;
+  };
+  const std::vector<std::uint64_t> keys{6, 2, 99};
+  EXPECT_FALSE(plum::moveTreeItems(tree, keys, 6, plum::TreeDropPlace::After));
+  EXPECT_FALSE(plum::moveTreeItems(tree, keys, 99, plum::TreeDropPlace::After));
+  EXPECT_FALSE(plum::moveTreeItems(tree, std::vector<std::uint64_t>{4, 6}, 5, plum::TreeDropPlace::Inside));
+  EXPECT_FALSE(plum::moveTreeItems(tree, std::vector<std::uint64_t>{99}, 1, plum::TreeDropPlace::Inside));
+  EXPECT_EQ(labels(), "F-A-PV-LB");
+  EXPECT_TRUE(plum::moveTreeItems(tree, keys, 4, plum::TreeDropPlace::Inside));
+  EXPECT_EQ(labels(), "F-PV-L-A-B");
+  EXPECT_TRUE(plum::moveTreeItems(tree, std::vector<std::uint64_t>{4, 5, 3}, 1, plum::TreeDropPlace::Before));
+  EXPECT_EQ(labels(), "PV-L-A-BF") << "Leek goes along with Vegetables";
+}
+
+// --- Moving by keys ---
+
+TEST_F(SeveralInTreeTest, AltArrowsSendWhatTheDragThereSends) {
+  using enum plum::TreeDropPlace;
+  struct Case {
+    std::uint64_t key;
+    Key arrow;
+    std::optional<plum::TreeItemDropped> drop;
+  };
+  const std::vector<Case> cases{
+      {.key = 3, .arrow = Key::Up, .drop = {{.key = 3, .target = 2, .place = Before}}},
+      {.key = 3, .arrow = Key::Down, .drop = {}},
+      {.key = 3, .arrow = Key::Left, .drop = {{.key = 3, .target = 1, .place = After}}},
+      {.key = 3, .arrow = Key::Right, .drop = {{.key = 3, .target = 2, .place = Inside}}},
+      {.key = 2, .arrow = Key::Up, .drop = {}},
+      {.key = 2, .arrow = Key::Right, .drop = {}},
+      {.key = 1, .arrow = Key::Left, .drop = {}},
+      {.key = 4, .arrow = Key::Down, .drop = {{.key = 4, .target = 6, .place = After}}},
+      {.key = 4, .arrow = Key::Up, .drop = {{.key = 4, .target = 1, .place = Before}}},
+      {.key = 6, .arrow = Key::Right, .drop = {{.key = 6, .target = 4, .place = Inside}}},
+  };
+  makeSeveral();
+  for (const Case& c : cases) {
+    clickWith(c.key);
+    drops.clear();
+    press(c.arrow, kAlt);
+    ASSERT_EQ(drops.size(), c.drop ? 1U : 0U) << c.key;
+    EXPECT_EQ(selected(), c.key);
+    if (!c.drop) {
+      continue;
+    }
+    const plum::TreeItemDropped byKey = drops[0];
+    EXPECT_TRUE(sameDrop(byKey, *c.drop)) << c.key;
+    const float at = c.drop->place == Before ? 0.1F : c.drop->place == After ? 0.9F
+                                                                             : 0.5F;
+    dragTo(inRow(c.key, 0.5F), inRow(c.drop->target, at));
+    release(inRow(c.drop->target, at));
+    ASSERT_EQ(drops.size(), 2U) << c.key;
+    EXPECT_TRUE(sameDrop(byKey, drops[1])) << c.key;
+    EXPECT_EQ(byKey.keys, drops[1].keys) << c.key;
+  }
+  // Selected from code while the focus is elsewhere: the selected one.
+  clickWith(3);
+  drops.clear();
+  change([](TreeView& t) { t.selected = 4; });
+  press(Key::Down, kAlt);
+  ASSERT_EQ(drops.size(), 1U);
+  EXPECT_EQ(drops[0].key, 4U);
+  change([](TreeView& t) { t.draggable = false; });
+  clickWith(3);
+  drops.clear();
+  press(Key::Up, kAlt);
+  EXPECT_TRUE(drops.empty());
+  EXPECT_EQ(selected(), 3U);
+}
+
+TEST_F(SeveralInTreeTest, MovedItemsKeepFocusAndChoiceAndGoTogether) {
+  makeSeveral();
+  tree.observe<plum::TreeItemDropped>([](flecs::entity self, plum::TreeItemDropped& d) {
+    EXPECT_TRUE(plum::moveTreeItems(self, d.keys, d.target, d.place));
+  });
+  clickWith(6);
+  clickWith(4, kCtrl);
+  press(Key::Up, kAlt);  // past Fruit, together
+  frame();
+  EXPECT_THAT(shown(), ElementsAre("Vegetables", "Leek", "Bread", "Fruit", "Apple", "Pear"));
+  EXPECT_THAT(chosen(), ElementsAre(4, 6));
+  EXPECT_EQ(focused(), row(4));
+  press(Key::Up, kAlt);
+  EXPECT_EQ(drops.size(), 1U) << "nothing before them";
+  press(Key::Down, kAlt);
+  frame();
+  EXPECT_THAT(shown(), ElementsAre("Fruit", "Apple", "Pear", "Vegetables", "Leek", "Bread"));
+  // Into a leaf: it opens, so that the item stays in sight.
+  clickWith(3);
+  press(Key::Right, kAlt);
+  frame();
+  EXPECT_THAT(shown(), ElementsAre("Fruit", "Apple", "Pear", "Vegetables", "Leek", "Bread"));
+  EXPECT_EQ(tree.get<TreeView>().items[2].depth, 2);
+  EXPECT_EQ(focused(), row(3));
+  EXPECT_TRUE(expansions.empty());
+  press(Key::Left, kAlt);
+  frame();
+  EXPECT_EQ(tree.get<TreeView>().items[2].depth, 1);
+}
+
+TEST_F(SeveralInTreeTest, MovingIntoACollapsedItemOpensItAndItsHandlerMayChangeTheItems) {
+  makeSeveral();
+  plum::setTreeExpanded(tree, 4, false);
+  frame();
+  bool removesTarget = false;
+  tree.observe<plum::TreeExpanded>([&](flecs::entity self, plum::TreeExpanded& e) {
+    TreeView& t = self.ensure<TreeView>();
+    if (removesTarget) {
+      std::erase_if(t.items, [&](const TreeItem& i) { return i.key != 1 && i.key != 6; });
+    } else {
+      const auto at = std::ranges::find(t.items, e.key, &TreeItem::key) + 1;
+      t.items.insert(at, {.key = 50, .label = "Kale", .depth = 1});
+    }
+    self.modified<TreeView>();
+  });
+  clickWith(6);
+  press(Key::Right, kAlt);
+  EXPECT_THAT(expansions, ElementsAre(4));
+  ASSERT_EQ(drops.size(), 1U);
+  EXPECT_TRUE(sameDrop(drops[0], {.key = 6, .target = 4, .place = plum::TreeDropPlace::Inside}));
+  frame();
+  plum::setTreeExpanded(tree, 4, false);
+  frame();
+  removesTarget = true;
+  press(Key::Right, kAlt);  // Vegetables goes while it opens: Bread goes into what is before it now
+  ASSERT_EQ(drops.size(), 2U);
+  EXPECT_EQ(drops[1].target, 1U);
+}
+
+TEST_F(SeveralInTreeTest, HandlersMayEmptyOrDeleteTheTree) {
+  const std::vector<std::function<void()>> gestures{
+      [this] { clickWith(3, kCtrl); }, [this] { press(Key::Down, kShift); }, [this] { press(Key::A, kCtrl); },
+      [this] {
+        dragTo(inRow(2, 0.5F), inRow(6, 0.5F));
+        release(inRow(6, 0.5F));
+      }};
+  for (const bool deletes : {false, true}) {
+    for (const auto& gesture : gestures) {
+      makeSeveral();
+      clickWith(2);
+      clickWith(3, kCtrl);
+      clickWith(2, kCtrl);
+      clickWith(2, kCtrl);
+      int told = 0;
+      const auto act = [&told, deletes](flecs::entity self) {
+        ++told;
+        if (deletes) {
+          plum::afterEvents(self.world(), [self] {
+            if (self.is_alive()) {
+              self.destruct();
+            }
+          });
+        } else {
+          self.ensure<TreeView>().items.clear();
+          self.modified<TreeView>();
+        }
+      };
+      tree.observe<plum::TreeSelectionChanged>([act](flecs::entity self, plum::TreeSelectionChanged&) { act(self); });
+      tree.observe<plum::TreeItemDropped>([act](flecs::entity self, plum::TreeItemDropped&) { act(self); });
+      gesture();
+      EXPECT_GE(told, 1);
+      EXPECT_EQ(tree.is_alive(), !deletes);
+      frame();
+      frame();
+      if (deletes) {
+        make({});
+      }
+    }
+  }
+}
+
+TEST_F(SeveralInTreeTest, AMoveMayDeleteTheMovedItemsOrTheTree) {
+  makeSeveral();
+  tree.observe<plum::TreeItemDropped>([](flecs::entity self, plum::TreeItemDropped& d) {
+    std::erase_if(self.ensure<TreeView>().items, [&](const TreeItem& i) { return i.key == d.key; });
+    self.modified<TreeView>();
+  });
+  clickWith(3);
+  press(Key::Up, kAlt);
+  frame();
+  EXPECT_THAT(shown(), ElementsAre("Fruit", "Apple", "Vegetables", "Leek", "Bread"));
+  EXPECT_EQ(selected(), 4U) << "the next one shown";
+  EXPECT_EQ(focused(), row(4));
+  tree.observe<plum::TreeItemDropped>([](flecs::entity self, plum::TreeItemDropped&) {
+    plum::afterEvents(self.world(), [self] { self.destruct(); });
+  });
+  press(Key::Up, kAlt);
+  EXPECT_FALSE(tree.is_alive());
+  frame();
+}
+
+TEST_F(SeveralInTreeTest, AltArrowsAreNoTapOfAltAndLeaveTextFieldsTheirWords) {
+  makeSeveral();
+  const flecs::entity bar = plum::spawn(root, Transform2D{}, plum::MenuBar{.menus = {{.label = "File", .submenu = {{.label = "New"}}}}, .inWindow = true});
+  const flecs::entity field = plum::spawn(tree.parent(), plum::TextField{}, LayoutItem{SizeRule::fixed(200), SizeRule::fit()});
+  frame();
+  clickWith(3);
+  const auto send = [this](Key key, KeyAction action, plum::KeyModifiers held) {
+    frame({}, {KeyEvent{.key = key, .action = action, .modifiers = held}});
+  };
+  send(Key::LeftAlt, KeyAction::Press, kAlt);
+  send(Key::Up, KeyAction::Press, kAlt);
+  send(Key::Up, KeyAction::Release, kAlt);
+  send(Key::LeftAlt, KeyAction::Release, {});
+  frame();
+  EXPECT_EQ(drops.size(), 1U);
+  EXPECT_EQ(focused(), row(3)) << "not the menu bar";
+  send(Key::LeftAlt, KeyAction::Press, kAlt);
+  send(Key::LeftAlt, KeyAction::Release, {});
+  frame();
+  EXPECT_NE(focused(), row(3)) << "a tap goes there";
+  EXPECT_TRUE(bar.is_alive());
+
+  plum::setShortcutStyle(world, plum::ShortcutStyle::Mac);
+  field.ensure<plum::TextField>().editor.setText("one two");
+  field.modified<plum::TextField>();
+  ui.focus().focus(field);
+  press(Key::Left, kAlt);
+  type(U"x");
+  EXPECT_EQ(field.get<plum::TextField>().editor.text(), "one xtwo");
+  EXPECT_EQ(drops.size(), 1U);
+}
+
+// --- Several in a long tree, and screen readers ---
+
+TEST_F(LongTreeTest, ManyChosenItemsNeedNoRowsAndRowsScrolledInShowThem) {
+  makeLong();
+  plum::setShortcutStyle(world, plum::ShortcutStyle::Standard);
+  tree.ensure<TreeView>().selection.mode = plum::SelectionMode::Multiple;
+  tree.ensure<TreeView>().draggable = true;
+  tree.modified<TreeView>();
+  frame();
+  ui.focus().focus(row(1));
+  press(Key::Down);
+  press(Key::End, {.shift = true});
+  frame();
+  frame();
+  EXPECT_EQ(tree.get<TreeView>().selection.keys.size(), static_cast<std::size_t>(kItems - 1));
+  EXPECT_LT(rowCount(), 60);
+  scrollTo(5000.0F);
+  frame();
+  int rows = 0;
+  for (const plum::AccessNode& node : plum::buildAccessTree(root, 1.0F, focused())) {
+    if (node.role == plum::AccessRole::TreeItem) {
+      ++rows;
+      EXPECT_TRUE(*node.selected) << node.name;
+    }
+  }
+  EXPECT_GT(rows, 10);
+  // One item, then far down: rows used again for others show nothing chosen.
+  scrollTo(0.0F);
+  press(Key::Home);
+  scrollTo(5000.0F);
+  frame();
+  for (const plum::AccessNode& node : plum::buildAccessTree(root, 1.0F, focused())) {
+    if (node.role == plum::AccessRole::TreeItem && node.selected.value_or(false)) {
+      EXPECT_EQ(node.name, "Item 0");
+    }
+  }
+}
+
+TEST_F(LongTreeTest, AnItemMovedByKeysStaysInView) {
+  makeLong();
+  tree.ensure<TreeView>().draggable = true;
+  tree.ensure<TreeView>().selected = 3;
+  tree.modified<TreeView>();
+  tree.observe<plum::TreeItemDropped>([](flecs::entity self, plum::TreeItemDropped& d) { plum::moveTreeItem(self, d.key, d.target, d.place); });
+  frame();
+  ui.focus().focus(row(3));
+  for (int i = 0; i < 40; ++i) {
+    press(Key::Down, {.alt = true});
+  }
+  frame();
+  frame();
+  EXPECT_EQ(tree.get<TreeView>().items[42].key, 3U);
+  const float top = topOf(row(3));
+  const float offset = scroll.get<plum::ScrollContainer>().offset.y;
+  EXPECT_GE(top, offset);
+  EXPECT_LE(top + row(3).get<LayoutRect>().size.y, offset + 200.5F);
+  EXPECT_EQ(focused(), row(3));
+}
+
+TEST_F(SeveralInTreeTest, ScreenReadersExpandCollapseAndMove) {
+  makeSeveral();
+  const auto nodeOf = [this](std::uint64_t key) {
+    const std::vector<plum::AccessNode> nodes = plum::buildAccessTree(root, 1.0F, focused());
+    return *std::ranges::find(nodes, row(key).id(), &plum::AccessNode::id);
+  };
+  const auto ask = [this](std::uint64_t key, plum::AccessAction action, int custom = 0) {
+    const plum::AccessActionRequest request{.action = action, .target = row(key).id(), .custom = custom};
+    EXPECT_TRUE(plum::applyAccessActions(root, {&request, 1}));
+    frame();
+    frame();
+  };
+  const auto offers = [&](std::uint64_t key, plum::AccessAction action) { return std::ranges::contains(nodeOf(key).actions, action); };
+  EXPECT_TRUE(offers(1, plum::AccessAction::Collapse));
+  EXPECT_FALSE(offers(1, plum::AccessAction::Expand));
+  EXPECT_FALSE(offers(2, plum::AccessAction::Collapse)) << "nothing in it";
+  ask(1, plum::AccessAction::Collapse);
+  EXPECT_THAT(expansions, ElementsAre(-1));
+  EXPECT_TRUE(offers(1, plum::AccessAction::Expand));
+  ask(1, plum::AccessAction::Collapse);  // is so already
+  ask(1, plum::AccessAction::Expand);
+  ask(6, plum::AccessAction::Expand);
+  EXPECT_THAT(expansions, ElementsAre(-1, 1));
+  EXPECT_FALSE(selected()) << "neither selects";
+
+  const auto moves = [&](std::uint64_t key) {
+    std::vector<std::string> names;
+    for (const plum::AccessCustomAction& a : nodeOf(key).customActions) {
+      names.push_back(a.name);
+    }
+    return names;
+  };
+  EXPECT_THAT(moves(1), ElementsAre("Move down"));
+  EXPECT_THAT(moves(3), ElementsAre("Move up", "Move out of the item around it", "Move into the item before it"));
+  for (const plum::AccessCustomAction& a : nodeOf(3).customActions) {
+    ask(3, plum::AccessAction::Custom, a.id);
+  }
+  ask(3, plum::AccessAction::Custom, 77);
+  ASSERT_EQ(drops.size(), 3U);
+  EXPECT_TRUE(sameDrop(drops[0], {.key = 3, .target = 2, .place = plum::TreeDropPlace::Before}));
+  EXPECT_TRUE(sameDrop(drops[1], {.key = 3, .target = 1, .place = plum::TreeDropPlace::After}));
+  EXPECT_TRUE(sameDrop(drops[2], {.key = 3, .target = 2, .place = plum::TreeDropPlace::Inside}));
+  EXPECT_FALSE(nodeOf(3).keyShortcuts.empty());
+
+  const std::vector<plum::AccessNode> nodes = plum::buildAccessTree(root, 1.0F, focused());
+  EXPECT_TRUE(std::ranges::find(nodes, tree.id(), &plum::AccessNode::id)->multiselectable);
+  change([](TreeView& t) { t.draggable = false; });
+  EXPECT_TRUE(moves(3).empty());
+  EXPECT_TRUE(nodeOf(3).keyShortcuts.empty());
+}
+
+// Requests come outside any event: what the handler does is done at once.
+TEST_F(SeveralInTreeTest, AHandlerMayDeleteTheTreeAScreenReaderCollapses) {
+  makeSeveral();
+  clickWith(2);
+  tree.observe<plum::TreeExpanded>([](flecs::entity self, plum::TreeExpanded&) { self.destruct(); });
+  const plum::AccessActionRequest request{.action = plum::AccessAction::Collapse, .target = row(1).id()};
+  EXPECT_TRUE(plum::applyAccessActions(root, {&request, 1}));
+  EXPECT_FALSE(tree.is_alive());
+  frame();
 }
 
 }  // namespace

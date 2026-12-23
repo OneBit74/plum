@@ -412,6 +412,19 @@ TEST_F(SandboxTreeTest, ARowDraggedOntoAnotherMoves) {
   expectReport("tree moved main\\.cpp (before|after|into) ");
 }
 
+TEST_F(SandboxTreeTest, SeveralFilesAreSelectedAndMovedByKeys) {
+  press(Key::Down);
+  expectReport("tree selected main\\.cpp");
+  press(Key::Right, {.alt = true});
+  EXPECT_FALSE(reported("tree moved")) << "nothing before it";
+  press(Key::Down, {.shift = true});
+  expectReport("tree selected 2 items");
+  press(Key::Left, {.alt = true});
+  expectReport("tree moved 2 items after src");
+  press(Key::Down, {.alt = true});
+  expectReport("tree moved 2 items after docs");
+}
+
 TEST_F(SandboxTest, SettingsControlsFollowClicksAndKeys) {
   click("SoundCheckbox");
   expectReport("sound off");
