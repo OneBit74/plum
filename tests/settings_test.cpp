@@ -7,7 +7,9 @@
 #include <functional>
 #include <iostream>
 #include <limits>
+#include <map>
 #include <optional>
+#include <random>
 #include <set>
 #include <string>
 #include <thread>
@@ -402,8 +404,9 @@ TEST(SettingsStore, WhatCannotBeReadIsNotReplaced) {
 class SettingsFile : public ::testing::Test {
  protected:
   void SetUp() override {
+    // One for every test and run: they run side by side, in processes of their own.
     directory_ = std::filesystem::temp_directory_path() /
-                 ("plum-settings-test-" + std::to_string(std::rand()));  // NOLINT(cert-msc50-cpp)
+                 ("plum-settings-test-" + std::to_string(std::random_device{}()));
     std::filesystem::remove_all(directory_);
   }
   void TearDown() override { std::filesystem::remove_all(directory_); }
@@ -534,9 +537,12 @@ TEST_F(SettingsFile, TwoProcessesLoseNothing) {
   const std::filesystem::path path = directory_ / "settings.txt";
   setVariable("PLUM_TEST_SETTINGS_FILE", path.string().c_str());
   // The processes run one test whatever part of the tests this one runs.
-  const char* shards = std::getenv("GTEST_TOTAL_SHARDS");
-  const std::string savedShards = shards != nullptr ? shards : "";
-  setVariable("GTEST_TOTAL_SHARDS", "");
+  std::map<const char*, std::string> shards{{"GTEST_TOTAL_SHARDS", ""}, {"GTEST_SHARD_INDEX", ""}};
+  for (auto& [name, saved] : shards) {
+    const char* value = std::getenv(name);
+    saved = value != nullptr ? value : "";
+    setVariable(name, "");
+  }
   const std::string command = "\"" + program.string() +
                               "\" --gtest_also_run_disabled_tests --gtest_brief=1 --gtest_filter=SettingsProcesses.*";
   std::FILE* first = start(command);
@@ -550,7 +556,9 @@ TEST_F(SettingsFile, TwoProcessesLoseNothing) {
   EXPECT_EQ(finish(first), 0);
   EXPECT_EQ(finish(second), 0);
   setVariable("PLUM_TEST_SETTINGS_FILE", "");
-  setVariable("GTEST_TOTAL_SHARDS", savedShards.c_str());
+  for (const auto& [name, saved] : shards) {
+    setVariable(name, saved.c_str());
+  }
   SettingsStore store(fileSettingsBackend(path));
   EXPECT_EQ(store.keys("first/").size(), 40U);
   EXPECT_EQ(store.keys("second/").size(), 40U);
