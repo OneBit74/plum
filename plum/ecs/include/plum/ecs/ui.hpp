@@ -20,6 +20,7 @@
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/linked.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/persistence.hpp"
@@ -83,6 +84,10 @@ struct UiInput {
 /// no pointer or key input (a press there brings it to the front), and when it goes the
 /// main window gets the focus back.
 ///
+/// Widgets and templates are steps of the frame for a program that links them (plum_ecs, or
+/// plum_widgets and plum_templates); one that links plum_ui_core alone writes the same and
+/// gets the rest of the steps, in the same order.
+///
 /// Fonts and images by path still need registerFontAssets() / registerImageAssets(),
 /// which take the asset caches.
 class UiSystem;
@@ -141,7 +146,8 @@ struct WindowInput {
 class UiSystem {
  public:
   /// Registers the scene, interaction, layout, focus, text field (with `clipboard`; null:
-  /// no copy and paste), scroll, widget, animation, binding and UI-thread components.
+  /// no copy and paste), scroll, animation, binding and UI-thread components, and those of the
+  /// widgets and templates if the program links them.
   explicit UiSystem(flecs::world& world, IClipboard* clipboard = nullptr);
   ~UiSystem();
   UiSystem(UiSystem&&) noexcept;
@@ -157,7 +163,9 @@ class UiSystem {
   void draw(flecs::entity root, IRenderer& renderer);
 
   /// Native windows (NativeWindow entities become OS windows): `system` makes them, `main`
-  /// is the main window (their owner). Without a window system they are not shown.
+  /// is the main window (their owner). Without a window system, or where it makes no windows
+  /// (a browser page), they are windows inside the main one; those are made of widgets, so
+  /// without plum_widgets they are not shown there.
   void setWindowSystem(IWindowSystem* system, IWindow* main) {
     system_ = system;
     mainWindow_ = main;
@@ -264,6 +272,9 @@ class UiSystem {
   // The steps of update(), in their order (syncNativeWindows after the first; layout before
   // applyAccessRequests, and again after endInput when something changed).
   void updateWorldState(flecs::entity root, float seconds, IRenderer& renderer);
+  // Changed templates to their instances, then the behaviors of new and changed ones; whether
+  // there were any (false without templates).
+  bool updateTemplates(flecs::world& world) const;
   [[nodiscard]] std::vector<Frame> windowFrames(flecs::entity root, const UiInput& input, IRenderer& renderer);
   void filterInput(Frame& frame, flecs::world& world);  // then the window scrolls
   bool applyAccessRequests(flecs::entity root);
@@ -293,6 +304,7 @@ class UiSystem {
   // Without `always` it does nothing when no layout input changed.
   void layOutAndPlaceWidgets(std::span<const flecs::entity> windows, IRenderer& renderer, bool always);
 
+  detail::LinkedModules modules_;  // their steps run at the places update() names
   flecs::query<const LayoutContainer> containers_;
   detail::WindowInput main_;
   IFileDialogs* dialogs_{nullptr};

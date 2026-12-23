@@ -12,7 +12,6 @@
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "surface_scope.hpp"
-#include "widgets/widget_parts.hpp"
 
 namespace plum::detail {
 
@@ -163,7 +162,9 @@ void NativeWindowHost::sync(flecs::world& world, const Services& services, IRend
   for (const flecs::entity entity : closing) {
     if (entity.is_alive()) {
       entity.emit<CloseRequested>({.reason = CloseReason::WindowButton});
-      requestClosingDetachedTabs(entity);
+      if (services.closing != nullptr) {
+        services.closing(entity);
+      }
     }
   }
   // The newest shown modal window blocks the others.

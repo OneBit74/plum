@@ -221,7 +221,8 @@ target_link_libraries(my_app PRIVATE Plum::plum)
 accessibility, the main loop); each module is also a target of its own, named as in the
 [module table](#modules-and-services) without `plum_` (`Plum::ecs`, `Plum::render_api`, ...).
 The same `Plum::` names exist inside PLUM's build, so a project that adds PLUM's source
-with `add_subdirectory` or `FetchContent` links the same targets.
+with `add_subdirectory` or `FetchContent` links the same targets. A program that needs only a part of the UI links less, see
+[Only what a program needs](#only-what-a-program-needs).
 
 - The libraries are static, so the dependencies PLUM was built with must be found again:
   glm, GLFW 3.4, flecs, FreeType, HarfBuzz, bgfx (config packages), Fruit and libunibreak
@@ -255,9 +256,10 @@ with `add_subdirectory` or `FetchContent` links the same targets.
   `cmake -DCMAKE_TOOLCHAIN_FILE=<plum>/cmake/toolchains/linux-portable.cmake -DCMAKE_FIND_ROOT_PATH=<prefix> -DCMAKE_PREFIX_PATH=<prefix> ...`.
 
 The test `package_consumer` (label `package`) checks this: it installs the build into a
-prefix inside it, then builds `tests/package` (the calculator and a small program that
-shapes text and registers the ECS components) against that prefix and runs the program.
-`tools/web-package-test.sh` does the same for the web build (the program runs in node);
+prefix inside it, then builds `tests/package` (the calculator, a small program that
+shapes text and registers the ECS components, and one that links only `Plum::ui_core`) against
+that prefix and runs the two small ones.
+`tools/web-package-test.sh` does the same for the web build (the programs run in node);
 CI runs both.
 
 `find_package(Plum)` also brings the CMake functions of this guide: `plum_add_templates`
@@ -538,9 +540,50 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `plum_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), line breaking (libunibreak), UTF-8, text layout and editing (`TextEditor`). |
 | `plum_image` | `ImageData`, image decoding, atlas packing. |
 | `plum_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets; `programDirectory()`. |
-| `plum_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets, bindings, reflection (fields by name), undo of fields and the undo shortcuts; `UiSystem` runs them per frame. |
+| `plum_ui_core` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, themes, animation, bindings, native windows, saved view state, screen-reader trees, reflection (fields by name), undo of fields and the undo shortcuts; `UiSystem` runs them per frame. |
+| `plum_widgets` | On it: `makeLabel`, `makeButton`, `makeWindow`, sliders, tabs, menus, lists, tables, trees, docking... (`ecs/widgets.hpp`, `list_view.hpp`, `table_view.hpp`, `selection.hpp`). |
+| `plum_templates` | On `plum_ui_core`: templates, template files and behaviors (`ecs/templates.hpp`, `template_file.hpp`, `template_folder.hpp`, `behaviors.hpp`). |
+| `plum_ecs` | The three above. |
 | `plum_app` | `Application`: the main loop. |
 | `plum_dev` | Dev mode: the Inspector (`plum/dev/dev_mode.hpp`), template files followed and saved while the application runs (`plum/dev/template_files.hpp`), and images and fonts followed (`plum/dev/asset_files.hpp`). Without `PLUM_DEV_TOOLS` only the headers, whose functions do nothing. |
+
+### Only what a program needs
+
+`plum_ecs` (and `Plum::plum`) is the whole UI. A program can link less:
+
+| It has | It links |
+|---|---|
+| widgets and templates, or dev mode | `plum_ecs` |
+| widgets, no templates (a game's menus: `examples/embedded`) | `plum_widgets` |
+| templates of its own components, no widgets | `plum_templates` |
+| only boxes, texts, text fields and scroll containers of its own | `plum_ui_core` |
+
+```cmake
+target_link_libraries(my_app PRIVATE Plum::ui_core Plum::platform Plum::render Plum::assets Plum::app)
+```
+
+The code is the same: `UiSystem ui(world, clipboard)` runs the steps of what the program links,
+in the same order, and `registerReflection` describes that much. Neither widgets nor templates
+need the other. Things to know:
+
+- Link the targets through CMake (they carry the compile definitions that tell `UiSystem` what
+  is there), and do not link `Plum::plum` or `Plum::dev` beside them: those bring everything.
+- The headers of all three are always there; what a program uses without linking it is an
+  undefined symbol when it is linked, such as `plum::makeButton`.
+- Without `plum_widgets` a control is made of components: `Interactive`, `Focusable`, `BoxVisual`
+  or `Themed`, and a `Click` handler. The system's menu bar stays empty, and a
+  `NativeWindow` is not shown where the system makes no windows (a browser page): windows
+  inside the main one are made of widgets.
+
+A small program without a window or renderer (`tests/core_program`), release, macOS on ARM,
+stripped; flecs, FreeType and HarfBuzz are in each:
+
+| Links | Size |
+|---|---|
+| `plum_ui_core` | 3.8 MB |
+| `plum_templates` | 4.3 MB |
+| `plum_widgets` | 5.1 MB |
+| `plum_ecs` | 5.5 MB |
 
 Services are composed with Google Fruit in one place, the *composition root* (see
 `sandbox/main.cpp`). Per-entity data lives in flecs, never in services.
@@ -849,7 +892,7 @@ copy. The Inspector's render view uses both.
 ## Embedding in a game
 
 A program that already has a window, bgfx and a main loop can use the engine for its UI
-alone: `plum_ecs`, `plum_render` and `plum_assets`, without `Application` and
+alone: `plum_ecs` (or [a part of it](#only-what-a-program-needs)), `plum_render` and `plum_assets`, without `Application` and
 `plum_platform`. `examples/embedded/` does it: `game.cpp` is the program, `main.cpp` what the
 UI adds. The program and the engine have to use the same bgfx library. Any of its backends will
 do for the engine; on Windows, `bgfx::Init::type` left alone gives Direct3D 11, so a program
@@ -5931,7 +5974,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
 
 ### Reflection: fields by name
 
-`ecs/reflection.hpp` (in `Plum::ecs`, every build) describes the engine's components field
+`ecs/reflection.hpp` (in `Plum::ui_core`, every build) describes the engine's components field
 by field (flecs meta), so tools read and write any field by name without knowing its C++
 type: the Inspector's component editor, and later templates and undo. Values travel as JSON
 text. The Inspector calls `registerReflection` for the application's world when dev mode
@@ -5951,7 +5994,7 @@ plum::reflect<Score>(world, plum::ComponentRole::Editable, "Gameplay").member(&S
 
 | Function | Meaning |
 |---|---|
-| `registerReflection(world)` | Describes the engine's components and the value types in them; once per world (a second call does nothing). |
+| `registerReflection(world)` | Describes the engine's components (of [the parts the program links](#only-what-a-program-needs)) and the value types in them; once per world (a second call does nothing). |
 | `componentRole(component)` | `Editable` (set by the application; shown and edited), `Computed` (written by the engine, such as `LayoutRect`, `WorldTransform2D`, `Hovered`: shown, not edited), `Internal` (widget parts and state, singletons: not shown), `Event`, `Value` (a type of fields such as `SizeRule`); `nullopt` for undescribed components. Stored as a `Reflection{role, group}` component on the component's entity. |
 | `fieldsOf(component)` | The described members (`FieldInfo{name, type}`), in declaration order. |
 | `readField(entity, component, path)` | The field as JSON; `path` is a member, dotted for members of members, or empty for the whole component. `nullopt` when the entity lacks the component or the path names no described field. |

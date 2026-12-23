@@ -40,6 +40,7 @@ Architecture decisions to preserve:
 
 - **Fruit for services, not entities.** Window, renderer, caches, accessibility are Fruit components; per-entity data lives in flecs. Constructors use `INJECT(Class(Dep* dep))` with pointer parameters; components are composed in the app's `main.cpp`.
 - **Interface/impl split.** Each module has an `*_api` INTERFACE target and an impl target with the third-party dependency. Tests link only the api targets, so they need no GPU or window.
+- **`plum/ecs` is three targets** (2026-12-23): `plum_ui_core` (with `UiSystem`), `plum_widgets` and `plum_templates` on it, neither knowing the other; `plum_ecs` is all of them. The core calls nothing of the other two by name (notes, "Targets of `plum/ecs`"; the test `ecs_layers`).
 - **C++26 is requested per target** through `plum_core`, never via a global `CMAKE_CXX_STANDARD`, so bgfx keeps its own standard.
 - **Profiling goes through `PLUM_*` macros** (`core/profiling.hpp`); they compile to nothing without Tracy (web build).
 - **Everything outside the renderer is in logical pixels**; `IWindow::contentScale()` converts.

@@ -62,6 +62,7 @@
 #include <flecs.h>
 
 #include "plum/ecs/behaviors.hpp"
+#include "plum/ecs/linked.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/templates.hpp"
 

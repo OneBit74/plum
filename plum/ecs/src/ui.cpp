@@ -12,21 +12,17 @@
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/animation.hpp"
-#include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
-#include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
-#include "plum/ecs/widgets.hpp"
 #include "plum/ecs/theme.hpp"
 #include "access_kinds.hpp"
 #include "entity_tree_walk.hpp"
-#include "in_page_windows.hpp"
+#include "keep_in_view.hpp"
 #include "native_window_host.hpp"
 #include "ui_texture_host.hpp"
-#include "widgets/menu_bar.hpp"
-#include "widgets/widget_parts.hpp"
+#include "ui_steps.hpp"
 
 namespace plum {
 namespace {
@@ -117,14 +113,16 @@ std::vector<flecs::entity> layoutRoots(flecs::entity root) {
 }
 
 UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard)
-    : natives_(std::make_unique<detail::NativeWindowHost>()), textures_(std::make_unique<detail::UiTextureHost>()) {
+    : modules_(detail::linkedModules()), natives_(std::make_unique<detail::NativeWindowHost>()), textures_(std::make_unique<detail::UiTextureHost>()) {
   registerSceneComponents(world);
   registerInteractionComponents(world);
   registerLayoutComponents(world);
   registerFocusComponents(world);
   registerTextFieldComponents(world, clipboard);
   registerScrollComponents(world);
-  registerWidgetComponents(world);
+  if (modules_.widgets != nullptr) {
+    modules_.widgets->registerComponents(world);
+  }
   registerAnimationComponents(world);
   registerBindingComponents(world);
   registerAccessibilityComponents(world);
@@ -132,7 +130,9 @@ UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard)
   registerNativeWindowComponents(world);
   registerUiTextureComponents(world);
   registerPersistenceComponents(world);
-  registerBehaviorComponents(world);
+  if (modules_.templates != nullptr) {
+    modules_.templates->registerComponents(world);
+  }
   poster_ = uiPoster(world);
   containers_ = world.query_builder<const LayoutContainer>().cached().build();
 }
@@ -186,14 +186,17 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   if (settings_ != nullptr && applyPendingScrolls(world, input.seconds)) {
     layOutAndPlaceWidgets(roots, renderer, true);
   }
-  (void)detail::takeWidgetsChanged(world);  // from here on: what event handlers change
+  const detail::WidgetSteps* widgetSteps = modules_.widgets;
+  if (widgetSteps != nullptr) {
+    (void)widgetSteps->takeChanged(world);  // from here on: what event handlers change
+  }
   const bool accessed = applyAccessRequests(root);
-  const bool chosen = menu_ != nullptr && detail::applySystemMenuChoices(world, *menu_, natives_->modal() != 0);
+  const bool chosen = menu_ != nullptr && widgetSteps != nullptr &&
+                      widgetSteps->applySystemMenuChoices(world, *menu_, natives_->modal() != 0);
   deliverInput(frames, world, input.seconds, renderer);
   const bool queued = !world.get<AfterEventsQueue>().actions.empty();
   runAfterEvents(world);  // what handlers queued with afterEvents()
-  const bool synced = syncTemplates(world);  // templates that handlers changed
-  const bool behaved = updateBehaviors(world);  // instances that handlers made
+  const bool synced = updateTemplates(world);  // that handlers changed, instances that they made
   // The user changed bound widgets (States follow) or handlers set States (widgets follow).
   const bool bound = updateBindings(world);
   // Followed fields (Transition, Spring) that handlers or bindings set: they start moving
@@ -207,8 +210,8 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   const bool inputRan = endInput(frames);
   // A handler changed a widget's state (opened a menu, toggled a switch): run the widgets
   // again, or its popup or parts would follow one frame late.
-  const bool widgets = detail::takeWidgetsChanged(world);
-  if (widgets || queued || synced || behaved || bound || followed || accessed || chosen || inputRan) {
+  const bool widgets = widgetSteps != nullptr && widgetSteps->takeChanged(world);
+  if (widgets || queued || synced || bound || followed || accessed || chosen || inputRan) {
     PLUM_ZONE_SCOPED_N("Layout after events");
     layOutAndPlaceWidgets(roots, renderer, widgets || bound);
   }
@@ -231,8 +234,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
 void UiSystem::updateWorldState(flecs::entity root, float seconds, IRenderer& renderer) {
   flecs::world world = root.world();
   runPosted(world);  // what other threads handed over (UiPoster)
-  syncTemplates(world);  // template changes reach their instances before anything reads them
-  updateBehaviors(world);  // code behind new and changed instances
+  updateTemplates(world);  // changes reach the instances before anything reads them
   updateAnimations(world, seconds);
   updateBindings(world);  // States changed by code, posts and animations reach their widgets
   if (settings_ != nullptr) {
@@ -240,6 +242,14 @@ void UiSystem::updateWorldState(flecs::entity root, float seconds, IRenderer& re
     // anything is laid out or drawn.
     restorePersisted(world, *settings_, root, renderer.viewportSize());
   }
+}
+
+bool UiSystem::updateTemplates(flecs::world& world) const {
+  if (modules_.templates == nullptr) {
+    return false;
+  }
+  const bool synced = modules_.templates->sync(world);
+  return modules_.templates->updateBehaviors(world) || synced;
 }
 
 // The main window, then the native ones and the textures, each with its input and its size (layout, popups
@@ -322,13 +332,13 @@ void UiSystem::filterInput(Frame& frame, flecs::world& world) {
   // Ctrl+click on a Mac is a right click: before anything sees the buttons.
   frame.pointer = frame.input->contextClicks.filter(frame.pointer, shortcutStyleOf(world));
   // Escape while a tooltip is shown hides it and does nothing else.
-  if (tooltipShown(world)) {
+  if (modules_.widgets != nullptr && modules_.widgets->tooltipShown(world)) {
     const auto escape = std::ranges::find_if(frame.events, [](const InputEvent& event) {
       const auto* key = std::get_if<KeyEvent>(&event);
       return key != nullptr && key->key == Key::Escape && key->action == KeyAction::Press;
     });
     if (escape != frame.events.end()) {
-      hideTooltip(world);
+      modules_.widgets->hideTooltip(world);
       frame.withoutEscape.assign(frame.events.begin(), escape);
       frame.withoutEscape.insert(frame.withoutEscape.end(), escape + 1, frame.events.end());
       frame.events = frame.withoutEscape;
@@ -344,6 +354,9 @@ bool UiSystem::applyAccessRequests(flecs::entity root) {
 }
 
 void UiSystem::placeMenus(const std::vector<Frame>& frames, flecs::world& world) const {
+  if (modules_.widgets == nullptr) {
+    return;
+  }
   std::vector<flecs::entity> windows;
   flecs::entity focused;
   for (const Frame& frame : frames) {
@@ -355,15 +368,18 @@ void UiSystem::placeMenus(const std::vector<Frame>& frames, flecs::world& world)
       focused = frame.root;
     }
   }
-  detail::placeMenuBars(world, menu_ != nullptr && menu_->available(), windows, focused);
+  modules_.widgets->placeMenuBars(world, menu_ != nullptr && menu_->available(), windows, focused);
 }
 
 // Last, so that it has what this frame changed; `window`: what a Quit item closes.
 void UiSystem::sendMenus(flecs::world& world, IWindow* window) const {
-  if (menu_ != nullptr) {
-    detail::sendSystemMenu(world, *menu_, natives_->modal() != 0);
+  if (modules_.widgets == nullptr) {
+    return;
   }
-  if (detail::takeQuitChosen(world) && window != nullptr) {
+  if (menu_ != nullptr) {
+    modules_.widgets->sendSystemMenu(world, *menu_, natives_->modal() != 0);
+  }
+  if (modules_.widgets->takeQuitChosen(world) && window != nullptr) {
     window->requestClose();
   }
 }
@@ -482,8 +498,7 @@ void UiSystem::addDevRoots([[maybe_unused]] std::vector<flecs::entity>& roots) c
 void UiSystem::applyDevChanges(flecs::entity root, IRenderer& renderer) {
   PLUM_ZONE_SCOPED_N("Layout after dev changes");
   flecs::world world = root.world();
-  syncTemplates(world);  // an edited template's instances follow
-  updateBehaviors(world);
+  updateTemplates(world);  // an edited template's instances follow
   std::vector<flecs::entity> roots{root};
   natives_->each(world, [&roots](flecs::entity entity, const auto&) { roots.push_back(entity); });
   textures_->each(world, [&roots](flecs::entity entity, const auto&) { roots.push_back(entity); });
@@ -496,12 +511,18 @@ void UiSystem::applyDevChanges(flecs::entity root, IRenderer& renderer) {
 
 void UiSystem::syncNativeWindows(flecs::entity root, IRenderer& renderer) {
   flecs::world world = root.world();
-  const detail::NativeWindowHost::Services services{.system = system_, .main = mainWindow_, .access = access_};
+  const detail::NativeWindowHost::Services services{
+      .system = system_,
+      .main = mainWindow_,
+      .access = access_,
+      .closing = modules_.widgets != nullptr ? modules_.widgets->windowClosing : nullptr};
   if (system_ != nullptr && system_->supportsWindows()) {
     natives_->sync(world, services, renderer);
   } else {
     natives_->closeGone(world, services, renderer);
-    detail::syncInPageWindows(root, renderer.viewportSize());
+    if (modules_.widgets != nullptr) {
+      modules_.widgets->syncInPageWindows(root, renderer.viewportSize());
+    }
   }
 }
 
@@ -598,7 +619,11 @@ void UiSystem::layOutAndPlaceWidgets(std::span<const flecs::entity> windows, IRe
   // sizes, which need layout before they are drawn: repeat until layout is stable.
   constexpr int kMaxRounds = 4;
   for (int round = 0; round < kMaxRounds; ++round) {
-    updateWidgets(world, renderer);
+    if (modules_.widgets != nullptr) {
+      modules_.widgets->update(world, renderer);
+    } else {
+      detail::keepWindowsInView(world, renderer.viewportSize());
+    }
     if (layOutChangedRoots(windows, renderer, false) == 0) {
       break;
     }

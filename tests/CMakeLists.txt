@@ -163,6 +163,26 @@ add_test(NAME ecs_layers
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
           -P ${CMAKE_CURRENT_SOURCE_DIR}/check_ecs_layers.cmake)
 
+# A program links the parts of plum/ecs it needs: the same small one with the core alone, with
+# widgets, with templates and with all. That they link shows that the parts do not need each
+# other; the last test, that nothing of the others is in the core's.
+foreach(parts core widgets templates all)
+  add_executable(ui_${parts}_program core_program/core_program.cpp)
+  plum_target_defaults(ui_${parts}_program)
+  if(NOT CMAKE_CROSSCOMPILING OR CMAKE_CROSSCOMPILING_EMULATOR)
+    add_test(NAME ui_${parts}_program COMMAND ui_${parts}_program)
+  endif()
+endforeach()
+target_link_libraries(ui_core_program PRIVATE plum_ui_core)
+target_link_libraries(ui_widgets_program PRIVATE plum_widgets)
+target_link_libraries(ui_templates_program PRIVATE plum_templates)
+target_link_libraries(ui_all_program PRIVATE plum_ecs)
+if(CMAKE_NM)
+  add_test(NAME ui_core_program_contents
+    COMMAND ${CMAKE_COMMAND} -DNM=${CMAKE_NM} -DCORE=$<TARGET_FILE:ui_core_program> -DALL=$<TARGET_FILE:ui_all_program>
+            -P ${CMAKE_CURRENT_SOURCE_DIR}/check_core_program.cmake)
+endif()
+
 # The shaders compiled ahead for Direct3D are those of the current sources.
 add_test(NAME d3d_shaders
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -DCHECK=ON -P ${PROJECT_SOURCE_DIR}/tools/d3d-shaders.cmake)

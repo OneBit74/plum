@@ -1,14 +1,14 @@
 # SPDX-License-Identifier: MPL-2.0
 # Installs PLUM from a finished build into a prefix inside that build, then configures and
 # builds tests/package (a separate project using find_package(Plum)) and runs its
-# package_check. Run by ctest (test "package_consumer"); cmake -P with:
+# package_check and core_check. Run by ctest (test "package_consumer"); cmake -P with:
 #   PLUM_BINARY_DIR   the build to install       PLUM_SOURCE_DIR  the source tree
 #   WORK_DIR          scratch directory          CONFIG           the build's configuration
 #   GENERATOR, CXX_COMPILER, PREFIX_PATH         as in the build, for the consumer project
 #   DEPENDENCY_DIRS   "<package>_DIR=<dir>" entries for the dependencies' CMake packages
 #   TOOLCHAIN_FILE    optional: the build's toolchain (the web: Emscripten's; Windows)
 #   RELOCATABLE       optional: the package is for machines without nix, no path into its store
-#   RUNNER            optional: what runs package_check (the web: node; Windows programs: Wine)
+#   RUNNER            optional: what runs the two (the web: node; Windows programs: Wine)
 # Lists in PREFIX_PATH and DEPENDENCY_DIRS are separated by "|" (ctest splits arguments at ";").
 
 foreach(var PLUM_BINARY_DIR PLUM_SOURCE_DIR WORK_DIR GENERATOR)
@@ -154,6 +154,10 @@ run("building the consumer project" ${CMAKE_COMMAND} --build "${consumer}" ${con
 find_file(check NAMES package_check package_check.js package_check.exe PATHS "${consumer}" "${consumer}/${CONFIG}"
           NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
 run("package_check" ${RUNNER} "${check}" "${PLUM_SOURCE_DIR}/assets/fonts/Inter-Regular.ttf")
+
+find_file(core_check NAMES core_check core_check.js core_check.exe PATHS "${consumer}" "${consumer}/${CONFIG}"
+          NO_DEFAULT_PATH NO_CMAKE_FIND_ROOT_PATH REQUIRED)
+run("core_check" ${RUNNER} "${core_check}")
 
 # A program made with the package (template/, plum_package) passes the notices on, only its own.
 run("installing the consumer project" ${CMAKE_COMMAND} --install "${consumer}" --prefix "${WORK_DIR}/program" ${config_args})

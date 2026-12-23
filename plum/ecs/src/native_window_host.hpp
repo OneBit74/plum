@@ -25,6 +25,7 @@ class NativeWindowHost {
     IWindowSystem* system{nullptr};
     IWindow* main{nullptr};
     IAccessibility* access{nullptr};
+    void (*closing)(flecs::entity window){nullptr};  // after its CloseRequested (WidgetSteps)
   };
   struct Window {
     std::unique_ptr<IWindow> window;
