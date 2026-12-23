@@ -614,7 +614,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
   if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
     const glm::vec2 size = rect != nullptr ? rect->size : image->size;
     const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*image);
-    renderer.drawImage({.image = image->image.id(renderer.contentScale()), .center = center, .size = size, .uv = image->uv, .tint = image->tint, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
+    renderer.drawImage({.image = image->image.id(renderer.contentScale()), .center = center, .size = size, .uv = image->uv, .slices = image->slices, .sourceSize = image->image.size(), .tint = image->tint, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
   }
   submitPathVisuals(entity, world, order, clip, renderer);
   if (const AtlasPageVisual* atlas = entity.try_get<AtlasPageVisual>()) {

@@ -55,14 +55,47 @@ void appendBox(const Box& box, std::vector<BoxVertex>& out) {
   }
 }
 
-void appendImage(const Image& image, std::vector<ImageVertex>& out) {
-  const std::uint32_t abgr = packPremultiplied(image.tint);
-  const auto corners = placeCorners(image.center, image.size, image.rotation, image.transform);
-  const glm::vec4& uv = image.uv;
-  const std::array<glm::vec2, 4> texcoords{{{uv.x, uv.y}, {uv.z, uv.y}, {uv.z, uv.w}, {uv.x, uv.w}}};
-  for (std::size_t i = 0; i < 4; ++i) {
-    out.push_back({corners[i].x, corners[i].y, texcoords[i].x, texcoords[i].y, abgr});
+// One axis of a nine-slice image: its four lines, measured from the center and in [0, 1] of
+// the source region.
+struct SliceLines {
+  std::array<float, 4> place;
+  std::array<float, 4> source;
+};
+
+struct SliceGrid {
+  SliceLines x;
+  SliceLines y;
+};
+
+SliceGrid sliceGrid(const Image& image) {
+  // The size of the drawn part of the image, in the units of the slices.
+  const glm::vec2 region = glm::abs(image.sourceSize * glm::vec2{image.uv.z - image.uv.x, image.uv.w - image.uv.y});
+  const glm::vec2 room = glm::abs(image.size);
+  glm::vec2 low = glm::max(glm::vec2{image.slices.x, image.slices.y}, glm::vec2{0.0F});
+  glm::vec2 high = glm::max(glm::vec2{image.slices.z, image.slices.w}, glm::vec2{0.0F});
+  float shrink = 1.0F;
+  for (glm::length_t axis = 0; axis < 2; ++axis) {
+    // Not more than the source has, and not more than fits: one factor for both axes, so
+    // corners keep their proportions.
+    if (const float sum = low[axis] + high[axis]; sum > region[axis]) {
+      low[axis] *= region[axis] / sum;
+      high[axis] *= region[axis] / sum;
+    }
+    if (const float sum = low[axis] + high[axis]; sum > room[axis]) {
+      shrink = std::min(shrink, room[axis] / sum);
+    }
   }
+  const auto lines = [&](glm::length_t axis) -> SliceLines {
+    const float half = image.size[axis] * 0.5F;
+    const float unit = half < 0.0F ? -shrink : shrink;  // a negative size mirrors
+    // Where the borders meet, both lines are the same: the middle has no quads.
+    const float first = -half + (low[axis] * unit);
+    const bool full = (low[axis] + high[axis]) * shrink >= room[axis];
+    const float perUnit = region[axis] > 0.0F ? 1.0F / region[axis] : 0.0F;
+    return {.place = {-half, first, full ? first : half - (high[axis] * unit), half},
+            .source = {0.0F, low[axis] * perUnit, 1.0F - (high[axis] * perUnit), 1.0F}};
+  };
+  return {.x = lines(0), .y = lines(1)};
 }
 
 void appendGlyph(const GlyphQuad& quad, std::uint32_t abgr, const glm::mat3& transform,
@@ -277,14 +310,54 @@ void DrawList::addBox(const Box& box) {
                     opaqueArea(box, clipBounds(clip), exact)});
 }
 
-void DrawList::addImage(const Image& image, MaterialId material) {
-  const auto quad = static_cast<std::uint32_t>(pendingImages_.size() / 4);
+void DrawList::addImage(const Image& image, MaterialId material, glm::vec4 uvRect) {
   const ClipId clip = clipFor(image.clip, image.clipId);
-  appendImage(image, pendingImages_);
-  if (!placeInClip(pendingImages_, clip)) {
+  const std::uint32_t abgr = packPremultiplied(image.tint);
+  const glm::vec2 origin{uvRect.x, uvRect.y};
+  const glm::vec2 extent = glm::vec2{uvRect.z, uvRect.w} - origin;
+  const glm::vec2 uvMin = origin + (glm::vec2{image.uv.x, image.uv.y} * extent);
+  const glm::vec2 uvMax = origin + (glm::vec2{image.uv.z, image.uv.w} * extent);
+  const auto add = [&](const std::array<glm::vec2, 4>& corners, glm::vec2 from, glm::vec2 to) {
+    const auto quad = static_cast<std::uint32_t>(pendingImages_.size() / 4);
+    const std::array<glm::vec2, 4> texcoords{{{from.x, from.y}, {to.x, from.y}, {to.x, to.y}, {from.x, to.y}}};
+    for (std::size_t i = 0; i < 4; ++i) {
+      pendingImages_.push_back({corners[i].x, corners[i].y, texcoords[i].x, texcoords[i].y, abgr});
+    }
+    if (placeInClip(pendingImages_, clip)) {
+      items_.push_back({image.layer, image.stack, image.z, material, QuadKind::Image, quad, clip, image.image});
+    }
+  };
+  const bool sliced = glm::any(glm::greaterThan(image.slices, glm::vec4{0.0F})) &&
+                      glm::all(glm::greaterThan(image.sourceSize, glm::vec2{0.0F}));
+  if (!sliced) {
+    add(placeCorners(image.center, image.size, image.rotation, image.transform), uvMin, uvMax);
     return;
   }
-  items_.push_back({image.layer, image.stack, image.z, material, QuadKind::Image, quad, clip, image.image});
+  // Neighboring quads share their corners exactly, so no seam shows between them, however
+  // the image is turned.
+  const SliceGrid grid = sliceGrid(image);
+  std::array<std::array<glm::vec2, 4>, 4> points;  // [row][column]
+  const float c = std::cos(image.rotation);
+  const float s = std::sin(image.rotation);
+  for (std::size_t row = 0; row < 4; ++row) {
+    for (std::size_t column = 0; column < 4; ++column) {
+      const glm::vec2 p{grid.x.place[column], grid.y.place[row]};
+      const glm::vec2 rotated{(p.x * c) - (p.y * s), (p.x * s) + (p.y * c)};
+      points[row][column] = transformPoint(image.transform, image.center + rotated);
+    }
+  }
+  const auto texcoord = [&](std::size_t column, std::size_t row) {
+    return glm::mix(uvMin, uvMax, glm::vec2{grid.x.source[column], grid.y.source[row]});
+  };
+  for (std::size_t row = 0; row < 3; ++row) {
+    for (std::size_t column = 0; column < 3; ++column) {
+      if (grid.x.place[column] == grid.x.place[column + 1] || grid.y.place[row] == grid.y.place[row + 1]) {
+        continue;
+      }
+      add({points[row][column], points[row][column + 1], points[row + 1][column + 1], points[row + 1][column]},
+          texcoord(column, row), texcoord(column + 1, row + 1));
+    }
+  }
 }
 
 void DrawList::addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color,

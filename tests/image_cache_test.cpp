@@ -252,6 +252,22 @@ TEST_F(DoubleScaleTest, EveryVisualDrawsTheOneForItsWindow) {
   EXPECT_EQ(drawn, std::set<plum::ImageId>{101});
 }
 
+TEST_F(DoubleScaleTest, SlicesAreInTheLogicalPixelsOfThePair) {
+  scaleIs(2.0F);
+  flecs::world world;
+  plum::registerSceneComponents(world);
+  plum::registerImageAssets(world, *cache);
+  const flecs::entity root = world.entity().set<plum::Transform2D>({}).set<plum::ImageVisual>(
+      {.path = "images/density.png", .size = {200, 100}, .slices = {1, 2, 3, 4}});
+  plum::Image drawn;
+  EXPECT_CALL(renderer, drawImage(_)).WillOnce([&](const plum::Image& draw) { drawn = draw; });
+  plum::updateWorldTransforms(root);
+  plum::renderScene(root, renderer);
+  EXPECT_EQ(widths, std::vector<std::uint32_t>{96});
+  EXPECT_EQ(drawn.slices, glm::vec4(1, 2, 3, 4));
+  EXPECT_EQ(drawn.sourceSize, glm::vec2(48, 48));
+}
+
 TEST_F(ImageCacheTest, HandlesOutlivingTheCacheDoNotTouchTheRenderer) {
   std::optional<ImageHandle> handle = cache->load("images/pixels-4x2.png");
   injector.reset();  // destroys the cache

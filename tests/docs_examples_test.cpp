@@ -343,12 +343,16 @@ TEST_F(RecipeTest, FontsByPathAreLoadedAndShared) {
 TEST_F(RecipeTest, ImagesLoadByPathAndMissingOnesShowAPlaceholder) {
   build("recipe-images");
   const std::vector<flecs::entity> images = all(root, [](flecs::entity e) { return e.has<plum::ImageVisual>(); });
-  ASSERT_EQ(images.size(), 3U);
+  ASSERT_EQ(images.size(), 4U);
   EXPECT_TRUE(images[0].get<plum::ImageVisual>().image);
   EXPECT_FALSE(images[0].get<plum::ImageVisual>().image.isMissing());
   EXPECT_TRUE(images[1].get<plum::ImageVisual>().image.isMissing());
   EXPECT_FALSE(images[2].get<plum::ImageVisual>().image.isMissing());
   EXPECT_EQ(images[2].get<plum::LayoutRect>().size, glm::vec2(48, 48));
+  // The frame is as large as its text and padding, with its borders as given.
+  EXPECT_FALSE(images[3].get<plum::ImageVisual>().image.isMissing());
+  EXPECT_GT(images[3].get<plum::LayoutRect>().size.x, 80.0F);
+  EXPECT_EQ(images[3].get<plum::ImageVisual>().slices, glm::vec4(11, 11, 11, 11));
 }
 
 TEST_F(RecipeTest, WireEndsSnapOntoSocketsAndFollowTheirNodes) {

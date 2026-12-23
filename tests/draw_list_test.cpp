@@ -3,8 +3,11 @@
 
 #include <array>
 #include <cmath>
-
+#include <cstdint>
 #include <numbers>
+#include <set>
+#include <utility>
+#include <vector>
 
 #include "plum/render/affine2d.hpp"
 #include "plum/render/draw_list.hpp"
@@ -321,6 +324,95 @@ TEST(DrawListTest, ImagesCarryTexCoordsAndPremultipliedTint) {
   ASSERT_EQ(list.batches().size(), 1U);
   EXPECT_EQ(list.batches()[0].kind, QuadKind::Image);
   EXPECT_EQ(list.batches()[0].material, 9U);
+}
+
+// The quads of a list's images, as (left, top, right, bottom) of place and texture.
+std::vector<std::pair<glm::vec4, glm::vec4>> imageQuads(DrawList& list) {
+  list.build();
+  const auto v = list.imageVertices();
+  std::vector<std::pair<glm::vec4, glm::vec4>> quads;
+  for (std::size_t i = 0; i + 3 < v.size(); i += 4) {
+    quads.push_back({{v[i].x, v[i].y, v[i + 2].x, v[i + 2].y}, {v[i].u, v[i].v, v[i + 2].u, v[i + 2].v}});
+  }
+  return quads;
+}
+
+void expectNear(const glm::vec4& actual, const glm::vec4& expected) {
+  for (glm::length_t i = 0; i < 4; ++i) {
+    EXPECT_NEAR(actual[i], expected[i], 1e-4F) << "component " << i;
+  }
+}
+
+TEST(DrawListTest, SlicedImagesKeepTheirBordersAndStretchTheMiddle) {
+  DrawList list;
+  // An image of 100 x 50 with a border of its own on each side, in the right half of a texture.
+  list.addImage({.center = {100, 100}, .size = {200, 100}, .slices = {10, 5, 20, 15}, .sourceSize = {100, 50}}, 1,
+                {0.5F, 0.0F, 1.0F, 1.0F});
+  const auto quads = imageQuads(list);
+  ASSERT_EQ(quads.size(), 9U);
+  expectNear(quads[0].first, {0, 50, 10, 55});  // top left: as large as in the image
+  expectNear(quads[0].second, {0.5F, 0, 0.55F, 0.1F});
+  expectNear(quads[4].first, {10, 55, 180, 135});  // the middle
+  expectNear(quads[4].second, {0.55F, 0.1F, 0.9F, 0.7F});
+  expectNear(quads[8].first, {180, 135, 200, 150});
+  expectNear(quads[8].second, {0.9F, 0.7F, 1, 1});
+  EXPECT_EQ(list.batches().size(), 1U);
+}
+
+TEST(DrawListTest, SlicesAreThoseOfTheDrawnPartOfTheImage) {
+  DrawList list;
+  list.addImage({.size = {60, 60}, .uv = {0.5F, 0.0F, 1.0F, 0.5F}, .slices = {10, 10, 10, 10}, .sourceSize = {100, 100}}, 1);
+  const auto quads = imageQuads(list);
+  ASSERT_EQ(quads.size(), 9U);
+  expectNear(quads[0].second, {0.5F, 0, 0.6F, 0.1F});
+  expectNear(quads[8].second, {0.9F, 0.4F, 1, 0.5F});
+}
+
+TEST(DrawListTest, BordersWithoutRoomShrinkInProportion) {
+  DrawList narrow;
+  // 30 + 10 across in a width of 20: all borders at half their size.
+  narrow.addImage({.center = {10, 50}, .size = {20, 100}, .slices = {30, 20, 10, 20}, .sourceSize = {100, 100}}, 1);
+  auto quads = imageQuads(narrow);
+  ASSERT_EQ(quads.size(), 6U);  // no middle column
+  expectNear(quads[0].first, {0, 0, 15, 10});
+  expectNear(quads[0].second, {0, 0, 0.3F, 0.2F});
+  expectNear(quads[1].first, {15, 0, 20, 10});
+  expectNear(quads[1].second, {0.9F, 0, 1, 0.2F});
+  // Borders larger than the image itself share it.
+  DrawList greedy;
+  greedy.addImage({.center = {50, 50}, .size = {100, 100}, .slices = {30, 0, 10, 0}, .sourceSize = {20, 20}}, 1);
+  quads = imageQuads(greedy);
+  ASSERT_EQ(quads.size(), 3U);
+  expectNear(quads[0].first, {0, 0, 15, 100});
+  expectNear(quads[0].second, {0, 0, 0.75F, 1});
+  expectNear(quads[2].first, {95, 0, 100, 100});
+}
+
+TEST(DrawListTest, SlicedImagesTurnAsOneAndLeaveNoGaps) {
+  DrawList list;
+  // A quarter clockwise around its center, then moved: the left border is on top.
+  list.addImage({.center = {0, 0}, .size = {80, 40}, .rotation = std::numbers::pi_v<float> / 2.0F, .slices = {10, 5, 10, 5}, .sourceSize = {30, 30}, .transform = plum::affine2D({100, 100}, 0.3F, {1.7F, 1.1F})}, 1);
+  list.build();
+  const auto v = list.imageVertices();
+  ASSERT_EQ(v.size(), 36U);
+  const glm::vec2 corner = plum::transformPoint(plum::affine2D({100, 100}, 0.3F, {1.7F, 1.1F}), {20, -40});
+  EXPECT_NEAR(v[0].x, corner.x, 1e-3F);
+  EXPECT_NEAR(v[0].y, corner.y, 1e-3F);
+  // Neighbors meet in the very same points: 16 in all.
+  std::set<std::pair<float, float>> points;
+  for (const auto& vertex : v) {
+    points.insert({vertex.x, vertex.y});
+  }
+  EXPECT_EQ(points.size(), 16U);
+}
+
+TEST(DrawListTest, SlicesOutsideTheClipAreNotDrawn) {
+  DrawList list;
+  list.addImage({.center = {50, 50}, .size = {100, 100}, .slices = {10, 10, 10, 10}, .sourceSize = {30, 30}, .clip = plum::ClipRect{{0, 0}, {100, 5}}}, 1);
+  const auto quads = imageQuads(list);
+  ASSERT_EQ(quads.size(), 3U);  // the top row
+  EXPECT_EQ(list.imageVertices()[0].clip, list.imageVertices()[11].clip);
+  EXPECT_NE(list.imageVertices()[0].clip, static_cast<float>(plum::kNoClipId));
 }
 
 TEST(DrawListTest, ImagesWithDifferentTexturesBreakBatches) {

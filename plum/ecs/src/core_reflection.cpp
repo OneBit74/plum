@@ -60,7 +60,8 @@ void describeScene(flecs::world& world) {
       .member(&ImageVisual::size, "size")
       .member(&ImageVisual::tint, "tint")
       .member(&ImageVisual::pivot, "pivot")
-      .member(&ImageVisual::uv, "uv");
+      .member(&ImageVisual::uv, "uv")
+      .member(&ImageVisual::slices, "slices");
   as<TextAlign>(world, kValue);
   as<TextVisual>(world, kEditable)
       .member(&TextVisual::fontPath, "fontPath")

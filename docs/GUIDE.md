@@ -1106,6 +1106,13 @@ destroying the entity or replacing the component releases it.
 | `tint` | color | white | Multiplied with the image. |
 | `pivot` | `vec2` | `{0.5, 0.5}` | As in `BoxVisual`. |
 | `uv` | `vec4` | `{0, 0, 1, 1}` | Source region: left, top, right, bottom, in [0, 1] (no tiling). |
+| `slices` | `vec4` | `{0, 0, 0, 0}` | Nine-slice borders of the source region: left, top, right, bottom, in the image's logical pixels. They keep their size at the rectangle's sides (corners never stretch, sides only along their length) while the middle stretches both ways, for frames, buttons and speech bubbles of any size. Borders with no room shrink, all by the same factor. |
+
+`slices` count in the pixels of `name.png` also where `name@2x.png` is drawn. Layout does not
+know them: give the container a padding that keeps its content off the borders, and content in
+front of the image a higher `DrawOrder::z` (images draw over text and boxes of the same z).
+With `IRenderer::drawImage` they are `Image::slices`, with the image's logical size in
+`Image::sourceSize` if it is not its size in pixels.
 
 #### `TextVisual`
 
@@ -3910,9 +3917,16 @@ plum::spawn(row, plum::ImageVisual{.path = "images/missing.png", .size = {48, 48
 // Without a size: its own, 48 x 48 logical pixels. On a fine screen density@2x.png is drawn,
 // which has 96 x 96.
 plum::spawn(row, plum::ImageVisual{.path = "images/density.png"});
+// A frame of any size from one small image: its borders (left, top, right, bottom, 11 pixels
+// here) keep their size, the middle stretches.
+const flecs::entity frame = plum::spawn(panel,
+                                        plum::LayoutContainer{.padding = {16, 16, 16, 16}},
+                                        plum::ImageVisual{.path = "images/frame.png", .slices = {11, 11, 11, 11}});
+// Images draw over text of the same z, so the text goes in front.
+plum::spawn(frame, plum::TextVisual{.text = "Engine room", .size = 16.0F}, plum::DrawOrder{.z = 1});
 ```
 
-<img src="images/recipe-images.png" width="192" alt="An image by path and the missing-image placeholder">
+<img src="images/recipe-images.png" width="192" alt="Images by path, the missing-image placeholder and a frame of nine slices">
 <!-- /guide-example -->
 
 ### Curves and chains

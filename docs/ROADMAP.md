@@ -71,7 +71,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Antialiased edges for bent images (the strip uses the image's own edges).
       - `P3` A browser-test step for the Gallery's Paths page.
    6. *Rendering:*
-      - `P2` Nine-slice images.
+      - `P3` Nine-slice images whose edges and middle repeat instead of stretching (patterned borders).
       - `P2` sRGB-correct blending and filtering.
       - `P3` Rounded images (avatars).
       - `P3` Per-corner theme radius roles (the sandbox card's header takes `windowRadius` once, so it does not follow theme changes).

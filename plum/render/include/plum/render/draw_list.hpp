@@ -120,7 +120,9 @@ class DrawList {
 
   void addBox(const Box& box);
   /// `material` identifies the image's texture; images with the same one batch together.
-  void addImage(const Image& image, MaterialId material);
+  /// The image's uv in [0, 1] map into `uvRect` (left, top, right, bottom) of that texture.
+  /// Up to nine quads with `slices`, which need `sourceSize` here.
+  void addImage(const Image& image, MaterialId material, glm::vec4 uvRect = {0.0F, 0.0F, 1.0F, 1.0F});
   /// All glyphs share one layer, z and material (the font's), so they stay together.
   /// `transform` maps the laid-out quads to the window (see affine2d.hpp).
   void addGlyphs(std::span<const GlyphQuad> glyphs, const glm::vec4& color, std::uint8_t layer,

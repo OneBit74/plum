@@ -160,6 +160,12 @@ in the same commit (see `CLAUDE.md`).
   material, or after 16 384 quads (16-bit indices). Vertices go into bgfx's per-frame
   transient buffers; one draw call per batch. Quads entirely outside their clip are dropped
   before sorting.
+- **Nine-slice images** (`sliceGrid` in `draw_list.cpp`). Borders larger than the source region
+  are scaled down to it per axis; then one factor for both axes, min(1, width / (left + right),
+  height / (top + bottom)), makes them fit the rectangle. That gives four lines per axis, in the
+  rectangle and in the texture. The 16 points are turned and transformed once and shared by up
+  to nine quads (empty ones are left out), so neighbors meet in the same floats and no seam
+  shows; each quad is clipped and damaged on its own, all in one batch.
 - **Clip chains in the shaders.** Clips form a tree per frame: each `Clip` has a rect, an
   optional shape (a rounded rectangle in a container's own coordinates) and a parent. The
   DrawList keeps a clip table (`clipTexels()`: 5 RGBA32F texels per clip: rect cut to the

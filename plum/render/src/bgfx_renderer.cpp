@@ -462,14 +462,12 @@ class BgfxRenderer final : public IRenderer {
       warnOnce("image with unknown or removed id skipped");
       return;
     }
-    // Map the image-relative source rect into its texture (an atlas page or its own).
-    const ImageSlot& slot = *found;
-    const glm::vec2 origin{slot.uv.x, slot.uv.y};
-    const glm::vec2 extent = glm::vec2{slot.uv.z, slot.uv.w} - origin;
     Image placed = image;
-    placed.uv = {origin + (glm::vec2{image.uv.x, image.uv.y} * extent),
-                 origin + (glm::vec2{image.uv.z, image.uv.w} * extent)};
-    list().addImage(placed, static_cast<MaterialId>(kFirstImageMaterial + slot.texture));
+    if (placed.sourceSize == glm::vec2{0.0F}) {
+      placed.sourceSize = found->size;
+    }
+    // Its place in its texture: in an atlas page or all of it.
+    list().addImage(placed, static_cast<MaterialId>(kFirstImageMaterial + found->texture), found->uv);
   }
 
   void drawPath(const PathDraw& path) override {
