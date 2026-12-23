@@ -202,7 +202,7 @@ part template template
 part sdk-without-nix in_debian sdk '
   mkdir /tmp/plum && tar xzf "$BUILD"/packages/plum-sdk-*.tar.gz -C /tmp/plum --strip-components=1
   cmake -S "$ROOT/tests/package" -B /tmp/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_CXX_COMPILER=clang++-22 \
-    -DCMAKE_PREFIX_PATH=/tmp/plum -DPLUM_SOURCE_DIR="$ROOT"
+    -DCMAKE_PREFIX_PATH=/tmp/plum -DPLUM_SOURCE_DIR="$ROOT" -DPACKAGE_CHECK_SHADERS=OFF  # the SDK has no shaderc
   cmake --build /tmp/build --target package_check -j 2
   /tmp/build/package_check "$ROOT/assets/fonts/Inter-Regular.ttf"'
 for debian in 12 13; do

@@ -20,9 +20,11 @@
 #include "plum/text/text_editor.hpp"
 #include "plum/text/text_layout.hpp"
 
-#include "package_check_shaders.hpp"
 #include "package_check_templates.hpp"
 #include "price.hpp"
+#ifdef PACKAGE_CHECK_SHADERS
+#include "package_check_shaders.hpp"
+#endif
 
 namespace {
 
@@ -68,11 +70,13 @@ int main(int argc, char** argv) {
                     plum::part(tag, "name").is_valid(),
                 "an instance of a template file");
 
+#ifdef PACKAGE_CHECK_SHADERS
     // A shader compiled with the package's CMake function: for the graphics API of the platform.
     const std::span<const plum::MaterialShader> shaders = package_check_shaders();
     ok &= check(shaders.size() == 1 && shaders[0].name == "marks/stripes" && shaders[0].usesTime &&
                     !shaders[0].essl.empty(),
                 "a compiled shader");
+#endif
 
     if (ok) {
       std::printf("package check: ok\n");
