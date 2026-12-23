@@ -257,6 +257,18 @@ TEST_F(SandboxTest, EnterSubmitsATextField) {
   expectReport("Name submitted \"hi\"");
 }
 
+TEST_F(SandboxTest, AnInputMethodsClauseIsReported) {
+  click("NameField");
+  window.events = {CompositionEvent{.text = "abc", .caret = 3, .clauseStart = 1, .clauseEnd = 3}};
+  frame();
+  expectReport("composing \"abc\", clause \"bc\"$");
+  window.events = {CompositionEvent{"abc", 3}};
+  frame();
+  expectReport("composing \"abc\"$");
+  window.events = {CompositionEvent{}};
+  frame();
+}
+
 TEST_F(SandboxTest, ADropdownPicksByKeyAndTheChangeCanBeUndone) {
   click("QualityDropdown");
   press(Key::Down);

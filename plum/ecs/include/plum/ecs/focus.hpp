@@ -64,6 +64,8 @@ struct TextInput {
 struct TextComposition {
   std::string text;
   std::size_t caret{};
+  std::size_t clauseStart{};  // the clause being converted (bytes; equal: none)
+  std::size_t clauseEnd{};
   bool handled{false};
 };
 

@@ -58,7 +58,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Input methods: typing real Japanese, Pinyin and Korean, dead keys and the candidate list's place by hand, on the Mac and in Safari and Firefox.
       - `P2` Input methods: trying Windows on a PC (needs hardware).
       - `P2` Input methods: showing the composed text on X11 (XIM preedit callbacks; accepted text arrives).
-      - `P2` Input methods: marking the clause being converted.
       - `P2` Input methods: a check with a screen reader on the web (the textarea speaks for the field).
       - `P3` Input methods: converting accepted text again (the system asking for the text around the caret).
       - `P3` Explicit bidi controls (RLE, LRI, ...) and a forced paragraph direction.

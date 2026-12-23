@@ -325,13 +325,14 @@ void textPage(flecs::entity tabs) {
         LayoutItem{SizeRule::grow(), SizeRule::fit()},
         TextField{.size = kTextSize, .placeholder = "a centered field", .align = TextAlign::Center})
       .observe<TextSubmitted>([](flecs::entity self) { report("centered \"%s\"", self.get<TextField>().text().c_str()); });
-  // Input methods: what is being composed is underlined at the caret; Enter there accepts it
+  // Input methods: what is being composed is underlined at the caret, the clause being
+  // converted (Japanese: the space key) with a thicker line; Enter there accepts it
   // and only the next one submits. (The placeholder says "Japanese, Korean, Chinese".)
   spawn(p,
         LayoutItem{SizeRule::grow(), SizeRule::fit()},
         TextField{.size = kTextSize,
                   .placeholder = "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E, \xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4, \xE4\xB8\xAD\xE6\x96\x87 (input method)"})
-      .observe<TextComposition>([](TextComposition& composition) { report("composing \"%s\"", composition.text.c_str()); })
+      .observe<TextComposition>(reportComposition)
       .observe<TextSubmitted>([](flecs::entity self) { report("composed \"%s\"", self.get<TextField>().text().c_str()); });
   // Lines break between Chinese, Japanese and Korean characters too, but not before a full
   // stop, and at the soft hyphens of "internationalization": drag the grip.

@@ -366,18 +366,34 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
                          .size = field.size, .color = colors.text, .layer = order.layer,
                          .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.features});
     }
-    // What an input method is composing is underlined, below the baseline.
-    const std::size_t from = std::max(selStart, line.start);
-    const std::size_t to = std::min(selStart + field.composition.size(), line.end);
-    if (composing && from < to) {
-      const float thickness = std::max(1.0F, field.size / 14.0F);
-      const float under = y + ascent + (field.size * 0.12F) + (thickness * 0.5F);
-      for (const glm::vec2 span : slugFont->shape(content, field.features)->spans(from - line.start, to - line.start)) {
-        renderer.drawBox({.center = {lineLeft + ((span.x + span.y) * 0.5F * field.size), under},
-                          .size = {(span.y - span.x) * field.size, thickness}, .color = colors.text,
-                          .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world,
-                          .clip = clip.rect, .clipId = clip.id});
-      }
+    // What an input method is composing is underlined below the baseline, the clause being
+    // converted twice as thick.
+    if (composing) {
+      const std::size_t clauseStart = selStart + field.clauseStart;
+      const std::size_t clauseEnd = selStart + field.clauseEnd;
+      const float thin = std::max(1.0F, field.size / 14.0F);
+      const float under = y + ascent + (field.size * 0.12F);
+      const auto underline = [&](std::size_t from, std::size_t to, float thickness) {
+        from = std::max(from, line.start);
+        to = std::min(to, line.end);
+        if (from >= to) {
+          return;
+        }
+        for (const glm::vec2 span : slugFont->shape(content, field.features)->spans(from - line.start, to - line.start)) {
+          renderer.drawBox({.center = {lineLeft + ((span.x + span.y) * 0.5F * field.size), under + (thickness * 0.5F)},
+                            .size = {(span.y - span.x) * field.size, thickness},
+                            .color = colors.text,
+                            .layer = order.layer,
+                            .z = order.z,
+                            .stack = order.stack,
+                            .transform = world,
+                            .clip = clip.rect,
+                            .clipId = clip.id});
+        }
+      };
+      underline(selStart, clauseStart, thin);
+      underline(clauseStart, clauseEnd, 2.0F * thin);
+      underline(clauseEnd, selStart + field.composition.size(), thin);
     }
   }
   if (field.caretVisible) {

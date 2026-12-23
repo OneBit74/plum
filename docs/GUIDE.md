@@ -1851,14 +1851,16 @@ extends the selection.
 Chinese, Japanese and Korean (and dead keys on macOS and the web) are typed through the
 system's input method, which shows text before it is accepted. A `TextField` draws that
 text underlined at its caret, in place of the selection, and the list of candidates opens
-next to it. Until it is accepted it is not in `text()` and there is no `TextChanged`;
+next to it. The clause being converted has a line twice as thick, where the system tells
+which one it is (macOS, Windows, and browsers that select it, such as Chrome). Until it is accepted it is not in `text()` and there is no `TextChanged`;
 then it arrives like typed characters (`maxLength` and `accepts` apply). Keys the input
 method uses, such as the Enter that accepts, reach nobody. Pressing the mouse or leaving
 the field keeps what is shown.
 
 Input methods are on while an entity with `AcceptsText` has focus, except in password
 fields; everywhere else keys are plain keys. A text widget of your own gets the text being
-composed in `TextComposition` events; ignoring them is fine, what is accepted still
+composed in `TextComposition` events (`caret`, and the clause from `clauseStart` to
+`clauseEnd`, as byte offsets; equal: no clause); ignoring them is fine, what is accepted still
 arrives as `TextInput`. The font needs the characters: set fallbacks
 (`FontHandle::setFallbacks`).
 
@@ -3607,7 +3609,7 @@ itself; capture only the other entities the callback changes.
 | `CloseRequested{reason}` | `FocusManager`, `PointerInteraction` | On a `Modal` whose flags allow it: Escape (`CloseReason::Escape`) or a press outside it (`CloseReason::OutsideClick`). Observe it to close the modal. |
 | `KeyInput{event, handled}` | `FocusManager` | A key event (not Tab) for the focused entity, bubbling up; with nothing focused it goes to the root. `event.key`, `.action`, `.modifiers`. |
 | `TextInput{codepoint, handled}` | `FocusManager` | A typed character (keyboard layout applied), routed like `KeyInput`. |
-| `TextComposition{text, caret, handled}` | `FocusManager` | The text an [input method](#input-methods) is composing changed (empty: it ended), routed like `KeyInput`; not sent while nothing has focus. |
+| `TextComposition{text, caret, clauseStart, clauseEnd, handled}` | `FocusManager` | The text an [input method](#input-methods) is composing changed (empty: it ended), routed like `KeyInput`; not sent while nothing has focus. |
 | `TextChanged` | text field | After every edit. |
 | `TextSubmitted` | text field | Enter (single-line) or Ctrl+Enter (Mac: Cmd+Enter) (multi-line). |
 | `Toggled{on}` | `Checkbox`, `ToggleSwitch` | The user toggled it (click, Enter, Space). |

@@ -5,9 +5,12 @@
 
 #include <algorithm>
 #include <filesystem>
+#include <iterator>
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "plum/ecs/after_events.hpp"
@@ -33,6 +36,24 @@ TEST(TextInputTest, CompositionsBecomeUtf8WithTheCaretInBytes) {
   // Half a pair.
   const std::u16string half{u'x', static_cast<char16_t>(0xD842)};
   EXPECT_EQ(detail::compositionEvent(half, 2), (CompositionEvent{"x\xEF\xBF\xBD", 4}));
+}
+
+TEST(TextInputTest, TheClauseBeingConvertedIsInBytesToo) {
+  EXPECT_EQ(detail::compositionEvent(u"\u304B\u306Ax", 2, {1, 2}),
+            (CompositionEvent{.text = "\xE3\x81\x8B\xE3\x81\xAAx", .caret = 6, .clauseStart = 3, .clauseEnd = 6}));
+  EXPECT_EQ(detail::compositionEvent(u"ab", 1, {1, 9}),
+            (CompositionEvent{.text = "ab", .caret = 1, .clauseStart = 1, .clauseEnd = 2}));
+  EXPECT_EQ(detail::compositionEvent(u"ab", 1, {1, 1}), (CompositionEvent{"ab", 1}));  // empty: none
+  // Windows' attributes: input 0, target converted 1, converted 2, target not converted 3.
+  using namespace std::string_view_literals;
+  const auto clause = [](std::string_view attributes) {
+    const detail::Utf16Range range = detail::targetClause(attributes);
+    return std::pair{range.start, range.end};
+  };
+  EXPECT_EQ(clause("\2\2\1\1\1\2"sv), (std::pair<std::size_t, std::size_t>{2, 5}));
+  EXPECT_EQ(clause("\3\3"sv), (std::pair<std::size_t, std::size_t>{0, 2}));
+  const auto [start, end] = clause("\0\0"sv);
+  EXPECT_EQ(start, end);
 }
 
 TEST(TextInputTest, KeysTheInputMethodUsedAreTakenOutOrFollowTheText) {
@@ -196,6 +217,39 @@ TEST_F(TextCompositionTest, APressInATurnedFieldKeepsWhatIsShownAndPlacesTheCare
   EXPECT_EQ(state(field).editor.caret(), 3U);
   EXPECT_EQ(changes, 1);
   EXPECT_EQ(window.cancelled, 1);
+}
+
+TEST_F(TextCompositionTest, TheClauseBeingConvertedIsUnderlinedThicker) {
+  const flecs::entity field = makeField({.size = 14});
+  edit(field, "ab");
+  field.ensure<TextField>().editor.moveTo(1, false);
+  step({CompositionEvent{.text = "vwxyz", .caret = 4, .clauseStart = 1, .clauseEnd = 4}});
+  const auto lines = [&] {
+    std::vector<Box> flat;
+    std::ranges::copy_if(boxes, std::back_inserter(flat), [](const Box& b) { return b.size.y < 5.0F && b.size.x > 2.0F; });
+    return flat;
+  };
+  const std::vector<Box> marked = lines();
+  ASSERT_EQ(marked.size(), 3U);  // before it, the clause, behind it
+  EXPECT_FLOAT_EQ(marked[0].size.y, 1.0F);
+  EXPECT_FLOAT_EQ(marked[1].size.y, 2.0F);
+  EXPECT_FLOAT_EQ(marked[2].size.y, 1.0F);
+  const auto x = [&](std::size_t offset) { return caretX(*font, "avwxyzb", 14, offset); };
+  EXPECT_NEAR(marked[1].size.x, x(5) - x(2), 0.01F);
+  for (std::size_t i = 0; i + 1 < marked.size(); ++i) {  // side by side, with the same upper edge
+    EXPECT_NEAR(marked[i].center.x + (marked[i].size.x * 0.5F), marked[i + 1].center.x - (marked[i + 1].size.x * 0.5F), 0.01F);
+    EXPECT_NEAR(marked[i].center.y - (marked[i].size.y * 0.5F), marked[i + 1].center.y - (marked[i + 1].size.y * 0.5F), 0.01F);
+  }
+  // Another clause; then none, and past the text's end.
+  step({CompositionEvent{.text = "vwxyz", .caret = 5, .clauseStart = 4, .clauseEnd = 99}});
+  ASSERT_EQ(lines().size(), 2U);
+  EXPECT_FLOAT_EQ(lines()[1].size.y, 2.0F);
+  step({CompositionEvent{"vwxyz", 5}});
+  ASSERT_EQ(lines().size(), 1U);
+  EXPECT_FLOAT_EQ(lines()[0].size.y, 1.0F);
+  step({CompositionEvent{.text = "vw", .caret = 2, .clauseStart = 0, .clauseEnd = 2}});
+  step({CompositionEvent{}});
+  EXPECT_TRUE(lines().empty());
 }
 
 TEST_F(TextCompositionTest, WrapsInMultilineFieldsAndUnderlinesEveryLine) {

@@ -95,6 +95,10 @@ struct TextEvent {
 struct CompositionEvent {
   std::string text;     // UTF-8
   std::size_t caret{};  // the input method's caret, a byte offset into `text`
+  // The clause (a part of the text) being converted, in bytes; equal: none, or the system
+  // does not tell.
+  std::size_t clauseStart{};
+  std::size_t clauseEnd{};
 
   friend bool operator==(const CompositionEvent&, const CompositionEvent&) = default;
 };

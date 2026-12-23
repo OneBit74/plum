@@ -584,7 +584,9 @@ in the same commit (see `CLAUDE.md`).
   entity (stop or not) to the next stop, wrapping; with no stop at all it clears focus.
 - **Input methods** (`platform/src/text_input_*.cpp`, `text_field.cpp`). The platform turns
   the system's UTF-16 compositions into `CompositionEvent`s (UTF-8, caret in bytes) in the
-  same queue as keys and characters. The text being composed is kept beside the
+  same queue as keys and characters, with the clause being converted: on macOS the part with a
+  thick underline (`NSUnderline` > 1), else the selected one; on Windows the first run of
+  target attributes (`GCS_COMPATTR`); on the web the textarea's selection. The text being composed is kept beside the
   `TextEditor`; the *displayed* text is before-selection + composition + after-selection,
   and lines, carets, clicks and wrapping work on it through one offset mapping (the one
   password bullets use): offsets behind the selection shift by composition − selection,

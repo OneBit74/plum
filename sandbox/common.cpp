@@ -34,6 +34,12 @@ void report(const char* format, ...) {
   std::fflush(stdout);
 }
 
+void reportComposition(TextComposition& composition) {
+  const std::string clause =
+      composition.text.substr(composition.clauseStart, composition.clauseEnd - composition.clauseStart);
+  report("composing \"%s\"%s", composition.text.c_str(), clause.empty() ? "" : (", clause \"" + clause + "\"").c_str());
+}
+
 void logAnchors(flecs::world& world) {
   world.each([](const Anchor& anchor, const LayoutRect& rect, const WorldTransform2D& placement) {
     const glm::vec2 center{placement.matrix * glm::vec3{rect.size * 0.5F, 1.0F}};

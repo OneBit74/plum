@@ -67,7 +67,7 @@ void commitComposition(flecs::entity entity, TextField& field) {
     return;
   }
   const std::string text = std::exchange(field.composition, {});
-  field.compositionCaret = 0;
+  field.compositionCaret = field.clauseStart = field.clauseEnd = 0;
   const bool changed = field.editor.insert(text);
   touch(field);
   if (changed) {
@@ -81,6 +81,8 @@ void compose(TextField& field, const TextComposition& composition) {
   }
   field.composition = composition.text;
   field.compositionCaret = std::min(composition.caret, composition.text.size());
+  field.clauseEnd = std::min(composition.clauseEnd, composition.text.size());
+  field.clauseStart = std::min(composition.clauseStart, field.clauseEnd);
   touch(field);
 }
 

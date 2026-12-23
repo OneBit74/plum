@@ -83,6 +83,8 @@ struct TextField {
                                        // field's bullets, or the text with `composition` in it
   std::string composition{};           // text an input method is composing at the caret
   std::size_t compositionCaret{0};     // the input method's caret in it (bytes)
+  std::size_t clauseStart{0};          // the clause of it being converted (equal: none)
+  std::size_t clauseEnd{0};
   float scrollRange{0.0F};             // how far a multi-line field can scroll (>= 0)
   bool barActive{false};               // scrollbar hovered or dragged: drawn wider
   bool barDragging{false};

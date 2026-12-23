@@ -18,6 +18,7 @@
 #include "plum/accessibility/accessibility.hpp"
 #include "plum/assets/image_cache.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/spawn.hpp"
@@ -38,6 +39,9 @@ using namespace plum;  // the sandbox is an application of the engine
 [[gnu::format(printf, 1, 2)]] void report(const char* format, ...);
 // When set, gets the messages instead (tests/sandbox_test.cpp).
 extern std::function<void(const std::string&)> onReport;
+
+// Reports what an input method composes in a text field, and the clause it is converting.
+void reportComposition(TextComposition& composition);
 
 // Marks a control whose screen position the sandbox logs once after the first frame
 // ("sandbox: anchor <name> <x> <y> <w> <h>", center and size in logical pixels), so

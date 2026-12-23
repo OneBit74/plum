@@ -232,7 +232,10 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
       TextInput input{text->codepoint};
       bubble(alive(focused_) ? focused_ : (modal.is_valid() ? modal : root), input, modal);
     } else if (const auto* composed = std::get_if<CompositionEvent>(&event); composed != nullptr && alive(focused_)) {
-      TextComposition composition{composed->text, composed->caret};
+      TextComposition composition{.text = composed->text,
+                                  .caret = composed->caret,
+                                  .clauseStart = composed->clauseStart,
+                                  .clauseEnd = composed->clauseEnd};
       bubble(focused_, composition, modal);
     }
   }

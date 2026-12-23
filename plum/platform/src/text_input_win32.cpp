@@ -51,6 +51,16 @@ class Context {
     ImmGetCompositionStringW(context_, which, text.data(), static_cast<DWORD>(bytes));
     return text;
   }
+  // The clause of what is composed that is being converted (one attribute byte per unit).
+  [[nodiscard]] Utf16Range clause() const {
+    const LONG bytes = ImmGetCompositionStringW(context_, GCS_COMPATTR, nullptr, 0);
+    if (bytes <= 0) {
+      return {};
+    }
+    std::string attributes(static_cast<std::size_t>(bytes), '\0');
+    ImmGetCompositionStringW(context_, GCS_COMPATTR, attributes.data(), static_cast<DWORD>(bytes));
+    return targetClause(attributes);
+  }
 
  private:
   HWND window_;
@@ -92,7 +102,9 @@ void onComposition(HWND window, WindowState& state, LPARAM changed) {
     endComposition(state);
     eachCodepoint(context.text(GCS_RESULTSTR), [&state](char32_t c) { state.events->emplace_back(TextEvent{c}); });
   }
-  if ((changed & GCS_COMPSTR) != 0) {
+  // Moving between clauses may change the attributes and the caret only.
+  const bool sameText = (changed & GCS_RESULTSTR) == 0 && (changed & (GCS_COMPATTR | GCS_CURSORPOS)) != 0;
+  if ((changed & GCS_COMPSTR) != 0 || sameText) {
     const std::u16string text = context.text(GCS_COMPSTR);
     if (text.empty()) {
       endComposition(state);
@@ -100,7 +112,8 @@ void onComposition(HWND window, WindowState& state, LPARAM changed) {
     }
     const LONG caret = ImmGetCompositionStringW(context.get(), GCS_CURSORPOS, nullptr, 0);
     state.composing = true;
-    state.events->emplace_back(compositionEvent(text, caret >= 0 ? static_cast<std::size_t>(caret & 0xFFFF) : text.size()));
+    state.events->emplace_back(compositionEvent(
+        text, caret >= 0 ? static_cast<std::size_t>(caret & 0xFFFF) : text.size(), context.clause()));
   } else if (changed == 0) {
     endComposition(state);  // canceled
   }
