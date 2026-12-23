@@ -329,8 +329,8 @@ Builds and tests a commit on a Mac, without any hosted service:
 | Lane | What it does |
 |---|---|
 | `mac` | the debug preset with all tests, the GPU tests on Metal included; fails if a GPU test skipped itself |
-| `tidy` | clang-tidy (`.clang-tidy`) on the C++ files changed since `origin/main` (not `template/`, nor those where only the licence line did); findings are errors |
-| `linux` | GCC 16 and all tests in a Linux VM (ARM); the GPU tests with Vulkan in software (Mesa) |
+| `tidy` | clang-tidy (`.clang-tidy`) on the C++ files changed since `origin/main` (not `template/` and the Windows-only sources, nor those where only the licence line did); findings are errors |
+| `linux` | GCC 16 and all tests in a Linux VM (ARM); the GPU tests with Vulkan in software (Mesa), the window tests with a window manager (openbox) |
 | `web` | the web build, the installed web package, the browser tests, once more with slow frames |
 | `windows` | the Windows cross build and its tests in Wine |
 | `portable` | the x86_64 Linux packages for other distributions, installed and tested in Debian 12 and 13 containers |
@@ -616,11 +616,18 @@ makes more OS windows: `createWindow(WindowConfig)` returns an `IWindow` (null i
 where `supportsWindows()` is false), which you destroy before the injector goes.
 `WindowConfig` places it (`position` in screen coordinates, `resizable`, `decorated`,
 `floating`) and can make it belong to another window (`owner`: it stays above that window
-and minimizes with it; macOS so far). A window opened at a `position` is kept on screen
+and minimizes with it; not in a browser). A window opened at a `position` is kept on screen
 (`keepOnScreen`, default on): with its frame inside the work area (no menu bar, Dock or
 task bar) of the monitor showing most of it, else of the primary monitor, and smaller if it
 does not fit; so a window restored after a monitor was unplugged, or torn off near an
-edge, can be reached. `IWindowSystem::monitors()` lists the displays (`Monitor{name,
+edge, can be reached. It stays in reach while it is open, too: `ScreenGuard::update(window,
+system)`, once per frame, moves a window onto a screen (`IWindow::moveOntoScreen`) when a
+display was connected or disconnected (`IWindowSystem::monitorChanges()`; not when displays only slept), or when it was
+moved or resized and its title bar (`IWindow::titleBar()`, `titleBarInReach`) lies outside
+every work area; never while the user still holds it (`IWindow::isHeldByUser()`). A window
+pushed partly off a screen stays there. `UiSystem` does this for the main window and every
+`NativeWindow` once it has the window system; `WindowConfig::keepOnScreen = false` leaves a
+window alone. `IWindowSystem::monitors()` lists the displays (`Monitor{name,
 position, size, workPosition, workSize, contentScale, primary}`, screen coordinates; empty
 in a browser), and `keepOnScreen(ScreenRect, monitors)` is the placement rule on its own. An `IWindow` can be moved and resized
 (`screenPosition`/`setScreenPosition`, `setSize` and `setMinimumSize` in logical pixels), retitled, shown or
@@ -633,8 +640,8 @@ GLFW delivers every window's events in one poll: `IWindowSystem::pollEvents()` (
 window's `pollEvents()`, the same) once per frame. `app->setWindowSystem(system)` makes
 the `Application` loop poll, sleep, pause and wake for all windows. It also keeps frames
 coming while the OS runs an event loop of its own inside the poll (macOS: while a window's
-close button is held down, or a window is resized by its edge, `pollEvents()` does not
-return): the window system calls back about 60 times a second
+close button is held down, or a window is resized by its edge; Windows: while a window is
+moved or resized, or its system menu is open; `pollEvents()` does not return meanwhile): the window system calls back about 60 times a second
 (`IWindowSystem::setModalLoopFrame`, which the `Application` sets), and each call hands
 over the input so far and runs one frame as the loop would.
 
@@ -2550,10 +2557,10 @@ palette.observe<plum::CloseRequested>([palette](plum::CloseRequested&) {
 
 | Field of `NativeWindow` | Meaning |
 |---|---|
-| `title`, `size` | The window's title and content size (logical pixels). Changes from code are applied; a size the user drags is written back. The window is kept at least as large as its content's minimum size (it grows when the content needs more, and the user cannot drag it smaller). An in-canvas window is `size` with its title row inside. |
-| `position` | Top-left in screen coordinates; unset: a little in from the main window's corner. Follows the window when the user moves it (in-canvas windows: when dragged); set it to move the window. |
+| `title`, `size` | The window's title and content size (logical pixels). Changes from code are applied; a size the user drags is written back. On a monitor with another scale it stays the same: the window gets more or fewer pixels. The window is kept at least as large as its content's minimum size (it grows when the content needs more, and the user cannot drag it smaller). An in-canvas window is `size` with its title row inside. |
+| `position` | Top-left in screen coordinates; unset: a little in from the main window's corner. Follows the window when the user moves it (in-canvas windows: when dragged); set it to move the window. A window whose title bar ends up on no screen, or whose monitor is unplugged, is moved back onto one, and so is `position`. |
 | `resizable`, `decorated`, `floating` | The user can resize it; the window system's title bar and border; stays above all windows. |
-| `ownedByMain` | Belongs to the main window (default): stays above it, follows it to the background and minimizes with it (macOS so far). |
+| `ownedByMain` | Belongs to the main window (default): stays above it, follows it to the background and minimizes with it. On X11 the window manager decides what that means. |
 | `maximized`, `fullscreen` | Maximized (macOS: zoomed) and in full screen (macOS: a Space of its own, as with the green title-bar button; elsewhere the whole monitor). Follow the window when the user changes them; set them to change the window. Ignored by in-canvas windows. |
 
 - `makeNativeWindow(world, NativeWindow, NativeWindowStyle)` makes the entity: the theme's

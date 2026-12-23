@@ -31,6 +31,8 @@ class NativeWindowHost {
     SurfaceId surface{kMainSurface};
     NativeWindow applied;  // what the OS window was last set to
     glm::vec2 minimum{0.0F};  // the content's minimum size, last given to the OS window
+    float scale{0.0F};        // its content scale at the last sync
+    ScreenGuard guard;
     std::unique_ptr<WindowInput> input;
     bool modal{false};  // had Modal at the last sync
     // Screen readers in this window (after `window`: destroyed before it).
@@ -40,7 +42,8 @@ class NativeWindowHost {
 
   /// Closes the windows whose entity is gone or no longer a NativeWindow.
   void closeGone(flecs::world& world, const Services& services, IRenderer& renderer);
-  /// closeGone(), makes OS windows for new NativeWindow entities, applies changes both ways
+  /// closeGone(), makes OS windows for new NativeWindow entities, keeps them and the main
+  /// window on screen (ScreenGuard), applies changes both ways
   /// and emits close requests. Their handlers may delete windows: from then on, until the
   /// next sync(), entities here may be dead (each() passes over them).
   void sync(flecs::world& world, const Services& services, IRenderer& renderer);
@@ -72,6 +75,7 @@ class NativeWindowHost {
 
   std::map<flecs::entity_t, Window> windows_;  // by NativeWindow entity
   flecs::entity_t modal_{0};
+  ScreenGuard mainGuard_;
 };
 
 }  // namespace plum::detail

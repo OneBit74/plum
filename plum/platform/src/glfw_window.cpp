@@ -3,7 +3,10 @@
 #include <atomic>
 #include <cstdio>
 #include <memory>
+#include <optional>
+#include <span>
 #include <cmath>
+#include <cstdint>
 #include <cstdlib>
 #include <stdexcept>
 #include <string>
@@ -79,10 +82,19 @@ class GlfwWindowSystem final : public IWindowSystem {
     if (glfwInit() != GLFW_TRUE) {
       throw std::runtime_error("glfwInit failed");
     }
+#if !defined(__EMSCRIPTEN__)
+    listening_ = this;
+    glfwSetMonitorCallback([](GLFWmonitor*, int) {
+      if (listening_ != nullptr) {
+        listening_->monitorsChanged();
+      }
+    });
+#endif
   }
   GlfwWindowSystem(const GlfwWindowSystem&) = delete;
   GlfwWindowSystem& operator=(const GlfwWindowSystem&) = delete;
   ~GlfwWindowSystem() override {
+    listening_ = nullptr;
     detail::glfwRemoveTrackingTimer(trackingTimer_);
     glfwTerminate();
   }
@@ -120,14 +132,21 @@ class GlfwWindowSystem final : public IWindowSystem {
     }
   }
 
+  [[nodiscard]] std::uint64_t monitorChanges() const override { return monitorChanges_; }
+
   void add(GlfwWindow* window) { windows_.push_back(window); }
-  void remove(GlfwWindow* window) { std::erase(windows_, window); }
+  void remove(GlfwWindow* window);
 
  private:
   void handOverAll();
+  void monitorsChanged();
+
+  // GLFW's monitor callback has no user pointer. One system at a time, as GLFW itself.
+  static inline GlfwWindowSystem* listening_{nullptr};
 
   std::vector<GlfwWindow*> windows_;  // live windows, the main window first
   void* trackingTimer_{nullptr};      // see setModalLoopFrame()
+  std::uint64_t monitorChanges_{0};
 };
 
 class GlfwWindow final : public IWindow, public IClipboard {
@@ -135,7 +154,8 @@ class GlfwWindow final : public IWindow, public IClipboard {
   // The main window (Fruit).
   INJECT(GlfwWindow(WindowConfig* config, GlfwWindowSystem* system)) : GlfwWindow(*config, *system) {}
 
-  GlfwWindow(const WindowConfig& config, GlfwWindowSystem& system) : system_(&system) {
+  GlfwWindow(const WindowConfig& config, GlfwWindowSystem& system)
+      : system_(&system), owner_(config.owner), keepOnScreen_(config.keepOnScreen) {
     glfwDefaultWindowHints();  // hints stay set between windows
     glfwWindowHint(GLFW_CLIENT_API, GLFW_NO_API);  // bgfx owns the graphics context
     // Window sizes are logical: on HiDPI monitors (and in browsers with
@@ -151,8 +171,10 @@ class GlfwWindow final : public IWindow, public IClipboard {
     if (window_ == nullptr) {
       throw std::runtime_error("glfwCreateWindow failed");
     }
+    // Before it is placed: that may take it to a monitor with another scale.
+    detail::connectWindow(window_, [this] { pendingActivity_ = true; });
     if (config.position) {
-      place(*config.position, config.keepOnScreen ? system.monitors() : std::vector<Monitor>{});
+      place(*config.position, keepOnScreen_ ? system.monitors() : std::vector<Monitor>{});
     }
     if (config.owner != nullptr) {
       detail::glfwSetOwner(window_, config.owner->nativeHandle());
@@ -216,7 +238,12 @@ class GlfwWindow final : public IWindow, public IClipboard {
     glfwSetWindowFocusCallback(window_, [](GLFWwindow* window, int) { activity(window); });
 #if !defined(__EMSCRIPTEN__)  // not in Emscripten's GLFW port (the canvas is redrawn each frame there)
     glfwSetWindowRefreshCallback(window_, [](GLFWwindow* window) { lost(window); });
-    glfwSetWindowContentScaleCallback(window_, [](GLFWwindow* window, float, float) { activity(window); });
+    // Moved: the frame that follows saves the place and sees whether the window is in reach.
+    glfwSetWindowPosCallback(window_, [](GLFWwindow* window, int, int) { activity(window); });
+    glfwSetWindowContentScaleCallback(window_, [](GLFWwindow* window, float, float) {
+      activity(window);
+      static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window))->applyMinimumSize();
+    });
 #endif
     glfwSetCharCallback(window_, [](GLFWwindow* window, unsigned int codepoint) {
       auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
@@ -237,6 +264,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
   ~GlfwWindow() override {
     system_->remove(this);
     detail::disconnectTextInput(window_);
+    detail::disconnectWindow(window_);
     glfwDestroyWindow(window_);
   }
 
@@ -333,6 +361,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
         return scale;
       }
     }
+    if (const std::optional<float> scale = detail::glfwWindowScale(window_)) {
+      return *scale;
+    }
     float x = 1.0F;
     float y = 1.0F;
     glfwGetWindowContentScale(window_, &x, &y);
@@ -391,7 +422,12 @@ class GlfwWindow final : public IWindow, public IClipboard {
     return {static_cast<float>(x), static_cast<float>(y)};
   }
   void setScreenPosition(glm::vec2 position) override {
-    glfwSetWindowPos(window_, static_cast<int>(std::lround(position.x)), static_cast<int>(std::lround(position.y)));
+    const glm::ivec2 at{glm::round(position)};
+    const float scale = contentScale();
+    glfwSetWindowPos(window_, at.x, at.y);
+    if (contentScale() != scale) {
+      glfwSetWindowPos(window_, at.x, at.y);  // the frame has another size there (Windows)
+    }
   }
   void setSize(glm::vec2 size) override {
     const glm::vec2 window = size / logicalPerWindowUnit();
@@ -399,9 +435,8 @@ class GlfwWindow final : public IWindow, public IClipboard {
                       std::max(1, static_cast<int>(std::lround(window.y))));
   }
   void setMinimumSize(glm::vec2 size) override {
-    const glm::vec2 window = size / logicalPerWindowUnit();
-    glfwSetWindowSizeLimits(window_, std::max(1, static_cast<int>(std::ceil(window.x))),
-                            std::max(1, static_cast<int>(std::ceil(window.y))), GLFW_DONT_CARE, GLFW_DONT_CARE);
+    minimum_ = size;
+    applyMinimumSize();
   }
   void setTitle(std::string_view title) override { glfwSetWindowTitle(window_, std::string{title}.c_str()); }
   void setVisible(bool visible) override { visible ? glfwShowWindow(window_) : glfwHideWindow(window_); }
@@ -467,12 +502,40 @@ class GlfwWindow final : public IWindow, public IClipboard {
     glfwSetWindowShouldClose(window_, GLFW_FALSE);
     return true;
   }
+  [[nodiscard]] ScreenRect titleBar() const override {
+#if defined(__EMSCRIPTEN__)
+    return {};
+#else
+    const auto [content, before, after] = outline();
+    if (before.y > 0.0F) {
+      return {.position = content.position - before, .size = {content.size.x + before.x + after.x, before.y}};
+    }
+    // No title bar: as much of the content's top as one would have.
+    const float height = std::min(content.size.y, kUndecoratedStrip / logicalPerWindowUnit().y);
+    return {.position = content.position, .size = {content.size.x, height}};
+#endif
+  }
+  [[nodiscard]] bool isHeldByUser() const override { return detail::glfwHeldByUser(window_); }
+  void moveOntoScreen(std::span<const Monitor> monitors) override {
+    if (keepOnScreen_ && !monitors.empty()) {
+      place(screenPosition(), monitors);
+    }
+  }
   [[nodiscard]] glm::vec2 toWindow(glm::vec2 screen) const override {
     return (screen - screenPosition()) * logicalPerWindowUnit();
   }
   [[nodiscard]] glm::vec2 toScreen(glm::vec2 local) const override {
     return screenPosition() + local / logicalPerWindowUnit();
   }
+
+  // What the window system tells every window: another one is about to go, the displays changed.
+  void beforeDestroyed(const GlfwWindow& other) {
+    if (owner_ == &other) {
+      detail::glfwSetOwner(window_, {});
+      owner_ = nullptr;
+    }
+  }
+  void addActivity() { pendingActivity_ = true; }
 
   // Window-system queries the window system asks every window.
   [[nodiscard]] glm::vec2 cursorInScreen() const {
@@ -545,29 +608,59 @@ class GlfwWindow final : public IWindow, public IClipboard {
   }
 #endif
 
+  // The content's rectangle and the sizes of the frame around it (left and top, right and
+  // bottom), in screen coordinates.
+  struct Outline {
+    ScreenRect content;
+    glm::vec2 before{0.0F};
+    glm::vec2 after{0.0F};
+  };
+  [[nodiscard]] Outline outline() const {
+    glm::ivec2 size{0};
+    glm::ivec2 before{0};
+    glm::ivec2 after{0};
+    glfwGetWindowSize(window_, &size.x, &size.y);
+    glfwGetWindowFrameSize(window_, &before.x, &before.y, &after.x, &after.y);
+    return {.content = {.position = screenPosition(), .size = size}, .before = before, .after = after};
+  }
+
   // Puts the content's top-left at `position`, moved and shrunk so the window with its
   // frame stays inside a monitor's work area (none given: as it is).
-  void place(glm::vec2 position, const std::vector<Monitor>& monitors) {
-    int width = 0;
-    int height = 0;
-    glfwGetWindowSize(window_, &width, &height);
-    int left = 0;
-    int top = 0;
-    int right = 0;
-    int bottom = 0;
-    if (!monitors.empty()) {
-      glfwGetWindowFrameSize(window_, &left, &top, &right, &bottom);
+  void place(glm::vec2 position, std::span<const Monitor> monitors) {
+    // First there, then measured: on a monitor with another scale the window and its frame
+    // have another size in pixels (Windows). Fitting it in may take it to yet another one.
+    glm::vec2 at = glm::round(position);
+    setScreenPosition(at);
+    if (monitors.empty()) {
+      return;
     }
-    const glm::vec2 before{static_cast<float>(left), static_cast<float>(top)};
-    const glm::vec2 frame = before + glm::vec2{static_cast<float>(right), static_cast<float>(bottom)};
-    const glm::vec2 content{static_cast<float>(width), static_cast<float>(height)};
-    const ScreenRect kept = keepOnScreen({.position = position - before, .size = content + frame}, monitors);
-    const glm::vec2 size = kept.size - frame;
-    if (size != content && size.x >= 1.0F && size.y >= 1.0F) {
-      glfwSetWindowSize(window_, static_cast<int>(size.x), static_cast<int>(size.y));
+    constexpr int kMaxRounds = 3;
+    for (int round = 0; round < kMaxRounds; ++round) {
+      const auto [content, before, after] = outline();
+      const glm::vec2 frame = before + after;
+      const ScreenRect kept = keepOnScreen({.position = position - before, .size = content.size + frame}, monitors);
+      const glm::vec2 size = glm::floor(kept.size - frame);
+      const bool shrinks = size != content.size && size.x >= 1.0F && size.y >= 1.0F;
+      const glm::vec2 fitted = glm::round(kept.position + before);
+      if (!shrinks && fitted == at) {
+        break;
+      }
+      if (shrinks) {
+        glfwSetWindowSize(window_, static_cast<int>(size.x), static_cast<int>(size.y));
+      }
+      at = fitted;
+      setScreenPosition(at);
     }
-    const glm::vec2 at = kept.position + before;
-    glfwSetWindowPos(window_, static_cast<int>(std::lround(at.x)), static_cast<int>(std::lround(at.y)));
+  }
+
+  // GLFW keeps it in window units, whose logical size changes with the scale on Windows.
+  void applyMinimumSize() {
+    if (!minimum_) {
+      return;
+    }
+    const glm::vec2 window = *minimum_ / logicalPerWindowUnit();
+    glfwSetWindowSizeLimits(window_, std::max(1, static_cast<int>(std::ceil(window.x))),
+                            std::max(1, static_cast<int>(std::ceil(window.y))), GLFW_DONT_CARE, GLFW_DONT_CARE);
   }
 
   // Window coordinates per framebuffer pixel differ by platform (macOS and browsers:
@@ -584,6 +677,8 @@ class GlfwWindow final : public IWindow, public IClipboard {
            contentScale();
   }
 
+  static constexpr float kUndecoratedStrip = 32.0F;  // logical pixels, see titleBar()
+
   static void activity(GLFWwindow* window) {
     static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window))->pendingActivity_ = true;
   }
@@ -595,6 +690,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
 
   GlfwWindowSystem* system_;
   GLFWwindow* window_{nullptr};
+  const IWindow* owner_;  // null once that is gone
+  bool keepOnScreen_;
+  std::optional<glm::vec2> minimum_;  // logical pixels, see setMinimumSize()
   mutable Pending maximize_;
   mutable Pending fullscreen_;
   ScreenRect windowed_;  // place and size before monitor full screen (not macOS)
@@ -636,6 +734,20 @@ std::unique_ptr<IWindow> GlfwWindowSystem::createWindow(const WindowConfig& conf
     return nullptr;
   }
   return std::make_unique<GlfwWindow>(config, *this);
+}
+
+void GlfwWindowSystem::remove(GlfwWindow* window) {
+  std::erase(windows_, window);
+  for (GlfwWindow* other : windows_) {
+    other->beforeDestroyed(*window);
+  }
+}
+
+void GlfwWindowSystem::monitorsChanged() {
+  ++monitorChanges_;
+  for (GlfwWindow* window : windows_) {
+    window->addActivity();  // a frame that puts the windows back on a screen
+  }
 }
 
 void GlfwWindowSystem::pollEvents() {

@@ -421,8 +421,28 @@ in the same commit (see `CLAUDE.md`).
 - **Keeping windows on screen** (`keepOnScreen`, `platform/window.hpp`): the monitor is the
   one whose work area overlaps the window's outer rectangle (frame included, from
   `glfwGetWindowFrameSize`) most, else the primary; the size is clamped to its work area,
-  then the position so that the rectangle lies inside it. Done once when a window is made
-  at a given position (`GlfwWindow::place`).
+  then the position so that the rectangle lies inside it. `GlfwWindow::place` moves the
+  window first and measures it there, up to three rounds: on Windows its size and frame in
+  pixels change with the monitor's scale. While a window is open, `ScreenGuard` compares its
+  title bar's rectangle and the window system's count of display changes with the last ones,
+  so an unmoved window costs no look at the monitors. It acts on work areas other than the
+  last ones (sleeping displays leave the list and come back the same; an empty list is no
+  reason to act), or on a title
+  bar of which no work area holds a piece half its height and as wide as it is high, once
+  the user has let go (while held, a frame is requested every 0.25 s, as X11 does not
+  report the end).
+
+- **Another scale while a window is open.** Sizes in the ECS are logical, windows have
+  pixels. On Windows the window is given exactly its logical size times the new scale
+  (`WM_GETDPISCALEDSIZE`), as the system's own suggestion rounds and would change the size by
+  a pixel per crossing. `NativeWindowHost::applyChanges` reads no size back in the frame that
+  sees another scale, since the two may not belong together yet.
+
+- **Window messages on Windows** (`win32_window.cpp`): one wrapper around GLFW's window
+  procedure per window, with a list of hooks called newest first. A message works on a copy
+  of the list (shared pointers, a flag marks removed hooks), so hooks can go while it is
+  handled. The wrapper goes with the last hook, unless someone else wrapped the procedure
+  after us; then it stays and passes messages on.
 
 - **Animated window states** (`GlfwWindow::Pending`): macOS animates full screen and zoom,
   so right after a request the window still reports the old state, which the two-way sync

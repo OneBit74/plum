@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/frames.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
@@ -37,7 +38,7 @@ void NativeWindowHost::open(flecs::entity entity, const Services& services, IRen
   std::optional<glm::vec2> position = config.position;
   if (!position && services.main != nullptr) {
     // Unplaced: a little in from the main window's top-left, staggered.
-    position = services.main->screenPosition() + glm::vec2{60.0F + (30.0F * static_cast<float>(windows_.size()))};
+    position = services.main->toScreen(glm::vec2{60.0F + (30.0F * static_cast<float>(windows_.size()))});
   }
   Window native;
   native.window = services.system->createWindow({.title = config.title,
@@ -55,6 +56,7 @@ void NativeWindowHost::open(flecs::entity entity, const Services& services, IRen
   }
   native.surface = renderer.addSurface(*native.window);
   native.applied = config;
+  native.scale = native.window->contentScale();
   native.input = std::make_unique<WindowInput>();
   if (services.access != nullptr) {
     native.access = services.access->forWindow(*native.window, config.title);
@@ -91,7 +93,12 @@ void NativeWindowHost::applyChanges(flecs::entity entity, Window& native) {
     const float scale = native.window->contentScale();
     const glm::vec2 actual = glm::round(glm::vec2{static_cast<float>(size.width), static_cast<float>(size.height)} /
                                         (scale > 0.0F ? scale : 1.0F));
-    if (size.width > 0 && actual != native.applied.size) {
+    // Not in the frame that sees another scale: size and scale may not belong together yet
+    // (on the way to another monitor), and the user resized nothing.
+    const bool rescaled = std::exchange(native.scale, scale) != scale;
+    if (rescaled) {
+      requestFrame(entity.world());
+    } else if (size.width > 0 && actual != native.applied.size) {
       native.applied.size = actual;
       entity.ensure<NativeWindow>().size = actual;
     }
@@ -134,8 +141,17 @@ void NativeWindowHost::sync(flecs::world& world, const Services& services, IRend
   for (const flecs::entity entity : created) {
     open(entity, services, renderer);
   }
+  // Before the windows' places are read back. Asked again soon while the user holds one:
+  // letting go is no event everywhere.
+  constexpr float kHeldSeconds = 0.25F;
+  if (services.main != nullptr && mainGuard_.update(*services.main, *services.system)) {
+    requestFrame(world, kHeldSeconds);
+  }
   std::vector<flecs::entity> closing;
-  each(world, [&closing](flecs::entity entity, Window& native) {
+  each(world, [&](flecs::entity entity, Window& native) {
+    if (native.guard.update(*native.window, *services.system)) {
+      requestFrame(world, kHeldSeconds);
+    }
     applyChanges(entity, native);
     if (native.window->takeCloseRequest()) {
       closing.push_back(entity);

@@ -36,8 +36,7 @@ class FakeWindow final : public plum::IWindow {
  public:
   explicit FakeWindow(plum::WindowConfig windowConfig, float contentScale = 2.0F,
                       std::shared_ptr<bool> destroyed = nullptr)
-      : config(std::move(windowConfig)), place(config.position.value_or(glm::vec2{100, 100})),
-        maximized(config.maximized), fullscreen(config.fullscreen), scale_(contentScale), destroyed_(std::move(destroyed)) {
+      : config(std::move(windowConfig)), place(config.position.value_or(glm::vec2{100, 100})), maximized(config.maximized), fullscreen(config.fullscreen), scale(contentScale), destroyed_(std::move(destroyed)) {
     setSize({static_cast<float>(config.width), static_cast<float>(config.height)});
   }
   ~FakeWindow() override {
@@ -58,7 +57,7 @@ class FakeWindow final : public plum::IWindow {
   void waitEvents(double) override {}
   void wake() override {}
   [[nodiscard]] plum::FramebufferSize framebufferSize() const override { return size; }
-  [[nodiscard]] float contentScale() const override { return scale_; }
+  [[nodiscard]] float contentScale() const override { return scale; }
   [[nodiscard]] plum::PointerState pointer() const override { return pointerState; }
   [[nodiscard]] plum::NativeWindowHandle nativeHandle() const override { return {}; }
   [[nodiscard]] glm::vec2 screenPosition() const override { return place; }
@@ -72,7 +71,29 @@ class FakeWindow final : public plum::IWindow {
   [[nodiscard]] glm::vec2 toWindow(glm::vec2 screen) const override { return screen - screenPosition(); }
   void setTitle(std::string_view title) override { config.title = title; }
   void setSize(glm::vec2 logical) override {
-    size = {static_cast<int>(logical.x * scale_), static_cast<int>(logical.y * scale_)};
+    size = {static_cast<int>(logical.x * scale), static_cast<int>(logical.y * scale)};
+  }
+  // Onto a monitor with another scale: as many logical pixels as before.
+  void moveToScale(float newScale) {
+    const glm::vec2 logical = logicalSize();
+    scale = newScale;
+    setSize(logical);
+  }
+  [[nodiscard]] glm::vec2 logicalSize() const {
+    return glm::vec2{static_cast<float>(size.width), static_cast<float>(size.height)} / scale;
+  }
+  // A title bar above the content, no other frame.
+  static constexpr float kTitleBar = 28.0F;
+  [[nodiscard]] plum::ScreenRect titleBar() const override {
+    return {.position = place - glm::vec2{0.0F, kTitleBar}, .size = {logicalSize().x, kTitleBar}};
+  }
+  [[nodiscard]] bool isHeldByUser() const override { return held; }
+  void moveOntoScreen(std::span<const plum::Monitor> monitors) override {
+    const glm::vec2 title{0.0F, kTitleBar};
+    const plum::ScreenRect kept = plum::keepOnScreen({.position = place - title, .size = logicalSize() + title}, monitors);
+    place = kept.position + title;
+    setSize(kept.size - title);
+    ++movedOntoScreen;
   }
   void setMinimumSize(glm::vec2 logical) override { minimum = logical; }
   bool takeCloseRequest() override { return std::exchange(closeRequested, false); }
@@ -94,9 +115,11 @@ class FakeWindow final : public plum::IWindow {
   bool maximized{false};
   bool fullscreen{false};
   bool visible{true};
+  float scale;               // set alone: the size does not follow (yet)
+  bool held{false};          // the user moves or resizes it
+  int movedOntoScreen{0};    // moveOntoScreen() calls
 
  private:
-  float scale_;
   std::shared_ptr<bool> destroyed_;  // shared: a UiSystem may keep windows longer than the system lives
 };
 
@@ -116,7 +139,15 @@ class FakeWindowSystem final : public plum::IWindowSystem {
   [[nodiscard]] bool anyVisible() const override { return true; }
   [[nodiscard]] bool anyFocused() const override { return true; }
   [[nodiscard]] glm::vec2 cursorScreenPosition() const override { return {}; }
+  [[nodiscard]] std::vector<plum::Monitor> monitors() const override { return displays; }
+  [[nodiscard]] std::uint64_t monitorChanges() const override { return displayChanges; }
+  void setDisplays(std::vector<plum::Monitor> connected) {
+    displays = std::move(connected);
+    ++displayChanges;
+  }
 
+  std::vector<plum::Monitor> displays;  // none: windows are left where they are
+  std::uint64_t displayChanges{0};
   std::vector<FakeWindow*> made;
   std::optional<glm::vec2> opensAt;  // the system puts windows there, wherever they asked to be
   /// Whether one of its windows is gone.

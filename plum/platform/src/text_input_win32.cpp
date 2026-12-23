@@ -1,17 +1,14 @@
 // SPDX-License-Identifier: MPL-2.0
 // Windows (IMM32): GLFW knows nothing of input methods, so the system draws what is
-// composed in a window of its own. The window's procedure is wrapped: compositions are
-// reported here, the keys the input method uses are not, and the candidate list opens at
-// the caret.
+// composed in a window of its own. A message hook reports compositions, keeps the keys the
+// input method uses from GLFW, and opens the candidate list at the caret.
 #include "text_input.hpp"
 
 #include <map>
 #include <string>
 #include <utility>
 
-#define GLFW_EXPOSE_NATIVE_WIN32
-#include <GLFW/glfw3.h>
-#include <GLFW/glfw3native.h>
+#include "win32_window.hpp"
 
 #include <imm.h>
 
@@ -20,7 +17,7 @@ namespace {
 
 struct WindowState {
   std::vector<InputEvent>* events{nullptr};
-  WNDPROC original{nullptr};
+  MessageHookId hook{0};
   std::optional<TextInputArea> area;
   std::optional<bool> on;  // unset: as the system has it
   bool composing{false};
@@ -109,10 +106,10 @@ void onComposition(HWND window, WindowState& state, LPARAM changed) {
   }
 }
 
-LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARAM lParam) {
+std::optional<LRESULT> onMessage(HWND window, UINT message, WPARAM wParam, LPARAM& lParam) {
   const auto found = windows().find(window);
   if (found == windows().end()) {
-    return DefWindowProcW(window, message, wParam, lParam);
+    return std::nullopt;
   }
   WindowState& state = found->second;
   switch (message) {
@@ -137,7 +134,7 @@ LRESULT CALLBACK windowProcedure(HWND window, UINT message, WPARAM wParam, LPARA
       break;
     default: break;
   }
-  return CallWindowProcW(state.original, window, message, wParam, lParam);
+  return std::nullopt;
 }
 
 }  // namespace
@@ -148,14 +145,13 @@ void connectTextInput(GLFWwindow* window, std::vector<InputEvent>* events) {
   const HWND handle = glfwGetWin32Window(window);
   WindowState& state = windows()[handle];
   state.events = events;
-  state.original = reinterpret_cast<WNDPROC>(
-      SetWindowLongPtrW(handle, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&windowProcedure)));
+  state.hook = addMessageHook(handle, onMessage);
 }
 
 void disconnectTextInput(GLFWwindow* window) {
   const HWND handle = glfwGetWin32Window(window);
   if (const auto found = windows().find(handle); found != windows().end()) {
-    SetWindowLongPtrW(handle, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(found->second.original));
+    removeMessageHook(handle, found->second.hook);
     windows().erase(found);
   }
 }

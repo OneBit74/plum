@@ -112,6 +112,8 @@ flecs::entity buildLayoutPanel(flecs::entity root);
 flecs::entity buildScrollList(flecs::entity root, SettingsStore& store);
 flecs::entity buildAccentPicker(flecs::entity root);
 flecs::entity buildSettings(flecs::entity root, SettingsStore& store);
+// Once per frame: the open Mirror window's line about its place and scale.
+void updateMirror(const flecs::world& world);
 flecs::entity buildWidgets(flecs::entity root);
 flecs::entity buildGallery(flecs::entity root);
 // gallery.cpp: the Screen reader page's lines (whether one is connected, the tree's size, the

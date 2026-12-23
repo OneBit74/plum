@@ -79,6 +79,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 
 - GPU tests run on Metal (recent features) and earlier on Vulkan/OpenGL/GLES (GTX 1070) for text, boxes and images; rounded corners, shadows, clip chains, partial redraws, kept frames and several surfaces on Metal and on software Vulkan (`tools/check.sh linux`), not on OpenGL or a real Linux GPU since. No GPU tests in hosted CI.
 - `precision highp` requests are unverified on hardware that honours mediump.
+- Windows on monitors of different scales, an unplugged monitor, owner windows and frames during moves on a real Windows PC: only Wine with one made-up monitor (roadmap 3.1, 3.3).
 - Hidden-window rendering (guide pictures, GPU tests) is untried on Linux/X11 and Wayland.
 - The calculator, clock, paint and plum examples' web builds were not run in a browser (the clock's, paint's and plum's not even built for the web). The paint example was driven with scripted input only, not by hand.
 - The Windows build (cross-compiled on macOS, 2026-12-22) has not been run on a PC; its tests pass in Wine (`tools/check.sh windows`). Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.

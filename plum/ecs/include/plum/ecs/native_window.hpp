@@ -26,12 +26,13 @@ struct NativeWindow {
   std::string title{"Window"};
   glm::vec2 size{360.0F, 240.0F};       // content size, logical pixels
   /// Top-left in screen coordinates; unset: next to the main window. Follows the window
-  /// when the user moves it; set it to move the window.
+  /// when the user moves it; set it to move the window. One whose title bar is on no screen
+  /// is moved back onto one (ScreenGuard).
   std::optional<glm::vec2> position{};
   bool resizable{true};
   bool decorated{true};  // the window system's title bar and border
   bool floating{false};  // stays above all other windows
-  bool ownedByMain{true};  // belongs to the main window: stays above it, minimizes with it (macOS)
+  bool ownedByMain{true};  // belongs to the main window: stays above it, minimizes with it
   /// Maximized / in full screen (see IWindow::setMaximized, setFullscreen). Follow the
   /// window when the user changes them; set them to change the window. `position` and
   /// `size` follow what the window shows meanwhile. Not for in-canvas windows (a browser).

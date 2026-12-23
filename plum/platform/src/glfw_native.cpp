@@ -17,6 +17,9 @@
 #if !defined(__EMSCRIPTEN__)
 #include <GLFW/glfw3native.h>
 #endif
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+#include <X11/Xatom.h>
+#endif
 #if defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>
 #include <objc/message.h>
@@ -59,22 +62,71 @@ bool glfwOccluded(GLFWwindow* window) {
 }
 
 void glfwSetOwner(GLFWwindow* window, const NativeWindowHandle& owner) {
+#if defined(__APPLE__)
   if (owner.window == nullptr) {
+    // [[child parentWindow] removeChildWindow:child]
+    using Parent = id (*)(id, SEL);
+    using RemoveChild = void (*)(id, SEL, id);
+    const id child = glfwGetCocoaWindow(window);
+    const id parent = reinterpret_cast<Parent>(objc_msgSend)(child, sel_registerName("parentWindow"));
+    reinterpret_cast<RemoveChild>(objc_msgSend)(parent, sel_registerName("removeChildWindow:"), child);
     return;
   }
-#if defined(__APPLE__)
   // [owner addChildWindow:child ordered:NSWindowAbove]
   constexpr long kNSWindowAbove = 1;
   using AddChild = void (*)(id, SEL, id, long);
   reinterpret_cast<AddChild>(objc_msgSend)(static_cast<id>(owner.window), sel_registerName("addChildWindow:ordered:"),
                                            glfwGetCocoaWindow(window), kNSWindowAbove);
 #elif defined(__linux__) && !defined(__EMSCRIPTEN__)
+  if (owner.window == nullptr) {
+    XDeleteProperty(glfwGetX11Display(), glfwGetX11Window(window), XA_WM_TRANSIENT_FOR);
+    return;
+  }
   XSetTransientForHint(glfwGetX11Display(), glfwGetX11Window(window),
                        static_cast<::Window>(reinterpret_cast<std::uintptr_t>(owner.window)));
+#elif defined(_WIN32)
+  // The "parent" of a top-level window is its owner.
+  SetWindowLongPtrW(glfwGetWin32Window(window), GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(owner.window));
 #else
   (void)window;
+  (void)owner;
 #endif
 }
+
+#if !defined(_WIN32)  // else in win32_window.cpp
+// NOLINTNEXTLINE(performance-unnecessary-value-param): kept on Windows
+void connectWindow(GLFWwindow* /*window*/, std::function<void()> /*released*/) {}
+void disconnectWindow(GLFWwindow* /*window*/) {}
+
+bool glfwHeldByUser(GLFWwindow* window) {
+#if defined(__APPLE__)
+  (void)window;
+  using PressedButtons = unsigned long (*)(id, SEL);
+  const unsigned long pressed = reinterpret_cast<PressedButtons>(objc_msgSend)(
+      reinterpret_cast<id>(objc_getClass("NSEvent")), sel_registerName("pressedMouseButtons"));
+  return pressed != 0;
+#elif defined(__linux__) && !defined(__EMSCRIPTEN__)
+  // The window manager moves and resizes; what it does shows in the buttons only.
+  ::Window root = 0;
+  ::Window child = 0;
+  int rootX = 0;
+  int rootY = 0;
+  int x = 0;
+  int y = 0;
+  unsigned int state = 0;
+  XQueryPointer(glfwGetX11Display(), glfwGetX11Window(window), &root, &child, &rootX, &rootY, &x, &y, &state);
+  return (state & (Button1Mask | Button2Mask | Button3Mask)) != 0;
+#else
+  (void)window;
+  return false;
+#endif
+}
+
+std::optional<float> glfwWindowScale(GLFWwindow* window) {
+  (void)window;
+  return std::nullopt;
+}
+#endif
 
 bool glfwHasNativeFullscreen() {
 #if defined(__APPLE__)
@@ -106,6 +158,7 @@ void glfwToggleNativeFullscreen(GLFWwindow* window) {
 #endif
 }
 
+#if !defined(_WIN32)  // else in win32_window.cpp
 #if defined(__APPLE__)
 namespace {
 struct TrackingTimer {
@@ -146,5 +199,6 @@ void glfwRemoveTrackingTimer(void* handle) {
   (void)handle;
 #endif
 }
+#endif
 
 }  // namespace plum::detail

@@ -38,14 +38,15 @@ case "$lane" in
   tidy)
     # clang-tidy (.clang-tidy) on the C++ files that differ from what is on origin/main. Older
     # findings in a file show when it is touched; a new licence line alone does not count.
-    # template/ is a project of its own, without compile commands here (the template lane).
+    # template/ is a project of its own, without compile commands here (the template lane), and
+    # the Windows sources include windows.h, which only the cross build has.
     base="$(git merge-base HEAD origin/main)"
     changed=()
     while IFS= read -r -d '' file; do
       if [[ -n "$(git diff -I'^// SPDX-License-Identifier: ' "$base" HEAD -- "$file")" ]]; then
         changed+=("$file")
       fi
-    done < <(git diff --name-only -z --diff-filter=d "$base" HEAD -- '*.cpp' '*.hpp' ':!template')
+    done < <(git diff --name-only -z --diff-filter=d "$base" HEAD -- '*.cpp' '*.hpp' ':!template' ':!*win32*')
     echo "check: note: ${#changed[@]} files changed since $(git rev-parse --short "$base")"
     if [[ ${#changed[@]} == 0 ]]; then
       exit 0
@@ -99,6 +100,12 @@ case "$lane" in
         echo "check: the GPU tests did not run on Vulkan" >&2
         exit 1
       fi'
+    # Real windows need a window manager for frames, maximizing and full screen; the tests
+    # wait until it is there. It goes with its X server.
+    nix build --inputs-from . nixpkgs#openbox --out-link "$profiles/openbox"
+    export OPENBOX="$profiles/openbox/bin/openbox" PLUM_TEST_WINDOW_MANAGER=1
+    in_shell default dev '
+      "$XVFB_RUN" -a -s "-screen 0 1280x1024x24 -noreset" bash -c "\"\$OPENBOX\" --sm-disable & ctest --preset debug -R window_system"'
     ;;
   web)
     export PLUM_SCREENSHOTS="${PLUM_SCREENSHOTS:-$PWD/build/web}"
@@ -133,6 +140,9 @@ case "$lane" in
       cmake --build --preset windows
       # The directory is made first, so the tests running side by side do not all make it.
       "$PLUM_WINE" wineboot -i
+      # Windows that exist but show nowhere: the window tests must not pop up on this screen,
+      # and hosted runners have none.
+      "$PLUM_WINE" reg add "HKCU\\Software\\Wine\\Drivers" /v Graphics /d null /f
       ctest --preset windows -j 4'
     ;;
   portable)
