@@ -98,7 +98,7 @@ constexpr std::size_t kMaxImageTextures = 0x10000 - kFirstImageMaterial;
 constexpr std::size_t kMaxFonts = kFillMaterial - kFirstFontMaterial;
 
 // PLUM_BGFX_RENDERER=vulkan|opengl|gles|metal picks a backend (handy for testing them; gles
-// needs the bgfx-gles build, see the "gles" CMake preset).
+// needs the bgfx-gles build, see the "gles" CMake preset). Count: bgfx picks the best one.
 bgfx::RendererType::Enum rendererFromEnvironment() {
   const char* value = std::getenv("PLUM_BGFX_RENDERER");
   const std::string_view name = value != nullptr ? value : "";
@@ -114,7 +114,10 @@ bgfx::RendererType::Enum rendererFromEnvironment() {
   if (name == "metal") {
     return bgfx::RendererType::Metal;
   }
-  return bgfx::RendererType::Count;  // pick the best backend for this platform
+  if (!name.empty()) {
+    throw std::runtime_error("PLUM_BGFX_RENDERER=" + std::string{name} + ": not one of vulkan, opengl, gles, metal");
+  }
+  return bgfx::RendererType::Count;
 }
 
 struct Font {
@@ -161,6 +164,7 @@ struct Surface {
 class BgfxRenderer final : public IRenderer {
  public:
   INJECT(BgfxRenderer(IWindow* window)) {
+    const bgfx::RendererType::Enum named = rendererFromEnvironment();
     // Calling renderFrame() before init() keeps bgfx single-threaded (no render thread).
     bgfx::renderFrame();
 
@@ -171,15 +175,26 @@ class BgfxRenderer final : public IRenderer {
 
     bgfx::Init init;
     init.callback = &callbacks_;
-    init.type = rendererFromEnvironment();
+    init.type = named;
+    init.fallback = named == bgfx::RendererType::Count;
     init.reset = kResetFlags;
     init.swapChain.nwh = handle.window;
     init.swapChain.ndt = handle.display;
     init.swapChain.width = static_cast<std::uint32_t>(main.size.width);
     init.swapChain.height = static_cast<std::uint32_t>(main.size.height);
 
-    if (!bgfx::init(init)) {
-      throw std::runtime_error("bgfx::init failed");
+    // A backend asked for by name is that one or an error: with another one, whoever tests it
+    // would not notice. bgfx also takes another one, without `fallback`, for a backend it was
+    // built without.
+    const bool started = bgfx::init(init);
+    if (started && named != bgfx::RendererType::Count && bgfx::getRendererType() != named) {
+      bgfx::shutdown();
+      throw std::runtime_error(std::string{"PLUM_BGFX_RENDERER: this build of bgfx has no "} + bgfx::getRendererName(named));
+    }
+    if (!started) {
+      throw std::runtime_error(named == bgfx::RendererType::Count
+                                   ? "bgfx::init failed"
+                                   : std::string{"PLUM_BGFX_RENDERER: bgfx cannot start "} + bgfx::getRendererName(named));
     }
     std::fprintf(stderr, "renderer: bgfx backend %s\n",
                  bgfx::getRendererName(bgfx::getRendererType()));

@@ -79,7 +79,7 @@ Environment variables:
 
 | Variable | Effect |
 |---|---|
-| `PLUM_BGFX_RENDERER=vulkan\|opengl\|gles\|metal` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux and Windows, Metal on macOS). Also used by the GPU tests. `gles` needs the GLES build below. |
+| `PLUM_BGFX_RENDERER=vulkan\|opengl\|gles\|metal` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux and Windows, Metal on macOS). A backend named here that cannot start is an error, not replaced by another one. Also used by the GPU tests. `gles` needs the GLES build below. |
 | `PLUM_CONTENT_SCALE=<factor>` | Overrides the display's content scale, e.g. `2` to see the HiDPI path on an ordinary screen (the UI then appears twice as large). |
 | `PLUM_ASSETS_DIR=<dir>` | Sandbox only: where `fonts/` and `images/` are found. |
 | `PLUM_DEBUG_ATLAS=1` | Sandbox only: shows image atlas page 0 on a checkerboard. |
@@ -90,7 +90,9 @@ Dev mode (`PLUM_DEV_TOOLS`, on in the debug, gles, web and windows presets, off 
 
 The GPU tests (`PLUM_BUILD_GPU_TESTS`, on in the debug preset) render offscreen through
 the real shaders and need a GPU and a display (X11 on Linux). They run on Vulkan and OpenGL
-on Linux and on Metal on macOS (`PLUM_GPU_TEST_BACKENDS`).
+on Linux and on Metal on macOS (`PLUM_GPU_TEST_BACKENDS`). On Linux one of them
+(`WindowContentTest`) shows two windows for a moment and reads them back from the X server, to
+see that a window keeps its picture while nothing is drawn into it.
 
 ### Web (WebAssembly + WebGL2)
 
@@ -129,6 +131,10 @@ On macOS (nixpkgs has no Chromium there) both take Google Chrome from nixpkgs (u
 Nix store, nothing is installed); `CHROMIUM=<path>` names another browser. The interaction test
 runs it in a background window at the screen's edge there, because headless Chrome on macOS stops
 drawing frames.
+
+Both tests draw WebGL in software (SwiftShader), the same on every machine. `PLUM_WEB_GPU=1`
+draws on this machine's GPU instead (Metal on a Mac); a test then fails when the browser
+quietly draws in software all the same. The `WebGL:` line of their output names what drew.
 
 ### Windows (cross-compiled)
 

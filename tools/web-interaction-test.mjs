@@ -292,6 +292,24 @@ if (slow > 0) {
     }`,
   });
 }
+// What draws the page (web-browser.sh chooses it). PLUM_WEB_GPU=1 asks for the GPU: a browser
+// that cannot use it draws in software without a word.
+await step('WebGL draws with what was asked for', async () => {
+  const { result } = await send('Runtime.evaluate', {
+    expression: `(() => {
+      const gl = document.createElement('canvas').getContext('webgl2');
+      const info = gl && gl.getExtension('WEBGL_debug_renderer_info');
+      return gl ? gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) : 'none';
+    })()`,
+    returnByValue: true,
+  });
+  const renderer = String(result?.result?.value ?? 'none');
+  console.log(`WebGL: ${renderer}`);
+  if (process.env.PLUM_WEB_GPU === '1' && /^none$|swiftshader|llvmpipe|softpipe|software|basic render/i.test(renderer)) {
+    throw new Error(`PLUM_WEB_GPU=1, but the browser does not draw on the GPU: ${renderer}`);
+  }
+});
+
 await send('Page.navigate', { url });
 
 const anchors = {};

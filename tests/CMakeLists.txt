@@ -194,7 +194,16 @@ if(PLUM_BUILD_GPU_TESTS)
   add_executable(plum_gpu_renderer_tests gpu/partial_redraw_test.cpp gpu/path_render_test.cpp)
   target_include_directories(plum_gpu_renderer_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(plum_gpu_renderer_tests PRIVATE plum_platform plum_render plum_render_batching plum_text
-    GTest::gtest_main)
+    GTest::gtest_main GTest::gmock)
+  # Shows windows and reads them from the X server. Compiled everywhere, so that a mistake
+  # shows on a Mac too; part of the tests on X11 only.
+  add_library(plum_window_content_test OBJECT gpu/window_content_test.cpp)
+  target_link_libraries(plum_window_content_test PRIVATE plum_platform plum_render GTest::gtest)
+  plum_target_defaults(plum_window_content_test)
+  if(UNIX AND NOT APPLE)
+    target_sources(plum_gpu_renderer_tests PRIVATE gpu/window_pixels_x11.cpp)
+    target_link_libraries(plum_gpu_renderer_tests PRIVATE plum_window_content_test X11)
+  endif()
   target_compile_definitions(plum_gpu_renderer_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
   plum_target_defaults(plum_gpu_renderer_tests)
   foreach(backend IN LISTS PLUM_GPU_TEST_BACKENDS)

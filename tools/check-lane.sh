@@ -39,14 +39,14 @@ case "$lane" in
     # clang-tidy (.clang-tidy) on the C++ files that differ from what is on origin/main. Older
     # findings in a file show when it is touched; a new licence line alone does not count.
     # template/ is a project of its own, without compile commands here (the template lane), and
-    # the Windows sources include windows.h, which only the cross build has.
+    # the Windows and X11 sources include windows.h and Xlib.h, which are not here.
     base="$(git merge-base HEAD origin/main)"
     changed=()
     while IFS= read -r -d '' file; do
       if [[ -n "$(git diff -I'^// SPDX-License-Identifier: ' "$base" HEAD -- "$file")" ]]; then
         changed+=("$file")
       fi
-    done < <(git diff --name-only -z --diff-filter=d "$base" HEAD -- '*.cpp' '*.hpp' ':!template' ':!*win32*')
+    done < <(git diff --name-only -z --diff-filter=d "$base" HEAD -- '*.cpp' '*.hpp' ':!template' ':!*win32*' ':!*_x11.*')
     echo "check: note: ${#changed[@]} files changed since $(git rev-parse --short "$base")"
     if [[ ${#changed[@]} == 0 ]]; then
       exit 0
@@ -83,22 +83,37 @@ case "$lane" in
       jobs=$((memory < $(nproc) ? memory : $(nproc)))
       cmake --build --preset debug -j "$((jobs > 0 ? jobs : 1))"
       ctest --preset debug -j "$(nproc)" -LE gpu'
-    # The GPU tests with Mesa's Vulkan in software and an X server without a screen. Not
-    # OpenGL: bgfx finds no context there and quietly takes Vulkan.
+    # The GPU tests with Mesa's drivers in software (Vulkan: lavapipe, OpenGL: llvmpipe through
+    # EGL) and an X server without a screen.
     # -noreset: the server resets when its last client leaves, as after every test, and the
     # next test may find no display meanwhile.
     nix build --inputs-from . nixpkgs#xvfb-run --out-link "$profiles/xvfb-run"
     nix build --inputs-from . nixpkgs#mesa --out-link "$profiles/mesa"
     VK_DRIVER_FILES="$(echo "$profiles"/mesa/share/vulkan/icd.d/lvp_icd.*.json)"
     export VK_DRIVER_FILES
+    export __EGL_VENDOR_LIBRARY_FILENAMES="$profiles/mesa/share/glvnd/egl_vendor.d/50_mesa.json" LIBGL_ALWAYS_SOFTWARE=1
     export XVFB_RUN="$profiles/xvfb-run/bin/xvfb-run"
     in_shell default dev '
-      "$XVFB_RUN" -a -s "-screen 0 1280x1024x24 -noreset" ctest --preset debug -L gpu -R _vulkan -V >build/debug/gpu-tests.log 2>&1 \
-        || { cat build/debug/gpu-tests.log; exit 1; }
-      tail -n 4 build/debug/gpu-tests.log
-      if grep -F "[  SKIPPED ]" build/debug/gpu-tests.log || ! grep -q "backend Vulkan" build/debug/gpu-tests.log; then
-        echo "check: the GPU tests did not run on Vulkan" >&2
-        exit 1
+      gpu_tests() {  # <backend> <its name in the tests output>
+        local log="build/debug/gpu-tests-$1.log"
+        "$XVFB_RUN" -a -s "-screen 0 1280x1024x24 -noreset" ctest --preset debug -L gpu -R "_$1\$" -V >"$log" 2>&1 \
+          || { cat "$log"; exit 1; }
+        tail -n 4 "$log"
+        if grep -F "[  SKIPPED ]" "$log" || ! grep -q "backend $2" "$log"; then
+          echo "check: the GPU tests did not run on $2" >&2
+          exit 1
+        fi
+      }
+      gpu_tests vulkan Vulkan
+      # OpenGL where it starts: one test tells. Failing then is a failure, not starting a note.
+      start=build/debug/gpu-start-opengl.log
+      PLUM_BGFX_RENDERER=opengl "$XVFB_RUN" -a -s "-screen 0 1280x1024x24 -noreset" \
+        build/debug/tests/plum_gpu_tests --gtest_filter=GpuFixture.ImagesRenderTheirPremultipliedPixels >"$start" 2>&1 || true
+      if grep -q "backend OpenGL" "$start"; then
+        gpu_tests opengl OpenGL
+      else
+        cat "$start"
+        echo "check: note: OpenGL did not start: GPU tests on Vulkan only"
       fi'
     # Real windows need a window manager for frames, maximizing and full screen; the tests
     # wait until it is there. It goes with its X server.
