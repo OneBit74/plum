@@ -1,15 +1,21 @@
 // SPDX-License-Identifier: MPL-2.0
+#include <chrono>
 #include <cstdio>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
+#include <iostream>
 #include <limits>
 #include <optional>
+#include <set>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include <gtest/gtest.h>
 
+#include "plum/assets/program_directory.hpp"
 #include "plum/settings/settings_store.hpp"
 
 namespace plum {
@@ -21,8 +27,8 @@ class RecordingBackend final : public ISettingsBackend {
   explicit RecordingBackend(SettingsValues* saved, int* saves, double delay = 1.0)
       : saved_(saved), saves_(saves), delay_(delay) {}
   std::optional<SettingsValues> load() override { return *saved_; }
-  bool save(const SettingsValues& values) override {
-    *saved_ = values;
+  bool update(const std::function<void(SettingsValues&)>& change) override {
+    change(*saved_);
     ++*saves_;
     return true;
   }
@@ -41,8 +47,13 @@ class FailingBackend final : public ISettingsBackend {
   FailingBackend(std::optional<SettingsValues> saved, const bool* writable, std::vector<SettingsValues>* tries)
       : saved_(std::move(saved)), writable_(writable), tries_(tries) {}
   std::optional<SettingsValues> load() override { return saved_; }
-  bool save(const SettingsValues& values) override {
+  bool update(const std::function<void(SettingsValues&)>& change) override {
+    SettingsValues values = saved_.value_or(SettingsValues{});
+    change(values);
     tries_->push_back(values);
+    if (*writable_) {
+      saved_ = std::move(values);
+    }
     return *writable_;
   }
   [[nodiscard]] double flushDelay() const override { return 1.0; }
@@ -126,6 +137,130 @@ TEST(SettingsStore, WritesOnlyKeysUsedInThisRun) {
   EXPECT_FALSE(store.used("stale"));
   store.flush();
   EXPECT_EQ(saved, (SettingsValues{{"kept", "4"}, {"read", "2"}}));
+}
+
+// Two stores on the same saved values: two running copies of a program.
+class SharedSettings : public ::testing::Test {
+ protected:
+  std::unique_ptr<SettingsStore> copy() {
+    return std::make_unique<SettingsStore>(std::make_unique<RecordingBackend>(&saved, &saves));
+  }
+
+  SettingsValues saved;
+  int saves{0};
+};
+
+TEST_F(SharedSettings, AWriteKeepsWhatAnotherCopyChanged) {
+  saved = {{"sound", "on"}, {"volume", "1"}, {"theme", "light"}};
+  const auto a = copy();
+  const auto b = copy();
+  for (SettingsStore* store : {a.get(), b.get()}) {
+    for (const char* key : {"sound", "volume", "theme"}) {
+      EXPECT_TRUE(store->value(key));
+    }
+  }
+  a->setValue("sound", "off");
+  a->flush();
+  b->setValue("volume", "2");
+  b->setValue("new", "x");
+  b->flush();
+  EXPECT_EQ(saved, (SettingsValues{{"new", "x"}, {"sound", "off"}, {"theme", "light"}, {"volume", "2"}}));
+  a->setValue("theme", "dark");
+  a->flush();
+  EXPECT_EQ(saved, (SettingsValues{{"new", "x"}, {"sound", "off"}, {"theme", "dark"}, {"volume", "2"}}));
+}
+
+TEST_F(SharedSettings, TheLastChangeOfAKeyWins) {
+  const auto a = copy();
+  const auto b = copy();
+  a->setValue("volume", "1");
+  a->flush();
+  b->setValue("volume", "2");
+  b->flush();
+  EXPECT_EQ(saved.at("volume"), "2");
+  a->setValue("sound", "on");  // not the volume again, which it wrote before
+  a->flush();
+  EXPECT_EQ(saved.at("volume"), "2");
+  a->setValue("volume", "3");
+  a->flush();
+  EXPECT_EQ(saved.at("volume"), "3");
+}
+
+TEST_F(SharedSettings, RemovedKeysStayRemoved) {
+  saved = {{"a", "1"}, {"b", "1"}};
+  const auto a = copy();
+  const auto b = copy();
+  EXPECT_TRUE(b->value("a"));
+  EXPECT_TRUE(b->value("b"));
+  EXPECT_TRUE(a->value("b"));
+  a->remove("a");
+  a->flush();
+  b->setValue("b", "2");
+  b->flush();
+  EXPECT_EQ(saved, (SettingsValues{{"b", "2"}}));
+}
+
+TEST_F(SharedSettings, UnusedValuesAreDroppedUnlessAnotherCopyChangedThem) {
+  saved = {{"dialog", "10 10"}, {"stale", "1"}, {"used", "1"}};
+  const auto a = copy();
+  const auto b = copy();
+  b->setValue("dialog", "20 20");
+  b->flush();
+  EXPECT_EQ(saved, (SettingsValues{{"dialog", "20 20"}})) << "b used nothing else";
+  a->setValue("used", "2");
+  a->flush();
+  EXPECT_EQ(saved, (SettingsValues{{"dialog", "20 20"}, {"used", "2"}}));
+  // Dropped once: what comes back later is another copy's.
+  b->setValue("stale", "1");
+  b->flush();
+  a->setValue("used", "3");
+  a->flush();
+  EXPECT_EQ(saved, (SettingsValues{{"dialog", "20 20"}, {"stale", "1"}, {"used", "3"}}));
+}
+
+TEST_F(SharedSettings, AValueUsedAfterItWasDroppedIsWrittenAgain) {
+  saved = {{"dialog", "10 10"}, {"used", "1"}};
+  const auto store = copy();
+  store->setValue("used", "2");
+  store->flush();
+  EXPECT_EQ(saved, (SettingsValues{{"used", "2"}}));
+  EXPECT_EQ(store->value("dialog"), "10 10");  // the dialog opens
+  store->setValue("used", "3");
+  store->flush();
+  EXPECT_EQ(saved, (SettingsValues{{"dialog", "10 10"}, {"used", "3"}}));
+}
+
+TEST_F(SharedSettings, ForgettingForgetsTheOtherCopysValuesToo) {
+  const auto a = copy();
+  const auto b = copy();
+  b->setValue("b", "1");
+  b->flush();
+  a->setValue("a", "1");
+  a->forget();
+  EXPECT_TRUE(saved.empty());
+  b->setValue("c", "1");  // b still runs and saves what changes
+  b->flush();
+  EXPECT_EQ(saved, (SettingsValues{{"c", "1"}}));
+  b->clear();
+  b->setValue("d", "1");
+  b->flush();
+  EXPECT_EQ(saved, (SettingsValues{{"d", "1"}}));
+}
+
+TEST(SettingsStore, AFailedWriteLosesNoChange) {
+  bool writable = false;
+  std::vector<SettingsValues> tries;
+  const SettingsValues saved{{"kept", "1"}, {"removed", "1"}, {"stale", "1"}};
+  SettingsStore store(std::make_unique<FailingBackend>(saved, &writable, &tries));
+  EXPECT_TRUE(store.value("kept"));
+  store.remove("removed");
+  store.setValue("a", "1");
+  store.flush();
+  writable = true;
+  store.setValue("b", "1");
+  store.flush();
+  ASSERT_EQ(tries.size(), 2U);
+  EXPECT_EQ(tries.back(), (SettingsValues{{"a", "1"}, {"b", "1"}, {"kept", "1"}}));
 }
 
 TEST(SettingsStore, KeysByPrefixAndRemoving) {
@@ -284,7 +419,11 @@ TEST_F(SettingsFile, WritesIntoNewDirectoriesAndReadsBack) {
     store.setValue("note", "two\nlines");
   }
   EXPECT_TRUE(std::filesystem::exists(path));
-  EXPECT_FALSE(std::filesystem::exists(path.string() + ".tmp"));
+  std::set<std::string> files;
+  for (const auto& entry : std::filesystem::directory_iterator{path.parent_path()}) {
+    files.insert(entry.path().filename().string());
+  }
+  EXPECT_EQ(files, (std::set<std::string>{"settings.txt", "settings.txt.lock"})) << "no temporary file is left";
   SettingsStore again(fileSettingsBackend(path));
   EXPECT_EQ(again.get<glm::vec2>("window/main/size"), (glm::vec2{800.0F, 600.0F}));
   EXPECT_EQ(again.value("note"), "two\nlines");
@@ -313,6 +452,33 @@ TEST_F(SettingsFile, IsWrittenOnceItsPlaceIsWritable) {
   EXPECT_EQ(SettingsStore{fileSettingsBackend(path)}.value("a"), "1");
 }
 
+TEST_F(SettingsFile, AFileThatBecomesUnreadableIsLeftAlone) {
+  const std::filesystem::path path = directory_ / "settings.txt";
+  SettingsStore store(fileSettingsBackend(path));
+  store.setValue("a", "1");
+  store.flush();
+  std::filesystem::remove(path);
+  std::filesystem::create_directory(path);  // there, but not to be read as a file
+  store.setValue("a", "2");
+  store.flush();
+  EXPECT_TRUE(store.dirty());
+  EXPECT_TRUE(std::filesystem::is_directory(path));
+  std::filesystem::remove(path);
+  store.flush();
+  EXPECT_FALSE(store.dirty());
+  EXPECT_EQ(SettingsStore{fileSettingsBackend(path)}.value("a"), "2");
+}
+
+TEST_F(SettingsFile, WithoutALockItIsWrittenAsIfAlone) {
+  const std::filesystem::path path = directory_ / "settings.txt";
+  std::filesystem::create_directories(directory_ / "settings.txt.lock" / "in the way");
+  SettingsStore store(fileSettingsBackend(path));
+  store.setValue("a", "1");
+  store.flush();
+  EXPECT_FALSE(store.dirty());
+  EXPECT_EQ(SettingsStore{fileSettingsBackend(path)}.value("a"), "1");
+}
+
 // An empty value removes the variable.
 void setVariable(const char* name, const char* value) {
 #if defined(_WIN32)
@@ -324,6 +490,70 @@ void setVariable(const char* name, const char* value) {
     ::setenv(name, value, 1);
   }
 #endif
+}
+
+// Run by the next test in processes of their own: writes many keys, each in a write of its own.
+TEST(SettingsProcesses, DISABLED_Writer) {
+  const char* path = std::getenv("PLUM_TEST_SETTINGS_FILE");
+  if (path == nullptr) {
+    GTEST_SKIP() << "only for the test TwoProcessesLoseNothing";
+  }
+  std::string name;
+  std::getline(std::cin, name);
+  SettingsStore store(fileSettingsBackend(path));
+  // Both read the file before either writes: a copy that starts later drops what it finds and
+  // does not use.
+  const std::filesystem::path directory = std::filesystem::path{path}.parent_path();
+  std::filesystem::create_directories(directory);
+  {
+    std::ofstream{directory / ("ready-" + name)} << "ready";
+  }
+  for (int i = 0; i < 3000 && !(std::filesystem::exists(directory / "ready-first") &&
+                                std::filesystem::exists(directory / "ready-second"));
+       ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  for (int i = 0; i < 40; ++i) {
+    store.set(name + "/" + std::to_string(i), i);
+    for (int tries = 0; store.dirty() && tries < 100; ++tries) {  // the other one had the lock too long
+      store.flush();
+    }
+  }
+}
+
+TEST_F(SettingsFile, TwoProcessesLoseNothing) {
+#if defined(_WIN32)
+  const std::filesystem::path program = programDirectory() / "plum_tests.exe";
+  const auto start = [](const std::string& command) { return _popen(command.c_str(), "w"); };
+  const auto finish = [](std::FILE* process) { return _pclose(process); };
+#else
+  const std::filesystem::path program = programDirectory() / "plum_tests";
+  const auto start = [](const std::string& command) { return ::popen(command.c_str(), "w"); };
+  const auto finish = [](std::FILE* process) { return ::pclose(process); };
+#endif
+  const std::filesystem::path path = directory_ / "settings.txt";
+  setVariable("PLUM_TEST_SETTINGS_FILE", path.string().c_str());
+  // The processes run one test whatever part of the tests this one runs.
+  const char* shards = std::getenv("GTEST_TOTAL_SHARDS");
+  const std::string savedShards = shards != nullptr ? shards : "";
+  setVariable("GTEST_TOTAL_SHARDS", "");
+  const std::string command = "\"" + program.string() +
+                              "\" --gtest_also_run_disabled_tests --gtest_brief=1 --gtest_filter=SettingsProcesses.*";
+  std::FILE* first = start(command);
+  std::FILE* second = start(command);
+  ASSERT_NE(first, nullptr);
+  ASSERT_NE(second, nullptr);
+  std::fputs("first\n", first);
+  std::fputs("second\n", second);
+  std::fflush(first);
+  std::fflush(second);
+  EXPECT_EQ(finish(first), 0);
+  EXPECT_EQ(finish(second), 0);
+  setVariable("PLUM_TEST_SETTINGS_FILE", "");
+  setVariable("GTEST_TOTAL_SHARDS", savedShards.c_str());
+  SettingsStore store(fileSettingsBackend(path));
+  EXPECT_EQ(store.keys("first/").size(), 40U);
+  EXPECT_EQ(store.keys("second/").size(), 40U);
 }
 
 TEST(SettingsPaths, FilesMayHaveAnyCharactersInTheirPath) {

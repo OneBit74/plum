@@ -126,7 +126,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 4. **Persistence** (owner, 2026-12-18; design in `docs/design/persistence.md`; open points collected 2026-12-18):
    1. *Behaviour:*
       - `P2` Closed tabs come back (closing is not saved; the Gallery's closed pages reappear at the end).
-      - `P2` Two running copies of an app share one file (last write wins, no locking).
       - `P3` A dialog not opened in a run loses its saved place (only used keys are written; a `store.keep(prefix)` could keep them).
       - `P3` Text fields keep only their text (not caret, selection, scroll or undo).
       - `P3` A killed process loses up to a second of changes (the file's write delay).

@@ -2435,7 +2435,7 @@ the same key and type returns the same State. `UiSystem::setSettings(&store)` ma
 | `remove(key)`, `removePrefix(prefix)`, `keys(prefix)`, `clear()` | Forget values; list keys. |
 | `forget()` | Forget everything, write that, and save nothing more in this run: the next start begins with the defaults (a "reset layout" command; without stopping, the UI's values would be saved again in the next frame). |
 | `track(key, state)`, `sync()` | What `persistent` uses: `sync()` writes tracked States whose version moved. |
-| `flush()`, `flushIfDue(now)`, `dirty()` | Write now; write once the backend's delay has passed since the first unsaved change (returns the seconds left). A write that fails is tried again every 10 seconds (`dirty()` stays true). The destructor writes what is left. |
+| `flush()`, `flushIfDue(now)`, `dirty()` | Write the changes now; write once the backend's delay has passed since the first unsaved change (returns the seconds left). A write that fails is tried again every 10 seconds (`dirty()` stays true). The destructor writes what is left. |
 | `location()` | Where the values go (a path, `localStorage: name`, empty: memory only, also when what is saved cannot be read: it is left alone and this run saves nothing). |
 
 **Where they are kept.** Only programs that opt in keep settings between runs:
@@ -2449,7 +2449,8 @@ written to `localStorage`; the store still holds values for the run, so `persist
   `$XDG_CONFIG_HOME/<app>/` or `~/.config/<app>/` on Linux, `%APPDATA%\<app>\` on Windows), or
   `SettingsConfig::path`. Writes wait one second after the first change (a window dragged
   for a while writes once) and go to a temporary file that is renamed over the old one, so a
-  crash while writing keeps the previous settings.
+  crash while writing keeps the previous settings. An empty file `settings.txt.lock` next to it
+  lets copies of the program take turns; leave it there.
 - Web: one `localStorage` item named `<app> settings`, written at once (a closing tab runs
   no more code).
 - `PLUM_SETTINGS_PATH=<file>` overrides the file (and saves there even without the opt
@@ -2484,6 +2485,13 @@ key to drop what older versions saved under it.
 dropped. So values of things that are gone (an entity removed in a new version, a renamed
 key) do not pile up in the file, but neither does the place of a dialog that was not
 opened in this run: read its keys at start-up (`store.value(...)`) if it should be kept.
+**Several copies of the program**, or several browser tabs, share the settings. A write reads
+what is saved now and changes only the keys this copy set or removed, so nobody's changes are
+lost; for the same key the last change wins. A running copy does not see what the others change,
+the next start does. `forget()` and `clear()` forget what the others saved too, and what
+they change afterwards is saved again. A key this run did not use is dropped, unless another
+copy changed it since this one started.
+
 
 #### `Persist`
 

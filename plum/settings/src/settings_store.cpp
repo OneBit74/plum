@@ -2,6 +2,7 @@
 #include "plum/settings/settings_store.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cerrno>
 #include <cstdio>
 #include <cstdlib>
@@ -9,6 +10,7 @@
 #include <utility>
 
 #include "plum/core/file.hpp"
+#include "file_lock.hpp"
 
 #if defined(__EMSCRIPTEN__)
 #include <emscripten/emscripten.h>
@@ -84,6 +86,9 @@ class FileBackend final : public ISettingsBackend {
   explicit FileBackend(std::filesystem::path path) : path_(std::move(path)) {}
 
   std::optional<SettingsValues> load() override {
+    // Windows does not let another copy replace a file that is open. Too long a wait does not
+    // matter otherwise: the file is replaced as a whole.
+    const detail::FileLock lock(lockPath(), detail::FileLock::Make::No);
     const std::optional<std::string> text = readFile(path_);
     if (!text) {
       std::fprintf(stderr, "settings: cannot read %s; it is left as it is, this run saves no settings\n",
@@ -93,23 +98,17 @@ class FileBackend final : public ISettingsBackend {
     return parseSettings(*text);
   }
 
-  bool save(const SettingsValues& values) override {
+  bool update(const std::function<void(SettingsValues&)>& change) override {
     std::error_code error;
     if (path_.has_parent_path()) {
       std::filesystem::create_directories(path_.parent_path(), error);
     }
-    std::filesystem::path temporary = path_;
-    temporary += ".tmp";
-    const std::string text = formatSettings(values);
-    std::FILE* file = openFile(temporary, "wb");
-    bool written = file != nullptr && std::fwrite(text.data(), 1, text.size(), file) == text.size();
-    if (file != nullptr) {
-      written = std::fclose(file) == 0 && written;
+    const detail::FileLock lock(lockPath(), detail::FileLock::Make::Yes);
+    if (lock.busy()) {
+      return false;  // not a problem to report: another copy is writing, the store tries again
     }
-    if (written) {
-      std::filesystem::rename(temporary, path_, error);
-      written = !error;
-    }
+    const std::optional<std::string> saved = readFile(path_);
+    const bool written = saved && write(*saved, change);
     if (!written && !warned_) {
       warned_ = true;  // once: a read-only directory would otherwise warn at every try
       std::fprintf(stderr, "settings: cannot write %s\n", pathText(path_).c_str());
@@ -121,6 +120,37 @@ class FileBackend final : public ISettingsBackend {
   [[nodiscard]] std::string location() const override { return pathText(path_); }
 
  private:
+  [[nodiscard]] std::filesystem::path lockPath() const {
+    std::filesystem::path path = path_;
+    path += ".lock";
+    return path;
+  }
+
+  [[nodiscard]] bool write(const std::string& saved, const std::function<void(SettingsValues&)>& change) const {
+    SettingsValues values = parseSettings(saved);
+    change(values);
+    const std::string text = formatSettings(values);
+    // A name of its own for every write: without locks two copies may write at the same time.
+    static std::atomic<unsigned> writes{0};
+    std::filesystem::path temporary = path_;
+    temporary += "." + std::to_string(detail::processId()) + "-" + std::to_string(++writes) + ".tmp";
+    std::FILE* file = openFile(temporary, "wb");
+    if (file == nullptr) {
+      return false;
+    }
+    bool written = std::fwrite(text.data(), 1, text.size(), file) == text.size();
+    written = std::fclose(file) == 0 && written;
+    std::error_code error;
+    if (written) {
+      std::filesystem::rename(temporary, path_, error);
+      written = !error;
+    }
+    if (!written) {
+      std::filesystem::remove(temporary, error);
+    }
+    return written;
+  }
+
   std::filesystem::path path_;
   bool warned_{false};
 };
@@ -165,8 +195,15 @@ class WebBackend final : public ISettingsBackend {
     text.resize(static_cast<std::size_t>(length));
     return parseSettings(text);
   }
-  bool save(const SettingsValues& values) override {
-    return plum_settings_write(name_.c_str(), formatSettings(values).c_str()) != 0;
+  // Reading and writing are one step for other tabs: they run no code of this page in between,
+  // and browsers have no lock that a closing page could wait for.
+  bool update(const std::function<void(SettingsValues&)>& change) override {
+    std::optional<SettingsValues> values = load();
+    if (!values) {
+      return false;
+    }
+    change(*values);
+    return plum_settings_write(name_.c_str(), formatSettings(*values).c_str()) != 0;
   }
   [[nodiscard]] double flushDelay() const override { return 0.0; }
   [[nodiscard]] std::string location() const override { return "localStorage: " + name_; }
@@ -296,13 +333,14 @@ bool SettingsStore::setValue(std::string_view key, std::string_view text) {
   }
   const auto it = values_.find(key);
   if (it != values_.end()) {
-    if (it->second == text) {
-      return false;
+    if (it->second == text && !dropped_.contains(key)) {
+      return false;  // else it is saved no more (unused until now) and has to be again
     }
     it->second = text;
   } else {
     values_.emplace(std::string{key}, std::string{text});
   }
+  changed_.emplace(key);
   dirty_ = true;
   return true;
 }
@@ -313,6 +351,7 @@ void SettingsStore::remove(std::string_view key) {
   }
   const auto it = values_.find(key);
   if (it != values_.end()) {
+    changed_.insert(it->first);
     values_.erase(it);
     dirty_ = true;
   }
@@ -320,6 +359,7 @@ void SettingsStore::remove(std::string_view key) {
 
 void SettingsStore::removePrefix(std::string_view prefix) {
   for (auto it = values_.lower_bound(prefix); it != values_.end() && it->first.starts_with(prefix);) {
+    changed_.insert(it->first);
     it = values_.erase(it);
     dirty_ = true;
   }
@@ -336,12 +376,18 @@ std::vector<std::string> SettingsStore::keys(std::string_view prefix) const {
 void SettingsStore::clear() {
   if (!values_.empty()) {
     values_.clear();
+    changed_.clear();
+    dropped_.clear();
+    cleared_ = true;
     dirty_ = true;
   }
 }
 
 void SettingsStore::forget() {
   values_.clear();
+  changed_.clear();
+  dropped_.clear();
+  cleared_ = true;
   dirty_ = true;
   flush();
   forgotten_ = true;
@@ -357,6 +403,34 @@ void SettingsStore::sync() {
   }
 }
 
+// What this run changed, on top of what is saved now. Keys this run neither used nor found
+// when it began are another copy's, or a newer version's: they stay.
+void SettingsStore::applyChanges(SettingsValues& saved) const {
+  if (cleared_) {
+    saved.clear();
+  }
+  for (const std::string& key : changed_) {
+    if (const auto it = values_.find(key); it != values_.end()) {
+      saved.insert_or_assign(key, it->second);
+    } else {
+      saved.erase(key);
+    }
+  }
+  for (const auto& [key, text] : values_) {
+    const bool dropped = dropped_.contains(key);
+    if (used_.contains(key)) {
+      if (dropped) {
+        saved.emplace(key, text);  // used after an earlier write dropped it
+      }
+    } else if (!dropped) {
+      // Unused so far: as it was loaded. Another value was saved by another copy.
+      if (const auto it = saved.find(key); it != saved.end() && it->second == text) {
+        saved.erase(it);
+      }
+    }
+  }
+}
+
 void SettingsStore::flush() {
   dirtySince_.reset();
   if (!dirty_) {
@@ -364,14 +438,18 @@ void SettingsStore::flush() {
   }
   dirty_ = false;
   if (backend_ != nullptr) {
-    // Only what this run used: values nothing asked for are not carried over.
-    SettingsValues used;
+    dirty_ = !backend_->update([this](SettingsValues& saved) { applyChanges(saved); });
+  }
+  if (!dirty_) {
+    changed_.clear();
+    cleared_ = false;
     for (const auto& [key, text] : values_) {
-      if (used_.contains(key)) {
-        used.emplace(key, text);
+      if (!used_.contains(key)) {
+        dropped_.insert(key);
+      } else {
+        dropped_.erase(key);
       }
     }
-    dirty_ = !backend_->save(used);
   }
   writeFailed_ = dirty_;
 }
