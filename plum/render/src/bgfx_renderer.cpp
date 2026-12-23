@@ -100,7 +100,7 @@ constexpr MaterialId kFillMaterial = kFirstImageMaterial - 1;
 constexpr std::size_t kMaxImageTextures = 0x10000 - kFirstImageMaterial;
 constexpr std::size_t kMaxFonts = kFillMaterial - kFirstFontMaterial;
 
-// PLUM_BGFX_RENDERER=vulkan|opengl|gles|metal picks a backend (handy for testing them; gles
+// PLUM_BGFX_RENDERER=vulkan|opengl|gles|metal|direct3d11 picks a backend (handy for testing them; gles
 // needs the bgfx-gles build, see the "gles" CMake preset). Count: bgfx picks the best one.
 bgfx::RendererType::Enum rendererFromEnvironment() {
   const char* value = std::getenv("PLUM_BGFX_RENDERER");
@@ -117,11 +117,24 @@ bgfx::RendererType::Enum rendererFromEnvironment() {
   if (name == "metal") {
     return bgfx::RendererType::Metal;
   }
+  if (name == "direct3d11") {
+    return bgfx::RendererType::Direct3D11;
+  }
   if (!name.empty()) {
-    throw std::runtime_error("PLUM_BGFX_RENDERER=" + std::string{name} + ": not one of vulkan, opengl, gles, metal");
+    throw std::runtime_error("PLUM_BGFX_RENDERER=" + std::string{name} +
+                             ": not one of vulkan, opengl, gles, metal, direct3d11");
   }
   return bgfx::RendererType::Count;
 }
+
+// What to try first when no backend is named. bgfx tries the others it was built with after it:
+// on Windows Direct3D 11, then OpenGL.
+constexpr bgfx::RendererType::Enum kPreferredRenderer =
+#if defined(_WIN32)
+    bgfx::RendererType::Vulkan;  // bgfx would take Direct3D, which was not tried on a real PC yet
+#else
+    bgfx::RendererType::Count;  // bgfx's choice
+#endif
 
 // PLUM_COLOR_BLENDING=srgb|linear wins over what the program asks for.
 ColorBlending blendingFromEnvironment(ColorBlending asked) {
@@ -1364,7 +1377,7 @@ class WindowRenderer final : public BgfxRenderer {
 
     bgfx::Init init;
     init.callback = &bgfx_.callbacks;
-    init.type = named;
+    init.type = named != bgfx::RendererType::Count ? named : kPreferredRenderer;
     init.fallback = named == bgfx::RendererType::Count;
     init.reset = kResetFlags;
     init.swapChain.nwh = handle.window;

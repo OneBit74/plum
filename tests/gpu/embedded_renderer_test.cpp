@@ -70,11 +70,12 @@ class HostCallbacks final : public bgfx::CallbackI {
 bgfx::RendererType::Enum backend() {
   const char* value = std::getenv("PLUM_BGFX_RENDERER");
   const std::string_view name = value != nullptr ? value : "";
-  return name == "vulkan"   ? bgfx::RendererType::Vulkan
-         : name == "opengl" ? bgfx::RendererType::OpenGL
-         : name == "gles"   ? bgfx::RendererType::OpenGLES
-         : name == "metal"  ? bgfx::RendererType::Metal
-                            : bgfx::RendererType::Count;
+  return name == "vulkan"       ? bgfx::RendererType::Vulkan
+         : name == "opengl"     ? bgfx::RendererType::OpenGL
+         : name == "gles"       ? bgfx::RendererType::OpenGLES
+         : name == "metal"      ? bgfx::RendererType::Metal
+         : name == "direct3d11" ? bgfx::RendererType::Direct3D11
+                                : bgfx::RendererType::Count;
 }
 
 class EmbeddedRendererTest : public ::testing::Test {

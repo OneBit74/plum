@@ -18,8 +18,8 @@ plum_target_defaults(plum_render_batching)
 set(PLUM_SHADER_OUTPUT_DIR ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 set(PLUM_SHADER_PROFILES)
 if(WIN32)
-  # Without Direct3D (s_5_0, s_6_0): only a shaderc running on Windows can compile for it.
-  # The cross-built bgfx has no Direct3D either (cmake/cross-dependencies).
+  # Those for Direct3D 11 take Microsoft's compiler: they are in shaders/dxbc, made by
+  # tools/d3d-shaders.sh.
   set(PLUM_SHADER_PROFILES PROFILES spirv 430 300_es)
 endif()
 bgfx_compile_shaders(
@@ -46,12 +46,12 @@ add_library(plum_render_pipelines STATIC src/bgfx_quad_pipelines.cpp src/bgfx_im
   ${PLUM_VERTEX_SHADERS} ${PLUM_FRAGMENT_SHADERS})
 target_include_directories(plum_render_pipelines
   PUBLIC $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/src>  # the GPU tests use its internals
-  PRIVATE ${PLUM_SHADER_OUTPUT_DIR})
+  PRIVATE ${PLUM_SHADER_OUTPUT_DIR} ${CMAKE_CURRENT_SOURCE_DIR}/shaders)  # shaders: dxbc/
 # embedded_shader.h includes bx headers directly.
 target_link_libraries(plum_render_pipelines PUBLIC plum_render_batching bgfx::bgfx bgfx::bx)
 plum_target_defaults(plum_render_pipelines)
 
 add_library(plum_render STATIC src/bgfx_renderer.cpp)
 target_link_libraries(plum_render PUBLIC plum_render_api PRIVATE plum_render_pipelines)
-plum_add_shaders(plum_render shaders/materials NAME plum_render_materials)  # the checkerboard of missing ones
+plum_add_shaders(plum_render shaders/materials NAME plum_render_materials DXBC shaders/dxbc)  # the checkerboard of missing ones
 plum_target_defaults(plum_render)

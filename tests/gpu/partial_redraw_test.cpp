@@ -352,6 +352,14 @@ TEST(SurfacesTest, TwoWindowsShowTheirOwnDrawsAndClips) {
   }
 }
 
+void setVariable(const char* name, const char* value) {  // nullptr: not set
+#if defined(_WIN32)
+  _putenv_s(name, value != nullptr ? value : "");
+#else
+  value != nullptr ? setenv(name, value, 1) : unsetenv(name);
+#endif
+}
+
 // Asked for by name (PLUM_BGFX_RENDERER), a backend is that one or an error, not quietly
 // another one. (An error skips the tests above; tools/check.sh takes a skip for a failure.)
 TEST(BackendTest, ANamedBackendThatCannotStartIsAnError) {
@@ -359,7 +367,7 @@ TEST(BackendTest, ANamedBackendThatCannotStartIsAnError) {
   const auto errorWith = [](const char* name) {
     const char* before = std::getenv("PLUM_BGFX_RENDERER");
     const std::optional<std::string> kept = before != nullptr ? std::optional<std::string>{before} : std::nullopt;
-    setenv("PLUM_BGFX_RENDERER", name, 1);
+    setVariable("PLUM_BGFX_RENDERER", name);
     std::string error;
     try {
       Injector injector(getComponent);
@@ -367,7 +375,7 @@ TEST(BackendTest, ANamedBackendThatCannotStartIsAnError) {
     } catch (const std::exception& e) {
       error = e.what();
     }
-    kept ? setenv("PLUM_BGFX_RENDERER", kept->c_str(), 1) : unsetenv("PLUM_BGFX_RENDERER");
+    setVariable("PLUM_BGFX_RENDERER", kept ? kept->c_str() : nullptr);
     return error;
   };
 #if defined(__APPLE__)

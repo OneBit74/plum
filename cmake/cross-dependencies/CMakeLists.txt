@@ -69,9 +69,8 @@ set(FT_DISABLE_BROTLI ON CACHE BOOL "" FORCE)
 add_subdirectory("${PLUM_FREETYPE_SRC}" freetype SYSTEM)
 
 # bgfx, bx, bimg through bgfx.cmake (bgfx::*, lib/cmake/bgfx). WebGL2 = OpenGL ES 3.0.
-# Windows gets Vulkan, with OpenGL 4.3 when there is no Vulkan driver: Direct3D's shaders
-# need Microsoft's compiler, which shaderc only has on Windows, and bgfx would prefer
-# Direct3D if it were built in (naming renderers switches the others off, bgfx's config.h).
+# Windows gets Vulkan, Direct3D 11 and OpenGL 4.3 (naming renderers switches the others off,
+# bgfx's config.h). Asked for no backend, bgfx takes Direct3D; PLUM asks for Vulkan.
 # The shaders are compiled by the native shaderc, so no tools here.
 set(BGFX_BUILD_TOOLS OFF CACHE BOOL "" FORCE)
 set(BGFX_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -84,7 +83,7 @@ elseif(PLUM_LINUX_PORTABLE)
   # Vulkan and OpenGL are bgfx's own choice on Linux. PLUM's windows are X11 ones there.
   set(BGFX_WITH_WAYLAND OFF CACHE BOOL "" FORCE)
 else()
-  add_compile_definitions(BGFX_CONFIG_RENDERER_VULKAN=1 BGFX_CONFIG_RENDERER_OPENGL=43)
+  add_compile_definitions(BGFX_CONFIG_RENDERER_VULKAN=1 BGFX_CONFIG_RENDERER_DIRECT3D11=1 BGFX_CONFIG_RENDERER_OPENGL=43)
 endif()
 set(BX_DIR "${PLUM_BX_SRC}" CACHE PATH "" FORCE)
 set(BIMG_DIR "${PLUM_BIMG_SRC}" CACHE PATH "" FORCE)

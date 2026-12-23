@@ -10,9 +10,14 @@
 #include <string>
 #include <vector>
 
-// embedded_shader.h assumes Linux and Windows also have D3D (DXBC, DXIL) and WebGPU (WGSL)
-// shaders. We only compile SPIR-V, GLSL and ESSL, plus Metal on Apple platforms.
+// embedded_shader.h assumes Linux and Windows also have D3D 12 (DXIL) and WebGPU (WGSL)
+// shaders, and Linux D3D 11 (DXBC). We only have SPIR-V, GLSL and ESSL, plus Metal on Apple
+// platforms and DXBC on Windows.
+#if defined(_WIN32)
+#define BGFX_PLATFORM_SUPPORTS_DXBC 1
+#else
 #define BGFX_PLATFORM_SUPPORTS_DXBC 0
+#endif
 #define BGFX_PLATFORM_SUPPORTS_DXIL 0
 #define BGFX_PLATFORM_SUPPORTS_WGSL 0
 #include <bgfx/embedded_shader.h>
@@ -67,6 +72,21 @@
 #include "metal/fs_present.sc.bin.h"
 #include "metal/fs_box_linear.sc.bin.h"
 #include "metal/fs_curve_linear.sc.bin.h"
+#endif
+#if defined(_WIN32)
+// Compiled ahead, by tools/d3d-shaders.sh.
+#include "dxbc/fs_box.sc.bin.h"
+#include "dxbc/fs_image.sc.bin.h"
+#include "dxbc/vs_image.sc.bin.h"
+#include "dxbc/fs_text.sc.bin.h"
+#include "dxbc/vs_box.sc.bin.h"
+#include "dxbc/vs_text.sc.bin.h"
+#include "dxbc/vs_curve.sc.bin.h"
+#include "dxbc/vs_material.sc.bin.h"
+#include "dxbc/fs_curve.sc.bin.h"
+#include "dxbc/fs_present.sc.bin.h"
+#include "dxbc/fs_box_linear.sc.bin.h"
+#include "dxbc/fs_curve_linear.sc.bin.h"
 #endif
 
 namespace plum {
@@ -124,6 +144,8 @@ std::span<const std::uint8_t> codeFor(const MaterialShader& shader) {
       return shader.essl;
     case bgfx::RendererType::Metal:
       return shader.metal;
+    case bgfx::RendererType::Direct3D11:
+      return shader.dxbc;
     default:
       return {};
   }
@@ -485,7 +507,11 @@ bgfx::ProgramHandle QuadPipelines::createMaterialProgram(const MaterialShader& s
   const std::string name{shader.name};
   const std::span<const std::uint8_t> code = codeFor(shader);
   if (code.empty()) {
-    throw std::runtime_error("material \"" + name + "\" was not compiled for " + bgfx::getRendererName(bgfx::getRendererType()));
+    const bgfx::RendererType::Enum type = bgfx::getRendererType();
+    throw std::runtime_error("material \"" + name + "\" was not compiled for " + bgfx::getRendererName(type) +
+                             (type == bgfx::RendererType::Direct3D11
+                                  ? ": its build had no compiler for it (PLUM_SHADERC_D3D; guide, \"Materials\")"
+                                  : ""));
   }
   const bgfx::ShaderHandle fragment =
       bgfx::createShader(bgfx::copy(code.data(), static_cast<std::uint32_t>(code.size())));

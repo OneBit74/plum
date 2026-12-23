@@ -20,11 +20,13 @@ namespace plum {
 struct MaterialShader {
   std::string_view name;  // the file's, without .sc: "wave", "effects/glow"
   bool usesTime{false};   // the file defines MATERIAL_USES_TIME
-  // bgfx shader binaries; empty where the platform has no such API.
+  // bgfx shader binaries; empty where the platform has no such API, `dxbc` (Direct3D 11) also
+  // where the build had no compiler for it (PLUM_SHADERC_D3D).
   std::span<const std::uint8_t> glsl{};
   std::span<const std::uint8_t> essl{};
   std::span<const std::uint8_t> spirv{};
   std::span<const std::uint8_t> metal{};
+  std::span<const std::uint8_t> dxbc{};
 };
 
 /// A material added with IRenderer::addMaterial. Handles of removed materials stay invalid.

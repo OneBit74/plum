@@ -16,8 +16,14 @@
 # Uses bgfx's shaderc, which comes with PLUM's native package. A package for another system
 # (web, Windows, portable Linux) has none: set PLUM_SHADERC, as CMake or environment variable,
 # to one of the same bgfx version that runs on this machine.
+#
+# Windows programs run on Vulkan, Direct3D 11 or OpenGL. Shaders for Direct3D take Microsoft's
+# compiler: set PLUM_SHADERC_D3D, as CMake or environment variable, to a shaderc that has it
+# (`nix build .#shaderc-d3d` of PLUM makes one that runs in Wine). Without one the program
+# builds all the same, and its materials show the checkerboard on Direct3D.
 function(plum_add_shaders target directory)
-  cmake_parse_arguments(PARSE_ARGV 2 arg "" "NAME" "")
+  # DXBC (for the engine): a directory with the shaders made by tools/d3d-shaders.sh.
+  cmake_parse_arguments(PARSE_ARGV 2 arg "" "NAME;DXBC" "")
   if(arg_UNPARSED_ARGUMENTS)
     message(FATAL_ERROR "plum_add_shaders: unknown arguments ${arg_UNPARSED_ARGUMENTS}")
   endif()
@@ -52,9 +58,22 @@ function(plum_add_shaders target directory)
     # Metal is all that runs here; the others show mistakes that only they find.
     set(profiles 430:osx 300_es:osx spirv:linux metal:osx)
   elseif(WIN32)
-    set(profiles 430:windows 300_es:windows spirv:linux)  # no Direct3D, as the engine's own shaders
+    set(profiles 430:windows 300_es:windows spirv:linux)
   else()
     set(profiles 430:linux 300_es:linux spirv:linux)
+  endif()
+  set(shaderc_d3d "")
+  if(WIN32 AND NOT arg_DXBC)
+    if(PLUM_SHADERC_D3D)
+      set(shaderc_d3d "${PLUM_SHADERC_D3D}")
+    else()
+      set(shaderc_d3d "$ENV{PLUM_SHADERC_D3D}")
+    endif()
+    if(shaderc_d3d)
+      list(APPEND profiles s_5_0:windows)
+    else()
+      message(STATUS "plum_add_shaders: ${name} not for Direct3D 11 (PLUM_SHADERC_D3D is not set)")
+    endif()
   endif()
   list(JOIN profiles "," profiles)
 
@@ -76,11 +95,15 @@ function(plum_add_shaders target directory)
     string(SUBSTRING "${hash}" 0 8 hash)
     string(MAKE_C_IDENTIFIER "${name}_${file}_${hash}" function)
     string(REGEX REPLACE "\\.sc$" "" material "${file}")
+    set(dxbc "")
+    if(WIN32 AND arg_DXBC)
+      get_filename_component(dxbc "${arg_DXBC}/${file}.bin.h" ABSOLUTE)
+    endif()
     add_custom_command(OUTPUT "${out}/${file}.cpp"
-      COMMAND "${CMAKE_COMMAND}" "-DSHADERC=${shaderc}" "-DFILE=${directory}/${file}" "-DDIRECTORY=${directory}"
+      COMMAND "${CMAKE_COMMAND}" "-DSHADERC=${shaderc}" "-DSHADERC_D3D=${shaderc_d3d}" "-DDXBC=${dxbc}" "-DFILE=${directory}/${file}" "-DDIRECTORY=${directory}"
         "-DENGINE=${engine}" "-DBGFX=${BGFX_SHADER_INCLUDE_PATH}" "-DPROFILES=${profiles}" "-DMATERIAL=${material}"
         "-DFUNCTION=${function}" "-DOUT=${out}/${file}" -P "${script}"
-      DEPENDS "${directory}/${file}" ${shared} "${script}" "${engine}/material.sh" "${engine}/material_main.sh"
+      DEPENDS "${directory}/${file}" ${dxbc} ${shared} "${script}" "${engine}/material.sh" "${engine}/material_main.sh"
         "${engine}/clip.sh" "${engine}/color.sh" "${engine}/varying.def.sc"
       COMMENT "Shader ${file}" VERBATIM)
     list(APPEND sources "${out}/${file}.cpp")

@@ -4,7 +4,7 @@
 set(shaders ${CMAKE_CURRENT_BINARY_DIR}/shaders)
 set(profiles)
 if(WIN32)
-  set(profiles PROFILES spirv 430 300_es)  # Direct3D's need a shaderc running on Windows
+  set(profiles PROFILES spirv 430 300_es)  # Direct3D's need Microsoft's compiler
 endif()
 foreach(type VERTEX FRAGMENT)
   string(SUBSTRING ${type} 0 1 letter)

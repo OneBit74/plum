@@ -2,7 +2,7 @@
 // Renders glyphs with the real bgfx text pipeline into an offscreen target, reads the
 // pixels back and compares them with the CPU port of the Slug shader. Needs a GPU and a
 // display (for a hidden GLFW window), so it is opt-in: PLUM_BUILD_GPU_TESTS.
-// PLUM_BGFX_RENDERER=vulkan|opengl|gles|metal selects the backend.
+// PLUM_BGFX_RENDERER=vulkan|opengl|gles|metal|direct3d11 selects the backend.
 
 #include <gtest/gtest.h>
 
@@ -50,6 +50,9 @@ bgfx::RendererType::Enum rendererFromEnvironment() {
   }
   if (name == "metal") {
     return bgfx::RendererType::Metal;
+  }
+  if (name == "direct3d11") {
+    return bgfx::RendererType::Direct3D11;
   }
   return bgfx::RendererType::Vulkan;
 }
