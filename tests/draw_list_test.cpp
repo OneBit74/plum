@@ -507,6 +507,32 @@ TEST(DrawListTest, FootprintsFollowWhatAClipDoesNotItsRow) {
   EXPECT_NE(moved.footprints()[0].hash, hashOf(false));
 }
 
+// New pixels under the same id (a UI drawn into a texture) show in the footprint of what draws
+// that image, and of nothing else.
+TEST(DrawListTest, FootprintsFollowTheContentVersionsOfImages) {
+  const auto hashes = [](const plum::ContentVersions& versions) {
+    plum::DrawList list;
+    list.addImage({.image = 7, .center = {10, 10}, .size = {20, 20}}, 1);
+    list.addImage({.image = 8, .center = {40, 10}, .size = {20, 20}, .z = 1}, 1);
+    list.addBox({.center = {80, 10}, .size = {20, 20}, .z = 2});
+    list.build(versions);
+    std::vector<std::uint64_t> found;
+    for (const plum::QuadFootprint& footprint : list.footprints()) {
+      found.push_back(footprint.hash);
+    }
+    return found;
+  };
+  const auto never = hashes({});
+  const auto once = hashes({{7, 1}});
+  const auto twice = hashes({{7, 2}});
+  ASSERT_EQ(never.size(), 3U);
+  EXPECT_NE(once[0], never[0]);
+  EXPECT_NE(twice[0], once[0]);
+  EXPECT_EQ(twice[1], never[1]);
+  EXPECT_EQ(twice[2], never[2]);
+  EXPECT_EQ(hashes({{7, 2}}), twice);
+}
+
 TEST(DrawListTest, OpaqueBoxesUnderAClipShapeHideNothing) {
   DrawList list;
   const plum::ClipId round = list.addClip({.rect = {{0, 0}, {100, 100}}, .shape = plum::ClipShape{.halfSize = {50, 50}}});

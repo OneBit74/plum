@@ -291,6 +291,24 @@ in the same commit (see `CLAUDE.md`).
   Because a view's role changes between frames, every use sets its clear flags, frame
   buffer, rect, transform and mode. Screenshots are matched to requests by name (bgfx
   delivers them in its window order).
+- **Texture surfaces.** A surface without a window ends at its canvas: the canvas is the
+  texture of an image, so a frame without damage costs nothing there either. It is cleared
+  to transparent by quads that replace instead of blend. `endFrame` orders the surfaces so
+  that each comes after the textures it shows (depth-first over the texture surfaces its
+  draws named; each surface once, so two that show each other use last frame's picture of
+  one), and builds, plans and submits them in that order.
+- **Embedded in a host's frame.** The main surface is a frame buffer whose picture is the
+  host's and new in each frame. The canvas still keeps the UI and gets only the damage; it is
+  cleared to transparent and blended over the frame buffer each frame (premultiplied), a
+  frame without damage included. Views come from the range the host gave, textures from one of
+  their own if there is one (`ViewPool`). `bgfx::frame()` is the host's: what was removed
+  while queued draws used it is released at the next `beginFrame`.
+- **Content versions.** The same id and uv can show new pixels. `ContentVersions` counts per
+  image id how often that happened (ids without an entry: never), and `DrawList::build` puts
+  the count into the footprints of that image's quads: they no longer match the last
+  frame's, so the places that show the image are damage. A texture surface counts up when its
+  own plan has damage, before the surfaces after it are built, so they follow in the same
+  frame. The map is empty in programs without such images and is not looked at then.
 
 ## Frame loop
 

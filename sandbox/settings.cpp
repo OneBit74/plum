@@ -322,6 +322,9 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
   compose(makeButton(more, "Files\u2026"), Anchor{"FilesButton"},
           Tooltip{.text = "Files dropped from the desktop or a file manager"})
       .observe<Click>([root](Click&) { afterEvents(root.world(), [root] { openFiles(root); }); });
+  compose(makeButton(more, "Screen\u2026"), Anchor{"ScreenOpen"},
+          Tooltip{.text = "A UI drawn into a texture, turned and still usable"})
+      .observe<Click>([root](Click&) { afterEvents(root.world(), [root] { openScreen(root); }); });
   // Right click in the window: the same settings from a menu with submenus, whose check
   // marks follow the States too.
   window

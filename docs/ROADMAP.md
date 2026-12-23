@@ -20,7 +20,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    3. *Bugs* (found by reading the code, 2026-12-23):
       - `P2` Accessibility: the adapter's handlers write plain members and ask GLFW; on Linux AccessKit calls them from other threads, so this comes before the Linux adapter (3.1).
    4. *Splitting `plum/ecs`* (owner, 2026-12-22): about half of the engine's code is one CMake target, in layers kept by a test (`ecs_layers`: core, services, widgets and templates, `UiSystem`), with descriptions, screen-reader kinds and saved state registered in the world. Open:
-      1. `P2` Separate targets, e.g. `plum_ui_core`, `plum_widgets`, `plum_templates` (names and cut open), so that a program can leave out templates or widgets. `areas.cpp` names the areas for `registerReflection` (also for worlds without a `UiSystem`): that list has to come from the program's targets then. `UiSystem` names every feature in its constructor and in `update`: it needs optional steps, as the dev tools have, with their order still explicit (no general plugin system). Best done with embedding in games (3.2), which shows the cut that is needed.
+      1. `P2` Separate targets, e.g. `plum_ui_core`, `plum_widgets`, `plum_templates` (names and cut open), so that a program can leave out templates or widgets. `areas.cpp` names the areas for `registerReflection` (also for worlds without a `UiSystem`): that list has to come from the program's targets then. `UiSystem` names every feature in its constructor and in `update`: it needs optional steps, as the dev tools have, with their order still explicit (no general plugin system). What embedding showed about the cut is in the notes (Rendering, "Embedding").
 2. **Open points** (collected 2026-12-13 at the owner's request):
    1. *Widgets:*
       - `P2` Tree view: multi-selection (Ctrl/Shift; with `ItemSelection`, as `ListView`).
@@ -114,8 +114,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Native windows: a preview of a torn-off tab following the pointer.
       - `P3` Native windows: a drop where windows overlap going to the bar in the window in front (now the first matching bar wins).
    2. *Embedding in games:*
-      - `P2` The UI rendering into views the game chooses, between its own passes, instead of owning `bgfx::frame()`.
-      - `P2` Rendering the UI into a texture (world-space panels, in-game screens, post effects; the partial-redraw canvas is already a render target).
+      - `P3` An embedded UI in a part of the host's frame buffer (split screen; now all of it), and input methods and screen readers for a host without an `IWindow`.
+      - `P3` UI in textures: mipmaps, for screens seen much smaller than they are; input methods and screen readers for a `UiTexture` (now only windows have them).
       - `P2` Custom shaders per UI element (materials).
    3. *Desktop:*
       - `P3` Files dropped from the OS: a highlight on the target while they are held over it (GLFW reports only the drop; needs own code per system).

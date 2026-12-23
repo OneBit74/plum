@@ -102,9 +102,16 @@ struct DrawBatch {
   ClipRect bounds{};  // window pixels its quads may touch (union of their footprints)
 };
 
+/// How often the pixels behind an image id changed since the image was added (a UI drawn into
+/// a texture; anything else that replaces an image's pixels counts up here too). Ids that are
+/// not in it never changed.
+using ContentVersions = std::unordered_map<ImageId, std::uint64_t>;
+
 /// What a quad leaves on screen, for comparing frames (partial redraws, see damage.hpp).
 struct QuadFootprint {
-  std::uint64_t hash{};  // of everything that decides its pixels: vertices, material, image, clip, layer, stack
+  /// Of everything that decides its pixels: vertices, material, image and its content version,
+  /// clip, layer, stack.
+  std::uint64_t hash{};
   ClipRect bounds{};     // window pixels (logical) it may touch, within its clip
   /// Where it is fully opaque (an unrotated opaque box without blur: its inside, away from
   /// rounded corners and the antialiased edge): what is drawn before it cannot show there.
@@ -142,8 +149,9 @@ class DrawList {
   void clear();
 
   /// Stable sort by (layer, stack, z, material), so submission order decides ties and
-  /// blending stays predictable. Batches break on kind, layer or material change.
-  void build();
+  /// blending stays predictable. Batches break on kind, layer or material change. `versions`
+  /// go into the footprints of image quads, so that new pixels under the same quad are seen.
+  void build(const ContentVersions& versions = {});
 
   [[nodiscard]] std::span<const BoxVertex> boxVertices() const { return boxVertices_; }
   [[nodiscard]] std::span<const GlyphVertex> glyphVertices() const { return glyphVertices_; }

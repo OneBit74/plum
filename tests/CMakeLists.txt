@@ -77,6 +77,8 @@ add_executable(plum_tests
   tooltip_test.cpp
   layout_verify_test.cpp
   two_worlds_test.cpp
+  ui_texture_test.cpp
+  host_input_test.cpp
   ui_test.cpp)
 target_link_libraries(plum_tests PRIVATE plum_app plum_dev plum_ecs plum_settings plum_render_batching plum_text plum_assets GTest::gtest_main GTest::gmock)
 plum_target_defaults(plum_tests)
@@ -207,10 +209,11 @@ if(PLUM_BUILD_GPU_TESTS)
   endforeach()
 
   # Partial redraws through the real renderer (its own process: it starts bgfx itself).
-  add_executable(plum_gpu_renderer_tests gpu/partial_redraw_test.cpp gpu/path_render_test.cpp)
+  add_executable(plum_gpu_renderer_tests gpu/partial_redraw_test.cpp gpu/path_render_test.cpp gpu/texture_surface_test.cpp
+    gpu/embedded_renderer_test.cpp)
   target_include_directories(plum_gpu_renderer_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-  target_link_libraries(plum_gpu_renderer_tests PRIVATE plum_platform plum_render plum_render_batching plum_text
-    GTest::gtest_main GTest::gmock)
+  target_link_libraries(plum_gpu_renderer_tests PRIVATE plum_platform plum_render plum_render_batching plum_render_pipelines
+    plum_text GTest::gtest_main GTest::gmock)
   # Shows windows and reads them from the X server. Compiled everywhere, so that a mistake
   # shows on a Mac too; part of the tests on X11 only.
   add_library(plum_window_content_test OBJECT gpu/window_content_test.cpp)

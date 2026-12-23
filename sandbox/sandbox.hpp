@@ -127,6 +127,10 @@ void showMenuState();
 // settings.cpp: whether the decorative motion runs (the Settings window's Demo motion switch).
 bool demoMotion();
 void setDemoMotion(bool on);
+// screen_window.cpp, a UI in a texture: opened from the Settings window as well; and the
+// window's input passed on to it, each frame before UiSystem::update.
+void openScreen(flecs::entity root);
+void sendScreenInput(UiSystem& ui, flecs::entity root, const UiInput& input);
 // gallery.cpp: the Screen reader page's lines (whether one is connected, the tree's size, the
 // focused node), updated each frame while the page is shown (before UiSystem::update).
 void updateAccessView(flecs::entity root, const IAccessibility& access, float contentScale);

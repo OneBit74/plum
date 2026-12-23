@@ -15,6 +15,7 @@
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
+#include "plum/ecs/ui_texture.hpp"
 
 #include "asset_browser.hpp"
 #include "panel_parts.hpp"
@@ -80,6 +81,9 @@ struct Kind {
 Kind kindOf(flecs::entity e) {
   if (const auto* window = e.try_get<NativeWindow>()) {
     return {"Window", window->title, EntityIcon::Window};
+  }
+  if (e.has<UiTexture>()) {
+    return {"UI texture", {}, EntityIcon::Window};
   }
   if (const auto* button = e.try_get<Button>()) {
     const auto* label = button->label.is_alive() ? button->label.try_get<TextVisual>() : nullptr;

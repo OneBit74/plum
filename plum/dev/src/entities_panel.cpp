@@ -14,6 +14,7 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "plum/ecs/ui_texture.hpp"
 #include "tree_edit.hpp"
 
 namespace plum::dev {
@@ -63,12 +64,17 @@ void EntitiesPanel::close() {
   filter_.text.clear();
 }
 
-// The tree's top entities: the application's root and its native windows.
+// The tree's top entities: the application's root, its native windows and its UiTextures.
 std::vector<flecs::entity> EntitiesPanel::roots() const {
   std::vector<flecs::entity> found{state_.appRoot};
   state_.appRoot.world().each([&found](flecs::entity window, const NativeWindow&) {
     if (window.parent().id() == 0) {
       found.push_back(window);
+    }
+  });
+  state_.appRoot.world().each([&found](flecs::entity texture, const UiTexture&) {
+    if (texture.parent().id() == 0) {
+      found.push_back(texture);
     }
   });
   return found;

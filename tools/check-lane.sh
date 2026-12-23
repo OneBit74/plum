@@ -53,12 +53,17 @@ case "$lane" in
       exit 0
     fi
     # Built first for the generated headers. Files without a compile command (headers, other
-    # platforms' sources) get one from a similar file.
+    # platforms' sources) get one from a similar file, which may be of a target that does not
+    # see all modules: they get every module's headers.
     in_shell default dev '
       cmake --preset debug
       cmake --build --preset debug
+      includes=()
+      for directory in "$PWD"/plum/*/include; do
+        includes+=("--extra-arg=-I$directory")
+      done
       printf "%s\0" "$@" | xargs -0 -n 1 -P 4 \
-        clang-tidy -p build/debug --quiet --extra-arg=-Wno-pragma-once-outside-header' "${changed[@]}"
+        clang-tidy -p build/debug --quiet --extra-arg=-Wno-pragma-once-outside-header "${includes[@]}"' "${changed[@]}"
     ;;
   asan)
     # The preset leaves out one check, -fsanitize=function: flecs casts the typed callbacks of

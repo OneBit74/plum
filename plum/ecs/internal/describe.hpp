@@ -78,6 +78,7 @@ void addEngineAreas(flecs::world& world);
 void describeCore(flecs::world& world);
 void describeAccessibility(flecs::world& world);  // accessibility.cpp
 void describeNativeWindows(flecs::world& world);  // native_window.cpp
+void describeUiTextures(flecs::world& world);     // ui_texture.cpp
 void describePersistence(flecs::world& world);    // persistence.cpp
 
 }  // namespace plum::detail

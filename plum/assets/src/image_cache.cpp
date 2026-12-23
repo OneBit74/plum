@@ -59,7 +59,7 @@ struct ImageCacheCore {
 
 ImageEntry::~ImageEntry() {
   if (core == nullptr) {
-    return;  // never finished registering
+    return;  // never finished registering, or borrowed
   }
   if (core->renderer != nullptr) {
     for (const ImageVariant& variant : variants) {
@@ -107,6 +107,13 @@ ImageId ImageEntry::idFor(float contentScale) const {
 }
 
 }  // namespace detail
+
+ImageHandle ImageHandle::borrowed(ImageId image, glm::uvec2 size) {
+  auto entry = std::make_shared<detail::ImageEntry>();  // without a core: it removes nothing
+  entry->variants[0] = {.state = detail::ImageVariant::State::Loaded, .file = {}, .id = image};
+  entry->size = size;
+  return ImageHandle{std::move(entry)};
+}
 
 class ImageCache final : public IImageCache {
  public:

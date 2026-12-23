@@ -19,13 +19,14 @@ How the engine works inside (data structures and algorithms): [ALGORITHMS.md](AL
 3. [Modules and services](#modules-and-services)
 4. [Setting up an application](#setting-up-an-application)
 5. [The frame loop](#the-frame-loop)
-6. [Component reference](#component-reference)
-7. [Events](#events)
-8. [Recipes](#recipes)
-9. [Drawing without the ECS](#drawing-without-the-ecs)
-10. [Assets: images and fonts](#assets-images-and-fonts)
-11. [Dev mode and the Inspector](#dev-mode-and-the-inspector)
-12. [Pitfalls](#pitfalls)
+6. [Embedding in a game](#embedding-in-a-game)
+7. [Component reference](#component-reference)
+8. [Events](#events)
+9. [Recipes](#recipes)
+10. [Drawing without the ECS](#drawing-without-the-ecs)
+11. [Assets: images and fonts](#assets-images-and-fonts)
+12. [Dev mode and the Inspector](#dev-mode-and-the-inspector)
+13. [Pitfalls](#pitfalls)
 
 ## Conventions
 
@@ -63,6 +64,7 @@ ctest --preset debug                         # unit tests (+ GPU tests, label "g
 ./build/debug/examples/clock/clock           # another one: an analog clock
 ./build/debug/examples/paint/paint           # a small paint program: brush strokes, palette, brush size
 ./build/debug/examples/plum/plum_fruit       # a plum drawn from boxes and paths
+./build/debug/examples/embedded/embedded     # a 3D program of its own with the UI inside it
 ./build/release/bench/ui_bench [rows] [frames] [static] [ui]  # frame-phase timings of a realistic screen (GPU)
 ./build/release/bench/template_bench                     # templates, variants and their instances (no GPU)
 nix build                                    # package build, runs the non-GPU tests
@@ -526,6 +528,7 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 |---|---|---|
 | `IWindow`, `IClipboard` (same object: the main window), `IWindowSystem`, `IFileDialogs`, `ISystemMenu` | `getWindowComponent()` | `WindowConfig` |
 | `IRenderer` | `getRendererComponent()` | `IWindow` |
+| `IRenderer`, `IEmbeddedRenderer` (same object) | `getEmbeddedRendererComponent()`, see [Embedding in a game](#embedding-in-a-game) | `EmbeddedRendererConfig`, a running bgfx |
 | `IImageCache` | `getImageCacheComponent()` | `IRenderer`, `AssetConfig` |
 | `IFontCache` | `getFontCacheComponent()` | `IRenderer`, `AssetConfig` |
 | `IAccessibility` | `getAccessibilityComponent()` | `IWindow`, `WindowConfig` |
@@ -560,6 +563,8 @@ light, the shadow and shine are blurred boxes (`ShadowVisual` on a transparent c
 squashed by `Transform2D::scale`), the crease, stem and leaf veins are strokes tapered by
 width stops. Its parts carry rising `DrawOrder` z values: at equal z the renderer groups
 by material, which would draw every box under every path fill.
+`examples/embedded/` is a 3D program with a window and bgfx of its own that uses the engine for
+its UI (see [Embedding in a game](#embedding-in-a-game)).
 `examples/` holds such small programs; the sandbox shows every feature at once.
 
 ```cpp
@@ -819,6 +824,100 @@ entity. `drawnBounds(entity, renderer)` (`ecs/interaction.hpp`) is the upright r
 around what a subtree draws (each `visualArea` through its world transform; a clipping
 container's content only as far as its clip; shadows not counted), for placing such a
 copy. The Inspector's render view uses both.
+
+## Embedding in a game
+
+A program that already has a window, bgfx and a main loop can use the engine for its UI
+alone: `plum_ecs`, `plum_render` and `plum_assets`, without `Application` and
+`plum_platform`. `examples/embedded/` does it: `game.cpp` is the program, `main.cpp` what the
+UI adds. The program and the engine have to use the same bgfx library.
+
+**The renderer** (`render/embedded_renderer.hpp`) gets views and a frame buffer from the
+program and only submits: it never calls `bgfx::init`, `shutdown`, `reset` or `frame`.
+
+```cpp
+fruit::Component<plum::IRenderer, plum::IEmbeddedRenderer, plum::IFontCache>
+getUiComponent(plum::EmbeddedRendererConfig* config) {
+  return fruit::createComponent()
+      .bindInstance(*config)
+      .registerProvider([] { return plum::AssetConfig{.root = "assets"}; })
+      .install(plum::getEmbeddedRendererComponent)
+      .install(plum::getFontCacheComponent);
+}
+
+// After bgfx::init; the injector goes before bgfx::shutdown.
+plum::EmbeddedRendererConfig config{.views = {.first = 50, .count = 40}, .textureViews = {.first = 0, .count = 10}};
+fruit::Injector<plum::IRenderer, plum::IEmbeddedRenderer, plum::IFontCache> injector(getUiComponent, &config);
+```
+
+| `EmbeddedRendererConfig` | |
+|---|---|
+| `views` | `ViewRange{first, count}`: view ids that are the renderer's alone. bgfx draws views in the order of their ids: give it ids after the scene's. It needs two and one per `DrawOrder` layer used; draws beyond the range are left out, with a warning. |
+| `textureViews` | The same for what is drawn into textures (`UiTexture`, `addTextureSurface`): one and one per layer used, for each that changed. With ids before those of the scene that shows them. Empty: from `views`. |
+| `frameBuffer` | The `idx` of the `bgfx::FrameBufferHandle` to draw over; `kNoHandle` (default): the back buffer. |
+| `contentScale` | The screen's, for what is loaded before the first frame. |
+
+`IEmbeddedRenderer` changes the first three later (`setViews`, `setFrameBuffer`, between
+`bgfx::frame()` and `endFrame()`) and gives the bgfx texture behind an image
+(`textureHandle(image)`, below).
+
+**A frame.** Once per `bgfx::frame()`, on bgfx's API thread, anywhere in the program's own:
+
+```cpp
+renderer.beginFrame({widthInPixels, heightInPixels}, contentScale);  // of the frame buffer
+ui.update(root, plum::uiInput(input, seconds), renderer);
+ui.draw(root, renderer);
+renderer.endFrame();   // submits
+input.nextFrame();
+drawScene();           // before or after: the views' ids decide what is on top
+bgfx::frame();
+```
+
+The UI is laid over what the frame buffer holds, every frame; what did not change in it is
+not drawn again. `seconds` is any clock that only goes forward; stop it while the game is
+paused, if the UI should stop too.
+
+**Input.** `HostInput` (`platform/host_input.hpp`) collects what the program's event handlers
+tell it, in logical pixels: `movePointer`, `leavePointer`, `primaryButton(down)`,
+`middleButton(down)`, `secondaryPress()`, `wheel(steps)`, `dropFiles`, `setModifiers`,
+`key(key, action)`, `text(codepoint)`, `composition`, and `releaseAll()` when the window loses
+the focus. `nextFrame()` forgets what happened and keeps what is held.
+
+Whose input it is, for the game's own controls:
+
+- `ui.wantsPointer(root, pointer)`: the pointer is over a window or control, a press begun
+  there is still held, or a modal is open.
+- `ui.wantsText()`: the focus is in a text field, so letters are not for the game.
+
+**In the game's world.** A [`UiTexture`](#ui-in-a-texture) drawn on a mesh:
+
+```cpp
+const std::optional<plum::TextureSurface> drawn = ui.textureSurface(screen);
+bgfx::TextureHandle texture{drawn ? embedded.textureHandle(drawn->image) : plum::kNoHandle};
+```
+
+Ask for the handle each frame, after `endFrame()`: it changes with the texture's size. The
+colors are premultiplied by alpha, there are no mipmaps, and as in every bgfx render target the
+bottom row is first where `bgfx::getCaps()->originBottomLeft` (OpenGL): `v` is `1 - v` there.
+For the pointer say where a point of the window meets the texture; presses begun elsewhere
+stay out and drags go on off the mesh:
+
+```cpp
+ui.sendInput(screen, ui.pointerOnMesh(screen, input.pointer(), [&](glm::vec2 point) -> std::optional<glm::vec2> {
+  if (plum::pickTopmost(root, point).is_valid()) {
+    return std::nullopt;  // the UI in front has it
+  }
+  const std::optional<glm::vec2> uv = rayCast(point);  // the game's own
+  return uv ? std::optional{*uv * textureSize} : std::nullopt;
+}));
+```
+
+**What the program has to bring.** A clipboard for copy and paste: an `IClipboard` of its own,
+given to `UiSystem`. `NativeWindow`s become windows inside the frame, as there is no window
+system. Screenshots are the program's (`requestScreenshot` is ignored), `stats()` has no GPU
+time, and input methods need an `IWindow` in `UiInput::window`. With a frame buffer in an sRGB
+format blending happens in linear light and translucent edges look lighter: use one
+without.
 
 ## Component reference
 
@@ -2755,6 +2854,54 @@ the highest `DrawOrder` layer in use, in front of the windows there. Title chang
   tabs open in such windows there.
 - Moving an entity under another window's root moves it to that window.
 
+### UI in a texture
+
+`ecs/ui_texture.hpp`. A UI can be drawn into a texture instead of a window: a screen in a
+game's world, a turned or tinted panel, a small preview. An entity with `UiTexture` is the
+root of a scene of its own, like a `NativeWindow`: it has no parent, its children are laid
+out in its `size`, and it has its own pointer, focus and scrolling. States and themes are
+the world's.
+
+```cpp
+const flecs::entity screen = world.entity();
+plum::compose(screen, plum::UiTexture{.size = {240, 140}, .contentScale = 2.0F},
+              plum::LayoutContainer{.padding = glm::vec4{12}, .gap = 8}, plum::surface(plum::ThemeColor::Window));
+plum::makeButton(screen, "Open the gate");
+// Where it is seen; any number of entities can show it.
+const flecs::entity shown = plum::spawn(panel, plum::ShowsUiTexture{screen}, plum::Interactive{}, plum::TakesWheel{});
+```
+
+| Component | Fields |
+|---|---|
+| `UiTexture` (data) | `size`: logical pixels. `contentScale` (1): pixels per logical pixel; more for a texture seen enlarged or on a fine screen. Changing one makes the texture anew. |
+| `ShowsUiTexture` (data) | `texture`: the `UiTexture`. Adds an `ImageVisual` and keeps its `image`; its `size` (the texture's, if zero), `tint`, `uv` and `slices` are yours. |
+
+`ui.draw` draws each texture that changed, whichever windows show it; one that did not
+change costs nothing. Deleting the entity frees the texture: what showed it shows nothing.
+
+**Input** comes from the program, before each `ui.update`:
+
+```cpp
+const plum::UiInput input = plum::uiInput(*window, seconds);
+ui.sendInput(screen, ui.pointerOn(shown, input.pointer));
+ui.update(root, input, renderer);
+```
+
+- `ui.sendInput(texture, pointer, events)` takes positions in the texture's logical pixels.
+  In a frame without a call its pointer is outside and no button is down.
+- `ui.pointerOn(shown, pointer)` turns the window's pointer into the texture's, however
+  `shown` is turned, scaled or cut by `uv`. As between windows, a press belongs to where it
+  began: one dragged onto the texture does nothing there, one that began on it is followed
+  outside. What covers `shown` takes the pointer. `shown` needs `Interactive`;
+  with `TakesWheel` the wheel scrolls the texture only and not what is around it.
+- `pointOnTexture(shown, point)` is the position alone. For a texture on a mesh see
+  `ui.pointerOnMesh` in [Embedding in a game](#embedding-in-a-game).
+- `events` are its keys and text. Pass the window's on while they are meant for the texture,
+  for example while `shown` (with `Focusable`) has the window's focus:
+  `ui.focus().focused() == shown`. `ui.focus(screen)` is the texture's own `FocusManager`.
+- `ui.textureSurface(screen)` is the renderer's surface and image, for drawing it yourself.
+- Not yet: input methods and screen readers for what is in a texture.
+
 ### Accessibility
 
 `ecs/accessibility.hpp`, `accessibility/accessibility.hpp`. Screen readers (VoiceOver,
@@ -3131,7 +3278,7 @@ Window menu are there without any `MenuBar`; without a Quit item, Cmd+Q asks eve
 
 With several windows each may have a `MenuBar`. The system's menu bar shows the first one of
 the window with the keyboard; a window without one (a tool window) leaves it as it was. Further bars of
-the same window stay in it. In a browser the shortcuts are kept from the page (Ctrl+S does not save it);
+the same window stay in it, and so does one in a [UI in a texture](#ui-in-a-texture). In a browser the shortcuts are kept from the page (Ctrl+S does not save it);
 a few belong to the browser and never arrive (Ctrl+N, Ctrl+T, Ctrl+W).
 
 Behind a modal window only edit commands and Quit can be chosen in the system's menu bar. In tests
@@ -4850,10 +4997,31 @@ draws (and `addClip`, `viewportSize`, `contentScale`) to that window until the n
 draws every window begun in the frame in one GPU frame; a window whose draws did not
 change is not drawn into. `removeSurface(id)` before destroying the window.
 `requestScreenshot(done, id)` captures one window.
+
+**Drawing into a texture.** `addTextureSurface(size)` returns a `TextureSurface{surface,
+image}`: a surface without a window, and the image that shows what was drawn into it.
+
+```cpp
+const plum::TextureSurface screen = renderer.addTextureSurface({512, 256});  // pixels
+// Each frame:
+renderer.drawImage({.image = screen.image, .center = {300, 200}, .size = {256, 128}, .rotation = 0.3F});
+renderer.beginSurface(screen.surface, {512, 256}, 2.0F);  // 256 x 128 logical pixels
+renderer.drawText({.font = font.id(), .utf8 = "Level 3", .position = {20, 40}, .size = 24});
+renderer.beginSurface(plum::kMainSurface, window.framebufferSize(), window.contentScale());
+```
+
+It starts transparent. The image has the surface's size in pixels and is drawn like any
+other, on any surface but its own, before or after the draws into the texture. Partial
+redraws work in it as in a window: draws that did not change, and frames that do not begin
+it, cost nothing; when it did change, the places that show it are drawn again in the same
+frame. `beginSurface` with another size resizes it; the image's id stays.
+`removeSurface(id)` frees both. For a UI in a texture see [UI in a texture](#ui-in-a-texture).
+
 ## Assets: images and fonts
 
 - **Images:** `IImageCache::load(path)` loads PNG/JPEG/TGA/BMP once per path and returns an
-  `ImageHandle` (reference-counted; the last copy frees the image). `add(ImageData)`
+  `ImageHandle` (reference-counted; the last copy frees the image; `ImageHandle::borrowed(id,
+  size)` is one for an image that something else frees). `add(ImageData)`
   uploads generated pixels (`makeImage(w, h, rgba)`). Small images share atlas pages and draw
   in one batch. Failures give the placeholder checkerboard.
 - **Images for fine screens:** put `name@2x.png`, the same picture with twice the pixels, beside

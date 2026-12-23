@@ -13,6 +13,7 @@
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
+#include "plum/ecs/ui_texture.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "fake_system_menu.hpp"
 #include "fake_windows.hpp"
@@ -586,6 +587,18 @@ TEST_F(SystemMenuTest, TheFirstBarOfAWindowGoesThereOthersStay) {
   uiFrame();
   EXPECT_TRUE(system.menus.empty());
   EXPECT_TRUE(second.has<Hidden>());
+}
+
+TEST_F(SystemMenuTest, ABarInATextureStaysThere) {
+  ON_CALL(renderer, addTextureSurface(::testing::_)).WillByDefault(::testing::Return(TextureSurface{.surface = 1, .image = 101}));
+  bar.destruct();
+  const flecs::entity screen = compose(world.entity(), UiTexture{.size = {200, 100}}, LayoutContainer{});
+  const flecs::entity inside = spawn(screen, MenuBar{.menus = {{.label = "Screen", .submenu = {{.label = "x"}}}}});
+  uiFrame();
+  uiFrame();
+  ASSERT_TRUE(ui.textureSurface(screen).has_value());
+  EXPECT_FALSE(inside.has<Hidden>());
+  EXPECT_TRUE(system.menus.empty());
 }
 
 TEST_F(SystemMenuTest, ACopyOfABarInTheSystemsMenuIsNotHidden) {

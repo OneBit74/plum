@@ -430,7 +430,7 @@ void DrawList::clear() {
   batches_.clear();
 }
 
-void DrawList::build() {
+void DrawList::build(const ContentVersions& versions) {
   boxVertices_.clear();
   glyphVertices_.clear();
   imageVertices_.clear();
@@ -455,6 +455,11 @@ void DrawList::build() {
     hash = hashValue(hash, item.stack);
     hash = hashValue(hash, item.material);
     hash = hashValue(hash, item.image);
+    if (!versions.empty() && item.kind == QuadKind::Image) {
+      if (const auto version = versions.find(item.image); version != versions.end()) {
+        hash = hashValue(hash, version->second);
+      }
+    }
     ClipRect bounds;
     switch (item.kind) {
       case QuadKind::Box:

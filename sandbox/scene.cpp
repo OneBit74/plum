@@ -76,7 +76,9 @@ void Scene::update(IWindow& window, float seconds, IRenderer& target) {
     fullscreenSwitch.modified<ToggleSwitch>();
   }
   showMenuState();
-  ui_->update(root_, uiInput(window, seconds), target);  // animations, layout, input, widgets
+  const UiInput input = uiInput(window, seconds);
+  sendScreenInput(*ui_, root_, input);  // to the UI in the Screen window's texture
+  ui_->update(root_, input, target);  // animations, layout, input, widgets
   // The Dev mode switch shows whether dev mode is on, whoever changed it (F12, the
   // Inspector's close button); shown from the next frame.
   if (const ToggleSwitch* toggle = devModeSwitch.try_get<ToggleSwitch>();

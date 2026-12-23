@@ -45,10 +45,17 @@ struct RenderStats {
   std::uint64_t keptFrames{};
 };
 
-/// A window the renderer draws into: the main window (kMainSurface, the window the
-/// renderer was made for) or one added with IRenderer::addSurface().
+/// What the renderer draws into: the main window (kMainSurface, the window the renderer was
+/// made for; in a host program its frame buffer), a window added with
+/// IRenderer::addSurface(), or a texture (addTextureSurface()).
 using SurfaceId = std::uint32_t;
 inline constexpr SurfaceId kMainSurface = 0;
+
+/// A surface that is a texture, and the image that shows it.
+struct TextureSurface {
+  SurfaceId surface{};
+  ImageId image{};
+};
 
 class IRenderer {
  public:
@@ -67,7 +74,8 @@ class IRenderer {
   /// Uploads an image (with its mipmaps); the pixels are not kept.
   virtual ImageId addImage(const ImageData& image) = 0;
   /// Frees an image's atlas slot or texture. Safe mid-frame: draws already queued this
-  /// frame still complete. Returns false for unknown or already removed ids.
+  /// frame still complete. Returns false for unknown or already removed ids, and for a
+  /// texture surface's image (removeSurface()).
   virtual bool removeImage(ImageId image) = 0;
 
   /// `size` is the framebuffer in physical pixels; `contentScale` is physical pixels per
@@ -80,7 +88,17 @@ class IRenderer {
   /// shaders are shared by all windows. Each surface keeps its own partial redraws: a
   /// window whose draws did not change is not drawn into at all.
   virtual SurfaceId addSurface(IWindow& window) = 0;
-  /// Removes a surface (before its window is destroyed). The main surface stays.
+  /// A surface without a window: what is drawn into it is an image, drawn like any other
+  /// (drawImage(), tinted, turned, bent along a path) on every surface but itself. It starts
+  /// transparent and keeps its own size, content scale, clips and partial redraws: while its
+  /// draws stay the same, or in frames that do not begin it, it costs nothing, and surfaces
+  /// showing it are redrawn when it changed (in the same frame, whatever the order they were
+  /// begun in). The image has the surface's size in pixels, follows beginSurface() with
+  /// another one, and has no mipmaps. Two textures showing each other never come to rest.
+  /// Throws for a size of zero or above the GPU's texture limit.
+  virtual TextureSurface addTextureSurface(FramebufferSize size) = 0;
+  /// Removes a surface (before its window is destroyed); a texture's image goes with it, after
+  /// the frame as with removeImage(). The main surface stays.
   virtual void removeSurface(SurfaceId surface) = 0;
   /// Within a frame (after beginFrame()): draws, addClip(), contentScale() and
   /// viewportSize() now refer to `surface`, whose framebuffer is `size` physical pixels at
@@ -114,7 +132,8 @@ class IRenderer {
   /// Captures `surface`'s window in the frame that ends with the next endFrame() (which then
   /// draws that window even if nothing changed in it); `done` runs with its pixels during a
   /// later endFrame(), when the GPU has delivered them (for documentation images, tests).
-  /// A device loss, or a surface not begun in that frame, drops the request.
+  /// A device loss, a texture surface, or a surface not begun in that frame, drops the request.
+  /// So does a renderer inside a host program (embedded_renderer.hpp): the host takes them.
   virtual void requestScreenshot(std::function<void(const Screenshot&)> done, SurfaceId surface = kMainSurface) = 0;
 
   /// Partial redraws (on by default; PLUM_PARTIAL_REDRAW=0 turns them off at start):
