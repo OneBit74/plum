@@ -122,7 +122,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Per-monitor DPI on a Windows PC with two monitors of different scales: dragging a window across, opening one on the other monitor, its smallest size there (needs hardware; Wine has one scale for all).
       - `P3` Per-monitor scale on X11: the scale is read once at start there; left to native Wayland.
    4. *Games:*
-      - `P2` Gamepad input in the platform layer (buttons, sticks; drives the directional focus navigation).
+      - `P2` Trying real gamepads (needs hardware; only made-up states were tested): Xbox and PlayStation pads on macOS, Windows, Linux and in a browser, connecting and pulling one out while the program sleeps, how the stick's repeat and dead zones feel. Try the Keys window in the sandbox.
 4. **Persistence** (owner, 2026-12-18; design in `docs/design/persistence.md`; open points collected 2026-12-18):
    1. *Behaviour:*
       - `P3` A dialog not opened in a run loses its saved place (only used keys are written; a `store.keep(prefix)` could keep them).

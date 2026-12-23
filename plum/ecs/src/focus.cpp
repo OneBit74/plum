@@ -2,11 +2,15 @@
 #include "plum/ecs/focus.hpp"
 
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
 #include <optional>
 #include <vector>
 
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/frames.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
@@ -46,6 +50,26 @@ std::optional<FocusDirection> directionOf(Key key) {
     default:
       return std::nullopt;
   }
+}
+
+std::optional<FocusDirection> directionOf(GamepadButton button) {
+  switch (button) {
+    case GamepadButton::Left:
+      return FocusDirection::Left;
+    case GamepadButton::Right:
+      return FocusDirection::Right;
+    case GamepadButton::Up:
+      return FocusDirection::Up;
+    case GamepadButton::Down:
+      return FocusDirection::Down;
+    default:
+      return std::nullopt;
+  }
+}
+
+bool gamepadsMoveFocus(const flecs::world& world) {
+  const FocusNavigation* navigation = world.try_get<FocusNavigation>();
+  return navigation != nullptr ? navigation->gamepad : FocusNavigation{}.gamepad;
 }
 
 // The direction a key nobody used moves the focus in.
@@ -108,6 +132,7 @@ void registerFocusComponents(flecs::world& world) {
   world.component<FocusGained>();
   world.component<FocusLost>();
   world.component<KeyInput>();
+  world.component<GamepadInput>();
   world.component<TextInput>();
   world.component<TextComposition>();
 }
@@ -165,6 +190,7 @@ bool FocusManager::moveFocus(flecs::entity root, FocusDirection direction) {
   const detail::FocusStep step = detail::stepFocus(top, focused_, direction);
   if (step.target.is_valid()) {
     focus(step.target);
+    requestFrame(root.world());  // it scrolls into view
   }
   return step.target.is_valid() || step.scrolled;
 }
@@ -189,8 +215,9 @@ void FocusManager::moveInTabOrder(flecs::entity root, bool backwards) {
 }
 
 void FocusManager::update(flecs::entity root, std::span<const InputEvent> events,
-                          const PointerInteraction* pointer) {
+                          const PointerInteraction* pointer, const GamepadsNow& gamepads) {
   PLUM_ZONE_SCOPED_N("FocusManager::update");
+  movedByHeld_ = false;
   // Deleted or hidden entities cannot keep focus.
   if (focused_.is_valid() && (!alive(focused_) || detail::hiddenInTree(focused_))) {
     focus({});
@@ -230,66 +257,7 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
   altHeld_ = altHeld_ && (pointer == nullptr || !pointer->pressedThisFrame());
   for (const InputEvent& event : events) {
     if (const auto* key = std::get_if<KeyEvent>(&event)) {
-      KeyEvent pressedKey = *key;
-      if (pressedKey.place == Key::Unknown) {
-        pressedKey.place = key->key;  // an event made by hand
-      }
-      const bool pressed = key->action != KeyAction::Release;
-      const bool altTapped = altHeld_ && key->key == Key::LeftAlt && !pressed;
-      altHeld_ = key->key == Key::LeftAlt && (altHeld_ ? pressed : key->action == KeyAction::Press);
-      if (key->key == Key::Tab && pressed) {
-        moveInTabOrder(modal.is_valid() ? modal : root, key->modifiers.shift);
-        continue;
-      }
-      // Keys go to the focused entity and bubble up; with nothing focused they go to the
-      // modal, else the root. They never pass a modal.
-      KeyInput input{pressedKey};
-      const flecs::entity top = modal.is_valid() ? modal : root;
-      // A key press is a user action of its own; a held key's repeats and typing into a
-      // text field are continuous input.
-      if (key->action == KeyAction::Press && !(alive(focused_) && focused_.has<AcceptsText>())) {
-        emitUserAction(alive(focused_) ? focused_ : top);
-      }
-      const bool used = bubble(alive(focused_) ? focused_ : top, input, modal);
-      const bool handled = runKeyFallbacks({.root = root, .modal = modal, .event = pressedKey, .handled = used, .altTapped = altTapped}) || used;
-      if (!handled && modal.is_valid() && key->key == Key::Escape && key->action == KeyAction::Press) {
-        if (alive(modal) && modal.get<Modal>().closeOnEscape) {
-          modal.emit<CloseRequested>({CloseReason::Escape});
-        }
-        continue;  // focus stays inside the modal
-      }
-      if (const auto direction = handled || (alive(focused_) && focused_.has<AcceptsText>())
-                                     ? std::nullopt
-                                     : arrowDirection(world, pressedKey)) {
-        moveFocus(root, *direction);
-        continue;
-      }
-      if (!alive(focused_)) {
-        continue;
-      }
-      if (!handled && key->key == Key::Escape && key->action == KeyAction::Press) {
-        focus({});  // Escape that nobody needed: leave the focused control
-        continue;
-      }
-      // Shift+F10 or the Menu key: a context menu for the focused entity, at its bottom left.
-      if (!handled && key->action == KeyAction::Press &&
-          (key->key == Key::Menu || (key->key == Key::F10 && key->modifiers.shift))) {
-        glm::vec2 at{0.0F};
-        if (const WorldTransform2D* placement = focused_.try_get<WorldTransform2D>()) {
-          const LayoutRect* rect = focused_.try_get<LayoutRect>();
-          at = glm::vec2{placement->matrix * glm::vec3{0.0F, rect != nullptr ? rect->size.y : 0.0F, 1.0F}};
-        }
-        ContextRequested request{at};
-        bubble(focused_, request, modal);
-        continue;
-      }
-      const bool activates = key->action == KeyAction::Press &&
-                             (key->key == Key::Enter || key->key == Key::Space) &&
-                             focused_.has<Interactive>() && !focused_.has<AcceptsText>();
-      if (activates && !handled && alive(focused_)) {  // a handler that used the key wins
-        Click click{.modifiers = key->modifiers};
-        bubble(focused_, click, modal);
-      }
+      deliverKey(root, modal, *key);
     } else if (const auto* text = std::get_if<TextEvent>(&event)) {
       TextInput input{text->codepoint};
       bubble(alive(focused_) ? focused_ : (modal.is_valid() ? modal : root), input, modal);
@@ -299,9 +267,184 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
                                   .clauseStart = composed->clauseStart,
                                   .clauseEnd = composed->clauseEnd};
       bubble(focused_, composition, modal);
+    } else if (const auto* button = std::get_if<GamepadEvent>(&event)) {
+      deliverGamepad(root, modal, *button);
     }
   }
+  followStick(root, modal, gamepads.gamepads);
+  repeatHeldGamepad(root, modal, gamepads.seconds);
   updateRing(root.world());
+}
+
+void FocusManager::deliverKey(flecs::entity root, flecs::entity modal, const KeyEvent& key, bool fromGamepad) {
+  KeyEvent pressedKey = key;
+  if (pressedKey.place == Key::Unknown) {
+    pressedKey.place = key.key;  // an event made by hand
+  }
+  const bool pressed = key.action != KeyAction::Release;
+  const bool altTapped = altHeld_ && key.key == Key::LeftAlt && !pressed;
+  altHeld_ = key.key == Key::LeftAlt && (altHeld_ ? pressed : key.action == KeyAction::Press);
+  if (key.key == Key::Tab && pressed) {
+    moveInTabOrder(modal.is_valid() ? modal : root, key.modifiers.shift);
+    return;
+  }
+  // Keys go to the focused entity and bubble up; with nothing focused they go to the
+  // modal, else the root. They never pass a modal.
+  KeyInput input{pressedKey};
+  const flecs::entity top = modal.is_valid() ? modal : root;
+  // A key press is a user action of its own; a held key's repeats and typing into a
+  // text field are continuous input.
+  if (!fromGamepad && key.action == KeyAction::Press && !(alive(focused_) && focused_.has<AcceptsText>())) {
+    emitUserAction(alive(focused_) ? focused_ : top);
+  }
+  const bool used = bubble(alive(focused_) ? focused_ : top, input, modal);
+  const bool handled = runKeyFallbacks({.root = root, .modal = modal, .event = pressedKey, .handled = used, .altTapped = altTapped}) || used;
+  if (!handled && modal.is_valid() && key.key == Key::Escape && key.action == KeyAction::Press) {
+    if (alive(modal) && modal.get<Modal>().closeOnEscape) {
+      modal.emit<CloseRequested>({CloseReason::Escape});
+    }
+    return;  // focus stays inside the modal
+  }
+  if (const auto direction = handled || (alive(focused_) && focused_.has<AcceptsText>())
+                                 ? std::nullopt
+                                 : (fromGamepad ? directionOf(key.key) : arrowDirection(root.world(), pressedKey))) {
+    moveFocus(root, *direction);
+    return;
+  }
+  if (!alive(focused_)) {
+    return;
+  }
+  if (!handled && key.key == Key::Escape && key.action == KeyAction::Press) {
+    focus({});  // Escape that nobody needed: leave the focused control
+    return;
+  }
+  // Shift+F10 or the Menu key: a context menu for the focused entity, at its bottom left.
+  if (!handled && key.action == KeyAction::Press &&
+      (key.key == Key::Menu || (key.key == Key::F10 && key.modifiers.shift))) {
+    glm::vec2 at{0.0F};
+    if (const WorldTransform2D* placement = focused_.try_get<WorldTransform2D>()) {
+      const LayoutRect* rect = focused_.try_get<LayoutRect>();
+      at = glm::vec2{placement->matrix * glm::vec3{0.0F, rect != nullptr ? rect->size.y : 0.0F, 1.0F}};
+    }
+    ContextRequested request{at};
+    bubble(focused_, request, modal);
+    return;
+  }
+  const bool activates = key.action == KeyAction::Press &&
+                         (key.key == Key::Enter || key.key == Key::Space) &&
+                         focused_.has<Interactive>() && !focused_.has<AcceptsText>();
+  if (activates && !handled && alive(focused_)) {  // a handler that used the key wins
+    Click click{.modifiers = key.modifiers};
+    bubble(focused_, click, modal);
+  }
+}
+
+// The focused entity hears of the button first; what it left goes on as the key it stands for.
+void FocusManager::deliverGamepad(flecs::entity root, flecs::entity modal, const GamepadEvent& event) {
+  const flecs::entity top = modal.is_valid() ? modal : root;
+  if (event.action == GamepadAction::Pressed) {
+    emitUserAction(alive(focused_) ? focused_ : top);
+  }
+  const std::optional<FocusDirection> direction = directionOf(event.button);
+  const bool button = event.action == GamepadAction::Pressed || event.action == GamepadAction::Released;
+  if (button && direction && padHeld_ && !padHeld_->stick && padHeld_->direction == *direction) {
+    padHeld_.reset();
+  }
+  GamepadInput input{event};
+  if (bubble(alive(focused_) ? focused_ : top, input, modal) || !button || !gamepadsMoveFocus(root.world())) {
+    return;
+  }
+  const bool pressed = event.action == GamepadAction::Pressed;
+  if (direction) {
+    if (pressed) {
+      padHeld_ = PadHeld{.direction = *direction};
+      moveByGamepad(root, modal, *direction, KeyAction::Press);
+    }
+    return;
+  }
+  const bool typing = alive(focused_) && focused_.has<AcceptsText>();
+  const KeyAction action = pressed ? KeyAction::Press : KeyAction::Release;
+  switch (event.button) {
+    case GamepadButton::A:
+      if (!typing) {  // no line breaks in a text
+        deliverKey(root, modal, {.key = Key::Enter, .action = action}, true);
+      }
+      break;
+    case GamepadButton::B:
+      deliverKey(root, modal, {.key = Key::Escape, .action = action}, true);
+      break;
+    case GamepadButton::LeftBumper:
+    case GamepadButton::RightBumper:
+      if (pressed) {
+        moveInTabOrder(top, event.button == GamepadButton::LeftBumper);
+      }
+      break;
+    default:
+      break;
+  }
+}
+
+// An arrow key for the focused control, which moves the focus if nobody uses it. In a text
+// field at once: a gamepad types nothing, so it need not move a caret, but has to get out.
+void FocusManager::moveByGamepad(flecs::entity root, flecs::entity modal, FocusDirection direction, KeyAction action) {
+  if (alive(focused_) && focused_.has<AcceptsText>()) {
+    moveFocus(root, direction);
+    return;
+  }
+  constexpr std::array<Key, 4> kArrows{Key::Left, Key::Right, Key::Up, Key::Down};  // as FocusDirection
+  deliverKey(root, modal, {.key = kArrows.at(static_cast<std::size_t>(direction)), .action = action}, true);
+}
+
+void FocusManager::followStick(flecs::entity root, flecs::entity modal, std::span<const Gamepad> gamepads) {
+  constexpr float kPushed = 0.5F;
+  constexpr float kBack = 0.35F;  // so that a stick held at the limit does not flicker
+  glm::vec2 most{0.0F};
+  for (const Gamepad& pad : gamepads) {
+    most = glm::length(pad.leftStick) > glm::length(most) ? pad.leftStick : most;
+  }
+  std::optional<FocusDirection> pushed;
+  if (glm::length(most) >= (stick_ ? kBack : kPushed)) {
+    // The larger part decides; near a diagonal the direction it had stays.
+    const bool hadSideways = stick_ == FocusDirection::Left || stick_ == FocusDirection::Right;
+    const float favour = stick_ ? (hadSideways ? 1.3F : 1.0F / 1.3F) : 1.0F;
+    if (std::abs(most.x) * favour > std::abs(most.y)) {
+      pushed = most.x > 0.0F ? FocusDirection::Right : FocusDirection::Left;
+    } else {
+      pushed = most.y > 0.0F ? FocusDirection::Down : FocusDirection::Up;
+    }
+  }
+  if (pushed == stick_) {
+    return;
+  }
+  stick_ = pushed;
+  if (padHeld_ && padHeld_->stick) {
+    padHeld_.reset();
+  }
+  if (pushed && gamepadsMoveFocus(root.world())) {
+    padHeld_ = PadHeld{.direction = *pushed, .stick = true};
+    movedByHeld_ = true;
+    moveByGamepad(root, modal, *pushed, KeyAction::Press);
+  }
+}
+
+void FocusManager::repeatHeldGamepad(flecs::entity root, flecs::entity modal, float seconds) {
+  constexpr float kDelay = 0.4F;      // s until the first repeat
+  constexpr float kInterval = 0.11F;  // s between two
+  if (!padHeld_ || std::isnan(seconds)) {
+    return;
+  }
+  if (!gamepadsMoveFocus(root.world())) {
+    padHeld_.reset();  // turned off meanwhile: held on, it does nothing later either
+    return;
+  }
+  if (std::isnan(padHeld_->next)) {
+    padHeld_->next = seconds + kDelay;
+  } else if (seconds >= padHeld_->next) {
+    padHeld_->next = seconds + kInterval;
+    movedByHeld_ = true;
+    moveByGamepad(root, modal, padHeld_->direction, KeyAction::Repeat);
+  }
+  requestFrame(root.world(), padHeld_->next - seconds);
 }
 
 void FocusManager::updateRing(const flecs::world& world) {

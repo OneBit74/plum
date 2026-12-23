@@ -697,24 +697,56 @@ TEST_F(SandboxTest, ArrowKeysMoveTheFocusOverTheKeysWindowsButtons) {
   click("KeysOpen");
   frames(2);
   click("KeysPad5");
-  expectReport("pad 5");
+  expectReport("^pad 5$");
   press(Key::Right);  // not yet
   press(Key::Enter);
-  EXPECT_FALSE(reported("pad 6"));
+  EXPECT_FALSE(reported("^pad 6$"));
   click("KeysArrows");
   expectReport("arrow keys move the focus");
   click("KeysPad5");
   press(Key::Right);
   press(Key::Enter);
-  expectReport("pad 6");
+  expectReport("^pad 6$");
   press(Key::Up);
   press(Key::Enter);
-  expectReport("pad 3");
+  expectReport("^pad 3$");
   press(Key::Left);
   press(Key::Left);
   press(Key::Down);
   press(Key::Enter);
-  expectReport("pad 4");
+  expectReport("^pad 4$");
+}
+
+TEST_F(SandboxTest, AGamepadWorksTheKeysWindow) {
+  const auto button = [this](GamepadButton pressed) {
+    window.updateGamepads(std::vector{Gamepad{.buttons = Gamepad::bit(pressed)}});
+    frame();
+    window.updateGamepads(std::vector{Gamepad{}});
+    frame();
+  };
+  click("KeysOpen");
+  frames(2);
+  window.updateGamepads(std::vector{Gamepad{}});
+  frame();
+  expectReport("gamepad 1: connected");
+  click("KeysPad5");
+  button(GamepadButton::Left);
+  expectReport("gamepad 1: D-pad left");
+  button(GamepadButton::A);
+  expectReport("^pad 4$");
+  window.updateGamepads(std::vector{Gamepad{.leftStick = {0, 1}}});
+  frames(2);
+  window.updateGamepads(std::vector{Gamepad{}});
+  button(GamepadButton::A);
+  expectReport("^pad 7$");
+  click("KeysGamepad");
+  expectReport("gamepads are the program's");
+  click("KeysPad5");
+  expectReport("^pad 5$");
+  button(GamepadButton::Left);
+  expectReport("gamepad 1: D-pad left");
+  button(GamepadButton::A);
+  EXPECT_TRUE(reports.back().ends_with("gamepad 1: A")) << reports.back();  // no button of the page
 }
 
 TEST_F(SandboxTest, TheKeysWindowTellsAKeyFromItsPlace) {

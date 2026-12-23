@@ -628,6 +628,17 @@ in the same commit (see `CLAUDE.md`).
   out of the queue again, or moved behind the accepted text when the input method passed the
   key on (`settleKeyPresses`). At the end of an update each window is told the caret's
   upright bounds, and a composition whose field already took its text is canceled.
+- **Gamepads** (`platform/gamepad.hpp`, `platform/src/gamepads.cpp`). Read once per poll;
+  each window's `GamepadTracker` compares the state with its last one and makes the button
+  events. Dead zones are radial for sticks: `(length - 0.2) / 0.8` along the stick's
+  direction. Without the window's focus every pad is at rest, and buttons, sticks and triggers
+  held then are masked until they were seen let go. While a pad is connected and a window
+  has the focus, `waitEvents` sleeps in slices of 1/60 s; a slice that ends early was ended by an
+  event, a full one is followed by a comparison of the states.
+- **The stick as arrow keys** (`FocusManager::followStick`). Pushed from half way, let go below
+  35%; the larger axis decides, and to change between the axes the other must be 1.3 times
+  as large. One held direction (stick or D-pad, the latest) has a time of its next repeat, for
+  which a frame is requested; a direction taken up while gamepads are switched off has none.
 - **Focus around modals.** A stack of (modal, focus when it opened), checked each frame:
   closed modals are popped and focus returns to the earliest popped entry when nothing
   took focus since; a newly shown modal is pushed before focus moves into it. Every focus

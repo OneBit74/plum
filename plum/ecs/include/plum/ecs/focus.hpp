@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -13,6 +14,7 @@
 #include <glm/glm.hpp>
 
 #include "plum/ecs/interaction.hpp"
+#include "plum/platform/gamepad.hpp"
 #include "plum/platform/input.hpp"
 
 namespace plum {
@@ -53,6 +55,12 @@ struct FocusLost {};
 /// `event.key` (what the key types), controls that go by position `event.place` (KeyEvent).
 struct KeyInput {
   KeyEvent event;
+  bool handled{false};
+};
+/// A gamepad's button went down or up while the entity has focus, or a gamepad came or went;
+/// bubbles like KeyInput. Set `handled` and the button does nothing else (FocusNavigation).
+struct GamepadInput {
+  GamepadEvent event;
   bool handled{false};
 };
 /// A typed character while the entity has focus; bubbles like KeyInput.
@@ -102,6 +110,17 @@ struct FocusNavigation {
   /// them (and is no text field): see FocusManager::moveFocus(). They then scroll only where
   /// there is no control to go to.
   bool arrowKeys{false};
+  /// Gamepads work the UI: the D-pad and the left stick are arrow keys that move the focus,
+  /// repeating while held, A is Enter, B is Escape, and the bumpers are Shift+Tab and Tab.
+  /// Turn it off while the program uses them itself (IWindow::gamepads(), GamepadInput), as a
+  /// game does while no menu is open.
+  bool gamepad{true};
+};
+
+/// What FocusManager::update() needs of the gamepads besides their events.
+struct GamepadsNow {
+  std::span<const Gamepad> gamepads{};  // for the left stick
+  float seconds{std::numeric_limits<float>::quiet_NaN()};  // monotonic; NaN: held ones do not repeat
 };
 
 enum class FocusDirection : std::uint8_t { Left,
@@ -116,14 +135,15 @@ void registerFocusComponents(flecs::world& world);
 /// anywhere else clears focus. Key and text events go to the focused entity and bubble up
 /// (see KeyInput); with nothing focused they go to `root`. Escape that nobody handled
 /// clears focus. Enter or Space on a focused entity that is Interactive but not
-/// AcceptsText emits Click (keyboard activation). Focus is dropped when the entity is
+/// AcceptsText emits Click (keyboard activation). Gamepads do the same by their own buttons
+/// (FocusNavigation::gamepad). Focus is dropped when the entity is
 /// deleted or hidden.
 class FocusManager {
  public:
   /// Call once per frame after PointerInteraction::update() (pass null to ignore the
   /// pointer), with the events from IWindow::inputEvents().
   void update(flecs::entity root, std::span<const InputEvent> events,
-              const PointerInteraction* pointer);
+              const PointerInteraction* pointer, const GamepadsNow& gamepads = {});
 
   /// Moves focus to `entity` (or clears it for an invalid entity), emitting
   /// FocusLost/FocusGained. The windows around it (StackingContexts with raiseOnPress)
@@ -138,7 +158,13 @@ class FocusManager {
   /// anything moved. Positions are those of the last updateWorldTransforms().
   bool moveFocus(flecs::entity root, FocusDirection direction);
   /// The window lost the keyboard: a key held since before (Alt+Tab) was not for it.
-  void windowLostKeyboard() { altHeld_ = false; }
+  void windowLostKeyboard() {
+    altHeld_ = false;
+    padHeld_.reset();
+  }
+  /// Whether the last update() moved the focus, or gave a control a key, for a stick or for
+  /// a D-pad held down (without an event in its input).
+  [[nodiscard]] bool movedByHeldGamepad() const { return movedByHeld_; }
   /// The focus ring entity (invalid before the first update).
   [[nodiscard]] flecs::entity ring() const { return ring_; }
 
@@ -149,6 +175,22 @@ class FocusManager {
 
   flecs::entity focused_;
   flecs::entity ring_;
+  // The body of update() for one key; `fromGamepad`: a button stands for it.
+  void deliverKey(flecs::entity root, flecs::entity modal, const KeyEvent& key, bool fromGamepad = false);
+  void deliverGamepad(flecs::entity root, flecs::entity modal, const GamepadEvent& event);
+  void followStick(flecs::entity root, flecs::entity modal, std::span<const Gamepad> gamepads);
+  void moveByGamepad(flecs::entity root, flecs::entity modal, FocusDirection direction, KeyAction action);
+  void repeatHeldGamepad(flecs::entity root, flecs::entity modal, float seconds);
+
+  // The direction a gamepad holds, and when it moves the focus again (NaN: unset yet).
+  struct PadHeld {
+    FocusDirection direction{FocusDirection::Down};
+    bool stick{false};  // else the D-pad
+    float next{std::numeric_limits<float>::quiet_NaN()};
+  };
+  std::optional<PadHeld> padHeld_;
+  std::optional<FocusDirection> stick_;  // where the left stick is pushed
+  bool movedByHeld_{false};
   bool altHeld_{false};  // the left Alt key, with nothing else since it went down
   /// Shown modals from the first opened on, each with what was focused when it opened
   /// (focus goes back there when it closes).

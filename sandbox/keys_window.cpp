@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT-0
 // The Keys window (Settings > Keys...): what a pressed key is in the keyboard layout and where
-// it lies, and the arrow keys moving the focus.
+// it lies, and the arrow keys and gamepads moving the focus.
 #include "sandbox.hpp"
 
 #include <string>
@@ -21,6 +21,7 @@ namespace {
 struct OpenKeys {
   flecs::entity window;
   State<std::string> pressed{std::string{"Press a key"}};
+  State<std::string> gamepad{std::string{"No gamepad used yet"}};
 };
 
 std::string nameOf(Key key) {
@@ -45,6 +46,22 @@ void watchKeys(flecs::entity root) {
     const std::string place = nameOf(input.event.place);
     open->pressed.set("Key " + key + ", where a US keyboard has " + place);
     report("key %s at the place of %s", key.c_str(), place.c_str());
+  });
+}
+
+// Gamepad buttons that no control in between took.
+void watchGamepads(flecs::entity root) {
+  root.observe<GamepadInput>([](flecs::entity self, GamepadInput& input) {
+    const OpenKeys* open = self.world().try_get<OpenKeys>();
+    if (open == nullptr || !open->window.is_alive() || input.event.action == GamepadAction::Released) {
+      return;
+    }
+    const std::string number = std::to_string(input.event.gamepad + 1);
+    const std::string what = input.event.action == GamepadAction::Connected      ? "connected"
+                             : input.event.action == GamepadAction::Disconnected ? "disconnected"
+                                                                                 : std::string{gamepadButtonName(input.event.button)};
+    open->gamepad.set("Gamepad " + number + ": " + what);
+    report("gamepad %s: %s", number.c_str(), what.c_str());
   });
 }
 
@@ -82,11 +99,19 @@ void openKeys(flecs::entity root) {
   }
   if (before == nullptr) {
     watchKeys(root);
+    watchGamepads(root);
   }
   const flecs::entity window = makeWindow(root, {.position = {470.0F, 90.0F}, .width = SizeRule::fixed(330.0F), .layer = 3, .title = "Keys"});
   const OpenKeys open{.window = window};
   world.set<OpenKeys>(open);
   keyLine(window, open);
+  bindText(makeLabel(window, "", 13.0F), [gamepad = open.gamepad] { return gamepad.get(); });
+  spawn(window, ToggleSwitch{.on = !world.has<FocusNavigation>() || world.get<FocusNavigation>().gamepad, .label = "Gamepads move the focus"},
+        Anchor{"KeysGamepad"})
+      .observe<Toggled>([](flecs::entity self, Toggled& t) {
+        self.world().get_world().ensure<FocusNavigation>().gamepad = t.on;
+        report("gamepads %s", t.on ? "move the focus" : "are the program's");
+      });
   arrowFocus(window);
   const flecs::entity buttons =
       spawn(window, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .justify = LayoutJustify::End});

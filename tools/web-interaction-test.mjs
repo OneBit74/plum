@@ -327,18 +327,14 @@ await send('Page.navigate', { url });
 const anchors = {};
 await step('the sandbox starts and reports its controls', async () => {
   await expectLine(/renderer: bgfx backend/, 'bgfx start', 60000);
-  for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown', 'SoundCheckbox', 'VsyncToggle',
-                      'CopiesField', 'WidgetTabs', 'GalleryStrip', 'GalleryTabs', 'MirrorButton', 'FilesButton', 'DevModeToggle',
-                      'DetailRadio', 'GalleryZoomPad']) {
+  for (const name of ['OK', 'panelHeader', 'NameField', 'row1', 'row3', 'QualityDropdown', 'SoundCheckbox', 'VsyncToggle', 'CopiesField', 'WidgetTabs', 'GalleryStrip', 'GalleryTabs', 'MirrorButton', 'FilesButton', 'DevModeToggle', 'DetailRadio', 'GalleryZoomPad', 'KeysOpen']) {
     const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`, 30000);
     anchors[name] = { x: +m[1], y: +m[2], w: +m[3], h: +m[4] };
   }
 });
 
 if (results.every((r) => r.startsWith('PASS'))) {
-  const { OK, panelHeader, NameField, row1, row3, QualityDropdown, SoundCheckbox, VsyncToggle,
-          CopiesField, WidgetTabs, GalleryStrip, GalleryTabs, MirrorButton, FilesButton, DevModeToggle, DetailRadio,
-          GalleryZoomPad } = anchors;
+  const {OK, panelHeader, NameField, row1, row3, QualityDropdown, SoundCheckbox, VsyncToggle, CopiesField, WidgetTabs, GalleryStrip, GalleryTabs, MirrorButton, FilesButton, DevModeToggle, DetailRadio, GalleryZoomPad, KeysOpen} = anchors;
   await step('a click clicks', async () => {
     await click(OK.x, OK.y);
     await expectLine(/sandbox: OK clicked 1x/, 'click');
@@ -992,6 +988,42 @@ if (results.every((r) => r.startsWith('PASS'))) {
     } finally {
       fs.rmSync(folder, { recursive: true, force: true });
     }
+  });
+  await step('keys go by their character and keep their place; a gamepad works the UI', async () => {
+    const anchorOf = async (name) => {
+      const m = await expectLine(new RegExp(`sandbox: anchor ${name} (\\S+) (\\S+) (\\S+) (\\S+)`), `anchor ${name}`);
+      return {x: +m[1], y: +m[2]};
+    };
+    await click(KeysOpen.x, KeysOpen.y);
+    const five = await anchorOf('KeysPad5');
+    const close = await anchorOf('KeysClose');
+    await key('z', 'KeyY', 90, 'z');  // a German keyboard
+    await expectLine(/sandbox: key Z at the place of Y$/, 'the key Z where a US keyboard has Y');
+    await click(five.x, five.y);
+    await expectLine(/sandbox: pad 5$/, 'button 5 clicked');
+    // A made-up gamepad: the page asks the browser for its state each frame.
+    const hold = async (button) => {
+      await send('Runtime.evaluate', {expression: `
+        document.hasFocus = () => true;
+        navigator.getGamepads = () => [{ index: 0, id: 'Test pad', connected: true, mapping: 'standard', axes: [0, 0, 0, 0],
+          buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: i === ${button}, value: i === ${button} ? 1 : 0 })) }];`});
+      await frames();
+    };
+    try {
+      await hold(-1);
+      await expectLine(/sandbox: gamepad 1: connected$/, 'the gamepad noticed');
+      await hold(14);
+      await expectLine(/sandbox: gamepad 1: D-pad left$/, 'the D-pad');
+      await hold(-1);
+      await hold(0);
+      await expectLine(/sandbox: pad 4$/, 'the button to the left pressed by A');
+      await hold(-1);
+    } finally {
+      await send('Runtime.evaluate', {expression: 'delete navigator.getGamepads; delete document.hasFocus;'});
+      await frames();
+    }
+    await click(close.x, close.y);
+    await expectLine(/sandbox: keys window closed$/, 'the window closed');
   });
   await step('dragging the header moves the panel by the same distance', async () => {
     await drag([panelHeader.x, panelHeader.y], [panelHeader.x - 300, panelHeader.y - 150]);

@@ -49,7 +49,15 @@ class FakeWindow final : public plum::IWindow {
 
   void pollEvents() override {}
   [[nodiscard]] std::span<const plum::InputEvent> inputEvents() const override { return events; }
-  [[nodiscard]] bool hadInput() const override { return !events.empty(); }
+  // The gamepads as they are now, as the system would report them.
+  void updateGamepads(std::span<const plum::Gamepad> now) {
+    tracker.update(now, hasFocus);
+    for (const plum::GamepadEvent& event : tracker.takeEvents()) {
+      events.emplace_back(event);
+    }
+  }
+  [[nodiscard]] std::span<const plum::Gamepad> gamepads() const override { return tracker.gamepads(); }
+  [[nodiscard]] bool hadInput() const override { return !events.empty() || tracker.changed(); }
   bool takeContentLost() override { return false; }
   [[nodiscard]] bool shouldClose() const override { return closeAsked; }
   void requestClose() override { closeAsked = true; }
@@ -106,6 +114,7 @@ class FakeWindow final : public plum::IWindow {
   plum::FramebufferSize size{};
   plum::PointerState pointerState{};
   std::vector<plum::InputEvent> events;
+  plum::GamepadTracker tracker;
   bool closeRequested{false};
   bool hasFocus{true};
   bool closeAsked{false};  // requestClose()

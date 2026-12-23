@@ -7,6 +7,7 @@
 
 #include <glm/glm.hpp>
 
+#include "plum/platform/gamepad.hpp"
 #include "plum/platform/input.hpp"
 #include "plum/platform/window.hpp"
 
@@ -58,6 +59,16 @@ class HostInput {
   /// What an input method composes, if the program has one (see CompositionEvent).
   void composition(CompositionEvent event) { events_.emplace_back(std::move(event)); }
 
+  /// The connected gamepads as they are now, without dead zones (this applies them): once per
+  /// frame, also with none. The events of their buttons are made from the changes. `active`:
+  /// whether they are for the UI, false while the window has no focus.
+  void updateGamepads(std::span<const Gamepad> pads, bool active = true) {
+    gamepads_.update(pads, active);
+    for (const GamepadEvent& event : gamepads_.takeEvents()) {
+      events_.emplace_back(event);
+    }
+  }
+
   /// The program's window lost the focus: releases what is held, as no event will say so.
   void releaseAll() {
     primaryButton(false);
@@ -67,6 +78,7 @@ class HostInput {
 
   [[nodiscard]] const PointerState& pointer() const { return pointer_; }
   [[nodiscard]] std::span<const InputEvent> events() const { return events_; }
+  [[nodiscard]] std::span<const Gamepad> gamepads() const { return gamepads_.gamepads(); }
 
   /// Forgets what happened, after the UI had it; what is held and where the pointer is stay.
   void nextFrame() {
@@ -82,6 +94,7 @@ class HostInput {
  private:
   PointerState pointer_;
   std::vector<InputEvent> events_;
+  GamepadTracker gamepads_;
 };
 
 }  // namespace plum

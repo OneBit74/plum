@@ -700,7 +700,7 @@ ui.draw(root, renderer);                                       // submit the sce
 // overlays you draw yourself (visibleClip(entity), effectiveDrawOrder(entity))
 ```
 
-`UiInput{pointer, events, seconds, window}` is what the frame reacts to; `uiInput(window, seconds)`
+`UiInput{pointer, events, gamepads, seconds, window}` is what the frame reacts to; `uiInput(window, seconds)`
 takes the window's pointer and the events of its last poll. `window` is told where text is
 typed, for [input methods](#input-methods); leave it out in tests. `seconds` is a monotonic time
 (animations, caret blinking, smooth scrolling). `ui.pointer()`, `ui.focus()` and
@@ -734,7 +734,7 @@ By default `Application` draws a frame every display refresh. With
 no CPU and no GPU (the sandbox: about 1% of a core and one frame per second, which it
 asks for to keep its CPU line current):
 
-- **Input:** the window had input (`IWindow::hadInput()`: keys, text, buttons, the wheel,
+- **Input:** the window had input (`IWindow::hadInput()`: keys, text, buttons, gamepads, the wheel,
   pointer motion, resize, focus, a redraw request), then `kSettleFrames` (3) more frames so
   widgets that react a frame later settle.
 - **Requests:** `app.requestFrameIn(seconds)`, normally with
@@ -750,8 +750,8 @@ asks for to keep its CPU line current):
   bindings ran also makes `nextFrameIn` return 0, so setting one needs no request.
 - **Other threads:** `UiPoster::post` wakes a sleeping loop through the function given
   to `setUiWakeup` (normally `IWindow::wake()`, which makes the next poll report input).
-- Otherwise the desktop loop sleeps in `IWindow::waitEvents()` until input or the next
-  requested frame; in a browser the animation frame does nothing.
+- Otherwise the desktop loop sleeps in `IWindow::waitEvents()` until input (also of a
+  [gamepad](#gamepads)) or the next requested frame; in a browser the animation frame does nothing.
 
 The desktop loop also limits the frame rate (`setMaxFrameRate(focused, unfocused)`,
 default 120 and 30 frames per second): vsync alone does not hold it, since macOS, for one,
@@ -1810,6 +1810,7 @@ apply when it is not set.
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `arrowKeys` | `bool` | `false` | The arrow keys (without modifiers, also held) do it. |
+| `gamepad` | `bool` | `true` | Gamepads do it, and press buttons, see [gamepads](#gamepads). |
 
 ```cpp
 world.set<plum::FocusNavigation>({.arrowKeys = true});  // a game's menus
@@ -1829,6 +1830,52 @@ world.set<plum::FocusNavigation>({.arrowKeys = true});  // a game's menus
 
 `FocusManager::moveFocus(root, FocusDirection::Right)` does the same from code, whatever the
 setting, and returns whether anything moved (`ui.focus()` is the main window's manager).
+
+#### Gamepads
+
+The connected gamepads work the UI like a keyboard, unless `FocusNavigation::gamepad` is off:
+
+| Gamepad | Does |
+|---|---|
+| D-pad, left stick | An arrow key for a control that uses it, else moves the focus (see above; `arrowKeys` need not be on). Held, it repeats after 0.4 s, about nine times a second. Out of a text field they always lead. |
+| A | Enter: presses the focused button, opens a dropdown, picks a menu's item. Nothing in a text field. |
+| B | Escape: closes a menu, or a modal with `closeOnEscape`; else clears the focus. |
+| LB, RB | Shift+Tab and Tab, also out of lists, tab bars and others that keep the arrows. |
+
+The button names are those of an Xbox pad and stand for places: `GamepadButton::A` is the lower
+of the four, the cross on a PlayStation pad. `gamepadButtonName(button)` is a text for hints.
+
+A game takes the pad for itself while no menu is open:
+
+```cpp
+world.set<plum::FocusNavigation>({.gamepad = false});  // and {} again with the menu
+
+for (const plum::Gamepad& pad : window->gamepads()) {  // each frame
+  walk(pad.leftStick);                                 // -1 to 1, y > 0: down
+  if (pad.down(plum::GamepadButton::A)) { /* held */ }
+}
+root.observe<plum::GamepadInput>([](plum::GamepadInput& input) {
+  if (input.event.action == plum::GamepadAction::Pressed && input.event.button == plum::GamepadButton::Start) {
+    input.handled = true;  // the UI does nothing else with it
+  }
+});
+```
+
+- **State:** `IWindow::gamepads()` (`platform/gamepad.hpp`): `id` (the same while connected),
+  `name`, the buttons (`down(button)`), both sticks and triggers (0 to 1). A stick's first 20%
+  and a trigger's first 5% count as nothing; the rest is stretched, so nothing jumps there.
+- **Events:** each button going down or up, `Connected` and `Disconnected` are `GamepadEvent`s
+  among the window's `inputEvents()`, and arrive as `GamepadInput` at the focused entity (else
+  the modal or the root) and bubble up like `KeyInput`.
+- **Focus:** a window without the keyboard focus sees its gamepads at rest. What was held when
+  it got the focus counts once it was let go; so does a stick held when `gamepad` is turned on.
+- **Sleeping:** gamepads send no events. With one connected and a window in front, the
+  [on-demand](#on-demand-frames) loop looks at it 60 times a second, without drawing; with none it sleeps as
+  before (a new one is noticed within a second).
+- Known are pads in GLFW's mapping database, in a browser those with the "standard" mapping;
+  browsers tell of a pad only after its first button press.
+- A program with windows of its own passes the states to `HostInput::updateGamepads(pads, active)`
+  once a frame. A `UiTexture` gets the buttons (among the events of `sendInput`), not the sticks.
 
 #### `KeyboardShortcuts`
 
@@ -4002,6 +4049,7 @@ itself; capture only the other entities the callback changes.
 | `FocusGained`, `FocusLost` | `FocusManager` | Focus moves. |
 | `CloseRequested{reason}` | `FocusManager`, `PointerInteraction` | On a `Modal` whose flags allow it: Escape (`CloseReason::Escape`) or a press outside it (`CloseReason::OutsideClick`). Observe it to close the modal. |
 | `KeyInput{event, handled}` | `FocusManager` | A key event (not Tab) for the focused entity, bubbling up; with nothing focused it goes to the root. `event.key`, `.place`, `.action`, `.modifiers` ([keys and keyboard layouts](#keys-and-keyboard-layouts)). |
+| `GamepadInput{event, handled}` | `FocusManager` | A gamepad's button went down or up, or one came or went ([gamepads](#gamepads)); bubbles like `KeyInput`. Handled: it neither moves the focus nor presses anything. |
 | `TextInput{codepoint, handled}` | `FocusManager` | A typed character (keyboard layout applied), routed like `KeyInput`. |
 | `TextComposition{text, caret, clauseStart, clauseEnd, handled}` | `FocusManager` | The text an [input method](#input-methods) is composing changed (empty: it ended), routed like `KeyInput`; not sent while nothing has focus. |
 | `TextChanged` | text field | After every edit. |
@@ -4023,7 +4071,7 @@ itself; capture only the other entities the callback changes.
 | `TabDetachRequested{index, screenPosition, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged out of its bar onto no other bar (nor a dock space's stack). `detachTab()` gives it a window. Requests of a dock space's stacks arrive at the `DockSpace`. |
 | `TabMoveRequested{index, to, at, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged onto the bar of `to`, to be its tab `at`. `moveTab()` moves it. |
 | `TabMoved{from, to}` | `Tabs` (`reorderable`) | The user moved tab `from` to position `to`, by dragging or by Ctrl+Shift+arrow (labels, pages and selection already follow). |
-| `UserAction` | `PointerInteraction`, `FocusManager`, accessibility, `emitUserAction(target)` | One separate action of the user: a pointer press (primary or secondary; on what it hit, else the root), a key press that is not a repeat while no text field has focus (on the focused entity, else the modal or the root), a screen-reader action (on its entity), or the application's own input reported with `emitUserAction` (gamepad buttons, other devices). Delivered to the target and each of its ancestors (`interaction.hpp`). `useUndoStack` ends merging at each one inside its scope. |
+| `UserAction` | `PointerInteraction`, `FocusManager`, accessibility, `emitUserAction(target)` | One separate action of the user: a pointer press (primary or secondary; on what it hit, else the root), a key press that is not a repeat while no text field has focus (on the focused entity, else the modal or the root), a gamepad button going down (likewise), a screen-reader action (on its entity), or the application's own input reported with `emitUserAction` (other devices). Delivered to the target and each of its ancestors (`interaction.hpp`). `useUndoStack` ends merging at each one inside its scope. |
 | `AnimationFinished{field}` | field animations | A `Tween` ended, or a `Transition` or `Spring` arrived (`event.is(field)`). See [Animation](#animation). |
 
 Events reach only observers registered *on that entity* (`entity.observe`); world-level

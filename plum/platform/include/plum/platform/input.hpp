@@ -113,6 +113,42 @@ struct CompositionEvent {
   friend bool operator==(const CompositionEvent&, const CompositionEvent&) = default;
 };
 
-using InputEvent = std::variant<KeyEvent, TextEvent, CompositionEvent>;
+/// A gamepad's buttons, by their place: A is the lower one of the four (a cross on
+/// PlayStation pads, B on Nintendo's), X the left one.
+enum class GamepadButton : std::uint8_t {
+  A,
+  B,
+  X,
+  Y,
+  LeftBumper,
+  RightBumper,
+  Back,
+  Start,
+  Guide,
+  LeftStick,  // pressed down
+  RightStick,
+  Up,  // the D-pad
+  Right,
+  Down,
+  Left,
+};
+inline constexpr int kGamepadButtons = 15;
+
+enum class GamepadAction : std::uint8_t { Pressed,
+                                          Released,
+                                          Connected,
+                                          Disconnected };
+
+/// A gamepad button went down or up, or a gamepad came or went. Sticks and triggers are state:
+/// IWindow::gamepads().
+struct GamepadEvent {
+  int gamepad{0};  // Gamepad::id
+  GamepadAction action{GamepadAction::Pressed};
+  GamepadButton button{GamepadButton::A};  // of Pressed and Released
+
+  friend bool operator==(const GamepadEvent&, const GamepadEvent&) = default;
+};
+
+using InputEvent = std::variant<KeyEvent, TextEvent, CompositionEvent, GamepadEvent>;
 
 }  // namespace plum

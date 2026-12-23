@@ -256,8 +256,8 @@ void describeFocusAndText(flecs::world& world) {
       .member(&FocusRingStyle::zOffset, "zOffset");
   as<ShortcutStyle>(world, kValue);
   as<KeyboardShortcuts>(world, kEditable).member(&KeyboardShortcuts::style, "style");
-  as<FocusNavigation>(world, kEditable).member(&FocusNavigation::arrowKeys, "arrowKeys");
-  events<FocusGained, FocusLost, KeyInput, TextInput, TextComposition, TextChanged, TextSubmitted>(world);
+  as<FocusNavigation>(world, kEditable).member(&FocusNavigation::arrowKeys, "arrowKeys").member(&FocusNavigation::gamepad, "gamepad");
+  events<FocusGained, FocusLost, KeyInput, GamepadInput, TextInput, TextComposition, TextChanged, TextSubmitted>(world);
   internal<FocusRing, FocusRequest>(world);
   as<TextField>(world, kEditable)
       .member(&TextField::fontPath, "fontPath")

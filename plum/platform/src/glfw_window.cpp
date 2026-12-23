@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -24,6 +25,7 @@
 #include "plum/core/file.hpp"
 #include "plum/platform/key_layout.hpp"
 #include "plum/platform/window_component.hpp"
+#include "gamepads.hpp"
 #include "glfw_keys.hpp"
 #include "glfw_native.hpp"
 #include "file_dialogs.hpp"
@@ -78,6 +80,7 @@ EM_JS(int, plum_key_typed, (), { return Module['plumKey'].typed; });
 EM_JS(bool, plum_key_plain, (), { return Module['plumKey'].plain; });
 
 EM_JS(bool, plum_page_hidden, (), { return document.hidden; });
+EM_JS(bool, plum_page_focused, (), { return document.hasFocus(); });
 
 EM_JS(void, plum_window_inner_size, (int* width, int* height), {
   HEAP32[width >> 2] = window.innerWidth;
@@ -143,7 +146,19 @@ class GlfwWindowSystem final : public IWindowSystem {
   void waitEvents(double timeoutSeconds) override {
 #if !defined(__EMSCRIPTEN__)
     // Callbacks fill the windows' pending buffers; the next pollEvents() hands them over.
-    glfwWaitEventsTimeout(timeoutSeconds);
+    // Gamepads bring no events: while there is one, short naps with a look at it between.
+    const double until = glfwGetTime() + timeoutSeconds;
+    for (;;) {
+      const double left = std::max(until - glfwGetTime(), 0.0);
+      const bool watching = !seenGamepads_.empty() && anyFocused();
+      const double nap = watching ? std::min(left, kGamepadSeconds) : left;
+      const double before = glfwGetTime();
+      glfwWaitEventsTimeout(nap);
+      const double slept = glfwGetTime() - before;
+      if (nap >= left || slept < nap * 0.9 || gamepadsMoved()) {
+        return;  // time is up, an event came, or a gamepad did something
+      }
+    }
 #else
     (void)timeoutSeconds;  // the browser drives frames (and stops them for hidden pages)
 #endif
@@ -174,8 +189,11 @@ class GlfwWindowSystem final : public IWindowSystem {
   std::string applicationId;  // of the windows made from now on, see WindowConfig
 
  private:
+  [[maybe_unused]] static constexpr double kGamepadSeconds = 1.0 / 60.0;  // between two looks at a gamepad (desktop)
+
   void handOverAll();
   void monitorsChanged();
+  [[nodiscard]] bool gamepadsMoved() const;  // since the last handOverAll()
 
   // GLFW's monitor callback has no user pointer. One system at a time, as GLFW itself.
   static inline GlfwWindowSystem* listening_{nullptr};
@@ -185,6 +203,7 @@ class GlfwWindowSystem final : public IWindowSystem {
   detail::FileDialogs* dialogs_{nullptr};
   void* trackingTimer_{nullptr};      // see setModalLoopFrame()
   std::uint64_t monitorChanges_{0};
+  std::vector<Gamepad> seenGamepads_;  // at the last handOverAll(), dead zones applied
 };
 
 class GlfwWindow final : public IWindow, public IClipboard {
@@ -355,7 +374,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
   // input. On the desktop the callbacks run inside glfwPollEvents(); in a browser they run
   // between frames and glfwPollEvents() does nothing, so clearing before polling (as this
   // once did) dropped all keyboard and wheel input there.
-  void handOver() {
+  void handOver(std::span<const Gamepad> gamepads) {
 #if !defined(__EMSCRIPTEN__)
     // Frames drawn while the window was not on screen (just opened, covered, on another
     // Space) never reached it: once it shows again its content counts as lost, so the
@@ -371,13 +390,21 @@ class GlfwWindow final : public IWindow, public IClipboard {
     }
 #endif
     events_ = std::exchange(pendingEvents_, {});
+#if defined(__EMSCRIPTEN__)
+    gamepads_.update(gamepads, plum_page_focused());
+#else
+    gamepads_.update(gamepads, isFocused());
+#endif
+    for (const GamepadEvent& event : gamepads_.takeEvents()) {
+      events_.emplace_back(event);
+    }
     wheel_ = std::exchange(pendingWheel_, glm::vec2{0.0F});
     press_ = std::exchange(pendingPress_, std::nullopt);
     buttons_ = std::exchange(pendingButtons_, {});
     secondary_ = std::exchange(pendingSecondary_, {});
     middle_ = std::exchange(pendingMiddle_, {});
     drops_ = std::exchange(pendingDrops_, {});
-    hadInput_ = woken_.exchange(false) || std::exchange(pendingActivity_, false) || !events_.empty() || wheel_ != glm::vec2{0.0F} ||
+    hadInput_ = woken_.exchange(false) || std::exchange(pendingActivity_, false) || gamepads_.changed() || !events_.empty() || wheel_ != glm::vec2{0.0F} ||
                 !buttons_.empty() || !secondary_.empty() || !middle_.empty() || !drops_.empty();
   }
 
@@ -385,6 +412,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
   bool takeContentLost() override { return std::exchange(contentLost_, false); }
 
   [[nodiscard]] std::span<const InputEvent> inputEvents() const override { return events_; }
+  [[nodiscard]] std::span<const Gamepad> gamepads() const override { return gamepads_.gamepads(); }
 
   [[nodiscard]] bool isVisible() const override {
 #if defined(__EMSCRIPTEN__)
@@ -804,6 +832,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
   std::vector<InputEvent> pendingEvents_;  // filled by callbacks
   glm::vec2 pendingWheel_{0.0F};
   std::vector<InputEvent> events_;         // the last poll's
+  GamepadTracker gamepads_;
   glm::vec2 wheel_{0.0F};
   std::optional<glm::vec2> pendingPress_;  // window coordinates
   std::optional<glm::vec2> press_;
@@ -873,9 +902,16 @@ void GlfwWindowSystem::pollEvents() {
 void GlfwWindowSystem::handOverAll() {
   // A copy: nothing here creates or destroys windows, but stay safe if a callback does.
   const std::vector<GlfwWindow*> windows = windows_;
+  const std::vector<Gamepad> gamepads = detail::readGamepads();
+  seenGamepads_.clear();
+  std::ranges::transform(gamepads, std::back_inserter(seenGamepads_), withDeadZones);
   for (GlfwWindow* window : windows) {
-    window->handOver();
+    window->handOver(gamepads);
   }
+}
+
+bool GlfwWindowSystem::gamepadsMoved() const {
+  return !std::ranges::equal(detail::readGamepads(), seenGamepads_, {}, withDeadZones);
 }
 
 bool GlfwWindowSystem::hadInput() const {
