@@ -12,7 +12,6 @@
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/reflection.hpp"
-#include "plum/ecs/widgets.hpp"
 
 namespace plum::detail {
 

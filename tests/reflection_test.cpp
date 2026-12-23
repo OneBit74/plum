@@ -10,6 +10,7 @@
 #include <string>
 #include <vector>
 
+#include "describe.hpp"
 #include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
@@ -318,6 +319,41 @@ TEST_F(ReflectionTest, ApplicationComponentsAreDescribedWithReflect) {
   EXPECT_FALSE(componentRole(world.component<Unknown>())) << "not described: shown by name and size";
   EXPECT_FALSE(readField<Unknown>(e, ""));
   EXPECT_FALSE(writeField<Unknown>(e, "x", "1"));
+}
+
+struct Late {
+  int value{0};
+};
+int lateDescriptions = 0;
+std::vector<flecs::entity> written;
+
+// What areas add (describe.hpp): in a world that is described already it counts at once.
+TEST_F(ReflectionTest, AreasAddDescriptionsAndHearOfWrittenFields) {
+  lateDescriptions = 0;
+  written.clear();
+  const auto describe = [](flecs::world& w) {
+    ++lateDescriptions;
+    detail::as<Late>(w, ComponentRole::Editable).member(&Late::value, "value");
+  };
+  void (*const added)(flecs::world&) = describe;
+  detail::addDescriptions(world, added);
+  detail::addDescriptions(world, added);
+  EXPECT_EQ(lateDescriptions, 1);
+  void (*const hear)(flecs::entity) = [](flecs::entity e) { written.push_back(e); };
+  detail::addFieldWritten(world, hear);
+  detail::addFieldWritten(world, hear);
+  const flecs::entity e = spawn(root, Late{});
+  EXPECT_TRUE(writeField<Late>(e, "value", "3"));
+  EXPECT_FALSE(writeField<Late>(e, "value", "no number"));
+  EXPECT_THAT(written, ::testing::ElementsAre(e));
+
+  // Added before the world is described: with everything else, once.
+  flecs::world fresh;
+  detail::addDescriptions(fresh, added);
+  EXPECT_EQ(lateDescriptions, 1);
+  registerReflection(fresh);
+  registerReflection(fresh);
+  EXPECT_EQ(lateDescriptions, 2);
 }
 
 TEST_F(ReflectionTest, RegisteringTwiceChangesNothing) {

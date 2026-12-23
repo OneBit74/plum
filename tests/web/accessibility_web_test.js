@@ -65,6 +65,35 @@ a.apply({focus: 8, nodes: []});
 assert.equal(document.activeElement, group.children[0]);
 a.apply({focus: 9, nodes: [node(9, 'PasswordInput', 'Password', [], {focusable: true})]});
 assert.equal(document.activeElement, item); assert.deepEqual(a.actions, []);
+// Lists and tables: roles, places in a set, row and column numbers, sorting.
+const attrs = (id) => a.nodes.get(id).attrs;
+a.apply({focus: 0, nodes: [node(0, 'Window', '', [5, 20, 30]),
+  node(20, 'List', 'Files', [21], {setSize: 500}), node(21, 'ListItem', 'a.txt', [], {setPosition: 42, setSize: 500}),
+  node(30, 'Table', 'People', [31, 33], {rowCount: 1000, columnCount: 3}),
+  node(31, 'Row', '', [32], {rowIndex: 1}), node(32, 'ColumnHeader', 'Name', [], {columnIndex: 1, sort: 'descending'}),
+  node(33, 'Row', '', [34, 35], {rowIndex: 7}), node(34, 'Cell', 'Ada', [], {rowIndex: 7, columnIndex: 1}),
+  node(35, 'GridCell', '36', [], {columnIndex: 2})]});
+assert.equal(attrs(20).role, 'list'); assert.equal(attrs(20)['aria-setsize'], undefined);
+assert.equal(attrs(21).role, 'listitem'); assert.equal(attrs(21)['aria-posinset'], '42'); assert.equal(attrs(21)['aria-setsize'], '500');
+assert.equal(attrs(30).role, 'table'); assert.equal(attrs(30)['aria-rowcount'], '1000'); assert.equal(attrs(30)['aria-colcount'], '3');
+assert.equal(attrs(31).role, 'row'); assert.equal(attrs(31)['aria-rowindex'], '1');
+assert.equal(attrs(32).role, 'columnheader'); assert.equal(attrs(32)['aria-sort'], 'descending');
+assert.equal(attrs(34).role, 'cell'); assert.equal(attrs(34)['aria-colindex'], '1'); assert.equal(attrs(35).role, 'gridcell');
+// A live region stays one while it is written: aria-live is never taken away and put back,
+// and the same text is not written again.
+a.apply({focus: 0, nodes: [node(0, 'Window', '', [5, 40]), node(40, 'Label', 'Ready', [], {live: 'polite'})]});
+const status = a.nodes.get(40);
+assert.equal(status.attrs['aria-live'], 'polite');
+let writes = 0; let text = status.textContent;
+Object.defineProperty(status, 'textContent', {get: () => text, set: (t) => { ++writes; text = t; }});
+status.removeAttribute = function(k) { assert.notEqual(k, 'aria-live'); delete this.attrs[k]; };
+a.apply({focus: 0, nodes: [node(40, 'Label', 'Ready', [], {live: 'polite', description: 'moved'})]});
+assert.equal(writes, 0);
+a.apply({focus: 0, nodes: [node(40, 'Label', 'Saved', [], {live: 'polite'})]});
+assert.equal(writes, 1); assert.equal(text, 'Saved');
+delete status.removeAttribute;
+a.apply({focus: 0, nodes: [node(40, 'Label', 'Saved')]});
+assert.ok(!('aria-live' in status.attrs));
 // Nested removal forgets subtrees.
 a.apply({focus: 0, nodes: [node(0, 'Window', '', [])]});
 assert.equal(a.nodes.size, 1); assert.equal(document.activeElement, null);

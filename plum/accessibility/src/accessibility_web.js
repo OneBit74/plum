@@ -29,13 +29,15 @@ addToLibrary({
       MenuItemCheckBox: 'menuitemcheckbox', TabList: 'tablist', Tab: 'tab', TabPanel: 'tabpanel',
       TextInput: 'textbox', MultilineTextInput: 'textbox', PasswordInput: 'textbox',
       ScrollView: 'group', ColorWell: 'img', Tooltip: 'tooltip', Tree: 'tree', TreeItem: 'treeitem',
-      Splitter: 'separator',
+      Splitter: 'separator', List: 'list', ListItem: 'listitem', Table: 'table', Grid: 'grid',
+      Row: 'row', Cell: 'cell', GridCell: 'gridcell', ColumnHeader: 'columnheader',
     },
     // Attributes written from a node; cleared before each write, so removed state goes too.
     attributes: ['role', 'aria-label', 'aria-description', 'aria-placeholder', 'aria-checked',
                  'aria-expanded', 'aria-selected', 'aria-valuenow', 'aria-valuemin', 'aria-valuemax',
                  'aria-valuetext', 'aria-disabled', 'aria-modal', 'aria-multiline', 'aria-level', 'aria-orientation',
-                 'tabindex'],
+                 'aria-posinset', 'aria-setsize', 'aria-rowcount', 'aria-colcount', 'aria-rowindex', 'aria-colindex',
+                 'aria-sort', 'tabindex'],
 
     element: function(id) {
       let el = this.nodes.get(id);
@@ -60,7 +62,17 @@ addToLibrary({
       return el;
     },
 
+    // Only when it differs: writing the same text again would be spoken again in a live region.
+    setText: function(el, text) {
+      if (el.textContent !== text) el.textContent = text;
+    },
+
     write: function(el, node) {
+      // Not among the attributes cleared below: a region has to be live before its text changes.
+      const live = node.live || null;
+      if (el.getAttribute('aria-live') !== live) {
+        if (live) el.setAttribute('aria-live', live); else el.removeAttribute('aria-live');
+      }
       for (const name of this.attributes) {
         el.removeAttribute(name);
       }
@@ -70,12 +82,12 @@ addToLibrary({
       }
       const set = (name, value) => el.setAttribute(name, String(value));
       if (node.role === 'Label') {
-        el.textContent = node.name;  // plain text: read as is
+        this.setText(el, node.name);  // plain text: read as is
       } else if (node.role === 'TextInput' || node.role === 'MultilineTextInput') {
-        el.textContent = node.value;  // a textbox's value is its content
+        this.setText(el, node.value);  // a textbox's value is its content
         if (node.name) set('aria-label', node.name);
       } else {
-        if (node.children.length === 0) el.textContent = '';
+        if (node.children.length === 0) this.setText(el, '');
         const label = node.name || (node.role === 'ComboBox' || node.role === 'ColorWell' ? node.value : '');
         if (label) set('aria-label', label);
         if (node.value && node.role === 'ComboBox' && node.name) set('aria-valuetext', node.value);
@@ -87,6 +99,15 @@ addToLibrary({
       if ('expanded' in node) set('aria-expanded', node.expanded);
       if ('selected' in node) set('aria-selected', node.selected);
       if ('level' in node) set('aria-level', node.level);
+      if ('setPosition' in node) {  // ARIA has the size on the items, not on what holds them
+        set('aria-posinset', node.setPosition);
+        if ('setSize' in node) set('aria-setsize', node.setSize);
+      }
+      if ('rowCount' in node) set('aria-rowcount', node.rowCount);
+      if ('columnCount' in node) set('aria-colcount', node.columnCount);
+      if ('rowIndex' in node) set('aria-rowindex', node.rowIndex);
+      if ('columnIndex' in node) set('aria-colindex', node.columnIndex);
+      if ('sort' in node) set('aria-sort', node.sort);
       if ('vertical' in node) set('aria-orientation', node.vertical ? 'vertical' : 'horizontal');
       if ('number' in node) {
         const percent = node.role === 'ProgressIndicator';

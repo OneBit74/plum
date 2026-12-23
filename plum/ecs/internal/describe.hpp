@@ -3,7 +3,9 @@
 
 // Internal: how the areas of plum/ecs describe their components for registerReflection()
 // (reflection.hpp). Every area has a describe...() function next to its code; a new component
-// is described in its area's: role, fields, which of them are colors, and its group.
+// is described in its area's: role, fields, which of them are colors, and its group. The
+// functions are added to the world (addDescriptions()): reflection.cpp knows none of the
+// areas but the core.
 
 #include <cstddef>
 #include <cstdint>
@@ -58,12 +60,24 @@ void inGroup(flecs::world& world, ComponentGroup group) {
   ((world.component<C>().template ensure<Reflection>().group = name), ...);
 }
 
-// The areas, in the order they are described: later ones use the types of earlier ones.
-void describeCore(flecs::world& world);           // core_reflection.cpp
-void describeWidgets(flecs::world& world);        // widgets/widgets_reflection.cpp
+/// Adds an area's descriptions to the world: they run in registerReflection(), in the order
+/// they were added, or at once in a world that is described already. Adding a function again
+/// changes nothing.
+void addDescriptions(flecs::world& world, void (*describe)(flecs::world& world));
+
+/// Adds what is to happen after writeField() changed a component of `entity` (a template's
+/// instances follow). Adding a function again changes nothing.
+void addFieldWritten(flecs::world& world, void (*written)(flecs::entity entity));
+
+/// Adds the descriptions of everything built on the core (areas.cpp, the one place that names
+/// the areas). registerReflection() calls it, so that a world without a UiSystem is described
+/// as a whole too.
+void addEngineAreas(flecs::world& world);
+
+/// The core's components (core_reflection.cpp): described first, the areas use their types.
+void describeCore(flecs::world& world);
 void describeAccessibility(flecs::world& world);  // accessibility.cpp
 void describeNativeWindows(flecs::world& world);  // native_window.cpp
 void describePersistence(flecs::world& world);    // persistence.cpp
-void describeTemplates(flecs::world& world);      // templates_reflection.cpp
 
 }  // namespace plum::detail

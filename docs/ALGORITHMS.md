@@ -435,13 +435,25 @@ in the same commit (see `CLAUDE.md`).
 `plum/ecs/src/accessibility.cpp`, `plum/accessibility/src/accessibility.cpp`
 
 - **Building.** One depth-first walk from the scene root (only while a screen reader is
-  connected). Each entity is described from its components (first match in a fixed order,
-  most specific first); a described entity becomes a node and, unless it is a leaf role
+  connected). Each entity is described from its components, first match in a fixed order: a
+  modal, then the kinds the widgets added to the world (`AccessKind`,
+  `plum/ecs/internal/access_kinds.hpp`: a vector of plain functions, asked in the order they
+  were added), then the core's own (text field, button, scroll container, window, anything
+  pressable, text). A described entity becomes a node and, unless it is a leaf role
   (a widget whose parts are not nodes), its children attach to it; an undescribed entity
   passes its children to the nearest node. Popups (they hang under the scene's top entity)
   are deferred and walked after the main walk under their owner's node. Node ids are flecs
-  entity ids (generation included, so a recycled slot is a new node); 0 is the window. The
+  entity ids (generation included, so a recycled slot is a new node); 0 is the window. An
+  entity must stay the same item while it is known: `UiSystem` notes at the start of an update
+  whether a reader is connected (`accessConnected`), and while one is, virtualized rows are
+  made and deleted instead of used for other items (`RowReuse` below). The
   focused node is the focused entity or its nearest ancestor that is a node.
+- **Places in a tree.** `setPosition`/`setSize` of the tree's items (siblings without a row
+  counted too) come from one pass over the item list the first time a row of the tree is
+  described in a building (`AccessBuild::once`): a stack holds the depth and the set of each
+  item around the current one; items at that depth or deeper are popped, the item joins the
+  set on top and begins one for its children. O(items) per tree, O(1) per row. Positions,
+  levels and indices count from 1, as in ARIA; the AccessKit adapter subtracts 1.
 - **Sending changes.** The sender keeps the last sent node per id; each frame it builds the
   whole tree, sends the nodes that are new or differ (whole-node equality, children lists
   included, so a parent whose children changed goes again and removed nodes drop out with
@@ -454,7 +466,9 @@ in the same commit (see `CLAUDE.md`).
   pixels.
 - **Web mirror** (`accessibility_web.js`). The update arrives as JSON; each node is a
   `position: fixed` element keyed by id in a Map; attributes are cleared and rewritten per
-  sent node; a node's child list puts existing elements in order (`insertBefore` only where
+  sent node, except `aria-live` and the text, which are written only when they differ (a
+  region has to be live before its text changes, and the same text written again would be
+  spoken again); a node's child list puts existing elements in order (`insertBefore` only where
   the position differs) and removes unlisted children with their subtrees (forgotten from
   the Map). Engine focus is applied with `focus()` under a flag, so the focus listener
   reports only focus moves made by the screen reader. Requests are polled as text lines.
@@ -582,8 +596,7 @@ in the same commit (see `CLAUDE.md`).
   (`depth` per item; an item's subtree is the run of deeper items after it). Visible items:
   one pass with a hash set of expanded keys and a "hide below depth d" marker set at a
   collapsed item with children and cleared at the next item of depth <= d. Rows are
-  reconciled by key like `bindEach` (a hash map key -> row from the current rows, rows of
-  hidden or removed items deleted, then `detail::placeRows` for the order), and only rows
+  reconciled by key like `bindEach` (`buildVirtualRows`, next entry), and only rows
   whose depth, arrow, icon, label or selection changed are touched (an icon's path is scaled
   when its row first shows it, or when the icons, the text size or the theme color change). A copy of what the rows were
   built from (items, expanded, selected, icons, size, indent, row count) is compared each frame:
@@ -595,18 +608,23 @@ in the same commit (see `CLAUDE.md`).
   tested in the arrow's own coordinates (inverse world transform against its laid-out rect,
   the row's full height) inside the row's `Click` handler, so a press on the arrow still
   focuses the row (the arrow is not a separate `Interactive`).
-- **Tree view virtualization** (`widgets/tree_view.cpp`). Inside a vertical scroll
-  container, the visible items are slots of one row height `h` (measured from a laid-out
-  row, kept per text size) and the container's `gap` apart. The view in the tree's own
-  coordinates is the sum of the `Transform2D` positions from the tree up to the container
+- **Virtualized rows** (`widgets/virtual_rows.hpp`; used by the tree view, meant for lists and
+  tables too). Inside a vertical scroll
+  container, the items (a tree's visible ones) are slots of one row height `h` (measured from
+  a laid-out row; the tree keeps it per text size) and the container's `gap` apart. The view in the rows' container's own
+  coordinates is the sum of the `Transform2D` positions from it up to the scroll container
   (layout writes them shifted by the scroll offset), so the slot range is
   `[floor((top - pad) / pitch) - 8, ceil((bottom - pad) / pitch) + 8)`, O(depth) to find.
   Slots outside it get no row; each run of `n` of them is one spacer entity `n·h + (n-1)·gap`
   high, so every row stands where it would without virtualization and the content height is
   unchanged (the range depends only on the offset, never on the rows: layout is stable).
-  The selected, focus-pending and focused items' slots are always made. Rows of items no
-  longer made are reassigned to new keys before new rows are created (not the focused one),
-  so scrolling touches labels instead of making and deleting entities. The unchanged check
+  The slots of the keys the widget asks for (the tree: the selected and the focus-pending item)
+  and of the row that has or holds the focus are always made. Existing rows are matched by key
+  (a hash map). With `RowReuse::ForOtherItems` (the tree, unless a screen reader is
+  connected), rows of items no longer made are reassigned to new keys before new rows are
+  created (not the focused one), so scrolling touches labels instead of making and deleting
+  entities; with `RowReuse::Never` (rows with handlers or typed text of their own) they are
+  deleted. Then `detail::placeRows` orders rows and spacers. The tree's unchanged check
   compares the range too, so an idle tree still costs O(items) for the comparison only.
   A dragged row is the focused one, so it lasts while the list scrolls under the drag; drops
   look only inside the view, not at the extra rows.

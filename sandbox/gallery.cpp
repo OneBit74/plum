@@ -427,7 +427,8 @@ void animationPage(flecs::entity tabs) {
 }
 
 // Screen readers: the page shows what the engine tells them (the same tree, built here for
-// display); an entity described with Accessible and one left out.
+// display); an entity described with Accessible, one left out, and a status line that is
+// spoken when it changes.
 void accessibilityPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   hint(p, "VoiceOver: Cmd+F5 (desktop and browser). Tab or click anywhere: the focused node is shown below.");
@@ -444,6 +445,21 @@ void accessibilityPage(flecs::entity tabs) {
         Accessible{.role = AccessRole::Image, .name = "Accent color sample"});
   spawn(row, BoxVisual{.size = {32, 2}}, Themed{.box = ThemeColor::Border}, Accessible{.hidden = true});
   makeLabel(row, "an image (described) and a line (hidden)", 13.0F, ThemeColor::TextDim);
+  // A live region: spoken when its text changes, wherever the focus is.
+  const flecs::entity announce = spawn(p,
+                                       LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const State<int> saved{0};
+  makeButton(announce, "Save", {.textSize = 13.0F, .padding = {8, 2, 8, 2}})
+      .set<Anchor>({"AccessSave"})
+      .observe<Click>([saved](Click&) {
+        saved.set(saved.peek() + 1);
+        report("accessibility status \"Saved %d\"", saved.peek());
+      });
+  const flecs::entity status = makeLabel(announce, "", 13.0F, ThemeColor::TextDim);
+  status.set<Accessible>({.live = AccessLive::Polite});
+  bindText(status, [saved] {
+    return saved.get() == 0 ? std::string{"Not saved (read out when it changes)"} : "Saved " + std::to_string(saved.get());
+  });
 }
 
 // A to-do list kept in one State; the rows follow it by key (bindEach), so sorting moves

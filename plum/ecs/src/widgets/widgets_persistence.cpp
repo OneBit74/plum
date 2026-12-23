@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
-#include "widgets_persistence.hpp"
+// What Persist keeps of the widgets: tabs and torn-off windows, docks, split panes, resize
+// grips (see persist_kinds.hpp).
+#include "persist_kinds.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -246,87 +248,94 @@ void restoreTabs(flecs::entity entity, const Persist& persist, const SettingsSto
   }
 }
 
+void saveTabs(flecs::entity entity, const Persist& persist, SettingsStore& store) {
+  const Tabs& tabs = entity.get<Tabs>();
+  if (tabs.reorderable || tabs.detachable) {
+    store.set(persistKey(persist, "order"), keysOf(tabs));
+  }
+  if (tabs.selected >= 0 && tabs.selected < static_cast<int>(tabs.labels.size())) {
+    store.setValue(persistKey(persist, "selected"), tabKey(tabs, static_cast<std::size_t>(tabs.selected)));
+  }
+  if (tabs.detachable) {
+    saveDetached(entity, persist, store);
+  }
+}
+
+void restoreDock(flecs::entity entity, const Persist& persist, const SettingsStore& store) {
+  if (const auto saved = store.get<std::vector<std::string>>(persistKey(persist, "layout")); saved && !saved->empty()) {
+    restoreDockLayout(entity, *saved);
+  }
+}
+
+void saveDock(flecs::entity entity, const Persist& persist, SettingsStore& store) {
+  if (const std::vector<std::string> layout = saveDockLayout(entity); !layout.empty()) {
+    store.set(persistKey(persist, "layout"), layout);
+  }
+}
+
+void restoreSplit(flecs::entity entity, const Persist& persist, const SettingsStore& store) {
+  if (const auto saved = store.get<std::vector<std::string>>(persistKey(persist, "ratios")); saved && !saved->empty()) {
+    std::vector<float> ratios;
+    for (const std::string& text : *saved) {
+      char* end = nullptr;
+      const float r = std::strtof(text.c_str(), &end);
+      ratios.push_back(end != text.c_str() && std::isfinite(r) && r > 0.0F ? r : 1.0F);
+    }
+    restoreShares(entity, std::move(ratios));
+  }
+}
+
+void saveSplit(flecs::entity entity, const Persist& persist, SettingsStore& store) {
+  const SplitPane& split = entity.get<SplitPane>();
+  if (split.ratios.empty()) {
+    return;
+  }
+  std::vector<std::string> ratios;
+  for (const float r : split.ratios) {
+    char text[32];
+    std::snprintf(text, sizeof text, "%.6g", static_cast<double>(r));
+    ratios.emplace_back(text);
+  }
+  store.set(persistKey(persist, "ratios"), ratios);
+}
+
+void restoreGrip(flecs::entity entity, const Persist& persist, const SettingsStore& store) {
+  const ResizeHandle resize = entity.get<ResizeHandle>();
+  const flecs::entity target = resizeTarget(entity, resize);
+  if (const auto size = store.get<glm::vec2>(persistKey(persist, "size")); size && alive(target)) {
+    const glm::vec2 wanted = glm::clamp(*size, resize.min, glm::max(resize.max, resize.min));
+    LayoutItem& item = target.ensure<LayoutItem>();
+    if (resize.horizontal && size->x > 0.0F) {
+      item.width = SizeRule::fixed(wanted.x);
+    }
+    if (resize.vertical && size->y > 0.0F) {
+      item.height = SizeRule::fixed(wanted.y);
+    }
+    target.modified<LayoutItem>();
+  }
+}
+
+void saveGrip(flecs::entity entity, const Persist& persist, SettingsStore& store) {
+  const ResizeHandle& resize = entity.get<ResizeHandle>();
+  const flecs::entity target = resizeTarget(entity, resize);
+  const LayoutItem* item = alive(target) ? target.try_get<LayoutItem>() : nullptr;
+  if (item == nullptr) {
+    return;
+  }
+  const auto fixed = [](const SizeRule& rule) { return rule.kind == SizeRule::Kind::Fixed ? rule.value : 0.0F; };
+  const glm::vec2 size{resize.horizontal ? fixed(item->width) : 0.0F, resize.vertical ? fixed(item->height) : 0.0F};
+  if (size != glm::vec2{0.0F}) {
+    store.set(persistKey(persist, "size"), size);
+  }
+}
+
 }  // namespace
 
-void restoreWidget(flecs::entity entity, const Persist& persist, const SettingsStore& store) {
-  if (entity.has<Tabs>()) {
-    restoreTabs(entity, persist, store);
-  }
-  if (entity.has<DockSpace>()) {
-    if (const auto saved = store.get<std::vector<std::string>>(persistKey(persist, "layout")); saved && !saved->empty()) {
-      restoreDockLayout(entity, *saved);
-    }
-  }
-  if (entity.has<SplitPane>()) {
-    if (const auto saved = store.get<std::vector<std::string>>(persistKey(persist, "ratios")); saved && !saved->empty()) {
-      std::vector<float> ratios;
-      for (const std::string& text : *saved) {
-        char* end = nullptr;
-        const float r = std::strtof(text.c_str(), &end);
-        ratios.push_back(end != text.c_str() && std::isfinite(r) && r > 0.0F ? r : 1.0F);
-      }
-      restoreShares(entity, std::move(ratios));
-    }
-  }
-  if (const ResizeHandle* handle = entity.try_get<ResizeHandle>(); handle != nullptr) {
-    const ResizeHandle resize = *handle;
-    const flecs::entity target = resizeTarget(entity, resize);
-    if (const auto size = store.get<glm::vec2>(persistKey(persist, "size")); size && alive(target)) {
-      const glm::vec2 wanted = glm::clamp(*size, resize.min, glm::max(resize.max, resize.min));
-      LayoutItem& item = target.ensure<LayoutItem>();
-      if (resize.horizontal && size->x > 0.0F) {
-        item.width = SizeRule::fixed(wanted.x);
-      }
-      if (resize.vertical && size->y > 0.0F) {
-        item.height = SizeRule::fixed(wanted.y);
-      }
-      target.modified<LayoutItem>();
-    }
-  }
+void registerWidgetPersistence(flecs::world& world) {
+  persistComponent<Tabs>(world, restoreTabs, saveTabs);
+  persistComponent<DockSpace>(world, restoreDock, saveDock);
+  persistComponent<SplitPane>(world, restoreSplit, saveSplit);
+  persistComponent<ResizeHandle>(world, restoreGrip, saveGrip, true);  // at its target's corner
 }
-
-void saveWidget(flecs::entity entity, const Persist& persist, SettingsStore& store) {
-  if (const Tabs* tabs = entity.try_get<Tabs>(); tabs != nullptr) {
-    if (tabs->reorderable || tabs->detachable) {
-      store.set(persistKey(persist, "order"), keysOf(*tabs));
-    }
-    if (tabs->selected >= 0 && tabs->selected < static_cast<int>(tabs->labels.size())) {
-      store.setValue(persistKey(persist, "selected"), tabKey(*tabs, static_cast<std::size_t>(tabs->selected)));
-    }
-    if (tabs->detachable) {
-      saveDetached(entity, persist, store);
-    }
-  }
-  if (entity.has<DockSpace>()) {
-    if (const std::vector<std::string> layout = saveDockLayout(entity); !layout.empty()) {
-      store.set(persistKey(persist, "layout"), layout);
-    }
-  }
-  if (const SplitPane* split = entity.try_get<SplitPane>(); split != nullptr && !split->ratios.empty()) {
-    std::vector<std::string> ratios;
-    for (const float r : split->ratios) {
-      char text[32];
-      std::snprintf(text, sizeof text, "%.6g", static_cast<double>(r));
-      ratios.emplace_back(text);
-    }
-    store.set(persistKey(persist, "ratios"), ratios);
-  }
-  if (const ResizeHandle* resize = entity.try_get<ResizeHandle>(); resize != nullptr) {
-    const flecs::entity target = resizeTarget(entity, *resize);
-    const LayoutItem* item = alive(target) ? target.try_get<LayoutItem>() : nullptr;
-    if (item != nullptr) {
-      const auto fixed = [](const SizeRule& rule) {
-        return rule.kind == SizeRule::Kind::Fixed ? rule.value : 0.0F;
-      };
-      const glm::vec2 size{resize->horizontal ? fixed(item->width) : 0.0F,
-                           resize->vertical ? fixed(item->height) : 0.0F};
-      if (size != glm::vec2{0.0F}) {
-        store.set(persistKey(persist, "size"), size);
-      }
-    }
-  }
-}
-
-bool isResizeGrip(flecs::entity entity) { return entity.has<ResizeHandle>(); }
 
 }  // namespace plum::detail

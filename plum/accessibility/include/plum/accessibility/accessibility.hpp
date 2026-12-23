@@ -5,6 +5,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include <glm/glm.hpp>
@@ -45,6 +46,14 @@ enum class AccessRole : std::uint8_t {
   Tree,
   TreeItem,
   Splitter,  // a divider between two panes that can be moved
+  List,      // items to read; one to choose from is a ListBox
+  ListItem,
+  Table,  // rows of cells to read
+  Grid,   // rows of cells the user moves between, selects or edits
+  Row,
+  Cell,      // in a Table
+  GridCell,  // in a Grid
+  ColumnHeader,
 };
 
 /// The role as text ("Button"), for logs, tests and the browser's adapter.
@@ -82,6 +91,22 @@ enum class AccessRole : std::uint8_t {
     case AccessRole::Tree: return "Tree";
     case AccessRole::TreeItem: return "TreeItem";
     case AccessRole::Splitter: return "Splitter";
+    case AccessRole::List:
+      return "List";
+    case AccessRole::ListItem:
+      return "ListItem";
+    case AccessRole::Table:
+      return "Table";
+    case AccessRole::Grid:
+      return "Grid";
+    case AccessRole::Row:
+      return "Row";
+    case AccessRole::Cell:
+      return "Cell";
+    case AccessRole::GridCell:
+      return "GridCell";
+    case AccessRole::ColumnHeader:
+      return "ColumnHeader";
   }
   return "Unknown";
 }
@@ -94,6 +119,21 @@ enum class AccessAction : std::uint8_t {
   Decrement,
   SetValue,        // text fields (text), sliders, number fields and splitters (number)
   ShowContextMenu,
+};
+
+/// Whether a screen reader speaks a node's text (and that of the nodes in it) when it
+/// changes, without the user going there: a status line, an error message.
+enum class AccessLive : std::uint8_t {
+  Off,
+  Polite,     // after what it is saying
+  Assertive,  // at once, interrupting: for what cannot wait
+};
+
+/// How the rows of a table are sorted by a column.
+enum class AccessSort : std::uint8_t {
+  Ascending,
+  Descending,
+  Other,  // sorted by it in another way
 };
 
 /// One node of the accessibility tree. Ids are stable for the node's lifetime (the engine
@@ -109,6 +149,17 @@ struct AccessNode {
   std::optional<bool> expanded{};  // dropdown, submenu row
   std::optional<bool> selected{};  // tab, list option, tree item
   std::optional<int> level{};      // tree item: 1 for a top-level item, 2 for its children...
+  // Where an item stands among those next to it, counted from 1, and how many there are:
+  // also those that are no nodes (rows a virtualized tree or list does not make). A list
+  // whose items are one set has `setSize` too (AccessKit reads it there).
+  std::optional<int> setPosition{};
+  std::optional<int> setSize{};
+  std::optional<int> rowCount{};     // table, grid: all rows, the one of the column headers included
+  std::optional<int> columnCount{};
+  std::optional<int> rowIndex{};     // row, cell: counted from 1, the column headers' row included
+  std::optional<int> columnIndex{};  // cell, column header: counted from 1
+  std::optional<AccessSort> sort{};  // column header: the rows are sorted by it
+  AccessLive live{AccessLive::Off};
   std::optional<double> number{};  // slider, number field, progress bar, splitter (percent)
   std::optional<double> minimum{};
   std::optional<double> maximum{};
@@ -124,6 +175,15 @@ struct AccessNode {
 
   friend bool operator==(const AccessNode&, const AccessNode&) = default;
 };
+
+/// The window node's id.
+inline constexpr std::uint64_t kAccessWindowNode = 0;
+
+/// What an adapter calls a node: its name, for the window's node without one the window's
+/// title (the tree does not know it).
+[[nodiscard]] constexpr std::string_view accessNodeName(const AccessNode& node, std::string_view title) {
+  return node.id == kAccessWindowNode && node.name.empty() ? title : std::string_view{node.name};
+}
 
 /// Changes to the tree since the last update. The first update after the adapter became
 /// active holds every node; later ones only new and changed nodes (a node whose children
@@ -163,8 +223,5 @@ class IAccessibility {
     return nullptr;
   }
 };
-
-/// The window node's id.
-inline constexpr std::uint64_t kAccessWindowNode = 0;
 
 }  // namespace plum

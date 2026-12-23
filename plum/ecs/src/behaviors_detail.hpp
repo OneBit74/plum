@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
-// What templates.cpp, reflection.cpp and behaviors.cpp share about behaviors.
+// What templates.cpp, templates_reflection.cpp and behaviors.cpp share about behaviors.
 
 #include <memory>
 #include <string>
@@ -29,5 +29,8 @@ struct AttachedBehaviors {
 /// All entities with Behaviors are checked in the next updateBehaviors(): their parts may
 /// have changed.
 void checkAllBehaviors(flecs::world& world);
+
+/// Describes the components of templates and behaviors (templates_reflection.cpp).
+void describeTemplates(flecs::world& world);
 
 }  // namespace plum::detail

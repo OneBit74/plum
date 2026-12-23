@@ -2665,7 +2665,8 @@ group with a radio button per option, `Slider` and `NumberField` a slider and a 
 with value, range and step, `ProgressBar` a progress indicator, `Dropdown` a combo box with
 its shown choice and whether it is open, its open list a list box of options under it,
 `ContextMenu` popups menus under their owner with (checked) menu items, `Tabs` a tab list of
-tabs and a tab panel per page, `TreeView` a tree of tree items with their level, whether
+tabs and a tab panel per page, `TreeView` a tree of tree items with their level, their place
+among their siblings ("3 of 12", items scrolled out of view counted too), whether
 they are selected and (items with children) expanded, the dividers of a `SplitPane`
 splitters with their position in percent, `TextField` a text, multi-line or password input with its text
 (not for passwords) and placeholder, `ColorPicker` a color well with its hex value), a
@@ -2684,8 +2685,26 @@ Focus (`requestFocus`), Increment/Decrement and SetValue on sliders and number f
 `TextChanged`), ShowContextMenu (a `ContextRequested` at the entity's bottom-left). The
 requests are applied with the frame's input; those for entities behind a modal are ignored.
 
-Not yet: Windows and Linux adapters, character-wise reading of text fields, scroll actions,
-live regions for status text.
+**Text that is read out when it changes** (a live region): give the status line or error
+message `Accessible{.live = AccessLive::Polite}`; its text, or that of the entities in it, is
+spoken after what the screen reader is saying, wherever the focus is. `Assertive` interrupts:
+only for what cannot wait. The engine makes nothing live by itself, progress bars included.
+
+```cpp
+plum::spawn(panel, plum::TextVisual{.text = "Ready"},
+            plum::Accessible{.live = plum::AccessLive::Polite});  // later: set the text
+```
+
+**Roles for lists and tables** (`List`, `ListItem`, `Table`, `Grid`, `Row`, `Cell`, `GridCell`,
+`ColumnHeader`) can be given with `Accessible::role` too. `AccessNode` has the fields that
+belong to them, for widgets to fill in: `setPosition` and `setSize`, `rowCount`, `columnCount`,
+`rowIndex`, `columnIndex` (all counted from 1) and `sort`.
+
+While a screen reader is connected (in the browser: always), a virtualized `TreeView` makes a
+new row entity for each item scrolled into view instead of using those that left it: readers
+know a node by its entity.
+
+Not yet: Windows and Linux adapters, character-wise reading of text fields, scroll actions.
 
 #### `Accessible`
 
@@ -2700,6 +2719,7 @@ widget (a "×" button that should be read as "Close").
 | `name` | `std::string` | `""` | Empty: the name the engine finds. |
 | `description` | `std::string` | `""` | Empty: the entity's `Tooltip` text, if any. |
 | `hidden` | `bool` | `false` | Leaves the entity and its subtree out (decoration). |
+| `live` | `AccessLive` | `Off` | `Polite` or `Assertive`: its text is read out when it changes. An entity without a role becomes a group. Set it with the first text, before the change that is to be heard. |
 
 `buildAccessTree(root, contentScale, focused)` returns the tree as it would be sent and
 `describeAccessNode(node)` one line per node (`CheckBox "Sound" checked`), for debug views

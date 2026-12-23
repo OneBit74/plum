@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "native_window_host.hpp"
 
+#include <algorithm>
 #include <optional>
 #include <utility>
 #include <vector>
@@ -178,6 +179,12 @@ void NativeWindowHost::sendAccessTrees(const flecs::world& world) {
     if (native.access != nullptr && native.access->active()) {
       native.accessTree->send(entity, *native.access, native.window->contentScale(), native.input->focus.focused());
     }
+  });
+}
+
+bool NativeWindowHost::accessConnected() const {
+  return std::ranges::any_of(windows_, [](const auto& entry) {
+    return entry.second.access != nullptr && entry.second.access->active();
   });
 }
 

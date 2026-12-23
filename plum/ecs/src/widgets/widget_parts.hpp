@@ -4,6 +4,7 @@
 // Internal to the widgets (plum/ecs/src/widgets/): what the widget files share, and the
 // set-up / update / placement steps that updateWidgets() (widgets.cpp) runs for each type.
 
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -14,11 +15,13 @@
 #include <glm/glm.hpp>
 
 #include "plum/core/profiling.hpp"
+#include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/renderer.hpp"
 #include "entity_tree_walk.hpp"
+#include "widget_kind.hpp"
 
 namespace plum::detail {
 
@@ -126,6 +129,54 @@ void forEachWidget(flecs::world& world, SetUp&& setUp, Update&& update) {
     }
     update(e);
   }
+}
+
+// --- What a widget registers ---
+
+// What a widget's component is on: an entity that is the widget (a Slider), or any entity,
+// which gets something by it (a ContextMenu, a ResizeHandle).
+enum class WidgetUse : std::uint8_t { IsTheWidget,
+                                      Attached };
+
+// Everything the engine has to know of a widget type, but for its step in updateWidgets()
+// (their order matters). `Ready`: its set-up marker.
+template <typename Widget, typename Ready>
+void registerWidget(flecs::world& world, WidgetUse use = WidgetUse::IsTheWidget) {
+  flecs::component<Widget> widget = world.component<Widget>();
+  widget.template add<MakesParts>();  // at set-up: copies make them again (cloneSubtree)
+  world.component<Ready>();
+  if (use == WidgetUse::IsTheWidget) {
+    widget.add(flecs::With, world.component<Transform2D>());
+    widget.template add<WidgetKind>();
+  }
+  // Marks WidgetsChanged whenever one is set or modified (the singleton exists from
+  // registration on: only its data changes, safe while an event is delivered).
+  world.observer<const Widget>().event(flecs::OnSet).each([](flecs::entity e, const Widget&) {
+    e.world().get_world().template ensure<WidgetsChanged>().pending = true;
+  });
+}
+
+// widgets_reflection.cpp: describes the widgets' components for tools (describe.hpp).
+void describeWidgets(flecs::world& world);
+// widgets_accessibility.cpp: what screen readers know of the widgets (access_kinds.hpp). A
+// widget with a file for itself adds its own kinds there (registerTreeAccess).
+void registerWidgetAccess(flecs::world& world);
+// A page of a Tabs is a tab panel: after all other kinds, as a page may be a widget itself,
+// which says more.
+void registerTabPageAccess(flecs::world& world);
+// widgets_persistence.cpp: what Persist keeps of the widgets (persist_kinds.hpp).
+void registerWidgetPersistence(flecs::world& world);
+
+// `items[index]` when there is one.
+template <typename Item>
+const Item* itemAt(const std::vector<Item>& items, int index) {
+  return index >= 0 && index < static_cast<int>(items.size()) ? &items[static_cast<std::size_t>(index)] : nullptr;
+}
+
+// The component of the widget a part belongs to (null: it is gone).
+template <typename Widget>
+const Widget* widgetOf(flecs::entity owner) {
+  return owner.is_valid() && owner.is_alive() ? owner.try_get<Widget>() : nullptr;
 }
 
 // --- Per widget type (one file each) ---
@@ -307,6 +358,7 @@ struct TreeDrag {
   TreeDropPlace place{TreeDropPlace::Inside};
   flecs::entity marker{};
 };
+void registerTreeAccess(flecs::world& world);
 void setUpTreeView(flecs::entity tree);
 void updateTreeView(flecs::entity tree);
 

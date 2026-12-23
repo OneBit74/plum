@@ -6,10 +6,15 @@
 #include <string>
 #include <vector>
 
+#include "access_kinds.hpp"
 #include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/modal.hpp"
+#include "plum/ecs/reflection.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/spawn.hpp"
+#include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -33,6 +38,10 @@ class FakeAccessibility final : public plum::IAccessibility {
     ++updates;
     lastSent = changes.nodes.size();
     for (const AccessNode& node : changes.nodes) {
+      const auto known = tree.find(node.id);
+      if (known != tree.end() && node.role == AccessRole::TreeItem) {
+        EXPECT_EQ(known->second.name, node.name) << "a tree item became another one";
+      }
       tree[node.id] = node;
     }
     for (const AccessNode& node : changes.nodes) {
@@ -331,6 +340,188 @@ TEST_F(AccessibilityTest, RequestsBehindAModalAreIgnored) {
   EXPECT_FALSE(box.get<plum::Checkbox>().checked);
   EXPECT_TRUE(access.tree[dialog.id()].modal);
   EXPECT_EQ(access.tree[dialog.id()].role, AccessRole::Dialog);
+}
+
+std::string place(const AccessNode& node) {
+  return node.name + " " + std::to_string(node.setPosition.value_or(-1)) + "/" + std::to_string(node.setSize.value_or(-1));
+}
+
+TEST_F(AccessibilityTest, TreeItemsSayWhereTheyStandAmongTheirSiblings) {
+  add(window).set<plum::TreeView>({.items = {{.key = 1, .label = "Fruit"},
+                                             {.key = 2, .label = "Apple", .depth = 1},
+                                             {.key = 3, .label = "Seed", .depth = 2},
+                                             {.key = 4, .label = "Pear", .depth = 1},
+                                             {.key = 5, .label = "Vegetables"},
+                                             {.key = 6, .label = "Leek", .depth = 1},
+                                             {.key = 7, .label = "Bread"}},
+                                   .expanded = {1, 2}});
+  frame();
+  std::vector<std::string> places;
+  for (const AccessNode& n : tree()) {
+    if (n.role == AccessRole::TreeItem) {
+      places.push_back(place(n));
+    }
+  }
+  // Leek is hidden: no row, no node.
+  EXPECT_EQ(places, (std::vector<std::string>{"Fruit 1/3", "Apple 1/2", "Seed 1/1", "Pear 2/2", "Vegetables 2/3", "Bread 3/3"}));
+}
+
+// A tree of 1000 items in a list 200 px high, with rows only for those in view.
+class LongAccessTreeTest : public AccessibilityTest {
+ protected:
+  void SetUp() override {
+    AccessibilityTest::SetUp();
+    scroll = plum::spawn(root, plum::Transform2D{}, plum::LayoutContainer{.direction = plum::LayoutDirection::Column},
+                         plum::LayoutItem{plum::SizeRule::fixed(300), plum::SizeRule::fixed(200)},
+                         plum::ScrollContainer{.smooth = false});
+    plum::TreeView view;
+    for (int i = 0; i < 1000; ++i) {
+      view.items.push_back({.key = static_cast<std::uint64_t>(i + 1), .label = "Item " + std::to_string(i + 1)});
+    }
+    items = plum::spawn(scroll, view, plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .gap = 20});
+    frame();
+    frame();
+  }
+  void scrollTo(float y) {
+    scroll.ensure<plum::ScrollContainer>().offset.y = y;
+    scroll.modified<plum::ScrollContainer>();
+    frame();
+  }
+  std::vector<flecs::entity> rows() {
+    std::vector<flecs::entity> found;
+    items.children([&](flecs::entity child) {
+      if (child.has<plum::TreeRow>()) {
+        found.push_back(child);
+      }
+    });
+    return found;
+  }
+  flecs::entity scroll;
+  flecs::entity items;
+};
+
+TEST_F(LongAccessTreeTest, RowsKnowTheirPlaceAmongAllItemsAlsoThoseWithoutARow) {
+  scrollTo(8000.0F);
+  const std::vector<AccessNode> nodes = tree();
+  ASSERT_LT(rows().size(), 100U);
+  for (const flecs::entity row : rows()) {
+    const auto key = static_cast<int>(row.get<plum::TreeRow>().key);
+    const AccessNode n = node(nodes, row);
+    EXPECT_EQ(n.name, "Item " + std::to_string(key));
+    EXPECT_EQ(n.setPosition, key);
+    EXPECT_EQ(n.setSize, 1000);
+  }
+}
+
+// The adapter above fails when a known tree item comes back with another name.
+TEST_F(LongAccessTreeTest, ANodeNeverBecomesAnotherItemWhileAScreenReaderListens) {
+  const std::vector<flecs::entity> before = rows();
+  scrollTo(4000.0F);
+  EXPECT_TRUE(before.front().is_alive()) << "nobody listens: rows are used again";
+  access.connect();
+  frame();
+  const flecs::entity gone = rows().front();
+  int clicks = 0;
+  items.observe<plum::TreeSelectionChanged>([&](plum::TreeSelectionChanged&) { ++clicks; });
+  for (int i = 1; i <= 20; ++i) {
+    scrollTo(4000.0F + (static_cast<float>(i) * 370.0F));
+  }
+  EXPECT_LT(rows().size(), 100U);
+  ASSERT_FALSE(gone.is_alive());
+  // Asked for an item that scrolled away since: nothing else is clicked in its place.
+  access.actions = {{.action = AccessAction::Click, .target = gone.id()}};
+  frame();
+  EXPECT_EQ(clicks, 0);
+}
+
+TEST_F(AccessibilityTest, OnlyWhatTheApplicationMarksIsALiveRegion) {
+  const flecs::entity plain = plum::makeLabel(window, "Text");
+  const flecs::entity progress = add(window).set<plum::ProgressBar>({.value = 0.5F});
+  const flecs::entity status = plum::makeLabel(window, "Ready").set<plum::Accessible>({.live = plum::AccessLive::Polite});
+  // Around texts, on an entity that is no node by itself: it becomes one.
+  const flecs::entity log = plum::spawn(window, plum::LayoutContainer{}, plum::Accessible{.live = plum::AccessLive::Assertive});
+  const flecs::entity line = plum::makeLabel(log, "Disk full");
+  frame();
+  const std::vector<AccessNode> nodes = tree();
+  EXPECT_EQ(node(nodes, plain).live, plum::AccessLive::Off);
+  EXPECT_EQ(node(nodes, progress).live, plum::AccessLive::Off);
+  EXPECT_EQ(node(nodes, status).live, plum::AccessLive::Polite);
+  EXPECT_EQ(node(nodes, status).role, AccessRole::Label);
+  EXPECT_EQ(node(nodes, log).live, plum::AccessLive::Assertive);
+  EXPECT_EQ(node(nodes, log).role, AccessRole::Group);
+  EXPECT_EQ(node(nodes, log).children, std::vector<std::uint64_t>{line.id()});
+}
+
+TEST_F(AccessibilityTest, TheLiveSettingIsAFieldForToolsAndTemplates) {
+  const flecs::entity card = plum::makeTemplate(world, "Card", plum::TextVisual{.text = "Ready"}, plum::Accessible{});
+  const flecs::entity made = plum::instantiate(window, card);
+  ASSERT_TRUE(plum::writeField<plum::Accessible>(card, "live", "\"Polite\""));
+  frame();
+  EXPECT_EQ(made.get<plum::Accessible>().live, plum::AccessLive::Polite);
+  EXPECT_EQ(plum::readField<plum::Accessible>(made, "live"), "\"Polite\"");
+}
+
+TEST_F(AccessibilityTest, TheWindowsNodeIsNamedByItsTitleInEveryUpdate) {
+  access.connect();
+  frame();
+  const AccessNode& sent = access.tree[plum::kAccessWindowNode];
+  EXPECT_EQ(plum::accessNodeName(sent, "Editor"), "Editor");
+  EXPECT_EQ(plum::accessNodeName({.id = 5}, "Editor"), "") << "only the window";
+  EXPECT_EQ(plum::accessNodeName({.id = plum::kAccessWindowNode, .name = "Own"}, "Editor"), "Own");
+}
+
+TEST_F(AccessibilityTest, APageThatIsAWidgetIsThatWidget) {
+  const flecs::entity tabs = add(window).set<plum::Tabs>({.labels = {"Files", "Text"}, .selected = 0});
+  const flecs::entity files = add(tabs).set<plum::TreeView>({.items = {{.key = 1, .label = "src"}}});
+  frame();
+  frame();
+  EXPECT_EQ(node(tree(), files).role, AccessRole::Tree);
+}
+
+// --- Kinds added from outside (access_kinds.hpp) ---
+
+struct Gauge {
+  int steps{0};
+};
+struct Decoration {};
+struct Balloon {
+  flecs::entity owner;
+};
+
+TEST_F(AccessibilityTest, AnAddedKindDescribesItsEntitiesAndTakesTheirRequests) {
+  using plum::detail::AccessBuild;
+  const plum::detail::AccessKind gauge{
+      .matches = plum::detail::isAccessKind<Gauge>,
+      .describe = [](flecs::entity e, AccessBuild&) -> std::optional<plum::detail::AccessDescription> {
+        return plum::detail::accessPressed(e, AccessRole::Slider, "Gauge " + std::to_string(e.get<Gauge>().steps));
+      },
+      .act = [](flecs::entity e, const plum::AccessActionRequest& request) {
+        if (request.action != AccessAction::Increment) {
+          return false;
+        }
+        ++e.ensure<Gauge>().steps;
+        return true; }};
+  plum::detail::addAccessKind(world, gauge);
+  plum::detail::addAccessKind(world, gauge);  // once is enough
+  plum::detail::addAccessKind(world, {.matches = plum::detail::isAccessKind<Decoration>});
+  plum::detail::addAccessKind(world, {.matches = plum::detail::isAccessKind<Balloon>,
+                                      .describe = [](flecs::entity e, AccessBuild&) { return std::optional{plum::detail::accessGroup(e, AccessRole::Dialog)}; },
+                                      .owner = [](flecs::entity e) { return e.get<Balloon>().owner; }});
+  const flecs::entity e = add(window).set<Gauge>({});
+  const flecs::entity decoration = add(window).add<Decoration>();
+  const flecs::entity inside = plum::makeLabel(decoration, "* * *");
+  const flecs::entity balloon = add(root).set<Balloon>({.owner = e});
+  int clicks = 0;
+  e.observe<plum::Click>([&](plum::Click&) { ++clicks; });
+  frame();
+  access.connect();
+  access.actions = {{.action = AccessAction::Increment, .target = e.id()}, {.action = AccessAction::Click, .target = e.id()}};
+  frame();
+  EXPECT_EQ(access.tree[e.id()].name, "Gauge 1");
+  EXPECT_EQ(clicks, 1) << "what a kind does not take is done as usual";
+  EXPECT_FALSE(has(tree(), decoration));
+  EXPECT_FALSE(has(tree(), inside));
+  EXPECT_EQ(access.tree[e.id()].children, std::vector<std::uint64_t>{balloon.id()});
 }
 
 }  // namespace

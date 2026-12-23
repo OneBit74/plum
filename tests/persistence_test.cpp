@@ -10,6 +10,7 @@
 
 #include <map>
 
+#include "persist_kinds.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/layout.hpp"
@@ -111,6 +112,43 @@ TEST_F(PersistenceTest, AFreeWindowComesBackWhereItWasKeptInsideTheMainWindow) {
   const flecs::entity lost = makeWindow(nextRoot, {}).set<Persist>({"lost"});
   nextUi.update(nextRoot, {}, renderer);
   EXPECT_EQ(lost.get<Transform2D>().position, (glm::vec2{800 - 48, 0}));
+}
+
+struct Shelf {
+  std::string open;
+};
+
+// What a widget adds (persist_kinds.hpp): its state is kept like the engine's own.
+TEST_F(PersistenceTest, AnAddedKindKeepsItsStateAndMayLeaveOutThePosition) {
+  const auto keepShelves = [](flecs::world& w) {
+    detail::persistComponent<Shelf>(
+        w,
+        [](flecs::entity e, const Persist& persist, const SettingsStore& saved) {
+          if (auto open = saved.value(detail::persistKey(persist, "open"))) {
+            e.set<Shelf>({std::move(*open)});
+          }
+        },
+        [](flecs::entity e, const Persist& persist, SettingsStore& saved) {
+          saved.setValue(detail::persistKey(persist, "open"), e.get<Shelf>().open);
+        },
+        true);
+  };
+  keepShelves(world);
+  SettingsStore store;
+  ui.setSettings(&store);
+  world.entity().child_of(root).set<Transform2D>({.position = {5, 6}}).set<Shelf>({"books"}).set<Persist>({"shelf"});
+  frame(0.0F);
+  EXPECT_EQ(store.value("shelf/open"), "books");
+  EXPECT_FALSE(store.value("shelf/position"));
+
+  flecs::world next;
+  UiSystem nextUi{next};
+  keepShelves(next);
+  nextUi.setSettings(&store);
+  const flecs::entity nextRoot = next.entity().set<Transform2D>({});
+  const flecs::entity again = next.entity().child_of(nextRoot).set<Transform2D>({}).set<Shelf>({}).set<Persist>({"shelf"});
+  nextUi.update(nextRoot, {}, renderer);
+  EXPECT_EQ(again.get<Shelf>().open, "books");
 }
 
 TEST_F(PersistenceTest, TwoEntitiesWithOneKeyAreReported) {

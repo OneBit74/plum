@@ -12,7 +12,6 @@
 #include "describe.hpp"
 #include "value_json.hpp"
 #include "plum/ecs/layout.hpp"
-#include "plum/ecs/templates.hpp"
 
 namespace plum {
 namespace {
@@ -22,8 +21,12 @@ constexpr std::array<std::string_view, 10> kGroups{"Placement", "Layout", "Visua
                                                    "Input", "Focus and keys", "Controls", "Panels",
                                                    "Popups and windows", "Other"};
 
-// Marks a world whose components are described.
-struct ReflectionRegistered {};
+// World singleton: what was added to it (describe.hpp) and whether its components are described.
+struct ReflectionAreas {
+  std::vector<void (*)(flecs::world&)> descriptions;
+  std::vector<void (*)(flecs::entity)> written;
+  bool described{false};
+};
 
 void registerValueTypes(flecs::world& world) {
   world.component<std::string>()
@@ -51,21 +54,42 @@ void registerValueTypes(flecs::world& world) {
 }  // namespace
 
 void registerReflection(flecs::world& world) {
-  if (world.has<ReflectionRegistered>()) {
+  if (const ReflectionAreas* areas = world.try_get<ReflectionAreas>(); areas != nullptr && areas->described) {
     return;
   }
+  detail::addEngineAreas(world);
+  // From here on added descriptions run at once; also ends the recursion of descriptions that
+  // use reflect().
+  world.ensure<ReflectionAreas>().described = true;
   world.component<Reflection>();
   world.component<OptionalType>();
   world.component<ColorMembers>();
-  world.add<ReflectionRegistered>();
   registerValueTypes(world);
   detail::internal<Reflection, OptionalType, ColorMembers>(world);
   detail::describeCore(world);
-  detail::describeWidgets(world);
-  detail::describeAccessibility(world);
-  detail::describeNativeWindows(world);
-  detail::describePersistence(world);
-  detail::describeTemplates(world);
+  // A copy: a description may add others.
+  const std::vector<void (*)(flecs::world&)> descriptions = world.get<ReflectionAreas>().descriptions;
+  for (const auto describe : descriptions) {
+    describe(world);
+  }
+}
+
+void detail::addDescriptions(flecs::world& world, void (*describe)(flecs::world& world)) {
+  ReflectionAreas& areas = world.ensure<ReflectionAreas>();
+  if (std::ranges::contains(areas.descriptions, describe)) {
+    return;
+  }
+  areas.descriptions.push_back(describe);
+  if (areas.described) {
+    describe(world);
+  }
+}
+
+void detail::addFieldWritten(flecs::world& world, void (*written)(flecs::entity entity)) {
+  auto& all = world.ensure<ReflectionAreas>().written;
+  if (!std::ranges::contains(all, written)) {
+    all.push_back(written);
+  }
 }
 
 void markColors(flecs::entity type, std::initializer_list<std::string_view> members) {
@@ -154,8 +178,10 @@ bool writeField(flecs::entity entity, flecs::entity component, std::string_view 
   copy.copyTo(field->pointer);
   entity.modified(component);
   markLayoutDirty(entity);
-  if (entity.has(flecs::Prefab)) {
-    templateChanged(entity);  // a template's entity: its instances follow
+  if (const ReflectionAreas* areas = world.try_get<ReflectionAreas>()) {
+    for (const auto written : areas->written) {
+      written(entity);
+    }
   }
   return true;
 }

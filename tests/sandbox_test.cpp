@@ -406,6 +406,14 @@ TEST_F(SandboxTest, TheZoomPadPansByWheelAndZoomsWithControl) {
   EXPECT_GT(std::stoi(zoom[1]), 100);
 }
 
+TEST_F(SandboxTest, AStatusLineIsALiveRegionThatChanges) {
+  galleryPage(7, "Screen reader");
+  click("AccessSave");
+  expectReport("accessibility status \"Saved 1\"");
+  click("AccessSave");
+  expectReport("accessibility status \"Saved 2\"");
+}
+
 TEST_F(SandboxTest, MarkersArriveByTransitionAndSpring) {
   galleryPage(8, "Animation");
   press(Key::Tab);

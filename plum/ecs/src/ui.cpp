@@ -18,6 +18,7 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/ecs/theme.hpp"
+#include "access_kinds.hpp"
 #include "entity_tree_walk.hpp"
 #include "in_page_windows.hpp"
 #include "native_window_host.hpp"
@@ -87,6 +88,8 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   const UiInput& input = frameInput;
 #endif
   flecs::world world = root.world();
+  // Before anything is updated: widgets do not reuse entities for other items while it is on.
+  detail::setAccessConnected(world, accessConnected());
   updateWorldState(root, input.seconds, renderer);
   syncNativeWindows(root, renderer);
   updateModals(world);  // modals onto the top layer, before anything picks
@@ -324,6 +327,10 @@ void UiSystem::updateTextInput(std::vector<Frame>& frames) {
   }
 }
 
+bool UiSystem::accessConnected() const {
+  return (access_ != nullptr && accessMain_ && access_->active()) || natives_->accessConnected();
+}
+
 void UiSystem::sendAccessTrees(flecs::entity root, IRenderer& renderer) {
   if (access_ != nullptr && accessMain_ && access_->active()) {
     accessTree_.send(root, *access_, renderer.contentScale(), main_.focus.focused());
@@ -391,7 +398,7 @@ FocusManager* UiSystem::focus(flecs::entity window) {
   return native != nullptr ? &native->input->focus : nullptr;
 }
 
-float UiSystem::nextFrameIn(flecs::world world) {
+float UiSystem::nextFrameIn(const flecs::world& world) {
   const float in = takeFrameDemand(world);
   return statesChangedSinceBindings(world) ? 0.0F : in;
 }
