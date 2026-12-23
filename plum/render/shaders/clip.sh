@@ -32,8 +32,8 @@ float clipUnitsPerPixel(vec2 p)
 }
 
 // How much of the pixel the clip chain keeps (0..1). `positionAndClip` = (window position,
-// clip row, -). Each level: its rect, then its shape if it has one, each antialiased over
-// one pixel (pixel-aligned edges stay hard).
+// clip row, free for the shader). Each level: its rect, then its shape if it has one, each
+// antialiased over one pixel (pixel-aligned edges stay hard).
 float clipCoverage(vec4 positionAndClip)
 {
 	vec2 p = positionAndClip.xy;

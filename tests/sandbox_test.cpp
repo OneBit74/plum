@@ -414,6 +414,15 @@ TEST_F(SandboxTest, AStatusLineIsALiveRegionThatChanges) {
   expectReport("accessibility status \"Saved 2\"");
 }
 
+TEST_F(SandboxTest, TheSmallTextSizesFitTheTextPage) {
+  galleryPage(3, "Text");
+  frame();
+  const glm::vec2 end = at("TextSizes", {1.0F, 1.0F});
+  const glm::vec2 page = at("GalleryTabs", {1.0F, 1.0F});
+  EXPECT_LE(end.x, page.x);
+  EXPECT_LE(end.y, page.y);
+}
+
 TEST_F(SandboxTest, MarkersArriveByTransitionAndSpring) {
   galleryPage(8, "Animation");
   press(Key::Tab);

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/text/font_face.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <stdexcept>
 #include <string>
@@ -87,6 +88,17 @@ GlyphOutline decompose(FT_Outline& outline, float scale) {
   return {.contours = std::move(decomposer.contours)};
 }
 
+// The highest point of an outline above the baseline (0 without one).
+float outlineTop(const GlyphOutline& outline) {
+  float top = 0.0F;
+  for (const std::vector<QuadCurve>& contour : outline.contours) {
+    for (const QuadCurve& curve : contour) {
+      top = std::max(top, curve.p2.y);
+    }
+  }
+  return top;
+}
+
 }  // namespace
 
 struct FontFace::Impl {
@@ -132,6 +144,10 @@ FontFace::FontFace(const std::filesystem::path& path) : impl_(std::make_unique<I
   const auto* os2 = static_cast<const TT_OS2*>(FT_Get_Sfnt_Table(face, FT_SFNT_OS2));
   if (os2 != nullptr && os2->version >= 2 && os2->version != 0xFFFFU) {
     m.capHeight = static_cast<float>(os2->sCapHeight) / unitsPerEm;
+    m.xHeight = std::max(static_cast<float>(os2->sxHeight) / unitsPerEm, 0.0F);
+  }
+  if (const std::uint32_t x = glyphIndex(U'x'); m.xHeight <= 0.0F && x != 0) {
+    m.xHeight = outlineTop(loadGlyph(x));
   }
 }
 

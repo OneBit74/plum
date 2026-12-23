@@ -386,10 +386,18 @@ class BgfxRenderer final : public IRenderer {
     }
     SlugFont& font = *fonts_[text.font].font;
     // Shapes the text and builds missing glyphs (re-uploaded in endFrame() if any).
-    const std::vector<GlyphQuad> glyphs = layoutText(font, text.utf8, text.position,
-                                                     text.size,
-                                                     minScale(text.transform) * current().contentScale,
-                                                     text.features);
+    const float scale = minScale(text.transform) * current().contentScale;
+    // Text that is only moved is fitted to the pixel rows. Zoomed and turned text stays
+    // exact: fitted, it would wobble while the zoom or the angle changes.
+    const VerticalFit fit = isTranslation(text.transform)
+                                ? fitVertically(font.metrics(), text.size, current().contentScale, text.transform[2][1])
+                                : VerticalFit{};
+    std::vector<GlyphQuad> glyphs = layoutText(font, text.utf8, text.position, text.size, scale, text.features, fit);
+    // Darkening fades with the size on screen, so it applies while zooming as well.
+    const float darkening = stemDarkening(text.size * scale);
+    for (GlyphQuad& quad : glyphs) {
+      quad.darkening = darkening;
+    }
     if (font.fallbacks().empty()) {
       list().addGlyphs(glyphs, text.color, text.layer, text.z,
                           static_cast<MaterialId>(kFirstFontMaterial + text.font), text.transform,
@@ -398,7 +406,9 @@ class BgfxRenderer final : public IRenderer {
     }
     // Fallback glyphs live in their own font's textures: one submission per font.
     std::vector<GlyphQuad> group;
-    for (std::uint8_t index = 0; index <= font.fallbacks().size(); ++index) {
+    const std::size_t chained = std::min<std::size_t>(font.fallbacks().size(), 254);  // as shaping uses them
+    for (std::size_t i = 0; i <= chained; ++i) {
+      const auto index = static_cast<std::uint8_t>(i);
       group.clear();
       for (const GlyphQuad& quad : glyphs) {
         if (quad.font == index) {

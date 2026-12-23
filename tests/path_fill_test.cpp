@@ -67,6 +67,7 @@ TEST(PathFillTest, EqualShapesShareAGlyphWhereverTheyAre) {
   const auto qa = fills.quadFor(a, glm::mat3{1.0F});
   const auto qb = fills.quadFor(b, glm::mat3{1.0F});
   ASSERT_TRUE(qa && qb);
+  EXPECT_EQ(qa->darkening, 0.0F);  // stem darkening is for small text only
   EXPECT_EQ(qa->glyph, qb->glyph);
   EXPECT_EQ(fills.size(), 1U);
   // The quads cover their own shape, a pixel larger (bounds are half floats).

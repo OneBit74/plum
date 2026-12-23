@@ -287,7 +287,7 @@ void layoutPage(flecs::entity tabs) {
       .observe<DragEnd>([box](DragEnd&) { report("layout box %.0f wide", box.get<LayoutRect>().size.x); });
 }
 
-// Text alignment, a font by path and a right-to-left label.
+// Text alignment, small sizes, a font by path and a right-to-left label.
 void textPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   for (const auto& [name, align] : {std::pair{"Start", TextAlign::Start}, std::pair{"Center", TextAlign::Center},
@@ -309,10 +309,16 @@ void textPage(flecs::entity tabs) {
                   .placeholder = "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E, \xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4, \xE4\xB8\xAD\xE6\x96\x87 (input method)"})
       .observe<TextComposition>([](TextComposition& composition) { report("composing \"%s\"", composition.text.c_str()); })
       .observe<TextSubmitted>([](flecs::entity self) { report("composed \"%s\"", self.get<TextField>().text().c_str()); });
+  // Small sizes: fitted to the screen's pixel rows, most visible at 1x (PLUM_CONTENT_SCALE=1).
+  const flecs::entity sizes = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 10}, Anchor{"TextSizes"});
+  for (const int size : {10, 11, 12, 13, 14}) {
+    makeLabel(sizes, std::to_string(size) + " px", static_cast<float>(size));
+  }
   // The same family from its CFF (cubic) file, by path; and Hebrew from its own font: a
   // right-to-left line, so Start is the right edge.
-  makeLabel(p, "Inter from its .otf file (fontPath)", kTextSize).ensure<TextVisual>().fontPath = "fonts/Inter-Regular.otf";
-  TextVisual& hebrew = makeLabel(p, "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D", kTextSize)
+  const flecs::entity fonts = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8});
+  makeLabel(fonts, "Inter .otf (fontPath)", kTextSize).ensure<TextVisual>().fontPath = "fonts/Inter-Regular.otf";
+  TextVisual& hebrew = makeLabel(fonts, "\xD7\xA9\xD7\x9C\xD7\x95\xD7\x9D \xD7\xA2\xD7\x95\xD7\x9C\xD7\x9D", kTextSize)
                            .set<LayoutItem>({SizeRule::grow(), SizeRule::fit()})
                            .ensure<TextVisual>();
   hebrew.fontPath = "fonts/NotoSansHebrew-Regular.ttf";

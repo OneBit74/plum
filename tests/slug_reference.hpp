@@ -162,4 +162,9 @@ inline float render(const SlugFontData& font, const SlugGlyph& glyph, glm::vec2 
   return calcCoverage(xcov, ycov, xwgt, ywgt);
 }
 
+/// The shader's last step: stem darkening of small text (see stemDarkening()).
+inline float darken(float coverage, float amount) {
+  return coverage + (amount * coverage * (1.0F - coverage));
+}
+
 }  // namespace plum::slug_reference

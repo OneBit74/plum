@@ -121,6 +121,16 @@ in the same commit (see `CLAUDE.md`).
   curves-per-band; identical neighbouring band lists are shared. Each contour and each
   glyph's band block stay in one texture row (the shader reads `x + i` without wrapping).
   Textures only grow (glyphs on demand); new rows are uploaded with partial updates.
+- **Small text on the pixel rows** (`fitVertically`, `stemDarkening` in `text_layout.cpp`;
+  applied by `BgfxRenderer::drawText`). No hinting: when the transform only moves, each
+  baseline is rounded to a physical pixel edge and glyph heights are multiplied by
+  round(x-height) / x-height, both in physical pixels (up from a fraction of 0.4; at most
+  ±10 %). The stretch is full up to 20 physical pixels per em and fades to none at 28, where
+  the rounding of the baseline ends too. The x-height is OS/2 `sxHeight`, else the top of
+  "x"; fonts with neither are drawn exactly. The quad changes, not the em coordinates, so the
+  shader needs to know nothing. Darkening is the shader's last step, c + d c (1 − c) on the
+  coverage c, with d per vertex: 0.4 up to 13 physical pixels per em, 0 from 18 (and always 0
+  for path fills).
 - **Cubic → quadratic.** CFF cubics are subdivided recursively until a quadratic
   approximates each piece within 1/4096 em.
 - **Shaping.** HarfBuzz per item; results cached in a hash map from (features, text) to a

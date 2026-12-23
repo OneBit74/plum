@@ -48,7 +48,8 @@ struct GlyphVertex {
   glm::vec4 banding{};  // band scale and offset (TexCoord1)
   glm::vec4 glyph{};    // band location x, y and band max x, y as floats (TexCoord2)
   std::uint32_t abgr{};
-  float clip{};  // row in the clip table (TexCoord3), 0: none
+  float darkening{};  // see stemDarkening() (TexCoord3 x); 0 for path fills
+  float clip{};       // row in the clip table (TexCoord3 y), 0: none
 };
 
 /// Matches the bgfx image layout: Position, TexCoord0 and Color0 (premultiplied tint).

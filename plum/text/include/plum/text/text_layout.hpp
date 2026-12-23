@@ -20,11 +20,46 @@ struct GlyphQuad {
   glm::vec2 emMax{};      // em coords at the top-right corner
   const SlugGlyph* glyph{};
   std::uint8_t font{};  // chain index: 0 = the laid-out font, n = its fallback n - 1
+  float darkening{};    // stem darkening (see stemDarkening()); 0: the exact coverage
 };
 
 /// Pixels each glyph quad grows by on every side. Slug's reference vertex shader dilates
 /// along the projected normal; for unrotated, unscaled 2D text a fixed margin is enough.
 inline constexpr float kGlyphDilationPixels = 1.0F;
+
+/// How small text is fitted to the physical pixel rows, vertically only: each baseline goes
+/// to a pixel edge and glyphs are stretched a little around it, so that the x-height is a
+/// whole number of pixels too. Advances stay, so widths, carets and selections do not depend
+/// on it. The default changes nothing.
+struct VerticalFit {
+  float stretch{1.0F};         // glyph heights above and below the baseline times this
+  float pixelsPerUnit{0.0F};   // physical pixels per layout unit; 0: baselines stay where they are
+  float originY{0.0F};         // where the layout's y = 0 is in the window (layout units)
+};
+
+/// Physical pixels per em up to which text is fitted fully; from there the stretch fades and
+/// at kFitEndSize text is left as it is.
+inline constexpr float kFitFullSize = 20.0F;
+inline constexpr float kFitEndSize = 28.0F;
+/// The most a glyph's height changes, up or down (reached by tiny text only, whose
+/// x-height then is not whole).
+inline constexpr float kMaxFitStretch = 0.1F;
+
+/// The fit for text of `pixelsPerEm` (layout units) that only moves on its way to the window,
+/// by `originY`. None for large text and for fonts without an x-height.
+[[nodiscard]] VerticalFit fitVertically(const FontMetrics& metrics, float pixelsPerEm, float pixelsPerUnit,
+                                        float originY);
+
+/// Physical pixels per em up to which stems are darkened fully, and where that has faded out.
+inline constexpr float kDarkeningFullSize = 13.0F;
+inline constexpr float kDarkeningEndSize = 18.0F;
+/// The full amount: a half-covered pixel gets a quarter of it on top of its 0.5.
+inline constexpr float kMaxDarkening = 0.4F;
+
+/// Stem darkening for a physical size: `d` in coverage + d * coverage * (1 - coverage), the
+/// text shader's last step. Thin stems of small text cover their pixels only partly and look
+/// washed out; full and empty pixels stay as they are.
+[[nodiscard]] float stemDarkening(float physicalPixelsPerEm);
 
 /// Size of a block of text, in pixels, as layoutText() would place it.
 struct TextMetrics {
@@ -44,10 +79,12 @@ struct TextMetrics {
 /// lacks show .notdef. Builds the glyphs it needs. Glyphs without an outline only advance
 /// the pen. `minScale`: smallest scale the quads will be drawn with afterwards (see
 /// minScale() in affine2d.hpp); the dilation grows to stay at least kGlyphDilationPixels
-/// on screen. `features`: OpenType features (see SlugFont::shape).
+/// on screen. `features`: OpenType features (see SlugFont::shape). `fit`: see VerticalFit;
+/// fallback glyphs take the laid-out font's, so a line keeps its proportions.
 [[nodiscard]] std::vector<GlyphQuad> layoutText(SlugFont& font, std::string_view utf8,
                                                 glm::vec2 origin, float pixelsPerEm,
                                                 float minScale = 1.0F,
-                                                std::string_view features = {});
+                                                std::string_view features = {},
+                                                const VerticalFit& fit = {});
 
 }  // namespace plum

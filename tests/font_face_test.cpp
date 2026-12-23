@@ -3,7 +3,13 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "plum/text/font_face.hpp"
 
@@ -78,6 +84,40 @@ TEST(FontFaceFormatsTest, TrueTypeAndCffAgreeOnMetricsAndAdvances) {
     EXPECT_NEAR(ttf.loadGlyph(ttf.glyphIndex(c)).advance, otf.loadGlyph(otf.glyphIndex(c)).advance,
                 1e-3F);
   }
+}
+
+// A copy of a test font whose OS/2 table gives no x-height.
+std::filesystem::path withoutXHeight(const std::string& name) {
+  std::ifstream in(kFonts / name, std::ios::binary);
+  std::vector<char> bytes{std::istreambuf_iterator<char>(in), {}};
+  const auto number = [&](std::size_t at, int size) {
+    std::uint32_t value = 0;
+    for (int i = 0; i < size; ++i) {
+      value = (value << 8U) | static_cast<unsigned char>(bytes.at(at + static_cast<std::size_t>(i)));
+    }
+    return value;
+  };
+  for (std::size_t record = 12; record < 12 + (std::size_t{16} * number(4, 2)); record += 16) {
+    if (std::string(&bytes.at(record), 4) == "OS/2") {
+      const std::size_t xHeight = number(record + 8, 4) + 86;
+      bytes.at(xHeight) = 0;
+      bytes.at(xHeight + 1) = 0;
+    }
+  }
+  std::filesystem::path path = std::filesystem::temp_directory_path() / ("plum-no-x-height-" + name);
+  std::ofstream(path, std::ios::binary).write(bytes.data(), static_cast<std::streamsize>(bytes.size()));
+  return path;
+}
+
+TEST(FontFaceTest, XHeightComesFromTheTableElseFromTheLetter) {
+  const float given = FontFace{kFonts / "Inter-Regular.ttf"}.metrics().xHeight;
+  EXPECT_NEAR(given, 1118.0F / 2048.0F, 1e-4F);
+  const std::filesystem::path measured = withoutXHeight("Inter-Regular.ttf");
+  EXPECT_NEAR(FontFace{measured}.metrics().xHeight, given, 2e-3F);
+  std::filesystem::remove(measured);
+  const std::filesystem::path neither = withoutXHeight("NotoSansHebrew-Regular.ttf");  // has no "x"
+  EXPECT_EQ(FontFace{neither}.metrics().xHeight, 0.0F);
+  std::filesystem::remove(neither);
 }
 
 TEST(FontFaceTest, ThrowsForMissingFile) {
