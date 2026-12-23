@@ -3969,7 +3969,7 @@ plum::makeButton(window, "Delete").observe<plum::Click>([messages, selection](pl
 });
 ```
 
-<img src="images/recipe-long-list.png" width="324" alt="A list of 10000 messages with several selected">
+<img src="images/recipe-long-list.png" width="324" alt="A list of 10000 messages with a button to delete the selected ones">
 <!-- /guide-example -->
 
 ### A scrolling list

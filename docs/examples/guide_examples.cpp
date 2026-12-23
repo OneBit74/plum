@@ -1007,7 +1007,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-modal", .title = "A modal dialog over a status label", .build = recipeModal},
       {.name = "recipe-bindings", .title = "Audio settings kept in States", .build = recipeBindings},
       {.name = "recipe-list", .title = "Errands kept in a State, one row per item", .build = recipeList},
-      {.name = "recipe-long-list", .title = "A list of 10000 messages with several selected", .build = recipeLongList, .pictureToCome = true},
+      {.name = "recipe-long-list", .title = "A list of 10000 messages with a button to delete the selected ones", .build = recipeLongList},
   };
   return all;
 }
