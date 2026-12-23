@@ -31,6 +31,7 @@
 #include "file_dialogs.hpp"
 #include "system_menu.hpp"
 #include "text_input.hpp"
+#include "window_system_choice.hpp"
 #if defined(__EMSCRIPTEN__)
 #include "web_files.hpp"
 #endif
@@ -106,16 +107,21 @@ class GlfwWindowSystem final : public IWindowSystem {
   INJECT(GlfwWindowSystem()) {
     glfwSetErrorCallback(onGlfwError);
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
-    // bgfx attaches to X11 windows directly. Under Wayland this runs through XWayland.
-    // TODO: native Wayland needs a wl_egl_window handed to bgfx.
-    glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
+    // On a Wayland desktop X11 runs through XWayland.
+    const detail::WindowSystemChoice choice = detail::windowSystemChoice(std::getenv("PLUM_WINDOW_SYSTEM"));
+    glfwInitHint(GLFW_PLATFORM, choice == detail::WindowSystemChoice::Wayland ? GLFW_PLATFORM_WAYLAND : GLFW_PLATFORM_X11);
 #endif
     detail::prepareTextInput();
 #if defined(__EMSCRIPTEN__)
     plum_watch_keys();
 #endif
     if (glfwInit() != GLFW_TRUE) {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+      throw std::runtime_error(detail::windowSystemFailure(choice, glfwPlatformSupported(GLFW_PLATFORM_WAYLAND) == GLFW_TRUE,
+                                                           std::getenv("WAYLAND_DISPLAY")));
+#else
       throw std::runtime_error("glfwInit failed");
+#endif
     }
 #if !defined(__EMSCRIPTEN__)
     listening_ = this;
@@ -141,6 +147,7 @@ class GlfwWindowSystem final : public IWindowSystem {
     return true;
 #endif
   }
+  [[nodiscard]] bool placesWindows() const override { return supportsWindows() && !detail::glfwOnWayland(); }
   [[nodiscard]] std::unique_ptr<IWindow> createWindow(const WindowConfig& config) override;
   void pollEvents() override;
   void waitEvents(double timeoutSeconds) override {
@@ -232,6 +239,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
     }
     glfwWindowHintString(GLFW_X11_CLASS_NAME, system.applicationId.c_str());  // empty: the title
     glfwWindowHintString(GLFW_X11_INSTANCE_NAME, system.applicationId.c_str());
+    glfwWindowHintString(GLFW_WAYLAND_APP_ID, system.applicationId.c_str());
 #endif
     window_ = glfwCreateWindow(config.width, config.height, config.title.c_str(), nullptr, nullptr);
     if (window_ == nullptr) {
@@ -246,7 +254,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
       detail::glfwSetOwner(window_, config.owner->nativeHandle());
     }
     if (config.visible) {
-      glfwShowWindow(window_);
+      detail::glfwShow(window_);
     }
     system_->add(this);
     if (config.fullscreen) {
@@ -531,12 +539,18 @@ class GlfwWindow final : public IWindow, public IClipboard {
   }
 
   [[nodiscard]] glm::vec2 screenPosition() const override {
+    if (detail::glfwOnWayland()) {
+      return glm::vec2{0.0F};  // GLFW reports an error for every question
+    }
     int x = 0;
     int y = 0;
     glfwGetWindowPos(window_, &x, &y);
     return {static_cast<float>(x), static_cast<float>(y)};
   }
   void setScreenPosition(glm::vec2 position) override {
+    if (detail::glfwOnWayland()) {
+      return;
+    }
     const glm::ivec2 at{glm::round(position)};
     const float scale = contentScale();
     glfwSetWindowPos(window_, at.x, at.y);
@@ -554,7 +568,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
     applyMinimumSize();
   }
   void setTitle(std::string_view title) override { glfwSetWindowTitle(window_, std::string{title}.c_str()); }
-  void setVisible(bool visible) override { visible ? glfwShowWindow(window_) : glfwHideWindow(window_); }
+  void setVisible(bool visible) override { visible ? detail::glfwShow(window_) : glfwHideWindow(window_); }
   void focus() override { glfwFocusWindow(window_); }
   void setTextInput(const std::optional<TextInputArea>& area) override {
     if (!area) {
@@ -590,15 +604,15 @@ class GlfwWindow final : public IWindow, public IClipboard {
 #if !defined(__EMSCRIPTEN__)
     if (fullscreen) {
       // The whole monitor showing most of the window; back to this place and size after.
-      int x = 0;
-      int y = 0;
       int width = 0;
       int height = 0;
-      glfwGetWindowPos(window_, &x, &y);
       glfwGetWindowSize(window_, &width, &height);
-      windowed_ = {.position = {static_cast<float>(x), static_cast<float>(y)},
-                   .size = {static_cast<float>(width), static_cast<float>(height)}};
-      GLFWmonitor* monitor = monitorShowing(windowed_);
+      windowed_ = {.position = screenPosition(), .size = { static_cast<float>(width),
+                                                           static_cast<float>(height) }};
+      GLFWmonitor* monitor = detail::glfwWaylandMonitor(window_);
+      if (monitor == nullptr) {
+        monitor = monitorShowing(windowed_);
+      }
       const GLFWvidmode* mode = monitor != nullptr ? glfwGetVideoMode(monitor) : nullptr;
       if (mode != nullptr) {
         glfwSetWindowMonitor(window_, monitor, 0, 0, mode->width, mode->height, mode->refreshRate);
@@ -625,6 +639,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
 #if defined(__EMSCRIPTEN__)
     return {};
 #else
+    if (detail::glfwOnWayland()) {
+      return {};
+    }
     const auto [content, before, after] = outline();
     if (before.y > 0.0F) {
       return {.position = content.position - before, .size = {content.size.x + before.x + after.x, before.y}};
@@ -746,6 +763,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
   // Puts the content's top-left at `position`, moved and shrunk so the window with its
   // frame stays inside a monitor's work area (none given: as it is).
   void place(glm::vec2 position, std::span<const Monitor> monitors) {
+    if (detail::glfwOnWayland()) {
+      return;  // the compositor's to do
+    }
     // First there, then measured: on a monitor with another scale the window and its frame
     // have another size in pixels (Windows). Fitting it in may take it to yet another one.
     glm::vec2 at = glm::round(position);

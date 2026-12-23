@@ -5,13 +5,18 @@
 #include <bit>
 #include <cstdint>
 
+#include "window_pixels_wayland.hpp"
+
 #include <X11/Xlib.h>
 #include <X11/Xutil.h>
 
 namespace plum::testing_support {
 
-std::optional<Screenshot> windowPixels(const IWindow& window) {
+std::optional<Screenshot> windowPixels(const IWindow& window, glm::ivec2 place) {
   const NativeWindowHandle handle = window.nativeHandle();
+  if (handle.kind == NativeWindowKind::Wayland) {
+    return waylandPixels(place, window.framebufferSize());
+  }
   auto* display = static_cast<Display*>(handle.display);
   const auto id = static_cast<::Window>(reinterpret_cast<std::uintptr_t>(handle.window));
   XWindowAttributes attributes{};

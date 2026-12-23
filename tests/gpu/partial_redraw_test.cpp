@@ -16,6 +16,7 @@
 
 #include <fruit/fruit.h>
 
+#include "test_windows.hpp"
 #include "plum/platform/window_component.hpp"
 #include "plum/render/affine2d.hpp"
 #include "plum/render/image_data.hpp"
@@ -29,7 +30,7 @@ using namespace plum;
 
 fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent() {
   return fruit::createComponent()
-      .registerProvider([] { return WindowConfig{.title = "partial redraw test", .width = 480, .height = 320, .visible = false}; })
+      .registerProvider([] { return WindowConfig{.title = "partial redraw test", .width = 480, .height = 320, .visible = testing_support::testWindowsShown()}; })
       .install(getWindowComponent)
       .install(getRendererComponentWith, ColorBlending::Srgb);  // what the expected colors are mixed with
 }
@@ -225,7 +226,7 @@ TEST(SurfacesTest, AScreenshotOfTheMainWindowIsNotOfAnotherOne) {
   IRenderer& renderer = *injector->get<IRenderer*>();
   IWindowSystem& system = *injector->get<IWindowSystem*>();
   const std::unique_ptr<IWindow> tool =
-      system.createWindow({.title = "tool", .width = 200, .height = 160, .visible = false});
+      system.createWindow({.title = "tool", .width = 200, .height = 160, .visible = testing_support::testWindowsShown()});
   ASSERT_NE(tool, nullptr);
   const SurfaceId second = renderer.addSurface(*tool);
   renderer.setPartialRedraw(true);
@@ -263,7 +264,7 @@ TEST(SurfacesTest, TwoWindowsShowTheirOwnDrawsAndClips) {
   IWindow& main = *injector->get<IWindow*>();
   IRenderer& renderer = *injector->get<IRenderer*>();
   IWindowSystem& system = *injector->get<IWindowSystem*>();
-  std::unique_ptr<IWindow> tool = system.createWindow({.title = "tool", .width = 200, .height = 160, .visible = false});
+  std::unique_ptr<IWindow> tool = system.createWindow({.title = "tool", .width = 200, .height = 160, .visible = testing_support::testWindowsShown()});
   ASSERT_NE(tool, nullptr);
   const SurfaceId second = renderer.addSurface(*tool);
   EXPECT_NE(second, kMainSurface);

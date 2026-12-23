@@ -78,7 +78,8 @@ void registerPersistenceComponents(flecs::world& world);
 [[nodiscard]] WindowConfig restoredWindowConfig(const SettingsStore& store, std::string_view key, WindowConfig config);
 /// Saves `window`'s position, size, maximized and full-screen state under `key` (skipped
 /// while it cannot be seen; position and size also while maximized or in full screen).
-void saveWindowGeometry(const IWindow& window, SettingsStore& store, std::string_view key);
+/// `placed`: IWindowSystem::placesWindows(); without, a position saved before stays.
+void saveWindowGeometry(const IWindow& window, SettingsStore& store, std::string_view key, bool placed = true);
 
 // The steps UiSystem::update runs with settings (see there).
 

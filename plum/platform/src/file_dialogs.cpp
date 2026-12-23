@@ -44,7 +44,11 @@ void FileDialogs::show(FileDialogKind kind, const FileDialogOptions& options, Fi
   DialogRequest request{.kind = kind, .options = options};
   // A dialog cannot hang on a window that is hidden or minimized: nobody would see it.
   if (options.owner != nullptr && options.owner->isVisible()) {
-    request.owner = options.owner->nativeHandle();
+    // Dialogs know owners of the platform's own kind only (Wayland's portal wants a name that
+    // xdg-foreign gives).
+    if (const NativeWindowHandle owner = options.owner->nativeHandle(); owner.kind == NativeWindowKind::Default) {
+      request.owner = owner;
+    }
   }
   request.options.owner = nullptr;
   if (!options.folder.empty()) {

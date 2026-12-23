@@ -22,10 +22,14 @@ namespace {
 using namespace plum;
 using testing_support::windowPixels;
 
+// Also in tools/wayland-test.sh, where the compositor has to be told.
+constexpr glm::ivec2 kMainPlace{40, 60};
+constexpr glm::ivec2 kToolPlace{640, 60};
+
 fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent() {
   return fruit::createComponent()
       .registerProvider([] {
-        return WindowConfig{.title = "main", .width = 480, .height = 320, .position = glm::vec2{40, 60}};
+        return WindowConfig{.title = "main", .width = 480, .height = 320, .position = kMainPlace};
       })
       .install(getWindowComponent)
       .install(getRendererComponent);
@@ -60,7 +64,7 @@ class WindowContentTest : public ::testing::Test {
     system = injector_->get<IWindowSystem*>();
     renderer = injector_->get<IRenderer*>();
     // Beside the main window: X11 keeps no picture of what another window covers.
-    tool = system->createWindow({.title = "tool", .width = 200, .height = 160, .position = glm::vec2{640, 60}});
+    tool = system->createWindow({.title = "tool", .width = 200, .height = 160, .position = kToolPlace});
     ASSERT_NE(tool, nullptr);
     toolSurface = renderer->addSurface(*tool);
     renderer->setPartialRedraw(true);
@@ -93,10 +97,10 @@ class WindowContentTest : public ::testing::Test {
   }
   // The window's picture once `at` has `color` (presenting reaches the X server a little
   // later), else as it is after two seconds.
-  static std::optional<Screenshot> pictureWith(const IWindow& window, glm::vec2 at, glm::ivec3 color) {
+  static std::optional<Screenshot> pictureWith(const IWindow& window, glm::ivec2 place, glm::vec2 at, glm::ivec3 color) {
     std::optional<Screenshot> shot;
     for (int i = 0; i < 200; ++i) {
-      shot = windowPixels(window);
+      shot = windowPixels(window, place);
       if (shot && pixelAt(*shot, at) == color) {
         break;
       }
@@ -105,10 +109,10 @@ class WindowContentTest : public ::testing::Test {
     return shot;
   }
   [[nodiscard]] std::optional<Screenshot> mainPicture() const {
-    return pictureWith(*main, {40 + (20 * mainStep), 200}, {0, 255, 0});
+    return pictureWith(*main, kMainPlace, {40 + (20 * mainStep), 200}, {0, 255, 0});
   }
   [[nodiscard]] std::optional<Screenshot> toolPicture() const {
-    return pictureWith(*tool, {20 + (10 * toolStep), 80}, {0, 0, 255});
+    return pictureWith(*tool, kToolPlace, {20 + (10 * toolStep), 80}, {0, 0, 255});
   }
 
   IWindow* main{nullptr};
@@ -140,7 +144,7 @@ TEST_F(WindowContentTest, AWindowKeepsItsPictureWhileAnotherOnePresents) {
     toolBefore = toolPicture();
     ASSERT_TRUE(toolBefore);
     EXPECT_EQ(pixelAt(*toolBefore, {20 + (10 * i), 80}), glm::ivec3(0, 0, 255)) << "tool window, change " << i;
-    const std::optional<Screenshot> now = windowPixels(*main);
+    const std::optional<Screenshot> now = windowPixels(*main, kMainPlace);
     ASSERT_TRUE(now);
     EXPECT_EQ(differences(*now, *mainBefore), 0U) << "the main window changed with the tool window's change " << i;
   }
@@ -152,7 +156,7 @@ TEST_F(WindowContentTest, AWindowKeepsItsPictureWhileAnotherOnePresents) {
     mainNow = mainPicture();
     ASSERT_TRUE(mainNow);
     EXPECT_EQ(pixelAt(*mainNow, {40 + (20 * i), 200}), glm::ivec3(0, 255, 0)) << "main window, change " << i;
-    const std::optional<Screenshot> now = windowPixels(*tool);
+    const std::optional<Screenshot> now = windowPixels(*tool, kToolPlace);
     ASSERT_TRUE(now);
     EXPECT_EQ(differences(*now, *toolBefore), 0U) << "the tool window changed with the main window's change " << i;
   }
@@ -161,8 +165,8 @@ TEST_F(WindowContentTest, AWindowKeepsItsPictureWhileAnotherOnePresents) {
     frame();
     EXPECT_FALSE(renderer->stats().presented);
   }
-  EXPECT_EQ(differences(*windowPixels(*main), *mainNow), 0U);
-  EXPECT_EQ(differences(*windowPixels(*tool), *toolBefore), 0U);
+  EXPECT_EQ(differences(*windowPixels(*main, kMainPlace), *mainNow), 0U);
+  EXPECT_EQ(differences(*windowPixels(*tool, kToolPlace), *toolBefore), 0U);
 
   // What the X server shows after all those partly drawn frames is the frame.
   std::optional<Screenshot> mainShot;

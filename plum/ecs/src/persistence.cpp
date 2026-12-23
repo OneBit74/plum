@@ -162,7 +162,7 @@ WindowConfig restoredWindowConfig(const SettingsStore& store, std::string_view k
   return config;
 }
 
-void saveWindowGeometry(const IWindow& window, SettingsStore& store, std::string_view key) {
+void saveWindowGeometry(const IWindow& window, SettingsStore& store, std::string_view key, bool placed) {
   if (!window.isVisible()) {
     return;  // minimized: its geometry is not the one to come back to
   }
@@ -181,7 +181,11 @@ void saveWindowGeometry(const IWindow& window, SettingsStore& store, std::string
   if (maximized || fullscreen) {
     return;  // the place and size it returns to stay saved
   }
-  store.set(prefix + "/position", window.screenPosition());
+  if (placed) {
+    store.set(prefix + "/position", window.screenPosition());
+  } else {
+    static_cast<void>(store.get<glm::vec2>(prefix + "/position"));  // used: kept for a run that has places
+  }
   store.set(prefix + "/size",
             glm::round(glm::vec2{static_cast<float>(pixels.width), static_cast<float>(pixels.height)} / scale));
 }

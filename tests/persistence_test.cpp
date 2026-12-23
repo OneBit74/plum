@@ -572,6 +572,25 @@ TEST_F(PersistenceTest, TheMainWindowIsSavedUnderItsKeyAndOpensFromIt) {
   EXPECT_FALSE(fresh.position);
 }
 
+// As on Wayland, where the window says (0, 0) wherever it is.
+TEST_F(PersistenceTest, WithoutPlacesTheSavedOneStays) {
+  saved = {{"window/main/position", "50 60"}, {"window/main/size", "1000 700"}};
+  testing_support::FakeWindowSystem system(1.0F);
+  system.places = false;
+  testing_support::FakeWindow mainWindow({.width = 640, .height = 480, .position = glm::vec2{0, 0}}, 1.0F);
+  ui.setWindowSystem(&system, &mainWindow);
+  {
+    SettingsStore store(std::make_unique<MapBackend>(&saved, 0.0));
+    ui.setSettings(&store, "window/main");
+    frame(0.0F);
+    frame(1.0F);
+    store.flush();
+    ui.setSettings(nullptr);
+  }
+  EXPECT_EQ(saved.at("window/main/position"), "50 60");  // for a run that has places
+  EXPECT_EQ(saved.at("window/main/size"), "640 480");
+}
+
 // Tabs A, B, C with a page each, detachable, kept under "tabs".
 flecs::entity makeDetachableTabs(flecs::entity root) {
   const flecs::entity tabs = root.world().entity().child_of(makeWindow(root, {}))

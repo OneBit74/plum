@@ -22,6 +22,7 @@
 
 #include <fruit/fruit.h>
 
+#include "test_windows.hpp"
 #include "plum/platform/window_component.hpp"
 #include "plum/render/affine2d.hpp"
 #include "plum/render/color_blending.hpp"
@@ -46,7 +47,7 @@ class GpuMaterialTest : public ::testing::TestWithParam<ColorBlending> {
 
   static fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent(ColorBlending blending) {
     return fruit::createComponent()
-        .registerProvider([] { return WindowConfig{.title = "material test", .width = kWidth, .height = kHeight, .visible = false}; })
+        .registerProvider([] { return WindowConfig{.title = "material test", .width = kWidth, .height = kHeight, .visible = testing_support::testWindowsShown()}; })
         .install(getWindowComponent)
         .install(getRendererComponentWith, blending);
   }
@@ -370,7 +371,7 @@ TEST_P(GpuMaterialTest, PartialRedrawsWindowsAndTexturesShowTheSame) {
   EXPECT_LE(maxError(through, wholly), 1);
 
   IWindowSystem& system = *services->get<IWindowSystem*>();
-  const std::unique_ptr<IWindow> second = system.createWindow({.title = "material test 2", .width = kWidth, .height = kHeight, .visible = false});
+  const std::unique_ptr<IWindow> second = system.createWindow({.title = "material test 2", .width = kWidth, .height = kHeight, .visible = testing_support::testWindowsShown()});
   const SurfaceId surface = renderer->addSurface(*second);
   std::optional<Screenshot> other;
   for (int i = 0; i < 30 && !other; ++i) {

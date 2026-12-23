@@ -185,7 +185,8 @@ void openMirror(const flecs::world& world, const Settings& settings) {
     report("mirror %s", maximized ? "maximized" : "restored");
   });
   // A window whose title bar is out of reach comes back by itself (ScreenGuard).
-  if (ownWindow) {
+  // Not on Wayland, where windows have no place a program knows.
+  if (ownWindow && windowSystem->placesWindows()) {
     makeButton(buttons, "Send away").set<Anchor>({"MirrorAway"}).observe<Click>([mirror](Click&) {
       mirror.ensure<NativeWindow>().position = kAway;
       mirror.world().ensure<OpenMirror>().away = true;
@@ -211,8 +212,12 @@ void updateMirror(const flecs::world& world) {
   }
   const glm::vec2 at = window->screenPosition();
   char line[96];
-  std::snprintf(line, sizeof line, "This window: at %.0f, %.0f, scale %.2f", static_cast<double>(at.x),
-                static_cast<double>(at.y), static_cast<double>(window->contentScale()));
+  if (windowSystem != nullptr && !windowSystem->placesWindows()) {
+    std::snprintf(line, sizeof line, "This window: place unknown, scale %.2f", static_cast<double>(window->contentScale()));
+  } else {
+    std::snprintf(line, sizeof line, "This window: at %.0f, %.0f, scale %.2f", static_cast<double>(at.x),
+                  static_cast<double>(at.y), static_cast<double>(window->contentScale()));
+  }
   if (open->place.get<TextVisual>().text != line) {
     open->place.ensure<TextVisual>().text = line;
     requestFrame(world);

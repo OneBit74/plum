@@ -705,6 +705,85 @@ TEST_F(NativeWindowTest, ATabDraggedFromItsWindowShowsWhereItLandsAlsoInAnEmptie
   EXPECT_EQ(tabs.get<plum::Tabs>().labels, std::vector<std::string>{"Three"});
 }
 
+// As on Wayland: every window says it is at (0, 0), and there is no place to give it.
+TEST_F(NativeWindowTest, WithoutPlacesWindowsAreNeitherPlacedNorReadBack) {
+  system.places = false;
+  system.opensAt = glm::vec2{0, 0};
+  system.setDisplays({{.name = "one", .size = {1000, 800}, .workSize = {1000, 800}, .primary = true}});
+  const flecs::entity saved = plum::makeNativeWindow(world, {.title = "Saved", .size = {300, 200}, .position = glm::vec2{700, 80}});
+  const flecs::entity fresh = plum::makeNativeWindow(world, {.title = "Fresh", .size = {300, 200}});
+  frame();
+  frame();
+  ASSERT_EQ(system.made.size(), 2U);
+  EXPECT_FALSE(system.made[0]->config.position);
+  EXPECT_FALSE(system.made[1]->config.position);
+  EXPECT_EQ(saved.get<plum::NativeWindow>().position, glm::vec2(700, 80));  // for a run that has places
+  EXPECT_FALSE(fresh.get<plum::NativeWindow>().position);
+  saved.ensure<plum::NativeWindow>().position = glm::vec2{5, 6};
+  system.setDisplays({{.name = "other", .size = {500, 400}, .workSize = {500, 400}, .primary = true}});
+  frame();
+  for (const FakeWindow* window : system.made) {
+    EXPECT_EQ(window->place, glm::vec2(0, 0));
+    EXPECT_EQ(window->movedOntoScreen, 0);
+  }
+  // The rest follows as everywhere.
+  system.made[0]->setSize({400, 300});
+  frame();
+  EXPECT_EQ(saved.get<plum::NativeWindow>().size, glm::vec2(400, 300));
+  // A point of one window lies in no other.
+  const glm::vec2 point = plum::toScreen(saved, {30, 40});
+  EXPECT_EQ(plum::fromScreen(saved, point), glm::vec2(30, 40));
+  EXPECT_GT(glm::distance(plum::fromScreen(fresh, point), glm::vec2(0)), 10000.0F);
+  EXPECT_GT(glm::distance(plum::fromScreen(root, point), glm::vec2(0)), 10000.0F);
+}
+
+TEST_F(NativeWindowTest, WithoutPlacesATornOffTabIsNotDroppedOnAnotherWindow) {
+  system.places = false;
+  system.opensAt = glm::vec2{0, 0};
+  const flecs::entity tabs = plum::spawn(plum::makeWindow(root, {.width = plum::SizeRule::fixed(400)}),
+                                         plum::Tabs{.labels = {"One", "Two"}, .detachable = true, .group = "docs"});
+  plum::makeLabel(tabs, "page one");
+  plum::makeLabel(tabs, "page two");
+  int detaches = 0;
+  int moves = 0;
+  tabs.observe<plum::TabDetachRequested>([&](plum::TabDetachRequested&) { ++detaches; });
+  tabs.observe<plum::TabMoveRequested>([&](plum::TabMoveRequested&) { ++moves; });
+  frame();
+  const flecs::entity detached = plum::detachTab(tabs, 1, {300, 300});
+  frame();
+  frame();
+  ASSERT_EQ(system.made.size(), 1U);
+  const auto firstTab = [this](flecs::entity window) {
+    flecs::entity found;
+    world.each([&](flecs::entity tab, const plum::Tab&) {
+      if (!found.is_valid() && plum::windowRootOf(tab) == window) {
+        found = tab;
+      }
+    });
+    return found;
+  };
+  const auto center = [](flecs::entity e) {
+    return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{e.get<plum::LayoutRect>().size * 0.5F, 1.0F}};
+  };
+  // From its window to where the main window's bar would be if both began at the same place,
+  // by way of far below: that is far enough from its own bar in any case.
+  FakeWindow& window = *system.made[0];
+  const glm::vec2 grab = center(firstTab(detached));
+  const glm::vec2 out = center(firstTab(root)) + glm::vec2{0, 0};
+  const glm::vec2 target = glm::distance(out, grab) > 60.0F ? out : grab + glm::vec2{0, 200};
+  window.pointerState = {.position = grab, .primaryDown = true, .inside = true};
+  frame();
+  window.pointerState = {.position = grab + glm::vec2{20, 20}, .primaryDown = true, .inside = true};
+  frame();
+  window.pointerState = {.position = target, .primaryDown = true, .inside = true};
+  frame();
+  frame();
+  window.pointerState = {.position = target, .inside = true};
+  frame();
+  EXPECT_EQ(moves, 0);
+  EXPECT_EQ(detaches, 1);
+}
+
 TEST_F(NativeWindowTest, AWindowIsKeptAtLeastAsLargeAsItsContentNeeds) {
   const flecs::entity tool = plum::makeNativeWindow(world, {.title = "Tool", .size = {300, 50}});
   world.entity().child_of(tool).set<plum::LayoutItem>(

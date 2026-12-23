@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: MPL-2.0
 // What file dialogs have in common on every system (plum/platform/src/file_dialogs.cpp): one
 // at a time, one result each, on the UI thread, and an end with their owner.
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include <filesystem>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -13,6 +15,7 @@
 #include "fake_windows.hpp"
 #include "file_dialogs.hpp"
 #include "ui_fixture.hpp"
+#include "window_system_choice.hpp"
 
 namespace {
 
@@ -128,6 +131,43 @@ TEST_F(FileDialogTest, CancelClosesItAtOnceAndALateAnswerIsNoResult) {
   frame();
   EXPECT_EQ(outcomes, (Outcomes{FileDialogOutcome::Cancelled}));
   EXPECT_TRUE(dialogs->isOpen());
+}
+
+TEST_F(FileDialogTest, TheSystemGetsOwnersOfItsOwnKindOnly) {
+  int something = 0;
+  FakeWindow owner{WindowConfig{}};
+  owner.handle = {.window = &something};
+  dialogs->open({.owner = &owner}, note());
+  EXPECT_EQ(shown.requests.back().owner.window, &something);
+  dialogs->windowGoes(owner);
+  // A wl_surface is no X11 window.
+  owner.handle = {.window = &something, .display = &something, .kind = NativeWindowKind::Wayland};
+  dialogs->open({.owner = &owner}, note());
+  EXPECT_EQ(shown.requests.back().owner.window, nullptr);
+  dialogs->windowGoes(owner);  // still its owner
+  EXPECT_FALSE(dialogs->isOpen());
+}
+
+TEST(WindowSystemChoiceTest, X11UnlessWaylandIsAskedFor) {
+  using detail::WindowSystemChoice;
+  EXPECT_EQ(detail::windowSystemChoice(nullptr), WindowSystemChoice::X11);
+  EXPECT_EQ(detail::windowSystemChoice(""), WindowSystemChoice::X11);
+  EXPECT_EQ(detail::windowSystemChoice("x11"), WindowSystemChoice::X11);
+  EXPECT_EQ(detail::windowSystemChoice("wayland"), WindowSystemChoice::Wayland);
+  try {
+    static_cast<void>(detail::windowSystemChoice("Mir"));
+    FAIL();
+  } catch (const std::runtime_error& error) {
+    EXPECT_STREQ(error.what(), "PLUM_WINDOW_SYSTEM: \"Mir\" is no window system (x11 or wayland)");
+  }
+}
+
+TEST(WindowSystemChoiceTest, AFailureSaysWhatToDo) {
+  using detail::WindowSystemChoice;
+  EXPECT_EQ(detail::windowSystemFailure(WindowSystemChoice::X11, true, nullptr), "glfwInit failed");
+  EXPECT_THAT(detail::windowSystemFailure(WindowSystemChoice::Wayland, false, "wayland-0"), ::testing::HasSubstr("built without Wayland"));
+  EXPECT_THAT(detail::windowSystemFailure(WindowSystemChoice::Wayland, true, "wayland-7"), ::testing::HasSubstr("WAYLAND_DISPLAY is \"wayland-7\""));
+  EXPECT_THAT(detail::windowSystemFailure(WindowSystemChoice::Wayland, true, nullptr), ::testing::HasSubstr("WAYLAND_DISPLAY is not set"));
 }
 
 TEST_F(FileDialogTest, ADialogEndsWithItsOwnerOnly) {

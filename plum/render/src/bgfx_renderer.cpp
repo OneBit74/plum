@@ -1380,6 +1380,9 @@ class WindowRenderer final : public BgfxRenderer {
     init.type = named != bgfx::RendererType::Count ? named : kPreferredRenderer;
     init.fallback = named == bgfx::RendererType::Count;
     init.reset = kResetFlags;
+    // For all windows: a program's are of one kind.
+    init.platformData.type = handle.kind == NativeWindowKind::Wayland ? bgfx::NativeWindowHandleType::Wayland
+                                                                      : bgfx::NativeWindowHandleType::Default;
     init.swapChain.nwh = handle.window;
     init.swapChain.ndt = handle.display;
     init.swapChain.width = static_cast<std::uint32_t>(main.size.width);

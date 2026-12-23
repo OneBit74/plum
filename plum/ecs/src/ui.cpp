@@ -258,9 +258,12 @@ std::vector<UiSystem::Frame> UiSystem::windowFrames(flecs::entity root, const Ui
   std::vector<Frame> frames;
   frames.push_back(
       {.root = root, .input = &main_, .window = input.window != nullptr ? input.window : mainWindow_, .pointer = input.pointer, .events = input.events, .gamepads = input.gamepads, .withoutEscape = {}, .rawEvents = false, .blocked = false, .rawDown = false});
-  const auto place = [](WindowViewport& viewport, const IWindow& window) {
-    viewport.screenOrigin = window.toScreen(glm::vec2{0.0F});
-    viewport.screenScale = window.toScreen(glm::vec2{1.0F}) - viewport.screenOrigin;
+  const bool placed = system_ == nullptr || !system_->supportsWindows() || system_->placesWindows();
+  auto place = [placed, count = 0](WindowViewport& viewport, const IWindow& window) mutable {
+    const glm::vec2 origin = window.toScreen(glm::vec2{0.0F});
+    viewport.screenScale = window.toScreen(glm::vec2{1.0F}) - origin;
+    constexpr float kApart = 100000.0F;  // further than a drag can reach
+    viewport.screenOrigin = placed ? origin : glm::vec2{kApart * static_cast<float>(count++), 0.0F};
   };
   WindowViewport& mainViewport = root.ensure<WindowViewport>();
   mainViewport.size = renderer.viewportSize();
@@ -479,7 +482,7 @@ void UiSystem::sendAccessTrees(flecs::entity root, IRenderer& renderer) {
 void UiSystem::saveSettings(flecs::world& world, float seconds) {
   savePersisted(world, *settings_);  // view state of Persist entities
   if (!mainWindowKey_.empty() && mainWindow_ != nullptr && system_ != nullptr && system_->supportsWindows()) {
-    saveWindowGeometry(*mainWindow_, *settings_, mainWindowKey_);
+    saveWindowGeometry(*mainWindow_, *settings_, mainWindowKey_, system_->placesWindows());
   }
   settings_->sync();  // persistent States
   const double left = settings_->flushIfDue(seconds);

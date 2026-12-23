@@ -13,6 +13,7 @@
 #include <fruit/fruit.h>
 
 #include "curve_reference.hpp"
+#include "test_windows.hpp"
 #include "plum/platform/window_component.hpp"
 #include "plum/render/affine2d.hpp"
 #include "plum/render/image_data.hpp"
@@ -25,7 +26,7 @@ namespace ref = plum::curve_reference;
 
 fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent() {
   return fruit::createComponent()
-      .registerProvider([] { return WindowConfig{.title = "path render test", .width = 320, .height = 240, .visible = false}; })
+      .registerProvider([] { return WindowConfig{.title = "path render test", .width = 320, .height = 240, .visible = testing_support::testWindowsShown()}; })
       .install(getWindowComponent)
       .install(getRendererComponentWith, ColorBlending::Srgb);  // what the expected colors are mixed with
 }

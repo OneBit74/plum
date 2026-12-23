@@ -16,7 +16,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    2. *Coverage gaps:*
       - `P2` The rounded-corner and shadow GPU tests ran on Metal and software Vulkan only (needs hardware).
       - `P2` No real browser/mobile GPU test (see 2.7).
-      - `P2` No Wayland build; the Windows build never ran on a real PC (see 2.7).
+      - `P2` The Windows build never ran on a real PC (see 2.7).
    3. *Bugs* (found by reading the code, 2026-12-23): none open.
 2. **Open points** (collected 2026-12-13 at the owner's request):
    1. *Widgets:*
@@ -50,7 +50,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Line breaking for Thai, Lao, Khmer and Burmese (words without spaces need a dictionary; now an overlong run is split between characters).
       - `P2` Input methods: typing real Japanese, Pinyin and Korean, dead keys and the candidate list's place by hand, on the Mac and in Safari and Firefox.
       - `P2` Input methods: trying Windows on a PC (needs hardware).
-      - `P2` Input methods: showing the composed text on X11 (XIM preedit callbacks; accepted text arrives).
+      - `P2` Input methods: typing with IBus and Fcitx 5 on an X11 desktop by hand (the `linux` lane has a small input method of its own).
+      - `P3` Input methods: Fcitx 5 offers XIM's composed text only when told to in its settings; talking to it over D-Bus would do without (and serve Wayland).
       - `P2` Input methods: a check with a screen reader on the web (the textarea speaks for the field).
       - `P3` Input methods: converting accepted text again (the system asking for the text around the caret).
       - `P3` Explicit bidi controls (RLE, LRI, ...) and a forced paragraph direction.
@@ -77,7 +78,12 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Portable Linux programs: the menu entry and the icon of their windows on real desktops, GNOME and KDE (needs hardware).
       - `P3` PLUM's own icon (`sandbox/icon` and `template/icon` hold a stand-in).
       - `P2` Kept frames and partial redraws on Vulkan/OpenGL/X11 with real drivers and a compositor (the `linux` lane has software ones; needs hardware).
-      - `P2` Native Wayland (bgfx makes its `wl_egl_window` itself; it needs the surface, the display and the handle type; programs cannot read or set window positions there).
+      - `P2` Native Wayland (`PLUM_WINDOW_SYSTEM=wayland`): trying it on GNOME and KDE with a GPU: title bars (libdecor), moving between monitors of different scales, owner windows, clipboard, dropped files, key repeat (needs hardware); then whether it becomes the default there.
+      - `P2` Native Wayland: a minimized or covered window can stop the program, as presenting waits for the compositor (Mesa's FIFO). GLFW does not tell that a window is suspended (`xdg_toplevel` has the state).
+      - `P3` Native Wayland: input methods (`zwp_text_input_v3`; GLFW has none).
+      - `P3` Native Wayland: dragging a torn-off tab into another window (`xdg_toplevel_drag_v1`, or as a drag and drop of the system's).
+      - `P3` Native Wayland: the parent of file dialogs (`xdg_foreign`).
+      - `P3` Portable Linux programs: native Wayland. GLFW and bgfx load its libraries at run time, but building them needs `wayland-scanner` and the headers in the toolchain, and a check on a system without Wayland.
       - `P2` The web build on a phone's GPU (medium precision; `PLUM_WEB_GPU=1` covers this machine's; needs hardware).
       - `P3` Windows: a native build there (MSVC or clang-cl); ARM64 (llvm-mingw has the target).
       - `P3` ARM Linux on a real machine with a GPU (it builds and passes the tests in a VM; needs hardware).
@@ -115,7 +121,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Tables and lists: rows of different heights.
       - `P3` Tables: a cell cursor for keyboard and screen readers (now the focus goes to rows, and to the controls in their cells by Tab).
       - `P2` Per-monitor DPI on a Windows PC with two monitors of different scales: dragging a window across, opening one on the other monitor, its smallest size there (needs hardware; Wine has one scale for all).
-      - `P3` Per-monitor scale on X11: the scale is read once at start there; left to native Wayland.
+      - `P3` Per-monitor scale on X11: the scale is read once at start there; native Wayland has it.
    4. *Games:*
       - `P2` Trying real gamepads (needs hardware; only made-up states were tested): Xbox and PlayStation pads on macOS, Windows, Linux and in a browser, connecting and pulling one out while the program sleeps, how the stick's repeat and dead zones feel. Try the Keys window in the sandbox.
 4. **Persistence** (owner, 2026-12-18; design in `docs/design/persistence.md`; open points collected 2026-12-18):

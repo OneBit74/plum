@@ -518,6 +518,11 @@ in the same commit (see `CLAUDE.md`).
   the user has let go (while held, a frame is requested every 0.25 s, as X11 does not
   report the end).
 
+- **Windows without a place** (Wayland, `IWindowSystem::placesWindows()`): screen coordinates
+  are still what drops of torn-off tabs compare windows by. The n-th window's origin in them is
+  (100000 n, 0) then (`UiSystem::windowFrames`), so a point relative to one window maps back
+  into that one and lies outside all others.
+
 - **Another scale while a window is open.** Sizes in the ECS are logical, windows have
   pixels. On Windows the window is given exactly its logical size times the new scale
   (`WM_GETDPISCALEDSIZE`), as the system's own suggestion rounds and would change the size by
@@ -696,7 +701,12 @@ in the same commit (see `CLAUDE.md`).
   offsets inside either map to its start. On macOS a key is reported before the input method
   sees it, so after each key that began or ended with a composition the presses are taken
   out of the queue again, or moved behind the accepted text when the input method passed the
-  key on (`settleKeyPresses`). At the end of an update each window is told the caret's
+  key on (`settleKeyPresses`). X11's input methods send changes instead of the whole text, in
+  characters (replace `removed` from `first` on, a feedback per character), which
+  `XimPreedit` (`xim_preedit.hpp`) applies to a copy of its own; the clause is the first run
+  of reversed or highlighted characters. There a key press is held back in GLFW until the input
+  method returns it, told apart from a new one by its time stamp (returned: not later than the
+  last one sent). At the end of an update each window is told the caret's
   upright bounds, and a composition whose field already took its text is canceled.
 - **Gamepads** (`platform/gamepad.hpp`, `platform/src/gamepads.cpp`). Read once per poll;
   each window's `GamepadTracker` compares the state with its last one and makes the button

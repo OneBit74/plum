@@ -79,7 +79,7 @@ class GpuFixture : public ::testing::Test {
     init.type = rendererFromEnvironment();
     init.fallback = false;
     init.swapChain.nwh = handle.window;
-    init.swapChain.ndt = handle.display;
+    init.swapChain.ndt = handle.display;  // X11's (GLFW_PLATFORM above)
     init.swapChain.width = kWidth;
     init.swapChain.height = kHeight;
     ASSERT_TRUE(bgfx::init(init)) << "bgfx cannot start " << bgfx::getRendererName(init.type);

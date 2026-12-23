@@ -41,7 +41,7 @@ need it (an editor or a debug view does).
   `requestClose()`/`closeRequested()`. `WindowConfig` gains `position`, `resizable`,
   `decorated`, `floating` (stays above other windows) and an optional owner window.
 - Owner windows (a tool panel staying above its document window and minimizing with it) are
-  not in GLFW: macOS `-[NSWindow addChildWindow:ordered:]`, X11 `WM_TRANSIENT_FOR`, Win32
+  not in GLFW: macOS `-[NSWindow addChildWindow:ordered:]`, X11 `WM_TRANSIENT_FOR`, Wayland `xdg_toplevel.set_parent` (a patch), Win32
   owner `HWND`. macOS first (in `glfw_native.cpp`), the others with their platform ports.
 
 ### Rendering: one context, one surface per window

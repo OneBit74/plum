@@ -1,0 +1,836 @@
+GLFW 3.4, X11: text that an input method composes (Chinese, Japanese, Korean) reaches the
+program. GLFW asks input methods to show it themselves and offers no way to change that. New
+in glfw3native.h, for plum/platform/src/text_input_x11.cpp: glfwSetX11PreeditCallback,
+glfwSetX11TextInput, glfwSetX11PreeditSpot, glfwResetX11Preedit.
+
+- With a callback set, a window's input context has XIM's preedit callbacks where the input
+  method offers them (XIMPreeditCallbacks | XIMStatusNothing). Everywhere else, and without a
+  callback, all is as before; only the place of the caret is told there too.
+- With them, a key press the input method takes is not reported until it gives the key back:
+  plain GLFW reports every key at once, so Return would accept the text and also reach the
+  program. A key let go of meanwhile is let go of after that. Every event the input method
+  was sent goes through XFilterEvent() again when it comes back, as Xlib answers it then.
+- While text input is off, keys go past the input method, through Xlib's own one (dead keys
+  and Compose), which is opened beside it on the helper window.
+- An input method that was started again gets the focused window's focus and caret anew.
+
+Offer it upstream or check on every GLFW upgrade whether GLFW has its own way by then
+(glfw/glfw pull request 2130). Test: tools/xim-test.sh.
+
+--- a/include/GLFW/glfw3native.h
++++ b/include/GLFW/glfw3native.h
+@@ -442,6 +442,55 @@ GLFWAPI void glfwSetX11SelectionString(const char* string);
+  *  @ingroup native
+  */
+ GLFWAPI const char* glfwGetX11SelectionString(void);
++
++/* PLUM's patch (nix/glfw-x11-preedit.patch): text that an input method composes,
++ * for input methods that offer XIM's preedit callbacks. All of it is for the
++ * main thread and does nothing with others, which work as in plain GLFW.
++ */
++#define GLFW_X11_PREEDIT_CALLBACKS 1
++
++#define GLFW_X11_PREEDIT_CLEARED 0  /* a composition starts or is over */
++#define GLFW_X11_PREEDIT_DRAWN   1  /* text, feedback and caret changed */
++#define GLFW_X11_PREEDIT_CARET   2  /* only the caret moved */
++#define GLFW_X11_PREEDIT_COMMIT  3  /* text was accepted */
++
++/* What happened. Positions count characters. */
++typedef struct GLFWx11preedit
++{
++    int action;
++    /* DRAWN: the caret in the changed text.
++     * CARET: the position for `direction` XIMAbsolutePosition.
++     */
++    int caret;
++    int direction;
++    /* DRAWN: `removed` characters from `first` on give way to the new ones. */
++    int first, removed;
++    /* DRAWN, COMMIT: the new characters (code points). DRAWN with `count` but
++     * without characters: `count` of them, from `first` on, get other feedback.
++     */
++    int count;
++    const unsigned int* characters;
++    /* XIMFeedback for each of the `count` characters, or NULL. */
++    const unsigned long* feedback;
++} GLFWx11preedit;
++
++/* Returns, for CARET, the caret's new position; for COMMIT, whether to drop the
++ * text instead of passing it to the character callback.
++ */
++typedef int (* GLFWx11preeditfun)(GLFWwindow* window, const GLFWx11preedit* change);
++
++/* Tells the input method that the window shows composed text itself. From then on
++ * keys the input method uses are not reported, and it gets keys only while text
++ * input is on (it is off at first). NULL: no more reports.
++ */
++GLFWAPI void glfwSetX11PreeditCallback(GLFWwindow* window, GLFWx11preeditfun callback);
++GLFWAPI void glfwSetX11TextInput(GLFWwindow* window, int enabled);
++/* Where the input method opens its windows: the bottom left of the caret, in
++ * window coordinates.
++ */
++GLFWAPI void glfwSetX11PreeditSpot(GLFWwindow* window, int x, int y);
++/* Drops what is being composed. */
++GLFWAPI void glfwResetX11Preedit(GLFWwindow* window);
+ #endif
+ 
+ #if defined(GLFW_EXPOSE_NATIVE_GLX)
+--- a/src/x11_init.c
++++ b/src/x11_init.c
+@@ -442,16 +442,17 @@ static GLFWbool hasUsableInputMethodStyle(void)
+     GLFWbool found = GLFW_FALSE;
+     XIMStyles* styles = NULL;
+ 
++    _glfw.x11.preeditStyle = 0;
++
+     if (XGetIMValues(_glfw.x11.im, XNQueryInputStyle, &styles, NULL) != NULL)
+         return GLFW_FALSE;
+ 
+     for (unsigned int i = 0;  i < styles->count_styles;  i++)
+     {
+         if (styles->supported_styles[i] == (XIMPreeditNothing | XIMStatusNothing))
+-        {
+             found = GLFW_TRUE;
+-            break;
+-        }
++        if (styles->supported_styles[i] == (XIMPreeditCallbacks | XIMStatusNothing))
++            _glfw.x11.preeditStyle = styles->supported_styles[i];
+     }
+ 
+     XFree(styles);
+@@ -1451,6 +1452,8 @@ int _glfwInitX11(void)
+         _glfwPlatformGetModuleSymbol(_glfw.x11.xlib.handle, "XSetErrorHandler");
+     _glfw.x11.xlib.SetICFocus = (PFN_XSetICFocus)
+         _glfwPlatformGetModuleSymbol(_glfw.x11.xlib.handle, "XSetICFocus");
++    _glfw.x11.xlib.SetICValues = (PFN_XSetICValues)
++        _glfwPlatformGetModuleSymbol(_glfw.x11.xlib.handle, "XSetICValues");
+     _glfw.x11.xlib.SetIMValues = (PFN_XSetIMValues)
+         _glfwPlatformGetModuleSymbol(_glfw.x11.xlib.handle, "XSetIMValues");
+     _glfw.x11.xlib.SetInputFocus = (PFN_XSetInputFocus)
+@@ -1481,6 +1484,10 @@ int _glfwInitX11(void)
+         _glfwPlatformGetModuleSymbol(_glfw.x11.xlib.handle, "XUnmapWindow");
+     _glfw.x11.xlib.UnsetICFocus = (PFN_XUnsetICFocus)
+         _glfwPlatformGetModuleSymbol(_glfw.x11.xlib.handle, "XUnsetICFocus");
++    _glfw.x11.xlib.VaCreateNestedList = (PFN_XVaCreateNestedList)
++        _glfwPlatformGetModuleSymbol(_glfw.x11.xlib.handle, "XVaCreateNestedList");
++    _glfw.x11.xlib.mbResetIC = (PFN_XmbResetIC)
++        _glfwPlatformGetModuleSymbol(_glfw.x11.xlib.handle, "XmbResetIC");
+     _glfw.x11.xlib.VisualIDFromVisual = (PFN_XVisualIDFromVisual)
+         _glfwPlatformGetModuleSymbol(_glfw.x11.xlib.handle, "XVisualIDFromVisual");
+     _glfw.x11.xlib.WarpPointer = (PFN_XWarpPointer)
+@@ -1585,6 +1592,15 @@ void _glfwTerminateX11(void)
+         _glfw.x11.im = NULL;
+     }
+ 
++    if (_glfw.x11.composeIM)
++    {
++        if (_glfw.x11.composeIC)
++            XDestroyIC(_glfw.x11.composeIC);
++        XCloseIM(_glfw.x11.composeIM);
++        _glfw.x11.composeIC = NULL;
++        _glfw.x11.composeIM = NULL;
++    }
++
+     if (_glfw.x11.display)
+     {
+         XCloseDisplay(_glfw.x11.display);
+--- a/src/x11_platform.h
++++ b/src/x11_platform.h
+@@ -165,6 +165,7 @@ typedef Status (* PFN_XSendEvent)(Display*,Window,Bool,long,XEvent*);
+ typedef int (* PFN_XSetClassHint)(Display*,Window,XClassHint*);
+ typedef XErrorHandler (* PFN_XSetErrorHandler)(XErrorHandler);
+ typedef void (* PFN_XSetICFocus)(XIC);
++typedef char* (* PFN_XSetICValues)(XIC,...);
+ typedef char* (* PFN_XSetIMValues)(XIM,...);
+ typedef int (* PFN_XSetInputFocus)(Display*,Window,int,Time);
+ typedef char* (* PFN_XSetLocaleModifiers)(const char*);
+@@ -180,6 +181,8 @@ typedef int (* PFN_XUndefineCursor)(Display*,Window);
+ typedef int (* PFN_XUngrabPointer)(Display*,Time);
+ typedef int (* PFN_XUnmapWindow)(Display*,Window);
+ typedef void (* PFN_XUnsetICFocus)(XIC);
++typedef XVaNestedList (* PFN_XVaCreateNestedList)(int,...);
++typedef char* (* PFN_XmbResetIC)(XIC);
+ typedef VisualID (* PFN_XVisualIDFromVisual)(Visual*);
+ typedef int (* PFN_XWarpPointer)(Display*,Window,Window,int,int,unsigned int,unsigned int,int,int);
+ typedef void (* PFN_XkbFreeKeyboard)(XkbDescPtr,unsigned int,Bool);
+@@ -265,6 +268,7 @@ typedef void (* PFN_Xutf8SetWMProperties)(Display*,Window,const char*,const char
+ #define XSetClassHint _glfw.x11.xlib.SetClassHint
+ #define XSetErrorHandler _glfw.x11.xlib.SetErrorHandler
+ #define XSetICFocus _glfw.x11.xlib.SetICFocus
++#define XSetICValues _glfw.x11.xlib.SetICValues
+ #define XSetIMValues _glfw.x11.xlib.SetIMValues
+ #define XSetInputFocus _glfw.x11.xlib.SetInputFocus
+ #define XSetLocaleModifiers _glfw.x11.xlib.SetLocaleModifiers
+@@ -280,6 +284,8 @@ typedef void (* PFN_Xutf8SetWMProperties)(Display*,Window,const char*,const char
+ #define XUngrabPointer _glfw.x11.xlib.UngrabPointer
+ #define XUnmapWindow _glfw.x11.xlib.UnmapWindow
+ #define XUnsetICFocus _glfw.x11.xlib.UnsetICFocus
++#define XVaCreateNestedList _glfw.x11.xlib.VaCreateNestedList
++#define XmbResetIC _glfw.x11.xlib.mbResetIC
+ #define XVisualIDFromVisual _glfw.x11.xlib.VisualIDFromVisual
+ #define XWarpPointer _glfw.x11.xlib.WarpPointer
+ #define XkbFreeKeyboard _glfw.x11.xkb.FreeKeyboard
+@@ -518,6 +524,8 @@ typedef struct _GLFWlibraryGLX
+     GLFWbool        ARB_context_flush_control;
+ } _GLFWlibraryGLX;
+ 
++struct GLFWx11preedit;
++
+ // X11-specific per-window data
+ //
+ typedef struct _GLFWwindowX11
+@@ -546,6 +554,19 @@ typedef struct _GLFWwindowX11
+     // The time of the last KeyPress event per keycode, for discarding
+     // duplicate key events generated for some keys by ibus
+     Time            keyPressTimes[256];
++
++    // Text composed by an input method (PLUM's patch, see glfw3native.h)
++    int             (* preeditCallback)(GLFWwindow*, const struct GLFWx11preedit*);
++    // Whether the input context reports to it
++    GLFWbool        preeditReported;
++    GLFWbool        textInput;
++    GLFWbool        preeditSpotSet;
++    XPoint          preeditSpot;
++    // Xlib copies them, other implementations need not
++    XICCallback     preeditStart, preeditDone, preeditDraw, preeditCaret;
++    // Key events the input method has and may give back, per keycode
++    char            sentKeys[256], sentReleases[256];
++    Time            sentKeyTimes[256], sentReleaseTimes[256];
+ } _GLFWwindowX11;
+ 
+ // X11-specific global data
+@@ -566,6 +587,12 @@ typedef struct _GLFWlibraryX11
+     XContext        context;
+     // XIM input method
+     XIM             im;
++    // The style with preedit callbacks it offers, or zero
++    XIMStyle        preeditStyle;
++    // Xlib's own input method (dead keys and Compose), for windows that keep their
++    // keys from the input method; its context sees no window's events by itself
++    XIM             composeIM;
++    XIC             composeIC;
+     // The previous X error handler, to be restored later
+     XErrorHandler   errorHandler;
+     // Most recent error code received by X error handler
+@@ -711,6 +738,7 @@ typedef struct _GLFWlibraryX11
+         PFN_XSetClassHint SetClassHint;
+         PFN_XSetErrorHandler SetErrorHandler;
+         PFN_XSetICFocus SetICFocus;
++        PFN_XSetICValues SetICValues;
+         PFN_XSetIMValues SetIMValues;
+         PFN_XSetInputFocus SetInputFocus;
+         PFN_XSetLocaleModifiers SetLocaleModifiers;
+@@ -726,6 +754,8 @@ typedef struct _GLFWlibraryX11
+         PFN_XUngrabPointer UngrabPointer;
+         PFN_XUnmapWindow UnmapWindow;
+         PFN_XUnsetICFocus UnsetICFocus;
++        PFN_XVaCreateNestedList VaCreateNestedList;
++        PFN_XmbResetIC mbResetIC;
+         PFN_XVisualIDFromVisual VisualIDFromVisual;
+         PFN_XWarpPointer WarpPointer;
+         PFN_XUnregisterIMInstantiateCallback UnregisterIMInstantiateCallback;
+--- a/src/x11_window.c
++++ b/src/x11_window.c
+@@ -38,6 +38,7 @@
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <limits.h>
++#include <wchar.h>
+ #include <errno.h>
+ #include <assert.h>
+ 
+@@ -562,12 +563,288 @@ static void enableCursor(_GLFWwindow* window)
+     updateCursorImage(window);
+ }
+ 
++// Tells the program about composed text
++//
++static int reportPreedit(_GLFWwindow* window, const GLFWx11preedit* change)
++{
++    if (!window->x11.preeditCallback)
++        return 0;
++
++    return window->x11.preeditCallback((GLFWwindow*) window, change);
++}
++
+ // Clear its handle when the input context has been destroyed
+ //
+ static void inputContextDestroyCallback(XIC ic, XPointer clientData, XPointer callData)
+ {
+     _GLFWwindow* window = (_GLFWwindow*) clientData;
+     window->x11.ic = NULL;
++
++    if (window->x11.preeditReported)
++    {
++        // The input method went away in the middle of it all
++        const GLFWx11preedit change = { GLFW_X11_PREEDIT_CLEARED };
++        window->x11.preeditReported = GLFW_FALSE;
++        memset(window->x11.sentKeys, 0, sizeof(window->x11.sentKeys));
++        memset(window->x11.sentReleases, 0, sizeof(window->x11.sentReleases));
++        reportPreedit(window, &change);
++    }
++}
++
++// The states of a key press that an input method has (_GLFWwindowX11::sentKeys)
++//
++#define KEY_SENT     1
++#define KEY_RELEASED 2  // let go of meanwhile
++
++// Whether an event of this time is not later than the one sent last
++//
++static GLFWbool isNoLater(Time time, Time sent)
++{
++    return (uint32_t) (sent - time) < ((uint32_t) 1 << 31);
++}
++
++// Whether a press may be one that comes back from the input method
++//
++static GLFWbool isSentKey(_GLFWwindow* window, int keycode, Time time)
++{
++    return window->x11.sentKeys[keycode] &&
++           isNoLater(time, window->x11.sentKeyTimes[keycode]);
++}
++
++static GLFWbool isSentRelease(_GLFWwindow* window, int keycode, Time time)
++{
++    return window->x11.sentReleases[keycode] &&
++           isNoLater(time, window->x11.sentReleaseTimes[keycode]);
++}
++
++// Whether a key event is not for the window's input method: text input is off.
++// Not so what that still has to deliver: its text (key code and time are zero) and events
++// it was sent before, which Xlib has to see come back (it answers the input method then).
++// Text composed by Xlib has no key code but a time.
++//
++static GLFWbool keepsKeyFromInputMethod(_GLFWwindow* window, const XKeyEvent* event)
++{
++    if (!window->x11.preeditReported || window->x11.textInput || !_glfw.x11.composeIC)
++        return GLFW_FALSE;
++
++    if (event->keycode == 0 || event->keycode > 255)
++        return event->time != 0;
++
++    if (event->type == KeyRelease)
++        return !isSentRelease(window, event->keycode, event->time);
++
++    return !isSentKey(window, event->keycode, event->time);
++}
++
++// Reports the text of a key event that no input method keeps
++//
++static void inputKeyText(_GLFWwindow* window, XIC ic, XKeyEvent* event, int mods, int plain)
++{
++    int count;
++    Status status;
++    char buffer[100];
++    char* chars = buffer;
++
++    count = Xutf8LookupString(ic, event, buffer, sizeof(buffer) - 1, NULL, &status);
++
++    if (status == XBufferOverflow)
++    {
++        chars = _glfw_calloc(count + 1, 1);
++        count = Xutf8LookupString(ic, event, chars, count, NULL, &status);
++    }
++
++    if (status == XLookupChars || status == XLookupBoth)
++    {
++        GLFWbool dropped = GLFW_FALSE;
++        const char* c = chars;
++        chars[count] = '\0';
++
++        if (ic == window->x11.ic && window->x11.preeditReported && count > 0)
++        {
++            GLFWx11preedit change = { GLFW_X11_PREEDIT_COMMIT };
++            unsigned int* characters = _glfw_calloc(count, sizeof(unsigned int));
++            while (c - chars < count)
++                characters[change.count++] = decodeUTF8(&c);
++            change.characters = characters;
++            dropped = reportPreedit(window, &change) != 0;
++            _glfw_free(characters);
++            c = chars;
++        }
++
++        while (!dropped && c - chars < count)
++            _glfwInputChar(window, decodeUTF8(&c), mods, plain);
++    }
++
++    if (chars != buffer)
++        _glfw_free(chars);
++}
++
++// A key press in a window that shows composed text itself: `filtered` ones are with the
++// input method, which gives back what it does not use
++//
++static void processPreeditKeyPress(_GLFWwindow* window, XKeyEvent* event,
++                                   int keycode, Time time,
++                                   GLFWbool filtered, GLFWbool kept)
++{
++    const int key = translateKey(keycode);
++    const int mods = translateState(event->state);
++    const int plain = !(mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT));
++    GLFWbool released = GLFW_FALSE;
++
++    if (filtered && !kept)
++    {
++        window->x11.sentKeys[keycode] = KEY_SENT;
++        window->x11.sentKeyTimes[keycode] = time;
++        return;
++    }
++
++    if (isSentKey(window, keycode, time))
++    {
++        // One before the last, of a key held down, is not the one let go of
++        if (time == window->x11.sentKeyTimes[keycode])
++        {
++            released = window->x11.sentKeys[keycode] == KEY_RELEASED;
++            window->x11.sentKeys[keycode] = 0;
++        }
++    }
++    else
++        window->x11.sentKeys[keycode] = 0;
++
++    if (keycode)
++        _glfwInputKey(window, key, keycode, GLFW_PRESS, mods);
++    if (!filtered)
++        inputKeyText(window, kept ? _glfw.x11.composeIC : window->x11.ic, event, mods, plain);
++    if (keycode && released)
++        _glfwInputKey(window, key, keycode, GLFW_RELEASE, mods);
++}
++
++static Bool preeditStartCallback(XIC ic, XPointer clientData, XPointer callData)
++{
++    const GLFWx11preedit change = { GLFW_X11_PREEDIT_CLEARED };
++    reportPreedit((_GLFWwindow*) clientData, &change);
++    return -1;  // the text may have any length
++}
++
++static Bool preeditDoneCallback(XIC ic, XPointer clientData, XPointer callData)
++{
++    const GLFWx11preedit change = { GLFW_X11_PREEDIT_CLEARED };
++    reportPreedit((_GLFWwindow*) clientData, &change);
++    return 0;
++}
++
++static Bool preeditDrawCallback(XIC ic, XPointer clientData, XPointer callData)
++{
++    const XIMPreeditDrawCallbackStruct* draw = (const XIMPreeditDrawCallbackStruct*) callData;
++    GLFWx11preedit change = { GLFW_X11_PREEDIT_DRAWN };
++    unsigned int* characters = NULL;
++
++    if (!draw)
++        return 0;
++
++    change.caret = draw->caret;
++    change.first = draw->chg_first;
++    change.removed = draw->chg_length;
++
++    if (draw->text)
++    {
++        const XIMText* text = draw->text;
++
++        if (text->encoding_is_wchar && text->string.wide_char)
++        {
++            characters = _glfw_calloc(text->length + 1, sizeof(unsigned int));
++            while (change.count < text->length)
++            {
++                characters[change.count] = (unsigned int) text->string.wide_char[change.count];
++                change.count++;
++            }
++        }
++        else if (!text->encoding_is_wchar && text->string.multi_byte)
++        {
++            // In the locale's encoding; the length is not the same everywhere
++            const char* c = text->string.multi_byte;
++            size_t left = strlen(c);
++            mbstate_t state;
++            memset(&state, 0, sizeof(state));
++
++            characters = _glfw_calloc(left + 1, sizeof(unsigned int));
++            while (left > 0)
++            {
++                wchar_t character;
++                size_t used = mbrtowc(&character, c, left, &state);
++                if (used == 0 || used > left)
++                {
++                    character = 0xfffd;
++                    used = 1;
++                    memset(&state, 0, sizeof(state));
++                }
++
++                characters[change.count++] = (unsigned int) character;
++                c += used;
++                left -= used;
++            }
++        }
++        else
++            change.count = text->length;
++
++        change.characters = characters;
++        change.feedback = text->feedback;
++    }
++
++    reportPreedit((_GLFWwindow*) clientData, &change);
++    _glfw_free(characters);
++    return 0;
++}
++
++static Bool preeditCaretCallback(XIC ic, XPointer clientData, XPointer callData)
++{
++    XIMPreeditCaretCallbackStruct* caret = (XIMPreeditCaretCallbackStruct*) callData;
++    GLFWx11preedit change = { GLFW_X11_PREEDIT_CARET };
++
++    if (!caret)
++        return 0;
++
++    change.caret = caret->position;
++    change.direction = (int) caret->direction;
++    caret->position = reportPreedit((_GLFWwindow*) clientData, &change);
++    return 0;
++}
++
++// Opens Xlib's own input method beside the one of the desktop
++//
++static void createComposeContext(void)
++{
++    if (_glfw.x11.composeIM)
++        return;
++
++    XSetLocaleModifiers("@im=none");
++    _glfw.x11.composeIM = XOpenIM(_glfw.x11.display, 0, NULL, NULL);
++    XSetLocaleModifiers("");
++    if (!_glfw.x11.composeIM)
++        return;
++
++    _glfw.x11.composeIC = XCreateIC(_glfw.x11.composeIM,
++                                    XNInputStyle,
++                                    XIMPreeditNothing | XIMStatusNothing,
++                                    XNClientWindow,
++                                    _glfw.x11.helperWindowHandle,
++                                    XNFocusWindow,
++                                    _glfw.x11.helperWindowHandle,
++                                    NULL);
++    if (_glfw.x11.composeIC)
++        XSetICFocus(_glfw.x11.composeIC);
++}
++
++static void updatePreeditSpot(_GLFWwindow* window)
++{
++    if (!window->x11.ic || !window->x11.preeditSpotSet)
++        return;
++
++    XVaNestedList list = XVaCreateNestedList(0, XNSpotLocation, &window->x11.preeditSpot, NULL);
++    if (list)
++    {
++        XSetICValues(window->x11.ic, XNPreeditAttributes, list, NULL);
++        XFree(list);
++    }
+ }
+ 
+ // Create the X11 window (and its colormap)
+@@ -1155,13 +1432,38 @@ static void releaseMonitor(_GLFWwindow* window)
+ static void processEvent(XEvent *event)
+ {
+     int keycode = 0;
++    Time keyTime = 0;
+     Bool filtered = False;
++    GLFWbool kept = GLFW_FALSE;
++    _GLFWwindow* keyWindow = NULL;
+ 
+     // HACK: Save scancode as some IMs clear the field in XFilterEvent
+     if (event->type == KeyPress || event->type == KeyRelease)
++    {
+         keycode = event->xkey.keycode;
++        keyTime = event->xkey.time;
+ 
+-    filtered = XFilterEvent(event, None);
++        if (XFindContext(_glfw.x11.display,
++                         event->xkey.window,
++                         _glfw.x11.context,
++                         (XPointer*) &keyWindow) == 0)
++        {
++            kept = keepsKeyFromInputMethod(keyWindow, &event->xkey);
++        }
++    }
++
++    filtered = XFilterEvent(event, kept ? _glfw.x11.helperWindowHandle : None);
++
++    if (event->type == KeyRelease && keyWindow && keyWindow->x11.preeditReported && !kept)
++    {
++        if (filtered)
++        {
++            keyWindow->x11.sentReleases[keycode] = KEY_SENT;
++            keyWindow->x11.sentReleaseTimes[keycode] = keyTime;
++        }
++        else if (keyTime == keyWindow->x11.sentReleaseTimes[keycode])
++            keyWindow->x11.sentReleases[keycode] = 0;
++    }
+ 
+     if (_glfw.x11.randr.available)
+     {
+@@ -1255,6 +1557,12 @@ static void processEvent(XEvent *event)
+             const int mods = translateState(event->xkey.state);
+             const int plain = !(mods & (GLFW_MOD_CONTROL | GLFW_MOD_ALT));
+ 
++            if (window->x11.ic && window->x11.preeditReported)
++            {
++                processPreeditKeyPress(window, &event->xkey, keycode, keyTime, filtered, kept);
++                return;
++            }
++
+             if (window->x11.ic)
+             {
+                 // HACK: Do not report the key press events duplicated by XIM
+@@ -1274,37 +1582,7 @@ static void processEvent(XEvent *event)
+                 }
+ 
+                 if (!filtered)
+-                {
+-                    int count;
+-                    Status status;
+-                    char buffer[100];
+-                    char* chars = buffer;
+-
+-                    count = Xutf8LookupString(window->x11.ic,
+-                                              &event->xkey,
+-                                              buffer, sizeof(buffer) - 1,
+-                                              NULL, &status);
+-
+-                    if (status == XBufferOverflow)
+-                    {
+-                        chars = _glfw_calloc(count + 1, 1);
+-                        count = Xutf8LookupString(window->x11.ic,
+-                                                  &event->xkey,
+-                                                  chars, count,
+-                                                  NULL, &status);
+-                    }
+-
+-                    if (status == XLookupChars || status == XLookupBoth)
+-                    {
+-                        const char* c = chars;
+-                        chars[count] = '\0';
+-                        while (c - chars < count)
+-                            _glfwInputChar(window, decodeUTF8(&c), mods, plain);
+-                    }
+-
+-                    if (chars != buffer)
+-                        _glfw_free(chars);
+-                }
++                    inputKeyText(window, window->x11.ic, &event->xkey, mods, plain);
+             }
+             else
+             {
+@@ -1358,6 +1636,9 @@ static void processEvent(XEvent *event)
+                 }
+             }
+ 
++            if (window->x11.sentKeys[keycode] == KEY_SENT)
++                window->x11.sentKeys[keycode] = KEY_RELEASED;
++
+             _glfwInputKey(window, key, keycode, GLFW_RELEASE, mods);
+             return;
+         }
+@@ -1760,7 +2041,7 @@ static void processEvent(XEvent *event)
+             else if (window->cursorMode == GLFW_CURSOR_CAPTURED)
+                 captureCursor(window);
+ 
+-            if (window->x11.ic)
++            if (window->x11.ic && (window->x11.textInput || !window->x11.preeditReported))
+                 XSetICFocus(window->x11.ic);
+ 
+             _glfwInputWindowFocus(window, GLFW_TRUE);
+@@ -1785,6 +2066,12 @@ static void processEvent(XEvent *event)
+             if (window->x11.ic)
+                 XUnsetICFocus(window->x11.ic);
+ 
++            for (int i = 0;  i < 256;  i++)
++            {
++                if (window->x11.sentKeys[i] == KEY_SENT)
++                    window->x11.sentKeys[i] = KEY_RELEASED;
++            }
++
+             if (window->monitor && window->autoIconify)
+                 _glfwIconifyWindowX11(window);
+ 
+@@ -1934,16 +2221,66 @@ void _glfwCreateInputContextX11(_GLFWwindow* window)
+     callback.callback = (XIMProc) inputContextDestroyCallback;
+     callback.client_data = (XPointer) window;
+ 
+-    window->x11.ic = XCreateIC(_glfw.x11.im,
+-                               XNInputStyle,
+-                               XIMPreeditNothing | XIMStatusNothing,
+-                               XNClientWindow,
+-                               window->x11.handle,
+-                               XNFocusWindow,
+-                               window->x11.handle,
+-                               XNDestroyCallback,
+-                               &callback,
+-                               NULL);
++    window->x11.preeditReported = GLFW_FALSE;
++
++    if (window->x11.preeditCallback && _glfw.x11.preeditStyle)
++    {
++        window->x11.preeditStart.client_data = (XPointer) window;
++        window->x11.preeditStart.callback = preeditStartCallback;
++        window->x11.preeditDone.client_data = (XPointer) window;
++        window->x11.preeditDone.callback = preeditDoneCallback;
++        window->x11.preeditDraw.client_data = (XPointer) window;
++        window->x11.preeditDraw.callback = preeditDrawCallback;
++        window->x11.preeditCaret.client_data = (XPointer) window;
++        window->x11.preeditCaret.callback = preeditCaretCallback;
++
++        XVaNestedList list = XVaCreateNestedList(0,
++                                                 XNPreeditStartCallback,
++                                                 &window->x11.preeditStart,
++                                                 XNPreeditDoneCallback,
++                                                 &window->x11.preeditDone,
++                                                 XNPreeditDrawCallback,
++                                                 &window->x11.preeditDraw,
++                                                 XNPreeditCaretCallback,
++                                                 &window->x11.preeditCaret,
++                                                 NULL);
++        if (list)
++        {
++            window->x11.ic = XCreateIC(_glfw.x11.im,
++                                       XNInputStyle,
++                                       _glfw.x11.preeditStyle,
++                                       XNClientWindow,
++                                       window->x11.handle,
++                                       XNFocusWindow,
++                                       window->x11.handle,
++                                       XNPreeditAttributes,
++                                       list,
++                                       XNDestroyCallback,
++                                       &callback,
++                                       NULL);
++            XFree(list);
++        }
++
++        if (window->x11.ic)
++        {
++            window->x11.preeditReported = GLFW_TRUE;
++            createComposeContext();
++        }
++    }
++
++    if (!window->x11.ic)
++    {
++        window->x11.ic = XCreateIC(_glfw.x11.im,
++                                   XNInputStyle,
++                                   XIMPreeditNothing | XIMStatusNothing,
++                                   XNClientWindow,
++                                   window->x11.handle,
++                                   XNFocusWindow,
++                                   window->x11.handle,
++                                   XNDestroyCallback,
++                                   &callback,
++                                   NULL);
++    }
+ 
+     if (window->x11.ic)
+     {
+@@ -1957,6 +2294,14 @@ void _glfwCreateInputContextX11(_GLFWwindow* window)
+                          window->x11.handle,
+                          attribs.your_event_mask | filter);
+         }
++
++        // Not a new window: its input method was started again or got other callbacks
++        updatePreeditSpot(window);
++        if ((window->x11.textInput || !window->x11.preeditReported) &&
++            _glfwWindowFocusedX11(window))
++        {
++            XSetICFocus(window->x11.ic);
++        }
+     }
+ }
+ 
+@@ -3323,6 +3668,89 @@ GLFWAPI Window glfwGetX11Window(GLFWwindow* handle)
+     return window->x11.handle;
+ }
+ 
++GLFWAPI void glfwSetX11PreeditCallback(GLFWwindow* handle, GLFWx11preeditfun callback)
++{
++    _GLFWwindow* window = (_GLFWwindow*) handle;
++    _GLFW_REQUIRE_INIT();
++
++    if (_glfw.platform.platformID != GLFW_PLATFORM_X11)
++    {
++        _glfwInputError(GLFW_PLATFORM_UNAVAILABLE, "X11: Platform not initialized");
++        return;
++    }
++
++    window->x11.preeditCallback = callback;
++
++    if (callback && window->x11.ic && !window->x11.preeditReported && _glfw.x11.preeditStyle)
++    {
++        XDestroyIC(window->x11.ic);
++        window->x11.ic = NULL;
++        _glfwCreateInputContextX11(window);
++    }
++}
++
++GLFWAPI void glfwResetX11Preedit(GLFWwindow* handle)
++{
++    _GLFWwindow* window = (_GLFWwindow*) handle;
++    _GLFW_REQUIRE_INIT();
++
++    if (_glfw.platform.platformID != GLFW_PLATFORM_X11)
++    {
++        _glfwInputError(GLFW_PLATFORM_UNAVAILABLE, "X11: Platform not initialized");
++        return;
++    }
++
++    if (window->x11.ic && window->x11.preeditReported)
++    {
++        char* text = XmbResetIC(window->x11.ic);
++        if (text)
++            XFree(text);
++    }
++}
++
++GLFWAPI void glfwSetX11TextInput(GLFWwindow* handle, int enabled)
++{
++    _GLFWwindow* window = (_GLFWwindow*) handle;
++    _GLFW_REQUIRE_INIT();
++
++    if (_glfw.platform.platformID != GLFW_PLATFORM_X11)
++    {
++        _glfwInputError(GLFW_PLATFORM_UNAVAILABLE, "X11: Platform not initialized");
++        return;
++    }
++
++    enabled = enabled ? GLFW_TRUE : GLFW_FALSE;
++    if (window->x11.textInput == enabled)
++        return;
++
++    window->x11.textInput = enabled;
++
++    if (window->x11.ic && window->x11.preeditReported && _glfwWindowFocusedX11(window))
++    {
++        if (enabled)
++            XSetICFocus(window->x11.ic);
++        else
++            XUnsetICFocus(window->x11.ic);
++    }
++}
++
++GLFWAPI void glfwSetX11PreeditSpot(GLFWwindow* handle, int x, int y)
++{
++    _GLFWwindow* window = (_GLFWwindow*) handle;
++    _GLFW_REQUIRE_INIT();
++
++    if (_glfw.platform.platformID != GLFW_PLATFORM_X11)
++    {
++        _glfwInputError(GLFW_PLATFORM_UNAVAILABLE, "X11: Platform not initialized");
++        return;
++    }
++
++    window->x11.preeditSpot.x = (short) x;
++    window->x11.preeditSpot.y = (short) y;
++    window->x11.preeditSpotSet = GLFW_TRUE;
++    updatePreeditSpot(window);
++}
++
+ GLFWAPI void glfwSetX11SelectionString(const char* string)
+ {
+     _GLFW_REQUIRE_INIT();
