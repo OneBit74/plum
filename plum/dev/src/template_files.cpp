@@ -1,23 +1,20 @@
 // SPDX-License-Identifier: MPL-2.0
-// Hot reload and saving of template files: see template_files.hpp. A thread looks at the
-// files' times and posts changed contents to the UI thread (UiPoster); everything that
-// touches the world happens there.
+// Hot reload and saving of template files: see template_files.hpp. A FileWatcher's thread
+// posts changed contents to the UI thread (UiPoster); everything that touches the world
+// happens there.
 #include "plum/dev/template_files.hpp"
 
 #include <algorithm>
-#include <condition_variable>
 #include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
 #include <memory>
-#include <mutex>
 #include <optional>
 #include <set>
 #include <string_view>
 #include <system_error>
-#include <thread>
 #include <utility>
 
 #include "plum/core/file.hpp"
@@ -25,6 +22,7 @@
 #include "plum/ecs/template_file.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui_thread.hpp"
+#include "file_watcher.hpp"
 #include "template_merge.hpp"
 
 namespace plum::dev {
@@ -32,38 +30,9 @@ namespace {
 
 namespace fs = std::filesystem;
 
-// Folder and file names are UTF-8 (on Windows a path made from a std::string is not).
-fs::path pathOf(std::string_view name) { return {std::u8string{name.begin(), name.end()}}; }
+using Contents = std::map<std::string, std::string>;  // by path below the folder
 
-struct Stamp {
-  fs::file_time_type time;
-  std::uintmax_t size{0};
-  bool operator==(const Stamp&) const = default;
-};
-using Stamps = std::map<std::string, Stamp>;       // by path below the folder
-using Contents = std::map<std::string, std::string>;
-
-// With / between directories, as the build names files.
-std::string slashed(const fs::path& path) {
-  const std::u8string text = path.generic_u8string();
-  return {text.begin(), text.end()};
-}
-
-Stamps scan(const fs::path& directory) {
-  Stamps found;
-  std::error_code error;
-  for (fs::recursive_directory_iterator at{directory, error}, end; !error && at != end; at.increment(error)) {
-    std::error_code gone;  // a file can go while it is looked at
-    if (at->path().extension() != ".plum" || !at->is_regular_file(gone)) {
-      continue;
-    }
-    const Stamp stamp{.time = at->last_write_time(gone), .size = at->file_size(gone)};
-    if (!gone) {
-      found.emplace(slashed(at->path().lexically_relative(directory)), stamp);
-    }
-  }
-  return found;
-}
+bool isTemplateFile(const fs::path& file) { return file.extension() == ".plum"; }
 
 std::optional<std::string> readFile(const fs::path& path) {
   std::ifstream file{path, std::ios::binary};
@@ -101,57 +70,6 @@ std::string writeFile(const fs::path& path, const std::string& text) {
   }
   return {};
 }
-
-// Looks at the files until it goes.
-class Watcher {
- public:
-  Watcher(fs::path directory, Stamps known, std::chrono::milliseconds interval, std::function<void(Contents)> changed)
-      : thread_{[this, directory = std::move(directory), known = std::move(known), interval,
-                 changed = std::move(changed)]() mutable { run(directory, known, interval, changed); }} {}
-  ~Watcher() {
-    {
-      const std::scoped_lock lock{mutex_};
-      stop_ = true;
-    }
-    wake_.notify_all();
-    thread_.join();
-  }
-  Watcher(const Watcher&) = delete;
-  Watcher& operator=(const Watcher&) = delete;
-
- private:
-  void run(const fs::path& directory, Stamps& known, std::chrono::milliseconds interval,
-           const std::function<void(Contents)>& changed) {
-    PLUM_THREAD_NAME("Template files");
-    Stamps last = known;
-    std::unique_lock lock{mutex_};
-    while (!wake_.wait_for(lock, interval, [this] { return stop_; })) {
-      Stamps now = scan(directory);
-      Contents contents;
-      for (const auto& [file, stamp] : now) {
-        const auto before = known.find(file);
-        const auto previous = last.find(file);
-        if ((before != known.end() && before->second == stamp) ||
-            previous == last.end() || previous->second != stamp) {
-          continue;  // the same, or perhaps still being written
-        }
-        if (std::optional<std::string> text = readFile(directory / pathOf(file))) {
-          known[file] = stamp;
-          contents.emplace(file, std::move(*text));
-        }
-      }
-      last = std::move(now);
-      if (!contents.empty()) {
-        changed(std::move(contents));
-      }
-    }
-  }
-
-  std::mutex mutex_;
-  std::condition_variable wake_;
-  bool stop_{false};
-  std::thread thread_;  // last: starts when the rest is there
-};
 
 // Where the first node starts: after white space and comments.
 std::size_t skipComments(std::string_view text, std::size_t at) {
@@ -227,22 +145,35 @@ class Folder : public std::enable_shared_from_this<Folder> {
   // Takes the files as they are and watches them from there on.
   void follow(bool first) {
     watcher_.reset();
-    const Stamps stamps = scan(pathOf(directory_));  // before reading: a change meanwhile is seen later
+    const FileStamps stamps = FileWatcher::look(pathOfName(directory_), isTemplateFile);  // before reading: a change meanwhile is seen later
     Contents contents;
     for (const auto& [file, stamp] : stamps) {
-      if (std::optional<std::string> text = readFile(pathOf(directory_) / pathOf(file))) {
+      if (std::optional<std::string> text = readFile(pathOfName(directory_) / pathOfName(file))) {
         contents.emplace(file, std::move(*text));
       }
     }
     take(contents, first);
     const flecs::world world{world_};
-    watcher_ = std::make_unique<Watcher>(
-        pathOf(directory_), stamps, config_.interval, [weak = weak_from_this(), poster = uiPoster(world)](Contents changed) {
-          poster.post([weak, changed = std::move(changed)] {
-            if (const std::shared_ptr<Folder> folder = weak.lock()) {
-              folder->takeSeen(changed);
+    watcher_ = std::make_unique<FileWatcher>(
+        pathOfName(directory_), isTemplateFile, stamps, config_.interval,
+        [weak = weak_from_this(), poster = uiPoster(world), folder = pathOfName(directory_)](const FileWatcher::Seen& seen) {
+          Contents changed;
+          std::vector<std::string> unread;
+          for (const std::string& file : seen.changed) {
+            if (std::optional<std::string> text = readFile(folder / pathOfName(file))) {
+              changed.emplace(file, std::move(*text));
+            } else {
+              unread.push_back(file);
             }
-          });
+          }
+          if (!changed.empty()) {
+            poster.post([weak, changed = std::move(changed)] {
+              if (const std::shared_ptr<Folder> held = weak.lock()) {
+                held->takeSeen(changed);
+              }
+            });
+          }
+          return unread;
         });
   }
 
@@ -251,7 +182,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
   // newer one.
   void takeSeen(Contents contents) {
     std::erase_if(contents, [this](const auto& seen) {
-      return readFile(pathOf(directory_) / pathOf(seen.first)) != seen.second;
+      return readFile(pathOfName(directory_) / pathOfName(seen.first)) != seen.second;
     });
     take(contents, false);
   }
@@ -268,7 +199,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
     std::vector<std::string>& reasons = result.reasons;
     const auto known = std::ranges::find(files_, templ, [](const auto& f) { return f.second.templ; });
     result.file = known != files_.end() ? known->first : fileNameFor(templ.name().c_str());
-    const fs::path path = pathOf(directory_) / pathOf(result.file);
+    const fs::path path = pathOfName(directory_) / pathOfName(result.file);
     const std::optional<std::string> onDisk = readFile(path);
     std::string text = written.text;
     if (!detail::canBeRead(templ, text)) {
@@ -457,7 +388,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
   std::string directory_;
   TemplateWatchConfig config_;
   std::map<std::string, File> files_;
-  std::unique_ptr<Watcher> watcher_;  // last: its thread ends first
+  std::unique_ptr<FileWatcher> watcher_;  // last: its thread ends first
 };
 
 // World singleton; the folders go, and their threads end, with the world.
@@ -481,7 +412,7 @@ std::shared_ptr<Folder> folderOf(const std::vector<std::shared_ptr<Folder>>& fol
 
 void watchTemplates(flecs::world& world, const TemplateFolder& folder, TemplateWatchConfig config) {
   std::error_code error;
-  if (folder.directory.empty() || !fs::is_directory(pathOf(folder.directory), error)) {
+  if (folder.directory.empty() || !fs::is_directory(pathOfName(folder.directory), error)) {
     return;  // the web, or the program runs where its source is not
   }
   registerUiThreadComponents(world);

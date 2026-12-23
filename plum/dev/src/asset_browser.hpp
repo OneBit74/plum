@@ -155,6 +155,7 @@ class AssetBrowser {
   std::optional<float> readAt_;                // when the folders were last read
   std::string loaded_;                         // what the preview shows
   std::optional<Stamp> loadedStamp_;
+  FontId loadedFont_{kNoFont};  // another one once the font was loaded again
   std::optional<Drag> drag_;
 };
 

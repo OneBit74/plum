@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT-0
 #include "scene.hpp"
 
+#include "plum/dev/asset_files.hpp"
 #include "plum/dev/dev_mode.hpp"
 #include "plum/dev/template_files.hpp"
 #include "plum/ecs/focus.hpp"
@@ -45,6 +46,12 @@ Scene::Scene(flecs::world& world, UiSystem& ui, const SceneServices& services) :
   registerImageAssets(world, *services.images);
   // Text in the scene without a font of its own uses this one.
   registerFontAssets(world, *services.fonts, "fonts/Inter-Regular.ttf");
+  // With dev tools a saved image or font shows at once: change
+  // assets/images/icon-128.png and every icon made from it changes.
+  dev::watchAssets(world, {.reloaded = [](const dev::AssetReload& reload) {
+                     report("asset %s %s", reload.file.c_str(),
+                            reload.error.empty() ? "loaded again" : ("keeps what was loaded: " + reload.error).c_str());
+                   }});
   root_ = world.entity("scene").set<Transform2D>({});
   // First, so its entities draw before the windows' where layer and z are equal.
   buildDemo(root_, icon_, *services.images);

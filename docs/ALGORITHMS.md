@@ -976,7 +976,8 @@ in the same commit (see `CLAUDE.md`).
   move over as they are; unpaired existing ones are deleted (not event handlers); child
   order is set. The normal sync then compares the template's snapshots. Cost: O(entities x
   fields), plus O(children²) among unpaired siblings.
-- **Following template files** (`plum/dev/src/template_files.cpp`). A thread compares the
+- **Following template files** (`plum/dev/src/template_files.cpp`, `file_watcher.cpp`). A
+  thread (`FileWatcher`) compares the
   files' times and sizes every interval and reads a file once they stayed the same for one
   interval (not half written); contents go to the UI thread. There changed files, files
   that failed before, and files whose templates use a changed one (not those with unsaved
@@ -1210,6 +1211,17 @@ in the same commit (see `CLAUDE.md`).
 - **Reference-counted handles** (`ImageHandle`, `FontHandle`, both `shared_ptr` based): the
   last copy releases the GPU resource. Caches map normalized paths to handles; missing
   images share one placeholder. GPU releases wait until after the frame that may use them.
+- **Hot reload** (`IImageCache::reload`, `IFontCache::reload`, `plum/dev/src/asset_files.cpp`).
+  A `FileWatcher` posts the names of changed files, and of those that stayed away for two
+  looks, to the UI thread. An image is decoded and uploaded as a new image first; then the
+  entry takes its id and removes the old one. A font builds its new outline data, with every
+  code point it had, beside the old and swaps it in within the same `SlugFont` (fallback chains
+  and text fields point at it), and is registered again under a new `FontId`; so are the fonts
+  that have it as a fallback, after dropping their shaped runs. The new ids are what makes
+  everything else follow: footprints of partial redraws contain the material and the image, and
+  the layout's record of what it read contains the font's id. No pixels are changed under an
+  old id, so textures stay immutable and nothing asks for a content version. Image sizes in
+  components are compared with the handle's before and after. Cost: nothing without a watcher.
 - **Images of two resolutions** (`ImageEntry`): a handle holds up to two files, `name.png` and
   `name@2x.png`, each none, waiting, loaded or failed. `ImageHandle::id(contentScale)` picks
   the second above a scale of 1, loads it if it is waiting and falls back to the other one;

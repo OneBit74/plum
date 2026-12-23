@@ -564,6 +564,37 @@ TEST_F(AssetBrowserTest, AChangedImageIsLoadedAgainAndADeletedOneGoes) {
   EXPECT_TRUE(images.empty());
 }
 
+// The application holds the file too, so the preview shares what the caches have; they read
+// it again (dev::watchAssets()).
+TEST_F(AssetBrowserTest, ThePreviewFollowsWhatTheCachesReadAgain) {
+  registerCaches();
+  const ImageHandle held = injector->get<IImageCache*>()->load("images/icon.png");
+  const FontHandle text = injector->get<IFontCache*>()->load("fonts/inter.ttf");
+  open();
+  select("images/icon.png");
+  ASSERT_EQ(images.size(), 1U);
+  const ImageId before = images[0].image.image;
+  constexpr auto kOver = fs::copy_options::overwrite_existing;
+  fs::copy_file(folder / "images" / "Pixels.PNG", folder / "images" / "icon.png", kOver);
+  EXPECT_TRUE(injector->get<IImageCache*>()->reload("images/icon.png"));
+  frame(1.1F);
+  frame();
+  ASSERT_EQ(images.size(), 1U);
+  EXPECT_NE(images[0].image.image, before);
+  EXPECT_EQ(images[0].image.image, held.id());
+  EXPECT_FLOAT_EQ(images[0].image.size.x, 4 * dev::AssetBrowser::kMaxZoom);
+  EXPECT_TRUE(says("4 x 2 pixels"));
+
+  select("fonts/inter.ttf");
+  EXPECT_TRUE(says("quick brown fox"));
+  fs::copy_file(folder / "fonts" / "hebrew.ttf", folder / "fonts" / "inter.ttf", kOver);
+  EXPECT_TRUE(injector->get<IFontCache*>()->reload("fonts/inter.ttf"));
+  frame();
+  frame();
+  EXPECT_TRUE(text);
+  EXPECT_FALSE(says("quick brown fox")) << "a sample in a script it has";
+}
+
 TEST_F(AssetBrowserTest, AnImageAndItsFileWithTwiceThePixelsAreOneRow) {
   const fs::path assets = fs::path{PLUM_TEST_ASSETS_DIR} / "images";
   fs::copy_file(assets / "density.png", folder / "images" / "tile.png");

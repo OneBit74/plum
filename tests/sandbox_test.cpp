@@ -6,13 +6,16 @@
 // screen readers, localStorage, slow frames) stays in the browser test.
 
 #include <algorithm>
+#include <chrono>
 #include <cstddef>
 #include <filesystem>
+#include <fstream>
 #include <memory>
 #include <optional>
 #include <regex>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -665,6 +668,47 @@ TEST_F(SandboxTest, ATemplateChangeReachesEveryCardMadeFromIt) {
   press(Key::Enter);
   expectReport("templates printed \\d+ lines, 0 things lost");
 }
+
+#if PLUM_DEV_TOOLS
+// The sandbox on a copy of the assets, to be changed. First, so it goes after the sandbox.
+struct AssetsCopy {
+  AssetsCopy() {
+    folder = std::filesystem::path{::testing::TempDir()} /
+             ("plum_sandbox_assets_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::copy(PLUM_TEST_ASSETS_DIR, folder, std::filesystem::copy_options::recursive);
+  }
+  ~AssetsCopy() { std::filesystem::remove_all(folder); }
+  AssetsCopy(const AssetsCopy&) = delete;
+  AssetsCopy& operator=(const AssetsCopy&) = delete;
+  std::filesystem::path folder;
+};
+class SandboxAssetsTest : private AssetsCopy, public SandboxTest {
+ protected:
+  SandboxAssetsTest() { config.root = folder; }
+  // The files are looked at by a thread: real time passes.
+  void waitForReport(const std::string& pattern) {
+    const std::regex wanted{pattern};
+    const auto end = std::chrono::steady_clock::now() + std::chrono::seconds{10};
+    const auto there = [&] {
+      return std::ranges::any_of(reports, [&](const std::string& line) { return std::regex_match(line, wanted); });
+    };
+    while (!there() && std::chrono::steady_clock::now() < end) {
+      frame();
+      std::this_thread::sleep_for(std::chrono::milliseconds{5});
+    }
+    EXPECT_TRUE(there()) << pattern;
+  }
+  [[nodiscard]] const std::filesystem::path& assets() const { return folder; }
+};
+
+TEST_F(SandboxAssetsTest, ASavedImageIsLoadedAgain) {
+  std::filesystem::copy_file(assets() / "images" / "pixels-4x2.png", assets() / "images" / "density.png",
+                             std::filesystem::copy_options::overwrite_existing);
+  waitForReport("asset images/density\\.png loaded again");
+  std::ofstream{assets() / "images" / "density.png"} << "half";
+  waitForReport("asset images/density\\.png keeps what was loaded: .+");
+}
+#endif
 
 TEST_F(SandboxTest, TheMirrorWindowSharesTheSettingsStates) {
   click("MirrorButton");

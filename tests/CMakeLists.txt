@@ -74,6 +74,7 @@ add_executable(plum_tests
   dev_structure_edit_test.cpp
   theme_panel_test.cpp
   asset_browser_test.cpp
+  asset_files_test.cpp
   entity_tree_test.cpp
   entity_tree_walk_test.cpp
   value_json_test.cpp
