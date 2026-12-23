@@ -4,6 +4,7 @@
 #include <cstdio>
 #include <filesystem>
 #include <string>
+#include <string_view>
 
 namespace plum {
 
@@ -26,6 +27,15 @@ namespace plum {
 [[nodiscard]] inline std::string pathText(const std::filesystem::path& path) {
   const std::u8string text = path.u8string();
   return {text.begin(), text.end()};
+}
+
+/// The path that UTF-8 text names: the opposite of pathText().
+[[nodiscard]] inline std::filesystem::path pathFromText(std::string_view text) {
+#if defined(_WIN32)
+  return std::filesystem::path{std::u8string{text.begin(), text.end()}};
+#else
+  return std::filesystem::path{text};  // names are bytes here, in whatever encoding
+#endif
 }
 
 }  // namespace plum

@@ -7,7 +7,7 @@ target_link_libraries(plum_platform_api INTERFACE plum_core)  # plum_core brings
 # GLFW implementation of IWindow.
 # Input methods, per platform.
 if(EMSCRIPTEN)
-  set(text_input src/text_input_web.cpp)
+  set(text_input src/text_input_web.cpp src/web_files.cpp)
 elseif(APPLE)
   set(text_input src/text_input_cocoa.cpp)
 elseif(WIN32)

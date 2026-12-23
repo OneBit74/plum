@@ -40,12 +40,14 @@ in the same commit (see `CLAUDE.md`).
   `Modal` added/removed, any `(ChildOf, *)` added/removed, and by raising. Raising
   (`raiseAmongSiblings`) gives a context the highest order among its siblings (renumbering
   the siblings 0, 1, 2... when orders run out); a press raises each context around it.
-- **Picking** (`pick`, `pickTopmost`, `pickDropTarget`) repeats the same traversal; each hit
+- **Picking** (`pick`, `pickTopmost`, `pickDropTarget`, `pickFileDropTarget`) repeats the same traversal; each hit
   is a candidate compared by (layer, stack, z, sequence number), the last drawn wins. Points
   are tested in the entity's local space (inverse world transform), so rotated and scaled
   boxes hit where drawn; rounded corners use the box's signed distance. A stacking
   context's own area blocks what lies behind it. An active modal sets a floor
-  (layer, stack) below which nothing is hit.
+  (layer, stack) below which nothing is hit. A file drop that hits a covering context or
+  nothing goes to the nearest `FileDropTarget` among the ancestors of that context (or the
+  root), up to the modal.
 - **Event bubbling** (`bubble`): emits on the entity, then each ancestor (time proportional
   to the entity's depth), until a handler sets `handled` or the modal is reached.
 

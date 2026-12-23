@@ -21,10 +21,14 @@
 #include <emscripten/html5.h>
 #endif
 
+#include "plum/core/file.hpp"
 #include "plum/platform/window_component.hpp"
 #include "glfw_keys.hpp"
 #include "glfw_native.hpp"
 #include "text_input.hpp"
+#if defined(__EMSCRIPTEN__)
+#include "web_files.hpp"
+#endif
 
 namespace plum {
 namespace {
@@ -239,7 +243,10 @@ class GlfwWindow final : public IWindow, public IClipboard {
       }
     });
     // Anything else that may change what the UI shows (on-demand frames draw for it).
-    glfwSetCursorPosCallback(window_, [](GLFWwindow* window, double, double) { activity(window); });
+    glfwSetCursorPosCallback(window_, [](GLFWwindow* window, double x, double y) {
+      activity(window);
+      static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window))->cursor_ = {static_cast<float>(x), static_cast<float>(y)};
+    });
     glfwSetCursorEnterCallback(window_, [](GLFWwindow* window, int) { activity(window); });
     glfwSetFramebufferSizeCallback(window_, [](GLFWwindow* window, int, int) { lost(window); });
     glfwSetWindowIconifyCallback(window_, [](GLFWwindow* window, int) { lost(window); });
@@ -251,6 +258,22 @@ class GlfwWindow final : public IWindow, public IClipboard {
     glfwSetWindowContentScaleCallback(window_, [](GLFWwindow* window, float, float) {
       activity(window);
       static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window))->applyMinimumSize();
+    });
+#endif
+#if defined(__EMSCRIPTEN__)
+    detail::listenForDroppedFiles(this, [this](FileDrop drop) { pendingDrops_.push_back(std::move(drop)); });
+#else
+    glfwSetDropCallback(window_, [](GLFWwindow* window, int count, const char** paths) {
+      auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
+      // GLFW moves the cursor to the place of the drop first; the real one may be elsewhere by now.
+      FileDrop drop{.paths = {}, .position = self->cursor_};
+      for (int i = 0; i < count; ++i) {
+        drop.paths.push_back(pathFromText(paths[i]));
+      }
+      if (!drop.paths.empty()) {
+        self->pendingDrops_.push_back(std::move(drop));
+      }
+      glfwPostEmptyEvent();  // macOS delivers it without an event that ends glfwWaitEvents
     });
 #endif
     glfwSetCharCallback(window_, [](GLFWwindow* window, unsigned int codepoint) {
@@ -271,6 +294,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
 
   ~GlfwWindow() override {
     system_->remove(this);
+#if defined(__EMSCRIPTEN__)
+    detail::stopListeningForDroppedFiles(this);
+#endif
     detail::disconnectTextInput(window_);
     detail::disconnectWindow(window_);
     glfwDestroyWindow(window_);
@@ -301,8 +327,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
     buttons_ = std::exchange(pendingButtons_, {});
     secondary_ = std::exchange(pendingSecondary_, {});
     middle_ = std::exchange(pendingMiddle_, {});
+    drops_ = std::exchange(pendingDrops_, {});
     hadInput_ = woken_.exchange(false) || std::exchange(pendingActivity_, false) || !events_.empty() || wheel_ != glm::vec2{0.0F} ||
-                !buttons_.empty() || !secondary_.empty() || !middle_.empty();
+                !buttons_.empty() || !secondary_.empty() || !middle_.empty() || !drops_.empty();
   }
 
   [[nodiscard]] bool hadInput() const override { return hadInput_; }
@@ -415,6 +442,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
     }
     for (const PointerButtonEvent& event : middle_) {
       state.middleEvents.push_back({event.down, event.position * scale, event.modifiers});
+    }
+    for (const FileDrop& drop : drops_) {
+      state.fileDrops.push_back({.paths = drop.paths, .position = drop.position * scale});
     }
     return state;
   }
@@ -727,6 +757,8 @@ class GlfwWindow final : public IWindow, public IClipboard {
   std::vector<PointerButtonEvent> pendingButtons_;  // window coordinates
   std::vector<PointerButtonEvent> pendingMiddle_;    // middle-button changes, window coordinates
   std::vector<glm::vec2> pendingSecondary_;          // right-button presses, window coordinates
+  std::vector<FileDrop> pendingDrops_;               // window coordinates
+  glm::vec2 cursor_{0.0F};       // as last reported, window coordinates
   bool pendingActivity_{false};  // motion, resize, focus, refresh since the last poll
   bool hadInput_{false};
   std::atomic<bool> woken_{false};  // wake() since the last poll (set from any thread)
@@ -735,6 +767,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
   std::vector<glm::vec2> secondary_;
   std::vector<PointerButtonEvent> middle_;
   std::vector<PointerButtonEvent> buttons_;
+  std::vector<FileDrop> drops_;
 };
 
 std::unique_ptr<IWindow> GlfwWindowSystem::createWindow(const WindowConfig& config) {

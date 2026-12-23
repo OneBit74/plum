@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <filesystem>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -138,6 +139,12 @@ struct PointerButtonEvent {
   KeyModifiers modifiers{};  // held at that moment (Ctrl+click on a Mac asks for a context menu)
 };
 
+/// Files and folders the user dragged from another program and dropped on the window.
+struct FileDrop {
+  std::vector<std::filesystem::path> paths;
+  glm::vec2 position{0.0F};  // where they were dropped, logical pixels
+};
+
 /// Pointer (mouse) state, sampled once per frame by pollEvents().
 struct PointerState {
   glm::vec2 position{0.0F};  // logical pixels, origin top-left, y down (the UI's space)
@@ -162,6 +169,10 @@ struct PointerState {
   std::vector<glm::vec2> secondaryPresses{};
   /// Every change of the middle button during the last pollEvents(), in order.
   std::vector<PointerButtonEvent> middleEvents{};
+  /// Files dropped on the window during the last pollEvents(), one entry per drop. What is
+  /// dragged is not known before (GLFW reports the drop only). In a browser the paths are
+  /// copies in the page's own file system, a folder of its own per drop.
+  std::vector<FileDrop> fileDrops{};
   /// Keyboard modifiers held when the pointer was sampled (Shift+click, Ctrl+click...).
   KeyModifiers modifiers{};
 

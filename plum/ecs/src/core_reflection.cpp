@@ -213,6 +213,7 @@ void describeInteraction(flecs::world& world) {
       .member(&Draggable::returnUnlessDropped, "returnUnlessDropped")
       .member(&Draggable::confine, "confine");
   as<DropTarget>(world, kEditable).member(&DropTarget::accepts, "accepts");
+  as<FileDropTarget>(world, kEditable).member(&FileDropTarget::extensions, "extensions");
   as<SnapPoint>(world, kEditable)
       .member(&SnapPoint::accepts, "accepts")
       .member(&SnapPoint::radius, "radius")
@@ -231,10 +232,10 @@ void describeInteraction(flecs::world& world) {
       .member(&Modal::closeOnEscape, "closeOnEscape")
       .member(&Modal::closeOnOutsideClick, "closeOnOutsideClick")
       .member(&Modal::dim, "dim");
-  events<Click, MiddleClick, ContextRequested, PointerHeld, WheelTurned, DragStart, DragMove, DragEnd, DragEnter, DragLeave, Drop, SnapEnter,
-         SnapLeave, Snapped, Unsnapped, CloseRequested, UserAction>(world);
+  events<Click, MiddleClick, ContextRequested, PointerHeld, WheelTurned, DragStart, DragMove, DragEnd, DragEnter, DragLeave, Drop,
+         FilesDropped, SnapEnter, SnapLeave, Snapped, Unsnapped, CloseRequested, UserAction>(world);
   internal<PointerPosition, AfterEventsQueue>(world);
-  inGroup<Interactive, TracksPointer, TakesWheel, StateFrom, Draggable, DropTarget, SnapPoint, SnapAnchor>(
+  inGroup<Interactive, TracksPointer, TakesWheel, StateFrom, Draggable, DropTarget, FileDropTarget, SnapPoint, SnapAnchor>(
       world, ComponentGroup::Input);
   inGroup<Modal>(world, ComponentGroup::PopupsAndWindows);
 }

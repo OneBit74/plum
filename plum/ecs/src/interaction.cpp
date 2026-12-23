@@ -9,6 +9,7 @@
 #include <tuple>
 #include <utility>
 
+#include "plum/core/file.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/after_events.hpp"
 #include "plum/ecs/components.hpp"
@@ -17,6 +18,7 @@
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "ascii.hpp"
 #include "clipping.hpp"
 #include "entity_tree_walk.hpp"
 #include "snap.hpp"
@@ -100,13 +102,25 @@ std::optional<VisualArea> textArea(const TextVisual& text, const IRenderer& rend
   return VisualArea{.center = {left + (width * 0.5F), (top + bottom) * 0.5F}, .size = {width, bottom - top}, .radii = {}};
 }
 
-// What a pick looks for: Interactive entities, or DropTargets accepting `kind`, or (for
-// tools) anything drawn.
+bool takesFile(const FileDropTarget& target, const std::filesystem::path& file) {
+  if (target.extensions.empty()) {
+    return true;
+  }
+  const std::string name = detail::lowerAscii(pathText(file.filename()));
+  return std::ranges::any_of(target.extensions, [&name](const std::string& extension) {
+    const std::string end = (extension.starts_with('.') ? "" : ".") + detail::lowerAscii(extension);
+    return name.size() > end.size() && name.ends_with(end);  // longer: ".png" is a name without extension
+  });
+}
+
+// What a pick looks for: Interactive entities, or DropTargets accepting `kind`, or
+// FileDropTargets taking `files`, or (for tools) anything drawn.
 struct PickFilter {
   bool visuals{false};
   const IRenderer* renderer{nullptr};  // visuals: measures text that is not laid out
   bool dropTargets{false};
   std::string_view kind{};
+  std::span<const std::filesystem::path> files{};  // not empty: FileDropTargets that take any of them
   flecs::entity skip{};  // subtree left out (the dragged entity)
   // Nothing drawn below this (layer, stack) can be hit: the active modal's (see Modal).
   std::optional<std::pair<std::uint8_t, std::uint16_t>> floor{};
@@ -114,6 +128,10 @@ struct PickFilter {
   [[nodiscard]] bool accepts(flecs::entity entity) const {
     if (visuals) {
       return true;  // whatever has an area (see pickSubtree)
+    }
+    if (!files.empty()) {
+      const FileDropTarget* target = entity.try_get<FileDropTarget>();
+      return target != nullptr && std::ranges::any_of(files, [&](const auto& file) { return takesFile(*target, file); });
     }
     if (!dropTargets) {
       return entity.has<Interactive>();
@@ -227,6 +245,8 @@ void registerInteractionComponents(flecs::world& world) {
   world.component<DragEnd>();
   world.component<BeingDragged>();
   world.component<DropTarget>();
+  world.component<FileDropTarget>();
+  world.component<FilesDropped>();
   world.component<DropHovered>();
   world.component<DragEnter>();
   world.component<DragLeave>();
@@ -343,6 +363,35 @@ flecs::entity pickDropTarget(flecs::entity root, glm::vec2 point, std::string_vi
   return found && best.accepted ? best.entity : flecs::entity{};
 }
 
+flecs::entity pickFileDropTarget(flecs::entity root, glm::vec2 point, std::span<const std::filesystem::path> paths) {
+  PLUM_ZONE_SCOPED;
+  if (paths.empty()) {
+    return {};
+  }
+  std::uint32_t sequence = 0;
+  Candidate best;
+  bool found = false;
+  const PickFilter filter{.files = paths};
+  pickSubtree(root, glm::mat3{1.0F}, point, false, sequence, best, found, modalFloor(root, filter), {});
+  if (found && best.accepted) {
+    return best.entity;
+  }
+  // A window without one, or nothing at all, is there: one around it, inside the modal.
+  const flecs::entity modal = activeModal(root);
+  if (!found && modal.is_valid()) {
+    return {};
+  }
+  for (flecs::entity e = found ? best.entity : root; alive(e); e = e.parent()) {
+    if (filter.accepts(e)) {
+      return e;
+    }
+    if (e == root || (modal.is_valid() && e == modal)) {
+      break;
+    }
+  }
+  return {};
+}
+
 flecs::entity pick(flecs::entity root, glm::vec2 point) {
   PLUM_ZONE_SCOPED;
   std::uint32_t sequence = 0;
@@ -449,6 +498,9 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
     }
     middlePressed_ = flecs::entity{};
   }
+  for (const FileDrop& drop : pointer.fileDrops) {
+    dropFiles(root, drop);
+  }
   if (alive(dragHandle_) && pointer.primaryDown) {
     updateDrag(pointer.position);
   }
@@ -456,6 +508,25 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
     emitHeld(pointer.position, false);
   }
   wasDown_ = pointer.primaryDown;
+}
+
+void PointerInteraction::dropFiles(flecs::entity root, const FileDrop& drop) {
+  const flecs::entity target = pickFileDropTarget(root, drop.position, drop.paths);
+  if (!alive(target)) {
+    return;
+  }
+  FilesDropped dropped{.paths = {},
+                       .others = {},
+                       .position = drop.position,
+                       .local = detail::toLocal(target, drop.position).value_or(drop.position)};
+  const FileDropTarget& takes = target.get<FileDropTarget>();
+  for (const std::filesystem::path& path : drop.paths) {
+    (takesFile(takes, path) ? dropped.paths : dropped.others).push_back(path);
+  }
+  emitUserAction(target);
+  if (alive(target)) {
+    target.emit<FilesDropped>(dropped);
+  }
 }
 
 void PointerInteraction::emitHeld(glm::vec2 at, bool released) {

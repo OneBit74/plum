@@ -2,7 +2,7 @@
 # Everything on the screen, without a window or a GPU: tests/sandbox_test.cpp runs it too.
 add_library(sandbox_scene STATIC
   scene.cpp common.cpp background.cpp layout_panel.cpp scroll_list.cpp accent_picker.cpp settings.cpp
-  widgets_window.cpp gallery.cpp inspector_reporter.cpp)
+  widgets_window.cpp files_window.cpp gallery.cpp inspector_reporter.cpp)
 target_include_directories(sandbox_scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(sandbox_scene PUBLIC plum_accessibility_api plum_assets plum_dev plum_ecs plum_settings)
 # templates/*.plum, defined and followed by scene.cpp.

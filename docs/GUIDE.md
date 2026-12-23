@@ -1539,6 +1539,38 @@ finds one.
 |---|---|---|---|
 | `accepts` | `std::string` | empty | The `Draggable::dropKind` it takes; empty: any non-empty kind. |
 
+#### `FileDropTarget`
+
+**data** · `ecs/interaction.hpp`
+
+Receives files and folders that the user drags from another program (a file manager, the
+desktop) and drops on the window, as a `FilesDropped` event. Not a `DropTarget`: that one is for
+drags within the UI. The hit area is the same, and controls on it do not get in the way.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `extensions` | `std::vector<std::string>` | empty | What it takes: `"png"`, in either case, with or without the dot. Empty: any file and folder. |
+
+The topmost target under the drop that takes any of the files gets the event; `paths` holds
+those it takes, `others` the rest. Where a window without a target covers it, or nothing is
+there, the nearest target around that gets it, so one on the root takes what is dropped anywhere.
+Nothing goes past a modal. A native window gets its own drops.
+
+```cpp
+spawn(panel, LayoutItem{SizeRule::grow(), SizeRule::fixed(80)}, surface(ThemeColor::Raised),
+      FileDropTarget{.extensions = {"png", "jpg"}})
+    .observe<FilesDropped>([](FilesDropped& dropped) {
+      for (const std::filesystem::path& path : dropped.paths) { open(path); }
+    });
+```
+
+The names come from other programs: show them with `pathText(path)` (UTF-8) and open them with
+`openFile(path, "rb")` (`core/file.hpp`), which work for any name on Windows too. There is no
+highlight while files are held over a target, since the window system reports the drop only.
+In a browser the files are copies in the page's own file system (in memory, a folder of its own
+per drop); delete them when they are no longer needed. Without `UiSystem`:
+`PointerState::fileDrops`.
+
 #### `SnapPoint`
 
 **data** · `ecs/interaction.hpp`
@@ -1585,7 +1617,8 @@ runs it after layout and again at the end of the frame (items being dragged and 
 `pick(root, point)` returns the topmost interactive entity at a point, respecting draw
 order (layer, stacking context, z, scene order), transforms, `Hidden` and scroll clipping;
 a stacking context's area in front of the point blocks it. `pickTopmost` also returns
-such blocking areas.
+such blocking areas. `pickFileDropTarget(root, point, paths)` finds what a drop of files there
+would go to.
 
 For tools, `pickVisual(root, point, renderer)` returns the topmost entity *drawn* at a
 point, by the same rules but whether it is `Interactive` or not, and behind a modal too
@@ -3430,6 +3463,7 @@ itself; capture only the other entities the callback changes.
 | `DragEnter{dragged, handle}`, `DragLeave{dragged, handle}` | `PointerInteraction` | On a `DropTarget` when a droppable drag moves onto / off it. `dragged` is what moves, `handle` the `Draggable`. |
 | `WheelTurned{steps, position, local, modifiers}` | `ScrollInteraction` | On a `TakesWheel` entity when the wheel turns over it, once per frame. `steps` as `PointerState::wheel` (y > 0: away from the user; Shift+wheel arrives as x); `local`: the pointer in its own space. |
 | `Drop{dragged, handle, position, local}` | `PointerInteraction` | On the `DropTarget` under the pointer at release (before `DragEnd`). `local`: in the target's space (top-left origin if laid out). |
+| `FilesDropped{paths, others, position, local}` | `PointerInteraction` | On the `FileDropTarget` that files from another program were dropped on. `paths`: those it takes; `others`: dropped with them, but not of its `extensions`. |
 | `SnapEnter{dragged, handle}`, `SnapLeave{dragged, handle}` | `PointerInteraction` | On a `SnapPoint` when a drag starts / stops snapping to it. |
 | `Snapped{dragged, handle}` | `PointerInteraction` | On the `SnapPoint` an item was released on (before `Drop` and `DragEnd`); the item now has `(SnappedTo, point)`. |
 | `Unsnapped{dragged, handle}` | `PointerInteraction` | On a `SnapPoint` when a drag takes its snapped item away. |

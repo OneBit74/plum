@@ -116,7 +116,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Custom shaders per UI element (materials).
    3. *Desktop:*
       - `P1` Native file dialogs.
-      - `P1` Files dropped from the OS.
+      - `P3` Files dropped from the OS: a highlight on the target while they are held over it (GLFW reports only the drop; needs own code per system).
       - `P1` The macOS menu bar.
       - `P1` Virtualized lists (entities only for visible rows; build on `bindEach`, see "Keyed lists"), then table widgets.
       - `P2` Per-monitor DPI on a Windows PC with two monitors of different scales: dragging a window across, opening one on the other monitor, its smallest size there (needs hardware; Wine has one scale for all).

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // The window system with several real (hidden) windows: creating and destroying them,
 // placing and sizing them, converting between screen and window coordinates, close
-// requests and polling. Where windows can be shown without getting in someone's way (Windows
+// requests, polling and files dropped on them. Where windows can be shown without getting in someone's way (Windows
 // in Wine, an X server of the tests' own): placing with the frame, maximizing, full screen.
 // Needs a display, like the GPU tests (label "gpu").
 #include <gtest/gtest.h>
@@ -24,10 +24,15 @@
 #if defined(_WIN32)
 #include "glfw_native.hpp"
 #include "win32_window.hpp"
+#include <shlobj.h>
+#endif
+#if defined(__linux__)
+#include "x11_drop.hpp"
 #endif
 
 #include <fruit/fruit.h>
 
+#include "plum/core/file.hpp"
 #include "plum/platform/window_component.hpp"
 
 namespace {
@@ -128,6 +133,99 @@ TEST(WindowSystemTest, AnOwnedWindowOutlivesItsOwner) {
   tool->setSize({240, 100});
   system.pollEvents();
   EXPECT_EQ(tool->framebufferSize().width, static_cast<int>(240 * tool->contentScale()));
+}
+
+#if defined(__APPLE__)
+template <typename Result = void, typename... Args>
+Result send(void* object, const char* selector, Args... args) {
+  return reinterpret_cast<Result (*)(id, SEL, Args...)>(objc_msgSend)(static_cast<id>(object), sel_registerName(selector),
+                                                                      args...);
+}
+#endif
+
+const char* const kDroppedNames[] = {"/tmp/plum drop/picture.png", "/tmp/plum drop/Stra\u00DFe \u65E5\u672C\u8A9E.txt"};
+
+// (No letters with accents: macOS gives names decomposed.)
+// Drops kDroppedNames 30, 40 screen units into the window, as the system does it.
+#if defined(__APPLE__)
+CGPoint draggedTo;             // in the window's own coordinates, y up
+void* draggedFiles = nullptr;  // an NSPasteboard
+
+void dropOn(IWindow& window, IWindowSystem& /*system*/) {
+  static const Class dragging = [] {
+    const Class made = objc_allocateClassPair(objc_getClass("NSObject"), "PlumTestDragging", 0);
+    class_addMethod(made, sel_registerName("draggingLocation"),
+                    reinterpret_cast<IMP>(+[](id, SEL) { return draggedTo; }), "{CGPoint=dd}@:");
+    class_addMethod(made, sel_registerName("draggingPasteboard"),
+                    reinterpret_cast<IMP>(+[](id, SEL) { return static_cast<id>(draggedFiles); }), "@@:");
+    objc_registerClassPair(made);
+    return made;
+  }();
+  const auto type = [](const char* name) { return static_cast<void*>(objc_getClass(name)); };
+  void* urls = send<id>(type("NSMutableArray"), "array");
+  for (const char* name : kDroppedNames) {
+    const id path = send<id>(type("NSString"), "stringWithUTF8String:", name);
+    send(urls, "addObject:", send<id>(type("NSURL"), "fileURLWithPath:", path));
+  }
+  draggedFiles = send<id>(type("NSPasteboard"), "pasteboardWithUniqueName");
+  send<long>(draggedFiles, "clearContents");
+  send<signed char>(draggedFiles, "writeObjects:", static_cast<id>(urls));
+  const id view = send<id>(window.nativeHandle().window, "contentView");
+  draggedTo = {30, (static_cast<double>(window.framebufferSize().height) / static_cast<double>(window.contentScale())) - 40};
+  const id info = class_createInstance(dragging, 0);
+  send<signed char>(view, "performDragOperation:", info);
+  object_dispose(info);
+  send(draggedFiles, "releaseGlobally");
+}
+#elif defined(_WIN32)
+void dropOn(IWindow& window, IWindowSystem& /*system*/) {
+  std::wstring names;
+  for (const char* name : kDroppedNames) {
+    names += pathFromText(name).wstring() + L'\0';
+  }
+  names += L'\0';
+  const HGLOBAL memory = GlobalAlloc(GHND, sizeof(DROPFILES) + (names.size() * sizeof(wchar_t)));
+  auto* files = static_cast<DROPFILES*>(GlobalLock(memory));
+  *files = {.pFiles = sizeof(DROPFILES), .pt = {30, 40}, .fNC = FALSE, .fWide = TRUE};
+  std::copy(names.begin(), names.end(), reinterpret_cast<wchar_t*>(files + 1));
+  GlobalUnlock(memory);
+  SendMessageW(static_cast<HWND>(window.nativeHandle().window), WM_DROPFILES, reinterpret_cast<WPARAM>(memory), 0);
+}
+#else
+void dropOn(IWindow& window, IWindowSystem& system) {
+  const glm::ivec2 at{window.screenPosition() + glm::vec2{30, 40}};
+  // The window's events are polled here, but what they brought is wanted by the caller: only waits.
+  EXPECT_TRUE(testing_support::dropThroughX11(
+      window.nativeHandle().window, at.x, at.y,
+      "file:///tmp/plum%20drop/picture.png\r\nfile:///tmp/plum%20drop/Stra%C3%9Fe%20%E6%97%A5%E6%9C%AC%E8%AA%9E.txt\r\n",
+      [&system] { system.waitEvents(0.01); }));
+}
+#endif
+
+TEST(WindowSystemTest, FilesDroppedOnAWindowAreItsInputForOnePoll) {
+  fruit::Injector<IWindow, IWindowSystem> injector(getComponent);
+  IWindow& main = *injector.get<IWindow*>();
+  IWindowSystem& system = *injector.get<IWindowSystem*>();
+  const std::unique_ptr<IWindow> tool =
+      system.createWindow({.title = "tool", .width = 200, .height = 150, .visible = false});
+  system.pollEvents();
+  system.pollEvents();
+  EXPECT_TRUE(tool->pointer().fileDrops.empty());
+
+  dropOn(*tool, system);
+  system.pollEvents();
+  EXPECT_TRUE(tool->hadInput());  // on-demand frames draw for it
+  const std::vector<FileDrop> drops = tool->pointer().fileDrops;
+  ASSERT_EQ(drops.size(), 1U);
+  ASSERT_EQ(drops.front().paths.size(), 2U);
+  EXPECT_EQ(pathText(drops.front().paths[0]), kDroppedNames[0]);
+  EXPECT_EQ(pathText(drops.front().paths[1]), kDroppedNames[1]);
+  const glm::vec2 expected = tool->toWindow(tool->screenPosition() + glm::vec2{30, 40});
+  EXPECT_NEAR(drops.front().position.x, expected.x, 0.01F);
+  EXPECT_NEAR(drops.front().position.y, expected.y, 0.01F);
+  EXPECT_TRUE(main.pointer().fileDrops.empty());
+  system.pollEvents();
+  EXPECT_TRUE(tool->pointer().fileDrops.empty());
 }
 
 // Not on macOS: there these tests would flash windows and Spaces at whoever uses the Mac, and
@@ -403,11 +501,6 @@ TEST(Win32WindowTest, TheSmallestSizeOfTheOldScaleDoesNotHoldBackTheNewOne) {
 #endif
 
 #if defined(__APPLE__)
-template <typename Result = void, typename... Args>
-Result send(void* object, const char* selector, Args... args) {
-  return reinterpret_cast<Result (*)(id, SEL, Args...)>(objc_msgSend)(static_cast<id>(object), sel_registerName(selector),
-                                                                      args...);
-}
 struct Range {
   unsigned long location;
   unsigned long length;

@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <regex>
@@ -298,6 +299,25 @@ TEST_F(SandboxTest, TabsSwitchAndMoveByKeys) {
   expectReport("tab Lists moved to 1");
   press(Key::Right, {.shift = true, .control = true});
   expectReport("tab Lists moved to 2");
+}
+
+TEST_F(SandboxTest, FilesDroppedOnTheFilesWindowAreNamed) {
+  click("FilesButton");
+  expectReport("files window opened$");
+  frames(3);
+  const auto drop = [this](const std::string& area, std::vector<std::filesystem::path> paths) {
+    window.pointerState.fileDrops.push_back({.paths = std::move(paths), .position = at(area)});
+    frame();
+    window.pointerState.fileDrops.clear();
+  };
+  drop("DropAnything", {"/x/notes.txt", "/x/a folder"});
+  expectReport("files dropped notes\\.txt, a folder$");
+  drop("DropPictures", {"/x/notes.txt", "/x/cat.PNG"});
+  expectReport("files dropped cat\\.PNG without notes\\.txt$");
+  click("FilesClose");
+  expectReport("files window closed$");
+  click("FilesButton");  // and again
+  expectReport("files window opened$");
 }
 
 class SandboxTreeTest : public SandboxTest {
