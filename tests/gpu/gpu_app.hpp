@@ -76,6 +76,7 @@ class GpuAppTest : public ::testing::Test {
   UiSystem* ui{nullptr};
   flecs::entity root;
   std::vector<InputEvent> events;  // the next frame's
+  std::optional<float> contentScale;  // to draw for another screen than the window's
 
  private:
   using Services = fruit::Injector<IRenderer, IWindow, IWindowSystem, IFontCache, IImageCache>;
@@ -95,7 +96,7 @@ class GpuAppTest : public ::testing::Test {
 
   void draw(const PointerState& pointer, const std::function<void()>& extra, const std::function<void()>& beforeEnd) {
     window->pollEvents();
-    renderer->beginFrame(window->framebufferSize(), window->contentScale());
+    renderer->beginFrame(window->framebufferSize(), contentScale.value_or(window->contentScale()));
     const std::vector<InputEvent> now = std::exchange(events, {});
     ui->update(root, {.pointer = pointer, .events = now, .seconds = seconds_}, *renderer);
     ui->draw(root, *renderer);

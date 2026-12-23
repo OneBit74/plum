@@ -104,6 +104,9 @@ class AssetBrowser {
   struct Stamp {
     std::filesystem::file_time_type time;
     std::uintmax_t size{0};
+    // The image's file with twice the pixels (name@2x.png), if there is one.
+    std::filesystem::file_time_type doubleTime{};
+    std::uintmax_t doubleSize{0};
     bool operator==(const Stamp&) const = default;
   };
 

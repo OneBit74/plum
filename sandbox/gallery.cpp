@@ -3,7 +3,8 @@
 // can be torn off into windows of their own (drag a tab out of the bar) and dragged back.
 // Scrolling: a horizontal strip (Shift+wheel, its bar, Tab) with tooltips that follow the
 // pointer, and a pad that takes the wheel itself (TakesWheel): it pans, Ctrl+wheel zooms. Drag & drop: tasks moved between two lists and onto a trash target. Shapes:
-// gradients, an outline, a pill, a shadow and rounded clipping (ClipsChildren). Text:
+// gradients, an outline, a pill, a shadow, an image with an @2x file and rounded clipping
+// (ClipsChildren). Text:
 // alignment in labels and fields, a font by path, a right-to-left label. Windows: small
 // windows nested in a workspace (nested stacking contexts). Layout: a resizable box with
 // tags that wrap into lines, percentage widths and a button pushed to the end. Screen
@@ -200,6 +201,12 @@ void shapesPage(flecs::entity tabs) {
         floatingAt({104.0F, 22.0F}),
         TextVisual{.text = "ClipsChildren", .size = 13.0F},
         Themed{.text = ThemeColor::TextDim});
+  const flecs::entity pictures = spawn(p,
+                                       LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  // An image with a second file of twice the pixels (density@2x.png); the tile says which one
+  // it is: "2x" on a screen with two pixels per logical one, "1x" on another.
+  spawn(pictures, ImageVisual{.path = "images/density.png"}, Anchor{"DensityImage"});
+  makeLabel(pictures, "@2x: this screen's file", 13.0F, ThemeColor::TextDim);
 }
 
 // Two tab bars of one group: tabs dragged from one into the other stay there, also after

@@ -774,7 +774,7 @@ in the same commit (see `CLAUDE.md`).
   Field rule: unchanged in the template -> nothing; recorded override -> nothing; the
   instance's value equals the new one -> nothing; equals the old one -> written with
   `writeField` (observers, layout); anything else -> recorded in `TemplateOverrides`.
-  An image whose template gives no size (0 x 0) counts as equal while it has its pixel size,
+  An image whose template gives no size (0 x 0) counts as equal while it has its own size,
   which the instance was given when it was set; a new path then brings the new image's.
   Entities of the template inside such JSON (in lists of structs, say) become the
   instance's before comparing and writing (`FieldMapper`): only JSON that holds something
@@ -1018,7 +1018,8 @@ in the same commit (see `CLAUDE.md`).
   expansion or selection, else when a frame comes at least 1 s after the last look (no
   thread, no frames asked for). Each path keeps the number it got when first seen as its
   tree key, so rows survive changes around them; `TreeView` is written only when the list
-  differs. The selected file's time and size are compared at each look; a difference drops
+  differs. `name@2x.png` beside `name.png` has no row. The selected file's time and size (and
+  its `@2x` file's) are compared at each look; a difference drops
   the preview's handles and loads again. An image is scaled by min(room / size, 16) after the
   Inspector's layout and placed `Floating`, so it never holds the pane open; its checkered
   squares are submitted after the scene with a z between the pane's box and the image. A
@@ -1043,6 +1044,12 @@ in the same commit (see `CLAUDE.md`).
 - **Reference-counted handles** (`ImageHandle`, `FontHandle`, both `shared_ptr` based): the
   last copy releases the GPU resource. Caches map normalized paths to handles; missing
   images share one placeholder. GPU releases wait until after the frame that may use them.
+- **Images of two resolutions** (`ImageEntry`): a handle holds up to two files, `name.png` and
+  `name@2x.png`, each none, waiting, loaded or failed. `ImageHandle::id(contentScale)` picks
+  the second above a scale of 1, loads it if it is waiting and falls back to the other one;
+  the scene asks with the scale of the window being drawn. Loading a handle reads one of them
+  (for the renderer's scale at that moment) and, when both exist, the ordinary one's PNG
+  header, which gives the logical size.
 - **Dependency injection** with Fruit: services form a graph checked at compile time;
   per-entity data lives in flecs, never in services.
 

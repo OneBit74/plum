@@ -2,6 +2,8 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <filesystem>
+#include <fstream>
 #include <stdexcept>
 
 #include "plum/render/image_data.hpp"
@@ -26,7 +28,7 @@ TEST(ImageDataTest, PremultipliesAndBuildsAFullMipChain) {
   const plum::ImageData image = plum::makeImage(4, 2, pixels);
 
   ASSERT_EQ(image.mipCount, 3U);
-  EXPECT_EQ(image.pixels.size(), std::size_t{(8 + 2 + 1) * 4});
+  EXPECT_EQ(image.pixels.size(), (std::size_t{8} + 2 + 1) * 4);
   EXPECT_EQ(pixelAt(image, 0, 0, 1), (std::array<int, 4>{premultiply(255, 128), 0, 0, 128}));
   EXPECT_EQ(pixelAt(image, 0, 1, 1), (std::array<int, 4>{0, 0, 0, 0}));
 
@@ -61,6 +63,21 @@ TEST(ImageDataTest, FailsOnMissingFilesAndGarbage) {
   EXPECT_THROW((void)plum::loadImage(kImages / "does-not-exist.png"), std::runtime_error);
   const std::array<std::byte, 16> garbage{};
   EXPECT_THROW((void)plum::decodeImage(garbage), std::runtime_error);
+  EXPECT_THROW((void)plum::imageFileSize(kImages / "does-not-exist.png"), std::runtime_error);
+}
+
+TEST(ImageDataTest, TellsAFilesSizeAlsoWhenItIsNoPng) {
+  EXPECT_EQ(plum::imageFileSize(kImages / "pixels-4x2.png"), glm::uvec2(4, 2));
+  // A TGA of 3 x 1 pixels: an 18-byte header (uncompressed true color, 32 bits), the pixels.
+  std::array<char, 18 + 12> tga{};
+  tga[2] = 2;
+  tga[12] = 3;
+  tga[14] = 1;
+  tga[16] = 32;
+  const std::filesystem::path file = std::filesystem::path{::testing::TempDir()} / "plum-size-test.tga";
+  std::ofstream{file, std::ios::binary}.write(tga.data(), tga.size());
+  EXPECT_EQ(plum::imageFileSize(file), glm::uvec2(3, 1));
+  std::filesystem::remove(file);
 }
 
 }  // namespace

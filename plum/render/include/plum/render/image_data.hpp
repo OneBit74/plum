@@ -7,6 +7,8 @@
 #include <span>
 #include <vector>
 
+#include <glm/glm.hpp>
+
 namespace plum {
 
 /// RGBA8 pixels with premultiplied alpha, rows top to bottom, followed by a full mipmap
@@ -46,5 +48,9 @@ struct ImageData {
 
 /// Reads and decodes an image file. Throws std::runtime_error on failure.
 [[nodiscard]] ImageData loadImage(const std::filesystem::path& path);
+
+/// The width and height of an image file, for a PNG without decoding it. Throws
+/// std::runtime_error on failure.
+[[nodiscard]] glm::uvec2 imageFileSize(const std::filesystem::path& path);
 
 }  // namespace plum

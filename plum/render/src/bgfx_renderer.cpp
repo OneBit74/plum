@@ -171,6 +171,8 @@ class BgfxRenderer final : public IRenderer {
     Surface& main = surfaces_.emplace_back();
     main.window = window;
     main.size = clamp(window->framebufferSize());
+    // Known before the first frame: images are loaded for the scale they are drawn at.
+    main.contentScale = window->contentScale() > 0.0F ? window->contentScale() : 1.0F;
     const NativeWindowHandle handle = window->nativeHandle();
 
     bgfx::Init init;

@@ -113,7 +113,8 @@ struct BoxVisual {
 /// registerImageAssets() whenever the component is set; a missing file shows the cache's
 /// magenta/black placeholder) or `image` directly. The component
 /// holds a share of the image, so destroying the entity (or replacing the component)
-/// releases it. A zero `size` becomes the image's pixel size.
+/// releases it. A zero `size` becomes the image's size in logical pixels: that of the file, half
+/// that of an "@2x" one (see IImageCache::load()).
 struct ImageVisual {
   std::string path{};
   ImageHandle image{};

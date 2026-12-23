@@ -9,6 +9,8 @@ chain-link.png, chain-link-edge.png: a steel chain link seen from the front (a r
                 edge-on (a bar), 64 x 32, for chains along paths (ChainVisual).
 rope.png:       64 x 16 twisted rope strands, transparent top and bottom rows (smooth
                 edges when bent along a path, PathImageVisual).
+density.png, density@2x.png: a tile that says how many pixels it has per logical one, 48 x 48
+                logical pixels (the two of a real pair show the same picture).
 """
 import math
 import struct
@@ -111,11 +113,44 @@ def rope():
     return width, height, rows
 
 
+DIGITS = {"1": ("..#..", ".##..", "..#..", "..#..", "..#..", "..#..", ".###."),
+          "2": (".###.", "#...#", "....#", "...#.", "..#..", ".#...", "#####"),
+          "x": (".....", ".....", "#...#", ".#.#.", "..#..", ".#.#.", "#...#")}
+
+
+def rounded_rect_distance(px, py, cx, cy, half, r):
+    """Signed distance to a square with rounded corners, negative inside."""
+    qx, qy = abs(px - cx) - (half - r), abs(py - cy) - (half - r)
+    return math.hypot(max(qx, 0), max(qy, 0)) + min(max(qx, qy), 0) - r
+
+
+def density(scale):
+    size = 48 * scale
+    text = f"{scale}x"
+    fill = (62, 92, 170) if scale == 1 else (38, 140, 104)
+    rows = []
+    for y in range(size):
+        row = []
+        for x in range(size):
+            px, py = (x + 0.5) / scale, (y + 0.5) / scale  # logical pixels
+            d = rounded_rect_distance(px, py, 24, 24, 23, 8) * scale
+            color = fill
+            # Two glyphs of 5 x 7 cells, 3 logical pixels a cell.
+            column, line = (px - 7.5) / 3, (py - 13.5) / 3
+            if 0 <= line < 7 and 0 <= column < 11 and int(column) != 5:
+                glyph = DIGITS[text[0 if column < 5 else 1]]
+                if glyph[int(line)][int(column) % 6] == "#":
+                    color = (255, 255, 255)
+            row += [*color, int(round(255 * min(max(0.5 - d, 0.0), 1.0)))]
+        rows.append(row)
+    return size, size, rows
+
+
 if __name__ == "__main__":
     out = Path(__file__).resolve().parent.parent / "assets" / "images"
     write_png(out / "pixels-4x2.png", 4, 2, pixels_4x2())
     size, rows = icon_128()
     write_png(out / "icon-128.png", size, size, rows)
     for name, image in (("chain-link.png", chain_link(False)), ("chain-link-edge.png", chain_link(True)),
-                        ("rope.png", rope())):
+                        ("rope.png", rope()), ("density.png", density(1)), ("density@2x.png", density(2))):
         write_png(out / name, *image)

@@ -2,8 +2,13 @@
 #include <gtest/gtest.h>
 
 #include <array>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <optional>
+#include <set>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "plum/ecs/components.hpp"
@@ -131,6 +136,120 @@ TEST_F(ImageCacheTest, PlaceholderIsAMagentaAndBlackCheckerboard) {
   EXPECT_EQ(at(0, 0), (std::array<int, 4>{255, 0, 255, 255}));
   EXPECT_EQ(at(4, 0), (std::array<int, 4>{0, 0, 0, 255}));
   EXPECT_EQ(at(4, 4), (std::array<int, 4>{255, 0, 255, 255}));
+}
+
+// density.png (48 x 48) and density@2x.png (96 x 96) are one image.
+class DoubleScaleTest : public ImageCacheTest {
+ protected:
+  void SetUp() override {
+    folder = std::filesystem::path{::testing::TempDir()} /
+             (std::string{"plum-double-scale-"} + ::testing::UnitTest::GetInstance()->current_test_info()->name());
+    std::filesystem::remove_all(folder);
+    std::filesystem::create_directories(folder);
+    ImageCacheTest::SetUp();
+    ON_CALL(renderer, addImage(_)).WillByDefault([this](const plum::ImageData& image) {
+      widths.push_back(image.width);
+      return nextId++;
+    });
+  }
+  void TearDown() override {
+    injector.reset();
+    std::filesystem::remove_all(folder);
+  }
+  void scaleIs(float scale) { ON_CALL(renderer, contentScale()).WillByDefault(::testing::Return(scale)); }
+  std::filesystem::path put(const char* asset, const char* name) const {
+    std::filesystem::copy_file(std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "images" / asset, folder / name);
+    return folder / name;
+  }
+  std::filesystem::path putBroken(const char* name) const {
+    std::ofstream{folder / name} << "no image";
+    return folder / name;
+  }
+
+  std::filesystem::path folder;
+  std::vector<std::uint32_t> widths;  // of the uploaded images
+};
+
+TEST_F(DoubleScaleTest, TheFileWithTwiceThePixelsIsLoadedWhenAWindowNeedsIt) {
+  scaleIs(1.0F);
+  std::optional<ImageHandle> handle = cache->load("images/density.png");
+  EXPECT_EQ(handle->size(), glm::uvec2(48, 48));
+  EXPECT_EQ(handle->id(1.0F), 100U);
+  EXPECT_EQ(widths, std::vector<std::uint32_t>{48});
+
+  EXPECT_EQ(handle->id(2.0F), 101U);
+  EXPECT_EQ(handle->id(1.25F), 101U);  // rather shrunk than enlarged
+  EXPECT_EQ(handle->id(1.0F), 100U);
+  EXPECT_EQ(widths, (std::vector<std::uint32_t>{48, 96}));
+  EXPECT_EQ(handle->size(), glm::uvec2(48, 48));
+  EXPECT_EQ(cache->loadedCount(), 1U);
+  EXPECT_EQ(*handle, cache->load("images/density.png"));
+  handle.reset();
+  EXPECT_EQ(removed, (std::vector<plum::ImageId>{100, 101}));
+}
+
+TEST_F(DoubleScaleTest, OnAFineScreenTheOrdinaryFileStaysUnread) {
+  scaleIs(2.0F);
+  const ImageHandle handle = cache->load("images/density.png");
+  EXPECT_EQ(handle.size(), glm::uvec2(48, 48));
+  EXPECT_EQ(handle.id(2.0F), 100U);
+  EXPECT_EQ(widths, std::vector<std::uint32_t>{96});
+  EXPECT_EQ(handle.id(1.0F), 101U);  // the window moved to an ordinary screen
+  EXPECT_EQ(widths, (std::vector<std::uint32_t>{96, 48}));
+}
+
+TEST_F(DoubleScaleTest, AFileWithTwiceThePixelsAloneIsHalfItsPixelsLarge) {
+  scaleIs(1.0F);
+  put("density@2x.png", "tile@2x.png");
+  const ImageHandle handle = cache->load(folder / "tile.png");
+  EXPECT_FALSE(handle.isMissing());
+  EXPECT_EQ(handle.size(), glm::uvec2(48, 48));
+  EXPECT_EQ(handle.id(1.0F), handle.id(2.0F));
+  EXPECT_EQ(widths, std::vector<std::uint32_t>{96});
+  // By its own name too.
+  EXPECT_EQ(cache->load(folder / "tile@2x.png").size(), glm::uvec2(48, 48));
+}
+
+TEST_F(DoubleScaleTest, WhereOneOfTheTwoCannotBeReadTheOtherIsShown) {
+  scaleIs(1.0F);
+  putBroken("a@2x.png");
+  const ImageHandle a = cache->load(put("density.png", "a.png"));
+  EXPECT_EQ(a.id(2.0F), a.id(1.0F));
+  EXPECT_EQ(a.size(), glm::uvec2(48, 48));
+  put("density@2x.png", "b@2x.png");
+  const ImageHandle b = cache->load(putBroken("b.png"));
+  EXPECT_FALSE(b.isMissing());
+  EXPECT_EQ(b.size(), glm::uvec2(48, 48));
+  EXPECT_EQ(widths, (std::vector<std::uint32_t>{48, 96}));
+  putBroken("c@2x.png");
+  EXPECT_TRUE(cache->load(putBroken("c.png")).isMissing());
+}
+
+TEST_F(DoubleScaleTest, EveryVisualDrawsTheOneForItsWindow) {
+  scaleIs(1.0F);
+  flecs::world world;
+  plum::registerSceneComponents(world);
+  plum::registerImageAssets(world, *cache);
+  plum::Path path;
+  path.moveTo({0, 0}).lineTo({0, 30});
+  const flecs::entity root = world.entity().set<plum::Transform2D>({});
+  const flecs::entity image = world.entity().child_of(root).set<plum::ImageVisual>({.path = "images/density.png"});
+  world.entity()
+      .child_of(root)
+      .set<plum::PathVisual>({.path = path})
+      .set<plum::PathImageVisual>({.imagePath = "images/density.png"})
+      .set<plum::ChainVisual>({.imagePath = "images/density.png", .alternatePath = "images/density.png", .size = {10, 10}, .along = {.spacing = 10}});
+  EXPECT_EQ(image.get<plum::ImageVisual>().size, glm::vec2(48.0F, 48.0F));
+  std::set<plum::ImageId> drawn;
+  ON_CALL(renderer, drawImage(_)).WillByDefault([&](const plum::Image& draw) { drawn.insert(draw.image); });
+  ON_CALL(renderer, drawPathImage(_)).WillByDefault([&](const plum::PathImage& draw) { drawn.insert(draw.image); });
+  plum::updateWorldTransforms(root);
+  plum::renderScene(root, renderer);
+  EXPECT_EQ(drawn, std::set<plum::ImageId>{100});
+  drawn.clear();
+  scaleIs(2.0F);  // the same world in a window on another screen
+  plum::renderScene(root, renderer);
+  EXPECT_EQ(drawn, std::set<plum::ImageId>{101});
 }
 
 TEST_F(ImageCacheTest, HandlesOutlivingTheCacheDoNotTouchTheRenderer) {

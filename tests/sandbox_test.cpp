@@ -423,6 +423,13 @@ TEST_F(SandboxTest, TheSmallTextSizesFitTheTextPage) {
   EXPECT_LE(end.y, page.y);
 }
 
+TEST_F(SandboxTest, TheImageForFineScreensFitsTheShapesPage) {
+  galleryPage(2, "Shapes");
+  frame();
+  EXPECT_EQ(at("DensityImage", {1.0F, 1.0F}) - at("DensityImage", {-1.0F, -1.0F}), glm::vec2(48, 48));
+  EXPECT_LE(at("DensityImage", {1.0F, 1.0F}).y, at("GalleryTabs", {1.0F, 1.0F}).y);
+}
+
 TEST_F(SandboxTest, MarkersArriveByTransitionAndSpring) {
   galleryPage(8, "Animation");
   press(Key::Tab);

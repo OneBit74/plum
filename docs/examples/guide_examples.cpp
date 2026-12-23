@@ -507,6 +507,9 @@ flecs::entity recipeImages(flecs::entity root) {
   plum::spawn(row, plum::ImageVisual{.path = "images/icon-128.png", .size = {48, 48}});
   // A missing file shows a magenta/black checkerboard (and logs an error).
   plum::spawn(row, plum::ImageVisual{.path = "images/missing.png", .size = {48, 48}});
+  // Without a size: its own, 48 x 48 logical pixels. On a fine screen density@2x.png is drawn,
+  // which has 96 x 96.
+  plum::spawn(row, plum::ImageVisual{.path = "images/density.png"});
   // guide:end
   return panel;
 }

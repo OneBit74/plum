@@ -2,11 +2,13 @@
 #include "plum/render/image_data.hpp"
 
 #include <algorithm>
+#include <array>
 #include <bit>
 #include <cstdio>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #include <bimg/decode.h>
 #include <bx/allocator.h>
@@ -149,14 +151,24 @@ ImageData decodeImage(std::span<const std::byte> encoded) {
   return image;
 }
 
-ImageData loadImage(const std::filesystem::path& path) {
-  // C stdio rather than iostreams: smaller in WebAssembly, and libc++'s basic_filebuf
-  // trapped there ("null function") when constructed inside exception handling.
-  const std::unique_ptr<std::FILE, int (*)(std::FILE*)> file{openFile(path, "rb"),
-                                                             &std::fclose};
+namespace {
+
+// C stdio rather than iostreams: smaller in WebAssembly, and libc++'s basic_filebuf
+// trapped there ("null function") when constructed inside exception handling.
+using File = std::unique_ptr<std::FILE, int (*)(std::FILE*)>;
+
+File openImage(const std::filesystem::path& path) {
+  File file{openFile(path, "rb"), &std::fclose};
   if (file == nullptr) {
     throw std::runtime_error("cannot open image: " + pathText(path));
   }
+  return file;
+}
+
+}  // namespace
+
+ImageData loadImage(const std::filesystem::path& path) {
+  const File file = openImage(path);
   std::vector<char> bytes;
   char chunk[64 * 1024];
   for (std::size_t n = 0; (n = std::fread(chunk, 1, sizeof(chunk), file.get())) > 0;) {
@@ -167,6 +179,24 @@ ImageData loadImage(const std::filesystem::path& path) {
   } catch (const std::runtime_error& error) {
     throw std::runtime_error(pathText(path) + ": " + error.what());
   }
+}
+
+glm::uvec2 imageFileSize(const std::filesystem::path& path) {
+  // A PNG starts with its signature and the IHDR chunk: length, "IHDR", width, height
+  // (big-endian).
+  std::array<unsigned char, 24> start{};
+  const std::size_t read = std::fread(start.data(), 1, start.size(), openImage(path).get());
+  constexpr std::string_view kSignature{"\x89PNG\r\n\x1a\n"};
+  const std::string_view text{reinterpret_cast<const char*>(start.data()), read};
+  if (read == start.size() && text.starts_with(kSignature) && text.substr(12, 4) == "IHDR") {
+    const auto number = [&start](std::size_t at) {
+      return (std::uint32_t{start[at]} << 24U) | (std::uint32_t{start[at + 1]} << 16U) |
+             (std::uint32_t{start[at + 2]} << 8U) | std::uint32_t{start[at + 3]};
+    };
+    return {number(16), number(20)};
+  }
+  const ImageData image = loadImage(path);
+  return {image.width, image.height};
 }
 
 }  // namespace plum

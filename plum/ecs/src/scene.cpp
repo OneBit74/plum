@@ -38,7 +38,7 @@ std::uint8_t ownLayer(flecs::entity entity) {
   return entity.has<DrawOrder>() ? entity.get<DrawOrder>().layer : std::uint8_t{0};
 }
 
-void rebuildRanks(flecs::world world, StackRanks& ranks) {
+void rebuildRanks(const flecs::world& world, StackRanks& ranks) {
   struct Node {
     flecs::entity entity;
     std::uint16_t order;
@@ -113,9 +113,9 @@ StackRank stackRank(flecs::entity context) {
 
 // Whether flecs is destroying the world: ecs_fini() sets the quit flag before it deletes
 // anything, the fini flag only later.
-static bool worldEnding(flecs::world world) { return ecs_should_quit(world.get_world().c_ptr()); }
+static bool worldEnding(const flecs::world& world) { return ecs_should_quit(world.get_world().c_ptr()); }
 
-void markStackingChanged(flecs::world world) {
+void markStackingChanged(const flecs::world& world) {
   // Not while the world is destroyed (ecs_fini sets the quit flag first): contexts can go
   // after the StackRanks component, and looking it up would register it again, which makes
   // flecs abort.
@@ -253,17 +253,13 @@ void submitPathVisuals(flecs::entity entity, const glm::mat3& world, const Effec
                        .layer = order.layer, .z = order.z, .stack = order.stack, .clip = clip.rect, .clipId = clip.id});
   }
   if (const PathImageVisual* bent = entity.try_get<PathImageVisual>(); bent != nullptr && bent->image) {
-    renderer.drawPathImage({.path = &visual->path, .image = bent->image.id(), .width = bent->width,
-                            .repeat = bent->repeat, .offset = bent->offset, .tint = bent->tint, .transform = world,
-                            .layer = order.layer, .z = order.z, .stack = order.stack, .clip = clip.rect,
-                            .clipId = clip.id});
+    renderer.drawPathImage({.path = &visual->path, .image = bent->image.id(renderer.contentScale()), .width = bent->width, .repeat = bent->repeat, .offset = bent->offset, .tint = bent->tint, .transform = world, .layer = order.layer, .z = order.z, .stack = order.stack, .clip = clip.rect, .clipId = clip.id});
   }
   if (const ChainVisual* chain = entity.try_get<ChainVisual>(); chain != nullptr && chain->image) {
+    const ImageId even = chain->image.id(renderer.contentScale());
+    const ImageId odd = chain->alternate ? chain->alternate.id(renderer.contentScale()) : even;
     for (const PathPlacement& item : placeAlongPath(visual->path, chain->along)) {
-      const ImageHandle& image = item.index % 2 != 0 && chain->alternate ? chain->alternate : chain->image;
-      renderer.drawImage({.image = image.id(), .center = item.position, .size = chain->size, .rotation = item.rotation,
-                          .tint = chain->tint, .layer = order.layer, .z = order.z, .stack = order.stack,
-                          .transform = world, .clip = clip.rect, .clipId = clip.id});
+      renderer.drawImage({.image = item.index % 2 != 0 ? odd : even, .center = item.position, .size = chain->size, .rotation = item.rotation, .tint = chain->tint, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
     }
   }
 }
@@ -618,9 +614,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
   if (const ImageVisual* image = entity.try_get<ImageVisual>()) {
     const glm::vec2 size = rect != nullptr ? rect->size : image->size;
     const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*image);
-    renderer.drawImage({.image = image->image.id(), .center = center, .size = size,
-                        .uv = image->uv, .tint = image->tint, .layer = order.layer,
-                        .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
+    renderer.drawImage({.image = image->image.id(renderer.contentScale()), .center = center, .size = size, .uv = image->uv, .tint = image->tint, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id});
   }
   submitPathVisuals(entity, world, order, clip, renderer);
   if (const AtlasPageVisual* atlas = entity.try_get<AtlasPageVisual>()) {

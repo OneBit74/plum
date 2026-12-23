@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/assets/image_cache.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <stdexcept>
+#include <string_view>
+#include <system_error>
 #include <vector>
 
 #include "plum/core/file.hpp"
@@ -28,7 +31,22 @@ ImageData makeMissingImage() {
   return makeImage(kSize, kSize, pixels);
 }
 
+constexpr std::string_view kDoubleScale = "@2x";
+
+glm::uvec2 halfOf(glm::uvec2 pixels) { return (pixels + 1U) / 2U; }
+
 }  // namespace
+
+std::filesystem::path doubleScaleFile(const std::filesystem::path& file) {
+  std::filesystem::path name = file.stem();
+  name += kDoubleScale;
+  name += file.extension();
+  return file.parent_path() / name;
+}
+
+bool isDoubleScaleFile(const std::filesystem::path& file) {
+  return pathText(file.stem()).ends_with(kDoubleScale);
+}
 
 namespace detail {
 
@@ -44,7 +62,11 @@ ImageEntry::~ImageEntry() {
     return;  // never finished registering
   }
   if (core->renderer != nullptr) {
-    core->renderer->removeImage(id);
+    for (const ImageVariant& variant : variants) {
+      if (variant.state == ImageVariant::State::Loaded) {
+        core->renderer->removeImage(variant.id);
+      }
+    }
   }
   if (!key.empty()) {
     const auto it = core->loaded.find(key);
@@ -52,6 +74,36 @@ ImageEntry::~ImageEntry() {
       core->loaded.erase(it);
     }
   }
+}
+
+bool ImageEntry::loaded(std::size_t index) const {
+  ImageVariant& variant = variants[index];
+  if (variant.state == ImageVariant::State::Waiting && core->renderer != nullptr) {
+    PLUM_ZONE_SCOPED_N("ImageCache: load a file");
+    try {
+      const ImageData image = loadImage(variant.file);
+      variant.id = core->renderer->addImage(image);  // throws for images it cannot take
+      variant.state = ImageVariant::State::Loaded;
+      if (size == glm::uvec2{0}) {
+        const glm::uvec2 pixels{image.width, image.height};
+        size = index == 0 ? pixels : halfOf(pixels);
+      }
+    } catch (const std::exception& error) {
+      std::fprintf(stderr, "image cache: %s\n", error.what());
+      variant.state = ImageVariant::State::Failed;
+    }
+  }
+  return variant.state == ImageVariant::State::Loaded;
+}
+
+ImageId ImageEntry::idFor(float contentScale) const {
+  const std::size_t wanted = contentScale > 1.0F ? 1 : 0;
+  for (const std::size_t index : {wanted, 1 - wanted}) {
+    if (loaded(index)) {
+      return variants[index].id;
+    }
+  }
+  return {};
 }
 
 }  // namespace detail
@@ -77,11 +129,15 @@ class ImageCache final : public IImageCache {
         return ImageHandle{std::move(live)};
       }
     }
-    std::shared_ptr<const detail::ImageEntry> entry;
-    try {
-      entry = upload(loadImage(file), key);
-    } catch (const std::exception& error) {
-      return failed(error);
+    auto entry = std::make_shared<detail::ImageEntry>();
+    entry->core = core_;
+    entry->key = key;
+    findFiles(file, *entry);
+    // One file at once, to know whether this is an image; the likely one, the other when a
+    // window needs it.
+    (void)entry->idFor(core_->renderer->contentScale());
+    if (std::ranges::none_of(entry->variants, [](const detail::ImageVariant& v) { return v.state == State::Loaded; })) {
+      return placeholder();  // the reason was logged
     }
     core_->loaded[key] = entry;
     return ImageHandle{std::move(entry)};
@@ -89,9 +145,10 @@ class ImageCache final : public IImageCache {
 
   ImageHandle add(const ImageData& image) override {
     try {
-      return ImageHandle{upload(image, {})};
+      return ImageHandle{upload(image)};
     } catch (const std::exception& error) {
-      return failed(error);
+      std::fprintf(stderr, "image cache: %s\n", error.what());
+      return placeholder();
     }
   }
 
@@ -100,31 +157,50 @@ class ImageCache final : public IImageCache {
   [[nodiscard]] const std::filesystem::path& root() const override { return root_; }
 
  private:
-  // Reading, decoding or uploading failed (the renderer throws for images it cannot take).
-  ImageHandle failed(const std::exception& error) {
-    std::fprintf(stderr, "image cache: %s (showing the missing-image placeholder)\n",
-                 error.what());
-    return placeholder();
+  using State = detail::ImageVariant::State;
+
+  // Which files `file` stands for, and the image's size where it takes a look at both.
+  static void findFiles(const std::filesystem::path& file, detail::ImageEntry& entry) {
+    if (isDoubleScaleFile(file)) {
+      entry.variants[1] = {.state = State::Waiting, .file = file};
+      return;
+    }
+    std::error_code error;
+    const std::filesystem::path doubled = doubleScaleFile(file);
+    const bool hasDoubled = std::filesystem::is_regular_file(doubled, error);
+    if (!hasDoubled || std::filesystem::exists(file, error)) {
+      entry.variants[0] = {.state = State::Waiting, .file = file};
+    }
+    if (!hasDoubled) {
+      return;
+    }
+    entry.variants[1] = {.state = State::Waiting, .file = doubled};
+    if (entry.variants[0].state == State::Waiting) {
+      try {
+        entry.size = imageFileSize(file);  // whichever of the two is loaded first
+      } catch (const std::exception& unreadable) {
+        std::fprintf(stderr, "image cache: %s\n", unreadable.what());
+        entry.variants[0].state = State::Failed;
+      }
+    }
   }
 
-  // Shared by every failed load while any of them is alive.
+  // The missing-image look, shared by every failed load while any of them is alive.
   ImageHandle placeholder() {
     if (auto live = core_->placeholder.lock()) {
       return ImageHandle{std::move(live)};
     }
-    std::shared_ptr<const detail::ImageEntry> entry = upload(makeMissingImage(), {}, true);
+    std::shared_ptr<const detail::ImageEntry> entry = upload(makeMissingImage(), true);
     core_->placeholder = entry;
     return ImageHandle{std::move(entry)};
   }
 
-  std::shared_ptr<const detail::ImageEntry> upload(const ImageData& image, std::string key,
-                                                   bool missing = false) {
+  std::shared_ptr<const detail::ImageEntry> upload(const ImageData& image, bool missing = false) {
     auto entry = std::make_shared<detail::ImageEntry>();
     entry->missing = missing;
     entry->core = core_;
-    entry->id = core_->renderer->addImage(image);
+    entry->variants[0] = {.state = State::Loaded, .file = {}, .id = core_->renderer->addImage(image)};
     entry->size = {image.width, image.height};
-    entry->key = std::move(key);
     return entry;
   }
 
