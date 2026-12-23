@@ -1847,7 +1847,8 @@ All in `ScrollInteraction::update`:
   the press, four times as much from 2.6 s; needs `seconds`), PageUp/PageDown by 7/8 of the viewport,
   Home/End to the ends, in the innermost container around the focused entity that can
   move, or the one under the pointer when nothing is focused. Not while a text field has
-  focus; Ctrl/Alt/Super combinations are left alone, except Cmd+Up/Down, which jump to the
+  focus, and (Left and Right apart) not while a `ListView` with a selection has it, which
+  uses them itself; Ctrl/Alt/Super combinations are left alone, except Cmd+Up/Down, which jump to the
   ends with the `Mac` shortcut style.
 - **Auto-scroll:** while something inside is dragged (`Dragging`) or a text field inside
   is drag-selecting, the pointer near or past an edge scrolls, faster the further out.
@@ -2048,7 +2049,9 @@ when the list is sorted or an item is inserted above it.
 - Rows are created in `updateBindings` and their bindings run in the same update; new rows
   are laid out in the frame the list changed.
 
-The recipe [A list kept in a State](#a-list-kept-in-a-state) shows a to-do list.
+The recipe [A list kept in a State](#a-list-kept-in-a-state) shows a to-do list. Every item
+has a row; for hundreds of items and more use `bindList` with the same arguments: a
+[`ListView`](#listview) makes only the rows in view.
 
 #### Other threads: `UiPoster`
 
@@ -2674,7 +2677,9 @@ its shown choice and whether it is open, its open list a list box of options und
 `ContextMenu` popups menus under their owner with (checked) menu items, `Tabs` a tab list of
 tabs and a tab panel per page, `TreeView` a tree of tree items with their level, their place
 among their siblings ("3 of 12", items scrolled out of view counted too), whether
-they are selected and (items with children) expanded, the dividers of a `SplitPane`
+they are selected and (items with children) expanded, `ListView` a list of list items or,
+with a selection, a list box of options that say whether they are selected, each with its
+place among all items, the dividers of a `SplitPane`
 splitters with their position in percent, `TextField` a text, multi-line or password input with its text
 (not for passwords) and placeholder, `ColorPicker` a color well with its hex value), a
 `makeButton` button by its label, a `Modal` a modal dialog, a `makeWindow` window (a
@@ -3396,6 +3401,63 @@ tree.observe<plum::TreeExpanded>([](flecs::entity self, plum::TreeExpanded& open
 <img src="images/tree-view.png" width="304" alt="A tree view with an expanded folder and a selected file">
 <!-- /guide-example -->
 
+#### `ListView`
+
+**data** · `ecs/list_view.hpp`, `ecs/selection.hpp`
+
+A long list: the rows of a `State<std::vector<T>>`, made only for what a scroll container
+shows and a few more on each side, so a list of 100000 items costs what its visible rows
+cost. `bindList` takes what [`bindEach`](#lists-bindeach) takes:
+
+```cpp
+plum::bindList(list, items, [](const Item& i) { return i.id; },
+               [](flecs::entity list, plum::State<Item> item) { return makeRow(list, item); });
+```
+
+- `list` becomes a `ListView` and a column (unless it has a `LayoutContainer`). It may be the
+  `ScrollContainer` itself or be anywhere in one, turned or not, with other content before and
+  after its rows. Outside a vertical `ScrollContainer` every item gets a row.
+- **All rows have one height**: `rowHeight`, or measured from the first rows.
+- **Rows come and go.** A row that scrolls away is deleted, and made again by `makeRow` when it
+  comes back: keep what has to last in the item, not in the row. A row that has or holds the
+  focus or the press, and the current item's row, stay. New rows are complete (bindings run,
+  laid out) in the frame they come into view, also after a jump.
+- `makeRow`'s `item` and `index` States, writing back with `item.mutate(...)` and equal keys
+  work as in `bindEach`. A change written after the row is gone (from a timer, say) is lost:
+  change the list instead.
+- Binding again replaces the rows; `clone()` copies the list's look, not its items.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `selection` | `ItemSelection` | none | What is selected, see below. |
+| `rowHeight` | `float` | `0` | The rows' height without the gap; `0`: as high as the first rows are. |
+
+**Selection.** `ItemSelection{mode, keys, current, anchor}` is plain data: which items are
+chosen, by `itemKey(key)` (numbers and enums as they are, texts hashed). `mode` is
+`SelectionMode::None` (rows are the application's alone), `Single` or `Multiple`. Bind it
+(`bind(list, &ListView::selection, state)`) or read it in the events. `current` is where the
+user is; set from code, it is scrolled into view. When the current item is removed, the one
+in its place becomes current; other keys of removed items stay in `keys` until you take them
+out. `isSelected`, `selectItem` and `selectAllItems` work on it anywhere, for lists of your own.
+
+| Input | Effect |
+|---|---|
+| Click | Selects the item; with Ctrl (Cmd on a Mac) adds or removes it, with Shift takes all from the anchor. |
+| Double click, Enter | `ListActivated` |
+| Up, Down, PageUp, PageDown, Home, End | Go and select; with Shift extend; with Ctrl (not on a Mac) only go. Cmd+Up/Down on a Mac: the ends. |
+| Space | Selects the current item; in `Multiple` adds or removes it, with Shift extends. |
+| Ctrl+A (Cmd+A) | Selects all (`Multiple`). |
+
+The list is one Tab stop; while the focus is in it these keys do not scroll the container.
+Clicks and keys a control in a row handles (a button, a text field) stay the control's.
+Selected rows get the tag `RowSelected` and a tint in the theme's `Selection` color, hovered
+ones a lighter one; every row has `ListRow{key, index}`.
+
+`scrollToItem(list, key)` scrolls an item into view whether it has a row or not;
+`listRow(list, key)` is its row, invalid while it has none. Events: `ListSelectionChanged` and
+`ListActivated`, both `{key, index}`, on the list, for what the user did. The recipe
+[A long list](#a-long-list) shows it all.
+
 #### `ReorderableChildren`
 
 **data** · `ecs/widgets.hpp`
@@ -3420,7 +3482,7 @@ itself; capture only the other entities the callback changes.
 
 | Event | Emitted by | When |
 |---|---|---|
-| `Click{position, handled}` | `PointerInteraction`, `FocusManager` | Pressed and released on the same `Interactive` entity, or Enter/Space while focused. Bubbles (see below). |
+| `Click{position, handled, modifiers}` | `PointerInteraction`, `FocusManager` | Pressed and released on the same `Interactive` entity, or Enter/Space while focused; `modifiers`: the keys held then. Bubbles (see below). |
 | `MiddleClick{position, handled}` | `PointerInteraction` | The middle button was pressed and released on the same `Interactive` entity. Bubbles like `Click`; changes neither focus nor `Pressed`. A closable tab asks to be closed. |
 | `ContextRequested{position, handled}` | `PointerInteraction`, `FocusManager` | A right-button press (`PointerState::secondaryPresses`; with the Mac shortcut style also Ctrl+click: `UiSystem` runs the pointer through `ContextClicks` first, so the press, its release and the click never reach anything else), or Shift+F10 / the Menu key on the focused entity. Bubbles from the `Interactive` entity under the pointer, else the window there, else the root (not from behind a modal). `ContextMenu` handles it. |
 | `MenuChosen{index, path}` | `ContextMenu` | An enabled item without a submenu was chosen (click, Enter or Space). `index` within its own menu; `path` from the top menu down (`path.back() == index`). |
@@ -3445,6 +3507,8 @@ itself; capture only the other entities the callback changes.
 | `TreeSelectionChanged{key}` | `TreeView` | The user selected another item (click, arrow keys, typing). |
 | `TreeExpanded{key, expanded}` | `TreeView` | The user expanded or collapsed an item (its arrow, a double click, Right/Left). Add lazily loaded children here. |
 | `TreeActivated{key}` | `TreeView` | The user activated an item: Enter or a double click. |
+| `ListSelectionChanged{key, index}` | `ListView` | The user changed what is selected; `ListView::selection` has it, the event the item clicked or gone to. |
+| `ListActivated{key, index}` | `ListView` | The user activated an item: Enter or a double click. |
 | `TreeItemDragged{key, position, released, cancelled}` | `TreeView` (`dragOut`) | The user drags item `key` (the pointer is at `position`), let it go (`released`) or pressed Escape (`cancelled`: take back what was shown; nothing more comes for this drag). |
 | `TreeItemDropped{key, target, place}` | `TreeView` (`draggable`) | The user dropped item `key` before, after or inside item `target` (never onto itself or into its own subtree). `moveTreeItem()` moves it in `items`. |
 | `TabDockRequested{index, stack, side, tabs}` | `Tabs` in a `DockSpace` | Tab `index` of `tabs` was released over `stack` off the bars: dock it at `side` (`dockTab`). Arrives at the `DockSpace`. |
@@ -3851,6 +3915,55 @@ name.observe<plum::TextSubmitted>([greeting](flecs::entity self) {  // Enter
 ```
 
 <img src="images/recipe-text-field.png" width="324" alt="A text field that greets on Enter">
+<!-- /guide-example -->
+
+### A long list
+
+Only the rows in view exist; see [`ListView`](#listview).
+
+<!-- guide-example: recipe-long-list -->
+```cpp
+// 10000 items; only the rows in view exist.
+const plum::State<std::vector<Message>> messages;
+messages.mutate([](std::vector<Message>& v) {
+  for (int i = 1; i <= 10000; ++i) {
+    v.push_back({i, "Message " + std::to_string(i)});
+  }
+});
+const plum::State<plum::ItemSelection> selection{{.mode = plum::SelectionMode::Multiple}};
+
+const flecs::entity window =
+    plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .title = "Messages"});
+const flecs::entity list = plum::spawn(
+    window,
+    plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .align = plum::LayoutAlign::Stretch},
+    plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fixed(140)},
+    plum::ScrollContainer{});
+const auto makeRow = [](flecs::entity rows, const plum::State<Message>& message) {
+  const flecs::entity row = plum::spawn(rows, plum::LayoutContainer{.padding = {8, 4, 8, 4}});
+  plum::bindText(plum::makeLabel(row, ""), [message] { return message.get().subject; });
+  return row;
+};
+// The same as bindEach, with rows for what is in view.
+plum::bindList(list, messages, [](const Message& m) { return m.id; }, makeRow);
+plum::bind(list, &plum::ListView::selection, selection);
+
+const flecs::entity status = plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim);
+plum::bindText(status, [selection] { return std::to_string(selection.get().keys.size()) + " selected"; });
+// Enter or a double click; what opening means is the application's.
+list.observe<plum::ListActivated>([messages, status](plum::ListActivated& opened) {
+  plum::spawn(status.parent(), plum::TextVisual{.text = "Opened " + messages.peek()[opened.index].subject});
+});
+// Deleting the selected ones: the keyboard goes on from their place.
+plum::makeButton(window, "Delete").observe<plum::Click>([messages, selection](plum::Click&) {
+  messages.mutate([&](std::vector<Message>& v) {
+    std::erase_if(v, [&](const Message& m) { return plum::isSelected(selection.peek(), plum::itemKey(m.id)); });
+  });
+  selection.mutate([](plum::ItemSelection& s) { s.keys.clear(); });
+});
+```
+
+<img src="images/recipe-long-list.png" width="324" alt="A list of 10000 messages with several selected">
 <!-- /guide-example -->
 
 ### A scrolling list

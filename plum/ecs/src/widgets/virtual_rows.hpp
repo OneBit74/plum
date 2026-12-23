@@ -16,6 +16,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <unordered_map>
@@ -49,12 +50,27 @@ struct SlotRange {
 /// container; the first kFirstRows while `rowHeight` is unknown (0).
 SlotRange slotsInView(flecs::entity container, float rowHeight);
 
+/// What a scroll container shows of rows.
+struct RowsInView {
+  SlotRange slots{};     // these get rows (kOverscanRows on each side included)
+  std::size_t first{0};  // the first slot that is shown whole
+  std::size_t page{1};   // as many are shown whole at once, at least one
+  friend bool operator==(const RowsInView&, const RowsInView&) = default;
+};
+/// As slotsInView(), for a container that may scroll itself and may have other children before
+/// its rows: `firstChild` is the first row or spacer it has (invalid: none yet), and where that
+/// stands tells where the slots are. While nothing is laid out, also in a page that is not
+/// shown, the first kFirstRows.
+RowsInView rowsInView(flecs::entity container, flecs::entity firstChild, float rowHeight);
+
 /// The height of the first of `rows` that is laid out, or 0.
 float measuredRowHeight(std::span<const flecs::entity> rows);
 
 /// The child of `container` that has the keyboard focus or holds what has it (a text field
 /// in a row); invalid: none.
 flecs::entity childWithFocus(flecs::entity container);
+/// ... that has the tag `tag` or holds an entity with it. `holder`: gets that entity.
+flecs::entity childWith(flecs::entity container, flecs::id_t tag, flecs::entity* holder = nullptr);
 
 /// What happens to the row of an item that needs none any more.
 enum class RowReuse : std::uint8_t {
@@ -70,6 +86,9 @@ struct RowsWanted {
   /// Items that have rows also out of view: the selected one, the one focus moves to. The row
   /// with the focus always stays.
   std::vector<Key> keep{};
+  /// Finds a key's slot. Without it the items are looked through for those in `keep` and for
+  /// the focused one, which costs O(count).
+  std::function<std::optional<std::size_t>(const Key&)> slotOf{};
   float rowHeight{0.0F};
   float gap{0.0F};
   RowReuse reuse{RowReuse::Never};
@@ -95,7 +114,7 @@ class SpacerRun {
   /// Uses the spacers `container` has.
   SpacerRun(flecs::entity container, float rowHeight, float gap);
 
-  void skip() { ++skipped_; }
+  void skip(std::size_t slots) { skipped_ += slots; }
   /// Ends the run, if there is one, with a spacer as the next child.
   void close(std::vector<flecs::entity>& children);
   [[nodiscard]] std::span<const flecs::entity> unused() const { return std::span{spacers_}.subspan(used_); }
@@ -106,31 +125,45 @@ class SpacerRun {
   float rowHeight_;
   float gap_;
   std::size_t used_{0};
-  std::ptrdiff_t skipped_{0};
+  std::size_t skipped_{0};
 };
 
-/// Which slots get rows: those of `wanted.slots`, and those of the items in `wanted.keep` and
-/// of the focused row. `keyAt(slot)`: the item's key.
+/// Which slots get rows, in order: those of `wanted.slots`, and those of the items in
+/// `wanted.keep` and of the focused row. `keyAt(slot)`: the item's key.
 template <typename Key, typename KeyAt>
-std::vector<bool> slotsWithRows(const RowsWanted<Key>& wanted, const std::optional<Key>& focused, const KeyAt& keyAt) {
-  std::vector<bool> made(wanted.count, wanted.slots.all());
-  if (wanted.slots.all()) {
-    return made;
+std::vector<std::size_t> slotsWithRows(const RowsWanted<Key>& wanted, const std::optional<Key>& focused, const KeyAt& keyAt) {
+  const auto count = static_cast<std::ptrdiff_t>(wanted.count);
+  const std::ptrdiff_t first = wanted.slots.all() ? 0 : std::min(wanted.slots.first, count);
+  const std::ptrdiff_t end = wanted.slots.all() ? count : std::clamp(wanted.slots.end, first, count);
+  std::vector<std::size_t> slots;
+  slots.reserve(static_cast<std::size_t>(end - first) + wanted.keep.size() + 1);
+  for (std::ptrdiff_t s = first; s < end; ++s) {
+    slots.push_back(static_cast<std::size_t>(s));
   }
-  const std::ptrdiff_t end = std::min(wanted.slots.end, static_cast<std::ptrdiff_t>(wanted.count));
-  for (std::ptrdiff_t s = wanted.slots.first; s < end; ++s) {
-    made[static_cast<std::size_t>(s)] = true;
+  if (wanted.slots.all()) {
+    return slots;
   }
   std::unordered_set<Key> kept(wanted.keep.begin(), wanted.keep.end());
   if (focused) {
     kept.insert(*focused);
   }
-  for (std::size_t s = 0; s < wanted.count && !kept.empty(); ++s) {
-    if (kept.erase(keyAt(s)) > 0) {
-      made[s] = true;
+  if (wanted.slotOf) {
+    for (const Key& key : kept) {
+      if (const std::optional<std::size_t> slot = wanted.slotOf(key)) {
+        slots.push_back(*slot);
+      }
+    }
+  } else {
+    for (std::size_t s = 0; s < wanted.count && !kept.empty(); ++s) {
+      if (kept.erase(keyAt(s)) > 0) {
+        slots.push_back(s);
+      }
     }
   }
-  return made;
+  std::ranges::sort(slots);
+  const auto twice = std::ranges::unique(slots);
+  slots.erase(twice.begin(), twice.end());
+  return slots;
 }
 
 /// The existing rows, kept per key. With RowReuse::ForOtherItems, rows of items that need
@@ -192,23 +225,20 @@ VirtualRows buildVirtualRows(flecs::entity container, const RowsWanted<Key>& wan
       focused = key;
     }
   }
-  const std::vector<bool> slots = slotsWithRows(wanted, focused, keyAt);
+  const std::vector<std::size_t> slots = slotsWithRows(wanted, focused, keyAt);
   std::unordered_set<Key> needed;
   if (wanted.reuse == RowReuse::ForOtherItems) {
-    for (std::size_t s = 0; s < wanted.count; ++s) {
-      if (slots[s]) {
-        needed.insert(keyAt(s));
-      }
+    for (const std::size_t s : slots) {
+      needed.insert(keyAt(s));
     }
   }
   RowPool<Key> pool{existing, needed, focusedRow, wanted.reuse};
   SpacerRun gaps{container, wanted.rowHeight, wanted.gap};
   VirtualRows made;
-  for (std::size_t s = 0; s < wanted.count; ++s) {
-    if (!slots[s]) {
-      gaps.skip();
-      continue;
-    }
+  std::size_t next = 0;  // the slot after the last row
+  for (const std::size_t s : slots) {
+    gaps.skip(s - next);
+    next = s + 1;
     gaps.close(made.children);
     flecs::entity row = pool.take(keyAt(s));
     if (!row.is_valid()) {
@@ -218,6 +248,7 @@ VirtualRows buildVirtualRows(flecs::entity container, const RowsWanted<Key>& wan
     made.children.push_back(row);
     updateRow(row, s);
   }
+  gaps.skip(wanted.count - next);
   gaps.close(made.children);
   made.removed = pool.unused();
   for (const flecs::entity row : made.removed) {

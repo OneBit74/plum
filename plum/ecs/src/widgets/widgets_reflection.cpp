@@ -7,6 +7,8 @@
 
 #include "describe.hpp"
 #include "widget_parts.hpp"
+#include "plum/ecs/list_view.hpp"
+#include "plum/ecs/selection.hpp"
 #include "plum/ecs/widgets.hpp"
 
 namespace plum::detail {
@@ -166,6 +168,15 @@ void describeWidgets(flecs::world& world) {
       .member(&TreeView::draggable, "draggable")
       .member(&TreeView::dragOut, "dragOut");
   as<TreeDropPlace>(world, kValue);
+  as<SelectionMode>(world, kValue);
+  as<ItemSelection>(world, kValue)
+      .member(&ItemSelection::mode, "mode")
+      .member(&ItemSelection::keys, "keys")
+      .member(&ItemSelection::current, "current")
+      .member(&ItemSelection::anchor, "anchor");
+  as<ListView>(world, kEditable)
+      .member(&ListView::selection, "selection")
+      .member(&ListView::rowHeight, "rowHeight");
   as<ResizeHandle>(world, kEditable)
       .member(&ResizeHandle::target, "target")
       .member(&ResizeHandle::horizontal, "horizontal")
@@ -183,13 +194,13 @@ void describeWidgets(flecs::world& world) {
   as<DockSide>(world, kValue);
   as<ReorderableChildren>(world, kEditable).member(&ReorderableChildren::kind, "kind");
   events<Reordered, Toggled, ValueChanged, SelectionChanged, ColorChanged, TabCloseRequested, TabMoved,
-         TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeExpanded, TreeActivated, TreeItemDropped, TreeItemDragged, SplitResized, TabDockRequested>(world);
+         TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeExpanded, TreeActivated, TreeItemDropped, TreeItemDragged, SplitResized, TabDockRequested, ListSelectionChanged, ListActivated>(world);
   internal<RadioOption, SliderKnob, DropdownPopup, DropdownOption, TabBar, Tab, TabClose, TabsOrigin, TearingOff,
-           DetachedTabsWindow, ContextMenuPopup, ContextMenuItem, MenuSeparator, OpenSubmenu, TooltipPopup, TreeRow, TreeArrow, TreeIconPart, TreeDropMarker, DockPreview>(world);
+           DetachedTabsWindow, ContextMenuPopup, ContextMenuItem, MenuSeparator, OpenSubmenu, TooltipPopup, TreeRow, TreeArrow, TreeIconPart, TreeDropMarker, DockPreview, ListRow, RowSelected>(world);
   markColors(world.component<Slider>(), {"trackColor", "knobColor"});
   markColors(world.component<Dropdown>(), {"color", "popupColor", "textColor", "highlightColor"});
   markColors(world.component<ColorPicker>(), {"color"});
-  inGroup<NumberField, Checkbox, ToggleSwitch, RadioGroup, Slider, Dropdown, ColorPicker, ProgressBar, TreeView>(
+  inGroup<NumberField, Checkbox, ToggleSwitch, RadioGroup, Slider, Dropdown, ColorPicker, ProgressBar, TreeView, ListView>(
       world, ComponentGroup::Controls);
   inGroup<Tabs, SplitPane, DockSpace, ResizeHandle, ReorderableChildren>(world, ComponentGroup::Panels);
   inGroup<ContextMenu, Tooltip>(world, ComponentGroup::PopupsAndWindows);

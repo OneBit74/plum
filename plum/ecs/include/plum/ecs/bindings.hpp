@@ -106,6 +106,12 @@ class FieldBinding final : public Binding {
 
 void addBinding(flecs::entity entity, std::shared_ptr<Binding> binding);
 
+/// Runs the bindings of `entity` and of what is in it until they are done: for entities made
+/// after this frame's updateBindings() (rows a widget makes for a new scroll offset), which
+/// would be laid out and drawn empty otherwise. What they change elsewhere follows in the
+/// next updateBindings().
+void runBindingsIn(flecs::entity entity);
+
 /// Puts `rows` (children of `container`) in this order as one run among the container's
 /// other children, where the first of `rows` or `removed` was; deletes `removed` (rows no
 /// longer listed). Marks the layout dirty when the order changed.

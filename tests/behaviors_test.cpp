@@ -17,6 +17,7 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/list_view.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/template_file.hpp"
@@ -233,6 +234,30 @@ TEST_F(BehaviorsTest, WhatItMadeGoesWithIt) {
   items.set({1, 2, 3, 4});
   frame();
   EXPECT_EQ(count(), 1);
+}
+
+TEST_F(BehaviorsTest, TheRowsOfALongListGoWithTheBehaviorThatBoundThem) {
+  const State<std::vector<int>> items{{1, 2, 3}};
+  behavior<NoParts>(world, "long list", [&](flecs::entity e, const NoParts&) {
+    bindList(e, items, [](int i) { return i; }, [](flecs::entity list, const State<int>&) { return spawn(list, TextVisual{.text = "row"}); });
+  });
+  const flecs::entity e = spawn(root, LayoutContainer{});
+  const auto rows = [&] {
+    int found = 0;
+    e.children([&](flecs::entity child) { found += child.has<ListRow>() ? 1 : 0; });
+    return found;
+  };
+  e.set<Behaviors>({{"long list"}});
+  frame();
+  EXPECT_EQ(rows(), 3);
+  e.set<Behaviors>({});
+  frame();
+  items.set({1, 2, 3, 4});
+  frame();
+  EXPECT_EQ(rows(), 0);
+  e.set<Behaviors>({{"long list"}});
+  frame();
+  EXPECT_EQ(rows(), 4);
 }
 
 TEST_F(BehaviorsTest, InnerInstancesComeFirstAndPartsReachIntoThem) {

@@ -51,7 +51,7 @@ void setShortcutStyle(flecs::world& world, ShortcutStyle style) {
   world.set<KeyboardShortcuts>({style});
 }
 
-void requestFocus(flecs::world world, flecs::entity target) {
+void requestFocus(const flecs::world& world, flecs::entity target) {
   // The singleton exists from registration on: only its data changes (no structural
   // change while an event is delivered).
   FocusRequest& request = world.get_world().ensure<FocusRequest>();
@@ -225,7 +225,7 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
                              (key->key == Key::Enter || key->key == Key::Space) &&
                              focused_.has<Interactive>() && !focused_.has<AcceptsText>();
       if (activates && !handled && alive(focused_)) {  // a handler that used the key wins
-        Click click{};
+        Click click{.modifiers = key->modifiers};
         bubble(focused_, click, modal);
       }
     } else if (const auto* text = std::get_if<TextEvent>(&event)) {
@@ -239,7 +239,7 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
   updateRing(root.world());
 }
 
-void FocusManager::updateRing(flecs::world world) {
+void FocusManager::updateRing(const flecs::world& world) {
   const FocusRingStyle style = world.has<FocusRingStyle>() ? world.get<FocusRingStyle>() : FocusRingStyle{};
   // The ring is a child of the focused entity, so it is deleted with it: make a new one.
   if (!alive(ring_)) {

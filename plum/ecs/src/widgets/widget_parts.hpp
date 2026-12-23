@@ -362,6 +362,12 @@ void registerTreeAccess(flecs::world& world);
 void setUpTreeView(flecs::entity tree);
 void updateTreeView(flecs::entity tree);
 
+// list_view.cpp
+struct ListViewReady {};
+void registerListView(flecs::world& world);
+void setUpListView(flecs::entity list);
+void updateListView(flecs::entity list);
+
 // The close button of a window made by detachTab() (an OS window's, or the x of its
 // in-canvas stand-in): asks to close each of its tabs, last first (TabCloseRequested, sent
 // where the tabs' requests go). The app's answer decides; the emptied window then closes.

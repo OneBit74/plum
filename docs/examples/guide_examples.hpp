@@ -20,6 +20,8 @@ struct Example {
   std::string title;   // alt text of the picture
   // Builds the scene; returns the layout root (updateLayout runs on it every frame).
   std::function<flecs::entity(flecs::entity root)> build;
+  // Its picture is not made yet (guide_images needs a GPU). Take this out with the picture.
+  bool pictureToCome{false};
 };
 
 [[nodiscard]] const std::vector<Example>& examples();

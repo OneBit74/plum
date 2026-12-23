@@ -19,6 +19,8 @@
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/list_view.hpp"
+#include "plum/ecs/selection.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/reflection.hpp"
@@ -542,6 +544,27 @@ TEST_F(RecipeTest, AListKeptInAStateAddsChecksOffAndRemovesRowsByKey) {
   EXPECT_EQ(after[0], before[1]);
   EXPECT_EQ(after[1], before[2]);
   EXPECT_EQ(labels(), (std::vector<std::string>{"Post the letter (done)", "Call the plumber", "Tea"}));
+}
+
+TEST_F(RecipeTest, ALongListMakesTheRowsInViewSelectsAndDeletes) {
+  build("recipe-long-list");
+  const flecs::entity list = first([](flecs::entity e) { return e.has<plum::ListView>(); });
+  const auto rows = [&] { return all(list, [](flecs::entity e) { return e.has<plum::ListRow>(); }); };
+  const auto shows = [&](const std::string& label) {
+    return first([&](flecs::entity e) { return e.has<plum::TextVisual>() && text(e) == label; }).is_valid();
+  };
+  EXPECT_LT(rows().size(), 30U);
+  click(center(plum::listRow(list, 2)));
+  step({plum::KeyEvent{plum::Key::Down, plum::KeyAction::Press, {.shift = true}}});
+  EXPECT_TRUE(shows("2 selected"));
+  step({press(plum::Key::Enter)});
+  EXPECT_TRUE(shows("Opened Message 3"));
+  click(center(first([](flecs::entity e) { return e.has<plum::Button>(); })));
+  step();
+  EXPECT_TRUE(shows("0 selected"));
+  EXPECT_FALSE(plum::listRow(list, 3).is_valid());
+  EXPECT_EQ(plum::listRow(list, 4).get<plum::ListRow>().index, 1U);
+  EXPECT_LT(rows().size(), 30U);
 }
 
 TEST_F(RecipeTest, AModalDialogBlocksWhatIsBehindItUntilClosed) {

@@ -41,7 +41,7 @@ struct FocusRequest {
   flecs::entity target{};
   bool pending{false};
 };
-void requestFocus(flecs::world world, flecs::entity target);
+void requestFocus(const flecs::world& world, flecs::entity target);
 
 /// Events emitted on entities (subscribe with entity.observe<T>(...)).
 struct FocusGained {};
@@ -117,7 +117,7 @@ class FocusManager {
 
  private:
   void moveFocus(flecs::entity root, bool backwards);
-  void updateRing(flecs::world world);
+  void updateRing(const flecs::world& world);
   void followModals(flecs::entity modal);
 
   flecs::entity focused_;

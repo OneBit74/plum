@@ -23,12 +23,13 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       1. `P2` Separate targets, e.g. `plum_ui_core`, `plum_widgets`, `plum_templates` (names and cut open), so that a program can leave out templates or widgets. `areas.cpp` names the areas for `registerReflection` (also for worlds without a `UiSystem`): that list has to come from the program's targets then. `UiSystem` names every feature in its constructor and in `update`: it needs optional steps, as the dev tools have, with their order still explicit (no general plugin system). Best done with embedding in games (3.2), which shows the cut that is needed.
 2. **Open points** (collected 2026-12-13 at the owner's request):
    1. *Widgets:*
-      - `P2` Tree view: multi-selection (Ctrl/Shift).
+      - `P2` Tree view: multi-selection (Ctrl/Shift; with `ItemSelection`, as `ListView`).
       - `P2` Tree view: moving an item by keyboard (and an accessible equivalent of the drag).
       - `P2` Tree view: expand and collapse as screen-reader actions (AccessKit has `Expand`/`Collapse`; now only Click).
-      - `P2` Tree view: screen readers past the last row that exists in a virtualized tree (rows tell their place among all items; going on needs the scroll actions, 3.1).
-      - `P2` Tree view: the size of an item's set on Windows and Linux (AccessKit reads it from the node around the items, and all rows are direct children of the tree; the web and the engine's node have it per item).
-      - `P3` Tree view: persisting expanded items and selection (`Persist`).
+      - `P2` Tree and list view: screen readers past the last row that exists in a virtualized one (rows tell their place among all items; going on needs the scroll actions, 3.1).
+      - `P2` Tree view: the size of an item's set on Windows and Linux (AccessKit reads it from the node around the items, and all rows are direct children of the tree; a list has it there; the web and the engine's node have it per item).
+      - `P3` Tree view: persisting expanded items and selection (`Persist`); the selection of a `ListView` too.
+      - `P3` List view: rows of different heights; typing to jump to an item.
       - `P3` Tree view: item icons.
       - `P3` Keys pressed in the frame a context menu opens go to the old focus (the popup takes focus a frame later).
       - `P3` The switch track color fades with the knob.
@@ -118,7 +119,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P1` Native file dialogs.
       - `P1` Files dropped from the OS.
       - `P1` The macOS menu bar.
-      - `P1` Virtualized lists (entities only for visible rows; build on `bindEach`, see "Keyed lists"), then table widgets.
+      - `P1` Table widgets (columns with headers, sorting; on `ListView`'s parts: `virtual_rows.hpp`, `ItemSelection`, `ItemKeys`).
       - `P2` Per-monitor DPI on a Windows PC with two monitors of different scales: dragging a window across, opening one on the other monitor, its smallest size there (needs hardware; Wine has one scale for all).
       - `P3` Per-monitor scale on X11: the scale is read once at start there; left to native Wayland.
       - `P1` Sharper small text (snap baseline and x-height to the pixel grid, slight stem darkening at 11-13 px on 1x screens).

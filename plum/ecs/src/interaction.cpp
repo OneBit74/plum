@@ -418,7 +418,7 @@ void PointerInteraction::update(flecs::entity root, const PointerState& pointer)
         press(root, event.position);
       }
     } else {
-      release(root, event.position);
+      release(root, event.position, event.modifiers);
     }
   }
   for (const glm::vec2 at : pointer.inside ? pointer.secondaryPresses : std::vector<glm::vec2>{}) {
@@ -525,7 +525,7 @@ void PointerInteraction::press(flecs::entity root, glm::vec2 at) {
 
 // A click needs press and release on the same entity; releasing elsewhere or dragging
 // the entity cancels it. A drag in progress moves to the release point first.
-void PointerInteraction::release(flecs::entity root, glm::vec2 at) {
+void PointerInteraction::release(flecs::entity root, glm::vec2 at, const KeyModifiers& modifiers) {
   if (alive(tracking_)) {
     emitHeld(at, true);
   }
@@ -557,7 +557,7 @@ void PointerInteraction::release(flecs::entity root, glm::vec2 at) {
   if (alive(pressed_)) {
     pressed_.remove<Pressed>();
     if (!dragged && pick(root, at) == pressed_) {
-      Click click{at};
+      Click click{.position = at, .modifiers = modifiers};
       bubble(pressed_, click, activeModal(root));  // not past a modal
     }
   }

@@ -2,7 +2,7 @@
 // Measures a realistic application screen: per-phase CPU time of the frame loop, draw calls,
 // quads and shaped-run cache hits. Needs a GPU (the window stays hidden), like guide_images:
 //
-//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll] [ui] [inspector]
+//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll] [ui] [list] [inspector]
 //
 // The screen: a sidebar of navigation buttons, a toolbar (title, dropdown, search field,
 // buttons), a scrolling list of `rows` rows (default 200; each a box with a name, a detail
@@ -18,12 +18,17 @@
 //
 // endFrame() waits for vsync, so its time is reported apart from the CPU phases.
 //
+// "list" (implies "ui") makes the list a ListView: rows only for what is in view, so 10000
+// and 100000 rows should cost about the same.
+//
 // "inspector" (implies "ui"; needs a build with PLUM_DEV_TOOLS, e.g. the release preset
 // configured with -DPLUM_DEV_TOOLS=ON) turns dev mode on and expands the Inspector's whole
 // entity tree during the warm-up: the Inspector's update and draw then count in the
 // UiSystem::update and submit phases (design note decision D7: is a virtualized tree needed?).
 #include <algorithm>
 #include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -31,6 +36,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <flecs.h>
@@ -44,8 +50,10 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/list_view.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/selection.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/ui.hpp"
@@ -98,7 +106,25 @@ struct Screen {
   int entities{};
 };
 
-Screen buildScreen(flecs::entity root, int rows) {
+flecs::entity buildListRow(flecs::entity list, int i, flecs::entity& status) {
+  const flecs::entity item = row(list, {.width = SizeRule::grow()}, 12.0F, {10, 6, 10, 6})
+                                 .set<BoxVisual>({})
+                                 .set<Themed>({.box = ThemeColor::Surface, .interactive = true, .radius = ThemeRadius::Control})
+                                 .add<Interactive>()
+                                 .add<Focusable>();
+  const flecs::entity text = column(item, {.width = SizeRule::grow()}, 2.0F);
+  makeLabel(text, "Project " + std::to_string(i + 1) + ": " + (i % 3 == 0 ? "Website redesign" : i % 3 == 1 ? "Quarterly report"
+                                                                                                            : "Mobile app"));
+  makeLabel(text, "Updated " + std::to_string((i * 7) % 59 + 1) + " minutes ago by member " + std::to_string(i % 17), 12.0F,
+            ThemeColor::TextDim);
+  status = makeLabel(item, std::to_string((i * 37) % 100) + "%", 14.0F);
+  status.get_mut<TextVisual>().features = "tnum";
+  makeButton(item, "Open", {.textSize = 13.0F, .padding = {10, 4, 10, 4}});
+  return item;
+}
+
+// `virtualized`: the rows are a ListView's, made for what is in view.
+Screen buildScreen(flecs::entity root, int rows, bool virtualized) {
   flecs::world world = root.world();
   Screen screen;
   screen.layoutRoot = world.entity().child_of(root)
@@ -137,22 +163,22 @@ Screen buildScreen(flecs::entity root, int rows) {
                     .set<ScrollContainer>({})
                     .set<BoxVisual>({})
                     .set<Themed>({.box = ThemeColor::Surface, .radius = ThemeRadius::Window});
-  for (int i = 0; i < rows; ++i) {
-    const flecs::entity item = row(screen.list, {.width = SizeRule::grow()}, 12.0F, {10, 6, 10, 6})
-                                   .set<BoxVisual>({})
-                                   .set<Themed>({.box = ThemeColor::Surface, .interactive = true, .radius = ThemeRadius::Control})
-                                   .add<Interactive>()
-                                   .add<Focusable>();
-    const flecs::entity text = column(item, {.width = SizeRule::grow()}, 2.0F);
-    makeLabel(text, "Project " + std::to_string(i + 1) + ": " + (i % 3 == 0 ? "Website redesign" : i % 3 == 1 ? "Quarterly report" : "Mobile app"));
-    makeLabel(text, "Updated " + std::to_string((i * 7) % 59 + 1) + " minutes ago by member " + std::to_string(i % 17), 12.0F,
-              ThemeColor::TextDim);
-    const flecs::entity status = makeLabel(item, std::to_string((i * 37) % 100) + "%", 14.0F);
-    status.get_mut<TextVisual>().features = "tnum";
+  if (virtualized) {
+    std::vector<int> numbers(static_cast<std::size_t>(rows));
+    std::iota(numbers.begin(), numbers.end(), 0);
+    screen.list.set<ListView>({.selection = {.mode = SelectionMode::Multiple}});
+    const auto makeRow = [](flecs::entity list, const State<int>& number) {
+      flecs::entity status;
+      return buildListRow(list, number.peek(), status);
+    };
+    bindList(screen.list, State<std::vector<int>>{std::move(numbers)}, [](int i) { return i; }, makeRow);
+  }
+  for (int i = 0; i < rows && !virtualized; ++i) {
+    flecs::entity status;
+    buildListRow(screen.list, i, status);
     if (i == std::min(5, rows - 1)) {
       screen.rowStatus = status;
     }
-    makeButton(item, "Open", {.textSize = 13.0F, .padding = {10, 4, 10, 4}});
   }
 
   // Settings column.
@@ -185,13 +211,25 @@ Screen buildScreen(flecs::entity root, int rows) {
   return screen;
 }
 
-enum Phase { kUi, kAnimations, kScroll, kDetect, kLayout, kWidgets, kTransforms, kPointer, kFocus, kTextFields, kSubmit, kEndFrame, kPhases };
+enum Phase : std::uint8_t { kUi,
+                            kAnimations,
+                            kScroll,
+                            kDetect,
+                            kLayout,
+                            kWidgets,
+                            kTransforms,
+                            kPointer,
+                            kFocus,
+                            kTextFields,
+                            kSubmit,
+                            kEndFrame,
+                            kPhases };
 constexpr const char* kPhaseNames[kPhases] = {"UiSystem::update", "animations", "scroll", "layout changes", "layout", "widgets",    "world transforms",
                                               "pointer",    "focus",     "text fields", "submit (draw list)", "endFrame (vsync)"};
 
 double percentile(std::vector<double> values, double p) {
   std::sort(values.begin(), values.end());
-  const auto index = static_cast<std::size_t>(p * static_cast<double>(values.size() - 1) + 0.5);
+  const auto index = static_cast<std::size_t>(std::lround(p * static_cast<double>(values.size() - 1)));
   return values[index];
 }
 
@@ -226,21 +264,27 @@ int main(int argc, char** argv) {
     bool still = false;
     bool viaUi = false;  // "ui": UiSystem::update instead of the steps one by one
     bool inspector = false;
+    bool virtualized = false;  // "list": a ListView, which makes rows for what is in view
     // What changes every frame (one of): "clock" (default), "row", "paragraph", "scroll".
     std::string_view change = "clock";
     for (int i = 3; i < argc; ++i) {
       still = still || std::string_view{argv[i]} == "static";
       viaUi = viaUi || std::string_view{argv[i]} == "ui";
       inspector = inspector || std::string_view{argv[i]} == "inspector";
+      virtualized = virtualized || std::string_view{argv[i]} == "list";
       for (const std::string_view name : {"row", "paragraph", "scroll", "clock"}) {
         change = argv[i] == name ? name : change;
       }
+    }
+    if (virtualized && change == "row") {
+      std::fprintf(stderr, "ui_bench: \"row\" changes a row that a \"list\" may not have\n");
+      return EXIT_FAILURE;
     }
     if (inspector && !dev::kAvailable) {
       std::fprintf(stderr, "ui_bench: \"inspector\" needs a build with PLUM_DEV_TOOLS=ON\n");
       return EXIT_FAILURE;
     }
-    viaUi = viaUi || inspector;
+    viaUi = viaUi || inspector || virtualized;  // bindings run in UiSystem::update
     fruit::Injector<IRenderer, IWindow, IImageCache, IFontCache> injector(getComponent);
     IWindow& window = *injector.get<IWindow*>();
     IRenderer& renderer = *injector.get<IRenderer*>();
@@ -265,7 +309,7 @@ int main(int argc, char** argv) {
     const FontHandle font = fonts.load("fonts/Inter-Regular.ttf");
 
     const flecs::entity root = world.entity().set<Transform2D>({});
-    const Screen screen = buildScreen(root, rows);
+    const Screen screen = buildScreen(root, rows, virtualized);
     if (inspector) {
       dev::setEnabled(*ui, true);
     }

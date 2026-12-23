@@ -165,6 +165,7 @@ struct AccessNode {
   std::optional<double> maximum{};
   std::optional<double> step{};
   std::optional<bool> vertical{};  // splitter: its line runs up and down (panes side by side)
+  bool multiselectable{false};     // list box, tree, grid: several items may be selected at once
   bool disabled{false};
   bool modal{false};
   glm::vec2 min{0.0F};  // bounds in logical pixels, window coordinates, y down

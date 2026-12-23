@@ -22,6 +22,9 @@ struct BindingsRegistry {
 // their own) is followed by another, so the new ones run in the same update.
 std::atomic<std::uint64_t> bindingsCreated{0};
 
+// Bindings that keep changing each other stop after as many.
+constexpr int kMaxRounds = 8;
+
 }  // namespace
 
 namespace detail {
@@ -44,6 +47,37 @@ void addBinding(flecs::entity entity, std::shared_ptr<Binding> binding) {
   entity.ensure<Bindings>().list.push_back(std::move(binding));
   entity.modified<Bindings>();
   bindingsCreated.fetch_add(1, std::memory_order_relaxed);
+}
+
+namespace {
+
+void collectBindings(flecs::entity entity, std::vector<std::pair<flecs::entity, std::shared_ptr<Binding>>>& into) {
+  if (const Bindings* bound = entity.try_get<Bindings>()) {
+    for (const std::shared_ptr<Binding>& binding : bound->list) {
+      into.emplace_back(entity, binding);
+    }
+  }
+  entity.children([&](flecs::entity child) { collectBindings(child, into); });
+}
+
+}  // namespace
+
+void runBindingsIn(flecs::entity entity) {
+  for (int round = 0; round < kMaxRounds && entity.is_alive(); ++round) {
+    std::vector<std::pair<flecs::entity, std::shared_ptr<Binding>>> work;
+    collectBindings(entity, work);
+    const std::uint64_t before = stateChangeCount.load(std::memory_order_relaxed);
+    const std::uint64_t created = bindingsCreated.load(std::memory_order_relaxed);
+    for (auto& [bound, binding] : work) {
+      if (bound.is_alive()) {
+        binding->update(bound);
+      }
+    }
+    if (stateChangeCount.load(std::memory_order_relaxed) == before &&
+        bindingsCreated.load(std::memory_order_relaxed) == created) {
+      return;
+    }
+  }
 }
 
 void placeRows(flecs::entity container, std::span<const flecs::entity> rows, std::span<const flecs::entity> removed) {
@@ -133,7 +167,6 @@ bool updateBindings(const flecs::world& world) {
     return false;
   }
   bool any = false;
-  constexpr int kMaxRounds = 8;
   for (int round = 0; round < kMaxRounds; ++round) {
     // Collected first: bindings may add or remove components (Hidden, a new TextVisual),
     // delete entities or create bindings. The shared pointers keep each binding alive
