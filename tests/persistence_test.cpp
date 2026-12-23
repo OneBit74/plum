@@ -123,13 +123,13 @@ TEST_F(PersistenceTest, AnAddedKindKeepsItsStateAndMayLeaveOutThePosition) {
   const auto keepShelves = [](flecs::world& w) {
     detail::persistComponent<Shelf>(
         w,
-        [](flecs::entity e, const Persist& persist, const SettingsStore& saved) {
-          if (auto open = saved.value(detail::persistKey(persist, "open"))) {
+        [](flecs::entity e, const Persist& persist, const SettingsStore& kept) {
+          if (auto open = kept.value(detail::persistKey(persist, "open"))) {
             e.set<Shelf>({std::move(*open)});
           }
         },
-        [](flecs::entity e, const Persist& persist, SettingsStore& saved) {
-          saved.setValue(detail::persistKey(persist, "open"), e.get<Shelf>().open);
+        [](flecs::entity e, const Persist& persist, SettingsStore& kept) {
+          kept.setValue(detail::persistKey(persist, "open"), e.get<Shelf>().open);
         },
         true);
   };
