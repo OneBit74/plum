@@ -197,7 +197,7 @@ ThemePanel::ThemePanel(flecs::entity page, flecs::world app, UndoStack& history,
   name_ = spawn(page, TextField{.size = size_, .placeholder = "Name"},
                 Tooltip{.text = "The shown theme's name; Enter renames it, or adds the application's own theme to the "
                                 "list. Code that uses the old name has to be changed too."});
-  const auto apply = [this] { nameTo(name_.get<TextField>().text()); };
+  const auto apply = [this] { nameTo(name_.get<TextField>().text); };
   name_.observe<TextSubmitted>(apply);
   name_.observe<FocusLost>(apply);
   status_ = makeLabel(page, "", size_, ThemeColor::TextDim);
@@ -338,7 +338,7 @@ void ThemePanel::refresh() {
   }
   if (shownName_ != current) {
     shownName_ = current;
-    name_.ensure<TextField>().editor.setText(current);
+    name_.ensure<TextField>().text = current;
     name_.modified<TextField>();
   }
   const Theme& theme = themeOf(app_);

@@ -2,6 +2,7 @@
 // Registration and updateWidgets(): runs every widget type each frame.
 #include "../keep_in_view.hpp"
 #include "menu_bar.hpp"
+#include "menu_parts.hpp"
 #include "widget_parts.hpp"
 
 #include <algorithm>
@@ -47,12 +48,13 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<SliderKnob>();
   world.component<ValueChanged>();
   world.component<ReorderItem>();
-  registerWidget<Dropdown, DropdownReady>(world);
+  registerWidget<Dropdown, DropdownReady, DropdownState>(world);
   world.component<SelectionChanged>();
   world.component<DropdownPopup>();
   world.component<DropdownOption>();
   world.component<DropdownShownHighlight>();
-  registerWidget<ColorPicker, ColorPickerReady>(world);
+  world.component<DropdownRows>();
+  registerWidget<ColorPicker, ColorPickerReady, ColorPickerState>(world);
   world.component<ColorChanged>();
   world.component<ColorPartOf>();
   registerWidget<Tabs, TabsReady>(world);
@@ -67,12 +69,13 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<TabsOrigin>();
   world.component<ClosedTabs>();
   world.component<TabClose>();
-  registerWidget<NumberField, NumberFieldReady>(world);
-  registerWidget<ProgressBar, ProgressBarReady>(world);
-  registerWidget<ContextMenu, ContextMenuReady>(world, WidgetUse::Attached);
+  registerWidget<NumberField, NumberFieldReady, NumberFieldState>(world);
+  registerWidget<ProgressBar, ProgressBarReady, ProgressBarState>(world);
+  registerWidget<ContextMenu, ContextMenuReady, ContextMenuState>(world, WidgetUse::Attached);
   world.component<MenuChosen>();
   world.component<ContextMenuPopup>();
   world.component<ContextMenuItem>();
+  world.component<ContextMenuRows>();
   world.component<MenuSeparator>();
   world.component<OpenSubmenu>();
   registerMenuBar(world);
@@ -88,7 +91,7 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<DockPreview>();
   world.component<DockState>();
   world.component<TabDropMarker>();
-  registerWidget<TreeView, TreeViewReady>(world);
+  registerWidget<TreeView, TreeViewReady, TreeViewState>(world);
   world.component<TreeRow>();
   world.component<TreeArrow>();
   world.component<TreeIconPart>();

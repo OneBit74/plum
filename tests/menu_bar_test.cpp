@@ -71,12 +71,12 @@ class MenuBarTest : public testing_support::UiFixture {
     pointer.inside = true;
     ui.update(root, {.pointer = std::move(pointer), .events = events, .seconds = 0.0F, .window = &window}, renderer);
   }
-  flecs::entity title(int index) { return bar.get<MenuBar>().titles.at(static_cast<std::size_t>(index)); }
-  const ContextMenu& menu(int index) { return title(index).get<ContextMenu>(); }
+  flecs::entity title(int index) { return bar.get<MenuBarState>().titles.at(static_cast<std::size_t>(index)); }
+  const ContextMenuState& menu(int index) { return title(index).get<ContextMenuState>(); }
   // Which menus are open.
   std::vector<int> open() {
     std::vector<int> found;
-    for (int i = 0; i < static_cast<int>(bar.get<MenuBar>().titles.size()); ++i) {
+    for (int i = 0; i < static_cast<int>(bar.get<MenuBarState>().titles.size()); ++i) {
       if (menu(i).open) {
         found.push_back(i);
       }
@@ -94,7 +94,7 @@ class MenuBarTest : public testing_support::UiFixture {
   }
   flecs::entity field(const std::string& text) {
     const flecs::entity made = spawn(root, Transform2D{.position = {100, 300}}, TextField{});
-    made.ensure<TextField>().editor.setText(text);
+    made.ensure<TextField>().text = text;
     frame();
     requestFocus(world, made);
     frame();
@@ -372,17 +372,17 @@ TEST_F(MenuBarEditTest, EditCommandsAreTheKeysForWhatHasTheFocus) {
   EXPECT_EQ(clipboard.text, "hello");
   EXPECT_TRUE(text.has<Focused>());
   choose(3);  // Cut
-  EXPECT_EQ(text.get<TextField>().text(), "");
+  EXPECT_EQ(text.get<TextField>().text, "");
   choose(5);  // Paste
-  EXPECT_EQ(text.get<TextField>().text(), "hello");
+  EXPECT_EQ(text.get<TextField>().text, "hello");
   choose(5);
-  EXPECT_EQ(text.get<TextField>().text(), "hellohello");  // once each
+  EXPECT_EQ(text.get<TextField>().text, "hellohello");  // once each
   choose(0);  // Undo
-  EXPECT_EQ(text.get<TextField>().text(), "hello");
+  EXPECT_EQ(text.get<TextField>().text, "hello");
   choose(1);  // Redo
-  EXPECT_EQ(text.get<TextField>().text(), "hellohello");
+  EXPECT_EQ(text.get<TextField>().text, "hellohello");
   press(Key::V, kControl);
-  EXPECT_EQ(text.get<TextField>().text(), "hellohellohello");
+  EXPECT_EQ(text.get<TextField>().text, "hellohellohello");
   EXPECT_TRUE(chosen.empty());  // the field used them all
 }
 
@@ -417,7 +417,7 @@ TEST_F(MenuBarTest, MenusChangeWhileTheProgramRuns) {
   bar.modified<MenuBar>();
   frame();
   EXPECT_EQ(menu(3).popup, popup);
-  EXPECT_FALSE(menu(3).items[0].checked);
+  EXPECT_FALSE(title(3).get<ContextMenu>().items[0].checked);
   // Another row: the popup is made again, open all the time.
   bar.ensure<MenuBar>().menus[3].submenu.push_back({.label = "Rulers", .id = "rulers"});
   bar.modified<MenuBar>();
@@ -432,11 +432,11 @@ TEST_F(MenuBarTest, MenusChangeWhileTheProgramRuns) {
   bar.ensure<MenuBar>().menus.resize(1);
   bar.modified<MenuBar>();
   frame();
-  EXPECT_EQ(bar.get<MenuBar>().titles.size(), 1U);
+  EXPECT_EQ(bar.get<MenuBarState>().titles.size(), 1U);
   bar.ensure<MenuBar>().menus.push_back({.label = "Help", .submenu = {{.label = "About"}}});
   bar.modified<MenuBar>();
   frame();
-  EXPECT_EQ(bar.get<MenuBar>().titles.size(), 2U);
+  EXPECT_EQ(bar.get<MenuBarState>().titles.size(), 2U);
   bar.destruct();
   frame();
   press(Key::N, kControl);
@@ -446,9 +446,9 @@ TEST_F(MenuBarTest, MenusChangeWhileTheProgramRuns) {
 TEST_F(MenuBarTest, ACopyHasTitlesOfItsOwn) {
   const flecs::entity copy = cloneSubtree(bar, root);
   frame();
-  ASSERT_EQ(copy.get<MenuBar>().titles.size(), 4U);
-  EXPECT_NE(copy.get<MenuBar>().titles[0], title(0));
-  EXPECT_EQ(copy.get<MenuBar>().titles[0].parent(), copy);
+  ASSERT_EQ(copy.get<MenuBarState>().titles.size(), 4U);
+  EXPECT_NE(copy.get<MenuBarState>().titles[0], title(0));
+  EXPECT_EQ(copy.get<MenuBarState>().titles[0].parent(), copy);
 }
 
 TEST_F(MenuBarTest, FieldsAreReachedByName) {
@@ -628,7 +628,7 @@ TEST_F(MenuBarTest, ContextMenusHaveEditCommandsToo) {
   frame();
   press(Key::Down);
   press(Key::Enter);
-  EXPECT_TRUE(text.get<TextField>().editor.hasSelection());
+  EXPECT_TRUE(text.get<TextFieldState>().editor.hasSelection());
   EXPECT_EQ(own, "");
   frame();
   openContextMenu(text, {10, 100});

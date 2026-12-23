@@ -8,6 +8,7 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
+#include "text_field_parts.hpp"
 #include "gpu_app.hpp"
 
 namespace {
@@ -26,18 +27,19 @@ TEST_F(GpuTextCompositionTest, IsUnderlinedUntilAccepted) {
                                     BoxVisual{.color = {0, 0, 0, 1}},
                                     TextField{.size = 40, .color = glm::vec4{1}, .caretColor = glm::vec4{0, 0, 0, 1}});
   frame();
-  field.ensure<TextField>().editor.setText("nn");
+  field.ensure<TextField>().text = "nn";
   ui->focus().focus(field);
   events = {CompositionEvent{"mm", 2}};
   frame();
   frame();
 
-  const TextField& state = field.get<TextField>();
-  const float left = 20 + state.padding.x;
-  const float start = left + caretX(*state.fontData, "nnmm", state.size, 2);
-  const float end = left + caretX(*state.fontData, "nnmm", state.size, 4);
-  const float baseline = 20 + textFieldTextTop(state, state.fontData->data(), field.get<LayoutRect>().size) +
-                         (state.fontData->data().metrics.ascender * state.size);
+  const TextField& options = field.get<TextField>();
+  const TextFieldState& state = field.get<TextFieldState>();
+  const float left = 20 + options.padding.x;
+  const float start = left + caretX(*state.fontData, "nnmm", options.size, 2);
+  const float end = left + caretX(*state.fontData, "nnmm", options.size, 4);
+  const float baseline = 20 + detail::textFieldTextTop({options, state}, state.fontData->data(), field.get<LayoutRect>().size) +
+                         (state.fontData->data().metrics.ascender * options.size);
   // White pixels below the baseline between two x positions, in rows of the picture.
   const auto lit = [&](const Screenshot& shot, float from, float to) {
     const float scale = window->contentScale();
@@ -59,7 +61,7 @@ TEST_F(GpuTextCompositionTest, IsUnderlinedUntilAccepted) {
   events = {CompositionEvent{.text = "mm", .caret = 2, .clauseStart = 1, .clauseEnd = 2}};
   frame();
   const Screenshot converting = capture();
-  const float middle = left + caretX(*state.fontData, "nnmm", state.size, 3);
+  const float middle = left + caretX(*state.fontData, "nnmm", options.size, 3);
   const auto rows = [&](float from, float to) {
     return static_cast<float>(lit(converting, from + 2, to - 2)) / ((to - from - 4) * window->contentScale());
   };
@@ -68,7 +70,7 @@ TEST_F(GpuTextCompositionTest, IsUnderlinedUntilAccepted) {
 
   events = {CompositionEvent{}, TextEvent{U'm'}, TextEvent{U'm'}};
   frame();
-  EXPECT_EQ(state.text(), "nnmm");
+  EXPECT_EQ(options.text, "nnmm");
   EXPECT_EQ(lit(capture(), left, end), 0U);
 }
 

@@ -16,6 +16,7 @@
 #include "plum/text/text_layout.hpp"
 #include "plum/text/utf8.hpp"
 #include "layout_store.hpp"
+#include "text_field_parts.hpp"
 
 namespace plum {
 namespace detail {
@@ -232,22 +233,23 @@ class Layouter {
   // Scroll containers: remembers content and viewport and keeps the offset in range. Returns
   // what the children are shifted by (whole pixels; others: nothing).
   glm::vec2 updateScroll(flecs::entity entity, const LayoutNode& node, glm::vec2 size) const {
-    ScrollContainer* scroll = entity.try_get_mut<ScrollContainer>();
-    if (scroll == nullptr) {
+    const ScrollContainer* scroll = entity.try_get<ScrollContainer>();
+    ScrollState* state = entity.try_get_mut<ScrollState>();
+    if (scroll == nullptr || state == nullptr) {
       return glm::vec2{0.0F};
     }
-    scroll->content = glm::max(sizesOf(node).content, size);
-    scroll->viewport = size;
-    scroll->offset = glm::clamp(scroll->offset, glm::vec2{0.0F}, scroll->maxOffset());
+    state->content = glm::max(sizesOf(node).content, size);
+    state->viewport = size;
+    state->offset = glm::clamp(state->offset, glm::vec2{0.0F}, state->maxOffset());
     if (!scroll->horizontal) {
-      scroll->offset.x = 0.0F;
+      state->offset.x = 0.0F;
     }
     if (!scroll->vertical) {
-      scroll->offset.y = 0.0F;
+      state->offset.y = 0.0F;
     }
-    scroll->target = glm::clamp(scroll->target, glm::vec2{0.0F}, scroll->maxOffset());
-    const glm::vec2 shift = snap(scroll->offset);
-    detail::placeScrollbarTracks(entity, *scroll);
+    state->target = glm::clamp(state->target, glm::vec2{0.0F}, state->maxOffset());
+    const glm::vec2 shift = snap(state->offset);
+    detail::placeScrollbarTracks(entity, *scroll, *state);
     return shift;
   }
 
@@ -802,7 +804,7 @@ class Layouter {
       placeholder = std::min(placeholder, 12.0F * field.size);  // it wraps
     }
     const float rows = field.multiline ? static_cast<float>(std::max(field.rows, 1)) : 1.0F;
-    const float height = rows * textFieldLineHeight(field, font->data());
+    const float height = rows * detail::textFieldLineHeight(field, font->data());
     // Text fields scroll their text, so they can get as narrow as one em.
     return {.size = glm::vec2{placeholder + 1.0F, height} + (2.0F * field.padding),
             .minimum = glm::vec2{field.size, height} + (2.0F * field.padding)};

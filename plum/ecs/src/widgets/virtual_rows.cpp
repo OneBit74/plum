@@ -25,10 +25,8 @@ std::optional<glm::vec2> viewedSpan(flecs::entity container) {
   for (flecs::entity e = container; e.is_valid() && e.id() != 0; e = e.parent()) {
     if (e != container) {
       if (const ScrollContainer* scroll = e.try_get<ScrollContainer>(); scroll != nullptr && scroll->vertical) {
-        if (scroll->viewport.y <= 0.0F) {
-          return std::nullopt;
-        }
-        return glm::vec2{-y, scroll->viewport.y - y};
+        const float height = e.get<ScrollState>().viewport.y;
+        return height > 0.0F ? std::optional{glm::vec2{-y, height - y}} : std::nullopt;
       }
     }
     const Transform2D* transform = e.try_get<Transform2D>();
@@ -69,10 +67,10 @@ SlotRange slotsInView(flecs::entity container, float rowHeight) {
 }
 
 RowsInView rowsInView(flecs::entity container, flecs::entity firstChild, float rowHeight) {
-  const ScrollContainer* scroll = nullptr;
+  const ScrollState* scroll = nullptr;
   for (flecs::entity e = container; scroll == nullptr && e.is_valid() && e.id() != 0; e = e.parent()) {
     if (const ScrollContainer* around = e.try_get<ScrollContainer>(); around != nullptr && around->vertical) {
-      scroll = around;
+      scroll = &e.get<ScrollState>();
     }
   }
   if (scroll == nullptr) {

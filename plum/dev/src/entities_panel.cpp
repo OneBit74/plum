@@ -22,7 +22,7 @@ namespace plum::dev {
 void EntitiesPanel::open(flecs::entity page, float textSize) {
   page_ = page;
   spawn(page, TextField{.size = textSize, .placeholder = "Filter"}).observe<TextChanged>([this](flecs::entity field) {
-    setFilterText(field.get<TextField>().text());
+    setFilterText(field.get<TextField>().text);
   });
   const flecs::entity options =
       spawn(page, LayoutContainer{.direction = LayoutDirection::Row, .gap = 16, .align = LayoutAlign::Center});

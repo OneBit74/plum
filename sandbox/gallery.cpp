@@ -346,7 +346,7 @@ void textPage(flecs::entity tabs) {
   spawn(p,
         LayoutItem{SizeRule::grow(), SizeRule::fit()},
         TextField{.size = kTextSize, .placeholder = "a centered field", .align = TextAlign::Center})
-      .observe<TextSubmitted>([](flecs::entity self) { report("centered \"%s\"", self.get<TextField>().text().c_str()); });
+      .observe<TextSubmitted>([](flecs::entity self) { report("centered \"%s\"", self.get<TextField>().text.c_str()); });
   // Input methods: what is being composed is underlined at the caret, the clause being
   // converted (Japanese: the space key) with a thicker line; Enter there accepts it
   // and only the next one submits. (The placeholder says "Japanese, Korean, Chinese".)
@@ -355,7 +355,7 @@ void textPage(flecs::entity tabs) {
         TextField{.size = kTextSize,
                   .placeholder = "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E, \xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4, \xE4\xB8\xAD\xE6\x96\x87 (input method)"})
       .observe<TextComposition>(reportComposition)
-      .observe<TextSubmitted>([](flecs::entity self) { report("composed \"%s\"", self.get<TextField>().text().c_str()); });
+      .observe<TextSubmitted>([](flecs::entity self) { report("composed \"%s\"", self.get<TextField>().text.c_str()); });
   // Lines break between Chinese, Japanese and Korean characters too, but not before a full
   // stop, and at the soft hyphens of "internationalization": drag the grip.
   // ("Japanese is written without spaces. The Chinese one too. Korean as well.")
@@ -522,7 +522,7 @@ void readersList(flecs::entity parent) {
       .observe<Click>([list](Click&) {
         const AccessActionRequest next{.action = AccessAction::ScrollDown, .target = list.id()};
         applyAccessActions(windowRootOf(list), {&next, 1});
-        const ScrollContainer& scroll = list.get<ScrollContainer>();
+        const ScrollState& scroll = list.get<ScrollState>();
         report("accessibility list to %.0f of %.0f", scroll.destination().y, scroll.maxOffset().y);
       });
 }
@@ -564,9 +564,12 @@ void accessibilityPage(flecs::entity tabs) {
   const flecs::entity reading = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 12});
   readersList(reading);
   // Read by character, word and line: the line above says where the caret stands.
-  TextField text{.size = 14.0F, .multiline = true, .rows = 4};
-  text.editor.setText("Readers hear this by characters, words and lines.\nCafe\u0301 is four letters.");
-  spawn(reading, std::move(text), LayoutItem{SizeRule::grow(), SizeRule::fixed(84)}, Accessible{.name = "Text to read"},
+  spawn(reading,
+        TextField{.text = "Readers hear this by characters, words and lines.\nCafe\u0301 is four letters.",
+                  .size = 14.0F,
+                  .multiline = true,
+                  .rows = 4},
+        LayoutItem{SizeRule::grow(), SizeRule::fixed(84)}, Accessible{.name = "Text to read"},
         Anchor{"AccessText"});
 }
 
@@ -591,14 +594,14 @@ void todoList(flecs::entity p) {
                                     LayoutItem{SizeRule::grow(), SizeRule::fit()},
                                     Anchor{"ListField"});
   const auto add = [items, nextId, field] {
-    const std::string title = field.get<TextField>().text();
+    const std::string title = field.get<TextField>().text;
     if (title.empty()) {
       return;
     }
     const int id = nextId.peek();
     nextId.set(id + 1);
     items.mutate([&](std::vector<TodoItem>& v) { v.push_back({id, title}); });
-    field.ensure<TextField>().editor.setText("");
+    field.ensure<TextField>().text = "";
     field.modified<TextField>();
     report("list added %s", title.c_str());
   };
@@ -612,6 +615,13 @@ void todoList(flecs::entity p) {
         });
         report("list sorted");
       });
+
+  // What is typed is a State too, which a line below the field follows.
+  const State<std::string> draft;
+  bind(field, &TextField::text, draft);
+  bindText(makeLabel(p, "", 13.0F), [draft, items] {
+    return draft.get().empty() ? std::to_string(items.get().size()) + " items" : "Enter adds \"" + draft.get() + "\"";
+  });
 
   const flecs::entity list = spawn(p,
                                    LayoutContainer{.direction = LayoutDirection::Column, .padding = {4, 4, 4, 4},

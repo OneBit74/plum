@@ -96,7 +96,7 @@ class ThemePanelTest : public ::testing::Test {
     });
     ASSERT_TRUE(field.is_valid());
     act([field, name] {
-      field.ensure<TextField>().editor.setText(name);
+      field.ensure<TextField>().text = name;
       field.emit<TextSubmitted>();
     });
   }

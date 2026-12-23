@@ -152,7 +152,7 @@ class TableViewTest : public testing_support::UiFixture {
     return found;
   }
   void scrollTo(glm::vec2 offset) {
-    ScrollContainer& scroll = body().ensure<ScrollContainer>();
+    ScrollState& scroll = body().ensure<ScrollState>();
     scroll.offset = offset;
     scroll.animating = false;
     body().modified<ScrollContainer>();
@@ -189,7 +189,7 @@ class TableViewTest : public testing_support::UiFixture {
   // The rows in view are there, complete, and their cells stand under their headers.
   void expectFilled(const std::string& what) {
     SCOPED_TRACE(what);
-    const glm::vec2 offset = body().get<ScrollContainer>().offset;
+    const glm::vec2 offset = body().get<ScrollState>().offset;
     const int first = static_cast<int>(offset.y / kRow);
     for (int i = first; i < first + 5; ++i) {
       ASSERT_TRUE(cell(i, 2).is_valid()) << i;
@@ -225,7 +225,7 @@ TEST_F(TableViewTest, RowsExistForWhatIsInViewUnderAHeaderThatStays) {
   makeTable();
   expectFilled("in the first frames");
   EXPECT_THAT(widths(), ElementsAre(140, 100, 60));
-  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().content.y, kCount * kRow);
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().content.y, kCount * kRow);
   EXPECT_LE(rowCount(), 5U + 9U);
   scrollTo({0, 500.0F * kRow});
   expectFilled("after a jump, in that frame");
@@ -250,7 +250,7 @@ TEST_F(TableViewTest, TheHeightOfTheRowsIsMeasuredWithoutOne) {
   step();
   const float height = listRow(table, 1).get<LayoutRect>().size.y;
   EXPECT_GT(height, 6.0F);
-  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().content.y, static_cast<float>(kCount) * height);
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().content.y, static_cast<float>(kCount) * height);
   EXPECT_FLOAT_EQ(table.get<LayoutRect>().size.y, 200.0F) << "without a LayoutItem";
   EXPECT_LT(rowCount(), 60U);
 }
@@ -270,19 +270,19 @@ TEST_F(TableViewTest, HeaderAndRowsScrollSidewaysTogether) {
                                   {.title = "Size", .width = SizeRule::fixed(200), .sortable = true},
                                   {.title = "Shared", .width = SizeRule::fixed(200), .sortable = true}},
                       .selection = {.mode = SelectionMode::Single}});
-  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().content.x, 600.0F);
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().content.x, 600.0F);
   scrollTo({120, 40.0F * kRow});
   EXPECT_FLOAT_EQ(inTable(tableHeader(table, 0)).x, -120.0F) << "in the same frame";
   expectFilled("scrolled both ways");
   // Shift+wheel over the header; a plain wheel does not turn it.
   const glm::vec2 over = fromTable({20, 5});
   step({.position = over, .wheel = {0, -1}});
-  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().offset.x, 120.0F);
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().offset.x, 120.0F);
   step({.position = over, .wheel = {-1, 0}});
   for (int i = 0; i < 30; ++i) {
     step();
   }
-  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().offset.x, 168.0F);
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().offset.x, 168.0F);
   expectFilled("by the header");
   // The keyboard goes to a title out of view.
   requestFocus(world, tableHeader(table, 1));
@@ -292,16 +292,16 @@ TEST_F(TableViewTest, HeaderAndRowsScrollSidewaysTogether) {
     step();
   }
   EXPECT_EQ(focused(), tableHeader(table, 2));
-  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().offset.x, 300.0F);
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().offset.x, 300.0F);
   expectFilled("by the focus");
-  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().offset.y, 40.0F * kRow) << "End is the header's there";
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().offset.y, 40.0F * kRow) << "End is the header's there";
 }
 
 TEST_F(TableViewTest, ATableWithoutRowsScrollsSidewaysToo) {
   files.set({});
   makeTable(TableView{.columns = {{.title = "A", .width = SizeRule::fixed(400)}, {.title = "B", .width = SizeRule::fixed(400)}}});
   scrollTo({500, 0});
-  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().offset.x, 500.0F);
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().offset.x, 500.0F);
   EXPECT_FLOAT_EQ(inTable(tableHeader(table, 0)).x, -500.0F);
 }
 
@@ -323,7 +323,7 @@ TEST_F(TableViewTest, BesideSomethingThatGrowsItsWidthStays) {
   // It gets narrower again, too.
   row.ensure<LayoutItem>().width = SizeRule::fixed(300);
   step();
-  EXPECT_FLOAT_EQ(table.get<LayoutRect>().size.x, body().get<ScrollContainer>().viewport.x);
+  EXPECT_FLOAT_EQ(table.get<LayoutRect>().size.x, body().get<ScrollState>().viewport.x);
   EXPECT_THAT(widths(), ElementsAre(90, 100, 60)) << "it asks for 200 and shares the other 100";
 }
 
@@ -342,7 +342,7 @@ TEST_F(TableViewTest, ADividerIsDraggedAlsoInATurnedAndScaledTable) {
   EXPECT_THAT(widths(), ElementsAre(180, 100, 60));
   EXPECT_THAT(resized, ElementsAre(Pair(0, 180.0F)));
   EXPECT_THAT(sorts, IsEmpty()) << "the header below was not clicked";
-  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().content.x, 340.0F);
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().content.x, 340.0F);
 }
 
 TEST_F(TableViewTest, GrowingColumnsBeforeTheDraggedOneKeepTheirWidthAndADoubleClickGivesItsOwnBack) {
@@ -396,7 +396,7 @@ TEST_F(TableViewTest, WidthsAndPlaceComeBackAfterARestart) {
   bindRows(table);
   step();
   EXPECT_THAT(widths(), ElementsAre(160, 80, 60)) << "in the first frame";
-  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().offset.y, 2000.0F);
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().offset.y, 2000.0F);
   expectFilled("in the first frame");
   drag(divider(0), divider(0) + glm::vec2{20, 0});
   EXPECT_EQ(store.get<std::vector<std::string>>("files/widths"), (std::vector<std::string>{"Name", "180", "bytes", "80"}));
@@ -453,7 +453,7 @@ TEST_F(TableViewTest, RowsAreSelectedByPointerAndKeyboard) {
   key(Key::End);
   EXPECT_THAT(selected(), ElementsAre(kCount - 1));
   EXPECT_EQ(focused(), listRow(table, kCount - 1));
-  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().offset.y, (kCount * kRow) - kBody);
+  EXPECT_FLOAT_EQ(body().get<ScrollState>().offset.y, (kCount * kRow) - kBody);
   key(Key::Enter);
   EXPECT_THAT(activated, ElementsAre(kCount - 1));
   key(Key::PageUp);

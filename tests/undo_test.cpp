@@ -342,9 +342,9 @@ TEST_F(UndoEcsTest, AFocusedTextFieldUndoesItsOwnTyping) {
   requestFocus(world, field);
   frame();
   frame({TextEvent{U'a'}});
-  ASSERT_EQ(field.get<TextField>().text(), "a");
+  ASSERT_EQ(field.get<TextField>().text, "a");
   frame({ctrl(Key::Z)});
-  EXPECT_EQ(field.get<TextField>().text(), "");
+  EXPECT_EQ(field.get<TextField>().text, "");
   EXPECT_EQ(value.peek(), 1) << "the field took the shortcut";
 
   requestFocus(world, {});
@@ -416,7 +416,7 @@ TEST_F(UndoEcsTest, TypingIntoATextFieldDoesNotEndMerging) {
   for (const char c : std::string{"abc"}) {
     frame({KeyEvent{.key = static_cast<Key>(static_cast<int>(Key::A) + (c - 'a')), .action = KeyAction::Press},
            TextEvent{static_cast<char32_t>(c)}});
-    setState(stack, "Typing", draft, field.get<TextField>().text(), true);
+    setState(stack, "Typing", draft, field.get<TextField>().text, true);
   }
   EXPECT_EQ(draft.peek(), "abc");
   EXPECT_EQ(stack.undoCount(), 1U);

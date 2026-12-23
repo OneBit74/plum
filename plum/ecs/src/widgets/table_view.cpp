@@ -345,7 +345,7 @@ bool followView(flecs::entity table, TableData& data) {
 
 // The width inside the table, which its two parts have (from the last layout; 0: none yet).
 float roomIn(flecs::entity table, flecs::entity rows) {
-  if (const float laidOut = rows.get<ScrollContainer>().viewport.x; laidOut > 0.0F) {
+  if (const float laidOut = rows.get<ScrollState>().viewport.x; laidOut > 0.0F) {
     return laidOut;
   }
   const LayoutRect* rect = table.try_get<LayoutRect>();
@@ -452,10 +452,10 @@ void fitDividers(const TableData& data) {
 // scrollbar and the keys, the header when the focus goes to a title out of view) takes the
 // other along.
 void scrollTogether(const TableState& parts, TableData& data) {
-  ScrollContainer& header = parts.header.ensure<ScrollContainer>();
-  ScrollContainer& rows = parts.rows.ensure<ScrollContainer>();
+  ScrollState& header = parts.header.ensure<ScrollState>();
+  ScrollState& rows = parts.rows.ensure<ScrollState>();
   const bool byHeader = header.offset.x != data.sideways && rows.offset.x == data.sideways;
-  ScrollContainer& to = byHeader ? rows : header;
+  ScrollState& to = byHeader ? rows : header;
   data.sideways = byHeader ? header.offset.x : rows.offset.x;
   if (to.offset.x != data.sideways) {
     to.offset.x = to.target.x = data.sideways;
@@ -526,7 +526,7 @@ void saveTable(flecs::entity table, const Persist& persist, SettingsStore& store
   if (hasParts(table)) {
     const flecs::entity rows = table.get<TableState>().rows;
     if (!rows.has<PendingScroll>()) {
-      store.set(persistKey(persist, "scroll"), rows.get<ScrollContainer>().destination());
+      store.set(persistKey(persist, "scroll"), rows.get<ScrollState>().destination());
     }
   }
 }

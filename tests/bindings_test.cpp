@@ -228,7 +228,7 @@ TEST_F(BindingsTest, AMenuShowsCheckedItemsThatFollowAState) {
   frame();
   const auto marks = [&] {
     std::vector<std::string> result;
-    window.get<plum::ContextMenu>().popup.children([&](flecs::entity row) {
+    window.get<plum::ContextMenuState>().popup.children([&](flecs::entity row) {
       if (!row.has<plum::ContextMenuItem>()) {
         return;
       }

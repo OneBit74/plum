@@ -55,7 +55,7 @@ class ContextMenuTest : public plum::testing_support::UiFixture {
   void press(Key key, bool shift = false) {
     frame({}, {KeyEvent{.key = key, .action = KeyAction::Press, .modifiers = {.shift = shift}}});
   }
-  flecs::entity popup() { return row.get<ContextMenu>().popup; }
+  flecs::entity popup() { return row.get<plum::ContextMenuState>().popup; }
   flecs::entity item(int index) {
     flecs::entity found;
     popup().children([&](flecs::entity c) {
@@ -160,9 +160,9 @@ TEST_F(ContextMenuTest, KeysMoveSkippingDisabledItemsAndFocusComesBack) {
   ASSERT_TRUE(popup().is_valid());
   EXPECT_EQ(ui.focus().focused(), popup());
   press(Key::Down);
-  EXPECT_EQ(row.get<ContextMenu>().highlighted, 0);
+  EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 0);
   press(Key::Down);
-  EXPECT_EQ(row.get<ContextMenu>().highlighted, 2);  // Rename is disabled
+  EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 2);  // Rename is disabled
   press(Key::Enter);
   EXPECT_EQ(chosen_, std::vector<int>{2});
   frame();
@@ -224,7 +224,7 @@ class SubmenuTest : public ContextMenuTest {
     frame();
   }
   flecs::entity popupAt(int level) {
-    const ContextMenu& m = row.get<ContextMenu>();
+    const plum::ContextMenuState& m = row.get<plum::ContextMenuState>();
     if (level == 0) {
       return m.popup;
     }
@@ -266,9 +266,9 @@ TEST_F(SubmenuTest, SeparatorsAreLinesTheKeyboardAndPointerPassOver) {
   EXPECT_FALSE(separator.has<plum::Interactive>());
   press(Key::Down);
   press(Key::Down);
-  EXPECT_EQ(row.get<ContextMenu>().highlighted, 2);  // past the separator
+  EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 2);  // past the separator
   press(Key::Up);
-  EXPECT_EQ(row.get<ContextMenu>().highlighted, 0);
+  EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 0);
 }
 
 TEST_F(SubmenuTest, HoverOpensASubmenuBesideItsRowAndAClickChoosesInIt) {
@@ -305,9 +305,9 @@ TEST_F(SubmenuTest, HoveringAPlainItemClosesTheSubmenu) {
   ASSERT_TRUE(popupAt(1).is_valid());
   const flecs::entity share = popupAt(1);
   hover(centerOf(rowIn(popupAt(0), 3)));
-  EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
+  EXPECT_TRUE(row.get<plum::ContextMenuState>().submenus.empty());
   EXPECT_FALSE(share.is_alive());
-  EXPECT_EQ(row.get<ContextMenu>().highlighted, 3);
+  EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 3);
 }
 
 TEST_F(SubmenuTest, KeysOpenAndCloseSubmenus) {
@@ -318,17 +318,17 @@ TEST_F(SubmenuTest, KeysOpenAndCloseSubmenus) {
   press(Key::Down);  // Share
   press(Key::Right);
   frame();
-  ASSERT_EQ(row.get<ContextMenu>().submenus.size(), 1U);
-  EXPECT_EQ(row.get<ContextMenu>().submenus[0].highlighted, 0);  // Mail
+  ASSERT_EQ(row.get<plum::ContextMenuState>().submenus.size(), 1U);
+  EXPECT_EQ(row.get<plum::ContextMenuState>().submenus[0].highlighted, 0);  // Mail
   press(Key::Down);
   press(Key::Enter);  // Link: opens its submenu
   frame();
-  ASSERT_EQ(row.get<ContextMenu>().submenus.size(), 2U);
+  ASSERT_EQ(row.get<plum::ContextMenuState>().submenus.size(), 2U);
   press(Key::Left);
-  EXPECT_EQ(row.get<ContextMenu>().submenus.size(), 1U);
+  EXPECT_EQ(row.get<plum::ContextMenuState>().submenus.size(), 1U);
   press(Key::Escape);  // closes the submenu, not the menu
   frame();
-  EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
+  EXPECT_TRUE(row.get<plum::ContextMenuState>().submenus.empty());
   EXPECT_TRUE(popupAt(0).is_valid());
   press(Key::Down);
   press(Key::Space);  // Delete
@@ -357,24 +357,24 @@ TEST_F(SubmenuTest, ASubmenuOpensOnlyAfterThePointerRestedOnItsRow) {
   const glm::vec2 at = centerOf(rowIn(popupAt(0), 2));
   frame({.position = at});
   frame({.position = at});
-  EXPECT_EQ(row.get<ContextMenu>().highlighted, 2);  // the highlight moves at once
-  EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
+  EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 2);  // the highlight moves at once
+  EXPECT_TRUE(row.get<plum::ContextMenuState>().submenus.empty());
   EXPECT_NEAR(plum::takeFrameDemand(world), 0.25F, 0.001F);  // a frame at the deadline
   seconds += 0.2F;
   frame({.position = at});
-  EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
+  EXPECT_TRUE(row.get<plum::ContextMenuState>().submenus.empty());
   seconds += 0.1F;
   frame({.position = at});
-  ASSERT_EQ(row.get<ContextMenu>().submenus.size(), 1U);
-  EXPECT_EQ(row.get<ContextMenu>().submenus[0].item, 2);
+  ASSERT_EQ(row.get<plum::ContextMenuState>().submenus.size(), 1U);
+  EXPECT_EQ(row.get<plum::ContextMenuState>().submenus[0].item, 2);
 }
 
 TEST_F(SubmenuTest, AClickOnASubmenuRowOpensItAtOnce) {
   rightClick({210, 205});
   frame();
   click(centerOf(rowIn(popupAt(0), 2)));
-  ASSERT_EQ(row.get<ContextMenu>().submenus.size(), 1U);
-  EXPECT_EQ(row.get<ContextMenu>().submenus[0].highlighted, 0);
+  ASSERT_EQ(row.get<plum::ContextMenuState>().submenus.size(), 1U);
+  EXPECT_EQ(row.get<plum::ContextMenuState>().submenus[0].highlighted, 0);
 }
 
 TEST_F(SubmenuTest, CrossingARowOnTheWayIntoTheSubmenuKeepsItOpen) {
@@ -388,16 +388,16 @@ TEST_F(SubmenuTest, CrossingARowOnTheWayIntoTheSubmenuKeepsItOpen) {
   const glm::vec2 overDelete{topRight(top).x - 4.0F, centerOf(rowIn(top, 3)).y};
   frame({.position = overDelete});
   frame({.position = overDelete});
-  EXPECT_EQ(row.get<ContextMenu>().highlighted, 2);  // Share stays highlighted
+  EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 2);  // Share stays highlighted
   // On into the submenu, well within the delay: nothing switches.
   const glm::vec2 mail = centerOf(rowIn(share, 0));
   frame({.position = mail});
   frame({.position = mail});
   rest(mail);
-  ASSERT_EQ(row.get<ContextMenu>().submenus.size(), 1U);
+  ASSERT_EQ(row.get<plum::ContextMenuState>().submenus.size(), 1U);
   EXPECT_TRUE(share.is_alive());
-  EXPECT_EQ(row.get<ContextMenu>().highlighted, 2);
-  EXPECT_EQ(row.get<ContextMenu>().submenus[0].highlighted, 0);
+  EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 2);
+  EXPECT_EQ(row.get<plum::ContextMenuState>().submenus[0].highlighted, 0);
 }
 
 TEST_F(SubmenuTest, RestingOnACrossedRowSwitchesAfterTheDelay) {
@@ -408,10 +408,10 @@ TEST_F(SubmenuTest, RestingOnACrossedRowSwitchesAfterTheDelay) {
   const glm::vec2 overDelete{topRight(top).x - 4.0F, centerOf(rowIn(top, 3)).y};
   frame({.position = overDelete});
   frame({.position = overDelete});
-  ASSERT_EQ(row.get<ContextMenu>().submenus.size(), 1U);
+  ASSERT_EQ(row.get<plum::ContextMenuState>().submenus.size(), 1U);
   rest(overDelete);
-  EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
-  EXPECT_EQ(row.get<ContextMenu>().highlighted, 3);
+  EXPECT_TRUE(row.get<plum::ContextMenuState>().submenus.empty());
+  EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 3);
 }
 
 TEST_F(SubmenuTest, MovingAwayFromTheSubmenuHighlightsAtOnce) {
@@ -423,10 +423,10 @@ TEST_F(SubmenuTest, MovingAwayFromTheSubmenuHighlightsAtOnce) {
   const glm::vec2 delete_{centerOf(rowIn(top, 3)).x - 30.0F, centerOf(rowIn(top, 3)).y};
   frame({.position = delete_});
   frame({.position = delete_});
-  EXPECT_EQ(row.get<ContextMenu>().highlighted, 3);
-  EXPECT_EQ(row.get<ContextMenu>().submenus.size(), 1U);  // closes after the delay
+  EXPECT_EQ(row.get<plum::ContextMenuState>().highlighted, 3);
+  EXPECT_EQ(row.get<plum::ContextMenuState>().submenus.size(), 1U);  // closes after the delay
   rest(delete_);
-  EXPECT_TRUE(row.get<ContextMenu>().submenus.empty());
+  EXPECT_TRUE(row.get<plum::ContextMenuState>().submenus.empty());
 }
 
 TEST_F(SubmenuTest, ASubmenuStaysInFrontOfItsMenuWhenTheMenuHasFocusOrIsPressed) {

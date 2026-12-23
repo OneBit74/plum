@@ -45,14 +45,14 @@ void setUpProgressBar(flecs::entity bar) {
                                  .set<BoxVisual>({.pivot = {0.0F, 0.0F}})
                                  .set<Themed>({.box = ThemeColor::Accent, .radius = ThemeRadius::Round})
                                  .add<Floating>();
-  bar.ensure<ProgressBar>().fill = fill;
-  bar.modified<ProgressBar>();
+  bar.ensure<ProgressBarState>().fill = fill;
 }
 
 void updateProgressBar(flecs::entity bar) {
   const ProgressBar& p = bar.get<ProgressBar>();
   const LayoutRect* rect = bar.try_get<LayoutRect>();
-  if (!alive(p.fill) || rect == nullptr) {
+  const flecs::entity fill = bar.get<ProgressBarState>().fill;
+  if (!alive(fill) || rect == nullptr) {
     return;
   }
   const float width = rect->size.x;
@@ -68,9 +68,9 @@ void updateProgressBar(flecs::entity bar) {
     from = std::max(start, 0.0F);
     to = std::min(start + (kSegment * width), width);
   }
-  setShown(p.fill, to - from > 0.5F);
-  p.fill.ensure<Transform2D>().position = {from, 0.0F};
-  p.fill.ensure<BoxVisual>().size = {std::max(to - from, 0.0F), rect->size.y};
+  setShown(fill, to - from > 0.5F);
+  fill.ensure<Transform2D>().position = {from, 0.0F};
+  fill.ensure<BoxVisual>().size = {std::max(to - from, 0.0F), rect->size.y};
 }
 
 }  // namespace detail

@@ -148,13 +148,13 @@ TEST_F(NativeWindowTest, InputMethodsAreOnInTheWindowWhoseTextFieldHasFocus) {
   ASSERT_TRUE(window.textInput.has_value());
   window.events = {plum::CompositionEvent{"ni", 2}};
   frame();
-  EXPECT_EQ(field.get<plum::TextField>().composition, "ni");
+  EXPECT_EQ(field.get<plum::TextFieldState>().composition, "ni");
   window.events.clear();
   ui.focus(tool)->focus(button);
   frame();
   EXPECT_FALSE(window.textInput.has_value());
   EXPECT_EQ(window.cancelled, 1);  // the field kept "ni"; the input method starts anew
-  EXPECT_EQ(field.get<plum::TextField>().text(), "ni");
+  EXPECT_EQ(field.get<plum::TextField>().text, "ni");
 }
 
 TEST_F(NativeWindowTest, TheCloseButtonAsksAndDeletingTheEntityClosesTheWindow) {
@@ -405,11 +405,11 @@ TEST_F(NativeWindowTest, PopupsAreKeptInsideTheirOwnWindow) {
       world.entity().child_of(tool).set<plum::Dropdown>({.options = {"One", "Two", "Three", "Four"}});
   frame();
   frame();
-  dropdown.ensure<plum::Dropdown>().open = true;
-  dropdown.modified<plum::Dropdown>();
+  dropdown.ensure<plum::DropdownState>().open = true;
+  dropdown.modified<plum::DropdownState>();
   frame();
   frame();
-  const flecs::entity popup = dropdown.get<plum::Dropdown>().popup;
+  const flecs::entity popup = dropdown.get<plum::DropdownState>().popup;
   ASSERT_TRUE(popup.is_alive());
   EXPECT_EQ(popup.parent(), tool);  // in the tool window's scene
   const float top = popup.get<plum::Transform2D>().position.y;

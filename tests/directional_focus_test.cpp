@@ -55,7 +55,7 @@ class DirectionalFocusTest : public ::testing::Test {
   }
 
   flecs::entity list(glm::vec2 position, glm::vec2 viewport, glm::vec2 content) {
-    return world.entity().child_of(root).set<Transform2D>({.position = position}).set<LayoutRect>({viewport}).set<ScrollContainer>({.smooth = false, .content = content, .viewport = viewport});
+    return world.entity().child_of(root).set<Transform2D>({.position = position}).set<LayoutRect>({viewport}).set<ScrollContainer>({.smooth = false}).set<plum::ScrollState>({.content = content, .viewport = viewport});
   }
 
   void press(Key key, plum::KeyModifiers modifiers = {}, KeyAction action = KeyAction::Press) {
@@ -172,10 +172,10 @@ TEST_F(DirectionalFocusTest, AListShowsTheControlItGoesToAndIsLeftAtItsEnd) {
   press(Key::Down);
   EXPECT_EQ(focus.focused(), last);
   scrolling.update(root, {}, focus.focused());
-  EXPECT_FLOAT_EQ(rows.get<ScrollContainer>().offset.y, 80.0F);  // its bottom edge at 140
+  EXPECT_FLOAT_EQ(rows.get<plum::ScrollState>().offset.y, 80.0F);  // its bottom edge at 140
   press(Key::Down);  // no row left: the list goes to its end
   EXPECT_EQ(focus.focused(), last);
-  EXPECT_FLOAT_EQ(rows.get<ScrollContainer>().offset.y, 100.0F);
+  EXPECT_FLOAT_EQ(rows.get<plum::ScrollState>().offset.y, 100.0F);
   for (const flecs::entity row : {first, second, last}) {  // where layout puts them then
     row.ensure<Transform2D>().position.y -= 100.0F;
   }
@@ -200,14 +200,14 @@ TEST_F(DirectionalFocusTest, WithoutAnyControlTheArrowsScrollWhatIsUnderThePoint
   plum::updateWorldTransforms(root);
   const std::vector<plum::InputEvent> down{KeyEvent{Key::Down}};
   scrolling.update(root, {.position = {10, 10}, .inside = true}, focus.focused(), down);
-  EXPECT_FLOAT_EQ(text.get<ScrollContainer>().offset.y, 48.0F);
+  EXPECT_FLOAT_EQ(text.get<plum::ScrollState>().offset.y, 48.0F);
 }
 
 TEST_F(DirectionalFocusTest, ArrowsScrollOnlyOnceInAContainer) {
   const flecs::entity rows = list({0, 0}, {100, 60}, {100, 400});
   focus.focus(control(rows, {0, 0}));
   press(Key::Down);
-  EXPECT_FLOAT_EQ(rows.get<ScrollContainer>().offset.y, 48.0F);
+  EXPECT_FLOAT_EQ(rows.get<plum::ScrollState>().offset.y, 48.0F);
 }
 
 }  // namespace

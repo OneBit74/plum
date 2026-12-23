@@ -87,7 +87,7 @@ class MacReaderTest : public ::testing::Test {
     return found.empty() ? nullptr : found.front();
   }
   flecs::entity makeField(const std::string& content, TextField options) {
-    options.editor.setText(content);
+    options.text = content;
     const flecs::entity field = spawn(root, Transform2D{.position = {20, 30}}, LayoutContainer{},
                                       LayoutItem{SizeRule::fixed(136), SizeRule::fixed(80)}, std::move(options));
     frames();
@@ -125,7 +125,7 @@ TEST_F(MacReaderTest, AFieldIsReadByCharactersWordsAndLines) {
   const flecs::entity field = makeField("one two three four five\n\u05E9\u05DC\u05D5\u05DD \U0001F44D ok", {.multiline = true, .rows = 4});
   const id element = fieldElement("AXTextArea");
   ASSERT_NE(element, nullptr);
-  EXPECT_EQ(toString(send<id>(element, "accessibilityValue")), field.get<TextField>().text());
+  EXPECT_EQ(toString(send<id>(element, "accessibilityValue")), field.get<TextField>().text);
   // In UTF-16: the emoji are two.
   EXPECT_EQ(send<long>(element, "accessibilityNumberOfCharacters"), 34);
   EXPECT_EQ(text(element, {4, 3}), "two");
@@ -133,7 +133,7 @@ TEST_F(MacReaderTest, AFieldIsReadByCharactersWordsAndLines) {
   EXPECT_EQ(send<Range>(element, "accessibilityRangeForIndex:", 29L), (Range{29, 2})) << "the emoji whole";
   EXPECT_EQ(send<long>(element, "accessibilityLineForIndex:", 0L), 0);
   const long last = send<long>(element, "accessibilityLineForIndex:", 24L);
-  EXPECT_EQ(last, static_cast<long>(field.get<TextField>().lines.size()) - 1);
+  EXPECT_EQ(last, static_cast<long>(field.get<TextFieldState>().lines.size()) - 1);
   EXPECT_EQ(send<Range>(element, "accessibilityRangeForLine:", last), (Range{24, 10}));
 }
 
@@ -144,11 +144,11 @@ TEST_F(MacReaderTest, TheSelectionGoesBothWays) {
   EXPECT_EQ(send<Range>(element, "accessibilitySelectedTextRange"), (Range{23, 0}));
   send(element, "setAccessibilitySelectedTextRange:", Range{4, 9});
   frames();
-  EXPECT_EQ(field.get<TextField>().editor.selectedText(), "two three");
+  EXPECT_EQ(field.get<TextFieldState>().editor.selectedText(), "two three");
   EXPECT_EQ(send<Range>(element, "accessibilitySelectedTextRange"), (Range{4, 9}));
   EXPECT_EQ(toString(send<id>(element, "accessibilitySelectedText")), "two three");
   // Typed over it: the runs that changed reach AccessKit, the others are there still.
-  field.ensure<TextField>().editor.insert("2");
+  field.ensure<TextFieldState>().editor.insert("2");
   frames();
   EXPECT_EQ(toString(send<id>(element, "accessibilityValue")), "one 2 four five");
   // Out of the tree and back in: AccessKit has forgotten the runs, all are sent again.
@@ -169,8 +169,8 @@ TEST_F(MacReaderTest, CharactersStandWhereTheyAreDrawn) {
   const auto whole = send<CGRect>(element, "accessibilityFrame");
   const auto word = send<CGRect>(element, "accessibilityFrameForRange:", Range{4, 3});
   const TextField& state = field.get<TextField>();
-  const float before = caretX(*font, state.text(), state.size, 4);
-  const float after = caretX(*font, state.text(), state.size, 7);
+  const float before = caretX(*font, state.text, state.size, 4);
+  const float after = caretX(*font, state.text, state.size, 7);
   EXPECT_NEAR(word.origin.x - whole.origin.x, state.padding.x + before, 1.0);
   EXPECT_NEAR(word.size.width, after - before, 1.0);
   EXPECT_GT(word.origin.y, whole.origin.y);
@@ -204,7 +204,7 @@ TEST_F(MacReaderTest, WhatIsAskedForScrollsIntoView) {
   ASSERT_NE(send<signed char>(actions, "containsObject:", nsString("AXScrollToVisible")), 0);
   send(rows[7], "accessibilityPerformAction:", nsString("AXScrollToVisible"));
   frames(3);
-  EXPECT_EQ(list.get<ScrollContainer>().offset.y, 220.0F);
+  EXPECT_EQ(list.get<ScrollState>().offset.y, 220.0F);
 }
 
 TEST_F(MacReaderTest, TextIsRead) {

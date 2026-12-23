@@ -87,7 +87,7 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
     field.set<Persist>({"layout panel/" + name});
     field.observe<TextComposition>(reportComposition);
     field.observe<TextSubmitted>([status, name = caption](flecs::entity self) {
-      const std::string& text = self.get<TextField>().text();
+      const std::string& text = self.get<TextField>().text;
       status.ensure<TextVisual>().text = std::string{name}.append(" submitted: \"").append(text).append("\"");
       report("%s submitted \"%s\"", name, text.c_str());
     });
@@ -98,7 +98,7 @@ flecs::entity buildLayoutPanel(flecs::entity root) {
           {.size = 15.0F, .placeholder = "several lines (Ctrl+Enter submits)", .multiline = true, .rows = 3})
       .set<Persist>({"layout panel/Notes"})  // a draft kept across a restart
       .observe<TextSubmitted>([status](flecs::entity self) {
-        const std::size_t lines = self.get<TextField>().lines.size();
+        const std::size_t lines = self.get<TextFieldState>().lines.size();
         status.ensure<TextVisual>().text = "Notes submitted: " + std::to_string(lines) + " line(s)";
       });
 

@@ -168,8 +168,8 @@ class ListViewTest : public testing_support::UiFixture {
     step();
   }
   void scrollTo(float y) {
-    scroller().ensure<ScrollContainer>().offset.y = y;
-    scroller().modified<ScrollContainer>();
+    scroller().ensure<ScrollState>().offset.y = y;
+    scroller().modified<ScrollState>();
     step();
   }
   flecs::entity scroller() {
@@ -206,7 +206,7 @@ class ListViewTest : public testing_support::UiFixture {
   // Every place in view shows its item, complete.
   void expectViewFilled(const std::string& what) {
     SCOPED_TRACE(what);
-    const float offset = scroller().get<ScrollContainer>().offset.y;
+    const float offset = scroller().get<ScrollState>().offset.y;
     const int first = static_cast<int>(offset / kHeight);
     for (int i = first; i < first + 5; ++i) {
       ASSERT_TRUE(row(i).is_valid()) << i;
@@ -232,7 +232,7 @@ TEST_F(ListViewTest, OnlyWhatIsInViewHasRowsAndTheContentIsAsHighAsAll) {
   makeList();
   EXPECT_LE(rows().size(), 5U + 9U);
   EXPECT_LE(made, 32) << "what is made before the height is known";
-  EXPECT_FLOAT_EQ(list.get<ScrollContainer>().content.y, kCount * kHeight);
+  EXPECT_FLOAT_EQ(list.get<ScrollState>().content.y, kCount * kHeight);
   expectViewFilled("in the first frame");
   EXPECT_FALSE(row(0).has<Interactive>()) << "without a selection rows are as with bindEach";
   EXPECT_FALSE(row(0).has<Focusable>());
@@ -244,13 +244,13 @@ TEST_F(ListViewTest, AJumpToTheMiddleShowsCompleteRowsInThatFrame) {
   expectViewFilled("after the jump");
   EXPECT_LE(rows().size(), 5U + 18U);
   EXPECT_FALSE(row(0).is_valid());
-  EXPECT_FLOAT_EQ(list.get<ScrollContainer>().content.y, kCount * kHeight);
+  EXPECT_FLOAT_EQ(list.get<ScrollState>().content.y, kCount * kHeight);
   // The scrollbar's thumb pulled down.
-  const glm::vec4 thumb = scrollbarThumb(list.get<ScrollContainer>(), 1);
+  const glm::vec4 thumb = scrollbarThumb(list.get<ScrollContainer>(), list.get<ScrollState>(), 1);
   const glm::vec2 on = glm::vec2{50.0F} + glm::vec2{thumb.x + (thumb.z * 0.5F), thumb.y + (thumb.w * 0.5F)};
   step({.position = on, .primaryDown = true});
   step({.position = on + glm::vec2{0.0F, 20.0F}, .primaryDown = true});
-  EXPECT_GT(list.get<ScrollContainer>().offset.y, 600.0F * kHeight);
+  EXPECT_GT(list.get<ScrollState>().offset.y, 600.0F * kHeight);
   expectViewFilled("after the thumb");
   scrollTo(1.0e6F);
   EXPECT_TRUE(row(kCount - 1).is_valid());
@@ -313,7 +313,7 @@ TEST_F(ListViewTest, AGivenRowHeightHoldsForAllRowsAndMakesNoMore) {
                LayoutItem{SizeRule::fixed(200), SizeRule::fixed(kView)}, ScrollContainer{.smooth = false}, ListView{.rowHeight = 25.0F});
   bindRows();
   step();
-  EXPECT_FLOAT_EQ(list.get<ScrollContainer>().content.y, kCount * 25.0F);
+  EXPECT_FLOAT_EQ(list.get<ScrollState>().content.y, kCount * 25.0F);
   EXPECT_FLOAT_EQ(row(1).get<LayoutRect>().size.y, 25.0F);
 }
 
@@ -326,7 +326,7 @@ TEST_F(ListViewTest, RowsThatAllBecomeHigherAreMeasuredAgain) {
     r.modified<LayoutItem>();
   }
   step();
-  EXPECT_FLOAT_EQ(list.get<ScrollContainer>().content.y, kCount * 30.0F);
+  EXPECT_FLOAT_EQ(list.get<ScrollState>().content.y, kCount * 30.0F);
 }
 
 TEST_F(ListViewTest, ChangesOfTheListAndOfRowsMeetAsInBindEach) {
@@ -469,8 +469,8 @@ TEST_F(ListViewTest, RowsWithTheFocusOrThePressStayWhileScrolledAway) {
   step();
   const glm::vec2 at = center(held);
   step({.position = at, .primaryDown = true});
-  list.ensure<ScrollContainer>().offset.y = 300.0F * kHeight;
-  list.modified<ScrollContainer>();
+  list.ensure<ScrollState>().offset.y = 300.0F * kHeight;
+  list.modified<ScrollState>();
   step({.position = at, .primaryDown = true});
   EXPECT_TRUE(held.is_alive());
   EXPECT_FALSE(row(5).is_valid());
@@ -516,7 +516,7 @@ TEST_F(ListViewTest, TheKeyboardMovesExtendsAndKeepsTheItemInView) {
   ASSERT_EQ(focused(), row(0)) << "one Tab stop: the first row";
   key(Key::Down);
   EXPECT_THAT(selected(), ElementsAre(1));
-  EXPECT_EQ(list.get<ScrollContainer>().offset.y, 0.0F) << "the arrow does not scroll the container too";
+  EXPECT_EQ(list.get<ScrollState>().offset.y, 0.0F) << "the arrow does not scroll the container too";
   key(Key::Down, kShift);
   key(Key::Down, kShift);
   EXPECT_THAT(selected(), ElementsAre(1, 2, 3));
@@ -642,7 +642,7 @@ TEST_F(ListViewTest, AfterTheCurrentItemIsDeletedTheOneInItsPlaceIsCurrent) {
   step();
   step();
   EXPECT_EQ(focused(), row(103));
-  EXPECT_FLOAT_EQ(list.get<ScrollContainer>().offset.y, 100.0F * kHeight);
+  EXPECT_FLOAT_EQ(list.get<ScrollState>().offset.y, 100.0F * kHeight);
   key(Key::Down);
   EXPECT_THAT(selected(), ElementsAre(104));
 }

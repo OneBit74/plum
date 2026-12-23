@@ -17,6 +17,7 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
+#include "text_field_parts.hpp"
 #include "fake_windows.hpp"
 #include "text_input.hpp"
 #include "ui_fixture.hpp"
@@ -221,7 +222,7 @@ class TextCompositionTest : public testing_support::UiFixture {
   }
   void edit(flecs::entity e, std::string text) {
     ui.focus().focus(e);
-    e.ensure<TextField>().editor.setText(std::move(text));
+    e.ensure<TextField>().text = std::move(text);
     step();
   }
   // The underline of a composition: the only flat box drawn.
@@ -229,7 +230,9 @@ class TextCompositionTest : public testing_support::UiFixture {
     const auto found = std::ranges::find_if(boxes, [](const Box& b) { return b.size.y < 2.0F && b.size.x > 2.0F; });
     return found != boxes.end() ? std::optional{*found} : std::nullopt;
   }
-  static const TextField& state(flecs::entity e) { return e.get<TextField>(); }
+  static const TextFieldState& state(flecs::entity e) { return e.get<TextFieldState>(); }
+  static const std::string& text(flecs::entity e) { return e.get<TextField>().text; }
+  static detail::FieldView view(flecs::entity e) { return *detail::viewField(e); }
 
   std::shared_ptr<SlugFont> font;
   testing_support::FakeWindow window{WindowConfig{}, 1.0F};
@@ -243,21 +246,21 @@ class TextCompositionTest : public testing_support::UiFixture {
 TEST_F(TextCompositionTest, IsShownAtTheCaretButNotInTheTextUntilAccepted) {
   const flecs::entity field = makeField();
   edit(field, "ab");
-  field.ensure<TextField>().editor.moveTo(1, false);
+  field.ensure<TextFieldState>().editor.moveTo(1, false);
   step({CompositionEvent{"xyz", 2}});
-  EXPECT_EQ(state(field).text(), "ab");
+  EXPECT_EQ(text(field), "ab");
   EXPECT_EQ(changes, 0);
-  EXPECT_EQ(textFieldDisplayText(state(field)), "axyzb");
-  EXPECT_EQ(textFieldShownCaret(state(field)), 3U);
-  EXPECT_EQ(textFieldToDisplay(state(field), 2), 5U);    // after the b
-  EXPECT_EQ(textFieldFromDisplay(state(field), 2), 1U);  // inside: where it was started
-  EXPECT_EQ(textFieldFromDisplay(state(field), 5), 2U);
+  EXPECT_EQ(detail::textFieldDisplayText(view(field)), "axyzb");
+  EXPECT_EQ(detail::textFieldShownCaret(view(field)), 3U);
+  EXPECT_EQ(detail::textFieldToDisplay(view(field), 2), 5U);    // after the b
+  EXPECT_EQ(detail::textFieldFromDisplay(view(field), 2), 1U);  // inside: where it was started
+  EXPECT_EQ(detail::textFieldFromDisplay(view(field), 5), 2U);
   EXPECT_TRUE(std::ranges::contains(drawn, std::string{"axyzb"}));
   ASSERT_TRUE(underline().has_value());
-  EXPECT_NEAR(underline()->size.x, caretX(*font, "axyzb", state(field).size, 4) - caretX(*font, "axyzb", state(field).size, 1), 0.01F);
+  EXPECT_NEAR(underline()->size.x, caretX(*font, "axyzb", field.get<TextField>().size, 4) - caretX(*font, "axyzb", field.get<TextField>().size, 1), 0.01F);
 
   step({CompositionEvent{}, TextEvent{U'Q'}});
-  EXPECT_EQ(state(field).text(), "aQb");
+  EXPECT_EQ(text(field), "aQb");
   EXPECT_EQ(state(field).editor.caret(), 2U);
   EXPECT_EQ(changes, 1);
   EXPECT_FALSE(underline().has_value());
@@ -267,11 +270,11 @@ TEST_F(TextCompositionTest, IsShownAtTheCaretButNotInTheTextUntilAccepted) {
 TEST_F(TextCompositionTest, CancelingLeavesTheTextAndTheSelection) {
   const flecs::entity field = makeField();
   edit(field, "hello");
-  field.ensure<TextField>().editor.selectAll();
+  field.ensure<TextFieldState>().editor.selectAll();
   step({CompositionEvent{"x", 1}});
-  EXPECT_EQ(textFieldDisplayText(state(field)), "x");  // in place of the selection
+  EXPECT_EQ(detail::textFieldDisplayText(view(field)), "x");  // in place of the selection
   step({CompositionEvent{}});
-  EXPECT_EQ(textFieldDisplayText(state(field)), "hello");
+  EXPECT_EQ(detail::textFieldDisplayText(view(field)), "hello");
   EXPECT_EQ(state(field).editor.selectedText(), "hello");
   EXPECT_EQ(changes, 0);
 }
@@ -279,10 +282,10 @@ TEST_F(TextCompositionTest, CancelingLeavesTheTextAndTheSelection) {
 TEST_F(TextCompositionTest, AcceptedTextReplacesTheSelection) {
   const flecs::entity field = makeField();
   edit(field, "hello");
-  field.ensure<TextField>().editor.selectAll();
+  field.ensure<TextFieldState>().editor.selectAll();
   step({CompositionEvent{"xy", 2}});
   step({CompositionEvent{}, TextEvent{U'x'}, TextEvent{U'y'}});
-  EXPECT_EQ(state(field).text(), "xy");
+  EXPECT_EQ(text(field), "xy");
 }
 
 TEST_F(TextCompositionTest, AcceptedTextIsOneUndoStep) {
@@ -290,9 +293,10 @@ TEST_F(TextCompositionTest, AcceptedTextIsOneUndoStep) {
   edit(field, "ab");
   step({CompositionEvent{"xy", 2}});
   step({CompositionEvent{}, TextEvent{U'x'}, TextEvent{U'y'}});
-  EXPECT_EQ(state(field).text(), "abxy");
-  field.ensure<TextField>().editor.undo();
-  EXPECT_EQ(state(field).text(), "ab");
+  EXPECT_EQ(text(field), "abxy");
+  field.ensure<TextFieldState>().editor.undo();
+  step();
+  EXPECT_EQ(text(field), "ab");
 }
 
 TEST_F(TextCompositionTest, KeysDoNothingMeanwhileAndAPassedOnKeyFollowsTheText) {
@@ -301,10 +305,10 @@ TEST_F(TextCompositionTest, KeysDoNothingMeanwhileAndAPassedOnKeyFollowsTheText)
   step({CompositionEvent{"x", 1}});
   step({KeyEvent{.key = Key::Enter}, KeyEvent{.key = Key::Backspace}});
   EXPECT_EQ(submits, 0);
-  EXPECT_EQ(state(field).text(), "ab");
+  EXPECT_EQ(text(field), "ab");
   EXPECT_EQ(state(field).composition, "x");
   step({CompositionEvent{}, TextEvent{U'x'}, KeyEvent{.key = Key::Enter}});
-  EXPECT_EQ(state(field).text(), "abx");
+  EXPECT_EQ(text(field), "abx");
   EXPECT_EQ(submits, 1);
 }
 
@@ -315,8 +319,8 @@ TEST_F(TextCompositionTest, LeavingTheFieldKeepsWhatIsShown) {
   step({CompositionEvent{"xy", 2}});
   step({KeyEvent{.key = Key::Tab}});
   EXPECT_TRUE(other.has<Focused>());
-  EXPECT_EQ(state(field).text(), "abxy");
-  EXPECT_EQ(state(other).text(), "");
+  EXPECT_EQ(text(field), "abxy");
+  EXPECT_EQ(text(other), "");
   EXPECT_EQ(changes, 1);
   EXPECT_EQ(window.cancelled, 1);  // once: the input method starts anew
   step();
@@ -329,11 +333,11 @@ TEST_F(TextCompositionTest, APressInATurnedFieldKeepsWhatIsShownAndPlacesTheCare
   edit(field, "ab");
   step({CompositionEvent{"xyz", 3}});
   // On the boundary between "abx" and "yz", as drawn.
-  const glm::vec4 caret = *textFieldCaretRect(state(field), field.get<LayoutRect>().size);
-  const float back = caretX(*font, "abxyz", state(field).size, 5) - caretX(*font, "abxyz", state(field).size, 3);
+  const glm::vec4 caret = *detail::textFieldCaretRect(view(field), field.get<LayoutRect>().size);
+  const float back = caretX(*font, "abxyz", field.get<TextField>().size, 5) - caretX(*font, "abxyz", field.get<TextField>().size, 3);
   const glm::vec2 at = transformPoint(field.get<WorldTransform2D>().matrix, {caret.x - back, caret.y + (caret.w * 0.5F)});
   step({}, {.position = at, .primaryDown = true});
-  EXPECT_EQ(state(field).text(), "abxyz");
+  EXPECT_EQ(text(field), "abxyz");
   EXPECT_EQ(state(field).editor.caret(), 3U);
   EXPECT_EQ(changes, 1);
   EXPECT_EQ(window.cancelled, 1);
@@ -342,7 +346,7 @@ TEST_F(TextCompositionTest, APressInATurnedFieldKeepsWhatIsShownAndPlacesTheCare
 TEST_F(TextCompositionTest, TheClauseBeingConvertedIsUnderlinedThicker) {
   const flecs::entity field = makeField({.size = 14});
   edit(field, "ab");
-  field.ensure<TextField>().editor.moveTo(1, false);
+  field.ensure<TextFieldState>().editor.moveTo(1, false);
   step({CompositionEvent{.text = "vwxyz", .caret = 4, .clauseStart = 1, .clauseEnd = 4}});
   const auto lines = [&] {
     std::vector<Box> flat;
@@ -388,13 +392,13 @@ TEST_F(TextCompositionTest, TextShortenedAfterTheFieldsUpdateIsNoTrouble) {
   edit(field, "some words to wrap over lines");
   field.observe<TextSubmitted>([](flecs::entity self) {
     afterEvents(self.world(), [self] {
-      self.ensure<TextField>().editor.setText("");
+      self.ensure<TextField>().text = "";
       self.modified<TextField>();
     });
   });
   step({KeyEvent{.key = Key::Enter, .modifiers = {.control = true}}});
   EXPECT_EQ(submits, 1);
-  EXPECT_EQ(state(field).text(), "");
+  EXPECT_EQ(text(field), "");
   step();
   EXPECT_EQ(state(field).lines.size(), 1U);
 }
@@ -404,10 +408,10 @@ TEST_F(TextCompositionTest, LimitsAndFiltersApplyToWhatIsAccepted) {
   const flecs::entity other = makeField();
   edit(field, "ab");
   step({CompositionEvent{"xyz", 3}});
-  EXPECT_EQ(textFieldDisplayText(state(field)), "abxyz");
+  EXPECT_EQ(detail::textFieldDisplayText(view(field)), "abxyz");
   ui.focus().focus(other);
   step();
-  EXPECT_EQ(state(field).text(), "aby");
+  EXPECT_EQ(text(field), "aby");
 }
 
 TEST_F(TextCompositionTest, InputMethodsAreOnWhileAFieldHasFocusButNotForPasswords) {
@@ -431,11 +435,11 @@ TEST_F(TextCompositionTest, TheWindowKnowsTheCaretsPlaceInTurnedAndScrolledField
   const flecs::entity field = makeField();
   edit(field, "ab");
   const auto expected = [&] {
-    const glm::vec4 caret = *textFieldCaretRect(state(field), field.get<LayoutRect>().size);
+    const glm::vec4 caret = *detail::textFieldCaretRect(view(field), field.get<LayoutRect>().size);
     return transformedBounds(field.get<WorldTransform2D>().matrix, glm::vec2{caret}, {caret.x + caret.z, caret.y + caret.w});
   };
   ASSERT_TRUE(window.textInput.has_value());
-  const float x = 100 + state(field).padding.x + caretX(*font, "ab", state(field).size, 2);
+  const float x = 100 + field.get<TextField>().padding.x + caretX(*font, "ab", field.get<TextField>().size, 2);
   EXPECT_NEAR(window.textInput->position.x, x, 0.01F);
   EXPECT_EQ(window.textInput->position, expected().min);
 

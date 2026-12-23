@@ -271,7 +271,7 @@ flecs::entity rowOf(flecs::entity tree, std::uint64_t key) {
 // The item the keyboard acts on: the one focus is moving to, else the focused row's, else
 // the selected one.
 std::optional<std::uint64_t> currentKey(flecs::entity tree) {
-  std::optional<std::uint64_t> key = tree.get<TreeView>().pendingFocus;
+  std::optional<std::uint64_t> key = tree.get<TreeViewState>().pendingFocus;
   if (key) {
     return key;
   }
@@ -295,7 +295,7 @@ void select(flecs::entity tree, std::uint64_t key, bool focus, SelectionGesture 
   }
   t.selected = key;
   if (focus) {
-    t.pendingFocus = key;  // updateTreeView() asks for it once the row exists
+    tree.ensure<TreeViewState>().pendingFocus = key;  // updateTreeView() asks for it once the row exists
   }
   tree.modified<TreeView>();
   if (changed) {
@@ -327,7 +327,7 @@ void setExpandedByUser(flecs::entity tree, std::uint64_t key, bool expanded) {
   if (!expanded && t.selection.mode != SelectionMode::None) {
     chosenChanged = chooseCollapsed(t, key);
     if (selectCollapsed && focusInside) {
-      t.pendingFocus = key;
+      tree.ensure<TreeViewState>().pendingFocus = key;
     }
     selectCollapsed = false;  // that was it
   }
@@ -366,15 +366,15 @@ void onRowClick(flecs::entity row, Click& click) {
   // A pointer click on the arrow (keyboard and screen-reader clicks have no position over
   // the row: only a hovered row is clicked by the pointer).
   if (parent && row.has<Hovered>() && onArrow(row.get<TreeRowParts>().arrow, click.position)) {
-    tree.ensure<TreeView>().lastClickTime = -1.0F;  // two quick arrow clicks are no double click
+    tree.ensure<TreeViewState>().lastClickTime = -1.0F;  // two quick arrow clicks are no double click
     setExpandedByUser(tree, key, !treeExpanded(t, key));
     return;
   }
   const SelectionGesture gesture = choosesSeveral(t) ? selectionGesture(click.modifiers, shortcutStyleOf(tree.world())) : SelectionGesture{};
   const bool plain = gesture == SelectionGesture{};
   const double now = widgetSeconds(tree.world());
-  const bool twice = plain && t.lastClickKey == key && t.lastClickTime >= 0.0 && now - t.lastClickTime < kDoubleClickSeconds;
-  TreeView& state = tree.ensure<TreeView>();
+  TreeViewState& state = tree.ensure<TreeViewState>();
+  const bool twice = plain && state.lastClickKey == key && state.lastClickTime >= 0.0 && now - state.lastClickTime < kDoubleClickSeconds;
   state.lastClickKey = key;
   state.lastClickTime = twice || !plain ? -1.0 : now;
   select(tree, key, true, gesture);
@@ -549,7 +549,7 @@ void goTo(flecs::entity tree, std::uint64_t key, SelectionGesture gesture) {
   TreeView& t = tree.ensure<TreeView>();
   t.selected = key;
   t.selection.current = key;
-  t.pendingFocus = key;
+  tree.ensure<TreeViewState>().pendingFocus = key;
   tree.modified<TreeView>();
 }
 
@@ -691,15 +691,16 @@ void onTreeText(flecs::entity tree, TextInput& input) {
     input.handled = true;
     return;
   }
-  TreeView& t = tree.ensure<TreeView>();
+  const TreeView& t = tree.get<TreeView>();
+  TreeViewState& typed = tree.ensure<TreeViewState>();
   const double now = widgetSeconds(tree.world());
-  if (now - t.lastTyped > kSearchPause || t.lastTyped < 0.0) {
-    t.search.clear();
+  if (now - typed.lastTyped > kSearchPause || typed.lastTyped < 0.0) {
+    typed.search.clear();
   }
-  t.lastTyped = now;
+  typed.lastTyped = now;
   std::string letter;
   appendUtf8(letter, input.codepoint);
-  t.search += lowerAscii(letter);
+  typed.search += lowerAscii(letter);
   input.handled = true;
   const std::vector<std::size_t> shown = visibleItems(t);
   if (shown.empty()) {
@@ -709,10 +710,10 @@ void onTreeText(flecs::entity tree, TextInput& input) {
   const std::optional<std::size_t> index = current ? indexOf(t, *current) : std::nullopt;
   const auto at = index ? std::ranges::find(shown, *index) : shown.end();
   const std::size_t pos = at == shown.end() ? 0 : static_cast<std::size_t>(at - shown.begin());
-  const std::size_t first = at == shown.end() ? 0 : (t.search.size() > letter.size() ? pos : pos + 1);
+  const std::size_t first = at == shown.end() ? 0 : (typed.search.size() > letter.size() ? pos : pos + 1);
   for (std::size_t n = 0; n < shown.size(); ++n) {
     const TreeItem& item = t.items[shown[(first + n) % shown.size()]];
-    if (lowerAscii(item.label).starts_with(t.search)) {
+    if (lowerAscii(item.label).starts_with(typed.search)) {
       select(tree, item.key, true);
       return;
     }
@@ -871,7 +872,7 @@ void onRowHeld(flecs::entity row, const PointerHeld& held) {
         tree.ensure<TreeDrag>().ended = false;
       }
     });
-    tree.ensure<TreeView>().lastClickTime = -1.0F;  // a drag is no first click
+    tree.ensure<TreeViewState>().lastClickTime = -1.0F;  // a drag is no first click
     if (drag.target) {
       // (Items may have gone since the drag began.)
       tree.emit<TreeItemDropped>({.key = drag.key, .target = *drag.target, .place = drag.place, .keys = outermost(tree.get<TreeView>().items, drag.keys)});
@@ -1054,8 +1055,8 @@ void placeFocus(flecs::entity tree, const std::vector<flecs::entity>& rows, bool
   if (focusLost && stop.is_valid()) {
     requestFocus(tree.world(), stop);
   }
-  if (t.pendingFocus) {
-    if (const flecs::entity row = rowIn(rows, *t.pendingFocus); row.is_valid()) {
+  if (const std::optional<std::uint64_t> pending = tree.get<TreeViewState>().pendingFocus) {
+    if (const flecs::entity row = rowIn(rows, *pending); row.is_valid()) {
       requestFocus(tree.world(), row);
     }
   }
@@ -1288,6 +1289,7 @@ void updateTreeView(flecs::entity tree) {
   });
   const float size = treeTextSize(tree, t.size);
   const TreeViewSeen* seen = tree.try_get<TreeViewSeen>();
+  const std::optional<std::uint64_t> pendingFocus = tree.get<TreeViewState>().pendingFocus;
   float rowHeight = seen != nullptr && seen->size == size ? seen->rowHeight : 0.0F;
   if (rowHeight <= 0.0F) {
     rowHeight = measuredRowHeight(existingRows);
@@ -1301,7 +1303,7 @@ void updateTreeView(flecs::entity tree) {
   look.restyleIcons = seen == nullptr || seen->icons != t.icons || seen->size != size ||
                       seen->iconColor != look.iconColor || seen->selectedColor != look.selectedColor;
   if (seen != nullptr && seen->rows == existing.size() && seen->items == t.items && seen->expanded == t.expanded &&
-      seen->selected == t.selected && seen->selection == t.selection && seen->size == size && seen->indent == t.indent && !t.pendingFocus &&
+      seen->selected == t.selected && seen->selection == t.selection && seen->size == size && seen->indent == t.indent && !pendingFocus &&
       !look.restyleIcons && seen->slots == slots && seen->rowHeight == rowHeight) {
     return;
   }
@@ -1322,7 +1324,7 @@ void updateTreeView(flecs::entity tree) {
   // Always rows for the current item, the one focus moves to and the one a key moved (they may be scrolled away:
   // focus and the Tab stop stay on rows that exist).
   RowsWanted<std::uint64_t> wanted{.count = shown.size(), .slots = slots, .keep = {}, .rowHeight = rowHeight, .gap = layout != nullptr ? layout->gap : 0.0F};
-  for (const std::optional<std::uint64_t>& key : {t.selected, t.pendingFocus, moved}) {
+  for (const std::optional<std::uint64_t>& key : {t.selected, pendingFocus, moved}) {
     if (key) {
       wanted.keep.push_back(*key);
     }
@@ -1343,7 +1345,7 @@ void updateTreeView(flecs::entity tree) {
   placeFocus(tree, rows, made.focusLost);
   // A selection made from code (not by keys or clicks, which focus its row: focus reveals
   // it) is scrolled into view, also when the tree is built with one.
-  if (t.selected && !t.pendingFocus && newSelection) {
+  if (t.selected && !pendingFocus && newSelection) {
     if (const flecs::entity row = rowIn(rows, *t.selected); row.is_valid() && !row.has<Focused>()) {
       scrollIntoView(row);
     }
@@ -1354,7 +1356,7 @@ void updateTreeView(flecs::entity tree) {
     }
   }
   // Asked for once: a row that is not shown is not focused later.
-  tree.ensure<TreeView>().pendingFocus.reset();
+  tree.ensure<TreeViewState>().pendingFocus.reset();
   tree.ensure<TreeViewSeen>() = TreeViewSeen{.items = t.items, .expanded = t.expanded, .selected = t.selected, .selection = t.selection, .icons = t.icons, .iconColor = look.iconColor, .selectedColor = look.selectedColor, .size = size, .indent = t.indent, .rows = rows.size(), .slots = slots, .rowHeight = rowHeight};
   placeVirtualRows(tree, made);
 }

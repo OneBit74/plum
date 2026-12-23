@@ -68,7 +68,7 @@ AccessDescription describeTextField(flecs::entity e, const TextField& field) {
                                       : field.multiline ? AccessRole::MultilineTextInput
                                                         : AccessRole::TextInput);
   if (!field.password) {
-    d.node.value = field.editor.text();
+    d.node.value = field.text;
   }
   d.node.placeholder = field.placeholder;
   d.node.actions.push_back(AccessAction::SetValue);
@@ -77,18 +77,18 @@ AccessDescription describeTextField(flecs::entity e, const TextField& field) {
 
 // The field's text for reading by character, where it stands, and its selection.
 void describeText(flecs::entity e, AccessTexts& texts, AccessNode& node) {
-  const TextField* field = e.try_get<TextField>();
+  const std::optional<FieldView> field = viewField(e);
   const LayoutRect* rect = e.try_get<LayoutRect>();
   const WorldTransform2D* world = e.try_get<WorldTransform2D>();
-  if (field == nullptr || rect == nullptr || world == nullptr) {
+  if (!field || rect == nullptr || world == nullptr) {
     return;
   }
   node.text = texts.of(e, *field);
   if (node.text == nullptr) {
     return;  // no font yet
   }
-  const glm::vec2 origin{field->padding.x - field->scroll.x,
-                         textFieldTextTop(*field, field->fontData->data(), rect->size)};
+  const glm::vec2 origin{field->options.padding.x - field->state.scroll.x,
+                         textFieldTextTop(*field, field->state.fontData->data(), rect->size)};
   node.textPlace = world->matrix;
   node.textPlace[2] = world->matrix * glm::vec3{origin, 1.0F};
   node.textSelection = accessSelection(*field, *node.text);
@@ -155,24 +155,25 @@ flecs::entity scrollerOf(flecs::entity e, const AccessKind* kind) {
 }
 
 // How far a scroll container goes, in whole pixels; 0 along an axis it does not scroll.
-glm::vec2 scrollRange(const ScrollContainer& scroll) {
-  return glm::floor(scroll.maxOffset() * glm::vec2{scroll.horizontal ? 1.0F : 0.0F, scroll.vertical ? 1.0F : 0.0F});
+glm::vec2 scrollRange(const ScrollContainer& scroll, const ScrollState& state) {
+  return glm::floor(state.maxOffset() * glm::vec2{scroll.horizontal ? 1.0F : 0.0F, scroll.vertical ? 1.0F : 0.0F});
 }
 
 // Whether something in `e` may have to be scrolled into view.
 bool scrollsWhatIsInIt(flecs::entity e) {
   const ScrollContainer* scroll = e.try_get<ScrollContainer>();
-  return scroll != nullptr && scrollRange(*scroll) != glm::vec2{0.0F};
+  return scroll != nullptr && scrollRange(*scroll, e.get<ScrollState>()) != glm::vec2{0.0F};
 }
 
 // How far `scroller` is scrolled, and the ways it can still go.
 void describeScroll(flecs::entity scroller, AccessNode& node) {
   const ScrollContainer& scroll = scroller.get<ScrollContainer>();
-  const glm::vec2 range = scrollRange(scroll);
+  const ScrollState& state = scroller.get<ScrollState>();
+  const glm::vec2 range = scrollRange(scroll, state);
   if (range == glm::vec2{0.0F}) {
     return;  // everything is in view
   }
-  const glm::vec2 offset = glm::clamp(glm::round(scroll.offset), glm::vec2{0.0F}, range);
+  const glm::vec2 offset = glm::clamp(glm::round(state.offset), glm::vec2{0.0F}, range);
   node.scroll = AccessScroll{.offset = offset, .range = range};
   const auto offer = [&node](bool possible, AccessAction action) {
     if (possible) {
@@ -359,13 +360,13 @@ bool scrollAsAsked(flecs::entity e, const AccessKind* kind, const AccessActionRe
 }
 
 // Scrolls a multi-line field as little as shows the run.
-void scrollToRun(TextField& field, const AccessTextRun& run, glm::vec2 fieldSize) {
-  if (!field.multiline) {
+void scrollToRun(FieldEdit field, const AccessTextRun& run, glm::vec2 fieldSize) {
+  if (!field.options.multiline) {
     return;
   }
-  const float height = fieldSize.y - (2.0F * field.padding.y);
-  const float lowest = std::min(run.min.y, field.scrollRange);  // the scroll with the run at the top
-  field.scroll.y = std::clamp(field.scroll.y, std::clamp(run.max.y - height, 0.0F, lowest), lowest);
+  const float height = fieldSize.y - (2.0F * field.options.padding.y);
+  const float lowest = std::min(run.min.y, field.state.scrollRange);  // the scroll with the run at the top
+  field.state.scroll.y = std::clamp(field.state.scroll.y, std::clamp(run.max.y - height, 0.0F, lowest), lowest);
 }
 
 // What a request does to an entity whose kind does not see to it.
@@ -381,7 +382,7 @@ void actAsUsual(const flecs::world& world, flecs::entity e, const AccessActionRe
       break;
     case AccessAction::SetValue:
       if (e.has<TextField>()) {
-        e.ensure<TextField>().editor.setText(request.text);
+        e.ensure<TextField>().text = request.text;
         e.modified<TextField>();
         e.emit<TextChanged>();
       }
@@ -398,7 +399,7 @@ void actAsUsual(const flecs::world& world, flecs::entity e, const AccessActionRe
       if (texts == nullptr || !request.selection || !e.has<TextField>()) {
         break;
       }
-      TextField& field = e.ensure<TextField>();
+      const FieldEdit field = *editField(e);
       if (const std::shared_ptr<const AccessText> text = texts->of(e, field); text != nullptr) {
         selectAsAsked(field, *text, *request.selection);
         e.modified<TextField>();
@@ -406,7 +407,7 @@ void actAsUsual(const flecs::world& world, flecs::entity e, const AccessActionRe
       break;
     }
     case AccessAction::ReplaceSelectedText:
-      if (e.has<TextField>() && insertInField(e.ensure<TextField>(), request.text)) {
+      if (e.has<TextField>() && insertInField(*editField(e), request.text)) {
         e.modified<TextField>();
         e.emit<TextChanged>();
       }
@@ -416,7 +417,7 @@ void actAsUsual(const flecs::world& world, flecs::entity e, const AccessActionRe
       const LayoutRect* rect = e.try_get<LayoutRect>();
       if (request.run && texts != nullptr && rect != nullptr && e.has<TextField>()) {
         const glm::vec2 size = rect->size;
-        TextField& field = e.ensure<TextField>();
+        const FieldEdit field = *editField(e);
         if (const std::shared_ptr<const AccessText> text = texts->of(e, field);
             text != nullptr && *request.run < text->runs.size()) {
           scrollToRun(field, *text->runs[*request.run], size);

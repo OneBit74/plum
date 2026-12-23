@@ -71,7 +71,7 @@ TemplatePanel::TemplatePanel(flecs::entity page, StructureEditor& editor, float 
   name_ = spawn(page, TextField{.size = textSize, .placeholder = "Name"},
                 Tooltip{.text = "The selected template's name; Enter renames it. Code that looks for the old name "
                                 "(findTemplate) has to be changed too."});
-  const auto apply = [this] { renameTo(name_.get<TextField>().text()); };
+  const auto apply = [this] { renameTo(name_.get<TextField>().text); };
   name_.observe<TextSubmitted>(apply);
   name_.observe<FocusLost>(apply);
   status_ = makeLabel(page, "", textSize, ThemeColor::TextDim);
@@ -161,11 +161,11 @@ void TemplatePanel::refresh(flecs::world app, flecs::entity selected, int writes
   if (current_ != named_ || (name != shownName_ && !name_.has<Focused>())) {
     named_ = current_;
     shownName_ = name;
-    name_.ensure<TextField>().editor.setText(name);
+    name_.ensure<TextField>().text = name;
     name_.modified<TextField>();
   }
   if (std::exchange(nameNext_, false)) {
-    name_.ensure<TextField>().editor.selectAll();
+    name_.ensure<TextFieldState>().editor.selectAll();
     requestFocus(name_.world(), name_);
   }
   refreshTree();

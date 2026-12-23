@@ -52,7 +52,7 @@ class AccessScrollTest : public testing_support::AccessibilityTest {
     frame();
     frame();
   }
-  [[nodiscard]] glm::vec2 offset() const { return list.get<ScrollContainer>().offset; }
+  [[nodiscard]] glm::vec2 offset() const { return list.get<ScrollState>().offset; }
 
   flecs::entity list;
   std::vector<flecs::entity> rows;

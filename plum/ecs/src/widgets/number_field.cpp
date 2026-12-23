@@ -42,11 +42,14 @@ float normalized(const NumberField& n, float value) {
   return std::clamp(value, n.min, n.max);
 }
 
+flecs::entity fieldOf(flecs::entity number) { return number.get<NumberFieldState>().field; }
+
 void setValue(flecs::entity number, float value) {
   NumberField& n = number.ensure<NumberField>();
   value = normalized(n, value);
-  if (alive(n.field)) {
-    n.field.ensure<TextField>().editor.setText(format(n, value));  // also when unchanged: undo an invalid entry
+  if (const flecs::entity field = fieldOf(number); alive(field)) {
+    field.ensure<TextField>().text = format(n, value);
+    field.modified<TextField>();  // also when unchanged: undo an invalid entry
   }
   if (value == n.value) {
     return;
@@ -63,16 +66,16 @@ void stepBy(flecs::entity number, float steps) {
 
 // Applies what was typed; text that is not a number goes back to the value.
 void apply(flecs::entity number) {
-  const NumberField& n = number.get<NumberField>();
-  if (!alive(n.field)) {
+  const flecs::entity field = fieldOf(number);
+  if (!alive(field)) {
     return;
   }
-  std::string text = n.field.get<TextField>().text();
+  std::string text = field.get<TextField>().text;
   std::replace(text.begin(), text.end(), ',', '.');
   char* end = nullptr;
   const float parsed = std::strtof(text.c_str(), &end);
   const bool valid = !text.empty() && end != nullptr && *end == '\0' && std::isfinite(parsed);
-  setValue(number, valid ? parsed : n.value);
+  setValue(number, valid ? parsed : number.get<NumberField>().value);
 }
 
 flecs::entity stepper(flecs::entity number, const char* text, float steps, float size) {
@@ -94,14 +97,13 @@ void onFieldHeld(flecs::entity number, const PointerHeld& held) {
   const NumberField& n = number.get<NumberField>();
   NumberScrub& scrub = number.ensure<NumberScrub>();
   if (!scrub.held) {  // the press
-    scrub = {.held = true, .editing = !n.scrub || n.field.has<Focused>(), .start = held.local.x, .last = held.local.x,
-             .from = n.value, .wanted = n.value};
+    scrub = {.held = true, .editing = !n.scrub || fieldOf(number).has<Focused>(), .start = held.local.x, .last = held.local.x, .from = n.value, .wanted = n.value};
   }
   if (!scrub.editing && !scrub.active && std::abs(held.local.x - scrub.start) >= kScrubStart) {
     scrub.active = true;
     // From where it began, however far the pointer went since the last frame.
     scrub.last = scrub.start + std::copysign(kScrubStart, held.local.x - scrub.start);
-    n.field.ensure<TextField>().dragging = false;  // no selecting text
+    fieldOf(number).ensure<TextFieldState>().dragging = false;  // no selecting text
   }
   std::optional<float> value;
   if (scrub.active && held.local.x != scrub.last) {
@@ -183,23 +185,24 @@ void setUpNumberField(flecs::entity number) {
     }
     input.handled = true;
   });
+  number.set<NumberFieldState>({.field = field, .minus = minus, .plus = plus});
   NumberField& state = number.ensure<NumberField>();
-  state.field = field;
-  state.minus = minus;
-  state.plus = plus;
   state.value = normalized(state, state.value);
   number.modified<NumberField>();
-  field.ensure<TextField>().editor.setText(format(state, state.value));
+  field.ensure<TextField>().text = format(state, state.value);
+  field.modified<TextField>();
 }
 
 void updateNumberField(flecs::entity number) {
   const NumberField& n = number.get<NumberField>();
-  if (!alive(n.field) || n.field.has<Focused>()) {
+  const flecs::entity field = fieldOf(number);
+  if (!alive(field) || field.has<Focused>()) {
     return;  // being edited: applies on Enter or when it loses focus
   }
   const std::string text = format(n, n.value);
-  if (n.field.get<TextField>().text() != text) {
-    n.field.ensure<TextField>().editor.setText(text);  // the value changed from code
+  if (field.get<TextField>().text != text) {
+    field.ensure<TextField>().text = text;
+    field.modified<TextField>();  // the value changed from code
   }
 }
 

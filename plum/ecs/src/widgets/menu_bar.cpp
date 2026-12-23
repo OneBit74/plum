@@ -41,7 +41,7 @@ struct SystemMenuState {
   bool quit{false};
 };
 
-bool inSystemMenu(flecs::entity bar) { return bar.get<MenuBar>().inSystemMenu; }
+bool inSystemMenu(flecs::entity bar) { return bar.get<MenuBarState>().inSystemMenu; }
 
 const MenuItem* itemAtPath(const std::vector<MenuItem>& menus, const std::vector<int>& path) {
   const std::vector<MenuItem>* items = &menus;
@@ -63,7 +63,7 @@ bool behindModal(flecs::entity bar) {
 }
 
 flecs::entity titleAt(flecs::entity bar, int index) {
-  const std::vector<flecs::entity>& titles = bar.get<MenuBar>().titles;
+  const std::vector<flecs::entity>& titles = bar.get<MenuBarState>().titles;
   return index >= 0 && index < static_cast<int>(titles.size()) ? titles[static_cast<std::size_t>(index)]
                                                                : flecs::entity{};
 }
@@ -72,11 +72,11 @@ flecs::entity barOf(flecs::entity title) {
   return part != nullptr && alive(part->bar) && part->bar.has<MenuBar>() ? part->bar : flecs::entity{};
 }
 bool isOpen(flecs::entity title) {
-  const ContextMenu* menu = alive(title) ? title.try_get<ContextMenu>() : nullptr;
+  const ContextMenuState* menu = alive(title) ? title.try_get<ContextMenuState>() : nullptr;
   return menu != nullptr && menu->open;
 }
 flecs::entity openTitle(flecs::entity bar) {
-  const std::vector<flecs::entity>& titles = bar.get<MenuBar>().titles;
+  const std::vector<flecs::entity>& titles = bar.get<MenuBarState>().titles;
   const auto found = std::ranges::find_if(titles, isOpen);
   return found != titles.end() ? *found : flecs::entity{};
 }
@@ -91,9 +91,9 @@ bool usable(const MenuItem* menu) { return menu != nullptr && menu->enabled && !
 // What gets the focus back once the bar is left.
 flecs::entity focusBeforeBar(flecs::entity bar) {
   if (const flecs::entity open = openTitle(bar); alive(open)) {
-    return open.get<ContextMenu>().restoreFocus;
+    return open.get<ContextMenuState>().restoreFocus;
   }
-  return alive(focusedTitle(bar)) ? bar.get<MenuBar>().restoreFocus : focusedInWindowOf(bar);
+  return alive(focusedTitle(bar)) ? bar.get<MenuBarState>().restoreFocus : focusedInWindowOf(bar);
 }
 
 // Opens a title's menu and closes another's; `highlightFirst` for the keyboard.
@@ -107,12 +107,12 @@ void openMenuAt(flecs::entity bar, int index, bool highlightFirst) {
     closeMenu(open, false);
   }
   openContextMenu(title, menuBarAnchor(title).value_or(std::pair{glm::vec2{0.0F}, glm::vec2{0.0F}}).first);
-  ContextMenu& menu = title.ensure<ContextMenu>();
+  ContextMenuState& menu = title.ensure<ContextMenuState>();
   menu.restoreFocus = back;
   if (highlightFirst) {
-    menu.highlighted = nextEnabledItem(&menu.items, -1, 1);
+    menu.highlighted = nextEnabledItem(&title.get<ContextMenu>().items, -1, 1);
   }
-  title.modified<ContextMenu>();
+  title.modified<ContextMenuState>();
 }
 
 // The next title from `from` whose menu can be opened (wrapping).
@@ -133,7 +133,7 @@ void leaveBar(flecs::entity bar) {
   if (const flecs::entity open = openTitle(bar); alive(open)) {
     closeMenu(open, true);
   } else if (alive(focusedTitle(bar))) {
-    requestFocus(bar.world(), bar.get<MenuBar>().restoreFocus);
+    requestFocus(bar.world(), bar.get<MenuBarState>().restoreFocus);
   }
 }
 
@@ -144,7 +144,7 @@ void enterOrLeaveBar(flecs::entity bar) {
     return;
   }
   if (const flecs::entity title = titleAt(bar, nextTitle(bar, -1, 1)); alive(title)) {
-    bar.ensure<MenuBar>().restoreFocus = focusedInWindowOf(bar);
+    bar.ensure<MenuBarState>().restoreFocus = focusedInWindowOf(bar);
     requestFocus(bar.world(), title);
   }
 }
@@ -221,31 +221,13 @@ flecs::entity makeTitle(flecs::entity bar, int index) {
   return title;
 }
 
-// Whether an open popup of `before` shows `after` too, but for what is updated in place.
-bool sameRows(const std::vector<MenuItem>& before, const std::vector<MenuItem>& after) {
-  return std::ranges::equal(before, after, [](const MenuItem& a, const MenuItem& b) {
-    return a.label == b.label && a.separator == b.separator && a.shortcut == b.shortcut && a.role == b.role &&
-           sameRows(a.submenu, b.submenu);
-  });
-}
-
 void updateTitle(flecs::entity title, const MenuItem& menu, float size) {
   const float textSize = size > 0.0F ? size : themeOf(title.world()).textSize;
   setShown(title, !menu.separator);
   ContextMenu& own = title.ensure<ContextMenu>();
   own.size = size;
   if (own.items != menu.submenu) {
-    const bool rebuild = own.open && !sameRows(own.items, menu.submenu);
-    own.items = menu.submenu;
-    if (rebuild) {
-      const flecs::entity back = own.restoreFocus;
-      if (own.items.empty()) {
-        closeMenu(title, true);
-      } else {
-        openContextMenu(title, own.at);
-        title.ensure<ContextMenu>().restoreFocus = back;
-      }
-    }
+    own.items = menu.submenu;  // an open menu follows (updateContextMenu)
   }
   if (isOpen(title) && !menu.enabled) {
     closeMenu(title, true);
@@ -269,12 +251,12 @@ void updateTitle(flecs::entity title, const MenuItem& menu, float size) {
 // While a menu is open, the title the pointer comes to opens its own.
 void followHover(flecs::entity bar) {
   flecs::entity hovered;
-  for (const flecs::entity title : bar.get<MenuBar>().titles) {
+  for (const flecs::entity title : bar.get<MenuBarState>().titles) {
     if (title.has<Hovered>()) {
       hovered = title;
     }
   }
-  MenuBar& state = bar.ensure<MenuBar>();
+  MenuBarState& state = bar.ensure<MenuBarState>();
   if (std::exchange(state.lastHovered, hovered) == hovered || !alive(hovered)) {
     return;  // only when it changed: the keyboard keeps its menu while the pointer rests
   }
@@ -432,7 +414,7 @@ void menuItemChosen(flecs::entity owner, const MenuItem& item, std::vector<int> 
 }
 
 void registerMenuBar(flecs::world& world) {
-  registerWidget<MenuBar, MenuBarReady>(world);
+  registerWidget<MenuBar, MenuBarReady, MenuBarState>(world);
   world.component<MenuBarTitle>();
   world.component<SystemMenuState>();
   if (!world.has<SystemMenuState>()) {
@@ -443,10 +425,8 @@ void registerMenuBar(flecs::world& world) {
 
 void setUpMenuBar(flecs::entity bar) {
   bar.add<MenuBarReady>();
-  MenuBar& state = bar.ensure<MenuBar>();
-  state.titles.clear();  // a copy's are the original's
-  state.restoreFocus = {};
-  state.lastHovered = {};
+  MenuBarState& state = bar.ensure<MenuBarState>();
+  state = {.inSystemMenu = state.inSystemMenu};  // a copy's titles are the original's
   if (!bar.has<LayoutContainer>()) {
     bar.set<LayoutContainer>({.direction = LayoutDirection::Row, .padding = {4, 2, 4, 2}, .gap = 2, .align = LayoutAlign::Center});
   }
@@ -461,7 +441,7 @@ void setUpMenuBar(flecs::entity bar) {
 
 void updateMenuBar(flecs::entity bar) {
   const std::vector<MenuItem> menus = bar.get<MenuBar>().menus;  // a copy: titles are made meanwhile
-  std::vector<flecs::entity> titles = bar.get<MenuBar>().titles;
+  std::vector<flecs::entity> titles = bar.get<MenuBarState>().titles;
   std::erase_if(titles, [](flecs::entity title) { return !alive(title); });
   while (titles.size() > menus.size()) {
     titles.back().destruct();
@@ -473,9 +453,8 @@ void updateMenuBar(flecs::entity bar) {
   for (std::size_t i = 0; i < titles.size(); ++i) {
     titles[i].ensure<MenuBarTitle>().index = static_cast<int>(i);
   }
-  MenuBar& state = bar.ensure<MenuBar>();
-  state.titles = titles;
-  const float size = state.size;
+  bar.ensure<MenuBarState>().titles = titles;
+  const float size = bar.get<MenuBar>().size;
   followHover(bar);
   for (std::size_t i = 0; i < titles.size(); ++i) {
     updateTitle(titles[i], menus[i], size);
@@ -504,7 +483,7 @@ void placeMenuBars(flecs::world& world, bool available, std::span<const flecs::e
   for (const flecs::entity bar : bars) {
     const bool placed = std::ranges::contains(chosen, bar);
     if (placed != inSystemMenu(bar)) {
-      bar.ensure<MenuBar>().inSystemMenu = placed;
+      bar.ensure<MenuBarState>().inSystemMenu = placed;
       if (placed) {
         leaveBar(bar);
         bar.add<Hidden>();

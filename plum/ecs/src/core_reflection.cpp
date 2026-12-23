@@ -194,8 +194,11 @@ void describeLayout(flecs::world& world) {
       .member(&ScrollContainer::wheelStep, "wheelStep")
       .member(&ScrollContainer::showScrollbars, "showScrollbars")
       .member(&ScrollContainer::scrollbarColor, "scrollbarColor")
-      .member(&ScrollContainer::smooth, "smooth")
-      .member(&ScrollContainer::offset, "offset");
+      .member(&ScrollContainer::smooth, "smooth");
+  as<ScrollState>(world, kComputed)
+      .member(&ScrollState::offset, "offset")
+      .member(&ScrollState::content, "content")
+      .member(&ScrollState::viewport, "viewport");
   internal<LayoutCache, LayoutCacheStats, ScrollbarTrack, ScrollIntoView>(world);
   // Declared only (defined where layout reuse lives): found by name once registered.
   if (const flecs::entity inputs = world.lookup("plum::LayoutInputs"); inputs.is_valid()) {
@@ -267,6 +270,7 @@ void describeFocusAndText(flecs::world& world) {
   events<FocusGained, FocusLost, KeyInput, GamepadInput, TextInput, TextComposition, TextChanged, TextSubmitted>(world);
   internal<FocusRing, FocusRequest>(world);
   as<TextField>(world, kEditable)
+      .member(&TextField::text, "text")
       .member(&TextField::fontPath, "fontPath")
       .member(&TextField::size, "size")
       .member(&TextField::placeholder, "placeholder")
@@ -293,7 +297,7 @@ void describeFocusAndText(flecs::world& world) {
 void describeMotionAndBindings(flecs::world& world) {
   as<Animated>(world, kEditable).member(&Animated::paused, "paused");
   events<AnimationFinished>(world);
-  internal<AnimationClock, Bindings>(world);
+  internal<AnimationClock, Bindings, TextFieldState>(world);
   inGroup<Animated>(world, ComponentGroup::Other);
 }
 

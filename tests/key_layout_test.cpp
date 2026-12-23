@@ -114,12 +114,12 @@ TEST_F(KeyPlaceTest, ShortcutsGoByTheKeyAndGamesReadThePlace) {
   ui.focus().focus(field);
   input.text(U'a');
   step();
-  EXPECT_EQ(field.get<TextField>().text(), "a");
+  EXPECT_EQ(field.get<TextField>().text, "a");
   // The Z of a German keyboard lies where a US one has Y.
   input.setModifiers({.control = true});
   input.key(Key::Z, KeyAction::Press, Key::Y);
   step();
-  EXPECT_EQ(field.get<TextField>().text(), "");
+  EXPECT_EQ(field.get<TextField>().text, "");
   // The W of a French keyboard's movement keys: a Z; and an event without a place.
   ui.focus().focus({});
   input.setModifiers({});

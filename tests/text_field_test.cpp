@@ -15,6 +15,7 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/text/text_layout.hpp"
+#include "text_field_parts.hpp"
 #include "fake_windows.hpp"
 #include "mocks.hpp"
 
@@ -89,7 +90,9 @@ class TextFieldTest : public ::testing::Test {
     frame(events);
   }
 
-  const TextField& state() { return field.get<TextField>(); }
+  const plum::TextFieldState& state() { return field.get<plum::TextFieldState>(); }
+  const std::string& text() { return field.get<TextField>().text; }
+  plum::detail::FieldView view() { return *plum::detail::viewField(field); }
 
   flecs::world world;
   NiceMock<plum::testing_support::MockRenderer> renderer;
@@ -125,7 +128,7 @@ TEST_F(TextFieldTest, IsFocusableAndTakesTypedText) {
   EXPECT_TRUE(field.has<plum::AcceptsText>());
   frame({key(Key::Tab)});
   type(U"hello");
-  EXPECT_EQ(state().text(), "hello");
+  EXPECT_EQ(text(), "hello");
   EXPECT_EQ(changes, 5);
 }
 
@@ -145,8 +148,8 @@ TEST_F(TextFieldTest, RightToLeftTextStartsAtTheRightEdge) {
   type(U"\u05E9\u05DC\u05D5\u05DD");  // shalom
   frame();
   const float inner = 120.0F - 16.0F;
-  const float width = font->shape(state().text())->width * 16.0F;
-  EXPECT_NEAR(plum::textFieldLineStart(state(), state().text()), inner - width, 1e-3F);
+  const float width = font->shape(text())->width * 16.0F;
+  EXPECT_NEAR(plum::detail::textFieldLineStart(view(), text()), inner - width, 1e-3F);
   // A click just inside the right edge puts the caret before the first letter (offset 0).
   frame({}, {100.0F + 8.0F + inner - 1.0F, 110.0F}, /*down=*/true);
   frame({}, {100.0F + 8.0F + inner - 1.0F, 110.0F}, /*down=*/false);
@@ -156,9 +159,9 @@ TEST_F(TextFieldTest, RightToLeftTextStartsAtTheRightEdge) {
   frame({key(Key::End)});
   type(U" ");
   frame();
-  const float both = font->shape(state().text())->width * 16.0F;
+  const float both = font->shape(text())->width * 16.0F;
   EXPECT_GT(both, width);
-  EXPECT_NEAR(plum::textFieldLineStart(state(), state().text()), inner - both, 1e-3F);
+  EXPECT_NEAR(plum::detail::textFieldLineStart(view(), text()), inner - both, 1e-3F);
 }
 
 TEST_F(TextFieldTest, UnusedShortcutsAndEscapeBubbleButTypingDoesNot) {
@@ -201,19 +204,19 @@ TEST_F(TextFieldTest, CtrlZUndoesAndCtrlYRedoes) {
   type(U"hi there");
   const int before = changes;
   frame({key(Key::Z, /*control=*/true)});
-  EXPECT_EQ(state().text(), "hi ");
+  EXPECT_EQ(text(), "hi ");
   EXPECT_EQ(changes, before + 1);
   frame({key(Key::Y, /*control=*/true)});
-  EXPECT_EQ(state().text(), "hi there");
+  EXPECT_EQ(text(), "hi there");
   frame({key(Key::Z, true), key(Key::Z, true, /*shift=*/true)});  // Ctrl+Shift+Z redoes too
-  EXPECT_EQ(state().text(), "hi there");
+  EXPECT_EQ(text(), "hi there");
 }
 
 TEST_F(TextFieldTest, MaxLengthLimitsTyping) {
   field.ensure<TextField>().maxLength = 3;
   frame({key(Key::Tab)});
   type(U"abcdef");
-  EXPECT_EQ(state().text(), "abc");
+  EXPECT_EQ(text(), "abc");
 }
 
 TEST_F(TextFieldTest, PasswordFieldsShowBulletsAndDoNotCopy) {
@@ -228,7 +231,7 @@ TEST_F(TextFieldTest, PasswordFieldsShowBulletsAndDoNotCopy) {
   clipboard.text = "unchanged";
   frame({key(Key::A, true), key(Key::C, true), key(Key::X, true)});
   EXPECT_EQ(clipboard.text, "unchanged");
-  EXPECT_EQ(state().text(), "s3cr\xC3\xA9t");  // cut refused too
+  EXPECT_EQ(text(), "s3cr\xC3\xA9t");  // cut refused too
   // A click between the 4th and 5th bullet puts the caret before the e-acute (byte 4).
   const float bullet = plum::caretX(*font, "\xE2\x80\xA2", 16, 3);
   frame({key(Key::End)});
@@ -240,23 +243,23 @@ TEST_F(TextFieldTest, AFilterDropsCharactersItDoesNotAccept) {
   field.ensure<TextField>().accepts = plum::textFilters::digits;
   frame({key(Key::Tab)});
   type(U"a1b2");
-  EXPECT_EQ(state().text(), "12");
+  EXPECT_EQ(text(), "12");
   clipboard.text = "x3y";
   frame({key(Key::V, /*control=*/true)});
-  EXPECT_EQ(state().text(), "123");
+  EXPECT_EQ(text(), "123");
 }
 
 TEST_F(TextFieldTest, EditingKeysWork) {
   frame({key(Key::Tab)});
   type(U"hello world");
   frame({key(Key::Backspace, /*control=*/true)});
-  EXPECT_EQ(state().text(), "hello ");
+  EXPECT_EQ(text(), "hello ");
   frame({key(Key::Home), key(Key::Delete)});
-  EXPECT_EQ(state().text(), "ello ");
+  EXPECT_EQ(text(), "ello ");
   frame({key(Key::End), key(Key::Left, false, /*shift=*/true), key(Key::Left, false, true)});
   EXPECT_EQ(state().editor.selectedText(), "o ");
   type(U"!");
-  EXPECT_EQ(state().text(), "ell!");
+  EXPECT_EQ(text(), "ell!");
 }
 
 TEST_F(TextFieldTest, CopyCutAndPasteUseTheClipboard) {
@@ -267,10 +270,10 @@ TEST_F(TextFieldTest, CopyCutAndPasteUseTheClipboard) {
   frame({key(Key::Left, /*control=*/true, /*shift=*/true)});
   frame({key(Key::End), key(Key::Left, true, true), key(Key::X, true)});
   EXPECT_EQ(clipboard.text, "def");
-  EXPECT_EQ(state().text(), "abc ");
+  EXPECT_EQ(text(), "abc ");
   clipboard.text = "x\ny";
   frame({key(Key::V, true)});
-  EXPECT_EQ(state().text(), "abc x y");  // single line: the break became a space
+  EXPECT_EQ(text(), "abc x y");  // single line: the break became a space
 }
 
 TEST_F(TextFieldTest, EnterSubmitsWithoutClicking) {
@@ -283,7 +286,7 @@ TEST_F(TextFieldTest, EnterSubmitsWithoutClicking) {
 
 TEST_F(TextFieldTest, IgnoresInputWhenNotFocused) {
   type(U"zzz");
-  EXPECT_EQ(state().text(), "");
+  EXPECT_EQ(text(), "");
   EXPECT_EQ(changes, 0);
 }
 
@@ -347,7 +350,7 @@ TEST_F(TextFieldTest, ScrollsToKeepTheCaretVisible) {
   type(U"the quick brown fox jumps over the lazy dog");
   frame();
   const float inner = 120.0F - 16.0F;
-  const float end = plum::caretX(*font, state().text(), 16, state().text().size());
+  const float end = plum::caretX(*font, text(), 16, text().size());
   EXPECT_NEAR(state().scroll.x, end - inner + 1.0F, 0.01F);  // caret at the right edge
   frame({key(Key::Home)});
   EXPECT_EQ(state().scroll.x, 0.0F);
@@ -383,7 +386,7 @@ TEST_F(TextFieldTest, TypingIntoAFullGrowingFieldKeepsItsSizeAndScrollStable) {
   frame();
   frame();
   EXPECT_FLOAT_EQ(state().scroll.x, settled);
-  const float end = plum::caretX(*font, state().text(), 16, state().text().size());
+  const float end = plum::caretX(*font, text(), 16, text().size());
   EXPECT_NEAR(settled, end - (150.0F - 16.0F) + 1.0F, 0.01F);
 }
 
@@ -463,13 +466,13 @@ TEST_F(MacTextFieldTest, CmdDrivesClipboardSelectAllAndUndo) {
   frame({withMods(Key::A, kCmd), withMods(Key::C, kCmd)});
   EXPECT_EQ(clipboard.text, "hello world");
   frame({withMods(Key::X, kCmd)});
-  EXPECT_EQ(state().text(), "");
+  EXPECT_EQ(text(), "");
   frame({withMods(Key::V, kCmd), withMods(Key::V, kCmd)});
-  EXPECT_EQ(state().text(), "hello worldhello world");
+  EXPECT_EQ(text(), "hello worldhello world");
   frame({withMods(Key::Z, kCmd)});
-  EXPECT_EQ(state().text(), "hello world");
+  EXPECT_EQ(text(), "hello world");
   frame({withMods(Key::Z, kCmdShift)});  // Cmd+Shift+Z redoes
-  EXPECT_EQ(state().text(), "hello worldhello world");
+  EXPECT_EQ(text(), "hello worldhello world");
   // Ctrl+B is no command on a Mac: it bubbles on.
   int atRoot = 0;
   root.observe<plum::KeyInput>([&](plum::KeyInput&) { ++atRoot; });
@@ -489,14 +492,14 @@ TEST_F(MacTextFieldTest, OptionMovesAndDeletesByWordCmdByLine) {
   EXPECT_EQ(state().editor.selectedText(), "one two three");
   frame({withMods(Key::Right, kCmd)});
   frame({withMods(Key::Backspace, kOption)});
-  EXPECT_EQ(state().text(), "one two ");
+  EXPECT_EQ(text(), "one two ");
   frame({withMods(Key::Left, kOption), withMods(Key::Backspace, kCmd)});
-  EXPECT_EQ(state().text(), "two ");  // Cmd+Backspace: everything before the caret on the line
+  EXPECT_EQ(text(), "two ");  // Cmd+Backspace: everything before the caret on the line
   EXPECT_EQ(state().editor.caret(), 0U);
   frame({withMods(Key::Delete, kCmd)});
-  EXPECT_EQ(state().text(), "");
+  EXPECT_EQ(text(), "");
   frame({withMods(Key::Z, kCmd)});
-  EXPECT_EQ(state().text(), "two ");
+  EXPECT_EQ(text(), "two ");
 }
 
 TEST_F(MacTextFieldTest, CtrlAEKActOnTheLine) {
@@ -510,13 +513,13 @@ TEST_F(MacTextFieldTest, CtrlAEKActOnTheLine) {
   frame({withMods(Key::A, kCtrlShift)});
   EXPECT_EQ(state().editor.selectedText(), "one two");
   frame({key(Key::E, /*control=*/true), withMods(Key::Left, kOption), key(Key::K, /*control=*/true)});
-  EXPECT_EQ(state().text(), "one ");
+  EXPECT_EQ(text(), "one ");
   frame({key(Key::K, /*control=*/true)});  // nothing after the caret
-  EXPECT_EQ(state().text(), "one ");
+  EXPECT_EQ(text(), "one ");
   frame({withMods(Key::Delete, kCmd)});    // as Cmd+Delete: what stands before it stays
-  EXPECT_EQ(state().text(), "one ");
+  EXPECT_EQ(text(), "one ");
   frame({withMods(Key::Z, kCmd)});         // one undo step
-  EXPECT_EQ(state().text(), "one two");
+  EXPECT_EQ(text(), "one two");
   // Elsewhere Ctrl+E and Ctrl+K are the application's, and Ctrl+A selects all.
   plum::setShortcutStyle(world, plum::ShortcutStyle::Standard);
   int atRoot = 0;
@@ -547,7 +550,7 @@ class MultilineFieldTest : public TextFieldTest {
     f.rows = 4;
     frame({key(Key::Tab)});
   }
-  float lineHeight() { return plum::textFieldLineHeight(state(), font->data()); }
+  float lineHeight() { return plum::detail::textFieldLineHeight(field.get<TextField>(), font->data()); }
 };
 
 TEST_F(MultilineFieldTest, FitHeightIsRowsOfLines) {
@@ -559,7 +562,7 @@ TEST_F(MultilineFieldTest, EnterInsertsLineBreaksAndCtrlEnterSubmits) {
   type(U"ab");
   frame({key(Key::Enter)});
   type(U"cd");
-  EXPECT_EQ(state().text(), "ab\ncd");
+  EXPECT_EQ(text(), "ab\ncd");
   EXPECT_EQ(submits, 0);
   frame({key(Key::Enter, /*control=*/true)});
   EXPECT_EQ(submits, 1);
@@ -585,7 +588,7 @@ TEST_F(MultilineFieldTest, MacCmdArrowsJumpByLineAndTextAndCmdEnterSubmits) {
   frame({withMods(Key::Down, kCmdShift)});
   EXPECT_EQ(state().editor.selectedText(), "abc\ndef\nghi");
   frame({withMods(Key::Down, kCmd), withMods(Key::Backspace, kCmd)});
-  EXPECT_EQ(state().text(), "abc\ndef\n");  // only the last line
+  EXPECT_EQ(text(), "abc\ndef\n");  // only the last line
   EXPECT_EQ(submits, 0);
   frame({key(Key::Enter, /*control=*/true)});  // Ctrl+Enter is no submit on a Mac
   EXPECT_EQ(submits, 0);
@@ -599,9 +602,9 @@ TEST_F(MultilineFieldTest, MacCtrlKErasesToTheLinesEndThenTheLineBreak) {
   frame({key(Key::Enter)});
   type(U"def");
   frame({key(Key::Up), key(Key::A, /*control=*/true), key(Key::Right), key(Key::K, /*control=*/true)});
-  EXPECT_EQ(state().text(), "a\ndef");
+  EXPECT_EQ(text(), "a\ndef");
   frame({key(Key::K, /*control=*/true)});
-  EXPECT_EQ(state().text(), "adef");
+  EXPECT_EQ(text(), "adef");
   frame({key(Key::E, /*control=*/true)});
   EXPECT_EQ(state().editor.caret(), 4U);
 }
@@ -611,7 +614,7 @@ TEST_F(MultilineFieldTest, WrapsAtTheInnerWidth) {
   frame();
   ASSERT_GT(state().lines.size(), 1U);
   for (const auto& line : state().lines) {
-    std::string_view content = std::string_view{state().text()}.substr(line.start, line.end - line.start);
+    std::string_view content = std::string_view{text()}.substr(line.start, line.end - line.start);
     while (!content.empty() && content.back() == ' ') {
       content.remove_suffix(1);  // trailing spaces may hang past the edge
     }
@@ -648,7 +651,7 @@ TEST_F(MultilineFieldTest, HomeAndEndWorkPerVisualLine) {
   frame({key(Key::Home, /*control=*/true)});
   EXPECT_EQ(state().editor.caret(), 0U);
   frame({key(Key::End, true)});
-  EXPECT_EQ(state().editor.caret(), state().text().size());
+  EXPECT_EQ(state().editor.caret(), text().size());
 }
 
 TEST_F(MultilineFieldTest, ScrollsVerticallyToKeepTheCaretLineVisible) {
@@ -686,14 +689,14 @@ class OverflowingFieldTest : public MultilineFieldTest {
     time += 0.1F;
   }
   glm::vec2 size() { return field.get<plum::LayoutRect>().size; }
-  glm::vec4 thumb() { return plum::textFieldScrollbarThumb(state(), size()); }
+  glm::vec4 thumb() { return plum::detail::textFieldScrollbarThumb(view(), size()); }
 };
 
 TEST_F(MultilineFieldTest, NoScrollbarWhileTheTextFits) {
   type(U"one line");
   frame();
   EXPECT_EQ(state().scrollRange, 0.0F);
-  EXPECT_EQ(plum::textFieldScrollbarThumb(state(), field.get<plum::LayoutRect>().size).w, 0.0F);
+  EXPECT_EQ(plum::detail::textFieldScrollbarThumb(view(), field.get<plum::LayoutRect>().size).w, 0.0F);
 }
 
 TEST_F(OverflowingFieldTest, ShowsAThumbAtTheRightThatTracksTheScroll) {
@@ -757,7 +760,7 @@ TEST_F(TextFieldTest, MultilineFitWidthIsCappedAndThePlaceholderWraps) {
 TEST_F(MultilineFieldTest, ATapShorterThanAFrameFocusesAndPlacesTheCaret) {
   type(U"abc\ndef");
   frame({key(Key::Home, /*control=*/true)});  // caret to the start
-  const float top = plum::textFieldTextTop(state(), font->data(), field.get<plum::LayoutRect>().size);
+  const float top = plum::detail::textFieldTextTop(view(), font->data(), field.get<plum::LayoutRect>().size);
   const glm::vec2 p{108.0F + plum::caretX(*font, "de", 16, 2), 100.0F + top + (1.5F * lineHeight())};
   plum::updateLayout(root, {500, 500}, renderer);
   plum::updateWorldTransforms(root);
@@ -774,7 +777,7 @@ TEST_F(MultilineFieldTest, ATapShorterThanAFrameFocusesAndPlacesTheCaret) {
 TEST_F(MultilineFieldTest, ClickingPicksTheLineAndColumn) {
   type(U"abc\ndef");
   frame();
-  const float top = plum::textFieldTextTop(state(), font->data(), field.get<plum::LayoutRect>().size);
+  const float top = plum::detail::textFieldTextTop(view(), font->data(), field.get<plum::LayoutRect>().size);
   const float afterE = plum::caretX(*font, "de", 16, 2);
   frame({}, {108 + afterE, 100 + top + (1.5F * lineHeight())}, /*down=*/true);
   EXPECT_EQ(state().editor.caret(), 6U);  // "abc\nde|f"
@@ -798,9 +801,9 @@ class UnspacedFieldTest : public MultilineFieldTest {
     ASSERT_EQ(state().lines[0].end, 8U * 3);
   }
   std::size_t caret() { return state().editor.caret(); }
-  std::size_t caretLine() { return plum::textFieldCaretLine(state(), state().lines); }
+  std::size_t caretLine() { return plum::detail::textFieldCaretLine(view(), state().lines); }
   // Left, top, width, height in the field.
-  glm::vec4 caretRect() { return *plum::textFieldCaretRect(state(), field.get<plum::LayoutRect>().size); }
+  glm::vec4 caretRect() { return *plum::detail::textFieldCaretRect(view(), field.get<plum::LayoutRect>().size); }
   // In the window, a point given in the field.
   glm::vec2 at(glm::vec2 local) { return plum::transformPoint(field.get<plum::WorldTransform2D>().matrix, local); }
 };
@@ -849,7 +852,7 @@ TEST_F(UnspacedFieldTest, AClickBehindALineStaysOnIt) {
     root.ensure<plum::Transform2D>().rotation = turn;
     frame();
     frame();
-    const float top = plum::textFieldTextTop(state(), font->data(), field.get<plum::LayoutRect>().size);
+    const float top = plum::detail::textFieldTextTop(view(), font->data(), field.get<plum::LayoutRect>().size);
     frame({}, at({8.0F + 132.0F, top + (0.5F * lineHeight())}), true);
     EXPECT_EQ(caret(), 24U) << turn;
     EXPECT_EQ(caretLine(), 0U) << turn;
@@ -870,7 +873,7 @@ TEST_F(UnspacedFieldTest, TypingAtALinesEndGoesThere) {
   type(U"\u672C");
   frame();
   EXPECT_EQ(caret(), 27U);
-  EXPECT_EQ(state().text().substr(24, 3), "\xE6\x9C\xAC");
+  EXPECT_EQ(text().substr(24, 3), "\xE6\x9C\xAC");
   EXPECT_EQ(caretLine(), 1U);  // it wrapped to the second line
 }
 

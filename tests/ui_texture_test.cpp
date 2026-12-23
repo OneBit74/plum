@@ -245,7 +245,7 @@ TEST_F(UiTextureTest, TheWheelScrollsInsideTheTexture) {
   PointerState wheel = at(middle);
   wheel.wheel = {0, -1};
   frame(wheel);
-  EXPECT_GT(list.get<ScrollContainer>().offset.y, 0.0F);
+  EXPECT_GT(list.get<ScrollState>().offset.y, 0.0F);
 }
 
 // The texture on a mesh of the program's: a quarter turn, twice as large, around (300, 300).

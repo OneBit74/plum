@@ -40,6 +40,10 @@ namespace plum {
 /// the wheel and by a scrollbar in the right padding (drag the thumb, press beside it to
 /// page) when the text is taller than the field. Single-line fields scroll horizontally.
 struct TextField {
+  /// What is typed; set it to show another text (the caret goes to its end and the undo
+  /// history starts anew). Follows every edit, so it can be bound: `bind(e, &TextField::text,
+  /// name)`.
+  std::string text{};
   std::string fontPath{};  // like TextVisual: path, else `font`, else the default font
   FontHandle font{};
   float size{16.0F};  // pixels per em
@@ -64,9 +68,14 @@ struct TextField {
   /// Shows one bullet per character and refuses copy and cut. Single-line only (the
   /// update sets `multiline` back to false).
   bool password{false};
+};
 
-  // Editing and view state, maintained by the text field system.
+/// The caret, selection and undo history of a TextField, and what it shows. Added with the
+/// TextField and kept by it, so it survives `set<TextField>(...)`. `editor` can be used from
+/// code (`selectAll()`, `moveTo()`, `undo()`; TextField::text follows); the rest is for reading.
+struct TextFieldState {
   TextEditor editor{};
+  std::string synced{};                // the text `editor` and TextField::text last agreed on
   std::vector<TextLine> lines{};       // visual lines of the last update
   std::shared_ptr<SlugFont> fontData{};
   float wrapWidth{0.0F};               // inner width multi-line text wraps at
@@ -90,8 +99,6 @@ struct TextField {
   bool barActive{false};               // scrollbar hovered or dragged: drawn wider
   bool barDragging{false};
   float barGrab{0.0F};                 // pointer - thumb top at the press
-
-  [[nodiscard]] const std::string& text() const { return editor.text(); }
 };
 
 /// Events emitted on the text field's entity.
@@ -109,51 +116,5 @@ void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard);
 void updateTextFields(flecs::world& world, const PointerInteraction& interaction,
                       const PointerState& pointer, double seconds, const IRenderer& renderer,
                       flecs::entity root = {});
-
-/// The scrollbar thumb of a multi-line field in its local space (left, top, width,
-/// height); zero size when the text fits.
-[[nodiscard]] glm::vec4 textFieldScrollbarThumb(const TextField& field, glm::vec2 rectSize);
-/// Whether a multi-line field can scroll its text by `dy` (> 0: down) from where it is.
-[[nodiscard]] bool textFieldCanScroll(const TextField& field, float dy);
-
-/// The text as drawn: the typed text, one bullet (U+2022) per character in password fields,
-/// or the text with what an input method is composing in place of the selection. Lines,
-/// carets and clicks of the field work on it.
-[[nodiscard]] std::string_view textFieldDisplayText(const TextField& field);
-/// Converts a byte offset of the typed text to the displayed text, and back.
-[[nodiscard]] std::size_t textFieldToDisplay(const TextField& field, std::size_t offset);
-[[nodiscard]] std::size_t textFieldFromDisplay(const TextField& field, std::size_t offset);
-
-/// The visual lines of the displayed text: those of the last update, or new ones when code
-/// changed the text's length since (a handler that ran after the fields).
-[[nodiscard]] std::vector<TextLine> textFieldLines(const TextField& field);
-/// The caret in the displayed text (while composing: the input method's).
-[[nodiscard]] std::size_t textFieldShownCaret(const TextField& field);
-/// Which of `lines` (the displayed text's) shows the caret.
-[[nodiscard]] std::size_t textFieldCaretLine(const TextField& field, const std::vector<TextLine>& lines);
-/// The caret's rectangle in the field's local space (left, top, width, height), kept inside
-/// the field; unset before the field's first update.
-[[nodiscard]] std::optional<glm::vec4> textFieldCaretRect(const TextField& field, glm::vec2 rectSize);
-
-/// Where a visual line of the field starts, in pixels from the left of the text area (its
-/// alignment; 0 for lines wider than the field). Needs the field's font (after an update).
-[[nodiscard]] float textFieldLineStart(const TextField& field, std::string_view line);
-
-/// Distance between baselines of a field's lines, in pixels.
-[[nodiscard]] float textFieldLineHeight(const TextField& field, const SlugFontData& font);
-/// Top of the first visual line in the field's local space (after scrolling).
-[[nodiscard]] float textFieldTextTop(const TextField& field, const SlugFontData& font,
-                                     glm::vec2 rectSize);
-
-namespace detail {
-/// Puts the caret and the selection's start at offsets of the displayed text, as the user's
-/// selecting does. `lineEnd`: the caret stays at the end of a line that wraps there. Nothing
-/// while an input method composes.
-void selectInField(TextField& field, std::size_t anchor, std::size_t caret, bool lineEnd);
-/// Puts `text` in place of the selection, or at the caret, as pasting does (what the field
-/// accepts of it). Returns whether the text changed: tell with TextChanged. Nothing while an
-/// input method composes.
-bool insertInField(TextField& field, std::string_view text);
-}  // namespace detail
 
 }  // namespace plum

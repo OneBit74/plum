@@ -189,7 +189,7 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
   filter_ = spawn(top, TextField{.size = textSize, .placeholder = "Filter files"},
                   Tooltip{.text = "Shows the files with this in their path, in all folders"});
   filter_.observe<TextChanged>([this](flecs::entity field) {
-    state_.filter = field.get<TextField>().text();
+    state_.filter = field.get<TextField>().text;
     closed_.clear();
     state_.changed = true;
     requestFrame(tree_.world());
@@ -268,7 +268,7 @@ AssetBrowser::AssetBrowser(flecs::entity parent, std::optional<fs::path> root, A
                     LayoutItem{.width = SizeRule::grow(), .height = SizeRule::grow(), .minSize = {0.0F, 40.0F}}, Hidden{});
   spawn(fontPane_, TextField{.size = textSize, .placeholder = "Type a sample text"})
       .observe<TextChanged>([this](flecs::entity field) {
-        typed_ = field.get<TextField>().text();
+        typed_ = field.get<TextField>().text;
         typedChanged_ = true;
         requestFrame(tree_.world());
       });
@@ -412,8 +412,8 @@ void AssetBrowser::readFolders() {
   std::vector<TreeItem> items;
   searched_ = 0;
   const bool any = list({}, 0, items);
-  if (filter_.get<TextField>().text() != state_.filter) {  // cleared by a selection from code
-    filter_.ensure<TextField>().editor.setText(state_.filter);
+  if (filter_.get<TextField>().text != state_.filter) {  // cleared by a selection from code
+    filter_.ensure<TextField>().text = state_.filter;
     filter_.modified<TextField>();
   }
   setText(found_, searched_ > kMaxSearched ? "Only the first " + std::to_string(kMaxSearched) + " files were searched"
@@ -583,7 +583,7 @@ void AssetBrowser::loadFont() {
   sample_ = found != kSamples.end() ? *found : kSamples.front();
   setShown(area_, false);
   setShown(fontPane_, true);
-  lines_.ensure<ScrollContainer>().offset = {};
+  lines_.ensure<ScrollState>().offset = {};
   showSample();
 }
 
@@ -603,7 +603,7 @@ void AssetBrowser::loadText() {
   }
   setShown(area_, false);
   setShown(textPane_, true);
-  textPane_.ensure<ScrollContainer>().offset = {};
+  textPane_.ensure<ScrollState>().offset = {};
 }
 
 void AssetBrowser::showSample() {

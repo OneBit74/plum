@@ -90,6 +90,8 @@ struct ValueChanged {
 struct DropdownGroup {
   std::string label{};
   int first{0};
+
+  friend bool operator==(const DropdownGroup&, const DropdownGroup&) = default;
 };
 
 struct Dropdown {
@@ -110,8 +112,11 @@ struct Dropdown {
   std::optional<glm::vec4> popupColor{};
   std::optional<glm::vec4> textColor{};
   std::optional<glm::vec4> highlightColor{};
+};
 
-  // Maintained by the widget.
+/// The list of a Dropdown: open or not, and its parts. Added with the Dropdown and kept by it,
+/// so it survives `set<Dropdown>(...)`; set `open` (and call `modified`) to open or close it.
+struct DropdownState {
   bool open{false};
   int highlighted{-1};
   flecs::entity popup{};
@@ -141,8 +146,11 @@ struct ColorPicker {
   glm::vec4 color{0.36F, 0.42F, 0.95F, 1.0F};
   bool alpha{true};     // show the alpha bar and use #RRGGBBAA
   float size{160.0F};   // width of the field and bars, height of the field
+};
 
-  // Maintained by the widget.
+/// The hue a ColorPicker keeps where RGB has none, and its parts. Added with the ColorPicker
+/// and kept by it: read it, do not set it.
+struct ColorPickerState {
   glm::vec3 hsv{0.0F};
   glm::vec4 shown{-1.0F};  // the color the parts show (to notice changes from code)
   flecs::entity field{}, fieldMarker{}, hueBar{}, hueMarker{}, alphaBar{}, alphaFill{}, alphaMarker{}, swatch{}, hex{};
@@ -411,8 +419,11 @@ struct NumberField {
   bool scrub{false};
   float width{72.0F};   // of the text field
   float size{0.0F};     // text size, pixels per em; 0: the theme's textSize
+};
 
-  // Maintained by the widget.
+/// The parts of a NumberField (no `minus` and `plus` without buttons). Added with the
+/// NumberField and kept by it: read it, do not set it.
+struct NumberFieldState {
   flecs::entity field{};
   flecs::entity minus{};
   flecs::entity plus{};
@@ -428,8 +439,10 @@ struct ProgressBar {
   float value{0.0F};
   bool indeterminate{false};
   float height{6.0F};
+};
 
-  // Maintained by the widget.
+/// The part of a ProgressBar. Added with it and kept by it: read it, do not set it.
+struct ProgressBarState {
   flecs::entity fill{};
 };
 
@@ -458,8 +471,11 @@ struct ContextMenu {
   std::vector<MenuItem> items{};
   float size{0.0F};  // text size, pixels per em; 0: the theme's textSize
   float submenuDelay{0.25F};  // seconds the pointer rests on a row before submenus switch
+};
 
-  // Maintained by the widget.
+/// What is open of a ContextMenu. Added with the ContextMenu and kept by it, so it survives
+/// `set<ContextMenu>(...)`: open it with openContextMenu().
+struct ContextMenuState {
   bool open{false};
   glm::vec2 at{0.0F};  // where it opened, window pixels
   int highlighted{-1};
@@ -524,8 +540,11 @@ struct MenuBar {
   std::vector<MenuItem> menus{};
   float size{0.0F};      // text size, pixels per em; 0: the theme's textSize
   bool inWindow{false};  // in the window also where the system has a menu bar
+};
 
-  // Maintained by the widget.
+/// The titles of a MenuBar and where it shows. Added with the MenuBar and kept by it: read it,
+/// do not set it.
+struct MenuBarState {
   std::vector<flecs::entity> titles{};
   flecs::entity restoreFocus{};  // focused before the keyboard went to the titles
   flecs::entity lastHovered{};   // hover changes open the next menu
@@ -652,15 +671,6 @@ struct TreeView {
   /// TreeItemDragged, and the application shows and does what it wants with it.
   bool dragOut{false};
   std::vector<TreeIcon> icons{};  // what TreeItem::icon chooses from (kinds of files...)
-
-  // Maintained by the widget.
-  std::string search{};     // type-to-search letters so far
-  double lastTyped{-1.0};   // widget clock seconds of the last letter
-  std::uint64_t lastClickKey{0};
-  double lastClickTime{-1.0};
-  /// The row to focus once it exists (focus follows the selection a frame later; further
-  /// keys in the same frame count from here).
-  std::optional<std::uint64_t> pendingFocus{};
 };
 /// Emitted on a TreeView when the user selected another item, or (`selection`) changed which
 /// are chosen: `key` is where, TreeView::selection has them all.

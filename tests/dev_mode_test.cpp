@@ -324,7 +324,7 @@ TEST_F(DevModeTest, TheEntityTreeScrollsToAnEntitySelectedElsewhere) {
   const flecs::entity scroll = tree.parent();
   ASSERT_TRUE(scroll.has<ScrollContainer>());
   // The list scrolls smoothly (and this test's clock stands still): where it is heading.
-  const ScrollContainer& view = scroll.get<ScrollContainer>();
+  const ScrollState& view = scroll.get<ScrollState>();
   const glm::mat3 toScroll = glm::inverse(scroll.get<WorldTransform2D>().matrix) * row.get<WorldTransform2D>().matrix;
   const float top = glm::vec2{toScroll * glm::vec3{0, 0, 1}}.y - (view.destination().y - view.offset.y);
   const float bottom = top + row.get<LayoutRect>().size.y;
@@ -363,19 +363,19 @@ TEST_F(DevModeTest, LongNamesInTheEntityTreeStayInTheirPane) {
   }
   EXPECT_LE(spanIn(scroll, split).y, split.get<LayoutRect>().size.x * 0.6F) << "not into the Details";
   // The rest of the name can be scrolled to; selecting the row does not do it.
-  const ScrollContainer& view = scroll.get<ScrollContainer>();
+  const ScrollState& view = scroll.get<ScrollState>();
   EXPECT_GT(view.maxOffset().x, 100.0F);
   EXPECT_EQ(view.destination().x, 0.0F);
   EXPECT_GE(treeRow(tree, shorter.id()).get<LayoutRect>().size.x, view.content.x - 0.5F)
       << "rows are as wide as the longest: their highlight and clicks too";
   // Scrolled sideways by the user, selecting another row leaves it there.
-  scroll.ensure<ScrollContainer>().offset.x = 60.0F;
+  scroll.ensure<ScrollState>().offset.x = 60.0F;
   frame();
   dev::select(ui, shorter);
   for (int i = 0; i < 3; ++i) {
     frame();
   }
-  EXPECT_EQ(scroll.get<ScrollContainer>().destination().x, 60.0F);
+  EXPECT_EQ(scroll.get<ScrollState>().destination().x, 60.0F);
 }
 
 // --- Select mode ---

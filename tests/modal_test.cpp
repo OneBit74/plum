@@ -178,11 +178,11 @@ TEST_F(ModalTest, TheWheelDoesNotScrollBehindIt) {
   frame();
   const glm::vec2 inside = centerOf(list) + glm::vec2{50, 25};
   frame({.position = inside, .wheel = {0, -1}});
-  EXPECT_EQ(list.get<plum::ScrollContainer>().offset.y, 0.0F);
+  EXPECT_EQ(list.get<plum::ScrollState>().offset.y, 0.0F);
   dialog.add<plum::Hidden>();
   frame();
   frame({.position = inside, .wheel = {0, -1}});
-  EXPECT_GT(list.get<plum::ScrollContainer>().offset.y, 0.0F);
+  EXPECT_GT(list.get<plum::ScrollState>().offset.y, 0.0F);
 }
 
 }  // namespace

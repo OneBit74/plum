@@ -77,7 +77,7 @@ class ScrollTest : public ::testing::Test {
     plum::updateWorldTransforms(root);
   }
 
-  const ScrollContainer& state() { return list.get<ScrollContainer>(); }
+  const plum::ScrollState& state() { return list.get<plum::ScrollState>(); }
   float rowY(int i) { return rows[static_cast<std::size_t>(i)].get<Transform2D>().position.y; }
 
   flecs::world world;
@@ -96,12 +96,12 @@ TEST_F(ScrollTest, LayoutRecordsContentAndShiftsChildrenByTheOffset) {
   EXPECT_EQ(state().maxOffset(), glm::vec2(0, 390));
   EXPECT_EQ(rowY(1), 50.0F);
 
-  list.ensure<ScrollContainer>().offset.y = 30;
+  list.ensure<plum::ScrollState>().offset.y = 30;
   frame();
   EXPECT_EQ(rowY(0), -30.0F);
   EXPECT_EQ(rowY(1), 20.0F);
 
-  list.ensure<ScrollContainer>().offset.y = 1000;  // clamped to the end
+  list.ensure<plum::ScrollState>().offset.y = 1000;  // clamped to the end
   frame();
   EXPECT_EQ(state().offset.y, 390.0F);
 }
@@ -155,9 +155,9 @@ TEST_F(ScrollTest, WheelChainsToTheOuterContainerAtTheLimit) {
   frame();
   frame({0, -100});  // far down: the list hits its end first...
   EXPECT_EQ(state().offset.y, 390.0F);
-  EXPECT_EQ(root.get<ScrollContainer>().offset.y, 0.0F);
+  EXPECT_EQ(root.get<plum::ScrollState>().offset.y, 0.0F);
   frame({0, -1});    // ...then the outer one scrolls
-  EXPECT_GT(root.get<ScrollContainer>().offset.y, 0.0F);
+  EXPECT_GT(root.get<plum::ScrollState>().offset.y, 0.0F);
 }
 
 TEST_F(ScrollTest, ANestedWindowOverTheListKeepsTheWheelFromIt) {
@@ -328,7 +328,7 @@ TEST_F(ScrollTest, HiddenRowsCannotBePickedOutsideTheViewport) {
   // Row 2 is laid out at y 50 + 100 = 150..190: below the viewport (50..150).
   EXPECT_FALSE(plum::pick(root, {150, 160}).is_valid());
   EXPECT_EQ(plum::pick(root, {150, 60}), rows[0]);
-  list.ensure<ScrollContainer>().offset.y = 100;
+  list.ensure<plum::ScrollState>().offset.y = 100;
   frame();
   EXPECT_EQ(plum::pick(root, {150, 60}), rows[2]);
 }
@@ -400,7 +400,7 @@ TEST_F(ScrollTest, ClipsChildrenClipsLikeAScrollContainerWithoutScrolling) {
 TEST_F(ScrollTest, VisibleClipMatchesWhatTheSceneUses) {
   std::vector<plum::Box> boxes;
   ON_CALL(renderer, drawBox(_)).WillByDefault([&](const plum::Box& b) { boxes.push_back(b); });
-  list.ensure<ScrollContainer>().offset.y = 120;
+  list.ensure<plum::ScrollState>().offset.y = 120;
   frame();
   plum::submitDrawables(root, renderer);
   ASSERT_TRUE(plum::visibleClip(rows[3]).has_value());
@@ -410,14 +410,14 @@ TEST_F(ScrollTest, VisibleClipMatchesWhatTheSceneUses) {
 
 TEST_F(ScrollTest, ScrollbarThumbShowsOnlyWhenContentOverflows) {
   frame();
-  const glm::vec4 thumb = plum::scrollbarThumb(state(), 1);
+  const glm::vec4 thumb = plum::scrollbarThumb(list.get<ScrollContainer>(), state(), 1);
   EXPECT_GT(thumb.w, 0.0F);
   EXPECT_NEAR(thumb.w, (100.0F - 4.0F) * 100.0F / 490.0F, 0.01F);
-  EXPECT_EQ(plum::scrollbarThumb(state(), 0), glm::vec4(0.0F));  // not horizontal
+  EXPECT_EQ(plum::scrollbarThumb(list.get<ScrollContainer>(), state(), 0), glm::vec4(0.0F));  // not horizontal
 
-  list.ensure<ScrollContainer>().offset.y = 390;
+  list.ensure<plum::ScrollState>().offset.y = 390;
   frame();
-  const glm::vec4 atEnd = plum::scrollbarThumb(state(), 1);
+  const glm::vec4 atEnd = plum::scrollbarThumb(list.get<ScrollContainer>(), state(), 1);
   EXPECT_NEAR(atEnd.y + atEnd.w, 98.0F, 0.01F);  // at the bottom of the track
 }
 
@@ -514,10 +514,10 @@ TEST_F(ScrollInteractionTest, PressingTheScrollbarKeepsFocus) {
 
 TEST_F(ScrollInteractionTest, HoveringTheTrackWidensTheThumb) {
   hover({0, 0});
-  EXPECT_EQ(plum::scrollbarThumb(state(), 1).z, 4.0F);
+  EXPECT_EQ(plum::scrollbarThumb(list.get<ScrollContainer>(), state(), 1).z, 4.0F);
   hover({245, 100});
   hover({245, 100});  // the highlight follows last frame's hover
-  EXPECT_EQ(plum::scrollbarThumb(state(), 1).z, 8.0F);
+  EXPECT_EQ(plum::scrollbarThumb(list.get<ScrollContainer>(), state(), 1).z, 8.0F);
 }
 
 TEST_F(ScrollInteractionTest, KeysScrollTheContainerAroundTheFocusedEntity) {

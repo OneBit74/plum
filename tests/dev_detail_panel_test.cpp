@@ -103,7 +103,7 @@ TEST_F(DetailPanelTest, AMaterialsNameAndParametersAreEdited) {
   ASSERT_TRUE(dev::detailEditor(ui, world.component<MaterialVisual>(), "p0.x").is_valid());
   const flecs::entity name = dev::detailEditor(ui, world.component<MaterialVisual>(), "material");
   ASSERT_TRUE(name.is_valid());
-  EXPECT_EQ(name.get<TextField>().text(), "wave");
+  EXPECT_EQ(name.get<TextField>().text, "wave");
 
   inInspector(ui, [z] {
     z.ensure<NumberField>().value = 7.5F;
@@ -169,9 +169,9 @@ TEST_F(DetailPanelTest, TheDetailPanelEditsTextEnumsSwitchesOptionalsColorsAndJs
   // A string as it is typed.
   const flecs::entity text = dev::detailEditor(ui, world.component<TextVisual>(), "text");
   ASSERT_TRUE(text.is_valid());
-  EXPECT_EQ(text.get<TextField>().text(), "Hi");
+  EXPECT_EQ(text.get<TextField>().text, "Hi");
   inInspector(ui, [text] {
-    text.ensure<TextField>().editor.setText("Hello \"you\"");
+    text.ensure<TextField>().text = "Hello \"you\"";
     text.emit<TextChanged>();
   });
   frame();
@@ -211,21 +211,21 @@ TEST_F(DetailPanelTest, TheDetailPanelEditsTextEnumsSwitchesOptionalsColorsAndJs
   // A list as JSON, applied by Enter; text that is not JSON goes back.
   const flecs::entity labels = dev::detailEditor(ui, world.component<Tabs>(), "labels");
   ASSERT_TRUE(labels.has<TextField>());
-  EXPECT_EQ(labels.get<TextField>().text(), R"(["A"])");
+  EXPECT_EQ(labels.get<TextField>().text, R"(["A"])");
   inInspector(ui, [labels] {
-    labels.ensure<TextField>().editor.setText(R"(["A", "B"])");
+    labels.ensure<TextField>().text = R"(["A", "B"])";
     labels.emit<TextSubmitted>();
   });
   frame();
   EXPECT_THAT(tabs.get<Tabs>().labels, ElementsAre("A", "B"));
   inInspector(ui, [labels] {
-    labels.ensure<TextField>().editor.setText("[oops");
+    labels.ensure<TextField>().text = "[oops";
     labels.emit<TextSubmitted>();
   });
   frame();
   frame();
   EXPECT_THAT(tabs.get<Tabs>().labels, ElementsAre("A", "B"));
-  EXPECT_EQ(labels.get<TextField>().text(), R"(["A", "B"])");
+  EXPECT_EQ(labels.get<TextField>().text, R"(["A", "B"])");
 }
 
 TEST_F(DetailPanelTest, ATextTypedForOneEntityIsNotAppliedToTheNextSelected) {
@@ -238,7 +238,7 @@ TEST_F(DetailPanelTest, ATextTypedForOneEntityIsNotAppliedToTheNextSelected) {
   ASSERT_TRUE(labels.is_valid());
   // Typed, not applied with Enter; the field loses focus when another entity is selected.
   inInspector(ui, [&] {
-    labels.ensure<TextField>().editor.setText(R"(["A", "B"])");
+    labels.ensure<TextField>().text = R"(["A", "B"])";
     dev::select(ui, second);
     labels.emit<FocusLost>();
   });

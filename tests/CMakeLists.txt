@@ -49,6 +49,7 @@ add_executable(plum_tests
   modal_test.cpp
   monitor_test.cpp
   more_widgets_test.cpp
+  widget_state_test.cpp
   tree_view_test.cpp
   virtual_rows_test.cpp
   list_view_test.cpp
@@ -355,6 +356,7 @@ if(PLUM_BUILD_GPU_TESTS)
   if(PLUM_DEV_TOOLS)
     add_executable(plum_gpu_dev_tests gpu/asset_browser_test.cpp gpu/dev_overlay_test.cpp gpu/images_test.cpp gpu/render_view_test.cpp
       gpu/text_composition_test.cpp)
+    target_include_directories(plum_gpu_dev_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/ecs/src)  # text_field_parts.hpp
     target_link_libraries(plum_gpu_dev_tests PRIVATE plum_dev plum_ecs plum_assets plum_platform plum_render
       plum_render_batching plum_text GTest::gtest_main)
     target_compile_definitions(plum_gpu_dev_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")

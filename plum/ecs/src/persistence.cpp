@@ -84,16 +84,15 @@ void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::enti
       entity.modified<Transform2D>();
     }
   }
-  if (const ScrollContainer* scroll = entity.try_get<ScrollContainer>(); scroll != nullptr) {
+  if (const ScrollState* scroll = entity.try_get<ScrollState>(); scroll != nullptr) {
     if (const auto offset = store.get<glm::vec2>(detail::persistKey(persist, "scroll")); offset && *offset != scroll->offset) {
       entity.set<PendingScroll>({.offset = glm::max(*offset, glm::vec2{0.0F}), .shown = scroll->offset});
     }
   }
   if (const TextField* field = entity.try_get<TextField>(); field != nullptr && !field->password) {
-    if (auto text = store.value(detail::persistKey(persist, "text")); text && *text != field->text()) {
+    if (auto text = store.value(detail::persistKey(persist, "text")); text && *text != field->text) {
       TextField& f = entity.ensure<TextField>();
-      f.editor.setText(std::move(*text));
-      f.revealCaret = true;
+      f.text = std::move(*text);
       entity.modified<TextField>();
     }
   }
@@ -116,14 +115,14 @@ void saveEntity(flecs::entity entity, const Persist& persist, SettingsStore& sto
   } else if (const Transform2D* transform = entity.try_get<Transform2D>(); transform != nullptr && placedFreely(entity)) {
     store.set(detail::persistKey(persist, "position"), transform->position);
   }
-  if (const ScrollContainer* scroll = entity.try_get<ScrollContainer>();
+  if (const ScrollState* scroll = entity.try_get<ScrollState>();
       scroll != nullptr && !entity.has<PendingScroll>()) {  // waiting: the saved value stays
     store.set(detail::persistKey(persist, "scroll"), scroll->destination());
   }
   if (const TextField* field = entity.try_get<TextField>(); field != nullptr && field->password) {
     store.remove(detail::persistKey(persist, "text"));  // an older version may have saved it
   } else if (field != nullptr) {
-    store.setValue(detail::persistKey(persist, "text"), field->text());  // never a password
+    store.setValue(detail::persistKey(persist, "text"), field->text);  // never a password
   }
   eachKindOf(entity, [&](const detail::PersistKind& kind) { kind.save(entity, persist, store); });
 }
@@ -223,7 +222,7 @@ bool applyPendingScrolls(const flecs::world& world, double seconds) {
       wait.since = seconds;
       entity.ensure<PendingScroll>().since = seconds;
     }
-    const ScrollContainer* scroll = entity.try_get<ScrollContainer>();
+    const ScrollState* scroll = entity.try_get<ScrollState>();
     if (scroll == nullptr || scroll->destination() != wait.shown) {
       entity.remove<PendingScroll>();  // scrolled by the user or code first: theirs wins
       continue;
@@ -235,11 +234,11 @@ bool applyPendingScrolls(const flecs::world& world, double seconds) {
       requestFrame(world, kScrollWaitSeconds - waited);  // the frame that gives up waiting
       continue;
     }
-    ScrollContainer& s = entity.ensure<ScrollContainer>();
+    ScrollState& s = entity.ensure<ScrollState>();
     s.offset = glm::min(wait.offset, s.maxOffset());
     s.target = s.offset;
     s.animating = false;
-    entity.modified<ScrollContainer>();
+    entity.modified<ScrollState>();
     entity.remove<PendingScroll>();
     markLayoutDirty(entity);
     applied = true;

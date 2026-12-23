@@ -188,7 +188,7 @@ TEST_F(PersistenceTest, AScrollOffsetWaitsForContentLongEnoughAndAppliesInThatFr
   const flecs::entity holder = world.entity().child_of(root).set<Transform2D>({});
   const flecs::entity list = makeList(holder, 2).set<Persist>({"list"});  // 80 px: nothing to scroll
   frame(0.0F);
-  EXPECT_EQ(list.get<ScrollContainer>().offset, glm::vec2(0));
+  EXPECT_EQ(list.get<ScrollState>().offset, glm::vec2(0));
   EXPECT_TRUE(list.has<PendingScroll>());
   EXPECT_EQ(store.get<glm::vec2>("list/scroll"), (glm::vec2{0, 150}));  // kept while waiting
 
@@ -198,11 +198,11 @@ TEST_F(PersistenceTest, AScrollOffsetWaitsForContentLongEnoughAndAppliesInThatFr
         {SizeRule::fixed(100), SizeRule::fixed(40)});
   }
   frame(0.1F);
-  EXPECT_EQ(list.get<ScrollContainer>().offset, glm::vec2(0));
+  EXPECT_EQ(list.get<ScrollState>().offset, glm::vec2(0));
   world.entity().child_of(list).set<BoxVisual>({.color = {1, 1, 1, 1}}).set<LayoutItem>(
       {SizeRule::fixed(100), SizeRule::fixed(40)});
   frame(0.2F);
-  EXPECT_EQ(list.get<ScrollContainer>().offset, (glm::vec2{0, 150}));
+  EXPECT_EQ(list.get<ScrollState>().offset, (glm::vec2{0, 150}));
   EXPECT_FALSE(list.has<PendingScroll>());
   // Laid out at the new offset in the same frame: the first row 150 px up.
   flecs::entity first;
@@ -224,10 +224,10 @@ TEST_F(PersistenceTest, AScrollOffsetThatContentNeverReachesScrollsAsFarAsItCanA
   EXPECT_TRUE(list.has<PendingScroll>());
   EXPECT_FLOAT_EQ(UiSystem::nextFrameIn(world), kScrollWaitSeconds);  // asks for the frame that gives up
   frame(10.0F + kScrollWaitSeconds - 0.1F);
-  EXPECT_EQ(list.get<ScrollContainer>().offset, glm::vec2(0));
+  EXPECT_EQ(list.get<ScrollState>().offset, glm::vec2(0));
   frame(10.0F + kScrollWaitSeconds);
   EXPECT_FALSE(list.has<PendingScroll>());
-  EXPECT_EQ(list.get<ScrollContainer>().offset, (glm::vec2{0, 100}));
+  EXPECT_EQ(list.get<ScrollState>().offset, (glm::vec2{0, 100}));
 }
 
 // A list knows its full height with its first rows: the place comes back at once.
@@ -243,7 +243,7 @@ TEST_F(PersistenceTest, AListViewComesBackWhereItWasScrolledTo) {
   bindList(list, items, [](int i) { return i; }, [](flecs::entity rows, const State<int>&) { return spawn(rows, LayoutItem{SizeRule::fixed(50), SizeRule::fixed(20)}); });
   frame(0.0F);
   frame(1.0F);
-  EXPECT_EQ(list.get<ScrollContainer>().offset, (glm::vec2{0, 8000}));
+  EXPECT_EQ(list.get<ScrollState>().offset, (glm::vec2{0, 8000}));
   EXPECT_TRUE(listRow(list, 402).is_valid());
 }
 
@@ -254,7 +254,7 @@ TEST_F(PersistenceTest, AScrollOffsetIsGivenUpWhenTheUserScrollsFirst) {
   const flecs::entity holder = world.entity().child_of(root).set<Transform2D>({});
   const flecs::entity list = makeList(holder, 3).set<Persist>({"list"});
   frame(0.0F);
-  list.ensure<ScrollContainer>().offset = {0, 10};  // the user scrolled
+  list.ensure<ScrollState>().offset = {0, 10};  // the user scrolled
   frame(0.1F);
   EXPECT_FALSE(list.has<PendingScroll>());
   EXPECT_EQ(store.get<glm::vec2>("list/scroll"), (glm::vec2{0, 10}));
@@ -929,10 +929,10 @@ TEST_F(PersistenceTest, ATextFieldKeepsItsDraftButAPasswordFieldNever) {
   const flecs::entity note = world.entity().child_of(form).set<TextField>({.multiline = true}).set<Persist>({"note"});
   const flecs::entity pin = world.entity().child_of(form).set<TextField>({.password = true}).set<Persist>({"pin"});
   frame(0.0F);
-  EXPECT_EQ(note.get<TextField>().text(), "half a sentence\nand a line");
-  EXPECT_EQ(pin.get<TextField>().text(), "");
-  note.ensure<TextField>().editor.setText("edited");
-  pin.ensure<TextField>().editor.setText("9876");
+  EXPECT_EQ(note.get<TextField>().text, "half a sentence\nand a line");
+  EXPECT_EQ(pin.get<TextField>().text, "");
+  note.ensure<TextField>().text = "edited";
+  pin.ensure<TextField>().text = "9876";
   frame(0.1F);
   // Written at once (no delay): the draft, and no PIN, old or new.
   EXPECT_EQ(saved, (SettingsValues{{"note/text", "edited"}}));

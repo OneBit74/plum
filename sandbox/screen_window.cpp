@@ -48,7 +48,7 @@ flecs::entity makeScreen(const flecs::world& world) {
   });
   bindText(makeLabel(row, ""), [presses] { return std::to_string(presses.get()) + " times"; });
   spawn(screen, TextField{.size = 13.0F, .placeholder = "Type here"}, Anchor{"ScreenField"})
-      .observe<TextSubmitted>([](flecs::entity self) { report("screen says \"%s\"", self.get<TextField>().text().c_str()); });
+      .observe<TextSubmitted>([](flecs::entity self) { report("screen says \"%s\"", self.get<TextField>().text.c_str()); });
   const flecs::entity list = spawn(screen, LayoutContainer{.padding = {6, 2, 6, 2}, .gap = 2},
                                    LayoutItem{SizeRule::grow(), SizeRule::grow()}, ScrollContainer{},
                                    surface(ThemeColor::Field, ThemeRadius::Control), Anchor{"ScreenList"});

@@ -55,7 +55,7 @@ flecs::entity buttonNamed(const flecs::world& world, std::string_view label, fle
 // The number field's text field in the detail panel's editor of `path` (invalid: not shown).
 flecs::entity numberEditor(const UiSystem& ui, flecs::entity component, std::string_view path) {
   const flecs::entity editor = dev::detailEditor(ui, component, path);
-  return editor.is_valid() ? editor.get<NumberField>().field : flecs::entity{};
+  return editor.is_valid() ? editor.get<NumberFieldState>().field : flecs::entity{};
 }
 
 std::string undoStep(const UiSystem& ui) {

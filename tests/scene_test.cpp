@@ -312,7 +312,8 @@ TEST_F(SceneTest, DrawSubtreeKeepsTheOrderOfTheScene) {
   box(all, 29.0F, {.layer = 0, .z = 9.0F});
   const flecs::entity scroll = box(front, 30.0F, {.z = 2.0F})
                                    .set<plum::LayoutRect>({.size = {10.0F, 20.0F}})
-                                   .set<plum::ScrollContainer>({.content = {10.0F, 80.0F}, .viewport = {10.0F, 20.0F}});
+                                   .set<plum::ScrollContainer>({})
+                                   .set<plum::ScrollState>({.content = {10.0F, 80.0F}, .viewport = {10.0F, 20.0F}});
   box(scroll, 31.0F, {.z = 900.0F});
   plum::bringToFront(front);
   plum::updateWorldTransforms(root);

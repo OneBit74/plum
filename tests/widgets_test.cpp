@@ -832,7 +832,8 @@ class DropdownTest : public WidgetsTest {
     dropdown.observe<plum::SelectionChanged>([this](plum::SelectionChanged& c) { chosen.push_back(c.index); });
     frame();
   }
-  const plum::Dropdown& state() { return dropdown.get<plum::Dropdown>(); }
+  const plum::Dropdown& options() { return dropdown.get<plum::Dropdown>(); }
+  const plum::DropdownState& state() { return dropdown.get<plum::DropdownState>(); }
   std::string shown() { return state().label.get<plum::TextVisual>().text; }
   void click(glm::vec2 at) {
     press(at);
@@ -868,7 +869,7 @@ TEST_F(DropdownTest, DisabledOptionsCannotBeChosenAndKeysSkipThem) {
   key(plum::Key::Enter);
   EXPECT_EQ(chosen, std::vector<int>{2});
   key(plum::Key::Up);  // closed: chooses the previous enabled option
-  EXPECT_EQ(state().selected, 0);
+  EXPECT_EQ(options().selected, 0);
 }
 
 TEST_F(DropdownTest, GroupsShowCaptionsAboveTheirOptions) {
@@ -895,7 +896,7 @@ TEST_F(DropdownTest, MultiSelectTogglesOptionsAndStaysOpen) {
   EXPECT_TRUE(state().open);  // stays open
   EXPECT_EQ(shown(), "Low");
   click(worldCenter(option(2)));
-  EXPECT_EQ(state().chosen, (std::vector<int>{0, 2}));
+  EXPECT_EQ(options().chosen, (std::vector<int>{0, 2}));
   EXPECT_EQ(shown(), "2 selected");
   const auto checked = [&](int index) {
     bool found = false;
@@ -909,12 +910,12 @@ TEST_F(DropdownTest, MultiSelectTogglesOptionsAndStaysOpen) {
   EXPECT_FALSE(checked(1));
   EXPECT_TRUE(checked(2));
   key(plum::Key::Space);  // toggles the highlighted option (the last clicked)
-  EXPECT_EQ(state().chosen, std::vector<int>{0});
+  EXPECT_EQ(options().chosen, std::vector<int>{0});
   EXPECT_EQ(chosen, (std::vector<int>{0, 2, 2}));
   key(plum::Key::Escape);
   EXPECT_FALSE(state().open);
   key(plum::Key::Down);  // closed: arrows do not change a multi-select
-  EXPECT_EQ(state().chosen, std::vector<int>{0});
+  EXPECT_EQ(options().chosen, std::vector<int>{0});
 }
 
 TEST_F(DropdownTest, ShowsThePlaceholderUntilSomethingIsChosen) {
@@ -944,7 +945,7 @@ TEST_F(DropdownTest, ChoosingAnOptionSelectsItAndCloses) {
   click(worldCenter(option(2)));
   EXPECT_FALSE(state().open);
   EXPECT_FALSE(state().popup.is_valid());
-  EXPECT_EQ(state().selected, 2);
+  EXPECT_EQ(options().selected, 2);
   EXPECT_EQ(shown(), "High");
   EXPECT_EQ(chosen, (std::vector<int>{2}));
   EXPECT_TRUE(dropdown.has<plum::Focused>());  // the click on the list kept focus
@@ -954,7 +955,7 @@ TEST_F(DropdownTest, KeyboardOpensMovesPicksAndCancels) {
   key(plum::Key::Tab);
   ASSERT_TRUE(dropdown.has<plum::Focused>());
   key(plum::Key::Down);  // closed: changes the selection directly
-  EXPECT_EQ(state().selected, 0);
+  EXPECT_EQ(options().selected, 0);
   key(plum::Key::Enter);  // opens
   frame();
   EXPECT_TRUE(state().open);
@@ -964,12 +965,12 @@ TEST_F(DropdownTest, KeyboardOpensMovesPicksAndCancels) {
   key(plum::Key::Down);  // stops at the last option
   EXPECT_EQ(state().highlighted, 2);
   key(plum::Key::Enter);  // picks
-  EXPECT_EQ(state().selected, 2);
+  EXPECT_EQ(options().selected, 2);
   EXPECT_FALSE(state().open);
   key(plum::Key::Space);  // opens again
   key(plum::Key::Escape);  // closes without a change, keeps focus
   EXPECT_FALSE(state().open);
-  EXPECT_EQ(state().selected, 2);
+  EXPECT_EQ(options().selected, 2);
   EXPECT_TRUE(dropdown.has<plum::Focused>());
   key(plum::Key::Escape);  // closed: Escape leaves the control
   EXPECT_FALSE(dropdown.has<plum::Focused>());
@@ -1019,7 +1020,7 @@ TEST_F(DropdownTest, LongListsScrollToTheHighlight) {
     key(plum::Key::Down);
   }
   frame();
-  const plum::ScrollContainer& scroll = state().popup.get<plum::ScrollContainer>();
+  const plum::ScrollState& scroll = state().popup.get<plum::ScrollState>();
   EXPECT_GT(scroll.offset.y, 0.0F);
   const float rowTop = option(8).get<Transform2D>().position.y;
   EXPECT_GE(rowTop, 0.0F);  // the highlighted row is in view
@@ -1035,16 +1036,16 @@ TEST_F(DropdownTest, TheWheelScrollsALongListPastTheHighlight) {
   const flecs::entity popup = state().popup;
   ASSERT_TRUE(popup.has<plum::ScrollContainer>());
   // Scrolled down as the wheel does (ScrollInteraction, not run in this fixture).
-  popup.ensure<plum::ScrollContainer>().offset.y = 40.0F;
-  popup.modified<plum::ScrollContainer>();
+  popup.ensure<plum::ScrollState>().offset.y = 40.0F;
+  popup.modified<plum::ScrollState>();
   frame();
   frame();
-  EXPECT_FLOAT_EQ(popup.get<plum::ScrollContainer>().offset.y, 40.0F) << "not pulled back to the highlighted first option";
+  EXPECT_FLOAT_EQ(popup.get<plum::ScrollState>().offset.y, 40.0F) << "not pulled back to the highlighted first option";
   // A new highlight still scrolls the list to it: back up to the second option.
   key(plum::Key::Down);
   frame();
   EXPECT_EQ(state().highlighted, 1);
-  EXPECT_LT(popup.get<plum::ScrollContainer>().offset.y, 40.0F);
+  EXPECT_LT(popup.get<plum::ScrollState>().offset.y, 40.0F);
 }
 
 TEST_F(DropdownTest, OpensUpwardWhenThereIsNoRoomBelow) {
@@ -1076,12 +1077,12 @@ TEST_F(DropdownTest, TheSelectedOptionHasACheckMark) {
 TEST_F(DropdownTest, TypingJumpsToAMatchingOption) {
   key(plum::Key::Tab);
   frame({}, {plum::TextEvent{U'h'}});  // closed: selects "High" directly
-  EXPECT_EQ(state().selected, 2);
+  EXPECT_EQ(options().selected, 2);
   key(plum::Key::Enter);
   frame();
   frame({}, {plum::TextEvent{U'M'}, plum::TextEvent{U'e'}});  // open: highlights "Medium"
   EXPECT_EQ(state().highlighted, 1);
-  EXPECT_EQ(state().selected, 2);
+  EXPECT_EQ(options().selected, 2);
   frame({}, {plum::TextEvent{U'x'}});  // "mex": no match, nothing moves
   EXPECT_EQ(state().highlighted, 1);
 }
@@ -1140,7 +1141,8 @@ class ColorPickerTest : public WidgetsTest {
     frame();  // creates the parts (after layout)...
     frame();  // ...which are laid out from the next frame on
   }
-  const plum::ColorPicker& state() { return picker.get<plum::ColorPicker>(); }
+  const plum::ColorPicker& options() { return picker.get<plum::ColorPicker>(); }
+  const plum::ColorPickerState& state() { return picker.get<plum::ColorPickerState>(); }
   glm::vec2 at(flecs::entity e, glm::vec2 local) {
     return glm::vec2{e.get<plum::WorldTransform2D>().matrix * glm::vec3{local, 1.0F}};
   }
@@ -1161,7 +1163,7 @@ TEST_F(ColorPickerTest, BuildsItsPartsFromTheColor) {
   EXPECT_EQ(state().field.get<plum::LayoutRect>().size, glm::vec2(100, 100));
   EXPECT_EQ(state().field.get<plum::GradientVisual>().to, glm::vec4(1, 0, 0, 1));  // pure hue
   EXPECT_EQ(state().fieldMarker.get<Transform2D>().position, glm::vec2(100 - 6, 0 - 6));  // s = 1, v = 1
-  EXPECT_EQ(state().hex.get<plum::TextField>().text(), "#FF0000FF");
+  EXPECT_EQ(state().hex.get<plum::TextField>().text, "#FF0000FF");
   EXPECT_TRUE(changes.empty());  // building it is not a change by the user
 }
 
@@ -1184,34 +1186,34 @@ TEST_F(ColorPickerTest, DraggingInTheFieldSetsSaturationAndValue) {
   dragIn(state().field, {90, 10}, {50, 25});  // s = 0.5, v = 0.75 (the press already counts)
   ASSERT_FALSE(changes.empty());
   const glm::vec4 expected{plum::hsvToRgb({0, 0.5F, 0.75F}), 1};
-  EXPECT_NEAR(state().color.r, expected.r, 1e-5F);
-  EXPECT_NEAR(state().color.g, expected.g, 1e-5F);
-  EXPECT_EQ(changes.back(), state().color);
+  EXPECT_NEAR(options().color.r, expected.r, 1e-5F);
+  EXPECT_NEAR(options().color.g, expected.g, 1e-5F);
+  EXPECT_EQ(changes.back(), options().color);
   // Past the edge it clamps.
   dragIn(state().field, {50, 50}, {500, -500});
-  EXPECT_EQ(state().color, glm::vec4(1, 0, 0, 1));
+  EXPECT_EQ(options().color, glm::vec4(1, 0, 0, 1));
 }
 
 TEST_F(ColorPickerTest, HueAndAlphaBars) {
   dragIn(state().hueBar, {10, 6}, {50, 6});  // hue 0.5: cyan
-  EXPECT_NEAR(state().color.g, 1.0F, 1e-5F);
-  EXPECT_NEAR(state().color.b, 1.0F, 1e-5F);
-  EXPECT_NEAR(state().color.r, 0.0F, 1e-5F);
+  EXPECT_NEAR(options().color.g, 1.0F, 1e-5F);
+  EXPECT_NEAR(options().color.b, 1.0F, 1e-5F);
+  EXPECT_NEAR(options().color.r, 0.0F, 1e-5F);
   dragIn(state().alphaBar, {50, 6}, {25, 6});
-  EXPECT_NEAR(state().color.a, 0.25F, 1e-5F);
-  EXPECT_EQ(state().swatch.get<plum::BoxVisual>().color, state().color);
+  EXPECT_NEAR(options().color.a, 0.25F, 1e-5F);
+  EXPECT_EQ(state().swatch.get<plum::BoxVisual>().color, options().color);
 }
 
 TEST_F(ColorPickerTest, HexEntryAndCodeChangesAreApplied) {
-  state().hex.ensure<plum::TextField>().editor.setText("#00FF0080");
+  state().hex.ensure<plum::TextField>().text = "#00FF0080";
   state().hex.emit<plum::TextChanged>();
-  EXPECT_EQ(state().color, glm::vec4(0, 1, 0, 128.0F / 255.0F));
+  EXPECT_EQ(options().color, glm::vec4(0, 1, 0, 128.0F / 255.0F));
   EXPECT_EQ(changes.size(), 1U);
   // From code: the parts follow, no ColorChanged.
   picker.ensure<plum::ColorPicker>().color = {0, 0, 1, 1};
   frame();
   EXPECT_NEAR(state().hsv.x, 2.0F / 3.0F, 1e-5F);
-  EXPECT_EQ(state().hex.get<plum::TextField>().text(), "#0000FFFF");
+  EXPECT_EQ(state().hex.get<plum::TextField>().text, "#0000FFFF");
   EXPECT_EQ(changes.size(), 1U);
 }
 
@@ -1221,7 +1223,7 @@ TEST_F(ColorPickerTest, TheHueSurvivesGrey) {
   EXPECT_NEAR(state().hsv.x, 0.5F, 1e-5F);
   EXPECT_EQ(state().field.get<plum::GradientVisual>().to, glm::vec4(plum::hsvToRgb({0.5F, 1, 1}), 1));
   dragIn(state().field, {0, 50}, {100, 50});       // saturated again: still cyan
-  EXPECT_NEAR(state().color.r, 0.0F, 1e-5F);
+  EXPECT_NEAR(options().color.r, 0.0F, 1e-5F);
 }
 
 }  // namespace

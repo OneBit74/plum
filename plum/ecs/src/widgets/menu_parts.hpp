@@ -19,6 +19,12 @@ namespace plum::detail {
 
 // context_menu.cpp
 
+/// On a popup of a ContextMenu: the items its rows were made from.
+struct ContextMenuRows {
+  std::vector<MenuItem> items{};
+};
+/// Whether an open popup of `before` shows `after` too, but for what is updated in place.
+bool sameRows(const std::vector<MenuItem>& before, const std::vector<MenuItem>& after);
 /// Closes an open menu in the next widget pass; `restoreFocus`: focus goes back to where it was.
 void closeMenu(flecs::entity menu, bool restoreFocus);
 /// The next item from `from` in `step` direction (wrapping) that can be highlighted, or -1.

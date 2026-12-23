@@ -159,7 +159,7 @@ in the same commit (see `CLAUDE.md`).
   libunibreak). The minimum width of wrapping text (`narrowestWrap`) is the stored widest
   body, the very number `wrapLines` compares, so at that width no word is split.
 - **The caret at a wrap.** Where a line wraps without a space, one offset is both its end and
-  the next line's start. `TextField::caretLineEnd` holds that offset after End, a click
+  the next line's start. `TextFieldState::caretLineEnd` holds that offset after End, a click
   behind the line or Up/Down to its end; while the caret is still there, `textFieldCaretLine`
   answers with the first of the two lines.
 - **Carets.** Each cluster's edges from its glyphs; characters inside one cluster

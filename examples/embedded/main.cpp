@@ -59,7 +59,7 @@ void buildOverlay(flecs::entity root, const Shared& shared) {
   speedSlider(window, shared);
   makeLabel(window, "Name on the cube", 13.0F, ThemeColor::TextDim);
   spawn(window, TextField{.placeholder = "Cube"}).observe<TextChanged>([shared](flecs::entity self) {
-    const std::string text = self.get<TextField>().text();
+    const std::string text = self.get<TextField>().text;
     shared.name.set(text.empty() ? "Cube" : text);
   });
 }

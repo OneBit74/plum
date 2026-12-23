@@ -37,7 +37,7 @@ class AdjustableControlsTest : public plum::testing_support::UiFixture {
     frame();  // it scrolls into view
     start = offset();
   }
-  [[nodiscard]] glm::vec2 offset() const { return list.get<ScrollContainer>().offset; }
+  [[nodiscard]] glm::vec2 offset() const { return list.get<ScrollState>().offset; }
   [[nodiscard]] float value() const { return slider.get<Slider>().value; }
   float after(Key key, KeyModifiers modifiers = {}) {
     press(key, modifiers);
@@ -201,7 +201,8 @@ class ColorPartsTest : public plum::testing_support::UiFixture {
     frame();
     frame();
   }
-  [[nodiscard]] const ColorPicker& state() const { return picker.get<ColorPicker>(); }
+  [[nodiscard]] const ColorPicker& options() const { return picker.get<ColorPicker>(); }
+  [[nodiscard]] const ColorPickerState& state() const { return picker.get<ColorPickerState>(); }
   void keys(flecs::entity part, const std::vector<Key>& pressed) {
     ui.focus().focus(part);
     for (const Key key : pressed) {
@@ -234,8 +235,8 @@ TEST_F(ColorPartsTest, KeysMoveThePartsAsADragDoes) {
   keys(state().hueBar, {Key::Right, Key::PageUp});
   EXPECT_NEAR(state().hsv.x, 0.12F, 1e-5F);
   keys(state().alphaBar, {Key::Home});
-  EXPECT_EQ(state().color.a, 0.0F);
-  EXPECT_EQ(state().swatch.get<BoxVisual>().color, state().color);
+  EXPECT_EQ(options().color.a, 0.0F);
+  EXPECT_EQ(state().swatch.get<BoxVisual>().color, options().color);
 }
 
 TEST_F(ColorPartsTest, ATurnedPickerGoesByWhatIsDrawn) {
@@ -263,7 +264,7 @@ TEST_F(ColorPartsTest, ScreenReadersGetThePartsToo) {
       {.action = AccessAction::Decrement, .target = state().alphaBar.id()}};
   EXPECT_TRUE(applyAccessActions(root, requests));
   EXPECT_NEAR(state().hsv.x, 0.5F, 1e-5F);
-  EXPECT_NEAR(state().color.a, 0.98F, 1e-5F);
+  EXPECT_NEAR(options().color.a, 0.98F, 1e-5F);
   EXPECT_EQ(changes, 2);
 }
 

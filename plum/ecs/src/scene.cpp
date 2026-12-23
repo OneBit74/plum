@@ -5,6 +5,7 @@
 
 #include "clipping.hpp"
 #include "stacking.hpp"
+#include "text_field_parts.hpp"
 
 #include <algorithm>
 #include <array>
@@ -323,50 +324,46 @@ void updateSubtree(flecs::entity entity, const glm::mat3& parent) {
 
 // Selection, text (or placeholder) and caret of a laid-out text field, line by line,
 // clipped to the field inside its padding (horizontally only for single-line fields).
-void submitTextField(flecs::entity entity, const TextField& field, const LayoutRect& rect,
+void submitTextField(flecs::entity entity, detail::FieldView field, const LayoutRect& rect,
                      const glm::mat3& world, const EffectiveDrawOrder& order,
                      const detail::SceneClip& inherited, IRenderer& renderer) {
   const flecs::world ecs = entity.world();
   const Theme& theme = themeOf(ecs);
   const struct {
     glm::vec4 text, placeholder, selection, caret, scrollbar;
-  } colors{field.color.value_or(theme[ThemeColor::Text]), field.placeholderColor.value_or(theme[ThemeColor::TextDim]),
-           field.selectionColor.value_or(theme[ThemeColor::Selection]), field.caretColor.value_or(theme[ThemeColor::Text]),
-           field.scrollbarColor.value_or(theme[ThemeColor::Scrollbar])};
-  const auto slugFont = renderer.font(field.font.id());
-  if (slugFont == nullptr || field.lines.empty()) {
+  } colors{field.options.color.value_or(theme[ThemeColor::Text]), field.options.placeholderColor.value_or(theme[ThemeColor::TextDim]),
+           field.options.selectionColor.value_or(theme[ThemeColor::Selection]), field.options.caretColor.value_or(theme[ThemeColor::Text]),
+           field.options.scrollbarColor.value_or(theme[ThemeColor::Scrollbar])};
+  const auto slugFont = renderer.font(field.options.font.id());
+  if (slugFont == nullptr || field.state.lines.empty()) {
     return;
   }
-  const std::vector<TextLine> lines = textFieldLines(field);
+  const std::vector<TextLine> lines = detail::textFieldLines(field);
   const SlugFontData* font = &slugFont->data();
-  const glm::vec2 clipLo{field.padding.x, field.multiline ? field.padding.y : 0.0F};
-  const glm::vec2 clipHi{rect.size.x - field.padding.x,
-                         field.multiline ? rect.size.y - field.padding.y : rect.size.y};
+  const glm::vec2 clipLo{field.options.padding.x, field.options.multiline ? field.options.padding.y : 0.0F};
+  const glm::vec2 clipHi{rect.size.x - field.options.padding.x,
+                         field.options.multiline ? rect.size.y - field.options.padding.y : rect.size.y};
   const detail::SceneClip clip = detail::clipInside(inherited, detail::containerClip(world, clipLo, clipHi), renderer);
-  const float lineHeight = textFieldLineHeight(field, *font);
-  const float ascent = font->metrics.ascender * field.size;
-  const float textHeight = (font->metrics.ascender - font->metrics.descender) * field.size;
-  const float top = textFieldTextTop(field, *font, rect.size);
-  const float left = field.padding.x - field.scroll.x;
-  const std::string_view text = textFieldDisplayText(field);  // bullets in password fields
+  const float lineHeight = detail::textFieldLineHeight(field.options, *font);
+  const float ascent = font->metrics.ascender * field.options.size;
+  const float textHeight = (font->metrics.ascender - font->metrics.descender) * field.options.size;
+  const float top = detail::textFieldTextTop(field, *font, rect.size);
+  const float left = field.options.padding.x - field.state.scroll.x;
+  const std::string_view text = detail::textFieldDisplayText(field);  // bullets in password fields
   const bool focused = entity.has<Focused>();
 
   if (text.empty()) {
     // Multi-line placeholders wrap like the text.
     const std::vector<TextLine> hint =
-        wrapLines(*slugFont, field.placeholder, field.size, field.multiline ? field.wrapWidth : 0.0F,
-                  field.features);
+        wrapLines(*slugFont, field.options.placeholder, field.options.size, field.options.multiline ? field.state.wrapWidth : 0.0F,
+                  field.options.features);
     for (std::size_t i = 0; i < hint.size(); ++i) {
       const std::string_view hintLine =
-          std::string_view{field.placeholder}.substr(hint[i].start, hint[i].end - hint[i].start);
-      renderer.drawText({.font = field.font.id(), .utf8 = hintLine,
-                         .position = {left + textFieldLineStart(field, hintLine),
-                                      top + ascent + (static_cast<float>(i) * lineHeight)},
-                         .size = field.size, .color = colors.placeholder, .layer = order.layer,
-                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.features});
+          std::string_view{field.options.placeholder}.substr(hint[i].start, hint[i].end - hint[i].start);
+      renderer.drawText({.font = field.options.font.id(), .utf8 = hintLine, .position = {left + detail::textFieldLineStart(field, hintLine), top + ascent + (static_cast<float>(i) * lineHeight)}, .size = field.options.size, .color = colors.placeholder, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.options.features});
     }
   }
-  if (const glm::vec4 thumb = textFieldScrollbarThumb(field, rect.size); thumb.w > 0.0F) {
+  if (const glm::vec4 thumb = detail::textFieldScrollbarThumb(field, rect.size); thumb.w > 0.0F) {
     const detail::SceneClip bounds =
         detail::clipInside(inherited, detail::containerClip(world, glm::vec2{0.0F}, rect.size), renderer);
     renderer.drawBox({.center = glm::vec2{thumb.x, thumb.y} + (glm::vec2{thumb.z, thumb.w} * 0.5F),
@@ -375,8 +372,8 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
                       .transform = world, .clip = bounds.rect, .clipId = bounds.id,
                       .cornerRadii = glm::vec4{std::min(thumb.z, thumb.w) * 0.5F}});  // a pill
   }
-  const std::size_t selStart = textFieldToDisplay(field, field.editor.selectionStart());
-  const std::size_t selEnd = textFieldToDisplay(field, field.editor.selectionEnd());
+  const std::size_t selStart = detail::textFieldToDisplay(field, field.state.editor.selectionStart());
+  const std::size_t selEnd = detail::textFieldToDisplay(field, field.state.editor.selectionEnd());
   for (std::size_t i = 0; i < lines.size(); ++i) {
     const TextLine& line = lines[i];
     const float y = top + (static_cast<float>(i) * lineHeight);
@@ -384,14 +381,14 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
       continue;  // scrolled out of view
     }
     const std::string_view content = text.substr(line.start, line.end - line.start);
-    const float lineLeft = left + textFieldLineStart(field, content);
-    const bool composing = !field.composition.empty();  // it stands where the selection was
-    if (focused && !composing && field.editor.hasSelection() && selStart <= line.end && selEnd >= line.start &&
+    const float lineLeft = left + detail::textFieldLineStart(field, content);
+    const bool composing = !field.state.composition.empty();  // it stands where the selection was
+    if (focused && !composing && field.state.editor.hasSelection() && selStart <= line.end && selEnd >= line.start &&
         !(selEnd == line.start && i > 0)) {
       const std::size_t from = std::max(selStart, line.start) - line.start;
       const std::size_t to = std::min(selEnd, line.end) - line.start;
       // One box per visual span: a selection across a direction change has several.
-      const auto run = slugFont->shape(content, field.features);
+      const auto run = slugFont->shape(content, field.options.features);
       std::vector<glm::vec2> spans = run->spans(from, to);
       if (selEnd > line.end) {
         // The selection continues past this line's end: show it at the line's end side.
@@ -400,8 +397,8 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
         spans.push_back(run->rtl ? glm::vec2{end - extra, end} : glm::vec2{end, end + extra});
       }
       for (const glm::vec2 span : spans) {
-        const float x0 = lineLeft + (span.x * field.size);
-        const float x1 = lineLeft + (span.y * field.size);
+        const float x0 = lineLeft + (span.x * field.options.size);
+        const float x1 = lineLeft + (span.y * field.options.size);
         if (x1 > x0) {
           renderer.drawBox({.center = {(x0 + x1) * 0.5F, y + (textHeight * 0.5F)},
                             .size = {x1 - x0, textHeight}, .color = colors.selection,
@@ -410,26 +407,24 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
       }
     }
     if (!content.empty()) {
-      renderer.drawText({.font = field.font.id(), .utf8 = content, .position = {lineLeft, y + ascent},
-                         .size = field.size, .color = colors.text, .layer = order.layer,
-                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.features});
+      renderer.drawText({.font = field.options.font.id(), .utf8 = content, .position = {lineLeft, y + ascent}, .size = field.options.size, .color = colors.text, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .features = field.options.features});
     }
     // What an input method is composing is underlined below the baseline, the clause being
     // converted twice as thick.
     if (composing) {
-      const std::size_t clauseStart = selStart + field.clauseStart;
-      const std::size_t clauseEnd = selStart + field.clauseEnd;
-      const float thin = std::max(1.0F, field.size / 14.0F);
-      const float under = y + ascent + (field.size * 0.12F);
+      const std::size_t clauseStart = selStart + field.state.clauseStart;
+      const std::size_t clauseEnd = selStart + field.state.clauseEnd;
+      const float thin = std::max(1.0F, field.options.size / 14.0F);
+      const float under = y + ascent + (field.options.size * 0.12F);
       const auto underline = [&](std::size_t from, std::size_t to, float thickness) {
         from = std::max(from, line.start);
         to = std::min(to, line.end);
         if (from >= to) {
           return;
         }
-        for (const glm::vec2 span : slugFont->shape(content, field.features)->spans(from - line.start, to - line.start)) {
-          renderer.drawBox({.center = {lineLeft + ((span.x + span.y) * 0.5F * field.size), under + (thickness * 0.5F)},
-                            .size = {(span.y - span.x) * field.size, thickness},
+        for (const glm::vec2 span : slugFont->shape(content, field.options.features)->spans(from - line.start, to - line.start)) {
+          renderer.drawBox({.center = {lineLeft + ((span.x + span.y) * 0.5F * field.options.size), under + (thickness * 0.5F)},
+                            .size = {(span.y - span.x) * field.options.size, thickness},
                             .color = colors.text,
                             .layer = order.layer,
                             .z = order.z,
@@ -441,18 +436,19 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
       };
       underline(selStart, clauseStart, thin);
       underline(clauseStart, clauseEnd, 2.0F * thin);
-      underline(clauseEnd, selStart + field.composition.size(), thin);
+      underline(clauseEnd, selStart + field.state.composition.size(), thin);
     }
   }
-  if (field.caretVisible) {
-    const std::size_t caret = textFieldShownCaret(field);
-    const std::size_t index = textFieldCaretLine(field, lines);
+  if (field.state.caretVisible) {
+    const std::size_t caret = detail::textFieldShownCaret(field);
+    const std::size_t index = detail::textFieldCaretLine(field, lines);
     const TextLine& line = lines[index];
     const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;
     const std::string_view caretLine = text.substr(line.start, line.end - line.start);
-    const float x = std::round((left + textFieldLineStart(field, caretLine) +
-                                caretX(*slugFont, caretLine, field.size, caret - line.start, field.features)) *
-                               scale) / scale;
+    const float x = std::round((left + detail::textFieldLineStart(field, caretLine) +
+                                caretX(*slugFont, caretLine, field.options.size, caret - line.start, field.options.features)) *
+                               scale) /
+                    scale;
     const float y = top + (static_cast<float>(index) * lineHeight);
     renderer.drawBox({.center = {x + 0.75F, y + (textHeight * 0.5F)}, .size = {1.5F, textHeight},
                       .color = colors.caret, .layer = order.layer, .z = order.z, .stack = order.stack,
@@ -696,7 +692,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
     const glm::vec4 color = themed != nullptr && themed->text ? themeOf(entity.world())[*themed->text] : text->color;
     submitTextVisual(*text, color, rect, world, order, clip, renderer);
   }
-  if (const TextField* field = entity.try_get<TextField>(); field != nullptr && rect != nullptr) {
+  if (const std::optional<detail::FieldView> field = detail::viewField(entity); field && rect != nullptr) {
     submitTextField(entity, *field, *rect, world, order, clip, renderer);
   }
   // A scroll container (or ClipsChildren) clips everything inside it to its rectangle; a
@@ -712,7 +708,7 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
     const EffectiveDrawOrder above{.layer = own.layer, .stack = own.stack, .z = own.z + kScrollbarZ};
     const EffectiveDrawOrder bar = pass != nullptr ? (*pass)(above) : above;
     for (int axis = 0; axis < 2; ++axis) {
-      const glm::vec4 thumb = scrollbarThumb(*scroll, axis);
+      const glm::vec4 thumb = scrollbarThumb(*scroll, entity.get<ScrollState>(), axis);
       if (thumb.z > 0.0F && thumb.w > 0.0F) {
         renderer.drawBox({.center = glm::vec2{thumb.x, thumb.y} + (glm::vec2{thumb.z, thumb.w} * 0.5F),
                           .size = {thumb.z, thumb.w},

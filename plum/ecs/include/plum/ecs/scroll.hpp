@@ -30,8 +30,12 @@ struct ScrollContainer {
   bool showScrollbars{true};  // also makes the bars draggable
   std::optional<glm::vec4> scrollbarColor{};  // unset: the theme's Scrollbar color
   bool smooth{true};  // ease towards new offsets (needs `seconds` in ScrollInteraction::update)
+};
 
-  // Maintained by updateLayout() / ScrollInteraction.
+/// Where a ScrollContainer is scrolled to. Added with the ScrollContainer, so it survives
+/// `set<ScrollContainer>(...)`. Set `offset` to jump; the rest is kept by layout and
+/// ScrollInteraction.
+struct ScrollState {
   glm::vec2 offset{0.0F};    // how far the content is scrolled (>= 0); set it to jump
   glm::vec2 content{0.0F};   // size of the laid-out content, padding included
   glm::vec2 viewport{0.0F};  // size of the container
@@ -137,7 +141,7 @@ bool scrollByPages(flecs::entity container, glm::vec2 pages);
 bool scrollToOffset(flecs::entity container, glm::vec2 offset);
 
 /// Places, sizes and shows/hides a container's ScrollbarTrack children (called by layout).
-void placeScrollbarTracks(flecs::entity container, const ScrollContainer& scroll);
+void placeScrollbarTracks(flecs::entity container, const ScrollContainer& scroll, const ScrollState& state);
 }  // namespace detail
 
 /// The clip that applies to `entity`'s visuals: the intersection of the rectangles of all
@@ -149,6 +153,6 @@ void placeScrollbarTracks(flecs::entity container, const ScrollContainer& scroll
 /// The thumb of a container's scrollbar along `axis` (0 = x, 1 = y) in the container's
 /// local space: (left, top, width, height). Zero size when the content fits. Wider while
 /// `barActive` (hovered or dragged).
-[[nodiscard]] glm::vec4 scrollbarThumb(const ScrollContainer& scroll, int axis);
+[[nodiscard]] glm::vec4 scrollbarThumb(const ScrollContainer& scroll, const ScrollState& state, int axis);
 
 }  // namespace plum

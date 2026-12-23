@@ -713,8 +713,8 @@ class LongTreeTest : public TreeViewTest {
     return glm::vec2{toTree * r.get<plum::WorldTransform2D>().matrix * glm::vec3{0.0F, 0.0F, 1.0F}}.y;
   }
   void scrollTo(float y) {
-    scroll.ensure<plum::ScrollContainer>().offset.y = y;
-    scroll.modified<plum::ScrollContainer>();
+    scroll.ensure<plum::ScrollState>().offset.y = y;
+    scroll.modified<plum::ScrollState>();
     frame();
   }
 
@@ -729,7 +729,7 @@ TEST_F(LongTreeTest, MakesRowsForTheItemsInViewAndKeepsTheFullHeight) {
   EXPECT_LE(rowCount(), inView + 9);  // the view and the rows kept below it
   EXPECT_GE(rowCount(), inView);
   // The scroll range is the whole list's: the rows not made are spacers of their height.
-  EXPECT_FLOAT_EQ(scroll.get<plum::ScrollContainer>().content.y, kItems * height);
+  EXPECT_FLOAT_EQ(scroll.get<plum::ScrollState>().content.y, kItems * height);
 
   scrollTo(500.0F * height);  // the middle
   EXPECT_FALSE(row(1).is_valid());
@@ -738,7 +738,7 @@ TEST_F(LongTreeTest, MakesRowsForTheItemsInViewAndKeepsTheFullHeight) {
   ASSERT_TRUE(row(508).is_valid());
   EXPECT_NEAR(topOf(row(508)), 507.0F * height, 0.5F);
   EXPECT_LE(rowCount(), inView + 18);
-  EXPECT_FLOAT_EQ(scroll.get<plum::ScrollContainer>().content.y, kItems * height);
+  EXPECT_FLOAT_EQ(scroll.get<plum::ScrollState>().content.y, kItems * height);
 
   scrollTo(1.0e6F);  // clamped to the end
   EXPECT_TRUE(row(kItems).is_valid());
@@ -782,7 +782,7 @@ TEST_F(LongTreeTest, TheSelectedRowStaysAndTheKeyboardReachesEveryItem) {
   EXPECT_EQ(selected(), static_cast<std::uint64_t>(kItems));
   ASSERT_TRUE(row(kItems).is_valid());
   EXPECT_EQ(focused(), row(kItems));
-  const plum::ScrollContainer& view = scroll.get<plum::ScrollContainer>();
+  const plum::ScrollState& view = scroll.get<plum::ScrollState>();
   EXPECT_FLOAT_EQ(view.offset.y, view.maxOffset().y);  // revealed
   press(Key::Up);
   frame();
@@ -802,7 +802,7 @@ TEST_F(LongTreeTest, ASelectionFromCodeIsScrolledIntoView) {
   };
   selectFromCode(700);
   ASSERT_TRUE(row(700).is_valid());
-  const plum::ScrollContainer& view = scroll.get<plum::ScrollContainer>();
+  const plum::ScrollState& view = scroll.get<plum::ScrollState>();
   const float top = topOf(row(700)) - view.offset.y;  // in the container's view
   EXPECT_GE(top, -0.5F);
   EXPECT_LE(top + height, 200.0F + 0.5F);
@@ -822,7 +822,7 @@ TEST_F(LongTreeTest, ASelectionFromCodeIsScrolledIntoViewInATurnedList) {
   frame();
   ASSERT_TRUE(row(400).is_valid());
   const float height = row(400).get<LayoutRect>().size.y;
-  const float top = topOf(row(400)) - scroll.get<plum::ScrollContainer>().offset.y;
+  const float top = topOf(row(400)) - scroll.get<plum::ScrollState>().offset.y;
   EXPECT_GE(top, -0.5F);
   EXPECT_LE(top + height, 200.0F + 0.5F);
 }
@@ -861,17 +861,17 @@ TEST_F(LongTreeTest, ADragScrollsAtTheEdgesAndDropsOnlyInView) {
     frame({.position = inView(5)});
     hold(inView(5));
     hold(inView(100));
-    EXPECT_EQ(scroll.get<plum::ScrollContainer>().offset.y, 0.0F);
+    EXPECT_EQ(scroll.get<plum::ScrollState>().offset.y, 0.0F);
     hold(inView(198));
     for (int i = 0; i < 40; ++i) {
       hold(inView(198));
     }
-    const float scrolled = scroll.get<plum::ScrollContainer>().offset.y;
+    const float scrolled = scroll.get<plum::ScrollState>().offset.y;
     EXPECT_GT(scrolled, 400.0F);
     EXPECT_EQ(row(1), dragged) << "kept, though far out of view";
     hold(inView(100));
     hold(inView(100));
-    EXPECT_EQ(scroll.get<plum::ScrollContainer>().offset.y, scrolled);
+    EXPECT_EQ(scroll.get<plum::ScrollState>().offset.y, scrolled);
     release(inView(100));
     ASSERT_EQ(drops.size(), 1U);
     EXPECT_EQ(drops[0].key, 1U);
@@ -883,12 +883,12 @@ TEST_F(LongTreeTest, ADragScrollsAtTheEdgesAndDropsOnlyInView) {
     release(inView(230));
     EXPECT_EQ(drops.size(), 1U);
     // Nor does the list go on scrolling for a press that is no drag.
-    const float before = scroll.get<plum::ScrollContainer>().offset.y;
+    const float before = scroll.get<plum::ScrollState>().offset.y;
     seconds += 1.0F;
     hold(inView(195));
     hold(inView(195));
     release(inView(195));
-    EXPECT_EQ(scroll.get<plum::ScrollContainer>().offset.y, before);
+    EXPECT_EQ(scroll.get<plum::ScrollState>().offset.y, before);
   }
 }
 
@@ -1417,12 +1417,12 @@ TEST_F(SeveralInTreeTest, AltArrowsAreNoTapOfAltAndLeaveTextFieldsTheirWords) {
   EXPECT_TRUE(bar.is_alive());
 
   plum::setShortcutStyle(world, plum::ShortcutStyle::Mac);
-  field.ensure<plum::TextField>().editor.setText("one two");
+  field.ensure<plum::TextField>().text = "one two";
   field.modified<plum::TextField>();
   ui.focus().focus(field);
   press(Key::Left, kAlt);
   type(U"x");
-  EXPECT_EQ(field.get<plum::TextField>().editor.text(), "one xtwo");
+  EXPECT_EQ(field.get<plum::TextField>().text, "one xtwo");
   EXPECT_EQ(drops.size(), 1U);
 }
 
@@ -1479,7 +1479,7 @@ TEST_F(LongTreeTest, AnItemMovedByKeysStaysInView) {
   frame();
   EXPECT_EQ(tree.get<TreeView>().items[42].key, 3U);
   const float top = topOf(row(3));
-  const float offset = scroll.get<plum::ScrollContainer>().offset.y;
+  const float offset = scroll.get<plum::ScrollState>().offset.y;
   EXPECT_GE(top, offset);
   EXPECT_LE(top + row(3).get<LayoutRect>().size.y, offset + 200.5F);
   EXPECT_EQ(focused(), row(3));

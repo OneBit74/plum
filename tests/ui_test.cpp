@@ -288,7 +288,7 @@ TEST_F(LayoutReuseTest, TheViewportAndScrollingLayOutAgain) {
   a.set<plum::ScrollContainer>({});
   a.ensure<LayoutItem>().height = SizeRule::fixed(20);
   frame();
-  a.ensure<plum::ScrollContainer>().offset.y = 5;
+  a.ensure<plum::ScrollState>().offset.y = 5;
   EXPECT_EQ(laidOutByAFrame(), 1U);
 }
 
@@ -340,7 +340,7 @@ TEST_F(UiSystemTest, PopupsOpenAndCloseInTheFrameOfTheClickOrKey) {
   const glm::vec2 onDropdown = glm::vec2{dropdown.get<plum::WorldTransform2D>().matrix[2]} + glm::vec2{20, 12};
   frame({.position = onDropdown, .primaryDown = true});
   frame({.position = onDropdown});  // the click
-  const flecs::entity list = dropdown.get<plum::Dropdown>().popup;
+  const flecs::entity list = dropdown.get<plum::DropdownState>().popup;
   EXPECT_TRUE(placed(list));  // laid out and placed for this frame's drawing
   const plum::KeyEvent escape{.key = plum::Key::Escape, .action = plum::KeyAction::Press};
   frame({.position = onDropdown}, {escape});
@@ -348,7 +348,7 @@ TEST_F(UiSystemTest, PopupsOpenAndCloseInTheFrameOfTheClickOrKey) {
 
   const glm::vec2 onRow = glm::vec2{row.get<plum::WorldTransform2D>().matrix[2]} + glm::vec2{10, 10};
   frame({.position = onRow, .secondaryPresses = {onRow}});
-  const flecs::entity menu = row.get<plum::ContextMenu>().popup;
+  const flecs::entity menu = row.get<plum::ContextMenuState>().popup;
   EXPECT_TRUE(placed(menu));
   frame({.position = onRow}, {escape});
   EXPECT_FALSE(menu.is_alive());

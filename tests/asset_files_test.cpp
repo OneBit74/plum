@@ -333,7 +333,7 @@ TEST_F(AssetWatchTest, AChangedFontIsLaidOutAnew) {
   EXPECT_NE(text.get<LayoutRect>().size.x, before.x);
   EXPECT_NE(text.get<LayoutRect>().size.y, before.y) << "the line metrics";
   EXPECT_NE(field.get<LayoutRect>().size.y, fieldHeight);
-  EXPECT_EQ(field.get<TextField>().fontData, text.get<TextVisual>().font.font());
+  EXPECT_EQ(field.get<TextFieldState>().fontData, text.get<TextVisual>().font.font());
   EXPECT_EQ(layoutMismatchesInProcess(), mismatches) << "nothing kept from before";
 }
 

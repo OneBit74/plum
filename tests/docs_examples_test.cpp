@@ -325,16 +325,16 @@ TEST_F(RecipeTest, WidgetsWork) {
   step({press(plum::Key::Enter)});                           // opens
   step({press(plum::Key::Down), press(plum::Key::Enter)});  // Medium -> High
   EXPECT_EQ(text(status), "Quality 2");
-  EXPECT_FALSE(dropdown.get<plum::Dropdown>().open);
+  EXPECT_FALSE(dropdown.get<plum::DropdownState>().open);
 }
 
 TEST_F(RecipeTest, TheColorPickerShowsAndTakesHex) {
   build("color-picker");
   const flecs::entity picker = first([](flecs::entity e) { return e.has<plum::ColorPicker>(); });
   step();
-  const flecs::entity hex = picker.get<plum::ColorPicker>().hex;
-  EXPECT_EQ(hex.get<plum::TextField>().text(), plum::colorToHex(picker.get<plum::ColorPicker>().color, true));
-  hex.ensure<plum::TextField>().editor.setText("#00FF00");
+  const flecs::entity hex = picker.get<plum::ColorPickerState>().hex;
+  EXPECT_EQ(hex.get<plum::TextField>().text, plum::colorToHex(picker.get<plum::ColorPicker>().color, true));
+  hex.ensure<plum::TextField>().text = "#00FF00";
   hex.emit<plum::TextChanged>();
   // The example makes the picked color the theme's accent.
   EXPECT_EQ(glm::vec3(plum::themeOf(world)[plum::ThemeColor::Accent]), glm::vec3(0, 1, 0));
@@ -352,7 +352,7 @@ TEST_F(RecipeTest, TheListScrollsWithTheWheel) {
   build("recipe-scrolling");
   const flecs::entity list = first([](flecs::entity e) { return e.has<plum::ScrollContainer>(); });
   step({}, {.position = at(list, {20, 20}), .inside = true, .wheel = {0.0F, -1.0F}});
-  EXPECT_GT(list.get<plum::ScrollContainer>().offset.y, 0.0F);
+  EXPECT_GT(list.get<plum::ScrollState>().offset.y, 0.0F);
 }
 
 TEST_F(RecipeTest, FontsByPathAreLoadedAndShared) {
@@ -486,7 +486,7 @@ TEST_F(RecipeTest, AMenuBarEditsAndShowsACheckMark) {
   const flecs::entity bar = first([](flecs::entity e) { return e.has<plum::MenuBar>(); });
   const flecs::entity field = first([](flecs::entity e) { return e.has<plum::TextField>(); });
   const flecs::entity count = first([](flecs::entity e) { return e.has<plum::TextVisual>() && text(e) == "Word count: 0"; });
-  field.ensure<plum::TextField>().editor.setText("some text");
+  field.ensure<plum::TextField>().text = "some text";
   const auto shortcut = [this](plum::Shortcut keys) {
     step({plum::keyOf(keys, plum::shortcutStyleOf(world))});
     step();
@@ -497,11 +497,11 @@ TEST_F(RecipeTest, AMenuBarEditsAndShowsACheckMark) {
   shortcut({.key = plum::Key::L, .shift = true});
   EXPECT_FALSE(count.has<plum::Hidden>());
   // File > New with the pointer and the keyboard.
-  click(center(bar.get<plum::MenuBar>().titles.front()));
+  click(center(bar.get<plum::MenuBarState>().titles.front()));
   step();
   step({press(plum::Key::Down)});
   step({press(plum::Key::Enter)});
-  EXPECT_EQ(field.get<plum::TextField>().text(), "");
+  EXPECT_EQ(field.get<plum::TextField>().text, "");
 }
 
 TEST_F(RecipeTest, FileDialogsOpenAndSaveANote) {
@@ -614,7 +614,7 @@ TEST_F(RecipeTest, AListKeptInAStateAddsChecksOffAndRemovesRowsByKey) {
   click(center(field));
   step({plum::TextEvent{U'T'}, plum::TextEvent{U'e'}, plum::TextEvent{U'a'}, press(plum::Key::Enter)});
   EXPECT_EQ(labels().back(), "Tea");
-  EXPECT_EQ(field.get<plum::TextField>().text(), "");
+  EXPECT_EQ(field.get<plum::TextField>().text, "");
   EXPECT_EQ(text(left), "3 left");
 
   // Checking a row off changes its item in the list.

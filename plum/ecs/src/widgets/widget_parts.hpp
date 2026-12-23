@@ -163,12 +163,21 @@ enum class WidgetUse : std::uint8_t { IsTheWidget,
                                       Attached };
 
 // Everything the engine has to know of a widget type, but for its step in updateWidgets()
-// (their order matters). `Ready`: its set-up marker.
-template <typename Widget, typename Ready>
+// (their order matters). `Ready`: its set-up marker. `State`: what the widget keeps for itself
+// (what is open, its parts). A component of its own, there from the moment the widget's is, so
+// a program that replaces the options (`set<Widget>(...)`) does not take it away. Copies and
+// templates leave it out: it names the original's parts.
+template <typename Widget, typename Ready, typename State = void>
 void registerWidget(flecs::world& world, WidgetUse use = WidgetUse::IsTheWidget) {
   flecs::component<Widget> widget = world.component<Widget>();
   widget.template add<MakesParts>();  // at set-up: copies make them again (cloneSubtree)
   world.component<Ready>();
+  if constexpr (!std::is_void_v<State>) {
+    widget.add(flecs::With, world.component<State>());
+    world.observer<const State>().event(flecs::OnSet).each([](flecs::entity e, const State&) {
+      e.world().get_world().template ensure<WidgetsChanged>().pending = true;
+    });
+  }
   if (use == WidgetUse::IsTheWidget) {
     widget.add(flecs::With, world.component<Transform2D>());
     widget.template add<WidgetKind>();
@@ -225,6 +234,11 @@ void placeKnob(flecs::entity slider, const Slider& s);
 struct DropdownShownHighlight {
   int index{-2};
 };
+// On a dropdown's popup: what its rows were made from. Other options: the list is made again.
+struct DropdownRows {
+  std::vector<std::string> options{};
+  std::vector<DropdownGroup> groups{};
+};
 void setUpDropdown(flecs::entity dropdown);
 void updateDropdown(flecs::entity dropdown, const IRenderer& renderer);
 
@@ -238,7 +252,7 @@ struct ColorPartOf {
   ColorPart part{ColorPart::Field};
 };
 // The user's change of one part, 0..1 (Field: saturation along x, value along y).
-glm::vec2 colorPartValue(const ColorPicker& picker, ColorPart part);
+glm::vec2 colorPartValue(flecs::entity picker, ColorPart part);
 void setColorPartValue(flecs::entity picker, ColorPart part, glm::vec2 value);
 void setUpColorPicker(flecs::entity picker);
 void updateColorPicker(flecs::entity picker);
@@ -384,6 +398,16 @@ void updateRadioGroup(flecs::entity group);
 
 // tree_view.cpp
 struct TreeViewReady {};
+// On a TreeView: what was typed and clicked last.
+struct TreeViewState {
+  std::string search{};    // type-to-search letters so far
+  double lastTyped{-1.0};  // widget clock seconds of the last letter
+  std::uint64_t lastClickKey{0};
+  double lastClickTime{-1.0};
+  // The row to focus once it exists (focus follows the selection a frame later; further keys
+  // in the same frame count from here).
+  std::optional<std::uint64_t> pendingFocus{};
+};
 // A drag of a row of a draggable TreeView, on the tree (always there, so handlers write it
 // in place): whether a press is held, the item, where the press was (window pixels),
 // whether it has moved far enough to be a drag, whether Escape ended that drag (the press is

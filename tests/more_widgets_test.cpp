@@ -432,32 +432,33 @@ class NumberFieldTest : public MoreWidgetsTest {
     frame();
     frame();
   }
-  const plum::NumberField& state() { return number.get<plum::NumberField>(); }
-  std::string text() { return state().field.get<plum::TextField>().text(); }
+  const plum::NumberField& options() { return number.get<plum::NumberField>(); }
+  const plum::NumberFieldState& state() { return number.get<plum::NumberFieldState>(); }
+  std::string text() { return state().field.get<plum::TextField>().text; }
 
   flecs::entity number;
   std::vector<float> values;
 };
 
 TEST_F(NumberFieldTest, StartsSnappedAndShowsItsValue) {
-  EXPECT_EQ(state().value, 6.0F);  // 5 snapped to steps of 2 from 0 (round half away from zero)
+  EXPECT_EQ(options().value, 6.0F);  // 5 snapped to steps of 2 from 0 (round half away from zero)
   EXPECT_EQ(text(), "6");
 }
 
 TEST_F(NumberFieldTest, ButtonsAndKeysStepWithinTheLimits) {
   click(center(state().plus));
-  EXPECT_EQ(state().value, 8.0F);
+  EXPECT_EQ(options().value, 8.0F);
   click(center(state().plus));
   click(center(state().plus));  // clamped at 10
-  EXPECT_EQ(state().value, 10.0F);
+  EXPECT_EQ(options().value, 10.0F);
   EXPECT_EQ(text(), "10");
   ui.focus().focus(state().field);
   press(Key::Down);
-  EXPECT_EQ(state().value, 8.0F);
+  EXPECT_EQ(options().value, 8.0F);
   for (int i = 0; i < 6; ++i) {
     press(Key::Down);  // clamped at 0
   }
-  EXPECT_EQ(state().value, 0.0F);
+  EXPECT_EQ(options().value, 0.0F);
   EXPECT_EQ(values, (std::vector<float>{8, 10, 8, 6, 4, 2, 0}));
 }
 
@@ -468,12 +469,12 @@ TEST_F(NumberFieldTest, TypedTextAppliesOnEnterAndInvalidTextGoesBack) {
   press(Key::Backspace);
   type(U"3");
   press(Key::Enter);
-  EXPECT_EQ(state().value, 4.0F);  // 3 snaps to 4
+  EXPECT_EQ(options().value, 4.0F);  // 3 snaps to 4
   EXPECT_EQ(text(), "4");
   press(Key::Backspace);
   type(U"-");
   press(Key::Enter);  // "-" is not a number
-  EXPECT_EQ(state().value, 4.0F);
+  EXPECT_EQ(options().value, 4.0F);
   EXPECT_EQ(text(), "4");
 }
 
@@ -482,11 +483,11 @@ TEST_F(NumberFieldTest, DecimalsAndChangesFromCode) {
       {.value = 0.25F, .step = 0.05F, .decimals = 2});
   frame();
   frame();
-  const plum::NumberField& n = other.get<plum::NumberField>();
-  EXPECT_EQ(n.field.get<plum::TextField>().text(), "0.25");
+  const plum::NumberFieldState& n = other.get<plum::NumberFieldState>();
+  EXPECT_EQ(n.field.get<plum::TextField>().text, "0.25");
   other.ensure<plum::NumberField>().value = 1.5F;
   frame();
-  EXPECT_EQ(n.field.get<plum::TextField>().text(), "1.50");
+  EXPECT_EQ(n.field.get<plum::TextField>().text, "1.50");
 }
 
 TEST_F(NumberFieldTest, DraggingSidewaysChangesTheValueUnlessTheTextIsEdited) {
@@ -509,13 +510,13 @@ TEST_F(NumberFieldTest, DraggingSidewaysChangesTheValueUnlessTheTextIsEdited) {
   EXPECT_TRUE(values.empty());
   hold(at(5));   // the drag starts at 4
   hold(at(13));  // two steps of 2 (4 px each)
-  EXPECT_EQ(state().value, 10.0F);
+  EXPECT_EQ(options().value, 10.0F);
   hold(at(60));
   hold(at(56));  // turning back acts at once
-  EXPECT_EQ(state().value, 8.0F);
+  EXPECT_EQ(options().value, 8.0F);
   EXPECT_EQ(text(), "8");
   frame({.position = at(56)});
-  EXPECT_EQ(state().value, 8.0F);
+  EXPECT_EQ(options().value, 8.0F);
   EXPECT_FALSE(ui.focus().focused().is_valid());
   EXPECT_EQ(values, (std::vector<float>{10, 8}));
 
@@ -523,21 +524,21 @@ TEST_F(NumberFieldTest, DraggingSidewaysChangesTheValueUnlessTheTextIsEdited) {
   hold(at(0));
   hold(at(-5));
   hold(at(-13), {.alt = true});  // a fifth of a step
-  EXPECT_EQ(state().value, 8.0F);
+  EXPECT_EQ(options().value, 8.0F);
   hold(at(-32));
-  EXPECT_LT(state().value, 6.0F);
+  EXPECT_LT(options().value, 6.0F);
   frame({.position = at(-32), .primaryDown = true}, {KeyEvent{.key = Key::Escape, .action = KeyAction::Press}});
-  EXPECT_EQ(state().value, 8.0F);
+  EXPECT_EQ(options().value, 8.0F);
   hold(at(-60));
   frame({.position = at(-60)});
-  EXPECT_EQ(state().value, 8.0F);
+  EXPECT_EQ(options().value, 8.0F);
 
   // A click edits; a drag then selects text and changes nothing.
   click(at(0));
   ASSERT_EQ(ui.focus().focused(), field);
   hold(at(-30));
   hold(at(35));
-  EXPECT_EQ(state().value, 8.0F);
+  EXPECT_EQ(options().value, 8.0F);
   frame({.position = at(35)});
   EXPECT_EQ(ui.focus().focused(), field);
 }
@@ -559,7 +560,7 @@ TEST_F(MoreWidgetsTest, AProgressBarFillsToItsValue) {
   frame();
   frame();
   EXPECT_EQ(bar.get<LayoutRect>().size, glm::vec2(300, 6));  // grows across, 6 high
-  const plum::ProgressBar& p = bar.get<plum::ProgressBar>();
+  const plum::ProgressBarState& p = bar.get<plum::ProgressBarState>();
   EXPECT_EQ(p.fill.get<plum::BoxVisual>().size, glm::vec2(75, 6));
   bar.ensure<plum::ProgressBar>().value = 2.0F;  // clamped
   frame();
@@ -575,7 +576,7 @@ TEST_F(MoreWidgetsTest, AnIndeterminateBarSweepsInsideItsTrack) {
   std::vector<float> starts;
   for (float t = 0.1F; t < 1.4F; t += 0.2F) {
     frame({}, {}, t);
-    const flecs::entity fill = bar.get<plum::ProgressBar>().fill;
+    const flecs::entity fill = bar.get<plum::ProgressBarState>().fill;
     if (fill.has<plum::Hidden>()) {
       continue;
     }

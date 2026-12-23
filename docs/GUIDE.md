@@ -1061,8 +1061,10 @@ How to read the field tables:
 - Positions and sizes are logical pixels (see [Conventions](#conventions)).
 - `optional<T>` (`std::optional`) fields are unset by default; for colors, unset means "use
   the theme".
-- Fields listed under **State** are maintained by the engine. Read them if useful, but do
-  not set them unless the row says so.
+- **State** is what a widget keeps for itself: what is open, where it is scrolled, its parts. It is
+  a component of its own (`Dropdown` has `DropdownState`), added with the widget, so options can
+  be replaced as a whole at any time (`entity.set<Dropdown>({...})`) without losing it. Read it if
+  useful, but do not set it unless the text says so.
 
 Components by area:
 [scene](#scene-and-transforms) ·
@@ -2106,11 +2108,13 @@ An editable text, single- or multi-line. Adds `Interactive`, `Focusable` and
 of its own it gets the theme's background: `BoxVisual` + `Themed{.box = Field, .radius =
 Control}`; give it a `BoxVisual` for another one.
 Fit size: the placeholder's width (multi-line: at most 12 em, and the placeholder wraps)
-by `rows` lines, never the typed text. Read the text with `get<TextField>().text()`; set it
-with `ensure<TextField>().editor.setText(...)`.
+by `rows` lines, never the typed text. `text` is what is typed: read it, set it
+(followed by `modified<TextField>()`, as with any component), or bind it:
+`bind(e, &TextField::text, name)`.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
+| `text` | `std::string` | empty | What is typed; follows every edit. Set from code, the caret goes to its end and the undo history starts anew (no `TextChanged`). |
 | `fontPath` | `std::string` | empty | Font file, as in `TextVisual`. |
 | `font` | `FontHandle` | empty | Font used when `fontPath` is empty; with neither, the default font. |
 | `size` | `float` | `16` | Text size, pixels per em. |
@@ -2129,18 +2133,15 @@ with `ensure<TextField>().editor.setText(...)`.
 | `accepts` | `std::function<bool(char32_t)>` | empty (all) | Filter for typed and pasted characters; others are dropped. Presets: `plum::textFilters::digits`, `decimal`, `hexDigits`. |
 | `password` | `bool` | `false` | One bullet per character; copy and cut are refused. Forces single-line. |
 
-**State:** `editor` (`TextEditor`: the text, caret, selection and undo history;
-`editor.setText(...)` replaces the text, `editor.undo()`/`redo()` work in code); the
-fields after it (`lines`, `scroll`, `scrollRange`, ...) are internal.
-`textFieldScrollbarThumb` / `textFieldCanScroll` expose a multi-line field's scrollbar.
+**State** (`TextFieldState`): `editor` (`TextEditor`: caret, selection and undo history;
+`editor.selectAll()`, `moveTo()`, `undo()` and `redo()` work in code, and `text` follows with the next
+update); the fields after it (`lines`, `scroll`, `scrollRange`, ...) are for reading.
 
 <!-- guide-example: form -->
 ```cpp
 const flecs::entity window =
     plum::makeWindow(root, {.width = plum::SizeRule::fixed(300), .gap = 8, .title = "Profile"});
-const flecs::entity name =
-    plum::spawn(window, plum::TextField{.size = 15, .placeholder = "Name"});
-name.ensure<plum::TextField>().editor.setText("Ada Lovelace");
+plum::spawn(window, plum::TextField{.text = "Ada Lovelace", .size = 15, .placeholder = "Name"});
 plum::spawn(window, plum::TextField{.size = 15, .placeholder = "Password", .password = true});
 plum::spawn(window,
             plum::TextField{.size = 15, .placeholder = "About you (several lines)", .multiline = true, .rows = 3});
@@ -2236,11 +2237,11 @@ outside their clip are dropped before sorting.
 | `scrollbarColor` | `optional<vec4>` | unset | Thumb color; unset: theme `Scrollbar`. |
 | `smooth` | `bool` | `true` | Ease towards new offsets (about 0.15 s); needs `seconds` in `ScrollInteraction::update`. |
 
-**State** (written by `updateLayout` and `ScrollInteraction`):
+**State** (`ScrollState`, written by `updateLayout` and `ScrollInteraction`):
 
 | Field | Type | Meaning |
 |---|---|---|
-| `offset` | `vec2` | How far the content is scrolled (>= 0). You may set it to jump. |
+| `offset` | `vec2` | How far the content is scrolled (>= 0). Set it to jump: `list.ensure<ScrollState>().offset.y = 0`. |
 | `content` | `vec2` | Size of the laid-out content, padding included. |
 | `viewport` | `vec2` | Size of the container. |
 | `target` | `vec2` | Where a smooth scroll is heading (valid while `animating`). |
@@ -3554,7 +3555,11 @@ Handlers that open a window or delete the row's ancestors queue that work with
 | `items` | `std::vector<MenuItem>` | `{}` | `MenuItem{label, enabled, checked, separator, submenu, shortcut, id, role}` (`platform/menu.hpp`; the last three: see [`MenuBar`](#menubar), here a shortcut is only shown); disabled items are dim and cannot be chosen; a `checked` item shows a check mark (it follows the field while the menu is open, e.g. through `bindWith<ContextMenu>`); a `separator` is a line (its other fields are not used); a non-empty `submenu` makes the item open those items instead of being chosen. No items: no menu. |
 | `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
 | `submenuDelay` | `float` | `0.25` | Seconds the pointer rests on a row before submenus open or close (animation clock; `0`: at once). |
-| `open`, `at`, `highlighted`, `popup`, `submenus`, `lastHovered`, `pending*`, `aimFrom` | | | Maintained by the widget. `submenus`: the open submenus from the top menu inward, `OpenSubmenu{item, highlighted, popup}`. Popups carry `ContextMenuPopup{owner, level}` (0: the top menu), their rows `ContextMenuItem{index, level}`, separators also `MenuSeparator`. |
+
+**State** (`ContextMenuState`): `open`, `at`, `highlighted`, `popup`, `submenus` (the open submenus from the top
+menu inward, `OpenSubmenu{item, highlighted, popup}`) and what following the pointer needs. Popups carry
+`ContextMenuPopup{owner, level}` (0: the top menu), their rows `ContextMenuItem{index, level}`, separators
+also `MenuSeparator`. Other `items` while the menu is open show at once; without any it closes.
 
 #### `MenuBar`
 
@@ -3571,7 +3576,9 @@ followed by `modified<MenuBar>()`; `findMenuItem(menus, id)` finds an item. See 
 | `menus` | `std::vector<MenuItem>` | `{}` | The menus in the bar, each with its items in `submenu`. A disabled or empty menu does not open. |
 | `size` | `float` | `0` | Text size in the window; `0` = the theme's `textSize`. |
 | `inWindow` | `bool` | `false` | In the window also where the system has a menu bar (games, tests). |
-| `titles`, `restoreFocus`, `lastHovered`, `inSystemMenu` | | | Maintained by the widget (change a field, not the whole component, once it is set up). Titles carry `MenuBarTitle{bar, index}`. |
+
+**State** (`MenuBarState`): `titles` (one per menu; they carry `MenuBarTitle{bar, index}`), `restoreFocus`,
+`lastHovered`, `inSystemMenu` (it is `Hidden` because the system's menu bar shows it).
 
 A click on a title opens its menu, a second one closes it. While one is open, hovering another
 title moves on, as do Left and Right (Right opens a submenu first). F10, or on Windows, Linux and
@@ -3667,8 +3674,8 @@ other). The selected option has a check mark.
 | `textColor` | `optional<vec4>` | unset | Unset: theme `Text`. |
 | `highlightColor` | `optional<vec4>` | unset | Highlighted row; unset: theme `Accent`. |
 
-**State:** `open`, `highlighted`, `popup`, `label`, `search`, `lastTyped`. The popup
-window carries `DropdownPopup{owner}` (the dropdown) and each row `DropdownOption{index}`.
+**State** (`DropdownState`): `open` (set it, followed by `modified<DropdownState>()`, to open or close
+the list from code), `highlighted`, `popup`, `label`, `search`, `lastTyped`. The popup window carries `DropdownPopup{owner}` (the dropdown) and each row `DropdownOption{index}`.
 
 <!-- guide-example: slider-dropdown -->
 ```cpp
@@ -3677,7 +3684,8 @@ const flecs::entity window =
 plum::spawn(window,
             plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fixed(6)},
             plum::Slider{.value = 70, .min = 0, .max = 100});
-plum::spawn(window, plum::Dropdown{.options = {"Speakers", "Headphones", "HDMI"}, .selected = 1, .open = true});
+plum::spawn(window, plum::Dropdown{.options = {"Speakers", "Headphones", "HDMI"}, .selected = 1},
+            plum::DropdownState{.open = true});
 ```
 
 <img src="images/slider-dropdown.png" width="324" alt="A slider and an open dropdown">
@@ -3702,7 +3710,7 @@ frame.
 | `alpha` | `bool` | `true` | Shows the alpha bar and uses `#RRGGBBAA`. |
 | `size` | `float` | `160` | Width of the field and bars, height of the field. |
 
-**State:** `hsv`, `shown` and the part entities. Helpers: `hsvToRgb`, `rgbToHsv`,
+**State** (`ColorPickerState`): `hsv`, `shown` and the part entities. Helpers: `hsvToRgb`, `rgbToHsv`,
 `colorToHex`, `colorFromHex`.
 
 <!-- guide-example: color-picker -->
@@ -3917,7 +3925,8 @@ code unless it is being edited.
 | `scrub` | `bool` | `false` | Dragging sideways on the text changes the value: a `step` (1 without one) per 4 px, ten times faster with Shift, ten times slower with Alt; Escape brings the old value back. A click still edits the text, and while it is edited a drag selects text. The Inspector's number fields do this. |
 | `width` | `float` | `72` | Width of the text field. |
 | `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
-| `field`, `minus`, `plus` | `flecs::entity` | | The parts (maintained by the widget; no `minus`/`plus` without buttons). |
+
+**State** (`NumberFieldState`): `field`, `minus`, `plus`, the parts (no `minus`/`plus` without buttons).
 
 #### `ProgressBar`
 
@@ -4675,7 +4684,7 @@ const flecs::entity name =
     plum::spawn(panel, plum::TextField{.size = 15.0F, .placeholder = "your name"});
 // The observer gets the field itself as `self`; only the greeting is captured.
 name.observe<plum::TextSubmitted>([greeting](flecs::entity self) {  // Enter
-  greeting.ensure<plum::TextVisual>().text = "Hello, " + self.get<plum::TextField>().text() + "!";
+  greeting.ensure<plum::TextVisual>().text = "Hello, " + self.get<plum::TextField>().text + "!";
 });
 // Multi-line: .multiline = true, .rows = 4
 ```
@@ -5209,7 +5218,7 @@ const flecs::entity count = plum::makeLabel(window, "Word count: 0", 0.0F, plum:
 // Clicks, keys and shortcuts, in either menu bar, arrive here.
 bar.observe<plum::MenuChosen>([text, count](flecs::entity self, plum::MenuChosen& chosen) {
   if (chosen.id == "file.new") {
-    text.ensure<plum::TextField>().editor.setText("");
+    text.ensure<plum::TextField>().text = "";
     text.modified<plum::TextField>();
   } else if (chosen.id == "view.count") {
     plum::MenuItem& item = *plum::findMenuItem(self.ensure<plum::MenuBar>().menus, "view.count");
@@ -5246,8 +5255,8 @@ const flecs::entity field = plum::spawn(window, plum::TextField{.placeholder = "
 field.observe<plum::TextSubmitted>([field, errands, nextId] {
   const int id = nextId.peek();
   nextId.set(id + 1);
-  errands.mutate([&](std::vector<Errand>& v) { v.push_back({id, field.get<plum::TextField>().text()}); });
-  field.ensure<plum::TextField>().editor.setText("");
+  errands.mutate([&](std::vector<Errand>& v) { v.push_back({id, field.get<plum::TextField>().text}); });
+  field.ensure<plum::TextField>().text = "";
   field.modified<plum::TextField>();
 });
 

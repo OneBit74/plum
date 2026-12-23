@@ -65,9 +65,7 @@ flecs::entity form(flecs::entity root) {
   // guide:begin form
   const flecs::entity window =
       plum::makeWindow(root, {.width = plum::SizeRule::fixed(300), .gap = 8, .title = "Profile"});
-  const flecs::entity name =
-      plum::spawn(window, plum::TextField{.size = 15, .placeholder = "Name"});
-  name.ensure<plum::TextField>().editor.setText("Ada Lovelace");
+  plum::spawn(window, plum::TextField{.text = "Ada Lovelace", .size = 15, .placeholder = "Name"});
   plum::spawn(window, plum::TextField{.size = 15, .placeholder = "Password", .password = true});
   plum::spawn(window,
               plum::TextField{.size = 15, .placeholder = "About you (several lines)", .multiline = true, .rows = 3});
@@ -207,8 +205,8 @@ flecs::entity contextMenu(flecs::entity root) {
   // guide:end
   // The picture shows it open, with its submenu.
   plum::openContextMenu(row, {150, 75});
-  row.ensure<plum::ContextMenu>().submenus = {{.item = 1, .highlighted = 1}};
-  row.ensure<plum::ContextMenu>().highlighted = 1;
+  row.ensure<plum::ContextMenuState>().submenus = {{.item = 1, .highlighted = 1}};
+  row.ensure<plum::ContextMenuState>().highlighted = 1;
   (void)world;
   return window;
 }
@@ -220,7 +218,8 @@ flecs::entity sliderAndDropdown(flecs::entity root) {
   plum::spawn(window,
               plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fixed(6)},
               plum::Slider{.value = 70, .min = 0, .max = 100});
-  plum::spawn(window, plum::Dropdown{.options = {"Speakers", "Headphones", "HDMI"}, .selected = 1, .open = true});
+  plum::spawn(window, plum::Dropdown{.options = {"Speakers", "Headphones", "HDMI"}, .selected = 1},
+              plum::DropdownState{.open = true});
   // guide:end
   return window;
 }
@@ -473,7 +472,7 @@ flecs::entity recipeTextField(flecs::entity root) {
       plum::spawn(panel, plum::TextField{.size = 15.0F, .placeholder = "your name"});
   // The observer gets the field itself as `self`; only the greeting is captured.
   name.observe<plum::TextSubmitted>([greeting](flecs::entity self) {  // Enter
-    greeting.ensure<plum::TextVisual>().text = "Hello, " + self.get<plum::TextField>().text() + "!";
+    greeting.ensure<plum::TextVisual>().text = "Hello, " + self.get<plum::TextField>().text + "!";
   });
   // Multi-line: .multiline = true, .rows = 4
   // guide:end
@@ -790,7 +789,7 @@ flecs::entity recipeMenuBar(flecs::entity root) {
   // Clicks, keys and shortcuts, in either menu bar, arrive here.
   bar.observe<plum::MenuChosen>([text, count](flecs::entity self, plum::MenuChosen& chosen) {
     if (chosen.id == "file.new") {
-      text.ensure<plum::TextField>().editor.setText("");
+      text.ensure<plum::TextField>().text = "";
       text.modified<plum::TextField>();
     } else if (chosen.id == "view.count") {
       plum::MenuItem& item = *plum::findMenuItem(self.ensure<plum::MenuBar>().menus, "view.count");
@@ -820,8 +819,8 @@ flecs::entity recipeList(flecs::entity root) {
   field.observe<plum::TextSubmitted>([field, errands, nextId] {
     const int id = nextId.peek();
     nextId.set(id + 1);
-    errands.mutate([&](std::vector<Errand>& v) { v.push_back({id, field.get<plum::TextField>().text()}); });
-    field.ensure<plum::TextField>().editor.setText("");
+    errands.mutate([&](std::vector<Errand>& v) { v.push_back({id, field.get<plum::TextField>().text}); });
+    field.ensure<plum::TextField>().text = "";
     field.modified<plum::TextField>();
   });
 

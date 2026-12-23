@@ -43,8 +43,8 @@ TEST_F(AccessibilityTest, WidgetsDescribeThemselvesAndTheirPartsAreNoNodes) {
   const flecs::entity pin = add(window).set<plum::TextField>({.placeholder = "PIN", .password = true});
   frame();
   frame();
-  field.ensure<plum::TextField>().editor.setText("Ada");
-  pin.ensure<plum::TextField>().editor.setText("1234");
+  field.ensure<plum::TextField>().text = "Ada";
+  pin.ensure<plum::TextField>().text = "1234";
   const std::vector<AccessNode> nodes = tree();
 
   ASSERT_EQ(nodes.front().id, plum::kAccessWindowNode);
@@ -114,8 +114,8 @@ TEST_F(AccessibilityTest, OpenPopupsAreChildrenOfTheirOwner) {
                                          {.label = "\xE2\x9C\x93", .enabled = false},  // a check mark as its text
                                          {.label = "More", .submenu = {{.label = "Inner"}}}}});
   frame();
-  dropdown.ensure<plum::Dropdown>().open = true;
-  dropdown.modified<plum::Dropdown>();
+  dropdown.ensure<plum::DropdownState>().open = true;
+  dropdown.modified<plum::DropdownState>();
   plum::openContextMenu(window, {10, 10});
   frame();
   const std::vector<AccessNode> nodes = tree();
@@ -149,8 +149,8 @@ TEST_F(AccessibilityTest, AMenuBarSaysWhichMenuIsOpen) {
   std::vector<AccessNode> nodes = tree();
   EXPECT_EQ(node(nodes, bar).role, AccessRole::MenuBar);
   ASSERT_EQ(node(nodes, bar).children.size(), 2U);
-  const flecs::entity file = bar.get<plum::MenuBar>().titles[0];
-  const flecs::entity view = bar.get<plum::MenuBar>().titles[1];
+  const flecs::entity file = bar.get<plum::MenuBarState>().titles[0];
+  const flecs::entity view = bar.get<plum::MenuBarState>().titles[1];
   EXPECT_EQ(node(nodes, file).role, AccessRole::MenuItem);
   EXPECT_EQ(node(nodes, file).name, "File");
   EXPECT_EQ(node(nodes, file).expanded, false);
@@ -160,8 +160,8 @@ TEST_F(AccessibilityTest, AMenuBarSaysWhichMenuIsOpen) {
   file.emit<plum::Click>(plum::Click{});  // as a screen reader presses it
   frame();
   frame();
-  file.ensure<plum::ContextMenu>().submenus = {{.item = 0}};
-  file.modified<plum::ContextMenu>();
+  file.ensure<plum::ContextMenuState>().submenus = {{.item = 0}};
+  file.modified<plum::ContextMenuState>();
   frame();
   nodes = tree();
   EXPECT_EQ(node(nodes, file).expanded, true);
@@ -220,14 +220,14 @@ TEST_F(AccessibilityTest, EveryUpdateIsConsistentWhilePopupsOpenAndClose) {
   access.connect();
   for (int round = 0; round < 3; ++round) {
     frame();
-    dropdown.ensure<plum::Dropdown>().open = true;
-    dropdown.modified<plum::Dropdown>();
+    dropdown.ensure<plum::DropdownState>().open = true;
+    dropdown.modified<plum::DropdownState>();
     frame();
     ui.focus().focus(dropdown);
     frame({plum::KeyEvent{.key = plum::Key::Escape, .action = plum::KeyAction::Press}});
     frame();
   }
-  EXPECT_FALSE(dropdown.get<plum::Dropdown>().open);
+  EXPECT_FALSE(dropdown.get<plum::DropdownState>().open);
 }
 
 TEST_F(AccessibilityTest, RequestsActLikeTheUsersInput) {
@@ -250,7 +250,7 @@ TEST_F(AccessibilityTest, RequestsActLikeTheUsersInput) {
   EXPECT_TRUE(box.get<plum::Checkbox>().checked);
   EXPECT_NEAR(slider.get<plum::Slider>().value, 0.6F, 1e-5F);
   EXPECT_NEAR(changed, 0.6F, 1e-5F);
-  EXPECT_EQ(field.get<plum::TextField>().editor.text(), "Ada");
+  EXPECT_EQ(field.get<plum::TextField>().text, "Ada");
   EXPECT_EQ(edits, 1);
   EXPECT_EQ(ui.focus().focused(), field);
   EXPECT_EQ(access.tree[box.id()].checked, true);  // and the screen reader hears it at once
@@ -398,8 +398,8 @@ class LongAccessTreeTest : public AccessibilityTest {
     frame();
   }
   void scrollTo(float y) {
-    scroll.ensure<plum::ScrollContainer>().offset.y = y;
-    scroll.modified<plum::ScrollContainer>();
+    scroll.ensure<plum::ScrollState>().offset.y = y;
+    scroll.modified<plum::ScrollState>();
     frame();
   }
   std::vector<flecs::entity> rows() {

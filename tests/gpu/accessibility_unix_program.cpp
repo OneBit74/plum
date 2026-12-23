@@ -75,10 +75,9 @@ int run(bool alone) {
     status.ensure<TextVisual>().text = "pressed " + std::to_string(presses);
     status.modified<TextVisual>();
   });
-  TextField notes{.multiline = true, .rows = 2};
-  notes.editor.setText("one two\nthree\nfour\nfive\nsix");
-  notes.editor.moveTo(0, false);
-  const flecs::entity field = spawn(column, std::move(notes));
+  const flecs::entity field =
+      spawn(column, TextField{.text = "one two\nthree\nfour\nfive\nsix", .multiline = true, .rows = 2});
+  field.ensure<TextFieldState>().editor.moveTo(0, false);
   spawn(column, TreeView{.items = {{.key = 1, .label = "Fruit", .hasChildren = true},
                                    {.key = 2, .label = "Apple", .depth = 1},
                                    {.key = 3, .label = "Pear", .depth = 1},
@@ -103,7 +102,7 @@ int run(bool alone) {
       connected = access->active();
       say(connected ? "a reader connected" : "the reader is gone");
     }
-    if (!scrolled && field.get<TextField>().scroll.y > 0.0F) {
+    if (!scrolled && field.get<TextFieldState>().scroll.y > 0.0F) {
       scrolled = true;
       say("the text scrolled");
     }

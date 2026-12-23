@@ -101,7 +101,7 @@ TEST_F(HostInputTest, ClicksAndTypesWithoutAWindow) {
   input.text(U'h');
   input.text(U'i');
   step();
-  EXPECT_EQ(field.get<TextField>().text(), "hi");
+  EXPECT_EQ(field.get<TextField>().text, "hi");
 }
 
 TEST_F(HostInputTest, ThePointerIsTheUisOverItAndWhileAPressBegunThereIsHeld) {

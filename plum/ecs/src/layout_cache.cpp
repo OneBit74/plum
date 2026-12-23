@@ -54,7 +54,7 @@ std::atomic<std::uint64_t> processMismatches{0};
 // The cached query that compares inputs (a world singleton).
 struct LayoutInputsQuery {
   flecs::query<LayoutInputs, const LayoutItem*, const LayoutContainer*, const TextVisual*,
-               const ImageVisual*, const ScrollContainer*, const TextField*, const DrawOrder*>
+               const ImageVisual*, const ScrollContainer*, const ScrollState*, const TextField*, const DrawOrder*>
       query;
 };
 
@@ -65,8 +65,10 @@ struct KeptLayouts {
 
 DrawOrder orderOf(const DrawOrder* order) { return order != nullptr ? *order : DrawOrder{}; }
 
+glm::vec2 offsetOf(const ScrollState* scrolled) { return scrolled != nullptr ? scrolled->offset : glm::vec2{0.0F}; }
+
 bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer* container, const TextVisual* text,
-          const ImageVisual* image, const ScrollContainer* scroll, const TextField* field,
+          const ImageVisual* image, const ScrollContainer* scroll, const ScrollState* scrolled, const TextField* field,
           const DrawOrder* order) {
   if (in.item.has_value() != (item != nullptr) || (item != nullptr && *in.item != *item)) {
     return false;
@@ -83,7 +85,7 @@ bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer*
     return false;
   }
   if (in.hasScroll != (scroll != nullptr) ||
-      (scroll != nullptr && (in.scrollOffset != scroll->offset || in.scrollVertical != scroll->vertical ||
+      (scroll != nullptr && (in.scrollOffset != offsetOf(scrolled) || in.scrollVertical != scroll->vertical ||
                              in.scrollHorizontal != scroll->horizontal || in.showScrollbars != scroll->showScrollbars ||
                              in.scrollOrder.layer != orderOf(order).layer || in.scrollOrder.z != orderOf(order).z))) {
     return false;
@@ -95,8 +97,8 @@ bool same(const LayoutInputs& in, const LayoutItem* item, const LayoutContainer*
 }
 
 LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, const TextVisual* text,
-                     const ImageVisual* image, const ScrollContainer* scroll, const TextField* field,
-          const DrawOrder* order) {
+                     const ImageVisual* image, const ScrollContainer* scroll, const ScrollState* scrolled, const TextField* field,
+                     const DrawOrder* order) {
   LayoutInputs in;
   if (item != nullptr) {
     in.item = *item;
@@ -117,7 +119,7 @@ LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, c
   }
   if (scroll != nullptr) {
     in.hasScroll = true;
-    in.scrollOffset = scroll->offset;
+    in.scrollOffset = offsetOf(scrolled);
     in.scrollVertical = scroll->vertical;
     in.scrollHorizontal = scroll->horizontal;
     in.showScrollbars = scroll->showScrollbars;
@@ -138,7 +140,7 @@ LayoutInputs capture(const LayoutItem* item, const LayoutContainer* container, c
 
 LayoutInputs capture(flecs::entity e) {
   return capture(e.try_get<LayoutItem>(), e.try_get<LayoutContainer>(), e.try_get<TextVisual>(),
-                 e.try_get<ImageVisual>(), e.try_get<ScrollContainer>(), e.try_get<TextField>(), e.try_get<DrawOrder>());
+                 e.try_get<ImageVisual>(), e.try_get<ScrollContainer>(), e.try_get<ScrollState>(), e.try_get<TextField>(), e.try_get<DrawOrder>());
 }
 
 // The entities a root's layout reads: the root and, through containers, the children it
@@ -203,9 +205,9 @@ void detectLayoutChanges(flecs::world& world) {
   // and reads exactly these values.
   inputs->query.each([&](flecs::entity e, LayoutInputs& in, const LayoutItem* item, const LayoutContainer* container,
                          const TextVisual* text, const ImageVisual* image, const ScrollContainer* scroll,
-                         const TextField* field, const DrawOrder* order) {
-    if (!same(in, item, container, text, image, scroll, field, order)) {
-      in = capture(item, container, text, image, scroll, field, order);
+                         const ScrollState* scrolled, const TextField* field, const DrawOrder* order) {
+    if (!same(in, item, container, text, image, scroll, scrolled, field, order)) {
+      in = capture(item, container, text, image, scroll, scrolled, field, order);
       changed.push_back(e);
     }
   });
@@ -350,7 +352,7 @@ void registerLayoutCache(flecs::world& world) {
   world.component<LayoutInputsQuery>();
   world.set<LayoutInputsQuery>(
       {world.query_builder<LayoutInputs, const LayoutItem*, const LayoutContainer*, const TextVisual*,
-                           const ImageVisual*, const ScrollContainer*, const TextField*, const DrawOrder*>()
+                           const ImageVisual*, const ScrollContainer*, const ScrollState*, const TextField*, const DrawOrder*>()
            .cached()
            .build()});
   // Structure changes that values cannot show: children added or removed, and what makes

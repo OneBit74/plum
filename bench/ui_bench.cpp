@@ -411,7 +411,7 @@ int main(int argc, char** argv) {
             "Saved " + std::to_string(frame % 1000) + " changes automatically and shared them with everyone on the project. "
             "Archived projects stay searchable for a year before they are removed.";
       } else if (!still && change == "scroll" && scrolls.has<ScrollContainer>()) {
-        ScrollContainer& view = scrolls.get_mut<ScrollContainer>();
+        ScrollState& view = scrolls.get_mut<ScrollState>();
         view.offset.y = view.target.y = static_cast<float>((frame * 3) % 1500);
       }
 
@@ -497,7 +497,7 @@ int main(int argc, char** argv) {
                 percentile(gpuTimes, 0.5), percentile(gpuTimes, 0.95));
     std::printf("draw calls %u (max %u), quads %u, atlas pages %u, GPU %.3f ms (last frame)\n", stats.drawCalls,
                 maxDrawCalls, stats.quads, stats.imagePages, static_cast<double>(stats.gpuMilliseconds));
-    const ScrollContainer& scroll = scrolls.get<ScrollContainer>();
+    const ScrollState& scroll = scrolls.get<ScrollState>();
     std::printf("list viewport %.0f x %.0f, content %.0f x %.0f\n", static_cast<double>(scroll.viewport.x),
                 static_cast<double>(scroll.viewport.y), static_cast<double>(scroll.content.x), static_cast<double>(scroll.content.y));
     if (inspector) {

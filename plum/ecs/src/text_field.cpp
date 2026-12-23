@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/ecs/text_field.hpp"
 
+#include "text_field_parts.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -18,6 +20,9 @@
 #include "entity_tree_walk.hpp"
 
 namespace plum {
+
+using namespace detail;
+
 namespace {
 
 constexpr float kBlinkPeriod = 1.0F;
@@ -27,87 +32,88 @@ struct TextFieldServices {
   IClipboard* clipboard{};
 };
 
-bool composing(const TextField& field) { return !field.composition.empty(); }
+bool composing(FieldView field) { return !field.state.composition.empty(); }
 
 // Keeps `shown` in step with the text: bullets in password fields; while an input method
 // composes, the text with the composition in place of the selection.
-void updateShown(TextField& field) {
-  field.shown.clear();
-  if (field.password) {
-    for (const char c : field.text()) {
+void updateShown(FieldEdit field) {
+  field.state.shown.clear();
+  if (field.options.password) {
+    for (const char c : field.state.editor.text()) {
       if ((static_cast<unsigned char>(c) & 0xC0U) != 0x80U) {
-        field.shown += "\xE2\x80\xA2";  // U+2022 BULLET
+        field.state.shown += "\xE2\x80\xA2";  // U+2022 BULLET
       }
     }
   } else if (composing(field)) {
-    const TextEditor& e = field.editor;
-    field.shown.append(e.text(), 0, e.selectionStart());
-    field.shown += field.composition;
-    field.shown.append(e.text(), e.selectionEnd());
+    const TextEditor& e = field.state.editor;
+    field.state.shown.append(e.text(), 0, e.selectionStart());
+    field.state.shown += field.state.composition;
+    field.state.shown.append(e.text(), e.selectionEnd());
   }
 }
 
 // Marks the field as just used: the caret stays solid for a moment. Anything but Up/Down
 // also forgets the column Up/Down keep.
-void touch(TextField& field, bool keepGoal = false) {
+void touch(FieldEdit field, bool keepGoal = false) {
+  syncText(field);
   updateShown(field);
-  field.lastActivity = -1.0F;
-  field.revealCaret = true;
-  if (field.caretLineEnd != field.editor.caret()) {
-    field.caretLineEnd = TextField::kNoLineEnd;  // it went elsewhere
+  field.state.lastActivity = -1.0F;
+  field.state.revealCaret = true;
+  if (field.state.caretLineEnd != field.state.editor.caret()) {
+    field.state.caretLineEnd = TextFieldState::kNoLineEnd;  // it went elsewhere
   }
   if (!keepGoal) {
-    field.goalX = -1.0F;
+    field.state.goalX = -1.0F;
   }
 }
 
 // Puts what is being composed into the text, as if the input method had committed it.
-void commitComposition(flecs::entity entity, TextField& field) {
+void commitComposition(flecs::entity entity, FieldEdit field) {
   if (!composing(field)) {
     return;
   }
-  const std::string text = std::exchange(field.composition, {});
-  field.compositionCaret = field.clauseStart = field.clauseEnd = 0;
-  const bool changed = field.editor.insert(text);
+  const std::string text = std::exchange(field.state.composition, {});
+  field.state.compositionCaret = field.state.clauseStart = field.state.clauseEnd = 0;
+  const bool changed = field.state.editor.insert(text);
   touch(field);
   if (changed) {
     entity.emit<TextChanged>();
   }
 }
 
-void compose(TextField& field, const TextComposition& composition) {
-  if (field.password || (!composing(field) && composition.text.empty())) {
+void compose(FieldEdit field, const TextComposition& composition) {
+  if (field.options.password || (!composing(field) && composition.text.empty())) {
     return;
   }
-  field.composition = composition.text;
-  field.compositionCaret = std::min(composition.caret, composition.text.size());
-  field.clauseEnd = std::min(composition.clauseEnd, composition.text.size());
-  field.clauseStart = std::min(composition.clauseStart, field.clauseEnd);
+  field.state.composition = composition.text;
+  field.state.compositionCaret = std::min(composition.caret, composition.text.size());
+  field.state.clauseEnd = std::min(composition.clauseEnd, composition.text.size());
+  field.state.clauseStart = std::min(composition.clauseStart, field.state.clauseEnd);
   touch(field);
 }
 
 // Visual lines (offsets into the displayed text) for the current text (re-wrapped, since
 // edits in this frame may have changed it since the last update).
-std::vector<TextLine> currentLines(const TextField& field) {
+std::vector<TextLine> currentLines(FieldView field) {
   const std::string_view shown = textFieldDisplayText(field);
-  if (field.fontData == nullptr) {
+  if (field.state.fontData == nullptr) {
     return {TextLine{0, shown.size(), 0.0F}};
   }
-  return wrapLines(*field.fontData, shown, field.size,
-                   field.multiline && !field.password ? field.wrapWidth : 0.0F, field.features);
+  return wrapLines(*field.state.fontData, shown, field.options.size,
+                   field.options.multiline && !field.options.password ? field.state.wrapWidth : 0.0F, field.options.features);
 }
 
-std::string_view lineText(const TextField& field, const TextLine& line) {
+std::string_view lineText(FieldView field, const TextLine& line) {
   return textFieldDisplayText(field).substr(line.start, line.end - line.start);
 }
 
 // The caret's x within the text area (its visual line's alignment included).
-float caretXInLine(const TextField& field, const std::vector<TextLine>& lines) {
+float caretXInLine(FieldView field, const std::vector<TextLine>& lines) {
   const std::size_t shown = textFieldShownCaret(field);
   const TextLine& line = lines[textFieldCaretLine(field, lines)];
   const std::string_view text = lineText(field, line);
   return textFieldLineStart(field, text) +
-         caretX(*field.fontData, text, field.size, shown - line.start, field.features);
+         caretX(*field.state.fontData, text, field.options.size, shown - line.start, field.options.features);
 }
 
 bool wrapsAfter(const std::vector<TextLine>& lines, std::size_t index) {
@@ -116,23 +122,23 @@ bool wrapsAfter(const std::vector<TextLine>& lines, std::size_t index) {
 
 // Moves the caret to `offset` on visual line `index`: where that wraps without a space, its
 // end is also the start of the next line, and the caret stays on the line meant.
-void moveOnLine(TextField& field, const std::vector<TextLine>& lines, std::size_t index, std::size_t offset, bool extend) {
-  field.editor.moveTo(offset, extend);
+void moveOnLine(FieldEdit field, const std::vector<TextLine>& lines, std::size_t index, std::size_t offset, bool extend) {
+  field.state.editor.moveTo(offset, extend);
   const bool atEnd = wrapsAfter(lines, index) && textFieldToDisplay(field, offset) == lines[index].end;
-  field.caretLineEnd = atEnd ? offset : TextField::kNoLineEnd;
+  field.state.caretLineEnd = atEnd ? offset : TextFieldState::kNoLineEnd;
 }
 
 // The typed-text offset nearest to `x` on a visual line.
-std::size_t offsetInLine(const TextField& field, const TextLine& line, float x) {
+std::size_t offsetInLine(FieldView field, const TextLine& line, float x) {
   const std::string_view text = lineText(field, line);
   return textFieldFromDisplay(
-      field, line.start + offsetAtX(*field.fontData, text, field.size, x - textFieldLineStart(field, text),
-                                    field.features));
+      field, line.start + offsetAtX(*field.state.fontData, text, field.options.size, x - textFieldLineStart(field, text),
+                                    field.options.features));
 }
 
 // End of a visual line for End: before the space a soft wrap broke after, so the caret
 // stays on this line.
-std::size_t visualLineEnd(const TextField& field, const std::vector<TextLine>& lines, std::size_t index) {
+std::size_t visualLineEnd(FieldView field, const std::vector<TextLine>& lines, std::size_t index) {
   const TextLine& line = lines[index];
   std::size_t end = line.end;
   const std::string_view text = lineText(field, line);
@@ -144,15 +150,15 @@ std::size_t visualLineEnd(const TextField& field, const std::vector<TextLine>& l
   return textFieldFromDisplay(field, end);
 }
 
-void moveVertically(TextField& field, int direction, bool extend) {
-  if (field.fontData == nullptr) {
+void moveVertically(FieldEdit field, int direction, bool extend) {
+  if (field.state.fontData == nullptr) {
     return;
   }
-  TextEditor& e = field.editor;
+  TextEditor& e = field.state.editor;
   const std::vector<TextLine> lines = currentLines(field);
   const std::size_t line = textFieldCaretLine(field, lines);
-  if (field.goalX < 0.0F) {
-    field.goalX = caretXInLine(field, lines);
+  if (field.state.goalX < 0.0F) {
+    field.state.goalX = caretXInLine(field, lines);
   }
   if (direction < 0 && line == 0) {
     e.moveTo(0, extend);  // past the first line: text start, and the column is forgotten
@@ -160,22 +166,22 @@ void moveVertically(TextField& field, int direction, bool extend) {
     return;
   }
   if (direction > 0 && line + 1 >= lines.size()) {
-    e.moveTo(field.text().size(), extend);  // past the last line: text end
+    e.moveTo(field.state.editor.text().size(), extend);  // past the last line: text end
     touch(field);
     return;
   }
   {
     const std::size_t target = direction < 0 ? line - 1 : line + 1;
     moveOnLine(field, lines, target,
-               std::min(offsetInLine(field, lines[target], field.goalX), visualLineEnd(field, lines, target)), extend);
+               std::min(offsetInLine(field, lines[target], field.state.goalX), visualLineEnd(field, lines, target)), extend);
   }
   touch(field, /*keepGoal=*/true);
 }
 
 // Moves the caret to the start or end of its visual line (or of the whole text).
-void moveToLineEdge(TextField& field, bool home, bool wholeText, bool extend) {
-  TextEditor& e = field.editor;
-  if (!field.multiline || wholeText || field.fontData == nullptr) {
+void moveToLineEdge(FieldEdit field, bool home, bool wholeText, bool extend) {
+  TextEditor& e = field.state.editor;
+  if (!field.options.multiline || wholeText || field.state.fontData == nullptr) {
     home ? e.moveHome(extend) : e.moveEnd(extend);
     return;
   }
@@ -186,8 +192,8 @@ void moveToLineEdge(TextField& field, bool home, bool wholeText, bool extend) {
 
 // Erases the selection, else to the start or end of the caret's visual line; at that edge
 // already, the character beyond it (the line break).
-bool eraseToLineEdge(TextField& field, bool backward) {
-  TextEditor& e = field.editor;
+bool eraseToLineEdge(FieldEdit field, bool backward) {
+  TextEditor& e = field.state.editor;
   if (!e.hasSelection()) {
     moveToLineEdge(field, backward, false, true);
   }
@@ -219,7 +225,7 @@ bool isMacLineKey(const FieldKey& key) {
   return key.mac && held.control && !held.super && !held.alt &&
          (key.event.key == Key::A || key.event.key == Key::E || key.event.key == Key::K);
 }
-KeyUse macLineKey(TextField& field, const FieldKey& key) {
+KeyUse macLineKey(FieldEdit field, const FieldKey& key) {
   if (key.event.key == Key::K) {
     return edited(eraseToLineEdge(field, false));
   }
@@ -227,42 +233,42 @@ KeyUse macLineKey(TextField& field, const FieldKey& key) {
   return KeyUse::Moved;
 }
 
-KeyUse sideKey(TextField& field, const FieldKey& key) {
+KeyUse sideKey(FieldEdit field, const FieldKey& key) {
   const bool left = key.event.key == Key::Left;
   if (key.lineJump) {
     moveToLineEdge(field, left, false, key.extend);
   } else if (left) {
-    field.editor.moveLeft(key.word, key.extend);
+    field.state.editor.moveLeft(key.word, key.extend);
   } else {
-    field.editor.moveRight(key.word, key.extend);
+    field.state.editor.moveRight(key.word, key.extend);
   }
   return KeyUse::Moved;
 }
 
-KeyUse verticalKey(TextField& field, const FieldKey& key) {
+KeyUse verticalKey(FieldEdit field, const FieldKey& key) {
   const bool up = key.event.key == Key::Up;
   if (key.lineJump) {  // Cmd+Up/Down: start or end of the text
     moveToLineEdge(field, up, true, key.extend);
     return KeyUse::Moved;
   }
-  if (!field.multiline) {
+  if (!field.options.multiline) {
     return KeyUse::Unused;
   }
   moveVertically(field, up ? -1 : 1, key.extend);
   return KeyUse::Used;  // it remembers the column, which Moved would forget
 }
 
-KeyUse eraseKey(TextField& field, const FieldKey& key) {
+KeyUse eraseKey(FieldEdit field, const FieldKey& key) {
   const bool backward = key.event.key == Key::Backspace;
   if (key.lineJump) {  // Cmd+Backspace/Delete: to the line's start/end
     return edited(eraseToLineEdge(field, backward));
   }
-  return edited(backward ? field.editor.backspace(key.word) : field.editor.deleteForward(key.word));
+  return edited(backward ? field.state.editor.backspace(key.word) : field.state.editor.deleteForward(key.word));
 }
 
-KeyUse enterKey(flecs::entity entity, TextField& field, const FieldKey& key) {
-  if (field.multiline && !key.command) {
-    return edited(field.editor.insert(U'\n'));
+KeyUse enterKey(flecs::entity entity, FieldEdit field, const FieldKey& key) {
+  if (field.options.multiline && !key.command) {
+    return edited(field.state.editor.insert(U'\n'));
   }
   if (key.event.action == KeyAction::Press) {
     entity.emit<TextSubmitted>();
@@ -271,17 +277,17 @@ KeyUse enterKey(flecs::entity entity, TextField& field, const FieldKey& key) {
 }
 
 // Copy, cut and paste.
-KeyUse clipboardKey(flecs::entity entity, TextField& field, const FieldKey& key) {
+KeyUse clipboardKey(flecs::entity entity, FieldEdit field, const FieldKey& key) {
   const TextFieldServices* services = entity.world().try_get<TextFieldServices>();
   IClipboard* clipboard = services != nullptr ? services->clipboard : nullptr;
   if (clipboard == nullptr) {
     return KeyUse::Used;
   }
-  TextEditor& e = field.editor;
+  TextEditor& e = field.state.editor;
   if (key.event.key == Key::V) {
     return edited(e.insert(clipboard->clipboardText()));
   }
-  if (e.hasSelection() && !field.password) {  // passwords are not copied out
+  if (e.hasSelection() && !field.options.password) {  // passwords are not copied out
     clipboard->setClipboardText(e.selectedText());
     if (key.event.key == Key::X) {
       return edited(e.backspace());
@@ -290,12 +296,12 @@ KeyUse clipboardKey(flecs::entity entity, TextField& field, const FieldKey& key)
   return KeyUse::Moved;
 }
 
-KeyUse useKey(flecs::entity entity, TextField& field, const FieldKey& key) {
+KeyUse useKey(flecs::entity entity, FieldEdit field, const FieldKey& key) {
   if (isMacLineKey(key)) {
     return macLineKey(field, key);
   }
   const KeyModifiers& held = key.event.modifiers;
-  TextEditor& e = field.editor;
+  TextEditor& e = field.state.editor;
   switch (key.event.key) {
     case Key::Left:
     case Key::Right: return sideKey(field, key);
@@ -351,7 +357,7 @@ KeyUse useKey(flecs::entity entity, TextField& field, const FieldKey& key) {
 // to its ancestors: Escape without a selection, Up/Down in single-line fields, command
 // shortcuts it does not know). The modifiers follow the world's ShortcutStyle: Ctrl, or
 // Cmd and Option on a Mac.
-bool onKey(flecs::entity entity, TextField& field, const KeyEvent& event) {
+bool onKey(flecs::entity entity, FieldEdit field, const KeyEvent& event) {
   if (event.action == KeyAction::Release) {
     return false;
   }
@@ -378,17 +384,17 @@ bool onKey(flecs::entity entity, TextField& field, const KeyEvent& event) {
 
 // The place in the text under a point in the field's own coordinates.
 struct PlaceInText {
-  std::size_t line;    // of field.lines
+  std::size_t line;    // of field.state.lines
   std::size_t offset;  // in the typed text
 };
-PlaceInText placeAtPoint(const TextField& field, glm::vec2 rectSize, glm::vec2 local) {
-  const float lineHeight = textFieldLineHeight(field, field.fontData->data());
-  const float top = textFieldTextTop(field, field.fontData->data(), rectSize);
+PlaceInText placeAtPoint(FieldView field, glm::vec2 rectSize, glm::vec2 local) {
+  const float lineHeight = textFieldLineHeight(field.options, field.state.fontData->data());
+  const float top = textFieldTextTop(field, field.state.fontData->data(), rectSize);
   const float row = std::floor((local.y - top) / lineHeight);
   const auto index = static_cast<std::size_t>(
-      std::clamp(row, 0.0F, static_cast<float>(field.lines.size() - 1)));
-  const float x = local.x - field.padding.x + field.scroll.x;
-  return {index, std::min(offsetInLine(field, field.lines[index], x), visualLineEnd(field, field.lines, index))};
+      std::clamp(row, 0.0F, static_cast<float>(field.state.lines.size() - 1)));
+  const float x = local.x - field.options.padding.x + field.state.scroll.x;
+  return {index, std::min(offsetInLine(field, field.state.lines[index], x), visualLineEnd(field, field.state.lines, index))};
 }
 
 constexpr float kBarInset = 2.0F;
@@ -400,78 +406,116 @@ constexpr float kWheelLines = 3.0F;
 
 }  // namespace
 
-glm::vec4 textFieldScrollbarThumb(const TextField& field, glm::vec2 rectSize) {
-  const float visible = rectSize.y - (2.0F * field.padding.y);
-  if (!field.multiline || field.scrollRange <= 0.0F || visible <= 0.0F) {
+namespace detail {
+
+std::optional<FieldView> viewField(flecs::entity entity) {
+  const TextField* options = entity.try_get<TextField>();
+  const TextFieldState* state = entity.try_get<TextFieldState>();
+  return options != nullptr && state != nullptr ? std::optional<FieldView>{{*options, *state}} : std::nullopt;
+}
+
+std::optional<FieldEdit> editField(flecs::entity entity) {
+  TextField* options = entity.try_get_mut<TextField>();
+  TextFieldState* state = entity.try_get_mut<TextFieldState>();
+  if (options == nullptr || state == nullptr) {
+    return std::nullopt;
+  }
+  const FieldEdit field{*options, *state};
+  syncText(field);
+  return field;
+}
+
+void syncText(FieldEdit field) {
+  std::string& text = field.options.text;
+  TextFieldState& state = field.state;
+  if (text != state.synced) {
+    if (text != state.editor.text()) {
+      state.editor.setText(text);
+      state.composition.clear();
+      state.compositionCaret = state.clauseStart = state.clauseEnd = 0;
+      state.revealCaret = true;
+      updateShown(field);
+    }
+    state.synced = text;
+  } else if (state.editor.text() != state.synced) {
+    state.synced = state.editor.text();
+    text = state.synced;
+    updateShown(field);
+  }
+}
+
+glm::vec4 textFieldScrollbarThumb(FieldView field, glm::vec2 rectSize) {
+  const float visible = rectSize.y - (2.0F * field.options.padding.y);
+  if (!field.options.multiline || field.state.scrollRange <= 0.0F || visible <= 0.0F) {
     return glm::vec4{0.0F};
   }
-  const float content = visible + field.scrollRange;
+  const float content = visible + field.state.scrollRange;
   const float track = rectSize.y - (2.0F * kBarInset);
   const float length = std::clamp(track * visible / content, kMinThumb, track);
-  const float top = kBarInset + ((field.scroll.y / field.scrollRange) * (track - length));
-  const float thickness = field.barActive ? kActiveBarThickness : kBarThickness;
+  const float top = kBarInset + ((field.state.scroll.y / field.state.scrollRange) * (track - length));
+  const float thickness = field.state.barActive ? kActiveBarThickness : kBarThickness;
   return {rectSize.x - kBarInset - thickness, top, thickness, length};
 }
 
-bool textFieldCanScroll(const TextField& field, float dy) {
-  if (!field.multiline || field.scrollRange <= 0.0F) {
+bool textFieldCanScroll(FieldView field, float dy) {
+  if (!field.options.multiline || field.state.scrollRange <= 0.0F) {
     return false;
   }
-  return dy > 0.0F ? field.scroll.y < field.scrollRange : (dy < 0.0F && field.scroll.y > 0.0F);
+  return dy > 0.0F ? field.state.scroll.y < field.state.scrollRange : (dy < 0.0F && field.state.scroll.y > 0.0F);
 }
 
-std::string_view textFieldDisplayText(const TextField& field) {
-  return field.password || composing(field) ? std::string_view{field.shown} : std::string_view{field.text()};
+std::string_view textFieldDisplayText(FieldView field) {
+  return field.options.password || composing(field) ? std::string_view{field.state.shown} : std::string_view{field.state.editor.text()};
 }
 
-std::vector<TextLine> textFieldLines(const TextField& field) {
-  const bool current = !field.lines.empty() && field.lines.back().end == textFieldDisplayText(field).size();
-  return current ? field.lines : currentLines(field);
+std::vector<TextLine> textFieldLines(FieldView field) {
+  const bool current = !field.state.lines.empty() && field.state.lines.back().end == textFieldDisplayText(field).size();
+  return current ? field.state.lines : currentLines(field);
 }
 
-std::size_t textFieldShownCaret(const TextField& field) {
-  const std::size_t caret = composing(field) ? field.editor.selectionStart() + field.compositionCaret
-                                             : textFieldToDisplay(field, field.editor.caret());
+std::size_t textFieldShownCaret(FieldView field) {
+  const std::size_t caret = composing(field) ? field.state.editor.selectionStart() + field.state.compositionCaret
+                                             : textFieldToDisplay(field, field.state.editor.caret());
   return std::min(caret, textFieldDisplayText(field).size());
 }
 
-std::size_t textFieldCaretLine(const TextField& field, const std::vector<TextLine>& lines) {
+std::size_t textFieldCaretLine(FieldView field, const std::vector<TextLine>& lines) {
   const std::size_t caret = textFieldShownCaret(field);
   const std::size_t index = lineOf(lines, caret);
-  const bool atEnd = !composing(field) && field.caretLineEnd == field.editor.caret() && index > 0 &&
+  const bool atEnd = !composing(field) && field.state.caretLineEnd == field.state.editor.caret() && index > 0 &&
                      lines[index].start == caret && lines[index - 1].end == caret;
   return atEnd ? index - 1 : index;
 }
 
-std::size_t textFieldToDisplay(const TextField& field, std::size_t offset) {
+std::size_t textFieldToDisplay(FieldView field, std::size_t offset) {
   if (composing(field)) {
     // The selection is not shown: offsets in it are where the composition starts.
-    const std::size_t start = field.editor.selectionStart();
-    const std::size_t end = field.editor.selectionEnd();
-    return offset < end || offset <= start ? std::min(offset, start) : offset - end + start + field.composition.size();
+    const std::size_t start = field.state.editor.selectionStart();
+    const std::size_t end = field.state.editor.selectionEnd();
+    return offset < end || offset <= start ? std::min(offset, start) : offset - end + start + field.state.composition.size();
   }
-  if (!field.password) {
+  if (!field.options.password) {
     return offset;
   }
   std::size_t characters = 0;
-  const std::string& text = field.text();
+  const std::string& text = field.state.editor.text();
   for (std::size_t i = 0; i < std::min(offset, text.size()); ++i) {
     characters += (static_cast<unsigned char>(text[i]) & 0xC0U) != 0x80U ? 1 : 0;
   }
   return characters * 3;  // a bullet is 3 bytes of UTF-8
 }
 
-std::size_t textFieldFromDisplay(const TextField& field, std::size_t offset) {
+std::size_t textFieldFromDisplay(FieldView field, std::size_t offset) {
   if (composing(field)) {
-    const std::size_t start = field.editor.selectionStart();
-    const std::size_t after = start + field.composition.size();
-    return offset < after ? std::min(offset, start) : offset - after + field.editor.selectionEnd();
+    const std::size_t start = field.state.editor.selectionStart();
+    const std::size_t after = start + field.state.composition.size();
+    return offset < after ? std::min(offset, start) : offset - after + field.state.editor.selectionEnd();
   }
-  if (!field.password) {
+  if (!field.options.password) {
     return offset;
   }
   std::size_t wanted = offset / 3;
-  const std::string& text = field.text();
+  const std::string& text = field.state.editor.text();
   for (std::size_t i = 0; i < text.size(); ++i) {
     if ((static_cast<unsigned char>(text[i]) & 0xC0U) != 0x80U) {
       if (wanted == 0) {
@@ -483,84 +527,91 @@ std::size_t textFieldFromDisplay(const TextField& field, std::size_t offset) {
   return text.size();
 }
 
-float textFieldLineStart(const TextField& field, std::string_view line) {
-  if (field.fontData == nullptr) {
+float textFieldLineStart(FieldView field, std::string_view line) {
+  if (field.state.fontData == nullptr) {
     return 0.0F;
   }
   const std::string_view whole = line;
   line = withoutTrailingSpaces(line);  // spaces a wrap broke after do not count for alignment
-  const auto run = field.fontData->shape(line, field.features);
-  const float width = run->width * field.size;
-  if (width > field.wrapWidth) {
+  const auto run = field.state.fontData->shape(line, field.options.features);
+  const float width = run->width * field.options.size;
+  if (width > field.state.wrapWidth) {
     return 0.0F;
   }
-  const float start = alignedLineStart(field.align, run->rtl, field.wrapWidth, width);
+  const float start = alignedLineStart(field.options.align, run->rtl, field.state.wrapWidth, width);
   if (!run->rtl || whole.size() == line.size()) {
     return start;
   }
   // Right to left, those spaces stand left of the text: the line starts that much earlier. A
   // single line shows them (the caret is there), so it does not start outside the field.
-  const float spaces = (field.fontData->shape(whole, field.features)->width * field.size) - width;
-  return field.multiline ? start - spaces : std::max(start - spaces, 0.0F);
+  const float spaces = (field.state.fontData->shape(whole, field.options.features)->width * field.options.size) - width;
+  return field.options.multiline ? start - spaces : std::max(start - spaces, 0.0F);
 }
 
-float textFieldLineHeight(const TextField& field, const SlugFontData& font) {
+float textFieldLineHeight(const TextField& options, const SlugFontData& font) {
   const FontMetrics& m = font.metrics;
-  const float gap = field.multiline ? m.lineGap : 0.0F;
-  return (m.ascender - m.descender + gap) * field.size;
+  const float gap = options.multiline ? m.lineGap : 0.0F;
+  return (m.ascender - m.descender + gap) * options.size;
 }
 
-float textFieldTextTop(const TextField& field, const SlugFontData& font, glm::vec2 rectSize) {
-  if (field.multiline) {
-    return field.padding.y - field.scroll.y;
+float textFieldTextTop(FieldView field, const SlugFontData& font, glm::vec2 rectSize) {
+  if (field.options.multiline) {
+    return field.options.padding.y - field.state.scroll.y;
   }
-  return std::round((rectSize.y - textFieldLineHeight(field, font)) * 0.5F);  // centered
+  return std::round((rectSize.y - textFieldLineHeight(field.options, font)) * 0.5F);  // centered
 }
 
-std::optional<glm::vec4> textFieldCaretRect(const TextField& field, glm::vec2 rectSize) {
-  if (field.fontData == nullptr || field.lines.empty()) {
+std::optional<glm::vec4> textFieldCaretRect(FieldView field, glm::vec2 rectSize) {
+  if (field.state.fontData == nullptr || field.state.lines.empty()) {
     return std::nullopt;
   }
   const std::vector<TextLine> lines = textFieldLines(field);
-  const FontMetrics& metrics = field.fontData->data().metrics;
+  const FontMetrics& metrics = field.state.fontData->data().metrics;
   const auto line = static_cast<float>(textFieldCaretLine(field, lines));
-  const glm::vec2 at{field.padding.x - field.scroll.x + caretXInLine(field, lines),
-                     textFieldTextTop(field, field.fontData->data(), rectSize) +
-                         (line * textFieldLineHeight(field, field.fontData->data()))};
+  const glm::vec2 at{field.options.padding.x - field.state.scroll.x + caretXInLine(field, lines),
+                     textFieldTextTop(field, field.state.fontData->data(), rectSize) +
+                         (line * textFieldLineHeight(field.options, field.state.fontData->data()))};
   const glm::vec2 low = glm::clamp(at, glm::vec2{0.0F}, rectSize);
   const glm::vec2 high =
-      glm::clamp(at + glm::vec2{1.5F, (metrics.ascender - metrics.descender) * field.size}, low, glm::max(low, rectSize));
+      glm::clamp(at + glm::vec2{1.5F, (metrics.ascender - metrics.descender) * field.options.size}, low, glm::max(low, rectSize));
   return glm::vec4{low, high - low};
 }
 
-void detail::selectInField(TextField& field, std::size_t anchor, std::size_t caret, bool lineEnd) {
+void selectInField(FieldEdit field, std::size_t anchor, std::size_t caret, bool lineEnd) {
   if (composing(field)) {
     return;
   }
-  field.editor.moveTo(textFieldFromDisplay(field, anchor), false);
-  field.editor.moveTo(textFieldFromDisplay(field, caret), true);
-  field.caretLineEnd = lineEnd ? field.editor.caret() : TextField::kNoLineEnd;
+  field.state.editor.moveTo(textFieldFromDisplay(field, anchor), false);
+  field.state.editor.moveTo(textFieldFromDisplay(field, caret), true);
+  field.state.caretLineEnd = lineEnd ? field.state.editor.caret() : TextFieldState::kNoLineEnd;
   touch(field);
 }
 
-bool detail::insertInField(TextField& field, std::string_view text) {
-  if (composing(field) || !field.editor.insert(text)) {
+bool insertInField(FieldEdit field, std::string_view text) {
+  if (composing(field) || !field.state.editor.insert(text)) {
     return false;
   }
   touch(field);
   return true;
 }
 
+}  // namespace detail
+
 void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard) {
   world.component<TextChanged>();
   world.component<TextSubmitted>();
   world.component<TextFieldServices>();
   world.component<TextField>()
+      .add(flecs::With, world.component<TextFieldState>())
       .add(flecs::With, world.component<Transform2D>())
       .add(flecs::With, world.component<Interactive>())
       .add(flecs::With, world.component<Focusable>())
       .add(flecs::With, world.component<AcceptsText>());
   world.set<TextFieldServices>({clipboard});
+  // A text set by code shows at once, also by a handler that runs after this frame's update.
+  world.observer<TextField, TextFieldState>("TextFieldText")
+      .event(flecs::OnSet)
+      .each([](TextField& options, TextFieldState& state) { syncText({options, state}); });
 
   // FocusManager emits KeyInput/TextInput on the entity itself (entity.emit without
   // component ids), which only entity observers receive, so each field gets its own.
@@ -581,30 +632,30 @@ void registerTextFieldComponents(flecs::world& world, IClipboard* clipboard) {
           staged.set<BoxVisual>({}).set<Themed>(themed);
         }
         entity.observe<KeyInput>([entity](KeyInput& input) {
-          if (TextField* field = entity.try_get_mut<TextField>()) {
+          if (const std::optional<FieldEdit> field = editField(entity)) {
             input.handled = onKey(entity, *field, input.event) || input.handled;
           }
         });
         entity.observe<TextInput>([entity](TextInput& input) {
-          TextField* field = entity.try_get_mut<TextField>();
-          if (field == nullptr) {
+          const std::optional<FieldEdit> field = editField(entity);
+          if (!field) {
             return;
           }
           input.handled = true;  // a focused field takes all typing
-          if (field->editor.insert(input.codepoint)) {
+          if (field->state.editor.insert(input.codepoint)) {
             touch(*field);
             entity.emit<TextChanged>();
           }
         });
         entity.observe<TextComposition>([entity](TextComposition& composition) {
-          if (TextField* field = entity.try_get_mut<TextField>()) {
+          if (const std::optional<FieldEdit> field = editField(entity)) {
             composition.handled = true;
             compose(*field, composition);
           }
         });
         // What was being composed stays in the text when the user goes elsewhere.
         entity.observe<FocusLost>([entity] {
-          if (TextField* field = entity.try_get_mut<TextField>()) {
+          if (const std::optional<FieldEdit> field = editField(entity)) {
             commitComposition(entity, *field);
           }
         });
@@ -619,10 +670,11 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
   // of TextChanged may change the world).
   if (const flecs::entity pressed = interaction.pressedThisFrame() ? interaction.pressTarget() : flecs::entity{};
       pressed.id() != 0 && pressed.is_alive() && pressed.has<TextField>()) {
-    commitComposition(pressed, pressed.ensure<TextField>());
+    commitComposition(pressed, *editField(pressed));
   }
-  world.each([&](flecs::entity entity, TextField& field, const LayoutRect& rect,
+  world.each([&](flecs::entity entity, TextField& options, TextFieldState& state, const LayoutRect& rect,
                  const WorldTransform2D& placement) {
+    const FieldEdit field{options, state};
     if (root.id() != 0) {
       flecs::entity top = entity;
       while (top.parent().id() != 0) {
@@ -632,32 +684,33 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
         return;  // another window's field
       }
     }
-    field.fontData = renderer.font(field.font.id());
-    if (field.fontData == nullptr) {
+    syncText(field);
+    field.state.fontData = renderer.font(field.options.font.id());
+    if (field.state.fontData == nullptr) {
       return;
     }
-    if (field.password) {
-      field.multiline = false;  // password fields are single-line
+    if (field.options.password) {
+      field.options.multiline = false;  // password fields are single-line
     }
-    field.editor.setMultiline(field.multiline);
-    field.editor.setMaxLength(field.maxLength);
-    field.editor.setFilter(field.accepts);
+    field.state.editor.setMultiline(field.options.multiline);
+    field.state.editor.setMaxLength(field.options.maxLength);
+    field.state.editor.setFilter(field.options.accepts);
     updateShown(field);
-    const glm::vec2 inner = glm::max(rect.size - (2.0F * field.padding), glm::vec2{1.0F});
-    if (field.wrapWidth != inner.x) {
-      field.revealCaret = true;  // re-wrapped: the caret may have moved to another line
+    const glm::vec2 inner = glm::max(rect.size - (2.0F * field.options.padding), glm::vec2{1.0F});
+    if (field.state.wrapWidth != inner.x) {
+      field.state.revealCaret = true;  // re-wrapped: the caret may have moved to another line
     }
-    field.wrapWidth = inner.x;
-    field.lines = currentLines(field);
-    const float lineHeight = textFieldLineHeight(field, field.fontData->data());
-    if (field.multiline) {
-      const float content = static_cast<float>(field.lines.size()) * lineHeight;
-      field.scrollRange = std::max(0.0F, content - inner.y);
+    field.state.wrapWidth = inner.x;
+    field.state.lines = currentLines(field);
+    const float lineHeight = textFieldLineHeight(field.options, field.state.fontData->data());
+    if (field.options.multiline) {
+      const float content = static_cast<float>(field.state.lines.size()) * lineHeight;
+      field.state.scrollRange = std::max(0.0F, content - inner.y);
     }
     // Both nullopt at scale 0: the pointer then does nothing here (a drag waits).
     const std::optional<glm::vec2> local = detail::toLocal(placement.matrix, pointer.position);
     const std::optional<glm::vec2> pressLocal = detail::toLocal(placement.matrix, pointer.pressPoint());
-    const bool hasBar = field.multiline && field.scrollRange > 0.0F;
+    const bool hasBar = field.options.multiline && field.state.scrollRange > 0.0F;
     const auto inStrip = [&](const std::optional<glm::vec2>& p) {
       return hasBar && p && p->x >= rect.size.x - kBarStrip && p->x <= rect.size.x && p->y >= 0.0F &&
              p->y <= rect.size.y;
@@ -668,29 +721,29 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
     if (pressedHere && inStrip(pressLocal)) {
       const glm::vec4 thumb = textFieldScrollbarThumb(field, rect.size);
       if (pressLocal->y >= thumb.y && pressLocal->y <= thumb.y + thumb.w) {
-        field.barDragging = true;
-        field.barGrab = pressLocal->y - thumb.y;
+        field.state.barDragging = true;
+        field.state.barGrab = pressLocal->y - thumb.y;
       } else {
         const float page = std::max(inner.y - lineHeight, lineHeight);
-        field.scroll.y += pressLocal->y < thumb.y ? -page : page;
+        field.state.scroll.y += pressLocal->y < thumb.y ? -page : page;
       }
-      field.dragging = false;
-    } else if (field.barDragging && pointer.primaryDown && local) {
+      field.state.dragging = false;
+    } else if (field.state.barDragging && pointer.primaryDown && local) {
       const glm::vec4 thumb = textFieldScrollbarThumb(field, rect.size);
       const float travel = rect.size.y - (2.0F * kBarInset) - thumb.w;
       if (travel > 0.0F) {
-        const float fraction = std::clamp((local->y - field.barGrab - kBarInset) / travel, 0.0F, 1.0F);
-        field.scroll.y = fraction * field.scrollRange;
+        const float fraction = std::clamp((local->y - field.state.barGrab - kBarInset) / travel, 0.0F, 1.0F);
+        field.state.scroll.y = fraction * field.state.scrollRange;
       }
     }
     if (!pointer.primaryDown) {
-      field.barDragging = false;
+      field.state.barDragging = false;
     }
     // Wheel over the field scrolls its text (ScrollInteraction leaves it to the field).
-    if (field.multiline && entity.has<Hovered>() && pointer.wheel.y != 0.0F) {
-      field.scroll.y -= pointer.wheel.y * kWheelLines * lineHeight;
+    if (field.options.multiline && entity.has<Hovered>() && pointer.wheel.y != 0.0F) {
+      field.state.scroll.y -= pointer.wheel.y * kWheelLines * lineHeight;
     }
-    field.barActive = field.barDragging || (entity.has<Hovered>() && inStrip(local));
+    field.state.barActive = field.state.barDragging || (entity.has<Hovered>() && inStrip(local));
 
     // Mouse: a press places the caret (a quick second press selects a word), dragging
     // extends the selection from there.
@@ -699,70 +752,70 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
     } else if (pressedHere) {
       const auto [index, offset] = placeAtPoint(field, rect.size, *pressLocal);
       if (pointer.modifiers.shift) {
-        moveOnLine(field, field.lines, index, offset, /*extend=*/true);  // Shift+click extends the selection
-        field.dragging = true;
-      } else if (seconds - field.lastPressTime < detail::kDoubleClickSeconds) {
-        field.editor.selectWordAt(offset);
-        field.dragging = false;
+        moveOnLine(field, field.state.lines, index, offset, /*extend=*/true);  // Shift+click extends the selection
+        field.state.dragging = true;
+      } else if (seconds - field.state.lastPressTime < detail::kDoubleClickSeconds) {
+        field.state.editor.selectWordAt(offset);
+        field.state.dragging = false;
       } else {
-        moveOnLine(field, field.lines, index, offset, false);
-        field.dragging = true;
+        moveOnLine(field, field.state.lines, index, offset, false);
+        field.state.dragging = true;
       }
-      field.lastPressTime = seconds;
+      field.state.lastPressTime = seconds;
       touch(field);
-    } else if (field.dragging && pointer.primaryDown && local) {
+    } else if (field.state.dragging && pointer.primaryDown && local) {
       const auto [index, offset] = placeAtPoint(field, rect.size, *local);
-      const std::size_t before = field.caretLineEnd;
-      const bool moved = offset != field.editor.caret();
-      moveOnLine(field, field.lines, index, offset, true);
-      if (moved || field.caretLineEnd != before) {
+      const std::size_t before = field.state.caretLineEnd;
+      const bool moved = offset != field.state.editor.caret();
+      moveOnLine(field, field.state.lines, index, offset, true);
+      if (moved || field.state.caretLineEnd != before) {
         touch(field);
       }
     }
     if (!pointer.primaryDown) {
-      field.dragging = false;
+      field.state.dragging = false;
     }
 
     // Caret blink: solid right after activity, then on/off.
-    if (field.lastActivity < 0.0F) {
-      field.lastActivity = seconds;
+    if (field.state.lastActivity < 0.0F) {
+      field.state.lastActivity = seconds;
     }
-    field.caretVisible = entity.has<Focused>() &&
-                         std::fmod(static_cast<float>(seconds - field.lastActivity), kBlinkPeriod) < kBlinkPeriod * 0.5F;
+    field.state.caretVisible = entity.has<Focused>() &&
+                               std::fmod(static_cast<float>(seconds - field.state.lastActivity), kBlinkPeriod) < kBlinkPeriod * 0.5F;
     if (entity.has<Focused>()) {
       // The next blink: when the caret turns on or off.
       const float half = kBlinkPeriod * 0.5F;
-      requestFrame(world, half - std::fmod(static_cast<float>(seconds - field.lastActivity), half));
+      requestFrame(world, half - std::fmod(static_cast<float>(seconds - field.state.lastActivity), half));
     }
 
     // After edits and caret moves, scroll so the caret is in view (multi-line fields can
     // also be scrolled away from it by wheel and scrollbar); never past the end.
-    const std::size_t line = textFieldCaretLine(field, field.lines);
-    if (field.multiline) {
+    const std::size_t line = textFieldCaretLine(field, field.state.lines);
+    if (field.options.multiline) {
       const float caretTop = static_cast<float>(line) * lineHeight;
-      if (field.revealCaret) {
-        if (caretTop + lineHeight - field.scroll.y > inner.y) {
-          field.scroll.y = caretTop + lineHeight - inner.y;
+      if (field.state.revealCaret) {
+        if (caretTop + lineHeight - field.state.scroll.y > inner.y) {
+          field.state.scroll.y = caretTop + lineHeight - inner.y;
         }
-        if (caretTop - field.scroll.y < 0.0F) {
-          field.scroll.y = caretTop;
+        if (caretTop - field.state.scroll.y < 0.0F) {
+          field.state.scroll.y = caretTop;
         }
       }
-      field.scroll.y = std::clamp(field.scroll.y, 0.0F, field.scrollRange);
-      field.scroll.x = 0.0F;
+      field.state.scroll.y = std::clamp(field.state.scroll.y, 0.0F, field.state.scrollRange);
+      field.state.scroll.x = 0.0F;
     } else {
-      const float caret = caretXInLine(field, field.lines);
-      const float end = field.lines.front().width;
-      if (caret - field.scroll.x > inner.x - 1.0F) {
-        field.scroll.x = caret - inner.x + 1.0F;
+      const float caret = caretXInLine(field, field.state.lines);
+      const float end = field.state.lines.front().width;
+      if (caret - field.state.scroll.x > inner.x - 1.0F) {
+        field.state.scroll.x = caret - inner.x + 1.0F;
       }
-      if (caret - field.scroll.x < 0.0F) {
-        field.scroll.x = caret;
+      if (caret - field.state.scroll.x < 0.0F) {
+        field.state.scroll.x = caret;
       }
-      field.scroll.x = std::clamp(field.scroll.x, 0.0F, std::max(0.0F, end - inner.x + 1.0F));
-      field.scroll.y = 0.0F;
+      field.state.scroll.x = std::clamp(field.state.scroll.x, 0.0F, std::max(0.0F, end - inner.x + 1.0F));
+      field.state.scroll.y = 0.0F;
     }
-    field.revealCaret = false;
+    field.state.revealCaret = false;
   });
 }
 

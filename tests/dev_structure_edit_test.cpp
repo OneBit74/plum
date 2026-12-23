@@ -215,7 +215,7 @@ TEST_F(StructureEditTest, ARightClickSelectsTheRowAndTheMenuOffersWhatIsAllowed)
   EXPECT_EQ(dev::selected(ui), root);
   const flecs::entity scroll = tree.parent();
   const ContextMenu& menu = scroll.get<ContextMenu>();
-  EXPECT_TRUE(menu.open);
+  EXPECT_TRUE(scroll.get<ContextMenuState>().open);
   ASSERT_EQ(menu.items.size(), 16U);
   EXPECT_TRUE(menu.items[0].enabled) << "Add child";
   EXPECT_FALSE(menu.items[1].enabled) << "Add instance: there is no template";
@@ -355,7 +355,7 @@ TEST_F(TemplateEditTest, AnEditOfATemplateReachesItsInstancesAndUndoTakesItBack)
   const flecs::entity editor = dev::detailEditor(ui, world.component<TextVisual>(), "text");
   ASSERT_TRUE(editor.is_valid());
   inInspector(ui, [editor] {
-    editor.ensure<TextField>().editor.setText("Heading");
+    editor.ensure<TextField>().text = "Heading";
     editor.emit<TextChanged>();
   });
   frame();
@@ -512,7 +512,7 @@ TEST_F(TemplateEditTest, TemplatesAreMadeNamedDuplicatedAndDeleted) {
       field = f.placeholder == "Name" && e.parent() == dev::templateTree(ui).parent().parent() ? e : field;
     });
     inInspector(ui, [field, text = name] {
-      field.ensure<TextField>().editor.setText(text);
+      field.ensure<TextField>().text = text;
       field.emit<TextSubmitted>();
     });
     frame();
@@ -557,7 +557,7 @@ TEST_F(TemplateEditTest, AVariantIsMadeOfATemplateNamedAndMarkedInTheTree) {
     focused = e.has<Focused>() && field.placeholder == "Name" ? e : focused;
   });
   ASSERT_TRUE(focused.is_valid()) << "its name can be typed at once";
-  EXPECT_EQ(focused.get<TextField>().text(), "CardVariant");
+  EXPECT_EQ(focused.get<TextField>().text, "CardVariant");
 
   // What is as in the base is dimmed, what differs stands out, + is what it adds.
   chooseInTree(part(variant, "bar"));
@@ -735,7 +735,7 @@ TEST_F(ChangesListTest, WhatIsInViewStaysThereWhenTheListGrows) {
   const flecs::entity area = list().parent().parent();
   ASSERT_TRUE(area.has<ScrollContainer>());
   inInspector(ui, [area] {
-    ScrollContainer& view = area.ensure<ScrollContainer>();
+    ScrollState& view = area.ensure<ScrollState>();
     view.offset.y = view.target.y = 40;
     area.modified<ScrollContainer>();
   });
@@ -743,7 +743,7 @@ TEST_F(ChangesListTest, WhatIsInViewStaysThereWhenTheListGrows) {
   frame();
   const flecs::entity editor = dev::detailEditor(ui, world.component<LayoutContainer>(), "gap");
   ASSERT_TRUE(editor.is_valid());
-  ASSERT_EQ(area.get<ScrollContainer>().offset.y, 40.0F);
+  ASSERT_EQ(area.get<ScrollState>().offset.y, 40.0F);
   const float before = editor.get<WorldTransform2D>().matrix[2].y;
   inInspector(ui, [editor] {
     editor.ensure<NumberField>().value = 9;

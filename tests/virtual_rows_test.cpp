@@ -71,8 +71,8 @@ class VirtualRowsTest : public testing_support::UiFixture {
     frame();
   }
   void scrollTo(float slots) {
-    scroll.ensure<ScrollContainer>().offset.y = slots * kPitch;
-    scroll.modified<ScrollContainer>();
+    scroll.ensure<ScrollState>().offset.y = slots * kPitch;
+    scroll.modified<ScrollState>();
     frame();
   }
   std::vector<std::string> keys() {

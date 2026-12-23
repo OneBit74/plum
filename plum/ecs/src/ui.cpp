@@ -23,6 +23,7 @@
 #include "native_window_host.hpp"
 #include "ui_texture_host.hpp"
 #include "ui_steps.hpp"
+#include "text_field_parts.hpp"
 
 namespace plum {
 namespace {
@@ -443,19 +444,20 @@ void UiSystem::updateTextInput(std::vector<Frame>& frames) {
         input.composing = composed->text.empty() || !alive ? flecs::entity{} : focused;
       }
     }
-    const TextField* field = alive && !frame.blocked ? focused.try_get<TextField>() : nullptr;
-    if (input.composing.id() != 0 && (input.composing != focused || (field != nullptr && field->composition.empty()))) {
+    const std::optional<detail::FieldView> field =
+        alive && !frame.blocked ? detail::viewField(focused) : std::nullopt;
+    if (input.composing.id() != 0 && (input.composing != focused || (field && field->state.composition.empty()))) {
       input.composing = {};
       frame.window->cancelComposition();
     }
     std::optional<TextInputArea> area;
     const bool takesText =
-        alive && !frame.blocked && focused.has<AcceptsText>() && (field == nullptr || !field->password);
+        alive && !frame.blocked && focused.has<AcceptsText>() && (!field || !field->options.password);
     const LayoutRect* rect = takesText ? focused.try_get<LayoutRect>() : nullptr;
     const WorldTransform2D* placement = takesText ? focused.try_get<WorldTransform2D>() : nullptr;
     if (takesText && rect != nullptr && placement != nullptr) {
       const glm::vec4 all{0.0F, 0.0F, rect->size};
-      const glm::vec4 caret = field != nullptr ? textFieldCaretRect(*field, rect->size).value_or(all) : all;
+      const glm::vec4 caret = field ? detail::textFieldCaretRect(*field, rect->size).value_or(all) : all;
       const ClipRect bounds = transformedBounds(placement->matrix, glm::vec2{caret}, glm::vec2{caret.x + caret.z, caret.y + caret.w});
       area = TextInputArea{.position = bounds.min, .size = bounds.max - bounds.min};
     }

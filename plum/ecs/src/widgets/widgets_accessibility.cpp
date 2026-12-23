@@ -67,7 +67,7 @@ Description describeMenuItem(flecs::entity e, AccessBuild& /*build*/) {
     d.node.checked = true;
   }
   if (!item->submenu.empty()) {
-    const ContextMenu& menu = e.parent().get<ContextMenuPopup>().owner.get<ContextMenu>();
+    const ContextMenuState& menu = e.parent().get<ContextMenuPopup>().owner.get<ContextMenuState>();
     const ContextMenuItem& at = e.get<ContextMenuItem>();
     const OpenSubmenu* open = itemAt(menu.submenus, at.level);
     d.node.expanded = open != nullptr && open->item == at.index;  // opened by Click
@@ -84,7 +84,7 @@ Description describeMenuBarTitle(flecs::entity e, AccessBuild& /*build*/) {
     return std::nullopt;
   }
   AccessDescription d = accessPressed(e, AccessRole::MenuItem, menu->label);
-  d.node.expanded = e.get<ContextMenu>().open;
+  d.node.expanded = e.get<ContextMenuState>().open;
   d.node.disabled = !menu->enabled || menu->submenu.empty();
   return d;
 }
@@ -168,7 +168,7 @@ Description describeProgressBar(flecs::entity e, AccessBuild& /*build*/) {
 Description describeDropdown(flecs::entity e, AccessBuild& /*build*/) {
   AccessDescription d = accessPressed(e, AccessRole::ComboBox, {});
   d.node.value = firstText(e);  // what the control shows: the choice, "N selected" or the placeholder
-  d.node.expanded = e.get<Dropdown>().open;
+  d.node.expanded = e.get<DropdownState>().open;
   return d;
 }
 
@@ -188,7 +188,7 @@ Description describeColorPart(flecs::entity e, AccessBuild& /*build*/) {
   if (picker == nullptr) {
     return std::nullopt;
   }
-  const glm::vec2 value = colorPartValue(*picker, of.part);
+  const glm::vec2 value = colorPartValue(of.picker, of.part);
   const float scale = colorPartScale(of.part);
   AccessDescription d = adjustable(e, AccessRole::Slider);
   switch (of.part) {
@@ -268,7 +268,7 @@ bool actOnColorPart(flecs::entity e, const AccessActionRequest& request) {
   if (picker == nullptr) {
     return true;
   }
-  glm::vec2 value = colorPartValue(*picker, of.part);
+  glm::vec2 value = colorPartValue(of.picker, of.part);
   if (const std::optional<float> direction = stepOf(request)) {
     value.x += *direction * kKeyStep;
   } else if (request.action == AccessAction::SetValue && request.number) {

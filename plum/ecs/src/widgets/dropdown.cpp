@@ -72,15 +72,15 @@ std::string shownText(const Dropdown& d) {
 }
 
 void setDropdownText(flecs::entity dropdown) {
-  const Dropdown& d = dropdown.get<Dropdown>();
-  if (!alive(d.label)) {
+  const flecs::entity label = dropdown.get<DropdownState>().label;
+  if (!alive(label)) {
     return;
   }
-  const std::string text = shownText(d);
-  if (d.label.get<TextVisual>().text != text) {
-    d.label.ensure<TextVisual>().text = text;
-    d.label.modified<TextVisual>();
-    markLayoutDirty(d.label);
+  const std::string text = shownText(dropdown.get<Dropdown>());
+  if (label.get<TextVisual>().text != text) {
+    label.ensure<TextVisual>().text = text;
+    label.modified<TextVisual>();
+    markLayoutDirty(label);
   }
 }
 
@@ -113,17 +113,19 @@ void choose(flecs::entity dropdown, int index) {
 }
 
 void setOpen(flecs::entity dropdown, bool open) {
-  Dropdown& d = dropdown.ensure<Dropdown>();
-  d.open = open;
+  const Dropdown& d = dropdown.get<Dropdown>();
+  DropdownState& state = dropdown.ensure<DropdownState>();
+  state.open = open;
   const int start = d.multiple ? (d.chosen.empty() ? -1 : d.chosen.front()) : d.selected;
-  d.highlighted = start >= 0 && !isDisabled(d, start) ? start : firstEnabled(d);
-  d.search.clear();  // opening or closing starts a new type-to-search
-  dropdown.modified<Dropdown>();
+  state.highlighted = start >= 0 && !isDisabled(d, start) ? start : firstEnabled(d);
+  state.search.clear();  // opening or closing starts a new type-to-search
+  dropdown.modified<DropdownState>();
 }
 
 // Type-to-search: letters typed within a second of each other form a prefix.
 void onDropdownText(flecs::entity dropdown, TextInput& input) {
-  Dropdown& state = dropdown.ensure<Dropdown>();
+  const Dropdown& d = dropdown.get<Dropdown>();
+  DropdownState& state = dropdown.ensure<DropdownState>();
   const double now = steadySeconds();
   if (now - state.lastTyped > kSearchPause) {
     state.search.clear();
@@ -136,19 +138,17 @@ void onDropdownText(flecs::entity dropdown, TextInput& input) {
   appendUtf8(letter, input.codepoint);
   state.search += lowerAscii(letter);
   input.handled = true;
-  for (std::size_t i = 0; i < state.options.size(); ++i) {
-    if (!isDisabled(state, static_cast<int>(i)) && lowerAscii(state.options[i]).starts_with(state.search)) {
+  for (std::size_t i = 0; i < d.options.size(); ++i) {
+    if (!isDisabled(d, static_cast<int>(i)) && lowerAscii(d.options[i]).starts_with(state.search)) {
       if (state.open) {
         state.highlighted = static_cast<int>(i);
-        dropdown.modified<Dropdown>();
-      } else if (!state.multiple) {  // a closed multi-select does not choose by typing
-        dropdown.modified<Dropdown>();
+        dropdown.modified<DropdownState>();
+      } else if (!d.multiple) {  // a closed multi-select does not choose by typing
         choose(dropdown, static_cast<int>(i));
       }
       return;
     }
   }
-  dropdown.modified<Dropdown>();
 }
 
 void onDropdownKey(flecs::entity dropdown, KeyInput& input) {
@@ -156,10 +156,11 @@ void onDropdownKey(flecs::entity dropdown, KeyInput& input) {
     return;
   }
   const Dropdown& now = dropdown.get<Dropdown>();
+  const DropdownState& list = dropdown.get<DropdownState>();
   const int count = static_cast<int>(now.options.size());
   switch (input.event.key) {
     case Key::Escape:
-      if (!now.open) {
+      if (!list.open) {
         return;  // not ours: let it clear focus
       }
       setOpen(dropdown, false);
@@ -167,10 +168,10 @@ void onDropdownKey(flecs::entity dropdown, KeyInput& input) {
     case Key::Up:
     case Key::Down: {
       const int step = input.event.key == Key::Up ? -1 : 1;
-      if (now.open) {
-        Dropdown& state = dropdown.ensure<Dropdown>();
-        state.highlighted = std::clamp(nextEnabled(state, state.highlighted, step), 0, std::max(count - 1, 0));
-        dropdown.modified<Dropdown>();
+      if (list.open) {
+        dropdown.ensure<DropdownState>().highlighted =
+            std::clamp(nextEnabled(now, list.highlighted, step), 0, std::max(count - 1, 0));
+        dropdown.modified<DropdownState>();
       } else if (!now.multiple) {
         choose(dropdown, now.selected < 0 ? firstEnabled(now) : nextEnabled(now, now.selected, step));
       } else {
@@ -180,10 +181,10 @@ void onDropdownKey(flecs::entity dropdown, KeyInput& input) {
     }
     case Key::Enter:
     case Key::Space:
-      if (now.open && now.multiple) {
-        choose(dropdown, now.highlighted);  // toggle; the list stays open
-      } else if (now.open) {
-        const int picked = now.highlighted;
+      if (list.open && now.multiple) {
+        choose(dropdown, list.highlighted);  // toggle; the list stays open
+      } else if (list.open) {
+        const int picked = list.highlighted;
         setOpen(dropdown, false);
         choose(dropdown, picked);
       } else {
@@ -231,15 +232,14 @@ void setUpDropdown(flecs::entity dropdown) {
   dropdown.add<Interactive>().add<Focusable>().add<DropdownReady>();
   const flecs::entity label = controlText(dropdown, d.placeholder, SizeRule::grow());
   controlText(dropdown, std::string{kArrow}, SizeRule::fit());
-  dropdown.ensure<Dropdown>().label = label;
-  dropdown.modified<Dropdown>();
+  dropdown.ensure<DropdownState>().label = label;
   setDropdownText(dropdown);
 
-  onClick(dropdown, [dropdown](flecs::entity) { setOpen(dropdown, !dropdown.get<Dropdown>().open); });
+  onClick(dropdown, [dropdown](flecs::entity) { setOpen(dropdown, !dropdown.get<DropdownState>().open); });
   dropdown.observe<TextInput>([dropdown](TextInput& input) { onDropdownText(dropdown, input); });
   dropdown.observe<KeyInput>([dropdown](KeyInput& input) { onDropdownKey(dropdown, input); });
   dropdown.observe<FocusLost>([dropdown] {
-    if (dropdown.get<Dropdown>().open) {
+    if (dropdown.get<DropdownState>().open) {
       setOpen(dropdown, false);  // clicked or tabbed elsewhere
     }
   });
@@ -252,10 +252,16 @@ MenuRowStyle menuStyle(const Dropdown& d) {
   return {.size = d.size, .textColor = d.textColor, .rowColor = d.popupColor, .highlightColor = d.highlightColor};
 }
 
+// Whether the open list was made for the dropdown's present options.
+bool showsOptions(flecs::entity popup, const Dropdown& d) {
+  const DropdownRows& rows = popup.get<DropdownRows>();
+  return rows.options == d.options && rows.groups == d.groups;
+}
+
 flecs::entity createPopup(flecs::entity dropdown) {
   const Dropdown& d = dropdown.get<Dropdown>();
   const int count = static_cast<int>(d.options.size());
-  const flecs::entity popup = makePopup(dropdown, d.popupColor).set<DropdownPopup>({dropdown});
+  const flecs::entity popup = makePopup(dropdown, d.popupColor).set<DropdownPopup>({dropdown}).set<DropdownRows>({d.options, d.groups});
   popup.ensure<LayoutItem>() = {SizeRule::fixed(0.0F), SizeRule::fit()};  // width and height: see updatePopup
   if (count > d.maxVisible) {
     popup.set<ScrollContainer>({.smooth = false});
@@ -272,7 +278,7 @@ flecs::entity createPopup(flecs::entity dropdown) {
     onClick(row, [dropdown, i](flecs::entity) {
       if (dropdown.get<Dropdown>().multiple) {
         choose(dropdown, i);  // toggle; the list stays open
-        dropdown.ensure<Dropdown>().highlighted = i;
+        dropdown.ensure<DropdownState>().highlighted = i;
         return;
       }
       setOpen(dropdown, false);
@@ -286,7 +292,8 @@ flecs::entity createPopup(flecs::entity dropdown) {
 // keyboard highlight.
 void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
   const Dropdown& d = dropdown.get<Dropdown>();
-  const flecs::entity popup = d.popup;
+  const DropdownState& list = dropdown.get<DropdownState>();
+  const flecs::entity popup = list.popup;
   const LayoutRect* rect = dropdown.try_get<LayoutRect>();
   const WorldTransform2D* world = dropdown.try_get<WorldTransform2D>();
   if (rect == nullptr || world == nullptr) {
@@ -296,7 +303,7 @@ void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
   const MenuRowStyle style = menuStyle(d);
   popup.children([&](flecs::entity row) {
     if (const DropdownOption* option = row.try_get<DropdownOption>()) {
-      styleMenuRow(row, option->index == d.highlighted, !isDisabled(d, option->index), style);  // the keyboard highlight
+      styleMenuRow(row, option->index == list.highlighted, !isDisabled(d, option->index), style);  // the keyboard highlight
       setMenuRowChecked(row, isChosen(d, option->index));
     }
   });
@@ -308,7 +315,7 @@ void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
       const DropdownOption* option = row.try_get<DropdownOption>();
       const LayoutRect* rowRect = row.try_get<LayoutRect>();
       if (option != nullptr && rowRect != nullptr && option->index == d.maxVisible - 1) {
-        height = row.get<Transform2D>().position.y + popup.get<ScrollContainer>().offset.y + rowRect->size.y +
+        height = row.get<Transform2D>().position.y + popup.get<ScrollState>().offset.y + rowRect->size.y +
                  popup.get<LayoutContainer>().padding.w;
       }
     });
@@ -321,16 +328,16 @@ void updatePopup(flecs::entity dropdown, const IRenderer& renderer) {
   // when that scrolled, so it shows in this frame). Only when the highlight changed: the
   // wheel may scroll it out of view afterwards.
   bool scrolled = false;
-  const bool newHighlight = !popup.has<DropdownShownHighlight>() || popup.get<DropdownShownHighlight>().index != d.highlighted;
+  const bool newHighlight = !popup.has<DropdownShownHighlight>() || popup.get<DropdownShownHighlight>().index != list.highlighted;
   if (newHighlight) {
-    popup.set<DropdownShownHighlight>({d.highlighted});
+    popup.set<DropdownShownHighlight>({list.highlighted});
   }
-  ScrollContainer* scroll = newHighlight ? popup.try_get_mut<ScrollContainer>() : nullptr;
+  ScrollState* scroll = newHighlight ? popup.try_get_mut<ScrollState>() : nullptr;
   if (scroll != nullptr) {
     popup.children([&](flecs::entity row) {
       const DropdownOption* option = row.try_get<DropdownOption>();
       const LayoutRect* rowRect = row.try_get<LayoutRect>();
-      if (option == nullptr || rowRect == nullptr || option->index != d.highlighted) {
+      if (option == nullptr || rowRect == nullptr || option->index != list.highlighted) {
         return;
       }
       const float rowTop = row.get<Transform2D>().position.y + scroll->offset.y;
@@ -358,20 +365,21 @@ namespace detail {
 void updateDropdown(flecs::entity dropdown, const IRenderer& renderer) {
   setDropdownText(dropdown);
   // A hidden dropdown closes its list.
-  if (dropdown.get<Dropdown>().open && hiddenInTree(dropdown)) {
+  if (dropdown.get<DropdownState>().open && hiddenInTree(dropdown)) {
     setOpen(dropdown, false);
   }
-  const Dropdown& d = dropdown.get<Dropdown>();
-  if (d.open && !alive(d.popup)) {
-    const flecs::entity popup = createPopup(dropdown);
-    dropdown.ensure<Dropdown>().popup = popup;
-    dropdown.modified<Dropdown>();
-  } else if (!d.open && alive(d.popup)) {
-    d.popup.destruct();
-    dropdown.ensure<Dropdown>().popup = flecs::entity{};
-    dropdown.modified<Dropdown>();
+  const DropdownState& list = dropdown.get<DropdownState>();
+  if (list.open && alive(list.popup) && !showsOptions(list.popup, dropdown.get<Dropdown>())) {
+    list.popup.destruct();  // its options changed: made again below
   }
-  if (alive(dropdown.get<Dropdown>().popup)) {
+  if (list.open && !alive(list.popup)) {
+    const flecs::entity popup = createPopup(dropdown);
+    dropdown.ensure<DropdownState>().popup = popup;
+  } else if (!list.open && alive(list.popup)) {
+    list.popup.destruct();
+    dropdown.ensure<DropdownState>().popup = flecs::entity{};
+  }
+  if (alive(dropdown.get<DropdownState>().popup)) {
     updatePopup(dropdown, renderer);
   }
 }

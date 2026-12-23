@@ -87,7 +87,7 @@ bool checkFrames() {
   frame({330.0F, 30.0F}, true);
   frame({330.0F, 30.0F}, false);
   ok &= check(clicks.get() == 1 && label.get<plum::TextVisual>().text == "Clicks: 1", "a click and a bound text");
-  scrolled.ensure<plum::ScrollContainer>().offset.y = 40.0F;
+  scrolled.ensure<plum::ScrollState>().offset.y = 40.0F;
   frame({}, false);
   ok &= check(settings.used("list/scroll"), "saving the scroll offset");
   ui.draw(root, renderer);

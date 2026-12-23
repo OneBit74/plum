@@ -385,7 +385,7 @@ TEST_F(LayoutTest, TextScrolledOutOfViewIsNotShapedOrDrawn) {
   EXPECT_EQ(drawn.front(), "Hello 0");
 
   drawn.clear();
-  list.ensure<plum::ScrollContainer>().offset.y = 240;  // ten lines down
+  list.ensure<plum::ScrollState>().offset.y = 240;  // ten lines down
   layout(list, {800, 600});
   plum::renderScene(list, renderer);
   ASSERT_FALSE(drawn.empty());
@@ -576,7 +576,7 @@ TEST_F(LayoutTest, ScrollContainersShrinkAlongTheirAxisAndScrollTheRest) {
   fixed(strip, 300, 20);
   layout(row, {800, 600});
   EXPECT_FLOAT_EQ(size(strip).x, 200.0F);
-  EXPECT_EQ(strip.get<plum::ScrollContainer>().maxOffset(), glm::vec2(100, 0));
+  EXPECT_EQ(strip.get<plum::ScrollState>().maxOffset(), glm::vec2(100, 0));
 }
 
 class HiDpiLayoutTest : public ::testing::Test {
@@ -935,11 +935,11 @@ TEST_F(PartialLayoutTest, AListScrolledToTheEndOfWrappingTextStaysThere) {
   root.set<LayoutItem>({SizeRule::fixed(60), SizeRule::fixed(40)}).set<plum::ScrollContainer>({});
   text(root, "Hello Hello Hello Hello Hello Hello", true);
   layout(root, available);
-  const float end = root.get<plum::ScrollContainer>().maxOffset().y;
+  const float end = root.get<plum::ScrollState>().maxOffset().y;
   ASSERT_GT(end, 20.0F);
-  root.ensure<plum::ScrollContainer>().offset.y = end;
+  root.ensure<plum::ScrollState>().offset.y = end;
   layout(root, available);
-  EXPECT_EQ(root.get<plum::ScrollContainer>().offset.y, end);
+  EXPECT_EQ(root.get<plum::ScrollState>().offset.y, end);
 }
 
 // Any mix of changes: every partial layout is compared with one from scratch, while the kept
@@ -1051,7 +1051,7 @@ TEST_F(PartialLayoutTest, RandomChangesGiveWhatAFullLayoutGives) {
             }
             break;
           case 8:
-            if (plum::ScrollContainer* scroll = e.try_get_mut<plum::ScrollContainer>()) {
+            if (plum::ScrollState* scroll = e.try_get_mut<plum::ScrollState>()) {
               scroll->offset.y = static_cast<float>(pick(100));
             }
             break;

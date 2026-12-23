@@ -363,7 +363,7 @@ TEST_F(SandboxTest, TheTurnedScreenTakesThePointerTheWheelAndKeys) {
   expectReport("screen says \"hi\"$");
   const auto offset = [this] {
     float found = 0.0F;
-    world.each([&](const sandbox::Anchor& anchor, const ScrollContainer& scroll) {
+    world.each([&](const sandbox::Anchor& anchor, const ScrollState& scroll) {
       found = anchor.name == "ScreenList" ? scroll.offset.y : found;
     });
     return found;
@@ -618,6 +618,10 @@ TEST_F(SandboxTest, AListBoundToAStateAddsSortsAndRemovesByKey) {
   galleryPage(6, "List");
   press(Key::Tab, {}, 2);  // To-do or 10000 rows, the field
   type(U"Eggs");
+  frame();
+  bool follows = false;  // the line below the field, bound to what is typed
+  world.each([&](const TextVisual& text) { follows = follows || text.text == "Enter adds \"Eggs\""; });
+  EXPECT_TRUE(follows);
   press(Key::Enter);
   expectReport("list added Eggs");
   press(Key::Tab, {}, 2);  // Add, Sort

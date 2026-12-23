@@ -538,8 +538,8 @@ TEST_F(RenderViewTest, TheAddComponentListScrollsByTheWheel) {
   ASSERT_TRUE(add.is_valid());
   clickInView(transformPoint(add.get<WorldTransform2D>().matrix, add.get<LayoutRect>().size * 0.5F));
   frame();
-  ASSERT_TRUE(add.get<Dropdown>().open);
-  const flecs::entity popup = add.get<Dropdown>().popup;
+  ASSERT_TRUE(add.get<DropdownState>().open);
+  const flecs::entity popup = add.get<DropdownState>().popup;
   ASSERT_TRUE(popup.is_alive());
   ASSERT_TRUE(popup.has<ScrollContainer>());
   const glm::vec2 middle = transformPoint(popup.get<WorldTransform2D>().matrix, popup.get<LayoutRect>().size * 0.5F);
@@ -548,7 +548,7 @@ TEST_F(RenderViewTest, TheAddComponentListScrollsByTheWheel) {
   frame();
   frame();
   // Two steps of 48 px, although the highlighted first option is out of view now.
-  EXPECT_FLOAT_EQ(popup.get<ScrollContainer>().offset.y, 96.0F) << "the wheel over the list scrolls it";
+  EXPECT_FLOAT_EQ(popup.get<ScrollState>().offset.y, 96.0F) << "the wheel over the list scrolls it";
 }
 
 // The Inspector's dock: its stacks (Tabs) by their labels, and its windows.

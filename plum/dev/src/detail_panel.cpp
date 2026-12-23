@@ -606,11 +606,11 @@ void DetailPanel::holdScroll() {
     heldFor_ = target_;
     return;
   }
-  if (const ScrollContainer& view = scroll_.get<ScrollContainer>(); view.offset.y > 0.0F) {
-    ScrollContainer& moved = scroll_.ensure<ScrollContainer>();
+  if (const ScrollState& view = scroll_.get<ScrollState>(); view.offset.y > 0.0F) {
+    ScrollState& moved = scroll_.ensure<ScrollState>();
     moved.offset.y = std::max(0.0F, moved.offset.y + grown);
     moved.target.y = std::max(0.0F, moved.target.y + grown);
-    scroll_.modified<ScrollContainer>();
+    scroll_.modified<ScrollState>();
   }
 }
 

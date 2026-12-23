@@ -70,16 +70,16 @@ bool continuesRun(const Character& last, const Character& next) {
 // One visual line of the field.
 class LineRuns {
  public:
-  LineRuns(const TextField& field, std::string_view shown, std::vector<AccessTextRun>& runs)
+  LineRuns(FieldView field, std::string_view shown, std::vector<AccessTextRun>& runs)
       : field_(field), shown_(shown), runs_(runs) {}
 
   void add(const TextLine& line, std::size_t index) {
     const std::string_view text = shown_.substr(line.start, line.end - line.start);
-    const std::shared_ptr<const ShapedRun> shaped = field_.fontData->shape(text, field_.features);
-    const FontMetrics& metrics = field_.fontData->data().metrics;
+    const std::shared_ptr<const ShapedRun> shaped = field_.state.fontData->shape(text, field_.options.features);
+    const FontMetrics& metrics = field_.state.fontData->data().metrics;
     const float start = textFieldLineStart(field_, text);
-    const float top = static_cast<float>(index) * textFieldLineHeight(field_, field_.fontData->data());
-    const float bottom = top + ((metrics.ascender - metrics.descender) * field_.size);
+    const float top = static_cast<float>(index) * textFieldLineHeight(field_.options, field_.state.fontData->data());
+    const float bottom = top + ((metrics.ascender - metrics.descender) * field_.options.size);
     const std::vector<Character> characters = charactersOf(*shaped);
     const std::size_t first = runs_.size();
     for (std::size_t from = 0; from < characters.size();) {
@@ -107,14 +107,14 @@ class LineRuns {
     const float left = run.rtl ? characters.back().left : characters.front().left;
     const float right = run.rtl ? characters.front().right : characters.back().right;
     run.text = shown_.substr(offset + characters.front().start, characters.back().end - characters.front().start);
-    run.min = {start + (left * field_.size), top};
-    run.max = {start + (right * field_.size), bottom};
+    run.min = {start + (left * field_.options.size), top};
+    run.max = {start + (right * field_.options.size), bottom};
     for (std::size_t i = 0; i < characters.size(); ++i) {
       const Character& c = characters[i];
       run.lengths.push_back(static_cast<std::uint8_t>(c.end - c.start));
-      run.positions.push_back((run.rtl ? right - c.right : c.left - left) * field_.size);
-      run.widths.push_back((c.right - c.left) * field_.size);
-      if (!field_.password && startsWord(shown_, offset + c.start)) {  // where they start is a secret too
+      run.positions.push_back((run.rtl ? right - c.right : c.left - left) * field_.options.size);
+      run.widths.push_back((c.right - c.left) * field_.options.size);
+      if (!field_.options.password && startsWord(shown_, offset + c.start)) {  // where they start is a secret too
         run.wordStarts.push_back(static_cast<std::uint8_t>(i));
       }
     }
@@ -136,7 +136,7 @@ class LineRuns {
     last.widths.push_back(0.0F);
   }
 
-  const TextField& field_;
+  FieldView field_;
   std::string_view shown_;
   std::vector<AccessTextRun>& runs_;
 };
@@ -188,9 +188,9 @@ bool sameLines(const std::vector<TextLine>& a, const std::vector<TextLine>& b) {
 
 }  // namespace
 
-std::shared_ptr<const AccessText> makeAccessText(const TextField& field, const AccessText* before) {
+std::shared_ptr<const AccessText> makeAccessText(FieldView field, const AccessText* before) {
   PLUM_ZONE_SCOPED;
-  if (field.fontData == nullptr) {
+  if (field.state.fontData == nullptr) {
     return nullptr;
   }
   std::vector<AccessTextRun> runs;
@@ -211,17 +211,17 @@ std::shared_ptr<const AccessText> makeAccessText(const TextField& field, const A
   return text;
 }
 
-AccessTextSelection accessSelection(const TextField& field, const AccessText& text) {
+AccessTextSelection accessSelection(FieldView field, const AccessText& text) {
   const std::size_t caret = textFieldShownCaret(field);
   const std::vector<TextLine> lines = textFieldLines(field);
   const bool lineEnd = textFieldCaretLine(field, lines) < lineOf(lines, caret);
   const AccessTextPosition at = positionOf(text, caret, lineEnd);
-  const bool selects = field.composition.empty() && field.editor.hasSelection();
-  return {.anchor = selects ? positionOf(text, textFieldToDisplay(field, field.editor.anchor()), false) : at,
+  const bool selects = field.state.composition.empty() && field.state.editor.hasSelection();
+  return {.anchor = selects ? positionOf(text, textFieldToDisplay(field, field.state.editor.anchor()), false) : at,
           .focus = at};
 }
 
-void selectAsAsked(TextField& field, const AccessText& text, const AccessTextSelection& selection) {
+void selectAsAsked(FieldEdit field, const AccessText& text, const AccessTextSelection& selection) {
   const std::size_t caret = offsetOf(text, selection.focus);
   const bool lineEnd = selection.focus.run < text.runs.size() && selection.focus.character > 0 &&
                        selection.focus.character >= text.runs[selection.focus.run]->lengths.size() &&
@@ -229,21 +229,21 @@ void selectAsAsked(TextField& field, const AccessText& text, const AccessTextSel
   selectInField(field, offsetOf(text, selection.anchor), caret, lineEnd);
 }
 
-const std::shared_ptr<const AccessText>& AccessTexts::of(flecs::entity entity, const TextField& field) {
+const std::shared_ptr<const AccessText>& AccessTexts::of(flecs::entity entity, FieldView field) {
   Kept& kept = kept_[entity.id()];
   const std::string_view shown = textFieldDisplayText(field);
   std::vector<TextLine> lines = textFieldLines(field);
   const bool current = kept.text != nullptr && kept.shown == shown && sameLines(kept.lines, lines) &&
-                       kept.font == field.fontData && kept.size == field.size && kept.wrapWidth == field.wrapWidth &&
-                       kept.features == field.features && kept.align == field.align;
+                       kept.font == field.state.fontData && kept.size == field.options.size && kept.wrapWidth == field.state.wrapWidth &&
+                       kept.features == field.options.features && kept.align == field.options.align;
   if (!current) {
     kept = {.shown = std::string{shown},
             .lines = std::move(lines),
-            .font = field.fontData,
-            .size = field.size,
-            .wrapWidth = field.wrapWidth,
-            .features = field.features,
-            .align = field.align,
+            .font = field.state.fontData,
+            .size = field.options.size,
+            .wrapWidth = field.state.wrapWidth,
+            .features = field.options.features,
+            .align = field.options.align,
             .text = makeAccessText(field, kept.text.get())};
   }
   return kept.text;

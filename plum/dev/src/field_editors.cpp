@@ -458,16 +458,15 @@ FieldEditors::Row& FieldEditors::text(flecs::entity row, const FieldAccess& acce
   Row& r = keep(std::make_unique<Row>(Row{.access = access, .path = path, .editor = editor, .show = {}, .shown = {}}));
   const flecs::world app = access.component.world();
   editor.observe<TextChanged>([this, &r, editor, app] {
-    write(r, jsonString(app, editor.get<TextField>().text()), true);  // as typed: one undo step per burst
+    write(r, jsonString(app, editor.get<TextField>().text), true);  // as typed: one undo step per burst
   });
   r.show = [editor, app](const std::string& json) {
     if (editor.has<Focused>()) {
       return false;  // being typed: shown once it loses focus
     }
     const std::optional<std::string> value = stringFromJson(app, json);
-    if (value && editor.get<TextField>().text() != *value) {
-      TextField& field = editor.ensure<TextField>();
-      field.editor.setText(*value);
+    if (value && editor.get<TextField>().text != *value) {
+      editor.ensure<TextField>().text = *value;
       editor.modified<TextField>();
     }
     return true;
@@ -521,15 +520,15 @@ FieldEditors::Row& FieldEditors::json(flecs::entity row, const FieldAccess& acce
                                      FieldEditor{access.component.id(), whole.field},
                                      Tooltip{.text = "JSON; Enter applies"});
   Row& r = keep(std::make_unique<Row>(Row{.access = whole, .path = whole.field, .editor = editor, .show = {}, .shown = {}}));
-  const auto apply = [this, &r, editor] { write(r, editor.get<TextField>().text(), false); };
+  const auto apply = [this, &r, editor] { write(r, editor.get<TextField>().text, false); };
   editor.observe<TextSubmitted>(apply);
   editor.observe<FocusLost>(apply);
   r.show = [editor](const std::string& json) {
     if (editor.has<Focused>()) {
       return false;
     }
-    if (editor.get<TextField>().text() != json) {
-      editor.ensure<TextField>().editor.setText(json);
+    if (editor.get<TextField>().text != json) {
+      editor.ensure<TextField>().text = json;
       editor.modified<TextField>();
     }
     return true;

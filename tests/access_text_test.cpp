@@ -23,6 +23,7 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/render/affine2d.hpp"
 #include "plum/text/slug_font_data.hpp"
+#include "text_field_parts.hpp"
 
 namespace {
 
@@ -52,7 +53,7 @@ class AccessTextTest : public testing_support::AccessibilityTest {
   }
   // A field of 120 pixels inside its padding, with a reader connected.
   void makeField(const std::string& content, TextField options = {}, Transform2D place = {.position = {50, 60}}) {
-    options.editor.setText(content);
+    options.text = content;
     field = spawn(spawn(root, place, LayoutContainer{}), LayoutItem{SizeRule::fixed(136), SizeRule::fit()}, std::move(options));
     access.connect();
     requestFocus(world, field);
@@ -83,7 +84,7 @@ class AccessTextTest : public testing_support::AccessibilityTest {
     access.actions = {{.action = AccessAction::SetTextSelection, .target = field.id(), .selection = AccessTextSelection{anchor, focus}}};
     frame();
   }
-  TextField& state() { return field.ensure<TextField>(); }
+  TextFieldState& state() { return field.ensure<TextFieldState>(); }
 
   std::shared_ptr<SlugFont> font = load("Inter-Regular.ttf");
   flecs::entity field;
@@ -140,7 +141,7 @@ TEST_F(AccessTextTest, VisualLinesAreRunsAndABreakIsACharacterOfItsLine) {
   }
   EXPECT_EQ(told().textSelection->focus, (AccessTextPosition{all.size() - 1, 0}));
   // At the end of a line that a break ends, the caret is before the break.
-  state().editor.moveTo(state().text().size() - 1, false);
+  state().editor.moveTo(state().editor.text().size() - 1, false);
   frame();
   EXPECT_EQ(told().textSelection->focus, (AccessTextPosition{all.size() - 2, 4}));
 }
@@ -267,7 +268,7 @@ TEST_F(AccessTextTest, OnlyWhatChangedIsMadeAgain) {
   EXPECT_EQ(told().text, before);
   EXPECT_GT(told().textPlace[2].y, top.y);
   // Typing in the last line: the others are the same objects.
-  state().editor.moveTo(state().text().size(), false);
+  state().editor.moveTo(state().editor.text().size(), false);
   state().editor.insert("!");
   frame();
   frame();
@@ -280,8 +281,8 @@ TEST_F(AccessTextTest, OnlyWhatChangedIsMadeAgain) {
 
 TEST_F(AccessTextTest, TheTextStandsInItsFieldATurnedOneToo) {
   makeField("abc", {}, {.position = {300, 200}, .rotation = 1.5707964F});
-  const TextField& f = state();
-  const glm::vec2 inField{f.padding.x, textFieldTextTop(f, f.fontData->data(), field.get<LayoutRect>().size)};
+  const detail::FieldView f = *detail::viewField(field);
+  const glm::vec2 inField{f.options.padding.x, detail::textFieldTextTop(f, f.state.fontData->data(), field.get<LayoutRect>().size)};
   const glm::vec2 expected = transformPoint(field.get<WorldTransform2D>().matrix, inField);
   const glm::vec2 told2 = transformPoint(told().textPlace, runs().front().min);
   EXPECT_NEAR(told2.x, expected.x, 0.01F);
@@ -309,7 +310,7 @@ TEST_F(AccessTextTest, AReaderWritesOverTheSelectionByTheFieldsRules) {
   select({0, 0}, {0, 3});
   access.actions = {{.action = AccessAction::ReplaceSelectedText, .target = field.id(), .text = "9x8"}};
   frame();
-  EXPECT_EQ(state().text(), "9812");
+  EXPECT_EQ(state().editor.text(), "9812");
   EXPECT_EQ(changes, 1);
   EXPECT_EQ(texts(), std::vector<std::string>{"9812"});
   EXPECT_EQ(told().textSelection->focus, (AccessTextPosition{0, 2}));
@@ -328,15 +329,15 @@ TEST_F(AccessTextTest, NothingIsMadeForAnAdapterThatTakesNoText) {
 TEST_F(AccessTextTest, ALineOfTheTextScrollsIntoView) {
   makeLines("0\n1\n2\n3\n4\n5\n6\n7\n8\n9");
   ASSERT_THAT(runs(), SizeIs(10));
-  const std::size_t caret = field.get<TextField>().editor.caret();
+  const std::size_t caret = field.get<TextFieldState>().editor.caret();
   const auto scrollTo = [this](std::size_t run) {
     access.actions = {{.action = AccessAction::ScrollIntoView, .target = field.id(), .run = run}};
     frame();
     frame();
-    const TextField& state = field.get<TextField>();
+    const TextFieldState& state = field.get<TextFieldState>();
     const AccessTextRun line = runs()[run];
     EXPECT_GE(line.min.y, state.scroll.y - 0.5F) << "line " << run;
-    EXPECT_LE(line.max.y, state.scroll.y + field.get<LayoutRect>().size.y - (2.0F * state.padding.y) + 0.5F)
+    EXPECT_LE(line.max.y, state.scroll.y + field.get<LayoutRect>().size.y - (2.0F * field.get<TextField>().padding.y) + 0.5F)
         << "line " << run;
     return state.scroll.y;
   };
@@ -345,14 +346,14 @@ TEST_F(AccessTextTest, ALineOfTheTextScrollsIntoView) {
   const float middle = scrollTo(5);
   EXPECT_GT(middle, 0.0F);
   EXPECT_EQ(scrollTo(4), middle) << "no further than needed";
-  EXPECT_EQ(scrollTo(9), field.get<TextField>().scrollRange);
-  EXPECT_EQ(field.get<TextField>().editor.caret(), caret);
+  EXPECT_EQ(scrollTo(9), field.get<TextFieldState>().scrollRange);
+  EXPECT_EQ(field.get<TextFieldState>().editor.caret(), caret);
   // Of the field as a whole and of a line that is gone nothing moves inside.
-  const float before = field.get<TextField>().scroll.y;
+  const float before = field.get<TextFieldState>().scroll.y;
   access.actions = {{.action = AccessAction::ScrollIntoView, .target = field.id()},
                     {.action = AccessAction::ScrollIntoView, .target = field.id(), .run = 99}};
   frame();
-  EXPECT_EQ(field.get<TextField>().scroll.y, before);
+  EXPECT_EQ(field.get<TextFieldState>().scroll.y, before);
 }
 
 }  // namespace

@@ -641,7 +641,7 @@ TEST_F(AssetBrowserTest, AFontShowsSampleLinesInAScriptItHasOrTheTypedText) {
     }
   });
   ASSERT_TRUE(field.is_valid());
-  field.ensure<TextField>().editor.setText("Hamburg");
+  field.ensure<TextField>().text = "Hamburg";
   field.emit<TextChanged>();
   frame();
   frame();
@@ -707,7 +707,7 @@ TEST_F(AssetBrowserTest, TextIsCutBetweenCharactersAndOnlyUtf8IsText) {
 class AssetFilterTest : public AssetBrowserTest {
  protected:
   void type(const std::string& text) {
-    filterField().ensure<TextField>().editor.setText(text);
+    filterField().ensure<TextField>().text = text;
     filterField().emit<TextChanged>();
     frame();
     frame();
@@ -761,9 +761,9 @@ TEST_F(AssetFilterTest, AFileSelectedFromCodeIsShownInSpiteOfTheFilter) {
   open();
   type("hebrew");
   select("fonts/hebrew.ttf");
-  EXPECT_EQ(filterField().get<TextField>().text(), "hebrew");
+  EXPECT_EQ(filterField().get<TextField>().text, "hebrew");
   select("images/icon.png");
-  EXPECT_EQ(filterField().get<TextField>().text(), "");
+  EXPECT_EQ(filterField().get<TextField>().text, "");
   EXPECT_TRUE(std::ranges::contains(rows(), std::string{"  icon.png"}));
 }
 
@@ -798,7 +798,7 @@ TEST_F(AssetFilterTest, TheMenuCopiesTheFilesPath) {
   frame();
   EXPECT_EQ(dev::selectedAsset(*ui), "images/broken.png");
   flecs::entity menu;
-  dev::inspectorWindow(*ui).world().each([&](flecs::entity e, const ContextMenu& m) {
+  dev::inspectorWindow(*ui).world().each([&](flecs::entity e, const ContextMenuState& m) {
     if (m.open) {
       menu = e;
     }
