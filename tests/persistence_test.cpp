@@ -855,8 +855,8 @@ TEST_F(PersistenceTest, TabsWithTheSameLabelAreToldApartByTheirKeys) {
 
 TEST_F(PersistenceTest, TabsClosedInADockSpaceStayClosed) {
   SettingsStore store;
-  const auto build = [](flecs::entity root) {
-    const flecs::entity dock = spawn(root, DockSpace{.group = "d", .rememberClosed = true},
+  const auto build = [](flecs::entity parent) {
+    const flecs::entity dock = spawn(parent, DockSpace{.group = "d", .rememberClosed = true},
                                      LayoutItem{SizeRule::fixed(600), SizeRule::fixed(400)}, Persist{"dock"});
     const flecs::entity split = spawn(dock, SplitPane{});
     for (const Labels& labels : {Labels{"a", "b"}, Labels{"c"}}) {
@@ -867,15 +867,15 @@ TEST_F(PersistenceTest, TabsClosedInADockSpaceStayClosed) {
     }
     return dock;
   };
-  const auto labelsIn = [](const flecs::world& world) {
+  const auto labelsIn = [](const flecs::world& in) {
     Labels found;
-    world.each([&found](const Tabs& tabs) { found.insert(found.end(), tabs.labels.begin(), tabs.labels.end()); });
+    in.each([&found](const Tabs& tabs) { found.insert(found.end(), tabs.labels.begin(), tabs.labels.end()); });
     std::ranges::sort(found);
     return found;
   };
-  const auto stackWith = [](const flecs::world& world, const std::string& label) {
+  const auto stackWith = [](const flecs::world& in, const std::string& label) {
     flecs::entity found;
-    world.each([&](flecs::entity e, const Tabs& tabs) {
+    in.each([&](flecs::entity e, const Tabs& tabs) {
       if (!tabs.labels.empty() && tabs.labels.front() == label) {
         found = e;
       }

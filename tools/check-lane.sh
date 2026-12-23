@@ -93,7 +93,7 @@ case "$lane" in
       # GCC takes up to 2 GB for a test file: as many jobs as fit, not as there are cores.
       memory=$(($(sed -n "s/^MemTotal: *\([0-9]*\) kB/\1/p" /proc/meminfo) / 1900000))
       jobs=$((memory < $(nproc) ? memory : $(nproc)))
-      cmake --build --preset debug -j "$((jobs > 0 ? jobs : 1))"
+      cmake --build --preset debug -j "$((jobs > 0 ? jobs : 1))" -- -k 0  # all errors in one run
       ctest --preset debug -j "$(nproc)" -LE gpu'
     # The GPU tests with Mesa's drivers in software (Vulkan: lavapipe, OpenGL: llvmpipe through
     # EGL) and an X server without a screen.
