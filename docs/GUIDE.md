@@ -4128,7 +4128,7 @@ const flecs::entity frame = plum::spawn(panel,
 plum::spawn(frame, plum::TextVisual{.text = "Engine room", .size = 16.0F}, plum::DrawOrder{.z = 1});
 ```
 
-<img src="images/recipe-images.png" width="192" alt="Images by path, the missing-image placeholder and a frame of nine slices">
+<img src="images/recipe-images.png" width="252" alt="Images by path, the missing-image placeholder and a frame of nine slices">
 <!-- /guide-example -->
 
 ### Curves and chains
