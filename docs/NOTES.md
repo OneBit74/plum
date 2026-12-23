@@ -107,6 +107,7 @@ What was built, how and why, per area (moved out of `HANDOFF.md`, which links he
 
 ### Rendering
 
+- In Chromium on the Mac's GPU (2026-12-23, `PLUM_WEB_GPU=1`): the smoke and interaction tests pass, and linear blending shows as on the desktop (opaque colors the same as in sRGB mode). A page has no environment variables: for the comparison `var ENV={}` in a copy of `sandbox.js` got `PLUM_COLOR_BLENDING`.
 - Primitives `Box` (center, size, rotation, transform, colors per corner, corner radii, border, blur), `Text` (UTF-8, Slug font), `Image`; each with layer, z, stack (stacking context rank), clip rect and `clipId`. `DrawList` stable-sorts by (layer, stack, z, material) and batches by kind/layer/material (16384 quads max). Pixel-space ortho projection, premultiplied blending (`ONE, INV_SRC_ALPHA`). Shaders in `render/shaders/`, compiled to SPIR-V, GLSL, ESSL and Metal and embedded.
 - Boxes: one shader for all (signed distance to the rounded rect, antialiased at any rotation; border inside the edge; Gaussian-ish blur for shadows via an erf approximation, same formulas on the CPU in `box.hpp` for tests).
 - Images: RGBA8 premultiplied with mips; up to 512 px into 2048² atlas pages (guillotine packer, 8-texel edge-repeating gutters), larger ones own textures; `ImageId` = slot + generation; removal deferred until after `bgfx::frame()`. `uv` outside [0, 1] is unsupported for atlased images. Boxes and images don't batch together; a shared shader or overlap-aware reordering would cut draw calls further (measured: not needed, ~3 calls for a 200-row list).

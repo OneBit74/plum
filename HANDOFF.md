@@ -93,7 +93,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 - Screen readers on Windows (Narrator, NVDA, JAWS) and Linux (Orca): never heard; only test clients asked, in Wine and in a VM (roadmap 3.1).
 - `ui_bench` has not run on Linux/Vulkan or the web build.
 - The curve shader (strokes) and path fills ran on Metal and on software Vulkan and OpenGL; not yet in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums).
-- Materials (programs' shaders, 2026-12-23) ran on Metal only: their GPU tests have to run on Vulkan and OpenGL (`tools/check.sh linux`), and WebGL shows them on the Gallery's Materials page (10 varyings, within GLES 3.0's minimum).
+- Materials (programs' shaders, 2026-12-23) ran on Metal, on software Vulkan and OpenGL, and in Chromium on the Mac's GPU; not on real Vulkan or OpenGL drivers.
 - The menu bar in a browser: that a shortcut of the program's (Ctrl+O) does not also do what the browser does with it.
 - Input methods (IME) were not typed with by hand anywhere. Tests call the macOS view as an input method would, and Chrome's composition is driven by the browser test; real Japanese, Pinyin and Korean input, dead keys, the candidate list's place and Safari/Firefox are open. The Windows code (`text_input_win32.cpp`) is only compiled. On X11 `tools/xim-test.sh` types with an input method of the test's own (under Xvfb, on a Mac and in the Linux VM); IBus and Fcitx were read, not run. Try the field "input method" on the Gallery's Text page.
 - File dialogs on a Linux desktop (a real portal, zenity, kdialog; only fakes were asked), on a Windows PC (tested in Wine) and by hand in a browser (Safari and Firefox not at all).
