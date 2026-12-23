@@ -49,10 +49,66 @@ std::vector<flecs::entity> collectRoots(const Query& containers, flecs::entity r
   return roots;
 }
 
+// The buttons before this frame.
+struct Held {
+  bool windowDown;  // the window's primary button
+  bool down;        // pressed on the texture and held
+};
+
+// `pointer` of a window as a texture shown in it gets it. `hit`: where a point is on the
+// texture, if it reaches it; `closest`: the position to use for one that may not. Its presses
+// only: one begun elsewhere and dragged over it is not one here, and one begun here goes on
+// outside.
+template <typename Hit, typename Closest>
+PointerState carriedOver(const PointerState& pointer, Held held, const Hit& hit, const Closest& closest) {
+  PointerState on{.position = closest(pointer.position),
+                  .inside = pointer.inside && hit(pointer.position).has_value(),
+                  .modifiers = pointer.modifiers};
+  bool down = held.down;
+  for (const PointerButtonEvent& event : buttonTransitions(pointer, held.windowDown)) {
+    if (event.down) {
+      if (const std::optional<glm::vec2> at = hit(event.position)) {
+        on.buttonEvents.push_back({true, *at, event.modifiers});
+        on.pressPosition = at;
+        on.inside = true;  // the press counts, even if the pointer has left since
+        down = true;
+      }
+    } else if (down) {
+      on.buttonEvents.push_back({false, closest(event.position), event.modifiers});
+      down = false;
+    }
+  }
+  on.primaryDown = down;
+  if (on.inside) {
+    on.wheel = pointer.wheel;
+    on.middleDown = pointer.middleDown;
+  }
+  for (const glm::vec2 press : pointer.secondaryPresses) {
+    if (const std::optional<glm::vec2> at = hit(press)) {
+      on.secondaryPresses.push_back(*at);
+    }
+  }
+  for (const PointerButtonEvent& event : pointer.middleEvents) {
+    if (const std::optional<glm::vec2> at = hit(event.position)) {
+      on.middleEvents.push_back({event.down, *at, event.modifiers});
+    }
+  }
+  for (const FileDrop& drop : pointer.fileDrops) {
+    if (const std::optional<glm::vec2> at = hit(drop.position)) {
+      on.fileDrops.push_back({drop.paths, *at});
+    }
+  }
+  return on;
+}
+
 }  // namespace
 
 UiInput uiInput(IWindow& window, float seconds) {
   return {.pointer = window.pointer(), .events = window.inputEvents(), .seconds = seconds, .window = &window};
+}
+
+UiInput uiInput(const HostInput& input, float seconds) {
+  return {.pointer = input.pointer(), .events = input.events(), .seconds = seconds};
 }
 
 std::vector<flecs::entity> layoutRoots(flecs::entity root) {
@@ -456,48 +512,38 @@ PointerState UiSystem::pointerOn(flecs::entity shown, const PointerState& pointe
     return {};
   }
   const flecs::entity root = windowRootOf(shown);
-  // Where a point of the window is on the texture, if it reaches it.
   const auto hit = [&](glm::vec2 point) {
-    return pointer.inside && pickTopmost(root, point) == shown ? pointOnTexture(shown, point) : std::nullopt;
+    return pickTopmost(root, point) == shown ? pointOnTexture(shown, point) : std::nullopt;
   };
-  PointerState on{.position = *position, .inside = hit(pointer.position).has_value(), .modifiers = pointer.modifiers};
-  // Its presses only: one begun elsewhere and dragged over it is not one here, and one begun
-  // here goes on outside.
-  bool down = shown.has<Pressed>();
-  for (const PointerButtonEvent& event : buttonTransitions(pointer, inputOf(shown).primaryWasDown)) {
-    if (event.down) {
-      if (const std::optional<glm::vec2> at = hit(event.position)) {
-        on.buttonEvents.push_back({true, *at, event.modifiers});
-        on.pressPosition = at;
-        on.inside = true;  // the press counts, even if the pointer has left since
-        down = true;
-      }
-    } else if (down) {
-      on.buttonEvents.push_back({false, pointOnTexture(shown, event.position).value_or(*position), event.modifiers});
-      down = false;
-    }
+  const auto closest = [&](glm::vec2 point) { return pointOnTexture(shown, point).value_or(*position); };
+  return carriedOver(pointer, {.windowDown = inputOf(shown).primaryWasDown, .down = shown.has<Pressed>()}, hit, closest);
+}
+
+PointerState UiSystem::pointerOnMesh(flecs::entity texture, const PointerState& pointer,
+                                     const std::function<std::optional<glm::vec2>(glm::vec2)>& find) const {
+  const detail::UiTextureHost::Texture* made = textures_->find(texture);
+  if (made == nullptr) {
+    return {};
   }
-  on.primaryDown = down;
-  if (on.inside) {
-    on.wheel = pointer.wheel;
-    on.middleDown = pointer.middleDown;
+  // Off the mesh there is no position: a drag that leaves it stays where it was last.
+  glm::vec2 last = made->current.pointer.position;
+  const auto closest = [&](glm::vec2 point) { return last = find(point).value_or(last); };
+  return carriedOver(pointer, {.windowDown = main_.primaryWasDown, .down = made->input->primaryWasDown}, find, closest);
+}
+
+bool UiSystem::wantsPointer(flecs::entity root, const PointerState& pointer) const {
+  if (activeModal(root).is_valid()) {
+    return true;
   }
-  for (const glm::vec2 press : pointer.secondaryPresses) {
-    if (const std::optional<glm::vec2> at = hit(press)) {
-      on.secondaryPresses.push_back(*at);
-    }
+  if (pointer.primaryDown && main_.primaryWasDown) {
+    return main_.pointer.pressTopmost().id() != 0;  // where it began, even if that is gone by now
   }
-  for (const PointerButtonEvent& event : pointer.middleEvents) {
-    if (const std::optional<glm::vec2> at = hit(event.position)) {
-      on.middleEvents.push_back({event.down, *at, event.modifiers});
-    }
-  }
-  for (const FileDrop& drop : pointer.fileDrops) {
-    if (const std::optional<glm::vec2> at = hit(drop.position)) {
-      on.fileDrops.push_back({drop.paths, *at});
-    }
-  }
-  return on;
+  return pointer.inside && pickTopmost(root, pointer.position).is_valid();
+}
+
+bool UiSystem::wantsText() const {
+  const flecs::entity focused = main_.focus.focused();
+  return focused.id() != 0 && focused.is_alive() && focused.has<AcceptsText>();
 }
 
 float UiSystem::nextFrameIn(const flecs::world& world) {

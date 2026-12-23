@@ -3,5 +3,8 @@
 # feature at once; these show one app each).
 add_subdirectory(calculator)
 add_subdirectory(clock)
+if(NOT EMSCRIPTEN)
+  add_subdirectory(embedded)  # its window is GLFW's own, its handle the system's
+endif()
 add_subdirectory(paint)
 add_subdirectory(plum)

@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <optional>
 #include <span>
@@ -27,6 +28,7 @@
 #include "plum/ecs/ui_thread.hpp"
 #include "plum/platform/clipboard.hpp"
 #include "plum/platform/file_dialog.hpp"
+#include "plum/platform/host_input.hpp"
 #include "plum/platform/input.hpp"
 #include "plum/platform/window.hpp"
 #include "plum/render/renderer.hpp"
@@ -47,6 +49,8 @@ struct UiInput {
 
 /// The window's pointer and the events of its last pollEvents(), at `seconds`.
 [[nodiscard]] UiInput uiInput(IWindow& window, float seconds);
+/// What a program with windows of its own collected (valid until `input`'s nextFrame()).
+[[nodiscard]] UiInput uiInput(const HostInput& input, float seconds);
 
 /// The whole UI frame in one place: registers every UI component and runs the per-frame
 /// steps in the order they depend on each other, so applications need not know it:
@@ -174,8 +178,21 @@ class UiSystem {
   /// steps, right and middle presses and dropped files on it. Call it before update(), with
   /// the pointer that update() gets.
   [[nodiscard]] PointerState pointerOn(flecs::entity shown, const PointerState& pointer) const;
+  /// The same for a UiTexture that the program shows itself, on a mesh in its world: `find`
+  /// gives where a point of the window meets the texture, in the texture's logical pixels
+  /// (texture coordinate times UiTexture::size), or nullopt where it does not or something
+  /// covers it. `pointer`: the main window's, as update() gets it.
+  [[nodiscard]] PointerState pointerOnMesh(flecs::entity texture, const PointerState& pointer,
+                                           const std::function<std::optional<glm::vec2>(glm::vec2)>& find) const;
   /// What a UiTexture is drawn into, and its image (nullopt: not made yet).
   [[nodiscard]] std::optional<TextureSurface> textureSurface(flecs::entity texture) const;
+
+  /// Whether the pointer is the UI's and not that of the program behind it (a game's camera):
+  /// it is over a window or a control of the main window's scene, a press begun there is
+  /// held, or a modal is open. False while a press begun beside the UI is held.
+  [[nodiscard]] bool wantsPointer(flecs::entity root, const PointerState& pointer) const;
+  /// Whether the main window's focus is where text is typed: keys are not the program's then.
+  [[nodiscard]] bool wantsText() const;
 
   /// For on-demand frames: the seconds until the UI needs its next frame (0: right away,
   /// infinity: only on input), from what this update saw moving (see requestFrame()), or 0

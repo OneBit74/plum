@@ -83,6 +83,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 - Windows on monitors of different scales, an unplugged monitor, owner windows and frames during moves on a real Windows PC: only Wine with one made-up monitor (roadmap 3.1, 3.3).
 - Hidden-window rendering: the GPU tests run so on X11 (an X server without a screen); the guide pictures and Wayland are untried.
 - The calculator, clock, paint and plum examples' web builds were not run in a browser (the clock's, paint's and plum's not even built for the web). The paint example was driven with scripted input only, not by hand.
+- Embedding (`examples/embedded`, the embedded renderer) ran on macOS (Metal) only, and never in a host whose bgfx has a render thread or draws into an sRGB or multisampled frame buffer of its own.
 - The Windows build (cross-compiled on macOS, 2026-12-22) has not been run on a PC; its tests pass in Wine (`tools/check.sh windows`). Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
 - The portable Linux programs ran in Debian 12 and 13 containers only (software Vulkan, an X server without a screen): not on a PC with a GPU, a desktop, Wayland or another distribution.
 - `ui_bench` has not run on Linux/Vulkan or the web build.

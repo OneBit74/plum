@@ -28,6 +28,7 @@
 #include "plum/core/slot_map.hpp"
 #include "plum/render/damage.hpp"
 #include "plum/render/draw_list.hpp"
+#include "plum/render/embedded_renderer.hpp"
 #include "plum/render/path_fill.hpp"
 #include "plum/render/renderer_component.hpp"
 #include "plum/text/text_layout.hpp"
@@ -147,13 +148,15 @@ struct ImageSlot {
 
 enum class SurfaceKind : std::uint8_t { None,  // removed: the id is free
                                         Window,
+                                        Host,  // the frame buffer an embedded renderer draws over
                                         Texture };
 
 // What the renderer draws into, with everything that is per window or texture.
 struct Surface {
   SurfaceKind kind{SurfaceKind::None};
   IWindow* window{nullptr};  // Window only
-  bgfx::FrameBufferHandle swapChain = BGFX_INVALID_HANDLE;  // invalid: the main window (bgfx's own)
+  // The window's (invalid: the main one, bgfx's own), or the host's frame buffer.
+  bgfx::FrameBufferHandle swapChain = BGFX_INVALID_HANDLE;
   FramebufferSize size{};
   float contentScale{1.0F};  // physical pixels per logical pixel
   DrawList drawList;
@@ -176,64 +179,26 @@ struct Surface {
   float redrawnFraction{1.0F};
 };
 
-class BgfxRenderer final : public IRenderer {
- public:
-  INJECT(BgfxRenderer(IWindow* window)) {
-    const bgfx::RendererType::Enum named = rendererFromEnvironment();
-    // Calling renderFrame() before init() keeps bgfx single-threaded (no render thread).
-    bgfx::renderFrame();
+// A minimized window reports 0x0, which bgfx cannot resize to.
+FramebufferSize clamp(FramebufferSize size) { return {std::max(size.width, 1), std::max(size.height, 1)}; }
 
-    Surface& main = surfaces_.emplace_back();
-    main.kind = SurfaceKind::Window;
-    main.window = window;
-    main.size = clamp(window->framebufferSize());
-    // Known before the first frame: images are loaded for the scale they are drawn at.
-    main.contentScale = window->contentScale() > 0.0F ? window->contentScale() : 1.0F;
-    const NativeWindowHandle handle = window->nativeHandle();
+// Views handed out within a frame, in the order of their ids.
+struct ViewPool {
+  ViewRange range{};
+  std::uint32_t used{0};
+};
 
-    bgfx::Init init;
-    init.callback = &callbacks_;
-    init.type = named;
-    init.fallback = named == bgfx::RendererType::Count;
-    init.reset = kResetFlags;
-    init.swapChain.nwh = handle.window;
-    init.swapChain.ndt = handle.display;
-    init.swapChain.width = static_cast<std::uint32_t>(main.size.width);
-    init.swapChain.height = static_cast<std::uint32_t>(main.size.height);
-
-    // A backend asked for by name is that one or an error: with another one, whoever tests it
-    // would not notice. bgfx also takes another one, without `fallback`, for a backend it was
-    // built without.
-    const bool started = bgfx::init(init);
-    if (started && named != bgfx::RendererType::Count && bgfx::getRendererType() != named) {
-      bgfx::shutdown();
-      throw std::runtime_error(std::string{"PLUM_BGFX_RENDERER: this build of bgfx has no "} + bgfx::getRendererName(named));
-    }
-    if (!started) {
-      throw std::runtime_error(named == bgfx::RendererType::Count
-                                   ? "bgfx::init failed"
-                                   : std::string{"PLUM_BGFX_RENDERER: bgfx cannot start "} + bgfx::getRendererName(named));
-    }
-    std::fprintf(stderr, "renderer: bgfx backend %s\n",
-                 bgfx::getRendererName(bgfx::getRendererType()));
-
-    try {
-      pipelines_.emplace();
-      atlas_.emplace();
-    } catch (...) {
-      bgfx::shutdown();
-      throw;
-    }
-    partial_ = !envIs("PLUM_PARTIAL_REDRAW", "0");
-    PLUM_PLOT_NUMBER("Draw calls");
-    PLUM_PLOT_NUMBER("Quads");
-    PLUM_PLOT_PERCENT("Redrawn %");
-    PLUM_PLOT_NUMBER("GPU ms");
-    PLUM_PLOT_MEMORY("Font upload bytes");
-    PLUM_PLOT_NUMBER("Atlas pages");
-    debugDamage_ = envIs("PLUM_DEBUG_DAMAGE", "1");
+void resetViews(ViewRange range) {
+  const std::uint32_t end = std::min(std::uint32_t{range.first} + range.count, bgfx::getCaps()->limits.maxViews);
+  for (std::uint32_t view = range.first; view < end; ++view) {
+    bgfx::resetView(static_cast<bgfx::ViewId>(view));
   }
+}
 
+// Everything but who runs bgfx: a renderer with a window (WindowRenderer) does, an embedded
+// one draws within its host's frames.
+class BgfxRenderer : public IRenderer {
+ public:
   BgfxRenderer(const BgfxRenderer&) = delete;
   BgfxRenderer& operator=(const BgfxRenderer&) = delete;
 
@@ -262,9 +227,6 @@ class BgfxRenderer final : public IRenderer {
         bgfx::destroy(texture.handle);
       }
     }
-    atlas_.reset();
-    pipelines_.reset();
-    bgfx::shutdown();
   }
 
   FontId addFont(std::shared_ptr<SlugFont> font) override {
@@ -336,10 +298,16 @@ class BgfxRenderer final : public IRenderer {
     PLUM_ZONE_SCOPED_N("Renderer::beginFrame");
     ++frameNumber_;
     fills_.beginFrame();
+    if (host_) {
+      releasePending();  // the last frame's: the host has called bgfx::frame() since
+    }
     beginSurface(kMainSurface, size, contentScale);
   }
 
   SurfaceId addSurface(IWindow& window) override {
+    if (host_) {
+      throw std::runtime_error("addSurface: a renderer embedded in a program has no windows of its own");
+    }
     if ((bgfx::getCaps()->supported & BGFX_CAPS_SWAP_CHAIN) == 0) {
       throw std::runtime_error("addSurface: this backend draws into one window only");
     }
@@ -424,7 +392,7 @@ class BgfxRenderer final : public IRenderer {
       size = {std::min(size.width, most), std::min(size.height, most)};
     }
     if (size != surface.size) {
-      if (id == kMainSurface) {
+      if (surface.kind == SurfaceKind::Window && id == kMainSurface) {
         // Fields left at their defaults keep their current value, so this only resizes.
         bgfx::SwapChain swapChain;
         swapChain.width = static_cast<std::uint32_t>(size.width);
@@ -576,7 +544,7 @@ class BgfxRenderer final : public IRenderer {
     stats_.fontUploadBytes = fontUploads;
     stats_.drawCalls = 0;
     stats_.quads = 0;
-    const bool capturing = !screenshotRequests_.empty() || !callbacks_.waiting.empty();
+    const bool capturing = !screenshotRequests_.empty() || !bgfx_.callbacks.waiting.empty();
     bool anyDraws = false;
     orderSurfaces();
     for (const SurfaceId id : order_) {
@@ -592,6 +560,13 @@ class BgfxRenderer final : public IRenderer {
         if (surface.draws) {
           ++contentVersions_[*surface.image];  // seen by the surfaces after it, which may show it
         }
+        anyDraws = anyDraws || surface.draws;
+        continue;
+      }
+      if (surface.kind == SurfaceKind::Host) {
+        // The host draws its frame anew, so the picture is laid over it each time. Without
+        // draws there is nothing to lay, but what the canvas held is cleared.
+        surface.draws = !surface.redraw.empty() || !surface.drawList.batches().empty();
         anyDraws = anyDraws || surface.draws;
         continue;
       }
@@ -616,7 +591,8 @@ class BgfxRenderer final : public IRenderer {
     gpuWorkQueued_ = false;
     stats_.presented = true;
     stats_.imagePages = static_cast<std::uint32_t>(atlas_->pageCount());
-    nextView_ = 0;
+    views_.used = 0;
+    textureViews_.used = 0;
     for (const SurfaceId id : order_) {
       if (Surface& surface = surfaces_[id]; surface.draws) {
         pipelines_->updateClips(surface.clips, surface.drawList.clipTexels());
@@ -625,6 +601,11 @@ class BgfxRenderer final : public IRenderer {
       }
     }
     pipelines_->useClips(nullptr);
+    if (host_) {
+      finishSurfaces();
+      plotStats();
+      return;  // the host ends bgfx's frame
+    }
     if (const bgfx::Stats* gpu = bgfx::getStats(); gpu != nullptr && gpu->gpuTimerFreq > 0) {
       stats_.gpuMilliseconds = static_cast<float>(gpu->gpuTimeEnd - gpu->gpuTimeBegin) * 1000.0F /
                                static_cast<float>(gpu->gpuTimerFreq);
@@ -635,7 +616,7 @@ class BgfxRenderer final : public IRenderer {
       }
       const std::string name = "screenshot " + std::to_string(++screenshotCount_);
       bgfx::requestScreenShot(surfaces_[id].swapChain, name.c_str());  // the window's back buffer
-      callbacks_.waiting.emplace(name, std::move(done));
+      bgfx_.callbacks.waiting.emplace(name, std::move(done));
     }
     screenshotRequests_.clear();
     finishSurfaces();
@@ -645,15 +626,7 @@ class BgfxRenderer final : public IRenderer {
       bgfx::frame();
     }
     plotStats();
-    for (const FontTextures& textures : pendingFontReleases_) {
-      QuadPipelines::destroy(textures);
-    }
-    pendingFontReleases_.clear();
-    for (const ImageSlot& slot : pendingReleases_) {
-      releaseImage(slot);
-      gpuWorkQueued_ = true;  // the slot is cleared (or the texture destroyed) next frame
-    }
-    pendingReleases_.clear();
+    releasePending();
   }
 
   [[nodiscard]] RenderStats stats() const override { return stats_; }
@@ -661,6 +634,10 @@ class BgfxRenderer final : public IRenderer {
   [[nodiscard]] glm::vec2 viewportSize() const override { return viewportOf(current()); }
 
   void requestScreenshot(std::function<void(const Screenshot&)> done, SurfaceId surface) override {
+    if (host_) {
+      warnOnce("requestScreenshot: not for an embedded renderer, its program has the pixels");
+      return;
+    }
     screenshotRequests_.emplace_back(surface, std::move(done));
   }
 
@@ -675,7 +652,59 @@ class BgfxRenderer final : public IRenderer {
     list().addImage(whole, static_cast<MaterialId>(kFirstImageMaterial + atlasTextures_[page]));
   }
 
+ protected:
+  // `main`: the first surface. bgfx runs from here on, or runs already.
+  explicit BgfxRenderer(bool host) : host_(host) {}
+  void start(Surface main, ViewRange views, ViewRange textureViews) {
+    surfaces_.push_back(std::move(main));
+    views_.range = views;
+    textureViews_.range = textureViews;
+    pipelines_.emplace();
+    atlas_.emplace();
+    partial_ = !envIs("PLUM_PARTIAL_REDRAW", "0");
+    PLUM_PLOT_NUMBER("Draw calls");
+    PLUM_PLOT_NUMBER("Quads");
+    PLUM_PLOT_PERCENT("Redrawn %");
+    PLUM_PLOT_NUMBER("GPU ms");
+    PLUM_PLOT_MEMORY("Font upload bytes");
+    PLUM_PLOT_NUMBER("Atlas pages");
+    debugDamage_ = envIs("PLUM_DEBUG_DAMAGE", "1");
+  }
+
+  // bgfx, if it is the renderer's. The first member: it goes after everything that uses it.
+  struct OwnBgfx {
+    Callbacks callbacks;  // bgfx::shutdown() still calls them
+    bool running{false};
+    OwnBgfx() = default;
+    OwnBgfx(const OwnBgfx&) = delete;
+    OwnBgfx& operator=(const OwnBgfx&) = delete;
+    ~OwnBgfx() {
+      if (running) {
+        bgfx::shutdown();
+      }
+    }
+  };
+  OwnBgfx bgfx_;
+  const bool host_;  // embedded: bgfx and its frames are the host's
+  ViewPool views_;
+  ViewPool textureViews_;  // of an embedded renderer's textures; empty: they use views_
+  std::vector<Surface> surfaces_;  // by SurfaceId; the main window first
+  [[nodiscard]] const SlotMap<ImageSlot>& images() const { return images_; }
+  [[nodiscard]] bgfx::TextureHandle textureOf(const ImageSlot& slot) const { return imageTextures_[slot.texture].handle; }
+
  private:
+  // What was removed while draws of it were queued: after bgfx::frame().
+  void releasePending() {
+    for (const FontTextures& textures : pendingFontReleases_) {
+      QuadPipelines::destroy(textures);
+    }
+    pendingFontReleases_.clear();
+    for (const ImageSlot& slot : pendingReleases_) {
+      releaseImage(slot);
+      gpuWorkQueued_ = true;  // the slot is cleared (or the texture destroyed) next frame
+    }
+    pendingReleases_.clear();
+  }
   [[nodiscard]] Surface& current() { return surfaces_[current_]; }
   [[nodiscard]] const Surface& current() const { return surfaces_[current_]; }
   [[nodiscard]] DrawList& list() { return current().drawList; }
@@ -767,18 +796,22 @@ class BgfxRenderer final : public IRenderer {
     if (bgfx::isValid(surface.canvas)) {
       bgfx::destroy(surface.canvas);
     }
-    if (bgfx::isValid(surface.swapChain)) {
+    if (surface.kind == SurfaceKind::Window && bgfx::isValid(surface.swapChain)) {
       bgfx::destroy(surface.swapChain);
     }
     QuadPipelines::destroy(surface.clips);
   }
-  // The next view of this frame, in order; nullopt past bgfx's limit.
-  std::optional<bgfx::ViewId> takeView() {
-    if (nextView_ >= bgfx::getCaps()->limits.maxViews) {
-      warnOnce("more layers in all windows together than bgfx has views; some are not drawn");
+  // The next view of this frame for `surface`, in order; nullopt past the last one.
+  std::optional<bgfx::ViewId> takeView(const Surface& surface) {
+    ViewPool& pool = surface.kind == SurfaceKind::Texture && textureViews_.range.count > 0 ? textureViews_ : views_;
+    const std::uint32_t view = pool.range.first + pool.used;
+    if (pool.used >= pool.range.count || view >= bgfx::getCaps()->limits.maxViews) {
+      warnOnce(host_ ? "more layers than the views given to the embedded renderer; some are not drawn"
+                     : "more layers in all windows together than bgfx has views; some are not drawn");
       return std::nullopt;
     }
-    return static_cast<bgfx::ViewId>(nextView_++);
+    ++pool.used;
+    return static_cast<bgfx::ViewId>(view);
   }
   // Ends the frame for every surface: the next frame starts again in the main window.
   void finishSurfaces() {
@@ -789,8 +822,6 @@ class BgfxRenderer final : public IRenderer {
     current_ = kMainSurface;
   }
 
-  // Before everything bgfx uses: bgfx::shutdown() (in the destructor) still calls it.
-  Callbacks callbacks_;
   std::vector<std::pair<SurfaceId, std::function<void(const Screenshot&)>>> screenshotRequests_;  // this frame
   std::uint64_t screenshotCount_{0};
   // Fonts that grew this frame upload their new rows; a font that outgrew its textures
@@ -874,11 +905,6 @@ class BgfxRenderer final : public IRenderer {
     return true;
   }
 
-  // A minimized window reports 0x0, which bgfx cannot resize to.
-  static FramebufferSize clamp(FramebufferSize size) {
-    return {std::max(size.width, 1), std::max(size.height, 1)};
-  }
-
   // Draws are in logical pixels: the projection spans the framebuffer's logical size.
   static void setUpLayerView(const Surface& surface, bgfx::ViewId view) {
     const glm::vec2 viewport = viewportOf(surface);
@@ -958,7 +984,8 @@ class BgfxRenderer final : public IRenderer {
       submitClear(surface);
       submitDrawList(surface);
     }
-    if (surface.toCanvas && surface.kind == SurfaceKind::Window) {
+    if (surface.toCanvas && (surface.kind == SurfaceKind::Window ||
+                             (surface.kind == SurfaceKind::Host && !surface.drawList.batches().empty()))) {
       present(surface);
     }
   }
@@ -973,12 +1000,15 @@ class BgfxRenderer final : public IRenderer {
     PLUM_PLOT("Atlas pages", static_cast<std::int64_t>(stats_.imagePages));
   }
 
-  // Clears what is drawn again: the whole view, or (in a canvas) each redrawn area, with a
-  // quad in the clear color (textures: transparent) cut to it (a view clear covers the whole
-  // view on some backends).
+  // Clears what is drawn again: a window's whole view (a host's picture stays), or in a canvas
+  // each redrawn area, with a quad cut to it (a view clear covers the whole view on some
+  // backends): a window's in the clear color, others transparent.
   void submitClear(const Surface& surface) {
     PLUM_ZONE_SCOPED_N("Renderer::submitClear");
-    const std::optional<bgfx::ViewId> view = takeView();
+    if (surface.kind == SurfaceKind::Host && !surface.toCanvas) {
+      return;
+    }
+    const std::optional<bgfx::ViewId> view = takeView(surface);
     if (!view) {
       return;
     }
@@ -1010,10 +1040,11 @@ class BgfxRenderer final : public IRenderer {
     }
   }
 
-  // Copies the canvas to the window (and outlines the redrawn areas when debugging).
+  // Copies the canvas to the window, or lays it over the host's picture (and outlines the
+  // redrawn areas when debugging).
   void present(Surface& surface) {
     PLUM_ZONE_SCOPED_N("Renderer::present");
-    const std::optional<bgfx::ViewId> view = takeView();
+    const std::optional<bgfx::ViewId> view = takeView(surface);
     if (!view) {
       return;
     }
@@ -1026,7 +1057,7 @@ class BgfxRenderer final : public IRenderer {
     bgfx::setViewClear(*view, BGFX_CLEAR_NONE);
     bgfx::setViewTransform(*view, nullptr, glm::value_ptr(projection));
     bgfx::setViewMode(*view, bgfx::ViewMode::Sequential);
-    pipelines_->submitBlit(*view, bgfx::getTexture(surface.canvas), width, height);
+    pipelines_->submitBlit(*view, bgfx::getTexture(surface.canvas), width, height, surface.kind == SurfaceKind::Host);
     surface.outlinesShown = debugDamage_ && !surface.redraw.empty();
     if (surface.outlinesShown) {
       DrawList outline;
@@ -1056,7 +1087,7 @@ class BgfxRenderer final : public IRenderer {
     for (const DrawBatch& batch : drawList.batches()) {
       if (batch.layer != lastLayer) {
         // Batches come sorted by layer: one view per layer, in order.
-        view = takeView();
+        view = takeView(surface);
         if (view) {
           setUpLayerView(surface, *view);
         }
@@ -1113,10 +1144,8 @@ class BgfxRenderer final : public IRenderer {
     }
   }
 
-  std::vector<Surface> surfaces_;  // by SurfaceId; the main window first
   std::vector<SurfaceId> order_;   // those drawn into in this frame, as they are drawn
   SurfaceId current_{kMainSurface};
-  std::uint32_t nextView_{0};  // the next view to hand out in this frame
   std::optional<QuadPipelines> pipelines_;
   std::vector<Font> fonts_;                    // indexed by FontId
   std::vector<FontTextures> pendingFontReleases_;
@@ -1141,10 +1170,91 @@ class BgfxRenderer final : public IRenderer {
   bool warned_{false};
 };
 
+class WindowRenderer final : public BgfxRenderer {
+ public:
+  INJECT(WindowRenderer(IWindow* window)) : BgfxRenderer(false) {
+    const bgfx::RendererType::Enum named = rendererFromEnvironment();
+    // Calling renderFrame() before init() keeps bgfx single-threaded (no render thread).
+    bgfx::renderFrame();
+
+    Surface main;
+    main.kind = SurfaceKind::Window;
+    main.window = window;
+    main.size = clamp(window->framebufferSize());
+    // Known before the first frame: images are loaded for the scale they are drawn at.
+    main.contentScale = window->contentScale() > 0.0F ? window->contentScale() : 1.0F;
+    const NativeWindowHandle handle = window->nativeHandle();
+
+    bgfx::Init init;
+    init.callback = &bgfx_.callbacks;
+    init.type = named;
+    init.fallback = named == bgfx::RendererType::Count;
+    init.reset = kResetFlags;
+    init.swapChain.nwh = handle.window;
+    init.swapChain.ndt = handle.display;
+    init.swapChain.width = static_cast<std::uint32_t>(main.size.width);
+    init.swapChain.height = static_cast<std::uint32_t>(main.size.height);
+
+    // A backend asked for by name is that one or an error: with another one, whoever tests it
+    // would not notice. bgfx also takes another one, without `fallback`, for a backend it was
+    // built without.
+    const bool started = bgfx::init(init);
+    if (started && named != bgfx::RendererType::Count && bgfx::getRendererType() != named) {
+      bgfx::shutdown();
+      throw std::runtime_error(std::string{"PLUM_BGFX_RENDERER: this build of bgfx has no "} + bgfx::getRendererName(named));
+    }
+    if (!started) {
+      throw std::runtime_error(named == bgfx::RendererType::Count
+                                   ? "bgfx::init failed"
+                                   : std::string{"PLUM_BGFX_RENDERER: bgfx cannot start "} + bgfx::getRendererName(named));
+    }
+    bgfx_.running = true;
+    std::fprintf(stderr, "renderer: bgfx backend %s\n",
+                 bgfx::getRendererName(bgfx::getRendererType()));
+    start(std::move(main), {.first = 0, .count = static_cast<std::uint16_t>(bgfx::getCaps()->limits.maxViews)}, {});
+  }
+};
+
+class EmbeddedRenderer final : public BgfxRenderer, public IEmbeddedRenderer {
+ public:
+  INJECT(EmbeddedRenderer(EmbeddedRendererConfig* config)) : BgfxRenderer(true) {
+    if (bgfx::getInternalData()->caps == nullptr) {
+      throw std::runtime_error("embedded renderer: the program has to call bgfx::init first");
+    }
+    Surface main;
+    main.kind = SurfaceKind::Host;
+    main.swapChain.idx = config->frameBuffer;
+    main.contentScale = config->contentScale > 0.0F ? config->contentScale : 1.0F;
+    start(std::move(main), config->views, config->textureViews);
+  }
+  EmbeddedRenderer(const EmbeddedRenderer&) = delete;
+  EmbeddedRenderer& operator=(const EmbeddedRenderer&) = delete;
+  ~EmbeddedRenderer() override {
+    resetViews(views_.range);
+    resetViews(textureViews_.range);
+  }
+
+  void setViews(ViewRange views, ViewRange textureViews) override {
+    resetViews(views_.range);  // they may become the host's
+    resetViews(textureViews_.range);
+    views_.range = views;
+    textureViews_.range = textureViews;
+  }
+  void setFrameBuffer(std::uint16_t frameBuffer) override { surfaces_[kMainSurface].swapChain.idx = frameBuffer; }
+  [[nodiscard]] std::uint16_t textureHandle(ImageId image) const override {
+    const ImageSlot* slot = images().find(image);
+    return slot != nullptr && slot->surface ? textureOf(*slot).idx : kNoHandle;
+  }
+};
+
 }  // namespace
 
 fruit::Component<fruit::Required<IWindow>, IRenderer> getRendererComponent() {
-  return fruit::createComponent().bind<IRenderer, BgfxRenderer>();
+  return fruit::createComponent().bind<IRenderer, WindowRenderer>();
+}
+
+fruit::Component<fruit::Required<EmbeddedRendererConfig>, IRenderer, IEmbeddedRenderer> getEmbeddedRendererComponent() {
+  return fruit::createComponent().bind<IRenderer, EmbeddedRenderer>().bind<IEmbeddedRenderer, EmbeddedRenderer>();
 }
 
 }  // namespace plum

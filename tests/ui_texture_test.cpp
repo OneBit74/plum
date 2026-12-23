@@ -248,4 +248,46 @@ TEST_F(UiTextureTest, TheWheelScrollsInsideTheTexture) {
   EXPECT_GT(list.get<ScrollContainer>().offset.y, 0.0F);
 }
 
+// The texture on a mesh of the program's: a quarter turn, twice as large, around (300, 300).
+TEST_F(UiTextureTest, TheProgramSaysWhereAMeshShowsIt) {
+  frame();
+  bool covered = false;
+  const auto find = [&](glm::vec2 point) -> std::optional<glm::vec2> {
+    const glm::vec2 from = (point - glm::vec2{300, 300}) * 0.5F;
+    const glm::vec2 on = glm::vec2{from.y, -from.x} + glm::vec2{100, 50};
+    const bool reached = on.x >= 0 && on.y >= 0 && on.x <= 200 && on.y <= 100 && !covered;
+    return reached ? std::optional{on} : std::nullopt;
+  };
+  const auto step = [&](const PointerState& pointer) {
+    ui.sendInput(screen, ui.pointerOnMesh(screen, pointer, find));
+    ui.update(root, {.pointer = pointer}, renderer);
+  };
+  // The button's middle, (50, 25) in the texture.
+  const glm::vec2 onButton{350, 200};
+  ASSERT_EQ(find(onButton), glm::vec2(50, 25));
+  step(at(onButton));
+  EXPECT_TRUE(button.has<Hovered>());
+  step(at(onButton, true));
+  EXPECT_TRUE(button.has<Pressed>());
+  step(at(onButton));
+  EXPECT_EQ(clicks, (std::vector<glm::vec2>{{50, 25}}));
+  // Released off the mesh: the last place on it.
+  step(at(onButton, true));
+  step(at({10, 10}, true));
+  EXPECT_TRUE(button.has<Pressed>());
+  step(at({10, 10}));
+  EXPECT_FALSE(button.has<Pressed>());
+  // Pressed beside it and dragged onto it: none of its presses.
+  clicks.clear();
+  step(at({10, 10}, true));
+  step(at(onButton, true));
+  EXPECT_FALSE(button.has<Pressed>());
+  step(at(onButton));
+  // Something in front of it.
+  covered = true;
+  step(at(onButton, true));
+  step(at(onButton));
+  EXPECT_TRUE(clicks.empty());
+}
+
 }  // namespace
