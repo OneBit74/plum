@@ -122,12 +122,18 @@ case "$lane" in
         cat "$start"
         echo "check: note: OpenGL did not start: GPU tests on Vulkan only"
       fi'
-    # Real windows need a window manager for frames, maximizing and full screen; the tests
-    # wait until it is there. It goes with its X server.
+    # Real windows need a window manager for frames, maximizing and full screen. The tests start
+    # when it is ready: openbox drops what windows ask of it while it starts. It goes with its
+    # X server.
     nix build --inputs-from . nixpkgs#openbox --out-link "$profiles/openbox"
     export OPENBOX="$profiles/openbox/bin/openbox" PLUM_TEST_WINDOW_MANAGER=1
     in_shell default dev '
-      "$XVFB_RUN" -a -s "-screen 0 1280x1024x24 -noreset" bash -c "\"\$OPENBOX\" --sm-disable & ctest --preset debug -R window_system"'
+      export PLUM_OPENBOX_READY="$PWD/build/debug/openbox-ready"
+      rm -f "$PLUM_OPENBOX_READY"
+      "$XVFB_RUN" -a -s "-screen 0 1280x1024x24 -noreset" bash -c "
+        \"\$OPENBOX\" --sm-disable --startup \"touch \$PLUM_OPENBOX_READY\" &
+        for _ in {1..100}; do [[ -e \$PLUM_OPENBOX_READY ]] && break; sleep 0.1; done
+        ctest --preset debug -R window_system"'
     ;;
   web)
     export PLUM_SCREENSHOTS="${PLUM_SCREENSHOTS:-$PWD/build/web}"

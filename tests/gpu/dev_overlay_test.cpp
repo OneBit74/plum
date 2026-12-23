@@ -83,7 +83,11 @@ TEST_F(DevOverlayTest, OverlaysTakePartInPartialRedrawsAndKeptFrames) {
   EXPECT_GE(kept, 8) << "unchanged frames with the overlays should not be presented";
 
   const Screenshot partial = capture(resting);
-  renderer->setPartialRedraw(false);
+  // Drawn whole the same way, into the canvas: straight into the window OpenGL's rows run the
+  // other way round, and some edge pixels round differently.
+  renderer->setPartialRedraw(true);
+  frame(resting);
+  EXPECT_EQ(renderer->stats().redrawnFraction, 1.0F);
   const Screenshot full = capture(resting);
   ASSERT_EQ(partial.width, full.width);
   ASSERT_EQ(partial.height, full.height);

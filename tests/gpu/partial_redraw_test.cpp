@@ -126,7 +126,14 @@ TEST(PartialRedrawTest, ChangedFramesLookLikeFullRedraws) {
   EXPECT_EQ(renderer.stats().drawCalls, 0U);
   const Screenshot partial = capture(window, renderer, scene, kLast);
 
-  renderer.setPartialRedraw(false);
+  // Drawn whole the same way, into the canvas: straight into the window OpenGL's rows run the
+  // other way round, and some edge pixels round differently.
+  renderer.setPartialRedraw(true);
+  window.pollEvents();
+  renderer.beginFrame(window.framebufferSize(), window.contentScale());
+  draw(renderer, scene, kLast);
+  renderer.endFrame();
+  EXPECT_EQ(renderer.stats().redrawnFraction, 1.0F);
   const Screenshot full = capture(window, renderer, scene, kLast);
 
   ASSERT_EQ(partial.width, full.width);
