@@ -547,6 +547,16 @@ TEST_F(ListViewTest, TheKeyboardMovesExtendsAndKeepsTheItemInView) {
   EXPECT_EQ(selected().size(), static_cast<std::size_t>(kCount));
 }
 
+TEST_F(ListViewTest, ExtendingWithNothingSelectedStartsAtTheFocusedRow) {
+  makeList(SelectionMode::Multiple);
+  step({}, {KeyEvent{.key = Key::Tab}});
+  ASSERT_EQ(focused(), row(0));
+  key(Key::Down, kShift);
+  EXPECT_THAT(selected(), ElementsAre(0, 1));
+  key(Key::Down, kShift);
+  EXPECT_THAT(selected(), ElementsAre(0, 1, 2));
+}
+
 TEST_F(ListViewTest, SeveralKeysInOneFrameCountEach) {
   makeList(SelectionMode::Single);
   clickRow(0);

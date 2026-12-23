@@ -177,21 +177,22 @@ void describeWidgets(flecs::world& world) {
       .member(&TreeItem::icon, "icon")
       .member(&TreeItem::color, "color");
   reflectVector<TreeItem>(world);
-  as<TreeView>(world, kEditable)
-      .member(&TreeView::items, "items")
-      .member(&TreeView::expanded, "expanded")
-      .member(&TreeView::selected, "selected")
-      .member(&TreeView::size, "size")
-      .member(&TreeView::indent, "indent")
-      .member(&TreeView::draggable, "draggable")
-      .member(&TreeView::dragOut, "dragOut");
-  as<TreeDropPlace>(world, kValue);
   as<SelectionMode>(world, kValue);
   as<ItemSelection>(world, kValue)
       .member(&ItemSelection::mode, "mode")
       .member(&ItemSelection::keys, "keys")
       .member(&ItemSelection::current, "current")
       .member(&ItemSelection::anchor, "anchor");
+  as<TreeView>(world, kEditable)
+      .member(&TreeView::items, "items")
+      .member(&TreeView::expanded, "expanded")
+      .member(&TreeView::selected, "selected")
+      .member(&TreeView::selection, "selection")
+      .member(&TreeView::size, "size")
+      .member(&TreeView::indent, "indent")
+      .member(&TreeView::draggable, "draggable")
+      .member(&TreeView::dragOut, "dragOut");
+  as<TreeDropPlace>(world, kValue);
   as<ListView>(world, kEditable)
       .member(&ListView::selection, "selection")
       .member(&ListView::rowHeight, "rowHeight");

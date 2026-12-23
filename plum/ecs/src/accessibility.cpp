@@ -271,6 +271,9 @@ void actAsUsual(const flecs::world& world, flecs::entity e, const AccessActionRe
     }
     case AccessAction::Increment:
     case AccessAction::Decrement:
+    case AccessAction::Expand:
+    case AccessAction::Collapse:
+    case AccessAction::Custom:
       break;
   }
 }

@@ -23,11 +23,9 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       1. `P2` Separate targets, e.g. `plum_ui_core`, `plum_widgets`, `plum_templates` (names and cut open), so that a program can leave out templates or widgets. `areas.cpp` names the areas for `registerReflection` (also for worlds without a `UiSystem`): that list has to come from the program's targets then. `UiSystem` names every feature in its constructor and in `update`: it needs optional steps, as the dev tools have, with their order still explicit (no general plugin system). What embedding showed about the cut is in the notes (Rendering, "Embedding").
 2. **Open points** (collected 2026-12-13 at the owner's request):
    1. *Widgets:*
-      - `P2` Tree view: multi-selection (Ctrl/Shift; with `ItemSelection`, as `ListView`).
-      - `P2` Tree view: moving an item by keyboard (and an accessible equivalent of the drag).
-      - `P2` Tree view: expand and collapse as screen-reader actions (AccessKit has `Expand`/`Collapse`; now only Click).
+      - `P2` Tree view: expanding, collapsing and moving as actions of VoiceOver (AccessKit's macOS adapter passes on neither Expand/Collapse nor custom actions, no adapter the latter; the engine's nodes have them, the keys work).
       - `P2` Tree, list and table view: screen readers past the last row that exists in a virtualized one (rows tell their place among all items; going on needs the scroll actions, 3.1).
-      - `P2` Tree view: the size of an item's set on Windows and Linux (AccessKit reads it from the node around the items, and all rows are direct children of the tree; a list has it there; the web and the engine's node have it per item).
+      - `P2` Tree view: the size of an item's set on Windows and Linux: with their adapters (3.1), let accesskit_consumer's `size_of_set_from_container` ask the item itself first (why no groups: notes, Accessibility).
       - `P3` Tree view: persisting expanded items and selection (`Persist`); the selection of a `ListView` or `TableView` too.
       - `P3` List view: rows of different heights; typing to jump to an item.
       - `P3` Tree view: item icons.

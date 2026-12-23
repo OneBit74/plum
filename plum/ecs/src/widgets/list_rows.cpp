@@ -222,6 +222,9 @@ void onRowsKey(flecs::entity container, KeyInput& input) {
       markSelectionChanged(list);
       return;
     }
+    if (gesture.extend && at && !selection->anchor && !currentItem(*selection)) {
+      selection->anchor = data->keys[*at];  // the focused row, where nothing is selected yet
+    }
     selectByUser(list, *data, target, gesture);
     return;
   }

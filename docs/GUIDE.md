@@ -2937,7 +2937,8 @@ its shown choice and whether it is open, its open list a list box of options und
 `ContextMenu` popups menus under their owner with (checked) menu items, `Tabs` a tab list of
 tabs and a tab panel per page, `TreeView` a tree of tree items with their level, their place
 among their siblings ("3 of 12", items scrolled out of view counted too), whether
-they are selected and (items with children) expanded, `ListView` a list of list items or,
+they are selected and (items with children) expanded, and the keys that move the items of a
+`draggable` one, `ListView` a list of list items or,
 with a selection, a list box of options that say whether they are selected, each with its
 place among all items, `TableView` a table (with a selection: a grid) with its numbers of rows
 and columns, whose column headers say how they are sorted, and whose rows and cells tell their
@@ -2956,7 +2957,10 @@ children up to the nearest node. Bounds come from the world transform and the `L
 **What a screen reader can do:** Click (as a keyboard activation: a bubbling `Click`),
 Focus (`requestFocus`), Increment/Decrement and SetValue on sliders and number fields
 (clamped and snapped, emitting `ValueChanged`) and on splitters (emitting `SplitResized`), SetValue on text fields (emitting
-`TextChanged`), ShowContextMenu (a `ContextRequested` at the entity's bottom-left). The
+`TextChanged`), ShowContextMenu (a `ContextRequested` at the entity's bottom-left), Expand and
+Collapse on tree items with children (`TreeExpanded`), and on the items of a `draggable` tree
+"Move up", "Move down", "Move out of the item around it" and "Move into the item before it"
+(`AccessNode::customActions`; `TreeItemDropped`, as Alt+arrows). The
 requests are applied with the frame's input; those for entities behind a modal are ignored.
 
 **Text that is read out when it changes** (a live region): give the status line or error
@@ -2977,6 +2981,12 @@ belong to them, for widgets to fill in: `setPosition` and `setSize`, `rowCount`,
 While a screen reader is connected (in the browser: always), a virtualized `TreeView` makes a
 new row entity for each item scrolled into view instead of using those that left it: readers
 know a node by its entity.
+
+Not every system passes all of these on. AccessKit's adapter for macOS offers VoiceOver neither
+Expand and Collapse nor actions of a program's own, and web pages cannot offer them: there the
+keys do it (Right and Left, Alt+arrows), which work while the reader is on the item. The page
+tells them (`aria-expanded`, `aria-keyshortcuts` from `AccessNode::keyShortcuts`) and keeps
+those keys from the browser, where Alt+Left would go back a page.
 
 Not yet: Windows and Linux adapters, character-wise reading of text fields, scroll actions.
 
@@ -3646,18 +3656,41 @@ changed rows are touched. Keys are unique within a tree.
   `TreeActivated`; typing jumps to the next row whose label starts with the typed letters
   (letters within a second of each other form a prefix). Selection follows focus; several
   keys in one frame each move one row.
+- **Several items** (`selection.mode = SelectionMode::Multiple`): the mouse and keys of a
+  [`ListView`](#listview), over the rows that are shown (PageUp and PageDown scroll, as in any
+  tree). Ctrl+click (Cmd on a Mac) adds or removes an item, Shift+click takes the rows from the
+  anchor; Shift with Up, Down, Home, End extends, Ctrl with them goes there without choosing
+  (not on a Mac, where Cmd+Up/Down are the ends), Space adds or removes, Ctrl+A takes every
+  shown row. `selected` is the current item then, chosen or not, and `selection.keys` what is
+  chosen; `TreeSelectionChanged` comes when the latter changes. From code set either: a new
+  `selected` chooses that item alone, a change of `selection` moves `selected` to its current
+  item (it counts when both changed, so set `selection` in a `TreeSelectionChanged` handler).
+  Collapsing an item with chosen ones inside (by the user) chooses the collapsed one in their
+  place, so that nothing out of sight is acted on; from code nothing is dropped. Keys of
+  items that are gone (removed, or left out by a filter) stay in `keys` and show again when the
+  items do; when the current item goes, the next one shown becomes current.
 - **Drag and drop** (`draggable`): a row pressed and moved 4 px is dragged; over another
   row (found in the row's own coordinates) its upper quarter means *before* it, its lower
   quarter *after* it, the middle *inside* it (as its last child). A line between the rows
   (from the target's indent) or the target row tinted in the accent color shows it; nothing
   shows over the item itself or its own subtree. The release asks:
-  `TreeItemDropped{key, target, place}` (`TreeDropPlace::Before`, `After`, `Inside`).
+  `TreeItemDropped{key, target, place, keys}` (`TreeDropPlace::Before`, `After`, `Inside`).
+  `keys` are all items to move, as they are listed: `key` alone, or, when the dragged item is one of
+  several chosen ones, all of them (without those inside another of them, which go along with
+  it, and without keys that are no items). A tree without several chosen items can go by `key`.
   Nothing moves by itself: the application moves its data, and `moveTreeItem(tree, key,
-  target, place)` moves an item with its subtree in `items` (depths follow). At the edge of
+  target, place)` moves an item with its subtree in `items` (depths follow),
+  `moveTreeItems(tree, keys, target, place)` several, in one go. At the edge of
   the scroll container around the tree the drag scrolls it, faster past the edge; a collapsed
   item opens when the drag rests on the middle of its row for 0.7 seconds (`TreeExpanded`, so
   lazy children load). Rows scrolled out of view take no drop. Escape cancels
   the drag: the release then asks for nothing. A drag selects nothing; a press moved less than 4 px stays a click.
+- **Moving by keyboard** (`draggable`): Alt+Up and Alt+Down ask to move the current item before
+  the one above or after the one below it among its siblings, Alt+Left out of its parent (after
+  it), Alt+Right into the sibling before it (as its last child; a collapsed one opens first).
+  They send the `TreeItemDropped` that a drag to that place would send, `keys` included, so the
+  same handler does it, and nothing where there is no such place. The moved row keeps the focus
+  and is scrolled into view.
 - Collapsing the item around the selected one (by the user) selects the collapsed item.
 - Changes from code (`items`, `expanded`, `selected`, `setTreeExpanded()`) emit nothing;
   the user's emit `TreeSelectionChanged{key}` and `TreeExpanded{key, expanded}`.
@@ -3666,14 +3699,15 @@ changed rows are touched. Keys are unique within a tree.
 |---|---|---|---|
 | `items` | `std::vector<TreeItem>` | empty | Depth first. `TreeItem{key, label, depth, hasChildren, icon, color}`; `icon` is an index into `icons` (`-1`: none), `color` a `ThemeColor` for the label (unset: `Text`; say what it means in words too). |
 | `expanded` | `std::vector<std::uint64_t>` | empty | Keys of the expanded items. |
-| `selected` | `std::optional<std::uint64_t>` | none | The selected item's key. |
+| `selected` | `std::optional<std::uint64_t>` | none | The selected item's key; with a `selection` mode, the current item's. |
+| `selection` | `ItemSelection` | mode `None` | Set its `mode` to let the user choose several items (above). |
 | `size` | `float` | `0` | Text size, pixels per em. 0: the theme's `textSize`. |
 | `indent` | `float` | `16` | Pixels per depth level. |
 | `draggable` | `bool` | `false` | Rows can be dragged onto other rows (`TreeItemDropped`, above). |
-| `dragOut` | `bool` | `false` | Items can be dragged out of the tree: `TreeItemDragged{key, position, released, cancelled}` in every update of such a drag (window pixels), at its release and when Escape cancels it. The application shows what would happen and does it. |
+| `dragOut` | `bool` | `false` | Items can be dragged out of the tree: `TreeItemDragged{key, position, released, cancelled, keys}` (`keys` as in `TreeItemDropped`) in every update of such a drag (window pixels), at its release and when Escape cancels it. The application shows what would happen and does it. |
 | `icons` | `std::vector<TreeIcon>` | empty | Drawings shown before the labels. `TreeIcon{path, stroke, color}`: a `Path` on a 16 x 16 square (scaled to the text size), drawn as lines `stroke` wide or filled (`0`), in `color` or the theme's `TextDim`; on the selected row in `TextOnAccent`, as the label. |
 
-Functions: `moveTreeItem(tree, key, target, place)` (above); `treeExpanded(view, key)`; `setTreeExpanded(tree, key, expanded)` (expanding also
+Functions: `moveTreeItem(tree, key, target, place)` and `moveTreeItems(tree, keys, target, place)` (above); `treeExpanded(view, key)`; `setTreeExpanded(tree, key, expanded)` (expanding also
 expands the item's ancestors, so it is shown); `treeRow(tree, key)` (the row entity, invalid
 while the item is not shown, scrolled away in a long tree, or `tree` is invalid; rows follow
 `items` and scrolling at the next `updateWidgets`).
@@ -3891,15 +3925,15 @@ itself; capture only the other entities the callback changes.
 | `TextSubmitted` | text field | Enter (single-line) or Ctrl+Enter (Mac: Cmd+Enter) (multi-line). |
 | `Toggled{on}` | `Checkbox`, `ToggleSwitch` | The user toggled it (click, Enter, Space). |
 | `SelectionChanged{index}` | `Dropdown`, `RadioGroup` | The user chose another option. |
-| `TreeSelectionChanged{key}` | `TreeView` | The user selected another item (click, arrow keys, typing). |
+| `TreeSelectionChanged{key}` | `TreeView` | The user selected another item (click, arrow keys, typing), or changed which are chosen (`TreeView::selection`). |
 | `TreeExpanded{key, expanded}` | `TreeView` | The user expanded or collapsed an item (its arrow, a double click, Right/Left). Add lazily loaded children here. |
 | `TreeActivated{key}` | `TreeView` | The user activated an item: Enter or a double click. |
 | `ListSelectionChanged{key, index}` | `ListView`, `TableView` | The user changed what is selected; the widget's `selection` has it, the event the item clicked or gone to. |
 | `ListActivated{key, index}` | `ListView`, `TableView` | The user activated an item: Enter or a double click. |
 | `TableSortRequested{sort}` | `TableView` | The user clicked or activated a sortable header. Sort the items and set `TableView::sort`. |
 | `TableColumnResized{column, width}` | `TableView` | The user set the width of a column (`0`: its own again); `TableView::widths` has it. |
-| `TreeItemDragged{key, position, released, cancelled}` | `TreeView` (`dragOut`) | The user drags item `key` (the pointer is at `position`), let it go (`released`) or pressed Escape (`cancelled`: take back what was shown; nothing more comes for this drag). |
-| `TreeItemDropped{key, target, place}` | `TreeView` (`draggable`) | The user dropped item `key` before, after or inside item `target` (never onto itself or into its own subtree). `moveTreeItem()` moves it in `items`. |
+| `TreeItemDragged{key, position, released, cancelled, keys}` | `TreeView` (`dragOut`) | The user drags item `key` (and with it `keys`; the pointer is at `position`), let it go (`released`) or pressed Escape (`cancelled`: take back what was shown; nothing more comes for this drag). |
+| `TreeItemDropped{key, target, place, keys}` | `TreeView` (`draggable`) | The user dropped item `key` before, after or inside item `target`, or asked for it by Alt+arrows or a screen reader (never onto what is moved or into its subtree). `keys`: all items to move, when several are chosen. `moveTreeItem()` and `moveTreeItems()` move them in `items`. |
 | `TabDockRequested{index, stack, side, tabs}` | `Tabs` in a `DockSpace` | Tab `index` of `tabs` was released over `stack` off the bars: dock it at `side` (`dockTab`). Arrives at the `DockSpace`. |
 | `SplitResized{before}` | `SplitPane` | The user moved the divider after pane `before` (pointer, arrow keys, screen reader) or double-clicked it to bring the original shares back; `ratios` are written already. |
 | `TabCloseRequested{index, tabs}` | `Tabs` (`closable`) | The user asked to close tab `index` of `tabs` (its close button, or Delete while focused). `closeTab()` closes it. |
@@ -5165,7 +5199,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     **Move up** / **Move down** (among the siblings the tree shows), **Delete** (the parent
     is selected); **Add instance** (of a template), **Make template**, **Make variant** and
     **Edit template** (see *Editing templates*). Keys in the tree: Delete, Ctrl+D, Ctrl+C, Ctrl+X, Ctrl+V (Cmd on a Mac),
-    Alt+Up / Alt+Down.
+    Alt+arrows (up and down among the siblings, left out of the parent, right into the sibling before it).
   - The tree's roots (the application's root, its native windows) and widget parts are
     not moved, copied or deleted; nothing goes into its own subtree.
   - Copies are made by `cloneSubtree` (see [Copying an entity with its
@@ -5337,7 +5371,7 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     entity. An entity inside an instance that lacks something shows only that (*Not here,
     unlike in Card*).
   - What a variant or a nested instance has from its template stays where it is: a file could
-    not hold it moved, so drags, Alt+Up / Alt+Down and Cut are refused with a note.
+    not hold it moved, so drags, Alt+arrows and Cut are refused with a note.
   - Entities can be copied between the scene and a template, not moved. No template gets
     into itself.
   - For a template the **render view** shows an instance made for it: clicks in it select

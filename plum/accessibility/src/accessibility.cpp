@@ -85,6 +85,10 @@ std::string toJson(const AccessTreeUpdate& changes, const std::string& title) {
     appendJsonString(out, n.description);
     out += ",\"placeholder\":";
     appendJsonString(out, n.placeholder);
+    if (!n.keyShortcuts.empty()) {
+      out += ",\"keyShortcuts\":";
+      appendJsonString(out, n.keyShortcuts);
+    }
     const auto flag = [&out](const char* key, std::optional<bool> value) {
       if (value) {
         out += std::string{",\""} + key + "\":" + (*value ? "true" : "false");
@@ -246,6 +250,12 @@ accesskit_action actionOf(AccessAction action) {
     case AccessAction::Decrement: return ACCESSKIT_ACTION_DECREMENT;
     case AccessAction::SetValue: return ACCESSKIT_ACTION_SET_VALUE;
     case AccessAction::ShowContextMenu: return ACCESSKIT_ACTION_SHOW_CONTEXT_MENU;
+    case AccessAction::Expand:
+      return ACCESSKIT_ACTION_EXPAND;
+    case AccessAction::Collapse:
+      return ACCESSKIT_ACTION_COLLAPSE;
+    case AccessAction::Custom:
+      return ACCESSKIT_ACTION_CUSTOM_ACTION;
   }
   return ACCESSKIT_ACTION_CLICK;
 }
@@ -258,6 +268,12 @@ std::optional<AccessAction> fromAccessKit(accesskit_action action) {
     case ACCESSKIT_ACTION_DECREMENT: return AccessAction::Decrement;
     case ACCESSKIT_ACTION_SET_VALUE: return AccessAction::SetValue;
     case ACCESSKIT_ACTION_SHOW_CONTEXT_MENU: return AccessAction::ShowContextMenu;
+    case ACCESSKIT_ACTION_EXPAND:
+      return AccessAction::Expand;
+    case ACCESSKIT_ACTION_COLLAPSE:
+      return AccessAction::Collapse;
+    case ACCESSKIT_ACTION_CUSTOM_ACTION:
+      return AccessAction::Custom;
     default: return std::nullopt;
   }
 }
@@ -358,6 +374,17 @@ accesskit_node* toAccessKit(const AccessNode& n, std::string_view title) {
   }
   for (const AccessAction action : n.actions) {
     accesskit_node_add_action(node, actionOf(action));
+  }
+  if (!n.customActions.empty()) {
+    accesskit_node_add_action(node, ACCESSKIT_ACTION_CUSTOM_ACTION);
+    for (const AccessCustomAction& action : n.customActions) {
+      accesskit_custom_action* custom = accesskit_custom_action_new(action.id);
+      accesskit_custom_action_set_description_with_length(custom, action.name.data(), action.name.size());
+      accesskit_node_push_custom_action(node, custom);  // takes it over
+    }
+  }
+  if (!n.keyShortcuts.empty()) {
+    accesskit_node_set_keyboard_shortcut_with_length(node, n.keyShortcuts.data(), n.keyShortcuts.size());
   }
   return node;
 }
@@ -467,6 +494,8 @@ class AccessKitAccessibility final : public IAccessibility {
           r.text = data.value;
         } else if (data.tag == ACCESSKIT_ACTION_DATA_NUMERIC_VALUE) {
           r.number = data.numeric_value;
+        } else if (data.tag == ACCESSKIT_ACTION_DATA_CUSTOM_ACTION) {
+          r.custom = data.custom_action;
         }
       }
       {

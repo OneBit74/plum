@@ -237,8 +237,13 @@ void loadChildren(flecs::entity self, const TreeExpanded& changed) {
   }
 }
 
+// What a selection or a move is about: the item's name, or how many there are.
+std::string namesOf(flecs::entity tree, const std::vector<std::uint64_t>& keys) {
+  return keys.size() == 1 ? labelOf(tree, keys.front()) : std::to_string(keys.size()) + " items";
+}
+
 // Tree: a click selects, the arrow or a double click opens a folder, arrow keys move and
-// open, typing jumps.
+// open, typing jumps. Several files can be selected and moved together, also by Alt+arrows.
 void treePage(flecs::entity page) {
   const flecs::entity treeScroll =
       spawn(page,
@@ -251,6 +256,7 @@ void treePage(flecs::entity page) {
       spawn(treeScroll,
             TreeView{.items = projectFiles(),
                      .expanded = {1},
+                     .selection = {.mode = SelectionMode::Multiple},
                      .size = 14.0F,
                      .draggable = true,
                      .icons = fileIcons()},
@@ -259,7 +265,8 @@ void treePage(flecs::entity page) {
                             "Enter and typing work too, * opens all folders beside the selected "
                             "one. Drag a file onto a folder, or between two rows; "
                             "a folder held over opens, the list scrolls at its edges, Escape "
-                            "cancels the drag"});
+                            "cancels the drag. Ctrl (Cmd) or Shift with a click or the keys selects "
+                            "several, which move together; Alt+arrows move them too"});
   const State<std::string> chosen{"Nothing selected"};
   const flecs::entity treeFooter =
       spawn(page, LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
@@ -276,20 +283,21 @@ void treePage(flecs::entity page) {
         chosen.set("README.md");
         report("tree selected from code README.md");
       });
-  tree.observe<TreeSelectionChanged>([chosen](flecs::entity self, TreeSelectionChanged& changed) {
-    chosen.set(labelOf(self, changed.key));
-    report("tree selected %s", labelOf(self, changed.key).c_str());
+  tree.observe<TreeSelectionChanged>([chosen](flecs::entity self, TreeSelectionChanged&) {
+    const std::string names = namesOf(self, self.get<TreeView>().selection.keys);
+    chosen.set(names);
+    report("tree selected %s", names.c_str());
   });
   tree.observe<TreeExpanded>([](flecs::entity self, TreeExpanded& changed) {
     report("tree %s %s", changed.expanded ? "expanded" : "collapsed", labelOf(self, changed.key).c_str());
     loadChildren(self, changed);
   });
-  // Drag and drop: the app decides; here it always agrees.
+  // Drag and drop, Alt+arrows and a screen reader's moves: the app decides; here it always agrees.
   tree.observe<TreeItemDropped>([](flecs::entity self, TreeItemDropped& dropped) {
     static constexpr const char* kPlaces[] = {"before", "after", "into"};
-    report("tree moved %s %s %s", labelOf(self, dropped.key).c_str(), kPlaces[static_cast<int>(dropped.place)],
+    report("tree moved %s %s %s", namesOf(self, dropped.keys).c_str(), kPlaces[static_cast<int>(dropped.place)],
            labelOf(self, dropped.target).c_str());
-    moveTreeItem(self, dropped.key, dropped.target, dropped.place);
+    moveTreeItems(self, dropped.keys, dropped.target, dropped.place);
   });
   tree.observe<TreeActivated>([chosen](flecs::entity self, TreeActivated& activated) {
     chosen.set("Opened " + labelOf(self, activated.key));

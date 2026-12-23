@@ -54,7 +54,8 @@ class AccessTreeSender {
 /// Turns screen-reader requests into the input widgets already handle: Click is a click
 /// (bubbling, as from the keyboard), Focus a focus request, Increment/Decrement and SetValue
 /// change sliders, number fields and text fields (emitting ValueChanged / TextChanged as
-/// the user's changes do), ShowContextMenu a ContextRequested. Requests for entities
+/// the user's changes do), ShowContextMenu a ContextRequested, Expand/Collapse and the moves
+/// of a tree item what its keys do. Requests for entities
 /// behind a modal, gone or unknown are ignored. Returns whether any was applied.
 bool applyAccessActions(flecs::entity root, std::span<const AccessActionRequest> requests);
 
