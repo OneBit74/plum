@@ -18,7 +18,7 @@
 # system's lanes (tools/lane-files.sh). After a failure the other lanes still run, so that one
 # check finds all problems.
 set -euo pipefail
-cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+cd "$(dirname "$0")/.."  # not from git, which takes this directory for the top in a hook (GIT_DIR)
 
 # In this order: the fastest answers first. One at a time, as there is memory for one build and
 # tests with windows or a browser need a quiet machine; the last two of these have neither and
