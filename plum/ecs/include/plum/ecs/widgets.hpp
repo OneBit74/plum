@@ -14,6 +14,7 @@
 
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/linked.hpp"
 #include "plum/ecs/selection.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/platform/menu.hpp"

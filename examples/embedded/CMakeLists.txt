@@ -21,7 +21,7 @@ endforeach()
 
 add_executable(embedded main.cpp game.cpp native_window.cpp ${compiled_VERTEX} ${compiled_FRAGMENT})
 target_include_directories(embedded PRIVATE ${shaders})
-target_link_libraries(embedded PRIVATE plum_assets plum_ecs plum_render bgfx::bgfx bgfx::bx glfw)
+target_link_libraries(embedded PRIVATE plum_assets plum_widgets plum_render bgfx::bgfx bgfx::bx glfw)
 plum_program(embedded ICON ${PROJECT_SOURCE_DIR}/sandbox/icon)
 plum_add_assets(embedded ${PROJECT_SOURCE_DIR}/assets FILES fonts/Inter-Regular.ttf fonts/LICENSE.txt)
 plum_target_defaults(embedded)

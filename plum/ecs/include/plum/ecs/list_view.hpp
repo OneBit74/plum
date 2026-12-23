@@ -14,6 +14,7 @@
 
 #include "plum/core/state.hpp"
 #include "plum/ecs/bindings.hpp"
+#include "plum/ecs/linked.hpp"
 #include "plum/ecs/selection.hpp"
 
 namespace plum {

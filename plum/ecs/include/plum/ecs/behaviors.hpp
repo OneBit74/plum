@@ -48,6 +48,8 @@
 
 #include <flecs.h>
 
+#include "plum/ecs/linked.hpp"
+
 namespace plum {
 
 /// The behaviors of an entity, usually a template's root, by the names given to behavior().

@@ -12,6 +12,7 @@
 #include <glm/glm.hpp>
 
 #include "describe.hpp"
+#include "ui_steps.hpp"
 #include "value_json.hpp"
 #include "plum/ecs/layout.hpp"
 
@@ -90,13 +91,30 @@ void registerValueTypes(flecs::world& world) {
   reflectVector<flecs::entity>(world);
 }
 
+// Every area the program links (linked.hpp), so that a world without a UiSystem is described
+// as a whole too. In this order: later ones may use the types of earlier ones.
+void addEngineAreas(flecs::world& world) {
+  detail::addDescriptions(world, detail::describeAccessibility);
+  detail::addDescriptions(world, detail::describeNativeWindows);
+  detail::addDescriptions(world, detail::describeUiTextures);
+  detail::addDescriptions(world, detail::describePersistence);
+  const detail::LinkedModules linked = detail::linkedModules();
+  if (linked.widgets != nullptr) {
+    detail::addDescriptions(world, linked.widgets->describe);
+  }
+  if (linked.templates != nullptr) {
+    detail::addDescriptions(world, linked.templates->describe);
+    detail::addFieldWritten(world, linked.templates->fieldWritten);
+  }
+}
+
 }  // namespace
 
 void registerReflection(flecs::world& world) {
   if (const ReflectionAreas* areas = world.try_get<ReflectionAreas>(); areas != nullptr && areas->described) {
     return;
   }
-  detail::addEngineAreas(world);
+  addEngineAreas(world);
   // From here on added descriptions run at once; also ends the recursion of descriptions that
   // use reflect().
   world.ensure<ReflectionAreas>().described = true;

@@ -286,7 +286,7 @@ struct StackingContext {
   std::uint16_t order{0};
   bool raiseOnPress{true};
   /// Outermost windows are shifted back inside the viewport when they grow or were moved
-  /// past its edge (by updateWidgets; not while being dragged, and not when a
+  /// past its edge (in UiSystem::update; not while being dragged, and not when a
   /// LayoutContainer places them).
   bool keepInView{true};
 };

@@ -19,7 +19,7 @@ target_link_libraries(plum INTERFACE plum_accessibility plum_app plum_assets plu
 set(PLUM_EXPORTED_TARGETS
   plum plum_core plum_settings plum_platform_api plum_platform plum_accessibility_api plum_accessibility
   plum_text plum_image plum_render_api plum_render_batching plum_render_pipelines plum_render plum_assets
-  plum_ecs plum_app plum_dev)
+  plum_ui_core plum_widgets plum_templates plum_ecs plum_app plum_dev)
 foreach(target IN LISTS PLUM_EXPORTED_TARGETS)
   if(target STREQUAL "plum")
     set(export_name plum)

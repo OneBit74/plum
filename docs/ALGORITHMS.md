@@ -439,6 +439,12 @@ in the same commit (see `CLAUDE.md`).
   calls `ecs_set_child_order` once, only when the order differs (then marks the layout
   dirty). Rows are made in `updateBindings`, outside event delivery, so deleting a row from
   its own button's click handler is safe.
+- **Steps of what is linked** (`ui.cpp`, `internal/ui_steps.hpp`, `linked.hpp`). `UiSystem::update`
+  is one fixed sequence. Those of its steps that belong to widgets and templates it calls through
+  two tables of functions, null when the program does not link them, each named at its place
+  (templates and behaviors to their instances first in the frame and after the events; the widgets
+  after each layout). The tables reach the core before `main()`, from a variable in each of the
+  program's object files that includes `ui.hpp`, `reflection.hpp`, `clone.hpp` or a template header.
 - **Several windows** (`ui.cpp`, `native_window_host.cpp`). The main window's root and each `NativeWindow` entity
   are window roots. `UiSystem::update` runs the world-wide steps once (posted functions,
   animations, bindings, modals, queued actions) and the per-window ones for each window
@@ -481,7 +487,7 @@ in the same commit (see `CLAUDE.md`).
   skips window roots deleted during the frame. The close button of a `DetachedTabsWindow`
   (OS window or in-page ×) sends `TabCloseRequested` for each `Tabs` under it from the last
   index to the first, so closing one leaves the indices still to come valid.
-- **Native windows without OS windows** (`in_page_windows.cpp`): when the window system
+- **Native windows without OS windows** (`in_page_windows.cpp`, in `plum_widgets`): when the window system
   cannot make windows (browser) or there is none, each new `NativeWindow` entity is
   reparented under the main root and given the in-page window's components and a title
   row (placed first) once; afterwards it is ordinary scene content. A torn-off tab's
@@ -877,7 +883,7 @@ in the same commit (see `CLAUDE.md`).
 
 ## Reflection
 
-`plum/ecs/src/reflection.cpp`, `plum/ecs/internal/describe.hpp` (the areas' descriptions),
+`plum/ecs/src/reflection.cpp`, `plum/ecs/internal/describe.hpp` (the areas' descriptions; those of what the program links),
 `plum/ecs/include/plum/ecs/reflection.hpp`,
 `plum/ecs/internal/value_json.hpp`
 

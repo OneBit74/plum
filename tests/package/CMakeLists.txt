@@ -22,8 +22,15 @@ if(EMSCRIPTEN)
   target_link_options(package_check PRIVATE -sNODERAWFS=1 -sALLOW_MEMORY_GROWTH=1)
 endif()
 
+# A UI with neither widgets nor templates: the program links only the core.
+set(PLUM_SOURCE_DIR "" CACHE PATH "PLUM's source tree (for the core program, the calculator example)")
+add_executable(core_check ${PLUM_SOURCE_DIR}/tests/core_program/core_program.cpp)
+target_link_libraries(core_check PRIVATE Plum::ui_core)
+if(EMSCRIPTEN)
+  target_link_options(core_check PRIVATE -sALLOW_MEMORY_GROWTH=1)
+endif()
+
 # A whole application (window, renderer, fonts, widgets): built and linked, not run.
-set(PLUM_SOURCE_DIR "" CACHE PATH "PLUM's source tree (for the calculator example)")
 add_executable(calculator ${PLUM_SOURCE_DIR}/examples/calculator/main.cpp)
 target_link_libraries(calculator PRIVATE Plum::plum)
 plum_program(calculator ICON ${PLUM_SOURCE_DIR}/sandbox/icon)

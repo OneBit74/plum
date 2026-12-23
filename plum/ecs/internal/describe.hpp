@@ -73,11 +73,6 @@ void addDescriptions(flecs::world& world, void (*describe)(flecs::world& world))
 /// instances follow). Adding a function again changes nothing.
 void addFieldWritten(flecs::world& world, void (*written)(flecs::entity entity));
 
-/// Adds the descriptions of everything built on the core (areas.cpp, the one place that names
-/// the areas). registerReflection() calls it, so that a world without a UiSystem is described
-/// as a whole too.
-void addEngineAreas(flecs::world& world);
-
 /// The core's components (core_reflection.cpp): described first, the areas use their types.
 void describeCore(flecs::world& world);
 void describeAccessibility(flecs::world& world);  // accessibility.cpp
