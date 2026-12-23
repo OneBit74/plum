@@ -1341,9 +1341,8 @@ in the same commit (see `CLAUDE.md`).
   tries again every `kRetrySeconds` (10 s), not every frame.
 - **Merged writes.** Several copies of a program share the file. The store keeps the set of keys
   set or removed since its last successful write; `ISettingsBackend::update` reads what is saved
-  now, lets the store change those keys, and writes the result. Unused keys are dropped where
-  the saved text still is the loaded one (another copy changed it otherwise), once per run; one
-  used after that is put back if it is missing. Linear in the number of keys per write.
+  now, lets the store change those keys, and writes the result; all other keys stay as they
+  are. Linear in the number of changed keys per write, besides reading and writing the text.
 - **Lock.** `file_lock.hpp`: an exclusive lock (`flock`, `LockFileEx`) on `<file>.lock` around
   reading and writing, tried every 2 ms for at most 0.5 s; a busy lock counts as a failed write.
   A file of its own, since the settings file is replaced by a rename. Temporary files have the

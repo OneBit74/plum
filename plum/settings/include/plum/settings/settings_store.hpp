@@ -95,11 +95,8 @@ struct SettingCodec;
 /// the keys this run set or removed and keeps what others wrote meanwhile. For one key the last
 /// change wins. A running store does not see the others' changes; the next run does.
 ///
-/// Values nothing asked for in this run (read by value, get, persistent, a Persist entity
-/// restored; or set) are dropped with the next write instead of piling up: those of things that
-/// no longer exist (an entity removed in a new version, a key renamed), but also of an entity
-/// merely not made in this run (a dialog not opened). One that another copy changed since
-/// this run began stays.
+/// Values nothing asked for in this run stay saved: they may be a dialog's that was not opened,
+/// or a newer version's. removeUnused() forgets them, for a program that wants to clean up.
 ///
 /// One thread: the UI thread, like State.
 class SettingsStore {
@@ -114,7 +111,8 @@ class SettingsStore {
 
   /// The text stored under `key`, if any. Marks the key as used (see used()).
   [[nodiscard]] std::optional<std::string> value(std::string_view key) const;
-  /// Whether `key` was read or set in this run: values of other keys are dropped.
+  /// Whether `key` was read (value, get, persistent, a Persist entity restored) or set in this
+  /// run.
   [[nodiscard]] bool used(std::string_view key) const { return used_.contains(key); }
   /// The value under `key` decoded as T, if there is one and it can be read.
   template <typename T>
@@ -133,6 +131,10 @@ class SettingsStore {
   void remove(std::string_view key);
   /// Forgets every key starting with `prefix`.
   void removePrefix(std::string_view prefix);
+  /// Forgets every key starting with `prefix` that is not used() so far: those of things that
+  /// no longer exist, but also of anything this run merely has not made yet (a dialog not
+  /// opened), so call it once all that is to be kept was made. Returns how many.
+  std::size_t removeUnused(std::string_view prefix = {});
   /// The keys starting with `prefix`, sorted (listing does not count as use).
   [[nodiscard]] std::vector<std::string> keys(std::string_view prefix = {}) const;
   /// Forgets every value, also those other running copies saved (persistent States keep
@@ -201,7 +203,6 @@ class SettingsStore {
   SettingsValues values_;
   mutable Keys used_;    // keys read or set in this run
   Keys changed_;         // keys set or removed and not written yet
-  Keys dropped_;         // keys in values_ whose saved value was dropped as unused
   bool cleared_{false};  // everything was forgotten and that is not written yet
   std::vector<Tracked> tracked_;
   bool dirty_{false};
@@ -215,7 +216,7 @@ class SettingsStore {
 /// Bind it to widgets like any State:
 ///
 ///     State<bool> sound = persistent(store, "audio/sound", true);
-///     bind(soundSwitch, &Switch::on, sound);
+///     bind(soundSwitch, &ToggleSwitch::on, sound);
 ///
 /// Calling it again with the same key and type returns the same State.
 template <typename T>

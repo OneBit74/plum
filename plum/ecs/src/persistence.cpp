@@ -120,7 +120,9 @@ void saveEntity(flecs::entity entity, const Persist& persist, SettingsStore& sto
       scroll != nullptr && !entity.has<PendingScroll>()) {  // waiting: the saved value stays
     store.set(detail::persistKey(persist, "scroll"), scroll->destination());
   }
-  if (const TextField* field = entity.try_get<TextField>(); field != nullptr && !field->password) {
+  if (const TextField* field = entity.try_get<TextField>(); field != nullptr && field->password) {
+    store.remove(detail::persistKey(persist, "text"));  // an older version may have saved it
+  } else if (field != nullptr) {
     store.setValue(detail::persistKey(persist, "text"), field->text());  // never a password
   }
   eachKindOf(entity, [&](const detail::PersistKind& kind) { kind.save(entity, persist, store); });
@@ -211,7 +213,7 @@ void restorePersisted(const flecs::world& world, const SettingsStore& store, fle
   }
 }
 
-bool applyPendingScrolls(const flecs::world& world, float seconds) {
+bool applyPendingScrolls(const flecs::world& world, double seconds) {
   std::vector<flecs::entity> pending;
   world.each([&](flecs::entity entity, const PendingScroll&) { pending.push_back(entity); });
   bool applied = false;
@@ -228,7 +230,7 @@ bool applyPendingScrolls(const flecs::world& world, float seconds) {
     }
     // Far enough to scroll there (half a pixel of rounding allowed), or waited long enough:
     // as far as the content goes now.
-    const float waited = seconds - wait.since;
+    const auto waited = static_cast<float>(seconds - wait.since);
     if (glm::any(glm::lessThan(scroll->maxOffset() + 0.5F, wait.offset)) && waited < kScrollWaitSeconds) {
       requestFrame(world, kScrollWaitSeconds - waited);  // the frame that gives up waiting
       continue;

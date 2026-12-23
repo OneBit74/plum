@@ -6,8 +6,7 @@ persistence.md and then start working on the steps"); all three steps implemente
 Differences from this proposal: `SettingsStore` is a concrete class over an
 `ISettingsBackend` (file, localStorage, none) instead of an interface; it has `forget()`
 (clear, write, stop saving for the run), since the UI would otherwise save its values again
-in the next frame; saving is opt in (`SettingsConfig::saveBetweenRuns`, owner); only keys
-used in a run are written (owner: stale keys must not pile up); resize grips are excluded from position saving; only reorderable or
+in the next frame; saving is opt in (`SettingsConfig::saveBetweenRuns`, owner); resize grips are excluded from position saving; only reorderable or
 detachable tabs save their order. Several running copies share the saved values: a write
 changes only the keys its run changed (`ISettingsBackend::update`, under a lock file, instead
 of `save`; 2026-12-23). The open questions at the end are for the owner.
@@ -129,9 +128,8 @@ value only changes the store when it differs), `store.sync()` for persistent Sta
 (`nextFrameIn` asks for the frame that flushes, so an idle on-demand loop still writes).
 The store's destructor writes what is left when the program ends.
 
-Keys nothing used in a run are dropped with its first write (owner; see the status above),
-unless another running copy changed them. `SettingsStore::clear()` or `removePrefix` forgets
-values at once.
+Keys nothing used in a run stay saved (owner, 2026-12-24; until then they were dropped).
+`SettingsStore::removeUnused()`, `removePrefix()` or `clear()` forget values.
 
 ## What the application still does
 

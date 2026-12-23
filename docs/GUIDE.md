@@ -2981,8 +2981,7 @@ that no longer decodes gives the fallback.
 what is saved now and changes only the keys this copy set or removed, so nobody's changes are
 lost; for the same key the last change wins. A running copy does not see what the others change,
 the next start does. `forget()` and `clear()` forget what the others saved too, and what
-they change afterwards is saved again. A key this run did not use is dropped, unless another
-copy changed it since this one started.
+they change afterwards is saved again.
 
 **Value types.** `SettingCodec<T>` converts values: built in for `bool`, integers, floating
 point, `std::string`, enums (their number), `glm` vectors (`"120 80"`) and
@@ -3000,13 +2999,14 @@ struct plum::SettingCodec<Volume> {
 ```
 
 Keys are the application's contract with its saved files: keep them stable, and rename a
-key to drop what older versions saved under it.
+key to start afresh without what older versions saved under it.
 
-**Only what a run uses is written.** A write keeps the keys this run read (`value`, `get`,
-`persistent`, a `Persist` entity restored) or set (`used(key)` tells); the others are
-dropped. So values of things that are gone (an entity removed in a new version, a renamed
-key) do not pile up in the file, but neither does the place of a dialog that was not
-opened in this run: read its keys at start-up (`store.value(...)`) if it should be kept.
+**What a run does not use stays saved:** the place of a dialog that was not opened, or the
+settings of a newer version when someone goes back to an older one. To clean up after things
+that are gone (an entity removed in a new version, a renamed key), `remove` or `removePrefix`
+the old keys, or call `removeUnused(prefix)`: it forgets every key under `prefix` that this
+run neither read (`value`, `get`, `persistent`, a `Persist` entity restored) nor set
+(`used(key)` tells). Call that once everything whose state is to be kept was made.
 
 #### `Persist`
 

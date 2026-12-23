@@ -128,17 +128,31 @@ TEST(SettingsStore, StartsWithSavedValuesAndOnlyChangesMakeItDirty) {
   EXPECT_EQ(saves, 1);
 }
 
-TEST(SettingsStore, WritesOnlyKeysUsedInThisRun) {
-  SettingsValues saved{{"kept", "1"}, {"read", "2"}, {"stale", "3"}};
+TEST(SettingsStore, KeepsWhatThisRunDidNotUse) {
+  SettingsValues saved{{"dialog/position", "1"}, {"read", "2"}, {"set", "3"}};
+  int saves = 0;
+  SettingsStore store(std::make_unique<RecordingBackend>(&saved, &saves));
+  EXPECT_EQ(store.value("read"), "2");
+  store.setValue("set", "4");
+  store.flush();
+  EXPECT_EQ(saved, (SettingsValues{{"dialog/position", "1"}, {"read", "2"}, {"set", "4"}}));
+}
+
+TEST(SettingsStore, RemoveUnusedForgetsWhatThisRunDidNotUse) {
+  SettingsValues saved{{"a/kept", "1"}, {"a/stale", "2"}, {"b/stale", "3"}};
   int saves = 0;
   SettingsStore store(std::make_unique<RecordingBackend>(&saved, &saves));
   EXPECT_EQ(store.keys().size(), 3U);  // listing is no use
-  EXPECT_EQ(store.value("read"), "2");
-  store.setValue("kept", "4");
-  EXPECT_TRUE(store.used("read"));
-  EXPECT_FALSE(store.used("stale"));
+  EXPECT_EQ(store.value("a/kept"), "1");
+  EXPECT_TRUE(store.used("a/kept"));
+  EXPECT_FALSE(store.used("a/stale"));
+  EXPECT_EQ(store.removeUnused("a/"), 1U);
   store.flush();
-  EXPECT_EQ(saved, (SettingsValues{{"kept", "4"}, {"read", "2"}}));
+  EXPECT_EQ(saved, (SettingsValues{{"a/kept", "1"}, {"b/stale", "3"}}));
+  EXPECT_EQ(store.removeUnused(), 1U);
+  EXPECT_EQ(store.removeUnused(), 0U);
+  store.flush();
+  EXPECT_EQ(saved, (SettingsValues{{"a/kept", "1"}}));
 }
 
 // Two stores on the same saved values: two running copies of a program.
@@ -202,36 +216,6 @@ TEST_F(SharedSettings, RemovedKeysStayRemoved) {
   EXPECT_EQ(saved, (SettingsValues{{"b", "2"}}));
 }
 
-TEST_F(SharedSettings, UnusedValuesAreDroppedUnlessAnotherCopyChangedThem) {
-  saved = {{"dialog", "10 10"}, {"stale", "1"}, {"used", "1"}};
-  const auto a = copy();
-  const auto b = copy();
-  b->setValue("dialog", "20 20");
-  b->flush();
-  EXPECT_EQ(saved, (SettingsValues{{"dialog", "20 20"}})) << "b used nothing else";
-  a->setValue("used", "2");
-  a->flush();
-  EXPECT_EQ(saved, (SettingsValues{{"dialog", "20 20"}, {"used", "2"}}));
-  // Dropped once: what comes back later is another copy's.
-  b->setValue("stale", "1");
-  b->flush();
-  a->setValue("used", "3");
-  a->flush();
-  EXPECT_EQ(saved, (SettingsValues{{"dialog", "20 20"}, {"stale", "1"}, {"used", "3"}}));
-}
-
-TEST_F(SharedSettings, AValueUsedAfterItWasDroppedIsWrittenAgain) {
-  saved = {{"dialog", "10 10"}, {"used", "1"}};
-  const auto store = copy();
-  store->setValue("used", "2");
-  store->flush();
-  EXPECT_EQ(saved, (SettingsValues{{"used", "2"}}));
-  EXPECT_EQ(store->value("dialog"), "10 10");  // the dialog opens
-  store->setValue("used", "3");
-  store->flush();
-  EXPECT_EQ(saved, (SettingsValues{{"dialog", "10 10"}, {"used", "3"}}));
-}
-
 TEST_F(SharedSettings, ForgettingForgetsTheOtherCopysValuesToo) {
   const auto a = copy();
   const auto b = copy();
@@ -252,7 +236,7 @@ TEST_F(SharedSettings, ForgettingForgetsTheOtherCopysValuesToo) {
 TEST(SettingsStore, AFailedWriteLosesNoChange) {
   bool writable = false;
   std::vector<SettingsValues> tries;
-  const SettingsValues saved{{"kept", "1"}, {"removed", "1"}, {"stale", "1"}};
+  const SettingsValues saved{{"kept", "1"}, {"removed", "1"}, {"unused", "1"}};
   SettingsStore store(std::make_unique<FailingBackend>(saved, &writable, &tries));
   EXPECT_TRUE(store.value("kept"));
   store.remove("removed");
@@ -262,7 +246,7 @@ TEST(SettingsStore, AFailedWriteLosesNoChange) {
   store.setValue("b", "1");
   store.flush();
   ASSERT_EQ(tries.size(), 2U);
-  EXPECT_EQ(tries.back(), (SettingsValues{{"a", "1"}, {"b", "1"}, {"kept", "1"}}));
+  EXPECT_EQ(tries.back(), (SettingsValues{{"a", "1"}, {"b", "1"}, {"kept", "1"}, {"unused", "1"}}));
 }
 
 TEST(SettingsStore, KeysByPrefixAndRemoving) {

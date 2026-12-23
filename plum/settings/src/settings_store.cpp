@@ -333,8 +333,8 @@ bool SettingsStore::setValue(std::string_view key, std::string_view text) {
   }
   const auto it = values_.find(key);
   if (it != values_.end()) {
-    if (it->second == text && !dropped_.contains(key)) {
-      return false;  // else it is saved no more (unused until now) and has to be again
+    if (it->second == text) {
+      return false;
     }
     it->second = text;
   } else {
@@ -365,6 +365,17 @@ void SettingsStore::removePrefix(std::string_view prefix) {
   }
 }
 
+std::size_t SettingsStore::removeUnused(std::string_view prefix) {
+  std::size_t count = 0;
+  for (const std::string& key : keys(prefix)) {
+    if (!used(key)) {
+      remove(key);
+      ++count;
+    }
+  }
+  return count;
+}
+
 std::vector<std::string> SettingsStore::keys(std::string_view prefix) const {
   std::vector<std::string> found;
   for (auto it = values_.lower_bound(prefix); it != values_.end() && it->first.starts_with(prefix); ++it) {
@@ -377,7 +388,6 @@ void SettingsStore::clear() {
   if (!values_.empty()) {
     values_.clear();
     changed_.clear();
-    dropped_.clear();
     cleared_ = true;
     dirty_ = true;
   }
@@ -386,7 +396,6 @@ void SettingsStore::clear() {
 void SettingsStore::forget() {
   values_.clear();
   changed_.clear();
-  dropped_.clear();
   cleared_ = true;
   dirty_ = true;
   flush();
@@ -403,8 +412,8 @@ void SettingsStore::sync() {
   }
 }
 
-// What this run changed, on top of what is saved now. Keys this run neither used nor found
-// when it began are another copy's, or a newer version's: they stay.
+// What this run changed, on top of what is saved now. All other keys stay: they may be another
+// copy's, a newer version's, or those of something not made in this run.
 void SettingsStore::applyChanges(SettingsValues& saved) const {
   if (cleared_) {
     saved.clear();
@@ -414,19 +423,6 @@ void SettingsStore::applyChanges(SettingsValues& saved) const {
       saved.insert_or_assign(key, it->second);
     } else {
       saved.erase(key);
-    }
-  }
-  for (const auto& [key, text] : values_) {
-    const bool dropped = dropped_.contains(key);
-    if (used_.contains(key)) {
-      if (dropped) {
-        saved.emplace(key, text);  // used after an earlier write dropped it
-      }
-    } else if (!dropped) {
-      // Unused so far: as it was loaded. Another value was saved by another copy.
-      if (const auto it = saved.find(key); it != saved.end() && it->second == text) {
-        saved.erase(it);
-      }
     }
   }
 }
@@ -443,13 +439,6 @@ void SettingsStore::flush() {
   if (!dirty_) {
     changed_.clear();
     cleared_ = false;
-    for (const auto& [key, text] : values_) {
-      if (!used_.contains(key)) {
-        dropped_.insert(key);
-      } else {
-        dropped_.erase(key);
-      }
-    }
   }
   writeFailed_ = dirty_;
 }
