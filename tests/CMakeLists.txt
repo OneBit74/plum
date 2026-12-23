@@ -53,6 +53,7 @@ add_executable(plum_tests
   behaviors_test.cpp
   template_file_test.cpp
   template_folder_test.cpp
+  template_merge_test.cpp
   split_pane_test.cpp
   dock_space_test.cpp
   native_window_test.cpp
@@ -73,6 +74,7 @@ add_executable(plum_tests
   dev_structure_edit_test.cpp
   theme_panel_test.cpp
   asset_browser_test.cpp
+  asset_files_test.cpp
   entity_tree_test.cpp
   entity_tree_walk_test.cpp
   value_json_test.cpp

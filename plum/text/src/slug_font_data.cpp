@@ -488,6 +488,21 @@ bool SlugFont::ensureGlyphs(std::u32string_view codepoints) {
   return true;
 }
 
+void SlugFont::reload(FontFace face) {
+  PLUM_ZONE_SCOPED_N("Reload font");
+  std::u32string known;
+  for (const auto& [codepoint, index] : impl_->data.glyphIndices) {
+    known.push_back(codepoint);
+  }
+  std::ranges::sort(known);
+  auto fresh = std::make_unique<Impl>(std::move(face));
+  addNotdef(fresh->face, fresh->data, fresh->builder);
+  addCodepoints(fresh->face, fresh->data, fresh->builder, known);
+  fresh->fallbacks = std::move(impl_->fallbacks);
+  fresh->version = impl_->version + 1;
+  impl_ = std::move(fresh);
+}
+
 ShapeCacheStats SlugFont::shapeCacheStats() const {
   return {.hits = impl_->shapeHits, .misses = impl_->shapeMisses, .entries = impl_->runs.size()};
 }

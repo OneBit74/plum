@@ -40,6 +40,8 @@ With the program from the dev shell running:
 - change something in `templates/counter.plum` (a `.gap`, a `.size`, the button's text) and
   save: the window follows, no rebuild. An error is printed with its line, and the program
   keeps what it had;
+- save a file in `assets/` that the window shows (the font, an image you added): it follows
+  too;
 - press **F12** for the Inspector: click anything in the window to select it, edit its
   values, and find the counter in the *Templates* tab, where **Save** writes the file.
 

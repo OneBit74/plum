@@ -12,6 +12,7 @@
 #include "plum/assets/image_cache.hpp"  // AssetConfig
 #include "plum/assets/program_directory.hpp"
 #include "plum/core/state.hpp"
+#include "plum/dev/asset_files.hpp"
 #include "plum/dev/dev_mode.hpp"
 #include "plum/dev/template_files.hpp"
 #include "plum/ecs/behaviors.hpp"
@@ -75,11 +76,12 @@ int main() {
   plum::UiSystem ui(world, injector.get<plum::IClipboard*>());
   // Text without its own font uses this one.
   plum::registerFontAssets(world, *injector.get<plum::IFontCache*>(), "fonts/Inter-Regular.ttf");
+  plum::dev::watchAssets(world);  // builds with dev tools: a saved image or font shows at once
 
   ui.setWindowSystem(windows, window);  // more windows, such as the Inspector's
   plum::setUiWakeup(world, [window] { window->wake(); });  // work for the UI while the loop sleeps
   // F12 opens the Inspector. Only in builds against PLUM with dev tools (the dev shell's);
-  // in the packaged program this and watchTemplates() below do nothing.
+  // in the packaged program this, watchAssets() and watchTemplates() do nothing.
   plum::dev::install(ui, {.clipboard = injector.get<plum::IClipboard*>()});
 
   // ---- Templates ---------------------------------------------------------------------

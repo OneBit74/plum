@@ -307,6 +307,12 @@ void TemplatePanel::save(bool force) {
   for (const std::string& reason : result.reasons) {
     text += "\n" + reason;
   }
+  if (!result.commentsLeft.empty()) {
+    text += "\nComments left beside what was removed:";
+  }
+  for (const std::string& comment : result.commentsLeft) {
+    text += "\n" + comment;
+  }
   say(text);
 }
 

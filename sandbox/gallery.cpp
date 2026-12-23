@@ -1167,6 +1167,9 @@ void templatesPage(flecs::entity tabs) {
       const dev::TemplateSave save = dev::saveTemplate(card);
       report("templates %s %s%s", save.file.empty() ? "file" : save.file.c_str(), saveResult(save.status),
              save.reasons.empty() ? "" : (": " + save.reasons.front()).c_str());
+      for (const std::string& comment : save.commentsLeft) {
+        report("templates left a comment beside what was removed: %s", comment.c_str());
+      }
     });
   });
   addCounters(p);

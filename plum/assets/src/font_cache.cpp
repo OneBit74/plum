@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #include "plum/assets/font_cache.hpp"
 
+#include <algorithm>
 #include <cstdio>
 #include <exception>
 #include <unordered_map>
@@ -65,7 +66,7 @@ class FontCache final : public IFontCache {
   FontHandle load(const std::filesystem::path& path) override {
     PLUM_ZONE_SCOPED_N("FontCache::load");
     PLUM_ZONE_TEXT(pathText(path).c_str(), pathText(path).size());
-    const std::filesystem::path file = (path.is_absolute() ? path : root_ / path).lexically_normal();
+    const std::filesystem::path file = fileOf(path);
     const std::string key = pathText(file);
     if (const auto it = core_->loaded.find(key); it != core_->loaded.end()) {
       if (auto live = it->second.lock()) {
@@ -91,11 +92,41 @@ class FontCache final : public IFontCache {
     return FontHandle{std::move(shared)};
   }
 
+  bool reload(const std::filesystem::path& path) override {
+    PLUM_ZONE_SCOPED_N("FontCache::reload");
+    const std::filesystem::path file = fileOf(path);
+    const auto it = core_->loaded.find(pathText(file));
+    const std::shared_ptr<const detail::FontEntry> entry = it != core_->loaded.end() ? it->second.lock() : nullptr;
+    if (entry == nullptr) {
+      return false;
+    }
+    entry->font->reload(FontFace{file});
+    addAgain(*entry);
+    for (const auto& [key, weak] : core_->loaded) {
+      const std::shared_ptr<const detail::FontEntry> user = weak.lock();
+      if (user != nullptr && std::ranges::contains(user->fallbacks, entry)) {
+        user->font->setFallbacks(user->font->fallbacks());  // forgets what was shaped with the old one
+        addAgain(*user);
+      }
+    }
+    return true;
+  }
+
   [[nodiscard]] std::size_t loadedCount() const override { return core_->loaded.size(); }
 
   [[nodiscard]] const std::filesystem::path& root() const override { return root_; }
 
  private:
+  [[nodiscard]] std::filesystem::path fileOf(const std::filesystem::path& path) const {
+    return (path.is_absolute() ? path : root_ / path).lexically_normal();
+  }
+  // The same font under a new id: layouts and drawn frames remember fonts by it.
+  void addAgain(const detail::FontEntry& entry) const {
+    const FontId id = core_->renderer->addFont(entry.font);
+    core_->renderer->removeFont(entry.id);
+    entry.id = id;
+  }
+
   std::shared_ptr<detail::FontCacheCore> core_;
   std::filesystem::path root_;
 };

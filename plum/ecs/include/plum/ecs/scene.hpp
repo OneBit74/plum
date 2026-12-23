@@ -34,6 +34,10 @@ void registerFontAssets(flecs::world& world, IFontCache& cache,
 /// renderer (the Inspector's). What `from` has not registered stays unregistered in `to`.
 void shareAssets(flecs::world& from, flecs::world& to);
 
+/// The caches registered in this world; null when there is none.
+[[nodiscard]] IImageCache* imageCache(const flecs::world& world);
+[[nodiscard]] IFontCache* fontCache(const flecs::world& world);
+
 /// The directory asset paths are relative to in this world: the root of its image cache,
 /// else of its font cache; nullopt when neither is registered.
 [[nodiscard]] std::optional<std::filesystem::path> assetRoot(const flecs::world& world);

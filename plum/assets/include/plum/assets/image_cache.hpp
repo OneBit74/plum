@@ -115,6 +115,13 @@ class IImageCache {
   /// rejects it, logs an error and returns the placeholder, like load().
   virtual ImageHandle add(const ImageData& image) = 0;
 
+  /// Reads `file` (as for load()) again, for development (dev::watchAssets()): handles made
+  /// from it show what it says now, in windows that are drawn again. Their size() can
+  /// change. A "name@2x.png" that was not there before joins "name.png". Returns whether a
+  /// live image needed it; else nothing happens. When it cannot be read or uploaded, throws
+  /// std::exception and leaves everything as it was. Not within a frame.
+  virtual bool reload(const std::filesystem::path& file) = 0;
+
   /// Number of loaded files that still have handles.
   [[nodiscard]] virtual std::size_t loadedCount() const = 0;
 

@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: MPL-2.0
 // Images through the whole path (cache, scene, atlas, shader) on a GPU: the file with twice
-// the pixels in a window of that scale, nine slices. Needs a GPU and a display, like the other GPU tests
+// the pixels in a window of that scale, nine slices, files that change while they are shown
+// (and fonts). Needs a GPU and a display, like the other GPU tests
 // (label "gpu").
 #include <gtest/gtest.h>
 
+#include <chrono>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <numbers>
+#include <string>
 
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/scene.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "gpu_app.hpp"
 
@@ -74,6 +80,83 @@ TEST_F(ImagesGpuTest, ASlicedImageKeepsItsCorners) {
       EXPECT_EQ(at(shot, {360, 70}), plate);
     }
   }
+}
+
+// Files that change under what shows them, with partial redraws and kept frames: what is on
+// the screen must be as if they had been so from the start.
+class ChangedFilesGpuTest : public ImagesGpuTest {
+ protected:
+  void SetUp() override {
+    ImagesGpuTest::SetUp();
+    folder = std::filesystem::path{::testing::TempDir()} /
+             ("plum_changed_files_" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    std::filesystem::create_directories(folder);
+  }
+  void TearDown() override { std::filesystem::remove_all(folder); }
+
+  // A TGA file in one color.
+  void paint(const std::string& name, int size, glm::ivec3 color) const {
+    std::string bytes(18, '\0');
+    bytes[2] = 2;
+    bytes[12] = static_cast<char>(size);
+    bytes[14] = static_cast<char>(size);
+    bytes[16] = 24;
+    for (int i = 0; i < size * size; ++i) {
+      bytes += {static_cast<char>(color.b), static_cast<char>(color.g), static_cast<char>(color.r)};
+    }
+    std::ofstream{folder / name, std::ios::binary} << bytes;
+  }
+  [[nodiscard]] std::string file(const std::string& name) const { return (folder / name).string(); }
+  // Frames until nothing changes any more: kept ones.
+  void rest() {
+    for (int i = 0; i < 4; ++i) {
+      frame();
+    }
+  }
+
+  std::filesystem::path folder;
+};
+
+TEST_F(ChangedFilesGpuTest, AnImageReadAgainIsDrawnAnew) {
+  paint("tile.tga", 40, {200, 30, 40});
+  spawn(root, Transform2D{.position = {10, 10}}, ImageVisual{.path = file("tile.tga"), .pivot = {0, 0}});
+  spawn(root, Transform2D{.position = {200, 10}}, BoxVisual{.size = {40, 40}});
+  rest();
+  EXPECT_FALSE(renderer->stats().presented) << "nothing changed: the frame was kept";
+  EXPECT_EQ(at(capture(), {30, 30}), glm::ivec3(200, 30, 40));
+  // The same size and place, other pixels: what a hash of the quads alone would not see.
+  paint("tile.tga", 40, {20, 160, 220});
+  flecs::world world = root.world();
+  EXPECT_TRUE(imageCache(world)->reload(file("tile.tga")));
+  rest();
+  const Screenshot partly = capture();
+  EXPECT_EQ(at(partly, {30, 30}), glm::ivec3(20, 160, 220));
+  renderer->setPartialRedraw(false);
+  frame();
+  EXPECT_EQ(capture().rgba, partly.rgba);
+}
+
+TEST_F(ChangedFilesGpuTest, AFontReadAgainIsDrawnAnew) {
+  const std::filesystem::path fonts = std::filesystem::path{PLUM_TEST_ASSETS_DIR} / "fonts";
+  constexpr auto kOver = std::filesystem::copy_options::overwrite_existing;
+  std::filesystem::copy_file(fonts / "Inter-Regular.ttf", folder / "text.ttf");
+  const auto text = [&](float y, const std::string& path) {
+    return spawn(root, Transform2D{.position = {10, y}}, TextVisual{.fontPath = path, .text = "Hello 123", .size = 30});
+  };
+  const flecs::entity changing = text(10, file("text.ttf"));
+  rest();
+  const Screenshot before = capture();
+  std::filesystem::copy_file(fonts / "NotoSansCJK-Regular.otf", folder / "text.ttf", kOver);
+  flecs::world world = root.world();
+  EXPECT_TRUE(fontCache(world)->reload(file("text.ttf")));
+  rest();
+  const Screenshot after = capture();
+  EXPECT_NE(after.rgba, before.rgba);
+  // As the same text in the other font from its own file.
+  changing.destruct();
+  text(10, "fonts/NotoSansCJK-Regular.otf");
+  rest();
+  EXPECT_EQ(capture().rgba, after.rgba);
 }
 
 }  // namespace

@@ -520,7 +520,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `plum_assets` | `IImageCache`, `IFontCache`: shared, reference-counted assets; `programDirectory()`. |
 | `plum_ecs` | flecs components and systems: transforms, visuals, layout, input, focus, text fields, scrolling, widgets, bindings, reflection (fields by name), undo of fields and the undo shortcuts; `UiSystem` runs them per frame. |
 | `plum_app` | `Application`: the main loop. |
-| `plum_dev` | Dev mode: the Inspector (`plum/dev/dev_mode.hpp`), and template files followed and saved while the application runs (`plum/dev/template_files.hpp`). Without `PLUM_DEV_TOOLS` only the headers, whose functions do nothing. |
+| `plum_dev` | Dev mode: the Inspector (`plum/dev/dev_mode.hpp`), template files followed and saved while the application runs (`plum/dev/template_files.hpp`), and images and fonts followed (`plum/dev/asset_files.hpp`). Without `PLUM_DEV_TOOLS` only the headers, whose functions do nothing. |
 
 Services are composed with Google Fruit in one place, the *composition root* (see
 `sandbox/main.cpp`). Per-entity data lives in flecs, never in services.
@@ -2773,7 +2773,7 @@ program built before a change shows it.
 | Function | Meaning |
 |---|---|
 | `watchTemplates(world, folder, TemplateWatchConfig{interval, reloaded})` | Follows the folder's files. `reloaded` is called on the UI thread with a `TemplateReload{file, line, error, replacedChanges}` for each changed file; without it a line goes to stderr. |
-| `saveTemplate(template, SaveOptions{force})` | Writes a template changed in the application back to its file; returns `TemplateSave{status, file, reasons}`. A template without a file gets one in the first watched folder (`GalleryCard`: `gallery_card.plum`). |
+| `saveTemplate(template, SaveOptions{force})` | Writes a template changed in the application back to its file; returns `TemplateSave{status, file, reasons, commentsLeft}`. A template without a file gets one in the first watched folder (`GalleryCard`: `gallery_card.plum`). |
 | `hasUnsavedChanges(template)` | Whether the template differs from its file (or has none yet). |
 
 - A file with an error leaves its template as it was, and is tried again when any file
@@ -2782,11 +2782,16 @@ program built before a change shows it.
   that went and came back is there again; a file that does not fit any more is reported.
 - **The file wins:** it replaces changes made in the application that were not saved
   (`replacedChanges` tells).
-- **Saving writes the file anew**; only comments before the first node are kept. When
-  something would be lost (other comments, what files cannot hold, a change of the file that
-  was not taken yet), `saveTemplate` returns `SaveStatus::Refused` with the `reasons` and
-  leaves the file alone; `{.force = true}` saves nevertheless. An unchanged template is not
-  written.
+- **Saving replaces only what changed** in the file's text: comments, line breaks, spaces
+  and the way numbers and strings are written stay. A child that moved among its siblings
+  takes the comments above it and behind it on its line along. The new text is read again
+  before it is written; if it does not make the same template, the file is written anew
+  instead. An unchanged template is not written.
+- Comments beside something that was removed stay in the file; `commentsLeft` lists them (the
+  Inspector shows them). When something would be lost (comments inside what was removed, what
+  files cannot hold, a change of the file that was not taken yet), `saveTemplate` returns
+  `SaveStatus::Refused` with the `reasons` and leaves the file alone; `{.force = true}` saves
+  nevertheless.
 - Call them outside event handlers (or in `afterEvents`). A thread looks at the files every
   `interval` (200 ms) and wakes a sleeping loop through `setUiWakeup`.
 - Without dev tools, on the web, and where the source folder does not exist, nothing is
@@ -5271,10 +5276,12 @@ frame. `beginSurface` with another size resizes it; the image's id stays.
 - **Fonts:** `IFontCache::load(path)` loads a TTF/OTF once per path and returns a
   `FontHandle`. In the ECS, give `TextVisual`/`TextField` a `fontPath` or a handle, or rely
   on the default font (`registerFontAssets`; `shareAssets(from, to)` gives a second world
-  the same caches and default font, `assetRoot(world)` tells their directory); for `IRenderer::drawText` pass
+  the same caches and default font, `assetRoot(world)` tells their directory, `imageCache(world)` and
+  `fontCache(world)` the caches); for `IRenderer::drawText` pass
   `handle.id()`. Fonts start with printable ASCII; any other glyph is built the first time
   text uses it (characters the font lacks show as a box). A missing font gives an empty
   handle, and its text is not drawn.
+- **Changed files while the program runs:** see [below](#changing-images-and-fonts-while-the-application-runs).
 - **Shaping:** all text is shaped by HarfBuzz, line by line: kerning, ligatures (Inter
   turns `->` into an arrow), combining marks placed on their base, and complex scripts the
   font covers. Drawing, `measureText`, layout, wrapping and the text field's caret and
@@ -5323,6 +5330,42 @@ serves both kinds of build:
 ```cpp
 plum::AssetConfig{.root = plum::programDirectory() / PLUM_APP_ASSETS_DIR}  // "assets", or an absolute path
 ```
+
+### Changing images and fonts while the application runs
+
+`dev/asset_files.hpp` (`Plum::dev`; builds with `PLUM_DEV_TOOLS`)
+
+```cpp
+plum::registerImageAssets(world, images);
+plum::registerFontAssets(world, fonts, "fonts/Inter-Regular.ttf");
+plum::dev::watchAssets(world);  // after the caches are registered
+```
+
+From then on an image or font saved in the asset folder (`assetRoot(world)`) replaces what the
+caches hold: every handle shows the new one, and what shows it is laid out and drawn again, in
+all windows and in the Inspector.
+
+- `watchAssets(world, AssetWatchConfig{interval, reloaded})`: `reloaded` is called on the UI
+  thread with an `AssetReload{file, error}` for each changed file that was in use; without it a
+  line goes to stderr. A thread looks at the files every `interval` (300 ms) and wakes a
+  sleeping loop through `setUiWakeup`. Files nobody loaded are ignored.
+- **A broken, half-written or deleted file** leaves what was loaded and is reported once; it is
+  read again when it changes.
+- **Sizes:** `ImageHandle::size()` is the new file's. An `ImageVisual::size` that was the
+  image's own size follows it; one you chose stays (one you chose that equals the image's own
+  cannot be told apart and follows). `slices` stay as they are. A `name@2x.png` that appears,
+  or changes, is used where it was used before.
+- **Fonts** keep their fallbacks, and fonts that have the changed one as a fallback follow
+  (fallbacks set with `FontHandle::setFallbacks`). `FontHandle::id()` and `ImageHandle::id()`
+  change with the file: ask the handle in each frame, as the ECS does, rather than keep an id.
+- A file that could not be loaded in the first place shows the placeholder (or no text) until
+  the component is set again: nothing remembers who asked for it.
+- On Windows and in portable Linux builds the program reads a copy of the folder that the
+  build makes: save there, or build again while the program runs. On the web nothing is
+  followed: the files are part of the page, and there is no folder to look at.
+- Without the ECS, and for files outside the folder: `IImageCache::reload(path)` and
+  `IFontCache::reload(path)` read one file again. They return whether it was in use and throw
+  when it cannot be read.
 
 ## Dev mode and the Inspector
 
@@ -5619,6 +5662,10 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   - a **text** (any file that is UTF-8: `.txt`, `.plum`, `.json`...), its first 200 lines or
     16 KB;
   - other files have no preview, and a file that cannot be read says so.
+
+  A file that changes on the disk is previewed anew; one the application holds changes there
+  too when it follows its files
+  ([`watchAssets`](#changing-images-and-fonts-while-the-application-runs)).
 
   **Drag a file** out of the tree to use it; a label at the pointer says what letting it go
   does, and every drop is an undo step:

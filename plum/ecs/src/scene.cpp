@@ -765,12 +765,22 @@ void shareAssets(flecs::world& from, flecs::world& to) {
   }
 }
 
+IImageCache* imageCache(const flecs::world& world) {
+  const ImageAssets* images = world.try_get<ImageAssets>();
+  return images != nullptr ? images->cache : nullptr;
+}
+
+IFontCache* fontCache(const flecs::world& world) {
+  const FontAssets* fonts = world.try_get<FontAssets>();
+  return fonts != nullptr ? fonts->cache : nullptr;
+}
+
 std::optional<std::filesystem::path> assetRoot(const flecs::world& world) {
-  if (const ImageAssets* images = world.try_get<ImageAssets>(); images != nullptr && images->cache != nullptr) {
-    return images->cache->root();
+  if (const IImageCache* images = imageCache(world); images != nullptr) {
+    return images->root();
   }
-  if (const FontAssets* fonts = world.try_get<FontAssets>(); fonts != nullptr && fonts->cache != nullptr) {
-    return fonts->cache->root();
+  if (const IFontCache* fonts = fontCache(world); fonts != nullptr) {
+    return fonts->root();
   }
   return std::nullopt;
 }

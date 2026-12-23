@@ -22,7 +22,7 @@ struct FontCacheCore;
 // One registered font. Removes it from the renderer when the last handle lets go.
 struct FontEntry {
   std::shared_ptr<FontCacheCore> core;
-  FontId id{kNoFont};
+  mutable FontId id{kNoFont};  // another one after IFontCache::reload()
   std::shared_ptr<SlugFont> font;
   std::string key;
   mutable std::vector<std::shared_ptr<const FontEntry>> fallbacks;  // kept alive with it
@@ -40,6 +40,7 @@ class FontHandle {
  public:
   FontHandle() = default;
 
+  /// Changes when the font is loaded again (IFontCache::reload()): ask for it when drawing.
   [[nodiscard]] FontId id() const { return entry_ ? entry_->id : kNoFont; }
   /// The font (for measuring); null for an empty handle.
   [[nodiscard]] const std::shared_ptr<SlugFont>& font() const;
@@ -70,6 +71,14 @@ class IFontCache {
   /// is already live for it. If the file cannot be loaded, logs an error and returns an
   /// empty handle (text with it is skipped). Failures are not cached.
   virtual FontHandle load(const std::filesystem::path& path) = 0;
+
+  /// Reads `file` (as for load()) again, for development (dev::watchAssets()): the font
+  /// behind its handles stays the same object with the same fallbacks, but has the file's
+  /// glyphs and metrics. It and the fonts it is a fallback of (FontHandle::setFallbacks())
+  /// get new ids, so layouts and pictures made with them are made again. Returns whether the
+  /// file was loaded; else nothing happens. When it cannot be read, throws std::exception and
+  /// leaves everything as it was. Not within a frame.
+  virtual bool reload(const std::filesystem::path& file) = 0;
 
   /// Number of loaded fonts that still have handles.
   [[nodiscard]] virtual std::size_t loadedCount() const = 0;

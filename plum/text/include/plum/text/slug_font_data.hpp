@@ -86,6 +86,12 @@ class SlugFont {
   bool ensureGlyphs(std::u32string_view codepoints);
   bool ensureGlyphs(std::string_view utf8);
 
+  /// Becomes the font `face`, with glyphs for every code point this one had: for a file that
+  /// changed (IFontCache::reload()). The fallbacks stay. Textures are new, so the renderer
+  /// must be given the font again, and fonts that have this one as a fallback shape anew after
+  /// setFallbacks(). When a glyph cannot be built, throws and stays as it was.
+  void reload(FontFace face);
+
   /// Shapes one line of UTF-8 text (no line breaks) with HarfBuzz and builds the glyphs it
   /// uses (which may be glyphs no code point maps to, such as ligatures). `features`:
   /// OpenType features, comma separated ("tnum", "-liga"); empty = the font's defaults.

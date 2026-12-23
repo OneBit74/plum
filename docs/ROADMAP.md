@@ -148,12 +148,13 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` No hook for a behavior to undo what it did outside its entity when it is detached (handlers elsewhere, posted tasks).
       - `P3` A contract cannot ask for a component on a part (only that the part exists).
    3. *Template files:*
-      - `P2` Comments after a file's first node are lost when a template is written (`saveTemplate` refuses unless forced; writing only the changed parts of the file would keep them and the formatting).
+      - `P3` An entity moved to another parent loses the comments inside it when the template is saved (`saveTemplate` refuses unless forced); moved among its siblings it keeps them.
       - `P3` A template cannot be renamed by its file while the application runs.
       - `P3` Inherited children moved within an instance or a variant have no words in a file, nor have changes to entities without a part name (both listed as lost).
       - `P3` Fields without a description (callbacks, `PathVisual::path`) compile but do not load, and the writer cannot see them.
    4. *Theme and Assets panels:*
-      - `P2` Hot reload of images and fonts the application holds (the caches keep what they loaded).
+      - `P3` A file that could not be loaded when it was asked for does not show once it is there or repaired (hot reload follows only what was loaded).
+      - `P3` Hot reload follows the folder the program reads: on Windows and in portable Linux builds the build's copy, not the source tree.
       - `P3` Text sizes reach only widgets made afterwards.
       - `P3` Themes cannot be reordered.
       - `P3` No contrast check.

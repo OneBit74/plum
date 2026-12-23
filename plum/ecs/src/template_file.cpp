@@ -14,11 +14,13 @@
 #include <optional>
 #include <sstream>
 #include <system_error>
+#include <utility>
 
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "entity_tree_walk.hpp"
 #include "template_nodes.hpp"
+#include "template_source.hpp"
 #include "template_types.hpp"
 #include "value_json.hpp"
 
@@ -250,6 +252,8 @@ namespace {
 
 using detail::cppName;
 using detail::ScratchValue;
+using detail::SourceNode;
+using Role = detail::SourceNode::Role;
 
 // What a file says, checked against the reflection but not yet against the templates and
 // parts it names. Building from it cannot fail halfway through a value.
@@ -286,26 +290,14 @@ struct ParseError {
 // Recursive descent over the text. Errors are thrown inside and end in readTemplate().
 class Parser {
  public:
-  Parser(flecs::world& world, std::string_view text) : world_{world}, text_{text} {}
+  /// `source`: gets a part, the template with the places of what it says.
+  Parser(flecs::world& world, std::string_view text, SourceNode* source = nullptr)
+      : world_{world}, text_{text}, into_{source} {}
 
   Item file() {
     version();
-    skip();
-    const int line = lineHere();
-    const std::string start = word();
-    if (start != "node" && start != "variant") {
-      fail("a template file starts with node( or variant(");
-    }
     Item root;
-    root.line = line;
-    expect("(");
-    root.name = string();
-    if (start == "variant") {
-      root.kind = Item::Kind::Variant;
-      expect(",");
-      root.part = string();
-    }
-    items(root);
+    recorded(Role::Child, [&](SourceNode& node) { root = template_(node); });
     skip();
     if (at_ != text_.size()) {
       fail("text after the template");
@@ -314,6 +306,98 @@ class Parser {
   }
 
  private:
+  Item template_(SourceNode& node) {
+    skip();
+    const int line = lineHere();
+    const std::string start = word();
+    if (start != "node" && start != "variant") {
+      fail("a template file starts with node( or variant(");
+    }
+    Item root;
+    root.line = line;
+    node.head = start;
+    expect("(");
+    opened(false);
+    root.name = argument("name");
+    if (start == "variant") {
+      root.kind = Item::Kind::Variant;
+      expect(",");
+      root.part = argument("part");
+    }
+    items(root);
+    return root;
+  }
+
+  // --- Places in the text, only when somebody asked for them ---
+
+  // Runs parse(node); what it takes from the text is the node, a part of the one around it.
+  template <class F>
+  void recorded(Role role, const F& parse) {
+    SourceNode node;
+    if (into_ == nullptr) {
+      parse(node);
+      return;
+    }
+    skip();
+    node.role = role;
+    node.begin = at_;
+    SourceNode* const outer = std::exchange(into_, &node);
+    parse(node);
+    into_ = outer;
+    node.end = at_ == skippedTo_ ? tokenEnd_ : at_;
+    if (node.says.empty()) {
+      sum(node);
+    }
+    outer->parts.push_back(std::move(node));
+  }
+  // After the bracket around the parts of the node being recorded.
+  void opened(bool braces) {
+    if (into_ != nullptr) {
+      into_->open = at_;
+      into_->braces = braces;
+    }
+  }
+  void placesCount() {
+    if (into_ != nullptr) {
+      into_->fixedCount = true;
+    }
+  }
+  // What an item says, from its parts: attributes in any order, children in theirs.
+  static void sum(SourceNode& node) {
+    std::vector<std::string> attributes;
+    std::string children;
+    std::string name;
+    for (const SourceNode& part : node.parts) {
+      if (part.role == Role::Child || part.role == Role::Element) {
+        children += part.says + "\x1F";
+      } else if (node.role == Role::Child && part.key == "name") {
+        name = part.says;
+      } else {
+        attributes.push_back(part.key + "=" + part.says);
+      }
+    }
+    std::ranges::sort(attributes);
+    node.body = node.head + node.key + "\x1E";
+    for (const std::string& attribute : attributes) {
+      node.body += attribute + "\x1F";
+    }
+    node.body += "\x1E" + children + "\x1D";
+    node.says = name + "\x1E" + node.body;
+  }
+  // A string every call of its kind has at this place.
+  std::string argument(const char* key, Role role = Role::Fixed) {
+    std::string value;
+    recorded(role, [&](SourceNode& node) {
+      value = string();
+      node.key = key;
+      node.says = value + "\x1C";
+    });
+    if (into_ != nullptr && std::string_view{key} == "name") {
+      into_->name = value;
+    }
+    return value;
+  }
+
   [[nodiscard]] int lineHere() const {
     return 1 + static_cast<int>(std::ranges::count(text_.substr(0, at_), '\n'));
   }
@@ -337,6 +421,9 @@ class Parser {
   // --- Tokens ---
 
   void skip() {
+    if (at_ != skippedTo_) {
+      tokenEnd_ = at_;
+    }
     while (at_ < text_.size()) {
       if (isSpace(text_[at_])) {
         ++at_;
@@ -349,9 +436,10 @@ class Parser {
         }
         at_ = end + 2;
       } else {
-        return;
+        break;
       }
     }
+    skippedTo_ = at_;
   }
   bool peek(std::string_view token) {
     skip();
@@ -491,14 +579,22 @@ class Parser {
     }
   }
   Item item(const Item& in) {
+    Item made;
+    recorded(Role::Attribute, [&](SourceNode& node) { made = item(in, node); });
+    return made;
+  }
+  Item item(const Item& in, SourceNode& node) {
     skip();
     Item made;
     made.line = lineHere();
     const std::string name = word();
     if (name == "node") {
+      node.role = Role::Child;
+      node.head = name;
       expect("(");
+      opened(false);
       if (peek("\"")) {
-        made.name = string();
+        made.name = argument("name");
       } else if (peek(")")) {
         // node(): nothing on it
       } else {
@@ -507,20 +603,28 @@ class Parser {
       items(made);
     } else if (name == "use") {
       made.kind = Item::Kind::Use;
+      node.role = Role::Child;
       expect("(");
-      made.name = string();
+      opened(false);
+      made.name = argument("template");
+      node.head = "use " + made.name;
       expect(",");
-      made.part = string();
+      made.part = argument("name");
       items(made);
     } else if (name == "at") {
       made.kind = Item::Kind::At;
       expect("(");
-      made.name = string();
+      opened(false);
+      made.name = argument("path");
+      node.key = "at " + made.name;
       items(made);
     } else if (name == "before") {
       made.kind = Item::Kind::Before;
+      node.role = Role::Child;
       expect("(");
-      made.name = string();
+      opened(false);
+      made.name = argument("path");
+      node.head = "before " + made.name;
       items(made);
       if (made.items.empty() || !std::ranges::all_of(made.items, [](const Item& child) {
             return child.kind == Item::Kind::Node || child.kind == Item::Kind::Use;
@@ -536,15 +640,18 @@ class Parser {
       expect("(");
       made.name = string();
       expect(")");
+      node.key = "without " + (made.component.is_valid() ? cppName(made.component) : "") + " " + made.name;
     } else if (name == "with") {
       made.kind = Item::Kind::With;
       const Field field = memberArgument(made.component);
       made.offset = field.offset;
       expect("(");
-      made.name = string();
+      opened(false);
+      made.name = argument("path");
+      node.key = "with " + cppName(made.component) + " " + field.name + " " + made.name;
       expect(",");
       made.value = std::make_shared<ScratchValue>(world_, field.type);
-      value(field.type, made.value->get());
+      value(field.type, made.value->get(), false, Role::Fixed);
       expect(")");
     } else if (name == "link") {
       made.kind = Item::Kind::Link;
@@ -554,11 +661,14 @@ class Parser {
         fail(field.name + " refers to no entity");
       }
       expect("(");
+      opened(false);
+      node.key = "link " + cppName(made.component) + " " + field.name;
+      node.fixedCount = !made.list;
       while (!accept(")")) {
         if (!made.paths.empty()) {
           expect(",");
         }
-        made.paths.push_back(string());
+        made.paths.push_back(argument("", Role::Element));
       }
       if (!made.list && made.paths.size() != 1) {
         fail(field.name + " refers to one entity");
@@ -572,9 +682,14 @@ class Parser {
         }
       }
       expect("{");
+      node.key = "component " + cppName(made.component);
       if (made.component.has<EcsStruct>()) {
+        opened(true);
         made.value = std::make_shared<ScratchValue>(world_, made.component);
         fields(made.component, made.value->get());
+        if (into_ != nullptr) {
+          node.says = detail::spelledValue(world_, made.component, made.value->get());
+        }
       } else {
         expect("}");  // a tag
       }
@@ -589,23 +704,42 @@ class Parser {
   void fields(flecs::entity type, void* into) {
     std::optional<std::size_t> last;
     while (!accept("}")) {
-      if (!accept(".")) {
-        fail("fields are written by name: .field = value");
-      }
-      const Field field = fieldNamed(type, word());
-      if (last && field.index <= *last) {
-        fail(cppName(type) + "::" + field.name + " is out of order (fields follow the declaration)");
-      }
-      last = field.index;
-      expect("=");
-      value(field.type, static_cast<char*>(into) + field.offset);
+      recorded(Role::Field, [&](SourceNode& node) {
+        if (!accept(".")) {
+          fail("fields are written by name: .field = value");
+        }
+        const Field field = fieldNamed(type, word());
+        if (last && field.index <= *last) {
+          fail(cppName(type) + "::" + field.name + " is out of order (fields follow the declaration)");
+        }
+        last = field.index;
+        expect("=");
+        char* const place = static_cast<char*>(into) + field.offset;
+        const std::string standard = into_ != nullptr ? detail::spelledValue(world_, field.type, place) : "";
+        value(field.type, place);
+        if (into_ != nullptr) {
+          node.key = field.name;
+          node.order = field.index;
+          node.says = node.parts.front().says;
+          node.isDefault = node.says == standard;
+        }
+      });
       separator();
     }
   }
 
   // `named`: a struct needs its type's name before the brace (as C++ does in an optional
   // and in a std::array).
-  void value(flecs::entity type, void* into, bool named = false) {
+  void value(flecs::entity type, void* into, bool named = false, Role role = Role::Element) {
+    recorded(role, [&](SourceNode& node) {
+      valueInto(type, into, named);
+      if (into_ != nullptr) {
+        node.key = role == Role::Fixed ? "value" : "";
+        node.says = detail::spelledValue(world_, type, into);
+      }
+    });
+  }
+  void valueInto(flecs::entity type, void* into, bool named) {
     if (bool list = false; detail::isEntityField(type, list)) {
       fail("references to entities are written link<&Component::field>(\"part\")");
     }
@@ -621,13 +755,14 @@ class Parser {
         }
         at_ = start;
       }
-      value(world_.entity(optional->value), opaque.ensure_element(into, 0), true);
+      valueInto(world_.entity(optional->value), opaque.ensure_element(into, 0), true);
       return;
     }
     if (const EcsArray* array = type.try_get<EcsArray>()) {
       const flecs::entity of = world_.entity(array->type);
       const auto size = static_cast<std::size_t>(ecs_get_type_info(world_, of)->size);
       const auto count = static_cast<std::size_t>(array->count);
+      placesCount();
       const std::size_t found = list([&](std::size_t i) {
         if (i == count) {
           fail("expected " + std::to_string(count) + " values");
@@ -669,6 +804,7 @@ class Parser {
   std::size_t list(const F& element) {
     std::size_t found = 0;
     expect("{");
+    opened(true);
     while (!accept("}")) {
       element(found++);
       separator();
@@ -698,6 +834,7 @@ class Parser {
     }
     if (!detail::isVector(type)) {
       expect("{");
+      opened(true);
       // The members left out have the type's defaults, as in C++, not those of the
       // component the value is in.
       ScratchValue{world_, type}.copyTo(into);
@@ -710,6 +847,7 @@ class Parser {
     const flecs::entity of = world_.entity(members[0].type);
     const auto member = [&](std::size_t i) { return static_cast<char*>(into) + members[i].offset; };
     const std::string wrong = own + " takes " + std::to_string(count) + " values, or one for all";
+    placesCount();
     const std::size_t found = list([&](std::size_t i) {
       if (i == count) {
         fail(wrong);
@@ -864,6 +1002,9 @@ class Parser {
   flecs::world& world_;
   std::string_view text_;
   std::size_t at_{0};
+  SourceNode* into_;          // the node being recorded; none: nobody asked
+  std::size_t tokenEnd_{0};   // of the token before the last skip()
+  std::size_t skippedTo_{0};  // where that ended
 };
 
 void setComponent(flecs::world& world, flecs::entity entity, const Item& item) {
@@ -933,6 +1074,28 @@ std::expected<flecs::entity, TemplateFileError> read(flecs::world& world, std::s
 }
 
 }  // namespace
+
+std::optional<detail::SourceNode> detail::parseSource(flecs::world& world, std::string_view text) {
+  registerReflection(world);
+  SourceNode around;
+  try {
+    Parser{world, text, &around}.file();
+  } catch (const ParseError&) {
+    return std::nullopt;
+  }
+  return std::move(around.parts.front());
+}
+
+std::optional<std::string> detail::textOfFile(flecs::entity templ, std::string_view text) {
+  flecs::world world = templ.world();
+  const auto made = read(world, text, templ);
+  if (!made) {
+    return std::nullopt;
+  }
+  std::string written = writeTemplate(*made).text;
+  dropTemplate(*made);
+  return written;
+}
 
 std::expected<flecs::entity, TemplateFileError> readTemplate(flecs::world& world, std::string_view text) {
   PLUM_ZONE_SCOPED;

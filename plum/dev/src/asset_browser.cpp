@@ -453,7 +453,8 @@ void AssetBrowser::refresh(float seconds) {
     readAt_ = seconds;
     readFolders();
   }
-  if (state_.selected != loaded_ || (look && !loaded_.empty() && stampOf(loaded_) != loadedStamp_)) {
+  const bool fontChanged = !samples_.empty() && samples_.front().get<TextVisual>().font.id() != loadedFont_;
+  if (state_.selected != loaded_ || fontChanged || (look && !loaded_.empty() && stampOf(loaded_) != loadedStamp_)) {
     load();
   }
   if (typedChanged_) {
@@ -578,6 +579,7 @@ void AssetBrowser::loadFont() {
     }
   }
   const auto found = std::ranges::find_if(kSamples, [&font](std::string_view text) { return covers(*font.font(), text); });
+  loadedFont_ = font.id();
   sample_ = found != kSamples.end() ? *found : kSamples.front();
   setShown(area_, false);
   setShown(fontPane_, true);
