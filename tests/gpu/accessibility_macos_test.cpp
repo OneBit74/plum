@@ -207,4 +207,12 @@ TEST_F(MacReaderTest, WhatIsAskedForScrollsIntoView) {
   EXPECT_EQ(list.get<ScrollContainer>().offset.y, 220.0F);
 }
 
+TEST_F(MacReaderTest, TextIsRead) {
+  spawn(root, Transform2D{.position = {20, 30}}, TextVisual{.text = "three files left"});
+  frames();
+  const id element = fieldElement("AXStaticText");
+  ASSERT_NE(element, nullptr);
+  EXPECT_EQ(toString(send<id>(element, "accessibilityValue")), "three files left");
+}
+
 }  // namespace

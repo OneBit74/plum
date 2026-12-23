@@ -181,4 +181,19 @@ TEST(AccessKitNodes, ALineToScrollToIsARunOfItsField) {
   EXPECT_FALSE(whole->run);
 }
 
+// AccessKit's adapters take the text of a label from its value, the name of all others from
+// their label.
+TEST(AccessKitNodes, TheTextOfALabelIsItsValue) {
+  const auto sent = [](AccessRole role) {
+    detail::SentTexts texts;
+    accesskit_tree_update* update = accesskit_tree_update_with_focus(1);
+    detail::pushNode(update, {.id = 1, .role = role, .name = "Ready"}, "", texts);
+    return take(update);
+  };
+  const std::string label = sent(AccessRole::Label);
+  EXPECT_NE(label.find("value: \"Ready\""), std::string::npos) << label;
+  const std::string button = sent(AccessRole::Button);
+  EXPECT_NE(button.find("label: \"Ready\""), std::string::npos) << button;
+}
+
 }  // namespace

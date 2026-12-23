@@ -324,12 +324,14 @@ void readData(const accesskit_action_data& data, AccessActionRequest& request) {
 accesskit_node* toAccessKit(const AccessNode& n, std::string_view title) {
   accesskit_node* node = accesskit_node_new(roleOf(n.role));
   if (const std::string_view name = accessNodeName(n, title); !name.empty()) {
-    accesskit_node_set_label_with_length(node, name.data(), name.size());
+    // The text of a Label is its value to AccessKit: every adapter looks for it there.
+    n.role == AccessRole::Label ? accesskit_node_set_value_with_length(node, name.data(), name.size())
+                                : accesskit_node_set_label_with_length(node, name.data(), name.size());
   }
   if (!n.description.empty()) {
     accesskit_node_set_description_with_length(node, n.description.data(), n.description.size());
   }
-  if (!n.value.empty()) {
+  if (!n.value.empty() && n.role != AccessRole::Label) {
     accesskit_node_set_value_with_length(node, n.value.data(), n.value.size());
   }
   if (!n.placeholder.empty()) {
