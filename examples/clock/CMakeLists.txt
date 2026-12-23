@@ -2,7 +2,7 @@
 add_executable(clock main.cpp)
 target_link_libraries(clock PRIVATE plum_app plum_assets plum_ecs plum_platform plum_render)
 plum_program(clock ICON ${PROJECT_SOURCE_DIR}/sandbox/icon)
-plum_add_assets(clock ${PROJECT_SOURCE_DIR}/assets FILES fonts/Inter-Regular.ttf)
+plum_add_assets(clock ${PROJECT_SOURCE_DIR}/assets FILES fonts/Inter-Regular.ttf fonts/LICENSE.txt)
 if(EMSCRIPTEN)
   set_target_properties(clock PROPERTIES SUFFIX ".html")
   target_link_options(clock PRIVATE -sALLOW_MEMORY_GROWTH=1 -sMIN_WEBGL_VERSION=2 -sMAX_WEBGL_VERSION=2
