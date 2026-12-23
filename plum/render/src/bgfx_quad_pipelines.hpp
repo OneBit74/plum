@@ -61,8 +61,13 @@ class QuadPipelines {
                                                                std::uint32_t* uploadedBytes = nullptr) const;
   static void destroy(const FontTextures& textures);
 
-  /// RGBA8 texture with the image's mip chain, linear filtering, clamped edges.
+  /// RGBA8 texture with the image's mip chain, linear filtering, clamped edges; sampled as
+  /// light if the image was made for linear blending.
   [[nodiscard]] static bgfx::TextureHandle createImageTexture(const ImageData& image);
+
+  /// What the vertices of later submits are packed for (DrawList's blending). Linear needs a
+  /// view whose target is in an sRGB format; its programs are created on first use.
+  void useBlending(ColorBlending blending);
 
   /// Submit one batch of quads into `view`. Return false if transient buffer space ran out.
   /// Uploads the clip table (DrawList::clipTexels()) that every later submit reads; until
@@ -87,6 +92,10 @@ class QuadPipelines {
   /// Copies `texture` (a render target as large as the view) over the whole view; `blend`: lays
   /// it over what is there. `width` and `height`: the view's size in the units of its projection.
   bool submitBlit(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height, bool blend = false) const;
+  /// Like submitBlit for a canvas whose encoding is not the target's: `texture` holds light
+  /// (it is in an sRGB format) and the target takes sRGB values (`encode`), or the other way
+  /// round.
+  bool submitConverted(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height, bool encode, bool blend) const;
   /// Where a render target's picture is in its texture (left, top, right, bottom): upside down
   /// where the backend's textures start at the bottom row (OpenGL).
   [[nodiscard]] static glm::vec4 renderTargetUv();
@@ -100,14 +109,22 @@ class QuadPipelines {
   bgfx::ProgramHandle textProgram_ = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle imageProgram_ = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle curveProgram_ = BGFX_INVALID_HANDLE;
+  bgfx::ProgramHandle presentProgram_ = BGFX_INVALID_HANDLE;
+  bgfx::ProgramHandle linearBoxProgram_ = BGFX_INVALID_HANDLE;  // for ColorBlending::Linear
+  bgfx::ProgramHandle linearCurveProgram_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle curvesSampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle bandsSampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle imageSampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle clipsSampler_ = BGFX_INVALID_HANDLE;
+  bgfx::UniformHandle linearUniform_ = BGFX_INVALID_HANDLE;
+  ColorBlending blending_{ColorBlending::Srgb};
   ClipTable clips_;                    // the default table
   const ClipTable* active_{nullptr};   // the table submits read; null: clips_
 
-  void bindClips() const;
+  // The clip table and how the vertices' colors are packed: read by every program.
+  void bindShared(ColorBlending blending) const;
+  bool submitCanvas(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height, bgfx::ProgramHandle program,
+                    std::uint64_t state, ColorBlending blending) const;
 };
 
 }  // namespace plum

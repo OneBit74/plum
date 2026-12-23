@@ -8,6 +8,7 @@
 
 #include <fruit/fruit.h>
 
+#include "plum/render/color_blending.hpp"
 #include "plum/render/image.hpp"
 #include "plum/render/renderer.hpp"
 
@@ -36,6 +37,12 @@ struct EmbeddedRendererConfig {
   ViewRange textureViews{};
   /// bgfx::FrameBufferHandle::idx the main surface is drawn over; kNoHandle: the back buffer.
   std::uint16_t frameBuffer{kNoHandle};
+  /// The frame buffer is in an sRGB format (BGFX_TEXTURE_SRGB, BGFX_RESET_SRGB_BACKBUFFER), so
+  /// what is written to it counts as light. Also for the ones given to setFrameBuffer().
+  bool srgbFrameBuffer{false};
+  /// How the UI's colors mix with each other (see ColorBlending). With what the frame buffer
+  /// holds they mix as it blends: in light if `srgbFrameBuffer`.
+  ColorBlending blending{kDefaultColorBlending};
   /// Of the screen, until the first beginFrame() (images are loaded for it).
   float contentScale{1.0F};
 };
@@ -53,7 +60,8 @@ class IEmbeddedRenderer {
   /// The bgfx::TextureHandle::idx behind a texture surface's image, for the host's own draws;
   /// kNoHandle if the image is none. Ask each frame: it changes with the surface's size. Its
   /// colors are premultiplied. As in every bgfx render target the bottom row comes first
-  /// where bgfx::getCaps()->originBottomLeft (OpenGL): v is then 1 - v.
+  /// where bgfx::getCaps()->originBottomLeft (OpenGL): v is then 1 - v. With linear blending
+  /// the texture is in an sRGB format: sampling it gives light.
   [[nodiscard]] virtual std::uint16_t textureHandle(ImageId image) const = 0;
 };
 

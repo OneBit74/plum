@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
-// CPU port of the curve shader (render/shaders/fs_curve.sc) for tests: what one stroke
+// CPU port of the curve shader (render/shaders/curve_fragment.sh) for tests: what one stroke
 // piece adds at a point, and a whole draw list's curves composited into an image. Keep in
 // step with the shader.
 

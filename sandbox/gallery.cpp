@@ -191,6 +191,24 @@ void shapesPage(flecs::entity tabs) {
   shape(48, 22, surface(ThemeColor::Accent, ThemeRadius::Round));
   shape(36, 36, BoxVisual{}, ShadowVisual{.offset = {0, 4}, .blur = 12},
         Themed{.box = ThemeColor::Raised, .radius = ThemeRadius::Control});
+  // Half transparent discs, mixed as the renderer does (chosen when the program starts): run
+  // the sandbox with PLUM_COLOR_BLENDING=linear and =srgb to compare. A click tells which.
+  const bool linear = colorBlending == ColorBlending::Linear;
+  const flecs::entity discs = shape(52, 24,
+                                    Interactive{},
+                                    Tooltip{linear ? "Mixed as light. PLUM_COLOR_BLENDING=srgb mixes sRGB values"
+                                                   : "Mixed as sRGB values. PLUM_COLOR_BLENDING=linear mixes light"},
+                                    Anchor{"BlendedDiscs"});
+  float left = 0.0F;
+  for (const glm::vec4 color : {glm::vec4{1, 0, 0, 0.5F}, glm::vec4{0, 1, 0, 0.5F}, glm::vec4{0, 0.3F, 1, 0.5F}}) {
+    spawn(discs,
+          floatingAt({left, 0.0F}),
+          BoxVisual{.size = {24, 24}, .color = color, .pivot = {0, 0}},
+          Themed{.radius = ThemeRadius::Round},
+          DrawOrder{.z = left});
+    left += 14.0F;
+  }
+  discs.observe<Click>([linear](Click&) { report("color blending %s", linear ? "linear" : "srgb"); });
   // Rounded clipping: the icon is larger than the card and leaves it at the corners; the
   // card clips it to its rounded shape (ClipsChildren).
   const flecs::entity card = spawn(p,

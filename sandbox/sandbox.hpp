@@ -101,6 +101,8 @@ extern IWindowSystem* windowSystem;
 // loop keeps showing the window's state (the green title-bar button changes it too).
 extern IWindow* mainWindow;
 extern flecs::entity fullscreenSwitch;
+// How the renderer mixes colors (main.cpp): the Gallery's Shapes page tells.
+extern ColorBlending colorBlending;
 // The UiSystem (main.cpp), and the Settings window's Dev mode switch, which the frame loop
 // keeps showing whether dev mode is on (F12 and the Inspector's close button change it too).
 extern UiSystem* uiSystem;

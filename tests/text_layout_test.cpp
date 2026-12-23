@@ -231,6 +231,15 @@ TEST(StemDarkeningTest, FadesOutAboveSmallSizesWithoutSteps) {
   }
 }
 
+// Where light is blended, dark text gains weight and light text loses some; with stem darkening
+// it stays an amount that leaves coverage within 0 and 1.
+TEST(LinearBlendingWeightTest, GoesByTheTextsLightness) {
+  EXPECT_NEAR(plum::linearBlendingWeight({0, 0, 0, 1}), plum::kLinearWeightDark, 1e-6F);
+  EXPECT_NEAR(plum::linearBlendingWeight({1, 1, 1, 0.5F}), plum::kLinearWeightLight, 1e-6F);
+  EXPECT_GT(plum::linearBlendingWeight({0, 0, 1, 1}), plum::linearBlendingWeight({0, 1, 0, 1}));
+  EXPECT_LE(plum::kLinearWeightDark + plum::kMaxDarkening, 1.0F);
+}
+
 // --- Shaping (HarfBuzz) ---
 
 TEST_F(TextLayoutTest, KerningPullsPairsTogether) {

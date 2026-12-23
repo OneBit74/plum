@@ -9,6 +9,8 @@
 
 #include <glm/glm.hpp>
 
+#include "plum/render/color_blending.hpp"
+
 namespace plum {
 
 /// RGBA8 pixels with premultiplied alpha, rows top to bottom, followed by a full mipmap
@@ -19,6 +21,9 @@ struct ImageData {
   std::uint32_t height{};
   std::uint32_t mipCount{};
   std::vector<std::uint8_t> pixels;  // all levels, level 0 first
+  /// What alpha multiplied and the levels are averages of: the sRGB values, or light (see
+  /// forLinearBlending()). The pixels are sRGB values either way.
+  ColorBlending blending{ColorBlending::Srgb};
 
   /// Byte offset and size of a mip level within `pixels`.
   [[nodiscard]] std::size_t levelOffset(std::uint32_t level) const;
@@ -41,6 +46,11 @@ struct ImageData {
 /// from mixing neighbouring images. The original sits at (gutter, gutter).
 [[nodiscard]] ImageData padImage(const ImageData& image, std::uint32_t gutter,
                                  std::uint32_t alignment);
+
+/// `image` for a renderer that blends in linear light (it converts what it is given itself):
+/// the light multiplied by alpha, and mipmaps that average light, so that fine light and dark
+/// patterns keep their brightness when they are drawn small. Opaque pixels of level 0 stay.
+[[nodiscard]] ImageData forLinearBlending(const ImageData& image);
 
 /// Decodes PNG, JPEG, TGA, BMP and the other formats bimg understands. Throws
 /// std::runtime_error if the data is not a readable image.

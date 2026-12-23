@@ -9,6 +9,7 @@
 
 #include "plum/render/box.hpp"
 #include "plum/render/clip_rect.hpp"
+#include "plum/render/color_blending.hpp"
 #include "plum/render/image.hpp"
 #include "plum/render/path_chain.hpp"
 #include "plum/render/stroke.hpp"
@@ -36,7 +37,9 @@ struct BoxVertex {
   glm::vec4 shape{};      // half width, half height, border width, blur (TexCoord2)
   std::uint32_t abgr{};   // fill, premultiplied; bytes in memory are R, G, B, A
   std::uint32_t borderAbgr{};  // border, premultiplied
-  float clip{};                // row in the clip table (TexCoord3), 0: none
+  /// Row in the clip table (TexCoord3), 0: none. With linear blending -1 - row for a gradient:
+  /// its colors are packed as for Srgb, and the fragment shader converts what lies between them.
+  float clip{};
 };
 
 /// Matches the bgfx glyph layout. The per-glyph values are the same at all four corners.
@@ -83,8 +86,10 @@ struct CurveVertex {
   /// (Normal): arc length along the piece is the cubic Hermite through these.
   glm::vec4 arc{};
   glm::vec4 dashes{};      // dash, gap, dash, gap (Tangent); all 0: solid
-  std::uint32_t startAbgr{};  // premultiplied color at p0 (Color0)
-  std::uint32_t endAbgr{};    // at p2 (Color1)
+  /// Premultiplied colors at p0 (Color0) and p2 (Color1). With linear blending two different
+  /// ones are packed as for Srgb (a gradient, as in BoxVertex).
+  std::uint32_t startAbgr{};
+  std::uint32_t endAbgr{};
   float clip{};               // row in the clip table (TexCoord3), 0: none
 };
 
@@ -124,6 +129,10 @@ class DrawList {
  public:
   /// 4 vertices per quad must stay addressable by 16-bit indices.
   static constexpr std::uint32_t kMaxQuadsPerBatch = 65536 / 4;
+
+  /// `blending`: what the vertices' colors are packed for.
+  explicit DrawList(ColorBlending blending) : blending_(blending) {}
+  DrawList() = default;
 
   void addBox(const Box& box);
   /// `material` identifies the image's texture; images with the same one batch together.
@@ -191,6 +200,7 @@ class DrawList {
   template <typename Vertex>
   bool placeInClip(std::vector<Vertex>& vertices, ClipId clip);
 
+  ColorBlending blending_{ColorBlending::Srgb};
   std::vector<ClipInfo> clips_{ClipInfo{}};  // row 0: no clip
   std::vector<glm::vec4> clipTexels_ = std::vector<glm::vec4>(kClipTexels, glm::vec4{0.0F});
   std::unordered_map<std::uint64_t, ClipId> clipIds_;  // by content, for equal clips
@@ -211,7 +221,9 @@ class DrawList {
   std::vector<DrawBatch> batches_;
 };
 
-/// Converts straight RGBA in [0, 1] to premultiplied, packed for the vertex abgr fields.
-[[nodiscard]] std::uint32_t packPremultiplied(const glm::vec4& color);
+/// Converts straight RGBA in [0, 1] to premultiplied, packed for the vertex abgr fields. For
+/// linear blending the light is multiplied by alpha and kept as sRGB values, so that dark
+/// colors keep their steps in 8 bits (opaque colors: the same bytes either way).
+[[nodiscard]] std::uint32_t packPremultiplied(const glm::vec4& color, ColorBlending blending = ColorBlending::Srgb);
 
 }  // namespace plum

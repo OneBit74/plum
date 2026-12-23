@@ -41,6 +41,32 @@ TEST(ImageDataTest, PremultipliesAndBuildsAFullMipChain) {
   EXPECT_EQ(image.levelHeight(2), 1U);
 }
 
+TEST(ImageDataTest, ForLinearBlendingAlphaAndMipmapsWorkOnLight) {
+  const std::array<std::uint8_t, 16> pixels{255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255};
+  const plum::ImageData plain = plum::makeImage(2, 2, pixels);
+  const plum::ImageData linear = plum::forLinearBlending(plain);
+  EXPECT_EQ(plain.blending, plum::ColorBlending::Srgb);
+  EXPECT_EQ(linear.blending, plum::ColorBlending::Linear);
+  EXPECT_EQ(pixelAt(linear, 0, 0, 0), pixelAt(plain, 0, 0, 0));  // opaque pixels stay
+  EXPECT_EQ(pixelAt(plain, 1, 0, 0), (std::array<int, 4>{128, 128, 128, 255}));
+  EXPECT_EQ(pixelAt(linear, 1, 0, 0), (std::array<int, 4>{188, 188, 188, 255}));  // half the light
+
+  const std::array<std::uint8_t, 4> orange{255, 128, 26, 128};
+  const plum::ImageData glass = plum::forLinearBlending(plum::makeImage(1, 1, orange));
+  for (std::size_t c = 0; c < 3; ++c) {
+    const float light = plum::srgbToLinear(static_cast<float>(orange[c]) / 255.0F) * 128.0F / 255.0F;
+    EXPECT_NEAR(static_cast<float>(glass.pixels[c]), plum::linearToSrgb(light) * 255.0F, 1.6F);
+  }
+  EXPECT_EQ(glass.pixels[3], 128);
+  // Again, and with an atlas's margin: it stays what it is.
+  EXPECT_EQ(plum::forLinearBlending(glass).pixels, glass.pixels);
+  const plum::ImageData padded = plum::padImage(linear, 1, 4);
+  EXPECT_EQ(padded.blending, plum::ColorBlending::Linear);
+  EXPECT_EQ(pixelAt(padded, 1, 0, 0)[3], 255);
+  // The 2x2 block at (2, 2): one texel of the image, white, and three repeats of it.
+  EXPECT_EQ(pixelAt(padded, 1, 1, 1), (std::array<int, 4>{255, 255, 255, 255}));
+}
+
 TEST(ImageDataTest, RejectsMismatchedPixelData) {
   const std::array<std::uint8_t, 8> pixels{};
   EXPECT_THROW((void)plum::makeImage(4, 2, pixels), std::invalid_argument);

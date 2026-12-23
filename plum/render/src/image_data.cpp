@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstdio>
 #include <memory>
 #include <stdexcept>
@@ -22,10 +23,35 @@ std::uint32_t mipCountFor(std::uint32_t width, std::uint32_t height) {
   return static_cast<std::uint32_t>(std::bit_width(std::max(width, height)));
 }
 
+// sRGB bytes to light and back, as tables: mipmaps convert every pixel.
+struct LightTables {
+  static constexpr std::size_t kSteps = 16384;  // a quarter of a byte step at the steep dark end
+  std::array<float, 256> light{};
+  std::array<std::uint8_t, kSteps + 1> byte{};
+
+  LightTables() {
+    for (std::size_t i = 0; i < light.size(); ++i) {
+      light[i] = srgbToLinear(static_cast<float>(i) / 255.0F);
+    }
+    for (std::size_t i = 0; i < byte.size(); ++i) {
+      byte[i] = static_cast<std::uint8_t>(std::lround(linearToSrgb(static_cast<float>(i) / static_cast<float>(kSteps)) * 255.0F));
+    }
+  }
+  [[nodiscard]] std::uint8_t toByte(float value) const {
+    return byte[static_cast<std::size_t>(std::lround(std::clamp(value, 0.0F, 1.0F) * static_cast<float>(kSteps)))];
+  }
+};
+
+const LightTables& lightTables() {
+  static const LightTables tables;
+  return tables;
+}
+
 // Appends the next mip level by averaging 2x2 blocks of the previous one (premultiplied,
 // so the average is correct for color and alpha alike). Odd edges reuse the last texel.
 void appendHalfLevel(std::vector<std::uint8_t>& pixels, std::size_t sourceOffset,
-                     std::uint32_t sourceWidth, std::uint32_t sourceHeight) {
+                     std::uint32_t sourceWidth, std::uint32_t sourceHeight, ColorBlending blending) {
+  const LightTables* const tables = blending == ColorBlending::Linear ? &lightTables() : nullptr;
   const std::uint32_t width = std::max(1U, sourceWidth >> 1U);
   const std::uint32_t height = std::max(1U, sourceHeight >> 1U);
   const std::size_t destination = pixels.size();
@@ -40,10 +66,15 @@ void appendHalfLevel(std::vector<std::uint8_t>& pixels, std::size_t sourceOffset
   for (std::uint32_t y = 0; y < height; ++y) {
     for (std::uint32_t x = 0; x < width; ++x) {
       for (std::uint32_t c = 0; c < 4; ++c) {
-        const std::uint32_t sum = at(2 * x, 2 * y, c) + at((2 * x) + 1, 2 * y, c) +
-                                  at(2 * x, (2 * y) + 1, c) + at((2 * x) + 1, (2 * y) + 1, c);
-        pixels[destination + ((std::size_t{y} * width + x) * 4) + c] =
-            static_cast<std::uint8_t>((sum + 2) / 4);
+        const std::array<std::uint32_t, 4> four{at(2 * x, 2 * y, c), at((2 * x) + 1, 2 * y, c),
+                                                at(2 * x, (2 * y) + 1, c), at((2 * x) + 1, (2 * y) + 1, c)};
+        std::uint8_t& out = pixels[destination + ((std::size_t{y} * width + x) * 4) + c];
+        if (tables != nullptr && c < 3) {
+          const std::array<float, 256>& light = tables->light;
+          out = tables->toByte((light[four[0]] + light[four[1]] + light[four[2]] + light[four[3]]) * 0.25F);
+        } else {
+          out = static_cast<std::uint8_t>((four[0] + four[1] + four[2] + four[3] + 2) / 4);
+        }
       }
     }
   }
@@ -76,13 +107,13 @@ void checkSize(std::uint32_t width, std::uint32_t height, std::size_t bytes) {
 }
 
 // Takes premultiplied level-0 pixels and appends the mip chain.
-ImageData withMips(std::uint32_t width, std::uint32_t height, std::vector<std::uint8_t> level0) {
-  ImageData image{.width = width, .height = height, .mipCount = mipCountFor(width, height),
-                  .pixels = std::move(level0)};
+ImageData withMips(std::uint32_t width, std::uint32_t height, std::vector<std::uint8_t> level0,
+                   ColorBlending blending = ColorBlending::Srgb) {
+  ImageData image{.width = width, .height = height, .mipCount = mipCountFor(width, height), .pixels = std::move(level0), .blending = blending};
   image.pixels.reserve((image.pixels.size() * 4 / 3) + 4);
   for (std::uint32_t level = 1; level < image.mipCount; ++level) {
     appendHalfLevel(image.pixels, image.levelOffset(level - 1), image.levelWidth(level - 1),
-                    image.levelHeight(level - 1));
+                    image.levelHeight(level - 1), blending);
   }
   return image;
 }
@@ -125,7 +156,27 @@ ImageData padImage(const ImageData& image, std::uint32_t gutter, std::uint32_t a
       std::copy_n(&image.pixels[from], 4, &pixels[(std::size_t{y} * width + x) * 4]);
     }
   }
-  return withMips(width, height, std::move(pixels));
+  return withMips(width, height, std::move(pixels), image.blending);
+}
+
+ImageData forLinearBlending(const ImageData& image) {
+  if (image.blending == ColorBlending::Linear) {
+    return image;
+  }
+  const LightTables& tables = lightTables();
+  std::vector<std::uint8_t> level0(image.pixels.begin(),
+                                   image.pixels.begin() + static_cast<std::ptrdiff_t>(std::size_t{image.width} * image.height * 4));
+  for (std::size_t i = 0; i < level0.size(); i += 4) {
+    const std::uint32_t alpha = level0[i + 3];
+    if (alpha == 0 || alpha == 255) {
+      continue;
+    }
+    for (std::size_t c = 0; c < 3; ++c) {
+      const std::uint32_t straight = std::min(((level0[i + c] * 255U) + (alpha / 2)) / alpha, 255U);
+      level0[i + c] = tables.toByte(tables.light[straight] * static_cast<float>(alpha) / 255.0F);
+    }
+  }
+  return withMips(image.width, image.height, std::move(level0), ColorBlending::Linear);
 }
 
 ImageData decodeImage(std::span<const std::byte> encoded) {

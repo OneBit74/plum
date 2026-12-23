@@ -31,7 +31,7 @@ fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent() {
   return fruit::createComponent()
       .registerProvider([] { return WindowConfig{.title = "partial redraw test", .width = 480, .height = 320, .visible = false}; })
       .install(getWindowComponent)
-      .install(getRendererComponent);
+      .install(getRendererComponentWith, ColorBlending::Srgb);  // what the expected colors are mixed with
 }
 
 struct Scene {

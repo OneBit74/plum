@@ -198,7 +198,7 @@ in the same commit (see `CLAUDE.md`).
   near it has one nearest point. Arc lengths by 5-point Gauss-Legendre; length → parameter
   by Newton steps kept in a bisection bracket. A piece starts at a corner where two path
   segments meet with tangents more than 2° apart.
-- **Strokes** (`stroke.cpp`, `fs_curve.sc`). One quad per quadratic piece: a rectangle
+- **Strokes** (`stroke.cpp`, `curve_fragment.sh`). One quad per quadratic piece: a rectangle
   along the chord around the control points, grown by the half width, the reach of its
   ends (miter tip, square cap) and a pixel. The fragment shader computes the distance to
   the quadratic and the parameter t of the nearest point in closed form (the cubic
@@ -239,6 +239,18 @@ in the same commit (see `CLAUDE.md`).
   1 / cos(φ / 2), at most 4), so neighbouring quads share their corners. The quads go
   into the image pipeline with arbitrary corners (`DrawList::addImageStrip`).
 - **Premultiplied alpha** everywhere (blend ONE, INV_SRC_ALPHA).
+- **Linear blending** (`ColorBlending::Linear`; `color_blending.hpp`, `color.sh`). Light is
+  multiplied by alpha and then kept as an sRGB value in 8 bits, enc(dec(c) × a), in vertex
+  colors, images and canvases alike, so dark colors keep their steps and opaque ones their
+  bytes. The vertex shader decodes the vertex colors (per vertex, not per pixel); textures and
+  canvases are in an sRGB format, so the GPU decodes and encodes around filtering and blending.
+  Gradients would run through light then: their corner colors keep the ordinary packing and a
+  mark (a negative clip row; for strokes two ends that differ), and the fragment shader
+  (`fs_box_linear.sc`, `fs_curve_linear.sc`) converts the interpolated color, c / a decoded
+  times a. Mipmaps average light, with tables
+  (256 values to light; 16 385 steps of light to bytes).
+  Text adds `linearBlendingWeight()` to its stem darkening: +0.6 for black to −0.4 for
+  white, by the color's luma, in coverage + d × coverage × (1 − coverage) with |d| ≤ 1.
 - **Image atlas.** 2048×2048 pages; a guillotine packer (binary tree of free rectangles):
   best area fit, the cut that keeps the larger leftover piece whole, freeing merges sibling
   leaves back. 8-texel edge-repeating gutters stop filtering from mixing neighbours.
@@ -269,7 +281,12 @@ in the same commit (see `CLAUDE.md`).
   it, with scissor = area ∩ batch bounds (the shaders apply the clips). More than 60 % of
   the window: one full redraw. Boxes under a clip chain with a shape count as hiding nothing.
 - **Canvas.** The frame lives in an RGBA8 render target, copied to the window without
-  blending (rows flipped where render targets start at the bottom, OpenGL).
+  blending (rows flipped where render targets start at the bottom, OpenGL). With linear
+  blending every frame goes through it, partial redraws or not, since windows are in a plain
+  format. Metal, Vulkan and Direct3D read the canvas as plain bytes for the copy
+  (`BGFX_TEXTURE_SRGB_MUTABLE`); OpenGL, OpenGL ES and WebGL have that as extensions at best, so
+  `fs_present.sc` turns light back into sRGB values there. The same shader fits a canvas to a
+  host's frame buffer of the other kind (colors divided by alpha, converted, multiplied again).
 - **Kept frames.** No damage means no copy and no `bgfx::frame()`: the window keeps its
   last presented image. Forced presents: the window reports lost content (refresh, restore,
   resize), a screenshot is requested or in flight, resource commands are queued (uploads,

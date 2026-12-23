@@ -76,7 +76,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` A browser-test step for the Gallery's Paths page.
    6. *Rendering:*
       - `P3` Nine-slice images whose edges and middle repeat instead of stretching (patterned borders).
-      - `P2` sRGB-correct blending and filtering.
+      - `P2` Linear blending (`ColorBlending::Linear`, opt-in): a look at it in a browser and on real Vulkan and OpenGL drivers.
+      - `P3` Linear blending: themes with alpha values made for it (shadows and the dimming behind modals are fainter), and a `ColorPicker` field that shows the picked colors.
       - `P3` Rounded images (avatars).
       - `P3` Per-corner theme radius roles (the sandbox card's header takes `windowRadius` once, so it does not follow theme changes).
       - `P3` Exact Gaussian shadow corners (the distance-based blur is a little fuller outside corners).

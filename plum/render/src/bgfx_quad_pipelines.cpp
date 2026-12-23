@@ -26,6 +26,9 @@
 #include "essl/vs_text.sc.bin.h"
 #include "essl/vs_curve.sc.bin.h"
 #include "essl/fs_curve.sc.bin.h"
+#include "essl/fs_present.sc.bin.h"
+#include "essl/fs_box_linear.sc.bin.h"
+#include "essl/fs_curve_linear.sc.bin.h"
 #include "glsl/fs_box.sc.bin.h"
 #include "glsl/fs_image.sc.bin.h"
 #include "glsl/vs_image.sc.bin.h"
@@ -34,6 +37,9 @@
 #include "glsl/vs_text.sc.bin.h"
 #include "glsl/vs_curve.sc.bin.h"
 #include "glsl/fs_curve.sc.bin.h"
+#include "glsl/fs_present.sc.bin.h"
+#include "glsl/fs_box_linear.sc.bin.h"
+#include "glsl/fs_curve_linear.sc.bin.h"
 #include "spirv/fs_box.sc.bin.h"
 #include "spirv/fs_image.sc.bin.h"
 #include "spirv/vs_image.sc.bin.h"
@@ -42,6 +48,9 @@
 #include "spirv/vs_text.sc.bin.h"
 #include "spirv/vs_curve.sc.bin.h"
 #include "spirv/fs_curve.sc.bin.h"
+#include "spirv/fs_present.sc.bin.h"
+#include "spirv/fs_box_linear.sc.bin.h"
+#include "spirv/fs_curve_linear.sc.bin.h"
 #if defined(__APPLE__)
 #include "metal/fs_box.sc.bin.h"
 #include "metal/fs_image.sc.bin.h"
@@ -51,6 +60,9 @@
 #include "metal/vs_text.sc.bin.h"
 #include "metal/vs_curve.sc.bin.h"
 #include "metal/fs_curve.sc.bin.h"
+#include "metal/fs_present.sc.bin.h"
+#include "metal/fs_box_linear.sc.bin.h"
+#include "metal/fs_curve_linear.sc.bin.h"
 #endif
 
 namespace plum {
@@ -62,10 +74,17 @@ static_assert(sizeof(ImageVertex) == 24, "ImageVertex must match the image verte
 static_assert(sizeof(CurveVertex) == 156, "CurveVertex must match the curve vertex layout");
 
 const bgfx::EmbeddedShader kEmbeddedShaders[] = {
-    BGFX_EMBEDDED_SHADER(vs_box),  BGFX_EMBEDDED_SHADER(fs_box),
-    BGFX_EMBEDDED_SHADER(vs_text), BGFX_EMBEDDED_SHADER(fs_text),
-    BGFX_EMBEDDED_SHADER(vs_image), BGFX_EMBEDDED_SHADER(fs_image),
-    BGFX_EMBEDDED_SHADER(vs_curve), BGFX_EMBEDDED_SHADER(fs_curve),
+    BGFX_EMBEDDED_SHADER(vs_box),
+    BGFX_EMBEDDED_SHADER(fs_box),
+    BGFX_EMBEDDED_SHADER(vs_text),
+    BGFX_EMBEDDED_SHADER(fs_text),
+    BGFX_EMBEDDED_SHADER(vs_image),
+    BGFX_EMBEDDED_SHADER(fs_image),
+    BGFX_EMBEDDED_SHADER(vs_curve),
+    BGFX_EMBEDDED_SHADER(fs_curve),
+    BGFX_EMBEDDED_SHADER(fs_present),
+    BGFX_EMBEDDED_SHADER(fs_box_linear),
+    BGFX_EMBEDDED_SHADER(fs_curve_linear),
     BGFX_EMBEDDED_SHADER_END(),
 };
 
@@ -180,6 +199,16 @@ QuadPipelines::QuadPipelines() {
     bgfx::destroy(boxProgram_);
     throw;
   }
+  try {
+    presentProgram_ = createProgram("vs_image", "fs_present");
+  } catch (...) {
+    bgfx::destroy(curveProgram_);
+    bgfx::destroy(imageProgram_);
+    bgfx::destroy(textProgram_);
+    bgfx::destroy(boxProgram_);
+    throw;
+  }
+  linearUniform_ = bgfx::createUniform("u_linear", bgfx::UniformType::Vec4);
   curvesSampler_ = bgfx::createUniform("s_curves", bgfx::UniformType::Sampler);
   bandsSampler_ = bgfx::createUniform("s_bands", bgfx::UniformType::Sampler);
   imageSampler_ = bgfx::createUniform("s_image", bgfx::UniformType::Sampler);
@@ -190,14 +219,29 @@ QuadPipelines::QuadPipelines() {
 
 QuadPipelines::~QuadPipelines() {
   destroy(clips_);
+  for (const bgfx::ProgramHandle program : {linearBoxProgram_, linearCurveProgram_}) {
+    if (bgfx::isValid(program)) {
+      bgfx::destroy(program);
+    }
+  }
   bgfx::destroy(clipsSampler_);
   bgfx::destroy(imageSampler_);
+  bgfx::destroy(linearUniform_);
+  bgfx::destroy(presentProgram_);
   bgfx::destroy(curveProgram_);
   bgfx::destroy(imageProgram_);
   bgfx::destroy(bandsSampler_);
   bgfx::destroy(curvesSampler_);
   bgfx::destroy(textProgram_);
   bgfx::destroy(boxProgram_);
+}
+
+void QuadPipelines::useBlending(ColorBlending blending) {
+  if (blending == ColorBlending::Linear && !bgfx::isValid(linearBoxProgram_)) {
+    linearBoxProgram_ = createProgram("vs_box", "fs_box_linear");
+    linearCurveProgram_ = createProgram("vs_curve", "fs_curve_linear");
+  }
+  blending_ = blending;
 }
 
 namespace {
@@ -287,10 +331,11 @@ void QuadPipelines::destroy(const FontTextures& textures) {
 bgfx::TextureHandle QuadPipelines::createImageTexture(const ImageData& image) {
   // Linear filtering between texels and mips (the default), clamped so edges do not
   // pick up the opposite side.
-  constexpr std::uint64_t kFlags = BGFX_SAMPLER_UVW_CLAMP;
+  const std::uint64_t flags =
+      BGFX_SAMPLER_UVW_CLAMP | (image.blending == ColorBlending::Linear ? BGFX_TEXTURE_SRGB : BGFX_TEXTURE_NONE);
   return bgfx::createTexture2D(
       static_cast<std::uint16_t>(image.width), static_cast<std::uint16_t>(image.height),
-      image.mipCount > 1, 1, bgfx::TextureFormat::RGBA8, kFlags,
+      image.mipCount > 1, 1, bgfx::TextureFormat::RGBA8, flags,
       bgfx::copy(image.pixels.data(), static_cast<std::uint32_t>(image.pixels.size())));
 }
 
@@ -301,7 +346,7 @@ bool QuadPipelines::submitImages(bgfx::ViewId view, std::span<const ImageVertex>
   }
   bgfx::setTexture(0, imageSampler_, texture);
   bgfx::setState(kPremultipliedBlendState);
-  bindClips();
+  bindShared(blending_);
   bgfx::submit(view, imageProgram_);
   return true;
 }
@@ -335,7 +380,9 @@ void QuadPipelines::destroy(ClipTable& table) {
   table = {};
 }
 
-void QuadPipelines::bindClips() const {
+void QuadPipelines::bindShared(ColorBlending blending) const {
+  const glm::vec4 linear{blending == ColorBlending::Linear ? 1.0F : 0.0F, 0.0F, 0.0F, 0.0F};
+  bgfx::setUniform(linearUniform_, &linear);
   const ClipTable& table = active_ != nullptr ? *active_ : clips_;
   bgfx::setTexture(3, clipsSampler_, table.texture, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
 }
@@ -344,8 +391,8 @@ glm::vec4 QuadPipelines::renderTargetUv() {
   return bgfx::getCaps()->originBottomLeft ? glm::vec4{0.0F, 1.0F, 1.0F, 0.0F} : glm::vec4{0.0F, 0.0F, 1.0F, 1.0F};
 }
 
-bool QuadPipelines::submitBlit(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height,
-                               bool blend) const {
+bool QuadPipelines::submitCanvas(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height,
+                                 bgfx::ProgramHandle program, std::uint64_t state, ColorBlending blending) const {
   const glm::vec4 uv = renderTargetUv();
   const std::array<ImageVertex, 4> quad{{{0.0F, 0.0F, uv.x, uv.y, 0xffffffffU},
                                          {width, 0.0F, uv.z, uv.y, 0xffffffffU},
@@ -354,11 +401,24 @@ bool QuadPipelines::submitBlit(bgfx::ViewId view, bgfx::TextureHandle texture, f
   if (!setQuadGeometry(std::span<const ImageVertex>{quad}, imageLayout_)) {
     return false;
   }
+  // Without BGFX_SAMPLER_SRGB a canvas made to be read both ways gives its bytes as they are.
   bgfx::setTexture(0, imageSampler_, texture, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
-  bgfx::setState(blend ? kPremultipliedBlendState : kReplaceState);
-  bindClips();
-  bgfx::submit(view, imageProgram_);
+  bgfx::setState(state);
+  bindShared(blending);
+  bgfx::submit(view, program);
   return true;
+}
+
+bool QuadPipelines::submitBlit(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height,
+                               bool blend) const {
+  return submitCanvas(view, texture, width, height, imageProgram_, blend ? kPremultipliedBlendState : kReplaceState,
+                      ColorBlending::Srgb);
+}
+
+bool QuadPipelines::submitConverted(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height,
+                                    bool encode, bool blend) const {
+  return submitCanvas(view, texture, width, height, presentProgram_, blend ? kPremultipliedBlendState : kReplaceState,
+                      encode ? ColorBlending::Linear : ColorBlending::Srgb);
 }
 
 bool QuadPipelines::submitBoxes(bgfx::ViewId view, std::span<const BoxVertex> vertices, bool replace) const {
@@ -366,8 +426,8 @@ bool QuadPipelines::submitBoxes(bgfx::ViewId view, std::span<const BoxVertex> ve
     return false;
   }
   bgfx::setState(replace ? kReplaceState : kPremultipliedBlendState);
-  bindClips();
-  bgfx::submit(view, boxProgram_);
+  bindShared(blending_);
+  bgfx::submit(view, blending_ == ColorBlending::Linear ? linearBoxProgram_ : boxProgram_);
   return true;
 }
 
@@ -376,8 +436,8 @@ bool QuadPipelines::submitCurves(bgfx::ViewId view, std::span<const CurveVertex>
     return false;
   }
   bgfx::setState(kPremultipliedBlendState);
-  bindClips();
-  bgfx::submit(view, curveProgram_);
+  bindShared(blending_);
+  bgfx::submit(view, blending_ == ColorBlending::Linear ? linearCurveProgram_ : curveProgram_);
   return true;
 }
 
@@ -389,7 +449,7 @@ bool QuadPipelines::submitGlyphs(bgfx::ViewId view, std::span<const GlyphVertex>
   bgfx::setTexture(0, curvesSampler_, font.curves);
   bgfx::setTexture(1, bandsSampler_, font.bands);
   bgfx::setState(kPremultipliedBlendState);
-  bindClips();
+  bindShared(blending_);
   bgfx::submit(view, textProgram_);
   return true;
 }

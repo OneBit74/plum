@@ -122,6 +122,38 @@ bgfx::RendererType::Enum rendererFromEnvironment() {
   return bgfx::RendererType::Count;
 }
 
+// PLUM_COLOR_BLENDING=srgb|linear wins over what the program asks for.
+ColorBlending blendingFromEnvironment(ColorBlending asked) {
+  const char* value = std::getenv("PLUM_COLOR_BLENDING");
+  const std::string_view name = value != nullptr ? value : "";
+  if (name == "linear") {
+    return ColorBlending::Linear;
+  }
+  if (name == "srgb") {
+    return ColorBlending::Srgb;
+  }
+  if (!name.empty()) {
+    throw std::runtime_error("PLUM_COLOR_BLENDING=" + std::string{name} + ": not one of srgb, linear");
+  }
+  return asked;
+}
+
+// Linear blending needs textures that turn sRGB values into light when they are read, and
+// render targets that do so when they are blended into. Every backend has both for RGBA8
+// (OpenGL 3.0, OpenGL ES 3.0 and WebGL 2 as well).
+bool canBlendLinear() {
+  constexpr std::uint32_t kNeeds = BGFX_CAPS_FORMAT_TEXTURE_2D_SRGB | BGFX_CAPS_FORMAT_TEXTURE_FRAMEBUFFER;
+  return (bgfx::getCaps()->formats[bgfx::TextureFormat::RGBA8] & kNeeds) == kNeeds;
+}
+
+// Whether a canvas in an sRGB format can also be read as plain bytes, so that copying it to a
+// window converts nothing. OpenGL has it as extensions only (bgfx does not say whether they
+// are there), WebGL not at all: the present shader encodes there.
+bool canReadCanvasRaw() {
+  const bgfx::RendererType::Enum type = bgfx::getRendererType();
+  return type != bgfx::RendererType::OpenGL && type != bgfx::RendererType::OpenGLES;
+}
+
 struct Font {
   std::shared_ptr<SlugFont> font;  // null once removed
   FontTextures textures;
@@ -171,6 +203,7 @@ struct Surface {
   // Partial redraws.
   bgfx::FrameBufferHandle canvas = BGFX_INVALID_HANDLE;
   FramebufferSize canvasSize{};
+  bool canvasRaw{false};  // linear blending: reading the canvas gives its bytes, not light
   std::vector<QuadFootprint> previous;  // the last frame's quads (empty: draw all next)
   bgfx::FrameBufferHandle target = BGFX_INVALID_HANDLE;
   std::vector<ClipRect> redraw;  // this frame's redrawn areas (logical pixels, disjoint)
@@ -258,14 +291,19 @@ class BgfxRenderer : public IRenderer {
     return true;
   }
 
-  ImageId addImage(const ImageData& image) override {
+  ImageId addImage(const ImageData& given) override {
     const std::uint32_t maxSize = bgfx::getCaps()->limits.maxTextureSize;
-    if (image.width == 0 || image.height == 0 || image.width > maxSize || image.height > maxSize) {
-      throw std::invalid_argument("addImage: " + std::to_string(image.width) + "x" +
-                                  std::to_string(image.height) +
+    if (given.width == 0 || given.height == 0 || given.width > maxSize || given.height > maxSize) {
+      throw std::invalid_argument("addImage: " + std::to_string(given.width) + "x" +
+                                  std::to_string(given.height) +
                                   " is empty or larger than the GPU's texture limit of " +
                                   std::to_string(maxSize) + " px");
     }
+    std::optional<ImageData> converted;
+    if (blending_ == ColorBlending::Linear) {
+      converted = forLinearBlending(given);
+    }
+    const ImageData& image = converted ? *converted : given;
     gpuWorkQueued_ = true;  // an upload (atlas or texture) waits for the next GPU frame
     ImageSlot slot;
     if (const auto placement = atlas_->insert(image)) {
@@ -312,6 +350,7 @@ class BgfxRenderer : public IRenderer {
       throw std::runtime_error("addSurface: this backend draws into one window only");
     }
     Surface surface;
+    surface.drawList = DrawList{blending_};
     surface.kind = SurfaceKind::Window;
     surface.window = &window;
     surface.size = clamp(window.framebufferSize());
@@ -331,6 +370,7 @@ class BgfxRenderer : public IRenderer {
                                   " is empty or larger than the GPU's texture limit of " + std::to_string(maxSize) + " px");
     }
     Surface surface;
+    surface.drawList = DrawList{blending_};
     surface.kind = SurfaceKind::Texture;
     surface.size = size;
     ensureCanvas(surface);
@@ -435,7 +475,8 @@ class BgfxRenderer : public IRenderer {
                                 : VerticalFit{};
     std::vector<GlyphQuad> glyphs = layoutText(font, text.utf8, text.position, text.size, scale, text.features, fit);
     // Darkening fades with the size on screen, so it applies while zooming as well.
-    const float darkening = stemDarkening(text.size * scale);
+    const float darkening = std::clamp(
+        stemDarkening(text.size * scale) + (blending_ == ColorBlending::Linear ? linearBlendingWeight(text.color) : 0.0F), -1.0F, 1.0F);
     for (GlyphQuad& quad : glyphs) {
       quad.darkening = darkening;
     }
@@ -654,13 +695,21 @@ class BgfxRenderer : public IRenderer {
 
  protected:
   // `main`: the first surface. bgfx runs from here on, or runs already.
-  explicit BgfxRenderer(bool host) : host_(host) {}
+  BgfxRenderer(bool host, ColorBlending blending) : host_(host), blending_(blending) {}
   void start(Surface main, ViewRange views, ViewRange textureViews) {
     surfaces_.push_back(std::move(main));
     views_.range = views;
     textureViews_.range = textureViews;
+    blending_ = blendingFromEnvironment(blending_);
     pipelines_.emplace();
-    atlas_.emplace();
+    if (blending_ == ColorBlending::Linear && !canBlendLinear()) {
+      warnOnce("no sRGB textures or render targets on this GPU; colors are blended as sRGB values");
+      blending_ = ColorBlending::Srgb;
+    }
+    pipelines_->useBlending(blending_);
+    stats_.blending = blending_;
+    surfaces_[kMainSurface].drawList = DrawList{blending_};
+    atlas_.emplace(blending_);
     partial_ = !envIs("PLUM_PARTIAL_REDRAW", "0");
     PLUM_PLOT_NUMBER("Draw calls");
     PLUM_PLOT_NUMBER("Quads");
@@ -686,6 +735,7 @@ class BgfxRenderer : public IRenderer {
   };
   OwnBgfx bgfx_;
   const bool host_;  // embedded: bgfx and its frames are the host's
+  bool hostSrgb_{false};  // and its frame buffer is in an sRGB format: it takes light
   ViewPool views_;
   ViewPool textureViews_;  // of an embedded renderer's textures; empty: they use views_
   std::vector<Surface> surfaces_;  // by SurfaceId; the main window first
@@ -932,9 +982,21 @@ class BgfxRenderer : public IRenderer {
     if (bgfx::isValid(surface.canvas)) {
       bgfx::destroy(surface.canvas);
     }
-    surface.canvas = bgfx::createFrameBuffer(static_cast<std::uint16_t>(surface.size.width),
-                                             static_cast<std::uint16_t>(surface.size.height), bgfx::TextureFormat::RGBA8,
-                                             BGFX_TEXTURE_RT | BGFX_SAMPLER_UVW_CLAMP);
+    const auto width = static_cast<std::uint16_t>(surface.size.width);
+    const auto height = static_cast<std::uint16_t>(surface.size.height);
+    constexpr std::uint64_t kFlags = BGFX_TEXTURE_RT | BGFX_SAMPLER_UVW_CLAMP;
+    surface.canvasRaw = blending_ == ColorBlending::Linear && surface.kind == SurfaceKind::Window && canReadCanvasRaw();
+    if (surface.canvasRaw) {
+      bgfx::Attachment attachment;
+      attachment.init(bgfx::createTexture2D(width, height, false, 1, bgfx::TextureFormat::RGBA8,
+                                            kFlags | BGFX_TEXTURE_SRGB | BGFX_TEXTURE_SRGB_MUTABLE),
+                      bgfx::Access::Write, 0, 1, 0, BGFX_ATTACHMENT_SRGB);
+      surface.canvas = bgfx::createFrameBuffer(1, &attachment, true);
+    } else {
+      surface.canvas = bgfx::createFrameBuffer(
+          width, height, bgfx::TextureFormat::RGBA8,
+          kFlags | (blending_ == ColorBlending::Linear ? BGFX_TEXTURE_SRGB : BGFX_TEXTURE_NONE));
+    }
     surface.canvasSize = surface.size;
     surface.previous.clear();  // a new canvas holds nothing yet
     if (ImageSlot* image = surface.image ? images_.find(*surface.image) : nullptr; image != nullptr) {
@@ -952,7 +1014,9 @@ class BgfxRenderer : public IRenderer {
     const ClipRect whole{glm::vec2{0.0F}, viewport};
     std::vector<ClipRect> redraw{whole};  // logical pixels, disjoint; empty: nothing changed
     const bool texture = surface.kind == SurfaceKind::Texture;
-    if (partial_ || texture) {
+    // Windows are in a plain format, which cannot blend light: that needs the canvas.
+    const bool canvas = partial_ || texture || blending_ == ColorBlending::Linear;
+    if (canvas) {
       ensureCanvas(surface);
     }
     if (partial_) {
@@ -966,7 +1030,7 @@ class BgfxRenderer : public IRenderer {
         surface.previous.push_back({});  // an empty frame is a frame too: compare against it
       }
     }
-    surface.toCanvas = (partial_ || texture) && bgfx::isValid(surface.canvas);
+    surface.toCanvas = canvas && bgfx::isValid(surface.canvas);
     surface.target = surface.toCanvas ? surface.canvas : surface.swapChain;
     surface.redraw = std::move(redraw);
     float area = 0.0F;
@@ -980,6 +1044,7 @@ class BgfxRenderer : public IRenderer {
   // is then copied to the window.
   void submitFrame(Surface& surface) {
     PLUM_ZONE_SCOPED_N("Renderer::submitFrame");
+    pipelines_->useBlending(blending_);
     if (!surface.redraw.empty()) {
       submitClear(surface);
       submitDrawList(surface);
@@ -1030,7 +1095,7 @@ class BgfxRenderer : public IRenderer {
                                             static_cast<float>((kClearColor >> 16U) & 0xffU) / 255.0F,
                                             static_cast<float>((kClearColor >> 8U) & 0xffU) / 255.0F, 1.0F}
                                 : glm::vec4{0.0F};
-    DrawList clear;
+    DrawList clear{blending_};
     clear.addBox({.center = viewport * 0.5F, .size = viewport + glm::vec2{8.0F}, .color = color});
     clear.build();
     for (const ClipRect& area : surface.redraw) {
@@ -1057,7 +1122,15 @@ class BgfxRenderer : public IRenderer {
     bgfx::setViewClear(*view, BGFX_CLEAR_NONE);
     bgfx::setViewTransform(*view, nullptr, glm::value_ptr(projection));
     bgfx::setViewMode(*view, bgfx::ViewMode::Sequential);
-    pipelines_->submitBlit(*view, bgfx::getTexture(surface.canvas), width, height, surface.kind == SurfaceKind::Host);
+    const bgfx::TextureHandle canvas = bgfx::getTexture(surface.canvas);
+    const bool host = surface.kind == SurfaceKind::Host;
+    const bool holdsLight = blending_ == ColorBlending::Linear && !surface.canvasRaw;
+    const bool takesLight = host && hostSrgb_;
+    if (holdsLight == takesLight) {
+      pipelines_->submitBlit(*view, canvas, width, height, host);
+    } else {
+      pipelines_->submitConverted(*view, canvas, width, height, holdsLight, host);
+    }
     surface.outlinesShown = debugDamage_ && !surface.redraw.empty();
     if (surface.outlinesShown) {
       DrawList outline;
@@ -1069,6 +1142,7 @@ class BgfxRenderer : public IRenderer {
                         .borderColor = {1.0F, 0.2F, 0.2F, 0.9F}});
       }
       outline.build();
+      pipelines_->useBlending(ColorBlending::Srgb);  // not into the canvas
       pipelines_->submitBoxes(*view, outline.boxVertices());
     }
   }
@@ -1161,6 +1235,7 @@ class BgfxRenderer : public IRenderer {
   ContentVersions contentVersions_;          // images whose pixels changed since they were added
   std::vector<ImageSlot> pendingReleases_;   // removed this frame, released after submit
   RenderStats stats_;
+  ColorBlending blending_;  // fixed at start: images and canvases are made for it
   bool partial_{true};      // partial redraws
   bool debugDamage_{false};
   // Resource work (uploads, releases) queued for the next bgfx::frame(): such a frame is
@@ -1170,9 +1245,13 @@ class BgfxRenderer : public IRenderer {
   bool warned_{false};
 };
 
+struct WindowRendererConfig {
+  ColorBlending blending{kDefaultColorBlending};
+};
+
 class WindowRenderer final : public BgfxRenderer {
  public:
-  INJECT(WindowRenderer(IWindow* window)) : BgfxRenderer(false) {
+  INJECT(WindowRenderer(IWindow* window, WindowRendererConfig* config)) : BgfxRenderer(false, config->blending) {
     const bgfx::RendererType::Enum named = rendererFromEnvironment();
     // Calling renderFrame() before init() keeps bgfx single-threaded (no render thread).
     bgfx::renderFrame();
@@ -1217,13 +1296,14 @@ class WindowRenderer final : public BgfxRenderer {
 
 class EmbeddedRenderer final : public BgfxRenderer, public IEmbeddedRenderer {
  public:
-  INJECT(EmbeddedRenderer(EmbeddedRendererConfig* config)) : BgfxRenderer(true) {
+  INJECT(EmbeddedRenderer(EmbeddedRendererConfig* config)) : BgfxRenderer(true, config->blending) {
     if (bgfx::getInternalData()->caps == nullptr) {
       throw std::runtime_error("embedded renderer: the program has to call bgfx::init first");
     }
     Surface main;
     main.kind = SurfaceKind::Host;
     main.swapChain.idx = config->frameBuffer;
+    hostSrgb_ = config->srgbFrameBuffer;
     main.contentScale = config->contentScale > 0.0F ? config->contentScale : 1.0F;
     start(std::move(main), config->views, config->textureViews);
   }
@@ -1250,7 +1330,18 @@ class EmbeddedRenderer final : public BgfxRenderer, public IEmbeddedRenderer {
 }  // namespace
 
 fruit::Component<fruit::Required<IWindow>, IRenderer> getRendererComponent() {
-  return fruit::createComponent().bind<IRenderer, WindowRenderer>();
+  return fruit::createComponent().install(getRendererComponentWith, kDefaultColorBlending);
+}
+
+fruit::Component<fruit::Required<IWindow>, IRenderer> getRendererComponentWith(ColorBlending blending) {
+  if (blending == ColorBlending::Linear) {
+    return fruit::createComponent()
+        .registerProvider([] { return WindowRendererConfig{.blending = ColorBlending::Linear}; })
+        .bind<IRenderer, WindowRenderer>();
+  }
+  return fruit::createComponent()
+      .registerProvider([] { return WindowRendererConfig{.blending = ColorBlending::Srgb}; })
+      .bind<IRenderer, WindowRenderer>();
 }
 
 fruit::Component<fruit::Required<EmbeddedRendererConfig>, IRenderer, IEmbeddedRenderer> getEmbeddedRendererComponent() {

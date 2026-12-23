@@ -146,6 +146,7 @@ int main() {
     IWindowSystem* windows = injector.get<IWindowSystem*>();
     windowSystem = windows;
     mainWindow = window;
+    colorBlending = injector.get<IRenderer*>()->stats().blending;
     for (const Monitor& monitor : windows->monitors()) {
       report("monitor %s%s %.0fx%.0f at %.0f,%.0f, work %.0fx%.0f at %.0f,%.0f, scale %.1f", monitor.primary ? "(primary) " : "",
              monitor.name.c_str(), static_cast<double>(monitor.size.x), static_cast<double>(monitor.size.y),

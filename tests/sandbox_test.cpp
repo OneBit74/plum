@@ -524,6 +524,14 @@ TEST_F(SandboxTest, TheImageForFineScreensFitsTheShapesPage) {
   EXPECT_LE(at("DensityImage", {1.0F, 1.0F}).y, at("GalleryTabs", {1.0F, 1.0F}).y);
 }
 
+TEST_F(SandboxTest, TheShapesPageTellsHowColorsMix) {
+  galleryPage(2, "Shapes");
+  frame();
+  EXPECT_LE(at("BlendedDiscs", {1.0F, 1.0F}).x, at("GalleryTabs", {1.0F, 1.0F}).x);
+  click("BlendedDiscs");
+  expectReport("color blending srgb$");
+}
+
 TEST_F(SandboxTest, TheSlicedFrameIsResizedByItsGrip) {
   galleryPage(2, "Shapes");
   frame();
