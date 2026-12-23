@@ -358,6 +358,16 @@ bool scrollAsAsked(flecs::entity e, const AccessKind* kind, const AccessActionRe
   return true;
 }
 
+// Scrolls a multi-line field as little as shows the run.
+void scrollToRun(TextField& field, const AccessTextRun& run, glm::vec2 fieldSize) {
+  if (!field.multiline) {
+    return;
+  }
+  const float height = fieldSize.y - (2.0F * field.padding.y);
+  const float lowest = std::min(run.min.y, field.scrollRange);  // the scroll with the run at the top
+  field.scroll.y = std::clamp(field.scroll.y, std::clamp(run.max.y - height, 0.0F, lowest), lowest);
+}
+
 // What a request does to an entity whose kind does not see to it.
 void actAsUsual(const flecs::world& world, flecs::entity e, const AccessActionRequest& request) {
   switch (request.action) {
@@ -401,9 +411,21 @@ void actAsUsual(const flecs::world& world, flecs::entity e, const AccessActionRe
         e.emit<TextChanged>();
       }
       break;
-    case AccessAction::ScrollIntoView:
+    case AccessAction::ScrollIntoView: {
+      AccessTexts* texts = world.try_get_mut<AccessTexts>();
+      const LayoutRect* rect = e.try_get<LayoutRect>();
+      if (request.run && texts != nullptr && rect != nullptr && e.has<TextField>()) {
+        const glm::vec2 size = rect->size;
+        TextField& field = e.ensure<TextField>();
+        if (const std::shared_ptr<const AccessText> text = texts->of(e, field);
+            text != nullptr && *request.run < text->runs.size()) {
+          scrollToRun(field, *text->runs[*request.run], size);
+          e.modified<TextField>();
+        }
+      }
       scrollIntoView(e);
       break;
+    }
     default:
       break;  // only some kinds do it (sliders, tree items)
   }

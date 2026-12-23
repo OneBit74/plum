@@ -249,9 +249,14 @@ accesskit_text_position toAccessKit(std::uint64_t field, const AccessTextPositio
   return {.node = runNodeId(field, position.run), .character_index = position.character};
 }
 
+// The run of a text node; of the group the first.
+std::size_t runOf(std::uint64_t id) {
+  const auto number = static_cast<std::size_t>((id & ~kTextNode) >> kRunShift);
+  return std::max<std::size_t>(number, 1) - 1;
+}
+
 AccessTextPosition fromAccessKit(const accesskit_text_position& position) {
-  const auto number = static_cast<std::size_t>((position.node & ~kTextNode) >> kRunShift);
-  return {.run = std::max<std::size_t>(number, 1) - 1, .character = position.character_index};
+  return {.run = runOf(position.node), .character = position.character_index};
 }
 
 accesskit_node* toAccessKit(const AccessTextRun& run, std::uint64_t field, std::size_t number) {
@@ -440,6 +445,9 @@ std::optional<AccessActionRequest> readRequest(const accesskit_action_request& r
   }
   const std::uint64_t target = request.target_node;
   AccessActionRequest read{.action = *action, .target = isTextNode(target) ? target & kFieldBits : target};
+  if (*action == AccessAction::ScrollIntoView && isTextNode(target)) {
+    read.run = runOf(target);
+  }
   if (request.data.has_value) {
     readData(request.data.value, read);
   }

@@ -599,6 +599,9 @@ in the same commit (see `CLAUDE.md`).
   for the generation); a text of more than 32767 runs is told as a whole only. The adapter
   remembers per field which run objects AccessKit has and sends the others; the sender's
   `removed` list makes it forget fields that left the tree, as AccessKit does.
+- **A run into view.** A request whose target is a run's node names the run
+  (`AccessActionRequest::run`). The field scrolls by the least that shows the line; one higher than
+  the field shows its top.
 - **Handlers on other threads.** AccessKit calls its handlers from any thread, on Linux also
   after the adapter was freed. They get a number, look the connection up by it in a map that
   lives as long as the process, and touch only its locked part (requests, title, the scale as of

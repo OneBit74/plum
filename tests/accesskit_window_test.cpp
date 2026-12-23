@@ -16,6 +16,7 @@
 
 #include <accesskit.h>
 
+#include "accesskit_nodes.hpp"
 #include "accesskit_window.hpp"
 
 namespace {
@@ -159,6 +160,25 @@ TEST_F(AccessKitWindowTest, HandlersFindNothingOnceTheConnectionIsGone) {
   adapter.reset();
   EXPECT_EQ(FakeAdapter::connect(data), "(none)");
   EXPECT_EQ(window.wakes, 0);
+}
+
+// Readers scroll to a line of a text field by naming the node of its run.
+TEST(AccessKitNodes, ALineToScrollToIsARunOfItsField) {
+  constexpr std::uint64_t kField = 42;
+  constexpr std::uint64_t kThirdRun = (std::uint64_t{1} << 63U) | (std::uint64_t{3} << 48U) | kField;
+  accesskit_action_request request{};
+  request.action = ACCESSKIT_ACTION_SCROLL_INTO_VIEW;
+  request.target_node = kThirdRun;
+  const std::optional<AccessActionRequest> line = detail::readRequest(request);
+  ASSERT_TRUE(line);
+  EXPECT_EQ(line->action, AccessAction::ScrollIntoView);
+  EXPECT_EQ(line->target, kField);
+  EXPECT_EQ(line->run, 2U);
+  request.target_node = kField;
+  const std::optional<AccessActionRequest> whole = detail::readRequest(request);
+  ASSERT_TRUE(whole);
+  EXPECT_EQ(whole->target, kField);
+  EXPECT_FALSE(whole->run);
 }
 
 }  // namespace
