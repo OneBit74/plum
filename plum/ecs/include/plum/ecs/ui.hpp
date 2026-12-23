@@ -23,6 +23,7 @@
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/ui_texture.hpp"
 #include "plum/ecs/ui_thread.hpp"
 #include "plum/platform/clipboard.hpp"
 #include "plum/platform/file_dialog.hpp"
@@ -116,6 +117,7 @@ enum class AccessWindows : std::uint8_t {
 
 namespace detail {
 class NativeWindowHost;  // the OS windows of NativeWindow entities
+class UiTextureHost;     // the textures of UiTexture entities
 /// What each window keeps of its input between frames.
 struct WindowInput {
   bool primaryWasDown{false};  // for telling whether this frame's input can have run handlers
@@ -143,8 +145,8 @@ class UiSystem {
   /// (a tab selected, a page shown, a label's text) is laid out within the same update,
   /// so draw() never shows a frame with a stale layout.
   void update(flecs::entity root, const UiInput& input, IRenderer& renderer);
-  /// Submits everything under `root` (between IRenderer::beginFrame and endFrame), and each
-  /// native window's scene into its window.
+  /// Submits everything under `root` (between IRenderer::beginFrame and endFrame), each
+  /// native window's scene into its window and each UiTexture's into its texture.
   void draw(flecs::entity root, IRenderer& renderer);
 
   /// Native windows (NativeWindow entities become OS windows): `system` makes them, `main`
@@ -157,8 +159,23 @@ class UiSystem {
   [[nodiscard]] IWindow* nativeWindow(flecs::entity entity) const;
   /// The renderer surface a NativeWindow entity is drawn into (nullopt: no OS window yet).
   [[nodiscard]] std::optional<SurfaceId> nativeSurface(flecs::entity entity) const;
-  /// The pointer, focus and scrolling of a NativeWindow entity's window (null: none).
+  /// The focus of a NativeWindow entity's window or a UiTexture (null: none).
   [[nodiscard]] FocusManager* focus(flecs::entity window);
+
+  /// Input for the scene of a UiTexture, for the next update(): call it before each one while
+  /// there is any. Positions are in the texture's logical pixels, whatever way the program
+  /// found them (pointerOn(), a ray into a game's world). Without a call the pointer is
+  /// outside and its buttons are up. `events`: the keys and text it gets; the program decides
+  /// when they are the texture's and not the window's.
+  void sendInput(flecs::entity texture, PointerState pointer, std::span<const InputEvent> events = {});
+  /// `pointer`, in the window of `shown`, as the UiTexture that `shown` (ShowsUiTexture, with
+  /// Interactive) shows gets it: positions on the texture (pointOnTexture()); inside where
+  /// nothing covers `shown`; presses made on it, with their release wherever that is; wheel
+  /// steps, right and middle presses and dropped files on it. Call it before update(), with
+  /// the pointer that update() gets.
+  [[nodiscard]] PointerState pointerOn(flecs::entity shown, const PointerState& pointer) const;
+  /// What a UiTexture is drawn into, and its image (nullopt: not made yet).
+  [[nodiscard]] std::optional<TextureSurface> textureSurface(flecs::entity texture) const;
 
   /// For on-demand frames: the seconds until the UI needs its next frame (0: right away,
   /// infinity: only on input), from what this update saw moving (see requestFrame()), or 0
@@ -223,6 +240,8 @@ class UiSystem {
   [[nodiscard]] std::vector<Frame> windowFrames(flecs::entity root, const UiInput& input, IRenderer& renderer);
   void filterInput(Frame& frame, flecs::world& world);  // then the window scrolls
   bool applyAccessRequests(flecs::entity root);
+  // The input state of the window or texture that `entity` is in.
+  [[nodiscard]] const detail::WindowInput& inputOf(flecs::entity entity) const;
   static void deliverInput(std::vector<Frame>& frames, flecs::world& world, float seconds, IRenderer& renderer);
   static bool endInput(std::vector<Frame>& frames);
   static void placeFollowers(flecs::world& world);
@@ -251,6 +270,7 @@ class UiSystem {
   IWindowSystem* system_{nullptr};
   IWindow* mainWindow_{nullptr};
   std::unique_ptr<detail::NativeWindowHost> natives_;
+  std::unique_ptr<detail::UiTextureHost> textures_;
   IAccessibility* access_{nullptr};
   AccessTreeSender accessTree_;
   SettingsStore* settings_{nullptr};

@@ -11,6 +11,7 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <bgfx/bgfx.h>
@@ -129,7 +130,7 @@ struct Font {
 // A texture images draw from; images on one texture batch together.
 struct ImageTexture {
   bgfx::TextureHandle handle;
-  bool owned;  // a large image's own texture (atlas pages belong to the atlas)
+  bool owned;  // a large image's own texture (atlas pages belong to the atlas, others to a canvas)
 };
 
 // Where an ImageId lives: which texture, and the image's rectangle in it.
@@ -138,18 +139,32 @@ struct ImageSlot {
   glm::vec4 uv;  // (left, top, right, bottom)
   glm::vec2 size;  // pixels
   std::optional<ImageAtlas::Placement> placement;  // set for atlased images
+  // A texture surface's image: the surface, whose canvas is the texture. When the surface is
+  // removed its canvas stays here until the frame was submitted.
+  std::optional<SurfaceId> surface{};
+  bgfx::FrameBufferHandle canvas = BGFX_INVALID_HANDLE;
 };
 
-// A window the renderer draws into, with everything that is per window.
+enum class SurfaceKind : std::uint8_t { None,  // removed: the id is free
+                                        Window,
+                                        Texture };
+
+// What the renderer draws into, with everything that is per window or texture.
 struct Surface {
-  IWindow* window{nullptr};
+  SurfaceKind kind{SurfaceKind::None};
+  IWindow* window{nullptr};  // Window only
   bgfx::FrameBufferHandle swapChain = BGFX_INVALID_HANDLE;  // invalid: the main window (bgfx's own)
   FramebufferSize size{};
   float contentScale{1.0F};  // physical pixels per logical pixel
   DrawList drawList;
   ClipTable clips;
   bool begun{false};  // drawn into in this frame
-  bool draws{false};  // this frame reaches the window
+  bool draws{false};  // this frame reaches the window, or changes the texture
+  // Texture surfaces.
+  std::optional<ImageId> image{};  // Texture: what shows it
+  bool drawn{false};              // Texture: its canvas holds something
+  std::vector<SurfaceId> shows{};  // the texture surfaces this frame's draws show
+  bool ordered{false};            // has its place in this frame's order
   // Partial redraws.
   bgfx::FrameBufferHandle canvas = BGFX_INVALID_HANDLE;
   FramebufferSize canvasSize{};
@@ -169,6 +184,7 @@ class BgfxRenderer final : public IRenderer {
     bgfx::renderFrame();
 
     Surface& main = surfaces_.emplace_back();
+    main.kind = SurfaceKind::Window;
     main.window = window;
     main.size = clamp(window->framebufferSize());
     // Known before the first frame: images are loaded for the scale they are drawn at.
@@ -236,6 +252,11 @@ class BgfxRenderer final : public IRenderer {
     if (bgfx::isValid(fillTextures_.curves)) {
       QuadPipelines::destroy(fillTextures_);
     }
+    for (const ImageSlot& slot : pendingReleases_) {
+      if (bgfx::isValid(slot.canvas)) {
+        bgfx::destroy(slot.canvas);
+      }
+    }
     for (const ImageTexture& texture : imageTextures_) {
       if (texture.owned && bgfx::isValid(texture.handle)) {
         bgfx::destroy(texture.handle);
@@ -295,19 +316,15 @@ class BgfxRenderer final : public IRenderer {
               {0.0F, 0.0F, 1.0F, 1.0F}, {}, std::nullopt};
     }
     slot.size = {static_cast<float>(image.width), static_cast<float>(image.height)};
-    const std::optional<ImageId> id = images_.insert(slot);
-    if (!id) {
-      releaseImage(slot);
-      throw std::length_error("addImage: too many images");
-    }
-    return *id;
+    return insertImage(slot);
   }
 
   bool removeImage(ImageId image) override {
-    std::optional<ImageSlot> slot = images_.remove(image);
-    if (!slot) {
+    if (const ImageSlot* found = images_.find(image); found == nullptr || found->surface) {
       return false;
     }
+    const std::optional<ImageSlot> slot = images_.remove(image);
+    contentVersions_.erase(image);
     // Draws of this image may already be queued for this frame, so the slot or texture is
     // released only after the frame is submitted (see endFrame()).
     pendingReleases_.push_back(*slot);
@@ -327,26 +344,63 @@ class BgfxRenderer final : public IRenderer {
       throw std::runtime_error("addSurface: this backend draws into one window only");
     }
     Surface surface;
+    surface.kind = SurfaceKind::Window;
     surface.window = &window;
     surface.size = clamp(window.framebufferSize());
     surface.swapChain = bgfx::createFrameBuffer(swapChainOf(window, surface.size));
     if (!bgfx::isValid(surface.swapChain)) {
       throw std::runtime_error("addSurface: no swap chain for the window");
     }
-    // Reuse a removed surface's id, else a new one.
-    for (std::size_t i = 1; i < surfaces_.size(); ++i) {
-      if (surfaces_[i].window == nullptr) {
-        surfaces_[i] = std::move(surface);
-        return static_cast<SurfaceId>(i);
-      }
+    const SurfaceId id = freeSurface();
+    surfaces_[id] = std::move(surface);
+    return id;
+  }
+
+  TextureSurface addTextureSurface(FramebufferSize size) override {
+    const auto maxSize = static_cast<int>(bgfx::getCaps()->limits.maxTextureSize);
+    if (size.width <= 0 || size.height <= 0 || size.width > maxSize || size.height > maxSize) {
+      throw std::invalid_argument("addTextureSurface: " + std::to_string(size.width) + "x" + std::to_string(size.height) +
+                                  " is empty or larger than the GPU's texture limit of " + std::to_string(maxSize) + " px");
     }
-    surfaces_.push_back(std::move(surface));
-    return static_cast<SurfaceId>(surfaces_.size() - 1);
+    Surface surface;
+    surface.kind = SurfaceKind::Texture;
+    surface.size = size;
+    ensureCanvas(surface);
+    if (!bgfx::isValid(surface.canvas)) {
+      throw std::runtime_error("addTextureSurface: no frame buffer for the texture");
+    }
+    std::size_t texture = 0;
+    try {
+      texture = addImageTexture({bgfx::getTexture(surface.canvas), false});
+    } catch (...) {
+      bgfx::destroy(surface.canvas);
+      throw;
+    }
+    const SurfaceId id = freeSurface();
+    // Frees the canvas if there is no id left.
+    surface.image = insertImage({.texture = texture,
+                                 .uv = QuadPipelines::renderTargetUv(),
+                                 .size = sizeOf(size),
+                                 .placement = std::nullopt,
+                                 .surface = id,
+                                 .canvas = surface.canvas});
+    images_.find(*surface.image)->canvas = BGFX_INVALID_HANDLE;  // the surface's from here on
+    surfaces_[id] = std::move(surface);
+    return {.surface = id, .image = *surfaces_[id].image};
   }
 
   void removeSurface(SurfaceId id) override {
-    if (id == kMainSurface || id >= surfaces_.size() || surfaces_[id].window == nullptr) {
+    if (id == kMainSurface || !known(id)) {
       return;
+    }
+    if (surfaces_[id].kind == SurfaceKind::Texture) {
+      // Draws of its image may be queued for this frame: the canvas goes after it.
+      if (std::optional<ImageSlot> slot = images_.remove(*surfaces_[id].image)) {
+        slot->canvas = std::exchange(surfaces_[id].canvas, bgfx::FrameBufferHandle(BGFX_INVALID_HANDLE));
+        pendingReleases_.push_back(*slot);
+        gpuWorkQueued_ = true;
+      }
+      contentVersions_.erase(*surfaces_[id].image);
     }
     release(surfaces_[id]);
     surfaces_[id] = Surface{};
@@ -356,7 +410,7 @@ class BgfxRenderer final : public IRenderer {
   }
 
   void beginSurface(SurfaceId id, FramebufferSize size, float contentScale) override {
-    if (id >= surfaces_.size() || surfaces_[id].window == nullptr) {
+    if (!known(id)) {
       warnOnce("beginSurface: unknown surface, drawing into the main window");
       id = kMainSurface;
     }
@@ -364,6 +418,11 @@ class BgfxRenderer final : public IRenderer {
     Surface& surface = surfaces_[id];
     surface.contentScale = contentScale > 0.0F ? contentScale : 1.0F;
     size = clamp(size);
+    if (const auto most = static_cast<int>(bgfx::getCaps()->limits.maxTextureSize);
+        surface.kind == SurfaceKind::Texture && std::max(size.width, size.height) > most) {
+      warnOnce("beginSurface: a texture larger than the GPU's limit is cut to it");
+      size = {std::min(size.width, most), std::min(size.height, most)};
+    }
     if (size != surface.size) {
       if (id == kMainSurface) {
         // Fields left at their defaults keep their current value, so this only resizes.
@@ -371,16 +430,13 @@ class BgfxRenderer final : public IRenderer {
         swapChain.width = static_cast<std::uint32_t>(size.width);
         swapChain.height = static_cast<std::uint32_t>(size.height);
         bgfx::reset(kResetFlags, &swapChain);
-      } else {
+      } else if (surface.kind == SurfaceKind::Window) {
         bgfx::updateSwapChain(surface.swapChain, swapChainOf(*surface.window, size));
       }
       surface.size = size;
       PLUM_MESSAGE_L("renderer: resized");
     }
-    if (!surface.begun) {
-      surface.drawList.clear();
-      surface.begun = true;
-    }
+    begin(surface);
   }
 
   [[nodiscard]] SurfaceId currentSurface() const override { return current_; }
@@ -466,6 +522,9 @@ class BgfxRenderer final : public IRenderer {
     if (placed.sourceSize == glm::vec2{0.0F}) {
       placed.sourceSize = found->size;
     }
+    if (!shows(*found)) {
+      return;
+    }
     // Its place in its texture: in an atlas page or all of it.
     list().addImage(placed, static_cast<MaterialId>(kFirstImageMaterial + found->texture), found->uv);
   }
@@ -500,6 +559,9 @@ class BgfxRenderer final : public IRenderer {
       }
       return;
     }
+    if (!shows(*found)) {
+      return;
+    }
     // Repeat 0: one copy as long as the image is wide at this width.
     const float repeat = image.repeat == 0.0F && found->size.y > 0.0F ? image.width * found->size.x / found->size.y
                                                                        : image.repeat;
@@ -516,17 +578,23 @@ class BgfxRenderer final : public IRenderer {
     stats_.quads = 0;
     const bool capturing = !screenshotRequests_.empty() || !callbacks_.waiting.empty();
     bool anyDraws = false;
-    for (std::size_t id = 0; id < surfaces_.size(); ++id) {
+    orderSurfaces();
+    for (const SurfaceId id : order_) {
       Surface& surface = surfaces_[id];
-      if (surface.window == nullptr || !surface.begun) {
-        continue;
-      }
       {
         PLUM_ZONE_SCOPED_N("DrawList::build");
-        surface.drawList.build();
+        surface.drawList.build(contentVersions_);
         PLUM_ZONE_VALUE(surface.drawList.footprints().size());  // quads
       }
       planFrame(surface);
+      if (surface.kind == SurfaceKind::Texture) {
+        surface.draws = !surface.redraw.empty() && surface.toCanvas;
+        if (surface.draws) {
+          ++contentVersions_[*surface.image];  // seen by the surfaces after it, which may show it
+        }
+        anyDraws = anyDraws || surface.draws;
+        continue;
+      }
       // The window still shows the last presented frame. When it would show the same again
       // it is not drawn into (it keeps its content); when no window is drawn and nothing
       // waits for a GPU frame, the frame is skipped: no copy, no bgfx::frame().
@@ -549,8 +617,8 @@ class BgfxRenderer final : public IRenderer {
     stats_.presented = true;
     stats_.imagePages = static_cast<std::uint32_t>(atlas_->pageCount());
     nextView_ = 0;
-    for (Surface& surface : surfaces_) {
-      if (surface.window != nullptr && surface.begun && surface.draws) {
+    for (const SurfaceId id : order_) {
+      if (Surface& surface = surfaces_[id]; surface.draws) {
         pipelines_->updateClips(surface.clips, surface.drawList.clipTexels());
         pipelines_->useClips(&surface.clips);
         submitFrame(surface);
@@ -562,8 +630,8 @@ class BgfxRenderer final : public IRenderer {
                                static_cast<float>(gpu->gpuTimerFreq);
     }
     for (auto& [id, done] : screenshotRequests_) {
-      if (id >= surfaces_.size() || surfaces_[id].window == nullptr || !surfaces_[id].draws) {
-        continue;  // the surface is gone or was not drawn in this frame
+      if (!known(id) || surfaces_[id].kind == SurfaceKind::Texture || !surfaces_[id].draws) {
+        continue;  // the surface is gone, a texture, or was not drawn in this frame
       }
       const std::string name = "screenshot " + std::to_string(++screenshotCount_);
       bgfx::requestScreenShot(surfaces_[id].swapChain, name.c_str());  // the window's back buffer
@@ -611,9 +679,80 @@ class BgfxRenderer final : public IRenderer {
   [[nodiscard]] Surface& current() { return surfaces_[current_]; }
   [[nodiscard]] const Surface& current() const { return surfaces_[current_]; }
   [[nodiscard]] DrawList& list() { return current().drawList; }
-  [[nodiscard]] static glm::vec2 viewportOf(const Surface& surface) {
-    return glm::vec2{static_cast<float>(surface.size.width), static_cast<float>(surface.size.height)} /
-           surface.contentScale;
+  [[nodiscard]] static glm::vec2 sizeOf(FramebufferSize size) {
+    return {static_cast<float>(size.width), static_cast<float>(size.height)};
+  }
+  [[nodiscard]] static glm::vec2 viewportOf(const Surface& surface) { return sizeOf(surface.size) / surface.contentScale; }
+  [[nodiscard]] bool known(SurfaceId id) const {
+    return id < surfaces_.size() && surfaces_[id].kind != SurfaceKind::None;
+  }
+  // A removed surface's id, else a new one.
+  SurfaceId freeSurface() {
+    for (std::size_t i = 1; i < surfaces_.size(); ++i) {
+      if (surfaces_[i].kind == SurfaceKind::None) {
+        return static_cast<SurfaceId>(i);
+      }
+    }
+    surfaces_.emplace_back();
+    return static_cast<SurfaceId>(surfaces_.size() - 1);
+  }
+  static void begin(Surface& surface) {
+    if (!surface.begun) {
+      surface.drawList.clear();
+      surface.shows.clear();
+      surface.begun = true;
+    }
+  }
+  // Notes that the current surface shows this image, if it is another surface; false when it
+  // cannot: a texture does not show itself.
+  bool shows(const ImageSlot& image) {
+    if (image.surface) {
+      if (*image.surface == current_) {
+        warnOnce("a texture surface cannot show itself; its image is skipped");
+        return false;
+      }
+      current().shows.push_back(*image.surface);
+    }
+    return true;
+  }
+
+  // The surfaces begun in this frame, each after the textures it shows: those are drawn and
+  // have their new content version by then. Textures nothing shows come first as well.
+  void orderSurfaces() {
+    order_.clear();
+    for (Surface& surface : surfaces_) {
+      surface.ordered = false;
+      if (surface.kind == SurfaceKind::Texture && !surface.drawn) {
+        begin(surface);  // never drawn into: it starts transparent
+        surface.drawn = true;
+      }
+    }
+    for (const bool textures : {true, false}) {
+      for (std::size_t id = 0; id < surfaces_.size(); ++id) {
+        if ((surfaces_[id].kind == SurfaceKind::Texture) == textures) {
+          placeInOrder(static_cast<SurfaceId>(id));
+        }
+      }
+    }
+  }
+  void placeInOrder(SurfaceId id) {
+    if (!known(id) || surfaces_[id].ordered || !surfaces_[id].begun) {
+      return;
+    }
+    surfaces_[id].ordered = true;  // before what it shows: two textures may show each other
+    for (const SurfaceId shown : surfaces_[id].shows) {
+      placeInOrder(shown);
+    }
+    order_.push_back(id);
+  }
+
+  ImageId insertImage(const ImageSlot& slot) {
+    const std::optional<ImageId> id = images_.insert(slot);
+    if (!id) {
+      releaseImage(slot);
+      throw std::length_error("addImage: too many images");
+    }
+    return *id;
   }
   static bgfx::SwapChain swapChainOf(const IWindow& window, FramebufferSize size) {
     const NativeWindowHandle handle = window.nativeHandle();
@@ -714,7 +853,11 @@ class BgfxRenderer final : public IRenderer {
       return;
     }
     ImageTexture& texture = imageTextures_[slot.texture];
-    bgfx::destroy(texture.handle);
+    if (texture.owned) {
+      bgfx::destroy(texture.handle);
+    } else if (bgfx::isValid(slot.canvas)) {
+      bgfx::destroy(slot.canvas);  // its texture goes with it
+    }
     texture.handle = BGFX_INVALID_HANDLE;
     freeImageTextures_.push_back(slot.texture);
   }
@@ -754,8 +897,9 @@ class BgfxRenderer final : public IRenderer {
     return set != nullptr && std::string_view{set} == value;
   }
 
-  // The offscreen frame for partial redraws, as large as the window.
-  static void ensureCanvas(Surface& surface) {
+  // The offscreen frame for partial redraws, as large as the window; a texture surface's
+  // picture.
+  void ensureCanvas(Surface& surface) {
     if (bgfx::isValid(surface.canvas) && surface.canvasSize == surface.size) {
       return;
     }
@@ -767,18 +911,25 @@ class BgfxRenderer final : public IRenderer {
                                              BGFX_TEXTURE_RT | BGFX_SAMPLER_UVW_CLAMP);
     surface.canvasSize = surface.size;
     surface.previous.clear();  // a new canvas holds nothing yet
+    if (ImageSlot* image = surface.image ? images_.find(*surface.image) : nullptr; image != nullptr) {
+      imageTextures_[image->texture].handle = bgfx::getTexture(surface.canvas);
+      image->size = sizeOf(surface.size);
+    }
     PLUM_MESSAGE_L("renderer: canvas created");
   }
 
   // Decides what to draw: the whole window, or (partial redraws) only what changed since the
   // last frame (nothing when nothing did).
-  void planFrame(Surface& surface) const {
+  void planFrame(Surface& surface) {
     PLUM_ZONE_SCOPED_N("Renderer::planFrame");
     const glm::vec2 viewport = viewportOf(surface);
     const ClipRect whole{glm::vec2{0.0F}, viewport};
     std::vector<ClipRect> redraw{whole};  // logical pixels, disjoint; empty: nothing changed
-    if (partial_) {
+    const bool texture = surface.kind == SurfaceKind::Texture;
+    if (partial_ || texture) {
       ensureCanvas(surface);
+    }
+    if (partial_) {
       const std::span<const QuadFootprint> footprints = surface.drawList.footprints();
       if (!surface.previous.empty() && bgfx::isValid(surface.canvas)) {
         const Damage damage = computeDamage(surface.previous, footprints, viewport, 1.0F / surface.contentScale + 1.0F);
@@ -789,7 +940,7 @@ class BgfxRenderer final : public IRenderer {
         surface.previous.push_back({});  // an empty frame is a frame too: compare against it
       }
     }
-    surface.toCanvas = partial_ && bgfx::isValid(surface.canvas);
+    surface.toCanvas = (partial_ || texture) && bgfx::isValid(surface.canvas);
     surface.target = surface.toCanvas ? surface.canvas : surface.swapChain;
     surface.redraw = std::move(redraw);
     float area = 0.0F;
@@ -807,7 +958,7 @@ class BgfxRenderer final : public IRenderer {
       submitClear(surface);
       submitDrawList(surface);
     }
-    if (surface.toCanvas) {
+    if (surface.toCanvas && surface.kind == SurfaceKind::Window) {
       present(surface);
     }
   }
@@ -822,9 +973,9 @@ class BgfxRenderer final : public IRenderer {
     PLUM_PLOT("Atlas pages", static_cast<std::int64_t>(stats_.imagePages));
   }
 
-  // Clears what is drawn again: the whole view, or (partial redraws) each redrawn area, with
-  // an opaque quad in the clear color cut to it (a view clear covers the whole view on some
-  // backends).
+  // Clears what is drawn again: the whole view, or (in a canvas) each redrawn area, with a
+  // quad in the clear color (textures: transparent) cut to it (a view clear covers the whole
+  // view on some backends).
   void submitClear(const Surface& surface) {
     PLUM_ZONE_SCOPED_N("Renderer::submitClear");
     const std::optional<bgfx::ViewId> view = takeView();
@@ -844,15 +995,17 @@ class BgfxRenderer final : public IRenderer {
     const glm::mat4 projection = glm::ortho(0.0F, viewport.x, viewport.y, 0.0F, -1.0F, 1.0F);
     bgfx::setViewTransform(*view, nullptr, glm::value_ptr(projection));
     bgfx::setViewMode(*view, bgfx::ViewMode::Sequential);
-    const glm::vec4 color{static_cast<float>((kClearColor >> 24U) & 0xffU) / 255.0F,
-                          static_cast<float>((kClearColor >> 16U) & 0xffU) / 255.0F,
-                          static_cast<float>((kClearColor >> 8U) & 0xffU) / 255.0F, 1.0F};
+    const glm::vec4 color = surface.kind == SurfaceKind::Window
+                                ? glm::vec4{static_cast<float>((kClearColor >> 24U) & 0xffU) / 255.0F,
+                                            static_cast<float>((kClearColor >> 16U) & 0xffU) / 255.0F,
+                                            static_cast<float>((kClearColor >> 8U) & 0xffU) / 255.0F, 1.0F}
+                                : glm::vec4{0.0F};
     DrawList clear;
     clear.addBox({.center = viewport * 0.5F, .size = viewport + glm::vec2{8.0F}, .color = color});
     clear.build();
     for (const ClipRect& area : surface.redraw) {
       if (applyScissor(surface, area)) {
-        pipelines_->submitBoxes(*view, clear.boxVertices());
+        pipelines_->submitBoxes(*view, clear.boxVertices(), true);
       }
     }
   }
@@ -960,7 +1113,8 @@ class BgfxRenderer final : public IRenderer {
     }
   }
 
-  std::vector<Surface> surfaces_;  // by SurfaceId; the main window first; removed: window null
+  std::vector<Surface> surfaces_;  // by SurfaceId; the main window first
+  std::vector<SurfaceId> order_;   // those drawn into in this frame, as they are drawn
   SurfaceId current_{kMainSurface};
   std::uint32_t nextView_{0};  // the next view to hand out in this frame
   std::optional<QuadPipelines> pipelines_;
@@ -975,6 +1129,7 @@ class BgfxRenderer final : public IRenderer {
   std::vector<std::size_t> freeImageTextures_;
   std::vector<std::size_t> atlasTextures_;   // atlas page -> imageTextures_ index
   SlotMap<ImageSlot> images_;                // by ImageId
+  ContentVersions contentVersions_;          // images whose pixels changed since they were added
   std::vector<ImageSlot> pendingReleases_;   // removed this frame, released after submit
   RenderStats stats_;
   bool partial_{true};      // partial redraws

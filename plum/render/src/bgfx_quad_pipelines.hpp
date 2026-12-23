@@ -18,6 +18,9 @@ inline constexpr std::uint64_t kPremultipliedBlendState =
     BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A |
     BGFX_STATE_BLEND_FUNC(BGFX_STATE_BLEND_ONE, BGFX_STATE_BLEND_INV_SRC_ALPHA);
 
+// Written over what is there.
+inline constexpr std::uint64_t kReplaceState = BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A;
+
 /// A font's curve and band textures. They have spare rows (capacity), so a font that grows
 /// only uploads its new rows; `curveRows`/`bandRows` say how many rows hold data.
 struct FontTextures {
@@ -73,15 +76,20 @@ class QuadPipelines {
   void useClips(const ClipTable* table) { active_ = table; }
   static void destroy(ClipTable& table);
 
-  bool submitBoxes(bgfx::ViewId view, std::span<const BoxVertex> vertices) const;
+  /// `replace`: writes the boxes' colors over what is there instead of blending (clearing an
+  /// area, to transparent as well).
+  bool submitBoxes(bgfx::ViewId view, std::span<const BoxVertex> vertices, bool replace = false) const;
   bool submitCurves(bgfx::ViewId view, std::span<const CurveVertex> vertices) const;
   bool submitGlyphs(bgfx::ViewId view, std::span<const GlyphVertex> vertices,
                     const FontTextures& font) const;
   bool submitImages(bgfx::ViewId view, std::span<const ImageVertex> vertices,
                     bgfx::TextureHandle texture) const;
-  /// Copies `texture` (a render target as large as the view) over the whole view, without
-  /// blending. `width` and `height`: the view's size in the units of its projection.
-  bool submitBlit(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height) const;
+  /// Copies `texture` (a render target as large as the view) over the whole view; `blend`: lays
+  /// it over what is there. `width` and `height`: the view's size in the units of its projection.
+  bool submitBlit(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height, bool blend = false) const;
+  /// Where a render target's picture is in its texture (left, top, right, bottom): upside down
+  /// where the backend's textures start at the bottom row (OpenGL).
+  [[nodiscard]] static glm::vec4 renderTargetUv();
 
  private:
   bgfx::VertexLayout boxLayout_;

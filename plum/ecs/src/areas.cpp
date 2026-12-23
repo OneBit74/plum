@@ -13,6 +13,7 @@ void addEngineAreas(flecs::world& world) {
   addDescriptions(world, describeWidgets);
   addDescriptions(world, describeAccessibility);
   addDescriptions(world, describeNativeWindows);
+  addDescriptions(world, describeUiTextures);
   addDescriptions(world, describePersistence);
   addDescriptions(world, describeTemplates);
   addFieldWritten(world, [](flecs::entity entity) {

@@ -18,12 +18,12 @@ set(core
   stacking text_field theme themes ui_thread window_viewport)
 set(services
   access_kinds accessibility clone clone_detail core_reflection describe native_window persist_kinds
-  persistence reflection undo value_json widget_kind)
+  persistence reflection ui_texture undo value_json widget_kind)
 set(widgets widgets list_view selection table_view)
 set(templates
   behaviors behaviors_detail template_file template_folder template_nodes template_types
   template_update template_writer templates templates_reflection)
-set(top areas in_page_windows native_window_host ui)
+set(top areas in_page_windows native_window_host surface_scope ui ui_texture_host)
 
 set(core_uses core)
 set(services_uses core services)

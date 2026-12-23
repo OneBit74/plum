@@ -112,7 +112,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Native windows: a drop where windows overlap going to the bar in the window in front (now the first matching bar wins).
    2. *Embedding in games:*
       - `P2` The UI rendering into views the game chooses, between its own passes, instead of owning `bgfx::frame()`.
-      - `P2` Rendering the UI into a texture (world-space panels, in-game screens, post effects; the partial-redraw canvas is already a render target).
+      - `P3` UI in textures: mipmaps, for screens seen much smaller than they are; input methods and screen readers for a `UiTexture` (now only windows have them).
       - `P2` Custom shaders per UI element (materials).
    3. *Desktop:*
       - `P3` Files dropped from the OS: a highlight on the target while they are held over it (GLFW reports only the drop; needs own code per system).

@@ -324,6 +324,44 @@ TEST_F(SandboxTest, FilesDroppedOnTheFilesWindowAreNamed) {
   expectReport("files window opened$");
 }
 
+// A UI in a texture, used where its image is: in the middle of a stage, turned.
+TEST_F(SandboxTest, TheTurnedScreenTakesThePointerTheWheelAndKeys) {
+  ON_CALL(renderer, addTextureSurface(_)).WillByDefault(::testing::Return(TextureSurface{.surface = 5, .image = 50}));
+  click("ScreenOpen");
+  expectReport("screen window opened$");
+  frames(3);
+  // Where a control in the texture is in the window.
+  const auto onScreen = [this](const std::string& name) {
+    glm::mat3 shown{1.0F};
+    world.each([&](flecs::entity entity, const ShowsUiTexture&, const WorldTransform2D& placed) {
+      shown = entity.has<Interactive>() ? placed.matrix : shown;
+    });
+    return transformPoint(shown, at(name) - (glm::vec2{220, 130} * 0.5F));
+  };
+  drag(at("ScreenTurn"), at("ScreenTurn", {0.8F, 0.0F}));
+  click(onScreen("ScreenButton"));
+  expectReport("screen pressed 1$");
+  click(onScreen("ScreenField"));
+  type(U"hi");
+  press(Key::Enter);
+  expectReport("screen says \"hi\"$");
+  const auto offset = [this] {
+    float found = 0.0F;
+    world.each([&](const sandbox::Anchor& anchor, const ScrollContainer& scroll) {
+      found = anchor.name == "ScreenList" ? scroll.offset.y : found;
+    });
+    return found;
+  };
+  EXPECT_EQ(offset(), 0.0F);
+  wheel(onScreen("ScreenList"), -1.0F);
+  frames(20);
+  EXPECT_GT(offset(), 0.0F);
+  click("ScreenClose");
+  expectReport("screen window closed$");
+  frames(2);
+  EXPECT_EQ(world.count<UiTexture>(), 0);
+}
+
 TEST_F(SandboxTest, TheFilesWindowOpensTheSystemsDialogs) {
   click("FilesButton");
   frames(3);

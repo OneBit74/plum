@@ -68,6 +68,10 @@ struct ImageEntry {
 class ImageHandle {
  public:
   ImageHandle() = default;
+  /// A handle to an image that someone else keeps in the renderer, `size` logical pixels
+  /// large (a UiTexture's): letting go of it removes nothing. Once the image is removed it
+  /// draws nothing.
+  [[nodiscard]] static ImageHandle borrowed(ImageId image, glm::uvec2 size);
 
   /// The image to draw in a window with this many physical pixels per logical one
   /// (IRenderer::contentScale()): above 1 the file with twice the pixels, if there is one.

@@ -2751,6 +2751,54 @@ the highest `DrawOrder` layer in use, in front of the windows there. Title chang
   tabs open in such windows there.
 - Moving an entity under another window's root moves it to that window.
 
+### UI in a texture
+
+`ecs/ui_texture.hpp`. A UI can be drawn into a texture instead of a window: a screen in a
+game's world, a turned or tinted panel, a small preview. An entity with `UiTexture` is the
+root of a scene of its own, like a `NativeWindow`: it has no parent, its children are laid
+out in its `size`, and it has its own pointer, focus and scrolling. States and themes are
+the world's.
+
+```cpp
+const flecs::entity screen = world.entity();
+plum::compose(screen, plum::UiTexture{.size = {240, 140}, .contentScale = 2.0F},
+              plum::LayoutContainer{.padding = glm::vec4{12}, .gap = 8}, plum::surface(plum::ThemeColor::Window));
+plum::makeButton(screen, "Open the gate");
+// Where it is seen; any number of entities can show it.
+const flecs::entity shown = plum::spawn(panel, plum::ShowsUiTexture{screen}, plum::Interactive{}, plum::TakesWheel{});
+```
+
+| Component | Fields |
+|---|---|
+| `UiTexture` (data) | `size`: logical pixels. `contentScale` (1): pixels per logical pixel; more for a texture seen enlarged or on a fine screen. Changing one makes the texture anew. |
+| `ShowsUiTexture` (data) | `texture`: the `UiTexture`. Adds an `ImageVisual` and keeps its `image`; its `size` (the texture's, if zero), `tint`, `uv` and `slices` are yours. |
+
+`ui.draw` draws each texture that changed, whichever windows show it; one that did not
+change costs nothing. Deleting the entity frees the texture: what showed it shows nothing.
+
+**Input** comes from the program, before each `ui.update`:
+
+```cpp
+const plum::UiInput input = plum::uiInput(*window, seconds);
+ui.sendInput(screen, ui.pointerOn(shown, input.pointer));
+ui.update(root, input, renderer);
+```
+
+- `ui.sendInput(texture, pointer, events)` takes positions in the texture's logical pixels.
+  In a frame without a call its pointer is outside and no button is down.
+- `ui.pointerOn(shown, pointer)` turns the window's pointer into the texture's, however
+  `shown` is turned, scaled or cut by `uv`. As between windows, a press belongs to where it
+  began: one dragged onto the texture does nothing there, one that began on it is followed
+  outside. What covers `shown` takes the pointer. `shown` needs `Interactive`;
+  with `TakesWheel` the wheel scrolls the texture only and not what is around it.
+- `pointOnTexture(shown, point)` is the position alone. A game that shows the texture on a
+  mesh finds it itself, from the texture coordinate its ray hits times `UiTexture::size`.
+- `events` are its keys and text. Pass the window's on while they are meant for the texture,
+  for example while `shown` (with `Focusable`) has the window's focus:
+  `ui.focus().focused() == shown`. `ui.focus(screen)` is the texture's own `FocusManager`.
+- `ui.textureSurface(screen)` is the renderer's surface and image, for drawing it yourself.
+- Not yet: input methods and screen readers for what is in a texture.
+
 ### Accessibility
 
 `ecs/accessibility.hpp`, `accessibility/accessibility.hpp`. Screen readers (VoiceOver,
@@ -4744,10 +4792,31 @@ draws (and `addClip`, `viewportSize`, `contentScale`) to that window until the n
 draws every window begun in the frame in one GPU frame; a window whose draws did not
 change is not drawn into. `removeSurface(id)` before destroying the window.
 `requestScreenshot(done, id)` captures one window.
+
+**Drawing into a texture.** `addTextureSurface(size)` returns a `TextureSurface{surface,
+image}`: a surface without a window, and the image that shows what was drawn into it.
+
+```cpp
+const plum::TextureSurface screen = renderer.addTextureSurface({512, 256});  // pixels
+// Each frame:
+renderer.drawImage({.image = screen.image, .center = {300, 200}, .size = {256, 128}, .rotation = 0.3F});
+renderer.beginSurface(screen.surface, {512, 256}, 2.0F);  // 256 x 128 logical pixels
+renderer.drawText({.font = font.id(), .utf8 = "Level 3", .position = {20, 40}, .size = 24});
+renderer.beginSurface(plum::kMainSurface, window.framebufferSize(), window.contentScale());
+```
+
+It starts transparent. The image has the surface's size in pixels and is drawn like any
+other, on any surface but its own, before or after the draws into the texture. Partial
+redraws work in it as in a window: draws that did not change, and frames that do not begin
+it, cost nothing; when it did change, the places that show it are drawn again in the same
+frame. `beginSurface` with another size resizes it; the image's id stays.
+`removeSurface(id)` frees both. For a UI in a texture see [UI in a texture](#ui-in-a-texture).
+
 ## Assets: images and fonts
 
 - **Images:** `IImageCache::load(path)` loads PNG/JPEG/TGA/BMP once per path and returns an
-  `ImageHandle` (reference-counted; the last copy frees the image). `add(ImageData)`
+  `ImageHandle` (reference-counted; the last copy frees the image; `ImageHandle::borrowed(id,
+  size)` is one for an image that something else frees). `add(ImageData)`
   uploads generated pixels (`makeImage(w, h, rgba)`). Small images share atlas pages and draw
   in one batch. Failures give the placeholder checkerboard.
 - **Images for fine screens:** put `name@2x.png`, the same picture with twice the pixels, beside

@@ -41,6 +41,7 @@ class MockRenderer : public IRenderer {
   MOCK_METHOD(bool, removeImage, (ImageId), (override));
   MOCK_METHOD(void, beginFrame, (FramebufferSize, float), (override));
   MOCK_METHOD(SurfaceId, addSurface, (IWindow&), (override));
+  MOCK_METHOD(TextureSurface, addTextureSurface, (FramebufferSize), (override));
   MOCK_METHOD(void, removeSurface, (SurfaceId), (override));
   MOCK_METHOD(void, beginSurface, (SurfaceId, FramebufferSize, float), (override));
   MOCK_METHOD(SurfaceId, currentSurface, (), (const, override));

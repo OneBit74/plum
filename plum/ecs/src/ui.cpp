@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
+#include <optional>
+#include <utility>
 #include <variant>
 #include <vector>
 
@@ -22,6 +24,7 @@
 #include "entity_tree_walk.hpp"
 #include "in_page_windows.hpp"
 #include "native_window_host.hpp"
+#include "ui_texture_host.hpp"
 #include "widgets/widget_parts.hpp"
 
 namespace plum {
@@ -57,7 +60,7 @@ std::vector<flecs::entity> layoutRoots(flecs::entity root) {
 }
 
 UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard)
-    : natives_(std::make_unique<detail::NativeWindowHost>()) {
+    : natives_(std::make_unique<detail::NativeWindowHost>()), textures_(std::make_unique<detail::UiTextureHost>()) {
   registerSceneComponents(world);
   registerInteractionComponents(world);
   registerLayoutComponents(world);
@@ -70,6 +73,7 @@ UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard)
   registerAccessibilityComponents(world);
   registerUiThreadComponents(world);
   registerNativeWindowComponents(world);
+  registerUiTextureComponents(world);
   registerPersistenceComponents(world);
   registerBehaviorComponents(world);
   poster_ = uiPoster(world);
@@ -100,6 +104,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   detail::setAccessConnected(world, accessConnected());
   updateWorldState(root, input.seconds, renderer);
   syncNativeWindows(root, renderer);
+  textures_->sync(world, renderer);
   updateModals(world);  // modals onto the top layer, before anything picks
 
   std::vector<Frame> frames = windowFrames(root, input, renderer);
@@ -177,7 +182,7 @@ void UiSystem::updateWorldState(flecs::entity root, float seconds, IRenderer& re
   }
 }
 
-// The main window, then the native ones, each with its input and its size (layout, popups
+// The main window, then the native ones and the textures, each with its input and its size (layout, popups
 // and keep-in-view read it from the window's root).
 std::vector<UiSystem::Frame> UiSystem::windowFrames(flecs::entity root, const UiInput& input, IRenderer& renderer) {
   std::vector<Frame> frames;
@@ -213,6 +218,21 @@ std::vector<UiSystem::Frame> UiSystem::windowFrames(flecs::entity root, const Ui
                       .window = native.window.get(),
                       .pointer = std::move(pointer),
                       .events = events,
+                      .withoutEscape = {},
+                      .rawEvents = false,
+                      .blocked = false,
+                      .rawDown = false});
+  });
+  textures_->each(root.world(), [&](flecs::entity entity, detail::UiTextureHost::Texture& texture) {
+    texture.current = std::exchange(texture.sent, {});
+    WindowViewport& viewport = entity.ensure<WindowViewport>();
+    viewport.size = texture.applied.size;
+    viewport.screenOrigin = glm::vec2{-1e6F};  // on no screen: nothing is dragged from or to a window
+    frames.push_back({.root = entity,
+                      .input = texture.input.get(),
+                      .window = nullptr,
+                      .pointer = texture.current.pointer,
+                      .events = texture.current.events,
                       .withoutEscape = {},
                       .rawEvents = false,
                       .blocked = false,
@@ -374,6 +394,7 @@ void UiSystem::applyDevChanges(flecs::entity root, IRenderer& renderer) {
   updateBehaviors(world);
   std::vector<flecs::entity> roots{root};
   natives_->each(world, [&roots](flecs::entity entity, const auto&) { roots.push_back(entity); });
+  textures_->each(world, [&roots](flecs::entity entity, const auto&) { roots.push_back(entity); });
   addDevRoots(roots);
   updateBindings(world);  // a bound widget's field changed: its State follows
   layOutAndPlaceWidgets(roots, renderer, true);
@@ -404,7 +425,79 @@ std::optional<SurfaceId> UiSystem::nativeSurface(flecs::entity entity) const {
 
 FocusManager* UiSystem::focus(flecs::entity window) {
   const detail::NativeWindowHost::Window* native = natives_->find(window);
-  return native != nullptr ? &native->input->focus : nullptr;
+  if (native != nullptr) {
+    return &native->input->focus;
+  }
+  const detail::UiTextureHost::Texture* texture = textures_->find(window);
+  return texture != nullptr ? &texture->input->focus : nullptr;
+}
+
+void UiSystem::sendInput(flecs::entity texture, PointerState pointer, std::span<const InputEvent> events) {
+  textures_->send(texture, {.pointer = std::move(pointer), .events = {events.begin(), events.end()}});
+}
+
+std::optional<TextureSurface> UiSystem::textureSurface(flecs::entity texture) const {
+  const detail::UiTextureHost::Texture* made = textures_->find(texture);
+  return made != nullptr && made->image ? std::optional{made->target} : std::nullopt;
+}
+
+const detail::WindowInput& UiSystem::inputOf(flecs::entity entity) const {
+  const flecs::entity root = windowRootOf(entity);
+  if (const detail::NativeWindowHost::Window* native = natives_->find(root)) {
+    return *native->input;
+  }
+  const detail::UiTextureHost::Texture* texture = textures_->find(root);
+  return texture != nullptr ? *texture->input : main_;
+}
+
+PointerState UiSystem::pointerOn(flecs::entity shown, const PointerState& pointer) const {
+  const std::optional<glm::vec2> position = pointOnTexture(shown, pointer.position);
+  if (!position) {
+    return {};
+  }
+  const flecs::entity root = windowRootOf(shown);
+  // Where a point of the window is on the texture, if it reaches it.
+  const auto hit = [&](glm::vec2 point) {
+    return pointer.inside && pickTopmost(root, point) == shown ? pointOnTexture(shown, point) : std::nullopt;
+  };
+  PointerState on{.position = *position, .inside = hit(pointer.position).has_value(), .modifiers = pointer.modifiers};
+  // Its presses only: one begun elsewhere and dragged over it is not one here, and one begun
+  // here goes on outside.
+  bool down = shown.has<Pressed>();
+  for (const PointerButtonEvent& event : buttonTransitions(pointer, inputOf(shown).primaryWasDown)) {
+    if (event.down) {
+      if (const std::optional<glm::vec2> at = hit(event.position)) {
+        on.buttonEvents.push_back({true, *at, event.modifiers});
+        on.pressPosition = at;
+        on.inside = true;  // the press counts, even if the pointer has left since
+        down = true;
+      }
+    } else if (down) {
+      on.buttonEvents.push_back({false, pointOnTexture(shown, event.position).value_or(*position), event.modifiers});
+      down = false;
+    }
+  }
+  on.primaryDown = down;
+  if (on.inside) {
+    on.wheel = pointer.wheel;
+    on.middleDown = pointer.middleDown;
+  }
+  for (const glm::vec2 press : pointer.secondaryPresses) {
+    if (const std::optional<glm::vec2> at = hit(press)) {
+      on.secondaryPresses.push_back(*at);
+    }
+  }
+  for (const PointerButtonEvent& event : pointer.middleEvents) {
+    if (const std::optional<glm::vec2> at = hit(event.position)) {
+      on.middleEvents.push_back({event.down, *at, event.modifiers});
+    }
+  }
+  for (const FileDrop& drop : pointer.fileDrops) {
+    if (const std::optional<glm::vec2> at = hit(drop.position)) {
+      on.fileDrops.push_back({drop.paths, *at});
+    }
+  }
+  return on;
 }
 
 float UiSystem::nextFrameIn(const flecs::world& world) {
@@ -466,6 +559,7 @@ void UiSystem::draw(flecs::entity root, IRenderer& renderer) {
   PLUM_ZONE_SCOPED_N("UiSystem::draw");
   submitDrawables(root, renderer);
   natives_->draw(root.world(), renderer);
+  textures_->draw(root.world(), renderer);
 #if PLUM_DEV_TOOLS
   if (dev_ != nullptr) {
     dev_->afterDraw(*this, root, renderer);

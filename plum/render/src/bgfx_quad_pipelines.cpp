@@ -340,30 +340,32 @@ void QuadPipelines::bindClips() const {
   bgfx::setTexture(3, clipsSampler_, table.texture, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
 }
 
-bool QuadPipelines::submitBlit(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height) const {
-  // Render targets start at the bottom row where the backend's textures do (OpenGL).
-  const bool flip = bgfx::getCaps()->originBottomLeft;
-  const float top = flip ? 1.0F : 0.0F;
-  const float bottom = flip ? 0.0F : 1.0F;
-  const std::array<ImageVertex, 4> quad{{{0.0F, 0.0F, 0.0F, top, 0xffffffffU},
-                                         {width, 0.0F, 1.0F, top, 0xffffffffU},
-                                         {width, height, 1.0F, bottom, 0xffffffffU},
-                                         {0.0F, height, 0.0F, bottom, 0xffffffffU}}};
+glm::vec4 QuadPipelines::renderTargetUv() {
+  return bgfx::getCaps()->originBottomLeft ? glm::vec4{0.0F, 1.0F, 1.0F, 0.0F} : glm::vec4{0.0F, 0.0F, 1.0F, 1.0F};
+}
+
+bool QuadPipelines::submitBlit(bgfx::ViewId view, bgfx::TextureHandle texture, float width, float height,
+                               bool blend) const {
+  const glm::vec4 uv = renderTargetUv();
+  const std::array<ImageVertex, 4> quad{{{0.0F, 0.0F, uv.x, uv.y, 0xffffffffU},
+                                         {width, 0.0F, uv.z, uv.y, 0xffffffffU},
+                                         {width, height, uv.z, uv.w, 0xffffffffU},
+                                         {0.0F, height, uv.x, uv.w, 0xffffffffU}}};
   if (!setQuadGeometry(std::span<const ImageVertex>{quad}, imageLayout_)) {
     return false;
   }
   bgfx::setTexture(0, imageSampler_, texture, BGFX_SAMPLER_POINT | BGFX_SAMPLER_UVW_CLAMP);
-  bgfx::setState(BGFX_STATE_WRITE_RGB | BGFX_STATE_WRITE_A);  // a copy: no blending
+  bgfx::setState(blend ? kPremultipliedBlendState : kReplaceState);
   bindClips();
   bgfx::submit(view, imageProgram_);
   return true;
 }
 
-bool QuadPipelines::submitBoxes(bgfx::ViewId view, std::span<const BoxVertex> vertices) const {
+bool QuadPipelines::submitBoxes(bgfx::ViewId view, std::span<const BoxVertex> vertices, bool replace) const {
   if (!setQuadGeometry(vertices, boxLayout_)) {
     return false;
   }
-  bgfx::setState(kPremultipliedBlendState);
+  bgfx::setState(replace ? kReplaceState : kPremultipliedBlendState);
   bindClips();
   bgfx::submit(view, boxProgram_);
   return true;

@@ -11,6 +11,7 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
+#include "surface_scope.hpp"
 #include "widgets/widget_parts.hpp"
 
 namespace plum::detail {
@@ -208,15 +209,11 @@ void NativeWindowHost::draw(const flecs::world& world, IRenderer& renderer) {
   if (windows_.empty()) {
     return;
   }
-  // The main window is begun again with the size it had: viewport x scale.
-  const SurfaceId before = renderer.currentSurface();
-  const float mainScale = renderer.contentScale();
-  const glm::vec2 mainSize = glm::round(renderer.viewportSize() * mainScale);
+  const SurfaceScope before(renderer);
   each(world, [&renderer](flecs::entity entity, Window& native) {
     renderer.beginSurface(native.surface, native.window->framebufferSize(), native.window->contentScale());
     submitDrawables(entity, renderer);
   });
-  renderer.beginSurface(before, {static_cast<int>(mainSize.x), static_cast<int>(mainSize.y)}, mainScale);
 }
 
 }  // namespace plum::detail
