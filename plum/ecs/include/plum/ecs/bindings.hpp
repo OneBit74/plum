@@ -313,7 +313,7 @@ void bindEach(flecs::entity container, State<std::vector<T>> items, KeyFn key, M
   if constexpr (std::invocable<MakeRow, flecs::entity, State<T>, State<std::size_t>>) {
     make = std::move(makeRow);
   } else {
-    make = [makeRow = std::move(makeRow)](flecs::entity c, State<T> item, State<std::size_t>) {
+    make = [makeRow = std::move(makeRow)](flecs::entity c, State<T> item, const State<std::size_t>&) {
       return makeRow(c, std::move(item));
     };
   }
