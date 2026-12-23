@@ -53,9 +53,18 @@ include(PlumShaders)
 include(PlumApp)
 include(PlumDependencies)
 
-# What a program using PLUM has to pass on (plum_package; PlumConfig.cmake has the same list).
-set(PLUM_NOTICES "${PROJECT_SOURCE_DIR}/licenses" "${PROJECT_SOURCE_DIR}/LICENSE" "${PROJECT_SOURCE_DIR}/THIRD_PARTY.md"
-  "${PLUM_CROSS_DEPENDENCIES_PREFIX}/share/licenses/plum/libcxx.txt")
+# What a program using PLUM has to pass on (plum_package; PlumConfig.cmake makes the same list).
+set(PLUM_NOTICE_OPTIONS)
+if(PLUM_ACCESSKIT)
+  list(APPEND PLUM_NOTICE_OPTIONS accesskit)
+endif()
+if(PLUM_ENABLE_PROFILING)
+  list(APPEND PLUM_NOTICE_OPTIONS profiling)
+endif()
+plum_collect_notices(PLUM_NOTICES "${PROJECT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}/notices" OPTIONS ${PLUM_NOTICE_OPTIONS})
+if(NOT PROJECT_IS_TOP_LEVEL)
+  set(PLUM_NOTICES "${PLUM_NOTICES}" PARENT_SCOPE)  # for plum_package() in the project that added this one
+endif()
 
 enable_testing()
 

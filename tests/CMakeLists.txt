@@ -145,6 +145,11 @@ add_test(NAME license_headers
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
           -P ${CMAKE_CURRENT_SOURCE_DIR}/check_license_headers.cmake)
 
+# The licence notices are from the sources that are pinned now (tools/notices.sh).
+add_test(NAME notices_current
+  COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/notices
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/check_notices.cmake)
+
 # The files of plum/ecs use only the layers under them.
 add_test(NAME ecs_layers
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}

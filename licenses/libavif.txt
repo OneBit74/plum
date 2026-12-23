@@ -385,3 +385,15 @@ DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY
 THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+================================================================================
+
+Copyright 2020 Joe Drago. All rights reserved.
+Copyright 2019 Joe Drago. All rights reserved.
+Copyright 2023 Google LLC
+Copyright 2020 Google LLC
+Copyright 2021 Joe Drago. All rights reserved.
+Copyright 2022 Google LLC
+Copyright 2024 Brad Hards. All rights reserved.
+Copyright 2024 Google LLC
+SPDX-License-Identifier: BSD-2-Clause

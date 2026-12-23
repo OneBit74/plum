@@ -1,0 +1,216 @@
+{
+ "about": "What a program made with PLUM contains from others. tools/notices.sh reads this and writes the texts, lock.json and the tables of THIRD_PARTY.md; cmake/PlumNotices.cmake picks what a program needs.",
+ "components": [
+  {"group": "Libraries", "name": "bgfx, bx, bimg", "license": "BSD-2-Clause", "texts": ["bgfx-bx-bimg.txt"], "archives": ["bgfx", "bx", "bimg", "bimg_decode"]},
+  {"group": "Libraries", "name": "flecs (with `nix/flecs-type-name-buffer.patch`)", "license": "MIT", "texts": ["flecs.txt"], "archives": ["flecs_static"]},
+  {"group": "Libraries", "name": "Fruit, Copyright 2014 Google Inc. (with `nix/fruit-holder-move.patch`)", "license": "Apache-2.0", "texts": ["Apache-2.0.txt"], "archives": ["fruit"]},
+  {"group": "Libraries", "name": "glm", "license": "MIT", "texts": ["glm.txt"]},
+  {"group": "Libraries", "name": "FreeType", "license": "FreeType License (its other choice is the GPL)", "texts": ["freetype-FTL.txt"], "archives": ["freetype"]},
+  {"group": "Libraries", "name": "HarfBuzz, with ucdn and fasthash in it", "license": "Old MIT, ISC, MIT", "texts": ["harfbuzz.txt"], "archives": ["harfbuzz"]},
+  {"group": "Libraries", "name": "libunibreak", "license": "Zlib", "texts": ["libunibreak.txt"], "archives": ["unibreak"]},
+  {"group": "Libraries", "name": "GLFW (Linux: with `nix/glfw-x11-wait-timeout.patch`), with SDL's gamepad list in it", "license": "Zlib", "texts": ["glfw.txt"], "platforms": ["macos", "linux", "windows"], "archives": ["glfw3"]},
+  {"group": "Libraries", "name": "AccessKit (accesskit-c)", "license": "MIT (or Apache-2.0), parts BSD-3-Clause from Chromium", "texts": ["accesskit-MIT.txt", "accesskit-chromium.txt", "accesskit-AUTHORS.txt"], "platforms": ["macos", "linux", "windows"], "option": "accesskit", "archives": ["accesskit"]},
+  {"group": "Libraries", "name": "Tracy", "license": "BSD-3-Clause", "texts": ["tracy.txt"], "platforms": ["macos", "linux", "windows"], "option": "profiling"},
+  {"group": "Libraries", "name": "Slug shader code, ported in `plum/render/shaders/fs_text.sc`. Slug shader code Copyright 2017 by Eric Lengyel.", "license": "MIT", "texts": ["Slug-LICENSE-MIT.txt"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "astc-encoder", "license": "Apache-2.0", "texts": ["astc-encoder.txt", "Apache-2.0.txt"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "dav1d", "license": "BSD-2-Clause", "texts": ["dav1d.txt"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "libavif, with libyuv in it", "license": "BSD-2-Clause, BSD-3-Clause", "texts": ["libavif.txt"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "lodepng", "license": "Zlib", "texts": ["lodepng.txt"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "miniz", "license": "MIT", "texts": ["miniz.txt"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "simple-svg", "license": "BSD-2-Clause", "texts": ["simple-svg.txt"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "simplewebp", "license": "BSD-3-Clause", "texts": ["simplewebp.txt"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "stb_image, stb_image_resize2", "license": "MIT (or public domain)", "texts": ["stb.txt"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "tinyexr, with OpenEXR code in it", "license": "BSD-3-Clause", "texts": ["tinyexr.txt"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "Number formatting by Milo Yip", "license": "MIT", "texts": ["bx-dtoa.txt"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "dirent", "license": "MIT", "texts": ["bx-dirent.txt"], "platforms": ["windows"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "h264.h", "license": "MIT", "texts": ["h264.txt"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "bgfx's Metal renderer", "license": "BSD-2-Clause", "texts": ["bgfx-metal.txt"], "platforms": ["macos"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "metal-cpp", "license": "Apache-2.0", "texts": ["metal-cpp.txt", "Apache-2.0.txt"], "platforms": ["macos"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "Khronos' Vulkan headers", "license": "MIT (or Apache-2.0)", "texts": ["khronos-vulkan.txt"], "platforms": ["macos", "linux", "windows"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "Khronos' OpenGL and OpenGL ES headers", "license": "MIT, one Apache-2.0", "texts": ["khronos-opengl.txt", "Apache-2.0.txt"], "platforms": ["linux", "windows", "web"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "Khronos' EGL headers", "license": "Apache-2.0", "texts": ["khronos-egl.txt", "Apache-2.0.txt"], "platforms": ["linux"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "WebGPU header (from Dawn)", "license": "BSD-3-Clause", "texts": ["webgpu-headers.txt"], "platforms": ["macos", "linux"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "RenderDoc's header", "license": "MIT", "texts": ["renderdoc.txt"], "platforms": ["linux", "windows"]},
+  {"group": "Inside bgfx, bx and bimg", "name": "DirectX-Headers", "license": "MIT", "texts": ["directx-headers.txt"], "platforms": ["linux", "windows"]},
+  {"group": "Inside the other libraries", "name": "FreeType's BDF and PCF drivers, zlib, code from HarfBuzz", "license": "MIT-like, Zlib, Old MIT", "texts": ["freetype-parts.txt"]},
+  {"group": "Inside the other libraries", "name": "flecs' HTTP server (EmbeddableWebServer), number formatting (stm32tpl), wyhash", "license": "BSD-2-Clause, MIT, public domain", "texts": ["flecs-bundled.txt"]},
+  {"group": "Inside the other libraries", "name": "AccessKit's Rust crates and Rust's standard library", "license": "mostly MIT, some Zlib, BSD and Unicode; each named in the text", "texts": ["accesskit-rust-macos.txt"], "platforms": ["macos"], "option": "accesskit"},
+  {"group": "Inside the other libraries", "name": "AccessKit's Rust crates and Rust's standard library", "license": "mostly MIT, some Zlib, BSD and Unicode; each named in the text", "texts": ["accesskit-rust-linux.txt"], "platforms": ["linux"], "option": "accesskit"},
+  {"group": "Inside the other libraries", "name": "AccessKit's Rust crates and Rust's standard library", "license": "mostly MIT, some Zlib, BSD and Unicode; each named in the text", "texts": ["accesskit-rust-windows.txt"], "platforms": ["windows"], "option": "accesskit"},
+  {"group": "Inside the other libraries", "name": "Tracy's LZ4, concurrentqueue, SPSCQueue, rpmalloc, libbacktrace", "license": "BSD-2-Clause, MIT, public domain, BSD-3-Clause", "texts": ["tracy-bundled.txt"], "platforms": ["macos", "linux", "windows"], "option": "profiling"},
+  {"group": "Compilers' runtime libraries", "name": "LLVM's libc++, libc++abi, libunwind, compiler-rt", "license": "Apache-2.0 with LLVM exception; tables from Unicode", "texts": ["llvm-runtimes.txt"], "platforms": ["linux-portable", "windows", "web"]},
+  {"group": "Compilers' runtime libraries", "name": "mingw-w64's runtime and winpthreads", "license": "several, permissive", "texts": ["mingw-w64.txt"], "platforms": ["windows"]},
+  {"group": "Compilers' runtime libraries", "name": "Emscripten, with musl and its GLFW port", "license": "MIT", "texts": ["emscripten.txt"], "platforms": ["web"]},
+  {"group": "Only in PLUM's packages", "name": "bimg_encode (PLUM does not link it): libsquish, etc1, etcpak, NVIDIA Texture Tools, pvrtc, edtaa3, iqa", "license": "MIT, Apache-2.0, BSD", "texts": ["bimg-encode.txt", "Apache-2.0.txt"], "platforms": ["linux-portable", "windows", "web"], "package_only": true, "archives": ["bimg_encode"]}
+ ],
+ "texts": {
+  "Apache-2.0.txt": [
+   {"source": "fruit-src", "file": "COPYING"}
+  ],
+  "accesskit-AUTHORS.txt": [
+   {"source": "accesskit-c-src", "file": "AUTHORS"}
+  ],
+  "accesskit-MIT.txt": [
+   {"source": "accesskit-c-src", "file": "LICENSE-MIT"}
+  ],
+  "accesskit-chromium.txt": [
+   {"source": "accesskit-c-src", "file": "LICENSE.chromium"}
+  ],
+  "accesskit-rust-linux.txt": [
+   {"rust": "linux"}
+  ],
+  "accesskit-rust-macos.txt": [
+   {"rust": "macos"}
+  ],
+  "accesskit-rust-windows.txt": [
+   {"rust": "windows"}
+  ],
+  "astc-encoder.txt": [
+   {"source": "bimg-src", "headers": ["3rdparty/astc-encoder/source/*", "3rdparty/astc-encoder/include/*"], "match": "Copyright"}
+  ],
+  "bgfx-bx-bimg.txt": [
+   {"source": "bgfx-src", "file": "LICENSE"}
+  ],
+  "bgfx-metal.txt": [
+   {"source": "bgfx-src", "headers": ["src/renderer_mtl.cpp", "src/renderer_mtl.h"], "match": "Attila Kocsis"},
+   {"source": "bgfx-src", "file": "LICENSE", "between": ["Redistribution and use", "DAMAGE."], "last": true}
+  ],
+  "bimg-encode.txt": [
+   {"source": "bimg-src", "file": "3rdparty/libsquish/LICENSE"},
+   {"source": "bimg-src", "file": "3rdparty/etc1/LICENSE"},
+   {"source": "bimg-src", "file": "3rdparty/etcpak/LICENSE.txt"},
+   {"source": "bimg-src", "file": "3rdparty/nvtt/NVIDIA_Texture_Tools_LICENSE.txt"},
+   {"source": "bimg-src", "file": "3rdparty/pvrtc/LICENSE.TXT"},
+   {"source": "bimg-src", "file": "3rdparty/edtaa3/LICENSE.md"},
+   {"source": "bimg-src", "file": "3rdparty/iqa/LICENSE"},
+   {"source": "bimg-src", "headers": ["3rdparty/libsquish/*", "3rdparty/etc1/*", "3rdparty/nvtt/**/*.h", "3rdparty/nvtt/**/*.cpp", "3rdparty/edtaa3/*", "3rdparty/iqa/**/*.[ch]"]},
+   {"source": "bimg-src", "headers": ["src/image_cubemap_filter.cpp"], "match": "Dario"},
+   {"source": "bimg-src", "file": "LICENSE", "between": ["Redistribution and use", "DAMAGE."], "last": true}
+  ],
+  "bx-dirent.txt": [
+   {"source": "bx-src", "headers": ["include/compat/msvc/dirent.h"]},
+   {"source": "bgfx-src", "file": "3rdparty/directx-headers/LICENSE", "between": ["Permission is hereby granted", "SOFTWARE"], "last": true}
+  ],
+  "bx-dtoa.txt": [
+   {"source": "bx-src", "headers": ["src/dtoa.cpp"], "match": "Milo Yip"}
+  ],
+  "dav1d.txt": [
+   {"source": "bimg-src", "file": "3rdparty/dav1d/LICENSE"},
+   {"source": "bimg-src", "headers": ["3rdparty/dav1d/src/*", "3rdparty/dav1d/include/**/*.h"]}
+  ],
+  "directx-headers.txt": [
+   {"source": "bgfx-src", "file": "3rdparty/directx-headers/LICENSE"}
+  ],
+  "emscripten.txt": [
+   {"source": "emscripten", "file": "LICENSE"},
+   {"source": "emscripten", "file": "system/lib/libc/musl/COPYRIGHT"}
+  ],
+  "flecs-bundled.txt": [
+   {"source": "flecs-src", "headers": ["src/**/*.c"], "match": "EmbeddableWebServer"},
+   {"source": "flecs-src", "headers": ["src/datastructures/strbuf.c"], "match": "Gusev"},
+   {"url": "https://raw.githubusercontent.com/antongus/stm32tpl/74c21ca04f3573f96bdedc53730261cbb9d728b3/ftoa.c", "headers": true, "match": "Gusev"},
+   {"source": "flecs-src", "headers": ["src/datastructures/hash.c"], "match": "wyhash"}
+  ],
+  "flecs.txt": [
+   {"source": "flecs-src", "file": "LICENSE"}
+  ],
+  "freetype-FTL.txt": [
+   {"source": "freetype", "file": "docs/FTL.TXT"}
+  ],
+  "freetype-parts.txt": [
+   {"source": "freetype", "file": "LICENSE.TXT"},
+   {"source": "freetype", "headers": ["src/bdf/*.[ch]", "src/pcf/*.[ch]", "src/base/fthash.c", "include/freetype/internal/fthash.h", "src/autofit/ft-hb*.[ch]", "src/autofit/hb-*.h", "src/gzip/zlib.h"], "exclude": "The FreeType Project|LICENSE.TXT"},
+   {"source": "freetype", "headers": ["src/psaux/*.[ch]", "src/winfonts/*.[ch]"], "match": "Adobe|Codeweavers"}
+  ],
+  "glfw.txt": [
+   {"source": "glfw", "file": "LICENSE.md"},
+   {"source": "glfw", "headers": ["src/mappings.h"], "match": "Sam Lantinga"},
+   {"source": "glfw", "headers": ["src/window.c"], "match": "Torsten Walluhn"}
+  ],
+  "glm.txt": [
+   {"source": "glm", "file": "copying.txt"}
+  ],
+  "h264.txt": [
+   {"source": "bgfx-src", "headers": ["3rdparty/h264/h264.h"], "match": "Permission is hereby granted"}
+  ],
+  "harfbuzz.txt": [
+   {"source": "harfbuzz", "file": "COPYING"},
+   {"source": "harfbuzz", "headers": ["src/hb-ucd.cc", "src/hb-algs.hh"], "match": "Goronzy|Zilong"},
+   {"source": "harfbuzz", "headers": ["src/hb-ot-layout-base-table.hh"], "match": "Elie Roux"}
+  ],
+  "khronos-egl.txt": [
+   {"source": "bgfx-src", "headers": ["3rdparty/khronos/EGL/*.h"]}
+  ],
+  "khronos-opengl.txt": [
+   {"source": "bgfx-src", "headers": ["3rdparty/khronos/KHR/*.h", "3rdparty/khronos/gl/*.h", "3rdparty/khronos/wgl/*.h", "3rdparty/khronos/GLES2/*.h", "3rdparty/khronos/GLES3/*.h"]},
+   {"source": "bgfx-src", "file": "3rdparty/directx-headers/LICENSE", "between": ["Permission is hereby granted", "SOFTWARE"], "last": true}
+  ],
+  "khronos-vulkan.txt": [
+   {"source": "bgfx-src", "headers": ["3rdparty/khronos/vulkan-local/vulkan*.h", "3rdparty/khronos/vulkan-local/vk_platform.h", "3rdparty/khronos/vulkan-local/vk_video/*.h"]},
+   {"source": "bgfx-src", "file": "3rdparty/directx-headers/LICENSE", "between": ["Permission is hereby granted", "SOFTWARE"], "last": true}
+  ],
+  "libavif.txt": [
+   {"source": "bimg-src", "file": "3rdparty/libavif/LICENSE"},
+   {"source": "bimg-src", "headers": ["3rdparty/libavif/src/*.c"], "match": "Google LLC|Brad Hards|Joe Drago"}
+  ],
+  "libunibreak.txt": [
+   {"source": "libunibreak", "file": "LICENCE"}
+  ],
+  "llvm-runtimes.txt": [
+   {"source": "libcxx", "file": "libcxx/LICENSE.TXT"},
+   {"source": "libcxx", "file": "libcxxabi/LICENSE.TXT"},
+   {"source": "emscripten", "file": "system/lib/libunwind/LICENSE.TXT"},
+   {"source": "emscripten", "file": "system/lib/compiler-rt/LICENSE.TXT"},
+   {"source": "libcxx", "headers": ["libcxx/include/__format/*.h"], "match": "Unicode, Inc"}
+  ],
+  "lodepng.txt": [
+   {"source": "bimg-src", "file": "3rdparty/lodepng/LICENSE"}
+  ],
+  "metal-cpp.txt": [
+   {"source": "bgfx-src", "headers": ["3rdparty/metal-cpp/metal.hpp"]}
+  ],
+  "mingw-w64.txt": [
+   {"source": "llvm-mingw", "file": "x86_64-w64-mingw32/share/mingw32/COPYING.MinGW-w64-runtime.txt"},
+   {"source": "llvm-mingw", "file": "x86_64-w64-mingw32/share/mingw32/COPYING.winpthreads.txt"}
+  ],
+  "miniz.txt": [
+   {"source": "bimg-src", "file": "3rdparty/tinyexr/deps/miniz/LICENSE"},
+   {"source": "bimg-src", "headers": ["3rdparty/tinyexr/deps/miniz/miniz.*"], "match": "Raiber"}
+  ],
+  "renderdoc.txt": [
+   {"source": "bgfx-src", "headers": ["3rdparty/renderdoc/renderdoc_app.h"]}
+  ],
+  "simple-svg.txt": [
+   {"source": "bimg-src", "file": "3rdparty/simple-svg/LICENSE"}
+  ],
+  "simplewebp.txt": [
+   {"source": "bimg-src", "file": "3rdparty/simplewebp/LICENSE.md"}
+  ],
+  "stb.txt": [
+   {"source": "bimg-src", "file": "3rdparty/stb/LICENSE"}
+  ],
+  "tinyexr.txt": [
+   {"source": "bimg-src", "file": "3rdparty/tinyexr/LICENSE"},
+   {"source": "bimg-src", "headers": ["3rdparty/tinyexr/tinyexr.h"], "match": "Industrial Light"}
+  ],
+  "tracy-bundled.txt": [
+   {"source": "tracy", "headers": ["public/common/tracy_lz4.*", "public/client/tracy_concurrentqueue.h", "public/client/tracy_SPSCQueue.h", "public/client/tracy_rpmalloc.*"]},
+   {"source": "tracy", "file": "public/libbacktrace/LICENSE"},
+   {"source": "tracy", "headers": ["public/libbacktrace/*"]}
+  ],
+  "tracy.txt": [
+   {"source": "tracy", "file": "LICENSE"}
+  ],
+  "webgpu-headers.txt": [
+   {"source": "bgfx-src", "headers": ["3rdparty/dawn/include/webgpu/webgpu.h"]}
+  ]
+ },
+ "handwritten": ["Slug-LICENSE-MIT.txt", "MIT-0.txt"],
+ "crates": {
+  "targets": {"macos": ["aarch64-apple-darwin"], "linux": ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"], "windows": ["x86_64-pc-windows-gnullvm"]},
+  "licenses": ["MIT", "Zlib", "MIT OR Apache-2.0", "Apache-2.0 OR MIT", "MIT/Apache-2.0", "Apache-2.0/MIT", "Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT", "(MIT OR Apache-2.0) AND Unicode-DFS-2016", "0BSD OR MIT OR Apache-2.0", "MIT OR Zlib OR Apache-2.0", "Unlicense OR MIT"],
+  "from_repository": {"accesskit": ["LICENSE-MIT", "LICENSE.chromium", "AUTHORS"], "objc": ["LICENSE.txt"], "objc2-encode": ["LICENSE.md", "LICENSE.txt@4fc083f1c6d6784577e38b0ee8dbd344481e2fd2"]},
+  "only_names_the_mit_licence": ["siphasher"]
+ },
+ "inputs_without_notices": {"nixpkgs-wine": "runs the Windows tests", "flake-utils": "part of the build", "bgfx-cmake": "part of the build"}
+}
