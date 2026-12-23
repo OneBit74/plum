@@ -12,10 +12,6 @@
 
 include(CMakeFindDependencyMacro)
 
-# What a program using PLUM has to pass on, for plum_package().
-set(PLUM_NOTICES "${PACKAGE_PREFIX_DIR}/share/doc/plum/licenses" "${PACKAGE_PREFIX_DIR}/share/doc/plum/LICENSE"
-  "${PACKAGE_PREFIX_DIR}/share/doc/plum/THIRD_PARTY.md" "${PACKAGE_PREFIX_DIR}/share/licenses/plum/libcxx.txt")
-
 # PLUM uses no C++ modules, and nix's clang on macOS and Emscripten cannot look for them (no
 # working clang-scan-deps). A project that uses modules sets this itself before find_package.
 if((APPLE OR EMSCRIPTEN) AND NOT DEFINED CMAKE_CXX_SCAN_FOR_MODULES)
@@ -77,4 +73,8 @@ include("${CMAKE_CURRENT_LIST_DIR}/PlumTargets.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/PlumTemplates.cmake")  # plum_add_templates()
 include("${CMAKE_CURRENT_LIST_DIR}/PlumShaders.cmake")    # plum_add_shaders()
 include("${CMAKE_CURRENT_LIST_DIR}/PlumApp.cmake")        # plum_program(), plum_add_assets(), plum_package()
+
+# What a program using PLUM has to pass on, for plum_package().
+plum_collect_notices(PLUM_NOTICES "${PACKAGE_PREFIX_DIR}/share/doc/plum" "${CMAKE_CURRENT_BINARY_DIR}/plum_notices"
+  OPTIONS @PLUM_NOTICE_OPTIONS@)
 check_required_components(Plum)

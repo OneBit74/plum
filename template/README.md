@@ -107,5 +107,5 @@ guide, "Packages of your own program". Set `MAINTAINER` in `CMakeLists.txt` firs
 The files of this template are under MIT-0: use them as you like, no credit needed, and choose
 your own licence for your project. The font keeps its own (`assets/fonts/LICENSE.txt`). A
 program you give away also has to say where PLUM's source is (PLUM is under the MPL-2.0) and
-carry the notices of the libraries in it: see `share/doc/plum/THIRD_PARTY.md` in PLUM's package
-and "Licences: giving a program away" in its user guide.
+carry the notices of the libraries in it: `cmake --install` and `cpack` put them into
+`share/doc/<name>/plum` (see "Licences: giving a program away" in PLUM's user guide).

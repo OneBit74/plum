@@ -315,7 +315,7 @@ plum_package(my_app
 - `plum_package(<target> [NAME <name>] [DESCRIPTION <text>] [MAINTAINER <"Name <address>">] [DEPENDS <package>...] [TITLE <text>] [CATEGORIES <category>...])`
   adds the install rules (`cmake --install`) and sets up `cpack`. Call it once per project.
   `NAME` defaults to the ID of `plum_program`; `DEPENDS` names Debian packages the
-  program needs besides PLUM's. PLUM's licence and the libraries' notices are included.
+  program needs besides PLUM's. PLUM's licence and the notices of what is linked in are included (see below).
   Portable Linux programs also get a `.desktop` file and their icons, so they are in
   the desktop's menu: `TITLE` is the name shown there, `CATEGORIES` where
   ([main categories](https://specifications.freedesktop.org/menu-spec/latest/category-registry.html);
@@ -352,10 +352,19 @@ your own files stay under your licence. The code in this guide, `template/`, `ex
 
 - tell its users where to get the source of the PLUM version in it (a link is enough while it
   works); if you changed PLUM's files, publish the changed files under the MPL-2.0;
-- include the notices of the libraries linked into it. `THIRD_PARTY.md` lists them and says
-  which builds contain which; it is installed with `LICENSE` and the licence texts
-  (`licenses/`) in the package's `share/doc/plum`, and `plum_package` puts them all into
-  your program's packages.
+- include the notices of the code linked into it: the libraries, what they bundle, and on some
+  systems the compiler's runtime. `plum_package` does this: it installs a `THIRD_PARTY.md` with
+  what is in a program for that system and with PLUM's options, the texts it names (`licenses/`)
+  and PLUM's `LICENSE` into the program's `share/doc/<name>/plum`. FreeType's licence asks for a
+  credit in the documentation; that file has it. If you pack your program another way (a web
+  page, a macOS bundle), run `cmake --install` and take that directory along, or put its
+  content where users find it, such as an "About" page;
+- include the licence of each font and picture you ship. An asset list names it beside the
+  font: `plum_add_assets(my_app assets FILES fonts/Inter-Regular.ttf fonts/LICENSE.txt)`;
+- include the notices of libraries you add yourself. `list(APPEND PLUM_NOTICES <file>...)`
+  before `plum_package` puts files beside PLUM's.
+
+`THIRD_PARTY.md` in PLUM's source tree lists everything for all systems and says what is where.
 
 ### Checking a commit (tools/check.sh)
 

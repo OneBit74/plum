@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: MPL-2.0
 # CMake functions for programs using PLUM: icon and Windows settings, assets, packages. Part of
 # the installed package (find_package(Plum)), like plum_add_templates (PlumTemplates.cmake).
+include("${CMAKE_CURRENT_LIST_DIR}/PlumNotices.cmake")
 
 # plum_program(<target> [ICON <file or directory>...] [ID <id>] [CONSOLE])
 #
@@ -189,9 +190,10 @@ endfunction()
 # plum_package(<target> [NAME <name>] [DESCRIPTION <text>] [MAINTAINER <"Name <address>">]
 #              [DEPENDS <Debian package>...] [TITLE <text>] [CATEGORIES <category>...])
 #
-# Installs the program with its assets (plum_add_assets) and, for portable Linux programs and
-# on Windows, PLUM's licence and the notices of the libraries inside it. `cpack` in the build directory then
-# makes, in packages/:
+# Installs the program with its assets (plum_add_assets), PLUM's licence and the notices of what
+# is inside the program on this system (share/doc/<name>/plum; a project can append files to
+# the list PLUM_NOTICES). `cpack` in the build directory then makes, in
+# packages/, for portable Linux programs and on Windows:
 #   portable Linux  <name>-<version>-linux-<processor>.tar.gz and <name>_<version>_<arch>.deb
 #   Windows         <name>-<version>-windows-<processor>.zip
 # Other builds only get the install rules: their programs need the libraries of the machine
@@ -265,17 +267,11 @@ function(plum_package target)
     endif()
   endif()
 
+  # PLUM's licence and the notices of the libraries inside the program (PlumNotices.cmake).
+  plum_install_notices("${PLUM_NOTICES}" "share/doc/${name}/plum" ${component})
   if(NOT PLUM_LINUX_PORTABLE AND NOT WIN32)
     return()
   endif()
-  # PLUM's licence and the notices of the libraries inside the program (THIRD_PARTY.md).
-  foreach(notice IN LISTS PLUM_NOTICES)
-    if(IS_DIRECTORY "${notice}")
-      install(DIRECTORY "${notice}" DESTINATION "share/doc/${name}/plum" ${component})
-    elseif(EXISTS "${notice}")
-      install(FILES "${notice}" DESTINATION "share/doc/${name}/plum" ${component})
-    endif()
-  endforeach()
   if(NOT PROJECT_IS_TOP_LEVEL)
     return()  # cpack packs the project that is built, not one inside it
   endif()
