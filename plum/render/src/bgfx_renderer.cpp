@@ -98,7 +98,7 @@ constexpr std::size_t kMaxImageTextures = 0x10000 - kFirstImageMaterial;
 constexpr std::size_t kMaxFonts = kFillMaterial - kFirstFontMaterial;
 
 // PLUM_BGFX_RENDERER=vulkan|opengl|gles|metal picks a backend (handy for testing them; gles
-// needs the bgfx-gles build, see the "gles" CMake preset).
+// needs the bgfx-gles build, see the "gles" CMake preset). Count: bgfx picks the best one.
 bgfx::RendererType::Enum rendererFromEnvironment() {
   const char* value = std::getenv("PLUM_BGFX_RENDERER");
   const std::string_view name = value != nullptr ? value : "";
@@ -114,7 +114,10 @@ bgfx::RendererType::Enum rendererFromEnvironment() {
   if (name == "metal") {
     return bgfx::RendererType::Metal;
   }
-  return bgfx::RendererType::Count;  // pick the best backend for this platform
+  if (!name.empty()) {
+    throw std::runtime_error("PLUM_BGFX_RENDERER=" + std::string{name} + ": not one of vulkan, opengl, gles, metal");
+  }
+  return bgfx::RendererType::Count;
 }
 
 struct Font {
@@ -161,25 +164,39 @@ struct Surface {
 class BgfxRenderer final : public IRenderer {
  public:
   INJECT(BgfxRenderer(IWindow* window)) {
+    const bgfx::RendererType::Enum named = rendererFromEnvironment();
     // Calling renderFrame() before init() keeps bgfx single-threaded (no render thread).
     bgfx::renderFrame();
 
     Surface& main = surfaces_.emplace_back();
     main.window = window;
     main.size = clamp(window->framebufferSize());
+    // Known before the first frame: images are loaded for the scale they are drawn at.
+    main.contentScale = window->contentScale() > 0.0F ? window->contentScale() : 1.0F;
     const NativeWindowHandle handle = window->nativeHandle();
 
     bgfx::Init init;
     init.callback = &callbacks_;
-    init.type = rendererFromEnvironment();
+    init.type = named;
+    init.fallback = named == bgfx::RendererType::Count;
     init.reset = kResetFlags;
     init.swapChain.nwh = handle.window;
     init.swapChain.ndt = handle.display;
     init.swapChain.width = static_cast<std::uint32_t>(main.size.width);
     init.swapChain.height = static_cast<std::uint32_t>(main.size.height);
 
-    if (!bgfx::init(init)) {
-      throw std::runtime_error("bgfx::init failed");
+    // A backend asked for by name is that one or an error: with another one, whoever tests it
+    // would not notice. bgfx also takes another one, without `fallback`, for a backend it was
+    // built without.
+    const bool started = bgfx::init(init);
+    if (started && named != bgfx::RendererType::Count && bgfx::getRendererType() != named) {
+      bgfx::shutdown();
+      throw std::runtime_error(std::string{"PLUM_BGFX_RENDERER: this build of bgfx has no "} + bgfx::getRendererName(named));
+    }
+    if (!started) {
+      throw std::runtime_error(named == bgfx::RendererType::Count
+                                   ? "bgfx::init failed"
+                                   : std::string{"PLUM_BGFX_RENDERER: bgfx cannot start "} + bgfx::getRendererName(named));
     }
     std::fprintf(stderr, "renderer: bgfx backend %s\n",
                  bgfx::getRendererName(bgfx::getRendererType()));
@@ -445,14 +462,12 @@ class BgfxRenderer final : public IRenderer {
       warnOnce("image with unknown or removed id skipped");
       return;
     }
-    // Map the image-relative source rect into its texture (an atlas page or its own).
-    const ImageSlot& slot = *found;
-    const glm::vec2 origin{slot.uv.x, slot.uv.y};
-    const glm::vec2 extent = glm::vec2{slot.uv.z, slot.uv.w} - origin;
     Image placed = image;
-    placed.uv = {origin + (glm::vec2{image.uv.x, image.uv.y} * extent),
-                 origin + (glm::vec2{image.uv.z, image.uv.w} * extent)};
-    list().addImage(placed, static_cast<MaterialId>(kFirstImageMaterial + slot.texture));
+    if (placed.sourceSize == glm::vec2{0.0F}) {
+      placed.sourceSize = found->size;
+    }
+    // Its place in its texture: in an atlas page or all of it.
+    list().addImage(placed, static_cast<MaterialId>(kFirstImageMaterial + found->texture), found->uv);
   }
 
   void drawPath(const PathDraw& path) override {

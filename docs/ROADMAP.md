@@ -72,8 +72,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Antialiased edges for bent images (the strip uses the image's own edges).
       - `P3` A browser-test step for the Gallery's Paths page.
    6. *Rendering:*
-      - `P2` Resolution-aware (@2x) images.
-      - `P2` Nine-slice images.
+      - `P3` Nine-slice images whose edges and middle repeat instead of stretching (patterned borders).
       - `P2` sRGB-correct blending and filtering.
       - `P3` Rounded images (avatars).
       - `P3` Per-corner theme radius roles (the sandbox card's header takes `windowRadius` once, so it does not follow theme changes).
@@ -85,9 +84,9 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Portable Linux programs (`linux-portable`): trying them on a PC with a GPU and a desktop (needs hardware).
       - `P2` Portable Linux programs: the menu entry and the icon of their windows on real desktops, GNOME and KDE (needs hardware).
       - `P3` PLUM's own icon (`sandbox/icon` and `template/icon` hold a stand-in).
-      - `P2` Kept frames and partial redraws on Vulkan/OpenGL/X11 (needs hardware).
+      - `P2` Kept frames and partial redraws on Vulkan/OpenGL/X11 with real drivers and a compositor (the `linux` lane has software ones; needs hardware).
       - `P2` Native Wayland (bgfx makes its `wl_egl_window` itself; it needs the surface, the display and the handle type; programs cannot read or set window positions there).
-      - `P2` A test on a real browser GPU, especially mobile (medium precision).
+      - `P2` The web build on a phone's GPU (medium precision; `PLUM_WEB_GPU=1` covers this machine's; needs hardware).
       - `P3` Windows: a native build there (MSVC or clang-cl); ARM64 (llvm-mingw has the target).
       - `P3` ARM Linux on a real machine with a GPU (it builds and passes the tests in a VM; needs hardware).
       - `P3` Portable Linux programs: AppImage or Flatpak when a program needs one; `shaderc` in the SDK.
@@ -105,7 +104,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Accessibility: editing text fields through the page's elements (mobile screen readers type into the focused element).
       - `P2` Directional focus navigation (arrow keys and gamepad move to the nearest control in that direction, in `FocusManager` next to the Tab order).
       - `P2` Native windows: how owner windows stack and minimize on a real Windows and Linux desktop (the owner is set and tested in Wine; needs hardware).
-      - `P2` Native windows: checking on Vulkan/OpenGL/D3D that a window not drawn into keeps its picture while another presents (checked in bgfx's Metal source only).
+      - `P2` Native windows: checking with real drivers and on D3D that a window not drawn into keeps its picture while another presents (`WindowContentTest` checks it with software Vulkan and OpenGL on X11; needs hardware).
       - `P2` Native windows: unplugging a monitor with windows on it, by hand (needs hardware: a second monitor).
       - `P2` Native windows: VoiceOver in a second window, by hand.
       - `P2` Native windows: how smooth moves and live resize look on a Windows PC (frames come from a timer meanwhile; tested in Wine) and on X11, which does not block (needs hardware).

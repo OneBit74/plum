@@ -74,12 +74,14 @@ class GpuFixture : public ::testing::Test {
     bgfx::renderFrame();  // single-threaded bgfx
     bgfx::Init init;
     init.type = rendererFromEnvironment();
+    init.fallback = false;
     init.swapChain.nwh = handle.window;
     init.swapChain.ndt = handle.display;
     init.swapChain.width = kWidth;
     init.swapChain.height = kHeight;
-    ASSERT_TRUE(bgfx::init(init));
+    ASSERT_TRUE(bgfx::init(init)) << "bgfx cannot start " << bgfx::getRendererName(init.type);
     initialized_ = true;
+    ASSERT_EQ(bgfx::getRendererType(), init.type) << "bgfx was built without " << bgfx::getRendererName(init.type);
     std::printf("[ gpu      ] backend %s\n", bgfx::getRendererName(bgfx::getRendererType()));
 
     originBottomLeft_ = bgfx::getCaps()->originBottomLeft;

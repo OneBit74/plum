@@ -106,12 +106,35 @@ function(_plum_png_size file result)
   set(${result} "${size}" PARENT_SCOPE)
 endfunction()
 
+# The files of plum_add_assets with the ones that belong to them: name@2x.png beside name.png
+# (IImageCache::load), or instead of it.
+function(_plum_with_double_images result directory)
+  set(files)
+  foreach(file IN LISTS ARGN)
+    set(doubled)
+    if(file MATCHES "^(.+)(\\.[^./]+)$")
+      set(doubled "${CMAKE_MATCH_1}@2x${CMAKE_MATCH_2}")
+      if(NOT EXISTS "${directory}/${doubled}")
+        set(doubled)
+      endif()
+    endif()
+    if(NOT doubled OR EXISTS "${directory}/${file}")
+      list(APPEND files "${file}")
+    endif()
+    list(APPEND files ${doubled})
+  endforeach()
+  list(REMOVE_DUPLICATES files)
+  set(${result} "${files}" PARENT_SCOPE)
+endfunction()
+
 # plum_add_assets(<target> <directory> [FILES <file>...])
 #
 # Gives <target> the assets in <directory> (or only FILES, relative to it) and defines
 # PLUM_APP_ASSETS_DIR for its code:
 #
 #   plum::AssetConfig{.root = plum::programDirectory() / PLUM_APP_ASSETS_DIR}
+#
+# An image in FILES brings its name@2x.png along.
 #
 # On Windows and for portable Linux programs they are copied next to the program, on the web
 # packed into the page's data; elsewhere the program reads <directory> itself. The CMake
@@ -125,12 +148,15 @@ function(plum_add_assets target directory)
   if(NOT IS_DIRECTORY "${directory}")
     message(FATAL_ERROR "plum_add_assets: no directory ${directory}")
   endif()
+  _plum_with_double_images(arg_FILES "${directory}" ${arg_FILES})
   set_target_properties(${target} PROPERTIES PLUM_ASSETS "${directory}" PLUM_ASSET_FILES "${arg_FILES}")
 
   if(EMSCRIPTEN)
     set(root "/assets")
     if(arg_FILES)
       foreach(file IN LISTS arg_FILES)
+        # "@" separates the two paths; one in a name is written twice.
+        string(REPLACE "@" "@@" file "${file}")
         target_link_options(${target} PRIVATE "--preload-file=${directory}/${file}@/assets/${file}")
       endforeach()
     else()

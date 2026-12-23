@@ -423,6 +423,24 @@ TEST_F(SandboxTest, TheSmallTextSizesFitTheTextPage) {
   EXPECT_LE(end.y, page.y);
 }
 
+TEST_F(SandboxTest, TheImageForFineScreensFitsTheShapesPage) {
+  galleryPage(2, "Shapes");
+  frame();
+  EXPECT_EQ(at("DensityImage", {1.0F, 1.0F}) - at("DensityImage", {-1.0F, -1.0F}), glm::vec2(48, 48));
+  EXPECT_LE(at("DensityImage", {1.0F, 1.0F}).y, at("GalleryTabs", {1.0F, 1.0F}).y);
+}
+
+TEST_F(SandboxTest, TheSlicedFrameIsResizedByItsGrip) {
+  galleryPage(2, "Shapes");
+  frame();
+  const glm::vec2 end = at("SlicedFrame", {1.0F, 1.0F});
+  const glm::vec2 page = at("GalleryTabs", {1.0F, 1.0F});
+  EXPECT_LE(end.x + 34.0F, page.x);  // room to grow to its largest
+  EXPECT_LE(end.y + 10.0F, page.y);
+  drag(end - glm::vec2{6, 6}, end + glm::vec2{14, 2}, 4);
+  expectReport("sliced frame 150 x 58$");
+}
+
 TEST_F(SandboxTest, MarkersArriveByTransitionAndSpring) {
   galleryPage(8, "Animation");
   press(Key::Tab);

@@ -1,10 +1,12 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: MPL-2.0
-# Loads the built web sandbox in headless Chromium (software WebGL2 through SwiftShader)
-# and fails unless bgfx starts and the console shows no uncaught errors. Saves a
-# screenshot. Used by CI and tools/check.sh; works after a web build.
+# Loads the built web sandbox in headless Chromium (software WebGL2 through SwiftShader;
+# PLUM_WEB_GPU=1: this machine's GPU, and drawing in software fails) and fails unless bgfx
+# starts and the console shows no uncaught errors. Saves a screenshot. Used by CI and
+# tools/check.sh; works after a web build.
 #
 #   tools/web-smoke-test.sh [screenshot.png]
+# shellcheck disable=SC2154 # tools/web-browser.sh sets chromium, browser_mode, gl_flags
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -23,8 +25,14 @@ log="$(mktemp)"
 # --virtual-time-budget lets the page load, compile the wasm and render before the shot.
 # Headless on macOS too: this page gets no input, so its frames do not stop.
 source tools/web-browser.sh
-"$chromium" --headless=new --no-sandbox \
-  --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist \
+status=0
+renderer="$(webgl_renderer)"
+echo "--- WebGL: ${renderer:-the browser did not say}"
+if [[ "${PLUM_WEB_GPU:-0}" == 1 ]] && ! is_gpu "$renderer"; then
+  echo "FAIL: PLUM_WEB_GPU=1, but the browser does not draw on the GPU" >&2
+  status=1
+fi
+"$chromium" --headless=new --no-sandbox "${gl_flags[@]}" \
   --window-size=1280,720 --virtual-time-budget=15000 --user-data-dir="$profile" \
   --enable-logging=stderr --v=0 --screenshot="$screenshot" \
   "http://127.0.0.1:$port/sandbox.html" 2>"$log" || true
@@ -34,7 +42,6 @@ echo "--- browser console ---"
 echo "$console"
 echo "--- screenshot: $screenshot"
 
-status=0
 if ! grep -q 'renderer: bgfx backend' <<<"$console"; then
   echo "FAIL: bgfx did not start" >&2
   status=1

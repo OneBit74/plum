@@ -79,7 +79,7 @@ class AssetBrowserTest : public ::testing::Test {
     ON_CALL(renderer, currentSurface()).WillByDefault([this] { return current; });
     ON_CALL(renderer, beginSurface(_, _, _)).WillByDefault([this](SurfaceId id, FramebufferSize, float) { current = id; });
     ON_CALL(renderer, addImage(_)).WillByDefault([this](const ImageData&) { return ++lastImage; });
-    ON_CALL(renderer, addFont(_)).WillByDefault([this](std::shared_ptr<SlugFont>) { return ++lastFont; });
+    ON_CALL(renderer, addFont(_)).WillByDefault([this](const std::shared_ptr<SlugFont>&) { return ++lastFont; });
     ON_CALL(renderer, drawBox(_)).WillByDefault([this](const Box& box) { boxes.push_back({current, box}); });
     ON_CALL(renderer, drawImage(_)).WillByDefault([this](const Image& image) { images.push_back({current, image}); });
 
@@ -265,7 +265,7 @@ class AssetDragTest : public AssetBrowserTest {
   void showAssets() {
     frame();
     const flecs::entity tabs = assetTabs();
-    const Tabs bar = tabs.get<Tabs>();
+    const Tabs& bar = tabs.get<Tabs>();
     tabs.ensure<Tabs>().selected = static_cast<int>(std::ranges::find(bar.labels, std::string{"Assets"}) - bar.labels.begin());
     tabs.modified<Tabs>();
     frame();
@@ -562,6 +562,29 @@ TEST_F(AssetBrowserTest, AChangedImageIsLoadedAgainAndADeletedOneGoes) {
   EXPECT_EQ(dev::selectedAsset(*ui), "");
   frame();
   EXPECT_TRUE(images.empty());
+}
+
+TEST_F(AssetBrowserTest, AnImageAndItsFileWithTwiceThePixelsAreOneRow) {
+  const fs::path assets = fs::path{PLUM_TEST_ASSETS_DIR} / "images";
+  fs::copy_file(assets / "density.png", folder / "images" / "tile.png");
+  fs::copy_file(assets / "density@2x.png", folder / "images" / "tile@2x.png");
+  fs::copy_file(assets / "density@2x.png", folder / "images" / "alone@2x.png");
+  registerCaches();
+  open();
+  select("images/tile.png");
+  EXPECT_TRUE(std::ranges::contains(rows(), std::string{"  tile.png"}));
+  EXPECT_FALSE(std::ranges::contains(rows(), std::string{"  tile@2x.png"}));
+  EXPECT_TRUE(std::ranges::contains(rows(), std::string{"  alone@2x.png"}));
+  EXPECT_TRUE(says("48 x 48 pixels, "));
+  EXPECT_TRUE(says("; @2x: 96 x 96 pixels, "));
+  // A change of either loads the pair again.
+  fs::copy_file(assets / "icon-128.png", folder / "images" / "tile@2x.png", fs::copy_options::overwrite_existing);
+  frame(1.1F);
+  frame();
+  EXPECT_TRUE(says("; @2x: 128 x 128 pixels, "));
+  select("images/alone@2x.png");
+  EXPECT_TRUE(says("96 x 96 pixels, "));
+  EXPECT_FALSE(says("; @2x"));
 }
 
 TEST_F(AssetBrowserTest, AFontShowsSampleLinesInAScriptItHasOrTheTypedText) {

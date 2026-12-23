@@ -2,10 +2,12 @@
 // Partial redraws: after a sequence of changing frames drawn with partial redraws, the
 // window must show exactly what a full redraw of the last frame shows. Needs a GPU and a
 // display, like the other GPU tests (label "gpu").
+#include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <exception>
 #include <memory>
 #include <optional>
@@ -303,6 +305,33 @@ TEST(SurfacesTest, TwoWindowsShowTheirOwnDrawsAndClips) {
       EXPECT_EQ(renderer.stats().drawCalls, 1U);  // the new box (the rest is unchanged)
     }
   }
+}
+
+// Asked for by name (PLUM_BGFX_RENDERER), a backend is that one or an error, not quietly
+// another one. (An error skips the tests above; tools/check.sh takes a skip for a failure.)
+TEST(BackendTest, ANamedBackendThatCannotStartIsAnError) {
+  using Injector = fruit::Injector<IRenderer, IWindow, IWindowSystem>;
+  const auto errorWith = [](const char* name) {
+    const char* before = std::getenv("PLUM_BGFX_RENDERER");
+    const std::optional<std::string> kept = before != nullptr ? std::optional<std::string>{before} : std::nullopt;
+    setenv("PLUM_BGFX_RENDERER", name, 1);
+    std::string error;
+    try {
+      Injector injector(getComponent);
+      (void)injector.get<IRenderer*>();
+    } catch (const std::exception& e) {
+      error = e.what();
+    }
+    kept ? setenv("PLUM_BGFX_RENDERER", kept->c_str(), 1) : unsetenv("PLUM_BGFX_RENDERER");
+    return error;
+  };
+#if defined(__APPLE__)
+  constexpr const char* kElsewhere = "opengl";
+#else
+  constexpr const char* kElsewhere = "metal";
+#endif
+  EXPECT_THAT(errorWith(kElsewhere), ::testing::HasSubstr("PLUM_BGFX_RENDERER"));
+  EXPECT_THAT(errorWith("direct3d"), ::testing::HasSubstr("PLUM_BGFX_RENDERER=direct3d"));
 }
 
 }  // namespace

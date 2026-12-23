@@ -79,7 +79,7 @@ Environment variables:
 
 | Variable | Effect |
 |---|---|
-| `PLUM_BGFX_RENDERER=vulkan\|opengl\|gles\|metal` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux and Windows, Metal on macOS). Also used by the GPU tests. `gles` needs the GLES build below. |
+| `PLUM_BGFX_RENDERER=vulkan\|opengl\|gles\|metal` | Picks the bgfx backend (default: bgfx chooses, Vulkan on Linux and Windows, Metal on macOS). A backend named here that cannot start is an error, not replaced by another one. Also used by the GPU tests. `gles` needs the GLES build below. |
 | `PLUM_CONTENT_SCALE=<factor>` | Overrides the display's content scale, e.g. `2` to see the HiDPI path on an ordinary screen (the UI then appears twice as large). |
 | `PLUM_ASSETS_DIR=<dir>` | Sandbox only: where `fonts/` and `images/` are found. |
 | `PLUM_DEBUG_ATLAS=1` | Sandbox only: shows image atlas page 0 on a checkerboard. |
@@ -90,7 +90,9 @@ Dev mode (`PLUM_DEV_TOOLS`, on in the debug, gles, web and windows presets, off 
 
 The GPU tests (`PLUM_BUILD_GPU_TESTS`, on in the debug preset) render offscreen through
 the real shaders and need a GPU and a display (X11 on Linux). They run on Vulkan and OpenGL
-on Linux and on Metal on macOS (`PLUM_GPU_TEST_BACKENDS`).
+on Linux and on Metal on macOS (`PLUM_GPU_TEST_BACKENDS`). On Linux one of them
+(`WindowContentTest`) shows two windows for a moment and reads them back from the X server, to
+see that a window keeps its picture while nothing is drawn into it.
 
 ### Web (WebAssembly + WebGL2)
 
@@ -129,6 +131,10 @@ On macOS (nixpkgs has no Chromium there) both take Google Chrome from nixpkgs (u
 Nix store, nothing is installed); `CHROMIUM=<path>` names another browser. The interaction test
 runs it in a background window at the screen's edge there, because headless Chrome on macOS stops
 drawing frames.
+
+Both tests draw WebGL in software (SwiftShader), the same on every machine. `PLUM_WEB_GPU=1`
+draws on this machine's GPU instead (Metal on a Mac); a test then fails when the browser
+quietly draws in software all the same. The `WebGL:` line of their output names what drew.
 
 ### Windows (cross-compiled)
 
@@ -296,7 +302,7 @@ plum_package(my_app
   and images on every platform: next to itself on Windows and for portable Linux programs,
   packed into the page's data on the web, in `<directory>` otherwise. The code uses
   `plum::programDirectory() / PLUM_APP_ASSETS_DIR` (see [Assets](#assets-images-and-fonts)).
-  `FILES` takes only some files. The CMake variable `PLUM_APP_ASSETS_DIR` overrides the
+  `FILES` takes only some files; an image brings its `name@2x.png` along. The CMake variable `PLUM_APP_ASSETS_DIR` overrides the
   place, as the template's `flake.nix` does for its installed copy.
 - `plum_package(<target> [NAME <name>] [DESCRIPTION <text>] [MAINTAINER <"Name <address>">] [DEPENDS <package>...] [TITLE <text>] [CATEGORIES <category>...])`
   adds the install rules (`cmake --install`) and sets up `cpack`. Call it once per project.
@@ -1096,10 +1102,17 @@ destroying the entity or replacing the component releases it.
 |---|---|---|---|
 | `path` | `std::string` | empty | Asset path, loaded through the image cache (`registerImageAssets`) whenever the component is set. A missing file shows a magenta/black placeholder. |
 | `image` | `ImageHandle` | empty | The image itself; used when `path` is empty (filled in from `path` otherwise). |
-| `size` | `vec2` | `{0, 0}` | Drawn size; zero becomes the image's pixel size. Ignored when laid out. |
+| `size` | `vec2` | `{0, 0}` | Drawn size; zero becomes the image's own size, one logical pixel per pixel of the file (half that for a `name@2x.png`, see [Assets](#assets-images-and-fonts)). Ignored when laid out. |
 | `tint` | color | white | Multiplied with the image. |
 | `pivot` | `vec2` | `{0.5, 0.5}` | As in `BoxVisual`. |
 | `uv` | `vec4` | `{0, 0, 1, 1}` | Source region: left, top, right, bottom, in [0, 1] (no tiling). |
+| `slices` | `vec4` | `{0, 0, 0, 0}` | Nine-slice borders of the source region: left, top, right, bottom, in the image's logical pixels. They keep their size at the rectangle's sides (corners never stretch, sides only along their length) while the middle stretches both ways, for frames, buttons and speech bubbles of any size. Borders with no room shrink, all by the same factor. |
+
+`slices` count in the pixels of `name.png` also where `name@2x.png` is drawn. Layout does not
+know them: give the container a padding that keeps its content off the borders, and content in
+front of the image a higher `DrawOrder::z` (images draw over text and boxes of the same z).
+With `IRenderer::drawImage` they are `Image::slices`, with the image's logical size in
+`Image::sourceSize` if it is not its size in pixels.
 
 #### `TextVisual`
 
@@ -4014,9 +4027,19 @@ const flecs::entity row = plum::spawn(panel,
 plum::spawn(row, plum::ImageVisual{.path = "images/icon-128.png", .size = {48, 48}});
 // A missing file shows a magenta/black checkerboard (and logs an error).
 plum::spawn(row, plum::ImageVisual{.path = "images/missing.png", .size = {48, 48}});
+// Without a size: its own, 48 x 48 logical pixels. On a fine screen density@2x.png is drawn,
+// which has 96 x 96.
+plum::spawn(row, plum::ImageVisual{.path = "images/density.png"});
+// A frame of any size from one small image: its borders (left, top, right, bottom, 11 pixels
+// here) keep their size, the middle stretches.
+const flecs::entity frame = plum::spawn(panel,
+                                        plum::LayoutContainer{.padding = {16, 16, 16, 16}},
+                                        plum::ImageVisual{.path = "images/frame.png", .slices = {11, 11, 11, 11}});
+// Images draw over text of the same z, so the text goes in front.
+plum::spawn(frame, plum::TextVisual{.text = "Engine room", .size = 16.0F}, plum::DrawOrder{.z = 1});
 ```
 
-<img src="images/recipe-images.png" width="192" alt="An image by path and the missing-image placeholder">
+<img src="images/recipe-images.png" width="192" alt="Images by path, the missing-image placeholder and a frame of nine slices">
 <!-- /guide-example -->
 
 ### Curves and chains
@@ -4474,6 +4497,14 @@ change is not drawn into. `removeSurface(id)` before destroying the window.
   `ImageHandle` (reference-counted; the last copy frees the image). `add(ImageData)`
   uploads generated pixels (`makeImage(w, h, rgba)`). Small images share atlas pages and draw
   in one batch. Failures give the placeholder checkerboard.
+- **Images for fine screens:** put `name@2x.png`, the same picture with twice the pixels, beside
+  `name.png` and go on naming `name.png` everywhere. A window with more than one physical pixel
+  per logical one draws the finer file, others the ordinary one; two windows on different
+  screens each draw theirs. A file is loaded when a window first needs it. The image's size
+  (`ImageHandle::size()`, the default `ImageVisual::size`) stays that of `name.png` in logical
+  pixels. With the `@2x` file alone, `name.png` still finds it (as does its own name), at half
+  its pixels large. In `ImageVisual`, `PathImageVisual` and `ChainVisual` this happens by
+  itself; for `IRenderer::drawImage` pass `handle.id(renderer.contentScale())`.
 - **Fonts:** `IFontCache::load(path)` loads a TTF/OTF once per path and returns a
   `FontHandle`. In the ECS, give `TextVisual`/`TextField` a `fontPath` or a handle, or rely
   on the default font (`registerFontAssets`; `shareAssets(from, to)` gives a second world
@@ -4799,7 +4830,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   Below it a preview of the selected file, with its path as `ImageVisual::path` or
   `TextVisual::fontPath` take it and its size:
   - an **image** (PNG, JPEG, TGA, BMP), fitted into the pane (enlarged at most 16 times)
-    over checkered squares that show where it is translucent;
+    over checkered squares that show where it is translucent; `name.png` and `name@2x.png`
+    are one row, and the preview tells the size of both;
   - a **font** (TTF, OTF) as sample lines of 12 to 56 px in a script it has (Latin, Hebrew,
     Arabic, Greek or Cyrillic), or the text typed into the field above them;
   - a **text** (any file that is UTF-8: `.txt`, `.plum`, `.json`...), its first 200 lines or

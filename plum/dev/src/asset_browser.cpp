@@ -8,6 +8,7 @@
 #include <tuple>
 #include <utility>
 
+#include "plum/assets/image_cache.hpp"
 #include "plum/core/file.hpp"
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/components.hpp"
@@ -20,6 +21,7 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/render/affine2d.hpp"
+#include "plum/render/image_data.hpp"
 #include "plum/text/slug_font_data.hpp"
 #include "plum/text/utf8.hpp"
 #include "panel_parts.hpp"
@@ -53,12 +55,22 @@ std::string sizeText(std::uintmax_t bytes) {
   char text[32];
   if (bytes < 1024) {
     std::snprintf(text, sizeof text, "%d bytes", static_cast<int>(bytes));
-  } else if (bytes < 1024 * 1024) {
+  } else if (bytes < std::uintmax_t{1024} * 1024) {
     std::snprintf(text, sizeof text, "%.1f KB", static_cast<double>(bytes) / 1024.0);
   } else {
     std::snprintf(text, sizeof text, "%.1f MB", static_cast<double>(bytes) / (1024.0 * 1024.0));
   }
   return text;
+}
+
+// Its pixels and its size on the disk.
+std::string imageFacts(const fs::path& file, std::uintmax_t bytes) {
+  try {
+    const glm::uvec2 pixels = imageFileSize(file);
+    return std::to_string(pixels.x) + " x " + std::to_string(pixels.y) + " pixels, " + sizeText(bytes);
+  } catch (const std::exception&) {
+    return "not readable, " + sizeText(bytes);  // the other one of the pair is
+  }
 }
 
 bool covers(const SlugFont& font, std::string_view text) {
@@ -311,7 +323,12 @@ std::optional<AssetBrowser::Stamp> AssetBrowser::stampOf(const std::string& path
     return std::nullopt;
   }
   std::error_code gone;  // it can go in between
-  const Stamp stamp{.time = fs::last_write_time(file, gone), .size = fs::file_size(file, error)};
+  Stamp stamp{.time = fs::last_write_time(file, gone), .size = fs::file_size(file, error)};
+  std::error_code alone;
+  if (const fs::path doubled = doubleScaleFile(file); assetKind(file) == AssetKind::Image && fs::is_regular_file(doubled, alone)) {
+    stamp.doubleTime = fs::last_write_time(doubled, gone);
+    stamp.doubleSize = fs::file_size(doubled, error);
+  }
   return gone || error ? std::nullopt : std::optional{stamp};
 }
 
@@ -353,6 +370,14 @@ bool AssetBrowser::list(const std::string& folder, int depth, std::vector<TreeIt
     const bool isFolder = at->is_directory(unknown);
     entries.push_back({.name = name, .sortedBy = detail::lowerAscii(name), .isFolder = isFolder, .isLink = at->is_symlink(unknown)});
   }
+  // name@2x.png beside name.png is the same image with twice the pixels: one row for both.
+  std::set<std::string> doubles;
+  for (const Entry& entry : entries) {
+    if (!entry.isFolder && assetKind(pathOf(entry.name)) == AssetKind::Image) {
+      doubles.insert(pathText(doubleScaleFile(pathOf(entry.name))));
+    }
+  }
+  std::erase_if(entries, [&doubles](const Entry& entry) { return !entry.isFolder && doubles.contains(entry.name); });
   std::ranges::sort(entries, [](const Entry& a, const Entry& b) {
     return a.isFolder != b.isFolder ? a.isFolder : std::tie(a.sortedBy, a.name) < std::tie(b.sortedBy, b.name);
   });
@@ -493,8 +518,11 @@ void AssetBrowser::loadImage() {
     showNote("This file cannot be read as an image");
     return;
   }
-  setText(facts_, std::to_string(handle.size().x) + " x " + std::to_string(handle.size().y) + " pixels, " +
-                      sizeText(loadedStamp_->size));
+  std::string facts = imageFacts(fileOf(loaded_), loadedStamp_->size);
+  if (loadedStamp_->doubleSize > 0) {
+    facts += "; @2x: " + imageFacts(doubleScaleFile(fileOf(loaded_)), loadedStamp_->doubleSize);
+  }
+  setText(facts_, facts);
   setShown(note_, false);
   fit();
 }
@@ -504,9 +532,9 @@ void AssetBrowser::fit() {
   if (!image_.is_valid() || rect == nullptr || !isShown(area_)) {
     return;
   }
-  const glm::vec2 pixels{image_.get<ImageVisual>().image.size()};
+  const glm::vec2 full{image_.get<ImageVisual>().image.size()};
   const glm::vec2 room = glm::max(rect->size - (2.0F * kMargin), glm::vec2{1.0F});
-  const glm::vec2 size = pixels * std::min({room.x / pixels.x, room.y / pixels.y, kMaxZoom});
+  const glm::vec2 size = full * std::min({room.x / full.x, room.y / full.y, kMaxZoom});
   const glm::vec2 center = rect->size * 0.5F;
   if (image_.get<ImageVisual>().size == size && image_.get<Transform2D>().position == center) {
     return;

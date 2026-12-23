@@ -7,7 +7,9 @@
 #
 #   nix develop .#web --command tools/web-interaction-test.sh [screenshot.png]
 #
-# PLUM_SLOW_FRAMES=<ms> delays every frame, to find steps that count on fast ones.
+# PLUM_WEB_GPU=1 draws on this machine's GPU instead, and fails when the browser draws in
+# software all the same. PLUM_SLOW_FRAMES=<ms> delays every frame, to find steps that count on fast ones.
+# shellcheck disable=SC2154 # tools/web-browser.sh sets chromium, browser_mode, gl_flags
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
@@ -43,8 +45,7 @@ app="$(dirname "$(dirname "$chromium")")/Applications/Google Chrome.app"
 if [[ "$(uname)" == Darwin && -d "$app" ]]; then
   start=(open -g -n -W -a "$app" --args --no-startup-window)
 fi
-"${start[@]}" "${browser_mode[@]}" --no-sandbox \
-  --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist \
+"${start[@]}" "${browser_mode[@]}" --no-sandbox "${gl_flags[@]}" \
   --window-size=1280,720 --user-data-dir="$profile" --remote-debugging-port="$devtools" \
   about:blank >/dev/null 2>&1 &
 browser=$!

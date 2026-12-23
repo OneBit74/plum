@@ -23,6 +23,14 @@ struct Image {
   glm::vec2 size{0.0F};
   float rotation{0.0F};             // radians around the center, clockwise on screen
   glm::vec4 uv{0.0F, 0.0F, 1.0F, 1.0F};  // source region: (left, top, right, bottom) in [0, 1]
+  /// Nine-slice: borders of the source region (left, top, right, bottom, in the units of
+  /// `sourceSize`) that keep their size and stay at their sides while the middle stretches,
+  /// so frames and buttons of any size keep their corners. Borders with no room for them
+  /// shrink, all by the same factor. Zero: the whole image stretches.
+  glm::vec4 slices{0.0F};
+  /// The size of the whole image in the units of `slices`; zero: its pixels. An image with
+  /// an "@2x" file has its logical size here (ImageHandle::size()).
+  glm::vec2 sourceSize{0.0F};
   glm::vec4 tint{1.0F};             // straight RGBA multiplied with the image
   std::uint8_t layer{0};
   float z{0.0F};

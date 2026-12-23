@@ -113,7 +113,8 @@ struct BoxVisual {
 /// registerImageAssets() whenever the component is set; a missing file shows the cache's
 /// magenta/black placeholder) or `image` directly. The component
 /// holds a share of the image, so destroying the entity (or replacing the component)
-/// releases it. A zero `size` becomes the image's pixel size.
+/// releases it. A zero `size` becomes the image's size in logical pixels: that of the file, half
+/// that of an "@2x" one (see IImageCache::load()).
 struct ImageVisual {
   std::string path{};
   ImageHandle image{};
@@ -121,6 +122,9 @@ struct ImageVisual {
   glm::vec4 tint{1.0F};                  // straight alpha, multiplied with the image
   glm::vec2 pivot{0.5F};
   glm::vec4 uv{0.0F, 0.0F, 1.0F, 1.0F};  // source region (left, top, right, bottom)
+  /// Nine-slice: the borders (left, top, right, bottom) of the source region, in the image's
+  /// logical pixels, that keep their size while the middle stretches (see Image::slices).
+  glm::vec4 slices{0.0F};
 };
 
 /// Center of the image in the entity's local space.

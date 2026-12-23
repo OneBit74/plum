@@ -30,6 +30,12 @@ foreach(icon 16x16/apps/my-program.png 32x32/apps/my-program.png 48x48/apps/my-p
     message(FATAL_ERROR "the icon ${icon} was not installed")
   endif()
 endforeach()
+# The assets it names, an image with its @2x file.
+file(GLOB_RECURSE assets RELATIVE "${WORK_DIR}/prefix/lib/my-program/assets" "${WORK_DIR}/prefix/lib/my-program/assets/*")
+list(SORT assets)
+if(NOT assets STREQUAL "images/density.png;images/density@2x.png;images/rope.png")
+  message(FATAL_ERROR "the installed assets are ${assets}")
+endif()
 # The command the entry names, and the ID the program's windows get.
 execute_process(COMMAND "${WORK_DIR}/prefix/bin/my-program" OUTPUT_VARIABLE id COMMAND_ERROR_IS_FATAL ANY)
 if(NOT id STREQUAL "my-program\n")

@@ -38,7 +38,7 @@ struct StackRanks {
 // The context's rank (rebuilding the ranks if something changed).
 [[nodiscard]] StackRank stackRank(flecs::entity context);
 // Contexts, their orders or the tree changed: ranks are rebuilt when next needed.
-void markStackingChanged(flecs::world world);
+void markStackingChanged(const flecs::world& world);
 // Puts `context` in front of its sibling contexts (same parent context) only.
 void raiseAmongSiblings(flecs::entity context);
 

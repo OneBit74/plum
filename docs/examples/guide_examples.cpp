@@ -509,6 +509,16 @@ flecs::entity recipeImages(flecs::entity root) {
   plum::spawn(row, plum::ImageVisual{.path = "images/icon-128.png", .size = {48, 48}});
   // A missing file shows a magenta/black checkerboard (and logs an error).
   plum::spawn(row, plum::ImageVisual{.path = "images/missing.png", .size = {48, 48}});
+  // Without a size: its own, 48 x 48 logical pixels. On a fine screen density@2x.png is drawn,
+  // which has 96 x 96.
+  plum::spawn(row, plum::ImageVisual{.path = "images/density.png"});
+  // A frame of any size from one small image: its borders (left, top, right, bottom, 11 pixels
+  // here) keep their size, the middle stretches.
+  const flecs::entity frame = plum::spawn(panel,
+                                          plum::LayoutContainer{.padding = {16, 16, 16, 16}},
+                                          plum::ImageVisual{.path = "images/frame.png", .slices = {11, 11, 11, 11}});
+  // Images draw over text of the same z, so the text goes in front.
+  plum::spawn(frame, plum::TextVisual{.text = "Engine room", .size = 16.0F}, plum::DrawOrder{.z = 1});
   // guide:end
   return panel;
 }
@@ -999,7 +1009,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-text-field", .title = "A text field that greets on Enter", .build = recipeTextField},
       {.name = "recipe-scrolling", .title = "A list of 50 rows in a scroll container", .build = recipeScrolling},
       {.name = "recipe-fonts", .title = "The default font and a font by path", .build = recipeFonts},
-      {.name = "recipe-images", .title = "An image by path and the missing-image placeholder", .build = recipeImages},
+      {.name = "recipe-images", .title = "Images by path, the missing-image placeholder and a frame of nine slices", .build = recipeImages},
       {.name = "recipe-paths", .title = "A tapered B-spline, a filled closed spline, a chain and a rope", .build = recipePaths},
       {.name = "recipe-snapping", .title = "A wire whose ends snap onto the sockets of two nodes", .build = recipeSnapping},
       {.name = "recipe-live-label", .title = "A window with a live label and a close button", .build = recipeLiveLabel},
