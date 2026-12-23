@@ -337,6 +337,10 @@ Builds and tests a commit on a Mac, without any hosted service:
 | `asan` | the tests with AddressSanitizer and UndefinedBehaviorSanitizer (preset `asan`) |
 | `template` | the project template, built with nix as a new project would |
 
+Commands that open windows (GPU tests, `guide_images`) must not start at the same time as in
+another worktree: on macOS GLFW sometimes hangs then. `tools/with-window-lock.sh <command>`
+waits for its turn, as the lanes do.
+
 A lane by itself: `tools/check.sh web` for the commit, recorded like the rest (`--force` runs
 it even if it passed before, `--commit <commit>` checks another one). To try unfinished edits,
 `tools/check-lane.sh web` runs the lane right here in `build/`, without a record; `linux` always

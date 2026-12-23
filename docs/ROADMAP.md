@@ -17,7 +17,9 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` The rounded-corner and shadow GPU tests ran on Metal and software Vulkan only (needs hardware).
       - `P2` No real browser/mobile GPU test (see 2.7).
       - `P2` No Wayland build; the Windows build never ran on a real PC (see 2.7).
-   3. *Bugs:* none known.
+   3. *Bugs* (found by reading the code, 2026-12-23):
+      - `P2` Accessibility: the window's node has its title only until the first update (`TreeBuilder` makes node 0 without a name; the web's `toJson` fills it in).
+      - `P2` Accessibility: the adapter's handlers write plain members and ask GLFW; on Linux AccessKit calls them from other threads, so this comes before the Linux adapter (3.1).
    4. *Splitting `plum/ecs`* (owner, 2026-12-22): about half of the engine's code is one CMake target, with the core kept apart by a test (`ecs_layers`) and every area describing its own components. Open:
       1. `P2` Separate targets, e.g. `plum_ui_core`, `plum_widgets`, `plum_templates` (names and cut open), so that a program can leave out templates or widgets. `registerReflection` calls every area by name, and `writeField` calls `templateChanged`: both need a way to register. `UiSystem` names every feature in its constructor and in `update`: it needs optional steps, as the dev tools have, with their order still explicit (no general plugin system). Best done with embedding in games (3.2), which shows the cut that is needed.
 2. **Open points** (collected 2026-12-13 at the owner's request):
@@ -83,9 +85,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Portable Linux programs (`linux-portable`): trying them on a PC with a GPU and a desktop (needs hardware).
       - `P2` Portable Linux programs: a `.desktop` file and an icon.
       - `P2` Kept frames and partial redraws on Vulkan/OpenGL/X11 (needs hardware).
-      - `P2` Native Wayland (needs a `wl_egl_window` for bgfx).
+      - `P2` Native Wayland (bgfx makes its `wl_egl_window` itself; it needs the surface, the display and the handle type; programs cannot read or set window positions there).
       - `P2` A test on a real browser GPU, especially mobile (medium precision).
-      - `P2` The file watcher and saving of templates are untested on Linux (CI's `nix build` has no dev tools; its Windows job runs their tests in Wine).
       - `P3` Windows: a native build there (MSVC or clang-cl); ARM64 (llvm-mingw has the target).
       - `P3` ARM Linux on a real machine with a GPU (it builds and passes the tests in a VM; needs hardware).
       - `P3` Portable Linux programs: AppImage or Flatpak when a program needs one; `shaderc` in the SDK.
@@ -106,7 +107,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Native windows: checking on Vulkan/OpenGL/D3D that a window not drawn into keeps its picture while another presents (checked in bgfx's Metal source only).
       - `P2` Native windows: keeping one on screen when the user resizes it or the monitors change while it is open (made windows are kept on screen, see "Several native windows").
       - `P2` Native windows: VoiceOver in a second window, by hand.
-      - `P2` Native windows: frames during live resize on Windows/X11 (GLFW blocks there too; only macOS is handled).
+      - `P2` Native windows: frames during live resize on Windows (GLFW blocks there too; only macOS is handled). X11 does not block; how smooth it looks is unchecked.
       - `P3` Native windows: a preview of a torn-off tab following the pointer.
       - `P3` Native windows: a drop where windows overlap going to the bar in the window in front (now the first matching bar wins).
    2. *Embedding in games:*

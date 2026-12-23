@@ -28,7 +28,7 @@ case "$lane" in
       ctest --preset debug -j 8 -LE gpu
       # A GPU test without a GPU or display skips itself and still counts as passed.
       log=build/debug/gpu-tests.log
-      ctest --preset debug -L gpu -V >"$log" 2>&1 || { cat "$log"; exit 1; }
+      tools/with-window-lock.sh ctest --preset debug -L gpu -V >"$log" 2>&1 || { cat "$log"; exit 1; }
       tail -n 4 "$log"
       if grep -F "[  SKIPPED ]" "$log"; then
         echo "check: GPU tests were skipped (see above)" >&2
@@ -66,7 +66,9 @@ case "$lane" in
       cmake --preset asan
       cmake --build --preset asan
       # Off by default on macOS; finds uses of local variables that are gone.
-      ASAN_OPTIONS=detect_stack_use_after_return=1 ctest --preset asan -j 8 -LE package'
+      export ASAN_OPTIONS=detect_stack_use_after_return=1
+      ctest --preset asan -j 8 -LE "package|gpu"
+      tools/with-window-lock.sh ctest --preset asan -L gpu'
     ;;
   linux)
     # Runs on Linux itself or, from the Mac, through tools/check-linux-vm.sh.
