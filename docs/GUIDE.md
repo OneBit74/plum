@@ -83,6 +83,7 @@ Environment variables:
 | Variable | Effect |
 |---|---|
 | `PLUM_BGFX_RENDERER=vulkan\|opengl\|gles\|metal\|direct3d11` | Picks the bgfx backend (default: Vulkan on Linux and Windows, Metal on macOS; where Vulkan does not start, Windows tries Direct3D 11, then OpenGL, and Linux OpenGL). A backend named here that cannot start is an error, not replaced by another one. Also used by the GPU tests. `gles` needs the GLES build below. |
+| `PLUM_WINDOW_SYSTEM=x11\|wayland` | Linux: X11 (default, on a Wayland desktop through XWayland) or [native Wayland](#wayland). One that cannot start is an error, not replaced by the other. |
 | `PLUM_COLOR_BLENDING=srgb\|linear` | How colors mix, whatever the program asks for; see [Color blending](#color-blending). |
 | `PLUM_CONTENT_SCALE=<factor>` | Overrides the display's content scale, e.g. `2` to see the HiDPI path on an ordinary screen (the UI then appears twice as large). |
 | `PLUM_ASSETS_DIR=<dir>` | Sandbox only: where `fonts/` and `images/` are found. |
@@ -195,7 +196,8 @@ Linux and macOS. The packages are in `build/linux-portable/packages`:
   Graphics drivers always are the system's, so there is no fully static program.
 - **Your own program:** the same packages with two CMake functions, see
   [Packages of your own program](#packages-of-your-own-program).
-- **Not there yet:** Wayland (such desktops run the programs through XWayland), screen readers,
+- **Not there yet:** native Wayland (such desktops run the programs through XWayland;
+  `PLUM_WINDOW_SYSTEM=wayland` is an error in these programs), screen readers,
   Tracy profiling.
 - **Tests:** `tools/linux-portable-test.sh <preset>`, inside the shell, installs the packages
   in clean Debian 12 and 13 containers and runs the sandbox, the unit tests and the GPU tests there
@@ -387,7 +389,7 @@ Builds and tests a commit on a Mac, without any hosted service:
 |---|---|
 | `mac` | the debug preset with all tests, the GPU tests on Metal included; fails if a GPU test skipped itself |
 | `tidy` | clang-tidy (`.clang-tidy`) on the C++ files changed since `origin/main` (not `template/` and the Windows-only sources, nor those where only the licence line did); findings are errors |
-| `linux` | GCC 16 and all tests in a Linux VM (ARM); the GPU tests with Vulkan in software (Mesa), the window tests with a window manager (openbox), a window read and used over AT-SPI (`tools/atspi-test.sh`), typing with an input method (`tools/xim-test.sh`) |
+| `linux` | GCC 16 and all tests in a Linux VM (ARM); the GPU tests with Vulkan in software (Mesa), the window tests with a window manager (openbox), a window read and used over AT-SPI (`tools/atspi-test.sh`), typing with an input method (`tools/xim-test.sh`), windows and the renderer on Wayland in sway without a screen (`tools/wayland-test.sh`) |
 | `web` | the web build, the installed web package, the browser tests, once more with slow frames |
 | `windows` | the Windows cross build and its tests in Wine |
 | `portable` | the x86_64 Linux packages for other distributions, installed and tested in Debian 12 and 13 containers |
@@ -662,6 +664,24 @@ int main() {
 Keep every handle (`FontHandle`, `ImageHandle`) and the flecs world inside the injector's
 lifetime: they release GPU resources through the renderer.
 
+### Wayland
+
+On Linux programs use X11, on a Wayland desktop through XWayland. `PLUM_WINDOW_SYSTEM=wayland`
+makes them Wayland programs (from the nix shells and `nix build`; the portable programs are built
+without). It is new and off by default:
+
+| | |
+|---|---|
+| Better | Sharp text on every monitor: each window has the scale of its monitor, fractions too (1.25, 1.5), and follows when it moves to another one or the setting changes (`IWindow::contentScale()`). X11 has one scale, read at the start. |
+| Windows have no place | Only the compositor knows and decides where windows are. A `position` (`WindowConfig`, `NativeWindow`) is ignored, no place is saved (one saved under X11 stays saved; sizes, maximized and full screen are kept as always), and nothing is moved back onto a screen: that is the compositor's job. |
+| Tear-off tabs | A torn-off tab gets its window, where the compositor puts it. It cannot be dragged back into another window: no window knows which other one is under the pointer. Inside one window dragging and docking work as everywhere. |
+| Not there | Input methods (dead keys work); `floating` windows above all others; a parent window for the system's file dialogs. |
+| Hidden windows | Wayland does not tell when a window is minimized or covered. A program that draws then may stand still until it can be seen again (the driver waits for the screen). Do not draw into a window hidden with `setVisible(false)`. |
+
+`IWindowSystem::placesWindows()` tells a program whether to offer things that need places. Points
+in screen coordinates (`TabDetachRequested::screenPosition`, `toScreen(entity, point)`) then only
+mean something within the window they come from.
+
 ## The frame loop
 
 `Application::run` polls window events, calls `beginFrame`, your callback, then
@@ -703,6 +723,9 @@ screen is its own, animated: until it is done the window reports the requested s
 the next poll on: `takeCloseRequest()` can still refuse it; the main window's ends the main loop
 (`shouldClose()`). `toWindow(screen)`/`toScreen(local)` convert between
 screen coordinates (`IWindowSystem::cursorScreenPosition()`) and the window's UI space.
+Where windows have no place a program knows (`IWindowSystem::placesWindows()` is false:
+[Wayland](#wayland)), `screenPosition()` is (0, 0), `titleBar()` is empty, and moving a window
+does nothing.
 GLFW delivers every window's events in one poll: `IWindowSystem::pollEvents()` (or any
 window's `pollEvents()`, the same) once per frame. `app->setWindowSystem(system)` makes
 the `Application` loop poll, sleep, pause and wake for all windows. It also keeps frames
@@ -2123,6 +2146,7 @@ arrives as `TextInput`. The font needs the characters: set fallbacks
 | Platform | |
 |---|---|
 | macOS, web, Windows | as described (Windows: not tried on a PC yet) |
+| Linux (Wayland) | not there yet: keys are plain keys |
 | Linux (X11) | as described where the input method lets programs show the text (IBus does; Fcitx 5 with "Use On The Spot Style" on in its "X Input Method Frontend" add-on, which is off at first). Otherwise it shows the text in its own window, next to the caret, and accepted text arrives. Not tried by hand yet |
 
 On X11 this needs GLFW with PLUM's patch (`nix/glfw-x11-preedit.patch`), which the nix shells
@@ -2964,7 +2988,8 @@ const flecs::entity palette = plum::makeNativeWindow(world, {.title = "Palette",
 - The main window has no entity: `ui.setSettings(&store, "window/main")` saves its
   position, size, maximized and full-screen state (not while minimized), and `restoredWindowConfig(store, key, config)`
   opens it from them (see [Setting up an application](#setting-up-an-application)).
-  `saveWindowGeometry(window, store, key)` does the saving for other `IWindow`s.
+  `saveWindowGeometry(window, store, key, placed)` does the saving for other `IWindow`s
+  (`placed`: `IWindowSystem::placesWindows()`; without places a position saved before stays).
 - **One key per entity.** Two entities with the same key would overwrite each other's
   saved state; restoring the second prints a warning (`plum: Persist key "..." is on two
   entities`).
@@ -2999,7 +3024,7 @@ palette.observe<plum::CloseRequested>([palette](plum::CloseRequested&) {
 | Field of `NativeWindow` | Meaning |
 |---|---|
 | `title`, `size` | The window's title and content size (logical pixels). Changes from code are applied; a size the user drags is written back. On a monitor with another scale it stays the same: the window gets more or fewer pixels. The window is kept at least as large as its content's minimum size (it grows when the content needs more, and the user cannot drag it smaller). An in-canvas window is `size` with its title row inside. |
-| `position` | Top-left in screen coordinates; unset: a little in from the main window's corner. Follows the window when the user moves it (in-canvas windows: when dragged); set it to move the window. A window whose title bar ends up on no screen, or whose monitor is unplugged, is moved back onto one, and so is `position`. |
+| `position` | Top-left in screen coordinates; unset: a little in from the main window's corner. Follows the window when the user moves it (in-canvas windows: when dragged); set it to move the window. A window whose title bar ends up on no screen, or whose monitor is unplugged, is moved back onto one, and so is `position`. Neither read nor written on [Wayland](#wayland). |
 | `resizable`, `decorated`, `floating` | The user can resize it; the window system's title bar and border; stays above all windows. |
 | `ownedByMain` | Belongs to the main window (default): stays above it, follows it to the background and minimizes with it. On X11 the window manager decides what that means. |
 | `maximized`, `fullscreen` | Maximized (macOS: zoomed) and in full screen (macOS: a Space of its own, as with the green title-bar button; elsewhere the whole monitor). Follow the window when the user changes them; set them to change the window. Ignored by in-canvas windows. |

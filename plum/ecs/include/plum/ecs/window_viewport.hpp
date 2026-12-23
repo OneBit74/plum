@@ -14,7 +14,9 @@ namespace plum {
 struct WindowViewport {
   glm::vec2 size{0.0F};
   /// Where the window is on screen: screen coordinates (IWindow::screenPosition()'s) of its
-  /// top-left, and screen units per logical pixel. Unknown windows map 1:1 from (0, 0).
+  /// top-left, and screen units per logical pixel. Unknown windows map 1:1 from (0, 0). Where
+  /// windows have no place (IWindowSystem::placesWindows()) a made-up one, far from those of the
+  /// other windows: a point of one window lies in no other.
   glm::vec2 screenOrigin{0.0F};
   glm::vec2 screenScale{1.0F};
 };

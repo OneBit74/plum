@@ -73,7 +73,7 @@ class NativeWindowHost {
 
  private:
   void open(flecs::entity entity, const Services& services, IRenderer& renderer);
-  static void applyChanges(flecs::entity entity, Window& native);
+  static void applyChanges(flecs::entity entity, Window& native, bool placed);
 
   std::map<flecs::entity_t, Window> windows_;  // by NativeWindow entity
   flecs::entity_t modal_{0};

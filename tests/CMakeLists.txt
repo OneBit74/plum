@@ -231,6 +231,13 @@ if(PLUM_BUILD_GPU_TESTS AND UNIX AND NOT APPLE)
   plum_target_defaults(plum_xim_tests)
 endif()
 
+# Windows on Wayland, in a compositor tools/wayland-test.sh starts (the `linux` lane).
+if(PLUM_BUILD_GPU_TESTS AND UNIX AND NOT APPLE)
+  add_executable(plum_wayland_tests wayland/wayland_test.cpp)
+  target_link_libraries(plum_wayland_tests PRIVATE plum_platform plum_render glfw GTest::gtest_main)
+  plum_target_defaults(plum_wayland_tests)
+endif()
+
 # AccessKit's adapter as AppKit sees it: a real window, no GPU.
 if(PLUM_BUILD_GPU_TESTS AND APPLE AND PLUM_ACCESSKIT AND TARGET accesskit::accesskit)
   add_executable(plum_accessibility_tests gpu/accessibility_macos_test.cpp)
@@ -302,7 +309,7 @@ if(PLUM_BUILD_GPU_TESTS)
   target_link_libraries(plum_window_content_test PRIVATE plum_platform plum_render GTest::gtest)
   plum_target_defaults(plum_window_content_test)
   if(UNIX AND NOT APPLE)
-    target_sources(plum_gpu_renderer_tests PRIVATE gpu/window_pixels_x11.cpp)
+    target_sources(plum_gpu_renderer_tests PRIVATE gpu/window_pixels_x11.cpp gpu/window_pixels_wayland.cpp)
     target_link_libraries(plum_gpu_renderer_tests PRIVATE plum_window_content_test X11)
   endif()
   target_compile_definitions(plum_gpu_renderer_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")

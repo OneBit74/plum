@@ -68,7 +68,7 @@ class FakeWindow final : public plum::IWindow {
   [[nodiscard]] plum::FramebufferSize framebufferSize() const override { return size; }
   [[nodiscard]] float contentScale() const override { return scale; }
   [[nodiscard]] plum::PointerState pointer() const override { return pointerState; }
-  [[nodiscard]] plum::NativeWindowHandle nativeHandle() const override { return {}; }
+  [[nodiscard]] plum::NativeWindowHandle nativeHandle() const override { return handle; }
   [[nodiscard]] glm::vec2 screenPosition() const override { return place; }
   void setScreenPosition(glm::vec2 position) override { place = position; }
   [[nodiscard]] bool isMaximized() const override { return maximized; }
@@ -111,6 +111,7 @@ class FakeWindow final : public plum::IWindow {
   void cancelComposition() override { ++cancelled; }
 
   plum::WindowConfig config;
+  plum::NativeWindowHandle handle;
   plum::FramebufferSize size{};
   plum::PointerState pointerState{};
   std::vector<plum::InputEvent> events;
@@ -138,6 +139,7 @@ class FakeWindowSystem final : public plum::IWindowSystem {
  public:
   explicit FakeWindowSystem(float contentScale = 2.0F) : scale_(contentScale) {}
   [[nodiscard]] bool supportsWindows() const override { return true; }
+  [[nodiscard]] bool placesWindows() const override { return places; }
   [[nodiscard]] std::unique_ptr<plum::IWindow> createWindow(const plum::WindowConfig& config) override {
     auto window = std::make_unique<FakeWindow>(config, scale_, destroyed_);
     window->place = opensAt.value_or(window->place);
@@ -157,6 +159,7 @@ class FakeWindowSystem final : public plum::IWindowSystem {
     ++displayChanges;
   }
 
+  bool places{true};                    // false: as on Wayland (set `opensAt` to {0, 0} with it)
   std::vector<plum::Monitor> displays;  // none: windows are left where they are
   std::uint64_t displayChanges{0};
   std::vector<FakeWindow*> made;

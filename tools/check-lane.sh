@@ -48,7 +48,7 @@ case "$lane" in
         changed+=("$file")
       fi
     done < <(git diff --name-only -z --diff-filter=d "$base" HEAD -- '*.cpp' '*.hpp' ':!template' ':!tests/package' ':!*win32*' \
-      ':!*_web.cpp' ':!*/web_files.cpp' ':!*_x11.*' ':!tests/gpu/x11_drop.cpp' ':!tests/xim' ':!*/accessibility_unix.cpp')
+      ':!*_web.cpp' ':!*/web_files.cpp' ':!*_x11.*' ':!tests/gpu/x11_drop.cpp' ':!tests/xim' ':!tests/wayland' ':!tests/gpu/window_pixels_wayland.*' ':!*/accessibility_unix.cpp')
     echo "check: note: ${#changed[@]} files changed since $(git rev-parse --short "$base")"
     if [[ ${#changed[@]} == 0 ]]; then
       exit 0
@@ -153,6 +153,11 @@ case "$lane" in
     in_shell default dev '
       "$XVFB_RUN" -a -s "-screen 0 1280x1024x24 -noreset" \
         tools/xim-test.sh "$PWD/build/debug/tests/plum_xim_tests" "$PWD/build/debug/xim-test"'
+    # Wayland: windows and the renderer in a compositor without a screen.
+    nix build --inputs-from . nixpkgs#sway-unwrapped --out-link "$profiles/sway"
+    nix build --inputs-from . nixpkgs#grim --out-link "$profiles/grim"
+    export SWAY="$profiles/sway" GRIM="$profiles/grim"
+    in_shell default dev 'tools/wayland-test.sh "$PWD/build/debug"'
     # Real windows need a window manager for frames, maximizing and full screen. The tests start
     # when it is ready: openbox drops what windows ask of it while it starts. It goes with its
     # X server.

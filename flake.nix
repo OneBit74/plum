@@ -127,10 +127,11 @@
         # OpenGL ES 3.0 only (the WebGL2 feature level), for testing the web shader path.
         bgfx-gles = bgfx.override { gles = true; };
 
-        # GLFW plus a fix and composed text for X11 (nix/glfw-x11-*.patch); elsewhere as it is.
+        # GLFW plus a fix and composed text for X11, owner windows for Wayland (nix/glfw-*.patch); elsewhere as it is.
         glfwPatches = [
           ./nix/glfw-x11-wait-timeout.patch
           ./nix/glfw-x11-preedit.patch
+          ./nix/glfw-wayland-owner.patch
         ];
         glfw =
           if isLinux then

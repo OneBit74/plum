@@ -38,7 +38,9 @@ void NativeWindowHost::closeGone(flecs::world& world, const Services& services, 
 void NativeWindowHost::open(flecs::entity entity, const Services& services, IRenderer& renderer) {
   const NativeWindow& config = entity.get<NativeWindow>();
   std::optional<glm::vec2> position = config.position;
-  if (!position && services.main != nullptr) {
+  if (!services.system->placesWindows()) {
+    position.reset();
+  } else if (!position && services.main != nullptr) {
     // Unplaced: a little in from the main window's top-left, staggered.
     position = services.main->toScreen(glm::vec2{60.0F + (30.0F * static_cast<float>(windows_.size()))});
   }
@@ -68,7 +70,7 @@ void NativeWindowHost::open(flecs::entity entity, const Services& services, IRen
 }
 
 // Changes from code reach the window; what the user changed reaches the component.
-void NativeWindowHost::applyChanges(flecs::entity entity, Window& native) {
+void NativeWindowHost::applyChanges(flecs::entity entity, Window& native, bool placed) {
   // At least as large as its content needs (a torn-off tab whose page is taller than the
   // one shown when it was torn off; content that grew): the OS stops resizes below that.
   if (const LayoutRect* laid = entity.try_get<LayoutRect>(); laid != nullptr) {
@@ -119,7 +121,11 @@ void NativeWindowHost::applyChanges(flecs::entity entity, Window& native) {
   };
   follow(&NativeWindow::maximized, &IWindow::isMaximized, &IWindow::setMaximized);
   follow(&NativeWindow::fullscreen, &IWindow::isFullscreen, &IWindow::setFullscreen);
-  // Moved by code: the window follows; moved by the user: `position` follows.
+  // Moved by code: the window follows; moved by the user: `position` follows. Without places it
+  // stays as it is, so that a saved one is kept for a run that has them.
+  if (!placed) {
+    return;
+  }
   if (config.position && config.position != native.applied.position) {
     native.window->setScreenPosition(*config.position);
     native.applied.position = config.position;
@@ -154,7 +160,7 @@ void NativeWindowHost::sync(flecs::world& world, const Services& services, IRend
     if (native.guard.update(*native.window, *services.system)) {
       requestFrame(world, kHeldSeconds);
     }
-    applyChanges(entity, native);
+    applyChanges(entity, native, services.system->placesWindows());
     if (native.window->takeCloseRequest()) {
       closing.push_back(entity);
     }

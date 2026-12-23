@@ -20,6 +20,7 @@
 #include <fruit/fruit.h>
 #include <glm/gtc/constants.hpp>
 
+#include "test_windows.hpp"
 #include "plum/platform/window_component.hpp"
 #include "plum/render/renderer_component.hpp"
 #include "plum/text/font_face.hpp"
@@ -41,7 +42,7 @@ class TextureSurfaceTest : public ::testing::Test {
 
   static fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent() {
     return fruit::createComponent()
-        .registerProvider([] { return WindowConfig{.title = "texture surface test", .width = 320, .height = 200, .visible = false}; })
+        .registerProvider([] { return WindowConfig{.title = "texture surface test", .width = 320, .height = 200, .visible = testing_support::testWindowsShown()}; })
         .install(getWindowComponent)
         .install(getRendererComponent);
   }

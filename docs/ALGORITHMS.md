@@ -512,6 +512,11 @@ in the same commit (see `CLAUDE.md`).
   the user has let go (while held, a frame is requested every 0.25 s, as X11 does not
   report the end).
 
+- **Windows without a place** (Wayland, `IWindowSystem::placesWindows()`): screen coordinates
+  are still what drops of torn-off tabs compare windows by. The n-th window's origin in them is
+  (100000 n, 0) then (`UiSystem::windowFrames`), so a point relative to one window maps back
+  into that one and lies outside all others.
+
 - **Another scale while a window is open.** Sizes in the ECS are logical, windows have
   pixels. On Windows the window is given exactly its logical size times the new scale
   (`WM_GETDPISCALEDSIZE`), as the system's own suggestion rounds and would change the size by

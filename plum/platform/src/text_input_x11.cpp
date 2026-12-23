@@ -96,6 +96,9 @@ class WakeForEvents {
 }  // namespace
 
 void connectTextInput(GLFWwindow* window, std::vector<InputEvent>* events) {
+  if (glfwGetPlatform() != GLFW_PLATFORM_X11) {
+    return;  // Wayland: GLFW has no input methods there; the others here know no such window
+  }
   windows()[window].events = events;
   glfwSetX11PreeditCallback(window, onPreedit);
 }

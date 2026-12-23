@@ -16,7 +16,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    2. *Coverage gaps:*
       - `P2` The rounded-corner and shadow GPU tests ran on Metal and software Vulkan only (needs hardware).
       - `P2` No real browser/mobile GPU test (see 2.7).
-      - `P2` No Wayland build; the Windows build never ran on a real PC (see 2.7).
+      - `P2` The Windows build never ran on a real PC (see 2.7).
    3. *Bugs* (found by reading the code, 2026-12-23): none open.
    4. *Splitting `plum/ecs`* (owner, 2026-12-22): about half of the engine's code is one CMake target, in layers kept by a test (`ecs_layers`: core, services, widgets and templates, `UiSystem`), with descriptions, screen-reader kinds and saved state registered in the world. Open:
       1. `P2` Separate targets, e.g. `plum_ui_core`, `plum_widgets`, `plum_templates` (names and cut open), so that a program can leave out templates or widgets. `areas.cpp` names the areas for `registerReflection` (also for worlds without a `UiSystem`): that list has to come from the program's targets then. `UiSystem` names every feature in its constructor and in `update`: it needs optional steps, as the dev tools have, with their order still explicit (no general plugin system). What embedding showed about the cut is in the notes (Rendering, "Embedding").
@@ -80,7 +80,12 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Portable Linux programs: the menu entry and the icon of their windows on real desktops, GNOME and KDE (needs hardware).
       - `P3` PLUM's own icon (`sandbox/icon` and `template/icon` hold a stand-in).
       - `P2` Kept frames and partial redraws on Vulkan/OpenGL/X11 with real drivers and a compositor (the `linux` lane has software ones; needs hardware).
-      - `P2` Native Wayland (bgfx makes its `wl_egl_window` itself; it needs the surface, the display and the handle type; programs cannot read or set window positions there).
+      - `P2` Native Wayland (`PLUM_WINDOW_SYSTEM=wayland`): trying it on GNOME and KDE with a GPU: title bars (libdecor), moving between monitors of different scales, owner windows, clipboard, dropped files, key repeat (needs hardware); then whether it becomes the default there.
+      - `P2` Native Wayland: a minimized or covered window can stop the program, as presenting waits for the compositor (Mesa's FIFO). GLFW does not tell that a window is suspended (`xdg_toplevel` has the state).
+      - `P3` Native Wayland: input methods (`zwp_text_input_v3`; GLFW has none).
+      - `P3` Native Wayland: dragging a torn-off tab into another window (`xdg_toplevel_drag_v1`, or as a drag and drop of the system's).
+      - `P3` Native Wayland: the parent of file dialogs (`xdg_foreign`).
+      - `P3` Portable Linux programs: native Wayland. GLFW and bgfx load its libraries at run time, but building them needs `wayland-scanner` and the headers in the toolchain, and a check on a system without Wayland.
       - `P2` The web build on a phone's GPU (medium precision; `PLUM_WEB_GPU=1` covers this machine's; needs hardware).
       - `P3` Windows: a native build there (MSVC or clang-cl); ARM64 (llvm-mingw has the target).
       - `P3` ARM Linux on a real machine with a GPU (it builds and passes the tests in a VM; needs hardware).
@@ -118,7 +123,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Tables and lists: rows of different heights.
       - `P3` Tables: a cell cursor for keyboard and screen readers (now the focus goes to rows, and to the controls in their cells by Tab).
       - `P2` Per-monitor DPI on a Windows PC with two monitors of different scales: dragging a window across, opening one on the other monitor, its smallest size there (needs hardware; Wine has one scale for all).
-      - `P3` Per-monitor scale on X11: the scale is read once at start there; left to native Wayland.
+      - `P3` Per-monitor scale on X11: the scale is read once at start there; native Wayland has it.
    4. *Games:*
       - `P2` Trying real gamepads (needs hardware; only made-up states were tested): Xbox and PlayStation pads on macOS, Windows, Linux and in a browser, connecting and pulling one out while the program sleeps, how the stick's repeat and dead zones feel. Try the Keys window in the sandbox.
 4. **Persistence** (owner, 2026-12-18; design in `docs/design/persistence.md`; open points collected 2026-12-18):

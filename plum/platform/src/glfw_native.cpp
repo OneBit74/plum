@@ -19,6 +19,16 @@
 #endif
 #if defined(__linux__) && !defined(__EMSCRIPTEN__)
 #include <X11/Xatom.h>
+// Not from glfw3native.h, which would ask for Wayland's headers. Weak: null where GLFW was
+// built without Wayland or without nix/glfw-wayland-owner.patch.
+struct wl_display;
+struct wl_surface;
+extern "C" {
+[[gnu::weak]] wl_display* glfwGetWaylandDisplay();
+[[gnu::weak]] wl_surface* glfwGetWaylandWindow(GLFWwindow* window);
+[[gnu::weak]] void glfwSetWaylandOwner(GLFWwindow* window, wl_surface* owner);
+[[gnu::weak]] GLFWmonitor* glfwGetWaylandWindowMonitor(GLFWwindow* window);
+}
 #endif
 #if defined(__APPLE__)
 #include <CoreFoundation/CoreFoundation.h>
@@ -27,6 +37,36 @@
 #endif
 
 namespace plum::detail {
+
+bool glfwOnWayland() {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+  return glfwGetPlatform() == GLFW_PLATFORM_WAYLAND;
+#else
+  return false;
+#endif
+}
+
+void glfwShow(GLFWwindow* window) {
+  glfwShowWindow(window);
+  // A Wayland compositor ends the program when it draws before the first configuration came.
+  // Some send it when they have nothing else to do, later than GLFW waits for it.
+  constexpr double kPatienceSeconds = 5.0;
+  const double end = glfwGetTime() + kPatienceSeconds;
+  while (glfwOnWayland() && glfwGetWindowAttrib(window, GLFW_VISIBLE) == GLFW_FALSE && glfwGetTime() < end) {
+    glfwWaitEventsTimeout(0.01);
+  }
+}
+
+GLFWmonitor* glfwWaylandMonitor(GLFWwindow* window) {
+#if defined(__linux__) && !defined(__EMSCRIPTEN__)
+  if (glfwOnWayland() && glfwGetWaylandWindowMonitor != nullptr) {
+    return glfwGetWaylandWindowMonitor(window);
+  }
+#else
+  (void)window;
+#endif
+  return nullptr;
+}
 
 NativeWindowHandle glfwNativeHandle(GLFWwindow* window) {
   NativeWindowHandle handle;
@@ -38,6 +78,12 @@ NativeWindowHandle glfwNativeHandle(GLFWwindow* window) {
 #elif defined(_WIN32)
   handle.window = glfwGetWin32Window(window);
 #elif defined(__linux__)
+  if (glfwOnWayland() && glfwGetWaylandWindow != nullptr && glfwGetWaylandDisplay != nullptr) {
+    handle.window = glfwGetWaylandWindow(window);
+    handle.display = glfwGetWaylandDisplay();
+    handle.kind = NativeWindowKind::Wayland;
+    return handle;
+  }
   handle.window = reinterpret_cast<void*>(static_cast<std::uintptr_t>(glfwGetX11Window(window)));
   handle.display = glfwGetX11Display();
 #elif defined(__APPLE__)
@@ -78,6 +124,12 @@ void glfwSetOwner(GLFWwindow* window, const NativeWindowHandle& owner) {
   reinterpret_cast<AddChild>(objc_msgSend)(static_cast<id>(owner.window), sel_registerName("addChildWindow:ordered:"),
                                            glfwGetCocoaWindow(window), kNSWindowAbove);
 #elif defined(__linux__) && !defined(__EMSCRIPTEN__)
+  if (glfwOnWayland()) {
+    if (glfwSetWaylandOwner != nullptr) {
+      glfwSetWaylandOwner(window, static_cast<wl_surface*>(owner.window));
+    }
+    return;
+  }
   if (owner.window == nullptr) {
     XDeleteProperty(glfwGetX11Display(), glfwGetX11Window(window), XA_WM_TRANSIENT_FOR);
     return;
@@ -106,6 +158,9 @@ bool glfwHeldByUser(GLFWwindow* window) {
       reinterpret_cast<id>(objc_getClass("NSEvent")), sel_registerName("pressedMouseButtons"));
   return pressed != 0;
 #elif defined(__linux__) && !defined(__EMSCRIPTEN__)
+  if (glfwOnWayland()) {
+    return false;
+  }
   // The window manager moves and resizes; what it does shows in the buttons only.
   ::Window root = 0;
   ::Window child = 0;

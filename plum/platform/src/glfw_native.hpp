@@ -6,9 +6,20 @@
 
 #include "plum/platform/window.hpp"
 
+struct GLFWmonitor;
 struct GLFWwindow;
 
 namespace plum::detail {
+
+/// Whether GLFW runs on Wayland, which does not tell where windows, the pointer and the
+/// buttons are: GLFW reports an error for each question.
+bool glfwOnWayland();
+
+/// Shows the window; on Wayland once this returns it can be drawn into, not before.
+void glfwShow(GLFWwindow* window);
+
+/// Wayland: the monitor the window is on; else null (its place tells).
+GLFWmonitor* glfwWaylandMonitor(GLFWwindow* window);
 
 /// Lives in its own translation unit: glfw3native.h pulls in Xlib.h, whose macros
 /// (None, Bool, Status, ...) break Fruit's headers.
@@ -16,7 +27,7 @@ NativeWindowHandle glfwNativeHandle(GLFWwindow* window);
 
 /// Makes `window` belong to `owner` (it stays above it, follows it to the background and
 /// minimizes with it): a child window on macOS, the owner window on Windows, WM_TRANSIENT_FOR
-/// on X11; nothing in a browser. An empty handle: to none any more, which it must be before
+/// on X11, a parent on Wayland; nothing in a browser. An empty handle: to none any more, which it must be before
 /// its owner is destroyed (Windows destroys owned windows with their owner).
 void glfwSetOwner(GLFWwindow* window, const NativeWindowHandle& owner);
 

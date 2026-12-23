@@ -27,7 +27,8 @@ struct NativeWindow {
   glm::vec2 size{360.0F, 240.0F};       // content size, logical pixels
   /// Top-left in screen coordinates; unset: next to the main window. Follows the window
   /// when the user moves it; set it to move the window. One whose title bar is on no screen
-  /// is moved back onto one (ScreenGuard).
+  /// is moved back onto one (ScreenGuard). Where windows have no place (Wayland, see
+  /// IWindowSystem::placesWindows()) it is neither read nor written.
   std::optional<glm::vec2> position{};
   bool resizable{true};
   bool decorated{true};  // the window system's title bar and border

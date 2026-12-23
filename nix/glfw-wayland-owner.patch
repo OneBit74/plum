@@ -1,0 +1,161 @@
+GLFW 3.4, Wayland: owner windows, and full screen on the monitor a window is on. GLFW offers
+no way to a window's xdg_toplevel nor to the outputs it is on, and Wayland none to ask for
+them from outside. New in glfw3native.h, for plum/platform/src/glfw_native.cpp:
+glfwSetWaylandOwner (xdg_toplevel.set_parent, again whenever one of the two windows is shown
+again) and glfwGetWaylandWindowMonitor.
+
+Test: tools/wayland-test.sh. Without the patch owner windows are ordinary ones and full
+screen goes to the first monitor.
+
+--- a/include/GLFW/glfw3native.h
++++ b/include/GLFW/glfw3native.h
+@@ -547,6 +547,15 @@ GLFWAPI GLXWindow glfwGetGLXWindow(GLFWwindow* window);
+  */
+ GLFWAPI struct wl_display* glfwGetWaylandDisplay(void);
+ 
++/* PLUM's patch (nix/glfw-wayland-owner.patch).
++ *
++ * Makes the window a child of another one of this library, given by its surface, which it
++ * stays above; NULL: of none.
++ */
++GLFWAPI void glfwSetWaylandOwner(GLFWwindow* window, struct wl_surface* owner);
++/* The monitor the window is on (of several the one it came to last), or NULL. */
++GLFWAPI GLFWmonitor* glfwGetWaylandWindowMonitor(GLFWwindow* window);
++
+ /*! @brief Returns the `struct wl_output*` of the specified monitor.
+  *
+  *  @return The `struct wl_output*` of the specified monitor, or `NULL` if an
+--- a/src/wl_platform.h
++++ b/src/wl_platform.h
+@@ -389,6 +389,9 @@ typedef struct _GLFWwindowWayland
+ 
+     char*                       appId;
+ 
++    // The window this one is a child of (PLUM's patch, see glfw3native.h)
++    _GLFWwindow*                owner;
++
+     // We need to track the monitors the window spans on to calculate the
+     // optimal scaling factor.
+     int32_t                     bufferScale;
+--- a/src/wl_window.c
++++ b/src/wl_window.c
+@@ -422,6 +422,26 @@ void _glfwUpdateBufferScaleFromOutputsWayland(_GLFWwindow* window)
+     }
+ }
+ 
++static struct xdg_toplevel* getToplevel(_GLFWwindow* window)
++{
++    if (window->wl.libdecor.frame)
++        return libdecor_frame_get_xdg_toplevel(window->wl.libdecor.frame);
++
++    return window->wl.xdg.toplevel;
++}
++
++// Tells the compositor whose child the window is, as far as both are shown
++//
++static void updateOwner(_GLFWwindow* window)
++{
++    struct xdg_toplevel* toplevel = getToplevel(window);
++    if (toplevel)
++    {
++        xdg_toplevel_set_parent(toplevel,
++                                window->wl.owner ? getToplevel(window->wl.owner) : NULL);
++    }
++}
++
+ static void surfaceHandleEnter(void* userData,
+                                struct wl_surface* surface,
+                                struct wl_output* output)
+@@ -447,6 +467,14 @@ static void surfaceHandleEnter(void* userData,
+         (_GLFWscaleWayland) { output, monitor->wl.scale };
+ 
+     _glfwUpdateBufferScaleFromOutputsWayland(window);
++
++    // It has content only now, or again after it was hidden. Compositors take no window
++    // without as an owner.
++    for (_GLFWwindow* other = _glfw.windowListHead;  other;  other = other->next)
++    {
++        if (other->wl.owner == window)
++            updateOwner(other);
++    }
+ }
+ 
+ static void surfaceHandleLeave(void* userData,
+@@ -863,6 +891,9 @@ static GLFWbool createLibdecorFrame(_GLFWwindow* window)
+         setIdleInhibitor(window, GLFW_FALSE);
+     }
+ 
++    if (window->wl.owner)
++        updateOwner(window);
++
+     libdecor_frame_map(window->wl.libdecor.frame);
+     wl_display_roundtrip(_glfw.wl.display);
+     return GLFW_TRUE;
+@@ -979,6 +1010,9 @@ static GLFWbool createXdgShellObjects(_GLFWwindow* window)
+ 
+     updateXdgSizeLimits(window);
+ 
++    if (window->wl.owner)
++        updateOwner(window);
++
+     wl_surface_commit(window->wl.surface);
+     wl_display_roundtrip(_glfw.wl.display);
+     return GLFW_TRUE;
+@@ -2177,6 +2211,12 @@ GLFWbool _glfwCreateWindowWayland(_GLFWwindow* window,
+ 
+ void _glfwDestroyWindowWayland(_GLFWwindow* window)
+ {
++    for (_GLFWwindow* other = _glfw.windowListHead;  other;  other = other->next)
++    {
++        if (other->wl.owner == window)
++            other->wl.owner = NULL;
++    }
++
+     if (window == _glfw.wl.pointerFocus)
+         _glfw.wl.pointerFocus = NULL;
+ 
+@@ -3304,5 +3344,44 @@ GLFWAPI struct wl_surface* glfwGetWaylandWindow(GLFWwindow* handle)
+     return window->wl.surface;
+ }
+ 
++GLFWAPI void glfwSetWaylandOwner(GLFWwindow* handle, struct wl_surface* owner)
++{
++    _GLFWwindow* window = (_GLFWwindow*) handle;
++    _GLFW_REQUIRE_INIT();
++
++    if (_glfw.platform.platformID != GLFW_PLATFORM_WAYLAND)
++    {
++        _glfwInputError(GLFW_PLATFORM_UNAVAILABLE,
++                        "Wayland: Platform not initialized");
++        return;
++    }
++
++    if (owner && wl_proxy_get_tag((struct wl_proxy*) owner) == &_glfw.wl.tag)
++        window->wl.owner = wl_surface_get_user_data(owner);
++    else
++        window->wl.owner = NULL;
++
++    updateOwner(window);
++}
++
++GLFWAPI GLFWmonitor* glfwGetWaylandWindowMonitor(GLFWwindow* handle)
++{
++    _GLFWwindow* window = (_GLFWwindow*) handle;
++    _GLFW_REQUIRE_INIT_OR_RETURN(NULL);
++
++    if (_glfw.platform.platformID != GLFW_PLATFORM_WAYLAND)
++    {
++        _glfwInputError(GLFW_PLATFORM_UNAVAILABLE,
++                        "Wayland: Platform not initialized");
++        return NULL;
++    }
++
++    if (window->wl.outputScaleCount == 0)
++        return NULL;
++
++    return wl_output_get_user_data(
++        window->wl.outputScales[window->wl.outputScaleCount - 1].output);
++}
++
+ #endif // _GLFW_WAYLAND
+ 

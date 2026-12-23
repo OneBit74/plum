@@ -48,7 +48,8 @@ struct WindowConfig {
   /// Also without a `position`: whether moveOntoScreen() moves the window later.
   bool keepOnScreen{true};
   /// The program's name for the desktop, the same in every version (plum_program's ID in
-  /// CMake, PLUM_APP_ID in the code). X11: the windows' class, by which the desktop finds
+  /// CMake, PLUM_APP_ID in the code). Linux: the windows' class (X11) or application ID
+  /// (Wayland), by which the desktop finds
   /// the program's .desktop file and icon. Windows made without one take the last one given,
   /// so setting it for the main window is enough; without any the class is the title.
   std::string applicationId{};
@@ -207,10 +208,17 @@ struct TextInputArea {
   friend bool operator==(const TextInputArea&, const TextInputArea&) = default;
 };
 
+/// Which window system a NativeWindowHandle is of.
+enum class NativeWindowKind : std::uint8_t {
+  Default,  // the platform's; X11 on Linux
+  Wayland,
+};
+
 /// Opaque handles the renderer needs to attach to a window.
 struct NativeWindowHandle {
-  void* window{};   // X11 Window / HWND / NSWindow*
-  void* display{};  // X11 Display*, null on other platforms
+  void* window{};   // X11 Window / wl_surface* / HWND / NSWindow*
+  void* display{};  // X11 Display* / wl_display*, null on other platforms
+  NativeWindowKind kind{NativeWindowKind::Default};
 };
 
 class IWindow {
@@ -270,7 +278,9 @@ class IWindow {
   // Placing and managing the window (dialogs, tool panels, tear-off tabs). Screen
   // coordinates are the window system's: logical points on macOS and in browsers, physical
   // pixels on Windows and X11; convert with toWindow()/toScreen(). A window that cannot do
-  // something (a browser canvas) ignores it; the defaults are those of such a window.
+  // something (a browser canvas) ignores it; the defaults are those of such a window. Where
+  // windows have no place (IWindowSystem::placesWindows(), Wayland), each window's top-left
+  // is (0, 0).
 
   /// Top-left of the content area in screen coordinates.
   [[nodiscard]] virtual glm::vec2 screenPosition() const { return glm::vec2{0.0F}; }
@@ -325,6 +335,11 @@ class IWindowSystem {
   /// Whether createWindow() makes OS windows (desktop) or not (a browser page has one
   /// canvas: in-canvas windows stand in for others there, see NativeWindow).
   [[nodiscard]] virtual bool supportsWindows() const = 0;
+  /// Whether windows have a place on the screen that the program can read and set. Not on
+  /// Wayland, where only the compositor knows and decides: WindowConfig::position and
+  /// setScreenPosition() do nothing there and screenPosition() is (0, 0), so a point of one
+  /// window says nothing about another.
+  [[nodiscard]] virtual bool placesWindows() const { return supportsWindows(); }
   /// A new OS window; null where supportsWindows() is false. Destroy it before the system.
   [[nodiscard]] virtual std::unique_ptr<IWindow> createWindow(const WindowConfig& config) = 0;
   /// Processes the events of every window: each window's inputEvents(), pointer() and
@@ -366,7 +381,7 @@ class ScreenGuard {
   /// Whether it waits for the user to let go (nothing reports that everywhere): call again
   /// soon, also without input.
   bool update(IWindow& window, const IWindowSystem& system) {
-    if (!window.isVisible() || window.isMaximized() || window.isFullscreen()) {
+    if (!system.placesWindows() || !window.isVisible() || window.isMaximized() || window.isFullscreen()) {
       return false;  // looked at once it is an ordinary window again
     }
     const std::uint64_t changes = system.monitorChanges();

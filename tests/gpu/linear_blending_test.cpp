@@ -19,6 +19,7 @@
 
 #include <fruit/fruit.h>
 
+#include "test_windows.hpp"
 #include "plum/platform/window_component.hpp"
 #include "plum/render/color_blending.hpp"
 #include "plum/render/image_data.hpp"
@@ -39,7 +40,7 @@ using Services = fruit::Injector<IRenderer, IWindow, IWindowSystem>;
 
 fruit::Component<IRenderer, IWindow, IWindowSystem> getComponent(ColorBlending blending) {
   return fruit::createComponent()
-      .registerProvider([] { return WindowConfig{.title = "linear blending test", .width = 320, .height = 240, .visible = false}; })
+      .registerProvider([] { return WindowConfig{.title = "linear blending test", .width = 320, .height = 240, .visible = testing_support::testWindowsShown()}; })
       .install(getWindowComponent)
       .install(getRendererComponentWith, blending);
 }
@@ -220,7 +221,7 @@ TEST_F(LinearBlendingTest, ImagesAreFilteredAsLight) {
 
 TEST_F(LinearBlendingTest, TexturesAndOtherWindowsMixLightToo) {
   IWindowSystem& system = *services->get<IWindowSystem*>();
-  const std::unique_ptr<IWindow> tool = system.createWindow({.title = "tool", .width = 200, .height = 160, .visible = false});
+  const std::unique_ptr<IWindow> tool = system.createWindow({.title = "tool", .width = 200, .height = 160, .visible = testing_support::testWindowsShown()});
   ASSERT_NE(tool, nullptr);
   const SurfaceId second = renderer->addSurface(*tool);
   const auto pixels = static_cast<int>(100.0F * scale);
