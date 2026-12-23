@@ -119,7 +119,8 @@ void describeWidgets(flecs::world& world) {
       .member(&Tabs::reorderable, "reorderable")
       .member(&Tabs::detachable, "detachable")
       .member(&Tabs::group, "group")
-      .member(&Tabs::keys, "keys");
+      .member(&Tabs::keys, "keys")
+      .member(&Tabs::rememberClosed, "rememberClosed");
   as<NumberField>(world, kEditable)
       .member(&NumberField::value, "value")
       .member(&NumberField::min, "min")
@@ -226,12 +227,12 @@ void describeWidgets(flecs::world& world) {
       .member(&SplitPane::minPane, "minPane")
       .member(&SplitPane::divider, "divider");
   as<SplitDivider>(world, kComputed).member(&SplitDivider::before, "before").member(&SplitDivider::after, "after");
-  as<DockSpace>(world, kEditable).member(&DockSpace::group, "group");
+  as<DockSpace>(world, kEditable).member(&DockSpace::group, "group").member(&DockSpace::rememberClosed, "rememberClosed");
   as<DockSide>(world, kValue);
   as<ReorderableChildren>(world, kEditable).member(&ReorderableChildren::kind, "kind");
   events<Reordered, Toggled, ValueChanged, SelectionChanged, ColorChanged, TabCloseRequested, TabMoved,
          TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeExpanded, TreeActivated, TreeItemDropped, TreeItemDragged, SplitResized, TabDockRequested, ListSelectionChanged, ListActivated, TableSortRequested, TableColumnResized>(world);
-  internal<RadioOption, SliderKnob, DropdownPopup, DropdownOption, TabBar, Tab, TabClose, TabsOrigin, TearingOff,
+  internal<RadioOption, SliderKnob, DropdownPopup, DropdownOption, TabBar, Tab, TabClose, TabsOrigin, ClosedTabs, TearingOff,
            DetachedTabsWindow, ContextMenuPopup, ContextMenuItem, MenuSeparator, OpenSubmenu, MenuBarTitle, TooltipPopup, TreeRow, TreeArrow, TreeIconPart, TreeDropMarker, DockPreview, ListRow, RowSelected>(world);
   markColors(world.component<Slider>(), {"trackColor", "knobColor"});
   markColors(world.component<Dropdown>(), {"color", "popupColor", "textColor", "highlightColor"});

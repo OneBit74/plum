@@ -701,6 +701,25 @@ TEST_F(SandboxTest, AMiddleClickClosesAClosableTab) {
   expectReport("gallery closed Scrolling");
 }
 
+TEST_F(SandboxTest, ClosedGalleryPagesAreRememberedUntilTheyAreReopened) {
+  const glm::vec2 tab = at("GalleryTabs", {-1.0F, -1.0F}) + glm::vec2{25, 12};
+  move(tab);
+  window.pointerState.middleEvents = {{true, tab, {}}, {false, tab, {}}};
+  frame();
+  expectReport("gallery closed Scrolling");
+  frames(2);
+  EXPECT_EQ(settings.get<std::vector<std::string>>("gallery/tabs/closed"), (std::vector<std::string>{"Scrolling"}));
+  // The window's context menu, its first item.
+  move(at("GalleryTabs", {-1.0F, -1.0F}) + glm::vec2{25, -10});
+  window.pointerState.secondaryPresses.push_back(window.pointerState.position);
+  frames(3);
+  press(Key::Down);
+  press(Key::Enter);
+  expectReport("gallery reopened closed pages");
+  frames(3);
+  EXPECT_FALSE(settings.value("gallery/tabs/closed"));
+}
+
 TEST_F(SandboxTest, ThePanelMovesAsFarAsItsHeaderIsDragged) {
   const glm::vec2 before = at("panelHeader");
   drag(before, before - glm::vec2{300, 150});

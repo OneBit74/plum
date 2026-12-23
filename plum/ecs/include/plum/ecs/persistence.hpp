@@ -31,6 +31,8 @@ namespace plum {
 ///   the windows their tabs were torn off into (`key/detached/...`: labels, selection,
 ///   place, size) and tear them off again when restored; tabs saved in this bar's order
 ///   that the code built into another detachable bar of the same group are moved here.
+///   With Tabs::rememberClosed also `key/closed`, the keys of the tabs the user closed: they
+///   are closed again (ClosedTabs says how to open them).
 /// - TextField: `key/text`, what was typed (a draft kept across a restart; no TextChanged
 ///   is emitted when it is restored). Never for password fields.
 /// - ResizeHandle: `key/size`, the size its target was dragged to (a fixed LayoutItem size
@@ -40,6 +42,7 @@ namespace plum {
 ///   keys and selection). Restored around the tabs the application built, matched by key
 ///   (Tabs::keys, else labels): tabs not saved join the stack of a tab they were built beside (else the first stack), saved ones that are
 ///   gone are skipped. Windows torn off its stacks are not kept.
+///   With DockSpace::rememberClosed also `key/closed`, as for Tabs.
 ///
 /// An entity is restored in the first update after it gets Persist (before anything is
 /// laid out or drawn) and saved at the end of every update after that. A key belongs to

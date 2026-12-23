@@ -2760,11 +2760,11 @@ const flecs::entity palette = plum::makeNativeWindow(world, {.title = "Palette",
 | `NativeWindow` | `key/position`, `key/size` (screen coordinates, logical pixels), `key/maximized`, `key/fullscreen` | Before its OS window is made: it opens in place (kept on screen, see [Native windows](#native-windows)), maximized or in full screen again. While maximized or in full screen the place and size it returns to stay saved (and while in full screen, whether it was maximized). |
 | any entity layout does not place (`makeWindow` windows, `Floating` panels, entities whose parent is no `LayoutContainer`) | `key/position` (its `Transform2D` position) | At its first update; a window directly under the main root is kept inside the main window (at least 48 px of it), which may be smaller than last time. |
 | `ScrollContainer` | `key/scroll` (where it is scrolled to, or heading) | Once its content is laid out and long enough to scroll that far (a list filled later, by a binding or a reply), in the frame that lays it out, so it never shows the top first. If that has not happened `kScrollWaitSeconds` (2 s) after it started waiting, it scrolls as far as the content goes then (the list is shorter than last time). Given up if the user or code scrolls first. `PendingScroll` marks a container still waiting. |
-| `Tabs` | `key/selected` (the selected tab's key: `Tabs::keys`, else its label); with `reorderable` or `detachable` also `key/order` (the keys); with `detachable` the windows its tabs were torn off into: `key/detached/count`, and per window `key/detached/<i>/labels` (their keys), `selected`, `position`, `size` | At its first update. Matched by key: tabs not saved (new in this version) keep their order after the saved ones, saved keys that are gone are skipped. Pages move with their tabs. Torn-off tabs are torn off again (`detachTab`, then `moveTab` for more tabs of the same window) into windows at their saved place and size: build every page into the bar as usual, the engine moves them. A tab the user moved into this bar from another detachable bar of the same `group` is moved back here (`moveTab`), unless that bar's own saved order lists it too. A bar is never emptied (its last tab stays). |
+| `Tabs` | `key/selected` (the selected tab's key: `Tabs::keys`, else its label); with `reorderable` or `detachable` also `key/order` (the keys); with `detachable` the windows its tabs were torn off into: `key/detached/count`, and per window `key/detached/<i>/labels` (their keys), `selected`, `position`, `size` | At its first update. Matched by key: tabs not saved (new in this version) keep their order after the saved ones, saved keys that are gone are skipped. Pages move with their tabs. Torn-off tabs are torn off again (`detachTab`, then `moveTab` for more tabs of the same window) into windows at their saved place and size: build every page into the bar as usual, the engine moves them. A tab the user moved into this bar from another detachable bar of the same `group` is moved back here (`moveTab`), unless that bar's own saved order lists it too. A bar is never emptied (its last tab stays). With `rememberClosed` also `key/closed`, the keys of the tabs the user closed: built as usual, they are closed again (see [closed tabs](#closed-tabs)). |
 | `TextField` | `key/text`: what was typed (a draft kept across a restart) | At its first update (no `TextChanged` is emitted). **Never for `password` fields**: nothing is saved, and a value saved under their key is neither read nor carried over. |
 | `ResizeHandle` | `key/size`: the fixed size of its target along the grip's axes (0 for the other) | At its first update, within the grip's `min`/`max`. |
 | `SplitPane` | `key/ratios`: the panes' shares | At its first update. |
-| `DockSpace` | `key/layout`: its tree (splits with direction and shares, stacks with their tabs' keys and the selected key) | At its first update, around the stacks the application built: their tabs are matched by key and moved into a tree as saved (new stacks and splits; the built ones go). A tab not saved joins the stack of a tab it was built beside, else the first stack; saved keys that are gone are skipped. Windows torn off its stacks are not kept. |
+| `DockSpace` | `key/layout`: its tree (splits with direction and shares, stacks with their tabs' keys and the selected key) | At its first update, around the stacks the application built: their tabs are matched by key and moved into a tree as saved (new stacks and splits; the built ones go). A tab not saved joins the stack of a tab it was built beside, else the first stack; saved keys that are gone are skipped. Windows torn off its stacks are not kept. With `rememberClosed` also `key/closed`, as for `Tabs`. |
 
 - The main window has no entity: `ui.setSettings(&store, "window/main")` saves its
   position, size, maximized and full-screen state (not while minimized), and `restoredWindowConfig(store, key, config)`
@@ -3175,6 +3175,7 @@ dock.observe<plum::TabDetachRequested>([](plum::TabDetachRequested& r) { plum::d
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `group` | `string` | `"dock"` | Its stacks' `Tabs::group`: tabs dock only within one group. |
+| `rememberClosed` | `bool` | `false` | Tabs closed in any of its stacks (or in windows torn off them) stay closed after a restart, see [closed tabs](#closed-tabs). |
 
 With `Persist` the layout comes back after a restart (see [Settings kept between
 runs](#settings-kept-between-runs)); give the tabs `keys` when labels may change.
@@ -3489,11 +3490,35 @@ leaves Up/Down to an outer scroll container).
 | `closable` | `bool` | `false` | Each tab gets a close button (×). It, a middle click on the tab, or Delete on a focused tab, emits `TabCloseRequested{index}`; nothing closes by itself: call `closeTab(tabs, index)` to agree. |
 | `reorderable` | `bool` | `false` | Tabs can be dragged along the bar, and Ctrl+Shift+Left/Right (in a vertical bar also Up/Down) move the focused tab by one place (a dragged tab stays inside the bar; with `detachable`, where the pointer is released decides a tear-off); after a drop or a key, labels, pages and the selection follow the new order and `TabMoved{from, to}` is emitted. |
 | `keys` | `std::vector<std::string>` | `{}` | Stable identities, one per label, that move with their tabs: what saved orders, selections and dock layouts match (labels may repeat or be translated). Empty (or another count): the labels serve. `tabKey(tabs, i)` reads one. |
+| `rememberClosed` | `bool` | `false` | With `Persist`: tabs the user closed stay closed after a restart, see [closed tabs](#closed-tabs). |
 | `detachable`, `group` | `bool`, `string` | `false`, `""` | Tear-off tabs (implies `reorderable`): a tab released more than 40 px from its bar asks to move onto the detachable bar of the same `group` under the pointer, in any window (`TabMoveRequested{index, to, at, tabs}`), or into a window of its own (`TabDetachRequested{index, screenPosition, tabs}`). A tab dragged that far (or over another of the application's windows) is outlined in the accent color (`TearingOff`); over a bar it would move into, an accent line shows the gap it would land in, and over a `Tabs` whose tabs are all gone (which takes drops anywhere on it) the whole of it is tinted. Nothing moves by itself (see below). |
 
 `closeTab(tabs, index)` removes the label and deletes the page entity. The selection stays
 on the same page, or moves to the next one (the previous one at the end) when the selected
 tab closes; a focused tab's focus moves to the newly selected tab. It emits nothing.
+
+<a id="closed-tabs"></a>**Closed tabs.** An application builds all its tabs at every start, so
+closed ones come back, unless `rememberClosed` is set (on the `Tabs`, or on the `DockSpace`
+for its stacks). `closeTab` then notes the tab's key in `ClosedTabs{keys}` on that entity,
+also for tabs torn off into windows, and `Persist` keeps the list. Turn it on only with a way
+to open closed tabs again:
+
+- Add the label, key and page to a `Tabs`, as for any new tab. Its key leaves the list in the
+  same frame. `ClosedTabs::keys` tells what a "Reopen" menu could offer.
+- Or build the bar anew under the same `Persist` key, with a `ClosedTabs{}` of its own, which
+  counts instead of the saved list (the sandbox's Gallery does this for "Reopen closed pages").
+
+Tabs are told apart by their keys: one that is new in this version is shown, one that is gone
+is ignored, and one whose key another open tab has too is not remembered (give tabs with the
+same label `keys`).
+
+```cpp
+const flecs::entity tabs = plum::spawn(window, plum::Tabs{.labels = names, .closable = true, .rememberClosed = true},
+                                       plum::Persist{"editor/tabs"});
+if (reopenAll) {
+  tabs.set<plum::ClosedTabs>({});
+}
+```
 
 **Tear-off tabs.** With `detachable`, answer the requests with `detachTab(tabs, index,
 screenPosition)` (a native window near the pointer holding a one-tab, detachable `Tabs`

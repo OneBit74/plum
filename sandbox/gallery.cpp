@@ -1131,7 +1131,10 @@ void templatesPage(flecs::entity tabs) {
   addCounters(p);
 }
 
-flecs::entity buildGallery(flecs::entity root) {
+namespace {
+
+// `reopenClosed`: with every page, also those closed before (in this run or an earlier one).
+flecs::entity buildGalleryWindow(flecs::entity root, bool reopenClosed) {
   const flecs::entity window = makeWindow(root, {.position = {250.0F, 28.0F}, .width = SizeRule::fixed(380.0F),
                                                  .gap = 8, .layer = 3, .title = "Gallery"});
   const flecs::entity tabs =
@@ -1139,12 +1142,20 @@ flecs::entity buildGallery(flecs::entity root) {
             Tabs{.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List",
                             "Screen reader", "Animation", "Paths", "Snapping", "Docking", "Templates"},
                  // A little smaller than the pages' text, so thirteen tabs fit beside the other windows.
-                 .size = 13.0F, .vertical = true, .closable = true, .detachable = true, .group = "gallery"},
+                 .size = 13.0F,
+                 .vertical = true,
+                 .closable = true,
+                 .detachable = true,
+                 .group = "gallery",
+                 .rememberClosed = true},
             // One height for every page, so the window keeps its size when the tab changes.
             LayoutItem{SizeRule::grow(), SizeRule::fixed(200)},
-            // The selected page and the tab order come back after a restart.
+            // The selected page and the tab order come back after a restart, closed pages do not.
             Persist{"gallery/tabs"},
             Anchor{"GalleryTabs"});
+  if (reopenClosed) {
+    tabs.set<ClosedTabs>({});  // counts instead of what was saved
+  }
   // Closing (the x, a middle click or Delete) is the app's decision: here it always agrees.
   // Requests of pages torn off into windows of their own arrive here too (request.tabs).
   tabs.observe<TabCloseRequested>([](TabCloseRequested& request) {
@@ -1182,10 +1193,11 @@ flecs::entity buildGallery(flecs::entity root) {
       .observe<MenuChosen>([root, window](MenuChosen& chosen) {
         if (chosen.index == 0) {
           // A fresh gallery where this one was.
+          report("gallery reopened closed pages");
           afterEvents(root.world(), [root, window] {
             const glm::vec2 at = window.get<Transform2D>().position;
             window.destruct();
-            buildGallery(root).ensure<Transform2D>().position = at;
+            buildGalleryWindow(root, true).ensure<Transform2D>().position = at;
           });
         } else {
           afterEvents(root.world(), [root] { openAbout(root); });
@@ -1193,5 +1205,9 @@ flecs::entity buildGallery(flecs::entity root) {
       });
   return remembered(window, "gallery");
 }
+
+}  // namespace
+
+flecs::entity buildGallery(flecs::entity root) { return buildGalleryWindow(root, false); }
 
 }  // namespace sandbox

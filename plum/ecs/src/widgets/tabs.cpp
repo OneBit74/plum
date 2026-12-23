@@ -82,23 +82,37 @@ void select(flecs::entity tabs, int index) {
   tabs.emit<SelectionChanged>({index});
 }
 
-// A request about `tabs`: to the Tabs it came from (torn-off tabs), else to itself; for a
-// stack of a dock space (or tabs torn off one) to the DockSpace.
 template <typename Request>
 void request(flecs::entity tabs, Request event) {
   event.tabs = tabs;
-  flecs::entity target = tabs;
-  for (int depth = 0; depth < 16; ++depth) {  // a torn-off tab of a torn-off tab...
-    const TabsOrigin* origin = target.try_get<TabsOrigin>();
-    if (origin == nullptr || !alive(origin->origin)) {
-      break;
+  tabsHome(tabs).emit<Request>(event);
+}
+
+// Notes the tab's key in ClosedTabs if the home of `tabs` remembers closed ones.
+void rememberClosed(flecs::entity tabs, int index) {
+  const flecs::entity home = tabsHome(tabs);
+  const Tabs* bar = home.try_get<Tabs>();
+  const DockSpace* dock = home.try_get<DockSpace>();
+  if (!(bar != nullptr && bar->rememberClosed) && !(dock != nullptr && dock->rememberClosed)) {
+    return;
+  }
+  const auto note = [home, key = tabKey(tabs.get<Tabs>(), static_cast<std::size_t>(index))] {
+    if (!alive(home)) {
+      return;
     }
-    target = origin->origin;
+    std::vector<std::string>& keys = home.ensure<ClosedTabs>().keys;
+    if (!std::ranges::contains(keys, key)) {
+      keys.push_back(key);
+    }
+  };
+  // Inside a handler a component that is not there yet is added when the handler returns:
+  // several tabs closed in one would overwrite each other's.
+  home.add<ClosedTabs>();
+  if (home.has<ClosedTabs>()) {
+    note();
+  } else {
+    afterEvents(home.world(), note);
   }
-  if (const flecs::entity dock = target.has<Tabs>() ? dockSpaceOf(target) : flecs::entity{}; dock.is_valid()) {
-    target = dock;
-  }
-  target.emit<Request>(event);
 }
 
 // How far a tab must be dragged out of its bar to be torn off.
@@ -442,6 +456,21 @@ void buildTabs(flecs::entity tabs, flecs::entity bar) {
 
 namespace detail {
 
+flecs::entity tabsHome(flecs::entity tabs) {
+  flecs::entity target = tabs;
+  for (int depth = 0; depth < 16; ++depth) {  // a torn-off tab of a torn-off tab...
+    const TabsOrigin* origin = target.try_get<TabsOrigin>();
+    if (origin == nullptr || !alive(origin->origin)) {
+      break;
+    }
+    target = origin->origin;
+  }
+  const flecs::entity dock = target.has<Tabs>() ? dockSpaceOf(target) : flecs::entity{};
+  return dock.is_valid() ? dock : target;
+}
+
+void removeTab(flecs::entity tabs, int index) { removeEntry(tabs, index, true); }
+
 std::vector<flecs::entity> tabPages(flecs::entity tabs) { return pagesOf(tabs); }
 
 void updateTabDropMarker(flecs::world& world) {
@@ -677,6 +706,7 @@ void closeTab(flecs::entity tabs, int index) {
   if (index < 0 || index >= count) {
     return;
   }
+  rememberClosed(tabs, index);
   removeEntry(tabs, index, true);
 }
 
@@ -758,7 +788,8 @@ flecs::entity detachTab(flecs::entity tabs, int index, glm::vec2 screenPosition)
   if (!alive(tabs) || !tabs.has<Tabs>()) {
     return {};
   }
-  const Tabs source = tabs.get<Tabs>();
+  // A copy: making the window moves components.
+  const Tabs source = tabs.get<Tabs>();  // NOLINT(performance-unnecessary-copy-initialization)
   const std::vector<flecs::entity> pages = pagesOf(tabs);
   if (index < 0 || index >= static_cast<int>(source.labels.size()) || index >= static_cast<int>(pages.size())) {
     return {};

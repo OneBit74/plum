@@ -1219,6 +1219,12 @@ in the same commit (see `CLAUDE.md`).
   `kScrollWaitSeconds` without enough content the offset is applied clamped to
   `maxOffset()` (a frame is requested for that moment). While pending, the container's
   offset is not saved.
+- **Closed tabs** (`Tabs::rememberClosed`, `DockSpace::rememberClosed`). `closeTab` appends the
+  tab's key to `ClosedTabs` on its home (`tabsHome`: along `TabsOrigin`, then up to a
+  `DockSpace`). Saving first drops the keys that a tab of that home has again. Restoring
+  removes the first tab with each key: in a `Tabs` after its windows were torn off again (so
+  a bar can end up empty), in a dock before its layout, which would place the unknown tab. A
+  key this bar does not have is looked for in the group's other bars, as moved tabs are.
 - **Tab order by label.** The saved label list is matched greedily against the current
   labels (each matched once, in saved order); unmatched current tabs follow in their own
   order. The result is a permutation `order[new] = old`, applied to labels and pages

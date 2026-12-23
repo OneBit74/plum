@@ -301,6 +301,11 @@ void setUpDockSpace(flecs::entity dock);
 void updateDockSpace(flecs::entity dock);
 // tabs.cpp: a Tabs' pages (its children other than the bar, not Floating), in tab order.
 std::vector<flecs::entity> tabPages(flecs::entity tabs);
+// Where the requests of `tabs` go and where its closed tabs are remembered: the Tabs it was
+// torn off from, else itself; for a stack of a dock space (or tabs torn off one) the DockSpace.
+flecs::entity tabsHome(flecs::entity tabs);
+// closeTab() without remembering it.
+void removeTab(flecs::entity tabs, int index);
 // The bar of a Tabs (invalid before it is set up).
 flecs::entity tabBarOf(flecs::entity tabs);
 // World singleton: the marker shown where a torn-off tab would land in another bar (or over
