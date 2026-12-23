@@ -25,8 +25,7 @@ namespace sandbox {
 // the accent changed in the Inspector's Theme tab.
 flecs::entity buildAccentPicker(flecs::entity root) {
   flecs::world ecs = root.world();
-  const flecs::entity window = makeWindow(root, {.position = {562.0F, 420.0F}, .align = LayoutAlign::Start, .layer = 3,
-                                                 .title = "Accent color", .border = true});
+  const flecs::entity window = makeWindow(root, {.position = {622.0F, 420.0F}, .align = LayoutAlign::Start, .layer = 3, .title = "Accent color", .border = true});
   const flecs::entity picker = spawn(window,
                                      ColorPicker{.color = themeOf(ecs)[ThemeColor::Accent], .alpha = false, .size = 140.0F},
                                      Anchor{"AccentPicker"});

@@ -646,8 +646,8 @@ in the same commit (see `CLAUDE.md`).
   tested in the arrow's own coordinates (inverse world transform against its laid-out rect,
   the row's full height) inside the row's `Click` handler, so a press on the arrow still
   focuses the row (the arrow is not a separate `Interactive`).
-- **Virtualized rows** (`widgets/virtual_rows.hpp`; used by the tree view and `ListView`, meant
-  for tables too). Inside a vertical scroll
+- **Virtualized rows** (`widgets/virtual_rows.hpp`; used by the tree view, `ListView` and
+  `TableView`). Inside a vertical scroll
   container, the items (a tree's visible ones) are slots of one row height `h` (measured from
   a laid-out row; the tree keeps it per text size) and the container's `gap` apart. The view in the rows' container's own
   coordinates is the sum of the `Transform2D` positions from it up to the scroll container
@@ -669,7 +669,8 @@ in the same commit (see `CLAUDE.md`).
   Without a known `h` (the first update) the first 32 slots are made; the widgets' layout
   rounds measure them in the same frame. Building goes over the slots with rows only, never
   over the empty runs: O(rows log rows), given a lookup of slots by key.
-- **List view** (`widgets/list_view.cpp`, `list_view.hpp`). A step of `updateWidgets`, before
+- **List view** (`widgets/list_rows.cpp`, which makes the rows of lists and tables, and
+  `widgets/list_view.cpp`, `list_view.hpp`). A step of `updateWidgets`, before
   all other widgets (rows may hold any), not a binding: bindings run before scrolling. The
   items' keys are read once per change of the list's State into `ItemKeys`
   (`widgets/item_keys.hpp`), O(items): slot -> key is the vector itself, key -> slot a binary
@@ -681,6 +682,19 @@ in the same commit (see `CLAUDE.md`).
   difference it ends there. A new row's bindings are run at once
   (`detail::runBindingsIn`), and the widgets' layout rounds place it: complete in the same
   frame. The measured height stays while some row has it, else it is measured anew.
+- **Table view** (`widgets/table_view.cpp`, `widgets/table_columns.cpp`, `table_view.hpp`). Two
+  scroll containers, the header's row and the list view's rows, each a row of cells. The widths
+  are a function of the columns, the user's widths and the room (`tableColumnWidths`), never of
+  the cells: fixed ones and those below their minimum are taken off, the growing ones share the
+  rest by weight (again after each that falls below its minimum: O(columns²) at worst), at whole
+  pixels whose sum is the room rounded down. They are worked out when one of these changed and
+  written to the header, to the cells of the rows there are, and to a strut in the rows' part
+  (its content width also without rows). Cells have a fixed width that is their minimum too, so
+  no content can move a column. Since growing columns follow the room, the total would be a
+  preferred size that follows the size given; the two parts report the columns' minimums instead
+  (`detail::PreferredWidth`, read when layout measures). Each step then makes the header follow
+  the rows' horizontal offset, or the rows the header's when only that moved (a focus reveal).
+  An idle step costs a comparison of the columns and what an idle list costs.
 - **Item selection** (`selection.hpp`). Keys, a current item and an anchor. A range is found by
   two linear searches in the items' order; adding a range and select all go through a hash set:
   O(items). The list keeps a sorted copy of the chosen keys, made when they change

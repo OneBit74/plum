@@ -24,9 +24,11 @@
 #include "plum/ecs/list_view.hpp"
 #include "plum/ecs/selection.hpp"
 #include "plum/ecs/modal.hpp"
+#include "plum/ecs/persistence.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/table_view.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
@@ -846,6 +848,58 @@ flecs::entity recipeLongList(flecs::entity root) {
   return window;
 }
 
+struct Track {
+  int id{0};
+  std::string title{};
+  int seconds{0};
+  friend bool operator==(const Track&, const Track&) = default;
+};
+
+flecs::entity recipeTable(flecs::entity root) {
+  // guide:begin recipe-table
+  const plum::State<std::vector<Track>> tracks{{{1, "Nocturne", 271}, {2, "Overture", 402}, {3, "Etude", 154}}};
+
+  const flecs::entity window =
+      plum::makeWindow(root, {.width = plum::SizeRule::fixed(300), .title = "Playlist"});
+  const flecs::entity table = plum::spawn(
+      window,
+      plum::TableView{.columns = {{.title = "Title", .sortable = true},
+                                  {.title = "Seconds",
+                                   .width = plum::SizeRule::fixed(90),
+                                   .sortable = true,
+                                   .align = plum::LayoutJustify::End}},
+                      .selection = {.mode = plum::SelectionMode::Single}},
+      plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fixed(130)},
+      plum::surface(plum::ThemeColor::Field, plum::ThemeRadius::Control),
+      plum::Persist{"playlist"});  // the widths the user gives the columns
+  // One function per column. One that takes (cell, item) can put any widget into the cell.
+  plum::bindTable(table, tracks, &Track::id, &Track::title,
+                  [](const Track& t) { return std::to_string(t.seconds); });
+
+  // The table only asks: sorting is the application's, and so is what the header shows.
+  table.observe<plum::TableSortRequested>([tracks](flecs::entity self, plum::TableSortRequested& request) {
+    tracks.mutate([&](std::vector<Track>& all) {
+      if (request.sort.column == 0) {
+        std::ranges::stable_sort(all, {}, &Track::title);
+      } else {
+        std::ranges::stable_sort(all, {}, &Track::seconds);
+      }
+      if (request.sort.descending) {
+        std::ranges::reverse(all);
+      }
+    });
+    self.ensure<plum::TableView>().sort = request.sort;
+    self.modified<plum::TableView>();
+  });
+  const flecs::entity status = plum::makeLabel(window, "Nothing playing", 0.0F, plum::ThemeColor::TextDim);
+  // Enter or a double click on a row.
+  table.observe<plum::ListActivated>([tracks, status](plum::ListActivated& played) {
+    status.ensure<plum::TextVisual>().text = "Playing " + tracks.peek()[played.index].title;
+  });
+  // guide:end
+  return window;
+}
+
 flecs::entity recipeModal(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-modal
@@ -1059,6 +1113,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-file-dialogs", .title = "A note's window with buttons to open and save a file", .build = recipeFileDialogs},
       {.name = "recipe-list", .title = "Errands kept in a State, one row per item", .build = recipeList},
       {.name = "recipe-long-list", .title = "A list of 10000 messages with a button to delete the selected ones", .build = recipeLongList},
+      {.name = "recipe-table", .title = "A playlist in a table with sortable columns", .build = recipeTable},
   };
   return all;
 }

@@ -69,7 +69,8 @@ void scrollToItem(flecs::entity list, std::uint64_t key);
 
 namespace detail {
 
-/// What a list shows: bindList() makes one, the list's step in updateWidgets() asks it.
+/// What a list (or a table) shows: bindList() makes one, the widget's step in updateWidgets()
+/// asks it.
 /// It is a binding too: that is how rows write back and how a changed list is noticed.
 class ListItems : public Binding {
  public:
@@ -82,8 +83,8 @@ class ListItems : public Binding {
   virtual bool writeBack() = 0;
   /// The keys of all items; rows follow the list as it is now from here on.
   virtual std::vector<std::uint64_t> takeKeys() = 0;
-  /// A new row for an item (invalid: the application made none).
-  virtual flecs::entity makeRow(std::size_t index) = 0;
+  /// A new row for an item, a child of `parent` (invalid: the application made none).
+  virtual flecs::entity makeRow(flecs::entity parent, std::size_t index) = 0;
   /// Brings a row's States up to its item. Whether one changed.
   virtual bool showItem(flecs::entity row, std::size_t index) = 0;
   /// The row is about to be deleted.
@@ -148,7 +149,7 @@ class StateListItems final : public ListItems {
     return keys;
   }
 
-  flecs::entity makeRow(std::size_t index) override {
+  flecs::entity makeRow(flecs::entity parent, std::size_t index) override {
     if (index >= items_.peek().size()) {
       return {};  // another row's making took items away: the next update follows
     }
@@ -156,9 +157,9 @@ class StateListItems final : public ListItems {
     row.given = row.item.version();
     flecs::entity entity;
     if constexpr (std::invocable<MakeRow, flecs::entity, State<T>, State<std::size_t>>) {
-      entity = make_(list_, row.item, row.index);
+      entity = make_(parent, row.item, row.index);
     } else {
-      entity = make_(list_, row.item);
+      entity = make_(parent, row.item);
     }
     if (entity.id() == 0 || !entity.is_alive()) {
       return {};
@@ -228,6 +229,9 @@ template <typename T, typename KeyFn, typename MakeRow>
            (std::invocable<MakeRow, flecs::entity, State<T>> ||
             std::invocable<MakeRow, flecs::entity, State<T>, State<std::size_t>>)
 void bindList(flecs::entity list, State<std::vector<T>> items, KeyFn key, MakeRow makeRow) {
+  if (!list.has<ListView>()) {
+    list.add<ListView>();
+  }
   detail::showItems(list, std::make_shared<detail::StateListItems<T, KeyFn, MakeRow>>(
                               list, std::move(items), std::move(key), std::move(makeRow)));
 }

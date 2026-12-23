@@ -80,10 +80,12 @@ std::vector<flecs::entity> containersAround(flecs::entity entity) {
   return out;
 }
 
-// Whether `entity` is in a widget that goes its own way by the scrolling keys.
-bool insideTaker(flecs::entity entity) {
+// Whether `entity` is in something tagged `Tag`: a widget that goes its own way by some of the
+// scrolling keys.
+template <typename Tag>
+bool isInside(flecs::entity entity) {
   for (flecs::entity e = entity; alive(e); e = e.parent()) {
-    if (e.has<detail::TakesScrollKeys>()) {
+    if (e.has<Tag>()) {
       return true;
     }
   }
@@ -199,6 +201,7 @@ void registerScrollComponents(flecs::world& world) {
   world.component<ScrollIntoView>();
   world.component<detail::ScrollsAtEdges>();
   world.component<detail::TakesScrollKeys>();
+  world.component<detail::FollowsScroll>();
   world.component<ScrollbarTrack>();
   // Every scroll container gets its two scrollbar tracks as children; layout places them.
   world.observer().with<ScrollContainer>().event(flecs::OnAdd).each([](flecs::entity container) {
@@ -398,7 +401,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     for (const flecs::entity e : chain) {
       ScrollContainer& scroll = e.ensure<ScrollContainer>();
       glm::vec2 delta = -pointer.wheel * scroll.wheelStep;
-      if (!scroll.vertical && scroll.horizontal && delta.x == 0.0F) {
+      if (!scroll.vertical && scroll.horizontal && delta.x == 0.0F && !e.has<detail::FollowsScroll>()) {
         delta.x = delta.y;  // a plain wheel scrolls horizontal-only containers sideways
       }
       if (scrollTo(scroll, scroll.destination() + delta, timed)) {
@@ -421,7 +424,8 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     const flecs::entity modal = activeModal(root);
     std::erase_if(chain, [&](flecs::entity e) { return blockedByModal(e, modal); });
     const bool mac = shortcutStyleOf(root.world()) == ShortcutStyle::Mac;
-    const bool taken = focusAlive && insideTaker(focused);
+    const bool taken = focusAlive && isInside<detail::TakesScrollKeys>(focused);
+    const bool sidewaysTaken = focusAlive && isInside<detail::FollowsScroll>(focused);
     for (const InputEvent& event : events) {
       const auto* key = std::get_if<KeyEvent>(&event);
       if (key == nullptr || key->action == KeyAction::Release || key->modifiers.control ||
@@ -436,6 +440,9 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
         pressed = pressed == Key::Up ? Key::Home : Key::End;
       }
       if (taken && pressed != Key::Left && pressed != Key::Right) {
+        continue;
+      }
+      if (sidewaysTaken && (pressed == Key::Left || pressed == Key::Right || pressed == Key::Home || pressed == Key::End)) {
         continue;
       }
       const ScrollContainer& inner = chain.front().get<ScrollContainer>();

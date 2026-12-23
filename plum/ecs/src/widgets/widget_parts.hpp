@@ -368,6 +368,12 @@ void registerListView(flecs::world& world);
 void setUpListView(flecs::entity list);
 void updateListView(flecs::entity list);
 
+// table_view.cpp
+struct TableViewReady {};
+void registerTableView(flecs::world& world);
+void setUpTableView(flecs::entity table);
+void updateTableView(flecs::entity table);
+
 // The close button of a window made by detachTab() (an OS window's, or the x of its
 // in-canvas stand-in): asks to close each of its tabs, last first (TabCloseRequested, sent
 // where the tabs' requests go). The app's answer decides; the emptied window then closes.

@@ -22,6 +22,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/list_view.hpp"
+#include "plum/ecs/table_view.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/persistence.hpp"
@@ -270,7 +271,8 @@ TEST(TemplateFileTest, EveryFieldOfEveryEngineComponentIsKept) {
                                R"([{"x":0.1,"y":2,"z":3,"w":4}])", R"(["Accent"])", R"(["Round"])", R"(["Center"])",
                                R"(["a","b"])", R"("Row")", R"("Column")", R"("Center")", R"([{"label":"L"}])",
                                R"([{"width":3}])", R"({"spacing":3})", R"({"kind":"Grow","value":2})", R"("Mac")",
-                               R"([{"kind":"Percent","value":2}])", R"({"mode":"Single","keys":[1],"current":[1]})"}) {
+                               R"([{"kind":"Percent","value":2}])", R"({"mode":"Single","keys":[1],"current":[1]})", R"([{"title":"T"}])",
+                               R"({"column":2,"descending":true})"}) {
         if (writeField(node, type, field.name, json) && readField(node, type, field.name) != before) {
           changed = true;
           break;
@@ -457,7 +459,7 @@ TEST(TemplateFileTest, EveryEditableEngineComponentCanBeWrittenWithDesignatedIni
              InteractiveColors, Interactive, TracksPointer, TakesWheel, StateFrom, Draggable, DropTarget,
              FileDropTarget, SnapPoint, SnapAnchor, Focusable, OutOfTabOrder, AcceptsText, KeepsFocus, NoFocusRing, FocusRingStyle,
              KeyboardShortcuts, TextField, NumberField, Checkbox, ToggleSwitch, RadioGroup, Slider, Dropdown,
-             ColorPicker, ProgressBar, TreeView, ListView, Tabs, SplitPane, DockSpace, ResizeHandle, ReorderableChildren,
+             ColorPicker, ProgressBar, TreeView, ListView, TableView, Tabs, SplitPane, DockSpace, ResizeHandle, ReorderableChildren,
              ContextMenu, Tooltip, Modal, NativeWindow, Button, Accessible, Persist, Animated, Part, Behaviors>(world, seen);
 
   world.query_builder<const Reflection>().build().each([&](flecs::entity type, const Reflection& reflection) {

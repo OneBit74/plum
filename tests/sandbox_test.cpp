@@ -544,6 +544,32 @@ TEST_F(SandboxTest, AListOf10000RowsIsSelectedInByPointerAndKeyboard) {
   expectReport("long list selection mode 0");
 }
 
+TEST_F(SandboxTest, ATableOf10000RowsIsSortedResizedAndSelectedIn) {
+  focusWidgetTabs();
+  press(Key::Right, {}, 4);
+  expectReport("tab Table");
+  frames(2);
+  const glm::vec2 title = at("PhotoTable", {-1.0F, -1.0F}) + glm::vec2{20, 10};
+  click(title);
+  expectReport("table sorted by 0 rising");
+  click(title);
+  expectReport("table sorted by 0 falling");
+  press(Key::Right);
+  press(Key::Right, {.shift = true});
+  expectReport("table column 1 78 wide");
+  press(Key::Enter);
+  expectReport("table sorted by 1 rising");
+  click(title + glm::vec2{0, 50});
+  expectReport("table 1 selected, at IMG \\d+$");
+  press(Key::Down, {.shift = true}, 2);
+  expectReport("table 3 selected, at IMG \\d+$");
+  press(Key::Enter);
+  expectReport("table opened IMG \\d+$");
+  press(Key::Tab);  // the checkbox in the row
+  press(Key::Space);
+  expectReport("table IMG \\d+ (not )?kept$");
+}
+
 TEST_F(SandboxTest, ATemplateChangeReachesEveryCardMadeFromIt) {
   galleryPage(12, "Templates");
   press(Key::Tab);

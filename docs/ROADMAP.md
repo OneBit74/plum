@@ -26,9 +26,9 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Tree view: multi-selection (Ctrl/Shift; with `ItemSelection`, as `ListView`).
       - `P2` Tree view: moving an item by keyboard (and an accessible equivalent of the drag).
       - `P2` Tree view: expand and collapse as screen-reader actions (AccessKit has `Expand`/`Collapse`; now only Click).
-      - `P2` Tree and list view: screen readers past the last row that exists in a virtualized one (rows tell their place among all items; going on needs the scroll actions, 3.1).
+      - `P2` Tree, list and table view: screen readers past the last row that exists in a virtualized one (rows tell their place among all items; going on needs the scroll actions, 3.1).
       - `P2` Tree view: the size of an item's set on Windows and Linux (AccessKit reads it from the node around the items, and all rows are direct children of the tree; a list has it there; the web and the engine's node have it per item).
-      - `P3` Tree view: persisting expanded items and selection (`Persist`); the selection of a `ListView` too.
+      - `P3` Tree view: persisting expanded items and selection (`Persist`); the selection of a `ListView` or `TableView` too.
       - `P3` List view: rows of different heights; typing to jump to an item.
       - `P3` Tree view: item icons.
       - `P3` Keys pressed in the frame a context menu opens go to the old focus (the popup takes focus a frame later).
@@ -117,7 +117,11 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    3. *Desktop:*
       - `P3` Files dropped from the OS: a highlight on the target while they are held over it (GLFW reports only the drop; needs own code per system).
       - `P1` The macOS menu bar.
-      - `P1` Table widgets (columns with headers, sorting; on `ListView`'s parts: `virtual_rows.hpp`, `ItemSelection`, `ItemKeys`).
+      - `P3` Tables: the user reorders columns (dragging a header, and by keyboard).
+      - `P3` Tables: frozen columns that stay while the others scroll sideways.
+      - `P3` Tables: editing in the cells built in (start, commit, cancel, Tab to the next cell; now a program puts a `TextField` into the cell).
+      - `P3` Tables and lists: rows of different heights.
+      - `P3` Tables: a cell cursor for keyboard and screen readers (now the focus goes to rows, and to the controls in their cells by Tab).
       - `P2` Per-monitor DPI on a Windows PC with two monitors of different scales: dragging a window across, opening one on the other monitor, its smallest size there (needs hardware; Wine has one scale for all).
       - `P3` Per-monitor scale on X11: the scale is read once at start there; left to native Wayland.
    4. *Games:*

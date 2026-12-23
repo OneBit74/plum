@@ -114,6 +114,14 @@ struct LayoutRect {
 /// overlays (focus ring, scrollbar tracks, resize grip, slider knob, dropdown popup) have it.
 struct Floating {};
 
+namespace detail {
+/// On a widget's part that scrolls sideways: the width it asks for, instead of its content's
+/// (which the widget made as wide as the room it got). Mark layout dirty when it changes.
+struct PreferredWidth {
+  float pixels{0.0F};
+};
+}  // namespace detail
+
 /// Whether `child` is laid out by its parent's LayoutContainer: it has a Transform2D or a
 /// LayoutItem, and is neither Floating nor Hidden.
 [[nodiscard]] bool isLayoutItem(flecs::entity child);

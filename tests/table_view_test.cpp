@@ -1,0 +1,647 @@
+// SPDX-License-Identifier: MPL-2.0
+// TableView and bindTable: columns, the header over the rows, sorting. What rows and their
+// selection have in common with lists is tested in list_view_test.cpp too.
+#include <gmock/gmock.h>
+#include <gtest/gtest.h>
+
+#include <algorithm>
+#include <cstdint>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "plum/ecs/accessibility.hpp"
+#include "plum/ecs/after_events.hpp"
+#include "plum/ecs/bindings.hpp"
+#include "plum/ecs/clone.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/persistence.hpp"
+#include "plum/ecs/reflection.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/spawn.hpp"
+#include "plum/ecs/table_view.hpp"
+#include "plum/ecs/templates.hpp"
+#include "plum/ecs/text_field.hpp"
+#include "plum/ecs/widgets.hpp"
+#include "plum/render/affine2d.hpp"
+#include "plum/settings/settings_store.hpp"
+#include "ui_fixture.hpp"
+#include "widgets/table_columns.hpp"
+
+namespace {
+
+using namespace plum;
+using ::testing::ElementsAre;
+using ::testing::IsEmpty;
+using ::testing::Pair;
+
+// --- The columns' widths ---
+
+TEST(TableColumnsTest, GrowingColumnsShareWhatIsLeftInWholePixelsAboveTheirMinimum) {
+  const std::vector<TableColumn> columns{{.width = SizeRule::grow(2)}, {.width = SizeRule::fixed(50)}, {.width = SizeRule::grow()}};
+  EXPECT_THAT(detail::tableColumnWidths(columns, {}, 350), ElementsAre(200, 50, 100));
+  const std::vector<float> odd = detail::tableColumnWidths(columns, {}, 250.5F);
+  EXPECT_THAT(odd, ElementsAre(133, 50, 67)) << "never wider than the room";
+  // Too little room: the minimums, and the table scrolls. In between, the others share again.
+  EXPECT_THAT(detail::tableColumnWidths(columns, {}, 60), ElementsAre(40, 50, 40));
+  EXPECT_THAT(detail::tableColumnWidths(columns, {}, 160), ElementsAre(70, 50, 40));
+}
+
+TEST(TableColumnsTest, WidthsOfTheUserPercentagesAndMinimumsHold) {
+  const std::vector<TableColumn> columns{{.width = SizeRule::percent(25)},
+                                         {.width = SizeRule::fixed(10), .minWidth = 30},
+                                         {.width = SizeRule::fit(), .minWidth = 20},
+                                         {.width = SizeRule::grow()}};
+  EXPECT_THAT(detail::tableColumnWidths(columns, {}, 400), ElementsAre(100, 30, 20, 250));
+  EXPECT_THAT(detail::tableColumnWidths(columns, std::vector<float>{0, 80, 5, 90}, 400), ElementsAre(100, 80, 20, 90));
+  EXPECT_THAT(detail::tableColumnWidths({}, {}, 400), IsEmpty());
+}
+
+// --- The widget ---
+
+struct File {
+  int id{0};
+  std::string name{};
+  int size{0};
+  bool shared{false};
+  friend bool operator==(const File&, const File&) = default;
+};
+
+constexpr float kRow = 20.0F;
+constexpr float kBody = 100.0F;  // five rows
+constexpr int kCount = 1000;
+constexpr KeyModifiers kShift{.shift = true};
+
+class TableViewTest : public testing_support::UiFixture {
+ protected:
+  void SetUp() override {
+    setShortcutStyle(world, ShortcutStyle::Standard);
+    files.mutate([](std::vector<File>& v) {
+      for (int i = 0; i < kCount; ++i) {
+        v.push_back({.id = i, .name = "File " + std::to_string(i), .size = (i * 37) % 1000});
+      }
+    });
+  }
+
+  // 300 pixels wide: Name 140, Size 100, Shared 60.
+  static std::vector<TableColumn> threeColumns() {
+    return {{.title = "Name", .sortable = true},
+            {.title = "Size", .width = SizeRule::fixed(100), .sortable = true, .align = LayoutJustify::End},
+            {.title = "Shared", .width = SizeRule::fixed(60), .resizable = false}};
+  }
+  void makeTable(TableView view, Transform2D placement = {.position = {50, 50}}, flecs::entity parent = {}) {
+    view.rowHeight = kRow;
+    table = spawn(parent.is_valid() ? parent : root, placement, LayoutItem{SizeRule::fixed(300), SizeRule::fixed(200)}, std::move(view));
+    bindRows(table);
+    table.observe<ListSelectionChanged>([this](ListSelectionChanged& e) { changes.push_back(e.index); });
+    table.observe<ListActivated>([this](ListActivated& e) { activated.push_back(e.key); });
+    table.observe<TableSortRequested>([this](TableSortRequested& e) { sorts.emplace_back(e.sort.column, e.sort.descending); });
+    table.observe<TableColumnResized>([this](TableColumnResized& e) { resized.emplace_back(e.column, e.width); });
+    step();
+    // A body of five rows, whatever the header's text needs.
+    table.ensure<LayoutItem>().height = SizeRule::fixed(kBody + tableHeader(table, 0).get<LayoutRect>().size.y);
+    step();
+  }
+  void makeTable(SelectionMode mode = SelectionMode::None, Transform2D placement = {.position = {50, 50}}) {
+    makeTable(TableView{.columns = threeColumns(), .selection = {.mode = mode}}, placement);
+  }
+  void bindRows(flecs::entity to) {
+    bindTable(
+        to, files, &File::id, [](const File& f) { return f.name; }, [](const File& f) { return std::to_string(f.size); },
+        [this](flecs::entity cell, const State<File>& file) {
+          ++made;
+          const flecs::entity box = spawn(cell, Checkbox{.size = 10});
+          bindWith<Checkbox>(box, [file](Checkbox& c) { c.checked = file.get().shared; });
+          box.observe<Toggled>([file](Toggled& t) { file.mutate([&](File& f) { f.shared = t.on; }); });
+        });
+  }
+
+  void step(PointerState pointer = {}, std::vector<InputEvent> events = {}) {
+    seconds += 1.0F;  // clicks are apart
+    frame(std::move(pointer), std::move(events), seconds);
+  }
+  void key(Key k, KeyModifiers modifiers = {}) {
+    step({}, {KeyEvent{.key = k, .action = KeyAction::Press, .modifiers = modifiers}});
+    step();
+  }
+  void clickAt(glm::vec2 at, KeyModifiers modifiers = {}) {
+    step({.position = at, .primaryDown = true, .modifiers = modifiers});
+    step({.position = at, .modifiers = modifiers});
+    step();
+  }
+  void drag(glm::vec2 from, glm::vec2 to) {
+    step({.position = from, .primaryDown = true});
+    step({.position = (from + to) * 0.5F, .primaryDown = true});
+    step({.position = to, .primaryDown = true});
+    step({.position = to});
+  }
+  flecs::entity header() { return tableHeader(table, 0).parent(); }
+  flecs::entity body() {
+    return part([](flecs::entity e) { return e.get<ScrollContainer>().vertical; });
+  }
+  template <typename Fits>
+  flecs::entity part(Fits fits) {
+    flecs::entity found;
+    table.children([&](flecs::entity child) {
+      if (child.has<ScrollContainer>() && fits(child)) {
+        found = child;
+      }
+    });
+    return found;
+  }
+  void scrollTo(glm::vec2 offset) {
+    ScrollContainer& scroll = body().ensure<ScrollContainer>();
+    scroll.offset = offset;
+    scroll.animating = false;
+    body().modified<ScrollContainer>();
+    step();
+  }
+  flecs::entity cell(int id, int column) { return tableCell(table, itemKey(id), column); }
+  static std::string text(flecs::entity e) {
+    std::string found;
+    e.children([&](flecs::entity child) {
+      if (const TextVisual* visual = child.try_get<TextVisual>()) {
+        found = visual->text;
+      }
+    });
+    return found;
+  }
+  // Where a point of `e` is in the table's own coordinates.
+  glm::vec2 inTable(flecs::entity e, glm::vec2 at = {0, 0}) {
+    return transformPoint(glm::inverse(table.get<WorldTransform2D>().matrix) * e.get<WorldTransform2D>().matrix, at);
+  }
+  // In window pixels: the point of the table's own coordinates.
+  glm::vec2 fromTable(glm::vec2 at) { return transformPoint(table.get<WorldTransform2D>().matrix, at); }
+  // The middle of the divider after a column.
+  glm::vec2 divider(int column) {
+    const flecs::entity title = tableHeader(table, column);
+    return transformPoint(title.get<WorldTransform2D>().matrix, title.get<LayoutRect>().size * glm::vec2{1.0F, 0.5F});
+  }
+  std::vector<float> widths() {
+    std::vector<float> found;
+    for (int c = 0; tableHeader(table, c).is_valid(); ++c) {
+      found.push_back(tableHeader(table, c).get<LayoutRect>().size.x);
+    }
+    return found;
+  }
+  // The rows in view are there, complete, and their cells stand under their headers.
+  void expectFilled(const std::string& what) {
+    SCOPED_TRACE(what);
+    const glm::vec2 offset = body().get<ScrollContainer>().offset;
+    const int first = static_cast<int>(offset.y / kRow);
+    for (int i = first; i < first + 5; ++i) {
+      ASSERT_TRUE(cell(i, 2).is_valid()) << i;
+      EXPECT_EQ(text(cell(i, 0)), "File " + std::to_string(i));
+      EXPECT_EQ(text(cell(i, 1)), std::to_string((i * 37) % 1000));
+      for (int c = 0; c < 3; ++c) {
+        const flecs::entity title = tableHeader(table, c);
+        EXPECT_NEAR(inTable(cell(i, c)).x, inTable(title).x, 0.01F) << i << ", " << c;
+        EXPECT_FLOAT_EQ(cell(i, c).get<LayoutRect>().size.x, title.get<LayoutRect>().size.x) << i << ", " << c;
+      }
+      EXPECT_NEAR(inTable(cell(i, 0)).y, header().get<LayoutRect>().size.y + (static_cast<float>(i) * kRow) - offset.y, 0.5F);
+    }
+  }
+  std::size_t rowCount() {
+    std::size_t count = 0;
+    body().children([&](flecs::entity child) { count += child.has<ListRow>() ? 1U : 0U; });
+    return count;
+  }
+  std::vector<std::uint64_t> selected() { return table.get<TableView>().selection.keys; }
+  flecs::entity focused() { return ui.focus().focused(); }
+
+  State<std::vector<File>> files;
+  flecs::entity table;
+  std::vector<std::size_t> changes;
+  std::vector<std::uint64_t> activated;
+  std::vector<std::pair<int, bool>> sorts;
+  std::vector<std::pair<int, float>> resized;
+  float seconds{0.0F};
+  int made{0};
+};
+
+TEST_F(TableViewTest, RowsExistForWhatIsInViewUnderAHeaderThatStays) {
+  makeTable();
+  expectFilled("in the first frames");
+  EXPECT_THAT(widths(), ElementsAre(140, 100, 60));
+  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().content.y, kCount * kRow);
+  EXPECT_LE(rowCount(), 5U + 9U);
+  scrollTo({0, 500.0F * kRow});
+  expectFilled("after a jump, in that frame");
+  EXPECT_LE(rowCount(), 5U + 18U);
+  EXPECT_EQ(inTable(header()), glm::vec2(0.0F));
+  EXPECT_FALSE(cell(0, 0).is_valid());
+}
+
+TEST_F(TableViewTest, TheFirstFrameIsComplete) {
+  table = spawn(root, Transform2D{}, LayoutItem{SizeRule::fixed(300), SizeRule::fixed(140)},
+                TableView{.columns = threeColumns(), .rowHeight = kRow});
+  bindRows(table);
+  step();
+  expectFilled("in its first frame");
+  EXPECT_THAT(widths(), ElementsAre(140, 100, 60));
+}
+
+TEST_F(TableViewTest, TheHeightOfTheRowsIsMeasuredWithoutOne) {
+  table = spawn(root, Transform2D{}, TableView{.columns = threeColumns()});
+  bindRows(table);
+  step();
+  step();
+  const float height = listRow(table, 1).get<LayoutRect>().size.y;
+  EXPECT_GT(height, 6.0F);
+  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().content.y, static_cast<float>(kCount) * height);
+  EXPECT_FLOAT_EQ(table.get<LayoutRect>().size.y, 200.0F) << "without a LayoutItem";
+  EXPECT_LT(rowCount(), 60U);
+}
+
+TEST_F(TableViewTest, CellsAlignAndAreCutOffAtTheirColumn) {
+  files.mutate([](std::vector<File>& v) { v[0].name = std::string(200, 'x'); });
+  makeTable();
+  EXPECT_FLOAT_EQ(cell(0, 0).get<LayoutRect>().size.x, 140.0F);
+  EXPECT_TRUE(cell(0, 0).has<ClipsChildren>());
+  flecs::entity label;
+  cell(1, 1).children([&](flecs::entity child) { label = child.has<TextVisual>() ? child : label; });
+  EXPECT_FLOAT_EQ(label.get<Transform2D>().position.x + label.get<LayoutRect>().size.x, 100.0F - 8.0F);
+}
+
+TEST_F(TableViewTest, HeaderAndRowsScrollSidewaysTogether) {
+  makeTable(TableView{.columns = {{.title = "Name", .width = SizeRule::fixed(200), .sortable = true},
+                                  {.title = "Size", .width = SizeRule::fixed(200), .sortable = true},
+                                  {.title = "Shared", .width = SizeRule::fixed(200), .sortable = true}},
+                      .selection = {.mode = SelectionMode::Single}});
+  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().content.x, 600.0F);
+  scrollTo({120, 40.0F * kRow});
+  EXPECT_FLOAT_EQ(inTable(tableHeader(table, 0)).x, -120.0F) << "in the same frame";
+  expectFilled("scrolled both ways");
+  // Shift+wheel over the header; a plain wheel does not turn it.
+  const glm::vec2 over = fromTable({20, 5});
+  step({.position = over, .wheel = {0, -1}});
+  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().offset.x, 120.0F);
+  step({.position = over, .wheel = {-1, 0}});
+  for (int i = 0; i < 30; ++i) {
+    step();
+  }
+  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().offset.x, 168.0F);
+  expectFilled("by the header");
+  // The keyboard goes to a title out of view.
+  requestFocus(world, tableHeader(table, 1));
+  step();
+  key(Key::End);
+  for (int i = 0; i < 30; ++i) {
+    step();
+  }
+  EXPECT_EQ(focused(), tableHeader(table, 2));
+  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().offset.x, 300.0F);
+  expectFilled("by the focus");
+  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().offset.y, 40.0F * kRow) << "End is the header's there";
+}
+
+TEST_F(TableViewTest, ATableWithoutRowsScrollsSidewaysToo) {
+  files.set({});
+  makeTable(TableView{.columns = {{.title = "A", .width = SizeRule::fixed(400)}, {.title = "B", .width = SizeRule::fixed(400)}}});
+  scrollTo({500, 0});
+  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().offset.x, 500.0F);
+  EXPECT_FLOAT_EQ(inTable(tableHeader(table, 0)).x, -500.0F);
+}
+
+// The room a table gets makes its growing columns wider, which must not make it ask for more.
+TEST_F(TableViewTest, BesideSomethingThatGrowsItsWidthStays) {
+  const flecs::entity row = spawn(root, Transform2D{}, LayoutContainer{.direction = LayoutDirection::Row, .align = LayoutAlign::Stretch},
+                                  LayoutItem{SizeRule::fixed(700), SizeRule::fixed(200)});
+  table = spawn(row, LayoutItem{SizeRule::grow(), SizeRule::grow()}, TableView{.columns = threeColumns()});
+  bindRows(table);
+  const flecs::entity beside = spawn(row, LayoutItem{SizeRule::grow(), SizeRule::grow()});
+  step();
+  const float width = beside.get<LayoutRect>().size.x;
+  EXPECT_FLOAT_EQ(width, 250.0F) << "the table asks for 200";
+  for (int i = 0; i < 5; ++i) {
+    files.mutate([](std::vector<File>& v) { v[0].name += "x"; });
+    step();
+  }
+  EXPECT_FLOAT_EQ(beside.get<LayoutRect>().size.x, width);
+  // It gets narrower again, too.
+  row.ensure<LayoutItem>().width = SizeRule::fixed(300);
+  step();
+  EXPECT_FLOAT_EQ(table.get<LayoutRect>().size.x, body().get<ScrollContainer>().viewport.x);
+  EXPECT_THAT(widths(), ElementsAre(90, 100, 60)) << "it asks for 200 and shares the other 100";
+}
+
+// --- Widths by the user ---
+
+TEST_F(TableViewTest, ADividerIsDraggedAlsoInATurnedAndScaledTable) {
+  makeTable(SelectionMode::None, {.position = {400, 100}, .rotation = 0.7F, .scale = {1.5F, 1.5F}});
+  // 40 pixels of the table's own to the right, and across.
+  const glm::vec2 from = divider(0);
+  const glm::vec2 to = fromTable(inTable(header(), {0, 0}) + glm::vec2{140.0F + 40.0F, 60.0F});
+  step({.position = from, .primaryDown = true});
+  step({.position = to, .primaryDown = true});
+  EXPECT_THAT(widths(), ElementsAre(180, 100, 60)) << "in the frame of the pointer";
+  expectFilled("while it is dragged");
+  step({.position = to});
+  EXPECT_THAT(widths(), ElementsAre(180, 100, 60));
+  EXPECT_THAT(resized, ElementsAre(Pair(0, 180.0F)));
+  EXPECT_THAT(sorts, IsEmpty()) << "the header below was not clicked";
+  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().content.x, 340.0F);
+}
+
+TEST_F(TableViewTest, GrowingColumnsBeforeTheDraggedOneKeepTheirWidthAndADoubleClickGivesItsOwnBack) {
+  makeTable();
+  drag(divider(1), divider(1) + glm::vec2{-30, 0});
+  EXPECT_THAT(widths(), ElementsAre(140, 70, 60)) << "the divider went with the pointer";
+  EXPECT_THAT(table.get<TableView>().widths, ElementsAre(140, 70, 0));
+  drag(divider(1), divider(1) + glm::vec2{-300, 0});
+  EXPECT_THAT(widths(), ElementsAre(140, 40, 60)) << "not below its minimum";
+  const glm::vec2 at = divider(1);
+  for (const float t : {0.0F, 0.1F}) {
+    frame({.position = at, .primaryDown = true}, {}, seconds + t);
+    frame({.position = at}, {}, seconds + t + 0.05F);
+  }
+  EXPECT_THAT(widths(), ElementsAre(140, 100, 60));
+  EXPECT_THAT(resized.back(), Pair(1, 0.0F));
+  // The last column has a line, but no divider to drag.
+  drag(divider(2) - glm::vec2{2, 0}, divider(2) + glm::vec2{40, 0});
+  EXPECT_THAT(widths(), ElementsAre(140, 100, 60));
+}
+
+TEST_F(TableViewTest, TheHeadersKeysMoveResizeAndSort) {
+  makeTable(SelectionMode::Single);
+  step({}, {KeyEvent{.key = Key::Tab}});
+  ASSERT_EQ(focused(), tableHeader(table, 0)) << "the header is one Tab stop";
+  key(Key::Right);
+  EXPECT_EQ(focused(), tableHeader(table, 1));
+  key(Key::Right);
+  EXPECT_EQ(focused(), tableHeader(table, 1)) << "Shared can neither be sorted nor resized";
+  step({}, {KeyEvent{.key = Key::Right, .modifiers = kShift}, KeyEvent{.key = Key::Right, .modifiers = kShift}});
+  EXPECT_THAT(widths(), ElementsAre(140, 132, 60));
+  key(Key::Left, kShift);
+  EXPECT_THAT(widths(), ElementsAre(140, 116, 60));
+  key(Key::Enter);
+  EXPECT_THAT(sorts, ElementsAre(Pair(1, false)));
+  step({}, {KeyEvent{.key = Key::Tab}});
+  EXPECT_EQ(focused(), listRow(table, 0)) << "the rows are the next one";
+  step({}, {KeyEvent{.key = Key::Tab, .modifiers = kShift}});
+  EXPECT_EQ(focused(), tableHeader(table, 1)) << "where it was";
+}
+
+TEST_F(TableViewTest, WidthsAndPlaceComeBackAfterARestart) {
+  SettingsStore store;
+  store.set("files/widths", std::vector<std::string>{"bytes", "80", "Gone", "70"});
+  store.set("files/scroll", glm::vec2{0, 2000});
+  ui.setSettings(&store);
+  std::vector<TableColumn> columns = threeColumns();
+  columns[1].key = "bytes";
+  table = spawn(root, Transform2D{}, LayoutItem{SizeRule::fixed(300), SizeRule::fixed(140)},
+                TableView{.columns = columns, .rowHeight = kRow}, Persist{"files"});
+  bindRows(table);
+  step();
+  EXPECT_THAT(widths(), ElementsAre(160, 80, 60)) << "in the first frame";
+  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().offset.y, 2000.0F);
+  expectFilled("in the first frame");
+  drag(divider(0), divider(0) + glm::vec2{20, 0});
+  EXPECT_EQ(store.get<std::vector<std::string>>("files/widths"), (std::vector<std::string>{"Name", "180", "bytes", "80"}));
+  table.ensure<TableView>().widths.clear();
+  table.modified<TableView>();
+  scrollTo({0, 500});
+  EXPECT_FALSE(store.get<std::vector<std::string>>("files/widths").has_value());
+  EXPECT_EQ(store.get<glm::vec2>("files/scroll"), (glm::vec2{0, 500}));
+}
+
+// --- Sorting ---
+
+TEST_F(TableViewTest, AHeaderAsksForSortingAndTheApplicationDecides) {
+  makeTable(SelectionMode::Single);
+  clickAt(center(listRow(table, 2)));
+  clickAt(center(tableHeader(table, 1)));
+  EXPECT_THAT(sorts, ElementsAre(Pair(1, false)));
+  EXPECT_EQ(table.get<TableView>().sort, TableSort{}) << "nothing happens by itself";
+  EXPECT_EQ(listRow(table, 2).get<ListRow>().index, 2U);
+  clickAt(center(tableHeader(table, 2)));
+  EXPECT_EQ(sorts.size(), 1U) << "that one cannot be sorted by";
+  table.observe<TableSortRequested>([this](TableSortRequested& e) {
+    files.mutate([&](std::vector<File>& v) {
+      std::ranges::stable_sort(v, {}, &File::size);
+      if (e.sort.descending) {
+        std::ranges::reverse(v);
+      }
+    });
+    table.ensure<TableView>().sort = e.sort;
+    table.modified<TableView>();
+  });
+  clickAt(center(tableHeader(table, 1)));
+  EXPECT_EQ(files.peek().front().size, 0);
+  EXPECT_THAT(selected(), ElementsAre(2)) << "the selection is by key";
+  clickAt(center(tableHeader(table, 1)));
+  EXPECT_THAT(sorts.back(), Pair(1, true));
+  EXPECT_EQ(files.peek().front().size, 999);
+  EXPECT_EQ(listRow(table, itemKey(files.peek().front().id)).get<ListRow>().index, 0U);
+  clickAt(center(tableHeader(table, 0)));
+  EXPECT_THAT(sorts.back(), Pair(0, false)) << "another column starts rising";
+}
+
+// --- Selection, as in a list ---
+
+TEST_F(TableViewTest, RowsAreSelectedByPointerAndKeyboard) {
+  makeTable(SelectionMode::Multiple);
+  body().ensure<ScrollContainer>().smooth = false;
+  clickAt(center(cell(1, 0)));
+  clickAt(center(cell(3, 1)), kShift);
+  EXPECT_THAT(selected(), ElementsAre(1, 2, 3));
+  EXPECT_THAT(changes, ElementsAre(1, 3));
+  EXPECT_EQ(focused(), listRow(table, 3));
+  EXPECT_TRUE(listRow(table, 2).has<RowSelected>());
+  key(Key::End);
+  EXPECT_THAT(selected(), ElementsAre(kCount - 1));
+  EXPECT_EQ(focused(), listRow(table, kCount - 1));
+  EXPECT_FLOAT_EQ(body().get<ScrollContainer>().offset.y, (kCount * kRow) - kBody);
+  key(Key::Enter);
+  EXPECT_THAT(activated, ElementsAre(kCount - 1));
+  key(Key::PageUp);
+  EXPECT_THAT(selected(), ElementsAre(kCount - 5));
+  key(Key::A, {.control = true});
+  EXPECT_EQ(selected().size(), static_cast<std::size_t>(kCount));
+  scrollToItem(table, 300);
+  for (int i = 0; i < 40; ++i) {
+    step();
+  }
+  EXPECT_TRUE(cell(300, 0).is_valid());
+}
+
+TEST_F(TableViewTest, WhatACellWritesGoesIntoTheItemsAndItsClicksAreItsOwn) {
+  makeTable(SelectionMode::Single);
+  flecs::entity box;
+  cell(1, 2).children([&](flecs::entity child) { box = child.has<Checkbox>() ? child : box; });
+  clickAt(center(box));
+  EXPECT_TRUE(files.peek()[1].shared);
+  EXPECT_THAT(selected(), IsEmpty());
+  files.mutate([](std::vector<File>& v) { v[1] = {.id = 1, .name = "New", .size = 5}; });
+  step();
+  EXPECT_EQ(text(cell(1, 0)), "New");
+  EXPECT_EQ(text(cell(1, 1)), "5");
+  EXPECT_FALSE(box.get<Checkbox>().checked);
+}
+
+// --- Changes, copies, ends ---
+
+TEST_F(TableViewTest, ColumnsMayChangeWhileItIsShown) {
+  makeTable();
+  const flecs::entity name = tableHeader(table, 0);
+  TableView& view = table.ensure<TableView>();
+  view.columns.pop_back();
+  view.columns[0].title = "File";
+  view.columns[1].width = SizeRule::fixed(120);
+  view.columns[1].align = LayoutJustify::Start;
+  view.size = 20.0F;
+  table.modified<TableView>();
+  step();
+  EXPECT_EQ(tableHeader(table, 0), name);
+  EXPECT_THAT(widths(), ElementsAre(180, 120));
+  EXPECT_FLOAT_EQ(cell(1, 1).get<LayoutRect>().size.x, 120.0F);
+  EXPECT_EQ(cell(1, 1).get<LayoutContainer>().justify, LayoutJustify::Start);
+  EXPECT_TRUE(cell(1, 2).has<Hidden>());
+  EXPECT_EQ(tableHeader(table, 2), flecs::entity{});
+  table.ensure<TableView>().columns = threeColumns();
+  table.modified<TableView>();
+  step();
+  expectFilled("with the third again");
+}
+
+TEST_F(TableViewTest, BindingAgainAndCopiesAndPartsThatAreGone) {
+  makeTable(SelectionMode::Single);
+  const flecs::entity old = listRow(table, 0);
+  const State<std::vector<int>> numbers{std::vector{7, 8}};
+  bindTable(table, numbers, [](int n) { return n; }, [](int n) { return std::to_string(n); });
+  step();
+  EXPECT_FALSE(old.is_alive());
+  EXPECT_EQ(rowCount(), 2U);
+  EXPECT_EQ(text(cell(8, 0)), "8");
+  EXPECT_EQ(table.get<Bindings>().list.size(), 1U);
+
+  const flecs::entity copy = cloneSubtree(table, root);
+  step();
+  EXPECT_THAT(widths(), ElementsAre(140, 100, 60));
+  table = copy;
+  EXPECT_THAT(widths(), ElementsAre(140, 100, 60)) << "its look is copied";
+  EXPECT_EQ(rowCount(), 0U) << "its items are not";
+  bindRows(table);
+  step();
+  expectFilled("the copy");
+
+  body().destruct();
+  step();
+  step();
+  EXPECT_THAT(widths(), ElementsAre(140, 100, 60));
+  expectFilled("made again");
+  table.destruct();
+  step();
+}
+
+TEST_F(TableViewTest, ItCanComeFromATemplate) {
+  const flecs::entity pattern =
+      makeTemplate(world, "Files", LayoutItem{SizeRule::fixed(300), SizeRule::fixed(140)}, TableView{.columns = threeColumns(), .rowHeight = kRow});
+  table = instantiate(root, pattern);
+  bindRows(table);
+  step();
+  expectFilled("an instance");
+  pattern.ensure<TableView>().columns[1].width = SizeRule::fixed(80);
+  templateChanged(pattern);
+  step();
+  EXPECT_THAT(widths(), ElementsAre(160, 80, 60));
+}
+
+TEST_F(TableViewTest, HandlersMayDeleteTheTable) {
+  makeTable(SelectionMode::Single);
+  table.observe<TableSortRequested>([this](TableSortRequested&) {
+    afterEvents(world, [this] { table.destruct(); });
+  });
+  clickAt(center(tableHeader(table, 0)));
+  EXPECT_FALSE(table.is_alive());
+}
+
+TEST_F(TableViewTest, AnIdleTableMakesAndWritesNothing) {
+  makeTable(SelectionMode::Multiple);
+  clickAt(center(cell(1, 0)));
+  step();
+  const int before = made;
+  int written = 0;
+  world.observer<const LayoutItem>().event(flecs::OnSet).each([&](flecs::entity, const LayoutItem&) { ++written; });
+  world.observer<const LayoutContainer>().event(flecs::OnSet).each([&](flecs::entity, const LayoutContainer&) { ++written; });
+  world.observer<const TableView>().event(flecs::OnSet).each([&](flecs::entity, const TableView&) { ++written; });
+  const std::uint64_t laidOut = world.get<LayoutCacheStats>().laidOut;
+  step();
+  step();
+  EXPECT_EQ(made, before);
+  EXPECT_EQ(written, 0);
+  EXPECT_EQ(world.get<LayoutCacheStats>().laidOut, laidOut);
+}
+
+TEST_F(TableViewTest, ItIsDescribedForTools) {
+  registerReflection(world);
+  makeTable(SelectionMode::Single);
+  EXPECT_TRUE(writeField<TableView>(table, "sort.column", "1"));
+  EXPECT_TRUE(writeField<TableView>(table, "widths", "[0, 90]"));
+  step();
+  EXPECT_THAT(widths(), ElementsAre(150, 90, 60));
+  EXPECT_EQ(readField<TableView>(table, "sort.column"), "1");
+}
+
+// --- Screen readers ---
+
+TEST_F(TableViewTest, ScreenReadersGetRowsCellsAndHeadersWithTheirPlaces) {
+  makeTable(TableView{.columns = threeColumns(), .selection = {.mode = SelectionMode::Multiple, .keys = {500}, .current = 500}, .sort = {.column = 1, .descending = true}});
+  for (int i = 0; i < 40; ++i) {
+    step();
+  }
+  std::vector<AccessNode> nodes = buildAccessTree(root, 1.0F, {});
+  const auto node = [&nodes](flecs::entity e) {
+    const auto at = std::ranges::find(nodes, e.id(), &AccessNode::id);
+    EXPECT_NE(at, nodes.end());
+    return at != nodes.end() ? *at : AccessNode{};
+  };
+  const AccessNode grid = node(table);
+  EXPECT_EQ(grid.role, AccessRole::Grid);
+  EXPECT_TRUE(grid.multiselectable);
+  EXPECT_EQ(grid.rowCount, kCount + 1);
+  EXPECT_EQ(grid.columnCount, 3);
+  ASSERT_EQ(grid.children.size(), rowCount() + 1) << "the header's row and the rows, no scroll view between";
+  EXPECT_EQ(grid.children.front(), header().id());
+  EXPECT_EQ(node(header()).role, AccessRole::Row);
+  EXPECT_EQ(node(header()).rowIndex, 1);
+  const AccessNode size = node(tableHeader(table, 1));
+  EXPECT_EQ(size.role, AccessRole::ColumnHeader);
+  EXPECT_EQ(size.name, "Size");
+  EXPECT_EQ(size.columnIndex, 2);
+  EXPECT_EQ(size.sort, AccessSort::Descending);
+  EXPECT_THAT(size.actions, ::testing::Contains(AccessAction::Click));
+  EXPECT_FALSE(node(tableHeader(table, 0)).sort.has_value());
+  EXPECT_THAT(node(tableHeader(table, 2)).actions, IsEmpty());
+  const AccessNode row = node(listRow(table, 500));
+  EXPECT_EQ(row.role, AccessRole::Row);
+  EXPECT_EQ(row.rowIndex, 502);
+  EXPECT_EQ(row.selected, true);
+  EXPECT_EQ(row.name, "File 500, 500");
+  EXPECT_EQ(node(listRow(table, 499)).selected, false);
+  EXPECT_EQ(row.children.size(), 3U);
+  const AccessNode name = node(cell(500, 0));
+  EXPECT_EQ(name.role, AccessRole::GridCell);
+  EXPECT_EQ(name.name, "File 500");
+  EXPECT_EQ(name.columnIndex, 1);
+  EXPECT_TRUE(name.children.empty());
+  EXPECT_EQ(node(cell(500, 2)).children.size(), 1U) << "the checkbox in it is a node of its own";
+  // A reader's press on a header asks for sorting, on a row selects.
+  const std::vector<AccessActionRequest> asked{{.action = AccessAction::Click, .target = size.id},
+                                               {.action = AccessAction::Click, .target = listRow(table, 499).id()}};
+  applyAccessActions(root, asked);
+  EXPECT_THAT(sorts, ElementsAre(Pair(1, false)));
+  EXPECT_THAT(selected(), ElementsAre(499));
+  // Without a selection: cells to read.
+  table.ensure<TableView>().selection = {};
+  table.modified<TableView>();
+  step();
+  nodes = buildAccessTree(root, 1.0F, {});
+  EXPECT_EQ(node(table).role, AccessRole::Table);
+  EXPECT_EQ(node(cell(499, 0)).role, AccessRole::Cell);
+  EXPECT_FALSE(node(listRow(table, 499)).selected.has_value());
+}
+
+}  // namespace

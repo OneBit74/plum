@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: MPL-2.0
+#include "table_columns.hpp"
+
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
+
+namespace plum::detail {
+
+float userColumnWidth(std::span<const float> byUser, std::size_t column) {
+  const float width = column < byUser.size() ? byUser[column] : 0.0F;
+  return std::isfinite(width) ? std::max(width, 0.0F) : 0.0F;
+}
+
+std::vector<float> tableColumnWidths(std::span<const TableColumn> columns, std::span<const float> byUser, float room) {
+  std::vector<float> widths(columns.size());
+  std::vector<std::size_t> growing;
+  float left = room;
+  float weights = 0.0F;
+  for (std::size_t c = 0; c < columns.size(); ++c) {
+    const SizeRule rule = columns[c].width;
+    const float given = userColumnWidth(byUser, c);
+    if (given <= 0.0F && rule.kind == SizeRule::Kind::Grow && rule.value > 0.0F) {
+      growing.push_back(c);
+      weights += rule.value;
+      continue;
+    }
+    const float own = rule.kind == SizeRule::Kind::Fixed     ? rule.value
+                      : rule.kind == SizeRule::Kind::Percent ? std::floor(rule.value * 0.01F * room)
+                                                             : 0.0F;
+    widths[c] = std::max(given > 0.0F ? given : own, columns[c].minWidth);
+    left -= widths[c];
+  }
+  // Those whose share is below their minimum get that; the others share again.
+  for (bool shared = false; !shared;) {
+    shared = true;
+    for (const std::size_t c : growing) {
+      if (const float minimum = columns[c].minWidth; left * columns[c].width.value / weights < minimum) {
+        widths[c] = minimum;
+        left -= minimum;
+        weights -= columns[c].width.value;
+        std::erase(growing, c);
+        shared = false;
+        break;
+      }
+    }
+  }
+  // Whole pixels that add up to what is left (rounded down: a table that fits must not scroll).
+  left = std::floor(left);
+  float before = 0.0F;
+  float edge = 0.0F;
+  for (const std::size_t c : growing) {
+    before += columns[c].width.value;
+    const float next = c == growing.back() ? left : std::round(left * before / weights);
+    widths[c] = std::max(next - edge, columns[c].minWidth);
+    edge = next;
+  }
+  return widths;
+}
+
+}  // namespace plum::detail

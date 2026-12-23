@@ -116,6 +116,11 @@ struct ScrollsAtEdges {};
 /// too. The widget scrolls to where it goes.
 struct TakesScrollKeys {};
 
+/// Tag on a container that scrolls sideways along with another one (a table's header, with its
+/// rows): a plain wheel does not turn it, and inside it Left, Right, Home and End belong to the
+/// widget.
+struct FollowsScroll {};
+
 /// Places, sizes and shows/hides a container's ScrollbarTrack children (called by layout).
 void placeScrollbarTracks(flecs::entity container, const ScrollContainer& scroll);
 }  // namespace detail
