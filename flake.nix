@@ -102,9 +102,15 @@
           inherit stdenv;
           src = fruitSrc;
         };
+        # flecs plus a fix for programs built with GCC (nix/flecs-type-name-buffer.patch).
+        flecsSrc = pkgs.applyPatches {
+          name = "flecs-src";
+          src = flecs-src;
+          patches = [ ./nix/flecs-type-name-buffer.patch ];
+        };
         flecs = pkgs.callPackage ./nix/flecs.nix {
           inherit stdenv;
-          src = flecs-src;
+          src = flecsSrc;
         };
         bgfx = pkgs.callPackage ./nix/bgfx.nix {
           inherit stdenv;
@@ -204,7 +210,7 @@
           PLUM_BX_SRC = "${bx-src}";
           PLUM_BIMG_SRC = "${bimg-src}";
           PLUM_BGFX_SRC = "${bgfx-src}";
-          PLUM_FLECS_SRC = "${flecs-src}";
+          PLUM_FLECS_SRC = "${flecsSrc}";
           PLUM_FRUIT_SRC = "${fruitSrc}";
           PLUM_FREETYPE_SRC = "${pkgs.srcOnly pkgs.freetype}";
           PLUM_HARFBUZZ_SRC = "${pkgs.srcOnly pkgs.harfbuzz}";

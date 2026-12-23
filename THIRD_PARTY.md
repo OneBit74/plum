@@ -12,7 +12,7 @@ their notices.
 | Library | Licence used | Text | Where |
 |---|---|---|---|
 | bgfx, bx, bimg | BSD-2-Clause | `bgfx-bx-bimg.txt` | everywhere |
-| flecs | MIT | `flecs.txt` | everywhere |
+| flecs (with `nix/flecs-type-name-buffer.patch`) | MIT | `flecs.txt` | everywhere |
 | Fruit (with `nix/fruit-holder-move.patch`) | Apache-2.0 | `Apache-2.0.txt` | everywhere |
 | glm | MIT | `glm.txt` | everywhere |
 | FreeType | FreeType License (its other choice is the GPL) | `freetype-FTL.txt` | everywhere |

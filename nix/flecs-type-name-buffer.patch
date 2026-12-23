@@ -1,0 +1,35 @@
+flecs 4.2.0, C++ API: type_name<T>() kept the type's name in a static buffer as long as the
+name in __PRETTY_FUNCTION__. GCC spells some types differently from one translation unit to
+the next (std::vector<flecs::entity> with or without its default allocator). The linker then
+keeps one unit's code and another's buffer: the longer name overwrote what was behind the
+shorter buffer, e.g. a component's index, and registering that component crashed (found
+2026-12-23 with GCC 16 on Linux; it depends on the order of static variables).
+Check on every flecs upgrade whether it is fixed upstream.
+
+--- a/include/flecs/addons/cpp/utils/utils.hpp
++++ b/include/flecs/addons/cpp/utils/utils.hpp
+@@ -239,12 +239,20 @@
+ 
+ /** @private Extract the type name from a type using compiler intrinsics. */
+ #if defined(__GNUC__) || defined(_WIN32)
++// One buffer per length: compilers may spell a type differently in two translation units
++// (GCC: default template arguments), and the linker must not give the longer name the
++// shorter buffer. The lengths are no variables for the same reason.
++template <typename T, size_t Size>
++struct type_name_buffer {
++    static inline char value[Size] = {};
++};
++
+ template <typename T>
+ inline const char* type_name() {
+-    static const size_t len = ECS_FUNC_TYPE_LEN(const char*, type_name, ECS_FUNC_NAME);
+-    static char result[len + 1] = {};
+-    static const size_t front_len = ECS_FUNC_NAME_FRONT(const char*, type_name);
+-    static const char* cppTypeName = ecs_cpp_get_type_name(result, ECS_FUNC_NAME, len, front_len);
++    constexpr size_t len = ECS_FUNC_TYPE_LEN(const char*, type_name, ECS_FUNC_NAME);
++    constexpr size_t front_len = ECS_FUNC_NAME_FRONT(const char*, type_name);
++    static const char* cppTypeName = ecs_cpp_get_type_name(
++        type_name_buffer<T, len + 1>::value, ECS_FUNC_NAME, len, front_len);
+     return cppTypeName;
+ }
+ #else
