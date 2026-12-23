@@ -362,6 +362,25 @@ TEST_F(BehaviorsTest, ABehaviorMayDeleteItsInstanceLater) {
   frame();
 }
 
+// What a handler does later through its own `self` is done then, not queued by flecs.
+TEST_F(BehaviorsTest, AfterEventsAppliesChangesThroughAHandlersOwnEntity) {
+  const flecs::entity a = spawn(root, BoxVisual{.size = {20, 20}}, Interactive{}, LayoutItem{SizeRule::fixed(20), SizeRule::fixed(20)});
+  const flecs::entity b = spawn(root, LayoutItem{SizeRule::fixed(20), SizeRule::fixed(20)});
+  bool goneForTheNext = false;
+  a.observe<Click>([&](flecs::entity self, Click&) {
+    afterEvents(self.world(), [self, b] {
+      b.child_of(self);
+      self.destruct();
+    });
+    afterEvents(self.world(), [&, a] { goneForTheNext = !a.is_alive(); });
+  });
+  frame();
+  click(a);
+  EXPECT_TRUE(goneForTheNext);
+  EXPECT_FALSE(a.is_alive());
+  EXPECT_FALSE(b.is_alive());  // moved into it first
+}
+
 TEST_F(BehaviorsTest, SwitchedOffTheyNeitherRunNorComplain) {
   registerCounter();
   const flecs::entity counter = makeTemplate(world, "Counter", Behaviors{{"counter", "nobody"}});

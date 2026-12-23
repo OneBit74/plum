@@ -6,14 +6,14 @@
 
 namespace plum {
 
-void afterEvents(flecs::world world, std::function<void()> action) {
+void afterEvents(const flecs::world& world, std::function<void()> action) {
   // The singleton exists from registration on, so this only changes its data (no
   // structural change while an event is delivered).
   flecs::world real = world.get_world();
   real.ensure<AfterEventsQueue>().actions.push_back(std::move(action));
 }
 
-void runAfterEvents(flecs::world world) {
+void runAfterEvents(const flecs::world& world) {
   PLUM_ZONE_SCOPED;
   flecs::world real = world.get_world();
   if (!real.has<AfterEventsQueue>()) {
@@ -28,6 +28,11 @@ void runAfterEvents(flecs::world world) {
     }
     for (std::function<void()>& action : actions) {
       action();
+      // A handler's own entity (its `self`) belongs to a flecs stage, which only queues what is
+      // done through it. Applied here, so that the next action finds it done.
+      for (int stage = 0; stage < real.get_stage_count(); ++stage) {
+        real.get_stage(stage).merge();
+      }
     }
   }
 }

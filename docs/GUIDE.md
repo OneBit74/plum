@@ -4885,7 +4885,9 @@ plum::reflect<Score>(world, plum::ComponentRole::Editable, "Gameplay").member(&S
   work with `plum::afterEvents(world, [=] { ... })` (`ecs/after_events.hpp`);
   `UiSystem::update` runs the queue at its end, outside every handler (by hand:
   `runAfterEvents(world)`). Setting components, adding tags such as `Hidden`, and changes
-  through the handler's own `self` parameter are safe without it. See the recipe
+  through the handler's own `self` parameter are safe without it. An action may use `self`
+  too, but what it changes through it is applied only when the action ends; capture the
+  entity from outside the handler if the same action goes on without it. See the recipe
   [A modal dialog](#a-modal-dialog).
 - **Changing what layout reads between `ui.update()` and `ui.draw()` shows one frame
   late.** Do it in an event handler or an `Animated` callback (see

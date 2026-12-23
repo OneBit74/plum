@@ -1141,12 +1141,12 @@ flecs::entity buildGallery(flecs::entity root) {
   templatesPage(tabs);
   window.set<ContextMenu>({.items = {{.label = "Reopen closed pages"}, {.separator = true}, {.label = "About…"}},
                            .size = kTextSize})
-      .observe<MenuChosen>([root](flecs::entity self, MenuChosen& chosen) {
+      .observe<MenuChosen>([root, window](MenuChosen& chosen) {
         if (chosen.index == 0) {
           // A fresh gallery where this one was.
-          afterEvents(root.world(), [root, self] {
-            const glm::vec2 at = self.get<Transform2D>().position;
-            self.destruct();
+          afterEvents(root.world(), [root, window] {
+            const glm::vec2 at = window.get<Transform2D>().position;
+            window.destruct();
             buildGallery(root).ensure<Transform2D>().position = at;
           });
         } else {

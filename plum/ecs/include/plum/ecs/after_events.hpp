@@ -28,12 +28,14 @@ namespace plum {
 /// middle of the walk and crashes. Changing components, adding tags (Hidden) and deleting
 /// through the handler's own `self` parameter are fine.
 ///
-/// Actions run in order; actions queued by actions run in the same call.
-void afterEvents(flecs::world world, std::function<void()> action);
+/// Actions run in order; actions queued by actions run in the same call. An action may use the
+/// handler's `self`, but changes through it are applied at the end of the action only: to
+/// delete something and go on without it, capture the entity from outside the handler.
+void afterEvents(const flecs::world& world, std::function<void()> action);
 
 /// Runs the queued actions (and those they queue). UiSystem::update calls it last; call it
 /// yourself after the event-delivering steps when you run the frame by hand.
-void runAfterEvents(flecs::world world);
+void runAfterEvents(const flecs::world& world);
 
 /// The queue (a world singleton, registered by registerInteractionComponents()).
 struct AfterEventsQueue {
