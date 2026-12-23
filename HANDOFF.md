@@ -34,7 +34,7 @@ Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset a
 
 Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessibility, ecs, app, dev), `sandbox/`, `examples/`, `bench/`, `docs/`, `tools/`, `tests/`, `nix/`, `cmake/`; `ls` and the CMake files show the rest.
 
-Licence (owner, 2026-12-22): MPL-2.0 for the engine, MIT-0 for `template/`, `examples/`, `sandbox/`, `docs/examples/` and the guide's code; `THIRD_PARTY.md` lists the dependencies' licences and changes with them. New source files start with an SPDX header (the test `license_headers` checks it; `template/` has none on purpose).
+Licence (owner, 2026-12-22): MPL-2.0 for the engine, MIT-0 for `template/`, `examples/`, `sandbox/`, `docs/examples/` and the guide's code; `THIRD_PARTY.md` lists the dependencies' licences and changes with them: after changing a pin or a dependency run `tools/notices.sh` (the test `notices_current` asks for it). New source files start with an SPDX header (the test `license_headers` checks it; `template/` has none on purpose).
 
 Architecture decisions to preserve:
 
