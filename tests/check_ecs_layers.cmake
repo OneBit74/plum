@@ -17,7 +17,7 @@ set(core
   frames interaction key_fallbacks layout layout_cache layout_store modal path_through scene scroll snap spawn
   stacking text_field theme themes ui_thread window_viewport)
 set(services
-  access_kinds accessibility clone clone_detail core_reflection describe native_window persist_kinds
+  access_kinds access_text accessibility clone clone_detail core_reflection describe native_window persist_kinds
   persistence reflection ui_texture undo value_json widget_kind)
 set(widgets widgets list_view selection table_view)
 set(templates

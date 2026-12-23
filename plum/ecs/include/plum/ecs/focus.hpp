@@ -197,4 +197,20 @@ class FocusManager {
   std::vector<std::pair<flecs::entity, flecs::entity>> modals_;
 };
 
+namespace detail {
+/// Tag on a control that is adjusted, not pressed (a slider): Enter and Space are no click on
+/// it, they only go to the observers around it.
+struct NotActivated {};
+
+/// Tag on a part of a control that takes the pointer itself (a slider's knob): a press on it
+/// focuses the control around it, as one beside it does.
+struct FocusesParent {};
+
+/// How much larger than its rectangle a control is for the focus ring, on each side: parts
+/// reach out of it (a slider's knob).
+struct FocusRingMargin {
+  glm::vec2 size{0.0F};
+};
+}  // namespace detail
+
 }  // namespace plum

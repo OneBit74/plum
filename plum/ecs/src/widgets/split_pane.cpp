@@ -18,6 +18,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
+#include "plum/ecs/scroll.hpp"
 #include "plum/ecs/theme.hpp"
 
 namespace plum {
@@ -26,7 +27,8 @@ using namespace detail;  // the shared helpers and per-type steps (widget_parts.
 
 namespace {
 
-constexpr float kKeyStep = 16.0F;  // pixels an arrow key moves a focused divider
+constexpr float kDividerStep = 16.0F;  // pixels an arrow key moves a focused divider
+constexpr float kDividerPage = 80.0F;  // PageUp and PageDown
 constexpr float kClickWobble = 3.0F;  // pixels the pointer may move in a click
 
 int axisOf(const SplitPane& split) { return split.vertical ? 1 : 0; }
@@ -102,6 +104,41 @@ void resetShares(flecs::entity split, flecs::entity divider) {
   split.emit<SplitResized>({.before = divider.get<SplitDivider>().before});
 }
 
+void onDividerKey(flecs::entity split, flecs::entity divider, KeyInput& input) {
+  if (!adjusts(input.event)) {
+    return;
+  }
+  float travel = 0.0F;
+  if (const std::optional<LocalArrow> arrow = localArrow(divider, input.event.key)) {
+    if (arrow->axis != axisOf(split.get<SplitPane>())) {
+      return;
+    }
+    travel = arrow->sign * kDividerStep;
+  } else {
+    constexpr float kToTheEnd = 1e6F;  // moveDivider() stops it at the panes' smallest size
+    switch (input.event.key) {
+      case Key::PageUp:
+        travel = -kDividerPage;
+        break;
+      case Key::PageDown:
+        travel = kDividerPage;
+        break;
+      case Key::Home:
+        travel = -kToTheEnd;
+        break;
+      case Key::End:
+        travel = kToTheEnd;
+        break;
+      default:
+        return;
+    }
+  }
+  input.handled = true;
+  if (const std::optional<glm::vec2> sizes = sizesBeside(split, divider)) {
+    moveDivider(split, divider, sizes->x, sizes->y, sizes->x + travel);
+  }
+}
+
 flecs::entity makeDivider(flecs::entity split) {
   const flecs::entity divider = split.world()
                                     .entity()
@@ -109,9 +146,8 @@ flecs::entity makeDivider(flecs::entity split) {
                                     .add<WidgetPart>()
                                     .set<SplitDivider>({})
                                     .set<Transform2D>({})
-                                    .add<Interactive>()
-                                    .add<TracksPointer>()
-                                    .add<Focusable>();
+                                    .add<TracksPointer>();
+  makeAdjustable(divider);
   // The grab area is the divider's whole size; the thin line in its middle is what shows.
   split.world()
       .entity()
@@ -149,24 +185,7 @@ flecs::entity makeDivider(flecs::entity split) {
       resetShares(split, divider);
     }
   });
-  divider.observe<KeyInput>([split, divider](KeyInput& input) {
-    if (input.event.action == KeyAction::Release) {
-      return;
-    }
-    const bool vertical = split.get<SplitPane>().vertical;
-    float step = 0.0F;
-    if (input.event.key == (vertical ? Key::Up : Key::Left)) {
-      step = -kKeyStep;
-    } else if (input.event.key == (vertical ? Key::Down : Key::Right)) {
-      step = kKeyStep;
-    } else {
-      return;
-    }
-    input.handled = true;
-    if (const std::optional<glm::vec2> sizes = sizesBeside(split, divider)) {
-      moveDivider(split, divider, sizes->x, sizes->y, sizes->x + step);
-    }
-  });
+  divider.observe<KeyInput>([split, divider](KeyInput& input) { onDividerKey(split, divider, input); });
   return divider;
 }
 
@@ -214,7 +233,7 @@ std::optional<DividerPosition> dividerPosition(flecs::entity divider) {
   return DividerPosition{.percent = 100.0F * sizes->x / total,
                          .lowest = lowest,
                          .highest = 100.0F - lowest,
-                         .step = 100.0F * kKeyStep / total};
+                         .step = 100.0F * kDividerStep / total};
 }
 
 void setDividerPosition(flecs::entity divider, float percent) {
@@ -233,7 +252,8 @@ void setUpSplitPane(flecs::entity split) {
 }
 
 void updateSplitPane(flecs::entity split) {
-  const SplitPane s = split.get<SplitPane>();
+  // A copy: components set below may move the split's.
+  const SplitPane s = split.get<SplitPane>();  // NOLINT(performance-unnecessary-copy-initialization)
   if (split.get<SplitShares>().current != s.ratios) {  // set by code since
     split.set<SplitShares>({.original = s.ratios, .current = s.ratios});
   }
@@ -312,6 +332,7 @@ void updateSplitPane(flecs::entity split) {
     }
   }
   for (const flecs::entity divider : dividers) {
+    keepKeysAlong(divider, {axis == 0, axis == 1});
     const LayoutItem item = axis == 0 ? LayoutItem{SizeRule::fixed(s.divider), SizeRule::grow()}
                                       : LayoutItem{SizeRule::grow(), SizeRule::fixed(s.divider)};
     if (!divider.has<LayoutItem>() || !(divider.get<LayoutItem>() == item)) {

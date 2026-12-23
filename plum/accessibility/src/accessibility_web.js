@@ -28,7 +28,7 @@ addToLibrary({
       ListBox: 'listbox', ListBoxOption: 'option', Menu: 'menu', MenuBar: 'menubar', MenuItem: 'menuitem',
       MenuItemCheckBox: 'menuitemcheckbox', TabList: 'tablist', Tab: 'tab', TabPanel: 'tabpanel',
       TextInput: 'textbox', MultilineTextInput: 'textbox', PasswordInput: 'textbox',
-      ScrollView: 'group', ColorWell: 'img', Tooltip: 'tooltip', Tree: 'tree', TreeItem: 'treeitem',
+      ScrollView: 'group', ColorWell: 'group', Tooltip: 'tooltip', Tree: 'tree', TreeItem: 'treeitem',
       Splitter: 'separator', List: 'list', ListItem: 'listitem', Table: 'table', Grid: 'grid',
       Row: 'row', Cell: 'cell', GridCell: 'gridcell', ColumnHeader: 'columnheader',
     },
@@ -103,7 +103,9 @@ addToLibrary({
         if (node.children.length === 0) this.setText(el, '');
         const label = node.name || (node.role === 'ComboBox' || node.role === 'ColorWell' ? node.value : '');
         if (label) set('aria-label', label);
-        if (node.value && node.role === 'ComboBox' && node.name) set('aria-valuetext', node.value);
+        if (node.value && (node.role === 'ComboBox' ? node.name : node.role === 'Slider')) {
+          set('aria-valuetext', node.value);
+        }
       }
       if (node.description) set('aria-description', node.description);
       if (node.placeholder) set('aria-placeholder', node.placeholder);

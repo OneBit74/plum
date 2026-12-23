@@ -53,6 +53,7 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<DropdownShownHighlight>();
   registerWidget<ColorPicker, ColorPickerReady>(world);
   world.component<ColorChanged>();
+  world.component<ColorPartOf>();
   registerWidget<Tabs, TabsReady>(world);
   world.component<TabBar>();
   world.component<Tab>();

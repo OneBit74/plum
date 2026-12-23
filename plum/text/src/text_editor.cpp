@@ -24,6 +24,10 @@ bool isWordByte(char c) {
 
 }  // namespace
 
+bool startsWord(std::string_view text, std::size_t offset) {
+  return offset < text.size() && isWordByte(text[offset]) && (offset == 0 || !isWordByte(text[offset - 1]));
+}
+
 std::string_view TextEditor::selectedText() const {
   return std::string_view{text_}.substr(selectionStart(), selectionEnd() - selectionStart());
 }

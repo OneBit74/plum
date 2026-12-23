@@ -3,6 +3,9 @@ include(GoogleTest)
 
 add_executable(plum_tests
   accessibility_test.cpp
+  access_scroll_test.cpp
+  access_text_test.cpp
+  adjustable_controls_test.cpp
   animation_test.cpp
   bindings_test.cpp
   application_test.cpp
@@ -200,6 +203,19 @@ if(PLUM_BUILD_GPU_TESTS OR (WIN32 AND CMAKE_CROSSCOMPILING_EMULATOR))
   plum_target_defaults(plum_window_tests)
   add_test(NAME window_system COMMAND plum_window_tests)
   set_tests_properties(window_system PROPERTIES LABELS gpu TIMEOUT 120 RESOURCE_LOCK window)
+endif()
+
+# AccessKit's adapter as AppKit sees it: a real window, no GPU.
+if(PLUM_BUILD_GPU_TESTS AND APPLE AND PLUM_ACCESSKIT AND TARGET accesskit::accesskit)
+  add_executable(plum_accessibility_tests gpu/accessibility_macos_test.cpp)
+  target_include_directories(plum_accessibility_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/plum/platform/src)
+  target_link_libraries(plum_accessibility_tests PRIVATE plum_accessibility plum_ecs plum_platform plum_render_batching
+    plum_text GTest::gtest_main GTest::gmock objc)
+  target_compile_definitions(plum_accessibility_tests PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+  plum_target_defaults(plum_accessibility_tests)
+  add_test(NAME accessibility_macos COMMAND plum_accessibility_tests)
+  set_tests_properties(accessibility_macos PROPERTIES LABELS gpu TIMEOUT 120 RESOURCE_LOCK window)
 endif()
 
 # GPU tests render offscreen through the real bgfx pipeline and compare against the CPU

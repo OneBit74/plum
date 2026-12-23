@@ -1850,7 +1850,7 @@ world.set<plum::FocusNavigation>({.arrowKeys = true});  // a game's menus
   and scaled ones too); nothing wraps at the edge. The controls are those Tab stops at: no
   hidden, disabled or `OutOfTabOrder` ones. With nothing focused, the first visible one takes it.
 - Controls that use an arrow themselves keep it: text fields, lists, trees, radio groups, tab
-  bars, menus, dropdowns; Tab leaves them. Your own do by setting `KeyInput::handled`.
+  bars, menus, dropdowns; Tab leaves them. Sliders keep the two along them, so the other two do. Your own do by setting `KeyInput::handled`.
 - It looks in the `ScrollContainer` around the focused control first, then in its window, then in
   everything. A control scrolled out of view there comes into view. A container without one in
   that direction scrolls instead, to its end, before the focus leaves it; elsewhere arrows no
@@ -3117,7 +3117,8 @@ place among all items, `TableView` a table (with a selection: a grid) with its n
 and columns, whose column headers say how they are sorted, and whose rows and cells tell their
 place, the dividers of a `SplitPane`
 splitters with their position in percent, `TextField` a text, multi-line or password input with its text
-(not for passwords) and placeholder, `ColorPicker` a color well with its hex value), a
+(not for passwords) and placeholder, `ColorPicker` a color well with its hex value, in it a slider
+for the saturation (its text says the brightness too), the hue and the opacity, and the hex entry), a
 `makeButton` button by its label, a `Modal` a modal dialog, a `makeWindow` window (a
 `StackingContext`) a group named by its title, a scroll container a scroll view, plain text a
 label, and anything else `Interactive` and `Focusable` a button named by its first text. A
@@ -3133,7 +3134,13 @@ Focus (`requestFocus`), Increment/Decrement and SetValue on sliders and number f
 `TextChanged`), ShowContextMenu (a `ContextRequested` at the entity's bottom-left), Expand and
 Collapse on tree items with children (`TreeExpanded`), and on the items of a `draggable` tree
 "Move up", "Move down", "Move out of the item around it" and "Move into the item before it"
-(`AccessNode::customActions`; `TreeItemDropped`, as Alt+arrows). The
+(`AccessNode::customActions`; `TreeItemDropped`, as Alt+arrows). What
+scrolls (a scroll view, a list, a table) tells how far it is scrolled and how far it goes
+(`AccessNode::scroll`), and is scrolled by pages or steps (`ScrollUp`, `ScrollDown`, `ScrollLeft`,
+`ScrollRight`, offered while it can go that way) and to a place (`SetScrollOffset`); everything in
+a scroll container can be brought into view (`ScrollIntoView`). That is also the way past the last
+row of a list, table or tree that makes rows only for what is in view: asking for the last one
+there is makes the next ones, and the row that was asked for stays the same node. The
 requests are applied with the frame's input; those for entities behind a modal are ignored.
 
 **Text that is read out when it changes** (a live region): give the status line or error
@@ -3161,7 +3168,25 @@ keys do it (Right and Left, Alt+arrows), which work while the reader is on the i
 tells them (`aria-expanded`, `aria-keyshortcuts` from `AccessNode::keyShortcuts`) and keeps
 those keys from the browser, where Alt+Left would go back a page.
 
-Not yet: Windows and Linux adapters, character-wise reading of text fields, scroll actions.
+Of the scrolling, AccessKit's adapter for macOS passes on only the bringing into view (VoiceOver
+does it as its cursor moves); it tells neither the pages, steps and places nor how far something
+is scrolled. A web page is not told of any of it: a browser scrolls a page's own elements for a
+screen reader, not what is drawn in a canvas. There the reader's cursor ends at the last row there
+is, and the list's keys go on (arrows, PageDown, End).
+
+**Text fields are read by characters, words and lines** on the desktop. Beside its text as a
+whole, a field's node has it in runs (`AccessNode::text`: a visual line, or a part of one in one
+writing direction) with each character's length, place and width, the starts of words (those of
+Ctrl+arrows), and the caret and selection (`AccessNode::textSelection`), which a reader can set
+(`AccessAction::SetTextSelection`) and write over (`ReplaceSelectedText`, with the field's rules for
+what it accepts, emitting `TextChanged`). A character is what readers see as one: an accented letter, an
+emoji of several code points. A password field tells its bullets only, neither the text nor where
+its words start. While an input method composes, what it shows is part of the text and the selection
+stays the input method's. The runs are made only while a reader is connected, and again only for
+fields whose text, width or font changed. An adapter that cannot use them says so
+(`IAccessibility::takesText`): the browser's copy has the text as a whole only.
+
+Not yet: Windows and Linux adapters, reading by character in a browser.
 
 #### `Accessible`
 
@@ -3180,7 +3205,8 @@ widget (a "×" button that should be read as "Close").
 
 `buildAccessTree(root, contentScale, focused)` returns the tree as it would be sent and
 `describeAccessNode(node)` one line per node (`CheckBox "Sound" checked`), for debug views
-and tests; the sandbox's Gallery has a "Screen reader" page that shows the focused node.
+and tests; the sandbox's Gallery has a "Screen reader" page that shows the focused node, a text
+field's caret as readers are told it, and a list that scrolls as a reader asks.
 
 ### Widgets
 
@@ -3247,7 +3273,19 @@ plum::makeButton(row, "", {.role = plum::ThemeColor::Danger, .padding = glm::vec
 
 A horizontal slider. The entity is the track: give it a `LayoutItem` (e.g. grow × fixed 6);
 it gets a `BoxVisual` if it has none, and a knob child (tag `SliderKnob`). Drag the knob or
-click the track. Emits `ValueChanged{value}` on each change by the user.
+click the track. It takes the focus, by Tab too, and these keys:
+
+| Key | Does |
+|---|---|
+| Arrow keys along the slider | One `step`; without one, a fiftieth of the range. The knob goes where the arrow points. |
+| PageUp, PageDown | Up or down by a tenth of the range, in whole steps, at least two. |
+| Home, End | To `min` and `max`. |
+
+A gamepad's D-pad and stick are the arrow keys. The axis is the slider's as it is drawn: one
+turned upright (`Transform2D::rotation`) goes by Up and Down. The other two arrows are not its
+own: they scroll the container around it, or move the focus (`FocusNavigation`). The keys it uses scroll
+nothing, and Enter and Space do nothing to it. Emits `ValueChanged{value}` on each change by the
+user, whichever way it was made.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -3282,8 +3320,8 @@ it sets the target's `LayoutItem` to fixed sizes along the enabled axes. Gets a
 
 Lays out its children (the *panes*) side by side, or stacked when `vertical`, filling the
 split, with a divider between each two. Dragging a divider (or focusing it with Tab and
-pressing the arrow keys along the axis, 16 px a press) shares the room between its two
-panes differently; the others keep their sizes. A double click on a divider gives every
+pressing the arrow keys along the axis, 16 px a press, PageUp or PageDown, 80 px, Home or End)
+shares the room between its two panes differently; the others keep their sizes. A double click on a divider gives every
 pane its original share back: the `ratios` the application set last, also when saved ones
 replaced them. The panes' sizes along the axis, without
 the dividers, stay in the proportions of `ratios` as the split is resized.
@@ -3548,7 +3586,9 @@ plum::spawn(window, plum::Dropdown{.options = {"Speakers", "Headphones", "HDMI"}
 
 A saturation/value field, a hue bar, an optional alpha bar (both with the theme's control
 corners), a swatch and a hex field (`#RRGGBB` / `#RRGGBBAA`). Drag in the field and bars, or type a hex value (Enter or a
-valid entry applies it). Emits `ColorChanged{color}` on each change by the user. Keeps its
+valid entry applies it). The field and the bars are Tab stops of their own: the arrow keys go
+by a fiftieth, PageUp and PageDown by a tenth (in the field up and down), Home and End to the
+ends (in the field left and right), as on a [`Slider`](#slider). Emits `ColorChanged{color}` on each change by the user. Keeps its
 hue through grey and black. The entity gets a column layout holding the parts; give it a
 `LayoutItem` (fit is fine). The parts are created after layout and laid out from the next
 frame.

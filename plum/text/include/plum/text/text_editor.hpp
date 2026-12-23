@@ -105,6 +105,10 @@ class TextEditor {
   Group group_{Group::None};
 };
 
+/// Whether a word starts at byte `offset` of `text`, as TextEditor's word moves and double
+/// clicks see it.
+[[nodiscard]] bool startsWord(std::string_view text, std::size_t offset);
+
 /// Common TextEditor / TextField filters.
 namespace textFilters {
 /// 0-9.

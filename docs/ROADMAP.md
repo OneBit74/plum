@@ -24,7 +24,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 2. **Open points** (collected 2026-12-13 at the owner's request):
    1. *Widgets:*
       - `P2` Tree view: expanding, collapsing and moving as actions of VoiceOver (AccessKit's macOS adapter passes on neither Expand/Collapse nor custom actions, no adapter the latter; the engine's nodes have them, the keys work).
-      - `P2` Tree, list and table view: screen readers past the last row that exists in a virtualized one (rows tell their place among all items; going on needs the scroll actions, 3.1).
       - `P2` Tree view: the size of an item's set on Windows and Linux: with their adapters (3.1), let accesskit_consumer's `size_of_set_from_container` ask the item itself first (why no groups: notes, Accessibility).
       - `P3` Tree view: persisting expanded items and selection (`Persist`); the selection of a `ListView` or `TableView` too.
       - `P3` List view: rows of different heights; typing to jump to an item.
@@ -93,13 +92,14 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` The cross-built dependencies as a nix derivation (would cache them in the store, but CI's web and Windows jobs save no store, so they are built through ccache for now).
 3. **Desktop and games from one engine** (owner, 2026-12-17; input methods and Windows are under 2.4 and 2.7):
    1. *Decide early* (they shape the API; design note for the first two: `docs/design/accessibility-and-binding.md`, open questions at its end). Accessibility: the tree, actions and the macOS adapter exist, see "Accessibility"; native windows: see "Several native windows".
-      - `P2` Accessibility: Windows and Linux adapters (`accesskit_windows_subclassing_adapter_new` on the HWND, `accesskit_unix_adapter_new`).
-      - `P2` Accessibility: text runs for character-wise reading of text fields.
-      - `P2` Accessibility: scroll actions.
+      - `P2` Accessibility: Windows and Linux adapters (`accesskit_windows_subclassing_adapter_new` on the HWND, `accesskit_unix_adapter_new`). With them: scroll actions for multi-line text fields, which scroll without a `ScrollContainer` (macOS moves the caret instead).
+      - `P2` Accessibility: hearing VoiceOver read text fields by character, word and line (by hand; Gallery, Screen reader page).
+      - `P3` Accessibility: reading text fields by character on the web: ARIA has no text runs, a browser reads the content of a real field. The `<textarea>` input methods type into (empty now, the field's text is its description) would hold the field's text and selection, kept in step both ways; goes with editing through the page's elements (below).
+      - `P2` Accessibility: hearing VoiceOver go through a long list, tree and table past the rows that exist (by hand; Gallery, Lists page, 10000 rows).
+      - `P3` Accessibility: a reader's cursor past the last existing row on the web, where a page hears nothing of a reader's scrolling (the lists' keys go on; perhaps an element behind the last row that asks for more when the cursor comes to it).
       - `P2` Accessibility: hearing a live region with VoiceOver and in a browser (Gallery, Screen reader page).
       - `P2` Accessibility: a check with a screen reader in Safari and Chrome (Firefox done; CI checks Chromium's tree).
       - `P3` Accessibility: editing text fields through the page's elements (mobile screen readers type into the focused element).
-      - `P2` Sliders cannot take the focus: neither Tab, the arrow keys nor a gamepad reach them, and they have no keys to change the value (screen readers can).
       - `P2` Native windows: how owner windows stack and minimize on a real Windows and Linux desktop (the owner is set and tested in Wine; needs hardware).
       - `P2` Native windows: checking with real drivers and on D3D that a window not drawn into keeps its picture while another presents (`WindowContentTest` checks it with software Vulkan and OpenGL on X11; needs hardware).
       - `P2` Native windows: unplugging a monitor with windows on it, by hand (needs hardware: a second monitor).

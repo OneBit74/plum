@@ -535,6 +535,28 @@ TEST_F(SandboxTest, AStatusLineIsALiveRegionThatChanges) {
   expectReport("accessibility status \"Saved 2\"");
 }
 
+TEST_F(SandboxTest, TheScreenReaderPageTellsWhereTheCaretStands) {
+  galleryPage(7, "Screen reader");
+  frames(3);
+  click(at("AccessText", {-0.9F, -0.8F}));
+  press(Key::Home, kControl);
+  expectReport("accessibility caret line 1 of \\d+, at \"R\"");
+  press(Key::End, kControl);
+  expectReport("accessibility caret line (\\d+) of \\1, at end of the line");
+}
+
+TEST_F(SandboxTest, AListScrollsByPagesAsAScreenReaderAsks) {
+  galleryPage(7, "Screen reader");
+  frames(3);
+  click("AccessPage");
+  const std::smatch first = expectReport("accessibility list to (\\d+) of (\\d+)");
+  ASSERT_FALSE(first.empty());
+  EXPECT_GT(std::stoi(first[1]), 0);
+  EXPECT_GT(std::stoi(first[2]), 10000);
+  click("AccessPage");
+  EXPECT_GT(std::stoi(expectReport("accessibility list to (\\d+) of")[1]), std::stoi(first[1]));
+}
+
 TEST_F(SandboxTest, TheSmallTextSizesFitTheTextPage) {
   galleryPage(3, "Text");
   frame();
@@ -771,6 +793,30 @@ TEST_F(SandboxTest, ArrowKeysMoveTheFocusOverTheKeysWindowsButtons) {
   press(Key::Down);
   press(Key::Enter);
   expectReport("^pad 4$");
+}
+
+TEST_F(SandboxTest, TheKeysWindowsSlidersGoByTheKeysAlongThem) {
+  click("KeysOpen");
+  frames(2);
+  click("KeysPad9");
+  press(Key::Tab);
+  press(Key::Right);
+  expectReport("keys slider 6$");
+  press(Key::End);
+  expectReport("keys slider 10$");
+  press(Key::Tab);
+  press(Key::Up);
+  expectReport("keys upright slider 6$");
+  press(Key::PageDown);
+  expectReport("keys upright slider 4$");
+  click("KeysArrows");
+  click(at("KeysUpright", {0.6F, 0.0F}));  // near its upper end
+  expectReport("keys upright slider 8$");
+  press(Key::Down);
+  expectReport("keys upright slider 7$");
+  press(Key::Left);  // across it, the focus moves on
+  press(Key::Left);
+  expectReport("keys slider 9$");
 }
 
 TEST_F(SandboxTest, AGamepadWorksTheKeysWindow) {

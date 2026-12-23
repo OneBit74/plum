@@ -35,9 +35,10 @@ struct Accessible {
 /// pass their children up to the nearest node. A widget's parts (a checkbox's mark and
 /// label) are not nodes of their own; a dropdown's list and a context menu's popups are
 /// children of their owner. `focusNode` receives the node to report as focused: `focused`
-/// or its nearest ancestor that is a node (else the window).
+/// or its nearest ancestor that is a node (else the window). `texts`: text fields get their
+/// AccessNode::text; it is kept in the world and made again only for fields that changed.
 [[nodiscard]] std::vector<AccessNode> buildAccessTree(flecs::entity root, float contentScale, flecs::entity focused,
-                                                      std::uint64_t* focusNode = nullptr);
+                                                      std::uint64_t* focusNode = nullptr, bool texts = true);
 
 /// Sends the tree to a screen-reader adapter: what changed since the last call, or
 /// everything after the adapter (re)activated. UiSystem owns one.
