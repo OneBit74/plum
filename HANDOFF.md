@@ -30,7 +30,7 @@ Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them fr
 
 ## Current state (2026-12-22)
 
-Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1222 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
+Builds warning-free (`-Wall -Wextra -Wpedantic -Wshadow -Werror`: every preset and `nix build` set `PLUM_WARNINGS_AS_ERRORS`; checked on macOS debug, release and web, 2026-12-18; GCC on Linux is checked by `tools/check.sh`'s `linux` lane, on ARM, and by CI's `nix build`) and all tests pass (1252 in the debug preset, GPU tests included) on NixOS x86_64 and macOS Apple Silicon (Metal); `nix build` runs the tests; the web build runs in Chromium (CI) and Chrome/Firefox on the Mac.
 
 Layout: `plum/<module>` (core, settings, platform, render, text, assets, accessibility, ecs, app, dev), `sandbox/`, `examples/`, `bench/`, `docs/`, `tools/`, `tests/`, `nix/`, `cmake/`; `ls` and the CMake files show the rest.
 
@@ -87,6 +87,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 - The portable Linux programs ran in Debian 12 and 13 containers only (software Vulkan, an X server without a screen): not on a PC with a GPU, a desktop, Wayland or another distribution.
 - `ui_bench` has not run on Linux/Vulkan or the web build.
 - The curve shader (strokes) and path fills ran on Metal and on software Vulkan and OpenGL; not yet in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums).
+- The menu bar in a browser: that a shortcut of the program's (Ctrl+O) does not also do what the browser does with it.
 - Input methods (IME) were not typed with by hand anywhere. Tests call the macOS view as an input method would, and Chrome's composition is driven by the browser test; real Japanese, Pinyin and Korean input, dead keys, the candidate list's place and Safari/Firefox are open. The Windows code (`text_input_win32.cpp`) is only compiled. Try the field "input method" on the Gallery's Text page.
 - File dialogs on a Linux desktop (a real portal, zenity, kdialog; only fakes were asked), on a Windows PC (tested in Wine) and by hand in a browser (Safari and Firefox not at all).
 - `Application::seconds()` across a real minimize or a background browser tab was not tried by hand (unit-tested with a fake clock).

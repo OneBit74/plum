@@ -6,11 +6,14 @@
 // submenu ContextMenu::submenus[k - 1]. Event handlers only change this state; popups are
 // created, destroyed and placed in updateContextMenu() (flecs cannot create observers while
 // an event is delivered, see HANDOFF "Event handlers and flecs").
+#include "menu_parts.hpp"
 #include "widget_parts.hpp"
 
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 #include "plum/ecs/components.hpp"
@@ -64,33 +67,9 @@ bool hasSubmenu(const std::vector<MenuItem>* items, int index) {
   return enabled(items, index) && !(*items)[static_cast<std::size_t>(index)].submenu.empty();
 }
 
-// The next enabled item from `from` in `step` direction (wrapping), or -1.
-int nextEnabled(const std::vector<MenuItem>* items, int from, int step) {
-  const int count = items != nullptr ? static_cast<int>(items->size()) : 0;
-  for (int i = 1; i <= count; ++i) {
-    const int index = (((from + (step * i)) % count) + count) % count;
-    if (enabled(items, index)) {
-      return index;
-    }
-  }
-  return -1;
-}
-
 void clearPending(ContextMenu& m) {
   m.pendingLevel = -1;
   m.pendingItem = -1;
-}
-
-void close(flecs::entity menu, bool restoreFocus) {
-  ContextMenu& m = menu.ensure<ContextMenu>();
-  if (!m.open) {
-    return;
-  }
-  m.open = false;
-  m.restore = restoreFocus;
-  clearPending(m);
-  m.submenus.clear();  // their popups go in the next update
-  menu.modified<ContextMenu>();
 }
 
 // Opens the submenu of `item` at `level` (closing deeper ones); `highlightFirst` for the
@@ -104,7 +83,7 @@ void openSubmenu(flecs::entity menu, std::size_t level, int item, bool highlight
   m.submenus.resize(level);  // deeper ones close; their popups go in the next update
   highlightAt(m, level) = item;
   const std::vector<MenuItem>& inner = (*items)[static_cast<std::size_t>(item)].submenu;
-  m.submenus.push_back({.item = item, .highlighted = highlightFirst ? nextEnabled(&inner, -1, 1) : -1});
+  m.submenus.push_back({.item = item, .highlighted = highlightFirst ? nextEnabledItem(&inner, -1, 1) : -1});
   menu.modified<ContextMenu>();
 }
 
@@ -120,19 +99,15 @@ void activate(flecs::entity menu, std::size_t level, int index) {
     openSubmenu(menu, level, index, true);
     return;
   }
-  MenuChosen chosen{.index = index};
+  std::vector<int> path;
   for (std::size_t k = 0; k < level; ++k) {
-    chosen.path.push_back(m.submenus[k].item);
+    path.push_back(m.submenus[k].item);
   }
-  chosen.path.push_back(index);
-  close(menu, true);
-  menu.emit<MenuChosen>(chosen);
-}
-
-flecs::entity focusedEntity(flecs::world world) {
-  flecs::entity found;
-  world.query_builder().with<Focused>().build().each([&](flecs::entity e) { found = e; });
-  return found;
+  path.push_back(index);
+  const MenuItem item = (*items)[static_cast<std::size_t>(index)];  // a copy: the handler may change them
+  const flecs::entity focused = m.restoreFocus;
+  closeMenu(menu, true);
+  menuItemChosen(menu, item, std::move(path), focused);
 }
 
 MenuRowStyle rowStyle(flecs::entity menu) {
@@ -140,62 +115,12 @@ MenuRowStyle rowStyle(flecs::entity menu) {
   return {.size = m.size > 0.0F ? m.size : themeOf(menu.world()).textSize};
 }
 
-// The keys of an open menu; they act on the innermost open level.
-void onMenuKey(flecs::entity menu, KeyInput& input) {
-  if (input.event.action == KeyAction::Release) {
-    return;
-  }
-  ContextMenu& state = menu.ensure<ContextMenu>();
-  clearPending(state);  // the keyboard takes over from a resting pointer
-  const std::size_t level = state.submenus.size();
-  const std::vector<MenuItem>* items = itemsAt(state, level);
-  const int count = items != nullptr ? static_cast<int>(items->size()) : 0;
-  int& highlighted = highlightAt(state, level);
-  switch (input.event.key) {
-    case Key::Up:
-    case Key::Down: {
-      const int step = input.event.key == Key::Up ? -1 : 1;
-      const int from = highlighted >= 0 ? highlighted : (step > 0 ? -1 : count);
-      highlighted = nextEnabled(items, from, step);
-      break;
-    }
-    case Key::Home:
-      highlighted = nextEnabled(items, -1, 1);
-      break;
-    case Key::End:
-      highlighted = nextEnabled(items, count, -1);
-      break;
-    case Key::Right:
-      openSubmenu(menu, level, highlighted, true);
-      break;
-    case Key::Left:
-      if (level > 0) {
-        state.submenus.pop_back();
-      }
-      break;
-    case Key::Enter:
-    case Key::Space:
-      activate(menu, level, highlighted);
-      break;
-    case Key::Escape:
-      if (level > 0) {
-        state.submenus.pop_back();
-      } else {
-        close(menu, true);
-      }
-      break;
-    default:
-      return;  // other keys (Tab...) go on
-  }
-  menu.modified<ContextMenu>();
-  input.handled = true;
-}
-
 // A popup for `level` with a row per item.
 flecs::entity createPopup(flecs::entity menu, std::size_t level) {
   const std::vector<MenuItem>* items = itemsAt(menu.get<ContextMenu>(), level);
   const flecs::entity popup = makePopup(menu, std::nullopt).set<ContextMenuPopup>({menu, static_cast<int>(level)});
   const MenuRowStyle style = rowStyle(menu);
+  const ShortcutStyle keys = shortcutStyleOf(menu.world());
   for (int i = 0; items != nullptr && i < static_cast<int>(items->size()); ++i) {
     const MenuItem& item = (*items)[static_cast<std::size_t>(i)];
     if (item.separator) {
@@ -223,6 +148,10 @@ flecs::entity createPopup(flecs::entity menu, std::size_t level) {
           .set<LayoutItem>({SizeRule::fixed(std::round(style.size * 1.5F)), SizeRule::fit()})
           .set<TextVisual>({.text = std::string{kSubmenuArrow}, .size = style.size, .align = TextAlign::End});
       styleText(arrow, std::nullopt, ThemeColor::Text);
+    } else if (const std::string shortcut = shortcutText(menuShortcut(item, keys), keys); !shortcut.empty()) {
+      menu.world().entity().child_of(row).add<WidgetPart>().set<LayoutItem>({SizeRule::fixed(std::round(style.size)), SizeRule::fit()}).set<LayoutContainer>({});  // apart from the longest label
+      const flecs::entity text = menu.world().entity().child_of(row).add<WidgetPart>().set<LayoutItem>({}).set<TextVisual>({.text = shortcut, .size = style.size});
+      styleText(text, std::nullopt, ThemeColor::Text);
     }
     onClick(row, [menu, level, i](flecs::entity) { activate(menu, level, i); });
   }
@@ -231,7 +160,7 @@ flecs::entity createPopup(flecs::entity menu, std::size_t level) {
     popup.add<Focusable>().add<NoFocusRing>();
     popup.observe<KeyInput>([menu](KeyInput& input) { onMenuKey(menu, input); });
     // Focus went elsewhere (a click outside, Tab): close without taking it back.
-    popup.observe<FocusLost>([menu] { close(menu, false); });
+    popup.observe<FocusLost>([menu] { closeMenu(menu, false); });
     requestFocus(menu.world(), popup);
   }
   return popup;
@@ -439,7 +368,7 @@ void openContextMenu(flecs::entity menu, glm::vec2 at) {
     return;
   }
   if (!m.open) {
-    m.restoreFocus = focusedEntity(menu.world());
+    m.restoreFocus = focusedInWindowOf(menu);
   }
   m.open = true;
   m.at = at;
@@ -453,6 +382,106 @@ void openContextMenu(flecs::entity menu, glm::vec2 at) {
 }
 
 namespace detail {
+
+void closeMenu(flecs::entity menu, bool restoreFocus) {
+  ContextMenu& m = menu.ensure<ContextMenu>();
+  if (!m.open) {
+    return;
+  }
+  m.open = false;
+  m.restore = restoreFocus;
+  clearPending(m);
+  m.submenus.clear();  // their popups go in the next update
+  menu.modified<ContextMenu>();
+}
+
+int nextEnabledItem(const std::vector<MenuItem>* items, int from, int step) {
+  const int count = items != nullptr ? static_cast<int>(items->size()) : 0;
+  for (int i = 1; i <= count; ++i) {
+    const int index = (((from + (step * i)) % count) + count) % count;
+    if (enabled(items, index)) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+flecs::entity focusedInWindowOf(flecs::entity e) {
+  const flecs::entity top = topOf(e);
+  flecs::entity found;
+  e.world().query_builder().with<Focused>().build().each([&](flecs::entity focused) {
+    if (isWithin(focused, top)) {
+      found = focused;
+    }
+  });
+  return found;
+}
+
+// They act on the innermost open level.
+void onMenuKey(flecs::entity menu, KeyInput& input) {
+  if (input.event.action == KeyAction::Release) {
+    return;
+  }
+  if (!menu.get<ContextMenu>().open) {
+    // It closed with a key before this one in the same frame; its popup is still there. The
+    // keyboard may have moved on to another menu of its bar.
+    input.handled = true;
+    if (const flecs::entity next = openMenuInBarOf(menu); alive(next)) {
+      onMenuKey(next, input);
+    }
+    return;
+  }
+  ContextMenu& state = menu.ensure<ContextMenu>();
+  clearPending(state);  // the keyboard takes over from a resting pointer
+  const std::size_t level = state.submenus.size();
+  const std::vector<MenuItem>* items = itemsAt(state, level);
+  const int count = items != nullptr ? static_cast<int>(items->size()) : 0;
+  int& highlighted = highlightAt(state, level);
+  switch (input.event.key) {
+    case Key::Up:
+    case Key::Down: {
+      const int step = input.event.key == Key::Up ? -1 : 1;
+      const int from = highlighted >= 0 ? highlighted : (step > 0 ? -1 : count);
+      highlighted = nextEnabledItem(items, from, step);
+      break;
+    }
+    case Key::Home:
+      highlighted = nextEnabledItem(items, -1, 1);
+      break;
+    case Key::End:
+      highlighted = nextEnabledItem(items, count, -1);
+      break;
+    case Key::Right:
+      if (hasSubmenu(items, highlighted)) {
+        openSubmenu(menu, level, highlighted, true);
+      } else {
+        openNeighbour(menu, 1);
+      }
+      break;
+    case Key::Left:
+      if (level > 0) {
+        state.submenus.pop_back();
+      } else {
+        openNeighbour(menu, -1);
+      }
+      break;
+    case Key::Enter:
+    case Key::Space:
+      activate(menu, level, highlighted);
+      break;
+    case Key::Escape:
+      if (level > 0) {
+        state.submenus.pop_back();
+      } else {
+        closeMenu(menu, true);
+      }
+      break;
+    default:
+      return;  // other keys (Tab...) go on
+  }
+  menu.modified<ContextMenu>();
+  input.handled = true;
+}
 
 const MenuItem* menuItemOf(flecs::entity row) {
   const ContextMenuItem* at = row.try_get<ContextMenuItem>();
@@ -468,6 +497,9 @@ const MenuItem* menuItemOf(flecs::entity row) {
 
 void setUpContextMenu(flecs::entity menu) {
   menu.add<ContextMenuReady>();
+  if (menu.has<MenuBarTitle>()) {
+    return;  // opened by its bar
+  }
   menu.observe<ContextRequested>([menu](ContextRequested& request) {
     if (menu.get<ContextMenu>().items.empty()) {
       return;
@@ -480,7 +512,7 @@ void setUpContextMenu(flecs::entity menu) {
 void updateContextMenu(flecs::entity menu, const IRenderer& renderer) {
   // A hidden owner closes its menu.
   if (menu.get<ContextMenu>().open && hiddenInTree(menu)) {
-    close(menu, false);
+    closeMenu(menu, false);
   }
   const bool wasOpen = alive(menu.get<ContextMenu>().popup);
   if (menu.get<ContextMenu>().open) {
@@ -518,7 +550,8 @@ void updateContextMenu(flecs::entity menu, const IRenderer& renderer) {
     }
     updateLayout(popup, glm::vec2{0.0F}, renderer);
     if (level == 0) {
-      placePopup(popup, m.at, m.at, renderer);
+      const auto [below, above] = menuBarAnchor(menu).value_or(std::pair{m.at, m.at});
+      placePopup(popup, below, above, renderer);
     } else {
       const flecs::entity parent = popupAt(m, level - 1);
       placeSubmenu(popup, parent, rowAt(parent, m.submenus[level - 1].item), renderer);

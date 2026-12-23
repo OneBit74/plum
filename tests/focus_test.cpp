@@ -204,6 +204,8 @@ TEST(GlfwKeysTest, MapsKeysAndModifiers) {
   EXPECT_EQ(keyFromGlfw(GLFW_KEY_F12), Key::F12);
   EXPECT_EQ(keyFromGlfw(GLFW_KEY_KP_ENTER), Key::Enter);
   EXPECT_EQ(keyFromGlfw(GLFW_KEY_BACKSPACE), Key::Backspace);
+  EXPECT_EQ(keyFromGlfw(GLFW_KEY_COMMA), Key::Comma);
+  EXPECT_EQ(keyFromGlfw(GLFW_KEY_GRAVE_ACCENT), Key::GraveAccent);
   EXPECT_EQ(keyFromGlfw(GLFW_KEY_WORLD_1), Key::Unknown);
   const plum::KeyModifiers mods = plum::detail::modifiersFromGlfw(GLFW_MOD_SHIFT | GLFW_MOD_CONTROL);
   EXPECT_TRUE(mods.shift);

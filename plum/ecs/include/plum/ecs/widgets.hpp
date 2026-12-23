@@ -14,6 +14,7 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/theme.hpp"
+#include "plum/platform/menu.hpp"
 #include "plum/render/path.hpp"
 #include "plum/render/renderer.hpp"
 
@@ -415,18 +416,6 @@ struct ProgressBar {
 
 // --- Context menu ---
 
-struct MenuItem {
-  std::string label{};
-  bool enabled{true};  // disabled items are dim and cannot be chosen
-  bool checked{false};  // shows a check mark (an option that is on; bindWith keeps it current)
-  /// A thin line between groups of items (`label` and the rest are not used); the keyboard
-  /// and the pointer pass over it.
-  bool separator{false};
-  /// Items of a submenu: the row shows an arrow and opens them beside the menu (on hover,
-  /// a click, Right, Enter or Space) instead of being chosen.
-  std::vector<MenuItem> submenu{};
-};
-
 /// An open submenu of a ContextMenu (maintained by the widget).
 struct OpenSubmenu {
   int item{-1};         // the item (in the menu one level up) whose submenu this is
@@ -465,12 +454,17 @@ struct ContextMenu {
   float pendingSince{0.0F};      // widget clock seconds; re-armed while aiming at a submenu
   glm::vec2 aimFrom{0.0F};       // the pointer one frame earlier (the safe triangle's apex)
 };
-/// Emitted on a ContextMenu when an item was chosen: `index` in its own (sub)menu, `path`
-/// the indices from the top menu down to it (path.back() == index; one entry for a
-/// top-level item).
+/// Emitted on a ContextMenu or MenuBar when an item was chosen: `index` in its own (sub)menu,
+/// `path` the indices from the top menu (of a MenuBar: from the menu in the bar) down to it
+/// (path.back() == index; one entry for a context menu's top-level item), `id` and `role` the
+/// item's.
 struct MenuChosen {
   int index{-1};
   std::vector<int> path{};
+  std::string id{};
+  MenuRole role{MenuRole::None};
+  /// Set it to do yourself what a role does by itself (Quit closing the main window).
+  bool handled{false};
 };
 /// On a context menu's popups (the top menu and open submenus) and their rows: `level` is
 /// 0 for the top menu, 1 for its submenu...
@@ -487,6 +481,46 @@ struct MenuSeparator {};
 
 /// Opens the entity's ContextMenu at `at` (window pixels).
 void openContextMenu(flecs::entity menu, glm::vec2 at);
+
+// --- Menu bar ---
+
+/// The program's menus: `menus` are the ones in the bar (File, Edit...), each with its items in
+/// `submenu`; change them at any time. Choosing an item emits MenuChosen on this entity.
+///
+/// With a system menu bar (macOS; UiSystem::setSystemMenu) the menus are there and this entity
+/// is Hidden, unless `inWindow`. Elsewhere it is a row of titles, as wide as its container: a
+/// click opens a menu, hovering another title or Left and Right move on while one is open.
+/// F10 or a tap of the left Alt key (Mac style: Ctrl+F2 or F10) goes to the titles with the
+/// keyboard; arrows, Enter and Escape as in a ContextMenu.
+///
+/// An item's shortcut works while its bar is shown, wherever the focus is in the window, unless
+/// what has the focus used the key itself (Ctrl+C in a text field). Edit commands
+/// (MenuRole::Copy...) are the key for whatever has the focus, whether the item was clicked or
+/// the key pressed; MenuChosen comes only if nothing used it. Nothing is chosen while a modal
+/// window is in front.
+///
+/// With several windows each can have a MenuBar; the system's bar shows the one of the window
+/// with the keyboard (the first in it).
+struct MenuBar {
+  std::vector<MenuItem> menus{};
+  float size{0.0F};      // text size, pixels per em; 0: the theme's textSize
+  bool inWindow{false};  // in the window also where the system has a menu bar
+
+  // Maintained by the widget.
+  std::vector<flecs::entity> titles{};
+  flecs::entity restoreFocus{};  // focused before the keyboard went to the titles
+  flecs::entity lastHovered{};   // hover changes open the next menu
+  bool inSystemMenu{false};      // Hidden because the system's menu bar shows it
+};
+/// On the parts of a MenuBar in the window, one per menu.
+struct MenuBarTitle {
+  flecs::entity bar{};
+  int index{0};
+};
+
+/// A shortcut as people write it: "Ctrl+Shift+S", in Mac style with the signs of the keys
+/// (U+21E7 U+2318 S). Empty: unset.
+[[nodiscard]] std::string shortcutText(const Shortcut& shortcut, ShortcutStyle style);
 
 // --- Tooltip ---
 

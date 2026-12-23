@@ -32,6 +32,7 @@ enum class AccessRole : std::uint8_t {
   ListBox,
   ListBoxOption,
   Menu,
+  MenuBar,
   MenuItem,
   MenuItemCheckBox,
   TabList,
@@ -77,6 +78,8 @@ enum class AccessRole : std::uint8_t {
     case AccessRole::ListBox: return "ListBox";
     case AccessRole::ListBoxOption: return "ListBoxOption";
     case AccessRole::Menu: return "Menu";
+    case AccessRole::MenuBar:
+      return "MenuBar";
     case AccessRole::MenuItem: return "MenuItem";
     case AccessRole::MenuItemCheckBox: return "MenuItemCheckBox";
     case AccessRole::TabList: return "TabList";

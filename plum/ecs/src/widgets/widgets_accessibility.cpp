@@ -65,9 +65,25 @@ Description describeMenuItem(flecs::entity e, AccessBuild& /*build*/) {
     d.node.checked = true;
   }
   if (!item->submenu.empty()) {
-    d.node.expanded = false;  // opened by Click
+    const ContextMenu& menu = e.parent().get<ContextMenuPopup>().owner.get<ContextMenu>();
+    const ContextMenuItem& at = e.get<ContextMenuItem>();
+    const OpenSubmenu* open = itemAt(menu.submenus, at.level);
+    d.node.expanded = open != nullptr && open->item == at.index;  // opened by Click
   }
   d.node.disabled = !item->enabled;
+  return d;
+}
+
+Description describeMenuBarTitle(flecs::entity e, AccessBuild& /*build*/) {
+  const MenuBarTitle& title = e.get<MenuBarTitle>();
+  const MenuBar* bar = widgetOf<MenuBar>(title.bar);
+  const MenuItem* menu = bar != nullptr ? itemAt(bar->menus, title.index) : nullptr;
+  if (menu == nullptr) {
+    return std::nullopt;
+  }
+  AccessDescription d = accessPressed(e, AccessRole::MenuItem, menu->label);
+  d.node.expanded = e.get<ContextMenu>().open;
+  d.node.disabled = !menu->enabled || menu->submenu.empty();
   return d;
 }
 
@@ -263,6 +279,8 @@ void registerWidgetAccess(flecs::world& world) {
                         .owner = popupOwner<ContextMenuPopup>});
   add<DropdownOption>(world, describeDropdownOption);
   add<ContextMenuItem>(world, describeMenuItem);
+  add<MenuBar>(world, describeGroup<AccessRole::MenuBar>);
+  add<MenuBarTitle>(world, describeMenuBarTitle);
   add<Checkbox>(world, describeCheckbox);
   add<ToggleSwitch>(world, describeToggle);
   add<RadioGroup>(world, describeGroup<AccessRole::RadioGroup>);

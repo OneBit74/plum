@@ -25,7 +25,7 @@ addToLibrary({
       Dialog: 'dialog', Group: 'group', Image: 'img', Button: 'button', CheckBox: 'checkbox',
       Switch: 'switch', RadioGroup: 'radiogroup', RadioButton: 'radio', Slider: 'slider',
       SpinButton: 'spinbutton', ProgressIndicator: 'progressbar', ComboBox: 'combobox',
-      ListBox: 'listbox', ListBoxOption: 'option', Menu: 'menu', MenuItem: 'menuitem',
+      ListBox: 'listbox', ListBoxOption: 'option', Menu: 'menu', MenuBar: 'menubar', MenuItem: 'menuitem',
       MenuItemCheckBox: 'menuitemcheckbox', TabList: 'tablist', Tab: 'tab', TabPanel: 'tabpanel',
       TextInput: 'textbox', MultilineTextInput: 'textbox', PasswordInput: 'textbox',
       ScrollView: 'group', ColorWell: 'img', Tooltip: 'tooltip', Tree: 'tree', TreeItem: 'treeitem',

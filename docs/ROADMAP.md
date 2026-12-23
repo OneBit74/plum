@@ -34,6 +34,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Keys pressed in the frame a context menu opens go to the old focus (the popup takes focus a frame later).
       - `P3` The switch track color fades with the knob.
       - `P3` Browser-test steps for the Gallery, submenus and tab dragging.
+      - `P3` Menu bar: a template saved from a bar that the Mac's menu bar shows is `Hidden` (the bar hides it meanwhile).
+      - `P3` Menu bar: menus wider than the window (titles that do not fit are cut off, not collected in a last menu).
       - `P3` Snapping: eased snapping and snap areas (the owner chose instant snapping and circular radii for now, 2026-12-18).
       - `P3` Snapping: moving a snapped item between points by keyboard.
       - `P3` Snapping: accessibility (announcing a capture, exposing connections such as "plug connected to C.in"; drags have no accessible equivalent yet).
@@ -55,6 +57,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Per-rect view rects instead of scissors and damage for order-only changes (see "Rendering").
    4. *Text and input:*
       - `P2` Line breaking for Chinese and Japanese (UAX #14; now lines break at spaces, else between any characters).
+      - `P2` Shortcuts go by the key's place on a US keyboard (GLFW's key codes): on a German or French one Ctrl+Z or Ctrl+Q is another letter. The Mac's menu bar goes by the character.
       - `P2` Input methods: typing real Japanese, Pinyin and Korean, dead keys and the candidate list's place by hand, on the Mac and in Safari and Firefox.
       - `P2` Input methods: trying Windows on a PC (needs hardware).
       - `P2` Input methods: showing the composed text on X11 (XIM preedit callbacks; accepted text arrives).
@@ -116,7 +119,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Custom shaders per UI element (materials).
    3. *Desktop:*
       - `P3` Files dropped from the OS: a highlight on the target while they are held over it (GLFW reports only the drop; needs own code per system).
-      - `P1` The macOS menu bar.
       - `P3` Tables: the user reorders columns (dragging a header, and by keyboard).
       - `P3` Tables: frozen columns that stay while the others scroll sideways.
       - `P3` Tables: editing in the cells built in (start, commit, cancel, Tab to the next cell; now a program puts a `TextField` into the cell).

@@ -63,6 +63,7 @@ add_executable(plum_tests
   persistence_test.cpp
   stroke_test.cpp
   context_menu_test.cpp
+  menu_bar_test.cpp
   dev_mode_test.cpp
   dev_detail_panel_test.cpp
   dev_handles_test.cpp

@@ -605,6 +605,17 @@ in the same commit (see `CLAUDE.md`).
   products): inside means it heads for the submenu, so a newly hovered row does not take
   the highlight, and the pending switch's clock re-arms. Hovering a row of a deeper
   level cancels the pending switch; keys and clicks clear it and act at once.
+- **Menu bars** (`widgets/menu_bar.cpp`). Each title carries a `ContextMenu` whose items are
+  synchronized from `MenuBar::menus` by comparison; an open popup is made again only when its
+  rows differ (labels, lines, shortcuts), check marks change in place. Only a change of the hovered
+  title moves the open menu, so a resting pointer does not undo the arrow keys. Shortcuts are a
+  depth-first search through the enabled items for each key that nothing with the focus used
+  (`KeyFallbacks`, functions `FocusManager` calls after bubbling), O(items) per key press.
+- **The Mac's menu bar** (`plum/platform/src/system_menu_cocoa.cpp`). `UiSystem` sends the menus
+  when they differ from the last ones sent. The platform keeps a tree of its `NSMenuItem`s beside them
+  and reconciles by position: an item of the same kind (command, menu, line) is updated, another is
+  replaced, so a menu can be open meanwhile. A choice comes back as the path of indices and
+  counts only if the item there still has the label and id it was shown with.
 - **Split panes** (`widgets/split_pane.cpp`). Shares r_i of the shown panes become percent
   rules p_i = 100 r_i / sum r (adding up to 100%), dividers fixed d each; the container
   overflows by D = (n - 1) d and layout's shrink (in proportion to size x shrink, shrink 1)
@@ -729,8 +740,9 @@ in the same commit (see `CLAUDE.md`).
   described in part (bookkeeping members are simply not listed). Types flecs cannot lay
   out are *opaque*: `std::string` serializes as a string, `std::optional<T>` and
   `std::vector<T>` as vectors through count/resize/element hooks (an optional is a list of
-  zero or one values). A recursive type (`MenuItem::submenu`) gets its other members first,
-  then its list type, then the recursive member.
+  zero or one values). A recursive type (`MenuItem::submenu`) gets the members before it first,
+  then its list type, then the recursive member and the rest, and the list type is built once more: flecs
+  copies an element's members into the list's instructions.
 - **Roles** (`Reflection` component on the component's entity) classify every engine
   component; components in `plum::detail` and anonymous namespaces count as internal by
   their path. A test walks all components under `plum.` after building every widget and

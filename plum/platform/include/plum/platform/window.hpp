@@ -291,6 +291,9 @@ class IWindow {
   /// menu) since the last call, and clears that. A window closes only when its owner
   /// destroys it; for the main window the Application ends instead (shouldClose()).
   virtual bool takeCloseRequest() { return false; }
+  /// Asks to close the window as its close button does, from the next pollEvents() on (a
+  /// menu's Quit). Nothing where there is nothing to close (a browser page).
+  virtual void requestClose() {}
   /// The strip at the window's top the user takes hold of to move it, in screen coordinates:
   /// the title bar; without one the top of the content. Empty where windows have no place.
   [[nodiscard]] virtual ScreenRect titleBar() const { return {}; }

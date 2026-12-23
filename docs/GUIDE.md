@@ -509,7 +509,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 |---|---|
 | `plum_core` | Profiling macros (`PLUM_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`, `UndoStack`. |
 | `plum_settings` | `SettingsStore`: settings kept between runs (a file per user; `localStorage` on the web), `persistent<T>` States. |
-| `plum_platform_api` / `plum_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. `IFileDialogs`: the system's dialogs for files and folders. |
+| `plum_platform_api` / `plum_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. `IFileDialogs`: the system's dialogs for files and folders. `ISystemMenu`: the system's menu bar (macOS); `platform/menu.hpp`: menu items and shortcuts. |
 | `plum_accessibility_api` / `plum_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now) and a hidden copy of the tree in the page (web). |
 | `plum_render_api` / `plum_render` | `IRenderer`: boxes, text, images, paths (curves, B-splines, strokes, fills, chains), fonts; bgfx implementation. |
 | `plum_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
@@ -524,7 +524,7 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 
 | Service | Fruit component | Needs |
 |---|---|---|
-| `IWindow`, `IClipboard` (same object: the main window), `IWindowSystem`, `IFileDialogs` | `getWindowComponent()` | `WindowConfig` |
+| `IWindow`, `IClipboard` (same object: the main window), `IWindowSystem`, `IFileDialogs`, `ISystemMenu` | `getWindowComponent()` | `WindowConfig` |
 | `IRenderer` | `getRendererComponent()` | `IWindow` |
 | `IImageCache` | `getImageCacheComponent()` | `IRenderer`, `AssetConfig` |
 | `IFontCache` | `getFontCacheComponent()` | `IRenderer`, `AssetConfig` |
@@ -564,7 +564,7 @@ by material, which would draw every box under every path fill.
 
 ```cpp
 fruit::Component<plum::Application, plum::IRenderer, plum::IWindow, plum::IWindowSystem,
-                 plum::IClipboard, plum::IFileDialogs, plum::IImageCache, plum::IFontCache,
+                 plum::IClipboard, plum::IFileDialogs, plum::ISystemMenu, plum::IImageCache, plum::IFontCache,
                  plum::IAccessibility, plum::SettingsStore>
 getRootComponent() {
   return fruit::createComponent()
@@ -585,7 +585,7 @@ getRootComponent() {
 
 int main() {
   fruit::Injector<plum::Application, plum::IRenderer, plum::IWindow, plum::IWindowSystem,
-                  plum::IClipboard, plum::IFileDialogs, plum::IImageCache, plum::IFontCache,
+                  plum::IClipboard, plum::IFileDialogs, plum::ISystemMenu, plum::IImageCache, plum::IFontCache,
                   plum::IAccessibility, plum::SettingsStore>
       injector(getRootComponent);
   plum::IWindow* window = injector.get<plum::IWindow*>();
@@ -603,6 +603,8 @@ int main() {
   ui.setWindowSystem(windows, window);
   // Results of the system's file dialogs arrive at the start of a frame.
   ui.setFileDialogs(injector.get<plum::IFileDialogs*>());
+  // On a Mac a MenuBar's menus go into the system's menu bar.
+  ui.setSystemMenu(injector.get<plum::ISystemMenu*>());
   // Persistent States, Persist entities and the main window's place are saved as they
   // change (see "Settings kept between runs").
   plum::SettingsStore* settings = injector.get<plum::SettingsStore*>();
@@ -671,7 +673,9 @@ in a browser), and `keepOnScreen(ScreenRect, monitors)` is the placement rule on
 hidden (`setVisible`), focused, maximized and put in full screen (`isMaximized`/`setMaximized`,
 `isFullscreen`/`setFullscreen`, also `WindowConfig::maximized`/`fullscreen`; macOS's full
 screen is its own, animated: until it is done the window reports the requested state), and reports its close button through `takeCloseRequest()`
-(it closes only when you destroy it). `toWindow(screen)`/`toScreen(local)` convert between
+(it closes only when you destroy it). `requestClose()` does what a click on that button does, from
+the next poll on: `takeCloseRequest()` can still refuse it; the main window's ends the main loop
+(`shouldClose()`). `toWindow(screen)`/`toScreen(local)` convert between
 screen coordinates (`IWindowSystem::cursorScreenPosition()`) and the window's UI space.
 GLFW delivers every window's events in one poll: `IWindowSystem::pollEvents()` (or any
 window's `pollEvents()`, the same) once per frame. `app->setWindowSystem(system)` makes
@@ -1841,7 +1845,7 @@ Keys follow the world's **shortcut style** (`ShortcutStyle`, in `platform/input.
   start/end of the visual line, Cmd+Up/Down to the start/end of the text (Shift selects),
   Cmd+Backspace/Delete erase to the line's start/end (at that edge already: the line break
   beyond it); Ctrl+A and Ctrl+E go to the line's start and end, Ctrl+K erases to its end;
-  Option+letters type (dead keys), other Ctrl+letters bubble on.
+  Option+letters type (dead keys), other Ctrl+letters, F1 to F12 and the Menu key bubble on.
 
 Mouse: click places the caret, drag selects, double click selects a word, Shift+click
 extends the selection.
@@ -3033,7 +3037,7 @@ right click (on a Mac also Ctrl+click), or Shift+F10 / the Menu key while it has
 which bubbles). While open it has the keyboard: Up/Down move the highlight past disabled
 items and separators, Home/End jump, Enter or Space choose, Escape closes. The pointer
 highlights the row it is over. A click on an item chooses it, a click anywhere else closes
-the menu. Choosing emits `MenuChosen{index, path}` on the entity; after a choice or
+the menu. Choosing emits `MenuChosen{index, path, id, role, handled}` on the entity; after a choice or
 Escape, focus returns to where it was. `openContextMenu(entity, at)` opens it from code.
 
 Items with a `submenu` show an arrow and open their items beside the menu (to the right,
@@ -3073,10 +3077,65 @@ Handlers that open a window or delete the row's ancestors queue that work with
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `items` | `std::vector<MenuItem>` | `{}` | `MenuItem{label, enabled, checked, separator, submenu}`; disabled items are dim and cannot be chosen; a `checked` item shows a check mark (it follows the field while the menu is open, e.g. through `bindWith<ContextMenu>`); a `separator` is a line (its other fields are not used); a non-empty `submenu` makes the item open those items instead of being chosen. No items: no menu. |
+| `items` | `std::vector<MenuItem>` | `{}` | `MenuItem{label, enabled, checked, separator, submenu, shortcut, id, role}` (`platform/menu.hpp`; the last three: see [`MenuBar`](#menubar), here a shortcut is only shown); disabled items are dim and cannot be chosen; a `checked` item shows a check mark (it follows the field while the menu is open, e.g. through `bindWith<ContextMenu>`); a `separator` is a line (its other fields are not used); a non-empty `submenu` makes the item open those items instead of being chosen. No items: no menu. |
 | `size` | `float` | `0` | Text size; `0` = the theme's `textSize`. |
 | `submenuDelay` | `float` | `0.25` | Seconds the pointer rests on a row before submenus open or close (animation clock; `0`: at once). |
 | `open`, `at`, `highlighted`, `popup`, `submenus`, `lastHovered`, `pending*`, `aimFrom` | | | Maintained by the widget. `submenus`: the open submenus from the top menu inward, `OpenSubmenu{item, highlighted, popup}`. Popups carry `ContextMenuPopup{owner, level}` (0: the top menu), their rows `ContextMenuItem{index, level}`, separators also `MenuSeparator`. |
+
+#### `MenuBar`
+
+**data** · `ecs/widgets.hpp`, items and shortcuts in `platform/menu.hpp`
+
+The program's menus, described once. With a system menu bar (macOS, after
+`ui.setSystemMenu(...)`) they are in it and the entity is `Hidden`; everywhere else, and with
+`inWindow`, the entity is a row of titles as wide as its container. `MenuChosen` arrives on the
+entity in both cases. Change `menus` at any time (labels, `enabled`, `checked`, whole menus),
+followed by `modified<MenuBar>()`; `findMenuItem(menus, id)` finds an item. See the recipe [A menu bar](#a-menu-bar).
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `menus` | `std::vector<MenuItem>` | `{}` | The menus in the bar, each with its items in `submenu`. A disabled or empty menu does not open. |
+| `size` | `float` | `0` | Text size in the window; `0` = the theme's `textSize`. |
+| `inWindow` | `bool` | `false` | In the window also where the system has a menu bar (games, tests). |
+| `titles`, `restoreFocus`, `lastHovered`, `inSystemMenu` | | | Maintained by the widget (change a field, not the whole component, once it is set up). Titles carry `MenuBarTitle{bar, index}`. |
+
+A click on a title opens its menu, a second one closes it. While one is open, hovering another
+title moves on, as do Left and Right (Right opens a submenu first). F10, or on Windows, Linux and
+the web a tap of the left Alt key (Mac style: Ctrl+F2), goes to the titles with the keyboard: Left,
+Right, Home, End move, Down, Up, Enter or Space open, Escape goes back to what had the focus. Within a
+menu everything is as in a [`ContextMenu`](#contextmenu).
+
+**Shortcuts.** `Shortcut{key, primary, shift, alt}`: `{.key = Key::S}` is Cmd+S on a Mac and
+Ctrl+S elsewhere; `{.key = Key::F5, .primary = false}` is F5 alone. They are shown beside the item
+(`shortcutText(shortcut, style)` gives the text) and choose it wherever the focus is in the window.
+What has the focus comes first: a key a text field or a `KeyInput` observer used chooses nothing, except
+on a Mac, where the system takes keys with Cmd, and F1 to F12, before the window sees them. Disabled
+items, items in a disabled menu, and bars that are hidden or behind a modal window do not react.
+Keys are named after the US layout, as everywhere in `Key`; the Mac's menu bar goes by the character.
+
+**Roles** (`MenuItem::role`) bring an item's usual shortcut, its place on a Mac and what it does:
+
+| `MenuRole` | Usual shortcut (Mac) | On a Mac | Does |
+|---|---|---|---|
+| `About` | | in the application menu | `MenuChosen` |
+| `Settings` | Ctrl+, (Cmd+,) | in the application menu | `MenuChosen` |
+| `Quit` | Ctrl+Q (Cmd+Q) | in the application menu | `MenuChosen`; unless `handled`, `IWindow::requestClose()` on the main window, so a program that asks about unsaved work asks here too |
+| `Undo`, `Redo`, `Cut`, `Copy`, `Paste`, `SelectAll` | Ctrl+Z, Y, X, C, V, A (Redo: Shift+Cmd+Z) | where they are listed | the key, for what has the focus: a text field edits. `MenuChosen` only if nothing used it |
+| `Window` (a menu) | | its items are at the top of the system's Window menu | |
+| `Help` (a menu) | | last, with the system's search field | |
+
+`editMenu()` is the usual Edit menu. To do your own Undo when no text field has the focus, handle
+`MenuChosen` with `role == MenuRole::Undo`, or observe `KeyInput`; to replace an edit command
+altogether give the item no role and an `id`. The Mac's application menu (About, Services, Hide, Quit) and
+Window menu are there without any `MenuBar`; without a Quit item, Cmd+Q asks every window to close.
+
+With several windows each may have a `MenuBar`. The system's menu bar shows the first one of
+the window with the keyboard; a window without one (a tool window) leaves it as it was. Further bars of
+the same window stay in it. In a browser the shortcuts are kept from the page (Ctrl+S does not save it);
+a few belong to the browser and never arrive (Ctrl+N, Ctrl+T, Ctrl+W).
+
+Behind a modal window only edit commands and Quit can be chosen in the system's menu bar. In tests
+`tests/fake_system_menu.hpp` stands in for it.
 
 #### `Tooltip`
 
@@ -3663,7 +3722,7 @@ itself; capture only the other entities the callback changes.
 | `Click{position, handled, modifiers}` | `PointerInteraction`, `FocusManager` | Pressed and released on the same `Interactive` entity, or Enter/Space while focused; `modifiers`: the keys held then. Bubbles (see below). |
 | `MiddleClick{position, handled}` | `PointerInteraction` | The middle button was pressed and released on the same `Interactive` entity. Bubbles like `Click`; changes neither focus nor `Pressed`. A closable tab asks to be closed. |
 | `ContextRequested{position, handled}` | `PointerInteraction`, `FocusManager` | A right-button press (`PointerState::secondaryPresses`; with the Mac shortcut style also Ctrl+click: `UiSystem` runs the pointer through `ContextClicks` first, so the press, its release and the click never reach anything else), or Shift+F10 / the Menu key on the focused entity. Bubbles from the `Interactive` entity under the pointer, else the window there, else the root (not from behind a modal). `ContextMenu` handles it. |
-| `MenuChosen{index, path}` | `ContextMenu` | An enabled item without a submenu was chosen (click, Enter or Space). `index` within its own menu; `path` from the top menu down (`path.back() == index`). |
+| `MenuChosen{index, path, id, role, handled}` | `ContextMenu`, `MenuBar` | An enabled item without a submenu was chosen (click, Enter or Space; in a `MenuBar` also its shortcut and the system's menu bar). `index` within its own menu; `path` from the top menu (of a `MenuBar`: from the menu in the bar) down (`path.back() == index`); `id`, `role`: the item's. Set `handled` to replace what a role does by itself (Quit). Edit commands only when nothing with the focus used them. |
 | `DragStart{target, position, pointer}` | `PointerInteraction` | On a `Draggable` entity when the pointer has moved past its threshold. `position`: the target's position before the drag. |
 | `DragMove{target, position, pointer, snapPoint}` | `PointerInteraction` | Each frame the target moves; `position` is the new (already written) position; `snapPoint`: the `SnapPoint` it sits on, if any. |
 | `DragEnd{target, position, dropTarget, pointer, snapPoint}` | `PointerInteraction` | Release, or the target was deleted / `Draggable` removed mid-drag. `dropTarget`: the `DropTarget` that got the `Drop`, if any; `pointer`: where the pointer was at the end (window pixels, possibly outside the window); `snapPoint`: the `SnapPoint` it was snapped to, if any. |
@@ -3707,7 +3766,7 @@ Events reach only observers registered *on that entity* (`entity.observe`); worl
 **Bubbling.** `Click`, `KeyInput` and `TextInput` are emitted on their target, then on its
 parent, grandparent... until an observer sets `handled = true` (`bubble(entity, event)`
 does this for your own events). So a list can observe `Click` once for all its rows, and
-observers on the scene root receive every key nobody used: **global shortcuts**. With
+observers on the scene root receive every key nobody used: **global shortcuts** (those of a [`MenuBar`](#menubar)'s items come after them). With
 nothing focused, keys and text go straight to the root. A focused text field handles
 typing and its editing keys; shortcuts it does not know (Ctrl+S; on a Mac Cmd+S or any
 Ctrl combination) bubble on. Check application shortcuts with
@@ -4546,6 +4605,53 @@ plum::makeButton(buttons, "Save...").observe<plum::Click>([status](plum::Click&)
 ```
 
 <img src="images/recipe-file-dialogs.png" width="324" alt="A note's window with buttons to open and save a file">
+<!-- /guide-example -->
+
+### A menu bar
+
+One description, in the system's menu bar on a Mac and in the window elsewhere (see
+[`MenuBar`](#menubar)):
+
+<!-- guide-example: recipe-menu-bar -->
+```cpp
+const flecs::entity window =
+    plum::makeWindow(root, {.width = plum::SizeRule::fixed(360), .align = plum::LayoutAlign::Stretch});
+// On a Mac the menus are in the system's menu bar and this row is hidden
+// (ui.setSystemMenu(...), see "Setting up an application"); elsewhere it is the menu bar.
+const flecs::entity bar = plum::spawn(
+    window,
+    plum::MenuBar{.menus = {{.label = "File",
+                             .submenu = {{.label = "New", .shortcut = {.key = plum::Key::N}, .id = "file.new"},
+                                         {.separator = true},
+                                         {.label = "Quit", .role = plum::MenuRole::Quit}}},
+                            plum::editMenu(),  // for the text field with the focus
+                            {.label = "View",
+                             .submenu = {{.label = "Word count",
+                                          .checked = true,
+                                          .shortcut = {.key = plum::Key::L, .shift = true},
+                                          .id = "view.count"}}}}});
+const flecs::entity text = plum::spawn(window, plum::TextField{.multiline = true, .rows = 4});
+const flecs::entity count = plum::makeLabel(window, "Word count: 0", 0.0F, plum::ThemeColor::TextDim);
+
+// Clicks, keys and shortcuts, in either menu bar, arrive here.
+bar.observe<plum::MenuChosen>([text, count](flecs::entity self, plum::MenuChosen& chosen) {
+  if (chosen.id == "file.new") {
+    text.ensure<plum::TextField>().editor.setText("");
+    text.modified<plum::TextField>();
+  } else if (chosen.id == "view.count") {
+    plum::MenuItem& item = *plum::findMenuItem(self.ensure<plum::MenuBar>().menus, "view.count");
+    item.checked = !item.checked;  // the check mark follows
+    self.modified<plum::MenuBar>();
+    if (item.checked) {
+      count.remove<plum::Hidden>();
+    } else {
+      count.add<plum::Hidden>();
+    }
+  }  // Quit closes the window by itself (set chosen.handled to do something else)
+});
+```
+
+<img src="images/recipe-menu-bar.png" width="424" alt="A text window with a menu bar">
 <!-- /guide-example -->
 
 ### A list kept in a State

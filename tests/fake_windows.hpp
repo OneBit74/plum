@@ -51,7 +51,8 @@ class FakeWindow final : public plum::IWindow {
   [[nodiscard]] std::span<const plum::InputEvent> inputEvents() const override { return events; }
   [[nodiscard]] bool hadInput() const override { return !events.empty(); }
   bool takeContentLost() override { return false; }
-  [[nodiscard]] bool shouldClose() const override { return false; }
+  [[nodiscard]] bool shouldClose() const override { return closeAsked; }
+  void requestClose() override { closeAsked = true; }
   [[nodiscard]] bool isVisible() const override { return visible; }
   [[nodiscard]] bool isFocused() const override { return hasFocus; }
   void waitEvents(double) override {}
@@ -107,6 +108,7 @@ class FakeWindow final : public plum::IWindow {
   std::vector<plum::InputEvent> events;
   bool closeRequested{false};
   bool hasFocus{true};
+  bool closeAsked{false};  // requestClose()
   int focused{0};
   std::optional<plum::TextInputArea> textInput;  // where text is typed (unset: input methods off)
   int cancelled{0};                              // compositions dropped

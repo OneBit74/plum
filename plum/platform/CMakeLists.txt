@@ -5,15 +5,15 @@ target_include_directories(plum_platform_api INTERFACE $<BUILD_INTERFACE:${CMAKE
 target_link_libraries(plum_platform_api INTERFACE plum_core)  # plum_core brings glm
 
 # GLFW implementation of IWindow.
-# Input methods, file dialogs, per platform.
+# Input methods, file dialogs, the menu bar, per platform.
 if(EMSCRIPTEN)
-  set(per_platform src/text_input_web.cpp src/web_files.cpp src/file_dialog_web.cpp)
+  set(per_platform src/text_input_web.cpp src/web_files.cpp src/file_dialog_web.cpp src/system_menu_web.cpp)
 elseif(APPLE)
-  set(per_platform src/text_input_cocoa.cpp src/file_dialog_cocoa.cpp)
+  set(per_platform src/text_input_cocoa.cpp src/file_dialog_cocoa.cpp src/system_menu_cocoa.cpp)
 elseif(WIN32)
-  set(per_platform src/text_input_win32.cpp src/win32_window.cpp src/file_dialog_win32.cpp)
+  set(per_platform src/text_input_win32.cpp src/win32_window.cpp src/file_dialog_win32.cpp src/system_menu_none.cpp)
 else()
-  set(per_platform src/text_input_none.cpp src/file_dialog_linux.cpp)
+  set(per_platform src/text_input_none.cpp src/file_dialog_linux.cpp src/system_menu_none.cpp)
 endif()
 add_library(plum_platform STATIC src/glfw_window.cpp src/glfw_native.cpp src/glfw_keys.cpp src/file_dialogs.cpp ${per_platform})
 target_link_libraries(plum_platform PUBLIC plum_platform_api PRIVATE glfw)

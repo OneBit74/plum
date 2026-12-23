@@ -210,6 +210,37 @@ TEST_F(AccessibilityTest, OpenPopupsAreChildrenOfTheirOwner) {
   EXPECT_EQ(item(2).expanded, false);
 }
 
+TEST_F(AccessibilityTest, AMenuBarSaysWhichMenuIsOpen) {
+  const flecs::entity bar = add(window).set<plum::MenuBar>(
+      {.menus = {{.label = "File", .submenu = {{.label = "Recent", .submenu = {{.label = "a.txt"}}}}},
+                 {.label = "View", .enabled = false, .submenu = {{.label = "Grid"}}}}});
+  frame();
+  frame();
+  std::vector<AccessNode> nodes = tree();
+  EXPECT_EQ(node(nodes, bar).role, AccessRole::MenuBar);
+  ASSERT_EQ(node(nodes, bar).children.size(), 2U);
+  const flecs::entity file = bar.get<plum::MenuBar>().titles[0];
+  const flecs::entity view = bar.get<plum::MenuBar>().titles[1];
+  EXPECT_EQ(node(nodes, file).role, AccessRole::MenuItem);
+  EXPECT_EQ(node(nodes, file).name, "File");
+  EXPECT_EQ(node(nodes, file).expanded, false);
+  EXPECT_FALSE(node(nodes, file).disabled);
+  EXPECT_TRUE(node(nodes, view).disabled);
+
+  file.emit<plum::Click>(plum::Click{});  // as a screen reader presses it
+  frame();
+  frame();
+  file.ensure<plum::ContextMenu>().submenus = {{.item = 0}};
+  file.modified<plum::ContextMenu>();
+  frame();
+  nodes = tree();
+  EXPECT_EQ(node(nodes, file).expanded, true);
+  ASSERT_FALSE(node(nodes, file).children.empty());
+  const AccessNode& menu = *std::ranges::find(nodes, node(nodes, file).children[0], &AccessNode::id);
+  EXPECT_EQ(menu.role, AccessRole::Menu);
+  EXPECT_EQ(std::ranges::find(nodes, menu.children[0], &AccessNode::id)->expanded, true);
+}
+
 TEST_F(AccessibilityTest, BoundsAreWindowCoordinatesOfTheLaidOutRect) {
   window.ensure<plum::Transform2D>().position = {100, 50};
   const flecs::entity box = add(window).set<plum::BoxVisual>({})

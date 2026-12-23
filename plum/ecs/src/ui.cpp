@@ -22,6 +22,7 @@
 #include "entity_tree_walk.hpp"
 #include "in_page_windows.hpp"
 #include "native_window_host.hpp"
+#include "widgets/menu_bar.hpp"
 #include "widgets/widget_parts.hpp"
 
 namespace plum {
@@ -107,6 +108,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   for (const Frame& frame : frames) {
     roots.push_back(frame.root);
   }
+  placeMenus(frames, world);
   // One window after the other. Scrolling before layout, so new offsets show in it.
   for (Frame& frame : frames) {
     filterInput(frame, world);
@@ -125,6 +127,7 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   }
   (void)detail::takeWidgetsChanged(world);  // from here on: what event handlers change
   const bool accessed = applyAccessRequests(root);
+  const bool chosen = menu_ != nullptr && detail::applySystemMenuChoices(world, *menu_, natives_->modal() != 0);
   deliverInput(frames, world, input.seconds, renderer);
   const bool queued = !world.get<AfterEventsQueue>().actions.empty();
   runAfterEvents(world);  // what handlers queued with afterEvents()
@@ -144,12 +147,13 @@ void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& 
   // A handler changed a widget's state (opened a menu, toggled a switch): run the widgets
   // again, or its popup or parts would follow one frame late.
   const bool widgets = detail::takeWidgetsChanged(world);
-  if (widgets || queued || synced || behaved || bound || followed || accessed || inputRan) {
+  if (widgets || queued || synced || behaved || bound || followed || accessed || chosen || inputRan) {
     PLUM_ZONE_SCOPED_N("Layout after events");
     layOutAndPlaceWidgets(roots, renderer, widgets || bound);
   }
   placeFollowers(world);
   updateTextInput(frames);
+  sendMenus(world, mainWindow_ != nullptr ? mainWindow_ : input.window);
   sendAccessTrees(root, renderer);
   if (settings_ != nullptr) {
     saveSettings(world, input.seconds);
@@ -261,6 +265,28 @@ bool UiSystem::applyAccessRequests(flecs::entity root) {
   return natives_->applyAccessRequests(root.world()) || main;
 }
 
+void UiSystem::placeMenus(const std::vector<Frame>& frames, flecs::world& world) const {
+  std::vector<flecs::entity> windows;
+  flecs::entity focused;
+  for (const Frame& frame : frames) {
+    windows.push_back(frame.root);
+    if (frame.window != nullptr && frame.window->isFocused()) {
+      focused = frame.root;
+    }
+  }
+  detail::placeMenuBars(world, menu_ != nullptr && menu_->available(), windows, focused);
+}
+
+// Last, so that it has what this frame changed; `window`: what a Quit item closes.
+void UiSystem::sendMenus(flecs::world& world, IWindow* window) const {
+  if (menu_ != nullptr) {
+    detail::sendSystemMenu(world, *menu_, natives_->modal() != 0);
+  }
+  if (detail::takeQuitChosen(world) && window != nullptr) {
+    window->requestClose();
+  }
+}
+
 // Pointer, focus and keys, text fields: from here event handlers run.
 void UiSystem::deliverInput(std::vector<Frame>& frames, flecs::world& world, float seconds, IRenderer& renderer) {
   for (Frame& frame : frames) {
@@ -268,6 +294,9 @@ void UiSystem::deliverInput(std::vector<Frame>& frames, flecs::world& world, flo
       continue;  // a handler of another window deleted it
     }
     frame.input->pointer.update(frame.root, frame.pointer);
+    if (frame.window != nullptr && !frame.window->isFocused()) {
+      frame.input->focus.windowLostKeyboard();
+    }
     frame.input->focus.update(frame.root, frame.events, &frame.input->pointer);
     updateTextFields(world, frame.input->pointer, frame.pointer, seconds, renderer,
                      frames.size() > 1 ? frame.root : flecs::entity{});
