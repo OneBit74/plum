@@ -47,6 +47,7 @@ endif()
 # (plum_package in sandbox/CMakeLists.txt).
 set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME plum-sdk)
 
+include(PlumNixCache)
 include(PlumTargets)
 include(PlumTemplates)
 include(PlumShaders)

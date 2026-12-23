@@ -292,6 +292,11 @@
         packages.accesskit-c-linux-portable = accesskit-c-for "x86_64-unknown-linux-gnu";
         packages.accesskit-c-linux-portable-arm64 = accesskit-c-for "aarch64-unknown-linux-gnu";
         packages.hook-tools = hook-tools;
+        # The compositor of tools/wayland-test.sh (Linux only). As in nixpkgs, but its warnings are
+        # no errors: sway 1.12 does not know all values of the newer libinput's enumerations.
+        packages.${if isLinux then "sway" else null} = pkgs.sway-unwrapped.overrideAttrs (old: {
+          mesonFlags = (old.mesonFlags or [ ]) ++ [ "-Dwerror=false" ];
+        });
         checks.default = plum;
 
         apps.default = {

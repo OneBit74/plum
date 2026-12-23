@@ -154,7 +154,7 @@ case "$lane" in
       "$XVFB_RUN" -a -s "-screen 0 1280x1024x24 -noreset" \
         tools/xim-test.sh "$PWD/build/debug/tests/plum_xim_tests" "$PWD/build/debug/xim-test"'
     # Wayland: windows and the renderer in a compositor without a screen.
-    nix build --inputs-from . nixpkgs#sway-unwrapped --out-link "$profiles/sway"
+    nix build .#sway --out-link "$profiles/sway"
     nix build --inputs-from . nixpkgs#grim --out-link "$profiles/grim"
     export SWAY="$profiles/sway" GRIM="$profiles/grim"
     in_shell default dev 'tools/wayland-test.sh "$PWD/build/debug"'
