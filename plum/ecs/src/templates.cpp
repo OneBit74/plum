@@ -542,9 +542,11 @@ struct TemplateDiff {
   std::unordered_set<flecs::entity_t> before;
   std::vector<flecs::entity_t> removed;
   std::vector<NodeChange> changed;  // entities that differ or are new, in the template's order
+  bool parts{false};                // whether part() may find other entities than before
 };
 
-TemplateDiff diffOf(const TemplateSnapshot& before, const TemplateSnapshot& now) {
+// `part`: the component Part.
+TemplateDiff diffOf(const TemplateSnapshot& before, const TemplateSnapshot& now, flecs::entity_t part) {
   TemplateDiff diff;
   std::unordered_map<flecs::entity_t, const NodeSnapshot*> old;
   for (const NodeSnapshot& n : before.nodes) {
@@ -582,6 +584,14 @@ TemplateDiff diffOf(const TemplateSnapshot& before, const TemplateSnapshot& now)
       diff.removed.push_back(n.node);
     }
   }
+  // An entity added, removed or moved shows in its parent's children.
+  diff.parts = std::ranges::any_of(diff.changed, [part](const NodeChange& change) {
+    return change.old != nullptr &&
+           (change.old->children != change.now->children ||
+            std::ranges::any_of(change.components, [part](const NodeChange::Component& c) {
+              return (c.now != nullptr ? c.now : c.old)->id == part;
+            }));
+  });
   return diff;
 }
 
@@ -718,6 +728,8 @@ bool applyToInstance(flecs::world& world, flecs::entity root, const TemplateDiff
     markLayoutDirty(instance);
     if (instance.has(flecs::Prefab)) {
       templateChanged(instance);  // an instance inside another template: that one changed
+    } else if (diff.parts) {
+      detail::checkBehaviorsAround(instance);
     }
   }
   return changed;
@@ -737,7 +749,7 @@ bool syncTemplate(flecs::world& world, flecs::entity root,
     return false;
   }
   const TemplateSnapshot before = std::move(at->second);
-  const TemplateDiff diff = diffOf(before, now);
+  const TemplateDiff diff = diffOf(before, now, world.component<Part>().id());
   at->second = now;
   bool changed = false;
   for (const flecs::entity instance : instances(root)) {
@@ -949,7 +961,7 @@ flecs::entity templateFrom(flecs::entity source, std::string_view name, bool mak
       from.set<InstanceOf>({to.id()});
     }
     templateChanged(source);  // inside a template: a nested instance now
-    detail::checkAllBehaviors(world);
+    detail::checkBehaviorsAround(source);  // parts below it are found through it now
   }
   ensureSnapshot(world, made);
   return made;
@@ -1131,9 +1143,6 @@ bool syncTemplates(flecs::world& world) {
       }
       changed = syncTemplate(world, root, instances) || changed;
     }
-  }
-  if (changed) {
-    detail::checkAllBehaviors(world);  // instances may have got or lost parts
   }
   return changed;
 }
@@ -1405,7 +1414,7 @@ flecs::entity restorePart(flecs::entity instance, flecs::entity node) {
   }
   markLayoutDirty(instance);
   templateChanged(instance);
-  detail::checkAllBehaviors(world);  // one may have waited for the part
+  detail::checkBehaviorsAround(instance);  // one may have waited for the part
   return made;
 }
 

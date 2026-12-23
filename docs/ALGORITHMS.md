@@ -886,7 +886,8 @@ in the same commit (see `CLAUDE.md`).
   not make what refers to it an override. `restorePart` copies the template's entity,
   orders the children and lets the references that followed the template refer to it again.
   `changesOf` walks instance and template together: O(entities x
-  fields) JSON, for tools.
+  fields) JSON, for tools: the Inspector's detail panel does it, and compares the shown
+  entity's fields, after an edit and else twice a second, not in every frame.
 - **Template update** (`updateTemplate`, `ecs/src/template_update.cpp`). The text is built as
   a template of its own under another name (so an error changes nothing; uses of the
   template being replaced are refused as cycles), then the existing tree is made equal to
@@ -929,8 +930,10 @@ in the same commit (see `CLAUDE.md`).
 - **Behaviors** (`behaviors.cpp`). Definitions (name, part names, a type-erased function) in
   the singleton `detail::BehaviorRegistry`; the contract's `PartRef` members are listed with
   a C++26 structured binding pack, so a contract is written once. An observer on `Behaviors`
-  only marks its entity; a template sync that changed something, and a new definition, mark
-  all. `updateBehaviors` takes the marked entities, deepest first, and compares each one's
+  only marks its entity, and a new definition marks all. A template sync after which `part()`
+  may find other entities (one added, removed, moved or reordered, or a changed `Part`) marks
+  the entities with `Behaviors` in each instance it reached and around it
+  (`checkBehaviorsAround`); one that only changed values marks none. `updateBehaviors` takes the marked entities, deepest first, and compares each one's
   names and freshly found parts with those its behaviors ran with (`AttachedBehaviors`):
   equal ones stay, the rest are detached and run again, in rounds until nothing is marked
   (at most 16). To know what to detach, the subtree's entities and bindings are listed

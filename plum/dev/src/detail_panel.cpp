@@ -43,7 +43,7 @@ constexpr flecs::entity_t kTagsKey = 0;
 constexpr flecs::entity_t kComputedKey = ~flecs::entity_t{0};
 constexpr flecs::entity_t kChangesKey = kComputedKey - 1;
 
-constexpr float kLookEvery = 0.5F;  // seconds between looks at what an instance does differently
+constexpr float kLookEvery = 0.5F;  // seconds between looks at the template and what is done differently
 
 constexpr std::string_view kFolded = "\xE2\x80\xBA";    // U+203A, as the tree view's arrows
 constexpr std::string_view kUnfolded = "\xE2\x8C\x84";  // U+2304
@@ -131,8 +131,15 @@ void DetailPanel::refresh(float seconds) {
     setText(title_, entityLabel(target_));
   }
   buildCrumbs();
-  showOrigin();
-  refreshChanges(seconds);
+  holdScroll();
+  // Comparing an instance with its template reads every field: after an edit, else now and then.
+  if (target_ != lookedFor_ || writes_ != lookedAfter_ || seconds < lookedAt_ || seconds - lookedAt_ >= kLookEvery) {
+    lookedFor_ = target_;
+    lookedAfter_ = writes_;
+    lookedAt_ = seconds;
+    showOrigin();
+    refreshChanges();
+  }
   fields_.refresh();
   const std::string undo = history_.canUndo().get() ? "Undo " + history_.undoLabel().get() : "Nothing to undo";
   const std::string redo = history_.canRedo().get() ? "Redo " + history_.redoLabel().get() : "Nothing to redo";
@@ -284,6 +291,7 @@ void DetailPanel::build() {
   if (content_.is_alive()) {
     content_.destruct();
   }
+  lookedAfter_ = -1;  // the new rows' marks
   fields_.reset(target_);
   sections_.clear();
   marks_.clear();
@@ -539,15 +547,7 @@ void DetailPanel::holdScroll() {
   }
 }
 
-void DetailPanel::refreshChanges(float seconds) {
-  holdScroll();
-  if (target_ == changesOf_ && writes_ == changesAt_ && seconds >= changesLooked_ &&
-      seconds - changesLooked_ < kLookEvery) {
-    return;
-  }
-  changesOf_ = target_;
-  changesAt_ = writes_;
-  changesLooked_ = seconds;
+void DetailPanel::refreshChanges() {
   std::vector<TemplateChange> found;
   const flecs::entity from = target_.is_valid() ? templateOf(target_) : flecs::entity{};
   const bool whole = from.is_valid() && instanceRoot(target_) == target_;

@@ -21,8 +21,8 @@ namespace detail {
 // Singleton: the behaviors by name, and what updateBehaviors() has to look at.
 struct BehaviorRegistry {
   std::vector<std::shared_ptr<const BehaviorDefinition>> definitions;
-  std::vector<flecs::entity_t> pending;  // Behaviors set or removed
-  bool all{false};
+  std::vector<flecs::entity_t> pending;  // Behaviors set or removed, or perhaps other parts
+  bool all{false};                       // a new definition
   std::unordered_set<std::string> printed;  // messages on stderr, each once while it holds
 };
 
@@ -270,10 +270,20 @@ bool detail::addBehavior(flecs::world& world, BehaviorDefinition definition) {
   return true;
 }
 
-void detail::checkAllBehaviors(flecs::world& world) {
-  if (BehaviorRegistry* registry = world.try_get_mut<BehaviorRegistry>()) {
-    registry->all = true;
+void detail::checkBehaviorsAround(flecs::entity instance) {
+  const flecs::world world = instance.world();
+  BehaviorRegistry* registry = world.try_get_mut<BehaviorRegistry>();
+  if (registry == nullptr || registry->all || world.count<Behaviors>() == 0) {
+    return;
   }
+  std::vector<flecs::entity> entities;
+  collectInnerFirst(instance, entities);
+  for (flecs::entity e = instance.parent(); e.is_valid() && e.id() != 0; e = e.parent()) {
+    if (e.has<Behaviors>()) {
+      entities.push_back(e);
+    }
+  }
+  std::ranges::transform(entities, std::back_inserter(registry->pending), [](flecs::entity e) { return e.id(); });
 }
 
 void detail::runBehaviors(flecs::entity instance) {

@@ -43,8 +43,8 @@ class DetailPanel {
   void show(flecs::entity entity);
   /// Once per frame, before the Inspector's update: rebuilds the sections when the entity
   /// gained or lost components, and brings the editors up to the application's values.
-  /// `seconds`: the frame's time (what an instance changed is looked at after an edit, else
-  /// about twice a second).
+  /// `seconds`: the frame's time (the template and what an instance does differently are
+  /// looked at after an edit, else about twice a second).
   void refresh(float seconds);
 
   /// The editor of `path` of `component` (see FieldEditor); invalid when not shown.
@@ -85,7 +85,7 @@ class DetailPanel {
   // Which template the entity belongs to, and which of its fields are its own.
   void showOrigin();
   void revertAll();
-  void refreshChanges(float seconds);
+  void refreshChanges();
   void holdScroll();
   void buildChanges(bool whole);
   [[nodiscard]] std::string changeText(const TemplateChange& change) const;
@@ -135,9 +135,11 @@ class DetailPanel {
   flecs::entity changes_;  // above the components
   std::vector<ChangeRow> changeRows_;
   std::string changesTitle_;
-  flecs::entity changesOf_;  // what they were looked up for, after how many edits, and when
-  int changesAt_{-1};
-  float changesLooked_{0.0F};
+  // What the template, the marks and the changes were last looked up for, after how many
+  // edits, and when.
+  flecs::entity lookedFor_;
+  int lookedAfter_{-1};
+  float lookedAt_{0.0F};
   float changesHeight_{0.0F};  // of the list when the scroll position was last held
   flecs::entity heldFor_;
   flecs::entity content_;  // rebuilt for each entity and each change of its components
