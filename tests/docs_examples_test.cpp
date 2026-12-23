@@ -457,6 +457,30 @@ TEST_F(RecipeTest, AnimatingValuesFollowsWhatTheHandlerSets) {
   EXPECT_EQ(spinner.get<plum::Transform2D>().rotation, stopped);
 }
 
+TEST_F(RecipeTest, AMenuBarEditsAndShowsACheckMark) {
+  build("recipe-menu-bar");
+  step();
+  const flecs::entity bar = first([](flecs::entity e) { return e.has<plum::MenuBar>(); });
+  const flecs::entity field = first([](flecs::entity e) { return e.has<plum::TextField>(); });
+  const flecs::entity count = first([](flecs::entity e) { return e.has<plum::TextVisual>() && text(e) == "Word count: 0"; });
+  field.ensure<plum::TextField>().editor.setText("some text");
+  const auto shortcut = [this](plum::Shortcut keys) {
+    step({plum::keyOf(keys, plum::shortcutStyleOf(world))});
+    step();
+  };
+  shortcut({.key = plum::Key::L, .shift = true});
+  EXPECT_TRUE(count.has<plum::Hidden>());
+  EXPECT_FALSE(plum::findMenuItem(bar.ensure<plum::MenuBar>().menus, "view.count")->checked);
+  shortcut({.key = plum::Key::L, .shift = true});
+  EXPECT_FALSE(count.has<plum::Hidden>());
+  // File > New with the pointer and the keyboard.
+  click(center(bar.get<plum::MenuBar>().titles.front()));
+  step();
+  step({press(plum::Key::Down)});
+  step({press(plum::Key::Enter)});
+  EXPECT_EQ(field.get<plum::TextField>().text(), "");
+}
+
 TEST_F(RecipeTest, FileDialogsOpenAndSaveANote) {
   plum::testing_support::FakeFileDialogs dialogs;
   plum::guide::dialogs = &dialogs;

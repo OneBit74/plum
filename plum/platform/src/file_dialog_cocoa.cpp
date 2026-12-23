@@ -7,38 +7,14 @@
 #include <memory>
 #include <utility>
 
-#include <objc/message.h>
-#include <objc/runtime.h>
-
 #include "plum/core/file.hpp"
+#include "objc.hpp"
 
 namespace plum::detail {
 namespace {
 
-template <typename Result = void, typename... Args>
-Result send(id object, const char* selector, Args... args) {
-  return reinterpret_cast<Result (*)(id, SEL, Args...)>(objc_msgSend)(object, sel_registerName(selector), args...);
-}
-id type(const char* name) { return reinterpret_cast<id>(objc_getClass(name)); }
-constexpr signed char kYes = 1;  // BOOL is a signed char or a bool, passed alike
-
-// What is made meanwhile and belongs to nobody goes at the end.
-class AutoreleasePool {
- public:
-  AutoreleasePool() : pool_(send<id>(send<id>(type("NSAutoreleasePool"), "alloc"), "init")) {}
-  AutoreleasePool(const AutoreleasePool&) = delete;
-  AutoreleasePool& operator=(const AutoreleasePool&) = delete;
-  ~AutoreleasePool() { send(pool_, "drain"); }
-
- private:
-  id pool_;
-};
-
-// Null for text that is not UTF-8.
-id string(const std::string& utf8) { return send<id>(type("NSString"), "stringWithUTF8String:", utf8.c_str()); }
-
 id folderAddress(const std::filesystem::path& folder) {
-  const id path = string(pathText(folder));
+  const id path = nsString(pathText(folder));
   return path != nullptr ? send<id>(type("NSURL"), "fileURLWithPath:isDirectory:", path, kYes) : nullptr;
 }
 
@@ -50,7 +26,7 @@ id contentTypes(const std::vector<FileFilter>& filters) {
       return nullptr;
     }
     for (const std::string& extension : filter.extensions) {
-      const id name = string(extension.starts_with('.') ? extension.substr(1) : extension);
+      const id name = nsString(extension.starts_with('.') ? extension.substr(1) : extension);
       if (const id found = name != nullptr ? send<id>(type("UTType"), "typeWithFilenameExtension:", name) : nullptr) {
         send(types, "addObject:", found);
       }
@@ -95,14 +71,14 @@ class CocoaDialog final : public SystemDialog {
       send(panel_, "setAllowsMultipleSelection:", static_cast<signed char>(several));
     }
     send(panel_, "setCanCreateDirectories:", static_cast<signed char>(save || folder));
-    if (const id title = options.title.empty() ? nullptr : string(options.title)) {
+    if (const id title = options.title.empty() ? nullptr : nsString(options.title)) {
       send(panel_, "setMessage:", title);  // sheets and newer panels show no title
       send(panel_, "setTitle:", title);
     }
     if (const id start = options.folder.empty() ? nullptr : folderAddress(options.folder)) {
       send(panel_, "setDirectoryURL:", start);
     }
-    if (const id name = save && !options.suggestedName.empty() ? string(options.suggestedName) : nullptr) {
+    if (const id name = save && !options.suggestedName.empty() ? nsString(options.suggestedName) : nullptr) {
       send(panel_, "setNameFieldStringValue:", name);
     }
     if (const id types = folder ? nullptr : contentTypes(options.filters)) {

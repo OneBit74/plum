@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 // Registration and updateWidgets(): runs every widget type each frame.
+#include "menu_bar.hpp"
 #include "widget_parts.hpp"
 
 #include <algorithm>
@@ -70,6 +71,7 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<ContextMenuItem>();
   world.component<MenuSeparator>();
   world.component<OpenSubmenu>();
+  registerMenuBar(world);
   registerWidget<SplitPane, SplitPaneReady>(world);
   world.component<SplitDivider>();
   world.component<SplitResized>();
@@ -204,6 +206,7 @@ void updateWidgets(flecs::world& world, const IRenderer& renderer) {
   forEachWidget<TreeView, TreeViewReady>(world, setUpTreeView, updateTreeView);
   forEachWidget<DockSpace, DockSpaceReady>(world, setUpDockSpace, updateDockSpace);  // before its splits
   forEachWidget<SplitPane, SplitPaneReady>(world, setUpSplitPane, updateSplitPane);
+  forEachWidget<MenuBar, MenuBarReady>(world, setUpMenuBar, updateMenuBar);  // before its titles' menus
   forEachWidget<ContextMenu, ContextMenuReady>(world, setUpContextMenu,
                                                [&](flecs::entity e) { updateContextMenu(e, renderer); });
   updateTooltips(world, renderer);

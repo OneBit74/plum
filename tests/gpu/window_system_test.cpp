@@ -109,6 +109,18 @@ TEST(WindowSystemTest, MakesMoreWindowsThatAreSizedPlacedAndPolledTogether) {
   EXPECT_FALSE(system.hadInput());
 }
 
+TEST(WindowSystemTest, AProgramAsksAWindowToCloseLikeItsButton) {
+  fruit::Injector<IWindow, IWindowSystem> injector(getComponent);
+  IWindow& main = *injector.get<IWindow*>();
+  main.pollEvents();
+  main.requestClose();
+  EXPECT_FALSE(main.shouldClose());  // from the next poll on, where a question can stop it
+  main.pollEvents();
+  EXPECT_TRUE(main.shouldClose());
+  EXPECT_TRUE(main.takeCloseRequest());
+  EXPECT_FALSE(main.shouldClose());
+}
+
 TEST(WindowSystemTest, AWindowOutOfReachMovesOntoAScreen) {
   fruit::Injector<IWindow, IWindowSystem> injector(getComponent);
   IWindowSystem& system = *injector.get<IWindowSystem*>();
@@ -738,6 +750,157 @@ TEST(MacTextInputTest, KeysAreCharactersWhileInputMethodsAreOff) {
   (void)polled(window);
   ime.key("a", 0);
   EXPECT_EQ(polled(window), (std::vector<InputEvent>{KeyEvent{.key = Key::A}, TextEvent{U'a'}}));
+}
+
+// The real menu bar, looked at and chosen in by code: nothing is shown.
+class MacMenuTest : public ::testing::Test {
+ protected:
+  static fruit::Component<IWindow, IWindowSystem, ISystemMenu> component() {
+    return fruit::createComponent()
+        .registerProvider([] { return WindowConfig{.title = "main", .width = 320, .height = 200, .visible = false}; })
+        .install(getWindowComponent);
+  }
+  void SetUp() override { usual = titles(bar()); }
+
+  static id app() { return send<id>(type("NSApplication"), "sharedApplication"); }
+  static id bar() { return send<id>(app(), "mainMenu"); }
+  static id type(const char* name) { return reinterpret_cast<id>(objc_getClass(name)); }
+  static id item(id menu, long index) { return send<id>(menu, "itemAtIndex:", index); }
+  static id submenu(id menu, long index) { return send<id>(item(menu, index), "submenu"); }
+  static std::string utf8(id string) { return send<const char*>(string, "UTF8String"); }
+  static std::string title(id of) { return utf8(send<id>(of, "title")); }
+  // "-": a line.
+  static std::vector<std::string> titles(id menu) {
+    std::vector<std::string> all;
+    for (long i = 0; i < send<long>(menu, "numberOfItems"); ++i) {
+      all.push_back(send<signed char>(item(menu, i), "isSeparatorItem") != 0 ? "-" : title(item(menu, i)));
+    }
+    return all;
+  }
+  static void choose(id menu, long index) { send(menu, "performActionForItemAtIndex:", index); }
+  // As the system does with a key before a window gets it; whether the menus used it.
+  static bool pressed(const char* character, unsigned long modifiers) {
+    using Make = id (*)(id, SEL, unsigned long, CGPoint, unsigned long, double, long, id, id, id, signed char, unsigned short);
+    const id text = InputMethod::string(character);
+    const id event = reinterpret_cast<Make>(objc_msgSend)(
+        type("NSEvent"),
+        sel_registerName("keyEventWithType:location:modifierFlags:timestamp:windowNumber:context:characters:"
+                         "charactersIgnoringModifiers:isARepeat:keyCode:"),
+        10UL, CGPoint{0, 0}, modifiers, 0.0, 0L, nullptr, text, text, 0, 0);
+    return send<signed char>(bar(), "performKeyEquivalent:", event) != 0;
+  }
+  static constexpr unsigned long kCommand = 1UL << 20U;
+  static constexpr unsigned long kShift = 1UL << 17U;
+
+  static std::vector<MenuItem> menus() {
+    return {{.label = "File",
+             .submenu = {{.label = "New", .shortcut = {.key = Key::N}, .id = "new"},
+                         {.label = "Save", .enabled = false, .shortcut = {.key = Key::S}},
+                         {.label = "Recent", .submenu = {{.label = "a.txt"}, {.label = "b.txt", .shortcut = {.key = Key::B, .shift = true}}}},
+                         {.separator = true},
+                         {.label = "Preferences", .role = MenuRole::Settings},
+                         {.label = "Exit", .role = MenuRole::Quit}}},
+            editMenu(),
+            {.label = "Window", .submenu = {{.label = "Next", .checked = true}}, .role = MenuRole::Window},
+            {.label = "Help", .submenu = {{.label = "Manual"}, {.label = "About it", .role = MenuRole::About}}, .role = MenuRole::Help}};
+  }
+
+  fruit::Injector<IWindow, IWindowSystem, ISystemMenu> injector{component};
+  IWindow& window{*injector.get<IWindow*>()};
+  ISystemMenu& menu{*injector.get<ISystemMenu*>()};
+  std::vector<std::string> usual;
+};
+
+TEST_F(MacMenuTest, TheMenusGoBetweenAndIntoTheSystems) {
+  ASSERT_TRUE(menu.available());
+  const std::vector<std::string> application = titles(submenu(bar(), 0));
+  const id windowMenu = send<id>(app(), "windowsMenu");
+  const std::vector<std::string> windows = titles(windowMenu);
+  menu.setMenus(menus());
+  std::vector<std::string> wanted = usual;
+  wanted.insert(wanted.begin() + 1, {"File", "Edit"});
+  wanted.emplace_back("Help");
+  EXPECT_EQ(titles(bar()), wanted);
+  EXPECT_EQ(send<id>(app(), "helpMenu"), submenu(bar(), static_cast<long>(wanted.size()) - 1));
+  // Without Settings and Quit, which are in the application menu, and the line before them.
+  const id file = submenu(bar(), 1);
+  EXPECT_EQ(titles(file), (std::vector<std::string>{"New", "Save", "Recent"}));
+  EXPECT_EQ(titles(submenu(file, 2)), (std::vector<std::string>{"a.txt", "b.txt"}));
+  std::vector<std::string> withSettings = application;
+  withSettings.insert(withSettings.begin() + 2, {"Preferences", "-"});
+  EXPECT_EQ(titles(submenu(bar(), 0)), withSettings);
+  EXPECT_EQ(titles(windowMenu)[0], "Next");
+  EXPECT_EQ(titles(windowMenu)[1], "-");
+  EXPECT_EQ(send<long>(item(windowMenu, 0), "state"), 1);
+  EXPECT_EQ(utf8(send<id>(item(file, 0), "keyEquivalent")), "n");
+  EXPECT_EQ(send<unsigned long>(item(submenu(file, 2), 1), "keyEquivalentModifierMask"), kCommand | kShift);
+
+  menu.setMenus({});
+  EXPECT_EQ(titles(bar()), usual);
+  EXPECT_EQ(titles(submenu(bar(), 0)), application);
+  EXPECT_EQ(titles(windowMenu), windows);
+}
+
+TEST_F(MacMenuTest, ItemsThatStayAreChangedNotReplaced) {
+  menu.setMenus(menus());
+  const id file = submenu(bar(), 1);
+  const id first = item(file, 0);
+  std::vector<MenuItem> changed = menus();
+  changed[0].submenu[0].checked = true;
+  changed[0].submenu[1].enabled = true;
+  changed[0].submenu.insert(changed[0].submenu.begin() + 2, MenuItem{.label = "Close"});
+  menu.setMenus(changed);
+  EXPECT_EQ(submenu(bar(), 1), file);
+  EXPECT_EQ(item(file, 0), first);
+  EXPECT_EQ(send<long>(first, "state"), 1);
+  EXPECT_EQ(titles(file), (std::vector<std::string>{"New", "Save", "Close", "Recent"}));
+  choose(submenu(file, 3), 1);
+  EXPECT_EQ(menu.takeChoices(), (std::vector<std::vector<int>>{{0, 3, 1}}));
+}
+
+TEST_F(MacMenuTest, ChoicesAndShortcutsArriveOnce) {
+  menu.setMenus(menus());
+  window.pollEvents();
+  const id file = submenu(bar(), 1);
+  choose(file, 0);
+  choose(file, 1);  // disabled
+  EXPECT_EQ(menu.takeChoices(), (std::vector<std::vector<int>>{{0, 0}}));
+  EXPECT_TRUE(menu.takeChoices().empty());
+  window.pollEvents();
+  EXPECT_TRUE(window.hadInput());  // woken for it
+  EXPECT_TRUE(pressed("n", kCommand));
+  EXPECT_TRUE(pressed(",", kCommand));
+  EXPECT_TRUE(pressed("q", kCommand));
+  (void)pressed("s", kCommand);  // disabled
+  EXPECT_FALSE(pressed("j", kCommand));
+  EXPECT_EQ(menu.takeChoices(), (std::vector<std::vector<int>>{{0, 0}, {0, 4}, {0, 5}}));
+  window.pollEvents();
+  EXPECT_FALSE(window.shouldClose());  // Quit is the program's now
+  choose(submenu(bar(), 0), 0);        // About
+  EXPECT_EQ(menu.takeChoices(), (std::vector<std::vector<int>>{{3, 1}}));
+}
+
+TEST_F(MacMenuTest, KeysThatCouldBeTypingStayWithTheWindow) {
+  menu.setMenus({{.label = "File", .submenu = {{.label = "Remove", .shortcut = {.key = Key::Delete, .primary = false}}, {.label = "Run", .shortcut = {.key = Key::F5, .primary = false}}}}});
+  EXPECT_EQ(utf8(send<id>(item(submenu(bar(), 1), 0), "keyEquivalent")), "");
+  EXPECT_NE(utf8(send<id>(item(submenu(bar(), 1), 1), "keyEquivalent")), "");
+}
+
+TEST_F(MacMenuTest, EditCommandsAreKeysOfTheWindow) {
+  menu.setMenus(menus());
+  const id edit = submenu(bar(), 2);
+  EXPECT_EQ(send<id>(item(edit, 4), "target"), nullptr);  // whatever has the keyboard
+  EXPECT_EQ(send<SEL>(item(edit, 4), "action"), sel_registerName("copy:"));
+  const id view = send<id>(static_cast<id>(window.nativeHandle().window), "contentView");
+  (void)polled(window);
+  send(view, "copy:", static_cast<id>(nullptr));
+  const KeyModifiers command{.super = true};
+  EXPECT_EQ(polled(window), (std::vector<InputEvent>{KeyEvent{.key = Key::C, .modifiers = command},
+                                                     KeyEvent{.key = Key::C, .action = KeyAction::Release, .modifiers = command}}));
+  send(view, "redo:", static_cast<id>(nullptr));
+  const std::vector<InputEvent> redo = polled(window);
+  ASSERT_EQ(redo.size(), 2U);
+  EXPECT_TRUE(matchesShortcut(menuShortcut({.role = MenuRole::Redo}, ShortcutStyle::Mac), std::get<KeyEvent>(redo[0]), ShortcutStyle::Mac));
 }
 #endif
 

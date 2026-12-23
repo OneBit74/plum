@@ -15,6 +15,7 @@ namespace plum {
 /// Physical keys the engine knows about (US layout names). Typed characters arrive
 /// separately as TextEvent, after the keyboard layout and dead keys are applied, so text
 /// entry must use TextEvent, never these codes.
+// clang-format off: a line per group of keys
 enum class Key : std::uint16_t {
   Unknown,
   A, B, C, D, E, F, G, H, I, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z,
@@ -24,7 +25,9 @@ enum class Key : std::uint16_t {
   F1, F2, F3, F4, F5, F6, F7, F8, F9, F10, F11, F12,
   LeftShift, RightShift, LeftControl, RightControl, LeftAlt, RightAlt, LeftSuper, RightSuper,
   Menu,  // the context menu key
+  Comma, Period, Slash, Semicolon, Apostrophe, Minus, Equal, LeftBracket, RightBracket, Backslash, GraveAccent,
 };
+// clang-format on
 
 enum class KeyAction : std::uint8_t { Press, Repeat, Release };
 

@@ -53,7 +53,7 @@ std::filesystem::path assetsDir() {
 }
 
 // The composition root: the only place that knows which implementations are used.
-fruit::Component<Application, IRenderer, IWindow, IWindowSystem, IClipboard, IFileDialogs,
+fruit::Component<Application, IRenderer, IWindow, IWindowSystem, IClipboard, IFileDialogs, ISystemMenu,
                  IImageCache, IFontCache, IAccessibility, SettingsStore>
 getRootComponent() {
   return fruit::createComponent()
@@ -129,7 +129,7 @@ int main() {
   PLUM_THREAD_NAME("Main");
   PLUM_PLOT_PERCENT("Sandbox CPU %");
   try {
-    fruit::Injector<Application, IRenderer, IWindow, IWindowSystem, IClipboard, IFileDialogs,
+    fruit::Injector<Application, IRenderer, IWindow, IWindowSystem, IClipboard, IFileDialogs, ISystemMenu,
                     IImageCache, IFontCache, IAccessibility, SettingsStore>
         injector(getRootComponent);
     IWindow* window = injector.get<IWindow*>();
@@ -156,6 +156,7 @@ int main() {
     }
     ui.setWindowSystem(windows, injector.get<IWindow*>());
     ui.setFileDialogs(injector.get<IFileDialogs*>());  // the Files window
+    ui.setSystemMenu(injector.get<ISystemMenu*>());  // the menu bar (menu_bar.cpp)
     // Persistent States (and view state, see Persist) are saved as they change.
     SettingsStore* settings = injector.get<SettingsStore*>();
     ui.setSettings(settings, "window/main");  // and the main window's place and size

@@ -105,6 +105,8 @@ extern flecs::entity fullscreenSwitch;
 // keeps showing whether dev mode is on (F12 and the Inspector's close button change it too).
 extern UiSystem* uiSystem;
 extern flecs::entity devModeSwitch;
+// The Settings window: the menu brings it to the front.
+extern flecs::entity settingsWindow;
 
 // One window each: layout_panel.cpp, scroll_list.cpp, accent_picker.cpp, settings.cpp,
 // widgets_window.cpp, gallery.cpp.
@@ -118,6 +120,13 @@ flecs::entity buildWidgets(flecs::entity root);
 flecs::entity buildGallery(flecs::entity root);
 // files_window.cpp, which uses the UiSystem's file dialogs: opened from the Settings window (after the event that asked for it).
 void openFiles(flecs::entity root);
+// menu_bar.cpp: the program's menus, in the system's menu bar on a Mac and across the top of the
+// window elsewhere. showMenuState, each frame: the check marks of what other controls change too.
+void buildMenuBar(flecs::entity root);
+void showMenuState();
+// settings.cpp: whether the decorative motion runs (the Settings window's Demo motion switch).
+bool demoMotion();
+void setDemoMotion(bool on);
 // gallery.cpp: the Screen reader page's lines (whether one is connected, the tree's size, the
 // focused node), updated each frame while the page is shown (before UiSystem::update).
 void updateAccessView(flecs::entity root, const IAccessibility& access, float contentScale);

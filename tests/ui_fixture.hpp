@@ -27,7 +27,7 @@ namespace plum::testing_support {
 /// own frame(); the gestures here use this one.
 class UiFixture : public ::testing::Test {
  protected:
-  explicit UiFixture(glm::vec2 viewport = {800, 600}) {
+  explicit UiFixture(glm::vec2 viewport = {800, 600}, IClipboard* clipboard = nullptr) : ui{world, clipboard} {
     ON_CALL(renderer, viewportSize()).WillByDefault(::testing::Return(viewport));
   }
 
@@ -57,7 +57,7 @@ class UiFixture : public ::testing::Test {
   }
 
   flecs::world world;
-  UiSystem ui{world};
+  UiSystem ui;
   ::testing::NiceMock<MockRenderer> renderer;
   flecs::entity root = world.entity().set<Transform2D>({});
 };

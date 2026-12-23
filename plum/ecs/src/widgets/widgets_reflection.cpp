@@ -133,18 +133,35 @@ void describeWidgets(flecs::world& world) {
       .member(&ProgressBar::value, "value")
       .member(&ProgressBar::indeterminate, "indeterminate")
       .member(&ProgressBar::height, "height");
-  // A menu item holds its submenu's items: the list type needs the item's other members.
+  as<Key>(world, kValue);
+  as<MenuRole>(world, kValue);
+  as<Shortcut>(world, kValue)
+      .member(&Shortcut::key, "key")
+      .member(&Shortcut::primary, "primary")
+      .member(&Shortcut::shift, "shift")
+      .member(&Shortcut::alt, "alt");
+  // A menu item holds its submenu's items: the list type needs the members before them.
   as<MenuItem>(world, kValue)
       .member(&MenuItem::label, "label")
       .member(&MenuItem::enabled, "enabled")
       .member(&MenuItem::checked, "checked")
       .member(&MenuItem::separator, "separator");
-  reflectVector<MenuItem>(world);
-  world.component<MenuItem>().member(&MenuItem::submenu, "submenu");
+  const flecs::entity menuItems = reflectVector<MenuItem>(world);
+  world.component<MenuItem>()
+      .member(&MenuItem::submenu, "submenu")
+      .member(&MenuItem::shortcut, "shortcut")
+      .member(&MenuItem::id, "id")
+      .member(&MenuItem::role, "role");
+  // The list copied its items' members when it was made: again, with all of them.
+  world.entity(menuItems.get<EcsOpaque>().as_type).modified<flecs::Type>();
   as<ContextMenu>(world, kEditable)
       .member(&ContextMenu::items, "items")
       .member(&ContextMenu::size, "size")
       .member(&ContextMenu::submenuDelay, "submenuDelay");
+  as<MenuBar>(world, kEditable)
+      .member(&MenuBar::menus, "menus")
+      .member(&MenuBar::size, "size")
+      .member(&MenuBar::inWindow, "inWindow");
   as<Tooltip>(world, kEditable)
       .member(&Tooltip::text, "text")
       .member(&Tooltip::delay, "delay")
@@ -196,13 +213,13 @@ void describeWidgets(flecs::world& world) {
   events<Reordered, Toggled, ValueChanged, SelectionChanged, ColorChanged, TabCloseRequested, TabMoved,
          TabDetachRequested, TabMoveRequested, MenuChosen, TreeSelectionChanged, TreeExpanded, TreeActivated, TreeItemDropped, TreeItemDragged, SplitResized, TabDockRequested, ListSelectionChanged, ListActivated>(world);
   internal<RadioOption, SliderKnob, DropdownPopup, DropdownOption, TabBar, Tab, TabClose, TabsOrigin, TearingOff,
-           DetachedTabsWindow, ContextMenuPopup, ContextMenuItem, MenuSeparator, OpenSubmenu, TooltipPopup, TreeRow, TreeArrow, TreeIconPart, TreeDropMarker, DockPreview, ListRow, RowSelected>(world);
+           DetachedTabsWindow, ContextMenuPopup, ContextMenuItem, MenuSeparator, OpenSubmenu, MenuBarTitle, TooltipPopup, TreeRow, TreeArrow, TreeIconPart, TreeDropMarker, DockPreview, ListRow, RowSelected>(world);
   markColors(world.component<Slider>(), {"trackColor", "knobColor"});
   markColors(world.component<Dropdown>(), {"color", "popupColor", "textColor", "highlightColor"});
   markColors(world.component<ColorPicker>(), {"color"});
   inGroup<NumberField, Checkbox, ToggleSwitch, RadioGroup, Slider, Dropdown, ColorPicker, ProgressBar, TreeView, ListView>(
       world, ComponentGroup::Controls);
-  inGroup<Tabs, SplitPane, DockSpace, ResizeHandle, ReorderableChildren>(world, ComponentGroup::Panels);
+  inGroup<Tabs, MenuBar, SplitPane, DockSpace, ResizeHandle, ReorderableChildren>(world, ComponentGroup::Panels);
   inGroup<ContextMenu, Tooltip>(world, ComponentGroup::PopupsAndWindows);
 }
 

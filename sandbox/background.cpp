@@ -29,7 +29,7 @@ ImageData makeDot(int index, std::uint32_t size) {
   std::vector<std::uint8_t> pixels(std::size_t{size} * size * 4);
   for (std::uint32_t y = 0; y < size; ++y) {
     for (std::uint32_t x = 0; x < size; ++x) {
-      const float d = glm::length(glm::vec2{x + 0.5F, y + 0.5F} - glm::vec2{radius});
+      const float d = glm::length((glm::vec2{x, y} + 0.5F) - glm::vec2{radius});
       const float alpha = std::clamp(radius - d, 0.0F, 1.0F);
       std::uint8_t* p = &pixels[(std::size_t{y} * size + x) * 4];
       p[0] = static_cast<std::uint8_t>(color.r * 255.0F);
@@ -57,6 +57,7 @@ IWindow* mainWindow = nullptr;
 flecs::entity fullscreenSwitch;
 UiSystem* uiSystem = nullptr;
 flecs::entity devModeSwitch;
+flecs::entity settingsWindow;
 
 // The demo content outside the windows (images, overlapping boxes, text samples, the dot
 // grid), as entities under one group. The group is created before the windows and its
@@ -156,7 +157,7 @@ void buildDemo(flecs::entity root, const ImageHandle& icon, IImageCache& images)
   // the old image (its atlas slot is freed after the frame).
   for (int i = 0; i < 64; ++i) {
     const float column = static_cast<float>(i % 16);
-    const float row = static_cast<float>(i / 16);
+    const float row = std::floor(static_cast<float>(i) / 16.0F);
     spawn(group,
           placedAt({660.0F + (column * 24.0F), 40.0F + (row * 24.0F)}, 20.0F),
           ImageVisual{.image = images.add(makeDot(i, 20)), .size = glm::vec2{18.0F}},
@@ -261,9 +262,8 @@ void buildAtlasDebug(flecs::entity parent) {
     for (int x = 0; x < static_cast<int>(kSize / kCell); ++x) {
       const bool light = (x + y) % 2 == 0;
       spawn(parent,
-            placedAt(kTopLeft + (glm::vec2{x + 0.5F, y + 0.5F} * kCell), 0.5F, kLayer),
-            BoxVisual{.size = glm::vec2{kCell}, .color = light ? glm::vec4{0.42F, 0.42F, 0.45F, 1.0F}
-                                                                        : glm::vec4{0.30F, 0.30F, 0.33F, 1.0F}});
+            placedAt(kTopLeft + ((glm::vec2{x, y} + 0.5F) * kCell), 0.5F, kLayer),
+            BoxVisual{.size = glm::vec2{kCell}, .color = light ? glm::vec4{0.42F, 0.42F, 0.45F, 1.0F} : glm::vec4{0.30F, 0.30F, 0.33F, 1.0F}});
     }
   }
   spawn(parent, placedAt(kTopLeft, 0.0F, kLayer), AtlasPageVisual{.page = 0, .size = kSize});

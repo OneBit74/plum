@@ -26,6 +26,7 @@
 #include "glfw_keys.hpp"
 #include "glfw_native.hpp"
 #include "file_dialogs.hpp"
+#include "system_menu.hpp"
 #include "text_input.hpp"
 #if defined(__EMSCRIPTEN__)
 #include "web_files.hpp"
@@ -141,7 +142,8 @@ class GlfwWindowSystem final : public IWindowSystem {
 
   void add(GlfwWindow* window) { windows_.push_back(window); }
   void remove(GlfwWindow* window);
-  void setMain(const GlfwWindow* window) { main_ = window; }
+  void setMain(GlfwWindow* window) { main_ = window; }
+  void wakeMain() const;  // a frame soon, for what arrived without being a window's input
   void setFileDialogs(detail::FileDialogs* dialogs) { dialogs_ = dialogs; }  // null: they go
   std::string applicationId;  // of the windows made from now on, see WindowConfig
 
@@ -153,7 +155,7 @@ class GlfwWindowSystem final : public IWindowSystem {
   static inline GlfwWindowSystem* listening_{nullptr};
 
   std::vector<GlfwWindow*> windows_;  // live windows, the main window first
-  const GlfwWindow* main_{nullptr};
+  GlfwWindow* main_{nullptr};
   detail::FileDialogs* dialogs_{nullptr};
   void* trackingTimer_{nullptr};      // see setModalLoopFrame()
   std::uint64_t monitorChanges_{0};
@@ -327,6 +329,9 @@ class GlfwWindow final : public IWindow, public IClipboard {
       pendingActivity_ = true;
     }
     occluded_ = occluded;
+    if (std::exchange(closeAsked_, false)) {
+      glfwSetWindowShouldClose(window_, GLFW_TRUE);
+    }
 #endif
     events_ = std::exchange(pendingEvents_, {});
     wheel_ = std::exchange(pendingWheel_, glm::vec2{0.0F});
@@ -546,6 +551,10 @@ class GlfwWindow final : public IWindow, public IClipboard {
     }
     glfwSetWindowShouldClose(window_, GLFW_FALSE);
     return true;
+  }
+  void requestClose() override {
+    closeAsked_ = true;
+    wake();
   }
   [[nodiscard]] ScreenRect titleBar() const override {
 #if defined(__EMSCRIPTEN__)
@@ -769,6 +778,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
   bool pendingActivity_{false};  // motion, resize, focus, refresh since the last poll
   bool hadInput_{false};
   std::atomic<bool> woken_{false};  // wake() since the last poll (set from any thread)
+  bool closeAsked_{false};  // requestClose() since the last poll
   bool contentLost_{true};  // refresh, resize, restore since takeContentLost(); nothing shown yet
   [[maybe_unused]] bool occluded_{true};  // not on screen at the last poll (macOS occlusion state)
   std::vector<glm::vec2> secondary_;
@@ -791,9 +801,18 @@ void GlfwWindowSystem::remove(GlfwWindow* window) {
       dialogs_->end();  // results would wake a window that is gone
     }
   }
+  if (window == main_) {
+    main_ = nullptr;
+  }
   std::erase(windows_, window);
   for (GlfwWindow* other : windows_) {
     other->beforeDestroyed(*window);
+  }
+}
+
+void GlfwWindowSystem::wakeMain() const {
+  if (main_ != nullptr) {
+    main_->wake();
   }
 }
 
@@ -886,6 +905,19 @@ class GlfwFileDialogs final : public detail::FileDialogs {
   GlfwWindowSystem* system_;
 };
 
+class GlfwSystemMenu final : public ISystemMenu {
+ public:
+  INJECT(GlfwSystemMenu(GlfwWindowSystem* system)) : menu_(detail::makeSystemMenu([system] { system->wakeMain(); })) {}
+
+  [[nodiscard]] bool available() const override { return menu_->available(); }
+  void setMenus(const std::vector<MenuItem>& menus) override { menu_->setMenus(menus); }
+  [[nodiscard]] std::vector<std::vector<int>> takeChoices() override { return menu_->takeChoices(); }
+  void setWindowShortcuts(std::span<const Shortcut> shortcuts) override { menu_->setWindowShortcuts(shortcuts); }
+
+ private:
+  std::unique_ptr<ISystemMenu> menu_;
+};
+
 }  // namespace
 
 #if defined(__EMSCRIPTEN__)
@@ -894,14 +926,15 @@ extern "C" EMSCRIPTEN_KEEPALIVE void plum_paste_codepoint(void* window, unsigned
 }
 #endif
 
-fruit::Component<fruit::Required<WindowConfig>, IWindow, IClipboard, IWindowSystem, IFileDialogs>
+fruit::Component<fruit::Required<WindowConfig>, IWindow, IClipboard, IWindowSystem, IFileDialogs, ISystemMenu>
 getWindowComponent() {
   // IWindow and IClipboard bind to the same GlfwWindow instance (the main window).
   return fruit::createComponent()
       .bind<IWindow, GlfwWindow>()
       .bind<IClipboard, GlfwWindow>()
       .bind<IWindowSystem, GlfwWindowSystem>()
-      .bind<IFileDialogs, GlfwFileDialogs>();
+      .bind<IFileDialogs, GlfwFileDialogs>()
+      .bind<ISystemMenu, GlfwSystemMenu>();
 }
 
 }  // namespace plum

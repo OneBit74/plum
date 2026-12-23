@@ -13,6 +13,7 @@
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/theme.hpp"
 #include "entity_tree_walk.hpp"
+#include "key_fallbacks.hpp"
 #include "stacking.hpp"
 
 namespace plum {
@@ -40,7 +41,20 @@ void collectFocusable(flecs::entity entity, std::vector<flecs::entity>& out) {
   entity.children([&](flecs::entity child) { collectFocusable(child, out); });
 }
 
+// Whether one of the functions built on this used the key.
+bool runKeyFallbacks(const detail::DeliveredKey& key) {
+  const detail::KeyFallbacks* fallbacks = key.root.is_alive() ? key.root.world().try_get<detail::KeyFallbacks>() : nullptr;
+  return fallbacks != nullptr && std::ranges::any_of(fallbacks->functions, [&key](const auto& f) { return f(key); });
+}
+
 }  // namespace
+
+void detail::addKeyFallback(flecs::world& world, bool (*fallback)(const DeliveredKey& key)) {
+  std::vector<bool (*)(const DeliveredKey&)>& functions = world.ensure<KeyFallbacks>().functions;
+  if (!std::ranges::contains(functions, fallback)) {
+    functions.push_back(fallback);
+  }
+}
 
 ShortcutStyle shortcutStyleOf(const flecs::world& world) {
   const KeyboardShortcuts* shortcuts = world.try_get<KeyboardShortcuts>();
@@ -65,6 +79,10 @@ void registerFocusComponents(flecs::world& world) {
     world.set<FocusRequest>({});
   }
   world.component<KeyboardShortcuts>();
+  world.component<detail::KeyFallbacks>();
+  if (!world.has<detail::KeyFallbacks>()) {
+    world.set<detail::KeyFallbacks>({});
+  }
   world.component<KeepsFocus>();
   world.component<FocusRingStyle>();
   world.component<FocusRing>();
@@ -179,9 +197,12 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
     focus(alive(target) && target.has<Focusable>() ? target : flecs::entity{});
   }
 
+  altHeld_ = altHeld_ && (pointer == nullptr || !pointer->pressedThisFrame());
   for (const InputEvent& event : events) {
     if (const auto* key = std::get_if<KeyEvent>(&event)) {
       const bool pressed = key->action != KeyAction::Release;
+      const bool altTapped = altHeld_ && key->key == Key::LeftAlt && !pressed;
+      altHeld_ = key->key == Key::LeftAlt && (altHeld_ ? pressed : key->action == KeyAction::Press);
       if (key->key == Key::Tab && pressed) {
         moveFocus(modal.is_valid() ? modal : root, key->modifiers.shift);
         continue;
@@ -195,7 +216,8 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
       if (key->action == KeyAction::Press && !(alive(focused_) && focused_.has<AcceptsText>())) {
         emitUserAction(alive(focused_) ? focused_ : top);
       }
-      const bool handled = bubble(alive(focused_) ? focused_ : top, input, modal);
+      const bool used = bubble(alive(focused_) ? focused_ : top, input, modal);
+      const bool handled = runKeyFallbacks({.root = root, .modal = modal, .event = *key, .handled = used, .altTapped = altTapped}) || used;
       if (!handled && modal.is_valid() && key->key == Key::Escape && key->action == KeyAction::Press) {
         if (alive(modal) && modal.get<Modal>().closeOnEscape) {
           modal.emit<CloseRequested>({CloseReason::Escape});

@@ -61,14 +61,7 @@ Scene::Scene(flecs::world& world, UiSystem& ui, const SceneServices& services) :
   buildSettings(root_, *services.settings);
   buildWidgets(root_);
   buildGallery(root_);
-  // A global shortcut: keys nobody focused handled reach the root. F5 puts the dragged
-  // panel, card and list back where they started (their Home).
-  root_.observe<KeyInput>([](flecs::entity self, KeyInput& input) {
-    if (input.event.key == Key::F5 && input.event.action == KeyAction::Press) {
-      self.world().each([](const Home& home, Transform2D& transform) { transform.position = home.position; });
-      input.handled = true;
-    }
-  });
+  buildMenuBar(root_);
 
   inspectorReporter_.emplace(ui, root_);
 }
@@ -82,6 +75,7 @@ void Scene::update(IWindow& window, float seconds, IRenderer& target) {
     fullscreenSwitch.ensure<ToggleSwitch>().on = window.isFullscreen();
     fullscreenSwitch.modified<ToggleSwitch>();
   }
+  showMenuState();
   ui_->update(root_, uiInput(window, seconds), target);  // animations, layout, input, widgets
   // The Dev mode switch shows whether dev mode is on, whoever changed it (F12, the
   // Inspector's close button); shown from the next frame.

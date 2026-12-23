@@ -315,6 +315,10 @@ KeyUse useKey(flecs::entity entity, TextField& field, const FieldKey& key) {
       }
       return clipboardKey(entity, field, key);
     default: {
+      const Key pressed = key.event.key;
+      if ((pressed >= Key::F1 && pressed <= Key::F12) || (pressed >= Key::LeftShift && pressed <= Key::Menu)) {
+        return KeyUse::Unused;  // no typing: global shortcuts, menus
+      }
       // Other keys: typing (TextInput follows) is the field's; shortcuts it does not know
       // bubble on (e.g. Ctrl+S or Cmd+S to a global shortcut). On a Mac, Option+key types
       // characters, so only Cmd and Ctrl combinations bubble.

@@ -112,6 +112,8 @@ class FocusManager {
   /// come to the front, as for a press: Tab into a window behind another raises it.
   void focus(flecs::entity entity);
   [[nodiscard]] flecs::entity focused() const { return focused_; }
+  /// The window lost the keyboard: a key held since before (Alt+Tab) was not for it.
+  void windowLostKeyboard() { altHeld_ = false; }
   /// The focus ring entity (invalid before the first update).
   [[nodiscard]] flecs::entity ring() const { return ring_; }
 
@@ -122,6 +124,7 @@ class FocusManager {
 
   flecs::entity focused_;
   flecs::entity ring_;
+  bool altHeld_{false};  // the left Alt key, with nothing else since it went down
   /// Shown modals from the first opened on, each with what was focused when it opened
   /// (focus goes back there when it closes).
   std::vector<std::pair<flecs::entity, flecs::entity>> modals_;

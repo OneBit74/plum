@@ -217,6 +217,29 @@ void updateLayer(id self, SEL command) {
   }
 }
 
+// The Edit menu's commands (system_menu_cocoa.cpp) are the keys the menu took: the window gets
+// them as if it had been pressed.
+template <Key key, bool shift>
+void editCommand(id self, SEL /*command*/, id /*sender*/) {
+  if (const ViewState* state = stateOf(self)) {
+    for (const KeyAction action : {KeyAction::Press, KeyAction::Release}) {
+      state->events->emplace_back(KeyEvent{.key = key, .action = action, .modifiers = {.shift = shift, .super = true}});
+    }
+    glfwPostEmptyEvent();
+  }
+}
+void addEditCommands(Class type) {
+  const auto add = [type](const char* selector, void (*command)(id, SEL, id)) {
+    class_addMethod(type, sel_registerName(selector), reinterpret_cast<IMP>(command), "v@:@");
+  };
+  add("undo:", editCommand<Key::Z, false>);
+  add("redo:", editCommand<Key::Z, true>);
+  add("cut:", editCommand<Key::X, false>);
+  add("copy:", editCommand<Key::C, false>);
+  add("paste:", editCommand<Key::V, false>);
+  add("selectAll:", editCommand<Key::A, false>);
+}
+
 template <typename F>
 void replace(Class type, const char* selector, F* with, F*& before) {
   const SEL name = sel_registerName(selector);
@@ -243,6 +266,7 @@ void replaceMethods(Class type) {
   replace(type, "selectedRange", selectedRange, original.selectedRange);
   replace(type, "updateLayer", updateLayer, original.updateLayer);
   replace(type, "firstRectForCharacterRange:actualRange:", firstRect, original.firstRect);
+  addEditCommands(type);
 }
 
 id viewOf(GLFWwindow* window) { return static_cast<id>(glfwGetCocoaView(window)); }

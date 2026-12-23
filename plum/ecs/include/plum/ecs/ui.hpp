@@ -27,6 +27,7 @@
 #include "plum/platform/clipboard.hpp"
 #include "plum/platform/file_dialog.hpp"
 #include "plum/platform/input.hpp"
+#include "plum/platform/menu.hpp"
 #include "plum/platform/window.hpp"
 #include "plum/render/renderer.hpp"
 #include "plum/settings/settings_store.hpp"
@@ -185,6 +186,12 @@ class UiSystem {
   void setFileDialogs(IFileDialogs* dialogs);
   [[nodiscard]] IFileDialogs* fileDialogs() const { return dialogs_; }
 
+  /// The system's menu bar (null: none; `menu` outlives this). Where there is one (macOS) it
+  /// shows the MenuBar of the window with the keyboard, whose entity is Hidden then; elsewhere
+  /// every MenuBar is in its window.
+  void setSystemMenu(ISystemMenu* menu) { menu_ = menu; }
+  [[nodiscard]] ISystemMenu* systemMenu() const { return menu_; }
+
   /// Keeps settings and view state between runs in `store` (null: none). Each update then
   /// restores Persist entities new since the last one (before layout; saved scroll offsets
   /// once their content is laid out, see Persist), and ends by saving the view state of
@@ -223,6 +230,9 @@ class UiSystem {
   [[nodiscard]] std::vector<Frame> windowFrames(flecs::entity root, const UiInput& input, IRenderer& renderer);
   void filterInput(Frame& frame, flecs::world& world);  // then the window scrolls
   bool applyAccessRequests(flecs::entity root);
+  // The system's menu bar: which MenuBar it shows (before layout), and what it is sent.
+  void placeMenus(const std::vector<Frame>& frames, flecs::world& world) const;
+  void sendMenus(flecs::world& world, IWindow* window) const;
   static void deliverInput(std::vector<Frame>& frames, flecs::world& world, float seconds, IRenderer& renderer);
   static bool endInput(std::vector<Frame>& frames);
   static void placeFollowers(flecs::world& world);
@@ -247,6 +257,7 @@ class UiSystem {
   flecs::query<const LayoutContainer> containers_;
   detail::WindowInput main_;
   IFileDialogs* dialogs_{nullptr};
+  ISystemMenu* menu_{nullptr};
   UiPoster poster_;  // the world's
   IWindowSystem* system_{nullptr};
   IWindow* mainWindow_{nullptr};

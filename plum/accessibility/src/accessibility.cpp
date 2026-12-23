@@ -201,6 +201,8 @@ accesskit_role roleOf(AccessRole role) {
     case AccessRole::ListBox: return ACCESSKIT_ROLE_LIST_BOX;
     case AccessRole::ListBoxOption: return ACCESSKIT_ROLE_LIST_BOX_OPTION;
     case AccessRole::Menu: return ACCESSKIT_ROLE_MENU;
+    case AccessRole::MenuBar:
+      return ACCESSKIT_ROLE_MENU_BAR;
     case AccessRole::MenuItem: return ACCESSKIT_ROLE_MENU_ITEM;
     case AccessRole::MenuItemCheckBox: return ACCESSKIT_ROLE_MENU_ITEM_CHECK_BOX;
     case AccessRole::TabList: return ACCESSKIT_ROLE_TAB_LIST;

@@ -88,6 +88,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 - `ui_bench` has not run on Linux/Vulkan or the web build.
 - The curve shader (strokes) and path fills ran on Metal and software Vulkan; not yet on OpenGL or in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums).
 - The Inspector's render view ran on Metal (GPU test) and in Chrome on the Mac (browser test, in-page Inspector); not on Vulkan/OpenGL.
+- The menu bar in a browser: that a shortcut of the program's (Ctrl+O) does not also do what the browser does with it.
 - Input methods (IME) were not typed with by hand anywhere. Tests call the macOS view as an input method would, and Chrome's composition is driven by the browser test; real Japanese, Pinyin and Korean input, dead keys, the candidate list's place and Safari/Firefox are open. The Windows code (`text_input_win32.cpp`) is only compiled. Try the field "input method" on the Gallery's Text page.
 - File dialogs on a Linux desktop (a real portal, zenity, kdialog; only fakes were asked), on a Windows PC (tested in Wine) and by hand in a browser (Safari and Firefox not at all).
 - `Application::seconds()` across a real minimize or a background browser tab was not tried by hand (unit-tested with a fake clock).

@@ -28,8 +28,10 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/focus.hpp"
+#include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
 #include "fake_file_dialogs.hpp"
+#include "fake_system_menu.hpp"
 #include "fake_windows.hpp"
 #include "mocks.hpp"
 #include "sandbox.hpp"
@@ -607,6 +609,66 @@ TEST_F(SandboxTest, ThePanelMovesAsFarAsItsHeaderIsDragged) {
   press(Key::F5);
   frames(2);
   EXPECT_NEAR(at("panelHeader").x, before.x, 1.0F) << "F5 puts it back";
+}
+
+TEST_F(SandboxTest, TheMenuBarDoesWhatItSays) {
+  // The first item of the first menu, with the pointer: the titles are a row from the left.
+  const glm::vec2 bar = at("MenuBar", {-1.0F, 0.0F});
+  click(bar + glm::vec2{20.0F, 0.0F});
+  frames(2);
+  press(Key::Down);
+  press(Key::Enter);
+  expectReport("menu files");
+  expectReport("files window opened");
+  // Shortcuts, and check marks that follow whatever changed the state.
+  const auto item = [this](const char* id) {
+    MenuItem found;
+    world.each([&](MenuBar& menus) { found = *findMenuItem(menus.menus, id); });
+    return found;
+  };
+  frames(2);
+  EXPECT_TRUE(item("motion").checked);
+  EXPECT_FALSE(item("in window").enabled);  // it is there already
+  press(Key::M, {.shift = true, .control = true});
+  expectReport("menu motion");
+  expectReport("demo motion off");
+  frames(2);
+  EXPECT_FALSE(item("motion").checked);
+  // The keyboard: F10, to Help, its item.
+  press(Key::F10);
+  frames(2);
+  press(Key::Left);
+  frames(2);
+  press(Key::Enter);
+  frames(2);
+  press(Key::Enter);
+  expectReport("menu about");
+  frames(3);
+  click(at("AboutClose"));
+  frames(2);
+  EXPECT_FALSE(window.shouldClose());
+  press(Key::Q, kControl);
+  expectReport("menu quit");
+  frame();
+  EXPECT_TRUE(window.shouldClose());
+}
+
+TEST_F(SandboxTest, OnAMacTheSameMenusAreInTheSystemsBar) {
+  FakeSystemMenu system;
+  ui->setSystemMenu(&system);
+  frames(2);
+  ASSERT_EQ(system.menus.size(), 5U);
+  // View > Menu Bar in the Window, and back from there.
+  const int view = 2;
+  const int inWindow = 6;
+  ASSERT_EQ(system.menus[view].submenu[inWindow].id, "in window");
+  system.choices = {{view, inWindow}};
+  frame();
+  expectReport("menu in window");
+  frames(2);
+  EXPECT_TRUE(system.menus.empty());
+  world.each([](flecs::entity bar, const MenuBar&) { EXPECT_FALSE(bar.has<Hidden>()); });
+  ui->setSystemMenu(nullptr);
 }
 
 #if PLUM_DEV_TOOLS

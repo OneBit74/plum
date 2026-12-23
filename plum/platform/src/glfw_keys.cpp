@@ -17,7 +17,7 @@ Key keyFromGlfw(int glfwKey) {
   }
   switch (glfwKey) {
     case GLFW_KEY_SPACE: return Key::Space;
-    case GLFW_KEY_ENTER: return Key::Enter;
+    case GLFW_KEY_ENTER:
     case GLFW_KEY_KP_ENTER: return Key::Enter;
     case GLFW_KEY_TAB: return Key::Tab;
     case GLFW_KEY_BACKSPACE: return Key::Backspace;
@@ -41,6 +41,28 @@ Key keyFromGlfw(int glfwKey) {
     case GLFW_KEY_RIGHT_ALT: return Key::RightAlt;
     case GLFW_KEY_LEFT_SUPER: return Key::LeftSuper;
     case GLFW_KEY_RIGHT_SUPER: return Key::RightSuper;
+    case GLFW_KEY_COMMA:
+      return Key::Comma;
+    case GLFW_KEY_PERIOD:
+      return Key::Period;
+    case GLFW_KEY_SLASH:
+      return Key::Slash;
+    case GLFW_KEY_SEMICOLON:
+      return Key::Semicolon;
+    case GLFW_KEY_APOSTROPHE:
+      return Key::Apostrophe;
+    case GLFW_KEY_MINUS:
+      return Key::Minus;
+    case GLFW_KEY_EQUAL:
+      return Key::Equal;
+    case GLFW_KEY_LEFT_BRACKET:
+      return Key::LeftBracket;
+    case GLFW_KEY_RIGHT_BRACKET:
+      return Key::RightBracket;
+    case GLFW_KEY_BACKSLASH:
+      return Key::Backslash;
+    case GLFW_KEY_GRAVE_ACCENT:
+      return Key::GraveAccent;
     default: return Key::Unknown;
   }
 }

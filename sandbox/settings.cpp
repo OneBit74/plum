@@ -37,6 +37,8 @@ struct Settings {
   State<int> detail;
 };
 
+flecs::entity motionSwitch;  // NOLINT(cppcoreguidelines-avoid-non-const-global-variables)
+
 constexpr bool kDefaultSound = true;
 constexpr bool kDefaultVsync = false;
 constexpr int kDefaultDetail = 1;
@@ -221,6 +223,20 @@ void updateMirror(const flecs::world& world) {
   }
 }
 
+bool demoMotion() { return motionSwitch.is_valid() && motionSwitch.is_alive() && motionSwitch.get<ToggleSwitch>().on; }
+
+void setDemoMotion(bool on) {
+  if (!motionSwitch.is_valid() || !motionSwitch.is_alive()) {
+    return;
+  }
+  const flecs::world world = motionSwitch.world();
+  world.query_builder<Animated>().with<DemoMotion>().build().each([on](Animated& animated) { animated.paused = !on; });
+  world.query_builder().with<DemoMotion>().build().each([on](flecs::entity e) { pauseAnimations(e, !on); });
+  motionSwitch.ensure<ToggleSwitch>().on = on;
+  motionSwitch.modified<ToggleSwitch>();
+  report("demo motion %s", on ? "on" : "off");
+}
+
 // Choices: a checkbox, a toggle switch and a radio group (the engine widgets), bound to the
 // Settings States. Each change by the user is reported, for tools/web-interaction-test.mjs.
 // "Reset..." asks first, in a modal dialog.
@@ -235,17 +251,11 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
   vsync.observe<Toggled>([](Toggled& t) { report("vsync %s", t.on ? "on" : "off"); });
   // Pauses the decorative motion: with nothing moving, on-demand frames stop and the
   // stats line shows the idle CPU use.
-  spawn(window,
-        ToggleSwitch{.on = true, .label = "Demo motion"},
-        Anchor{"DemoMotion"},
-        Tooltip{.text = "Off: nothing moves by itself, so frames are drawn only on input"})
-      .observe<Toggled>([](flecs::entity self, Toggled& t) {
-        self.world().query_builder<Animated>().with<DemoMotion>().build().each(
-            [on = t.on](Animated& animated) { animated.paused = !on; });
-        self.world().query_builder().with<DemoMotion>().build().each(
-            [on = t.on](flecs::entity e) { pauseAnimations(e, !on); });
-        report("demo motion %s", t.on ? "on" : "off");
-      });
+  motionSwitch = spawn(window,
+                       ToggleSwitch{.on = true, .label = "Demo motion"},
+                       Anchor{"DemoMotion"},
+                       Tooltip{.text = "Off: nothing moves by itself, so frames are drawn only on input"});
+  motionSwitch.observe<Toggled>([](Toggled& t) { setDemoMotion(t.on); });
   // The main window in full screen (macOS: a Space of its own); kept between runs with
   // the window's place (setSettings' main window key).
   fullscreenSwitch = spawn(window,
@@ -338,6 +348,7 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
       menu.items[1].submenu[static_cast<std::size_t>(i)].checked = settings.detail.get() == i;
     }
   });
+  settingsWindow = window;
   return remembered(window, "settings");
 }
 

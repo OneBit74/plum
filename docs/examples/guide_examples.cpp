@@ -741,6 +741,47 @@ flecs::entity recipeFileDialogs(flecs::entity root) {
   return window;
 }
 
+flecs::entity recipeMenuBar(flecs::entity root) {
+  // guide:begin recipe-menu-bar
+  const flecs::entity window =
+      plum::makeWindow(root, {.width = plum::SizeRule::fixed(360), .align = plum::LayoutAlign::Stretch});
+  // On a Mac the menus are in the system's menu bar and this row is hidden
+  // (ui.setSystemMenu(...), see "Setting up an application"); elsewhere it is the menu bar.
+  const flecs::entity bar = plum::spawn(
+      window,
+      plum::MenuBar{.menus = {{.label = "File",
+                               .submenu = {{.label = "New", .shortcut = {.key = plum::Key::N}, .id = "file.new"},
+                                           {.separator = true},
+                                           {.label = "Quit", .role = plum::MenuRole::Quit}}},
+                              plum::editMenu(),  // for the text field with the focus
+                              {.label = "View",
+                               .submenu = {{.label = "Word count",
+                                            .checked = true,
+                                            .shortcut = {.key = plum::Key::L, .shift = true},
+                                            .id = "view.count"}}}}});
+  const flecs::entity text = plum::spawn(window, plum::TextField{.multiline = true, .rows = 4});
+  const flecs::entity count = plum::makeLabel(window, "Word count: 0", 0.0F, plum::ThemeColor::TextDim);
+
+  // Clicks, keys and shortcuts, in either menu bar, arrive here.
+  bar.observe<plum::MenuChosen>([text, count](flecs::entity self, plum::MenuChosen& chosen) {
+    if (chosen.id == "file.new") {
+      text.ensure<plum::TextField>().editor.setText("");
+      text.modified<plum::TextField>();
+    } else if (chosen.id == "view.count") {
+      plum::MenuItem& item = *plum::findMenuItem(self.ensure<plum::MenuBar>().menus, "view.count");
+      item.checked = !item.checked;  // the check mark follows
+      self.modified<plum::MenuBar>();
+      if (item.checked) {
+        count.remove<plum::Hidden>();
+      } else {
+        count.add<plum::Hidden>();
+      }
+    }  // Quit closes the window by itself (set chosen.handled to do something else)
+  });
+  // guide:end
+  return window;
+}
+
 flecs::entity recipeList(flecs::entity root) {
   // guide:begin recipe-list
   // The list is application state; every row follows its item by key (`id`).
@@ -1057,6 +1098,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-modal", .title = "A modal dialog over a status label", .build = recipeModal},
       {.name = "recipe-bindings", .title = "Audio settings kept in States", .build = recipeBindings},
       {.name = "recipe-file-dialogs", .title = "A note's window with buttons to open and save a file", .build = recipeFileDialogs},
+      {.name = "recipe-menu-bar", .title = "A text window with a menu bar", .build = recipeMenuBar, .pictureToCome = true},
       {.name = "recipe-list", .title = "Errands kept in a State, one row per item", .build = recipeList},
       {.name = "recipe-long-list", .title = "A list of 10000 messages with a button to delete the selected ones", .build = recipeLongList},
   };
