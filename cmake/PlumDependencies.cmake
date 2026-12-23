@@ -15,9 +15,10 @@ endif()
 find_package(Freetype REQUIRED)       # glyph outlines for the Slug text pipeline
 find_package(harfbuzz CONFIG REQUIRED)  # text shaping (kerning, ligatures, complex scripts)
 
-# Fruit and AccessKit ship no CMake package: cmake/FindFruit.cmake and FindAccessKit.cmake
-# find them (and are installed with PLUM's package for projects using it).
+# Fruit, libunibreak and AccessKit ship no CMake package: cmake/Find<name>.cmake find them
+# (and are installed with PLUM's package for projects using it).
 find_package(Fruit REQUIRED)
+find_package(Libunibreak REQUIRED)    # where lines of text may break (UAX #14)
 
 # AccessKit (screen readers): optional; only the macOS adapter is written so far.
 if(PLUM_ACCESSKIT AND APPLE)

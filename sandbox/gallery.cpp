@@ -310,7 +310,8 @@ void layoutPage(flecs::entity tabs) {
       .observe<DragEnd>([box](DragEnd&) { report("layout box %.0f wide", box.get<LayoutRect>().size.x); });
 }
 
-// Text alignment, small sizes, a font by path and a right-to-left label.
+// Text alignment, an input method's field, lines that break without spaces, small sizes, a
+// font by path and a right-to-left label.
 void textPage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   for (const auto& [name, align] : {std::pair{"Start", TextAlign::Start}, std::pair{"Center", TextAlign::Center},
@@ -332,6 +333,22 @@ void textPage(flecs::entity tabs) {
                   .placeholder = "\xE6\x97\xA5\xE6\x9C\xAC\xE8\xAA\x9E, \xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4, \xE4\xB8\xAD\xE6\x96\x87 (input method)"})
       .observe<TextComposition>([](TextComposition& composition) { report("composing \"%s\"", composition.text.c_str()); })
       .observe<TextSubmitted>([](flecs::entity self) { report("composed \"%s\"", self.get<TextField>().text().c_str()); });
+  // Lines break between Chinese, Japanese and Korean characters too, but not before a full
+  // stop, and at the soft hyphens of "internationalization": drag the grip.
+  // ("Japanese is written without spaces. The Chinese one too. Korean as well.")
+  const flecs::entity narrow = spawn(p,
+                                     LayoutContainer{.padding = {6, 3, 14, 3}, .align = LayoutAlign::Stretch},
+                                     LayoutItem{SizeRule::fixed(250), SizeRule::fit()},
+                                     surface(ThemeColor::Field, ThemeRadius::Control),
+                                     Anchor{"WrappedText"});
+  makeLabel(narrow,
+            "\u65E5\u672C\u8A9E\u306F\u7A7A\u767D\u306A\u3057\u3067\u66F8\u304F\u3002\u4E2D\u6587\u4E5F\u662F\u3002"
+            "\uD55C\uAD6D\uC5B4\uB3C4. inter\u00ADnation\u00ADal\u00ADiza\u00ADtion",
+            kTextSize)
+      .ensure<TextVisual>()
+      .wrap = true;
+  spawn(narrow, ResizeHandle{.min = {90.0F, 0.0F}, .max = {250.0F, 0.0F}})
+      .observe<DragEnd>([narrow](DragEnd&) { report("wrapped text %.0f wide", narrow.get<LayoutRect>().size.x); });
   // Small sizes: fitted to the screen's pixel rows, most visible at 1x (PLUM_CONTENT_SCALE=1).
   const flecs::entity sizes = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 10}, Anchor{"TextSizes"});
   for (const int size : {10, 11, 12, 13, 14}) {

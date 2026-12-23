@@ -89,6 +89,7 @@ class SlugFont {
   /// Shapes one line of UTF-8 text (no line breaks) with HarfBuzz and builds the glyphs it
   /// uses (which may be glyphs no code point maps to, such as ligatures). `features`:
   /// OpenType features, comma separated ("tnum", "-liga"); empty = the font's defaults.
+  /// A soft hyphen (U+00AD) shows only as the last character: where a line was broken at it.
   /// Results are cached per string and features; the shared pointer stays valid however
   /// the cache changes.
   [[nodiscard]] std::shared_ptr<const ShapedRun> shape(std::string_view utf8,

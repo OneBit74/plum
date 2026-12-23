@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <memory>
+#include <utility>
 
 #include "plum/text/utf8.hpp"
 
@@ -279,67 +281,111 @@ void TextEditor::selectWordAt(std::size_t offset) {
   caret_ = end;
 }
 
+namespace {
+
+// Rounding: a line's width, given to layout and back, may come out a little smaller.
+constexpr float kRoomSlack = 0.01F;  // pixels
+
+// The visual lines of one paragraph (no '\n' in it). Widths are in em until a line is done.
+class ParagraphWrapper {
+ public:
+  ParagraphWrapper(const ShapedRun& run, std::size_t start, float pixelsPerEm, float maxWidth, std::vector<TextLine>& lines)
+      : run_(run), start_(start), size_(pixelsPerEm), room_((maxWidth + kRoomSlack) / pixelsPerEm), lines_(lines), lineStart_(start) {}
+
+  void wrap() {
+    // Greedy: a line ends behind the last piece that fits, and the next one starts there.
+    std::size_t next = 0;
+    std::size_t last = 0;      // the line can end before this piece; 0: nowhere yet
+    float lastWidth = 0.0F;
+    while (next < run_.pieces.size()) {
+      const ShapedPiece& piece = run_.pieces[next];
+      if (width_ + piece.body > room_) {
+        if (last != 0) {
+          endLine(start_ + run_.pieces[last - 1].end, lastWidth);
+          next = std::exchange(last, 0);
+          continue;
+        }
+        split(next);  // wider than a line on its own
+      } else {
+        width_ += piece.width;
+      }
+      ++next;
+      if (piece.hyphen == 0.0F || width_ + piece.hyphen <= room_) {
+        last = next;
+        lastWidth = width_ + piece.hyphen;
+      }
+    }
+    endLine(start_ + run_.boundaries.back(), width_);
+  }
+
+ private:
+  void endLine(std::size_t end, float width) {
+    lines_.push_back({lineStart_, end, width * size_});
+    lineStart_ = end;
+    width_ = 0.0F;
+  }
+
+  // Adds a piece character by character, starting a line wherever the next does not fit.
+  void split(std::size_t index) {
+    const auto boundary = [this](std::size_t offset) {
+      return static_cast<std::size_t>(std::ranges::lower_bound(run_.boundaries, offset) - run_.boundaries.begin());
+    };
+    const ShapedPiece& piece = run_.pieces[index];
+    const std::size_t end = boundary(piece.end);
+    float left = piece.body;  // spaces at the end always fit
+    for (std::size_t i = boundary(index > 0 ? run_.pieces[index - 1].end : 0); i < end;) {
+      float character = 0.0F;
+      const std::size_t from = start_ + run_.boundaries[i];
+      do {
+        character += run_.advances[i++];
+      } while (i < end && !run_.characterStarts[i]);
+      if (left > kRoomSlack / size_ && width_ + character > room_ && from > lineStart_) {
+        endLine(from, width_);
+      }
+      width_ += character;
+      left -= character;
+    }
+  }
+
+  const ShapedRun& run_;
+  std::size_t start_;
+  float size_;
+  float room_;
+  std::vector<TextLine>& lines_;
+  std::size_t lineStart_;
+  float width_{0.0F};  // of the line so far
+};
+
+}  // namespace
+
 std::vector<TextLine> wrapLines(SlugFont& font, std::string_view text, float pixelsPerEm,
                                 float maxWidth, std::string_view features) {
   PLUM_ZONE_SCOPED;
   std::vector<TextLine> lines;
-  TextLine line{};
-  // Last place a soft wrap may happen on this line: after a run of spaces.
-  std::size_t breakAt = 0;
-  float widthAtBreak = 0.0F;
-  bool haveBreak = false;
-  // Character widths come from the shaped paragraph (kerning and ligatures included).
-  std::shared_ptr<const ShapedRun> paragraph;
-  std::size_t paragraphStart = 0;
-
-  std::size_t offset = 0;
-  while (offset < text.size()) {
-    if (paragraph == nullptr) {
-      paragraphStart = offset;
-      const std::size_t end = text.find('\n', offset);
-      paragraph = font.shape(text.substr(offset, end == std::string_view::npos ? std::string_view::npos : end - offset),
-                             features);
+  for (std::size_t start = 0;;) {
+    const std::size_t end = std::min(text.find('\n', start), text.size());
+    const std::shared_ptr<const ShapedRun> run = font.shape(text.substr(start, end - start), features);
+    const float width = run->width * pixelsPerEm;
+    if (maxWidth <= 0.0F || width <= maxWidth + kRoomSlack) {
+      lines.push_back({start, end, width});
+    } else {
+      ParagraphWrapper{*run, start, pixelsPerEm, maxWidth, lines}.wrap();
     }
-    std::size_t next = offset + 1;
-    while (next < text.size() && isContinuation(text[next])) {
-      ++next;
+    if (end == text.size()) {
+      return lines;
     }
-    const char c = text[offset];
-    if (c == '\n') {
-      line.end = offset;
-      lines.push_back(line);
-      line = {.start = next};
-      haveBreak = false;
-      paragraph = nullptr;
-      offset = next;
-      continue;
-    }
-    const float advance = paragraph->advanceAt(offset - paragraphStart) * pixelsPerEm;
-    const bool fits = maxWidth <= 0.0F || line.width + advance <= maxWidth || c == ' ';
-    if (!fits && offset > line.start) {
-      if (haveBreak) {
-        // Wrap after the last spaces; the rest of the current word moves down.
-        lines.push_back({line.start, breakAt, widthAtBreak});
-        line = {.start = breakAt, .width = line.width - widthAtBreak};
-      } else {
-        // One word wider than the line: split it here.
-        line.end = offset;
-        lines.push_back(line);
-        line = {.start = offset};
-      }
-      haveBreak = false;
-    }
-    line.width += advance;
-    offset = next;
-    if (c == ' ' && (offset >= text.size() || text[offset] != ' ')) {
-      breakAt = offset;
-      widthAtBreak = line.width;
-      haveBreak = true;
-    }
+    start = end + 1;
   }
-  line.end = text.size();
-  lines.push_back(line);
-  return lines;
+}
+
+float narrowestWrap(SlugFont& font, std::string_view text, float pixelsPerEm, std::string_view features) {
+  float widest = 0.0F;
+  for (std::size_t start = 0; start <= text.size();) {
+    const std::size_t end = std::min(text.find('\n', start), text.size());
+    widest = std::max(widest, font.shape(text.substr(start, end - start), features)->widestPiece);
+    start = end + 1;
+  }
+  return widest * pixelsPerEm;
 }
 
 std::size_t lineOf(const std::vector<TextLine>& lines, std::size_t offset) {

@@ -34,7 +34,7 @@ namespace plum {
 /// Ctrl+Enter submits. Mouse: click places the caret, drag selects, double click selects a
 /// word. Every edit emits TextChanged on the entity.
 ///
-/// Multi-line fields wrap at their inner width (at spaces; overlong words are split) and
+/// Multi-line fields wrap at their inner width (see wrapLines(); overlong words are split) and
 /// scroll vertically: they follow the caret after edits and caret moves, and scroll by
 /// the wheel and by a scrollbar in the right padding (drag the thumb, press beside it to
 /// page) when the text is taller than the field. Single-line fields scroll horizontally.
@@ -71,6 +71,9 @@ struct TextField {
   float wrapWidth{0.0F};               // inner width multi-line text wraps at
   glm::vec2 scroll{0.0F};              // pixels the text is shifted left / up
   float goalX{-1.0F};                  // column kept by Up/Down; negative when unset
+  static constexpr std::size_t kNoLineEnd = static_cast<std::size_t>(-1);
+  std::size_t caretLineEnd{kNoLineEnd};  // the caret, when it stands at the end of a line that
+                                         // wraps there, not at the start of the next
   float lastActivity{0.0F};            // seconds of the last edit or caret move
   bool caretVisible{false};
   bool dragging{false};
@@ -123,6 +126,8 @@ void updateTextFields(flecs::world& world, const PointerInteraction& interaction
 [[nodiscard]] std::vector<TextLine> textFieldLines(const TextField& field);
 /// The caret in the displayed text (while composing: the input method's).
 [[nodiscard]] std::size_t textFieldShownCaret(const TextField& field);
+/// Which of `lines` (the displayed text's) shows the caret.
+[[nodiscard]] std::size_t textFieldCaretLine(const TextField& field, const std::vector<TextLine>& lines);
 /// The caret's rectangle in the field's local space (left, top, width, height), kept inside
 /// the field; unset before the field's first update.
 [[nodiscard]] std::optional<glm::vec4> textFieldCaretRect(const TextField& field, glm::vec2 rectSize);

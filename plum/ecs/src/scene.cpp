@@ -382,7 +382,7 @@ void submitTextField(flecs::entity entity, const TextField& field, const LayoutR
   }
   if (field.caretVisible) {
     const std::size_t caret = textFieldShownCaret(field);
-    const std::size_t index = lineOf(lines, caret);
+    const std::size_t index = textFieldCaretLine(field, lines);
     const TextLine& line = lines[index];
     const float scale = renderer.contentScale() > 0.0F ? renderer.contentScale() : 1.0F;
     const std::string_view caretLine = text.substr(line.start, line.end - line.start);
@@ -475,10 +475,8 @@ void submitTextVisual(const TextVisual& text, glm::vec4 color, const LayoutRect*
   for (std::size_t i = 0; i < lines.size(); ++i) {
     // Without the spaces a wrap broke after: they do not count for alignment, and drawn in
     // right-to-left text they would stand left of the line and push it to the right.
-    std::string_view visible = std::string_view{text.text}.substr(lines[i].start, lines[i].end - lines[i].start);
-    while (!visible.empty() && visible.back() == ' ') {
-      visible.remove_suffix(1);
-    }
+    const std::string_view visible =
+        withoutTrailingSpaces(std::string_view{text.text}.substr(lines[i].start, lines[i].end - lines[i].start));
     const auto run = font->shape(visible, text.features);
     const float x = alignedLineStart(text.align, run->rtl, boxWidth, run->width * text.size);
     renderer.drawText({.font = text.font.id(), .utf8 = visible,

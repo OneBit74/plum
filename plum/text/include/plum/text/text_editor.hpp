@@ -124,13 +124,20 @@ struct TextLine {
   float width{};  // pixels
 };
 
-/// Splits text into visual lines: at '\n', and (if maxWidth > 0) wherever the next word
-/// would pass maxWidth, after the spaces before it. A word wider than maxWidth on its own
-/// is split between characters. Widths come from the shaped text. Always returns at least
-/// one line.
+/// Splits text into visual lines: at '\n', and (if maxWidth > 0) where the next word would
+/// pass maxWidth. Lines break where Unicode's rules allow it (UAX #14): behind spaces and
+/// hyphens, between Chinese, Japanese and Korean characters (but not before their closing
+/// punctuation)..., never at a no-break space, and at a soft hyphen (U+00AD), which then
+/// shows. Spaces at a line's end stay on it, also past maxWidth. A word wider than maxWidth
+/// on its own is split between characters. Widths come from the shaped text, and the places
+/// are kept with it: wrapping cached text only adds up its words. Always returns at least one line.
 [[nodiscard]] std::vector<TextLine> wrapLines(SlugFont& font, std::string_view text,
                                               float pixelsPerEm, float maxWidth,
                                               std::string_view features = {});
+
+/// The smallest maxWidth (pixels) at which wrapLines() splits no word: its widest one.
+[[nodiscard]] float narrowestWrap(SlugFont& font, std::string_view text, float pixelsPerEm,
+                                  std::string_view features = {});
 
 /// Index of the line showing the caret at `offset` (at a soft wrap: the next line's start).
 [[nodiscard]] std::size_t lineOf(const std::vector<TextLine>& lines, std::size_t offset);

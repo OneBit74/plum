@@ -111,15 +111,15 @@ std::size_t ShapedRun::offsetAt(float x) const {
 }
 
 std::vector<glm::vec2> ShapedRun::spans(std::size_t from, std::size_t to) const {
-  std::vector<glm::vec2> pieces;
+  std::vector<glm::vec2> parts;
   for (std::size_t i = 0; i + 1 < boundaries.size(); ++i) {
     if (boundaries[i] >= from && boundaries[i] < to && advances[i] > 0.0F) {
-      pieces.push_back({lefts[i], lefts[i] + advances[i]});
+      parts.push_back({lefts[i], lefts[i] + advances[i]});
     }
   }
-  std::sort(pieces.begin(), pieces.end(), [](glm::vec2 a, glm::vec2 b) { return a.x < b.x; });
+  std::sort(parts.begin(), parts.end(), [](glm::vec2 a, glm::vec2 b) { return a.x < b.x; });
   std::vector<glm::vec2> merged;
-  for (const glm::vec2 piece : pieces) {
+  for (const glm::vec2 piece : parts) {
     if (!merged.empty() && piece.x <= merged.back().y + 1e-4F) {
       merged.back().y = std::max(merged.back().y, piece.y);
     } else {

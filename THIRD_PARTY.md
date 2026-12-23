@@ -17,6 +17,7 @@ their notices.
 | glm | MIT | `glm.txt` | everywhere |
 | FreeType | FreeType License (its other choice is the GPL) | `freetype-FTL.txt` | everywhere |
 | HarfBuzz | Old MIT | `harfbuzz.txt` | everywhere |
+| libunibreak | Zlib | `libunibreak.txt` | everywhere |
 | GLFW (Linux: with `nix/glfw-x11-wait-timeout.patch`) | Zlib | `glfw.txt` | desktop; the web uses Emscripten's port |
 | AccessKit (accesskit-c) | MIT (or Apache-2.0), parts BSD-3-Clause from Chromium | `accesskit-MIT.txt`, `accesskit-chromium.txt`, `accesskit-AUTHORS.txt` | builds with `PLUM_ACCESSKIT` |
 | Tracy | BSD-3-Clause | `tracy.txt` | builds with `PLUM_ENABLE_PROFILING` |

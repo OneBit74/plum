@@ -23,7 +23,7 @@ A cross-platform **2D engine** named **PLUM** (Portable Layout & UI Machine; own
 | Profiling | Tracy |
 | Module composition | Google Fruit (dependency injection) |
 | Tests | gtest / gmock |
-| Text rendering | **Slug algorithm** (GPU Bezier-curve text), not an MSDF atlas; FreeType outlines, HarfBuzz shaping |
+| Text rendering | **Slug algorithm** (GPU Bezier-curve text), not an MSDF atlas; FreeType outlines, HarfBuzz shaping, libunibreak line breaking |
 | Accessibility | AccessKit (`accesskit-c`, a Rust crate built from source by `nix/accesskit-c.nix`) |
 
 Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them from pinned flake inputs with the engine's stdenv. bgfx.cmake FetchContents bx/bimg/bgfx, which the nix sandbox forbids, so those three are separate flake inputs pinned to the commits the locked bgfx.cmake declares: bump all four together. Before bumping flecs, see "Event handlers and flecs".
