@@ -13,6 +13,7 @@
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/theme.hpp"
 #include "entity_tree_walk.hpp"
+#include "focus_search.hpp"
 #include "key_fallbacks.hpp"
 #include "stacking.hpp"
 
@@ -30,15 +31,28 @@ bool keepsFocus(flecs::entity entity) {
   return false;
 }
 
-// Focusable entities in scene order, the same order submitDrawables() draws them in.
-void collectFocusable(flecs::entity entity, std::vector<flecs::entity>& out) {
-  if (entity.has<Hidden>()) {
-    return;
+using detail::collectFocusable;
+
+std::optional<FocusDirection> directionOf(Key key) {
+  switch (key) {
+    case Key::Left:
+      return FocusDirection::Left;
+    case Key::Right:
+      return FocusDirection::Right;
+    case Key::Up:
+      return FocusDirection::Up;
+    case Key::Down:
+      return FocusDirection::Down;
+    default:
+      return std::nullopt;
   }
-  if (entity.has<Focusable>()) {
-    out.push_back(entity);
-  }
-  entity.children([&](flecs::entity child) { collectFocusable(child, out); });
+}
+
+// The direction a key nobody used moves the focus in.
+std::optional<FocusDirection> arrowDirection(const flecs::world& world, const KeyEvent& key) {
+  const FocusNavigation* navigation = world.try_get<FocusNavigation>();
+  const bool on = navigation != nullptr && navigation->arrowKeys;
+  return on && key.action != KeyAction::Release && key.modifiers == KeyModifiers{} ? directionOf(key.key) : std::nullopt;
 }
 
 // Whether one of the functions built on this used the key.
@@ -79,6 +93,7 @@ void registerFocusComponents(flecs::world& world) {
     world.set<FocusRequest>({});
   }
   world.component<KeyboardShortcuts>();
+  world.component<FocusNavigation>();
   world.component<detail::KeyFallbacks>();
   if (!world.has<detail::KeyFallbacks>()) {
     world.set<detail::KeyFallbacks>({});
@@ -139,7 +154,22 @@ void FocusManager::followModals(flecs::entity modal) {
   }
 }
 
-void FocusManager::moveFocus(flecs::entity root, bool backwards) {
+bool FocusManager::moveFocus(flecs::entity root, FocusDirection direction) {
+  const flecs::entity modal = activeModal(root);
+  const flecs::entity top = modal.is_valid() ? modal : root;
+  if (!alive(focused_) || !detail::isWithin(focused_, top)) {
+    const flecs::entity first = detail::firstVisibleFocusable(top);
+    focus(first);
+    return first.is_valid();
+  }
+  const detail::FocusStep step = detail::stepFocus(top, focused_, direction);
+  if (step.target.is_valid()) {
+    focus(step.target);
+  }
+  return step.target.is_valid() || step.scrolled;
+}
+
+void FocusManager::moveInTabOrder(flecs::entity root, bool backwards) {
   std::vector<flecs::entity> order;
   collectFocusable(root, order);
   const auto stop = [](flecs::entity e) { return !e.has<OutOfTabOrder>(); };
@@ -208,7 +238,7 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
       const bool altTapped = altHeld_ && key->key == Key::LeftAlt && !pressed;
       altHeld_ = key->key == Key::LeftAlt && (altHeld_ ? pressed : key->action == KeyAction::Press);
       if (key->key == Key::Tab && pressed) {
-        moveFocus(modal.is_valid() ? modal : root, key->modifiers.shift);
+        moveInTabOrder(modal.is_valid() ? modal : root, key->modifiers.shift);
         continue;
       }
       // Keys go to the focused entity and bubble up; with nothing focused they go to the
@@ -227,6 +257,12 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
           modal.emit<CloseRequested>({CloseReason::Escape});
         }
         continue;  // focus stays inside the modal
+      }
+      if (const auto direction = handled || (alive(focused_) && focused_.has<AcceptsText>())
+                                     ? std::nullopt
+                                     : arrowDirection(world, pressedKey)) {
+        moveFocus(root, *direction);
+        continue;
       }
       if (!alive(focused_)) {
         continue;
@@ -278,14 +314,7 @@ void FocusManager::updateRing(const flecs::world& world) {
   std::optional<glm::vec4> area;  // top-left x, y, width, height in its local space
   CornerRadii radii{0.0F};        // of the focused entity's box, fitted to its area
   if (alive(focused_)) {
-    const BoxVisual* box = focused_.try_get<BoxVisual>();
-    if (const LayoutRect* rect = focused_.try_get<LayoutRect>()) {
-      area = glm::vec4{0.0F, 0.0F, rect->size};
-    } else if (box != nullptr) {
-      area = glm::vec4{localCenter(*box) - (box->size * 0.5F), box->size};
-    } else if (const ImageVisual* image = focused_.try_get<ImageVisual>()) {
-      area = glm::vec4{localCenter(*image) - (image->size * 0.5F), image->size};
-    }
+    area = detail::focusArea(focused_);
     if (area) {
       radii = fitCornerRadii(glm::vec2{area->z, area->w}, cornerRadiiOf(focused_));
     }

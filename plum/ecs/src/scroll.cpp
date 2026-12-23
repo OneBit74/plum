@@ -3,6 +3,7 @@
 
 #include "clipping.hpp"
 #include "entity_tree_walk.hpp"
+#include "focus_search.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -79,6 +80,8 @@ std::vector<flecs::entity> containersAround(flecs::entity entity) {
   }
   return out;
 }
+
+bool isArrow(Key key) { return key == Key::Left || key == Key::Right || key == Key::Up || key == Key::Down; }
 
 // Whether `entity` is in something tagged `Tag`: a widget that goes its own way by some of the
 // scrolling keys.
@@ -229,6 +232,16 @@ void registerScrollComponents(flecs::world& world) {
 }
 
 namespace detail {
+
+bool scrollBySteps(flecs::entity container, glm::vec2 steps) {
+  ScrollContainer& scroll = container.ensure<ScrollContainer>();
+  if (!scrollTo(scroll, scroll.destination() + (steps * scroll.wheelStep), true)) {
+    return false;
+  }
+  container.modified<ScrollContainer>();
+  requestFrame(container.world());
+  return true;
+}
 
 void placeScrollbarTracks(flecs::entity container, const ScrollContainer& scroll) {
   const DrawOrder order = container.has<DrawOrder>() ? container.get<DrawOrder>() : DrawOrder{};
@@ -425,6 +438,11 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     std::erase_if(chain, [&](flecs::entity e) { return blockedByModal(e, modal); });
     const bool mac = shortcutStyleOf(root.world()) == ShortcutStyle::Mac;
     const bool taken = focusAlive && isInside<detail::TakesScrollKeys>(focused);
+    const FocusNavigation* navigation = root.world().try_get<FocusNavigation>();
+    // The arrows move the focus instead, unless there is nothing that could take it.
+    const bool arrowsMoveFocus =
+        navigation != nullptr && navigation->arrowKeys &&
+        (focusAlive || detail::firstVisibleFocusable(modal.is_valid() ? modal : root).is_valid());
     const bool sidewaysTaken = focusAlive && isInside<detail::FollowsScroll>(focused);
     for (const InputEvent& event : events) {
       const auto* key = std::get_if<KeyEvent>(&event);
@@ -433,6 +451,9 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
         continue;
       }
       Key pressed = key->key;
+      if (arrowsMoveFocus && key->modifiers == KeyModifiers{} && isArrow(pressed)) {
+        continue;
+      }
       if (key->modifiers.super) {  // Cmd+Up/Down on a Mac: Home/End; other Cmd/Super keys are shortcuts
         if (!mac || (pressed != Key::Up && pressed != Key::Down)) {
           continue;

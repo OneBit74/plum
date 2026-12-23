@@ -693,6 +693,30 @@ TEST_F(SandboxTest, TheMirrorSentOffTheScreenComesBack) {
   ui.reset();
 }
 
+TEST_F(SandboxTest, ArrowKeysMoveTheFocusOverTheKeysWindowsButtons) {
+  click("KeysOpen");
+  frames(2);
+  click("KeysPad5");
+  expectReport("pad 5");
+  press(Key::Right);  // not yet
+  press(Key::Enter);
+  EXPECT_FALSE(reported("pad 6"));
+  click("KeysArrows");
+  expectReport("arrow keys move the focus");
+  click("KeysPad5");
+  press(Key::Right);
+  press(Key::Enter);
+  expectReport("pad 6");
+  press(Key::Up);
+  press(Key::Enter);
+  expectReport("pad 3");
+  press(Key::Left);
+  press(Key::Left);
+  press(Key::Down);
+  press(Key::Enter);
+  expectReport("pad 4");
+}
+
 TEST_F(SandboxTest, TheKeysWindowTellsAKeyFromItsPlace) {
   click("KeysOpen");
   expectReport("keys window opened");

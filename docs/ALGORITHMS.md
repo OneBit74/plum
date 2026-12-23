@@ -600,6 +600,15 @@ in the same commit (see `CLAUDE.md`).
 - **Focus.** Tab order is the depth-first scene order (inside the modal when one is open).
   `OutOfTabOrder` entities are in that order but never a stop: Tab steps from the focused
   entity (stop or not) to the next stop, wrapping; with no stop at all it clears focus.
+- **Focus by direction** (`plum/ecs/src/focus_search.cpp`). Works on window bounding boxes
+  (each entity's area through its world matrix). A candidate lies in a direction if its centre
+  does, and if it either starts past the focused box's edge or is further along than aside;
+  candidates more than twice as far aside as ahead are out. The smallest
+  `gap ahead + 2 * gap aside + 0.3 * distance between the centres aside` wins, the first in
+  scene order on a tie. The search widens: the scroll container around the focus, outer ones,
+  stacking contexts (windows), the root or modal; the first scope with a candidate decides, a
+  scroll container without one scrolls while it can. Candidates that containers not holding
+  the focus clip away are skipped. O(focusable entities * depth) per scope and key press.
 - **Keys by character** (`platform/key_layout.hpp`, `platform/src/glfw_keys.cpp`). A
   `KeyLayout` is a table from places to keys, filled in two passes over the 47 character keys:
   the key named after each typed character (digit row: its digit), then the place's own name

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT-0
 // The Keys window (Settings > Keys...): what a pressed key is in the keyboard layout and where
-// it lies.
+// it lies, and the arrow keys moving the focus.
 #include "sandbox.hpp"
 
 #include <string>
@@ -48,6 +48,29 @@ void watchKeys(flecs::entity root) {
   });
 }
 
+// Arrow keys as another way than Tab, tried on a field of buttons. The setting is the whole
+// world's: it works in every window.
+void arrowFocus(flecs::entity window) {
+  const flecs::world world = window.world();
+  const FocusNavigation* now = world.try_get<FocusNavigation>();
+  spawn(window, ToggleSwitch{.on = now != nullptr && now->arrowKeys, .label = "Arrow keys move the focus"},
+        Anchor{"KeysArrows"})
+      .observe<Toggled>([](flecs::entity self, Toggled& t) {
+        self.world().get_world().ensure<FocusNavigation>().arrowKeys = t.on;
+        report("arrow keys %s", t.on ? "move the focus" : "scroll");
+      });
+  const flecs::entity field = spawn(window, LayoutContainer{.gap = 6});
+  for (int row = 0; row < 3; ++row) {
+    const flecs::entity line = spawn(field, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6});
+    for (int column = 0; column < 3; ++column) {
+      const int number = (row * 3) + column + 1;
+      compose(makeButton(line, std::to_string(number)), LayoutItem{SizeRule::fixed(50.0F), SizeRule::fit()},
+              Anchor{"KeysPad" + std::to_string(number)})
+          .observe<Click>([number](Click&) { report("pad %d", number); });
+    }
+  }
+}
+
 }  // namespace
 
 void openKeys(flecs::entity root) {
@@ -64,6 +87,7 @@ void openKeys(flecs::entity root) {
   const OpenKeys open{.window = window};
   world.set<OpenKeys>(open);
   keyLine(window, open);
+  arrowFocus(window);
   const flecs::entity buttons =
       spawn(window, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .justify = LayoutJustify::End});
   makeButton(buttons, "Close").set<Anchor>({"KeysClose"}).observe<Click>([window](Click&) {

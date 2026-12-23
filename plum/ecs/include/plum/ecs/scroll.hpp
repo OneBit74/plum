@@ -77,7 +77,8 @@ class ScrollInteraction {
   ///   longer one is held (with `seconds`), PageUp/PageDown by most
   ///   of the viewport, Home/End to the ends, in the innermost container around the
   ///   focused entity that can move (or under the pointer when nothing is focused).
-  ///   Ignored while a text field (AcceptsText) has focus.
+  ///   Ignored while a text field (AcceptsText) has focus; the arrows also with
+  ///   FocusNavigation::arrowKeys, where the FocusManager scrolls if it has nowhere to go.
   /// - While something inside a container is dragged (Dragging) or drag-selected (a
   ///   TextField), the pointer past the container's edge scrolls it, faster the further.
   /// - When `focused` changed since the last call, the containers around it scroll just
@@ -120,6 +121,10 @@ struct TakesScrollKeys {};
 /// rows): a plain wheel does not turn it, and inside it Left, Right, Home and End belong to the
 /// widget.
 struct FollowsScroll {};
+
+/// Scrolls a container by `steps` of its wheelStep (x > 0: right, y > 0: down), smoothly where
+/// it does. Returns whether it could go that way.
+bool scrollBySteps(flecs::entity container, glm::vec2 steps);
 
 /// Places, sizes and shows/hides a container's ScrollbarTrack children (called by layout).
 void placeScrollbarTracks(flecs::entity container, const ScrollContainer& scroll);

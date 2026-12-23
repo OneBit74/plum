@@ -1800,6 +1800,36 @@ The focus ring's look; defaults apply when it is not set.
 | `color` | `optional<vec4>` | unset | Unset: the theme's `Focus` color. |
 | `zOffset` | `float` | `100` | Added to the focused entity's z, so the ring draws above it. |
 
+#### `FocusNavigation`
+
+**world singleton** · `ecs/focus.hpp`
+
+Moving the focus to the control next to the focused one, as another way than Tab; defaults
+apply when it is not set.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `arrowKeys` | `bool` | `false` | The arrow keys (without modifiers, also held) do it. |
+
+```cpp
+world.set<plum::FocusNavigation>({.arrowKeys = true});  // a game's menus
+```
+
+- The nearest control in the direction gets the focus, by where the controls are drawn (turned
+  and scaled ones too); nothing wraps at the edge. The controls are those Tab stops at: no
+  hidden, disabled or `OutOfTabOrder` ones. With nothing focused, the first visible one takes it.
+- Controls that use an arrow themselves keep it: text fields, lists, trees, radio groups, tab
+  bars, menus, dropdowns; Tab leaves them. Your own do by setting `KeyInput::handled`.
+- It looks in the `ScrollContainer` around the focused control first, then in its window, then in
+  everything. A control scrolled out of view there comes into view. A container without one in
+  that direction scrolls instead, to its end, before the focus leaves it; elsewhere arrows no
+  longer scroll (PageUp, PageDown, Home, End and the wheel do). What only another container has
+  scrolled away is not gone to.
+- An open modal keeps the focus inside.
+
+`FocusManager::moveFocus(root, FocusDirection::Right)` does the same from code, whatever the
+setting, and returns whether anything moved (`ui.focus()` is the main window's manager).
+
 #### `KeyboardShortcuts`
 
 **world singleton** · `ecs/focus.hpp`

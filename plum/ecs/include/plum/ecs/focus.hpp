@@ -2,6 +2,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
@@ -94,6 +95,20 @@ struct KeyboardShortcuts {
 [[nodiscard]] ShortcutStyle shortcutStyleOf(const flecs::world& world);
 void setShortcutStyle(flecs::world& world, ShortcutStyle style);
 
+/// Moving the focus to the control next to it (a world singleton; defaults apply when it is
+/// not set).
+struct FocusNavigation {
+  /// The arrow keys do it, as an addition to Tab, when the focused control has no use for
+  /// them (and is no text field): see FocusManager::moveFocus(). They then scroll only where
+  /// there is no control to go to.
+  bool arrowKeys{false};
+};
+
+enum class FocusDirection : std::uint8_t { Left,
+                                           Right,
+                                           Up,
+                                           Down };
+
 void registerFocusComponents(flecs::world& world);
 
 /// Keyboard focus for one scene: Tab / Shift+Tab move through Focusable, visible entities
@@ -115,13 +130,20 @@ class FocusManager {
   /// come to the front, as for a press: Tab into a window behind another raises it.
   void focus(flecs::entity entity);
   [[nodiscard]] flecs::entity focused() const { return focused_; }
+  /// Moves the focus to the nearest control in a direction, as they are drawn, without
+  /// wrapping; the entities Tab stops at count. It looks among the controls in the scroll
+  /// container around the focused one first, then in the window, then in all of `root`; a
+  /// container without one scrolls that way as far as it goes. Inside a modal it stays
+  /// there. With nothing focused the first visible control takes the focus. Returns whether
+  /// anything moved. Positions are those of the last updateWorldTransforms().
+  bool moveFocus(flecs::entity root, FocusDirection direction);
   /// The window lost the keyboard: a key held since before (Alt+Tab) was not for it.
   void windowLostKeyboard() { altHeld_ = false; }
   /// The focus ring entity (invalid before the first update).
   [[nodiscard]] flecs::entity ring() const { return ring_; }
 
  private:
-  void moveFocus(flecs::entity root, bool backwards);
+  void moveInTabOrder(flecs::entity root, bool backwards);
   void updateRing(const flecs::world& world);
   void followModals(flecs::entity modal);
 
