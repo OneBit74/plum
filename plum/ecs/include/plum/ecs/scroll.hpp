@@ -111,6 +111,11 @@ namespace detail {
 /// Draggable): the containers around it scroll at their edges as for Dragging.
 struct ScrollsAtEdges {};
 
+/// Tag on a widget that moves in itself by Up, Down, PageUp, PageDown, Home and End (a
+/// ListView): while the focus is in it, the containers around it do not scroll by those keys
+/// too. The widget scrolls to where it goes.
+struct TakesScrollKeys {};
+
 /// Places, sizes and shows/hides a container's ScrollbarTrack children (called by layout).
 void placeScrollbarTracks(flecs::entity container, const ScrollContainer& scroll);
 }  // namespace detail

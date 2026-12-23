@@ -41,6 +41,7 @@ add_executable(plum_tests
   more_widgets_test.cpp
   tree_view_test.cpp
   virtual_rows_test.cpp
+  list_view_test.cpp
   clone_test.cpp
   templates_test.cpp
   behaviors_test.cpp

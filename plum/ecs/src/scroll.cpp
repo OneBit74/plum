@@ -80,6 +80,16 @@ std::vector<flecs::entity> containersAround(flecs::entity entity) {
   return out;
 }
 
+// Whether `entity` is in a widget that goes its own way by the scrolling keys.
+bool insideTaker(flecs::entity entity) {
+  for (flecs::entity e = entity; alive(e); e = e.parent()) {
+    if (e.has<detail::TakesScrollKeys>()) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Moves the offset (or, when smoothing, the animation target) to `destination`, clamped.
 // Returns whether anything changed.
 bool scrollTo(ScrollContainer& scroll, glm::vec2 destination, bool smooth) {
@@ -188,6 +198,7 @@ void registerScrollComponents(flecs::world& world) {
   world.component<ScrollContainer>().add<MakesParts>();  // its scrollbar tracks
   world.component<ScrollIntoView>();
   world.component<detail::ScrollsAtEdges>();
+  world.component<detail::TakesScrollKeys>();
   world.component<ScrollbarTrack>();
   // Every scroll container gets its two scrollbar tracks as children; layout places them.
   world.observer().with<ScrollContainer>().event(flecs::OnAdd).each([](flecs::entity container) {
@@ -410,6 +421,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     const flecs::entity modal = activeModal(root);
     std::erase_if(chain, [&](flecs::entity e) { return blockedByModal(e, modal); });
     const bool mac = shortcutStyleOf(root.world()) == ShortcutStyle::Mac;
+    const bool taken = focusAlive && insideTaker(focused);
     for (const InputEvent& event : events) {
       const auto* key = std::get_if<KeyEvent>(&event);
       if (key == nullptr || key->action == KeyAction::Release || key->modifiers.control ||
@@ -422,6 +434,9 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
           continue;
         }
         pressed = pressed == Key::Up ? Key::Home : Key::End;
+      }
+      if (taken && pressed != Key::Left && pressed != Key::Right) {
+        continue;
       }
       const ScrollContainer& inner = chain.front().get<ScrollContainer>();
       const float arrowStep = inner.wheelStep * heldFactor(*key, seconds);

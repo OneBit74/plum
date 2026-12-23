@@ -45,7 +45,8 @@ TEST(GuideExamplesTest, TheGuideShowsTheExamplesCode) {
     ASSERT_TRUE(blocks.contains(example.name)) << "no <!-- guide-example --> block in the guide";
     EXPECT_EQ(blocks.at(example.name), snippets.at(example.name))
         << "the guide's code differs from the example: run guide_images (see docs/examples)";
-    EXPECT_TRUE(std::filesystem::exists(kGuide.parent_path() / "images" / (example.name + ".png")));
+    EXPECT_NE(std::filesystem::exists(kGuide.parent_path() / "images" / (example.name + ".png")), example.pictureToCome)
+        << "no picture: run guide_images; there is one now: take pictureToCome out of the example";
   }
   EXPECT_EQ(blocks.size(), plum::guide::examples().size()) << "a guide block without an example";
 }

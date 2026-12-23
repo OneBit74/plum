@@ -435,7 +435,7 @@ TEST_F(SandboxTest, MarkersArriveByTransitionAndSpring) {
 
 TEST_F(SandboxTest, AListBoundToAStateAddsSortsAndRemovesByKey) {
   galleryPage(6, "List");
-  press(Key::Tab);
+  press(Key::Tab, {}, 2);  // To-do or 10000 rows, the field
   type(U"Eggs");
   press(Key::Enter);
   expectReport("list added Eggs");
@@ -448,6 +448,28 @@ TEST_F(SandboxTest, AListBoundToAStateAddsSortsAndRemovesByKey) {
   press(Key::Tab);
   press(Key::Enter);
   expectReport("list removed Apples");
+}
+
+TEST_F(SandboxTest, AListOf10000RowsIsSelectedInByPointerAndKeyboard) {
+  galleryPage(6, "List");
+  click(at("ListChoice", {-1.0F, 0.0F}) + glm::vec2{80, 0});
+  expectReport("list page 10000 rows");
+  frames(2);
+  click(at("LongList", {0.0F, -1.0F}) + glm::vec2{0, 12});
+  expectReport("long list 1 selected, at 1$");
+  press(Key::Down, {.shift = true}, 2);
+  expectReport("long list 3 selected, at 3$");
+  press(Key::End);
+  expectReport("long list 1 selected, at 10000$");
+  press(Key::Enter);
+  expectReport("long list opened 10000$");
+  click("LongListJump");
+  expectReport("long list to 5000");
+  frames(60);  // it scrolls there smoothly
+  click("LongList");
+  expectReport("long list 1 selected, at (499\\d|500\\d)$");
+  click(at("LongListModes", {-1.0F, 0.0F}) + glm::vec2{8, 0});
+  expectReport("long list selection mode 0");
 }
 
 TEST_F(SandboxTest, ATemplateChangeReachesEveryCardMadeFromIt) {

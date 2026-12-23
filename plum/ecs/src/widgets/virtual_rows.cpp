@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/components.hpp"
@@ -67,6 +68,31 @@ SlotRange slotsInView(flecs::entity container, float rowHeight) {
   return {.first = std::max(first, std::ptrdiff_t{0}), .end = std::max(end, std::ptrdiff_t{0})};
 }
 
+RowsInView rowsInView(flecs::entity container, flecs::entity firstChild, float rowHeight) {
+  const ScrollContainer* scroll = nullptr;
+  for (flecs::entity e = container; scroll == nullptr && e.is_valid() && e.id() != 0; e = e.parent()) {
+    if (const ScrollContainer* around = e.try_get<ScrollContainer>(); around != nullptr && around->vertical) {
+      scroll = around;
+    }
+  }
+  if (scroll == nullptr) {
+    return {.page = std::numeric_limits<std::ptrdiff_t>::max()};  // everything is shown
+  }
+  const std::optional<glm::vec2> span = firstChild.is_valid() ? viewedSpan(firstChild) : std::nullopt;
+  if (!span || rowHeight <= 0.0F) {
+    return {.slots = {.first = 0, .end = static_cast<std::ptrdiff_t>(kFirstRows)}};
+  }
+  const LayoutContainer* layout = container.try_get<LayoutContainer>();
+  const float pitch = rowHeight + (layout != nullptr ? layout->gap : 0.0F);
+  const auto slot = [](float place) { return static_cast<std::ptrdiff_t>(place); };
+  // Half a pixel of rounding: far down a long list positions are not exact.
+  const std::ptrdiff_t whole = slot(std::ceil((span->x - 0.5F) / pitch));
+  return {.slots = {.first = std::max(slot(std::floor(span->x / pitch)) - kOverscanRows, std::ptrdiff_t{0}),
+                    .end = std::max(slot(std::ceil(span->y / pitch)) + kOverscanRows, std::ptrdiff_t{0})},
+          .first = static_cast<std::size_t>(std::max(whole, std::ptrdiff_t{0})),
+          .page = static_cast<std::size_t>(std::max(slot(std::floor((scroll->viewport.y + 0.5F) / pitch)), std::ptrdiff_t{1}))};
+}
+
 float measuredRowHeight(std::span<const flecs::entity> rows) {
   for (const flecs::entity row : rows) {
     if (const LayoutRect* rect = row.try_get<LayoutRect>(); rect != nullptr && rect->size.y > 0.0F) {
@@ -76,17 +102,22 @@ float measuredRowHeight(std::span<const flecs::entity> rows) {
   return 0.0F;
 }
 
-flecs::entity childWithFocus(flecs::entity container) {
+flecs::entity childWith(flecs::entity container, flecs::id_t tag, flecs::entity* holder) {
   flecs::entity found;
-  container.world().query_builder().with<Focused>().build().each([&](flecs::entity focused) {
-    for (flecs::entity e = focused; !found.is_valid() && e.id() != 0; e = e.parent()) {
+  container.world().query_builder().with(tag).build().each([&](flecs::entity tagged) {
+    for (flecs::entity e = tagged; !found.is_valid() && e.id() != 0; e = e.parent()) {
       if (e.parent() == container) {
         found = e;
+        if (holder != nullptr) {
+          *holder = tagged;
+        }
       }
     }
   });
   return found;
 }
+
+flecs::entity childWithFocus(flecs::entity container) { return childWith(container, container.world().id<Focused>()); }
 
 void placeVirtualRows(flecs::entity container, const VirtualRows& made) { placeRows(container, made.children, made.removed); }
 

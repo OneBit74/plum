@@ -37,7 +37,7 @@ addToLibrary({
                  'aria-expanded', 'aria-selected', 'aria-valuenow', 'aria-valuemin', 'aria-valuemax',
                  'aria-valuetext', 'aria-disabled', 'aria-modal', 'aria-multiline', 'aria-level', 'aria-orientation',
                  'aria-posinset', 'aria-setsize', 'aria-rowcount', 'aria-colcount', 'aria-rowindex', 'aria-colindex',
-                 'aria-sort', 'tabindex'],
+                 'aria-sort', 'aria-multiselectable', 'tabindex'],
 
     element: function(id) {
       let el = this.nodes.get(id);
@@ -117,6 +117,7 @@ addToLibrary({
       }
       if (node.disabled) set('aria-disabled', 'true');
       if (node.modal) set('aria-modal', 'true');
+      if (node.multiselectable) set('aria-multiselectable', 'true');
       // Focusable by screen readers and the engine, never by Tab (the engine has its own order).
       if (node.focusable) set('tabindex', '-1');
       const [x0, y0, x1, y1] = node.bounds;

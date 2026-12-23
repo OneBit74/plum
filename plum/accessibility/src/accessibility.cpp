@@ -96,6 +96,7 @@ std::string toJson(const AccessTreeUpdate& changes, const std::string& title) {
     flag("vertical", n.vertical);
     flag("disabled", n.disabled);
     flag("modal", n.modal);
+    flag("multiselectable", n.multiselectable ? std::optional{true} : std::nullopt);
     flag("focusable", std::ranges::find(n.actions, AccessAction::Focus) != n.actions.end() ||
                           std::ranges::find(n.actions, AccessAction::Click) != n.actions.end());
     const auto number = [&out](const char* key, const auto& value) {
@@ -314,6 +315,9 @@ accesskit_node* toAccessKit(const AccessNode& n, std::string_view title) {
   }
   if (n.selected) {
     accesskit_node_set_selected(node, *n.selected);
+  }
+  if (n.multiselectable) {
+    accesskit_node_set_multiselectable(node);
   }
   setPlace(node, n);
   if (n.live != AccessLive::Off) {  // else as the node around it

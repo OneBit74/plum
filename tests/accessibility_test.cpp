@@ -10,6 +10,7 @@
 #include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/list_view.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
@@ -364,6 +365,59 @@ TEST_F(AccessibilityTest, TreeItemsSayWhereTheyStandAmongTheirSiblings) {
   }
   // Leek is hidden: no row, no node.
   EXPECT_EQ(places, (std::vector<std::string>{"Fruit 1/3", "Apple 1/2", "Seed 1/1", "Pear 2/2", "Vegetables 2/3", "Bread 3/3"}));
+}
+
+// A list of 1000 names with rows only for those in view, for the readers.
+TEST_F(AccessibilityTest, AListViewTellsPlacesAmongAllItemsAndWhatIsSelected) {
+  const plum::State<std::vector<int>> items;
+  items.mutate([](std::vector<int>& v) {
+    for (int i = 0; i < 1000; ++i) {
+      v.push_back(i);
+    }
+  });
+  const flecs::entity list =
+      plum::spawn(root, plum::Transform2D{}, plum::LayoutContainer{.direction = plum::LayoutDirection::Column},
+                  plum::LayoutItem{plum::SizeRule::fixed(300), plum::SizeRule::fixed(200)},
+                  plum::ScrollContainer{.smooth = false}, plum::ListView{.rowHeight = 20.0F});
+  const auto makeRow = [](flecs::entity rows, const plum::State<int>& item) {
+    const flecs::entity row = plum::spawn(rows, plum::LayoutContainer{});
+    plum::makeLabel(row, "Name " + std::to_string(item.peek() + 1));
+    if (item.peek() == 1) {
+      plum::makeButton(row, "Call");
+    }
+    return row;
+  };
+  plum::bindList(list, items, [](int i) { return i; }, makeRow);
+  frame();
+  const auto nodeOf = [&](int i) { return access.tree[plum::listRow(list, static_cast<std::uint64_t>(i)).id()]; };
+  access.connect();
+  frame();
+  EXPECT_EQ(nodeOf(0).role, AccessRole::ListItem);
+  EXPECT_EQ(place(nodeOf(0)), "Name 1 1/1000");
+  EXPECT_FALSE(nodeOf(0).selected.has_value());
+  EXPECT_FALSE(nodeOf(1).children.empty()) << "the button in it is a node of its own";
+
+  list.ensure<plum::ListView>().selection = {.mode = plum::SelectionMode::Multiple, .keys = {500}, .current = 500};
+  list.modified<plum::ListView>();
+  frame();
+  frame();
+  EXPECT_EQ(nodeOf(500).role, AccessRole::ListBoxOption);
+  EXPECT_EQ(place(nodeOf(500)), "Name 501 501/1000");
+  EXPECT_EQ(nodeOf(500).selected, true);
+  EXPECT_EQ(nodeOf(499).selected, false);
+  bool found = false;
+  for (const AccessNode& n : tree()) {
+    if (n.role == AccessRole::ListBox) {
+      found = true;
+      EXPECT_TRUE(n.multiselectable);
+      EXPECT_EQ(n.setSize, 1000);
+    }
+  }
+  EXPECT_TRUE(found);
+  // The reader's click selects.
+  access.actions = {{.action = AccessAction::Click, .target = plum::listRow(list, 499).id()}};
+  frame();
+  EXPECT_EQ(list.get<plum::ListView>().selection.keys, std::vector<std::uint64_t>{499});
 }
 
 // A tree of 1000 items in a list 200 px high, with rows only for those in view.

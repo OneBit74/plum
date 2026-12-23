@@ -638,8 +638,8 @@ in the same commit (see `CLAUDE.md`).
   tested in the arrow's own coordinates (inverse world transform against its laid-out rect,
   the row's full height) inside the row's `Click` handler, so a press on the arrow still
   focuses the row (the arrow is not a separate `Interactive`).
-- **Virtualized rows** (`widgets/virtual_rows.hpp`; used by the tree view, meant for lists and
-  tables too). Inside a vertical scroll
+- **Virtualized rows** (`widgets/virtual_rows.hpp`; used by the tree view and `ListView`, meant
+  for tables too). Inside a vertical scroll
   container, the items (a tree's visible ones) are slots of one row height `h` (measured from
   a laid-out row; the tree keeps it per text size) and the container's `gap` apart. The view in the rows' container's own
   coordinates is the sum of the `Transform2D` positions from it up to the scroll container
@@ -659,7 +659,25 @@ in the same commit (see `CLAUDE.md`).
   A dragged row is the focused one, so it lasts while the list scrolls under the drag; drops
   look only inside the view, not at the extra rows.
   Without a known `h` (the first update) the first 32 slots are made; the widgets' layout
-  rounds measure them in the same frame.
+  rounds measure them in the same frame. Building goes over the slots with rows only, never
+  over the empty runs: O(rows log rows), given a lookup of slots by key.
+- **List view** (`widgets/list_view.cpp`, `list_view.hpp`). A step of `updateWidgets`, before
+  all other widgets (rows may hold any), not a binding: bindings run before scrolling. The
+  items' keys are read once per change of the list's State into `ItemKeys`
+  (`widgets/item_keys.hpp`), O(items): slot -> key is the vector itself, key -> slot a binary
+  search when the keys rise, else a hash map; equal keys are told apart by their count.
+  Everything else is per visible row. Each step first writes rows' own changes back (as in
+  `bindEach`: the list wins when it changed itself), then finds the view (`rowsInView`,
+  which also allows content before the rows and the container scrolling itself) and compares
+  it, the row height, the selection and the theme's tint with the last build's; without a
+  difference it ends there. A new row's bindings are run at once
+  (`detail::runBindingsIn`), and the widgets' layout rounds place it: complete in the same
+  frame. The measured height stays while some row has it, else it is measured anew.
+- **Item selection** (`selection.hpp`). Keys, a current item and an anchor. A range is found by
+  two linear searches in the items' order; adding a range and select all go through a hash set:
+  O(items). The list keeps a sorted copy of the chosen keys, made when they change
+  (O(k log k)), and asks it with a binary search per row; noticing a change compares the keys,
+  O(k) per frame.
 - **Copying a subtree** (`clone.cpp`). Depth first: each entity's ids are copied with
   flecs' copy hooks (`ecs_set_id` with the source's value; tags added), skipping `ChildOf`
   and names, flecs' own components, the engine's internal and event types and computed tags

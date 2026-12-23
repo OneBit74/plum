@@ -19,7 +19,7 @@ set(core
 set(services
   access_kinds accessibility clone clone_detail core_reflection describe native_window persist_kinds
   persistence reflection undo value_json widget_kind)
-set(widgets widgets)
+set(widgets widgets list_view selection)
 set(templates
   behaviors behaviors_detail template_file template_folder template_nodes template_types
   template_update template_writer templates templates_reflection)

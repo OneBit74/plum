@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 #include <limits>
+#include <numeric>
 #include <span>
 #include <utility>
 #include <vector>
@@ -14,8 +15,10 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/list_view.hpp"
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -224,6 +227,23 @@ TEST_F(PersistenceTest, AScrollOffsetThatContentNeverReachesScrollsAsFarAsItCanA
   frame(10.0F + kScrollWaitSeconds);
   EXPECT_FALSE(list.has<PendingScroll>());
   EXPECT_EQ(list.get<ScrollContainer>().offset, (glm::vec2{0, 100}));
+}
+
+// A list knows its full height with its first rows: the place comes back at once.
+TEST_F(PersistenceTest, AListViewComesBackWhereItWasScrolledTo) {
+  SettingsStore store;
+  store.set("list/scroll", glm::vec2{0, 8000});
+  ui.setSettings(&store);
+  const State<std::vector<int>> items{std::vector<int>(1000, 0)};
+  items.mutate([](std::vector<int>& v) { std::ranges::iota(v, 0); });
+  const flecs::entity list =
+      spawn(root, Transform2D{}, LayoutContainer{.direction = LayoutDirection::Column},
+            LayoutItem{SizeRule::fixed(100), SizeRule::fixed(100)}, ScrollContainer{.smooth = false}, Persist{"list"});
+  bindList(list, items, [](int i) { return i; }, [](flecs::entity rows, const State<int>&) { return spawn(rows, LayoutItem{SizeRule::fixed(50), SizeRule::fixed(20)}); });
+  frame(0.0F);
+  frame(1.0F);
+  EXPECT_EQ(list.get<ScrollContainer>().offset, (glm::vec2{0, 8000}));
+  EXPECT_TRUE(listRow(list, 402).is_valid());
 }
 
 TEST_F(PersistenceTest, AScrollOffsetIsGivenUpWhenTheUserScrollsFirst) {

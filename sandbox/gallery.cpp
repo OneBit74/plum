@@ -9,7 +9,8 @@
 // tags that wrap into lines, percentage widths and a button pushed to the end. Screen
 // reader: what VoiceOver sees (the focused node), a described image and a hidden decoration.
 // List: a to-do list whose rows follow a State<std::vector<Item>> by key (bindEach): add,
-// check off, delete and sort; kept rows keep their focus. Animation: markers following a
+// check off, delete and sort; kept rows keep their focus; and a list of 10000 rows that
+// makes only those in view (bindList), with the three kinds of selection. Animation: markers following a
 // new value (Transition, Spring), a tween with a chosen easing, a spinner. Paths: a
 // B-spline through draggable handles drawn as a tapered gradient stroke, a chain, a rope or
 // dots; a translucent zigzag with the chosen join; a filled closed spline. Snapping: boxes
@@ -41,9 +42,11 @@
 #include "plum/ecs/bindings.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
+#include "plum/ecs/list_view.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
+#include "plum/ecs/selection.hpp"
 #include "plum/ecs/template_file.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
@@ -477,9 +480,7 @@ struct TodoItem {
   bool operator==(const TodoItem&) const = default;
 };
 
-void listPage(flecs::entity tabs) {
-  const flecs::entity p = page(tabs);
-  hint(p, "Type and press Enter; check items off, delete them, sort.");
+void todoList(flecs::entity p) {
   const State<std::vector<TodoItem>> items{std::vector<TodoItem>{{1, "Milk"}, {2, "Bread"}, {3, "Apples"}}};
   const State<int> nextId{4};
 
@@ -547,6 +548,76 @@ void listPage(flecs::entity tabs) {
     const auto done = std::ranges::count_if(items.get(), &TodoItem::done);
     return std::to_string(items.get().size()) + " items, " + std::to_string(done) + " done";
   });
+}
+
+// 10000 rows, of which only those in view exist (bindList), with the three kinds of
+// selection: click, Ctrl/Cmd+click, Shift+click, the arrows, PageUp/PageDown, Home, End,
+// Ctrl/Cmd+A; Enter or a double click opens an item.
+void longList(flecs::entity p) {
+  const State<std::vector<TodoItem>> items;
+  items.mutate([](std::vector<TodoItem>& v) {
+    for (int i = 1; i <= 10000; ++i) {
+      v.push_back({i, "Item " + std::to_string(i)});
+    }
+  });
+  const State<int> mode{2};
+  const flecs::entity bar = spawn(p,
+                                  LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center});
+  const flecs::entity modes = spawn(bar,
+                                    RadioGroup{.options = {"None", "Single", "Multiple"},
+                                               .direction = LayoutDirection::Row,
+                                               .size = 13.0F},
+                                    LayoutItem{SizeRule::grow(), SizeRule::fit()},
+                                    Anchor{"LongListModes"});
+  bind(modes, &RadioGroup::selected, mode);
+  const flecs::entity list = spawn(p,
+                                   LayoutContainer{.direction = LayoutDirection::Column, .padding = {4, 4, 4, 4}, .align = LayoutAlign::Stretch},
+                                   LayoutItem{SizeRule::grow(), SizeRule::fixed(96)},
+                                   ScrollContainer{},
+                                   surface(ThemeColor::Field, ThemeRadius::Control),
+                                   ListView{},
+                                   Anchor{"LongList"});
+  bindWith<ListView>(list, [mode](ListView& view) {
+    const auto wanted = static_cast<SelectionMode>(mode.get());
+    if (view.selection.mode != wanted) {
+      view.selection = {.mode = wanted};
+      report("long list selection mode %d", mode.get());
+    }
+  });
+  const auto makeRow = [](flecs::entity parent, const State<TodoItem>& item) {
+    const flecs::entity row = spawn(parent, LayoutContainer{.padding = {6, 2, 6, 2}});
+    bindText(makeLabel(row, "", 13.0F), [item] { return item.get().title; });
+    return row;
+  };
+  bindList(list, items, [](const TodoItem& i) { return i.id; }, makeRow);
+  list.observe<ListSelectionChanged>([](flecs::entity self, ListSelectionChanged& changed) {
+    report("long list %zu selected, at %zu", self.get<ListView>().selection.keys.size(), changed.index + 1);
+  });
+  list.observe<ListActivated>([](ListActivated& opened) { report("long list opened %zu", opened.index + 1); });
+  makeButton(bar, "To 5000", {.textSize = 13.0F, .padding = {8, 3, 8, 3}})
+      .set<Anchor>({"LongListJump"})
+      .observe<Click>([list](Click&) {
+        scrollToItem(list, itemKey(5000));
+        report("long list to 5000");
+      });
+}
+
+void listPage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  const State<int> shown{0};
+  const flecs::entity choice = spawn(p,
+                                     RadioGroup{.options = {"To-do", "10000 rows"}, .direction = LayoutDirection::Row, .size = 13.0F},
+                                     Anchor{"ListChoice"});
+  bind(choice, &RadioGroup::selected, shown);
+  choice.observe<SelectionChanged>([](SelectionChanged& changed) {
+    report("list page %s", changed.index == 0 ? "to-do" : "10000 rows");
+  });
+  const std::array<void (*)(flecs::entity), 2> build{todoList, longList};
+  for (int i = 0; i < 2; ++i) {
+    const flecs::entity part = page(p);
+    bindShown(part, [shown, i] { return shown.get() == i; });
+    build.at(static_cast<std::size_t>(i))(part);
+  }
 }
 
 }  // namespace

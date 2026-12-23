@@ -19,6 +19,8 @@
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/list_view.hpp"
+#include "plum/ecs/selection.hpp"
 #include "plum/ecs/modal.hpp"
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/reflection.hpp"
@@ -746,6 +748,56 @@ flecs::entity recipeList(flecs::entity root) {
   return window;
 }
 
+struct Message {
+  int id{0};
+  std::string subject{};
+  friend bool operator==(const Message&, const Message&) = default;
+};
+
+flecs::entity recipeLongList(flecs::entity root) {
+  // guide:begin recipe-long-list
+  // 10000 items; only the rows in view exist.
+  const plum::State<std::vector<Message>> messages;
+  messages.mutate([](std::vector<Message>& v) {
+    for (int i = 1; i <= 10000; ++i) {
+      v.push_back({i, "Message " + std::to_string(i)});
+    }
+  });
+  const plum::State<plum::ItemSelection> selection{{.mode = plum::SelectionMode::Multiple}};
+
+  const flecs::entity window =
+      plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .title = "Messages"});
+  const flecs::entity list = plum::spawn(
+      window,
+      plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .align = plum::LayoutAlign::Stretch},
+      plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fixed(140)},
+      plum::ScrollContainer{});
+  const auto makeRow = [](flecs::entity rows, const plum::State<Message>& message) {
+    const flecs::entity row = plum::spawn(rows, plum::LayoutContainer{.padding = {8, 4, 8, 4}});
+    plum::bindText(plum::makeLabel(row, ""), [message] { return message.get().subject; });
+    return row;
+  };
+  // The same as bindEach, with rows for what is in view.
+  plum::bindList(list, messages, [](const Message& m) { return m.id; }, makeRow);
+  plum::bind(list, &plum::ListView::selection, selection);
+
+  const flecs::entity status = plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim);
+  plum::bindText(status, [selection] { return std::to_string(selection.get().keys.size()) + " selected"; });
+  // Enter or a double click; what opening means is the application's.
+  list.observe<plum::ListActivated>([messages, status](plum::ListActivated& opened) {
+    plum::spawn(status.parent(), plum::TextVisual{.text = "Opened " + messages.peek()[opened.index].subject});
+  });
+  // Deleting the selected ones: the keyboard goes on from their place.
+  plum::makeButton(window, "Delete").observe<plum::Click>([messages, selection](plum::Click&) {
+    messages.mutate([&](std::vector<Message>& v) {
+      std::erase_if(v, [&](const Message& m) { return plum::isSelected(selection.peek(), plum::itemKey(m.id)); });
+    });
+    selection.mutate([](plum::ItemSelection& s) { s.keys.clear(); });
+  });
+  // guide:end
+  return window;
+}
+
 flecs::entity recipeModal(flecs::entity root) {
   flecs::world world = root.world();
   // guide:begin recipe-modal
@@ -955,6 +1007,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-modal", .title = "A modal dialog over a status label", .build = recipeModal},
       {.name = "recipe-bindings", .title = "Audio settings kept in States", .build = recipeBindings},
       {.name = "recipe-list", .title = "Errands kept in a State, one row per item", .build = recipeList},
+      {.name = "recipe-long-list", .title = "A list of 10000 messages with several selected", .build = recipeLongList, .pictureToCome = true},
   };
   return all;
 }

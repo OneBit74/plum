@@ -38,6 +38,9 @@ struct Click {
   glm::vec2 position{0.0F};  // logical pixels
   /// Set by an observer to stop the event from bubbling to the entity's ancestors.
   bool handled{false};
+  /// Held at the release (Shift+click, Ctrl+click), or with the key that activated a focused
+  /// entity. None for a screen reader's click.
+  KeyModifiers modifiers{};
 };
 
 /// Event: the middle button was pressed and released on the entity (a Tabs' tab asks to be
@@ -370,7 +373,7 @@ class PointerInteraction {
 
  private:
   void press(flecs::entity root, glm::vec2 at);
-  void release(flecs::entity root, glm::vec2 at);
+  void release(flecs::entity root, glm::vec2 at, const KeyModifiers& modifiers);
   void updateDrag(glm::vec2 pointer);
   void endDrag(flecs::entity dropTarget = {}, flecs::entity snapPoint = {});
   void setDropHover(flecs::entity target);

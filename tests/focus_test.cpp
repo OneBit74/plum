@@ -149,6 +149,16 @@ TEST_F(FocusTest, EnterAndSpaceActivateFocusedButtons) {
   EXPECT_EQ(clicks, 2);  // repeats do not activate
 }
 
+TEST_F(FocusTest, AClickSaysWhichKeysWereHeld) {
+  std::vector<bool> shift;
+  field({50, 50}).observe<plum::Click>([&](plum::Click& click) { shift.push_back(click.modifiers.shift); });
+  frame({press(Key::Tab), press(Key::Enter), KeyEvent{Key::Space, KeyAction::Press, {.shift = true}}});
+  plum::updateWorldTransforms(root);
+  pointer.update(root, {.position = {50, 50}, .primaryDown = true, .inside = true});
+  pointer.update(root, {.position = {50, 50}, .inside = true, .modifiers = {.shift = true}});
+  EXPECT_EQ(shift, (std::vector<bool>{false, true, true}));
+}
+
 TEST_F(FocusTest, TextEntitiesReceiveEnterAndSpaceAsInput) {
   const flecs::entity input = field({50, 50}).add<plum::AcceptsText>();
   int clicks = 0;
