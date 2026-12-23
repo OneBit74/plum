@@ -190,18 +190,29 @@ async function tap(x, y) {
   await mouse('mouseReleased', x, y);
   await frames();
 }
-// Two clicks as few frames apart as the engine needs to tell them apart: they must come
-// within 0.4 s of its clock, so this works with frames up to about 180 ms.
+// Two clicks as few frames apart as the engine needs to tell them apart. They must come within
+// 0.4 s of its clock, which works with frames up to about 180 ms. A busy machine may have a
+// slower one just then: clicks that were too far apart to count are made again. A double click
+// made in time is not, whatever came of it.
 async function doubleClick(x, y) {
   await move(x, y);
-  for (let i = 0; i < 2; ++i) {
-    buttons = 1;
-    mouse('mousePressed', x, y);
-    buttons = 0;
-    await mouse('mouseReleased', x, y);
-    await frames(2);
+  for (let attempt = 0; attempt < 5; ++attempt) {
+    const start = performance.now();
+    for (let i = 0; i < 2; ++i) {
+      buttons = 1;
+      mouse('mousePressed', x, y);
+      buttons = 0;
+      await mouse('mouseReleased', x, y);
+      await frames(i === 0 ? 2 : 1);
+    }
+    const took = performance.now() - start;  // the engine saw them this far apart at most
+    await frames();
+    if (took < 400) {
+      return;
+    }
+    console.log(`note: a double click took ${Math.round(took)} ms, once more`);
+    await sleep(600);
   }
-  await frames();
 }
 async function key(keyName, code, vk, text) {
   await send('Input.dispatchKeyEvent', { type: 'keyDown', key: keyName, code, text, windowsVirtualKeyCode: vk, nativeVirtualKeyCode: vk });
