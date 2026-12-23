@@ -2,7 +2,7 @@
 // Measures a realistic application screen: per-phase CPU time of the frame loop, draw calls,
 // quads and shaped-run cache hits. Needs a GPU (the window stays hidden), like guide_images:
 //
-//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll] [ui] [list] [inspector]
+//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll] [ui] [list|table] [inspector]
 //
 // The screen: a sidebar of navigation buttons, a toolbar (title, dropdown, search field,
 // buttons), a scrolling list of `rows` rows (default 200; each a box with a name, a detail
@@ -19,7 +19,8 @@
 // endFrame() waits for vsync, so its time is reported apart from the CPU phases.
 //
 // "list" (implies "ui") makes the list a ListView: rows only for what is in view, so 10000
-// and 100000 rows should cost about the same.
+// and 100000 rows should cost about the same. "table" (also) makes it a TableView of six
+// columns, one with a button.
 //
 // "inspector" (implies "ui"; needs a build with PLUM_DEV_TOOLS, e.g. the release preset
 // configured with -DPLUM_DEV_TOOLS=ON) turns dev mode on and expands the Inspector's whole
@@ -54,6 +55,7 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/selection.hpp"
+#include "plum/ecs/table_view.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/ui.hpp"
@@ -123,8 +125,29 @@ flecs::entity buildListRow(flecs::entity list, int i, flecs::entity& status) {
   return item;
 }
 
-// `virtualized`: the rows are a ListView's, made for what is in view.
-Screen buildScreen(flecs::entity root, int rows, bool virtualized) {
+// What the rows are: entities for all of them, or those of a ListView or a TableView, made for
+// what is in view.
+enum class Rows : std::uint8_t { All,
+                                 List,
+                                 Table };
+
+// Six columns, one with a button; `list` becomes what scrolls the rows.
+void buildTable(flecs::entity content, std::vector<int> numbers, flecs::entity& table) {
+  table = content.world().entity().child_of(content).set<LayoutItem>({.width = SizeRule::grow(), .height = SizeRule::grow()}).set<BoxVisual>({}).set<Themed>({.box = ThemeColor::Surface, .radius = ThemeRadius::Window}).set<TableView>({.columns = {{.title = "Project", .width = SizeRule::grow(2), .sortable = true}, {.title = "Kind", .sortable = true}, {.title = "Member", .width = SizeRule::fixed(90)}, {.title = "Updated", .width = SizeRule::fixed(80), .align = LayoutJustify::End}, {.title = "Done", .width = SizeRule::fixed(60), .align = LayoutJustify::End}, {.title = "", .width = SizeRule::fixed(70), .resizable = false}}, .selection = {.mode = SelectionMode::Multiple}, .sort = {.column = 0}});
+  bindTable(
+      table, State<std::vector<int>>{std::move(numbers)}, [](int i) { return i; },
+      [](int i) { return "Project " + std::to_string(i + 1); },
+      [](int i) { return i % 3 == 0 ? "Website redesign" : i % 3 == 1 ? "Quarterly report"
+                                                                      : "Mobile app"; },
+      [](int i) { return "Member " + std::to_string(i % 17); },
+      [](int i) { return std::to_string(((i * 7) % 59) + 1) + " min"; },
+      [](int i) { return std::to_string((i * 37) % 100) + "%"; },
+      [](flecs::entity cell, const State<int>&) {
+        makeButton(cell, "Open", {.textSize = 13.0F, .padding = {10, 4, 10, 4}});
+      });
+}
+
+Screen buildScreen(flecs::entity root, int rows, Rows kind) {
   flecs::world world = root.world();
   Screen screen;
   screen.layoutRoot = world.entity().child_of(root)
@@ -159,21 +182,28 @@ Screen buildScreen(flecs::entity root, int rows, bool virtualized) {
   content.get_mut<LayoutContainer>().align = LayoutAlign::Stretch;
 
   // The list.
-  screen.list = column(content, {.width = SizeRule::grow(), .height = SizeRule::grow()}, 2.0F, {4, 4, 4, 4})
-                    .set<ScrollContainer>({})
-                    .set<BoxVisual>({})
-                    .set<Themed>({.box = ThemeColor::Surface, .radius = ThemeRadius::Window});
-  if (virtualized) {
-    std::vector<int> numbers(static_cast<std::size_t>(rows));
-    std::iota(numbers.begin(), numbers.end(), 0);
+  const auto numbers = [rows] {
+    std::vector<int> all(static_cast<std::size_t>(rows));
+    std::iota(all.begin(), all.end(), 0);
+    return all;
+  };
+  if (kind == Rows::Table) {
+    buildTable(content, numbers(), screen.list);
+  } else {
+    screen.list = column(content, {.width = SizeRule::grow(), .height = SizeRule::grow()}, 2.0F, {4, 4, 4, 4})
+                      .set<ScrollContainer>({})
+                      .set<BoxVisual>({})
+                      .set<Themed>({.box = ThemeColor::Surface, .radius = ThemeRadius::Window});
+  }
+  if (kind == Rows::List) {
     screen.list.set<ListView>({.selection = {.mode = SelectionMode::Multiple}});
     const auto makeRow = [](flecs::entity list, const State<int>& number) {
       flecs::entity status;
       return buildListRow(list, number.peek(), status);
     };
-    bindList(screen.list, State<std::vector<int>>{std::move(numbers)}, [](int i) { return i; }, makeRow);
+    bindList(screen.list, State<std::vector<int>>{numbers()}, [](int i) { return i; }, makeRow);
   }
-  for (int i = 0; i < rows && !virtualized; ++i) {
+  for (int i = 0; i < rows && kind == Rows::All; ++i) {
     flecs::entity status;
     buildListRow(screen.list, i, status);
     if (i == std::min(5, rows - 1)) {
@@ -264,27 +294,28 @@ int main(int argc, char** argv) {
     bool still = false;
     bool viaUi = false;  // "ui": UiSystem::update instead of the steps one by one
     bool inspector = false;
-    bool virtualized = false;  // "list": a ListView, which makes rows for what is in view
+    Rows kind = Rows::All;  // "list", "table"
     // What changes every frame (one of): "clock" (default), "row", "paragraph", "scroll".
     std::string_view change = "clock";
     for (int i = 3; i < argc; ++i) {
       still = still || std::string_view{argv[i]} == "static";
       viaUi = viaUi || std::string_view{argv[i]} == "ui";
       inspector = inspector || std::string_view{argv[i]} == "inspector";
-      virtualized = virtualized || std::string_view{argv[i]} == "list";
+      kind = std::string_view{argv[i]} == "list" ? Rows::List : std::string_view{argv[i]} == "table" ? Rows::Table
+                                                                                                     : kind;
       for (const std::string_view name : {"row", "paragraph", "scroll", "clock"}) {
         change = argv[i] == name ? name : change;
       }
     }
-    if (virtualized && change == "row") {
-      std::fprintf(stderr, "ui_bench: \"row\" changes a row that a \"list\" may not have\n");
+    if (kind != Rows::All && change == "row") {
+      std::fprintf(stderr, "ui_bench: \"row\" changes a row that a \"list\" or \"table\" may not have\n");
       return EXIT_FAILURE;
     }
     if (inspector && !dev::kAvailable) {
       std::fprintf(stderr, "ui_bench: \"inspector\" needs a build with PLUM_DEV_TOOLS=ON\n");
       return EXIT_FAILURE;
     }
-    viaUi = viaUi || inspector || virtualized;  // bindings run in UiSystem::update
+    viaUi = viaUi || inspector || kind != Rows::All;  // bindings run in UiSystem::update
     fruit::Injector<IRenderer, IWindow, IImageCache, IFontCache> injector(getComponent);
     IWindow& window = *injector.get<IWindow*>();
     IRenderer& renderer = *injector.get<IRenderer*>();
@@ -309,7 +340,9 @@ int main(int argc, char** argv) {
     const FontHandle font = fonts.load("fonts/Inter-Regular.ttf");
 
     const flecs::entity root = world.entity().set<Transform2D>({});
-    const Screen screen = buildScreen(root, rows, virtualized);
+    const Screen screen = buildScreen(root, rows, kind);
+    // What scrolls: a table makes that part in its first update.
+    flecs::entity scrolls = screen.list;
     if (inspector) {
       dev::setEnabled(*ui, true);
     }
@@ -338,6 +371,12 @@ int main(int argc, char** argv) {
       }
       char clockText[32];
       std::snprintf(clockText, sizeof clockText, "%.2f s", static_cast<double>(seconds));
+      if (kind == Rows::Table && scrolls == screen.list && tableHeader(screen.list, 0).is_valid()) {
+        screen.list.children([&](flecs::entity part) {
+          const ScrollContainer* scroll = part.try_get<ScrollContainer>();
+          scrolls = scroll != nullptr && scroll->vertical ? part : scrolls;
+        });
+      }
       if (!still && change == "clock") {
         screen.clock.get_mut<TextVisual>().text = clockText;
       } else if (!still && change == "row") {
@@ -346,8 +385,8 @@ int main(int argc, char** argv) {
         screen.paragraph.get_mut<TextVisual>().text =
             "Saved " + std::to_string(frame % 1000) + " changes automatically and shared them with everyone on the project. "
             "Archived projects stay searchable for a year before they are removed.";
-      } else if (!still && change == "scroll") {
-        ScrollContainer& view = screen.list.get_mut<ScrollContainer>();
+      } else if (!still && change == "scroll" && scrolls.has<ScrollContainer>()) {
+        ScrollContainer& view = scrolls.get_mut<ScrollContainer>();
         view.offset.y = view.target.y = static_cast<float>((frame * 3) % 1500);
       }
 
@@ -430,7 +469,7 @@ int main(int argc, char** argv) {
                 percentile(gpuTimes, 0.5), percentile(gpuTimes, 0.95));
     std::printf("draw calls %u (max %u), quads %u, atlas pages %u, GPU %.3f ms (last frame)\n", stats.drawCalls,
                 maxDrawCalls, stats.quads, stats.imagePages, static_cast<double>(stats.gpuMilliseconds));
-    const ScrollContainer& scroll = screen.list.get<ScrollContainer>();
+    const ScrollContainer& scroll = scrolls.get<ScrollContainer>();
     std::printf("list viewport %.0f x %.0f, content %.0f x %.0f\n", static_cast<double>(scroll.viewport.x),
                 static_cast<double>(scroll.viewport.y), static_cast<double>(scroll.content.x), static_cast<double>(scroll.content.y));
     if (inspector) {
