@@ -2,6 +2,7 @@
 // Tree view: rows for the visible items, kept per key; expand/collapse, selection, keyboard.
 #include "widget_parts.hpp"
 #include "../double_click.hpp"
+#include "access_kinds.hpp"
 #include "ascii.hpp"
 #include "virtual_rows.hpp"
 
@@ -707,6 +708,29 @@ void placeFocus(flecs::entity tree, const std::vector<flecs::entity>& rows, bool
   }
 }
 
+// --- Screen readers ---
+
+std::optional<AccessDescription> describeTree(flecs::entity tree, AccessBuild& /*build*/) {
+  return accessGroup(tree, AccessRole::Tree);
+}
+
+std::optional<AccessDescription> describeTreeRow(flecs::entity e, AccessBuild& /*build*/) {
+  const TreeRow& row = e.get<TreeRow>();
+  const TreeView* tree = widgetOf<TreeView>(e.parent());
+  const TreeItem* item = tree != nullptr ? itemAt(tree->items, row.index) : nullptr;
+  if (item == nullptr) {
+    return std::nullopt;
+  }
+  const auto index = static_cast<std::size_t>(row.index);
+  AccessDescription d = accessPressed(e, AccessRole::TreeItem, item->label);
+  d.node.selected = tree->selected == item->key;
+  d.node.level = item->depth + 1;
+  if (hasChildrenAt(tree->items, index)) {
+    d.node.expanded = treeExpanded(*tree, item->key);
+  }
+  return d;
+}
+
 }  // namespace
 
 bool treeExpanded(const TreeView& tree, std::uint64_t key) { return std::ranges::contains(tree.expanded, key); }
@@ -764,6 +788,11 @@ bool moveTreeItem(flecs::entity tree, std::uint64_t key, std::uint64_t target, T
 }
 
 namespace detail {
+
+void registerTreeAccess(flecs::world& world) {
+  addAccessKind(world, {.matches = isAccessKind<TreeView>, .describe = describeTree});
+  addAccessKind(world, {.matches = isAccessKind<TreeRow>, .describe = describeTreeRow});
+}
 
 void setUpTreeView(flecs::entity tree) {
   if (!tree.has<LayoutContainer>()) {

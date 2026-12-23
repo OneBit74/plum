@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 // Registration and updateWidgets(): runs every widget type each frame.
 #include "widget_parts.hpp"
-#include "widget_kind.hpp"
 
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstdint>
 
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/components.hpp"
@@ -24,32 +22,6 @@
 namespace plum {
 
 using namespace detail;  // the shared helpers and per-type steps (widget_parts.hpp)
-
-namespace {
-
-// What a widget's component is on: an entity that is the widget (a Slider), or any entity,
-// which gets something by it (a ContextMenu, a ResizeHandle).
-enum class WidgetUse : std::uint8_t { IsTheWidget, Attached };
-
-// Everything the engine has to know of a widget type, but for its step in updateWidgets()
-// (their order matters). `Ready`: its set-up marker.
-template <typename Widget, typename Ready>
-void registerWidget(flecs::world& world, WidgetUse use = WidgetUse::IsTheWidget) {
-  flecs::component<Widget> widget = world.component<Widget>();
-  widget.template add<MakesParts>();  // at set-up: copies make them again (cloneSubtree)
-  world.component<Ready>();
-  if (use == WidgetUse::IsTheWidget) {
-    widget.add(flecs::With, world.component<Transform2D>());
-    widget.template add<WidgetKind>();
-  }
-  // Marks WidgetsChanged whenever one is set or modified (the singleton exists from
-  // registration on: only its data changes, safe while an event is delivered).
-  world.observer<const Widget>().event(flecs::OnSet).each([](flecs::entity e, const Widget&) {
-    e.world().get_world().template ensure<WidgetsChanged>().pending = true;
-  });
-}
-
-}  // namespace
 
 void registerWidgetComponents(flecs::world& world) {
   world.component<WidgetKind>();
@@ -125,6 +97,10 @@ void registerWidgetComponents(flecs::world& world) {
   if (!world.has<TooltipState>()) {
     world.set<TooltipState>({});
   }
+  registerWidgetPersistence(world);
+  registerWidgetAccess(world);
+  registerTreeAccess(world);
+  registerTabPageAccess(world);  // last
 }
 
 namespace {

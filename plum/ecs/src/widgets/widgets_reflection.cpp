@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "describe.hpp"
+#include "widget_parts.hpp"
 #include "plum/ecs/widgets.hpp"
 
 namespace plum::detail {

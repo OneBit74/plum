@@ -94,8 +94,8 @@ target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/platfor
 target_link_libraries(plum_tests PRIVATE glfw)
 # The Inspector's internals (entity_tree_test.cpp).
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/dev/src)
-# The ECS module's internal helpers (entity_tree_walk_test.cpp, value_json_test.cpp;
-# virtual_rows_test.cpp).
+# The ECS module's internal helpers (entity_tree_walk_test.cpp, value_json_test.cpp,
+# accessibility_test.cpp...; virtual_rows_test.cpp).
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/ecs/internal ${PROJECT_SOURCE_DIR}/plum/ecs/src)
 
 # Every reused layout is checked against a fresh one (layout_verify_test.cpp fails the run
@@ -119,7 +119,7 @@ add_test(NAME license_headers
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
           -P ${CMAKE_CURRENT_SOURCE_DIR}/check_license_headers.cmake)
 
-# The core of plum/ecs uses nothing that is built on it.
+# The files of plum/ecs use only the layers under them.
 add_test(NAME ecs_layers
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
           -P ${CMAKE_CURRENT_SOURCE_DIR}/check_ecs_layers.cmake)

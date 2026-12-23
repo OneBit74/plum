@@ -6,6 +6,7 @@
 #include <string>
 #include <vector>
 
+#include "access_kinds.hpp"
 #include "plum/ecs/accessibility.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/layout.hpp"
@@ -331,6 +332,60 @@ TEST_F(AccessibilityTest, RequestsBehindAModalAreIgnored) {
   EXPECT_FALSE(box.get<plum::Checkbox>().checked);
   EXPECT_TRUE(access.tree[dialog.id()].modal);
   EXPECT_EQ(access.tree[dialog.id()].role, AccessRole::Dialog);
+}
+
+TEST_F(AccessibilityTest, APageThatIsAWidgetIsThatWidget) {
+  const flecs::entity tabs = add(window).set<plum::Tabs>({.labels = {"Files", "Text"}, .selected = 0});
+  const flecs::entity files = add(tabs).set<plum::TreeView>({.items = {{.key = 1, .label = "src"}}});
+  frame();
+  frame();
+  EXPECT_EQ(node(tree(), files).role, AccessRole::Tree);
+}
+
+// --- Kinds added from outside (access_kinds.hpp) ---
+
+struct Gauge {
+  int steps{0};
+};
+struct Decoration {};
+struct Balloon {
+  flecs::entity owner;
+};
+
+TEST_F(AccessibilityTest, AnAddedKindDescribesItsEntitiesAndTakesTheirRequests) {
+  using plum::detail::AccessBuild;
+  const plum::detail::AccessKind gauge{
+      .matches = plum::detail::isAccessKind<Gauge>,
+      .describe = [](flecs::entity e, AccessBuild&) -> std::optional<plum::detail::AccessDescription> {
+        return plum::detail::accessPressed(e, AccessRole::Slider, "Gauge " + std::to_string(e.get<Gauge>().steps));
+      },
+      .act = [](flecs::entity e, const plum::AccessActionRequest& request) {
+        if (request.action != AccessAction::Increment) {
+          return false;
+        }
+        ++e.ensure<Gauge>().steps;
+        return true; }};
+  plum::detail::addAccessKind(world, gauge);
+  plum::detail::addAccessKind(world, gauge);  // once is enough
+  plum::detail::addAccessKind(world, {.matches = plum::detail::isAccessKind<Decoration>});
+  plum::detail::addAccessKind(world, {.matches = plum::detail::isAccessKind<Balloon>,
+                                      .describe = [](flecs::entity e, AccessBuild&) { return std::optional{plum::detail::accessGroup(e, AccessRole::Dialog)}; },
+                                      .owner = [](flecs::entity e) { return e.get<Balloon>().owner; }});
+  const flecs::entity e = add(window).set<Gauge>({});
+  const flecs::entity decoration = add(window).add<Decoration>();
+  const flecs::entity inside = plum::makeLabel(decoration, "* * *");
+  const flecs::entity balloon = add(root).set<Balloon>({.owner = e});
+  int clicks = 0;
+  e.observe<plum::Click>([&](plum::Click&) { ++clicks; });
+  frame();
+  access.connect();
+  access.actions = {{.action = AccessAction::Increment, .target = e.id()}, {.action = AccessAction::Click, .target = e.id()}};
+  frame();
+  EXPECT_EQ(access.tree[e.id()].name, "Gauge 1");
+  EXPECT_EQ(clicks, 1) << "what a kind does not take is done as usual";
+  EXPECT_FALSE(has(tree(), decoration));
+  EXPECT_FALSE(has(tree(), inside));
+  EXPECT_EQ(access.tree[e.id()].children, std::vector<std::uint64_t>{balloon.id()});
 }
 
 }  // namespace

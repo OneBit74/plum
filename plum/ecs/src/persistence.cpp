@@ -10,26 +10,48 @@
 #include <vector>
 
 #include "describe.hpp"
+#include "persist_kinds.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/frames.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/native_window.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/text_field.hpp"
-#include "widgets/widgets_persistence.hpp"
 
 namespace plum {
 namespace {
 
+// World singleton: what else keeps view state (addPersistKind()).
+struct PersistKinds {
+  std::vector<detail::PersistKind> kinds;
+};
+
+// Calls `visit(kind)` for each kind the entity is of.
+template <typename Visit>
+void eachKindOf(flecs::entity entity, const Visit& visit) {
+  if (const PersistKinds* added = entity.world().try_get<PersistKinds>(); added != nullptr) {
+    for (const detail::PersistKind& kind : added->kinds) {
+      if (kind.matches(entity)) {
+        visit(kind);
+      }
+    }
+  }
+}
+
 // How much of a restored free-standing window stays inside the main window at least.
 constexpr float kKeepVisible = 48.0F;
 
-// Whether the entity's position is its own to keep: layout does not place it, and it is
-// no resize grip (which sits where its target's corner is).
+// Whether the entity's position is its own to keep: neither layout nor its kind places it (a
+// resize grip sits where its target's corner is).
 bool placedFreely(flecs::entity entity) {
   const flecs::entity parent = entity.parent();
   const bool laidOut = parent.is_valid() && parent.has<LayoutContainer>() && !entity.has<Floating>();
-  return !laidOut && !detail::isResizeGrip(entity);
+  if (laidOut) {
+    return false;
+  }
+  bool placed = false;
+  eachKindOf(entity, [&](const detail::PersistKind& kind) { placed = placed || kind.placed; });
+  return !placed;
 }
 
 void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::entity mainRoot, glm::vec2 mainViewport) {
@@ -75,7 +97,7 @@ void restoreEntity(flecs::entity entity, const SettingsStore& store, flecs::enti
       entity.modified<TextField>();
     }
   }
-  detail::restoreWidget(entity, persist, store);
+  eachKindOf(entity, [&](const detail::PersistKind& kind) { kind.restore(entity, persist, store); });
 }
 
 void saveEntity(flecs::entity entity, const Persist& persist, SettingsStore& store) {
@@ -101,7 +123,7 @@ void saveEntity(flecs::entity entity, const Persist& persist, SettingsStore& sto
   if (const TextField* field = entity.try_get<TextField>(); field != nullptr && !field->password) {
     store.setValue(detail::persistKey(persist, "text"), field->text());  // never a password
   }
-  detail::saveWidget(entity, persist, store);
+  eachKindOf(entity, [&](const detail::PersistKind& kind) { kind.save(entity, persist, store); });
 }
 
 }  // namespace
@@ -111,6 +133,13 @@ std::string detail::persistKey(const Persist& persist, std::string_view part) {
   key += '/';
   key += part;
   return key;
+}
+
+void detail::addPersistKind(flecs::world& world, const PersistKind& kind) {
+  std::vector<PersistKind>& kinds = world.ensure<PersistKinds>().kinds;
+  if (std::ranges::none_of(kinds, [&](const PersistKind& k) { return k.restore == kind.restore && k.save == kind.save; })) {
+    kinds.push_back(kind);
+  }
 }
 
 void registerPersistenceComponents(flecs::world& world) {

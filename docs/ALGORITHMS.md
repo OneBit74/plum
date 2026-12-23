@@ -435,8 +435,11 @@ in the same commit (see `CLAUDE.md`).
 `plum/ecs/src/accessibility.cpp`, `plum/accessibility/src/accessibility.cpp`
 
 - **Building.** One depth-first walk from the scene root (only while a screen reader is
-  connected). Each entity is described from its components (first match in a fixed order,
-  most specific first); a described entity becomes a node and, unless it is a leaf role
+  connected). Each entity is described from its components, first match in a fixed order: a
+  modal, then the kinds the widgets added to the world (`AccessKind`,
+  `plum/ecs/internal/access_kinds.hpp`: a vector of plain functions, asked in the order they
+  were added), then the core's own (text field, button, scroll container, window, anything
+  pressable, text). A described entity becomes a node and, unless it is a leaf role
   (a widget whose parts are not nodes), its children attach to it; an undescribed entity
   passes its children to the nearest node. Popups (they hang under the scene's top entity)
   are deferred and walked after the main walk under their owner's node. Node ids are flecs
