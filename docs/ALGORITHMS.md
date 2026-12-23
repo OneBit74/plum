@@ -855,7 +855,9 @@ in the same commit (see `CLAUDE.md`).
   marked in that round and made only when one of them did change) and each is mapped template entity -> instance entity by a
   walk below its root that stops at other instances of the same template. Per instance, in
   this order: entities of removed template entities are deleted; added template entities
-  are copied under their parent's instance entity (with their new descendants only);
+  are copied under their parent's instance entity (with their new descendants only), and
+  what they refer to elsewhere in the template becomes the instance's (`pointIntoInstance`;
+  added components likewise);
   moved ones are reparented; renames applied; component changes applied; children whose
   template order changed are put in it within the slots the template's entities occupy
   (so the application's own children keep their places), then `ecs_set_child_order`. In an

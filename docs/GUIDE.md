@@ -2395,7 +2395,8 @@ What a sync does, per template entity and instance entity:
   Values of components nobody described are copied when the component is added but do not
   follow.
 - **Components** added to or removed from a template entity are added (with the template's
-  value) or removed in the instances.
+  value, references to the template's entities pointing at the instance's) or removed in the
+  instances.
 - **Entities** added to, removed from, moved within or reordered in the template are added,
   removed (with what the application put under them), moved or reordered in every
   instance; entities the application added to an instance stay where they are.

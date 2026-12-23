@@ -281,6 +281,35 @@ TEST_F(TemplatesTest, ReferencesInsideATemplatePointIntoTheInstance) {
   EXPECT_EQ(first.get<ResizeHandle>().target, first.lookup("grip"));
 }
 
+TEST_F(TemplatesTest, ReferencesInWhatATemplateGetsLaterPointIntoTheInstance) {
+  const flecs::entity card = makeCard();
+  const flecs::entity one = instantiate(root, card);
+  frame();
+  // A component of an entity that was there, and an entity, both referring to others.
+  const flecs::entity title = part(card, "title");
+  const flecs::entity note = part(card, "note");
+  title.set<Draggable>({.target = note});
+  const flecs::entity line = spawn(card, PathThrough{.points = {title, note}}, Part{"line"});
+  templateChanged(card);
+  frame();
+  EXPECT_EQ(part(one, "title").get<Draggable>().target, part(one, "note"));
+  EXPECT_THAT(part(one, "line").get<PathThrough>().points, ElementsAre(part(one, "title"), part(one, "note")));
+  EXPECT_THAT(changesOf(one), ::testing::IsEmpty());
+
+  // Brought back in the instance, and without what the instance lacks.
+  part(one, "line").destruct();
+  part(one, "title").remove<Draggable>();
+  ASSERT_TRUE(restorePart(one, line).is_valid());
+  EXPECT_THAT(part(one, "line").get<PathThrough>().points, ElementsAre(part(one, "title"), part(one, "note")));
+  ASSERT_TRUE(revertOverride<Draggable>(part(one, "title"), ""));
+  EXPECT_EQ(part(one, "title").get<Draggable>().target, part(one, "note"));
+  part(one, "note").destruct();
+  spawn(card, PathThrough{.points = {title, note}}, Part{"other"});
+  templateChanged(card);
+  frame();
+  EXPECT_THAT(part(one, "other").get<PathThrough>().points, ElementsAre(part(one, "title")));
+}
+
 TEST_F(TemplatesTest, TextsThatReadLikeAnEntitysPathFollowUnchanged) {
   const flecs::entity card = makeTemplate(world, "Card", LayoutContainer{});
   spawn(card, TextVisual{.text = "Title"}, Part{"title"});

@@ -198,6 +198,19 @@ bool valueFromJson(const flecs::world& world, flecs::entity_t type, void* into, 
   return end != nullptr && *end == '\0';
 }
 
+std::optional<ValueLocation> valueOf(flecs::entity entity, flecs::entity component, std::string_view field) {
+  const flecs::world world = entity.world();
+  const ecs_type_info_t* info = ecs_get_type_info(world, component);
+  if (info == nullptr || info->size == 0 || !entity.has(component)) {
+    return std::nullopt;
+  }
+  void* value = ecs_get_mut_id(world, entity, component);
+  if (field.empty()) {
+    return ValueLocation{.pointer = value, .type = component.id()};
+  }
+  return locateMember(world, component, value, field);
+}
+
 bool redirectEntities(const flecs::world& world, flecs::entity_t type, void* value,
                       const std::function<flecs::entity_t(flecs::entity_t)>& redirect) {
   const flecs::entity described = world.entity(type);
