@@ -6,6 +6,9 @@
 #   BGFX       bgfx's (bgfx_shader.sh)        PROFILES   <profile>:<platform>,...
 #   MATERIAL   the material's name            FUNCTION   what the C++ file defines
 #   OUT        output path; .cpp is added, and files made on the way go beside it
+# and for Direct3D 11 one of
+#   SHADERC_D3D  a shaderc for the profile s_5_0, if that is among PROFILES
+#   DXBC         a header with the shader, compiled before (tools/d3d-shaders.cmake)
 cmake_minimum_required(VERSION 3.28)
 
 # What the file says about itself.
@@ -35,10 +38,19 @@ foreach(entry IN LISTS profiles)
   list(GET entry 1 platform)
   string(REPLACE 430 glsl api "${profile}")
   string(REPLACE 300_es essl api "${api}")
+  string(REPLACE s_5_0 dxbc api "${api}")
+  set(compiler "${SHADERC}")
+  set(strict --Werror)
+  if(api STREQUAL "dxbc")
+    # Microsoft's compiler warns of much that is fine: returns out of a loop, pow() of what
+    # might be negative.
+    set(compiler "${SHADERC_D3D}")
+    set(strict "")
+  endif()
   execute_process(
-    COMMAND "${SHADERC}" -f "${OUT}.whole.sc" -o "${OUT}.${api}.h" --bin2c "k_${api}"
+    COMMAND "${compiler}" -f "${OUT}.whole.sc" -o "${OUT}.${api}.h" --bin2c "k_${api}"
       -i "${ENGINE}" -i "${BGFX}" -i "${file_directory}" -i "${DIRECTORY}"
-      --varyingdef "${ENGINE}/varying.def.sc" --type fragment --platform ${platform} --profile ${profile} --Werror -O 3
+      --varyingdef "${ENGINE}/varying.def.sc" --type fragment --platform ${platform} --profile ${profile} ${strict} -O 3
     RESULT_VARIABLE result OUTPUT_VARIABLE log ERROR_VARIABLE log)
   if(NOT result EQUAL 0)
     set(hint "")
@@ -53,6 +65,13 @@ foreach(entry IN LISTS profiles)
   string(APPEND arrays "${array}\n")
   string(APPEND members ", .${api} = k_${api}")
 endforeach()
+
+if(DXBC)
+  get_filename_component(name "${DXBC}" NAME_WE)
+  file(READ "${DXBC}" array)
+  string(APPEND arrays "${array}\n")
+  string(APPEND members ", .dxbc = ${name}_dxbc")
+endif()
 
 if(time)
   set(time true)

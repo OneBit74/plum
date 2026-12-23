@@ -150,6 +150,10 @@ add_test(NAME ecs_layers
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
           -P ${CMAKE_CURRENT_SOURCE_DIR}/check_ecs_layers.cmake)
 
+# The shaders compiled ahead for Direct3D are those of the current sources.
+add_test(NAME d3d_shaders
+  COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR} -DCHECK=ON -P ${PROJECT_SOURCE_DIR}/tools/d3d-shaders.cmake)
+
 # Shaders of a program that do not compile (plum_add_shaders).
 if(NOT CMAKE_CROSSCOMPILING)
   add_test(NAME shader_errors COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
