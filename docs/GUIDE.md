@@ -509,7 +509,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 |---|---|
 | `plum_core` | Profiling macros (`PLUM_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`, `UndoStack`. |
 | `plum_settings` | `SettingsStore`: settings kept between runs (a file per user; `localStorage` on the web), `persistent<T>` States. |
-| `plum_platform_api` / `plum_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. |
+| `plum_platform_api` / `plum_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. `IFileDialogs`: the system's dialogs for files and folders. |
 | `plum_accessibility_api` / `plum_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now) and a hidden copy of the tree in the page (web). |
 | `plum_render_api` / `plum_render` | `IRenderer`: boxes, text, images, paths (curves, B-splines, strokes, fills, chains), fonts; bgfx implementation. |
 | `plum_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), UTF-8, text layout and editing (`TextEditor`). |
@@ -524,7 +524,7 @@ Services are composed with Google Fruit in one place, the *composition root* (se
 
 | Service | Fruit component | Needs |
 |---|---|---|
-| `IWindow`, `IClipboard` (same object: the main window), `IWindowSystem` | `getWindowComponent()` | `WindowConfig` |
+| `IWindow`, `IClipboard` (same object: the main window), `IWindowSystem`, `IFileDialogs` | `getWindowComponent()` | `WindowConfig` |
 | `IRenderer` | `getRendererComponent()` | `IWindow` |
 | `IImageCache` | `getImageCacheComponent()` | `IRenderer`, `AssetConfig` |
 | `IFontCache` | `getFontCacheComponent()` | `IRenderer`, `AssetConfig` |
@@ -564,8 +564,8 @@ by material, which would draw every box under every path fill.
 
 ```cpp
 fruit::Component<plum::Application, plum::IRenderer, plum::IWindow, plum::IWindowSystem,
-                 plum::IClipboard, plum::IImageCache, plum::IFontCache, plum::IAccessibility,
-                 plum::SettingsStore>
+                 plum::IClipboard, plum::IFileDialogs, plum::IImageCache, plum::IFontCache,
+                 plum::IAccessibility, plum::SettingsStore>
 getRootComponent() {
   return fruit::createComponent()
       // The main window opens where and as large as the user left it.
@@ -585,8 +585,8 @@ getRootComponent() {
 
 int main() {
   fruit::Injector<plum::Application, plum::IRenderer, plum::IWindow, plum::IWindowSystem,
-                  plum::IClipboard, plum::IImageCache, plum::IFontCache, plum::IAccessibility,
-                  plum::SettingsStore>
+                  plum::IClipboard, plum::IFileDialogs, plum::IImageCache, plum::IFontCache,
+                  plum::IAccessibility, plum::SettingsStore>
       injector(getRootComponent);
   plum::IWindow* window = injector.get<plum::IWindow*>();
 
@@ -601,6 +601,8 @@ int main() {
   // NativeWindow entities become OS windows of their own (dialogs, tool panels).
   plum::IWindowSystem* windows = injector.get<plum::IWindowSystem*>();
   ui.setWindowSystem(windows, window);
+  // Results of the system's file dialogs arrive at the start of a frame.
+  ui.setFileDialogs(injector.get<plum::IFileDialogs*>());
   // Persistent States, Persist entities and the main window's place are saved as they
   // change (see "Settings kept between runs").
   plum::SettingsStore* settings = injector.get<plum::SettingsStore*>();
@@ -1558,6 +1560,38 @@ finds one.
 |---|---|---|---|
 | `accepts` | `std::string` | empty | The `Draggable::dropKind` it takes; empty: any non-empty kind. |
 
+#### `FileDropTarget`
+
+**data** · `ecs/interaction.hpp`
+
+Receives files and folders that the user drags from another program (a file manager, the
+desktop) and drops on the window, as a `FilesDropped` event. Not a `DropTarget`: that one is for
+drags within the UI. The hit area is the same, and controls on it do not get in the way.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `extensions` | `std::vector<std::string>` | empty | What it takes: `"png"`, in either case, with or without the dot. Empty: any file and folder. |
+
+The topmost target under the drop that takes any of the files gets the event; `paths` holds
+those it takes, `others` the rest. Where a window without a target covers it, or nothing is
+there, the nearest target around that gets it, so one on the root takes what is dropped anywhere.
+Nothing goes past a modal. A native window gets its own drops.
+
+```cpp
+spawn(panel, LayoutItem{SizeRule::grow(), SizeRule::fixed(80)}, surface(ThemeColor::Raised),
+      FileDropTarget{.extensions = {"png", "jpg"}})
+    .observe<FilesDropped>([](FilesDropped& dropped) {
+      for (const std::filesystem::path& path : dropped.paths) { open(path); }
+    });
+```
+
+The names come from other programs: show them with `pathText(path)` (UTF-8) and open them with
+`openFile(path, "rb")` (`core/file.hpp`), which work for any name on Windows too. There is no
+highlight while files are held over a target, since the window system reports the drop only.
+In a browser the files are copies in the page's own file system (in memory, a folder of its own
+per drop); delete them when they are no longer needed. Without `UiSystem`:
+`PointerState::fileDrops`.
+
 #### `SnapPoint`
 
 **data** · `ecs/interaction.hpp`
@@ -1604,7 +1638,8 @@ runs it after layout and again at the end of the frame (items being dragged and 
 `pick(root, point)` returns the topmost interactive entity at a point, respecting draw
 order (layer, stacking context, z, scene order), transforms, `Hidden` and scroll clipping;
 a stacking context's area in front of the point blocks it. `pickTopmost` also returns
-such blocking areas.
+such blocking areas. `pickFileDropTarget(root, point, paths)` finds what a drop of files there
+would go to.
 
 For tools, `pickVisual(root, point, renderer)` returns the topmost entity *drawn* at a
 point, by the same rules but whether it is `Interactive` or not, and behind a modal too
@@ -1673,6 +1708,59 @@ Which editing shortcuts widgets use (see [Text fields](#text-fields)).
 | `style` | `ShortcutStyle` | `hostShortcutStyle()` | `Standard` (Ctrl) or `Mac` (Cmd and Option). The default is `Mac` on macOS and, on the web, in browsers on a Mac, iPhone or iPad. |
 
 `setShortcutStyle(world, style)` sets it, `shortcutStyleOf(world)` reads it.
+
+### File dialogs
+
+**service** · `platform/file_dialog.hpp`
+
+`IFileDialogs` (from `getWindowComponent()`) shows the system's dialogs. Connect it once with
+`ui.setFileDialogs(dialogs)`; `ui.fileDialogs()` gives it back.
+
+| Function | Asks for |
+|---|---|
+| `open(options, callback)` | one file that exists |
+| `openSeveral(options, callback)` | one or more files that exist |
+| `save(options, callback)` | where to write a file; the system asks before an existing one is chosen |
+| `chooseFolder(options, callback)` | one folder that exists |
+| `show(kind, options, callback)` | the one named by `FileDialogKind` |
+| `supports(kind)`, `isOpen()`, `cancel()` | whether that kind can be there at all; whether one is open; closes it |
+
+| `FileDialogOptions` | Default | Meaning |
+|---|---|---|
+| `title` | the system's | What it is for. |
+| `filters` | every file | `FileFilter{name, extensions}` each; the first is chosen at the start. No extensions: every file. |
+| `folder` | the system's choice | Where it starts. |
+| `suggestedName` | empty | `save`: the file's name at the start. |
+| `owner` | null | The window it stays above and closes with (macOS: slides out of its title bar). A hidden or minimized one does not count. |
+
+Frames go on while a dialog is open. The callback gets a `FileDialogResult{outcome, paths, message}`
+once, on the UI thread at the start of a later frame:
+
+| `outcome` | |
+|---|---|
+| `Chosen` | `paths` has what was chosen (`result.chosen()`). Show names with `pathText(path)`, open them with `openFile(path, "rb")` (`core/file.hpp`). |
+| `Cancelled` | By the user, by `cancel()`, or because the owner window went. |
+| `Busy` | Another dialog of the program was open. It stays; there is one at a time. |
+| `Unavailable` | There is no such dialog here; `message` says why. |
+
+When the program ends with a dialog open, the callback is not called. What it captures may be gone
+by the time it runs (a window closed meanwhile): keep States or check `is_alive()`.
+
+The systems differ:
+
+- **macOS** shows the files of all filters together, since its dialogs have no choice of filter.
+  Names with accents may come decomposed (`u` and U+0308 for `ü`): do not compare them byte by byte.
+- **Windows** adds the first filter's first extension to a name typed without one.
+- **Linux** asks the desktop's portal (`org.freedesktop.portal.FileChooser`), else runs `kdialog` or
+  `zenity`; without any of them the result is `Unavailable`. libdbus is loaded at run time, so a
+  program needs nothing installed to start. A saved name may lack its extension: add it if you want
+  one. The owner window still takes input while the dialog is open.
+- **Browsers** open a dialog only as the answer to a click or a key press. The files are copies in the
+  page's own file system. `save` asks nothing: it gives a path there, and what the callback has written
+  to it when it returns is downloaded. There are no folders to choose.
+
+In tests, `tests/fake_file_dialogs.hpp` shows an `IFileDialogs` that the test answers. See the recipe
+[Opening and saving files](#opening-and-saving-files).
 
 ### Text fields
 
@@ -3511,6 +3599,7 @@ itself; capture only the other entities the callback changes.
 | `DragEnter{dragged, handle}`, `DragLeave{dragged, handle}` | `PointerInteraction` | On a `DropTarget` when a droppable drag moves onto / off it. `dragged` is what moves, `handle` the `Draggable`. |
 | `WheelTurned{steps, position, local, modifiers}` | `ScrollInteraction` | On a `TakesWheel` entity when the wheel turns over it, once per frame. `steps` as `PointerState::wheel` (y > 0: away from the user; Shift+wheel arrives as x); `local`: the pointer in its own space. |
 | `Drop{dragged, handle, position, local}` | `PointerInteraction` | On the `DropTarget` under the pointer at release (before `DragEnd`). `local`: in the target's space (top-left origin if laid out). |
+| `FilesDropped{paths, others, position, local}` | `PointerInteraction` | On the `FileDropTarget` that files from another program were dropped on. `paths`: those it takes; `others`: dropped with them, but not of its `extensions`. |
 | `SnapEnter{dragged, handle}`, `SnapLeave{dragged, handle}` | `PointerInteraction` | On a `SnapPoint` when a drag starts / stops snapping to it. |
 | `Snapped{dragged, handle}` | `PointerInteraction` | On the `SnapPoint` an item was released on (before `Drop` and `DragEnd`); the item now has `(SnappedTo, point)`. |
 | `Unsnapped{dragged, handle}` | `PointerInteraction` | On a `SnapPoint` when a drag takes its snapped item away. |
@@ -4293,6 +4382,47 @@ plum::makeButton(window, "Mute").observe<plum::Click>([sound](plum::Click&) { so
 ```
 
 <img src="images/recipe-bindings.png" width="304" alt="Audio settings kept in States">
+<!-- /guide-example -->
+
+### Opening and saving files
+
+The system's own dialogs (`IFileDialogs`, see [File dialogs](#file-dialogs)):
+
+<!-- guide-example: recipe-file-dialogs -->
+```cpp
+// `dialogs`: the program's plum::IFileDialogs*, connected with ui.setFileDialogs(dialogs).
+const flecs::entity window = plum::makeWindow(root, {.width = plum::SizeRule::fixed(260), .title = "Note"});
+const plum::State<std::string> status{"Not saved"};
+plum::bindText(plum::makeLabel(window, "", 0.0F, plum::ThemeColor::TextDim), [status] { return status.get(); });
+const flecs::entity buttons = plum::spawn(
+    window, plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .gap = 6});
+
+plum::makeButton(buttons, "Open...").observe<plum::Click>([status](plum::Click&) {
+  dialogs->open({.title = "Open a note", .filters = {{"Notes", {"txt", "md"}}, {"All files", {}}}},
+                // Later, at the start of a frame. Nothing chosen: nothing to do.
+                [status](const plum::FileDialogResult& result) {
+                  if (result.chosen()) {
+                    status.set("Opened " + plum::pathText(result.paths.front().filename()));
+                  }
+                });
+});
+plum::makeButton(buttons, "Save...").observe<plum::Click>([status](plum::Click&) {
+  dialogs->save({.filters = {{"Notes", {"txt"}}}, .suggestedName = "note.txt"},
+                [status](const plum::FileDialogResult& result) {
+                  if (result.outcome == plum::FileDialogOutcome::Unavailable) {
+                    status.set("Cannot ask for a file: " + result.message);
+                  } else if (result.chosen()) {
+                    // Written before this returns: a browser downloads the file then.
+                    std::FILE* file = plum::openFile(result.paths.front(), "wb");
+                    const bool saved = file != nullptr && std::fputs("Dear diary\n", file) >= 0;
+                    const bool closed = file != nullptr && std::fclose(file) == 0;
+                    status.set(saved && closed ? "Saved" : "Could not save");
+                  }
+                });
+});
+```
+
+<img src="images/recipe-file-dialogs.png" width="324" alt="A note's window with buttons to open and save a file">
 <!-- /guide-example -->
 
 ### A list kept in a State

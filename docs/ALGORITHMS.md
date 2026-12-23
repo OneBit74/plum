@@ -40,12 +40,14 @@ in the same commit (see `CLAUDE.md`).
   `Modal` added/removed, any `(ChildOf, *)` added/removed, and by raising. Raising
   (`raiseAmongSiblings`) gives a context the highest order among its siblings (renumbering
   the siblings 0, 1, 2... when orders run out); a press raises each context around it.
-- **Picking** (`pick`, `pickTopmost`, `pickDropTarget`) repeats the same traversal; each hit
+- **Picking** (`pick`, `pickTopmost`, `pickDropTarget`, `pickFileDropTarget`) repeats the same traversal; each hit
   is a candidate compared by (layer, stack, z, sequence number), the last drawn wins. Points
   are tested in the entity's local space (inverse world transform), so rotated and scaled
   boxes hit where drawn; rounded corners use the box's signed distance. A stacking
   context's own area blocks what lies behind it. An active modal sets a floor
-  (layer, stack) below which nothing is hit.
+  (layer, stack) below which nothing is hit. A file drop that hits a covering context or
+  nothing goes to the nearest `FileDropTarget` among the ancestors of that context (or the
+  root), up to the modal.
 - **Event bubbling** (`bubble`): emits on the entity, then each ancestor (time proportional
   to the entity's depth), until a handler sets `handled` or the modal is reached.
 
@@ -1076,6 +1078,12 @@ in the same commit (see `CLAUDE.md`).
   header, which gives the logical size.
 - **Dependency injection** with Fruit: services form a graph checked at compile time;
   per-entity data lives in flecs, never in services.
+- **File dialogs** (`platform/src/file_dialogs.cpp`, `file_dialog_<system>.cpp`). At most one open
+  dialog, shared with the functions posted for it through weak pointers: a result counts only
+  while its dialog is still the open one, so one that comes after `cancel()`, twice, or after the
+  end of the service does nothing. Answers come from any thread and are posted to the UI thread.
+  Linux tries the portal, then `kdialog` and `zenity`, on a thread per dialog that waits on the
+  bus's socket (or the program's output) and a pipe whose closing ends it.
 
 ## Settings kept between runs
 

@@ -125,9 +125,17 @@
         # OpenGL ES 3.0 only (the WebGL2 feature level), for testing the web shader path.
         bgfx-gles = bgfx.override { gles = true; };
 
+        # GLFW plus a fix for X11 (nix/glfw-x11-wait-timeout.patch); elsewhere as it is.
+        glfwPatches = [ ./nix/glfw-x11-wait-timeout.patch ];
+        glfw =
+          if isLinux then
+            pkgs.glfw.overrideAttrs (old: { patches = (old.patches or [ ]) ++ glfwPatches; })
+          else
+            pkgs.glfw;
+
         deps =
-          (with pkgs; [
-            glfw
+          [ glfw ]
+          ++ (with pkgs; [
             glm
             freetype
             harfbuzz
@@ -253,7 +261,11 @@
           ];
           PLUM_LINUX_TOOLCHAIN = "${linuxPortable debianArch}";
           # Without nixpkgs' patches: they link the X11 libraries GLFW looks for at run time.
-          PLUM_GLFW_SRC = "${pkgs.glfw.src}";
+          PLUM_GLFW_SRC = "${pkgs.applyPatches {
+            name = "glfw-src";
+            src = pkgs.glfw.src;
+            patches = glfwPatches;
+          }}";
           PLUM_GTEST_SRC = "${pkgs.srcOnly pkgs.gtest}";
         });
       in

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // The window system with several real (hidden) windows: creating and destroying them,
 // placing and sizing them, converting between screen and window coordinates, close
-// requests and polling. Where windows can be shown without getting in someone's way (Windows
+// requests, polling, files dropped on them, file dialogs. Where windows can be shown without getting in someone's way (Windows
 // in Wine, an X server of the tests' own): placing with the frame, maximizing, full screen.
 // Needs a display, like the GPU tests (label "gpu").
 #include <gtest/gtest.h>
@@ -10,9 +10,13 @@
 #include <chrono>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if defined(__APPLE__)
@@ -24,10 +28,15 @@
 #if defined(_WIN32)
 #include "glfw_native.hpp"
 #include "win32_window.hpp"
+#include <shlobj.h>
+#endif
+#if defined(__linux__)
+#include "x11_drop.hpp"
 #endif
 
 #include <fruit/fruit.h>
 
+#include "plum/core/file.hpp"
 #include "plum/platform/window_component.hpp"
 
 namespace {
@@ -38,6 +47,21 @@ fruit::Component<IWindow, IWindowSystem> getComponent() {
   return fruit::createComponent()
       .registerProvider([] { return WindowConfig{.title = "main", .width = 320, .height = 200, .visible = false}; })
       .install(getWindowComponent);
+}
+
+// Polls until `done`: on X11 a window manager moves and sizes windows, hidden ones too, when
+// it gets to it.
+template <typename F>
+bool pollUntil(IWindowSystem& system, const F& done, std::chrono::milliseconds patience = std::chrono::seconds{5}) {
+  const auto end = std::chrono::steady_clock::now() + patience;
+  while (!done()) {
+    if (std::chrono::steady_clock::now() > end) {
+      return false;
+    }
+    system.waitEvents(0.02);
+    system.pollEvents();
+  }
+  return true;
 }
 
 TEST(WindowSystemTest, MakesMoreWindowsThatAreSizedPlacedAndPolledTogether) {
@@ -51,7 +75,7 @@ TEST(WindowSystemTest, MakesMoreWindowsThatAreSizedPlacedAndPolledTogether) {
        .resizable = false, .floating = true, .owner = &main});
   ASSERT_NE(tool, nullptr);
   system.pollEvents();
-  EXPECT_EQ(tool->screenPosition(), glm::vec2(120, 140));
+  EXPECT_TRUE(pollUntil(system, [&] { return tool->screenPosition() == glm::vec2(120, 140); }));
   // Framebuffers are physical pixels: logical size x content scale.
   const float scale = tool->contentScale();
   std::printf("[ window   ] content scale %.2f\n", static_cast<double>(scale));
@@ -61,9 +85,8 @@ TEST(WindowSystemTest, MakesMoreWindowsThatAreSizedPlacedAndPolledTogether) {
   tool->setSize({240, 100});
   tool->setScreenPosition({200, 220});
   system.pollEvents();
-  EXPECT_EQ(tool->framebufferSize().width, static_cast<int>(240 * scale));
-  EXPECT_EQ(tool->framebufferSize().height, static_cast<int>(100 * scale));
-  EXPECT_EQ(tool->screenPosition(), glm::vec2(200, 220));
+  const FramebufferSize pixels{static_cast<int>(240 * scale), static_cast<int>(100 * scale)};
+  EXPECT_TRUE(pollUntil(system, [&] { return tool->framebufferSize() == pixels && tool->screenPosition() == glm::vec2(200, 220); }));
 
   // Screen <-> window space: the content's top-left is the window's origin.
   EXPECT_EQ(tool->toWindow(tool->screenPosition()), glm::vec2(0, 0));
@@ -95,7 +118,7 @@ TEST(WindowSystemTest, AWindowOutOfReachMovesOntoAScreen) {
   const WindowConfig config{.title = "away", .width = 200, .height = 150, .visible = false, .position = glm::vec2{-9000, -9000}, .keepOnScreen = false};
   const std::unique_ptr<IWindow> free = system.createWindow(config);
   system.pollEvents();
-  EXPECT_FALSE(titleBarInReach(free->titleBar(), monitors));
+  EXPECT_TRUE(pollUntil(system, [&] { return !titleBarInReach(free->titleBar(), monitors); }));
   free->moveOntoScreen(monitors);  // it asked to be left alone
   system.pollEvents();
   EXPECT_FALSE(titleBarInReach(free->titleBar(), monitors));
@@ -104,14 +127,12 @@ TEST(WindowSystemTest, AWindowOutOfReachMovesOntoAScreen) {
   keptConfig.keepOnScreen = true;
   const std::unique_ptr<IWindow> kept = system.createWindow(keptConfig);
   system.pollEvents();
-  EXPECT_TRUE(titleBarInReach(kept->titleBar(), system.monitors()));
+  EXPECT_TRUE(pollUntil(system, [&] { return titleBarInReach(kept->titleBar(), system.monitors()); }));
   const FramebufferSize size = kept->framebufferSize();
   kept->setScreenPosition({-9000, -9000});
-  system.pollEvents();
-  EXPECT_FALSE(titleBarInReach(kept->titleBar(), monitors));
+  EXPECT_TRUE(pollUntil(system, [&] { return !titleBarInReach(kept->titleBar(), monitors); }));
   kept->moveOntoScreen(monitors);
-  system.pollEvents();
-  EXPECT_TRUE(titleBarInReach(kept->titleBar(), monitors));
+  EXPECT_TRUE(pollUntil(system, [&] { return titleBarInReach(kept->titleBar(), monitors); }));
   EXPECT_EQ(kept->framebufferSize(), size);
   EXPECT_EQ(system.monitorChanges(), 0U);
 }
@@ -126,9 +147,237 @@ TEST(WindowSystemTest, AnOwnedWindowOutlivesItsOwner) {
   owner.reset();
   system.pollEvents();
   tool->setSize({240, 100});
-  system.pollEvents();
-  EXPECT_EQ(tool->framebufferSize().width, static_cast<int>(240 * tool->contentScale()));
+  EXPECT_TRUE(pollUntil(system, [&] { return tool->framebufferSize().width == static_cast<int>(240 * tool->contentScale()); }));
 }
+
+#if defined(__APPLE__)
+template <typename Result = void, typename... Args>
+Result send(void* object, const char* selector, Args... args) {
+  return reinterpret_cast<Result (*)(id, SEL, Args...)>(objc_msgSend)(static_cast<id>(object), sel_registerName(selector),
+                                                                      args...);
+}
+#endif
+
+// No letters with accents: macOS gives names decomposed.
+const char* const kDroppedNames[] = {"/tmp/plum drop/picture.png", "/tmp/plum drop/Stra\u00DFe \u65E5\u672C\u8A9E.txt"};
+
+// Drops kDroppedNames 30, 40 screen units into the window, as the system does it.
+#if defined(__APPLE__)
+CGPoint draggedTo;             // in the window's own coordinates, y up
+void* draggedFiles = nullptr;  // an NSPasteboard
+
+void dropOn(IWindow& window, IWindowSystem& /*system*/) {
+  static const Class dragging = [] {
+    const Class made = objc_allocateClassPair(objc_getClass("NSObject"), "PlumTestDragging", 0);
+    class_addMethod(made, sel_registerName("draggingLocation"),
+                    reinterpret_cast<IMP>(+[](id, SEL) { return draggedTo; }), "{CGPoint=dd}@:");
+    class_addMethod(made, sel_registerName("draggingPasteboard"),
+                    reinterpret_cast<IMP>(+[](id, SEL) { return static_cast<id>(draggedFiles); }), "@@:");
+    objc_registerClassPair(made);
+    return made;
+  }();
+  const auto type = [](const char* name) { return static_cast<void*>(objc_getClass(name)); };
+  void* urls = send<id>(type("NSMutableArray"), "array");
+  for (const char* name : kDroppedNames) {
+    const id path = send<id>(type("NSString"), "stringWithUTF8String:", name);
+    send(urls, "addObject:", send<id>(type("NSURL"), "fileURLWithPath:", path));
+  }
+  draggedFiles = send<id>(type("NSPasteboard"), "pasteboardWithUniqueName");
+  send<long>(draggedFiles, "clearContents");
+  send<signed char>(draggedFiles, "writeObjects:", static_cast<id>(urls));
+  const id view = send<id>(window.nativeHandle().window, "contentView");
+  draggedTo = {30, (static_cast<double>(window.framebufferSize().height) / static_cast<double>(window.contentScale())) - 40};
+  const id info = class_createInstance(dragging, 0);
+  send<signed char>(view, "performDragOperation:", info);
+  object_dispose(info);
+  send(draggedFiles, "releaseGlobally");
+}
+#elif defined(_WIN32)
+void dropOn(IWindow& window, IWindowSystem& /*system*/) {
+  std::wstring names;
+  for (const char* name : kDroppedNames) {
+    names += pathFromText(name).wstring() + L'\0';
+  }
+  names += L'\0';
+  const HGLOBAL memory = GlobalAlloc(GHND, sizeof(DROPFILES) + (names.size() * sizeof(wchar_t)));
+  auto* files = static_cast<DROPFILES*>(GlobalLock(memory));
+  *files = {.pFiles = sizeof(DROPFILES), .pt = {30, 40}, .fNC = FALSE, .fWide = TRUE};
+  std::copy(names.begin(), names.end(), reinterpret_cast<wchar_t*>(files + 1));
+  GlobalUnlock(memory);
+  SendMessageW(static_cast<HWND>(window.nativeHandle().window), WM_DROPFILES, reinterpret_cast<WPARAM>(memory), 0);
+}
+#else
+void dropOn(IWindow& window, IWindowSystem& system) {
+  const glm::ivec2 at{window.screenPosition() + glm::vec2{30, 40}};
+  // The window's events are polled here, but what they brought is wanted by the caller: only waits.
+  EXPECT_TRUE(testing_support::dropThroughX11(
+      window.nativeHandle().window, at.x, at.y,
+      "file:///tmp/plum%20drop/picture.png\r\nfile:///tmp/plum%20drop/Stra%C3%9Fe%20%E6%97%A5%E6%9C%AC%E8%AA%9E.txt\r\n",
+      [&system] { system.waitEvents(0.01); }));
+}
+#endif
+
+TEST(WindowSystemTest, FilesDroppedOnAWindowAreItsInputForOnePoll) {
+  fruit::Injector<IWindow, IWindowSystem> injector(getComponent);
+  IWindow& main = *injector.get<IWindow*>();
+  IWindowSystem& system = *injector.get<IWindowSystem*>();
+  const std::unique_ptr<IWindow> tool =
+      system.createWindow({.title = "tool", .width = 200, .height = 150, .visible = false});
+  system.pollEvents();
+  system.pollEvents();
+  EXPECT_TRUE(tool->pointer().fileDrops.empty());
+
+  dropOn(*tool, system);
+  system.pollEvents();
+  EXPECT_TRUE(tool->hadInput());  // on-demand frames draw for it
+  const std::vector<FileDrop> drops = tool->pointer().fileDrops;
+  ASSERT_EQ(drops.size(), 1U);
+  ASSERT_EQ(drops.front().paths.size(), 2U);
+  EXPECT_EQ(pathText(drops.front().paths[0]), kDroppedNames[0]);
+  EXPECT_EQ(pathText(drops.front().paths[1]), kDroppedNames[1]);
+  const glm::vec2 expected = tool->toWindow(tool->screenPosition() + glm::vec2{30, 40});
+  EXPECT_NEAR(drops.front().position.x, expected.x, 0.01F);
+  EXPECT_NEAR(drops.front().position.y, expected.y, 0.01F);
+  EXPECT_TRUE(main.pointer().fileDrops.empty());
+  system.pollEvents();
+  EXPECT_TRUE(tool->pointer().fileDrops.empty());
+}
+
+// ---- File dialogs ----------------------------------------------------------------------
+
+fruit::Component<IWindow, IWindowSystem, IFileDialogs> getDialogComponent() {
+  return fruit::createComponent()
+      .registerProvider([] { return WindowConfig{.title = "main", .width = 320, .height = 200, .visible = false}; })
+      .install(getWindowComponent);
+}
+
+class FileDialogSystemTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+#if defined(__linux__)
+    // Whatever the machine has: there is to be none (file_dialog_desktop_test.cpp has fakes).
+    setenv("PATH", "/nowhere", 1);
+    setenv("DBUS_SESSION_BUS_ADDRESS", "unix:path=/nowhere/bus", 1);
+#endif
+    dialogs.setPost([this](std::function<void()> action) {
+      const std::scoped_lock lock(mutex);
+      posted.push_back(std::move(action));
+    });
+  }
+  // Frames until `done` or `seconds` passed.
+  void run(double seconds, const std::function<bool()>& done) {
+    const auto end = std::chrono::steady_clock::now() + std::chrono::duration<double>(seconds);
+    while (!done() && std::chrono::steady_clock::now() < end) {
+      windows.waitEvents(0.02);
+      windows.pollEvents();
+      std::vector<std::function<void()>> actions;
+      {
+        const std::scoped_lock lock(mutex);
+        actions.swap(posted);
+      }
+      for (const std::function<void()>& action : actions) {
+        action();
+      }
+    }
+  }
+  FileDialogCallback note() {
+    return [this](const FileDialogResult& result) { outcomes.push_back(result.outcome); };
+  }
+
+  std::mutex mutex;
+  std::vector<std::function<void()>> posted;
+  std::vector<FileDialogOutcome> outcomes;
+  fruit::Injector<IWindow, IWindowSystem, IFileDialogs> injector{getDialogComponent};
+  IWindowSystem& windows = *injector.get<IWindowSystem*>();
+  IFileDialogs& dialogs = *injector.get<IFileDialogs*>();
+};
+
+#if defined(__APPLE__) || defined(_WIN32)
+// The Cancel button of the system's dialog; false: none is shown.
+bool pressCancel() {
+#if defined(__APPLE__)
+  const id all = send<id>(send<id>(objc_getClass("NSApplication"), "sharedApplication"), "windows");
+  for (unsigned long i = 0; i < send<unsigned long>(all, "count"); ++i) {
+    const id window = send<id>(all, "objectAtIndex:", i);
+    if (send<signed char>(window, "isKindOfClass:", objc_getClass("NSSavePanel")) != 0 &&
+        send<signed char>(window, "isVisible") != 0) {
+      send(window, "cancel:", static_cast<id>(nullptr));
+      return true;
+    }
+  }
+  return false;
+#else
+  HWND dialog = nullptr;
+  while ((dialog = FindWindowExW(nullptr, dialog, L"#32770", nullptr)) != nullptr) {
+    DWORD process = 0;
+    GetWindowThreadProcessId(dialog, &process);
+    if (process == GetCurrentProcessId() && IsWindowVisible(dialog) != 0) {
+      PostMessageW(dialog, WM_COMMAND, IDCANCEL, 0);
+      return true;
+    }
+  }
+  return false;
+#endif
+}
+
+TEST_F(FileDialogSystemTest, EveryKindOpensAndIsCancelledByTheUser) {
+  const FileDialogOptions options{.title = "PLUM test (closes by itself)", .filters = {{"Pictures", {"png", "jpg"}}, {"Texts", {"txt"}}}, .folder = std::filesystem::temp_directory_path(), .suggestedName = "\u65E5.png"};
+  for (const FileDialogKind kind : {FileDialogKind::Open, FileDialogKind::OpenSeveral, FileDialogKind::Save, FileDialogKind::Folder}) {
+    outcomes.clear();
+    dialogs.show(kind, options, note());
+    EXPECT_TRUE(dialogs.isOpen());
+    bool pressed = false;
+    run(20, [&] {
+      pressed = pressed || pressCancel();
+      return !outcomes.empty();
+    });
+    EXPECT_TRUE(pressed);
+    EXPECT_EQ(outcomes, (std::vector{FileDialogOutcome::Cancelled})) << static_cast<int>(kind);
+    EXPECT_FALSE(dialogs.isOpen());
+  }
+}
+
+TEST_F(FileDialogSystemTest, TheProgramClosesADialogShownOrNot) {
+  for (const bool shown : {false, true}) {
+    outcomes.clear();
+    dialogs.open({.title = "PLUM test (closes by itself)"}, note());
+    if (shown) {
+      run(0.5, [] { return false; });
+    }
+    const auto before = std::chrono::steady_clock::now();
+    dialogs.cancel();
+    EXPECT_LT(std::chrono::steady_clock::now() - before, std::chrono::seconds(2));
+    EXPECT_FALSE(pressCancel());  // gone at once
+    run(5, [&] { return !outcomes.empty(); });
+    run(0.2, [] { return false; });
+    EXPECT_EQ(outcomes, (std::vector{FileDialogOutcome::Cancelled})) << shown;
+  }
+}
+#endif
+
+#if defined(_WIN32)
+TEST_F(FileDialogSystemTest, ADialogGoesWithItsOwner) {
+  std::unique_ptr<IWindow> owner = windows.createWindow({.title = "owner", .width = 300, .height = 200});
+  windows.pollEvents();
+  dialogs.save({.title = "PLUM test", .owner = owner.get()}, note());
+  run(1, [] { return false; });
+  EXPECT_TRUE(dialogs.isOpen());
+  owner.reset();
+  EXPECT_FALSE(dialogs.isOpen());
+  EXPECT_FALSE(pressCancel());
+  run(5, [&] { return !outcomes.empty(); });
+  EXPECT_EQ(outcomes, (std::vector{FileDialogOutcome::Cancelled}));
+}
+#endif
+
+#if defined(__linux__)
+TEST_F(FileDialogSystemTest, ADesktopWithoutAnyDialogSaysSo) {
+  std::unique_ptr<IWindow> owner = windows.createWindow({.title = "owner", .width = 300, .height = 200});
+  dialogs.open({.owner = owner.get()}, note());
+  run(10, [&] { return !outcomes.empty(); });
+  EXPECT_EQ(outcomes, (std::vector{FileDialogOutcome::Unavailable}));
+}
+#endif
 
 // Not on macOS: there these tests would flash windows and Spaces at whoever uses the Mac, and
 // full screen is the system's own.
@@ -152,15 +401,7 @@ class ShownWindowTest : public ::testing::Test {
   // Polls until `done` (window managers answer when they get to it).
   template <typename F>
   bool eventually(const F& done, std::chrono::milliseconds patience = std::chrono::seconds{5}) {
-    const auto end = std::chrono::steady_clock::now() + patience;
-    while (!done()) {
-      if (std::chrono::steady_clock::now() > end) {
-        return false;
-      }
-      system.waitEvents(0.02);
-      system.pollEvents();
-    }
-    return true;
+    return pollUntil(system, done, patience);
   }
   [[nodiscard]] bool isAt(glm::vec2 position, FramebufferSize size) const {
     return window->screenPosition() == position && window->framebufferSize() == size;
@@ -403,11 +644,6 @@ TEST(Win32WindowTest, TheSmallestSizeOfTheOldScaleDoesNotHoldBackTheNewOne) {
 #endif
 
 #if defined(__APPLE__)
-template <typename Result = void, typename... Args>
-Result send(void* object, const char* selector, Args... args) {
-  return reinterpret_cast<Result (*)(id, SEL, Args...)>(objc_msgSend)(static_cast<id>(object), sel_registerName(selector),
-                                                                      args...);
-}
 struct Range {
   unsigned long location;
   unsigned long length;

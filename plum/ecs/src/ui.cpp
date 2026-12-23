@@ -72,12 +72,20 @@ UiSystem::UiSystem(flecs::world& world, IClipboard* clipboard)
   registerNativeWindowComponents(world);
   registerPersistenceComponents(world);
   registerBehaviorComponents(world);
+  poster_ = uiPoster(world);
   containers_ = world.query_builder<const LayoutContainer>().cached().build();
 }
 
 UiSystem::~UiSystem() = default;
 UiSystem::UiSystem(UiSystem&&) noexcept = default;
 UiSystem& UiSystem::operator=(UiSystem&&) noexcept = default;
+
+void UiSystem::setFileDialogs(IFileDialogs* dialogs) {
+  dialogs_ = dialogs;
+  if (dialogs != nullptr) {
+    dialogs->setPost([poster = poster_](std::function<void()> action) { poster.post(std::move(action)); });
+  }
+}
 
 void UiSystem::update(flecs::entity root, const UiInput& frameInput, IRenderer& renderer) {
   PLUM_ZONE_SCOPED_N("UiSystem::update");
@@ -273,7 +281,8 @@ bool UiSystem::endInput(std::vector<Frame>& frames) {
   for (Frame& frame : frames) {
     const PointerState& pointer = frame.pointer;
     const bool buttons = !pointer.buttonEvents.empty() || pointer.primaryDown || frame.input->primaryWasDown ||
-                         !pointer.secondaryPresses.empty() || !pointer.middleEvents.empty();
+                         !pointer.secondaryPresses.empty() || !pointer.middleEvents.empty() ||
+                         !pointer.fileDrops.empty();
     frame.input->primaryWasDown = frame.blocked ? frame.rawDown : pointer.primaryDown;
     inputRan = inputRan || buttons || frame.rawEvents || pointer.wheel != glm::vec2{0.0F};
   }

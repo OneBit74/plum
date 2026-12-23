@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
+#include <filesystem>
 #include <limits>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -151,6 +153,25 @@ struct Drop {
   glm::vec2 local{0.0F};     // in the drop target's local space (origin top-left if laid out)
 };
 
+/// Receives files dropped on the window from another program (a file manager, the desktop).
+/// `extensions` says which: "png", in either case, with or without the dot; empty: any file
+/// and folder. Hit like DropTarget; Interactive children on it do not get in the way. A drop
+/// goes to the topmost one under it that takes any of the files. Where a window (a stacking
+/// context) without one covers it, or nothing is there, it goes to the nearest one around
+/// that: one on the root takes what is dropped anywhere. Nothing goes past a modal. Not a
+/// DropTarget, whose drags come from within the UI. There is no highlight while files are
+/// held over it: the window system reports the drop only.
+struct FileDropTarget {
+  std::vector<std::string> extensions{};
+};
+/// Emitted on a FileDropTarget when files were dropped on it.
+struct FilesDropped {
+  std::vector<std::filesystem::path> paths;   // those it takes, at least one (show with pathText())
+  std::vector<std::filesystem::path> others;  // dropped with them, but not of its extensions
+  glm::vec2 position{0.0F};                   // logical window pixels
+  glm::vec2 local{0.0F};                      // in the target's local space
+};
+
 /// Events emitted on the Draggable entity (the handle). Positions are the target's
 /// Transform2D::position; `pointer` is in logical window pixels.
 struct DragStart {
@@ -286,6 +307,10 @@ void registerInteractionComponents(flecs::world& world);
 [[nodiscard]] flecs::entity pickDropTarget(flecs::entity root, glm::vec2 point, std::string_view kind,
                                            flecs::entity skip);
 
+/// The FileDropTarget that gets `paths` dropped at `point`, or an invalid entity.
+[[nodiscard]] flecs::entity pickFileDropTarget(flecs::entity root, glm::vec2 point,
+                                               std::span<const std::filesystem::path> paths);
+
 /// The topmost entity under `point` that is Interactive or a StackingContext's own area
 /// (which blocks what lies behind it), or an invalid entity.
 [[nodiscard]] flecs::entity pickTopmost(flecs::entity root, glm::vec2 point);
@@ -372,6 +397,7 @@ class PointerInteraction {
   [[nodiscard]] flecs::entity dragging() const { return dragActive_ ? dragHandle_ : flecs::entity{}; }
 
  private:
+  static void dropFiles(flecs::entity root, const FileDrop& drop);
   void press(flecs::entity root, glm::vec2 at);
   void release(flecs::entity root, glm::vec2 at, const KeyModifiers& modifiers);
   void updateDrag(glm::vec2 pointer);

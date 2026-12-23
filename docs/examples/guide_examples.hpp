@@ -13,6 +13,8 @@
 
 #include <flecs.h>
 
+#include "plum/platform/file_dialog.hpp"
+
 namespace plum::guide {
 
 struct Example {
@@ -23,6 +25,10 @@ struct Example {
   // Its picture is not made yet (guide_images needs a GPU). Take this out with the picture.
   bool pictureToCome{false};
 };
+
+/// What an application gets from getWindowComponent(), for the recipe with file dialogs. Null
+/// for the pictures, where nobody clicks.
+extern IFileDialogs* dialogs;
 
 [[nodiscard]] const std::vector<Example>& examples();
 /// The example called `name` (throws std::out_of_range for an unknown name).

@@ -65,7 +65,7 @@ Pitfalls found so far:
 - bgfx API 175 moved window handle, size and per-surface flags into `bgfx::SwapChain`; most online examples use the old API. bgfx presents a frame at the start of the *next* `bgfx::frame()` unless `BGFX_RESET_FLIP_AFTER_RENDER` is set (the renderer sets it; without it kept frames showed the previous state). Textures created with data are immutable: create updatable ones (atlas, fonts, clip table) without data.
 - macOS: clang 22 for everything (GCC cannot parse Apple's Objective-C headers; one compiler keeps one libc++). Fruit/flecs need `cmakeBuildDir = "cmake-build"` (their Bazel `BUILD` file collides on a case-insensitive FS). C++ module scanning is off on Apple (the unwrapped `clang-scan-deps` lacks libc++ paths).
 - GPU tests run one at a time (`RESOURCE_LOCK window`): on macOS `glfwInit` sometimes hangs when two processes start together. A skipped GPU run still counts as passed in ctest: check for `[ gpu      ] backend ...` lines. `PLUM_BGFX_RENDERER` and `PLUM_GPU_TEST_BACKENDS` select backends.
-- Linux/X11: `glfwCreateWindow` blocks until the window is visible; from the Claude Code session it spun in `waitForVisibilityNotify` (hidden windows are fine). GPU access outside NixOS may need nixGL.
+- Linux/X11: GLFW 3.4 needs `nix/glfw-x11-wait-timeout.patch`: without it `glfwCreateWindow` and `glfwGetWindowFrameSize` could spin forever waiting for the window manager (one that is still starting, or never answers). Window managers also move and size windows with a delay, hidden ones too: tests poll until it is done. GPU access outside NixOS may need nixGL.
 - Debug preset links `compile_commands.json` into the source root for clangd.
 - Sanitizers: preset `asan` (ASan+UBSan, the `asan` lane); flecs itself is uninstrumented.
 - `PLUM_VERIFY_LAYOUT=1` (set for all ctest runs) re-lays out cached roots and counts mismatches; it must stay 0.
@@ -89,6 +89,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 - The curve shader (strokes) and path fills ran on Metal and software Vulkan; not yet on OpenGL or in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums).
 - The Inspector's render view ran on Metal (GPU test) and in Chrome on the Mac (browser test, in-page Inspector); not on Vulkan/OpenGL.
 - Input methods (IME) were not typed with by hand anywhere. Tests call the macOS view as an input method would, and Chrome's composition is driven by the browser test; real Japanese, Pinyin and Korean input, dead keys, the candidate list's place and Safari/Firefox are open. The Windows code (`text_input_win32.cpp`) is only compiled. Try the field "input method" on the Gallery's Text page.
+- File dialogs on a Linux desktop (a real portal, zenity, kdialog; only fakes were asked), on a Windows PC (tested in Wine) and by hand in a browser (Safari and Firefox not at all).
 - `Application::seconds()` across a real minimize or a background browser tab was not tried by hand (unit-tested with a fake clock).
 
 ## Notes by area

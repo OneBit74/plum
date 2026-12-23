@@ -13,6 +13,9 @@ add_executable(plum_tests
   draw_list_test.cpp
   ecs_smoke_test.cpp
   guide_examples_test.cpp
+  file_dialog_test.cpp
+  file_drop_test.cpp
+  ${PROJECT_SOURCE_DIR}/plum/platform/src/file_dialogs.cpp
   focus_test.cpp
   ${PROJECT_SOURCE_DIR}/plum/platform/src/glfw_keys.cpp
   font_assets_test.cpp
@@ -93,6 +96,13 @@ endif()
 # The GLFW key mapping is tested directly; it only needs GLFW's constants.
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/platform/src)
 target_link_libraries(plum_tests PRIVATE glfw)
+# A free desktop's file dialogs, with fakes for the desktop (file_dialog_desktop_test.cpp).
+if(UNIX AND NOT EMSCRIPTEN)
+  find_package(Threads REQUIRED)
+  target_sources(plum_tests PRIVATE file_dialog_desktop_test.cpp
+    ${PROJECT_SOURCE_DIR}/plum/platform/src/file_dialog_linux.cpp)
+  target_link_libraries(plum_tests PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+endif()
 # The Inspector's internals (entity_tree_test.cpp).
 target_include_directories(plum_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/dev/src)
 # The ECS module's internal helpers (entity_tree_walk_test.cpp, value_json_test.cpp,
@@ -164,6 +174,9 @@ if(PLUM_BUILD_GPU_TESTS OR (WIN32 AND CMAKE_CROSSCOMPILING_EMULATOR))
     target_link_libraries(plum_window_tests PRIVATE "-framework CoreGraphics" objc)
   elseif(WIN32)
     target_compile_definitions(plum_window_tests PRIVATE _WIN32_WINNT=0x0A00)
+  else()
+    target_sources(plum_window_tests PRIVATE gpu/x11_drop.cpp)
+    target_link_libraries(plum_window_tests PRIVATE X11)
   endif()
   plum_target_defaults(plum_window_tests)
   add_test(NAME window_system COMMAND plum_window_tests)

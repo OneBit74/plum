@@ -308,6 +308,10 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
         store.forget();
         report("settings forgotten");
       });
+  const flecs::entity more = spawn(window, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6});
+  compose(makeButton(more, "Files\u2026"), Anchor{"FilesButton"},
+          Tooltip{.text = "Files dropped from the desktop or a file manager"})
+      .observe<Click>([root](Click&) { afterEvents(root.world(), [root] { openFiles(root); }); });
   // Right click in the window: the same settings from a menu with submenus, whose check
   // marks follow the States too.
   window

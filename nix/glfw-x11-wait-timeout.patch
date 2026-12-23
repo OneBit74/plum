@@ -1,0 +1,42 @@
+GLFW 3.4, X11: waiting for the window manager's answer (glfwGetWindowFrameSize of a hidden
+window) and for a window to become visible (glfwShowWindow) had a time limit that did not
+count while any other event was queued: waitForX11Event() then returned at once, and the
+program spun forever. Seen with openbox still starting (2026-12-23), and earlier when a
+window did not become visible. Check on every GLFW upgrade whether it is fixed upstream.
+
+--- a/src/x11_window.c
++++ b/src/x11_window.c
+@@ -73,6 +73,15 @@
+     return GLFW_TRUE;
+ }
+ 
++// Wait for more event data to arrive on the X11 display socket, whatever is queued already
++// The caller has looked through the queue, which has also read everything that was there
++//
++static GLFWbool waitForMoreX11Events(double* timeout)
++{
++    struct pollfd fd = { ConnectionNumber(_glfw.x11.display), POLLIN };
++    return _glfwPollPOSIX(&fd, 1, timeout);
++}
++
+ // Wait for event data to arrive on any event file descriptor
+ // This avoids blocking other threads via the per-display Xlib lock that also
+ // covers GLX functions
+@@ -146,7 +155,7 @@
+                                    VisibilityNotify,
+                                    &dummy))
+     {
+-        if (!waitForX11Event(&timeout))
++        if (!waitForMoreX11Events(&timeout))
+             return GLFW_FALSE;
+     }
+ 
+@@ -2275,7 +2284,7 @@
+                               isFrameExtentsEvent,
+                               (XPointer) window))
+         {
+-            if (!waitForX11Event(&timeout))
++            if (!waitForMoreX11Events(&timeout))
+             {
+                 _glfwInputError(GLFW_PLATFORM_ERROR,
+                                 "X11: The window manager has a broken _NET_REQUEST_FRAME_EXTENTS implementation; please report this issue");
