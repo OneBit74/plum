@@ -920,8 +920,10 @@ ui.sendInput(screen, ui.pointerOnMesh(screen, input.pointer(), [&](glm::vec2 poi
 
 **What the program has to bring.** A clipboard for copy and paste: an `IClipboard` of its own,
 given to `UiSystem`. `NativeWindow`s become windows inside the frame, as there is no window
-system. Screenshots are the program's (`requestScreenshot` is ignored), `stats()` has no GPU
-time, and input methods need an `IWindow` in `UiInput::window`.
+system. Screenshots are the program's (`requestScreenshot` is ignored); on OpenGL, bgfx takes
+them from the frame buffer used last, so the program's last view has to be one of the window
+(`bgfx::touch()` is enough). `stats()` has no GPU time, and input methods need an `IWindow` in
+`UiInput::window`.
 
 **Colors.** If the frame buffer (or the back buffer) is in an sRGB format, say so with
 `EmbeddedRendererConfig::srgbFrameBuffer`, else the UI's colors are too light. The UI and the

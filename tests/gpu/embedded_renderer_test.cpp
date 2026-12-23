@@ -160,12 +160,17 @@ class EmbeddedRendererTest : public ::testing::Test {
     renderer->drawBox({.center = topLeft + (boxSize * 0.5F), .size = boxSize, .color = color, .layer = layer});
   }
 
+  static constexpr bgfx::ViewId kLastView = 250;
   // Host frames with `frame` until the picture of the first one is there.
   HostCallbacks::Picture capture(const Draws& frame) {
     callbacks.picture.reset();
     for (int i = 0; i < 30 && !callbacks.picture; ++i) {
       window->pollEvents();
       frame();
+      // bgfx reads OpenGL's screenshot from the frame buffer bound last. The engine may only
+      // have cleared its canvas in this frame, so the host ends with a view of the window.
+      hostView(kLastView);
+      bgfx::touch(kLastView);
       if (i == 0) {
         bgfx::requestScreenShot(BGFX_INVALID_HANDLE, "host");
       }
