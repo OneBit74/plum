@@ -24,6 +24,7 @@
 #include "plum/ecs/undo.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "counted_step.hpp"
+#include "describe.hpp"
 #include "entity_tree.hpp"
 #include "panel_parts.hpp"
 
@@ -312,9 +313,7 @@ void DetailPanel::build() {
       return;
     }
     const flecs::entity component = id.entity();
-    const std::string path = component.path(".", "").c_str();
-    const bool flecsOwn = path.starts_with("flecs.") && !componentRole(component);  // OrderedChildren...
-    if (componentRole(component) == ComponentRole::Internal || flecsOwn) {
+    if (componentRole(component) == ComponentRole::Internal || detail::isFlecsOwn(component)) {
       ++internal;
     } else if (!hasData(component)) {
       tags.push_back(component);

@@ -4,8 +4,10 @@
 
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 
 #include <glm/glm.hpp>
 
@@ -27,6 +29,43 @@ struct ReflectionAreas {
   std::vector<void (*)(flecs::entity)> written;
   bool described{false};
 };
+
+// What the name of a component nobody described says about it.
+enum class Origin : std::uint8_t { Application,
+                                   Flecs,
+                                   EngineInternal };
+// World singleton: the answers by component id, since a component keeps its name and making
+// its path as text is slow. Not for described ones, whose Reflection says it.
+struct NameOrigins {
+  std::unordered_map<flecs::entity_t, Origin> known;
+};
+
+Origin originByName(flecs::entity component) {
+  const std::string path = component.path(".", "").c_str();
+  if (path.starts_with("flecs.")) {
+    return Origin::Flecs;
+  }
+  // The engine's implementation details (plum::detail, anonymous namespaces: clang names
+  // them "(anonymous namespace)", GCC "{anonymous}").
+  const bool internal =
+      path.starts_with("plum.") &&
+      (path.find(".detail.") != std::string::npos || path.find("(anonymous namespace)") != std::string::npos ||
+       path.find("{anonymous}") != std::string::npos);
+  return internal ? Origin::EngineInternal : Origin::Application;
+}
+
+Origin originOf(flecs::entity component) {
+  const flecs::world world = component.world();
+  NameOrigins* origins = world.try_get_mut<NameOrigins>();
+  if (origins == nullptr) {
+    return originByName(component);  // before registerReflection()
+  }
+  const auto [at, unknown] = origins->known.try_emplace(component.id());
+  if (unknown) {
+    at->second = originByName(component);
+  }
+  return at->second;
+}
 
 void registerValueTypes(flecs::world& world) {
   world.component<std::string>()
@@ -61,11 +100,12 @@ void registerReflection(flecs::world& world) {
   // From here on added descriptions run at once; also ends the recursion of descriptions that
   // use reflect().
   world.ensure<ReflectionAreas>().described = true;
+  world.set<NameOrigins>({});
   world.component<Reflection>();
   world.component<OptionalType>();
   world.component<ColorMembers>();
   registerValueTypes(world);
-  detail::internal<Reflection, OptionalType, ColorMembers>(world);
+  detail::internal<Reflection, OptionalType, ColorMembers, NameOrigins>(world);
   detail::describeCore(world);
   // A copy: a description may add others.
   const std::vector<void (*)(flecs::world&)> descriptions = world.get<ReflectionAreas>().descriptions;
@@ -118,15 +158,11 @@ std::optional<ComponentRole> componentRole(flecs::entity component) {
   if (const Reflection* reflection = component.try_get<Reflection>(); reflection != nullptr) {
     return reflection->role;
   }
-  // The engine's implementation details (plum::detail, anonymous namespaces: clang names
-  // them "(anonymous namespace)", GCC "{anonymous}").
-  const std::string path = component.path(".", "").c_str();
-  if (path.starts_with("plum.") &&
-      (path.find(".detail.") != std::string::npos || path.find("(anonymous namespace)") != std::string::npos ||
-       path.find("{anonymous}") != std::string::npos)) {
-    return ComponentRole::Internal;
-  }
-  return std::nullopt;
+  return originOf(component) == Origin::EngineInternal ? std::optional{ComponentRole::Internal} : std::nullopt;
+}
+
+bool detail::isFlecsOwn(flecs::entity component) {
+  return !component.has<Reflection>() && originOf(component) == Origin::Flecs;
 }
 
 std::vector<FieldInfo> fieldsOf(flecs::entity component) {

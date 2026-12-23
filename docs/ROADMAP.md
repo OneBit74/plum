@@ -49,9 +49,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    2. *Animation:*
       - `P3` Animating laid-out entities (layout overwrites positions and sizes it places; e.g. a layout transition that eases children to their new places).
       - `P3` Keyframe sequences of more than two values.
-   3. *Performance.* (b) to (d) are about making and changing instances of templates (collected 2026-12-22, owner; a profile of `instantiate` with `bench/template_bench`, before references were remapped without JSON, 2026-12-23; compare its instruction counts, not times), in the suggested order:
-      - `P2` (b) `isCopiedComponent` builds a component's path as text each time it is asked: 8 %; the answer could be kept per component (`clone.cpp`, covered by the clone and template tests).
-      - `P3` (c) Components are set on a copy one by one, each moving the entity to another flecs table: about a third; adding them at once needs the observers to see them in the right order, so only if (b) is not enough.
+   3. *Performance.* (c) and (d) are about making and changing instances of templates (collected 2026-12-22, owner; a profile of `instantiate` with `bench/template_bench`, before references were remapped without JSON, 2026-12-23; compare its instruction counts, not times):
+      - `P3` (c) Components are set on a copy one by one, each moving the entity to another flecs table: about a third; adding them at once needs the observers to see them in the right order, so only when making instances is too slow (0.2 ms for 12 entities, 2026-12-23).
       - `P2` (d) From reading, not measured: a template change checks every entity with `Behaviors` again (`checkAllBehaviors`), not only those of the changed templates; the Inspector's detail panel compares every field of an instance with its template in every frame.
       - `P3` Draw-call reduction only if measurements call for it (measured 2026-12-16: not needed; options in "Rendering": a shared box/image shader, overlap-aware reordering).
       - `P3` Per-rect view rects instead of scissors and damage for order-only changes (see "Rendering").

@@ -781,7 +781,9 @@ in the same commit (see `CLAUDE.md`).
   copies an element's members into the list's instructions.
 - **Roles** (`Reflection` component on the component's entity) classify every engine
   component; components in `plum::detail` and anonymous namespaces count as internal by
-  their path. A test walks all components under `plum.` after building every widget and
+  their path. Whose a component is that nobody described (flecs', the engine's, the
+  application's) is read from its path once and kept by its id in the world
+  (`NameOrigins`): copies ask it for every component of every entity. A test walks all components under `plum.` after building every widget and
   fails on one without a role or a shown one without fields.
 - **Field access.** A flecs meta cursor walks a dotted path (`ecs_meta_try_dotmember`) to
   the field's address and type; reading serializes from there (`valueToJson`: a walk through
