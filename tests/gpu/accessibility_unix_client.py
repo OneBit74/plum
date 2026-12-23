@@ -6,6 +6,7 @@ Run by tools/atspi-test.sh, which provides the buses. What failed is said with t
 was seen last.
 """
 
+import os
 import sys
 import time
 
@@ -157,6 +158,8 @@ def main():
 
     enable(False)
     until("the program leaves the bus", lambda: not tree())
+    # It looks once per frame: a reader that is back sooner has never been gone for it.
+    until("the program knows it", lambda: "the reader is gone" in open(os.environ["LOG"], encoding="utf-8").read())
     enable(True)
     until("the program for a second reader", lambda: named("pressed 1"))
     press("Quit")

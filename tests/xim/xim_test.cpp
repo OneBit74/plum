@@ -347,7 +347,7 @@ TEST_F(XimTest, KnowsWhereTheCaretIs) {
   openWindow();
   takeText(*first);
   EXPECT_TRUE(until([this] { return server->said("spot " + first->id() + " 10 35"); }));
-  EXPECT_TRUE(server->said("focus " + first->id()));
+  EXPECT_TRUE(until([this] { return server->said("focus " + first->id()); }));
   detail::setTextInput(first->window, TextInputArea{.position = {42, 20}, .size = {1, 15}});
   EXPECT_TRUE(until([this] { return server->said("spot " + first->id() + " 42 35"); }));
   detail::setTextInput(first->window, std::nullopt);
