@@ -39,6 +39,8 @@ class MockRenderer : public IRenderer {
   MOCK_METHOD(bool, removeFont, (FontId), (override));
   MOCK_METHOD(ImageId, addImage, (const ImageData&), (override));
   MOCK_METHOD(bool, removeImage, (ImageId), (override));
+  MOCK_METHOD(MaterialHandle, addMaterial, (const MaterialShader&), (override));
+  MOCK_METHOD(bool, removeMaterial, (MaterialHandle), (override));
   MOCK_METHOD(void, beginFrame, (FramebufferSize, float), (override));
   MOCK_METHOD(SurfaceId, addSurface, (IWindow&), (override));
   MOCK_METHOD(TextureSurface, addTextureSurface, (FramebufferSize), (override));
@@ -49,6 +51,7 @@ class MockRenderer : public IRenderer {
   MOCK_METHOD(glm::vec2, viewportSize, (), (const, override));
   MOCK_METHOD(void, drawBox, (const Box&), (override));
   MOCK_METHOD(ClipId, addClip, (const Clip&), (override));
+  MOCK_METHOD(void, drawMaterial, (const MaterialBox&), (override));
   MOCK_METHOD(void, drawText, (const Text&), (override));
   MOCK_METHOD(void, drawImage, (const Image&), (override));
   MOCK_METHOD(void, drawPath, (const PathDraw&), (override));

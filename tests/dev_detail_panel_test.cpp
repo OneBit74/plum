@@ -92,6 +92,29 @@ TEST_F(DetailPanelTest, TheDetailPanelShowsTheSelectedEntitysComponents) {
   EXPECT_EQ(label.get<TextVisual>().text, dev::entityLabel(button.get<Button>().label));
 }
 
+TEST_F(DetailPanelTest, AMaterialsNameAndParametersAreEdited) {
+  dev::setEnabled(ui, true);
+  const flecs::entity box = spawn(root, MaterialVisual{.material = "wave", .p1 = {1, 2, 3, 4}}, BoxVisual{.size = {40, 20}});
+  dev::select(ui, box);
+  frame();
+  const flecs::entity z = dev::detailEditor(ui, world.component<MaterialVisual>(), "p1.z");
+  ASSERT_TRUE(z.is_valid());
+  EXPECT_EQ(z.get<NumberField>().value, 3.0F);
+  ASSERT_TRUE(dev::detailEditor(ui, world.component<MaterialVisual>(), "p0.x").is_valid());
+  const flecs::entity name = dev::detailEditor(ui, world.component<MaterialVisual>(), "material");
+  ASSERT_TRUE(name.is_valid());
+  EXPECT_EQ(name.get<TextField>().text(), "wave");
+
+  inInspector(ui, [z] {
+    z.ensure<NumberField>().value = 7.5F;
+    z.emit<ValueChanged>({7.5F});
+  });
+  frame();
+  EXPECT_EQ(box.get<MaterialVisual>().p1, glm::vec4(1, 2, 7.5F, 4));
+  dev::undoStack(ui)->undo();
+  EXPECT_EQ(box.get<MaterialVisual>().p1, glm::vec4(1, 2, 3, 4));
+}
+
 TEST_F(DetailPanelTest, AnEditChangesTheEntityAndItsLayoutInTheSameFrameAndUndoRestoresIt) {
   dev::setEnabled(ui, true);
   const flecs::entity column =

@@ -51,6 +51,17 @@ TEST(GuideExamplesTest, TheGuideShowsTheExamplesCode) {
   EXPECT_EQ(blocks.size(), plum::guide::examples().size()) << "a guide block without an example";
 }
 
+// The shader the recipe with materials shows is the one it is built with.
+TEST(GuideExamplesTest, TheGuideShowsTheExamplesShader) {
+  const std::filesystem::path file = std::filesystem::path{PLUM_GUIDE_EXAMPLES_SOURCE}.parent_path() / "shaders/charge.sc";
+  std::string shader = readFile(file);
+  ASSERT_TRUE(shader.starts_with("// SPDX"));
+  shader.erase(0, shader.find('\n') + 1);
+  EXPECT_NE(readFile(kGuide).find("```glsl\n" + shader + "```\n"), std::string::npos) << "the guide's shader differs from charge.sc";
+  ASSERT_EQ(plum::guide::shaders().size(), 1U);
+  EXPECT_TRUE(plum::guide::shaders()[0].usesTime);
+}
+
 TEST(GuideExamplesTest, UpdatingTheGuideRewritesOnlyTheBlocks) {
   const std::string guide =
       "intro\n<!-- guide-example: a -->\nold\n<!-- /guide-example -->\noutro\n";

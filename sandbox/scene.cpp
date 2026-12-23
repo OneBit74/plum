@@ -11,6 +11,7 @@
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "sandbox.hpp"
+#include "sandbox_shaders.hpp"
 #include "sandbox_templates.hpp"
 
 namespace sandbox {
@@ -52,6 +53,8 @@ Scene::Scene(flecs::world& world, UiSystem& ui, const SceneServices& services) :
                      report("asset %s %s", reload.file.c_str(),
                             reload.error.empty() ? "loaded again" : ("keeps what was loaded: " + reload.error).c_str());
                    }});
+  // The shaders of sandbox/shaders, compiled in: MaterialVisual names them.
+  registerMaterials(world, *services.renderer, sandbox_shaders());
   root_ = world.entity("scene").set<Transform2D>({});
   // First, so its entities draw before the windows' where layer and z are equal.
   buildDemo(root_, icon_, *services.images);

@@ -8,12 +8,14 @@
 // copies that code into the guide; tests/guide_examples_test.cpp checks that they agree.
 
 #include <functional>
+#include <span>
 #include <string>
 #include <vector>
 
 #include <flecs.h>
 
 #include "plum/platform/file_dialog.hpp"
+#include "plum/render/material.hpp"
 
 namespace plum::guide {
 
@@ -29,6 +31,9 @@ struct Example {
 /// What an application gets from getWindowComponent(), for the recipe with file dialogs. Null
 /// for the pictures, where nobody clicks.
 extern IFileDialogs* dialogs;
+
+/// The shaders the examples' materials name (shaders/*.sc), for registerMaterials().
+[[nodiscard]] std::span<const MaterialShader> shaders();
 
 [[nodiscard]] const std::vector<Example>& examples();
 /// The example called `name` (throws std::out_of_range for an unknown name).

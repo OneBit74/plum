@@ -3,11 +3,13 @@
 
 #include <filesystem>
 #include <optional>
+#include <span>
 
 #include <flecs.h>
 
 #include "plum/assets/font_cache.hpp"
 #include "plum/assets/image_cache.hpp"
+#include "plum/render/material.hpp"
 #include "plum/render/renderer.hpp"
 
 namespace plum {
@@ -29,8 +31,13 @@ void registerImageAssets(flecs::world& world, IImageCache& cache);
 void registerFontAssets(flecs::world& world, IFontCache& cache,
                         const std::filesystem::path& defaultFontPath = {});
 
-/// Gives `to` the image and font caches and the default font registered in `from` (with
-/// registerImageAssets() / registerFontAssets()), for a second world drawn by the same
+/// Adds the shaders (what plum_add_shaders() generates) to `renderer` and lets
+/// MaterialVisual::material name them in this world. Can be called again with more; a name used
+/// again replaces the older one. One the renderer refuses is reported and counts as missing.
+void registerMaterials(flecs::world& world, IRenderer& renderer, std::span<const MaterialShader> shaders);
+
+/// Gives `to` the image and font caches, the default font and the materials registered in `from`
+/// (with registerImageAssets(), registerFontAssets(), registerMaterials()), for a second world drawn by the same
 /// renderer (the Inspector's). What `from` has not registered stays unregistered in `to`.
 void shareAssets(flecs::world& from, flecs::world& to);
 

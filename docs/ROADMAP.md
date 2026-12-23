@@ -110,7 +110,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    2. *Embedding in games:*
       - `P3` An embedded UI in a part of the host's frame buffer (split screen; now all of it), and input methods and screen readers for a host without an `IWindow`.
       - `P3` UI in textures: mipmaps, for screens seen much smaller than they are; input methods and screen readers for a `UiTexture` (now only windows have them).
-      - `P2` Custom shaders per UI element (materials).
+      - `P3` Materials (custom shaders): shaders reloaded while the program runs (now the next build takes them), a second image, and names of their own for the parameters in the Inspector (now `p0` to `p3`).
    3. *Desktop:*
       - `P3` Files dropped from the OS: a highlight on the target while they are held over it (GLFW reports only the drop; needs own code per system).
       - `P3` Tables: the user reorders columns (dragging a header, and by keyboard).

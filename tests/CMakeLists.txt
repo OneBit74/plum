@@ -27,6 +27,7 @@ add_executable(plum_tests
   interaction_test.cpp
   layout_test.cpp
   scene_test.cpp
+  material_test.cpp
   spawn_test.cpp
   themes_test.cpp
   scroll_test.cpp
@@ -146,6 +147,13 @@ add_test(NAME ecs_layers
   COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
           -P ${CMAKE_CURRENT_SOURCE_DIR}/check_ecs_layers.cmake)
 
+# Shaders of a program that do not compile (plum_add_shaders).
+if(NOT CMAKE_CROSSCOMPILING)
+  add_test(NAME shader_errors COMMAND ${CMAKE_COMMAND} -DROOT=${PROJECT_SOURCE_DIR}
+    -DSHADERC=$<TARGET_FILE:bgfx::shaderc> "-DBGFX=${BGFX_SHADER_INCLUDE_PATH}"
+    -DWORK_DIR=${CMAKE_CURRENT_BINARY_DIR}/shader_errors -P ${CMAKE_CURRENT_SOURCE_DIR}/check_shader_errors.cmake)
+endif()
+
 # Programs as the desktop sees them (plum_program, plum_package).
 if(WIN32)
   add_executable(windows_program program/windows_program.cpp)
@@ -217,7 +225,8 @@ if(PLUM_BUILD_GPU_TESTS)
 
   # Partial redraws through the real renderer (its own process: it starts bgfx itself).
   add_executable(plum_gpu_renderer_tests gpu/partial_redraw_test.cpp gpu/path_render_test.cpp gpu/texture_surface_test.cpp
-    gpu/embedded_renderer_test.cpp gpu/linear_blending_test.cpp)
+    gpu/embedded_renderer_test.cpp gpu/linear_blending_test.cpp gpu/material_test.cpp)
+  plum_add_shaders(plum_gpu_renderer_tests gpu/materials NAME test_materials)
   target_include_directories(plum_gpu_renderer_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(plum_gpu_renderer_tests PRIVATE plum_platform plum_render plum_render_batching plum_render_pipelines
     plum_text GTest::gtest_main GTest::gmock)

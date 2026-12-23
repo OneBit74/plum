@@ -455,7 +455,7 @@ TEST(TemplateFileTest, EveryEditableEngineComponentCanBeWrittenWithDesignatedIni
   flecs::world& world = made.world;
   std::vector<flecs::entity_t> seen;
   expectFits<Transform2D, DrawOrder, StackingContext, ClipsChildren, Hidden, LayoutItem, LayoutContainer, Floating,
-             ScrollContainer, BoxVisual, BorderVisual, GradientVisual, ShadowVisual, ImageVisual, TextVisual,
+             ScrollContainer, BoxVisual, MaterialVisual, BorderVisual, GradientVisual, ShadowVisual, ImageVisual, TextVisual,
              PathVisual, PathThrough, PathImageVisual, ChainVisual, AtlasPageVisual, Theme, Themed,
              InteractiveColors, Interactive, TracksPointer, TakesWheel, StateFrom, Draggable, DropTarget,
              FileDropTarget, SnapPoint, SnapAnchor, Focusable, OutOfTabOrder, AcceptsText, KeepsFocus, NoFocusRing, FocusRingStyle,

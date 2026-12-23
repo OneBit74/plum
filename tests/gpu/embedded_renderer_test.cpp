@@ -25,6 +25,7 @@
 #include "plum/platform/window_component.hpp"
 #include "plum/render/draw_list.hpp"
 #include "plum/render/embedded_renderer.hpp"
+#include "test_materials.hpp"
 
 namespace {
 
@@ -324,6 +325,7 @@ TEST_F(EmbeddedRendererTest, FitsTheFrameBuffersFormatWithEitherBlending) {
       engine.reset();
       embed({.views = {.first = 5, .count = 10}, .frameBuffer = buffer.idx, .srgbFrameBuffer = srgbBuffer, .blending = blending});
       EXPECT_EQ(renderer->stats().blending, blending);
+      const MaterialHandle tint = renderer->addMaterial(*std::ranges::find(test_materials(), "tint", &MaterialShader::name));
       const auto width = static_cast<float>(size.width);
       const auto height = static_cast<float>(size.height);
       const HostCallbacks::Picture shot = capture([&] {
@@ -334,6 +336,7 @@ TEST_F(EmbeddedRendererTest, FitsTheFrameBuffersFormatWithEitherBlending) {
           box({0, 0}, {60, 60}, kBrown);
           box({100, 0}, {100, 60}, {0, 0, 0, 1});
           box({100, 0}, {50, 60}, {1, 1, 1, 0.5F}, 1);
+          renderer->drawMaterial({.material = tint, .center = {160, 30}, .size = {20, 60}, .color = {1, 1, 1, 0.5F}, .z = 1});
           box({0, 60}, {200, 60}, {1, 0, 0, 0.5F});
         });
         hostView(40);
@@ -349,6 +352,7 @@ TEST_F(EmbeddedRendererTest, FitsTheFrameBuffersFormatWithEitherBlending) {
       const float mixed = srgbBuffer ? halfLight : 0.5F;
       expectPixel(shot, {100, 90}, {mixed, mixed, 0}, 2);
       expectPixel(shot, {125, 30}, glm::vec3{blending == ColorBlending::Linear ? halfLight : 0.5F}, 2);
+      expectPixel(shot, {160, 30}, glm::vec3{blending == ColorBlending::Linear ? halfLight : 0.5F}, 2);  // a shader's
       expectPixel(shot, {175, 30}, {0, 0, 0});
       engine.reset();
       bgfx::destroy(buffer);

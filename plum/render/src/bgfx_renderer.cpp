@@ -33,6 +33,7 @@
 #include "plum/render/renderer_component.hpp"
 #include "plum/text/text_layout.hpp"
 #include "plum/text/utf8.hpp"
+#include "plum_render_materials.hpp"
 
 namespace plum {
 namespace {
@@ -154,6 +155,11 @@ bool canReadCanvasRaw() {
   return type != bgfx::RendererType::OpenGL && type != bgfx::RendererType::OpenGLES;
 }
 
+struct Material {
+  bgfx::ProgramHandle program = BGFX_INVALID_HANDLE;
+  bool usesTime{false};
+};
+
 struct Font {
   std::shared_ptr<SlugFont> font;  // null once removed
   FontTextures textures;
@@ -247,6 +253,10 @@ class BgfxRenderer : public IRenderer {
     for (const FontTextures& textures : pendingFontReleases_) {
       QuadPipelines::destroy(textures);
     }
+    materials_.forEach([](const Material& material) { bgfx::destroy(material.program); });
+    for (const auto& [handle, program] : pendingMaterialReleases_) {
+      bgfx::destroy(program);
+    }
     if (bgfx::isValid(fillTextures_.curves)) {
       QuadPipelines::destroy(fillTextures_);
     }
@@ -328,6 +338,28 @@ class BgfxRenderer : public IRenderer {
     // Draws of this image may already be queued for this frame, so the slot or texture is
     // released only after the frame is submitted (see endFrame()).
     pendingReleases_.push_back(*slot);
+    gpuWorkQueued_ = true;
+    return true;
+  }
+
+  MaterialHandle addMaterial(const MaterialShader& shader) override {
+    const Material material{.program = QuadPipelines::createMaterialProgram(shader), .usesTime = shader.usesTime};
+    const std::optional<std::uint32_t> id = materials_.insert(material);
+    if (!id) {
+      bgfx::destroy(material.program);
+      throw std::length_error("addMaterial: too many materials");
+    }
+    gpuWorkQueued_ = true;
+    return {.id = *id + 1};  // 0 is the empty handle
+  }
+
+  bool removeMaterial(MaterialHandle material) override {
+    const std::optional<Material> removed = material ? materials_.remove(material.id - 1) : std::nullopt;
+    if (!removed) {
+      return false;
+    }
+    // Elements already queued this frame still draw.
+    pendingMaterialReleases_.emplace_back(material, removed->program);
     gpuWorkQueued_ = true;
     return true;
   }
@@ -536,6 +568,30 @@ class BgfxRenderer : public IRenderer {
     }
     // Its place in its texture: in an atlas page or all of it.
     list().addImage(placed, static_cast<MaterialId>(kFirstImageMaterial + found->texture), found->uv);
+  }
+
+  void drawMaterial(const MaterialBox& box) override {
+    MaterialBox placed = box;
+    const Material* material = box.material ? materials_.find(box.material.id - 1) : nullptr;
+    if (material == nullptr) {
+      if (box.material && !std::exchange(unknownMaterialReported_, true)) {
+        std::fprintf(stderr, "renderer: unknown or removed material; a checkerboard is drawn instead\n");
+      }
+      placed.material = missingMaterial();
+      placed.image.reset();
+    }
+    // The same vertices whatever the time, so that nothing is drawn again for it.
+    placed.time = material != nullptr && material->usesTime ? box.time : 0.0F;
+    const ImageSlot* image = placed.image ? images_.find(*placed.image) : nullptr;
+    if (placed.image && image == nullptr) {
+      warnOnce("image of a material with unknown or removed id skipped");
+    }
+    if (image == nullptr || !shows(*image)) {
+      placed.image.reset();
+      list().addMaterial(placed);
+      return;
+    }
+    list().addMaterial(placed, static_cast<MaterialId>(kFirstImageMaterial + image->texture), image->uv);
   }
 
   void drawPath(const PathDraw& path) override {
@@ -749,6 +805,11 @@ class BgfxRenderer : public IRenderer {
       QuadPipelines::destroy(textures);
     }
     pendingFontReleases_.clear();
+    for (const auto& [handle, program] : pendingMaterialReleases_) {
+      bgfx::destroy(program);
+      gpuWorkQueued_ = true;
+    }
+    pendingMaterialReleases_.clear();
     for (const ImageSlot& slot : pendingReleases_) {
       releaseImage(slot);
       gpuWorkQueued_ = true;  // the slot is cleared (or the texture destroyed) next frame
@@ -916,6 +977,23 @@ class BgfxRenderer : public IRenderer {
       fillGeneration_ = fills_.generation();
     }
     return uploaded;
+  }
+
+  // What stands in for materials that are not there.
+  MaterialHandle missingMaterial() {
+    if (!missingMaterial_) {
+      missingMaterial_ = addMaterial(plum_render_materials().front());
+    }
+    return missingMaterial_;
+  }
+
+  // The program of a batch, also of a material removed since it was queued.
+  [[nodiscard]] bgfx::ProgramHandle programOf(MaterialHandle handle) const {
+    if (const Material* material = materials_.find(handle.id - 1)) {
+      return material->program;
+    }
+    const auto removed = std::ranges::find(pendingMaterialReleases_, handle, &std::pair<MaterialHandle, bgfx::ProgramHandle>::first);
+    return removed != pendingMaterialReleases_.end() ? removed->second : bgfx::ProgramHandle(BGFX_INVALID_HANDLE);
   }
 
   std::size_t addImageTexture(ImageTexture texture) {
@@ -1163,7 +1241,9 @@ class BgfxRenderer : public IRenderer {
     const std::span<const GlyphVertex> glyphs = drawList.glyphVertices();
     const std::span<const ImageVertex> images = drawList.imageVertices();
     const std::span<const CurveVertex> curves = drawList.curveVertices();
-    stats_.quads += static_cast<std::uint32_t>((boxes.size() + glyphs.size() + images.size() + curves.size()) / 4);
+    const std::span<const MaterialVertex> materials = drawList.materialVertices();
+    stats_.quads += static_cast<std::uint32_t>(
+        (boxes.size() + glyphs.size() + images.size() + curves.size() + materials.size()) / 4);
     int lastLayer = -1;
     std::optional<bgfx::ViewId> view;
     for (const DrawBatch& batch : drawList.batches()) {
@@ -1209,6 +1289,12 @@ class BgfxRenderer : public IRenderer {
           case QuadKind::Curve:
             submitted = pipelines_->submitCurves(*view, curves.subspan(first, count));
             break;
+          case QuadKind::Material:
+            submitted = pipelines_->submitMaterials(
+                *view, materials.subspan(first, count), programOf(batch.shader),
+                batch.material == kSolidColorMaterial ? bgfx::TextureHandle(BGFX_INVALID_HANDLE)
+                                                      : imageTextures_[batch.material - kFirstImageMaterial].handle);
+            break;
         }
         if (submitted) {
           ++stats_.drawCalls;
@@ -1241,6 +1327,10 @@ class BgfxRenderer : public IRenderer {
   std::vector<std::size_t> atlasTextures_;   // atlas page -> imageTextures_ index
   SlotMap<ImageSlot> images_;                // by ImageId
   ContentVersions contentVersions_;          // images whose pixels changed since they were added
+  SlotMap<Material> materials_;              // by MaterialHandle::id - 1
+  MaterialHandle missingMaterial_;           // made when it is first needed
+  bool unknownMaterialReported_{false};
+  std::vector<std::pair<MaterialHandle, bgfx::ProgramHandle>> pendingMaterialReleases_;  // as pendingReleases_
   std::vector<ImageSlot> pendingReleases_;   // removed this frame, released after submit
   RenderStats stats_;
   ColorBlending blending_;  // fixed at start: images and canvases are made for it

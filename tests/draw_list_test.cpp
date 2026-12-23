@@ -581,6 +581,105 @@ TEST(DrawListTest, FootprintsFollowTheContentVersionsOfImages) {
   EXPECT_EQ(hashes({{7, 2}}), twice);
 }
 
+// A material in a list: element `x` of 20 pixels, at the z of everything else here.
+plum::MaterialBox materialAt(float x, std::uint32_t shader = 1) {
+  return {.material = {shader}, .center = {x, 10}, .size = {20, 20}};
+}
+
+TEST(DrawListTest, ElementsOfOneMaterialShareABatchWhateverTheirParameters) {
+  DrawList list;
+  plum::MaterialBox box = materialAt(10);
+  list.addMaterial(box);
+  box = materialAt(40);
+  box.parameters[2] = {1, 2, 3, 4};
+  box.color = {1, 0, 0, 0.5F};
+  box.cornerRadii = glm::vec4{5};
+  box.rotation = 1.0F;
+  box.time = 3.0F;
+  list.addMaterial(box);
+  list.addMaterial(materialAt(70, 2));  // another shader
+  list.addMaterial(materialAt(100, 2), 0x8000);  // with an image
+  list.addMaterial(materialAt(130, 2), 0x8000);
+  list.addMaterial(materialAt(160, 2), 0x8001);
+  list.build();
+  ASSERT_EQ(list.batches().size(), 4U);
+  EXPECT_EQ(list.batches()[0].kind, QuadKind::Material);
+  EXPECT_EQ(list.batches()[0].quadCount, 2U);
+  EXPECT_EQ(list.batches()[0].shader.id, 1U);
+  EXPECT_EQ(list.batches()[1].shader.id, 2U);
+  EXPECT_EQ(list.batches()[1].material, plum::kSolidColorMaterial);
+  EXPECT_EQ(list.batches()[2].quadCount, 2U);
+  EXPECT_EQ(list.batches()[2].material, 0x8000);
+  EXPECT_EQ(list.batches()[3].material, 0x8001);
+
+  const plum::MaterialVertex& corner = list.materialVertices()[4];
+  EXPECT_EQ(corner.parameters[2], glm::vec4(1, 2, 3, 4));
+  EXPECT_EQ(corner.abgr, 0x800000ffU);  // not premultiplied
+  EXPECT_EQ(corner.radii, glm::vec4(5));
+  EXPECT_EQ(corner.local, glm::vec2(-11));  // a pixel of margin
+  EXPECT_EQ(corner.shape, glm::vec4(10, 10, 3, 0));
+}
+
+TEST(DrawListTest, MaterialsAndBoxesKeepTheOrderTheyWereAddedIn) {
+  DrawList list;
+  list.addBox({.center = {10, 10}, .size = {20, 20}});
+  list.addMaterial(materialAt(10));
+  list.addBox({.center = {10, 10}, .size = {10, 10}});
+  list.addMaterial(materialAt(10));
+  list.addBox({.center = {10, 10}, .size = {10, 10}, .z = -1});  // behind all
+  list.build();
+  std::vector<QuadKind> kinds;
+  for (const plum::DrawBatch& batch : list.batches()) {
+    kinds.push_back(batch.kind);
+  }
+  EXPECT_EQ(kinds, (std::vector{QuadKind::Box, QuadKind::Material, QuadKind::Box, QuadKind::Material}));
+}
+
+TEST(DrawListTest, FootprintsOfMaterialsFollowWhatTheyShow) {
+  const auto hashOf = [](const plum::MaterialBox& box, const plum::ContentVersions& versions = {}) {
+    DrawList list;
+    list.addMaterial(box, box.image ? plum::MaterialId{0x8000} : plum::kSolidColorMaterial);
+    list.build(versions);
+    EXPECT_EQ(list.footprints().size(), 1U);
+    EXPECT_FALSE(list.footprints()[0].opaque);  // the shader may leave anything open
+    return list.footprints()[0].hash;
+  };
+  const plum::MaterialBox box = materialAt(10);
+  EXPECT_EQ(hashOf(box), hashOf(box));
+  plum::MaterialBox other = box;
+  other.parameters[3].w = 0.5F;
+  EXPECT_NE(hashOf(other), hashOf(box));
+  other = box;
+  other.time = 0.5F;
+  EXPECT_NE(hashOf(other), hashOf(box));
+  other.time = 2.0F * plum::kMaterialTimePeriod;  // starts again
+  EXPECT_EQ(hashOf(other), hashOf(box));
+  EXPECT_NE(hashOf(materialAt(10, 2)), hashOf(box));
+  other = box;
+  other.image = 0;  // an id like any other
+  EXPECT_NE(hashOf(other), hashOf(box));
+  EXPECT_NE(hashOf(other, {{0, 1}}), hashOf(other));
+  EXPECT_EQ(hashOf(box, {{0, 1}}), hashOf(box));
+}
+
+TEST(DrawListTest, MaterialsAreClippedAsBoxes) {
+  DrawList list;
+  const plum::ClipId clip = list.addClip({.rect = {{0, 0}, {15, 100}}});
+  plum::MaterialBox box = materialAt(10);
+  box.clipId = clip;
+  list.addMaterial(box);
+  box = materialAt(60);
+  box.clipId = clip;
+  list.addMaterial(box);  // outside
+  list.addMaterial(materialAt(100, 2));
+  list.build();
+  ASSERT_EQ(list.materialVertices().size(), 8U);
+  EXPECT_LE(list.footprints()[0].bounds.max.x, 16.0F);
+  // What was left out takes no shader from the others.
+  ASSERT_EQ(list.batches().size(), 2U);
+  EXPECT_EQ(list.batches()[1].shader.id, 2U);
+}
+
 TEST(DrawListTest, OpaqueBoxesUnderAClipShapeHideNothing) {
   DrawList list;
   const plum::ClipId round = list.addClip({.rect = {{0, 0}, {100, 100}}, .shape = plum::ClipShape{.halfSize = {50, 50}}});

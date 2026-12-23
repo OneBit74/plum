@@ -38,7 +38,7 @@ struct ClipTable {
   std::uint32_t capacity{};
 };
 
-/// Shader programs, vertex layouts and draw submission for box, glyph, image and curve quads. Shared
+/// Shader programs, vertex layouts and draw submission for box, glyph, image, curve and material quads. Shared
 /// by the renderer and the GPU tests. bgfx must be initialized for the object's lifetime.
 class QuadPipelines {
  public:
@@ -81,6 +81,13 @@ class QuadPipelines {
   void useClips(const ClipTable* table) { active_ = table; }
   static void destroy(ClipTable& table);
 
+  /// The program of a material: its fragment shader for the running backend. Throws
+  /// std::runtime_error with the material's name when it has none or cannot be made.
+  [[nodiscard]] static bgfx::ProgramHandle createMaterialProgram(const MaterialShader& shader);
+  /// `texture`: the image's; an invalid one stands for no image and reads as white.
+  bool submitMaterials(bgfx::ViewId view, std::span<const MaterialVertex> vertices, bgfx::ProgramHandle program,
+                       bgfx::TextureHandle texture) const;
+
   /// `replace`: writes the boxes' colors over what is there instead of blending (clearing an
   /// area, to transparent as well).
   bool submitBoxes(bgfx::ViewId view, std::span<const BoxVertex> vertices, bool replace = false) const;
@@ -105,6 +112,7 @@ class QuadPipelines {
   bgfx::VertexLayout glyphLayout_;
   bgfx::VertexLayout imageLayout_;
   bgfx::VertexLayout curveLayout_;
+  bgfx::VertexLayout materialLayout_;
   bgfx::ProgramHandle boxProgram_ = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle textProgram_ = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle imageProgram_ = BGFX_INVALID_HANDLE;
@@ -112,6 +120,7 @@ class QuadPipelines {
   bgfx::ProgramHandle presentProgram_ = BGFX_INVALID_HANDLE;
   bgfx::ProgramHandle linearBoxProgram_ = BGFX_INVALID_HANDLE;  // for ColorBlending::Linear
   bgfx::ProgramHandle linearCurveProgram_ = BGFX_INVALID_HANDLE;
+  bgfx::TextureHandle whiteTexture_ = BGFX_INVALID_HANDLE;  // materials without an image
   bgfx::UniformHandle curvesSampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle bandsSampler_ = BGFX_INVALID_HANDLE;
   bgfx::UniformHandle imageSampler_ = BGFX_INVALID_HANDLE;

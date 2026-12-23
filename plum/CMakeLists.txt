@@ -69,6 +69,8 @@ if(PLUM_INSTALL)
     ${CMAKE_CURRENT_BINARY_DIR}/PlumConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/PlumConfigVersion.cmake
     ${PROJECT_SOURCE_DIR}/cmake/PlumTemplates.cmake
+    ${PROJECT_SOURCE_DIR}/cmake/PlumShaders.cmake
+    ${PROJECT_SOURCE_DIR}/cmake/PlumCompileShader.cmake
     ${PROJECT_SOURCE_DIR}/cmake/PlumApp.cmake
     ${PROJECT_SOURCE_DIR}/cmake/PlumDeb.cmake
     ${PROJECT_SOURCE_DIR}/cmake/PlumWindows.manifest
@@ -77,6 +79,11 @@ if(PLUM_INSTALL)
     ${PROJECT_SOURCE_DIR}/cmake/FindLibunibreak.cmake
     ${PROJECT_SOURCE_DIR}/cmake/FindAccessKit.cmake
     DESTINATION ${PLUM_CMAKE_DIR})
+  # What plum_add_shaders() puts around a program's shaders.
+  set(shader_dir ${CMAKE_CURRENT_SOURCE_DIR}/render/shaders)
+  install(FILES ${shader_dir}/material.sh ${shader_dir}/material_main.sh ${shader_dir}/clip.sh ${shader_dir}/color.sh
+    ${shader_dir}/varying.def.sc
+    DESTINATION ${PLUM_CMAKE_DIR}/shaders)
   # What a program built with PLUM has to pass on (THIRD_PARTY.md).
   install(FILES ${PROJECT_SOURCE_DIR}/LICENSE ${PROJECT_SOURCE_DIR}/THIRD_PARTY.md DESTINATION share/doc/plum)
   install(DIRECTORY ${PROJECT_SOURCE_DIR}/licenses DESTINATION share/doc/plum)

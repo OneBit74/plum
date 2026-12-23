@@ -139,7 +139,7 @@ TEST_F(ReflectionTest, EveryColorMemberIsMarked) {
   buildEverything();
   const flecs::entity vec4 = world.component<glm::vec4>();
   const flecs::entity optionalVec4 = world.component<std::optional<glm::vec4>>();
-  const std::set<std::string> notColors{"padding", "cornerRadii", "uv", "slices"};
+  const std::set<std::string> notColors{"padding", "cornerRadii", "uv", "slices", "p0", "p1", "p2", "p3"};
   std::vector<std::string> unmarked;
   world.each([&](flecs::entity type, const EcsStruct&) {
     const std::string path = type.path(".", "").c_str();

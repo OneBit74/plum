@@ -11,13 +11,18 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <optional>
 #include <tuple>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 #include <limits>
 
 #include "plum/core/profiling.hpp"
+#include "plum/ecs/animation.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
@@ -196,6 +201,16 @@ struct FontAssets {
   FontHandle defaultFont;
 };
 
+// World singleton: what MaterialVisual::material names.
+struct Materials {
+  struct Entry {
+    MaterialHandle handle;
+    bool usesTime{false};
+  };
+  std::unordered_map<std::string, Entry> byName;
+  std::unordered_set<std::string> missing;  // reported
+};
+
 // Path first, then a font given directly, then the world's default.
 void resolveFont(flecs::entity entity, const std::string& path, FontHandle& font) {
   const FontAssets* assets = entity.world().try_get<FontAssets>();
@@ -239,6 +254,39 @@ void resolveImagePath(flecs::entity entity, const std::string& path, ImageHandle
   } else {
     image = assets->cache->load(path);  // placeholder if missing
   }
+}
+
+// The box of an entity with a material. `box`: placed, with its color, corners and order.
+void submitMaterial(flecs::entity entity, const MaterialVisual& visual, const Box& box, IRenderer& renderer) {
+  const flecs::world world = entity.world();
+  Materials::Entry material;
+  // Registered with the scene's components, so this changes no structure.
+  Materials& all = world.get_world().ensure<Materials>();
+  if (const auto found = all.byName.find(visual.material); found != all.byName.end()) {
+    material = found->second;
+  } else if (all.missing.insert(visual.material).second) {
+    std::fprintf(stderr, "ecs: no material \"%s\" (registerMaterials)\n", visual.material.c_str());
+  }
+  float time = 0.0F;
+  if (material.usesTime) {
+    const AnimationClock* clock = world.try_get<AnimationClock>();
+    time = clock != nullptr ? clock->last.seconds : 0.0F;
+    // It moves: frames, as long as some of it is in the window and its clips.
+    const glm::vec2 half = box.size * 0.5F;
+    ClipRect shown = intersect(transformedBounds(box.transform, box.center - half, box.center + half),
+                               ClipRect{glm::vec2{0.0F}, renderer.viewportSize()});
+    if (box.clip) {
+      shown = intersect(shown, *box.clip);
+    }
+    if (!shown.empty()) {
+      requestFrame(world);
+    }
+  }
+  std::optional<ImageId> image;
+  if (visual.image) {
+    image = visual.image.id(renderer.contentScale());
+  }
+  renderer.drawMaterial({.material = material.handle, .center = box.center, .size = box.size, .color = box.color, .cornerRadii = box.cornerRadii, .parameters = {visual.p0, visual.p1, visual.p2, visual.p3}, .image = image, .time = time, .layer = box.layer, .z = box.z, .stack = box.stack, .transform = box.transform, .clip = box.clip, .clipId = box.clipId});
 }
 
 // The entity's PathVisual, PathImageVisual and ChainVisual in its own coordinates.
@@ -593,14 +641,22 @@ void submitSubtree(flecs::entity entity, const glm::mat3& parent, const detail::
   }
   // A box with a border and nothing between them is one quad: no fill color fringe
   // under the border's antialiased edge.
-  const bool combined = box != nullptr && borderTint && gradient == nullptr &&
+  const MaterialVisual* material = box != nullptr ? entity.try_get<MaterialVisual>() : nullptr;
+  if (material != nullptr && material->material.empty()) {
+    material = nullptr;
+  }
+  const bool combined = box != nullptr && material == nullptr && borderTint && gradient == nullptr &&
                         (rect != nullptr || (border->size == box->size && box->pivot == glm::vec2{0.0F})) &&
                         (!border->cornerRadii || *border->cornerRadii == radii);
   if (box != nullptr) {
     const glm::vec4 color = boxColor(entity, *box);
     const glm::vec2 size = rect != nullptr ? rect->size : box->size;
     const glm::vec2 center = rect != nullptr ? size * 0.5F : localCenter(*box);
-    if (color.a > 0.0F || combined) {
+    if (material != nullptr) {
+      submitMaterial(entity, *material,
+                     {.center = center, .size = size, .color = color, .layer = order.layer, .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id, .cornerRadii = radii},
+                     renderer);
+    } else if (color.a > 0.0F || combined) {
       renderer.drawBox({.center = center, .size = size, .color = color, .layer = order.layer,
                         .z = order.z, .stack = order.stack, .transform = world, .clip = clip.rect, .clipId = clip.id,
                         .cornerRadii = radii, .borderWidth = combined ? border->width : 0.0F,
@@ -711,6 +767,7 @@ void registerSceneComponents(flecs::world& world) {
   // empty Transform2D of its own, and inside a LayoutContainer it is laid out.
   const flecs::entity transform = world.component<Transform2D>();
   world.component<BoxVisual>().add(flecs::With, transform);
+  world.component<MaterialVisual>().add(flecs::With, world.component<BoxVisual>());
   world.component<ShadowVisual>();
   world.component<BorderVisual>().add(flecs::With, transform);
   world.component<GradientVisual>().add(flecs::With, transform);
@@ -732,6 +789,13 @@ void registerSceneComponents(flecs::world& world) {
         resolveImagePath(entity, visual.imagePath, visual.image);
         resolveImagePath(entity, visual.alternatePath, visual.alternate);
       });
+  world.observer<MaterialVisual>("ResolveMaterialImage")
+      .event(flecs::OnSet)
+      .each([](flecs::entity entity, MaterialVisual& visual) { resolveImagePath(entity, visual.imagePath, visual.image); });
+  world.component<Materials>();
+  if (!world.has<Materials>()) {
+    world.set<Materials>({});
+  }
   world.component<ImageAssets>();
   world.observer<ImageVisual>("ResolveImageVisual").event(flecs::OnSet).each(resolveImage);
   world.component<FontAssets>();
@@ -756,7 +820,28 @@ void registerImageAssets(flecs::world& world, IImageCache& cache) {
   world.set<ImageAssets>({&cache});
 }
 
+void registerMaterials(flecs::world& world, IRenderer& renderer, std::span<const MaterialShader> shaders) {
+  Materials& all = world.ensure<Materials>();
+  for (const MaterialShader& shader : shaders) {
+    const std::string name{shader.name};
+    if (const auto older = all.byName.find(name); older != all.byName.end()) {
+      renderer.removeMaterial(older->second.handle);
+      all.byName.erase(older);
+    }
+    try {
+      all.byName[name] = {.handle = renderer.addMaterial(shader), .usesTime = shader.usesTime};
+      all.missing.erase(name);
+    } catch (const std::exception& error) {
+      std::fprintf(stderr, "ecs: %s\n", error.what());
+      all.missing.insert(name);
+    }
+  }
+}
+
 void shareAssets(flecs::world& from, flecs::world& to) {
+  if (const Materials* materials = from.try_get<Materials>(); materials != nullptr) {
+    to.set<Materials>(*materials);
+  }
   if (const ImageAssets* images = from.try_get<ImageAssets>(); images != nullptr) {
     to.set<ImageAssets>(*images);
   }

@@ -145,6 +145,28 @@ class RecipeTest : public DocsExamplesTest {
   flecs::entity layoutRoot;
 };
 
+TEST_F(RecipeTest, MaterialsShareAShaderAndFollowTheirParameters) {
+  std::vector<plum::MaterialBox> drawn;
+  ON_CALL(renderer, addMaterial(_)).WillByDefault([](const plum::MaterialShader&) { return plum::MaterialHandle{4}; });
+  ON_CALL(renderer, drawMaterial(_)).WillByDefault([&](const plum::MaterialBox& box) { drawn.push_back(box); });
+  plum::registerMaterials(world, renderer, plum::guide::shaders());
+  build("recipe-materials");
+  drawn.clear();
+  step();
+  ASSERT_EQ(drawn.size(), 2U);
+  EXPECT_EQ(drawn[0].material.id, 4U);
+  EXPECT_EQ(drawn[1].material.id, 4U);
+  EXPECT_GT(drawn[1].time, 0.0F);
+  const flecs::entity button = first([](flecs::entity e) { return e.has<plum::Button>(); });
+  for (const float charge : {0.8F, 0.9F, 1.0F, 1.0F}) {
+    click(center(button));
+    drawn.clear();
+    step();
+    EXPECT_NEAR(drawn.at(1).parameters[0].x, charge, 1e-5F);
+  }
+  EXPECT_EQ(drawn[0].parameters[0].x, 0.3F);
+}
+
 TEST_F(RecipeTest, AButtonClicksByMouseAndKeyboard) {
   build("recipe-button");
   const flecs::entity byHand = first([](flecs::entity e) { return e.has<plum::Focusable>() && !e.has<plum::Button>(); });

@@ -76,8 +76,7 @@ class SandboxTest : public ::testing::Test {
     ui->setFileDialogs(&dialogs);
     ui->setSettings(&settings, "window/main");
     scene.emplace(world, *ui,
-                  sandbox::SceneServices{.images = caches->get<IImageCache*>(), .fonts = caches->get<IFontCache*>(),
-                                         .settings = &settings, .access = &access, .clipboard = &clipboard});
+                  sandbox::SceneServices{.images = caches->get<IImageCache*>(), .fonts = caches->get<IFontCache*>(), .settings = &settings, .access = &access, .clipboard = &clipboard, .renderer = &renderer});
     window.pointerState.inside = true;
     frames(4);
   }
@@ -824,6 +823,29 @@ TEST_F(SandboxTest, AMiddleClickClosesAClosableTab) {
   window.pointerState.middleEvents = {{true, tab, {}}, {false, tab, {}}};
   frame();
   expectReport("gallery closed Scrolling");
+}
+
+TEST_F(SandboxTest, MaterialsFollowTheirSliderAndAClickAndMoveOnlyWhileShown) {
+  std::vector<MaterialBox> drawn;
+  ON_CALL(renderer, addMaterial(_)).WillByDefault([](const MaterialShader&) { return MaterialHandle{1}; });
+  ON_CALL(renderer, drawMaterial(_)).WillByDefault([&](const MaterialBox& box) { drawn.push_back(box); });
+  frame();
+  EXPECT_TRUE(drawn.empty());
+  galleryPage(13, "Materials");
+  frames(3);
+  drawn.clear();
+  frame();
+  EXPECT_EQ(drawn.size(), 3U);
+  EXPECT_LE(at("MaterialRipple", {1.0F, 1.0F}).y, at("GalleryTabs", {1.0F, 1.0F}).y);
+  EXPECT_LE(at("MaterialRipple", {1.0F, 1.0F}).x, at("GalleryTabs", {1.0F, 1.0F}).x);
+  EXPECT_LE(at("GalleryTabs", {1.0F, 1.0F}).y, 720.0F);
+
+  const glm::vec2 level = at("MaterialLevel");
+  drag(level, at("MaterialLevel", {0.9F, 0.0F}));
+  const std::smatch full = expectReport("material wave (\\d+)% full$");
+  EXPECT_GT(std::stoi(full[1]), 50);
+  click(at("MaterialRipple", {0.5F, -0.5F}));
+  expectReport("material ripple from 0\\.75 0\\.25$");
 }
 
 TEST_F(SandboxTest, ClosedGalleryPagesAreRememberedUntilTheyAreReopened) {

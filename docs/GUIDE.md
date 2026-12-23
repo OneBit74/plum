@@ -24,9 +24,10 @@ How the engine works inside (data structures and algorithms): [ALGORITHMS.md](AL
 8. [Events](#events)
 9. [Recipes](#recipes)
 10. [Drawing without the ECS](#drawing-without-the-ecs)
-11. [Assets: images and fonts](#assets-images-and-fonts)
-12. [Dev mode and the Inspector](#dev-mode-and-the-inspector)
-13. [Pitfalls](#pitfalls)
+11. [Materials: shaders of your own](#materials-shaders-of-your-own)
+12. [Assets: images and fonts](#assets-images-and-fonts)
+13. [Dev mode and the Inspector](#dev-mode-and-the-inspector)
+14. [Pitfalls](#pitfalls)
 
 ## Conventions
 
@@ -252,6 +253,10 @@ prefix inside it, then builds `tests/package` (the calculator and a small progra
 shapes text and registers the ECS components) against that prefix and runs the program.
 `tools/web-package-test.sh` does the same for the web build (the program runs in node);
 CI runs both.
+
+`find_package(Plum)` also brings the CMake functions of this guide: `plum_add_templates`
+([template files](#a-folder-of-template-files)), `plum_add_shaders`
+([materials](#materials-shaders-of-your-own)), `plum_program`, `plum_add_assets` and `plum_package`.
 
 A ready-made starting point is the `template/` directory: a `CMakeLists.txt`, a nix `flake.nix`
 (PLUM as a flake input), CMake presets, a `main.cpp` (window, a counter's
@@ -743,7 +748,7 @@ asks for to keep its CPU line current):
   `requestFrame(world, inSeconds)` (`ecs/frames.hpp`) asks for one; the engine does for
   what moves on its own: `Animated` callbacks and animations (`animate`) that are not paused
   and not inside a `Hidden` subtree (every frame while they move; a tween's delay asks for
-  the frame it ends), smooth scrolling and auto-scroll, indeterminate progress bars,
+  the frame it ends), materials that use the time, while visible, smooth scrolling and auto-scroll, indeterminate progress bars,
   a sliding switch knob,
   the caret blink of a focused text field (twice a second), a tooltip's delay. Call it
   from your own code when something changes without input (a timer, a network reply);
@@ -1025,8 +1030,8 @@ material so they batch, and only then keeps scene order (parents before children
 siblings in creation order). Kinds of visual therefore draw in this order, whatever
 the entities' order in the scene:
 
-1. Boxes (`BoxVisual`, `ShadowVisual`, `GradientVisual`, `BorderVisual`) and path strokes
-   (`PathVisual::stroke`).
+1. Boxes (`BoxVisual`, `ShadowVisual`, `GradientVisual`, `BorderVisual`), those filled by a
+   shader (`MaterialVisual`) and path strokes (`PathVisual::stroke`).
 2. Text, grouped by font.
 3. Path fills (`PathVisual::fill`).
 4. Images (`ImageVisual`, `PathImageVisual`, `ChainVisual`), grouped by texture.
@@ -1115,7 +1120,7 @@ modal)`. See the recipe [A modal dialog](#a-modal-dialog).
 
 ### Visuals
 
-One entity may have a shadow, a box, a gradient, a border, an image, a path (with its
+One entity may have a shadow, a box (or a material in its place), a gradient, a border, an image, a path (with its
 bent image and chain), an atlas page and text at once; they draw in that order. Entities with a `LayoutRect` draw their box, gradient, border and image
 filling that rect from their origin (their own `size` and `pivot` are then ignored).
 
@@ -1155,6 +1160,25 @@ rotated or scaled. Picking leaves rounded-off corners out.
 | `color` | color | white | Fill. Replaced by `InteractiveColors` or `Themed::box` when the entity has them. Alpha 0 draws no fill. |
 | `pivot` | `vec2` | `{0.5, 0.5}` | Point of the box that sits on the entity's origin, as a fraction of its size: `{0, 0}` top-left, `{0.5, 0.5}` center, `{1, 1}` bottom-right. Rotation and scale turn around it. |
 | `cornerRadii` | `CornerRadii` (`vec4`) | `{0, 0, 0, 0}` | Radii of the top-left, top-right, bottom-right and bottom-left corners. `glm::vec4{8}` rounds all four, `{8, 8, 0, 0}` only the top. Radii too large for the box shrink together, as in CSS: `glm::vec4{height / 2}` makes a pill, a square with half its side a circle. Replaced by `Themed::radius` when set. |
+
+#### `MaterialVisual`
+
+**data** · `ecs/components.hpp`
+
+A shader of your own fills the entity's box instead of one color (see
+[Materials: shaders of your own](#materials-shaders-of-your-own) and the
+[recipe](#a-shader-of-your-own)). Adding it adds a `BoxVisual`, which says everything else: size
+or `LayoutRect`, pivot, corners, the color the shader gets (with `InteractiveColors` and
+`Themed`), and what the pointer hits. Unlike a plain box it is drawn also when the color's alpha
+is 0. Shadow, gradient, border, clips and draw order are as for any box.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `material` | `std::string` | empty | The shader's name: its file's, without `.sc`. Empty: a plain box. A name `registerMaterials` was not given shows a magenta/black checkerboard and is reported once. |
+| `p0`, `p1`, `p2`, `p3` | `vec4` | `{0, 0, 0, 0}` | Parameters; what they mean is up to the shader. After changing one in place: `entity.modified<MaterialVisual>()`. |
+| `imagePath`, `image` | | empty | An image for the shader (path or handle, as in `ImageVisual`). |
+
+It can be edited in the Inspector and written in template files like the others.
 
 #### `ShadowVisual`
 
@@ -4672,6 +4696,53 @@ plum::spawn(frame, plum::TextVisual{.text = "Engine room", .size = 16.0F}, plum:
 <img src="images/recipe-images.png" width="252" alt="Images by path, the missing-image placeholder and a frame of nine slices">
 <!-- /guide-example -->
 
+### A shader of your own
+
+The shader, `shaders/charge.sc`:
+
+```glsl
+// A bar filled up to p0.x (0 to 1) with p1, over the element's color. p0.y: how bright the
+// light is that runs along the filled part every two seconds.
+#define MATERIAL_USES_TIME
+
+vec4 material(Element element)
+{
+	float end = element.size.x * element.p0.x;
+	float filled = clamp((end - element.position.x) / element.pixel + 0.5, 0.0, 1.0);
+	float away = element.position.x / max(end, 1.0) - fract(element.time / 2.0) * 1.4 + 0.2;
+	vec4 fill = element.p1;
+	fill.rgb += element.p0.y * exp(-40.0 * away * away);
+	return mix(element.color, fill, filled);
+}
+```
+
+It is compiled in with `plum_add_shaders(my_app shaders)` and registered with
+`registerMaterials(world, renderer, my_app_shaders())`
+([Materials](#materials-shaders-of-your-own)). Then entities name it:
+
+<!-- guide-example: recipe-materials -->
+```cpp
+const flecs::entity panel = plum::makeWindow(root, {.width = plum::SizeRule::fixed(220), .title = "Batteries"});
+// Both bars have the same shader, and with it one draw call; their parameters differ.
+const auto bar = [&](float charge, float light, glm::vec4 color) {
+  return plum::spawn(panel,
+                     plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fixed(16)},
+                     plum::MaterialVisual{.material = "charge", .p0 = {charge, light, 0, 0}, .p1 = color},
+                     plum::Themed{.box = plum::ThemeColor::Field, .radius = plum::ThemeRadius::Round});
+};
+bar(0.3F, 0, {0.85F, 0.35F, 0.3F, 1});
+const flecs::entity charging = bar(0.7F, 0.5F, {0.25F, 0.7F, 0.45F, 1});
+// A changed parameter shows with the next frame.
+plum::makeButton(panel, "Charge").observe<plum::Click>([charging](plum::Click&) {
+  plum::MaterialVisual& material = charging.ensure<plum::MaterialVisual>();
+  material.p0.x = std::min(material.p0.x + 0.1F, 1.0F);
+  charging.modified<plum::MaterialVisual>();
+});
+```
+
+<img src="images/recipe-materials.png" width="284" alt="Two battery bars drawn by a shader">
+<!-- /guide-example -->
+
 ### Curves and chains
 
 Paths draw in their entity's coordinates; `PathVisual` fills and strokes one,
@@ -5257,6 +5328,97 @@ redraws work in it as in a window: draws that did not change, and frames that do
 it, cost nothing; when it did change, the places that show it are drawn again in the same
 frame. `beginSurface` with another size resizes it; the image's id stays.
 `removeSurface(id)` frees both. For a UI in a texture see [UI in a texture](#ui-in-a-texture).
+
+**Materials.** `addMaterial(shader)` makes a [material](#materials-shaders-of-your-own) from a
+compiled shader and throws, naming it, when the GPU's driver refuses it; `drawMaterial(MaterialBox{...})`
+draws a rectangle with it, placed, rounded and clipped like a `Box`; `removeMaterial(handle)`
+frees it after the frame. The time is yours to give (`MaterialBox::time`, seconds; shaders that do
+not use it are not drawn again for it).
+
+```cpp
+const plum::MaterialHandle wave = renderer.addMaterial(my_app_shaders()[0]);
+// Each frame:
+renderer.drawMaterial({.material = wave, .center = {200, 100}, .size = {120, 80}, .parameters = {{{0.5F, 3, 0, 0}}},
+                       .time = seconds});
+```
+
+## Materials: shaders of your own
+
+A material is a fragment shader for the inside of an element. You write what color each pixel
+has; the engine keeps the vertices, transforms, rounded corners, clips, draw order and
+batching. The shader is a `.sc` file in bgfx's dialect of GLSL with one function:
+
+```glsl
+// shaders/fade.sc: the element's color, fading out to the right.
+vec4 material(Element element)
+{
+	vec4 color = element.color;
+	color.a *= 1.0 - element.uv.x;
+	return color;
+}
+```
+
+It returns red, green, blue and alpha from 0 to 1 (more or less is cut off), **not** multiplied
+by alpha. All colors in a shader, in and out, are sRGB values like everywhere in PLUM, with
+either [color blending](#color-blending): `mix()` and `*` calculate with those values, and with
+`Linear` the engine turns the result into light before it blends. Edges and clips are cut
+afterwards, so a shader cannot draw outside its element. What it gets:
+
+| `element.` | Type | Meaning |
+|---|---|---|
+| `position` | `vec2` | From the element's top left corner, y down, in its own units (logical pixels unless it is scaled). |
+| `size` | `vec2` | Width and height in the same units. |
+| `uv` | `vec2` | `position / size`: 0 to 1 over the element. |
+| `distance` | `float` | To the rounded outline: negative inside. |
+| `pixel` | `float` | The length of a physical pixel. `clamp((edge - x) / element.pixel + 0.5, 0.0, 1.0)` is an edge as sharp as the engine's own. |
+| `coverage` | `float` | How much of the pixel is inside the outline and the clips. It is applied for you. |
+| `color` | `vec4` | The element's color (`BoxVisual::color`, `InteractiveColors`, `Themed::box`). |
+| `p0`, `p1`, `p2`, `p3` | `vec4` | The element's parameters. |
+| `time` | `float` | Seconds, the UI's clock. Only in files with the line `#define MATERIAL_USES_TIME`. |
+
+`elementImage(element, uv)` reads the element's image (0 to 1 from its top left corner; outside,
+its edge goes on), white if it has none.
+
+**Compiling.** In CMake, inside PLUM's build and with the installed package:
+
+```cmake
+plum_add_shaders(my_app shaders)  # every shaders/**/*.sc
+```
+
+```cpp
+#include "my_app_shaders.hpp"  // generated: <target>_shaders, or NAME <name>
+
+plum::registerMaterials(world, renderer, my_app_shaders());  // once, after the UiSystem is made
+```
+
+A material is called as its file: `fade`, or `effects/glow` for `shaders/effects/glow.sc`. Files
+named `.glsl` (or `.sh`, as bgfx's own) in the directory are for code shared with `#include`. The build compiles each shader
+for the graphics APIs of the platform (Vulkan and OpenGL on Linux and Windows, Metal on macOS,
+where the other languages are compiled too so that their errors show, WebGL 2 on the web)
+and puts it into the program. A shader that does not compile fails the
+build with its name and the compiler's message. It takes bgfx's `shaderc`, which PLUM's native
+package brings; for the web, Windows and portable Linux set `PLUM_SHADERC` (environment or CMake
+variable) to a native one of the same bgfx version, as PLUM's `nix develop` shells do.
+
+**Time.** A material with `MATERIAL_USES_TIME` changes by itself, so its place is drawn again
+every frame and it asks for those [frames](#on-demand-frames), but only while some of it is
+inside the window and its clips. One without costs nothing until something about it changes. The
+time starts again at 0 after an hour, because a `float` gets too coarse for smooth motion; use
+periods that go into 3600 seconds and the jump cannot be seen. For motion that ends, animate a
+parameter instead (`animate`, `Transition`): it asks for frames only as long as it runs.
+
+**What it costs.** Elements with the same material and image texture share a draw call,
+whatever their parameters, sizes, corners and clips, if nothing else is drawn between them. Every
+change between a material and plain boxes, or another material, starts a new one; give many
+small ones a `DrawOrder::z` of their own to keep them together. A material hides nothing behind
+it (the engine does not know what the shader leaves open), so what it covers is drawn too.
+On top of that comes the shader itself, once per pixel of the element; what the engine puts
+around it costs as much as a box of the same size.
+
+**For the web and phones** (GLSL ES 3.0): write constants as floats (`2.0`, not `2`), and no
+`gl_` variables or textures of your own. Positions and time have `highp`. Other limits: there is
+one image per element, and a shader changed while the program runs is not taken until the
+next build.
 
 ## Assets: images and fonts
 

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MIT-0
 #include "guide_examples.hpp"
+#include "guide_shaders.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -523,6 +524,28 @@ flecs::entity recipeImages(flecs::entity root) {
                                           plum::ImageVisual{.path = "images/frame.png", .slices = {11, 11, 11, 11}});
   // Images draw over text of the same z, so the text goes in front.
   plum::spawn(frame, plum::TextVisual{.text = "Engine room", .size = 16.0F}, plum::DrawOrder{.z = 1});
+  // guide:end
+  return panel;
+}
+
+flecs::entity recipeMaterials(flecs::entity root) {
+  // guide:begin recipe-materials
+  const flecs::entity panel = plum::makeWindow(root, {.width = plum::SizeRule::fixed(220), .title = "Batteries"});
+  // Both bars have the same shader, and with it one draw call; their parameters differ.
+  const auto bar = [&](float charge, float light, glm::vec4 color) {
+    return plum::spawn(panel,
+                       plum::LayoutItem{plum::SizeRule::grow(), plum::SizeRule::fixed(16)},
+                       plum::MaterialVisual{.material = "charge", .p0 = {charge, light, 0, 0}, .p1 = color},
+                       plum::Themed{.box = plum::ThemeColor::Field, .radius = plum::ThemeRadius::Round});
+  };
+  bar(0.3F, 0, {0.85F, 0.35F, 0.3F, 1});
+  const flecs::entity charging = bar(0.7F, 0.5F, {0.25F, 0.7F, 0.45F, 1});
+  // A changed parameter shows with the next frame.
+  plum::makeButton(panel, "Charge").observe<plum::Click>([charging](plum::Click&) {
+    plum::MaterialVisual& material = charging.ensure<plum::MaterialVisual>();
+    material.p0.x = std::min(material.p0.x + 0.1F, 1.0F);
+    charging.modified<plum::MaterialVisual>();
+  });
   // guide:end
   return panel;
 }
@@ -1115,6 +1138,8 @@ flecs::entity recipeBehaviors(flecs::entity root) {
 
 IFileDialogs* dialogs = nullptr;
 
+std::span<const MaterialShader> shaders() { return guide_shaders(); }
+
 const std::vector<Example>& examples() {
   static const std::vector<Example> all{
       {.name = "buttons", .title = "Buttons in a window", .build = buttons},
@@ -1145,6 +1170,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-scrolling", .title = "A list of 50 rows in a scroll container", .build = recipeScrolling},
       {.name = "recipe-fonts", .title = "The default font and a font by path", .build = recipeFonts},
       {.name = "recipe-images", .title = "Images by path, the missing-image placeholder and a frame of nine slices", .build = recipeImages},
+      {.name = "recipe-materials", .title = "Two battery bars drawn by a shader", .build = recipeMaterials},
       {.name = "recipe-paths", .title = "A tapered B-spline, a filled closed spline, a chain and a rope", .build = recipePaths},
       {.name = "recipe-snapping", .title = "A wire whose ends snap onto the sockets of two nodes", .build = recipeSnapping},
       {.name = "recipe-live-label", .title = "A window with a live label and a close button", .build = recipeLiveLabel},

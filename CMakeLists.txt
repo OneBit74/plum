@@ -49,6 +49,7 @@ set(CMAKE_INSTALL_DEFAULT_COMPONENT_NAME plum-sdk)
 
 include(PlumTargets)
 include(PlumTemplates)
+include(PlumShaders)
 include(PlumApp)
 include(PlumDependencies)
 

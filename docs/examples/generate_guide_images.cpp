@@ -162,9 +162,9 @@ bool writePng(const std::filesystem::path& path, std::uint32_t width, std::uint3
   };
   out.write("\x89PNG\r\n\x1a\n", 8);
   std::vector<std::uint8_t> header(13);
-  for (int i = 0; i < 4; ++i) {
-    header[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>(width >> (24 - (8 * i)));
-    header[static_cast<std::size_t>(4 + i)] = static_cast<std::uint8_t>(height >> (24 - (8 * i)));
+  for (std::size_t i = 0; i < 4; ++i) {
+    header[i] = static_cast<std::uint8_t>(width >> (24 - (8 * i)));
+    header[4 + i] = static_cast<std::uint8_t>(height >> (24 - (8 * i)));
   }
   header[8] = 8;  // bits per channel
   header[9] = 2;  // RGB
@@ -181,6 +181,7 @@ int render(const guide::Example& example, IWindow& window, IRenderer& renderer, 
   UiSystem ui(world);
   registerImageAssets(world, images);
   registerFontAssets(world, fonts, "fonts/Inter-Regular.ttf");
+  registerMaterials(world, renderer, guide::shaders());
   const flecs::entity root = world.entity().set<Transform2D>({.position = {kMargin, kMargin}});
   (void)example.build(root);
 

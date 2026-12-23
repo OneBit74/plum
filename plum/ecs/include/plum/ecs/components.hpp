@@ -132,6 +132,25 @@ struct ImageVisual {
   return (glm::vec2{0.5F} - image.pivot) * image.size;
 }
 
+/// A shader of the program's draws the inside of the entity's box instead of one color
+/// (guide, "Materials"). The box is the entity's BoxVisual, which comes along: its size, corners
+/// and color (with InteractiveColors and Themed) are the shader's; laid out, the LayoutRect
+/// counts as usual. Border, shadow and gradient are drawn as without a material, and so are
+/// clips and draw order.
+struct MaterialVisual {
+  /// The name of a shader given to registerMaterials(): its file's, "wave". One that is not
+  /// there shows a magenta and black checkerboard and is reported once; empty: a plain box.
+  std::string material{};
+  /// What the values mean is up to the shader, which reads them under the same names.
+  glm::vec4 p0{0.0F};
+  glm::vec4 p1{0.0F};
+  glm::vec4 p2{0.0F};
+  glm::vec4 p3{0.0F};
+  /// An image for the shader (elementImage()), by path or handle as in ImageVisual.
+  std::string imagePath{};
+  ImageHandle image{};
+};
+
 /// Text whose pen starts on the baseline at the entity's origin.
 /// The font: `fontPath` (loaded through the IFontCache registered with
 /// registerFontAssets() whenever the component is set), else `font` given directly, else

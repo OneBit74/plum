@@ -11,6 +11,7 @@
 #include "plum/render/color_blending.hpp"
 #include "plum/render/image.hpp"
 #include "plum/render/image_data.hpp"
+#include "plum/render/material.hpp"
 #include "plum/render/path_chain.hpp"
 #include "plum/render/stroke.hpp"
 #include "plum/render/text.hpp"
@@ -30,7 +31,7 @@ struct Screenshot {
 /// main window's).
 struct RenderStats {
   std::uint32_t drawCalls{};   // GPU draw submissions (one per batch)
-  std::uint32_t quads{};       // boxes, glyphs, images and stroke pieces drawn
+  std::uint32_t quads{};       // boxes, glyphs, images, stroke pieces and materials drawn
   std::uint32_t imagePages{};  // atlas pages in use
   std::uint32_t fontUploadBytes{};  // font texture data sent to the GPU (fonts that grew)
   /// GPU time of the last completed frame (bgfx's timer queries; 0 where the backend has
@@ -81,6 +82,14 @@ class IRenderer {
   /// texture surface's image (removeSurface()).
   virtual bool removeImage(ImageId image) = 0;
 
+  /// Makes a material from a compiled shader; its bytes are not kept. Throws std::runtime_error,
+  /// naming it, when it was not compiled for the graphics API in use or the GPU's driver
+  /// refuses it.
+  virtual MaterialHandle addMaterial(const MaterialShader& shader) = 0;
+  /// Frees a material's shader after the current frame. Returns false for unknown or already
+  /// removed handles.
+  virtual bool removeMaterial(MaterialHandle material) = 0;
+
   /// `size` is the framebuffer in physical pixels; `contentScale` is physical pixels per
   /// logical pixel. Everything drawn (positions, sizes, text sizes, clips) is in logical
   /// pixels; the renderer maps them to the framebuffer. Values <= 0 mean 1.
@@ -121,6 +130,9 @@ class IRenderer {
   /// `clipId`. Equal clips get the same id. Chains deeper than 8 keep their innermost 8
   /// levels exact; the outer ones still clip to their rectangles.
   virtual ClipId addClip(const Clip& clip) = 0;
+  /// A box drawn by a program's shader (addMaterial()). Those with the same material and image
+  /// texture share a draw call unless something else is drawn between them.
+  virtual void drawMaterial(const MaterialBox& box) = 0;
   virtual void drawText(const Text& text) = 0;
   virtual void drawImage(const Image& image) = 0;
   /// Draws a Path (see stroke.hpp); the path is read during the call only.
