@@ -78,16 +78,15 @@ Open points only, each tagged `P1` (next), `P2` or `P3`, in `docs/ROADMAP.md` (r
 
 The owner tries new features by hand in the desktop sandbox on the Mac as they are added (2026-12-23); this lists what that does not cover.
 
-- GPU tests run on Metal (recent features) and earlier on Vulkan/OpenGL/GLES (GTX 1070) for text, boxes and images; rounded corners, shadows, clip chains, partial redraws, kept frames and several surfaces on Metal and on software Vulkan (`tools/check.sh linux`), not on OpenGL or a real Linux GPU since. No GPU tests in hosted CI.
+- GPU tests run on Metal and, in software, on Vulkan and OpenGL 4.3 (`tools/check.sh linux`, all of them on both since 2026-12-23). On a real Linux GPU (GTX 1070: Vulkan, OpenGL, GLES) only text, boxes and images ran, earlier; GLES has not run since. No GPU tests in hosted CI.
 - `precision highp` requests are unverified on hardware that honours mediump.
 - Windows on monitors of different scales, an unplugged monitor, owner windows and frames during moves on a real Windows PC: only Wine with one made-up monitor (roadmap 3.1, 3.3).
-- Hidden-window rendering (guide pictures, GPU tests) is untried on Linux/X11 and Wayland.
+- Hidden-window rendering: the GPU tests run so on X11 (an X server without a screen); the guide pictures and Wayland are untried.
 - The calculator, clock, paint and plum examples' web builds were not run in a browser (the clock's, paint's and plum's not even built for the web). The paint example was driven with scripted input only, not by hand.
 - The Windows build (cross-compiled on macOS, 2026-12-22) has not been run on a PC; its tests pass in Wine (`tools/check.sh windows`). Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
 - The portable Linux programs ran in Debian 12 and 13 containers only (software Vulkan, an X server without a screen): not on a PC with a GPU, a desktop, Wayland or another distribution.
 - `ui_bench` has not run on Linux/Vulkan or the web build.
-- The curve shader (strokes) and path fills ran on Metal and software Vulkan; not yet on OpenGL or in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums).
-- The Inspector's render view ran on Metal (GPU test) and in Chrome on the Mac (browser test, in-page Inspector); not on Vulkan/OpenGL.
+- The curve shader (strokes) and path fills ran on Metal and on software Vulkan and OpenGL; not yet in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums).
 - Input methods (IME) were not typed with by hand anywhere. Tests call the macOS view as an input method would, and Chrome's composition is driven by the browser test; real Japanese, Pinyin and Korean input, dead keys, the candidate list's place and Safari/Firefox are open. The Windows code (`text_input_win32.cpp`) is only compiled. Try the field "input method" on the Gallery's Text page.
 - File dialogs on a Linux desktop (a real portal, zenity, kdialog; only fakes were asked), on a Windows PC (tested in Wine) and by hand in a browser (Safari and Firefox not at all).
 - `Application::seconds()` across a real minimize or a background browser tab was not tried by hand (unit-tested with a fake clock).
