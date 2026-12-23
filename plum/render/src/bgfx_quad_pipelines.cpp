@@ -25,6 +25,7 @@
 #include "essl/vs_box.sc.bin.h"
 #include "essl/vs_text.sc.bin.h"
 #include "essl/vs_curve.sc.bin.h"
+#include "essl/vs_material.sc.bin.h"
 #include "essl/fs_curve.sc.bin.h"
 #include "essl/fs_present.sc.bin.h"
 #include "essl/fs_box_linear.sc.bin.h"
@@ -36,6 +37,7 @@
 #include "glsl/vs_box.sc.bin.h"
 #include "glsl/vs_text.sc.bin.h"
 #include "glsl/vs_curve.sc.bin.h"
+#include "glsl/vs_material.sc.bin.h"
 #include "glsl/fs_curve.sc.bin.h"
 #include "glsl/fs_present.sc.bin.h"
 #include "glsl/fs_box_linear.sc.bin.h"
@@ -47,6 +49,7 @@
 #include "spirv/vs_box.sc.bin.h"
 #include "spirv/vs_text.sc.bin.h"
 #include "spirv/vs_curve.sc.bin.h"
+#include "spirv/vs_material.sc.bin.h"
 #include "spirv/fs_curve.sc.bin.h"
 #include "spirv/fs_present.sc.bin.h"
 #include "spirv/fs_box_linear.sc.bin.h"
@@ -59,6 +62,7 @@
 #include "metal/vs_box.sc.bin.h"
 #include "metal/vs_text.sc.bin.h"
 #include "metal/vs_curve.sc.bin.h"
+#include "metal/vs_material.sc.bin.h"
 #include "metal/fs_curve.sc.bin.h"
 #include "metal/fs_present.sc.bin.h"
 #include "metal/fs_box_linear.sc.bin.h"
@@ -72,6 +76,7 @@ static_assert(sizeof(BoxVertex) == 60, "BoxVertex must match the box vertex layo
 static_assert(sizeof(GlyphVertex) == 60, "GlyphVertex must match the glyph vertex layout");
 static_assert(sizeof(ImageVertex) == 24, "ImageVertex must match the image vertex layout");
 static_assert(sizeof(CurveVertex) == 156, "CurveVertex must match the curve vertex layout");
+static_assert(sizeof(MaterialVertex) == 136, "MaterialVertex must match the material vertex layout");
 
 const bgfx::EmbeddedShader kEmbeddedShaders[] = {
     BGFX_EMBEDDED_SHADER(vs_box),
@@ -85,6 +90,7 @@ const bgfx::EmbeddedShader kEmbeddedShaders[] = {
     BGFX_EMBEDDED_SHADER(fs_present),
     BGFX_EMBEDDED_SHADER(fs_box_linear),
     BGFX_EMBEDDED_SHADER(fs_curve_linear),
+    BGFX_EMBEDDED_SHADER(vs_material),
     BGFX_EMBEDDED_SHADER_END(),
 };
 
@@ -104,6 +110,22 @@ void requireTextureFormat(bgfx::TextureFormat::Enum format, const char* name) {
   if ((bgfx::getCaps()->formats[format] & BGFX_CAPS_FORMAT_TEXTURE_2D) == 0) {
     throw std::runtime_error(std::string("GPU lacks the ") + name +
                              " texture format that Slug text rendering needs");
+  }
+}
+
+// A material's shader as the running backend takes it.
+std::span<const std::uint8_t> codeFor(const MaterialShader& shader) {
+  switch (bgfx::getRendererType()) {
+    case bgfx::RendererType::Vulkan:
+      return shader.spirv;
+    case bgfx::RendererType::OpenGL:
+      return shader.glsl;
+    case bgfx::RendererType::OpenGLES:
+      return shader.essl;
+    case bgfx::RendererType::Metal:
+      return shader.metal;
+    default:
+      return {};
   }
 }
 
@@ -177,6 +199,20 @@ QuadPipelines::QuadPipelines() {
       .add(bgfx::Attrib::TexCoord3, 1, bgfx::AttribType::Float)  // clip table row
       .end();
 
+  materialLayout_.begin()
+      .add(bgfx::Attrib::Position, 2, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord0, 2, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord1, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord2, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord4, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord5, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord6, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::TexCoord7, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::Normal, 4, bgfx::AttribType::Float)
+      .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
+      .add(bgfx::Attrib::TexCoord3, 1, bgfx::AttribType::Float)  // clip table row
+      .end();
+
   boxProgram_ = createProgram("vs_box", "fs_box");
   try {
     textProgram_ = createProgram("vs_text", "fs_text");
@@ -213,6 +249,9 @@ QuadPipelines::QuadPipelines() {
   bandsSampler_ = bgfx::createUniform("s_bands", bgfx::UniformType::Sampler);
   imageSampler_ = bgfx::createUniform("s_image", bgfx::UniformType::Sampler);
   clipsSampler_ = bgfx::createUniform("s_clips", bgfx::UniformType::Sampler);
+  constexpr std::uint32_t kWhitePixel = 0xffffffffU;  // the same with and without sRGB decoding
+  whiteTexture_ = bgfx::createTexture2D(1, 1, false, 1, bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_UVW_CLAMP,
+                                        bgfx::copy(&kWhitePixel, sizeof kWhitePixel));
   const std::vector<glm::vec4> none(kClipTexels, glm::vec4{0.0F});
   updateClips(none);
 }
@@ -224,6 +263,7 @@ QuadPipelines::~QuadPipelines() {
       bgfx::destroy(program);
     }
   }
+  bgfx::destroy(whiteTexture_);
   bgfx::destroy(clipsSampler_);
   bgfx::destroy(imageSampler_);
   bgfx::destroy(linearUniform_);
@@ -438,6 +478,34 @@ bool QuadPipelines::submitCurves(bgfx::ViewId view, std::span<const CurveVertex>
   bgfx::setState(kPremultipliedBlendState);
   bindShared(blending_);
   bgfx::submit(view, blending_ == ColorBlending::Linear ? linearCurveProgram_ : curveProgram_);
+  return true;
+}
+
+bgfx::ProgramHandle QuadPipelines::createMaterialProgram(const MaterialShader& shader) {
+  const std::string name{shader.name};
+  const std::span<const std::uint8_t> code = codeFor(shader);
+  if (code.empty()) {
+    throw std::runtime_error("material \"" + name + "\" was not compiled for " + bgfx::getRendererName(bgfx::getRendererType()));
+  }
+  const bgfx::ShaderHandle fragment =
+      bgfx::createShader(bgfx::copy(code.data(), static_cast<std::uint32_t>(code.size())));
+  const bgfx::ProgramHandle program = bgfx::createProgram(
+      bgfx::createEmbeddedShader(kEmbeddedShaders, bgfx::getRendererType(), "vs_material"), fragment, true);
+  if (!bgfx::isValid(program)) {
+    throw std::runtime_error("no shader program for material \"" + name + "\"");
+  }
+  return program;
+}
+
+bool QuadPipelines::submitMaterials(bgfx::ViewId view, std::span<const MaterialVertex> vertices,
+                                    bgfx::ProgramHandle program, bgfx::TextureHandle texture) const {
+  if (!setQuadGeometry(vertices, materialLayout_)) {
+    return false;
+  }
+  bgfx::setTexture(0, imageSampler_, bgfx::isValid(texture) ? texture : whiteTexture_);
+  bgfx::setState(kPremultipliedBlendState);
+  bindShared(blending_);
+  bgfx::submit(view, program);
   return true;
 }
 

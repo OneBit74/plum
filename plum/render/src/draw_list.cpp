@@ -54,6 +54,23 @@ void appendBox(const Box& box, ColorBlending blending, std::vector<BoxVertex>& o
   }
 }
 
+void appendMaterial(const MaterialBox& box, glm::vec4 uvRect, std::vector<MaterialVertex>& out) {
+  // As boxes: a pixel of margin for the antialiased edge.
+  const float scale = minScale(box.transform);
+  const float margin = scale > 1e-6F ? 1.0F / scale : 0.0F;
+  const glm::vec2 half = glm::abs(box.size) * 0.5F;
+  const auto corners = placeCorners(box.center, (half + margin) * 2.0F, box.rotation, box.transform);
+  const std::array<glm::vec2, 4> signs{{{-1.0F, -1.0F}, {1.0F, -1.0F}, {1.0F, 1.0F}, {-1.0F, 1.0F}}};
+  const glm::vec4 color = box.color;
+  const std::uint32_t abgr =
+      (toByte(color.a) << 24U) | (toByte(color.b) << 16U) | (toByte(color.g) << 8U) | toByte(color.r);
+  const CornerRadii radii = fitCornerRadii(box.size, box.cornerRadii);
+  const glm::vec4 shape{half, std::fmod(box.time, kMaterialTimePeriod), 0.0F};
+  for (std::size_t i = 0; i < 4; ++i) {
+    out.push_back({.x = corners[i].x, .y = corners[i].y, .local = signs[i] * (half + margin), .radii = radii, .shape = shape, .parameters = box.parameters, .image = uvRect, .abgr = abgr});
+  }
+}
+
 // One axis of a nine-slice image: its four lines, measured from the center and in [0, 1] of
 // the source region.
 struct SliceLines {
@@ -423,6 +440,16 @@ void DrawList::addImageStrip(std::span<const StripQuad> quads, const PathImage& 
   }
 }
 
+void DrawList::addMaterial(const MaterialBox& box, MaterialId texture, glm::vec4 uvRect) {
+  const ClipId clip = clipFor(box.clip, box.clipId);
+  const auto quad = static_cast<std::uint32_t>(pendingMaterials_.size() / 4);
+  appendMaterial(box, uvRect, pendingMaterials_);
+  if (placeInClip(pendingMaterials_, clip)) {
+    materialUses_.push_back({.shader = box.material, .texture = texture, .image = box.image});
+    items_.push_back({box.layer, box.stack, box.z, kSolidColorMaterial, QuadKind::Material, quad, clip});
+  }
+}
+
 void DrawList::clear() {
   clips_.assign(1, ClipInfo{});  // row 0: no clip
   clipTexels_.assign(kClipTexels, glm::vec4{0.0F});
@@ -434,10 +461,13 @@ void DrawList::clear() {
   pendingGlyphs_.clear();
   pendingImages_.clear();
   pendingCurves_.clear();
+  pendingMaterials_.clear();
+  materialUses_.clear();
   boxVertices_.clear();
   glyphVertices_.clear();
   imageVertices_.clear();
   curveVertices_.clear();
+  materialVertices_.clear();
   batches_.clear();
 }
 
@@ -446,6 +476,7 @@ void DrawList::build(const ContentVersions& versions) {
   glyphVertices_.clear();
   imageVertices_.clear();
   curveVertices_.clear();
+  materialVertices_.clear();
   batches_.clear();
   footprints_.clear();
 
@@ -472,6 +503,8 @@ void DrawList::build(const ContentVersions& versions) {
       }
     }
     ClipRect bounds;
+    MaterialId material = item.material;
+    MaterialHandle shader{};
     switch (item.kind) {
       case QuadKind::Box:
         quad = static_cast<std::uint32_t>(boxVertices_.size() / 4);
@@ -497,6 +530,21 @@ void DrawList::build(const ContentVersions& versions) {
         hash = hashQuad(hash, &curveVertices_[std::size_t{quad} * 4]);
         bounds = quadBounds(&curveVertices_[std::size_t{quad} * 4]);
         break;
+      case QuadKind::Material: {
+        const MaterialUse& use = materialUses_[item.quad];
+        material = use.texture;
+        shader = use.shader;
+        quad = static_cast<std::uint32_t>(materialVertices_.size() / 4);
+        copyQuad(pendingMaterials_, item.quad, materialVertices_);
+        hash = hashValue(hash, use.shader.id);
+        hash = hashValue(hash, use.image ? std::uint64_t{*use.image} + 1 : std::uint64_t{0});
+        if (const auto version = use.image ? versions.find(*use.image) : versions.end(); version != versions.end()) {
+          hash = hashValue(hash, version->second);
+        }
+        hash = hashQuad(hash, &materialVertices_[std::size_t{quad} * 4]);
+        bounds = quadBounds(&materialVertices_[std::size_t{quad} * 4]);
+        break;
+      }
     }
     if (item.clip != kNoClipId) {
       const ClipInfo& clip = clips_[item.clip];
@@ -508,11 +556,10 @@ void DrawList::build(const ContentVersions& versions) {
 
     const bool startsBatch = batches_.empty() || batches_.back().kind != item.kind ||
                              batches_.back().layer != item.layer ||
-                             batches_.back().material != item.material ||
+                             batches_.back().material != material || batches_.back().shader != shader ||
                              batches_.back().quadCount == kMaxQuadsPerBatch;
     if (startsBatch) {
-      batches_.push_back({.kind = item.kind, .layer = item.layer, .material = item.material,
-                          .firstQuad = quad, .bounds = quadBox});
+      batches_.push_back({.kind = item.kind, .layer = item.layer, .material = material, .firstQuad = quad, .bounds = quadBox, .shader = shader});
     }
     DrawBatch& batch = batches_.back();
     batch.bounds = {glm::min(batch.bounds.min, quadBox.min), glm::max(batch.bounds.max, quadBox.max)};

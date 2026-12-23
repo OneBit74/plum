@@ -4,6 +4,7 @@
 add_library(plum_guide_examples STATIC guide_examples.cpp)
 target_include_directories(plum_guide_examples PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(plum_guide_examples PUBLIC plum_ecs)
+plum_add_shaders(plum_guide_examples shaders NAME guide_shaders)  # the recipe with materials
 plum_target_defaults(plum_guide_examples)
 
 # Needs a GPU and a window system, like the sandbox: run it by hand after changing an

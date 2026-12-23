@@ -164,8 +164,7 @@ int main() {
     report("settings in %s", settings->location().empty() ? "memory only" : settings->location().c_str());
     // Everything on the screen (scene.cpp). After the window system, settings and screen
     // readers are set: the Inspector shares them.
-    Scene scene{world, ui, {.images = images, .fonts = injector.get<IFontCache*>(), .settings = settings,
-                     .access = access, .clipboard = injector.get<IClipboard*>()}};
+    Scene scene{world, ui, {.images = images, .fonts = injector.get<IFontCache*>(), .settings = settings, .access = access, .clipboard = injector.get<IClipboard*>(), .renderer = injector.get<IRenderer*>()}};
     startCpuMeasurement();
     // Frames only when something changes (input, motion, a blinking caret...);
     // SANDBOX_CONTINUOUS=1 draws every display refresh instead.

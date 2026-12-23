@@ -26,6 +26,7 @@ struct SceneServices {
   plum::SettingsStore* settings;
   plum::IAccessibility* access;
   plum::IClipboard* clipboard;
+  plum::IRenderer* renderer;
 };
 
 class Scene {

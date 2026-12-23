@@ -2,7 +2,7 @@
 // Measures a realistic application screen: per-phase CPU time of the frame loop, draw calls,
 // quads and shaped-run cache hits. Needs a GPU (the window stays hidden), like guide_images:
 //
-//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll] [ui] [list|table] [inspector] [size=WxH] [redraw]
+//   ./build/release/bench/ui_bench [rows] [frames] [static|clock|row|paragraph|scroll] [ui] [list|table] [inspector] [size=WxH] [redraw] [cover=box|material]
 //
 // The screen: a sidebar of navigation buttons, a toolbar (title, dropdown, search field,
 // buttons), a scrolling list of `rows` rows (default 200; each a box with a name, a detail
@@ -19,6 +19,9 @@
 // "size=1920x1080": the window in logical pixels (default 1280x800). "redraw": every frame is
 // drawn whole, though through the buffer of partial redraws, as when everything changes; for
 // the cost of filling pixels (e.g. PLUM_COLOR_BLENDING=linear against srgb).
+//
+// "cover=box" lays one translucent box over the whole window, "cover=material" the same drawn by
+// a material that returns its color: what the pixels of a material cost besides its shader.
 //
 // endFrame() waits for vsync, so its time is reported apart from the CPU phases.
 //
@@ -67,6 +70,7 @@
 #include "plum/platform/window_component.hpp"
 #include "plum/render/renderer_component.hpp"
 #include "plum/text/slug_font_data.hpp"
+#include "ui_bench_shaders.hpp"
 
 namespace {
 
@@ -295,6 +299,7 @@ int main(int argc, char** argv) {
     bool viaUi = false;  // "ui": UiSystem::update instead of the steps one by one
     bool inspector = false;
     bool redraw = false;
+    std::string_view cover;  // "box", "material"
     Rows kind = Rows::All;  // "list", "table"
     // What changes every frame (one of): "clock" (default), "row", "paragraph", "scroll".
     std::string_view change = "clock";
@@ -307,6 +312,9 @@ int main(int argc, char** argv) {
           (std::sscanf(argv[i], "size=%dx%d", &windowWidth, &windowHeight) != 2 || windowWidth < 1 || windowHeight < 1)) {
         std::fprintf(stderr, "ui_bench: \"%s\" is not size=<width>x<height>\n", argv[i]);
         return EXIT_FAILURE;
+      }
+      if (std::string_view{argv[i]}.starts_with("cover=")) {
+        cover = std::string_view{argv[i]}.substr(6);
       }
       kind = std::string_view{argv[i]} == "list" ? Rows::List : std::string_view{argv[i]} == "table" ? Rows::Table
                                                                                                      : kind;
@@ -348,6 +356,13 @@ int main(int argc, char** argv) {
 
     const flecs::entity root = world.entity().set<Transform2D>({});
     const Screen screen = buildScreen(root, rows, kind);
+    if (!cover.empty()) {
+      registerMaterials(world, renderer, ui_bench_shaders());
+      const flecs::entity over = world.entity().child_of(root).set<Transform2D>({}).set<DrawOrder>({.layer = 200}).set<BoxVisual>({.size = {windowWidth, windowHeight}, .color = {0.2F, 0.4F, 0.9F, 0.1F}, .pivot = {0, 0}});
+      if (cover == "material") {
+        over.set<MaterialVisual>({.material = "tint"});
+      }
+    }
     // What scrolls: a table makes that part in its first update.
     flecs::entity scrolls = screen.list;
     if (inspector) {

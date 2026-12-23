@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <optional>
 #include <span>
@@ -11,6 +12,7 @@
 #include "plum/render/clip_rect.hpp"
 #include "plum/render/color_blending.hpp"
 #include "plum/render/image.hpp"
+#include "plum/render/material.hpp"
 #include "plum/render/path_chain.hpp"
 #include "plum/render/stroke.hpp"
 #include "plum/text/text_layout.hpp"
@@ -93,7 +95,27 @@ struct CurveVertex {
   float clip{};               // row in the clip table (TexCoord3), 0: none
 };
 
-enum class QuadKind : std::uint8_t { Box, Glyph, Image, Curve };
+/// Matches the bgfx layout of elements with a material: Position, TexCoord0 to TexCoord2,
+/// TexCoord4 to TexCoord7 (the parameters), Normal, Color0, TexCoord3. All values but the
+/// position and `local` are the same at the four corners, so elements with different ones share
+/// a batch. The quad is one pixel larger than the element on every side.
+struct MaterialVertex {
+  float x{};
+  float y{};
+  glm::vec2 local{};    // position relative to the element's center (TexCoord0)
+  glm::vec4 radii{};    // fitted corner radii (TexCoord1)
+  glm::vec4 shape{};    // half width, half height, time (TexCoord2)
+  std::array<glm::vec4, kMaterialParameters> parameters{};
+  glm::vec4 image{};    // where the image is in its texture: left, top, right, bottom (Normal)
+  std::uint32_t abgr{};  // straight alpha, sRGB values: the shader's `color`
+  float clip{};         // row in the clip table (TexCoord3), 0: none
+};
+
+enum class QuadKind : std::uint8_t { Box,
+                                     Glyph,
+                                     Image,
+                                     Curve,
+                                     Material };
 
 /// A run of quads of one kind that shares one layer and one material. firstQuad indexes
 /// the vertex array of that kind (4 vertices per quad). Clips are per vertex, so quads with
@@ -105,6 +127,7 @@ struct DrawBatch {
   std::uint32_t firstQuad{};
   std::uint32_t quadCount{};
   ClipRect bounds{};  // window pixels its quads may touch (union of their footprints)
+  MaterialHandle shader{};  // QuadKind::Material: what draws it (`material` is the image's texture)
 };
 
 /// How often the pixels behind an image id changed since the image was added (a UI drawn into
@@ -153,19 +176,25 @@ class DrawList {
   /// and tint; their uv in [0, 1] map into `uvRect` (left, top, right, bottom) of the
   /// texture `material` names.
   void addImageStrip(std::span<const StripQuad> quads, const PathImage& draw, glm::vec4 uvRect, MaterialId material);
+  /// `texture` identifies the image's texture (kSolidColorMaterial: no image) and `uvRect` the
+  /// image's place in it. Sorted as boxes are, so parents, children and siblings of both kinds
+  /// keep the order they were added in.
+  void addMaterial(const MaterialBox& box, MaterialId texture = kSolidColorMaterial,
+                   glm::vec4 uvRect = {0.0F, 0.0F, 1.0F, 1.0F});
   /// Registers a clip until clear(); equal clips share an id (see IRenderer::addClip).
   ClipId addClip(const Clip& clip);
   void clear();
 
   /// Stable sort by (layer, stack, z, material), so submission order decides ties and
   /// blending stays predictable. Batches break on kind, layer or material change. `versions`
-  /// go into the footprints of image quads, so that new pixels under the same quad are seen.
+  /// go into the footprints of quads with an image, so that new pixels under the same quad are seen.
   void build(const ContentVersions& versions = {});
 
   [[nodiscard]] std::span<const BoxVertex> boxVertices() const { return boxVertices_; }
   [[nodiscard]] std::span<const GlyphVertex> glyphVertices() const { return glyphVertices_; }
   [[nodiscard]] std::span<const ImageVertex> imageVertices() const { return imageVertices_; }
   [[nodiscard]] std::span<const CurveVertex> curveVertices() const { return curveVertices_; }
+  [[nodiscard]] std::span<const MaterialVertex> materialVertices() const { return materialVertices_; }
   [[nodiscard]] std::span<const DrawBatch> batches() const { return batches_; }
   /// One per quad, in drawing order (after build()).
   [[nodiscard]] std::span<const QuadFootprint> footprints() const { return footprints_; }
@@ -185,6 +214,13 @@ class DrawList {
     ClipId clip;
     std::uint32_t image{};            // ImageId of an image quad (its pixels can change under the same uv)
     std::optional<ClipRect> opaque{};  // see QuadFootprint
+  };
+
+  // What a quad with a material draws with, besides its vertices.
+  struct MaterialUse {
+    MaterialHandle shader;
+    MaterialId texture;
+    std::optional<ImageId> image;
   };
 
   // A registered clip: what the CPU needs besides its texels.
@@ -213,11 +249,14 @@ class DrawList {
   std::vector<GlyphVertex> pendingGlyphs_;
   std::vector<ImageVertex> pendingImages_;
   std::vector<CurveVertex> pendingCurves_;
+  std::vector<MaterialVertex> pendingMaterials_;
+  std::vector<MaterialUse> materialUses_;   // by pending quad
   std::vector<CurveVertex> strokeScratch_;  // one stroke's quads before clipping
   std::vector<BoxVertex> boxVertices_;
   std::vector<GlyphVertex> glyphVertices_;
   std::vector<ImageVertex> imageVertices_;
   std::vector<CurveVertex> curveVertices_;
+  std::vector<MaterialVertex> materialVertices_;
   std::vector<DrawBatch> batches_;
 };
 

@@ -10,6 +10,7 @@
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "sandbox.hpp"
+#include "sandbox_shaders.hpp"
 #include "sandbox_templates.hpp"
 
 namespace sandbox {
@@ -45,6 +46,8 @@ Scene::Scene(flecs::world& world, UiSystem& ui, const SceneServices& services) :
   registerImageAssets(world, *services.images);
   // Text in the scene without a font of its own uses this one.
   registerFontAssets(world, *services.fonts, "fonts/Inter-Regular.ttf");
+  // The shaders of sandbox/shaders, compiled in: MaterialVisual names them.
+  registerMaterials(world, *services.renderer, sandbox_shaders());
   root_ = world.entity("scene").set<Transform2D>({});
   // First, so its entities draw before the windows' where layer and z are equal.
   buildDemo(root_, icon_, *services.images);

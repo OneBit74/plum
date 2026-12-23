@@ -19,7 +19,9 @@
 // panes, dragged beside or into each other (DockSpace), dividers dragged or moved by the
 // arrow keys. Templates: cards made from one template follow its color and a badge; one
 // keeps its own title (an override); Print writes the template as a file, Save into its file.
-// Two counters get what their buttons do from a behavior the template names.
+// Two counters get what their buttons do from a behavior the template names. Materials: the
+// program's own shaders (sandbox/shaders) in an element: a turning gradient, water filled by a
+// slider, an image under ripples that start where it is clicked.
 // Right click the window: reopen closed pages, or an About dialog (dims the screen) that an outside click
 // closes; focus goes back to where it was.
 #include "sandbox.hpp"
@@ -53,6 +55,7 @@
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "plum/render/affine2d.hpp"
 
 namespace sandbox {
 
@@ -1174,6 +1177,55 @@ void templatesPage(flecs::entity tabs) {
 
 namespace {
 
+// Elements drawn by shaders of the sandbox's own (shaders/*.sc, registered by scene.cpp). They
+// use the time, so the page asks for frames while it is shown, and only then.
+void materialsPage(flecs::entity tabs) {
+  const flecs::entity p = page(tabs);
+  hint(p, "Shaders of the sandbox's own. The slider fills the glass; click the picture.");
+  const flecs::entity row = spawn(p,
+                                  LayoutContainer{.direction = LayoutDirection::Row, .gap = 8, .align = LayoutAlign::Center});
+  const auto cell = [](float width, float height) { return LayoutItem{SizeRule::fixed(width), SizeRule::fixed(height)}; };
+  // A button like any other: the material fills its box, the label is its child.
+  const flecs::entity button = spawn(row,
+                                     LayoutContainer{.align = LayoutAlign::Center, .justify = LayoutJustify::Center},
+                                     cell(76, 36),
+                                     MaterialVisual{.material = "aurora", .p0 = {0.36F, 0.42F, 0.95F, 1}, .p1 = {0.9F, 0.35F, 0.55F, 1}},
+                                     Themed{.radius = ThemeRadius::Control},
+                                     Interactive{},
+                                     Focusable{},
+                                     Anchor{"MaterialButton"});
+  spawn(button, TextVisual{.text = "Aurora", .size = kTextSize, .color = glm::vec4{1}});
+  button.observe<Click>([](Click&) { report("material button"); });
+
+  const flecs::entity glass = spawn(row,
+                                    cell(64, 96),
+                                    MaterialVisual{.material = "wave", .p0 = {0.4F, 3, 0, 0}, .p1 = {0.2F, 0.6F, 0.95F, 1}},
+                                    surface(ThemeColor::Field, ThemeRadius::Window));
+  const flecs::entity ripple = spawn(row,
+                                     cell(96, 96),
+                                     MaterialVisual{.material = "ripple", .p0 = {0.5F, 0.5F, 0.06F, 0}, .imagePath = "images/icon-128.png"},
+                                     Themed{.radius = ThemeRadius::Window},
+                                     Interactive{},
+                                     Anchor{"MaterialRipple"});
+  ripple.observe<Click>([](flecs::entity self, Click& click) {
+    // Where it was clicked, in its own coordinates.
+    const glm::vec2 local = transformPoint(glm::inverse(self.get<WorldTransform2D>().matrix), click.position);
+    const glm::vec2 from = local / self.get<LayoutRect>().size;
+    MaterialVisual& material = self.ensure<MaterialVisual>();
+    material.p0.x = from.x;
+    material.p0.y = from.y;
+    self.modified<MaterialVisual>();
+    report("material ripple from %.2f %.2f", static_cast<double>(from.x), static_cast<double>(from.y));
+  });
+
+  spawn(p, Slider{.value = 40.0F, .min = 0.0F, .max = 100.0F, .step = 1.0F}, Anchor{"MaterialLevel"})
+      .observe<ValueChanged>([glass](ValueChanged& changed) {
+        glass.ensure<MaterialVisual>().p0.x = changed.value / 100.0F;
+        glass.modified<MaterialVisual>();
+        report("material wave %.0f%% full", static_cast<double>(changed.value));
+      });
+}
+
 // `reopenClosed`: with every page, also those closed before (in this run or an earlier one).
 flecs::entity buildGalleryWindow(flecs::entity root, bool reopenClosed) {
   const flecs::entity window = makeWindow(root, {.position = {250.0F, 28.0F}, .width = SizeRule::fixed(380.0F),
@@ -1181,9 +1233,9 @@ flecs::entity buildGalleryWindow(flecs::entity root, bool reopenClosed) {
   const flecs::entity tabs =
       spawn(window,
             Tabs{.labels = {"Scrolling", "Drag & drop", "Shapes", "Text", "Windows", "Layout", "List",
-                            "Screen reader", "Animation", "Paths", "Snapping", "Docking", "Templates"},
-                 // A little smaller than the pages' text, so thirteen tabs fit beside the other windows.
-                 .size = 13.0F,
+                            "Screen reader", "Animation", "Paths", "Snapping", "Docking", "Templates", "Materials"},
+                 // Smaller than the pages' text, so fourteen tabs fit above the Widgets window.
+                 .size = 12.0F,
                  .vertical = true,
                  .closable = true,
                  .detachable = true,
@@ -1229,6 +1281,7 @@ flecs::entity buildGalleryWindow(flecs::entity root, bool reopenClosed) {
   snappingPage(tabs);
   dockingPage(tabs);
   templatesPage(tabs);
+  materialsPage(tabs);
   window.set<ContextMenu>({.items = {{.label = "Reopen closed pages"}, {.separator = true}, {.label = "About…"}},
                            .size = kTextSize})
       .observe<MenuChosen>([root, window](MenuChosen& chosen) {

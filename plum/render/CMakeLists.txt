@@ -24,7 +24,7 @@ if(WIN32)
 endif()
 bgfx_compile_shaders(
   TYPE VERTEX
-  SHADERS shaders/vs_box.sc shaders/vs_text.sc shaders/vs_image.sc shaders/vs_curve.sc
+  SHADERS shaders/vs_box.sc shaders/vs_text.sc shaders/vs_image.sc shaders/vs_curve.sc shaders/vs_material.sc
   VARYING_DEF ${CMAKE_CURRENT_SOURCE_DIR}/shaders/varying.def.sc
   OUTPUT_DIR ${PLUM_SHADER_OUTPUT_DIR}
   OUT_FILES_VAR PLUM_VERTEX_SHADERS
@@ -53,4 +53,5 @@ plum_target_defaults(plum_render_pipelines)
 
 add_library(plum_render STATIC src/bgfx_renderer.cpp)
 target_link_libraries(plum_render PUBLIC plum_render_api PRIVATE plum_render_pipelines)
+plum_add_shaders(plum_render shaders/materials NAME plum_render_materials)  # the checkerboard of missing ones
 plum_target_defaults(plum_render)

@@ -498,7 +498,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
   });
   await step('split panes share their room by a dragged divider; a tab docks into another stack', async () => {
     // A card in the Gallery's first page, then back to its tab and down the bar to the last
-    // page, "Docking": a dock space whose split of 2:3 holds a stack beside a stacked split.
+    // but two, "Docking": a dock space whose split of 2:3 holds a stack beside a stacked split.
     // The outer divider dragged 30 px to the right gives the left stack more.
     await click(GalleryStrip.x - (GalleryStrip.w / 2) + 30, GalleryStrip.y);
     await expectLine(/sandbox: card 1/, 'card');
@@ -547,7 +547,7 @@ if (results.every((r) => r.startsWith('PASS'))) {
   });
   await step('a template change reaches every card made from it', async () => {
     // A card in the Gallery's first page, then back to its tab and down the bar to the last
-    // page, "Templates": three cards made from one template. Color changes the template's
+    // but one, "Templates": three cards made from one template. Color changes the template's
     // color role, Badge adds an entity to it; every card follows.
     await click(GalleryStrip.x - (GalleryStrip.w / 2) + 30, GalleryStrip.y);
     await expectLine(/sandbox: card 1/, 'card');
@@ -592,7 +592,12 @@ if (results.every((r) => r.startsWith('PASS'))) {
     for (let i = 0; i < 12; i++) {
       await shiftTab();
     }
-    for (let i = 0; i < 12; i++) {
+    // One further down, the last page: elements drawn by the sandbox's own shaders (a picture to look at).
+    await key('ArrowDown', 'ArrowDown', 40, '');
+    await expectLine(/sandbox: gallery Materials/, 'the Materials page');
+    await pause(300);
+    await shoot('materials');
+    for (let i = 0; i < 13; i++) {
       await key('ArrowUp', 'ArrowUp', 38, '');
     }
     await expectLine(/sandbox: gallery Scrolling/, 'back to the first page');

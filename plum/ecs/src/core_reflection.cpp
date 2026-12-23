@@ -49,6 +49,13 @@ void describeScene(flecs::world& world) {
       .member(&GradientVisual::vertical, "vertical")
       .member(&GradientVisual::size, "size")
       .member(&GradientVisual::cornerRadii, "cornerRadii");
+  as<MaterialVisual>(world, kEditable)
+      .member(&MaterialVisual::material, "material")
+      .member(&MaterialVisual::p0, "p0")
+      .member(&MaterialVisual::p1, "p1")
+      .member(&MaterialVisual::p2, "p2")
+      .member(&MaterialVisual::p3, "p3")
+      .member(&MaterialVisual::imagePath, "imagePath");
   as<InteractiveColors>(world, kEditable)
       .member(&InteractiveColors::normal, "normal")
       .member(&InteractiveColors::hovered, "hovered")
@@ -150,7 +157,7 @@ void describeScene(flecs::world& world) {
   markColors(world.component<ChainVisual>(), {"tint"});
   markColors(world.component<ShadowVisual>(), {"color"});
   inGroup<Transform2D, DrawOrder, StackingContext, ClipsChildren, Hidden>(world, ComponentGroup::Placement);
-  inGroup<BoxVisual, BorderVisual, GradientVisual, ShadowVisual, ImageVisual, TextVisual, PathVisual, PathThrough,
+  inGroup<BoxVisual, MaterialVisual, BorderVisual, GradientVisual, ShadowVisual, ImageVisual, TextVisual, PathVisual, PathThrough,
           PathImageVisual, ChainVisual, AtlasPageVisual>(world, ComponentGroup::Visuals);
   inGroup<Theme, Themed, InteractiveColors>(world, ComponentGroup::Theme);
 }

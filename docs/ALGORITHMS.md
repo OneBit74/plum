@@ -17,7 +17,7 @@ in the same commit (see `CLAUDE.md`).
   order. `placeBefore`/`placeAfter` reorder with `ecs_set_child_order`.
 - **Scene pass.** One depth-first traversal from the root (`updateWorldTransforms`,
   `submitDrawables`): world transform = parent × local (`glm::mat3` affine); draw order key
-  (layer, stack, z), then the material (boxes and strokes 0, fonts, path fills, image
+  (layer, stack, z), then the material (boxes, shaders of programs and strokes 0, fonts, path fills, image
   textures: so equal z draws by kind), ties broken by scene order through the renderer's
   stable sort. A
   stacking context (window) replaces its descendants' layer with the outermost context's and
@@ -173,11 +173,22 @@ in the same commit (see `CLAUDE.md`).
 `plum/render/src/` (`draw_list.cpp`, `damage.cpp`, `path.cpp`, `stroke.cpp`, `atlas_packer.cpp`,
 `bgfx_renderer.cpp`, `bgfx_quad_pipelines.cpp`, `bgfx_image_atlas.cpp`), `core/slot_map.hpp`
 
-- **DrawList.** Quads (boxes, glyphs, images, stroke pieces) are collected per frame, stable-sorted by
+- **DrawList.** Quads (boxes, glyphs, images, stroke pieces, elements with a material) are collected per frame, stable-sorted by
   (layer, stack, z, material), then cut into batches on a change of kind, layer or
   material, or after 16 384 quads (16-bit indices). Vertices go into bgfx's per-frame
   transient buffers; one draw call per batch. Quads entirely outside their clip are dropped
   before sorting.
+- **Materials** (`DrawList::addMaterial`, `shaders/material.sh`, `material_main.sh`). An element
+  with a program's shader is one quad of its own kind: 136-byte vertices whose four corners carry the
+  element's half size, radii, time, four parameters, color and image rectangle, so different
+  parameters need no uniforms and share a batch. It sorts with the boxes (material 0), so scene
+  order holds between both; which shader and texture it uses is kept beside it and is no sort key,
+  only another reason to end a batch: a run of elements alternating between shaders
+  costs a draw call each. The engine's `main()` around the program's `material()` computes the
+  outline's and the clips' coverage as the box shader does, turns the returned sRGB color into light if
+  the renderer mixes light, and multiplies by alpha and coverage. The time is taken modulo an
+  hour (what a float counts in about 0.25 ms steps) and is 0 for shaders that do not use it, so
+  their vertices, and with them their damage, stay as they are.
 - **Nine-slice images** (`sliceGrid` in `draw_list.cpp`). Borders larger than the source region
   are scaled down to it per axis; then one factor for both axes, min(1, width / (left + right),
   height / (top + bottom)), makes them fit the rectangle. That gives four lines per axis, in the
@@ -281,7 +292,7 @@ in the same commit (see `CLAUDE.md`).
 
 - **Footprint per quad** (after sorting): a hash (FNV-1a over 8-byte words with a
   shift-xor) of everything that decides its pixels (vertices without their clip row,
-  kind, layer, stack, material, image id, and the hash of the clip chain's contents, so a
+  kind, layer, stack, material (a shader's handle included), image id, and the hash of the clip chain's contents, so a
   clip landing in another row changes nothing), its screen bounds within
   its clip, and for opaque unrotated boxes without blur the area it fully hides (its rect
   minus the largest corner radius and a pixel of edge).
