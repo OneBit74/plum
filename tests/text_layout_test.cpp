@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <tuple>
 
@@ -125,6 +126,109 @@ TEST_F(TextLayoutTest, CharactersTheFontLacksShowNotdef) {
   const auto quads = plum::layoutText(*font, "\xF4\x8F\xBF\xBD", {0.0F, 0.0F}, 16.0F);  // U+10FFFD
   ASSERT_EQ(quads.size(), 1U);
   EXPECT_EQ(quads[0].glyph, font->data().findGlyph(0));
+}
+
+// --- Small text on the pixel rows ---
+
+// Distance to the closest whole number.
+float offGrid(float v) { return std::abs(v - std::round(v)); }
+
+// Physical window rows of a glyph's outline (top, bottom) laid out at `y` in a window that
+// starts `originY` further down.
+glm::vec2 glyphRows(plum::SlugFont& font, std::string_view letter, float y, float size, float scale, float originY = 0.0F) {
+  const plum::VerticalFit fit = plum::fitVertically(font.metrics(), size, scale, originY);
+  const auto quads = plum::layoutText(font, letter, {3.3F, y}, size, scale, {}, fit);
+  const plum::GlyphQuad& q = quads.at(0);
+  const float perEm = (q.screenMax.y - q.screenMin.y) / (q.emMax.y - q.emMin.y);
+  const float baseline = q.screenMax.y + (q.emMin.y * perEm);
+  return {(baseline - (q.glyph->bounds.w * perEm) + originY) * scale, (baseline - (q.glyph->bounds.y * perEm) + originY) * scale};
+}
+
+TEST_F(TextLayoutTest, SmallTextFillsWholePixelRows) {
+  for (const float scale : {1.0F, 1.25F, 1.5F, 2.0F}) {
+    for (float physical = 10.0F; physical <= plum::kFitFullSize; physical += 1.0F) {
+      SCOPED_TRACE(testing::Message() << physical << " physical px at " << scale << "x");
+      const glm::vec2 rows = glyphRows(*font, "x", 50.37F, physical / scale, scale, 7.21F);
+      EXPECT_LT(offGrid(rows.x), 5e-3F) << rows.x;  // the top of x
+      EXPECT_LT(offGrid(rows.y), 1e-3F) << rows.y;  // the baseline
+      EXPECT_LE(std::abs(rows.y - ((50.37F + 7.21F) * scale)), 0.52F);
+    }
+  }
+}
+
+TEST_F(TextLayoutTest, FittingKeepsWidthsAndStaysInTheLinesBox) {
+  const std::string_view text = "Hbdf gypq j";
+  const plum::FontMetrics& m = font->metrics();
+  for (float size = 8.0F; size < 30.0F; size += 0.5F) {
+    SCOPED_TRACE(size);
+    const auto exact = plum::layoutText(*font, text, {3.3F, 40.0F}, size);
+    const auto fitted = plum::layoutText(*font, text, {3.3F, 40.0F}, size, 1.0F, {}, plum::fitVertically(m, size, 1.0F, 0.0F));
+    ASSERT_EQ(exact.size(), fitted.size());
+    for (std::size_t i = 0; i < exact.size(); ++i) {
+      EXPECT_EQ(exact[i].screenMin.x, fitted[i].screenMin.x);
+      EXPECT_EQ(exact[i].screenMax.x, fitted[i].screenMax.x);
+      // Selections and carets span ascender to descender: glyphs reach past them by less
+      // than a pixel (the quads are a pixel larger).
+      EXPECT_GT(fitted[i].screenMin.y + plum::kGlyphDilationPixels, 40.0F - (m.ascender * size) - 1.0F);
+      EXPECT_LT(fitted[i].screenMax.y - plum::kGlyphDilationPixels, 40.0F - (m.descender * size) + 1.0F);
+    }
+  }
+}
+
+TEST_F(TextLayoutTest, HeightsGrowEvenlyWithTheSize) {
+  float last = 0.0F;
+  for (float size = 9.0F; size <= 32.0F; size += 1.0F) {
+    SCOPED_TRACE(size);
+    const float stretch = plum::fitVertically(font->metrics(), size, 1.0F, 0.0F).stretch;
+    EXPECT_LE(std::abs(stretch - 1.0F), plum::kMaxFitStretch + 1e-6F);
+    const float capHeight = font->metrics().capHeight * size * stretch;
+    if (last > 0.0F) {
+      EXPECT_GE(capHeight, last - 0.05F);
+      EXPECT_LE(capHeight, last + 1.5F);
+    }
+    last = capHeight;
+  }
+}
+
+TEST_F(TextLayoutTest, LargeTextAndFontsWithoutAnXHeightStayExact) {
+  const auto isExact = [](const plum::VerticalFit& fit) { return fit.stretch == 1.0F && fit.pixelsPerUnit == 0.0F; };
+  EXPECT_TRUE(isExact(plum::fitVertically(font->metrics(), plum::kFitEndSize, 1.0F, 0.0F)));
+  EXPECT_TRUE(isExact(plum::fitVertically(font->metrics(), 14.0F, 2.0F, 0.0F)));
+  plum::FontMetrics without = font->metrics();
+  without.xHeight = 0.0F;
+  EXPECT_TRUE(isExact(plum::fitVertically(without, 12.0F, 1.0F, 0.0F)));
+  // Close to the end the stretch has almost faded out.
+  EXPECT_NEAR(plum::fitVertically(font->metrics(), plum::kFitEndSize - 0.1F, 1.0F, 0.0F).stretch, 1.0F, 1e-3F);
+}
+
+TEST_F(TextLayoutTest, SmallTextMovesByWholePixels) {
+  float last = glyphRows(*font, "x", 20.0F, 12.0F, 1.0F).y;
+  int steps = 0;
+  for (int i = 1; i <= 40; ++i) {
+    const float now = glyphRows(*font, "x", 20.0F, 12.0F, 1.0F, 0.1F * static_cast<float>(i)).y;
+    EXPECT_TRUE(std::abs(now - last) < 1e-3F || std::abs(now - last - 1.0F) < 1e-3F) << now - last;
+    steps += now - last > 0.5F ? 1 : 0;
+    last = now;
+  }
+  EXPECT_EQ(steps, 4);
+  // Each line of a block stands on its own pixel edge.
+  const auto lines = plum::layoutText(*font, "H\nH\nH", {0.0F, 20.4F}, 12.0F, 1.0F, {},
+                                      plum::fitVertically(font->metrics(), 12.0F, 1.0F, 0.0F));
+  ASSERT_EQ(lines.size(), 3U);
+  EXPECT_LT(offGrid(lines[1].screenMin.y - lines[0].screenMin.y), 1e-3F);
+  EXPECT_LT(offGrid(lines[2].screenMin.y - lines[1].screenMin.y), 1e-3F);
+}
+
+TEST(StemDarkeningTest, FadesOutAboveSmallSizesWithoutSteps) {
+  EXPECT_EQ(plum::stemDarkening(11.0F), plum::kMaxDarkening);
+  EXPECT_EQ(plum::stemDarkening(13.0F), plum::kMaxDarkening);
+  EXPECT_EQ(plum::stemDarkening(plum::kDarkeningEndSize), 0.0F);
+  EXPECT_EQ(plum::stemDarkening(22.0F), 0.0F);  // 11 px at 2x
+  for (float size = 8.0F; size < 24.0F; size += 0.1F) {
+    const float step = plum::stemDarkening(size) - plum::stemDarkening(size + 0.1F);
+    EXPECT_GE(step, 0.0F);
+    EXPECT_LE(step, 0.01F);
+  }
 }
 
 // --- Shaping (HarfBuzz) ---

@@ -72,7 +72,7 @@ void appendGlyph(const GlyphQuad& quad, std::uint32_t abgr, const glm::mat3& tra
   // Em coordinates stay with their corners, so the shader sees the outline transformed.
   auto vertex = [&](float x, float y, float emX, float emY) {
     const glm::vec2 p = transformPoint(transform, {x, y});
-    out.push_back({p.x, p.y, emX, emY, g.bandTransform, glyphData, abgr});
+    out.push_back({p.x, p.y, emX, emY, g.bandTransform, glyphData, abgr, quad.darkening});
   };
   vertex(quad.screenMin.x, quad.screenMin.y, quad.emMin.x, quad.emMax.y);
   vertex(quad.screenMax.x, quad.screenMin.y, quad.emMax.x, quad.emMax.y);

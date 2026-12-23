@@ -38,7 +38,13 @@ How the engine works inside (data structures and algorithms): [ALGORITHMS.md](AL
 - **Rotation** is in radians; positive turns clockwise on screen.
 - **Colors** are `glm::vec4` RGBA in [0, 1] with *straight* (not premultiplied) alpha. The
   renderer premultiplies internally; everything blends with premultiplied alpha.
-- **Text size** is pixels per em (roughly the font size in pixels).
+- **Text size** is pixels per em (roughly the font size in pixels). Small text (below 28
+  physical pixels per em, so mostly on 1x screens) is fitted to the physical pixel rows when
+  it is drawn: the baseline goes to a pixel edge and the glyphs are stretched vertically, by at
+  most a tenth, so that lowercase letters fill whole rows; up to 18 physical pixels stems are
+  also darkened a little. Widths, layout, carets and selections do not change. Such text moves
+  vertically in whole physical pixels. Scaled and turned text is not fitted, so it does not
+  wobble while a zoom changes.
 - **Draw order:** by `layer` (0-254 for the application; 255 is the dev tools' layer,
   [`dev::kDevLayer`](#dev-mode-and-the-inspector)), then `z`, then the kind of visual, then scene order
   (parents before children, siblings in creation order). Later draws cover earlier ones.

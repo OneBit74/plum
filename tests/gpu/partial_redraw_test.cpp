@@ -15,6 +15,7 @@
 #include <fruit/fruit.h>
 
 #include "plum/platform/window_component.hpp"
+#include "plum/render/affine2d.hpp"
 #include "plum/render/image_data.hpp"
 #include "plum/render/renderer_component.hpp"
 #include "plum/text/font_face.hpp"
@@ -86,7 +87,7 @@ TEST(PartialRedrawTest, ChangedFramesLookLikeFullRedraws) {
   IRenderer& renderer = *injector->get<IRenderer*>();
   Scene scene;
   scene.font = renderer.addFont(std::make_shared<SlugFont>(FontFace{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}));
-  std::vector<std::uint8_t> pixels(16 * 16 * 4);
+  std::vector<std::uint8_t> pixels(std::size_t{16} * 16 * 4);
   for (std::size_t i = 0; i < pixels.size(); i += 4) {
     pixels[i] = static_cast<std::uint8_t>(i % 255);
     pixels[i + 1] = 200;
@@ -138,6 +139,68 @@ TEST(PartialRedrawTest, ChangedFramesLookLikeFullRedraws) {
   std::printf("[ gpu      ] partial redraw: %zu of %zu channel values differ, max error %d\n", differing,
               full.rgba.size(), maxError);
   EXPECT_EQ(maxError, 0);
+}
+
+// Small text stands on the physical pixel rows: "x" has a hard top and bottom wherever its
+// baseline is asked for, and moving it within a pixel changes nothing (the frame is kept).
+// Scaled text is drawn exactly where it is.
+TEST(SmallTextTest, StandsOnThePixelRowsUnlessScaled) {
+  std::unique_ptr<fruit::Injector<IRenderer, IWindow, IWindowSystem>> injector;
+  try {
+    injector = std::make_unique<fruit::Injector<IRenderer, IWindow, IWindowSystem>>(getComponent);
+  } catch (const std::exception& error) {
+    GTEST_SKIP() << "no GPU or display: " << error.what();
+  }
+  IWindow& window = *injector->get<IWindow*>();
+  IRenderer& renderer = *injector->get<IRenderer*>();
+  const FontId font = renderer.addFont(std::make_shared<SlugFont>(FontFace{PLUM_TEST_ASSETS_DIR "/fonts/Inter-Regular.ttf"}));
+  renderer.setPartialRedraw(true);
+  const auto frame = [&](float baseline, const glm::mat3& transform) {
+    window.pollEvents();
+    renderer.beginFrame(window.framebufferSize(), 1.0F);  // logical = physical pixels
+    renderer.drawBox({.center = {100, 50}, .size = {200, 100}, .color = {0, 0, 0, 1}});
+    renderer.drawText({.font = font, .utf8 = "xxxx", .position = {20.3F, baseline}, .size = 12, .z = 1, .transform = transform});
+  };
+  // The sum of each row's red channel: rows of the picture that text reached.
+  const auto litRows = [&](float baseline, const glm::mat3& transform) {
+    std::optional<Screenshot> shot;
+    for (int i = 0; i < 30 && !shot; ++i) {
+      frame(baseline, transform);
+      if (i == 0) {
+        renderer.requestScreenshot([&shot](const Screenshot& s) { shot = s; });
+      }
+      renderer.endFrame();
+    }
+    std::vector<int> rows;
+    for (std::size_t y = 0; shot && y < 90; ++y) {
+      int sum = 0;
+      for (std::size_t x = 10; x < 90; ++x) {
+        sum += shot->rgba[((y * shot->width) + x) * 4];
+      }
+      if (sum > 0) {
+        rows.push_back(static_cast<int>(y));
+      }
+    }
+    return rows;
+  };
+  const std::vector<int> seven{33, 34, 35, 36, 37, 38, 39};  // 12 px: an x-height of 6.55, stretched to 7
+  EXPECT_EQ(litRows(40.0F, glm::mat3{1.0F}), seven);
+  EXPECT_EQ(litRows(40.4F, glm::mat3{1.0F}), seven);
+  EXPECT_EQ(litRows(20.7F, affine2D({0.0F, 19.0F})), seven);
+  // Scaled by a little: 6.6 px high from 40.4 up, so rows 33 to 40.
+  EXPECT_EQ(litRows(40.0F, affine2D({0.0F, 0.0F}, 0.0F, {1.01F, 1.01F})), (std::vector<int>{33, 34, 35, 36, 37, 38, 39, 40}));
+
+  (void)litRows(40.0F, glm::mat3{1.0F});
+  int kept = 0;
+  for (int i = 0; i < 10; ++i) {
+    frame(40.0F + (0.04F * static_cast<float>(i)), glm::mat3{1.0F});
+    renderer.endFrame();
+    kept += renderer.stats().presented ? 0 : 1;
+  }
+  EXPECT_GE(kept, 8);
+  frame(41.0F, glm::mat3{1.0F});
+  renderer.endFrame();
+  EXPECT_TRUE(renderer.stats().presented);
 }
 
 // Two windows in one renderer: each shows only its own draws and clips (each has its own
@@ -226,7 +289,7 @@ TEST(SurfacesTest, TwoWindowsShowTheirOwnDrawsAndClips) {
   const auto [mainAfter, toolAfter] = captureBoth(0.5F);
   EXPECT_EQ(pixel(mainAfter, {50, 100}, mainScale), glm::ivec3(255, 0, 0));
   const glm::ivec3 blended = pixel(toolAfter, {100, 25}, toolScale);
-  EXPECT_NEAR(blended.z, 127 + (0x2e / 2), 2);  // half blue over the clear color (0x1e1e2e)
+  EXPECT_NEAR(blended.z, 127 + 0x17, 2);  // half blue over half the clear color (0x1e1e2e)
 
   // The tool window goes; the main window keeps drawing.
   renderer.removeSurface(second);

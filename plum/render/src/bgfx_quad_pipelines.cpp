@@ -57,7 +57,7 @@ namespace plum {
 namespace {
 
 static_assert(sizeof(BoxVertex) == 60, "BoxVertex must match the box vertex layout");
-static_assert(sizeof(GlyphVertex) == 56, "GlyphVertex must match the glyph vertex layout");
+static_assert(sizeof(GlyphVertex) == 60, "GlyphVertex must match the glyph vertex layout");
 static_assert(sizeof(ImageVertex) == 24, "ImageVertex must match the image vertex layout");
 static_assert(sizeof(CurveVertex) == 156, "CurveVertex must match the curve vertex layout");
 
@@ -108,7 +108,7 @@ bool setQuadGeometry(std::span<const Vertex> vertices, const bgfx::VertexLayout&
                                      base,
                                      static_cast<std::uint16_t>(base + 2),
                                      static_cast<std::uint16_t>(base + 3)};
-    std::memcpy(indices + (quad * 6), pattern, sizeof(pattern));
+    std::memcpy(indices + (std::size_t{quad} * 6), pattern, sizeof(pattern));
   }
   bgfx::setVertexBuffer(0, &tvb);
   bgfx::setIndexBuffer(&tib);
@@ -133,7 +133,7 @@ QuadPipelines::QuadPipelines() {
       .add(bgfx::Attrib::TexCoord1, 4, bgfx::AttribType::Float)
       .add(bgfx::Attrib::TexCoord2, 4, bgfx::AttribType::Float)
       .add(bgfx::Attrib::Color0, 4, bgfx::AttribType::Uint8, true)
-      .add(bgfx::Attrib::TexCoord3, 1, bgfx::AttribType::Float)  // clip table row
+      .add(bgfx::Attrib::TexCoord3, 2, bgfx::AttribType::Float)  // darkening, clip table row
       .end();
   imageLayout_.begin()
       .add(bgfx::Attrib::Position, 2, bgfx::AttribType::Float)

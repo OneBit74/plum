@@ -225,6 +225,30 @@ TEST(DrawListTest, GlyphVerticesCarryCornersAndPerGlyphData) {
   }
 }
 
+TEST(DrawListTest, DarkeningReachesTheVerticesAndTheDamageHash) {
+  const plum::SlugGlyph glyph{.empty = false};
+  plum::GlyphQuad quad = glyphQuadAt(1.0F, glyph);
+  const auto built = [&quad] {
+    DrawList list;
+    list.addGlyphs({&quad, 1}, glm::vec4{1.0F}, 0, 0.0F, 1);
+    list.build();
+    return std::pair{list.glyphVertices()[2].darkening, list.footprints()[0].hash};
+  };
+  const auto plain = built();
+  EXPECT_EQ(plain.first, 0.0F);
+  quad.darkening = 0.25F;
+  const auto darkened = built();
+  EXPECT_EQ(darkened.first, 0.25F);
+  EXPECT_NE(plain.second, darkened.second);
+}
+
+TEST(Affine2DTest, IsTranslationMeansNoScaleTurnOrMirror) {
+  EXPECT_TRUE(plum::isTranslation(plum::affine2D({3.7F, -2.0F})));
+  EXPECT_FALSE(plum::isTranslation(plum::affine2D({0.0F, 0.0F}, 0.01F)));
+  EXPECT_FALSE(plum::isTranslation(plum::affine2D({0.0F, 0.0F}, 0.0F, {1.01F, 1.01F})));
+  EXPECT_FALSE(plum::isTranslation(plum::affine2D({0.0F, 0.0F}, 0.0F, {1.0F, -1.0F})));
+}
+
 TEST(Affine2DTest, ScalesThenRotatesThenTranslates) {
   const glm::mat3 m = plum::affine2D({10.0F, 20.0F}, std::numbers::pi_v<float> / 2.0F, {2.0F, 3.0F});
   const glm::vec2 p = plum::transformPoint(m, {1.0F, 1.0F});

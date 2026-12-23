@@ -174,11 +174,18 @@ float slugRender(vec2 renderCoord, vec4 bandTransform, ivec4 glyphData)
 	return calcCoverage(xcov, ycov, xwgt, ywgt);
 }
 
+float darken(float coverage, float amount)
+{
+	// Stem darkening of small text (stemDarkening() in text_layout.hpp): partly covered
+	// pixels gain, empty and full ones do not. Path fills have amount 0: exactly unchanged.
+	return coverage + amount * coverage * (1.0 - coverage);
+}
+
 void main()
 {
 	float clip = clipCoverage(v_texcoord3);
 	// Per-glyph integers travel as floats; round in case the rasterizer is inexact.
 	ivec4 glyphData = ivec4(v_texcoord2 + 0.5);
-	float coverage = slugRender(v_texcoord0, v_texcoord1, glyphData);
+	float coverage = darken(slugRender(v_texcoord0, v_texcoord1, glyphData), v_texcoord3.w);
 	gl_FragColor = v_color0 * (coverage * clip);  // premultiplied color times coverage
 }

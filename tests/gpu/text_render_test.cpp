@@ -208,7 +208,7 @@ float expectedCoverage(const plum::SlugFontData& font,
     const glm::vec2 em{q.emMin.x + (t.x * (q.emMax.x - q.emMin.x)),
                        q.emMax.y - (t.y * (q.emMax.y - q.emMin.y))};
     // Coverage of overlapping quads composites like premultiplied white over white.
-    const float c = plum::slug_reference::render(font, *q.glyph, em, pixelsPerEm);
+    const float c = plum::slug_reference::darken(plum::slug_reference::render(font, *q.glyph, em, pixelsPerEm), q.darkening);
     sum = sum + c - (sum * c);
   }
   return sum;
@@ -227,11 +227,13 @@ TEST_P(TextRenderTest, GpuCoverageMatchesCpuReference) {
     float size;
     glm::mat3 transform;
     const char* name;
+    float darkening{0.0F};
   };
   // Rotated text: layout at (0, 0), turned 12 degrees and moved into view. Scaled text:
   // laid out at 2x and drawn at 0.6x and 0.8x (non-uniform), which grows the dilation.
   const Case cases[] = {
       {14.0F, glm::mat3{1.0F}, "upright"},
+      {14.0F, glm::mat3{1.0F}, "darkened", plum::kMaxDarkening},
       {40.0F, glm::mat3{1.0F}, "upright"},
       {96.0F, glm::mat3{1.0F}, "upright"},
       {40.0F, plum::affine2D({40.0F, 50.0F}, 0.21F), "rotated"},
@@ -243,8 +245,11 @@ TEST_P(TextRenderTest, GpuCoverageMatchesCpuReference) {
     SCOPED_TRACE(size);
     const bool upright = c.transform == glm::mat3{1.0F};
     const glm::vec2 origin = upright ? glm::vec2{8.0F, std::round(size * 1.1F)} : glm::vec2{0.0F};
-    const std::vector<plum::GlyphQuad> quads =
+    std::vector<plum::GlyphQuad> quads =
         plum::layoutText(slugFont, kText, origin, size, plum::minScale(c.transform));
+    for (plum::GlyphQuad& quad : quads) {
+      quad.darkening = c.darkening;
+    }
     const std::vector<std::uint8_t> gpu = render(font, quads, c.transform);
 
     int inked = 0;
@@ -559,8 +564,8 @@ TEST_F(GpuFixture, AtlasImagesBatchAndDoNotBleed) {
     }
     return plum::makeImage(size, size, opaque);
   };
-  std::vector<std::uint8_t> gradient(16 * 16 * 4);
-  for (std::size_t i = 0; i < 16 * 16; ++i) {
+  std::vector<std::uint8_t> gradient(std::size_t{16} * 16 * 4);
+  for (std::size_t i = 0; i < std::size_t{16} * 16; ++i) {
     gradient[i * 4] = static_cast<std::uint8_t>(i);
     gradient[(i * 4) + 1] = static_cast<std::uint8_t>(255 - i);
     gradient[(i * 4) + 2] = 77;
@@ -610,7 +615,7 @@ TEST_F(GpuFixture, AtlasImagesBatchAndDoNotBleed) {
 // renders its own pixels there (and nothing of the old one).
 TEST_F(GpuFixture, AtlasReusesRemovedSlots) {
   auto solid = [](glm::u8vec4 color) {
-    std::vector<std::uint8_t> pixels(24 * 24 * 4);
+    std::vector<std::uint8_t> pixels(std::size_t{24} * 24 * 4);
     for (std::size_t i = 0; i < pixels.size(); i += 4) {
       pixels[i] = color.r;
       pixels[i + 1] = color.g;

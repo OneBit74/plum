@@ -17,6 +17,7 @@ struct FontMetrics {
   float descender{};   // negative below the baseline
   float lineGap{};
   float capHeight{};   // from the OS/2 table; 0 if the font does not provide it
+  float xHeight{};     // from the OS/2 table, else measured from "x"; 0 without either
 };
 
 /// An outline font loaded with FreeType (TrueType and CFF/OpenType). Unhinted, unscaled.

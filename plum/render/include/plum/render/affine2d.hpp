@@ -49,6 +49,13 @@ struct Affine2DParts {
   return glm::vec2{m * glm::vec3{p, 1.0F}};
 }
 
+/// Whether the transform only moves (no turn, scale or skew, but for rounding errors).
+[[nodiscard]] inline bool isTranslation(const glm::mat3& m) {
+  constexpr float kTolerance = 1e-5F;
+  return std::abs(m[0][0] - 1.0F) <= kTolerance && std::abs(m[1][1] - 1.0F) <= kTolerance &&
+         std::abs(m[0][1]) <= kTolerance && std::abs(m[1][0]) <= kTolerance;
+}
+
 /// Window-space bounding box of the local rectangle [lo, hi] under `m` (exact when `m`
 /// does not rotate).
 [[nodiscard]] inline ClipRect transformedBounds(const glm::mat3& m, glm::vec2 lo, glm::vec2 hi) {

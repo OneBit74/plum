@@ -121,7 +121,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P1` The macOS menu bar.
       - `P1` Virtualized lists (entities only for visible rows; build on `bindEach`, see "Keyed lists"), then table widgets.
       - `P1` Per-monitor DPI changes.
-      - `P1` Sharper small text (snap baseline and x-height to the pixel grid, slight stem darkening at 11-13 px on 1x screens).
    4. *Games:*
       - `P2` Gamepad input in the platform layer (buttons, sticks; drives the directional focus navigation).
 4. **Persistence** (owner, 2026-12-18; design in `docs/design/persistence.md`; open points collected 2026-12-18):
@@ -206,4 +205,4 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
    1. *Notices not collected yet* (`P1` before any program or the SDK is given away):
       - `P2` The Rust crates in accesskit-c, the libraries Tracy bundles, the API headers bgfx bundles.
 
-Out of scope for now: font hinting (sharper small text is approached differently, 3.3); an asset pipeline.
+Out of scope for now: font hinting (small text is fitted to the pixel rows instead, see the notes, "Text"); an asset pipeline.
