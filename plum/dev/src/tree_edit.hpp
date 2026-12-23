@@ -101,6 +101,12 @@ class StructureEditor {
   /// False when nothing is left to undo.
   bool revert(const std::vector<TemplateChange>& changes);
 
+  /// Passes something an instance or a variant does differently on to its template
+  /// (applyChange()), as a step; false when it cannot be applied (applyProblem()).
+  bool apply(const TemplateChange& change);
+  /// All of `changes` as one step; returns those that could not be applied.
+  std::vector<TemplateChange> apply(const std::vector<TemplateChange>& changes);
+
   /// Adds a component with its default value; false when the entity has it.
   bool addComponent(flecs::entity entity, flecs::entity component);
   /// Takes a component away; false when the entity has none.

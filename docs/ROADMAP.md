@@ -136,7 +136,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` The macOS full screen at start-up shows the window first, then animates into full screen.
 5. **Dev mode, Inspector and templates** (owner, 2026-12-21; design, decisions and work chunks 1-18 in `docs/design/dev-mode-and-templates.md`): a dev mode switched by a function and compiled out without overhead; an Inspector in a native window (own flecs world) with dockable tabs; a select mode picking any visual in the application's UI; move/scale/rotate handles; an engine undo service; templates whose changes reach their instances at once, with named parts and compiled-in behaviors. Open:
    1. *Templates and variants* (chunks 12, 15, 18):
-      - `P2` Passing an instance's or a variant's override on to its template ("apply to template").
       - `P3` Choosing another base for a variant, or another template for an instance, in the Inspector (a file can change its base).
       - `P3` A variant and its base side by side in the render view.
       - `P3` Values of undescribed components do not follow a template change (only their adding and removing).
@@ -146,6 +145,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` The other instances follow a handle dragged in the preview only at its release.
       - `P3` Entities a scene instance lacks or has more than its template are not marked in the entity tree (the detail panel lists them).
       - `P3` Deleting an entity of a template and undoing it makes new copies in the instances (their handlers and own values there are gone).
+      - `P3` Two entities added to an instance that refer to each other cannot be applied to the template (neither can go first).
       - `P3` The parts a behavior needs are listed only when missing; the part name is typed in the detail panel (no list of expected names).
    2. *Behaviors* (chunk 14):
       - `P3` No hook for a behavior to undo what it did outside its entity when it is detached (handlers elsewhere, posted tasks).

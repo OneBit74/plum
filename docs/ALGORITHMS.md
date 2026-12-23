@@ -890,6 +890,20 @@ in the same commit (see `CLAUDE.md`).
   `changesOf` walks instance and template together: O(entities x
   fields) JSON, for tools: the Inspector's detail panel does it, and compares the shown
   entity's fields, after an edit and else twice a second, not in every frame.
+- **Apply to template** (`applyChange`, `ecs/src/template_apply.cpp`). A change of
+  `changesOf` is made on the template entity its instance entity points at. Values are copied
+  as they are (a `ScratchValue`, no JSON) and their references turned back: the walk that maps
+  template entity -> instance entity for the sync, inverted (`Instance`); an entity without an
+  entry stops the change (`applyProblem`), except one the template's own value refers to. An
+  added entity is copied with `copyIntoTemplate` and put before the template entity of the next
+  sibling that has one, then the originals get `InstanceOf` to the copies. The instances are
+  synced before, so that nothing waits, and after, without the one it came from
+  (`syncTemplatesExcept`), which is like the template already. Undo in the Inspector
+  takes the template's entity back and syncs the same way: the template's old value reaches the
+  others and the left-out instance keeps its own without a recorded override.
+  Several changes: removals, added entities, added components, fields, then again what
+  failed while something succeeds (`applyInOrder`), since one may refer to what another adds.
+  Cost: a snapshot of the template and a pass over the world's instances per change.
 - **Template update** (`updateTemplate`, `ecs/src/template_update.cpp`). The text is built as
   a template of its own under another name (so an error changes nothing; uses of the
   template being replaced are refused as cycles), then the existing tree is made equal to

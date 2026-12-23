@@ -18,6 +18,7 @@
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/template_file.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui.hpp"
 #include "plum/ecs/undo.hpp"
@@ -744,6 +745,231 @@ TEST_F(VariantTest, WithoutItsBaseAVariantIsATemplateOfItsOwn) {
   setText(variant, "title", "Own");
   frame();
   EXPECT_THAT(texts(one), ElementsAre("Own", "Note"));
+}
+
+// Apply to template: applyChange(), applyChanges(), applyProblem().
+class ApplyTest : public VariantTest {
+ protected:
+  void SetUp() override {
+    VariantTest::SetUp();
+    card = makeCard();
+    one = instantiate(root, card);
+    two = instantiate(root, card);
+    frame();
+  }
+  using Kind = TemplateChange::Kind;
+  static TemplateChange change(flecs::entity instance, Kind kind) {
+    for (const TemplateChange& c : changesOf(instance)) {
+      if (c.kind == kind) {
+        return c;
+      }
+    }
+    ADD_FAILURE() << "no such change";
+    return {};
+  }
+
+  flecs::entity card;
+  flecs::entity one;
+  flecs::entity two;
+};
+
+TEST_F(ApplyTest, AValueReachesEveryInstanceWithoutOneOfItsOwn) {
+  const flecs::entity three = instantiate(root, card);
+  setText(one, "title", "One");
+  setText(three, "title", "Three");
+  const TemplateChange mine = change(one, Kind::Field);
+  EXPECT_EQ(applyProblem(mine), "");
+  ASSERT_TRUE(applyChange(mine));
+  EXPECT_THAT(texts(card), ElementsAre("One", "Note"));
+  EXPECT_THAT(texts(two), ElementsAre("One", "Note")) << "at once, without a frame";
+  EXPECT_THAT(texts(three), ElementsAre("Three", "Note"));
+  EXPECT_THAT(changes(one), ElementsAre());
+  EXPECT_THAT(changes(three), ElementsAre("title.TextVisual.text"));
+
+  EXPECT_FALSE(applyChange(mine)) << "no change any more";
+  EXPECT_EQ(applyProblem(mine), "it is as in the template");
+  setText(card, "title", "Later");
+  frame();
+  EXPECT_THAT(texts(one), ElementsAre("Later", "Note")) << "it follows again";
+}
+
+TEST_F(ApplyTest, ARecordedOverrideIsForgotten) {
+  setText(one, "title", "One");
+  setText(card, "title", "Card");
+  frame();
+  ASSERT_TRUE(part(one, "title").has<TemplateOverrides>());
+  ASSERT_TRUE(applyChange(change(one, Kind::Field)));
+  EXPECT_FALSE(part(one, "title").has<TemplateOverrides>());
+  EXPECT_THAT(texts(two), ElementsAre("One", "Note"));
+}
+
+TEST_F(ApplyTest, ComponentsComeAndGo) {
+  part(one, "title").set<Tooltip>({.text = "Tip"});
+  part(one, "title").add<Interactive>();
+  one.remove<BoxVisual>();
+  EXPECT_THAT(changes(one), ::testing::UnorderedElementsAre("root -BoxVisual", "title +Tooltip", "title +Interactive"));
+  EXPECT_THAT(applyChanges(one), ::testing::IsEmpty());
+  EXPECT_EQ(part(two, "title").get<Tooltip>().text, "Tip");
+  EXPECT_TRUE(part(two, "title").has<Interactive>());
+  EXPECT_FALSE(two.has<BoxVisual>());
+  EXPECT_THAT(changes(one), ElementsAre());
+  EXPECT_THAT(changes(two), ElementsAre());
+}
+
+TEST_F(ApplyTest, AnAddedEntityBecomesTheTemplatesInItsPlace) {
+  int clicks = 0;
+  const flecs::entity mark = spawn(one, TextVisual{.text = "!"}, Part{"title"}, LayoutContainer{});
+  spawn(mark, TextVisual{.text = "inner"}, Part{"inner"});
+  mark.observe<Click>([&](Click&) { ++clicks; });
+  // Before the note.
+  one.add(flecs::OrderedChildren);
+  const std::vector<flecs::entity_t> order{part(one, "title").id(), mark.id(), part(one, "note").id()};
+  ecs_set_child_order(world, one, order.data(), 3);
+  EXPECT_THAT(changes(one), ElementsAre("+title"));
+  ASSERT_TRUE(applyChange(change(one, Kind::EntityAdded)));
+  EXPECT_THAT(texts(card), ElementsAre("Title", "!", "Note"));
+  EXPECT_THAT(texts(two), ElementsAre("Title", "!", "Note"));
+  EXPECT_THAT(texts(one), ElementsAre("Title", "!", "Note")) << "no second one";
+  EXPECT_EQ(part(card, "title2").get<TextVisual>().text, "!") << "the name was taken";
+  EXPECT_EQ(part(one, "title2"), mark) << "the same entity";
+  EXPECT_TRUE(part(two, "inner").is_valid());
+  EXPECT_THAT(changes(one), ElementsAre());
+  mark.emit<Click>({});
+  EXPECT_EQ(clicks, 1) << "with its handler";
+  setText(card, "title2", "?");
+  frame();
+  EXPECT_EQ(mark.get<TextVisual>().text, "?");
+}
+
+TEST_F(ApplyTest, ARemovedEntityGoesEverywhere) {
+  setText(two, "note", "Two");
+  part(one, "note").destruct();
+  ASSERT_TRUE(applyChange(change(one, Kind::EntityRemoved)));
+  EXPECT_THAT(texts(card), ElementsAre("Title"));
+  EXPECT_THAT(texts(two), ElementsAre("Title")) << "as when it is deleted in the template";
+  EXPECT_THAT(changes(one), ElementsAre());
+}
+
+TEST_F(ApplyTest, AVariantIsTheNearestTemplateAndPassesItOnToItsBase) {
+  const flecs::entity variant = makeVariant(world, "Red", card);
+  const flecs::entity red = instantiate(root, variant);
+  setText(red, "title", "Red");
+  spawn(red, TextVisual{.text = "!"}, Part{"mark"});
+  part(red, "note").destruct();
+  EXPECT_THAT(applyChanges(red), ::testing::IsEmpty());
+  EXPECT_THAT(changes(red), ElementsAre());
+  EXPECT_THAT(texts(variant), ElementsAre("Red", "!"));
+  EXPECT_THAT(texts(card), ElementsAre("Title", "Note")) << "only the variant";
+  EXPECT_THAT(texts(one), ElementsAre("Title", "Note"));
+
+  EXPECT_THAT(applyChanges(variant), ::testing::IsEmpty());
+  EXPECT_THAT(changes(variant), ElementsAre());
+  EXPECT_THAT(texts(card), ElementsAre("Red", "!"));
+  EXPECT_THAT(texts(one), ElementsAre("Red", "!"));
+  EXPECT_THAT(texts(red), ElementsAre("Red", "!"));
+  EXPECT_EQ(part(variant, "mark").get<InstanceOf>().node, part(card, "mark").id());
+  EXPECT_EQ(part(red, "mark").get<InstanceOf>().node, part(variant, "mark").id());
+  setText(card, "mark", "?");
+  frame();
+  EXPECT_THAT(texts(red), ElementsAre("Red", "?")) << "from the base through the variant";
+}
+
+TEST_F(ApplyTest, AnInstanceInsideATemplatePassesItsChangesToItsOwn) {
+  const flecs::entity panel = makeTemplate(world, "Panel", LayoutContainer{});
+  instantiate(panel, card, Part{"card"});
+  const flecs::entity shown = instantiate(root, panel);
+  setText(part(panel, "card"), "title", "Inner");
+  frame();
+  EXPECT_EQ(part(shown, "card.title").get<TextVisual>().text, "Inner");
+  // The one in the scene differs from the panel, the one in the panel from the card.
+  setText(shown, "card.note", "Shown");
+  ASSERT_TRUE(applyChange(change(shown, Kind::Field)));
+  EXPECT_EQ(part(panel, "card.note").get<TextVisual>().text, "Shown");
+  EXPECT_THAT(texts(card), ElementsAre("Title", "Note"));
+  const std::vector<TemplateChange> left = applyChanges(part(panel, "card"));
+  EXPECT_THAT(texts(card), ElementsAre("Inner", "Shown"));
+  EXPECT_THAT(texts(one), ElementsAre("Inner", "Shown"));
+  ASSERT_EQ(left.size(), 1U);
+  EXPECT_EQ(applyProblem(left[0]), "the name an instance has where it is used is its own");
+}
+
+TEST_F(ApplyTest, AnAddedInstanceBecomesANestedOneButNotOfItself) {
+  const flecs::entity dot = makeTemplate(world, "Dot", BoxVisual{.size = {8, 8}});
+  const flecs::entity added = instantiate(one, dot, Part{"dot"});
+  added.ensure<BoxVisual>().size = {9, 9};
+  ASSERT_TRUE(applyChange(change(one, Kind::EntityAdded)));
+  EXPECT_EQ(templateOf(part(card, "dot")), dot);
+  EXPECT_EQ(part(two, "dot").get<BoxVisual>().size, (glm::vec2{9, 9}));
+  EXPECT_THAT(changes(one), ElementsAre());
+  dot.ensure<BoxVisual>().color = {0, 0, 1, 1};
+  templateChanged(dot);
+  frame();
+  EXPECT_EQ(added.get<BoxVisual>().color, (glm::vec4{0, 0, 1, 1})) << "through the card";
+
+  instantiate(one, card);
+  const TemplateChange self = change(one, Kind::EntityAdded);
+  EXPECT_EQ(applyProblem(self), "it would put Card into itself");
+  EXPECT_FALSE(applyChange(self));
+}
+
+TEST_F(ApplyTest, ReferencesTurnToTheTemplatesEntities) {
+  const flecs::entity outside = spawn(root, BoxVisual{}, Part{"outside"});
+  part(one, "title").set<Draggable>({.target = part(one, "note")});  // which adds Interactive
+  EXPECT_THAT(applyChanges(one), ::testing::IsEmpty());
+  EXPECT_EQ(part(card, "title").get<Draggable>().target, part(card, "note"));
+  EXPECT_EQ(part(two, "title").get<Draggable>().target, part(two, "note"));
+  EXPECT_THAT(changes(one), ElementsAre());
+
+  part(one, "title").ensure<Draggable>().target = outside;
+  const TemplateChange field = change(one, Kind::Field);
+  EXPECT_EQ(applyProblem(field), "it refers to \"outside\", which Card does not have");
+  EXPECT_FALSE(applyChange(field));
+  EXPECT_EQ(part(two, "title").get<Draggable>().target, part(two, "note"));
+  spawn(one, Draggable{.target = outside}, Part{"grip"});
+  EXPECT_EQ(applyProblem(change(one, Kind::EntityAdded)), "it refers to \"outside\", which Card does not have");
+  part(one, "grip").destruct();
+
+  // To an entity that is itself an addition: that one first. Both ways in lists, too.
+  const flecs::entity mark = spawn(one, BoxVisual{}, Part{"mark"});
+  part(one, "title").ensure<Draggable>().target = mark;
+  EXPECT_FALSE(applyChange(change(one, Kind::Field)));
+  spawn(one, PathThrough{.points = {mark, part(one, "title")}}, Part{"line"});
+  EXPECT_THAT(applyChanges(one), ::testing::IsEmpty());
+  EXPECT_EQ(part(two, "title").get<Draggable>().target, part(two, "mark"));
+  EXPECT_THAT(part(two, "line").get<PathThrough>().points, ElementsAre(part(two, "mark"), part(two, "title")));
+  EXPECT_THAT(part(card, "line").get<PathThrough>().points, ElementsAre(part(card, "mark"), part(card, "title")));
+  EXPECT_THAT(changes(one), ElementsAre());
+}
+
+TEST_F(ApplyTest, WhatIsAnInstancesOwnStaysOutAndIsNamed) {
+  const flecs::entity placed =
+      instantiate(root, card, Transform2D{.position = {50, 60}}, Floating{}, Part{"mine"}, Persist{"mine"});
+  setText(placed, "title", "Mine");
+  frame();
+  const std::vector<TemplateChange> left = applyChanges(placed);
+  EXPECT_THAT(texts(two), ElementsAre("Mine", "Note"));
+  EXPECT_FALSE(card.has<Part>());
+  EXPECT_FALSE(card.has<Persist>());
+  EXPECT_FALSE(card.has<Floating>());
+  EXPECT_EQ(two.get<Transform2D>().position.x, 0.0F);
+  std::vector<std::string> reasons;
+  std::ranges::transform(left, std::back_inserter(reasons), applyProblem);
+  EXPECT_THAT(reasons, ::testing::UnorderedElementsAre("where an instance is placed is its own",
+                                                       "where an instance is placed is its own",
+                                                       "the name an instance has where it is used is its own",
+                                                       "every instance would be saved under the same key"));
+  EXPECT_FALSE(applyChange({.kind = Kind::EntityAdded, .entity = root}));
+  EXPECT_EQ(applyProblem({.kind = Kind::EntityAdded, .entity = root}), "it is in no instance of a template");
+}
+
+TEST_F(ApplyTest, AVariantsFileLosesWhatItsBasesFileGets) {
+  const flecs::entity variant = makeVariant(world, "Red", card);
+  setText(variant, "title", "Red");
+  spawn(variant, TextVisual{.text = "!"}, Part{"mark"});
+  EXPECT_THAT(writeTemplate(variant).text, ::testing::HasSubstr("mark"));
+  EXPECT_THAT(applyChanges(variant), ::testing::IsEmpty());
+  EXPECT_THAT(writeTemplate(variant).text, ::testing::HasSubstr("variant(\"Red\", \"Card\")"));
+  EXPECT_THAT(writeTemplate(card).text, ::testing::HasSubstr("node(\"mark\""));
 }
 
 }  // namespace
