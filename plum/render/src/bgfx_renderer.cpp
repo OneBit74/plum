@@ -813,6 +813,14 @@ class BgfxRenderer : public IRenderer {
         }
       }
     }
+    // bgfx's OpenGL backend reads a screenshot of the main window from the frame buffer it
+    // bound last in that window's context, which another window's canvas shares: with the
+    // main window drawn last, that is the window itself.
+    if (std::ranges::any_of(screenshotRequests_, [](const auto& r) { return r.first == kMainSurface; })) {
+      if (const auto main = std::ranges::find(order_, kMainSurface); main != order_.end()) {
+        std::rotate(main, main + 1, order_.end());
+      }
+    }
   }
   void placeInOrder(SurfaceId id) {
     if (!known(id) || surfaces_[id].ordered || !surfaces_[id].begun) {

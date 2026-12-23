@@ -212,6 +212,44 @@ TEST(SmallTextTest, StandsOnThePixelRowsUnlessScaled) {
   EXPECT_TRUE(renderer.stats().presented);
 }
 
+// A screenshot of the main window in a frame that draws another window's canvas too: OpenGL
+// read that canvas instead (the frame buffer bound last).
+TEST(SurfacesTest, AScreenshotOfTheMainWindowIsNotOfAnotherOne) {
+  std::unique_ptr<fruit::Injector<IRenderer, IWindow, IWindowSystem>> injector;
+  try {
+    injector = std::make_unique<fruit::Injector<IRenderer, IWindow, IWindowSystem>>(getComponent);
+  } catch (const std::exception& error) {
+    GTEST_SKIP() << "no GPU or display: " << error.what();
+  }
+  IWindow& main = *injector->get<IWindow*>();
+  IRenderer& renderer = *injector->get<IRenderer*>();
+  IWindowSystem& system = *injector->get<IWindowSystem*>();
+  const std::unique_ptr<IWindow> tool =
+      system.createWindow({.title = "tool", .width = 200, .height = 160, .visible = false});
+  ASSERT_NE(tool, nullptr);
+  const SurfaceId second = renderer.addSurface(*tool);
+  renderer.setPartialRedraw(true);
+  std::optional<Screenshot> shot;
+  for (int i = 0; i < 30 && !shot; ++i) {
+    system.pollEvents();
+    renderer.beginFrame(main.framebufferSize(), main.contentScale());
+    renderer.drawBox({.center = {100, 100}, .size = {200, 200}, .color = {1, 0, 0, 1}});
+    renderer.beginSurface(second, tool->framebufferSize(), tool->contentScale());
+    renderer.drawBox({.center = {100, 80}, .size = {200, 160}, .color = {0, 0, 1, 1}});
+    if (i == 0) {
+      renderer.requestScreenshot([&shot](const Screenshot& s) { shot = s; }, kMainSurface);
+    }
+    renderer.endFrame();
+  }
+  ASSERT_TRUE(shot.has_value());
+  for (const float y : {20.0F, 100.0F, 180.0F}) {
+    const auto row = static_cast<std::size_t>(y * main.contentScale());
+    const auto column = static_cast<std::size_t>(100.0F * main.contentScale());
+    const std::uint8_t* p = &shot->rgba[((row * shot->width) + column) * 4];
+    EXPECT_EQ(glm::ivec3(p[0], p[1], p[2]), glm::ivec3(255, 0, 0)) << "at y " << y;
+  }
+}
+
 // Two windows in one renderer: each shows only its own draws and clips (each has its own
 // draw list and clip table), a window whose draws did not change is not drawn into while
 // the other one is, and a removed window's surface goes without disturbing the other.
