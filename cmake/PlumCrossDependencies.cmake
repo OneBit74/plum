@@ -17,11 +17,9 @@ option(PLUM_CROSS_DEPENDENCIES_BUILD "Build the dependencies into PLUM_CROSS_DEP
 
 # Tracy has no web support and is not cross-built for Windows and portable Linux; the profiling macros compile to nothing.
 set(PLUM_ENABLE_PROFILING OFF CACHE BOOL "" FORCE)
-# On the web screen readers read a hidden copy of the tree in the page, not AccessKit; the
-# Windows and Linux adapters are not written yet.
-set(PLUM_ACCESSKIT OFF)
 
 if(EMSCRIPTEN)
+  set(PLUM_ACCESSKIT OFF)  # screen readers read a hidden copy of the tree in the page
   set(_shell web)
   # The engine uses C++ exceptions; Emscripten disables them unless asked (plum_core passes
   # this on to programs using PLUM, see plum/core/CMakeLists.txt).
@@ -38,7 +36,8 @@ if(PLUM_CROSS_DEPENDENCIES_BUILD)
   set(_source_vars PLUM_FLECS_SRC PLUM_FRUIT_SRC PLUM_FREETYPE_SRC PLUM_HARFBUZZ_SRC PLUM_LIBUNIBREAK_SRC
                PLUM_GLM_INCLUDE PLUM_BGFX_CMAKE_SRC PLUM_BX_SRC PLUM_BIMG_SRC PLUM_BGFX_SRC)
   if(NOT EMSCRIPTEN)
-    list(APPEND _source_vars PLUM_GLFW_SRC)  # the web uses Emscripten's port
+    # The web uses Emscripten's port of GLFW, and no AccessKit.
+    list(APPEND _source_vars PLUM_GLFW_SRC PLUM_ACCESSKIT_DIR)
   endif()
   foreach(_var IN LISTS _source_vars)
     if(NOT DEFINED ENV{${_var}} OR "$ENV{${_var}}" STREQUAL "")
@@ -87,6 +86,9 @@ find_package(Freetype REQUIRED)
 find_package(harfbuzz CONFIG REQUIRED)
 find_package(Fruit REQUIRED)
 find_package(Libunibreak REQUIRED)
+if(PLUM_ACCESSKIT)
+  find_package(AccessKit REQUIRED)
+endif()
 
 # Shaders are compiled at build time by the native shaderc from the bgfx package. Defined
 # before find_package(bgfx), which otherwise looks for a shaderc to run on this machine.

@@ -122,6 +122,8 @@
           bgfxSrc = bgfx-src;
         };
         accesskit-c = pkgs.callPackage ./nix/accesskit-c.nix { src = accesskit-c-src; };
+        # For the cross builds (Windows, portable Linux).
+        accesskit-c-for = target: pkgs.callPackage ./nix/accesskit-c-cross.nix { inherit target; src = accesskit-c-src; };
         # OpenGL ES 3.0 only (the WebGL2 feature level), for testing the web shader path.
         bgfx-gles = bgfx.override { gles = true; };
 
@@ -269,6 +271,7 @@
             patches = glfwPatches;
           }}";
           PLUM_GTEST_SRC = "${pkgs.srcOnly pkgs.gtest}";
+          PLUM_ACCESSKIT_DIR = "${accesskit-c-for "${{ amd64 = "x86_64"; arm64 = "aarch64"; }.${debianArch}}-unknown-linux-gnu"}";
         });
       in
       lib.recursiveUpdate {
@@ -279,6 +282,9 @@
         packages.bgfx = bgfx;
         packages.bgfx-gles = bgfx-gles;
         packages.accesskit-c = accesskit-c;
+        packages.accesskit-c-windows = accesskit-c-for "x86_64-pc-windows-gnullvm";
+        packages.accesskit-c-linux-portable = accesskit-c-for "x86_64-unknown-linux-gnu";
+        packages.accesskit-c-linux-portable-arm64 = accesskit-c-for "aarch64-unknown-linux-gnu";
         packages.hook-tools = hook-tools;
         checks.default = plum;
 
@@ -327,6 +333,7 @@
           PLUM_LLVM_MINGW = "${llvm-mingw}";
           PLUM_GLFW_SRC = "${pkgs.srcOnly pkgs.glfw}";
           PLUM_GTEST_SRC = "${pkgs.srcOnly pkgs.gtest}";
+          PLUM_ACCESSKIT_DIR = "${accesskit-c-for "x86_64-pc-windows-gnullvm"}";
           PLUM_WINE =
             if isLinux then
               "${pkgs.wine64}/bin/wine"

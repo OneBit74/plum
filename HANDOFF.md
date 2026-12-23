@@ -24,7 +24,7 @@ A cross-platform **2D engine** named **PLUM** (Portable Layout & UI Machine; own
 | Module composition | Google Fruit (dependency injection) |
 | Tests | gtest / gmock |
 | Text rendering | **Slug algorithm** (GPU Bezier-curve text), not an MSDF atlas; FreeType outlines, HarfBuzz shaping, libunibreak line breaking |
-| Accessibility | AccessKit (`accesskit-c`, a Rust crate built from source by `nix/accesskit-c.nix`) |
+| Accessibility | AccessKit (`accesskit-c`, a Rust crate built from source by `nix/accesskit-c.nix`, for the cross builds by `nix/accesskit-c-cross.nix`) |
 
 Fruit, flecs, bgfx and accesskit-c are **not in nixpkgs**; `nix/` builds them from pinned flake inputs with the engine's stdenv. bgfx.cmake FetchContents bx/bimg/bgfx, which the nix sandbox forbids, so those three are separate flake inputs pinned to the commits the locked bgfx.cmake declares: bump all four together. Before bumping flecs, see "Event handlers and flecs".
 
@@ -86,6 +86,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
 - Embedding (`examples/embedded`, the embedded renderer) ran on macOS (Metal) only, and never in a host whose bgfx has a render thread or draws into an sRGB or multisampled frame buffer of its own.
 - The Windows build (cross-compiled on macOS, 2026-12-22) has not been run on a PC; its tests pass in Wine (`tools/check.sh windows`). Checked: it builds warning-free, the programs import only Windows' own DLLs, and `tests/package` builds against the installed package.
 - The portable Linux programs ran in Debian 12 and 13 containers only (software Vulkan, an X server without a screen): not on a PC with a GPU, a desktop, Wayland or another distribution.
+- Screen readers on Windows (Narrator, NVDA, JAWS) and Linux (Orca): never heard; only test clients asked, in Wine and in a VM (roadmap 3.1).
 - `ui_bench` has not run on Linux/Vulkan or the web build.
 - The curve shader (strokes) and path fills ran on Metal and on software Vulkan and OpenGL; not yet in a browser (WebGL: the curve shader uses 13 attributes and 12 varyings, within GLES 3.0's minimums).
 - Materials (programs' shaders, 2026-12-23) ran on Metal only: their GPU tests have to run on Vulkan and OpenGL (`tools/check.sh linux`), and WebGL shows them on the Gallery's Materials page (10 varyings, within GLES 3.0's minimum).

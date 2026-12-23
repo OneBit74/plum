@@ -224,6 +224,30 @@ if(PLUM_BUILD_GPU_TESTS AND APPLE AND PLUM_ACCESSKIT AND TARGET accesskit::acces
   set_tests_properties(accessibility_macos PROPERTIES LABELS gpu TIMEOUT 120 RESOURCE_LOCK window)
 endif()
 
+# The same on Windows, as a UI Automation client sees it.
+if(WIN32 AND CMAKE_CROSSCOMPILING_EMULATOR AND TARGET accesskit::accesskit)
+  add_executable(plum_accessibility_tests gpu/accessibility_win32_test.cpp)
+  target_include_directories(plum_accessibility_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}
+    ${PROJECT_SOURCE_DIR}/plum/platform/src)
+  target_link_libraries(plum_accessibility_tests PRIVATE plum_accessibility plum_ecs plum_platform plum_render_batching
+    plum_text glfw GTest::gtest_main GTest::gmock ole32 oleaut32 uuid)
+  target_compile_definitions(plum_accessibility_tests PRIVATE _WIN32_WINNT=0x0A00 PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+  plum_target_defaults(plum_accessibility_tests)
+  add_test(NAME accessibility_win32 COMMAND plum_accessibility_tests)
+  set_tests_properties(accessibility_win32 PROPERTIES LABELS gpu TIMEOUT 120 RESOURCE_LOCK window)
+endif()
+
+# The same on Linux: a program with a window (built on a Mac too, so that a mistake shows
+# there), read by a client on the accessibility bus (tools/atspi-test.sh, the `linux` lane).
+if(PLUM_BUILD_GPU_TESTS AND UNIX AND TARGET accesskit::accesskit)
+  add_executable(accessibility_unix_program gpu/accessibility_unix_program.cpp)
+  target_include_directories(accessibility_unix_program PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(accessibility_unix_program PRIVATE plum_accessibility plum_ecs plum_platform plum_render_batching
+    plum_text GTest::gmock)
+  target_compile_definitions(accessibility_unix_program PRIVATE PLUM_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/assets")
+  plum_target_defaults(accessibility_unix_program)
+endif()
+
 # GPU tests render offscreen through the real bgfx pipeline and compare against the CPU
 # reference. They need a GPU and an X display, so they are opt-in (the debug preset
 # enables them; nix builds do not) and labelled "gpu".
