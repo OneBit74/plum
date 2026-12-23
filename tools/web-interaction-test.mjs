@@ -146,15 +146,31 @@ async function shoot(name) {
   if (shot.result?.data) {
     fs.writeFileSync(name ? screenshot.replace(/\.png$/, `-${name}.png`) : screenshot, Buffer.from(shot.result.data, 'base64'));
   }
+  // For the picture Chrome leaves the page's emulated scale for the screen's: input sent before
+  // it is back arrives at twice its coordinates on a Retina display (a release then hit nothing).
+  for (let i = 0; pointer && i < 50; ++i) {
+    await mouse('mouseMoved', pointer.x, pointer.y);
+    await frames(1);
+    const seen = await send('Runtime.evaluate', { expression: 'window.plumPointerSeen', returnByValue: true });
+    const at = seen.result?.result?.value;
+    if (at && Math.abs(at[0] - pointer.x) <= 1 && Math.abs(at[1] - pointer.y) <= 1) {
+      return;
+    }
+    console.log(`note: after a picture the pointer was at ${at} instead of ${pointer.x} ${pointer.y}`);
+    await sleep(50);
+  }
 }
 
 // Input. Each step waits for the frames that handle it.
 let buttons = 0;
-const mouse = (type, x, y) =>
-  send('Input.dispatchMouseEvent', {
+let pointer = null;  // where it was sent last
+const mouse = (type, x, y) => {
+  pointer = { x, y };
+  return send('Input.dispatchMouseEvent', {
     type, x, y, buttons, clickCount: 1,
     button: type === 'mouseMoved' && buttons === 0 ? 'none' : 'left',
   });
+};
 async function move(x, y) { await mouse('mouseMoved', x, y); await frames(2); }
 async function down(x, y) { buttons = 1; await mouse('mousePressed', x, y); await frames(2); }
 async function up(x, y) { buttons = 0; await mouse('mouseReleased', x, y); await frames(2); }
@@ -289,6 +305,7 @@ await send('Emulation.setDeviceMetricsOverride', { width: 1280, height: 720, dev
 await send('Page.addScriptToEvaluateOnNewDocument', {
   source: `{
     window.plumButtonsSeen = [];
+    window.addEventListener('mousemove', (e) => { window.plumPointerSeen = [e.clientX, e.clientY]; }, true);
     for (const type of ['mousedown', 'mouseup']) {
       window.addEventListener(type, (e) => {
         window.plumButtonsSeen = [...window.plumButtonsSeen.slice(-3), type + ' ' + Math.round(e.clientX) + ' ' + Math.round(e.clientY)];
@@ -572,11 +589,9 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: counters behavior "counter" needs the part "value", which is missing/, 'the missing part');
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: counters work/, 'the behavior again');
-    for (let i = 0; i < 9; i++) {
+    for (let i = 0; i < 12; i++) {
       await shiftTab();
     }
-    await shiftTab();
-    await shiftTab();
     for (let i = 0; i < 12; i++) {
       await key('ArrowUp', 'ArrowUp', 38, '');
     }
@@ -865,19 +880,14 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await expectLine(/sandbox: inspector asset images\/pixels-4x2\.png$/, 'an image');
     const imageRow = await anchorOf('InspectorAssetImage');
     const target = { x: panned.move.x, y: panned.move.y + 60 };  // its middle is above the visible part
-    const mouse = (type, x, y, buttons) =>
-      send('Input.dispatchMouseEvent', { type, x, y, button: type === 'mouseMoved' ? 'none' : 'left', buttons, clickCount: 1 });
-    await mouse('mouseMoved', imageRow.x, imageRow.y, 0);
-    await frames(2);
-    await mouse('mousePressed', imageRow.x, imageRow.y, 1);
-    await frames(2);
+    await move(imageRow.x, imageRow.y);
+    await down(imageRow.x, imageRow.y);
     for (let i = 1; i <= 8; ++i) {
-      await mouse('mouseMoved', imageRow.x + ((target.x - imageRow.x) * i) / 8, imageRow.y + ((target.y - imageRow.y) * i) / 8, 1);
-      await frames(2);
+      await move(imageRow.x + ((target.x - imageRow.x) * i) / 8, imageRow.y + ((target.y - imageRow.y) * i) / 8);
     }
     await pause(200);
     await shoot('asset-drag');
-    await mouse('mouseReleased', target.x, target.y, 0);
+    await up(target.x, target.y);
     await expectLine(/sandbox: inspector can undo Add Image/, 'the image dropped on the render view');
     // Its handles in the view give it another size.
     await pause(300);
