@@ -19,6 +19,7 @@
 #include <deque>
 #include <memory>
 #include <string>
+#include <type_traits>
 #include <utility>
 #include <vector>
 
@@ -166,7 +167,7 @@ class StateChange final : public UndoCommand {
 /// Sets `state` to `value` as an undoable step (nothing when it already has the value).
 /// Returns whether it changed.
 template <typename T>
-bool setState(UndoStack& stack, std::string label, const State<T>& state, T value, bool mergeable = false) {
+bool setState(UndoStack& stack, std::string label, const State<T>& state, std::type_identity_t<T> value, bool mergeable = false) {
   if constexpr (std::equality_comparable<T>) {
     if (state.peek() == value) {
       return false;

@@ -21,9 +21,12 @@ using namespace detail;
 
 namespace {
 
-std::string format(const NumberField& n, float value) {
-  char text[64];
-  std::snprintf(text, sizeof text, "%.*f", std::max(n.decimals, 0), static_cast<double>(value));
+constexpr int kMostDecimals = 17;
+
+std::string format(const NumberField& n, double value) {
+  // Room for the largest double written out (309 digits) and as many decimals as mean anything.
+  char text[400];
+  std::snprintf(text, sizeof text, "%.*f", std::clamp(n.decimals, 0, kMostDecimals), value);
   std::string result = text;
   if (result.starts_with('-') && result.find_first_not_of("-0.") == std::string::npos) {
     result.erase(0, 1);  // no "-0"
@@ -32,19 +35,24 @@ std::string format(const NumberField& n, float value) {
 }
 
 // Clamped to [min, max], snapped to steps from min (or 0), rounded to the shown decimals.
-float normalized(const NumberField& n, float value) {
-  if (n.step > 0.0F) {
-    const float base = std::isfinite(n.min) ? n.min : 0.0F;
+double normalized(const NumberField& n, double value) {
+  if (n.step > 0.0) {
+    const double base = std::isfinite(n.min) ? n.min : 0.0;
     value = base + (std::round((value - base) / n.step) * n.step);
   }
-  const float scale = std::pow(10.0F, static_cast<float>(std::max(n.decimals, 0)));
-  value = std::round(value * scale) / scale;
+  const double scale = std::pow(10.0, std::clamp(n.decimals, 0, kMostDecimals));
+  // A number too large to have such decimals is left as it is.
+  if (const double scaled = value * scale; std::abs(scaled) < 0x1p53) {
+    value = std::round(scaled) / scale;
+  }
   return std::clamp(value, n.min, n.max);
 }
 
 flecs::entity fieldOf(flecs::entity number) { return number.get<NumberFieldState>().field; }
 
-void setValue(flecs::entity number, float value) {
+}  // namespace
+
+void detail::setNumberValue(flecs::entity number, double value) {
   NumberField& n = number.ensure<NumberField>();
   value = normalized(n, value);
   if (const flecs::entity field = fieldOf(number); alive(field)) {
@@ -59,10 +67,12 @@ void setValue(flecs::entity number, float value) {
   number.emit<ValueChanged>({value});
 }
 
-void stepBy(flecs::entity number, float steps) {
+void detail::stepNumber(flecs::entity number, double steps) {
   const NumberField& n = number.get<NumberField>();
-  setValue(number, n.value + (steps * (n.step > 0.0F ? n.step : 1.0F)));
+  setNumberValue(number, n.value + (steps * (n.step > 0.0 ? n.step : 1.0)));
 }
+
+namespace {
 
 // Applies what was typed; text that is not a number goes back to the value.
 void apply(flecs::entity number) {
@@ -73,20 +83,20 @@ void apply(flecs::entity number) {
   std::string text = field.get<TextField>().text;
   std::replace(text.begin(), text.end(), ',', '.');
   char* end = nullptr;
-  const float parsed = std::strtof(text.c_str(), &end);
+  const double parsed = std::strtod(text.c_str(), &end);
   const bool valid = !text.empty() && end != nullptr && *end == '\0' && std::isfinite(parsed);
-  setValue(number, valid ? parsed : number.get<NumberField>().value);
+  setNumberValue(number, valid ? parsed : number.get<NumberField>().value);
 }
 
-flecs::entity stepper(flecs::entity number, const char* text, float steps, float size) {
+flecs::entity stepper(flecs::entity number, const char* text, double steps, float size) {
   const flecs::entity button = makeButton(number, text, {.textSize = size, .padding = {9, 3, 9, 3}}).add<WidgetPart>();
-  onClick(button, [number, steps](flecs::entity) { stepBy(number, steps); });
+  onClick(button, [number, steps](flecs::entity) { stepNumber(number, steps); });
   return button;
 }
 
 constexpr float kScrubStart = 4.0F;     // pixels the pointer moves before a press drags the value
-constexpr float kScrubPerStep = 4.0F;   // pixels per step
-constexpr float kScrubFaster = 10.0F;   // with Shift; with Alt as much slower
+constexpr double kScrubPerStep = 4.0;   // pixels per step
+constexpr double kScrubFaster = 10.0;   // with Shift; with Alt as much slower
 
 // A press held on the text field of a NumberField with `scrub`: moved sideways (in the field's
 // own coordinates) it changes the value, unless the text was being edited at the press.
@@ -105,10 +115,11 @@ void onFieldHeld(flecs::entity number, const PointerHeld& held) {
     scrub.last = scrub.start + std::copysign(kScrubStart, held.local.x - scrub.start);
     fieldOf(number).ensure<TextFieldState>().dragging = false;  // no selecting text
   }
-  std::optional<float> value;
+  std::optional<double> value;
   if (scrub.active && held.local.x != scrub.last) {
-    const float speed = held.modifiers.shift ? kScrubFaster : held.modifiers.alt ? 1.0F / kScrubFaster : 1.0F;
-    const float moved = (held.local.x - scrub.last) / kScrubPerStep * speed * (n.step > 0.0F ? n.step : 1.0F);
+    const double speed = held.modifiers.shift ? kScrubFaster : held.modifiers.alt ? 1.0 / kScrubFaster
+                                                                                  : 1.0;
+    const double moved = static_cast<double>(held.local.x - scrub.last) / kScrubPerStep * speed * (n.step > 0.0 ? n.step : 1.0);
     // Unrounded, so slow moves add up; within the limits, so turning back acts at once.
     scrub.wanted = std::clamp(scrub.wanted + moved, n.min, n.max);
     scrub.last = held.local.x;
@@ -122,7 +133,7 @@ void onFieldHeld(flecs::entity number, const PointerHeld& held) {
     scrub = {};
   }
   if (value) {
-    setValue(number, *value);
+    setNumberValue(number, *value);
   }
 }
 
@@ -134,9 +145,9 @@ bool cancelScrub(flecs::entity number) {
   }
   scrub->active = false;
   scrub->editing = true;  // until the release
-  const float from = scrub->from;
+  const double from = scrub->from;
   requestFocus(number.world(), {});
-  setValue(number, from);
+  setNumberValue(number, from);
   return true;
 }
 
@@ -152,7 +163,7 @@ void setUpNumberField(flecs::entity number) {
   }
   const NumberField n = number.get<NumberField>();
   const float size = n.textSize > 0.0F ? n.textSize : themeOf(number.world()).textSize;
-  const flecs::entity minus = n.buttons ? stepper(number, "\xE2\x88\x92", -1.0F, size)  // U+2212 minus sign
+  const flecs::entity minus = n.buttons ? stepper(number, "\xE2\x88\x92", -1.0, size)  // U+2212 minus sign
                                         : flecs::entity{};
   const flecs::entity field =
       number.world().entity().child_of(number).add<WidgetPart>().add<TracksPointer>()  // presses held: dragging the value (NumberField::scrub)
@@ -160,7 +171,7 @@ void setUpNumberField(flecs::entity number) {
           .set<TextField>({.textSize = size, .align = TextAlign::Right, .accepts = n.decimals > 0 ? textFilters::decimal : [](char32_t c) {
                              return textFilters::digits(c) || c == U'-';
                            }});
-  const flecs::entity plus = n.buttons ? stepper(number, "+", 1.0F, size) : flecs::entity{};
+  const flecs::entity plus = n.buttons ? stepper(number, "+", 1.0, size) : flecs::entity{};
   field.observe<TextSubmitted>([number] { apply(number); });
   field.observe<FocusLost>([number] { apply(number); });
   field.observe<PointerHeld>([number](PointerHeld& held) { onFieldHeld(number, held); });
@@ -170,8 +181,12 @@ void setUpNumberField(flecs::entity number) {
       return;
     }
     switch (input.event.key) {
-      case Key::Up: stepBy(number, 1.0F); break;
-      case Key::Down: stepBy(number, -1.0F); break;
+      case Key::Up:
+        stepNumber(number, 1.0);
+        break;
+      case Key::Down:
+        stepNumber(number, -1.0);
+        break;
       case Key::Escape:
         if (!cancelScrub(number)) {
           return;

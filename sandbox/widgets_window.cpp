@@ -70,9 +70,9 @@ void connectTabs(flecs::entity tabs) {
 
 // Numbers: an integer and a decimal field; the copies (a State) fill the bar.
 void numbersPage(flecs::entity page) {
-  const State<float> copies{1.0F};
+  const State<double> copies{1.0};
   const flecs::entity fill = spawn(page, ProgressBar{});
-  bindWith<ProgressBar>(fill, [copies](ProgressBar& bar) { bar.value = copies.get() / 20.0F; });
+  bindWith<ProgressBar>(fill, [copies](ProgressBar& bar) { bar.value = static_cast<float>(copies.get() / 20.0); });
   const flecs::entity copiesField = spawn(captioned(page, "Copies"),
                                           NumberField{.min = 1, .max = 20, .scrub = true, .width = 48, .textSize = 14.0F},
                                           Anchor{"CopiesField"},
@@ -80,18 +80,18 @@ void numbersPage(flecs::entity page) {
                                                           "(Shift: faster, Alt: finer, Escape: back)"});
   bind(copiesField, &NumberField::value, copies);
   copiesField.observe<ValueChanged>([](ValueChanged& changed) {
-    report("copies %.0f", static_cast<double>(changed.value));
+    report("copies %.0f", changed.value);
   });
   const flecs::entity scaleRow = captioned(page, "Scale");
   spawn(scaleRow,
-        NumberField{.value = 1, .min = 0.25F, .max = 4, .step = 0.25F, .decimals = 2, .width = 56, .textSize = 14.0F},
+        NumberField{.value = 1, .min = 0.25, .max = 4, .step = 0.25, .decimals = 2, .width = 56, .textSize = 14.0F},
         Tooltip{.text = "Steps of 0.25 between 0.25 and 4"})
-      .observe<ValueChanged>([](ValueChanged& changed) { report("scale %.2f", static_cast<double>(changed.value)); });
+      .observe<ValueChanged>([](ValueChanged& changed) { report("scale %.2f", changed.value); });
   // Without buttons: a compact field (the Inspector's kind); keys and typing still step.
   spawn(captioned(page, "Offset"),
         NumberField{.min = -50, .max = 50, .buttons = false, .scrub = true, .width = 48, .textSize = 14.0F},
         Tooltip{.text = "No buttons: type a number, use Up/Down or drag sideways"})
-      .observe<ValueChanged>([](ValueChanged& changed) { report("offset %.0f", static_cast<double>(changed.value)); });
+      .observe<ValueChanged>([](ValueChanged& changed) { report("offset %.0f", changed.value); });
   placeAfter(fill, scaleRow);  // made first (Copies drives it), shown below the fields
 }
 

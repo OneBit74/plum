@@ -260,6 +260,7 @@ bool redirectEntities(const flecs::world& world, flecs::entity_t type, void* val
 }
 
 std::string numberJson(float value) { return numberText(value); }
+std::string numberJson(double value) { return numberText(value); }
 
 std::optional<ValueLocation> locateMember(const flecs::world& world, flecs::entity_t type, void* value,
                                           std::string_view path) {

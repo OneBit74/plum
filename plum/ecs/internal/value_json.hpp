@@ -30,6 +30,7 @@ template <typename T>
 /// A JSON number that reads back as the same float (infinities and NaN: "Inf", "-Inf",
 /// "NaN" in quotes).
 [[nodiscard]] std::string numberJson(float value);
+[[nodiscard]] std::string numberJson(double value);
 
 /// Where a value or a part of it lies, and its type.
 struct ValueLocation {

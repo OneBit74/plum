@@ -283,34 +283,15 @@ bool actOnColorPart(flecs::entity e, const AccessActionRequest& request) {
   return true;
 }
 
-// A number field's new value: clamped, snapped to its step, announced as the
-// user's own changes are (ValueChanged).
-void setNumber(flecs::entity e, float value) {
-  NumberField& c = e.ensure<NumberField>();
-  value = std::clamp(value, c.min, c.max);
-  if (c.step > 0.0F) {
-    value = std::clamp(c.min + std::round((value - c.min) / c.step) * c.step, c.min, c.max);
-  }
-  if (value == c.value) {
-    return;
-  }
-  c.value = value;
-  e.modified<NumberField>();
-  e.emit<ValueChanged>({value});
-}
-
 bool actOnNumber(flecs::entity e, const AccessActionRequest& request) {
   if (const std::optional<float> direction = stepOf(request)) {
     const NumberField& c = e.get<NumberField>();
-    float step = c.step;
-    if (step <= 0.0F) {
-      step = std::isfinite(c.max - c.min) ? (c.max - c.min) / 10.0F : 1.0F;
-    }
-    setNumber(e, c.value + (*direction * step));
+    const bool range = c.step <= 0.0 && std::isfinite(c.max - c.min);  // no step: a tenth of it
+    stepNumber(e, *direction * (range ? (c.max - c.min) / 10.0 : 1.0));
     return true;
   }
   if (request.action == AccessAction::SetValue && request.number) {
-    setNumber(e, static_cast<float>(*request.number));
+    setNumberValue(e, *request.number);
     return true;
   }
   return false;

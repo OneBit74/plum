@@ -165,7 +165,7 @@ void buildTools(flecs::entity parent, Paint& state) {
                                      LayoutItem{.width = SizeRule::fixed(120), .height = SizeRule::fixed(6)},
                                      Accessible{.name = "Brush size"});
   slider.observe<ValueChanged>([&state](ValueChanged& changed) {
-    state.size = changed.value;
+    state.size = static_cast<float>(changed.value);
     showBrush(state);
   });
   state.sizeLabel = makeLabel(bar, "", 0, ThemeColor::TextDim);

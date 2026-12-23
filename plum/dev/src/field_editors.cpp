@@ -380,8 +380,8 @@ FieldEditors::Row& FieldEditors::number(flecs::entity row, const FieldAccess& ac
   const std::string path = joined(access.field, access.member);
   const flecs::entity editor =
       spawn(row,
-            NumberField{.min = unsignedKind(kind) ? 0.0F : -std::numeric_limits<float>::infinity(),
-                        .step = real ? 0.0F : 1.0F,
+            NumberField{.min = unsignedKind(kind) ? 0.0 : -std::numeric_limits<double>::infinity(),
+                        .step = real ? 0.0 : 1.0,
                         .decimals = real ? 2 : 0,
                         .buttons = false,
                         .scrub = true,
@@ -397,9 +397,8 @@ FieldEditors::Row& FieldEditors::number(flecs::entity row, const FieldAccess& ac
     if (!value) {
       return true;
     }
-    const auto shown = static_cast<float>(*value);
-    if (editor.get<NumberField>().value != shown) {
-      editor.ensure<NumberField>().value = shown;
+    if (editor.get<NumberField>().value != *value) {
+      editor.ensure<NumberField>().value = *value;
       editor.modified<NumberField>();
     }
     return true;

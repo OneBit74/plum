@@ -270,8 +270,8 @@ struct NumberScrub {
   bool active{false};
   float start{0.0F};
   float last{0.0F};
-  float from{0.0F};
-  float wanted{0.0F};
+  double from{0.0};
+  double wanted{0.0};
 };
 struct ProgressBarReady {};
 void setUpTabs(flecs::entity tabs);
@@ -282,6 +282,10 @@ void updateTabs(flecs::entity tabs);
 void reorderTabs(flecs::entity tabs, std::span<const int> order);
 void setUpNumberField(flecs::entity number);
 void updateNumberField(flecs::entity number);
+// The user's new value: snapped to the step, clamped, shown, announced by ValueChanged.
+void setNumberValue(flecs::entity number, double value);
+// Moves it by so many steps (of 1 without a step), as the buttons and arrow keys do.
+void stepNumber(flecs::entity number, double steps);
 void setUpProgressBar(flecs::entity bar);
 void updateProgressBar(flecs::entity bar);
 

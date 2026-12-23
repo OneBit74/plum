@@ -72,7 +72,7 @@ struct Slider {
 struct SliderKnob {};
 /// Emitted on a Slider when the user changed its value.
 struct ValueChanged {
-  float value{};
+  double value{};
 };
 
 /// A dropdown selection. The entity is the closed control: give it a LayoutItem; it gets a
@@ -405,12 +405,13 @@ bool dockTab(flecs::entity tabs, int index, flecs::entity stack, DockSide side);
 /// value by `step`; typed text applies on Enter or when the
 /// field loses focus (invalid text goes back to the value). Values are clamped to
 /// [min, max] and snapped to steps from `min` (or 0). Changes emit ValueChanged; `value`
-/// may be set from code (the field follows unless it is being edited).
+/// may be set from code (the field follows unless it is being edited). The numbers are
+/// doubles: whole ones are exact up to 2^53.
 struct NumberField {
-  float value{0.0F};
-  float min{-std::numeric_limits<float>::infinity()};
-  float max{std::numeric_limits<float>::infinity()};
-  float step{1.0F};
+  double value{0.0};
+  double min{-std::numeric_limits<double>::infinity()};
+  double max{std::numeric_limits<double>::infinity()};
+  double step{1.0};
   int decimals{0};      // digits after the decimal separator shown and kept
   bool buttons{true};   // the minus and plus buttons; false: the text field alone (keys still step)
   /// Dragging sideways on the text changes the value: a step per 4 pixels, with Shift ten

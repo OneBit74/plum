@@ -490,6 +490,26 @@ TEST_F(NumberFieldTest, DecimalsAndChangesFromCode) {
   EXPECT_EQ(n.field.get<plum::TextField>().text, "1.50");
 }
 
+TEST_F(NumberFieldTest, KeepsLargeWholeNumbersAndExactDecimals) {
+  const auto typed = [this](const plum::NumberField& options, const std::u32string& entered) {
+    const flecs::entity other = world.entity().child_of(window()).set<plum::NumberField>(options);
+    frame();
+    frame();
+    const flecs::entity field = other.get<plum::NumberFieldState>().field;
+    ui.focus().focus(field);
+    field.ensure<plum::TextField>().text.clear();
+    field.modified<plum::TextField>();
+    type(entered);
+    press(Key::Enter);
+    return std::pair{other.get<plum::NumberField>().value, field.get<plum::TextField>().text};
+  };
+  EXPECT_EQ(typed({}, U"123456789"), (std::pair{123456789.0, std::string{"123456789"}}));
+  EXPECT_EQ(typed({.step = 0, .decimals = 2}, U"1234567.89"), (std::pair{1234567.89, std::string{"1234567.89"}}));
+  EXPECT_EQ(typed({.step = 0.1, .decimals = 1}, U"0.3"), (std::pair{0.3, std::string{"0.3"}}));
+  // As long as a number gets.
+  EXPECT_EQ(typed({.step = 0, .decimals = 30}, std::u32string(300, U'9')).first, std::stod(std::string(300, '9')));
+}
+
 TEST_F(NumberFieldTest, DraggingSidewaysChangesTheValueUnlessTheTextIsEdited) {
   number.ensure<plum::NumberField>().scrub = true;
   number.modified<plum::NumberField>();

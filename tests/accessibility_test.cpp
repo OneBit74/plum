@@ -256,6 +256,20 @@ TEST_F(AccessibilityTest, RequestsActLikeTheUsersInput) {
   EXPECT_EQ(access.tree[box.id()].checked, true);  // and the screen reader hears it at once
 }
 
+TEST_F(AccessibilityTest, ANumberFieldWithoutLimitsStepsAndIsSet) {
+  const flecs::entity number = add(window).set<plum::NumberField>({.value = 3, .step = 2});
+  frame();
+  frame();
+  access.connect();
+  access.actions = {{.action = AccessAction::Increment, .target = number.id()}};
+  frame();
+  EXPECT_EQ(number.get<plum::NumberField>().value, 6.0);  // 3 is no step from 0: it was 4
+  access.actions = {{.action = AccessAction::SetValue, .target = number.id(), .number = 20}};
+  frame();
+  EXPECT_EQ(number.get<plum::NumberField>().value, 20.0);
+  EXPECT_EQ(number.get<plum::NumberFieldState>().field.get<plum::TextField>().text, "20");
+}
+
 TEST_F(AccessibilityTest, DividersAreSplittersThatMoveInPercentOfTheirTwoPanes) {
   const flecs::entity split = add(window).set<plum::SplitPane>({.ratios = {1, 3}, .minPane = 40, .divider = 6});
   split.set<plum::LayoutItem>({plum::SizeRule::fixed(406), plum::SizeRule::fixed(100)});
