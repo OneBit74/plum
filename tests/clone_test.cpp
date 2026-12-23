@@ -10,6 +10,7 @@
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
+#include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/ui.hpp"
@@ -76,6 +77,14 @@ TEST_F(CloneTest, ValuesAndChildrenAreCopiedButNotHandlersStateOrTheRootsName) {
   // Changing the copy leaves the original.
   copy.ensure<Health>().label = "copy";
   EXPECT_EQ(card.get<Health>().label, "hp");
+}
+
+TEST_F(CloneTest, AComponentDescribedAfterTheFirstCopyFollowsItsNewRole) {
+  const flecs::entity unit = spawn(root, Health{.value = 7, .label = {}});
+  EXPECT_TRUE(cloneSubtree(unit, root).has<Health>());
+  EXPECT_FALSE(componentRole(world.component<Health>()).has_value());
+  reflect<Health>(world, ComponentRole::Internal);
+  EXPECT_FALSE(cloneSubtree(unit, root).has<Health>());
 }
 
 TEST_F(CloneTest, ReferencesInsideTheSubtreePointAtTheCopies) {

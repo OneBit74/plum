@@ -287,6 +287,48 @@ TEST_F(BehaviorsTest, InnerInstancesComeFirstAndPartsReachIntoThem) {
   EXPECT_THAT(order, ElementsAre("inner", "outer v"));
 }
 
+TEST_F(BehaviorsTest, AnEntityAroundAnInstanceIsCheckedAgainWhenTheInstanceGetsOtherParts) {
+  struct SaverParts {
+    PartRef label{"save.label"};
+  };
+  behavior<SaverParts>(world, "saver", [this](flecs::entity, const SaverParts& parts) {
+    ++runs;
+    parts.label->ensure<TextVisual>().text = "Save";
+  });
+  const flecs::entity button = makeTemplate(world, "SaveButton", LayoutContainer{});
+  const flecs::entity icon = spawn(button, BoxVisual{}, Part{"icon"});
+  const flecs::entity form = spawn(root, LayoutContainer{}, Behaviors{{"saver"}});  // no instance itself
+  const flecs::entity save = instantiate(form, button, Part{"save"});
+  ::testing::internal::CaptureStderr();
+  frame();
+  EXPECT_THAT(::testing::internal::GetCapturedStderr(), HasSubstr("save.label"));
+  EXPECT_EQ(runs, 0);
+
+  // Renamed, added, named otherwise and taken away again: each reaches the behavior.
+  icon.set<Part>({"label"});
+  icon.set<TextVisual>({.text = "icon"});
+  templateChanged(button);
+  frame();
+  EXPECT_EQ(runs, 1);
+  EXPECT_EQ(text(part(save, "label")), "Save");
+  icon.set<Part>({"icon"});
+  const flecs::entity label = spawn(button, TextVisual{}, Part{"label"});
+  templateChanged(button);
+  frame();
+  EXPECT_EQ(runs, 2);
+  EXPECT_EQ(text(part(save, "label")), "Save");
+  label.ensure<TextVisual>().size = 20;  // a value alone changes no parts
+  templateChanged(button);
+  frame();
+  EXPECT_EQ(runs, 2);
+  label.destruct();
+  templateChanged(button);
+  ::testing::internal::CaptureStderr();
+  frame();
+  (void)::testing::internal::GetCapturedStderr();
+  EXPECT_TRUE(form.has<BehaviorErrors>());
+}
+
 TEST_F(BehaviorsTest, ACopyOfAnInstanceRunsItsOwn) {
   registerCounter();
   const flecs::entity a = instantiate(root, makeCounter());

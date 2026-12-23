@@ -26,9 +26,9 @@ struct AttachedBehaviors {
   std::vector<AttachedBehavior> list;
 };
 
-/// All entities with Behaviors are checked in the next updateBehaviors(): their parts may
-/// have changed.
-void checkAllBehaviors(flecs::world& world);
+/// The parts of `instance` may have changed: the next updateBehaviors() checks the entities
+/// with Behaviors in it and around it (their parts can be in it, "save.label").
+void checkBehaviorsAround(flecs::entity instance);
 
 /// Describes the components of templates and behaviors (templates_reflection.cpp).
 void describeTemplates(flecs::world& world);

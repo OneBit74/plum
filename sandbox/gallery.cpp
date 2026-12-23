@@ -1035,7 +1035,8 @@ void addCounters(flecs::entity p) {
 // Templates: cards that are instances of one template, from the template file
 // templates/gallery_card.plum (compiled in, see main.cpp). The buttons change the template:
 // its color role (Themed) and a badge entity reach every card; the second card keeps its own
-// title (an override) until Revert. The warning card is made from a variant of the template
+// title (an override) until Revert, or until Apply gives that title to the template and so to
+// the others. The warning card is made from a variant of the template
 // (templates/gallery_warning_card.plum): it follows, too, but keeps its color. Add makes another instance. Print writes the template as
 // a file's text, Save into its file (with dev tools, where the source tree is).
 void templatesPage(flecs::entity tabs) {
@@ -1043,8 +1044,9 @@ void templatesPage(flecs::entity tabs) {
   flecs::world world = tabs.world();
   const flecs::entity card = findTemplate(world, "GalleryCard");
   const flecs::entity warning = findTemplate(world, "GalleryWarningCard");
-  hint(p, "Cards made from one template: change the template and every card follows. The second keeps its own "
-          "title (an override), the last is from a variant with a color of its own.");
+  hint(p,
+       "Cards made from one template: change the template and every card follows. The second keeps its own "
+       "title (an override) until Revert, or Apply gives it to all; the last is from a variant.");
   const flecs::entity toolbar = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .wrap = true});
   const flecs::entity cards = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .wrap = true});
   for (int i = 0; i < 3; ++i) {
@@ -1111,6 +1113,27 @@ void templatesPage(flecs::entity tabs) {
             revertOverride<TextVisual>(title, "text");
             report("templates reverted %s", title.get<TextVisual>().text.c_str());
           }
+        });
+      });
+  makeButton(toolbar, "Apply", {.textSize = 13.0F, .padding = {8, 2, 8, 2}})
+      .observe<Click>([cards, card](Click&) {
+        // Outside the click: the other cards follow at once (applyChange brings them up to date).
+        afterEvents(cards.world(), [cards, card] {
+          std::vector<flecs::entity> all;
+          cards.children([&](flecs::entity c) { all.push_back(c); });
+          for (const flecs::entity c : all) {
+            for (const TemplateChange& change : changesOf(c)) {
+              if (change.kind == TemplateChange::Kind::Field && change.field == "text" && applyChange(change)) {
+                const std::string title = part(card, "title").get<TextVisual>().text;
+                const auto same = std::ranges::count_if(
+                    all, [&](flecs::entity e) { return part(e, "title").get<TextVisual>().text == title; });
+                report("templates applied %s, on %d of %d cards", title.c_str(), static_cast<int>(same),
+                       static_cast<int>(all.size()));
+                return;
+              }
+            }
+          }
+          report("templates nothing to apply");
         });
       });
   makeButton(toolbar, "Print", {.textSize = 13.0F, .padding = {8, 2, 8, 2}}).observe<Click>([card](Click&) {

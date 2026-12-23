@@ -794,7 +794,9 @@ in the same commit (see `CLAUDE.md`).
   copies an element's members into the list's instructions.
 - **Roles** (`Reflection` component on the component's entity) classify every engine
   component; components in `plum::detail` and anonymous namespaces count as internal by
-  their path. A test walks all components under `plum.` after building every widget and
+  their path. Whose a component is that nobody described (flecs', the engine's, the
+  application's) is read from its path once and kept by its id in the world
+  (`NameOrigins`): copies ask it for every component of every entity. A test walks all components under `plum.` after building every widget and
   fails on one without a role or a shown one without fields.
 - **Field access.** A flecs meta cursor walks a dotted path (`ecs_meta_try_dotmember`) to
   the field's address and type; reading serializes from there (`valueToJson`: a walk through
@@ -866,7 +868,9 @@ in the same commit (see `CLAUDE.md`).
   marked in that round and made only when one of them did change) and each is mapped template entity -> instance entity by a
   walk below its root that stops at other instances of the same template. Per instance, in
   this order: entities of removed template entities are deleted; added template entities
-  are copied under their parent's instance entity (with their new descendants only);
+  are copied under their parent's instance entity (with their new descendants only), and
+  what they refer to elsewhere in the template becomes the instance's (`pointIntoInstance`;
+  added components likewise);
   moved ones are reparented; renames applied; component changes applied; children whose
   template order changed are put in it within the slots the template's entities occupy
   (so the application's own children keep their places), then `ecs_set_child_order`. In an
@@ -897,7 +901,22 @@ in the same commit (see `CLAUDE.md`).
   not make what refers to it an override. `restorePart` copies the template's entity,
   orders the children and lets the references that followed the template refer to it again.
   `changesOf` walks instance and template together: O(entities x
-  fields) JSON, for tools.
+  fields) JSON, for tools: the Inspector's detail panel does it, and compares the shown
+  entity's fields, after an edit and else twice a second, not in every frame.
+- **Apply to template** (`applyChange`, `ecs/src/template_apply.cpp`). A change of
+  `changesOf` is made on the template entity its instance entity points at. Values are copied
+  as they are (a `ScratchValue`, no JSON) and their references turned back: the walk that maps
+  template entity -> instance entity for the sync, inverted (`Instance`); an entity without an
+  entry stops the change (`applyProblem`), except one the template's own value refers to. An
+  added entity is copied with `copyIntoTemplate` and put before the template entity of the next
+  sibling that has one, then the originals get `InstanceOf` to the copies. The instances are
+  synced before, so that nothing waits, and after, without the one it came from
+  (`syncTemplatesExcept`), which is like the template already. Undo in the Inspector
+  takes the template's entity back and syncs the same way: the template's old value reaches the
+  others and the left-out instance keeps its own without a recorded override.
+  Several changes: removals, added entities, added components, fields, then again what
+  failed while something succeeds (`applyInOrder`), since one may refer to what another adds.
+  Cost: a snapshot of the template and a pass over the world's instances per change.
 - **Template update** (`updateTemplate`, `ecs/src/template_update.cpp`). The text is built as
   a template of its own under another name (so an error changes nothing; uses of the
   template being replaced are refused as cycles), then the existing tree is made equal to
@@ -940,8 +959,10 @@ in the same commit (see `CLAUDE.md`).
 - **Behaviors** (`behaviors.cpp`). Definitions (name, part names, a type-erased function) in
   the singleton `detail::BehaviorRegistry`; the contract's `PartRef` members are listed with
   a C++26 structured binding pack, so a contract is written once. An observer on `Behaviors`
-  only marks its entity; a template sync that changed something, and a new definition, mark
-  all. `updateBehaviors` takes the marked entities, deepest first, and compares each one's
+  only marks its entity, and a new definition marks all. A template sync after which `part()`
+  may find other entities (one added, removed, moved or reordered, or a changed `Part`) marks
+  the entities with `Behaviors` in each instance it reached and around it
+  (`checkBehaviorsAround`); one that only changed values marks none. `updateBehaviors` takes the marked entities, deepest first, and compares each one's
   names and freshly found parts with those its behaviors ran with (`AttachedBehaviors`):
   equal ones stay, the rest are detached and run again, in rounds until nothing is marked
   (at most 16). To know what to detach, the subtree's entities and bindings are listed

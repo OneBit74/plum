@@ -25,6 +25,8 @@
 #include "plum/ecs/theme.hpp"
 #include "entity_tree.hpp"
 #include "entity_tree_walk.hpp"
+#include "template_apply.hpp"
+#include "value_json.hpp"
 
 namespace plum::dev {
 
@@ -215,21 +217,23 @@ class ValueChange final : public UndoCommand {
   std::optional<C> after_;
 };
 
-// What the entities of a subtree are instances of, before and after Make template.
+// What the entities of a subtree are instances of, before and after Make template, and their
+// names there.
 class Origins final : public UndoCommand {
  public:
   struct Origin {
     flecs::entity entity;
     std::optional<InstanceOf> of;
     std::optional<TemplateOverrides> overrides;
+    std::optional<Part> part;
   };
   static std::vector<Origin> in(flecs::entity entity) {
     std::vector<Origin> found;
     const std::function<void(flecs::entity)> visit = [&](flecs::entity e) {
       const InstanceOf* of = e.try_get<InstanceOf>();
       const TemplateOverrides* overrides = e.try_get<TemplateOverrides>();
-      found.push_back({.entity = e, .of = of != nullptr ? std::optional{*of} : std::nullopt,
-                       .overrides = overrides != nullptr ? std::optional{*overrides} : std::nullopt});
+      const Part* part = e.try_get<Part>();
+      found.push_back({.entity = e, .of = of != nullptr ? std::optional{*of} : std::nullopt, .overrides = overrides != nullptr ? std::optional{*overrides} : std::nullopt, .part = part != nullptr ? std::optional{*part} : std::nullopt});
       e.children(visit);
     };
     visit(entity);
@@ -249,6 +253,9 @@ class Origins final : public UndoCommand {
       origin.of ? origin.entity.set<InstanceOf>(*origin.of) : origin.entity.remove<InstanceOf>();
       origin.overrides ? origin.entity.set<TemplateOverrides>(*origin.overrides)
                        : origin.entity.remove<TemplateOverrides>();
+      if (const Part* now = origin.entity.try_get<Part>(); now != nullptr && origin.part && now->name != origin.part->name) {
+        origin.entity.set<Part>(*origin.part);
+      }
     }
     if (!origins.empty()) {
       templateChanged(origins.front().entity);
@@ -367,6 +374,91 @@ class Revert final : public UndoCommand {
   std::string field_;
   std::optional<std::string> value_;
   std::optional<TemplateOverrides> overrides_;
+};
+
+// A value or a component an instance gave to its template, or took from it, by being without.
+class AppliedValue final : public UndoCommand {
+ public:
+  explicit AppliedValue(const TemplateChange& change)
+      : change_(change), instance_(detail::changedInstance(change)), node_(change.entity.world().entity(change.entity.get<InstanceOf>().node)) {
+    if (const std::optional<detail::ValueLocation> value = detail::valueOf(node_, change.component, change.field)) {
+      before_ = std::make_unique<detail::ScratchValue>(node_.world(), *value);
+    }
+    if (const TemplateOverrides* overrides = change.entity.try_get<TemplateOverrides>()) {
+      overrides_ = *overrides;
+    }
+  }
+  void undo() override {
+    if (!change_.entity.is_alive() || !instance_.is_alive() || !node_.is_alive()) {
+      return;
+    }
+    flecs::world world = node_.world();
+    syncTemplates(world);
+    if (overrides_) {
+      change_.entity.set<TemplateOverrides>(*overrides_);
+    }
+    if (change_.kind == TemplateChange::Kind::ComponentAdded) {
+      node_.remove(change_.component);
+    } else if (before_ == nullptr) {
+      node_.add(change_.component);  // a tag
+    } else if (const auto value = detail::valueOf(node_, change_.component, change_.field)) {
+      before_->copyTo(value->pointer);
+      node_.modified(change_.component);
+    } else {
+      ecs_set_id(world, node_, change_.component,
+                 static_cast<std::size_t>(ecs_get_type_info(world, change_.component)->size), before_->get());
+    }
+    templateChanged(node_);
+    detail::syncTemplatesExcept(world, instance_);  // which keeps what it did differently
+  }
+  void redo() override { (void)applyChange(change_); }
+
+ private:
+  TemplateChange change_;
+  flecs::entity instance_;
+  flecs::entity node_;
+  std::unique_ptr<detail::ScratchValue> before_;  // the template's
+  std::optional<TemplateOverrides> overrides_;
+};
+
+// An entity a template got from an instance (`origins`: the instance's becomes one made from
+// it), or lost because the instance is without it.
+class AppliedEntity final : public UndoCommand {
+ public:
+  AppliedEntity(flecs::entity instance, std::unique_ptr<Presence> presence, std::unique_ptr<Origins> origins)
+      : instance_(instance), presence_(std::move(presence)), origins_(std::move(origins)) {}
+  void undo() override {
+    apart([this] {
+      if (origins_) {
+        origins_->undo();
+      }
+      presence_->undo();
+    });
+  }
+  void redo() override {
+    apart([this] {
+      presence_->redo();
+      if (origins_) {
+        origins_->redo();
+      }
+    });
+  }
+
+ private:
+  // Every other instance follows; this one is like that already, or stays as it is.
+  template <typename Change>
+  void apart(const Change& change) {
+    if (!instance_.is_alive()) {
+      return;
+    }
+    flecs::world world = instance_.world();
+    syncTemplates(world);
+    change();
+    detail::syncTemplatesExcept(world, instance_);
+  }
+  flecs::entity instance_;
+  std::unique_ptr<Presence> presence_;
+  std::unique_ptr<Origins> origins_;  // none: the instance is without the entity
 };
 
 // An entity without a name can be a tag too: its index then.
@@ -780,6 +872,63 @@ bool StructureEditor::revert(const std::vector<TemplateChange>& changes) {
   }
   history_.endGroup();
   return done > 0;
+}
+
+bool StructureEditor::apply(const TemplateChange& change) {
+  using Kind = TemplateChange::Kind;
+  const flecs::entity instance = detail::changedInstance(change);
+  if (!instance.is_valid()) {
+    return false;
+  }
+  flecs::world app = instance.world();
+  syncTemplates(app);  // what waits reaches the instance first
+  if (!applyProblem(change).empty()) {
+    return false;
+  }
+  const std::string to = " to " + std::string{templateOf(instance).name().c_str()};
+  switch (change.kind) {
+    case Kind::EntityAdded: {
+      std::vector<Origins::Origin> before = Origins::in(change.entity);
+      const flecs::entity made = detail::applyAddition(change);
+      detail::syncTemplatesExcept(app, instance);
+      ++writes_;
+      const flecs::entity parent = made.parent();
+      history_.push("Apply " + entityShortLabel(change.entity) + to,
+                    counted<AppliedEntity>(
+                        writes_, instance, std::make_unique<Presence>(made, parent, indexIn(parent, made), true),
+                        std::make_unique<Origins>(std::move(before), Origins::in(change.entity))));
+      return true;
+    }
+    case Kind::EntityRemoved: {
+      const flecs::entity parent = change.node.parent();
+      history_.perform("Remove " + entityShortLabel(change.node) + " from " + templateOf(instance).name().c_str(),
+                       counted<AppliedEntity>(writes_, instance,
+                                              std::make_unique<Presence>(change.node, parent,
+                                                                         indexIn(parent, change.node), false),
+                                              nullptr));
+      return true;
+    }
+    case Kind::Field:
+    case Kind::ComponentAdded:
+    case Kind::ComponentRemoved: {
+      const std::string what = componentName(change.component) + (change.field.empty() ? "" : "." + change.field);
+      history_.perform(change.kind == Kind::ComponentRemoved
+                           ? "Remove " + what + " from " + templateOf(instance).name().c_str()
+                           : "Apply " + what + to,
+                       counted<AppliedValue>(writes_, change));
+      return true;
+    }
+  }
+  return false;
+}
+
+std::vector<TemplateChange> StructureEditor::apply(const std::vector<TemplateChange>& changes) {
+  if (changes.size() < 2) {
+    return changes.empty() || apply(changes.front()) ? std::vector<TemplateChange>{} : changes;
+  }
+  const flecs::entity instance = detail::changedInstance(changes.front());
+  const UndoGroup step{history_, "Apply changes" + (instance.is_valid() ? " to " + std::string{templateOf(instance).name().c_str()} : "")};
+  return detail::applyInOrder(changes, [this](const TemplateChange& change) { return apply(change); });
 }
 
 bool StructureEditor::addComponent(flecs::entity entity, flecs::entity component) {

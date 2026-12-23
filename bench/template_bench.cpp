@@ -24,6 +24,7 @@
 
 #include <flecs.h>
 
+#include "plum/ecs/behaviors.hpp"
 #include "plum/ecs/components.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
@@ -161,6 +162,45 @@ void measureVariants(int variants, int unrelated) {
         times);
 }
 
+// One change of a template among instances of another one that has a behavior: with the look
+// at behaviors that follows the sync. `structure`: an entity comes or goes, which can give
+// the instances other parts; else a value changes.
+void measureBehaviors(int unrelated, bool structure) {
+  struct Parts {
+    PartRef title{"title"};
+    PartRef note{"note"};
+  };
+  Scene scene;
+  behavior<Parts>(scene.world, "bench", [](flecs::entity, const Parts&) {});
+  const flecs::entity card = makeCard(scene.world, "Card");
+  const flecs::entity other = makeCard(scene.world, "Other");
+  other.set<Behaviors>({.names = {"bench"}});
+  instantiate(scene.root, card);
+  for (int i = 0; i < unrelated; ++i) {
+    instantiate(scene.root, other);
+  }
+  updateBehaviors(scene.world);
+  std::vector<Cost> times;
+  for (int i = 0; i < repeats; ++i) {
+    if (!structure) {
+      change(card, i);
+    } else if (const flecs::entity badge = part(card, "badge"); badge.is_valid()) {
+      badge.destruct();
+      templateChanged(card);
+    } else {
+      spawn(card, BoxVisual{}, Part{"badge"});
+      templateChanged(card);
+    }
+    times.push_back(costOf([&] {
+      syncTemplates(scene.world);
+      updateBehaviors(scene.world);
+    }));
+  }
+  print((structure ? "change of parts, " : "change, ") + std::string{"1 instance, "} + std::to_string(unrelated) +
+            " unrelated with behaviors",
+        times);
+}
+
 void measureIdle() {
   Scene scene;
   const flecs::entity card = makeCard(scene.world, "Card");
@@ -210,6 +250,8 @@ int main(int argc, char** argv) try {
   for (const int variants : {1, 10, 100}) {
     measureVariants(variants, 1000);
   }
+  measureBehaviors(1000, false);
+  measureBehaviors(1000, true);
   measureMaking(false);
   measureMaking(true);
   return EXIT_SUCCESS;

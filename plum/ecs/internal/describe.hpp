@@ -60,6 +60,10 @@ void inGroup(flecs::world& world, ComponentGroup group) {
   ((world.component<C>().template ensure<Reflection>().group = name), ...);
 }
 
+/// Whether `component` is flecs' own (OrderedChildren, Prefab, Disabled...) and described by
+/// nobody.
+[[nodiscard]] bool isFlecsOwn(flecs::entity component);
+
 /// Adds an area's descriptions to the world: they run in registerReflection(), in the order
 /// they were added, or at once in a world that is described already. Adding a function again
 /// changes nothing.

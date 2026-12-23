@@ -3,10 +3,10 @@
 #include "plum/ecs/clone.hpp"
 
 #include "clone_detail.hpp"
+#include "describe.hpp"
 #include "value_json.hpp"
 
 #include <optional>
-#include <string>
 #include <unordered_map>
 #include <utility>
 #include <vector>
@@ -17,29 +17,17 @@
 
 namespace plum {
 
-namespace {
-
-bool isEngineInternal(flecs::entity component) {
-  const std::string path = component.path(".", "").c_str();
-  if (path.starts_with("flecs.")) {
-    return true;  // Observer, OrderedChildren, Disabled, names...: flecs' own
-  }
-  const std::optional<ComponentRole> role = componentRole(component);
-  return role == ComponentRole::Internal || role == ComponentRole::Event;
-}
-
-bool isStateTag(flecs::entity component) {
-  const flecs::Component* info = component.try_get<flecs::Component>();
-  return componentRole(component) == ComponentRole::Computed && (info == nullptr || info->size == 0);
-}
-
-}  // namespace
-
 bool detail::isCopiedComponent(flecs::entity component) {
-  if (isEngineInternal(component)) {
-    return false;
+  const std::optional<ComponentRole> role = componentRole(component);
+  if (!role) {
+    return !isFlecsOwn(component);  // Observer, OrderedChildren, Disabled...
   }
-  return !isStateTag(component) || component == component.world().component<WidgetPart>();
+  if (*role != ComponentRole::Computed) {
+    return *role != ComponentRole::Internal && *role != ComponentRole::Event;
+  }
+  const flecs::Component* info = component.try_get<flecs::Component>();
+  const bool stateTag = info == nullptr || info->size == 0;
+  return !stateTag || component == component.world().component<WidgetPart>();
 }
 
 namespace {

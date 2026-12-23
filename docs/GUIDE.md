@@ -2376,6 +2376,7 @@ plum::writeField<plum::BoxVisual>(card, "color", R"({"x":1,"y":0,"z":0,"w":1})")
 | `makeVariantFrom(instance, name)` | A variant with what `instance` (an instance's root in the scene) changed, added and removed; the instance becomes its first one, in place, keeping its handlers, state, position and part name. |
 | `baseOf(template)`, `variantsOf(template)` | The template a variant is based on (invalid for others); the direct variants of a template. |
 | `changesOf(instance)` | What an instance or a variant does differently from its template, as `TemplateChange{kind, entity, component, field, node}`: a field, a component added or removed, an entity added or removed. For tools: it compares every field. |
+| `applyChange(change)`, `applyChanges(instance)`, `applyProblem(change)` | [Apply to template](#apply-to-template-a-change-becomes-the-templates): passes one change, or all, on to the template; why one cannot be. |
 | `removedParts(entity)`, `restorePart(instance, node)` | The template's children an entity of an instance (or variant) lacks; puts one back in its place. |
 | `copyIntoTemplate(source, parent)` | A copy of `source` as the last child of a template's entity: nested instances stay instances, a template becomes a nested instance, part names already taken get a number. Invalid outside templates and when a template would contain itself. |
 | `renameTemplate(template, name)` | Another name; false when empty or taken. Instances and templates that use it follow, `findTemplate("old name")` in code does not. |
@@ -2395,7 +2396,8 @@ What a sync does, per template entity and instance entity:
   Values of components nobody described are copied when the component is added but do not
   follow.
 - **Components** added to or removed from a template entity are added (with the template's
-  value) or removed in the instances.
+  value, references to the template's entities pointing at the instance's) or removed in the
+  instances.
 - **Entities** added to, removed from, moved within or reordered in the template are added,
   removed (with what the application put under them), moved or reordered in every
   instance; entities the application added to an instance stay where they are.
@@ -2409,6 +2411,38 @@ What a sync does, per template entity and instance entity:
   another component (`BoxVisual::color` under `Themed`) differs from the template's raw
   value, so a template change of it meets "another value" and is kept as an override.
   Change the source instead (`Themed::box`), as the recipe does.
+
+#### Apply to template: a change becomes the template's
+
+What was tried out in one instance (or in a variant) can become the template's, so that
+every other instance gets it:
+
+```cpp
+for (const plum::TemplateChange& change : plum::applyChanges(card)) {  // or applyChange(one of changesOf(card))
+  std::printf("stays the card's own: %s\n", plum::applyProblem(change).c_str());
+}
+```
+
+- It goes to the **nearest** template: from an instance of a variant to the variant, from a
+  variant to its base, from an instance inside a template to the template it was made from. Apply
+  again there to go on.
+- **All kinds** of `TemplateChange`: a field's value, a component added or removed, an entity
+  added or removed. An added entity stays what it is, with its handlers, and becomes the
+  instance's entity of the template's new one, which stands in the same place; a part name
+  the template has already gets a number, in both. Other instances get copies, without the handlers.
+- The other instances follow as after any change of the template: except where they have a
+  value of their own (what the template loses, they lose with what was done to it). The
+  instance it came from counts as unchanged there and follows the template again.
+- References to the instance's entities become references to the template's.
+- **Not applied**, with a sentence from `applyProblem`: what refers to an entity the template
+  does not have (apply that one first, or all at once), an entity that would put the template
+  into itself, `Persist` (every instance would be saved under one key), and what an instance
+  has because of where it is used: `Transform2D`, `Floating` and `Part` on its root.
+- Like every change of a template it lasts until the program ends, unless the template is saved:
+  `dev::saveTemplate` (the Inspector's **Save**) writes its file. A template made in code can take
+  changes too; saving gives it a file, or the code has to be changed.
+- Not from event handlers: use `afterEvents`, as the sandbox does (Gallery, Templates, **Apply**).
+  Undo is the [Inspector](#dev-mode-and-the-inspector)'s, which has buttons for all of this.
 
 #### Variants: a template based on another
 
@@ -5346,9 +5380,16 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
     `findTemplate("Old")` has to follow).
   - **An instance** selected in the application or the entity tree says which template it
     is from in the detail panel. The names of fields it has a value of its own for (an
-    override) are highlighted, with **Revert** beside them and **Revert all** above;
+    override) are highlighted, with **Revert** and **Apply** beside them and **Revert all** and
+    **Apply all** above;
     components the template lacks say *added here*. Edits there change this instance only;
     **Edit template** goes to the template's entity.
+  - **Apply** [gives a change to the template](#apply-to-template-a-change-becomes-the-templates)
+    it was made against, a variant's to its base, and the other instances follow. It is there
+    wherever **Revert** is: beside a field, for the whole entity, and in the list of changes
+    (below) for each row and for all. Each click is one undo step. A dimmed **Apply** says in
+    its tooltip why that change stays the instance's own; a click says so above the
+    components. The template is unsaved then, like after an edit: **Save** writes its file.
   - **Make template** (menu) turns an entity with what is in it into a template, whose
     first instance it becomes; it keeps its event handlers and state. The template is named
     after it (its name, its part's name, or what it is). **Add instance** puts an instance
@@ -5367,7 +5408,8 @@ plum::dev::setEnabled(ui, true);  // or press F12 in the main window
   - **Changes to Card (4)**, above the components when the root of a variant or an instance is
     selected, lists everything it does differently: a field with its value, `+` for added and
     `−` for removed components and entities. **Revert**, **Remove** or **Restore** takes one of
-    them back, **Revert all changes** all in one undo step; a click on a row selects the
+    them back, **Revert all changes** all in one undo step; **Apply** and **Apply all changes**
+    give them to the template instead; a click on a row selects the
     entity. An entity inside an instance that lacks something shows only that (*Not here,
     unlike in Card*).
   - What a variant or a nested instance has from its template stays where it is: a file could

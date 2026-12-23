@@ -549,8 +549,11 @@ if (results.every((r) => r.startsWith('PASS'))) {
     await pause(300);
     await shoot('templates-page');
     for (let i = 0; i < 3; i++) {
-      await key('Tab', 'Tab', 9, '');  // Add, Revert, Print
+      await key('Tab', 'Tab', 9, '');  // Add, Revert, Apply
     }
+    await key('Enter', 'Enter', 13, '\r');
+    await expectLine(/sandbox: templates applied Own, on 3 of 3 cards/, 'a card\'s title given to the template');
+    await key('Tab', 'Tab', 9, '');  // Print
     await key('Enter', 'Enter', 13, '\r');
     await expectLine(/sandbox: templates printed \d+ lines, 0 things lost/, 'the template as a file');
     await key('Tab', 'Tab', 9, '');  // Save: a page has no source tree

@@ -213,6 +213,23 @@ struct TemplateChange {
 /// its tree. Leaves out what layout and widgets do to it. For tools: compares every field.
 [[nodiscard]] std::vector<TemplateChange> changesOf(flecs::entity instance);
 
+/// Passes `change` on to the template ("apply to template"): the entity that `change.entity`
+/// was made from (a variant's for an instance of a variant, the base's for a variant) gets
+/// the value, component or entity, or loses it. Every other instance follows, except where
+/// it has a value of its own, and `change` is none any more; an entity that was added stays
+/// what it is, handlers included, and is now the instance's entity of the template's new one.
+/// Brings instances up to date before and after, so not from event handlers (afterEvents()).
+/// Returns false, with nothing changed, when applyProblem() has a reason. To save the
+/// template's file is the caller's decision.
+bool applyChange(const TemplateChange& change);
+/// Why `change` cannot be applied, as a clause ("it refers to "list", which Card does not
+/// have"); empty when it can. An instance's place (Transform2D and Floating on its root), the
+/// part name it has where it is used, and Persist stay its own.
+[[nodiscard]] std::string applyProblem(const TemplateChange& change);
+/// applyChange() for all of changesOf(instance), in an order that lets what was added refer
+/// to each other where possible. Returns the changes that could not be applied.
+std::vector<TemplateChange> applyChanges(flecs::entity instance);
+
 template <class C>
 [[nodiscard]] bool isOverridden(flecs::entity entity, std::string_view field) {
   return isOverridden(entity, entity.world().component<C>(), field);

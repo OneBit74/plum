@@ -656,7 +656,12 @@ TEST_F(SandboxTest, ATemplateChangeReachesEveryCardMadeFromIt) {
   press(Key::Enter);
   expectReport("templates badge on, 3 of 3 cards follow");
   expectReport("templates variant follows the badge, keeps its color");
-  press(Key::Tab, {}, 3);
+  press(Key::Tab, {}, 3);  // past Add and Revert
+  press(Key::Enter);
+  expectReport("templates applied Own, on 3 of 3 cards");
+  press(Key::Enter);
+  expectReport("templates nothing to apply");
+  press(Key::Tab);
   press(Key::Enter);
   expectReport("templates printed \\d+ lines, 0 things lost");
 }

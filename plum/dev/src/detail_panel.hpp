@@ -30,7 +30,8 @@ class DetailPanel {
   /// `history`; `writes` counts every change the panel and its undo steps make to the
   /// application's world (the Inspector then lays the application out again). A click on
   /// an ancestor in the breadcrumb calls `select` with it, one on "Edit template" with the
-  /// template's entity. `editor` reverts overrides.
+  /// template's entity. `editor` reverts and applies what an
+  /// instance does differently.
   DetailPanel(flecs::entity parent, UndoStack& history, StructureEditor& editor, int& writes, float textSize,
               std::function<void(flecs::entity)> select);
   DetailPanel(const DetailPanel&) = delete;
@@ -43,8 +44,8 @@ class DetailPanel {
   void show(flecs::entity entity);
   /// Once per frame, before the Inspector's update: rebuilds the sections when the entity
   /// gained or lost components, and brings the editors up to the application's values.
-  /// `seconds`: the frame's time (what an instance changed is looked at after an edit, else
-  /// about twice a second).
+  /// `seconds`: the frame's time (the template and what an instance does differently are
+  /// looked at after an edit, else about twice a second).
   void refresh(float seconds);
 
   /// The editor of `path` of `component` (see FieldEditor); invalid when not shown.
@@ -63,12 +64,18 @@ class DetailPanel {
   /// (hidden while it has it), and those for the whole entity.
   [[nodiscard]] flecs::entity revertButton(flecs::entity component, std::string_view field) const;
   [[nodiscard]] flecs::entity revertAllButton() const { return revertAll_; }
+  /// The buttons beside those, which give the template the entity's values.
+  [[nodiscard]] flecs::entity applyButton(flecs::entity component, std::string_view field) const;
+  [[nodiscard]] flecs::entity applyAllButton() const { return applyAll_; }
   /// The rows of "Changes to ..." (an instance's root or a variant), or of what an entity
-  /// of an instance lacks: what each says, and its Revert, Remove or Restore button.
+  /// of an instance lacks: what each says, and its Revert, Remove or Restore button and
+  /// the one that passes it on to the template (`problem`: why it cannot be, see applyProblem()).
   struct ChangeRow {
     TemplateChange change;
     std::string text;
+    std::string problem;
     flecs::entity button;
+    flecs::entity apply;
   };
   [[nodiscard]] const std::vector<ChangeRow>& changeRows() const { return changeRows_; }
   [[nodiscard]] flecs::entity editTemplateButton() const { return editTemplate_; }
@@ -85,7 +92,12 @@ class DetailPanel {
   // Which template the entity belongs to, and which of its fields are its own.
   void showOrigin();
   void revertAll();
-  void refreshChanges(float seconds);
+  void applyAll();
+  // Passes changes on to the template and says which could not be.
+  void apply(const std::vector<TemplateChange>& changes);
+  // An "Apply" button's look and tooltip: `problem` keeps the change from being applied.
+  void showApplicable(flecs::entity button, const TemplateChange& change, const std::string& problem) const;
+  void refreshChanges();
   void holdScroll();
   void buildChanges(bool whole);
   [[nodiscard]] std::string changeText(const TemplateChange& change) const;
@@ -123,21 +135,26 @@ class DetailPanel {
   flecs::entity problems_;    // what keeps the template's behaviors from running
   flecs::entity editTemplate_;
   flecs::entity revertAll_;
-  // A top-level field of an editable component: its name's label and its Revert button.
+  flecs::entity applyAll_;
+  flecs::entity notice_;  // what could not be applied
+  // A top-level field of an editable component: its name's label, its Revert and Apply buttons.
   struct Mark {
     flecs::entity component;
     std::string field;
     flecs::entity label;
     flecs::entity revert;
+    flecs::entity apply;
   };
   std::vector<Mark> marks_;
   flecs::entity scroll_;
   flecs::entity changes_;  // above the components
   std::vector<ChangeRow> changeRows_;
   std::string changesTitle_;
-  flecs::entity changesOf_;  // what they were looked up for, after how many edits, and when
-  int changesAt_{-1};
-  float changesLooked_{0.0F};
+  // What the template, the marks and the changes were last looked up for, after how many
+  // edits, and when.
+  flecs::entity lookedFor_;
+  int lookedAfter_{-1};
+  float lookedAt_{0.0F};
   float changesHeight_{0.0F};  // of the list when the scroll position was last held
   flecs::entity heldFor_;
   flecs::entity content_;  // rebuilt for each entity and each change of its components

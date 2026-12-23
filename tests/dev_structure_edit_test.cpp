@@ -312,6 +312,22 @@ TEST_F(TemplateSaveTest, SaveAllWritesWhatLosesNothingAndNamesTheRest) {
   EXPECT_TRUE(says("No unsaved changes"));
 }
 
+TEST_F(TemplateSaveTest, WhatWasAppliedIsUnsavedUntilTheTemplateIsSaved) {
+  write("plain.plum", "node(\"Plain\", node(\"text\", TextVisual{.text = \"A\"}))\n");
+  dev::watchTemplates(world, {.directory = path, .files = {}}, {.reloaded = [](const dev::TemplateReload&) {}});
+  const flecs::entity plain = findTemplate(world, "Plain");
+  const flecs::entity instance = instantiate(root, plain);
+  spawn(instance, TextVisual{.text = "New"}, Part{"more"});
+  EXPECT_FALSE(dev::hasUnsavedChanges(plain));
+  chooseInTree(instance);
+  pressButton("Apply all changes");
+  EXPECT_TRUE(dev::hasUnsavedChanges(plain));
+  chooseInTree(plain);
+  pressButton("Save");
+  EXPECT_THAT(content("plain.plum"), ::testing::HasSubstr("node(\"more\""));
+  EXPECT_FALSE(dev::hasUnsavedChanges(plain));
+}
+
 TEST_F(TemplateEditTest, AnEditOfATemplateReachesItsInstancesAndUndoTakesItBack) {
   EXPECT_THAT(templateRows(), ElementsAre("Card"));
   chooseInTree(one);
@@ -378,6 +394,16 @@ TEST_F(TemplateEditTest, OverridesAreMarkedAndRevertedAsUndoSteps) {
   EXPECT_FALSE(isOverridden<TextVisual>(part(two, "title"), "size"));
   undo();  // one step
   EXPECT_EQ(part(two, "title").get<TextVisual>().text, "Own");
+  EXPECT_EQ(part(two, "title").get<TextVisual>().size, 30.0F);
+
+  frame();
+  pressButton("Apply all");
+  EXPECT_EQ(part(card, "title").get<TextVisual>().size, 30.0F);
+  EXPECT_EQ(part(one, "title").get<TextVisual>().text, "Own");
+  EXPECT_FALSE(part(one, "title").has<Interactive>()) << "the entity's values, not what was added";
+  EXPECT_EQ(shownReverts(), 0);
+  undo();  // one step, too
+  EXPECT_EQ(part(one, "title").get<TextVisual>().text, "Title");
   EXPECT_EQ(part(two, "title").get<TextVisual>().size, 30.0F);
 }
 
@@ -648,7 +674,7 @@ class ChangesListTest : public TemplateEditTest {
     }
     shownChildren(section).back().children([&](flecs::entity row) {
       const std::vector<flecs::entity> parts = shownChildren(row);
-      if (parts.size() == 2) {
+      if (parts.size() == 3) {  // the text, Revert (Remove, Restore), Apply
         rows.emplace_back(parts[0].get<TextVisual>().text, parts[1]);
       }
     });
@@ -661,8 +687,18 @@ class ChangesListTest : public TemplateEditTest {
     }
     return texts;
   }
-  void press(std::size_t row) {
-    const flecs::entity button = rowsAndButtons().at(row).second;
+  void press(std::size_t row) { pressIt(rowsAndButtons().at(row).second); }
+  // The Apply button of the row whose text starts with `start`.
+  [[nodiscard]] flecs::entity applyOf(std::string_view start) const {
+    for (const auto& [text, button] : rowsAndButtons()) {
+      if (text.starts_with(start)) {
+        return shownChildren(button.parent()).back();
+      }
+    }
+    return {};
+  }
+  void pressIt(flecs::entity button) {
+    ASSERT_TRUE(button.is_valid());
     inInspector(ui, [button] {
       Click click{};
       bubble(button, click);
@@ -784,6 +820,116 @@ TEST_F(ChangesListTest, ARowSelectsItsEntityWhichSaysWhatIsGoneFromIt) {
   EXPECT_THAT(rows(), ElementsAre("\xE2\x88\x92 TextVisual [Restore]"));
   press(0);
   EXPECT_EQ(part(two, "title").get<TextVisual>().text, "Title");
+}
+
+TEST_F(ChangesListTest, AFieldIsAppliedToTheTemplateAndUndone) {
+  chooseInTree(part(two, "title"));
+  pressButton("Apply");
+  EXPECT_EQ(part(card, "title").get<TextVisual>().text, "Own");
+  EXPECT_EQ(part(one, "title").get<TextVisual>().text, "Own");
+  EXPECT_FALSE(isOverridden<TextVisual>(part(two, "title"), "text"));
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Apply TextVisual.text to Card");
+  undo();
+  EXPECT_EQ(part(card, "title").get<TextVisual>().text, "Title");
+  EXPECT_EQ(part(one, "title").get<TextVisual>().text, "Title");
+  EXPECT_EQ(part(two, "title").get<TextVisual>().text, "Own") << "its own again";
+  EXPECT_TRUE(isOverridden<TextVisual>(part(two, "title"), "text"));
+  EXPECT_FALSE(part(two, "title").has<TemplateOverrides>()) << "as before, not recorded";
+  redo();
+  EXPECT_EQ(part(one, "title").get<TextVisual>().text, "Own");
+  EXPECT_FALSE(isOverridden<TextVisual>(part(two, "title"), "text"));
+}
+
+TEST_F(ChangesListTest, EveryKindOfChangeIsAppliedInOneStepAndUndone) {
+  const flecs::entity variant = makeVariant(world, "Red", card);
+  const flecs::entity red = instantiate(panel, variant);
+  int clicks = 0;
+  const flecs::entity title = part(two, "title");
+  title.set<Tooltip>({.text = "Tip"});
+  two.remove<BoxVisual>();
+  part(two, "bar").destruct();
+  const flecs::entity mark = spawn(two, TextVisual{.text = "!"}, Part{"mark"});
+  mark.observe<Click>([&](Click&) { ++clicks; });
+  title.set<Draggable>({.target = mark});  // which adds Interactive
+  chooseInTree(two);
+  const std::vector<std::string> before = rows();
+  ASSERT_EQ(before.size(), 7U) << ::testing::PrintToString(before);
+  const auto isBefore = [&] {
+    EXPECT_THAT(rows(), ::testing::UnorderedElementsAreArray(before));
+    EXPECT_TRUE(card.has<BoxVisual>());
+    EXPECT_EQ(card.get<BoxVisual>().color, (glm::vec4{1, 0, 0, 1}));
+    EXPECT_TRUE(part(card, "bar").is_valid());
+    EXPECT_FALSE(part(card, "mark").is_valid());
+    EXPECT_FALSE(part(card, "title").has<Tooltip>());
+    for (const flecs::entity e : {one, red}) {
+      EXPECT_EQ(e.get<BoxVisual>().color, (glm::vec4{1, 0, 0, 1}));
+      EXPECT_TRUE(part(e, "bar").is_valid());
+      EXPECT_FALSE(part(e, "mark").is_valid());
+      EXPECT_EQ(part(e, "title").get<TextVisual>().text, "Title");
+    }
+    EXPECT_FALSE(two.has<BoxVisual>());
+    EXPECT_FALSE(part(two, "bar").is_valid());
+    EXPECT_EQ(part(two, "mark"), mark);
+    EXPECT_EQ(title.get<TextVisual>().text, "Own");
+    EXPECT_EQ(title.get<Draggable>().target, mark);
+    EXPECT_FALSE(templateOf(mark).is_valid());
+  };
+  const auto isApplied = [&] {
+    EXPECT_THAT(rows(), ElementsAre());
+    for (const flecs::entity e : {card, variant, one, red}) {
+      EXPECT_FALSE(e.has<BoxVisual>());
+      EXPECT_FALSE(part(e, "bar").is_valid());
+      ASSERT_TRUE(part(e, "mark").is_valid());
+      EXPECT_EQ(part(e, "title").get<TextVisual>().text, "Own");
+      EXPECT_EQ(part(e, "title").get<Tooltip>().text, "Tip");
+      EXPECT_EQ(part(e, "title").get<Draggable>().target, part(e, "mark"));
+    }
+    EXPECT_EQ(part(two, "mark"), mark) << "the entity itself";
+    EXPECT_EQ(templateOf(mark), card);
+  };
+  pressButton("Apply all changes");
+  isApplied();
+  EXPECT_EQ(dev::undoStack(ui)->undoLabel().get(), "Apply changes to Card");
+  for (int i = 0; i < 2; ++i) {
+    undo();
+    frame();
+    isBefore();
+    redo();
+    frame();
+    isApplied();
+  }
+  mark.emit<Click>({});
+  EXPECT_EQ(clicks, 1);
+}
+
+TEST_F(ChangesListTest, SingleChangesAreAppliedAndWhatCannotBeSaysWhy) {
+  const flecs::entity free = instantiate(root, card, Floating{}, Transform2D{.position = {50, 60}});
+  const flecs::entity outside = spawn(root, Transform2D{}, BoxVisual{}, Part{"outside"});
+  part(free, "title").set<Draggable>({.target = outside});
+  part(free, "bar").destruct();
+  chooseInTree(free);
+  const auto tip = [&](std::string_view start) { return applyOf(start).get<Tooltip>().text; };
+  EXPECT_EQ(tip("+ title: Draggable"), "Cannot be applied: it refers to \"outside\", which Card does not have");
+  EXPECT_THAT(tip("\xE2\x88\x92 bar"), ::testing::HasSubstr("Card has no file")) << "made in code";
+  const std::size_t steps = dev::undoStack(ui)->undoCount();
+  pressIt(applyOf("+ title: Draggable"));
+  EXPECT_TRUE(says("Not applied:\n+ title: Draggable: it refers to \"outside\", which Card does not have"));
+  EXPECT_FALSE(part(card, "title").has<Draggable>());
+  EXPECT_EQ(dev::undoStack(ui)->undoCount(), steps) << "no step";
+
+  pressIt(applyOf("\xE2\x88\x92 bar"));
+  EXPECT_FALSE(says("Not applied"));
+  EXPECT_FALSE(part(one, "bar").is_valid());
+  EXPECT_THAT(dev::undoStack(ui)->undoLabel().get(), ::testing::HasSubstr("from Card"));
+  undo();
+  EXPECT_TRUE(part(one, "bar").is_valid());
+  EXPECT_FALSE(part(free, "bar").is_valid());
+
+  pressButton("Apply all changes");
+  EXPECT_TRUE(says("where an instance is placed is its own"));
+  EXPECT_FALSE(card.has<Floating>());
+  EXPECT_FALSE(part(card, "bar").is_valid());
+  EXPECT_TRUE(part(free, "title").has<Draggable>());
 }
 
 TEST_F(TemplateEditTest, AComponentTakenFromATemplateLeavesItsInstancesInTheSameFrame) {

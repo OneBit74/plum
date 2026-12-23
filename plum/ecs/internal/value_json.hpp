@@ -42,6 +42,11 @@ struct ValueLocation {
 [[nodiscard]] std::optional<ValueLocation> locateMember(const flecs::world& world, flecs::entity_t type, void* value,
                                                         std::string_view path);
 
+/// The value of `component` on `entity`, or of its member at the path `field`, to be changed;
+/// nullopt when there is none (a tag has no value). Components nobody described work too.
+[[nodiscard]] std::optional<ValueLocation> valueOf(flecs::entity entity, flecs::entity component,
+                                                   std::string_view field = {});
+
 /// Replaces every entity that `value` (a `type`) refers to, in nested structs, lists and
 /// optionals too, by what `redirect` returns for it (the same: it stays). Texts that read
 /// like an entity's path are no references. Whether anything changed.
