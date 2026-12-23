@@ -325,7 +325,7 @@ TEST_F(EmbeddedRendererTest, FitsTheFrameBuffersFormatWithEitherBlending) {
       engine.reset();
       embed({.views = {.first = 5, .count = 10}, .frameBuffer = buffer.idx, .srgbFrameBuffer = srgbBuffer, .blending = blending});
       EXPECT_EQ(renderer->stats().blending, blending);
-      const MaterialHandle tint = renderer->addMaterial(*std::ranges::find(test_materials(), "tint", &MaterialShader::name));
+      const MaterialHandle tint = renderer->addMaterial(*std::ranges::find(test_materials(), std::string_view{"tint"}, &MaterialShader::name));
       const auto width = static_cast<float>(size.width);
       const auto height = static_cast<float>(size.height);
       const HostCallbacks::Picture shot = capture([&] {
