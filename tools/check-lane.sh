@@ -15,6 +15,9 @@ lane="${1:?usage: tools/check-lane.sh mac|tidy|linux|web|windows|portable|asan|t
 profiles="${PLUM_CHECK_PROFILES:-$PWD/.nix-profiles}"
 mkdir -p "$profiles"
 
+# Whether every file the lane built counts for it (tools/lane-files.sh).
+count_files() { in_shell "$1" "$2" 'tools/lane-files.sh --used "$1"' "$lane"; }
+
 # in_shell <flake shell> <profile name> <bash code> [argument...]
 in_shell() {
   nix develop ".#$1" --profile "$profiles/$2" --command bash -euo pipefail -c "$3" in_shell "${@:4}"
@@ -34,6 +37,7 @@ case "$lane" in
         echo "check: GPU tests were skipped (see above)" >&2
         exit 1
       fi'
+    count_files default dev
     ;;
   tidy)
     # clang-tidy (.clang-tidy) on the C++ files that differ from what is on origin/main. Older
@@ -49,22 +53,16 @@ case "$lane" in
       fi
     done < <(git diff --name-only -z --diff-filter=d "$base" HEAD -- '*.cpp' '*.hpp' ':!template' ':!tests/package' ':!*win32*' \
       ':!*_web.cpp' ':!*/web_files.cpp' ':!*_x11.*' ':!tests/gpu/x11_drop.cpp' ':!tests/xim' ':!tests/wayland' ':!tests/gpu/window_pixels_wayland.*' ':!*/accessibility_unix.cpp')
-    echo "check: note: ${#changed[@]} files changed since $(git rev-parse --short "$base")"
+    echo "${#changed[@]} files changed since $(git rev-parse --short "$base")"
     if [[ ${#changed[@]} == 0 ]]; then
       exit 0
     fi
-    # Built first for the generated headers. Files without a compile command (headers, other
-    # platforms' sources) get one from a similar file, which may be of a target that does not
-    # see all modules: they get every module's headers.
+    # Built first for the generated headers.
     in_shell default dev '
       cmake --preset debug
       cmake --build --preset debug
-      includes=()
-      for directory in "$PWD"/plum/*/include; do
-        includes+=("--extra-arg=-I$directory")
-      done
-      printf "%s\0" "$@" | xargs -0 -n 1 -P 4 \
-        clang-tidy -p build/debug --quiet --extra-arg=-Wno-pragma-once-outside-header "${includes[@]}"' "${changed[@]}"
+      tools/tidy.py build/debug "$@"' "${changed[@]}"
+    count_files default dev
     ;;
   asan)
     # The preset leaves out one check, -fsanitize=function: flecs casts the typed callbacks of
@@ -77,6 +75,7 @@ case "$lane" in
       export ASAN_OPTIONS=detect_stack_use_after_return=1
       ctest --preset asan -j 8 -LE "package|gpu"
       tools/with-window-lock.sh ctest --preset asan -L gpu'
+    count_files default dev
     ;;
   linux)
     # Runs on Linux itself or, from the Mac, through tools/check-linux-vm.sh.
@@ -170,6 +169,7 @@ case "$lane" in
         \"\$OPENBOX\" --sm-disable --startup \"touch \$PLUM_OPENBOX_READY\" &
         for _ in {1..100}; do [[ -e \$PLUM_OPENBOX_READY ]] && break; sleep 0.1; done
         ctest --preset debug -R window_system"'
+    count_files default dev
     ;;
   web)
     export PLUM_SCREENSHOTS="${PLUM_SCREENSHOTS:-$PWD/build/web}"
@@ -192,6 +192,7 @@ case "$lane" in
         PLUM_SLOW_FRAMES=100 PLUM_WEB_TEST_TIMEOUT=600 \
           tools/web-interaction-test.sh "$PLUM_SCREENSHOTS/web-interaction-slow.png"
       fi'
+    count_files web web
     ;;
   windows)
     # A Wine directory of its own, kept between runs, that shows no windows and offers no
@@ -208,6 +209,7 @@ case "$lane" in
       # and hosted runners have none.
       "$PLUM_WINE" reg add "HKCU\\Software\\Wine\\Drivers" /v Graphics /d null /f
       ctest --preset windows -j 4'
+    count_files windows windows
     ;;
   portable)
     # x86_64, what most people run; the programs run in Debian containers, emulated on this Mac.
@@ -219,6 +221,7 @@ case "$lane" in
       cmake --preset linux-portable $fresh
       cmake --build --preset linux-portable
       tools/linux-portable-test.sh linux-portable'
+    count_files linux-portable linux-portable
     ;;
   template)
     tools/starter-test.sh

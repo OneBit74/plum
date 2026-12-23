@@ -14,6 +14,8 @@ function(check name)
   if(EXISTS "${WORK_DIR}/${name}.cpp")
     message(FATAL_ERROR "${name}.sc left a C++ file")
   endif()
+  # message() breaks long lines, where depends on how long the path is.
+  string(REGEX REPLACE "[ \n]+" " " log "${log}")
   foreach(expected IN LISTS ARGN)
     string(FIND "${log}" "${expected}" at)
     if(at EQUAL -1)

@@ -407,10 +407,18 @@ it even if it passed before, `--commit <commit>` checks another one). To try unf
 `tools/check-lane.sh web` runs the lane right here in `build/`, without a record; `linux` always
 takes the last commit.
 
-`tools/check.sh` checks the commit, not your working copy: unfinished edits do not count. Results are kept
-per content (in `.git/plum-check`), so changing a commit message or a Markdown file other than
-this guide needs no new check. Logs are in `build/check/logs`. What a lane does is in
+`tools/check.sh` checks the commit, not your working copy: unfinished edits do not count. When a
+lane fails the others still run, so one check shows all problems. `portable` and `template` run
+side by side, the rest one after another. Logs are in `build/check/logs`. What a lane does is in
 `tools/check-lane.sh`, which hosted CI uses too.
+
+Results are kept per content (in `.git/plum-check`): a new commit message or a change to a
+Markdown file other than this guide needs no new check, and a change to files of one system only
+that system's lanes and `mac`. The table in `tools/lane-files.sh` says which files those are;
+what is not in it counts for every lane. After building, each lane compares the table with the
+files the compiler read, and fails if one is missing. `tidy` remembers the files that passed and
+looks again only at those that changed, or whose headers, checks or compiler flags did
+(`tools/tidy.py`).
 
 The `linux` and `portable` lanes need [podman](https://podman.io) (`brew install podman`). The first run makes
 a podman machine of its own, `plum-linux` (4 cores, 6 GB of memory, up to 40 GB of disk), and

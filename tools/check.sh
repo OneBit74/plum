@@ -14,26 +14,32 @@
 # It checks the commit, not the working copy: a worktree of its own (build/check/tree in the
 # main checkout, shared by all worktrees) is moved to it, so unfinished edits do not count
 # and builds are incremental. Records are kept per content, not per commit: a new commit
-# message or a change to notes needs no new check.
+# message or a change to notes needs no new check, one to a file of one system only that
+# system's lanes (tools/lane-files.sh). After a failure the other lanes still run, so that one
+# check finds all problems.
 set -euo pipefail
 cd "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 
-# One at a time, in this order: the fastest answers first, and memory for one build.
-lanes="mac tidy linux web windows portable asan template"
+# In this order: the fastest answers first. One at a time, as there is memory for one build and
+# tests with windows or a browser need a quiet machine; the last two of these have neither and
+# run side by side, each with half of the compilers.
+lanes="mac tidy linux web windows asan portable template"
+together="portable template"
 common="$(cd "$(git rev-parse --git-common-dir)" && pwd)"
 home="$(dirname "$common")/build/check"
 records="$common/plum-check"
 
-# What a lane's result depends on. The guide counts (a test compares it with the examples),
-# other Markdown does not. The template lane only looks at packaging.
+# What a lane's result depends on: tools/lane-files.sh says which files.
 lane_key() {  # <lane> <commit>
-  if [[ "$1" == template ]]; then
-    git ls-tree -r "$2" -- template flake.nix flake.lock nix cmake CMakeLists.txt tools/starter-test.sh
-  else
-    git ls-tree -r "$2" | awk -F'\t' '$2 !~ /\.md$/ || $2 == "docs/GUIDE.md"'
-  fi | git hash-object --stdin
+  local files
+  files="$(tools/lane-files.sh "$1" "$2")" || return
+  echo "$files" | git hash-object --stdin
 }
-record() { echo "$records/$(lane_key "$1" "$2")/$1"; }
+record() {
+  local key
+  key="$(lane_key "$1" "$2")" || return
+  echo "$records/$key/$1"
+}
 
 status() {  # <commit>
   local missing=0 lane file
@@ -67,7 +73,7 @@ while [[ $# -gt 0 ]]; do
     --commit) commit="${2:?--commit needs a commit}"; shift ;;
     --force) force=1 ;;
     mac|tidy|linux|web|windows|portable|asan|template) wanted="$wanted $1" ;;
-    *) sed -n '2,18s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
+    *) sed -n '2,20s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
   esac
   shift
 done
@@ -91,9 +97,13 @@ done
 echo $$ >"$lock/pid"
 # A lane runs in a process group of its own (set -m), so that stopping the check stops all of
 # it before the next check may use the tree.
-running=""
+running=()
 stop() {
-  [[ -z "$running" ]] || { kill -TERM -- "-$running" 2>/dev/null; wait "$running" 2>/dev/null; } || true
+  local group
+  for group in ${running[@]+"${running[@]}"}; do
+    kill -TERM -- "-$group" 2>/dev/null || true
+    wait "$group" 2>/dev/null || true
+  done
   rm -rf "$lock"
 }
 trap stop EXIT
@@ -109,28 +119,56 @@ fi
 git -C "$tree" checkout --quiet --detach --force "$commit"
 
 echo "check: $(git log -1 --format='%h %s' "$commit")"
+failed=""
+due=""
 for lane in ${wanted:-$lanes}; do
   file="$(record "$lane" "$commit")"
   if [[ -f "$file" && "$force" == 0 ]]; then
     echo "  passed   $lane (before: $(cat "$file"))"
-    continue
-  fi
-  log="$home/logs/$lane.log"
-  begin=$SECONDS
-  PLUM_CHECK_PROFILES="$home/profiles" "$tree/tools/check-lane.sh" "$lane" >"$log" 2>&1 </dev/null &
-  running=$!
-  passed=0
-  wait "$running" || passed=$?
-  running=""
-  if [[ "$passed" == 0 ]]; then
-    note="$(sed -n 's/^check: note: //p' "$log" | tail -n 1)"
-    mkdir -p "$(dirname "$file")"
-    echo "$(date '+%Y-%m-%d %H:%M'), $((SECONDS - begin)) s${note:+, $note}" >"$file"
-    echo "  passed   $lane ($(cat "$file"))"
   else
-    rm -f "$file"
-    echo "  FAILED   $lane after $((SECONDS - begin)) s; the end of $log:" >&2
-    tail -n 40 "$log" >&2
-    exit 1
+    due="$due $lane"
   fi
 done
+
+run() {  # <lane>...: side by side
+  local lane file passed note i=0 begin=$SECONDS
+  running=()
+  for lane in "$@"; do
+    PLUM_CHECK_PROFILES="$home/profiles" "$tree/tools/check-lane.sh" "$lane" >"$home/logs/$lane.log" 2>&1 </dev/null &
+    running+=($!)
+  done
+  for lane in "$@"; do
+    file="$(record "$lane" "$commit")"
+    passed=0
+    wait "${running[$i]}" || passed=$?
+    i=$((i + 1))
+    if [[ "$passed" == 0 ]]; then
+      note="$(sed -n 's/^check: note: //p' "$home/logs/$lane.log" | tail -n 1)"
+      mkdir -p "$(dirname "$file")"
+      echo "$(date '+%Y-%m-%d %H:%M'), $((SECONDS - begin)) s${note:+, $note}" >"$file"
+      echo "  passed   $lane ($(cat "$file"))"
+    else
+      rm -f "$file"
+      echo "  FAILED   $lane after $((SECONDS - begin)) s; the end of $home/logs/$lane.log:" >&2
+      tail -n 40 "$home/logs/$lane.log" >&2
+      failed="$failed $lane"
+    fi
+  done
+  running=()
+}
+
+pair=""
+for lane in $due; do
+  if [[ " $together " == *" $lane "* ]]; then pair="$pair $lane"; else run "$lane"; fi
+done
+if [[ "$(wc -w <<<"$pair")" -gt 1 ]]; then
+  half=$(($(getconf _NPROCESSORS_ONLN) / 2))
+  export CMAKE_BUILD_PARALLEL_LEVEL=$half NIX_CONFIG="${NIX_CONFIG:+$NIX_CONFIG
+}cores = $half"
+fi
+# shellcheck disable=SC2086 # several words
+[[ -z "$pair" ]] || run $pair
+if [[ -n "$failed" ]]; then
+  echo "check: failed:$failed" >&2
+  exit 1
+fi

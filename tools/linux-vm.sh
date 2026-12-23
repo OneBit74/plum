@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MPL-2.0
+# shellcheck shell=bash
 # Sourced by the scripts that need Linux (check-linux-vm.sh, linux-portable-test.sh): starts
 # the podman machine "plum-linux" on a Mac and defines `linux_podman`. A machine started here
 # is stopped again when the script ends, which gives its memory back; one that was running
@@ -14,6 +15,8 @@ else
   fi
   if [[ "$(podman machine inspect --format '{{.State}}' "$machine")" != running ]]; then
     podman machine start "$machine"
-    trap 'podman machine stop "$machine" >/dev/null || true' EXIT
+    # Trimmed first: what was deleted in it goes on taking space on this disk otherwise.
+    trap 'podman machine ssh "$machine" sudo fstrim -a >/dev/null 2>&1 || true
+      podman machine stop "$machine" >/dev/null || true' EXIT
   fi
 fi
