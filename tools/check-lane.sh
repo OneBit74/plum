@@ -38,7 +38,8 @@ case "$lane" in
   tidy)
     # clang-tidy (.clang-tidy) on the C++ files that differ from what is on origin/main. Older
     # findings in a file show when it is touched; a new licence line alone does not count.
-    # template/ is a project of its own, without compile commands here (the template lane), and
+    # template/ and tests/package are projects of their own, without compile commands and
+    # generated headers here (the template lane and the test package_consumer build them), and
     # the sources for Windows, browsers and X11 include headers that only their builds have.
     base="$(git merge-base HEAD origin/main)"
     changed=()
@@ -46,7 +47,7 @@ case "$lane" in
       if [[ -n "$(git diff -I'^// SPDX-License-Identifier: ' "$base" HEAD -- "$file")" ]]; then
         changed+=("$file")
       fi
-    done < <(git diff --name-only -z --diff-filter=d "$base" HEAD -- '*.cpp' '*.hpp' ':!template' ':!*win32*' \
+    done < <(git diff --name-only -z --diff-filter=d "$base" HEAD -- '*.cpp' '*.hpp' ':!template' ':!tests/package' ':!*win32*' \
       ':!*_web.cpp' ':!*/web_files.cpp' ':!*_x11.*' ':!tests/gpu/x11_drop.cpp')
     echo "check: note: ${#changed[@]} files changed since $(git rev-parse --short "$base")"
     if [[ ${#changed[@]} == 0 ]]; then
