@@ -22,6 +22,7 @@
 #endif
 
 #include "plum/core/file.hpp"
+#include "plum/platform/key_layout.hpp"
 #include "plum/platform/window_component.hpp"
 #include "glfw_keys.hpp"
 #include "glfw_native.hpp"
@@ -54,6 +55,28 @@ EM_JS(void, plum_install_paste_listener, (void* window), {
   });
 });
 
+// What the key event being handled says about the layout, which GLFW does not pass on: noted
+// by a listener that runs before GLFW's (installed before glfwInit()).
+EM_JS(void, plum_watch_keys, (), {
+  if (Module['plumKey']) return;
+  const signs = {Comma : 44, Period : 46, Slash : 47, Semicolon : 59, Quote : 39, Minus : 45, Equal : 61, BracketLeft : 91, BracketRight : 93, Backslash : 92, Backquote : 96};  // GLFW_KEY_*
+  const seen = Module['plumKey'] = {place : 0, typed : 0, plain : false};
+  const note = (event) => {
+    const code = event.code || String();
+    const letter = code.startsWith('Key') || code.startsWith('Digit');
+    seen.place = letter ? code.charCodeAt(code.length - 1) : (signs[code] || 0);
+    const key = event.key || String();
+    const first = key.codePointAt(0) || 0;
+    seen.typed = key.length == (first > 0xFFFF ? 2 : 1) ? first : 0;
+    seen.plain = !event.shiftKey && !event.altKey;
+  };
+  window.addEventListener('keydown', note, true);
+  window.addEventListener('keyup', note, true);
+});
+EM_JS(int, plum_key_place, (), { return Module['plumKey'].place; });
+EM_JS(int, plum_key_typed, (), { return Module['plumKey'].typed; });
+EM_JS(bool, plum_key_plain, (), { return Module['plumKey'].plain; });
+
 EM_JS(bool, plum_page_hidden, (), { return document.hidden; });
 
 EM_JS(void, plum_window_inner_size, (int* width, int* height), {
@@ -85,6 +108,9 @@ class GlfwWindowSystem final : public IWindowSystem {
     glfwInitHint(GLFW_PLATFORM, GLFW_PLATFORM_X11);
 #endif
     detail::prepareTextInput();
+#if defined(__EMSCRIPTEN__)
+    plum_watch_keys();
+#endif
     if (glfwInit() != GLFW_TRUE) {
       throw std::runtime_error("glfwInit failed");
     }
@@ -209,13 +235,24 @@ class GlfwWindow final : public IWindow, public IClipboard {
     }
     // Input arrives through callbacks during glfwPollEvents(); keep it until the next poll.
     glfwSetWindowUserPointer(window_, this);
-    glfwSetKeyCallback(window_, [](GLFWwindow* window, int key, int, int action, int mods) {
+    glfwSetKeyCallback(window_, [](GLFWwindow* window, int key, int scancode, int action, int mods) {
       auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));
       const KeyAction keyAction = action == GLFW_PRESS    ? KeyAction::Press
                                   : action == GLFW_REPEAT ? KeyAction::Repeat
                                                           : KeyAction::Release;
-      self->pendingEvents_.emplace_back(
-          KeyEvent{detail::keyFromGlfw(key), keyAction, detail::modifiersFromGlfw(mods)});
+      Key place = detail::keyFromGlfw(key);
+#if defined(__EMSCRIPTEN__)
+      (void)scancode;
+      // GLFW's port goes by the old keyCode, which is neither the place nor always the character.
+      const Key legacy = place;
+      if (const Key at = detail::keyFromGlfw(plum_key_place()); at != Key::Unknown) {
+        place = at;
+      }
+      const Key typed = detail::keyFromBrowser(place, legacy, static_cast<char32_t>(plum_key_typed()), plum_key_plain());
+#else
+      const Key typed = detail::keyTyped(place, key, scancode);
+#endif
+      self->pendingEvents_.emplace_back(KeyEvent{typed, keyAction, detail::modifiersFromGlfw(mods), place});
     });
     glfwSetScrollCallback(window_, [](GLFWwindow* window, double x, double y) {
       auto* self = static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window));

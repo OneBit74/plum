@@ -880,7 +880,7 @@ paused, if the UI should stop too.
 **Input.** `HostInput` (`platform/host_input.hpp`) collects what the program's event handlers
 tell it, in logical pixels: `movePointer`, `leavePointer`, `primaryButton(down)`,
 `middleButton(down)`, `secondaryPress()`, `wheel(steps)`, `dropFiles`, `setModifiers`,
-`key(key, action)`, `text(codepoint)`, `composition`, and `releaseAll()` when the window loses
+`key(key, action, place)` (see [keys and keyboard layouts](#keys-and-keyboard-layouts)), `text(codepoint)`, `composition`, and `releaseAll()` when the window loses
 the focus. `nextFrame()` forgets what happened and keeps what is held.
 
 Whose input it is, for the game's own controls:
@@ -1811,6 +1811,33 @@ Which editing shortcuts widgets use (see [Text fields](#text-fields)).
 | `style` | `ShortcutStyle` | `hostShortcutStyle()` | `Standard` (Ctrl) or `Mac` (Cmd and Option). The default is `Mac` on macOS and, on the web, in browsers on a Mac, iPhone or iPad. |
 
 `setShortcutStyle(world, style)` sets it, `shortcutStyleOf(world)` reads it.
+
+#### Keys and keyboard layouts
+
+A `KeyEvent` (in `KeyInput::event`) names its key twice, with the names of a US keyboard:
+
+| Field | Meaning | For |
+|---|---|---|
+| `key` | The key by what it types, wherever the layout has it: on a German keyboard `Key::Z` is the key labelled Z, on a French one `Key::A` the one labelled A. | Shortcuts: Ctrl+Z, `Shortcut{.key = Key::Q}`, and everything the engine's widgets do. |
+| `place` | Where the key is: `Key::W` is the second letter key of the top row, whatever it types. | Keys used by their position: a game's movement on W, A, S and D, which a French keyboard labels Z, Q, S and D. |
+
+They are the same for keys that type no character (arrows, Enter, F1). Text is neither: it
+arrives as `TextInput`.
+
+```cpp
+root.observe<plum::KeyInput>([](plum::KeyInput& input) {
+  if (input.event.place == plum::Key::W) { /* walk */ }      // by position
+  if (input.event.key == plum::Key::M) { /* open the map */ }  // by the letter
+});
+```
+
+The rules, in `KeyLayout` (`platform/key_layout.hpp`): the character is the one typed without
+Shift; the digit row keeps its digits (a French one types signs there); a key whose character no
+`Key` is named after (`ö`) keeps the name of its place, or is `Key::Unknown` if another key
+has that name; layouts without Latin letters (Russian, Greek, Hebrew) go by the place. The
+layout in use when the key is pressed counts. In a browser the same is found from
+`KeyboardEvent.key` and `code`, one key at a time. A program that feeds [`HostInput`](#embedding-in-a-game) passes both,
+`key(key, action, place)`; `KeyLayout::of(characterAt)` makes one of the other.
 
 ### File dialogs
 
@@ -3271,7 +3298,8 @@ Ctrl+S elsewhere; `{.key = Key::F5, .primary = false}` is F5 alone. They are sho
 What has the focus comes first: a key a text field or a `KeyInput` observer used chooses nothing, except
 on a Mac, where the system takes keys with Cmd, and F1 to F12, before the window sees them. Disabled
 items, items in a disabled menu, and bars that are hidden or behind a modal window do not react.
-Keys are named after the US layout, as everywhere in `Key`; the Mac's menu bar goes by the character.
+A shortcut is the key that types the character, wherever the keyboard layout has it (see
+[keys and keyboard layouts](#keys-and-keyboard-layouts)).
 
 **Roles** (`MenuItem::role`) bring an item's usual shortcut, its place on a Mac and what it does:
 
@@ -3943,7 +3971,7 @@ itself; capture only the other entities the callback changes.
 | `Unsnapped{dragged, handle}` | `PointerInteraction` | On a `SnapPoint` when a drag takes its snapped item away. |
 | `FocusGained`, `FocusLost` | `FocusManager` | Focus moves. |
 | `CloseRequested{reason}` | `FocusManager`, `PointerInteraction` | On a `Modal` whose flags allow it: Escape (`CloseReason::Escape`) or a press outside it (`CloseReason::OutsideClick`). Observe it to close the modal. |
-| `KeyInput{event, handled}` | `FocusManager` | A key event (not Tab) for the focused entity, bubbling up; with nothing focused it goes to the root. `event.key`, `.action`, `.modifiers`. |
+| `KeyInput{event, handled}` | `FocusManager` | A key event (not Tab) for the focused entity, bubbling up; with nothing focused it goes to the root. `event.key`, `.place`, `.action`, `.modifiers` ([keys and keyboard layouts](#keys-and-keyboard-layouts)). |
 | `TextInput{codepoint, handled}` | `FocusManager` | A typed character (keyboard layout applied), routed like `KeyInput`. |
 | `TextComposition{text, caret, clauseStart, clauseEnd, handled}` | `FocusManager` | The text an [input method](#input-methods) is composing changed (empty: it ended), routed like `KeyInput`; not sent while nothing has focus. |
 | `TextChanged` | text field | After every edit. |

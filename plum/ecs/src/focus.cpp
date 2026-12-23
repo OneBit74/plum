@@ -200,6 +200,10 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
   altHeld_ = altHeld_ && (pointer == nullptr || !pointer->pressedThisFrame());
   for (const InputEvent& event : events) {
     if (const auto* key = std::get_if<KeyEvent>(&event)) {
+      KeyEvent pressedKey = *key;
+      if (pressedKey.place == Key::Unknown) {
+        pressedKey.place = key->key;  // an event made by hand
+      }
       const bool pressed = key->action != KeyAction::Release;
       const bool altTapped = altHeld_ && key->key == Key::LeftAlt && !pressed;
       altHeld_ = key->key == Key::LeftAlt && (altHeld_ ? pressed : key->action == KeyAction::Press);
@@ -209,7 +213,7 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
       }
       // Keys go to the focused entity and bubble up; with nothing focused they go to the
       // modal, else the root. They never pass a modal.
-      KeyInput input{*key};
+      KeyInput input{pressedKey};
       const flecs::entity top = modal.is_valid() ? modal : root;
       // A key press is a user action of its own; a held key's repeats and typing into a
       // text field are continuous input.
@@ -217,7 +221,7 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
         emitUserAction(alive(focused_) ? focused_ : top);
       }
       const bool used = bubble(alive(focused_) ? focused_ : top, input, modal);
-      const bool handled = runKeyFallbacks({.root = root, .modal = modal, .event = *key, .handled = used, .altTapped = altTapped}) || used;
+      const bool handled = runKeyFallbacks({.root = root, .modal = modal, .event = pressedKey, .handled = used, .altTapped = altTapped}) || used;
       if (!handled && modal.is_valid() && key->key == Key::Escape && key->action == KeyAction::Press) {
         if (alive(modal) && modal.get<Modal>().closeOnEscape) {
           modal.emit<CloseRequested>({CloseReason::Escape});

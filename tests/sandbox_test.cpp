@@ -693,6 +693,18 @@ TEST_F(SandboxTest, TheMirrorSentOffTheScreenComesBack) {
   ui.reset();
 }
 
+TEST_F(SandboxTest, TheKeysWindowTellsAKeyFromItsPlace) {
+  click("KeysOpen");
+  expectReport("keys window opened");
+  window.events = {KeyEvent{.key = Key::Z, .place = Key::Y}};  // a German keyboard's Z
+  expectReport("key Z at the place of Y");
+  frames(2);  // the window is laid out
+  click("KeysClose");
+  expectReport("keys window closed");
+  press(Key::Z);
+  EXPECT_FALSE(reported("key Z at the place of Z"));
+}
+
 TEST_F(SandboxTest, AMiddleClickClosesAClosableTab) {
   const glm::vec2 tab = at("GalleryTabs", {-1.0F, -1.0F}) + glm::vec2{25, 12};
   move(tab);

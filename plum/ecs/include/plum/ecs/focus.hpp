@@ -48,7 +48,8 @@ struct FocusGained {};
 struct FocusLost {};
 /// A key event while the entity has focus (Tab presses are used for navigation). Bubbles
 /// to the ancestors until an observer sets `handled`; with nothing focused it goes to the
-/// scene root, so observers on the root act as global shortcuts.
+/// scene root, so observers on the root act as global shortcuts. Shortcuts compare
+/// `event.key` (what the key types), controls that go by position `event.place` (KeyEvent).
 struct KeyInput {
   KeyEvent event;
   bool handled{false};

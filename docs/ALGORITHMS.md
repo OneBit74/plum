@@ -600,6 +600,12 @@ in the same commit (see `CLAUDE.md`).
 - **Focus.** Tab order is the depth-first scene order (inside the modal when one is open).
   `OutOfTabOrder` entities are in that order but never a stop: Tab steps from the focused
   entity (stop or not) to the next stop, wrapping; with no stop at all it clears focus.
+- **Keys by character** (`platform/key_layout.hpp`, `platform/src/glfw_keys.cpp`). A
+  `KeyLayout` is a table from places to keys, filled in two passes over the 47 character keys:
+  the key named after each typed character (digit row: its digit), then the place's own name
+  for the rest where no other entry has it. Under 13 Latin letters the table is the identity.
+  The window builds it at each event of a character key; a browser's events are decided one by
+  one (`keyFromBrowser`).
 - **Input methods** (`platform/src/text_input_*.cpp`, `text_field.cpp`). The platform turns
   the system's UTF-16 compositions into `CompositionEvent`s (UTF-8, caret in bytes) in the
   same queue as keys and characters, with the clause being converted: on macOS the part with a

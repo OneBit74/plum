@@ -250,7 +250,7 @@ template <Key key, bool shift>
 void editCommand(id self, SEL /*command*/, id /*sender*/) {
   if (const ViewState* state = stateOf(self)) {
     for (const KeyAction action : {KeyAction::Press, KeyAction::Release}) {
-      state->events->emplace_back(KeyEvent{.key = key, .action = action, .modifiers = {.shift = shift, .super = true}});
+      state->events->emplace_back(KeyEvent{.key = key, .action = action, .modifiers = {.shift = shift, .super = true}, .place = key});
     }
     glfwPostEmptyEvent();
   }

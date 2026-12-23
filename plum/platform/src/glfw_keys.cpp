@@ -3,7 +3,33 @@
 
 #include <GLFW/glfw3.h>
 
+#include "plum/platform/key_layout.hpp"
+
 namespace plum::detail {
+namespace {
+
+#if !defined(__EMSCRIPTEN__)
+// The one character of a key's name, 0 when it has none or a longer one.
+char32_t characterOf(const char* name) {
+  if (name == nullptr) {
+    return 0;
+  }
+  // Only ASCII matters (keyOfCharacter()): anything else is a character no Key is named after.
+  const auto first = static_cast<unsigned char>(name[0]);
+  return first < 0x80 && first != 0 && name[1] == 0 ? static_cast<char32_t>(first) : 0;
+}
+
+char32_t characterAt(Key place) {
+  for (int key = GLFW_KEY_APOSTROPHE; key <= GLFW_KEY_GRAVE_ACCENT; ++key) {
+    if (keyFromGlfw(key) == place) {
+      return characterOf(glfwGetKeyName(key, 0));
+    }
+  }
+  return 0;
+}
+#endif
+
+}  // namespace
 
 Key keyFromGlfw(int glfwKey) {
   if (glfwKey >= GLFW_KEY_A && glfwKey <= GLFW_KEY_Z) {
@@ -66,6 +92,17 @@ Key keyFromGlfw(int glfwKey) {
     default: return Key::Unknown;
   }
 }
+
+#if !defined(__EMSCRIPTEN__)
+Key keyTyped(Key place, int glfwKey, int scancode) {
+  if (isCharacterKey(place)) {
+    return KeyLayout::of(characterAt).keyAt(place);
+  }
+  // The key beside the left Shift, which a US keyboard does not have.
+  const bool extra = glfwKey == GLFW_KEY_WORLD_1 || glfwKey == GLFW_KEY_WORLD_2;
+  return extra ? keyOfCharacter(characterOf(glfwGetKeyName(GLFW_KEY_UNKNOWN, scancode))) : place;
+}
+#endif
 
 KeyModifiers modifiersFromGlfw(int glfwMods) {
   return {.shift = (glfwMods & GLFW_MOD_SHIFT) != 0,

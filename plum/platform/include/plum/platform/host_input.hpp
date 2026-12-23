@@ -49,7 +49,11 @@ class HostInput {
 
   /// The modifier keys held from now on, for the buttons and keys that follow.
   void setModifiers(KeyModifiers modifiers) { pointer_.modifiers = modifiers; }
-  void key(Key key, KeyAction action) { events_.emplace_back(KeyEvent{key, action, pointer_.modifiers}); }
+  /// `key`: by what it types, for shortcuts; `place`: where it is on the keyboard, if the
+  /// program tells the two apart (KeyLayout makes one of the other), see KeyEvent.
+  void key(Key key, KeyAction action, Key place = Key::Unknown) {
+    events_.emplace_back(KeyEvent{key, action, pointer_.modifiers, place != Key::Unknown ? place : key});
+  }
   void text(char32_t codepoint) { events_.emplace_back(TextEvent{codepoint}); }
   /// What an input method composes, if the program has one (see CompositionEvent).
   void composition(CompositionEvent event) { events_.emplace_back(std::move(event)); }

@@ -54,7 +54,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Draw-call reduction only if measurements call for it (measured 2026-12-16: not needed; options in "Rendering": a shared box/image shader, overlap-aware reordering).
       - `P3` Per-rect view rects instead of scissors and damage for order-only changes (see "Rendering").
    4. *Text and input:*
-      - `P2` Shortcuts go by the key's place on a US keyboard (GLFW's key codes): on a German or French one Ctrl+Z or Ctrl+Q is another letter. The Mac's menu bar goes by the character.
       - `P3` Line breaking for Thai, Lao, Khmer and Burmese (words without spaces need a dictionary; now an overlong run is split between characters).
       - `P2` Input methods: typing real Japanese, Pinyin and Korean, dead keys and the candidate list's place by hand, on the Mac and in Safari and Firefox.
       - `P2` Input methods: trying Windows on a PC (needs hardware).
