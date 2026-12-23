@@ -715,7 +715,7 @@ class GlfwWindow final : public IWindow, public IClipboard {
            contentScale();
   }
 
-  static constexpr float kUndecoratedStrip = 32.0F;  // logical pixels, see titleBar()
+  [[maybe_unused]] static constexpr float kUndecoratedStrip = 32.0F;  // logical pixels, see titleBar()
 
   static void activity(GLFWwindow* window) {
     static_cast<GlfwWindow*>(glfwGetWindowUserPointer(window))->pendingActivity_ = true;
