@@ -145,6 +145,8 @@ template() {
     apt-get update -q && apt-get install -y -q --no-install-recommends "$BUILD"/portable-test/template/build/packages/my-app_*.deb
     dpkg -s my-app
     test -f /usr/share/doc/my-app/plum/THIRD_PARTY.md
+    test -f /usr/share/icons/hicolor/scalable/apps/my-app.svg
+    grep -qx "Name=My app" /usr/share/applications/my-app.desktop
     test -f /usr/lib/my-app/assets/fonts/Inter-Regular.ttf
     cd /
     Xvfb :7 -screen 0 1280x1024x24 -noreset >/dev/null 2>&1 &
@@ -165,7 +167,12 @@ template() {
 # frame, after which it reports its anchors (emulated that can take minutes: waited for, not
 # timed), and still run a little later.
 sandbox_code='
-  apt-get update -q && apt-get install -y -q --no-install-recommends "$BUILD"/packages/plum-sandbox_*.deb
+  apt-get update -q && apt-get install -y -q --no-install-recommends "$BUILD"/packages/plum-sandbox_*.deb \
+    desktop-file-utils x11-utils
+  desktop-file-validate /usr/share/applications/plum-sandbox.desktop
+  for icon in 16x16/apps/plum-sandbox.png 256x256/apps/plum-sandbox.png scalable/apps/plum-sandbox.svg; do
+    test -f "/usr/share/icons/hicolor/$icon"
+  done
   ldd /usr/lib/plum-sandbox/sandbox | tee /tmp/ldd; ! grep "not found" /tmp/ldd
   cd /
   Xvfb :7 -screen 0 1280x1024x24 -noreset >/dev/null 2>&1 &
@@ -182,6 +189,9 @@ sandbox_code='
     sleep 0.5
   done
   echo "first frame after $((SECONDS - begin)) s"
+  # The desktop finds the .desktop file (StartupWMClass) by the class of the window.
+  xprop -display :7 -name "PLUM sandbox" WM_CLASS | tee /tmp/class
+  grep -qF "\"plum-sandbox\", \"plum-sandbox\"" /tmp/class
   sleep 5
   kill -0 $sandbox || { cat /tmp/out; echo "the sandbox ended by itself"; exit 1; }'
 
