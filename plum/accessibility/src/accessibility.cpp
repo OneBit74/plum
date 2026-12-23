@@ -78,7 +78,7 @@ std::string toJson(const AccessTreeUpdate& changes, const std::string& title) {
     out += first ? "{" : ",{";
     first = false;
     out += "\"id\":" + std::to_string(n.id) + ",\"role\":\"" + accessRoleName(n.role) + "\",\"name\":";
-    appendJsonString(out, n.id == kAccessWindowNode && n.name.empty() ? title : n.name);
+    appendJsonString(out, accessNodeName(n, title));
     out += ",\"value\":";
     appendJsonString(out, n.value);
     out += ",\"description\":";
@@ -98,17 +98,28 @@ std::string toJson(const AccessTreeUpdate& changes, const std::string& title) {
     flag("modal", n.modal);
     flag("focusable", std::ranges::find(n.actions, AccessAction::Focus) != n.actions.end() ||
                           std::ranges::find(n.actions, AccessAction::Click) != n.actions.end());
-    if (n.level) {
-      appendNumber(out, "level", *n.level);
+    const auto number = [&out](const char* key, const auto& value) {
+      if (value) {
+        appendNumber(out, key, static_cast<double>(*value));
+      }
+    };
+    number("level", n.level);
+    number("setPosition", n.setPosition);
+    number("setSize", n.setSize);
+    number("rowCount", n.rowCount);
+    number("columnCount", n.columnCount);
+    number("rowIndex", n.rowIndex);
+    number("columnIndex", n.columnIndex);
+    number("number", n.number);
+    number("minimum", n.minimum);
+    number("maximum", n.maximum);
+    if (n.sort) {
+      out += *n.sort == AccessSort::Ascending    ? ",\"sort\":\"ascending\""
+             : *n.sort == AccessSort::Descending ? ",\"sort\":\"descending\""
+                                                 : ",\"sort\":\"other\"";
     }
-    if (n.number) {
-      appendNumber(out, "number", *n.number);
-    }
-    if (n.minimum) {
-      appendNumber(out, "minimum", *n.minimum);
-    }
-    if (n.maximum) {
-      appendNumber(out, "maximum", *n.maximum);
+    if (n.live != AccessLive::Off) {
+      out += n.live == AccessLive::Polite ? ",\"live\":\"polite\"" : ",\"live\":\"assertive\"";
     }
     char bounds[160];
     std::snprintf(bounds, sizeof bounds, ",\"bounds\":[%.3f,%.3f,%.3f,%.3f]", static_cast<double>(n.min.x),
@@ -203,6 +214,22 @@ accesskit_role roleOf(AccessRole role) {
     case AccessRole::Tree: return ACCESSKIT_ROLE_TREE;
     case AccessRole::TreeItem: return ACCESSKIT_ROLE_TREE_ITEM;
     case AccessRole::Splitter: return ACCESSKIT_ROLE_SPLITTER;
+    case AccessRole::List:
+      return ACCESSKIT_ROLE_LIST;
+    case AccessRole::ListItem:
+      return ACCESSKIT_ROLE_LIST_ITEM;
+    case AccessRole::Table:
+      return ACCESSKIT_ROLE_TABLE;
+    case AccessRole::Grid:
+      return ACCESSKIT_ROLE_GRID;
+    case AccessRole::Row:
+      return ACCESSKIT_ROLE_ROW;
+    case AccessRole::Cell:
+      return ACCESSKIT_ROLE_CELL;
+    case AccessRole::GridCell:
+      return ACCESSKIT_ROLE_GRID_CELL;
+    case AccessRole::ColumnHeader:
+      return ACCESSKIT_ROLE_COLUMN_HEADER;
     case AccessRole::Unknown: break;
   }
   return ACCESSKIT_ROLE_GENERIC_CONTAINER;
@@ -232,10 +259,43 @@ std::optional<AccessAction> fromAccessKit(accesskit_action action) {
   }
 }
 
-accesskit_node* toAccessKit(const AccessNode& n) {
+// Levels, positions and indices count from 1 in the engine (as in ARIA), from 0 in AccessKit.
+std::size_t fromZero(int index) { return static_cast<std::size_t>(std::max(index, 1) - 1); }
+std::size_t countOf(int count) { return static_cast<std::size_t>(std::max(count, 0)); }
+
+void setPlace(accesskit_node* node, const AccessNode& n) {
+  if (n.level) {
+    accesskit_node_set_level(node, fromZero(*n.level));
+  }
+  if (n.setPosition) {
+    accesskit_node_set_position_in_set(node, fromZero(*n.setPosition));
+  }
+  if (n.setSize) {
+    accesskit_node_set_size_of_set(node, countOf(*n.setSize));
+  }
+  if (n.rowCount) {
+    accesskit_node_set_row_count(node, countOf(*n.rowCount));
+  }
+  if (n.columnCount) {
+    accesskit_node_set_column_count(node, countOf(*n.columnCount));
+  }
+  if (n.rowIndex) {
+    accesskit_node_set_row_index(node, fromZero(*n.rowIndex));
+  }
+  if (n.columnIndex) {
+    accesskit_node_set_column_index(node, fromZero(*n.columnIndex));
+  }
+  if (n.sort) {
+    accesskit_node_set_sort_direction(node, *n.sort == AccessSort::Ascending    ? ACCESSKIT_SORT_DIRECTION_ASCENDING
+                                            : *n.sort == AccessSort::Descending ? ACCESSKIT_SORT_DIRECTION_DESCENDING
+                                                                                : ACCESSKIT_SORT_DIRECTION_OTHER);
+  }
+}
+
+accesskit_node* toAccessKit(const AccessNode& n, std::string_view title) {
   accesskit_node* node = accesskit_node_new(roleOf(n.role));
-  if (!n.name.empty()) {
-    accesskit_node_set_label_with_length(node, n.name.data(), n.name.size());
+  if (const std::string_view name = accessNodeName(n, title); !name.empty()) {
+    accesskit_node_set_label_with_length(node, name.data(), name.size());
   }
   if (!n.description.empty()) {
     accesskit_node_set_description_with_length(node, n.description.data(), n.description.size());
@@ -255,8 +315,9 @@ accesskit_node* toAccessKit(const AccessNode& n) {
   if (n.selected) {
     accesskit_node_set_selected(node, *n.selected);
   }
-  if (n.level) {
-    accesskit_node_set_level(node, static_cast<std::size_t>(*n.level));
+  setPlace(node, n);
+  if (n.live != AccessLive::Off) {  // else as the node around it
+    accesskit_node_set_live(node, n.live == AccessLive::Polite ? ACCESSKIT_LIVE_POLITE : ACCESSKIT_LIVE_ASSERTIVE);
   }
   if (n.number) {
     accesskit_node_set_numeric_value(node, *n.number);
@@ -375,17 +436,17 @@ class AccessKitAccessibility final : public IAccessibility {
     accesskit_tree_info* tree = accesskit_tree_info_new(kAccessWindowNode);
     accesskit_tree_info_set_toolkit_name(tree, "PLUM");
     accesskit_tree_update_set_tree_info(update, tree);
-    const AccessNode window{.id = kAccessWindowNode, .role = AccessRole::Window, .name = self->title_,
-                            .scale = self->window_->contentScale()};
-    accesskit_tree_update_push_node(update, kAccessWindowNode, toAccessKit(window));
+    const AccessNode window{.id = kAccessWindowNode, .role = AccessRole::Window, .scale = self->window_->contentScale()};
+    accesskit_tree_update_push_node(update, kAccessWindowNode, toAccessKit(window, self->title_));
     return update;
   }
 
   static accesskit_tree_update* factory(void* userdata) {
-    const AccessTreeUpdate& changes = *static_cast<AccessKitAccessibility*>(userdata)->pending_;
+    const auto* self = static_cast<const AccessKitAccessibility*>(userdata);
+    const AccessTreeUpdate& changes = *self->pending_;
     accesskit_tree_update* update = accesskit_tree_update_with_capacity_and_focus(changes.nodes.size(), changes.focus);
     for (const AccessNode& node : changes.nodes) {
-      accesskit_tree_update_push_node(update, node.id, toAccessKit(node));
+      accesskit_tree_update_push_node(update, node.id, toAccessKit(node, self->title_));
     }
     return update;
   }

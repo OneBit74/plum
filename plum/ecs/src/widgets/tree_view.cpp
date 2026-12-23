@@ -710,11 +710,43 @@ void placeFocus(flecs::entity tree, const std::vector<flecs::entity>& rows, bool
 
 // --- Screen readers ---
 
+// Where each item stands among those with the same parent.
+struct TreeSets {
+  std::vector<std::size_t> setOf;  // per item: its set, an index of `sizes`
+  std::vector<int> position;       // per item: from 1
+  std::vector<int> sizes;
+};
+
+// One pass over the items: a stack of the sets begun around the current one (set 0: the
+// top-level items). An item may have children, so each begins a set.
+TreeSets treeSets(const std::vector<TreeItem>& items) {
+  struct Around {
+    int parentDepth;
+    std::size_t set;
+  };
+  TreeSets sets{.setOf = {}, .position = {}, .sizes = {0}};
+  sets.setOf.reserve(items.size());
+  sets.position.reserve(items.size());
+  sets.sizes.reserve(items.size() + 1);
+  std::vector<Around> around{{.parentDepth = -1, .set = 0}};
+  for (const TreeItem& item : items) {
+    while (around.size() > 1 && around.back().parentDepth >= item.depth) {
+      around.pop_back();
+    }
+    const std::size_t set = around.back().set;
+    sets.setOf.push_back(set);
+    sets.position.push_back(++sets.sizes[set]);
+    around.push_back({.parentDepth = item.depth, .set = sets.sizes.size()});
+    sets.sizes.push_back(0);
+  }
+  return sets;
+}
+
 std::optional<AccessDescription> describeTree(flecs::entity tree, AccessBuild& /*build*/) {
   return accessGroup(tree, AccessRole::Tree);
 }
 
-std::optional<AccessDescription> describeTreeRow(flecs::entity e, AccessBuild& /*build*/) {
+std::optional<AccessDescription> describeTreeRow(flecs::entity e, AccessBuild& build) {
   const TreeRow& row = e.get<TreeRow>();
   const TreeView* tree = widgetOf<TreeView>(e.parent());
   const TreeItem* item = tree != nullptr ? itemAt(tree->items, row.index) : nullptr;
@@ -722,9 +754,12 @@ std::optional<AccessDescription> describeTreeRow(flecs::entity e, AccessBuild& /
     return std::nullopt;
   }
   const auto index = static_cast<std::size_t>(row.index);
+  const TreeSets& sets = build.once<TreeSets>(e.parent(), [&] { return treeSets(tree->items); });
   AccessDescription d = accessPressed(e, AccessRole::TreeItem, item->label);
   d.node.selected = tree->selected == item->key;
   d.node.level = item->depth + 1;
+  d.node.setPosition = sets.position[index];
+  d.node.setSize = sets.sizes[sets.setOf[index]];
   if (hasChildrenAt(tree->items, index)) {
     d.node.expanded = treeExpanded(*tree, item->key);
   }
@@ -861,7 +896,7 @@ void updateTreeView(flecs::entity tree) {
       wanted.keep.push_back(*key);
     }
   }
-  if (!slots.all()) {
+  if (!slots.all() && !accessConnected(tree.world())) {  // else a node would become another item
     wanted.reuse = RowReuse::ForOtherItems;
   }
   const VirtualRows made = buildVirtualRows(

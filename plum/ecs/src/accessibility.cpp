@@ -24,10 +24,13 @@ using namespace detail;  // AccessKind and what goes with it (access_kinds.hpp)
 
 namespace {
 
-// World singleton: the kinds added to the world.
+// World singletons: the kinds added to the world, and whether a screen reader is connected.
 struct AccessKinds {
   std::vector<AccessKind> kinds;
   std::vector<std::string (*)(flecs::entity)> help;
+};
+struct AccessConnection {
+  bool connected{false};
 };
 
 // Where the entity is, in window pixels: its upright bounds.
@@ -153,7 +156,9 @@ class TreeBuilder {
     }
     std::optional<AccessDescription> description = describe(e, kind, build_);
     const Accessible* accessible = e.try_get<Accessible>();
-    if (!description && accessible != nullptr && accessible->role != AccessRole::Unknown) {
+    if (!description && accessible != nullptr &&
+        (accessible->role != AccessRole::Unknown || accessible->live != AccessLive::Off)) {
+      // A live region has to be a node: a group, unless the application says what it is.
       description = AccessDescription{AccessNode{.id = e.id(), .role = AccessRole::Group}, false};
     }
     if (!description) {
@@ -169,6 +174,7 @@ class TreeBuilder {
         node.name = accessible->name;
       }
       node.description = accessible->description;
+      node.live = accessible->live;
     }
     if (node.description.empty() && kinds_ != nullptr) {
       for (const auto help : kinds_->help) {
@@ -303,6 +309,17 @@ void detail::addAccessHelp(flecs::world& world, std::string (*help)(flecs::entit
   }
 }
 
+void detail::setAccessConnected(flecs::world& world, bool connected) {
+  if (connected != accessConnected(world)) {
+    world.set<AccessConnection>({connected});
+  }
+}
+
+bool detail::accessConnected(const flecs::world& world) {
+  const AccessConnection* connection = world.try_get<AccessConnection>();
+  return connection != nullptr && connection->connected;
+}
+
 std::vector<AccessNode> buildAccessTree(flecs::entity root, float contentScale, flecs::entity focused,
                                         std::uint64_t* focusNode) {
   PLUM_ZONE_SCOPED;
@@ -394,15 +411,20 @@ std::string describeAccessNode(const AccessNode& node) {
 
 void registerAccessibilityComponents(flecs::world& world) {
   world.component<Accessible>();
+  if (!world.has<AccessConnection>()) {
+    world.set<AccessConnection>({});
+  }
 }
 
 void detail::describeAccessibility(flecs::world& world) {
   as<AccessRole>(world, kValue);
+  as<AccessLive>(world, kValue);
   as<Accessible>(world, kEditable)
       .member(&Accessible::role, "role")
       .member(&Accessible::name, "name")
       .member(&Accessible::description, "description")
-      .member(&Accessible::hidden, "hidden");
+      .member(&Accessible::hidden, "hidden")
+      .member(&Accessible::live, "live");
   inGroup<Accessible>(world, ComponentGroup::Other);
 }
 

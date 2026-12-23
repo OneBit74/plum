@@ -18,7 +18,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` No real browser/mobile GPU test (see 2.7).
       - `P2` No Wayland build; the Windows build never ran on a real PC (see 2.7).
    3. *Bugs* (found by reading the code, 2026-12-23):
-      - `P2` Accessibility: the window's node has its title only until the first update (`TreeBuilder` makes node 0 without a name; the web's `toJson` fills it in).
       - `P2` Accessibility: the adapter's handlers write plain members and ask GLFW; on Linux AccessKit calls them from other threads, so this comes before the Linux adapter (3.1).
    4. *Splitting `plum/ecs`* (owner, 2026-12-22): about half of the engine's code is one CMake target, in layers kept by a test (`ecs_layers`: core, services, widgets and templates, `UiSystem`), with descriptions, screen-reader kinds and saved state registered in the world. Open:
       1. `P2` Separate targets, e.g. `plum_ui_core`, `plum_widgets`, `plum_templates` (names and cut open), so that a program can leave out templates or widgets. `areas.cpp` names the areas for `registerReflection` (also for worlds without a `UiSystem`): that list has to come from the program's targets then. `UiSystem` names every feature in its constructor and in `update`: it needs optional steps, as the dev tools have, with their order still explicit (no general plugin system). Best done with embedding in games (3.2), which shows the cut that is needed.
@@ -27,7 +26,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Tree view: multi-selection (Ctrl/Shift).
       - `P2` Tree view: moving an item by keyboard (and an accessible equivalent of the drag).
       - `P2` Tree view: expand and collapse as screen-reader actions (AccessKit has `Expand`/`Collapse`; now only Click).
-      - `P2` Tree view: screen readers in a virtualized tree (only the rows that exist are reported; AccessKit has set size and position in set).
+      - `P2` Tree view: screen readers past the last row that exists in a virtualized tree (rows tell their place among all items; going on needs the scroll actions, 3.1).
+      - `P2` Tree view: the size of an item's set on Windows and Linux (AccessKit reads it from the node around the items, and all rows are direct children of the tree; the web and the engine's node have it per item).
       - `P3` Tree view: persisting expanded items and selection (`Persist`).
       - `P3` Tree view: item icons.
       - `P3` Keys pressed in the frame a context menu opens go to the old focus (the popup takes focus a frame later).
@@ -99,7 +99,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Accessibility: Windows and Linux adapters (`accesskit_windows_subclassing_adapter_new` on the HWND, `accesskit_unix_adapter_new`).
       - `P2` Accessibility: text runs for character-wise reading of text fields.
       - `P2` Accessibility: scroll actions.
-      - `P2` Accessibility: live regions for status text.
+      - `P2` Accessibility: hearing a live region with VoiceOver and in a browser (Gallery, Screen reader page).
       - `P2` Accessibility: a check with a screen reader in Safari and Chrome (Firefox done; CI checks Chromium's tree).
       - `P3` Accessibility: editing text fields through the page's elements (mobile screen readers type into the focused element).
       - `P2` Directional focus navigation (arrow keys and gamepad move to the nearest control in that direction, in `FocusManager` next to the Tab order).

@@ -63,6 +63,8 @@ class NativeWindowHost {
   /// Applies the requests of every window's screen reader; whether there were any.
   bool applyAccessRequests(const flecs::world& world);
   void sendAccessTrees(const flecs::world& world);
+  /// Whether a screen reader is connected to one of the windows.
+  [[nodiscard]] bool accessConnected() const;
   /// Each window's scene into its surface; then the surface before is current again.
   void draw(const flecs::world& world, IRenderer& renderer);
 

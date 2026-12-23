@@ -88,4 +88,14 @@ inline AccessDescription accessGroup(flecs::entity e, AccessRole role, std::stri
 /// The first text in `e`'s subtree (depth first, skipping hidden parts).
 std::string firstText(flecs::entity e);
 
+// --- Whether anyone listens ---
+
+/// Set by UiSystem before anything is updated: whether a screen reader is connected to one of
+/// its windows.
+void setAccessConnected(flecs::world& world, bool connected);
+/// While true, a node's entity must not become another item: nodes are known by their entity,
+/// so what the screen reader stands on would silently change. Widgets that would reuse an
+/// entity for another item make a new one instead.
+[[nodiscard]] bool accessConnected(const flecs::world& world);
+
 }  // namespace plum::detail

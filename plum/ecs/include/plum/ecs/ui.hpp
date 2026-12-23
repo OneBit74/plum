@@ -163,7 +163,7 @@ class UiSystem {
   /// infinity: only on input), from what this update saw moving (see requestFrame()), or 0
   /// when a State changed after the bindings ran (code between update() and draw()).
   /// Forgets the requests. Pass it on: `app.requestFrameIn(ui.nextFrameIn(world))`.
-  [[nodiscard]] static float nextFrameIn(flecs::world world);
+  [[nodiscard]] static float nextFrameIn(const flecs::world& world);
 
   /// Connects screen readers (null: none). While `access` is active, update() applies
   /// its requests with the frame's input and sends the changed parts of the accessibility
@@ -221,6 +221,7 @@ class UiSystem {
   static bool endInput(std::vector<Frame>& frames);
   static void placeFollowers(flecs::world& world);
   static void updateTextInput(std::vector<Frame>& frames);
+  [[nodiscard]] bool accessConnected() const;
   void sendAccessTrees(flecs::entity root, IRenderer& renderer);
   void saveSettings(flecs::world& world, float seconds);
   // Dev tools' own layout roots, if any (setDevRoots).

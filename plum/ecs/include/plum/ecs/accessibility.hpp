@@ -23,6 +23,10 @@ struct Accessible {
   std::string name{};                    // empty: keep the name the engine finds
   std::string description{};             // empty: the entity's Tooltip text, if any
   bool hidden{false};                    // leave the entity and its subtree out (decoration)
+  /// Speak its text, and that of what is in it, when it changes: for a status line or an
+  /// error message (Polite), never on by itself. An entity without a role becomes a group.
+  /// Set it before the change that is to be heard.
+  AccessLive live{AccessLive::Off};
 };
 
 /// The accessibility tree under `root`: the window node (id kAccessWindowNode, its children
