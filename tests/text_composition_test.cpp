@@ -20,6 +20,7 @@
 #include "fake_windows.hpp"
 #include "text_input.hpp"
 #include "ui_fixture.hpp"
+#include "xim_preedit.hpp"
 
 namespace {
 
@@ -69,6 +70,125 @@ TEST(TextInputTest, KeysTheInputMethodUsedAreTakenOutOrFollowTheText) {
   EXPECT_EQ(events, (std::vector<InputEvent>{before, released, CompositionEvent{}, TextEvent{U'x'}, left}));
   detail::settleKeyPresses(events, 99, true);  // nothing after that
   EXPECT_EQ(events.size(), 5U);
+}
+
+// What X11's input methods tell: changes of a text kept here, counted in characters.
+class XimPreeditTest : public ::testing::Test {
+ protected:
+  using Feedback = detail::XimPreedit::Feedback;
+  static constexpr Feedback kPlain = 2;  // XIMUnderline
+  static constexpr Feedback kTarget = detail::XimPreedit::kReverse;
+
+  void draw(int first, int removed, std::u32string_view text, int caret, const std::vector<Feedback>& feedback = {}) {
+    preedit.draw(first, removed, text, feedback, caret, events);
+  }
+  std::vector<InputEvent> take() { return std::exchange(events, {}); }
+
+  detail::XimPreedit preedit;
+  std::vector<InputEvent> events;
+};
+
+TEST_F(XimPreeditTest, ChangesAreCountedInCharactersAndReportedInBytes) {
+  preedit.clear(events);
+  EXPECT_TRUE(events.empty());  // it starts: nothing to show yet
+  draw(0, 0, U"a\u304B\U00020BB7", 2);
+  EXPECT_EQ(take(), (std::vector<InputEvent>{CompositionEvent{"a\xE3\x81\x8B\xF0\xA0\xAE\xB7", 4}}));
+  draw(1, 1, U"\u00E9x", 4);  // in the middle: one character gives way to two
+  EXPECT_EQ(take(), (std::vector<InputEvent>{CompositionEvent{"a\xC3\xA9x\xF0\xA0\xAE\xB7", 8}}));
+  draw(1, 2, {}, 1);  // a deletion
+  EXPECT_EQ(take(), (std::vector<InputEvent>{CompositionEvent{"a\xF0\xA0\xAE\xB7", 1}}));
+  draw(1, 0, {}, 1);  // no change: no event
+  EXPECT_TRUE(events.empty());
+  draw(0, 2, {}, 0);
+  preedit.clear(events);  // over
+  EXPECT_EQ(take(), (std::vector<InputEvent>{CompositionEvent{}}));
+}
+
+TEST_F(XimPreeditTest, PositionsOutsideTheTextAreMovedIntoIt) {
+  draw(5, 9, U"ab", 7);
+  EXPECT_EQ(take(), (std::vector<InputEvent>{CompositionEvent{"ab", 2}}));
+  draw(-1, -3, U"c", -2);
+  EXPECT_EQ(take(), (std::vector<InputEvent>{CompositionEvent{"cab", 0}}));
+  draw(1, 99, U"", 1);
+  EXPECT_EQ(take(), (std::vector<InputEvent>{CompositionEvent{"c", 1}}));
+  draw(0, 1, std::u32string{static_cast<char32_t>(0xD800)}, 1);  // no character
+  EXPECT_EQ(take(), (std::vector<InputEvent>{CompositionEvent{"\xEF\xBF\xBD", 3}}));
+}
+
+TEST_F(XimPreeditTest, TheFeedbackTellsTheClauseBeingConverted) {
+  draw(0, 0, U"\u304B\u306Ab", 0, {kPlain, kTarget, kTarget});
+  EXPECT_EQ(take(), (std::vector<InputEvent>{CompositionEvent{.text = "\xE3\x81\x8B\xE3\x81\xAA"
+                                                                      "b",
+                                                              .caret = 0,
+                                                              .clauseStart = 3,
+                                                              .clauseEnd = 7}}));
+  const std::vector<Feedback> firstOnly{detail::XimPreedit::kHighlight | kPlain, kPlain, kPlain, kTarget};
+  preedit.mark(0, firstOnly, 1, events);  // the text stays; one too many is left out
+  EXPECT_EQ(take(), (std::vector<InputEvent>{CompositionEvent{.text = "\xE3\x81\x8B\xE3\x81\xAA"
+                                                                      "b",
+                                                              .caret = 3,
+                                                              .clauseStart = 0,
+                                                              .clauseEnd = 3}}));
+  draw(0, 1, U"xy", 2, {kTarget});  // less feedback than text: the rest is plain
+  EXPECT_EQ(take(), (std::vector<InputEvent>{CompositionEvent{.text = "xy\xE3\x81\xAA"
+                                                                      "b",
+                                                              .caret = 2,
+                                                              .clauseStart = 0,
+                                                              .clauseEnd = 1}}));
+}
+
+TEST_F(XimPreeditTest, TheCaretMovesOnItsOwn) {
+  draw(0, 0, U"\u304Bab", 3);
+  take();
+  constexpr int kForward = 0;
+  constexpr int kBackward = 1;
+  constexpr int kUp = 4;
+  constexpr int kLineStart = 8;
+  constexpr int kLineEnd = 9;
+  constexpr int kAbsolute = 10;
+  EXPECT_EQ(preedit.moveCaret(kForward, 0, events), 3);  // at the end already
+  EXPECT_EQ(preedit.moveCaret(kUp, 0, events), 3);       // one line
+  EXPECT_TRUE(events.empty());
+  EXPECT_EQ(preedit.moveCaret(kAbsolute, 1, events), 1);
+  EXPECT_EQ(take(), (std::vector<InputEvent>{CompositionEvent{"\xE3\x81\x8B"
+                                                              "ab",
+                                                              3}}));
+  EXPECT_EQ(preedit.moveCaret(kBackward, 0, events), 0);
+  EXPECT_EQ(preedit.moveCaret(kBackward, 0, events), 0);
+  EXPECT_EQ(preedit.moveCaret(kLineEnd, 0, events), 3);
+  EXPECT_EQ(preedit.moveCaret(kLineStart, 0, events), 0);
+  EXPECT_EQ(preedit.moveCaret(kForward, 0, events), 1);
+}
+
+TEST_F(XimPreeditTest, AcceptedTextEndsTheCompositionFirst) {
+  EXPECT_TRUE(preedit.accept(U"a", events));  // nothing composed
+  EXPECT_TRUE(events.empty());
+  draw(0, 0, U"ab", 2);
+  take();
+  EXPECT_TRUE(preedit.accept(U"a", events));
+  EXPECT_EQ(take(), (std::vector<InputEvent>{CompositionEvent{}}));
+  draw(0, 2, U"b", 1);  // the input method goes on with the rest
+  EXPECT_EQ(take(), (std::vector<InputEvent>{CompositionEvent{"b", 1}}));
+}
+
+TEST_F(XimPreeditTest, WhatWasCancelledIsNotAcceptedAfterAll) {
+  draw(0, 0, U"ab", 2);
+  take();
+  preedit.cancel();
+  EXPECT_FALSE(preedit.composing());
+  EXPECT_FALSE(preedit.accept(U"ab", events));
+  EXPECT_TRUE(preedit.accept(U"ab", events));  // once
+  draw(0, 2, {}, 0);                           // the input method clears it late
+  preedit.clear(events);
+  EXPECT_TRUE(events.empty());
+  // Other text, or a new composition, is accepted.
+  draw(0, 0, U"x", 1);
+  preedit.cancel();
+  EXPECT_TRUE(preedit.accept(U"y", events));
+  draw(0, 0, U"x", 1);
+  preedit.cancel();
+  draw(0, 0, U"x", 1);
+  EXPECT_TRUE(preedit.accept(U"x", events));
 }
 
 class TextCompositionTest : public testing_support::UiFixture {

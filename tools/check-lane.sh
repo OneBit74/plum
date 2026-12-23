@@ -48,7 +48,7 @@ case "$lane" in
         changed+=("$file")
       fi
     done < <(git diff --name-only -z --diff-filter=d "$base" HEAD -- '*.cpp' '*.hpp' ':!template' ':!tests/package' ':!*win32*' \
-      ':!*_web.cpp' ':!*/web_files.cpp' ':!*_x11.*' ':!tests/gpu/x11_drop.cpp' ':!*/accessibility_unix.cpp')
+      ':!*_web.cpp' ':!*/web_files.cpp' ':!*_x11.*' ':!tests/gpu/x11_drop.cpp' ':!tests/xim' ':!*/accessibility_unix.cpp')
     echo "check: note: ${#changed[@]} files changed since $(git rev-parse --short "$base")"
     if [[ ${#changed[@]} == 0 ]]; then
       exit 0
@@ -145,6 +145,14 @@ case "$lane" in
     export ATSPI_DBUS
     in_shell default dev '
       "$XVFB_RUN" -a -s "-screen 0 1280x1024x24 -noreset" tools/atspi-test.sh "$PWD/build/debug"'
+    # Input methods: a small one with the library that Fcitx uses (an input of this test only).
+    nix build --inputs-from . nixpkgs#xcb-imdkit --out-link "$profiles/xcb-imdkit"
+    nix build --inputs-from . nixpkgs#libxcb.dev --out-link "$profiles/libxcb"
+    nix build --inputs-from . nixpkgs#libxcb.out --out-link "$profiles/libxcb-lib"
+    export XCB_IMDKIT="$profiles/xcb-imdkit" XCB_DEV="$profiles/libxcb-dev" XCB="$profiles/libxcb-lib"
+    in_shell default dev '
+      "$XVFB_RUN" -a -s "-screen 0 1280x1024x24 -noreset" \
+        tools/xim-test.sh "$PWD/build/debug/tests/plum_xim_tests" "$PWD/build/debug/xim-test"'
     # Real windows need a window manager for frames, maximizing and full screen. The tests start
     # when it is ready: openbox drops what windows ask of it while it starts. It goes with its
     # X server.

@@ -222,6 +222,15 @@ if(PLUM_BUILD_GPU_TESTS OR (WIN32 AND CMAKE_CROSSCOMPILING_EMULATOR))
   set_tests_properties(window_system PROPERTIES LABELS gpu TIMEOUT 120 RESOURCE_LOCK window)
 endif()
 
+# Input methods on X11: needs one of the tests' own, which tools/xim-test.sh compiles and starts
+# (the `linux` lane).
+if(PLUM_BUILD_GPU_TESTS AND UNIX AND NOT APPLE)
+  add_executable(plum_xim_tests xim/xim_test.cpp)
+  target_include_directories(plum_xim_tests PRIVATE ${PROJECT_SOURCE_DIR}/plum/platform/src)
+  target_link_libraries(plum_xim_tests PRIVATE plum_platform glfw X11 GTest::gtest_main)
+  plum_target_defaults(plum_xim_tests)
+endif()
+
 # AccessKit's adapter as AppKit sees it: a real window, no GPU.
 if(PLUM_BUILD_GPU_TESTS AND APPLE AND PLUM_ACCESSKIT AND TARGET accesskit::accesskit)
   add_executable(plum_accessibility_tests gpu/accessibility_macos_test.cpp)

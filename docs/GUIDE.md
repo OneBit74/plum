@@ -387,7 +387,7 @@ Builds and tests a commit on a Mac, without any hosted service:
 |---|---|
 | `mac` | the debug preset with all tests, the GPU tests on Metal included; fails if a GPU test skipped itself |
 | `tidy` | clang-tidy (`.clang-tidy`) on the C++ files changed since `origin/main` (not `template/` and the Windows-only sources, nor those where only the licence line did); findings are errors |
-| `linux` | GCC 16 and all tests in a Linux VM (ARM); the GPU tests with Vulkan in software (Mesa), the window tests with a window manager (openbox), a window read and used over AT-SPI (`tools/atspi-test.sh`) |
+| `linux` | GCC 16 and all tests in a Linux VM (ARM); the GPU tests with Vulkan in software (Mesa), the window tests with a window manager (openbox), a window read and used over AT-SPI (`tools/atspi-test.sh`), typing with an input method (`tools/xim-test.sh`) |
 | `web` | the web build, the installed web package, the browser tests, once more with slow frames |
 | `windows` | the Windows cross build and its tests in Wine |
 | `portable` | the x86_64 Linux packages for other distributions, installed and tested in Debian 12 and 13 containers |
@@ -2108,7 +2108,7 @@ Chinese, Japanese and Korean (and dead keys on macOS and the web) are typed thro
 system's input method, which shows text before it is accepted. A `TextField` draws that
 text underlined at its caret, in place of the selection, and the list of candidates opens
 next to it. The clause being converted has a line twice as thick, where the system tells
-which one it is (macOS, Windows, and browsers that select it, such as Chrome). Until it is accepted it is not in `text()` and there is no `TextChanged`;
+which one it is (macOS, Windows, X11, and browsers that select it, such as Chrome). Until it is accepted it is not in `text()` and there is no `TextChanged`;
 then it arrives like typed characters (`maxLength` and `accepts` apply). Keys the input
 method uses, such as the Enter that accepts, reach nobody. Pressing the mouse or leaving
 the field keeps what is shown.
@@ -2123,7 +2123,10 @@ arrives as `TextInput`. The font needs the characters: set fallbacks
 | Platform | |
 |---|---|
 | macOS, web, Windows | as described (Windows: not tried on a PC yet) |
-| Linux (X11) | accepted text arrives; the text being composed is not shown in the field |
+| Linux (X11) | as described where the input method lets programs show the text (IBus does; Fcitx 5 with "Use On The Spot Style" on in its "X Input Method Frontend" add-on, which is off at first). Otherwise it shows the text in its own window, next to the caret, and accepted text arrives. Not tried by hand yet |
+
+On X11 this needs GLFW with PLUM's patch (`nix/glfw-x11-preedit.patch`), which the nix shells
+and the portable Linux programs have; with another GLFW accepted text arrives.
 
 In code of your own that has no `UiSystem`: `IWindow::setTextInput(area)` turns input
 methods on (`area`: the caret, in logical pixels) or off, `CompositionEvent`s arrive among

@@ -8,7 +8,7 @@
   {"group": "Libraries", "name": "FreeType", "license": "FreeType License (its other choice is the GPL)", "texts": ["freetype-FTL.txt"], "archives": ["freetype"]},
   {"group": "Libraries", "name": "HarfBuzz, with ucdn and fasthash in it", "license": "Old MIT, ISC, MIT", "texts": ["harfbuzz.txt"], "archives": ["harfbuzz"]},
   {"group": "Libraries", "name": "libunibreak", "license": "Zlib", "texts": ["libunibreak.txt"], "archives": ["unibreak"]},
-  {"group": "Libraries", "name": "GLFW (Linux: with `nix/glfw-x11-wait-timeout.patch`), with SDL's gamepad list in it", "license": "Zlib", "texts": ["glfw.txt"], "platforms": ["macos", "linux", "windows"], "archives": ["glfw3"]},
+  {"group": "Libraries", "name": "GLFW (Linux: with `nix/glfw-x11-wait-timeout.patch` and `nix/glfw-x11-preedit.patch`), with SDL's gamepad list in it", "license": "Zlib", "texts": ["glfw.txt"], "platforms": ["macos", "linux", "windows"], "archives": ["glfw3"]},
   {"group": "Libraries", "name": "AccessKit (accesskit-c, with `nix/accesskit-size-of-set.patch`; Windows: also a change to the windows crate, `nix/accesskit-c-cross.nix`)", "license": "MIT (or Apache-2.0), parts BSD-3-Clause from Chromium", "texts": ["accesskit-MIT.txt", "accesskit-chromium.txt", "accesskit-AUTHORS.txt"], "platforms": ["macos", "linux", "windows"], "option": "accesskit", "archives": ["accesskit"]},
   {"group": "Libraries", "name": "Tracy", "license": "BSD-3-Clause", "texts": ["tracy.txt"], "platforms": ["macos", "linux", "windows"], "option": "profiling"},
   {"group": "Libraries", "name": "Slug shader code, ported in `plum/render/shaders/fs_text.sc`. Slug shader code Copyright 2017 by Eric Lengyel.", "license": "MIT", "texts": ["Slug-LICENSE-MIT.txt"]},
