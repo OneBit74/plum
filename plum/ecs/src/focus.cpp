@@ -112,6 +112,9 @@ void requestFocus(const flecs::world& world, flecs::entity target) {
 
 void registerFocusComponents(flecs::world& world) {
   world.component<NoFocusRing>();
+  world.component<detail::NotActivated>();
+  world.component<detail::FocusesParent>();
+  world.component<detail::FocusRingMargin>();
   world.component<FocusRequest>();
   if (!world.has<FocusRequest>()) {
     world.set<FocusRequest>({});
@@ -250,7 +253,10 @@ void FocusManager::update(flecs::entity root, std::span<const InputEvent> events
   // so do presses a modal blocks (nothing was hit).
   const bool blocked = modal.is_valid() && pointer != nullptr && !alive(pointer->pressTopmost());
   if (pointer != nullptr && pointer->pressedThisFrame() && !blocked && !keepsFocus(pointer->pressTopmost())) {
-    const flecs::entity target = pointer->pressTarget();
+    flecs::entity target = pointer->pressTarget();
+    if (alive(target) && target.has<detail::FocusesParent>()) {
+      target = target.parent();
+    }
     focus(alive(target) && target.has<Focusable>() ? target : flecs::entity{});
   }
 
@@ -332,7 +338,8 @@ void FocusManager::deliverKey(flecs::entity root, flecs::entity modal, const Key
   }
   const bool activates = key.action == KeyAction::Press &&
                          (key.key == Key::Enter || key.key == Key::Space) &&
-                         focused_.has<Interactive>() && !focused_.has<AcceptsText>();
+                         focused_.has<Interactive>() && !focused_.has<AcceptsText>() &&
+                         !focused_.has<detail::NotActivated>();
   if (activates && !handled && alive(focused_)) {  // a handler that used the key wins
     Click click{.modifiers = key.modifiers};
     bubble(focused_, click, modal);
@@ -423,6 +430,7 @@ void FocusManager::followStick(flecs::entity root, flecs::entity modal, std::spa
   if (pushed && gamepadsMoveFocus(root.world())) {
     padHeld_ = PadHeld{.direction = *pushed, .stick = true};
     movedByHeld_ = true;
+    emitUserAction(alive(focused_) ? focused_ : (modal.is_valid() ? modal : root));
     moveByGamepad(root, modal, *pushed, KeyAction::Press);
   }
 }
@@ -460,6 +468,10 @@ void FocusManager::updateRing(const flecs::world& world) {
     area = detail::focusArea(focused_);
     if (area) {
       radii = fitCornerRadii(glm::vec2{area->z, area->w}, cornerRadiiOf(focused_));
+      if (const auto* margin = focused_.try_get<detail::FocusRingMargin>()) {
+        *area += glm::vec4{-margin->size, margin->size * 2.0F};
+        radii = glm::mix(radii, radii + std::min(margin->size.x, margin->size.y), glm::greaterThan(radii, CornerRadii{0.0F}));
+      }
     }
   }
   if (!style.enabled || !area || focused_.has<NoFocusRing>()) {

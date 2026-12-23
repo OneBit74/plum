@@ -95,6 +95,20 @@ bool isInside(flecs::entity entity) {
   return false;
 }
 
+// Whether a widget `entity` is in uses a scrolling key itself.
+bool takenByWidget(flecs::entity entity, Key key) {
+  for (flecs::entity e = entity; alive(e); e = e.parent()) {
+    if (const auto* takes = e.try_get<detail::TakesScrollKeys>()) {
+      const bool sideways = key == Key::Left || key == Key::Right;
+      if (sideways ? takes->leftRight : isArrow(key) ? takes->upDown
+                                                     : takes->others) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 // Moves the offset (or, when smoothing, the animation target) to `destination`, clamped.
 // Returns whether anything changed.
 bool scrollTo(ScrollContainer& scroll, glm::vec2 destination, bool smooth) {
@@ -437,7 +451,6 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
     const flecs::entity modal = activeModal(root);
     std::erase_if(chain, [&](flecs::entity e) { return blockedByModal(e, modal); });
     const bool mac = shortcutStyleOf(root.world()) == ShortcutStyle::Mac;
-    const bool taken = focusAlive && isInside<detail::TakesScrollKeys>(focused);
     const FocusNavigation* navigation = root.world().try_get<FocusNavigation>();
     // The arrows move the focus instead, unless there is nothing that could take it.
     const bool arrowsMoveFocus =
@@ -460,7 +473,7 @@ void ScrollInteraction::update(flecs::entity root, const PointerState& pointer, 
         }
         pressed = pressed == Key::Up ? Key::Home : Key::End;
       }
-      if (taken && pressed != Key::Left && pressed != Key::Right) {
+      if (focusAlive && takenByWidget(focused, pressed)) {
         continue;
       }
       if (sidewaysTaken && (pressed == Key::Left || pressed == Key::Right || pressed == Key::Home || pressed == Key::End)) {

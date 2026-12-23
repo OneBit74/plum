@@ -19,6 +19,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "plum/platform/input.hpp"
 #include "plum/render/renderer.hpp"
 #include "entity_tree_walk.hpp"
 #include "widget_kind.hpp"
@@ -76,6 +77,29 @@ void onClick(flecs::entity e, Act act) {
     act(self);
   });
 }
+
+// --- Controls worked by the arrow keys (sliders, a color field, dividers) ---
+
+// How far the arrow keys and PageUp/PageDown go in a range without steps.
+inline constexpr float kKeyStep = 0.02F;
+inline constexpr float kKeyPage = 0.1F;
+
+// The arrow key in a control's own coordinates, as it is drawn: the axis that lies closest to
+// where the arrow points (0: x, 1: y) and whether it goes up (1) or down (-1) along it. On a
+// slider turned upright, Up or Down move the knob.
+struct LocalArrow {
+  int axis{0};
+  float sign{1.0F};
+};
+std::optional<LocalArrow> localArrow(flecs::entity e, Key key);
+// Whether a control's key handler looks at the event at all: a press or repeat without
+// Control, Alt or Super (those make shortcuts).
+bool adjusts(const KeyEvent& event);
+// Makes `e` a Tab stop that is adjusted by keys: Enter and Space do not click it.
+void makeAdjustable(flecs::entity e);
+// Keeps the containers around `e` from scrolling by the keys it uses: those along its own
+// `axes`, as it is drawn now, and the paging keys. Every frame, as it may turn.
+void keepKeysAlong(flecs::entity e, glm::bvec2 axes);
 
 // --- Popups (popup.cpp): dropdown lists, context menus, tooltips ---
 
@@ -188,6 +212,11 @@ void placeHandle(flecs::entity handle, const ResizeHandle& resize);
 
 // slider.cpp
 void setUpSlider(flecs::entity slider);
+// The user's new value: snapped to the step and clamped, announced by ValueChanged.
+void setSliderValue(flecs::entity slider, float value);
+// Moves it a step towards its maximum (`direction` 1) or minimum (-1), as an arrow key does, or
+// a larger one, as PageUp and PageDown do.
+void stepSlider(flecs::entity slider, float direction, bool large);
 void placeKnob(flecs::entity slider, const Slider& s);
 
 // dropdown.cpp
@@ -200,6 +229,17 @@ void setUpDropdown(flecs::entity dropdown);
 void updateDropdown(flecs::entity dropdown, const IRenderer& renderer);
 
 // color_picker.cpp
+// On the parts of a picker that are adjusted: which one it is.
+enum class ColorPart : std::uint8_t { Field,  // saturation and value
+                                      Hue,
+                                      Alpha };
+struct ColorPartOf {
+  flecs::entity picker{};
+  ColorPart part{ColorPart::Field};
+};
+// The user's change of one part, 0..1 (Field: saturation along x, value along y).
+glm::vec2 colorPartValue(const ColorPicker& picker, ColorPart part);
+void setColorPartValue(flecs::entity picker, ColorPart part, glm::vec2 value);
 void setUpColorPicker(flecs::entity picker);
 void updateColorPicker(flecs::entity picker);
 

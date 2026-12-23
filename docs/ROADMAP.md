@@ -98,7 +98,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Accessibility: hearing a live region with VoiceOver and in a browser (Gallery, Screen reader page).
       - `P2` Accessibility: a check with a screen reader in Safari and Chrome (Firefox done; CI checks Chromium's tree).
       - `P3` Accessibility: editing text fields through the page's elements (mobile screen readers type into the focused element).
-      - `P2` Sliders cannot take the focus: neither Tab, the arrow keys nor a gamepad reach them, and they have no keys to change the value (screen readers can).
       - `P2` Native windows: how owner windows stack and minimize on a real Windows and Linux desktop (the owner is set and tested in Wine; needs hardware).
       - `P2` Native windows: checking with real drivers and on D3D that a window not drawn into keeps its picture while another presents (`WindowContentTest` checks it with software Vulkan and OpenGL on X11; needs hardware).
       - `P2` Native windows: unplugging a monitor with windows on it, by hand (needs hardware: a second monitor).

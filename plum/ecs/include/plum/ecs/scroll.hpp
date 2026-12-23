@@ -112,10 +112,16 @@ namespace detail {
 /// Draggable): the containers around it scroll at their edges as for Dragging.
 struct ScrollsAtEdges {};
 
-/// Tag on a widget that moves in itself by Up, Down, PageUp, PageDown, Home and End (a
-/// ListView): while the focus is in it, the containers around it do not scroll by those keys
-/// too. The widget scrolls to where it goes.
-struct TakesScrollKeys {};
+/// On a widget that uses some of the scrolling keys itself: while the focus is in it, the
+/// containers around it do not scroll by those too. As it stands, a widget with rows (a
+/// ListView, which scrolls to where it goes); a slider takes the arrows along its axis.
+struct TakesScrollKeys {
+  bool upDown{true};
+  bool leftRight{false};
+  bool others{true};  // PageUp, PageDown, Home, End
+
+  friend bool operator==(const TakesScrollKeys&, const TakesScrollKeys&) = default;
+};
 
 /// Tag on a container that scrolls sideways along with another one (a table's header, with its
 /// rows): a plain wheel does not turn it, and inside it Left, Right, Home and End belong to the

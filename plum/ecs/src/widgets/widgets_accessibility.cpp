@@ -6,12 +6,14 @@
 
 #include <algorithm>
 #include <cmath>
+#include <format>
 #include <optional>
 #include <string>
 #include <utility>
 #include <vector>
 
 #include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/widgets.hpp"
 
@@ -170,10 +172,43 @@ Description describeDropdown(flecs::entity e, AccessBuild& /*build*/) {
   return d;
 }
 
+// Its parts and the hex entry are nodes in it.
 Description describeColorPicker(flecs::entity e, AccessBuild& /*build*/) {
   const ColorPicker& picker = e.get<ColorPicker>();
-  AccessDescription d = accessLeaf(e, AccessRole::ColorWell);
+  AccessDescription d = accessGroup(e, AccessRole::ColorWell);
   d.node.value = colorToHex(picker.color, picker.alpha);
+  return d;
+}
+
+float colorPartScale(ColorPart part) { return part == ColorPart::Hue ? 360.0F : 100.0F; }
+
+Description describeColorPart(flecs::entity e, AccessBuild& /*build*/) {
+  const ColorPartOf& of = e.get<ColorPartOf>();
+  const ColorPicker* picker = widgetOf<ColorPicker>(of.picker);
+  if (picker == nullptr) {
+    return std::nullopt;
+  }
+  const glm::vec2 value = colorPartValue(*picker, of.part);
+  const float scale = colorPartScale(of.part);
+  AccessDescription d = adjustable(e, AccessRole::Slider);
+  switch (of.part) {
+    case ColorPart::Field: {
+      d.node.name = "Saturation and brightness";
+      const glm::ivec2 percent{glm::round(value * 100.0F)};
+      d.node.value = std::format("{} %, {} %", percent.x, percent.y);
+      break;
+    }
+    case ColorPart::Hue:
+      d.node.name = "Hue";
+      break;
+    case ColorPart::Alpha:
+      d.node.name = "Opacity";
+      break;
+  }
+  d.node.number = std::round(value.x * scale);
+  d.node.minimum = 0.0;
+  d.node.maximum = scale;
+  d.node.step = kKeyStep * scale;
   return d;
 }
 
@@ -210,11 +245,48 @@ std::optional<float> stepOf(const AccessActionRequest& request) {
   }
 }
 
-// A slider's or number field's new value: clamped, snapped to its step, announced as the
+bool actOnSlider(flecs::entity e, const AccessActionRequest& request) {
+  if (const std::optional<float> direction = stepOf(request)) {
+    stepSlider(e, *direction, e.get<Slider>().step <= 0.0F);
+    return true;
+  }
+  if (request.action == AccessAction::SetValue && request.number) {
+    setSliderValue(e, static_cast<float>(*request.number));
+    return true;
+  }
+  if (request.action == AccessAction::Click) {  // no place on it is meant
+    requestFocus(e.world(), e);
+    return true;
+  }
+  return false;
+}
+
+// The field: its saturation, the brightness only by the keys.
+bool actOnColorPart(flecs::entity e, const AccessActionRequest& request) {
+  const ColorPartOf of = e.get<ColorPartOf>();
+  const ColorPicker* picker = widgetOf<ColorPicker>(of.picker);
+  if (picker == nullptr) {
+    return true;
+  }
+  glm::vec2 value = colorPartValue(*picker, of.part);
+  if (const std::optional<float> direction = stepOf(request)) {
+    value.x += *direction * kKeyStep;
+  } else if (request.action == AccessAction::SetValue && request.number) {
+    value.x = static_cast<float>(*request.number) / colorPartScale(of.part);
+  } else if (request.action == AccessAction::Click) {
+    requestFocus(e.world(), e);
+    return true;
+  } else {
+    return false;
+  }
+  setColorPartValue(of.picker, of.part, value);
+  return true;
+}
+
+// A number field's new value: clamped, snapped to its step, announced as the
 // user's own changes are (ValueChanged).
-template <typename C>
 void setNumber(flecs::entity e, float value) {
-  C& c = e.ensure<C>();
+  NumberField& c = e.ensure<NumberField>();
   value = std::clamp(value, c.min, c.max);
   if (c.step > 0.0F) {
     value = std::clamp(c.min + std::round((value - c.min) / c.step) * c.step, c.min, c.max);
@@ -223,23 +295,22 @@ void setNumber(flecs::entity e, float value) {
     return;
   }
   c.value = value;
-  e.modified<C>();
+  e.modified<NumberField>();
   e.emit<ValueChanged>({value});
 }
 
-template <typename C>
 bool actOnNumber(flecs::entity e, const AccessActionRequest& request) {
   if (const std::optional<float> direction = stepOf(request)) {
-    const C& c = e.get<C>();
+    const NumberField& c = e.get<NumberField>();
     float step = c.step;
     if (step <= 0.0F) {
       step = std::isfinite(c.max - c.min) ? (c.max - c.min) / 10.0F : 1.0F;
     }
-    setNumber<C>(e, c.value + (*direction * step));
+    setNumber(e, c.value + (*direction * step));
     return true;
   }
   if (request.action == AccessAction::SetValue && request.number) {
-    setNumber<C>(e, static_cast<float>(*request.number));
+    setNumber(e, static_cast<float>(*request.number));
     return true;
   }
   return false;
@@ -285,13 +356,14 @@ void registerWidgetAccess(flecs::world& world) {
   add<ToggleSwitch>(world, describeToggle);
   add<RadioGroup>(world, describeGroup<AccessRole::RadioGroup>);
   add<RadioOption>(world, describeRadioOption);
-  add<Slider>(world, describeSlider, actOnNumber<Slider>);
-  add<NumberField>(world, describeNumberField, actOnNumber<NumberField>);
+  add<Slider>(world, describeSlider, actOnSlider);
+  add<NumberField>(world, describeNumberField, actOnNumber);
   add<ProgressBar>(world, describeProgressBar);
   add<Dropdown>(world, describeDropdown);
   add<TabBar>(world, describeGroup<AccessRole::TabList>);
   add<Tab>(world, describeTab);
   add<ColorPicker>(world, describeColorPicker);
+  add<ColorPartOf>(world, describeColorPart, actOnColorPart);
   add<SplitDivider>(world, describeDivider, actOnDivider);
 }
 

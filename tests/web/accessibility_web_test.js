@@ -87,6 +87,12 @@ assert.equal(attrs(30).role, 'table'); assert.equal(attrs(30)['aria-rowcount'], 
 assert.equal(attrs(31).role, 'row'); assert.equal(attrs(31)['aria-rowindex'], '1');
 assert.equal(attrs(32).role, 'columnheader'); assert.equal(attrs(32)['aria-sort'], 'descending');
 assert.equal(attrs(34).role, 'cell'); assert.equal(attrs(34)['aria-colindex'], '1'); assert.equal(attrs(35).role, 'gridcell');
+// A color picker: a group with its parts, whose sliders say more than a number.
+a.apply({focus: 0, nodes: [node(0, 'Window', '', [36]), node(36, 'ColorWell', '', [37], {value: '#336699'}),
+  node(37, 'Slider', 'Saturation and brightness', [], {number: 67, minimum: 0, maximum: 100, value: '67 %, 60 %', focusable: true})]});
+assert.equal(attrs(36).role, 'group'); assert.equal(attrs(36)['aria-label'], '#336699');
+assert.equal(attrs(37).role, 'slider'); assert.equal(attrs(37)['aria-valuenow'], '67');
+assert.equal(attrs(37)['aria-valuetext'], '67 %, 60 %');
 // A live region stays one while it is written: aria-live is never taken away and put back,
 // and the same text is not written again.
 a.apply({focus: 0, nodes: [node(0, 'Window', '', [5, 40]), node(40, 'Label', 'Ready', [], {live: 'polite'})]});

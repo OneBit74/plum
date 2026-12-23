@@ -61,6 +61,52 @@ glm::vec3 hsvKeepingHue(glm::vec3 rgb, glm::vec3 previous) {
   return hsv;
 }
 
+// Arrow keys on a part, in its own coordinates; the paging keys go along the field's height or
+// the bar.
+void onPartKey(flecs::entity self, KeyInput& input) {
+  const ColorPartOf at = self.get<ColorPartOf>();
+  const bool field = at.part == ColorPart::Field;
+  if (!adjusts(input.event)) {
+    return;
+  }
+  glm::vec2 value = colorPartValue(at.picker.get<ColorPicker>(), at.part);
+  if (const std::optional<LocalArrow> arrow = localArrow(self, input.event.key)) {
+    if (!field && arrow->axis != 0) {
+      return;
+    }
+    value[arrow->axis] += arrow->sign * (arrow->axis == 1 ? -kKeyStep : kKeyStep);  // the value grows upwards
+  } else {
+    switch (input.event.key) {
+      case Key::PageUp:
+        value[field ? 1 : 0] += kKeyPage;
+        break;
+      case Key::PageDown:
+        value[field ? 1 : 0] -= kKeyPage;
+        break;
+      case Key::Home:
+        value.x = 0.0F;
+        break;
+      case Key::End:
+        value.x = 1.0F;
+        break;
+      default:
+        return;
+    }
+  }
+  input.handled = true;
+  setColorPartValue(at.picker, at.part, value);
+}
+
+void makeAdjustablePart(flecs::entity part, flecs::entity picker, ColorPart which) {
+  makeAdjustable(part);
+  part.set<ColorPartOf>({picker, which});
+  part.observe<PointerHeld>([picker, which](PointerHeld& held) {
+    const float size = picker.get<ColorPicker>().size;
+    setColorPartValue(picker, which, {held.local.x / size, 1.0F - (held.local.y / size)});
+  });
+  part.observe<KeyInput>([part](KeyInput& input) { onPartKey(part, input); });
+}
+
 // --- The parts, kept in `state` (the picker's own component) ---
 
 // Saturation (left to right) and value (top to bottom) for the current hue: white -> hue,
@@ -70,7 +116,6 @@ void makeField(flecs::entity picker, ColorPicker& state, const DrawOrder& order)
   state.field = part(picker, order)
                     .set<LayoutItem>({SizeRule::fixed(size), SizeRule::fixed(size)})
                     .set<GradientVisual>({})
-                    .add<Interactive>()
                     .add<TracksPointer>();
   styleCorners(state.field, ThemeRadius::Control);
   styleCorners(part(state.field, order).set<GradientVisual>({.from = {0, 0, 0, 0}, .to = {0, 0, 0, 1},
@@ -89,8 +134,9 @@ void makeHueBar(flecs::entity picker, ColorPicker& state, const DrawOrder& order
   const float size = state.size;
   state.hueBar = part(picker, order)
                      .set<LayoutItem>({SizeRule::fixed(size), SizeRule::fixed(kBarHeight)})
-                     .add<Interactive>()
+                     .set<FocusRingMargin>({{3, 2}})
                      .add<TracksPointer>();
+  styleCorners(state.hueBar, ThemeRadius::Control);  // for the focus ring; its track draws them
   const flecs::entity hueTrack = barTrack(state.hueBar, order, size);
   for (int i = 0; i < 6; ++i) {
     const float from = static_cast<float>(i) / 6.0F;
@@ -111,12 +157,13 @@ void makeAlphaBar(flecs::entity picker, ColorPicker& state, const DrawOrder& ord
   const float size = state.size;
   state.alphaBar = part(picker, order)
                        .set<LayoutItem>({SizeRule::fixed(size), SizeRule::fixed(kBarHeight)})
-                       .add<Interactive>()
+                       .set<FocusRingMargin>({{3, 2}})  // its marker reaches out
                        .add<TracksPointer>();
+  styleCorners(state.alphaBar, ThemeRadius::Control);
   const flecs::entity alphaTrack = barTrack(state.alphaBar, order, size);
   constexpr float kCell = 6.0F;
   for (int y = 0; y < 2; ++y) {
-    for (int x = 0; x * kCell < size; ++x) {
+    for (int x = 0; static_cast<float>(x) * kCell < size; ++x) {
       const float light = (x + y) % 2 == 0 ? 0.85F : 0.6F;
       part(alphaTrack, order)
           .set<Transform2D>({.position = {static_cast<float>(x) * kCell, static_cast<float>(y) * kCell}})
@@ -162,6 +209,39 @@ void applyHex(flecs::entity picker) {
 
 namespace detail {
 
+glm::vec2 colorPartValue(const ColorPicker& picker, ColorPart part) {
+  switch (part) {
+    case ColorPart::Field:
+      return {picker.hsv.y, picker.hsv.z};
+    case ColorPart::Hue:
+      return {picker.hsv.x, 0.0F};
+    case ColorPart::Alpha:
+      return {picker.color.a, 0.0F};
+  }
+  return glm::vec2{0.0F};
+}
+
+void setColorPartValue(flecs::entity picker, ColorPart part, glm::vec2 value) {
+  const ColorPicker now = picker.get<ColorPicker>();
+  value = glm::clamp(value, glm::vec2{0.0F}, glm::vec2{1.0F});
+  glm::vec3 hsv = now.hsv;
+  float alpha = now.color.a;
+  switch (part) {
+    case ColorPart::Field:
+      hsv = {hsv.x, value};
+      break;
+    case ColorPart::Hue:
+      hsv.x = std::min(value.x, 0.9999F);
+      break;
+    case ColorPart::Alpha:
+      alpha = value.x;
+      break;
+  }
+  if (hsv != now.hsv || alpha != now.color.a) {
+    pickerChanged(picker, hsv, alpha);
+  }
+}
+
 void setUpColorPicker(flecs::entity picker) {
   const DrawOrder order = picker.has<DrawOrder>() ? picker.get<DrawOrder>() : DrawOrder{};
   if (!picker.has<LayoutContainer>()) {
@@ -179,21 +259,10 @@ void setUpColorPicker(flecs::entity picker) {
   picker.modified<ColorPicker>();
   picker.add<ColorPickerReady>();
 
-  state.field.observe<PointerHeld>([picker](PointerHeld& held) {
-    const ColorPicker& now = picker.get<ColorPicker>();
-    const float s = std::clamp(held.local.x / now.size, 0.0F, 1.0F);
-    const float v = 1.0F - std::clamp(held.local.y / now.size, 0.0F, 1.0F);
-    pickerChanged(picker, {now.hsv.x, s, v}, now.color.a);
-  });
-  state.hueBar.observe<PointerHeld>([picker](PointerHeld& held) {
-    const ColorPicker& now = picker.get<ColorPicker>();
-    pickerChanged(picker, {std::clamp(held.local.x / now.size, 0.0F, 0.9999F), now.hsv.y, now.hsv.z}, now.color.a);
-  });
+  makeAdjustablePart(state.field, picker, ColorPart::Field);
+  makeAdjustablePart(state.hueBar, picker, ColorPart::Hue);
   if (alive(state.alphaBar)) {
-    state.alphaBar.observe<PointerHeld>([picker](PointerHeld& held) {
-      const ColorPicker& now = picker.get<ColorPicker>();
-      pickerChanged(picker, now.hsv, std::clamp(held.local.x / now.size, 0.0F, 1.0F));
-    });
+    makeAdjustablePart(state.alphaBar, picker, ColorPart::Alpha);
   }
   state.hex.observe<TextChanged>([picker] { applyHex(picker); });
   state.hex.observe<TextSubmitted>([picker] { applyHex(picker); });
@@ -201,6 +270,11 @@ void setUpColorPicker(flecs::entity picker) {
 
 void updateColorPicker(flecs::entity picker) {
   ColorPicker& p = picker.ensure<ColorPicker>();
+  keepKeysAlong(p.field, {true, true});
+  keepKeysAlong(p.hueBar, {true, false});
+  if (alive(p.alphaBar)) {
+    keepKeysAlong(p.alphaBar, {true, false});
+  }
   if (p.shown == p.color) {
     return;
   }

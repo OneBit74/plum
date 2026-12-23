@@ -99,6 +99,49 @@ void setLabel(flecs::entity label, const std::string& text) {
   }
 }
 
+std::optional<LocalArrow> localArrow(flecs::entity e, Key key) {
+  const bool sideways = key == Key::Left || key == Key::Right;
+  if (!sideways && key != Key::Up && key != Key::Down) {
+    return std::nullopt;
+  }
+  const int along = sideways ? 0 : 1;
+  const float way = key == Key::Right || key == Key::Down ? 1.0F : -1.0F;
+  const WorldTransform2D* world = e.try_get<WorldTransform2D>();
+  if (world == nullptr) {
+    return LocalArrow{.axis = along, .sign = way};
+  }
+  // How much of each of its axes points along the arrow; turned by 45 degrees both do, and it
+  // counts as not turned.
+  const auto part = [&](int axis) {
+    const glm::vec2 direction{world->matrix[axis]};
+    const float length = glm::length(direction);
+    return length > 0.0F ? direction[along] / length : 0.0F;
+  };
+  const float own = part(along);
+  const float other = part(1 - along);
+  const bool turned = std::abs(other) > std::abs(own) + 1e-3F;
+  return LocalArrow{.axis = turned ? 1 - along : along, .sign = (turned ? other : own) < 0.0F ? -way : way};
+}
+
+bool adjusts(const KeyEvent& event) {
+  return event.action != KeyAction::Release && !event.modifiers.control && !event.modifiers.alt && !event.modifiers.super;
+}
+
+void makeAdjustable(flecs::entity e) {
+  e.add<Interactive>().add<Focusable>().add<NotActivated>().set<TakesScrollKeys>({});
+}
+
+void keepKeysAlong(flecs::entity e, glm::bvec2 axes) {
+  TakesScrollKeys takes{.upDown = false, .leftRight = false};
+  for (const Key key : {Key::Right, Key::Down}) {
+    const std::optional<LocalArrow> arrow = localArrow(e, key);
+    (key == Key::Right ? takes.leftRight : takes.upDown) = arrow && axes[arrow->axis];
+  }
+  if (TakesScrollKeys* now = e.try_get_mut<TakesScrollKeys>(); now != nullptr && !(*now == takes)) {
+    *now = takes;
+  }
+}
+
 }  // namespace detail
 
 }  // namespace plum

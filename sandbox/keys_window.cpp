@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT-0
 // The Keys window (Settings > Keys...): what a pressed key is in the keyboard layout and where
-// it lies, and the arrow keys and gamepads moving the focus.
+// it lies, and the arrow keys and gamepads moving the focus and sliders.
 #include "sandbox.hpp"
 
 #include <string>
@@ -65,6 +65,25 @@ void watchGamepads(flecs::entity root) {
   });
 }
 
+// Sliders are worked by the keys too: the arrows along them (an upright one by Up and Down),
+// PageUp and PageDown, Home and End. The arrows across them move the focus on, or scroll.
+void sliders(flecs::entity row) {
+  const auto told = [](const char* name) {
+    return [name](ValueChanged& changed) { report("keys %s %.0f", name, changed.value); };
+  };
+  const flecs::entity column = spawn(row, LayoutContainer{.gap = 8});
+  makeLabel(column, "Sliders", 13.0F, ThemeColor::TextDim);
+  spawn(column, LayoutItem{SizeRule::fixed(90), SizeRule::fixed(6)}, Slider{.value = 5, .max = 10, .step = 1},
+        Anchor{"KeysSlider"})
+      .observe<ValueChanged>(told("slider"));
+  // Upright: a slider turned to the left, so that it grows upwards from the bottom of its place.
+  const flecs::entity place = spawn(row, LayoutContainer{.justify = LayoutJustify::End},
+                                    LayoutItem{SizeRule::fixed(14), SizeRule::fixed(96)});
+  spawn(place, Transform2D{.rotation = glm::radians(-90.0F)}, LayoutItem{SizeRule::fixed(90), SizeRule::fixed(6)},
+        Slider{.value = 5, .max = 10, .step = 1}, Anchor{"KeysUpright"})
+      .observe<ValueChanged>(told("upright slider"));
+}
+
 // Arrow keys as another way than Tab, tried on a field of buttons. The setting is the whole
 // world's: it works in every window.
 void arrowFocus(flecs::entity window) {
@@ -76,7 +95,8 @@ void arrowFocus(flecs::entity window) {
         self.world().get_world().ensure<FocusNavigation>().arrowKeys = t.on;
         report("arrow keys %s", t.on ? "move the focus" : "scroll");
       });
-  const flecs::entity field = spawn(window, LayoutContainer{.gap = 6});
+  const flecs::entity controls = spawn(window, LayoutContainer{.direction = LayoutDirection::Row, .gap = 24});
+  const flecs::entity field = spawn(controls, LayoutContainer{.gap = 6});
   for (int row = 0; row < 3; ++row) {
     const flecs::entity line = spawn(field, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6});
     for (int column = 0; column < 3; ++column) {
@@ -86,6 +106,7 @@ void arrowFocus(flecs::entity window) {
           .observe<Click>([number](Click&) { report("pad %d", number); });
     }
   }
+  sliders(controls);
 }
 
 }  // namespace

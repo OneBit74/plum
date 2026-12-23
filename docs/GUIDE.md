@@ -1820,7 +1820,7 @@ world.set<plum::FocusNavigation>({.arrowKeys = true});  // a game's menus
   and scaled ones too); nothing wraps at the edge. The controls are those Tab stops at: no
   hidden, disabled or `OutOfTabOrder` ones. With nothing focused, the first visible one takes it.
 - Controls that use an arrow themselves keep it: text fields, lists, trees, radio groups, tab
-  bars, menus, dropdowns; Tab leaves them. Your own do by setting `KeyInput::handled`.
+  bars, menus, dropdowns; Tab leaves them. Sliders keep the two along them, so the other two do. Your own do by setting `KeyInput::handled`.
 - It looks in the `ScrollContainer` around the focused control first, then in its window, then in
   everything. A control scrolled out of view there comes into view. A container without one in
   that direction scrolls instead, to its end, before the focus leaves it; elsewhere arrows no
@@ -3082,7 +3082,8 @@ place among all items, `TableView` a table (with a selection: a grid) with its n
 and columns, whose column headers say how they are sorted, and whose rows and cells tell their
 place, the dividers of a `SplitPane`
 splitters with their position in percent, `TextField` a text, multi-line or password input with its text
-(not for passwords) and placeholder, `ColorPicker` a color well with its hex value), a
+(not for passwords) and placeholder, `ColorPicker` a color well with its hex value, in it a slider
+for the saturation (its text says the brightness too), the hue and the opacity, and the hex entry), a
 `makeButton` button by its label, a `Modal` a modal dialog, a `makeWindow` window (a
 `StackingContext`) a group named by its title, a scroll container a scroll view, plain text a
 label, and anything else `Interactive` and `Focusable` a button named by its first text. A
@@ -3212,7 +3213,19 @@ plum::makeButton(row, "", {.role = plum::ThemeColor::Danger, .padding = glm::vec
 
 A horizontal slider. The entity is the track: give it a `LayoutItem` (e.g. grow × fixed 6);
 it gets a `BoxVisual` if it has none, and a knob child (tag `SliderKnob`). Drag the knob or
-click the track. Emits `ValueChanged{value}` on each change by the user.
+click the track. It takes the focus, by Tab too, and these keys:
+
+| Key | Does |
+|---|---|
+| Arrow keys along the slider | One `step`; without one, a fiftieth of the range. The knob goes where the arrow points. |
+| PageUp, PageDown | Up or down by a tenth of the range, in whole steps, at least two. |
+| Home, End | To `min` and `max`. |
+
+A gamepad's D-pad and stick are the arrow keys. The axis is the slider's as it is drawn: one
+turned upright (`Transform2D::rotation`) goes by Up and Down. The other two arrows are not its
+own: they scroll the container around it, or move the focus (`FocusNavigation`). The keys it uses scroll
+nothing, and Enter and Space do nothing to it. Emits `ValueChanged{value}` on each change by the
+user, whichever way it was made.
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
@@ -3247,8 +3260,8 @@ it sets the target's `LayoutItem` to fixed sizes along the enabled axes. Gets a
 
 Lays out its children (the *panes*) side by side, or stacked when `vertical`, filling the
 split, with a divider between each two. Dragging a divider (or focusing it with Tab and
-pressing the arrow keys along the axis, 16 px a press) shares the room between its two
-panes differently; the others keep their sizes. A double click on a divider gives every
+pressing the arrow keys along the axis, 16 px a press, PageUp or PageDown, 80 px, Home or End)
+shares the room between its two panes differently; the others keep their sizes. A double click on a divider gives every
 pane its original share back: the `ratios` the application set last, also when saved ones
 replaced them. The panes' sizes along the axis, without
 the dividers, stay in the proportions of `ratios` as the split is resized.
@@ -3513,7 +3526,9 @@ plum::spawn(window, plum::Dropdown{.options = {"Speakers", "Headphones", "HDMI"}
 
 A saturation/value field, a hue bar, an optional alpha bar (both with the theme's control
 corners), a swatch and a hex field (`#RRGGBB` / `#RRGGBBAA`). Drag in the field and bars, or type a hex value (Enter or a
-valid entry applies it). Emits `ColorChanged{color}` on each change by the user. Keeps its
+valid entry applies it). The field and the bars are Tab stops of their own: the arrow keys go
+by a fiftieth, PageUp and PageDown by a tenth (in the field up and down), Home and End to the
+ends (in the field left and right), as on a [`Slider`](#slider). Emits `ColorChanged{color}` on each change by the user. Keeps its
 hue through grey and black. The entity gets a column layout holding the parts; give it a
 `LayoutItem` (fit is fine). The parts are created after layout and laid out from the next
 frame.

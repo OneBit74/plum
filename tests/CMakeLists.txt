@@ -3,6 +3,7 @@ include(GoogleTest)
 
 add_executable(plum_tests
   accessibility_test.cpp
+  adjustable_controls_test.cpp
   animation_test.cpp
   bindings_test.cpp
   application_test.cpp

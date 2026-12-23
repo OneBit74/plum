@@ -722,6 +722,30 @@ TEST_F(SandboxTest, ArrowKeysMoveTheFocusOverTheKeysWindowsButtons) {
   expectReport("^pad 4$");
 }
 
+TEST_F(SandboxTest, TheKeysWindowsSlidersGoByTheKeysAlongThem) {
+  click("KeysOpen");
+  frames(2);
+  click("KeysPad9");
+  press(Key::Tab);
+  press(Key::Right);
+  expectReport("keys slider 6$");
+  press(Key::End);
+  expectReport("keys slider 10$");
+  press(Key::Tab);
+  press(Key::Up);
+  expectReport("keys upright slider 6$");
+  press(Key::PageDown);
+  expectReport("keys upright slider 4$");
+  click("KeysArrows");
+  click(at("KeysUpright", {0.6F, 0.0F}));  // near its upper end
+  expectReport("keys upright slider 8$");
+  press(Key::Down);
+  expectReport("keys upright slider 7$");
+  press(Key::Left);  // across it, the focus moves on
+  press(Key::Left);
+  expectReport("keys slider 9$");
+}
+
 TEST_F(SandboxTest, AGamepadWorksTheKeysWindow) {
   const auto button = [this](GamepadButton pressed) {
     window.updateGamepads(std::vector{Gamepad{.buttons = Gamepad::bit(pressed)}});
