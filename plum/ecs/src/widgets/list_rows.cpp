@@ -1,0 +1,632 @@
+// SPDX-License-Identifier: MPL-2.0
+// The rows of a State's items for what is in view, their selection and keyboard: what lists and
+// tables share (list_rows.hpp).
+#include "list_rows.hpp"
+
+#include <algorithm>
+#include <limits>
+#include <memory>
+#include <optional>
+#include <utility>
+#include <vector>
+
+#include "../double_click.hpp"
+#include "item_keys.hpp"
+#include "virtual_rows.hpp"
+#include "widget_parts.hpp"
+
+#include "plum/core/profiling.hpp"
+#include "plum/ecs/components.hpp"
+#include "plum/ecs/focus.hpp"
+#include "plum/ecs/frames.hpp"
+#include "plum/ecs/interaction.hpp"
+#include "plum/ecs/layout.hpp"
+#include "plum/ecs/list_view.hpp"
+#include "plum/ecs/scene.hpp"
+#include "plum/ecs/scroll.hpp"
+#include "plum/ecs/theme.hpp"
+
+namespace plum {
+
+using namespace detail;  // the shared helpers and per-type steps (widget_parts.hpp)
+
+namespace {
+
+constexpr float kHoverTint = 0.35F;  // of the selected rows' tint
+
+// Tag on the tint over a row's own box, under what is in the row.
+struct ListRowTint {};
+
+// On a row: which of the items with its key it shows, and what the list added to it.
+struct ListRowParts {
+  std::size_t nth{0};
+  flecs::entity tint{};      // valid while the list can be selected in
+  bool interactive{false};   // the list added Interactive
+  bool focusable{false};     // ... and Focusable
+  bool observed{false};      // its clicks (once: observers stay)
+};
+
+// What a list knows between updates. Behind a pointer: making rows moves components.
+struct ListData {
+  // What the rows were last built from.
+  const ListItems* items{nullptr};
+  std::uint64_t version{0};
+  ItemKeys keys;
+  ItemSelection selection;
+  std::vector<std::uint64_t> chosen;  // selection.keys, sorted
+  std::optional<std::size_t> currentSlot;
+  RowsInView view;
+  float rowHeight{0.0F};
+  bool fixedHeight{false};
+  std::size_t rows{0};
+  glm::vec4 tint{0.0F};
+  // Asked for since: the item whose row takes the focus, the one to scroll to.
+  std::optional<std::uint64_t> focus;
+  std::optional<std::uint64_t> reveal;
+  // The last click, for double clicks.
+  std::uint64_t clicked{0};
+  float clickedAt{-1.0F};
+};
+
+// On the widget (the list, the table), which outlives its rows.
+struct ListState {
+  std::shared_ptr<ListData> data;
+};
+// ... that has its rows in a part of it.
+struct ListRowsIn {
+  flecs::entity container{};
+};
+
+// (Shared: what handlers do may end the widget.)
+std::shared_ptr<ListData> dataOf(flecs::entity widget) {
+  const ListState* state = alive(widget) ? widget.try_get<ListState>() : nullptr;
+  return state != nullptr ? state->data : nullptr;
+}
+
+flecs::entity containerOf(flecs::entity widget) {
+  const ListRowsIn* in = widget.try_get<ListRowsIn>();
+  return in != nullptr && alive(in->container) ? in->container : widget;
+}
+
+flecs::entity widgetOfRows(flecs::entity container) {
+  return container.has<ListState>() ? container : container.parent();
+}
+
+// The selection in the widget's component; null: it has none (any more).
+ItemSelection* selectionOf(flecs::entity widget) {
+  if (ListView* list = widget.try_get_mut<ListView>()) {
+    return &list->selection;
+  }
+  return nullptr;
+}
+
+void markSelectionChanged(flecs::entity widget) {
+  if (widget.has<ListView>()) {
+    widget.modified<ListView>();
+  }
+}
+
+void emitSelectionChanged(flecs::entity widget, const ListData& data, std::uint64_t key) {
+  widget.emit<ListSelectionChanged>({.key = key, .index = data.keys.find(key).value_or(0)});
+}
+
+// Selects as `gesture` says, for the user: the item gets the focus, the application is told.
+void selectByUser(flecs::entity widget, ListData& data, std::uint64_t key, SelectionGesture gesture) {
+  ItemSelection* selection = selectionOf(widget);
+  const bool changed = selection != nullptr && selectItem(*selection, data.keys.all(), key, gesture);
+  data.focus = key;
+  markSelectionChanged(widget);
+  if (changed) {
+    emitSelectionChanged(widget, data, key);
+  }
+}
+
+void onRowClick(flecs::entity row, Click& click) {
+  const flecs::entity list = widgetOfRows(row.parent());
+  const std::shared_ptr<ListData> data = dataOf(list);
+  const ItemSelection* selection = data != nullptr ? selectionOf(list) : nullptr;
+  if (selection == nullptr || selection->mode == SelectionMode::None) {
+    return;
+  }
+  click.handled = true;
+  const auto [key, index] = row.get<ListRow>();
+  const SelectionGesture gesture = selectionGesture(click.modifiers, shortcutStyleOf(list.world()));
+  const float now = widgetSeconds(list.world());
+  const bool plain = gesture == SelectionGesture{};
+  const bool twice = plain && data->clicked == key && data->clickedAt >= 0.0F && now - data->clickedAt < kDoubleClickSeconds;
+  data->clicked = key;
+  data->clickedAt = twice || !plain ? -1.0F : now;
+  selectByUser(list, *data, key, gesture);
+  if (twice && alive(list)) {
+    list.emit<ListActivated>({.key = key, .index = index});
+  }
+}
+
+// Where the keyboard goes on from: the item focus is moving to, else the one whose row has
+// the focus or holds it, else the current one.
+std::optional<std::size_t> keyboardSlot(const ItemSelection& selection, const ListData& data, flecs::entity focusedRow) {
+  std::optional<std::uint64_t> key = data.focus;
+  if (!key && focusedRow.is_valid() && focusedRow.has<ListRow>()) {
+    key = focusedRow.get<ListRow>().key;
+  }
+  if (!key) {
+    key = currentItem(selection);
+  }
+  return key ? data.keys.find(*key) : std::nullopt;
+}
+
+// Where `key` leads from slot `at` (nullopt: nowhere yet); nullopt: it is no such key.
+std::optional<std::size_t> slotAfterKey(Key key, std::optional<std::size_t> at, const ListData& data) {
+  const std::size_t last = data.keys.size() - 1;
+  const std::size_t page = std::max<std::size_t>(data.view.page, 2) - 1;  // one row stays to go by
+  const std::size_t start = std::min(data.view.first, last);
+  switch (key) {
+    case Key::Up:
+      return at ? (*at > 0 ? *at - 1 : 0) : start;
+    case Key::Down:
+      return at ? std::min(*at + 1, last) : start;
+    case Key::PageUp:
+      return at ? (*at > page ? *at - page : 0) : start;
+    case Key::PageDown:
+      return at ? (last - *at > page ? *at + page : last) : start;
+    case Key::Home:
+      return 0;
+    case Key::End:
+      return last;
+    default:
+      return std::nullopt;
+  }
+}
+
+void onRowsKey(flecs::entity container, KeyInput& input) {
+  const flecs::entity list = widgetOfRows(container);
+  const std::shared_ptr<ListData> data = dataOf(list);
+  ItemSelection* selection = data != nullptr ? selectionOf(list) : nullptr;
+  const SelectionMode mode = selection != nullptr ? selection->mode : SelectionMode::None;
+  if (data == nullptr || mode == SelectionMode::None || data->keys.size() == 0 ||
+      input.event.action == KeyAction::Release) {
+    return;
+  }
+  flecs::entity focused;
+  const flecs::entity focusedRow = childWith(container, container.world().id<Focused>(), &focused);
+  if (focused.is_valid() && focused.has<AcceptsText>()) {
+    return;  // typing in a row
+  }
+  const ShortcutStyle style = shortcutStyleOf(list.world());
+  Key key = input.event.key;
+  KeyModifiers modifiers = input.event.modifiers;
+  if (modifiers.alt || (style == ShortcutStyle::Mac ? modifiers.control : modifiers.super)) {
+    return;  // someone else's shortcut
+  }
+  if (style == ShortcutStyle::Mac && modifiers.super && (key == Key::Up || key == Key::Down)) {
+    key = key == Key::Up ? Key::Home : Key::End;
+    modifiers.super = false;
+  }
+  const SelectionGesture gesture = selectionGesture(modifiers, style);
+  if (mode == SelectionMode::Single && gesture.toggle) {
+    return;
+  }
+  const std::optional<std::size_t> at = keyboardSlot(*selection, *data, focusedRow);
+  if (const std::optional<std::size_t> to = slotAfterKey(key, at, *data)) {
+    input.handled = true;
+    const std::uint64_t target = data->keys[*to];
+    if (gesture.toggle && !gesture.extend) {  // goes there only
+      selection->current = target;
+      data->focus = target;
+      markSelectionChanged(list);
+      return;
+    }
+    selectByUser(list, *data, target, gesture);
+    return;
+  }
+  if (key == Key::A && gesture.toggle && !gesture.extend) {
+    input.handled = true;
+    if (selectAllItems(*selection, data->keys.all())) {
+      const std::uint64_t current = currentItem(*selection).value_or(data->keys[0]);
+      markSelectionChanged(list);
+      emitSelectionChanged(list, *data, current);
+    }
+    return;
+  }
+  // Enter and Space belong to a control in the row that has the focus.
+  if ((key != Key::Enter && key != Key::Space) || !at || (focusedRow.is_valid() && focused != focusedRow)) {
+    return;
+  }
+  input.handled = true;
+  if (input.event.action == KeyAction::Repeat) {
+    return;
+  }
+  if (key == Key::Enter) {
+    list.emit<ListActivated>({.key = data->keys[*at], .index = *at});
+  } else {
+    // Space adds or removes also without Ctrl: Ctrl+Space and Cmd+Space are the system's on a Mac.
+    selectByUser(list, *data, data->keys[*at], {.toggle = !gesture.extend, .extend = gesture.extend});
+  }
+}
+
+// --- Rows ---
+
+flecs::entity makeTint(flecs::entity row) {
+  flecs::entity first;
+  row.children([&](flecs::entity child) {
+    if (!first.is_valid() && child.has<Transform2D>()) {
+      first = child;
+    }
+  });
+  const flecs::entity tint = row.world()
+                                 .entity()
+                                 .child_of(row)
+                                 .add<WidgetPart>()
+                                 .add<ListRowTint>()
+                                 .add<Floating>()
+                                 .set<Transform2D>({})
+                                 .set<BoxVisual>({.color = glm::vec4{0.0F}, .pivot = {0.0F, 0.0F}})
+                                 .set<StateFrom>({row});
+  styleCorners(tint, ThemeRadius::Control);
+  if (first.is_valid()) {
+    placeBefore(tint, first);  // over the row's box, under what is in it
+  }
+  return tint;
+}
+
+// Lets a row be clicked and focused, or takes back what that added.
+void setSelectable(flecs::entity row, bool selectable) {
+  ListRowParts parts = row.get<ListRowParts>();
+  if (selectable == alive(parts.tint)) {
+    return;
+  }
+  if (selectable) {
+    parts.interactive = !row.has<Interactive>();
+    parts.focusable = !row.has<Focusable>();
+    row.add<Interactive>().add<Focusable>();
+    parts.tint = makeTint(row);
+    if (!parts.observed) {
+      parts.observed = true;
+      row.observe<Click>([](flecs::entity self, Click& click) { onRowClick(self, click); });
+    }
+  } else {
+    if (parts.interactive) {
+      row.remove<Interactive>();
+    }
+    if (parts.focusable) {
+      row.remove<Focusable>();
+    }
+    row.remove<OutOfTabOrder>().remove<RowSelected>();
+    parts.tint.destruct();
+    parts.tint = {};
+  }
+  row.set<ListRowParts>(parts);
+}
+
+// The tint of a row: the theme's color of selected text, which text is readable on.
+void colorTint(flecs::entity tint, glm::vec4 color, bool selected) {
+  const auto faint = [&](float share) { return selected ? color : glm::vec4{glm::vec3{color}, color.a * share}; };
+  const InteractiveColors wanted{.normal = faint(0.0F), .hovered = faint(kHoverTint), .pressed = faint(1.0F), .dropTarget = faint(1.0F), .dragging = faint(kHoverTint)};
+  if (const InteractiveColors* now = tint.try_get<InteractiveColors>();
+      now == nullptr || now->normal != wanted.normal || now->hovered != wanted.hovered) {
+    tint.set<InteractiveColors>(wanted);
+  }
+}
+
+// The tints are as large as their rows, which layout may have changed.
+void fitTints(const std::vector<flecs::entity>& rows) {
+  for (const flecs::entity row : rows) {
+    const flecs::entity tint = row.get<ListRowParts>().tint;
+    const LayoutRect* rect = row.try_get<LayoutRect>();
+    if (rect != nullptr && alive(tint) && tint.get<BoxVisual>().size != rect->size) {
+      tint.ensure<BoxVisual>().size = rect->size;
+    }
+  }
+}
+
+// --- The steps of updateListRows() ---
+
+struct ExistingRows {
+  std::vector<flecs::entity> rows;
+  KeyedRows<ItemId> keyed;
+  flecs::entity first;  // row or spacer
+};
+
+ExistingRows existingRows(flecs::entity container) {
+  ExistingRows found;
+  container.children([&](flecs::entity child) {
+    const ListRow* row = child.try_get<ListRow>();
+    if (row != nullptr) {
+      found.rows.push_back(child);
+      found.keyed.emplace_back(ItemId{.key = row->key, .nth = child.get<ListRowParts>().nth}, child);
+    }
+    if (!found.first.is_valid() && (row != nullptr || child.has<RowSpacer>())) {
+      found.first = child;
+    }
+  });
+  return found;
+}
+
+// The measured height stays while some row has it, so that a row that is higher than the others
+// does not move all of them; when none has, the look of all changed (another text size).
+float heightOf(const std::vector<flecs::entity>& rows, float known) {
+  const bool still = known > 0.0F && std::ranges::any_of(rows, [known](flecs::entity row) {
+                       const LayoutRect* rect = row.try_get<LayoutRect>();
+                       return rect != nullptr && rect->size.y == known;
+                     });
+  const float measured = still ? known : measuredRowHeight(rows);
+  return measured > 0.0F ? measured : known;
+}
+
+// Takes over what the selection is now. Whether it differs; `goTo`: gets a new current item.
+bool followSelection(const ItemSelection& selection, ListData& data, std::optional<std::uint64_t>& goTo) {
+  if (selection == data.selection) {
+    return false;
+  }
+  if (const std::optional<std::uint64_t> current = currentItem(selection); current != currentItem(data.selection)) {
+    goTo = current;
+    data.currentSlot.reset();  // the old one's
+  }
+  data.selection = selection;
+  data.chosen = selection.keys;
+  std::ranges::sort(data.chosen);
+  return true;
+}
+
+// The current item is gone from the list: the one in its place is current now.
+void replaceCurrent(ItemSelection& selection, ListData& data) {
+  const std::optional<std::uint64_t> current = currentItem(data.selection);
+  const std::optional<std::size_t> slot = current ? data.keys.find(*current) : std::nullopt;
+  if (!slot && current && data.currentSlot && data.keys.size() > 0) {
+    data.currentSlot = std::min(*data.currentSlot, data.keys.size() - 1);
+    data.selection.current = data.keys[*data.currentSlot];
+    selection.current = data.selection.current;
+    return;
+  }
+  if (slot) {
+    data.currentSlot = slot;
+  }
+}
+
+// One Tab stop: the current item's row, else the first one shown whole. The focus of a row
+// that is gone goes there too.
+void placeTabStop(const flecs::world& world, const ListData& data, const std::vector<flecs::entity>& rows, bool focusLost) {
+  const std::optional<std::uint64_t> current = currentItem(data.selection);
+  const std::size_t slot = (current ? data.keys.find(*current) : std::nullopt).value_or(data.view.first);
+  flecs::entity stop;
+  for (const flecs::entity row : rows) {
+    if (row.get<ListRow>().index == slot) {
+      stop = row;
+    }
+  }
+  if (!stop.is_valid() && !rows.empty()) {
+    stop = rows.front();
+  }
+  for (const flecs::entity row : rows) {
+    setTag(row, world.id<OutOfTabOrder>(), row != stop);
+  }
+  if (focusLost && stop.is_valid()) {
+    requestFocus(world, stop);
+  }
+}
+
+flecs::entity rowOfKey(const std::vector<flecs::entity>& rows, const std::optional<std::uint64_t>& key) {
+  const auto at = std::ranges::find_if(rows, [&](flecs::entity row) { return key && row.get<ListRow>().key == *key; });
+  return at != rows.end() ? *at : flecs::entity{};
+}
+
+// The rows for `data.view`: made, kept or deleted. Returns them in order.
+std::vector<flecs::entity> buildRows(flecs::entity container, ListItems& items, ListData& data, const KeyedRows<ItemId>& existing,
+                                     bool& focusLost) {
+  const flecs::world world = container.world();
+  const LayoutContainer* layout = container.try_get<LayoutContainer>();
+  RowsWanted<ItemId> wanted{.count = data.keys.size(), .slots = data.view.slots, .rowHeight = data.rowHeight, .gap = layout != nullptr ? layout->gap : 0.0F, .reuse = RowReuse::Never};
+  wanted.slotOf = [&data](const ItemId& id) { return data.keys.find(id); };
+  const bool selectable = data.selection.mode != SelectionMode::None;
+  for (const std::optional<std::uint64_t>& key : {selectable ? currentItem(data.selection) : std::nullopt, data.focus, data.reveal}) {
+    if (key) {
+      wanted.keep.push_back({.key = *key, .nth = 0});
+    }
+  }
+  // What is pressed in a row (a slider's knob, a dragged row) must last until it is let go.
+  if (const flecs::entity pressed = childWith(container, world.id<Pressed>()); pressed.is_valid() && pressed.has<ListRow>()) {
+    wanted.keep.push_back({.key = pressed.get<ListRow>().key, .nth = pressed.get<ListRowParts>().nth});
+  }
+  std::vector<flecs::entity> stale;  // their bindings have to run
+  const VirtualRows made = buildVirtualRows(
+      container, wanted, existing, [&](std::size_t slot) { return data.keys.idAt(slot); },
+      [&](std::size_t slot) {
+        flecs::entity row = items.makeRow(container, slot);
+        if (!alive(row)) {  // no row for this item: its place stays empty
+          row = world.entity().child_of(container).set<LayoutItem>({SizeRule::grow(), SizeRule::fixed(data.rowHeight)});
+        }
+        if (row.parent() != container) {
+          row.child_of(container);
+        }
+        // The list's to make, not to be copied with it, saved in a template or moved elsewhere.
+        row.add<WidgetPart>().set<ListRowParts>({});
+        stale.push_back(row);
+        return row;
+      },
+      [&](flecs::entity row, std::size_t slot) {
+        const ItemId id = data.keys.idAt(slot);
+        if (const ListRow* shown = row.try_get<ListRow>(); shown == nullptr || shown->key != id.key || shown->index != slot) {
+          row.set<ListRow>({.key = id.key, .index = slot});
+        }
+        if (row.get<ListRowParts>().nth != id.nth) {
+          row.ensure<ListRowParts>().nth = id.nth;
+        }
+        if (data.fixedHeight && (!row.has<LayoutItem>() || row.get<LayoutItem>().height != SizeRule::fixed(data.rowHeight))) {
+          row.ensure<LayoutItem>().height = SizeRule::fixed(data.rowHeight);
+          row.modified<LayoutItem>();
+          markLayoutDirty(row);
+        }
+        if (items.showItem(row, slot) && (stale.empty() || stale.back() != row)) {
+          stale.push_back(row);
+        }
+        setSelectable(row, selectable);
+        if (selectable) {
+          const bool selected = std::ranges::binary_search(data.chosen, id.key);
+          setTag(row, world.id<RowSelected>(), selected);
+          colorTint(row.get<ListRowParts>().tint, data.tint, selected);
+        }
+      });
+  for (const flecs::entity row : made.removed) {
+    items.forget(row);
+  }
+  focusLost = made.focusLost;
+  placeVirtualRows(container, made);
+  for (const flecs::entity row : stale) {
+    runBindingsIn(row);
+  }
+  return made.rows;
+}
+
+}  // namespace
+
+namespace detail {
+
+void setTag(flecs::entity e, flecs::id_t tag, bool wanted) {
+  if (wanted != e.has(tag)) {
+    wanted ? e.add(tag) : e.remove(tag);
+  }
+}
+
+bool holdsControls(flecs::entity row) {
+  bool found = false;
+  row.children([&](flecs::entity child) {
+    found = found || child.has<Focusable>() || child.has<Interactive>() || holdsControls(child);
+  });
+  return found;
+}
+
+std::vector<flecs::entity> listRowsOf(flecs::entity widget) { return existingRows(containerOf(widget)).rows; }
+
+std::size_t listItemCount(flecs::entity widget) {
+  const std::shared_ptr<ListData> data = dataOf(widget);
+  return data != nullptr ? data->keys.size() : 0;
+}
+
+void ListItems::ended() {
+  if (alive(list_) && list_.has<ListSource>() && list_.get<ListSource>().items.get() == this) {
+    showItems(list_, nullptr);
+  }
+}
+
+void showItems(flecs::entity widget, std::shared_ptr<ListItems> items) {
+  // The rows of what it showed go with it.
+  std::vector<flecs::entity> old;
+  containerOf(widget).children([&](flecs::entity child) {
+    if (child.has<ListRow>() || child.has<RowSpacer>()) {
+      old.push_back(child);
+    }
+  });
+  for (const flecs::entity row : old) {
+    row.destruct();
+  }
+  if (const ListSource* before = widget.try_get<ListSource>(); before != nullptr && before->items != nullptr && items != nullptr) {
+    if (Bindings* bound = widget.try_get_mut<Bindings>()) {
+      std::erase(bound->list, before->items);
+    }
+  }
+  widget.set<ListState>({std::make_shared<ListData>()});
+  widget.set<ListSource>({items});
+  if (items != nullptr) {
+    addBinding(widget, std::move(items));
+  }
+}
+
+void registerListRows(flecs::world& world) {
+  world.component<ListRow>();
+  world.component<RowSelected>();
+  world.component<ListSelectionChanged>();
+  world.component<ListActivated>();
+  world.component<ListSource>();
+  world.component<ListState>();
+  world.component<ListRowsIn>();
+  world.component<ListRowParts>();
+  world.component<ListRowTint>();
+}
+
+void setUpListRows(flecs::entity widget, flecs::entity container) {
+  if (container != widget) {
+    widget.set<ListRowsIn>({container});
+  }
+  container.add(flecs::OrderedChildren);  // else placing the first rows adds it
+  container.observe<KeyInput>([](flecs::entity self, KeyInput& input) { onRowsKey(self, input); });
+}
+
+bool updateListRows(flecs::entity widget, float rowHeight) {
+  const ListSource* source = widget.try_get<ListSource>();
+  if (source == nullptr || source->items == nullptr || selectionOf(widget) == nullptr) {
+    return false;
+  }
+  // Both outlive what rows do while they are made.
+  const std::shared_ptr<ListItems> items = source->items;
+  const std::shared_ptr<ListData> data = dataOf(widget);
+  const flecs::entity container = containerOf(widget);
+  const flecs::world world = widget.world();
+  items->writeBack();  // before rows go
+
+  const bool changed = data->items != items.get() || data->version != items->version();
+  if (changed) {
+    data->items = items.get();
+    data->version = items->version();
+    data->keys.set(items->takeKeys());
+  }
+  std::optional<std::uint64_t> goTo;  // set from code
+  const bool selected = followSelection(*selectionOf(widget), *data, goTo);
+  if (changed || selected) {
+    replaceCurrent(*selectionOf(widget), *data);
+  }
+  const bool selectable = data->selection.mode != SelectionMode::None;
+  setTag(container, world.id<TakesScrollKeys>(), selectable);
+  if (selectable && goTo && !data->focus) {
+    data->reveal = goTo;
+  }
+
+  const ExistingRows existing = existingRows(container);
+  data->fixedHeight = rowHeight > 0.0F;
+  const float height = data->fixedHeight ? rowHeight : heightOf(existing.rows, data->rowHeight);
+  const RowsInView view = rowsInView(container, existing.first, height);
+  const glm::vec4 tint = themeOf(world)[ThemeColor::Selection];
+  if (selectable) {
+    fitTints(existing.rows);
+  }
+  if (!changed && !selected && !data->focus && !data->reveal && view == data->view && height == data->rowHeight &&
+      tint == data->tint && existing.rows.size() == data->rows) {
+    return false;
+  }
+  PLUM_ZONE_SCOPED_N("List rows");
+  data->view = view;
+  data->rowHeight = height;
+  data->tint = tint;
+  bool focusLost = false;
+  const std::vector<flecs::entity> rows = buildRows(container, *items, *data, existing.keyed, focusLost);
+  data->rows = rows.size();
+  if (selectable) {
+    placeTabStop(world, *data, rows, focusLost);
+  }
+  // Asked for once: an item that is not in the list is not gone to later.
+  const flecs::entity toFocus = rowOfKey(rows, std::exchange(data->focus, std::nullopt));
+  const flecs::entity toReveal = rowOfKey(rows, std::exchange(data->reveal, std::nullopt));
+  if (toFocus.is_valid()) {
+    requestFocus(world, toFocus);
+    scrollIntoView(toFocus);  // a frame before the focus would do it
+  }
+  if (toReveal.is_valid()) {
+    scrollIntoView(toReveal);
+  }
+  return true;
+}
+
+}  // namespace detail
+
+void scrollToItem(flecs::entity list, std::uint64_t key) {
+  if (const std::shared_ptr<ListData> data = dataOf(list)) {
+    data->reveal = key;
+    markSelectionChanged(list);  // the widgets run again
+    requestFrame(list.world());
+  }
+}
+
+flecs::entity listRow(flecs::entity list, std::uint64_t key) {
+  return alive(list) ? rowOfKey(listRowsOf(list), key) : flecs::entity{};
+}
+
+}  // namespace plum

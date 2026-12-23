@@ -661,7 +661,8 @@ in the same commit (see `CLAUDE.md`).
   Without a known `h` (the first update) the first 32 slots are made; the widgets' layout
   rounds measure them in the same frame. Building goes over the slots with rows only, never
   over the empty runs: O(rows log rows), given a lookup of slots by key.
-- **List view** (`widgets/list_view.cpp`, `list_view.hpp`). A step of `updateWidgets`, before
+- **List view** (`widgets/list_rows.cpp`, which makes the rows of lists and tables, and
+  `widgets/list_view.cpp`, `list_view.hpp`). A step of `updateWidgets`, before
   all other widgets (rows may hold any), not a binding: bindings run before scrolling. The
   items' keys are read once per change of the list's State into `ItemKeys`
   (`widgets/item_keys.hpp`), O(items): slot -> key is the vector itself, key -> slot a binary
