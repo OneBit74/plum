@@ -324,4 +324,35 @@ TEST_F(AccessTextTest, NothingIsMadeForAnAdapterThatTakesNoText) {
   select({0, 0}, {0, 1});  // not offered: nobody asks
 }
 
+// A reader going through the text brings its lines into view, without moving the caret.
+TEST_F(AccessTextTest, ALineOfTheTextScrollsIntoView) {
+  makeLines("0\n1\n2\n3\n4\n5\n6\n7\n8\n9");
+  ASSERT_THAT(runs(), SizeIs(10));
+  const std::size_t caret = field.get<TextField>().editor.caret();
+  const auto scrollTo = [this](std::size_t run) {
+    access.actions = {{.action = AccessAction::ScrollIntoView, .target = field.id(), .run = run}};
+    frame();
+    frame();
+    const TextField& state = field.get<TextField>();
+    const AccessTextRun line = runs()[run];
+    EXPECT_GE(line.min.y, state.scroll.y - 0.5F) << "line " << run;
+    EXPECT_LE(line.max.y, state.scroll.y + field.get<LayoutRect>().size.y - (2.0F * state.padding.y) + 0.5F)
+        << "line " << run;
+    return state.scroll.y;
+  };
+  EXPECT_EQ(scrollTo(0), 0.0F);
+  EXPECT_EQ(scrollTo(1), 0.0F) << "in view already";
+  const float middle = scrollTo(5);
+  EXPECT_GT(middle, 0.0F);
+  EXPECT_EQ(scrollTo(4), middle) << "no further than needed";
+  EXPECT_EQ(scrollTo(9), field.get<TextField>().scrollRange);
+  EXPECT_EQ(field.get<TextField>().editor.caret(), caret);
+  // Of the field as a whole and of a line that is gone nothing moves inside.
+  const float before = field.get<TextField>().scroll.y;
+  access.actions = {{.action = AccessAction::ScrollIntoView, .target = field.id()},
+                    {.action = AccessAction::ScrollIntoView, .target = field.id(), .run = 99}};
+  frame();
+  EXPECT_EQ(field.get<TextField>().scroll.y, before);
+}
+
 }  // namespace

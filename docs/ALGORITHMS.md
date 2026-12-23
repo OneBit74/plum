@@ -532,7 +532,7 @@ in the same commit (see `CLAUDE.md`).
 
 ## Accessibility tree
 
-`plum/ecs/src/accessibility.cpp`, `plum/accessibility/src/accessibility.cpp`
+`plum/ecs/src/accessibility.cpp`, `plum/accessibility/src/accesskit_nodes.cpp`, `accesskit_window.cpp`
 
 - **Building.** One depth-first walk from the scene root (only while a screen reader is
   connected). Each entity is described from its components, first match in a fixed order: a
@@ -599,8 +599,17 @@ in the same commit (see `CLAUDE.md`).
   for the generation); a text of more than 32767 runs is told as a whole only. The adapter
   remembers per field which run objects AccessKit has and sends the others; the sender's
   `removed` list makes it forget fields that left the tree, as AccessKit does.
-- **Requests.** The adapter queues requests (a mutex; other platforms call from other
-  threads) and wakes the window; `UiSystem::update` turns them into the frame's input before
+- **A run into view.** A request whose target is a run's node names the run
+  (`AccessActionRequest::run`). The field scrolls by the least that shows the line; one higher than
+  the field shows its top.
+- **Handlers on other threads.** AccessKit calls its handlers from any thread, on Linux also
+  after the adapter was freed. They get a number, look the connection up by it in a map that
+  lives as long as the process, and touch only its locked part (requests, title, the scale as of
+  the last frame, the window's `wake()`). A reader may connect while the UI thread has changes
+  for the connection before: `AccessTreeUpdate::activation` says which one they were found for,
+  and the function that makes AccessKit's update, called under the adapter's lock, leaves them
+  out when it is not the present one. The next frame sends everything.
+- **Requests.** The adapter queues requests and wakes the window; `UiSystem::update` turns them into the frame's input before
   pointer handling.
 
 ## Input and focus

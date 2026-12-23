@@ -387,7 +387,7 @@ Builds and tests a commit on a Mac, without any hosted service:
 |---|---|
 | `mac` | the debug preset with all tests, the GPU tests on Metal included; fails if a GPU test skipped itself |
 | `tidy` | clang-tidy (`.clang-tidy`) on the C++ files changed since `origin/main` (not `template/` and the Windows-only sources, nor those where only the licence line did); findings are errors |
-| `linux` | GCC 16 and all tests in a Linux VM (ARM); the GPU tests with Vulkan in software (Mesa), the window tests with a window manager (openbox) |
+| `linux` | GCC 16 and all tests in a Linux VM (ARM); the GPU tests with Vulkan in software (Mesa), the window tests with a window manager (openbox), a window read and used over AT-SPI (`tools/atspi-test.sh`) |
 | `web` | the web build, the installed web package, the browser tests, once more with slow frames |
 | `windows` | the Windows cross build and its tests in Wine |
 | `portable` | the x86_64 Linux packages for other distributions, installed and tested in Debian 12 and 13 containers |
@@ -533,7 +533,7 @@ the same ESSL shaders WebGL2 uses, on a native GPU.
 | `plum_core` | Profiling macros (`PLUM_ZONE_SCOPED`, Tracy), `SlotMap`, `State<T>`, `UndoStack`. |
 | `plum_settings` | `SettingsStore`: settings kept between runs (a file per user; `localStorage` on the web), `persistent<T>` States. |
 | `plum_platform_api` / `plum_platform` | `IWindow` (events, pointer, keyboard), `IClipboard`, `IWindowSystem` (more windows); GLFW implementation. `IFileDialogs`: the system's dialogs for files and folders. `ISystemMenu`: the system's menu bar (macOS); `platform/menu.hpp`: menu items and shortcuts. |
-| `plum_accessibility_api` / `plum_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS for now) and a hidden copy of the tree in the page (web). |
+| `plum_accessibility_api` / `plum_accessibility` | `IAccessibility` (screen readers) and the tree's types; AccessKit implementation (macOS, Windows, Linux) and a hidden copy of the tree in the page (web). |
 | `plum_render_api` / `plum_render` | `IRenderer`: boxes, text, images, paths (curves, B-splines, strokes, fills, chains), fonts; bgfx implementation. |
 | `plum_text` | Fonts (`FontFace`, `SlugFont`), shaping (HarfBuzz, `SlugFont::shape`), line breaking (libunibreak), UTF-8, text layout and editing (`TextEditor`). |
 | `plum_image` | `ImageData`, image decoding, atlas packing. |
@@ -3024,7 +3024,7 @@ palette.observe<plum::CloseRequested>([palette](plum::CloseRequested&) {
 - States and bindings are world-wide: a control in one window and one in another bound to
   the same `State` follow each other.
 - **Screen readers.** With `ui.setAccessibility(access)`, each native window gets its own
-  connection (`IAccessibility::forWindow(window, title)`: on macOS another AccessKit
+  connection (`IAccessibility::forWindow(window, title)`: another AccessKit
   adapter) and its own tree, rooted at a window node named by its title; actions apply to
   that window's entities. A second `UiSystem` whose root is not the main window's scene
   (another world's windows, like the Inspector's) passes `AccessWindows::NativeOnly`: its
@@ -3103,9 +3103,10 @@ Narrator, Orca) read and operate the UI through an accessibility tree. With
 `ui.setAccessibility(access)` (see [Setting up an application](#setting-up-an-application)),
 `UiSystem` builds it while a screen reader is connected (`IAccessibility::active()`;
 before that nothing is built, so games pay nothing) and sends only what changed each frame.
-The platform side is AccessKit on the desktop: macOS for now (Windows and Linux adapters are
-still to be written), built by `nix/accesskit-c.nix` and found by CMake (`PLUM_ACCESSKIT`,
-on by default); without it `getAccessibilityComponent()` binds an implementation that is
+The platform side is AccessKit on the desktop: the system's own interface on macOS, UI Automation
+on Windows, AT-SPI (over D-Bus) on Linux, where a program without a session bus runs as usual. It
+is built by `nix/accesskit-c.nix` (for the cross builds `nix/accesskit-c-cross.nix`) and found by
+CMake (`PLUM_ACCESSKIT`, on by default); without it `getAccessibilityComponent()` binds an implementation that is
 never active.
 
 **In the browser** the component keeps a hidden copy of the tree in the page
@@ -3187,9 +3188,10 @@ keys do it (Right and Left, Alt+arrows), which work while the reader is on the i
 tells them (`aria-expanded`, `aria-keyshortcuts` from `AccessNode::keyShortcuts`) and keeps
 those keys from the browser, where Alt+Left would go back a page.
 
-Of the scrolling, AccessKit's adapter for macOS passes on only the bringing into view (VoiceOver
-does it as its cursor moves); it tells neither the pages, steps and places nor how far something
-is scrolled. A web page is not told of any of it: a browser scrolls a page's own elements for a
+Of the scrolling, AccessKit's adapters pass on only the bringing into view (VoiceOver does it as
+its cursor moves); they tell neither the pages, steps and places nor how far something is scrolled.
+On Windows and Linux a reader can also bring a line of a multi-line text field into view
+(`AccessActionRequest::run`): the field scrolls its text, the caret stays. A web page is not told of any of it: a browser scrolls a page's own elements for a
 screen reader, not what is drawn in a canvas. There the reader's cursor ends at the last row there
 is, and the list's keys go on (arrows, PageDown, End).
 
@@ -3205,7 +3207,7 @@ stays the input method's. The runs are made only while a reader is connected, an
 fields whose text, width or font changed. An adapter that cannot use them says so
 (`IAccessibility::takesText`): the browser's copy has the text as a whole only.
 
-Not yet: Windows and Linux adapters, reading by character in a browser.
+Not yet: reading by character in a browser.
 
 #### `Accessible`
 

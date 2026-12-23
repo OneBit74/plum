@@ -8,7 +8,8 @@
 # Sources come from these variables (`nix develop .#web`, `.#windows` and `.#linux-portable` set them as environment
 # variables; they can also be passed with -D): PLUM_FLECS_SRC, PLUM_FRUIT_SRC,
 # PLUM_FREETYPE_SRC, PLUM_HARFBUZZ_SRC, PLUM_LIBUNIBREAK_SRC, PLUM_GLM_INCLUDE,
-# PLUM_BGFX_CMAKE_SRC, PLUM_BX_SRC, PLUM_BIMG_SRC, PLUM_BGFX_SRC, and except for the web PLUM_GLFW_SRC.
+# PLUM_BGFX_CMAKE_SRC, PLUM_BX_SRC, PLUM_BIMG_SRC, PLUM_BGFX_SRC, and except for the web PLUM_GLFW_SRC
+# and PLUM_ACCESSKIT_DIR (built already, by nix/accesskit-c-cross.nix: it needs a Rust compiler).
 #
 # Installed packages: flecs, Fruit and libunibreak (headers and library; PLUM's Find<name>.cmake find them),
 # freetype, harfbuzz, glm, bgfx (bgfx::bgfx, bx, bimg, bimg_decode), except on the web glfw3; their licenses in
@@ -23,7 +24,7 @@ endif()
 set(source_vars PLUM_FLECS_SRC PLUM_FRUIT_SRC PLUM_FREETYPE_SRC PLUM_HARFBUZZ_SRC PLUM_LIBUNIBREAK_SRC
             PLUM_GLM_INCLUDE PLUM_BGFX_CMAKE_SRC PLUM_BX_SRC PLUM_BIMG_SRC PLUM_BGFX_SRC)
 if(NOT EMSCRIPTEN)
-  list(APPEND source_vars PLUM_GLFW_SRC)
+  list(APPEND source_vars PLUM_GLFW_SRC PLUM_ACCESSKIT_DIR)
 endif()
 foreach(var IN LISTS source_vars)
   if(NOT ${var})
@@ -139,13 +140,19 @@ if(NOT EMSCRIPTEN)
   add_subdirectory("${PLUM_GLFW_SRC}" glfw SYSTEM)
 endif()
 
+# AccessKit: header and library; PLUM's FindAccessKit.cmake finds them.
+if(NOT EMSCRIPTEN)
+  install(FILES "${PLUM_ACCESSKIT_DIR}/include/accesskit.h" DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+  install(FILES "${PLUM_ACCESSKIT_DIR}/lib/libaccesskit.a" DESTINATION ${CMAKE_INSTALL_LIBDIR})
+endif()
+
 # Programs contain these libraries, so what is given away needs their licenses (the ones of
 # what bgfx, bx and bimg bundle included).
 foreach(var IN LISTS source_vars)
   if(var STREQUAL "PLUM_BGFX_CMAKE_SRC")
     continue()
   endif()
-  string(REGEX REPLACE "^PLUM_(.*)_(SRC|INCLUDE)$" "\\1" name ${var})
+  string(REGEX REPLACE "^PLUM_(.*)_(SRC|INCLUDE|DIR)$" "\\1" name ${var})
   string(TOLOWER ${name} name)
   file(GLOB_RECURSE files RELATIVE "${${var}}" "${${var}}/LICENSE*" "${${var}}/LICENCE*" "${${var}}/COPYING*" "${${var}}/copying.txt"
     "${${var}}/FTL.TXT")

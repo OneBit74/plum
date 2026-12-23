@@ -126,7 +126,7 @@ enum class AccessAction : std::uint8_t {
   Expand,          // offered while it is collapsed: a tree item with children
   Collapse,        // ... expanded
   Custom,          // one of the node's own (AccessNode::customActions)
-  ScrollIntoView,  // what is in a scroll container
+  ScrollIntoView,  // what is in a scroll container, a line of a text field (AccessActionRequest::run)
   ScrollUp,        // a scroll container, offered while it can go that way: by a page, or by a step
   ScrollDown,      // (AccessActionRequest::byStep)
   ScrollLeft,
@@ -275,6 +275,9 @@ struct AccessTreeUpdate {
   std::vector<AccessNode> nodes{};
   std::uint64_t focus{0};  // a node in the tree (0: the window)
   std::vector<std::uint64_t> removed{};  // nodes that are gone
+  /// IAccessibility::activations() when the changes were found: an adapter another reader
+  /// connected to since (from a thread of its own) leaves them out, as it knows only the window.
+  std::uint64_t activation{0};
 };
 
 /// A request from a screen reader.
@@ -287,12 +290,13 @@ struct AccessActionRequest {
   bool byStep{false};              // ScrollUp...: a step (a line or an item) instead of a page
   std::optional<glm::vec2> offset{};  // SetScrollOffset: logical pixels, as AccessScroll::offset
   std::optional<AccessTextSelection> selection{};  // SetTextSelection
+  std::optional<std::size_t> run{};  // ScrollIntoView: this run of the text field's text, not the field alone
 };
 
 class IWindow;
 
 /// The window's connection to the platform's screen readers (AccessKit on macOS, Windows
-/// and Linux; nothing on the web yet). UiSystem builds the tree and sends it while
+/// and Linux; a hidden copy of the tree in a web page). UiSystem builds the tree and sends it while
 /// active(); actions arrive between frames.
 class IAccessibility {
  public:

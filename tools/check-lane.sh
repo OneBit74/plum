@@ -48,7 +48,7 @@ case "$lane" in
         changed+=("$file")
       fi
     done < <(git diff --name-only -z --diff-filter=d "$base" HEAD -- '*.cpp' '*.hpp' ':!template' ':!tests/package' ':!*win32*' \
-      ':!*_web.cpp' ':!*/web_files.cpp' ':!*_x11.*' ':!tests/gpu/x11_drop.cpp')
+      ':!*_web.cpp' ':!*/web_files.cpp' ':!*_x11.*' ':!tests/gpu/x11_drop.cpp' ':!*/accessibility_unix.cpp')
     echo "check: note: ${#changed[@]} files changed since $(git rev-parse --short "$base")"
     if [[ ${#changed[@]} == 0 ]]; then
       exit 0
@@ -128,6 +128,23 @@ case "$lane" in
         cat "$start"
         echo "check: note: OpenGL did not start: GPU tests on Vulkan only"
       fi'
+    # Screen readers: a client of the accessibility bus reads and uses a window. The bus and
+    # the client's Python are inputs of this test only.
+    nix build --inputs-from . nixpkgs#at-spi2-core.out --out-link "$profiles/at-spi2-core"
+    nix build --inputs-from . nixpkgs#python3 --out-link "$profiles/python3"
+    nix build --inputs-from . nixpkgs#python3Packages.pygobject3.out --out-link "$profiles/pygobject3"
+    nix build --inputs-from . nixpkgs#glib.out --out-link "$profiles/glib"
+    nix build --inputs-from . nixpkgs#gobject-introspection-unwrapped.out --out-link "$profiles/gobject-introspection"
+    ATSPI="$(readlink -f "$profiles/at-spi2-core")"
+    ATSPI_PYTHON="$profiles/python3/bin/python3"
+    ATSPI_PYTHONPATH="$(echo "$profiles"/pygobject3/lib/python3*/site-packages)"
+    ATSPI_TYPELIBS="$ATSPI/lib/girepository-1.0:$profiles/glib/lib/girepository-1.0"
+    ATSPI_TYPELIBS+=":$profiles/gobject-introspection/lib/girepository-1.0"
+    export ATSPI ATSPI_PYTHON ATSPI_PYTHONPATH ATSPI_TYPELIBS
+    ATSPI_DBUS="$(dirname "$PLUM_TEST_DBUS_DAEMON")"
+    export ATSPI_DBUS
+    in_shell default dev '
+      "$XVFB_RUN" -a -s "-screen 0 1280x1024x24 -noreset" tools/atspi-test.sh "$PWD/build/debug"'
     # Real windows need a window manager for frames, maximizing and full screen. The tests start
     # when it is ready: openbox drops what windows ask of it while it starts. It goes with its
     # X server.

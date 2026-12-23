@@ -1,0 +1,17 @@
+accesskit_consumer: the size of an item's set is asked of the item first, then of what is around
+it. PLUM's rows lie flat in their tree, whatever their level, so there is no node around the
+items of one set that could tell its size; every item carries it. Read by the Windows and the
+Unix adapter only.
+
+--- a/src/node.rs
++++ b/src/node.rs
+@@ -634,6 +634,9 @@
+         &self,
+         filter: &impl Fn(&NodeRef) -> FilterResult,
+     ) -> Option<usize> {
++        if let Some(size_of_set) = self.size_of_set() {
++            return Some(size_of_set);
++        }
+         let mut parent = self.filtered_parent(filter);
+         while let Some(node) = parent {
+             if let Some(size_of_set) = node.size_of_set() {

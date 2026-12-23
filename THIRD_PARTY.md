@@ -27,7 +27,7 @@ FreeType's licence asks for a credit in the program's documentation:
 | HarfBuzz, with ucdn and fasthash in it | Old MIT, ISC, MIT | `harfbuzz.txt` | everywhere |
 | libunibreak | Zlib | `libunibreak.txt` | everywhere |
 | GLFW (Linux: with `nix/glfw-x11-wait-timeout.patch`), with SDL's gamepad list in it | Zlib | `glfw.txt` | desktop |
-| AccessKit (accesskit-c) | MIT (or Apache-2.0), parts BSD-3-Clause from Chromium | `accesskit-MIT.txt`, `accesskit-chromium.txt`, `accesskit-AUTHORS.txt` | desktop; builds with `PLUM_ACCESSKIT` |
+| AccessKit (accesskit-c, with `nix/accesskit-size-of-set.patch`; Windows: also a change to the windows crate, `nix/accesskit-c-cross.nix`) | MIT (or Apache-2.0), parts BSD-3-Clause from Chromium | `accesskit-MIT.txt`, `accesskit-chromium.txt`, `accesskit-AUTHORS.txt` | desktop; builds with `PLUM_ACCESSKIT` |
 | Tracy | BSD-3-Clause | `tracy.txt` | desktop; only builds with `PLUM_ENABLE_PROFILING` |
 | Slug shader code, ported in `plum/render/shaders/fs_text.sc`. Slug shader code Copyright 2017 by Eric Lengyel. | MIT | `Slug-LICENSE-MIT.txt` | everywhere |
 

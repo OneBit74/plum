@@ -17,14 +17,12 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` The rounded-corner and shadow GPU tests ran on Metal and software Vulkan only (needs hardware).
       - `P2` No real browser/mobile GPU test (see 2.7).
       - `P2` No Wayland build; the Windows build never ran on a real PC (see 2.7).
-   3. *Bugs* (found by reading the code, 2026-12-23):
-      - `P2` Accessibility: the adapter's handlers write plain members and ask GLFW; on Linux AccessKit calls them from other threads, so this comes before the Linux adapter (3.1).
+   3. *Bugs* (found by reading the code, 2026-12-23): none open.
    4. *Splitting `plum/ecs`* (owner, 2026-12-22): about half of the engine's code is one CMake target, in layers kept by a test (`ecs_layers`: core, services, widgets and templates, `UiSystem`), with descriptions, screen-reader kinds and saved state registered in the world. Open:
       1. `P2` Separate targets, e.g. `plum_ui_core`, `plum_widgets`, `plum_templates` (names and cut open), so that a program can leave out templates or widgets. `areas.cpp` names the areas for `registerReflection` (also for worlds without a `UiSystem`): that list has to come from the program's targets then. `UiSystem` names every feature in its constructor and in `update`: it needs optional steps, as the dev tools have, with their order still explicit (no general plugin system). What embedding showed about the cut is in the notes (Rendering, "Embedding").
 2. **Open points** (collected 2026-12-13 at the owner's request):
    1. *Widgets:*
       - `P2` Tree view: expanding, collapsing and moving as actions of VoiceOver (AccessKit's macOS adapter passes on neither Expand/Collapse nor custom actions, no adapter the latter; the engine's nodes have them, the keys work).
-      - `P2` Tree view: the size of an item's set on Windows and Linux: with their adapters (3.1), let accesskit_consumer's `size_of_set_from_container` ask the item itself first (why no groups: notes, Accessibility).
       - `P3` Tree view: persisting expanded items and selection (`Persist`); the selection of a `ListView` or `TableView` too.
       - `P3` List view: rows of different heights; typing to jump to an item.
       - `P3` Tree view: item icons.
@@ -91,8 +89,8 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` The CMake package: no shared libraries, no pkg-config file.
       - `P3` The cross-built dependencies as a nix derivation (would cache them in the store, but CI's web and Windows jobs save no store, so they are built through ccache for now).
 3. **Desktop and games from one engine** (owner, 2026-12-17; input methods and Windows are under 2.4 and 2.7):
-   1. *Decide early* (they shape the API; design note for the first two: `docs/design/accessibility-and-binding.md`, open questions at its end). Accessibility: the tree, actions and the macOS adapter exist, see "Accessibility"; native windows: see "Several native windows".
-      - `P2` Accessibility: Windows and Linux adapters (`accesskit_windows_subclassing_adapter_new` on the HWND, `accesskit_unix_adapter_new`). With them: scroll actions for multi-line text fields, which scroll without a `ScrollContainer` (macOS moves the caret instead).
+   1. *Decide early* (they shape the API; design note for the first two: `docs/design/accessibility-and-binding.md`, open questions at its end). Accessibility: the tree, actions and the adapters exist, see "Accessibility"; native windows: see "Several native windows".
+      - `P2` Accessibility: hearing PLUM programs with Narrator, NVDA or JAWS on Windows and Orca on a Linux desktop (needs hardware; tests ask over UI Automation in Wine and over AT-SPI in a VM). Pressing a button and reading a field's value over UI Automation too: `accessibility_win32` checks them on a real Windows only.
       - `P2` Accessibility: hearing VoiceOver read text fields by character, word and line (by hand; Gallery, Screen reader page).
       - `P3` Accessibility: reading text fields by character on the web: ARIA has no text runs, a browser reads the content of a real field. The `<textarea>` input methods type into (empty now, the field's text is its description) would hold the field's text and selection, kept in step both ways; goes with editing through the page's elements (below).
       - `P2` Accessibility: hearing VoiceOver go through a long list, tree and table past the rows that exist (by hand; Gallery, Lists page, 10000 rows).

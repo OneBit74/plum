@@ -25,6 +25,9 @@ rustPlatform.buildRustPackage {
   inherit version src;
 
   cargoLock.lockFile = "${src}/Cargo.lock";
+  postPatch = ''
+    patch -d "$cargoDepsCopy/accesskit_consumer-0.39.3" -p1 < ${./accesskit-size-of-set.patch}
+  '';
 
   # Only the library (crate-type staticlib + cdylib); upstream's release profile (LTO,
   # opt-level "z", panic = "abort") applies.

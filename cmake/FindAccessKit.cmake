@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MPL-2.0
-# AccessKit (screen readers) from nix/accesskit-c.nix: a static library and one C header,
-# no CMake package. Used by the build and, installed next to PlumConfig.cmake, by projects
-# using a PLUM built with AccessKit. Only the macOS adapter is written so far.
+# AccessKit (screen readers) from nix/accesskit-c.nix or, for the cross builds,
+# nix/accesskit-c-cross.nix: a static library and one C header, no CMake package.
+# Used by the build and, installed next to PlumConfig.cmake, by projects using a PLUM built
+# with AccessKit.
 #
 # Result: the imported target accesskit::accesskit (and AccessKit_FOUND).
 
@@ -20,5 +21,10 @@ if(AccessKit_FOUND AND NOT TARGET accesskit::accesskit)
   if(APPLE)
     set_property(TARGET accesskit::accesskit PROPERTY INTERFACE_LINK_LIBRARIES
       "-framework AppKit;-framework Foundation;-framework CoreFoundation;objc")
+  elseif(WIN32)
+    # What Rust's standard library uses; its own imports the library brings along.
+    set_property(TARGET accesskit::accesskit PROPERTY INTERFACE_LINK_LIBRARIES "ntdll;userenv;ws2_32;dbghelp")
+  else()
+    set_property(TARGET accesskit::accesskit PROPERTY INTERFACE_LINK_LIBRARIES "pthread;dl;m")
   endif()
 endif()

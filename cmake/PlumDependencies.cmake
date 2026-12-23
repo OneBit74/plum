@@ -20,15 +20,13 @@ find_package(harfbuzz CONFIG REQUIRED)  # text shaping (kerning, ligatures, comp
 find_package(Fruit REQUIRED)
 find_package(Libunibreak REQUIRED)    # where lines of text may break (UAX #14)
 
-# AccessKit (screen readers): optional; only the macOS adapter is written so far.
-if(PLUM_ACCESSKIT AND APPLE)
+# AccessKit (screen readers): optional.
+if(PLUM_ACCESSKIT)
   find_package(AccessKit)
   if(NOT AccessKit_FOUND)
     message(STATUS "AccessKit not found: no screen reader support")
     set(PLUM_ACCESSKIT OFF)
   endif()
-else()
-  set(PLUM_ACCESSKIT OFF)
 endif()
 
 # Tracy is optional: if it is missing the profiling macros compile to nothing.
