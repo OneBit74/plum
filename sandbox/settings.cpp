@@ -325,6 +325,9 @@ flecs::entity buildSettings(flecs::entity root, SettingsStore& store) {
   compose(makeButton(more, "Screen\u2026"), Anchor{"ScreenOpen"},
           Tooltip{.text = "A UI drawn into a texture, turned and still usable"})
       .observe<Click>([root](Click&) { afterEvents(root.world(), [root] { openScreen(root); }); });
+  compose(makeButton(more, "Keys\u2026"), Anchor{"KeysOpen"},
+          Tooltip{.text = "What a key is in your keyboard layout, and where it lies"})
+      .observe<Click>([root](Click&) { afterEvents(root.world(), [root] { openKeys(root); }); });
   // Right click in the window: the same settings from a menu with submenus, whose check
   // marks follow the States too.
   window

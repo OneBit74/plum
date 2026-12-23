@@ -54,7 +54,7 @@ TEST_F(HostInputTest, KeepsWhatIsHeldAndForgetsWhatHappened) {
   EXPECT_EQ(pointer.wheel, glm::vec2(0, 1.5F));
   EXPECT_EQ(pointer.fileDrops.size(), 1U);
   ASSERT_EQ(input.events().size(), 2U);
-  EXPECT_EQ(input.events()[0], InputEvent{(KeyEvent{Key::A, KeyAction::Press, {.shift = true}})});
+  EXPECT_EQ(input.events()[0], InputEvent{(KeyEvent{Key::A, KeyAction::Press, {.shift = true}, Key::A})});
   EXPECT_EQ(input.events()[1], InputEvent{TextEvent{U'A'}});
 
   input.nextFrame();

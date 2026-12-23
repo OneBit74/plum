@@ -52,7 +52,6 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` Draw-call reduction only if measurements call for it (measured 2026-12-16: not needed; options in "Rendering": a shared box/image shader, overlap-aware reordering).
       - `P3` Per-rect view rects instead of scissors and damage for order-only changes (see "Rendering").
    4. *Text and input:*
-      - `P2` Shortcuts go by the key's place on a US keyboard (GLFW's key codes): on a German or French one Ctrl+Z or Ctrl+Q is another letter. The Mac's menu bar goes by the character.
       - `P3` Line breaking for Thai, Lao, Khmer and Burmese (words without spaces need a dictionary; now an overlong run is split between characters).
       - `P2` Input methods: typing real Japanese, Pinyin and Korean, dead keys and the candidate list's place by hand, on the Mac and in Safari and Firefox.
       - `P2` Input methods: trying Windows on a PC (needs hardware).
@@ -99,7 +98,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Accessibility: hearing a live region with VoiceOver and in a browser (Gallery, Screen reader page).
       - `P2` Accessibility: a check with a screen reader in Safari and Chrome (Firefox done; CI checks Chromium's tree).
       - `P3` Accessibility: editing text fields through the page's elements (mobile screen readers type into the focused element).
-      - `P2` Directional focus navigation (arrow keys and gamepad move to the nearest control in that direction, in `FocusManager` next to the Tab order).
+      - `P2` Sliders cannot take the focus: neither Tab, the arrow keys nor a gamepad reach them, and they have no keys to change the value (screen readers can).
       - `P2` Native windows: how owner windows stack and minimize on a real Windows and Linux desktop (the owner is set and tested in Wine; needs hardware).
       - `P2` Native windows: checking with real drivers and on D3D that a window not drawn into keeps its picture while another presents (`WindowContentTest` checks it with software Vulkan and OpenGL on X11; needs hardware).
       - `P2` Native windows: unplugging a monitor with windows on it, by hand (needs hardware: a second monitor).
@@ -121,10 +120,9 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P2` Per-monitor DPI on a Windows PC with two monitors of different scales: dragging a window across, opening one on the other monitor, its smallest size there (needs hardware; Wine has one scale for all).
       - `P3` Per-monitor scale on X11: the scale is read once at start there; left to native Wayland.
    4. *Games:*
-      - `P2` Gamepad input in the platform layer (buttons, sticks; drives the directional focus navigation).
+      - `P2` Trying real gamepads (needs hardware; only made-up states were tested): Xbox and PlayStation pads on macOS, Windows, Linux and in a browser, connecting and pulling one out while the program sleeps, how the stick's repeat and dead zones feel. Try the Keys window in the sandbox.
 4. **Persistence** (owner, 2026-12-18; design in `docs/design/persistence.md`; open points collected 2026-12-18):
    1. *Behaviour:*
-      - `P2` Closed tabs come back (closing is not saved; the Gallery's closed pages reappear at the end).
       - `P3` A dialog not opened in a run loses its saved place (only used keys are written; a `store.keep(prefix)` could keep them).
       - `P3` Text fields keep only their text (not caret, selection, scroll or undo).
       - `P3` A killed process loses up to a second of changes (the file's write delay).

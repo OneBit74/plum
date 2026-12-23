@@ -600,6 +600,21 @@ in the same commit (see `CLAUDE.md`).
 - **Focus.** Tab order is the depth-first scene order (inside the modal when one is open).
   `OutOfTabOrder` entities are in that order but never a stop: Tab steps from the focused
   entity (stop or not) to the next stop, wrapping; with no stop at all it clears focus.
+- **Focus by direction** (`plum/ecs/src/focus_search.cpp`). Works on window bounding boxes
+  (each entity's area through its world matrix). A candidate lies in a direction if its centre
+  does, and if it either starts past the focused box's edge or is further along than aside;
+  candidates more than twice as far aside as ahead are out. The smallest
+  `gap ahead + 2 * gap aside + 0.3 * distance between the centres aside` wins, the first in
+  scene order on a tie. The search widens: the scroll container around the focus, outer ones,
+  stacking contexts (windows), the root or modal; the first scope with a candidate decides, a
+  scroll container without one scrolls while it can. Candidates that containers not holding
+  the focus clip away are skipped. O(focusable entities * depth) per scope and key press.
+- **Keys by character** (`platform/key_layout.hpp`, `platform/src/glfw_keys.cpp`). A
+  `KeyLayout` is a table from places to keys, filled in two passes over the 47 character keys:
+  the key named after each typed character (digit row: its digit), then the place's own name
+  for the rest where no other entry has it. Under 13 Latin letters the table is the identity.
+  The window builds it at each event of a character key; a browser's events are decided one by
+  one (`keyFromBrowser`).
 - **Input methods** (`platform/src/text_input_*.cpp`, `text_field.cpp`). The platform turns
   the system's UTF-16 compositions into `CompositionEvent`s (UTF-8, caret in bytes) in the
   same queue as keys and characters, with the clause being converted: on macOS the part with a
@@ -613,6 +628,17 @@ in the same commit (see `CLAUDE.md`).
   out of the queue again, or moved behind the accepted text when the input method passed the
   key on (`settleKeyPresses`). At the end of an update each window is told the caret's
   upright bounds, and a composition whose field already took its text is canceled.
+- **Gamepads** (`platform/gamepad.hpp`, `platform/src/gamepads.cpp`). Read once per poll;
+  each window's `GamepadTracker` compares the state with its last one and makes the button
+  events. Dead zones are radial for sticks: `(length - 0.2) / 0.8` along the stick's
+  direction. Without the window's focus every pad is at rest, and buttons, sticks and triggers
+  held then are masked until they were seen let go. While a pad is connected and a window
+  has the focus, `waitEvents` sleeps in slices of 1/60 s; a slice that ends early was ended by an
+  event, a full one is followed by a comparison of the states.
+- **The stick as arrow keys** (`FocusManager::followStick`). Pushed from half way, let go below
+  35%; the larger axis decides, and to change between the axes the other must be 1.3 times
+  as large. One held direction (stick or D-pad, the latest) has a time of its next repeat, for
+  which a frame is requested; a direction taken up while gamepads are switched off has none.
 - **Focus around modals.** A stack of (modal, focus when it opened), checked each frame:
   closed modals are popped and focus returns to the earliest popped entry when nothing
   took focus since; a newly shown modal is pushed before focus moves into it. Every focus
@@ -1240,6 +1266,12 @@ in the same commit (see `CLAUDE.md`).
   `kScrollWaitSeconds` without enough content the offset is applied clamped to
   `maxOffset()` (a frame is requested for that moment). While pending, the container's
   offset is not saved.
+- **Closed tabs** (`Tabs::rememberClosed`, `DockSpace::rememberClosed`). `closeTab` appends the
+  tab's key to `ClosedTabs` on its home (`tabsHome`: along `TabsOrigin`, then up to a
+  `DockSpace`). Saving first drops the keys that a tab of that home has again. Restoring
+  removes the first tab with each key: in a `Tabs` after its windows were torn off again (so
+  a bar can end up empty), in a dock before its layout, which would place the unknown tab. A
+  key this bar does not have is looked for in the group's other bars, as moved tabs are.
 - **Tab order by label.** The saved label list is matched greedily against the current
   labels (each matched once, in saved order); unmatched current tabs follow in their own
   order. The result is a permutation `order[new] = old`, applied to labels and pages

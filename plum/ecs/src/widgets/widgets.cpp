@@ -63,6 +63,7 @@ void registerWidgetComponents(flecs::world& world) {
   world.component<TearingOff>();
   world.component<DetachedTabsWindow>();
   world.component<TabsOrigin>();
+  world.component<ClosedTabs>();
   world.component<TabClose>();
   registerWidget<NumberField, NumberFieldReady>(world);
   registerWidget<ProgressBar, ProgressBarReady>(world);

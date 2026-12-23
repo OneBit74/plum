@@ -28,6 +28,7 @@
 #include "plum/ecs/ui_thread.hpp"
 #include "plum/platform/clipboard.hpp"
 #include "plum/platform/file_dialog.hpp"
+#include "plum/platform/gamepad.hpp"
 #include "plum/platform/host_input.hpp"
 #include "plum/platform/input.hpp"
 #include "plum/platform/menu.hpp"
@@ -41,6 +42,7 @@ namespace plum {
 struct UiInput {
   PointerState pointer{};
   std::span<const InputEvent> events{};  // valid for the call (IWindow keeps them until the next poll)
+  std::span<const Gamepad> gamepads{};   // valid as long; their buttons' changes are in `events`
   /// A monotonic time in seconds: animations, caret blinking, smooth scrolling.
   float seconds{0.0F};
   /// The window the input is from: told where text is typed, for input methods (null: the
@@ -253,6 +255,7 @@ class UiSystem {
     IWindow* window;  // null: unknown (the main one, without a window system)
     PointerState pointer;
     std::span<const InputEvent> events;
+    std::span<const Gamepad> gamepads;
     std::vector<InputEvent> withoutEscape;
     bool rawEvents{false};  // the window had key or text events
     bool blocked{false};    // behind an application-modal window

@@ -105,11 +105,11 @@ PointerState carriedOver(const PointerState& pointer, Held held, const Hit& hit,
 }  // namespace
 
 UiInput uiInput(IWindow& window, float seconds) {
-  return {.pointer = window.pointer(), .events = window.inputEvents(), .seconds = seconds, .window = &window};
+  return {.pointer = window.pointer(), .events = window.inputEvents(), .gamepads = window.gamepads(), .seconds = seconds, .window = &window};
 }
 
 UiInput uiInput(const HostInput& input, float seconds) {
-  return {.pointer = input.pointer(), .events = input.events(), .seconds = seconds};
+  return {.pointer = input.pointer(), .events = input.events(), .gamepads = input.gamepads(), .seconds = seconds};
 }
 
 std::vector<flecs::entity> layoutRoots(flecs::entity root) {
@@ -247,9 +247,7 @@ void UiSystem::updateWorldState(flecs::entity root, float seconds, IRenderer& re
 std::vector<UiSystem::Frame> UiSystem::windowFrames(flecs::entity root, const UiInput& input, IRenderer& renderer) {
   std::vector<Frame> frames;
   frames.push_back(
-      {.root = root, .input = &main_, .window = input.window != nullptr ? input.window : mainWindow_,
-       .pointer = input.pointer, .events = input.events, .withoutEscape = {},
-       .rawEvents = false, .blocked = false, .rawDown = false});
+      {.root = root, .input = &main_, .window = input.window != nullptr ? input.window : mainWindow_, .pointer = input.pointer, .events = input.events, .gamepads = input.gamepads, .withoutEscape = {}, .rawEvents = false, .blocked = false, .rawDown = false});
   const auto place = [](WindowViewport& viewport, const IWindow& window) {
     viewport.screenOrigin = window.toScreen(glm::vec2{0.0F});
     viewport.screenScale = window.toScreen(glm::vec2{1.0F}) - viewport.screenOrigin;
@@ -278,6 +276,7 @@ std::vector<UiSystem::Frame> UiSystem::windowFrames(flecs::entity root, const Ui
                       .window = native.window.get(),
                       .pointer = std::move(pointer),
                       .events = events,
+                      .gamepads = native.window->gamepads(),
                       .withoutEscape = {},
                       .rawEvents = false,
                       .blocked = false,
@@ -293,6 +292,7 @@ std::vector<UiSystem::Frame> UiSystem::windowFrames(flecs::entity root, const Ui
                       .window = nullptr,
                       .pointer = texture.current.pointer,
                       .events = texture.current.events,
+                      .gamepads = {},
                       .withoutEscape = {},
                       .rawEvents = false,
                       .blocked = false,
@@ -315,6 +315,8 @@ void UiSystem::filterInput(Frame& frame, flecs::world& world) {
     frame.rawDown = frame.pointer.primaryDown;
     frame.pointer = {.position = frame.pointer.position};
     frame.events = {};
+    frame.gamepads = {};
+    frame.input->focus.windowLostKeyboard();  // nor hears what is let go
   }
   frame.rawEvents = !frame.events.empty();
   // Ctrl+click on a Mac is a right click: before anything sees the buttons.
@@ -376,7 +378,9 @@ void UiSystem::deliverInput(std::vector<Frame>& frames, flecs::world& world, flo
     if (frame.window != nullptr && !frame.window->isFocused()) {
       frame.input->focus.windowLostKeyboard();
     }
-    frame.input->focus.update(frame.root, frame.events, &frame.input->pointer);
+    frame.input->focus.update(frame.root, frame.events, &frame.input->pointer,
+                              {.gamepads = frame.gamepads, .seconds = seconds});
+    frame.rawEvents = frame.rawEvents || frame.input->focus.movedByHeldGamepad();
     updateTextFields(world, frame.input->pointer, frame.pointer, seconds, renderer,
                      frames.size() > 1 ? frame.root : flecs::entity{});
   }

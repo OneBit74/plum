@@ -698,12 +698,99 @@ TEST_F(SandboxTest, TheMirrorSentOffTheScreenComesBack) {
   ui.reset();
 }
 
+TEST_F(SandboxTest, ArrowKeysMoveTheFocusOverTheKeysWindowsButtons) {
+  click("KeysOpen");
+  frames(2);
+  click("KeysPad5");
+  expectReport("^pad 5$");
+  press(Key::Right);  // not yet
+  press(Key::Enter);
+  EXPECT_FALSE(reported("^pad 6$"));
+  click("KeysArrows");
+  expectReport("arrow keys move the focus");
+  click("KeysPad5");
+  press(Key::Right);
+  press(Key::Enter);
+  expectReport("^pad 6$");
+  press(Key::Up);
+  press(Key::Enter);
+  expectReport("^pad 3$");
+  press(Key::Left);
+  press(Key::Left);
+  press(Key::Down);
+  press(Key::Enter);
+  expectReport("^pad 4$");
+}
+
+TEST_F(SandboxTest, AGamepadWorksTheKeysWindow) {
+  const auto button = [this](GamepadButton pressed) {
+    window.updateGamepads(std::vector{Gamepad{.buttons = Gamepad::bit(pressed)}});
+    frame();
+    window.updateGamepads(std::vector{Gamepad{}});
+    frame();
+  };
+  click("KeysOpen");
+  frames(2);
+  window.updateGamepads(std::vector{Gamepad{}});
+  frame();
+  expectReport("gamepad 1: connected");
+  click("KeysPad5");
+  button(GamepadButton::Left);
+  expectReport("gamepad 1: D-pad left");
+  button(GamepadButton::A);
+  expectReport("^pad 4$");
+  window.updateGamepads(std::vector{Gamepad{.leftStick = {0, 1}}});
+  frames(2);
+  window.updateGamepads(std::vector{Gamepad{}});
+  button(GamepadButton::A);
+  expectReport("^pad 7$");
+  click("KeysGamepad");
+  expectReport("gamepads are the program's");
+  click("KeysPad5");
+  expectReport("^pad 5$");
+  button(GamepadButton::Left);
+  expectReport("gamepad 1: D-pad left");
+  button(GamepadButton::A);
+  EXPECT_TRUE(reports.back().ends_with("gamepad 1: A")) << reports.back();  // no button of the page
+}
+
+TEST_F(SandboxTest, TheKeysWindowTellsAKeyFromItsPlace) {
+  click("KeysOpen");
+  expectReport("keys window opened");
+  window.events = {KeyEvent{.key = Key::Z, .place = Key::Y}};  // a German keyboard's Z
+  expectReport("key Z at the place of Y");
+  frames(2);  // the window is laid out
+  click("KeysClose");
+  expectReport("keys window closed");
+  press(Key::Z);
+  EXPECT_FALSE(reported("key Z at the place of Z"));
+}
+
 TEST_F(SandboxTest, AMiddleClickClosesAClosableTab) {
   const glm::vec2 tab = at("GalleryTabs", {-1.0F, -1.0F}) + glm::vec2{25, 12};
   move(tab);
   window.pointerState.middleEvents = {{true, tab, {}}, {false, tab, {}}};
   frame();
   expectReport("gallery closed Scrolling");
+}
+
+TEST_F(SandboxTest, ClosedGalleryPagesAreRememberedUntilTheyAreReopened) {
+  const glm::vec2 tab = at("GalleryTabs", {-1.0F, -1.0F}) + glm::vec2{25, 12};
+  move(tab);
+  window.pointerState.middleEvents = {{true, tab, {}}, {false, tab, {}}};
+  frame();
+  expectReport("gallery closed Scrolling");
+  frames(2);
+  EXPECT_EQ(settings.get<std::vector<std::string>>("gallery/tabs/closed"), (std::vector<std::string>{"Scrolling"}));
+  // The window's context menu, its first item.
+  move(at("GalleryTabs", {-1.0F, -1.0F}) + glm::vec2{25, -10});
+  window.pointerState.secondaryPresses.push_back(window.pointerState.position);
+  frames(3);
+  press(Key::Down);
+  press(Key::Enter);
+  expectReport("gallery reopened closed pages");
+  frames(3);
+  EXPECT_FALSE(settings.value("gallery/tabs/closed"));
 }
 
 TEST_F(SandboxTest, ThePanelMovesAsFarAsItsHeaderIsDragged) {

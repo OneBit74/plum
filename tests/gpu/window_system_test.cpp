@@ -784,7 +784,7 @@ TEST(MacTextInputTest, KeysAreCharactersWhileInputMethodsAreOff) {
   window.setTextInput(std::nullopt);
   (void)polled(window);
   ime.key("a", 0);
-  EXPECT_EQ(polled(window), (std::vector<InputEvent>{KeyEvent{.key = Key::A}, TextEvent{U'a'}}));
+  EXPECT_EQ(polled(window), (std::vector<InputEvent>{KeyEvent{.key = Key::A, .place = Key::A}, TextEvent{U'a'}}));
 }
 
 // The real menu bar, looked at and chosen in by code: nothing is shown.
@@ -930,8 +930,8 @@ TEST_F(MacMenuTest, EditCommandsAreKeysOfTheWindow) {
   (void)polled(window);
   send(view, "copy:", static_cast<id>(nullptr));
   const KeyModifiers command{.super = true};
-  EXPECT_EQ(polled(window), (std::vector<InputEvent>{KeyEvent{.key = Key::C, .modifiers = command},
-                                                     KeyEvent{.key = Key::C, .action = KeyAction::Release, .modifiers = command}}));
+  EXPECT_EQ(polled(window), (std::vector<InputEvent>{KeyEvent{.key = Key::C, .modifiers = command, .place = Key::C},
+                                                     KeyEvent{.key = Key::C, .action = KeyAction::Release, .modifiers = command, .place = Key::C}}));
   send(view, "redo:", static_cast<id>(nullptr));
   const std::vector<InputEvent> redo = polled(window);
   ASSERT_EQ(redo.size(), 2U);

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
+#include <algorithm>
 #include <limits>
 #include <numeric>
 #include <span>
@@ -703,6 +704,201 @@ TEST_F(PersistenceTest, ATabBothBarsClaimStaysWhereTheCodePutIt) {
   frame(0.0F);
   EXPECT_EQ(left.get<Tabs>().labels, (std::vector<std::string>{"a", "x"}));
   EXPECT_EQ(right.get<Tabs>().labels, (std::vector<std::string>{"c"}));
+}
+
+// A run of a program with settings: a world, its UI and a root.
+struct Session {
+  explicit Session(SettingsStore& store) { ui.setSettings(&store); }
+  void frame(IRenderer& renderer) { ui.update(root, {}, renderer); }
+  flecs::world world;
+  UiSystem ui{world};
+  flecs::entity root = world.entity().set<Transform2D>({});
+};
+
+using Labels = std::vector<std::string>;
+
+flecs::entity rememberingBar(flecs::entity root, const char* key, const Labels& labels) {
+  const flecs::entity tabs = makeBar(root, key, labels);
+  tabs.ensure<Tabs>().rememberClosed = true;
+  return tabs;
+}
+
+TEST_F(PersistenceTest, ClosedTabsStayClosedAndTabsNewSinceThenAreShown) {
+  SettingsStore store;
+  {
+    Session run{store};
+    const flecs::entity tabs = rememberingBar(run.root, "tabs", {"a", "b", "c", "d"});
+    run.frame(renderer);
+    // Two closed in one event handler, where flecs only queues what is added.
+    tabs.observe<TabCloseRequested>([](TabCloseRequested& request) {
+      closeTab(request.tabs, 1);
+      closeTab(request.tabs, 0);
+    });
+    tabs.emit<TabCloseRequested>({.index = 1, .tabs = tabs});
+    run.frame(renderer);
+    run.frame(renderer);
+    EXPECT_EQ(tabs.get<Tabs>().labels, (Labels{"c", "d"}));
+    EXPECT_EQ(store.get<Labels>("tabs/closed"), (Labels{"b", "a"}));
+  }
+  Session next{store};
+  const flecs::entity tabs = rememberingBar(next.root, "tabs", {"a", "new", "b", "c", "d"});
+  next.frame(renderer);
+  EXPECT_EQ(tabs.get<Tabs>().labels, (Labels{"c", "d", "new"}));
+  EXPECT_EQ(tabs.get<ClosedTabs>().keys, (Labels{"b", "a"}));
+  // The application adds one of them again: it is not closed any more.
+  makeLabel(tabs, "page b");
+  tabs.ensure<Tabs>().labels.emplace_back("b");
+  next.frame(renderer);
+  EXPECT_EQ(store.get<Labels>("tabs/closed"), (Labels{"a"}));
+}
+
+TEST_F(PersistenceTest, WithoutTheOptionClosedTabsComeBack) {
+  SettingsStore store;
+  {
+    Session run{store};
+    const flecs::entity tabs = makeBar(run.root, "tabs", {"a", "b"});
+    run.frame(renderer);
+    closeTab(tabs, 0);
+    run.frame(renderer);
+    EXPECT_FALSE(tabs.has<ClosedTabs>());
+  }
+  Session next{store};
+  const flecs::entity tabs = makeBar(next.root, "tabs", {"a", "b"});
+  next.frame(renderer);
+  EXPECT_EQ(tabs.get<Tabs>().labels.size(), 2U);
+}
+
+TEST_F(PersistenceTest, ABarBuiltAnewWithItsOwnClosedTabsShowsAllAgain) {
+  SettingsStore store;
+  store.set("tabs/closed", Labels{"a", "b"});
+  store.set("tabs/order", Labels{"c"});
+  Session run{store};
+  const flecs::entity tabs = rememberingBar(run.root, "tabs", {"a", "b", "c"}).set<ClosedTabs>({.keys = {"b"}});
+  run.frame(renderer);
+  EXPECT_EQ(tabs.get<Tabs>().labels, (Labels{"c", "a"}));
+  EXPECT_EQ(store.get<Labels>("tabs/closed"), (Labels{"b"}));
+}
+
+TEST_F(PersistenceTest, ATabClosedInAWindowOfItsOwnStaysClosedAndAllTabsMayBeClosed) {
+  SettingsStore store;
+  {
+    Session run{store};
+    const flecs::entity tabs = rememberingBar(run.root, "tabs", {"a", "b", "c"});
+    run.frame(renderer);
+    const flecs::entity window = detachTab(tabs, 1, {400, 300});
+    detachTab(tabs, 1, {500, 300});  // c, left open in its window
+    run.frame(renderer);
+    window.children([](flecs::entity e) {
+      if (e.has<Tabs>()) {
+        closeTab(e, 0);
+      }
+    });
+    closeTab(tabs, 0);  // the bar is empty now
+    run.frame(renderer);
+    run.frame(renderer);
+    EXPECT_EQ(store.get<Labels>("tabs/closed"), (Labels{"b", "a"}));
+  }
+  Session next{store};
+  const flecs::entity tabs = rememberingBar(next.root, "tabs", {"a", "b", "c"});
+  next.frame(renderer);
+  EXPECT_TRUE(tabs.get<Tabs>().labels.empty());
+  const auto windows = detachedWindows(next.world);
+  ASSERT_EQ(windows.size(), 1U);
+  EXPECT_EQ(windows[0].second, (Labels{"c"}));
+}
+
+TEST_F(PersistenceTest, ATabMovedToAnotherBarAndClosedThereStaysClosed) {
+  for (const bool rightFirst : {false, true}) {
+    SettingsStore store;
+    store.set("left/order", Labels{"a"});
+    store.set("right/order", Labels{"c"});
+    store.set("right/closed", Labels{"x"});  // moved from left to right, then closed
+    Session run{store};
+    flecs::entity left;
+    flecs::entity right;
+    if (rightFirst) {
+      right = rememberingBar(run.root, "right", {"c"});
+      left = rememberingBar(run.root, "left", {"a", "x"});
+    } else {
+      left = rememberingBar(run.root, "left", {"a", "x"});
+      right = rememberingBar(run.root, "right", {"c"});
+    }
+    run.frame(renderer);
+    EXPECT_EQ(left.get<Tabs>().labels, (Labels{"a"})) << rightFirst;
+    EXPECT_EQ(right.get<Tabs>().labels, (Labels{"c"})) << rightFirst;
+  }
+  // Opened again in the left bar, which has saved it since: it stays there.
+  SettingsStore store;
+  store.set("left/order", Labels{"a", "x"});
+  store.set("right/closed", Labels{"x"});
+  Session run{store};
+  const flecs::entity left = rememberingBar(run.root, "left", {"a", "x"});
+  rememberingBar(run.root, "right", {"c"});
+  run.frame(renderer);
+  EXPECT_EQ(left.get<Tabs>().labels, (Labels{"a", "x"}));
+}
+
+TEST_F(PersistenceTest, TabsWithTheSameLabelAreToldApartByTheirKeys) {
+  SettingsStore store;
+  for (int turn = 0; turn < 2; ++turn) {
+    Session run{store};
+    const flecs::entity tabs = rememberingBar(run.root, "tabs", {"Doc", "Doc"});
+    tabs.ensure<Tabs>().keys = {"first", "second"};
+    run.frame(renderer);
+    if (turn == 0) {
+      closeTab(tabs, 0);
+      run.frame(renderer);
+    }
+    EXPECT_EQ(tabs.get<Tabs>().keys, (Labels{"second"})) << turn;
+  }
+}
+
+TEST_F(PersistenceTest, TabsClosedInADockSpaceStayClosed) {
+  SettingsStore store;
+  const auto build = [](flecs::entity root) {
+    const flecs::entity dock = spawn(root, DockSpace{.group = "d", .rememberClosed = true},
+                                     LayoutItem{SizeRule::fixed(600), SizeRule::fixed(400)}, Persist{"dock"});
+    const flecs::entity split = spawn(dock, SplitPane{});
+    for (const Labels& labels : {Labels{"a", "b"}, Labels{"c"}}) {
+      const flecs::entity stack = spawn(split, Tabs{.labels = labels, .detachable = true, .group = "d"});
+      for (const std::string& label : labels) {
+        makeLabel(stack, "page " + label);
+      }
+    }
+    return dock;
+  };
+  const auto labelsIn = [](const flecs::world& world) {
+    Labels found;
+    world.each([&found](const Tabs& tabs) { found.insert(found.end(), tabs.labels.begin(), tabs.labels.end()); });
+    std::ranges::sort(found);
+    return found;
+  };
+  const auto stackWith = [](const flecs::world& world, const std::string& label) {
+    flecs::entity found;
+    world.each([&](flecs::entity e, const Tabs& tabs) {
+      if (!tabs.labels.empty() && tabs.labels.front() == label) {
+        found = e;
+      }
+    });
+    return found;
+  };
+  {
+    Session run{store};
+    const flecs::entity dock = build(run.root);
+    run.frame(renderer);
+    closeTab(stackWith(run.world, "c"), 0);  // its stack goes with it
+    detachTab(stackWith(run.world, "a"), 0, {100, 100});
+    run.frame(renderer);
+    run.frame(renderer);
+    closeTab(stackWith(run.world, "a"), 0);  // in its window
+    run.frame(renderer);
+    EXPECT_EQ(dock.get<ClosedTabs>().keys, (Labels{"c", "a"}));
+  }
+  Session next{store};
+  build(next.root);
+  next.frame(renderer);
+  next.frame(renderer);
+  EXPECT_EQ(labelsIn(next.world), (Labels{"b"}));
 }
 
 TEST_F(PersistenceTest, ATextFieldKeepsItsDraftButAPasswordFieldNever) {

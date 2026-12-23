@@ -14,6 +14,7 @@
 
 #include <glm/glm.hpp>
 
+#include "plum/platform/gamepad.hpp"
 #include "plum/platform/input.hpp"
 
 namespace plum {
@@ -218,10 +219,14 @@ class IWindow {
 
   /// Processes window-system events. Replaces the input events of the previous call.
   virtual void pollEvents() = 0;
-  /// Key and text events received by the last pollEvents(), in order.
+  /// Key, text and gamepad events received by the last pollEvents(), in order.
   [[nodiscard]] virtual std::span<const InputEvent> inputEvents() const = 0;
+  /// The connected gamepads at the last pollEvents(), dead zones applied. All at rest while
+  /// the window does not have the keyboard focus, and what is held when it gets it stays so
+  /// until it is let go.
+  [[nodiscard]] virtual std::span<const Gamepad> gamepads() const { return {}; }
   /// Whether the last pollEvents() received anything that may change what the UI shows:
-  /// keys, text, buttons, the wheel, pointer motion, the pointer entering or leaving, a
+  /// keys, text, buttons, the wheel, pointer motion, gamepads, the pointer entering or leaving, a
   /// resize, focus or a request from the window system to redraw. On-demand frames
   /// (Application::setOnDemand) draw when this is true.
   [[nodiscard]] virtual bool hadInput() const = 0;
@@ -238,7 +243,8 @@ class IWindow {
   /// Whether the window has the keyboard focus (in a browser: always true).
   [[nodiscard]] virtual bool isFocused() const = 0;
   /// Sleeps until a window-system event arrives (e.g. the window is restored) or
-  /// `timeoutSeconds` passed. Events received meanwhile are kept for the next
+  /// `timeoutSeconds` passed. Gamepads send no events: while one is connected and a window has
+  /// the focus it looks at them 60 times a second. Events received meanwhile are kept for the next
   /// pollEvents(). Returns at once in a browser (the browser schedules frames there).
   virtual void waitEvents(double timeoutSeconds) = 0;
   /// Ends a waitEvents() sleeping on the UI thread and makes the next pollEvents() report

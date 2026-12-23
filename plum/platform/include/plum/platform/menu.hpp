@@ -39,7 +39,8 @@ struct Shortcut {
           .modifiers = {.shift = shortcut.shift,
                         .control = shortcut.primary && !mac,
                         .alt = shortcut.alt,
-                        .super = shortcut.primary && mac}};
+                        .super = shortcut.primary && mac},
+          .place = shortcut.key};
 }
 
 /// What a menu item (or menu) is on every system, so that it can be put where people look for

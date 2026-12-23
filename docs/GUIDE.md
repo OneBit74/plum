@@ -700,7 +700,7 @@ ui.draw(root, renderer);                                       // submit the sce
 // overlays you draw yourself (visibleClip(entity), effectiveDrawOrder(entity))
 ```
 
-`UiInput{pointer, events, seconds, window}` is what the frame reacts to; `uiInput(window, seconds)`
+`UiInput{pointer, events, gamepads, seconds, window}` is what the frame reacts to; `uiInput(window, seconds)`
 takes the window's pointer and the events of its last poll. `window` is told where text is
 typed, for [input methods](#input-methods); leave it out in tests. `seconds` is a monotonic time
 (animations, caret blinking, smooth scrolling). `ui.pointer()`, `ui.focus()` and
@@ -734,7 +734,7 @@ By default `Application` draws a frame every display refresh. With
 no CPU and no GPU (the sandbox: about 1% of a core and one frame per second, which it
 asks for to keep its CPU line current):
 
-- **Input:** the window had input (`IWindow::hadInput()`: keys, text, buttons, the wheel,
+- **Input:** the window had input (`IWindow::hadInput()`: keys, text, buttons, gamepads, the wheel,
   pointer motion, resize, focus, a redraw request), then `kSettleFrames` (3) more frames so
   widgets that react a frame later settle.
 - **Requests:** `app.requestFrameIn(seconds)`, normally with
@@ -750,8 +750,8 @@ asks for to keep its CPU line current):
   bindings ran also makes `nextFrameIn` return 0, so setting one needs no request.
 - **Other threads:** `UiPoster::post` wakes a sleeping loop through the function given
   to `setUiWakeup` (normally `IWindow::wake()`, which makes the next poll report input).
-- Otherwise the desktop loop sleeps in `IWindow::waitEvents()` until input or the next
-  requested frame; in a browser the animation frame does nothing.
+- Otherwise the desktop loop sleeps in `IWindow::waitEvents()` until input (also of a
+  [gamepad](#gamepads)) or the next requested frame; in a browser the animation frame does nothing.
 
 The desktop loop also limits the frame rate (`setMaxFrameRate(focused, unfocused)`,
 default 120 and 30 frames per second): vsync alone does not hold it, since macOS, for one,
@@ -880,7 +880,7 @@ paused, if the UI should stop too.
 **Input.** `HostInput` (`platform/host_input.hpp`) collects what the program's event handlers
 tell it, in logical pixels: `movePointer`, `leavePointer`, `primaryButton(down)`,
 `middleButton(down)`, `secondaryPress()`, `wheel(steps)`, `dropFiles`, `setModifiers`,
-`key(key, action)`, `text(codepoint)`, `composition`, and `releaseAll()` when the window loses
+`key(key, action, place)` (see [keys and keyboard layouts](#keys-and-keyboard-layouts)), `text(codepoint)`, `composition`, and `releaseAll()` when the window loses
 the focus. `nextFrame()` forgets what happened and keeps what is held.
 
 Whose input it is, for the game's own controls:
@@ -1800,6 +1800,83 @@ The focus ring's look; defaults apply when it is not set.
 | `color` | `optional<vec4>` | unset | Unset: the theme's `Focus` color. |
 | `zOffset` | `float` | `100` | Added to the focused entity's z, so the ring draws above it. |
 
+#### `FocusNavigation`
+
+**world singleton** · `ecs/focus.hpp`
+
+Moving the focus to the control next to the focused one, as another way than Tab; defaults
+apply when it is not set.
+
+| Field | Type | Default | Meaning |
+|---|---|---|---|
+| `arrowKeys` | `bool` | `false` | The arrow keys (without modifiers, also held) do it. |
+| `gamepad` | `bool` | `true` | Gamepads do it, and press buttons, see [gamepads](#gamepads). |
+
+```cpp
+world.set<plum::FocusNavigation>({.arrowKeys = true});  // a game's menus
+```
+
+- The nearest control in the direction gets the focus, by where the controls are drawn (turned
+  and scaled ones too); nothing wraps at the edge. The controls are those Tab stops at: no
+  hidden, disabled or `OutOfTabOrder` ones. With nothing focused, the first visible one takes it.
+- Controls that use an arrow themselves keep it: text fields, lists, trees, radio groups, tab
+  bars, menus, dropdowns; Tab leaves them. Your own do by setting `KeyInput::handled`.
+- It looks in the `ScrollContainer` around the focused control first, then in its window, then in
+  everything. A control scrolled out of view there comes into view. A container without one in
+  that direction scrolls instead, to its end, before the focus leaves it; elsewhere arrows no
+  longer scroll (PageUp, PageDown, Home, End and the wheel do). What only another container has
+  scrolled away is not gone to.
+- An open modal keeps the focus inside.
+
+`FocusManager::moveFocus(root, FocusDirection::Right)` does the same from code, whatever the
+setting, and returns whether anything moved (`ui.focus()` is the main window's manager).
+
+#### Gamepads
+
+The connected gamepads work the UI like a keyboard, unless `FocusNavigation::gamepad` is off:
+
+| Gamepad | Does |
+|---|---|
+| D-pad, left stick | An arrow key for a control that uses it, else moves the focus (see above; `arrowKeys` need not be on). Held, it repeats after 0.4 s, about nine times a second. Out of a text field they always lead. |
+| A | Enter: presses the focused button, opens a dropdown, picks a menu's item. Nothing in a text field. |
+| B | Escape: closes a menu, or a modal with `closeOnEscape`; else clears the focus. |
+| LB, RB | Shift+Tab and Tab, also out of lists, tab bars and others that keep the arrows. |
+
+The button names are those of an Xbox pad and stand for places: `GamepadButton::A` is the lower
+of the four, the cross on a PlayStation pad. `gamepadButtonName(button)` is a text for hints.
+
+A game takes the pad for itself while no menu is open:
+
+```cpp
+world.set<plum::FocusNavigation>({.gamepad = false});  // and {} again with the menu
+
+for (const plum::Gamepad& pad : window->gamepads()) {  // each frame
+  walk(pad.leftStick);                                 // -1 to 1, y > 0: down
+  if (pad.down(plum::GamepadButton::A)) { /* held */ }
+}
+root.observe<plum::GamepadInput>([](plum::GamepadInput& input) {
+  if (input.event.action == plum::GamepadAction::Pressed && input.event.button == plum::GamepadButton::Start) {
+    input.handled = true;  // the UI does nothing else with it
+  }
+});
+```
+
+- **State:** `IWindow::gamepads()` (`platform/gamepad.hpp`): `id` (the same while connected),
+  `name`, the buttons (`down(button)`), both sticks and triggers (0 to 1). A stick's first 20%
+  and a trigger's first 5% count as nothing; the rest is stretched, so nothing jumps there.
+- **Events:** each button going down or up, `Connected` and `Disconnected` are `GamepadEvent`s
+  among the window's `inputEvents()`, and arrive as `GamepadInput` at the focused entity (else
+  the modal or the root) and bubble up like `KeyInput`.
+- **Focus:** a window without the keyboard focus sees its gamepads at rest. What was held when
+  it got the focus counts once it was let go; so does a stick held when `gamepad` is turned on.
+- **Sleeping:** gamepads send no events. With one connected and a window in front, the
+  [on-demand](#on-demand-frames) loop looks at it 60 times a second, without drawing; with none it sleeps as
+  before (a new one is noticed within a second).
+- Known are pads in GLFW's mapping database, in a browser those with the "standard" mapping;
+  browsers tell of a pad only after its first button press.
+- A program with windows of its own passes the states to `HostInput::updateGamepads(pads, active)`
+  once a frame. A `UiTexture` gets the buttons (among the events of `sendInput`), not the sticks.
+
 #### `KeyboardShortcuts`
 
 **world singleton** · `ecs/focus.hpp`
@@ -1811,6 +1888,33 @@ Which editing shortcuts widgets use (see [Text fields](#text-fields)).
 | `style` | `ShortcutStyle` | `hostShortcutStyle()` | `Standard` (Ctrl) or `Mac` (Cmd and Option). The default is `Mac` on macOS and, on the web, in browsers on a Mac, iPhone or iPad. |
 
 `setShortcutStyle(world, style)` sets it, `shortcutStyleOf(world)` reads it.
+
+#### Keys and keyboard layouts
+
+A `KeyEvent` (in `KeyInput::event`) names its key twice, with the names of a US keyboard:
+
+| Field | Meaning | For |
+|---|---|---|
+| `key` | The key by what it types, wherever the layout has it: on a German keyboard `Key::Z` is the key labelled Z, on a French one `Key::A` the one labelled A. | Shortcuts: Ctrl+Z, `Shortcut{.key = Key::Q}`, and everything the engine's widgets do. |
+| `place` | Where the key is: `Key::W` is the second letter key of the top row, whatever it types. | Keys used by their position: a game's movement on W, A, S and D, which a French keyboard labels Z, Q, S and D. |
+
+They are the same for keys that type no character (arrows, Enter, F1). Text is neither: it
+arrives as `TextInput`.
+
+```cpp
+root.observe<plum::KeyInput>([](plum::KeyInput& input) {
+  if (input.event.place == plum::Key::W) { /* walk */ }      // by position
+  if (input.event.key == plum::Key::M) { /* open the map */ }  // by the letter
+});
+```
+
+The rules, in `KeyLayout` (`platform/key_layout.hpp`): the character is the one typed without
+Shift; the digit row keeps its digits (a French one types signs there); a key whose character no
+`Key` is named after (`ö`) keeps the name of its place, or is `Key::Unknown` if another key
+has that name; layouts without Latin letters (Russian, Greek, Hebrew) go by the place. The
+layout in use when the key is pressed counts. In a browser the same is found from
+`KeyboardEvent.key` and `code`, one key at a time. A program that feeds [`HostInput`](#embedding-in-a-game) passes both,
+`key(key, action, place)`; `KeyLayout::of(characterAt)` makes one of the other.
 
 ### File dialogs
 
@@ -2794,11 +2898,11 @@ const flecs::entity palette = plum::makeNativeWindow(world, {.title = "Palette",
 | `NativeWindow` | `key/position`, `key/size` (screen coordinates, logical pixels), `key/maximized`, `key/fullscreen` | Before its OS window is made: it opens in place (kept on screen, see [Native windows](#native-windows)), maximized or in full screen again. While maximized or in full screen the place and size it returns to stay saved (and while in full screen, whether it was maximized). |
 | any entity layout does not place (`makeWindow` windows, `Floating` panels, entities whose parent is no `LayoutContainer`) | `key/position` (its `Transform2D` position) | At its first update; a window directly under the main root is kept inside the main window (at least 48 px of it), which may be smaller than last time. |
 | `ScrollContainer` | `key/scroll` (where it is scrolled to, or heading) | Once its content is laid out and long enough to scroll that far (a list filled later, by a binding or a reply), in the frame that lays it out, so it never shows the top first. If that has not happened `kScrollWaitSeconds` (2 s) after it started waiting, it scrolls as far as the content goes then (the list is shorter than last time). Given up if the user or code scrolls first. `PendingScroll` marks a container still waiting. |
-| `Tabs` | `key/selected` (the selected tab's key: `Tabs::keys`, else its label); with `reorderable` or `detachable` also `key/order` (the keys); with `detachable` the windows its tabs were torn off into: `key/detached/count`, and per window `key/detached/<i>/labels` (their keys), `selected`, `position`, `size` | At its first update. Matched by key: tabs not saved (new in this version) keep their order after the saved ones, saved keys that are gone are skipped. Pages move with their tabs. Torn-off tabs are torn off again (`detachTab`, then `moveTab` for more tabs of the same window) into windows at their saved place and size: build every page into the bar as usual, the engine moves them. A tab the user moved into this bar from another detachable bar of the same `group` is moved back here (`moveTab`), unless that bar's own saved order lists it too. A bar is never emptied (its last tab stays). |
+| `Tabs` | `key/selected` (the selected tab's key: `Tabs::keys`, else its label); with `reorderable` or `detachable` also `key/order` (the keys); with `detachable` the windows its tabs were torn off into: `key/detached/count`, and per window `key/detached/<i>/labels` (their keys), `selected`, `position`, `size` | At its first update. Matched by key: tabs not saved (new in this version) keep their order after the saved ones, saved keys that are gone are skipped. Pages move with their tabs. Torn-off tabs are torn off again (`detachTab`, then `moveTab` for more tabs of the same window) into windows at their saved place and size: build every page into the bar as usual, the engine moves them. A tab the user moved into this bar from another detachable bar of the same `group` is moved back here (`moveTab`), unless that bar's own saved order lists it too. A bar is never emptied (its last tab stays). With `rememberClosed` also `key/closed`, the keys of the tabs the user closed: built as usual, they are closed again (see [closed tabs](#closed-tabs)). |
 | `TextField` | `key/text`: what was typed (a draft kept across a restart) | At its first update (no `TextChanged` is emitted). **Never for `password` fields**: nothing is saved, and a value saved under their key is neither read nor carried over. |
 | `ResizeHandle` | `key/size`: the fixed size of its target along the grip's axes (0 for the other) | At its first update, within the grip's `min`/`max`. |
 | `SplitPane` | `key/ratios`: the panes' shares | At its first update. |
-| `DockSpace` | `key/layout`: its tree (splits with direction and shares, stacks with their tabs' keys and the selected key) | At its first update, around the stacks the application built: their tabs are matched by key and moved into a tree as saved (new stacks and splits; the built ones go). A tab not saved joins the stack of a tab it was built beside, else the first stack; saved keys that are gone are skipped. Windows torn off its stacks are not kept. |
+| `DockSpace` | `key/layout`: its tree (splits with direction and shares, stacks with their tabs' keys and the selected key) | At its first update, around the stacks the application built: their tabs are matched by key and moved into a tree as saved (new stacks and splits; the built ones go). A tab not saved joins the stack of a tab it was built beside, else the first stack; saved keys that are gone are skipped. Windows torn off its stacks are not kept. With `rememberClosed` also `key/closed`, as for `Tabs`. |
 
 - The main window has no entity: `ui.setSettings(&store, "window/main")` saves its
   position, size, maximized and full-screen state (not while minimized), and `restoredWindowConfig(store, key, config)`
@@ -3209,6 +3313,7 @@ dock.observe<plum::TabDetachRequested>([](plum::TabDetachRequested& r) { plum::d
 | Field | Type | Default | Meaning |
 |---|---|---|---|
 | `group` | `string` | `"dock"` | Its stacks' `Tabs::group`: tabs dock only within one group. |
+| `rememberClosed` | `bool` | `false` | Tabs closed in any of its stacks (or in windows torn off them) stay closed after a restart, see [closed tabs](#closed-tabs). |
 
 With `Persist` the layout comes back after a restart (see [Settings kept between
 runs](#settings-kept-between-runs)); give the tabs `keys` when labels may change.
@@ -3304,7 +3409,8 @@ Ctrl+S elsewhere; `{.key = Key::F5, .primary = false}` is F5 alone. They are sho
 What has the focus comes first: a key a text field or a `KeyInput` observer used chooses nothing, except
 on a Mac, where the system takes keys with Cmd, and F1 to F12, before the window sees them. Disabled
 items, items in a disabled menu, and bars that are hidden or behind a modal window do not react.
-Keys are named after the US layout, as everywhere in `Key`; the Mac's menu bar goes by the character.
+A shortcut is the key that types the character, wherever the keyboard layout has it (see
+[keys and keyboard layouts](#keys-and-keyboard-layouts)).
 
 **Roles** (`MenuItem::role`) bring an item's usual shortcut, its place on a Mac and what it does:
 
@@ -3523,11 +3629,35 @@ leaves Up/Down to an outer scroll container).
 | `closable` | `bool` | `false` | Each tab gets a close button (×). It, a middle click on the tab, or Delete on a focused tab, emits `TabCloseRequested{index}`; nothing closes by itself: call `closeTab(tabs, index)` to agree. |
 | `reorderable` | `bool` | `false` | Tabs can be dragged along the bar, and Ctrl+Shift+Left/Right (in a vertical bar also Up/Down) move the focused tab by one place (a dragged tab stays inside the bar; with `detachable`, where the pointer is released decides a tear-off); after a drop or a key, labels, pages and the selection follow the new order and `TabMoved{from, to}` is emitted. |
 | `keys` | `std::vector<std::string>` | `{}` | Stable identities, one per label, that move with their tabs: what saved orders, selections and dock layouts match (labels may repeat or be translated). Empty (or another count): the labels serve. `tabKey(tabs, i)` reads one. |
+| `rememberClosed` | `bool` | `false` | With `Persist`: tabs the user closed stay closed after a restart, see [closed tabs](#closed-tabs). |
 | `detachable`, `group` | `bool`, `string` | `false`, `""` | Tear-off tabs (implies `reorderable`): a tab released more than 40 px from its bar asks to move onto the detachable bar of the same `group` under the pointer, in any window (`TabMoveRequested{index, to, at, tabs}`), or into a window of its own (`TabDetachRequested{index, screenPosition, tabs}`). A tab dragged that far (or over another of the application's windows) is outlined in the accent color (`TearingOff`); over a bar it would move into, an accent line shows the gap it would land in, and over a `Tabs` whose tabs are all gone (which takes drops anywhere on it) the whole of it is tinted. Nothing moves by itself (see below). |
 
 `closeTab(tabs, index)` removes the label and deletes the page entity. The selection stays
 on the same page, or moves to the next one (the previous one at the end) when the selected
 tab closes; a focused tab's focus moves to the newly selected tab. It emits nothing.
+
+<a id="closed-tabs"></a>**Closed tabs.** An application builds all its tabs at every start, so
+closed ones come back, unless `rememberClosed` is set (on the `Tabs`, or on the `DockSpace`
+for its stacks). `closeTab` then notes the tab's key in `ClosedTabs{keys}` on that entity,
+also for tabs torn off into windows, and `Persist` keeps the list. Turn it on only with a way
+to open closed tabs again:
+
+- Add the label, key and page to a `Tabs`, as for any new tab. Its key leaves the list in the
+  same frame. `ClosedTabs::keys` tells what a "Reopen" menu could offer.
+- Or build the bar anew under the same `Persist` key, with a `ClosedTabs{}` of its own, which
+  counts instead of the saved list (the sandbox's Gallery does this for "Reopen closed pages").
+
+Tabs are told apart by their keys: one that is new in this version is shown, one that is gone
+is ignored, and one whose key another open tab has too is not remembered (give tabs with the
+same label `keys`).
+
+```cpp
+const flecs::entity tabs = plum::spawn(window, plum::Tabs{.labels = names, .closable = true, .rememberClosed = true},
+                                       plum::Persist{"editor/tabs"});
+if (reopenAll) {
+  tabs.set<plum::ClosedTabs>({});
+}
+```
 
 **Tear-off tabs.** With `detachable`, answer the requests with `detachTab(tabs, index,
 screenPosition)` (a native window near the pointer holding a one-tab, detachable `Tabs`
@@ -3952,7 +4082,8 @@ itself; capture only the other entities the callback changes.
 | `Unsnapped{dragged, handle}` | `PointerInteraction` | On a `SnapPoint` when a drag takes its snapped item away. |
 | `FocusGained`, `FocusLost` | `FocusManager` | Focus moves. |
 | `CloseRequested{reason}` | `FocusManager`, `PointerInteraction` | On a `Modal` whose flags allow it: Escape (`CloseReason::Escape`) or a press outside it (`CloseReason::OutsideClick`). Observe it to close the modal. |
-| `KeyInput{event, handled}` | `FocusManager` | A key event (not Tab) for the focused entity, bubbling up; with nothing focused it goes to the root. `event.key`, `.action`, `.modifiers`. |
+| `KeyInput{event, handled}` | `FocusManager` | A key event (not Tab) for the focused entity, bubbling up; with nothing focused it goes to the root. `event.key`, `.place`, `.action`, `.modifiers` ([keys and keyboard layouts](#keys-and-keyboard-layouts)). |
+| `GamepadInput{event, handled}` | `FocusManager` | A gamepad's button went down or up, or one came or went ([gamepads](#gamepads)); bubbles like `KeyInput`. Handled: it neither moves the focus nor presses anything. |
 | `TextInput{codepoint, handled}` | `FocusManager` | A typed character (keyboard layout applied), routed like `KeyInput`. |
 | `TextComposition{text, caret, clauseStart, clauseEnd, handled}` | `FocusManager` | The text an [input method](#input-methods) is composing changed (empty: it ended), routed like `KeyInput`; not sent while nothing has focus. |
 | `TextChanged` | text field | After every edit. |
@@ -3974,7 +4105,7 @@ itself; capture only the other entities the callback changes.
 | `TabDetachRequested{index, screenPosition, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged out of its bar onto no other bar (nor a dock space's stack). `detachTab()` gives it a window. Requests of a dock space's stacks arrive at the `DockSpace`. |
 | `TabMoveRequested{index, to, at, tabs}` | `Tabs` (`detachable`) | Tab `index` of `tabs` was dragged onto the bar of `to`, to be its tab `at`. `moveTab()` moves it. |
 | `TabMoved{from, to}` | `Tabs` (`reorderable`) | The user moved tab `from` to position `to`, by dragging or by Ctrl+Shift+arrow (labels, pages and selection already follow). |
-| `UserAction` | `PointerInteraction`, `FocusManager`, accessibility, `emitUserAction(target)` | One separate action of the user: a pointer press (primary or secondary; on what it hit, else the root), a key press that is not a repeat while no text field has focus (on the focused entity, else the modal or the root), a screen-reader action (on its entity), or the application's own input reported with `emitUserAction` (gamepad buttons, other devices). Delivered to the target and each of its ancestors (`interaction.hpp`). `useUndoStack` ends merging at each one inside its scope. |
+| `UserAction` | `PointerInteraction`, `FocusManager`, accessibility, `emitUserAction(target)` | One separate action of the user: a pointer press (primary or secondary; on what it hit, else the root), a key press that is not a repeat while no text field has focus (on the focused entity, else the modal or the root), a gamepad button going down (likewise), a screen-reader action (on its entity), or the application's own input reported with `emitUserAction` (other devices). Delivered to the target and each of its ancestors (`interaction.hpp`). `useUndoStack` ends merging at each one inside its scope. |
 | `AnimationFinished{field}` | field animations | A `Tween` ended, or a `Transition` or `Spring` arrived (`event.is(field)`). See [Animation](#animation). |
 
 Events reach only observers registered *on that entity* (`entity.observe`); world-level

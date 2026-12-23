@@ -18,6 +18,7 @@ add_executable(plum_tests
   ${PROJECT_SOURCE_DIR}/plum/platform/src/file_dialogs.cpp
   focus_test.cpp
   ${PROJECT_SOURCE_DIR}/plum/platform/src/glfw_keys.cpp
+  ${PROJECT_SOURCE_DIR}/plum/platform/src/gamepads.cpp
   font_assets_test.cpp
   font_cache_test.cpp
   font_face_test.cpp
@@ -80,6 +81,9 @@ add_executable(plum_tests
   two_worlds_test.cpp
   ui_texture_test.cpp
   host_input_test.cpp
+  key_layout_test.cpp
+  directional_focus_test.cpp
+  gamepad_test.cpp
   ui_test.cpp)
 target_link_libraries(plum_tests PRIVATE plum_app plum_dev plum_ecs plum_settings plum_render_batching plum_text plum_assets GTest::gtest_main GTest::gmock)
 plum_target_defaults(plum_tests)

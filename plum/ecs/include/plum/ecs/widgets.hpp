@@ -241,6 +241,21 @@ struct Tabs {
   /// selection and dock places; labels may repeat or be translated). They move with their
   /// tabs. Empty (or another count than labels): the labels serve as keys.
   std::vector<std::string> keys{};
+  /// With Persist: tabs the user closed stay closed after a restart (see ClosedTabs). Off by
+  /// default, because a program that offers no way to open them again would lose them for
+  /// good. For the stacks of a dock space DockSpace::rememberClosed counts instead.
+  bool rememberClosed{false};
+};
+/// The keys of the tabs closed with closeTab(), on a Tabs or DockSpace with `rememberClosed`
+/// (torn-off tabs and a dock space's stacks count where their requests go). Persist keeps
+/// them (`key/closed`), and after a restart the tabs of these keys are closed again once the
+/// application has built them; tabs whose key is not listed (new in this version) stay. To
+/// open one again, add its label, key and page to a Tabs as for any new tab: its key leaves
+/// the list. An application that builds everything anew under the same Persist key gives the
+/// new entity a `ClosedTabs{}` of its own, which counts instead of the saved one. Tabs need
+/// keys that differ: one closed while another has its key is not remembered.
+struct ClosedTabs {
+  std::vector<std::string> keys{};
 };
 /// The key of tab `index` of `tabs` (Tabs::keys, else its label).
 [[nodiscard]] const std::string& tabKey(const Tabs& tabs, std::size_t index);
@@ -288,7 +303,7 @@ struct TabClose {};
 /// Removes tab `index`: its label and its page (the page entity is deleted). The selection
 /// stays on the same page, or moves to the next one (the previous one at the end) when the
 /// selected tab closes; if the closed tab had focus, the newly selected tab gets it. Emits
-/// nothing (closing is the app's decision).
+/// nothing (closing is the app's decision). With `rememberClosed` its key goes to ClosedTabs.
 void closeTab(flecs::entity tabs, int index);
 /// Moves tab `index` of `from` (label and page, which keeps its state) to `to` as its tab
 /// `at`, selected there. A window made by detachTab() that loses its last tab closes (after
@@ -352,6 +367,7 @@ struct SplitResized {
 /// torn off them, arrive at the DockSpace: observe them there.
 struct DockSpace {
   std::string group{"dock"};
+  bool rememberClosed{false};  // for all its tabs, see Tabs::rememberClosed and ClosedTabs
 };
 /// Where a tab is docked relative to a stack.
 enum class DockSide : std::uint8_t { Center, Left, Right, Top, Bottom };

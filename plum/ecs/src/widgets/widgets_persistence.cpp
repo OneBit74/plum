@@ -184,43 +184,100 @@ void saveDetached(flecs::entity origin, const Persist& persist, SettingsStore& s
   }
 }
 
-// Tabs the user moved from another bar of the group into this one (saved in this bar's
-// order, now built into another bar): moved back here. Not from bars whose own saved
-// order lists the label too (they claim it), nor from torn-off windows.
-void takeBackMovedTabs(flecs::entity entity, const std::vector<std::string>& saved, const SettingsStore& store) {
+// Where a tab is that the user moved into `entity` in an earlier run, now built into another
+// bar of the group (index -1: nowhere). Not in torn-off windows, nor in bars whose own saved
+// order (for a dock space, layout) lists it: they claim it.
+struct MovedTab {
+  flecs::entity from;
+  int index{-1};
+};
+MovedTab findMovedTab(flecs::entity entity, const std::string& key, const SettingsStore& store) {
   const Tabs& own = entity.get<Tabs>();
+  MovedTab moved;
   if (!own.detachable || own.group.empty()) {
-    return;
+    return moved;
   }
-  const std::string group = own.group;
-  for (const std::string& label : saved) {
-    if (std::ranges::contains(keysOf(entity.get<Tabs>()), label)) {
-      continue;
+  entity.world().each([&](flecs::entity other, const Tabs& tabs) {
+    if (moved.index >= 0 || other == entity || !tabs.detachable || tabs.group != own.group || other.has<TabsOrigin>()) {
+      return;
     }
-    flecs::entity from;
-    int index = -1;
-    entity.world().each([&](flecs::entity other, const Tabs& tabs) {
-      if (from.is_valid() || other == entity || !tabs.detachable || tabs.group != group || other.has<TabsOrigin>()) {
+    const std::vector<std::string> keys = keysOf(tabs);
+    const auto found = std::ranges::find(keys, key);
+    if (found == keys.end()) {
+      return;
+    }
+    const flecs::entity home = tabsHome(other);
+    if (const Persist* persist = home.try_get<Persist>(); persist != nullptr) {
+      const auto claimed = store.get<std::vector<std::string>>(persistKey(*persist, home.has<DockSpace>() ? "layout" : "order"));
+      if (claimed && std::ranges::contains(*claimed, key)) {
         return;
       }
-      const std::vector<std::string> keys = keysOf(tabs);
-      const auto found = std::ranges::find(keys, label);
-      if (found == keys.end() || keys.size() < 2) {
-        return;  // not there, or its last tab
-      }
-      if (const Persist* persist = other.try_get<Persist>(); persist != nullptr) {
-        const auto claimed = store.get<std::vector<std::string>>(persistKey(*persist, "order"));
-        if (claimed && std::ranges::contains(*claimed, label)) {
-          return;
-        }
-      }
-      from = other;
-      index = static_cast<int>(found - keys.begin());
-    });
-    if (from.is_valid()) {
-      moveTab(from, index, entity, static_cast<int>(entity.get<Tabs>().labels.size()));
+    }
+    moved = {.from = other, .index = static_cast<int>(found - keys.begin())};
+  });
+  return moved;
+}
+
+// Tabs the user moved from another bar of the group into this one (saved in this bar's
+// order, now built into another bar): moved back here.
+void takeBackMovedTabs(flecs::entity entity, const std::vector<std::string>& saved, const SettingsStore& store) {
+  for (const std::string& key : saved) {
+    if (std::ranges::contains(keysOf(entity.get<Tabs>()), key)) {
+      continue;
+    }
+    const MovedTab moved = findMovedTab(entity, key, store);
+    if (moved.index >= 0 && moved.from.get<Tabs>().labels.size() > 1) {  // its last tab stays
+      moveTab(moved.from, moved.index, entity, static_cast<int>(entity.get<Tabs>().labels.size()));
     }
   }
+}
+
+// A tab of `home` (its own, its dock space's stacks', those of windows torn off it) with
+// `key`; index -1: none.
+MovedTab findTab(flecs::entity home, const std::string& key) {
+  MovedTab found;
+  home.world().each([&](flecs::entity entity, const Tabs& tabs) {
+    if (found.index >= 0) {
+      return;
+    }
+    const std::vector<std::string> keys = keysOf(tabs);
+    if (const auto at = std::ranges::find(keys, key); at != keys.end() && tabsHome(entity) == home) {
+      found = {.from = entity, .index = static_cast<int>(at - keys.begin())};
+    }
+  });
+  return found;
+}
+
+// Closes the tabs of a Tabs or DockSpace that the user closed before: those ClosedTabs names
+// if the application set one, else the saved ones.
+void restoreClosed(flecs::entity home, const Persist& persist, const SettingsStore& store) {
+  if (!home.has<ClosedTabs>()) {
+    home.set<ClosedTabs>({store.get<std::vector<std::string>>(persistKey(persist, "closed")).value_or(std::vector<std::string>{})});
+  }
+  const std::vector<std::string> keys = home.get<ClosedTabs>().keys;
+  for (const std::string& key : keys) {
+    MovedTab tab = findTab(home, key);
+    if (tab.index < 0 && home.has<Tabs>()) {
+      tab = findMovedTab(home, key, store);  // moved here before it was closed
+    }
+    if (tab.index >= 0) {
+      removeTab(tab.from, tab.index);
+    }
+  }
+}
+
+void saveClosed(flecs::entity home, const Persist& persist, SettingsStore& store) {
+  const ClosedTabs* closed = home.try_get<ClosedTabs>();
+  if (closed == nullptr || closed->keys.empty()) {
+    store.remove(persistKey(persist, "closed"));
+    return;
+  }
+  // The application added a tab of that key again: it is not closed any more.
+  std::vector<std::string> keys = closed->keys;
+  if (std::erase_if(keys, [home](const std::string& key) { return findTab(home, key).index >= 0; }) > 0) {
+    home.ensure<ClosedTabs>().keys = keys;
+  }
+  store.set(persistKey(persist, "closed"), keys);
 }
 
 void restoreTabs(flecs::entity entity, const Persist& persist, const SettingsStore& store) {
@@ -237,6 +294,9 @@ void restoreTabs(flecs::entity entity, const Persist& persist, const SettingsSto
   }
   if (tabs.detachable) {
     restoreDetached(entity, persist, store);
+  }
+  if (tabs.rememberClosed) {
+    restoreClosed(entity, persist, store);  // after the windows: a bar's last tab is not torn off
   }
   if (const auto selected = store.value(persistKey(persist, "selected"))) {
     const std::vector<std::string> keys = keysOf(entity.get<Tabs>());
@@ -259,9 +319,15 @@ void saveTabs(flecs::entity entity, const Persist& persist, SettingsStore& store
   if (tabs.detachable) {
     saveDetached(entity, persist, store);
   }
+  if (tabs.rememberClosed) {
+    saveClosed(entity, persist, store);
+  }
 }
 
 void restoreDock(flecs::entity entity, const Persist& persist, const SettingsStore& store) {
+  if (entity.get<DockSpace>().rememberClosed) {
+    restoreClosed(entity, persist, store);  // first: the layout does not know them and would place them
+  }
   if (const auto saved = store.get<std::vector<std::string>>(persistKey(persist, "layout")); saved && !saved->empty()) {
     restoreDockLayout(entity, *saved);
   }
@@ -270,6 +336,9 @@ void restoreDock(flecs::entity entity, const Persist& persist, const SettingsSto
 void saveDock(flecs::entity entity, const Persist& persist, SettingsStore& store) {
   if (const std::vector<std::string> layout = saveDockLayout(entity); !layout.empty()) {
     store.set(persistKey(persist, "layout"), layout);
+  }
+  if (entity.get<DockSpace>().rememberClosed) {
+    saveClosed(entity, persist, store);
   }
 }
 

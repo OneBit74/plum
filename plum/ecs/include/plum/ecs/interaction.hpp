@@ -90,8 +90,9 @@ struct UserAction {};
 /// application): emits UserAction on it and its ancestors. The engine reports pointer
 /// presses (primary and secondary, on what they hit, else the root), key presses that are
 /// not repeats while no text field has focus (on the focused entity, else the modal or the
-/// root) and screen-reader actions (on their entity). Report the application's own input
-/// the same way: gamepad buttons, a MIDI controller, menu commands from another source.
+/// root), gamepad buttons going down (likewise) and screen-reader actions (on their entity).
+/// Report the application's own input the same way: a MIDI controller, menu commands from
+/// another source.
 void emitUserAction(flecs::entity target);
 
 /// Pressing this entity and moving the pointer drags `target` (this entity when unset):

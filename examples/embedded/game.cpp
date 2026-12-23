@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <stdexcept>
 #include <utility>
 
@@ -10,6 +11,8 @@
 #include <glm/ext/matrix_clip_space.hpp>
 #include <glm/ext/matrix_transform.hpp>
 #include <glm/gtc/type_ptr.hpp>
+
+#include "plum/platform/key_layout.hpp"
 
 // Only the shaders compiled in CMakeLists.txt.
 #define BGFX_PLATFORM_SUPPORTS_DXBC 0
@@ -61,6 +64,15 @@ plum::Key keyOf(int key) {
   constexpr std::array<std::pair<int, Key>, 12> kKeys{{{GLFW_KEY_SPACE, Key::Space}, {GLFW_KEY_ENTER, Key::Enter}, {GLFW_KEY_TAB, Key::Tab}, {GLFW_KEY_BACKSPACE, Key::Backspace}, {GLFW_KEY_DELETE, Key::Delete}, {GLFW_KEY_ESCAPE, Key::Escape}, {GLFW_KEY_LEFT, Key::Left}, {GLFW_KEY_RIGHT, Key::Right}, {GLFW_KEY_UP, Key::Up}, {GLFW_KEY_DOWN, Key::Down}, {GLFW_KEY_HOME, Key::Home}, {GLFW_KEY_END, Key::End}}};
   const auto* found = std::ranges::find(kKeys, key, &std::pair<int, Key>::first);
   return found != kKeys.end() ? found->second : Key::Unknown;
+}
+
+// The key by what it types, for shortcuts (Ctrl+Z where the keyboard shows a Z); the other
+// keys are what their place says.
+plum::Key typedKeyOf(int key, int scancode) {
+  const char* name = plum::isCharacterKey(keyOf(key)) ? glfwGetKeyName(key, scancode) : nullptr;
+  const plum::Key typed = name != nullptr && std::strlen(name) == 1 ? plum::keyOfCharacter(static_cast<unsigned char>(name[0]))
+                                                                    : plum::Key::Unknown;
+  return typed != plum::Key::Unknown ? typed : keyOf(key);
 }
 
 plum::KeyModifiers modifiersOf(int mods) {
@@ -176,11 +188,12 @@ void Game::listen() {
   glfwSetScrollCallback(window_, [](GLFWwindow* window, double x, double y) {
     inputOf(window).wheel({static_cast<float>(x), static_cast<float>(y)});
   });
-  glfwSetKeyCallback(window_, [](GLFWwindow* window, int key, int /*code*/, int action, int mods) {
+  glfwSetKeyCallback(window_, [](GLFWwindow* window, int key, int scancode, int action, int mods) {
     using enum plum::KeyAction;
     inputOf(window).setModifiers(modifiersOf(mods));
-    inputOf(window).key(keyOf(key), action == GLFW_PRESS ? Press : action == GLFW_REPEAT ? Repeat
-                                                                                         : Release);
+    const plum::KeyAction what = action == GLFW_PRESS ? Press : action == GLFW_REPEAT ? Repeat
+                                                                                      : Release;
+    inputOf(window).key(typedKeyOf(key, scancode), what, keyOf(key));
   });
   glfwSetCharCallback(window_, [](GLFWwindow* window, unsigned int codepoint) {
     inputOf(window).text(static_cast<char32_t>(codepoint));

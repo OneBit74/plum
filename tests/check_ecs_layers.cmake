@@ -13,7 +13,7 @@
 # Names without directory and extension; a name counts for its .hpp and .cpp. All of
 # src/widgets/ is in the layer "widgets".
 set(core
-  after_events animation ascii bindings clipping components double_click entity_tree_walk focus
+  after_events animation ascii bindings clipping components double_click entity_tree_walk focus focus_search
   frames interaction key_fallbacks layout layout_cache layout_store modal path_through scene scroll snap spawn
   stacking text_field theme themes ui_thread window_viewport)
 set(services
