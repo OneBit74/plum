@@ -122,6 +122,18 @@ enum class AccessAction : std::uint8_t {
   Decrement,
   SetValue,        // text fields (text), sliders, number fields and splitters (number)
   ShowContextMenu,
+  Expand,          // offered while it is collapsed: a tree item with children
+  Collapse,        // ... expanded
+  Custom,          // one of the node's own (AccessNode::customActions)
+};
+
+/// Something only this kind of node can do, by the name a screen reader lists it under
+/// ("Move up").
+struct AccessCustomAction {
+  int id{0};  // comes back in AccessActionRequest::custom
+  std::string name{};
+
+  friend bool operator==(const AccessCustomAction&, const AccessCustomAction&) = default;
 };
 
 /// Whether a screen reader speaks a node's text (and that of the nodes in it) when it
@@ -176,6 +188,11 @@ struct AccessNode {
   float scale{0.0F};    // the window node only: physical pixels per logical pixel
   std::vector<std::uint64_t> children{};
   std::vector<AccessAction> actions{};
+  std::vector<AccessCustomAction> customActions{};
+  /// Keys that work while the node has the focus, for readers to tell ("Alt+ArrowUp
+  /// Alt+ArrowDown": as ARIA's aria-keyshortcuts). In a browser the page takes them, so that
+  /// Alt+ArrowLeft does not go back in the history.
+  std::string keyShortcuts{};
 
   friend bool operator==(const AccessNode&, const AccessNode&) = default;
 };
@@ -203,6 +220,7 @@ struct AccessActionRequest {
   std::uint64_t target{};
   std::optional<double> number{};  // SetValue on a slider, number field or splitter
   std::string text{};              // SetValue on a text field
+  int custom{0};                   // Custom: AccessCustomAction::id
 };
 
 class IWindow;

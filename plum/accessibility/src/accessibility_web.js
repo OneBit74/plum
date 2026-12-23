@@ -37,7 +37,7 @@ addToLibrary({
                  'aria-expanded', 'aria-selected', 'aria-valuenow', 'aria-valuemin', 'aria-valuemax',
                  'aria-valuetext', 'aria-disabled', 'aria-modal', 'aria-multiline', 'aria-level', 'aria-orientation',
                  'aria-posinset', 'aria-setsize', 'aria-rowcount', 'aria-colcount', 'aria-rowindex', 'aria-colindex',
-                 'aria-sort', 'aria-multiselectable', 'tabindex'],
+                 'aria-sort', 'aria-multiselectable', 'aria-keyshortcuts', 'tabindex'],
 
     element: function(id) {
       let el = this.nodes.get(id);
@@ -57,9 +57,22 @@ addToLibrary({
             this.actions.push('f ' + id);
           }
         });
+        // Keys the engine uses while this node has the focus: not also the browser's
+        // (Alt+ArrowLeft goes back in its history). They still reach the engine.
+        el.addEventListener('keydown', (event) => {
+          if (this.takesKey(el, event)) event.preventDefault();
+        });
         this.nodes.set(id, el);
       }
       return el;
+    },
+
+    // Whether a key pressed on `el` itself is one of its aria-keyshortcuts ("Alt+ArrowUp ...").
+    takesKey: function(el, event) {
+      if (event.target !== el) return false;
+      const pressed = [event.ctrlKey && 'Control', event.altKey && 'Alt', event.shiftKey && 'Shift',
+                       event.metaKey && 'Meta', event.key].filter(Boolean).join('+');
+      return (el.getAttribute('aria-keyshortcuts') || '').split(' ').includes(pressed);
     },
 
     // Only when it differs: writing the same text again would be spoken again in a live region.
@@ -115,6 +128,7 @@ addToLibrary({
         if ('minimum' in node) set('aria-valuemin', percent ? 0 : node.minimum);
         if ('maximum' in node) set('aria-valuemax', percent ? 100 : node.maximum);
       }
+      if (node.keyShortcuts) set('aria-keyshortcuts', node.keyShortcuts);
       if (node.disabled) set('aria-disabled', 'true');
       if (node.modal) set('aria-modal', 'true');
       if (node.multiselectable) set('aria-multiselectable', 'true');

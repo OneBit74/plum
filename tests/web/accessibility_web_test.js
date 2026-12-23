@@ -50,6 +50,14 @@ a.apply({focus: 6, nodes: [node(5, 'Group', 'Settings', [8, 6, 9]),
 const item = group.children[2];
 assert.equal(item.attrs.role, 'treeitem'); assert.equal(item.attrs['aria-level'], '2');
 assert.equal(item.attrs['aria-expanded'], 'true'); assert.equal(item.attrs['aria-selected'], 'false');
+// Its shortcuts are the engine's, not also the browser's (Alt+ArrowLeft goes back); other keys stay.
+a.apply({focus: 6, nodes: [node(9, 'TreeItem', 'src', [], {level: 2, expanded: true, focusable: true, keyShortcuts: 'Alt+ArrowUp Alt+ArrowLeft'})]});
+assert.equal(item.attrs['aria-keyshortcuts'], 'Alt+ArrowUp Alt+ArrowLeft');
+const taken = (keys, target = item) => { let t = false; for (const f of item.listeners.keydown) f({ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, target, ...keys, preventDefault() { t = true; }}); return t; };
+assert.ok(taken({altKey: true, key: 'ArrowLeft'})); assert.ok(!taken({key: 'ArrowLeft'}));
+assert.ok(!taken({altKey: true, shiftKey: true, key: 'ArrowLeft'})); assert.ok(!taken({altKey: true, key: 'ArrowLeft'}, box));
+a.apply({focus: 6, nodes: [node(9, 'TreeItem', 'src', [], {focusable: true})]});
+assert.equal(item.attrs['aria-keyshortcuts'], undefined); assert.ok(!taken({altKey: true, key: 'ArrowLeft'}));
 // A text field: the textarea that input methods type into keeps the page's focus and speaks
 // for the field; a password field (no textarea) takes the focus itself.
 const field = (value) => node(9, 'TextInput', 'Name', [], {value, placeholder: 'Your name', focusable: true});
