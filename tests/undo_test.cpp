@@ -5,8 +5,11 @@
 #include <gmock/gmock.h>
 #include <gtest/gtest.h>
 
+#include <functional>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "plum/core/undo.hpp"
@@ -231,6 +234,128 @@ TEST(UndoStackTest, ClearForgetsTheSteps) {
   stack.clear();
   EXPECT_FALSE(stack.canUndo().peek());
   EXPECT_TRUE(stack.clean().peek());
+}
+
+// Runs what the test gives it.
+class Scripted final : public UndoCommand {
+ public:
+  Scripted(std::function<void()> undo, std::function<void()> redo) : undo_(std::move(undo)), redo_(std::move(redo)) {}
+  void undo() override { undo_(); }
+  void redo() override { redo_(); }
+
+ private:
+  std::function<void()> undo_;
+  std::function<void()> redo_;
+};
+
+// Undoing "New document" may well forget the history.
+TEST(UndoStackTest, ClearFromACommandForgetsTheStepsOnceItIsDone) {
+  for (const bool redoing : {false, true}) {
+    UndoStack stack;
+    std::vector<std::string> log;
+    const auto clear = [&] {
+      stack.clear();
+      log.emplace_back("cleared");
+    };
+    const auto nothing = [] {};
+    stack.beginGroup("Group");
+    stack.push("", std::make_unique<Logged>(log, "a"));
+    stack.push("", std::make_unique<Scripted>(redoing ? std::function<void()>{nothing} : clear, redoing ? clear : std::function<void()>{nothing}));
+    stack.push("", std::make_unique<Logged>(log, "b"));
+    stack.endGroup();
+    EXPECT_TRUE(stack.undo());
+    if (redoing) {
+      log.clear();
+      EXPECT_TRUE(stack.redo());
+      EXPECT_THAT(log, ElementsAre("redo a", "cleared", "redo b"));
+    } else {
+      EXPECT_THAT(log, ElementsAre("undo b", "cleared", "undo a")) << "the whole step";
+    }
+    EXPECT_EQ(stack.undoCount(), 0U);
+    EXPECT_EQ(stack.redoCount(), 0U);
+    EXPECT_FALSE(stack.canUndo().peek());
+    EXPECT_FALSE(stack.canRedo().peek());
+    const State<int> value{0};
+    setState(stack, "After", value, 1);
+    EXPECT_EQ(stack.undoCount(), 1U) << "it records again";
+  }
+}
+
+TEST(UndoStackTest, ALimitSetFromACommandDropsStepsOnceItIsDone) {
+  UndoStack stack;
+  std::vector<std::string> log;
+  stack.push("a", std::make_unique<Logged>(log, "a"));
+  stack.push("b", std::make_unique<Logged>(log, "b"));
+  stack.push("c", std::make_unique<Scripted>([&] { stack.setLimit(1); }, [] {}));
+  EXPECT_TRUE(stack.undo());
+  EXPECT_EQ(stack.undoCount() + stack.redoCount(), 1U);
+
+  UndoStack other;
+  other.push("a", std::make_unique<Scripted>([] {}, [&] {
+               other.setLimit(1);
+               log.emplace_back("limited"); }));
+  other.push("b", std::make_unique<Logged>(log, "b"));
+  other.push("c", std::make_unique<Logged>(log, "c"));
+  while (other.undo()) {
+  }
+  log.clear();
+  EXPECT_TRUE(other.redo());
+  EXPECT_THAT(log, ElementsAre("limited"));
+  EXPECT_EQ(other.undoCount() + other.redoCount(), 1U);
+}
+
+TEST(UndoStackTest, ACommandCannotUndoOrRedoFurther) {
+  UndoStack stack;
+  std::vector<std::string> log;
+  bool further = true;
+  stack.push("a", std::make_unique<Logged>(log, "a"));
+  stack.push("b", std::make_unique<Scripted>([&] { further = stack.undo() || stack.redo(); }, [&] { further = stack.undo() || stack.redo(); }));
+  EXPECT_TRUE(stack.undo());
+  EXPECT_FALSE(further);
+  EXPECT_EQ(stack.undoCount(), 1U);
+  further = true;
+  EXPECT_TRUE(stack.redo());
+  EXPECT_FALSE(further);
+  EXPECT_EQ(stack.undoCount(), 2U);
+  EXPECT_THAT(log, ElementsAre());
+}
+
+TEST(UndoStackTest, AStepThatFailsHalfwayIsPutBackAndTheStackGoesOn) {
+  UndoStack stack;
+  std::vector<std::string> log;
+  bool fails = true;
+  const auto mayFail = [&] {
+    if (fails) {
+      throw std::runtime_error{"disk full"};
+    }
+    log.emplace_back("middle");
+  };
+  stack.beginGroup("Group");
+  stack.push("", std::make_unique<Logged>(log, "a"));
+  stack.push("", std::make_unique<Scripted>(mayFail, mayFail));
+  stack.push("", std::make_unique<Logged>(log, "b"));
+  stack.endGroup();
+
+  EXPECT_THROW((void)stack.undo(), std::runtime_error);
+  EXPECT_THAT(log, ElementsAre("undo b", "redo b"));
+  EXPECT_FALSE(stack.applying());
+  EXPECT_EQ(stack.undoCount(), 1U);
+  EXPECT_TRUE(stack.canUndo().peek());
+  EXPECT_FALSE(stack.clean().peek());
+  log.clear();
+  fails = false;
+  EXPECT_TRUE(stack.undo()) << "it can be tried again";
+  EXPECT_THAT(log, ElementsAre("undo b", "middle", "undo a"));
+
+  log.clear();
+  fails = true;
+  EXPECT_THROW((void)stack.redo(), std::runtime_error);
+  EXPECT_THAT(log, ElementsAre("redo a", "undo a"));
+  EXPECT_EQ(stack.undoCount(), 0U);
+  EXPECT_EQ(stack.redoCount(), 1U);
+  const State<int> value{0};
+  setState(stack, "After", value, 1);
+  EXPECT_EQ(stack.undoLabel().peek(), "After") << "it records again";
 }
 
 TEST(UndoShortcutTest, ShortcutsFollowTheStyle) {

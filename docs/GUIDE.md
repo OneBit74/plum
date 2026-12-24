@@ -2598,11 +2598,11 @@ State back, the slider follows through its binding, and nothing records that aga
 |---|---|
 | `push(label, command, mergeable)` | Records a change already made as a step (or into the open group). A new step drops what could be redone. |
 | `perform(label, command, mergeable)` | Makes the change (`command->redo()`), then records it. |
-| `undo()`, `redo()` | One step back or forward (a step's commands are undone in reverse order); false when there is none or a group is open. Changes recorded while undoing or redoing are ignored. |
+| `undo()`, `redo()` | One step back or forward (a step's commands are undone in reverse order); false when there is none, a group is open, or a command being undone or redone calls it. Changes recorded while undoing or redoing are ignored. When a command throws, what the step already did is put back, the position stays and the exception reaches the caller; the step can be tried again. |
 | `beginGroup(label)`/`endGroup()`, `UndoGroup{stack, label}` | Everything pushed in between is one step; nested groups add to the outermost; an empty group adds nothing. |
 | `endMerge()` | The next mergeable push starts a new step (see below). |
 | `markClean()`, `clean()` | Marks the saved position: `clean()` is true while the stack is back there (for an unsaved-changes mark). |
-| `setLimit(steps)`, `clear()` | Keep at most `steps` steps (0: no limit) by dropping the oldest; forget all. |
+| `setLimit(steps)`, `clear()` | Keep at most `steps` steps (0: no limit) by dropping the oldest; forget all. Called by a command being undone or redone, they act once its step is done. |
 | `canUndo()`, `canRedo()`, `undoLabel()`, `redoLabel()` | `State`s for menus and buttons (`bindText`, `bindShown`, `bindWith`), kept current. |
 | `UndoCommand` | Your own changes: `undo()`, `redo()`, and optionally `absorb(next)` to merge a later change of the same thing. |
 | `setState(stack, label, state, value, mergeable)`, `StateChange<T>` | A `State` change as a step (nothing when the value is the same). |
