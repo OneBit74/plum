@@ -1,7 +1,7 @@
 # Your first window
 
-In this lesson you set up a project and open a window. After that you change what is in it and see
-the result a moment later.
+**After this lesson** you have a project of your own that opens a window, and you know which part of
+its code does what.
 
 ## Get the tools
 
@@ -49,7 +49,14 @@ cmake --build --preset debug
 ./build/debug/my_app
 ```
 
-A window opens, with a text and a button that counts clicks.
+A window opens, with a text and a button that counts clicks. If you do not get this far, look here:
+
+- **Nix says that a file does not exist**, although you can see it: run `git add .` again. New files
+  are invisible to Nix until then.
+- **`cmake` cannot find PLUM**: you are not in the dev shell. Enter it with `nix develop` as above.
+  Every new terminal needs this.
+- **`cmake --preset` fails in some other way**: you may be in the wrong directory. It has to be the
+  one with `CMakePresets.json` in it.
 
 ## Start small
 
@@ -116,15 +123,20 @@ int main() {
 ```
 <!-- /code -->
 
-Build it again with `cmake --build --preset debug` and start it. You see two lines of text.
+Build it again with `cmake --build --preset debug` and start it. You see two lines of text, the first
+one large.
+
+> `.title = "My app"` names the member it sets. These **designated initializers** came with C++20.
+> The members you leave out keep their defaults, and PLUM uses them everywhere.
 
 ## What the program does
 
 It has four parts. You will spend almost all your time in the second.
 
 **`getServices()`** lists what the program needs from the outside: a window, a renderer that draws
-into it, and fonts. The library behind it, Fruit, creates these objects in the right order. You
-change this part when you want another window title or size.
+into it, and fonts. Some of these need others: the renderer needs the window. The library behind
+this, Fruit, works out the order and creates them for you. You change this part when you want
+another window title or size.
 
 **`buildScene()`** says what is in the window. It gets `page`, an empty area as large as the window,
 and puts two texts into it. `makeLabel` takes the place it goes to, the text and, if you like, a
@@ -141,10 +153,29 @@ draws the window. `setOnDemand(true)` lets the program sleep while nothing chang
 
 ## Try it
 
-- Change the texts and the title of the window.
-- Add a third label below the two.
-- Give the page more room at its edges: change `.padding` from 24 to 80.
-- Make the window larger with the mouse. The page grows with it, because it fills the window.
+- Change the title of the window.
+- Change the first text to "My tasks", and add a third label below the two.
+- Give the page more room at its edges.
+- Make the window larger with the mouse. Why does the page grow with it?
 
 From now on, the code in the lessons goes into `buildScene`. In the
 [next lesson](03-entities-and-components.md) you find out what `page` really is.
+
+## Answers
+
+The title is `.title` in `getServices()`. The three labels are the new body of `buildScene`:
+
+<!-- guide-example: three-labels -->
+```cpp
+plum::makeLabel(page, "My tasks", 28.0F);
+plum::makeLabel(page, "Everything you see here is made in buildScene().");
+plum::makeLabel(page, "This is the third label.");
+```
+
+<img src="images/three-labels.png" width="443" alt="Three lines of text, the first one large">
+<!-- /guide-example -->
+
+The room at the edges is `.padding` in `main()`: try 80 instead of 24.
+
+The page grows because it stands directly in the root and says nothing about its size. Such a page
+is always as large as the window.

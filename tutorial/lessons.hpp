@@ -36,6 +36,15 @@ struct Lesson {
 
 // lessons/*.cpp
 [[nodiscard]] std::vector<Example> whatAUiIs();
+[[nodiscard]] std::vector<Example> firstWindow();
 [[nodiscard]] std::vector<Example> entitiesAndComponents();
+[[nodiscard]] std::vector<Example> boxesTextColors();
+[[nodiscard]] std::vector<Example> layout();
+[[nodiscard]] std::vector<Example> clicksAndEvents();
+[[nodiscard]] std::vector<Example> stateAndBindings();
+[[nodiscard]] std::vector<Example> textFieldsAndKeyboard();
+[[nodiscard]] std::vector<Example> listsAndScrolling();
+[[nodiscard]] std::vector<Example> themes();
+[[nodiscard]] std::vector<Example> finishedApp();
 
 }  // namespace tutorial

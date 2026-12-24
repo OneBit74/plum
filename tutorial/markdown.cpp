@@ -208,6 +208,9 @@ class Reader {
         }
         // Code in it is code, the words around it are strong.
         std::string_view strong = source.substr(2, end - 2);
+        if (strong.contains("](")) {
+          problem("a link inside ** is not supported");
+        }
         while (!strong.empty()) {
           const bool code = strong.starts_with("`");
           const std::size_t stop = std::min(strong.find('`', code ? 1 : 0), strong.size());

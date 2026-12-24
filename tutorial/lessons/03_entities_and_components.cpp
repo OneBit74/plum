@@ -74,13 +74,50 @@ void hideAParent(flecs::entity page) {
   // clang-format on
 }
 
+void cardInCard(flecs::entity page) {
+  // clang-format off
+  // guide:begin card-in-card
+  const flecs::entity card =
+      plum::spawn(page, plum::LayoutContainer{.padding = glm::vec4{16}, .gap = 10},
+                  plum::surface(plum::ThemeColor::Surface, plum::ThemeRadius::Window));
+  plum::makeLabel(card, "The outer card");
+
+  const flecs::entity inner =
+      plum::spawn(card, plum::LayoutContainer{.padding = glm::vec4{16}, .gap = 10},
+                  plum::surface(plum::ThemeColor::Raised, plum::ThemeRadius::Window));
+  plum::makeLabel(inner, "The inner card");
+  // guide:end
+  // clang-format on
+}
+
+void deleteTheCard(flecs::entity page) {
+  // clang-format off
+  // guide:begin delete-the-card
+  const flecs::entity button = plum::makeButton(page, "Delete the card");
+
+  const flecs::entity card =
+      plum::spawn(page, plum::LayoutContainer{.padding = glm::vec4{16}, .gap = 10},
+                  plum::surface(plum::ThemeColor::Surface, plum::ThemeRadius::Window));
+  plum::makeLabel(card, "I am a child of the card.");
+
+  button.observe<plum::Click>([card](plum::Click&) {
+    if (card.is_alive()) {
+      card.destruct();
+    }
+  });
+  // guide:end
+  // clang-format on
+}
+
 }  // namespace
 
 std::vector<Example> entitiesAndComponents() {
   return {{"a-box", "A violet box", aBox},
           {"more-components", "The violet box with round corners and a yellow outline", moreComponents},
           {"a-tree", "A card with the question Delete all tasks? and two buttons side by side", aTree},
-          {"hide-a-parent", "A button, and below it a card with two lines of text", hideAParent}};
+          {"hide-a-parent", "A button, and below it a card with two lines of text", hideAParent},
+          {"card-in-card", "A card that holds a text and a smaller, lighter card", cardInCard},
+          {"delete-the-card", "A button, and below it the card it deletes", deleteTheCard}};
 }
 
 }  // namespace tutorial

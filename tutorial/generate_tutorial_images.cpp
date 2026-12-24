@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: MIT-0
 // Fills in the lessons (lessons/*.md): between their markers (see markdown.hpp) goes the code from
-// lessons/*.cpp and, for GitHub, a picture of what it makes (lessons/images/<name>.png). Needs a
+// lessons/*.cpp and examples/todo and, for GitHub, a picture of what it makes (lessons/images/<name>.png). Needs a
 // GPU; run it by hand after changing an example or how things look:
 //
 //   ./build/debug/tutorial/tutorial_images
@@ -62,17 +62,19 @@ std::string filledIn(std::string_view lesson, const std::map<std::string, std::s
 int main() try {
   const std::filesystem::path directory = PLUM_LESSONS_DIR;
   std::map<std::string, std::string> code;
-  for (const auto& file : std::filesystem::directory_iterator(directory)) {
-    if (file.path().extension() == ".cpp") {
-      code.merge(guide::extractSnippets(guide::readFile(file.path())));
+  for (const std::filesystem::path& folder : {directory, std::filesystem::path{PLUM_TODO_DIR}}) {
+    for (const auto& file : std::filesystem::directory_iterator(folder)) {
+      if (file.path().extension() == ".cpp" || file.path().extension() == ".hpp") {
+        code.merge(guide::extractSnippets(guide::readFile(file.path())));
+      }
     }
   }
-  // The examples on a page, as in the tutorial.
+  // The examples on a page, as in the tutorial, here as large as the example.
   std::vector<guide::Example> examples;
   for (const tutorial::Lesson& lesson : tutorial::lessons()) {
     for (const tutorial::Example& example : lesson.examples) {
       examples.push_back({example.name, example.title, [&example](flecs::entity root) {
-                            const flecs::entity page = plum::spawn(root, plum::LayoutContainer{.padding = glm::vec4{16}, .gap = 12},
+                            const flecs::entity page = plum::spawn(root, plum::LayoutContainer{.padding = glm::vec4{16}, .gap = 12}, plum::LayoutItem{},
                                                                    plum::surface(plum::ThemeColor::Window));
                             example.build(page);
                             return page;

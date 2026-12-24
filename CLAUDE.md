@@ -24,7 +24,8 @@ recipes. The owner asked (2026-12-13) for it to be maintained in every future ta
 
 ## Tutorial
 
-`tutorial/lessons/` teaches people who know C++ but nothing about UI programming. The owner
+`tutorial/lessons/` teaches people with a solid understanding of C++, about a year of experience
+(owner, 2026-12-25), who know nothing about UI programming. The owner
 asked (2026-12-24) for it to be kept in sync in every future task:
 
 - A change that affects something a lesson says or shows updates the lesson in the same commit.
@@ -34,7 +35,10 @@ asked (2026-12-24) for it to be kept in sync in every future task:
   changing it, or how the examples look, run `./build/debug/tutorial/tutorial_images` (needs a
   GPU), then build again, and commit the lessons and `tutorial/lessons/images/*.png` with it;
   `tests/tutorial_test.cpp` checks that they agree.
-- Lessons use plain words and explain each new one where it first appears.
+- Lessons are direct and use plain words; each new one is explained where it first appears, and
+  so is C++ that a reader with a year of experience may not have met. A lesson starts with what
+  the reader will have at its end, says what they should see and what to check when they do not,
+  gives the reason for a surprising choice, and ends with compiled answers to "Try it".
 
 ## Sandbox
 

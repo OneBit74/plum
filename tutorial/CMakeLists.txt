@@ -2,7 +2,11 @@
 # The tutorial without its window: tests/tutorial_test.cpp runs it too. The lessons' texts are
 # compiled in (#embed in lessons.cpp).
 add_library(tutorial_scene STATIC
-  logo.cpp markdown.cpp lessons.cpp tutorial.cpp lessons/01_what_a_ui_is.cpp lessons/03_entities_and_components.cpp)
+  logo.cpp markdown.cpp lessons.cpp tutorial.cpp
+  lessons/01_what_a_ui_is.cpp lessons/02_answers.cpp lessons/03_entities_and_components.cpp
+  lessons/04_boxes_text_colors.cpp lessons/05_layout.cpp lessons/06_clicks_and_events.cpp
+  lessons/07_state_and_bindings.cpp lessons/08_text_fields_and_keyboard.cpp
+  lessons/09_lists_and_scrolling.cpp lessons/10_themes.cpp lessons/11_the_finished_app.cpp)
 target_include_directories(tutorial_scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(tutorial_scene PUBLIC plum_ecs plum_settings todo_scene)
 plum_target_defaults(tutorial_scene)
@@ -39,6 +43,8 @@ endif()
 if(TARGET plum_example_pictures)
   add_executable(tutorial_images generate_tutorial_images.cpp)
   target_link_libraries(tutorial_images PRIVATE tutorial_scene plum_example_pictures)
-  target_compile_definitions(tutorial_images PRIVATE PLUM_LESSONS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/lessons")
+  target_compile_definitions(tutorial_images PRIVATE
+    PLUM_LESSONS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/lessons"
+    PLUM_TODO_DIR="${PROJECT_SOURCE_DIR}/examples/todo")
   plum_target_defaults(tutorial_images)
 endif()

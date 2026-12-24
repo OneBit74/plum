@@ -15,6 +15,33 @@ constexpr unsigned char kFirstWindow[] = {
 constexpr unsigned char kEntitiesAndComponents[] = {
 #embed "lessons/03-entities-and-components.md"
 };
+constexpr unsigned char kBoxesTextColors[] = {
+#embed "lessons/04-boxes-text-and-colors.md"
+};
+constexpr unsigned char kLayout[] = {
+#embed "lessons/05-layout.md"
+};
+constexpr unsigned char kClicksAndEvents[] = {
+#embed "lessons/06-clicks-and-events.md"
+};
+constexpr unsigned char kStateAndBindings[] = {
+#embed "lessons/07-state-and-bindings.md"
+};
+constexpr unsigned char kTextFieldsAndKeyboard[] = {
+#embed "lessons/08-text-fields-and-keyboard.md"
+};
+constexpr unsigned char kListsAndScrolling[] = {
+#embed "lessons/09-lists-and-scrolling.md"
+};
+constexpr unsigned char kThemes[] = {
+#embed "lessons/10-themes.md"
+};
+constexpr unsigned char kFinishedApp[] = {
+#embed "lessons/11-the-finished-app.md"
+};
+constexpr unsigned char kTheTools[] = {
+#embed "lessons/12-the-tools.md"
+};
 
 std::string_view text(std::span<const unsigned char> bytes) {
   return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
@@ -25,8 +52,17 @@ std::string_view text(std::span<const unsigned char> bytes) {
 const std::vector<Lesson>& lessons() {
   static const std::vector<Lesson> all{
       {"01-what-a-ui-is", text(kWhatAUiIs), whatAUiIs()},
-      {"02-first-window", text(kFirstWindow), {}},
+      {"02-first-window", text(kFirstWindow), firstWindow()},
       {"03-entities-and-components", text(kEntitiesAndComponents), entitiesAndComponents()},
+      {"04-boxes-text-and-colors", text(kBoxesTextColors), boxesTextColors()},
+      {"05-layout", text(kLayout), layout()},
+      {"06-clicks-and-events", text(kClicksAndEvents), clicksAndEvents()},
+      {"07-state-and-bindings", text(kStateAndBindings), stateAndBindings()},
+      {"08-text-fields-and-keyboard", text(kTextFieldsAndKeyboard), textFieldsAndKeyboard()},
+      {"09-lists-and-scrolling", text(kListsAndScrolling), listsAndScrolling()},
+      {"10-themes", text(kThemes), themes()},
+      {"11-the-finished-app", text(kFinishedApp), finishedApp()},
+      {"12-the-tools", text(kTheTools), {}},
   };
   return all;
 }

@@ -100,9 +100,9 @@ void addNote(flecs::entity parent, const InlineText& text) {
 
 // Keywords and comments. Enough to find one's way in short pieces of C++.
 std::vector<TextSpan> cppSpans(std::string_view code) {
-  constexpr std::array<std::string_view, 24> kKeywords{
+  constexpr std::array<std::string_view, 25> kKeywords{
       "auto", "bool", "class", "const", "constexpr", "else", "enum", "false", "float", "for", "if", "int",
-      "namespace", "nullptr", "return", "static", "struct", "switch", "template", "true", "using", "void", "while", "case"};
+      "namespace", "nullptr", "return", "static", "struct", "switch", "template", "true", "using", "void", "while", "case", "inline"};
   const auto isWord = [](char c) { return std::isalnum(static_cast<unsigned char>(c)) != 0 || c == '_'; };
   std::vector<TextSpan> spans;
   const auto span = [&spans](std::size_t begin, std::size_t end, ThemeColor role) {
@@ -226,6 +226,7 @@ Tutorial::Tutorial(flecs::entity root, const Services& services)
   const flecs::entity place = spawn(main, LayoutContainer{.align = LayoutAlign::Stretch}, LayoutItem{.height = SizeRule::grow(), .minSize = {0, 0}});
   effect(place, [this](flecs::entity self) {
     const int lesson = current_.get();
+    useTheme(self.world(), light_.peek() ? "Light" : "Dark");  // lesson 10's examples change it
     self.children([](flecs::entity old) { old.destruct(); });
     buildLesson(self, lesson);
   });

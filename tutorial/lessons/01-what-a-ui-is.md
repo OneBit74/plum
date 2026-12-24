@@ -1,13 +1,16 @@
 # What a UI is
 
-This series teaches you to build programs with windows, buttons and text. You need to know C++
-well. You do not need to know anything about user interfaces.
+This series teaches you to build programs with windows, buttons and text. You need a solid
+understanding of C++: classes, templates, the standard library. You do not need to know anything
+about user interfaces.
+
+**After this lesson** you know the three ideas behind every UI: frames, events and state.
 
 We build one program from the first line to the last, a to-do list. Here it is, finished. Try it:
 type something, press Enter, tick a task, remove one.
 
 <!-- demo: todo-app -->
-<img src="images/todo-app.png" width="960" alt="The finished to-do app: a text field, an Add button and three tasks">
+<img src="images/todo-app.png" width="496" alt="The finished to-do app: a text field, an Add button and three tasks">
 <!-- /demo -->
 
 By the last lesson you will have written every part of it.
@@ -74,7 +77,7 @@ const flecs::entity button = plum::makeButton(page, "Click me");
 button.observe<plum::Click>([count](plum::Click&) { count.set(count.get() + 1); });
 ```
 
-<img src="images/counter.png" width="960" alt="A text that says how often the button below it was clicked">
+<img src="images/counter.png" width="205" alt="A text that says how often the button below it was clicked">
 <!-- /guide-example -->
 
 You are not meant to know every name in it yet. Look for the three ideas:
@@ -85,12 +88,45 @@ You are not meant to know every name in it yet. Look for the three ideas:
 - `observe` registers a function for an **event**, the click. It only changes `count`. It does not
   know that there is a text.
 
-You could add a second text that shows `count` in another way, and the click's code would stay as
-it is.
+> `[count]` before a function's parameters is a **capture**: the function keeps its own copy of
+> `count`. PLUM calls these functions much later, when the code around them has long finished, so
+> they must not refer to its local variables. That is why you see `[count]` everywhere and never
+> `[&count]`. A copy of a `State` still means the same number; lesson 7 says how.
 
-## Reading on
+## How the lessons work
 
-Each lesson adds one idea and ends with something to try. All the C++ you see is compiled and
-tested, and most of it runs right beside the text.
+Each lesson starts with what you will know after it and ends with something to try. The answers are
+at the very end. All the C++ you see is compiled and tested, and most of it runs right beside the
+text.
+
+## Try it
+
+You have no project yet, so do this one in your head: how would you add a second text that says
+whether the number is even? Which lines of the click's code would you have to change?
 
 In the [next lesson](02-first-window.md) you open a window of your own.
+
+## Answer
+
+You bind a second label to the same state. The click's code stays as it is, because it never knew
+about the texts:
+
+<!-- guide-example: second-text -->
+```cpp
+const plum::State<int> count{0};
+
+const flecs::entity label = plum::makeLabel(page, "");
+plum::bindText(label, [count] {
+  return "Clicked " + std::to_string(count.get()) + " times";
+});
+const flecs::entity second = plum::makeLabel(page, "");
+plum::bindText(second, [count] {
+  return count.get() % 2 == 0 ? "That is an even number." : "That is an odd number.";
+});
+
+const flecs::entity button = plum::makeButton(page, "Click me");
+button.observe<plum::Click>([count](plum::Click&) { count.set(count.get() + 1); });
+```
+
+<img src="images/second-text.png" width="266" alt="The counter with a second text that says whether the number is even">
+<!-- /guide-example -->

@@ -2,7 +2,7 @@
 # What is in the window, without the window: the tutorial and tests/todo_test.cpp use it too.
 add_library(todo_scene STATIC todo.cpp)
 target_include_directories(todo_scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(todo_scene PUBLIC plum_ecs)
+target_link_libraries(todo_scene PUBLIC plum)
 plum_target_defaults(todo_scene)
 
 add_executable(todo main.cpp)

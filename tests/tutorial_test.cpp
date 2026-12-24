@@ -89,7 +89,7 @@ TEST(TutorialMarkdown, ReadsMarkers) {
 }
 
 TEST(TutorialMarkdown, ReportsWhatItDoesNotKnow) {
-  for (const char* text : {"#### deep", "| a | b |", "an *emphasis*", "a `tick", "a **star", "a [link]", "```\nno language\n```", "```sh\nno end",
+  for (const char* text : {"#### deep", "| a | b |", "an *emphasis*", "a `tick", "a **star", "a **[link](https://a.org/)**", "a [link]", "```\nno language\n```", "```sh\nno end",
                            "```cpp\nnotCompiled();\n```", "- a\n  - nested", "<b>html</b>", "<!-- what -->", "<!-- demo: a -->", "~~gone~~"}) {
     EXPECT_THAT(tutorial::parseLesson(text).problems, ::testing::Not(IsEmpty())) << text;
   }
@@ -120,9 +120,11 @@ TEST(TutorialLessons, EveryFileIsALessonInOrder) {
 
 TEST(TutorialLessons, TheTextsShowTheCodeThatIsCompiled) {
   std::map<std::string, std::string> code;
-  for (const auto& file : std::filesystem::directory_iterator(kLessons)) {
-    if (file.path().extension() == ".cpp") {
-      code.merge(plum::guide::extractSnippets(readFile(file.path())));
+  for (const std::filesystem::path& folder : {kLessons, kLessons / "../../examples/todo"}) {
+    for (const auto& file : std::filesystem::directory_iterator(folder)) {
+      if (file.path().extension() == ".cpp" || file.path().extension() == ".hpp") {
+        code.merge(plum::guide::extractSnippets(readFile(file.path())));
+      }
     }
   }
   std::set<std::string> shown;
@@ -231,6 +233,12 @@ class TutorialExampleTest : public plum::testing_support::UiFixture {
     click(center(text(shown)));
     frame();
   }
+  // The text field of an example that has one.
+  flecs::entity field() {
+    flecs::entity found;
+    world.each([&](flecs::entity e, const plum::TextField&) { found = e; });
+    return found;
+  }
   std::vector<std::shared_ptr<plum::SlugFont>> loaded;
   plum::AssetConfig assets{.root = kLessons / "../../assets"};
   std::optional<fruit::Injector<plum::IFontCache>> fonts;
@@ -272,6 +280,294 @@ TEST_F(TutorialExampleTest, TheTreeIsAsDrawn) {
   EXPECT_EQ(card.parent(), page);
   EXPECT_EQ(text("Delete").parent().parent().parent(), card);
   EXPECT_EQ(text("Delete").parent().parent(), text("Cancel").parent().parent());
+}
+
+TEST_F(TutorialExampleTest, TheSecondTextFollowsTheCounter) {
+  build("second-text");
+  EXPECT_NE(text("That is an even number.").id(), 0U);
+  clickText("Click me");
+  EXPECT_NE(text("That is an odd number.").id(), 0U);
+}
+
+TEST_F(TutorialExampleTest, TheCardIsDeletedOnce) {
+  build("delete-the-card");
+  const flecs::entity card = text("I am a child of the card.").parent();
+  clickText("Delete the card");
+  EXPECT_FALSE(card.is_alive());
+  clickText("Delete the card");
+}
+
+TEST_F(TutorialExampleTest, LongTextWraps) {
+  build("long-text");
+  flecs::entity shown;
+  world.each([&](flecs::entity e, const plum::TextVisual&) { shown = e; });
+  EXPECT_FLOAT_EQ(shown.get<plum::LayoutRect>().size.x, 200.0F);
+  EXPECT_GT(shown.get<plum::LayoutRect>().size.y, 2 * 15.0F);
+}
+
+// Lesson 5: the page of these examples has a corner to drag.
+TEST_F(TutorialExampleTest, GrowTakesWhatIsLeft) {
+  build("grow");
+  const flecs::entity button = text("Add").parent();
+  const flecs::entity panel = button.parent().parent();
+  flecs::entity area;
+  button.parent().children([&](flecs::entity e) { area = e == button ? area : e; });
+  const float before = area.get<plum::LayoutRect>().size.x;
+  EXPECT_FLOAT_EQ(before + 8.0F + button.get<plum::LayoutRect>().size.x, 300.0F - 2 * 12.0F);
+
+  const glm::vec2 corner = plum::transformPoint(panel.get<plum::WorldTransform2D>().matrix, panel.get<plum::LayoutRect>().size - 4.0F);
+  frame({.position = corner, .primaryDown = true});
+  frame({.position = corner + glm::vec2{50, 40}, .primaryDown = true});
+  frame({.position = corner + glm::vec2{50, 40}});
+  frame();
+  EXPECT_NEAR(area.get<plum::LayoutRect>().size.x, before + 50.0F, 1.0F);
+  EXPECT_NEAR(panel.get<plum::LayoutRect>().size.y, 224.0F, 1.0F);
+}
+
+TEST_F(TutorialExampleTest, TheListFillsTheAppsFrame) {
+  build("app-frame");
+  const flecs::entity remove = text("Remove done").parent();
+  const flecs::entity bottom = remove.parent();
+  const flecs::entity panel = bottom.parent();
+  const auto lowerRight = [](flecs::entity e) {
+    return plum::transformPoint(e.get<plum::WorldTransform2D>().matrix, e.get<plum::LayoutRect>().size);
+  };
+  EXPECT_NEAR(lowerRight(remove).x, lowerRight(panel).x - 12.0F, 0.5F);
+  EXPECT_NEAR(lowerRight(bottom).y, lowerRight(panel).y - 12.0F, 0.5F);
+}
+
+TEST_F(TutorialExampleTest, SharesAndTheMiddle) {
+  build("two-to-one");
+  std::vector<float> widths;
+  world.each([&](flecs::entity e, const plum::LayoutItem& item) {
+    if (item.height == plum::SizeRule::fixed(40)) {
+      widths.push_back(e.get<plum::LayoutRect>().size.x);
+    }
+  });
+  ASSERT_THAT(widths, SizeIs(2));
+  EXPECT_NEAR(std::ranges::max(widths), 2 * std::ranges::min(widths), 1.0F);
+  page.destruct();
+
+  build("in-the-middle");
+  const flecs::entity label = text("Nothing to do");
+  EXPECT_LT(glm::distance(center(label), center(label.parent())), 1.0F);
+}
+
+TEST_F(TutorialExampleTest, ClicksChangeWhatIsClicked) {
+  build("click-a-box");
+  flecs::entity box;
+  world.each([&](flecs::entity e, const plum::BoxVisual&) { box = e; });
+  click(center(box));
+  EXPECT_TRUE(box.has<plum::BorderVisual>());
+  click(center(box));
+  EXPECT_FALSE(box.has<plum::BorderVisual>());
+  page.destruct();
+
+  build("one-handler");
+  std::vector<flecs::entity> boxes;
+  world.each([&](flecs::entity e, const plum::BoxVisual&) { boxes.push_back(e); });
+  ASSERT_THAT(boxes, SizeIs(3));
+  click(center(boxes[1]));
+  EXPECT_FLOAT_EQ(boxes[1].get<plum::BoxVisual>().color.r, 0.9F);
+  EXPECT_FLOAT_EQ(boxes[0].get<plum::BoxVisual>().color.r, 0.3F);
+}
+
+TEST_F(TutorialExampleTest, HintsAndRowsGo) {
+  build("hide-a-hint");
+  clickText("Got it");
+  EXPECT_TRUE(text("Tick a task when it is done.").has<plum::Hidden>());
+  page.destruct();
+
+  build("show-again");
+  clickText("Show or hide the hint");
+  EXPECT_TRUE(text("Tick a task when it is done.").has<plum::Hidden>());
+  clickText("Show or hide the hint");
+  EXPECT_FALSE(text("Tick a task when it is done.").has<plum::Hidden>());
+  page.destruct();
+
+  build("remove-a-row");
+  const flecs::entity row = text("Water the plants").parent();
+  clickText("Remove");
+  EXPECT_FALSE(row.is_alive());
+}
+
+TEST_F(TutorialExampleTest, ClicksGoUpUnlessHandled) {
+  build("bubbling");
+  const flecs::entity card = text("The card hears me").parent().parent();
+  clickText("The card does not hear me");
+  EXPECT_FALSE(card.has<plum::BorderVisual>());
+  clickText("The card hears me");
+  EXPECT_TRUE(card.has<plum::BorderVisual>());
+  const glm::vec2 besideTheButtons = plum::transformPoint(card.get<plum::WorldTransform2D>().matrix, {6, 6});
+  click(besideTheButtons);
+  EXPECT_FALSE(card.has<plum::BorderVisual>());
+  // The answer's last claim: without Interactive only the buttons' clicks arrive.
+  card.remove<plum::Interactive>();
+  click(besideTheButtons);
+  EXPECT_FALSE(card.has<plum::BorderVisual>());
+  clickText("The card hears me");
+  EXPECT_TRUE(card.has<plum::BorderVisual>());
+}
+
+TEST_F(TutorialExampleTest, ControlsShareAState) {
+  build("done-state");
+  flecs::entity box;
+  flecs::entity toggle;
+  world.each([&](flecs::entity e, const plum::Checkbox&) { box = e; });
+  world.each([&](flecs::entity e, const plum::ToggleSwitch&) { toggle = e; });
+  clickText("Water the plants");
+  EXPECT_TRUE(toggle.get<plum::ToggleSwitch>().on);
+  EXPECT_NE(text("Done").id(), 0U);
+  clickText("The same task");
+  EXPECT_FALSE(box.get<plum::Checkbox>().checked);
+  EXPECT_NE(text("Still to do").id(), 0U);
+}
+
+TEST_F(TutorialExampleTest, TheCountAndTheButtonFollowTheTasks) {
+  build("tasks-left");
+  const flecs::entity again = text("Start again").parent();
+  EXPECT_NE(text("1 left").id(), 0U);
+  clickText("Water the plants");
+  EXPECT_NE(text("Nothing to do").id(), 0U);
+  clickText("Start again");
+  EXPECT_NE(text("2 left").id(), 0U);
+  EXPECT_TRUE(again.has<plum::Hidden>());
+}
+
+TEST_F(TutorialExampleTest, TheCounterIsSetBack) {
+  build("reset-counter");
+  const flecs::entity reset = text("Reset").parent();
+  EXPECT_TRUE(reset.has<plum::Hidden>());
+  clickText("Click me");
+  EXPECT_FALSE(reset.has<plum::Hidden>());
+  clickText("Reset");
+  EXPECT_NE(text("Clicked 0 times").id(), 0U);
+  EXPECT_TRUE(reset.has<plum::Hidden>());
+}
+
+TEST_F(TutorialExampleTest, TheSlidersTextFollows) {
+  build("slider-text");
+  flecs::entity slider;
+  world.each([&](flecs::entity e, const plum::Slider&) { slider = e; });
+  EXPECT_NE(text("Volume: 50 %").id(), 0U);
+  slider.ensure<plum::Slider>().value = 80.0F;
+  slider.modified<plum::Slider>();
+  frame();
+  EXPECT_NE(text("Volume: 80 %").id(), 0U);
+}
+
+TEST_F(TutorialExampleTest, FieldsAreTypedInto) {
+  build("a-field");
+  EXPECT_NE(text("Who are you?").id(), 0U);
+  click(center(field()));
+  type(U"Ada");
+  frame();
+  EXPECT_NE(text("Hello, Ada").id(), 0U);
+  page.destruct();
+
+  build("characters-left");
+  click(center(field()));
+  type(U"Ada");
+  frame();
+  EXPECT_NE(text("17 left").id(), 0U);
+}
+
+TEST_F(TutorialExampleTest, TasksAreAddedWithEnterAndTheButton) {
+  build("add-a-task");
+  click(center(field()));
+  type(U"One");
+  press(plum::Key::Enter);
+  frame();
+  EXPECT_NE(text("Added: One").id(), 0U);
+  EXPECT_EQ(field().get<plum::TextField>().text, "");
+  EXPECT_EQ(field().get<plum::TextField>().placeholder, "What needs to be done?");
+  type(U"Two");
+  clickText("Add");
+  EXPECT_NE(text("Added: Two").id(), 0U);
+}
+
+TEST_F(TutorialExampleTest, FieldsAreEmptied) {
+  build("escape-clears");
+  click(center(field()));
+  press(plum::Key::Escape);
+  frame();
+  EXPECT_EQ(field().get<plum::TextField>().text, "");
+  page.destruct();
+
+  build("focus-again");
+  clickText("Clear");
+  EXPECT_EQ(field().get<plum::TextField>().text, "");
+  type(U"New");
+  EXPECT_EQ(field().get<plum::TextField>().text, "New");
+}
+
+TEST_F(TutorialExampleTest, RowsFollowTheList) {
+  build("a-list");
+  clickText("Add a task");
+  EXPECT_NE(text("Task number 3").id(), 0U);
+  page.destruct();
+
+  build("rows-that-change");
+  EXPECT_NE(text("2 left").id(), 0U);
+  clickText("Water the plants");
+  EXPECT_NE(text("1 left").id(), 0U);
+  const flecs::entity row = text("Call Ada").parent().parent();
+  row.children([&](flecs::entity part) {
+    if (!part.has<plum::Checkbox>() && part.has<plum::Interactive>()) {
+      click(center(part));
+    }
+  });
+  frame();
+  EXPECT_EQ(text("Call Ada").id(), 0U);
+  EXPECT_NE(text("Pay the rent").id(), 0U);
+  EXPECT_NE(text("Nothing to do").id() + text("0 left").id(), 0U);
+}
+
+// "They are moved, not made again."
+TEST_F(TutorialExampleTest, SortedRowsAreMoved) {
+  build("sort-tasks");
+  const flecs::entity plants = text("Water the plants");
+  const flecs::entity ada = text("Call Ada");
+  EXPECT_LT(center(plants).y, center(ada).y);
+  clickText("Sort by title");
+  EXPECT_EQ(text("Water the plants"), plants);
+  EXPECT_EQ(text("Call Ada"), ada);
+  EXPECT_GT(center(plants).y, center(ada).y);
+}
+
+TEST_F(TutorialExampleTest, LongListsScroll) {
+  build("scrolling");
+  const flecs::entity list = text("Task number 1").parent();
+  EXPECT_FLOAT_EQ(list.get<plum::LayoutRect>().size.y, 170.0F);
+  frame({.position = center(list), .wheel = {0, -2}}, {}, 1.0F);
+  frame({.position = center(list)}, {}, 1.1F);  // it scrolls smoothly, which takes time
+  EXPECT_GT(list.get<plum::ScrollState>().offset.y, 0.0F);
+}
+
+TEST_F(TutorialExampleTest, ThemesAreSwitched) {
+  build("switch-theme");
+  clickText("Light");
+  EXPECT_EQ(plum::currentTheme(world), "Light");
+  clickText("Dark");
+  EXPECT_EQ(plum::currentTheme(world), "Dark");
+  page.destruct();
+  build("own-theme");
+  clickText("Into the forest");
+  EXPECT_EQ(plum::currentTheme(world), "Forest");
+  page.destruct();
+  build("round-theme");
+  clickText("Make it round");
+  EXPECT_FLOAT_EQ(plum::themeOf(world).controlRadius, 14.0F);
+}
+
+TEST_F(TutorialExampleTest, TheFinishedAppRuns) {
+  build("finished-todo");
+  EXPECT_NE(text("1 task left").id(), 0U);
+  click(center(field()));
+  type(U"Water the plants");
+  press(plum::Key::Enter);
+  frame();
+  EXPECT_NE(text("2 tasks left").id(), 0U);
 }
 
 // ---- The window --------------------------------------------------------------------------
@@ -332,9 +628,13 @@ TEST_F(TutorialTest, StartsWithTheFirstLessonAndGoesOn) {
   EXPECT_EQ(title(), "Entities and components");
   EXPECT_EQ(scroller().get<plum::ScrollState>().offset.y, 0.0F);
   scrollTo(1e6F);
-  EXPECT_EQ(text("Next lesson \u2192").id(), 0U);  // the last one
   clickText("\u2190 Previous");
   EXPECT_EQ(title(), "Your first window");
+  window->go(static_cast<int>(tutorial::lessons().size()) - 1);
+  frame();
+  frame();
+  EXPECT_EQ(title(), "The tools behind PLUM");
+  EXPECT_EQ(text("Next lesson \u2192").id(), 0U);  // the last one
 }
 
 TEST_F(TutorialTest, TheAddressNamesTheLesson) {
@@ -379,7 +679,7 @@ TEST_F(TutorialTest, CodeIsShownWhole) {
       EXPECT_GE(e.get<plum::LayoutRect>().size.y, lines * field.textSize) << field.text;
     }
   });
-  EXPECT_EQ(fields, 5);
+  EXPECT_EQ(fields, 6);
 }
 
 TEST_F(TutorialTest, CodeIsCopied) {
@@ -434,6 +734,21 @@ TEST_F(TutorialTest, NarrowWindowsHaveAMenu) {
   window->setWindowSize({1100, 800});
   frame();
   EXPECT_TRUE(menu.parent().has<plum::Hidden>());
+}
+
+// Lesson 10's examples change the theme of the whole window, until the reader goes on.
+TEST_F(TutorialTest, AnExamplesThemeEndsWithItsLesson) {
+  start();
+  window->go(9);
+  frame();
+  frame();
+  EXPECT_EQ(title(), "Themes");
+  plum::useTheme(world, "Forest");
+  EXPECT_EQ(plum::currentTheme(world), "Forest");
+  window->go(kThird);
+  frame();
+  frame();
+  EXPECT_EQ(plum::currentTheme(world), "Dark");
 }
 
 TEST_F(TutorialTest, TheThemeIsKept) {

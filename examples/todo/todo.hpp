@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: MIT-0
-#pragma once
 
 // A to-do list, the program the tutorial builds step by step (tutorial/). Here it is finished;
-// main.cpp gives it a window, the tutorial shows it inside its first lesson.
+// main.cpp gives it a window. Lesson 11 shows this code, so no line is longer than 90 characters.
+
+// clang-format off
+// guide:begin todo-header
+#pragma once
 
 #include <cstdint>
 #include <string>
@@ -32,7 +35,9 @@ void removeDone(const Tasks& tasks);
 /// "Nothing to do", "1 task left", "2 tasks left".
 [[nodiscard]] std::string summary(const std::vector<Task>& tasks);
 
-/// The app's controls, as children of `parent` (a column). They show `tasks` and change it.
+/// The app's controls, as children of the column `parent`. They show and change `tasks`.
 void buildTodo(flecs::entity parent, const Tasks& tasks);
 
 }  // namespace todo
+// guide:end
+// clang-format on
