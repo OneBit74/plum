@@ -559,4 +559,13 @@ TEST_F(TextLayoutTest, CaretsFollowTheShapedAdvances) {
   EXPECT_FLOAT_EQ(run->caretAt(3), run->width);
 }
 
+TEST(CodeFont, EveryCharacterIsAsWideAndStandsAlone) {
+  plum::SlugFont code{plum::FontFace{kFonts / "JetBrainsMonoNL-Regular.ttf"}};
+  const float width = code.shape("i")->width;
+  for (const char* text : {"W", ".", "0", "{", " "}) {
+    EXPECT_FLOAT_EQ(code.shape(text)->width, width) << text;
+  }
+  EXPECT_EQ(code.shape("a->b != c")->glyphs.size(), 9U);  // no ligatures
+}
+
 }  // namespace

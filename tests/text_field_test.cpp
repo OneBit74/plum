@@ -991,6 +991,17 @@ TEST_F(ReadOnlyFieldTest, FitsItsText) {
   EXPECT_EQ(state().scrollRange, 0.0F);
 }
 
+// Its height and that of its lines, added up in another order, differ by a hair.
+TEST_F(ReadOnlyFieldTest, HasNoScrollbarWhenItsTextFits) {
+  for (int size = 10; size < 30; ++size) {
+    field.ensure<TextField>().textSize = static_cast<float>(size) + 0.3F;
+    frame();
+    frame();
+    EXPECT_EQ(state().scrollRange, 0.0F) << size;
+    EXPECT_EQ(state().lines.size(), 2U) << size;
+  }
+}
+
 TEST_F(ReadOnlyFieldTest, TakesNoTextFromInputMethodsAndItsCaretDoesNotBlink) {
   EXPECT_FALSE(field.has<plum::AcceptsText>());
   plum::TextComposition composition{.text = "x"};

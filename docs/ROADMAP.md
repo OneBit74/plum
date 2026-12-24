@@ -201,9 +201,7 @@ The owner tries new features by hand in the desktop sandbox on the Mac as they a
       - `P3` A resize the layout limits (minimum or maximum size, a shrinking row; the sandbox's layout panel cannot get narrower than its content) leaves the handle behind the pointer, and a percent rule is exact only while the rule alone decides the size.
       - `P3` On a small entity the handles overlap and cover it, so its move area and pivot are hard to reach (no minimum spacing, no handles outside small entities).
       - `P3` On the web, handles under the in-page Inspector cannot be reached (presses there are the Inspector's).
-6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). Order: 1, 2, 3; 4 and 5 beside them; 6 last.
-   1. *Engine pieces the tutorial needs:*
-      - `P1` A monospaced font (OFL) in `assets/fonts`.
+6. **Going public** (owner, 2026-12-24: the repository becomes public; first everything someone needs who sees PLUM for the first time). Order: 2, 3; 4 and 5 beside them; 6 last (1, the engine pieces, is built).
    2. *Tutorial app* (`tutorial/`, desktop and web):
       - `P1` Lessons in Markdown shown by a PLUM program next to live examples, their code compiled and tested like the guide's; a loading page that links to the text; a rule in `CLAUDE.md` that keeps the lessons current.
    3. *Lessons for the launch* (for C++ programmers who know nothing about UI; one to-do app grows through them):

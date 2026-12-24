@@ -5030,6 +5030,7 @@ name.observe<plum::TextSubmitted>([greeting](flecs::entity self) {  // Enter
 const flecs::entity panel = plum::makeWindow(root, {.title = "Code to copy"});
 plum::spawn(panel, plum::TextField{
                        .text = "int main() {\n  return 0;  // done\n}",
+                       .fontPath = "fonts/JetBrainsMonoNL-Regular.ttf",
                        .multiline = true,
                        .readOnly = true,
     // Bytes of the text, [begin, end): two keywords and the comment.
@@ -5038,7 +5039,7 @@ plum::spawn(panel, plum::TextField{
                                  {.begin = 26, .end = 33, .role = plum::ThemeColor::TextDim}}});
 ```
 
-<img src="images/recipe-code.png" width="230" alt="Colored code in a read-only text field">
+<img src="images/recipe-code.png" width="282" alt="Colored code in a read-only text field">
 <!-- /guide-example -->
 
 ### A long list
@@ -6022,6 +6023,8 @@ next build.
   from its own font. Characters no font has show the main font's box. Test fonts:
   `assets/fonts/NotoSansHebrew-Regular.ttf`, `NotoSansArabic-Regular.ttf`, `NotoSansCJK-Regular.otf` (OFL, see
   `LICENSE-Noto.txt`; made by `tools/make_test_fonts.sh`).
+- **For code:** `assets/fonts/JetBrainsMonoNL-Regular.ttf`, all characters equally wide and without
+  ligatures (`->` stays two characters). OFL: ship `LICENSE-JetBrainsMono.txt` with it.
 
 Paths are relative to `AssetConfig::root`. For assets shipped next to the program use
 `programDirectory()` (`plum/assets/program_directory.hpp`: the directory of the running

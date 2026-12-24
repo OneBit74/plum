@@ -69,6 +69,7 @@ namespace sandbox {
 namespace {
 
 constexpr float kTextSize = 14.0F;
+constexpr const char* kCodeFont = "fonts/JetBrainsMonoNL-Regular.ttf";
 
 flecs::entity page(flecs::entity tabs) {
   return spawn(tabs,
@@ -394,7 +395,7 @@ void textPage(flecs::entity tabs) {
       .ensure<TextVisual>()
       .wrap = true;
   // Parts of one text with their own color, underline and font (TextSpan): they wrap with it.
-  const std::string styled = "Parts of a text: colored, underlined, both at once, 1234 in another font.";
+  const std::string styled = "Parts of a text: colored, underlined, both at once, code() in another font.";
   const auto part = [&styled](std::string_view words, std::optional<ThemeColor> role, bool underline) {
     const auto begin = static_cast<std::uint32_t>(styled.find(words));
     return TextSpan{.begin = begin, .end = begin + static_cast<std::uint32_t>(words.size()), .role = role, .underline = underline};
@@ -404,9 +405,9 @@ void textPage(flecs::entity tabs) {
   TextVisual& parts = styledLabel.ensure<TextVisual>();
   parts.wrap = true;
   parts.spans = {part("colored", ThemeColor::Accent, false), part("underlined", std::nullopt, true),
-                 part("both at once", ThemeColor::Accent, true), part("1234", std::nullopt, false)};
-  parts.spans.back().fontPath = "fonts/NotoSansArabic-Regular.ttf";  // it has other digits than Inter
-  styledLabel.modified<TextVisual>();                                   // loads the font
+                 part("both at once", ThemeColor::Accent, true), part("code()", std::nullopt, false)};
+  parts.spans.back().fontPath = kCodeFont;
+  styledLabel.modified<TextVisual>();  // loads the font
   // A click tells the part it hit.
   styledLabel.observe<Click>([styledLabel](Click& click) {
     const TextVisual& shown = styledLabel.get<TextVisual>();
@@ -1435,12 +1436,12 @@ void codePage(flecs::entity tabs) {
   const flecs::entity p = page(tabs);
   const std::string code = "int twice(int x) {\n  return 2 * x;\n}";
   spawn(p,
-        TextField{.text = code, .textSize = kTextSize, .multiline = true, .readOnly = true, .spans = keywordSpans(code)},
+        TextField{.text = code, .fontPath = kCodeFont, .textSize = kTextSize, .multiline = true, .readOnly = true, .spans = keywordSpans(code)},
         Anchor{"CodeToRead"},
         Accessible{.name = "Code to copy"});
   hint(p, "Read-only: select and copy. Below: keywords are colored as you type.");
   const std::string own = "const int n = 1;";
-  spawn(p, TextField{.text = own, .textSize = kTextSize, .multiline = true, .rows = 2, .spans = keywordSpans(own)}, Anchor{"CodeToEdit"})
+  spawn(p, TextField{.text = own, .fontPath = kCodeFont, .textSize = kTextSize, .multiline = true, .rows = 2, .spans = keywordSpans(own)}, Anchor{"CodeToEdit"})
       .observe<TextChanged>([](flecs::entity self) {
         TextField& field = self.ensure<TextField>();
         field.spans = keywordSpans(field.text);

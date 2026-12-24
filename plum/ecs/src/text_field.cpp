@@ -754,7 +754,8 @@ void updateTextFields(const flecs::world& world, const PointerInteraction& inter
     const float lineHeight = textFieldLineHeight(field.options, field.size, field.state.fontData->data());
     if (field.options.multiline) {
       const float content = static_cast<float>(field.state.lines.size()) * lineHeight;
-      field.state.scrollRange = std::max(0.0F, content - inner.y);
+      const float beyond = content - inner.y;
+      field.state.scrollRange = beyond >= 1.0F ? beyond : 0.0F;  // less is what adding up the sizes left over
     }
     // Both nullopt at scale 0: the pointer then does nothing here (a drag waits).
     const std::optional<glm::vec2> local = detail::toLocal(placement.matrix, pointer.position);

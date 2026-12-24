@@ -487,6 +487,7 @@ flecs::entity recipeCode(flecs::entity root) {
   const flecs::entity panel = plum::makeWindow(root, {.title = "Code to copy"});
   plum::spawn(panel, plum::TextField{
                          .text = "int main() {\n  return 0;  // done\n}",
+                         .fontPath = "fonts/JetBrainsMonoNL-Regular.ttf",
                          .multiline = true,
                          .readOnly = true,
       // Bytes of the text, [begin, end): two keywords and the comment.
