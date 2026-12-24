@@ -25,6 +25,7 @@
 #include "plum/ecs/ui_thread.hpp"
 #include "file_watcher.hpp"
 #include "template_merge.hpp"
+#include "template_versions.hpp"
 
 namespace plum::dev {
 namespace {
@@ -133,7 +134,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
 
   void start() {
     flecs::world world{world_};
-    for (const flecs::entity templ : templatesOf(world)) {
+    for (const flecs::entity templ : detail::allTemplatesOf(world)) {
       if (const TemplateSource* source = templ.try_get<TemplateSource>();
           source != nullptr && source->directory == directory_) {
         files_[source->file].templ = templ;
@@ -190,7 +191,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
 
   [[nodiscard]] bool unsaved(flecs::entity templ) const {
     const File* file = fileOf(templ);
-    return file == nullptr || writeTemplate(templ).text != file->saved;
+    return file == nullptr || (!detail::holdsGroupVersions(templ) && writeTemplate(templ).text != file->saved);
   }
   [[nodiscard]] bool holds(flecs::entity templ) const { return fileOf(templ) != nullptr; }
 
@@ -200,6 +201,11 @@ class Folder : public std::enable_shared_from_this<Folder> {
     std::vector<std::string>& reasons = result.reasons;
     const auto known = std::ranges::find(files_, templ, [](const auto& f) { return f.second.templ; });
     result.file = known != files_.end() ? known->first : fileNameFor(templ.name().c_str());
+    if (detail::holdsGroupVersions(templ)) {
+      // It would be written as it is with the group's versions, without what those lack.
+      reasons.emplace_back("templates in it are shown as a template group has them: save it with the group disabled");
+      return result;
+    }
     const fs::path path = pathOfName(directory_) / pathOfName(result.file);
     const std::optional<std::string> onDisk = readFile(path);
     std::string text = written.text;
@@ -282,7 +288,7 @@ class Folder : public std::enable_shared_from_this<Folder> {
     PLUM_ZONE_SCOPED;
     std::set<std::string> edited;
     for (auto& [name, file] : files_) {
-      if (file.templ.is_valid() && file.templ.is_alive() && writeTemplate(file.templ).text != file.saved) {
+      if (file.templ.is_valid() && file.templ.is_alive() && unsaved(file.templ)) {
         edited.insert(name);
       }
     }
@@ -362,15 +368,24 @@ class Folder : public std::enable_shared_from_this<Folder> {
       if (const auto updated = updateTemplate(file.templ, file.content); !updated) {
         error = updated.error();
       }
-    } else if (const auto made = readTemplate(world, file.content)) {
+    } else if (const auto made = readNew(world, file.content)) {
       file.templ = *made;
       made->set<TemplateSource>({.directory = directory_, .file = name});
     } else {
       return made.error();
     }
     syncTemplates(world);
-    file.saved = writeTemplate(file.templ).text;
+    if (!detail::holdsGroupVersions(file.templ)) {
+      file.saved = writeTemplate(file.templ).text;
+    } else if (!error) {
+      file.saved = detail::textOfFile(file.templ, file.content).value_or(file.saved);
+    }
     return error;
+  }
+  // A folder defined into a template group: new files go there too.
+  std::expected<flecs::entity, TemplateFileError> readNew(const flecs::world& world, const std::string& text) const {
+    const detail::IntoTemplateGroup into{detail::groupOfFolder(world, directory_)};
+    return readTemplate(world, text);
   }
 
   void tell(const TemplateReload& report) const {

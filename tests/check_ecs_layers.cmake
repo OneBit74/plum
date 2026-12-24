@@ -24,7 +24,7 @@ set(services
   persistence reflection ui_texture undo value_json widget_kind)
 set(widgets widgets in_page_windows list_view selection table_view)
 set(templates
-  behaviors behaviors_detail template_apply template_file template_folder template_merge template_nodes template_source template_types
+  behaviors behaviors_detail template_apply template_file template_folder template_groups template_merge template_nodes template_source template_types template_versions
   template_update template_writer templates templates_detail
   template_steps templates_reflection)
 set(frame native_window_host surface_scope ui ui_texture_host)

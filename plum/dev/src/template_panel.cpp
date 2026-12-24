@@ -15,11 +15,13 @@
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "entity_tree.hpp"
+#include "template_versions.hpp"
 
 namespace plum::dev {
 
@@ -92,7 +94,7 @@ namespace {
 
 // The templates, each followed by its variants.
 std::vector<flecs::entity> inOrder(const flecs::world& app) {
-  const std::vector<flecs::entity> all = templatesOf(app);
+  const std::vector<flecs::entity> all = detail::allTemplatesOf(app);
   std::vector<flecs::entity> ordered;
   const auto add = [&](this const auto& self, flecs::entity templ) -> void {
     ordered.push_back(templ);
@@ -123,7 +125,7 @@ void TemplatePanel::findChanges(const flecs::world& app) {
     }
     entity.children([&](flecs::entity child) { self(child); });
   };
-  for (const flecs::entity templ : templatesOf(app)) {
+  for (const flecs::entity templ : detail::allTemplatesOf(app)) {
     if (std::ranges::contains(seenExpanded_, templ.id())) {
       look(templ);
     }
@@ -150,7 +152,7 @@ void TemplatePanel::refresh(const flecs::world& app, flecs::entity selected, int
     seenWrites_ = writes;
     lookedAt_ = seconds;
     unsaved_.clear();
-    for (const flecs::entity templ : templatesOf(app)) {
+    for (const flecs::entity templ : detail::allTemplatesOf(app)) {
       if (hasUnsavedChanges(templ)) {
         unsaved_.insert(templ.id());
       }
@@ -190,7 +192,8 @@ void TemplatePanel::refreshTree() {
     const flecs::entity e = app.entity(item.key);
     if (e.has<Template>()) {
       const flecs::entity base = baseOf(e);
-      item.label = std::string{e.name().c_str()} + (base.is_valid() ? " : " + std::string{base.name().c_str()} : "") +
+      const flecs::entity group = templateGroupOf(e);
+      item.label = (group.is_valid() ? std::string{group.name().c_str()} + " / " : "") + e.name().c_str() + (base.is_valid() ? " : " + std::string{base.name().c_str()} : "") +
                    (unsaved_.contains(e.id()) ? " \xE2\x80\xA2" : "");  // U+2022
       continue;
     }
@@ -258,7 +261,7 @@ void TemplatePanel::saveAll() {
   std::string problems;
   if (root_.is_valid() && root_.is_alive()) {
     flecs::world app = root_.world();
-    for (const flecs::entity templ : templatesOf(app)) {
+    for (const flecs::entity templ : detail::allTemplatesOf(app)) {
       if (!hasUnsavedChanges(templ)) {
         continue;
       }

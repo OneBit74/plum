@@ -284,11 +284,20 @@ std::string ThemePanel::freeName(const std::string& base) const {
   return name;
 }
 
+// What is shown as a theme of its own, template groups included.
+void ThemePanel::addCurrentAs(const std::string& name) {
+  const Themes& themes = themesOf(app_);
+  const auto used = std::ranges::find(themes.list, themes.used, &NamedTheme::name);
+  std::vector<std::string> groups = used != themes.list.end() ? used->templateGroups : std::vector<std::string>{};
+  setTheme(app_, name, themeOf(app_));
+  setThemeTemplateGroups(app_, name, std::move(groups));
+  useTheme(app_, name);
+}
+
 void ThemePanel::addNew() {
   const std::string name = freeName("New theme");
   perform("Add theme " + name, [&] {
-    setTheme(app_, name, themeOf(app_));
-    useTheme(app_, name);
+    addCurrentAs(name);
   });
 }
 
@@ -305,8 +314,7 @@ void ThemePanel::nameTo(const std::string& name) {
   }
   if (current.empty()) {
     perform("Add theme " + name, [&] {
-      setTheme(app_, name, themeOf(app_));
-      useTheme(app_, name);
+      addCurrentAs(name);
     });
   } else {
     perform("Rename theme " + current, [&] { renameTheme(app_, current, name); });

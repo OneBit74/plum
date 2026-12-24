@@ -30,10 +30,12 @@
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/table_view.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
+#include "plum/ecs/themes.hpp"
 #include "plum/ecs/widgets.hpp"
 
 // Only the marked parts appear in the guide; keep them self-explaining. Every example may
@@ -1091,6 +1093,46 @@ flecs::entity recipeVariants(flecs::entity root) {
   return row;
 }
 
+flecs::entity recipeTemplateGroups(flecs::entity root) {
+  // guide:begin recipe-template-groups
+  const flecs::world world = root.world();
+  // The regular template: what code and other templates refer to.
+  const flecs::entity plate = plum::makeTemplate(
+      world, "NamePlate", plum::LayoutContainer{.padding = {10, 4, 10, 4}, .align = plum::LayoutAlign::Center},
+      plum::surface(plum::ThemeColor::Raised));
+  plum::makeLabel(plate, "Name").set<plum::Part>({"name"});
+
+  // The group's version of it, built differently: the name in a frame, over a ribbon. Parts
+  // that are the same in both have the same name.
+  const flecs::entity medieval = plum::makeTemplateGroup(world, "Medieval");
+  const flecs::entity ornate = plum::makeGroupTemplate(
+      medieval, "NamePlate",
+      plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .padding = glm::vec4{4}, .gap = 3, .align = plum::LayoutAlign::Stretch},
+      plum::surface(plum::ThemeColor::Accent, plum::ThemeRadius::Window));
+  const flecs::entity frame = plum::spawn(ornate, plum::LayoutContainer{.padding = {14, 6, 14, 6}},
+                                          plum::surface(plum::ThemeColor::Surface), plum::Part{"frame"});
+  plum::makeLabel(frame, "Name").set<plum::Part>({"name"});
+  plum::spawn(ornate, plum::LayoutItem{.height = plum::SizeRule::fixed(4)},
+              plum::surface(plum::ThemeColor::Danger, plum::ThemeRadius::Round), plum::Part{"ribbon"});
+
+  // The group goes with a theme: useTheme(world, "Castle") enables it, another theme takes
+  // it back. A program can enable it as well: enableTemplateGroup(medieval).
+  plum::setTheme(world, "Castle", plum::Theme::dark());
+  plum::setThemeTemplateGroups(world, "Castle", {"Medieval"});
+  plum::useTheme(world, "Castle");
+
+  const flecs::entity row = plum::spawn(
+      root, plum::Transform2D{.position = {20, 20}},
+      plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = glm::vec4{12}, .gap = 8},
+      plum::LayoutItem{plum::SizeRule::fit(), plum::SizeRule::fit()});
+  for (const char* name : {"Ada", "Grace"}) {
+    // An instance of the version that is shown, whichever that is; the name is its own.
+    plum::part(plum::instantiate(row, plate), "name").ensure<plum::TextVisual>().text = name;
+  }
+  // guide:end
+  return row;
+}
+
 flecs::entity recipeBehaviors(flecs::entity root) {
   // guide:begin recipe-behaviors
   const flecs::world world = root.world();
@@ -1161,6 +1203,7 @@ const std::vector<Example>& examples() {
       {.name = "recipe-spawn", .title = "A storage card composed with spawn and bundles", .build = recipeSpawn},
       {.name = "recipe-templates", .title = "Three tags made from one template", .build = recipeTemplates},
       {.name = "recipe-variants", .title = "A tag and its variant", .build = recipeVariants},
+      {.name = "recipe-template-groups", .title = "Two name plates as a theme's template group builds them", .build = recipeTemplateGroups},
       {.name = "recipe-behaviors", .title = "Two steppers whose buttons work through a behavior", .build = recipeBehaviors},
       {.name = "recipe-dragging", .title = "A panel dragged by its header and a hand-made slider", .build = recipeDragging},
       {.name = "recipe-drag-drop", .title = "Rows reordered by drag and drop", .build = recipeDragAndDrop},

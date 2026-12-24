@@ -30,6 +30,7 @@
 #include "plum/ecs/interaction.hpp"
 #include "plum/ecs/layout.hpp"
 #include "plum/ecs/spawn.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/theme.hpp"
 #include "plum/ecs/ui.hpp"
@@ -235,6 +236,36 @@ void measureMaking(bool variant) {
   print(variant ? "make a variant" : "make a template", times, 50.0);
 }
 
+// A template group enabled and disabled in turn. Its version differs in one value, or its
+// buttons are gone and eight texts are there instead.
+void measureSwitch(int instances, bool structure) {
+  Scene scene;
+  const flecs::entity card = makeCard(scene.world, "Card");
+  const flecs::entity group = makeTemplateGroup(scene.world, "Group");
+  const flecs::entity other = makeGroupVariant(group, card);
+  if (structure) {
+    part(other, "header").destruct();
+    const flecs::entity body = spawn(other, LayoutContainer{}, Part{"body"});
+    for (int i = 0; i < 8; ++i) {
+      spawn(body, TextVisual{.text = "Text"}, Part{"text" + std::to_string(i)});
+    }
+  } else {
+    other.set<Themed>({.box = ThemeColor::Field});
+  }
+  for (int i = 0; i < instances; ++i) {
+    instantiate(scene.root, card);
+  }
+  syncTemplates(scene.world);
+  std::vector<Cost> times;
+  for (int i = 0; i < repeats; ++i) {
+    enableTemplateGroup(group, i % 2 == 0);
+    times.push_back(costOf([&] { syncTemplates(scene.world); }));
+  }
+  print("switch a group, " + std::string{structure ? "other structure, " : "one value, "} + std::to_string(instances) +
+            " instances",
+        times);
+}
+
 }  // namespace
 
 int main(int argc, char** argv) try {
@@ -255,6 +286,10 @@ int main(int argc, char** argv) try {
   measureBehaviors(1000, true);
   measureMaking(false);
   measureMaking(true);
+  for (const int instances : {1, 100, 1000}) {
+    measureSwitch(instances, false);
+    measureSwitch(instances, true);
+  }
   return EXIT_SUCCESS;
 } catch (...) {
   std::fputs("template_bench: stopped by an exception\n", stderr);

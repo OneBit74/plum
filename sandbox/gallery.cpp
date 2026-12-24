@@ -53,6 +53,7 @@
 #include "plum/ecs/scroll.hpp"
 #include "plum/ecs/selection.hpp"
 #include "plum/ecs/template_file.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/text_field.hpp"
 #include "plum/ecs/theme.hpp"
@@ -1106,6 +1107,11 @@ struct CounterParts {
 // behavior, so Break does not concern it.
 void addCounters(flecs::entity p) {
   const flecs::world world = p.world();
+  // The part "value", also under the name Break gives it.
+  const auto valueOf = [](flecs::entity templ) {
+    const flecs::entity value = part(templ, "value");
+    return value.is_valid() ? value : part(templ, "renamed");
+  };
   behavior<CounterParts>(world, "counter", [](flecs::entity, const CounterParts& parts) {
     const State<int> count{0};
     bindText(parts.value, [count] { return std::to_string(count.get()); });
@@ -1122,8 +1128,8 @@ void addCounters(flecs::entity p) {
   const flecs::entity counter = findTemplate(world, "GalleryCounter");
   const flecs::entity first = instantiate(row, counter);
   instantiate(row, counter);
-  const flecs::entity value = part(counter, "value");
-  makeButton(row, "Break", {.textSize = 13.0F, .padding = {8, 2, 8, 2}}).observe<Click>([first, value](Click&) {
+  makeButton(row, "Break", {.textSize = 13.0F, .padding = {8, 2, 8, 2}}).observe<Click>([first, counter, valueOf](Click&) {
+    const flecs::entity value = valueOf(shownTemplate(counter));  // of the version in use
     const bool broken = value.get<Part>().name != "value";
     writeField<Part>(value, "name", broken ? "\"value\"" : "\"renamed\"");
     afterEvents(first.world(), [first] {
@@ -1151,7 +1157,8 @@ void templatesPage(flecs::entity tabs) {
   const flecs::entity warning = findTemplate(world, "GalleryWarningCard");
   hint(p,
        "Cards made from one template: change the template and every card follows. The second keeps its own "
-       "title (an override) until Revert, or Apply gives it to all; the last is from a variant.");
+       "title (an override) until Revert, or Apply gives it to all; the last is from a variant. Ornate shows the "
+       "versions of the template group Parchment, as the theme of that name does.");
   const flecs::entity toolbar = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 4, .wrap = true});
   const flecs::entity cards = spawn(p, LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .wrap = true});
   for (int i = 0; i < 3; ++i) {
@@ -1168,12 +1175,13 @@ void templatesPage(flecs::entity tabs) {
     afterEvents(cards.world(), [cards, card, warned, what = change] {
       flecs::world w = cards.world();
       syncTemplates(w);
-      const bool badge = part(card, "badge").is_valid();
+      const flecs::entity shown = shownTemplate(card);
+      const bool badge = part(shown, "badge").is_valid();
       int following = 0;
       int count = 0;
       cards.children([&](flecs::entity c) {
         ++count;
-        following += c.get<Themed>().box == card.get<Themed>().box && part(c, "badge").is_valid() == badge ? 1 : 0;
+        following += c.get<Themed>().box == shown.get<Themed>().box && part(c, "badge").is_valid() == badge ? 1 : 0;
       });
       report("templates %s, %d of %d cards follow", what.c_str(), following, count);
       report("templates variant %s the badge, %s", part(warned, "badge").is_valid() == badge ? "follows" : "misses",
@@ -1186,25 +1194,28 @@ void templatesPage(flecs::entity tabs) {
   color.set<Anchor>({"TemplatesColor"});
   color.observe<Click>([card, roles, reportFollowing](Click&) {
     // The template's color role, written as the Inspector writes fields (writeField marks
-    // the template changed; code that sets components itself calls templateChanged).
-    const std::optional<ThemeColor> now = card.get<Themed>().box;
+    // the template changed; code that sets components itself calls templateChanged). The
+    // version that is shown: the cards are its instances.
+    const flecs::entity shown = shownTemplate(card);
+    const std::optional<ThemeColor> now = shown.get<Themed>().box;
     const auto at = std::ranges::find(roles, now, [](const auto& r) { return std::optional{r.first}; });
     const auto& next = roles[at == roles.end() ? 0 : static_cast<std::size_t>(at - roles.begin() + 1) % roles.size()];
-    writeField<Themed>(card, "box", std::string{"[\""} + next.second + "\"]");
+    writeField<Themed>(shown, "box", std::string{"[\""} + next.second + "\"]");
     reportFollowing(std::string{"color "} + next.second);
   });
   makeButton(toolbar, "Badge", {.textSize = 13.0F, .padding = {8, 2, 8, 2}})
       .observe<Click>([card, reportFollowing](Click&) {
         // A change of the template's structure: added to (or removed from) every card.
-        if (const flecs::entity badge = part(card, "badge"); badge.is_valid()) {
+        const flecs::entity shown = shownTemplate(card);
+        if (const flecs::entity badge = part(shown, "badge"); badge.is_valid()) {
           badge.destruct();
           reportFollowing("badge off");
         } else {
-          spawn(card, LayoutItem{SizeRule::fixed(8), SizeRule::fixed(8)}, surface(ThemeColor::Accent, ThemeRadius::Round),
+          spawn(shown, LayoutItem{SizeRule::fixed(8), SizeRule::fixed(8)}, surface(ThemeColor::Accent, ThemeRadius::Round),
                 Part{"badge"});
           reportFollowing("badge on");
         }
-        templateChanged(card);
+        templateChanged(shown);
       });
   makeButton(toolbar, "Add", {.textSize = 13.0F, .padding = {8, 2, 8, 2}})
       .observe<Click>([cards, card, reportFollowing](Click&) {
@@ -1229,7 +1240,7 @@ void templatesPage(flecs::entity tabs) {
           for (const flecs::entity c : all) {
             for (const TemplateChange& change : changesOf(c)) {
               if (change.kind == TemplateChange::Kind::Field && change.field == "text" && applyChange(change)) {
-                const std::string title = part(card, "title").get<TextVisual>().text;
+                const std::string title = part(shownTemplate(card), "title").get<TextVisual>().text;
                 const auto same = std::ranges::count_if(
                     all, [&](flecs::entity e) { return part(e, "title").get<TextVisual>().text == title; });
                 report("templates applied %s, on %d of %d cards", title.c_str(), static_cast<int>(same),
@@ -1243,7 +1254,7 @@ void templatesPage(flecs::entity tabs) {
       });
   makeButton(toolbar, "Print", {.textSize = 13.0F, .padding = {8, 2, 8, 2}}).observe<Click>([card](Click&) {
     // The template with its changes as a file's text; `lost` would list what it cannot hold.
-    const TemplateText file = writeTemplate(card);
+    const TemplateText file = writeTemplate(shownTemplate(card));
     std::printf("%s", file.text.c_str());
     report("templates printed %d lines, %d things lost",
            static_cast<int>(std::ranges::count(file.text, '\n')), static_cast<int>(file.lost.size()));
@@ -1251,11 +1262,33 @@ void templatesPage(flecs::entity tabs) {
   makeButton(toolbar, "Save", {.textSize = 13.0F, .padding = {8, 2, 8, 2}}).observe<Click>([card](Click&) {
     // Outside the click: saving brings other templates up to date first.
     afterEvents(card.world(), [card] {
-      const dev::TemplateSave save = dev::saveTemplate(card);
+      const dev::TemplateSave save = dev::saveTemplate(shownTemplate(card));
       report("templates %s %s%s", save.file.empty() ? "file" : save.file.c_str(), saveResult(save.status),
              save.reasons.empty() ? "" : (": " + save.reasons.front()).c_str());
       for (const std::string& comment : save.commentsLeft) {
         report("templates left a comment beside what was removed: %s", comment.c_str());
+      }
+    });
+  });
+  // A template group: another version of the cards and counters, built differently. The
+  // theme "Parchment" enables the same group; here the program does.
+  makeButton(toolbar, "Ornate", {.textSize = 13.0F, .padding = {8, 2, 8, 2}}).observe<Click>([cards, card](Click&) {
+    const flecs::entity group = findTemplateGroup(cards.world(), "Parchment");
+    const bool enable = !isTemplateGroupEnabled(group);
+    enableTemplateGroup(group, enable);
+    afterEvents(cards.world(), [cards, card, enable] {
+      flecs::world w = cards.world();
+      syncTemplates(w);
+      int ornate = 0;
+      std::string titles;
+      cards.children([&](flecs::entity c) {
+        ornate += part(c, "seal").is_valid() ? 1 : 0;
+        titles += (titles.empty() ? "" : ",") + part(c, "title").get<TextVisual>().text;
+      });
+      report("templates group %s, %d ornate cards, titles %s", isTemplateGroupEnabled(templateGroupOf(shownTemplate(card))) ? "on" : "off",
+             ornate, titles.c_str());
+      if (!enable && ornate > 0) {
+        report("templates group stays: the theme enables it, too");
       }
     });
   });

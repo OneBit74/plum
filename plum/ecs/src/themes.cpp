@@ -105,7 +105,7 @@ bool setTheme(const flecs::world& world, std::string_view name, const Theme& the
     if (const auto entry = entryOf(themes, name); entry != themes.list.end()) {
       entry->theme = theme;
     } else {
-      themes.list.push_back({std::string{name}, theme});
+      themes.list.push_back({.name = std::string{name}, .theme = theme});
     }
     if (shown) {
       themes.used = name;
@@ -114,6 +114,14 @@ bool setTheme(const flecs::world& world, std::string_view name, const Theme& the
   if (shown) {
     show(world, theme);
   }
+  return true;
+}
+
+bool setThemeTemplateGroups(const flecs::world& world, std::string_view name, std::vector<std::string> groups) {
+  if (findTheme(world, name) == nullptr) {
+    return false;
+  }
+  change<Themes>(world, [&](Themes& themes) { entryOf(themes, name)->templateGroups = std::move(groups); });
   return true;
 }
 
@@ -174,6 +182,10 @@ void keepThemes(const flecs::world& world, SettingsStore& store, std::string key
     if (const std::optional<std::string> text = store.value(std::string{key}.append("/theme/").append(name))) {
       const Theme* known = findTheme(world, name);
       setTheme(world, name, decodeTheme(*text, known != nullptr ? *known : Theme::dark()));
+      if (!std::ranges::contains(own, name, &NamedTheme::name)) {  // the application's own name theirs
+        const auto groups = store.get<std::vector<std::string>>(std::string{key}.append("/groups/").append(name));
+        setThemeTemplateGroups(world, name, groups.value_or(std::vector<std::string>{}));
+      }
     }
   }
   if (const std::optional<std::string> used = store.value(key + "/used")) {
@@ -187,6 +199,7 @@ void keepThemes(const flecs::world& world, SettingsStore& store, std::string key
           if (!std::ranges::contains(own, entry)) {
             changed.push_back(entry.name);
             store.setValue(key + "/theme/" + entry.name, encodeTheme(entry.theme));
+            store.set(key + "/groups/" + entry.name, entry.templateGroups);
           }
         }
         store.set(key + "/changed", changed);

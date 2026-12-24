@@ -7,6 +7,8 @@ target_include_directories(sandbox_scene PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(sandbox_scene PUBLIC plum_accessibility_api plum_assets plum_dev plum_ecs plum_settings)
 # templates/*.plum, defined and followed by scene.cpp.
 plum_add_templates(sandbox_scene templates NAME sandbox_templates)
+# Other versions of some of them, for the theme "Parchment" (a template group).
+plum_add_templates(sandbox_scene templates_parchment NAME sandbox_parchment_templates)
 # shaders/*.sc, the materials of the Gallery's last page.
 plum_add_shaders(sandbox_scene shaders NAME sandbox_shaders)
 plum_target_defaults(sandbox_scene)

@@ -87,6 +87,7 @@ add_library(plum_templates STATIC
   src/template_apply.cpp
   src/template_file.cpp
   src/template_folder.cpp
+  src/template_groups.cpp
   src/template_merge.cpp
   src/template_steps.cpp
   src/template_update.cpp

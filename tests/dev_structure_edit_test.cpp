@@ -20,6 +20,7 @@
 #include "plum/ecs/persistence.hpp"
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/template_file.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/widgets.hpp"
 #include "plum/render/affine2d.hpp"
@@ -1074,6 +1075,22 @@ TEST_F(TemplateEditTest, TheRenderViewShowsAnInstanceWhoseHandlesEditTheTemplate
   frame();
   frame();
   EXPECT_FALSE(preview().is_valid());
+}
+
+TEST_F(TemplateEditTest, AGroupsVersionIsPreviewedAsItselfWhateverIsShown) {
+  const flecs::entity group = makeTemplateGroup(world, "Fantasy");
+  const flecs::entity version = makeGroupTemplate(group, "Card", TextVisual{.text = "Ornate"}, Transform2D{});
+  chooseInTree(version);
+  EXPECT_EQ(templateOf(preview()), version) << "the regular one is shown in the scene";
+  enableTemplateGroup(group);
+  frame();
+  frame();
+  EXPECT_EQ(templateOf(one), version);
+  EXPECT_EQ(templateOf(preview()), version);
+  chooseInTree(card);
+  EXPECT_EQ(templateOf(preview()), card);
+  frame();
+  EXPECT_EQ(templateOf(preview()), card);
 }
 
 TEST_F(TemplateEditTest, ThePreviewIsAsLargeAsItsContentAndEachTemplateIsFitted) {

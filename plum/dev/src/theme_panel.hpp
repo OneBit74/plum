@@ -66,6 +66,7 @@ class ThemePanel {
   template <typename T, typename Access>
   void edit(const std::string& name, const T& value, Access access);
   void addNew();
+  void addCurrentAs(const std::string& name);
   void nameTo(const std::string& name);
   [[nodiscard]] std::string freeName(const std::string& base) const;
   void say(const std::string& text);

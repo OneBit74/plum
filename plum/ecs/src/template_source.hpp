@@ -50,10 +50,6 @@ struct SourceNode {
 /// `value` (a `type`) as a template file spells it, all fields that are not the default's.
 [[nodiscard]] std::string spelledValue(const flecs::world& world, flecs::entity type, const void* value);
 
-/// The text writeTemplate() would give if `templ` were made from the file `text`; nullopt
-/// when it cannot be. Makes and drops a template: not from event handlers.
-[[nodiscard]] std::optional<std::string> textOfFile(flecs::entity templ, std::string_view text);
-
 /// Where the line that holds `at` starts, and its white space.
 [[nodiscard]] inline std::string_view indentAt(std::string_view text, std::size_t at) {
   const std::size_t newline = at == 0 ? std::string_view::npos : text.rfind('\n', at - 1);

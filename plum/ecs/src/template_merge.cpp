@@ -11,6 +11,7 @@
 #include "plum/core/profiling.hpp"
 #include "plum/ecs/templates.hpp"
 #include "template_source.hpp"
+#include "template_versions.hpp"
 
 namespace plum::detail {
 namespace {

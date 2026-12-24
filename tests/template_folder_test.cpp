@@ -25,6 +25,7 @@
 #include "plum/ecs/spawn.hpp"
 #include "plum/ecs/template_file.hpp"
 #include "plum/ecs/template_folder.hpp"
+#include "plum/ecs/template_groups.hpp"
 #include "plum/ecs/templates.hpp"
 #include "plum/ecs/ui_thread.hpp"
 #include "plum/ecs/widgets.hpp"
@@ -397,6 +398,43 @@ TEST_F(TemplateWatchTest, AVariantFollowsTheFileOfItsBase) {
   // The base loses the label: the variant's file does not fit any more.
   write("button.plum", R"(node("Button", node("icon", Hidden{})))");
   EXPECT_THAT(next(2), ElementsAre("a_danger.plum:1: no part 'label'", "button.plum ok"));
+}
+
+// The files of a template group, and those of templates that use what it switches.
+TEST_F(TemplateWatchTest, FilesOfAGroupAreFollowedAndSaved) {
+  const flecs::entity button = *readTemplate(world, kButton);
+  const flecs::entity group = makeTemplateGroup(world, "Fantasy");
+  write("button.plum", R"(node("Button", node("frame", node("label", TextVisual{.text = "Rune"}))))");
+  ASSERT_THAT(defineTemplates(world, {.directory = path, .files = {}}, group), IsEmpty());
+  watch();
+  reports.clear();
+  const flecs::entity version = findGroupTemplate(group, "Button");
+  ASSERT_TRUE(version.is_valid()) << "a new file goes into the folder's group";
+  EXPECT_EQ(findTemplate(world, "Button"), button);
+  const flecs::entity instance = instantiate(world.entity(), button);
+  enableTemplateGroup(group);
+  syncTemplates(world);
+  EXPECT_EQ(part(instance, "label").get<TextVisual>().text, "Rune");
+  write("button.plum", R"(node("Button", node("frame", node("label", TextVisual{.text = "Sigil"}))))");
+  EXPECT_THAT(next(), ElementsAre("button.plum ok"));
+  EXPECT_EQ(part(instance, "label").get<TextVisual>().text, "Sigil");
+
+  ASSERT_TRUE(writeField<TextVisual>(part(version, "label"), "text", "\"Glyph\""));
+  EXPECT_TRUE(dev::hasUnsavedChanges(version));
+  EXPECT_EQ(dev::saveTemplate(version).status, dev::SaveStatus::Saved);
+  EXPECT_THAT(content("button.plum"), HasSubstr("Glyph"));
+
+  // One that contains a switched template is written only as it is without the group.
+  write("bar.plum", R"(node("Bar", use("Button", "ok", with<&TextVisual::text>("label", "OK"))))");
+  EXPECT_THAT(next(), ElementsAre("bar.plum ok"));
+  const flecs::entity bar = findGroupTemplate(group, "Bar");
+  syncTemplates(world);
+  EXPECT_FALSE(dev::hasUnsavedChanges(bar));
+  EXPECT_EQ(dev::saveTemplate(bar).status, dev::SaveStatus::Failed);
+  enableTemplateGroup(group, false);
+  syncTemplates(world);
+  EXPECT_FALSE(dev::hasUnsavedChanges(bar));
+  EXPECT_EQ(dev::saveTemplate(bar).status, dev::SaveStatus::Unchanged);
 }
 
 TEST_F(TemplateWatchTest, ChangesAreSavedBackToTheFile) {

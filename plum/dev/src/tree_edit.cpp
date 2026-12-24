@@ -28,6 +28,7 @@
 #include "entity_tree_walk.hpp"
 #include "template_apply.hpp"
 #include "value_json.hpp"
+#include "template_versions.hpp"
 
 namespace plum::dev {
 
@@ -822,7 +823,7 @@ bool StructureEditor::rename(flecs::entity templ, const std::string& name) {
 
 flecs::entity StructureEditor::userOf(flecs::entity templ) {
   flecs::world app = templ.world();
-  for (const flecs::entity other : templatesOf(app)) {
+  for (const flecs::entity other : detail::allTemplatesOf(app)) {
     if (other != templ && usesTemplate(other, templ)) {
       return other;
     }

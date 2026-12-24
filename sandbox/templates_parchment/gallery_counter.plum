@@ -1,0 +1,36 @@
+// PLUM template 1
+// The Gallery's counters in the template group "Parchment": the number above the buttons.
+// The parts the behavior "counter" needs have the same names, so the counters keep counting
+// from where they are. The variant with the larger number (gallery_total_counter.plum)
+// follows this version, too.
+node("GalleryCounter",
+  LayoutContainer{
+    .direction = LayoutDirection::Column,
+    .padding = {6, 4, 6, 6},
+    .gap = 3,
+    .align = LayoutAlign::Center,
+  },
+  BoxVisual{},
+  Themed{.box = ThemeColor::Accent, .radius = ThemeRadius::Window},
+  Behaviors{.names = {"counter"}},
+  node("value", TextVisual{.text = "0", .size = 13}, Themed{.text = ThemeColor::TextOnAccent}),
+  node("buttons",
+    LayoutContainer{.direction = LayoutDirection::Row, .gap = 6, .align = LayoutAlign::Center},
+    node("less",
+      LayoutContainer{.direction = LayoutDirection::Row, .padding = {8, 2, 8, 2}},
+      BoxVisual{},
+      Themed{.box = ThemeColor::Field, .interactive = true, .radius = ThemeRadius::Round},
+      Interactive{},
+      Focusable{},
+      Button{},
+      link<&Button::label>("lessLabel"),
+      node("lessLabel", TextVisual{.text = "-", .size = 13}, Themed{.text = ThemeColor::Text}, WidgetPart{})),
+    node("more",
+      LayoutContainer{.direction = LayoutDirection::Row, .padding = {8, 2, 8, 2}},
+      BoxVisual{},
+      Themed{.box = ThemeColor::Field, .interactive = true, .radius = ThemeRadius::Round},
+      Interactive{},
+      Focusable{},
+      Button{},
+      link<&Button::label>("moreLabel"),
+      node("moreLabel", TextVisual{.text = "+", .size = 13}, Themed{.text = ThemeColor::Text}, WidgetPart{}))))

@@ -17,6 +17,7 @@
 #include "plum/ecs/reflection.hpp"
 #include "plum/ecs/templates.hpp"
 #include "template_nodes.hpp"
+#include "templates_detail.hpp"
 #include "template_types.hpp"
 #include "value_json.hpp"
 
@@ -32,11 +33,6 @@ using detail::ScratchValue;
 flecs::entity_t nodeIdOf(flecs::entity entity) {
   const InstanceOf* of = entity.try_get<InstanceOf>();
   return of != nullptr ? of->node : 0;
-}
-// Part of a nested instance, which its own template makes; not the root of one (use()).
-bool isInherited(flecs::entity entity) {
-  const flecs::entity_t node = nodeIdOf(entity);
-  return node != 0 && !entity.world().entity(node).has<Template>();
 }
 std::string partName(flecs::entity entity) {
   const Part* part = entity.try_get<Part>();
@@ -56,11 +52,30 @@ std::vector<flecs::entity> fileComponents(flecs::entity entity) {
   return components;
 }
 
-class Updater {
+// Which entities of a template (`made`) are which of another one (`existing`).
+class Matcher {
  public:
-  Updater(flecs::entity existing, flecs::entity made)
-      : world_{existing.world()}, existing_{existing}, made_{made} {}
+  Matcher(flecs::entity existing, flecs::entity made) : world_{existing.world()}, existing_{existing}, made_{made} {}
 
+  /// Two versions of one template: what they are variants of does not tell their entities
+  /// apart, and entities both have from there belong together.
+  void ofVersions() {
+    for (const flecs::entity version : {existing_, made_}) {
+      for (flecs::entity base = baseOf(version); base.is_valid(); base = baseOf(base)) {
+        baseNodes_.merge(detail::nodesOf(base));
+      }
+    }
+    std::unordered_map<flecs::entity_t, flecs::entity> byOrigin;
+    eachBelow(existing_, [&](flecs::entity e) { eachOrigin(e, [&](flecs::entity_t id) { byOrigin.emplace(id, e); }); });
+    pair(made_, existing_);
+    eachBelow(made_, [&](flecs::entity m) {
+      eachOrigin(m, [&](flecs::entity_t id) {
+        if (const auto found = byOrigin.find(id); found != byOrigin.end() && fits(m, found->second)) {
+          pair(m, found->second);
+        }
+      });
+    });
+  }
   void run() {
     pair(made_, existing_);
     std::unordered_map<std::string, flecs::entity> parts;
@@ -72,6 +87,148 @@ class Updater {
       }
     });
     match(made_);
+  }
+
+  void pair(flecs::entity made, flecs::entity existing) {
+    targets_.emplace(made.id(), existing);
+    taken_.insert(existing.id());
+  }
+  // The entity of the result that `made` stands for: the existing one, else itself.
+  [[nodiscard]] flecs::entity target(flecs::entity made) const {
+    const auto found = targets_.find(made.id());
+    return found != targets_.end() ? found->second : made;
+  }
+  [[nodiscard]] bool isPaired(flecs::entity made) const { return targets_.contains(made.id()); }
+  [[nodiscard]] bool isTaken(flecs::entity existing) const { return taken_.contains(existing.id()); }
+  /// made -> existing
+  [[nodiscard]] const std::unordered_map<flecs::entity_t, flecs::entity>& pairs() const { return targets_; }
+
+ private:
+  template <class F>
+  void eachBelow(flecs::entity entity, const F& visit) const {
+    for (const flecs::entity child : childrenOf(entity)) {
+      visit(child);
+      eachBelow(child, visit);
+    }
+  }
+  // The entity and what it comes from in the templates its version is a variant of.
+  template <class F>
+  void eachOrigin(flecs::entity entity, const F& visit) const {
+    visit(entity.id());
+    for (flecs::entity_t id = nodeIdOf(entity); baseNodes_.contains(id); id = nodeIdOf(world_.entity(id))) {
+      visit(id);
+    }
+  }
+  // What it was made from; 0 for the template's own, which include (ofVersions) what it has
+  // as a variant.
+  [[nodiscard]] flecs::entity_t originOf(flecs::entity entity) const {
+    flecs::entity_t id = nodeIdOf(entity);
+    while (baseNodes_.contains(id)) {
+      id = nodeIdOf(world_.entity(id));
+    }
+    return id;
+  }
+  // Part of a nested instance, which its own template makes; not the root of one (use()).
+  [[nodiscard]] bool isInherited(flecs::entity entity) const {
+    const flecs::entity_t origin = originOf(entity);
+    return origin != 0 && !world_.entity(origin).has<Template>();
+  }
+  [[nodiscard]] bool isNested(flecs::entity entity) const {
+    const flecs::entity_t origin = originOf(entity);
+    return origin != 0 && (world_.entity(origin).has<Template>() || isInstanceRoot(world_.entity(origin)));
+  }
+  // Both free, and both plain or instances of the same template.
+  [[nodiscard]] bool fits(flecs::entity made, flecs::entity existing) const {
+    return !targets_.contains(made.id()) && !taken_.contains(existing.id()) && originOf(made) == originOf(existing);
+  }
+
+  // The template's own named entities by the path part() finds them by, the first of a path.
+  template <class F>
+  void eachPart(flecs::entity entity, const std::string& scope, const F& visit) const {
+    for (const flecs::entity child : childrenOf(entity)) {
+      const std::string name = partName(child);
+      if (!name.empty() && !isInherited(child)) {
+        visit(scope + name, child);
+      }
+      const bool instance = isNested(child);
+      if (!instance) {
+        eachPart(child, scope, visit);
+      } else if (!name.empty()) {
+        eachPart(child, scope + name + ".", visit);
+      }
+    }
+  }
+  // The children of matched parents: those of nested instances by the entity they come
+  // from, then by part, by equal contents (renamed, or without a name with others added
+  // before them), and what has no name by its place.
+  void match(flecs::entity made) {
+    const std::vector<flecs::entity> children = childrenOf(made);
+    if (const auto parent = targets_.find(made.id()); parent != targets_.end()) {
+      const std::vector<flecs::entity> candidates = childrenOf(parent->second);
+      const auto pass = [&](const auto& same) {
+        for (const flecs::entity child : children) {
+          if (isHandler(child)) {
+            continue;
+          }
+          const auto found = std::ranges::find_if(candidates, [&](flecs::entity c) {
+            return !isHandler(c) && fits(child, c) && same(child, c);
+          });
+          if (found != candidates.end()) {
+            pair(child, *found);
+          }
+        }
+      };
+      pass([this](flecs::entity m, flecs::entity) { return isInherited(m); });
+      pass([](flecs::entity m, flecs::entity e) { return !partName(m).empty() && partName(m) == partName(e); });
+      pass([this](flecs::entity m, flecs::entity e) { return contents(m) == contents(e); });
+      pass([](flecs::entity m, flecs::entity e) { return partName(m).empty() && partName(e).empty(); });
+    }
+    for (const flecs::entity child : children) {
+      match(child);
+    }
+  }
+  // The entity's components and its subtree's as text, without part names of its own and
+  // references.
+  const std::string& contents(flecs::entity entity) {
+    if (const auto known = contents_.find(entity.id()); known != contents_.end()) {
+      return known->second;
+    }
+    std::string text = std::to_string(originOf(entity)) + "{";
+    for (const flecs::entity component : fileComponents(entity)) {
+      if (component == world_.component<Part>()) {
+        continue;
+      }
+      text += std::to_string(component.id()) + ":";
+      eachMember(component, [&](const ecs_member_t& member) {
+        if (bool list = false; !detail::isEntityField(world_.entity(member.type), list)) {
+          text += readField(entity, component, member.name).value_or("") + ",";
+        }
+      });
+    }
+    for (const flecs::entity child : childrenOf(entity)) {
+      if (!isHandler(child)) {
+        text += partName(child) + contents(child);
+      }
+    }
+    return contents_.emplace(entity.id(), text + "}").first->second;
+  }
+
+  flecs::world world_;
+  flecs::entity existing_;
+  flecs::entity made_;
+  std::unordered_set<flecs::entity_t> baseNodes_;
+  std::unordered_map<flecs::entity_t, flecs::entity> targets_;  // new -> existing
+  std::unordered_set<flecs::entity_t> taken_;                   // existing ones paired
+  std::unordered_map<flecs::entity_t, std::string> contents_;
+};
+
+class Updater {
+ public:
+  Updater(flecs::entity existing, flecs::entity made)
+      : world_{existing.world()}, existing_{existing}, made_{made}, matcher_{existing, made} {}
+
+  void run() {
+    matcher_.run();
 
     std::vector<flecs::entity> entities;  // of the new template, parents first
     collect(made_, entities);
@@ -95,6 +252,7 @@ class Updater {
     for (const flecs::entity entity : entities) {
       if (const flecs::entity to = target(entity); to != entity) {
         copyComponents(entity, to);
+        detail::moveParked(entity, to);
       }
     }
     std::vector<std::vector<flecs::entity>> wanted(entities.size());
@@ -104,12 +262,12 @@ class Updater {
     std::vector<flecs::entity> parents;
     std::ranges::transform(entities, std::back_inserter(parents), [&](flecs::entity e) { return target(e); });
     for (const flecs::entity entity : old) {
-      if (!taken_.contains(entity.id()) && entity.is_alive() && !isHandler(entity)) {
+      if (!matcher_.isTaken(entity) && entity.is_alive() && !isHandler(entity)) {
         entity.destruct();
       }
     }
     for (const flecs::entity entity : entities) {
-      if (entity != made_ && entity.is_alive() && targets_.contains(entity.id())) {
+      if (entity != made_ && entity.is_alive() && matcher_.isPaired(entity)) {
         entity.destruct();
       }
     }
@@ -127,89 +285,7 @@ class Updater {
   }
 
  private:
-  // --- Which entities of the new template are which of the existing one ---
-
-  void pair(flecs::entity made, flecs::entity existing) {
-    targets_.emplace(made.id(), existing);
-    taken_.insert(existing.id());
-  }
-  // The entity of the result that `made` stands for: the existing one, else itself.
-  [[nodiscard]] flecs::entity target(flecs::entity made) const {
-    const auto found = targets_.find(made.id());
-    return found != targets_.end() ? found->second : made;
-  }
-  // Both free, and both plain or instances of the same template.
-  [[nodiscard]] bool fits(flecs::entity made, flecs::entity existing) const {
-    return !targets_.contains(made.id()) && !taken_.contains(existing.id()) && nodeIdOf(made) == nodeIdOf(existing);
-  }
-
-  // The template's own named entities by the path part() finds them by, the first of a path.
-  template <class F>
-  void eachPart(flecs::entity entity, const std::string& scope, const F& visit) const {
-    for (const flecs::entity child : childrenOf(entity)) {
-      const std::string name = partName(child);
-      if (!name.empty() && !isInherited(child)) {
-        visit(scope + name, child);
-      }
-      const bool instance = nodeIdOf(child) != 0 && isInstanceRoot(child);
-      if (!instance) {
-        eachPart(child, scope, visit);
-      } else if (!name.empty()) {
-        eachPart(child, scope + name + ".", visit);
-      }
-    }
-  }
-  // The children of matched parents: those of nested instances by the entity they come
-  // from, then by part, by equal contents (renamed, or without a name with others added
-  // before them), and what has no name by its place.
-  void match(flecs::entity made) {
-    const std::vector<flecs::entity> children = childrenOf(made);
-    if (const auto parent = targets_.find(made.id()); parent != targets_.end()) {
-      const std::vector<flecs::entity> candidates = childrenOf(parent->second);
-      const auto pass = [&](const auto& same) {
-        for (const flecs::entity child : children) {
-          const auto found = std::ranges::find_if(candidates, [&](flecs::entity c) {
-            return !isHandler(c) && fits(child, c) && same(child, c);
-          });
-          if (found != candidates.end()) {
-            pair(child, *found);
-          }
-        }
-      };
-      pass([](flecs::entity m, flecs::entity) { return isInherited(m); });
-      pass([](flecs::entity m, flecs::entity e) { return !partName(m).empty() && partName(m) == partName(e); });
-      pass([this](flecs::entity m, flecs::entity e) { return contents(m) == contents(e); });
-      pass([](flecs::entity m, flecs::entity e) { return partName(m).empty() && partName(e).empty(); });
-    }
-    for (const flecs::entity child : children) {
-      match(child);
-    }
-  }
-  // The entity's components and its subtree's as text, without part names of its own and
-  // references.
-  const std::string& contents(flecs::entity entity) {
-    if (const auto known = contents_.find(entity.id()); known != contents_.end()) {
-      return known->second;
-    }
-    std::string text = std::to_string(nodeIdOf(entity)) + "{";
-    for (const flecs::entity component : fileComponents(entity)) {
-      if (component == world_.component<Part>()) {
-        continue;
-      }
-      text += std::to_string(component.id()) + ":";
-      eachMember(component, [&](const ecs_member_t& member) {
-        if (bool list = false; !detail::isEntityField(world_.entity(member.type), list)) {
-          text += readField(entity, component, member.name).value_or("") + ",";
-        }
-      });
-    }
-    for (const flecs::entity child : childrenOf(entity)) {
-      if (!isHandler(child)) {
-        text += partName(child) + contents(child);
-      }
-    }
-    return contents_.emplace(entity.id(), text + "}").first->second;
-  }
+  [[nodiscard]] flecs::entity target(flecs::entity made) const { return matcher_.target(made); }
 
   // --- Making the existing one the new one ---
 
@@ -306,13 +382,18 @@ class Updater {
   flecs::world world_;
   flecs::entity existing_;
   flecs::entity made_;
-  std::unordered_map<flecs::entity_t, flecs::entity> targets_;  // new -> existing
-  std::unordered_set<flecs::entity_t> taken_;                   // existing ones paired
-  std::unordered_map<flecs::entity_t, std::string> contents_;
+  Matcher matcher_;
 };
 
 }  // namespace
 
 void detail::replaceTemplate(flecs::entity existing, flecs::entity made) { Updater{existing, made}.run(); }
+
+std::unordered_map<flecs::entity_t, flecs::entity> detail::pairVersions(flecs::entity from, flecs::entity to) {
+  Matcher matcher{from, to};
+  matcher.ofVersions();
+  matcher.run();
+  return matcher.pairs();
+}
 
 }  // namespace plum

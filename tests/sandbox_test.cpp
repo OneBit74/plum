@@ -33,6 +33,8 @@
 #include "plum/ecs/scene.hpp"
 #include "plum/ecs/focus.hpp"
 #include "plum/ecs/widgets.hpp"
+#include "plum/ecs/template_groups.hpp"
+#include "plum/ecs/themes.hpp"
 #include "plum/render/affine2d.hpp"
 #include "fake_file_dialogs.hpp"
 #include "fake_system_menu.hpp"
@@ -701,6 +703,20 @@ TEST_F(SandboxTest, ATemplateChangeReachesEveryCardMadeFromIt) {
   press(Key::Tab);
   press(Key::Enter);
   expectReport("templates printed \\d+ lines, 0 things lost");
+}
+
+TEST_F(SandboxTest, ATemplateGroupBuildsTheCardsAnotherWay) {
+  galleryPage(12, "Templates");
+  press(Key::Tab, {}, 8);  // past Save
+  press(Key::Enter);
+  expectReport("templates group on, 3 ornate cards, titles Card,Own,Card");
+  press(Key::Enter);
+  expectReport("templates group off, 0 ornate cards, titles Card,Own,Card");
+  plum::useTheme(world, "Parchment");
+  frames(2);
+  press(Key::Enter);
+  expectReport("templates group on, 3 ornate cards, titles Card,Own,Card");
+  EXPECT_TRUE(plum::templateGroupProblems(world).empty());
 }
 
 #if PLUM_DEV_TOOLS

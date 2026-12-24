@@ -68,7 +68,8 @@ and may change in any version:
   `dev/inspector_parts.hpp` (what the Inspector is made of, for tests).
 - What is **experimental**, because it is new or has not run where it is meant to:
   [native Wayland](#wayland), [embedding](#embedding-in-a-game), [UI in a texture](#ui-in-a-texture),
-  [materials](#materials-shaders-of-your-own), [linear blending](#color-blending) and Direct3D 11
+  [materials](#materials-shaders-of-your-own),
+  [template groups](#template-groups-other-versions-for-a-theme), [linear blending](#color-blending) and Direct3D 11
   on [Windows](#windows-cross-compiled).
 - New functions in the services' interfaces (`IWindow`, `IRenderer`...). Programs call these; one
   that implements an interface itself, as a test's stand-in does, may have to add to it.
@@ -1579,7 +1580,7 @@ plum::useTheme(world, "Ocean");         // everything themed follows
 
 | Field | Type | Default | Meaning |
 |---|---|---|---|
-| `list` | `vector<NamedTheme>` (`name`, `theme`) | Dark, Light | The themes, in the order they are offered; names are unique. |
+| `list` | `vector<NamedTheme>` (`name`, `theme`, `templateGroups`) | Dark, Light | The themes, in the order they are offered; names are unique. |
 | `used` | `string` | `"Dark"` | The name last used. |
 
 | Function | Meaning |
@@ -1588,6 +1589,7 @@ plum::useTheme(world, "Ocean");         // everything themed follows
 | `currentTheme(world)` | The name of the shown theme (the one last used, or another with the same values); empty when the application set a `Theme` that is none of them. |
 | `setTheme(world, name, theme)` | Adds a theme or gives it new values; the world follows when it is the shown one. |
 | `useTheme(world, name)` | Shows it. |
+| `setThemeTemplateGroups(world, name, groups)` | The [template groups](#template-groups-other-versions-for-a-theme) enabled while the theme is used, by name; for themes that change how things are built. |
 | `changeCurrentTheme(world, theme)` | Changes what is shown, and the named theme it is, if it is one. |
 | `renameTheme(world, name, to)`, `removeTheme(world, name)` | False for a taken or missing name, and for removing the last theme. Removing the shown one shows the next. |
 | `keepThemes(world, store, key)` | Applies the themes saved in the `SettingsStore`, then saves every change. Call it once, after adding your own themes: those are the baseline, and unchanged ones are not saved, so new values in the code show up. Themes of the code that were removed or renamed are there again in the next run. |
@@ -2755,6 +2757,66 @@ plum::templateChanged(danger);  // after spawn and destruct, when there are inst
 - **Cost:** none for using one. A variant is a complete template, so making an instance of
   it, laying it out and drawing it cost what they cost for a plain template. A change of the
   base is synced into each variant once; each variant takes the memory of one more template.
+
+#### Template groups: other versions for a theme
+
+`ecs/template_groups.hpp` · **experimental**, see [What stays compatible](#what-stays-compatible)
+
+A theme's colors and radii reach everything by themselves. A **template group** is for themes
+that need another structure: it holds other versions of templates, which are shown while the
+group is enabled. See the recipe
+[Template groups](#template-groups-a-theme-that-builds-things-another-way).
+
+```cpp
+const flecs::entity group = plum::makeTemplateGroup(world, "Medieval");       // priority 0
+plum::makeGroupTemplate(group, "Button", plum::LayoutContainer{...});         // built anew, or
+plum::makeGroupVariant(group, plum::findTemplate(world, "Dialog"));           // a variant of the regular one
+plum::defineTemplates(world, my_medieval_templates(), group);                 // or a folder of files
+
+plum::setThemeTemplateGroups(world, "Castle", {"Medieval"});  // enabled while the theme is used
+plum::enableTemplateGroup(group);                             // or by the program
+```
+
+| Function | Meaning |
+|---|---|
+| `makeTemplateGroup(world, name, priority)` | A new group, not enabled; invalid when the name is taken. Groups stay as long as the world. |
+| `findTemplateGroup(world, name)`, `templateGroupsOf(world)` | A group by name; all of them in the order made. |
+| `enableTemplateGroup(group, enabled)`, `isTemplateGroupEnabled(group)` | The program's own switch; whether the program **or** the theme in use enables the group. |
+| `setThemeTemplateGroups(world, theme, names)` | The groups that go with a named theme (`ecs/themes.hpp`, `NamedTheme::templateGroups`). |
+| `makeGroupTemplate(group, name, components...)` | The group's version of the template `name`, filled like any template. |
+| `makeGroupVariant(group, regular, components...)` | The group's version as a [variant](#variants-a-template-based-on-another) of the regular template: what it does not change follows that one. In a file of the group: `variant("Button", "Button", ...)`. |
+| `defineTemplates(world, folder, group)` | A [folder of files](#a-folder-of-template-files) as versions of the group. Define the regular templates first. |
+| `findGroupTemplate(group, name)`, `groupTemplatesOf(group)`, `templateGroupOf(template)` | A group's versions; the group of one (invalid for regular templates). `findTemplate` and `templatesOf` give regular templates only. |
+| `shownTemplate(template)` | The version that instances are made from now. |
+| `templateGroupProblems(world)` | What keeps versions from being shown, as sentences; each is also reported once as a message. |
+
+- **Which version is shown:** the one of the enabled group with the highest priority that has
+  one (of equal priorities, the group made last), else the regular template. It does not
+  depend on the order in which groups were enabled.
+- **Every version needs a regular template** of its name. Code and other templates name that
+  one: `instantiate(panel, button)` makes an instance of the version shown. Without a regular
+  template a version is not shown, and `templateGroupProblems` says so.
+- **When:** at the start of the next `UiSystem::update` (`syncTemplates`), all changes at
+  once. Turning one group off and another on is one switch.
+- **What instances keep:** the entities both versions have, found by their `Part` names (else
+  by equal contents or place), stay the same entities with their event handlers and state,
+  also when they sit somewhere else in the other version. Values an instance changed, and
+  what the application added to it, stay. **What the other version lacks is deleted**, and
+  with it what an instance changed on it or attached to it: it comes back as the template has
+  it. So give parts the same names in all versions, and put code into
+  [behaviors](#behaviors), which run again when their parts changed.
+- Components without a description keep their value, as with any template change.
+- Templates that contain or are based on one that is switched follow, too, and lose nothing:
+  what they changed on parts that are missing for the moment is there again afterwards.
+- `templateOf(instance)` is the version it is made from at the moment; `instancesOf` works on
+  a version (`instancesOf(shownTemplate(button))`).
+- **In the Inspector** a group's versions are listed as `Medieval / Button`; edits, Save and
+  changed files go to the version they are of. A template that contains switched ones can only
+  be saved while the group is not enabled.
+- **Cost:** nothing while nothing is switched. A switch costs what a template edit of that
+  size costs, for every instance. For 100 instances of 12 entities about 0.5 ms when a value
+  differs and 9 ms when the structure does (release, M-series Mac), before layout. Fine for a
+  theme chosen in a menu; do not switch large screens in the middle of an animation.
 
 ### Behaviors
 
@@ -4568,6 +4630,52 @@ plum::writeField<plum::Themed>(tag, "radius", R"(["Round"])");
 ```
 
 <img src="images/recipe-variants.png" width="221" alt="A tag and its variant">
+<!-- /guide-example -->
+
+### Template groups: a theme that builds things another way
+
+A name plate and another version of it, which a theme shows
+(see [Template groups](#template-groups-other-versions-for-a-theme)).
+
+<!-- guide-example: recipe-template-groups -->
+```cpp
+const flecs::world world = root.world();
+// The regular template: what code and other templates refer to.
+const flecs::entity plate = plum::makeTemplate(
+    world, "NamePlate", plum::LayoutContainer{.padding = {10, 4, 10, 4}, .align = plum::LayoutAlign::Center},
+    plum::surface(plum::ThemeColor::Raised));
+plum::makeLabel(plate, "Name").set<plum::Part>({"name"});
+
+// The group's version of it, built differently: the name in a frame, over a ribbon. Parts
+// that are the same in both have the same name.
+const flecs::entity medieval = plum::makeTemplateGroup(world, "Medieval");
+const flecs::entity ornate = plum::makeGroupTemplate(
+    medieval, "NamePlate",
+    plum::LayoutContainer{.direction = plum::LayoutDirection::Column, .padding = glm::vec4{4}, .gap = 3, .align = plum::LayoutAlign::Stretch},
+    plum::surface(plum::ThemeColor::Accent, plum::ThemeRadius::Window));
+const flecs::entity frame = plum::spawn(ornate, plum::LayoutContainer{.padding = {14, 6, 14, 6}},
+                                        plum::surface(plum::ThemeColor::Surface), plum::Part{"frame"});
+plum::makeLabel(frame, "Name").set<plum::Part>({"name"});
+plum::spawn(ornate, plum::LayoutItem{.height = plum::SizeRule::fixed(4)},
+            plum::surface(plum::ThemeColor::Danger, plum::ThemeRadius::Round), plum::Part{"ribbon"});
+
+// The group goes with a theme: useTheme(world, "Castle") enables it, another theme takes
+// it back. A program can enable it as well: enableTemplateGroup(medieval).
+plum::setTheme(world, "Castle", plum::Theme::dark());
+plum::setThemeTemplateGroups(world, "Castle", {"Medieval"});
+plum::useTheme(world, "Castle");
+
+const flecs::entity row = plum::spawn(
+    root, plum::Transform2D{.position = {20, 20}},
+    plum::LayoutContainer{.direction = plum::LayoutDirection::Row, .padding = glm::vec4{12}, .gap = 8},
+    plum::LayoutItem{plum::SizeRule::fit(), plum::SizeRule::fit()});
+for (const char* name : {"Ada", "Grace"}) {
+  // An instance of the version that is shown, whichever that is; the name is its own.
+  plum::part(plum::instantiate(row, plate), "name").ensure<plum::TextVisual>().text = name;
+}
+```
+
+<img src="images/recipe-template-groups.png" width="239" alt="Two name plates as a theme's template group builds them">
 <!-- /guide-example -->
 
 ### Behaviors: code behind a template

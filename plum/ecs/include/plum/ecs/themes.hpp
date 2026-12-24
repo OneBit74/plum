@@ -23,6 +23,8 @@ namespace plum {
 struct NamedTheme {
   std::string name;
   Theme theme{};
+  /// The template groups enabled while this theme is used (template_groups.hpp), by name.
+  std::vector<std::string> templateGroups{};
   bool operator==(const NamedTheme&) const = default;
 };
 
@@ -47,6 +49,10 @@ struct Themes {
 /// Adds a theme, or gives the one called `name` new values; when that one is shown, the
 /// world's Theme follows. False for an empty name.
 bool setTheme(const flecs::world& world, std::string_view name, const Theme& theme);
+/// Names the template groups (template_groups.hpp) that are enabled while the theme `name` is
+/// used; no names: none. A theme of the application's own (`world.set<Theme>()`) goes with the
+/// groups of the named one used last. False when there is no such theme.
+bool setThemeTemplateGroups(const flecs::world& world, std::string_view name, std::vector<std::string> groups);
 /// Shows a named theme: makes it the world's Theme. False when there is none.
 bool useTheme(const flecs::world& world, std::string_view name);
 /// Changes what is shown: the world's Theme, and the named theme it is (if it is one).
@@ -59,7 +65,7 @@ bool removeTheme(const flecs::world& world, std::string_view name);
 
 /// Keeps the themes in `store` under `key`: applies what was saved (themes added or changed
 /// since, and which one is shown), then saves every change. Call it once, after the
-/// application added its own themes: those are the baseline, and one that was not changed
+/// application added its own themes (and their template groups): those are the baseline, and one that was not changed
 /// is not saved, so new values in the code show up. A theme of the application that was
 /// removed or renamed is there again in the next run. `store` must outlive the world.
 void keepThemes(const flecs::world& world, SettingsStore& store, std::string key = "themes");

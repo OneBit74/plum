@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "plum/core/profiling.hpp"
+#include "template_versions.hpp"
 
 namespace plum {
 
@@ -31,6 +32,12 @@ std::vector<TemplateProblem> defineTemplates(const flecs::world& world, const Te
     left = std::move(failed);
   }
   return problems;
+}
+
+std::vector<TemplateProblem> defineTemplates(const flecs::world& world, const TemplateFolder& folder, flecs::entity group) {
+  detail::setGroupOfFolder(group, folder.directory);
+  const detail::IntoTemplateGroup into{group};
+  return defineTemplates(world, folder);
 }
 
 }  // namespace plum

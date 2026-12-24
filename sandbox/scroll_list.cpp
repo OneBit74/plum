@@ -38,6 +38,15 @@ flecs::entity buildScrollList(flecs::entity root, SettingsStore& store) {
   forest.set(ThemeColor::Raised, {0.18F, 0.27F, 0.22F, 1.0F});
   forest.set(ThemeColor::Accent, {0.16F, 0.52F, 0.34F, 1.0F});
   setTheme(ecs, "Forest", forest);
+  // A theme that changes how things are built, too: its template group has other versions of
+  // the Gallery's cards and counters (Templates page; sandbox/templates_parchment).
+  Theme parchment = Theme::light();
+  parchment.set(ThemeColor::Window, {0.93F, 0.87F, 0.74F, 0.98F});
+  parchment.set(ThemeColor::Surface, {0.97F, 0.93F, 0.83F, 1.0F});
+  parchment.set(ThemeColor::Raised, {0.86F, 0.78F, 0.62F, 1.0F});
+  parchment.set(ThemeColor::Accent, {0.48F, 0.30F, 0.14F, 1.0F});
+  setTheme(ecs, "Parchment", parchment);
+  setThemeTemplateGroups(ecs, "Parchment", {"Parchment"});
   keepThemes(ecs, store);
   const flecs::entity themes = spawn(frame, Dropdown{.placeholder = "Theme", .textSize = 13.0F});
   const auto showThemes = [themes] {

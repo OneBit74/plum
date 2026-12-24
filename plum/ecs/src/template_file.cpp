@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 // Reading template files and building templates from them: see template_file.hpp.
 #include "plum/ecs/template_file.hpp"
+#include "plum/ecs/template_groups.hpp"
 
 #include <algorithm>
 #include <array>
@@ -22,6 +23,8 @@
 #include "template_nodes.hpp"
 #include "template_source.hpp"
 #include "template_types.hpp"
+#include "template_versions.hpp"
+#include "templates_detail.hpp"
 #include "value_json.hpp"
 
 namespace plum {
@@ -1092,7 +1095,7 @@ std::optional<std::string> detail::textOfFile(flecs::entity templ, std::string_v
   if (!made) {
     return std::nullopt;
   }
-  std::string written = writeTemplate(*made).text;
+  std::string written = writeTemplateAs(*made, templ.name().c_str());
   dropTemplate(*made);
   return written;
 }
@@ -1112,6 +1115,10 @@ std::expected<void, TemplateFileError> updateTemplate(flecs::entity templ, std::
   if (!made) {
     return std::unexpected{made.error()};
   }
+  if (const flecs::entity base = baseOf(*made); base.is_valid() && templateGroupOf(templ).is_valid() && base.name() == templ.name()) {
+    made->add<detail::ExactTemplate>();  // a group's version stays a variant of the regular one
+  }
+  detail::showVersionsIn(*made);
   detail::replaceTemplate(templ, *made);
   return {};
 }
